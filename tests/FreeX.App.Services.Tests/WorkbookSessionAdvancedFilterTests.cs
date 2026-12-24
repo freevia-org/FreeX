@@ -114,6 +114,32 @@ public sealed class WorkbookSessionAdvancedFilterTests
     }
 
     [Fact]
+    public void ExecuteAdvancedFilterPlan_CopyFromAnotherSheet_SelectsAndUndoesOnActiveSheet()
+    {
+        var workbook = new Workbook("Book");
+        var source = workbook.AddSheet("Data");
+        var destination = workbook.AddSheet("Results");
+        workbook.ActiveSheetIndex = 1;
+        SeedList(source);
+        Set(destination, 1, 6, "Region");
+        Set(destination, 2, 6, "East");
+        var plan = AdvancedFilterPlanner.CreatePlan(
+            destination.Id, "Data!A1:C5", "F1:F2", "H1:J1",
+            AdvancedFilterOutputMode.CopyToAnotherLocation, false,
+            name => name == "Data" ? source.Id : null).Plan!;
+        var session = CreateSession(workbook);
+
+        Assert.True(session.ExecuteAdvancedFilterPlan(plan).Success);
+        AssertCopiedEastRows(destination);
+        Assert.Equal(plan.CopyToRange!.Value, session.SelectedRange);
+        Assert.True(session.UndoLastEdit().Success);
+        Assert.Null(destination.GetCell(Address(destination, 1, 8)));
+        Assert.Equal(new TextValue("East"), source.GetValue(2, 1));
+        Assert.True(session.RedoLastEdit().Success);
+        AssertCopiedEastRows(destination);
+    }
+
+    [Fact]
     public void ExecuteAdvancedFilterPlan_FilterInPlace_HidesNonMatchingRowsAndSelectsListRange()
     {
         var workbook = new Workbook("Book");
