@@ -329,7 +329,11 @@ public sealed partial class WorkbookSession : IDisposable
         _cellEditService.SetFormulaEvaluationOptionsProvider(() => new FormulaEvaluationOptions(
             GetViewTopRow(),
             GetViewLeftCol(),
-            _useR1C1ReferenceStyleProvider()) { OpenWorkbookSheetCount = OpenWorkbookSheetRegistry.SheetCount });
+            _useR1C1ReferenceStyleProvider())
+        {
+            OpenWorkbookSheetCount = OpenWorkbookSheetRegistry.SheetCount,
+            SelectedCell = ActiveCell
+        });
 
         Workbook = source.Workbook;
         if (sharedDocumentStateOwner is null)
