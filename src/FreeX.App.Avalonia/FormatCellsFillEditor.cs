@@ -57,14 +57,16 @@ internal sealed class FormatCellsFillEditor
             getText("FormatCells_NoChange"),
             includeClear: true,
             getText("FormatCells_MoreFillColors"),
-            runGuarded);
+            runGuarded,
+            theme: theme);
         PatternColorPicker = new FormatCellsColorPicker(
             recentColors,
             showMoreColorsAsync,
             getText("FormatCells_NoChange"),
             includeClear: false,
             getText("FormatCells_MorePatternColors"),
-            runGuarded);
+            runGuarded,
+            theme: theme);
         FillColorPicker.ConfigureCompactPickButton();
         PatternColorPicker.ConfigureCompactPickButton();
         AutomationProperties.SetName(FillColorPicker, getText("FormatCells_BackgroundColor2"));
@@ -242,6 +244,7 @@ internal sealed class FormatCellsFillEditor
         Seed(current);
         FillColorPicker.SelectionChanged += (_, _) =>
         {
+            FillColorEdited = true;
             var choice = FillColorPicker.SelectedItem as FormatCellsColorChoice;
             if (choice?.Clear == true)
             {
@@ -260,6 +263,7 @@ internal sealed class FormatCellsFillEditor
         };
         PatternColorPicker.SelectionChanged += (_, _) =>
         {
+            PatternColorEdited = true;
             if (!_suppressRefresh)
                 RefreshTextAndPreview();
         };
@@ -281,6 +285,12 @@ internal sealed class FormatCellsFillEditor
 
     public CellColor? FillColor => (FillColorPicker.SelectedItem as FormatCellsColorChoice)?.Color;
     public CellColor? PatternColor => (PatternColorPicker.SelectedItem as FormatCellsColorChoice)?.Color;
+    public bool FillColorEdited { get; private set; }
+    public bool PatternColorEdited { get; private set; }
+    public WorkbookThemeColorReference? SelectedFillThemeColor =>
+        FillColorEdited ? (FillColorPicker.SelectedItem as FormatCellsColorChoice)?.ThemeColor : null;
+    public WorkbookThemeColorReference? SelectedPatternThemeColor =>
+        PatternColorEdited ? (PatternColorPicker.SelectedItem as FormatCellsColorChoice)?.ThemeColor : null;
     public bool ClearFill => ClearFillCheckBox.IsChecked == true;
 
     public CellFillPatternStyle PatternStyle =>
@@ -548,17 +558,13 @@ internal sealed class FormatCellsFillEditor
 
     private void Seed(CellStyle current)
     {
-        if (current.FillColor is { } fill)
+        if (current.ResolveFillColor(_theme) is { } fill)
             FillColorPicker.SelectColor(fill);
-        else if (current.FillThemeColor is { } fillTheme)
-            FillColorPicker.SelectColor(fillTheme.Resolve(_theme));
         else
             FillColorPicker.SelectNoChange();
 
-        if (current.FillPatternColor is { } pattern)
+        if (current.ResolveFillPatternColor(_theme) is { } pattern)
             PatternColorPicker.SelectColor(pattern);
-        else if (current.FillPatternThemeColor is { } patternTheme)
-            PatternColorPicker.SelectColor(patternTheme.Resolve(_theme));
         else
             PatternColorPicker.SelectNoChange();
 
@@ -570,22 +576,20 @@ internal sealed class FormatCellsFillEditor
     private void ApplyTextColor(TextBox box, bool isFill)
     {
         var text = box.Text?.Trim();
+        var picker = isFill ? FillColorPicker : PatternColorPicker;
+        if (string.Equals(text ?? string.Empty,
+                picker.SelectedColor is { } selected ? FormatRgb(selected) : string.Empty,
+                StringComparison.Ordinal))
+            return;
+
         if (string.IsNullOrWhiteSpace(text))
         {
-            if (isFill)
-                FillColorPicker.SelectNoChange();
-            else
-                PatternColorPicker.SelectNoChange();
+            picker.SelectNoChange();
             return;
         }
 
         if (TryParseColor(text, out var color))
-        {
-            if (isFill)
-                FillColorPicker.SelectColor(color);
-            else
-                PatternColorPicker.SelectColor(color);
-        }
+            picker.SelectColor(color);
     }
 
     private void RefreshTextAndPreview()

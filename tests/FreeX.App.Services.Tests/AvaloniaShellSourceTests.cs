@@ -4995,7 +4995,10 @@ public sealed class AvaloniaShellSourceTests
         source.Should().Contain("ClearFontColor: (fontColorBox.SelectedItem as FormatCellsColorChoice)?.Automatic == true");
         source.Should().Contain("MergeCells: mergeCellsBox.IsChecked == true");
         source.Should().Contain("FillPatternStyle: SelectedFormatCellsValue(currentFillStyle.FillPatternStyle, fillPatternStyleBox)");
-        source.Should().Contain("FillPatternColorText: fillEditor.PatternColorTextBox.Text");
+        source.Should().Contain("fillEditor.TryCommitInput(out var fillMessage, out var fillInvalidControl)");
+        source.Should().Contain("FillPatternColorText: fillEditor.PatternColorEdited ? fillEditor.PatternColorTextBox.Text : null");
+        source.Should().Contain("SelectedFillThemeColor: fillEditor.SelectedFillThemeColor");
+        source.Should().Contain("SelectedFillPatternThemeColor: fillEditor.SelectedPatternThemeColor");
         source.Should().Contain("selection.Request.MergeCells");
         source.Should().Contain("var mergeContentResolution = MergeCellContentResolution.KeepFirstCell;");
         source.Should().Contain("if (selection.Request.MergeCells == true)");

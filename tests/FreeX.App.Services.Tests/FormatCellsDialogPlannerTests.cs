@@ -297,6 +297,36 @@ public sealed class FormatCellsDialogPlannerTests
         explicitColor.FontColor.Should().Be(color);
     }
 
+    [Fact]
+    public void CompactFillColors_PreserveSelectedThemeLinksAndClearThemForExplicitRgb()
+    {
+        var current = CellStyle.Default.Clone();
+        var fillLink = new WorkbookThemeColorReference(WorkbookThemeColorSlot.Accent1, 0.6);
+        var patternLink = new WorkbookThemeColorReference(WorkbookThemeColorSlot.Accent2, -0.25);
+        var fill = fillLink.Resolve(WorkbookTheme.Office);
+        var pattern = patternLink.Resolve(WorkbookTheme.Office);
+        var input = ValidCompactInput() with
+        {
+            CurrentStyle = current,
+            FillColorText = $"#{fill.R:X2}{fill.G:X2}{fill.B:X2}",
+            FillPatternColorText = $"#{pattern.R:X2}{pattern.G:X2}{pattern.B:X2}",
+            SelectedFillThemeColor = fillLink,
+            SelectedFillPatternThemeColor = patternLink
+        };
+        FormatCellsDialogPlanner.TryCreateCompactPlan(input, out var plan, out _).Should().BeTrue();
+        var linked = FormatCellsCompactPlanner.Plan(plan!.Request).ApplyTo(current);
+        linked.FillThemeColor.Should().Be(fillLink);
+        linked.FillPatternThemeColor.Should().Be(patternLink);
+
+        input = input with { CurrentStyle = linked, SelectedFillThemeColor = null, SelectedFillPatternThemeColor = null };
+        FormatCellsDialogPlanner.TryCreateCompactPlan(input, out plan, out _).Should().BeTrue();
+        var explicitColors = FormatCellsCompactPlanner.Plan(plan!.Request).ApplyTo(linked);
+        explicitColors.FillThemeColor.Should().BeNull();
+        explicitColors.FillPatternThemeColor.Should().BeNull();
+        explicitColors.FillColor.Should().Be(fill);
+        explicitColors.FillPatternColor.Should().Be(pattern);
+    }
+
     [Theory]
     [InlineData("Single Accounting", true, false)]
     [InlineData("Double Accounting", true, true)]
