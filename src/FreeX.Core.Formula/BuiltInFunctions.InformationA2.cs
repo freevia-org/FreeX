@@ -83,7 +83,7 @@ public static partial class BuiltInFunctions
             case "row":
                 return new NumberValue(row);
             case "contents":
-                return cellValue;
+                return cellValue is BlankValue ? new NumberValue(0) : cellValue;
             case "type":
                 return new TextValue(cellValue switch
                 {
