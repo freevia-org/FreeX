@@ -28,4 +28,11 @@ public static class OpenWorkbookSheetRegistry
     {
         get { lock (Gate) return Workbooks.Keys.Sum(workbook => workbook.SheetCount); }
     }
+
+    public static int SheetCountIncluding(Workbook workbook)
+    {
+        lock (Gate)
+            return Workbooks.Keys.Sum(book => book.SheetCount) +
+                (Workbooks.ContainsKey(workbook) ? 0 : workbook.SheetCount);
+    }
 }

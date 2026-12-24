@@ -36,7 +36,7 @@ public partial class MainWindow
             activeSheet?.ViewLeftCol ?? 1,
             _optionsRuntimeSession.LiveOptions.UseR1C1ReferenceStyle)
         {
-            OpenWorkbookSheetCount = FreeX.App.Services.OpenWorkbookSheetRegistry.SheetCount
+            OpenWorkbookSheetCount = FreeX.App.Services.OpenWorkbookSheetRegistry.SheetCountIncluding(workbook)
         };
     }
 
