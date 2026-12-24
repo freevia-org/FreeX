@@ -65,7 +65,7 @@ public static class WindowsNativePrintOutput
     private static string AppendTimedCaptionReason(string reason, bool canMuxTimedCaptions) =>
         canMuxTimedCaptions
             ? $"{reason} Timed captions use the available ffmpeg mov_text fallback."
-            : reason;
+            : $"{reason} {PresentationVideoCaptionPreflight.UnavailableReason}";
 
     /// <summary>
     /// Opens the native Windows printer-selection dialog and returns the queue selected by the
