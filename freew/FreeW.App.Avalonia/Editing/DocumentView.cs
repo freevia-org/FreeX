@@ -11840,7 +11840,8 @@ public sealed partial class DocumentView : Control
 
     /// <summary>
     /// Returns the height of every wrapped line of an ordinary paragraph, in emission order, using the
-    /// same wrapping and line-spacing rules as <see cref="LayoutParagraphPaged"/>'s line loop.
+    /// same wrapping and line-spacing rules as <see cref="LayoutParagraphPaged"/>'s line loop. Square
+    /// and tight floating exclusions are evaluated at each simulated line position.
     /// </summary>
     private List<double> MeasurePlainParagraphLineHeights(
         IReadOnlyList<Cell> cells,
@@ -11854,12 +11855,14 @@ public sealed partial class DocumentView : Control
         IReadOnlyDictionary<int, double> automaticHyphenWidths,
         double firstLineInset = 0,
         double continuationInset = 0,
-        double paragraphLeftInset = 0)
+        double paragraphLeftInset = 0,
+        double? startContentYDip = null)
     {
         if (cells.Count == 0)
             return [ApplyLineSpacing(DefaultFontSizePt * PxPerPoint * 1.3 * naturalLineHeightScale, pf)];
 
         var lineHeights = new List<double>();
+        var simulatedContentY = startContentYDip ?? _layoutContentY;
         var advances = measured.ToArray();
         var lineStart = 0;
         var lineWidth = 0.0;
@@ -11887,7 +11890,9 @@ public sealed partial class DocumentView : Control
             var naturalHeight = DefaultFontSizePt * PxPerPoint * 1.3;
             for (var index = from; index < to; index++)
                 naturalHeight = Math.Max(naturalHeight, heights[index]);
-            lineHeights.Add(ApplyLineSpacing(naturalHeight * naturalLineHeightScale, pf));
+            var lineHeight = ApplyLineSpacing(naturalHeight * naturalLineHeightScale, pf);
+            lineHeights.Add(lineHeight);
+            simulatedContentY += lineHeight;
         }
 
         for (var index = 0; index < cells.Count; index++)
@@ -11908,7 +11913,20 @@ public sealed partial class DocumentView : Control
                 lastBreak = index;
 
             var inset = lineHeights.Count == 0 ? firstLineInset : continuationInset;
-            var lineAvailable = Math.Max(20, availableWidth - inset);
+            var lineNaturalHeight = DefaultFontSizePt * PxPerPoint * 1.3;
+            for (var lineCell = lineStart; lineCell <= index; lineCell++)
+                lineNaturalHeight = Math.Max(lineNaturalHeight, heights[lineCell]);
+            var lineHeight = ApplyLineSpacing(lineNaturalHeight * naturalLineHeightScale, pf);
+            var lineAlignWidth = Math.Max(20, availableWidth - inset);
+            // Match the actual line loop's vertical wrap band before deciding where this measured line ends.
+            var lineAvailable = _wrapExclusions.Count == 0
+                ? lineAlignWidth
+                : BuildFloatingTextWrapLinePlan(
+                    lineHeight,
+                    lineAlignWidth,
+                    lineContentYDip: simulatedContentY,
+                    currentContentYDip: simulatedContentY,
+                    textLeftInsetDip: paragraphLeftInset + inset).EffectiveTextWidthDip;
             advances[index] = Advance(index, lineWidth, inset);
             if (lineWidth + advances[index] > lineAvailable && index > lineStart)
             {
@@ -12444,6 +12462,9 @@ public sealed partial class DocumentView : Control
         var supportsCompleteParagraphPlanning = dropCapPlan is null
             && _wrapExclusions.Count == 0
             && cells.All(cell => !cell.IsPageBreak && !cell.IsColumnBreak);
+        var supportsWidowOrphanPlanning = dropCapPlan is null
+            && cells.All(cell => !cell.IsPageBreak && !cell.IsColumnBreak)
+            && _wrapExclusions.All(zone => zone.Wrapping is ImageWrapping.Square or ImageWrapping.Tight);
         if ((keepParagraphTogether || keepWithNext) && supportsCompleteParagraphPlanning)
         {
             var paragraphHeight = MeasurePlainParagraphHeight(
@@ -12458,12 +12479,12 @@ public sealed partial class DocumentView : Control
             }
             ReserveCompleteParagraph(paragraphHeight);
         }
-        else if (supportsCompleteParagraphPlanning && DocumentParagraphPaginationPlanner.IsWidowControlEffective(pf))
+        else if (supportsWidowOrphanPlanning && DocumentParagraphPaginationPlanner.IsWidowControlEffective(pf))
         {
             widowLineHeights = MeasurePlainParagraphLineHeights(
                 cells, measured, heights, availableWidth, pf, _doc.Page,
                 naturalLineHeightScale, automaticHyphenationText, automaticHyphenWidths,
-                firstLinePlanningInset, continuationPlanningInset, paraLeftInset);
+                firstLinePlanningInset, continuationPlanningInset, paraLeftInset, anchorContentY);
             widowBreakBeforeLine = PlanWidowOrphanBreak(widowLineHeights);
         }
 
