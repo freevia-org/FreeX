@@ -154,7 +154,8 @@ public static class PresentationBackstagePrintRequestPlanner
             plan.Options.Collate,
             plan.Options.ColorMode,
             plan.Options.FrameSlides,
-            plan.Options.IncludeCommentsAndInkMarkup);
+            plan.Options.IncludeCommentsAndInkMarkup,
+            plan.Options.HandoutOrder);
     }
 
     public static PresentationPrintRequest WithCustomRange(

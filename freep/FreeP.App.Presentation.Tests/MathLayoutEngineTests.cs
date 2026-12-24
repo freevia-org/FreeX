@@ -1801,6 +1801,22 @@ public sealed class MathLayoutEngineTests
     }
 
     [Fact]
+    public void Row_DifferentialBoxRetainsGroupAndAddsLeadingSpace()
+    {
+        static MathNode Parse(string flag) => OmmlParser.Parse(
+            $"<m:oMath xmlns:m=\"http://schemas.openxmlformats.org/officeDocument/2006/math\">" +
+            "<m:r><m:t>x</m:t></m:r><m:box><m:boxPr>" + flag +
+            "</m:boxPr><m:e><m:r><m:t>dx</m:t></m:r></m:e></m:box></m:oMath>", "fallback");
+
+        var differential = Parse("<m:diff/>");
+        var ordinary = Parse("<m:diff m:val=\"0\"/>");
+        var diffLayout = MathLayoutEngine.Layout(differential, "Cambria Math", FontSizePt);
+        var ordinaryLayout = MathLayoutEngine.Layout(ordinary, "Cambria Math", FontSizePt);
+        diffLayout.Metrics.Width.Should().BeApproximately(
+            ordinaryLayout.Metrics.Width + FontSizePt * 96.0 / 72.0 * 0.10, 0.01);
+    }
+
+    [Fact]
     public void Box_LayoutsAsTransparentChildWrapper()
     {
         var child = new MathNode.Frac(Run("1"), new MathNode.Rad(null, Run("x")));
