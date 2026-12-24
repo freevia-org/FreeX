@@ -3599,7 +3599,8 @@ public sealed partial class MainWindow : Window
         {
             var (document, ranges) = editor.GetSelectionRichSnapshot();
             richDocument = FreeWClipboardApplicationWorkflow.BuildSelectionRichDocument(document, ranges);
-            nativeDocument = FreeWClipboardApplicationWorkflow.BuildSelectionNativeDocument(document, ranges);
+            nativeDocument = FreeWClipboardApplicationWorkflow.BuildSelectionNativeDocument(
+                document, ranges, editor.IsWholeBodyTableSelection);
         }
         var result = await FreeWClipboardApplicationWorkflow.WriteSelectionAsync(
             _platformClipboard,
