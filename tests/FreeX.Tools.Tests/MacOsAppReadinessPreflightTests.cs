@@ -2352,6 +2352,7 @@ public sealed class MacOsAppReadinessPreflightTests
             public sealed class MainWindow
             {
                 private const string NativeWorkbookExtension = ".fxl";
+                private void ResetFormatCellFontColor() => fontColorBox.SelectAutomaticFontColor();
                 private const ShellFocusTarget DefaultShellFocusTarget = ShellFocusTarget.Worksheet;
                 private const ShellFocusTarget RibbonShellFocusTarget = ShellFocusTarget.Ribbon;
                 private const ShellFocusTarget FormulaBarShellFocusTarget = ShellFocusTarget.FormulaBar;
