@@ -162,7 +162,7 @@ internal sealed partial class BackstageView : UserControl
                 () =>
                 {
                     _printSession.ApplyCustomRange(_customRangeInput.Text);
-                    _frame.Show("Print");
+                    _frame.Show(SisterBackstageEntryPlanner.PrintPaneId);
                 })
             {
                 HorizontalAlignment = HorizontalAlignment.Left,
@@ -289,7 +289,7 @@ internal sealed partial class BackstageView : UserControl
                 button.Click += (_, _) =>
                 {
                     _printSession.SetRequest(request);
-                    _frame.Show("Print");
+                    _frame.Show(SisterBackstageEntryPlanner.PrintPaneId);
                 };
                 panel.Children.Add(button);
                 continue;

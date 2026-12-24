@@ -158,7 +158,7 @@ internal sealed partial class BackstageView : UserControl
                     button.Click += (_, _) =>
                     {
                         _printSession.SetRequest(request);
-                        _backstage.Show("Print");
+                        _backstage.Show(SisterBackstageEntryPlanner.PrintPaneId);
                     };
                     panel.Children.Add(button);
                 }
@@ -194,7 +194,7 @@ internal sealed partial class BackstageView : UserControl
         _customRangeApplyButton.Click += (_, _) =>
         {
             _printSession.ApplyCustomRange(_customRangeInput.Text);
-            _backstage.Show(surface.PrintHeading);
+            _backstage.Show(SisterBackstageEntryPlanner.PrintPaneId);
         };
         panel.Children.Add(_customRangeInput);
         panel.Children.Add(_customRangeApplyButton);
