@@ -14,4 +14,5 @@ public sealed record FormulaEvaluationOptions(
     bool UseR1C1ReferenceStyle)
 {
     public int? OpenWorkbookSheetCount { get; init; }
+    public FreeX.Core.Model.CellAddress? SelectedCell { get; init; }
 }
