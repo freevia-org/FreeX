@@ -225,6 +225,7 @@ public sealed record PageTextBoxBlock(
     public string? DefaultTextFamily { get; init; }
     public double TextScale { get; init; } = 1;
     public bool ForceBlackText { get; init; }
+    public bool TextWrap { get; init; } = true;
     public double RotationDegrees { get; init; }
     public bool FlipHorizontal { get; init; }
     public bool FlipVertical { get; init; }
