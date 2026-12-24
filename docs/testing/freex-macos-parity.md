@@ -11,6 +11,8 @@ This log tracks focused functionality and rendering checks of the Avalonia FreeX
 
 ## Executed checks
 
+- 2026-12-24: The Avalonia print-preview raster suite passes 126/126 cases. Its general chart-content check now covers all 31 non-stock chart types supported by the portable layout engine; the existing volume-stock case separately verifies volume bars, OHLC prices, and a chart data table. Picture crop, flip, rotation, and printed chart geometry checks remain in the same suite. Native Windows comparison remains open. No WPF tests ran.
+
 - 2026-12-24: Native Avalonia Quick Analysis smoke passed on macOS at 1120×720 and 520×380 window sizes. The popup opened over the worksheet, focused Data Bars, and rendered its preview; Escape closed the popup and cleared the preview. At the compact size, the gallery remained inside the worksheet viewport and exposed vertical scrolling. Four-corner placement/scrolling and Windows comparison remain open. No WPF tests ran.
 - 2026-12-24: Native Avalonia Print Preview rendered the line chart from `testchartsheet.xlsx` on a portrait page at fit zoom, including its value axis and legend. Worksheet-chart output, cropped pictures, text search, and Windows comparison remain open. No WPF tests ran.
 
