@@ -63,7 +63,8 @@ public static class SlideShowBrushUnderlinePlanner
         if (!TryPlanTiming(shape, animation, out var timing) || timing is null) return null;
 
         var result = new List<SlideShowBrushUnderlineLetter>();
-        double? top = null, right = null;
+        double? top = null, right = null, bottom = null;
+        int lines = 0;
         for (int index = 0; index < timing.OffsetsMs.Count; index++)
         {
             uint i = timing.Start + (uint)index;
@@ -71,10 +72,20 @@ public static class SlideShowBrushUnderlinePlanner
             if (rects is not { Count: 1 }) return null;
             var r = rects[0];
             if (!double.IsFinite(r.X) || !double.IsFinite(r.Y) || !double.IsFinite(r.Width) || !double.IsFinite(r.Height) ||
-                r.Width <= 0 || r.Height <= 0 || (top.HasValue && Math.Abs(r.Y - top.Value) > 0.5) ||
-                (right.HasValue && r.X < right.Value - 0.5)) return null;
+                r.Width <= 0 || r.Height <= 0) return null;
+            bool newLine = !top.HasValue || Math.Abs(r.Y - top.Value) > 0.5;
+            if (newLine)
+            {
+                // Only accept distinct downward lines; overlapping or reordered clips cannot be composited safely.
+                if (++lines > 8 || (bottom.HasValue && r.Y < bottom.Value - 0.5)) return null;
+                top = r.Y;
+                right = null;
+                bottom = r.Y + r.Height;
+            }
+            if (right.HasValue && r.X < right.Value - 0.5) return null;
             top = r.Y;
             right = r.X + r.Width;
+            bottom = Math.Max(bottom!.Value, r.Y + r.Height);
             result.Add(new(i, timing.OffsetsMs[index], r));
         }
         return result;

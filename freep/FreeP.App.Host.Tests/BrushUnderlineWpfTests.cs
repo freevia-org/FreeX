@@ -20,7 +20,7 @@ public sealed class BrushUnderlineWpfTests
         var deck = Presentation.CreateEmpty();
         var slide = deck.Slides[0];
         var shape = new SlideShape { Id = 7, Kind = SlideShapeKind.AutoShape, OffsetXEmu = 40 * 9525,
-            OffsetYEmu = 40 * 9525, ExtentCxEmu = 850 * 9525, ExtentCyEmu = 100 * 9525,
+            OffsetYEmu = 40 * 9525, ExtentCxEmu = 420 * 9525, ExtentCyEmu = 160 * 9525,
             TextBody = new TextBody { Paragraphs = { new Paragraph { Runs = { new Run { Text = "Brush on underline for a normal sentence", FontFamily = "Arial", FontSizePt = 24, Strikethrough = true } } } } } };
         slide.Shapes.Add(shape);
         var animation = PresentationAnimationCommandPlanner.BuildUnderlineAnimation(7);
@@ -30,6 +30,7 @@ public sealed class BrushUnderlineWpfTests
         {
             using var measure = SlideCanvas.CreateCharacterRangeMeasure(deck, slide);
             var letters = Assert.IsAssignableFrom<IReadOnlyList<SlideShowBrushUnderlineLetter>>(SlideShowBrushUnderlinePlanner.Plan(shape, animation, measure.Measure));
+            Assert.True(letters.Select(l => l.Bounds.Y).Distinct().Count() > 1);
             var render = typeof(SlideShowWindow).GetMethod("RenderShapeToOverlayBitmap", BindingFlags.Instance | BindingFlags.NonPublic)!;
             var create = typeof(SlideShowWindow).GetMethod("CreateAnimationOverlayElement", BindingFlags.Instance | BindingFlags.NonPublic)!;
             var canvas = new Canvas { Width = 960, Height = 540 };
