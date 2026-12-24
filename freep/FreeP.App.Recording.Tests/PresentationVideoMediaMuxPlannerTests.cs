@@ -28,6 +28,31 @@ public sealed class PresentationVideoMediaMuxPlannerTests
     }
 
     [Fact]
+    public void Narration_tracks_are_trimmed_before_delay_without_trimming_unknown_durations()
+    {
+        var mediaPlan = new PresentationVideoMediaMuxPlan(
+            NarrationTracks:
+            [
+                new(PresentationRecordingMediaArtifactKind.NarrationAudio, "first.audio",
+                    TimeSpan.FromSeconds(2), TimeSpan.FromMilliseconds(1250)),
+                new(PresentationRecordingMediaArtifactKind.NarrationAudio, "second.audio",
+                    TimeSpan.FromSeconds(4), TimeSpan.Zero),
+            ],
+            CameraTracks: [],
+            CaptionTracks: [],
+            VideoDuration: TimeSpan.FromSeconds(10));
+
+        var arguments = PresentationVideoMediaMuxPlanner.BuildFfmpegArguments(
+            ConcatPath, OutputPath, Encoder, mediaPlan);
+
+        ValueAfter(arguments, "-filter_complex").Should()
+            .Contain("[1:a]atrim=duration=1.25,adelay=2000:all=1[a0]")
+            .And.Contain("[2:a]adelay=4000:all=1[a1]")
+            .And.Contain("amix=inputs=2");
+        ValueAfter(arguments, "-t").Should().Be("10");
+    }
+
+    [Fact]
     public void Narration_shorter_than_video_does_not_truncate_the_export_to_narration_length()
     {
         // 60s of slides, 20s of narration: the whole 60s deck must still be exported.
