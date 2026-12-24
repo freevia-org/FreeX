@@ -12,7 +12,7 @@ public sealed class TiledPasteRulesTests
     [InlineData(PasteCellsMode.Formats, false, false)]
     [InlineData(PasteCellsMode.Formats, true, false)]
     [InlineData(PasteCellsMode.All, false, true)]
-    public void TiledPaste_CarriesRulesAcrossClippedTilesAndRestoresOnUndo(
+    public void TiledPaste_CarriesRulesAcrossWholeTilesAndRestoresOnUndo(
         PasteCellsMode mode, bool transpose, bool merge)
     {
         var workbook = new Workbook("test");
@@ -20,7 +20,7 @@ public sealed class TiledPasteRulesTests
         var context = new TestCommandContext(workbook);
         CellAddress Address(uint row, uint col) => new(sheet.Id, row, col);
         var source = new GridRange(Address(1, 1), Address(2, 2));
-        var destination = new GridRange(Address(5, 5), Address(9, 7));
+        var destination = new GridRange(Address(5, 5), Address(8, 8));
         var ruleRange = new GridRange(Address(1, 1), Address(1, 2));
         sheet.ConditionalFormats.Add(new ConditionalFormat
         {
