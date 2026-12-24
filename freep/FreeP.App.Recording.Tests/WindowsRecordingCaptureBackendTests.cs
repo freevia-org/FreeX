@@ -379,6 +379,33 @@ public sealed class WindowsRecordingCaptureBackendTests
     }
 
     [Fact]
+    public void StartFailure_IsReportedOnceAndDoesNotPreventRetry()
+    {
+        var engine = new FakeCaptureEngine { StartException = new UnauthorizedAccessException("denied") };
+        var backend = CreateBackend(
+            new FakeDeviceCatalog(new SlideShowRecordingCaptureDeviceDescriptor(
+                SlideShowRecordingCaptureDeviceKind.Microphone,
+                "mic", "Studio microphone", true, true, "audio/wav")),
+            engine);
+        var started = DateTimeOffset.UtcNow;
+        var start = new SlideShowRecordingCaptureStartRequest(
+            SlideShowRecordingMediaArtifactKind.NarrationAudio, 0, started, "narration.wav", "audio/wav");
+        var complete = new SlideShowRecordingCaptureRequest(
+            start.Kind, 0, started, started.AddSeconds(1), 1000, start.SuggestedFileName, start.ContentType);
+
+        backend.BeginCapture(start);
+        var failure = backend.CompleteCapture(complete);
+        failure.IsDeferred.Should().BeTrue();
+        failure.StatusText.Should().Contain("permission was denied").And.Contain("Studio microphone");
+        engine.CompleteCount.Should().Be(0);
+
+        engine.StartException = null;
+        backend.BeginCapture(start);
+        backend.CompleteCapture(complete).IsCaptured.Should().BeTrue();
+        engine.CompleteCount.Should().Be(1);
+    }
+
+    [Fact]
     public void HostMetadata_ControlsPackagePathAndCapturedResult()
     {
         var metadata = new WindowsRecordingHostMetadata(
@@ -580,14 +607,19 @@ public sealed class WindowsRecordingCaptureBackendTests
     private sealed class FakeCaptureEngine : IWindowsRecordingCaptureEngine
     {
         public List<WindowsRecordingCaptureStartRequest> StartedRequests { get; } = new();
+        public Exception? StartException { get; set; }
+        public int CompleteCount { get; private set; }
 
         public void BeginCapture(WindowsRecordingCaptureStartRequest request)
         {
+            if (StartException is not null)
+                throw StartException;
             StartedRequests.Add(request);
         }
 
         public WindowsRecordingCaptureResult CompleteCapture(WindowsRecordingCaptureRequest request)
         {
+            CompleteCount++;
             var payload = System.Text.Encoding.UTF8.GetBytes(
                 $"{request.Device.Kind}|{request.Device.DeviceId}|{request.SlideIndex}|{request.DurationMs}|{request.PackagePath}");
 
