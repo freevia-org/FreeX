@@ -64,6 +64,16 @@ public sealed partial class NativeJsonAdapter
         public string? Title { get; set; }
         public ChartManualLayoutModel? TitleLayout { get; set; }
         public bool TitleOverlay { get; set; }
+        public double? XAxisTitleFontSize { get; set; }
+        public double? XAxisTitleRotation { get; set; }
+        public CellColor? XAxisTitleTextColor { get; set; }
+        public ThemeColorReferenceDto? XAxisTitleTextThemeColor { get; set; }
+        public string? XAxisTitleVerbatimXml { get; set; }
+        public double? YAxisTitleFontSize { get; set; }
+        public double? YAxisTitleRotation { get; set; }
+        public CellColor? YAxisTitleTextColor { get; set; }
+        public ThemeColorReferenceDto? YAxisTitleTextThemeColor { get; set; }
+        public string? YAxisTitleVerbatimXml { get; set; }
         public string? XAxisTitle { get; set; }
         public ChartManualLayoutModel? XAxisTitleLayout { get; set; }
         public string? YAxisTitle { get; set; }
@@ -315,6 +325,36 @@ public sealed partial class NativeJsonAdapter
 
         /// <summary>See <see cref="ChartModel.SecondaryAxisMinorUnit"/>.</summary>
         public double? SecondaryAxisMinorUnit { get; set; }
+        public string? SecondaryAxisTitle { get; set; }
+        public ChartManualLayoutModel? SecondaryAxisTitleLayout { get; set; }
+        public string? SecondaryAxisTitleVerbatimXml { get; set; }
+        public double? SecondaryAxisTitleFontSize { get; set; }
+        public CellColor? SecondaryAxisTitleTextColor { get; set; }
+        public ThemeColorReferenceDto? SecondaryAxisTitleTextThemeColor { get; set; }
+        public double? SecondaryAxisTitleRotation { get; set; }
+        public double? SecondaryAxisLabelFontSize { get; set; }
+        public double? SecondaryAxisLabelAngle { get; set; }
+        public CellColor? SecondaryAxisLabelTextColor { get; set; }
+        public ThemeColorReferenceDto? SecondaryAxisLabelTextThemeColor { get; set; }
+        public double? SecondaryAxisMinimum { get; set; }
+        public double? SecondaryAxisMaximum { get; set; }
+        public ChartDataLabelNumberFormat SecondaryAxisNumberFormat { get; set; }
+        public string? SecondaryAxisNumberFormatCode { get; set; }
+        public bool? SecondaryAxisNumberFormatSourceLinked { get; set; }
+        public bool? SecondaryAxisReverseOrder { get; set; }
+        public bool? SecondaryAxisLogScale { get; set; }
+        public double? SecondaryAxisLogBase { get; set; }
+        public ChartAxisTickStyle? SecondaryAxisMajorTickStyle { get; set; }
+        public ChartAxisTickStyle? SecondaryAxisMinorTickStyle { get; set; }
+        public ChartAxisCrosses? SecondaryAxisCrosses { get; set; }
+        public double? SecondaryAxisCrossesAt { get; set; }
+        public ChartAxisCrossBetween? SecondaryAxisCrossBetween { get; set; }
+        public ChartAxisDisplayUnit? SecondaryAxisDisplayUnit { get; set; }
+        public double? SecondaryAxisCustomDisplayUnit { get; set; }
+        public bool ShowSecondaryAxisDisplayUnitLabel { get; set; }
+        public bool ShowXAxisDisplayUnitLabel { get; set; }
+        public bool ShowYAxisDisplayUnitLabel { get; set; }
+
         public List<int>? ComboLineSeriesIndexes { get; set; }
         public List<int>? ComboAreaSeriesIndexes { get; set; }
         public List<ChartSeriesFormat>? SeriesFormats { get; set; }
