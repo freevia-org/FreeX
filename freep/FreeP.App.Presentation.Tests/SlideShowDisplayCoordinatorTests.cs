@@ -5,6 +5,23 @@ namespace FreeP.App.Compositor.Tests;
 public sealed class SlideShowDisplayCoordinatorTests
 {
     [Fact]
+    public void QueuedTimerTicksCannotConsumeANewerArm()
+    {
+        var arms = new SlideShowAutoAdvanceArm();
+        var first = arms.Arm(1);
+        arms.Stop();
+        arms.TryConsume(first).Should().BeFalse();
+
+        // Unblanking can rearm the same display version.
+        var resumed = arms.Arm(1);
+        arms.TryConsume(first).Should().BeFalse();
+        var next = arms.Arm(2);
+        arms.TryConsume(resumed).Should().BeFalse();
+        arms.TryConsume(next).Should().BeTrue();
+        arms.TryConsume(next).Should().BeFalse();
+    }
+
+    [Fact]
     public void CoordinatorSource_RemainsFrameworkNeutralAndExcludesMediaPlaybackSession()
     {
         var root = TestWorkspaceFileLocator.FindDirectoryContainingFileFromBaseDirectory("FreeP.slnx");

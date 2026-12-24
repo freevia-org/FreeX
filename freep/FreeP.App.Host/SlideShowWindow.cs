@@ -60,9 +60,8 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
     private readonly SlideShowRuntimeApplication _runtime;
     private readonly SlideShowRuntimeSession _runtimeSession;
     private readonly Action<int, string?>? _setSlideNotesText;
-    private readonly DispatcherTimer  _autoAdvanceTimer;
+    private DispatcherTimer? _autoAdvanceTimer;
     private readonly DispatcherTimer  _kioskRestartTimer;
-    private long _autoAdvanceDisplayVersion;
     private readonly SlideShowNativePresenterWindowHost<PresenterViewWindow> _presenterViewHost;
     private bool _zoomShowBackgroundForTransition = true;
 
@@ -248,13 +247,6 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
         Content = _root;
 
         // ── Auto-advance timer ─────────────────────────────────────────────────
-        _autoAdvanceTimer = new DispatcherTimer(DispatcherPriority.Background)
-        {
-            IsEnabled = false
-        };
-        _autoAdvanceTimer.Tick += (_, _) =>
-            _runtime.HandleAutoAdvanceElapsed(_autoAdvanceDisplayVersion);
-
         _kioskRestartTimer = new DispatcherTimer(DispatcherPriority.Background)
         {
             IsEnabled = false,
@@ -263,7 +255,7 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
             _runtime.HandleKioskRestartElapsed();
 
         _runtime.BindRenderer(new SlideShowRuntimeRendererCallbacks(
-            _autoAdvanceTimer.Stop,
+            StopAutoAdvanceTimer,
             CloseSlideShow,
             PlayAnimationStep,
             navigation => DisplayCurrentSlide(

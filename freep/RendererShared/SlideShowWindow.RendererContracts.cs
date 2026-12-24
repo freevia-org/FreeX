@@ -2,6 +2,12 @@ using FreeP.App.Compositor;
 using FreeP.Core.Model;
 
 #if FREEP_WPF_RENDERER
+using System.Windows.Threading;
+#elif FREEP_AVALONIA_RENDERER
+using Avalonia.Threading;
+#endif
+
+#if FREEP_WPF_RENDERER
 namespace FreeP.App.Host;
 #elif FREEP_AVALONIA_RENDERER
 namespace FreeP.App.Avalonia;
@@ -16,15 +22,34 @@ namespace FreeP.App.Avalonia;
 /// </summary>
 public sealed partial class SlideShowWindow
 {
-    void ISlideShowDisplayRenderer.StopAutoAdvanceTimer() => _autoAdvanceTimer.Stop();
+    private readonly SlideShowAutoAdvanceArm _autoAdvanceArm = new();
+
+    private void StopAutoAdvanceTimer()
+    {
+        _autoAdvanceArm.Stop();
+        _autoAdvanceTimer?.Stop();
+        _autoAdvanceTimer = null;
+    }
+
+    void ISlideShowDisplayRenderer.StopAutoAdvanceTimer() => StopAutoAdvanceTimer();
 
     void ISlideShowDisplayRenderer.StartAutoAdvanceTimer(
         TimeSpan interval,
         long displayVersion)
     {
-        _autoAdvanceDisplayVersion = displayVersion;
-        _autoAdvanceTimer.Interval = interval;
-        _autoAdvanceTimer.Start();
+        StopAutoAdvanceTimer();
+        var arm = _autoAdvanceArm.Arm(displayVersion);
+        // A separate timer per arm keeps queued ticks bound to their original token.
+        var timer = new DispatcherTimer(DispatcherPriority.Background) { Interval = interval };
+        _autoAdvanceTimer = timer;
+        timer.Tick += (_, _) =>
+        {
+            if (!_autoAdvanceArm.TryConsume(arm))
+                return;
+            StopAutoAdvanceTimer();
+            _runtime.HandleAutoAdvanceElapsed(arm.DisplayVersion);
+        };
+        timer.Start();
     }
 
     void ISlideShowDisplayRenderer.StopKioskRestartTimer() => _kioskRestartTimer.Stop();
