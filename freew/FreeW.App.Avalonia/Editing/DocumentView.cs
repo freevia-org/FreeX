@@ -18056,10 +18056,11 @@ public sealed partial class DocumentView : Control
         DrawShapeEditPointHandles(context, rect, blockIndex, runIndex);
     }
 
-    private static void DrawFloatingSelection(
+    internal static void DrawFloatingSelection(
         DrawingContext context, Rect rect, double angle, bool flipH, bool flipV)
     {
-        context.DrawRectangle(null, FloatSelectionPen, rect);
+        using (PushDrawingObjectTransform(context, rect, angle, flipH, flipV))
+            context.DrawRectangle(null, FloatSelectionPen, rect);
 
         foreach (var (_, hRect) in HandleRects(rect, angle, flipH, flipV))
         {
