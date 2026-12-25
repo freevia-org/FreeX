@@ -1397,6 +1397,8 @@ public static class MathLayoutEngine
 
         if (acc.AccentChar == "\u20D7")
             return LayoutVectorAccent(baseBox, em);
+        if (acc.AccentChar is "^" or "\u0302" or "\u02C6")
+            return LayoutCircumflexAccent(baseBox, em);
 
         // Reserve the measured glyph bounds, not just a nominal accent band.
         var accentGlyph = IsHorizontalRuleAccent(acc.AccentChar)
@@ -1440,6 +1442,25 @@ public static class MathLayoutEngine
         c.Children.Add(baseBox);
 
         return c;
+    }
+
+    private static MathBox LayoutCircumflexAccent(MathBox baseBox, double em)
+    {
+        double width = Math.Max(baseBox.Metrics.Width, em * 0.5);
+        double height = Math.Min(width * 0.35, em * 0.25);
+        double gap = em * 0.06;
+        double thickness = Math.Max(1, em * 0.045);
+        var result = new MathBox.Container();
+        result.Metrics.Width = width;
+        result.Metrics.Height = height + gap + baseBox.Metrics.Height;
+        result.Metrics.Ascent = height + gap + baseBox.Metrics.Ascent;
+
+        AddLine(result, 0, height, width / 2, 0, thickness);
+        AddLine(result, width / 2, 0, width, height, thickness);
+        baseBox.X = (width - baseBox.Metrics.Width) / 2;
+        baseBox.Y = height + gap;
+        result.Children.Add(baseBox);
+        return result;
     }
 
     private static MathBox LayoutVectorAccent(MathBox baseBox, double em)
