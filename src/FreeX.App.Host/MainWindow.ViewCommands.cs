@@ -536,14 +536,11 @@ public partial class MainWindow
             if (dialog.ShowDialog() != true)
                 return;
 
-            var (selectedColumnWidths, selectedRowHeights) = GetSelectionPixelMetrics(SheetGrid.SelectedRange);
-            var zoomPercent = ZoomSelectionPlanner.CalculateZoomPercent(
-                dialog.Result.ZoomPercent,
-                dialog.Result.FitSelection,
-                SheetGrid.ActualWidth,
-                SheetGrid.ActualHeight,
-                selectedColumnWidths,
-                selectedRowHeights);
+            var zoomPercent = dialog.Result.FitSelection
+                ? CalculateSelectionFitZoom(SheetGrid.SelectedRange is { } selectedRange
+                    ? ZoomSelectionPlanner.ResolveFitRange(selectedRange, SheetGrid.SelectedRanges)
+                    : null)
+                : dialog.Result.ZoomPercent;
             ZoomSlider.Value = StatusZoomSliderValueForPercent(zoomPercent);
         }
         finally
@@ -577,12 +574,7 @@ public partial class MainWindow
         // R79-render-namebar-statusbar-5-4: fit the bounding box of the WHOLE multi-area selection
         // (Ctrl+click-added disjoint ranges), not just the last-clicked active range.
         var range = ZoomSelectionPlanner.ResolveFitRange(activeRange, SheetGrid.SelectedRanges);
-        var (selectedColumnWidths, selectedRowHeights) = GetSelectionPixelMetrics(range);
-        var fitPct = ZoomSelectionPlanner.CalculateFitPercent(
-            SheetGrid.ActualWidth,
-            SheetGrid.ActualHeight,
-            selectedColumnWidths,
-            selectedRowHeights);
+        var fitPct = CalculateSelectionFitZoom(range);
         ZoomSlider.Value = StatusZoomSliderValueForPercent(fitPct);
         // R79-render-namebar-statusbar-5-1: changing the zoom % alone never moves the scrollbars --
         // scroll the (now-correctly-sized) selection into view the same way every other
@@ -590,37 +582,17 @@ public partial class MainWindow
         EnsureCellVisible(range.Start);
     }
 
-    /// <summary>
-    /// Builds the selection's actual per-column pixel widths and per-row pixel heights (honoring
-    /// custom <see cref="Sheet.ColumnWidths"/>/<see cref="Sheet.RowHeights"/> and skipping
-    /// effectively-hidden columns/rows, matching <c>ViewportService</c>'s metrics builder), for use
-    /// with Excel-accurate Zoom-to-Selection fitting. Falls back to the sheet defaults when there is
-    /// no active sheet or range.
-    /// </summary>
-    private (IReadOnlyList<double> ColumnWidths, IReadOnlyList<double> RowHeights) GetSelectionPixelMetrics(
-        GridRange? range)
+    // The shared planner stops as soon as either axis forces minimum zoom. This avoids
+    // materializing a metric for every row of a whole-column or whole-sheet selection.
+    private int CalculateSelectionFitZoom(GridRange? range)
     {
         var sheet = _workbook.GetSheet(_currentSheetId);
-        if (sheet is null || range is not { } selection)
-            return (Array.Empty<double>(), Array.Empty<double>());
-
-        var columnWidths = new List<double>();
-        for (var col = selection.Start.Col; col <= selection.End.Col; col++)
-        {
-            if (sheet.IsColEffectivelyHidden(col)) continue;
-            var widthChars = sheet.ColumnWidths.GetValueOrDefault(col, sheet.DefaultColumnWidth);
-            columnWidths.Add(ColumnWidthPixelMapper.ColumnWidthToPixels(widthChars));
-        }
-
-        var rowHeights = new List<double>();
-        for (var row = selection.Start.Row; row <= selection.End.Row; row++)
-        {
-            if (sheet.IsRowEffectivelyHidden(row)) continue;
-            rowHeights.Add(sheet.RowHeights.GetValueOrDefault(row, sheet.DefaultRowHeight));
-        }
-
-        return (columnWidths, rowHeights);
+        return sheet is null || range is null
+            ? (int)ZoomLevelMapper.DefaultZoomPercent
+            : ZoomSelectionPlanner.CalculateFitWholePercent(
+                SheetGrid.ActualWidth, SheetGrid.ActualHeight, sheet, range.Value);
     }
+
     private void ZoomSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
         if (ZoomSlider == null || SheetGrid == null || StatusZoomText == null) return;
