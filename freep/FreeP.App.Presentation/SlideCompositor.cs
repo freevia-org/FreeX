@@ -604,13 +604,19 @@ public static class SlideCompositor
         if (fx is null) return null;
 
         bool hasBevel = fx.BevelTop is not null || fx.BevelBottom is not null;
-        if (!fx.HasOuterShadow && !fx.HasGlow && !fx.HasSoftEdge && fx.Reflection is null
+        if (!fx.HasOuterShadow && !fx.HasInnerShadow && !fx.HasGlow && !fx.HasSoftEdge && fx.Reflection is null
             && !hasBevel && fx.ExtrusionHeightEmu == 0 && fx.ContourWidthEmu == 0
             && string.IsNullOrEmpty(fx.PrstMaterial) && fx.Scene3d is null)
             return null;
 
         return new ResolvedShapeEffects
         {
+            HasInnerShadow = fx.HasInnerShadow,
+            InnerShadowColor = fx.InnerShadowColor,
+            InnerShadowAlpha = fx.InnerShadowAlpha,
+            InnerShadowBlurDip = fx.InnerShadowBlurRadEmu / EmuPerDip,
+            InnerShadowDistDip = fx.InnerShadowDistEmu / EmuPerDip,
+            InnerShadowDirDeg = fx.InnerShadowDirDeg,
             HasOuterShadow     = fx.HasOuterShadow,
             OuterShadowColor   = fx.OuterShadowColor,
             OuterShadowAlpha   = fx.OuterShadowAlpha,
