@@ -398,7 +398,8 @@ public class DocxRoundTripTests
                     new TabStop(216, TabStopAlignment.Right, TabLeader.Underline),
                     new TabStop(324, TabStopAlignment.Decimal, TabLeader.None),
                     new TabStop(396, TabStopAlignment.Left, TabLeader.Heavy),
-                    new TabStop(468, TabStopAlignment.Left, TabLeader.MiddleDot)
+                    new TabStop(468, TabStopAlignment.Left, TabLeader.MiddleDot),
+                    new TabStop(500, TabStopAlignment.Bar)
                 ]
             }
         });
@@ -412,7 +413,8 @@ public class DocxRoundTripTests
             new TabStop(216, TabStopAlignment.Right, TabLeader.Underline),
             new TabStop(324, TabStopAlignment.Decimal, TabLeader.None),
             new TabStop(396, TabStopAlignment.Left, TabLeader.Heavy),
-            new TabStop(468, TabStopAlignment.Left, TabLeader.MiddleDot));
+            new TabStop(468, TabStopAlignment.Left, TabLeader.MiddleDot),
+            new TabStop(500, TabStopAlignment.Bar));
     }
 
     [Fact]

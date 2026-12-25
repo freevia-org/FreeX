@@ -1749,6 +1749,7 @@ public sealed partial class MainWindow : Window
                 TabStopAlignment.Center => "C",
                 TabStopAlignment.Right => "R",
                 TabStopAlignment.Decimal => ".",
+                TabStopAlignment.Bar => "|",
                 _ => "L"
             };
             button.ToolTip = _hRuler.SelectedTabStopAlignment switch
@@ -1756,6 +1757,7 @@ public sealed partial class MainWindow : Window
                 TabStopAlignment.Center => UiText.Get("Ruler_CenterTab_ToolTip"),
                 TabStopAlignment.Right => UiText.Get("Ruler_RightTab_ToolTip"),
                 TabStopAlignment.Decimal => UiText.Get("Ruler_DecimalTab_ToolTip"),
+                TabStopAlignment.Bar => UiText.Get("Ruler_BarTab_ToolTip"),
                 _ => UiText.Get("Ruler_LeftTab_ToolTip")
             };
         }
@@ -1767,6 +1769,7 @@ public sealed partial class MainWindow : Window
                 TabStopAlignment.Left => TabStopAlignment.Center,
                 TabStopAlignment.Center => TabStopAlignment.Right,
                 TabStopAlignment.Right => TabStopAlignment.Decimal,
+                TabStopAlignment.Decimal => TabStopAlignment.Bar,
                 _ => TabStopAlignment.Left
             };
             Refresh();

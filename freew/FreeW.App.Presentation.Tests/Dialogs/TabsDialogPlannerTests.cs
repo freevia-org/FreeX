@@ -9,13 +9,14 @@ public sealed class TabsDialogPlannerTests
     public void Choices_ExposeWordTabsDialogOptionsInDisplayOrder()
     {
         TabsDialogPlanner.Alignments.Select(choice => choice.Label)
-            .Should().Equal("Left", "Center", "Right", "Decimal");
+            .Should().Equal("Left", "Center", "Right", "Decimal", "Bar");
         TabsDialogPlanner.Alignments.Select(choice => choice.Value)
             .Should().Equal(
                 TabStopAlignment.Left,
                 TabStopAlignment.Center,
                 TabStopAlignment.Right,
-                TabStopAlignment.Decimal);
+                TabStopAlignment.Decimal,
+                TabStopAlignment.Bar);
 
         TabsDialogPlanner.Leaders.Select(choice => choice.Label)
             .Should().Equal("1 None", "2 ....", "3 ----", "4 ____", "5 ━━━", "6 ····");
