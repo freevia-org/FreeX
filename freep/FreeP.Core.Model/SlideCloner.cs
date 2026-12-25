@@ -536,6 +536,10 @@ public static class SlideCloner
 
     private static ChartAxis CloneChartAxis(ChartAxis a) => new()
     {
+        IsDateAxis        = a.IsDateAxis,
+        BaseTimeUnit      = a.BaseTimeUnit,
+        MajorTimeUnit    = a.MajorTimeUnit,
+        MinorTimeUnit    = a.MinorTimeUnit,
         AxisId            = a.AxisId,
         AxisPosition      = a.AxisPosition,
         Title             = a.Title,

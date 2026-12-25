@@ -205,6 +205,10 @@ public sealed class SetChartSeriesOptionsCommand : IPresentationCommand
         ? null
         : new ChartAxis
         {
+            IsDateAxis = source.IsDateAxis,
+            BaseTimeUnit = source.BaseTimeUnit,
+            MajorTimeUnit = source.MajorTimeUnit,
+            MinorTimeUnit = source.MinorTimeUnit,
             Title = source.Title,
             NumberFormatCode = source.NumberFormatCode,
             NumberFormatSourceLinked = source.NumberFormatSourceLinked,

@@ -613,9 +613,17 @@ public sealed class ChartSeries
     public ChartSeriesFormulaReferences FormulaReferences { get; } = new();
 }
 
+/// <summary>Calendar unit used by a DrawingML date axis.</summary>
+public enum ChartDateAxisTimeUnit { Days, Months, Years }
+
 /// <summary>Configuration for one chart axis (category or value).</summary>
 public sealed class ChartAxis
 {
+    /// <summary>Whether this category axis was authored as c:dateAx rather than c:catAx.</summary>
+    public bool IsDateAxis { get; set; }
+    public ChartDateAxisTimeUnit? BaseTimeUnit { get; set; }
+    public ChartDateAxisTimeUnit? MajorTimeUnit { get; set; }
+    public ChartDateAxisTimeUnit? MinorTimeUnit { get; set; }
     /// <summary>Source axis identity, when read from OOXML.</summary>
     public uint? AxisId { get; set; }
 
