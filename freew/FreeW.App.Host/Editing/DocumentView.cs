@@ -13438,7 +13438,7 @@ public sealed partial class DocumentView : RichTextBox
             Width = plan.AdvanceDip <= 0
                 ? 0
                 : Math.Max(ParagraphTabStopLayoutPlanner.MinimumAdvanceDip, plan.AdvanceDip),
-            Height = 1,
+            Height = plan.Leader == TabLeader.MiddleDot ? 8 : 1,
             IsHitTestVisible = false
         };
         return new InlineUIContainer(element) { BaselineAlignment = BaselineAlignment.Baseline };

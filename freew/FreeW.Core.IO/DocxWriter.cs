@@ -4152,6 +4152,8 @@ public static partial class DocxWriter
                 TabLeader.Dots => "dot",
                 TabLeader.Dashes => "hyphen",
                 TabLeader.Underline => "underscore",
+                TabLeader.Heavy => "heavy",
+                TabLeader.MiddleDot => "middleDot",
                 _ => "none"
             }));
         return tab;

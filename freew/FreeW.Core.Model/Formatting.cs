@@ -27,7 +27,7 @@ public enum TabStopAlignment { Left, Center, Right, Decimal }
 /// Leader fill drawn across the empty space a tab character jumps over (maps to OOXML
 /// w:tab/@w:leader). <see cref="None"/> leaves the gap blank.
 /// </summary>
-public enum TabLeader { None, Dots, Dashes, Underline }
+public enum TabLeader { None, Dots, Dashes, Underline, Heavy, MiddleDot }
 
 /// <summary>
 /// Immutable paragraph tab stop (pPr/w:tabs/w:tab). Round-trips to docx as a single
