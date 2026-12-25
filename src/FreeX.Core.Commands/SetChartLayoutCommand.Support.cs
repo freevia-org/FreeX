@@ -242,6 +242,7 @@ public sealed partial class SetChartLayoutCommand
         snapshot.YAxisDisplayUnits?.Apply(chart, false);
         snapshot.SecondaryAxisDisplayUnits?.Apply(chart, false, true);
         chart.Title = snapshot.Title;
+        chart.TitleFormula = snapshot.TitleFormula;
         chart.XAxisTitle = snapshot.XAxisTitle;
         chart.YAxisTitle = snapshot.YAxisTitle;
         chart.SecondaryAxisTitle = snapshot.SecondaryAxisTitle;

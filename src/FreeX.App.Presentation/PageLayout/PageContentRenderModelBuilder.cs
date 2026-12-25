@@ -968,7 +968,7 @@ public static class PageContentRenderModelBuilder
             var cellLookup = BuildChartCellLookup(workbook, sheet, pageRows, pageColumns, chart);
             var liveSeries = LiveChartSeriesValueResolver.Create(workbook, chart);
             var liveNames = LiveChartSeriesNameResolver.Create(workbook, chart);
-            var overlayChart = chart;
+            var overlayChart = LiveChartTitleResolver.Apply(workbook, chart, sheet.Id);
             if (chart.SeriesRangeDataLabels.Count > 0 || chart.PointDataLabelFormats.Any(
                     format => format.CustomTextXml?.Contains("strRef", StringComparison.Ordinal) == true))
             {
@@ -983,7 +983,7 @@ public static class PageContentRenderModelBuilder
                 {
                     // Range-based print series retain worksheet indexes. Independently
                     // referenced series use the compact visible indexes from the layout.
-                    overlayChart = LiveChartRangeDataLabelResolver.Apply(workbook, request.WithChart(chart), sheet.Id,
+                    overlayChart = LiveChartRangeDataLabelResolver.Apply(workbook, request.WithChart(overlayChart), sheet.Id,
                         index => liveSeries?.GetValueOrDefault(index)?.Values is null).Chart;
                 }
             }
