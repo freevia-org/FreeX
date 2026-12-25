@@ -461,6 +461,8 @@ public sealed partial class DocumentView
     /// alone provides.
     /// </summary>
     internal bool ActivateContentControlAtForTest(Point point) => TryActivateContentControl(point);
+    internal bool ActivateLegacyFieldAtForTest(Point point) => TryActivateLegacyField(point);
+    internal bool LeaveLegacyFieldAtForTest(Point point) => LeaveLegacyFieldOnPointer(point);
 
     /// <summary>
     /// Operates the content control the header/footer caret sits on — the click gesture's own path, which
