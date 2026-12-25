@@ -164,7 +164,8 @@ public static partial class BuiltInFunctions
                 double v = Math.Abs(lu[r, col]);
                 if (v > pivotMax) { pivotMax = v; pivotRow = r; }
             }
-            if (pivotMax < 1e-300) return new NumberValue(0);
+            // Excel retains determinants with very small nonzero pivots.
+            if (pivotMax == 0) return new NumberValue(0);
             if (pivotRow != col)
             {
                 for (int j = 0; j < n; j++)
