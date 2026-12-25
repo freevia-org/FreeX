@@ -232,6 +232,9 @@ public sealed record ChartLayoutOptions(
     // itself (from options.LegendPosition being non-null), it does not read this back out of options.
     bool? LegendPositionExplicit = null)
 {
+    public bool ReplaceLinkedTitle { get; init; }
+    public bool ReplaceLinkedXAxisTitle { get; init; }
+    public bool ReplaceLinkedYAxisTitle { get; init; }
     public ChartAxisLabelAlignment? XAxisLabelAlignment { get; init; }
     public int? ThreeDRotationX { get; init; }
     public int? ThreeDHeightPercent { get; init; }
