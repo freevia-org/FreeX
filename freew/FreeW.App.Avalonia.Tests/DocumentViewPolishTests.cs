@@ -258,6 +258,44 @@ public sealed class DocumentViewPolishTests
         rightX.Should().BeGreaterThan(ContentLeft + 140, "the right stop must not be replaced by the already-passed 5pt stop");
     }
 
+    [Theory]
+    [InlineData(TabLeader.Heavy)]
+    [InlineData(TabLeader.MiddleDot)]
+    [InlineData(TabLeader.Dots)]
+    public async Task HF_authored_leaders_follow_header_and_footer_positions(TabLeader leader)
+    {
+        var ran = await OnUiThread(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            doc.Blocks.Add(new Paragraph("Body"));
+            Paragraph StoryParagraph(string text) => new(text)
+            {
+                Formatting = new ParagraphFormatting
+                {
+                    TabStops = new[] { new TabStop(200, TabStopAlignment.Right, leader) },
+                },
+            };
+            var header = new HeaderFooter();
+            header.Paragraphs.Add(StoryParagraph("Header\tEnd"));
+            var footer = new HeaderFooter();
+            footer.Paragraphs.Add(StoryParagraph("Footer\tEnd"));
+            doc.FinalSectionHeadersFooters.Header = header;
+            doc.FinalSectionHeadersFooters.Footer = footer;
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 4000));
+            var items = view.HeaderFooterItemsFull;
+            foreach (var label in new[] { "Header", "Footer" })
+            {
+                var item = items.Single(i => i.Text == label);
+                view.TabLeaderSpans.Should().Contain(span => span.Leader == leader
+                    && Math.Abs(span.Y - item.Y) < 0.1 && span.X2 > span.X1 && span.X1 >= item.X);
+            }
+        });
+        if (!ran) return;
+    }
+
     // PART 2 — Chart annotations (axis titles, data labels, legend)
     // ══════════════════════════════════════════════════════════════════════════════════════════════
 
