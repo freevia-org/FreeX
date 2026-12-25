@@ -157,6 +157,7 @@ public sealed class ChartSeriesOptionsPlanner
         new(ChartErrorValueType.Percentage, "Percentage"),
         new(ChartErrorValueType.StandardDeviation, "Standard deviation"),
         new(ChartErrorValueType.StandardError, "Standard error"),
+        new(ChartErrorValueType.Custom, "Custom"),
     ];
 
     public static IReadOnlyList<ChartTrendlineTypeOption> TrendlineTypeOptions { get; } =
@@ -193,6 +194,7 @@ public sealed class ChartSeriesOptionsPlanner
     private ChartErrorDirection _errorDirection;
     private ChartErrorBarType _errorBarType;
     private ChartErrorValueType _errorValueType;
+    private ChartErrorBars? _customErrorBars;
     private double _errorValue;
     private bool _errorNoEndCap;
     private bool _trendlineEnabled;
@@ -382,6 +384,7 @@ public sealed class ChartSeriesOptionsPlanner
         _showBubbleSize = labels?.ShowBubbleSize == true;
         _showLeaderLines = labels?.ShowLeaderLines;
         var errorBars = series.ErrorBars;
+        _customErrorBars = errorBars?.Clone();
         _errorBarsEnabled = errorBars is not null;
         _errorDirection = errorBars?.Direction ?? ChartErrorDirection.Y;
         _errorBarType = errorBars?.BarType ?? ChartErrorBarType.Both;
@@ -505,6 +508,10 @@ public sealed class ChartSeriesOptionsPlanner
                 ValueType = _errorValueType,
                 Value = _errorValue,
                 NoEndCap = _errorNoEndCap,
+                PlusValues = _customErrorBars?.PlusValues.ToArray() ?? Array.Empty<double?>(),
+                MinusValues = _customErrorBars?.MinusValues.ToArray() ?? Array.Empty<double?>(),
+                PlusFormula = _customErrorBars?.PlusFormula,
+                MinusFormula = _customErrorBars?.MinusFormula,
             }
             : null,
         Trendline: _trendlineEnabled

@@ -465,16 +465,7 @@ public static class SlideCloner
                 SpecifiedComponents = labels.SpecifiedComponents,
             };
 
-    private static ChartErrorBars? CloneChartErrorBars(ChartErrorBars? bars) => bars is null
-        ? null
-        : new ChartErrorBars
-        {
-            Direction = bars.Direction,
-            BarType = bars.BarType,
-            ValueType = bars.ValueType,
-            Value = bars.Value,
-            NoEndCap = bars.NoEndCap,
-        };
+    private static ChartErrorBars? CloneChartErrorBars(ChartErrorBars? bars) => bars?.Clone();
 
     private static ChartTrendline? CloneChartTrendline(ChartTrendline? trendline) => trendline is null
         ? null

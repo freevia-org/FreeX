@@ -421,6 +421,32 @@ public sealed class ChartRenderPlannerTests
         scene.ErrorBars[0].PlusEnd!.Value.X.Should().BeGreaterThan(scene.ErrorBars[0].Center.X);
     }
 
+    [Fact]
+    public void BuildScenePlan_CustomErrorBarsUsePointSpecificAsymmetricValues()
+    {
+        var chart = new ChartShape { ChartType = ChartType.LineMarkers, Categories = { "A", "B", "C" } };
+        var series = new ChartSeries
+        {
+            ErrorBars = new ChartErrorBars
+            {
+                ValueType = ChartErrorValueType.Custom,
+                PlusValues = new double?[] { 1, null, 3 },
+                MinusValues = new double?[] { 2, 4, null },
+            },
+        };
+        series.Values.AddRange(new double?[] { 10, 20, 30 });
+        chart.Series.Add(series);
+        var custom = ChartRenderPlanner.BuildScenePlan(chart, new ChartPlanRect(0, 0, 400, 300)).ErrorBars;
+        custom.Should().HaveCount(3);
+        custom[1].PlusEnd.Should().BeNull();
+        custom[2].MinusEnd.Should().BeNull();
+        series.ErrorBars = new ChartErrorBars { Value = 1 };
+        var reference = ChartRenderPlanner.BuildScenePlan(chart, new ChartPlanRect(0, 0, 400, 300)).ErrorBars;
+        double unit = reference[0].Center.Y - reference[0].PlusEnd!.Value.Y;
+        (custom[0].MinusEnd!.Value.Y - custom[0].Center.Y).Should().BeApproximately(2 * unit, 1e-8);
+        (custom[2].Center.Y - custom[2].PlusEnd!.Value.Y).Should().BeApproximately(3 * unit, 1e-8);
+    }
+
     [Theory]
     [InlineData(ChartErrorValueType.StandardDeviation, 2.0)]
     [InlineData(ChartErrorValueType.StandardError, 0.5773502691896258)]

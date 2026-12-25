@@ -86,16 +86,22 @@ public static class SlideShowWordFadePlanner
             lastOffset--;
             if (firstOffset > lastOffset) return null;
         }
+        int letterCount = 0;
         if (letters)
         {
             uint first = animation.ParagraphRangeStart ?? 0;
-            uint last = animation.ParagraphRangeEnd ?? first;
-            if ((!paragraphs && body.Paragraphs.Count != 1) || first != last || body.DefaultParaRightToLeft == true)
+            uint last = animation.ParagraphRangeEnd ?? (paragraphs ? first : (uint)body.Paragraphs.Count - 1);
+            if (animation.HasCharacterRange && body.Paragraphs.Count != 1 || body.DefaultParaRightToLeft == true)
                 return null;
-            var paragraph = body.Paragraphs[(int)first];
-            if (paragraph.RightToLeft == true || paragraph.Runs.Count != 1 ||
-                paragraph.Runs.Any(r => r.RightToLeft == true || r.Math is not null ||
-                    r.InlineImage is not null || r.InlineOleObject is not null || r.InlineTable is not null)) return null;
+            for (int i = (int)first; i <= last; i++)
+            {
+                var paragraph = body.Paragraphs[i];
+                if (paragraph.RightToLeft == true || paragraph.Runs.Count != 1 ||
+                    paragraph.Runs.Any(r => r.RightToLeft == true || r.Math is not null ||
+                        r.InlineImage is not null || r.InlineOleObject is not null || r.InlineTable is not null)) return null;
+                letterCount += paragraph.Runs[0].Text.Length;
+            }
+            if (animation.HasCharacterRange) letterCount = lastOffset - firstOffset + 1;
         }
         var matches = Regex.Matches(text, letters ? "[A-Za-z]" : "[^ \\n]+").Cast<Match>().Where(match =>
         {
@@ -105,9 +111,9 @@ public static class SlideShowWordFadePlanner
         // Partial words cannot be animated without changing the authored target.
         if (matches.Length is 0 or > 64 || animation.HasCharacterRange && matches.Any(match =>
             match.Index < firstOffset || match.Index + match.Length - 1 > lastOffset)) return null;
-        // Letter overlays are safe only for one contiguous ASCII sequence. The
-        // materializer also rejects overlapping native glyph rectangles.
-        if (letters && (matches.Length < 2 || matches.Length != lastOffset - firstOffset + 1)) return null;
+        // Paragraph separators have no glyph or clock. Other non-ASCII-letter
+        // content and overlapping native glyph rectangles retain fallback.
+        if (letters && (matches.Length < 2 || matches.Length != letterCount)) return null;
         if (backwards) Array.Reverse(matches);
         var words = new List<SlideShowWordFadeWord>(matches.Length);
         foreach (Match match in matches)

@@ -1544,7 +1544,9 @@ internal static class PptxChartReader
         var valueType = element.Element(C + "errValType")?.Attribute("val")?.Value;
         var barType = element.Element(C + "errBarType")?.Attribute("val")?.Value;
         var direction = element.Element(C + "errDir")?.Attribute("val")?.Value;
-        return new ChartErrorBars
+        var plus = element.Element(C + "plus");
+        var minus = element.Element(C + "minus");
+        var bars = new ChartErrorBars
         {
             Direction = direction == "x" ? ChartErrorDirection.X : ChartErrorDirection.Y,
             BarType = barType switch
@@ -1558,12 +1560,22 @@ internal static class PptxChartReader
                 "percentage" => ChartErrorValueType.Percentage,
                 "stdDev" => ChartErrorValueType.StandardDeviation,
                 "stdErr" => ChartErrorValueType.StandardError,
+                "cust" => ChartErrorValueType.Custom,
                 _ => ChartErrorValueType.Fixed,
             },
             Value = ParseDouble(element.Element(C + "val")?.Attribute("val")?.Value)
                 ?? (valueType == "stdDev" ? 1 : 0),
             NoEndCap = ParseBoolAttr(element.Element(C + "noEndCap")),
+            PlusFormula = ReadFormula(plus?.Element(C + "numRef")),
+            MinusFormula = ReadFormula(minus?.Element(C + "numRef")),
         };
+        var plusValues = new List<double?>();
+        var minusValues = new List<double?>();
+        if (plus is not null) ReadValues(plus, plusValues);
+        if (minus is not null) ReadValues(minus, minusValues);
+        bars.PlusValues = plusValues;
+        bars.MinusValues = minusValues;
+        return bars;
     }
 
     private static ChartTrendline? ReadTrendline(XElement? element)

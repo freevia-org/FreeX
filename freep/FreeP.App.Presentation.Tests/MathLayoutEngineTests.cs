@@ -840,6 +840,21 @@ public sealed class MathLayoutEngineTests
     }
 
     [Fact]
+    public void Acc_WithNarrowBase_ContainsAndCentersMeasuredAccentAndBase()
+    {
+        var box = MathLayoutEngine.Layout(new MathNode.Acc("W", Run("i")), "Cambria Math", FontSizePt);
+        var container = (MathBox.Container)box.Children[0];
+        var accent = container.Children.OfType<MathBox.Glyph>().Single(g => g.Text == "W");
+        var baseBox = container.Children.Last();
+
+        accent.X.Should().BeGreaterThanOrEqualTo(0);
+        (accent.X + accent.Metrics.Width).Should().BeLessThanOrEqualTo(box.Metrics.Width);
+        (accent.Y + accent.Metrics.Height).Should().BeLessThanOrEqualTo(baseBox.Y);
+        (baseBox.X + baseBox.Metrics.Width / 2).Should().BeApproximately(
+            accent.X + accent.Metrics.Width / 2, 0.001);
+    }
+
+    [Fact]
     public void Bar_OverlineAndUnderline_PositionHRuleAroundBase()
     {
         var over = MathLayoutEngine.Layout(new MathNode.Bar(Run("x")), "Cambria Math", FontSizePt);
