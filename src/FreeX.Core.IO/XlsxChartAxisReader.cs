@@ -305,20 +305,7 @@ internal static class XlsxChartAxisReader
             chart.YAxisTitleRotation = rotation;
     }
 
-    private static string? FirstNonBlankTitleText(XElement? titleElement)
-    {
-        if (titleElement is null)
-            return null;
-
-        foreach (var textElement in titleElement.Descendants(DrawingNs + "t"))
-        {
-            var text = textElement.Value;
-            if (!string.IsNullOrWhiteSpace(text))
-                return text;
-        }
-
-        return null;
-    }
+    private static string? FirstNonBlankTitleText(XElement? titleElement) => XlsxChartTitleText.Read(titleElement);
 
     private static void ApplyAxisTitleFormatting(XElement? axisElement, ChartModel chart, bool isXAxis)
     {
@@ -393,6 +380,10 @@ internal static class XlsxChartAxisReader
     /// </summary>
     private static bool HasRichAxisTitleFormatting(XElement titleElement)
     {
+        if (titleElement.Descendants(DrawingNs + "p").Skip(1).Any() ||
+            titleElement.Descendants(DrawingNs + "br").Any())
+            return true;
+
         var runs = titleElement.Descendants(DrawingNs + "r").ToList();
         if (runs.Count > 1)
             return true;

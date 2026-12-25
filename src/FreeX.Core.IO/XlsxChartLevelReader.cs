@@ -297,12 +297,8 @@ internal static class XlsxChartLevelReader
         if (element is null)
             return null;
 
-        foreach (var text in element.Descendants(DrawingNs + "t"))
-        {
-            var value = text.Value;
-            if (!string.IsNullOrWhiteSpace(value))
-                return value;
-        }
+        if (XlsxChartTitleText.Read(element) is { } title)
+            return title;
 
         // chartEx titles carry plain text in <cx:tx><cx:txData><cx:v>.
         foreach (var text in element.Descendants(ChartExNs + "v"))

@@ -101,9 +101,13 @@ public static partial class BuiltInFunctions
         double db = ToNumber(bottomValue);
         double dt = ToNumber(topValue);
         if (!double.IsFinite(db) || !double.IsFinite(dt)) return ErrorValue.Num;
-        if (!TryTruncateToLong(db, out long bottom) || !TryTruncateToLong(dt, out long top))
+        // Excel checks the original ordering first, then narrows the interval to
+        // integers. If it contains none, Excel returns the ceiling of the bottom.
+        if (db > dt) return ErrorValue.Num;
+        if (!TryTruncateToLong(Math.Ceiling(db), out long bottom) ||
+            !TryTruncateToLong(Math.Floor(dt), out long top))
             return ErrorValue.Num;
-        if (bottom > top) return ErrorValue.Num;
+        if (bottom > top) top = bottom;
         // NextInt64(min, max) is [min, max); add 1 to make top inclusive.
         long exclusiveTop;
         try { exclusiveTop = checked(top + 1); }

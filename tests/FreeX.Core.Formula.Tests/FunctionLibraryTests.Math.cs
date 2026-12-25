@@ -440,6 +440,39 @@ public partial class FunctionLibraryTests
         }
     }
 
+    [Theory]
+    [InlineData("=RANDBETWEEN(1.2,1.8)", 2)]
+    [InlineData("=RANDBETWEEN(1.2,2.1)", 2)]
+    [InlineData("=RANDBETWEEN(-1.9,-1.1)", -1)]
+    [InlineData("=RANDBETWEEN(-2.8,-1.2)", -2)]
+    [InlineData("=RANDBETWEEN(1.5,1.5)", 2)]
+    public void Randbetween_FractionalBounds_UsesExcelIntegerInterval(string formula, double expected)
+    {
+        _eval.Evaluate(formula, MakeSheet()).Should().Be(new NumberValue(expected));
+    }
+
+    [Theory]
+    [InlineData("=RANDBETWEEN(1.2,1.1)")]
+    [InlineData("=RANDBETWEEN(-1.1,-1.2)")]
+    public void Randbetween_ReversedFractionalBounds_ReturnsNumError(string formula)
+    {
+        _eval.Evaluate(formula, MakeSheet()).Should().Be(ErrorValue.Num);
+    }
+
+    [Fact]
+    public void Randbetween_FractionalBounds_SpillsElementwise()
+    {
+        var sheet = MakeSheet(
+            (1, 1, new NumberValue(1.2)),
+            (2, 1, new NumberValue(-2.8)),
+            (1, 2, new NumberValue(1.8)),
+            (2, 2, new NumberValue(-1.2)));
+        var result = _eval.Evaluate("=RANDBETWEEN(A1:A2,B1:B2)", sheet)
+            .Should().BeOfType<RangeValue>().Subject;
+        result.At(1, 1).Should().Be(new NumberValue(2));
+        result.At(2, 1).Should().Be(new NumberValue(-2));
+    }
+
     [Fact]
     public void Randbetween_SameShapeBottomAndTopRanges_SpillElementwise()
     {
