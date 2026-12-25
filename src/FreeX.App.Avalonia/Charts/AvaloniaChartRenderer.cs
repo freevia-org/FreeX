@@ -232,6 +232,9 @@ public sealed class AvaloniaChartRenderer
         if (!isTreemap)
             RenderDataLabels(canvas, layout.DataLabels, layout.Series, layout.PlotArea);
 
+        // Draw the object outline over plot content, while keeping manually positioned titles above it.
+        AddChartAreaBorder(canvas, width, height);
+
         // Chart title -- drawn last so a title dragged over the plot area (manual layout) stays on top
         // of the plot background, gridlines and series like Excel, instead of disappearing behind them.
         // Constrained to the space reserved above layout.PlotArea so a large title font (or a small
@@ -246,8 +249,6 @@ public sealed class AvaloniaChartRenderer
                 categoryAxis: ReferenceEquals(titleBelowTable, layout.CategoryAxis),
                 positionOverride: dataTable.Top + dataTable.Height + 2);
 
-        // The worksheet host draws the chart object outline after its contents.
-        AddChartAreaBorder(canvas, width, height);
         return canvas;
     }
 
