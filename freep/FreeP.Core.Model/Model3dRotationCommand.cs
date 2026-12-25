@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Xml;
 using System.Xml.Linq;
 using Free.Shared.Drawing;
+using Free.Shared.Opc;
 
 namespace FreeP.Core.Model;
 
@@ -102,8 +103,7 @@ public sealed class SetModel3dRotationCommand : IPresentationCommand
             return false;
         try
         {
-            using var reader = XmlReader.Create(new StringReader(xml),
-                new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit });
+            using var reader = XmlReader.Create(new StringReader(xml), SecureXmlReaderSettings.Create());
             document = XDocument.Load(reader, LoadOptions.PreserveWhitespace);
             var models = document.Descendants(ModelNs + "model3d").ToList();
             if (models.Count != 1)
