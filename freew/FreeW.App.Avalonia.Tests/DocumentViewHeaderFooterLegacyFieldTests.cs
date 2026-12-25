@@ -15,6 +15,54 @@ public sealed class DocumentViewHeaderFooterLegacyFieldTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public async Task Pointer_activation_uses_the_rendered_checkbox_identity(bool footer)
+        => await Session.Dispatch(() =>
+        {
+            var field = LegacyFormField.CreateDefault(LegacyFormFieldKind.CheckBox);
+            var paragraph = new Paragraph();
+            paragraph.Runs.Add(new Run(field.DisplayText(null))
+            {
+                ComplexField = new ComplexField("FORMCHECKBOX", FormField: field)
+            });
+            paragraph.Runs.Add(new Run(field.DisplayText(null))
+            {
+                ComplexField = new ComplexField("FORMCHECKBOX", FormField: field with { Name = "Second" })
+            });
+            var second = paragraph.Runs[1].ComplexField;
+            var story = new HeaderFooter();
+            story.Paragraphs.Clear();
+            story.Paragraphs.Add(paragraph);
+            var document = TextDocument.CreateEmpty();
+            if (footer)
+                document.FinalSectionHeadersFooters.Footer = story;
+            else
+                document.FinalSectionHeadersFooters.Header = story;
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.SetProtection(ProtectionMode.FillingForms);
+            view.Measure(new Size(816, 4000));
+
+            Point? hit = null;
+            for (var y = 0; y < 1200 && hit is null; y += 4)
+                for (var x = 0; x < 816; x += 2)
+                    if (ReferenceEquals(view.LegacyHeaderFooterFieldAt(new Point(x, y)), second))
+                    {
+                        hit = new Point(x, y);
+                        break;
+                    }
+            hit.Should().NotBeNull();
+            view.ActivateHfLegacyField(hit!.Value).Should().BeTrue();
+            paragraph.Runs[0].ComplexField!.FormField!.IsChecked.Should().Be(field.IsChecked);
+            paragraph.Runs[1].ComplexField!.FormField!.IsChecked.Should().Be(!field.IsChecked);
+            view.Undo();
+            paragraph.Runs[1].ComplexField!.FormField!.IsChecked.Should().Be(field.IsChecked);
+            view.ActivateHfLegacyField(new Point(0, 0)).Should().BeFalse();
+            return true;
+        }, CancellationToken.None);
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task Options_hit_the_rendered_story_field_not_the_body(bool footer)
         => await Session.Dispatch(() =>
         {
