@@ -15,8 +15,11 @@ public sealed partial class DocumentView
     internal bool TryRequestLegacyFieldOptions(Point point)
     {
         if (!RestrictEditingPolicy.Allows(RestrictEditingOperationKind.BodyTextEdit)
-            || LegacyFormFieldOptionsRequested is null
-            || LegacyFieldGlyphAt(point)?.SourceRun?.ComplexField is not { FormField: not null } field)
+            || LegacyFormFieldOptionsRequested is null)
+            return false;
+
+        var field = LegacyHeaderFooterFieldAt(point) ?? LegacyFieldGlyphAt(point)?.SourceRun?.ComplexField;
+        if (field?.FormField is null)
             return false;
 
         LegacyFormFieldOptionsRequested.Invoke(field);
