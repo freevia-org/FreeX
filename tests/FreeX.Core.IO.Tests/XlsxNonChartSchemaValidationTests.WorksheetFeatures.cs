@@ -5981,7 +5981,8 @@ public sealed partial class XlsxNonChartSchemaValidationTests
     {
         var worksheetNs = pageBreaks.Name.Namespace;
         pageBreaks.Attribute("count")!.Value.Should().Be("1");
-        pageBreaks.Attribute("manualBreakCount")!.Value.Should().Be("1");
+        // An omitted man attribute defaults to false in SpreadsheetML.
+        pageBreaks.Attribute("manualBreakCount")!.Value.Should().Be("0");
         pageBreaks.Attribute("customAttr").Should().BeNull();
         pageBreaks.Elements().Should().ContainSingle();
         var breakElement = pageBreaks.Elements(worksheetNs + "brk").Should().ContainSingle().Subject;

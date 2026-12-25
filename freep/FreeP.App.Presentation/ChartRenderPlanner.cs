@@ -7781,7 +7781,7 @@ public static partial class ChartRenderPlanner
         {
             foreach (var value in series.Values)
             {
-                if (value.HasValue)
+                if (value.HasValue && double.IsFinite(value.Value))
                     dataMax = Math.Max(dataMax, Math.Abs(value.Value));
             }
         }
@@ -7793,13 +7793,41 @@ public static partial class ChartRenderPlanner
         double radarMax = importedRadar
             ? Math.Ceiling(dataMax / 10.0) * 10.0
             : dataMax;
+        var axis = chart.ValueAxis;
+        bool authoredScale = axis.Min.HasValue || axis.Max.HasValue || axis.MajorUnit.HasValue || axis.ReverseOrder;
+        double radarMin = axis.Min is double min && double.IsFinite(min) ? min : 0;
+        if (axis.Max is double max && double.IsFinite(max))
+            radarMax = max;
+        if (!double.IsFinite(radarMax) || radarMax <= radarMin)
+        {
+            radarMin = 0;
+            radarMax = dataMax;
+        }
+
+        // Keep authored tick spacing, but bound work for pathological major units.
+        double span = radarMax - radarMin;
+        double requestedRings = axis.MajorUnit is double unit && unit > 0 && double.IsFinite(unit)
+            ? Math.Ceiling(span / unit)
+            : ringCount;
+        bool exactTicks = double.IsFinite(requestedRings) && requestedRings >= 1 &&
+            requestedRings <= MaximumRenderedValueIntervals && double.IsFinite(span);
+        ringCount = exactTicks ? (int)requestedRings : MaximumRenderedValueIntervals;
+        var tickFractions = new double[ringCount + 1];
+        for (int i = 0; i <= ringCount; i++)
+        {
+            double fraction = exactTicks && axis.MajorUnit is double step && step > 0 && double.IsFinite(step)
+                ? Math.Min(1, step * i / span)
+                : i / (double)ringCount;
+            tickFractions[i] = axis.ReverseOrder ? 1 - fraction : fraction;
+        }
+        Array.Sort(tickFractions);
         var gridStroke = importedRadar
             ? new ChartStrokePlan(new SrgbColor(0x80, 0x80, 0x80), Alpha: 255, Thickness: 0.5)
             : DefaultGridLineStroke();
         var rings = new List<ChartRadarRingPrimitive>();
         for (int ring = 1; ring <= ringCount; ring++)
         {
-            double ringRadius = radius * ring / ringCount;
+            double ringRadius = radius * tickFractions[ring];
             var points = new ChartPlanPoint[categoryCount];
             for (int categoryIndex = 0; categoryIndex < categoryCount; categoryIndex++)
             {
@@ -7827,14 +7855,16 @@ public static partial class ChartRenderPlanner
         }
 
         var valueLabels = new List<ChartTextPlan>();
-        if (importedRadar)
+        if (importedRadar || authoredScale)
         {
             for (int ring = 0; ring <= ringCount; ring++)
             {
-                double ringRadius = radius * ring / ringCount;
+                double fraction = tickFractions[ring];
+                double ringRadius = radius * fraction;
                 double labelY = center.Y - ringRadius - 7.0 + ImportedRadarValueLabelOffsetY;
                 valueLabels.Add(new ChartTextPlan(
-                    FormatAxisValue(radarMax * ring / ringCount),
+                    FormatAxisValue(InterpolateFiniteRange(radarMin, radarMax,
+                        axis.ReverseOrder ? 1 - fraction : fraction)),
                     new ChartPlanRect(
                         center.X - 58.0 + ImportedRadarValueLabelOffsetX,
                         labelY,
@@ -7880,10 +7910,14 @@ public static partial class ChartRenderPlanner
                 double? value = ResolveBlankSensitiveValue(
                     chart,
                     categoryIndex < series.Values.Count ? series.Values[categoryIndex] : null);
-                if (!value.HasValue)
+                if (!value.HasValue || !double.IsFinite(value.Value))
                     continue;
 
-                double fraction = Math.Clamp(value.Value / dataMax, 0, 1);
+                double fraction = authoredScale
+                    ? ClampNormalizedValue(ResolveFiniteInterpolationFraction(value.Value, radarMin, radarMax))
+                    : Math.Clamp(value.Value / dataMax, 0, 1);
+                if (axis.ReverseOrder)
+                    fraction = 1 - fraction;
                 double angle = GetRadarAngle(categoryIndex, categoryCount);
                 pointSlots[categoryIndex] = new ChartPlanPoint(
                     center.X + radius * fraction * Math.Cos(angle),
@@ -7943,7 +7977,7 @@ public static partial class ChartRenderPlanner
         {
             Center = center,
             Radius = radius,
-            ValueMaximum = dataMax,
+            ValueMaximum = authoredScale ? radarMax : dataMax,
             ValueLabels = valueLabels
         };
     }

@@ -3237,6 +3237,13 @@ public sealed partial class MainWindow : Window,
         if (!_workareaSession.CanOpenDomainDialog(PresentationDomainDialogKind.RotationOptions))
             return;
 
+        if (Model3dRotationSession.IsSelectedModel(Editor))
+        {
+            if (Model3dRotationSession.TryCreate(Editor) is { } modelRotation)
+                ShowDomainDialog(new Model3dRotationDialog(modelRotation));
+            return;
+        }
+
         ShowDomainDialog(new RotationOptionsDialog(Editor));
     }
 

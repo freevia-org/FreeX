@@ -344,8 +344,8 @@ public abstract class MathNode
         public bool Grow { get; }
 
         /// <summary>
-        /// Delimiter shape from <c>m:dPr/m:shp</c>. Match keeps the existing
-        /// stretchy delimiter behavior; centered uses ordinary glyph height.
+        /// Delimiter shape from <c>m:dPr/m:shp</c>. Centered grows around the
+        /// math axis; match follows the content bounds.
         /// </summary>
         public DelimiterShape Shape { get; }
 
@@ -358,7 +358,7 @@ public abstract class MathNode
             IReadOnlyList<MathNode> elements,
             string sepChar = ",",
             bool grow = true,
-            DelimiterShape shape = DelimiterShape.Match)
+            DelimiterShape shape = DelimiterShape.Centered)
         {
             BegChar = begChar;
             EndChar = endChar;

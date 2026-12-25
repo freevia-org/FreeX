@@ -785,9 +785,9 @@ public static class OmmlParser
         // delimiters keep normal glyph height instead of stretching to content.
         var growEl = dPr?.Element(M + "grow");
         bool grow = growEl is null || IsOnOffOn(growEl);
-        var shape = ReadVal(dPr?.Element(M + "shp")) == "centered"
-            ? MathNode.Delim.DelimiterShape.Centered
-            : MathNode.Delim.DelimiterShape.Match;
+        var shape = ReadVal(dPr?.Element(M + "shp")) == "match"
+            ? MathNode.Delim.DelimiterShape.Match
+            : MathNode.Delim.DelimiterShape.Centered;
 
         var elements = new List<MathNode>();
         foreach (var eEl in el.Elements(M + "e"))

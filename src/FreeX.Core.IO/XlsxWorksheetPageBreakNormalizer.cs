@@ -21,7 +21,7 @@ internal static class XlsxWorksheetPageBreakNormalizer
         var breakCount = pageBreaks.Elements(WorksheetNs + "brk").Count();
         var manualBreakCount = pageBreaks
             .Elements(WorksheetNs + "brk")
-            .Count(element => !string.Equals(element.Attribute("man")?.Value, "0", StringComparison.Ordinal));
+            .Count(element => element.Attribute("man")?.Value is "1" or "true");
 
         changed |= XlsxXmlNormalizationHelpers.SetAttributeIfChanged(pageBreaks, "count", breakCount.ToString(CultureInfo.InvariantCulture));
         changed |= XlsxXmlNormalizationHelpers.SetAttributeIfChanged(pageBreaks, "manualBreakCount", manualBreakCount.ToString(CultureInfo.InvariantCulture));

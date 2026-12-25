@@ -19,7 +19,10 @@ public sealed class MixedTextFadeAvaloniaTests
     [Fact]
     public Task EquivalentClickGatedFadesReuseTheSameClip() => VerifyMixedFades(equivalent: true);
 
-    private static async Task VerifyMixedFades(bool equivalent)
+    [Fact]
+    public Task CrossingEntrancesRevealOnlyNewText() => VerifyMixedFades(equivalent: false, crossing: true);
+
+    private static async Task VerifyMixedFades(bool equivalent, bool crossing = false)
     {
         var ran = await HeadlessUiThread.Run(() =>
         {
@@ -33,9 +36,9 @@ public sealed class MixedTextFadeAvaloniaTests
             slide.Shapes.Add(shape);
             slide.Animations.Add(new ShapeAnimation { ShapeId = 7, Kind = AnimationKind.Entrance,
                 Preset = AnimationPreset.Fade, ParagraphRangeStart = 0, ParagraphRangeEnd = 0 });
-            slide.Animations.Add(new ShapeAnimation { ShapeId = 7, Kind = AnimationKind.Exit,
-                Preset = AnimationPreset.Fade, Trigger = equivalent ? AnimationTrigger.OnClick : AnimationTrigger.WithPrevious,
-                CharacterRangeStart = equivalent ? 0u : 11u, CharacterRangeEnd = equivalent ? 9u : 16u });
+            slide.Animations.Add(new ShapeAnimation { ShapeId = 7, Kind = crossing ? AnimationKind.Entrance : AnimationKind.Exit,
+                Preset = AnimationPreset.Fade, Trigger = equivalent || crossing ? AnimationTrigger.OnClick : AnimationTrigger.WithPrevious,
+                CharacterRangeStart = crossing ? 6u : equivalent ? 0u : 11u, CharacterRangeEnd = equivalent ? 9u : 16u });
             var window = new SlideShowWindow(deck, startIndex: 0);
             try
             {
@@ -55,7 +58,7 @@ public sealed class MixedTextFadeAvaloniaTests
                 var second = targets.Resolve(ops[1])!;
                 Assert.Equal(equivalent, ReferenceEquals(first, second));
                 Assert.Equal(0, first.Opacity);
-                Assert.Equal(equivalent ? 0 : 1, second.Opacity);
+                Assert.Equal(equivalent || crossing ? 0 : 1, second.Opacity);
                 byte[] Frame()
                 {
                     canvas.Measure(new Size(960, 540));
@@ -87,7 +90,7 @@ public sealed class MixedTextFadeAvaloniaTests
                 first.Opacity = 1;
                 var revealed = Frame();
                 AssertChangesWithin(before, revealed, 0, 9);
-                second.Opacity = 0;
+                second.Opacity = crossing ? 1 : 0;
                 AssertChangesWithin(revealed, Frame(), equivalent ? 0u : 11u, equivalent ? 9u : 16u);
             }
             finally { window.Close(); }

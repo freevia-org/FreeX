@@ -7,7 +7,8 @@ namespace FreeP.App.Compositor;
 public static class SlideShowMixedTextFadePlanner
 {
     public static IReadOnlyDictionary<ShapeAnimation, (uint Start, uint End)>? Plan(
-        SlideShape shape, IReadOnlyList<ShapeAnimation> characters, IReadOnlyList<ShapeAnimation> paragraphs)
+        SlideShape shape, IReadOnlyList<ShapeAnimation> characters, IReadOnlyList<ShapeAnimation> paragraphs,
+        IReadOnlyList<ShapeAnimation>? authoredOrder = null)
     {
         if (characters.Count == 0 || paragraphs.Count == 0 || characters.Count + paragraphs.Count > 64 ||
             shape.Kind != SlideShapeKind.AutoShape || shape.IsHidden || shape.RotationDeg != 0 || shape.FlipH || shape.FlipV ||
@@ -58,6 +59,38 @@ public static class SlideShowMixedTextFadePlanner
         for (int i = 1; i < ordered.Length; i++)
         {
             if (ordered[i].Start > ordered[i - 1].End) continue;
+            // For two sequential fades in the same direction, the intersection is
+            // already at the requested endpoint. Animate only the second target's
+            // new text, provided it is a single contiguous range.
+            if (ordered.Length == 2 && characters.Count == 1 && paragraphs.Count == 1 &&
+                authoredOrder is { Count: 2 } && authoredOrder.Distinct().Count() == 2 &&
+                authoredOrder.All(result.ContainsKey) && authoredOrder[0].Kind == authoredOrder[1].Kind &&
+                authoredOrder.All(a => a.Trigger == AnimationTrigger.OnClick && !a.AutoReverse &&
+                    a.BehaviorAutoReverse is null && !a.RepeatIndefinitely && (a.RepeatCount is null or 1)))
+            {
+                var first = result[authoredOrder[0]];
+                var second = result[authoredOrder[1]];
+                if (first.Start < second.Start && second.Start <= first.End && first.End < second.End)
+                    second.Start = first.End + 1;
+                else if (second.Start < first.Start && first.Start <= second.End && second.End < first.End)
+                    second.End = first.Start - 1;
+                else
+                    return null;
+                // Paragraph separators have no glyphs to animate.
+                while (text[(int)second.Start] == '\n')
+                {
+                    if (second.Start == second.End) return null;
+                    second.Start++;
+                }
+                while (text[(int)second.End] == '\n')
+                {
+                    if (second.Start == second.End) return null;
+                    second.End--;
+                }
+                if (second.Start > second.End || !SlideShowCharacterRangeGeometry.IsValid(shape, second.Start, second.End)) return null;
+                result[authoredOrder[1]] = second;
+                return result;
+            }
             // An identical paragraph/character target can reuse one overlay when
             // opposite fades are independently click-gated. Partial overlaps and
             // concurrent effects still require independent compositing.

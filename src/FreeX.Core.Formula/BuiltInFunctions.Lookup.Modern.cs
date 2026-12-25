@@ -133,6 +133,14 @@ public static partial class BuiltInFunctions
         var lookupIsVertical = lookupArr.ColCount == 1;
         var lookupIsHorizontal = lookupArr.RowCount == 1;
         if (!lookupIsVertical && !lookupIsHorizontal) return ErrorValue.Value;
+        // A single lookup cell has no inherent orientation. Use the return vector's
+        // orientation so either a row or a column can be returned as a spill.
+        if (lookupIsVertical && lookupIsHorizontal)
+        {
+            if (returnArr.RowCount != 1 && returnArr.ColCount != 1) return ErrorValue.Value;
+            lookupIsVertical = returnArr.RowCount == 1;
+            lookupIsHorizontal = !lookupIsVertical;
+        }
         if (lookupIsVertical && returnArr.RowCount != lookupArr.RowCount) return ErrorValue.Value;
         if (lookupIsHorizontal && returnArr.ColCount != lookupArr.ColCount) return ErrorValue.Value;
         if (!LookupRangeVector.TryCreate(lookupArr, out var lookupVector)) return ErrorValue.Value;
