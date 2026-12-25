@@ -85,7 +85,8 @@ public sealed record DocumentAccessibilityNode(
     /// (a tick and a cross, say) otherwise reports every ticked box as unticked to a screen reader.
     /// </summary>
     bool IsCheckBoxChecked = false,
-    IReadOnlyList<DocumentAccessibilityTableStep>? TablePath = null)
+    IReadOnlyList<DocumentAccessibilityTableStep>? TablePath = null,
+    bool IsLegacyFormField = false)
 {
     public IReadOnlyList<DocumentAccessibilityNode> SemanticChildren => Children ?? [];
 }
@@ -561,6 +562,28 @@ public static class DocumentAccessibilityNodePlanner
         {
             var run = paragraph.Runs[runIndex];
             var runId = $"{id}:run:{runIndex}";
+
+            if (run.ComplexField?.FormField is { } legacy)
+            {
+                var (kind, legacyLabel) = legacy.Kind switch
+                {
+                    LegacyFormFieldKind.CheckBox => (ContentControlKind.CheckBox, "Check box"),
+                    LegacyFormFieldKind.DropDown => (ContentControlKind.DropDownList, "Drop-down list"),
+                    _ => (ContentControlKind.PlainText, "Text field")
+                };
+                var policy = RestrictEditingEnforcementPolicy.From(document.Protection, document.MarkedAsFinal);
+                var name = string.IsNullOrWhiteSpace(legacy.Name) ? legacyLabel : $"{legacy.Name}, {legacyLabel.ToLowerInvariant()}";
+                children.Add(new DocumentAccessibilityNode(
+                    $"{runId}:legacyfield", DocumentAccessibilityNodeKind.ContentControl,
+                    name, run.Text, legacyLabel, blockIndex, rowIndex, columnIndex, paragraphIndex,
+                    runIndex, textOffset, run.Text.Length, ContentControlKind: kind,
+                    IsReadOnly: !LegacyFormFieldInteractionPlanner.CanFill(legacy, policy),
+                    IsCheckBoxChecked: legacy.Kind == LegacyFormFieldKind.CheckBox && legacy.IsChecked,
+                    IsLegacyFormField: true));
+                textOffset += run.Text.Length;
+                runIndex++;
+                continue;
+            }
 
             // A content control is a form field, not decoration: a screen reader has to announce that the
             // caret is in one, what it is called, what it currently holds, and whether it can be edited —
