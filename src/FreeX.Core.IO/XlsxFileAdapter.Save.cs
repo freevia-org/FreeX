@@ -450,7 +450,7 @@ public sealed partial class XlsxFileAdapter
 
             var nativeFilterHiddenRows = XlsxWorksheetAutoFilterMaterializer.FindNativeFilterHiddenRows(sheet, workbook);
             foreach (var table in sheet.StructuredTables)
-                nativeFilterHiddenRows.UnionWith(XlsxStructuredTableModelMapper.FindNativeFilterHiddenRows(sheet, table));
+                nativeFilterHiddenRows.UnionWith(XlsxStructuredTableModelMapper.FindNativeFilterHiddenRows(sheet, table, workbook));
             serializedFilterHiddenRows.UnionWith(nativeFilterHiddenRows);
 
             foreach (var rowNum in serializedFilterHiddenRows)

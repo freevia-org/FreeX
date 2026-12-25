@@ -1,10 +1,11 @@
 using FreeX.Core.Model;
+using FreeX.Core.Formula;
 
 namespace FreeX.Core.IO;
 
 internal static class XlsxStructuredTableModelMapper
 {
-    internal static HashSet<uint> FindNativeFilterHiddenRows(Sheet sheet, StructuredTableModel table)
+    internal static HashSet<uint> FindNativeFilterHiddenRows(Sheet sheet, StructuredTableModel table, Workbook? workbook = null)
     {
         if (table.FilterColumns.Count == 0)
             return [];
@@ -15,7 +16,7 @@ internal static class XlsxStructuredTableModelMapper
         var rowCount = checked((int)table.Range.RowCount);
         var headerRows = Math.Clamp(table.HeaderRowCount ?? 1, 0, rowCount);
         var firstDataRow = table.Range.Start.Row + (uint)headerRows;
-        var filters = BuildFilters(table, out _);
+        var filters = BuildFilters(sheet, table, workbook, firstDataRow, lastDataRow, out _);
         if (filters.Count == table.FilterColumns.Count)
             return [];
 
@@ -80,9 +81,11 @@ internal static class XlsxStructuredTableModelMapper
         var firstDataRow = table.Range.Start.Row + (uint)headerRows;
         var trustPersistedVisibility = HasPersistedHiddenRows(sheet, firstDataRow, lastDataRow);
 
-        var filters = BuildFilters(table, out var singleUnsupportedColumn);
+        var filters = BuildFilters(sheet, table, workbook, firstDataRow, lastDataRow, out var singleUnsupportedColumn);
         foreach (var filter in filters)
         {
+            if (filter.AllowedValues is null)
+                continue;
             sheet.ActiveValueFilterColumns[filter.Column] = filter.IncludeBlank && !filter.AllowedValues.Contains("")
                 ? [.. filter.AllowedValues, ""]
                 : [.. filter.AllowedValues];
@@ -112,7 +115,7 @@ internal static class XlsxStructuredTableModelMapper
                 if (!RowMatchesAllFilters(sheet, row, filters))
                 {
                     sheet.FilterHiddenRows.Add(row);
-                    sheet.ValueFilterHiddenRows.Add(row);
+                    RegisterFilterOwners(sheet, row, filters);
                     // R95-io-autofilter-load-hiddenrows-1: see the matching fix in
                     // XlsxWorksheetAutoFilterMaterializer.MaterializeFilters -- the row's raw XML
                     // "hidden" bit was already unioned into sheet.HiddenRows before this method ran,
@@ -136,8 +139,7 @@ internal static class XlsxStructuredTableModelMapper
             if (sheet.HiddenRows.Contains(row))
             {
                 sheet.FilterHiddenRows.Add(row);
-                if (RowFailsValueListFilters(sheet, row, filters))
-                    sheet.ValueFilterHiddenRows.Add(row);
+                RegisterFilterOwners(sheet, row, filters);
                 // R95-io-autofilter-load-hiddenrows-1: "reclassify" means MOVE, not duplicate --
                 // without removing the row from HiddenRows here it stays double-classified forever
                 // (see the sibling fix above), since no filter-clearing path ever mutates HiddenRows.
@@ -178,8 +180,7 @@ internal static class XlsxStructuredTableModelMapper
                     continue;
 
                 sheet.FilterHiddenRows.Add(row);
-                if (RowFailsValueListFilters(sheet, row, filters))
-                    sheet.ValueFilterHiddenRows.Add(row);
+                RegisterFilterOwners(sheet, row, filters);
             }
         }
 
@@ -297,7 +298,11 @@ internal static class XlsxStructuredTableModelMapper
     /// unsupported-ownedrows-1).
     /// </summary>
     private static List<StructuredTableFilterState> BuildFilters(
+        Sheet sheet,
         StructuredTableModel table,
+        Workbook? workbook,
+        uint firstDataRow,
+        uint lastDataRow,
         out uint? singleUnsupportedColumn)
     {
         var filters = new List<StructuredTableFilterState>();
@@ -317,6 +322,21 @@ internal static class XlsxStructuredTableModelMapper
             }
 
             var column = table.Range.Start.Col + (uint)tableColumnIndex;
+            if (filterColumn.DynamicFilter is { } dynamicFilter &&
+                DynamicDateFilterRange.TryGetRange(dynamicFilter.Type, DateOnly.FromDateTime(DateTime.Today), out var start, out var end) &&
+                filterColumn.CustomFilters.Count == 0 && filterColumn.CustomFiltersAndRaw is null &&
+                filterColumn.NativeCustomFiltersAttributes?.Count is not > 0 && filterColumn.ColorFilter is null &&
+                filterColumn.IconFilter is null && filterColumn.NativeFilterXmls.Count == 0)
+            {
+                var kept = new HashSet<uint>();
+                for (var row = firstDataRow; row <= lastDataRow; row++)
+                {
+                    if (TryGetFilterDate(sheet, workbook, row, column, out var date) && date >= start && date <= end)
+                        kept.Add(row);
+                }
+                filters.Add(new StructuredTableFilterState(column, null, false, kept));
+                continue;
+            }
             if (filterColumn.CustomFilters.Count > 0 ||
                 filterColumn.CustomFiltersAndRaw is not null ||
                 filterColumn.NativeCustomFiltersAttributes?.Count > 0 ||
@@ -348,10 +368,16 @@ internal static class XlsxStructuredTableModelMapper
     {
         foreach (var filter in filters)
         {
+            if (filter.KeptRows is { } kept)
+            {
+                if (!kept.Contains(row))
+                    return false;
+                continue;
+            }
             var text = XlsxFilterValueTextFormatter.ToFilterText(sheet.GetValue(row, filter.Column));
             if (text.Length == 0 && filter.IncludeBlank)
                 continue;
-            if (!filter.AllowedValues.Contains(text))
+            if (!filter.AllowedValues!.Contains(text))
                 return false;
         }
 
@@ -365,6 +391,8 @@ internal static class XlsxStructuredTableModelMapper
     {
         foreach (var filter in filters)
         {
+            if (filter.AllowedValues is null)
+                continue;
             var text = XlsxFilterValueTextFormatter.ToFilterText(sheet.GetValue(row, filter.Column));
             if (text.Length == 0 && filter.IncludeBlank)
                 continue;
@@ -375,10 +403,52 @@ internal static class XlsxStructuredTableModelMapper
         return false;
     }
 
+    private static void RegisterFilterOwners(Sheet sheet, uint row, IReadOnlyList<StructuredTableFilterState> filters)
+    {
+        if (RowFailsValueListFilters(sheet, row, filters))
+            sheet.ValueFilterHiddenRows.Add(row);
+        foreach (var filter in filters)
+        {
+            if (filter.KeptRows is not { } kept || kept.Contains(row))
+                continue;
+            if (!sheet.ColumnFilterOwnedRows.TryGetValue(filter.Column, out var owned))
+                sheet.ColumnFilterOwnedRows[filter.Column] = owned = [];
+            owned.Add(row);
+        }
+    }
+
+    private static bool TryGetFilterDate(Sheet sheet, Workbook? workbook, uint row, uint column, out DateOnly date)
+    {
+        date = default;
+        var value = sheet.GetValue(row, column);
+        if (value is NumberValue number && workbook is not null)
+        {
+            var cell = sheet.GetCell(row, column);
+            var styleId = cell is not null && cell.StyleId != StyleId.Default
+                ? cell.StyleId : sheet.GetStyleOnly(row, column) ?? StyleId.Default;
+            if (NumberFormatter.IsDateTimeNumberFormat(workbook.GetStyle(styleId).NumberFormat))
+                value = new DateTimeValue(number.Value);
+        }
+        if (value is not DateTimeValue serial)
+            return false;
+
+        DateTime converted;
+        if (workbook?.Uses1904DateSystem == true)
+        {
+            try { converted = new DateTime(1904, 1, 1).AddDays(serial.Value); }
+            catch (ArgumentOutOfRangeException) { return false; }
+        }
+        else if (!serial.TryToDateTime(out converted))
+            return false;
+        date = DateOnly.FromDateTime(converted);
+        return true;
+    }
+
     private sealed record StructuredTableFilterState(
         uint Column,
-        HashSet<string> AllowedValues,
-        bool IncludeBlank);
+        HashSet<string>? AllowedValues,
+        bool IncludeBlank,
+        HashSet<uint>? KeptRows = null);
 
     private static void ApplyRowStripeFormats(
         Workbook workbook,

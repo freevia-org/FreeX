@@ -247,6 +247,8 @@ public static partial class BuiltInFunctions
         if (args.Count > 2 && args[2] is not BlankValue)
         {
             if (!TryGetScalarFillArgument(args[2], out padWith, out error)) return false;
+            // A one-cell range containing a blank is an explicit zero fill too.
+            if (padWith is BlankValue) padWith = new NumberValue(0);
         }
 
         // A wrap_count beyond the element count is one full row/column of exactly the elements (no padding).
