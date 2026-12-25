@@ -10060,7 +10060,7 @@ public sealed partial class DocumentView : Control
             {
                 segments = lineSegments;
                 // Whether the paragraph contains any tab characters at all.
-                var hasAnyTab = stopIndex > 0;
+                var hasAnyTab = segments.Any(segment => segment.StopIndex > 0);
                 var hasVisualObjects = segments.Any(s => s.IsVisual);
 
                 // Compute the line height from the first non-empty segment (or use DefaultFontSizePt).
@@ -10204,6 +10204,33 @@ public sealed partial class DocumentView : Control
                         foreach (var segment in visible)
                         {
                             AddSegmentItem(segment, cursor);
+                            cursor += SegmentWidth(segment);
+                        }
+                    }
+                }
+                else if (pf.TabStops.Count > 0)
+                {
+                    // Resolve from the measured pen, not the ordinal: a long prefix can pass a stop,
+                    // and consecutive tabs must each advance even when their segment is empty.
+                    var cursor = 0.0;
+                    var groups = segments.GroupBy(s => s.StopIndex).ToDictionary(g => g.Key, g => g.ToArray());
+                    var lastStopIndex = segments.Max(s => s.StopIndex);
+                    for (var index = 0; index <= lastStopIndex; index++)
+                    {
+                        var visible = groups.GetValueOrDefault(index) ?? [];
+                        var width = visible.Sum(SegmentWidth);
+                        if (index > 0)
+                        {
+                            var plan = ParagraphTabStopLayoutPlanner.BuildPlacementPlan(
+                                cursor, width, pf.TabStops, _doc.Page.DefaultTabStopPt, PxPerPoint,
+                                DecimalPrefixWidth(visible, width));
+                            cursor = plan.SegmentStartDip;
+                        }
+
+                        foreach (var segment in visible)
+                        {
+                            if (segment.IsVisual || !string.IsNullOrEmpty(segment.Text))
+                                AddSegmentItem(segment, _contentLeft + cursor);
                             cursor += SegmentWidth(segment);
                         }
                     }
