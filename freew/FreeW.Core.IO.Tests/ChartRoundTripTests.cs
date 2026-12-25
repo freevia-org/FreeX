@@ -302,6 +302,46 @@ public class ChartRoundTripTests
     }
 
     [Fact]
+    public void ImportedChart_AxisTitleEditsPreserveOriginalPackage()
+    {
+        var source = SingleColumnChartDocument();
+        var initial = source.Paragraphs.Single().Runs.Single(r => r.Chart is not null).Chart!;
+        initial.Title = "Chart title";
+        initial.CategoryAxisTitle = "Old category";
+        initial.ValueAxisTitle = "Old value";
+        var original = WriteBytes(source);
+        const string chartPath = "word/charts/chart1.xml";
+        var xml = EntryXml(original, chartPath);
+        xml.Root!.AddFirst(new XComment("axis source detail"));
+        xml.Descendants(C + "catAx").Single().Element(C + "title")!.Add(new XElement(C + "layout"));
+        original = ReplaceEntryXml(original, chartPath, xml);
+        using var input = new MemoryStream(original);
+        var document = DocxReader.Read(input);
+        var chart = document.Paragraphs.Single().Runs.Single(r => r.Chart is not null).Chart!;
+        chart.CategoryAxisTitle = "New category";
+        chart.ValueAxisTitle = null;
+        var saved = WriteBytes(document);
+        var savedXml = EntryXml(saved, chartPath);
+        savedXml.DescendantNodes().OfType<XComment>().Should().ContainSingle(c => c.Value == "axis source detail");
+        savedXml.Descendants(C + "catAx").Single().Element(C + "title")!.Element(C + "layout").Should().NotBeNull();
+        using var reread = new MemoryStream(saved);
+        var reopened = DocxReader.Read(reread).Paragraphs.Single().Runs.Single(r => r.Chart is not null).Chart!;
+        reopened.Title.Should().Be("Chart title");
+        reopened.CategoryAxisTitle.Should().Be("New category");
+        reopened.ValueAxisTitle.Should().BeNull();
+
+        chart.ValueAxisTitle = "Restored value";
+        chart.Series[0].Values[0] = 123;
+        var combinedBytes = WriteBytes(document);
+        EntryXml(combinedBytes, chartPath).DescendantNodes().OfType<XComment>()
+            .Should().ContainSingle(c => c.Value == "axis source detail");
+        using var combined = new MemoryStream(combinedBytes);
+        var combinedChart = DocxReader.Read(combined).Paragraphs.Single().Runs.Single(r => r.Chart is not null).Chart!;
+        combinedChart.ValueAxisTitle.Should().Be("Restored value");
+        combinedChart.Series[0].Values[0].Should().Be(123);
+    }
+
+    [Fact]
     public void ImportedChart_TitleEditsPreserveOriginalWorkbookAndChartDetails()
     {
         var source = SingleColumnChartDocument();
