@@ -49,6 +49,38 @@ public sealed class WordFadeAnimationTests
         """;
 
     [Theory]
+    [InlineData("0", 0, 400)]
+    [InlineData("75", 150, 550)]
+    [InlineData("600", 1200, 1600)]
+    public void AbsoluteWordIntervalsUseMilliseconds(string interval, int lastOffset, int duration)
+    {
+        var deck = Deck();
+        var slide = deck.Slides[0];
+        var shape = slide.Shapes.Single(s => s.Id == 7);
+        var animation = new ShapeAnimation { ShapeId = 7, Kind = AnimationKind.Entrance, Preset = AnimationPreset.Fade,
+            DurationMs = 400, PreservedIterationXml = Iterator.Replace("tmPct val=\"50000\"", $"tmAbs val=\"{interval}\"") };
+        slide.Animations.Add(animation);
+        slide.Animations.Add(new ShapeAnimation { ShapeId = 8, Trigger = AnimationTrigger.AfterPrevious });
+        var timing = Assert.IsType<SlideShowWordFadeTiming>(SlideShowWordFadePlanner.Plan(shape, animation));
+        Assert.Equal(new[] { 0, lastOffset / 2, lastOffset }, timing.Words.Select(w => w.OffsetMs));
+        Assert.Equal(duration, timing.DurationMs);
+        Assert.Equal(duration, Assert.Single(SlideShowController.BuildSteps(slide)).Entries[1].StartDelayMs);
+    }
+
+    [Theory]
+    [InlineData("indefinite")]
+    [InlineData("-1")]
+    [InlineData("4294967295")]
+    [InlineData("4294967296")]
+    public void InvalidOrUnrepresentableAbsoluteIntervalsFallBack(string interval)
+    {
+        var shape = Deck().Slides[0].Shapes.Single(s => s.Id == 7);
+        var animation = new ShapeAnimation { ShapeId = 7, Kind = AnimationKind.Exit, Preset = AnimationPreset.Fade,
+            DurationMs = 400, PreservedIterationXml = Iterator.Replace("tmPct val=\"50000\"", $"tmAbs val=\"{interval}\"") };
+        Assert.Null(SlideShowWordFadePlanner.Plan(shape, animation));
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void ParagraphRangeWordFadeKeepsAbsoluteOffsetsAndAuthoredOrder(bool backwards)
