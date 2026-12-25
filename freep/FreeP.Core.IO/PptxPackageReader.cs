@@ -3782,6 +3782,12 @@ public static class PptxPackageReader
             && SmartArtNodeTraversal.FlattenPreorder(data).Count == 2)
             data.IsLiveLayoutSupported = true;
 
+        if (IsSubStepsLayout(layoutUniqueId) && data.Nodes.Count is >= 2 and <= 5 &&
+            data.Nodes.All(s => !string.IsNullOrWhiteSpace(s.Text) && s.Children.Count is >= 1 and <= 4 &&
+                s.Children.All(c => !string.IsNullOrWhiteSpace(c.Text) && c.Children.Count == 0)) &&
+            (smart.FallbackShapes.Count == 0 || CanUseSimpleNodeCache(smart, data)))
+            data.IsLiveLayoutSupported = true;
+
         return data;
 
         string ReadSmartArtParagraphText(XElement paragraph)
@@ -4795,6 +4801,7 @@ public static class PptxPackageReader
         // Normalise to lowercase for matching
         var uid = uniqueId.Replace('\\', '/').Trim().ToLowerInvariant();
         var layoutId = uid.Split('/').Last();
+        if (layoutId == "substeps") return SmartArtFamily.Process;
         if (layoutId == "balance") return SmartArtFamily.Relationship;
 
         // Office's generic default definition is list-like, but it is only
@@ -4832,6 +4839,9 @@ public static class PptxPackageReader
 
     private static bool IsBalanceLayout(string uniqueId) =>
         uniqueId.Replace('\\', '/').Trim().Split('/').Last().Equals("balance", StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsSubStepsLayout(string uniqueId) =>
+        uniqueId.Replace('\\', '/').Trim().Split('/').Last().Equals("subSteps", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// Bounded live-layout allow-list. Broader family classification still lets the

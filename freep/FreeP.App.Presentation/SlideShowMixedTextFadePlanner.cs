@@ -59,6 +59,21 @@ public static class SlideShowMixedTextFadePlanner
         for (int i = 1; i < ordered.Length; i++)
         {
             if (ordered[i].Start > ordered[i - 1].End) continue;
+            // A later exit can target a child of an earlier entrance group.
+            // The reverse cannot use the same hierarchy: a hidden parent would
+            // prevent a subsequent child entrance from becoming visible.
+            if (ordered.Length == 2 && characters.Count == 1 && paragraphs.Count == 1 &&
+                authoredOrder is { Count: 2 } && authoredOrder.Distinct().Count() == 2 &&
+                authoredOrder.All(result.ContainsKey) && authoredOrder[0].Kind == AnimationKind.Entrance &&
+                authoredOrder[1].Kind == AnimationKind.Exit &&
+                authoredOrder.All(a => a.Trigger == AnimationTrigger.OnClick && !a.AutoReverse &&
+                    a.BehaviorAutoReverse is null && !a.RepeatIndefinitely && (a.RepeatCount is null or 1)))
+            {
+                var outer = result[authoredOrder[0]];
+                var inner = result[authoredOrder[1]];
+                if (outer.Start <= inner.Start && inner.End <= outer.End && outer != inner)
+                    return result;
+            }
             // For two sequential fades in the same direction, the intersection is
             // already at the requested endpoint. Animate only the second target's
             // new text, provided it is a single contiguous range.

@@ -978,7 +978,7 @@ public sealed class SmartArtLayoutTests
     }
 
     [Fact]
-    public void ContinuousCycle_ReturnsLiveCircularBoxesAndConnectors()
+    public void ContinuousCycle_ReturnsEditableLabelsAndCircularArrow()
     {
         var data = MakeData(SmartArtFamily.Cycle, "Plan", "Build", "Review", "Launch");
         data.LayoutUniqueId = "urn:microsoft.com/office/officeart/2005/8/layout/continuousCycle";
@@ -988,11 +988,21 @@ public sealed class SmartArtLayoutTests
         shapes.Should().NotBeNull("continuousCycle is admitted through the shared cycle-family layout path");
         shapes!.Where(s => s.AutoShapeKind == DrawingShapeKind.RoundedRectangle)
             .Should().HaveCount(4, "one live box should be emitted per cycle node");
-        shapes.Where(s => s.AutoShapeKind == DrawingShapeKind.Line)
-            .Should().HaveCount(4, "continuousCycle should reuse the shared circular connector planner");
+        shapes.Where(s => s.AutoShapeKind == DrawingShapeKind.CircularArrow)
+            .Should().HaveCount(1, "continuousCycle has a central editable motion arrow");
         shapes.Where(s => s.AutoShapeKind == DrawingShapeKind.RoundedRectangle)
             .Select(s => s.TextBody?.Paragraphs.FirstOrDefault()?.Runs.FirstOrDefault()?.Text)
             .Should().BeEquivalentTo(new[] { "Plan", "Build", "Review", "Launch" });
+    }
+
+    [Theory]
+    [InlineData(2)]
+    [InlineData(6)]
+    public void ContinuousCycle_UnsupportedCountUsesCachedFallback(int count)
+    {
+        var data = MakeData(SmartArtFamily.Cycle, Enumerable.Range(0, count).Select(i => i.ToString()).ToArray());
+        data.LayoutUniqueId = "urn:microsoft.com/office/officeart/2005/8/layout/continuousCycle";
+        SmartArtLayoutEngine.Layout(data, FrameX, FrameY, FrameCx, FrameCy, DefaultTheme()).Should().BeNull();
     }
 
     [Fact]
@@ -6224,6 +6234,31 @@ public sealed class SmartArtLayoutTests
         // 1 background + 1 fallback shape (NOT zero live shapes from the empty live result)
         ops.Should().HaveCount(2,
             "BI2: empty live layout must fall through to cached-drawing fallback (1 bg + 1 fallback)");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SubSteps_UsesEditableStageAndChildColumnsOrFallsBack(bool deep)
+    {
+        var data = MakeData(SmartArtFamily.Process, "Plan", "Execute");
+        data.LayoutUniqueId = "urn:microsoft.com/office/officeart/2005/8/layout/subSteps";
+        data.Nodes[0].Children.Add(new SmartArtNode { Text = "Scope" });
+        data.Nodes[1].Children.Add(new SmartArtNode { Text = "Deliver" });
+        if (deep) data.Nodes[0].Children[0].Children.Add(new SmartArtNode { Text = "Detail" });
+        var shapes = SmartArtLayoutEngine.Layout(data, FrameX, FrameY, FrameCx, FrameCy, DefaultTheme());
+        if (deep)
+        {
+            shapes.Should().BeNull();
+            return;
+        }
+        shapes.Should().NotBeNull();
+        shapes!.Where(s => s.AutoShapeKind == DrawingShapeKind.Chevron).Should().HaveCount(2);
+        shapes.Where(s => s.AutoShapeKind == DrawingShapeKind.Rectangle).Should().HaveCount(2);
+        var plan = shapes.Single(s => s.PlainText == "Plan");
+        var scope = shapes.Single(s => s.PlainText == "Scope");
+        scope.OffsetXEmu.Should().Be(plan.OffsetXEmu);
+        scope.OffsetYEmu.Should().BeGreaterThan(plan.OffsetYEmu);
     }
 
     [Theory]
