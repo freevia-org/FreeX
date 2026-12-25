@@ -205,9 +205,14 @@ public static partial class BuiltInFunctions
                 : Math.Exp(x * Math.Log(lambda) - lambda - LogGamma(x + 1));
             return NumberResult(pmf);
         }
-        // CDF = 1 - GammaInc(x+1, lambda) via regularised upper gamma = e^{-lambda} sum_{k=0}^{x} lambda^k / k!
-        // = 1 - GammaInc(x+1, lambda)
-        return NumberResult(1.0 - GammaInc(x + 1, lambda));
+        // The Poisson CDF is the upper regularised gamma Q(x+1, lambda).
+        // Evaluate its continued fraction directly in the small-probability tail
+        // to avoid subtracting a rounded-to-one lower gamma from one.
+        if (lambda == 0) return new NumberValue(1);
+        double a = x + 1.0;
+        return NumberResult(lambda >= a + 1.0
+            ? GammaIncCf(a, lambda)
+            : 1.0 - GammaIncSeries(a, lambda));
     }
 
     private static ScalarValue HypergeomDist(IReadOnlyList<ScalarValue> args, IEvalContext ctx)

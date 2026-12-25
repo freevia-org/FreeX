@@ -53,7 +53,10 @@ public static partial class BuiltInFunctions
         // TEXT("2020-01-15","mmm d") is "Jan 15") unless the format only talks about text (an '@' section).
         if (val is TextValue numericLooking && fmt.Length > 0 && !fmt.Contains('@') &&
             ExcelTextNumberParser.TryParse(numericLooking.Value, out var parsedNumber, uses1904DateSystem))
-            return TextResult(NumberFormatter.Format(new NumberValue(parsedNumber), fmt, uses1904DateSystem));
+        {
+            var numericFormat = NumberFormatter.FormatWithColor(new NumberValue(parsedNumber), fmt, uses1904DateSystem);
+            return numericFormat.IsInvalidCondition ? ErrorValue.Value : TextResult(numericFormat.Text);
+        }
         // Excel formats a logical through the format's text section, as the text TRUE/FALSE
         // (TEXT(TRUE,";;;\"hi\"") = "hi", TEXT(TRUE,"-@-") = "-TRUE-"); a numeric-only format leaves it as is.
         if (val is BoolValue logical)
@@ -64,7 +67,10 @@ public static partial class BuiltInFunctions
             return TextResult(NumberFormatter.FormatTextFunctionGeneral(generalNumber.Value));
         if (val is NumberValue or DateTimeValue or TextValue)
         {
-            var formatted = NumberFormatter.Format(val, fmt, uses1904DateSystem);
+            var result = NumberFormatter.FormatWithColor(val, fmt, uses1904DateSystem);
+            if (result.IsInvalidCondition)
+                return ErrorValue.Value;
+            var formatted = result.Text;
             // Measured against Excel: a date/time format applied to a number outside the date range is #VALUE!
             // (TEXT(-1,"yyyy-mm-dd")), where a cell would merely display ####.
             if (val is NumberValue && formatted.Length > 0 && formatted.All(static c => c == '#') &&
