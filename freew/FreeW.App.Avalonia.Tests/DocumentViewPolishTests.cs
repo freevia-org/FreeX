@@ -228,6 +228,36 @@ public sealed class DocumentViewPolishTests
     }
 
     // ══════════════════════════════════════════════════════════════════════════════════════════════
+    [Theory]
+    [InlineData("Long prefix\tRight")]
+    [InlineData("Long prefix\t\tRight")]
+    public async Task HF_explicit_tabs_advance_from_measured_pen_even_when_stops_are_passed(string text)
+    {
+        double rightX = 0;
+        var ran = await OnUiThread(() =>
+        {
+            var paragraph = new Paragraph
+            {
+                Formatting = new ParagraphFormatting
+                {
+                    TabStops = new[]
+                    {
+                        new TabStop(5, TabStopAlignment.Left),
+                        new TabStop(200, TabStopAlignment.Right),
+                    },
+                },
+            };
+            paragraph.Runs.Add(new Run(text, RunFormatting.Default));
+            var view = new DocumentView();
+            view.LoadDocument(DocWithTabHeaderParagraph(paragraph));
+            view.Measure(new Size(816, 4000));
+            rightX = view.HeaderFooterItemsFull.Single(item => item.Text == "Right").X;
+        });
+
+        if (!ran) return;
+        rightX.Should().BeGreaterThan(ContentLeft + 140, "the right stop must not be replaced by the already-passed 5pt stop");
+    }
+
     // PART 2 — Chart annotations (axis titles, data labels, legend)
     // ══════════════════════════════════════════════════════════════════════════════════════════════
 
