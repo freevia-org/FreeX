@@ -29,6 +29,37 @@ public sealed class DocumentViewNoteRenderTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public async Task NoteFields_ResolveLivePropertiesWithoutMutatingCachedResults(bool endnote)
+    {
+        var ran = await OnUiThread(() =>
+        {
+            var doc = endnote ? DocWithEndnote(1, "") : DocWithFootnote(1, "");
+            doc.Properties.Title = "LiveTitle";
+            var content = endnote ? doc.Endnotes[1].Content : doc.Footnotes[1].Content;
+            content.Clear();
+            var paragraph = new Paragraph();
+            paragraph.Runs.Add(Run.TitleField("OldTitle"));
+            paragraph.Runs.Add(Run.ComplexFieldRun(" TITLE ", "OldComplex"));
+            paragraph.Runs.Add(Run.ComplexFieldRun(" TITLE ", "LockedTitle",
+                sequence: new ComplexFieldSequenceMetadata(IsLocked: true)));
+            content.Add(paragraph);
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 4000));
+            var text = view.NoteRenderItems.Select(item => item.Text).ToArray();
+            text.Should().Contain("LiveTitle");
+            text.Should().Contain("LockedTitle");
+            text.Should().NotContain("OldTitle");
+            text.Should().NotContain("OldComplex");
+            paragraph.Runs[0].Text.Should().Be("OldTitle");
+            paragraph.Runs[1].Text.Should().Be("OldComplex");
+        });
+        Assert.True(ran);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task ScriptBaselines_ArePreservedInPdfNotes(bool endnote)
     {
         var ran = await OnUiThread(() =>
