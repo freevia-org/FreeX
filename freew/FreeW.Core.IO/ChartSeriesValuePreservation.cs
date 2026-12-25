@@ -90,6 +90,18 @@ internal static class ChartSeriesValuePreservation
                     chartElement.AddFirst(new XElement(C + "autoTitleDeleted", new XAttribute("val", "1")));
             }
             var plot = chartElement.Element(C + "plotArea");
+            var showLegend = ChartQuickLayout.FindById(chart.QuickLayoutId)?.ShowLegend ?? chart.ShowLegend;
+            var legend = chartElement.Element(C + "legend");
+            if (!showLegend)
+                legend?.Remove();
+            else if (legend is null)
+            {
+                if (plot is null)
+                    return false;
+                plot.AddAfterSelf(new XElement(C + "legend",
+                    new XElement(C + "legendPos", new XAttribute("val", "b")),
+                    new XElement(C + "overlay", new XAttribute("val", "0"))));
+            }
             foreach (var (position, value) in new[] { ("b", chart.CategoryAxisTitle), ("l", chart.ValueAxisTitle) })
             {
                 var axes = plot?.Elements().Where(e => (e.Name == C + "catAx" || e.Name == C + "valAx")
