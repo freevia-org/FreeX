@@ -2647,7 +2647,7 @@ public static partial class ChartRenderPlanner
         IReadOnlyList<SrgbColor>? seriesColors)
     {
         if (chart.Series.Count == 0 || !plot.HasPositiveArea
-            || !chart.Series.Any(series => series.ErrorBars is not null))
+            || !chart.Series.Any(series => series.ErrorBars is not null || series.SecondaryErrorBars is not null))
             return Array.Empty<ChartErrorBarPrimitive>();
 
         var result = new List<ChartErrorBarPrimitive>();
@@ -2672,11 +2672,10 @@ public static partial class ChartRenderPlanner
             scatter,
             bubble);
 
-        foreach (var (series, seriesIndex) in chart.Series.Select((value, index) => (value, index)))
+        foreach (var (series, seriesIndex, bars) in chart.Series
+                     .SelectMany((series, index) => new[] { series.ErrorBars, series.SecondaryErrorBars }
+                         .OfType<ChartErrorBars>().Select(bars => (series, index, bars))))
         {
-            if (series.ErrorBars is not { } bars)
-                continue;
-
             var stroke = ResolveAuthoredSeriesStroke(series, seriesIndex, seriesColors, 1.0)
                 ?? ResolveSeriesStroke(seriesIndex, seriesColors, 1.0);
             for (int pointIndex = 0; pointIndex < series.Values.Count; pointIndex++)
@@ -2692,8 +2691,12 @@ public static partial class ChartRenderPlanner
                 if (!center.HasValue)
                     continue;
 
+                double magnitudeBase = bars.Direction == ChartErrorDirection.X &&
+                    geometryKind is ChartSceneGeometryKind.Scatter or ChartSceneGeometryKind.Bubble
+                    ? pointIndex < series.XValues.Count ? series.XValues[pointIndex] ?? pointIndex + 1 : pointIndex + 1
+                    : value.Value;
                 double delta = bars.ValueType == ChartErrorValueType.Percentage
-                    ? Math.Abs(value.Value) * Math.Abs(bars.Value) / 100.0
+                    ? Math.Abs(magnitudeBase) * Math.Abs(bars.Value) / 100.0
                     : Math.Abs(bars.Value);
                 double pixels;
                 if (bars.Direction == ChartErrorDirection.Y)
