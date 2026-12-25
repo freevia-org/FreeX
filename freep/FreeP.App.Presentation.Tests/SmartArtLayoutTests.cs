@@ -6227,6 +6227,31 @@ public sealed class SmartArtLayoutTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SubSteps_UsesEditableStageAndChildColumnsOrFallsBack(bool deep)
+    {
+        var data = MakeData(SmartArtFamily.Process, "Plan", "Execute");
+        data.LayoutUniqueId = "urn:microsoft.com/office/officeart/2005/8/layout/subSteps";
+        data.Nodes[0].Children.Add(new SmartArtNode { Text = "Scope" });
+        data.Nodes[1].Children.Add(new SmartArtNode { Text = "Deliver" });
+        if (deep) data.Nodes[0].Children[0].Children.Add(new SmartArtNode { Text = "Detail" });
+        var shapes = SmartArtLayoutEngine.Layout(data, FrameX, FrameY, FrameCx, FrameCy, DefaultTheme());
+        if (deep)
+        {
+            shapes.Should().BeNull();
+            return;
+        }
+        shapes.Should().NotBeNull();
+        shapes!.Where(s => s.AutoShapeKind == DrawingShapeKind.Chevron).Should().HaveCount(2);
+        shapes.Where(s => s.AutoShapeKind == DrawingShapeKind.Rectangle).Should().HaveCount(2);
+        var plan = shapes.Single(s => s.PlainText == "Plan");
+        var scope = shapes.Single(s => s.PlainText == "Scope");
+        scope.OffsetXEmu.Should().Be(plan.OffsetXEmu);
+        scope.OffsetYEmu.Should().BeGreaterThan(plan.OffsetYEmu);
+    }
+
+    [Theory]
     [InlineData(0)]
     [InlineData(1)]
     [InlineData(3)]

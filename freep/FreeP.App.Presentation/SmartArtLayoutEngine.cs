@@ -86,6 +86,10 @@ public static class SmartArtLayoutEngine
 
         var stylePlan = SmartArtStylePlanner.Build(data.Family, quickStyle, colors, theme, effectiveClrMap);
 
+        if (data.Family == SmartArtFamily.Process &&
+            data.LayoutUniqueId.Replace('\\', '/').Trim().Split('/').Last().Equals("subSteps", StringComparison.OrdinalIgnoreCase))
+            return LayoutSubSteps(data, frameXEmu, frameYEmu, frameCxEmu, frameCyEmu, stylePlan);
+
         if (IsAccentProcessLayout(data.LayoutUniqueId))
         {
             var stages = GetAuthoredAccentProcessStages(data);
@@ -277,6 +281,48 @@ public static class SmartArtLayoutEngine
 
     private static bool IsBalanceLayout(string uniqueId) =>
         uniqueId.Replace('\\', '/').Trim().Split('/').Last().Equals("balance", StringComparison.OrdinalIgnoreCase);
+
+    private static IReadOnlyList<SlideShape>? LayoutSubSteps(
+        SmartArtData data, long x, long y, long w, long h, SmartArtStylePlan styles)
+    {
+        var stages = data.Nodes;
+        if (w <= 0 || h <= 0 || stages.Count is < 2 or > 5 || stages.Any(s =>
+            string.IsNullOrWhiteSpace(s.Text) || s.Children.Count is < 1 or > 4 ||
+            s.Children.Any(c => string.IsNullOrWhiteSpace(c.Text) || c.Children.Count != 0)))
+            return null;
+
+        long padX = Math.Max((long)(w * OuterPaddingFrac), 1);
+        long padY = Math.Max((long)(h * OuterPaddingFrac), 1);
+        long gap = Math.Max((long)(w * GapFrac), 1);
+        long gapY = Math.Max((long)(h * GapFrac), 1);
+        long colW = Math.Max((w - 2 * padX - (stages.Count - 1) * gap) / stages.Count, 1);
+        int rows = stages.Max(s => s.Children.Count);
+        long headH = Math.Max((h - 2 * padY) / 4, 1);
+        long childH = Math.Max((h - 2 * padY - headH - rows * gapY) / rows, 1);
+        var shapes = new List<SlideShape>();
+        uint id = 1100;
+        for (int i = 0; i + 1 < stages.Count; i++)
+        {
+            long right = x + padX + i * (colW + gap) + colW;
+            long mid = y + padY + headH / 2;
+            shapes.Add(MakeConnector(id++, right, mid, right + gap, mid, styles.Connector));
+        }
+        for (int i = 0; i < stages.Count; i++)
+        {
+            long left = x + padX + i * (colW + gap);
+            var stage = stages[i];
+            shapes.Add(MakeBox(id++, stage.Text, styles.GetNodeStyle(i, stage.Level, SmartArtFamily.Process),
+                left, y + padY, colW, headH, shapeKind: DrawingShapeKind.Chevron));
+            for (int j = 0; j < stage.Children.Count; j++)
+            {
+                var child = stage.Children[j];
+                long top = y + padY + headH + gapY + j * (childH + gapY);
+                shapes.Add(MakeBox(id++, child.Text, styles.GetNodeStyle(i, child.Level, SmartArtFamily.Process),
+                    left, top, colW, childH, shapeKind: DrawingShapeKind.Rectangle, bold: false));
+            }
+        }
+        return shapes;
+    }
 
     private static IReadOnlyList<SlideShape>? LayoutBalance(
         List<SmartArtNode> nodes, long x, long y, long w, long h, SmartArtStylePlan styles)
