@@ -6,6 +6,57 @@ namespace FreeX.Core.Model.Tests;
 
 public sealed partial class PivotTableRefreshServiceTests
 {
+    [Theory]
+    [InlineData(PivotShowValuesAs.PercentOfGrandTotal, 10d / 70)]
+    [InlineData(PivotShowValuesAs.PercentOfRowTotal, 10d / 25)]
+    [InlineData(PivotShowValuesAs.PercentOfColumnTotal, 10d / 30)]
+    [InlineData(PivotShowValuesAs.Index, 10d * 70 / (25 * 30))]
+    public void Refresh_ShowValuesAsPreservesRatiosForSmallTotals(PivotShowValuesAs calculation, double expected)
+    {
+        var workbook = new Workbook("Small totals");
+        var sheet = workbook.AddSheet("Data");
+        SeedSalesData(sheet);
+        sheet.SetCell(Addr(sheet, "C2"), new NumberValue(10e-12));
+        sheet.SetCell(Addr(sheet, "C3"), new NumberValue(15e-12));
+        sheet.SetCell(Addr(sheet, "C4"), new NumberValue(20e-12));
+        sheet.SetCell(Addr(sheet, "C5"), new NumberValue(25e-12));
+        var pivot = new PivotTableModel
+        {
+            Name = "PivotTable1", CacheId = 1,
+            SourceRange = Range(sheet, "A1", "C5"), TargetRange = Range(sheet, "E2", "I7")
+        };
+        pivot.RowFields.Add(new PivotFieldModel(0));
+        pivot.ColumnFields.Add(new PivotFieldModel(1));
+        pivot.DataFields.Add(new PivotDataFieldModel(2, "Ratio", "sum", ShowValuesAs: calculation));
+
+        PivotTableRefreshService.Refresh(workbook, sheet, pivot);
+
+        Number(sheet, "F3").Should().BeApproximately(expected, 1e-12);
+    }
+
+    [Fact]
+    public void Refresh_PercentOfRunningTotalPreservesSmallTotals()
+    {
+        var workbook = new Workbook("Small running total");
+        var sheet = workbook.AddSheet("Data");
+        SeedSalesData(sheet);
+        foreach (var (address, value) in new[] { ("C2", 10d), ("C3", 15d), ("C4", 20d), ("C5", 25d) })
+            sheet.SetCell(Addr(sheet, address), new NumberValue(value * 1e-12));
+        var pivot = new PivotTableModel
+        {
+            Name = "PivotTable1", CacheId = 1,
+            SourceRange = Range(sheet, "A1", "C5"), TargetRange = Range(sheet, "E2", "G6")
+        };
+        pivot.RowFields.Add(new PivotFieldModel(1));
+        pivot.DataFields.Add(new PivotDataFieldModel(2, "Running percent", "sum",
+            ShowValuesAs: PivotShowValuesAs.PercentOfRunningTotalIn, BaseFieldIndex: 1));
+
+        PivotTableRefreshService.Refresh(workbook, sheet, pivot);
+
+        Number(sheet, "F3").Should().BeApproximately(30d / 70, 1e-12);
+        Number(sheet, "F4").Should().BeApproximately(1, 1e-12);
+    }
+
     [Fact]
     public void Refresh_CanShowValuesAsPercentOfGrandTotal()
     {

@@ -726,10 +726,10 @@ public partial class FunctionLibraryTests
     }
 
     [Fact]
-    public void Percentrank_OverflowingSignificance_ReturnsNumError()
+    public void Percentrank_OverflowingSignificance_ReturnsDivisionError()
     {
         var sheet = MakeSheet((1,1,new NumberValue(1)),(2,1,new NumberValue(2)),(3,1,new NumberValue(3)));
-        _eval.Evaluate("=PERCENTRANK(A1:A3,2,400)", sheet).Should().Be(ErrorValue.Num);
+        _eval.Evaluate("=PERCENTRANK(A1:A3,2,400)", sheet).Should().Be(ErrorValue.DivByZero);
     }
 
     [Fact]
