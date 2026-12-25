@@ -1168,15 +1168,15 @@ public sealed class SmartArtLayoutTests
         var shapes = SmartArtLayoutEngine.Layout(data, FrameX, FrameY, FrameCx, FrameCy, DefaultTheme());
 
         shapes.Should().NotBeNull("nonDirectionalCycle is admitted as a bounded shared cycle-family approximation");
-        shapes!.Where(s => s.AutoShapeKind == DrawingShapeKind.RoundedRectangle)
+        shapes!.Where(s => s.AutoShapeKind == DrawingShapeKind.Ellipse)
             .Should().HaveCount(4, "one live box should be emitted per non-directional cycle node");
         shapes.Where(s => s.AutoShapeKind == DrawingShapeKind.Line)
             .Should().HaveCount(4, "nonDirectionalCycle should reuse the shared circular connector planner");
         shapes.Should().OnlyContain(
-            s => s.AutoShapeKind == DrawingShapeKind.RoundedRectangle || s.AutoShapeKind == DrawingShapeKind.Line,
+            s => s.AutoShapeKind == DrawingShapeKind.Ellipse || s.AutoShapeKind == DrawingShapeKind.Line,
             "the shared planner remains honest renderer-neutral cycle geometry, not PowerPoint-specific non-directional artwork");
 
-        var boxes = shapes.Where(s => s.AutoShapeKind == DrawingShapeKind.RoundedRectangle).ToList();
+        var boxes = shapes.Where(s => s.AutoShapeKind == DrawingShapeKind.Ellipse).ToList();
         boxes.Select(s => s.TextBody?.Paragraphs.FirstOrDefault()?.Runs.FirstOrDefault()?.Text)
             .Should().BeEquivalentTo(new[] { "Observe", "Align", "Deliver", "Adapt" });
     }
@@ -3003,6 +3003,34 @@ public sealed class SmartArtLayoutTests
         var result = SmartArtLayoutEngine.Layout(data, FrameX, FrameY, FrameCx, FrameCy, DefaultTheme());
 
         result.Should().BeNull("process-family layouts outside the bounded live planner should use cached drawing");
+    }
+
+    [Theory]
+    [InlineData(3)]
+    [InlineData(4)]
+    [InlineData(6)]
+    public void NonDirectionalCycle_UsesCircularEditableNodes(int count)
+    {
+        var data = MakeData(SmartArtFamily.Cycle, Enumerable.Range(0, count).Select(i => i.ToString()).ToArray());
+        data.LayoutUniqueId = "urn:microsoft.com/office/officeart/2005/8/layout/nonDirectionalCycle";
+        var shapes = SmartArtLayoutEngine.Layout(data, FrameX, FrameY, FrameCx, FrameCy, DefaultTheme());
+        shapes.Should().NotBeNull();
+        shapes!.Should().HaveCount(count * 2);
+        shapes.Take(count).Should().OnlyContain(s => s.AutoShapeKind == DrawingShapeKind.Line);
+        shapes.Skip(count).Should().OnlyContain(s => s.AutoShapeKind == DrawingShapeKind.Ellipse && s.ExtentCxEmu == s.ExtentCyEmu);
+        shapes.Skip(count).Select(s => s.PlainText).Should().Equal(Enumerable.Range(0, count).Select(i => i.ToString()));
+        shapes.Skip(count).Should().OnlyContain(s => s.OffsetXEmu >= FrameX && s.OffsetYEmu >= FrameY &&
+            s.OffsetXEmu + s.ExtentCxEmu <= FrameX + FrameCx && s.OffsetYEmu + s.ExtentCyEmu <= FrameY + FrameCy);
+    }
+
+    [Theory]
+    [InlineData(2)]
+    [InlineData(7)]
+    public void NonDirectionalCycle_UnsupportedCountReturnsCachedFallback(int count)
+    {
+        var data = MakeData(SmartArtFamily.Cycle, Enumerable.Range(0, count).Select(i => i.ToString()).ToArray());
+        data.LayoutUniqueId = "urn:microsoft.com/office/officeart/2005/8/layout/nonDirectionalCycle";
+        SmartArtLayoutEngine.Layout(data, FrameX, FrameY, FrameCx, FrameCy, DefaultTheme()).Should().BeNull();
     }
 
     [Fact]

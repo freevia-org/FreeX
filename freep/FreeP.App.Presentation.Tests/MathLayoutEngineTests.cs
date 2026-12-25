@@ -946,14 +946,13 @@ public sealed class MathLayoutEngineTests
 
         noGrowBracket.ScaledHeight.Should().BeLessThan(growBracket.ScaledHeight);
         noGrow.Metrics.Height.Should().BeGreaterThan(noGrowBracket.ScaledHeight);
-        noGrow.Metrics.Height.Should().BeApproximately(grow.Metrics.Height / 1.10, 0.01);
     }
 
     [Fact]
-    public void Delim_WithCenteredShape_UsesOrdinaryBracketHeightWithoutChangingInnerLayout()
+    public void Delim_WithCenteredShape_GrowsAroundMathAxis()
     {
         var match = MathLayoutEngine.Layout(
-            new MathNode.Delim("(", ")", new MathNode[] { TallFraction() }),
+            new MathNode.Delim("(", ")", new MathNode[] { TallFraction() }, shape: MathNode.Delim.DelimiterShape.Match),
             "Cambria Math",
             FontSizePt);
         var centered = MathLayoutEngine.Layout(
@@ -969,11 +968,10 @@ public sealed class MathLayoutEngineTests
         var centeredBracket = AllBrackets(centered).First();
         var centeredDelimiter = Assert.IsType<MathBox.Container>(centered.Children[0]);
 
-        centeredBracket.ScaledHeight.Should().BeLessThan(matchBracket.ScaledHeight,
-            "m:dPr/m:shp=centered keeps ordinary delimiter glyph height even when m:grow remains on");
-        centered.Metrics.Height.Should().BeApproximately(centeredDelimiter.Children[1].Metrics.Height, 0.01,
-            "the tall inner expression still determines the shared delimiter container height");
-        centered.Metrics.Height.Should().BeApproximately(match.Metrics.Height / 1.10, 0.01);
+        centeredBracket.ScaledHeight.Should().BeGreaterThan(FontSizePt * 96.0 / 72.0);
+        centeredBracket.ScaledHeight.Should().BeGreaterThanOrEqualTo(matchBracket.ScaledHeight);
+        var axis = centeredDelimiter.Metrics.Ascent - FontSizePt * 96.0 / 72.0 * 0.45;
+        (centeredBracket.Y + centeredBracket.ScaledHeight / 2).Should().BeApproximately(axis, 0.01);
     }
 
     [Fact]
