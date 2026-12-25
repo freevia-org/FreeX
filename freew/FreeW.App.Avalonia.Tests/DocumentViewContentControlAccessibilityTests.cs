@@ -137,6 +137,61 @@ public sealed class DocumentViewContentControlAccessibilityTests
             CancellationToken.None);
 
     [Fact]
+    public async Task Setting_a_text_field_value_uses_the_undoable_editor_command() =>
+        await Session.Dispatch(
+            () =>
+            {
+                var view = LoadFieldDocument(Run.PlainTextControl("Bob", alias: "Applicant"));
+                var value = FindContentControlPeer(view)!.GetProvider<IValueProvider>()!;
+                value.SetValue("Alice");
+                LiveField(view).Text.Should().Be("Alice");
+                view.CanUndo.Should().BeTrue();
+                view.Undo();
+                LiveField(view).Text.Should().Be("Bob");
+            },
+            CancellationToken.None);
+
+    [Fact]
+    public async Task Setting_a_nested_text_field_value_does_not_modify_the_outer_cell() =>
+        await Session.Dispatch(
+            () =>
+            {
+                var outer = Table.Create(1, 1);
+                var inner = Table.Create(1, 1);
+                outer.Rows[0].Cells[0].Paragraphs[0].Runs.Add(Run.PlainTextControl("Outer", alias: "Outer"));
+                inner.Rows[0].Cells[0].Paragraphs[0].Runs.Add(Run.PlainTextControl("Inner", alias: "Inner"));
+                outer.Rows[0].Cells[0].NestedTables.Add(inner);
+                var document = TextDocument.CreateEmpty();
+                document.Blocks.Clear();
+                document.Blocks.Add(outer);
+                var view = new DocumentView();
+                view.LoadDocument(document);
+                var peer = Descendants(view.CreateAutomationPeerForTests()).Single(p => p.GetName() == "Inner, plain-text field");
+                peer.GetProvider<IValueProvider>()!.SetValue("Updated");
+                inner.Rows[0].Cells[0].Paragraphs[0].PlainText.Should().Be("Updated");
+                outer.Rows[0].Cells[0].Paragraphs[0].PlainText.Should().Be("Outer");
+                view.Undo();
+                inner.Rows[0].Cells[0].Paragraphs[0].PlainText.Should().Be("Inner");
+            },
+            CancellationToken.None);
+
+    [Fact]
+    public async Task Setting_a_locked_text_field_value_is_rejected() =>
+        await Session.Dispatch(
+            () =>
+            {
+                var field = Run.PlainTextControl("Bob", alias: "Applicant");
+                field.Control = field.Control! with { LockMode = ContentControlLockMode.ContentLocked };
+                var view = LoadFieldDocument(field);
+                var value = FindContentControlPeer(view)!.GetProvider<IValueProvider>()!;
+                value.IsReadOnly.Should().BeTrue();
+                var set = () => value.SetValue("Alice");
+                set.Should().Throw<NotSupportedException>();
+                LiveField(view).Text.Should().Be("Bob");
+            },
+            CancellationToken.None);
+
+    [Fact]
     public async Task Toggling_a_nested_check_box_targets_the_nested_field_and_can_be_undone() =>
         await Session.Dispatch(
             () =>
