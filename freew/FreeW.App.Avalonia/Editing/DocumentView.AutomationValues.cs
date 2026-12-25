@@ -14,7 +14,6 @@ public sealed partial class DocumentView
     internal bool CanSetAutomationControlValue(DocumentAccessibilityNode node)
     {
         if (node.Kind != DocumentAccessibilityNodeKind.ContentControl
-            || node.StoryKind != DocumentAccessibilityStoryKind.Body && node.RowIndex >= 0
             || AutomationValueParagraph(node) is not { } paragraph
             || node.RunIndex < 0 || node.RunIndex >= paragraph.Runs.Count
             || ContentControlInteractionPlanner.IsBlockContentControlLocked(paragraph.BlockContentControl))
@@ -42,7 +41,10 @@ public sealed partial class DocumentView
         {
             if (AutomationHeaderFooterContext(node) is not { } story)
                 return false;
-            var target = MakeHfTarget(story.Store, story.Slot, node.ParagraphIndex);
+            var flatIndex = story.Story.Paragraphs.IndexOf(paragraph);
+            if (flatIndex < 0)
+                return false;
+            var target = MakeHfTarget(story.Store, story.Slot, flatIndex);
             _bus.Execute(new ReplaceHeaderFooterContentControlRunSpanCommand(
                 target.SectionIndex, target.UseFinalSectionStore,
                 HeaderFooterDialogPlanner.CommandSlotIndexFor(target.Slot), target.ParaIdx,

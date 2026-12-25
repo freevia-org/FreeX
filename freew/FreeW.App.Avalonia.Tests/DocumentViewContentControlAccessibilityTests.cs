@@ -137,6 +137,40 @@ public sealed class DocumentViewContentControlAccessibilityTests
             CancellationToken.None);
 
     [Fact]
+    public async Task Header_table_fields_use_their_flat_story_addresses_for_automation() =>
+        await Session.Dispatch(
+            () =>
+            {
+                var table = Table.Create(1, 3);
+                table.Rows[0].Cells[0].Paragraphs[0].Runs.Add(Run.PlainTextControl("Left", alias: "Left"));
+                table.Rows[0].Cells[1].Paragraphs[0].Runs.Add(Run.PlainTextControl("Middle", alias: "Middle"));
+                table.Rows[0].Cells[2].Paragraphs[0].Runs.Add(Run.CheckBoxControl(@checked: false, alias: "Right"));
+                var story = new HeaderFooter { Table = table };
+                foreach (var cell in table.Rows[0].Cells)
+                    story.Paragraphs.AddRange(cell.Paragraphs);
+                var document = TextDocument.CreateEmpty();
+                document.FinalSectionHeadersFooters.Header = story;
+                var view = new DocumentView();
+                view.LoadDocument(document);
+                var peers = Descendants(view.CreateAutomationPeerForTests()).ToArray();
+                var middle = peers.Single(p => p.GetName() == "Middle, plain-text field").GetProvider<IValueProvider>()!;
+                middle.IsReadOnly.Should().BeFalse();
+                middle.SetValue("Updated");
+                table.Rows[0].Cells[1].PlainText.Should().Be("Updated");
+                table.Rows[0].Cells[0].PlainText.Should().Be("Left");
+                var right = peers.Single(p => p.GetName() == "Right, check box").GetProvider<IToggleProvider>()!;
+                right.Toggle();
+                table.Rows[0].Cells[2].Paragraphs[0].Runs.Single(r => r.Control is not null).Control!.Checked
+                    .Should().BeTrue();
+                view.Undo();
+                view.Undo();
+                table.Rows[0].Cells[1].PlainText.Should().Be("Middle");
+                table.Rows[0].Cells[2].Paragraphs[0].Runs.Single(r => r.Control is not null).Control!.Checked
+                    .Should().BeFalse();
+            },
+            CancellationToken.None);
+
+    [Fact]
     public async Task Setting_a_text_field_value_uses_the_undoable_editor_command() =>
         await Session.Dispatch(
             () =>
