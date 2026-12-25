@@ -9,7 +9,7 @@ namespace FreeP.App.Compositor;
 public sealed record SlideShowWordFadeWord(uint Start, uint End, int OffsetMs);
 public sealed record SlideShowWordFadeTiming(IReadOnlyList<SlideShowWordFadeWord> Words, int DurationMs);
 
-/// <summary>Plans a forward word iterator for a single, untransformed text Fade.</summary>
+/// <summary>Plans a word iterator for a single, untransformed text Fade.</summary>
 public static class SlideShowWordFadePlanner
 {
     private static readonly XNamespace P = "http://schemas.openxmlformats.org/presentationml/2006/main";
@@ -36,15 +36,17 @@ public static class SlideShowWordFadePlanner
         // Combining marks, surrogate pairs and complex scripts retain the whole-shape fallback.
         if (text.Length is 0 or > 512 || text.Any(c => c != '\n' && !IsSimpleWordCharacter(c))) return null;
         int percent;
+        bool backwards;
         try
         {
             var root = XElement.Parse(animation.PreservedIterationXml!);
             var children = root.Elements().ToArray();
             if (root.Name != P + "iterate" || (string?)root.Attribute("type") != "wd" ||
-                (string?)root.Attribute("backwards") is not (null or "0" or "false") ||
+                (string?)root.Attribute("backwards") is not (null or "0" or "false" or "1" or "true") ||
                 children.Length != 1 || children[0].Name != P + "tmPct" || children[0].HasElements ||
                 !int.TryParse((string?)children[0].Attribute("val"), out percent) || percent is <= 0 or > 100000)
                 return null;
+            backwards = (string?)root.Attribute("backwards") is "1" or "true";
         }
         catch (XmlException) { return null; }
 
@@ -61,6 +63,7 @@ public static class SlideShowWordFadePlanner
         // Partial words cannot be animated without changing the authored target.
         if (matches.Length is 0 or > 64 || animation.HasCharacterRange && matches.Any(match =>
             match.Index < firstOffset || match.Index + match.Length - 1 > lastOffset)) return null;
+        if (backwards) Array.Reverse(matches);
         var words = new List<SlideShowWordFadeWord>(matches.Length);
         foreach (Match match in matches)
         {
