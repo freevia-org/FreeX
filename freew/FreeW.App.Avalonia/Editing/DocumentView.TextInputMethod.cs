@@ -151,7 +151,13 @@ public sealed partial class DocumentView
             paragraph = CurrentParagraph();
             var start = _selectionAnchor ?? _caret;
             if (start.Block != _caret.Block)
-                return false;
+            {
+                if (!TryGetBodyImeParagraphs(start, _caret, out var parts))
+                    return false;
+                text = string.Join("\n", parts.Select(part => part.Text));
+                selection = new TextSelection(BodyImeOffset(parts, start), BodyImeOffset(parts, _caret));
+                return true;
+            }
             anchor = start.Offset;
             caret = _caret.Offset;
         }
@@ -162,6 +168,43 @@ public sealed partial class DocumentView
         text = new string(ParaCells(paragraph).Select(c => c.Ch).ToArray());
         selection = new TextSelection(Math.Clamp(anchor, 0, text.Length), Math.Clamp(caret, 0, text.Length));
         return true;
+    }
+
+    private bool TryGetBodyImeParagraphs(DocPosition first, DocPosition last, out List<(int Block, string Text)> parts)
+    {
+        parts = [];
+        for (var block = Math.Min(first.Block, last.Block); block <= Math.Max(first.Block, last.Block); block++)
+        {
+            if (block < 0 || block >= _doc.Blocks.Count || _doc.Blocks[block] is not Paragraph paragraph
+                || !IsEditable(paragraph) || HasLockedContentControl(paragraph))
+                return false;
+            parts.Add((block, new string(ParaCells(paragraph).Select(c => c.Ch).ToArray())));
+        }
+        return true;
+    }
+
+    private static int BodyImeOffset(List<(int Block, string Text)> parts, DocPosition position)
+    {
+        var offset = 0;
+        foreach (var part in parts)
+        {
+            if (part.Block == position.Block)
+                return offset + Math.Clamp(position.Offset, 0, part.Text.Length);
+            offset += part.Text.Length + 1;
+        }
+        return offset;
+    }
+
+    private static DocPosition BodyImePosition(List<(int Block, string Text)> parts, int offset)
+    {
+        foreach (var part in parts)
+        {
+            if (offset <= part.Text.Length)
+                return new DocPosition(part.Block, Math.Max(0, offset));
+            offset -= part.Text.Length + 1;
+        }
+        var last = parts[^1];
+        return new DocPosition(last.Block, last.Text.Length);
     }
 
     private bool TryGetShapeImeParagraph(
@@ -233,8 +276,17 @@ public sealed partial class DocumentView
             }
             else
             {
-                _caret = _caret with { Offset = caret };
-                _selectionAnchor = _caret with { Offset = anchor };
+                var previousAnchor = _selectionAnchor ?? _caret;
+                if (previousAnchor.Block != _caret.Block && TryGetBodyImeParagraphs(previousAnchor, _caret, out var parts))
+                {
+                    _caret = BodyImePosition(parts, caret);
+                    _selectionAnchor = BodyImePosition(parts, anchor);
+                }
+                else
+                {
+                    _caret = _caret with { Offset = caret };
+                    _selectionAnchor = _caret with { Offset = anchor };
+                }
             }
             CaretMoved?.Invoke();
             InvalidateVisual();

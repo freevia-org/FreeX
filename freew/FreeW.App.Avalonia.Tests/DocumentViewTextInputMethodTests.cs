@@ -38,7 +38,7 @@ public sealed class DocumentViewTextInputMethodTests
     }
 
     [Fact]
-    public async Task Selection_is_clamped_and_cannot_span_paragraphs()
+    public async Task Selection_is_clamped_and_can_span_body_paragraphs()
     {
         await Session.Dispatch(() =>
         {
@@ -50,8 +50,9 @@ public sealed class DocumentViewTextInputMethodTests
             client.SurroundingText.Should().Be("first");
 
             view.SetBodySelectionForTest(0, 1, 1, 2);
-            client.SupportsSurroundingText.Should().BeFalse();
-            client.SurroundingText.Should().BeEmpty();
+            client.SupportsSurroundingText.Should().BeTrue();
+            client.SurroundingText.Should().Be("first\nsecond");
+            client.Selection.Should().Be(new TextSelection(1, 8));
         }, CancellationToken.None);
     }
 
