@@ -238,6 +238,9 @@ public static class SmartArtLayoutEngine
         if (data.Family == SmartArtFamily.Hierarchy && IsLabeledHierarchyLayout(data.LayoutUniqueId))
             return LayoutLabeledHierarchy(data, frameXEmu, frameYEmu, frameCxEmu, frameCyEmu, stylePlan);
 
+        if (data.Family == SmartArtFamily.Relationship && IsBalanceLayout(data.LayoutUniqueId))
+            return LayoutBalance(nodes, frameXEmu, frameYEmu, frameCxEmu, frameCyEmu, stylePlan);
+
         return data.Family switch
         {
             SmartArtFamily.Process   => LayoutProcess  (nodes, frameXEmu, frameYEmu, frameCxEmu, frameCyEmu, stylePlan),
@@ -265,6 +268,31 @@ public static class SmartArtLayoutEngine
                                 ? LayoutInterlockingRings(nodes, frameXEmu, frameYEmu, frameCxEmu, frameCyEmu, stylePlan)
                             : null,
             _                        => null
+        };
+    }
+
+    private static bool IsBalanceLayout(string uniqueId) =>
+        uniqueId.Replace('\\', '/').Trim().Split('/').Last().Equals("balance", StringComparison.OrdinalIgnoreCase);
+
+    private static IReadOnlyList<SlideShape>? LayoutBalance(
+        List<SmartArtNode> nodes, long x, long y, long w, long h, SmartArtStylePlan styles)
+    {
+        if (nodes.Count != 2)
+            return null;
+
+        var left = styles.GetNodeStyle(0, nodes[0].Level, SmartArtFamily.Relationship);
+        var right = styles.GetNodeStyle(1, nodes[1].Level, SmartArtFamily.Relationship);
+        // The support and beam sit behind the two editable pans.
+        return new List<SlideShape>
+        {
+            MakeBox(700, "", left, x + w * 40 / 100, y + h * 48 / 100,
+                Math.Max(w / 5, 1), Math.Max(h * 43 / 100, 1), shapeKind: DrawingShapeKind.Triangle),
+            MakeBox(701, "", right, x + w / 10, y + h * 45 / 100,
+                Math.Max(w * 80 / 100, 1), Math.Max(h / 25, 1), shapeKind: DrawingShapeKind.Rectangle),
+            MakeBox(702, nodes[0].Text, left, x + w / 20, y + h / 5,
+                Math.Max(w * 35 / 100, 1), Math.Max(h / 4, 1), shapeKind: DrawingShapeKind.Trapezoid),
+            MakeBox(703, nodes[1].Text, right, x + w * 60 / 100, y + h / 5,
+                Math.Max(w * 35 / 100, 1), Math.Max(h / 4, 1), shapeKind: DrawingShapeKind.Trapezoid)
         };
     }
 

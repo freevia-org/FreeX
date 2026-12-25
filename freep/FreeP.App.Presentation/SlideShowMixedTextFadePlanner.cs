@@ -3,7 +3,7 @@ using Free.Shared.Drawing;
 
 namespace FreeP.App.Compositor;
 
-/// <summary>Normalizes disjoint plain paragraph and character fades for measured overlays.</summary>
+/// <summary>Normalizes plain paragraph and character fades for measured overlays.</summary>
 public static class SlideShowMixedTextFadePlanner
 {
     public static IReadOnlyDictionary<ShapeAnimation, (uint Start, uint End)>? Plan(
@@ -56,7 +56,15 @@ public static class SlideShowMixedTextFadePlanner
         }
         var ordered = result.Values.OrderBy(r => r.Start).ToArray();
         for (int i = 1; i < ordered.Length; i++)
-            if (ordered[i].Start <= ordered[i - 1].End) return null;
+        {
+            if (ordered[i].Start > ordered[i - 1].End) continue;
+            // An identical paragraph/character target can reuse one overlay when
+            // opposite fades are independently click-gated. Partial overlaps and
+            // concurrent effects still require independent compositing.
+            var pair = characters.Concat(paragraphs).ToArray();
+            if (ordered.Length != 2 || ordered[0] != ordered[1] || characters.Count != 1 || paragraphs.Count != 1 ||
+                pair.Any(a => a.Trigger != AnimationTrigger.OnClick) || pair[0].Kind == pair[1].Kind) return null;
+        }
         return result;
     }
 }

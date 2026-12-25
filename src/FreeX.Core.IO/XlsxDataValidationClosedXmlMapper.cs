@@ -436,9 +436,15 @@ internal static class XlsxDataValidationClosedXmlMapper
     /// two genuinely different, both-populated rules (e.g. a List "Yes,No" and a Custom
     /// "ISNUMBER(A1)" on the same range) collapse into one another.
     /// </summary>
-    private static bool HasSameRuleContent(DataValidation left, DataValidation right) =>
+    // Rules with different input or alert behavior are distinct even if their formulas match.
+    internal static bool HasSameRuleContent(DataValidation left, DataValidation right) =>
         left.Type == right.Type &&
         left.Operator == right.Operator &&
+        left.AllowBlank == right.AllowBlank &&
+        left.ShowDropdown == right.ShowDropdown &&
+        left.AlertStyle == right.AlertStyle &&
+        left.ShowInputMessage == right.ShowInputMessage &&
+        left.ShowErrorMessage == right.ShowErrorMessage &&
         FormulaMatchesOrEitherBlank(left.Formula1, right.Formula1) &&
         FormulaMatchesOrEitherBlank(left.Formula2, right.Formula2) &&
         string.Equals(left.ErrorTitle, right.ErrorTitle, StringComparison.Ordinal) &&

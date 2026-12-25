@@ -52,6 +52,13 @@ internal sealed class LinuxNarrationMediaCapturePolicy : ILinuxMediaCapturePolic
 
     public bool HasValidPayload(byte[] payload) => HasNonEmptyWavePayload(payload);
 
+    public bool CanRecoverInterruptedPayload(byte[] payload) =>
+        payload.Length >= 44 &&
+        payload.AsSpan(12, 4).SequenceEqual("fmt "u8) &&
+        BinaryPrimitives.ReadUInt32LittleEndian(payload.AsSpan(16, 4)) >= 16 &&
+        BinaryPrimitives.ReadUInt32LittleEndian(payload.AsSpan(4, 4)) == payload.Length - 8 &&
+        HasNonEmptyWavePayload(payload);
+
     public string WrongKindMessage(string adapterName) =>
         $"{adapterName}: Linux camera capture is not available in the narration adapter.";
 

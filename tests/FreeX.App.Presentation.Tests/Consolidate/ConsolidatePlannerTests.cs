@@ -353,10 +353,7 @@ public sealed class ConsolidatePlannerTests
     [Fact]
     public void ByLabels_HeaderDedupIsCaseInsensitive_FirstAppearanceCasingWins()
     {
-        // Faithful to the desktop hosts: header de-duplication folds case (so "Total"/"TOTAL" and
-        // "Apple"/"apple" each collapse to a single header in first-appearance casing), but the bucket that
-        // backs a cell is keyed by the exact label text. A differently-cased label therefore lands in its
-        // own bucket and is not surfaced by the single rendered cell.
+        // Header deduplication and bucket matching both fold case. The first spelling is displayed.
         var a = Source(
             [Blank,          Label("Total")],
             [Label("Apple"), Num(10)]);
@@ -378,8 +375,7 @@ public sealed class ConsolidatePlannerTests
         result.ColumnCount.Should().Be(2);
         LabelAt(result, 0, 1).Should().Be("Total");
         LabelAt(result, 1, 0).Should().Be("Apple");
-        // The rendered cell reflects only the ("Apple","Total") bucket — matching host behavior.
-        NumberAt(result, 1, 1).Should().Be(10);
+        NumberAt(result, 1, 1).Should().Be(15);
     }
 
     [Fact]

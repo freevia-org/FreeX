@@ -11,7 +11,12 @@ namespace FreeP.App.Host.Tests;
 public sealed class CharacterRangeWpfTests
 {
     [StaFact]
-    public void MixedFadeTargetsRenderIndependently()
+    public void MixedFadeTargetsRenderIndependently() => VerifyMixedFades(equivalent: false);
+
+    [StaFact]
+    public void EquivalentClickGatedFadesReuseTheSameClip() => VerifyMixedFades(equivalent: true);
+
+    private static void VerifyMixedFades(bool equivalent)
     {
         var deck = Presentation.CreateEmpty();
         var slide = deck.Slides[0];
@@ -24,7 +29,8 @@ public sealed class CharacterRangeWpfTests
         slide.Animations.Add(new ShapeAnimation { ShapeId = 7, Kind = AnimationKind.Entrance,
             Preset = AnimationPreset.Fade, ParagraphRangeStart = 0, ParagraphRangeEnd = 0 });
         slide.Animations.Add(new ShapeAnimation { ShapeId = 7, Kind = AnimationKind.Exit,
-            Preset = AnimationPreset.Fade, Trigger = AnimationTrigger.WithPrevious, CharacterRangeStart = 11, CharacterRangeEnd = 16 });
+            Preset = AnimationPreset.Fade, Trigger = equivalent ? AnimationTrigger.OnClick : AnimationTrigger.WithPrevious,
+            CharacterRangeStart = equivalent ? 0u : 11u, CharacterRangeEnd = equivalent ? 9u : 16u });
         var window = new SlideShowWindow(deck, startIndex: 0);
         try
         {
@@ -37,13 +43,14 @@ public sealed class CharacterRangeWpfTests
                 SlideShowAnimationOverlayPlanner.Build(deck, slide), s => (BitmapSource?)render.Invoke(window, [slide, s, 960d, 540d]),
                 (b, p) => (System.Windows.FrameworkElement)create.Invoke(window, [b, 960d, 540d, p])!,
                 e => canvas.Children.Add(e), targets, new HashSet<uint>(), measureCharacters: measure.Measure);
-            var ops = SlideShowAnimationStepRendererPlanner.BuildOperations(Assert.Single(SlideShowController.BuildSteps(slide)), deck, targets.BuildAvailability());
-            Assert.Equal(2, ops.Count);
+            var ops = SlideShowController.BuildSteps(slide).SelectMany(step =>
+                SlideShowAnimationStepRendererPlanner.BuildOperations(step, deck, targets.BuildAvailability())).ToArray();
+            Assert.Equal(2, ops.Length);
             var first = targets.Resolve(ops[0])!;
             var second = targets.Resolve(ops[1])!;
-            Assert.NotSame(first, second);
+            Assert.Equal(equivalent, ReferenceEquals(first, second));
             Assert.Equal(0, first.Opacity);
-            Assert.Equal(1, second.Opacity);
+            Assert.Equal(equivalent ? 0 : 1, second.Opacity);
             byte[] Frame()
             {
                 canvas.Measure(new System.Windows.Size(960, 540));
@@ -75,8 +82,8 @@ public sealed class CharacterRangeWpfTests
             AssertChangesWithin(before, revealed, 0, 9);
             Assert.Equal(1, second.Opacity);
             second.Opacity = 0;
-            AssertChangesWithin(revealed, Frame(), 11, 16);
-            Assert.Equal(1, first.Opacity);
+            AssertChangesWithin(revealed, Frame(), equivalent ? 0u : 11u, equivalent ? 9u : 16u);
+            Assert.Equal(equivalent ? 0 : 1, first.Opacity);
         }
         finally { window.Close(); }
     }
