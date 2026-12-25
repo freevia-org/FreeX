@@ -641,8 +641,12 @@ public sealed class ChartRenderPlannerTests
         nextMember.Should().BeGreaterThan(indexStart);
 
         var buildMethod = source[buildStart..indexStart];
-        buildMethod.IndexOf("var geometryIndex = ChartErrorBarGeometryIndex.Create(", StringComparison.Ordinal)
-            .Should().BeLessThan(buildMethod.IndexOf("foreach (var (series, seriesIndex)", StringComparison.Ordinal));
+        int indexCreation = buildMethod.IndexOf("var geometryIndex = ChartErrorBarGeometryIndex.Create(", StringComparison.Ordinal);
+        int seriesIteration = buildMethod.IndexOf("foreach (var (series, seriesIndex, bars)", StringComparison.Ordinal);
+        indexCreation.Should().BeGreaterThanOrEqualTo(0);
+        seriesIteration.Should().BeGreaterThan(indexCreation);
+        buildMethod.IndexOf("var geometryIndex = ChartErrorBarGeometryIndex.Create(", indexCreation + 1, StringComparison.Ordinal)
+            .Should().Be(-1);
         var geometryIndex = source[indexStart..nextMember];
         geometryIndex.Should().Contain("TryAdd(series.SeriesIndex, series)")
             .And.Contain("pointIndicesSeenInArea")
