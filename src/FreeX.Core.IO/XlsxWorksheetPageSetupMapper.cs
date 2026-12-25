@@ -196,6 +196,19 @@ internal static class XlsxWorksheetPageSetupMapper
                 continue;
             }
 
+            // A quoted font name is one formatting code. Ampersands inside the
+            // name are part of the name, even when followed by a field letter.
+            if (i + 1 < text.Length && text[i + 1] == '"')
+            {
+                var close = text.IndexOf('"', i + 2);
+                if (close >= 0)
+                {
+                    result.Append(text, i, close - i + 1);
+                    i = close + 1;
+                    continue;
+                }
+            }
+
             var matched = false;
             foreach (var mapping in mappings)
             {
