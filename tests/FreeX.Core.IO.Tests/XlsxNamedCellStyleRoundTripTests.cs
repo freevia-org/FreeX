@@ -181,6 +181,38 @@ public sealed class XlsxNamedCellStyleRoundTripTests
         }
     }
 
+    [Theory]
+    [InlineData(HorizontalAlignment.Center, "center")]
+    [InlineData(HorizontalAlignment.CenterAcrossSelection, "centerContinuous")]
+    public void NamedStylePreservesDistinctCenterAlignment(HorizontalAlignment alignment, string xmlValue)
+    {
+        var workbook = new Workbook("Book");
+        var sheet = workbook.AddSheet("Sheet1");
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new TextValue("Title"));
+        workbook.CustomCellStyles.Add(new CustomCellStyle(
+            "Centered Brand", new CellStyle { HorizontalAlignment = alignment }, CustomCellStyleParts.Alignment));
+
+        using var first = Save(workbook);
+        AssertSchemaValid(first);
+        var styles = LoadStyles(first).Root!;
+        var named = styles.Element(Ns + "cellStyles")!.Elements(Ns + "cellStyle")
+            .Single(e => (string?)e.Attribute("name") == "Centered Brand");
+        var xfIndex = int.Parse((string)named.Attribute("xfId")!);
+        var xf = styles.Element(Ns + "cellStyleXfs")!.Elements(Ns + "xf").ElementAt(xfIndex);
+        ((string?)xf.Element(Ns + "alignment")?.Attribute("horizontal")).Should().Be(xmlValue);
+
+        var adapter = new XlsxFileAdapter();
+        first.Position = 0;
+        var loaded = adapter.Load(first);
+        loaded.CustomCellStyles.Single(s => s.Name == "Centered Brand").Style.HorizontalAlignment.Should().Be(alignment);
+        loaded.Sheets[0].SetCell(new CellAddress(loaded.Sheets[0].Id, 2, 1), new TextValue("Changed"));
+        using var second = Save(loaded, adapter);
+        AssertSchemaValid(second);
+        second.Position = 0;
+        var reloaded = adapter.Load(second);
+        reloaded.CustomCellStyles.Single(s => s.Name == "Centered Brand").Style.HorizontalAlignment.Should().Be(alignment);
+    }
+
     [Fact]
     public void CustomCellStyles_ResaveOfLoadedWorkbook_DoesNotDuplicateOrDrift()
     {

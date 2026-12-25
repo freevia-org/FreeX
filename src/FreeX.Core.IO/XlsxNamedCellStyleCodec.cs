@@ -257,7 +257,8 @@ internal static class XlsxNamedCellStyleCodec
         style.HorizontalAlignment = alignment.Attribute("horizontal")?.Value switch
         {
             "left" => HorizontalAlignment.Left,
-            "center" or "centerContinuous" => HorizontalAlignment.Center,
+            "center" => HorizontalAlignment.Center,
+            "centerContinuous" => HorizontalAlignment.CenterAcrossSelection,
             "right" => HorizontalAlignment.Right,
             "justify" => HorizontalAlignment.Justify,
             "distributed" => HorizontalAlignment.Distributed,
@@ -746,6 +747,7 @@ internal static class XlsxNamedCellStyleCodec
         {
             HorizontalAlignment.Left => "left",
             HorizontalAlignment.Center => "center",
+            HorizontalAlignment.CenterAcrossSelection => "centerContinuous",
             HorizontalAlignment.Right => "right",
             HorizontalAlignment.Justify => "justify",
             HorizontalAlignment.Distributed => "distributed",
