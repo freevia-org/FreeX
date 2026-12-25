@@ -6,6 +6,23 @@ namespace FreeP.App.Compositor.Tests;
 public sealed class ChartTrendlineRenderTests
 {
     [Theory]
+    [InlineData(ChartTrendlineType.Linear)]
+    [InlineData(ChartTrendlineType.Polynomial)]
+    public void ScenePlan_UsesAuthoredInterceptWithOneBasedCategories(ChartTrendlineType type)
+    {
+        var chart = new ChartShape { ChartType = ChartType.LineMarkers, Categories = { "A", "B", "C", "D" } };
+        var series = new ChartSeries
+        {
+            Trendline = new ChartTrendline { Type = type, PolynomialOrder = 2, Intercept = 1, DisplayEquation = true },
+        };
+        series.Values.AddRange(new double?[] { 3, 5, 7, 9 });
+        chart.Series.Add(series);
+        var trend = ChartRenderPlanner.BuildScenePlan(chart, new ChartPlanRect(0, 0, 400, 300)).Trendlines.Single();
+        trend.Labels.Single().Text.Should().Contain("+ 1");
+        trend.Labels.Single().Text.Should().Contain("2x");
+    }
+
+    [Theory]
     [InlineData(ChartType.Line, ChartSceneGeometryKind.Line)]
     [InlineData(ChartType.Scatter, ChartSceneGeometryKind.Scatter)]
     [InlineData(ChartType.Bubble, ChartSceneGeometryKind.Bubble)]

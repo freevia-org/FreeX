@@ -473,6 +473,7 @@ public static class SlideCloner
         {
             Type = trendline.Type,
             PolynomialOrder = trendline.PolynomialOrder,
+            Intercept = trendline.Intercept,
             MovingAveragePeriod = trendline.MovingAveragePeriod,
             Forward = trendline.Forward,
             Backward = trendline.Backward,
