@@ -142,12 +142,15 @@ public partial class MainWindow
         if (TryApplyFormulaRangeSelection(range, range.Start, range.End))
             return;
 
+        // Selecting the whole sheet keeps the current cell active, as in Excel.
+        // Capture it before replacing the previous (possibly multi-area) selection.
+        var activeCell = GetActiveSelectionCell() ?? range.Start;
         ClearSelectionTransientOverlays();
-        _selectionAnchor = range.Start;
+        _selectionAnchor = activeCell;
         _selectionCursor = range.End;
         SetSelectedRangesIfChanged(null);
         SheetGrid.SelectedRange = range;
-        CellAddressBox.Text = FormatCellReference(_selectionAnchor.Value);
+        CellAddressBox.Text = FormatCellReference(activeCell);
         var selectAllSheet = _workbook.GetSheet(_currentSheetId);
         var cell = SpreadsheetDisplayFormatter.ResolveFormulaBarDisplayCell(selectAllSheet, selectAllSheet?.GetCell(_selectionAnchor.Value), _selectionAnchor.Value);
         SetFormulaBarSelectionText(FormatFormulaBarText(cell, _selectionAnchor.Value));
