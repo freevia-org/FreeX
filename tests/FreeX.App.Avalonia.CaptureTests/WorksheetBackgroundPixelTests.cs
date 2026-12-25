@@ -540,4 +540,43 @@ public sealed class WorksheetBackgroundPixelTests
             return true;
         }, CancellationToken.None);
 
+    [Fact]
+    public Task CenterAcrossSelectionClipsEachSplitPaneSeparately() =>
+        AvaloniaParityCaptureSession.Session.Dispatch(() =>
+        {
+            var window = new MainWindow([]);
+            try
+            {
+                var sheet = window.Session.ActiveSheet;
+                var style = window.Session.Workbook.RegisterStyle(new CellStyle
+                {
+                    HorizontalAlignment = HorizontalAlignment.CenterAcrossSelection
+                });
+                for (uint col = 1; col <= 5; col++)
+                {
+                    var cell = Cell.FromValue(col == 1 ? new TextValue("Across") : BlankValue.Instance);
+                    cell.StyleId = style;
+                    sheet.SetCell(new CellAddress(sheet.Id, 1, col), cell);
+                }
+                window.Session.UpdateViewportSize(120, 500);
+                window.Session.SetSplitPanes(null, 3u).Success.Should().BeTrue();
+                window.Session.SetViewportOrigin(1, 4);
+                var split = window.Session.Viewport.SplitPanes!;
+                var divider = split.LeftColumns.Count + (window.Session.IsShowingHeadings ? 1 : 0);
+                var grid = (Grid)window.RebuildSheetGridForTest();
+                var spans = grid.Children.OfType<Border>().Where(b => b.ZIndex == 51)
+                    .Select(b => (Start: Grid.GetColumn(b), End: Grid.GetColumn(b) + Grid.GetColumnSpan(b), b.ClipToBounds))
+                    .ToArray();
+                spans.Should().Contain(s => s.Start < divider && s.End <= divider && s.ClipToBounds);
+                spans.Should().Contain(s => s.Start >= divider && s.ClipToBounds);
+                spans.Should().OnlyContain(s => s.End <= divider || s.Start >= divider);
+            }
+            finally
+            {
+                window.AllowCloseWithoutDirtyPromptForParityCapture();
+                window.Close();
+            }
+            return true;
+        }, CancellationToken.None);
+
 }
