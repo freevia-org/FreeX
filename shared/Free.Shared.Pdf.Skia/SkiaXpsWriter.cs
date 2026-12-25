@@ -11,6 +11,16 @@ public static class SkiaXpsWriter
 {
     private static readonly string[] SearchFontFamilies = ["Arial", "Liberation Sans", "DejaVu Sans"];
 
+    public static XpsExportabilityReport Analyze(PdfContentDocument document, int dpi = 144)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        SkiaPdfWriter.ValidateRasterDpi(dpi);
+        using var renderer = new DocumentRenderer(dpi, null);
+        var pages = document.Pages.Select(renderer.RenderPage).ToArray();
+        return PortableXpsWriter.Analyze(document with { Pages = pages },
+            new XpsWriterOptions { GlyphOverlays = renderer.GlyphRuns });
+    }
+
     public static byte[] WriteToBytes(
         PdfContentDocument document,
         ICollection<string>? diagnostics = null,

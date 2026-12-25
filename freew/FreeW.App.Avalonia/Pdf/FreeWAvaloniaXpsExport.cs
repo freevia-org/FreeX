@@ -11,7 +11,10 @@ public static class FreeWAvaloniaXpsExport
     public static XpsExportabilityReport Analyze(DocumentView view, XpsWriterOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(view);
-        return PortableXpsWriter.Analyze(view.BuildPdfContent(), options);
+        var document = view.BuildPdfContent();
+        return options is null
+            ? SkiaXpsWriter.Analyze(document)
+            : PortableXpsWriter.Analyze(document, options);
     }
 
     public static void Save(DocumentView view, Stream stream, XpsWriterOptions? options = null)
@@ -22,6 +25,11 @@ public static class FreeWAvaloniaXpsExport
             throw new ArgumentException("XPS export requires a writable stream.", nameof(stream));
 
         var document = view.BuildPdfContent();
+        if (options is null)
+        {
+            stream.Write(SkiaXpsWriter.WriteToBytes(document));
+            return;
+        }
         byte[] bytes;
         try
         {
