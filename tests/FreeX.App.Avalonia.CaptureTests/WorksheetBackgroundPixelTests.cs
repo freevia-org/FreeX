@@ -140,6 +140,140 @@ public sealed class WorksheetBackgroundPixelTests
             return true;
         }, CancellationToken.None);
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task BackgroundTilesKeepAuthoredColorOrderOnRightToLeftSheets(bool rightToLeft) =>
+        AvaloniaParityCaptureSession.Session.Dispatch(() =>
+        {
+            using var source = new SKBitmap(18, 12);
+            using (var canvas = new SKCanvas(source))
+            using (var paint = new SKPaint())
+            {
+                foreach (var (x, color) in new[] { (0, SKColors.Red), (6, SKColors.Lime), (12, SKColors.Blue) })
+                {
+                    paint.Color = color;
+                    canvas.DrawRect(x, 0, 6, 12, paint);
+                }
+            }
+            using var image = SKImage.FromBitmap(source);
+            using var encoded = image.Encode(SKEncodedImageFormat.Png, 100);
+            var window = new MainWindow([]);
+            try
+            {
+                var sheet = window.Session.ActiveSheet;
+                sheet.IsRightToLeft = rightToLeft;
+                sheet.ShowHeadings = false;
+                sheet.ShowGridlines = false;
+                sheet.BackgroundImage = new WorksheetBackgroundImage(encoded.ToArray(), "image/png");
+                window.Session.UpdateViewportSize(120, 240);
+                var root = new global::Avalonia.Controls.Grid
+                {
+                    FlowDirection = global::Avalonia.Media.FlowDirection.LeftToRight,
+                    Children = { window.RebuildSheetGridForTest() }
+                };
+                root.Measure(new Size(240, 120));
+                root.Arrange(new Rect(0, 0, 240, 120));
+                using var rendered = new RenderTargetBitmap(new PixelSize(240, 120), new Vector(96, 96));
+                rendered.Render(root);
+                using var png = new MemoryStream();
+                rendered.Save(png);
+                using var bitmap = SKBitmap.Decode(png.ToArray());
+                var forward = 0;
+                var reverse = 0;
+                for (var y = 0; y < bitmap.Height; y++)
+                for (var x = 1; x < bitmap.Width - 12; x++)
+                {
+                    var first = bitmap.GetPixel(x, y);
+                    var second = bitmap.GetPixel(x + 6, y);
+                    var third = bitmap.GetPixel(x + 12, y);
+                    if (first == SKColors.Red && second == SKColors.Lime && third == SKColors.Blue) forward++;
+                    if (first == SKColors.Blue && second == SKColors.Lime && third == SKColors.Red) reverse++;
+                }
+                forward.Should().BeGreaterThan(0, "sheet direction must not mirror the background image");
+                reverse.Should().Be(0);
+            }
+            finally
+            {
+                window.AllowCloseWithoutDirtyPromptForParityCapture();
+                window.Close();
+            }
+            return true;
+        }, CancellationToken.None);
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public Task BackgroundTilePhaseFollowsScrolledRowsAndColumns(bool scrollRows, bool rightToLeft) =>
+        AvaloniaParityCaptureSession.Session.Dispatch(() =>
+        {
+            using var source = new SKBitmap(18, 18);
+            using (var canvas = new SKCanvas(source))
+            using (var paint = new SKPaint())
+            {
+                foreach (var (x, color) in new[] { (0, SKColors.Red), (6, SKColors.Lime), (12, SKColors.Blue) })
+                {
+                    paint.Color = color;
+                    canvas.DrawRect(scrollRows ? 0 : x, scrollRows ? x : 0, scrollRows ? 18 : 6, scrollRows ? 6 : 18, paint);
+                }
+            }
+            using var image = SKImage.FromBitmap(source);
+            using var encoded = image.Encode(SKEncodedImageFormat.Png, 100);
+            var window = new MainWindow([]);
+            try
+            {
+                var sheet = window.Session.ActiveSheet;
+                sheet.IsRightToLeft = rightToLeft;
+                sheet.ShowHeadings = false;
+                sheet.ShowGridlines = false;
+                sheet.BackgroundImage = new WorksheetBackgroundImage(encoded.ToArray(), "image/png");
+                window.Session.UpdateViewportSize(120, 240);
+
+                SKBitmap Render()
+                {
+                    var grid = window.RebuildSheetGridForTest();
+                    grid.Measure(new Size(240, 120));
+                    grid.Arrange(new Rect(0, 0, 240, 120));
+                    using var rendered = new RenderTargetBitmap(new PixelSize(240, 120), new Vector(96, 96));
+                    rendered.Render(grid);
+                    using var png = new MemoryStream();
+                    rendered.Save(png);
+                    return SKBitmap.Decode(png.ToArray());
+                }
+
+                using var before = Render();
+                window.Session.SetViewportOrigin(scrollRows ? 2u : 1u, scrollRows ? 1u : 2u);
+                var offset = scrollRows
+                    ? WorksheetBackgroundLayoutPlanner.Rows(sheet, window.Session.Viewport.RowMetrics)[0].Offset
+                    : WorksheetBackgroundLayoutPlanner.Columns(sheet, window.Session.Viewport.ColMetrics)[0].Offset;
+                using var after = Render();
+                var phase = (int)Math.Round(offset % 18);
+                var matches = 0;
+                var mismatches = 0;
+                for (var coordinate = 40; coordinate < 100; coordinate++)
+                {
+                    var expected = scrollRows ? before.GetPixel(120, coordinate + phase) : before.GetPixel(110 + coordinate + phase, 60);
+                    var actual = scrollRows ? after.GetPixel(120, coordinate) : after.GetPixel(110 + coordinate, 60);
+                    // Ignore antialiased boundary pixels.
+                    if (expected != SKColors.Red && expected != SKColors.Lime && expected != SKColors.Blue ||
+                        actual != SKColors.Red && actual != SKColors.Lime && actual != SKColors.Blue)
+                        continue;
+                    if (actual == expected) matches++;
+                    else mismatches++;
+                }
+                matches.Should().BeGreaterThan(30);
+                mismatches.Should().Be(0, "scrolling preserves the worksheet-anchored tile phase");
+            }
+            finally
+            {
+                window.AllowCloseWithoutDirtyPromptForParityCapture();
+                window.Close();
+            }
+            return true;
+        }, CancellationToken.None);
+
     [Fact]
     public Task BackgroundTilesRemainVisibleThroughUnfilledCells() =>
         AvaloniaParityCaptureSession.Session.Dispatch(() =>

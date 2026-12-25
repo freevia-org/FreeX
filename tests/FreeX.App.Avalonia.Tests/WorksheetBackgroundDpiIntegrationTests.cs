@@ -61,8 +61,8 @@ public sealed class WorksheetBackgroundDpiIntegrationTests
                     var rect = brush.DestinationRect.Rect;
                     rect.Width.Should().BeApproximately(width, 0.0001);
                     rect.Height.Should().BeApproximately(height, 0.0001);
-                    rect.X.Should().BeApproximately(-(column.Offset * scale % width), 0.0001);
-                    rect.Y.Should().BeApproximately(-(row.Offset * scale % height), 0.0001);
+                    rect.X.Should().BeApproximately(column.Offset * scale % width, 0.0001);
+                    rect.Y.Should().BeApproximately(row.Offset * scale % height, 0.0001);
                 }
             }
             finally

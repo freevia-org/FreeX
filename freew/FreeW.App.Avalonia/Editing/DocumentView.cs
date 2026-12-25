@@ -2297,6 +2297,23 @@ public sealed partial class DocumentView : Control
     }
 
     /// <summary>Horizontal distance from <paramref name="x"/> to a rendered H/F item's drawn text range (0 when inside).</summary>
+    internal ComplexField? LegacyHeaderFooterFieldAt(Point point)
+    {
+        foreach (var item in _headerFooterItems)
+        {
+            if (item.Target is null || item.LegacyField is not { } field
+                || point.Y < item.Y || point.Y >= item.Y + item.LineHeight
+                || HfItemHorizontalDistance(item, point.X) != 0)
+                continue;
+
+            var width = Build(item.Text.Length == 0 ? " " : item.Text, item.Fmt).WidthIncludingTrailingWhitespace;
+            var left = item.X + AlignmentOffset(item.Alignment, item.AvailableWidth, width, isLast: true);
+            if (point.X >= left && point.X < left + width)
+                return field;
+        }
+        return null;
+    }
+
     private double HfItemHorizontalDistance(HfRenderItem item, double x)
     {
         var ft = Build(item.Text.Length == 0 ? " " : item.Text, item.Fmt);
@@ -9959,6 +9976,21 @@ public sealed partial class DocumentView : Control
                 var fieldText = HeaderFooterVisualPlanner.ResolveFieldText(run, fieldResolutionContext);
                 var isField = fieldText is not null;
                 var text = fieldText ?? run.Text;
+                if (run.ComplexField is { FormField: not null } legacyField)
+                {
+                    FlushText();
+                    segments.Add(new HfSegment
+                    {
+                        StopIndex = stopIndex,
+                        Text = text,
+                        Fmt = effectiveFormatting,
+                        ModelStart = modelOffset,
+                        LegacyField = legacyField,
+                    });
+                    modelOffset += run.Text.Length;
+                    segModelStart = modelOffset;
+                    continue;
+                }
                 if (run.Equation is { } equation)
                 {
                     FlushText();
@@ -10155,6 +10187,7 @@ public sealed partial class DocumentView : Control
                         Target           = segment.IsVisual ? null : paraTarget,
                         LineHeight       = lineH,
                         ModelStartOffset = segment.ModelStart,
+                        LegacyField      = segment.LegacyField,
                         OwnerTarget      = paraTarget,
                     });
                 }
@@ -10167,6 +10200,7 @@ public sealed partial class DocumentView : Control
                     _headerFooterItems.Add(new HfRenderItem
                     {
                         Text             = seg.Text,
+                        LegacyField      = seg.LegacyField,
                         Control          = seg.Control,
                         Link             = seg.Link,
                         Fmt              = seg.Fmt,
@@ -22714,6 +22748,13 @@ public sealed partial class DocumentView : Control
         var updateKind = e.GetCurrentPoint(this).Properties.PointerUpdateKind;
 
         if (updateKind == PointerUpdateKind.LeftButtonPressed && e.ClickCount == 2 && !shift && !ctrlOrMeta
+            && TryRequestLegacyFieldOptions(point))
+        {
+            e.Handled = true;
+            return;
+        }
+
+        if (updateKind == PointerUpdateKind.LeftButtonPressed && e.ClickCount == 2 && !shift && !ctrlOrMeta
             && TryGetNoteReferenceAt(point, out var footnote, out var noteId))
         {
             NoteReferenceActivated?.Invoke(footnote, noteId);
@@ -34324,6 +34365,7 @@ public sealed partial class DocumentView : Control
 
     private sealed class HfSegment
     {
+        public ComplexField? LegacyField;
         public int StopIndex;
         public string Text = string.Empty;
         public RunFormatting Fmt = RunFormatting.Default;
@@ -34345,6 +34387,7 @@ public sealed partial class DocumentView : Control
     /// <summary>One pre-computed line to draw in a header or footer band.</summary>
     private sealed class HfRenderItem
     {
+        public ComplexField? LegacyField;
         /// <summary>Text to draw (already field-resolved).</summary>
         public string Text = string.Empty;
         /// <summary>Run formatting for the text.</summary>

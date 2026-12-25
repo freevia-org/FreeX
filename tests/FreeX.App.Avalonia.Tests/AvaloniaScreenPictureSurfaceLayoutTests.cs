@@ -347,7 +347,7 @@ public sealed class AvaloniaScreenPictureSurfaceLayoutTests
                 var brush = surface.Children.OfType<Border>().Where(b => !b.IsHitTestVisible)
                     .Select(b => b.Background).OfType<ImageBrush>().Single();
                 var bitmap = (global::Avalonia.Media.Imaging.Bitmap)brush.Source!;
-                brush.DestinationRect.Rect.Y.Should().Be(-(83.5 % bitmap.PixelSize.Height));
+                brush.DestinationRect.Rect.Y.Should().Be(83.5 % bitmap.PixelSize.Height);
                 Cell(surface, "Cell_C5").Background.Should().BeNull("blank cells expose the worksheet background");
                 Cell(surface, "Cell_D5").Background.Should().NotBeNull("authored fills cover the background");
             });
