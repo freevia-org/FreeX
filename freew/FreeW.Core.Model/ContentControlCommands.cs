@@ -123,6 +123,13 @@ public sealed class ReplaceHeaderFooterContentControlRunSpanCommand(
     public string Label => "Edit Form Field";
     public DocumentCommandMutationKind MutationKind => DocumentCommandMutationKind.FormField;
 
+    public bool HasEffect(IDocumentCommandContext context) =>
+        HeaderFooterCommandAddress.TryGetParagraph(context.Document, sectionIndex,
+            useFinalSectionStore, slot, paragraphIndex, out var paragraph)
+        && ContentControlRunSpan.IsReplaceable(paragraph, runIndex, runCount, replacement)
+        && (runCount != replacement.Count
+            || !paragraph.Runs.Skip(runIndex).Take(runCount).SequenceEqual(replacement));
+
     public void Apply(IDocumentCommandContext context)
     {
         if (!HeaderFooterCommandAddress.TryGetParagraph(context.Document, sectionIndex,
