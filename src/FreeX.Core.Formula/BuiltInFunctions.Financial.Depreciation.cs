@@ -154,6 +154,20 @@ public static partial class BuiltInFunctions
             return ErrorValue.Num;
         if (endPeriod > life) return ErrorValue.Num;
 
+        // For a fractional start and an end in the first period, Excel's
+        // switching VDB first reduces the book value by the elapsed fraction.
+        // It then calculates the remaining fraction using that book value.
+        if (!noSwitch && cost >= salvage && life >= 1 &&
+            startPeriod > 0 && startPeriod < endPeriod && endPeriod <= 1)
+        {
+            double firstDep = Math.Min(Math.Max(cost * factor / life, (cost - salvage) / life), cost - salvage);
+            double bookAtStart = cost - firstDep * startPeriod;
+            double remainingDep = Math.Min(
+                Math.Max(bookAtStart * factor / life, (bookAtStart - salvage) / (life - startPeriod)),
+                bookAtStart - salvage);
+            return NumberResult(remainingDep * (endPeriod - startPeriod));
+        }
+
         double totalDep = 0;
         double bookValue = cost;
         // Simulate depreciation sequentially from period 0 (not from startPeriod), so that
