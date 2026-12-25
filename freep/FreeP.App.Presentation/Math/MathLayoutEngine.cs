@@ -1042,8 +1042,12 @@ public static class MathLayoutEngine
         double limSizePt  = fontSizePt * 0.65;  // limit labels
 
         var operandBox = LayoutNode(nary.Operand, fontFamily, fontSizePt, options);
+        if (string.IsNullOrEmpty(nary.OperatorChar) && nary.SubLimit is null && nary.SupLimit is null)
+            return operandBox;
         double opSizePt = ResolveNaryOperatorSizePt(fontSizePt, operandBox, nary.GrowOperator);
-        var opBox = MakeGlyph(nary.OperatorChar, fontFamily, opSizePt, isItalic: false);
+        MathBox opBox = string.IsNullOrEmpty(nary.OperatorChar)
+            ? new MathBox.Container()
+            : MakeGlyph(nary.OperatorChar, fontFamily, opSizePt, isItalic: false);
         MathBox? subLimBox = nary.SubLimit is not null
             ? LayoutNode(nary.SubLimit, fontFamily, limSizePt, options) : null;
         MathBox? supLimBox = nary.SupLimit is not null

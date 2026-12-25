@@ -234,6 +234,10 @@ public static class SmartArtLayoutEngine
         if (data.Family == SmartArtFamily.Hierarchy && IsBasicHierarchyLayout(data.LayoutUniqueId))
             return LayoutBasicHierarchy(data, frameXEmu, frameYEmu, frameCxEmu, frameCyEmu, stylePlan);
 
+        if (data.Family == SmartArtFamily.Hierarchy &&
+            data.LayoutUniqueId.Replace('\\', '/').Trim().Split('/').Last().Equals("nameAndTitleOrgChart", StringComparison.OrdinalIgnoreCase))
+            return LayoutNameAndTitleOrgChart(data, frameXEmu, frameYEmu, frameCxEmu, frameCyEmu, stylePlan);
+
         if (data.Family == SmartArtFamily.Hierarchy && IsOrgChartLayout(data.LayoutUniqueId))
             return LayoutOrgChart(data, frameXEmu, frameYEmu, frameCxEmu, frameCyEmu, stylePlan);
 
@@ -3849,6 +3853,33 @@ public static class SmartArtLayoutEngine
     /// renderer-neutral ordinary shapes. Assistant nodes use rectangular boxes while
     /// regular organization nodes use rounded boxes.
     /// </summary>
+    private static IReadOnlyList<SlideShape>? LayoutNameAndTitleOrgChart(
+        SmartArtData data, long x, long y, long w, long h, SmartArtStylePlan styles)
+    {
+        if (w <= 0 || h <= 0 || !FlattenVisibleHierarchyNodes(data).Any())
+            return null;
+
+        var shapes = LayoutOrgChart(data, x, y, w, h, styles);
+        foreach (var shape in shapes)
+        {
+            if (shape.TextBody is not { } body)
+                continue;
+
+            // The first paragraph is the name; subsequent paragraphs are the title.
+            // Keep both in the same editable shape, including assistant boxes.
+            for (int i = 0; i < body.Paragraphs.Count; i++)
+            {
+                foreach (var run in body.Paragraphs[i].Runs)
+                {
+                    run.Bold = i == 0;
+                    if (i > 0)
+                        run.FontSizePt = Math.Max(8, (run.FontSizePt ?? NodeFontSizePt) * 0.8);
+                }
+            }
+        }
+        return shapes;
+    }
+
     private static IReadOnlyList<SlideShape> LayoutOrgChart(
         SmartArtData data,
         long fx, long fy, long fcx, long fcy,
