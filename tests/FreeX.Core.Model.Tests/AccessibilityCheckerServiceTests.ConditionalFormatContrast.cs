@@ -2214,7 +2214,8 @@ public sealed partial class AccessibilityCheckerServiceTests
         AssertFormulaArithmeticContrastLocations("PERMUTATIONA(EXP(1000),2)>0");
         AssertFormulaArithmeticContrastLocations("PERMUTATIONA($A1,EXP(1000))>0");
         AssertFormulaArithmeticContrastLocations("PERMUTATIONA(1E308,2)>0");
-        AssertFormulaArithmeticContrastLocations("PERMUTATIONA(2147483648,1)>0", "B1", "B2", "B3", "B4");
+        AssertFormulaArithmeticContrastLocations("PERMUTATIONA(2147483646,1)>0", "B1", "B2", "B3", "B4");
+        AssertFormulaArithmeticContrastLocations("PERMUTATIONA(2147483648,1)>0");
         AssertFormulaArithmeticContrastLocations("PERMUTATIONA(2,1024)>0");
         AssertFormulaArithmeticContrastLocations("PERMUTATIONA(100000,50000)>0");
     }

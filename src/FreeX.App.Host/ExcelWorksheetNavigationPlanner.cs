@@ -69,7 +69,9 @@ public static class ExcelWorksheetNavigationPlanner
         int pageRows,
         int pageColumns,
         bool moveSelectionAfterEnter,
-        FormulaEditorEnterDirection enterDirection) =>
+        FormulaEditorEnterDirection enterDirection,
+        uint? frozenRows = null,
+        uint? frozenColumns = null) =>
         FreeX.App.Presentation.ExcelWorksheetNavigationPlanner.ResolveTarget(
             sheet,
             sheetId,
@@ -82,7 +84,9 @@ public static class ExcelWorksheetNavigationPlanner
                 pageColumns,
                 moveSelectionAfterEnter,
                 enterDirection,
-                MapKey(systemKey)));
+                MapKey(systemKey),
+                frozenRows,
+                frozenColumns));
 
     public static CellAddress FindVerticalDataBoundary(Sheet? sheet, CellAddress current, int rowDirection)
         => FreeX.App.Presentation.ExcelWorksheetNavigationPlanner.FindVerticalDataBoundary(
