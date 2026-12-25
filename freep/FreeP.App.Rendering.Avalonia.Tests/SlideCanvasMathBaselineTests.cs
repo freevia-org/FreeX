@@ -704,6 +704,25 @@ public sealed class SlideCanvasMathBaselineTests
     }
 
     [Fact]
+    public async Task RenderParaWithMath_Circumflex_UsesSharedLinePlan_DoesNotThrow()
+    {
+        await Run(() =>
+        {
+            var mathBox = MathLayoutEngine.Layout(
+                ParseOmml("<m:acc><m:e><m:r><m:t>velocity</m:t></m:r></m:e></m:acc>"), "Cambria Math", 18);
+            MathBoxRenderPlanner.Plan(mathBox, 10, 20, SrgbColor.Black, "Cambria Math")
+                .OfType<MathDrawOp.DrawLine>().Should().HaveCount(2);
+            var para = new ResolvedParagraph
+            {
+                Runs = new[] { new ResolvedRun { FontFamily = "Cambria Math", FontSizePt = 18, Color = SrgbColor.Black, MathLayout = mathBox } }
+            };
+            var bitmap = new RenderTargetBitmap(new PixelSize(260, 140));
+            using DrawingContext dc = bitmap.CreateDrawingContext();
+            SlideCanvas.RenderParaWithMath(dc, para, startX: 10, startY: 20);
+        });
+    }
+
+    [Fact]
     public async Task RenderParaWithMath_AccentBarOverline_UsesSharedHRulePlan_DoesNotThrow()
     {
         System.Exception? thrown = null;

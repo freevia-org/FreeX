@@ -840,6 +840,23 @@ public sealed class MathLayoutEngineTests
     }
 
     [Fact]
+    public void Acc_Circumflex_StretchesHatAndPreservesBaseBaseline()
+    {
+        var narrow = MathLayoutEngine.Layout(new MathNode.Acc("^", Run("x")), "Cambria Math", FontSizePt);
+        var wide = MathLayoutEngine.Layout(new MathNode.Acc("\u0302", Run("velocity")), "Cambria Math", FontSizePt);
+        var container = Assert.IsType<MathBox.Container>(wide.Children[0]);
+        var child = container.Children.Last();
+        var lines = MathBoxRenderPlanner.Plan(wide, 0, 0, SrgbColor.Black, "Cambria Math")
+            .OfType<MathDrawOp.DrawLine>().ToArray();
+
+        wide.Metrics.Width.Should().BeGreaterThan(narrow.Metrics.Width);
+        lines.Should().HaveCount(2);
+        lines[0].X2.Should().BeApproximately(lines[1].X1, 0.001);
+        (lines[1].X2 - lines[0].X1).Should().BeApproximately(wide.Metrics.Width, 0.001);
+        (child.Y + child.Metrics.Ascent).Should().BeApproximately(wide.Metrics.Ascent, 0.001);
+    }
+
+    [Fact]
     public void Acc_VectorCombiningMark_StretchesSharedArrowAcrossBase()
     {
         var node = ParseOmml("<m:acc><m:accPr><m:chr m:val=\"&#x20D7;\"/></m:accPr><m:e><m:r><m:t>velocity</m:t></m:r></m:e></m:acc>");
