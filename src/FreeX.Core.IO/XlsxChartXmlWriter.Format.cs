@@ -20,10 +20,8 @@ internal static partial class XlsxChartXmlWriter
                     new XElement(chartNs + "rich",
                         // CT_TextBody requires bodyPr before the paragraph(s).
                         new XElement(drawingNs + "bodyPr"),
-                        new XElement(drawingNs + "p",
-                            new XElement(drawingNs + "r",
-                                ToTextRunProperties(chart.ChartTitleTextThemeColor, chart.ChartTitleTextColor, fontSize, drawingNs),
-                                new XElement(drawingNs + "t", chart.Title))))),
+                        XlsxChartTitleText.Paragraph(chart.Title!, drawingNs, () =>
+                            ToTextRunProperties(chart.ChartTitleTextThemeColor, chart.ChartTitleTextColor, fontSize, drawingNs)))),
             ToManualLayoutXml(chart.TitleLayout, chartNs),
             chart.TitleOverlay
                 ? new XElement(chartNs + "overlay", new XAttribute("val", "1"))
@@ -106,10 +104,8 @@ internal static partial class XlsxChartXmlWriter
                 new XElement(chartNs + "tx",
                     new XElement(chartNs + "rich",
                         ToAxisTitleBodyPr(vertical, rotationOverride, drawingNs),
-                        new XElement(drawingNs + "p",
-                            new XElement(drawingNs + "r",
-                                ToTextRunProperties(textThemeColor, textColor, fontSize, drawingNs),
-                                new XElement(drawingNs + "t", title))))),
+                        XlsxChartTitleText.Paragraph(title, drawingNs, () =>
+                            ToTextRunProperties(textThemeColor, textColor, fontSize, drawingNs)))),
                 ToManualLayoutXml(layout, chartNs));
 
     /// <summary>
