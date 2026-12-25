@@ -189,49 +189,54 @@ internal static class XlsxConditionalFormatClosedXmlMapper
             // against the classic cfRule elements ClosedXML actually wrote (R51-io-cf-priority-order-3-1).
             // ApplyStyle below is already null-guarded, so writing with no dxf style is safe.
 
-            // Apply the rule to every range (primary + additional) so multi-range basic CF
-            // rules preserve all ranges instead of losing every range after the first.
-            foreach (var range in cf.AllRanges)
-            {
-                var rangeStr = $"{CellAddress.NumberToColumnName(range.Start.Col)}{range.Start.Row}" +
-                               $":{CellAddress.NumberToColumnName(range.End.Col)}{range.End.Row}";
-                try
-                {
-                    var xlRange = xlSheet.Range(rangeStr);
-                    var xlCf = xlRange.AddConditionalFormat();
+            // A multi-area formula has one anchor: the first cell of the first area.
+            // Separate rules would re-anchor the same relative formula at each area.
+            var ranges = cf.AllRanges.ToList();
+            if (ranges.Count == 0)
+                continue;
 
-                    if (cf.RuleType == CfRuleType.Formula && !string.IsNullOrWhiteSpace(cf.FormulaText))
-                    {
-                        var xlStyle = xlCf.WhenIsTrue("=" + cf.FormulaText);
-                        xlCf.SetStopIfTrue(cf.StopIfTrue);
-                        if (cf.FormatIfTrue is not null)
-                            ApplyStyle(xlStyle, cf.FormatIfTrue);
-                    }
-                    else if (cf.RuleType == CfRuleType.CellValue)
-                    {
-                        var v1 = FormatCellValueOperand(cf.Value1);
-                        var v2 = FormatCellValueOperand(cf.Value2);
-                        IXLStyle xlStyle = cf.Operator switch
-                        {
-                            CfOperator.Equal => xlCf.WhenEquals(v1),
-                            CfOperator.NotEqual => xlCf.WhenNotEquals(v1),
-                            CfOperator.GreaterThan => xlCf.WhenGreaterThan(v1),
-                            CfOperator.GreaterThanOrEqual => xlCf.WhenEqualOrGreaterThan(v1),
-                            CfOperator.LessThan => xlCf.WhenLessThan(v1),
-                            CfOperator.LessThanOrEqual => xlCf.WhenEqualOrLessThan(v1),
-                            CfOperator.Between => xlCf.WhenBetween(v1, v2),
-                            CfOperator.NotBetween => xlCf.WhenNotBetween(v1, v2),
-                            _ => throw new InvalidOperationException("Unsupported conditional format operator.")
-                        };
-                        xlCf.SetStopIfTrue(cf.StopIfTrue);
-                        if (cf.FormatIfTrue is not null)
-                            ApplyStyle(xlStyle, cf.FormatIfTrue);
-                    }
-                }
-                catch
+            static string ToRangeString(GridRange range) =>
+                $"{CellAddress.NumberToColumnName(range.Start.Col)}{range.Start.Row}" +
+                $":{CellAddress.NumberToColumnName(range.End.Col)}{range.End.Row}";
+
+            try
+            {
+                var xlRange = xlSheet.Range(ToRangeString(ranges[0]));
+                var xlCf = xlRange.AddConditionalFormat();
+                foreach (var range in ranges.Skip(1))
+                    xlCf.Ranges.Add(xlSheet.Range(ToRangeString(range)));
+
+                if (cf.RuleType == CfRuleType.Formula && !string.IsNullOrWhiteSpace(cf.FormulaText))
                 {
-                    // Skip ranges that can't be serialized.
+                    var xlStyle = xlCf.WhenIsTrue("=" + cf.FormulaText);
+                    xlCf.SetStopIfTrue(cf.StopIfTrue);
+                    if (cf.FormatIfTrue is not null)
+                        ApplyStyle(xlStyle, cf.FormatIfTrue);
                 }
+                else if (cf.RuleType == CfRuleType.CellValue)
+                {
+                    var v1 = FormatCellValueOperand(cf.Value1);
+                    var v2 = FormatCellValueOperand(cf.Value2);
+                    IXLStyle xlStyle = cf.Operator switch
+                    {
+                        CfOperator.Equal => xlCf.WhenEquals(v1),
+                        CfOperator.NotEqual => xlCf.WhenNotEquals(v1),
+                        CfOperator.GreaterThan => xlCf.WhenGreaterThan(v1),
+                        CfOperator.GreaterThanOrEqual => xlCf.WhenEqualOrGreaterThan(v1),
+                        CfOperator.LessThan => xlCf.WhenLessThan(v1),
+                        CfOperator.LessThanOrEqual => xlCf.WhenEqualOrLessThan(v1),
+                        CfOperator.Between => xlCf.WhenBetween(v1, v2),
+                        CfOperator.NotBetween => xlCf.WhenNotBetween(v1, v2),
+                        _ => throw new InvalidOperationException("Unsupported conditional format operator.")
+                    };
+                    xlCf.SetStopIfTrue(cf.StopIfTrue);
+                    if (cf.FormatIfTrue is not null)
+                        ApplyStyle(xlStyle, cf.FormatIfTrue);
+                }
+            }
+            catch
+            {
+                // Skip rules whose ranges can't be serialized.
             }
         }
     }
