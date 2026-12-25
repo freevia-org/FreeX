@@ -354,6 +354,40 @@ public sealed class PrintPreviewTextInteractionTests
         });
 
     [Fact]
+    public Task BackstageFindShortcutsNavigateForwardAndBackward() =>
+        Run(async (window, _) =>
+        {
+            var sheet = window.Session.ActiveSheet;
+            sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new TextValue("needle first"));
+            sheet.SetCell(new CellAddress(sheet.Id, 100, 1), new TextValue("needle second"));
+            typeof(MainWindow).GetMethod("ShowBackstagePrintPane", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .Invoke(window, null);
+            await DrainAsync();
+            var query = Find<TextBox>(window, "BackstagePrintFindBox");
+            query.Focus();
+            query.Text = "needle";
+            await DrainAsync();
+            void Press(Key key, RawInputModifiers modifiers, PhysicalKey physical)
+            {
+                window.KeyPress(key, modifiers, physical, null);
+                window.KeyRelease(key, modifiers, physical, null);
+            }
+            PrintPreviewTextCanvas Selected() => window.GetVisualDescendants()
+                .OfType<PrintPreviewTextCanvas>().Single(canvas => canvas.HasSelection);
+
+            Press(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter);
+            await DrainAsync();
+            var first = Selected();
+            Press(Key.F3, RawInputModifiers.None, PhysicalKey.F3);
+            await DrainAsync();
+            var second = Selected();
+            second.Should().NotBeSameAs(first);
+            Press(Key.F3, RawInputModifiers.Shift, PhysicalKey.F3);
+            await DrainAsync();
+            Selected().Should().BeSameAs(first);
+        });
+
+    [Fact]
     public Task BackstageFindAcrossPagesClearsPreviousSelectionBeforeCopy() =>
         Run(async (window, clipboard) =>
         {

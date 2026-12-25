@@ -572,6 +572,13 @@ public sealed partial class MainWindow
         AutomationProperties.SetAutomationId(workspace, "BackstagePrintWorkspace");
         workspace.AddHandler(InputElement.KeyDownEvent, (_, e) =>
         {
+            if (e.Key == Key.F3 && e.KeyModifiers is KeyModifiers.None or KeyModifiers.Shift)
+            {
+                FindText(e.KeyModifiers == KeyModifiers.Shift);
+                e.Handled = true;
+                return;
+            }
+
             if (e.KeyModifiers is not (KeyModifiers.Control or KeyModifiers.Meta))
                 return;
 
