@@ -22709,6 +22709,13 @@ public sealed partial class DocumentView : Control
         }
         if (updateKind == PointerUpdateKind.LeftButtonPressed) ClearEquationSelection();
 
+        if (updateKind == PointerUpdateKind.LeftButtonPressed && !shift && !ctrlOrMeta
+            && LeaveLegacyFieldOnPointer(point))
+        {
+            e.Handled = true;
+            return;
+        }
+
         if (updateKind == PointerUpdateKind.LeftButtonPressed && TryBeginRulerInteraction(point, e.Pointer))
         {
             e.Handled = true;
@@ -22920,7 +22927,8 @@ public sealed partial class DocumentView : Control
         {
             // AV-CCEDIT: the caret is now on the clicked character -- if that is a field, the click
             // OPERATES it (toggle, list, calendar), exactly as it does in the body.
-            if (updateKind == PointerUpdateKind.LeftButtonPressed && !shift && TryActivateHfContentControl())
+            if (updateKind == PointerUpdateKind.LeftButtonPressed && !shift
+                && (ActivateHfLegacyField() || TryActivateHfContentControl()))
             {
                 CaretMoved?.Invoke();
                 e.Handled = true;
@@ -23726,7 +23734,7 @@ public sealed partial class DocumentView : Control
                 // Shift+Tab is a no-op (no reverse-tab concept in H/F single-line context) but still consumed
                 // so the body list is never touched while the H/F caret is active.
                 case Key.Tab:
-                    if (!shift) HfInsertText("\t");
+                    if (!TabHfLegacyField(forward: !shift) && !shift) HfInsertText("\t");
                     e.Handled = true; return;
                 // Route vertical navigation through the shared header/footer story rather than the body caret.
                 case Key.Up:

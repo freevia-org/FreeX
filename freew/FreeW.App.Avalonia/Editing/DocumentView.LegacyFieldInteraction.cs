@@ -3,6 +3,7 @@ using Avalonia;
 using Avalonia.Input;
 using FreeW.App.Presentation.DocumentView;
 using FreeW.App.Presentation.Editing;
+using FreeW.App.Presentation.Ribbon;
 using FreeW.Core.Model;
 
 namespace FreeW.App.Avalonia.Editing;
@@ -46,12 +47,23 @@ public sealed partial class DocumentView
     {
         span = default;
         start = length = 0;
-        if (_shapeCaret is not null || _hfCaret is not null || _nestedCaret is not null || SelectedCellRange is not null)
+        if (_shapeCaret is not null || _nestedCaret is not null || SelectedCellRange is not null)
             return false;
 
         Paragraph? paragraph;
         int block, row, column, index, lo, hi;
-        if (_cellCaret is { } cell)
+        if (_hfCaret is { } hf)
+        {
+            var anchor = _hfSelectionAnchor ?? hf;
+            if (!SameHfStory(anchor.Target, hf.Target) || anchor.Target.ParaIdx != hf.Target.ParaIdx)
+                return false;
+            paragraph = GetHfParagraph(hf.Target);
+            block = -1;
+            row = column = index = 0;
+            lo = Math.Min(anchor.Offset, hf.Offset);
+            hi = Math.Max(anchor.Offset, hf.Offset);
+        }
+        else if (_cellCaret is { } cell)
         {
             var anchor = _cellAnchor ?? cell;
             if (anchor.TableBlock != cell.TableBlock || anchor.Row != cell.Row
@@ -97,7 +109,13 @@ public sealed partial class DocumentView
 
     private void SetLegacyFieldCaret(int offset)
     {
-        if (_cellCaret is { } cell)
+        if (_hfCaret is { } hf)
+        {
+            _hfCaret = (hf.Target, Math.Clamp(offset, 0, HfParaLength(hf.Target)));
+            _hfSelectionAnchor = null;
+            Relayout(_laidOutWidth > 0 ? _laidOutWidth : FallbackWidth);
+        }
+        else if (_cellCaret is { } cell)
             PlaceCaretInCell(cell.TableBlock, cell.Row, cell.Col, cell.ParaIdx, offset);
         else
         {
@@ -168,34 +186,151 @@ public sealed partial class DocumentView
         return true;
     }
 
+    private bool TabHfLegacyField(bool forward)
+    {
+        if (_hfCaret is not { } caret || !RestrictEditingPolicy.IsFormFieldEditingOnly
+            || ResolveHfStore(caret.Target) is not { } store
+            || HeaderFooterDialogPlanner.GetSlot(store, caret.Target.Slot) is not { } story)
+            return false;
+
+        var stops = new List<(int Paragraph, int Start, int End)>();
+        for (var i = 0; i < story.Paragraphs.Count; i++)
+            foreach (var span in LegacyFieldSpans(story.Paragraphs[i], -1, 0, 0, i))
+                if (LegacyFormFieldInteractionPlanner.IsTabStop(span.Run.ComplexField?.FormField, RestrictEditingPolicy))
+                    stops.Add((i, span.Start, span.End));
+        if (stops.Count == 0)
+            return true;
+        var ordered = forward ? stops : stops.AsEnumerable().Reverse().ToList();
+        var target = ordered.FindIndex(stop => forward
+            ? (stop.Paragraph, stop.Start).CompareTo((caret.Target.ParaIdx, caret.Offset)) > 0
+            : (stop.Paragraph, stop.End).CompareTo((caret.Target.ParaIdx, caret.Offset)) < 0);
+        var stop = ordered[target < 0 ? 0 : target];
+        var next = caret.Target with { ParaIdx = stop.Paragraph };
+        PlaceCaretInHeaderFooter(next, stop.End);
+        _hfSelectionAnchor = (next, stop.Start);
+        InvalidateVisual();
+        CaretMoved?.Invoke();
+        return true;
+    }
+
+    private bool ActivateHfLegacyField()
+    {
+        if (_hfCaret is not { } caret || !TryGetLegacyField(out var span, out _, out _)
+            || span.Run.ComplexField?.FormField is not { } field
+            || !LegacyFormFieldInteractionPlanner.CanFill(field, RestrictEditingPolicy))
+            return false;
+        if (field.Kind == LegacyFormFieldKind.Text && !LegacyFormField.IsBlankText(span.Run.Text))
+            return false;
+        _hfCaret = (caret.Target, span.End);
+        _hfSelectionAnchor = (caret.Target, span.Start);
+        if (field.Kind == LegacyFormFieldKind.CheckBox
+            && LegacyFormFieldInteractionPlanner.ToggleCheckBox(field) is { } toggled)
+            ApplyLegacyFieldEdit(span, toggled.Text, toggled.Field, 0);
+        else if (field.Kind == LegacyFormFieldKind.DropDown)
+            OpenLegacyFieldMenu(span, field);
+        InvalidateVisual();
+        CaretMoved?.Invoke();
+        return true;
+    }
+
+    // Ordinary text hit testing rejects paragraphs containing complex fields. Hit the
+    // rendered field glyph itself instead, retaining its physical cell address.
+    private PlacedChar? LegacyFieldGlyphAt(Point point)
+    {
+        foreach (var glyph in _placed)
+        {
+            if (glyph.Sentinel || glyph.SourceRun?.ComplexField?.FormField is null)
+                continue;
+            if (_surfacePlan.UsesProjectedPageFlow
+                && RenderedPageIndexForPoint(point.X, point.Y)
+                    != RenderedPageIndexForPoint(glyph.CellTextRotationCenter?.X ?? glyph.X,
+                        glyph.CellTextRotationCenter?.Y ?? glyph.Y))
+                continue;
+            var p = UnrotateCellTextPoint(point, glyph);
+            var top = glyph.Y;
+            var bottom = glyph.Y + glyph.LineHeight;
+            if (glyph.PaintClip is { } clip)
+            {
+                top = Math.Max(top, glyph.Y + clip.Top);
+                bottom = Math.Min(bottom, glyph.Y + clip.Bottom);
+            }
+            if (p.X >= glyph.X && p.X < glyph.X + Math.Max(1, glyph.W) && p.Y >= top && p.Y < bottom)
+                return glyph;
+        }
+        return null;
+    }
+
+    private bool LeaveLegacyFieldOnPointer(Point point)
+    {
+        if (_hfCaret is not null || !RestrictEditingPolicy.IsFormFieldEditingOnly
+            || !TryGetLegacyField(out var current, out _, out _)
+            || current.Run.ComplexField?.FormField is not { Kind: LegacyFormFieldKind.Text } field
+            || !LegacyFormFieldInteractionPlanner.CanFill(field, RestrictEditingPolicy)
+            || ReferenceEquals(LegacyFieldGlyphAt(point)?.SourceRun, current.Run))
+            return false;
+
+        var exit = LegacyFormFieldInteractionPlanner.FormatOnExit(field, current.Run.Text);
+        if (!exit.IsValid)
+        {
+            SetLegacyFieldCaret(current.End);
+            return true;
+        }
+        if (exit.Text != current.Run.Text)
+            ApplyLegacyFieldEdit(current, exit.Text, field, exit.Text.Length);
+        return false;
+    }
+
     private bool TryActivateLegacyField(Point point)
     {
         if (_hfCaret is not null || _shapeCaret is not null || _nestedCaret is not null
-            || !TryHitTest(point, out var position) || position.Block < 0
-            || position.Block >= _doc.Blocks.Count || _doc.Blocks[position.Block] is not Paragraph paragraph)
+            || LegacyFieldGlyphAt(point) is not { } glyph
+            || glyph.SourceRun is not { ComplexField.FormField: { } field } run
+            || !LegacyFormFieldInteractionPlanner.CanFill(field, RestrictEditingPolicy))
             return false;
-        foreach (var span in LegacyFieldSpans(paragraph, position.Block, -1, -1, -1))
+
+        var paragraph = glyph.IsCell
+            ? GetCellParagraph(glyph.Block, glyph.CellRow, glyph.CellCol, glyph.CellParaIdx)
+            : _doc.Blocks[glyph.Block] as Paragraph;
+        if (paragraph is null)
+            return false;
+        var span = LegacyFieldSpans(paragraph, glyph.Block, glyph.IsCell ? glyph.CellRow : -1,
+            glyph.CellCol, glyph.CellParaIdx).FirstOrDefault(s => ReferenceEquals(s.Run, run));
+        if (span.Run is null)
+            return false;
+
+        if (glyph.IsCell)
+            PlaceCaretInCell(glyph.Block, glyph.CellRow, glyph.CellCol, glyph.CellParaIdx, span.Start);
+        else
         {
-            if (position.Offset < span.Start || position.Offset >= span.End
-                || span.Run.ComplexField?.FormField is not { } field
-                || !LegacyFormFieldInteractionPlanner.CanFill(field, RestrictEditingPolicy))
-                continue;
-            if (field.Kind == LegacyFormFieldKind.Text && !LegacyFormField.IsBlankText(span.Run.Text))
-                return false;
             _cellCaret = null;
             _cellAnchor = null;
-            _caret = position with { Offset = span.End };
-            _selectionAnchor = _caret with { Offset = span.Start };
-            InvalidateVisual();
-            CaretMoved?.Invoke();
-            if (field.Kind == LegacyFormFieldKind.CheckBox
-                && LegacyFormFieldInteractionPlanner.ToggleCheckBox(field) is { } toggled)
-                ApplyLegacyFieldEdit(span, toggled.Text, toggled.Field, 0);
-            else if (field.Kind == LegacyFormFieldKind.DropDown)
-                OpenLegacyFieldMenu(span, field);
+            _caret = new DocPosition(glyph.Block, span.Start);
+            _selectionAnchor = _caret;
+        }
+
+        if (field.Kind == LegacyFormFieldKind.Text && !LegacyFormField.IsBlankText(run.Text))
+        {
+            var p = UnrotateCellTextPoint(point, glyph);
+            var offset = glyph.IsCell ? glyph.CellParaOffset : glyph.Offset;
+            if (p.X > glyph.X + glyph.W / 2)
+                offset++;
+            SetLegacyFieldCaret(Math.Clamp(offset, span.Start, span.End));
             return true;
         }
-        return false;
+
+        SetLegacyFieldCaret(span.End);
+        if (_cellCaret is { } cell)
+            _cellAnchor = cell with { Offset = span.Start };
+        else
+            _selectionAnchor = _caret with { Offset = span.Start };
+        if (field.Kind == LegacyFormFieldKind.CheckBox
+            && LegacyFormFieldInteractionPlanner.ToggleCheckBox(field) is { } toggled)
+            ApplyLegacyFieldEdit(span, toggled.Text, toggled.Field, 0);
+        else if (field.Kind == LegacyFormFieldKind.DropDown)
+            OpenLegacyFieldMenu(span, field);
+        InvalidateVisual();
+        CaretMoved?.Invoke();
+        return true;
     }
 
     private void OpenLegacyFieldMenu(LegacyFieldSpan span, LegacyFormField field)

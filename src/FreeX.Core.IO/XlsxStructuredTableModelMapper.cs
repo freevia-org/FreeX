@@ -219,7 +219,7 @@ internal static class XlsxStructuredTableModelMapper
         // R90-io-table-style-banding-5-2: snapshot which cells already carry an explicit fill BEFORE
         // this method paints anything, so the passes below that reflect dynamic table styling
         // (wholeTable, row/column stripes, firstColumn/lastColumn) can preserve a pre-existing direct
-        // cell fill instead of stomping it — Excel's direct-cell-format-wins-over-table-style
+        // cell fill instead of stomping it â€” Excel's direct-cell-format-wins-over-table-style
         // precedence, mirroring the built-in-style path's own keepExistingFill guard
         // (StructuredTableStyleService.MergeStyleOntoCell). Header/totals rows and their per-corner
         // overrides intentionally keep taking the style's fill unconditionally, matching the
@@ -308,6 +308,7 @@ internal static class XlsxStructuredTableModelMapper
         var filters = new List<StructuredTableFilterState>();
         var unsupportedColumnsSeen = new HashSet<uint>();
         var hasUnattributableUnsupportedColumn = false;
+        var pendingAverages = new List<(uint Column, bool Above)>();
 
         foreach (var filterColumn in table.FilterColumns)
         {
@@ -322,6 +323,30 @@ internal static class XlsxStructuredTableModelMapper
             }
 
             var column = table.Range.Start.Col + (uint)tableColumnIndex;
+            if (filterColumn.DynamicFilter is { } averageFilter &&
+                TryGetAverageDirection(averageFilter.Type, out var above) &&
+                filterColumn.CustomFilters.Count == 0 && filterColumn.CustomFiltersAndRaw is null &&
+                filterColumn.NativeCustomFiltersAttributes?.Count is not > 0 &&
+                filterColumn.ColorFilter is null && filterColumn.IconFilter is null &&
+                filterColumn.NativeFilterXmls.Count == 0)
+            {
+                pendingAverages.Add((column, above));
+                continue;
+            }
+            if (filterColumn.DateGroups.Count > 0 &&
+                filterColumn.CustomFilters.Count == 0 && filterColumn.CustomFiltersAndRaw is null &&
+                filterColumn.NativeCustomFiltersAttributes?.Count is not > 0 &&
+                filterColumn.DynamicFilter is null && filterColumn.ColorFilter is null &&
+                filterColumn.IconFilter is null && filterColumn.NativeFilterXmls.Count == 0 &&
+                filterColumn.DateGroups.All(XlsxDateGroupFilterMatcher.IsSupported))
+            {
+                var kept = XlsxDateGroupFilterMatcher.BuildKeptRows(
+                    sheet, workbook, firstDataRow, lastDataRow, column,
+                    filterColumn.Values, filterColumn.IncludeBlank, filterColumn.DateGroups);
+                filters.Add(new StructuredTableFilterState(column, null, false, kept));
+                continue;
+            }
+
             if (filterColumn.DynamicFilter is { } dynamicFilter &&
                 DynamicDateFilterRange.TryGetRange(dynamicFilter.Type, DateOnly.FromDateTime(DateTime.Today), out var start, out var end) &&
                 filterColumn.CustomFilters.Count == 0 && filterColumn.CustomFiltersAndRaw is null &&
@@ -337,7 +362,8 @@ internal static class XlsxStructuredTableModelMapper
                 filters.Add(new StructuredTableFilterState(column, null, false, kept));
                 continue;
             }
-            if (filterColumn.CustomFilters.Count > 0 ||
+            if (filterColumn.DateGroups.Count > 0 ||
+                filterColumn.CustomFilters.Count > 0 ||
                 filterColumn.CustomFiltersAndRaw is not null ||
                 filterColumn.NativeCustomFiltersAttributes?.Count > 0 ||
                 filterColumn.ColorFilter is not null ||
@@ -355,10 +381,50 @@ internal static class XlsxStructuredTableModelMapper
                 filterColumn.IncludeBlank));
         }
 
+        // Average filters are evaluated after ordinary criteria, against the rows that
+        // remain visible under those criteria, matching the worksheet filter path.
+        foreach (var (column, above) in pendingAverages)
+        {
+            var kept = new HashSet<uint>();
+            var numericRows = new List<(uint Row, double Value)>();
+            for (var row = firstDataRow; row <= lastDataRow; row++)
+            {
+                if (!RowMatchesAllFilters(sheet, row, filters))
+                {
+                    kept.Add(row);
+                    continue;
+                }
+                var number = sheet.GetValue(row, column) switch
+                {
+                    NumberValue n => (double?)n.Value,
+                    DateTimeValue date => date.Value,
+                    _ => null
+                };
+                if (number is { } value && double.IsFinite(value))
+                    numericRows.Add((row, value));
+            }
+            if (numericRows.Count > 0)
+            {
+                var average = numericRows.Average(item => item.Value);
+                foreach (var item in numericRows)
+                {
+                    if (above ? item.Value > average : item.Value < average)
+                        kept.Add(item.Row);
+                }
+            }
+            filters.Add(new StructuredTableFilterState(column, null, false, kept));
+        }
+
         singleUnsupportedColumn = !hasUnattributableUnsupportedColumn && unsupportedColumnsSeen.Count == 1
             ? unsupportedColumnsSeen.Single()
             : null;
         return filters;
+    }
+
+    private static bool TryGetAverageDirection(string? type, out bool above)
+    {
+        above = string.Equals(type, "aboveAverage", StringComparison.OrdinalIgnoreCase);
+        return above || string.Equals(type, "belowAverage", StringComparison.OrdinalIgnoreCase);
     }
 
     private static bool RowMatchesAllFilters(
@@ -704,7 +770,7 @@ internal static class XlsxStructuredTableModelMapper
                     table.Range.End.Row,
                     table.Range.End.Col)
                 : (GridRange?)null;
-            // firstColumn/lastColumn govern ONLY the data body rows of that column — the header and
+            // firstColumn/lastColumn govern ONLY the data body rows of that column â€” the header and
             // totals corners of the first/last column are governed exclusively by
             // firstHeaderCell/lastHeaderCell/firstTotalCell/lastTotalCell (falling back to
             // headerRow/totalRow when a corner element is absent), never by firstColumn/lastColumn.
