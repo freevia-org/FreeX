@@ -978,7 +978,7 @@ public sealed class SmartArtLayoutTests
     }
 
     [Fact]
-    public void ContinuousCycle_ReturnsLiveCircularBoxesAndConnectors()
+    public void ContinuousCycle_ReturnsEditableLabelsAndCircularArrow()
     {
         var data = MakeData(SmartArtFamily.Cycle, "Plan", "Build", "Review", "Launch");
         data.LayoutUniqueId = "urn:microsoft.com/office/officeart/2005/8/layout/continuousCycle";
@@ -988,11 +988,21 @@ public sealed class SmartArtLayoutTests
         shapes.Should().NotBeNull("continuousCycle is admitted through the shared cycle-family layout path");
         shapes!.Where(s => s.AutoShapeKind == DrawingShapeKind.RoundedRectangle)
             .Should().HaveCount(4, "one live box should be emitted per cycle node");
-        shapes.Where(s => s.AutoShapeKind == DrawingShapeKind.Line)
-            .Should().HaveCount(4, "continuousCycle should reuse the shared circular connector planner");
+        shapes.Where(s => s.AutoShapeKind == DrawingShapeKind.CircularArrow)
+            .Should().HaveCount(1, "continuousCycle has a central editable motion arrow");
         shapes.Where(s => s.AutoShapeKind == DrawingShapeKind.RoundedRectangle)
             .Select(s => s.TextBody?.Paragraphs.FirstOrDefault()?.Runs.FirstOrDefault()?.Text)
             .Should().BeEquivalentTo(new[] { "Plan", "Build", "Review", "Launch" });
+    }
+
+    [Theory]
+    [InlineData(2)]
+    [InlineData(6)]
+    public void ContinuousCycle_UnsupportedCountUsesCachedFallback(int count)
+    {
+        var data = MakeData(SmartArtFamily.Cycle, Enumerable.Range(0, count).Select(i => i.ToString()).ToArray());
+        data.LayoutUniqueId = "urn:microsoft.com/office/officeart/2005/8/layout/continuousCycle";
+        SmartArtLayoutEngine.Layout(data, FrameX, FrameY, FrameCx, FrameCy, DefaultTheme()).Should().BeNull();
     }
 
     [Fact]

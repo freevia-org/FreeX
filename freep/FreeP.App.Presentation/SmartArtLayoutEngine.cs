@@ -218,6 +218,10 @@ public static class SmartArtLayoutEngine
         if (IsGridMatrixLayout(data.LayoutUniqueId))
             return LayoutGridMatrix(nodes, frameXEmu, frameYEmu, frameCxEmu, frameCyEmu, stylePlan);
 
+        if (data.Family == SmartArtFamily.Cycle &&
+            data.LayoutUniqueId.Replace('\\', '/').Trim().Split('/').Last().Equals("continuousCycle", StringComparison.OrdinalIgnoreCase))
+            return LayoutContinuousCycle(nodes, frameXEmu, frameYEmu, frameCxEmu, frameCyEmu, stylePlan);
+
         if (IsCycle2Layout(data.LayoutUniqueId))
             return LayoutCycle2(nodes, frameXEmu, frameYEmu, frameCxEmu, frameCyEmu, stylePlan, theme);
 
@@ -3507,6 +3511,39 @@ public static class SmartArtLayoutEngine
             shapes.Add(MakeBox(id++, nodes[i].Text, styles.GetNodeStyle(i, nodes[i].Level, SmartArtFamily.Cycle),
                 c.X - nodeSize / 2, c.Y - nodeSize / 2, nodeSize, nodeSize,
                 shapeKind: DrawingShapeKind.Ellipse));
+        }
+        return shapes;
+    }
+
+    private static IReadOnlyList<SlideShape>? LayoutContinuousCycle(
+        List<SmartArtNode> nodes, long x, long y, long w, long h, SmartArtStylePlan styles)
+    {
+        if (nodes.Count is < 3 or > 5 || w <= 0 || h <= 0)
+            return null;
+
+        // A central editable circular arrow expresses continuous motion; labels
+        // remain separate editable shapes and never overlap the arrow.
+        double diameter = Math.Min(w, h);
+        double cx = x + w / 2.0;
+        double cy = y + h / 2.0;
+        long arrowSize = Math.Max((long)(diameter * 0.32), 1);
+        long labelW = Math.Max((long)(diameter * 0.24), 1);
+        long labelH = Math.Max((long)(diameter * 0.14), 1);
+        var shapes = new List<SlideShape>(nodes.Count + 1)
+        {
+            MakeBox(1200, "", styles.GetNodeStyle(0, nodes[0].Level, SmartArtFamily.Cycle),
+                (long)(cx - arrowSize / 2.0), (long)(cy - arrowSize / 2.0), arrowSize, arrowSize,
+                shapeKind: DrawingShapeKind.CircularArrow)
+        };
+        for (int i = 0; i < nodes.Count; i++)
+        {
+            double angle = -Math.PI / 2 + i * 2 * Math.PI / nodes.Count;
+            double nx = cx + diameter * 0.33 * Math.Cos(angle);
+            double ny = cy + diameter * 0.33 * Math.Sin(angle);
+            shapes.Add(MakeBox((uint)(1201 + i), nodes[i].Text,
+                styles.GetNodeStyle(i, nodes[i].Level, SmartArtFamily.Cycle),
+                (long)(nx - labelW / 2.0), (long)(ny - labelH / 2.0), labelW, labelH,
+                shapeKind: DrawingShapeKind.RoundedRectangle));
         }
         return shapes;
     }
