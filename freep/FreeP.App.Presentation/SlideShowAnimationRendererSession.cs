@@ -640,6 +640,21 @@ public static class SlideShowAnimationOverlayMaterializer
         }
         foreach (var (range, bitmap) in renderedRanges)
         {
+            // A single paragraph style effect needs a separate styled layer; animating
+            // the original range's opacity would hide text instead of applying style.
+            if (!shapePlan.GroupWholeShape && shapePlan.ParagraphRangeShapes.Count == 1 &&
+                SlideShowAnimationOverlayPlanner.IsParagraphStyleAddition(range.Animation) &&
+                SlideShowAnimationOverlayPlanner.CreateCharacterStyleShape(range.Shape, range.Animation) is { } styled &&
+                renderShape(styled) is { } styledBitmap)
+            {
+                CreateAndAdd(bitmap, new SlideShowAnimationOverlayElementPlan(shapePlan.ShapeId, null, 1),
+                    createElement, AddLayer, ref materializedCount);
+                var styleElement = CreateAndAdd(styledBitmap, new SlideShowAnimationOverlayElementPlan(
+                    shapePlan.ShapeId, SlideShowAnimationPlaybackTargetKind.ParagraphRange, 0),
+                    createElement, AddLayer, ref materializedCount);
+                targets.RegisterParagraphRange(range.Animation, styleElement);
+                continue;
+            }
             if (group is not null && shapePlan.AuxiliaryLayers.Any(layer =>
                 layer.TargetKind is SlideShowAnimationPlaybackTargetKind.FontStyle or SlideShowAnimationPlaybackTargetKind.FontSize))
             {
@@ -1023,6 +1038,17 @@ public sealed class SlideShowAnimationRendererSession
 
 public static class SlideShowAnimationOverlayPlanner
 {
+    internal static bool IsParagraphStyleAddition(ShapeAnimation animation)
+    {
+        if (animation.Kind != AnimationKind.Emphasis || animation.PreservedIterationXml is not null ||
+            animation.Preset is not (AnimationPreset.Bold or AnimationPreset.Underline or AnimationPreset.ChangeFontStyle))
+            return false;
+        var style = SlideShowPlaybackPlanner.ResolveFontStyleBehavior(animation);
+        return style.Italic != false && style.Bold != false && style.Underline != false &&
+            (style.Italic == true || style.Bold == true || style.Underline == true ||
+             animation.Preset is AnimationPreset.Bold or AnimationPreset.Underline);
+    }
+
     internal static bool IsCharacterStyle(ShapeAnimation animation) =>
         animation.Preset is AnimationPreset.ChangeFontStyle or AnimationPreset.Bold or AnimationPreset.Underline
         || (animation.Preset is AnimationPreset.Grow or AnimationPreset.Shrink
@@ -1316,7 +1342,10 @@ public static class SlideShowAnimationOverlayPlanner
 
         var fontStyleShape = SlideCloner.CloneShape(shape);
         var styledRuns = characterTarget is null
-            ? fontStyleShape.TextBody!.Paragraphs.SelectMany(paragraph => paragraph.Runs)
+            ? fontStyleShape.TextBody!.Paragraphs
+                .Where((paragraph, index) => animation.ParagraphRangeStart is not uint start ||
+                    ((uint)index >= start && (uint)index <= (animation.ParagraphRangeEnd ?? start)))
+                .SelectMany(paragraph => paragraph.Runs)
             : TextBodyRunMutator.SplitRunsAtSelection(fontStyleShape.TextBody!,
                 (int)characterTarget.CharacterRangeStart!.Value, (int)characterTarget.CharacterRangeEnd!.Value + 1);
         foreach (var run in styledRuns)
