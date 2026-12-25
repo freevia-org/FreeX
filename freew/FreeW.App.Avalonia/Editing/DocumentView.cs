@@ -22709,6 +22709,13 @@ public sealed partial class DocumentView : Control
         }
         if (updateKind == PointerUpdateKind.LeftButtonPressed) ClearEquationSelection();
 
+        if (updateKind == PointerUpdateKind.LeftButtonPressed && !shift && !ctrlOrMeta
+            && LeaveLegacyFieldOnPointer(point))
+        {
+            e.Handled = true;
+            return;
+        }
+
         if (updateKind == PointerUpdateKind.LeftButtonPressed && TryBeginRulerInteraction(point, e.Pointer))
         {
             e.Handled = true;

@@ -1,4 +1,7 @@
 using Avalonia.Input;
+using Avalonia;
+using Avalonia.Headless;
+using System.Threading;
 using FreeW.App.Avalonia.Editing;
 using FreeW.Core.Model;
 
@@ -6,6 +9,59 @@ namespace FreeW.App.Avalonia.Tests;
 
 public sealed class DocumentViewLegacyFieldTests
 {
+    private static readonly HeadlessUnitTestSession Session =
+        HeadlessUnitTestSession.GetOrStartForAssembly(typeof(FreeWHeadlessApp).Assembly);
+
+    [Fact]
+    public async Task Clicking_a_protected_table_checkbox_toggles_the_field()
+        => await Session.Dispatch(ClickTableCheckbox, CancellationToken.None);
+
+    private static void ClickTableCheckbox()
+    {
+        var field = LegacyFormField.CreateDefault(LegacyFormFieldKind.CheckBox);
+        var paragraph = new Paragraph();
+        paragraph.Runs.Add(new Run(field.DisplayText(null))
+        {
+            ComplexField = new ComplexField("FORMCHECKBOX", FormField: field)
+        });
+        var cell = new TableCell();
+        cell.Paragraphs.Clear();
+        cell.Paragraphs.Add(paragraph);
+        var row = new TableRow();
+        row.Cells.Add(cell);
+        var table = new Table();
+        table.Rows.Add(row);
+        var document = TextDocument.CreateEmpty();
+        document.Blocks.Clear();
+        document.Blocks.Add(table);
+        var view = new DocumentView();
+        view.LoadDocument(document);
+        view.SetProtection(ProtectionMode.FillingForms);
+        view.Measure(new Size(816, 4000));
+        view.PlaceCaretInCell(0, 0, 0, 0, 0);
+        var rect = view.CaretRectForTest!.Value;
+        view.ActivateLegacyFieldAtForTest(new Point(rect.X + 2, rect.Y + rect.Height / 2)).Should().BeTrue();
+        paragraph.Runs[0].ComplexField!.FormField!.IsChecked.Should().Be(!field.IsChecked);
+    }
+
+    [Fact]
+    public async Task Leaving_a_protected_field_by_pointer_formats_it()
+        => await Session.Dispatch(LeaveFieldByPointer, CancellationToken.None);
+
+    private static void LeaveFieldByPointer()
+    {
+        var (view, paragraph) = BuildView();
+        paragraph.Runs[1].ComplexField = paragraph.Runs[1].ComplexField! with
+        {
+            FormField = paragraph.Runs[1].ComplexField!.FormField! with { TextFormat = "UPPERCASE" }
+        };
+        view.SetProtection(ProtectionMode.FillingForms);
+        view.Measure(new Size(816, 4000));
+        view.MoveCaretToBlockForTest(0, 7);
+        view.LeaveLegacyFieldAtForTest(new Point(0, 0)).Should().BeFalse();
+        paragraph.Runs[1].Text.Should().Be("BOB");
+    }
+
     [Fact]
     public void Protected_text_field_can_be_filled_deleted_and_undone_without_changing_body()
     {
