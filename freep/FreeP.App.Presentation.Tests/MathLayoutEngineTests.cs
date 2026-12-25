@@ -1598,6 +1598,37 @@ public sealed class MathLayoutEngineTests
     }
 
     [Fact]
+    public void OmmlMatrix_ExactColumnGapUsesTwips()
+    {
+        var node = ParseOmml(
+            "<m:m><m:mPr><m:cGpRule m:val=\"3\"/><m:cGp m:val=\"240\"/></m:mPr>" +
+            "<m:mr><m:e><m:r><m:t>a</m:t></m:r></m:e>" +
+            "<m:e><m:r><m:t>b</m:t></m:r></m:e></m:mr></m:m>");
+        var root = MathLayoutEngine.Layout(node, "Cambria Math", FontSizePt);
+        var matrix = (MathBox.Container)root.Children[0];
+        var first = matrix.Children[0];
+        var second = matrix.Children[1];
+        (second.X - first.X - first.Metrics.Width).Should().BeApproximately(16, 0.01);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("<m:cGp/>")]
+    [InlineData("<m:cGp m:val=\"0\"/>")]
+    public void OmmlMatrix_ColumnGapMultipleDefaultsToZero(string gap)
+    {
+        var node = ParseOmml(
+            "<m:m><m:mPr><m:cGpRule m:val=\"4\"/>" + gap + "</m:mPr>" +
+            "<m:mr><m:e><m:r><m:t>a</m:t></m:r></m:e>" +
+            "<m:e><m:r><m:t>b</m:t></m:r></m:e></m:mr></m:m>");
+        var root = MathLayoutEngine.Layout(node, "Cambria Math", FontSizePt);
+        var matrix = (MathBox.Container)root.Children[0];
+        var first = matrix.Children[0];
+        var second = matrix.Children[1];
+        (second.X - first.X - first.Metrics.Width).Should().BeApproximately(0, 0.01);
+    }
+
+    [Fact]
     public void OmmlMatrix_ColumnGapMultipleUsesHalfEmUnits()
     {
         var node = ParseOmml(
@@ -1623,7 +1654,7 @@ public sealed class MathLayoutEngineTests
         var spacedMatrix = new MathNode.Matrix(
             rows,
             columnGapRule: MathNode.Matrix.MatrixSpacingRule.Exactly,
-            columnGap: 24);
+            columnGap: 480);
 
         var defaultContainer = (MathBox.Container)MathLayoutEngine
             .Layout(defaultMatrix, "Cambria Math", FontSizePt)
