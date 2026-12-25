@@ -5,8 +5,10 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Media.Immutable;
+using Avalonia.VisualTree;
 using FreeX.App.Presentation.Charts;
 using FreeX.App.Presentation.Drawing;
 using FreeX.Core.Commands;
@@ -300,16 +302,43 @@ internal sealed class FormControlVisual : Control, IWorksheetWheelScrollOwner
             MinWidth = Math.Max(100, Bounds.Width)
         };
         var flyout = new Flyout { Content = list };
-        list.SelectionChanged += (_, _) =>
+        var finished = false;
+        void Accept(int index)
         {
-            if (list.SelectedIndex < 0 || _clickCallback is null)
+            if (finished || index < 0 || index >= (_listItems?.Count ?? 0) || _clickCallback is null)
                 return;
-            var selectedIndex = list.SelectedIndex + 1;
+            finished = true;
             flyout.Hide();
             Focus();
-            _clickCallback(_control, new FormControlInteractionPlan(FormControlGesture.Body, selectedIndex));
+            _clickCallback(_control, new FormControlInteractionPlan(FormControlGesture.Body, index + 1));
             InvalidateVisual();
-        };
+        }
+
+        // Selection changes while navigating the list are provisional. A click on an
+        // already-selected item must also be accepted.
+        list.AddHandler(InputElement.PointerReleasedEvent, (_, e) =>
+        {
+            if (e.InitialPressMouseButton != MouseButton.Left || e.Source is not Visual source)
+                return;
+            var item = source as ListBoxItem ?? source.GetVisualAncestors().OfType<ListBoxItem>().FirstOrDefault();
+            if (item is not null)
+                Accept(list.IndexFromContainer(item));
+        }, RoutingStrategies.Bubble, handledEventsToo: true);
+        list.AddHandler(InputElement.KeyDownEvent, (_, e) =>
+        {
+            if (e.Key == Key.Enter)
+            {
+                e.Handled = true;
+                Accept(list.SelectedIndex);
+            }
+            else if (e.Key == Key.Escape)
+            {
+                e.Handled = true;
+                finished = true;
+                flyout.Hide();
+                Focus();
+            }
+        }, RoutingStrategies.Tunnel);
         flyout.Opened += (_, _) => list.Focus();
         return flyout;
     }
