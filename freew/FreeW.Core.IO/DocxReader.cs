@@ -4750,7 +4750,8 @@ public static partial class DocxReader
                 && CaptureUnmodelledChartDrawing(r, archive, preservedDrawingTarget) is { } originalDrawing)
                 chart.Source = new ChartSource(originalDrawing, ChartSourceFingerprint.Compute(chart),
                     ChartSourceFingerprint.ComputeWithoutSize(chart), ChartSourceFingerprint.ComputeWithoutSeriesValues(chart),
-                    ChartSourceFingerprint.ComputeWithoutData(chart));
+                    ChartSourceFingerprint.ComputeWithoutData(chart), ChartSourceFingerprint.ComputeWithoutSizeAndTitle(chart),
+                    ChartSourceFingerprint.ComputeWithoutDataAndTitle(chart));
             var chartRun = new Run(string.Empty) { Chart = chart, HyperlinkUrl = hyperlinkUrl, HyperlinkAnchor = hyperlinkAnchor, HyperlinkTooltip = hyperlinkTooltip, CommentId = commentId };
             ApplyRevision(chartRun);
             paragraph.Runs.Add(chartRun);

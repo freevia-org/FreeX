@@ -8268,7 +8268,7 @@ public static partial class DocxWriter
             && double.IsFinite(x) ? x : index + 1;
 
     /// <summary>Builds a c:title carrying a single rich-text run with the chart title text.</summary>
-    private static XElement BuildChartTitle(string title) =>
+    internal static XElement BuildChartTitle(string title) =>
         new(C + "title",
             new XElement(C + "tx",
                 new XElement(C + "rich",
