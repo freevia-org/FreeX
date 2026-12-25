@@ -7888,35 +7888,6 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             IReadOnlyList<ResolvedCellTextRun>? runs = null;
             if (sheet.RichTextRuns.TryGetValue(address, out var rawRuns))
                 runs = ResolveWorksheetRichRuns(rawRuns, style ?? CellStyle.Default, _session.Workbook, zoom, cell.DisplayText);
-            var size = Math.Max(1, ToWorksheetDisplayFontSize(style?.FontSize) * zoom);
-            var materialization = CellTextMaterializationPlanner.Plan(cell.DisplayText, false, style, size, runs,
-                CellTextMaterializationProfile.Avalonia);
-            var text = new TextBlock
-            {
-                FontFamily = ResolveAvaloniaCellFontFamily(style, _session.Workbook.Theme),
-                FontSize = materialization.RenderedFontSize,
-                FontWeight = style?.Bold == true ? FontWeight.Bold : FontWeight.Normal,
-                FontStyle = style?.Italic == true ? FontStyle.Italic : FontStyle.Normal,
-                Foreground = style is null ? Brushes.Black : Brush(style.ResolveFontColor(_session.Workbook.Theme)),
-                FlowDirection = flow,
-                TextWrapping = TextWrapping.NoWrap,
-                HorizontalAlignment = global::Avalonia.Layout.HorizontalAlignment.Center,
-                VerticalAlignment = style?.VerticalAlignment switch
-                {
-                    CellVAlign.Top => global::Avalonia.Layout.VerticalAlignment.Top,
-                    CellVAlign.Center => global::Avalonia.Layout.VerticalAlignment.Center,
-                    _ => global::Avalonia.Layout.VerticalAlignment.Bottom
-                },
-                IsHitTestVisible = false,
-                ZIndex = 51
-            };
-            if (CellRichTextInlinesBuilder.HasRuns(runs))
-                CellRichTextInlinesBuilder.Build(runs!, text.Inlines!, color => Brush(color));
-            else
-            {
-                text.Text = cell.DisplayText;
-                text.TextDecorations = BuildTextDecorations(style);
-            }
             // The center belongs to the entire logical span, including columns outside the viewport.
             double MissingWidth(uint first, uint end)
             {
@@ -7932,10 +7903,42 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             }
             var before = span.Start < col ? MissingWidth(span.Start, col - 1) : 0;
             var after = columns[last].Col < span.End ? MissingWidth(columns[last].Col + 1, span.End) : 0;
+            var visibleWidth = 0d;
+            for (var index = ci; index <= last; index++)
+                visibleWidth += GetDisplayedColumnWidth(columns[index], zoom);
+            var fullWidth = visibleWidth + before + after;
+            var height = GetDisplayedRowHeight(rows[ri], zoom);
+            // Use the ordinary cell text renderer for wrapping, rotation, shrink-to-fit,
+            // rich runs and baseline formatting. Borders remain on the individual cells.
+            var textStyle = style?.Clone();
+            if (textStyle is not null)
+            {
+                textStyle.BorderTop = textStyle.BorderBottom = textStyle.BorderLeft = textStyle.BorderRight = default;
+                textStyle.BorderDiagonalDown = textStyle.BorderDiagonalUp = default;
+            }
+            var content = CreateCellBorder(
+                cell.DisplayText, null,
+                style is null ? Brushes.Black : Brush(style.ResolveFontColor(_session.Workbook.Theme)),
+                TextAlignment.Center, MapCellVerticalAlignment(style?.VerticalAlignment ?? CellVAlign.Bottom),
+                style?.WrapText == true ? TextWrapping.Wrap : TextWrapping.NoWrap,
+                style?.Bold == true ? FontWeight.Bold : FontWeight.Normal,
+                style?.Italic == true ? FontStyle.Italic : FontStyle.Normal,
+                ToWorksheetDisplayFontSize(style?.FontSize), BuildTextDecorations(style), false,
+                textRotation: style?.TextRotation ?? 0, style: textStyle, showGridlines: false,
+                zoomFactor: zoom, cellWidth: fullWidth, cellHeight: height,
+                horizontalAlignment: CellHAlign.CenterAcrossSelection,
+                verticalAlignmentModel: style?.VerticalAlignment,
+                isNumeric: cell.RawValue is NumberValue or DateTimeValue,
+                richRuns: runs, flowDirection: flow,
+                fontFamily: ResolveAvaloniaCellFontFamily(style, _session.Workbook.Theme),
+                theme: _session.Workbook.Theme, isSheetRightToLeft: sheet.IsRightToLeft);
+            content.Width = fullWidth;
+            content.Height = height;
+            content.HorizontalAlignment = global::Avalonia.Layout.HorizontalAlignment.Center;
             var shift = (after - before) / 2 * (sheet.IsRightToLeft ? -1 : 1);
             if (Math.Abs(shift) > 0.01)
-                text.RenderTransform = new TranslateTransform(shift, 0);
-            var clip = new Border { Child = text, ClipToBounds = true, IsHitTestVisible = false, ZIndex = 51 };
+                content.RenderTransform = new TranslateTransform(shift, 0);
+            var clip = new Border { Child = content, ClipToBounds = true, IsHitTestVisible = false, ZIndex = 51 };
             AvaloniaGrid.SetRow(clip, ri + offset);
             AvaloniaGrid.SetColumn(clip, ci + offset);
             AvaloniaGrid.SetColumnSpan(clip, last - ci + 1);
