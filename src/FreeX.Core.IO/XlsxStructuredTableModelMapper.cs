@@ -308,6 +308,7 @@ internal static class XlsxStructuredTableModelMapper
         var filters = new List<StructuredTableFilterState>();
         var unsupportedColumnsSeen = new HashSet<uint>();
         var hasUnattributableUnsupportedColumn = false;
+        var pendingAverages = new List<(uint Column, bool Above)>();
 
         foreach (var filterColumn in table.FilterColumns)
         {
@@ -322,6 +323,16 @@ internal static class XlsxStructuredTableModelMapper
             }
 
             var column = table.Range.Start.Col + (uint)tableColumnIndex;
+            if (filterColumn.DynamicFilter is { } averageFilter &&
+                TryGetAverageDirection(averageFilter.Type, out var above) &&
+                filterColumn.CustomFilters.Count == 0 && filterColumn.CustomFiltersAndRaw is null &&
+                filterColumn.NativeCustomFiltersAttributes?.Count is not > 0 &&
+                filterColumn.ColorFilter is null && filterColumn.IconFilter is null &&
+                filterColumn.NativeFilterXmls.Count == 0)
+            {
+                pendingAverages.Add((column, above));
+                continue;
+            }
             if (filterColumn.DateGroups.Count > 0 &&
                 filterColumn.CustomFilters.Count == 0 && filterColumn.CustomFiltersAndRaw is null &&
                 filterColumn.NativeCustomFiltersAttributes?.Count is not > 0 &&
@@ -370,10 +381,50 @@ internal static class XlsxStructuredTableModelMapper
                 filterColumn.IncludeBlank));
         }
 
+        // Average filters are evaluated after ordinary criteria, against the rows that
+        // remain visible under those criteria, matching the worksheet filter path.
+        foreach (var (column, above) in pendingAverages)
+        {
+            var kept = new HashSet<uint>();
+            var numericRows = new List<(uint Row, double Value)>();
+            for (var row = firstDataRow; row <= lastDataRow; row++)
+            {
+                if (!RowMatchesAllFilters(sheet, row, filters))
+                {
+                    kept.Add(row);
+                    continue;
+                }
+                var number = sheet.GetValue(row, column) switch
+                {
+                    NumberValue n => (double?)n.Value,
+                    DateTimeValue date => date.Value,
+                    _ => null
+                };
+                if (number is { } value && double.IsFinite(value))
+                    numericRows.Add((row, value));
+            }
+            if (numericRows.Count > 0)
+            {
+                var average = numericRows.Average(item => item.Value);
+                foreach (var item in numericRows)
+                {
+                    if (above ? item.Value > average : item.Value < average)
+                        kept.Add(item.Row);
+                }
+            }
+            filters.Add(new StructuredTableFilterState(column, null, false, kept));
+        }
+
         singleUnsupportedColumn = !hasUnattributableUnsupportedColumn && unsupportedColumnsSeen.Count == 1
             ? unsupportedColumnsSeen.Single()
             : null;
         return filters;
+    }
+
+    private static bool TryGetAverageDirection(string? type, out bool above)
+    {
+        above = string.Equals(type, "aboveAverage", StringComparison.OrdinalIgnoreCase);
+        return above || string.Equals(type, "belowAverage", StringComparison.OrdinalIgnoreCase);
     }
 
     private static bool RowMatchesAllFilters(

@@ -228,7 +228,8 @@ public static partial class BuiltInFunctions
             {
                 var value = ctx.InvokeLambda(lambda, [new NumberValue(r + 1), new NumberValue(c + 1)]);
                 if (!TryUnwrapLambdaCell(ref value)) return ErrorValue.Calc;
-                result[r, c] = value;
+                // Excel materializes a lambda's blank result as numeric zero in MAKEARRAY.
+                result[r, c] = value is BlankValue ? new NumberValue(0) : value;
             }
         return new RangeValue(result);
     }
