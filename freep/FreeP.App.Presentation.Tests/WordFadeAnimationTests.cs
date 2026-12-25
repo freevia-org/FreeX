@@ -81,9 +81,33 @@ public sealed class WordFadeAnimationTests
             deck, targets.BuildAvailability()).Where(o => o.TargetKind == SlideShowAnimationPlaybackTargetKind.WordFade).ToArray();
         Assert.Equal(new[] { 0, 200, 400, 600, 800 }, ops.Select(o => o.Playback.DelayMs));
         animation.ParagraphRangeEnd = 2;
-        Assert.Null(SlideShowWordFadePlanner.Plan(shape, animation));
+        var multi = Assert.IsType<SlideShowWordFadeTiming>(SlideShowWordFadePlanner.Plan(shape, animation));
+        var multiOffsets = new[] { 8u, 9u, 10u, 11u, 12u, 14u, 15u, 16u, 17u };
+        if (backwards) Array.Reverse(multiOffsets);
+        Assert.Equal(multiOffsets, multi.Words.Select(w => w.Start));
+        Assert.Equal(2000, multi.DurationMs);
+        Assert.All(multi.Words, w => Assert.Equal(w.Start, w.End));
         animation.ParagraphRangeEnd = 1;
         body.Paragraphs[1].Runs[0].Text = "FI RST";
+        Assert.Null(SlideShowWordFadePlanner.Plan(shape, animation));
+    }
+
+    [Fact]
+    public void WholeShapeLetterFadeSkipsParagraphSeparatorsButRejectsSpacesAndMixedRuns()
+    {
+        var shape = Deck().Slides[0].Shapes.Single(s => s.Id == 7);
+        var body = shape.TextBody!;
+        body.Paragraphs[0].Runs[0].Text = "AB";
+        body.Paragraphs.Add(new Paragraph { Runs = { new Run { Text = "CD" } } });
+        var animation = new ShapeAnimation { ShapeId = 7, Kind = AnimationKind.Entrance, Preset = AnimationPreset.Fade,
+            DurationMs = 400, PreservedIterationXml = Iterator.Replace("wd", "lt") };
+        var timing = Assert.IsType<SlideShowWordFadeTiming>(SlideShowWordFadePlanner.Plan(shape, animation));
+        Assert.Equal(new[] { 0u, 1u, 3u, 4u }, timing.Words.Select(w => w.Start));
+        Assert.Equal(new[] { 0, 200, 400, 600 }, timing.Words.Select(w => w.OffsetMs));
+        body.Paragraphs[1].Runs[0].Text = "C D";
+        Assert.Null(SlideShowWordFadePlanner.Plan(shape, animation));
+        body.Paragraphs[1].Runs[0].Text = "C";
+        body.Paragraphs[1].Runs.Add(new Run { Text = "D" });
         Assert.Null(SlideShowWordFadePlanner.Plan(shape, animation));
     }
 
