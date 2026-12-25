@@ -27322,6 +27322,19 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         useSelectionButton.Click += (_, _) => ApplySelectionSourceTo(formula1Box);
         useSelection2Button.Click += (_, _) => ApplySelectionSourceTo(formula2Box);
 
+        // Seed an empty field before the range picker captures its original text.
+        // Existing criteria remain intact if the user cancels the picker.
+        sourcePickerButton.Click += (_, _) =>
+        {
+            if (string.IsNullOrWhiteSpace(formula1Box.Text))
+                ApplySelectionSourceTo(formula1Box);
+        };
+        sourcePicker2Button.Click += (_, _) =>
+        {
+            if (string.IsNullOrWhiteSpace(formula2Box.Text))
+                ApplySelectionSourceTo(formula2Box);
+        };
+
         var allowBlankBox = new CheckBox
         {
             Content = UiText.Get("DataValidation_IgnoreBlank"),
