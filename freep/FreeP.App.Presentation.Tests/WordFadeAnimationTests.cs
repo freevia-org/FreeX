@@ -49,6 +49,45 @@ public sealed class WordFadeAnimationTests
         """;
 
     [Theory]
+    [InlineData(false, AnimationKind.Entrance)]
+    [InlineData(true, AnimationKind.Exit)]
+    public void ParagraphLetterFadeKeepsAbsoluteGlyphOffsets(bool backwards, AnimationKind kind)
+    {
+        var deck = Deck();
+        var slide = deck.Slides[0];
+        var shape = slide.Shapes.Single(s => s.Id == 7);
+        var body = shape.TextBody!;
+        body.Paragraphs[0].Runs[0].Text = "One two";
+        body.Paragraphs.Add(new Paragraph { Runs = { new Run { Text = "FIRST" } } });
+        body.Paragraphs.Add(new Paragraph { Runs = { new Run { Text = "Last" } } });
+        var animation = new ShapeAnimation { ShapeId = 7, Kind = kind, Preset = AnimationPreset.Fade,
+            DurationMs = 400, ParagraphRangeStart = 1, ParagraphRangeEnd = 1,
+            PreservedIterationXml = Iterator.Replace("wd", "lt").Replace("type=\"lt\"",
+                backwards ? "type=\"lt\" backwards=\"1\"" : "type=\"lt\"") };
+        slide.Animations.Add(animation);
+        var timing = Assert.IsType<SlideShowWordFadeTiming>(SlideShowWordFadePlanner.Plan(shape, animation));
+        var expected = new[] { 8u, 9u, 10u, 11u, 12u };
+        if (backwards) Array.Reverse(expected);
+        Assert.Equal(expected, timing.Words.Select(w => w.Start));
+        Assert.All(timing.Words, w => Assert.Equal(w.Start, w.End));
+        Assert.Equal(new[] { 0, 200, 400, 600, 800 }, timing.Words.Select(w => w.OffsetMs));
+        var targets = new SlideShowAnimationTargetRegistry<object>();
+        var measured = new List<uint>();
+        SlideShowAnimationOverlayMaterializer.Materialize<object, object>(SlideShowAnimationOverlayPlanner.Build(deck, slide),
+            _ => new object(), (_, _) => new object(), _ => { }, targets, new HashSet<uint>(),
+            measureCharacters: (_, start, end) => { measured.Add(start); return [new LayoutRect(start * 10, 0, 10, 20)]; });
+        Assert.Equal(expected, measured);
+        var ops = SlideShowAnimationStepRendererPlanner.BuildOperations(Assert.Single(SlideShowController.BuildSteps(slide)),
+            deck, targets.BuildAvailability()).Where(o => o.TargetKind == SlideShowAnimationPlaybackTargetKind.WordFade).ToArray();
+        Assert.Equal(new[] { 0, 200, 400, 600, 800 }, ops.Select(o => o.Playback.DelayMs));
+        animation.ParagraphRangeEnd = 2;
+        Assert.Null(SlideShowWordFadePlanner.Plan(shape, animation));
+        animation.ParagraphRangeEnd = 1;
+        body.Paragraphs[1].Runs[0].Text = "FI RST";
+        Assert.Null(SlideShowWordFadePlanner.Plan(shape, animation));
+    }
+
+    [Theory]
     [InlineData("0", 0, 400)]
     [InlineData("75", 150, 550)]
     [InlineData("600", 1200, 1600)]
