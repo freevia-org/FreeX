@@ -9,9 +9,10 @@ public sealed partial class DocumentView
         int Block, int Row, int Column, int ParagraphIndex, TableParagraphAddress? NestedAddress,
         Paragraph Paragraph, int Start, int End);
 
-    private List<FormNavigationStop> FormNavigationStops()
+    private List<FormNavigationStop> FormNavigationStops(Paragraph? caretParagraph, out int precedingStopCount)
     {
         var stops = new List<FormNavigationStop>();
+        var preceding = -1;
         for (var block = 0; block < _doc.Blocks.Count; block++)
         {
             if (_doc.Blocks[block] is Paragraph paragraph)
@@ -19,6 +20,7 @@ public sealed partial class DocumentView
             else if (_doc.Blocks[block] is Table table)
                 AddTable(table, block, null);
         }
+        precedingStopCount = preceding;
         return stops;
 
         void AddTable(Table table, int block, Func<TableParagraphAddress, TableParagraphAddress>? prefix)
@@ -56,6 +58,8 @@ public sealed partial class DocumentView
 
         void AddParagraph(Paragraph paragraph, int block, int row, int column, int index, TableParagraphAddress? address)
         {
+            if (ReferenceEquals(paragraph, caretParagraph))
+                preceding = stops.Count;
             var ranges = new List<(int Start, int End)>();
             foreach (var span in ContentControlSpans(paragraph))
                 if (ContentControlInteractionPlanner.CanEditContentControlText(
@@ -71,13 +75,12 @@ public sealed partial class DocumentView
 
     private void NavigateFormStop(bool forward)
     {
-        var stops = FormNavigationStops();
-        if (stops.Count == 0)
-            return;
-
         var paragraph = _nestedCaret is { } nested ? ResolveNestedParagraph(nested)
             : _cellCaret is { } cell ? GetCellParagraph(cell.TableBlock, cell.Row, cell.Col, cell.ParaIdx)
             : CurrentParagraph();
+        var stops = FormNavigationStops(paragraph, out var preceding);
+        if (stops.Count == 0)
+            return;
         var offset = _nestedCaret?.Offset ?? _cellCaret?.Offset ?? _caret.Offset;
         var current = stops.FindIndex(stop => ReferenceEquals(stop.Paragraph, paragraph)
             && offset >= stop.Start && offset <= stop.End);
@@ -87,12 +90,21 @@ public sealed partial class DocumentView
                 .Where(item => ReferenceEquals(item.stop.Paragraph, paragraph));
             var next = forward ? local.FirstOrDefault(item => item.stop.Start > offset)
                 : local.LastOrDefault(item => item.stop.End < offset);
-            current = next.stop is not null ? next.index : forward ? -1 : 0;
             if (next.stop is not null)
             {
                 SelectFormStop(next.stop);
                 return;
             }
+            // A caret in ordinary text (or beyond this paragraph's fields) must
+            // continue from its document position, not restart at the first field.
+            if (preceding >= 0)
+            {
+                var localCount = local.Count();
+                var target = forward ? preceding + localCount : preceding - 1;
+                SelectFormStop(stops[(target + stops.Count) % stops.Count]);
+                return;
+            }
+            current = forward ? -1 : 0;
         }
         SelectFormStop(stops[(current + (forward ? 1 : stops.Count - 1)) % stops.Count]);
     }
