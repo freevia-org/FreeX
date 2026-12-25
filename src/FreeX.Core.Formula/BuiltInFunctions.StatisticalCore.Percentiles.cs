@@ -244,8 +244,8 @@ public static partial class BuiltInFunctions
         double x = ToNumber(xValue);
         if (!double.IsFinite(x)) return ErrorValue.Num;
         double rawSig = ToNumber(sigValue);
-        if (!double.IsFinite(rawSig) || rawSig > int.MaxValue) return ErrorValue.Num;
-        int sig = (int)rawSig;
+        if (!double.IsFinite(rawSig)) return ErrorValue.Num;
+        int sig = rawSig > int.MaxValue ? int.MaxValue : (int)rawSig;
         if (sig < 1) return ErrorValue.Num;
         var (nums, err) = CollectRangeNumbers(rv);
         if (err is not null) return err;
@@ -255,7 +255,7 @@ public static partial class BuiltInFunctions
         if (n == 0) return ErrorValue.Num;
         if (x < sorted[0] || x > sorted[^1]) return ErrorValue.NA;
         double factor = Math.Pow(10, sig);
-        if (!double.IsFinite(factor)) return ErrorValue.Num;
+        if (!double.IsFinite(factor)) return ErrorValue.DivByZero;
 
         int below = sorted.Count(v => v < x);
         int equal = sorted.Count(v => v == x);
@@ -297,8 +297,8 @@ public static partial class BuiltInFunctions
         double x = ToNumber(xValue);
         if (!double.IsFinite(x)) return ErrorValue.Num;
         double rawSig = ToNumber(sigValue);
-        if (!double.IsFinite(rawSig) || rawSig > int.MaxValue) return ErrorValue.Num;
-        int sig = (int)rawSig;
+        if (!double.IsFinite(rawSig)) return ErrorValue.Num;
+        int sig = rawSig > int.MaxValue ? int.MaxValue : (int)rawSig;
         if (sig < 1) return ErrorValue.Num;
         var (nums, err) = CollectRangeNumbers(rv);
         if (err is not null) return err;
@@ -308,7 +308,10 @@ public static partial class BuiltInFunctions
         if (n == 0) return ErrorValue.Num;
         if (x < sorted[0] || x > sorted[^1]) return ErrorValue.NA;
         double factor = Math.Pow(10, sig);
-        if (!double.IsFinite(factor)) return ErrorValue.Num;
+        if (!double.IsFinite(factor)) return ErrorValue.DivByZero;
+
+        // Excel returns 1 for a matching singleton, even for the exclusive variant.
+        if (n == 1) return new NumberValue(1);
 
         int below = sorted.Count(v => v < x);
         int equal = sorted.Count(v => v == x);
