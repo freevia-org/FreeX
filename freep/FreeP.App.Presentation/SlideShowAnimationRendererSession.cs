@@ -480,7 +480,9 @@ public static class SlideShowAnimationOverlayMaterializer
         for (int i = 0; i < groups.Length; i++)
         {
             var ordinary = groups[i].Where(a => !SlideShowAnimationOverlayPlanner.IsCharacterStyle(a)).ToArray();
-            var initial = ordinary.Any(a => a.Kind is AnimationKind.Entrance or AnimationKind.Motion && a.TriggerShapeId is null) ? 0 : 1;
+            var initial = plan.MixedTextRanges is not null && ordinary.Length > 0
+                ? (ordinary[0].Kind == AnimationKind.Entrance ? 0 : 1)
+                : ordinary.Any(a => a.Kind is AnimationKind.Entrance or AnimationKind.Motion && a.TriggerShapeId is null) ? 0 : 1;
             var element = CreateAndAdd(textBitmap, new(plan.ShapeId, SlideShowAnimationPlaybackTargetKind.ParagraphRange, initial)
                 { ClipRects = clips[i] }, create, Add, ref count);
             foreach (var animation in ordinary) targets.RegisterParagraphRange(animation, element);
@@ -1045,7 +1047,7 @@ public static class SlideShowAnimationOverlayPlanner
             {
                 mixedRanges = SlideShowMixedTextFadePlanner.Plan(shape, characterRanges, rangedAnimations);
                 if (mixedRanges is null) continue;
-                characterRanges = characterRanges.Concat(rangedAnimations).ToArray();
+                characterRanges = shapeAnimations.Where(a => a.HasCharacterRange || a.ParagraphRangeStart.HasValue).ToArray();
                 rangedAnimations = [];
             }
             var auxiliary = BuildAuxiliaryLayers(presentation, slide.ColorMapOverride, shape, wholeAnimations);

@@ -14,7 +14,12 @@ namespace FreeP.App.Avalonia.Tests;
 public sealed class MixedTextFadeAvaloniaTests
 {
     [Fact]
-    public async Task MixedFadeTargetsRenderIndependently()
+    public Task MixedFadeTargetsRenderIndependently() => VerifyMixedFades(equivalent: false);
+
+    [Fact]
+    public Task EquivalentClickGatedFadesReuseTheSameClip() => VerifyMixedFades(equivalent: true);
+
+    private static async Task VerifyMixedFades(bool equivalent)
     {
         var ran = await HeadlessUiThread.Run(() =>
         {
@@ -29,7 +34,8 @@ public sealed class MixedTextFadeAvaloniaTests
             slide.Animations.Add(new ShapeAnimation { ShapeId = 7, Kind = AnimationKind.Entrance,
                 Preset = AnimationPreset.Fade, ParagraphRangeStart = 0, ParagraphRangeEnd = 0 });
             slide.Animations.Add(new ShapeAnimation { ShapeId = 7, Kind = AnimationKind.Exit,
-                Preset = AnimationPreset.Fade, Trigger = AnimationTrigger.WithPrevious, CharacterRangeStart = 11, CharacterRangeEnd = 16 });
+                Preset = AnimationPreset.Fade, Trigger = equivalent ? AnimationTrigger.OnClick : AnimationTrigger.WithPrevious,
+                CharacterRangeStart = equivalent ? 0u : 11u, CharacterRangeEnd = equivalent ? 9u : 16u });
             var window = new SlideShowWindow(deck, startIndex: 0);
             try
             {
@@ -42,13 +48,14 @@ public sealed class MixedTextFadeAvaloniaTests
                     SlideShowAnimationOverlayPlanner.Build(deck, slide), s => (RenderTargetBitmap?)render.Invoke(window, [slide, s, 960d, 540d]),
                     (b, p) => (Control)create.Invoke(window, [b, 960d, 540d, p])!,
                     e => canvas.Children.Add(e), targets, new HashSet<uint>(), measureCharacters: measure.Measure);
-                var ops = SlideShowAnimationStepRendererPlanner.BuildOperations(Assert.Single(SlideShowController.BuildSteps(slide)), deck, targets.BuildAvailability());
-                Assert.Equal(2, ops.Count);
+                var ops = SlideShowController.BuildSteps(slide).SelectMany(step =>
+                    SlideShowAnimationStepRendererPlanner.BuildOperations(step, deck, targets.BuildAvailability())).ToArray();
+                Assert.Equal(2, ops.Length);
                 var first = targets.Resolve(ops[0])!;
                 var second = targets.Resolve(ops[1])!;
-                Assert.NotSame(first, second);
+                Assert.Equal(equivalent, ReferenceEquals(first, second));
                 Assert.Equal(0, first.Opacity);
-                Assert.Equal(1, second.Opacity);
+                Assert.Equal(equivalent ? 0 : 1, second.Opacity);
                 byte[] Frame()
                 {
                     canvas.Measure(new Size(960, 540));
@@ -81,7 +88,7 @@ public sealed class MixedTextFadeAvaloniaTests
                 var revealed = Frame();
                 AssertChangesWithin(before, revealed, 0, 9);
                 second.Opacity = 0;
-                AssertChangesWithin(revealed, Frame(), 11, 16);
+                AssertChangesWithin(revealed, Frame(), equivalent ? 0u : 11u, equivalent ? 9u : 16u);
             }
             finally { window.Close(); }
         });

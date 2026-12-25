@@ -24,6 +24,49 @@ public sealed class MixedTextFadeTests
         return (deck, shape, paragraph, character);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void EquivalentClickGatedTargetsReuseOneOverlayInAuthoredOrder(bool exitFirst)
+    {
+        var (deck, shape, paragraph, character) = Create();
+        character.CharacterRangeStart = 0;
+        character.CharacterRangeEnd = 4;
+        character.Trigger = AnimationTrigger.OnClick;
+        if (exitFirst)
+        {
+            paragraph.Kind = AnimationKind.Exit;
+            character.Kind = AnimationKind.Entrance;
+        }
+        var slide = deck.Slides[0];
+        var targets = new SlideShowAnimationTargetRegistry<object>();
+        var elements = new List<SlideShowAnimationOverlayElementPlan>();
+        SlideShowAnimationOverlayMaterializer.Materialize<object, object>(
+            SlideShowAnimationOverlayPlanner.Build(deck, slide), _ => new object(),
+            (_, plan) => { elements.Add(plan); return new object(); }, _ => { }, targets, new HashSet<uint>(),
+            measureCharacters: (_, start, end) => [new LayoutRect(start * 10, 0, (end - start + 1) * 10, 20)]);
+        var steps = SlideShowController.BuildSteps(slide);
+        Assert.Equal(2, steps.Count);
+        var operations = steps.SelectMany(step => SlideShowAnimationStepRendererPlanner.BuildOperations(
+            step, deck, targets.BuildAvailability())).ToArray();
+        Assert.Equal(new[] { paragraph, character }, operations.Select(o => o.Playback.Animation));
+        Assert.Same(targets.Resolve(operations[0]), targets.Resolve(operations[1]));
+        var overlay = Assert.Single(elements, e => e.TargetKind == SlideShowAnimationPlaybackTargetKind.ParagraphRange);
+        Assert.Equal(exitFirst ? 1 : 0, overlay.InitialOpacity);
+    }
+
+    [Fact]
+    public void EquivalentConcurrentOrSameKindTargetsStillFallBack()
+    {
+        var (_, shape, paragraph, character) = Create();
+        character.CharacterRangeStart = 0;
+        character.CharacterRangeEnd = 4;
+        Assert.Null(SlideShowMixedTextFadePlanner.Plan(shape, [character], [paragraph]));
+        character.Trigger = AnimationTrigger.OnClick;
+        character.Kind = AnimationKind.Entrance;
+        Assert.Null(SlideShowMixedTextFadePlanner.Plan(shape, [character], [paragraph]));
+    }
+
     [Fact]
     public void DisjointTargetsKeepIdentityVisibilityAndPlaybackOrder()
     {
