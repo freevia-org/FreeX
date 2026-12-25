@@ -309,6 +309,51 @@ public sealed class PrintPreviewTextInteractionTests
     }
 
     [Fact]
+    public Task BackstageFindAcrossRunsClearsSelectionAndStatusWhenQueryChanges() =>
+        Run(async (window, _) =>
+        {
+            var sheet = window.Session.ActiveSheet;
+            var address = new CellAddress(sheet.Id, 1, 1);
+            sheet.SetCell(address, new TextValue("Hello world"));
+            sheet.RichTextRuns[address] =
+            [
+                new CellTextRun("Hello ", true, null, null, null, null, null, null),
+                new CellTextRun("world", null, true, null, null, null, null, null)
+            ];
+            typeof(MainWindow).GetMethod("ShowBackstagePrintPane", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .Invoke(window, null);
+            await DrainAsync();
+            var query = Find<TextBox>(window, "BackstagePrintFindBox");
+            var status = Find<TextBlock>(window, "BackstagePrintFindStatus");
+            var copy = Find<Button>(window, "BackstagePrintCopyButton");
+            void FindNext()
+            {
+                window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+                window.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+            }
+            query.Focus();
+            query.Text = "lo wor";
+            await DrainAsync();
+            FindNext();
+            await DrainAsync();
+            window.GetVisualDescendants().OfType<PrintPreviewTextCanvas>().Single(c => c.HasSelection)
+                .GetSelectedText().Should().Be("lo wor");
+            copy.IsEnabled.Should().BeTrue();
+            query.Text = "absent";
+            await DrainAsync();
+            copy.IsEnabled.Should().BeFalse();
+            FindNext();
+            status.Text.Should().Be(UiText.Get("MainLoc_NoMatchesFound"));
+            query.Text = "world";
+            await DrainAsync();
+            status.Text.Should().BeEmpty();
+            FindNext();
+            await DrainAsync();
+            window.GetVisualDescendants().OfType<PrintPreviewTextCanvas>().Single(c => c.HasSelection)
+                .GetSelectedText().Should().Be("world");
+        });
+
+    [Fact]
     public Task BackstageFindAcrossPagesClearsPreviousSelectionBeforeCopy() =>
         Run(async (window, clipboard) =>
         {

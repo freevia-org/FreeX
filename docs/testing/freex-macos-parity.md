@@ -914,3 +914,5 @@ Print preview also supports Command+A and Control+A on the focused page in the d
 - 2026-12-25: Avalonia slicer tiles retain keyboard focus after filtering and honor Control, Command and Shift selection gestures. Pane refresh preserves scroll position. Headless keyboard checks cover selection and focus. No WPF tests ran.
 
 - 2026-12-26: The Avalonia Chart Titles dialog shows current cell-linked title text. Accepting unchanged fields preserves their links, and editing a field replaces its link even when the new text matches the cached title. Headless dialog checks cover both title and axis edits. No WPF tests ran.
+
+- 2026-12-26: Backstage Print Preview clears the previous search selection and status when the query changes. Scrolling to a match spanning rich-text runs uses the first run's visible range. Headless checks cover cross-run search and changing queries. No WPF tests ran.
