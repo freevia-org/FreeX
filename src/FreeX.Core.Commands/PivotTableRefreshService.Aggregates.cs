@@ -186,7 +186,7 @@ public static partial class PivotTableRefreshService
                 return null;
             var runningTotal = RunningTotal(rows, runningTotalScopeRows, dataField, pivotTable, headers);
             var scopeTotal = AggregateDouble(runningTotalScopeRows, dataField with { ShowValuesAs = PivotShowValuesAs.None }, pivotTable, headers);
-            return Math.Abs(scopeTotal) < 0.0000001 ? 0 : runningTotal / scopeTotal;
+            return scopeTotal == 0 ? 0 : runningTotal / scopeTotal;
         }
         if (dataField.ShowValuesAs is PivotShowValuesAs.DifferenceFrom or PivotShowValuesAs.PercentDifferenceFrom or PivotShowValuesAs.PercentOf)
         {
@@ -201,10 +201,10 @@ public static partial class PivotTableRefreshService
                 return null;
             var numericValue = value ?? 0;
             if (dataField.ShowValuesAs == PivotShowValuesAs.PercentOf)
-                return Math.Abs(baseValue) < 0.0000001 ? 0 : numericValue / baseValue;
+                return baseValue == 0 ? 0 : numericValue / baseValue;
             var difference = numericValue - baseValue;
             return dataField.ShowValuesAs == PivotShowValuesAs.PercentDifferenceFrom
-                ? Math.Abs(baseValue) < 0.0000001 ? 0 : difference / baseValue
+                ? baseValue == 0 ? 0 : difference / baseValue
                 : difference;
         }
         if (dataField.ShowValuesAs is PivotShowValuesAs.RankSmallest or PivotShowValuesAs.RankLargest)
@@ -216,9 +216,8 @@ public static partial class PivotTableRefreshService
             var grandTotal = AggregateDouble(context.GrandTotalRows, dataField with { ShowValuesAs = PivotShowValuesAs.None }, pivotTable, headers);
             var rowTotal = AggregateDouble(context.RowTotalRows, dataField with { ShowValuesAs = PivotShowValuesAs.None }, pivotTable, headers);
             var columnTotal = AggregateDouble(context.ColumnTotalRows, dataField with { ShowValuesAs = PivotShowValuesAs.None }, pivotTable, headers);
-            var indexDenominator = rowTotal * columnTotal;
             var numericValue = value ?? 0;
-            return Math.Abs(indexDenominator) < 0.0000001 ? 0 : numericValue * grandTotal / indexDenominator;
+            return rowTotal == 0 || columnTotal == 0 ? 0 : (numericValue / rowTotal) * (grandTotal / columnTotal);
         }
 
         // For the three "% of Parent" modes, use the immediate-parent denominator rows
@@ -238,7 +237,7 @@ public static partial class PivotTableRefreshService
 
         var denominator = AggregateDouble(denominatorRows, dataField with { ShowValuesAs = PivotShowValuesAs.None }, pivotTable, headers);
         var numVal = value ?? 0;
-        return Math.Abs(denominator) < 0.0000001 ? 0 : numVal / denominator;
+        return denominator == 0 ? 0 : numVal / denominator;
     }
 
     // A calculated row/column item's value is a formula over sibling items' aggregates
@@ -270,7 +269,7 @@ public static partial class PivotTableRefreshService
             return rawValue;
 
         var denominator = AggregateDouble(denominatorRows, dataField with { ShowValuesAs = PivotShowValuesAs.None }, pivotTable, headers);
-        return Math.Abs(denominator) < 0.0000001 ? 0 : rawValue / denominator;
+        return denominator == 0 ? 0 : rawValue / denominator;
     }
 
     private static IEnumerable<IReadOnlyList<ScalarValue>> PercentOfParentTotalRows(
