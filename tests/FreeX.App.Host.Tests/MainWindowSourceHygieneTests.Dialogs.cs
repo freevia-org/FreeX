@@ -13,19 +13,26 @@ public sealed partial class MainWindowSourceHygieneTests
 
         method.Should().Contain("try");
         method.Should().Contain("if (dialog.ShowDialog() != true)");
-        // "Fix 39 verified review-7 FreeX findings" (cc73699978) replaced the crude
-        // SheetGrid.SelectedRange?.ColCount ?? 1 approximation with GetSelectionPixelMetrics, which
-        // walks the actual selected columns/rows and skips hidden ones before converting to pixels
-        // (shared with ZoomFitSelection) -- a real fidelity fix, not just a rename.
-        method.Should().Contain("var (selectedColumnWidths, selectedRowHeights) = GetSelectionPixelMetrics(SheetGrid.SelectedRange);");
-        method.Should().Contain("var zoomPercent = ZoomSelectionPlanner.CalculateZoomPercent(");
-        method.Should().Contain("dialog.Result.ZoomPercent,");
-        method.Should().Contain("dialog.Result.FitSelection,");
-        method.Should().Contain("selectedColumnWidths,");
-        method.Should().Contain("selectedRowHeights);");
+        method.Should().Contain("dialog.Result.FitSelection");
+        method.Should().Contain("CalculateSelectionFitZoom(");
+        method.Should().Contain("ZoomSelectionPlanner.ResolveFitRange(");
+        method.Should().Contain(": dialog.Result.ZoomPercent");
         method.Should().Contain("ZoomSlider.Value = StatusZoomSliderValueForPercent(zoomPercent);");
         method.Should().Contain("finally");
         method.Should().Contain("FocusSheetGridIfNeeded();");
+    }
+
+    [Fact]
+    public void ZoomSelection_UsesBoundedSheetFitForWholeSheetAndDisjointSelections()
+    {
+        var source = DialogSourceTestSupport.ReadHostSources("MainWindow.ViewCommands.cs");
+        var selection = ExtractMethodSource(source, "private void ZoomSelectionBtn_Click(");
+        var fit = ExtractMethodSource(source, "private int CalculateSelectionFitZoom(");
+
+        selection.Should().Contain("ZoomSelectionPlanner.ResolveFitRange(activeRange, SheetGrid.SelectedRanges)");
+        selection.Should().Contain("CalculateSelectionFitZoom(range)");
+        fit.Should().Contain("ZoomSelectionPlanner.CalculateFitWholePercent(");
+        fit.Should().Contain("SheetGrid.ActualWidth, SheetGrid.ActualHeight, sheet, range.Value");
     }
 
     [Fact]
