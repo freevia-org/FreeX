@@ -8181,6 +8181,8 @@ public static partial class DocxReader
                 "dot" => TabLeader.Dots,
                 "hyphen" => TabLeader.Dashes,
                 "underscore" => TabLeader.Underline,
+                "heavy" => TabLeader.Heavy,
+                "middleDot" => TabLeader.MiddleDot,
                 _ => TabLeader.None
             };
             stops.Add(new TabStop(DxaToPoints(tab.Attribute(W + "pos")?.Value), alignment, leader));
