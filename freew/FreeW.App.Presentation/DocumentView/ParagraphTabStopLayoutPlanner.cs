@@ -106,6 +106,8 @@ public static class ParagraphTabStopLayoutPlanner
         var safeDipPerPoint = Math.Max(0.01, dipPerPoint);
         foreach (var stop in ResolveEffectiveStops(tabStops))
         {
+            if (stop.Alignment == TabStopAlignment.Bar)
+                continue;
             var stopDip = stop.PositionPt * safeDipPerPoint;
             if (stopDip > penPositionDip + SameStopToleranceDip)
                 return new ParagraphTabStopResolution(stopDip, stop.Alignment, stop.Leader, IsExplicit: true);
@@ -115,6 +117,13 @@ public static class ParagraphTabStopLayoutPlanner
         var next = (Math.Floor(penPositionDip / interval) + 1) * interval;
         return new ParagraphTabStopResolution(next, TabStopAlignment.Left, TabLeader.None, IsExplicit: false);
     }
+
+    // Bar stops paint a rule at the margin-relative position; they never advance a tab.
+    public static IReadOnlyList<double> BarPositionsDip(IEnumerable<TabStop> tabStops, double dipPerPoint) =>
+        !tabStops.Any(stop => stop.Alignment == TabStopAlignment.Bar) ? [] : ResolveEffectiveStops(tabStops)
+            .Where(stop => stop.Alignment == TabStopAlignment.Bar)
+            .Select(stop => stop.PositionPt * Math.Max(0.01, dipPerPoint))
+            .ToArray();
 
     private static IReadOnlyList<TabStop> ResolveEffectiveStops(IEnumerable<TabStop> tabStops)
     {

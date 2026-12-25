@@ -124,6 +124,7 @@ public sealed partial class DocumentView : Control
     // AV-TAB: leader spans emitted during body tab layout; drawn in Render before glyph text.
     // Each entry: (X1=tab start, X2=segment start, Y=page-space top, LineHeight, Leader kind, RunFmt for color/size).
     private readonly List<(double X1, double X2, double Y, double LineHeight, TabLeader Leader, RunFormatting Fmt)> _tabLeaderSpans = new();
+    private readonly List<(double X, double Y, double LineHeight)> _tabBarSpans = new();
     // Display-only automatic hyphens. BreakOffset remains a model-relative caret boundary; the
     // visible hyphen itself is deliberately absent from _placed and therefore cannot enter the model.
     private readonly List<AutomaticHyphenGlyph> _automaticHyphenGlyphs = new();
@@ -5248,6 +5249,16 @@ public sealed partial class DocumentView : Control
             }
         }
 
+        foreach (var (x, y, lineHeight) in _tabBarSpans)
+        {
+            var page = RenderedPageIndexForPoint(x, y);
+            if (page < 0) continue;
+            EnsurePage(page);
+            var top = pageHeightPt - (y - _surfacePlan.PageTopDip(page)) / PxPerPoint;
+            pagesOps[page].Add(new Free.Shared.Pdf.PdfLine(
+                PdfPageX(x), top, PdfPageX(x), top - lineHeight / PxPerPoint, ParseColor("#000000"), 0.75));
+        }
+
         foreach (var (x1, x2, y, lineHeight, leader, format) in _tabLeaderSpans)
         {
             if (leader == TabLeader.None || x2 <= x1 || IsTextHiddenInCurrentView(format))
@@ -7873,6 +7884,7 @@ public sealed partial class DocumentView : Control
         _bodyPageFieldValues.Clear();
         _bodyPageCount = 0;
         _tabLeaderSpans.Clear(); // AV-TAB
+        _tabBarSpans.Clear();
         _automaticHyphenGlyphs.Clear();
 
         _surfacePlan = DocumentViewLayoutPlanner.BuildSurfacePlan(
@@ -8498,6 +8510,12 @@ public sealed partial class DocumentView : Control
             _markers[i] = (point.X, point.Y, item.Text, item.Fmt);
         }
         MoveNestedCaretStops(Move);
+        for (var i = 0; i < _tabBarSpans.Count; i++)
+        {
+            var item = _tabBarSpans[i];
+            var point = Move(item.X, item.Y);
+            _tabBarSpans[i] = (point.X, point.Y, item.LineHeight);
+        }
 
         for (var i = 0; i < _tabLeaderSpans.Count; i++)
         {
@@ -8715,6 +8733,11 @@ public sealed partial class DocumentView : Control
             _markers[i] = (marker.X, marker.Y + offsetFor(marker.X, marker.Y), marker.Text, marker.Fmt);
         }
         MoveNestedCaretStops((x, y) => new Point(x, y + offsetFor(x, y)));
+        for (var i = 0; i < _tabBarSpans.Count; i++)
+        {
+            var span = _tabBarSpans[i];
+            _tabBarSpans[i] = (span.X, span.Y + offsetFor(span.X, span.Y), span.LineHeight);
+        }
 
         for (var i = 0; i < _tabLeaderSpans.Count; i++)
         {
@@ -9547,6 +9570,7 @@ public sealed partial class DocumentView : Control
         _cellHits.Clear();
         _shapeTextCaretStops.Clear();
         _tabLeaderSpans.Clear();
+        _tabBarSpans.Clear();
         _automaticHyphenGlyphs.Clear();
         _layoutContentY = 0;
     }
@@ -9712,6 +9736,7 @@ public sealed partial class DocumentView : Control
                 sectionPage, pi, _doc.Page.MirrorMargins || sectionPage.MirrorMargins);
             var hfWidth = Math.Max(1, PageLayout.PageSizeDip(sectionPage).Width - sectionLeft - sectionRight);
             var firstStoryItem = _headerFooterItems.Count;
+            var firstStoryBar = _tabBarSpans.Count;
 
             // AV-HFEDIT: emit an empty (but editable) band when the H/F caret is active in this slot even if
             // the slot has no visible content yet — so a freshly-clicked/empty header still renders + edits.
@@ -9741,6 +9766,7 @@ public sealed partial class DocumentView : Control
                 // leaves the body, header, and page-paginator geometry untouched.
                 var pageBottom = pageTop + LayoutPaperSizeAt(pi).Height;
                 var footerStartIndex = _headerFooterItems.Count;
+                var footerStartBar = _tabBarSpans.Count;
                 var footerBottomEdge = pageBottom - footerDistDip;
                 var footerEndY = EmitHfParagraphs(footer!, footerBottomEdge, hfWidth, pageNumberText, _pageCount,
                     pi => MakeHfTarget(sectionHf, footerSlot, pi),
@@ -9754,11 +9780,21 @@ public sealed partial class DocumentView : Control
                 var footerShift = -(footerStoryHeight + FooterStoryLeadingDip);
                 for (var itemIndex = footerStartIndex; itemIndex < _headerFooterItems.Count; itemIndex++)
                     _headerFooterItems[itemIndex].Y += footerShift;
+                for (var index = footerStartBar; index < _tabBarSpans.Count; index++)
+                {
+                    var bar = _tabBarSpans[index];
+                    _tabBarSpans[index] = (bar.X, bar.Y + footerShift, bar.LineHeight);
+                }
             }
 
             var sectionXOffset = _pageLeft + sectionLeft - _contentLeft;
             for (var itemIndex = firstStoryItem; itemIndex < _headerFooterItems.Count; itemIndex++)
                 _headerFooterItems[itemIndex].X += sectionXOffset;
+            for (var index = firstStoryBar; index < _tabBarSpans.Count; index++)
+            {
+                var bar = _tabBarSpans[index];
+                _tabBarSpans[index] = (bar.X + sectionXOffset, bar.Y, bar.LineHeight);
+            }
         }
     }
 
@@ -10044,9 +10080,12 @@ public sealed partial class DocumentView : Control
                     }
                 }
 
+                foreach (var position in ParagraphTabStopLayoutPlanner.BarPositionsDip(pf.TabStops, PxPerPoint))
+                    _tabBarSpans.Add((_contentLeft + position, y, lineH));
+
                 // Resolve explicit tab stops from the paragraph; sort by position.
                 var explicitStops = pf.TabStops
-                    .Where(stop => !stop.IsClear)
+                    .Where(stop => !stop.IsClear && stop.Alignment != TabStopAlignment.Bar)
                     .OrderBy(t => t.PositionPt)
                     .Select(t => (PosPx: t.PositionPt * PxPerPoint, t.Alignment))
                     .ToList();
@@ -10572,6 +10611,13 @@ public sealed partial class DocumentView : Control
             var firstLeader = _tabLeaderSpans.Count;
             var lineStart = penX;
             var alignment = pf.Rtl && !pf.AlignmentIsSet ? TextAlignment.Right : pf.Alignment;
+            void AddBarStops()
+            {
+                if (!emitItems) return;
+                foreach (var position in ParagraphTabStopLayoutPlanner.BarPositionsDip(pf.TabStops, PxPerPoint))
+                    _tabBarSpans.Add((x + xOffset + position, lineY, lineH));
+            }
+            AddBarStops();
 
             void AlignLine(bool isLast)
             {
@@ -10606,6 +10652,7 @@ public sealed partial class DocumentView : Control
                 AlignLine(isLast: false);
                 lineY += lineH;
                 lineY = PlaceLine(lineY, lineH);
+                AddBarStops();
                 penX = textLeft;
                 lineStart = textLeft;
                 lineVisibleRight = textLeft;
@@ -13235,6 +13282,8 @@ public sealed partial class DocumentView : Control
         // So the tab-stop coordinate origin is colLeft + wrapLeftDelta, NOT contentOriginX.
         // effectiveLeftInset = leftInset + wrapLeftDelta  →  tabOriginX = contentOriginX - leftInset.
         var tabOriginX = contentOriginX - leftInset;
+        foreach (var position in ParagraphTabStopLayoutPlanner.BarPositionsDip(pf.TabStops, PxPerPoint))
+            _tabBarSpans.Add((colLeft + position, pageSpaceY, lineHeight));
         var alignOffset    = AlignmentOffset(alignment, effectiveWidth, lineWidth, isLast);
 
         // For lines without tabs, keep the existing simple path (no extra overhead).
@@ -15890,6 +15939,8 @@ public sealed partial class DocumentView : Control
         context.DrawLine(RulerMarkerPen, new Point(x, top), new Point(x, bottom));
         switch (alignment)
         {
+            case TabStopAlignment.Bar:
+                break;
             case TabStopAlignment.Center:
                 context.DrawLine(RulerMarkerPen, new Point(x - 3, bottom), new Point(x + 3, bottom));
                 break;
@@ -16418,6 +16469,9 @@ public sealed partial class DocumentView : Control
         // top-level cell that holds it until the caret moves or the document is edited.
         if (FindNestedCueRect() is { } nestedFindCue)
             context.FillRectangle(CellBlockSelectionBrush, nestedFindCue);
+
+        foreach (var (x, y, lineHeight) in _tabBarSpans)
+            context.DrawLine(new Pen(Brushes.Black, 1), new Point(x, y), new Point(x, y + lineHeight));
 
         // AV-TAB: draw tab leader spans (dots/dashes/underline) before the glyph text.
         foreach (var (x1, x2, spanY, lineH, leader, spanFmt) in _tabLeaderSpans)
@@ -22456,6 +22510,7 @@ public sealed partial class DocumentView : Control
                 TabStopAlignment.Left => TabStopAlignment.Center,
                 TabStopAlignment.Center => TabStopAlignment.Right,
                 TabStopAlignment.Right => TabStopAlignment.Decimal,
+                TabStopAlignment.Decimal => TabStopAlignment.Bar,
                 _ => TabStopAlignment.Left
             };
             InvalidateVisual();

@@ -8174,6 +8174,7 @@ public static partial class DocxReader
                 "center" => TabStopAlignment.Center,
                 "right" or "end" => TabStopAlignment.Right,
                 "decimal" => TabStopAlignment.Decimal,
+                "bar" => TabStopAlignment.Bar,
                 _ => TabStopAlignment.Left
             };
             var leader = tab.Attribute(W + "leader")?.Value switch

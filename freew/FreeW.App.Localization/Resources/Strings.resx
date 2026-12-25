@@ -914,6 +914,7 @@
   <data name="Ruler_CenterTab_ToolTip" xml:space="preserve"><value>Center tab</value></data>
   <data name="Ruler_RightTab_ToolTip" xml:space="preserve"><value>Right tab</value></data>
   <data name="Ruler_DecimalTab_ToolTip" xml:space="preserve"><value>Decimal tab</value></data>
+  <data name="Ruler_BarTab_ToolTip" xml:space="preserve"><value>Bar tab</value></data>
   <data name="Ruler_LeftTab_ToolTip" xml:space="preserve"><value>Left tab</value></data>
   <data name="Pane_RevealFormatting_Heading" xml:space="preserve"><value>Reveal Formatting</value></data>
   <data name="HeaderFooter_Close_Label" xml:space="preserve"><value>Close Header and Footer</value></data>

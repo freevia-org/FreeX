@@ -4143,6 +4143,7 @@ public static partial class DocxWriter
                 TabStopAlignment.Center => "center",
                 TabStopAlignment.Right => "right",
                 TabStopAlignment.Decimal => "decimal",
+                TabStopAlignment.Bar => "bar",
                 _ => "left"
             }),
             new XAttribute(W + "pos", PointsToDxa(stop.PositionPt)));

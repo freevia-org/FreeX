@@ -43,6 +43,7 @@ internal sealed class DocumentRulerWorkspace : Grid
                 TabStopAlignment.Center => "C",
                 TabStopAlignment.Right => "R",
                 TabStopAlignment.Decimal => "D",
+                TabStopAlignment.Bar => "|",
                 _ => "L"
             };
             e.Handled = true;
@@ -229,6 +230,7 @@ internal sealed class DocumentViewportRuler : Control
             TabStopAlignment.Left => TabStopAlignment.Center,
             TabStopAlignment.Center => TabStopAlignment.Right,
             TabStopAlignment.Right => TabStopAlignment.Decimal,
+            TabStopAlignment.Decimal => TabStopAlignment.Bar,
             _ => TabStopAlignment.Left
         };
         InvalidateVisual();
