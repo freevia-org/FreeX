@@ -103,7 +103,7 @@ public sealed class SetModel3dRotationCommand : IPresentationCommand
         try
         {
             using var reader = XmlReader.Create(new StringReader(xml),
-                new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit });
+                Free.Shared.Opc.SecureXmlReaderSettings.Create());
             document = XDocument.Load(reader, LoadOptions.PreserveWhitespace);
             var models = document.Descendants(ModelNs + "model3d").ToList();
             if (models.Count != 1)
