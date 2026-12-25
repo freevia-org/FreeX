@@ -645,9 +645,9 @@ public static class OmmlParser
         // m:chr is the operator character. Per ECMA-376 §22.1.2.75 (CT_Nary),
         // when m:chr is absent the default n-ary operator is the integral sign ∫ (U+222B).
         var chrEl = naryPr?.Element(M + "chr");
-        string opChar = chrEl?.Attribute(M + "val")?.Value
-                     ?? chrEl?.Value
-                     ?? "∫"; // ∫ (integral) — CT_Nary default m:chr
+        string opChar = chrEl is null
+            ? "\u222B"
+            : chrEl.Attribute(M + "val")?.Value ?? chrEl.Value;
 
         // m:limLoc: "undOvr" = limits above/below; "subSup" = as scripts.
         // Per ECMA-376 §22.1.2.66 (CT_LimLoc), the default (element absent) is "subSup".

@@ -6288,6 +6288,27 @@ public sealed class SmartArtLayoutTests
     }
 
     [Fact]
+    public void NameAndTitleOrgChart_FormatsEditableNameAndTitleRoles()
+    {
+        var data = MakeData(SmartArtFamily.Hierarchy, "Alex\nDirector");
+        data.LayoutUniqueId = "urn:microsoft.com/office/officeart/2005/8/layout/nameAndTitleOrgChart";
+        data.Nodes[0].Children.Add(new SmartArtNode { Text = "Sam\nLead", Level = 1 });
+        var shapes = SmartArtLayoutEngine.Layout(data, FrameX, FrameY, FrameCx, FrameCy, DefaultTheme());
+        shapes.Should().NotBeNull();
+        var boxes = shapes!.Where(s => s.TextBody?.Paragraphs.Count == 2).ToList();
+        boxes.Should().HaveCount(2);
+        foreach (var box in boxes)
+        {
+            var name = box.TextBody!.Paragraphs[0].Runs[0];
+            var title = box.TextBody.Paragraphs[1].Runs[0];
+            name.Bold.Should().BeTrue();
+            title.Bold.Should().BeFalse();
+            title.FontSizePt.Should().BeLessThan(name.FontSizePt!.Value);
+        }
+        shapes.Should().Contain(s => s.AutoShapeKind == DrawingShapeKind.Line);
+    }
+
+    [Fact]
     public void VerticalArrowList_UsesTheSharedFourSlotDownArrowPlan()
     {
         var data = MakeData(SmartArtFamily.List, "Collect", "Shape", "Review", "Share");

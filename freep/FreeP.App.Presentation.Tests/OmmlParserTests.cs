@@ -198,6 +198,15 @@ public sealed class OmmlParserTests
         Assert.Equal("∫", nary.OperatorChar); // ∫
     }
 
+    [Theory]
+    [InlineData("<m:chr/>")]
+    [InlineData("<m:chr m:val=\"\"/>")]
+    public void Nary_WithEmptyChr_HasNoOperator(string chr)
+    {
+        var node = Parse("<m:nary><m:naryPr>" + chr + "</m:naryPr><m:e><m:r><m:t>x</m:t></m:r></m:e></m:nary>");
+        Assert.Equal(string.Empty, Assert.IsType<MathNode.Nary>(node).OperatorChar);
+    }
+
     [Fact]
     public void Nary_WithExplicitChr_UsesThatChar()
     {
