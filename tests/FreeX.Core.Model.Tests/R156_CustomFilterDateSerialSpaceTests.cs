@@ -31,7 +31,7 @@ public sealed class R156_CustomFilterDateSerialSpaceTests
     {
         var date = new DateOnly(year, month, day);
 
-        var built = FilterCriterionAutoFilterModelBuilder.Build(new DateAfterFilterCriterion(date));
+        var built = FilterCriterionAutoFilterModelBuilder.Build(new DateOnOrAfterFilterCriterion(date));
         built.Should().NotBeNull("an After criterion has a customFilter equivalent");
 
         var persisted = double.Parse(
