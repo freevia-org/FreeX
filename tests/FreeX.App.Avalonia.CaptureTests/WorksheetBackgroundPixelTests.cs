@@ -202,9 +202,11 @@ public sealed class WorksheetBackgroundPixelTests
         }, CancellationToken.None);
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public Task BackgroundTilePhaseFollowsScrolledRowsAndColumns(bool scrollRows) =>
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public Task BackgroundTilePhaseFollowsScrolledRowsAndColumns(bool scrollRows, bool rightToLeft) =>
         AvaloniaParityCaptureSession.Session.Dispatch(() =>
         {
             using var source = new SKBitmap(18, 18);
@@ -223,6 +225,7 @@ public sealed class WorksheetBackgroundPixelTests
             try
             {
                 var sheet = window.Session.ActiveSheet;
+                sheet.IsRightToLeft = rightToLeft;
                 sheet.ShowHeadings = false;
                 sheet.ShowGridlines = false;
                 sheet.BackgroundImage = new WorksheetBackgroundImage(encoded.ToArray(), "image/png");
