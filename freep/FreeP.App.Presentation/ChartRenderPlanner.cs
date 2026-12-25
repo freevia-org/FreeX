@@ -2727,7 +2727,10 @@ public static partial class ChartRenderPlanner
                     geometryKind is ChartSceneGeometryKind.Scatter or ChartSceneGeometryKind.Bubble
                     ? pointIndex < series.XValues.Count ? series.XValues[pointIndex] ?? pointIndex + 1 : pointIndex + 1
                     : value.Value;
-                double delta = statistical ? statisticalError!.Value : bars.ValueType == ChartErrorValueType.Percentage
+                bool custom = bars.ValueType == ChartErrorValueType.Custom;
+                double? customPlus = custom && pointIndex < bars.PlusValues.Count ? bars.PlusValues[pointIndex] : null;
+                double? customMinus = custom && pointIndex < bars.MinusValues.Count ? bars.MinusValues[pointIndex] : null;
+                double delta = custom ? 1 : statistical ? statisticalError!.Value : bars.ValueType == ChartErrorValueType.Percentage
                     ? Math.Abs(magnitudeBase) * Math.Abs(bars.Value) / 100.0
                     : Math.Abs(bars.Value);
                 double pixels;
@@ -2761,6 +2764,13 @@ public static partial class ChartRenderPlanner
                 if (!double.IsFinite(pixels))
                     continue;
 
+                double? plusPixels = custom ? customPlus is { } p && double.IsFinite(p) ? pixels * Math.Abs(p) : null : pixels;
+                double? minusPixels = custom ? customMinus is { } m && double.IsFinite(m) ? pixels * Math.Abs(m) : null : pixels;
+                if (plusPixels is { } pp && !double.IsFinite(pp)) plusPixels = null;
+                if (minusPixels is { } mp && !double.IsFinite(mp)) minusPixels = null;
+                if ((bars.BarType == ChartErrorBarType.Plus || minusPixels is null) &&
+                    (bars.BarType == ChartErrorBarType.Minus || plusPixels is null))
+                    continue;
                 var point = center.Value;
                 ChartPlanPoint? minus = null;
                 ChartPlanPoint? plus = null;
@@ -2776,25 +2786,25 @@ public static partial class ChartRenderPlanner
                         continue;
 
                     var unit = new ChartPlanPoint(radial.X / length, radial.Y / length);
-                    if (bars.BarType != ChartErrorBarType.Plus)
+                    if (bars.BarType != ChartErrorBarType.Plus && minusPixels is { } minusDistance)
                         minus = new ChartPlanPoint(
-                            point.X + unit.X * pixels,
-                            point.Y + unit.Y * pixels);
-                    if (bars.BarType != ChartErrorBarType.Minus)
+                            point.X + unit.X * minusDistance,
+                            point.Y + unit.Y * minusDistance);
+                    if (bars.BarType != ChartErrorBarType.Minus && plusPixels is { } plusDistance)
                         plus = new ChartPlanPoint(
-                            point.X - unit.X * pixels,
-                            point.Y - unit.Y * pixels);
+                            point.X - unit.X * plusDistance,
+                            point.Y - unit.Y * plusDistance);
                 }
                 else
                 {
-                    if (bars.BarType != ChartErrorBarType.Plus)
+                    if (bars.BarType != ChartErrorBarType.Plus && minusPixels is { } minusDistance)
                         minus = bars.Direction == ChartErrorDirection.Y
-                            ? point with { Y = point.Y + pixels }
-                            : point with { X = point.X - pixels };
-                    if (bars.BarType != ChartErrorBarType.Minus)
+                            ? point with { Y = point.Y + minusDistance }
+                            : point with { X = point.X - minusDistance };
+                    if (bars.BarType != ChartErrorBarType.Minus && plusPixels is { } plusDistance)
                         plus = bars.Direction == ChartErrorDirection.Y
-                            ? point with { Y = point.Y - pixels }
-                            : point with { X = point.X + pixels };
+                            ? point with { Y = point.Y - plusDistance }
+                            : point with { X = point.X + plusDistance };
                 }
 
                 result.Add(new ChartErrorBarPrimitive(

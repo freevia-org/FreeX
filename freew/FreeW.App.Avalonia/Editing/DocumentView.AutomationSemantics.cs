@@ -286,19 +286,40 @@ public sealed partial class DocumentView
     /// <summary>
     /// AV-A11Y: ticks/unticks the check-box field a semantic node describes, through the same public
     /// interaction the mouse uses — so the control's lock and the document's protection still decide,
-    /// and the change is undoable. Table cells address their own paragraph; a header/footer field is not
-    /// reachable from the body semantic tree and is not offered.
+    /// and the change is undoable. Header/footer tables share their paragraphs with the flat story.
     /// </summary>
     internal bool AutomationToggleContentControl(DocumentAccessibilityNode node)
     {
         if (node.Kind != DocumentAccessibilityNodeKind.ContentControl
             || node.ContentControlKind != FreeW.Core.Model.ContentControlKind.CheckBox
-            || node.BlockIndex < 0
             || node.RunIndex < 0)
         {
             return false;
         }
 
+        if (node.StoryKind != DocumentAccessibilityStoryKind.Body)
+        {
+            if (AutomationHeaderFooterContext(node) is not { Paragraph: { } paragraph } story
+                || node.RunIndex >= paragraph.Runs.Count)
+                return false;
+            var source = paragraph.Runs[node.RunIndex];
+            if (!ContentControlInteractionPlanner.CanEditExistingContentControl(source, RestrictEditingPolicy)
+                || ContentControlInteractionPlanner.ToggleCheckBox(source) is not { } updated)
+                return false;
+            var flatIndex = story.Story.Paragraphs.IndexOf(paragraph);
+            if (flatIndex < 0)
+                return false;
+            var target = MakeHfTarget(story.Store, story.Slot, flatIndex);
+            _bus.Execute(new ReplaceHeaderFooterContentControlRunSpanCommand(
+                target.SectionIndex, target.UseFinalSectionStore,
+                HeaderFooterDialogPlanner.CommandSlotIndexFor(target.Slot), target.ParaIdx,
+                node.RunIndex, 1, [updated]));
+            InvalidateLayoutAndVisual();
+            return true;
+        }
+
+        if (node.BlockIndex < 0)
+            return false;
         if (node.TablePath is { Count: > 0 } path)
         {
             if (node.BlockIndex >= _doc.Blocks.Count || _doc.Blocks[node.BlockIndex] is not Table table)

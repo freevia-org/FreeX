@@ -67,7 +67,10 @@ public sealed class WordFadeWpfTests
     [StaFact]
     public void ParagraphTargetLetterFadeLeavesOtherParagraphsVisible() => VerifyWordClip(ranged: false, paragraphLetters: true);
 
-    private static void VerifyWordClip(bool ranged, bool backwards = false, bool letters = false, bool paragraph = false, bool absolute = false, bool paragraphLetters = false)
+    [StaFact]
+    public void MultiParagraphLetterFadeUsesSeparateGlyphClips() => VerifyWordClip(ranged: false, multiline: true);
+
+    private static void VerifyWordClip(bool ranged, bool backwards = false, bool letters = false, bool paragraph = false, bool absolute = false, bool paragraphLetters = false, bool multiline = false)
     {
         var deck = Presentation.CreateEmpty();
         var slide = deck.Slides[0];
@@ -79,6 +82,11 @@ public sealed class WordFadeWpfTests
         slide.Shapes.Add(shape);
         if (paragraph) shape.TextBody!.Paragraphs[1].Runs[0].Text = "words here";
         if (paragraphLetters) shape.TextBody!.Paragraphs[1].Runs[0].Text = "FIRST";
+        if (multiline)
+        {
+            shape.TextBody!.Paragraphs[0].Runs[0].Text = "FIRST";
+            shape.TextBody.Paragraphs[1].Runs[0].Text = "SECOND";
+        }
         if (letters)
         {
             shape.TextBody!.Paragraphs.RemoveAt(1);
@@ -90,6 +98,7 @@ public sealed class WordFadeWpfTests
         if (backwards) slide.Animations[0].PreservedIterationXml = slide.Animations[0].PreservedIterationXml!
             .Replace("type=\"wd\"", "type=\"wd\" backwards=\"1\"");
         if (letters) slide.Animations[0].PreservedIterationXml = slide.Animations[0].PreservedIterationXml!.Replace("wd", "lt");
+        if (multiline) slide.Animations[0].PreservedIterationXml = slide.Animations[0].PreservedIterationXml!.Replace("wd", "lt");
         if (paragraph) slide.Animations[0].ParagraphRangeStart = slide.Animations[0].ParagraphRangeEnd = 1;
         if (paragraphLetters)
         {
@@ -114,7 +123,7 @@ public sealed class WordFadeWpfTests
             var step = Assert.Single(SlideShowController.BuildSteps(slide));
             var ops = SlideShowAnimationStepRendererPlanner.BuildOperations(step, deck, targets.BuildAvailability());
             var words = ops.Where(op => op.TargetKind == SlideShowAnimationPlaybackTargetKind.WordFade).ToArray();
-            Assert.Equal(paragraphLetters ? 5 : paragraph ? 2 : letters ? 5 : ranged ? 2 : 3, words.Length);
+            Assert.Equal(multiline ? 11 : paragraphLetters ? 5 : paragraph ? 2 : letters ? 5 : ranged ? 2 : 3, words.Length);
             if (absolute) Assert.Equal(new[] { 0, 75, 150 }, words.Select(w => w.Playback.DelayMs));
             byte[] Frame()
             {
@@ -130,7 +139,7 @@ public sealed class WordFadeWpfTests
             targets.Resolve(words[0])!.Opacity = 1;
             var after = Frame();
             var first = measure.Measure(shape, paragraphLetters || paragraph || backwards ? 10u : ranged ? 6u : 0u,
-                paragraphLetters ? 10u : paragraph || backwards ? 14u : letters ? 0u : ranged ? 8u : 4u)!.Single();
+                paragraphLetters ? 10u : paragraph || backwards ? 14u : letters || multiline ? 0u : ranged ? 8u : 4u)!.Single();
             double sx = 960d / (deck.SlideSizeCxEmu / 9525d), sy = 540d / (deck.SlideSizeCyEmu / 9525d);
             int changed = 0, outside = 0;
             for (int y = 0; y < 540; y++)
