@@ -139,9 +139,6 @@ public sealed class AvaloniaChartRenderer
         // color fringes that differ by platform and dilute thin, colored labels.
         TextOptions.SetTextRenderingMode(canvas, TextRenderingMode.Antialias);
 
-        // Chart-area border (on top of background, under everything else).
-        AddChartAreaBorder(canvas, width, height);
-
         var isPie = layout.Series.Any(s => s.Kind == SeriesGeometryKind.PieSlices);
         // Surface charts draw their own walls/plot border (SurfacePrimitiveRole.Wall).
         if (!isPie && !SurfaceChartPlanner.IsSurface(layout.Type))
@@ -249,6 +246,8 @@ public sealed class AvaloniaChartRenderer
                 categoryAxis: ReferenceEquals(titleBelowTable, layout.CategoryAxis),
                 positionOverride: dataTable.Top + dataTable.Height + 2);
 
+        // The worksheet host draws the chart object outline after its contents.
+        AddChartAreaBorder(canvas, width, height);
         return canvas;
     }
 
@@ -308,21 +307,22 @@ public sealed class AvaloniaChartRenderer
         if (_chart.IsChartAreaLineSuppressed)
             return;
 
-        var borderColor = _chart.ResolveChartAreaBorderColor(_theme);
-        var thickness = _chart.ChartAreaBorderThickness ?? 0;
-        if (borderColor is null || thickness <= 0)
-            return;
+        var borderColor = _chart.ResolveChartAreaBorderColor(_theme) ?? new CellColor(166, 166, 166);
+        var thickness = _chart.ChartAreaBorderThickness is { } value && double.IsFinite(value) && value > 0
+            ? value
+            : 1;
+        thickness = Math.Min(thickness, Math.Min(Math.Max(1, width), Math.Max(1, height)));
 
         var rect = new AvaloniaRectangle
         {
-            Width = Math.Max(1, width),
-            Height = Math.Max(1, height),
+            Width = Math.Max(0, width - thickness),
+            Height = Math.Max(0, height - thickness),
             Fill = Brushes.Transparent,
-            Stroke = SolidBrush(borderColor.Value),
+            Stroke = SolidBrush(borderColor),
             StrokeThickness = thickness,
         };
-        Canvas.SetLeft(rect, 0);
-        Canvas.SetTop(rect, 0);
+        Canvas.SetLeft(rect, thickness / 2);
+        Canvas.SetTop(rect, thickness / 2);
         canvas.Children.Add(rect);
     }
 
