@@ -4019,8 +4019,8 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
 
     private void FontSizeEffect(Control element, SlideShowShapeAnimationPlaybackPlan plan)
     {
-        element.Opacity = 0;
-        DelayedAction(plan.DelayMs, () => element.Opacity = 1);
+        element.Opacity = plan.HideOriginalTextLayer ? 1 : 0;
+        DelayedAction(plan.DelayMs, () => element.Opacity = plan.HideOriginalTextLayer ? 0 : 1);
     }
 
     private readonly SlideShowColorOverlayCache _colorOverlays = new();

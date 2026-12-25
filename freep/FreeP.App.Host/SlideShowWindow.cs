@@ -4001,8 +4001,8 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
     {
         var opacity = new DoubleAnimation
         {
-            From = 0,
-            To = 1,
+            From = plan.HideOriginalTextLayer ? 1 : 0,
+            To = plan.HideOriginalTextLayer ? 0 : 1,
             BeginTime = TimeSpan.FromMilliseconds(Math.Max(0, plan.DelayMs)),
             Duration = TimeSpan.FromMilliseconds(1),
         };
