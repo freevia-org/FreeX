@@ -1130,7 +1130,7 @@ public sealed class SmartArtLayoutTests
     }
 
     [Fact]
-    public void TextCycle_ReturnsLiveCircularBoxesAndConnectors()
+    public void TextCycle_ReturnsEditableLabelsAndLinks()
     {
         var data = MakeData(SmartArtFamily.Cycle, "Plan", "Draft", "Review", "Publish");
         data.LayoutUniqueId = "urn:microsoft.com/office/officeart/2005/8/layout/textCycle";
@@ -1138,14 +1138,25 @@ public sealed class SmartArtLayoutTests
         var shapes = SmartArtLayoutEngine.Layout(data, FrameX, FrameY, FrameCx, FrameCy, DefaultTheme());
 
         shapes.Should().NotBeNull("textCycle is admitted as a bounded shared cycle-family layout");
-        shapes!.Where(s => s.AutoShapeKind == DrawingShapeKind.RoundedRectangle)
-            .Should().HaveCount(4, "one live box should be emitted per text-cycle node");
+        shapes!.Where(s => s.AutoShapeKind == DrawingShapeKind.Rectangle)
+            .Should().HaveCount(4, "one unboxed label should be emitted per text-cycle node");
         shapes.Where(s => s.AutoShapeKind == DrawingShapeKind.Line)
-            .Should().HaveCount(4, "textCycle should reuse the shared circular connector planner");
+            .Should().HaveCount(4, "links connect consecutive labels");
 
-        var boxes = shapes.Where(s => s.AutoShapeKind == DrawingShapeKind.RoundedRectangle).ToList();
+        var boxes = shapes.Where(s => s.AutoShapeKind == DrawingShapeKind.Rectangle).ToList();
+        boxes.Should().OnlyContain(s => s.Outline is ShapeOutline.None);
         boxes.Select(s => s.TextBody?.Paragraphs.FirstOrDefault()?.Runs.FirstOrDefault()?.Text)
             .Should().BeEquivalentTo(new[] { "Plan", "Draft", "Review", "Publish" });
+    }
+
+    [Theory]
+    [InlineData(2)]
+    [InlineData(7)]
+    public void TextCycle_UnsupportedCountReturnsFallback(int count)
+    {
+        var data = MakeData(SmartArtFamily.Cycle, Enumerable.Range(0, count).Select(i => i.ToString()).ToArray());
+        data.LayoutUniqueId = "urn:microsoft.com/office/officeart/2005/8/layout/textCycle";
+        SmartArtLayoutEngine.Layout(data, FrameX, FrameY, FrameCx, FrameCy, DefaultTheme()).Should().BeNull();
     }
 
     [Fact]
