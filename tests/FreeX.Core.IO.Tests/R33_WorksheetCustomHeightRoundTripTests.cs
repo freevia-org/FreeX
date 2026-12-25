@@ -69,6 +69,31 @@ public sealed class R33_WorksheetCustomHeightRoundTripTests
         return source;
     }
 
+    [Theory]
+    [InlineData("14.25", 19.0)]
+    [InlineData("14.5", 19.3333333333)]
+    [InlineData("15.1", 20.1333333333)]
+    public void FullSave_ExplicitFractionalDefaultHeight_PreservesAuthoredPoints(string points, double pixels)
+    {
+        using var source = CreateBaselinePackage();
+        SetSourceSheetFormatPr(source, points, "1");
+        var adapter = new XlsxFileAdapter();
+        var workbook = adapter.Load(source);
+        var sheet = workbook.GetSheetAt(0);
+        sheet.DefaultRowHeight.Should().BeApproximately(pixels, 0.00001);
+        sheet.SetCell(new CellAddress(sheet.Id, 2, 1), new TextValue("edited"));
+
+        using var saved = new MemoryStream();
+        adapter.Save(workbook, saved);
+        adapter.LastSaveDiagnostics.Path.Should().Be(XlsxSavePath.FullSave);
+        saved.Position = 0;
+        using var archive = new ZipArchive(saved, ZipArchiveMode.Read);
+        var format = LoadPackageXml(archive, "xl/worksheets/sheet1.xml").Root!.Element(WorksheetNs + "sheetFormatPr")!;
+        double.Parse(format.Attribute("defaultRowHeight")!.Value, System.Globalization.CultureInfo.InvariantCulture)
+            .Should().BeApproximately(double.Parse(points, System.Globalization.CultureInfo.InvariantCulture), 0.00001);
+        format.Attribute("customHeight")!.Value.Should().Be("1");
+    }
+
     [Fact]
     public void PatchSave_NewDefaultRowHeight_SetsCustomHeightAndDoesNotRevertToStaleBagValue()
     {
