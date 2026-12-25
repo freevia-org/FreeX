@@ -299,6 +299,43 @@ public sealed partial class DocumentView
             return false;
         }
 
+        if (node.TablePath is { Count: > 0 } path)
+        {
+            if (node.BlockIndex >= _doc.Blocks.Count || _doc.Blocks[node.BlockIndex] is not Table table)
+                return false;
+            foreach (var step in path)
+            {
+                if (step.RowIndex < 0 || step.RowIndex >= table.Rows.Count
+                    || step.CellIndex < 0 || step.CellIndex >= table.Rows[step.RowIndex].Cells.Count)
+                    return false;
+                var cell = table.Rows[step.RowIndex].Cells[step.CellIndex];
+                if (step.TableIndex < 0 || step.TableIndex >= cell.NestedTables.Count)
+                    return false;
+                table = cell.NestedTables[step.TableIndex];
+            }
+            if (TableGridProjection.At(table, node.RowIndex, node.ColumnIndex) is not { } projected
+                || node.ParagraphIndex < 0 || node.ParagraphIndex >= projected.Cell.Paragraphs.Count)
+                return false;
+            var paragraph = projected.Cell.Paragraphs[node.ParagraphIndex];
+            if (node.RunIndex >= paragraph.Runs.Count)
+                return false;
+            var run = paragraph.Runs[node.RunIndex];
+            if (!ContentControlInteractionPlanner.CanEditExistingContentControl(run, RestrictEditingPolicy)
+                || ContentControlInteractionPlanner.ToggleCheckBox(run) is not { } updated)
+                return false;
+
+            var address = new TableParagraphAddress(node.RowIndex, projected.CellIndex, node.ParagraphIndex);
+            for (var index = path.Count - 1; index >= 0; index--)
+            {
+                var step = path[index];
+                address = new TableParagraphAddress(step.RowIndex, step.CellIndex, -1, step.TableIndex, address);
+            }
+            _bus.Execute(new ReplaceNestedContentControlRunSpanCommand(
+                node.BlockIndex, address, node.RunIndex, 1, [updated]));
+            InvalidateLayoutAndVisual();
+            return true;
+        }
+
         return node.RowIndex >= 0 && node.ColumnIndex >= 0 && node.ParagraphIndex >= 0
             ? ApplyContentControlInteraction(
                 new ContentControlTarget(

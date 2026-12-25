@@ -137,6 +137,38 @@ public sealed class DocumentViewContentControlAccessibilityTests
             CancellationToken.None);
 
     [Fact]
+    public async Task Toggling_a_nested_check_box_targets_the_nested_field_and_can_be_undone() =>
+        await Session.Dispatch(
+            () =>
+            {
+                var outer = Table.Create(1, 1);
+                var middle = Table.Create(1, 1);
+                var inner = Table.Create(1, 1);
+                var decoy = Run.CheckBoxControl(@checked: false, alias: "Outer");
+                var field = Run.CheckBoxControl(@checked: false, alias: "Inner");
+                outer.Rows[0].Cells[0].Paragraphs[0].Runs.Add(decoy);
+                inner.Rows[0].Cells[0].Paragraphs[0].Runs.Add(field);
+                middle.Rows[0].Cells[0].NestedTables.Add(inner);
+                outer.Rows[0].Cells[0].NestedTables.Add(middle);
+                var document = TextDocument.CreateEmpty();
+                document.Blocks.Clear();
+                document.Blocks.Add(outer);
+                var view = new DocumentView();
+                view.LoadDocument(document);
+                var root = view.CreateAutomationPeerForTests();
+                var peer = Descendants(root).Single(p => p.GetName() == "Inner, check box");
+                peer.GetProvider<IToggleProvider>()!.Toggle();
+                outer.Rows[0].Cells[0].Paragraphs[0].Runs.Single(r => r.Control is not null).Control!.Checked
+                    .Should().BeFalse();
+                inner.Rows[0].Cells[0].Paragraphs[0].Runs.Single(r => r.Control is not null).Control!.Checked
+                    .Should().BeTrue();
+                view.Undo();
+                inner.Rows[0].Cells[0].Paragraphs[0].Runs.Single(r => r.Control is not null).Control!.Checked
+                    .Should().BeFalse();
+            },
+            CancellationToken.None);
+
+    [Fact]
     public async Task A_text_field_offers_no_toggle_pattern_and_a_locked_check_box_refuses() =>
         await Session.Dispatch(
             () =>
