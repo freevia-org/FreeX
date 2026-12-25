@@ -88,6 +88,9 @@ public static partial class BuiltInFunctions
         if (dn >= int.MaxValue) return ErrorValue.Num; // measured: COMBINA(1E+10,1) is #NUM!
         if (dn == 0 && dk > 0) return ErrorValue.Num;
         if (dk == 0) return new NumberValue(1);
+        // Excel requires the equivalent COMBIN(n + k - 1, k) population
+        // to be below Int32.MaxValue, even when the result would be small.
+        if (dn + dk - 1 >= int.MaxValue) return ErrorValue.Num;
         if (dk == 1) return new NumberValue(dn);
         if (dn > int.MaxValue || dk > int.MaxValue) return ErrorValue.Num;
         int n = (int)dn;
