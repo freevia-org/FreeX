@@ -116,6 +116,50 @@ public sealed class MixedTextFadeTests
         Assert.Null(SlideShowMixedTextFadePlanner.Plan(shape, [character], [paragraph], order));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void OuterEntranceThenInnerExitUsesNestedTargets(bool characterIsOuter)
+    {
+        var (deck, shape, paragraph, character) = Create();
+        character.Trigger = AnimationTrigger.OnClick;
+        character.CharacterRangeStart = characterIsOuter ? 0u : 1u;
+        character.CharacterRangeEnd = characterIsOuter ? 8u : 3u;
+        paragraph.Kind = characterIsOuter ? AnimationKind.Exit : AnimationKind.Entrance;
+        character.Kind = characterIsOuter ? AnimationKind.Entrance : AnimationKind.Exit;
+        var slide = deck.Slides[0];
+        if (characterIsOuter) { slide.Animations.Remove(character); slide.Animations.Insert(0, character); }
+        var order = slide.Animations.ToArray();
+        Assert.NotNull(SlideShowMixedTextFadePlanner.Plan(shape, [character], [paragraph], order));
+        var targets = new SlideShowAnimationTargetRegistry<object>();
+        var children = new List<(object Parent, object Child)>();
+        var group = new object();
+        double? groupOpacity = null;
+        SlideShowAnimationOverlayMaterializer.Materialize<object, object>(
+            SlideShowAnimationOverlayPlanner.Build(deck, slide), _ => new object(), (_, _) => new object(), _ => { },
+            targets, new HashSet<uint>(), (id, opacity) => { groupOpacity = opacity; return group; },
+            (parent, child) => children.Add((parent, child)),
+            measureCharacters: (_, start, end) => [new LayoutRect(start * 10, 0, (end - start + 1) * 10, 20)]);
+        var ops = SlideShowController.BuildSteps(slide).SelectMany(step =>
+            SlideShowAnimationStepRendererPlanner.BuildOperations(step, deck, targets.BuildAvailability())).ToArray();
+        Assert.Equal(order, ops.Select(o => o.Playback.Animation));
+        Assert.Same(group, targets.Resolve(ops[0]));
+        Assert.Equal(0, groupOpacity);
+        Assert.Contains(children, c => ReferenceEquals(c.Parent, group) && ReferenceEquals(c.Child, targets.Resolve(ops[1])));
+    }
+
+    [Fact]
+    public void OuterExitThenInnerEntranceRemainsFallback()
+    {
+        var (deck, shape, paragraph, character) = Create();
+        paragraph.Kind = AnimationKind.Exit;
+        character.Kind = AnimationKind.Entrance;
+        character.Trigger = AnimationTrigger.OnClick;
+        character.CharacterRangeStart = 1;
+        character.CharacterRangeEnd = 3;
+        Assert.Null(SlideShowMixedTextFadePlanner.Plan(shape, [character], [paragraph], deck.Slides[0].Animations.ToArray()));
+    }
+
     [Fact]
     public void DisjointTargetsKeepIdentityVisibilityAndPlaybackOrder()
     {

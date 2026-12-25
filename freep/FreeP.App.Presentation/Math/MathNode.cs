@@ -332,7 +332,7 @@ public abstract class MathNode
         /// <summary>
         /// The separator glyph drawn between consecutive <see cref="Elements"/> when
         /// there are two or more (per ECMA-376 §22.1.2.20 CT_DPr m:sepChr).
-        /// Default (element absent) is ",". An explicit empty value means no
+        /// Default (element absent) is U+2502. An explicit empty value means no
         /// separator glyph is drawn. Irrelevant when there is a single element.
         /// </summary>
         public string SepChar { get; }
@@ -356,7 +356,7 @@ public abstract class MathNode
             string begChar,
             string endChar,
             IReadOnlyList<MathNode> elements,
-            string sepChar = ",",
+            string sepChar = "\u2502",
             bool grow = true,
             DelimiterShape shape = DelimiterShape.Centered)
         {
