@@ -581,6 +581,15 @@ public static partial class PivotTableRefreshService
                     break;
                 }
             }
+            // A renamed source header keeps its position in the reconciled cache. The
+            // slicer's in-session index remains usable before the next selection command
+            // has had a chance to repair its captured name.
+            if (field is null && slicer.SourceFieldIndex is { } previousIndex &&
+                previousIndex >= 0 && previousIndex < cache.Fields.Count)
+            {
+                fieldIndex = previousIndex;
+                field = cache.Fields[previousIndex];
+            }
             if (field?.SharedItems is not { Count: > 0 } sharedItems)
                 continue;
 

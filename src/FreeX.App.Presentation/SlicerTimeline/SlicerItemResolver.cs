@@ -109,11 +109,34 @@ public static class SlicerItemResolver
         if (string.IsNullOrWhiteSpace(fieldName))
             return null;
 
+        if (sourcePivotTable is null && !string.IsNullOrWhiteSpace(slicer.SourcePivotTableName))
+        {
+            sourcePivotTable = workbook.Sheets
+                .SelectMany(sheet => sheet.PivotTables)
+                .FirstOrDefault(pivot => string.Equals(pivot.Name, slicer.SourcePivotTableName, StringComparison.OrdinalIgnoreCase));
+        }
+
         if (sourcePivotTable is not null)
         {
             var boundCache = workbook.PivotCaches.FirstOrDefault(cache => cache.CacheId == sourcePivotTable.CacheId);
             if (boundCache is not null)
-                return FindSharedItemsField(boundCache, fieldName);
+            {
+                var namedField = boundCache.Fields.FirstOrDefault(field =>
+                    string.Equals(field.Name, fieldName, StringComparison.OrdinalIgnoreCase));
+                if (namedField is not null)
+                    return namedField.SharedItems is { Count: > 0 } ? namedField : null;
+
+                // Header renames are reconciled on refresh before the next slicer click
+                // repairs SourceFieldName. Resolve the in-session position on this pivot's
+                // own cache so the tiles remain available in the meantime.
+                if (slicer.SourceFieldIndex is { } index && index >= 0 && index < boundCache.Fields.Count)
+                {
+                    var positionalField = boundCache.Fields[index];
+                    return positionalField.SharedItems is { Count: > 0 } ? positionalField : null;
+                }
+
+                return null;
+            }
         }
 
         foreach (var cache in workbook.PivotCaches)

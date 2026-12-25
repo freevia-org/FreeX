@@ -7,11 +7,7 @@ namespace FreeX.Core.IO.Tests;
 /// <summary>
 /// Regression coverage for two round-25 XlsxClosedXmlCellMapper findings:
 ///
-/// R25-cell-alignment-render-deep-2 — "Center Across Selection" (OOXML horizontal
-/// alignment "centerContinuous") was silently downgraded to General on import, flipping
-/// the cell's text from centered to flush-left. FreeX.Core.Model.HorizontalAlignment has
-/// no dedicated CenterContinuous member, so the fix maps it to the closest available
-/// approximation (plain Center) instead of discarding it to General.
+/// Center across selection must remain distinct from single-cell centering.
 ///
 /// R25-io-styles-deep-2 — a cell whose ONLY formatting is a gradient fill (no other
 /// distinguishing font/border/numFmt) round-tripped through ClosedXML as indistinguishable
@@ -28,7 +24,7 @@ public sealed class XlsxClosedXmlCellMapperStyleFidelityTests
     // ------------------------------------------------------------------
 
     [Fact]
-    public void MapStyle_CenterContinuous_MapsToCenter_NotGeneral()
+    public void MapStyle_CenterContinuous_MapsToCenterAcrossSelection()
     {
         using var workbook = new XLWorkbook();
         var cell = workbook.AddWorksheet("Sheet1").Cell("B10");
@@ -36,10 +32,7 @@ public sealed class XlsxClosedXmlCellMapperStyleFidelityTests
 
         var style = XlsxClosedXmlCellMapper.MapStyle(cell.Style, WorkbookTheme.Office);
 
-        // The historical bug: centerContinuous fell through the switch's default arm to
-        // General (left-aligned for text), silently re-laying out the sheet on every open.
-        style.HorizontalAlignment.Should().Be(HorizontalAlignment.Center);
-        style.HorizontalAlignment.Should().NotBe(HorizontalAlignment.General);
+        style.HorizontalAlignment.Should().Be(HorizontalAlignment.CenterAcrossSelection);
     }
 
     [Theory]
