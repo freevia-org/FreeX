@@ -32,6 +32,15 @@ public sealed partial class MainWindow
     private readonly TextBlock _chartFormatPaneTitle = new();
     private Guid _chartFormatPaneChartId;
     private ChartElementRef _chartFormatPaneElement;
+    private int _chartFormatPaneGeneration;
+    private readonly Dictionary<string, ChartFormatTextEditor> _chartFormatTextEditors = new();
+
+    private sealed class ChartFormatTextEditor(TextBox box, string originalValue)
+    {
+        public TextBox Box { get; } = box;
+        public string OriginalValue { get; } = originalValue;
+        public bool Committing { get; set; }
+    }
 
     private Control BuildChartFormatPaneChrome()
     {
@@ -88,6 +97,8 @@ public sealed partial class MainWindow
     private void CloseChartFormatPane()
     {
         _chartFormatPaneHost.IsVisible = false;
+        _chartFormatPaneGeneration++;
+        _chartFormatTextEditors.Clear();
         _chartFormatPaneBody.Children.Clear();
         _chartFormatPaneChartId = Guid.Empty;
     }
@@ -105,12 +116,24 @@ public sealed partial class MainWindow
             return;
         }
 
-        _chartFormatPaneElement = GetSelectedChartElement(chart) ?? ChartElementRef.ChartArea;
-        RebuildChartFormatPane(chart);
+        var element = GetSelectedChartElement(chart) ?? ChartElementRef.ChartArea;
+        var sameElement = element == _chartFormatPaneElement;
+        _chartFormatPaneElement = element;
+        RebuildChartFormatPane(chart, preserveDraft: sameElement);
     }
 
-    private void RebuildChartFormatPane(ChartModel chart)
+    private void RebuildChartFormatPane(ChartModel chart, bool preserveDraft = false)
     {
+        var focused = preserveDraft
+            ? _chartFormatTextEditors.FirstOrDefault(pair => pair.Value.Box.IsFocused && !pair.Value.Committing)
+            : default;
+        var draft = focused.Value?.Box.Text;
+        var selectionStart = focused.Value?.Box.SelectionStart ?? 0;
+        var selectionEnd = focused.Value?.Box.SelectionEnd ?? 0;
+        var originalValue = focused.Value?.OriginalValue;
+        // Detached editors must never commit when their removal causes LostFocus.
+        _chartFormatPaneGeneration++;
+        _chartFormatTextEditors.Clear();
         var model = ChartFormatPanePlanner.Build(chart, _chartFormatPaneElement, _selectedChartElementSeriesName);
         if (model.Element is { Kind: ChartElementKind.DataPoint, SeriesIndex: >= 0, PointIndex: >= 0 } formatPoint &&
             ChartQuickCommandPlanner.IsSeriesIndexInRange(chart, formatPoint.SeriesIndex) &&
@@ -124,6 +147,15 @@ public sealed partial class MainWindow
         _chartFormatPaneBody.Children.Clear();
         foreach (var row in model.Rows)
             _chartFormatPaneBody.Children.Add(CreateChartFormatPaneRow(chart, model, row));
+
+        if (focused.Key is { } key && _chartFormatTextEditors.TryGetValue(key, out var replacement) &&
+            replacement.OriginalValue == originalValue)
+        {
+            replacement.Box.Text = draft;
+            replacement.Box.Focus();
+            replacement.Box.SelectionStart = selectionStart;
+            replacement.Box.SelectionEnd = selectionEnd;
+        }
 
         if (model.Element is { Kind: ChartElementKind.DataPoint, PointIndex: >= 0 } point &&
             ChartQuickCommandPlanner.IsSeriesIndexInRange(chart, point.SeriesIndex) &&
@@ -220,13 +252,15 @@ public sealed partial class MainWindow
                 panel.Children.Add(new TextBlock { Text = label });
                 var box = new TextBox { Text = row.Value };
                 AutomationProperties.SetName(box, label);
-                var committed = false;
+                var generation = _chartFormatPaneGeneration;
+                var editor = new ChartFormatTextEditor(box, row.Value);
+                _chartFormatTextEditors[row.Id] = editor;
                 void Commit()
                 {
-                    if (committed || box.Text == row.Value)
+                    if (generation != _chartFormatPaneGeneration || editor.Committing || box.Text == row.Value)
                         return;
 
-                    committed = true;
+                    editor.Committing = true;
                     Apply(box.Text ?? string.Empty);
                 }
 
