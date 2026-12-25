@@ -351,6 +351,31 @@ public sealed class DocumentViewContentControlAccessibilityTests
             CancellationToken.None);
 
     [Fact]
+    public async Task Date_picker_automation_formats_valid_dates_and_undoes() =>
+        await Session.Dispatch(
+            () =>
+            {
+                var view = LoadFieldDocument(Run.DatePickerControl("2027-01-05", alias: "Due", dateFormat: "yyyy-MM-dd"));
+                view.SetProtection(ProtectionMode.FillingForms);
+                var value = FindContentControlPeer(view)!.GetProvider<IValueProvider>()!;
+                value.IsReadOnly.Should().BeFalse();
+                var invalid = () => value.SetValue("not a date");
+                invalid.Should().Throw<NotSupportedException>();
+                value.SetValue("2027-02-14");
+                LiveField(view).Text.Should().Be("2027-02-14");
+                view.Undo();
+                LiveField(view).Text.Should().Be("2027-01-05");
+
+                var locked = Run.DatePickerControl("2027-01-05", dateFormat: "yyyy-MM-dd");
+                locked.Control = locked.Control! with { LockMode = ContentControlLockMode.ContentLocked };
+                var lockedValue = FindContentControlPeer(LoadFieldDocument(locked))!.GetProvider<IValueProvider>()!;
+                lockedValue.IsReadOnly.Should().BeTrue();
+                var set = () => lockedValue.SetValue("2027-02-14");
+                set.Should().Throw<NotSupportedException>();
+            },
+            CancellationToken.None);
+
+    [Fact]
     public async Task Drop_down_automation_selects_only_list_entries_and_undoes() =>
         await Session.Dispatch(
             () =>
