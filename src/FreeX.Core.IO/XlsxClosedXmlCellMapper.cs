@@ -201,7 +201,10 @@ internal static class XlsxClosedXmlCellMapper
     {
         if (xlValue.IsBlank) return BlankValue.Instance;
         if (xlValue.IsNumber) return new NumberValue(xlValue.GetNumber());
-        if (xlValue.IsText) return new TextValue(DecodeUnresolvedXmlHexEscapes(xlValue.GetText()));
+        // ClosedXML has already decoded shared/inline strings. A literal such as
+        // "_xD83C__xDF89_" is user text here, even though it resembles an escaped emoji.
+        // Formula cached strings require separate decoding in MapFormulaValue.
+        if (xlValue.IsText) return new TextValue(xlValue.GetText());
         if (xlValue.IsBoolean) return new BoolValue(xlValue.GetBoolean());
         if (xlValue.IsDateTime)
         {

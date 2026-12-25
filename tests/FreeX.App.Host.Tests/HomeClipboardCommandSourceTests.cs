@@ -7,6 +7,18 @@ public sealed class HomeClipboardCommandSourceTests
 {
 
     [Fact]
+    public void KeepSourceColumnWidths_PreservesCopiedAreaGapsInSingleAndMultipleDestinationRoutes()
+    {
+        var source = DialogSourceTestSupport.ReadHostSources("MainWindow.ClipboardCommands.cs");
+        const string wiredCommand = "new PasteColumnWidthsCommand(sheetId, clip.SourceRange, sheetDestinationRange.Start.Col, sheetDestinationRange.ColCount, clip.SourceAreas)";
+        const string boundingBoxOnly = "new PasteColumnWidthsCommand(sheetId, clip.SourceRange, sheetDestinationRange.Start.Col, sheetDestinationRange.ColCount)";
+
+        Regex.Matches(source, Regex.Escape(wiredCommand)).Count.Should().Be(2);
+        source.Should().NotContain(boundingBoxOnly);
+    }
+
+
+    [Fact]
     public void CellPaste_RecordsTheCompletedSelection_AndOptionsUndoPreservesTheCopy()
     {
         var clipboard = DialogSourceTestSupport.ReadHostSources("MainWindow.ClipboardCommands.cs").ReplaceLineEndings("\n");
