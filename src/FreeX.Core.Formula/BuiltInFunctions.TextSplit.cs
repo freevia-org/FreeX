@@ -187,20 +187,10 @@ public static partial class BuiltInFunctions
 
         var comparison = matchMode == 1 ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
         var text = ToText(textValue);
-        var rowTexts = rowDelimiters.Count == 0
-            ? [text]
-            : SplitByAnyDelimiter(text, rowDelimiters, comparison, ignoreEmpty);
-
-        var splitRows = new List<List<string>>(rowTexts.Count);
+        var splitRows = SplitTextGrid(text, colDelimiters, rowDelimiters, comparison, ignoreEmpty);
         var maxCols = 0;
-        foreach (var rowText in rowTexts)
-        {
-            var cols = colDelimiters.Count == 0
-                ? [rowText]
-                : SplitByAnyDelimiter(rowText, colDelimiters, comparison, ignoreEmpty);
-            splitRows.Add(cols);
+        foreach (var cols in splitRows)
             maxCols = Math.Max(maxCols, cols.Count);
-        }
 
         if (splitRows.Count == 0 || maxCols == 0)
             return ErrorValue.Calc;
@@ -213,27 +203,44 @@ public static partial class BuiltInFunctions
         return new RangeValue(cells);
     }
 
-    private static List<string> SplitByAnyDelimiter(
+    private static List<List<string>> SplitTextGrid(
         string text,
-        IReadOnlyList<string> delimiters,
+        IReadOnlyList<string> columnDelimiters,
+        IReadOnlyList<string> rowDelimiters,
         StringComparison comparison,
         bool ignoreEmpty)
     {
-        var result = new List<string>();
+        var rows = new List<List<string>>();
+        var columns = new List<string>();
         var pos = 0;
+        var rowStart = 0;
         while (pos <= text.Length)
         {
-            var match = FindNextDelimiter(text, delimiters, comparison, pos);
+            var column = FindNextDelimiter(text, columnDelimiters, comparison, pos);
+            var row = FindNextDelimiter(text, rowDelimiters, comparison, pos);
+            // Excel gives column delimiters priority at the same position, even when
+            // the row delimiter is longer (for example, column "|" and row "||").
+            var isColumn = column is not null && (row is null || column.Value.Index <= row.Value.Index);
+            var match = isColumn ? column : row;
             var end = match?.Index ?? text.Length;
             var token = text[pos..end];
             if (!ignoreEmpty || token.Length > 0)
-                result.Add(token);
+                columns.Add(token);
 
-            if (match is null) break;
+            if (!isColumn)
+            {
+                if (!ignoreEmpty || end > rowStart)
+                    rows.Add(columns);
+                columns = [];
+            }
+            if (match is null)
+                break;
             pos = match.Value.Index + match.Value.Length;
+            if (!isColumn)
+                rowStart = pos;
         }
 
-        return result;
+        return rows;
     }
 
     private static List<TextDelimiterMatch> FindAllDelimiterMatches(
