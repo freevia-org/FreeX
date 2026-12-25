@@ -511,7 +511,7 @@ internal static class XlsxClosedXmlCellMapper
         font.FontColor = XLColor.FromArgb(255, style.FontColor.R, style.FontColor.G, style.FontColor.B);
     }
 
-    private static XLFontUnderlineValues MapUnderline(CellStyle style) =>
+    internal static XLFontUnderlineValues MapUnderline(CellStyle style) =>
         style.DoubleUnderline
             ? style.AccountingUnderline ? XLFontUnderlineValues.DoubleAccounting : XLFontUnderlineValues.Double
             : style.Underline || style.AccountingUnderline
