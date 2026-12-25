@@ -4872,6 +4872,23 @@ public sealed class ChartRenderPlannerTests
     }
 
     [Fact]
+    public void BuildRadarPrimitivePlan_ImplicitCategoriesIncludeTheLongestSeries()
+    {
+        var chart = new ChartShape { ChartType = ChartType.Radar, RadarStyle = RadarStyle.Marker };
+        chart.Series.Add(new ChartSeries { Values = { 1, 2 } });
+        chart.Series.Add(new ChartSeries { Values = { 1, 2, 3, 4, 5 } });
+
+        var plan = ChartRenderPlanner.BuildRadarPrimitivePlan(chart, new ChartPlanRect(0, 0, 400, 300));
+
+        plan.Spokes.Should().HaveCount(5);
+        plan.Rings[0].Points.Should().HaveCount(5);
+        plan.Series[0].Points.Should().HaveCount(5);
+        plan.Series[0].Points.Skip(2).Should().OnlyContain(point => point == null);
+        plan.Series[1].Points[4].Should().NotBeNull();
+        plan.Series[1].Markers.Select(marker => marker.PointIndex).Should().Equal(0, 1, 2, 3, 4);
+    }
+
+    [Fact]
     public void BuildRadarPrimitivePlan_PlansRingsSpokesLabelsAndSeries()
     {
         var series = new ChartSeries { Name = "Radar" };

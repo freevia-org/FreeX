@@ -7766,9 +7766,7 @@ public static partial class ChartRenderPlanner
 
         int categoryCount = Math.Max(3, chart.Categories.Count > 0
             ? chart.Categories.Count
-            : chart.Series[0].Values.Count > 0
-                ? chart.Series[0].Values.Count
-                : 3);
+            : chart.Series.Max(series => series.Values.Count));
 
         bool importedRadar = UsesImportedTextMetrics(chart);
         var center = new ChartPlanPoint(
