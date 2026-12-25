@@ -5,6 +5,7 @@ namespace FreeX.Core.IO;
 internal static class XlsxChartTitleText
 {
     private static readonly XNamespace DrawingNs = "http://schemas.openxmlformats.org/drawingml/2006/main";
+    private static readonly XNamespace ChartNs = "http://schemas.openxmlformats.org/drawingml/2006/chart";
 
     public static string? Read(XElement? title)
     {
@@ -16,7 +17,12 @@ internal static class XlsxChartTitleText
                 .Where(element => element.Name == DrawingNs + "t" || element.Name == DrawingNs + "br")
                 .Select(element => element.Name == DrawingNs + "br" ? "\n" : element.Value))).ToArray();
         var text = string.Join("\n", paragraphs);
-        return string.IsNullOrWhiteSpace(text) ? null : text;
+        if (!string.IsNullOrWhiteSpace(text))
+            return text;
+        return title.Element(ChartNs + "tx")?.Element(ChartNs + "strRef")?
+            .Element(ChartNs + "strCache")?.Elements(ChartNs + "pt")
+            .OrderBy(point => (int?)point.Attribute("idx") ?? 0)
+            .Select(point => point.Element(ChartNs + "v")?.Value).FirstOrDefault();
     }
 
     public static XElement Paragraph(string text, XNamespace drawingNs, Func<XElement?>? runProperties = null)

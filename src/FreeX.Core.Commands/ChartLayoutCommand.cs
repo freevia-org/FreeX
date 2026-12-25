@@ -287,6 +287,8 @@ public sealed record ChartLayoutOptions(
     public ChartManualLayoutModel? SecondaryAxisTitleLayout { get; init; }
     internal string? SecondaryAxisTitleVerbatimXml { get; init; }
     internal string? TitleFormula { get; init; }
+    internal string? XAxisTitleVerbatimXml { get; init; }
+    internal string? YAxisTitleVerbatimXml { get; init; }
     public double? SecondaryAxisTitleFontSize { get; init; }
     public double? SecondaryAxisLabelFontSize { get; init; }
     public double? SecondaryAxisLabelAngle { get; init; }
@@ -582,6 +584,8 @@ public sealed partial class SetChartLayoutCommand : IWorkbookCommand
             SecondaryAxisTitleLayout = chart.SecondaryAxisTitleLayout,
             SecondaryAxisTitleVerbatimXml = chart.SecondaryAxisTitleVerbatimXml,
             TitleFormula = chart.TitleFormula,
+            XAxisTitleVerbatimXml = chart.XAxisTitleVerbatimXml,
+            YAxisTitleVerbatimXml = chart.YAxisTitleVerbatimXml,
             SecondaryAxisTitleFontSize = chart.SecondaryAxisTitleFontSize,
             SecondaryAxisLabelFontSize = chart.SecondaryAxisLabelFontSize,
             SecondaryAxisLabelAngle = chart.SecondaryAxisLabelAngle,
