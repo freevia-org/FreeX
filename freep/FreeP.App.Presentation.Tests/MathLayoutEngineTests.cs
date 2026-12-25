@@ -1595,6 +1595,26 @@ public sealed class MathLayoutEngineTests
         spacedContainer.Metrics.Height.Should().BeGreaterThan(defaultContainer.Metrics.Height);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void OmmlArray_RowSpacingMultipleUsesHalfLines(bool matrix)
+    {
+        string Markup(int spacing)
+        {
+            string props = $"<m:rSpRule m:val=\"4\"/><m:rSp m:val=\"{spacing}\"/>";
+            string row = "<m:e><m:r><m:t>x</m:t></m:r></m:e>";
+            return matrix
+                ? "<m:m><m:mPr>" + props + "</m:mPr><m:mr>" + row + "</m:mr><m:mr>" + row + "</m:mr></m:m>"
+                : "<m:eqArr><m:eqArrPr>" + props + "</m:eqArrPr>" + row + row + "</m:eqArr>";
+        }
+
+        double Height(int spacing) => MathLayoutEngine.Layout(ParseOmml(Markup(spacing)), "Cambria Math", FontSizePt).Metrics.Height;
+        double lineHeight = MathLayoutEngine.Layout(Run("M"), "Cambria Math", FontSizePt).Metrics.Height;
+        (Height(2) - Height(0)).Should().BeApproximately(lineHeight, 0.01);
+        (Height(4) - Height(2)).Should().BeApproximately(lineHeight, 0.01);
+    }
+
     [Fact]
     public void OmmlMatrix_ExactColumnGapUsesTwips()
     {
