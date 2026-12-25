@@ -18,7 +18,8 @@ public sealed partial class DocumentView
             || LegacyFormFieldOptionsRequested is null)
             return false;
 
-        var field = LegacyHeaderFooterFieldAt(point) ?? LegacyFieldGlyphAt(point)?.SourceRun?.ComplexField;
+        var field = LegacyHeaderFooterFieldAt(point) ?? NestedLegacyFieldAt(point)?.Span.Run.ComplexField
+            ?? LegacyFieldGlyphAt(point)?.SourceRun?.ComplexField;
         if (field?.FormField is null)
             return false;
 
@@ -27,6 +28,50 @@ public sealed partial class DocumentView
     }
 
     private readonly record struct LegacyFieldSpan(Run Run, int Start, int End);
+
+    private (NestedCaretStop Stop, LegacyFieldSpan Span)? NestedLegacyFieldAt(Point point)
+    {
+        var stop = _nestedCaretStops.Where(s => s.Cell.Contains(point)
+                && point.Y >= s.Caret.Y && point.Y < s.Caret.Bottom)
+            .OrderBy(s => Math.Abs(s.Caret.X - point.X)).FirstOrDefault();
+        if (stop is null)
+            return null;
+
+        foreach (var span in LegacyFieldSpans(stop.Paragraph, stop.Block, 0, 0, 0))
+        {
+            var lineStops = _nestedCaretStops.Where(s => s.Block == stop.Block && s.Address == stop.Address
+                && Math.Abs(s.Caret.Y - stop.Caret.Y) < 0.5 && s.Offset >= span.Start && s.Offset <= span.End)
+                .OrderBy(s => s.Offset).ToList();
+            for (var i = 1; i < lineStops.Count; i++)
+            {
+                var a = lineStops[i - 1].Caret.X;
+                var b = lineStops[i].Caret.X;
+                if (point.X >= Math.Min(a, b) && point.X < Math.Max(a, b))
+                    return (stop, span);
+            }
+        }
+        return null;
+    }
+
+    private bool ActivateNestedLegacyField(Point point)
+    {
+        if (NestedLegacyFieldAt(point) is not { } hit
+            || hit.Span.Run.ComplexField?.FormField is not { } field
+            || !LegacyFormFieldInteractionPlanner.CanFill(field, RestrictEditingPolicy)
+            || field.Kind == LegacyFormFieldKind.Text && !LegacyFormField.IsBlankText(hit.Span.Run.Text))
+            return false;
+
+        MoveNestedTo(hit.Stop with { Offset = hit.Span.End }, false);
+        _nestedAnchor = hit.Span.Start;
+        if (field.Kind == LegacyFormFieldKind.CheckBox
+            && LegacyFormFieldInteractionPlanner.ToggleCheckBox(field) is { } toggled)
+            ApplyLegacyFieldEdit(hit.Span, toggled.Text, toggled.Field, 0);
+        else if (field.Kind == LegacyFormFieldKind.DropDown)
+            OpenLegacyFieldMenu(hit.Span, field);
+        InvalidateVisual();
+        CaretMoved?.Invoke();
+        return true;
+    }
 
     private IEnumerable<LegacyFieldSpan> LegacyFieldSpans(
         Paragraph paragraph, int block, int row, int column, int paragraphIndex)
@@ -63,12 +108,24 @@ public sealed partial class DocumentView
     {
         span = default;
         start = length = 0;
-        if (_shapeCaret is not null || _nestedCaret is not null || SelectedCellRange is not null)
+        if (_shapeCaret is not null || SelectedCellRange is not null)
             return false;
 
         Paragraph? paragraph;
         int block, row, column, index, lo, hi;
-        if (_hfCaret is { } hf)
+        if (_nestedCaret is { } nested)
+        {
+            if (_nestedBlockAnchor is not null
+                || _nestedAnchorParagraph is { } anchorParagraph
+                && anchorParagraph != NestedLeaf(nested.Address).ParagraphIndex)
+                return false;
+            paragraph = ResolveNestedParagraph(nested);
+            block = nested.Block;
+            row = column = index = 0;
+            lo = Math.Min(_nestedAnchor, nested.Offset);
+            hi = Math.Max(_nestedAnchor, nested.Offset);
+        }
+        else if (_hfCaret is { } hf)
         {
             var anchor = _hfSelectionAnchor ?? hf;
             if (!SameHfStory(anchor.Target, hf.Target) || anchor.Target.ParaIdx != hf.Target.ParaIdx)
@@ -125,7 +182,11 @@ public sealed partial class DocumentView
 
     private void SetLegacyFieldCaret(int offset)
     {
-        if (_hfCaret is { } hf)
+        if (_nestedCaret is { } nested)
+        {
+            MoveNestedTo(nested with { Offset = offset }, false);
+        }
+        else if (_hfCaret is { } hf)
         {
             _hfCaret = (hf.Target, Math.Clamp(offset, 0, HfParaLength(hf.Target)));
             _hfSelectionAnchor = null;
@@ -192,6 +253,11 @@ public sealed partial class DocumentView
                 return true;
             if (exit.Text != span.Run.Text)
                 ApplyLegacyFieldEdit(span, exit.Text, field, exit.Text.Length);
+            if (_nestedCaret is not null)
+            {
+                TabNestedLegacyField((e.KeyModifiers & KeyModifiers.Shift) == 0);
+                return true;
+            }
             return false;
         }
 
@@ -200,6 +266,36 @@ public sealed partial class DocumentView
             return false;
         OpenLegacyFieldMenu(span, field);
         return true;
+    }
+
+    private void TabNestedLegacyField(bool forward)
+    {
+        if (_nestedCaret is not { } caret || ResolveNestedTable(caret) is not { } table)
+            return;
+
+        var stops = new List<(int Row, int Cell, int Paragraph, LegacyFieldSpan Span)>();
+        for (var row = 0; row < table.Rows.Count; row++)
+            for (var cell = 0; cell < table.Rows[row].Cells.Count; cell++)
+                for (var p = 0; p < table.Rows[row].Cells[cell].Paragraphs.Count; p++)
+                    foreach (var span in LegacyFieldSpans(table.Rows[row].Cells[cell].Paragraphs[p], caret.Block, row, cell, p))
+                        if (LegacyFormFieldInteractionPlanner.IsTabStop(span.Run.ComplexField?.FormField, RestrictEditingPolicy))
+                            stops.Add((row, cell, p, span));
+        if (stops.Count == 0)
+            return;
+
+        var current = NestedLeaf(caret.Address);
+        var index = stops.FindIndex(stop => stop.Row == current.RowIndex && stop.Cell == current.CellIndex
+            && stop.Paragraph == current.ParagraphIndex
+            && caret.Offset >= stop.Span.Start && caret.Offset <= stop.Span.End);
+        var next = index < 0 ? (forward ? 0 : stops.Count - 1)
+            : (index + (forward ? 1 : stops.Count - 1)) % stops.Count;
+        var target = stops[next];
+        var address = WithNestedParagraph(WithNestedCell(caret.Address, target.Row, target.Cell), target.Paragraph);
+        var paragraph = table.Rows[target.Row].Cells[target.Cell].Paragraphs[target.Paragraph];
+        MoveNestedTo(caret with { Address = address, Paragraph = paragraph, Offset = target.Span.End }, false);
+        _nestedAnchor = target.Span.Start;
+        InvalidateVisual();
+        CaretMoved?.Invoke();
     }
 
     private bool TabHfLegacyField(bool forward)
