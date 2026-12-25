@@ -135,9 +135,7 @@ public static class DocumentFieldStories
             return false;
         return storyKind == DocumentFieldStoryKind.MainDocument
             || !(field.ContainsKeyword("SEQ")
-                 || field.ContainsKeyword("STYLEREF")
-                 || field.ContainsKeyword("CITATION")
-                 || field.ContainsKeyword("BIBLIOGRAPHY"));
+                 || field.ContainsKeyword("STYLEREF"));
     }
 
     private static IEnumerable<DocumentFieldStoryParagraph> EnumerateHeadersFooters(

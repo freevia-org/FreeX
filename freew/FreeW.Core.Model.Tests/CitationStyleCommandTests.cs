@@ -3,6 +3,37 @@ namespace FreeW.Core.Model.Tests;
 public sealed class CitationStyleCommandTests
 {
     [Fact]
+    public void ApplyCitationStyle_RefreshesNotesAndCommentRepliesWithoutUnlockingFields()
+    {
+        var document = TextDocument.CreateEmpty();
+        document.Sources.Add(new Source { Tag = "Sm24", Author = "Smith", Year = "2024" });
+        var foot = Run.ComplexFieldRun(" CITATION Sm24 ", "(Smith, 2024)");
+        var end = Run.ComplexFieldRun(" CITATION Sm24 ", "(Smith, 2024)");
+        var replyRun = Run.ComplexFieldRun(" CITATION Sm24 ", "(Smith, 2024)");
+        var locked = Run.ComplexFieldRun(" CITATION Sm24 ", "locked");
+        locked.ComplexField = locked.ComplexField!.WithLock(true);
+        document.Footnotes[1] = new Footnote(1);
+        document.Footnotes[1].Content.Add(new Paragraph { Runs = { foot, locked } });
+        document.Endnotes[2] = new Endnote(2);
+        document.Endnotes[2].Content.Add(new Paragraph { Runs = { end } });
+        var comment = new Comment(3);
+        comment.AddReply(4, "");
+        comment.Replies[0].Content.Clear();
+        comment.Replies[0].Content.Add(new Paragraph { Runs = { replyRun } });
+        document.Comments[3] = comment;
+        var bus = new DocumentCommandBus(new TestContext(document));
+
+        bus.Execute(new ApplyCitationStyleCommand(CitationStyle.Ieee));
+        new[] { foot.Text, end.Text, replyRun.Text }.Should().Equal("[1]", "[1]", "[1]");
+        locked.Text.Should().Be("locked");
+        bus.Undo().Should().BeTrue();
+        new[] { foot.Text, end.Text, replyRun.Text }.Should().Equal("(Smith, 2024)", "(Smith, 2024)", "(Smith, 2024)");
+        bus.Redo().Should().BeTrue();
+        new[] { foot.Text, end.Text, replyRun.Text }.Should().Equal("[1]", "[1]", "[1]");
+        locked.Text.Should().Be("locked");
+    }
+
+    [Fact]
     public void RefreshCitation_SourceLocaleOverridesFieldLocalePerSource()
     {
         var document = TextDocument.CreateEmpty();

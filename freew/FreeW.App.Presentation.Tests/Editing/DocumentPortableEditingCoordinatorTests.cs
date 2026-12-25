@@ -1335,6 +1335,29 @@ public sealed class DocumentReferenceEditingCoordinatorTests
     }
 
     [Fact]
+    public void UpdateFields_RefreshesCitationsInNotesAndComments()
+    {
+        var document = TextDocument.CreateEmpty();
+        document.Sources.Add(new Source { Tag = "Sm24", Author = "Smith", Year = "2024" });
+        var foot = Run.ComplexFieldRun(" CITATION Sm24 ", "old foot");
+        var end = Run.ComplexFieldRun(" CITATION Sm24 ", "old end");
+        var commentRun = Run.ComplexFieldRun(" CITATION Sm24 ", "old comment");
+        document.Footnotes[1] = new Footnote(1);
+        document.Footnotes[1].Content.Add(new Paragraph { Runs = { foot } });
+        document.Endnotes[2] = new Endnote(2);
+        document.Endnotes[2].Content.Add(new Paragraph { Runs = { end } });
+        var comment = new Comment(3);
+        comment.Content.Add(new Paragraph { Runs = { commentRun } });
+        document.Comments[3] = comment;
+        var session = new DocumentEditingSession();
+        session.LoadDocument(document);
+
+        session.References.UpdateFields();
+
+        new[] { foot.Text, end.Text, commentRun.Text }.Should().Equal("(Smith, 2024)", "(Smith, 2024)", "(Smith, 2024)");
+    }
+
+    [Fact]
     public void UpdateFields_RefreshesIndependentImportedBibliographiesWithoutDeletingProse()
     {
         var first = new ComplexField(@" BIBLIOGRAPHY \l 2057 ");
