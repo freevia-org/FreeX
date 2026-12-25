@@ -93,6 +93,8 @@ public sealed partial class MainWindow
         var focused = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() as Control;
         var focusId = _slicerPanePendingFocusId ?? (focused is not null && IsDescendantOf(focused, _slicerTimelinePaneHost)
             ? AutomationProperties.GetAutomationId(focused) : null);
+        var textSelection = focused is TextBox textBox && AutomationProperties.GetAutomationId(textBox) == focusId
+            ? (textBox.SelectionStart, textBox.SelectionEnd) : ((int, int)?)null;
         var offset = oldScroll?.Offset;
         var scroll = (ScrollViewer)BuildSlicerTimelinePaneBody(filters);
         _slicerTimelinePaneHost.Child = scroll;
@@ -106,6 +108,12 @@ public sealed partial class MainWindow
                 var replacement = scroll.GetLogicalDescendants().OfType<Control>().FirstOrDefault(control =>
                     AutomationProperties.GetAutomationId(control) == focusId && control.IsEffectivelyEnabled);
                 (replacement ?? _slicerTimelinePaneCloseButton).Focus();
+                if (replacement is TextBox replacementTextBox && textSelection is { } selection)
+                {
+                    var length = replacementTextBox.Text?.Length ?? 0;
+                    replacementTextBox.SelectionStart = Math.Clamp(selection.Item1, 0, length);
+                    replacementTextBox.SelectionEnd = Math.Clamp(selection.Item2, 0, length);
+                }
                 _slicerPanePendingFocusId = null;
             }, DispatcherPriority.Loaded);
         }

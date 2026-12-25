@@ -76,6 +76,9 @@ public sealed class Wave103_SlicerTimelinePaneProductionHostTests
                 window.Show();
                 SeedFixture(window.Session.Workbook, window.Session.ActiveSheet);
                 window.RefreshSlicerTimelinePaneForTest();
+                window.Measure(new global::Avalonia.Size(1120, 720));
+                window.Arrange(new global::Avalonia.Rect(0, 0, 1120, 720));
+                window.UpdateLayout();
                 var host = window.SlicerTimelinePaneHostForTest;
                 TextBox Start() => FindLogical<TextBox>(host, "TimelinePaneStart_Order Date Timeline");
                 TextBox End() => FindLogical<TextBox>(host, "TimelinePaneEnd_Order Date Timeline");
@@ -84,7 +87,15 @@ public sealed class Wave103_SlicerTimelinePaneProductionHostTests
                 Start().Text = "2026-01-05";
                 End().Text = "2026-01-20";
                 Dispatcher.UIThread.RunJobs(DispatcherPriority.Input);
+                Start().Focus().Should().BeTrue();
+                Start().SelectionStart = 5;
+                Start().SelectionEnd = 7;
                 window.RefreshSlicerTimelinePaneForTest();
+                window.UpdateLayout();
+                Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+                Start().IsFocused.Should().BeTrue();
+                Start().SelectionStart.Should().Be(5);
+                Start().SelectionEnd.Should().Be(7);
                 var originalSheet = window.Session.ActiveSheet;
                 var otherSheet = window.Session.Workbook.AddSheet("Other");
                 window.Session.SelectSheet(otherSheet.Id).Should().BeTrue();
