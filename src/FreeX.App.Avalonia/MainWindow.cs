@@ -7863,16 +7863,18 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
     {
         var sheet = _session.ActiveSheet;
         var offset = showHeadings ? 1 : 0;
+        var splitColumnCount = _session.Viewport.SplitPanes?.LeftColumns.Count ?? 0;
         for (var ri = 0; ri < rows.Count; ri++)
         for (var ci = 0; ci < columns.Count; ci++)
         {
             var row = rows[ri].Row;
             var col = columns[ci].Col;
-            if (ci != 0 && sheet.GetCell(new CellAddress(sheet.Id, row, col)) is null &&
+            var isBandStart = ci == 0 || ci == splitColumnCount;
+            if (!isBandStart && sheet.GetCell(new CellAddress(sheet.Id, row, col)) is null &&
                 !sheet.HasSpillValues)
                 continue;
             if (CenterAcrossSelectionPlanner.FindSpan(_session.Workbook, sheet, row, col) is not { } span ||
-                span.End == span.Start || (col != span.Start && ci != 0))
+                span.End == span.Start || (col != span.Start && !isBandStart))
                 continue;
             var address = new CellAddress(sheet.Id, row, span.Start);
             if (Equals(_inlineCellEditAddress, address) || _session.ResolveDisplayCell(address) is not { } cell ||
@@ -7880,7 +7882,8 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 cell.ConditionalDataBar is { ShowValue: false })
                 continue;
             var last = ci;
-            while (last + 1 < columns.Count && columns[last + 1].Col <= span.End)
+            var bandEnd = ci < splitColumnCount ? splitColumnCount : columns.Count;
+            while (last + 1 < bandEnd && columns[last + 1].Col <= span.End)
                 last++;
             var style = cell.Style;
             var flow = MapCellFlowDirection(CellTextOrientationLayoutPlanner.ResolveIsEffectivelyRightToLeft(
