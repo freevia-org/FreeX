@@ -104,6 +104,10 @@ public static class SkiaXpsWriter
             switch (op)
             {
                 case PdfText text:
+                    // The portable glyph run cannot represent arbitrary positioned clusters.
+                    // Preserve their shaped ink in a local layer and add searchable text there.
+                    if (text.Glyphs is { Count: > 0 })
+                        return false;
                     return TryAppendTextRuns(text, target, transparent: false);
                 case PdfRotationGroup rotation:
                 {

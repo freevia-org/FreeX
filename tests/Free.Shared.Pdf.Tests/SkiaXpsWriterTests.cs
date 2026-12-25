@@ -13,6 +13,26 @@ public sealed class SkiaXpsWriterTests
     private static readonly XNamespace Xps = "http://schemas.microsoft.com/xps/2005/06";
 
     [Fact]
+    public void WriteToBytes_PreservesPositionedGlyphInkAndSearchText()
+    {
+        using var face = SKTypeface.FromFamilyName("Arial");
+        using var font = new SKFont(face, 12);
+        var glyphs = font.GetGlyphs("AB");
+        var text = new PdfText(8, 40, 12, PdfFontFace.Regular, PdfColor.Black, "AB", "Arial")
+        {
+            Glyphs = [new(glyphs[0], 0, 0), new(glyphs[1], 1.5, 0.2)]
+        };
+        var page = new PdfContentPage(72, 72, [text, new PdfFillRect(2, 2, 4, 4, PdfColor.Black)]);
+        using var package = new ZipArchive(new MemoryStream(SkiaXpsWriter.WriteToBytes(new PdfContentDocument([page]))));
+        using var pagePart = package.GetEntry("Documents/1/Pages/1.fpage")!.Open();
+        var fixedPage = XDocument.Load(pagePart);
+        fixedPage.Descendants(Xps + "ImageBrush").Should().ContainSingle();
+        var search = fixedPage.Descendants(Xps + "Glyphs").Should().ContainSingle().Which;
+        search.Attribute("UnicodeString")!.Value.Should().Be("AB");
+        search.Attribute("Fill")!.Value.Should().Be("#00000000");
+    }
+
+    [Fact]
     public void WriteToBytes_LeavesAnEffectRasterBetweenNativeFillAndVisibleGlyphs()
     {
         const string text = "Budget café";
