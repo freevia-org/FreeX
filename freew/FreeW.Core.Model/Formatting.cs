@@ -21,7 +21,7 @@ public enum LineSpacingRule { Multiple, AtLeast, Exact }
 public enum ListKind { None, Bullet, Number, MultiLevel }
 
 /// <summary>Horizontal alignment of text at a paragraph tab stop (maps to OOXML w:tab/@w:val).</summary>
-public enum TabStopAlignment { Left, Center, Right, Decimal }
+public enum TabStopAlignment { Left, Center, Right, Decimal, Bar }
 
 /// <summary>
 /// Leader fill drawn across the empty space a tab character jumps over (maps to OOXML

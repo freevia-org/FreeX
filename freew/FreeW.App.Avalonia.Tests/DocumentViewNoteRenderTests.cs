@@ -193,6 +193,32 @@ public sealed class DocumentViewNoteRenderTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task BarStops_DrawVerticalPdfRulesWithoutAdvancingNoteTabs(bool endnote)
+    {
+        var ran = await OnUiThread(() =>
+        {
+            double Render(bool bar)
+            {
+                var doc = endnote ? DocWithEndnote(1, "A\t12.3") : DocWithFootnote(1, "A\t12.3");
+                var paragraph = endnote ? doc.Endnotes[1].Content[0] : doc.Footnotes[1].Content[0];
+                if (bar)
+                    paragraph.Formatting = ParagraphFormatting.Default with { TabStops = [new TabStop(120, TabStopAlignment.Bar)] };
+                var view = new DocumentView();
+                view.LoadDocument(doc);
+                view.Measure(new Size(816, 4000));
+                var rules = view.BuildPdfContent().Pages.SelectMany(page => page.Ops).OfType<PdfLine>()
+                    .Count(line => Math.Abs(line.X1 - line.X2) < 0.01 && Math.Abs(line.LineWidth - 0.75) < 0.01);
+                Assert.Equal(bar ? 1 : 0, rules);
+                return view.NoteRenderItems.Single(item => item.Text.StartsWith("12", StringComparison.Ordinal)).X;
+            }
+            Assert.Equal(Render(false), Render(true), 1);
+        });
+        Assert.True(ran, "The headless drawing backend must be available.");
+    }
+
+    [Theory]
     [InlineData(false, "\n")]
     [InlineData(true, "\r\n")]
     public async Task NoteInlineBreaks_AdvanceLinesWithoutDrawingBreakCharacters(bool endnote, string lineBreak)
