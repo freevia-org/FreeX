@@ -10,7 +10,8 @@ public static class SlideShowMixedTextFadePlanner
         SlideShape shape, IReadOnlyList<ShapeAnimation> characters, IReadOnlyList<ShapeAnimation> paragraphs,
         IReadOnlyList<ShapeAnimation>? authoredOrder = null)
     {
-        if (characters.Count == 0 || paragraphs.Count == 0 || characters.Count + paragraphs.Count > 64 ||
+        bool paragraphPair = characters.Count == 0 && paragraphs.Count == 2;
+        if ((!paragraphPair && characters.Count == 0) || paragraphs.Count == 0 || characters.Count + paragraphs.Count > 64 ||
             shape.Kind != SlideShapeKind.AutoShape || shape.IsHidden || shape.RotationDeg != 0 || shape.FlipH || shape.FlipV ||
             shape.TextBody is not { ColumnCount: 1, VerticalType: TextVerticalType.Horizontal, WarpPreset: null } body ||
             body.DefaultParaRightToLeft == true || body.Paragraphs.Count is 0 or > 128 ||
@@ -56,6 +57,18 @@ public static class SlideShowMixedTextFadePlanner
             if (!SlideShowCharacterRangeGeometry.IsValid(shape, start, end) || !result.TryAdd(animation, (start, end))) return null;
         }
         var ordered = result.Values.OrderBy(r => r.Start).ToArray();
+        // Identical paragraph targets share one overlay. Restrict this to an
+        // independently click-gated entrance followed by an exit.
+        if (paragraphPair)
+        {
+            if (ordered[0] != ordered[1] || authoredOrder is not { Count: 2 } ||
+                authoredOrder.Distinct().Count() != 2 || !authoredOrder.All(result.ContainsKey) ||
+                authoredOrder[0].Kind != AnimationKind.Entrance || authoredOrder[1].Kind != AnimationKind.Exit ||
+                authoredOrder.Any(a => a.Trigger != AnimationTrigger.OnClick || a.AutoReverse ||
+                    a.BehaviorAutoReverse is not null || a.RepeatIndefinitely || (a.RepeatCount is not null and not 1)))
+                return null;
+            return result;
+        }
         for (int i = 1; i < ordered.Length; i++)
         {
             if (ordered[i].Start > ordered[i - 1].End) continue;
