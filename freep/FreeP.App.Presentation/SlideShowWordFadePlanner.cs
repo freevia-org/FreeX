@@ -67,7 +67,7 @@ public static class SlideShowWordFadePlanner
 
         uint? rangeStart = animation.CharacterRangeStart, rangeEnd = animation.CharacterRangeEnd;
         bool paragraphs = animation.ParagraphRangeStart.HasValue;
-        if (paragraphs && (letters || animation.HasCharacterRange) ||
+        if (paragraphs && animation.HasCharacterRange ||
             !paragraphs && animation.ParagraphRangeEnd.HasValue) return null;
         if (animation.HasCharacterRange && (rangeStart is not uint start || rangeEnd is not uint end ||
             !SlideShowCharacterRangeGeometry.IsValid(shape, start, end))) return null;
@@ -83,12 +83,20 @@ public static class SlideShowWordFadePlanner
             lastOffset = firstOffset - 1;
             for (int i = (int)firstParagraph; i <= lastParagraph; i++)
                 lastOffset += body.Paragraphs[i].Runs.Sum(r => r.Text.Length) + 1;
+            lastOffset--;
             if (firstOffset > lastOffset) return null;
         }
-        if (letters && (body.Paragraphs.Count != 1 || body.DefaultParaRightToLeft == true ||
-            body.Paragraphs[0].RightToLeft == true || body.Paragraphs[0].Runs.Count != 1 ||
-            body.Paragraphs[0].Runs.Any(r => r.RightToLeft == true || r.Math is not null ||
-                r.InlineImage is not null || r.InlineOleObject is not null || r.InlineTable is not null))) return null;
+        if (letters)
+        {
+            uint first = animation.ParagraphRangeStart ?? 0;
+            uint last = animation.ParagraphRangeEnd ?? first;
+            if ((!paragraphs && body.Paragraphs.Count != 1) || first != last || body.DefaultParaRightToLeft == true)
+                return null;
+            var paragraph = body.Paragraphs[(int)first];
+            if (paragraph.RightToLeft == true || paragraph.Runs.Count != 1 ||
+                paragraph.Runs.Any(r => r.RightToLeft == true || r.Math is not null ||
+                    r.InlineImage is not null || r.InlineOleObject is not null || r.InlineTable is not null)) return null;
+        }
         var matches = Regex.Matches(text, letters ? "[A-Za-z]" : "[^ \\n]+").Cast<Match>().Where(match =>
         {
             int last = match.Index + match.Length - 1;

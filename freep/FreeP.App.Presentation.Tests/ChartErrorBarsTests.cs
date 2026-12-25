@@ -202,6 +202,27 @@ public sealed class ChartErrorBarsTests
     }
 
     [Theory]
+    [InlineData(ChartErrorValueType.StandardDeviation)]
+    [InlineData(ChartErrorValueType.StandardError)]
+    public void ErrorBars_StatisticalTypesRoundTrip(ChartErrorValueType type)
+    {
+        var chart = new ChartShape { ChartType = ChartType.Line };
+        var series = new ChartSeries { ErrorBars = new ChartErrorBars { ValueType = type, Value = 2 } };
+        series.Values.AddRange(new double?[] { 1, 2, 3 });
+        chart.Series.Add(series);
+        var presentation = new Presentation();
+        var slide = new Slide();
+        slide.Shapes.Add(new SlideShape { Id = 1, Name = "C", Kind = SlideShapeKind.Chart, ExtentCxEmu = 1_000_000, ExtentCyEmu = 1_000_000, Chart = chart });
+        presentation.Slides.Add(slide);
+        using var stream = new MemoryStream();
+        PptxPackageWriter.Write(presentation, stream);
+        stream.Position = 0;
+        var restored = PptxPackageReader.Read(stream).Slides[0].Shapes[0].Chart!.Series[0].ErrorBars!;
+        restored.ValueType.Should().Be(type);
+        restored.Value.Should().Be(type == ChartErrorValueType.StandardError ? 0 : 2);
+    }
+
+    [Theory]
     [InlineData(ChartType.Scatter)]
     [InlineData(ChartType.Bubble)]
     public void ErrorBars_RoundTripBothNumericAxes(ChartType type)

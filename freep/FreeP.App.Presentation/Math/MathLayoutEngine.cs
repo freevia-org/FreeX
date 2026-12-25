@@ -1603,6 +1603,16 @@ public static class MathLayoutEngine
     {
         double em = Em(fontSizePt);
         var baseBox = LayoutNode(gc.Base, fontFamily, fontSizePt, options);
+        if (string.IsNullOrEmpty(gc.GrpChar))
+        {
+            var emptyGroup = new MathBox.Container();
+            emptyGroup.Metrics.Width = baseBox.Metrics.Width;
+            emptyGroup.Metrics.Height = baseBox.Metrics.Height;
+            emptyGroup.Metrics.Ascent = ResolveGroupChrAscent(
+                gc.VerticalJustification, baseBox.Metrics.Ascent, baseBox.Metrics.Height);
+            emptyGroup.Children.Add(baseBox);
+            return emptyGroup;
+        }
 
         // Group char placed above or below. PowerPoint-authored braces grow
         // toward the grouped expression width; approximate that in the shared

@@ -107,7 +107,7 @@ public enum ChartErrorDirection { X, Y }
 public enum ChartErrorBarType { Both, Minus, Plus }
 
 /// <summary>How the authored error magnitude is interpreted.</summary>
-public enum ChartErrorValueType { Fixed, Percentage }
+public enum ChartErrorValueType { Fixed, Percentage, StandardDeviation, StandardError }
 
 /// <summary>Trendline regression family authored under a chart series.</summary>
 public enum ChartTrendlineType { Linear, Exponential, Logarithmic, Polynomial, Power, MovingAverage }

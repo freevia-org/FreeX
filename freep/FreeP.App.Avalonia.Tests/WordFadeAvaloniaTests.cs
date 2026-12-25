@@ -69,7 +69,10 @@ public sealed class WordFadeAvaloniaTests
     [Fact]
     public Task AbsoluteWordIntervalUsesMillisecondOffsets() => VerifyWordClip(ranged: false, absolute: true);
 
-    private static async Task VerifyWordClip(bool ranged, bool backwards = false, bool letters = false, bool paragraph = false, bool absolute = false)
+    [Fact]
+    public Task ParagraphTargetLetterFadeLeavesOtherParagraphsVisible() => VerifyWordClip(ranged: false, paragraphLetters: true);
+
+    private static async Task VerifyWordClip(bool ranged, bool backwards = false, bool letters = false, bool paragraph = false, bool absolute = false, bool paragraphLetters = false)
     {
         var ran = await HeadlessUiThread.Run(() =>
         {
@@ -82,6 +85,7 @@ public sealed class WordFadeAvaloniaTests
                     new Paragraph { Runs = { new Run { Text = "words", FontSizePt = 24, FontFamily = "Arial" } } } } } };
             slide.Shapes.Add(shape);
             if (paragraph) shape.TextBody!.Paragraphs[1].Runs[0].Text = "words here";
+            if (paragraphLetters) shape.TextBody!.Paragraphs[1].Runs[0].Text = "FIRST";
             if (letters)
             {
                 shape.TextBody!.Paragraphs.RemoveAt(1);
@@ -94,6 +98,11 @@ public sealed class WordFadeAvaloniaTests
                 .Replace("type=\"wd\"", "type=\"wd\" backwards=\"1\"");
             if (letters) slide.Animations[0].PreservedIterationXml = slide.Animations[0].PreservedIterationXml!.Replace("wd", "lt");
             if (paragraph) slide.Animations[0].ParagraphRangeStart = slide.Animations[0].ParagraphRangeEnd = 1;
+            if (paragraphLetters)
+            {
+                slide.Animations[0].ParagraphRangeStart = slide.Animations[0].ParagraphRangeEnd = 1;
+                slide.Animations[0].PreservedIterationXml = slide.Animations[0].PreservedIterationXml!.Replace("wd", "lt");
+            }
             if (absolute) slide.Animations[0].PreservedIterationXml = slide.Animations[0].PreservedIterationXml!
                 .Replace("tmPct val=\"50000\"", "tmAbs val=\"75\"");
             var window = new SlideShowWindow(deck, startIndex: 0);
@@ -112,7 +121,7 @@ public sealed class WordFadeAvaloniaTests
                 var step = Assert.Single(SlideShowController.BuildSteps(slide));
                 var words = SlideShowAnimationStepRendererPlanner.BuildOperations(step, deck, targets.BuildAvailability())
                     .Where(op => op.TargetKind == SlideShowAnimationPlaybackTargetKind.WordFade).ToArray();
-                Assert.Equal(paragraph ? 2 : letters ? 5 : ranged ? 2 : 3, words.Length);
+                Assert.Equal(paragraphLetters ? 5 : paragraph ? 2 : letters ? 5 : ranged ? 2 : 3, words.Length);
                 if (absolute) Assert.Equal(new[] { 0, 75, 150 }, words.Select(w => w.Playback.DelayMs));
                 byte[] Frame()
                 {
@@ -129,8 +138,8 @@ public sealed class WordFadeAvaloniaTests
                 var before = Frame();
                 targets.Resolve(words[0])!.Opacity = 1;
                 var after = Frame();
-                var first = measure.Measure(shape, paragraph || backwards ? 10u : ranged ? 6u : 0u,
-                    paragraph || backwards ? 14u : letters ? 0u : ranged ? 8u : 4u)!.Single();
+                var first = measure.Measure(shape, paragraphLetters || paragraph || backwards ? 10u : ranged ? 6u : 0u,
+                    paragraphLetters ? 10u : paragraph || backwards ? 14u : letters ? 0u : ranged ? 8u : 4u)!.Single();
                 double sx = 960d / (deck.SlideSizeCxEmu / 9525d), sy = 540d / (deck.SlideSizeCyEmu / 9525d);
                 int changed = 0, outside = 0;
                 for (int y = 0; y < 540; y++)
