@@ -577,6 +577,8 @@ public sealed class ChartSeries
 
     /// <summary>Optional authored error bars for this series.</summary>
     public ChartErrorBars? ErrorBars { get; set; }
+    /// <summary>Second axis set for scatter and bubble series.</summary>
+    public ChartErrorBars? SecondaryErrorBars { get; set; }
 
     /// <summary>Optional authored regression trendline for this series.</summary>
     public ChartTrendline? Trendline { get; set; }

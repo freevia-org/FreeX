@@ -1375,7 +1375,7 @@ internal static class PptxChartReader
         series.MarkerStyle = ReadMarkerStyle(serEl.Element(C + "marker"), scheme);
         series.SmoothLine = ParseNullableBoolElement(serEl.Element(C + "smooth"));
         series.InvertIfNegative = ParseNullableBoolElement(serEl.Element(C + "invertIfNegative"));
-        series.ErrorBars = ReadErrorBars(serEl.Element(C + "errBars"));
+        ReadSeriesErrorBars(serEl, series);
         series.Trendline = ReadTrendline(serEl.Element(C + "trendline"));
 
         // Fall back to the OOXML series index in the theme accent cycle. Combo-chart
@@ -1434,7 +1434,7 @@ internal static class PptxChartReader
             series.MarkerStyle = ReadMarkerStyle(serEl.Element(C + "marker"), scheme);
             series.SmoothLine = ParseNullableBoolElement(serEl.Element(C + "smooth"));
             series.InvertIfNegative = ParseNullableBoolElement(serEl.Element(C + "invertIfNegative"));
-            series.ErrorBars = ReadErrorBars(serEl.Element(C + "errBars"));
+            ReadSeriesErrorBars(serEl, series);
             series.Trendline = ReadTrendline(serEl.Element(C + "trendline"));
 
             // Combo-chart plot groups can arrive out of visual order. Use c:idx
@@ -1526,6 +1526,14 @@ internal static class PptxChartReader
             .ThenBy(item => item.SourceIndex)
             .Select(item => item.Element)
             .ToList();
+    }
+
+    private static void ReadSeriesErrorBars(XElement element, ChartSeries series)
+    {
+        var sets = element.Elements(C + "errBars").Take(2).Select(ReadErrorBars).ToArray();
+        series.ErrorBars = sets.FirstOrDefault();
+        if (sets.Length == 2 && sets[0]!.Direction != sets[1]!.Direction)
+            series.SecondaryErrorBars = sets[1];
     }
 
     private static ChartErrorBars? ReadErrorBars(XElement? element)

@@ -201,6 +201,36 @@ public sealed class ChartErrorBarsTests
         roundTripped.NoEndCap.Should().BeTrue();
     }
 
+    [Theory]
+    [InlineData(ChartType.Scatter)]
+    [InlineData(ChartType.Bubble)]
+    public void ErrorBars_RoundTripBothNumericAxes(ChartType type)
+    {
+        var chart = new ChartShape { ChartType = type };
+        var series = new ChartSeries
+        {
+            ErrorBars = new ChartErrorBars { Direction = ChartErrorDirection.X, Value = 10, ValueType = ChartErrorValueType.Percentage },
+            SecondaryErrorBars = new ChartErrorBars { Direction = ChartErrorDirection.Y, Value = 3, NoEndCap = true },
+        };
+        series.XValues.AddRange(new double?[] { 10, 20 });
+        series.Values.AddRange(new double?[] { 100, 200 });
+        series.BubbleSizes.AddRange(new double?[] { 2, 4 });
+        chart.Series.Add(series);
+        var presentation = new Presentation();
+        var slide = new Slide();
+        slide.Shapes.Add(new SlideShape { Id = 1, Name = "C", Kind = SlideShapeKind.Chart, ExtentCxEmu = 1_000_000, ExtentCyEmu = 1_000_000, Chart = chart });
+        presentation.Slides.Add(slide);
+        using var stream = new MemoryStream();
+        PptxPackageWriter.Write(presentation, stream);
+        stream.Position = 0;
+        var restored = PptxPackageReader.Read(stream).Slides[0].Shapes[0].Chart!.Series[0];
+        restored.ErrorBars!.Direction.Should().Be(ChartErrorDirection.X);
+        restored.ErrorBars.Value.Should().Be(10);
+        restored.SecondaryErrorBars!.Direction.Should().Be(ChartErrorDirection.Y);
+        restored.SecondaryErrorBars.Value.Should().Be(3);
+        restored.SecondaryErrorBars.NoEndCap.Should().BeTrue();
+    }
+
     [Fact]
     public void ErrorBars_WriterEmitsCanonicalChartElements()
     {

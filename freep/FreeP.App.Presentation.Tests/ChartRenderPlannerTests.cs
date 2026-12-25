@@ -421,6 +421,33 @@ public sealed class ChartRenderPlannerTests
         scene.ErrorBars[0].PlusEnd!.Value.X.Should().BeGreaterThan(scene.ErrorBars[0].Center.X);
     }
 
+    [Theory]
+    [InlineData(ChartType.Scatter)]
+    [InlineData(ChartType.Bubble)]
+    public void BuildScenePlan_NumericAxesUseTheirOwnErrorMagnitudes(ChartType type)
+    {
+        var chart = new ChartShape { ChartType = type };
+        var series = new ChartSeries
+        {
+            ErrorBars = new ChartErrorBars { Direction = ChartErrorDirection.X, ValueType = ChartErrorValueType.Percentage, Value = 10 },
+            SecondaryErrorBars = new ChartErrorBars { Direction = ChartErrorDirection.Y, Value = 2 },
+        };
+        series.XValues.AddRange(new double?[] { 10, 20 });
+        series.Values.AddRange(new double?[] { 100, 200 });
+        series.BubbleSizes.AddRange(new double?[] { 2, 4 });
+        chart.Series.Add(series);
+        var scene = ChartRenderPlanner.BuildScenePlan(chart, new ChartPlanRect(0, 0, 400, 300));
+        scene.ErrorBars.Should().HaveCount(4);
+        var x = scene.ErrorBars.Where(bar => bar.Direction == ChartErrorDirection.X).ToArray();
+        var y = scene.ErrorBars.Where(bar => bar.Direction == ChartErrorDirection.Y).ToArray();
+        x.Should().HaveCount(2);
+        y.Should().HaveCount(2);
+        double first = x[0].PlusEnd!.Value.X - x[0].Center.X;
+        double second = x[1].PlusEnd!.Value.X - x[1].Center.X;
+        second.Should().BeApproximately(first * 2, 1e-8);
+        y[0].MinusEnd!.Value.Y.Should().BeGreaterThan(y[0].Center.Y);
+    }
+
     [Fact]
     public void BuildScenePlan_EmitsVerticalErrorBarsForAreaPoints()
     {
