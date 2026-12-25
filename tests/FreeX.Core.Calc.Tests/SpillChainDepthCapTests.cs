@@ -44,12 +44,12 @@ public class SpillChainDepthCapTests
     /// level 1 last) so the test does not rely on ascending insertion order to happen to match the
     /// dependency chain's natural evaluation order.
     /// </summary>
-    private static (CellAddress firstAnchor, CellAddress lastAnchor) BuildSpillChain(Sheet sheet, int levelCount)
+    private static (CellAddress firstAnchor, CellAddress lastAnchor) BuildSpillChain(Sheet sheet, int levelCount, bool descending = true)
     {
         CellAddress firstAnchor = default;
         CellAddress lastAnchor = default;
 
-        for (var level = levelCount; level >= 1; level--)
+        foreach (var level in descending ? Enumerable.Range(1, levelCount).Reverse() : Enumerable.Range(1, levelCount))
         {
             var anchor = new CellAddress(sheet.Id, 1, (uint)level);
             var formula = level == 1
@@ -125,5 +125,19 @@ public class SpillChainDepthCapTests
 
         sheet.GetValue(lastAnchor.Row, lastAnchor.Col).Should().Be(new NumberValue(1),
             "a short, ordinary spill-dependent chain must still converge in a single recalculation pass");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void FullRecalculate_SpillValuesConvergeRegardlessOfInsertionOrder(bool descending)
+    {
+        var (engine, wb) = MakeEngine();
+        var sheet = wb.AddSheet("Sheet1");
+        var (_, lastAnchor) = BuildSpillChain(sheet, 70, descending);
+
+        engine.RecalculateAllFormulas(wb);
+
+        sheet.GetValue(lastAnchor.Row, lastAnchor.Col).Should().Be(new NumberValue(1));
     }
 }
