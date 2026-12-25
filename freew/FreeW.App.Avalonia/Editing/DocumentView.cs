@@ -14657,8 +14657,8 @@ public sealed partial class DocumentView : Control
             }
             if (run.WordArt is { IsFloating: false } firstWa)
             {
-                var w = Math.Max(72, firstWa.FontSizePt * Math.Max(1, firstWa.Text.Length) * 0.62) * PxPerPoint;
-                var h = Math.Max(40, firstWa.FontSizePt * 1.6) * PxPerPoint;
+                var w = WordArtWidthPt(firstWa) * PxPerPoint;
+                var h = WordArtHeightPt(firstWa) * PxPerPoint;
                 if (w > textWidth) h *= textWidth / w;
                 firstObjHeight = h;
                 break;
@@ -14790,9 +14790,8 @@ public sealed partial class DocumentView : Control
             // ── Inline WordArt ───────────────────────────────────────────────────────
             if (run.WordArt is { IsFloating: false } wa)
             {
-                // Size: estimate from text + font size (same formula as floating WordArt collector).
-                var width  = Math.Max(72, wa.FontSizePt * Math.Max(1, wa.Text.Length) * 0.62) * PxPerPoint;
-                var height = Math.Max(40, wa.FontSizePt * 1.6) * PxPerPoint;
+                var width  = WordArtWidthPt(wa) * PxPerPoint;
+                var height = WordArtHeightPt(wa) * PxPerPoint;
                 if (width > textWidth) { var s = textWidth / width; width = textWidth; height *= s; }
 
                 var contentY   = ReserveContentY(height);
@@ -16904,7 +16903,7 @@ public sealed partial class DocumentView : Control
         else if (_selectedInlineObject is { } inline)
         {
             var (angle, flipH, flipV) = GetFloatRotation(inline.BlockIndex, inline.RunIndex, inline.Kind);
-            if (inline.Kind is "Image" or "Shape" or "Chart" or "SmartArt")
+            if (inline.Kind is "Image" or "Shape" or "Chart" or "SmartArt" or "WordArt")
                 DrawFloatingSelection(context, inline.Rect, angle, flipH, flipV);
             else
                 DrawObjectSelectionOutline(context, inline.Rect, angle, flipH, flipV);
@@ -18526,7 +18525,7 @@ public sealed partial class DocumentView : Control
             return resolved;
         }
 
-        if (_selectedFloating is null && _selectedInlineObject is { Kind: "Image" or "Shape" or "Chart" or "SmartArt" } inline)
+        if (_selectedFloating is null && _selectedInlineObject is { Kind: "Image" or "Shape" or "Chart" or "SmartArt" or "WordArt" } inline)
         {
             var (inlineAngle, inlineFlipH, inlineFlipV) = GetFloatRotation(inline.BlockIndex, inline.RunIndex, inline.Kind);
             var handle = FromPlannerHandle(DocumentViewLayoutPlanner.HitTestFloatingHandle(
@@ -18626,7 +18625,7 @@ public sealed partial class DocumentView : Control
 
         var (angle, flipH, flipV) = _selectedFloating is { } selected
             ? GetFloatRotation(selected.BlockIndex, selected.RunIndex, selected.Kind)
-            : _selectedInlineObject is { Kind: "Image" or "Shape" or "Chart" or "SmartArt" } inline
+            : _selectedInlineObject is { Kind: "Image" or "Shape" or "Chart" or "SmartArt" or "WordArt" } inline
                 ? GetFloatRotation(inline.BlockIndex, inline.RunIndex, inline.Kind)
                 : default;
         _floatingDrag.Begin(
@@ -18645,7 +18644,7 @@ public sealed partial class DocumentView : Control
             return false;
         if (_selectedFloating is not { } sel)
         {
-            if (_selectedInlineObject is not { Kind: "Image" or "Shape" or "Chart" or "SmartArt" } inline) return false;
+            if (_selectedInlineObject is not { Kind: "Image" or "Shape" or "Chart" or "SmartArt" or "WordArt" } inline) return false;
             _selectedInlineObject = inline with { Rect = ToAvaloniaRect(baseRect) };
             InvalidateVisual();
             return true;
@@ -18672,7 +18671,7 @@ public sealed partial class DocumentView : Control
         var newRect = ToAvaloniaRect(update.Rect);
         if (_selectedFloating is not { } sel)
         {
-            if (_selectedInlineObject is { Kind: "Image" or "Shape" or "Chart" or "SmartArt" } inline)
+            if (_selectedInlineObject is { Kind: "Image" or "Shape" or "Chart" or "SmartArt" or "WordArt" } inline)
                 _selectedInlineObject = inline with { Rect = newRect };
             InvalidateVisual();
             return;
@@ -18698,7 +18697,7 @@ public sealed partial class DocumentView : Control
     /// </summary>
     private void CommitFloatDrag(Point releasePoint, bool shift)
     {
-        if (_selectedFloating is null && _selectedInlineObject is { Kind: "Image" or "Shape" or "Chart" or "SmartArt" } inline)
+        if (_selectedFloating is null && _selectedInlineObject is { Kind: "Image" or "Shape" or "Chart" or "SmartArt" or "WordArt" } inline)
         {
             var inlineCommit = _floatingDrag.Complete(ToPlannerPoint(releasePoint), shift,
                 MinFloatSizePt * PxPerPoint, minimumMoveDip: PxPerPoint, minimumResizeChangeDip: 1);
@@ -20636,6 +20635,7 @@ public sealed partial class DocumentView : Control
         if (run.Shape is { } shape)    return (shape.WidthPt, shape.HeightPt);
         if (run.Chart is { } chart)    return (chart.WidthPt, chart.HeightPt);
         if (run.SmartArt is { } sa)    return (sa.WidthPt, sa.HeightPt);
+        if (run.WordArt is { } wordArt) return (WordArtWidthPt(wordArt), WordArtHeightPt(wordArt));
         if (run.DrawingGroup is { } g) return (g.WidthPt, g.HeightPt);
         return null;
     }
@@ -22748,7 +22748,7 @@ public sealed partial class DocumentView : Control
             return;
         }
 
-        if (!extendFloatingSelection && _selectedInlineObject is { Kind: "Image" or "Shape" or "Chart" or "SmartArt" } inlineSelection)
+        if (!extendFloatingSelection && _selectedInlineObject is { Kind: "Image" or "Shape" or "Chart" or "SmartArt" or "WordArt" } inlineSelection)
         {
             var handle = HitTestHandle(point);
             if (handle is not FloatHandle.None and not FloatHandle.Body)
@@ -22979,7 +22979,7 @@ public sealed partial class DocumentView : Control
 
             // AV-HANDLES: with the button up, update the hover cursor over the selection so handles
             // advertise their resize direction (and the body shows a move cursor).
-            if ((_selectedFloating is not null || _selectedInlineObject is { Kind: "Image" or "Shape" or "Chart" or "SmartArt" }) && !_floatingDrag.IsActive)
+            if ((_selectedFloating is not null || _selectedInlineObject is { Kind: "Image" or "Shape" or "Chart" or "SmartArt" or "WordArt" }) && !_floatingDrag.IsActive)
             {
                 var hover = HitTestHandle(point);
                 if (_shapeEditPointsTarget is not null && HitTestShapeEditPoint(point) >= 0)
@@ -23186,7 +23186,7 @@ public sealed partial class DocumentView : Control
         {
             var shift = (e.KeyModifiers & KeyModifiers.Shift) != 0;
             CommitFloatDrag(e.GetPosition(this), shift);
-            Cursor = _selectedFloating is null && _selectedInlineObject is not { Kind: "Image" or "Shape" or "Chart" or "SmartArt" }
+            Cursor = _selectedFloating is null && _selectedInlineObject is not { Kind: "Image" or "Shape" or "Chart" or "SmartArt" or "WordArt" }
                 ? Cursor.Default
                 : CursorForHandle(HitTestHandle(e.GetPosition(this)));
         }
@@ -34544,6 +34544,12 @@ public sealed partial class DocumentView : Control
             FlipH = plan.FlipH,
             FlipV = plan.FlipV,
         };
+
+    private static double WordArtWidthPt(WordArt art) => art.WidthPt is > 0
+        ? art.WidthPt.Value : Math.Max(72, art.FontSizePt * Math.Max(1, art.Text.Length) * 0.62);
+
+    private static double WordArtHeightPt(WordArt art) => art.HeightPt is > 0
+        ? art.HeightPt.Value : Math.Max(40, art.FontSizePt * 1.6);
 
     private static FloatingWordArtData BuildInlineWordArtData(
         WordArt wordArt,

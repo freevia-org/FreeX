@@ -8,6 +8,43 @@ namespace FreeW.App.Avalonia.Tests;
 
 public sealed class InlinePictureSelectionTests
 {
+    [Fact]
+    public async Task Inline_WordArt_resize_uses_authored_bounds_and_undoes()
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var art = new WordArt("Title") { WidthPt = 160, HeightPt = 40 };
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            document.Blocks.Add(new Paragraph { Runs = { Run.FromWordArt(art) } });
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.Measure(new Size(816, 1056));
+            view.Arrange(new Rect(0, 0, 816, 1056));
+            var node = view.AutomationSemanticTree().ById.Values.Single(item => item.Kind.ToString() == "WordArt");
+            const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+            object?[] hit = [view.AutomationNodeBounds(node).Center, null];
+            ((bool)typeof(DocumentView).GetMethod("TryHitTestInlineDrawingObject", flags)!.Invoke(view, hit)!).Should().BeTrue();
+            typeof(DocumentView).GetMethod("SelectInlineDrawingObjectCore", flags)!.Invoke(view, [hit[1]]);
+            var rect = view.SelectedDrawingObjectInfo!.Value.Rect;
+            rect.Width.Should().BeApproximately(160 * 4.0 / 3, 0.01);
+            rect.Height.Should().BeApproximately(40 * 4.0 / 3, 0.01);
+            var corner = rect.TopRight;
+            var handle = (FloatHandle)typeof(DocumentView).GetMethod("HitTestHandle", flags)!.Invoke(view, [corner])!;
+            handle.Should().NotBe(FloatHandle.None);
+            typeof(DocumentView).GetMethod("BeginFloatingDrag", flags)!.Invoke(view, [corner, rect, handle]);
+            var end = corner + new Vector(20, 40);
+            typeof(DocumentView).GetMethod("UpdateFloatDrag", flags)!.Invoke(view, [end, false]);
+            typeof(DocumentView).GetMethod("CommitFloatDrag", flags)!.Invoke(view, [end, false]);
+            art.WidthPt.Should().NotBe(160);
+            art.HeightPt.Should().NotBe(40);
+            art.IsFloating.Should().BeFalse();
+            view.Undo();
+            (art.WidthPt, art.HeightPt).Should().Be((160, 40));
+        });
+        ran.Should().BeTrue();
+    }
+
     [Theory]
     [InlineData("Shape")]
     [InlineData("Chart")]
