@@ -259,7 +259,9 @@ internal static class XlsxDataValidationClosedXmlMapper
         if ((trimmed.Length > 1 && trimmed.StartsWith('"') && trimmed.EndsWith('"')) || trimmed.StartsWith('='))
             return unmarked;
 
-        return $"\"{trimmed.Replace("\"", "\"\"", StringComparison.Ordinal)}\"";
+        // Whitespace inside an inline list literal is part of its first/last item.
+        // Use the trimmed copy only to recognize already-quoted formulas.
+        return $"\"{unmarked.Replace("\"", "\"\"", StringComparison.Ordinal)}\"";
     }
 
     /// <summary>

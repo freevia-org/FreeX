@@ -176,6 +176,12 @@ public sealed partial class FormulaEvaluator
         for (var argIndex = 0; argIndex < node.Arguments.Count; argIndex++)
         {
             var arg = node.Arguments[argIndex];
+            // REDUCE/SCAN use the first array element as the seed when the
+            // initial_value slot is omitted, including an explicit leading comma.
+            // A reference to a blank cell remains a supplied seed.
+            if (argIndex == 0 && node.Arguments.Count == 3 &&
+                functionName is "REDUCE" or "SCAN" && arg is OmittedArgumentNode)
+                continue;
 
             // A 3-D sheet-span reference (e.g. Sheet1:Sheet3!A1 or Sheet1:Sheet3!A1:B5) is only
             // valid Excel syntax as a direct argument to an aggregate function (SUM, AVERAGE,

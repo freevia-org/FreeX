@@ -54,6 +54,9 @@ public sealed partial class DocumentView
 
     private bool OperateFocusedContentControl(bool openMenu)
     {
+        if (_nestedCaret is not null)
+            return NestedControlAtCaret() is { } nested && OperateNestedControl(nested, openMenu);
+
         if (_hfCaret is { } caret)
         {
             if (!TryGetHfContentControlAt(out var hit, allowTrailingEdge: true)
