@@ -146,7 +146,9 @@ public static class TabsDialogPlanner
         new(TabLeader.None, "1 None"),
         new(TabLeader.Dots, "2 ...."),
         new(TabLeader.Dashes, "3 ----"),
-        new(TabLeader.Underline, "4 ____")
+        new(TabLeader.Underline, "4 ____"),
+        new(TabLeader.Heavy, "5 ━━━"),
+        new(TabLeader.MiddleDot, "6 ····")
     ];
 
     public static TabsDialogState BuildInitialState(
