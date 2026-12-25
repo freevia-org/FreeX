@@ -3392,9 +3392,12 @@ public static partial class ChartRenderPlanner
         ChartShape chart,
         ChartFramePlan frame)
     {
-        if (!frame.HasPlot || frame.IsPie || frame.IsRadar || frame.IsScatterLike || !chart.ValueAxis.HasMajorGridlines)
+        if (!frame.HasPlot || frame.IsPie || frame.IsRadar || frame.IsScatterLike)
             return EmptyMajorGridLinePrimitivePlan();
 
+        var dateAxis = ChartDateAxisPlanner.TryPlan(chart);
+        if (!chart.ValueAxis.HasMajorGridlines && !(dateAxis is not null && chart.CategoryAxis.HasMajorGridlines))
+            return EmptyMajorGridLinePrimitivePlan();
         var (minValue, maxValue, majorUnit) = ResolvePrimaryValueAxisRange(chart, frame.Plot, frame.Surface3DContext);
         double steps = ResolveFiniteAxisStepCount(minValue, maxValue, majorUnit);
         if (steps <= 0)
@@ -3403,7 +3406,7 @@ public static partial class ChartRenderPlanner
         var plot = frame.Plot;
         int tickCount = ResolveBoundedAxisTickCount(steps);
         var lines = new List<ChartGridLinePlan>(tickCount + 1);
-        for (int index = 0; index <= tickCount; index++)
+        for (int index = 0; chart.ValueAxis.HasMajorGridlines && index <= tickCount; index++)
         {
             if (frame.IsBar)
             {
@@ -3431,7 +3434,16 @@ public static partial class ChartRenderPlanner
             }
         }
 
-        if (UsesImportedTextMetrics(chart) &&
+        if (dateAxis is not null && chart.CategoryAxis.HasMajorGridlines)
+        {
+            foreach (var tick in dateAxis.MajorTicks)
+            {
+                double x = plot.X + tick.Fraction * plot.Width;
+                lines.Add(new ChartGridLinePlan(new ChartPlanPoint(x, plot.Y), new ChartPlanPoint(x, plot.Bottom)));
+            }
+        }
+
+        if (!chart.CategoryAxis.IsDateAxis && UsesImportedTextMetrics(chart) &&
             IsHundredPercentStacked(chart.ChartType) &&
             chart.CategoryAxis.HasMajorGridlines &&
             !frame.IsBar)
@@ -3561,6 +3573,20 @@ public static partial class ChartRenderPlanner
         var labels = new List<ChartTextPlan>(chart.Categories.Count);
         var plot = frame.Plot;
         bool highPosition = chart.CategoryAxis.TickLabelPosition == ChartTickLabelPosition.High;
+        if (ChartDateAxisPlanner.TryPlan(chart) is { } dateAxis)
+        {
+            double offset = UsesImportedTextMetrics(chart) ? ImportedCartesianCategoryLabelOffset : ResolveCategoryAxisLabelGap(chart);
+            double height = ResolveCategoryLabelHeight(chart);
+            double top = highPosition ? plot.Y - height - offset : plot.Bottom + offset;
+            double width = plot.Width / Math.Max(2, dateAxis.MajorTicks.Count);
+            return dateAxis.MajorTicks.Select(tick => new ChartTextPlan(
+                chart.CategoryAxis.NumberFormatCode is { } format && LooksLikeDateFormat(format)
+                    ? FormatDateValue(tick.Date, format) : tick.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+                new ChartPlanRect(plot.X + tick.Fraction * plot.Width - width / 2, top, width, height),
+                IsBold: false, FontSize: ResolveTextFontSize(chart, 7.0),
+                Alignment: ChartPlanTextAlignment.Center, AxisLabelFormat: BuildAxisLabelFormatPlan(chart.CategoryAxis)))
+                .ToArray();
+        }
         if (frame.IsBar)
         {
             int categoryCount = chart.Categories.Count;
@@ -3849,6 +3875,18 @@ public static partial class ChartRenderPlanner
 
         var plot = frame.Plot;
         var ticks = new List<ChartGridLinePlan>(chart.Categories.Count);
+        if (ChartDateAxisPlanner.TryPlan(chart) is { } dateAxis)
+        {
+            foreach (var dateTick in dateAxis.MajorTicks)
+                if (BuildAxisTickLine(plot.X + dateTick.Fraction * plot.Width, plot.Bottom, AxisMajorTickLength,
+                    chart.CategoryAxis.MajorTickMark, isHorizontal: false, outwardDirection: 1) is { } tick)
+                    ticks.Add(tick);
+            foreach (var dateTick in dateAxis.MinorTicks)
+                if (BuildAxisTickLine(plot.X + dateTick.Fraction * plot.Width, plot.Bottom, AxisMinorTickLength,
+                    chart.CategoryAxis.MinorTickMark, isHorizontal: false, outwardDirection: 1) is { } tick)
+                    ticks.Add(tick);
+            return ticks;
+        }
         if (frame.IsBar)
         {
             var majorTick = chart.CategoryAxis.MajorTickMark;
@@ -4499,6 +4537,7 @@ public static partial class ChartRenderPlanner
         bool stacked = chart.ChartType is ChartType.ColumnStacked or ChartType.ColumnStacked100;
         bool importedPercentStackedCluster = UsesImportedPercentStackedClusterLayout(chart);
         double categoryWidth = plot.Width / categoryCount;
+        var dateAxis = ChartDateAxisPlanner.TryPlan(chart);
         var columnSeriesIndices = chart.Series
             .Select((series, index) => (series, index))
             .Where(item => item.series.OverrideChartType is not (
@@ -4519,6 +4558,13 @@ public static partial class ChartRenderPlanner
             int renderCategoryIndex = ResolveCategoryRenderIndex(
                 chart.CategoryAxis, categoryIndex, categoryCount);
             var slot = ResolveBarClusterSlot(plot.X, renderCategoryIndex, spacing);
+            if (dateAxis is not null)
+            {
+                double fraction = dateAxis.CategoryFractions[categoryIndex];
+                if (fraction < 0 || fraction > 1) continue;
+                double shift = plot.X + fraction * plot.Width - (plot.X + (renderCategoryIndex + 0.5) * categoryWidth);
+                slot = slot with { ClusterStart = slot.ClusterStart + shift };
+            }
             if (importedPercentStackedCluster)
                 slot = ResolveImportedPercentStackedClusterSlot(slot);
             double stackedY = chart.ValueAxis.ReverseOrder ? plot.Y : plot.Bottom;
@@ -6936,6 +6982,7 @@ public static partial class ChartRenderPlanner
         var (secondaryMin, secondaryMax, _) = ComputeSecondaryValueAxisRange(chart);
         double secondaryRange = secondaryMax - secondaryMin;
         bool importedLineMarkers = chart.ChartType == ChartType.LineMarkers && UsesImportedTextMetrics(chart);
+        var dateAxis = ChartDateAxisPlanner.TryPlan(chart);
         double stepX = plot.Width / Math.Max(1, importedLineMarkers ? categoryCount : categoryCount - 1);
         var depth = BuildClassicThreeDDepthPlan(chart, plot);
         var primitives = new List<ChartLineSeriesPrimitive>();
@@ -6964,6 +7011,13 @@ public static partial class ChartRenderPlanner
                 double x = importedLineMarkers
                     ? plot.X + (renderCategoryIndex + 0.5) * stepX
                     : plot.X + renderCategoryIndex * stepX;
+                if (dateAxis is not null)
+                {
+                    if (categoryIndex >= dateAxis.CategoryFractions.Count) continue;
+                    double fraction = dateAxis.CategoryFractions[categoryIndex];
+                    if (fraction < 0 || fraction > 1) continue;
+                    x = plot.X + fraction * plot.Width;
+                }
                 double y = MapCartesianValueToY(
                     rawValue.Value,
                     effectiveMin,
@@ -10463,6 +10517,7 @@ public static partial class ChartRenderPlanner
         bool stacked = chart.ChartType is ChartType.ColumnStacked or ChartType.ColumnStacked100;
         bool importedPercentStackedCluster = UsesImportedPercentStackedClusterLayout(chart);
         double categoryWidth = plot.Width / categoryCount;
+        var dateAxis = ChartDateAxisPlanner.TryPlan(chart);
         int seriesCount = Math.Max(1, chart.Series.Count);
         var spacing = ResolveBarClusterSpacing(
             chart,
@@ -10492,6 +10547,13 @@ public static partial class ChartRenderPlanner
                 volumeBounds = bounds;
             }
             var slot = ResolveBarClusterSlot(plot.X, categoryIndex, spacing);
+            if (dateAxis is not null && categoryIndex < dateAxis.CategoryFractions.Count)
+            {
+                double fraction = dateAxis.CategoryFractions[categoryIndex];
+                if (fraction < 0 || fraction > 1) continue;
+                slot = slot with { ClusterStart = slot.ClusterStart +
+                    plot.X + fraction * plot.Width - (plot.X + (categoryIndex + 0.5) * categoryWidth) };
+            }
             if (importedPercentStackedCluster)
                 slot = ResolveImportedPercentStackedClusterSlot(slot);
             double barX = importedPercentStackedCluster
@@ -10656,6 +10718,7 @@ public static partial class ChartRenderPlanner
             return Array.Empty<ChartDataLabelPlan>();
 
         double stepX = plot.Width / Math.Max(1, categoryCount - 1);
+        var dateAxis = ChartDateAxisPlanner.TryPlan(chart);
         double total = ComputeDataLabelTotal(chart, series, categoryIndex: 0, stacked: false, defaults);
         var plans = new List<ChartDataLabelPlan>();
 
@@ -10671,6 +10734,12 @@ public static partial class ChartRenderPlanner
                 continue;
 
             double x = plot.X + categoryIndex * stepX;
+            if (dateAxis is not null && categoryIndex < dateAxis.CategoryFractions.Count)
+            {
+                double fraction = dateAxis.CategoryFractions[categoryIndex];
+                if (fraction < 0 || fraction > 1) continue;
+                x = plot.X + fraction * plot.Width;
+            }
             double y = MapCartesianValueToY(
                 rawValue.Value,
                 effectiveMin,
