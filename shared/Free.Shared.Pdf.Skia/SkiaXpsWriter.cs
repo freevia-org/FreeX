@@ -316,7 +316,14 @@ public static class SkiaXpsWriter
                     else
                     {
                         var indices = BuildIndices(run, glyphIds, font.GetGlyphWidths(run), font.Size);
-                        runs.Add((text with { X = x, Text = run },
+                        var glyphText = text with { X = x, Text = run };
+                        if (transparent)
+                            glyphText = glyphText with
+                            {
+                                StrokeColor = null, FillGradient = null, FillRadialGradient = null,
+                                StrokeGradient = null, StrokeRadialGradient = null, FillText = true
+                            };
+                        runs.Add((glyphText,
                             new XpsGlyphRun(resource, indices) { IsTransparent = transparent }));
                     }
                 }

@@ -13,6 +13,30 @@ public sealed class SkiaXpsWriterTests
     private static readonly XNamespace Xps = "http://schemas.microsoft.com/xps/2005/06";
 
     [Fact]
+    public void WriteToBytes_DoesNotPaintStyledSearchOverlays()
+    {
+        using var face = SKTypeface.FromFamilyName("Arial");
+        using var font = new SKFont(face, 12);
+        var text = new PdfText(8, 40, 12, PdfFontFace.Regular, PdfColor.Black, "WordArt", "Arial")
+        {
+            Glyphs = [new(font.GetGlyph('W'), 0, 0)],
+            HorizontalScale = 1.5,
+            HorizontalShear = 0.2,
+            FillText = false,
+            StrokeColor = new PdfColor(200, 30, 20),
+            StrokeWidth = 1
+        };
+        var page = new PdfContentPage(100, 72, [text, new PdfFillRect(2, 2, 4, 4, PdfColor.Black)]);
+        using var package = new ZipArchive(new MemoryStream(SkiaXpsWriter.WriteToBytes(new PdfContentDocument([page]))));
+        using var pagePart = package.GetEntry("Documents/1/Pages/1.fpage")!.Open();
+        var fixedPage = XDocument.Load(pagePart);
+        fixedPage.Descendants(Xps + "ImageBrush").Should().ContainSingle();
+        var search = fixedPage.Descendants(Xps + "Glyphs").Should().ContainSingle().Which;
+        search.Attribute("UnicodeString")!.Value.Should().Be("WordArt");
+        search.Attribute("Fill")!.Value.Should().Be("#00000000");
+    }
+
+    [Fact]
     public void WriteToBytes_PreservesPositionedGlyphInkAndSearchText()
     {
         using var face = SKTypeface.FromFamilyName("Arial");
