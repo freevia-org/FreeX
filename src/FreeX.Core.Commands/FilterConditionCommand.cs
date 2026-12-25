@@ -382,6 +382,21 @@ public sealed class FilterConditionCommand : IWorkbookCommand
         var isWorksheetAutoFilter = AutoFilterRangeResolver.TryGetWorksheetAutoFilterRange(sheet, out var worksheetRange) &&
             worksheetRange == _range;
         var isStructuredTableRange = sheet.StructuredTables.Any(table => table.Range == _range);
+        var dateGroups = _criterion as DateGroupFilterCriterion;
+        var persistsDateGroups = dateGroups is not null && (isWorksheetAutoFilter || isStructuredTableRange);
+        // Reapplying an imported rule must retain its native filter attributes.
+        var existingDateGroups = isWorksheetAutoFilter
+            ? sheet.AutoFilter?.FilterColumns.FirstOrDefault(column => column.ColumnId == _filterColOffset)
+            : null;
+        var existingTableDateGroups = isStructuredTableRange
+            ? sheet.StructuredTables.First(table => table.Range == _range).FilterColumns
+                .FirstOrDefault(column => column.ColumnId == _filterColOffset)
+            : null;
+        var dateGroupsUnchanged = dateGroups is not null &&
+            (existingDateGroups is not null && existingDateGroups.DateGroups.SequenceEqual(dateGroups.Groups) &&
+             existingDateGroups.Values.SequenceEqual(dateGroups.Values) && existingDateGroups.IncludeBlank == dateGroups.IncludeBlank ||
+             existingTableDateGroups is not null && existingTableDateGroups.DateGroups.SequenceEqual(dateGroups.Groups) &&
+             existingTableDateGroups.Values.SequenceEqual(dateGroups.Values) && existingTableDateGroups.IncludeBlank == dateGroups.IncludeBlank);
         var dynamicDate = _criterion as DynamicDateFilterCriterion;
         var persistsDynamicDate = dynamicDate is not null && (isWorksheetAutoFilter || isStructuredTableRange);
         var dynamicFilter = persistsDynamicDate
@@ -397,7 +412,7 @@ public sealed class FilterConditionCommand : IWorkbookCommand
         // (they are the checklist's "Blanks" mechanism instead), so those intentionally leave the
         // model unmodified rather than emit a misleading customFilters entry.
         var built = FilterCriterionAutoFilterModelBuilder.Build(criterionToPersist, ctx.Workbook.Uses1904DateSystem);
-        if (built is not null || dynamicFilter is not null)
+        if (built is not null || dynamicFilter is not null || persistsDateGroups && !dateGroupsUnchanged)
         {
             var customFilters = built.HasValue ? built.Value.Filters : [];
             var customFiltersAnd = built.HasValue && built.Value.And;
@@ -407,8 +422,8 @@ public sealed class FilterConditionCommand : IWorkbookCommand
                 (int)_filterColOffset,
                 new WorksheetAutoFilterColumnModel(
                     ColumnId: (int)_filterColOffset,
-                    Values: [],
-                    IncludeBlank: false,
+                    Values: persistsDateGroups ? dateGroups!.Values : [],
+                    IncludeBlank: persistsDateGroups && dateGroups!.IncludeBlank,
                     CustomFilters: customFilters,
                     CustomFiltersAnd: customFiltersAnd,
                     CustomFiltersAndRaw: null,
@@ -417,14 +432,15 @@ public sealed class FilterConditionCommand : IWorkbookCommand
                     DynamicFilter: dynamicFilter,
                     ColorFilter: null,
                     IconFilter: null,
-                    DateGroups: [],
+                    DateGroups: persistsDateGroups ? dateGroups!.Groups : [],
                     NativeFiltersAttributes: null,
                     NativeFilterXmls: []));
 
             // Mirror custom criteria and dynamic date presets into the owning table's filter model.
             // A dynamic preset is first-class table metadata and round-trips its <dynamicFilter>
             // element; custom date bounds remain the fallback for ranges without a durable owner.
-            if (built is not null || (persistsDynamicDate && isStructuredTableRange))
+            if (built is not null || (persistsDynamicDate && isStructuredTableRange) ||
+                (persistsDateGroups && isStructuredTableRange))
             {
                 _tableFilterSnapshot = StructuredTableFilterColumnSync.Apply(
                     sheet,
@@ -432,8 +448,8 @@ public sealed class FilterConditionCommand : IWorkbookCommand
                     (int)_filterColOffset,
                     new StructuredTableFilterColumnModel(
                         (int)_filterColOffset,
-                        Values: [],
-                        IncludeBlank: false,
+                        Values: persistsDateGroups ? dateGroups!.Values : [],
+                        IncludeBlank: persistsDateGroups && dateGroups!.IncludeBlank,
                         CustomFilters: built is null
                             ? []
                             : [.. built.Value.Filters.Select(f => new StructuredTableCustomFilterModel(f.Operator, f.Value, f.NativeAttributes))],
@@ -441,7 +457,8 @@ public sealed class FilterConditionCommand : IWorkbookCommand
                         NativeCustomFiltersAttributes: null,
                         NativeFilterXmls: [])
                     {
-                        DynamicFilter = isStructuredTableRange ? dynamicFilter : null
+                        DynamicFilter = isStructuredTableRange ? dynamicFilter : null,
+                        DateGroups = persistsDateGroups ? dateGroups!.Groups : []
                     });
             }
         }
