@@ -1140,11 +1140,12 @@ public sealed class SlideCanvasMathBaselineTests
     }
 
     [StaFact]
-    public void RenderParaWithMath_CenteredDelimiterShape_UsesSharedOrdinaryBracketPlan_DoesNotThrow()
+    public void RenderParaWithMath_CenteredDelimiterShape_UsesSharedGrowingBracketPlan_DoesNotThrow()
     {
         var matchBox = MathLayoutEngine.Layout(
             ParseOmml(
                 "<m:d>" +
+                "<m:dPr><m:shp m:val=\"match\"/></m:dPr>" +
                 "<m:e><m:f><m:num><m:r><m:t>1</m:t></m:r></m:num><m:den><m:r><m:t>x</m:t></m:r></m:den></m:f></m:e>" +
                 "</m:d>"),
             "Cambria Math",
@@ -1165,7 +1166,9 @@ public sealed class SlideCanvasMathBaselineTests
             .OfType<MathDrawOp.DrawBracket>()
             .First();
 
-        centeredBracket.ScaledHeight.Should().BeLessThan(matchBracket.ScaledHeight,
+        centeredBracket.ScaledHeight.Should().BeGreaterThan(18.0 * 96 / 72,
+            "growing centered delimiters scale beyond the ordinary glyph height");
+        centeredBracket.ScaledHeight.Should().BeGreaterThanOrEqualTo(matchBracket.ScaledHeight - 0.01,
             "m:dPr/m:shp=centered must be resolved in the shared plan before WPF draws it");
 
         var para = new ResolvedParagraph
