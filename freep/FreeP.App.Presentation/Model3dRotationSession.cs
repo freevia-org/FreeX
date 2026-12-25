@@ -1,5 +1,6 @@
 using System.Globalization;
 using Free.Shared.Drawing;
+using FreeP.App.Localization;
 using FreeP.Core.Model;
 
 namespace FreeP.App.Compositor;
@@ -20,7 +21,7 @@ public sealed class Model3dRotationSession
     }
 
     public (string X, string Y, string Z) InitialAngles { get; }
-    public const string PreviewNotice = "The cached preview may not reflect rotation until opened in a 3D-capable editor.";
+    public static string ResetAngle => Format(default).X;
 
     public static bool IsSelectedModel(EditingSession editor) =>
         editor.SelectedShapeIds.Count == 1 && editor.CurrentSlide is { } slide
@@ -64,4 +65,18 @@ public sealed class Model3dRotationSession
         angle = (int)decimal.Round(degrees * Model3dRotation.UnitsPerDegree, MidpointRounding.AwayFromZero);
         return true;
     }
+}
+
+/// <summary>Localized text shared by both native 3D rotation dialogs.</summary>
+public static class Model3dRotationText
+{
+    public static string Title => Loc.Get("Model3d_Rotation_Title");
+    public static string X => Loc.Get("Model3d_Rotation_X");
+    public static string Y => Loc.Get("Model3d_Rotation_Y");
+    public static string Z => Loc.Get("Model3d_Rotation_Z");
+    public static string PreviewNotice => Loc.Get("Model3d_Rotation_PreviewNotice");
+    public static string InvalidInput => Loc.Get("Model3d_Rotation_InvalidInput");
+    public static string Reset => Loc.Get("Model3d_Rotation_Reset");
+    public static string Accept => Loc.Get("Model3d_Rotation_Accept");
+    public static string Cancel => Loc.Get("Model3d_Rotation_Cancel");
 }

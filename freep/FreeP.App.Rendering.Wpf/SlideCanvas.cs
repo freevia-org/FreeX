@@ -881,6 +881,20 @@ public sealed partial class SlideCanvas : FrameworkElement
             dc.Pop();
         }
 
+        public readonly void DrawInnerShadow(ShapeInnerShadowPass pass)
+        {
+            double pad = Math.Abs(pass.OffsetX) + Math.Abs(pass.OffsetY) + 1;
+            var b = shape.BoundsDip;
+            var exterior = new CombinedGeometry(GeometryCombineMode.Exclude,
+                new RectangleGeometry(new Rect(b.X - pad, b.Y - pad, b.Width + 2 * pad, b.Height + 2 * pad)), Geo);
+            var brush = new SolidColorBrush(Color.FromArgb(pass.Alpha, pass.Color.R, pass.Color.G, pass.Color.B));
+            dc.PushClip(Geo);
+            dc.PushTransform(new TranslateTransform(pass.OffsetX, pass.OffsetY));
+            dc.DrawGeometry(brush, null, exterior);
+            dc.Pop();
+            dc.Pop();
+        }
+
         // Reflection: mirror the shape's own fill+outline below itself, faded via an opacity
         // mask, exactly like the DrawOp.Picture reflection block in RenderPicture below --
         // just painting the shape geometry instead of the decoded bitmap.

@@ -499,6 +499,9 @@ public static class ShapeGeometryAdjustmentPlanner
 
         if (shape.CustomGeometry.Count > 0)
         {
+            if (!double.IsFinite(pointerDip.X) || !double.IsFinite(pointerDip.Y))
+                return new(false, null, null, InvalidHandleMessage);
+
             if (TryParseArcHandle(handleName, out var arcPathIndex, out var arcSegmentIndex, out var arcSlot) &&
                 arcPathIndex >= 0 && arcPathIndex < shape.CustomGeometry.Count)
             {
@@ -513,8 +516,8 @@ public static class ShapeGeometryAdjustmentPlanner
 
                 var arcWidth = PathWidth(arcPath, boundsDip);
                 var arcHeight = PathHeight(arcPath, boundsDip);
-                var rawX = Math.Clamp((pointerDip.X - boundsDip.Left) / boundsDip.Width * arcWidth, 0, arcWidth);
-                var rawY = Math.Clamp((pointerDip.Y - boundsDip.Top) / boundsDip.Height * arcHeight, 0, arcHeight);
+                var rawX = (pointerDip.X - boundsDip.Left) / boundsDip.Width * arcWidth;
+                var rawY = (pointerDip.Y - boundsDip.Top) / boundsDip.Height * arcHeight;
 
                 // The arc's start point is not one of its own parameters: the renderer always
                 // treats it as wherever the pen already sits (see TryGetArcStartTarget), so
@@ -566,8 +569,9 @@ public static class ShapeGeometryAdjustmentPlanner
 
             var pathWidth = PathWidth(path, boundsDip);
             var pathHeight = PathHeight(path, boundsDip);
-            var x = Math.Clamp((pointerDip.X - boundsDip.Left) / boundsDip.Width * pathWidth, 0, pathWidth);
-            var y = Math.Clamp((pointerDip.Y - boundsDip.Top) / boundsDip.Height * pathHeight, 0, pathHeight);
+            // DrawingML path coordinates and Bézier controls may lie outside the path extent.
+            var x = (pointerDip.X - boundsDip.Left) / boundsDip.Width * pathWidth;
+            var y = (pointerDip.Y - boundsDip.Top) / boundsDip.Height * pathHeight;
             return new(
                 true,
                 handleName,
@@ -943,8 +947,8 @@ public static class ShapeGeometryAdjustmentPlanner
                             boundsDip.Left + x / pathWidth * boundsDip.Width,
                             boundsDip.Top + y / pathHeight * boundsDip.Height),
                         x,
-                        0,
-                        pathWidth));
+                        double.NegativeInfinity,
+                        double.PositiveInfinity));
                 }
 
                 if (segment.Kind == CustomSegmentKind.ArcTo &&
