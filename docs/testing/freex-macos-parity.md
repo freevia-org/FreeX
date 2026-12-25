@@ -918,3 +918,5 @@ Print preview also supports Command+A and Control+A on the focused page in the d
 - 2026-12-26: Backstage Print Preview clears the previous search selection and status when the query changes. Scrolling to a match spanning rich-text runs uses the first run's visible range. Headless checks cover cross-run search and changing queries. No WPF tests ran.
 
 - 2026-12-26: Backstage Print Preview supports F3 and Shift+F3 to navigate matches forward and backward while the preview workspace has focus. A headless interaction check covers both directions across pages. No WPF tests ran.
+
+- 2026-12-26: Multiline circular WordArt uses separate paths for each line in the Avalonia worksheet, print preview and PDF. Arch, circle-pour and ring cases have focused geometry and raster coverage. Native Windows comparison remains open. No WPF tests ran.

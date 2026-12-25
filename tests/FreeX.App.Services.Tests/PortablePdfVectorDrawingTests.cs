@@ -325,6 +325,37 @@ public sealed class PortablePdfVectorDrawingTests
     }
 
     [Theory]
+    [InlineData("textArchUp")]
+    [InlineData("textCirclePour")]
+    [InlineData("textRingInside")]
+    public void BuildWithPageSetup_WordArtMultilineUsesCircularPaths(string preset)
+    {
+        var workbook = new Workbook { Name = "Multiline.xlsx" };
+        var sheet = workbook.AddSheet("Sheet1");
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new TextValue("A1"));
+        sheet.PrintArea = GridRange.Parse("A1:H20", sheet.Id);
+        sheet.DrawingShapes.Add(new DrawingShapeModel
+        {
+            Anchor = new CellAddress(sheet.Id, 3, 2), Width = 260, Height = 120,
+            Kind = DrawingShapeKind.Rectangle, IsWordArt = true,
+            ShapeText = "MMMMMM\nMMMMMM\nMMMMMM",
+            WarpPreset = preset, ShapeTextColor = new CellColor(230, 0, 0)
+        });
+        var document = WorkbookPdfContentBuilder.BuildWithPageSetup(workbook, CreatePageSetupPdfPlan(workbook));
+        var glyphs = document.Pages.Single().Ops.OfType<PdfClipGroup>()
+            .SelectMany(clip => clip.Ops.OfType<PdfRotationGroup>())
+            .SelectMany(group => group.Ops.OfType<PdfClipGroup>())
+            .SelectMany(clip => clip.Ops.OfType<PdfRotationGroup>())
+            .Where(group => group.Ops.OfType<PdfText>().Any()).ToArray();
+        glyphs.Should().HaveCount(18);
+        glyphs.Select(group => group.RotationDegrees).Distinct().Count().Should().BeGreaterThan(2);
+        glyphs.Take(6).Zip(glyphs.Skip(6).Take(6))
+            .Should().Contain(pair => Math.Abs(pair.First.CenterY - pair.Second.CenterY) > 1);
+        using var bitmap = SKBitmap.Decode(SkiaPdfWriter.RenderPagesToPng(document, dpi: 72).Single());
+        bitmap!.Pixels.Count(pixel => pixel.Red > 150 && pixel.Green < 100 && pixel.Blue < 100).Should().BeGreaterThan(50);
+    }
+
+    [Theory]
     [InlineData("textDeflateInflate", 3)]
     [InlineData("textDeflateInflateDeflate", 5)]
     public void BuildWithPageSetup_WordArtMultilineUsesInteriorEnvelopePaths(string preset, int lineCount)

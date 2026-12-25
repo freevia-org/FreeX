@@ -6947,9 +6947,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         if (d.IsWordArt && !string.IsNullOrWhiteSpace(authoredWordArtFont))
             fillBlock.FontFamily = wordArtFont;
 
-        if (d.IsWordArt && !string.IsNullOrEmpty(d.ShapeText) && WordArtWarpControl.Supports(d.WordArtWarpPreset) &&
-            (WordArtWarpPlanner.IsEnvelope(d.WordArtWarpPreset) ||
-             (!d.ShapeText.Contains('\n') && !d.ShapeText.Contains('\r'))))
+        if (d.IsWordArt && !string.IsNullOrEmpty(d.ShapeText) && WordArtWarpControl.Supports(d.WordArtWarpPreset))
         {
             var outline = d.ShapeTextOutlineColor is { } color
                 ? new Pen(Brush(color), d.ShapeTextOutlineWidthPoints > 0

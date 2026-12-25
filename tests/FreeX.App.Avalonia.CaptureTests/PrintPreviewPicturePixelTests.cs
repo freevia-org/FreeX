@@ -283,6 +283,53 @@ public sealed class PrintPreviewPicturePixelTests
     public Task WordArtMultilineEnvelopesPaintInteriorPaths(string preset) => RenderWordArtEnvelope(preset, false);
 
     [Theory]
+    [InlineData("textArchUp")]
+    [InlineData("textCirclePour")]
+    [InlineData("textRingInside")]
+    public Task WordArtMultilineCircularPathsPaintDistinctLines(string preset) => Session.Dispatch(() =>
+    {
+        SKBitmap Render(string text)
+        {
+            var workbook = new Workbook("Circular lines");
+            var model = new DrawingShapeModel { Kind = DrawingShapeKind.Rectangle, HasFill = false, IsWordArt = true };
+            var bounds = new LayoutRect(0, 0, 240, 120);
+            var shape = new PageShapeBlock(model.Id, bounds, ShapeGeometryBuilder.Build(model.Kind, bounds),
+                DrawingObjectRenderMetadataPlanner.ResolveDrawingShapeRenderMetadata(model, workbook.Theme),
+                text, new PageTextFont("Arial", 24, true, false, new PresentationRgb(230, 0, 0)),
+                DrawingShapeTextHAlign.Center, DrawingShapeTextVAnchor.Middle, false)
+            {
+                BodyClip = bounds,
+                WordArt = new PageWordArtTextStyle(new CellColor(230, 0, 0), null, null, 0, false),
+                WordArtWarpPreset = preset
+            };
+            var layout = new PageContentLayout(1, bounds, bounds, new LayoutRect(0, 0, 0, 0),
+                Cells: [], GridLines: [], ColumnHeadings: [], RowHeadings: [], Charts: [], TextBoxes: [],
+                HeaderRuns: [], FooterRuns: [], Pictures: [], Comments: []) { Shapes = [shape] };
+            var canvas = new PrintPreviewTextCanvas { Width = 240, Height = 120 };
+            typeof(MainWindow).GetMethod("RenderPreviewInstructions",
+                System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!
+                .Invoke(null, [canvas, PrintPreviewInstructionBuilder.Build(layout).Instructions, workbook]);
+            canvas.Measure(new Size(240, 120));
+            canvas.Arrange(new Rect(0, 0, 240, 120));
+            canvas.GetVisualDescendants().Should().Contain(control => control.GetType().Name == "WordArtWarpControl");
+            using var rendered = new RenderTargetBitmap(new PixelSize(240, 120), new Vector(96, 96));
+            rendered.Render(canvas);
+            using var png = new MemoryStream();
+            rendered.Save(png);
+            return SKBitmap.Decode(png.ToArray())!;
+        }
+
+        using var single = Render("MMMMMMMM");
+        using var multiple = Render("MMMMMMMM\nMMMMMMMM\nMMMMMMMM");
+        static int RedInk(SKBitmap bitmap) =>
+            bitmap.Pixels.Count(pixel => pixel.Red > 150 && pixel.Green < 100 && pixel.Blue < 100);
+        RedInk(single).Should().BeGreaterThan(50);
+        RedInk(multiple).Should().BeGreaterThan(50);
+        single.Pixels.Zip(multiple.Pixels).Count(pair => pair.First != pair.Second).Should().BeGreaterThan(50);
+        return true;
+    }, CancellationToken.None);
+
+    [Theory]
     [InlineData("textCircle")]
     [InlineData("textArchUpPour")]
     [InlineData("textArchDownPour")]

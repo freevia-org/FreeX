@@ -16,13 +16,15 @@ public sealed class WordArtCircularPath
     private readonly double _width;
     private readonly double _height;
     private readonly double _glyphHeight;
+    private readonly int _lineCount;
 
     public WordArtCircularPath(string preset, double width, double height, double glyphHeight,
-        IReadOnlyList<DrawingShapeAdjustValue>? adjustments)
+        IReadOnlyList<DrawingShapeAdjustValue>? adjustments, int lineCount = 1)
     {
         _width = width;
         _height = height;
-        _glyphHeight = Math.Clamp(glyphHeight, 0.001, Math.Max(0.001, Math.Min(width, height) * 0.45));
+        _lineCount = Math.Max(1, lineCount);
+        _glyphHeight = Math.Clamp(glyphHeight, 0.001, Math.Max(0.001, Math.Min(width, height) * 0.45 / _lineCount));
         _pour = preset.EndsWith("Pour", StringComparison.Ordinal);
         double Guide(string name, double fallback)
         {
@@ -63,8 +65,8 @@ public sealed class WordArtCircularPath
         for (var i = 0; i <= Samples; i++)
         {
             var angle = (start + sweep * i / Samples) * Math.PI / 180;
-            var rx = Math.Max(0.001, (width - (_pour ? 0 : _glyphHeight)) / 2);
-            var ry = Math.Max(0.001, (height - (_pour ? 0 : _glyphHeight)) / 2);
+            var rx = Math.Max(0.001, (width - (_pour ? 0 : _glyphHeight * _lineCount)) / 2);
+            var ry = Math.Max(0.001, (height - (_pour ? 0 : _glyphHeight * _lineCount)) / 2);
             var radius = 1 / Math.Sqrt(Math.Pow(Math.Cos(angle) / rx, 2) + Math.Pow(Math.Sin(angle) / ry, 2));
             var factor = _pour ? (1 + _ratio) / 2 : 1;
             _points[i] = (width / 2 + factor * radius * Math.Cos(angle), height / 2 + factor * radius * Math.Sin(angle));
@@ -74,7 +76,7 @@ public sealed class WordArtCircularPath
 
     public double Length => _distances[Samples];
 
-    public (double X, double Y, double Angle, double Height) Baseline(double fraction, double baselineFraction)
+    public (double X, double Y, double Angle, double Height) Baseline(double fraction, double baselineFraction, int lineIndex = 0)
     {
         var distance = Math.Clamp(fraction, 0, 1) * Length;
         var index = Array.BinarySearch(_distances, distance);
@@ -89,8 +91,9 @@ public sealed class WordArtCircularPath
         var angle = Math.Atan2(b.Y - a.Y, b.X - a.X);
         var nx = -Math.Sin(angle);
         var ny = Math.Cos(angle);
+        var lineFraction = (Math.Clamp(lineIndex, 0, _lineCount - 1) + Math.Clamp(baselineFraction, 0, 1)) / _lineCount;
         if (_ring)
-            return (x, y + (Math.Clamp(baselineFraction, 0, 1) - 0.5) * _ringHeight, angle, _ringHeight);
+            return (x, y + (lineFraction - 0.5) * _ringHeight, angle, _ringHeight / _lineCount);
         var height = _glyphHeight;
         if (_pour)
         {
@@ -98,8 +101,9 @@ public sealed class WordArtCircularPath
             var dy = (y - _height / 2) * 2 / (1 + _ratio);
             height = Math.Abs((dx * nx + dy * ny) * (1 - _ratio));
         }
-        var offset = (Math.Clamp(baselineFraction, 0, 1) - 0.5) * height;
-        return (x + nx * offset, y + ny * offset, angle, height);
+        var offset = _pour ? (lineFraction - 0.5) * height :
+            (lineFraction - 0.5) * height * _lineCount;
+        return (x + nx * offset, y + ny * offset, angle, _pour ? height / _lineCount : height);
     }
 
     private static double Distance((double X, double Y) a, (double X, double Y) b) =>
