@@ -146,10 +146,12 @@ public static partial class BuiltInFunctions
         if (!double.IsFinite(dn) || !double.IsFinite(dk)) return ErrorValue.Num;
         if (dn < 0 || dk < 0) return ErrorValue.Num;
         dn = Math.Truncate(dn); dk = Math.Truncate(dk);
+        // Excel rejects either argument at Int32.MaxValue before handling
+        // zero/one cases, even when the mathematical result is representable.
+        if (dn >= int.MaxValue || dk >= int.MaxValue) return ErrorValue.Num;
         if (dn == 0 && dk > 0) return new NumberValue(0); // measured: PERMUTATIONA(0,3) is 0
         if (dk == 0) return new NumberValue(1);
         if (dk == 1) return new NumberValue(dn);
-        if (dn > int.MaxValue || dk > int.MaxValue) return ErrorValue.Num;
         int n = (int)dn;
         int k = (int)dk;
         return NumberResult(Math.Pow(n, k));
