@@ -225,6 +225,26 @@ public sealed class MathLayoutEngineTests
     }
 
     [Fact]
+    public void OmmlRad_TallDegreeIsIncludedInSharedBounds()
+    {
+        var node = ParseOmml(
+            "<m:rad><m:deg><m:f><m:num><m:r><m:t>a</m:t></m:r></m:num>" +
+            "<m:den><m:r><m:t>b</m:t></m:r></m:den></m:f></m:deg>" +
+            "<m:e><m:r><m:t>x</m:t></m:r></m:e></m:rad>");
+        var root = MathLayoutEngine.Layout(node, "Cambria Math", FontSizePt);
+        var container = Assert.IsType<MathBox.Container>(root.Children[0]);
+        var radical = Assert.IsType<MathBox.Radical>(container.Children[0]);
+        var degree = container.Children[2];
+        degree.Y.Should().BeGreaterThanOrEqualTo(0);
+        (degree.Y + degree.Metrics.Height).Should().BeApproximately(
+            radical.Y + radical.Metrics.Height * 0.60, 0.01);
+        container.Metrics.Height.Should().BeGreaterThanOrEqualTo(radical.Y + radical.Metrics.Height);
+        var glyphs = MathBoxRenderPlanner.Plan(root, 10, 20, SrgbColor.Black, "Cambria Math")
+            .OfType<MathDrawOp.DrawGlyph>().Select(g => g.Text);
+        glyphs.Should().Contain(new[] { "a", "b", "x" });
+    }
+
+    [Fact]
     public void Rad_WithHiddenDegree_DoesNotReserveDegreeWidthOrEmitDegreeGlyph()
     {
         var visible = ParseOmml(

@@ -12,6 +12,15 @@ public sealed class AutoFilterDropdownMenuPlannerTests
     private static readonly SheetId SheetId = SheetId.New();
     private static readonly TestTextProvider Text = new();
 
+    [Theory]
+    [InlineData("This Quarter", "datepreset:thisQuarter")]
+    [InlineData("Last Quarter", "datepreset:lastQuarter")]
+    [InlineData("Next Quarter", "datepreset:nextQuarter")]
+    public void DatePreset_UsesExcelQuarterTokens(string label, string expected)
+    {
+        AutoFilterDialogCriteriaPlanner.BuildDatePresetCriteriaText(label).Should().Be(expected);
+    }
+
     [Fact]
     public void GetSavedCriteria_TableDynamicDateFilter_RestoresDatePresetToken()
     {

@@ -801,6 +801,7 @@ public sealed partial class MainWindow
             "Custom", "Today", "Yesterday", "Tomorrow",
             "This Week", "Last Week", "Next Week",
             "This Month", "Last Month", "Next Month",
+            "This Quarter", "Last Quarter", "Next Quarter",
             "This Year", "Last Year", "Next Year",
         ];
         ComboBox? datePresetSelector = null;

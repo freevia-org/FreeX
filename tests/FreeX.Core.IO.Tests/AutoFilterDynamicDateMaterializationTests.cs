@@ -6,6 +6,45 @@ namespace FreeX.Core.IO.Tests;
 public sealed class AutoFilterDynamicDateMaterializationTests
 {
     [Theory]
+    [InlineData(false, "thisQuarter", 0)]
+    [InlineData(true, "thisQuarter", 0)]
+    [InlineData(false, "lastQuarter", -3)]
+    [InlineData(true, "lastQuarter", -3)]
+    [InlineData(false, "nextQuarter", 3)]
+    [InlineData(true, "nextQuarter", 3)]
+    public void RelativeQuarter_MaterializesDateSerialsAcrossQuarterBoundaries(bool uses1904, string token, int monthOffset)
+    {
+        var workbook = new Workbook("Test") { Uses1904DateSystem = uses1904 };
+        var sheet = workbook.AddSheet("Sheet");
+        var style = workbook.RegisterStyle(new CellStyle { NumberFormat = "yyyy-mm-dd" });
+        var today = DateTime.Today;
+        var firstMonth = ((today.Month - 1) / 3) * 3 + 1;
+        var start = new DateTime(today.Year, firstMonth, 1).AddMonths(monthOffset);
+        var endExclusive = start.AddMonths(3);
+        double Serial(DateTime date) => uses1904
+            ? (date - new DateTime(1904, 1, 1)).TotalDays
+            : DateTimeValue.FromDateTime(date).Value;
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new TextValue("Date"));
+        foreach (var (row, value) in new (uint, double)[]
+        {
+            (2, Serial(start) - 0.25), (3, Serial(start)),
+            (4, Serial(endExclusive) - 0.25), (5, Serial(endExclusive))
+        })
+        {
+            sheet.SetCell(new CellAddress(sheet.Id, row, 1), new NumberValue(value));
+            sheet.GetCell(row, 1)!.StyleId = style;
+        }
+
+        sheet.AutoFilter = new WorksheetAutoFilterModel("A1:A5", null);
+        sheet.AutoFilter.FilterColumns.Add(new WorksheetAutoFilterColumnModel(0, [])
+        {
+            DynamicFilter = new WorksheetAutoFilterDynamicFilterModel(token)
+        });
+        XlsxWorksheetAutoFilterMaterializer.MaterializeFilters(sheet, workbook);
+        Assert.Equal(new uint[] { 2, 5 }, sheet.FilterHiddenRows.OrderBy(row => row));
+    }
+
+    [Theory]
     [InlineData(false, "today")]
     [InlineData(true, "today")]
     [InlineData(false, "thisMonth")]
