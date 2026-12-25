@@ -49,6 +49,39 @@ public sealed class WordFadeAnimationTests
         """;
 
     [Theory]
+    [InlineData(false, AnimationKind.Entrance)]
+    [InlineData(true, AnimationKind.Exit)]
+    public void LetterFadeUsesSelectedAsciiLettersAndOrderedClocks(bool backwards, AnimationKind kind)
+    {
+        var deck = Deck();
+        var slide = deck.Slides[0];
+        var shape = slide.Shapes.Single(s => s.Id == 7);
+        shape.TextBody!.Paragraphs[0].Runs[0].Text = "FIRST";
+        var animation = new ShapeAnimation { ShapeId = 7, Kind = kind, Preset = AnimationPreset.Fade,
+            DurationMs = 400, CharacterRangeStart = 1, CharacterRangeEnd = 3,
+            PreservedIterationXml = Iterator.Replace("wd", "lt").Replace("type=\"lt\"",
+                backwards ? "type=\"lt\" backwards=\"1\"" : "type=\"lt\"") };
+        slide.Animations.Add(animation);
+        var timing = Assert.IsType<SlideShowWordFadeTiming>(SlideShowWordFadePlanner.Plan(shape, animation));
+        Assert.Equal(backwards ? new[] { 3u, 2u, 1u } : new[] { 1u, 2u, 3u }, timing.Words.Select(w => w.Start));
+        Assert.All(timing.Words, w => Assert.Equal(w.Start, w.End));
+        Assert.Equal(new[] { 0, 200, 400 }, timing.Words.Select(w => w.OffsetMs));
+        Assert.Equal(800, timing.DurationMs);
+        var targets = new SlideShowAnimationTargetRegistry<object>();
+        var measured = new List<uint>();
+        SlideShowAnimationOverlayMaterializer.Materialize<object, object>(SlideShowAnimationOverlayPlanner.Build(deck, slide),
+            _ => new object(), (_, _) => new object(), _ => { }, targets, new HashSet<uint>(),
+            measureCharacters: (_, start, end) => { measured.Add(start); return [new LayoutRect(start * 10, 0, 10, 20)]; });
+        Assert.Equal(timing.Words.Select(w => w.Start), measured);
+        var ops = SlideShowAnimationStepRendererPlanner.BuildOperations(Assert.Single(SlideShowController.BuildSteps(slide)),
+            deck, targets.BuildAvailability()).Where(o => o.TargetKind == SlideShowAnimationPlaybackTargetKind.WordFade).ToArray();
+        Assert.Equal(new[] { 0, 200, 400 }, ops.Select(o => o.Playback.DelayMs));
+        Assert.All(ops, o => Assert.NotNull(targets.Resolve(o)));
+        shape.TextBody.Paragraphs[0].Runs[0].Text = "F\u0301RST";
+        Assert.Null(SlideShowWordFadePlanner.Plan(shape, animation));
+    }
+
+    [Theory]
     [InlineData("1")]
     [InlineData("true")]
     public void BackwardsWordFadeReversesSelectedWordsAndPlaybackOffsets(string backwards)
