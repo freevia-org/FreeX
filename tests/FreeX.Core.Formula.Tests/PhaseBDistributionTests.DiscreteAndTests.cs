@@ -92,6 +92,22 @@ public partial class PhaseBDistributionTests
         result.Should().BeApproximately(0.12465201948, 1e-8);
     }
 
+    [Theory]
+    [InlineData("POISSON.DIST(0,40,TRUE)", 4.248354255291589e-18)]
+    [InlineData("POISSON.DIST(1,40,TRUE)", 1.7418252446695445e-16)]
+    [InlineData("POISSON.DIST(0,100,TRUE)", 3.720075976020836e-44)]
+    [InlineData("POISSON(0,40,TRUE)", 4.248354255291589e-18)]
+    [InlineData("POISSON(0,100,TRUE)", 3.720075976020836e-44)]
+    [InlineData("POISSON.DIST(5,3,TRUE)", 0.9160820579686966)]
+    [InlineData("POISSON(5,3,TRUE)", 0.9160820579686966)]
+    [InlineData("POISSON.DIST(0,0,TRUE)", 1.0)]
+    [InlineData("POISSON.DIST(1,40,FALSE)", 1.6993417021166355e-16)]
+    public void PoissonDist_MatchesExcelIncludingSmallProbabilities(string formula, double expected)
+    {
+        // Compare ratios so an erroneous zero cannot pass an absolute tolerance.
+        (Calc(formula) / expected).Should().BeApproximately(1.0, 1e-12);
+    }
+
     // ── HYPGEOM.DIST ────────────────────────────────────────────────────────
 
     [Fact]
