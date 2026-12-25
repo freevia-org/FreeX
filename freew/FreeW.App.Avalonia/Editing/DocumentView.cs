@@ -23274,7 +23274,7 @@ public sealed partial class DocumentView : Control
     {
         base.OnTextInput(e);
         ClearImePreedit();
-        if (TryToggleProtectedHfCheckBox(e.Text))
+        if (e.Text == " " && OperateFocusedContentControl(openMenu: false))
         {
             e.Handled = true;
             return;
@@ -23455,6 +23455,13 @@ public sealed partial class DocumentView : Control
     protected override void OnKeyDown(KeyEventArgs e)
     {
         base.OnKeyDown(e);
+        if ((e.Key == Key.F4 && e.KeyModifiers == KeyModifiers.None
+                || e.Key == Key.Down && e.KeyModifiers == KeyModifiers.Alt)
+            && OperateFocusedContentControl(openMenu: true))
+        {
+            e.Handled = true;
+            return;
+        }
         if (e.Key is not (Key.Home or Key.End)
             || (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta)) != 0)
             _lineEdgeCaret = null;
@@ -24647,12 +24654,12 @@ public sealed partial class DocumentView : Control
             && target.Column is { } targetColumn
             && target.ParagraphIndex is { } targetParagraph)
         {
-            _bus.Execute(new ReplaceCellParagraphRunsCommand(
+            _bus.Execute(new ReplaceCellContentControlRunSpanCommand(
                 target.BlockIndex,
                 targetRow,
                 targetColumn,
                 targetParagraph,
-                cellParagraph => cellParagraph.Runs[target.RunIndex] = updated));
+                target.RunIndex, 1, [updated]));
         }
         else
         {
