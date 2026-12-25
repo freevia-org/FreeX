@@ -774,11 +774,11 @@ public static class OmmlParser
 
         // Per ECMA-376 §22.1.2.20 (CT_DPr): m:sepChr is the separator glyph drawn
         // between the m:e children when there are two or more. When ABSENT the
-        // default is ",". When PRESENT with an explicit empty m:val, no separator
+        // default is U+2502. When PRESENT with an explicit empty m:val, no separator
         // glyph is drawn — same explicit-empty semantics as begChr/endChr.
         var sepChrEl = dPr?.Element(M + "sepChr");
         string sepChr = sepChrEl is null
-            ? ","
+            ? "\u2502"
             : sepChrEl.Attribute(M + "val")?.Value ?? sepChrEl.Value;
 
         // m:grow is CT_OnOff. Absent means on; present with false/off/0 means

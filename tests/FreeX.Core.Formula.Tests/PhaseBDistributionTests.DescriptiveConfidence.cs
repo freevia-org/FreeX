@@ -63,6 +63,13 @@ public partial class PhaseBDistributionTests
         => Calc("CONFIDENCE.NORM(0.05,2.5,50)")
             .Should().BeApproximately(0.69295191217483865, 1e-12);
 
+    [Theory]
+    [InlineData("CONFIDENCE.NORM(0.05,1,2147483648)", 4.22944282333276e-5)]
+    [InlineData("CONFIDENCE.NORM(0.05,1,2147483648.9)", 4.22944282333276e-5)]
+    [InlineData("CONFIDENCE.NORM(0.05,1,4294967296)", 2.99066770101937e-5)]
+    public void ConfidenceNorm_LargeSampleSizesMatchExcel(string formula, double expected)
+        => Calc(formula).Should().BeApproximately(expected, 1e-15);
+
     [Fact]
     public void Confidence_LegacyAliasMatchesConfidenceNorm()
         => Calc("CONFIDENCE(0.05,2.5,50)")
@@ -98,6 +105,11 @@ public partial class PhaseBDistributionTests
         double result = Calc("CONFIDENCE.T(0.05,2.5,10)");
         result.Should().BeApproximately(1.7872985, 5e-3);
     }
+
+    [Fact]
+    public void ConfidenceT_LargeSampleSizeMatchesExcel()
+        => Calc("CONFIDENCE.T(0.05,1,2147483648)")
+            .Should().BeApproximately(4.22944280955479e-5, 5e-13);
 
     // ── BINOM.DIST ────────────────────────────────────────────────────────────
 

@@ -438,6 +438,17 @@ public static class SlideShowAnimationOverlayMaterializer
         where TElement : class where TBitmap : class
     {
         if (plan.GroupWholeShape && (createGroup is null || addGroupChild is null)) return false;
+        if (plan.MixedTextRanges is { } mixed && plan.CharacterRanges.Count == 2 && !plan.GroupWholeShape)
+        {
+            var first = plan.CharacterRanges[0];
+            var second = plan.CharacterRanges[1];
+            var outer = mixed[first];
+            var inner = mixed[second];
+            if (first.Kind == AnimationKind.Entrance && second.Kind == AnimationKind.Exit && outer != inner &&
+                outer.Start <= inner.Start && inner.End <= outer.End)
+                return TryMaterializeContainedFade(plan, first, second, outer, inner, measure, render, create,
+                    add, targets, ref count, createGroup, addGroupChild);
+        }
         // Differently overlapping ranges cannot be composited independently without double painting.
         var groups = plan.CharacterRanges.GroupBy(a => plan.MixedTextRanges is { } mixed
                 ? mixed[a] : (Start: a.CharacterRangeStart!.Value, End: a.CharacterRangeEnd!.Value))
@@ -499,6 +510,56 @@ public static class SlideShowAnimationOverlayMaterializer
                 targets.RegisterParagraphRange(animation, styled);
             }
         }
+        return true;
+    }
+
+    private static bool TryMaterializeContainedFade<TElement, TBitmap>(
+        SlideShowAnimationOverlayShapePlan plan, ShapeAnimation entrance, ShapeAnimation exit,
+        (uint Start, uint End) outer, (uint Start, uint End) inner,
+        Func<SlideShape, uint, uint, IReadOnlyList<LayoutRect>?> measure,
+        Func<SlideShape, TBitmap?> render, Func<TBitmap, SlideShowAnimationOverlayElementPlan, TElement> create,
+        Action<TElement> add, SlideShowAnimationTargetRegistry<TElement> targets, ref int count,
+        Func<uint, double, TElement>? createGroup, Action<TElement, TElement>? addGroupChild)
+        where TElement : class where TBitmap : class
+    {
+        if (createGroup is null || addGroupChild is null) return false;
+        var outerRects = measure(plan.PrimaryShape, outer.Start, outer.End);
+        var innerRects = measure(plan.PrimaryShape, inner.Start, inner.End);
+        if (outerRects is null || outerRects.Count == 0 || innerRects is null || innerRects.Count == 0) return false;
+        var remainder = new List<IReadOnlyList<LayoutRect>>();
+        var text = plan.PrimaryShape.PlainText;
+        bool AddRemainder(uint start, uint end)
+        {
+            while (text[(int)start] == '\n') { if (start == end) return true; start++; }
+            while (text[(int)end] == '\n') { if (start == end) return true; end--; }
+            var rects = measure(plan.PrimaryShape, start, end);
+            if (rects is null || rects.Count == 0) return false;
+            remainder.Add(rects);
+            return true;
+        }
+        if (outer.Start < inner.Start && !AddRemainder(outer.Start, inner.Start - 1) ||
+            inner.End < outer.End && !AddRemainder(inner.End + 1, outer.End)) return false;
+        var body = SlideCloner.CloneShape(plan.PrimaryShape);
+        body.TextBody = null;
+        var textShape = SlideCloner.CloneShape(plan.PrimaryShape);
+        textShape.Fill = null;
+        textShape.Outline = null;
+        textShape.Effects = null;
+        var bodyBitmap = render(body);
+        var textBitmap = render(textShape);
+        if (bodyBitmap is null || textBitmap is null) return false;
+
+        CreateAndAdd(bodyBitmap, new(plan.ShapeId, null, 1), create, add, ref count);
+        CreateAndAdd(textBitmap, new(plan.ShapeId, null, 1) { ClipRects = outerRects, ExcludeClipRects = true }, create, add, ref count);
+        var group = createGroup(plan.ShapeId, 0);
+        add(group);
+        targets.RegisterParagraphRange(entrance, group);
+        void AddChild(TElement child) => addGroupChild(group, child);
+        foreach (var rects in remainder)
+            CreateAndAdd(textBitmap, new(plan.ShapeId, null, 1) { ClipRects = rects }, create, AddChild, ref count);
+        var innerElement = CreateAndAdd(textBitmap, new(plan.ShapeId, SlideShowAnimationPlaybackTargetKind.ParagraphRange, 1)
+            { ClipRects = innerRects }, create, AddChild, ref count);
+        targets.RegisterParagraphRange(exit, innerElement);
         return true;
     }
 

@@ -127,7 +127,7 @@ public static partial class BuiltInFunctions
     {
         double alpha = ToNumber(alphaValue);
         if (alpha <= 0 || alpha >= 1 || stdev <= 0 || size < 1) return ErrorValue.Num;
-        int n = (int)Math.Truncate(size);
+        double n = Math.Truncate(size);
         return NumberResult(NormSInv(1.0 - alpha / 2.0) * stdev / Math.Sqrt(n));
     }
 
@@ -148,7 +148,7 @@ public static partial class BuiltInFunctions
     {
         double alpha = ToNumber(alphaValue);
         if (alpha <= 0 || alpha >= 1 || stdev <= 0 || size < 1) return ErrorValue.Num;
-        int n = (int)Math.Truncate(size);
+        double n = Math.Truncate(size);
         if (n < 2) return ErrorValue.DivByZero; // measured: a sample size of 1 is #DIV/0!
         double df = n - 1;
         return NumberResult(TInv(1.0 - alpha / 2.0, df) * stdev / Math.Sqrt(n));

@@ -22,7 +22,10 @@ public sealed class MixedTextFadeAvaloniaTests
     [Fact]
     public Task CrossingEntrancesRevealOnlyNewText() => VerifyMixedFades(equivalent: false, crossing: true);
 
-    private static async Task VerifyMixedFades(bool equivalent, bool crossing = false)
+    [Fact]
+    public Task ContainedExitHidesOnlyInnerText() => VerifyMixedFades(equivalent: false, contained: true);
+
+    private static async Task VerifyMixedFades(bool equivalent, bool crossing = false, bool contained = false)
     {
         var ran = await HeadlessUiThread.Run(() =>
         {
@@ -37,8 +40,9 @@ public sealed class MixedTextFadeAvaloniaTests
             slide.Animations.Add(new ShapeAnimation { ShapeId = 7, Kind = AnimationKind.Entrance,
                 Preset = AnimationPreset.Fade, ParagraphRangeStart = 0, ParagraphRangeEnd = 0 });
             slide.Animations.Add(new ShapeAnimation { ShapeId = 7, Kind = crossing ? AnimationKind.Entrance : AnimationKind.Exit,
-                Preset = AnimationPreset.Fade, Trigger = equivalent || crossing ? AnimationTrigger.OnClick : AnimationTrigger.WithPrevious,
-                CharacterRangeStart = crossing ? 6u : equivalent ? 0u : 11u, CharacterRangeEnd = equivalent ? 9u : 16u });
+                Preset = AnimationPreset.Fade, Trigger = equivalent || crossing || contained ? AnimationTrigger.OnClick : AnimationTrigger.WithPrevious,
+                CharacterRangeStart = contained ? 3u : crossing ? 6u : equivalent ? 0u : 11u,
+                CharacterRangeEnd = contained ? 6u : equivalent ? 9u : 16u });
             var window = new SlideShowWindow(deck, startIndex: 0);
             try
             {
@@ -50,7 +54,9 @@ public sealed class MixedTextFadeAvaloniaTests
                 SlideShowAnimationOverlayMaterializer.Materialize<Control, RenderTargetBitmap>(
                     SlideShowAnimationOverlayPlanner.Build(deck, slide), s => (RenderTargetBitmap?)render.Invoke(window, [slide, s, 960d, 540d]),
                     (b, p) => (Control)create.Invoke(window, [b, 960d, 540d, p])!,
-                    e => canvas.Children.Add(e), targets, new HashSet<uint>(), measureCharacters: measure.Measure);
+                    e => canvas.Children.Add(e), targets, new HashSet<uint>(),
+                    (id, opacity) => new Canvas { Width = 960, Height = 540, Opacity = opacity },
+                    (group, child) => ((Canvas)group).Children.Add(child), measureCharacters: measure.Measure);
                 var ops = SlideShowController.BuildSteps(slide).SelectMany(step =>
                     SlideShowAnimationStepRendererPlanner.BuildOperations(step, deck, targets.BuildAvailability())).ToArray();
                 Assert.Equal(2, ops.Length);
@@ -91,7 +97,7 @@ public sealed class MixedTextFadeAvaloniaTests
                 var revealed = Frame();
                 AssertChangesWithin(before, revealed, 0, 9);
                 second.Opacity = crossing ? 1 : 0;
-                AssertChangesWithin(revealed, Frame(), equivalent ? 0u : 11u, equivalent ? 9u : 16u);
+                AssertChangesWithin(revealed, Frame(), contained ? 3u : equivalent ? 0u : 11u, contained ? 6u : equivalent ? 9u : 16u);
             }
             finally { window.Close(); }
         });

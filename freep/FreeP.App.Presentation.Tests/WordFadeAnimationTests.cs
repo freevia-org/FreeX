@@ -48,6 +48,33 @@ public sealed class WordFadeAnimationTests
         </p:iterate>
         """;
 
+    [Theory]
+    [InlineData("1")]
+    [InlineData("true")]
+    public void BackwardsWordFadeReversesSelectedWordsAndPlaybackOffsets(string backwards)
+    {
+        var deck = Deck();
+        var slide = deck.Slides[0];
+        var shape = slide.Shapes.Single(s => s.Id == 7);
+        var animation = new ShapeAnimation { ShapeId = 7, Kind = AnimationKind.Exit, Preset = AnimationPreset.Fade,
+            DurationMs = 400, CharacterRangeStart = 6, CharacterRangeEnd = 14,
+            PreservedIterationXml = Iterator.Replace("type=\"wd\"", $"type=\"wd\" backwards=\"{backwards}\"") };
+        slide.Animations.Add(animation);
+        var timing = Assert.IsType<SlideShowWordFadeTiming>(SlideShowWordFadePlanner.Plan(shape, animation));
+        Assert.Equal(new[] { new SlideShowWordFadeWord(10, 14, 0), new(6, 8, 200) }, timing.Words);
+        Assert.Equal(600, timing.DurationMs);
+        var targets = new SlideShowAnimationTargetRegistry<object>();
+        var measured = new List<(uint, uint)>();
+        SlideShowAnimationOverlayMaterializer.Materialize<object, object>(SlideShowAnimationOverlayPlanner.Build(deck, slide),
+            _ => new object(), (_, _) => new object(), _ => { }, targets, new HashSet<uint>(),
+            measureCharacters: (_, start, end) => { measured.Add((start, end)); return [new LayoutRect(start * 10, 0, (end - start + 1) * 10, 20)]; });
+        Assert.Equal(new[] { (10u, 14u), (6u, 8u) }, measured);
+        var operations = SlideShowAnimationStepRendererPlanner.BuildOperations(Assert.Single(SlideShowController.BuildSteps(slide)),
+            deck, targets.BuildAvailability()).Where(o => o.TargetKind == SlideShowAnimationPlaybackTargetKind.WordFade).ToArray();
+        Assert.Equal(new[] { 0, 200 }, operations.Select(o => o.Playback.DelayMs));
+        Assert.All(operations, o => Assert.NotNull(targets.Resolve(o)));
+    }
+
     private static Presentation Deck()
     {
         var deck = Presentation.CreateEmpty();
@@ -166,7 +193,7 @@ public sealed class WordFadeAnimationTests
         switch (caseName)
         {
             case "letters": animation.PreservedIterationXml = Iterator.Replace("wd", "lt"); break;
-            case "backwards": animation.PreservedIterationXml = Iterator.Replace("type=\"wd\"", "type=\"wd\" backwards=\"1\""); break;
+            case "backwards": animation.PreservedIterationXml = Iterator.Replace("type=\"wd\"", "type=\"wd\" backwards=\"invalid\""); break;
             case "malformed": animation.PreservedIterationXml = "<broken"; break;
             case "unicode": shape.TextBody!.Paragraphs[0].Runs[0].Text = "Cafe\u0301 words"; break;
             case "paragraphs": shape.TextBody!.Paragraphs.Add(new Paragraph { BulletKind = BulletKind.Char, Runs = { new Run { Text = "Next" } } }); break;

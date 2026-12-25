@@ -57,7 +57,10 @@ public sealed class WordFadeAvaloniaTests
     [Fact]
     public Task CharacterTargetWordClipLeavesUnselectedTextUnchanged() => VerifyWordClip(ranged: true);
 
-    private static async Task VerifyWordClip(bool ranged)
+    [Fact]
+    public Task BackwardsWordClipRevealsLastWordFirst() => VerifyWordClip(ranged: false, backwards: true);
+
+    private static async Task VerifyWordClip(bool ranged, bool backwards = false)
     {
         var ran = await HeadlessUiThread.Run(() =>
         {
@@ -72,6 +75,8 @@ public sealed class WordFadeAvaloniaTests
             slide.Animations.Add(new ShapeAnimation { ShapeId = 7, Preset = AnimationPreset.Fade,
                 CharacterRangeStart = ranged ? 6u : null, CharacterRangeEnd = ranged ? 14u : null,
                 Kind = AnimationKind.Entrance, PreservedIterationXml = """<p:iterate xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" type="wd"><p:tmPct val="50000"/></p:iterate>""" });
+            if (backwards) slide.Animations[0].PreservedIterationXml = slide.Animations[0].PreservedIterationXml!
+                .Replace("type=\"wd\"", "type=\"wd\" backwards=\"1\"");
             var window = new SlideShowWindow(deck, startIndex: 0);
             try
             {
@@ -104,7 +109,7 @@ public sealed class WordFadeAvaloniaTests
                 var before = Frame();
                 targets.Resolve(words[0])!.Opacity = 1;
                 var after = Frame();
-                var first = measure.Measure(shape, ranged ? 6u : 0u, ranged ? 8u : 4u)!.Single();
+                var first = measure.Measure(shape, backwards ? 10u : ranged ? 6u : 0u, backwards ? 14u : ranged ? 8u : 4u)!.Single();
                 double sx = 960d / (deck.SlideSizeCxEmu / 9525d), sy = 540d / (deck.SlideSizeCyEmu / 9525d);
                 int changed = 0, outside = 0;
                 for (int y = 0; y < 540; y++)

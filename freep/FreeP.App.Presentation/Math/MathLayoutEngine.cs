@@ -1350,7 +1350,7 @@ public static class MathLayoutEngine
             c.Children.Add(b);
             x += b.Metrics.Width;
 
-            // Separator glyph between elements (m:sepChr; default ",", suppressed when
+            // Separator glyph between elements (m:sepChr; default U+2502, suppressed when
             // there's only one element or the value is explicitly empty).
             if (i < innerBoxes.Count - 1)
             {
@@ -1659,10 +1659,10 @@ public static class MathLayoutEngine
     private static MathBox LayoutEqArray(MathNode.EqArray eqArray, string fontFamily, double fontSizePt, LayoutOptions options)
     {
         double em = Em(fontSizePt);
-        double rowGap = options.InterEquationSpacingDip ?? ResolveMathArrayGap(
+        double rowGap = options.InterEquationSpacingDip ?? ResolveMathRowGap(
             ToMathArraySpacingRule(eqArray.RowSpacingRule),
             eqArray.RowSpacing,
-            em * 0.20);
+            fontFamily, fontSizePt);
 
         if (eqArray.ColumnSeparatorColumns.Any(columns => columns.Count > 0))
             return LayoutEqArrayWithColumnSeparators(eqArray, fontFamily, fontSizePt, options, rowGap, em);
@@ -2163,10 +2163,10 @@ public static class MathLayoutEngine
             cellGapH = em * 0.5 * Math.Max(0, matrix.ColumnGap ?? 0);
         else if (matrix.ColumnGapRule == MathNode.Matrix.MatrixSpacingRule.Exactly)
             cellGapH = TwipsToDip(matrix.ColumnGap ?? 0);
-        double cellGapV = ResolveMathArrayGap(
+        double cellGapV = ResolveMathRowGap(
             ToMathArraySpacingRule(matrix.RowSpacingRule),
             matrix.RowSpacing,
-            em * 0.20);
+            fontFamily, fontSizePt);
 
         if (matrix.Rows.Count == 0)
             return MakeGlyph("", fontFamily, fontSizePt, false);
@@ -2250,6 +2250,19 @@ public static class MathLayoutEngine
         }
 
         return container;
+    }
+
+    private static double ResolveMathRowGap(
+        MathArraySpacingRule? rule, int? value, string fontFamily, double fontSizePt)
+    {
+        if (rule == MathArraySpacingRule.Multiple)
+        {
+            // rSp is in half-lines, not multiples of the default inter-row gap.
+            double lineHeight = MakeGlyph("M", fontFamily, fontSizePt, false).Metrics.Height;
+            return lineHeight * Math.Max(0, value ?? 0) / 2.0;
+        }
+
+        return ResolveMathArrayGap(rule, value, Em(fontSizePt) * 0.20);
     }
 
     private static double ResolveMathArrayGap(
