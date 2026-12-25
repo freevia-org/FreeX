@@ -69,8 +69,20 @@ public sealed partial class DocumentView
     {
         text = string.Empty;
         selection = default;
-        if (IsEditingLocked || SelectedCellRange is not null)
+        if (SelectedCellRange is not null)
             return false;
+
+        // A protected form can still contain an editable field. Never disclose the surrounding
+        // protected paragraph to the input method; its offsets are local to the field instead.
+        if (IsEditingLocked)
+        {
+            if (!TryResolveContentControlTextCaret(out var field) || !TryGetContentControlSpanRuns(field, out var runs))
+                return false;
+            text = string.Concat(runs.Select(run => run.Text));
+            selection = new TextSelection(Math.Clamp(field.Start, 0, text.Length),
+                Math.Clamp(field.Start + field.Length, 0, text.Length));
+            return true;
+        }
 
         Paragraph? paragraph;
         int anchor, caret;
@@ -161,6 +173,11 @@ public sealed partial class DocumentView
             return;
         var anchor = Math.Clamp(selection.Start, 0, text.Length);
         var caret = Math.Clamp(selection.End, 0, text.Length);
+        if (IsEditingLocked && TryResolveContentControlTextCaret(out var field))
+        {
+            anchor += field.SpanStart;
+            caret += field.SpanStart;
+        }
         _settingImeSelection = true;
         try
         {
@@ -223,6 +240,8 @@ public sealed partial class DocumentView
         if (TryGetImeContext(out _, out var selection) && selection.Start != selection.End)
         {
             var offset = Math.Min(selection.Start, selection.End);
+            if (IsEditingLocked && TryResolveContentControlTextCaret(out var field))
+                offset += field.SpanStart;
             foreach (var pc in _placed)
             {
                 var match = _cellCaret is { } cell
