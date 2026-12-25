@@ -14,7 +14,14 @@ internal static partial class XlsxChartXmlWriter
             // text. An auto-linked/blank title (no <c:tx> in the source file) can still carry an
             // explicit manual layout/overlay below -- omitting <c:tx> here keeps that case
             // faithful instead of writing a bogus empty <a:t/> run.
-            string.IsNullOrWhiteSpace(chart.Title)
+            !string.IsNullOrWhiteSpace(chart.TitleFormula)
+                ? new XElement(chartNs + "tx",
+                    new XElement(chartNs + "strRef",
+                        new XElement(chartNs + "f", chart.TitleFormula),
+                        new XElement(chartNs + "strCache",
+                            new XElement(chartNs + "ptCount", new XAttribute("val", 1)),
+                            new XElement(chartNs + "pt", new XAttribute("idx", 0), new XElement(chartNs + "v", chart.Title ?? "")))))
+                : string.IsNullOrWhiteSpace(chart.Title)
                 ? null
                 : new XElement(chartNs + "tx",
                     new XElement(chartNs + "rich",
@@ -39,6 +46,7 @@ internal static partial class XlsxChartXmlWriter
     /// </summary>
     private static bool ShouldWriteChartTitle(ChartModel chart, XNamespace chartNs) =>
         !string.IsNullOrWhiteSpace(chart.Title) ||
+        !string.IsNullOrWhiteSpace(chart.TitleFormula) ||
         ToManualLayoutXml(chart.TitleLayout, chartNs) is not null ||
         chart.TitleOverlay;
 

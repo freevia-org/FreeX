@@ -56,6 +56,7 @@ public sealed partial class NativeJsonAdapter
         FirstColIsCategories = chart.FirstColIsCategories,
         SeriesInRows = chart.SeriesInRows,
         Title = chart.Title,
+        TitleFormula = chart.TitleFormula,
         TitleLayout = chart.TitleLayout,
         TitleOverlay = chart.TitleOverlay,
         XAxisTitleFontSize = chart.XAxisTitleFontSize,
