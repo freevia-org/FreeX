@@ -236,16 +236,18 @@ public sealed partial class DocumentView
         return true;
     }
 
-    private bool ActivateHfLegacyField()
+    internal bool ActivateHfLegacyField(Point point)
     {
-        if (_hfCaret is not { } caret || !TryGetLegacyField(out var span, out _, out _)
-            || span.Run.ComplexField?.FormField is not { } field
+        if (LegacyHeaderFooterItemAt(point) is not { Target: { } target, LegacyField: { FormField: { } field } identity } item
+            || GetHfParagraph(target) is not { } paragraph
+            || paragraph.Runs.FirstOrDefault(run => ReferenceEquals(run.ComplexField, identity)) is not { } run
             || !LegacyFormFieldInteractionPlanner.CanFill(field, RestrictEditingPolicy))
             return false;
-        if (field.Kind == LegacyFormFieldKind.Text && !LegacyFormField.IsBlankText(span.Run.Text))
+        if (field.Kind == LegacyFormFieldKind.Text && !LegacyFormField.IsBlankText(run.Text))
             return false;
-        _hfCaret = (caret.Target, span.End);
-        _hfSelectionAnchor = (caret.Target, span.Start);
+        var span = new LegacyFieldSpan(run, item.ModelStartOffset, item.ModelStartOffset + run.Text.Length);
+        PlaceCaretInHeaderFooter(target, span.End);
+        _hfSelectionAnchor = (target, span.Start);
         if (field.Kind == LegacyFormFieldKind.CheckBox
             && LegacyFormFieldInteractionPlanner.ToggleCheckBox(field) is { } toggled)
             ApplyLegacyFieldEdit(span, toggled.Text, toggled.Field, 0);

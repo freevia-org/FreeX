@@ -2297,11 +2297,13 @@ public sealed partial class DocumentView : Control
     }
 
     /// <summary>Horizontal distance from <paramref name="x"/> to a rendered H/F item's drawn text range (0 when inside).</summary>
-    internal ComplexField? LegacyHeaderFooterFieldAt(Point point)
+    internal ComplexField? LegacyHeaderFooterFieldAt(Point point) => LegacyHeaderFooterItemAt(point)?.LegacyField;
+
+    private HfRenderItem? LegacyHeaderFooterItemAt(Point point)
     {
         foreach (var item in _headerFooterItems)
         {
-            if (item.Target is null || item.LegacyField is not { } field
+            if (item.Target is null || item.LegacyField is null
                 || point.Y < item.Y || point.Y >= item.Y + item.LineHeight
                 || HfItemHorizontalDistance(item, point.X) != 0)
                 continue;
@@ -2309,7 +2311,7 @@ public sealed partial class DocumentView : Control
             var width = Build(item.Text.Length == 0 ? " " : item.Text, item.Fmt).WidthIncludingTrailingWhitespace;
             var left = item.X + AlignmentOffset(item.Alignment, item.AvailableWidth, width, isLast: true);
             if (point.X >= left && point.X < left + width)
-                return field;
+                return item;
         }
         return null;
     }
@@ -22988,7 +22990,7 @@ public sealed partial class DocumentView : Control
             // AV-CCEDIT: the caret is now on the clicked character -- if that is a field, the click
             // OPERATES it (toggle, list, calendar), exactly as it does in the body.
             if (updateKind == PointerUpdateKind.LeftButtonPressed && !shift
-                && (ActivateHfLegacyField() || TryActivateHfContentControl()))
+                && (ActivateHfLegacyField(point) || TryActivateHfContentControl()))
             {
                 CaretMoved?.Invoke();
                 e.Handled = true;
