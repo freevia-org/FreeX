@@ -18,6 +18,9 @@ public sealed partial class DocumentView
             || node.RunIndex < 0 || node.RunIndex >= paragraph.Runs.Count
             || ContentControlInteractionPlanner.IsBlockContentControlLocked(paragraph.BlockContentControl))
             return false;
+        if (node.IsLegacyFormField)
+            return paragraph.Runs[node.RunIndex].ComplexField?.FormField is { Kind: LegacyFormFieldKind.Text } legacy
+                && LegacyFormFieldInteractionPlanner.CanFill(legacy, RestrictEditingPolicy);
         return ContentControlInteractionPlanner.CanEditContentControlText(
             paragraph.Runs[node.RunIndex], RestrictEditingPolicy);
     }
@@ -26,6 +29,21 @@ public sealed partial class DocumentView
     {
         if (!CanSetAutomationControlValue(node) || AutomationValueParagraph(node) is not { } paragraph)
             return false;
+        if (node.IsLegacyFormField)
+        {
+            var run = paragraph.Runs[node.RunIndex];
+            var field = run.ComplexField!;
+            var legacy = field.FormField!;
+            if (legacy.MaxLength is { } max && value.Length > max)
+                return false;
+            var exit = LegacyFormFieldInteractionPlanner.FormatOnExit(legacy,
+                value.Length == 0 ? LegacyFormField.BlankTextResult : value);
+            if (!exit.IsValid)
+                return false;
+            _bus.Execute(new SetLegacyFormFieldCommand(field, exit.Text, legacy));
+            InvalidateLayoutAndVisual();
+            return true;
+        }
         var span = ContentControlSpans(paragraph).FirstOrDefault(s => s.FirstRunIndex == node.RunIndex);
         if (span.RunCount == 0)
             return false;
