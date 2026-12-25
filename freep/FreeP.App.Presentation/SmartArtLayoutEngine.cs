@@ -128,6 +128,9 @@ public static class SmartArtLayoutEngine
         if (data.LayoutUniqueId.Replace('\\', '/').Trim().Split('/').Last().Equals("pictureStrips", StringComparison.OrdinalIgnoreCase))
             return LayoutPictureStrips(nodes, frameXEmu, frameYEmu, frameCxEmu, frameCyEmu, stylePlan);
 
+        if (data.LayoutUniqueId.Replace('\\', '/').Trim().Split('/').Last().Equals("continuousPictureList", StringComparison.OrdinalIgnoreCase))
+            return LayoutContinuousPictureList(nodes, frameXEmu, frameYEmu, frameCxEmu, frameCyEmu, stylePlan);
+
         if (IsPictureLineupLayout(data.LayoutUniqueId))
             return LayoutPictureLineup(nodes, frameXEmu, frameYEmu, frameCxEmu, frameCyEmu, stylePlan);
 
@@ -2552,6 +2555,36 @@ public static class SmartArtLayoutEngine
                 : MakePicturePlaceholder((uint)(1500 + i * 2), left, top, imageW, rowH, style));
             shapes.Add(MakeCaption((uint)(1501 + i * 2), node.Text, style, left + imageW + inset,
                 top, Math.Max(rowW - imageW - inset, 1), rowH));
+        }
+        return shapes;
+    }
+
+    private static IReadOnlyList<SlideShape>? LayoutContinuousPictureList(
+        List<SmartArtNode> nodes, long x, long y, long w, long h, SmartArtStylePlan styles)
+    {
+        if (nodes.Count is < 2 or > 6 || w <= 0 || h <= 0)
+            return null;
+
+        long padX = Math.Max((long)(w * OuterPaddingFrac), 1);
+        long padY = Math.Max((long)(h * OuterPaddingFrac), 1);
+        long railW = Math.Max(w - 2 * padX, 1);
+        long imageH = Math.Max((long)((h - 2 * padY) * 0.62), 1);
+        long captionH = Math.Max(h - 2 * padY - imageH, 1);
+        var shapes = new List<SlideShape>(nodes.Count * 2);
+        for (int i = 0; i < nodes.Count; i++)
+        {
+            var node = nodes[i];
+            var style = styles.GetNodeStyle(i, node.Level, SmartArtFamily.List);
+            // Divide by boundaries so rounding cannot introduce gaps in the rail.
+            long left = x + padX + railW * i / nodes.Count;
+            long right = x + padX + railW * (i + 1) / nodes.Count;
+            long cellW = Math.Max(right - left, 1);
+            shapes.Add(node.Picture is { Bytes.Length: > 0 }
+                ? new SlideShape { Id = (uint)(1600 + 2 * i), Name = $"SmartArt_ContinuousPicture_{i}",
+                    Kind = SlideShapeKind.Picture, Picture = node.Picture, OffsetXEmu = left, OffsetYEmu = y + padY,
+                    ExtentCxEmu = cellW, ExtentCyEmu = imageH }
+                : MakePicturePlaceholder((uint)(1600 + 2 * i), left, y + padY, cellW, imageH, style));
+            shapes.Add(MakeCaption((uint)(1601 + 2 * i), node.Text, style, left, y + padY + imageH, cellW, captionH));
         }
         return shapes;
     }

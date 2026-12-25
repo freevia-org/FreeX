@@ -856,6 +856,25 @@ public sealed class SmartArtLayoutTests
         shapes.Where(s => s.Kind == SlideShapeKind.AutoShape)
             .Select(s => s.PlainText)
             .Should().ContainInOrder("Alpha", "Beta", "Gamma");
+        var pictures = shapes.Where(s => s.Kind == SlideShapeKind.Picture).ToList();
+        var captions = shapes.Where(s => s.Kind == SlideShapeKind.AutoShape).ToList();
+        for (int i = 0; i < pictures.Count; i++)
+        {
+            captions[i].OffsetXEmu.Should().Be(pictures[i].OffsetXEmu);
+            captions[i].OffsetYEmu.Should().Be(pictures[i].OffsetYEmu + pictures[i].ExtentCyEmu);
+            if (i > 0)
+                pictures[i].OffsetXEmu.Should().Be(pictures[i - 1].OffsetXEmu + pictures[i - 1].ExtentCxEmu);
+        }
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(7)]
+    public void ContinuousPictureList_UnsupportedCountReturnsFallback(int count)
+    {
+        var data = MakeData(SmartArtFamily.List, Enumerable.Range(0, count).Select(i => i.ToString()).ToArray());
+        data.LayoutUniqueId = "urn:microsoft.com/office/officeart/2005/8/layout/continuousPictureList";
+        SmartArtLayoutEngine.Layout(data, FrameX, FrameY, FrameCx, FrameCy, DefaultTheme()).Should().BeNull();
     }
 
     [Fact]
