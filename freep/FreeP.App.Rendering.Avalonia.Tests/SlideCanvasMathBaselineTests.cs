@@ -1820,7 +1820,7 @@ public sealed class SlideCanvasMathBaselineTests
                 var defaultBox = MathLayoutEngine.Layout(ParseOmml(MatrixOmml()), "Cambria Math", 18.0);
                 var centeredBox = MathLayoutEngine.Layout(ParseOmml(MatrixOmml("<m:baseJc m:val=\"ctr\"/>")), "Cambria Math", 18.0);
                 var spacedBox = MathLayoutEngine.Layout(ParseOmml(MatrixOmml(
-                    "<m:baseJc m:val=\"bot\"/><m:rSpRule m:val=\"2\"/><m:cGpRule m:val=\"3\"/><m:cGp m:val=\"24\"/><m:cSp m:val=\"240\"/>")),
+                    "<m:baseJc m:val=\"bot\"/><m:rSpRule m:val=\"2\"/><m:cGpRule m:val=\"3\"/><m:cGp m:val=\"480\"/><m:cSp m:val=\"240\"/>")),
                     "Cambria Math",
                     18.0);
 
