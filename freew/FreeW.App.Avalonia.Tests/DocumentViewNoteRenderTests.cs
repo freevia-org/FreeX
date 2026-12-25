@@ -29,6 +29,32 @@ public sealed class DocumentViewNoteRenderTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public async Task PageCounts_IncludePagesCreatedByLongEndnotes(bool complex)
+    {
+        var ran = await OnUiThread(() =>
+        {
+            var doc = DocWithEndnote(1, "");
+            var body = (Paragraph)doc.Blocks[0];
+            body.Runs.Insert(0, Run.NumPagesField("staleBody"));
+            var note = new Paragraph();
+            note.Runs.Add(complex ? Run.ComplexFieldRun(" NUMPAGES ", "staleNote") : Run.NumPagesField("staleNote"));
+            note.Runs.Add(new Run(" " + string.Join(" ", Enumerable.Range(1, 1200).Select(i => $"word{i}"))));
+            doc.Endnotes[1].Content.Clear();
+            doc.Endnotes[1].Content.Add(note);
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 12000));
+            view.PageCount.Should().BeGreaterThan(1);
+            string.Concat(view.GetPlacedForBlock(0).Select(item => item.Ch)).Should().StartWith(view.PageCount.ToString());
+            view.NoteRenderItems.Select(item => item.Text).Should().Contain(view.PageCount.ToString());
+            note.Runs[0].Text.Should().Be("staleNote");
+        });
+        Assert.True(ran);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task NotePageCounts_IncludeFootnoteContinuationPages(bool complex)
     {
         var ran = await OnUiThread(() =>

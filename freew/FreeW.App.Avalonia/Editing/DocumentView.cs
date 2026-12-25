@@ -173,6 +173,7 @@ public sealed partial class DocumentView : Control
     private int[] _bodyBlockSectionAssignments = [];
     private int[] _bodySectionPageCounts = [];
     private int _bodyFieldPageCount = 1;
+    private int _endnotePageCountAdjustment;
     private Dictionary<Run, string> _bodyPageFieldValues = new(ReferenceEqualityComparer.Instance);
     private int _bodyPageCount;
     // FO4: inline (non-floating) drawing objects rendered in the text flow.
@@ -7850,8 +7851,9 @@ public sealed partial class DocumentView : Control
         }
     }
 
-    private void Relayout(double width)
+    private void Relayout(double width, int endnoteExtraPages = 0, int pageCountPass = 0)
     {
+        _endnotePageCountAdjustment = endnoteExtraPages;
         _lineEdgeCaret = null;
         _bidiRevisionColors = null;
         _verticalWrapOffsetForLine = null;
@@ -7899,7 +7901,7 @@ public sealed partial class DocumentView : Control
         _pageColumnPlans.Clear();
         _bodyBlockSectionAssignments = ComputeBlockSectionAssignments();
         _bodySectionPageCounts = Enumerable.Repeat(1, Math.Max(1, _doc.Sections.Count)).ToArray();
-        _bodyFieldPageCount = 1;
+        _bodyFieldPageCount = 1 + endnoteExtraPages;
         _bodyPageFieldValues.Clear();
         _bodyPageCount = 0;
         _tabLeaderSpans.Clear(); // AV-TAB
@@ -8154,6 +8156,14 @@ public sealed partial class DocumentView : Control
             BuildFootnoteItems();
             var pagesBeforeEndnotes = _pageCount;
             BuildEndnoteItems();
+            // Endnotes can create additional physical pages after body/footnote pagination.
+            // Feed that count back through layout because NUMPAGES itself can change wrapping.
+            var extraPages = _pageCount - pagesBeforeEndnotes;
+            if (pageCountPass < 8 && extraPages != endnoteExtraPages && HasVisibleBodyNumPagesFields())
+            {
+                Relayout(width, extraPages, pageCountPass + 1);
+                return;
+            }
             if (_surfacePlan.PageStack is not null && _pageCount != pagesBeforeEndnotes)
                 _pageSectionPlans = ComputePageSectionMap(_pageCount);
             _differentOddEvenWatermarks = HeaderFooterPagePlanner.UsesDifferentOddEvenPages(_doc);
@@ -9496,13 +9506,13 @@ public sealed partial class DocumentView : Control
             var desiredBands = new Dictionary<int, double>(_footnoteBandHeightByPage);
             var pageLabelsChanged = includePageFields && UpdateBodyPageFieldValues();
             var stable = appliedCounts.SequenceEqual(desiredCounts)
-                && (!includeDocumentFields || _bodyFieldPageCount == _pageCount)
+                && (!includeDocumentFields || _bodyFieldPageCount == _pageCount + _endnotePageCountAdjustment)
                 && !pageLabelsChanged
                 && FootnoteBandsEqual(appliedBands, desiredBands);
 
             _bodySectionPageCounts = desiredCounts;
             if (includeDocumentFields)
-                _bodyFieldPageCount = _pageCount;
+                _bodyFieldPageCount = _pageCount + _endnotePageCountAdjustment;
             _contentHeight = _surfacePlan.ScrollableHeightForPages(_pageCount);
             if (stable)
                 return;
@@ -10898,7 +10908,7 @@ public sealed partial class DocumentView : Control
         if (includeSectionFields)
             _bodySectionPageCounts = ComputeBodySectionPageCounts();
         if (includeDocumentFields)
-            _bodyFieldPageCount = _pageCount;
+            _bodyFieldPageCount = _pageCount + _endnotePageCountAdjustment;
         if (includePageFields)
             UpdateBodyPageFieldValues();
 
@@ -10921,9 +10931,9 @@ public sealed partial class DocumentView : Control
             var counts = includeSectionFields ? ComputeBodySectionPageCounts() : _bodySectionPageCounts;
             var countsChanged = !_bodySectionPageCounts.SequenceEqual(counts);
             _bodySectionPageCounts = counts;
-            var documentCountChanged = includeDocumentFields && _bodyFieldPageCount != _pageCount;
+            var documentCountChanged = includeDocumentFields && _bodyFieldPageCount != _pageCount + _endnotePageCountAdjustment;
             if (includeDocumentFields)
-                _bodyFieldPageCount = _pageCount;
+                _bodyFieldPageCount = _pageCount + _endnotePageCountAdjustment;
             var pageLabelsChanged = includePageFields && UpdateBodyPageFieldValues();
             var mappingChanged = !previousPlan.Pages.Select(page => page.LogicalBodyPageIndex)
                 .SequenceEqual(_footnotePhysicalPagePlan.Pages.Select(page => page.LogicalBodyPageIndex));
