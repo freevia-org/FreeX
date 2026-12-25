@@ -1,4 +1,5 @@
 using Avalonia;
+using Avalonia.Controls;
 using Avalonia.Media.Imaging;
 using FreeX.Core.Model;
 using SkiaSharp;
@@ -389,4 +390,82 @@ public sealed class WorksheetBackgroundPixelTests
             return true;
         }, CancellationToken.None);
 
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task CenterAcrossSelectionPaintsAtTheSpanCenter(bool rtl) =>
+        AvaloniaParityCaptureSession.Session.Dispatch(() =>
+        {
+            double RenderCenter(bool acrossSelection)
+            {
+            var window = new MainWindow([]);
+            try
+            {
+                var sheet = window.Session.ActiveSheet;
+                sheet.IsRightToLeft = rtl;
+                sheet.ShowHeadings = false;
+                sheet.ShowGridlines = false;
+                var across = window.Session.Workbook.RegisterStyle(new CellStyle
+                {
+                    HorizontalAlignment = HorizontalAlignment.CenterAcrossSelection,
+                    FontColor = new CellColor(240, 0, 0)
+                });
+                var center = window.Session.Workbook.RegisterStyle(new CellStyle
+                {
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    FontColor = new CellColor(240, 0, 0)
+                });
+                void Set(uint col, ScalarValue value, StyleId style)
+                {
+                    var cell = Cell.FromValue(value);
+                    cell.StyleId = style;
+                    sheet.SetCell(new CellAddress(sheet.Id, 1, col), cell);
+                }
+                for (uint col = 1; col <= 3; col++)
+                    Set(col, col == (acrossSelection ? 1u : 2u) ? new TextValue("Across") : BlankValue.Instance,
+                        acrossSelection || col != 2 ? across : center);
+                if (acrossSelection)
+                    FreeX.Core.Calc.CenterAcrossSelectionPlanner.FindSpan(window.Session.Workbook, sheet, 1, 1)
+                        .Should().Be((1u, 3u));
+                window.Session.UpdateViewportSize(120, 300);
+
+                {
+                    var grid = window.RebuildSheetGridForTest();
+                    var root = new Grid
+                    {
+                        FlowDirection = global::Avalonia.Media.FlowDirection.LeftToRight,
+                        Children = { grid }
+                    };
+                    root.Measure(new Size(300, 120));
+                    root.Arrange(new Rect(0, 0, 300, 120));
+                    using var rendered = new RenderTargetBitmap(new PixelSize(300, 120), new Vector(96, 96));
+                    rendered.Render(root);
+                    using var png = new MemoryStream();
+                    rendered.Save(png);
+                    using var bitmap = SKBitmap.Decode(png.ToArray());
+                    var red = new List<int>();
+                    for (var y = 0; y < bitmap.Height; y++)
+                    for (var x = 0; x < bitmap.Width; x++)
+                    {
+                        var pixel = bitmap.GetPixel(x, y);
+                        if (pixel.Red > 180 && pixel.Green < 80 && pixel.Blue < 80) red.Add(x);
+                    }
+                    red.Should().NotBeEmpty();
+                    return red.Average();
+                }
+
+
+            }
+            finally
+            {
+                window.AllowCloseWithoutDirtyPromptForParityCapture();
+                window.Close();
+            }
+            }
+            var actual = RenderCenter(true);
+            var reference = RenderCenter(false);
+            actual.Should().BeApproximately(reference, 3);
+            return true;
+        }, CancellationToken.None);
 }
