@@ -540,6 +540,10 @@ public sealed partial class FormulaEvaluator
                          arg is not OmittedArgumentNode && value is BlankValue)
                     // Explicit blanks are zero; omitted arguments retain their defaults.
                     expandedArgs.Add(new NumberValue(0));
+                else if (functionName == "SEQUENCE" && argIndex < 4 &&
+                         arg is not OmittedArgumentNode && value is BlankValue)
+                    // A referenced blank is zero; an omitted slot defaults to one.
+                    expandedArgs.Add(new NumberValue(0));
                 else
                     expandedArgs.Add(value);
             }
