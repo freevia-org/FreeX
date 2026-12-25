@@ -7853,7 +7853,8 @@ public static partial class ChartRenderPlanner
         }
 
         var valueLabels = new List<ChartTextPlan>();
-        if (importedRadar || authoredScale)
+        var valueLabelFormat = BuildAxisLabelFormatPlan(axis);
+        if (importedRadar || authoredScale || valueLabelFormat.HasValue)
         {
             for (int ring = 0; ring <= ringCount; ring++)
             {
@@ -7861,8 +7862,8 @@ public static partial class ChartRenderPlanner
                 double ringRadius = radius * fraction;
                 double labelY = center.Y - ringRadius - 7.0 + ImportedRadarValueLabelOffsetY;
                 valueLabels.Add(new ChartTextPlan(
-                    FormatAxisValue(InterpolateFiniteRange(radarMin, radarMax,
-                        axis.ReverseOrder ? 1 - fraction : fraction)),
+                    FormatChartAxisLabelValue(chart, InterpolateFiniteRange(radarMin, radarMax,
+                        axis.ReverseOrder ? 1 - fraction : fraction), axis),
                     new ChartPlanRect(
                         center.X - 58.0 + ImportedRadarValueLabelOffsetX,
                         labelY,
@@ -7870,7 +7871,8 @@ public static partial class ChartRenderPlanner
                         14.0),
                     IsBold: false,
                     FontSize: ResolveTextFontSize(chart, 6.5),
-                    Alignment: ChartPlanTextAlignment.Right));
+                    Alignment: ChartPlanTextAlignment.Right,
+                    AxisLabelFormat: valueLabelFormat));
             }
         }
 
