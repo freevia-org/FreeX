@@ -74,7 +74,7 @@ using FreeX.App.Presentation.Shapes;
 
 using AvaloniaEllipse = Avalonia.Controls.Shapes.Ellipse;
 using AvaloniaGrid = Avalonia.Controls.Grid;
-using AvaloniaHorizontalAlignment = Avalonia.Layout.HorizontalAlignment;
+using AvaloniaHorizontalAlignment = global::Avalonia.Layout.HorizontalAlignment;
 using AvaloniaRectangle = Avalonia.Controls.Shapes.Rectangle;
 using AvaloniaVerticalAlignment = Avalonia.Layout.VerticalAlignment;
 using CellHAlign = FreeX.Core.Model.HorizontalAlignment;
@@ -5547,6 +5547,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             }
         }
 
+        AddCenterAcrossSelectionText(grid, rowMetrics, colMetrics, showHeadings, zoomFactor);
         if (splitRowCount == 0 && splitColCount == 0)
         {
             AddCellTextOverflowOverlayToGrid(grid, cellsByAddress, rowMetrics, colMetrics, showHeadings, zoomFactor);
@@ -7853,6 +7854,77 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
     private static double GetDisplayedRowHeight(RowMetric metric, double zoomFactor) =>
         Math.Max(MinimumDisplayedRowHeight, metric.Height) * zoomFactor;
 
+    private void AddCenterAcrossSelectionText(
+        AvaloniaGrid grid,
+        IReadOnlyList<RowMetric> rows,
+        IReadOnlyList<ColMetric> columns,
+        bool showHeadings,
+        double zoom)
+    {
+        var sheet = _session.ActiveSheet;
+        var offset = showHeadings ? 1 : 0;
+        for (var ri = 0; ri < rows.Count; ri++)
+        for (var ci = 0; ci < columns.Count; ci++)
+        {
+            var row = rows[ri].Row;
+            var col = columns[ci].Col;
+            if (ci != 0 && sheet.GetCell(new CellAddress(sheet.Id, row, col)) is null &&
+                !sheet.HasSpillValues)
+                continue;
+            if (CenterAcrossSelectionPlanner.FindSpan(_session.Workbook, sheet, row, col) is not { } span ||
+                span.End == span.Start || (col != span.Start && ci != 0))
+                continue;
+            var address = new CellAddress(sheet.Id, row, span.Start);
+            if (Equals(_inlineCellEditAddress, address) || _session.ResolveDisplayCell(address) is not { } cell ||
+                string.IsNullOrEmpty(cell.DisplayText) || cell.ConditionalIcon is not null ||
+                cell.ConditionalDataBar is { ShowValue: false })
+                continue;
+            var last = ci;
+            while (last + 1 < columns.Count && columns[last + 1].Col <= span.End)
+                last++;
+            var style = cell.Style;
+            var flow = MapCellFlowDirection(CellTextOrientationLayoutPlanner.ResolveIsEffectivelyRightToLeft(
+                style?.ReadingOrder ?? CellReadingOrder.Context, sheet.IsRightToLeft));
+            IReadOnlyList<ResolvedCellTextRun>? runs = null;
+            if (sheet.RichTextRuns.TryGetValue(address, out var rawRuns))
+                runs = ResolveWorksheetRichRuns(rawRuns, style ?? CellStyle.Default, _session.Workbook, zoom, cell.DisplayText);
+            var size = Math.Max(1, ToWorksheetDisplayFontSize(style?.FontSize) * zoom);
+            var materialization = CellTextMaterializationPlanner.Plan(cell.DisplayText, false, style, size, runs,
+                CellTextMaterializationProfile.Avalonia);
+            var text = new TextBlock
+            {
+                FontFamily = ResolveAvaloniaCellFontFamily(style, _session.Workbook.Theme),
+                FontSize = materialization.RenderedFontSize,
+                FontWeight = style?.Bold == true ? FontWeight.Bold : FontWeight.Normal,
+                FontStyle = style?.Italic == true ? FontStyle.Italic : FontStyle.Normal,
+                Foreground = style is null ? Brushes.Black : Brush(style.ResolveFontColor(_session.Workbook.Theme)),
+                FlowDirection = flow,
+                TextWrapping = TextWrapping.NoWrap,
+                HorizontalAlignment = global::Avalonia.Layout.HorizontalAlignment.Center,
+                VerticalAlignment = style?.VerticalAlignment switch
+                {
+                    CellVAlign.Top => global::Avalonia.Layout.VerticalAlignment.Top,
+                    CellVAlign.Center => global::Avalonia.Layout.VerticalAlignment.Center,
+                    _ => global::Avalonia.Layout.VerticalAlignment.Bottom
+                },
+                IsHitTestVisible = false,
+                ZIndex = 51
+            };
+            if (CellRichTextInlinesBuilder.HasRuns(runs))
+                CellRichTextInlinesBuilder.Build(runs!, text.Inlines!, color => Brush(color));
+            else
+            {
+                text.Text = cell.DisplayText;
+                text.TextDecorations = BuildTextDecorations(style);
+            }
+            AvaloniaGrid.SetRow(text, ri + offset);
+            AvaloniaGrid.SetColumn(text, ci + offset);
+            AvaloniaGrid.SetColumnSpan(text, last - ci + 1);
+            grid.Children.Add(text);
+            ci = last;
+        }
+    }
+
     private void AddCellTextOverflowOverlayToGrid(
         AvaloniaGrid grid,
         IReadOnlyDictionary<(uint Row, uint Col), DisplayCell> cellsByAddress,
@@ -7897,6 +7969,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             ZIndex = 50,
         };
         AutomationProperties.SetAutomationId(layer, "WorksheetCellTextOverflowOverlay");
+
 
         if (renderingViewport is null && (!splitBand || scrollingBand))
             AddScrolledCellTextOverflow(layer, cellsByAddress, rowMetrics, colMetrics,
@@ -10249,6 +10322,16 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
 
         // A zero-width bar has no paint instruction, but Show Bar Only still hides the value.
         var displayText = cell.ConditionalDataBar is { ShowValue: false } ? string.Empty : cell.DisplayText;
+        // The text is painted over the full center-across span by the worksheet overlay.
+        if (!renderOnly && !string.IsNullOrEmpty(displayText) && mergeRegion is null && cell.ConditionalIcon is null &&
+            cell.ConditionalDataBar is not { ShowValue: false } &&
+            style?.HorizontalAlignment == CellHAlign.CenterAcrossSelection &&
+            CenterAcrossSelectionPlanner.FindSpan(_session.Workbook, _session.ActiveSheet, row, col) is { } across &&
+            across.Start == col && across.End > col && !Equals(_inlineCellEditAddress, address))
+        {
+            displayText = string.Empty;
+            richRuns = null;
+        }
         if (isNumeric && !string.IsNullOrEmpty(displayText) &&
             !(_session.IsShowingFormulas && cell.Formula is not null) &&
             style?.WrapText != true && style?.ShrinkToFit != true)
@@ -14538,7 +14621,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         horizontalAlignment switch
         {
             CellHAlign.Left => TextAlignment.Left,
-            CellHAlign.Center or CellHAlign.Distributed => TextAlignment.Center,
+            CellHAlign.Center or CellHAlign.CenterAcrossSelection or CellHAlign.Distributed => TextAlignment.Center,
             CellHAlign.Justify => TextAlignment.Justify,
             CellHAlign.Right => TextAlignment.Right,
             CellHAlign.General when isNumericOrDate => isEffectivelyRightToLeft ? TextAlignment.Left : TextAlignment.Right,
