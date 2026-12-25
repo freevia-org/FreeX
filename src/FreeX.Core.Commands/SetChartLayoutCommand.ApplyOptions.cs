@@ -96,19 +96,19 @@ public sealed partial class SetChartLayoutCommand
         options.XAxisDisplayUnits?.Apply(chart, true);
         options.YAxisDisplayUnits?.Apply(chart, false);
         options.SecondaryAxisDisplayUnits?.Apply(chart, false, true);
-        if (options.Title is not null && options.Title != chart.Title)
+        if (options.Title is not null && (options.Title != chart.Title || options.ReplaceLinkedTitle))
         {
             chart.Title = options.Title;
             chart.TitleFormula = null;
         }
         if (options.TitleOverlay is { } titleOverlay)
             chart.TitleOverlay = titleOverlay;
-        if (options.XAxisTitle is not null && options.XAxisTitle != chart.XAxisTitle)
+        if (options.XAxisTitle is not null && (options.XAxisTitle != chart.XAxisTitle || options.ReplaceLinkedXAxisTitle))
         {
             chart.XAxisTitle = options.XAxisTitle;
             chart.XAxisTitleVerbatimXml = null;
         }
-        if (options.YAxisTitle is not null && options.YAxisTitle != chart.YAxisTitle)
+        if (options.YAxisTitle is not null && (options.YAxisTitle != chart.YAxisTitle || options.ReplaceLinkedYAxisTitle))
         {
             chart.YAxisTitle = options.YAxisTitle;
             chart.YAxisTitleVerbatimXml = null;

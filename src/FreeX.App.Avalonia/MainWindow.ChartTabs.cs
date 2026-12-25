@@ -1470,7 +1470,7 @@ public sealed partial class MainWindow
         if (!TryGetSelectedChart(command, out var chart))
             return;
 
-        var current = ChartTitlesPlanner.Read(chart);
+        var current = ChartTitlesPlanner.Read(LiveChartTitleResolver.Apply(_session.Workbook, chart, _session.ActiveSheet.Id));
         var result = await ShowChartTitlesDialogAsync(current.ChartTitle, current.XAxisTitle, current.YAxisTitle, chart.TitleOverlay);
         if (result is not { } titles)
             return;
@@ -1480,10 +1480,23 @@ public sealed partial class MainWindow
 
         // The shared planner trims/collapses each title and drops axis titles for axis-less chart types
         // (pie/doughnut), matching Core's EnforceAxisTitleSupport.
-        var options = ChartTitlesPlanner.Plan(
+        var planned = ChartTitlesPlanner.Plan(
             chart.Type,
-            new ChartTitlesInput(titles.ChartTitle, titles.XAxisTitle, titles.YAxisTitle))
-            with { TitleOverlay = titles.Overlay };
+            new ChartTitlesInput(titles.ChartTitle, titles.XAxisTitle, titles.YAxisTitle));
+        var normalizedCurrent = ChartTitlesPlanner.Normalize(current);
+        var changeTitle = planned.Title != normalizedCurrent.ChartTitle;
+        var changeX = planned.XAxisTitle != normalizedCurrent.XAxisTitle;
+        var changeY = planned.YAxisTitle != normalizedCurrent.YAxisTitle;
+        var options = planned with
+        {
+            Title = changeTitle ? planned.Title : null,
+            XAxisTitle = changeX ? planned.XAxisTitle : null,
+            YAxisTitle = changeY ? planned.YAxisTitle : null,
+            ReplaceLinkedTitle = changeTitle,
+            ReplaceLinkedXAxisTitle = changeX,
+            ReplaceLinkedYAxisTitle = changeY,
+            TitleOverlay = titles.Overlay
+        };
         ApplyChartLayout(command, chart, options);
     }
 

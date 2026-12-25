@@ -214,6 +214,38 @@ public sealed class ShippingChartDialogBehaviorTests
             f.Session.UndoStackDepth.Should().Be(before.UndoDepth + 1);
         }
     });
+    [Theory]
+    [InlineData("none")]
+    [InlineData("title")]
+    [InlineData("axis")]
+    public Task ChartTitles_ShowLiveValuesAndPreserveUneditedLinks(string replace) => Run(async f =>
+    {
+        f.Sheet.SetCell(CellAddress.Parse("F1", f.Sheet.Id), new TextValue("Current title"));
+        f.Sheet.SetCell(CellAddress.Parse("F2", f.Sheet.Id), new TextValue("Current axis"));
+        f.Chart.Title = "Cached title";
+        f.Chart.TitleFormula = "ChartDialogs!$F$1";
+        f.Chart.XAxisTitle = "Cached axis";
+        const string axisLink = """
+            <c:title xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart">
+              <c:tx><c:strRef><c:f>ChartDialogs!$F$2</c:f></c:strRef></c:tx>
+            </c:title>
+            """;
+        f.Chart.XAxisTitleVerbatimXml = axisLink;
+        var dialog = await f.OpenNamedAsync("ShowChartTitlesDialog", "ChartTitlesDialog");
+        Find<TextBox>(dialog, "ChartTitleBox").Text.Should().Be("Current title");
+        Find<TextBox>(dialog, "ChartXAxisTitleBox").Text.Should().Be("Current axis");
+        if (replace == "title")
+            Find<TextBox>(dialog, "ChartTitleBox").Text = "Cached title";
+        if (replace == "axis")
+            Find<TextBox>(dialog, "ChartXAxisTitleBox").Text = "Cached axis";
+        Find<CheckBox>(dialog, "ChartTitleOverlayCheck").IsChecked = true;
+        Click(dialog, "ChartTitlesOkButton");
+        await f.AwaitClosedAsync();
+        f.Chart.TitleFormula.Should().Be(replace == "title" ? null : "ChartDialogs!$F$1");
+        f.Chart.XAxisTitleVerbatimXml.Should().Be(replace == "axis" ? null : axisLink);
+        f.Chart.TitleOverlay.Should().BeTrue();
+    });
+
     private static readonly HeadlessUnitTestSession Headless =
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(RibbonHeadlessApp).Assembly);
 
