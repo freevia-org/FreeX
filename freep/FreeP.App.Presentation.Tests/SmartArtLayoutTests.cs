@@ -1149,7 +1149,7 @@ public sealed class SmartArtLayoutTests
     }
 
     [Fact]
-    public void BlockCycle_ReturnsLiveCircularBoxesAndConnectors()
+    public void BlockCycle_ReturnsEditableArrowsAndUprightLabels()
     {
         var data = MakeData(SmartArtFamily.Cycle, "Sense", "Decide", "Act", "Learn");
         data.LayoutUniqueId = "urn:microsoft.com/office/officeart/2005/8/layout/blockCycle";
@@ -1157,14 +1157,26 @@ public sealed class SmartArtLayoutTests
         var shapes = SmartArtLayoutEngine.Layout(data, FrameX, FrameY, FrameCx, FrameCy, DefaultTheme());
 
         shapes.Should().NotBeNull("blockCycle is admitted as a bounded shared cycle-family layout");
-        shapes!.Where(s => s.AutoShapeKind == DrawingShapeKind.RoundedRectangle)
-            .Should().HaveCount(4, "one live box should be emitted per block-cycle node");
-        shapes.Where(s => s.AutoShapeKind == DrawingShapeKind.Line)
-            .Should().HaveCount(4, "blockCycle should reuse the shared circular connector planner");
+        shapes!.Where(s => s.AutoShapeKind == DrawingShapeKind.RightArrow)
+            .Should().HaveCount(4, "each stage has an editable block arrow");
+        shapes.Where(s => s.AutoShapeKind == DrawingShapeKind.Rectangle)
+            .Should().HaveCount(4, "labels stay upright independently of the arrows");
+        shapes.Where(s => s.AutoShapeKind == DrawingShapeKind.Rectangle)
+            .Should().OnlyContain(s => s.RotationDeg == 0);
 
-        var boxes = shapes.Where(s => s.AutoShapeKind == DrawingShapeKind.RoundedRectangle).ToList();
+        var boxes = shapes.Where(s => s.AutoShapeKind == DrawingShapeKind.Rectangle).ToList();
         boxes.Select(s => s.TextBody?.Paragraphs.FirstOrDefault()?.Runs.FirstOrDefault()?.Text)
             .Should().BeEquivalentTo(new[] { "Sense", "Decide", "Act", "Learn" });
+    }
+
+    [Theory]
+    [InlineData(2)]
+    [InlineData(7)]
+    public void BlockCycle_UnsupportedCountReturnsFallback(int count)
+    {
+        var data = MakeData(SmartArtFamily.Cycle, Enumerable.Range(0, count).Select(i => i.ToString()).ToArray());
+        data.LayoutUniqueId = "urn:microsoft.com/office/officeart/2005/8/layout/blockCycle";
+        SmartArtLayoutEngine.Layout(data, FrameX, FrameY, FrameCx, FrameCy, DefaultTheme()).Should().BeNull();
     }
 
     // ── Hierarchy layout ──────────────────────────────────────────────────────────
