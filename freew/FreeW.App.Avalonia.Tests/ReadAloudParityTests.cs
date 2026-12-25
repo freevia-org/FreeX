@@ -427,58 +427,44 @@ public sealed class ReadAloudParityTests
         if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
             return;
 
-        var outputPath = Path.Combine(Path.GetTempPath(), $"freew-read-aloud-{Guid.NewGuid():N}.txt");
-        var powershell = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.System),
-            "WindowsPowerShell",
-            "v1.0",
-            "powershell.exe");
-        File.Exists(powershell).Should().BeTrue();
-
-        var escapedOutputPath = outputPath.Replace("'", "''", StringComparison.Ordinal);
+        using var temporaryDirectory = new TestTemporaryDirectory("freew-read-aloud-");
+        var directory = temporaryDirectory.Path;
+        var scriptPath = Path.Combine(directory, "probe.cmd");
+        var readyPath = Path.Combine(directory, "ready.txt");
+        var releasePath = Path.Combine(directory, "release.txt");
+        var resumedPath = Path.Combine(directory, "resumed.txt");
+        // Use cmd built-ins so startup does not depend on PowerShell initialization. The child
+        // publishes readiness, then cannot produce the second marker until the test releases it.
+        // No subprocess performs the work: the runner suspends the very process writing markers.
+        File.WriteAllText(scriptPath,
+            "@echo off\r\n" +
+            ">\"%~dp0ready.txt\" echo ready\r\n" +
+            ":wait\r\n" +
+            "if not exist \"%~dp0release.txt\" goto wait\r\n" +
+            ">\"%~dp0resumed.txt\" echo resumed\r\n");
         var backend = new AvaloniaSpeechEngine.SpeechBackend(
-            powershell,
-            [
-                "-NoProfile",
-                "-NonInteractive",
-                "-Command",
-                $"$p='{escapedOutputPath}'; 1..500 | ForEach-Object {{ " +
-                "[IO.File]::AppendAllText($p, 'x'); Start-Sleep -Milliseconds 20 }",
-            ],
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "cmd.exe"),
+            ["/d", "/q", "/c", "call", scriptPath],
             WriteTextToStandardInput: false,
             SupportsPause: true);
         var runner = new AvaloniaSpeechEngine.ProcessSpeechRunner();
-        using var process = runner.Start(backend, outputPath, () => { });
-
+        using var process = runner.Start(backend, "", () => { });
         try
         {
-            // Both waits report the child's state on failure. This test went red once on a Windows CI
-            // runner with only "found False", which says nothing about whether powershell.exe never
-            // started, started and died, or was merely slow -- and it does not reproduce locally (18
-            // runs, including 6 with every core saturated). Widening the timeout would have been a
-            // guess; capturing the state means the next occurrence can be diagnosed instead.
-            (await WaitForFileLengthAsync(outputPath, length => length >= 5, TimeSpan.FromSeconds(30)))
-                .Should().BeTrue(
-                    "the owned PowerShell child must begin producing output (pid {0}, hasExited {1}, output file exists {2}, {3} bytes)",
-                    process.ProcessId,
-                    process.HasExited,
-                    File.Exists(outputPath),
-                    FileLength(outputPath));
+            (await WaitForFileLengthAsync(readyPath, length => length > 0, TimeSpan.FromSeconds(30)))
+                .Should().BeTrue("the owned cmd child must signal readiness (pid {0}, hasExited {1})",
+                    process.ProcessId, process.HasExited);
 
             process.TryPause().Should().BeTrue();
-            var pausedLength = FileLength(outputPath);
+            File.WriteAllText(releasePath, "release");
             Thread.Sleep(300);
-            FileLength(outputPath).Should().Be(pausedLength,
-                "suspending the exact owned process must stop its observable work");
+            File.Exists(resumedPath).Should().BeFalse(
+                "the suspended owned process cannot observe the release signal");
 
             process.TryResume().Should().BeTrue();
-            (await WaitForFileLengthAsync(outputPath, length => length > pausedLength, TimeSpan.FromSeconds(30)))
-                .Should().BeTrue(
-                    "resuming the exact owned process must allow work to continue (pid {0}, hasExited {1}, paused at {2} bytes, now {3} bytes)",
-                    process.ProcessId,
-                    process.HasExited,
-                    pausedLength,
-                    FileLength(outputPath));
+            (await WaitForFileLengthAsync(resumedPath, length => length > 0, TimeSpan.FromSeconds(30)))
+                .Should().BeTrue("the resumed owned process must observe the release signal (pid {0}, hasExited {1})",
+                    process.ProcessId, process.HasExited);
         }
         finally
         {
@@ -487,8 +473,6 @@ public sealed class ReadAloudParityTests
                 process.TryResume();
                 process.Kill();
             }
-
-            DeleteFileWithRetry(outputPath);
         }
     }
 

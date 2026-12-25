@@ -369,7 +369,7 @@ public sealed class PresentationVideoExportOrchestratorTests : IDisposable
         source.Should().Contain("AudioEnabled = false");
         source.Should().Contain("Delay = camera.StartTime");
         source.Should().Contain(
-            "Windows MediaComposition cannot mux timed caption tracks. Install ffmpeg to export this captioned video.");
+            "Windows MediaComposition cannot mux timed caption tracks. Install ffmpeg with a software MP4 encoder and mov_text to export this captioned video.");
         source.Should().NotContain("TemporaryDirectoryLease");
         source.Should().NotContain("PresentationVideoFramePackageExecutor.ValidatePackage");
         source.Should().NotContain("ZipArchive");
