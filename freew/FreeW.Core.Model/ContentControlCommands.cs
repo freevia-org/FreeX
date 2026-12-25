@@ -108,6 +108,40 @@ public sealed class ReplaceContentControlRunSpanCommand(
     }
 }
 
+/// <summary>Replaces only a header/footer content-control span as a form-field edit.</summary>
+public sealed class ReplaceHeaderFooterContentControlRunSpanCommand(
+    int sectionIndex,
+    bool useFinalSectionStore,
+    int slot,
+    int paragraphIndex,
+    int runIndex,
+    int runCount,
+    IReadOnlyList<Run> replacement) : IDocumentCommand
+{
+    private List<Run>? _previous;
+
+    public string Label => "Edit Form Field";
+    public DocumentCommandMutationKind MutationKind => DocumentCommandMutationKind.FormField;
+
+    public void Apply(IDocumentCommandContext context)
+    {
+        if (!HeaderFooterCommandAddress.TryGetParagraph(context.Document, sectionIndex,
+                useFinalSectionStore, slot, paragraphIndex, out var paragraph)
+            || !ContentControlRunSpan.IsReplaceable(paragraph, runIndex, runCount, replacement))
+            return;
+        _previous = ContentControlRunSpan.Replace(paragraph, runIndex, runCount, replacement);
+    }
+
+    public void Revert(IDocumentCommandContext context)
+    {
+        if (_previous is null || !HeaderFooterCommandAddress.TryGetParagraph(context.Document, sectionIndex,
+                useFinalSectionStore, slot, paragraphIndex, out var paragraph))
+            return;
+        ContentControlRunSpan.Replace(paragraph, runIndex, replacement.Count, _previous);
+        _previous = null;
+    }
+}
+
 /// <summary>
 /// The table-cell counterpart of <see cref="ReplaceContentControlRunSpanCommand"/> — forms commonly lay
 /// their fields out in a table, and those edits must record the same form-field mutation.
