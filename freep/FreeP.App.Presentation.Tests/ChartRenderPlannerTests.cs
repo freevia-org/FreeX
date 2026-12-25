@@ -4845,6 +4845,33 @@ public sealed class ChartRenderPlannerTests
     }
 
     [Fact]
+    public void BuildRadarPrimitivePlan_ReversedCategoriesKeepLabelsAndPointsOnTheirSpokes()
+    {
+        var chart = new ChartShape { ChartType = ChartType.Radar, RadarStyle = RadarStyle.Marker };
+        chart.Categories.AddRange(["North", "East", "South", "West"]);
+        chart.Series.Add(new ChartSeries { Values = { 1, 1, 1, 1 } });
+        chart.ValueAxis.Min = 0;
+        chart.ValueAxis.Max = 1;
+        var plot = new ChartPlanRect(0, 0, 400, 300);
+        var normal = ChartRenderPlanner.BuildRadarPrimitivePlan(chart, plot);
+
+        chart.CategoryAxis.ReverseOrder = true;
+        var reversed = ChartRenderPlanner.BuildRadarPrimitivePlan(chart, plot);
+
+        reversed.Spokes[0].End.X.Should().BeApproximately(normal.Spokes[0].End.X, 0.0001);
+        reversed.Spokes[0].End.Y.Should().BeApproximately(normal.Spokes[0].End.Y, 0.0001);
+        reversed.Spokes[1].End.X.Should().BeApproximately(normal.Spokes[3].End.X, 0.0001);
+        reversed.Spokes[1].End.Y.Should().BeApproximately(normal.Spokes[3].End.Y, 0.0001);
+        reversed.CategoryLabels.Select(label => label.Text).Should().Equal("North", "East", "South", "West");
+        var eastLabel = reversed.CategoryLabels[1].Bounds;
+        (eastLabel.X + eastLabel.Width / 2).Should().BeLessThan(reversed.Center.X);
+        var eastPoint = reversed.Series[0].Points[1]!.Value;
+        eastPoint.X.Should().BeApproximately(reversed.Spokes[1].End.X, 0.0001);
+        eastPoint.Y.Should().BeApproximately(reversed.Spokes[1].End.Y, 0.0001);
+        reversed.Series[0].Markers[1].Center.Should().Be(eastPoint);
+    }
+
+    [Fact]
     public void BuildRadarPrimitivePlan_PlansRingsSpokesLabelsAndSeries()
     {
         var series = new ChartSeries { Name = "Radar" };

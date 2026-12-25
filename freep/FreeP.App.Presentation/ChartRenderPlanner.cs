@@ -7831,7 +7831,7 @@ public static partial class ChartRenderPlanner
             var points = new ChartPlanPoint[categoryCount];
             for (int categoryIndex = 0; categoryIndex < categoryCount; categoryIndex++)
             {
-                double angle = GetRadarAngle(categoryIndex, categoryCount);
+                double angle = GetRadarAngle(categoryIndex, categoryCount, chart.CategoryAxis.ReverseOrder);
                 points[categoryIndex] = new ChartPlanPoint(
                     center.X + ringRadius * Math.Cos(angle),
                     center.Y + ringRadius * Math.Sin(angle));
@@ -7846,7 +7846,7 @@ public static partial class ChartRenderPlanner
         var spokes = new List<ChartGridLinePlan>(categoryCount);
         for (int categoryIndex = 0; categoryIndex < categoryCount; categoryIndex++)
         {
-            double angle = GetRadarAngle(categoryIndex, categoryCount);
+            double angle = GetRadarAngle(categoryIndex, categoryCount, chart.CategoryAxis.ReverseOrder);
             spokes.Add(new ChartGridLinePlan(
                 center,
                 new ChartPlanPoint(
@@ -7879,7 +7879,7 @@ public static partial class ChartRenderPlanner
         var labels = new List<ChartTextPlan>();
         for (int categoryIndex = 0; categoryIndex < chart.Categories.Count && categoryIndex < categoryCount; categoryIndex++)
         {
-            double angle = GetRadarAngle(categoryIndex, categoryCount);
+            double angle = GetRadarAngle(categoryIndex, categoryCount, chart.CategoryAxis.ReverseOrder);
             double labelOffset = importedRadar
                 ? Math.Sin(angle) < -0.5
                     ? 39.0
@@ -7918,7 +7918,7 @@ public static partial class ChartRenderPlanner
                     : Math.Clamp(value.Value / dataMax, 0, 1);
                 if (axis.ReverseOrder)
                     fraction = 1 - fraction;
-                double angle = GetRadarAngle(categoryIndex, categoryCount);
+                double angle = GetRadarAngle(categoryIndex, categoryCount, chart.CategoryAxis.ReverseOrder);
                 pointSlots[categoryIndex] = new ChartPlanPoint(
                     center.X + radius * fraction * Math.Cos(angle),
                     center.Y + radius * fraction * Math.Sin(angle));
@@ -9715,8 +9715,8 @@ public static partial class ChartRenderPlanner
             ? null
             : new ChartAxisLabelFormatPlan(axis.NumberFormatCode!, axis.NumberFormatSourceLinked);
 
-    private static double GetRadarAngle(int categoryIndex, int categoryCount) =>
-        -Math.PI / 2 + 2 * Math.PI * categoryIndex / categoryCount;
+    private static double GetRadarAngle(int categoryIndex, int categoryCount, bool reversed) =>
+        -Math.PI / 2 + (reversed ? -1 : 1) * 2 * Math.PI * categoryIndex / categoryCount;
 
     private static ChartScatterPrimitivePlan EmptyScatterPrimitivePlan() =>
         new(
