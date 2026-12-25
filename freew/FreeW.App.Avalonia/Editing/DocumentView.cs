@@ -24665,13 +24665,14 @@ public sealed partial class DocumentView : Control
         int selectionEnd;
         if (_cellCaret is { } cell)
         {
-            // Only a collapsed in-cell caret: a cross-cell or cross-paragraph selection is a body-level
-            // gesture, not a form-field edit.
-            if (_cellAnchor is { } cellAnchor && !cellAnchor.Equals(cell))
+            // A selection may stay within this cell paragraph, but must never cross its boundary.
+            var cellAnchor = _cellAnchor ?? cell;
+            if (cellAnchor.TableBlock != cell.TableBlock || cellAnchor.Row != cell.Row
+                || cellAnchor.Col != cell.Col || cellAnchor.ParaIdx != cell.ParaIdx)
                 return false;
             paragraph = GetCellParagraph(cell.TableBlock, cell.Row, cell.Col, cell.ParaIdx);
-            selectionStart = cell.Offset;
-            selectionEnd = cell.Offset;
+            selectionStart = Math.Min(cellAnchor.Offset, cell.Offset);
+            selectionEnd = Math.Max(cellAnchor.Offset, cell.Offset);
         }
         else
         {

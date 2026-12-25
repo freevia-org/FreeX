@@ -21,6 +21,12 @@ namespace FreeW.App.Avalonia.Editing;
 
 public sealed partial class DocumentView
 {
+    internal (string Text, int Start, int End)? ImeContextForTest() =>
+        TryGetImeContext(out var text, out var selection) ? (text, selection.Start, selection.End) : null;
+
+    internal void SetImeSelectionForTest(int start, int end) =>
+        SetImeSelection(new global::Avalonia.Input.TextInput.TextSelection(start, end));
+
     internal void DrawFloatingGroupsForTest(global::Avalonia.Media.DrawingContext context)
     {
         foreach (var group in _floatingGroups)
