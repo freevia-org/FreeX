@@ -911,3 +911,4 @@ Print preview also supports Command+A and Control+A on the focused page in the d
 - 2026-12-25: Primary and secondary chart axis titles linked to cells resolve current text in Avalonia and print/PDF. XLSX references survive saves and secondary title size edits. Title edits and undo preserve link state. Focused checks passed. No WPF tests ran.
 
 - 2026-12-25: Avalonia timeline date drafts survive pane refreshes and sheet changes within the workbook. Applying or clearing a filter discards the draft after success. A headless interaction check covers refresh, apply and clear. No WPF tests ran.
+- 2026-12-25: Avalonia slicer tiles retain keyboard focus after filtering and honor Control, Command and Shift selection gestures. Pane refresh preserves scroll position. Headless keyboard checks cover selection and focus. No WPF tests ran.
