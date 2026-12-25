@@ -6303,6 +6303,24 @@ public sealed class SmartArtTests : IDisposable
     }
 
     [Fact]
+    public void Compositor_FunnelRelationship_RendersSharedSectionsAndRim()
+    {
+        var path = MakeSmartArtPptxWithNodeTree(
+            layoutUniqueId: "urn:microsoft.com/office/officeart/2005/8/layout/funnel",
+            nodes: [("n1", "Input"), ("n2", "Filter"), ("n3", "Output")],
+            parOfConnections: []);
+        var pres = PptxPackageReader.Read(path);
+        var data = pres.Slides[0].Shapes.First(s => s.Kind == SlideShapeKind.SmartArt).SmartArt!.Data!;
+        data.Family.Should().Be(SmartArtFamily.Relationship);
+        data.IsLiveLayoutSupported.Should().BeTrue();
+        var shapes = SlideCompositor.Compose(pres, pres.Slides[0]).Skip(1).OfType<DrawOp.Shape>().ToList();
+        shapes.Should().HaveCount(4, "three editable sections and a rim are shared by both hosts");
+        shapes.Select(s => s.Text?.Paragraphs.FirstOrDefault()?.Runs.FirstOrDefault()?.Text)
+            .Should().Contain(new[] { "Input", "Filter", "Output" });
+        shapes.Where(s => s.Text is null).Should().ContainSingle();
+    }
+
+    [Fact]
     public void Compositor_GearCycleSmartArt_RendersSharedLiveShapes()
     {
         var pptxPath = MakeSmartArtPptxWithNodeTree(

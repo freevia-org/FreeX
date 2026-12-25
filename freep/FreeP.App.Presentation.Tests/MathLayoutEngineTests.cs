@@ -840,6 +840,22 @@ public sealed class MathLayoutEngineTests
     }
 
     [Fact]
+    public void Acc_VectorCombiningMark_StretchesSharedArrowAcrossBase()
+    {
+        var node = ParseOmml("<m:acc><m:accPr><m:chr m:val=\"&#x20D7;\"/></m:accPr><m:e><m:r><m:t>velocity</m:t></m:r></m:e></m:acc>");
+        var box = MathLayoutEngine.Layout(node, "Cambria Math", FontSizePt);
+        var ops = MathBoxRenderPlanner.Plan(box, 0, 0, SrgbColor.Black, "Cambria Math");
+        var lines = ops.OfType<MathDrawOp.DrawLine>().ToArray();
+        var shaft = lines.Single(line => line.Y1 == line.Y2);
+        var glyph = ops.OfType<MathDrawOp.DrawGlyph>().Single(g => g.Text == "velocity");
+
+        lines.Should().HaveCount(3);
+        (shaft.X2 - shaft.X1).Should().BeApproximately(box.Metrics.Width, 0.001);
+        shaft.Y1.Should().BeLessThan(glyph.Y);
+        ops.OfType<MathDrawOp.DrawGlyph>().Should().NotContain(g => g.Text == "\u20D7");
+    }
+
+    [Fact]
     public void Acc_WithNarrowBase_ContainsAndCentersMeasuredAccentAndBase()
     {
         var box = MathLayoutEngine.Layout(new MathNode.Acc("W", Run("i")), "Cambria Math", FontSizePt);

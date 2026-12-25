@@ -6322,6 +6322,31 @@ public sealed class SmartArtLayoutTests
         scope.OffsetYEmu.Should().BeGreaterThan(plan.OffsetYEmu);
     }
 
+    [Fact]
+    public void Funnel_UsesEditableTaperedSectionsAndRim()
+    {
+        var data = MakeData(SmartArtFamily.Relationship, "Input", "Filter", "Output");
+        data.LayoutUniqueId = "urn:microsoft.com/office/officeart/2005/8/layout/funnel";
+        var shapes = SmartArtLayoutEngine.Layout(data, FrameX, FrameY, FrameCx, FrameCy, DefaultTheme());
+        shapes.Should().NotBeNull();
+        shapes!.Should().HaveCount(4);
+        var sections = shapes.Where(s => s.AutoShapeKind == DrawingShapeKind.Trapezoid).ToList();
+        sections.Select(s => s.PlainText).Should().Equal("Input", "Filter", "Output");
+        sections.Select(s => s.ExtentCxEmu).Should().BeInDescendingOrder();
+        sections.Should().OnlyContain(s => s.FlipV);
+        shapes.Last().AutoShapeKind.Should().Be(DrawingShapeKind.Ellipse);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(6)]
+    public void Funnel_UnsupportedCountReturnsFallback(int count)
+    {
+        var data = MakeData(SmartArtFamily.Relationship, Enumerable.Range(0, count).Select(i => i.ToString()).ToArray());
+        data.LayoutUniqueId = "urn:microsoft.com/office/officeart/2005/8/layout/funnel";
+        SmartArtLayoutEngine.Layout(data, FrameX, FrameY, FrameCx, FrameCy, DefaultTheme()).Should().BeNull();
+    }
+
     [Theory]
     [InlineData(0)]
     [InlineData(1)]

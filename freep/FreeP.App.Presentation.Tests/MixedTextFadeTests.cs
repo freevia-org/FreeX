@@ -6,6 +6,35 @@ namespace FreeP.App.Compositor.Tests;
 
 public sealed class MixedTextFadeTests
 {
+    [Fact]
+    public void RepeatedParagraphFadesShareOneOverlayOnlyWhenClickGated()
+    {
+        var (deck, shape, entrance, exit) = Create();
+        exit.CharacterRangeStart = exit.CharacterRangeEnd = null;
+        exit.ParagraphRangeStart = exit.ParagraphRangeEnd = 0;
+        exit.Trigger = AnimationTrigger.OnClick;
+        var order = new[] { entrance, exit };
+        Assert.NotNull(SlideShowMixedTextFadePlanner.Plan(shape, [], order, order));
+        var slide = deck.Slides[0];
+        var targets = new SlideShowAnimationTargetRegistry<object>();
+        var elements = new List<SlideShowAnimationOverlayElementPlan>();
+        SlideShowAnimationOverlayMaterializer.Materialize<object, object>(
+            SlideShowAnimationOverlayPlanner.Build(deck, slide), _ => new object(),
+            (_, plan) => { elements.Add(plan); return new object(); }, _ => { }, targets, new HashSet<uint>(),
+            measureCharacters: (_, start, end) => [new LayoutRect(0, 0, 50, 20)]);
+        var ops = SlideShowController.BuildSteps(slide).SelectMany(step =>
+            SlideShowAnimationStepRendererPlanner.BuildOperations(step, deck, targets.BuildAvailability())).ToArray();
+        Assert.Equal(2, ops.Length);
+        Assert.Same(targets.Resolve(ops[0]), targets.Resolve(ops[1]));
+        Assert.Equal(0, Assert.Single(elements, e => e.TargetKind == SlideShowAnimationPlaybackTargetKind.ParagraphRange).InitialOpacity);
+        exit.Trigger = AnimationTrigger.WithPrevious;
+        Assert.Null(SlideShowMixedTextFadePlanner.Plan(shape, [], order, order));
+        exit.Trigger = AnimationTrigger.OnClick;
+        Assert.Null(SlideShowMixedTextFadePlanner.Plan(shape, [], order, [exit, entrance]));
+        exit.AutoReverse = true;
+        Assert.Null(SlideShowMixedTextFadePlanner.Plan(shape, [], order, order));
+    }
+
     private static (Presentation Deck, SlideShape Shape, ShapeAnimation Paragraph, ShapeAnimation Character) Create()
     {
         var deck = Presentation.CreateEmpty();
