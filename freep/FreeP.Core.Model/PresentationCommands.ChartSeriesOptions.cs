@@ -193,6 +193,7 @@ public sealed class SetChartSeriesOptionsCommand : IPresentationCommand
         {
             Type = source.Type,
             PolynomialOrder = source.PolynomialOrder,
+            Intercept = source.Intercept,
             MovingAveragePeriod = source.MovingAveragePeriod,
             Forward = source.Forward,
             Backward = source.Backward,

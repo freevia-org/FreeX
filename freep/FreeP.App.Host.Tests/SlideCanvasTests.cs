@@ -17,6 +17,30 @@ namespace FreeP.App.Host.Tests;
 public sealed class SlideCanvasTests
 {
     [StaFact]
+    public void ChartTrendline_AuthoredInterceptChangesWpfPixels()
+    {
+        var presentation = Presentation.CreateEmpty();
+        var slide = presentation.Slides[0];
+        slide.Shapes.Clear();
+        var chart = new ChartShape { ChartType = ChartType.LineMarkers, Categories = { "A", "B", "C", "D" } };
+        var series = new ChartSeries { Trendline = new ChartTrendline { Intercept = 0 } };
+        series.Values.AddRange(new double?[] { 3, 5, 7, 9 });
+        chart.Series.Add(series);
+        slide.Shapes.Add(new SlideShape
+        {
+            Id = 1, Kind = SlideShapeKind.Chart, OffsetXEmu = 914400, OffsetYEmu = 457200,
+            ExtentCxEmu = 5486400, ExtentCyEmu = 3657600, Chart = chart,
+        });
+        var canvas = new SlideCanvas { Presentation = presentation, Slide = slide };
+        canvas.Measure(new Size(960, 540));
+        canvas.Arrange(new Rect(0, 0, 960, 540));
+        var before = RenderPixels(canvas, 960, 540);
+        series.Trendline!.Intercept = 4;
+        var after = RenderPixels(canvas, 960, 540);
+        CountPixelDifferences(before, after, 0, 0, 960, 540).Should().BeGreaterThan(0);
+    }
+
+    [StaFact]
     public void SlideCanvas_ConstructsWithNullModel_DoesNotThrow()
     {
         var canvas = new SlideCanvas();

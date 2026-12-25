@@ -1596,6 +1596,7 @@ internal static class PptxChartReader
                 _ => ChartTrendlineType.Linear,
             },
             PolynomialOrder = ParseNullableInt(element.Element(C + "order")?.Attribute("val")?.Value),
+            Intercept = ParseDouble(element.Element(C + "intercept")?.Attribute("val")?.Value),
             MovingAveragePeriod = ParseNullableInt(element.Element(C + "period")?.Attribute("val")?.Value),
             Forward = ParseDouble(element.Element(C + "forward")?.Attribute("val")?.Value),
             Backward = ParseDouble(element.Element(C + "backward")?.Attribute("val")?.Value),

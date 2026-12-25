@@ -115,6 +115,7 @@ public enum ChartTrendlineType { Linear, Exponential, Logarithmic, Polynomial, P
 /// <summary>Authored PowerPoint trendline settings from c:trendline.</summary>
 public sealed class ChartTrendline
 {
+    public double? Intercept { get; set; }
     public ChartTrendlineType Type { get; set; } = ChartTrendlineType.Linear;
     public int? PolynomialOrder { get; set; }
     public int? MovingAveragePeriod { get; set; }

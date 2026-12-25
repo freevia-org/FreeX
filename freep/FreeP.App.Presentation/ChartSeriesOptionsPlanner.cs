@@ -200,6 +200,7 @@ public sealed class ChartSeriesOptionsPlanner
     private bool _trendlineEnabled;
     private ChartTrendlineType _trendlineType;
     private int? _trendlineOrder;
+    private double? _trendlineIntercept;
     private int? _trendlinePeriod;
     private double? _trendlineForward;
     private double? _trendlineBackward;
@@ -395,6 +396,7 @@ public sealed class ChartSeriesOptionsPlanner
         _trendlineEnabled = trendline is not null;
         _trendlineType = trendline?.Type ?? ChartTrendlineType.Linear;
         _trendlineOrder = trendline?.PolynomialOrder;
+        _trendlineIntercept = trendline?.Intercept;
         _trendlinePeriod = trendline?.MovingAveragePeriod;
         _trendlineForward = trendline?.Forward;
         _trendlineBackward = trendline?.Backward;
@@ -519,6 +521,8 @@ public sealed class ChartSeriesOptionsPlanner
             {
                 Type = _trendlineType,
                 PolynomialOrder = _trendlineType == ChartTrendlineType.Polynomial ? _trendlineOrder : null,
+                Intercept = _trendlineType is ChartTrendlineType.Linear or ChartTrendlineType.Polynomial
+                    ? _trendlineIntercept : null,
                 MovingAveragePeriod = _trendlineType == ChartTrendlineType.MovingAverage ? _trendlinePeriod : null,
                 Forward = _trendlineForward,
                 Backward = _trendlineBackward,
