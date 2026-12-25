@@ -1808,15 +1808,41 @@ public partial class MainWindow
 
     private void PasteSpecialBtn_Click(object sender, RoutedEventArgs e)
     {
-        if (!_workbookClipboardSession.HasContent)
+        var pictureOnly = false;
+        if (_workbookClipboardSession.Content is { } snapshot)
         {
-            string text;
-            text = TryGetClipboardText() ?? string.Empty;
-            if (string.IsNullOrEmpty(text)) return;
+            var observation = ReadWorkbookClipboardForPastePlanning();
+            if (observation.ReadFailed)
+            {
+                ShowCommandError(new CommandOutcome(false, ClipboardFeedbackPlanner.ReadFailed.Resolve(UiText.Get)), "Paste Special");
+                return;
+            }
+
+            // An external image has no cell text. Do not mistake it for the old internal
+            // cell snapshot when the user copied a picture in another application.
+            pictureOnly = string.IsNullOrEmpty(observation.Text)
+                && !string.Equals(snapshot.Marker, observation.Marker, StringComparison.Ordinal)
+                && TryClipboardContainsImage();
+        }
+        else
+        {
+            var text = TryGetClipboardText(out var readFailed);
+            if (readFailed) return;
+            if (string.IsNullOrEmpty(text))
+            {
+                pictureOnly = TryClipboardContainsImage();
+                if (!pictureOnly) return;
+            }
         }
 
-        var dlg = new PasteSpecialDialog { Owner = this };
+        var dlg = new PasteSpecialDialog(pictureOnly) { Owner = this };
         if (dlg.ShowDialog() != true) return;
+        if (pictureOnly)
+        {
+            if (SheetGrid.SelectedRange is { } range)
+                TryPasteClipboardImage(range.Start);
+            return;
+        }
 
         var plan = PasteSpecialPlanner.CreatePlan(dlg.Selection);
         switch (plan.Action)

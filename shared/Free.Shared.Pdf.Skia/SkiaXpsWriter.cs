@@ -11,6 +11,16 @@ public static class SkiaXpsWriter
 {
     private static readonly string[] SearchFontFamilies = ["Arial", "Liberation Sans", "DejaVu Sans"];
 
+    public static XpsExportabilityReport Analyze(PdfContentDocument document, int dpi = 144)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        SkiaPdfWriter.ValidateRasterDpi(dpi);
+        using var renderer = new DocumentRenderer(dpi, null);
+        var pages = document.Pages.Select(renderer.RenderPage).ToArray();
+        return PortableXpsWriter.Analyze(document with { Pages = pages },
+            new XpsWriterOptions { GlyphOverlays = renderer.GlyphRuns });
+    }
+
     public static byte[] WriteToBytes(
         PdfContentDocument document,
         ICollection<string>? diagnostics = null,
@@ -94,6 +104,10 @@ public static class SkiaXpsWriter
             switch (op)
             {
                 case PdfText text:
+                    // The portable glyph run cannot represent arbitrary positioned clusters.
+                    // Preserve their shaped ink in a local layer and add searchable text there.
+                    if (text.Glyphs is { Count: > 0 })
+                        return false;
                     return TryAppendTextRuns(text, target, transparent: false);
                 case PdfRotationGroup rotation:
                 {
@@ -302,7 +316,14 @@ public static class SkiaXpsWriter
                     else
                     {
                         var indices = BuildIndices(run, glyphIds, font.GetGlyphWidths(run), font.Size);
-                        runs.Add((text with { X = x, Text = run },
+                        var glyphText = text with { X = x, Text = run };
+                        if (transparent)
+                            glyphText = glyphText with
+                            {
+                                StrokeColor = null, FillGradient = null, FillRadialGradient = null,
+                                StrokeGradient = null, StrokeRadialGradient = null, FillText = true
+                            };
+                        runs.Add((glyphText,
                             new XpsGlyphRun(resource, indices) { IsTransparent = transparent }));
                     }
                 }

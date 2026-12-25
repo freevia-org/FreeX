@@ -13,7 +13,8 @@ public readonly record struct DisplayCell(
     ConditionalFormatIcon? ConditionalIcon = null,
     bool HasComment = false,
     ConditionalFormatDataBar? ConditionalDataBar = null,
-    CellCommentDisplay? CommentDisplay = null);
+    CellCommentDisplay? CommentDisplay = null,
+    GridRange? CenterAcrossSelectionSpan = null);
 
 public enum CellCommentDisplayKind
 {
