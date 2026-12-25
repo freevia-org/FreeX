@@ -472,4 +472,72 @@ public sealed class WorksheetBackgroundPixelTests
             actual.Should().BeApproximately(reference, 3);
             return true;
         }, CancellationToken.None);
+    [Theory]
+    [InlineData(true, false, 0)]
+    [InlineData(false, true, 0)]
+    [InlineData(false, false, 45)]
+    public Task CenterAcrossSelectionUsesCellTextFormatting(bool wrap, bool shrink, int rotation) =>
+        AvaloniaParityCaptureSession.Session.Dispatch(() =>
+        {
+            (int Left, int Top, int Right, int Bottom) Paint(bool across)
+            {
+                var window = new MainWindow([]);
+                try
+                {
+                    var sheet = window.Session.ActiveSheet;
+                    sheet.ShowHeadings = false;
+                    sheet.ShowGridlines = false;
+                    sheet.RowHeights[1] = 65;
+                    var style = window.Session.Workbook.RegisterStyle(new CellStyle
+                    {
+                        HorizontalAlignment = across ? HorizontalAlignment.CenterAcrossSelection : HorizontalAlignment.Center,
+                        VerticalAlignment = VerticalAlignment.Center,
+                        WrapText = wrap,
+                        ShrinkToFit = shrink,
+                        TextRotation = rotation,
+                        FontColor = new CellColor(240, 0, 0)
+                    });
+                    for (uint col = 1; col <= 3; col++)
+                    {
+                        var cell = Cell.FromValue(col == 1 ? new TextValue("A long worksheet heading") : BlankValue.Instance);
+                        cell.StyleId = style;
+                        sheet.SetCell(new CellAddress(sheet.Id, 1, col), cell);
+                    }
+                    if (!across)
+                        sheet.AddMergedRegion(GridRange.Parse("A1:C1", sheet.Id));
+                    window.Session.UpdateViewportSize(120, 300);
+                    var root = new Grid { Children = { window.RebuildSheetGridForTest() } };
+                    root.Measure(new Size(300, 120));
+                    root.Arrange(new Rect(0, 0, 300, 120));
+                    using var rendered = new RenderTargetBitmap(new PixelSize(300, 120), new Vector(96, 96));
+                    rendered.Render(root);
+                    using var png = new MemoryStream();
+                    rendered.Save(png);
+                    using var bitmap = SKBitmap.Decode(png.ToArray());
+                    var points = new List<(int X, int Y)>();
+                    for (var y = 0; y < bitmap.Height; y++)
+                    for (var x = 0; x < bitmap.Width; x++)
+                    {
+                        var pixel = bitmap.GetPixel(x, y);
+                        if (pixel.Red > 180 && pixel.Green < 80 && pixel.Blue < 80) points.Add((x, y));
+                    }
+                    points.Should().NotBeEmpty();
+                    return (points.Min(p => p.X), points.Min(p => p.Y), points.Max(p => p.X), points.Max(p => p.Y));
+                }
+                finally
+                {
+                    window.AllowCloseWithoutDirtyPromptForParityCapture();
+                    window.Close();
+                }
+            }
+
+            var actual = Paint(true);
+            var expected = Paint(false);
+            actual.Left.Should().BeCloseTo(expected.Left, 3);
+            actual.Right.Should().BeCloseTo(expected.Right, 3);
+            actual.Top.Should().BeCloseTo(expected.Top, 3);
+            actual.Bottom.Should().BeCloseTo(expected.Bottom, 3);
+            return true;
+        }, CancellationToken.None);
+
 }

@@ -521,7 +521,7 @@ public sealed class ChartSeriesOptionsPlanner
             {
                 Type = _trendlineType,
                 PolynomialOrder = _trendlineType == ChartTrendlineType.Polynomial ? _trendlineOrder : null,
-                Intercept = _trendlineType is ChartTrendlineType.Linear or ChartTrendlineType.Polynomial
+                Intercept = _trendlineType is ChartTrendlineType.Linear or ChartTrendlineType.Polynomial or ChartTrendlineType.Exponential
                     ? _trendlineIntercept : null,
                 MovingAveragePeriod = _trendlineType == ChartTrendlineType.MovingAverage ? _trendlinePeriod : null,
                 Forward = _trendlineForward,

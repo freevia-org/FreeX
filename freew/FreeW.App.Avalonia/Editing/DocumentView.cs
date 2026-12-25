@@ -9262,7 +9262,8 @@ public sealed partial class DocumentView : Control
             Table table => table.Rows.SelectMany(row => row.Cells)
                 .SelectMany(cell => cell.Paragraphs).Any(HasVisibleNumPagesField),
             _ => false,
-        });
+        }) || _doc.Footnotes.Values.Any(note => note.Content.Any(HasVisibleNumPagesField))
+            || _doc.Endnotes.Values.Any(note => note.Content.Any(HasVisibleNumPagesField));
 
     private static bool HasVisibleNumPagesField(Paragraph paragraph) => paragraph.Runs.Any(run =>
         run.ComplexField is { Keyword: "NUMPAGES", ShowCode: false, IsLocked: false }
@@ -10550,13 +10551,13 @@ public sealed partial class DocumentView : Control
         if (run.ComplexField is { } field)
         {
             var kind = ComplexFieldDisplayPlanner.ResolveLiveKind(field.Keyword);
-            var result = !field.IsLocked && kind is not (RunFieldKind.None or RunFieldKind.PageNumber or RunFieldKind.NumPages)
+            var result = !field.IsLocked && kind is not (RunFieldKind.None or RunFieldKind.PageNumber)
                 ? ResolveComplexField(run, run.Text)
                 : run.Text;
             return ComplexFieldDisplayPlanner.Build(field, result, _doc).Text;
         }
         if (run.FieldKind != RunFieldKind.None && (run.FieldCodeVisible
-            || run.FieldKind is not (RunFieldKind.PageNumber or RunFieldKind.NumPages)))
+            || run.FieldKind != RunFieldKind.PageNumber))
             return ResolveSimpleFieldDisplayText(run);
         return DocumentNoteRegionPlanner.ResolveRunDisplayText(run);
     }
@@ -10913,7 +10914,7 @@ public sealed partial class DocumentView : Control
                 + Math.Max(0, _bodyPageCount - previousPlan.BodyPageCount));
             var currentAnchors = CaptureFootnoteAnchors();
             var anchorsChanged = !anchors.SequenceEqual(currentAnchors);
-            if (anchorsChanged)
+            if (anchorsChanged || includeDocumentFields)
                 ComputeFootnoteContinuationPlans();
             RebuildFootnotePhysicalPagePlan();
             _pageCount = Math.Max(1, _footnotePhysicalPagePlan.PhysicalPageCount);
