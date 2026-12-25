@@ -43,7 +43,9 @@ public readonly record struct ExcelWorksheetNavigationRequest(
     int PageColumns,
     bool MoveSelectionAfterEnter = true,
     FormulaEditorEnterDirection EnterDirection = FormulaEditorEnterDirection.Down,
-    ExcelWorksheetNavigationKey SystemKey = ExcelWorksheetNavigationKey.None);
+    ExcelWorksheetNavigationKey SystemKey = ExcelWorksheetNavigationKey.None,
+    uint? FrozenRows = null,
+    uint? FrozenColumns = null);
 
 /// <summary>
 /// Result of <see cref="ExcelWorksheetNavigationPlanner.ResolveTarget"/>.
@@ -128,7 +130,7 @@ public static class ExcelWorksheetNavigationPlanner
             ExcelWorksheetNavigationKey.PageUp => StepAddress(sheetId, current, -pageRows, 0),
             ExcelWorksheetNavigationKey.PageDown => StepAddress(sheetId, current, pageRows, 0),
             // Includes the "End, Home" -> Ctrl+End jump and the frozen-pane origin for Ctrl+Home.
-            ExcelWorksheetNavigationKey.Home => GetHomeTarget(sheet, sheetId, current, ctrlHeld, request.EndMode),
+            ExcelWorksheetNavigationKey.Home => GetHomeTarget(sheet, sheetId, current, ctrlHeld, request.EndMode, request.FrozenRows, request.FrozenColumns),
             ExcelWorksheetNavigationKey.End => ctrlHeld ? GetCtrlEndCell(sheet, sheetId) : null,
             ExcelWorksheetNavigationKey.Enter => request.MoveSelectionAfterEnter
                 ? AdjustTargetPastMerge(
@@ -369,7 +371,7 @@ public static class ExcelWorksheetNavigationPlanner
     /// reproduces Ctrl+End instead -- jumping to the last used cell on the worksheet -- matching
     /// how "End, &lt;arrow&gt;" reproduces Ctrl+&lt;arrow&gt; (R82-app-keyboard-nav-5-2).
     /// </summary>
-    public static CellAddress GetHomeTarget(Sheet? sheet, SheetId sheetId, CellAddress current, bool ctrlHeld, bool endMode)
+    public static CellAddress GetHomeTarget(Sheet? sheet, SheetId sheetId, CellAddress current, bool ctrlHeld, bool endMode, uint? frozenRows = null, uint? frozenColumns = null)
     {
         if (endMode)
             return GetCtrlEndCell(sheet, sheetId);
@@ -377,8 +379,8 @@ public static class ExcelWorksheetNavigationPlanner
         if (!ctrlHeld)
             return new CellAddress(sheetId, current.Row, 1u);
 
-        var firstUnfrozenRow = (sheet?.FrozenRows ?? 0) + 1;
-        var firstUnfrozenCol = (sheet?.FrozenCols ?? 0) + 1;
+        var firstUnfrozenRow = (frozenRows ?? sheet?.FrozenRows ?? 0) + 1;
+        var firstUnfrozenCol = (frozenColumns ?? sheet?.FrozenCols ?? 0) + 1;
         return new CellAddress(sheetId, firstUnfrozenRow, firstUnfrozenCol);
     }
 
