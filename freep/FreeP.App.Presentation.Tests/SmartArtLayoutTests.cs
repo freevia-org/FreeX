@@ -6322,6 +6322,30 @@ public sealed class SmartArtLayoutTests
         scope.OffsetYEmu.Should().BeGreaterThan(plan.OffsetYEmu);
     }
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(5)]
+    [InlineData(6)]
+    public void CircleRelationship_UsesCentralAndSatelliteCirclesOrFallback(int count)
+    {
+        var data = MakeData(SmartArtFamily.Relationship, "Central");
+        data.LayoutUniqueId = "urn:microsoft.com/office/officeart/2005/8/layout/circleRelationship";
+        for (int i = 0; i < count; i++)
+            data.Nodes[0].Children.Add(new SmartArtNode { Text = $"Related {i}", Level = 1 });
+        var shapes = SmartArtLayoutEngine.Layout(data, FrameX, FrameY, FrameCx, FrameCy, DefaultTheme());
+        if (count > 5)
+        {
+            shapes.Should().BeNull();
+            return;
+        }
+        shapes.Should().NotBeNull();
+        shapes!.Should().HaveCount(count + 1);
+        shapes.Should().OnlyContain(s => s.AutoShapeKind == DrawingShapeKind.Ellipse &&
+            s.ExtentCxEmu == s.ExtentCyEmu && s.ExtentCxEmu > 1);
+        shapes[0].PlainText.Should().Be("Central");
+        shapes.Skip(1).Select(s => s.PlainText).Should().Equal(Enumerable.Range(0, count).Select(i => $"Related {i}"));
+    }
+
     [Fact]
     public void Funnel_UsesEditableTaperedSectionsAndRim()
     {

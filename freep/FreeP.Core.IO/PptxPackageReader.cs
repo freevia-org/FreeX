@@ -3047,6 +3047,11 @@ public static class PptxPackageReader
             {
                 funnelData.IsLiveLayoutSupported = true;
             }
+            else if (smart.Data is { } circleData && IsCircleRelationshipLayout(circleData.LayoutUniqueId)
+                     && HasCircleRelationshipTopology(circleData) && CanUseSimpleNodeCache(smart, circleData))
+            {
+                circleData.IsLiveLayoutSupported = true;
+            }
             TryAttachPictureNodePictures(smart, archive);
         }
         catch
@@ -3790,6 +3795,9 @@ public static class PptxPackageReader
 
         if (IsFunnelLayout(layoutUniqueId) && smart.FallbackShapes.Count == 0 &&
             SmartArtNodeTraversal.FlattenPreorder(data).Count is >= 2 and <= 5)
+            data.IsLiveLayoutSupported = true;
+
+        if (IsCircleRelationshipLayout(layoutUniqueId) && smart.FallbackShapes.Count == 0 && HasCircleRelationshipTopology(data))
             data.IsLiveLayoutSupported = true;
 
         if (IsSubStepsLayout(layoutUniqueId) && data.Nodes.Count is >= 2 and <= 5 &&
@@ -4812,7 +4820,7 @@ public static class PptxPackageReader
         var uid = uniqueId.Replace('\\', '/').Trim().ToLowerInvariant();
         var layoutId = uid.Split('/').Last();
         if (layoutId == "substeps") return SmartArtFamily.Process;
-        if (layoutId is "balance" or "funnel") return SmartArtFamily.Relationship;
+        if (layoutId is "balance" or "funnel" or "circlerelationship") return SmartArtFamily.Relationship;
 
         // Office's generic default definition is list-like, but it is only
         // renderable below after the exact audited cache signature is proven.
@@ -4852,6 +4860,14 @@ public static class PptxPackageReader
 
     private static bool IsFunnelLayout(string uniqueId) =>
         uniqueId.Replace('\\', '/').Trim().Split('/').Last().Equals("funnel", StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsCircleRelationshipLayout(string uniqueId) =>
+        uniqueId.Replace('\\', '/').Trim().Split('/').Last().Equals("circleRelationship", StringComparison.OrdinalIgnoreCase);
+
+    private static bool HasCircleRelationshipTopology(SmartArtData data) =>
+        data.Nodes.Count == 1 && !string.IsNullOrWhiteSpace(data.Nodes[0].Text) &&
+        data.Nodes[0].Children.Count is >= 1 and <= 5 &&
+        data.Nodes[0].Children.All(c => !string.IsNullOrWhiteSpace(c.Text) && c.Children.Count == 0);
 
     private static bool IsSubStepsLayout(string uniqueId) =>
         uniqueId.Replace('\\', '/').Trim().Split('/').Last().Equals("subSteps", StringComparison.OrdinalIgnoreCase);
