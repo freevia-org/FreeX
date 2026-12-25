@@ -192,9 +192,10 @@ internal static class XlsxNamedCellStyleCodec
 
     private static void ReadFill(XElement fill, CellStyle style, WorkbookTheme theme, WorkbookIndexedColorPalette indexedColors)
     {
+        style.GradientFill = XlsxCellGradientFillReader.ReadGradientFill(fill, Ns, theme, indexedColors);
         var pattern = fill.Element(Ns + "patternFill");
         if (pattern is null)
-            return; // gradient fills are not modelled for named styles
+            return;
 
         var patternStyle = ParsePatternType(pattern.Attribute("patternType")?.Value);
         style.FillPatternStyle = patternStyle;
@@ -426,6 +427,7 @@ internal static class XlsxNamedCellStyleCodec
 
         if (parts.HasFlag(CustomCellStyleParts.Fill))
         {
+            result.GradientFill = style.GradientFill?.Clone();
             result.FillColor = style.FillColor;
             result.FillThemeColor = style.FillThemeColor;
             result.FillPatternStyle = style.FillPatternStyle;
@@ -667,6 +669,27 @@ internal static class XlsxNamedCellStyleCodec
 
     private static XElement BuildFill(CellStyle style)
     {
+        if (style.GradientFill is { Stops.Count: >= 2 } gradient)
+        {
+            static string Number(double value) => value.ToString("G17", CultureInfo.InvariantCulture);
+            var element = new XElement(Ns + "gradientFill",
+                new XAttribute("type", gradient.Type == CellGradientFillType.Path ? "path" : "linear"));
+            if (gradient.Type == CellGradientFillType.Path)
+            {
+                element.Add(new XAttribute("left", Number(gradient.Left)),
+                    new XAttribute("right", Number(gradient.Right)),
+                    new XAttribute("top", Number(gradient.Top)),
+                    new XAttribute("bottom", Number(gradient.Bottom)));
+            }
+            else
+                element.Add(new XAttribute("degree", Number(gradient.Degree)));
+
+            foreach (var stop in gradient.Stops)
+                element.Add(new XElement(Ns + "stop", new XAttribute("position", Number(stop.Position)),
+                    BuildColor("color", stop.Color, null)));
+            return new XElement(Ns + "fill", element);
+        }
+
         var pattern = style.FillPatternStyle;
         if (pattern == CellFillPatternStyle.None && (style.FillColor is not null || style.FillThemeColor is not null))
             pattern = CellFillPatternStyle.Solid;

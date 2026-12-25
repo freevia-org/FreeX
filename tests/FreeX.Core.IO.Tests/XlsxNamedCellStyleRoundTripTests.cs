@@ -87,6 +87,54 @@ public sealed class XlsxNamedCellStyleRoundTripTests
         errors.Should().BeEmpty(string.Join("; ", errors.Select(error => error.Description)));
     }
 
+    [Theory]
+    [InlineData(CellGradientFillType.Linear)]
+    [InlineData(CellGradientFillType.Path)]
+    public void NamedGradientFillSurvivesSaveLoadAndResave(CellGradientFillType type)
+    {
+        var workbook = new Workbook("Book");
+        var sheet = workbook.AddSheet("Sheet1");
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new TextValue("Title"));
+        var gradient = new CellGradientFill
+        {
+            Type = type,
+            Degree = 45,
+            Left = 0.1,
+            Right = 0.2,
+            Top = 0.3,
+            Bottom = 0.4,
+            Stops =
+            [
+                new CellGradientStop(0, new CellColor(12, 34, 56)),
+                new CellGradientStop(0.35, new CellColor(90, 80, 70)),
+                new CellGradientStop(1, new CellColor(210, 220, 230))
+            ]
+        };
+        workbook.CustomCellStyles.Add(new CustomCellStyle(
+            "Gradient Brand", new CellStyle { GradientFill = gradient }, CustomCellStyleParts.Fill));
+
+        using var first = Save(workbook);
+        AssertSchemaValid(first);
+        var adapter = new XlsxFileAdapter();
+        first.Position = 0;
+        var loaded = adapter.Load(first);
+        var actual = loaded.CustomCellStyles.Single(s => s.Name == "Gradient Brand").Style.GradientFill;
+        actual.Should().NotBeNull();
+        actual!.Type.Should().Be(type);
+        actual.Stops.Should().Equal(gradient.Stops);
+        if (type == CellGradientFillType.Linear)
+            actual.Degree.Should().Be(45);
+        else
+            (actual.Left, actual.Right, actual.Top, actual.Bottom).Should().Be((0.1, 0.2, 0.3, 0.4));
+
+        loaded.Sheets[0].SetCell(new CellAddress(loaded.Sheets[0].Id, 2, 1), new TextValue("Changed"));
+        using var second = Save(loaded, adapter);
+        AssertSchemaValid(second);
+        second.Position = 0;
+        var reloaded = adapter.Load(second);
+        reloaded.CustomCellStyles.Single(s => s.Name == "Gradient Brand").Style.GradientFill.Should().Be(actual);
+    }
+
     [Fact]
     public void CustomCellStyles_WrittenAsCellStylesWithoutBuiltinId_AndValidateClean()
     {
