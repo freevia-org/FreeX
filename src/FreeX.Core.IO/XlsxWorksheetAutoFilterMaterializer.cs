@@ -332,7 +332,7 @@ internal static class XlsxWorksheetAutoFilterMaterializer
                         continue;
                     }
 
-                    // Other dynamicFilter tokens (e.g. quarters, months and Q1) remain native-only.
+                    // Other dynamicFilter tokens (e.g. recurring months and Q1) remain native-only.
                     unsupportedColumnCount++;
                     unsupportedColumnsSeen.Add(column);
                     continue;
