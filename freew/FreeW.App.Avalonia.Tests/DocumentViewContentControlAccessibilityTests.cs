@@ -176,6 +176,39 @@ public sealed class DocumentViewContentControlAccessibilityTests
             CancellationToken.None);
 
     [Fact]
+    public async Task Legacy_dropdown_automation_selects_only_existing_entries_and_undoes() =>
+        await Session.Dispatch(
+            () =>
+            {
+                var field = LegacyFormField.CreateDefault(LegacyFormFieldKind.DropDown, "Colour") with
+                {
+                    DropDownEntries = ["Red", "Blue"],
+                    DropDownResult = 0
+                };
+                var paragraph = new Paragraph();
+                paragraph.Runs.Add(new Run("Red") { ComplexField = new ComplexField("FORMDROPDOWN", FormField: field) });
+                var document = TextDocument.CreateEmpty();
+                document.Blocks.Clear();
+                document.Blocks.Add(paragraph);
+                var view = new DocumentView();
+                view.LoadDocument(document);
+                view.SetProtection(ProtectionMode.FillingForms);
+                var peer = Descendants(view.CreateAutomationPeerForTests()).Single(p => p.GetName() == "Colour, drop-down list");
+                var value = peer.GetProvider<IValueProvider>()!;
+                value.IsReadOnly.Should().BeFalse();
+                var invalid = () => value.SetValue("Green");
+                invalid.Should().Throw<NotSupportedException>();
+                paragraph.PlainText.Should().Be("Red");
+                value.SetValue("Blue");
+                paragraph.PlainText.Should().Be("Blue");
+                paragraph.Runs[0].ComplexField!.FormField!.SelectedIndex.Should().Be(1);
+                view.Undo();
+                paragraph.PlainText.Should().Be("Red");
+                paragraph.Runs[0].ComplexField!.FormField!.SelectedIndex.Should().Be(0);
+            },
+            CancellationToken.None);
+
+    [Fact]
     public async Task Header_table_fields_use_their_flat_story_addresses_for_automation() =>
         await Session.Dispatch(
             () =>
