@@ -2775,6 +2775,29 @@ public sealed class MathLayoutEngineTests
         glyphs[2].Y.Should().BeGreaterThan(glyphs[1].Y);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void OmmlCombinedScripts_TallSuperscriptRetainsClearance(bool pre)
+    {
+        string tag = pre ? "sPre" : "sSubSup";
+        var node = ParseOmml(
+            "<m:" + tag + "><m:e><m:r><m:t>x</m:t></m:r></m:e>" +
+            "<m:sub><m:r><m:t>i</m:t></m:r></m:sub>" +
+            "<m:sup><m:f><m:num><m:r><m:t>a</m:t></m:r></m:num>" +
+            "<m:den><m:f><m:num><m:r><m:t>b</m:t></m:r></m:num>" +
+            "<m:den><m:r><m:t>c</m:t></m:r></m:den></m:f></m:den></m:f></m:sup></m:" + tag + ">");
+        var root = MathLayoutEngine.Layout(node, "Cambria Math", FontSizePt);
+        var scripts = Assert.IsType<MathBox.Container>(root.Children[0]);
+        var sup = scripts.Children[pre ? 0 : 1];
+        var sub = scripts.Children[pre ? 1 : 2];
+        (sub.Y - sup.Y - sup.Metrics.Height).Should().BeGreaterThanOrEqualTo(
+            FontSizePt * 96.0 / 72.0 * 0.20 - 0.01);
+        var glyphs = MathBoxRenderPlanner.Plan(root, 10, 20, SrgbColor.Black, "Cambria Math")
+            .OfType<MathDrawOp.DrawGlyph>().Select(g => g.Text);
+        glyphs.Should().Contain(new[] { "x", "i", "a", "b", "c" });
+    }
+
     [Fact]
     public void OmmlFunc_AsymmetricChildrenFitSharedBaselineBounds()
     {
