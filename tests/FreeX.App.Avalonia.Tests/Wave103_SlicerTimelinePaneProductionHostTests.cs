@@ -20,6 +20,51 @@ public sealed class Wave103_SlicerTimelinePaneProductionHostTests
     private static readonly HeadlessUnitTestSession Session =
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(RibbonHeadlessApp).Assembly);
 
+    [Theory]
+    [InlineData(RawInputModifiers.Control)]
+    [InlineData(RawInputModifiers.Shift)]
+    public async Task Pane_SlicerKeyboardSelectionPreservesModifiersAndFocus(RawInputModifiers modifier)
+    {
+        await Session.Dispatch(() =>
+        {
+            var window = new MainWindow([]);
+            try
+            {
+                window.Show();
+                SeedFixture(window.Session.Workbook, window.Session.ActiveSheet);
+                window.RefreshSlicerTimelinePaneForTest();
+                window.Measure(new global::Avalonia.Size(1120, 720));
+                window.Arrange(new global::Avalonia.Rect(0, 0, 1120, 720));
+                window.UpdateLayout();
+                Button Tile(string caption) => FindLogical<Button>(window.SlicerTimelinePaneHostForTest,
+                    $"SlicerPaneTile_Region Slicer_{caption}");
+                void Press(Key key, PhysicalKey physical, RawInputModifiers modifiers)
+                {
+                    window.KeyPress(key, modifiers, physical, null);
+                    window.KeyRelease(key, modifiers, physical, null);
+                    window.UpdateLayout();
+                    Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+                }
+
+                Tile("West").Focus().Should().BeTrue();
+                Press(Key.Space, PhysicalKey.Space, RawInputModifiers.None);
+                window.Session.Workbook.Slicers.Single().SelectedItems.Should().Equal("West");
+                Tile("West").IsFocused.Should().BeTrue();
+                Tile("East").Focus().Should().BeTrue();
+                Press(Key.Enter, PhysicalKey.Enter, modifier);
+                window.Session.Workbook.Slicers.Single().SelectedItems.Should().BeEmpty(
+                    "selecting both available items clears the filter");
+                Tile("East").IsFocused.Should().BeTrue();
+            }
+            finally
+            {
+                window.AllowCloseWithoutDirtyPromptForParityCapture();
+                if (window.IsVisible)
+                    window.Close();
+            }
+        }, CancellationToken.None);
+    }
+
     [Fact]
     public async Task Pane_UsesRealControlsForSlicerAndTimelineMutations_UndoRefreshCloseAndKeyboardTraversal()
     {
