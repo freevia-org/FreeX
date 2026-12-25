@@ -40,6 +40,8 @@ internal static class ChartSourceFingerprint
         copy.Source = null;
         copy.WidthPt = copy.HeightPt = 0;
         copy.Title = null;
+        copy.CategoryAxisTitle = null;
+        copy.ValueAxisTitle = null;
         return Compute(copy);
     }
 
@@ -63,6 +65,8 @@ internal static class ChartSourceFingerprint
     {
         var copy = chart.Clone();
         copy.Title = null;
+        copy.CategoryAxisTitle = null;
+        copy.ValueAxisTitle = null;
         return ComputeWithoutData(copy);
     }
 

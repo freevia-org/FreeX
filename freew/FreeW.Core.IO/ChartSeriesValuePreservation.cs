@@ -81,38 +81,26 @@ internal static class ChartSeriesValuePreservation
             var chartElement = xml.Root?.Element(C + "chart");
             if (chartElement is null)
                 return false;
-            var title = chartElement.Element(C + "title");
-            if (string.IsNullOrEmpty(chart.Title))
+            if (ReadTitle(chartElement) != NullIfEmpty(chart.Title))
             {
-                title?.Remove();
+                UpdateTitleElement(chartElement, chart.Title, chartLevel: true);
                 if (chartElement.Element(C + "autoTitleDeleted") is { } deleted)
-                    deleted.SetAttributeValue("val", "1");
-                else
+                    deleted.SetAttributeValue("val", string.IsNullOrEmpty(chart.Title) ? "1" : "0");
+                else if (string.IsNullOrEmpty(chart.Title))
                     chartElement.AddFirst(new XElement(C + "autoTitleDeleted", new XAttribute("val", "1")));
             }
-            else
+            var plot = chartElement.Element(C + "plotArea");
+            foreach (var (position, value) in new[] { ("b", chart.CategoryAxisTitle), ("l", chart.ValueAxisTitle) })
             {
-                if (title is null)
-                    chartElement.AddFirst(DocxWriter.BuildChartTitle(chart.Title));
-                else
-                {
-                    var tx = title.Element(C + "tx");
-                    var texts = tx?.Element(C + "rich")?.Descendants(A + "t").ToArray() ?? [];
-                    if (texts.Length > 0)
-                    {
-                        texts[0].Value = chart.Title;
-                        foreach (var text in texts.Skip(1))
-                            text.Value = string.Empty;
-                    }
-                    else
-                    {
-                        var replacement = DocxWriter.BuildChartTitle(chart.Title).Element(C + "tx")!;
-                        if (tx is null) title.AddFirst(replacement);
-                        else tx.ReplaceWith(replacement);
-                    }
-                }
-                if (chartElement.Element(C + "autoTitleDeleted") is { } deleted)
-                    deleted.SetAttributeValue("val", "0");
+                var axes = plot?.Elements().Where(e => (e.Name == C + "catAx" || e.Name == C + "valAx")
+                    && (string?)e.Element(C + "axPos")?.Attribute("val") == position).ToArray() ?? [];
+                var old = axes.Select(ReadTitle).LastOrDefault(title => title is not null);
+                if (old == NullIfEmpty(value))
+                    continue;
+                // Secondary axes cannot be distinguished by the model's single title per direction.
+                if (axes.Length != 1)
+                    return false;
+                UpdateTitleElement(axes[0], value, chartLevel: false);
             }
             updated = part with { Bytes = Save(xml) };
             return true;
@@ -120,6 +108,48 @@ internal static class ChartSeriesValuePreservation
         catch (Exception ex) when (ex is IOException or XmlException or ArgumentException)
         {
             return false;
+        }
+    }
+
+    private static string? NullIfEmpty(string? text) => string.IsNullOrEmpty(text) ? null : text;
+
+    private static string? ReadTitle(XElement parent) => NullIfEmpty(string.Concat(
+        parent.Element(C + "title")?.Descendants(A + "t").Select(t => t.Value) ?? []));
+
+    private static void UpdateTitleElement(XElement parent, string? value, bool chartLevel)
+    {
+        var title = parent.Element(C + "title");
+        if (string.IsNullOrEmpty(value))
+        {
+            title?.Remove();
+            return;
+        }
+        if (title is null)
+        {
+            var replacement = DocxWriter.BuildChartTitle(value);
+            if (chartLevel)
+                parent.AddFirst(replacement);
+            else if ((parent.Element(C + "numFmt") ?? parent.Element(C + "majorTickMark")
+                ?? parent.Element(C + "minorTickMark") ?? parent.Element(C + "tickLblPos")
+                ?? parent.Element(C + "spPr") ?? parent.Element(C + "txPr") ?? parent.Element(C + "crossAx")) is { } next)
+                next.AddBeforeSelf(replacement);
+            else
+                parent.Add(replacement);
+            return;
+        }
+        var tx = title.Element(C + "tx");
+        var texts = tx?.Element(C + "rich")?.Descendants(A + "t").ToArray() ?? [];
+        if (texts.Length > 0)
+        {
+            texts[0].Value = value;
+            foreach (var text in texts.Skip(1))
+                text.Value = string.Empty;
+        }
+        else
+        {
+            var replacement = DocxWriter.BuildChartTitle(value).Element(C + "tx")!;
+            if (tx is null) title.AddFirst(replacement);
+            else tx.ReplaceWith(replacement);
         }
     }
 
