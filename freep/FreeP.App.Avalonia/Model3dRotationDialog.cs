@@ -4,6 +4,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Free.Shared.Shell.Avalonia;
 using FreeP.App.Compositor;
+using FreeP.App.Localization;
 
 namespace FreeP.App.Avalonia;
 
@@ -23,15 +24,15 @@ internal sealed class Model3dRotationDialog : FreePDialogWindow
         panel.Children.Add(error);
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Spacing = 8 };
         var reset = new Button { Content = "Reset" };
-        reset.Click += (_, _) => { foreach (var box in boxes) box.Text = "0"; };
-        var ok = new Button { Content = "OK", IsDefault = true };
+        reset.Click += (_, _) => { foreach (var box in boxes) box.Text = Model3dRotationSession.Format(default).X; };
+        var ok = new Button { Content = LocalizedUiText.Ok, IsDefault = true };
         ok.Click += (_, _) =>
         {
             if (session.TryApply(boxes[0].Text, boxes[1].Text, boxes[2].Text))
                 Close(true);
             else error.Text = "Enter angles between -360 and 360 degrees.";
         };
-        var cancel = new Button { Content = "Cancel", IsCancel = true };
+        var cancel = new Button { Content = LocalizedUiText.Cancel, IsCancel = true };
         cancel.Click += (_, _) => Close(false);
         buttons.Children.Add(reset);
         buttons.Children.Add(ok);

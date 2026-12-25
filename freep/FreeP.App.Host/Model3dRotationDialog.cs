@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Controls;
 using Free.Shared.Ribbon.Wpf;
 using FreeP.App.Compositor;
+using FreeP.App.Localization;
 
 namespace FreeP.App.Host;
 
@@ -22,15 +23,15 @@ internal sealed class Model3dRotationDialog : DialogWindow
         panel.Children.Add(error);
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
         var reset = new Button { Content = "Reset", Margin = new Thickness(4) };
-        reset.Click += (_, _) => { foreach (var box in boxes) box.Text = "0"; };
-        var ok = new Button { Content = "OK", IsDefault = true, Margin = new Thickness(4) };
+        reset.Click += (_, _) => { foreach (var box in boxes) box.Text = Model3dRotationSession.Format(default).X; };
+        var ok = new Button { Content = LocalizedUiText.Ok, IsDefault = true, Margin = new Thickness(4) };
         ok.Click += (_, _) =>
         {
             if (session.TryApply(boxes[0].Text, boxes[1].Text, boxes[2].Text))
                 DialogResult = true;
             else error.Text = "Enter angles between -360 and 360 degrees.";
         };
-        var cancel = new Button { Content = "Cancel", IsCancel = true, Margin = new Thickness(4) };
+        var cancel = new Button { Content = LocalizedUiText.Cancel, IsCancel = true, Margin = new Thickness(4) };
         buttons.Children.Add(reset);
         buttons.Children.Add(ok);
         buttons.Children.Add(cancel);
