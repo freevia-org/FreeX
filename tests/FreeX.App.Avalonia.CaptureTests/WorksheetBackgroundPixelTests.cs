@@ -392,9 +392,11 @@ public sealed class WorksheetBackgroundPixelTests
 
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public Task CenterAcrossSelectionPaintsAtTheSpanCenter(bool rtl) =>
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public Task CenterAcrossSelectionPaintsAtTheSpanCenter(bool rtl, bool scrolled = false) =>
         AvaloniaParityCaptureSession.Session.Dispatch(() =>
         {
             double RenderCenter(bool acrossSelection)
@@ -429,6 +431,8 @@ public sealed class WorksheetBackgroundPixelTests
                     FreeX.Core.Calc.CenterAcrossSelectionPlanner.FindSpan(window.Session.Workbook, sheet, 1, 1)
                         .Should().Be((1u, 3u));
                 window.Session.UpdateViewportSize(120, 300);
+                if (scrolled)
+                    window.Session.SetViewportOrigin(1, 2);
 
                 {
                     var grid = window.RebuildSheetGridForTest();
