@@ -15,6 +15,54 @@ public sealed class DocumentViewHeaderFooterLegacyFieldTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public async Task Options_hit_the_rendered_story_field_not_the_body(bool footer)
+        => await Session.Dispatch(() =>
+        {
+            var field = LegacyFormField.CreateDefault(LegacyFormFieldKind.Text);
+            var paragraph = new Paragraph();
+            paragraph.Runs.Add(new Run("Name: "));
+            paragraph.Runs.Add(new Run("Bob")
+            {
+                ComplexField = new ComplexField("FORMTEXT", FormField: field)
+            });
+            paragraph.Runs.Add(new Run("\t"));
+            paragraph.Runs.Add(new Run("Sue")
+            {
+                ComplexField = new ComplexField("FORMTEXT", FormField: field with { Name = "Second" })
+            });
+            var story = new HeaderFooter();
+            story.Paragraphs.Clear();
+            story.Paragraphs.Add(paragraph);
+            var document = TextDocument.CreateEmpty();
+            if (footer)
+                document.FinalSectionHeadersFooters.Footer = story;
+            else
+                document.FinalSectionHeadersFooters.Header = story;
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.Measure(new Size(816, 4000));
+            ComplexField? requested = null;
+            view.LegacyFormFieldOptionsRequested += value => requested = value;
+            var hits = new HashSet<ComplexField>();
+            for (var y = 0; y < 1200; y += 8)
+                for (var x = 0; x < 816; x += 8)
+                {
+                    var point = new Point(x, y);
+                    if (view.LegacyHeaderFooterFieldAt(point) is not { } hit)
+                        continue;
+                    view.TryRequestLegacyFieldOptions(point).Should().BeTrue();
+                    hits.Add(requested!);
+                    requested.Should().BeSameAs(hit);
+                }
+            hits.Should().BeEquivalentTo(new[] { paragraph.Runs[1].ComplexField, paragraph.Runs[3].ComplexField });
+            view.SetProtection(ProtectionMode.FillingForms);
+            view.TryRequestLegacyFieldOptions(new Point(0, 0)).Should().BeFalse();
+            return true;
+        }, CancellationToken.None);
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task Protected_story_fields_can_be_edited_and_navigated(bool footer)
         => await Session.Dispatch(() => EditStory(footer), CancellationToken.None);
 
