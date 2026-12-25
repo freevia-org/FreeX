@@ -467,7 +467,7 @@ public sealed partial class XlsxFileAdapterPerformanceTests
         sourceIndependentBatchSource.Should().Contain("XlsxDataValidationNativeMetadataMapper.Save(session, workbook);");
         sourceIndependentBatchSource.Should().Contain("XlsxWorksheetNativeMetadataBatchWriter.Save(session, workbook);");
         saveSource.Should().Contain("if (!XlsxDataValidationNativeMetadataMapper.HasNativeMetadata(sheet))");
-        dataValidationNativeSource.Should().Contain("TryCreateDataValidationsElement(sheet, containerSource, out var replacement)");
+        dataValidationNativeSource.Should().Contain("TryCreateDataValidationsElement(sheet, containerSource, workbook.Uses1904DateSystem, out var replacement)");
         dataValidationNativeSource.Should().Contain("AddDataValidationsInOrder(edit.Root, replacement);");
         dataValidationNativeSource.Should().Contain("XlsxDataValidationClosedXmlMapper.NormalizeListFormulaForSave");
         sessionSource.Should().Contain("private readonly Dictionary<string, XDocument> _documents");

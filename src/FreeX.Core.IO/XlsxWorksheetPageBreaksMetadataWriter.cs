@@ -139,27 +139,7 @@ internal static class XlsxWorksheetPageBreaksMetadataWriter
             }
         }
 
-        var breakCount = 0;
-        var manualBreakCount = 0;
-        foreach (var breakElement in pageBreaks.Elements(WorksheetNs + "brk"))
-        {
-            breakCount++;
-            if (!string.Equals(breakElement.Attribute("man")?.Value, "0", StringComparison.Ordinal))
-                manualBreakCount++;
-        }
-
-        changed |= XlsxXmlNormalizationHelpers.SetAttributeIfChanged(
-            pageBreaks,
-            "count",
-            breakCount.ToString(CultureInfo.InvariantCulture));
-        if (metadata?.NativeAttributes.ContainsKey("manualBreakCount") != true)
-        {
-            changed |= XlsxXmlNormalizationHelpers.SetAttributeIfChanged(
-                pageBreaks,
-                "manualBreakCount",
-                manualBreakCount.ToString(CultureInfo.InvariantCulture));
-        }
-
+        // The normalizer computes both counts after validating the individual breaks.
         changed |= XlsxWorksheetPageBreakNormalizer.NormalizeElement(pageBreaks);
         return changed;
     }

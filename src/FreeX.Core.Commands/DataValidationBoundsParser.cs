@@ -54,7 +54,10 @@ internal static class DataValidationBoundsParser
         };
     }
 
-    public static bool TryParseDateBound(string? text, out double oaDate)
+    public static bool TryParseDateBound(string? text, out double oaDate) =>
+        TryParseDateBound(text, uses1904DateSystem: false, out oaDate);
+
+    private static bool TryParseDateBound(string? text, bool uses1904DateSystem, out double oaDate)
     {
         oaDate = 0;
         if (string.IsNullOrWhiteSpace(text))
@@ -72,7 +75,9 @@ internal static class DataValidationBoundsParser
             // against the cell's raw serial (DateTimeValue.Value / NumberValue.Value), so the bound
             // has to live in the same Excel serial space. OADate places 1900-01-01..1900-02-28 one
             // day high, which would make a "1/15/1900" bound miss a cell typed as 1/15/1900.
-            oaDate = DateTimeValue.FromDateTime(currentCultureDate).Value;
+            oaDate = uses1904DateSystem
+                ? (currentCultureDate - new DateTime(1904, 1, 1)).TotalDays
+                : DateTimeValue.FromDateTime(currentCultureDate).Value;
             return true;
         }
 
@@ -81,7 +86,7 @@ internal static class DataValidationBoundsParser
 
     public static bool TryParseDateBound(string? text, Sheet? sheet, CellAddress? address, CellAddress? ruleAnchor, Workbook? workbook, out double oaDate)
     {
-        if (TryParseDateBound(text, out oaDate))
+        if (TryParseDateBound(text, workbook?.Uses1904DateSystem == true, out oaDate))
             return true;
 
         if (sheet is null || address is null || string.IsNullOrWhiteSpace(text))
