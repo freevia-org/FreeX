@@ -259,7 +259,7 @@ public sealed partial class DocumentView
                 ApplyLegacyFieldEdit(span, exit.Text, field, exit.Text.Length);
             if (_nestedCaret is not null)
             {
-                TabNestedLegacyField((e.KeyModifiers & KeyModifiers.Shift) == 0);
+                NavigateFormStop((e.KeyModifiers & KeyModifiers.Shift) == 0);
                 return true;
             }
             return false;
@@ -270,36 +270,6 @@ public sealed partial class DocumentView
             return false;
         OpenLegacyFieldMenu(span, field);
         return true;
-    }
-
-    private void TabNestedLegacyField(bool forward)
-    {
-        if (_nestedCaret is not { } caret || ResolveNestedTable(caret) is not { } table)
-            return;
-
-        var stops = new List<(int Row, int Cell, int Paragraph, LegacyFieldSpan Span)>();
-        for (var row = 0; row < table.Rows.Count; row++)
-            for (var cell = 0; cell < table.Rows[row].Cells.Count; cell++)
-                for (var p = 0; p < table.Rows[row].Cells[cell].Paragraphs.Count; p++)
-                    foreach (var span in LegacyFieldSpans(table.Rows[row].Cells[cell].Paragraphs[p], caret.Block, row, cell, p))
-                        if (LegacyFormFieldInteractionPlanner.IsTabStop(span.Run.ComplexField?.FormField, RestrictEditingPolicy))
-                            stops.Add((row, cell, p, span));
-        if (stops.Count == 0)
-            return;
-
-        var current = NestedLeaf(caret.Address);
-        var index = stops.FindIndex(stop => stop.Row == current.RowIndex && stop.Cell == current.CellIndex
-            && stop.Paragraph == current.ParagraphIndex
-            && caret.Offset >= stop.Span.Start && caret.Offset <= stop.Span.End);
-        var next = index < 0 ? (forward ? 0 : stops.Count - 1)
-            : (index + (forward ? 1 : stops.Count - 1)) % stops.Count;
-        var target = stops[next];
-        var address = WithNestedParagraph(WithNestedCell(caret.Address, target.Row, target.Cell), target.Paragraph);
-        var paragraph = table.Rows[target.Row].Cells[target.Cell].Paragraphs[target.Paragraph];
-        MoveNestedTo(caret with { Address = address, Paragraph = paragraph, Offset = target.Span.End }, false);
-        _nestedAnchor = target.Span.Start;
-        InvalidateVisual();
-        CaretMoved?.Invoke();
     }
 
     private bool TabHfLegacyField(bool forward)
