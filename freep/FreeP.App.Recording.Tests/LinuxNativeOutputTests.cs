@@ -27,7 +27,8 @@ public sealed class LinuxNativeOutputTests : IDisposable
                 ("ffmpeg", "/usr/bin/ffmpeg")),
             new FakeProbeRunner
             {
-                EncoderOutput = " V..... libx264              libx264 H.264 / AVC / MPEG-4 AVC / MPEG-4 part 10",
+                EncoderOutput = " V..... libx264              libx264 H.264 / AVC / MPEG-4 AVC / MPEG-4 part 10\n" +
+                    " S..... mov_text             3GPP Timed Text",
             });
 
         var capabilities = detector.Detect(canCaptureNarrationOverride: true);
@@ -36,6 +37,44 @@ public sealed class LinuxNativeOutputTests : IDisposable
         capabilities.Video.EncoderName.Should().Be("libx264");
         capabilities.Video.CanCaptureNarration.Should().BeTrue();
         capabilities.Video.CanMuxTimedCaptions.Should().BeTrue();
+    }
+
+    [Fact]
+    public void Missing_caption_encoder_does_not_disable_ordinary_video()
+    {
+        var detector = new LinuxNativeOutputCapabilityDetector(
+            new FakeExecutableLocator(("ffmpeg", "/usr/bin/ffmpeg")),
+            new FakeProbeRunner { EncoderOutput = " V..... mpeg4 MPEG-4\n S..... subrip SubRip" });
+
+        var video = detector.Detect(canCaptureNarrationOverride: false).Video;
+        video.CanEncodeMp4.Should().BeTrue();
+        video.CanMuxTimedCaptions.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(" S..... mov_text 3GPP Timed Text", true)]
+    [InlineData(" V..... mov_text not a subtitle encoder", false)]
+    [InlineData(" S..... other mentions mov_text", false)]
+    [InlineData(" D..... mov_text decoder", false)]
+    [InlineData("", false)]
+    public void Caption_encoder_detection_requires_a_subtitle_encoder_row(string listing, bool expected) =>
+        FfmpegCaptionEncoderCapabilities.SupportsMovText(listing).Should().Be(expected);
+
+    [Fact]
+    public void Windows_fallback_requires_both_encoders_and_a_successful_probe()
+    {
+        var probe = new FakeProbeRunner { EncoderOutput = " V..... libx264 H.264\n S..... mov_text Timed Text" };
+        var capability = FfmpegCaptionEncoderCapabilities.ProbeFallback("ffmpeg", probe);
+        capability.Should().NotBeNull();
+        capability!.EncoderName.Should().Be("libx264");
+        capability.CanMuxTimedCaptions.Should().BeTrue();
+
+        FfmpegCaptionEncoderCapabilities.ProbeFallback(
+            "ffmpeg", new FakeProbeRunner { EncoderOutput = " V..... mpeg4 MPEG-4" }).Should().BeNull();
+        FfmpegCaptionEncoderCapabilities.ProbeFallback(
+            "ffmpeg", new FakeProbeRunner { EncoderOutput = " S..... mov_text Timed Text" }).Should().BeNull();
+        FfmpegCaptionEncoderCapabilities.ProbeFallback(
+            "ffmpeg", new FakeProbeRunner { TimedOut = true }).Should().BeNull();
     }
 
     [Fact]
@@ -411,13 +450,14 @@ public sealed class LinuxNativeOutputTests : IDisposable
     private sealed class FakeProbeRunner : ILinuxRecordingProbeRunner
     {
         public string EncoderOutput { get; init; } = string.Empty;
+        public bool TimedOut { get; init; }
 
         public LinuxRecordingProbeResult Run(
             string fileName,
             IReadOnlyList<string> arguments,
             TimeSpan timeout)
         {
-            return new LinuxRecordingProbeResult(0, EncoderOutput, string.Empty);
+            return new LinuxRecordingProbeResult(0, EncoderOutput, string.Empty, TimedOut);
         }
     }
 }
