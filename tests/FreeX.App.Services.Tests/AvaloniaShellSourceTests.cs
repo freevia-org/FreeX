@@ -4850,7 +4850,7 @@ public sealed class AvaloniaShellSourceTests
         source.Should().Contain("MapCellTextAlignment(");
         source.Should().Contain("style?.HorizontalAlignment ?? CellHAlign.General");
         source.Should().Contain("private static TextAlignment MapCellTextAlignment(CellHAlign horizontalAlignment, bool isNumericOrDate, bool isEffectivelyRightToLeft)");
-        source.Should().Contain("CellHAlign.Center or CellHAlign.Distributed => TextAlignment.Center,");
+        source.Should().Contain("CellHAlign.Center or CellHAlign.CenterAcrossSelection or CellHAlign.Distributed => TextAlignment.Center,");
         source.Should().Contain("CellHAlign.Justify => TextAlignment.Justify,");
         // K33 (RTL): General alignment now mirrors Left/Right based on the cell's effective reading
         // order (CellTextOrientationLayoutPlanner.ResolveIsEffectivelyRightToLeft) instead of always
