@@ -679,8 +679,10 @@ public sealed class SlideCanvasMathBaselineTests
                 });
                 var mathBox = MathLayoutEngine.Layout(mathNode, "Cambria Math", 18.0);
                 var ops = MathBoxRenderPlanner.Plan(mathBox, 10, 20, SrgbColor.Black, "Cambria Math");
-                ops.OfType<MathDrawOp.DrawGlyph>().Select(g => g.Text).Should().Contain(new[] { "~", "x", "+", "y" },
-                    "m:acc and m:bar glyphs must come from the shared MathBox plan before Avalonia draws them");
+                ops.OfType<MathDrawOp.DrawGlyph>().Select(g => g.Text).Should().Contain(new[] { "x", "+", "y" },
+                    "math text must come from the shared MathBox plan before Avalonia draws it");
+                ops.OfType<MathDrawOp.DrawLine>().Should().HaveCountGreaterThan(1,
+                    "the tilde accent must be drawn as shared wave geometry");
                 ops.OfType<MathDrawOp.DrawHRule>().Should().ContainSingle(
                     "m:bar must emit a shared horizontal rule consumed by WPF and Avalonia");
 
@@ -701,6 +703,26 @@ public sealed class SlideCanvasMathBaselineTests
         });
 
         thrown.Should().BeNull("Avalonia must render m:acc and m:bar math from the shared MathBox plan without host-specific layout branching");
+    }
+
+    [Fact]
+    public async Task RenderParaWithMath_Tilde_UsesSharedWavePlan_DoesNotThrow()
+    {
+        await Run(() =>
+        {
+            var mathBox = MathLayoutEngine.Layout(
+                ParseOmml("<m:acc><m:accPr><m:chr m:val=\"&#x0303;\"/></m:accPr><m:e><m:r><m:t>velocity</m:t></m:r></m:e></m:acc>"),
+                "Cambria Math", 18);
+            MathBoxRenderPlanner.Plan(mathBox, 10, 20, SrgbColor.Black, "Cambria Math")
+                .OfType<MathDrawOp.DrawLine>().Should().HaveCount(16);
+            var para = new ResolvedParagraph
+            {
+                Runs = new[] { new ResolvedRun { FontFamily = "Cambria Math", FontSizePt = 18, Color = SrgbColor.Black, MathLayout = mathBox } }
+            };
+            var bitmap = new RenderTargetBitmap(new PixelSize(260, 140));
+            using DrawingContext dc = bitmap.CreateDrawingContext();
+            SlideCanvas.RenderParaWithMath(dc, para, startX: 10, startY: 20);
+        });
     }
 
     [Fact]
