@@ -331,39 +331,24 @@ public sealed partial class MainWindow
             _ => null,
         };
 
-        if (target is null && args.Key is Key.Up or Key.Down)
+        if (target is null && (origin.Width <= 0 || origin.Height <= 0))
         {
-            // Some popup roots (including Avalonia's headless test root) do not report arranged
-            // child coordinates. Preserve the same nearest-column behavior by deriving the wrap
-            // width from the containing viewport and the fixed tile size.
+            // A popup can receive keyboard input before its tiles have been arranged.
+            // In that case use the wrap width for all four directions.
             var allButtons = row.Children.OfType<Button>().ToArray();
             var currentIndex = Array.IndexOf(allButtons, button);
-            var availableWidth = 0d;
-            for (Control? ancestor = row.Parent as Control; ancestor is not null; ancestor = ancestor.Parent as Control)
-            {
-                if (ancestor.Bounds.Width <= 0)
-                    continue;
+            var availableWidth = row.Bounds.Width;
+            for (Control? ancestor = row.Parent as Control; availableWidth <= 0 && ancestor is not null; ancestor = ancestor.Parent as Control)
                 availableWidth = ancestor.Bounds.Width;
-                break;
-            }
 
             var tileWidth = button.Width + button.Margin.Left + button.Margin.Right;
             var columns = availableWidth > 0 && tileWidth > 0
-                ? Math.Max(1, (int)Math.Floor((availableWidth + button.Margin.Right) / tileWidth))
+                ? Math.Max(1, (int)Math.Floor(availableWidth / tileWidth))
                 : 3;
-            var rowDelta = args.Key == Key.Down ? 1 : -1;
-            var targetRowStart = ((currentIndex / columns) + rowDelta) * columns;
-            if (currentIndex >= 0 && targetRowStart >= 0 && targetRowStart < allButtons.Length)
-            {
-                var targetRowEnd = Math.Min(targetRowStart + columns, allButtons.Length);
-                var desiredIndex = targetRowStart + (currentIndex % columns);
-                target = Enumerable.Range(targetRowStart, targetRowEnd - targetRowStart)
-                    .Select(index => (Index: index, Candidate: allButtons[index]))
-                    .Where(entry => entry.Candidate.IsEnabled && !ReferenceEquals(entry.Candidate, button))
-                    .OrderBy(entry => Math.Abs(entry.Index - desiredIndex))
-                    .Select(entry => entry.Candidate)
-                    .FirstOrDefault();
-            }
+            var index = FindQuickAnalysisUnarrangedNeighbor(
+                allButtons.Select(candidate => candidate.IsEnabled).ToArray(), currentIndex, columns, args.Key);
+            if (index is { } next)
+                target = allButtons[next];
         }
 
         if (target?.Focus() == true)
@@ -371,6 +356,37 @@ public sealed partial class MainWindow
 
         static double CenterX(Button candidate) => candidate.Bounds.X + (candidate.Bounds.Width / 2);
         static double CenterY(Button candidate) => candidate.Bounds.Y + (candidate.Bounds.Height / 2);
+    }
+
+    private static int? FindQuickAnalysisUnarrangedNeighbor(
+        IReadOnlyList<bool> enabled, int currentIndex, int columns, Key key)
+    {
+        if (currentIndex < 0 || currentIndex >= enabled.Count || columns <= 0)
+            return null;
+
+        var rowStart = currentIndex / columns * columns;
+        var rowEnd = Math.Min(rowStart + columns, enabled.Count);
+        if (key is Key.Left or Key.Right)
+        {
+            var step = key == Key.Right ? 1 : -1;
+            for (var index = currentIndex + step; index >= rowStart && index < rowEnd; index += step)
+                if (enabled[index])
+                    return index;
+            return null;
+        }
+
+        if (key is not (Key.Up or Key.Down))
+            return null;
+
+        var nextRow = rowStart + (key == Key.Down ? columns : -columns);
+        if (nextRow < 0 || nextRow >= enabled.Count)
+            return null;
+
+        return Enumerable.Range(nextRow, Math.Min(columns, enabled.Count - nextRow))
+            .Where(index => enabled[index])
+            .OrderBy(index => Math.Abs(index - nextRow - currentIndex % columns))
+            .Select(index => (int?)index)
+            .FirstOrDefault();
     }
 
     private static Control CreateQuickAnalysisItemButtonContent(QuickAnalysisShellItemPlan item) =>

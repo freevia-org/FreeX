@@ -4889,6 +4889,38 @@ public sealed class ChartRenderPlannerTests
     }
 
     [Fact]
+    public void BuildRadarPrimitivePlan_UsesAuthoredValueLabelFormat()
+    {
+        var chart = new ChartShape { ChartType = ChartType.Radar };
+        chart.Series.Add(new ChartSeries { Values = { 0.25, 0.5, 1 } });
+        chart.ValueAxis.Min = 0;
+        chart.ValueAxis.Max = 1;
+        chart.ValueAxis.MajorUnit = 0.25;
+        chart.ValueAxis.NumberFormatCode = "0.0%";
+        chart.ValueAxis.NumberFormatSourceLinked = false;
+
+        var plan = ChartRenderPlanner.BuildRadarPrimitivePlan(chart, new ChartPlanRect(0, 0, 400, 300));
+
+        plan.ValueLabels.Select(label => label.Text).Should().Equal("0.0%", "25.0%", "50.0%", "75.0%", "100.0%");
+        plan.ValueLabels.Should().OnlyContain(label =>
+            label.AxisLabelFormat == new ChartAxisLabelFormatPlan("0.0%", false));
+    }
+
+    [Fact]
+    public void BuildRadarPrimitivePlan_EmitsLabelsForFormatWithoutExplicitScale()
+    {
+        var chart = new ChartShape { ChartType = ChartType.Radar };
+        chart.Series.Add(new ChartSeries { Values = { 1000, 1500, 2000 } });
+        chart.ValueAxis.NumberFormatCode = "General";
+
+        var plan = ChartRenderPlanner.BuildRadarPrimitivePlan(chart, new ChartPlanRect(0, 0, 400, 300));
+
+        plan.ValueLabels.Should().NotBeEmpty();
+        plan.ValueLabels.Last().Text.Should().Be("2000");
+        plan.ValueLabels.Last().AxisLabelFormat!.Value.FormatCode.Should().Be("General");
+    }
+
+    [Fact]
     public void BuildRadarPrimitivePlan_PlansRingsSpokesLabelsAndSeries()
     {
         var series = new ChartSeries { Name = "Radar" };

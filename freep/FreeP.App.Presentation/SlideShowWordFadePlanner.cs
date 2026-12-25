@@ -20,7 +20,7 @@ public static class SlideShowWordFadePlanner
     public static SlideShowWordFadeTiming? Plan(SlideShape shape, ShapeAnimation animation)
     {
         if (!IsWordFade(animation) || animation.Kind is not (AnimationKind.Entrance or AnimationKind.Exit) ||
-            animation.ParagraphRangeStart.HasValue || animation.HasUnsupportedTextTarget ||
+            animation.HasUnsupportedTextTarget ||
             animation.TriggerShapeId is not null || animation.AutoReverse || animation.RepeatIndefinitely ||
             animation.RepeatCount is not null || animation.BehaviorAutoReverse?.Any(f => f.Enabled) == true ||
             shape.Kind != SlideShapeKind.AutoShape || shape.IsHidden || shape.RotationDeg != 0 || shape.FlipH || shape.FlipV ||
@@ -53,10 +53,25 @@ public static class SlideShowWordFadePlanner
         catch (XmlException) { return null; }
 
         uint? rangeStart = animation.CharacterRangeStart, rangeEnd = animation.CharacterRangeEnd;
+        bool paragraphs = animation.ParagraphRangeStart.HasValue;
+        if (paragraphs && (letters || animation.HasCharacterRange) ||
+            !paragraphs && animation.ParagraphRangeEnd.HasValue) return null;
         if (animation.HasCharacterRange && (rangeStart is not uint start || rangeEnd is not uint end ||
             !SlideShowCharacterRangeGeometry.IsValid(shape, start, end))) return null;
         int firstOffset = animation.HasCharacterRange ? (int)rangeStart!.Value : 0;
         int lastOffset = animation.HasCharacterRange ? (int)rangeEnd!.Value : text.Length - 1;
+        if (animation.ParagraphRangeStart is uint firstParagraph)
+        {
+            uint lastParagraph = animation.ParagraphRangeEnd ?? firstParagraph;
+            if (firstParagraph > lastParagraph || lastParagraph >= body.Paragraphs.Count) return null;
+            firstOffset = 0;
+            for (int i = 0; i < firstParagraph; i++)
+                firstOffset += body.Paragraphs[i].Runs.Sum(r => r.Text.Length) + 1;
+            lastOffset = firstOffset - 1;
+            for (int i = (int)firstParagraph; i <= lastParagraph; i++)
+                lastOffset += body.Paragraphs[i].Runs.Sum(r => r.Text.Length) + 1;
+            if (firstOffset > lastOffset) return null;
+        }
         if (letters && (body.Paragraphs.Count != 1 || body.DefaultParaRightToLeft == true ||
             body.Paragraphs[0].RightToLeft == true || body.Paragraphs[0].Runs.Count != 1 ||
             body.Paragraphs[0].Runs.Any(r => r.RightToLeft == true || r.Math is not null ||
