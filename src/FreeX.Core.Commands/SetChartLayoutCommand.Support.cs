@@ -1,9 +1,61 @@
 using FreeX.Core.Model;
+using System.Globalization;
+using System.Xml;
+using System.Xml.Linq;
 
 namespace FreeX.Core.Commands;
 
 public sealed partial class SetChartLayoutCommand
 {
+    private static string? UpdateLinkedAxisTitleFontSize(string? xml, double size)
+    {
+        if (string.IsNullOrEmpty(xml) || !xml.Contains("strRef", StringComparison.Ordinal))
+            return null;
+        try
+        {
+            XNamespace chart = "http://schemas.openxmlformats.org/drawingml/2006/chart";
+            XNamespace drawing = "http://schemas.openxmlformats.org/drawingml/2006/main";
+            var title = XElement.Parse(xml, LoadOptions.PreserveWhitespace);
+            if (title.Element(chart + "tx")?.Element(chart + "strRef") is null)
+                return null;
+            var properties = title.Element(chart + "txPr");
+            if (properties is null)
+            {
+                properties = new XElement(chart + "txPr", new XElement(drawing + "bodyPr"),
+                    new XElement(drawing + "lstStyle"));
+                var extension = title.Element(chart + "extLst");
+                if (extension is null)
+                    title.Add(properties);
+                else
+                    extension.AddBeforeSelf(properties);
+            }
+            var paragraph = properties.Element(drawing + "p");
+            if (paragraph is null)
+            {
+                paragraph = new XElement(drawing + "p");
+                properties.Add(paragraph);
+            }
+            var paragraphProperties = paragraph.Element(drawing + "pPr");
+            if (paragraphProperties is null)
+            {
+                paragraphProperties = new XElement(drawing + "pPr");
+                paragraph.AddFirst(paragraphProperties);
+            }
+            var run = paragraphProperties.Element(drawing + "defRPr");
+            if (run is null)
+            {
+                run = new XElement(drawing + "defRPr");
+                paragraphProperties.Add(run);
+            }
+            run.SetAttributeValue("sz", ((int)Math.Round(size * 100)).ToString(CultureInfo.InvariantCulture));
+            return title.ToString(SaveOptions.DisableFormatting);
+        }
+        catch (XmlException)
+        {
+            return null;
+        }
+    }
+
     private static void EnforceAxisTitleSupport(ChartModel chart)
     {
         if (ChartTypeSupport.SupportsAxes(chart.Type))
@@ -245,6 +297,8 @@ public sealed partial class SetChartLayoutCommand
         chart.TitleFormula = snapshot.TitleFormula;
         chart.XAxisTitle = snapshot.XAxisTitle;
         chart.YAxisTitle = snapshot.YAxisTitle;
+        chart.XAxisTitleVerbatimXml = snapshot.XAxisTitleVerbatimXml;
+        chart.YAxisTitleVerbatimXml = snapshot.YAxisTitleVerbatimXml;
         chart.SecondaryAxisTitle = snapshot.SecondaryAxisTitle;
         chart.SecondaryAxisTitleLayout = snapshot.SecondaryAxisTitleLayout;
         chart.SecondaryAxisTitleVerbatimXml = snapshot.SecondaryAxisTitleVerbatimXml;
