@@ -388,6 +388,32 @@ public static class AutoFilterDropdownMenuPlanner
     }
 
     /// <summary>
+    /// An untouched date-group checklist retains its calendar rule. Applying its current
+    /// leaves as literal values would exclude future dates in the selected period.
+    /// </summary>
+    public static bool ShouldPreserveDateGroupFilter(
+        Sheet sheet, GridRange range, uint columnOffset, bool checklistEdited, string? search, string? criteria)
+    {
+        if (checklistEdited || !string.IsNullOrWhiteSpace(search) || !string.IsNullOrWhiteSpace(criteria) ||
+            columnOffset >= range.ColCount)
+            return false;
+
+        if (sheet.AutoFilter is { } autoFilter && !string.IsNullOrWhiteSpace(autoFilter.Reference))
+        {
+            try
+            {
+                if (GridRange.Parse(autoFilter.Reference, sheet.Id) == range &&
+                    autoFilter.FilterColumns.Any(column => column.ColumnId == columnOffset && column.DateGroups.Count > 0))
+                    return true;
+            }
+            catch (FormatException) { }
+        }
+
+        return sheet.StructuredTables.Any(table => table.Range == range &&
+            table.FilterColumns.Any(column => column.ColumnId == columnOffset && column.DateGroups.Count > 0));
+    }
+
+    /// <summary>
     /// True when <paramref name="filterCol"/> specifically (not some other column of the same
     /// AutoFilter range) currently carries an active filter criterion -- either a value-list filter
     /// (<see cref="Sheet.ActiveValueFilterColumns"/>), a row-owning condition/Top-10/Above-Average
@@ -405,7 +431,7 @@ public static class AutoFilterDropdownMenuPlanner
             return true;
         }
 
-        // A color or icon criterion can legitimately match every row, leaving no owned hidden rows.
+        // A color, icon or date-group criterion can match every row, leaving no owned hidden rows.
         // Its typed metadata is still an active criterion, so keep Clear Filter enabled.
         if (sheet.AutoFilter is { } autoFilter && !string.IsNullOrWhiteSpace(autoFilter.Reference))
         {
@@ -413,7 +439,7 @@ public static class AutoFilterDropdownMenuPlanner
             {
                 var range = GridRange.Parse(autoFilter.Reference, sheet.Id);
                 if (autoFilter.FilterColumns.Any(column =>
-                        (column.IconFilter is not null || column.ColorFilter is not null) &&
+                        (column.IconFilter is not null || column.ColorFilter is not null || column.DateGroups.Count > 0) &&
                         column.ColumnId >= 0 &&
                         range.Start.Col + (uint)column.ColumnId == filterCol))
                 {
@@ -427,7 +453,7 @@ public static class AutoFilterDropdownMenuPlanner
         }
 
         return sheet.StructuredTables.Any(table => table.FilterColumns.Any(column =>
-            (column.IconFilter is not null || column.ColorFilter is not null) &&
+            (column.IconFilter is not null || column.ColorFilter is not null || column.DateGroups.Count > 0) &&
             column.ColumnId >= 0 &&
             column.ColumnId < table.Columns.Count &&
             table.Range.Start.Col + (uint)column.ColumnId == filterCol));
