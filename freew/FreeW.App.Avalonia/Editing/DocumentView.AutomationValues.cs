@@ -26,6 +26,9 @@ public sealed partial class DocumentView
         if (paragraph.Runs[node.RunIndex].Control is { Kind: ContentControlKind.DropDownList } list)
             return list.Items.Count > 0 && ContentControlInteractionPlanner.CanEditExistingContentControl(
                 paragraph.Runs[node.RunIndex], RestrictEditingPolicy);
+        if (paragraph.Runs[node.RunIndex].Control is { Kind: ContentControlKind.DatePicker })
+            return ContentControlInteractionPlanner.CanEditExistingContentControl(
+                paragraph.Runs[node.RunIndex], RestrictEditingPolicy);
         return ContentControlInteractionPlanner.CanEditContentControlText(
             paragraph.Runs[node.RunIndex], RestrictEditingPolicy);
     }
@@ -80,6 +83,10 @@ public sealed partial class DocumentView
                 }
             updated = ContentControlInteractionPlanner.SelectItem(source, index);
         }
+        else if (source.Control is { Kind: ContentControlKind.DatePicker } dateControl)
+            updated = ContentControlInteractionPlanner.CurrentDate(dateControl, value) is { } date
+                ? ContentControlInteractionPlanner.SelectDate(source, date)
+                : null;
         else
             updated = ContentControlInteractionPlanner.WithText(source, value);
         if (updated is null)

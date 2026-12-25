@@ -266,7 +266,7 @@ public static partial class WorkbookPdfContentBuilder
         // appended after the cell pass.
         var textOps = new List<PdfDrawOp>();
         var mergedBorderOps = new List<PdfDrawOp>();
-        var pageGrid = new PdfPageCellGrid(contentPlan, sheet, colXs, colWidths, rowYs, rowHeights);
+        var pageGrid = new PdfPageCellGrid(contentPlan, workbook, sheet, colXs, colWidths, rowYs, rowHeights);
         var spillBoundaries = new HashSet<(int Row, int Boundary)>();
         foreach (var cell in contentPlan.Cells)
         {
@@ -814,6 +814,17 @@ public static partial class WorkbookPdfContentBuilder
                 displayText, null, fontSize, effectiveBold, effectiveItalic).Width;
             var textLeft = x + (sheet.IsRightToLeft ? 0 : iconGutterPt);
             var textCellWidth = Math.Max(0, columnWidth - iconGutterPt);
+            if (style.HorizontalAlignment == HorizontalAlignment.CenterAcrossSelection &&
+                CenterAcrossSelectionPlanner.FindSpan(workbook, sheet, cell.Row, cell.Column) is { } span &&
+                span.Start == cell.Column)
+            {
+                var last = columnIndex;
+                while (last + 1 < contentPlan.Columns.Count &&
+                    contentPlan.Columns[last + 1].Column == contentPlan.Columns[last].Column + 1 &&
+                    contentPlan.Columns[last + 1].Column <= span.End)
+                    last++;
+                textCellWidth = Math.Max(0, (last - columnIndex + 1) * columnWidth - iconGutterPt);
+            }
             var textX = effectiveAlign switch
             {
                 // Right: anchor the text's right edge inside the cell, matching the page-setup-aware
@@ -5136,7 +5147,7 @@ public static partial class WorkbookPdfContentBuilder
             var contentWidth = Math.Max(0, pdfWidth - gutter);
             var alignment = style.HorizontalAlignment switch
             {
-                HorizontalAlignment.Center => PageTextAlignment.Center,
+                HorizontalAlignment.Center or HorizontalAlignment.CenterAcrossSelection => PageTextAlignment.Center,
                 HorizontalAlignment.Right => PageTextAlignment.Right,
                 HorizontalAlignment.General when cell.IsNumericOrDate => PageTextAlignment.Right,
                 _ => PageTextAlignment.Left,
