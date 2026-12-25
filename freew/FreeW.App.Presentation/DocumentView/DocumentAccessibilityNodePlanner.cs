@@ -565,17 +565,17 @@ public static class DocumentAccessibilityNodePlanner
 
             if (run.ComplexField?.FormField is { } legacy)
             {
-                var (kind, label) = legacy.Kind switch
+                var (kind, legacyLabel) = legacy.Kind switch
                 {
                     LegacyFormFieldKind.CheckBox => (ContentControlKind.CheckBox, "Check box"),
                     LegacyFormFieldKind.DropDown => (ContentControlKind.DropDownList, "Drop-down list"),
                     _ => (ContentControlKind.PlainText, "Text field")
                 };
                 var policy = RestrictEditingEnforcementPolicy.From(document.Protection, document.MarkedAsFinal);
-                var name = string.IsNullOrWhiteSpace(legacy.Name) ? label : $"{legacy.Name}, {label.ToLowerInvariant()}";
+                var name = string.IsNullOrWhiteSpace(legacy.Name) ? legacyLabel : $"{legacy.Name}, {legacyLabel.ToLowerInvariant()}";
                 children.Add(new DocumentAccessibilityNode(
                     $"{runId}:legacyfield", DocumentAccessibilityNodeKind.ContentControl,
-                    name, run.Text, label, blockIndex, rowIndex, columnIndex, paragraphIndex,
+                    name, run.Text, legacyLabel, blockIndex, rowIndex, columnIndex, paragraphIndex,
                     runIndex, textOffset, run.Text.Length, ContentControlKind: kind,
                     IsReadOnly: !LegacyFormFieldInteractionPlanner.CanFill(legacy, policy),
                     IsCheckBoxChecked: legacy.Kind == LegacyFormFieldKind.CheckBox && legacy.IsChecked,
