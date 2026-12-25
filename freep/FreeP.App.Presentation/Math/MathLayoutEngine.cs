@@ -993,10 +993,14 @@ public static class MathLayoutEngine
         double radicandY = overlineThick + overlineClearance;
 
         double totalW = radicandX + radicand.Metrics.Width;
-        double totalH = radHeight;
+        // Approximate the radical degree's bottom at 60% of the sign height.
+        // Tall degrees can extend above the sign; include that extent in the box.
+        double degreeY = degBox is null ? 0 : radHeight * 0.60 - degBox.Metrics.Height;
+        double topShift = Math.Max(0, -degreeY);
+        double totalH = Math.Max(radHeight, degBox is null ? 0 : degreeY + degBox.Metrics.Height) + topShift;
 
         // baseline: the radicand's baseline shifted down by the overline area
-        double ascent = radicandY + radicand.Metrics.Ascent;
+        double ascent = topShift + radicandY + radicand.Metrics.Ascent;
 
         var container = new MathBox.Container();
         container.Metrics.Width  = totalW;
@@ -1006,7 +1010,7 @@ public static class MathLayoutEngine
         // Radical sign box
         var radSign = new MathBox.Radical
         {
-            X = radX, Y = 0,
+            X = radX, Y = topShift,
             OverlineWidth  = overlineWidth,
             OverlineThick  = overlineThick,
             SignWidth      = signWidth
@@ -1019,15 +1023,14 @@ public static class MathLayoutEngine
         // Overline rendered via the radical box (renderer draws the overline at Y=0)
 
         // Radicand
-        radicand.X = radicandX; radicand.Y = radicandY;
+        radicand.X = radicandX; radicand.Y = radicandY + topShift;
         container.Children.Add(radicand);
 
         // Degree index
         if (degBox is not null)
         {
-            // Position above the check-mark
             degBox.X = 0;
-            degBox.Y = Math.Max(0, radHeight * 0.05);
+            degBox.Y = degreeY + topShift;
             container.Children.Add(degBox);
         }
 

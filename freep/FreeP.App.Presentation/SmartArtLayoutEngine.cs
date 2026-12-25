@@ -222,6 +222,10 @@ public static class SmartArtLayoutEngine
             data.LayoutUniqueId.Replace('\\', '/').Trim().Split('/').Last().Equals("continuousCycle", StringComparison.OrdinalIgnoreCase))
             return LayoutContinuousCycle(nodes, frameXEmu, frameYEmu, frameCxEmu, frameCyEmu, stylePlan);
 
+        if (data.Family == SmartArtFamily.Cycle &&
+            data.LayoutUniqueId.Replace('\\', '/').Trim().Split('/').Last().Equals("blockCycle", StringComparison.OrdinalIgnoreCase))
+            return LayoutBlockCycle(nodes, frameXEmu, frameYEmu, frameCxEmu, frameCyEmu, stylePlan);
+
         if (IsCycle2Layout(data.LayoutUniqueId))
             return LayoutCycle2(nodes, frameXEmu, frameYEmu, frameCxEmu, frameCyEmu, stylePlan, theme);
 
@@ -3549,6 +3553,43 @@ public static class SmartArtLayoutEngine
                 (long)(nx - labelW / 2.0), (long)(ny - labelH / 2.0), labelW, labelH,
                 shapeKind: DrawingShapeKind.RoundedRectangle));
         }
+        return shapes;
+    }
+
+    private static IReadOnlyList<SlideShape>? LayoutBlockCycle(
+        List<SmartArtNode> nodes, long x, long y, long w, long h, SmartArtStylePlan styles)
+    {
+        if (nodes.Count is < 3 or > 6 || w <= 0 || h <= 0)
+            return null;
+
+        double diameter = Math.Min(w, h);
+        double cx = x + w / 2.0;
+        double cy = y + h / 2.0;
+        double radius = diameter * 0.30;
+        long length = Math.Max((long)(diameter * Math.Sin(Math.PI / nodes.Count) * 0.56), 1);
+        long thickness = Math.Max((long)(diameter * 0.15), 1);
+        var shapes = new List<SlideShape>(nodes.Count * 2);
+        var labels = new List<SlideShape>(nodes.Count);
+        for (int i = 0; i < nodes.Count; i++)
+        {
+            double angle = -Math.PI / 2 + i * 2 * Math.PI / nodes.Count;
+            double px = cx + radius * Math.Cos(angle);
+            double py = cy + radius * Math.Sin(angle);
+            var style = styles.GetNodeStyle(i, nodes[i].Level, SmartArtFamily.Cycle);
+            var arrow = MakeBox((uint)(1300 + i), "", style, (long)(px - length / 2.0),
+                (long)(py - thickness / 2.0), length, thickness, shapeKind: DrawingShapeKind.RightArrow);
+            arrow.TextBody = null;
+            arrow.RotationDeg = angle * 180 / Math.PI + 90;
+            shapes.Add(arrow);
+            var label = MakeBox((uint)(1310 + i), nodes[i].Text, style with
+            {
+                Fill = new ThemeAwareColor(style.Fill.Resolved, alpha: 0)
+            }, (long)(px - length * 0.35), (long)(py - thickness / 2.0),
+                Math.Max((long)(length * 0.7), 1), thickness, shapeKind: DrawingShapeKind.Rectangle, bold: false);
+            label.Outline = ShapeOutline.None.Instance;
+            labels.Add(label);
+        }
+        shapes.AddRange(labels);
         return shapes;
     }
 
