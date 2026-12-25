@@ -736,14 +736,14 @@ public sealed class OmmlParserTests
     }
 
     [Fact]
-    public void Delim_WithAbsentOrMatchShape_UsesExistingMatchedDelimiterShape()
+    public void Delim_WithAbsentShape_DefaultsToCenteredAndPreservesMatch()
     {
         var absent = Assert.IsType<MathNode.Delim>(
             Parse("<m:d><m:e><m:r><m:t>x</m:t></m:r></m:e></m:d>"));
         var match = Assert.IsType<MathNode.Delim>(
             Parse("<m:d><m:dPr><m:shp m:val=\"match\"/></m:dPr><m:e><m:r><m:t>x</m:t></m:r></m:e></m:d>"));
 
-        Assert.Equal(MathNode.Delim.DelimiterShape.Match, absent.Shape);
+        Assert.Equal(MathNode.Delim.DelimiterShape.Centered, absent.Shape);
         Assert.Equal(MathNode.Delim.DelimiterShape.Match, match.Shape);
     }
 

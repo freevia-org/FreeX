@@ -1296,6 +1296,10 @@ public static class MathLayoutEngine
             innerH = Math.Max(innerH, sepSample.Metrics.Height);
             innerAscent = Math.Max(innerAscent, sepSample.Metrics.Ascent);
         }
+        double innerDescent = innerBoxes.Select(b => b.Metrics.Descent).DefaultIfEmpty(0).Max();
+        if (sepSample is not null)
+            innerDescent = Math.Max(innerDescent, sepSample.Metrics.Descent);
+        innerH = innerAscent + innerDescent;
         // Per-gap width between consecutive elements: a bare gap when there's no
         // separator glyph, or gap + glyph + gap when there is one (glyph flanked
         // symmetrically, matching the placement loop below exactly).
@@ -1303,17 +1307,24 @@ public static class MathLayoutEngine
         if (innerBoxes.Count > 1)
             innerW += gapWidth * (innerBoxes.Count - 1);
 
-        // Brackets scale to inner height * 1.10 unless OMML m:grow is off or
-        // m:dPr/m:shp requests centered, ordinary-height delimiter glyphs.
-        bool shouldGrowBrackets = delim.Grow && delim.Shape == MathNode.Delim.DelimiterShape.Match;
-        double bracketH = shouldGrowBrackets ? innerH * 1.10 : em;
+        // Centered delimiters grow symmetrically around the math axis; matched
+        // delimiters follow the content bounds instead of the axis.
+        double axisY = innerAscent - em * 0.45;
+        bool centered = delim.Shape == MathNode.Delim.DelimiterShape.Centered;
+        double bracketCenter = centered || !delim.Grow ? axisY : innerH / 2.0;
+        double bracketH = !delim.Grow ? em : centered
+            ? 2 * Math.Max(axisY, innerH - axisY) * 1.10
+            : innerH * 1.10;
+        double bracketTop = bracketCenter - bracketH / 2.0;
+        double contentTop = Math.Min(0, bracketTop);
+        double contentBottom = Math.Max(innerH, bracketTop + bracketH);
         double bracketW = em * 0.35; // fixed bracket width
         double openBracketW = string.IsNullOrEmpty(delim.BegChar) ? 0 : bracketW;
         double closeBracketW = string.IsNullOrEmpty(delim.EndChar) ? 0 : bracketW;
 
         double totalW = openBracketW + innerW + closeBracketW;
-        double totalH = Math.Max(innerH, bracketH);
-        double ascent = innerAscent + (totalH - innerH) / 2.0;
+        double totalH = contentBottom - contentTop;
+        double ascent = innerAscent - contentTop;
 
         var c = new MathBox.Container();
         c.Metrics.Width  = totalW;
@@ -1323,15 +1334,14 @@ public static class MathLayoutEngine
         // Opening bracket
         if (!string.IsNullOrEmpty(delim.BegChar))
         {
-            double bracketTop = (totalH - bracketH) / 2.0;
-            var beg = new MathBox.Bracket(delim.BegChar) { X = 0, Y = bracketTop, ScaledHeight = bracketH };
+            var beg = new MathBox.Bracket(delim.BegChar) { X = 0, Y = bracketTop - contentTop, ScaledHeight = bracketH };
             beg.Metrics.Width = bracketW; beg.Metrics.Height = bracketH; beg.Metrics.Ascent = ascent;
             c.Children.Add(beg);
         }
 
         // Inner elements
         double x = openBracketW;
-        double innerTop = (totalH - innerH) / 2.0;
+        double innerTop = -contentTop;
         for (int i = 0; i < innerBoxes.Count; i++)
         {
             var b = innerBoxes[i];
@@ -1358,8 +1368,7 @@ public static class MathLayoutEngine
         // Closing bracket
         if (!string.IsNullOrEmpty(delim.EndChar))
         {
-            double bracketTop = (totalH - bracketH) / 2.0;
-            var end = new MathBox.Bracket(delim.EndChar) { X = x, Y = bracketTop, ScaledHeight = bracketH };
+            var end = new MathBox.Bracket(delim.EndChar) { X = x, Y = bracketTop - contentTop, ScaledHeight = bracketH };
             end.Metrics.Width = bracketW; end.Metrics.Height = bracketH; end.Metrics.Ascent = ascent;
             c.Children.Add(end);
         }
