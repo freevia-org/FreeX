@@ -300,6 +300,8 @@ public static partial class BuiltInFunctions
         else if (args.Count > 3)
         {
             if (!TryGetScalarFillArgument(args[3], out padWith, out var padError)) return padError;
+            // A one-cell range containing a blank is an explicit zero fill.
+            if (padWith is BlankValue) padWith = new NumberValue(0);
         }
 
         var result = CreateFilledRange(rowCount, colCount, padWith);
