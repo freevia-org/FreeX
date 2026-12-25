@@ -188,6 +188,10 @@ public static class DataValidationDropdownPlanner
                 items.Add(candidate);
         }
 
+        // Excel displays the distinct entries alphabetically in the plain-cell
+        // Pick From Drop-down List. The collector's nearest-first order is useful
+        // for autocomplete, but makes this menu appear in reverse row order.
+        items.Sort(StringComparer.CurrentCultureIgnoreCase);
         return items;
     }
 
