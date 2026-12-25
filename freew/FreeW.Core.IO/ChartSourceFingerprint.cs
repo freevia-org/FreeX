@@ -42,6 +42,7 @@ internal static class ChartSourceFingerprint
         copy.Title = null;
         copy.CategoryAxisTitle = null;
         copy.ValueAxisTitle = null;
+        copy.ShowLegend = false;
         return Compute(copy);
     }
 
@@ -67,6 +68,7 @@ internal static class ChartSourceFingerprint
         copy.Title = null;
         copy.CategoryAxisTitle = null;
         copy.ValueAxisTitle = null;
+        copy.ShowLegend = false;
         return ComputeWithoutData(copy);
     }
 

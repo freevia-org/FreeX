@@ -302,6 +302,41 @@ public class ChartRoundTripTests
     }
 
     [Fact]
+    public void ImportedChart_LegendTogglePreservesWorkbookAndOtherChartDetails()
+    {
+        var source = SingleColumnChartDocument();
+        source.Paragraphs.Single().Runs.Single(r => r.Chart is not null).Chart!.ShowLegend = true;
+        var original = WriteBytes(source);
+        const string chartPath = "word/charts/chart1.xml";
+        var xml = EntryXml(original, chartPath);
+        xml.Root!.AddFirst(new XComment("legend source detail"));
+        xml.Descendants(C + "legendPos").Single().SetAttributeValue("val", "r");
+        original = ReplaceEntryXml(original, chartPath, xml);
+        using var input = new MemoryStream(original);
+        var document = DocxReader.Read(input);
+        var chart = document.Paragraphs.Single().Runs.Single(r => r.Chart is not null).Chart!;
+
+        chart.Title = "New title";
+        var titled = WriteBytes(document);
+        EntryXml(titled, chartPath).Descendants(C + "legendPos").Single().Attribute("val")!.Value.Should().Be("r");
+        chart.ShowLegend = false;
+        var hidden = WriteBytes(document);
+        EntryXml(hidden, chartPath).Descendants(C + "legend").Should().BeEmpty();
+        EntryXml(hidden, chartPath).DescendantNodes().OfType<XComment>()
+            .Should().ContainSingle(c => c.Value == "legend source detail");
+
+        chart.ShowLegend = true;
+        chart.Series[0].Values[0] = 123;
+        var combined = WriteBytes(document);
+        EntryXml(combined, chartPath).DescendantNodes().OfType<XComment>()
+            .Should().ContainSingle(c => c.Value == "legend source detail");
+        using var reread = new MemoryStream(combined);
+        var reopened = DocxReader.Read(reread).Paragraphs.Single().Runs.Single(r => r.Chart is not null).Chart!;
+        reopened.ShowLegend.Should().BeTrue();
+        reopened.Series[0].Values[0].Should().Be(123);
+    }
+
+    [Fact]
     public void ImportedChart_AxisTitleEditsPreserveOriginalPackage()
     {
         var source = SingleColumnChartDocument();
