@@ -772,7 +772,10 @@ public sealed partial class ViewportService : IViewportService
             cfIcon,
             hasComment,
             cfDataBar,
-            commentDisplay));
+            commentDisplay,
+            style.HorizontalAlignment == HorizontalAlignment.CenterAcrossSelection
+                ? CenterAcrossSelectionPlanner.Resolve(workbook, sheet, row, col)
+                : null));
     }
 
     /// <summary>

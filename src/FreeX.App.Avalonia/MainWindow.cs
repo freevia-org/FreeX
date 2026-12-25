@@ -5516,7 +5516,14 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                     };
                 }
 
-                var cellControl = CreateCell(cell, row, col, zoomFactor, colWidth, cellHeight, mergeRegion,
+                // The text is painted once in the overlay spanning the selection. Keep the
+                // individual cell controls for backgrounds, borders, hit testing and selection.
+                var cellForControl = mergeRegion is null && cell.ConditionalIcon is null &&
+                    !Equals(_inlineCellEditAddress, contentAddress) &&
+                    TryGetCenterAcrossWidth(cell, bandColumns, zoomFactor, out _)
+                    ? cell with { DisplayText = string.Empty }
+                    : cell;
+                var cellControl = CreateCell(cellForControl, row, col, zoomFactor, colWidth, cellHeight, mergeRegion,
                     trackActiveCell: !isSecondaryMergeFragment);
                 if (isSecondaryMergeFragment && cellControl is WorksheetCellBorder fragmentBorder)
                 {
@@ -7905,6 +7912,16 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         foreach (var cell in cellsByAddress.Values)
         {
             var address = new CellAddress(_session.ActiveSheet.Id, cell.Row, cell.Col);
+            if (!Equals(_inlineCellEditAddress, address) && cell.ConditionalIcon is null &&
+                _session.ActiveSheet.GetMergeRegion(address) is null &&
+                TryGetCenterAcrossWidth(cell, colMetrics, zoomFactor, out var acrossWidth) &&
+                rowTopByRow.TryGetValue(cell.Row, out var acrossTop) &&
+                colLeftByCol.TryGetValue(cell.Col, out var acrossLeft))
+            {
+                AddCenterAcrossSelectionText(layer, cell, address, acrossLeft, acrossTop,
+                    acrossWidth, GetDisplayedRowHeight(rowMetrics[ViewportGeometryPlanner.GetRowIndex(rowMetrics, cell.Row)], zoomFactor), zoomFactor);
+                continue;
+            }
             if (Equals(_inlineCellEditAddress, address) ||
                 !CellTextOverflowPlanner.CanOverflowCellText(
                     cell.Style,
@@ -14538,7 +14555,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         horizontalAlignment switch
         {
             CellHAlign.Left => TextAlignment.Left,
-            CellHAlign.Center or CellHAlign.Distributed => TextAlignment.Center,
+            CellHAlign.Center or CellHAlign.CenterAcrossSelection or CellHAlign.Distributed => TextAlignment.Center,
             CellHAlign.Justify => TextAlignment.Justify,
             CellHAlign.Right => TextAlignment.Right,
             CellHAlign.General when isNumericOrDate => isEffectivelyRightToLeft ? TextAlignment.Left : TextAlignment.Right,

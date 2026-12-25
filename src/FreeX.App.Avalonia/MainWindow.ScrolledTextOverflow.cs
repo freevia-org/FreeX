@@ -12,6 +12,58 @@ namespace FreeX.App.Avalonia;
 
 public sealed partial class MainWindow
 {
+    private static bool TryGetCenterAcrossWidth(
+        DisplayCell cell, IReadOnlyList<ColMetric> columns, double zoom, out double width)
+    {
+        width = 0;
+        if (cell.CenterAcrossSelectionSpan is not { } span || span.End.Col <= span.Start.Col ||
+            string.IsNullOrEmpty(cell.DisplayText) ||
+            cell.Style is { WrapText: true } or { ShrinkToFit: true } ||
+            (cell.Style?.TextRotation ?? 0) != 0)
+            return false;
+
+        var index = ViewportGeometryPlanner.GetColumnIndex(columns, span.Start.Col);
+        return CenterAcrossSelectionPlanner.TryGetWidth(span, column =>
+        {
+            if (index < 0 || index >= columns.Count || columns[index].Col != column)
+                return null;
+            return GetDisplayedColumnWidth(columns[index++], zoom);
+        }, out width);
+    }
+
+    private void AddCenterAcrossSelectionText(
+        Canvas layer, DisplayCell cell, CellAddress address, double left, double top,
+        double width, double height, double zoom)
+    {
+        var style = cell.Style;
+        var flow = MapCellFlowDirection(CellTextOrientationLayoutPlanner.ResolveIsEffectivelyRightToLeft(
+            style?.ReadingOrder ?? CellReadingOrder.Context, _session.ActiveSheet.IsRightToLeft));
+        var font = ResolveAvaloniaCellFontFamily(style, _session.Workbook.Theme);
+        var weight = style?.Bold == true ? FontWeight.Bold : FontWeight.Normal;
+        var fontStyle = style?.Italic == true ? FontStyle.Italic : FontStyle.Normal;
+        var size = Math.Max(1, ToWorksheetDisplayFontSize(style?.FontSize) * zoom);
+        IReadOnlyList<ResolvedCellTextRun>? runs = null;
+        if (_session.ActiveSheet.RichTextRuns.TryGetValue(address, out var rawRuns))
+            runs = ResolveWorksheetRichRuns(rawRuns, style ?? CellStyle.Default, _session.Workbook, zoom, cell.DisplayText);
+        var materialization = CellTextMaterializationPlanner.Plan(cell.DisplayText, false, style, size, runs,
+            CellTextMaterializationProfile.Avalonia);
+        var formatted = new FormattedText(cell.DisplayText, System.Globalization.CultureInfo.CurrentCulture, flow,
+            new Typeface(font, fontStyle, weight), materialization.RenderedFontSize, Brushes.Black);
+        var (textWidth, textHeight) = CellRichTextInlinesBuilder.HasRuns(runs)
+            ? MeasureRichRuns(runs!, flow) : (formatted.Width, formatted.Height);
+        var inset = _session.IsShowingGridlines ? Math.Max(1, zoom) : 0;
+        var slot = Math.Max(0, height - 2 * inset);
+        var textTop = top + inset + materialization.BaselineOffset + (style?.VerticalAlignment switch
+        {
+            CellVAlign.Top => 0,
+            CellVAlign.Center => Math.Max(0, (slot - textHeight) / 2),
+            _ => Math.Max(0, slot - textHeight)
+        });
+        AddCellTextOverflowExtension(layer, cell, style, font, weight, fontStyle, materialization.RenderedFontSize,
+            style is null ? Brushes.Black : Brush(style.ResolveFontColor(_session.Workbook.Theme)), flow,
+            left + (width - textWidth) / 2, textTop, top, height, left, left + width, runs);
+    }
+
     private Sheet? _overflowIndexSheet;
     private int _overflowIndexVersion;
     private Dictionary<uint, List<uint>> _overflowColumnsByRow = [];
