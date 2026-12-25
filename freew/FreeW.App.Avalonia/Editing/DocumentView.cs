@@ -9737,6 +9737,7 @@ public sealed partial class DocumentView : Control
             var hfWidth = Math.Max(1, PageLayout.PageSizeDip(sectionPage).Width - sectionLeft - sectionRight);
             var firstStoryItem = _headerFooterItems.Count;
             var firstStoryBar = _tabBarSpans.Count;
+            var firstStoryLeader = _tabLeaderSpans.Count;
 
             // AV-HFEDIT: emit an empty (but editable) band when the H/F caret is active in this slot even if
             // the slot has no visible content yet — so a freshly-clicked/empty header still renders + edits.
@@ -9767,6 +9768,7 @@ public sealed partial class DocumentView : Control
                 var pageBottom = pageTop + LayoutPaperSizeAt(pi).Height;
                 var footerStartIndex = _headerFooterItems.Count;
                 var footerStartBar = _tabBarSpans.Count;
+                var footerStartLeader = _tabLeaderSpans.Count;
                 var footerBottomEdge = pageBottom - footerDistDip;
                 var footerEndY = EmitHfParagraphs(footer!, footerBottomEdge, hfWidth, pageNumberText, _pageCount,
                     pi => MakeHfTarget(sectionHf, footerSlot, pi),
@@ -9785,6 +9787,11 @@ public sealed partial class DocumentView : Control
                     var bar = _tabBarSpans[index];
                     _tabBarSpans[index] = (bar.X, bar.Y + footerShift, bar.LineHeight);
                 }
+                for (var index = footerStartLeader; index < _tabLeaderSpans.Count; index++)
+                {
+                    var span = _tabLeaderSpans[index];
+                    _tabLeaderSpans[index] = (span.X1, span.X2, span.Y + footerShift, span.LineHeight, span.Leader, span.Fmt);
+                }
             }
 
             var sectionXOffset = _pageLeft + sectionLeft - _contentLeft;
@@ -9794,6 +9801,12 @@ public sealed partial class DocumentView : Control
             {
                 var bar = _tabBarSpans[index];
                 _tabBarSpans[index] = (bar.X + sectionXOffset, bar.Y, bar.LineHeight);
+            }
+            for (var index = firstStoryLeader; index < _tabLeaderSpans.Count; index++)
+            {
+                var span = _tabLeaderSpans[index];
+                _tabLeaderSpans[index] = (span.X1 + sectionXOffset, span.X2 + sectionXOffset, span.Y,
+                    span.LineHeight, span.Leader, span.Fmt);
             }
         }
     }
@@ -9871,8 +9884,9 @@ public sealed partial class DocumentView : Control
             // begins, so a click X maps to a model offset for the editing caret. Model offset advances
             // by run.Text.Length for each run (field runs are atomic — their resolved text may differ in
             // length, but the model span is run.Text.Length, including a single tab char per model tab).
-            var lines = new List<List<HfSegment>>();
+            var lines = new List<(List<HfSegment> Segments, Dictionary<int, RunFormatting> TabFormats)>();
             var segments = new List<HfSegment>();
+            var tabFormats = new Dictionary<int, RunFormatting>();
             var sb = new System.Text.StringBuilder();
             RunFormatting segFmt = para.Runs.Count > 0 ? para.Runs[0].Formatting : RunFormatting.Default;
             // AV-CCEDIT: the content control the buffered text belongs to, so a field in a header renders
@@ -10033,11 +10047,12 @@ public sealed partial class DocumentView : Control
                     modelOffset += index - start;
                     FlushText(includeEmpty: segments.Count == 0);
                     if (ch == '\t')
-                        stopIndex++;
+                        tabFormats[++stopIndex] = effectiveFormatting;
                     else
                     {
-                        lines.Add(segments);
+                        lines.Add((segments, tabFormats));
                         segments = new List<HfSegment>();
+                        tabFormats = new Dictionary<int, RunFormatting>();
                         stopIndex = 0;
                         if (ch == '\r' && index + 1 < text.Length && text[index + 1] == '\n')
                         {
@@ -10054,13 +10069,13 @@ public sealed partial class DocumentView : Control
             }
             // An empty final segment keeps the caret reachable after a trailing break.
             FlushText(includeEmpty: segments.Count == 0);
-            lines.Add(segments);
+            lines.Add((segments, tabFormats));
 
-            foreach (var lineSegments in lines)
+            foreach (var (lineSegments, lineTabFormats) in lines)
             {
                 segments = lineSegments;
                 // Whether the paragraph contains any tab characters at all.
-                var hasAnyTab = segments.Any(segment => segment.StopIndex > 0);
+                var hasAnyTab = lineTabFormats.Count > 0;
                 var hasVisualObjects = segments.Any(s => s.IsVisual);
 
                 // Compute the line height from the first non-empty segment (or use DefaultFontSizePt).
@@ -10214,7 +10229,7 @@ public sealed partial class DocumentView : Control
                     // and consecutive tabs must each advance even when their segment is empty.
                     var cursor = 0.0;
                     var groups = segments.GroupBy(s => s.StopIndex).ToDictionary(g => g.Key, g => g.ToArray());
-                    var lastStopIndex = segments.Max(s => s.StopIndex);
+                    var lastStopIndex = lineTabFormats.Keys.Max();
                     for (var index = 0; index <= lastStopIndex; index++)
                     {
                         var visible = groups.GetValueOrDefault(index) ?? [];
@@ -10224,6 +10239,9 @@ public sealed partial class DocumentView : Control
                             var plan = ParagraphTabStopLayoutPlanner.BuildPlacementPlan(
                                 cursor, width, pf.TabStops, _doc.Page.DefaultTabStopPt, PxPerPoint,
                                 DecimalPrefixWidth(visible, width));
+                            if (plan.HasLeader && lineTabFormats.TryGetValue(index, out var tabFormat))
+                                _tabLeaderSpans.Add((_contentLeft + cursor, _contentLeft + plan.SegmentStartDip,
+                                    y, lineH, plan.Leader, tabFormat));
                             cursor = plan.SegmentStartDip;
                         }
 
