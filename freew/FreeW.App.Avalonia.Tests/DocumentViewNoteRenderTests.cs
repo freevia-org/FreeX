@@ -29,6 +29,31 @@ public sealed class DocumentViewNoteRenderTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public async Task NotePageCounts_IncludeFootnoteContinuationPages(bool complex)
+    {
+        var ran = await OnUiThread(() =>
+        {
+            var doc = DocWithFootnote(1, "");
+            var field = complex ? Run.ComplexFieldRun(" NUMPAGES ", "stale") : Run.NumPagesField("stale");
+            var paragraph = new Paragraph();
+            paragraph.Runs.Add(field);
+            paragraph.Runs.Add(new Run(" " + string.Join(" ", Enumerable.Range(1, 700).Select(i => $"word{i}"))));
+            doc.Footnotes[1].Content.Clear();
+            doc.Footnotes[1].Content.Add(paragraph);
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 8000));
+            view.PageCount.Should().BeGreaterThan(1);
+            view.NoteRenderItems.Select(item => item.Text).Should().Contain(view.PageCount.ToString());
+            view.NoteRenderItems.Select(item => item.Text).Should().NotContain("stale");
+            field.Text.Should().Be("stale");
+        });
+        Assert.True(ran);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task NoteFields_ResolveLivePropertiesWithoutMutatingCachedResults(bool endnote)
     {
         var ran = await OnUiThread(() =>
