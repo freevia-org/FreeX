@@ -89,13 +89,8 @@ public static partial class BuiltInFunctions
                 ? TextResult("")
                 : options.HasExplicitInstance ? ErrorValue.Value : options.IfNotFound;
 
-        var textLength = text.Length;
-        // Use long arithmetic here: Math.Abs(int) throws OverflowException for int.MinValue
-        // (its positive counterpart isn't representable as an int), which would otherwise be
-        // swallowed by the generic OverflowException handler and surface as #NUM! instead of
-        // the #VALUE! every other instance_num domain violation in this function returns.
-        if (Math.Abs((long)options.InstanceNum) > textLength) return ErrorValue.Value;
-
+        // An empty delimiter denotes the boundary itself for every nonzero
+        // instance number, even when its magnitude exceeds the text length.
         if (options.Delimiters.Any(delimiter => delimiter.Length == 0))
         {
             if (before)
@@ -103,6 +98,13 @@ public static partial class BuiltInFunctions
 
             return TextResult(options.InstanceNum > 0 ? text : "");
         }
+
+        var textLength = text.Length;
+        // Use long arithmetic here: Math.Abs(int) throws OverflowException for int.MinValue
+        // (its positive counterpart isn't representable as an int), which would otherwise be
+        // swallowed by the generic OverflowException handler and surface as #NUM! instead of
+        // the #VALUE! every other instance_num domain violation in this function returns.
+        if (Math.Abs((long)options.InstanceNum) > textLength) return ErrorValue.Value;
 
         var match = FindDelimiterOccurrence(text, options);
         if (match is null)
