@@ -269,6 +269,10 @@ public static class SmartArtLayoutEngine
             return LayoutLabeledHierarchy(data, frameXEmu, frameYEmu, frameCxEmu, frameCyEmu, stylePlan);
 
         if (data.Family == SmartArtFamily.Relationship &&
+            data.LayoutUniqueId.Replace('\\', '/').Trim().Split('/').Last().Equals("circleRelationship", StringComparison.OrdinalIgnoreCase))
+            return LayoutCircleRelationship(data, frameXEmu, frameYEmu, frameCxEmu, frameCyEmu, stylePlan);
+
+        if (data.Family == SmartArtFamily.Relationship &&
             data.LayoutUniqueId.Replace('\\', '/').Trim().Split('/').Last().Equals("funnel", StringComparison.OrdinalIgnoreCase))
             return LayoutFunnelRelationship(nodes, frameXEmu, frameYEmu, frameCxEmu, frameCyEmu, stylePlan);
 
@@ -350,6 +354,41 @@ public static class SmartArtLayoutEngine
                 shapes.Add(MakeBox(id++, child.Text, styles.GetNodeStyle(i, child.Level, SmartArtFamily.Process),
                     left, top, colW, childH, shapeKind: DrawingShapeKind.Rectangle, bold: false));
             }
+        }
+        return shapes;
+    }
+
+    private static IReadOnlyList<SlideShape>? LayoutCircleRelationship(
+        SmartArtData data, long x, long y, long w, long h, SmartArtStylePlan styles)
+    {
+        if (w <= 0 || h <= 0 || data.Nodes.Count != 1)
+            return null;
+        var root = data.Nodes[0];
+        if (string.IsNullOrWhiteSpace(root.Text) || root.Children.Count is < 1 or > 5 ||
+            root.Children.Any(c => string.IsNullOrWhiteSpace(c.Text) || c.Children.Count != 0))
+            return null;
+
+        double diameter = Math.Min(w, h);
+        double cx = x + w / 2.0;
+        double cy = y + h / 2.0;
+        long hub = Math.Max((long)(diameter * 0.28), 1);
+        double satelliteFrac = root.Children.Count == 1 ? 0.23 : Math.Min(0.23, Math.Sin(Math.PI / root.Children.Count) * 0.42);
+        long satellite = Math.Max((long)(diameter * satelliteFrac), 1);
+        double radius = diameter * 0.34;
+        var shapes = new List<SlideShape>(root.Children.Count + 1)
+        {
+            MakeBox(1900, root.Text, styles.GetNodeStyle(0, root.Level, SmartArtFamily.Relationship),
+                (long)(cx - hub / 2.0), (long)(cy - hub / 2.0), hub, hub, shapeKind: DrawingShapeKind.Ellipse)
+        };
+        for (int i = 0; i < root.Children.Count; i++)
+        {
+            double angle = -Math.PI / 2 + i * 2 * Math.PI / root.Children.Count;
+            var child = root.Children[i];
+            shapes.Add(MakeBox((uint)(1901 + i), child.Text,
+                styles.GetNodeStyle(i + 1, child.Level, SmartArtFamily.Relationship),
+                (long)(cx + radius * Math.Cos(angle) - satellite / 2.0),
+                (long)(cy + radius * Math.Sin(angle) - satellite / 2.0), satellite, satellite,
+                shapeKind: DrawingShapeKind.Ellipse));
         }
         return shapes;
     }

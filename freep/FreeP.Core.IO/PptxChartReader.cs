@@ -1959,6 +1959,10 @@ internal static class PptxChartReader
 
     private static void ReadAxis(XElement axEl, ChartAxis axis, PresentationColorScheme scheme)
     {
+        axis.IsDateAxis = axEl.Name == C + "dateAx";
+        axis.BaseTimeUnit = ParseDateAxisTimeUnit(axEl.Element(C + "baseTimeUnit"));
+        axis.MajorTimeUnit = ParseDateAxisTimeUnit(axEl.Element(C + "majorTimeUnit"));
+        axis.MinorTimeUnit = ParseDateAxisTimeUnit(axEl.Element(C + "minorTimeUnit"));
         axis.AxisId = uint.TryParse(axEl.Element(C + "axId")?.Attribute("val")?.Value,
             NumberStyles.Integer, CultureInfo.InvariantCulture, out var axisId) ? axisId : null;
         axis.AxisPosition = axEl.Element(C + "axPos")?.Attribute("val")?.Value;
@@ -2036,6 +2040,15 @@ internal static class PptxChartReader
         axis.MajorUnit = ParseDouble(axEl.Element(C + "majorUnit")?.Attribute("val")?.Value);
         axis.MinorUnit = ParseDouble(axEl.Element(C + "minorUnit")?.Attribute("val")?.Value);
     }
+
+    private static ChartDateAxisTimeUnit? ParseDateAxisTimeUnit(XElement? element) =>
+        element?.Attribute("val")?.Value switch
+        {
+            "days" => ChartDateAxisTimeUnit.Days,
+            "months" => ChartDateAxisTimeUnit.Months,
+            "years" => ChartDateAxisTimeUnit.Years,
+            _ => null,
+        };
 
     private static (ChartTickMark? Value, string? RawToken) ParseTickMark(XElement? element)
     {

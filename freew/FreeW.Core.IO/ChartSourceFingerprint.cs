@@ -34,6 +34,17 @@ internal static class ChartSourceFingerprint
         return Compute(copy);
     }
 
+    public static string ComputeWithoutSizeAndTitle(Chart chart)
+    {
+        var copy = chart.Clone();
+        copy.Source = null;
+        copy.WidthPt = copy.HeightPt = 0;
+        copy.Title = null;
+        copy.CategoryAxisTitle = null;
+        copy.ValueAxisTitle = null;
+        return Compute(copy);
+    }
+
     public static string ComputeWithoutData(Chart chart)
     {
         var copy = chart.Clone();
@@ -50,6 +61,15 @@ internal static class ChartSourceFingerprint
         return Compute(copy);
     }
 
+    public static string ComputeWithoutDataAndTitle(Chart chart)
+    {
+        var copy = chart.Clone();
+        copy.Title = null;
+        copy.CategoryAxisTitle = null;
+        copy.ValueAxisTitle = null;
+        return ComputeWithoutData(copy);
+    }
+
     public static PreservedDrawing? OriginalDrawing(Chart? chart)
     {
         if (chart?.Source is not { } source)
@@ -58,6 +78,8 @@ internal static class ChartSourceFingerprint
             return source.Drawing;
         if (source.SizeIndependentFingerprint != ComputeWithoutSize(chart)
             && source.DataIndependentFingerprint != ComputeWithoutData(chart)
+            && source.TitleIndependentFingerprint != ComputeWithoutSizeAndTitle(chart)
+            && source.DataAndTitleIndependentFingerprint != ComputeWithoutDataAndTitle(chart)
             || !double.IsFinite(chart.WidthPt)
             || !double.IsFinite(chart.HeightPt)
             || chart.WidthPt <= 0 || chart.HeightPt <= 0

@@ -3003,10 +3003,14 @@ internal static class PptxChartWriter
     // numFmt, majorTickMark, minorTickMark, tickLblPos, spPr, txPr, crossAx, crosses|crossesAt,
     // auto, lblAlgn, lblOffset, tickLblSkip, tickMarkSkip, noMultiLvlLbl.
     private static XElement BuildCatAxEl(ChartAxis axis, long axId, long crossAxId) =>
-        new XElement(C + "catAx",
+        new XElement(C + (axis.IsDateAxis ? "dateAx" : "catAx"),
             new XElement(C + "axId", new XAttribute("val", axId)),
             new XElement(C + "scaling",
-                new XElement(C + "orientation", new XAttribute("val", axis.ReverseOrder ? "maxMin" : "minMax"))),
+                new XElement(C + "orientation", new XAttribute("val", axis.ReverseOrder ? "maxMin" : "minMax")),
+                axis.IsDateAxis && axis.Max is { } max
+                    ? new XElement(C + "max", new XAttribute("val", max.ToString("G", CultureInfo.InvariantCulture))) : null,
+                axis.IsDateAxis && axis.Min is { } min
+                    ? new XElement(C + "min", new XAttribute("val", min.ToString("G", CultureInfo.InvariantCulture))) : null),
             new XElement(C + "delete",
                 new XAttribute("val", axis.Delete ? "1" : "0")),
             new XElement(C + "axPos", new XAttribute("val", "b")),
@@ -3021,7 +3025,33 @@ internal static class PptxChartWriter
             BuildAxisTickElements(axis),
             new XElement(C + "crossAx", new XAttribute("val", crossAxId)),
             BuildAxisCrossingElement(axis, null),
-            BuildCategoryAxisTrailingElements(axis));
+            axis.IsDateAxis ? BuildDateAxisTrailingElements(axis) : BuildCategoryAxisTrailingElements(axis));
+
+    private static IEnumerable<XElement> BuildDateAxisTrailingElements(ChartAxis axis)
+    {
+        if (axis.AutoCrossing is { } auto)
+            yield return new XElement(C + "auto", new XAttribute("val", BoolValue(auto)));
+        if (axis.LabelOffsetPercent is { } offset)
+            yield return new XElement(C + "lblOffset", new XAttribute("val", Math.Clamp(offset, 0, 100)));
+        if (axis.BaseTimeUnit is { } baseUnit)
+            yield return new XElement(C + "baseTimeUnit", new XAttribute("val", DateAxisTimeUnitValue(baseUnit)));
+        if (axis.MajorUnit is { } major)
+            yield return new XElement(C + "majorUnit", new XAttribute("val", major.ToString("G", CultureInfo.InvariantCulture)));
+        if (axis.MajorTimeUnit is { } majorUnit)
+            yield return new XElement(C + "majorTimeUnit", new XAttribute("val", DateAxisTimeUnitValue(majorUnit)));
+        if (axis.MinorUnit is { } minor)
+            yield return new XElement(C + "minorUnit", new XAttribute("val", minor.ToString("G", CultureInfo.InvariantCulture)));
+        if (axis.MinorTimeUnit is { } minorUnit)
+            yield return new XElement(C + "minorTimeUnit", new XAttribute("val", DateAxisTimeUnitValue(minorUnit)));
+    }
+
+    private static string DateAxisTimeUnitValue(ChartDateAxisTimeUnit unit) => unit switch
+    {
+        ChartDateAxisTimeUnit.Days => "days",
+        ChartDateAxisTimeUnit.Months => "months",
+        ChartDateAxisTimeUnit.Years => "years",
+        _ => throw new ArgumentOutOfRangeException(nameof(unit)),
+    };
 
     // BV2: axPos parameter — scatter/bubble X value axis must use "b" (bottom), Y stays "l" (left).
     // CA1: crosses parameter — secondary valAx crosses at "max" (right-side position).
