@@ -907,12 +907,25 @@ public sealed class DocumentViewSectionStoryGeometryTests
             var doc = TextDocument.CreateEmpty();
             doc.Blocks.Clear();
             var firstPage = new PageSettings { MarginLeftPt = 36, MarginRightPt = 72 };
+            static HeaderFooter RightFooter(double textWidthPt)
+            {
+                var footer = new HeaderFooter("\t\tRight footer");
+                footer.Paragraphs[0].Formatting = new ParagraphFormatting
+                {
+                    TabStops = new[]
+                    {
+                        new TabStop(textWidthPt / 2, TabStopAlignment.Center),
+                        new TabStop(textWidthPt, TabStopAlignment.Right),
+                    },
+                };
+                return footer;
+            }
             var firstSection = new Section(firstPage, SectionBreakKind.NextPage)
             {
                 HeadersFooters = new SectionHeadersFooters
                 {
                     Header = new HeaderFooter("First header"),
-                    Footer = new HeaderFooter("\t\tRight footer")
+                    Footer = RightFooter(firstPage.WidthPt - firstPage.MarginLeftPt - firstPage.MarginRightPt)
                 }
             };
             doc.Blocks.Add(new Paragraph("First body") { SectionBreak = firstSection });
@@ -920,7 +933,7 @@ public sealed class DocumentViewSectionStoryGeometryTests
             doc.Page.MarginLeftPt = 100;
             doc.Page.MarginRightPt = 80;
             doc.FinalSectionHeadersFooters.Header = new HeaderFooter("Second header");
-            doc.FinalSectionHeadersFooters.Footer = new HeaderFooter("\t\tRight footer");
+            doc.FinalSectionHeadersFooters.Footer = RightFooter(doc.Page.WidthPt - doc.Page.MarginLeftPt - doc.Page.MarginRightPt);
 
             var view = new DocumentView();
             view.LoadDocument(doc);

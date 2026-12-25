@@ -10098,17 +10098,6 @@ public sealed partial class DocumentView : Control
                 foreach (var position in ParagraphTabStopLayoutPlanner.BarPositionsDip(pf.TabStops, PxPerPoint))
                     _tabBarSpans.Add((_contentLeft + position, y, lineH));
 
-                // Resolve explicit tab stops from the paragraph; sort by position.
-                var explicitStops = pf.TabStops
-                    .Where(stop => !stop.IsClear && stop.Alignment != TabStopAlignment.Bar)
-                    .OrderBy(t => t.PositionPt)
-                    .Select(t => (PosPx: t.PositionPt * PxPerPoint, t.Alignment))
-                    .ToList();
-
-                // Default Word H/F tab stops: centre at midpoint, right at full width.
-                var defaultCenterPx = availWidth / 2.0;
-                var defaultRightPx  = availWidth;
-
                 double SegmentWidth(HfSegment segment) =>
                     segment.IsVisual
                         ? segment.Width
@@ -10223,7 +10212,7 @@ public sealed partial class DocumentView : Control
                         }
                     }
                 }
-                else if (pf.TabStops.Count > 0)
+                else
                 {
                     // Resolve from the measured pen, not the ordinal: a long prefix can pass a stop,
                     // and consecutive tabs must each advance even when their segment is empty.
@@ -10253,68 +10242,6 @@ public sealed partial class DocumentView : Control
                         }
                     }
                 }
-                else
-                {
-                    // Tab-split: each segment is positioned by its tab-stop ordinal.
-                    // StopIndex 0 → left (at _contentLeft, no stop lookup needed).
-                    // StopIndex 1 → first tab stop  (default: centre).
-                    // StopIndex 2 → second tab stop (default: right).
-                    foreach (var group in segments.GroupBy(s => s.StopIndex).OrderBy(g => g.Key))
-                    {
-                        var visible = group
-                            .Where(s => s.IsVisual || !string.IsNullOrEmpty(s.Text))
-                            .ToList();
-                        if (visible.Count == 0)
-                            continue;
-
-                        double stopX;
-                        TabStopAlignment stopAlign;
-                        var si = group.Key;
-
-                        if (si == 0)
-                        {
-                            stopX     = 0; // relative to _contentLeft
-                            stopAlign = TabStopAlignment.Left;
-                        }
-                        else
-                        {
-                            // Tab stop ordinal within the explicit list is (si - 1).
-                            var stopIdx = si - 1;
-                            if (stopIdx < explicitStops.Count)
-                            {
-                                (stopX, stopAlign) = explicitStops[stopIdx];
-                            }
-                            else
-                            {
-                                // Fall back to Word defaults for ordinal within the default set.
-                                if (si == 1) { stopX = defaultCenterPx; stopAlign = TabStopAlignment.Center; }
-                                else         { stopX = defaultRightPx;  stopAlign = TabStopAlignment.Right;  }
-                            }
-                        }
-
-                        // Measure segment text to compute the draw X.
-                        var groupWidth = visible.Sum(SegmentWidth);
-
-                        var itemX = stopAlign switch
-                        {
-                            TabStopAlignment.Center  => _contentLeft + stopX - groupWidth / 2,
-                            TabStopAlignment.Right   => _contentLeft + stopX - groupWidth,
-                            TabStopAlignment.Decimal => _contentLeft + ParagraphTabStopLayoutPlanner.AlignedSegmentStart(
-                                stopX, stopAlign, groupWidth, DecimalPrefixWidth(visible, groupWidth)),
-                            _                        => _contentLeft + stopX,
-                        };
-                        // Clamp to content area so text never overflows the page edge.
-                        itemX = Math.Max(_contentLeft, Math.Min(_contentLeft + availWidth - groupWidth, itemX));
-
-                        var cursor = itemX;
-                        foreach (var segment in visible)
-                        {
-                            AddSegmentItem(segment, cursor);
-                            cursor += SegmentWidth(segment);
-                        }
-                    }
-                }
-
                 y += lineH;
             }
         }
