@@ -23860,7 +23860,7 @@ public sealed partial class DocumentView : Control
                 // gesture — it must not type a literal tab into the field the caret is sitting in.
                 if (RestrictEditingPolicy.IsFormFieldEditingOnly)
                 {
-                    TabToContentControl(forward: !input.ExtendSelection);
+                    NavigateFormStop(forward: !input.ExtendSelection);
                     e.Handled = true;
                 }
                 else if (_cellCaret is not null && ctrl)
