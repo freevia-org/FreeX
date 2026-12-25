@@ -18,7 +18,7 @@ public sealed partial class DocumentView
         _textInputClient = new DocumentTextInputClient(this);
         TextInputMethodClientRequested += (_, e) =>
         {
-            if (!IsEditingLocked || CanEditContentControlTextAtCaret())
+            if (!IsEditingLocked || CanEditContentControlTextAtCaret() || CanFillLegacyFieldAtCaret())
                 e.Client = _textInputClient;
         };
         CaretMoved += OnImePositionChanged;
@@ -76,6 +76,14 @@ public sealed partial class DocumentView
         // protected paragraph to the input method; its offsets are local to the field instead.
         if (IsEditingLocked)
         {
+            if (TryGetLegacyField(out var legacy, out var start, out var length)
+                && legacy.Run.ComplexField?.FormField is { Kind: LegacyFormFieldKind.Text } form
+                && FreeW.App.Presentation.DocumentView.LegacyFormFieldInteractionPlanner.CanFill(form, RestrictEditingPolicy))
+            {
+                text = legacy.Run.Text;
+                selection = new TextSelection(Math.Clamp(start, 0, text.Length), Math.Clamp(start + length, 0, text.Length));
+                return true;
+            }
             if (!TryResolveContentControlTextCaret(out var field) || !TryGetContentControlSpanRuns(field, out var runs))
                 return false;
             text = string.Concat(runs.Select(run => run.Text));
@@ -173,7 +181,12 @@ public sealed partial class DocumentView
             return;
         var anchor = Math.Clamp(selection.Start, 0, text.Length);
         var caret = Math.Clamp(selection.End, 0, text.Length);
-        if (IsEditingLocked && TryResolveContentControlTextCaret(out var field))
+        if (IsEditingLocked && TryGetLegacyField(out var legacy, out _, out _))
+        {
+            anchor += legacy.Start;
+            caret += legacy.Start;
+        }
+        else if (IsEditingLocked && TryResolveContentControlTextCaret(out var field))
         {
             anchor += field.SpanStart;
             caret += field.SpanStart;
@@ -240,7 +253,9 @@ public sealed partial class DocumentView
         if (TryGetImeContext(out _, out var selection) && selection.Start != selection.End)
         {
             var offset = Math.Min(selection.Start, selection.End);
-            if (IsEditingLocked && TryResolveContentControlTextCaret(out var field))
+            if (IsEditingLocked && TryGetLegacyField(out var legacy, out _, out _))
+                offset += legacy.Start;
+            else if (IsEditingLocked && TryResolveContentControlTextCaret(out var field))
                 offset += field.SpanStart;
             foreach (var pc in _placed)
             {

@@ -125,6 +125,9 @@ public static class SmartArtLayoutEngine
         if (IsPictureStackLayout(data.LayoutUniqueId))
             return LayoutPictureStack(nodes, frameXEmu, frameYEmu, frameCxEmu, frameCyEmu, stylePlan);
 
+        if (data.LayoutUniqueId.Replace('\\', '/').Trim().Split('/').Last().Equals("pictureStrips", StringComparison.OrdinalIgnoreCase))
+            return LayoutPictureStrips(nodes, frameXEmu, frameYEmu, frameCxEmu, frameCyEmu, stylePlan);
+
         if (IsPictureLineupLayout(data.LayoutUniqueId))
             return LayoutPictureLineup(nodes, frameXEmu, frameYEmu, frameCxEmu, frameCyEmu, stylePlan);
 
@@ -2519,6 +2522,37 @@ public static class SmartArtLayoutEngine
                 captionH));
         }
 
+        return shapes;
+    }
+
+    private static IReadOnlyList<SlideShape>? LayoutPictureStrips(
+        List<SmartArtNode> nodes, long x, long y, long w, long h, SmartArtStylePlan styles)
+    {
+        if (nodes.Count is < 2 or > 6 || w <= 0 || h <= 0)
+            return null;
+
+        long padX = Math.Max((long)(w * OuterPaddingFrac), 1);
+        long padY = Math.Max((long)(h * OuterPaddingFrac), 1);
+        long gap = Math.Max((long)(h * GapFrac), 1);
+        long rowH = Math.Max((h - 2 * padY - (nodes.Count - 1) * gap) / nodes.Count, 1);
+        long rowW = Math.Max(w - 2 * padX, 1);
+        long imageW = Math.Max((long)(rowW * 0.30), 1);
+        long inset = Math.Max((long)(w * GapFrac), 1);
+        var shapes = new List<SlideShape>(nodes.Count * 2);
+        for (int i = 0; i < nodes.Count; i++)
+        {
+            var node = nodes[i];
+            var style = styles.GetNodeStyle(i, node.Level, SmartArtFamily.List);
+            long left = x + padX;
+            long top = y + padY + i * (rowH + gap);
+            shapes.Add(node.Picture is { Bytes.Length: > 0 }
+                ? new SlideShape { Id = (uint)(1500 + i * 2), Name = $"SmartArt_StripPicture_{i}",
+                    Kind = SlideShapeKind.Picture, Picture = node.Picture, OffsetXEmu = left, OffsetYEmu = top,
+                    ExtentCxEmu = imageW, ExtentCyEmu = rowH }
+                : MakePicturePlaceholder((uint)(1500 + i * 2), left, top, imageW, rowH, style));
+            shapes.Add(MakeCaption((uint)(1501 + i * 2), node.Text, style, left + imageW + inset,
+                top, Math.Max(rowW - imageW - inset, 1), rowH));
+        }
         return shapes;
     }
 

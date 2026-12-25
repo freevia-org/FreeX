@@ -22741,6 +22741,12 @@ public sealed partial class DocumentView : Control
             e.Handled = true;
             return;
         }
+        if (updateKind == PointerUpdateKind.LeftButtonPressed && !shift && !ctrlOrMeta
+            && TryActivateLegacyField(point))
+        {
+            e.Handled = true;
+            return;
+        }
 
         // AV-SHAPETEXT3: once a text box is in edit mode, a left-button press inside its body starts a
         // text-range drag. The active end uses the same pointer caret-stop map as a click, while the
@@ -23242,7 +23248,7 @@ public sealed partial class DocumentView : Control
         base.OnTextInput(e);
         ClearImePreedit();
         // AV-CCEDIT: a locked body still lets the caret's form field take typed text.
-        if (IsEditingLocked && !CanEditContentControlTextAtCaret())
+        if (IsEditingLocked && !CanEditContentControlTextAtCaret() && !CanFillLegacyFieldAtCaret())
         {
             e.Handled = true;
             return;
@@ -23259,7 +23265,7 @@ public sealed partial class DocumentView : Control
         if (string.IsNullOrEmpty(e.Text) || e.Text == "\r" || e.Text == "\n")
             return;
 
-        if (e.Text.Length == 1 && TryAutoCorrect(e.Text[0]))
+        if (e.Text.Length == 1 && !CanFillLegacyFieldAtCaret() && TryAutoCorrect(e.Text[0]))
         {
             e.Handled = true;
             return;
@@ -23472,10 +23478,15 @@ public sealed partial class DocumentView : Control
         // too while forms protection is on, where it is a move between fields rather than an edit.
         var isFormFieldTab = input.Intent == DocumentEditorInputIntent.NavigateTab
             && RestrictEditingPolicy.IsFormFieldEditingOnly;
+        if (TryHandleLegacyFieldKey(e, input))
+        {
+            e.Handled = true;
+            return;
+        }
         if (IsEditingLocked
             && input.IsEditingMutation
             && !isFormFieldTab
-            && !CanEditContentControlTextAtCaret())
+            && !CanEditContentControlTextAtCaret() && !CanFillLegacyFieldAtCaret())
         {
             e.Handled = true;
             return;
@@ -23815,7 +23826,7 @@ public sealed partial class DocumentView : Control
         // AV-CCEDIT: typing inside a content control is a form-field edit — it runs before the body
         // lock guard (that is what "Filling in Forms" protection allows) and before the body paths,
         // which reject any paragraph holding a control run outright.
-        if (TryInsertContentControlText(text))
+        if (TryInsertLegacyFieldText(text) || TryInsertContentControlText(text))
             return;
 
         if (IsEditingLocked)
@@ -24695,7 +24706,7 @@ public sealed partial class DocumentView : Control
             }
         }
 
-        if (paragraph is null)
+        if (paragraph is null || !paragraph.Runs.Any(run => run.Control is not null))
             return false;
 
         foreach (var span in ContentControlCaretSpans(paragraph))
@@ -24862,7 +24873,8 @@ public sealed partial class DocumentView : Control
     /// </summary>
     private void TabToContentControl(bool forward)
     {
-        var stops = BodyContentControlTabStops();
+        var stops = BodyContentControlTabStops()
+            .OrderBy(stop => (stop.Block, stop.Row, stop.Col, stop.ParaIdx, stop.Start)).ToList();
         if (stops.Count == 0)
             return;
 
@@ -24945,6 +24957,9 @@ public sealed partial class DocumentView : Control
                     stops.Add((block, row, column, paragraphIndex, span.Start, span.Start + span.Length));
                 }
             }
+            foreach (var span in LegacyFieldSpans(paragraph, block, row, column, paragraphIndex))
+                if (LegacyFormFieldInteractionPlanner.IsTabStop(span.Run.ComplexField?.FormField, RestrictEditingPolicy))
+                    stops.Add((block, row, column, paragraphIndex, span.Start, span.End));
         }
     }
 
@@ -25216,7 +25231,7 @@ public sealed partial class DocumentView : Control
         if (EditNestedText(string.Empty, backward: true, delete: true))
             return;
         // AV-CCEDIT: deleting inside a content control is a form-field edit (see InsertText).
-        if (TryBackspaceContentControlText())
+        if (TryDeleteLegacyFieldText(backward: true) || TryBackspaceContentControlText())
             return;
 
         if (IsEditingLocked)
@@ -25377,7 +25392,7 @@ public sealed partial class DocumentView : Control
         if (EditNestedText(string.Empty, delete: true))
             return;
         // AV-CCEDIT: deleting inside a content control is a form-field edit (see InsertText).
-        if (TryDeleteForwardContentControlText())
+        if (TryDeleteLegacyFieldText(backward: false) || TryDeleteForwardContentControlText())
             return;
 
         if (IsEditingLocked)
