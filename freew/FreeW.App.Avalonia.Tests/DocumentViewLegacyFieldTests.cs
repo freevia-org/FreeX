@@ -13,6 +13,27 @@ public sealed class DocumentViewLegacyFieldTests
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(FreeWHeadlessApp).Assembly);
 
     [Fact]
+    public async Task Double_click_options_target_the_rendered_field_only_when_editable()
+        => await Session.Dispatch(() =>
+        {
+            var (view, paragraph) = BuildView();
+            view.Measure(new Size(816, 4000));
+            view.MoveCaretToBlockForTest(0, 7);
+            var rect = view.CaretRectForTest!.Value;
+            var point = new Point(rect.X + 1, rect.Y + rect.Height / 2);
+            ComplexField? requested = null;
+            view.LegacyFormFieldOptionsRequested += field => requested = field;
+
+            view.TryRequestLegacyFieldOptions(point).Should().BeTrue();
+            requested.Should().BeSameAs(paragraph.Runs[1].ComplexField);
+            requested = null;
+            view.SetProtection(ProtectionMode.FillingForms);
+            view.TryRequestLegacyFieldOptions(point).Should().BeFalse();
+            requested.Should().BeNull();
+            return true;
+        }, CancellationToken.None);
+
+    [Fact]
     public async Task Clicking_a_protected_table_checkbox_toggles_the_field()
         => await Session.Dispatch(ClickTableCheckbox, CancellationToken.None);
 
