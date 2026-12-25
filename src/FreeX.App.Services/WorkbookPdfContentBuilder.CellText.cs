@@ -71,6 +71,9 @@ public static partial class WorkbookPdfContentBuilder
         // Match print preview's icon gutter on the sheet's leading edge.
         var gutter = Math.Min(w, iconGutterPt);
         var textBounds = new LayoutRect(x + (sheet.IsRightToLeft ? 0 : gutter), -(y + h), Math.Max(0, w - gutter), h);
+        if (!isMerged && style.HorizontalAlignment == HorizontalAlignment.CenterAcrossSelection &&
+            pageGrid.TryGetCenterAcrossBounds(cell.Row, cell.Column, out var spanLeft, out var spanWidth))
+            textBounds = new LayoutRect(spanLeft, -(y + h), spanWidth, h);
         var layout = PrintedCellTextLayoutPlanner.Plan(
             cell.DisplayText,
             style,
@@ -233,6 +236,7 @@ public static partial class WorkbookPdfContentBuilder
         private readonly IReadOnlyList<PortablePdfPageColumn> _columns;
         private readonly IReadOnlyList<PortablePdfPageRow> _rows;
         private readonly Sheet _sheet;
+        private readonly Workbook _workbook;
         private readonly double[] _colXs;
         private readonly double[] _colWidths;
         private readonly double[] _rowYs;
@@ -240,8 +244,29 @@ public static partial class WorkbookPdfContentBuilder
         private readonly List<GridRange> _merges;
         private readonly GridRange? _printRange;
 
+        public bool TryGetCenterAcrossBounds(uint row, uint column, out double left, out double width)
+        {
+            left = width = 0;
+            if (!_columnIndex.TryGetValue(column, out var index) ||
+                CenterAcrossSelectionPlanner.FindSpan(_workbook, _sheet, row, column) is not { } span ||
+                span.Start != column)
+                return false;
+            var right = _colXs[index] + _colWidths[index];
+            left = _colXs[index];
+            while (index + 1 < _columns.Count && _columns[index + 1].Column == _columns[index].Column + 1 &&
+                _columns[index + 1].Column <= span.End)
+            {
+                index++;
+                left = Math.Min(left, _colXs[index]);
+                right = Math.Max(right, _colXs[index] + _colWidths[index]);
+            }
+            width = right - left;
+            return true;
+        }
+
         public PdfPageCellGrid(
             PortablePdfPageContentPlan plan,
+            Workbook workbook,
             Sheet sheet,
             double[] colXs,
             double[] colWidths,
@@ -249,6 +274,7 @@ public static partial class WorkbookPdfContentBuilder
             double[] rowHeights)
         {
             _sheet = sheet;
+            _workbook = workbook;
             // Only the default (used-range) print range grows to take in spilling text; an explicit
             // print area is a hard edge.
             _printRange = plan.PageRequest is { RangeSource: WorkbookExportPrintRangeSource.UsedRange } request
