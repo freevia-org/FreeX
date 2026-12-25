@@ -155,6 +155,8 @@ public sealed class ChartSeriesOptionsPlanner
     [
         new(ChartErrorValueType.Fixed, "Fixed value"),
         new(ChartErrorValueType.Percentage, "Percentage"),
+        new(ChartErrorValueType.StandardDeviation, "Standard deviation"),
+        new(ChartErrorValueType.StandardError, "Standard error"),
     ];
 
     public static IReadOnlyList<ChartTrendlineTypeOption> TrendlineTypeOptions { get; } =

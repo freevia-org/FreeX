@@ -1553,10 +1553,15 @@ internal static class PptxChartReader
                 "plus" => ChartErrorBarType.Plus,
                 _ => ChartErrorBarType.Both,
             },
-            ValueType = valueType == "percentage"
-                ? ChartErrorValueType.Percentage
-                : ChartErrorValueType.Fixed,
-            Value = ParseDouble(element.Element(C + "val")?.Attribute("val")?.Value) ?? 0,
+            ValueType = valueType switch
+            {
+                "percentage" => ChartErrorValueType.Percentage,
+                "stdDev" => ChartErrorValueType.StandardDeviation,
+                "stdErr" => ChartErrorValueType.StandardError,
+                _ => ChartErrorValueType.Fixed,
+            },
+            Value = ParseDouble(element.Element(C + "val")?.Attribute("val")?.Value)
+                ?? (valueType == "stdDev" ? 1 : 0),
             NoEndCap = ParseBoolAttr(element.Element(C + "noEndCap")),
         };
     }

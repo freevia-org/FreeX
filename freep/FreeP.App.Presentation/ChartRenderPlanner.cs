@@ -2634,6 +2634,34 @@ public static partial class ChartRenderPlanner
         return result;
     }
 
+    private static double? ComputeStatisticalError(
+        ChartShape chart, ChartSeries series, ChartErrorBars bars, ChartSceneGeometryKind geometryKind)
+    {
+        bool useX = bars.Direction == ChartErrorDirection.X &&
+            geometryKind is ChartSceneGeometryKind.Scatter or ChartSceneGeometryKind.Bubble;
+        var values = Enumerable.Range(0, series.Values.Count)
+            .Select(index => useX
+                ? (double?)(index < series.XValues.Count ? series.XValues[index] ?? index + 1 : index + 1)
+                : ResolveBlankSensitiveValue(chart, series.Values[index]))
+            .Where(value => value.HasValue && double.IsFinite(value.Value))
+            .Select(value => value!.Value)
+            .ToArray();
+        if (values.Length < 2)
+            return null;
+
+        // Normalize before squaring so large finite values do not overflow the variance.
+        double scale = values.Max(value => Math.Abs(value));
+        if (scale == 0)
+            return 0;
+        double mean = values.Average(value => value / scale);
+        double variance = values.Sum(value => Math.Pow(value / scale - mean, 2)) / (values.Length - 1);
+        double factor = bars.ValueType == ChartErrorValueType.StandardError
+            ? 1 / Math.Sqrt(values.Length)
+            : Math.Abs(bars.Value);
+        double error = Math.Sqrt(variance) * factor * scale;
+        return double.IsFinite(error) ? error : null;
+    }
+
     private static IReadOnlyList<ChartErrorBarPrimitive> BuildErrorBarPrimitives(
         ChartShape chart,
         ChartPlanRect plot,
@@ -2678,6 +2706,10 @@ public static partial class ChartRenderPlanner
         {
             var stroke = ResolveAuthoredSeriesStroke(series, seriesIndex, seriesColors, 1.0)
                 ?? ResolveSeriesStroke(seriesIndex, seriesColors, 1.0);
+            bool statistical = bars.ValueType is ChartErrorValueType.StandardDeviation or ChartErrorValueType.StandardError;
+            double? statisticalError = statistical ? ComputeStatisticalError(chart, series, bars, geometryKind) : null;
+            if (statistical && !statisticalError.HasValue)
+                continue;
             for (int pointIndex = 0; pointIndex < series.Values.Count; pointIndex++)
             {
                 var value = ResolveBlankSensitiveValue(chart, series.Values[pointIndex]);
@@ -2695,7 +2727,7 @@ public static partial class ChartRenderPlanner
                     geometryKind is ChartSceneGeometryKind.Scatter or ChartSceneGeometryKind.Bubble
                     ? pointIndex < series.XValues.Count ? series.XValues[pointIndex] ?? pointIndex + 1 : pointIndex + 1
                     : value.Value;
-                double delta = bars.ValueType == ChartErrorValueType.Percentage
+                double delta = statistical ? statisticalError!.Value : bars.ValueType == ChartErrorValueType.Percentage
                     ? Math.Abs(magnitudeBase) * Math.Abs(bars.Value) / 100.0
                     : Math.Abs(bars.Value);
                 double pixels;

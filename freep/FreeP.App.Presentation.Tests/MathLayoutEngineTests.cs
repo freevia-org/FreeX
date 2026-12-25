@@ -2351,6 +2351,22 @@ public sealed class MathLayoutEngineTests
         childBox.Y.Should().BeGreaterThan(0);
     }
 
+    [Theory]
+    [InlineData("<m:chr/>")]
+    [InlineData("<m:chr m:val=\"\"/>")]
+    public void OmmlGroupChr_EmptyCharacterDoesNotReserveGlyphOrGap(string chr)
+    {
+        var node = ParseOmml("<m:groupChr><m:groupChrPr>" + chr +
+            "</m:groupChrPr><m:e><m:r><m:t>x</m:t></m:r></m:e></m:groupChr>");
+        var root = MathLayoutEngine.Layout(node, "Cambria Math", FontSizePt);
+        var group = Assert.IsType<MathBox.Container>(root.Children[0]);
+        var content = Assert.Single(group.Children);
+        group.Metrics.Width.Should().BeApproximately(content.Metrics.Width, 0.01);
+        group.Metrics.Height.Should().BeApproximately(content.Metrics.Height, 0.01);
+        MathBoxRenderPlanner.Plan(root, 10, 20, SrgbColor.Black, "Cambria Math")
+            .OfType<MathDrawOp.DrawGlyph>().Select(g => g.Text).Should().Equal("x");
+    }
+
     [Fact]
     public void GroupChr_Above_PlacesBraceAboveBaseAndGrowsAscent()
     {
@@ -2427,7 +2443,7 @@ public sealed class MathLayoutEngineTests
     public void OmmlGroupChrVertJcTop_AlignsObjectTopToSharedBaseline()
     {
         var layout = MathLayoutEngine.Layout(
-            ParseOmml("<m:groupChr><m:groupChrPr><m:vertJc m:val=\"top\"/></m:groupChrPr><m:e><m:r><m:t>x</m:t></m:r></m:e></m:groupChr>"),
+            ParseOmml("<m:groupChr><m:groupChrPr><m:chr m:val=\"\u23DE\"/><m:pos m:val=\"top\"/><m:vertJc m:val=\"top\"/></m:groupChrPr><m:e><m:r><m:t>x</m:t></m:r></m:e></m:groupChr>"),
             "Cambria Math",
             FontSizePt);
 

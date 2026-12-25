@@ -1066,7 +1066,7 @@ public sealed class SlideCanvasMathBaselineTests
                 var wideMathBox = MathLayoutEngine.Layout(wideMathNode, "Cambria Math", 18.0);
                 MathBoxRenderPlanner.Plan(wideMathBox, 10, 20, SrgbColor.Black, "Cambria Math")
                     .OfType<MathDrawOp.DrawGlyph>()
-                    .Single(g => g.Text == "\u23DE")
+                    .Single(g => g.Text == "\u23DF")
                     .FontSizePt.Should().BeGreaterThan(18.0 * 0.75,
                         "wide m:groupChr braces must grow in the shared plan before Avalonia draws them");
 

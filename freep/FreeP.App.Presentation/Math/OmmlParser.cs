@@ -893,10 +893,10 @@ public static class OmmlParser
     {
         var grpPr = el.Element(M + "groupChrPr");
         var pos = ReadVal(grpPr?.Element(M + "pos"));
-        bool isAbove = pos is not "bot";
+        bool isAbove = pos == "top";
 
         string grpChar = ReadVal(grpPr?.Element(M + "chr"))
-                      ?? (isAbove ? "\u23DE" : "\u23DF");
+                      ?? "\u23DF";
         var eEl = el.Element(M + "e") ?? el;
         return new MathNode.GroupChr(
             grpChar,
