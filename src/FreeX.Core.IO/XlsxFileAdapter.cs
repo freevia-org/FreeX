@@ -1191,6 +1191,20 @@ public sealed partial class XlsxFileAdapter : IFileAdapter, IWarningCollectingFi
                 XlsxWorksheetPageSetupMapper.FromHeaderFooterText(XlsxWorksheetPageSetupMapper.GetHeaderFooterText(xlSheet.PageSetup.Footer.Left, XLHFOccurrence.EvenPages)),
                 XlsxWorksheetPageSetupMapper.FromHeaderFooterText(XlsxWorksheetPageSetupMapper.GetHeaderFooterText(xlSheet.PageSetup.Footer.Center, XLHFOccurrence.EvenPages)),
                 XlsxWorksheetPageSetupMapper.FromHeaderFooterText(XlsxWorksheetPageSetupMapper.GetHeaderFooterText(xlSheet.PageSetup.Footer.Right, XLHFOccurrence.EvenPages)));
+            if (xmlLayout?.HeaderFooter is { } headerFooterXml)
+            {
+                // ClosedXML can interpret the second ampersand in &&L as a section marker.
+                // Read the original text so escaped markers and empty sections remain intact.
+                var ns = headerFooterXml.Name.Namespace;
+                WorksheetHeaderFooter Read(string name) =>
+                    XlsxCustomViewMapper.ReadHeaderFooter(headerFooterXml.Element(ns + name)?.Value);
+                sheet.PageHeader = Read("oddHeader");
+                sheet.PageFooter = Read("oddFooter");
+                sheet.FirstPageHeader = Read("firstHeader");
+                sheet.FirstPageFooter = Read("firstFooter");
+                sheet.EvenPageHeader = Read("evenHeader");
+                sheet.EvenPageFooter = Read("evenFooter");
+            }
             if (xlSheet.PageSetup.FirstRowToRepeatAtTop > 0 && xlSheet.PageSetup.LastRowToRepeatAtTop > 0)
             {
                 sheet.PrintTitleRows = new WorksheetRepeatRange(
