@@ -12,6 +12,7 @@ namespace FreeW.Core.IO;
 internal static class ChartSeriesValuePreservation
 {
     private static readonly XNamespace C = "http://schemas.openxmlformats.org/drawingml/2006/chart";
+    private static readonly XNamespace A = "http://schemas.openxmlformats.org/drawingml/2006/main";
     private static readonly XNamespace R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
     private static readonly XNamespace S = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
 
@@ -26,11 +27,31 @@ internal static class ChartSeriesValuePreservation
             if (group.Count() != 1)
                 continue;
             var chart = group.Single();
+            var chartPart = parts.FirstOrDefault(part => part.PartName == group.Key);
+            // Multi-level category workbooks may require a different column layout from the imported cache.
+            if (chartPart is not null && chart.CategoryParentLevels.Count == 0
+                && chart.Source!.SizeIndependentFingerprint != ChartSourceFingerprint.ComputeWithoutSize(chart)
+                && chart.Source.TitleIndependentFingerprint == ChartSourceFingerprint.ComputeWithoutSizeAndTitle(chart)
+                && TryUpdateTitle(chart, chartPart, out var titledChart))
+            {
+                replacements[chartPart.PartName] = titledChart;
+                continue;
+            }
+            if (chartPart is not null && chart.CategoryParentLevels.Count == 0
+                && chart.Source!.DataIndependentFingerprint != ChartSourceFingerprint.ComputeWithoutData(chart)
+                && chart.Source.DataAndTitleIndependentFingerprint == ChartSourceFingerprint.ComputeWithoutDataAndTitle(chart)
+                && TryUpdateTitle(chart, chartPart, out var titledDataChart)
+                && TryUpdate(chart, titledDataChart, parts, out var updatedDataChart, out var dataWorkbook)
+                && !replacements.ContainsKey(dataWorkbook.PartName))
+            {
+                replacements[chartPart.PartName] = updatedDataChart;
+                replacements[dataWorkbook.PartName] = dataWorkbook;
+                continue;
+            }
             if (chart.Source!.SizeIndependentFingerprint == ChartSourceFingerprint.ComputeWithoutSize(chart)
                 || chart.Source.DataIndependentFingerprint != ChartSourceFingerprint.ComputeWithoutData(chart)
                 || ChartSourceFingerprint.OriginalDrawing(chart) is null)
                 continue;
-            var chartPart = parts.FirstOrDefault(part => part.PartName == group.Key);
             if (chartPart is null || !TryUpdate(chart, chartPart, parts, out var updatedChart, out var updatedWorkbook))
                 continue;
             if (replacements.ContainsKey(updatedWorkbook.PartName))
@@ -49,6 +70,57 @@ internal static class ChartSeriesValuePreservation
         var name = chart.Source.Drawing.References[0].PreservedPartName;
         var part = parts.FirstOrDefault(p => p.PartName == name);
         return part is not null && !ReferenceEquals(part, original.FirstOrDefault(p => p.PartName == name));
+    }
+
+    private static bool TryUpdateTitle(Chart chart, PreservedPart part, out PreservedPart updated)
+    {
+        updated = null!;
+        try
+        {
+            var xml = Load(part.Bytes);
+            var chartElement = xml.Root?.Element(C + "chart");
+            if (chartElement is null)
+                return false;
+            var title = chartElement.Element(C + "title");
+            if (string.IsNullOrEmpty(chart.Title))
+            {
+                title?.Remove();
+                if (chartElement.Element(C + "autoTitleDeleted") is { } deleted)
+                    deleted.SetAttributeValue("val", "1");
+                else
+                    chartElement.AddFirst(new XElement(C + "autoTitleDeleted", new XAttribute("val", "1")));
+            }
+            else
+            {
+                if (title is null)
+                    chartElement.AddFirst(DocxWriter.BuildChartTitle(chart.Title));
+                else
+                {
+                    var tx = title.Element(C + "tx");
+                    var texts = tx?.Element(C + "rich")?.Descendants(A + "t").ToArray() ?? [];
+                    if (texts.Length > 0)
+                    {
+                        texts[0].Value = chart.Title;
+                        foreach (var text in texts.Skip(1))
+                            text.Value = string.Empty;
+                    }
+                    else
+                    {
+                        var replacement = DocxWriter.BuildChartTitle(chart.Title).Element(C + "tx")!;
+                        if (tx is null) title.AddFirst(replacement);
+                        else tx.ReplaceWith(replacement);
+                    }
+                }
+                if (chartElement.Element(C + "autoTitleDeleted") is { } deleted)
+                    deleted.SetAttributeValue("val", "0");
+            }
+            updated = part with { Bytes = Save(xml) };
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or XmlException or ArgumentException)
+        {
+            return false;
+        }
     }
 
     private static bool TryUpdate(Chart chart, PreservedPart chartPart, IReadOnlyList<PreservedPart> parts,
