@@ -184,7 +184,11 @@ public sealed partial class DocumentView
     {
         if (_nestedCaret is { } nested)
         {
-            MoveNestedTo(nested with { Offset = offset }, false);
+            // Form results are editable text even though ordinary complex fields are atomic.
+            _nestedCaret = nested with { Offset = offset };
+            _nestedAnchor = offset;
+            _nestedAnchorParagraph = null;
+            _nestedBlockAnchor = null;
         }
         else if (_hfCaret is { } hf)
         {
