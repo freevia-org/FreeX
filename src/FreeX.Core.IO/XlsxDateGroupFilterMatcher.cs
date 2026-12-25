@@ -28,17 +28,23 @@ internal static class XlsxDateGroupFilterMatcher
     }
 
     internal static HashSet<uint> BuildKeptRows(
-        Sheet sheet, Workbook? workbook, GridRange range, uint column, WorksheetAutoFilterColumnModel filter)
+        Sheet sheet, Workbook? workbook, GridRange range, uint column, WorksheetAutoFilterColumnModel filter) =>
+        BuildKeptRows(sheet, workbook, range.Start.Row + 1, range.End.Row, column,
+            filter.Values, filter.IncludeBlank, filter.DateGroups);
+
+    internal static HashSet<uint> BuildKeptRows(
+        Sheet sheet, Workbook? workbook, uint firstRow, uint lastRow, uint column,
+        IReadOnlyList<string> filterValues, bool includeBlank, IReadOnlyList<WorksheetAutoFilterDateGroupItemModel> groups)
     {
         var kept = new HashSet<uint>();
-        var values = new HashSet<string>(filter.Values, StringComparer.OrdinalIgnoreCase);
-        for (var row = range.Start.Row + 1; row <= range.End.Row; row++)
+        var values = new HashSet<string>(filterValues, StringComparer.OrdinalIgnoreCase);
+        for (var row = firstRow; row <= lastRow; row++)
         {
             var value = sheet.GetValue(row, column);
             var text = XlsxFilterValueTextFormatter.ToFilterText(value);
-            if ((filter.IncludeBlank && text.Length == 0) || values.Contains(text) ||
+            if ((includeBlank && text.Length == 0) || values.Contains(text) ||
                 TryGetDate(sheet, workbook, row, column, value, out var date) &&
-                filter.DateGroups.Any(group => Matches(group, date)))
+                groups.Any(group => Matches(group, date)))
                 kept.Add(row);
         }
         return kept;
