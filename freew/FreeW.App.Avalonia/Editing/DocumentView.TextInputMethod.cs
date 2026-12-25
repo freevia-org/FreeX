@@ -76,6 +76,13 @@ public sealed partial class DocumentView
         // protected paragraph to the input method; its offsets are local to the field instead.
         if (IsEditingLocked)
         {
+            if (TryGetHfControlTextSpan(out var hfField) && GetHfParagraph(hfField.Target) is { } hfParagraph)
+            {
+                text = string.Concat(hfParagraph.Runs.GetRange(hfField.RunIndex, hfField.RunCount).Select(run => run.Text));
+                selection = new TextSelection(Math.Clamp(hfField.SelectionStart, 0, text.Length),
+                    Math.Clamp(hfField.SelectionStart + hfField.SelectionLength, 0, text.Length));
+                return true;
+            }
             if (TryGetLegacyField(out var legacy, out var start, out var length)
                 && legacy.Run.ComplexField?.FormField is { Kind: LegacyFormFieldKind.Text } form
                 && FreeW.App.Presentation.DocumentView.LegacyFormFieldInteractionPlanner.CanFill(form, RestrictEditingPolicy))
@@ -181,7 +188,12 @@ public sealed partial class DocumentView
             return;
         var anchor = Math.Clamp(selection.Start, 0, text.Length);
         var caret = Math.Clamp(selection.End, 0, text.Length);
-        if (IsEditingLocked && TryGetLegacyField(out var legacy, out _, out _))
+        if (IsEditingLocked && TryGetHfControlTextSpan(out var hfField))
+        {
+            anchor += hfField.Start;
+            caret += hfField.Start;
+        }
+        else if (IsEditingLocked && TryGetLegacyField(out var legacy, out _, out _))
         {
             anchor += legacy.Start;
             caret += legacy.Start;

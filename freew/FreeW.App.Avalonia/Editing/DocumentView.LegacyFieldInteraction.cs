@@ -195,9 +195,16 @@ public sealed partial class DocumentView
 
         var stops = new List<(int Paragraph, int Start, int End)>();
         for (var i = 0; i < story.Paragraphs.Count; i++)
+        {
             foreach (var span in LegacyFieldSpans(story.Paragraphs[i], -1, 0, 0, i))
                 if (LegacyFormFieldInteractionPlanner.IsTabStop(span.Run.ComplexField?.FormField, RestrictEditingPolicy))
                     stops.Add((i, span.Start, span.End));
+            foreach (var span in ContentControlSpans(story.Paragraphs[i]))
+                if (ContentControlInteractionPlanner.CanEditExistingContentControl(
+                        story.Paragraphs[i].Runs[span.FirstRunIndex], RestrictEditingPolicy))
+                    stops.Add((i, span.Start, span.Start + span.Length));
+        }
+        stops.Sort();
         if (stops.Count == 0)
             return true;
         var ordered = forward ? stops : stops.AsEnumerable().Reverse().ToList();

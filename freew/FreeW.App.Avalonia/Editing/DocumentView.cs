@@ -22153,7 +22153,7 @@ public sealed partial class DocumentView : Control
     /// looser neighbour rule in <see cref="HfActiveContentControl"/> is for TYPING, where a character at
     /// the boundary joins the field.)
     /// </summary>
-    private bool TryGetHfContentControlAt(out HfContentControlHit hit)
+    private bool TryGetHfContentControlAt(out HfContentControlHit hit, bool allowTrailingEdge = false)
     {
         hit = default;
         if (_hfCaret is not { } caret || GetHfParagraph(caret.Target) is not { } paragraph)
@@ -22161,6 +22161,10 @@ public sealed partial class DocumentView : Control
 
         var atoms = HfAtoms(paragraph);
         var (index, _) = HfAtomIndexForOffset(atoms, caret.Offset);
+        if (allowTrailingEdge && index > 0
+            && (index == atoms.Count || atoms[index].Control is null)
+            && !atoms[index - 1].IsAtomic && atoms[index - 1].Control is not null)
+            index--;
         if (index < 0 || index >= atoms.Count || atoms[index].IsAtomic || atoms[index].Control is not { } control)
             return false;
 
@@ -22196,6 +22200,21 @@ public sealed partial class DocumentView : Control
         if (planner(hit.Source) is not { } updated)
             return false;
 
+        if (IsEditingLocked && GetHfParagraph(hit.Target) is { } paragraph)
+        {
+            foreach (var span in ContentControlSpans(paragraph))
+            {
+                if (span.Start != hit.ModelStart)
+                    continue;
+                var source = paragraph.Runs[span.FirstRunIndex];
+                ReplaceHfControlSpan(new HfControlTextSpan(hit.Target, span.FirstRunIndex, span.RunCount,
+                    span.Start, span.Length, source.Control!, source.Formatting, 0, 0),
+                    [updated], updated.Text.Length);
+                return true;
+            }
+            return false;
+        }
+
         var formatting = hit.Source.Formatting;
         HfEditParagraph(
             hit.Target,
@@ -22218,7 +22237,7 @@ public sealed partial class DocumentView : Control
     /// </summary>
     private bool TryActivateHfContentControl()
     {
-        if (!TryGetHfContentControlAt(out var hit))
+        if (!TryGetHfContentControlAt(out var hit, allowTrailingEdge: true))
             return false;
 
         return hit.Source.Control!.Kind switch
@@ -23255,6 +23274,11 @@ public sealed partial class DocumentView : Control
     {
         base.OnTextInput(e);
         ClearImePreedit();
+        if (TryToggleProtectedHfCheckBox(e.Text))
+        {
+            e.Handled = true;
+            return;
+        }
         // AV-CCEDIT: a locked body still lets the caret's form field take typed text.
         if (IsEditingLocked && !CanEditContentControlTextAtCaret() && !CanFillLegacyFieldAtCaret())
         {
@@ -23834,7 +23858,7 @@ public sealed partial class DocumentView : Control
         // AV-CCEDIT: typing inside a content control is a form-field edit — it runs before the body
         // lock guard (that is what "Filling in Forms" protection allows) and before the body paths,
         // which reject any paragraph holding a control run outright.
-        if (TryInsertLegacyFieldText(text) || TryInsertContentControlText(text))
+        if (EditProtectedHfControl(text) || TryInsertLegacyFieldText(text) || TryInsertContentControlText(text))
             return;
 
         if (IsEditingLocked)
@@ -24671,7 +24695,8 @@ public sealed partial class DocumentView : Control
     /// this BEFORE their <see cref="IsEditingLocked"/> guards, because under "Filling in Forms" body
     /// editing is locked exactly so that only form fields stay editable.
     /// </summary>
-    private bool CanEditContentControlTextAtCaret() => TryResolveContentControlTextCaret(out _);
+    private bool CanEditContentControlTextAtCaret() =>
+        TryGetHfControlTextSpan(out _) || TryResolveContentControlTextCaret(out _);
 
     private bool TryResolveContentControlTextCaret(out ContentControlTextCaret caret)
     {
@@ -25239,7 +25264,8 @@ public sealed partial class DocumentView : Control
         if (EditNestedText(string.Empty, backward: true, delete: true))
             return;
         // AV-CCEDIT: deleting inside a content control is a form-field edit (see InsertText).
-        if (TryDeleteLegacyFieldText(backward: true) || TryBackspaceContentControlText())
+        if (EditProtectedHfControl(null, backward: true, delete: true)
+            || TryDeleteLegacyFieldText(backward: true) || TryBackspaceContentControlText())
             return;
 
         if (IsEditingLocked)
@@ -25400,7 +25426,8 @@ public sealed partial class DocumentView : Control
         if (EditNestedText(string.Empty, delete: true))
             return;
         // AV-CCEDIT: deleting inside a content control is a form-field edit (see InsertText).
-        if (TryDeleteLegacyFieldText(backward: false) || TryDeleteForwardContentControlText())
+        if (EditProtectedHfControl(null, delete: true)
+            || TryDeleteLegacyFieldText(backward: false) || TryDeleteForwardContentControlText())
             return;
 
         if (IsEditingLocked)
