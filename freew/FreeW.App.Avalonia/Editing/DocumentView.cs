@@ -10533,7 +10533,7 @@ public sealed partial class DocumentView : Control
             if (DocumentNoteRegionPlanner.IsRunHidden(_doc, paragraph, run)
                 || !CurrentReviewDisplayPolicy.RevisionDecision(run.Revision).IsTextVisible)
                 continue;
-            var text = run.Equation is not null ? "\uFFFC" : DocumentNoteRegionPlanner.ResolveRunDisplayText(run);
+            var text = run.Equation is not null ? "\uFFFC" : ResolveNoteRunDisplayText(run);
             if (text.Length == 0)
                 continue;
             var format = ResolveRunFmt(run, paragraph);
@@ -10543,6 +10543,22 @@ public sealed partial class DocumentView : Control
             spans.Add((text, format, run.Equation, _noteProjectedRunSources.GetValueOrDefault(run, run)));
         }
         return spans;
+    }
+
+    private string ResolveNoteRunDisplayText(Run run)
+    {
+        if (run.ComplexField is { } field)
+        {
+            var kind = ComplexFieldDisplayPlanner.ResolveLiveKind(field.Keyword);
+            var result = !field.IsLocked && kind is not (RunFieldKind.None or RunFieldKind.PageNumber or RunFieldKind.NumPages)
+                ? ResolveComplexField(run, run.Text)
+                : run.Text;
+            return ComplexFieldDisplayPlanner.Build(field, result, _doc).Text;
+        }
+        if (run.FieldKind != RunFieldKind.None && (run.FieldCodeVisible
+            || run.FieldKind is not (RunFieldKind.PageNumber or RunFieldKind.NumPages)))
+            return ResolveSimpleFieldDisplayText(run);
+        return DocumentNoteRegionPlanner.ResolveRunDisplayText(run);
     }
 
     private static IEnumerable<(string Text, RunFormatting Format, Equation? Equation, Run? Source)> SliceNoteSpans(
@@ -10969,7 +10985,8 @@ public sealed partial class DocumentView : Control
                 }).WidthIncludingTrailingWhitespace,
                 measureFragment: fragment => LayoutNoteContentCore(
                     fragment.Label ?? string.Empty, projectFragment(fragment), 0, 0, geometry.Width, emitItems: false),
-                includeRun: run => CurrentReviewDisplayPolicy.RevisionDecision(run.Revision).IsTextVisible);
+                includeRun: run => CurrentReviewDisplayPolicy.RevisionDecision(run.Revision).IsTextVisible,
+                displayText: ResolveNoteRunDisplayText);
 
             if (plan.Pages.Count == 0)
                 continue;
