@@ -117,7 +117,49 @@ public sealed class FormControlListPickerTests
         var list = Assert.IsType<ListBox>(flyout.Content);
         Assert.Equal(0, list.SelectedIndex);
         list.SelectedIndex = 2;
+        Assert.Equal(0, chosen);
+        list.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
         Assert.Equal(3, chosen);
+        return true;
+    }, CancellationToken.None);
+
+    [Theory]
+    [InlineData(Key.Enter, 1)]
+    [InlineData(Key.Escape, 0)]
+    public Task PickerCanAcceptTheCurrentItemOrCancel(Key key, int expected) => Session.Dispatch(() =>
+    {
+        var control = new FormControlModel { Kind = FormControlKind.DropDown, SelectedIndex = 1 };
+        var chosen = 0;
+        var visual = new FormControlVisual(control, 1, (_, interaction) => chosen = interaction.ListItemIndex,
+            new FormControlListItems(3, index => index.ToString()));
+        var list = Assert.IsType<ListBox>(visual.CreateListPicker().Content);
+        if (key == Key.Escape)
+            list.SelectedIndex = 1;
+        list.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = key });
+        Assert.Equal(expected, chosen);
+        return true;
+    }, CancellationToken.None);
+
+    [Fact]
+    public Task PickerAcceptsAClickOnTheAlreadySelectedItem() => Session.Dispatch(() =>
+    {
+        var control = new FormControlModel { Kind = FormControlKind.DropDown, SelectedIndex = 1 };
+        var chosen = 0;
+        var visual = new FormControlVisual(control, 1, (_, interaction) => chosen = interaction.ListItemIndex,
+            new FormControlListItems(3, index => index.ToString()));
+        var list = Assert.IsType<ListBox>(visual.CreateListPicker().Content);
+        var window = new Window { Width = 200, Height = 160, Content = list };
+        window.Show();
+        try
+        {
+            window.MouseDown(new Point(20, 12), MouseButton.Left);
+            window.MouseUp(new Point(20, 12), MouseButton.Left);
+            Assert.Equal(1, chosen);
+        }
+        finally
+        {
+            window.Close();
+        }
         return true;
     }, CancellationToken.None);
 
