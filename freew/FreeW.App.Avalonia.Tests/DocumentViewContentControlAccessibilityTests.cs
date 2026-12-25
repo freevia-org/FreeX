@@ -351,6 +351,33 @@ public sealed class DocumentViewContentControlAccessibilityTests
             CancellationToken.None);
 
     [Fact]
+    public async Task Drop_down_automation_selects_only_list_entries_and_undoes() =>
+        await Session.Dispatch(
+            () =>
+            {
+                var view = LoadFieldDocument(Run.DropDownListControl(
+                    [new ContentControlListItem("Red", "R"), new ContentControlListItem("Blue", "B")],
+                    alias: "Colour"));
+                view.SetProtection(ProtectionMode.FillingForms);
+                var value = FindContentControlPeer(view)!.GetProvider<IValueProvider>()!;
+                value.IsReadOnly.Should().BeFalse();
+                var invalid = () => value.SetValue("Green");
+                invalid.Should().Throw<NotSupportedException>();
+                value.SetValue("Blue");
+                LiveField(view).Text.Should().Be("Blue");
+                view.Undo();
+                LiveField(view).Text.Should().NotBe("Blue");
+
+                var locked = Run.DropDownListControl([new ContentControlListItem("Red", "R")], alias: "Locked");
+                locked.Control = locked.Control! with { LockMode = ContentControlLockMode.ContentLocked };
+                var lockedValue = FindContentControlPeer(LoadFieldDocument(locked))!.GetProvider<IValueProvider>()!;
+                lockedValue.IsReadOnly.Should().BeTrue();
+                var set = () => lockedValue.SetValue("Red");
+                set.Should().Throw<NotSupportedException>();
+            },
+            CancellationToken.None);
+
+    [Fact]
     public async Task A_drop_down_field_reports_as_a_combo_box() =>
         await Session.Dispatch(
             () =>
