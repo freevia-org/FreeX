@@ -698,12 +698,12 @@ public sealed class OmmlParserTests
     // ── HA4: m:d sepChr (separator between multiple m:e children) ─────────
 
     [Fact]
-    public void Delim_WithTwoElements_NoSepChr_DefaultsToComma()
+    public void Delim_WithTwoElements_NoSepChr_DefaultsToVerticalLine()
     {
         var node = Parse("<m:d><m:e><m:r><m:t>x</m:t></m:r></m:e><m:e><m:r><m:t>y</m:t></m:r></m:e></m:d>");
 
         var delim = Assert.IsType<MathNode.Delim>(node);
-        Assert.Equal(",", delim.SepChar);
+        Assert.Equal("\u2502", delim.SepChar);
         Assert.Equal(2, delim.Elements.Count);
     }
 
@@ -757,7 +757,7 @@ public sealed class OmmlParserTests
 
         var delim = Assert.IsType<MathNode.Delim>(node);
         Assert.Single(delim.Elements);
-        Assert.Equal(",", delim.SepChar); // parsed default, but layout must not draw it
+        Assert.Equal("\u2502", delim.SepChar); // parsed default, but layout must not draw it
     }
 
     // ── HA6: m:f fPr/type (fraction bar style) ─────────────────────────────

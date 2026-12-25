@@ -1350,7 +1350,7 @@ public static class MathLayoutEngine
             c.Children.Add(b);
             x += b.Metrics.Width;
 
-            // Separator glyph between elements (m:sepChr; default ",", suppressed when
+            // Separator glyph between elements (m:sepChr; default U+2502, suppressed when
             // there's only one element or the value is explicitly empty).
             if (i < innerBoxes.Count - 1)
             {

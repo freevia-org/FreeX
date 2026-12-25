@@ -846,13 +846,13 @@ public sealed class MathLayoutEngineTests
     }
 
     [Fact]
-    public void Delim_TwoElements_DefaultSepChr_RendersComma()
+    public void Delim_TwoElements_DefaultSepChr_RendersVerticalLine()
     {
         var delim = new MathNode.Delim("(", ")", new MathNode[] { Run("x"), Run("y") });
         var box = MathLayoutEngine.Layout(delim, "Cambria Math", FontSizePt);
 
         var glyphs = AllGlyphs(box).Cast<MathBox.Glyph>().ToList();
-        glyphs.Should().Contain(g => g.Text == ",", "the default (absent) m:sepChr is \",\" per ECMA-376 §22.1.2.20");
+        glyphs.Should().Contain(g => g.Text == "\u2502", "the default (absent) m:sepChr is U+2502");
     }
 
     [Fact]
