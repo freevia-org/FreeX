@@ -6320,14 +6320,14 @@ public sealed class SmartArtTests : IDisposable
         var ops = SlideCompositor.Compose(pres, pres.Slides[0]);
         var liveShapes = ops.Skip(1).OfType<DrawOp.Shape>().ToList();
 
-        liveShapes.Should().HaveCount(8, "four gear-cycle boxes plus four connectors should render from shared live data");
+        liveShapes.Should().HaveCount(36, "four editable gear hubs each have eight teeth");
         var renderedText = liveShapes
             .Select(op => op.Text?.Paragraphs.FirstOrDefault()?.Runs.FirstOrDefault()?.Text)
             .ToList();
         renderedText.Should().Contain("Initiate");
         renderedText.Should().Contain("Improve");
         liveShapes.Where(op => op.Text is null)
-            .Should().HaveCount(4, "WPF and Avalonia hosts consume shared gear-cycle connector DrawOps");
+            .Should().HaveCount(32, "WPF and Avalonia consume the shared editable tooth DrawOps");
     }
 
     [Fact]
