@@ -10,6 +10,19 @@ namespace FreeW.App.Avalonia.Editing;
 
 public sealed partial class DocumentView
 {
+    public event Action<ComplexField>? LegacyFormFieldOptionsRequested;
+
+    internal bool TryRequestLegacyFieldOptions(Point point)
+    {
+        if (!RestrictEditingPolicy.Allows(RestrictEditingOperationKind.BodyTextEdit)
+            || LegacyFormFieldOptionsRequested is null
+            || LegacyFieldGlyphAt(point)?.SourceRun?.ComplexField is not { FormField: not null } field)
+            return false;
+
+        LegacyFormFieldOptionsRequested.Invoke(field);
+        return true;
+    }
+
     private readonly record struct LegacyFieldSpan(Run Run, int Start, int End);
 
     private IEnumerable<LegacyFieldSpan> LegacyFieldSpans(
