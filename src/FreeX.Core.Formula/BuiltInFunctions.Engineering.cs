@@ -441,7 +441,11 @@ public static partial class BuiltInFunctions
     {
         if (number is ErrorValue error) return error;
         if (!TryParseBaseNumber(number, fromBase, maxDigits, signThreshold, modulus, out var value)) return ErrorValue.Num;
-        if (value < 0) return DecimalToBaseText(value, toBase, NegativeModulusForBase(toBase), 10, upper);
+        if (value < 0)
+        {
+            if (!ValidNegativeBasePlaces(places)) return ErrorValue.Num;
+            return DecimalToBaseText(value, toBase, NegativeModulusForBase(toBase), 10, upper);
+        }
         if (value > MaxPositiveValueForBase(toBase)) return ErrorValue.Num;
         return FormatBaseText(value, toBase, places, upper);
     }
@@ -464,9 +468,17 @@ public static partial class BuiltInFunctions
         if (number is ErrorValue error) return error;
         if (!TryGetEngineeringTruncatedInteger(number, out var value)) return ErrorValue.Num;
         if (value < min || value > max) return ErrorValue.Num;
-        if (value < 0) return DecimalToBaseText(value, toBase, modulus, negativeWidth, upper);
+        if (value < 0)
+        {
+            if (!ValidNegativeBasePlaces(places)) return ErrorValue.Num;
+            return DecimalToBaseText(value, toBase, modulus, negativeWidth, upper);
+        }
         return FormatBaseText(value, toBase, places, upper);
     }
+
+    private static bool ValidNegativeBasePlaces(ScalarValue? places) =>
+        places is null or BlankValue ||
+        (TryGetEngineeringTruncatedInteger(places, out var count) && count is >= 1 and <= 10);
 
     private static ScalarValue DecimalToBaseText(long value, int toBase, long modulus, int width, bool upper)
     {
@@ -481,7 +493,8 @@ public static partial class BuiltInFunctions
         if (upper) converted = converted.ToUpperInvariant();
         if (placesArg is null or BlankValue) return new TextValue(converted);
         if (placesArg is ErrorValue error) return error;
-        if (!TryGetEngineeringTruncatedInteger(placesArg, out var places) || places < 0 || places > 255) return ErrorValue.Num;
+        // The fixed-width engineering conversions accept at most ten places.
+        if (!TryGetEngineeringTruncatedInteger(placesArg, out var places) || places < 0 || places > 10) return ErrorValue.Num;
         if (places < converted.Length) return ErrorValue.Num;
         return new TextValue(converted.PadLeft((int)places, '0'));
     }
