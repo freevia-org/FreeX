@@ -297,6 +297,19 @@ public sealed partial class DocumentView
             return false;
         }
 
+        if (node.IsLegacyFormField)
+        {
+            if (AutomationValueParagraph(node) is not { } paragraph || node.RunIndex >= paragraph.Runs.Count
+                || paragraph.Runs[node.RunIndex].ComplexField is not { FormField: { } legacy } field
+                || !LegacyFormFieldInteractionPlanner.CanFill(legacy, RestrictEditingPolicy)
+                || ContentControlInteractionPlanner.IsBlockContentControlLocked(paragraph.BlockContentControl)
+                || LegacyFormFieldInteractionPlanner.ToggleCheckBox(legacy) is not { } toggled)
+                return false;
+            _bus.Execute(new SetLegacyFormFieldCommand(field, toggled.Text, toggled.Field));
+            InvalidateLayoutAndVisual();
+            return true;
+        }
+
         if (node.StoryKind != DocumentAccessibilityStoryKind.Body)
         {
             if (AutomationHeaderFooterContext(node) is not { Paragraph: { } paragraph } story

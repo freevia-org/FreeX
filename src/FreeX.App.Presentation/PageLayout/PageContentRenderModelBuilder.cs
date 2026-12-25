@@ -629,6 +629,19 @@ public static class PageContentRenderModelBuilder
                 var textBounds = new LayoutRect(
                     bounds.Left + (sheet.IsRightToLeft ? 0 : iconGutter),
                     bounds.Top, Math.Max(0, bounds.Width - iconGutter), bounds.Height);
+                if (merge is null && style.HorizontalAlignment == HorizontalAlignment.CenterAcrossSelection &&
+                    !string.IsNullOrEmpty(text) &&
+                    CenterAcrossSelectionPlanner.FindSpan(workbook, sheet, row, col) is { } span)
+                {
+                    var last = colIndex;
+                    while (last + 1 < pageColumns.Count && pageColumns[last + 1] <= span.End)
+                        last++;
+                    var spanWidth = measurement.ColumnOffset(last) + measurement.ColumnWidthAt(last) -
+                        measurement.ColumnOffset(colIndex);
+                    textBounds = new LayoutRect(
+                        sheet.IsRightToLeft ? bounds.Right - spanWidth : bounds.Left,
+                        bounds.Top, spanWidth, bounds.Height);
+                }
                 var textLayout = string.IsNullOrEmpty(text)
                     ? null
                     : PlanCellTextLayout(
@@ -1680,7 +1693,7 @@ public static class PageContentRenderModelBuilder
     private static PageTextAlignment ResolveAlignment(CellStyle style, Cell? cell) =>
         style.HorizontalAlignment switch
         {
-            HorizontalAlignment.Center => PageTextAlignment.Center,
+            HorizontalAlignment.Center or HorizontalAlignment.CenterAcrossSelection => PageTextAlignment.Center,
             HorizontalAlignment.Right => PageTextAlignment.Right,
             HorizontalAlignment.Left => PageTextAlignment.Left,
             // General alignment: numbers/dates align right, everything else left (the spreadsheet default).

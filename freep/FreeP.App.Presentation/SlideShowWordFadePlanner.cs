@@ -96,10 +96,10 @@ public static class SlideShowWordFadePlanner
             for (int i = (int)first; i <= last; i++)
             {
                 var paragraph = body.Paragraphs[i];
-                if (paragraph.RightToLeft == true || paragraph.Runs.Count != 1 ||
+                if (paragraph.RightToLeft == true || paragraph.Runs.Count is 0 or > 16 ||
                     paragraph.Runs.Any(r => r.RightToLeft == true || r.Math is not null ||
                         r.InlineImage is not null || r.InlineOleObject is not null || r.InlineTable is not null)) return null;
-                letterCount += paragraph.Runs[0].Text.Length;
+                letterCount += paragraph.Runs.Sum(r => r.Text.Length);
             }
             if (animation.HasCharacterRange) letterCount = lastOffset - firstOffset + 1;
         }

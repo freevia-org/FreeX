@@ -18,6 +18,14 @@ public sealed partial class DocumentView
             || node.RunIndex < 0 || node.RunIndex >= paragraph.Runs.Count
             || ContentControlInteractionPlanner.IsBlockContentControlLocked(paragraph.BlockContentControl))
             return false;
+        if (node.IsLegacyFormField)
+            return paragraph.Runs[node.RunIndex].ComplexField?.FormField is { } legacy
+                && (legacy.Kind == LegacyFormFieldKind.Text
+                    || legacy.Kind == LegacyFormFieldKind.DropDown && legacy.DropDownEntries.Count > 0)
+                && LegacyFormFieldInteractionPlanner.CanFill(legacy, RestrictEditingPolicy);
+        if (paragraph.Runs[node.RunIndex].Control is { Kind: ContentControlKind.DropDownList } list)
+            return list.Items.Count > 0 && ContentControlInteractionPlanner.CanEditExistingContentControl(
+                paragraph.Runs[node.RunIndex], RestrictEditingPolicy);
         return ContentControlInteractionPlanner.CanEditContentControlText(
             paragraph.Runs[node.RunIndex], RestrictEditingPolicy);
     }
@@ -26,6 +34,33 @@ public sealed partial class DocumentView
     {
         if (!CanSetAutomationControlValue(node) || AutomationValueParagraph(node) is not { } paragraph)
             return false;
+        if (node.IsLegacyFormField)
+        {
+            var run = paragraph.Runs[node.RunIndex];
+            var field = run.ComplexField!;
+            var legacy = field.FormField!;
+            if (legacy.Kind == LegacyFormFieldKind.DropDown)
+            {
+                if (legacy.SelectedIndex >= 0 && legacy.DropDownEntries[legacy.SelectedIndex] == value)
+                    return true;
+                var matches = Enumerable.Range(0, legacy.DropDownEntries.Count)
+                    .Where(i => legacy.DropDownEntries[i] == value).ToArray();
+                if (matches.Length != 1 || LegacyFormFieldInteractionPlanner.SelectDropDownEntry(legacy, matches[0]) is not { } picked)
+                    return false;
+                _bus.Execute(new SetLegacyFormFieldCommand(field, picked.Text, picked.Field));
+                InvalidateLayoutAndVisual();
+                return true;
+            }
+            if (legacy.MaxLength is { } max && value.Length > max)
+                return false;
+            var exit = LegacyFormFieldInteractionPlanner.FormatOnExit(legacy,
+                value.Length == 0 ? LegacyFormField.BlankTextResult : value);
+            if (!exit.IsValid)
+                return false;
+            _bus.Execute(new SetLegacyFormFieldCommand(field, exit.Text, legacy));
+            InvalidateLayoutAndVisual();
+            return true;
+        }
         var span = ContentControlSpans(paragraph).FirstOrDefault(s => s.FirstRunIndex == node.RunIndex);
         if (span.RunCount == 0)
             return false;
@@ -33,7 +68,22 @@ public sealed partial class DocumentView
         var oldText = string.Concat(paragraph.Runs.Skip(node.RunIndex).Take(span.RunCount).Select(r => r.Text));
         if (oldText == value)
             return true;
-        var updated = ContentControlInteractionPlanner.WithText(source, value)!;
+        Run? updated;
+        if (source.Control is { Kind: ContentControlKind.DropDownList } list)
+        {
+            var index = -1;
+            for (var i = 0; i < list.Items.Count; i++)
+                if (list.Items[i].DisplayText == value)
+                {
+                    index = i;
+                    break;
+                }
+            updated = ContentControlInteractionPlanner.SelectItem(source, index);
+        }
+        else
+            updated = ContentControlInteractionPlanner.WithText(source, value);
+        if (updated is null)
+            return false;
         if (updated.Control?.WordMetadata is { ShowingPlaceholder: true } metadata)
             updated.Control = updated.Control with { WordMetadata = metadata with { ShowingPlaceholder = false } };
 

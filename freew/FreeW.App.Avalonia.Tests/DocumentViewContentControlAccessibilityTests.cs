@@ -137,6 +137,78 @@ public sealed class DocumentViewContentControlAccessibilityTests
             CancellationToken.None);
 
     [Fact]
+    public async Task Legacy_fields_expose_editable_values_and_toggle_in_nested_tables_and_headers() =>
+        await Session.Dispatch(
+            () =>
+            {
+                var textField = LegacyFormField.CreateDefault(LegacyFormFieldKind.Text, "Applicant");
+                var checkField = LegacyFormField.CreateDefault(LegacyFormFieldKind.CheckBox, "Reviewed");
+                var outer = Table.Create(1, 1);
+                var inner = Table.Create(1, 1);
+                var textParagraph = inner.Rows[0].Cells[0].Paragraphs[0];
+                textParagraph.Runs.Add(new Run("Bob") { ComplexField = new ComplexField("FORMTEXT", FormField: textField) });
+                outer.Rows[0].Cells[0].NestedTables.Add(inner);
+                var header = new HeaderFooter();
+                var checkParagraph = new Paragraph();
+                checkParagraph.Runs.Add(new Run("☐") { ComplexField = new ComplexField("FORMCHECKBOX", FormField: checkField) });
+                header.Paragraphs.Add(checkParagraph);
+                var document = TextDocument.CreateEmpty();
+                document.Blocks.Clear();
+                document.Blocks.Add(outer);
+                document.FinalSectionHeadersFooters.Header = header;
+                var view = new DocumentView();
+                view.LoadDocument(document);
+                view.SetProtection(ProtectionMode.FillingForms);
+                var peers = Descendants(view.CreateAutomationPeerForTests()).ToArray();
+                var text = peers.Single(p => p.GetName() == "Applicant, text field").GetProvider<IValueProvider>()!;
+                text.IsReadOnly.Should().BeFalse();
+                text.SetValue("Alice");
+                textParagraph.PlainText.Should().Be("Alice");
+                var check = peers.Single(p => p.GetName() == "Reviewed, check box").GetProvider<IToggleProvider>()!;
+                check.ToggleState.Should().Be(ToggleState.Off);
+                check.Toggle();
+                checkParagraph.Runs[0].ComplexField!.FormField!.IsChecked.Should().BeTrue();
+                view.Undo();
+                view.Undo();
+                textParagraph.PlainText.Should().Be("Bob");
+                checkParagraph.Runs[0].ComplexField!.FormField!.IsChecked.Should().BeFalse();
+            },
+            CancellationToken.None);
+
+    [Fact]
+    public async Task Legacy_dropdown_automation_selects_only_existing_entries_and_undoes() =>
+        await Session.Dispatch(
+            () =>
+            {
+                var field = LegacyFormField.CreateDefault(LegacyFormFieldKind.DropDown, "Colour") with
+                {
+                    DropDownEntries = ["Red", "Blue"],
+                    DropDownResult = 0
+                };
+                var paragraph = new Paragraph();
+                paragraph.Runs.Add(new Run("Red") { ComplexField = new ComplexField("FORMDROPDOWN", FormField: field) });
+                var document = TextDocument.CreateEmpty();
+                document.Blocks.Clear();
+                document.Blocks.Add(paragraph);
+                var view = new DocumentView();
+                view.LoadDocument(document);
+                view.SetProtection(ProtectionMode.FillingForms);
+                var peer = Descendants(view.CreateAutomationPeerForTests()).Single(p => p.GetName() == "Colour, drop-down list");
+                var value = peer.GetProvider<IValueProvider>()!;
+                value.IsReadOnly.Should().BeFalse();
+                var invalid = () => value.SetValue("Green");
+                invalid.Should().Throw<NotSupportedException>();
+                paragraph.PlainText.Should().Be("Red");
+                value.SetValue("Blue");
+                paragraph.PlainText.Should().Be("Blue");
+                paragraph.Runs[0].ComplexField!.FormField!.SelectedIndex.Should().Be(1);
+                view.Undo();
+                paragraph.PlainText.Should().Be("Red");
+                paragraph.Runs[0].ComplexField!.FormField!.SelectedIndex.Should().Be(0);
+            },
+            CancellationToken.None);
+
+    [Fact]
     public async Task Header_table_fields_use_their_flat_story_addresses_for_automation() =>
         await Session.Dispatch(
             () =>
@@ -275,6 +347,33 @@ public sealed class DocumentViewContentControlAccessibilityTests
                 toggle.Should().Throw<NotSupportedException>(
                     "automation must not bypass the lock the editor enforces");
                 LiveField(lockedView).Control!.Checked.Should().BeFalse();
+            },
+            CancellationToken.None);
+
+    [Fact]
+    public async Task Drop_down_automation_selects_only_list_entries_and_undoes() =>
+        await Session.Dispatch(
+            () =>
+            {
+                var view = LoadFieldDocument(Run.DropDownListControl(
+                    [new ContentControlListItem("Red", "R"), new ContentControlListItem("Blue", "B")],
+                    alias: "Colour"));
+                view.SetProtection(ProtectionMode.FillingForms);
+                var value = FindContentControlPeer(view)!.GetProvider<IValueProvider>()!;
+                value.IsReadOnly.Should().BeFalse();
+                var invalid = () => value.SetValue("Green");
+                invalid.Should().Throw<NotSupportedException>();
+                value.SetValue("Blue");
+                LiveField(view).Text.Should().Be("Blue");
+                view.Undo();
+                LiveField(view).Text.Should().NotBe("Blue");
+
+                var locked = Run.DropDownListControl([new ContentControlListItem("Red", "R")], alias: "Locked");
+                locked.Control = locked.Control! with { LockMode = ContentControlLockMode.ContentLocked };
+                var lockedValue = FindContentControlPeer(LoadFieldDocument(locked))!.GetProvider<IValueProvider>()!;
+                lockedValue.IsReadOnly.Should().BeTrue();
+                var set = () => lockedValue.SetValue("Red");
+                set.Should().Throw<NotSupportedException>();
             },
             CancellationToken.None);
 

@@ -2715,6 +2715,8 @@ internal static class PptxChartWriter
             children.Add(new XElement(C + "forward", new XAttribute("val", forward.ToString("G", CultureInfo.InvariantCulture))));
         if (trendline.Backward is { } backward)
             children.Add(new XElement(C + "backward", new XAttribute("val", backward.ToString("G", CultureInfo.InvariantCulture))));
+        if (trendline.Intercept is { } intercept)
+            children.Add(new XElement(C + "intercept", new XAttribute("val", intercept.ToString("G", CultureInfo.InvariantCulture))));
         if (trendline.DisplayEquation)
             children.Add(new XElement(C + "dispEq", new XAttribute("val", "1")));
         if (trendline.DisplayRSquared)

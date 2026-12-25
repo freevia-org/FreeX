@@ -44,6 +44,7 @@ public sealed class ChartErrorBarsTests
             Trendline = new ChartTrendline
             {
                 Type = ChartTrendlineType.MovingAverage,
+                Intercept = 1.25,
                 MovingAveragePeriod = 3,
                 Forward = 1.5,
                 Backward = 0.5,
@@ -75,6 +76,7 @@ public sealed class ChartErrorBarsTests
 
         roundTripped.Should().NotBeNull();
         roundTripped!.Type.Should().Be(ChartTrendlineType.MovingAverage);
+        roundTripped.Intercept.Should().Be(1.25);
         roundTripped.MovingAveragePeriod.Should().Be(3);
         roundTripped.Forward.Should().Be(1.5);
         roundTripped.Backward.Should().Be(0.5);

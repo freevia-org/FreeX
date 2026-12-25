@@ -2,14 +2,22 @@ using FreeX.Core.Model;
 
 namespace FreeX.Core.Calc;
 
-/// <summary>Resolves the logical, unmerged span used by a center-across-selection cell.</summary>
 public static class CenterAcrossSelectionPlanner
 {
-    /// <summary>
-    /// Projects a logical span to a width when every column is available in the current
-    /// rendering band. Return false for a partial band rather than centering in a cropped
-    /// span. The width provider returns zero for hidden columns and null for unavailable ones.
-    /// </summary>
+    /// <summary>Returns the span only for its value-bearing anchor.</summary>
+    public static GridRange? Resolve(Workbook workbook, Sheet sheet, uint row, uint column)
+    {
+        if (row is 0 or > CellAddress.MaxRow || column is 0 or > CellAddress.MaxCol ||
+            sheet.GetValue(row, column) is BlankValue)
+            return null;
+
+        if (FindSpan(workbook, sheet, row, column) is not { } span || span.Start != column)
+            return null;
+
+        return new GridRange(new CellAddress(sheet.Id, row, span.Start), new CellAddress(sheet.Id, row, span.End));
+    }
+
+    /// <summary>Projects a complete span to its displayed width, rejecting incomplete panes.</summary>
     public static bool TryGetWidth(GridRange span, Func<uint, double?> getColumnWidth, out double width)
     {
         ArgumentNullException.ThrowIfNull(getColumnWidth);
@@ -29,35 +37,33 @@ public static class CenterAcrossSelectionPlanner
         return width > 0;
     }
 
-    /// <summary>
-    /// A populated cell owns the consecutive blank cells to its right that carry the same
-    /// alignment. Another value, formula, merge, or different alignment terminates the span.
-    /// Hidden columns remain part of the logical span; their displayed width is resolved by
-    /// the renderer. The search is bounded by the worksheet's last column.
-    /// </summary>
-    public static GridRange? Resolve(Workbook workbook, Sheet sheet, uint row, uint column)
+    /// <summary>Find the value cell and adjacent empty cells sharing center-across alignment.</summary>
+    public static (uint Start, uint End)? FindSpan(Workbook workbook, Sheet sheet, uint row, uint column)
     {
-        if (row is 0 or > CellAddress.MaxRow || column is 0 or > CellAddress.MaxCol)
-            return null;
+        bool Participates(uint col) =>
+            sheet.GetMergeRegion(new CellAddress(sheet.Id, row, col)) is null &&
+            workbook.GetStyle(sheet.GetEffectiveStyleId(row, col)).HorizontalAlignment == HorizontalAlignment.CenterAcrossSelection;
 
-        var cell = sheet.GetCell(row, column);
-        if (cell is null || sheet.GetValue(row, column) is BlankValue ||
-            workbook.GetStyle(sheet.GetEffectiveStyleId(row, column)).HorizontalAlignment != HorizontalAlignment.CenterAcrossSelection ||
-            sheet.GetMergeRegion(new CellAddress(sheet.Id, row, column)) is not null)
-            return null;
-
-        var end = column;
-        while (end < CellAddress.MaxCol)
+        bool HasContent(uint col)
         {
-            var next = end + 1;
-            if (sheet.GetCell(row, next)?.HasFormula == true ||
-                sheet.GetValue(row, next) is not BlankValue ||
-                sheet.GetMergeRegion(new CellAddress(sheet.Id, row, next)) is not null ||
-                workbook.GetStyle(sheet.GetEffectiveStyleId(row, next)).HorizontalAlignment != HorizontalAlignment.CenterAcrossSelection)
-                break;
-            end = next;
+            var cell = sheet.GetCell(new CellAddress(sheet.Id, row, col));
+            return cell is not null && (cell.HasFormula ||
+                cell.Value is not BlankValue && cell.Value is not TextValue { Value.Length: 0 }) ||
+                cell is null && sheet.HasSpillValues && sheet.GetValue(row, col) is not BlankValue;
         }
 
-        return new GridRange(new CellAddress(sheet.Id, row, column), new CellAddress(sheet.Id, row, end));
+        if (!Participates(column))
+            return null;
+        var start = column;
+        while (!HasContent(start))
+        {
+            if (start == 1 || !Participates(start - 1))
+                return null;
+            start--;
+        }
+        var end = start;
+        while (end < CellAddress.MaxCol && Participates(end + 1) && !HasContent(end + 1))
+            end++;
+        return (start, end);
     }
 }
