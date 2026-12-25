@@ -10,7 +10,7 @@ public sealed record ChartDateAxisPlan(
     IReadOnlyList<ChartDateAxisTick> MajorTicks,
     IReadOnlyList<ChartDateAxisTick> MinorTicks);
 
-/// <summary>Calendar-aware coordinates for horizontal line and column date axes.</summary>
+/// <summary>Calendar-aware coordinates for horizontal line, area and column date axes.</summary>
 public static class ChartDateAxisPlanner
 {
     private const int MaxTicks = 256;
@@ -19,7 +19,7 @@ public static class ChartDateAxisPlanner
     {
         var axis = chart.CategoryAxis;
         if (!axis.IsDateAxis || chart.Categories.Count == 0 ||
-            chart.ChartType is not (ChartType.Line or ChartType.LineMarkers or ChartType.ColumnClustered
+            chart.ChartType is not (ChartType.Line or ChartType.LineMarkers or ChartType.Area or ChartType.AreaStacked or ChartType.ColumnClustered
                 or ChartType.ColumnStacked or ChartType.ColumnStacked100) ||
             chart.Series.Any(series => series.OverrideChartType.HasValue))
             return null;
