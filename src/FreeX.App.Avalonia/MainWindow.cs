@@ -6293,12 +6293,23 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         // selection, and Enter accepts it. Escape leaves the cell unchanged.
         var movingSelection = false;
         var accepted = false;
+        var targetSession = _session;
+        var targetCell = _session.ActiveCell;
+        void CommitSelection(string selected)
+        {
+            // A popup can outlive a sheet switch, workbook replacement, or a new edit.
+            // Its selection belongs only to the cell for which it was created.
+            if (!ReferenceEquals(_session, targetSession) || _session.ActiveCell != targetCell ||
+                _session.FormulaEditAddress is not null)
+                return;
+            CommitDataValidationDropdownSelection(selected);
+        }
         dropdown.SelectionChanged += (sender, args) =>
         {
-            if (!movingSelection && !accepted)
+            if (!movingSelection && !accepted && dropdown.SelectedItem is string selected)
             {
                 accepted = true;
-                DataValidationDropdown_SelectionChanged(sender, args);
+                CommitSelection(selected);
             }
         };
         // A click on the already previewed item does not raise SelectionChanged.
@@ -6325,7 +6336,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                     return;
                 accepted = true;
                 dropdown.IsDropDownOpen = false;
-                CommitDataValidationDropdownSelection(selected);
+                CommitSelection(selected);
             }, RoutingStrategies.Tunnel, handledEventsToo: true);
         };
         dropdown.AddHandler(InputElement.KeyDownEvent, (_, e) =>
@@ -6356,7 +6367,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             {
                 accepted = true;
                 dropdown.IsDropDownOpen = false;
-                CommitDataValidationDropdownSelection(selected);
+                CommitSelection(selected);
                 e.Handled = true;
             }
         }, RoutingStrategies.Tunnel, handledEventsToo: true);
@@ -31088,14 +31099,6 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         dropdown.Focus();
         dropdown.IsDropDownOpen = true;
         return true;
-    }
-
-    private void DataValidationDropdown_SelectionChanged(object? sender, SelectionChangedEventArgs e)
-    {
-        if (sender is not ComboBox { SelectedItem: string selected })
-            return;
-
-        CommitDataValidationDropdownSelection(selected);
     }
 
     private void CommitDataValidationDropdownSelection(string selected)
