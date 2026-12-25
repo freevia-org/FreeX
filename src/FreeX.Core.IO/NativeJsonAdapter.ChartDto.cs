@@ -63,6 +63,7 @@ public sealed partial class NativeJsonAdapter
         public bool FirstColIsCategories { get; set; } = true;
         public bool SeriesInRows { get; set; }
         public string? Title { get; set; }
+        public string? TitleFormula { get; set; }
         public ChartManualLayoutModel? TitleLayout { get; set; }
         public bool TitleOverlay { get; set; }
         public double? XAxisTitleFontSize { get; set; }

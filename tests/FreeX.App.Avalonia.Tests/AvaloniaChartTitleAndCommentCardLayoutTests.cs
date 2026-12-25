@@ -28,6 +28,33 @@ public sealed class AvaloniaChartTitleAndCommentCardLayoutTests
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(RibbonHeadlessApp).Assembly);
 
     [Fact]
+    public async Task LinkedChartTitle_RendersCurrentWorksheetText()
+    {
+        await Session.Dispatch(() =>
+        {
+            var workbook = new Workbook("Linked title");
+            var sheet = workbook.AddSheet("Data");
+            sheet.SetCell(new CellAddress(sheet.Id, 1, 2), new TextValue("Current title"));
+            var chart = new ChartModel
+            {
+                Type = ChartType.Column, DataRange = GridRange.Parse("A1:A2", sheet.Id),
+                Title = "Cached title", TitleFormula = "Data!$B$1"
+            };
+            var request = new ChartLayoutRequest
+            {
+                Chart = chart, Categories = ["A", "B"],
+                Series = [new ChartSeriesData { SeriesIndex = 0, Values = [10, 20] }],
+                PlotArea = new PlotRect(40, 20, 240, 150), TextMeasurer = new AvaloniaTextMeasurer()
+            };
+            request = LiveChartRangeDataLabelResolver.Apply(workbook, request, sheet.Id);
+            var visual = AvaloniaChartVisualFactory.Render(chart, request, WorkbookTheme.Office, 360, 240);
+            Assert.Contains(visual.Canvas.Children.OfType<TextBlock>(), title => title.Text == "Current title");
+            Assert.Equal("Cached title", chart.Title);
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task NativeReload_RendersSecondaryAxisTitleAndDisplayUnits()
     {
         await Session.Dispatch(() =>

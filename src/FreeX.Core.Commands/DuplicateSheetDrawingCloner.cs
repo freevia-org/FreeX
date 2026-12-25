@@ -858,6 +858,7 @@ internal static class DuplicateSheetDrawingCloner
             ShowPivotChartAxisFieldButtons = chart.ShowPivotChartAxisFieldButtons,
             ShowPivotChartValueFieldButtons = chart.ShowPivotChartValueFieldButtons,
             Title = chart.Title,
+            TitleFormula = chart.TitleFormula,
             TitleLayout = chart.TitleLayout,
             TitleOverlay = chart.TitleOverlay,
             XAxisTitle = chart.XAxisTitle,
