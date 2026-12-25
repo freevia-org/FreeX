@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using System.Globalization;
 using System.Xml;
 using System.Xml.Linq;
 using Free.Shared.Drawing;
@@ -35,7 +36,8 @@ public static class SlideShowWordFadePlanner
         // PlainText joins paragraphs with newlines; keep UTF-16 offsets aligned with host measurers.
         // Combining marks, surrogate pairs and complex scripts retain the whole-shape fallback.
         if (text.Length is 0 or > 512 || text.Any(c => c != '\n' && !IsSimpleWordCharacter(c))) return null;
-        int percent;
+        int percent = 0;
+        uint? intervalMs = null;
         bool backwards;
         bool letters;
         try
@@ -44,9 +46,20 @@ public static class SlideShowWordFadePlanner
             var children = root.Elements().ToArray();
             if (root.Name != P + "iterate" || (string?)root.Attribute("type") is not ("wd" or "lt") ||
                 (string?)root.Attribute("backwards") is not (null or "0" or "false" or "1" or "true") ||
-                children.Length != 1 || children[0].Name != P + "tmPct" || children[0].HasElements ||
-                !int.TryParse((string?)children[0].Attribute("val"), out percent) || percent is <= 0 or > 100000)
+                children.Length != 1 || children[0].HasElements)
                 return null;
+            var value = (string?)children[0].Attribute("val");
+            if (children[0].Name == P + "tmPct")
+            {
+                if (!int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out percent) || percent is <= 0 or > 100000)
+                    return null;
+            }
+            else if (children[0].Name == P + "tmAbs")
+            {
+                if (!uint.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out uint milliseconds)) return null;
+                intervalMs = milliseconds;
+            }
+            else return null;
             backwards = (string?)root.Attribute("backwards") is "1" or "true";
             letters = (string?)root.Attribute("type") == "lt";
         }
@@ -91,7 +104,8 @@ public static class SlideShowWordFadePlanner
         var words = new List<SlideShowWordFadeWord>(matches.Length);
         foreach (Match match in matches)
         {
-            double offset = words.Count * (double)animation.DurationMs * percent / 100000;
+            double offset = intervalMs is uint ms ? words.Count * (double)ms :
+                words.Count * (double)animation.DurationMs * percent / 100000;
             if (offset + animation.DurationMs > int.MaxValue) return null;
             words.Add(new((uint)match.Index, (uint)(match.Index + match.Length - 1),
                 (int)Math.Round(offset, MidpointRounding.AwayFromZero)));

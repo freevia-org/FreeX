@@ -66,7 +66,10 @@ public sealed class WordFadeAvaloniaTests
     [Fact]
     public Task ParagraphTargetWordFadeLeavesOtherParagraphsVisible() => VerifyWordClip(ranged: false, paragraph: true);
 
-    private static async Task VerifyWordClip(bool ranged, bool backwards = false, bool letters = false, bool paragraph = false)
+    [Fact]
+    public Task AbsoluteWordIntervalUsesMillisecondOffsets() => VerifyWordClip(ranged: false, absolute: true);
+
+    private static async Task VerifyWordClip(bool ranged, bool backwards = false, bool letters = false, bool paragraph = false, bool absolute = false)
     {
         var ran = await HeadlessUiThread.Run(() =>
         {
@@ -91,6 +94,8 @@ public sealed class WordFadeAvaloniaTests
                 .Replace("type=\"wd\"", "type=\"wd\" backwards=\"1\"");
             if (letters) slide.Animations[0].PreservedIterationXml = slide.Animations[0].PreservedIterationXml!.Replace("wd", "lt");
             if (paragraph) slide.Animations[0].ParagraphRangeStart = slide.Animations[0].ParagraphRangeEnd = 1;
+            if (absolute) slide.Animations[0].PreservedIterationXml = slide.Animations[0].PreservedIterationXml!
+                .Replace("tmPct val=\"50000\"", "tmAbs val=\"75\"");
             var window = new SlideShowWindow(deck, startIndex: 0);
             try
             {
@@ -108,6 +113,7 @@ public sealed class WordFadeAvaloniaTests
                 var words = SlideShowAnimationStepRendererPlanner.BuildOperations(step, deck, targets.BuildAvailability())
                     .Where(op => op.TargetKind == SlideShowAnimationPlaybackTargetKind.WordFade).ToArray();
                 Assert.Equal(paragraph ? 2 : letters ? 5 : ranged ? 2 : 3, words.Length);
+                if (absolute) Assert.Equal(new[] { 0, 75, 150 }, words.Select(w => w.Playback.DelayMs));
                 byte[] Frame()
                 {
                     canvas.Measure(new Size(960, 540));

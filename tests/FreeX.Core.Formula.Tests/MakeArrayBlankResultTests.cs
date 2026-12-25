@@ -8,13 +8,21 @@ public partial class FunctionLibraryTests
     [Theory]
     [InlineData("=MAKEARRAY(2,2,LAMBDA(r,c,D1))")]
     [InlineData("=MAKEARRAY(2,2,LAMBDA(r,c,D1:D1))")]
-    public void MakeArray_BlankLambdaResultMaterializesAsZero(string formula)
+    public void MakeArray_BlankLambdaResultPreservesBlankProvenance(string formula)
     {
         var result = _eval.Evaluate(formula, MakeSheet()).Should().BeOfType<RangeValue>().Subject;
         result.RowCount.Should().Be(2);
         result.ColCount.Should().Be(2);
         foreach (var cell in result.Flatten())
-            cell.Should().Be(new NumberValue(0));
+            cell.Should().Be(BlankValue.Instance);
+    }
+
+    [Theory]
+    [InlineData("=ISBLANK(INDEX(MAKEARRAY(2,2,LAMBDA(r,c,D1)),2,2))")]
+    [InlineData("=ISBLANK(INDEX(MAKEARRAY(2,2,LAMBDA(r,c,D1:D1)),2,2))")]
+    public void MakeArray_BlankLambdaResultIsBlankThroughIndex(string formula)
+    {
+        _eval.Evaluate(formula, MakeSheet()).Should().Be(new BoolValue(true));
     }
 
     [Fact]

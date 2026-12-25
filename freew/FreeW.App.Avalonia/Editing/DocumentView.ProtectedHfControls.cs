@@ -8,20 +8,6 @@ namespace FreeW.App.Avalonia.Editing;
 
 public sealed partial class DocumentView
 {
-    private bool TryToggleProtectedHfCheckBox(string? text)
-    {
-        if (!IsEditingLocked || text != " " || _hfCaret is not { } caret
-            || !TryGetHfContentControlAt(out var hit, allowTrailingEdge: true)
-            || hit.Source.Control?.Kind != ContentControlKind.CheckBox)
-            return false;
-        var anchor = _hfSelectionAnchor ?? caret;
-        var end = hit.ModelStart + hit.Source.Text.Length;
-        return SameHfStory(anchor.Target, caret.Target) && anchor.Target.ParaIdx == caret.Target.ParaIdx
-            && Math.Min(anchor.Offset, caret.Offset) >= hit.ModelStart
-            && Math.Max(anchor.Offset, caret.Offset) <= end
-            && ApplyHfContentControlInteraction(hit, ContentControlInteractionPlanner.ToggleCheckBox);
-    }
-
     private readonly record struct HfControlTextSpan(
         HfTarget Target, int RunIndex, int RunCount, int Start, int Length,
         ModelContentControl Control, RunFormatting Formatting, int SelectionStart, int SelectionLength);
