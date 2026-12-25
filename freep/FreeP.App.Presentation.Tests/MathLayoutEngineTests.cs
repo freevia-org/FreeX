@@ -1990,6 +1990,42 @@ public sealed class MathLayoutEngineTests
     }
 
     [Fact]
+    public void Phantom_VisibleZeroAscent_AlignsChildBaselineWithReportedBaseline()
+    {
+        var natural = MathLayoutEngine.Layout(Run("x"), "Cambria Math", FontSizePt);
+        var layout = MathLayoutEngine.Layout(
+            new MathNode.Phantom(Run("x"), zeroAscent: true), "Cambria Math", FontSizePt);
+        var phantom = Assert.IsType<MathBox.Container>(layout.Children[0]);
+        var child = phantom.Children.Single();
+
+        phantom.Metrics.Ascent.Should().Be(0);
+        (child.Y + child.Metrics.Ascent).Should().BeApproximately(phantom.Metrics.Ascent, 0.001);
+        phantom.Metrics.Height.Should().BeApproximately(
+            natural.Metrics.Height - natural.Metrics.Ascent, 0.001);
+        MathBoxRenderPlanner.Plan(layout, 0, 0, SrgbColor.Black, "Cambria Math")
+            .OfType<MathDrawOp.DrawGlyph>().Should().ContainSingle(g => g.Text == "x");
+    }
+
+    [Theory]
+    [InlineData(false, true, true)]
+    [InlineData(true, false, false)]
+    [InlineData(true, true, true)]
+    public void Phantom_VisibleDimensionFlags_PreserveChildBaseline(bool zeroAscent, bool zeroDescent, bool zeroWidth)
+    {
+        var layout = MathLayoutEngine.Layout(
+            new MathNode.Phantom(Run("x"), zeroWidth: zeroWidth, zeroAscent: zeroAscent, zeroDescent: zeroDescent),
+            "Cambria Math", FontSizePt);
+        var phantom = Assert.IsType<MathBox.Container>(layout.Children[0]);
+        var child = phantom.Children.Single();
+
+        (child.Y + child.Metrics.Ascent).Should().BeApproximately(phantom.Metrics.Ascent, 0.001);
+        if (zeroWidth)
+            phantom.Metrics.Width.Should().Be(0);
+        if (zeroDescent)
+            phantom.Metrics.Height.Should().BeApproximately(phantom.Metrics.Ascent, 0.001);
+    }
+
+    [Fact]
     public void Phantom_Hidden_ReservesNaturalMetricsButEmitsNoGlyphs()
     {
         var child = new MathNode.Frac(Run("1"), new MathNode.Rad(null, Run("x")));

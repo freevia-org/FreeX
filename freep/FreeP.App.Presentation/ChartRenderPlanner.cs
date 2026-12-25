@@ -2301,7 +2301,7 @@ public static partial class ChartRenderPlanner
 
                 double x = scatter
                     ? series.XValues[pointIndex] ?? double.NaN
-                    : pointIndex;
+                    : pointIndex + 1;
                 if (double.IsFinite(x))
                     samples.Add((x, value.Value));
             }
@@ -2338,8 +2338,8 @@ public static partial class ChartRenderPlanner
                 double xFraction = scatter
                     ? (value.X - scatterXMin) / scatterXRange
                     : chart.ChartType is ChartType.Line or ChartType.LineMarkers
-                        ? value.X / Math.Max(1, categoryCount - 1)
-                        : (value.X + 0.5) / categoryCount;
+                        ? (value.X - 1) / Math.Max(1, categoryCount - 1)
+                        : (value.X - 0.5) / categoryCount;
                 double yFraction = (value.Y - yMin) / yRange;
                 if (!double.IsFinite(xFraction) || !double.IsFinite(yFraction) ||
                     xFraction < 0 || xFraction > 1)
@@ -2485,7 +2485,7 @@ public static partial class ChartRenderPlanner
                     ? Math.Clamp(trendline.PolynomialOrder ?? 2, 2, 6)
                     : 1;
                 degree = Math.Min(degree, fitSamples.Count - 1);
-                if (TryFitPolynomial(fitSamples, degree, out var coefficients))
+                if (TryFitPolynomial(fitSamples, degree, out var coefficients, trendline.Intercept))
                 {
                     evaluator = x => EvaluatePolynomial(coefficients, x);
                     equation = BuildPolynomialEquation(coefficients);
@@ -2577,10 +2577,18 @@ public static partial class ChartRenderPlanner
     private static bool TryFitPolynomial(
         IReadOnlyList<(double X, double Y)> samples,
         int degree,
-        out double[] coefficients)
+        out double[] coefficients,
+        double? intercept = null)
     {
-        int size = degree + 1;
-        coefficients = new double[size];
+        int firstPower = intercept.HasValue ? 1 : 0;
+        int size = degree + 1 - firstPower;
+        coefficients = new double[degree + 1];
+        if (intercept is { } fixedIntercept)
+        {
+            if (!double.IsFinite(fixedIntercept) || size < 1)
+                return false;
+            coefficients[0] = fixedIntercept;
+        }
         if (samples.Count < size)
             return false;
 
@@ -2588,8 +2596,8 @@ public static partial class ChartRenderPlanner
         for (int row = 0; row < size; row++)
         {
             for (int column = 0; column < size; column++)
-                matrix[row, column] = samples.Sum(sample => Math.Pow(sample.X, row + column));
-            matrix[row, size] = samples.Sum(sample => Math.Pow(sample.X, row) * sample.Y);
+                matrix[row, column] = samples.Sum(sample => Math.Pow(sample.X, row + column + 2 * firstPower));
+            matrix[row, size] = samples.Sum(sample => Math.Pow(sample.X, row + firstPower) * (sample.Y - (intercept ?? 0)));
         }
 
         for (int pivot = 0; pivot < size; pivot++)
@@ -2622,7 +2630,7 @@ public static partial class ChartRenderPlanner
         }
 
         for (int index = 0; index < size; index++)
-            coefficients[index] = matrix[index, size];
+            coefficients[index + firstPower] = matrix[index, size];
         return true;
     }
 

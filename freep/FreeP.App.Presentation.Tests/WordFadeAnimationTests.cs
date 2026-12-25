@@ -49,6 +49,39 @@ public sealed class WordFadeAnimationTests
         """;
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void LetterFadeAcrossFormattedRunsPreservesTargetOffsets(bool backwards)
+    {
+        var deck = Deck();
+        var slide = deck.Slides[0];
+        var shape = slide.Shapes.Single(s => s.Id == 7);
+        var runs = shape.TextBody!.Paragraphs[0].Runs;
+        runs[0].Text = "FI";
+        runs[0].Bold = true;
+        runs.Add(new Run { Text = "RST", Italic = true });
+        var animation = new ShapeAnimation { ShapeId = 7, Kind = AnimationKind.Entrance, Preset = AnimationPreset.Fade,
+            DurationMs = 400, CharacterRangeStart = 1, CharacterRangeEnd = 3,
+            PreservedIterationXml = Iterator.Replace("wd", "lt").Replace("type=\"lt\"",
+                backwards ? "type=\"lt\" backwards=\"1\"" : "type=\"lt\"") };
+        slide.Animations.Add(animation);
+        var timing = Assert.IsType<SlideShowWordFadeTiming>(SlideShowWordFadePlanner.Plan(shape, animation));
+        Assert.Equal(backwards ? new[] { 3u, 2u, 1u } : new[] { 1u, 2u, 3u }, timing.Words.Select(w => w.Start));
+        Assert.Equal(new[] { 0, 200, 400 }, timing.Words.Select(w => w.OffsetMs));
+        var targets = new SlideShowAnimationTargetRegistry<object>();
+        var measured = new List<uint>();
+        SlideShowAnimationOverlayMaterializer.Materialize<object, object>(SlideShowAnimationOverlayPlanner.Build(deck, slide),
+            _ => new object(), (_, _) => new object(), _ => { }, targets, new HashSet<uint>(),
+            measureCharacters: (_, start, end) => { measured.Add(start); return [new LayoutRect(start * 10, 0, 10, 20)]; });
+        Assert.Equal(timing.Words.Select(w => w.Start), measured);
+        runs[1].RightToLeft = true;
+        Assert.Null(SlideShowWordFadePlanner.Plan(shape, animation));
+        runs[1].RightToLeft = false;
+        runs[1].BaselineOffset = 10000;
+        Assert.Null(SlideShowWordFadePlanner.Plan(shape, animation));
+    }
+
+    [Theory]
     [InlineData(false, AnimationKind.Entrance)]
     [InlineData(true, AnimationKind.Exit)]
     public void ParagraphLetterFadeKeepsAbsoluteGlyphOffsets(bool backwards, AnimationKind kind)
@@ -93,7 +126,7 @@ public sealed class WordFadeAnimationTests
     }
 
     [Fact]
-    public void WholeShapeLetterFadeSkipsParagraphSeparatorsButRejectsSpacesAndMixedRuns()
+    public void WholeShapeLetterFadeSkipsParagraphSeparatorsAndSupportsFormattedRuns()
     {
         var shape = Deck().Slides[0].Shapes.Single(s => s.Id == 7);
         var body = shape.TextBody!;
@@ -108,7 +141,8 @@ public sealed class WordFadeAnimationTests
         Assert.Null(SlideShowWordFadePlanner.Plan(shape, animation));
         body.Paragraphs[1].Runs[0].Text = "C";
         body.Paragraphs[1].Runs.Add(new Run { Text = "D" });
-        Assert.Null(SlideShowWordFadePlanner.Plan(shape, animation));
+        var formatted = Assert.IsType<SlideShowWordFadeTiming>(SlideShowWordFadePlanner.Plan(shape, animation));
+        Assert.Equal(timing.Words, formatted.Words);
     }
 
     [Theory]

@@ -1526,7 +1526,8 @@ public static class MathLayoutEngine
         if (phantom.Show)
         {
             baseBox.X = 0;
-            baseBox.Y = 0;
+            // Zero ascent changes the reported baseline, not the visible content.
+            baseBox.Y = reportedAscent - baseBox.Metrics.Ascent;
             c.Children.Add(baseBox);
         }
 
