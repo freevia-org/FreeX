@@ -423,13 +423,13 @@ public sealed class OmmlParserTests
     }
 
     [Fact]
-    public void GroupChr_WithNoChrAndNoPos_DefaultsToTopCurlyBrace()
+    public void GroupChr_WithNoChrAndNoPos_DefaultsToBottomCurlyBrace()
     {
         var node = Parse("<m:groupChr><m:e><m:r><m:t>x</m:t></m:r></m:e></m:groupChr>");
 
         var groupChr = Assert.IsType<MathNode.GroupChr>(node);
-        Assert.True(groupChr.IsAbove);
-        Assert.Equal("\u23DE", groupChr.GrpChar);
+        Assert.False(groupChr.IsAbove);
+        Assert.Equal("\u23DF", groupChr.GrpChar);
         Assert.Equal(MathNode.GroupChr.GroupChrVerticalJustification.Top, groupChr.VerticalJustification);
         Assert.Equal("x", Assert.IsType<MathNode.Run>(groupChr.Base).Text);
     }
@@ -446,13 +446,13 @@ public sealed class OmmlParserTests
     }
 
     [Fact]
-    public void GroupChr_WithTopPosAndNoChr_DefaultsToTopCurlyBrace()
+    public void GroupChr_WithTopPosAndNoChr_UsesDefaultCharacter()
     {
         var node = Parse("<m:groupChr><m:groupChrPr><m:pos m:val=\"top\"/></m:groupChrPr><m:e><m:r><m:t>x</m:t></m:r></m:e></m:groupChr>");
 
         var groupChr = Assert.IsType<MathNode.GroupChr>(node);
         Assert.True(groupChr.IsAbove);
-        Assert.Equal("\u23DE", groupChr.GrpChar);
+        Assert.Equal("\u23DF", groupChr.GrpChar);
         Assert.Equal(MathNode.GroupChr.GroupChrVerticalJustification.Top, groupChr.VerticalJustification);
     }
 
