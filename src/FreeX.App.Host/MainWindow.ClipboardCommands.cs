@@ -1069,7 +1069,7 @@ public partial class MainWindow
                                         "Paste Special",
                                         [
                                             sheetPasteCommand,
-                                            new PasteColumnWidthsCommand(sheetId, clip.SourceRange, sheetDestinationRange.Start.Col, sheetDestinationRange.ColCount)
+                                            new PasteColumnWidthsCommand(sheetId, clip.SourceRange, sheetDestinationRange.Start.Col, sheetDestinationRange.ColCount, clip.SourceAreas)
                                         ]);
                                 }
 
@@ -1138,7 +1138,7 @@ public partial class MainWindow
                                 "Paste Special",
                                 [
                                     sheetPasteCommand,
-                                    new PasteColumnWidthsCommand(sheetId, clip.SourceRange, sheetDestinationRange.Start.Col, sheetDestinationRange.ColCount)
+                                    new PasteColumnWidthsCommand(sheetId, clip.SourceRange, sheetDestinationRange.Start.Col, sheetDestinationRange.ColCount, clip.SourceAreas)
                                 ]);
                         }
 
