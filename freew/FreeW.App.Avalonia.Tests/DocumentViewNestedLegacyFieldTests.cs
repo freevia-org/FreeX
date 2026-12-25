@@ -8,6 +8,48 @@ namespace FreeW.App.Avalonia.Tests;
 public sealed class DocumentViewNestedLegacyFieldTests
 {
     [Fact]
+    public async Task Protected_tab_crosses_nested_table_boundaries_in_both_directions()
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            static Paragraph Field(string text) => new()
+            {
+                Runs = { new Run(text) { ComplexField = new ComplexField("FORMTEXT",
+                    FormField: LegacyFormField.CreateDefault(LegacyFormFieldKind.Text)) } }
+            };
+            var before = Field("Before");
+            var middle = Field("Middle");
+            var after = Field("After");
+            var outer = Table.Create(1, 1);
+            var inner = Table.Create(1, 1);
+            inner.Rows[0].Cells[0].Paragraphs.Clear();
+            inner.Rows[0].Cells[0].Paragraphs.Add(middle);
+            outer.Rows[0].Cells[0].NestedTables.Add(inner);
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            document.Blocks.Add(before);
+            document.Blocks.Add(outer);
+            document.Blocks.Add(after);
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.SetProtection(ProtectionMode.FillingForms);
+            view.Measure(new Size(900, 4000));
+            var stop = view.NestedCaretStopsForTest.First(s => s.Text == "Middle" && s.Offset == 2);
+            Assert.True(view.PlaceNestedCaretForTest(stop.Point));
+            view.SimulateKeyForTest(Key.Tab);
+            view.InsertText("Next");
+            Assert.Equal("Next", after.PlainText);
+            view.SimulateKeyForTest(Key.Tab, shift: true);
+            view.InsertText("Inner");
+            Assert.Equal("Inner", middle.PlainText);
+            view.SimulateKeyForTest(Key.Tab, shift: true);
+            view.InsertText("First");
+            Assert.Equal("First", before.PlainText);
+        });
+        Assert.True(ran);
+    }
+
+    [Fact]
     public async Task Protected_nested_fields_can_be_filled_navigated_and_undone()
     {
         var ran = await HeadlessUiThread.Run(() =>
