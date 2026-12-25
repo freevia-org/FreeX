@@ -909,3 +909,5 @@ Print preview also supports Command+A and Control+A on the focused page in the d
 - 2026-12-25: Cell-linked chart titles use current worksheet text in Avalonia, print preview and PDF. XLSX and native saves retain the title reference. Editing the title removes the link, and undo restores it. Focused rendering, PDF, command and XLSX checks passed. No WPF tests ran.
 
 - 2026-12-25: Primary and secondary chart axis titles linked to cells resolve current text in Avalonia and print/PDF. XLSX references survive saves and secondary title size edits. Title edits and undo preserve link state. Focused checks passed. No WPF tests ran.
+
+- 2026-12-26: Avalonia slicer tiles retain keyboard focus after filtering and honor Control, Command and Shift selection gestures. Pane refresh preserves scroll position. Headless keyboard checks cover selection and focus. No WPF tests ran.

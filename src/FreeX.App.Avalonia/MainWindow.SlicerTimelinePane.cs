@@ -3,8 +3,11 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Layout;
+using Avalonia.LogicalTree;
 using Avalonia.Media;
+using Avalonia.Threading;
 using Avalonia.Media.Immutable;
 using Avalonia.VisualTree;
 
@@ -37,6 +40,7 @@ public sealed partial class MainWindow
     private readonly Button _slicerTimelinePaneCloseButton = new();
     private bool _slicerTimelinePaneDismissed;
     private int _slicerTimelinePaneBuildCount;
+    private string? _slicerPanePendingFocusId;
 
     private Control BuildSlicerTimelinePaneChrome()
     {
@@ -82,8 +86,32 @@ public sealed partial class MainWindow
             return;
         }
 
-        _slicerTimelinePaneHost.Child = BuildSlicerTimelinePaneBody(filters);
+        var oldScroll = _slicerTimelinePaneHost.Child as ScrollViewer;
+        var focused = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() as Control;
+        var focusId = _slicerPanePendingFocusId ?? (focused is not null && IsDescendantOf(focused, _slicerTimelinePaneHost)
+            ? AutomationProperties.GetAutomationId(focused) : null);
+        var offset = oldScroll?.Offset;
+        var scroll = (ScrollViewer)BuildSlicerTimelinePaneBody(filters);
+        _slicerTimelinePaneHost.Child = scroll;
         _slicerTimelinePaneHost.IsVisible = true;
+        if (!string.IsNullOrEmpty(focusId))
+        {
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (!ReferenceEquals(_slicerTimelinePaneHost.Child, scroll))
+                    return;
+                var replacement = scroll.GetLogicalDescendants().OfType<Control>().FirstOrDefault(control =>
+                    AutomationProperties.GetAutomationId(control) == focusId && control.IsEffectivelyEnabled);
+                (replacement ?? _slicerTimelinePaneCloseButton).Focus();
+                _slicerPanePendingFocusId = null;
+            }, DispatcherPriority.Loaded);
+        }
+        if (offset is { } previousOffset)
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (ReferenceEquals(_slicerTimelinePaneHost.Child, scroll))
+                    scroll.Offset = previousOffset;
+            }, DispatcherPriority.Loaded);
     }
 
     private Control BuildSlicerTimelinePaneBody(NativeVisualFilters filters)
@@ -167,9 +195,20 @@ public sealed partial class MainWindow
                 if (args.GetCurrentPoint(tileButton).Properties.IsLeftButtonPressed)
                     pendingModifiers = args.KeyModifiers;
             };
+            tileButton.AddHandler(InputElement.KeyDownEvent, (_, args) =>
+            {
+                if (args.Key is not (Key.Space or Key.Enter))
+                    return;
+                pendingModifiers = args.KeyModifiers;
+            }, RoutingStrategies.Tunnel);
             tileButton.Click += (_, _) =>
             {
+                if (tileButton.IsFocused)
+                    _slicerPanePendingFocusId = AutomationProperties.GetAutomationId(tileButton);
+                var previousBuildCount = _slicerTimelinePaneBuildCount;
                 HandleSlicerPaneTileClick(slicer, tile.Caption, pendingModifiers);
+                if (_slicerTimelinePaneBuildCount == previousBuildCount)
+                    _slicerPanePendingFocusId = null;
                 pendingModifiers = KeyModifiers.None;
             };
             body.Children.Add(tileButton);
