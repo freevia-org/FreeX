@@ -9,6 +9,7 @@ using Avalonia.VisualTree;
 using FreeX.App.Presentation.Dialogs;
 using FreeX.App.Services;
 using FreeX.Core.Model;
+using FreeX.Core.Commands;
 
 namespace FreeX.App.Avalonia.Tests;
 
@@ -62,6 +63,49 @@ public sealed class DialogRangePickerContextTests
                 window.AllowCloseWithoutDirtyPromptForParityCapture();
                 window.Close();
             }
+        }, CancellationToken.None);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task ValidationPickerSeedsOnlyEmptyFieldsBeforeCancel(bool secondField, bool existingText)
+    {
+        await Session.Dispatch(async () =>
+        {
+            var window = new MainWindow([]);
+            try
+            {
+                window.Show();
+                var session = window.Session;
+                var sheet = session.ActiveSheet;
+                session.SelectRange(GridRange.Parse("B2:B4", sheet.Id));
+                var flow = window.ShowDataValidationDialogForTestAsync();
+                await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Input);
+                var dialog = window.OwnedWindows.OfType<Window>().Single();
+                T Find<T>(string id) where T : Control => dialog.GetVisualDescendants().OfType<T>()
+                    .Single(control => AutomationProperties.GetAutomationId(control) == id);
+                var type = Find<ComboBox>("DataValidationTypeBox");
+                type.SelectedItem = type.Items.OfType<DataValidationTypeChoice>().Single(item => item.Type == DvType.WholeNumber);
+                var field = Find<TextBox>(secondField ? "DataValidationFormula2Box" : "DataValidationFormula1Box");
+                field.Text = existingText ? "=42" : " ";
+                Find<Button>(secondField ? "DataValidationSourcePicker2Button" : "DataValidationSourcePickerButton")
+                    .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                window.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
+                Assert.Equal(existingText ? "=42" : DataValidationService.FormatListSourceRange(session.SelectedRange, sheet.Name, sheet.Name), field.Text);
+                Find<Button>("DataValidationCancelButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await flow.WaitAsync(TimeSpan.FromSeconds(10));
+            }
+            finally
+            {
+                foreach (var dialog in window.OwnedWindows.ToArray())
+                    if (dialog.IsVisible) dialog.Close();
+                window.AllowCloseWithoutDirtyPromptForParityCapture();
+                window.Close();
+            }
+            return true;
         }, CancellationToken.None);
     }
 
