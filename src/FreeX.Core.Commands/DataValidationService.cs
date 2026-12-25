@@ -333,38 +333,25 @@ public static partial class DataValidationService
     private static string FormatAbsoluteCell(CellAddress address) =>
         $"${CellAddress.NumberToColumnName(address.Col)}${address.Row}";
 
-    // Excel treats a formula result as a "whole number" for WholeNumber data validation
-    // even when ordinary floating-point noise means it isn't bit-exact (e.g. 5 + 0.1 - 0.1
-    // can evaluate to 5.000000000000001). Use a small absolute/relative tolerance instead
-    // of double.Epsilon, which only tolerates a difference of a few ULPs near zero and
-    // rejects any noise that accumulates from real arithmetic.
-    private const double WholeNumberTolerance = 1e-9;
+    // Whole-number validation rejects a stored fractional part, even when it is small.
+    private static bool IsEffectivelyWholeNumber(double value) =>
+        double.IsFinite(value) && value == Math.Truncate(value);
 
-    private static bool IsEffectivelyWholeNumber(double value)
-    {
-        double rounded = Math.Round(value);
-        double diff = Math.Abs(value - rounded);
-        double scale = Math.Max(1.0, Math.Abs(value));
-        return diff <= WholeNumberTolerance * scale;
-    }
-
-    // Same tolerance as IsEffectivelyWholeNumber, generalized to two arbitrary values. A
-    // formula result that has already been accepted as "effectively" a whole/decimal number
-    // by the checks above must not then be bit-exact-compared against its Equal/NotEqual
-    // bound — Between/NotBetween/GreaterThan/etc. are inherently insensitive to the same
-    // ordinary FP noise via >=/<=, so Equal/NotEqual need an equivalent tolerance to match.
+    // Excel compares at roughly 15 significant decimal digits. A fixed relative
+    // tolerance of 1e-9 accepts materially different values at large magnitudes,
+    // while an absolute floor makes a nonzero value compare equal to zero.
     private static bool IsEffectivelyEqual(double a, double b)
     {
-        double diff = Math.Abs(a - b);
-        double scale = Math.Max(1.0, Math.Max(Math.Abs(a), Math.Abs(b)));
-        return diff <= WholeNumberTolerance * scale;
+        if (a == b)
+            return true;
+        if (!double.IsFinite(a) || !double.IsFinite(b))
+            return false;
+        var scale = Math.Max(Math.Abs(a), Math.Abs(b));
+        var halfLastDecimalPlace = 5 * Math.Pow(10, Math.Floor(Math.Log10(scale)) - 15);
+        return Math.Abs(a - b) <= halfLastDecimalPlace;
     }
 
-    // Three-way compare that treats values within IsEffectivelyEqual's tolerance as equal.
-    // Between/NotBetween/GreaterThan/LessThan/GreaterOrEqual/LessOrEqual bound checks must use
-    // this instead of raw double comparisons, otherwise a value already accepted as
-    // "effectively" a whole/decimal number (e.g. 10.000000000000002 ~ 10) can still be rejected
-    // at the bound itself (10.000000000000002 <= 10 is false with a raw comparison).
+    // Apply the same comparison to all validation operators.
     private static int CompareTolerant(double a, double b) =>
         IsEffectivelyEqual(a, b) ? 0 : a.CompareTo(b);
 
