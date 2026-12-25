@@ -21,6 +21,57 @@ public sealed class Wave103_SlicerTimelinePaneProductionHostTests
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(RibbonHeadlessApp).Assembly);
 
     [Fact]
+    public async Task Pane_TimelineDraftSurvivesRefreshAndClearsAfterApplyOrClear()
+    {
+        await Session.Dispatch(() =>
+        {
+            var window = new MainWindow([]);
+            try
+            {
+                window.Show();
+                SeedFixture(window.Session.Workbook, window.Session.ActiveSheet);
+                window.RefreshSlicerTimelinePaneForTest();
+                var host = window.SlicerTimelinePaneHostForTest;
+                TextBox Start() => FindLogical<TextBox>(host, "TimelinePaneStart_Order Date Timeline");
+                TextBox End() => FindLogical<TextBox>(host, "TimelinePaneEnd_Order Date Timeline");
+                Button Action(string action) => FindLogical<Button>(host, $"TimelinePane{action}_Order Date Timeline");
+
+                Start().Text = "2026-01-05";
+                End().Text = "2026-01-20";
+                Dispatcher.UIThread.RunJobs(DispatcherPriority.Input);
+                window.RefreshSlicerTimelinePaneForTest();
+                var originalSheet = window.Session.ActiveSheet;
+                var otherSheet = window.Session.Workbook.AddSheet("Other");
+                window.Session.SelectSheet(otherSheet.Id).Should().BeTrue();
+                window.RefreshSlicerTimelinePaneForTest();
+                window.Session.SelectSheet(originalSheet.Id).Should().BeTrue();
+                window.RefreshSlicerTimelinePaneForTest();
+                Start().Text.Should().Be("2026-01-05");
+                End().Text.Should().Be("2026-01-20");
+                var timeline = window.Session.Workbook.Timelines.Single();
+                timeline.SelectedStartDate.Should().BeNull();
+                Action("Apply").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                timeline.SelectedStartDate.Should().Be("2026-01-05");
+                timeline.SelectedEndDate.Should().Be("2026-01-20");
+
+                Start().Text = "2026-01-10";
+                Dispatcher.UIThread.RunJobs(DispatcherPriority.Input);
+                Action("Clear").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                window.RefreshSlicerTimelinePaneForTest();
+                timeline.SelectedStartDate.Should().BeNull();
+                Start().Text.Should().Be("2026-01-01");
+                End().Text.Should().Be("2026-02-02");
+            }
+            finally
+            {
+                window.AllowCloseWithoutDirtyPromptForParityCapture();
+                if (window.IsVisible)
+                    window.Close();
+            }
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task Pane_UsesRealControlsForSlicerAndTimelineMutations_UndoRefreshCloseAndKeyboardTraversal()
     {
         await Session.Dispatch(async () =>

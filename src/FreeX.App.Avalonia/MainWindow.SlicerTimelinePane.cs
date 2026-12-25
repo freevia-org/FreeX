@@ -37,6 +37,7 @@ public sealed partial class MainWindow
     private readonly Button _slicerTimelinePaneCloseButton = new();
     private bool _slicerTimelinePaneDismissed;
     private int _slicerTimelinePaneBuildCount;
+    private readonly Dictionary<TimelineModel, (string Start, string End)> _timelinePaneDrafts = new();
 
     private Control BuildSlicerTimelinePaneChrome()
     {
@@ -67,6 +68,8 @@ public sealed partial class MainWindow
 
     private void RefreshSlicerTimelinePane()
     {
+        foreach (var timeline in _timelinePaneDrafts.Keys.Where(t => !_session.Workbook.Timelines.Contains(t)).ToArray())
+            _timelinePaneDrafts.Remove(timeline);
         var filters = SlicerTimelinePanePlanner.GetNativeVisualFilters(_session.Workbook, _session.ActiveSheet);
         if (filters.Slicers.Count == 0 && filters.Timelines.Count == 0)
         {
@@ -207,6 +210,11 @@ public sealed partial class MainWindow
     private Control BuildTimelinePaneCard(TimelineModel timeline, SlicerTimelineSourceSession sourceSession)
     {
         var paneItem = sourceSession.BuildTimelinePaneItem(timeline);
+        if (_timelinePaneDrafts.TryGetValue(timeline, out var draft))
+        {
+            paneItem.SelectedStartDate = draft.Start;
+            paneItem.SelectedEndDate = draft.End;
+        }
         var body = new StackPanel { Spacing = 4 };
         body.Children.Add(new TextBlock { Text = paneItem.Name, FontWeight = FontWeight.SemiBold });
         body.Children.Add(new TextBlock
@@ -221,8 +229,25 @@ public sealed partial class MainWindow
         var endBox = new TextBox { Text = paneItem.SelectedEndDate, Margin = new Thickness(3, 0, 0, 0) };
         AutomationProperties.SetAutomationId(startBox, $"TimelinePaneStart_{timeline.Name}");
         AutomationProperties.SetAutomationId(endBox, $"TimelinePaneEnd_{timeline.Name}");
-        startBox.TextChanged += (_, _) => paneItem.SelectedStartDate = startBox.Text ?? string.Empty;
-        endBox.TextChanged += (_, _) => paneItem.SelectedEndDate = endBox.Text ?? string.Empty;
+        startBox.TextChanged += (_, _) =>
+        {
+            paneItem.SelectedStartDate = startBox.Text ?? string.Empty;
+            SaveDraft();
+        };
+        endBox.TextChanged += (_, _) =>
+        {
+            paneItem.SelectedEndDate = endBox.Text ?? string.Empty;
+            SaveDraft();
+        };
+        void SaveDraft()
+        {
+            var originalStart = timeline.SelectedStartDate ?? timeline.StartDate ?? string.Empty;
+            var originalEnd = timeline.SelectedEndDate ?? timeline.EndDate ?? string.Empty;
+            if (paneItem.SelectedStartDate == originalStart && paneItem.SelectedEndDate == originalEnd)
+                _timelinePaneDrafts.Remove(timeline);
+            else
+                _timelinePaneDrafts[timeline] = (paneItem.SelectedStartDate, paneItem.SelectedEndDate);
+        }
         var dates = new AvaloniaGrid
         {
             ColumnDefinitions =
@@ -265,13 +290,13 @@ public sealed partial class MainWindow
                     paneItem.SelectedStartDate,
                     paneItem.SelectedEndDate) is { } plan)
             {
-                CommitFilterPlan(plan, $"Timeline: {paneItem.Name}");
+                ApplyTimelinePanePlan(timeline, plan);
             }
         };
         clearButton.Click += (_, _) =>
         {
             if (PivotApplication.PlanClearTimeline(paneItem.Name) is { } plan)
-                CommitFilterPlan(plan, $"Timeline: {paneItem.Name}");
+                ApplyTimelinePanePlan(timeline, plan);
         };
         var actions = new AvaloniaGrid
         {
@@ -297,6 +322,16 @@ public sealed partial class MainWindow
             BorderThickness = new Thickness(1),
             Child = body,
         };
+    }
+
+    private void ApplyTimelinePanePlan(TimelineModel timeline, PivotApplicationPlan plan)
+    {
+        if (!TryCommitPendingFormulaEdit())
+            return;
+
+        var hadDraft = _timelinePaneDrafts.Remove(timeline, out var draft);
+        if (!ApplyPivotApplicationPlan(plan, $"Timeline: {timeline.Name}") && hadDraft)
+            _timelinePaneDrafts[timeline] = draft;
     }
 
     private void HandleSlicerPaneTileClick(SlicerModel slicer, string caption, KeyModifiers modifiers)
