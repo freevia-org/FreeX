@@ -4819,6 +4819,31 @@ public sealed class ChartRenderPlannerTests
         plan.Bubbles.Select(b => b.PointIndex).Should().Equal(0, 2);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void BuildRadarPrimitivePlan_UsesAuthoredValueScale(bool reversed)
+    {
+        var chart = new ChartShape { ChartType = ChartType.Radar };
+        chart.Categories.AddRange(["A", "B", "C"]);
+        chart.Series.Add(new ChartSeries { Values = { 10, 20, 35 } });
+        chart.ValueAxis.Min = 10;
+        chart.ValueAxis.Max = 35;
+        chart.ValueAxis.MajorUnit = 10;
+        chart.ValueAxis.ReverseOrder = reversed;
+
+        var plan = ChartRenderPlanner.BuildRadarPrimitivePlan(chart, new ChartPlanRect(0, 0, 400, 300));
+        plan.Rings.Should().HaveCount(3);
+        plan.ValueLabels.Select(label => label.Text).Should().Equal(
+            reversed ? new[] { "35", "30", "20", "10" } : new[] { "10", "20", "30", "35" });
+        var points = plan.Series[0].Points;
+        double Distance(ChartPlanPoint point) => Math.Sqrt(
+            Math.Pow(point.X - plan.Center.X, 2) + Math.Pow(point.Y - plan.Center.Y, 2));
+        Distance(points[0]!.Value).Should().BeApproximately(reversed ? plan.Radius : 0, 0.001);
+        Distance(points[1]!.Value).Should().BeApproximately(plan.Radius * (reversed ? 0.6 : 0.4), 0.001);
+        Distance(points[2]!.Value).Should().BeApproximately(reversed ? 0 : plan.Radius, 0.001);
+    }
+
     [Fact]
     public void BuildRadarPrimitivePlan_PlansRingsSpokesLabelsAndSeries()
     {
