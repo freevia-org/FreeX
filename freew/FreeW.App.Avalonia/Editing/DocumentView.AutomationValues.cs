@@ -23,6 +23,9 @@ public sealed partial class DocumentView
                 && (legacy.Kind == LegacyFormFieldKind.Text
                     || legacy.Kind == LegacyFormFieldKind.DropDown && legacy.DropDownEntries.Count > 0)
                 && LegacyFormFieldInteractionPlanner.CanFill(legacy, RestrictEditingPolicy);
+        if (paragraph.Runs[node.RunIndex].Control is { Kind: ContentControlKind.DropDownList } list)
+            return list.Items.Count > 0 && ContentControlInteractionPlanner.CanEditExistingContentControl(
+                paragraph.Runs[node.RunIndex], RestrictEditingPolicy);
         return ContentControlInteractionPlanner.CanEditContentControlText(
             paragraph.Runs[node.RunIndex], RestrictEditingPolicy);
     }
@@ -65,7 +68,22 @@ public sealed partial class DocumentView
         var oldText = string.Concat(paragraph.Runs.Skip(node.RunIndex).Take(span.RunCount).Select(r => r.Text));
         if (oldText == value)
             return true;
-        var updated = ContentControlInteractionPlanner.WithText(source, value)!;
+        Run? updated;
+        if (source.Control is { Kind: ContentControlKind.DropDownList } list)
+        {
+            var index = -1;
+            for (var i = 0; i < list.Items.Count; i++)
+                if (list.Items[i].DisplayText == value)
+                {
+                    index = i;
+                    break;
+                }
+            updated = ContentControlInteractionPlanner.SelectItem(source, index);
+        }
+        else
+            updated = ContentControlInteractionPlanner.WithText(source, value);
+        if (updated is null)
+            return false;
         if (updated.Control?.WordMetadata is { ShowingPlaceholder: true } metadata)
             updated.Control = updated.Control with { WordMetadata = metadata with { ShowingPlaceholder = false } };
 
