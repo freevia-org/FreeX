@@ -73,7 +73,7 @@ internal sealed class WordArtWarpControl(
         var naturalWidth = glyphs.Sum(glyph => glyph.Advance);
         if (naturalWidth <= 0) return;
         var circular = WordArtWarpPlanner.IsCircular(preset)
-            ? new WordArtCircularPath(preset, Bounds.Width, Bounds.Height, full.Height, adjustments) : null;
+            ? new WordArtCircularPath(preset, Bounds.Width, Bounds.Height, full.Height, adjustments, lineCount) : null;
         var scaleX = (circular?.Length ?? Bounds.Width) / naturalWidth;
         var button = WordArtWarpPlanner.IsButton(preset)
             ? new WordArtButtonPaths(preset, Bounds.Width, Bounds.Height, adjustments) : null;
@@ -105,7 +105,7 @@ internal sealed class WordArtWarpControl(
             else if (circular is not null)
             {
                 var point = circular.Baseline((previousWidth + advance / 2) / naturalWidth,
-                    full.Baseline / Math.Max(1, full.Height));
+                    full.Baseline / Math.Max(1, full.Height), lineIndex);
                 x = point.X;
                 y = point.Y;
                 angle = point.Angle;

@@ -1674,8 +1674,7 @@ public static partial class WorkbookPdfContentBuilder
             }
 
             if (shape.WordArt is not null && WordArtWarpPlanner.Supports(shape.WordArtWarpPreset) &&
-                availableWidth > 0 && availableHeight > 0 && (WordArtWarpPlanner.IsEnvelope(shape.WordArtWarpPreset) ||
-                    (!shape.Text.Contains('\n') && !shape.Text.Contains('\r'))))
+                availableWidth > 0 && availableHeight > 0)
             {
                 var amplitude = WordArtWarpPlanner.Amplitude(availableWidth, availableHeight);
                 var envelope = WordArtWarpPlanner.IsEnvelope(shape.WordArtWarpPreset);
@@ -1707,7 +1706,7 @@ public static partial class WorkbookPdfContentBuilder
                     {
                         var circular = WordArtWarpPlanner.IsCircular(shape.WordArtWarpPreset)
                             ? new WordArtCircularPath(shape.WordArtWarpPreset!, availableWidth, availableHeight, measuredHeight,
-                                shape.WordArtWarpAdjustValues) : null;
+                                shape.WordArtWarpAdjustValues, warpLines.Length) : null;
                         var horizontalScale = (circular?.Length ?? availableWidth) / naturalWidth;
                         var button = WordArtWarpPlanner.IsButton(shape.WordArtWarpPreset)
                             ? new WordArtButtonPaths(shape.WordArtWarpPreset!, availableWidth, availableHeight, shape.WordArtWarpAdjustValues) : null;
@@ -1744,7 +1743,7 @@ public static partial class WorkbookPdfContentBuilder
                             else if (circular is not null)
                             {
                                 var point = circular.Baseline((cursor / horizontalScale + width / 2) / naturalWidth,
-                                    Math.Clamp(0.5 + size * 0.3 / measuredHeight, 0, 1));
+                                    Math.Clamp(0.5 + size * 0.3 / measuredHeight, 0, 1), lineIndex);
                                 glyphX = point.X - width * horizontalScale / 2;
                                 glyphBaseline = shape.Bounds.Top + topInset + point.Y;
                                 glyphSize = size * point.Height / measuredHeight;
