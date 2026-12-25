@@ -475,6 +475,8 @@ public sealed partial class MainWindow : Window
         _editor.CaretMoved += () => { if (_thesaurusPane.IsVisible) _thesaurusPane.Refresh(); };
         _editor.ViewModeChanged += () => UpdateStatus(_editor);
         _editor.ViewModeChanged += UpdateViewModeButtons;
+        _editor.LegacyFormFieldOptionsRequested += field => RunUiTask(() =>
+            OpenLegacyFormFieldOptionsAsync(field, value => LegacyFormFieldOptionsDialog.ShowAsync(this, value)));
         _editor.HyperlinkActivated += OpenExternalUri;
         _editor.ContextMenuCommandRequested += OnEditorContextMenuCommandRequested;
         _editor.CitationEditRequested += OnCitationEditRequested;
@@ -1100,6 +1102,15 @@ public sealed partial class MainWindow : Window
             return;
         }
 
+        await OpenLegacyFormFieldOptionsAsync(target.Field, showDialogAsync);
+    }
+
+    private async Task OpenLegacyFormFieldOptionsAsync(
+        ComplexField field, Func<LegacyFormField, Task<LegacyFormField?>> showDialogAsync)
+    {
+        if (field.FormField is not { } formField)
+            return;
+
         if (_editor.GetRestrictEditingDecision(RestrictEditingOperationKind.BodyTextEdit).IsBlocked)
         {
             _status.Text = LegacyFormFieldOptionsModel.Text("EditBlocked");
@@ -1107,8 +1118,8 @@ public sealed partial class MainWindow : Window
             return;
         }
 
-        var updated = await showDialogAsync(target.FormField);
-        if (updated is not null && !_editor.ApplyLegacyFormFieldOptions(target.Field, updated))
+        var updated = await showDialogAsync(formField);
+        if (updated is not null && !_editor.ApplyLegacyFormFieldOptions(field, updated))
             _status.Text = LegacyFormFieldOptionsModel.Text("ChangeFailed");
         _editor.Focus();
     }
