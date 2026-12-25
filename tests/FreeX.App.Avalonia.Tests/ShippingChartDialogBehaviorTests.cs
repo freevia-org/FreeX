@@ -317,6 +317,35 @@ public sealed class ShippingChartDialogBehaviorTests
     }, ChartType.Line);
 
     [Fact]
+    public Task ChartFormatPane_RefreshPreservesFocusedDraftWithoutCommitting() => Run(async f =>
+    {
+        var type = typeof(ShippingMainWindow);
+        var element = new ChartElementRef(ChartElementKind.ChartTitle);
+        type.GetField("_selectedChartElement", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(f.Window, element);
+        type.GetField("_selectedChartElementChartId", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(f.Window, f.Chart.Id);
+        type.GetMethod("ShowChartFormatPane", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(f.Window, [f.Chart, element]);
+        await DrainAsync();
+        var body = (StackPanel)type.GetField("_chartFormatPaneBody", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(f.Window)!;
+        var editor = body.GetVisualDescendants().OfType<TextBox>().Last();
+        editor.Focus().Should().BeTrue();
+        editor.Text = "24";
+        editor.SelectionStart = 0;
+        editor.SelectionEnd = 2;
+        var before = f.Capture();
+        type.GetMethod("RefreshChartFormatPane", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(f.Window, null);
+        await DrainAsync();
+        var restored = body.GetVisualDescendants().OfType<TextBox>().Last();
+        restored.Text.Should().Be("24");
+        restored.IsFocused.Should().BeTrue();
+        restored.SelectionStart.Should().Be(0);
+        restored.SelectionEnd.Should().Be(2);
+        f.AssertUnchanged(before);
+        body.GetVisualDescendants().OfType<TextBox>().First().Focus().Should().BeTrue();
+        await DrainAsync();
+        await f.AssertHistoryAndRoundTripAsync(before, 1, chart => chart.ChartTitleFontSize.Should().Be(24));
+    }, ChartType.Line);
+
+    [Fact]
     public Task SeriesLabelPane_ChangesOnlySelectedSeries() => Run(async f =>
     {
         f.Chart.ShowDataLabels = true;
