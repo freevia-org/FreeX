@@ -174,6 +174,7 @@ public sealed partial class DocumentView : Control
     private int[] _bodySectionPageCounts = [];
     private int _bodyFieldPageCount = 1;
     private int _endnotePageCountAdjustment;
+    private Dictionary<Run, string> _notePageFieldValues = new(ReferenceEqualityComparer.Instance);
     private Dictionary<Run, string> _bodyPageFieldValues = new(ReferenceEqualityComparer.Instance);
     private int _bodyPageCount;
     // FO4: inline (non-floating) drawing objects rendered in the text flow.
@@ -7853,6 +7854,8 @@ public sealed partial class DocumentView : Control
 
     private void Relayout(double width, int endnoteExtraPages = 0, int pageCountPass = 0)
     {
+        if (pageCountPass == 0)
+            _notePageFieldValues.Clear();
         _endnotePageCountAdjustment = endnoteExtraPages;
         _lineEdgeCaret = null;
         _bidiRevisionColors = null;
@@ -8159,7 +8162,9 @@ public sealed partial class DocumentView : Control
             // Endnotes can create additional physical pages after body/footnote pagination.
             // Feed that count back through layout because NUMPAGES itself can change wrapping.
             var extraPages = _pageCount - pagesBeforeEndnotes;
-            if (pageCountPass < 8 && extraPages != endnoteExtraPages && HasVisibleBodyNumPagesFields())
+            var notePageFieldsChanged = UpdateNotePageFieldValues();
+            if (pageCountPass < 8 && (notePageFieldsChanged
+                || (extraPages != endnoteExtraPages && HasVisibleBodyNumPagesFields())))
             {
                 Relayout(width, extraPages, pageCountPass + 1);
                 return;
@@ -10558,6 +10563,8 @@ public sealed partial class DocumentView : Control
 
     private string ResolveNoteRunDisplayText(Run run)
     {
+        if (IsLivePageField(run))
+            return _notePageFieldValues.GetValueOrDefault(run, DocumentFieldDisplayPlanner.ResolveFirstPageNumberText(_doc));
         if (run.ComplexField is { } field)
         {
             var kind = ComplexFieldDisplayPlanner.ResolveLiveKind(field.Keyword);
@@ -10570,6 +10577,35 @@ public sealed partial class DocumentView : Control
             || run.FieldKind != RunFieldKind.PageNumber))
             return ResolveSimpleFieldDisplayText(run);
         return DocumentNoteRegionPlanner.ResolveRunDisplayText(run);
+    }
+
+    private bool UpdateNotePageFieldValues()
+    {
+        var fields = _noteItems.Where(item => item.SourceRun is { } run && IsLivePageField(run)).ToArray();
+        if (fields.Length == 0)
+        {
+            var hadValues = _notePageFieldValues.Count != 0;
+            _notePageFieldValues.Clear();
+            return hadValues;
+        }
+
+        var assignments = ComputeBlockPageAssignments(Math.Max(1, _pageCount));
+        var sections = HeaderFooterPagePlanner.MapPagesToSections(_doc, assignments, Math.Max(1, _pageCount));
+        var labels = PageNumberFormatDialogPlanner.BuildDisplayPlans(sections, _doc, assignments);
+        var values = new Dictionary<Run, string>(ReferenceEqualityComparer.Instance);
+        foreach (var item in fields)
+        {
+            var run = item.SourceRun!;
+            var page = Math.Clamp(RenderedPageIndexForPoint(item.X, item.Y), 0, labels.Count - 1);
+            var label = labels[page];
+            values.TryAdd(run, run.ComplexField is { } field && HasNumericPagePicture(field.Instruction)
+                ? ComplexFieldEngine.FormatIntegerFieldValue(label.LogicalPageNumber, field.Instruction)
+                : label.Text);
+        }
+        var changed = values.Count != _notePageFieldValues.Count
+            || values.Any(pair => !_notePageFieldValues.TryGetValue(pair.Key, out var old) || old != pair.Value);
+        _notePageFieldValues = values;
+        return changed;
     }
 
     private static IEnumerable<(string Text, RunFormatting Format, Equation? Equation, Run? Source)> SliceNoteSpans(
