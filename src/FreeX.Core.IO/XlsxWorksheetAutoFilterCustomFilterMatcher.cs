@@ -68,9 +68,7 @@ internal static class XlsxWorksheetAutoFilterCustomFilterMatcher
                 var numeric = value switch
                 {
                     NumberValue number => number.Value,
-                    DateTimeValue date when date.TryToDateTime(out var dateValue) => DateTimeValue
-                        .FromDateTime(DateOnly.FromDateTime(dateValue).ToDateTime(TimeOnly.MinValue))
-                        .Value,
+                    DateTimeValue date when date.TryToDateTime(out _) => date.Value,
                     _ => (double?)null
                 };
                 if (numeric is { } numericValue)
