@@ -1,3 +1,5 @@
+using System.Xml;
+using System.Xml.Linq;
 using FreeX.Core.Model;
 using FreeX.Core.Formula;
 
@@ -308,7 +310,7 @@ internal static class XlsxStructuredTableModelMapper
         var filters = new List<StructuredTableFilterState>();
         var unsupportedColumnsSeen = new HashSet<uint>();
         var hasUnattributableUnsupportedColumn = false;
-        var pendingAverages = new List<(uint Column, bool Above)>();
+        var pendingRanked = new List<(uint Column, bool Above, WorksheetAutoFilterTop10Model? Top10)>();
 
         foreach (var filterColumn in table.FilterColumns)
         {
@@ -323,6 +325,15 @@ internal static class XlsxStructuredTableModelMapper
             }
 
             var column = table.Range.Start.Col + (uint)tableColumnIndex;
+            if (filterColumn.CustomFilters.Count == 0 && filterColumn.CustomFiltersAndRaw is null &&
+                filterColumn.NativeCustomFiltersAttributes?.Count is not > 0 &&
+                filterColumn.DynamicFilter is null && filterColumn.ColorFilter is null && filterColumn.IconFilter is null &&
+                TryReadTop10(filterColumn.NativeFilterXmls, out var top10))
+            {
+                pendingRanked.Add((column, false, top10));
+                continue;
+            }
+
             if (filterColumn.DynamicFilter is { } averageFilter &&
                 TryGetAverageDirection(averageFilter.Type, out var above) &&
                 filterColumn.CustomFilters.Count == 0 && filterColumn.CustomFiltersAndRaw is null &&
@@ -330,7 +341,7 @@ internal static class XlsxStructuredTableModelMapper
                 filterColumn.ColorFilter is null && filterColumn.IconFilter is null &&
                 filterColumn.NativeFilterXmls.Count == 0)
             {
-                pendingAverages.Add((column, above));
+                pendingRanked.Add((column, above, null));
                 continue;
             }
             if (filterColumn.DateGroups.Count > 0 &&
@@ -383,7 +394,7 @@ internal static class XlsxStructuredTableModelMapper
 
         // Average filters are evaluated after ordinary criteria, against the rows that
         // remain visible under those criteria, matching the worksheet filter path.
-        foreach (var (column, above) in pendingAverages)
+        foreach (var (column, above, top10) in pendingRanked)
         {
             var kept = new HashSet<uint>();
             var numericRows = new List<(uint Row, double Value)>();
@@ -403,7 +414,24 @@ internal static class XlsxStructuredTableModelMapper
                 if (number is { } value && double.IsFinite(value))
                     numericRows.Add((row, value));
             }
-            if (numericRows.Count > 0)
+            if (numericRows.Count > 0 && top10 is { } ranked)
+            {
+                var count = ranked.Percent
+                    ? Math.Max(1, (int)Math.Floor(numericRows.Count * Math.Min(ranked.Value!.Value, 100) / 100))
+                    : (int)Math.Min(Math.Floor(ranked.Value!.Value), int.MaxValue);
+                if (count > 0)
+                {
+                    var boundary = ranked.FilterValue ?? numericRows
+                        .OrderBy(item => ranked.Top ? -item.Value : item.Value)
+                        .ElementAt(Math.Min(count, numericRows.Count) - 1).Value;
+                    foreach (var item in numericRows)
+                    {
+                        if (ranked.Top ? item.Value >= boundary : item.Value <= boundary)
+                            kept.Add(item.Row);
+                    }
+                }
+            }
+            else if (numericRows.Count > 0)
             {
                 var average = numericRows.Average(item => item.Value);
                 foreach (var item in numericRows)
@@ -419,6 +447,28 @@ internal static class XlsxStructuredTableModelMapper
             ? unsupportedColumnsSeen.Single()
             : null;
         return filters;
+    }
+
+    private static bool TryReadTop10(IReadOnlyList<string> xmls, out WorksheetAutoFilterTop10Model? top10)
+    {
+        top10 = null;
+        if (xmls.Count != 1)
+            return false;
+        try
+        {
+            var element = XElement.Parse(xmls[0]);
+            if (element.Name != XName.Get("top10", "http://schemas.openxmlformats.org/spreadsheetml/2006/main") ||
+                element.HasElements || element.Attributes().Any(attribute => !attribute.IsNamespaceDeclaration &&
+                    attribute.Name != "top" && attribute.Name != "percent" &&
+                    attribute.Name != "val" && attribute.Name != "filterVal") ||
+                element.Attribute("top")?.Value is not (null or "0" or "1" or "true" or "false") ||
+                element.Attribute("percent")?.Value is not (null or "0" or "1" or "true" or "false"))
+                return false;
+            top10 = XlsxWorksheetAutoFilterXmlMapper.ReadTop10(element);
+            return top10?.Value is > 0 &&
+                (element.Attribute("filterVal") is null || top10.FilterValue is not null);
+        }
+        catch (XmlException) { return false; }
     }
 
     private static bool TryGetAverageDirection(string? type, out bool above)
