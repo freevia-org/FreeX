@@ -185,16 +185,7 @@ public sealed class SetChartSeriesOptionsCommand : IPresentationCommand
                 },
         };
 
-    private static ChartErrorBars? CloneErrorBars(ChartErrorBars? source) => source is null
-        ? null
-        : new ChartErrorBars
-        {
-            Direction = source.Direction,
-            BarType = source.BarType,
-            ValueType = source.ValueType,
-            Value = source.Value,
-            NoEndCap = source.NoEndCap,
-        };
+    private static ChartErrorBars? CloneErrorBars(ChartErrorBars? source) => source?.Clone();
 
     private static ChartTrendline? CloneTrendline(ChartTrendline? source) => source is null
         ? null

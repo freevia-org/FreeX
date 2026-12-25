@@ -107,7 +107,7 @@ public enum ChartErrorDirection { X, Y }
 public enum ChartErrorBarType { Both, Minus, Plus }
 
 /// <summary>How the authored error magnitude is interpreted.</summary>
-public enum ChartErrorValueType { Fixed, Percentage, StandardDeviation, StandardError }
+public enum ChartErrorValueType { Fixed, Percentage, StandardDeviation, StandardError, Custom }
 
 /// <summary>Trendline regression family authored under a chart series.</summary>
 public enum ChartTrendlineType { Linear, Exponential, Logarithmic, Polynomial, Power, MovingAverage }
@@ -132,6 +132,17 @@ public sealed class ChartErrorBars
     public ChartErrorValueType ValueType { get; set; } = ChartErrorValueType.Fixed;
     public double Value { get; set; }
     public bool NoEndCap { get; set; }
+    public IReadOnlyList<double?> PlusValues { get; set; } = Array.Empty<double?>();
+    public IReadOnlyList<double?> MinusValues { get; set; } = Array.Empty<double?>();
+    public string? PlusFormula { get; set; }
+    public string? MinusFormula { get; set; }
+
+    public ChartErrorBars Clone() => new()
+    {
+        Direction = Direction, BarType = BarType, ValueType = ValueType, Value = Value,
+        NoEndCap = NoEndCap, PlusValues = PlusValues.ToArray(), MinusValues = MinusValues.ToArray(),
+        PlusFormula = PlusFormula, MinusFormula = MinusFormula,
+    };
 }
 
 /// <summary>Authored axis crossing mode from <c>c:crosses/@val</c>.</summary>

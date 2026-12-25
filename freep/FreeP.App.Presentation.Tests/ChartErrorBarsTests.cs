@@ -201,6 +201,37 @@ public sealed class ChartErrorBarsTests
         roundTripped.NoEndCap.Should().BeTrue();
     }
 
+    [Fact]
+    public void ErrorBars_CustomCachesAndFormulasRoundTrip()
+    {
+        var chart = new ChartShape { ChartType = ChartType.Line };
+        var series = new ChartSeries
+        {
+            ErrorBars = new ChartErrorBars
+            {
+                ValueType = ChartErrorValueType.Custom,
+                PlusValues = new double?[] { 1, null, 3 },
+                MinusValues = new double?[] { 4, 5, 6 },
+                PlusFormula = "Sheet1!$B$2:$B$4",
+            },
+        };
+        series.Values.AddRange(new double?[] { 10, 20, 30 });
+        chart.Series.Add(series);
+        var presentation = new Presentation();
+        var slide = new Slide();
+        slide.Shapes.Add(new SlideShape { Id = 1, Name = "C", Kind = SlideShapeKind.Chart, ExtentCxEmu = 1_000_000, ExtentCyEmu = 1_000_000, Chart = chart });
+        presentation.Slides.Add(slide);
+        using var stream = new MemoryStream();
+        PptxPackageWriter.Write(presentation, stream);
+        stream.Position = 0;
+        var bars = PptxPackageReader.Read(stream).Slides[0].Shapes[0].Chart!.Series[0].ErrorBars!;
+        bars.ValueType.Should().Be(ChartErrorValueType.Custom);
+        bars.PlusFormula.Should().Be("Sheet1!$B$2:$B$4");
+        bars.PlusValues.Should().Equal(1, null, 3);
+        bars.MinusValues.Should().Equal(4, 5, 6);
+        bars.Clone().PlusValues.Should().NotBeSameAs(bars.PlusValues);
+    }
+
     [Theory]
     [InlineData(ChartErrorValueType.StandardDeviation)]
     [InlineData(ChartErrorValueType.StandardError)]
