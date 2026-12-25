@@ -1045,7 +1045,7 @@ public static class SlideShowAnimationOverlayPlanner
             IReadOnlyDictionary<ShapeAnimation, (uint Start, uint End)>? mixedRanges = null;
             if (characterRanges.Length > 0 && rangedAnimations.Length > 0)
             {
-                mixedRanges = SlideShowMixedTextFadePlanner.Plan(shape, characterRanges, rangedAnimations);
+                mixedRanges = SlideShowMixedTextFadePlanner.Plan(shape, characterRanges, rangedAnimations, shapeAnimations);
                 if (mixedRanges is null) continue;
                 characterRanges = shapeAnimations.Where(a => a.HasCharacterRange || a.ParagraphRangeStart.HasValue).ToArray();
                 rangedAnimations = [];

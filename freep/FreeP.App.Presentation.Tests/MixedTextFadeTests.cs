@@ -67,6 +67,55 @@ public sealed class MixedTextFadeTests
         Assert.Null(SlideShowMixedTextFadePlanner.Plan(shape, [character], [paragraph]));
     }
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void CrossingSameDirectionClicksAnimateOnlyNewText(bool characterFirst, bool exit)
+    {
+        var (deck, shape, paragraph, character) = Create();
+        character.CharacterRangeStart = 3;
+        character.CharacterRangeEnd = 8;
+        character.Trigger = AnimationTrigger.OnClick;
+        paragraph.Kind = character.Kind = exit ? AnimationKind.Exit : AnimationKind.Entrance;
+        var slide = deck.Slides[0];
+        if (characterFirst) { slide.Animations.Remove(character); slide.Animations.Insert(0, character); }
+        var order = slide.Animations.ToArray();
+        var ranges = SlideShowMixedTextFadePlanner.Plan(shape, [character], [paragraph], order)!;
+        Assert.Equal(characterFirst ? (0u, 2u) : (6u, 8u), ranges[order[1]]);
+        Assert.Equal(characterFirst ? (3u, 8u) : (0u, 4u), ranges[order[0]]);
+        var targets = new SlideShowAnimationTargetRegistry<object>();
+        var elements = new List<SlideShowAnimationOverlayElementPlan>();
+        SlideShowAnimationOverlayMaterializer.Materialize<object, object>(
+            SlideShowAnimationOverlayPlanner.Build(deck, slide), _ => new object(),
+            (_, plan) => { elements.Add(plan); return new object(); }, _ => { }, targets, new HashSet<uint>(),
+            measureCharacters: (_, start, end) => [new LayoutRect(start * 10, 0, (end - start + 1) * 10, 20)]);
+        var ops = SlideShowController.BuildSteps(slide).SelectMany(step =>
+            SlideShowAnimationStepRendererPlanner.BuildOperations(step, deck, targets.BuildAvailability())).ToArray();
+        Assert.Equal(order, ops.Select(o => o.Playback.Animation));
+        Assert.NotSame(targets.Resolve(ops[0]), targets.Resolve(ops[1]));
+        Assert.All(elements.Where(e => e.TargetKind == SlideShowAnimationPlaybackTargetKind.ParagraphRange),
+            e => Assert.Equal(exit ? 1 : 0, e.InitialOpacity));
+    }
+
+    [Fact]
+    public void CrossingOppositeOrRepeatingFadesStillFallBack()
+    {
+        var (deck, shape, paragraph, character) = Create();
+        character.CharacterRangeStart = 3;
+        character.CharacterRangeEnd = 8;
+        character.Trigger = AnimationTrigger.OnClick;
+        var order = deck.Slides[0].Animations.ToArray();
+        Assert.Null(SlideShowMixedTextFadePlanner.Plan(shape, [character], [paragraph], order));
+        character.Kind = paragraph.Kind;
+        paragraph.AutoReverse = true;
+        Assert.Null(SlideShowMixedTextFadePlanner.Plan(shape, [character], [paragraph], order));
+        paragraph.AutoReverse = false;
+        character.RepeatCount = 2;
+        Assert.Null(SlideShowMixedTextFadePlanner.Plan(shape, [character], [paragraph], order));
+    }
+
     [Fact]
     public void DisjointTargetsKeepIdentityVisibilityAndPlaybackOrder()
     {
