@@ -27,6 +27,46 @@ namespace FreeW.App.Avalonia.Tests;
 public sealed class DocumentViewNoteRenderTests
 {
     [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task PageFields_InOverflowNotesUseTheirRenderedPhysicalPage(bool endnote, bool complex)
+    {
+        var ran = await OnUiThread(() =>
+        {
+            var doc = endnote ? DocWithEndnote(1, "") : DocWithFootnote(1, "");
+            var content = endnote ? doc.Endnotes[1].Content : doc.Footnotes[1].Content;
+            content.Clear();
+            for (var index = 0; index < 150; index++)
+                content.Add(new Paragraph($"Note line {index}")
+                {
+                    Formatting = new ParagraphFormatting
+                    {
+                        SpaceBeforePt = 24, SpaceBeforeIsSet = true,
+                        LineRule = LineSpacingRule.Exact, LineHeightPt = 24, LineSpacingIsSet = true
+                    }
+                });
+            var field = complex ? Run.ComplexFieldRun(" PAGE ", "stale") : Run.PageNumberField();
+            field.Text = "stale";
+            var last = new Paragraph();
+            last.Runs.Add(field);
+            content.Add(last);
+
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            var count = view.BuildPdfContent().Pages.Count;
+            var origins = Enumerable.Range(0, count).Select(view.RenderedPageOriginForTest).ToArray();
+            var item = view.NoteRenderItems.Last();
+            var page = Enumerable.Range(0, count).Last(p => origins[p].Y <= item.Y);
+            Assert.True(page > 0);
+            item.Text.Should().Be((page + 1).ToString());
+            field.Text.Should().Be("stale");
+        });
+        Assert.True(ran);
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task PageCounts_IncludePagesCreatedByLongEndnotes(bool complex)

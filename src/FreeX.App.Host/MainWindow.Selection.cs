@@ -970,7 +970,9 @@ public partial class MainWindow
             pageSize,
             colPageSize,
             _options.MoveSelectionAfterEnter,
-            AppOptionsEnterDirectionMapper.ToFormulaEditor(_options.AfterEnterDirection));
+            AppOptionsEnterDirectionMapper.ToFormulaEditor(_options.AfterEnterDirection),
+            pagingViewState.FrozenRows,
+            pagingViewState.FrozenCols);
         if (resolution is not { } resolvedNavigation) return;
 
         var tabRunStart = _tabRunStartColumn;

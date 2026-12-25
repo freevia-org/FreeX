@@ -406,7 +406,7 @@ public sealed partial class XlsxFileAdapter
                     // that per-run formatting (bold, subscript, color, …) is preserved in the
                     // shared-string table.  The patch-save path is mutually exclusive (it exits
                     // early at line 80-84 before this ClosedXML block is ever reached).
-                    ApplyRichTextRuns(xlCell, richRuns);
+                    ApplyRichTextRuns(xlCell, richRuns, GetCachedStyle(workbook, styleCache, cell.StyleId));
                 }
                 else if (cell.Value is not BlankValue)
                 {
@@ -1243,15 +1243,15 @@ public sealed partial class XlsxFileAdapter
     /// <see cref="XlsxRichRunLoader"/> reads both inline-string and shared-string sources, so the
     /// round-trip is fully transparent to the rest of the stack.
     ///
-    /// Limitation: ClosedXML materialises default font properties (Calibri 11pt black) into every
-    /// run even when the model run has <c>null</c> (inherit-from-cell).  After a full-save the
-    /// reloaded run will carry explicit FontName/FontSize/FontColor values instead of <c>null</c>.
-    /// Theme and indexed colors ARE round-tripped faithfully via
+    /// ClosedXML materialises font properties into every run. Unspecified properties are resolved
+    /// from the cell style so the emitted text keeps its effective font. Theme and indexed colors
+    /// are round-tripped via
     /// <c>XLColor.FromTheme</c>/<c>XLColor.FromIndex</c>.
     /// </remarks>
     private static void ApplyRichTextRuns(
         IXLCell xlCell,
-        IReadOnlyList<CellTextRun> runs)
+        IReadOnlyList<CellTextRun> runs,
+        CellStyle cellStyle)
     {
         var richText = xlCell.CreateRichText();
 
@@ -1259,14 +1259,10 @@ public sealed partial class XlsxFileAdapter
         {
             var xlRun = richText.AddText(run.Text);
 
-            // Only set properties that are explicitly specified in the model run (non-null).
-            // Null means "inherit from cell style" — ClosedXML will use its workbook default
-            // when unset, which is the closest approximation available.
-            if (run.Bold is { } bold)
-                xlRun.Bold = bold;
-
-            if (run.Italic is { } italic)
-                xlRun.Italic = italic;
+            // ClosedXML initializes new runs from the workbook default, even when the cell
+            // has a different font. Resolve inherited properties against the cell style.
+            xlRun.Bold = run.Bold ?? cellStyle.Bold;
+            xlRun.Italic = run.Italic ?? cellStyle.Italic;
 
             if (run.Underline is { } underline)
                 xlRun.Underline = underline
@@ -1274,26 +1270,24 @@ public sealed partial class XlsxFileAdapter
                         ? run.AccountingUnderline == true ? XLFontUnderlineValues.DoubleAccounting : XLFontUnderlineValues.Double
                         : run.AccountingUnderline == true ? XLFontUnderlineValues.SingleAccounting : XLFontUnderlineValues.Single
                     : XLFontUnderlineValues.None;
+            else
+                xlRun.Underline = XlsxClosedXmlCellMapper.MapUnderline(cellStyle);
 
-            if (run.Strikethrough is { } strike)
-                xlRun.Strikethrough = strike;
-
-            if (run.FontName is { } fontName)
-                xlRun.FontName = fontName;
-
-            if (run.FontSize is { } fontSize)
-                xlRun.FontSize = fontSize;
+            xlRun.Strikethrough = run.Strikethrough ?? cellStyle.Strikethrough;
+            xlRun.FontName = run.FontName ?? cellStyle.FontName;
+            xlRun.FontSize = run.FontSize ?? cellStyle.FontSize;
 
             if (run.FontColor is { } runColor)
                 xlRun.FontColor = MapRunColorToXLColor(runColor);
+            else if (cellStyle.FontThemeColor is { } themeColor)
+                xlRun.FontColor = XlsxClosedXmlCellMapper.ToXLColor(themeColor);
+            else
+                xlRun.FontColor = XLColor.FromArgb(255, cellStyle.FontColor.R, cellStyle.FontColor.G, cellStyle.FontColor.B);
 
             // R32: charset/family — underlying enum values match the raw OOXML numeric codes,
             // so a direct cast round-trips faithfully (e.g. charset=128 -> ShiftJIS).
-            if (run.Charset is { } charset)
-                xlRun.FontCharSet = (XLFontCharSet)charset;
-
-            if (run.Family is { } family)
-                xlRun.FontFamilyNumbering = (XLFontFamilyNumberingValues)family;
+            xlRun.FontCharSet = (XLFontCharSet)(run.Charset ?? cellStyle.Charset);
+            xlRun.FontFamilyNumbering = (XLFontFamilyNumberingValues)(run.Family ?? cellStyle.FontFamily);
 
             if (run.Scheme is { } scheme)
                 xlRun.FontScheme = scheme switch
@@ -1302,12 +1296,20 @@ public sealed partial class XlsxFileAdapter
                     "minor" => XLFontScheme.Minor,
                     _       => XLFontScheme.None,
                 };
+            else
+                xlRun.FontScheme = cellStyle.FontScheme switch
+                {
+                    CellFontScheme.Major => XLFontScheme.Major,
+                    CellFontScheme.Minor => XLFontScheme.Minor,
+                    _ => XLFontScheme.None,
+                };
 
             xlRun.VerticalAlignment = run.VertAlign switch
             {
                 CellTextRunVertAlign.Superscript => XLFontVerticalTextAlignmentValues.Superscript,
                 CellTextRunVertAlign.Subscript   => XLFontVerticalTextAlignmentValues.Subscript,
-                _                                => XLFontVerticalTextAlignmentValues.Baseline,
+                _                                => cellStyle.Superscript ? XLFontVerticalTextAlignmentValues.Superscript
+                    : cellStyle.Subscript ? XLFontVerticalTextAlignmentValues.Subscript : XLFontVerticalTextAlignmentValues.Baseline,
             };
         }
     }
