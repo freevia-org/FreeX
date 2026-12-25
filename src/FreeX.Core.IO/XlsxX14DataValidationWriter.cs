@@ -92,7 +92,7 @@ internal static class XlsxX14DataValidationWriter
             if (!HasX14DataValidations(sheet) && !HasX14DataValidationExt(root))
                 continue;
 
-            WriteX14DataValidations(root, sheet);
+            WriteX14DataValidations(root, sheet, workbook.Uses1904DateSystem);
 
             XlsxPackageXmlEditor.ReplaceXml(archive2, worksheetPath, worksheetXml);
         }
@@ -111,7 +111,7 @@ internal static class XlsxX14DataValidationWriter
             .Any(e => e.Name.LocalName == "ext" && e.Attribute("uri")?.Value == XlsxX14DataValidationReader.X14DvUri);
     }
 
-    private static void WriteX14DataValidations(XElement worksheetRoot, Sheet sheet)
+    private static void WriteX14DataValidations(XElement worksheetRoot, Sheet sheet, bool uses1904DateSystem)
     {
         var x14Rules = new List<DataValidation>();
         foreach (var dv in sheet.DataValidations)
@@ -189,7 +189,7 @@ internal static class XlsxX14DataValidationWriter
         var x14DvElements = new List<XElement>(x14Rules.Count + foreignX14DvElements.Count);
         foreach (var dv in x14Rules)
         {
-            var x14Dv = BuildX14DataValidationElement(dv);
+            var x14Dv = BuildX14DataValidationElement(dv, uses1904DateSystem);
             x14DvElements.Add(x14Dv);
         }
 
@@ -217,7 +217,7 @@ internal static class XlsxX14DataValidationWriter
             x14DvsElement));
     }
 
-    private static XElement BuildX14DataValidationElement(DataValidation dv)
+    private static XElement BuildX14DataValidationElement(DataValidation dv, bool uses1904DateSystem)
     {
         var x14Dv = new XElement(X14Ns + "dataValidation");
 
@@ -252,7 +252,7 @@ internal static class XlsxX14DataValidationWriter
             XlsxWorksheetNativeMetadataHelpers.ApplyNativeAttributesIfMissing(x14Dv, nativeAttributes);
 
         // <x14:formula1><xm:f>…</xm:f></x14:formula1>
-        var formula1 = NormalizeFormulaForWrite(dv.Type, dv.Formula1);
+        var formula1 = NormalizeFormulaForWrite(dv.Type, dv.Formula1, uses1904DateSystem);
         if (!string.IsNullOrEmpty(formula1))
         {
             x14Dv.Add(new XElement(X14Ns + "formula1",
@@ -260,7 +260,7 @@ internal static class XlsxX14DataValidationWriter
         }
 
         // <x14:formula2><xm:f>…</xm:f></x14:formula2>
-        var formula2 = NormalizeFormulaForWrite(dv.Type, dv.Formula2);
+        var formula2 = NormalizeFormulaForWrite(dv.Type, dv.Formula2, uses1904DateSystem);
         if (!string.IsNullOrEmpty(formula2))
         {
             x14Dv.Add(new XElement(X14Ns + "formula2",
@@ -284,7 +284,7 @@ internal static class XlsxX14DataValidationWriter
     /// would leak that marker onto disk, which real Excel never writes for x14. A List/Custom
     /// formula that is a genuine formula/reference is otherwise left untouched.
     /// </summary>
-    private static string? NormalizeFormulaForWrite(DvType type, string? formula)
+    private static string? NormalizeFormulaForWrite(DvType type, string? formula, bool uses1904DateSystem)
     {
         if (string.IsNullOrEmpty(formula))
             return formula;
@@ -293,7 +293,7 @@ internal static class XlsxX14DataValidationWriter
         {
             DvType.List => XlsxDataValidationClosedXmlMapper.NormalizeListFormulaForSave(formula),
             DvType.WholeNumber or DvType.Decimal or DvType.Date or DvType.Time =>
-                XlsxDataValidationClosedXmlMapper.NormalizeNumericFormulaForSave(type, formula),
+                XlsxDataValidationClosedXmlMapper.NormalizeNumericFormulaForSave(type, formula, uses1904DateSystem),
             _ => formula,
         };
     }

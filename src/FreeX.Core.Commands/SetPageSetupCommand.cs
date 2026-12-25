@@ -144,7 +144,11 @@ public sealed class SetPageSetupCommand : IWorkbookCommand
 
         sheet.PageOrientation = _orientation;
         sheet.PaperSize = _paperSize;
-        sheet.PaperSizeCode = PaperSizeCodes.GetCode(_paperSize);
+        // The dialog represents an unrecognized imported paper size by its fallback enum.
+        // Preserve the raw code when changing other settings or accepting the dialog unchanged.
+        if (_paperSize != _previousPaperSize || _previousPaperSizeCode <= 0 ||
+            PaperSizeCodes.TryGetEnum(_previousPaperSizeCode, out _))
+            sheet.PaperSizeCode = PaperSizeCodes.GetCode(_paperSize);
         sheet.PageMargins = _margins;
         sheet.HeaderMargin = _headerMargin;
         sheet.FooterMargin = _footerMargin;

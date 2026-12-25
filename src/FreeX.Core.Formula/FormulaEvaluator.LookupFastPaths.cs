@@ -156,6 +156,12 @@ public sealed partial class FormulaEvaluator
             (node.Arguments.Count > 5 && TryAsRangeRef(node.Arguments[5], out _)))
             return false;
 
+        // A single lookup cell can return an entire row or column. The direct
+        // reader only returns one cell, so let the general path handle it.
+        if (lookupRange.Start.Row == lookupRange.End.Row &&
+            lookupRange.Start.ColumnNumber == lookupRange.End.ColumnNumber)
+            return false;
+
         var lookupValue = EvaluateNode(node.Arguments[0], context);
         if (lookupValue is ErrorValue lookupError)
         {

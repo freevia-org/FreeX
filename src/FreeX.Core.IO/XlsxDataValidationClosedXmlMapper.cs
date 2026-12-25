@@ -125,7 +125,7 @@ internal static class XlsxDataValidationClosedXmlMapper
         }
     }
 
-    public static void Save(Sheet sheet, IXLWorksheet xlSheet, List<string>? warnings = null)
+    public static void Save(Sheet sheet, IXLWorksheet xlSheet, List<string>? warnings = null, bool uses1904DateSystem = false)
     {
         foreach (var dv in sheet.DataValidations)
         {
@@ -184,8 +184,8 @@ internal static class XlsxDataValidationClosedXmlMapper
                 // arbitrary boolean expressions, not numeric bounds, so they must be left untouched
                 // too. Only WholeNumber/Decimal/Date/Time bounds ever need this canonicalization.
                 var appliesNumericNormalization = dv.Type is DvType.WholeNumber or DvType.Decimal or DvType.Date or DvType.Time;
-                var f1 = dv.IsX14 ? "" : ((appliesNumericNormalization ? NormalizeNumericFormulaForSave(dv.Type, dv.Formula1) : dv.Formula1) ?? "");
-                var f2 = dv.IsX14 ? "" : ((appliesNumericNormalization ? NormalizeNumericFormulaForSave(dv.Type, dv.Formula2) : dv.Formula2) ?? "");
+                var f1 = dv.IsX14 ? "" : ((appliesNumericNormalization ? NormalizeNumericFormulaForSave(dv.Type, dv.Formula1, uses1904DateSystem) : dv.Formula1) ?? "");
+                var f2 = dv.IsX14 ? "" : ((appliesNumericNormalization ? NormalizeNumericFormulaForSave(dv.Type, dv.Formula2, uses1904DateSystem) : dv.Formula2) ?? "");
 
                 switch (dv.Type)
                 {
@@ -272,7 +272,7 @@ internal static class XlsxDataValidationClosedXmlMapper
     /// date/time string), and a formula or cell/range reference (anything that fails to parse as
     /// either) is left completely untouched.
     /// </summary>
-    internal static string? NormalizeNumericFormulaForSave(DvType type, string? formula)
+    internal static string? NormalizeNumericFormulaForSave(DvType type, string? formula, bool uses1904DateSystem = false)
     {
         if (string.IsNullOrWhiteSpace(formula))
             return formula;
@@ -287,7 +287,7 @@ internal static class XlsxDataValidationClosedXmlMapper
 
         return type switch
         {
-            DvType.Date => TryParseDateOnly(trimmed, out var dateSerial) ? dateSerial : formula,
+            DvType.Date => TryParseDateOnly(trimmed, uses1904DateSystem, out var dateSerial) ? dateSerial : formula,
             DvType.Time => TryParseTimeOnly(trimmed, out var timeSerial) ? timeSerial : formula,
             _ => formula,
         };
@@ -317,7 +317,7 @@ internal static class XlsxDataValidationClosedXmlMapper
         return false;
     }
 
-    private static bool TryParseDateOnly(string trimmed, out string serialText)
+    private static bool TryParseDateOnly(string trimmed, bool uses1904DateSystem, out string serialText)
     {
         if (DateTime.TryParse(trimmed, CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsed) ||
             DateTime.TryParse(trimmed, CultureInfo.CurrentCulture, DateTimeStyles.None, out parsed))
@@ -325,7 +325,9 @@ internal static class XlsxDataValidationClosedXmlMapper
             // Excel serial, not the raw OADate — a date-validation bound is compared against stored
             // cell serials, which place 1900-01-01..1900-02-28 one day below their OADate. Mirrors
             // DataValidationBoundsParser.TryParseDateBound on the in-app side.
-            serialText = FormatSerial(DateTimeValue.FromDateTime(parsed).Value);
+            serialText = FormatSerial(uses1904DateSystem
+                ? (parsed - new DateTime(1904, 1, 1)).TotalDays
+                : DateTimeValue.FromDateTime(parsed).Value);
             return true;
         }
 

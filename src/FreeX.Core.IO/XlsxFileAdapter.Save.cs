@@ -797,7 +797,7 @@ public sealed partial class XlsxFileAdapter
             // emitted in the worksheet XML post-processing pass to avoid duplicate ClosedXML work.
             if (!XlsxDataValidationNativeMetadataMapper.HasNativeMetadata(sheet))
             {
-                XlsxDataValidationClosedXmlMapper.Save(sheet, xlSheet, warnings);
+                XlsxDataValidationClosedXmlMapper.Save(sheet, xlSheet, warnings, workbook.Uses1904DateSystem);
             }
         }
 
