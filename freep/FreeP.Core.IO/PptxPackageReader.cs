@@ -3035,6 +3035,12 @@ public static class PptxPackageReader
             {
                 hierarchyData.IsLiveLayoutSupported = true;
             }
+            else if (smart.Data is { } balanceData && IsBalanceLayout(balanceData.LayoutUniqueId)
+                     && SmartArtNodeTraversal.FlattenPreorder(balanceData).Count == 2
+                     && CanUseSimpleNodeCache(smart, balanceData))
+            {
+                balanceData.IsLiveLayoutSupported = true;
+            }
             TryAttachPictureNodePictures(smart, archive);
         }
         catch
@@ -3771,6 +3777,10 @@ public static class PptxPackageReader
             // native caches remain authoritative until their roles are proven.
             data.IsLiveLayoutSupported = false;
         }
+
+        if (IsBalanceLayout(layoutUniqueId) && smart.FallbackShapes.Count == 0
+            && SmartArtNodeTraversal.FlattenPreorder(data).Count == 2)
+            data.IsLiveLayoutSupported = true;
 
         return data;
 
@@ -4785,6 +4795,7 @@ public static class PptxPackageReader
         // Normalise to lowercase for matching
         var uid = uniqueId.Replace('\\', '/').Trim().ToLowerInvariant();
         var layoutId = uid.Split('/').Last();
+        if (layoutId == "balance") return SmartArtFamily.Relationship;
 
         // Office's generic default definition is list-like, but it is only
         // renderable below after the exact audited cache signature is proven.
@@ -4818,6 +4829,9 @@ public static class PptxPackageReader
 
         return SmartArtFamily.Unknown;
     }
+
+    private static bool IsBalanceLayout(string uniqueId) =>
+        uniqueId.Replace('\\', '/').Trim().Split('/').Last().Equals("balance", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// Bounded live-layout allow-list. Broader family classification still lets the

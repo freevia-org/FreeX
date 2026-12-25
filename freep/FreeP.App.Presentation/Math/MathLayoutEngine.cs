@@ -2149,6 +2149,11 @@ public static class MathLayoutEngine
             ToMathArraySpacingRule(matrix.ColumnGapRule),
             matrix.ColumnGap,
             em * 0.25);
+        // OMML cGpRule=multiple measures cGp in half-em increments.
+        if (matrix.ColumnGapRule == MathNode.Matrix.MatrixSpacingRule.Multiple)
+            cellGapH = em * 0.5 * Math.Max(0, matrix.ColumnGap ?? 0);
+        else if (matrix.ColumnGapRule == MathNode.Matrix.MatrixSpacingRule.Exactly)
+            cellGapH = TwipsToDip(matrix.ColumnGap ?? 0);
         double cellGapV = ResolveMathArrayGap(
             ToMathArraySpacingRule(matrix.RowSpacingRule),
             matrix.RowSpacing,
