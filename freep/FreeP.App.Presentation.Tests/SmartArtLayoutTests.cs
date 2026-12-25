@@ -1142,25 +1142,29 @@ public sealed class SmartArtLayoutTests
     }
 
     [Fact]
-    public void GearCycle_ReturnsLiveCircularBoxesAndConnectors()
+    public void GearCycle_ReturnsEditableToothedWheels()
     {
         var data = MakeData(SmartArtFamily.Cycle, "Initiate", "Coordinate", "Deliver", "Improve");
         data.LayoutUniqueId = "urn:microsoft.com/office/officeart/2005/8/layout/gearCycle";
 
         var shapes = SmartArtLayoutEngine.Layout(data, FrameX, FrameY, FrameCx, FrameCy, DefaultTheme());
 
-        shapes.Should().NotBeNull("gearCycle is admitted as a bounded shared cycle-family approximation");
-        shapes!.Where(s => s.AutoShapeKind == DrawingShapeKind.RoundedRectangle)
-            .Should().HaveCount(4, "one live box should be emitted per gear-cycle node");
-        shapes.Where(s => s.AutoShapeKind == DrawingShapeKind.Line)
-            .Should().HaveCount(4, "gearCycle should reuse the shared circular connector planner");
-        shapes.Should().OnlyContain(
-            s => s.AutoShapeKind == DrawingShapeKind.RoundedRectangle || s.AutoShapeKind == DrawingShapeKind.Line,
-            "the current shared planner is honest renderer-neutral cycle geometry, not true gear-tooth geometry");
-
-        var boxes = shapes.Where(s => s.AutoShapeKind == DrawingShapeKind.RoundedRectangle).ToList();
+        shapes.Should().NotBeNull();
+        shapes!.Where(s => s.AutoShapeKind == DrawingShapeKind.Rectangle).Should().HaveCount(32);
+        shapes.Where(s => s.AutoShapeKind == DrawingShapeKind.Ellipse).Should().HaveCount(4);
+        var boxes = shapes.Where(s => s.AutoShapeKind == DrawingShapeKind.Ellipse).ToList();
         boxes.Select(s => s.TextBody?.Paragraphs.FirstOrDefault()?.Runs.FirstOrDefault()?.Text)
             .Should().BeEquivalentTo(new[] { "Initiate", "Coordinate", "Deliver", "Improve" });
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(5)]
+    public void GearCycle_UnsupportedCountReturnsFallback(int count)
+    {
+        var data = MakeData(SmartArtFamily.Cycle, Enumerable.Range(0, count).Select(i => i.ToString()).ToArray());
+        data.LayoutUniqueId = "urn:microsoft.com/office/officeart/2005/8/layout/gearCycle";
+        SmartArtLayoutEngine.Layout(data, FrameX, FrameY, FrameCx, FrameCy, DefaultTheme()).Should().BeNull();
     }
 
     [Fact]
@@ -5126,7 +5130,7 @@ public sealed class SmartArtLayoutTests
         var ops = SlideCompositor.Compose(pres, pres.Slides[0]);
 
         var shapeOps = ops.Skip(1).OfType<DrawOp.Shape>().ToList();
-        shapeOps.Should().HaveCount(8, "gearCycle should render four live boxes plus four connectors through the shared cycle approximation");
+        shapeOps.Should().HaveCount(36, "gearCycle emits four editable hubs and eight teeth per hub");
         var renderedText = shapeOps
             .Select(op => op.Text?.Paragraphs.FirstOrDefault()?.Runs.FirstOrDefault()?.Text)
             .ToList();
@@ -5134,7 +5138,7 @@ public sealed class SmartArtLayoutTests
         renderedText.Should().Contain("Live D");
         renderedText.Should().NotContain("Cached gear cycle fallback");
         shapeOps.Where(op => op.Text is null)
-            .Should().HaveCount(4, "hosts consume shared gear-cycle connector DrawOps without renderer-local SmartArt policy");
+            .Should().HaveCount(32, "hosts consume shared editable tooth DrawOps");
     }
 
     [Fact]

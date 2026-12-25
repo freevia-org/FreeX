@@ -236,6 +236,10 @@ public static class SmartArtLayoutEngine
             data.LayoutUniqueId.Replace('\\', '/').Trim().Split('/').Last().Equals("textCycle", StringComparison.OrdinalIgnoreCase))
             return LayoutTextCycle(nodes, frameXEmu, frameYEmu, frameCxEmu, frameCyEmu, stylePlan);
 
+        if (data.Family == SmartArtFamily.Cycle &&
+            data.LayoutUniqueId.Replace('\\', '/').Trim().Split('/').Last().Equals("gearCycle", StringComparison.OrdinalIgnoreCase))
+            return LayoutGearCycle(nodes, frameXEmu, frameYEmu, frameCxEmu, frameCyEmu, stylePlan);
+
         if (IsCycle2Layout(data.LayoutUniqueId))
             return LayoutCycle2(nodes, frameXEmu, frameYEmu, frameCxEmu, frameCyEmu, stylePlan, theme);
 
@@ -3623,6 +3627,43 @@ public static class SmartArtLayoutEngine
                 styles.GetNodeStyle(i, nodes[i].Level, SmartArtFamily.Cycle),
                 (long)(nx - labelW / 2.0), (long)(ny - labelH / 2.0), labelW, labelH,
                 shapeKind: DrawingShapeKind.RoundedRectangle));
+        }
+        return shapes;
+    }
+
+    private static IReadOnlyList<SlideShape>? LayoutGearCycle(
+        List<SmartArtNode> nodes, long x, long y, long w, long h, SmartArtStylePlan styles)
+    {
+        if (nodes.Count is < 2 or > 4 || w <= 0 || h <= 0)
+            return null;
+
+        // Alternating centers mesh adjacent wheels. Teeth and hubs are ordinary
+        // editable shapes, so both hosts use the same geometry and colors.
+        double diameter = Math.Min(h * 0.62, w * 0.88 / (1 + (nodes.Count - 1) * 0.78));
+        long hub = Math.Max((long)(diameter * 0.76), 1);
+        long toothW = Math.Max((long)(diameter * 0.19), 1);
+        long toothH = Math.Max((long)(diameter * 0.18), 1);
+        double span = diameter * (1 + (nodes.Count - 1) * 0.78);
+        var shapes = new List<SlideShape>(nodes.Count * 9);
+        uint id = 1700;
+        for (int i = 0; i < nodes.Count; i++)
+        {
+            double cx = x + (w - span) / 2 + diameter / 2 + i * diameter * 0.78;
+            double cy = y + h / 2.0 + (i % 2 == 0 ? -1 : 1) * diameter * 0.10;
+            var style = styles.GetNodeStyle(i, nodes[i].Level, SmartArtFamily.Cycle);
+            for (int tooth = 0; tooth < 8; tooth++)
+            {
+                double angle = (tooth * 45 + (i % 2) * 22.5) * Math.PI / 180;
+                double tx = cx + diameter * 0.39 * Math.Cos(angle);
+                double ty = cy + diameter * 0.39 * Math.Sin(angle);
+                var part = MakeBox(id++, "", style, (long)(tx - toothW / 2.0), (long)(ty - toothH / 2.0),
+                    toothW, toothH, shapeKind: DrawingShapeKind.Rectangle);
+                part.TextBody = null;
+                part.RotationDeg = angle * 180 / Math.PI;
+                shapes.Add(part);
+            }
+            shapes.Add(MakeBox(id++, nodes[i].Text, style, (long)(cx - hub / 2.0), (long)(cy - hub / 2.0),
+                hub, hub, shapeKind: DrawingShapeKind.Ellipse, bold: false));
         }
         return shapes;
     }
