@@ -226,6 +226,10 @@ public static class SmartArtLayoutEngine
             data.LayoutUniqueId.Replace('\\', '/').Trim().Split('/').Last().Equals("blockCycle", StringComparison.OrdinalIgnoreCase))
             return LayoutBlockCycle(nodes, frameXEmu, frameYEmu, frameCxEmu, frameCyEmu, stylePlan);
 
+        if (data.Family == SmartArtFamily.Cycle &&
+            data.LayoutUniqueId.Replace('\\', '/').Trim().Split('/').Last().Equals("textCycle", StringComparison.OrdinalIgnoreCase))
+            return LayoutTextCycle(nodes, frameXEmu, frameYEmu, frameCxEmu, frameCyEmu, stylePlan);
+
         if (IsCycle2Layout(data.LayoutUniqueId))
             return LayoutCycle2(nodes, frameXEmu, frameYEmu, frameCxEmu, frameCyEmu, stylePlan, theme);
 
@@ -3590,6 +3594,50 @@ public static class SmartArtLayoutEngine
             labels.Add(label);
         }
         shapes.AddRange(labels);
+        return shapes;
+    }
+
+    private static IReadOnlyList<SlideShape>? LayoutTextCycle(
+        List<SmartArtNode> nodes, long x, long y, long w, long h, SmartArtStylePlan styles)
+    {
+        if (nodes.Count is < 3 or > 6 || w <= 0 || h <= 0)
+            return null;
+
+        double diameter = Math.Min(w, h);
+        double cx = x + w / 2.0;
+        double cy = y + h / 2.0;
+        long labelW = Math.Max((long)(diameter * 0.22), 1);
+        long labelH = Math.Max((long)(diameter * 0.10), 1);
+        var centers = new (double X, double Y)[nodes.Count];
+        for (int i = 0; i < nodes.Count; i++)
+        {
+            double angle = -Math.PI / 2 + i * 2 * Math.PI / nodes.Count;
+            centers[i] = (cx + diameter * 0.34 * Math.Cos(angle), cy + diameter * 0.34 * Math.Sin(angle));
+        }
+
+        var shapes = new List<SlideShape>(nodes.Count * 2);
+        for (int i = 0; i < nodes.Count; i++)
+        {
+            var a = centers[i];
+            var b = centers[(i + 1) % nodes.Count];
+            // Trim links to the outside of the label rectangles.
+            double dx = b.X - a.X;
+            double dy = b.Y - a.Y;
+            double trim = Math.Min(0.45, Math.Min(labelW / (2 * Math.Max(Math.Abs(dx), 1)),
+                labelH / (2 * Math.Max(Math.Abs(dy), 1))));
+            shapes.Add(MakeConnector((uint)(1400 + i), (long)(a.X + dx * trim), (long)(a.Y + dy * trim),
+                (long)(b.X - dx * trim), (long)(b.Y - dy * trim), styles.Connector));
+        }
+        for (int i = 0; i < nodes.Count; i++)
+        {
+            var style = styles.GetNodeStyle(i, nodes[i].Level, SmartArtFamily.Cycle);
+            var label = MakeBox((uint)(1410 + i), nodes[i].Text,
+                style with { Fill = new ThemeAwareColor(style.Fill.Resolved, alpha: 0) },
+                (long)(centers[i].X - labelW / 2.0), (long)(centers[i].Y - labelH / 2.0), labelW, labelH,
+                shapeKind: DrawingShapeKind.Rectangle, bold: false);
+            label.Outline = ShapeOutline.None.Instance;
+            shapes.Add(label);
+        }
         return shapes;
     }
 

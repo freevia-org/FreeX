@@ -1247,10 +1247,10 @@ public static class MathLayoutEngine
         var nameBox = LayoutNode(func.FunctionName, fontFamily, fontSizePt, options);
         var argBox  = LayoutNode(func.Argument, fontFamily, fontSizePt, options);
 
-        double gap = em * 0.08;
+        double gap = nameBox.Metrics.Width > 0 && argBox.Metrics.Width > 0 ? em * 0.08 : 0;
         double totalW = nameBox.Metrics.Width + gap + argBox.Metrics.Width;
-        double totalH = Math.Max(nameBox.Metrics.Height, argBox.Metrics.Height);
         double ascent  = Math.Max(nameBox.Metrics.Ascent, argBox.Metrics.Ascent);
+        double totalH = ascent + Math.Max(nameBox.Metrics.Descent, argBox.Metrics.Descent);
 
         var c = new MathBox.Container();
         c.Metrics.Width  = totalW;

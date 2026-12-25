@@ -107,6 +107,7 @@ internal static class XlsxWorksheetAutoFilterMaterializer
             if (!RowMatchesAllFilters(sheet, row, filters))
             {
                 sheet.FilterHiddenRows.Add(row);
+                RegisterDateGroupOwners(sheet, row, filters);
                 if (RowFailsOnlyValueListFilters(sheet, row, filters))
                     sheet.ValueFilterHiddenRows.Add(row);
 
@@ -273,6 +274,19 @@ internal static class XlsxWorksheetAutoFilterMaterializer
             }
 
             var column = range.Start.Col + (uint)filterColumn.ColumnId;
+            if (filterColumn.DateGroups.Count > 0 &&
+                filterColumn.CustomFilters.Count == 0 && filterColumn.CustomFiltersAndRaw is null &&
+                filterColumn.NativeCustomFiltersAttributes?.Count is not > 0 &&
+                filterColumn.Top10 is null && filterColumn.DynamicFilter is null &&
+                filterColumn.ColorFilter is null && filterColumn.IconFilter is null &&
+                filterColumn.NativeFilterXmls.Count == 0 && filterColumn.NativeFiltersAttributes?.Count is not > 0 &&
+                filterColumn.DateGroups.All(XlsxDateGroupFilterMatcher.IsSupported))
+            {
+                var kept = XlsxDateGroupFilterMatcher.BuildKeptRows(sheet, workbook, range, column, filterColumn);
+                filters.Add(new WorksheetAutoFilterState(column, null, false, kept, IsDateGroup: true));
+                continue;
+            }
+
             // Re-evaluate only the unambiguous recovery case: one supported custom-filter column
             // and no persisted row visibility. Existing row bits and mixed-column criteria retain
             // the native fallback ownership used by Clear Filter and save/load/save round trips.
@@ -379,6 +393,18 @@ internal static class XlsxWorksheetAutoFilterMaterializer
 
     private static bool HasRawHiddenRows(Sheet sheet, GridRange range) =>
         sheet.HiddenRows.Any(row => row > range.Start.Row && row <= range.End.Row);
+
+    private static void RegisterDateGroupOwners(Sheet sheet, uint row, IReadOnlyList<WorksheetAutoFilterState> filters)
+    {
+        foreach (var filter in filters)
+        {
+            if (!filter.IsDateGroup || filter.AllowedRows!.Contains(row))
+                continue;
+            if (!sheet.ColumnFilterOwnedRows.TryGetValue(filter.Column, out var owned))
+                sheet.ColumnFilterOwnedRows[filter.Column] = owned = [];
+            owned.Add(row);
+        }
+    }
 
     private static HashSet<uint> BuildDynamicDateKeptRows(
         Sheet sheet, Workbook? workbook, GridRange range, uint column, DateOnly start, DateOnly end)
@@ -553,5 +579,6 @@ internal static class XlsxWorksheetAutoFilterMaterializer
         HashSet<string>? AllowedValues,
         bool IncludeBlank,
         HashSet<uint>? AllowedRows,
-        Func<ScalarValue, bool>? CustomMatcher = null);
+        Func<ScalarValue, bool>? CustomMatcher = null,
+        bool IsDateGroup = false);
 }

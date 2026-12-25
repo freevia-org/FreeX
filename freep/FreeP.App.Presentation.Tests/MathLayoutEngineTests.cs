@@ -2776,6 +2776,26 @@ public sealed class MathLayoutEngineTests
     }
 
     [Fact]
+    public void OmmlFunc_AsymmetricChildrenFitSharedBaselineBounds()
+    {
+        var node = ParseOmml(
+            "<m:func><m:fName><m:sSup><m:e><m:r><m:t>f</m:t></m:r></m:e>" +
+            "<m:sup><m:r><m:t>2</m:t></m:r></m:sup></m:sSup></m:fName>" +
+            "<m:e><m:sSub><m:e><m:r><m:t>x</m:t></m:r></m:e>" +
+            "<m:sub><m:r><m:t>i</m:t></m:r></m:sub></m:sSub></m:e></m:func>");
+        var root = MathLayoutEngine.Layout(node, "Cambria Math", FontSizePt);
+        var function = Assert.IsType<MathBox.Container>(root.Children[0]);
+        foreach (var child in function.Children)
+        {
+            (child.Y + child.Metrics.Ascent).Should().BeApproximately(function.Metrics.Ascent, 0.01);
+            (child.Y + child.Metrics.Height).Should().BeLessThanOrEqualTo(function.Metrics.Height + 0.01);
+        }
+        var glyphs = MathBoxRenderPlanner.Plan(root, 10, 20, SrgbColor.Black, "Cambria Math")
+            .OfType<MathDrawOp.DrawGlyph>().Select(g => g.Text);
+        glyphs.Should().Contain(new[] { "f", "2", "x", "i" });
+    }
+
+    [Fact]
     public void Func_FunctionName_RenderPlanIsUprightAndArgumentStaysItalic()
     {
         var node = ParseOmml(
