@@ -907,3 +907,5 @@ Print preview also supports Command+A and Control+A on the focused page in the d
 - 2026-12-25: XLSX chart and axis titles retain all DrawingML text runs, line breaks and empty paragraphs. Saving multiline titles writes explicit DrawingML breaks. Focused import and round-trip checks passed. No WPF tests ran.
 
 - 2026-12-25: Cell-linked chart titles use current worksheet text in Avalonia, print preview and PDF. XLSX and native saves retain the title reference. Editing the title removes the link, and undo restores it. Focused rendering, PDF, command and XLSX checks passed. No WPF tests ran.
+
+- 2026-12-25: Primary and secondary chart axis titles linked to cells resolve current text in Avalonia and print/PDF. XLSX references survive saves and secondary title size edits. Title edits and undo preserve link state. Focused checks passed. No WPF tests ran.
