@@ -23007,7 +23007,7 @@ public sealed partial class DocumentView : Control
 
         if (updateKind == PointerUpdateKind.LeftButtonPressed && TryPlaceNestedCaret(point, shift))
         {
-            if (!shift && !ctrlOrMeta && ActivateNestedLegacyField(point))
+            if (!shift && !ctrlOrMeta && (ActivateNestedLegacyField(point) || ActivateNestedControl(point)))
             {
                 e.Handled = true;
                 return;
@@ -23532,7 +23532,8 @@ public sealed partial class DocumentView : Control
                 ToEditorInputKey(e.Key), ToEditorInputModifiers(e.KeyModifiers));
             if (TryHandleLegacyFieldKey(e, nestedInput)
                 || !ctrl && e.Key is Key.Back or Key.Delete
-                    && TryDeleteLegacyFieldText(e.Key == Key.Back))
+                    && (TryDeleteLegacyFieldText(e.Key == Key.Back)
+                        || (e.Key == Key.Back ? TryBackspaceContentControlText() : TryDeleteForwardContentControlText())))
             {
                 e.Handled = true;
                 return;
@@ -23920,7 +23921,8 @@ public sealed partial class DocumentView : Control
             ReplaceWholeBodyTableSelection(() => { InsertText(text); return true; }, "Replace selection");
             return;
         }
-        if (_nestedCaret is not null && TryInsertLegacyFieldText(text) || EditNestedText(text))
+        if (_nestedCaret is not null && (TryInsertLegacyFieldText(text) || TryInsertContentControlText(text))
+            || EditNestedText(text))
             return;
         // AV-CCEDIT: typing inside a content control is a form-field edit — it runs before the body
         // lock guard (that is what "Filling in Forms" protection allows) and before the body paths,
@@ -24755,7 +24757,8 @@ public sealed partial class DocumentView : Control
         int SpanStart,
         int SpanLength,
         int Start,
-        int Length);
+        int Length,
+        NestedCaretStop? Nested = null);
 
     /// <summary>
     /// Whether the caret sits in a content control the user may type into. The input handlers consult
@@ -24774,7 +24777,16 @@ public sealed partial class DocumentView : Control
         Paragraph? paragraph;
         int selectionStart;
         int selectionEnd;
-        if (_cellCaret is { } cell)
+        if (_nestedCaret is { } nested)
+        {
+            if (_nestedBlockAnchor is not null || _nestedAnchorParagraph is { } anchorParagraph
+                && anchorParagraph != NestedLeaf(nested.Address).ParagraphIndex)
+                return false;
+            paragraph = ResolveNestedParagraph(nested);
+            selectionStart = Math.Min(_nestedAnchor, nested.Offset);
+            selectionEnd = Math.Max(_nestedAnchor, nested.Offset);
+        }
+        else if (_cellCaret is { } cell)
         {
             // A selection may stay within this cell paragraph, but must never cross its boundary.
             var cellAnchor = _cellAnchor ?? cell;
@@ -24809,7 +24821,7 @@ public sealed partial class DocumentView : Control
         if (paragraph is null || !paragraph.Runs.Any(run => run.Control is not null))
             return false;
 
-        foreach (var span in ContentControlCaretSpans(paragraph))
+        foreach (var span in _nestedCaret is not null ? ContentControlSpans(paragraph) : ContentControlCaretSpans(paragraph))
         {
             // The whole caret/selection must lie within this field's own text — an edit must never spill
             // into the body text around it.
@@ -24833,7 +24845,8 @@ public sealed partial class DocumentView : Control
                 span.Start,
                 span.Length,
                 selectionStart - span.Start,
-                selectionEnd - selectionStart);
+                selectionEnd - selectionStart,
+                _nestedCaret);
             return true;
         }
 
@@ -25229,7 +25242,16 @@ public sealed partial class DocumentView : Control
         var contentOffset = caret.SpanStart
             + Math.Clamp(caretOffset, 0, replacement.Sum(run => run.Text.Length));
         var target = caret.Target;
-        if (target.Row is { } row
+        if (caret.Nested is { } nested)
+        {
+            _bus.Execute(new ReplaceNestedContentControlRunSpanCommand(
+                nested.Block, nested.Address, target.RunIndex, caret.RunCount, replacement));
+            _nestedCaret = nested with { Offset = contentOffset };
+            _nestedAnchor = contentOffset;
+            _nestedAnchorParagraph = null;
+            _nestedBlockAnchor = null;
+        }
+        else if (target.Row is { } row
             && target.Column is { } column
             && target.ParagraphIndex is { } paragraphIndex)
         {
@@ -25262,7 +25284,8 @@ public sealed partial class DocumentView : Control
     {
         runs = [];
         var target = caret.Target;
-        var paragraph = target.Row is { } row
+        var paragraph = caret.Nested is { } nested ? ResolveNestedParagraph(nested)
+            : target.Row is { } row
             && target.Column is { } column
             && target.ParagraphIndex is { } paragraphIndex
             ? GetCellParagraph(target.BlockIndex, row, column, paragraphIndex)
@@ -25328,7 +25351,7 @@ public sealed partial class DocumentView : Control
     internal void Backspace()
     {
         if (IsWholeBodyTableSelection) { DeleteSelection(); return; }
-        if (_nestedCaret is not null && TryDeleteLegacyFieldText(backward: true)
+        if (_nestedCaret is not null && (TryDeleteLegacyFieldText(backward: true) || TryBackspaceContentControlText())
             || EditNestedText(string.Empty, backward: true, delete: true))
             return;
         // AV-CCEDIT: deleting inside a content control is a form-field edit (see InsertText).
@@ -25491,7 +25514,7 @@ public sealed partial class DocumentView : Control
     private void DeleteForward()
     {
         if (IsWholeBodyTableSelection) { DeleteSelection(); return; }
-        if (_nestedCaret is not null && TryDeleteLegacyFieldText(backward: false)
+        if (_nestedCaret is not null && (TryDeleteLegacyFieldText(backward: false) || TryDeleteForwardContentControlText())
             || EditNestedText(string.Empty, delete: true))
             return;
         // AV-CCEDIT: deleting inside a content control is a form-field edit (see InsertText).
