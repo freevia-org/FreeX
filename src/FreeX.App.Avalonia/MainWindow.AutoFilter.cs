@@ -650,6 +650,10 @@ public sealed partial class MainWindow
                 criteriaText = string.Empty;
             }
 
+            if (AutoFilterDropdownMenuPlanner.ShouldPreserveDateGroupFilter(
+                    _session.ActiveSheet, range, columnOffset, checklistEdited, searchBox.Text, criteriaText))
+                return;
+
             RunAutoFilterResult(
                 range,
                 columnOffset,
