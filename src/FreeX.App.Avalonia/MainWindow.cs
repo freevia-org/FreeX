@@ -7917,10 +7917,29 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 text.Text = cell.DisplayText;
                 text.TextDecorations = BuildTextDecorations(style);
             }
-            AvaloniaGrid.SetRow(text, ri + offset);
-            AvaloniaGrid.SetColumn(text, ci + offset);
-            AvaloniaGrid.SetColumnSpan(text, last - ci + 1);
-            grid.Children.Add(text);
+            // The center belongs to the entire logical span, including columns outside the viewport.
+            double MissingWidth(uint first, uint end)
+            {
+                var width = 0d;
+                for (var c = first; c <= end; c++)
+                {
+                    if (sheet.IsColEffectivelyHidden(c)) continue;
+                    var chars = sheet.ColumnWidths.GetValueOrDefault(c, sheet.DefaultColumnWidth);
+                    var pixels = ColumnWidthPixelMapper.ColumnWidthToPixels(chars);
+                    width += Math.Max(MinimumDisplayedColumnWidth, Math.Max(1, pixels) * (_session.IsShowingFormulas ? 2 : 1)) * zoom;
+                }
+                return width;
+            }
+            var before = span.Start < col ? MissingWidth(span.Start, col - 1) : 0;
+            var after = columns[last].Col < span.End ? MissingWidth(columns[last].Col + 1, span.End) : 0;
+            var shift = (after - before) / 2 * (sheet.IsRightToLeft ? -1 : 1);
+            if (Math.Abs(shift) > 0.01)
+                text.RenderTransform = new TranslateTransform(shift, 0);
+            var clip = new Border { Child = text, ClipToBounds = true, IsHitTestVisible = false, ZIndex = 51 };
+            AvaloniaGrid.SetRow(clip, ri + offset);
+            AvaloniaGrid.SetColumn(clip, ci + offset);
+            AvaloniaGrid.SetColumnSpan(clip, last - ci + 1);
+            grid.Children.Add(clip);
             ci = last;
         }
     }
