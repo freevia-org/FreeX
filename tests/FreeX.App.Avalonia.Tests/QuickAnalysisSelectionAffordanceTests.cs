@@ -26,6 +26,23 @@ public sealed class QuickAnalysisSelectionAffordanceTests
     private static readonly HeadlessUnitTestSession Session =
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(RibbonHeadlessApp).Assembly);
 
+    [Theory]
+    [InlineData(0, 3, Key.Right, 2)]
+    [InlineData(2, 3, Key.Left, 0)]
+    [InlineData(2, 3, Key.Right, null)]
+    [InlineData(0, 3, Key.Down, 3)]
+    [InlineData(2, 3, Key.Down, 4)]
+    [InlineData(4, 3, Key.Up, 0)]
+    [InlineData(4, 3, Key.Down, null)]
+    public void QuickAnalysisUnarrangedTilesNavigateWithinTheirWrapRows(
+        int current, int columns, Key key, int? expected)
+    {
+        var find = typeof(MainWindow).GetMethod("FindQuickAnalysisUnarrangedNeighbor",
+            BindingFlags.Static | BindingFlags.NonPublic)!;
+        var enabled = new[] { true, false, true, true, true };
+        find.Invoke(null, [enabled, current, columns, key]).Should().Be(expected);
+    }
+
     [Fact]
     public void QuickAnalysisGeometryUsesDisplayedSizesAndSplitPanes()
     {
