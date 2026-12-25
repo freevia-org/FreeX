@@ -535,8 +535,10 @@ public sealed partial class FormulaEvaluator
                     // An explicit blank count is zero. An omitted slot retains the full axis.
                     expandedArgs.Add(new NumberValue(0));
                 else if (functionName is "WRAPROWS" or "WRAPCOLS" && argIndex == 2 &&
+                         arg is not OmittedArgumentNode && value is BlankValue ||
+                         functionName == "EXPAND" && argIndex is 1 or 2 &&
                          arg is not OmittedArgumentNode && value is BlankValue)
-                    // A referenced blank is a zero fill; an omitted pad_with defaults to #N/A.
+                    // Explicit blanks are zero; omitted arguments retain their defaults.
                     expandedArgs.Add(new NumberValue(0));
                 else
                     expandedArgs.Add(value);
