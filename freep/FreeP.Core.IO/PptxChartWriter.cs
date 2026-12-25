@@ -2672,9 +2672,16 @@ internal static class PptxChartWriter
                 ChartErrorBarType.Plus => "plus",
                 _ => "both",
             })),
-            new XElement(C + "errValType", new XAttribute("val", bars.ValueType == ChartErrorValueType.Percentage ? "percentage" : "fixedVal")),
+            new XElement(C + "errValType", new XAttribute("val", bars.ValueType switch
+            {
+                ChartErrorValueType.Percentage => "percentage",
+                ChartErrorValueType.StandardDeviation => "stdDev",
+                ChartErrorValueType.StandardError => "stdErr",
+                _ => "fixedVal",
+            })),
             new XElement(C + "noEndCap", new XAttribute("val", BoolValue(bars.NoEndCap))),
-            new XElement(C + "val", new XAttribute("val", bars.Value.ToString("G", CultureInfo.InvariantCulture))));
+            bars.ValueType == ChartErrorValueType.StandardError ? null :
+                new XElement(C + "val", new XAttribute("val", bars.Value.ToString("G", CultureInfo.InvariantCulture))));
     }
 
     private static XElement? BuildTrendlineEl(ChartTrendline? trendline)

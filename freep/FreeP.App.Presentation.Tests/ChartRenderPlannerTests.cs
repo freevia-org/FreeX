@@ -422,6 +422,31 @@ public sealed class ChartRenderPlannerTests
     }
 
     [Theory]
+    [InlineData(ChartErrorValueType.StandardDeviation, 2.0)]
+    [InlineData(ChartErrorValueType.StandardError, 0.5773502691896258)]
+    public void BuildScenePlan_StatisticalErrorBarsUseSampleDispersion(ChartErrorValueType type, double expected)
+    {
+        var chart = new ChartShape { ChartType = ChartType.Line, Categories = { "A", "B", "C", "D" } };
+        chart.ValueAxis.Min = 0;
+        chart.ValueAxis.Max = 5;
+        var series = new ChartSeries { ErrorBars = new ChartErrorBars { ValueType = type, Value = 2 } };
+        series.Values.AddRange(new double?[] { 1, 2, 3, null });
+        chart.Series.Add(series);
+        var scene = ChartRenderPlanner.BuildScenePlan(chart, new ChartPlanRect(0, 0, 400, 300));
+        scene.ErrorBars.Should().HaveCount(3);
+        series.ErrorBars = new ChartErrorBars { Value = expected };
+        var fixedScene = ChartRenderPlanner.BuildScenePlan(chart, new ChartPlanRect(0, 0, 400, 300));
+        fixedScene.ErrorBars.Should().HaveCount(3);
+        for (int index = 0; index < scene.ErrorBars.Count; index++)
+        {
+            var actual = scene.ErrorBars[index];
+            var reference = fixedScene.ErrorBars[index];
+            (actual.Center.Y - actual.PlusEnd!.Value.Y).Should()
+                .BeApproximately(reference.Center.Y - reference.PlusEnd!.Value.Y, 1e-8);
+        }
+    }
+
+    [Theory]
     [InlineData(ChartType.Scatter)]
     [InlineData(ChartType.Bubble)]
     public void BuildScenePlan_NumericAxesUseTheirOwnErrorMagnitudes(ChartType type)
