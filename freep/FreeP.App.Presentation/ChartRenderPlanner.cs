@@ -2348,6 +2348,11 @@ public static partial class ChartRenderPlanner
                     continue;
                 }
 
+                // Trendlines must use the same horizontal axis direction as
+                // the series they overlay, including scatter and bubble charts.
+                if (chart.CategoryAxis.ReverseOrder)
+                    xFraction = 1 - xFraction;
+
                 var current = new ChartPlanPoint(
                     plot.X + xFraction * plot.Width,
                     MapCartesianFractionToY(

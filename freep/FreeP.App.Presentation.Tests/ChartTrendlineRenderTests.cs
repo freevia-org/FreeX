@@ -5,6 +5,32 @@ namespace FreeP.App.Compositor.Tests;
 
 public sealed class ChartTrendlineRenderTests
 {
+    [Theory]
+    [InlineData(ChartType.Line, ChartSceneGeometryKind.Line)]
+    [InlineData(ChartType.Scatter, ChartSceneGeometryKind.Scatter)]
+    [InlineData(ChartType.Bubble, ChartSceneGeometryKind.Bubble)]
+    public void Trendline_ReverseHorizontalAxisMirrorsProjection(ChartType type, ChartSceneGeometryKind kind)
+    {
+        var chart = new ChartShape { ChartType = type };
+        chart.Categories.AddRange(["A", "B", "C"]);
+        var series = new ChartSeries { Trendline = new ChartTrendline() };
+        series.XValues.AddRange([1, 2, 3]);
+        series.Values.AddRange([2, 4, 6]);
+        chart.Series.Add(series);
+        var plot = new ChartPlanRect(20, 30, 400, 200);
+        var normal = ChartRenderPlanner.BuildTrendlinePrimitives(chart, plot, kind).Single().Segments;
+
+        chart.CategoryAxis.ReverseOrder = true;
+        var reversed = ChartRenderPlanner.BuildTrendlinePrimitives(chart, plot, kind).Single().Segments;
+        reversed.Count.Should().Be(normal.Count);
+        for (int i = 0; i < normal.Count; i++)
+        {
+            reversed[i].Start.X.Should().BeApproximately(plot.X + plot.Right - normal[i].Start.X, 0.001);
+            reversed[i].End.X.Should().BeApproximately(plot.X + plot.Right - normal[i].End.X, 0.001);
+            reversed[i].Start.Y.Should().BeApproximately(normal[i].Start.Y, 0.001);
+        }
+    }
+
     [Fact]
     public void ScenePlan_RendersLinearTrendlineAcrossCategoryPlot()
     {
