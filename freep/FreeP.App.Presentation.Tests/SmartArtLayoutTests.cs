@@ -787,7 +787,7 @@ public sealed class SmartArtLayoutTests
     }
 
     [Fact]
-    public void PictureStrips_WithNodePictures_UsesLivePictureLineupGeometry()
+    public void PictureStrips_WithNodePictures_UsesStackedEditableRows()
     {
         var data = MakeData(SmartArtFamily.List, "Alpha", "Beta", "Gamma");
         data.LayoutUniqueId = "urn:microsoft.com/office/officeart/2005/8/layout/pictureStrips";
@@ -802,6 +802,21 @@ public sealed class SmartArtLayoutTests
         shapes.Where(s => s.Kind == SlideShapeKind.AutoShape)
             .Select(s => s.PlainText)
             .Should().ContainInOrder("Alpha", "Beta", "Gamma");
+        var pictures = shapes.Where(s => s.Kind == SlideShapeKind.Picture).ToList();
+        pictures.Select(s => s.OffsetXEmu).Should().OnlyContain(x => x == pictures[0].OffsetXEmu);
+        pictures.Select(s => s.OffsetYEmu).Should().BeInAscendingOrder();
+        shapes.Where(s => s.Kind == SlideShapeKind.AutoShape)
+            .Should().OnlyContain(s => s.OffsetXEmu > pictures[0].OffsetXEmu + pictures[0].ExtentCxEmu);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(7)]
+    public void PictureStrips_UnsupportedCountReturnsFallback(int count)
+    {
+        var data = MakeData(SmartArtFamily.List, Enumerable.Range(0, count).Select(i => i.ToString()).ToArray());
+        data.LayoutUniqueId = "urn:microsoft.com/office/officeart/2005/8/layout/pictureStrips";
+        SmartArtLayoutEngine.Layout(data, FrameX, FrameY, FrameCx, FrameCy, DefaultTheme()).Should().BeNull();
     }
 
     [Fact]
