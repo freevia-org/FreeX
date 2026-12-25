@@ -15,6 +15,37 @@ public sealed class ShapeRenderSequenceTests
     }
 
     [Fact]
+    public void Dispatch_InnerShadowPaintsAfterFill()
+    {
+        var effects = new ResolvedShapeEffects
+        {
+            HasInnerShadow = true,
+            InnerShadowAlpha = 128,
+            InnerShadowDistDip = 6,
+            InnerShadowDirDeg = 90
+        };
+        var passes = ResolvedShapeEffectRenderPlanner.PlanInnerShadow(effects);
+        passes.Should().ContainSingle();
+        passes[0].OffsetX.Should().BeApproximately(0, 0.001);
+        passes[0].OffsetY.Should().BeApproximately(6, 0.001);
+        passes[0].Alpha.Should().Be(128);
+        var steps = Run(Shape(effects));
+        steps.IndexOf("inner:128").Should().BeGreaterThan(steps.IndexOf("draw:outline=True"));
+    }
+
+    [Fact]
+    public void InnerShadow_BlurUsesBoundedSamplesAndDisabledEffectIsEmpty()
+    {
+        ResolvedShapeEffectRenderPlanner.PlanInnerShadow(null).Should().BeEmpty();
+        var passes = ResolvedShapeEffectRenderPlanner.PlanInnerShadow(new ResolvedShapeEffects
+        {
+            HasInnerShadow = true, InnerShadowAlpha = 180, InnerShadowBlurDip = 8
+        });
+        passes.Should().HaveCount(9);
+        passes.Should().OnlyContain(pass => pass.Alpha > 0 && pass.Alpha < 180);
+    }
+
+    [Fact]
     public void Dispatch_OrdersEffectsBeforeFillAndBevelAfterIt()
     {
         var steps = Run(Shape(new ResolvedShapeEffects
@@ -269,6 +300,8 @@ public sealed class ShapeRenderSequenceTests
 
         public void StrokeSoftEdge(FreeP.Core.Model.ShapeSoftEdgePass pass) =>
             steps.Add($"softedge:{pass.StrokeWidthDip:F3}:{pass.Alpha}");
+
+        public void DrawInnerShadow(ShapeInnerShadowPass pass) => steps.Add($"inner:{pass.Alpha}");
 
         public void DrawReflection(ShapeReflectionStep step) =>
             steps.Add($"reflection:{step.Opacity:F4}:{step.OffsetXDip:F3}:{step.OffsetYDip:F3}:pivot={step.PivotYDip:F3}:cx={step.CenterXDip:F3}");
