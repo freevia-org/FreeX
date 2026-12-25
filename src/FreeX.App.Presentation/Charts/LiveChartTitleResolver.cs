@@ -1,5 +1,7 @@
 using FreeX.Core.Calc;
 using FreeX.Core.Model;
+using System.Xml;
+using System.Xml.Linq;
 
 namespace FreeX.App.Presentation.Charts;
 
@@ -8,21 +10,53 @@ public static class LiveChartTitleResolver
 {
     public static ChartModel Apply(Workbook workbook, ChartModel chart, SheetId? hostSheetId = null)
     {
-        var formula = chart.TitleFormula?.Trim().TrimStart('=');
+        ChartModel? projection = null;
+        void Resolve(string? formula, string? current, Action<ChartModel, string> set)
+        {
+            if (TryResolve(workbook, chart, hostSheetId, formula, out var text) && text != current)
+            {
+                projection ??= chart.ShallowClone();
+                set(projection, text);
+            }
+        }
+
+        Resolve(chart.TitleFormula, chart.Title, (target, text) => target.Title = text);
+        Resolve(ReadAxisFormula(chart.XAxisTitleVerbatimXml), chart.XAxisTitle, (target, text) => target.XAxisTitle = text);
+        Resolve(ReadAxisFormula(chart.YAxisTitleVerbatimXml), chart.YAxisTitle, (target, text) => target.YAxisTitle = text);
+        Resolve(ReadAxisFormula(chart.SecondaryAxisTitleVerbatimXml), chart.SecondaryAxisTitle,
+            (target, text) => target.SecondaryAxisTitle = text);
+        return projection ?? chart;
+    }
+
+    private static string? ReadAxisFormula(string? xml)
+    {
+        if (string.IsNullOrEmpty(xml) || !xml.Contains("strRef", StringComparison.Ordinal))
+            return null;
+        try
+        {
+            XNamespace chartNs = "http://schemas.openxmlformats.org/drawingml/2006/chart";
+            return XElement.Parse(xml).Element(chartNs + "tx")?.Element(chartNs + "strRef")?.Element(chartNs + "f")?.Value;
+        }
+        catch (XmlException)
+        {
+            return null;
+        }
+    }
+
+    private static bool TryResolve(Workbook workbook, ChartModel chart, SheetId? hostSheetId, string? source, out string text)
+    {
+        text = "";
+        var formula = source?.Trim().TrimStart('=');
         if (string.IsNullOrWhiteSpace(formula) ||
             !ChartWorkbookReferenceResolver.TryParseReferenceRange(formula, hostSheetId ?? chart.DataRange.Start.Sheet,
                 name => workbook.GetSheet(name)?.Id, workbook.NamedRanges,
                 (name, sheet) => workbook.TryGetNamedRange(name, sheet, out var range) ? range : null,
                 out var reference) || reference.Start != reference.End || workbook.GetSheet(reference.Start.Sheet) is null)
-            return chart;
+            return false;
 
         var read = ViewportService.CreateChartDataCellReader(workbook,
             new ChartModel { DataRange = reference }, includeHiddenCells: true);
-        var (_, text) = read(reference.Start.Row, reference.Start.Col);
-        if (text == chart.Title)
-            return chart;
-        var projection = chart.ShallowClone();
-        projection.Title = text;
-        return projection;
+        (_, text) = read(reference.Start.Row, reference.Start.Col);
+        return true;
     }
 }

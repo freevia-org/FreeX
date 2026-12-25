@@ -173,7 +173,7 @@ internal static class XlsxChartAxisReader
         chart.SecondaryAxisTitle = ReadAxisTitle(axisElement);
         chart.SecondaryAxisTitleLayout = XlsxChartMetadataReader.ReadManualLayout(AxisTitleLayout(axisElement));
         var title = AxisTitle(axisElement);
-        var titleProperties = FirstRunProperties(title);
+        var titleProperties = FirstRunProperties(title) ?? FirstTextRunProperties(title?.Element(ChartNs + "txPr"));
         if (int.TryParse(titleProperties?.Attribute("sz")?.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var titleSize))
             chart.SecondaryAxisTitleFontSize = Math.Clamp(titleSize / 100.0, 6, 72);
         var titleFill = titleProperties?.Element(DrawingNs + "solidFill");
@@ -312,7 +312,16 @@ internal static class XlsxChartAxisReader
         var titleElement = AxisTitle(axisElement);
         ApplyAxisTitleRotation(titleElement, chart, isXAxis);
 
-        var runProperties = FirstRunProperties(titleElement);
+        if (titleElement is not null && HasRichAxisTitleFormatting(titleElement))
+        {
+            var verbatim = titleElement.ToString(SaveOptions.DisableFormatting);
+            if (isXAxis)
+                chart.XAxisTitleVerbatimXml = verbatim;
+            else
+                chart.YAxisTitleVerbatimXml = verbatim;
+        }
+
+        var runProperties = FirstRunProperties(titleElement) ?? FirstTextRunProperties(titleElement?.Element(ChartNs + "txPr"));
         if (runProperties is null)
             return;
 
@@ -361,16 +370,6 @@ internal static class XlsxChartAxisReader
             }
         }
 
-        // Capture verbatim title XML when formatting is richer than the model fields can represent.
-        // This preserves bold/italic/per-run colors/multiple-run titles on round-trip.
-        if (titleElement is not null && HasRichAxisTitleFormatting(titleElement))
-        {
-            var verbatim = titleElement.ToString(SaveOptions.DisableFormatting);
-            if (isXAxis)
-                chart.XAxisTitleVerbatimXml = verbatim;
-            else
-                chart.YAxisTitleVerbatimXml = verbatim;
-        }
     }
 
     /// <summary>
@@ -380,7 +379,8 @@ internal static class XlsxChartAxisReader
     /// </summary>
     private static bool HasRichAxisTitleFormatting(XElement titleElement)
     {
-        if (titleElement.Descendants(DrawingNs + "p").Skip(1).Any() ||
+        if (titleElement.Element(ChartNs + "tx")?.Element(ChartNs + "strRef") is not null ||
+            titleElement.Descendants(DrawingNs + "p").Skip(1).Any() ||
             titleElement.Descendants(DrawingNs + "br").Any())
             return true;
 

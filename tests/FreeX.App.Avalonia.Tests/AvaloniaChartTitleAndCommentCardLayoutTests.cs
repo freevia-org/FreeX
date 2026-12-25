@@ -28,6 +28,36 @@ public sealed class AvaloniaChartTitleAndCommentCardLayoutTests
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(RibbonHeadlessApp).Assembly);
 
     [Fact]
+    public async Task LinkedAxisTitle_RendersCurrentWorksheetText()
+    {
+        await Session.Dispatch(() =>
+        {
+            var workbook = new Workbook("Linked axis");
+            var sheet = workbook.AddSheet("Data");
+            sheet.SetCell(new CellAddress(sheet.Id, 1, 2), new TextValue("Current axis"));
+            var chart = new ChartModel
+            {
+                Type = ChartType.Column, DataRange = GridRange.Parse("A1:A2", sheet.Id),
+                XAxisTitle = "Cached axis", XAxisTitleVerbatimXml = """
+                    <c:title xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart">
+                      <c:tx><c:strRef><c:f>Data!$B$1</c:f></c:strRef></c:tx>
+                    </c:title>
+                    """
+            };
+            var request = new ChartLayoutRequest
+            {
+                Chart = chart, Categories = ["A", "B"],
+                Series = [new ChartSeriesData { SeriesIndex = 0, Values = [10, 20] }],
+                PlotArea = new PlotRect(40, 20, 240, 150), TextMeasurer = new AvaloniaTextMeasurer()
+            };
+            request = LiveChartRangeDataLabelResolver.Apply(workbook, request, sheet.Id);
+            var visual = AvaloniaChartVisualFactory.Render(chart, request, WorkbookTheme.Office, 360, 240);
+            Assert.Contains(visual.Canvas.Children.OfType<TextBlock>(), title => title.Text == "Current axis");
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task LinkedChartTitle_RendersCurrentWorksheetText()
     {
         await Session.Dispatch(() =>

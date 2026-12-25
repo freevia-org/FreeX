@@ -18,9 +18,10 @@ public sealed class TabsDialogPlannerTests
                 TabStopAlignment.Decimal);
 
         TabsDialogPlanner.Leaders.Select(choice => choice.Label)
-            .Should().Equal("1 None", "2 ....", "3 ----", "4 ____");
+            .Should().Equal("1 None", "2 ....", "3 ----", "4 ____", "5 ━━━", "6 ····");
         TabsDialogPlanner.Leaders.Select(choice => choice.Value)
-            .Should().Equal(TabLeader.None, TabLeader.Dots, TabLeader.Dashes, TabLeader.Underline);
+            .Should().Equal(TabLeader.None, TabLeader.Dots, TabLeader.Dashes, TabLeader.Underline,
+                TabLeader.Heavy, TabLeader.MiddleDot);
     }
 
     [Fact]
