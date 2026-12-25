@@ -1395,11 +1395,14 @@ public static class MathLayoutEngine
         double em = Em(fontSizePt);
         var baseBox = LayoutNode(acc.Base, fontFamily, fontSizePt, options);
 
-        // Accent placed above: use HRule-style overline for bar (̄) or a glyph for others
-        double accentH = em * 0.25;
+        // Reserve the measured glyph bounds, not just a nominal accent band.
+        var accentGlyph = IsHorizontalRuleAccent(acc.AccentChar)
+            ? null
+            : MakeGlyph(acc.AccentChar, fontFamily, fontSizePt * 0.75, isItalic: false);
+        double accentH = Math.Max(em * 0.25, accentGlyph?.Metrics.Height ?? 0);
         double gap = em * 0.05;
         double totalH = accentH + gap + baseBox.Metrics.Height;
-        double totalW = baseBox.Metrics.Width;
+        double totalW = Math.Max(baseBox.Metrics.Width, accentGlyph?.Metrics.Width ?? 0);
         double ascent = accentH + gap + baseBox.Metrics.Ascent;
 
         var c = new MathBox.Container();
@@ -1425,13 +1428,12 @@ public static class MathLayoutEngine
         else
         {
             // Draw the accent glyph above the base.
-            var accentGlyph = MakeGlyph(acc.AccentChar, fontFamily, fontSizePt * 0.75, isItalic: false);
-            accentGlyph.X = (totalW - accentGlyph.Metrics.Width) / 2;
+            accentGlyph!.X = (totalW - accentGlyph.Metrics.Width) / 2;
             accentGlyph.Y = 0;
             c.Children.Add(accentGlyph);
         }
 
-        baseBox.X = 0; baseBox.Y = accentH + gap;
+        baseBox.X = (totalW - baseBox.Metrics.Width) / 2; baseBox.Y = accentH + gap;
         c.Children.Add(baseBox);
 
         return c;

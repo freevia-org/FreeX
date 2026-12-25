@@ -2677,10 +2677,15 @@ internal static class PptxChartWriter
                 ChartErrorValueType.Percentage => "percentage",
                 ChartErrorValueType.StandardDeviation => "stdDev",
                 ChartErrorValueType.StandardError => "stdErr",
+                ChartErrorValueType.Custom => "cust",
                 _ => "fixedVal",
             })),
             new XElement(C + "noEndCap", new XAttribute("val", BoolValue(bars.NoEndCap))),
-            bars.ValueType == ChartErrorValueType.StandardError ? null :
+            bars.ValueType == ChartErrorValueType.Custom && (bars.PlusValues.Count > 0 || bars.PlusFormula is not null)
+                ? BuildNumericDataSourceEl("plus", bars.PlusFormula, bars.PlusValues) : null,
+            bars.ValueType == ChartErrorValueType.Custom && (bars.MinusValues.Count > 0 || bars.MinusFormula is not null)
+                ? BuildNumericDataSourceEl("minus", bars.MinusFormula, bars.MinusValues) : null,
+            bars.ValueType is ChartErrorValueType.StandardError or ChartErrorValueType.Custom ? null :
                 new XElement(C + "val", new XAttribute("val", bars.Value.ToString("G", CultureInfo.InvariantCulture))));
     }
 
