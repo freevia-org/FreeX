@@ -6303,6 +6303,23 @@ public sealed class SmartArtTests : IDisposable
     }
 
     [Fact]
+    public void Compositor_NestedTarget_RendersSharedDiscsAndEditableLabels()
+    {
+        var path = MakeSmartArtPptxWithNodeTree(
+            layoutUniqueId: "urn:microsoft.com/office/officeart/2005/8/layout/nestedTarget",
+            nodes: [("a", "Outer"), ("b", "Middle"), ("c", "Center")], parOfConnections: []);
+        var pres = PptxPackageReader.Read(path);
+        var data = pres.Slides[0].Shapes.First(s => s.Kind == SlideShapeKind.SmartArt).SmartArt!.Data!;
+        data.Family.Should().Be(SmartArtFamily.Relationship);
+        data.IsLiveLayoutSupported.Should().BeTrue();
+        var shapes = SlideCompositor.Compose(pres, pres.Slides[0]).Skip(1).OfType<DrawOp.Shape>().ToList();
+        shapes.Should().HaveCount(6);
+        shapes.Where(s => s.Text is null).Should().HaveCount(3);
+        shapes.Select(s => s.Text?.Paragraphs.FirstOrDefault()?.Runs.FirstOrDefault()?.Text)
+            .Where(t => t is not null).Should().Equal("Outer", "Middle", "Center");
+    }
+
+    [Fact]
     public void Compositor_CircleRelationship_RendersSharedCentralAndSatelliteCircles()
     {
         var path = MakeSmartArtPptxWithNodeTree(
