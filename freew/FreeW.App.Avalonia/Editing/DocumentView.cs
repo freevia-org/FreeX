@@ -5259,16 +5259,19 @@ public sealed partial class DocumentView : Control
             var baseline = pageHeightPt - (y + lineHeight * 0.82 - _surfacePlan.PageTopDip(page)) / PxPerPoint;
             var color = ParseColor(format.ColorHex);
             var thickness = Math.Max(0.6, FontSizePx(format) / 18 / PxPerPoint);
+            var leaderBaseline = leader == TabLeader.MiddleDot ? baseline + lineHeight * 0.32 / PxPerPoint : baseline;
             void Stroke(double start, double end) => pagesOps[page].Add(new Free.Shared.Pdf.PdfLine(
-                PdfPageX(start), baseline, PdfPageX(end), baseline, color, thickness));
+                PdfPageX(start), leaderBaseline, PdfPageX(end), leaderBaseline, color,
+                leader == TabLeader.Heavy ? thickness * 2 : thickness));
 
-            if (leader == TabLeader.Underline)
+            if (leader is TabLeader.Underline or TabLeader.Heavy)
                 Stroke(x1, x2);
             else
             {
-                var step = leader == TabLeader.Dots ? 5.0 : 7.0;
-                var length = leader == TabLeader.Dots ? 1.0 : 4.0;
-                for (var start = x1 + (leader == TabLeader.Dots ? 1.5 : 0); start < x2; start += step)
+                var dotted = leader is TabLeader.Dots or TabLeader.MiddleDot;
+                var step = dotted ? 5.0 : 7.0;
+                var length = dotted ? 1.0 : 4.0;
+                for (var start = x1 + (dotted ? 1.5 : 0); start < x2; start += step)
                     Stroke(start, Math.Min(x2, start + length));
             }
         }
@@ -21642,6 +21645,18 @@ public sealed partial class DocumentView : Control
 
         switch (leader)
         {
+            case TabLeader.Heavy:
+                context.DrawLine(new Pen(brush, thickness * 2),
+                    new Point(x1, y + lineH * 0.82), new Point(x2, y + lineH * 0.82));
+                break;
+            case TabLeader.MiddleDot:
+            {
+                var dotY = y + lineH * 0.50;
+                var radius = Math.Max(0.7, thickness * 0.6);
+                for (var x = x1 + 2.5; x < x2 - radius; x += Math.Max(5, radius * 5))
+                    context.FillRectangle(brush, new Rect(x - radius, dotY - radius, radius * 2, radius * 2));
+                break;
+            }
             case TabLeader.Underline:
             {
                 // Solid underline across the full gap.

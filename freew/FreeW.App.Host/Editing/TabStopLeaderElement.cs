@@ -45,6 +45,13 @@ public sealed class TabStopLeaderElement : FrameworkElement
             case TabLeader.Underline:
                 drawingContext.DrawLine(pen, new Point(0, 0.5), new Point(ActualWidth, 0.5));
                 break;
+            case TabLeader.Heavy:
+                drawingContext.DrawLine(new Pen(brush, 2), new Point(0, 1), new Point(ActualWidth, 1));
+                break;
+            case TabLeader.MiddleDot:
+                for (var x = 2.0; x < ActualWidth - 1; x += 5)
+                    drawingContext.DrawEllipse(brush, null, new Point(x, ActualHeight - 4), 1, 1);
+                break;
             case TabLeader.Dots:
                 for (var x = 2.0; x < ActualWidth - 1; x += 5)
                     drawingContext.DrawEllipse(brush, null, new Point(x, 0.5), 1, 1);

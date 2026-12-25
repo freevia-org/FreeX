@@ -778,6 +778,19 @@ public sealed partial class SlideCanvas : Control
             dc.DrawGeometry(null, new Pen(fillBrush, pass.StrokeWidthDip), _geometry);
         }
 
+        public readonly void DrawInnerShadow(ShapeInnerShadowPass pass)
+        {
+            if (_geometry is null) return;
+            double pad = Math.Abs(pass.OffsetX) + Math.Abs(pass.OffsetY) + 1;
+            var b = shape.BoundsDip;
+            var exterior = new CombinedGeometry(GeometryCombineMode.Exclude,
+                new RectangleGeometry(new Rect(b.X - pad, b.Y - pad, b.Width + 2 * pad, b.Height + 2 * pad)), _geometry);
+            var brush = new SolidColorBrush(Color.FromArgb(pass.Alpha, pass.Color.R, pass.Color.G, pass.Color.B));
+            using var clip = dc.PushGeometryClip(_geometry);
+            using var transform = dc.PushTransform(Matrix.CreateTranslation(pass.OffsetX, pass.OffsetY));
+            dc.DrawGeometry(brush, null, exterior);
+        }
+
         // Reflection: mirror the shape's own fill+outline below itself, faded via an opacity
         // mask, then flip the whole masked result about a pivot below the shape -- the same
         // shadow/fade/flip shape as the DrawOp.Picture reflection block in RenderPicture below,

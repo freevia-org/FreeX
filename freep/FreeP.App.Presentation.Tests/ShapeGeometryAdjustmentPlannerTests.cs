@@ -397,6 +397,54 @@ public sealed class ShapeGeometryAdjustmentPlannerTests
     }
 
     [Fact]
+    public void CustomGeometry_AllowsVerticesAndControlsOutsideThePathExtent()
+    {
+        var path = new CustomGeometryPath { PathW = 100, PathH = 100 };
+        path.Segments.Add(new(CustomSegmentKind.MoveTo, X: 0, Y: 50));
+        path.Segments.Add(new(CustomSegmentKind.CubicBezTo, X: 20, Y: 0,
+            X1: 80, Y1: 0, X2: 100, Y2: 50));
+        var shape = MakeCustomShape(path);
+
+        var vertex = ShapeGeometryAdjustmentPlanner.BuildMutationPlan(
+            shape, Bounds, "custom:0:0", new LayoutPoint(-30, 140));
+        vertex.CustomPoint!.X.Should().Be(-20);
+        vertex.CustomPoint.Y.Should().Be(120);
+        var control = ShapeGeometryAdjustmentPlanner.BuildMutationPlan(
+            shape, Bounds, "custom:0:1:c1", new LayoutPoint(250, -10));
+        control.CustomPoint!.X.Should().Be(120);
+        control.CustomPoint.Y.Should().Be(-30);
+
+        path.Segments[0] = path.Segments[0] with { X = vertex.CustomPoint.X, Y = vertex.CustomPoint.Y };
+        path.Segments[1] = path.Segments[1] with { X = control.CustomPoint.X, Y = control.CustomPoint.Y };
+        var contour = CustomGeometryBuilder.BuildCustom([path], Bounds).Contours.Single();
+        contour.Start.Should().Be(new LayoutPoint(-30, 140));
+        contour.Segments.Single().Control1.Should().Be(new LayoutPoint(250, -10));
+    }
+
+    [Fact]
+    public void CustomArcStart_AllowsPredecessorOutsideThePathExtent()
+    {
+        var path = new CustomGeometryPath { PathW = 100, PathH = 100 };
+        path.Segments.Add(new(CustomSegmentKind.MoveTo, X: 80, Y: 50));
+        path.Segments.Add(new(CustomSegmentKind.ArcTo, WR: 30, HR: 20, SwAng: 90));
+        var shape = MakeCustomShape(path);
+
+        var plan = ShapeGeometryAdjustmentPlanner.BuildMutationPlan(
+            shape, Bounds, "arc:0:1:start", new LayoutPoint(-10, 130));
+        plan.CustomPoint!.SegmentIndex.Should().Be(0);
+        plan.CustomPoint.X.Should().Be(-10);
+        plan.CustomPoint.Y.Should().BeApproximately(110, 1e-9);
+    }
+
+    [Fact]
+    public void CustomGeometry_RejectsNonFinitePointer()
+    {
+        var plan = ShapeGeometryAdjustmentPlanner.BuildMutationPlan(
+            MakeCustomTriangle(), Bounds, "custom:0:0", new LayoutPoint(double.NaN, 20));
+        plan.ShouldApply.Should().BeFalse();
+    }
+
+    [Fact]
     public void Build_CustomGeometry_ExposesCubicAndQuadraticControlHandles()
     {
         var path = new CustomGeometryPath { PathW = 100, PathH = 100 };

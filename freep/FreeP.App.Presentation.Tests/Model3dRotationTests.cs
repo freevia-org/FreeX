@@ -1,6 +1,7 @@
 using System.Xml.Linq;
 using Free.Shared.Drawing;
 using FreeP.App.Compositor;
+using FreeP.App.Localization;
 using FreeP.Core.IO;
 using FreeP.Core.Model;
 
@@ -85,5 +86,22 @@ public sealed class Model3dRotationTests
         Model3dRotationSession.TryCreate(malformed).Should().BeNull();
         var (_, noTransform, _) = Create("<model3d xmlns=\"http://schemas.microsoft.com/office/drawing/2017/model3d\"/>");
         Model3dRotationSession.TryCreate(noTransform).Should().BeNull();
+        var (_, dtd, _) = Create("<!DOCTYPE model3d [<!ENTITY x 'test'>]><model3d>&x;</model3d>");
+        Model3dRotationSession.TryCreate(dtd).Should().BeNull();
+    }
+
+    [Fact]
+    public void DialogTextResolvesFromTheResourceCatalog()
+    {
+        string[] keys =
+        [
+            "Model3d_Rotation_Title", "Model3d_Rotation_X", "Model3d_Rotation_Y",
+            "Model3d_Rotation_Z", "Model3d_Rotation_PreviewNotice", "Model3d_Rotation_InvalidInput",
+            "Model3d_Rotation_Reset", "Model3d_Rotation_Accept", "Model3d_Rotation_Cancel"
+        ];
+        foreach (var key in keys)
+            Loc.GetNeutralResourceKeys().Should().Contain(key);
+        Model3dRotationText.Accept.Should().Be(Loc.Get("Model3d_Rotation_Accept"));
+        Model3dRotationText.PreviewNotice.Should().Be(Loc.Get("Model3d_Rotation_PreviewNotice"));
     }
 }
