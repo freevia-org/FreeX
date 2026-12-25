@@ -8133,6 +8133,15 @@ Changing cell value: {2}</value>
   <data name="ScenarioManager_ScenarioNameAutomationName" xml:space="preserve">
     <value>Scenario name</value>
   </data>
+  <data name="AutoFilter_DatePresetThisQuarter" xml:space="preserve">
+    <value>This Quarter</value>
+  </data>
+  <data name="AutoFilter_DatePresetLastQuarter" xml:space="preserve">
+    <value>Last Quarter</value>
+  </data>
+  <data name="AutoFilter_DatePresetNextQuarter" xml:space="preserve">
+    <value>Next Quarter</value>
+  </data>
   <data name="AutoFilter_DatePresetNextMonth" xml:space="preserve">
     <value>Next Month</value>
   </data>
