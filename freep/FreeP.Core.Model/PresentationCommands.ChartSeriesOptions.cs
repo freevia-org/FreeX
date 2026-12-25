@@ -18,6 +18,7 @@ public sealed class SetChartSeriesOptionsCommand : IPresentationCommand
     private ShapeFill? _oldFill;
     private ChartDataLabels? _oldDataLabels;
     private ChartErrorBars? _oldErrorBars;
+    private ChartErrorBars? _oldSecondaryErrorBars;
     private ChartTrendline? _oldTrendline;
 
     public SetChartSeriesOptionsCommand(int slideIndex, uint shapeId, ChartSeriesOptions options)
@@ -60,6 +61,7 @@ public sealed class SetChartSeriesOptionsCommand : IPresentationCommand
         _oldFill = series.Fill;
         _oldDataLabels = CloneDataLabels(series.DataLabels);
         _oldErrorBars = CloneErrorBars(series.ErrorBars);
+        _oldSecondaryErrorBars = CloneErrorBars(series.SecondaryErrorBars);
         _oldTrendline = CloneTrendline(series.Trendline);
 
         series.SmoothLine = _newOptions.SmoothLine;
@@ -78,6 +80,8 @@ public sealed class SetChartSeriesOptionsCommand : IPresentationCommand
         series.Fill = _newOptions.Fill;
         series.DataLabels = CloneDataLabels(_newOptions.DataLabels);
         series.ErrorBars = CloneErrorBars(_newOptions.ErrorBars);
+        if (series.ErrorBars is null || series.SecondaryErrorBars?.Direction == series.ErrorBars.Direction)
+            series.SecondaryErrorBars = null;
         series.Trendline = CloneTrendline(_newOptions.Trendline);
 
         if (_newOptions.LineColor is not null ||
@@ -123,6 +127,7 @@ public sealed class SetChartSeriesOptionsCommand : IPresentationCommand
         series.Fill = _oldFill;
         series.DataLabels = CloneDataLabels(_oldDataLabels);
         series.ErrorBars = CloneErrorBars(_oldErrorBars);
+        series.SecondaryErrorBars = CloneErrorBars(_oldSecondaryErrorBars);
         series.Trendline = CloneTrendline(_oldTrendline);
         ChartHelper.MarkWorkbookDirty(chart);
     }

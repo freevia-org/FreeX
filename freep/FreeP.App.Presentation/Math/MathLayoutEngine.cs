@@ -876,6 +876,7 @@ public static class MathLayoutEngine
 
         // Sub: top at baseline + 0.25em
         double subY = baseline + em * 0.25;
+        subY = ResolveScriptClearance(subY, supY, supBox.Metrics.Height, em);
 
         // HB3: for a normal-size base, supY is negative (the superscript
         // rises above the base's own top). Shift the whole box down by the
@@ -916,6 +917,9 @@ public static class MathLayoutEngine
             ? scriptX + scriptW - scriptBoxWidth
             : scriptX;
 
+    private static double ResolveScriptClearance(double subY, double supY, double supHeight, double em) =>
+        Math.Max(subY, supY + supHeight + em * 0.20);
+
     private static MathBox LayoutPreSubSup(MathNode.PreSubSup ps, string fontFamily, double fontSizePt, LayoutOptions options)
     {
         double em = Em(fontSizePt);
@@ -928,6 +932,7 @@ public static class MathLayoutEngine
         double baseline = baseBox.Metrics.Ascent;
         double supY = baseline - em * 0.40 - supBox.Metrics.Ascent;
         double subY = baseline + em * 0.25;
+        subY = ResolveScriptClearance(subY, supY, supBox.Metrics.Height, em);
 
         double deficit = supY < 0 ? -supY : 0;
         double baseY = deficit;

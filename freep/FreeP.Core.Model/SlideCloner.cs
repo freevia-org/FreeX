@@ -362,6 +362,7 @@ public static class SlideCloner
                 OnSecondaryAxis   = s.OnSecondaryAxis,
                 DataLabels        = CloneChartDataLabels(s.DataLabels),
                 ErrorBars         = CloneChartErrorBars(s.ErrorBars),
+                SecondaryErrorBars = CloneChartErrorBars(s.SecondaryErrorBars),
                 Trendline         = CloneChartTrendline(s.Trendline),
                 OverrideChartType = s.OverrideChartType,
                 ValueColorScale = CloneChartValueColorScale(s.ValueColorScale),

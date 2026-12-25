@@ -2523,6 +2523,8 @@ internal static class PptxChartWriter
 
         var errBars = BuildErrorBarsEl(series.ErrorBars);
         if (errBars is not null) el.Add(errBars);
+        var secondaryErrBars = BuildErrorBarsEl(series.SecondaryErrorBars);
+        if (secondaryErrBars is not null) el.Add(secondaryErrBars);
 
         // X values (c:xVal)
         if (series.XValues.Count > 0)
