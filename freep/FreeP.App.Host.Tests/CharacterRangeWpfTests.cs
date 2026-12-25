@@ -17,12 +17,15 @@ public sealed class CharacterRangeWpfTests
     public void EquivalentClickGatedFadesReuseTheSameClip() => VerifyMixedFades(equivalent: true);
 
     [StaFact]
+    public void RepeatedParagraphFadesReuseTheSameClip() => VerifyMixedFades(equivalent: true, paragraphPair: true);
+
+    [StaFact]
     public void CrossingEntrancesRevealOnlyNewText() => VerifyMixedFades(equivalent: false, crossing: true);
 
     [StaFact]
     public void ContainedExitHidesOnlyInnerText() => VerifyMixedFades(equivalent: false, contained: true);
 
-    private static void VerifyMixedFades(bool equivalent, bool crossing = false, bool contained = false)
+    private static void VerifyMixedFades(bool equivalent, bool crossing = false, bool contained = false, bool paragraphPair = false)
     {
         var deck = Presentation.CreateEmpty();
         var slide = deck.Slides[0];
@@ -36,8 +39,9 @@ public sealed class CharacterRangeWpfTests
             Preset = AnimationPreset.Fade, ParagraphRangeStart = 0, ParagraphRangeEnd = 0 });
         slide.Animations.Add(new ShapeAnimation { ShapeId = 7, Kind = crossing ? AnimationKind.Entrance : AnimationKind.Exit,
             Preset = AnimationPreset.Fade, Trigger = equivalent || crossing || contained ? AnimationTrigger.OnClick : AnimationTrigger.WithPrevious,
-            CharacterRangeStart = contained ? 3u : crossing ? 6u : equivalent ? 0u : 11u,
-            CharacterRangeEnd = contained ? 6u : equivalent ? 9u : 16u });
+            CharacterRangeStart = paragraphPair ? null : contained ? 3u : crossing ? 6u : equivalent ? 0u : 11u,
+            CharacterRangeEnd = paragraphPair ? null : contained ? 6u : equivalent ? 9u : 16u,
+            ParagraphRangeStart = paragraphPair ? 0u : null, ParagraphRangeEnd = paragraphPair ? 0u : null });
         var window = new SlideShowWindow(deck, startIndex: 0);
         try
         {

@@ -1395,6 +1395,9 @@ public static class MathLayoutEngine
         double em = Em(fontSizePt);
         var baseBox = LayoutNode(acc.Base, fontFamily, fontSizePt, options);
 
+        if (acc.AccentChar == "\u20D7")
+            return LayoutVectorAccent(baseBox, em);
+
         // Reserve the measured glyph bounds, not just a nominal accent band.
         var accentGlyph = IsHorizontalRuleAccent(acc.AccentChar)
             ? null
@@ -1437,6 +1440,28 @@ public static class MathLayoutEngine
         c.Children.Add(baseBox);
 
         return c;
+    }
+
+    private static MathBox LayoutVectorAccent(MathBox baseBox, double em)
+    {
+        double width = Math.Max(baseBox.Metrics.Width, em * 0.45);
+        double accentHeight = em * 0.24;
+        double gap = em * 0.06;
+        double thickness = Math.Max(1, em * 0.045);
+        double head = Math.Min(width * 0.4, accentHeight * 0.75);
+        double mid = accentHeight / 2;
+        var result = new MathBox.Container();
+        result.Metrics.Width = width;
+        result.Metrics.Height = accentHeight + gap + baseBox.Metrics.Height;
+        result.Metrics.Ascent = accentHeight + gap + baseBox.Metrics.Ascent;
+
+        AddLine(result, 0, mid, width, mid, thickness);
+        AddLine(result, width - head, mid - head / 2, width, mid, thickness);
+        AddLine(result, width - head, mid + head / 2, width, mid, thickness);
+        baseBox.X = (width - baseBox.Metrics.Width) / 2;
+        baseBox.Y = accentHeight + gap;
+        result.Children.Add(baseBox);
+        return result;
     }
 
     private static bool IsHorizontalRuleAccent(string accentChar) =>

@@ -5,6 +5,24 @@ namespace FreeP.App.Compositor.Tests;
 
 public sealed class ChartTrendlineRenderTests
 {
+    [Fact]
+    public void ScenePlan_ExponentialUsesPositiveAuthoredIntercept()
+    {
+        var chart = new ChartShape { ChartType = ChartType.LineMarkers, Categories = { "A", "B", "C" } };
+        var series = new ChartSeries
+        {
+            Trendline = new ChartTrendline { Type = ChartTrendlineType.Exponential, Intercept = 2, DisplayEquation = true },
+        };
+        series.Values.AddRange(new double?[] { 4, 8, 16 });
+        chart.Series.Add(series);
+        var trend = ChartRenderPlanner.BuildScenePlan(chart, new ChartPlanRect(0, 0, 400, 300)).Trendlines.Single();
+        trend.Labels.Single().Text.Should().StartWith("y = 2e^");
+        trend.Labels.Single().Text.Should().Contain("0.693");
+
+        series.Trendline!.Intercept = 0;
+        ChartRenderPlanner.BuildScenePlan(chart, new ChartPlanRect(0, 0, 400, 300)).Trendlines.Should().BeEmpty();
+    }
+
     [Theory]
     [InlineData(ChartTrendlineType.Linear)]
     [InlineData(ChartTrendlineType.Polynomial)]

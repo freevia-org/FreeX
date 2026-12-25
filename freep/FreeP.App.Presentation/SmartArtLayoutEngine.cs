@@ -268,6 +268,10 @@ public static class SmartArtLayoutEngine
         if (data.Family == SmartArtFamily.Hierarchy && IsLabeledHierarchyLayout(data.LayoutUniqueId))
             return LayoutLabeledHierarchy(data, frameXEmu, frameYEmu, frameCxEmu, frameCyEmu, stylePlan);
 
+        if (data.Family == SmartArtFamily.Relationship &&
+            data.LayoutUniqueId.Replace('\\', '/').Trim().Split('/').Last().Equals("funnel", StringComparison.OrdinalIgnoreCase))
+            return LayoutFunnelRelationship(nodes, frameXEmu, frameYEmu, frameCxEmu, frameCyEmu, stylePlan);
+
         if (data.Family == SmartArtFamily.Relationship && IsBalanceLayout(data.LayoutUniqueId))
             return LayoutBalance(nodes, frameXEmu, frameYEmu, frameCxEmu, frameCyEmu, stylePlan);
 
@@ -347,6 +351,38 @@ public static class SmartArtLayoutEngine
                     left, top, colW, childH, shapeKind: DrawingShapeKind.Rectangle, bold: false));
             }
         }
+        return shapes;
+    }
+
+    private static IReadOnlyList<SlideShape>? LayoutFunnelRelationship(
+        List<SmartArtNode> nodes, long x, long y, long w, long h, SmartArtStylePlan styles)
+    {
+        if (nodes.Count is < 2 or > 5 || w <= 0 || h <= 0)
+            return null;
+
+        long width = Math.Max((long)(w * 0.84), 1);
+        long height = Math.Max((long)(h * 0.78), 1);
+        long rimH = Math.Max((long)(h * 0.08), 1);
+        long top = y + (h - height - rimH) / 2 + rimH;
+        long center = x + w / 2;
+        var shapes = new List<SlideShape>(nodes.Count + 1);
+        for (int i = 0; i < nodes.Count; i++)
+        {
+            double fraction = (double)i / (nodes.Count - 1);
+            long sectionW = Math.Max((long)(width * (1 - 0.58 * fraction)), 1);
+            long sectionTop = top + height * i / nodes.Count;
+            long sectionBottom = top + height * (i + 1) / nodes.Count;
+            var section = MakeBox((uint)(1800 + i), nodes[i].Text,
+                styles.GetNodeStyle(i, nodes[i].Level, SmartArtFamily.Relationship),
+                center - sectionW / 2, sectionTop, sectionW, Math.Max(sectionBottom - sectionTop, 1),
+                shapeKind: DrawingShapeKind.Trapezoid);
+            section.FlipV = true;
+            shapes.Add(section);
+        }
+        var rim = MakeBox(1810, "", styles.GetNodeStyle(0, nodes[0].Level, SmartArtFamily.Relationship),
+            center - width / 2, top - rimH / 2, width, rimH, shapeKind: DrawingShapeKind.Ellipse);
+        rim.TextBody = null;
+        shapes.Add(rim);
         return shapes;
     }
 

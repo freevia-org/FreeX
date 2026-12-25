@@ -3041,6 +3041,12 @@ public static class PptxPackageReader
             {
                 balanceData.IsLiveLayoutSupported = true;
             }
+            else if (smart.Data is { } funnelData && IsFunnelLayout(funnelData.LayoutUniqueId)
+                     && SmartArtNodeTraversal.FlattenPreorder(funnelData).Count is >= 2 and <= 5
+                     && CanUseSimpleNodeCache(smart, funnelData))
+            {
+                funnelData.IsLiveLayoutSupported = true;
+            }
             TryAttachPictureNodePictures(smart, archive);
         }
         catch
@@ -3780,6 +3786,10 @@ public static class PptxPackageReader
 
         if (IsBalanceLayout(layoutUniqueId) && smart.FallbackShapes.Count == 0
             && SmartArtNodeTraversal.FlattenPreorder(data).Count == 2)
+            data.IsLiveLayoutSupported = true;
+
+        if (IsFunnelLayout(layoutUniqueId) && smart.FallbackShapes.Count == 0 &&
+            SmartArtNodeTraversal.FlattenPreorder(data).Count is >= 2 and <= 5)
             data.IsLiveLayoutSupported = true;
 
         if (IsSubStepsLayout(layoutUniqueId) && data.Nodes.Count is >= 2 and <= 5 &&
@@ -4802,7 +4812,7 @@ public static class PptxPackageReader
         var uid = uniqueId.Replace('\\', '/').Trim().ToLowerInvariant();
         var layoutId = uid.Split('/').Last();
         if (layoutId == "substeps") return SmartArtFamily.Process;
-        if (layoutId == "balance") return SmartArtFamily.Relationship;
+        if (layoutId is "balance" or "funnel") return SmartArtFamily.Relationship;
 
         // Office's generic default definition is list-like, but it is only
         // renderable below after the exact audited cache signature is proven.
@@ -4839,6 +4849,9 @@ public static class PptxPackageReader
 
     private static bool IsBalanceLayout(string uniqueId) =>
         uniqueId.Replace('\\', '/').Trim().Split('/').Last().Equals("balance", StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsFunnelLayout(string uniqueId) =>
+        uniqueId.Replace('\\', '/').Trim().Split('/').Last().Equals("funnel", StringComparison.OrdinalIgnoreCase);
 
     private static bool IsSubStepsLayout(string uniqueId) =>
         uniqueId.Replace('\\', '/').Trim().Split('/').Last().Equals("subSteps", StringComparison.OrdinalIgnoreCase);

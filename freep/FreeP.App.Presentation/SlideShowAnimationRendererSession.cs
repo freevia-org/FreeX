@@ -1104,6 +1104,15 @@ public static class SlideShowAnimationOverlayPlanner
                 .ToArray();
             var wholeAnimations = shapeAnimations.Where(animation => !animation.ParagraphRangeStart.HasValue && !animation.HasCharacterRange).ToArray();
             IReadOnlyDictionary<ShapeAnimation, (uint Start, uint End)>? mixedRanges = null;
+            if (characterRanges.Length == 0 && rangedAnimations.Length == 2 && wholeAnimations.Length == 0)
+            {
+                mixedRanges = SlideShowMixedTextFadePlanner.Plan(shape, [], rangedAnimations, shapeAnimations);
+                if (mixedRanges is not null)
+                {
+                    characterRanges = rangedAnimations;
+                    rangedAnimations = [];
+                }
+            }
             if (characterRanges.Length > 0 && rangedAnimations.Length > 0)
             {
                 mixedRanges = SlideShowMixedTextFadePlanner.Plan(shape, characterRanges, rangedAnimations, shapeAnimations);

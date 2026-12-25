@@ -2448,11 +2448,16 @@ public static partial class ChartRenderPlanner
         switch (trendline.Type)
         {
             case ChartTrendlineType.Exponential:
+                // y = b * exp(a*x); the authored intercept b must be positive
+                // before it can be represented as the constant term in log space.
+                if (trendline.Intercept is { } b && (!double.IsFinite(b) || b <= 0))
+                    break;
                 fitSamples = fitSamples.Where(item => item.Y > 0).ToList();
                 if (fitSamples.Count >= 2 && TryFitPolynomial(
                     fitSamples.Select(item => (item.X, Math.Log(item.Y))).ToArray(),
                     1,
-                    out var exponential))
+                    out var exponential,
+                    trendline.Intercept is { } intercept ? Math.Log(intercept) : null))
                 {
                     evaluator = x => Math.Exp(EvaluatePolynomial(exponential, x));
                     equation = $"y = {FormatTrendlineNumber(Math.Exp(exponential[0]))}e^({FormatTrendlineNumber(exponential[1])}x)";

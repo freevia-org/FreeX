@@ -3301,7 +3301,7 @@ public sealed class SlideCanvasAvaloniaTests
         await Run(() =>
         {
             var chart = new ChartShape { ChartType = ChartType.LineMarkers, Categories = { "A", "B", "C", "D" } };
-            var series = new ChartSeries { Trendline = new ChartTrendline { Intercept = 0 } };
+            var series = new ChartSeries { Trendline = new ChartTrendline { Type = ChartTrendlineType.Exponential, Intercept = 1 } };
             series.Values.AddRange(new double?[] { 3, 5, 7, 9 });
             chart.Series.Add(series);
             var presentation = MakePresentation(presence =>
