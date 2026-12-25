@@ -846,13 +846,13 @@ public sealed class MathLayoutEngineTests
     }
 
     [Fact]
-    public void Delim_TwoElements_DefaultSepChr_RendersComma()
+    public void Delim_TwoElements_DefaultSepChr_RendersVerticalLine()
     {
         var delim = new MathNode.Delim("(", ")", new MathNode[] { Run("x"), Run("y") });
         var box = MathLayoutEngine.Layout(delim, "Cambria Math", FontSizePt);
 
         var glyphs = AllGlyphs(box).Cast<MathBox.Glyph>().ToList();
-        glyphs.Should().Contain(g => g.Text == ",", "the default (absent) m:sepChr is \",\" per ECMA-376 §22.1.2.20");
+        glyphs.Should().Contain(g => g.Text == "\u2502", "the default (absent) m:sepChr is U+2502");
     }
 
     [Fact]
@@ -1593,6 +1593,26 @@ public sealed class MathLayoutEngineTests
         spacedSecondRow.Y.Should().BeGreaterThan(defaultSecondRow.Y,
             "explicit m:rSpRule metadata should increase the shared vertical matrix gap");
         spacedContainer.Metrics.Height.Should().BeGreaterThan(defaultContainer.Metrics.Height);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void OmmlArray_RowSpacingMultipleUsesHalfLines(bool matrix)
+    {
+        string Markup(int spacing)
+        {
+            string props = $"<m:rSpRule m:val=\"4\"/><m:rSp m:val=\"{spacing}\"/>";
+            string row = "<m:e><m:r><m:t>x</m:t></m:r></m:e>";
+            return matrix
+                ? "<m:m><m:mPr>" + props + "</m:mPr><m:mr>" + row + "</m:mr><m:mr>" + row + "</m:mr></m:m>"
+                : "<m:eqArr><m:eqArrPr>" + props + "</m:eqArrPr>" + row + row + "</m:eqArr>";
+        }
+
+        double Height(int spacing) => MathLayoutEngine.Layout(ParseOmml(Markup(spacing)), "Cambria Math", FontSizePt).Metrics.Height;
+        double lineHeight = MathLayoutEngine.Layout(Run("M"), "Cambria Math", FontSizePt).Metrics.Height;
+        (Height(2) - Height(0)).Should().BeApproximately(lineHeight, 0.01);
+        (Height(4) - Height(2)).Should().BeApproximately(lineHeight, 0.01);
     }
 
     [Fact]

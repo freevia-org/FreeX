@@ -52,7 +52,10 @@ public sealed class WordFadeWpfTests
     [StaFact]
     public void CharacterTargetWordClipLeavesUnselectedTextUnchanged() => VerifyWordClip(ranged: true);
 
-    private static void VerifyWordClip(bool ranged)
+    [StaFact]
+    public void BackwardsWordClipRevealsLastWordFirst() => VerifyWordClip(ranged: false, backwards: true);
+
+    private static void VerifyWordClip(bool ranged, bool backwards = false)
     {
         var deck = Presentation.CreateEmpty();
         var slide = deck.Slides[0];
@@ -65,6 +68,8 @@ public sealed class WordFadeWpfTests
         slide.Animations.Add(new ShapeAnimation { ShapeId = 7, Preset = AnimationPreset.Fade,
             CharacterRangeStart = ranged ? 6u : null, CharacterRangeEnd = ranged ? 14u : null,
             Kind = AnimationKind.Entrance, PreservedIterationXml = """<p:iterate xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" type="wd"><p:tmPct val="50000"/></p:iterate>""" });
+        if (backwards) slide.Animations[0].PreservedIterationXml = slide.Animations[0].PreservedIterationXml!
+            .Replace("type=\"wd\"", "type=\"wd\" backwards=\"1\"");
         var window = new SlideShowWindow(deck, startIndex: 0);
         try
         {
@@ -95,7 +100,7 @@ public sealed class WordFadeWpfTests
             var before = Frame();
             targets.Resolve(words[0])!.Opacity = 1;
             var after = Frame();
-            var first = measure.Measure(shape, ranged ? 6u : 0u, ranged ? 8u : 4u)!.Single();
+            var first = measure.Measure(shape, backwards ? 10u : ranged ? 6u : 0u, backwards ? 14u : ranged ? 8u : 4u)!.Single();
             double sx = 960d / (deck.SlideSizeCxEmu / 9525d), sy = 540d / (deck.SlideSizeCyEmu / 9525d);
             int changed = 0, outside = 0;
             for (int y = 0; y < 540; y++)
