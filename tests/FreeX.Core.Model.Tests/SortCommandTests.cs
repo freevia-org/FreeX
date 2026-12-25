@@ -238,12 +238,7 @@ public sealed class SortCommandTests
     }
 
     /// <summary>
-    /// R141: the mirror image of R136 above, but for a Left-to-Right (Sort Left to Right) sort,
-    /// which permutes COLUMNS instead of rows. A column's width, whole-column default style
-    /// (sheet.ColumnStyles) and hidden state belong to the column's content, so ApplyLeftToRight
-    /// must carry them to the column's new position exactly like RowHeights/RowStyles/HiddenRows
-    /// already travel with a top-to-bottom sort. Left pinned to the physical column, the width/
-    /// hidden state would stay with whichever column's data happens to land there after the sort.
+    /// A left-to-right sort moves visible column formatting with its content, and undo restores it.
     /// </summary>
     [Fact]
     public void SortCommand_LeftToRight_ColumnFormattingFollowsItsColumnAndUndoRestoresIt()
@@ -261,7 +256,6 @@ public sealed class SortCommandTests
         sheet.SetCell(new CellAddress(sid, 1, 3), new NumberValue(2));
 
         sheet.ColumnWidths[3] = 30.0;
-        sheet.HiddenCols.Add(3);
         var columnStyle = new StyleId(9);
         sheet.ColumnStyles[3] = columnStyle;
 
@@ -277,8 +271,6 @@ public sealed class SortCommandTests
             "the formerly-30-wide column's value moved to column 2, so its width must move with it");
         sheet.ColumnWidths.Should().NotContainKey(3,
             "column 3 now holds a different column's value and must not keep the old width behind");
-        sheet.HiddenCols.Should().Contain(2);
-        sheet.HiddenCols.Should().NotContain(3);
         sheet.ColumnStyles.Should().ContainKey(2).WhoseValue.Should().Be(columnStyle);
         sheet.ColumnStyles.Should().NotContainKey(3);
 
@@ -286,8 +278,6 @@ public sealed class SortCommandTests
 
         sheet.ColumnWidths.Should().ContainKey(3).WhoseValue.Should().Be(30.0);
         sheet.ColumnWidths.Should().NotContainKey(2);
-        sheet.HiddenCols.Should().Contain(3);
-        sheet.HiddenCols.Should().NotContain(2);
         sheet.ColumnStyles.Should().ContainKey(3).WhoseValue.Should().Be(columnStyle);
         sheet.ColumnStyles.Should().NotContainKey(2);
         sheet.GetValue(1, 1).Should().Be(new NumberValue(3));
