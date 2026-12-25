@@ -274,6 +274,30 @@ public sealed class MathLayoutEngineTests
         growLayout.Metrics.Height.Should().BeGreaterThan(noGrowLayout.Metrics.Height);
     }
 
+    [Theory]
+    [InlineData("subSup")]
+    [InlineData("undOvr")]
+    public void OmmlNary_EmptyOperatorRetainsLimitsWithoutDrawingOperator(string location)
+    {
+        var node = ParseOmml(
+            "<m:nary><m:naryPr><m:chr m:val=\"\"/><m:limLoc m:val=\"" + location + "\"/></m:naryPr>" +
+            "<m:sub><m:r><m:t>i</m:t></m:r></m:sub><m:sup><m:r><m:t>n</m:t></m:r></m:sup>" +
+            "<m:e><m:r><m:t>x</m:t></m:r></m:e></m:nary>");
+        var layout = MathLayoutEngine.Layout(node, "Cambria Math", FontSizePt);
+        var glyphs = MathBoxRenderPlanner.Plan(layout, 10, 20, SrgbColor.Black, "Cambria Math")
+            .OfType<MathDrawOp.DrawGlyph>().Select(g => g.Text).ToArray();
+        glyphs.Should().BeEquivalentTo(new[] { "i", "n", "x" });
+    }
+
+    [Fact]
+    public void OmmlNary_EmptyOperatorWithoutLimitsUsesOperandWidth()
+    {
+        var node = ParseOmml("<m:nary><m:naryPr><m:chr/></m:naryPr><m:e><m:r><m:t>x</m:t></m:r></m:e></m:nary>");
+        var layout = MathLayoutEngine.Layout(node, "Cambria Math", FontSizePt);
+        var operand = MathLayoutEngine.Layout(Run("x"), "Cambria Math", FontSizePt);
+        layout.Metrics.Width.Should().BeApproximately(operand.Metrics.Width, 0.01);
+    }
+
     [Fact]
     public void OmmlNaryGrow_RenderPlanCarriesScaledOperatorGlyph()
     {
