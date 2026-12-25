@@ -241,6 +241,10 @@ public static class SmartArtLayoutEngine
         if (data.Family == SmartArtFamily.Relationship && IsBalanceLayout(data.LayoutUniqueId))
             return LayoutBalance(nodes, frameXEmu, frameYEmu, frameCxEmu, frameCyEmu, stylePlan);
 
+        if (data.Family == SmartArtFamily.Cycle &&
+            data.LayoutUniqueId.Replace('\\', '/').Trim().Split('/').Last().Equals("nonDirectionalCycle", StringComparison.OrdinalIgnoreCase))
+            return LayoutNonDirectionalCycle(nodes, frameXEmu, frameYEmu, frameCxEmu, frameCyEmu, stylePlan);
+
         return data.Family switch
         {
             SmartArtFamily.Process   => LayoutProcess  (nodes, frameXEmu, frameYEmu, frameCxEmu, frameCyEmu, stylePlan),
@@ -3420,6 +3424,44 @@ public static class SmartArtLayoutEngine
                 boxH));
         }
 
+        return shapes;
+    }
+
+    private static IReadOnlyList<SlideShape>? LayoutNonDirectionalCycle(
+        List<SmartArtNode> nodes, long x, long y, long w, long h, SmartArtStylePlan styles)
+    {
+        if (nodes.Count is < 3 or > 6 || w <= 0 || h <= 0)
+            return null;
+
+        // Use a circular ring even in a rectangular frame. Links have no direction;
+        // draw them first so the editable circular nodes cover their endpoints.
+        double diameter = Math.Min(w, h) * 0.9;
+        double radius = diameter * 0.34;
+        long nodeSize = Math.Max((long)(diameter * Math.Min(0.30,
+            Math.Sin(Math.PI / nodes.Count) * 0.55)), 1);
+        var centers = new (long X, long Y)[nodes.Count];
+        for (int i = 0; i < nodes.Count; i++)
+        {
+            double angle = -Math.PI / 2 + i * 2 * Math.PI / nodes.Count;
+            centers[i] = ((long)(x + w / 2.0 + radius * Math.Cos(angle)),
+                (long)(y + h / 2.0 + radius * Math.Sin(angle)));
+        }
+
+        var shapes = new List<SlideShape>(nodes.Count * 2);
+        uint id = 1000;
+        for (int i = 0; i < nodes.Count; i++)
+        {
+            var a = centers[i];
+            var b = centers[(i + 1) % nodes.Count];
+            shapes.Add(MakeConnector(id++, a.X, a.Y, b.X, b.Y, styles.Connector));
+        }
+        for (int i = 0; i < nodes.Count; i++)
+        {
+            var c = centers[i];
+            shapes.Add(MakeBox(id++, nodes[i].Text, styles.GetNodeStyle(i, nodes[i].Level, SmartArtFamily.Cycle),
+                c.X - nodeSize / 2, c.Y - nodeSize / 2, nodeSize, nodeSize,
+                shapeKind: DrawingShapeKind.Ellipse));
+        }
         return shapes;
     }
 
