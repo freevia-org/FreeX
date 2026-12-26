@@ -12,6 +12,21 @@ public sealed class DocumentViewFormattingMarksTests
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(FreeWHeadlessApp).Assembly);
 
     [Fact]
+    public async Task Manual_line_breaks_are_not_shown_as_paragraph_ends() =>
+        await Session.Dispatch(() =>
+        {
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            document.Blocks.Add(new Paragraph("First\nSecond"));
+            var view = new DocumentView { ShowParagraphMarks = true };
+            view.LoadDocument(document);
+            view.Measure(new Size(800, 2000));
+            new string(view.FormattingMarksForTest.Select(mark => mark.Glyph).ToArray()).Should().Be(
+                $"{FormattingMarks.ManualLineBreak}{FormattingMarks.Pilcrow}");
+            document.Paragraphs.Single().PlainText.Should().Be("First\nSecond");
+        }, CancellationToken.None);
+
+    [Fact]
     public async Task Show_marks_overlays_spaces_tabs_and_each_paragraph_without_editing_text() =>
         await Session.Dispatch(() =>
         {

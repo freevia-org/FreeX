@@ -13720,7 +13720,7 @@ public sealed partial class DocumentView : Control
 
         // End-of-line / end-of-paragraph sentinel carries the caret slot after the last char.
         if (isLast || endsWithManualBreak)
-            _placed.Add(new PlacedChar(blockIndex, SourceOffsetAtBoundary(to), x, pageSpaceY, 0, lineHeight, RunFormatting.Default, '\0', Sentinel: true));
+            _placed.Add(new PlacedChar(blockIndex, SourceOffsetAtBoundary(to), x, pageSpaceY, 0, lineHeight, RunFormatting.Default, '\0', Sentinel: true, ManualBreak: endsWithManualBreak));
 
         _layoutContentY = contentY + lineHeight;
     }
@@ -27765,7 +27765,7 @@ public sealed partial class DocumentView : Control
         {
             if (pc.Sentinel)
             {
-                yield return (pc, FormattingMarks.Pilcrow);
+                yield return (pc, pc.ManualBreak ? FormattingMarks.ManualLineBreak : FormattingMarks.Pilcrow);
                 continue;
             }
 
@@ -34638,7 +34638,8 @@ public sealed partial class DocumentView : Control
         Run? SourceRun = null,
         CellTextDirection CellTextDirection = CellTextDirection.Horizontal,
         Point? CellTextRotationCenter = null,
-        Rect? CellTextClip = null)
+        Rect? CellTextClip = null,
+        bool ManualBreak = false)
     {
         /// <summary>True when this glyph is inside a table cell (as opposed to a body paragraph).</summary>
         public bool IsCell => CellRow >= 0;
