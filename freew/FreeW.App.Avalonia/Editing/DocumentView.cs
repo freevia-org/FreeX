@@ -22890,7 +22890,7 @@ public sealed partial class DocumentView : Control
         DocumentRulerInteractionPlanner.TryBuildHorizontalMetrics(
             _contentLeft,
             _contentLeft + _contentWidth,
-            zoom: 1);
+            zoom: 1, pageStartDip: _pageLeft, pageEndDip: _pageLeft + _pageWidth);
 
     private DocumentRulerVerticalMetrics? RulerVerticalMetrics() =>
         DocumentRulerInteractionPlanner.TryBuildVerticalMetrics(
@@ -23055,11 +23055,7 @@ public sealed partial class DocumentView : Control
                         drag.StartFormatting,
                         drag.Kind,
                         pointPt);
-                    FormatSelectedParagraphs(formatting => Indentation.SetIndents(
-                        formatting,
-                        next.IndentLeftPt,
-                        next.IndentRightPt,
-                        next.FirstLineIndentPt));
+                    FormatSelectedParagraphs(formatting => DocumentRulerInteractionPlanner.ApplyDraggedIndent(formatting, next, drag.Kind));
                     break;
                 }
                 case DocumentRulerDragKind.RightIndent:
@@ -23069,11 +23065,7 @@ public sealed partial class DocumentView : Control
                         drag.StartFormatting,
                         drag.Kind,
                         fromRight);
-                    FormatSelectedParagraphs(formatting => Indentation.SetIndents(
-                        formatting,
-                        next.IndentLeftPt,
-                        next.IndentRightPt,
-                        next.FirstLineIndentPt));
+                    FormatSelectedParagraphs(formatting => DocumentRulerInteractionPlanner.ApplyDraggedIndent(formatting, next, drag.Kind));
                     break;
                 }
                 case DocumentRulerDragKind.TabStop:

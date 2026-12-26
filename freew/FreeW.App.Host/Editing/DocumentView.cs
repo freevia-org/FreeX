@@ -4308,6 +4308,13 @@ public sealed partial class DocumentView : RichTextBox
     public void SetParagraphIndents(double left, double right, double firstLine) =>
         FormatSelectedModelParagraphs(f => Indentation.SetIndents(f, left, right, firstLine));
 
+    internal void ApplyRulerIndent(ParagraphFormatting planned, DocumentRulerDragKind kind) =>
+        FormatSelectedModelParagraphs(f => ApplyRulerIndentToParagraph(f, planned, kind));
+
+    internal static ParagraphFormatting ApplyRulerIndentToParagraph(
+        ParagraphFormatting target, ParagraphFormatting planned, DocumentRulerDragKind kind) =>
+        DocumentRulerInteractionPlanner.ApplyDraggedIndent(target, planned, kind);
+
     /// <summary>
     /// The left/right/first-line indents (points) of the first paragraph spanned by the current
     /// selection, or <see cref="ParagraphFormatting.Default"/>'s indents if there is none. Used to seed
