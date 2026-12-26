@@ -2148,11 +2148,8 @@ public static partial class WorkbookPdfContentBuilder
             return false;
         request = ChartErrorBarRangeResolver.Apply(workbook, request, sheet.Id);
         request = ChartRangeDataLabelResolver.Apply(workbook, request, sheet.Id);
-        // Excel's series-by-category data table replaces the category axis labels with its header
-        // row (shared with the Avalonia chart visual).
-        chart = ChartDataTableLayoutPlanner.HideCategoryLabelsUnderTable(request.Chart);
-        if (!ReferenceEquals(chart, request.Chart))
-            request = request.WithChart(chart);
+        request = ChartDataTableLayoutPlanner.PrepareCategoryLabels(request);
+        chart = request.Chart;
         request = request.WithChartSize(chartBlock.Bounds.Width, chartBlock.Bounds.Height);
 
         var dataTableRows = chart.DataTable is null || request.Series.Count == 0

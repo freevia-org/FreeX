@@ -153,6 +153,34 @@ public static class ChartDataTableLayoutPlanner
         return clone;
     }
 
+    /// <summary>Projects category labels for a table while retaining multi-level groups.</summary>
+    public static ChartLayoutRequest PrepareCategoryLabels(ChartLayoutRequest request)
+    {
+        var chart = request.Chart;
+        if (chart.DataTable is not null && chart.ShowXAxisLabels &&
+            ChartDataTableRowsPlanner.AlignsToCategoryAxis(chart) && !chart.XAxisNoMultiLevelLabels &&
+            ChartCategoryHierarchy.Read(chart) is { Items.Count: > 1 } hierarchy)
+        {
+            var rows = request.DataTableRows ?? ChartDataTableRowsPlanner.Build(chart, request.Series, request.Categories);
+            if (rows.Count > 0)
+            {
+                var leaves = hierarchy.Items[0].ToDictionary(point => point.Index, point => point.Text);
+                var header = rows[0].ToArray();
+                for (var column = 1; column < header.Length; column++)
+                {
+                    var index = column - 1;
+                    var source = request.SourcePointIndexes is { } indexes && index < indexes.Count ? indexes[index] : index;
+                    header[column] = leaves.GetValueOrDefault(source, string.Empty);
+                }
+                rows = new[] { (IReadOnlyList<string>)header }.Concat(rows.Skip(1)).ToArray();
+            }
+            return request.WithDataTableRows(rows).WithSuppressedCategoryTickLabels();
+        }
+
+        var projected = HideCategoryLabelsUnderTable(chart);
+        return ReferenceEquals(projected, chart) ? request : request.WithChart(projected);
+    }
+
     /// <summary>Measures the physical height of a horizontal axis title, including rotation.</summary>
     public static double MeasureBottomTitleExtent(
         ChartModel chart, AxisLayout axis, bool secondary, ITextMeasurer textMeasurer)
@@ -214,7 +242,8 @@ public static class ChartDataTableLayoutPlanner
 
             // Axis labels and titles are painted outside the plot rectangle. Keep them above the
             // data-table footer instead of letting the footer start on the same line as the axis rule.
-            return AxisTickLength + 1 + labelExtent + titleExtent + DataTableAxisGap;
+            var groupExtent = axis.GroupLabels.Select(group => group.OutwardOffset + group.Extent).DefaultIfEmpty(0).Max();
+            return Math.Max(AxisTickLength + 1 + labelExtent, groupExtent) + titleExtent + DataTableAxisGap;
         });
     }
 }

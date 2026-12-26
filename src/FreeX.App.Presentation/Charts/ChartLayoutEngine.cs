@@ -2820,13 +2820,25 @@ public static class ChartLayoutEngine
             ticks.Add(new AxisTick(i, scale.Transform(x), label, ChartCategoryAxisSkip.IsShown(i, tickInterval)));
         }
 
+        var groups = ChartCategoryHierarchy.LayoutGroups(request, hierarchy, ticks, side, labelAngle, scale);
+        if (request.SuppressCategoryTickLabels && side is AxisSide.Bottom or AxisSide.Top)
+        {
+            // The table supplies the leaf labels. Move the remaining groups inward by the
+            // leaf-label extent used when their offsets were calculated.
+            var gap = ChartAxisLabelPlacement.CategoryGap(ChartAxisLabelStyle.FontSize(request.Chart, true),
+                request.Chart.XAxisLabelOffset) + 3;
+            var leafExtent = groups.Count == 0 ? 0 : Math.Max(0, groups.Min(group => group.OutwardOffset) - gap);
+            groups = groups.Select(group => group with { OutwardOffset = group.OutwardOffset - leafExtent }).ToArray();
+            ticks = ticks.Select(tick => tick with { Label = string.Empty }).ToList();
+        }
+
         return new AxisLayout
         {
             Side = side,
             Title = side is AxisSide.Bottom or AxisSide.Top ? request.Chart.XAxisTitle : request.Chart.YAxisTitle,
             LinePosition = linePosition,
             Ticks = ticks,
-            GroupLabels = ChartCategoryHierarchy.LayoutGroups(request, hierarchy, ticks, side, labelAngle, scale),
+            GroupLabels = groups,
             Scale = scale,
             LabelAngle = labelAngle,
         };
