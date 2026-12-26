@@ -26834,10 +26834,10 @@ public sealed partial class DocumentView : Control
         ApplyRunFormatting(f => f with { HighlightColorHex = string.IsNullOrWhiteSpace(colorHex) ? null : colorHex });
 
     public void SetCharacterBorder(ParagraphBorder? border) =>
-        ApplyCharacterFormattingToParagraphs(f => f with { CharacterBorder = border });
+        ApplyCharacterDecoration(f => f with { CharacterBorder = border });
 
     public void SetCharacterShading(string? colorHex, ShadingPattern pattern = ShadingPattern.Clear) =>
-        ApplyCharacterFormattingToParagraphs(f => f with
+        ApplyCharacterDecoration(f => f with
         {
             CharacterShadingHex = string.IsNullOrWhiteSpace(colorHex) ? null : colorHex,
             CharacterShadingPattern = string.IsNullOrWhiteSpace(colorHex) ? ShadingPattern.Clear : pattern,
