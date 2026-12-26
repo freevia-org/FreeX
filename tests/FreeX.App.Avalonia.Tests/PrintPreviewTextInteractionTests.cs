@@ -71,6 +71,28 @@ public sealed class PrintPreviewTextInteractionTests
     });
 
     [Theory]
+    [InlineData(RawInputModifiers.Meta)]
+    [InlineData(RawInputModifiers.Control)]
+    public Task ModalPreviewToolbarFocus_SelectsAndCopiesPageText(RawInputModifiers modifier) =>
+        Run(async (window, clipboard) =>
+        {
+            var sheet = window.Session.ActiveSheet;
+            sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new TextValue("Alpha"));
+            sheet.SetCell(new CellAddress(sheet.Id, 1, 2), new TextValue("Beta"));
+            var dialog = await OpenPreviewAsync(window);
+            var canvas = dialog.GetVisualDescendants().OfType<PrintPreviewTextCanvas>().Single();
+            Find<Button>(dialog, "PrintPreviewZoomInButton").Focus();
+            canvas.HasSelection.Should().BeFalse();
+            dialog.KeyPress(Key.A, modifier, PhysicalKey.A, null);
+            dialog.KeyRelease(Key.A, modifier, PhysicalKey.A, null);
+            canvas.HasSelection.Should().BeTrue();
+            dialog.KeyPress(Key.C, modifier, PhysicalKey.C, null);
+            dialog.KeyRelease(Key.C, modifier, PhysicalKey.C, null);
+            await DrainAsync();
+            clipboard.Text.Should().Contain("Alpha").And.Contain("Beta");
+        });
+
+    [Theory]
     [InlineData(false, RawInputModifiers.Meta)]
     [InlineData(true, RawInputModifiers.Control)]
     public Task SelectAllCopiesTheFocusedPreviewPage(bool backstage, RawInputModifiers modifier) =>

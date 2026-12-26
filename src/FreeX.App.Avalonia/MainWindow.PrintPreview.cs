@@ -536,6 +536,14 @@ public sealed partial class MainWindow
                     Render();
                     e.Handled = true;
                 }
+                else if (e.Key == Key.A && textCanvas is not null &&
+                         e.Source is not TextBox &&
+                         !(e.Source is Visual source && source.FindAncestorOfType<TextBox>() is not null))
+                {
+                    textCanvas.Focus();
+                    textCanvas.SelectAllText();
+                    e.Handled = true;
+                }
                 else if (e.Key == Key.F && findBox.IsEnabled)
                 {
                     findBox.Focus();
