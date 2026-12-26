@@ -213,6 +213,8 @@ public sealed partial class MainWindow : Window
             throw new ArgumentOutOfRangeException(nameof(documentWindowNumber));
 
         _optionsStore = optionsStore;
+        if (OperatingSystem.IsMacOS())
+            NativeMenu.SetMenu(this, CreateMacOsFileMenu());
         _documentWindowPlanner = documentWindowPlanner ?? new FreeWDocumentWindowPlanner();
         _documentWindowNumber = documentWindowNumber;
         _documentPersistence = documentPersistence ?? new DocumentPersistenceWorkflow();

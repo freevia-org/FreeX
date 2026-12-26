@@ -1,5 +1,6 @@
 using System.Globalization;
 using Avalonia;
+using Avalonia.Controls;
 using Free.Shared.AppServices;
 using Free.Shared.Theme;
 using Free.Shared.Theme.Avalonia;
@@ -12,6 +13,13 @@ namespace FreeW.App.Avalonia;
 
 public sealed partial class App : Application
 {
+    public App()
+    {
+        Name = "FreeW";
+        if (OperatingSystem.IsMacOS())
+            NativeMenu.SetMenu(this, CreateMacOsApplicationMenu());
+    }
+
     internal static Theme ActiveTheme { get; private set; } = FreeWApplicationStartup.Theme.DefaultTheme;
 
     internal static SisterAvaloniaStandardDesktopProfile<App, MainWindow, FreeWOptions> DesktopProfile { get; } =

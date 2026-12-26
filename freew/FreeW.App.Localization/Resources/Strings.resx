@@ -1459,4 +1459,8 @@
   <data name="CitationOptions_SuppressYear_Label" xml:space="preserve"><value>Suppress year</value></data>
   <data name="CitationOptions_SuppressTitle_Label" xml:space="preserve"><value>Suppress title</value></data>
   <data name="ReadAloud_BackendUnavailable_Status" xml:space="preserve"><value>Read Aloud requires an installed system speech engine.</value></data>
+  <data name="MacMenu_File" xml:space="preserve"><value>File</value></data>
+  <data name="MacMenu_SaveAs" xml:space="preserve"><value>Save As…</value></data>
+  <data name="MacMenu_Close" xml:space="preserve"><value>Close</value></data>
+  <data name="MacMenu_About" xml:space="preserve"><value>About FreeW</value></data>
 </root>
