@@ -505,6 +505,10 @@ public sealed class WorksheetBackgroundPixelTests
                     }
                     if (!across)
                         sheet.AddMergedRegion(GridRange.Parse("A1:C1", sheet.Id));
+                    // Keep the selection border off row 1: on the merged reference it would cover
+                    // the clipped edge of rotated text and hide those pixels.
+                    var away = new CellAddress(sheet.Id, 3, 4);
+                    window.Session.SelectRange(new GridRange(away, away));
                     window.Session.UpdateViewportSize(120, 300);
                     var root = new Grid { Children = { window.RebuildSheetGridForTest() } };
                     root.Measure(new Size(300, 120));
