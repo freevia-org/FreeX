@@ -494,7 +494,8 @@ public static class DocumentNoteRegionPlanner
         Func<NoteRowLayout, string, double>? measureText = null,
         Func<DocumentFootnoteContinuationFragment, double>? measureFragment = null,
         Func<Run, bool>? includeRun = null,
-        Func<Run, string>? displayText = null)
+        Func<Run, string>? displayText = null,
+        double interNoteSpacingDip = 0)
     {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(footnoteIds);
@@ -529,9 +530,11 @@ public static class DocumentNoteRegionPlanner
                 var state = states[stateIndex];
                 var noteMetrics = MetricsOf(state.Row.Layout, metrics);
                 lineHeight = noteMetrics.LineHeightDip;
-                if (remainingHeight < lineHeight)
+                var gap = fragments.Count == 0 ? 0 : Math.Max(0, interNoteSpacingDip);
+                var fragmentSpace = remainingHeight - gap;
+                if (fragmentSpace < lineHeight)
                     break;
-                var maxLines = Math.Max(1, (int)Math.Floor(remainingHeight / lineHeight));
+                var maxLines = Math.Max(1, (int)Math.Floor(fragmentSpace / lineHeight));
                 var start = state.Offset;
                 DocumentFootnoteContinuationFragment TakeFragment(int lines)
                 {
@@ -549,7 +552,7 @@ public static class DocumentNoteRegionPlanner
                 }
 
                 var fragment = TakeFragment(maxLines);
-                if (measureFragment is not null && fragment.EstimatedHeightDip > remainingHeight)
+                if (measureFragment is not null && fragment.EstimatedHeightDip > fragmentSpace)
                 {
                     var low = 1;
                     var high = maxLines - 1;
@@ -557,7 +560,7 @@ public static class DocumentNoteRegionPlanner
                     while (low <= high)
                     {
                         var middle = low + (high - low) / 2;
-                        if (TakeFragment(middle).EstimatedHeightDip <= remainingHeight)
+                        if (TakeFragment(middle).EstimatedHeightDip <= fragmentSpace)
                         {
                             fitting = middle;
                             low = middle + 1;
@@ -573,7 +576,7 @@ public static class DocumentNoteRegionPlanner
                 }
                 fragments.Add(fragment);
                 state.StartsNote = false;
-                remainingHeight -= fragment.EstimatedHeightDip;
+                remainingHeight -= gap + fragment.EstimatedHeightDip;
 
                 if (fragment.EndsNote)
                     stateIndex++;
