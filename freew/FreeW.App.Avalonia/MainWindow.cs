@@ -2957,6 +2957,7 @@ public sealed partial class MainWindow : Window
 
         _dataFolderItemControl = new StackPanel
         {
+            IsVisible = !OperatingSystem.IsMacOS(),
             Orientation = Orientation.Horizontal,
             VerticalAlignment = VerticalAlignment.Center,
             Children =
@@ -3310,7 +3311,7 @@ public sealed partial class MainWindow : Window
         if (_ribbonHost is not null)
             _ribbonHost.IsVisible = IsChromeVisible(plan.Chrome.Ribbon);
         if (_dataFolderItemControl is not null)
-            _dataFolderItemControl.IsVisible = IsChromeVisible(plan.Chrome.DataFolder);
+            _dataFolderItemControl.IsVisible = !OperatingSystem.IsMacOS() && IsChromeVisible(plan.Chrome.DataFolder);
         if (_statusViewSwitchControl is not null)
             _statusViewSwitchControl.IsVisible = IsChromeVisible(plan.Chrome.ViewSwitch);
         if (_statusZoomControl is not null)
