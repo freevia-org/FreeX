@@ -41,11 +41,53 @@ public sealed class PresentationVideoMorphTests
         transition.MorphOption = "byWord";
         Assert.Null(PresentationVideoMorphPlanner.Plan(transition, source, target));
         transition.MorphOption = "byObject";
-        target.Shapes[0].ExtentCxEmu++;
+        target.Shapes[0].ExtentCxEmu = 0;
         Assert.Null(PresentationVideoMorphPlanner.Plan(transition, source, target));
-        target.Shapes[0].ExtentCxEmu--;
+        target.Shapes[0].ExtentCxEmu = source.Shapes[0].ExtentCxEmu;
         target.Shapes[0].Id = 0;
         Assert.Null(PresentationVideoMorphPlanner.Plan(transition, source, target));
+    }
+
+    [Fact]
+    public void ResizeRotateAndTranslateAboutCenters()
+    {
+        var deck = Deck();
+        var a = deck.Slides[0].Shapes[0];
+        var b = deck.Slides[1].Shapes[0];
+        a.ExtentCxEmu = 100 * 9525;
+        a.ExtentCyEmu = 50 * 9525;
+        a.RotationDeg = 350;
+        b.RotationDeg = 10;
+        var plan = Assert.IsType<PresentationVideoMorphPlan>(PresentationVideoMorphPlanner.Plan(
+            deck.Slides[1].Transition!, deck.Slides[0], deck.Slides[1]));
+        var start = Assert.Single(plan.Sample(0));
+        Assert.Equal(-250, start.TranslateXDip);
+        Assert.Equal(-65, start.TranslateYDip);
+        Assert.Equal(0.5, start.ScaleX);
+        Assert.Equal(0.5, start.ScaleY);
+        Assert.Equal(-20, start.RotationDegrees);
+        var mid = Assert.Single(plan.Sample(0.5));
+        Assert.Equal(0.75, mid.ScaleX);
+        Assert.Equal(-10, mid.RotationDegrees);
+        Assert.Equal(new PresentationVideoShapeAnimationState(7, 1, 0, 0, 1, 1), Assert.Single(plan.Sample(1)));
+    }
+
+    [Fact]
+    public void AnisotropicScalingRequiresAxisAlignedTarget()
+    {
+        var deck = Deck();
+        var a = deck.Slides[0].Shapes[0];
+        var b = deck.Slides[1].Shapes[0];
+        a.ExtentCxEmu /= 2;
+        b.RotationDeg = 45;
+        Assert.Null(PresentationVideoMorphPlanner.Plan(deck.Slides[1].Transition!, deck.Slides[0], deck.Slides[1]));
+        b.RotationDeg = 90;
+        var plan = Assert.IsType<PresentationVideoMorphPlan>(PresentationVideoMorphPlanner.Plan(
+            deck.Slides[1].Transition!, deck.Slides[0], deck.Slides[1]));
+        var start = Assert.Single(plan.Sample(0));
+        Assert.Equal(1, start.ScaleX);
+        Assert.Equal(0.5, start.ScaleY);
+        Assert.Equal(-90, start.RotationDegrees);
     }
 
     [Theory]
