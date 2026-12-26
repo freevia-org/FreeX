@@ -7718,6 +7718,24 @@ public sealed class MainWindowHeadlessTests : IDisposable
     }
 
     [Fact]
+    public async Task AlternatingPictureCircles_shape_composes_shared_circles_and_placeholders()
+    {
+        IReadOnlyList<DrawOp.Shape> liveShapes = [];
+        var ran = await OnUiThread(() =>
+        {
+            var window = new MainWindow(Array.Empty<string>());
+            var shape = MakeSmartArtShape(SmartArtFamily.List,
+                "urn:microsoft.com/office/officeart/2008/layout/AlternatingPictureCircles", ["First", "Second", "Third"]);
+            window.Editor.CurrentSlide!.Shapes.Add(shape);
+            liveShapes = SlideCompositor.Compose(window.Editor.Presentation, window.Editor.CurrentSlide)
+                .OfType<DrawOp.Shape>().Where(op => op.ShapeId is >= 2300 and < 2309).ToList();
+        });
+        if (!ran) return;
+        liveShapes.Select(op => op.Text?.Paragraphs.FirstOrDefault()?.Runs.FirstOrDefault()?.Text)
+            .Should().Contain(new[] { "First", "Second", "Third", "Add picture" });
+    }
+
+    [Fact]
     public async Task PictureOrgChart_shape_composes_shared_cards_and_captions()
     {
         IReadOnlyList<DrawOp.Shape> liveShapes = [];

@@ -1030,6 +1030,36 @@ public sealed class SmartArtLayoutTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AlternatingPictureCircles_UsesEditableAlternatingPhotosOrFallsBack(bool nested)
+    {
+        var data = MakeData(SmartArtFamily.List, "First", "Second", "Third");
+        data.LayoutUniqueId = "urn:microsoft.com/office/officeart/2008/layout/AlternatingPictureCircles";
+        data.Nodes[0].Picture = new ImagePart { Bytes = Minimal1x1Png(), ContentType = "image/png" };
+        if (nested) data.Nodes[0].Children.Add(new SmartArtNode { Text = "Child", Level = 1 });
+        var shapes = SmartArtLayoutEngine.Layout(data, FrameX, FrameY, FrameCx, FrameCy, DefaultTheme());
+        if (nested)
+        {
+            shapes.Should().BeNull();
+            return;
+        }
+        shapes.Should().NotBeNull();
+        shapes!.Should().HaveCount(9);
+        var photo = shapes.Single(s => s.Kind == SlideShapeKind.Picture);
+        photo.PictureFrameGeometry.Should().Be("ellipse");
+        photo.ExtentCxEmu.Should().Be(photo.ExtentCyEmu);
+        var labels = shapes.Where(s => s.PlainText is "First" or "Second" or "Third").ToList();
+        labels.Select(s => s.PlainText).Should().Equal("First", "Second", "Third");
+        labels.Should().OnlyContain(s => s.AutoShapeKind == DrawingShapeKind.Ellipse);
+        var placeholders = shapes.Where(s => s.Name.StartsWith("SmartArt_PicturePlaceholder")).ToList();
+        placeholders.Should().HaveCount(2);
+        photo.OffsetXEmu.Should().BeLessThan(labels[0].OffsetXEmu);
+        placeholders[0].OffsetXEmu.Should().BeGreaterThan(labels[1].OffsetXEmu);
+        placeholders[1].OffsetXEmu.Should().BeLessThan(labels[2].OffsetXEmu);
+    }
+
+    [Theory]
     [InlineData(false, false)]
     [InlineData(true, false)]
     [InlineData(false, true)]
