@@ -1548,22 +1548,8 @@ public sealed partial class DocumentView
             }
         }
         var length = paragraph.PlainText.Length;
-        int WordBoundary(int offset, int direction)
-        {
-            var text = paragraph.PlainText;
-            var index = Math.Clamp(offset, 0, text.Length);
-            if (direction < 0)
-            {
-                while (index > 0 && char.IsWhiteSpace(text[index - 1])) index--;
-                while (index > 0 && !char.IsWhiteSpace(text[index - 1])) index--;
-            }
-            else
-            {
-                while (index < text.Length && !char.IsWhiteSpace(text[index])) index++;
-                while (index < text.Length && char.IsWhiteSpace(text[index])) index++;
-            }
-            return index;
-        }
+        int WordBoundary(int offset, int direction) =>
+            DocumentTextElements.WordBoundary(paragraph.PlainText, offset, direction > 0);
         if (!shift && HasNestedSelection() && e.Key is Key.Left or Key.Right && !ctrl)
         {
             var ranges = NestedSelectionRanges();
