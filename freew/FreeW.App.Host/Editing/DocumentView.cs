@@ -10079,9 +10079,9 @@ public sealed partial class DocumentView : RichTextBox
                     // Cell margins belong to the table and must not receive the sheet expansion.
                     if (expansionDip > 0)
                     {
-                        var margin = block.Margin;
-                        block.Margin = new Thickness((double.IsFinite(margin.Left) ? margin.Left : 0) + expansionDip,
-                            margin.Top, (double.IsFinite(margin.Right) ? margin.Right : 0) + expansionDip, margin.Bottom);
+                        var blockMargin = block.Margin;
+                        block.Margin = new Thickness((double.IsFinite(blockMargin.Left) ? blockMargin.Left : 0) + expansionDip,
+                            blockMargin.Top, (double.IsFinite(blockMargin.Right) ? blockMargin.Right : 0) + expansionDip, blockMargin.Bottom);
                     }
                     break;
             }
