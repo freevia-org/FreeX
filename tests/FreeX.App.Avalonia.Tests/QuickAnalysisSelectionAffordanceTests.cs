@@ -218,6 +218,47 @@ public sealed class QuickAnalysisSelectionAffordanceTests
     }
 
     [Fact]
+    public async Task QuickAnalysisColorScalePreviewKeepsCellValuesVisible()
+    {
+        await Session.Dispatch(async () =>
+        {
+            var window = new MainWindow([]);
+            window.Show();
+            try
+            {
+                var sheet = window.Session.ActiveSheet;
+                for (uint row = 1; row <= 3; row++)
+                    sheet.SetCell(new CellAddress(sheet.Id, row, 1), new NumberValue(row * 10));
+                var range = new GridRange(new CellAddress(sheet.Id, 1, 1), new CellAddress(sheet.Id, 3, 1));
+                window.Session.SelectRange(range);
+                window.Session.UpdateViewportSize(881, 1440);
+                typeof(MainWindow).GetMethod("RefreshShell", BindingFlags.Instance | BindingFlags.NonPublic)!
+                    .Invoke(window, ["Ready"]);
+                Layout(window);
+                await DrainAsync();
+                var item = new QuickAnalysisShellSession().FindOpenItem(sheet, range,
+                    QuickAnalysisShellCapabilities.DialogBacked, "format.colorscale");
+                item.Should().NotBeNull();
+                typeof(MainWindow).GetMethod("ShowQuickAnalysisPreview", BindingFlags.Instance | BindingFlags.NonPublic)!
+                    .Invoke(window, [item]);
+                var layer = GetPrivateField<Canvas>(window, "_quickAnalysisPreviewLayer")!;
+                var cells = layer.Children.OfType<Border>().Where(border => border.Child is not null).ToArray();
+                cells.Should().HaveCount(3);
+                cells.SelectMany(cell => cell.GetVisualDescendants().OfType<TextBlock>())
+                    .Select(label => label.Text).Should().Contain(["10", "20", "30"]);
+                cells.Select(cell => cell.Background?.ToString()).Distinct().Should().HaveCount(3);
+                sheet.ConditionalFormats.Should().BeEmpty();
+            }
+            finally
+            {
+                window.AllowCloseWithoutDirtyPromptForParityCapture();
+                window.Close();
+            }
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task QuickAnalysisClearPreviewRestoresStoredCellAppearanceWithoutEditingRules()
     {
         await Session.Dispatch(async () =>
