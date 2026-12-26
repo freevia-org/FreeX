@@ -142,6 +142,7 @@ public enum SmartArtLayoutPreset
     LabeledHierarchy,
     TableHierarchy,
     PictureGrid,
+    AlternatingPictureCircles,
 }
 
 /// <summary>PowerPoint SmartArt Quick Style choices exposed by the native gallery.</summary>
@@ -609,6 +610,7 @@ public static class SmartArtAuthoringPlanner
             SmartArtLayoutPreset.PictureStrips or
             SmartArtLayoutPreset.ContinuousPictureList or
             SmartArtLayoutPreset.PictureGrid or
+            SmartArtLayoutPreset.AlternatingPictureCircles or
             SmartArtLayoutPreset.VerticalPictureList);
         if (pictureLayout && (smartArt.Data is null || smartArt.Data.Nodes.Count == 0))
         {
@@ -791,6 +793,8 @@ public static class SmartArtAuthoringPlanner
                 ("urn:microsoft.com/office/officeart/2005/8/layout/tableHierarchy", SmartArtFamily.Hierarchy),
             SmartArtLayoutPreset.PictureGrid =>
                 ("urn:microsoft.com/office/officeart/2005/8/layout/pictureGrid", SmartArtFamily.List),
+            SmartArtLayoutPreset.AlternatingPictureCircles =>
+                ("urn:microsoft.com/office/officeart/2008/layout/alternatingPictureCircles", SmartArtFamily.List),
             _ => throw new ArgumentOutOfRangeException(nameof(preset), preset, null),
         };
 
