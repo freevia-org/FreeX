@@ -27,7 +27,7 @@ public partial class MainWindow
 
     private void CaptureFormulaEditCell()
     {
-        if (_formulaEditCell is null && SheetGrid.SelectedRange?.Start is { } activeCell)
+        if (_formulaEditCell is null && GetActiveSelectionCell() is { } activeCell)
         {
             _formulaEditCell = activeCell;
             // freex-cell-editing-modes-F2: mirrors the baseline capture in ShowInlineEditor

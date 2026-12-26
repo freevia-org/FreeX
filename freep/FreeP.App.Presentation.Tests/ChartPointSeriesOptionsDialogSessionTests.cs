@@ -113,6 +113,7 @@ public sealed class ChartPointSeriesOptionsDialogSessionTests
             TrendlineTypeIndex = session.FindTrendlineTypeIndex(ChartTrendlineType.Polynomial),
             TrendlineOrderText = "3",
             TrendlineForwardText = "1,5",
+            TrendlineInterceptText = "-2,5",
             LabelFontSizeText = "9,5",
         });
 
@@ -127,6 +128,7 @@ public sealed class ChartPointSeriesOptionsDialogSessionTests
         series.ErrorBars!.Value.Should().Be(12.5);
         series.Trendline!.PolynomialOrder.Should().Be(3);
         series.Trendline.Forward.Should().Be(1.5);
+        series.Trendline.Intercept.Should().Be(-2.5);
         editor.CanUndo.Should().BeTrue();
 
         editor.Undo();
