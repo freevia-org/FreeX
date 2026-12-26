@@ -241,6 +241,7 @@ public static partial class ChartOptionsDialogPlanCatalog
                 Text(ChartOptionsDialogFieldId.TrendlinePeriod, session.TrendlinePeriodLabel, state.TrendlinePeriodText, 160),
                 Text(ChartOptionsDialogFieldId.TrendlineForward, session.TrendlineForwardLabel, state.TrendlineForwardText, 160),
                 Text(ChartOptionsDialogFieldId.TrendlineBackward, session.TrendlineBackwardLabel, state.TrendlineBackwardText, 160),
+                Text(ChartOptionsDialogFieldId.TrendlineIntercept, session.TrendlineInterceptLabel, state.TrendlineInterceptText, 160),
                 Toggle(ChartOptionsDialogFieldId.TrendlineEquation, session.TrendlineEquationLabel, state.TrendlineEquation),
                 Toggle(ChartOptionsDialogFieldId.TrendlineRSquared, session.TrendlineRSquaredLabel, state.TrendlineRSquared),
             ]));
@@ -392,5 +393,6 @@ public static partial class ChartOptionsDialogPlanCatalog
             values.SelectedIndex(ChartOptionsDialogFieldId.Marker),
             values.Text(ChartOptionsDialogFieldId.MarkerSize),
             values.Text(ChartOptionsDialogFieldId.ErrorPlusValues),
-            values.Text(ChartOptionsDialogFieldId.ErrorMinusValues));
+            values.Text(ChartOptionsDialogFieldId.ErrorMinusValues),
+            values.Text(ChartOptionsDialogFieldId.TrendlineIntercept));
 }

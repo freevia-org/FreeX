@@ -35,6 +35,18 @@ public sealed class MathLayoutEngineTests
     private static MathNode TallFraction() =>
         new MathNode.Frac(Run("1"), Run("x"));
 
+    [Fact]
+    public void Nary_SideLimits_WithTallScripts_DoNotOverlap()
+    {
+        var node = new MathNode.Nary("∫", false, TallFraction(), TallFraction(), Run("x"));
+        var layout = MathLayoutEngine.Layout(node, "Cambria Math", FontSizePt);
+        var container = Assert.IsType<MathBox.Container>(layout.Children[0]);
+        var sup = container.Children[1];
+        var sub = container.Children[2];
+        sub.Y.Should().BeGreaterThan(sup.Y + sup.Metrics.Height);
+        (sub.Y + sub.Metrics.Height).Should().BeLessThanOrEqualTo(container.Metrics.Height + 0.01);
+    }
+
     private static double GetEqArrayMarkerX(MathBox.Container eqArray, int rowIndex, int childIndex)
     {
         var row = (MathBox.Container)eqArray.Children[rowIndex];

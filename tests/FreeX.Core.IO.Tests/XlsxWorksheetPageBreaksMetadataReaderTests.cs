@@ -47,7 +47,7 @@ public sealed class XlsxWorksheetPageBreaksMetadataReaderTests
     }
 
     [Theory]
-    [InlineData("1")]
+    [InlineData("0")]
     [InlineData("101")]
     [InlineData("not-a-number")]
     public void Read_SkipsUnsupportedBreakIds(string id)

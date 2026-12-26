@@ -679,6 +679,32 @@ public class DocumentMergeTests
     }
 
     [Fact]
+    public void CloneBlocksForInsertion_RemapsBookmarksInNestedTables()
+    {
+        var target = new TextDocument();
+        var targetTable = Table.Create(1, 1);
+        var targetNested = Table.Create(1, 1);
+        targetNested.Rows[0].Cells[0].Paragraphs[0].BookmarkName = "Shared";
+        targetTable.Rows[0].Cells[0].NestedTables.Add(targetNested);
+        target.Blocks.Add(targetTable);
+
+        var source = new TextDocument();
+        var outer = Table.Create(1, 1);
+        var nested = Table.Create(1, 1);
+        var paragraph = nested.Rows[0].Cells[0].Paragraphs[0];
+        paragraph.BookmarkName = "Shared";
+        paragraph.Runs.Add(new Run("jump") { HyperlinkAnchor = "Shared" });
+        outer.Rows[0].Cells[0].NestedTables.Add(nested);
+        source.Blocks.Add(outer);
+
+        var clone = (Table)DocumentMerge.CloneBlocksForInsertion(target, source).Single();
+        var imported = clone.Rows[0].Cells[0].NestedTables[0].Rows[0].Cells[0].Paragraphs[0];
+        imported.BookmarkName.Should().NotBe("Shared");
+        imported.Runs.Single().HyperlinkAnchor.Should().Be(imported.BookmarkName);
+        paragraph.BookmarkName.Should().Be("Shared");
+    }
+
+    [Fact]
     public void CloneBlocks_DeepCopiesTables()
     {
         var source = new TextDocument();
