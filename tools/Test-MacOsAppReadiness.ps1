@@ -1355,7 +1355,7 @@ function Test-SourceWiring {
                 "AutomationProperties.SetAutomationId(_formatPainterButton, `"HomeFormatPainterButton`");",
                 "UiText.Get(`"MainWindow_TooltipDescription_CopyFormattingFromOnePlaceAndApplyItToAnother`")",
                 "NativeMenuItemId.FormatPainter => _formatPainterMenuItem,",
-                "_formatPainterMenuItem.Click += (_, _) => CaptureFormatPainterSource(persistent: false);",
+                "_formatPainterMenuItem.Click += (_, _) => ToggleFormatPainter();",
                 "var homeMenu = CreateNativeMenu(NativeMenuTopLevelId.Home);",
                 "_formatPainterButton.IsEnabled = isIdle;",
                 "ApplyNativeMenuAvailability(isIdle);",

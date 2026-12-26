@@ -2,6 +2,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Platform;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.VisualTree;
@@ -40,6 +41,39 @@ public sealed class FormatPainterPointerTests
                     window.Session.Workbook.GetStyle(sheet.GetEffectiveStyleId(address.Row, address.Col)).Bold.Should().BeTrue();
                     window.Session.IsFormatPainterPersistent.Should().BeTrue();
                 }
+            }
+            finally
+            {
+                window.AllowCloseWithoutDirtyPromptForParityCapture();
+                window.Close();
+            }
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task NativeMenu_TogglesSingleAndPersistentPainter()
+    {
+        await Session.Dispatch(() =>
+        {
+            var window = CreateWindow(out _);
+            try
+            {
+                var menu = (NativeMenuItem)typeof(MainWindow)
+                    .GetField("_formatPainterMenuItem", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+                    .GetValue(window)!;
+                var click = () => ((INativeMenuItemExporterEventsImplBridge)menu).RaiseClicked();
+                click();
+                window.Session.IsFormatPainterActive.Should().BeTrue();
+                window.Session.IsFormatPainterPersistent.Should().BeFalse();
+                click();
+                window.Session.IsFormatPainterActive.Should().BeFalse();
+
+                typeof(MainWindow).GetMethod("CaptureFormatPainterSource",
+                    System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+                    .Invoke(window, [true]);
+                window.Session.IsFormatPainterPersistent.Should().BeTrue();
+                click();
+                window.Session.IsFormatPainterActive.Should().BeFalse();
             }
             finally
             {

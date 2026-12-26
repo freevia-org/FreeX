@@ -2492,7 +2492,7 @@ public sealed class MacOsAppReadinessPreflightTests
                         _formatPainterButton,
                         UiText.Get("MainWindow_TooltipDescription_CopyFormattingFromOnePlaceAndApplyItToAnother"));
                     _formatPainterMenuItem.Header = "Format Painter";
-                    _formatPainterMenuItem.Click += (_, _) => CaptureFormatPainterSource(persistent: false);
+                    _formatPainterMenuItem.Click += (_, _) => ToggleFormatPainter();
                     homeMenu.Items.Add(_formatPainterMenuItem);
                     _formatPainterButton.IsEnabled = isIdle;
                     _formatPainterMenuItem.IsEnabled = _formatPainterButton.IsEnabled;
