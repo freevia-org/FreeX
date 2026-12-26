@@ -1747,6 +1747,25 @@ public sealed class MathLayoutEngineTests
     }
 
     [Fact]
+    public void OmmlMatrix_FixedColumnGapRulesUseEmUnits()
+    {
+        foreach (var (rule, ems) in new[] { ("", 1.0), ("0", 1.0), ("1", 1.5), ("2", 2.0) })
+        {
+            string ruleXml = rule.Length == 0 ? "" : $"<m:cGpRule m:val=\"{rule}\"/>";
+            var node = ParseOmml(
+                "<m:m><m:mPr>" + ruleXml + "<m:cGp m:val=\"240\"/></m:mPr>" +
+                "<m:mr><m:e><m:r><m:t>a</m:t></m:r></m:e>" +
+                "<m:e><m:r><m:t>b</m:t></m:r></m:e></m:mr></m:m>");
+            var root = MathLayoutEngine.Layout(node, "Cambria Math", FontSizePt);
+            var matrix = (MathBox.Container)root.Children[0];
+            var first = matrix.Children[0];
+            var second = matrix.Children[1];
+            (second.X - first.X - first.Metrics.Width).Should().BeApproximately(
+                FontSizePt * 96.0 / 72.0 * ems, 0.01);
+        }
+    }
+
+    [Fact]
     public void OmmlMatrix_ExactColumnGapUsesTwips()
     {
         var node = ParseOmml(
@@ -1803,7 +1822,7 @@ public sealed class MathLayoutEngineTests
         var spacedMatrix = new MathNode.Matrix(
             rows,
             columnGapRule: MathNode.Matrix.MatrixSpacingRule.Exactly,
-            columnGap: 480);
+            columnGap: 960);
 
         var defaultContainer = (MathBox.Container)MathLayoutEngine
             .Layout(defaultMatrix, "Cambria Math", FontSizePt)

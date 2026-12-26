@@ -107,6 +107,11 @@ internal static class XlsxDataValidationClosedXmlMapper
                 {
                     dv.Formula1 = xlDv.MinValue;
                     dv.Formula2 = xlDv.MaxValue;
+                    if (dv.Type is DvType.Date or DvType.Time)
+                    {
+                        dv.Formula1 = MarkImportedDateTimeExpression(dv.Formula1);
+                        dv.Formula2 = MarkImportedDateTimeExpression(dv.Formula2);
+                    }
                 }
 
                 foreach (var additionalRange in ranges.Skip(1))
@@ -186,6 +191,12 @@ internal static class XlsxDataValidationClosedXmlMapper
                 var appliesNumericNormalization = dv.Type is DvType.WholeNumber or DvType.Decimal or DvType.Date or DvType.Time;
                 var f1 = dv.IsX14 ? "" : ((appliesNumericNormalization ? NormalizeNumericFormulaForSave(dv.Type, dv.Formula1, uses1904DateSystem) : dv.Formula1) ?? "");
                 var f2 = dv.IsX14 ? "" : ((appliesNumericNormalization ? NormalizeNumericFormulaForSave(dv.Type, dv.Formula2, uses1904DateSystem) : dv.Formula2) ?? "");
+                if (dv.Type is DvType.Date or DvType.Time)
+                {
+                    // The model's '=' marks an expression. OOXML formula1/formula2 omit it.
+                    f1 = UnmarkImportedDivision(f1);
+                    f2 = UnmarkImportedDivision(f2);
+                }
 
                 switch (dv.Type)
                 {
@@ -294,6 +305,24 @@ internal static class XlsxDataValidationClosedXmlMapper
             _ => formula,
         };
     }
+
+    private static string? MarkImportedDateTimeExpression(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+            return value;
+
+        var trimmed = value.Trim();
+        // XLSX date/time bounds are serial numbers or Excel expressions. A formula like
+        // 1/2 must not be interpreted by the UI's date parser as a calendar date.
+        return System.Text.RegularExpressions.Regex.IsMatch(trimmed, @"^\d+\s*/\s*\d+$")
+            ? "=" + trimmed
+            : value;
+    }
+
+    private static string UnmarkImportedDivision(string value) =>
+        value.StartsWith('=') && System.Text.RegularExpressions.Regex.IsMatch(value[1..], @"^\d+\s*/\s*\d+$")
+            ? value[1..]
+            : value;
 
     // This is a thin wrapper over DataValidationNumericBoundText.TryParse/ToInvariantString -- the
     // ONE shared parse also used by the dialog-entry gate

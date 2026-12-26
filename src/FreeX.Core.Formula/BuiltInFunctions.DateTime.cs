@@ -264,7 +264,7 @@ public static partial class BuiltInFunctions
     {
         if (value is ErrorValue valueError) return valueError;
         if (returnTypeValue is ErrorValue returnTypeError) return returnTypeError;
-        double rawReturnType = returnTypeValue is BlankValue ? 1 : ToNumber(returnTypeValue);
+        double rawReturnType = ToNumber(returnTypeValue);
         if (!double.IsFinite(rawReturnType)) return ErrorValue.Num;
         return WeekdayScalar(value, (int)rawReturnType, uses1904DateSystem);
     }
@@ -754,7 +754,7 @@ public static partial class BuiltInFunctions
     {
         if (args[0] is ErrorValue e) return e;
         if (args.Count > 1 && args[1] is ErrorValue e1) return e1;
-        var returnTypeArg = args.Count > 1 ? args[1] : BlankValue.Instance;
+        var returnTypeArg = args.Count > 1 ? args[1] : new NumberValue(1);
         var uses1904DateSystem = ctx.Uses1904DateSystem;
         return MapBinaryMathArgs(args[0], returnTypeArg, (value, returnType) => WeeknumScalar(value, returnType, uses1904DateSystem));
     }
@@ -762,7 +762,7 @@ public static partial class BuiltInFunctions
     private static ScalarValue WeeknumScalar(ScalarValue value, ScalarValue returnTypeValue, bool uses1904DateSystem)
     {
         if (returnTypeValue is BoolValue) return ErrorValue.Value;
-        double rawReturnType = returnTypeValue is not BlankValue ? ToNumber(returnTypeValue) : 1;
+        double rawReturnType = ToNumber(returnTypeValue);
         if (!double.IsFinite(rawReturnType)) return ErrorValue.Num;
         int returnType = (int)rawReturnType;
         return WeeknumScalar(value, returnType, uses1904DateSystem);

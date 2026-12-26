@@ -21,6 +21,29 @@ public sealed partial class DocumentView
             .ThenBy(stop => Math.Abs(point.Y - (stop.Caret.Y + stop.Caret.Height / 2)))
             .ThenBy(stop => Math.Abs(point.X - stop.Caret.X)).FirstOrDefault();
 
+    private DocPosition? NestedDragBodyHit(Point point)
+    {
+        var cell = _cellCaret;
+        var anchor = _cellAnchor;
+        var body = _caret;
+        var bodyAnchor = _selectionAnchor;
+        try
+        {
+            if (!TryHitTest(point, out var hit) || _cellCaret is not null
+                || hit.Block < 0 || hit.Block >= _doc.Blocks.Count
+                || _doc.Blocks[hit.Block] is not Paragraph paragraph || !IsEditable(paragraph))
+                return null;
+            return hit;
+        }
+        finally
+        {
+            StoreCellCaret(cell);
+            _cellAnchor = anchor;
+            _caret = body;
+            _selectionAnchor = bodyAnchor;
+        }
+    }
+
     private bool TryArmNestedTextDrag(Point point, IPointer? pointer = null)
     {
         if (_nestedCaret is not { } caret || _nestedBlockAnchor is not null
@@ -64,17 +87,20 @@ public sealed partial class DocumentView
             TryPlaceNestedCaret(drag.Origin, false);
             return;
         }
-        if (IsEditingLocked || _bus.IsUndoGroupOpen || NestedTextHit(point) is not { } target
-            || target.Block != drag.Caret.Block || !SameNestedCell(target.Address, drag.Caret.Address)
+        if (IsEditingLocked || _bus.IsUndoGroupOpen
             || NestedSelectionRanges() is not { Count: > 0 } ranges) return;
+        var target = NestedTextHit(point);
+        var bodyTarget = target is null ? NestedDragBodyHit(point) : null;
+        if (target is null && bodyTarget is null || target is not null && ResolveNestedTable(target) is null) return;
         var first = ranges[0];
         var last = ranges[^1];
         var startIndex = NestedLeaf(first.Address).ParagraphIndex;
         var endIndex = NestedLeaf(last.Address).ParagraphIndex;
-        var targetIndex = NestedLeaf(target.Address).ParagraphIndex;
-        if (targetIndex >= startIndex && targetIndex <= endIndex
-            && (targetIndex != startIndex || target.Offset >= first.Start)
-            && (targetIndex != endIndex || target.Offset <= last.End)) return;
+        var targetIndex = target is null ? -1 : NestedLeaf(target.Address).ParagraphIndex;
+        var sameCell = target is not null && SameNestedTable(target, drag.Caret) && SameNestedCell(target.Address, first.Address);
+        if (sameCell && targetIndex >= startIndex && targetIndex <= endIndex
+            && (targetIndex != startIndex || target!.Offset >= first.Start)
+            && (targetIndex != endIndex || target!.Offset <= last.End)) return;
         if (!copy && TrackChangesEnabled)
         {
             foreach (var range in ranges)
@@ -114,6 +140,8 @@ public sealed partial class DocumentView
         }
         var oldLength = first.Paragraph.PlainText.Length;
         var oldEndLength = last.Paragraph.PlainText.Length;
+        var oldBodyCaret = _caret;
+        var oldBodyAnchor = _selectionAnchor;
         _bus.BeginUndoGroup();
         var completed = false;
         try
@@ -124,23 +152,36 @@ public sealed partial class DocumentView
                     || _nestedCaret is not { } current
                     || NestedLeaf(current.Address).ParagraphIndex != startIndex) return;
             }
-            if (_nestedCaret is not { } active || ResolveNestedTable(active) is not { } table) return;
-            var leaf = NestedLeaf(first.Address);
+            if (_nestedCaret is not { } active || ResolveNestedTable(active) is null) return;
+            if (bodyTarget is { } body)
+            {
+                _nestedCaret = null;
+                _nestedBlockAnchor = null;
+                _nestedAnchorParagraph = null;
+                _caret = body;
+                _selectionAnchor = body;
+                completed = PasteKeepSourceFormatting(payload);
+                return;
+            }
+            if (target is null) return;
+            var table = sameCell ? ResolveNestedTable(active) : ResolveNestedTable(target);
+            if (table is null) return;
+            var leaf = NestedLeaf(target.Address);
             var cell = table.Rows[leaf.RowIndex].Cells[leaf.CellIndex];
             var offset = target.Offset;
-            if (!copy && TrackChangesEnabled && targetIndex == endIndex && target.Offset > last.End)
+            if (!copy && sameCell && TrackChangesEnabled && targetIndex == endIndex && target.Offset > last.End)
             {
                 // Ordinary tracked paragraph breaks remain in place; only own inserted text shrinks.
                 var removed = oldEndLength - cell.Paragraphs[endIndex].PlainText.Length;
                 if (removed < 0 || removed > last.End) return;
                 offset -= removed;
             }
-            else if (!copy && !TrackChangesEnabled && ranges.Count > 1 && targetIndex >= endIndex)
+            else if (!copy && sameCell && !TrackChangesEnabled && ranges.Count > 1 && targetIndex >= endIndex)
             {
                 if (targetIndex == endIndex) offset = first.Start + target.Offset - last.End;
                 targetIndex -= endIndex - startIndex;
             }
-            else if (!copy && ranges.Count == 1)
+            else if (!copy && sameCell && ranges.Count == 1)
             {
                 var removed = oldLength - first.Paragraph.PlainText.Length;
                 if (removed < 0 || removed > first.End - first.Start) return;
@@ -148,7 +189,7 @@ public sealed partial class DocumentView
             }
             if (targetIndex < 0 || targetIndex >= cell.Paragraphs.Count
                 || offset < 0 || offset > cell.Paragraphs[targetIndex].PlainText.Length) return;
-            _nestedCaret = target with { Address = WithNestedParagraph(first.Address, targetIndex),
+            _nestedCaret = target with { Address = WithNestedParagraph(target.Address, targetIndex),
                 Paragraph = cell.Paragraphs[targetIndex], Offset = offset };
             _nestedAnchor = offset;
             _nestedAnchorParagraph = null;
@@ -163,6 +204,8 @@ public sealed partial class DocumentView
                 _nestedCaret = drag.Caret;
                 _nestedAnchor = drag.Anchor;
                 _nestedAnchorParagraph = drag.AnchorParagraph;
+                _caret = oldBodyCaret;
+                _selectionAnchor = oldBodyAnchor;
                 InvalidateLayoutAndVisual();
             }
         }
