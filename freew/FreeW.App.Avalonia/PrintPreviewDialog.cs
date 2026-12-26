@@ -39,6 +39,7 @@ internal sealed class PrintPreviewDialog : Window
     private Size _lastViewport;
     private double? _navigationOffset;
     private int _currentPage;
+    private int _displayedPageCount;
     private readonly TextBlock _actionStatus = new()
     {
         Foreground = Brushes.Firebrick,
@@ -110,6 +111,13 @@ internal sealed class PrintPreviewDialog : Window
 
         Content = BuildShell(state);
         Opened += (_, _) => UpdatePageCount();
+        // Page layout can settle after the window opens, particularly when the
+        // viewport or section sizes change. Refresh the controls after layout.
+        LayoutUpdated += (_, _) =>
+        {
+            if (_displayedPageCount != _preview.PageCount)
+                UpdatePageCount();
+        };
         _scroll.ScrollChanged += (_, _) =>
         {
             UpdateScrollPage();
@@ -219,6 +227,7 @@ internal sealed class PrintPreviewDialog : Window
     internal void GoToPage(int pageIndex)
     {
         _currentPage = Math.Clamp(pageIndex, 0, Math.Max(0, _preview.PageCount - 1));
+        _session.GoToPage(_currentPage + 1);
         if (ApplyFitScale())
         {
             Dispatcher.UIThread.Post(ScrollToCurrentPage, DispatcherPriority.Loaded);
@@ -297,6 +306,7 @@ internal sealed class PrintPreviewDialog : Window
         if (page != _currentPage)
         {
             _currentPage = page;
+            _session.GoToPage(_currentPage + 1);
             RefreshFit();
         }
         UpdateNavigation();
@@ -444,8 +454,12 @@ internal sealed class PrintPreviewDialog : Window
 
     private void UpdatePageCount()
     {
-        _pageCount.Text = _session.SetPageCount(_preview.PageCount).PageCountText;
+        _displayedPageCount = Math.Max(1, _preview.PageCount);
+        _pageCount.Text = _session.SetPageCount(_displayedPageCount).PageCountText;
+        _currentPage = Math.Clamp(_currentPage, 0, _displayedPageCount - 1);
+        _session.GoToPage(_currentPage + 1);
         UpdateNavigation();
+        RefreshFit();
     }
 }
 
