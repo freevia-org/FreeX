@@ -284,7 +284,7 @@ public sealed partial class MainWindow
             return true;
         }
 
-        var address = _session.FormulaEditAddress ?? _session.SelectedRange.Start;
+        var address = _session.FormulaEditAddress ?? _session.ActiveCell;
         var text = _formulaBox.Text ?? "";
         var caret = _formulaBox.CaretIndex;
         if (_session.FormulaEditAddress is null &&
