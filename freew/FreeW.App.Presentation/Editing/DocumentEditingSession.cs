@@ -255,7 +255,8 @@ public sealed class DocumentEditingSession
         DocumentTextPosition caret,
         TextDocument? source,
         out DocumentParagraphEditResult result,
-        bool trackChanges = false)
+        bool trackChanges = false,
+        bool mergeFormatting = false)
     {
         result = default;
         if (source is null
@@ -272,6 +273,8 @@ public sealed class DocumentEditingSession
         var clones = DocumentMerge.CloneBlocksForInsertion(Document, source).ToList();
         if (clones.Count == 0)
             return false;
+        if (mergeFormatting)
+            DocumentPasteFormatting.Apply(source, clones, Document, destination, caret.Offset);
         // r166: CloneBlocksForInsertion above already transferred exactly the styles the cloned content
         // references, renaming any whose display Name collides with an existing target style. Copying
         // every source style again here by id alone undid that: an UNUSED source style whose Name
@@ -2675,6 +2678,40 @@ public sealed class DocumentEditingSession
 
             var localStart = coverStart - runStart;
             var localEnd = coverEnd - runStart;
+            if (source.Ruby is { } sourceRuby)
+            {
+                var annotated = RevisionEditPlanner.CloneRunWithText(source, source.Text);
+                var ruby = sourceRuby.Clone();
+                ruby.BaseFragments.Clear();
+                var fragmentOffset = 0;
+                var changed = false;
+                foreach (var fragment in sourceRuby.BaseFragments)
+                {
+                    for (var index = 0; index < fragment.Text.Length;)
+                    {
+                        var selected = fragmentOffset + index >= localStart && fragmentOffset + index < localEnd;
+                        var end = index + 1;
+                        while (end < fragment.Text.Length
+                            && (fragmentOffset + end >= localStart && fragmentOffset + end < localEnd) == selected)
+                            end++;
+                        var format = selected ? transform(fragment.Formatting) : fragment.Formatting;
+                        changed |= format != fragment.Formatting;
+                        ruby.BaseFragments.Add(new RubyTextFragment(fragment.Text[index..end], format));
+                        index = end;
+                    }
+                    fragmentOffset += fragment.Text.Length;
+                }
+                annotated.Ruby = ruby;
+                annotated.Formatting = ruby.BaseFragments.FirstOrDefault()?.Formatting ?? source.Formatting;
+                if (styleId is not null && localStart == 0 && localEnd == length)
+                    annotated.StyleId = styleId;
+                if (changed && document is { TrackRevisions: true, DoNotTrackFormatting: false }
+                    && annotated.FormatRevision is null)
+                    annotated.FormatRevision = new FormatRevision(source.Formatting,
+                        string.IsNullOrWhiteSpace(revisionAuthor) ? "FreeW User" : revisionAuthor.Trim(), revisionDateXml);
+                rebuilt.Add(annotated);
+                continue;
+            }
             if (localStart > 0)
                 rebuilt.Add(RevisionEditPlanner.CloneRunWithText(source, source.Text[..localStart]));
 

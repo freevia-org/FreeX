@@ -20,13 +20,16 @@ public partial class MainWindow
                 range,
                 currentRange =>
                 {
+                    // The active cell can differ from the normalized range's top-left
+                    // after extending a selection upwards or leftwards.
+                    var activeCell = SheetGrid.ActiveCell ?? currentRange.Start;
                     var cell = insertTime
                         ? Cell.FromValue(DateTimeEntryService.CurrentTime(now))
-                        : DateTimeEntryService.CreateCurrentDateShortcutCell(_workbook, currentRange.Start, now);
-                    var edit = CreateSingleCellEditCommand(currentRange.Start, cell);
+                        : DateTimeEntryService.CreateCurrentDateShortcutCell(_workbook, activeCell, now);
+                    var edit = CreateSingleCellEditCommand(activeCell, cell);
                     // Like a typed date, Excel widens a default-width column the date does not fit.
                     return edit is EditCellsCommand &&
-                        WorkbookCellEditService.PlanEntryColumnWiden(_workbook, currentRange.Start, [(currentRange.Start, cell)]) is { } widen
+                        WorkbookCellEditService.PlanEntryColumnWiden(_workbook, activeCell, [(activeCell, cell)]) is { } widen
                         ? new CompositeWorkbookCommand(edit.Label, [edit, widen])
                         : edit;
                 },
@@ -34,7 +37,7 @@ public partial class MainWindow
             return;
 
         UpdateViewport();
-        var activeAddress = SheetGrid.SelectedRange?.Start ?? range.Start;
+        var activeAddress = SheetGrid.ActiveCell ?? SheetGrid.SelectedRange?.Start ?? range.Start;
         var activeSheet = _workbook.GetSheet(activeAddress.Sheet);
         SetFormulaBarSelectionText(FormatFormulaBarText(activeSheet?.GetCell(activeAddress), activeAddress));
         RefreshToolbar();
@@ -330,14 +333,19 @@ public partial class MainWindow
     {
         var dlg = new SymbolPickerDialog { Owner = this };
         if (dlg.ShowDialog() != true || string.IsNullOrEmpty(dlg.SelectedSymbol)) return;
+        InsertSelectedSymbol(dlg.SelectedSymbol);
+    }
+
+    internal void InsertSelectedSymbol(string selectedSymbol)
+    {
+        if (string.IsNullOrEmpty(selectedSymbol)) return;
         if (SheetGrid.SelectedRange is null) return;
-        var selectedSymbol = dlg.SelectedSymbol;
         if (!TryExecuteRepeatableCurrentRangeCommand(
                 "Insert Symbol",
                 SheetGrid.SelectedRange.Value,
                 currentRange =>
                 {
-                    var currentAddress = currentRange.Start;
+                    var currentAddress = SheetGrid.ActiveCell ?? currentRange.Start;
                     var currentSheet = _workbook.GetSheet(_currentSheetId);
                     var currentExisting = currentSheet?.GetCell(currentAddress)?.Value as TextValue;
                     var currentText = (currentExisting?.Value ?? "") + selectedSymbol;

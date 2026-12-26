@@ -290,7 +290,7 @@ public partial class DataValidationTests
     }
 
     [Fact]
-    public void Validate_Time_GreaterThan_ResolvesAndNormalizesContextualBound()
+    public void Validate_Time_GreaterThan_UsesFullContextualSerialUnlessFormulaRemovesDate()
     {
         var (workbook, sheet) = MakeWorkbook();
         var boundAddress = new CellAddress(sheet.Id, 1, 1);
@@ -312,14 +312,23 @@ public partial class DataValidationTests
                 sheet,
                 targetAddress,
                 workbook)
-            .Should().BeNull("10:00 is later than the 09:00 time resolved from A1");
+            .Should().NotBeNull("Excel compares 10:00 to the full date and time in A1");
         DataValidationService.Validate(
                 dv,
                 new NumberValue(new TimeSpan(8, 0, 0).TotalDays),
                 sheet,
                 targetAddress,
                 workbook)
-            .Should().NotBeNull("08:00 is earlier than the 09:00 time resolved from A1");
+            .Should().NotBeNull("08:00 is earlier than the full serial in A1");
+
+        DataValidationService.Validate(
+                dv, new NumberValue(DateTimeValue.FromDateTime(new DateTime(2026, 5, 1, 10, 0, 0)).Value),
+                sheet, targetAddress, workbook)
+            .Should().BeNull("10:00 on the same date is later than A1");
+
+        dv.Formula1 = "=MOD(A1,1)";
+        DataValidationService.Validate(dv, new NumberValue(10d / 24), sheet, targetAddress, workbook)
+            .Should().BeNull("an explicit MOD removes the date portion");
     }
 
     [BenchmarkFact]

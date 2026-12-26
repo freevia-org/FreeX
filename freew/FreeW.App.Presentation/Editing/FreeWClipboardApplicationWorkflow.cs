@@ -47,7 +47,8 @@ public sealed record FreeWClipboardPastePlan(
     TextDocument? RichDocument,
     // freew-clip-image-text (R159): carried through from FreeWClipboardPayload -- see that type for why
     // this, and only this, case must also apply Text after a successful RichDocument paste.
-    bool RichDocumentIsSynthesizedImage = false)
+    bool RichDocumentIsSynthesizedImage = false,
+    bool MergeRichFormatting = false)
 {
     public bool PreferRichDocument => RichDocument is not null;
 }
@@ -732,6 +733,8 @@ public static class FreeWClipboardApplicationWorkflow
                     payload.Text,
                     payload.RichDocument,
                     payload.RichDocumentIsSynthesizedImage),
+            PasteSpecialOption.MergeFormatting when payload.RichDocument is not null && !payload.RichDocumentIsSynthesizedImage =>
+                new(DocumentPasteTextKind.MergeFormatting, payload.Text, payload.RichDocument, MergeRichFormatting: true),
             _ => new(DocumentPasteTextKind.MergeFormatting, payload.Text, RichDocument: null),
         };
     }

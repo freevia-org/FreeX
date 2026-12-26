@@ -33,7 +33,7 @@ public sealed class WorkbookSessionInsertSymbolTests
     }
 
     [Fact]
-    public void InsertSymbol_UsesSelectionStart_AndRepeatReplansForCurrentSelection()
+    public void InsertSymbol_UsesActiveCell_AndRepeatReplansForCurrentSelection()
     {
         var (session, sheet) = CreateSession();
         var a1 = new CellAddress(sheet.Id, 1, 1);
@@ -46,16 +46,16 @@ public sealed class WorkbookSessionInsertSymbolTests
         session.SelectRanges(selection, [selection], a2);
 
         session.InsertSymbol("©").Success.Should().BeTrue();
-        sheet.GetValue(a1).Should().Be(new TextValue("First©"));
-        sheet.GetValue(a2).Should().Be(new TextValue("Second"));
+        sheet.GetValue(a1).Should().Be(new TextValue("First"));
+        sheet.GetValue(a2).Should().Be(new TextValue("Second©"));
         session.SelectCell(a3);
         session.RepeatLastAction().Success.Should().BeTrue();
         sheet.GetValue(a3).Should().Be(new TextValue("Third©"));
         session.UndoLastEdit().Success.Should().BeTrue();
         sheet.GetValue(a3).Should().Be(new TextValue("Third"));
-        sheet.GetValue(a1).Should().Be(new TextValue("First©"));
+        sheet.GetValue(a2).Should().Be(new TextValue("Second©"));
         session.UndoLastEdit().Success.Should().BeTrue();
-        sheet.GetValue(a1).Should().Be(new TextValue("First"));
+        sheet.GetValue(a2).Should().Be(new TextValue("Second"));
     }
 
     [Fact]

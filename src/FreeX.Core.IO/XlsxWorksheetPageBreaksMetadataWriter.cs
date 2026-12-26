@@ -144,7 +144,8 @@ internal static class XlsxWorksheetPageBreaksMetadataWriter
         return changed;
     }
 
-    private static bool IsSupportedBreakId(uint id, uint maxBreakId) => id is >= 2 && id <= maxBreakId;
+    private static bool IsSupportedBreakId(uint id, uint maxBreakId) =>
+        XlsxWorksheetPageBreakIdReader.IsSupported(id, maxBreakId);
 
     private static bool HasSupportedBreaks(SortedSet<uint> modeledBreaks, uint maxBreakId)
     {

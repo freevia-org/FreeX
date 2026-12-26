@@ -319,4 +319,19 @@ public sealed class AdvancedFilterPlannerTests
                 "E1:F4",
                 CollapseDialog: true));
     }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void CreatePlan_MissingCriteriaWithoutUniqueExtraction_IsInvalid(string criteria)
+    {
+        var result = AdvancedFilterPlanner.CreatePlan(
+            SheetId, "A1:C5", criteria, "",
+            AdvancedFilterOutputMode.FilterInPlace, uniqueRecordsOnly: false);
+
+        result.Success.Should().BeFalse();
+        result.Error.Should().Be(AdvancedFilterPlanError.InvalidCriteriaRange);
+        AdvancedFilterPlanner.FocusTargetForPlanError(result.Error)
+            .Should().Be(AdvancedFilterErrorFocusTarget.CriteriaRange);
+    }
 }

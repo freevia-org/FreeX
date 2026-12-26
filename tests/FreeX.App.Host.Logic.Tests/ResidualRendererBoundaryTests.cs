@@ -119,7 +119,8 @@ public sealed class ResidualRendererBoundaryTests
         backstage.Should().Contain("_fileWorkflow.OpenAsync(");
         backstage.Should().NotContain("new OpenWorkbookLoader(");
         backstage.Should().Contain("_recalcEngine.RebuildFormulaDependencies(_workbook)");
-        backstage.Should().Contain("WorkbookSessionFactory.ApplyOnOpenVolatileRecalc(_recalcEngine, _workbook, _fileAdapters)");
+        Regex.Replace(backstage, @"\s+", "")
+            .Should().Contain("WorkbookSessionFactory.ApplyOnOpenVolatileRecalc(_recalcEngine,_workbook,_fileAdapters,CreateFormulaEvaluationOptions(_workbook))");
     }
 
     [Fact]

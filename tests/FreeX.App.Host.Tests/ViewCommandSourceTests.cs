@@ -15,10 +15,10 @@ public sealed class ViewCommandSourceTests
             .Should().Contain("ZoomCustomMenuItem_Click(sender, e);");
         source.Should().Contain("FreeX.App.Services.ZoomLevelMapper.TryParseZoomPercent(tag, out var zoomPercent)");
         source.Should().Contain("new ZoomDialog(current) { Owner = this }");
-        source.Should().Contain("ZoomSelectionPlanner.CalculateZoomPercent(");
+        source.Should().Contain("ZoomSelectionPlanner.CalculateFitWholePercent(");
         source.Should().Contain("private void Zoom100Btn_Click(object sender, RoutedEventArgs e)");
         source.Should().Contain("ZoomSlider.Value = StatusZoomSliderValueForPercent(ZoomLevelMapper.DefaultZoomPercent);");
-        source.Should().Contain("ZoomSelectionPlanner.CalculateFitPercent(");
+        source.Should().Contain("ZoomSelectionPlanner.CalculateFitWholePercent(");
         source.Should().Contain("private void ConfigureStatusZoomSlider()");
         source.Should().Contain("private static double StatusZoomSliderValueForPercent(double zoomPercent)");
         source.Should().Contain("var inputPlan = StatusBarZoomSliderPlanner.BuildInput(e.NewValue);");

@@ -2192,7 +2192,7 @@ public sealed partial class DocumentView : RichTextBox
             if (groupsImageAndText)
                 _commands.BeginUndoGroup();
 
-            var pasted = PasteKeepSourceFormatting(source);
+            var pasted = PasteKeepSourceFormatting(source, plan.MergeRichFormatting);
             if (pasted)
             {
                 if (groupsImageAndText)
@@ -2223,7 +2223,7 @@ public sealed partial class DocumentView : RichTextBox
     /// than rebuilding them, so content controls, tracked-change identity and comment anchors survive.
     /// It used to accept only an empty destination paragraph, which limited a rich paste to a blank line.
     /// </summary>
-    internal bool PasteKeepSourceFormatting(TextDocument source)
+    internal bool PasteKeepSourceFormatting(TextDocument source, bool mergeFormatting = false)
     {
         if (source is null
             || source.Blocks.Count == 0
@@ -2288,7 +2288,8 @@ public sealed partial class DocumentView : RichTextBox
                     range.Normalize().Start,
                     source,
                     out var insertion,
-                    TrackChangesEnabled))
+                    TrackChangesEnabled,
+                    mergeFormatting))
             {
                 // Roll back, do not abandon: the deletion above is already applied.
                 if (ownsPasteUndoGroup)
@@ -18263,7 +18264,13 @@ public sealed partial class DocumentView : RichTextBox
     /// and inserted via <see cref="InsertText"/> so it is undoable. A no-op when the clipboard holds no
     /// usable text.
     /// </summary>
-    public void PasteMergeFormatting() => PasteFromClipboard(DocumentPasteTextKind.MergeFormatting);
+    public void PasteMergeFormatting()
+    {
+        var transfer = FreeWClipboardApplicationWorkflow.ReadPasteSpecialAsync(_platformClipboard)
+            .AsTask().GetAwaiter().GetResult();
+        if (transfer.IsSuccess && transfer.Payload is { } payload)
+            ApplyClipboardPastePlan(FreeWClipboardApplicationWorkflow.PlanPaste(payload, PasteSpecialOption.MergeFormatting));
+    }
 
     // Shared body for the paste-special commands: read the clipboard's text (guarding the absent/empty
     // case and the rare clipboard-access failure), normalize it, and insert it at the caret. Both

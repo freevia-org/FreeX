@@ -244,8 +244,16 @@ public static class PresentationVideoFramePackageExecutor
                 cancellationToken.ThrowIfCancellationRequested();
                 var source = renderShapes.RenderSlide(presentation, sourceIndex,
                     storyboard.OutputWidthPx, storyboard.OutputHeightPx, []);
-                var start = renderShapes.RenderSlide(presentation, segment.SlideIndex,
+                var start = renderShapes.RenderSlide(presentation, morph.UsesSourceScene ? sourceIndex : segment.SlideIndex,
                     storyboard.OutputWidthPx, storyboard.OutputHeightPx, morph.Sample(0));
+                if (morph.UsesSourceScene)
+                {
+                    var end = renderShapes.RenderSlide(presentation, sourceIndex,
+                        storyboard.OutputWidthPx, storyboard.OutputHeightPx, morph.Sample(1));
+                    var target = renderShapes.RenderSlide(presentation, segment.SlideIndex,
+                        storyboard.OutputWidthPx, storyboard.OutputHeightPx, []);
+                    if (end.Length == 0 || !end.AsSpan().SequenceEqual(target)) return null;
+                }
                 if (source.Length == 0 || !source.AsSpan().SequenceEqual(start)) return null;
                 // Compare the uncovered scene too: a difference hidden behind an
                 // object at the start must not appear when that object moves.
@@ -400,7 +408,8 @@ public static class PresentationVideoFramePackageExecutor
                 cancellationToken.ThrowIfCancellationRequested();
                 var image = sample.TransitionProgress is double progress
                     ? morphPlans[index] is { } morph
-                        ? renderShapes!.RenderSlide(presentation, segment.SlideIndex,
+                        ? renderShapes!.RenderSlide(presentation, morph.UsesSourceScene
+                                ? storyboard.Segments[index - 1].SlideIndex : segment.SlideIndex,
                             storyboard.OutputWidthPx, storyboard.OutputHeightPx, morph.Sample(progress))
                         : renderTransition is not null
                         ? renderTransition(previous!, bytes, transitionFrame! with { Progress = progress })

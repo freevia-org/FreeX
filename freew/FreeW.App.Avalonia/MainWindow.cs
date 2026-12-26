@@ -3772,7 +3772,7 @@ public sealed partial class MainWindow : Window
                 : editor.PasteMergeFormatting(plan.Text);
         }
 
-        if (!editor.PasteKeepSourceFormatting(richDocument))
+        if (!editor.PasteKeepSourceFormatting(richDocument, plan.MergeRichFormatting))
             return editor.PasteMergeFormatting(plan.Text);
 
         if (plan.RichDocumentIsSynthesizedImage)
@@ -3788,8 +3788,14 @@ public sealed partial class MainWindow : Window
 
     private async Task PasteMergeFormattingAsync()
     {
-        var transfer = await FreeWClipboardApplicationWorkflow.ReadTextAsync(_platformClipboard);
-        ApplyClipboardText(transfer, DocumentPasteTextKind.MergeFormatting);
+        var transfer = await FreeWClipboardApplicationWorkflow.ReadPasteSpecialAsync(_platformClipboard);
+        if (!transfer.IsSuccess || transfer.Payload is null)
+        {
+            ApplyClipboardFeedback(transfer);
+            return;
+        }
+        ApplyClipboardPastePlan(FreeWClipboardApplicationWorkflow.PlanPaste(
+            transfer.Payload, PasteSpecialOption.MergeFormatting));
     }
 
     private async Task OpenPasteSpecialAsync()

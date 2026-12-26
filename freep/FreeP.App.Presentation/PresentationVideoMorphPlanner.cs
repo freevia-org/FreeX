@@ -12,12 +12,19 @@ public sealed class PresentationVideoMorphPlan
 {
     internal sealed record ObjectTransform(uint Id, double X, double Y, double ScaleX, double ScaleY, double Rotation,
         bool FadeIn = false);
-    private readonly IReadOnlyList<ObjectTransform> _objects;
+    internal readonly IReadOnlyList<ObjectTransform> _objects;
+    public bool UsesSourceScene { get; }
 
-    internal PresentationVideoMorphPlan(IReadOnlyList<ObjectTransform> objects) => _objects = objects;
+    internal PresentationVideoMorphPlan(IReadOnlyList<ObjectTransform> objects, bool usesSourceScene = false)
+    {
+        _objects = objects;
+        UsesSourceScene = usesSourceScene;
+    }
 
     public IReadOnlyList<PresentationVideoShapeAnimationState> Sample(double progress)
     {
+        if (UsesSourceScene)
+            progress = 1 - (double.IsFinite(progress) ? Math.Clamp(progress, 0, 1) : 0);
         double remaining = 1 - (double.IsFinite(progress) ? Math.Clamp(progress, 0, 1) : 0);
         return _objects.Select(o => new PresentationVideoShapeAnimationState(o.Id, o.FadeIn ? 1 - remaining : 1,
             o.X * remaining, o.Y * remaining, 1 + (o.ScaleX - 1) * remaining,
@@ -36,6 +43,18 @@ public static class PresentationVideoMorphPlanner
             return null;
 
         var matches = SlideShowMorphPlanner.Plan(transition, source, target);
+        // A departure can be rendered in reverse from the outgoing scene when
+        // there are no arrivals. Mixed unmatched scenes need two render layers.
+        if (matches.Option == "byObject" && matches.UnmatchedSourceCount != 0)
+        {
+            if (matches.Matches.Count != target.Shapes.Count) return null;
+            var reversedMatches = SlideShowMorphPlanner.Plan(transition, target, source);
+            if (reversedMatches.Matches.Count != matches.Matches.Count ||
+                matches.Matches.Any(m => !reversedMatches.Matches.Any(r => r.Source == m.Target && r.Target == m.Source)))
+                return null;
+            var reverse = Plan(transition, target, source);
+            return reverse is null ? null : new PresentationVideoMorphPlan(reverse._objects, true);
+        }
         if (matches.Option != "byObject" ||
             matches.UnmatchedSourceCount != 0 ||
             source.Shapes.Any(s => s.Id == 0) || source.Shapes.Select(s => s.Id).Distinct().Count() != source.Shapes.Count ||

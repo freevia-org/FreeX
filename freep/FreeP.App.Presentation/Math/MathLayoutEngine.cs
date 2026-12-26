@@ -1133,14 +1133,14 @@ public static class MathLayoutEngine
         {
             // Integral style: sub/sup as scripts to the right of the operator
             // Same as SubSup but with the enlarged operator as base
-            MathNode fakeBase    = new MathNode.Unknown(nary.OperatorChar);
-            MathNode? fakeSub    = nary.SubLimit;
-            MathNode? fakeSup    = nary.SupLimit;
-
             // Build manually using already-laid-out boxes
             double baseline = opBox.Metrics.Ascent;
             double supY = 0;
             double subY = opBox.Metrics.Height - (subLimBox?.Metrics.Height ?? 0);
+            // Tall scripts must not overlap each other or extend above the operator.
+            subY = Math.Max(0, subY);
+            if (supLimBox is not null && subLimBox is not null)
+                subY = Math.Max(subY, supLimBox.Metrics.Height + limGap);
 
             double scriptX = opBox.Metrics.Width + em * 0.02;
             double scriptW = Math.Max(subLimBox?.Metrics.Width ?? 0, supLimBox?.Metrics.Width ?? 0);

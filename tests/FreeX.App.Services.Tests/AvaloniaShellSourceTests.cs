@@ -1049,6 +1049,7 @@ public sealed class AvaloniaShellSourceTests
         source.Should().Contain("ZoomDialogPlanner.TryCreateResult(customBox.Text, out var customResult, out var validationError)");
         source.Should().Contain("ResolveZoomDialogValidationError(validationError)");
         source.Should().Contain("selectedZoomPercent = CalculateZoomToSelectionPercent(range);");
+        source.Should().Contain("ZoomSelectionPlanner.ResolveFitRange(_session.SelectedRange, _session.SelectedRanges)");
         source.Should().Contain("private void ApplyZoomPercent(int zoomPercent, string errorMessage)");
         source.Should().Contain("var result = _session.SetZoomPercent(zoomPercent);");
         source.Should().Contain("UiText.Get(\"MainWindow_Text_Zoom\")");
