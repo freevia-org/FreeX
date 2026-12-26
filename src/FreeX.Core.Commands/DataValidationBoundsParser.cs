@@ -144,8 +144,10 @@ internal static class DataValidationBoundsParser
 
         return result switch
         {
-            NumberValue nv => Assign(nv.Value - Math.Floor(nv.Value), out timeValue),
-            DateTimeValue dtv => Assign(dtv.Value - Math.Floor(dtv.Value), out timeValue),
+            // Excel compares the full serial returned by a validation formula, including
+            // its date portion. Only an explicit MOD(..., 1) removes that portion.
+            NumberValue nv => Assign(nv.Value, out timeValue),
+            DateTimeValue dtv => Assign(dtv.Value, out timeValue),
             _ => false
         };
     }

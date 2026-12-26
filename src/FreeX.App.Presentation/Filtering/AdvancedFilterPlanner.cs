@@ -168,8 +168,14 @@ public static class AdvancedFilterPlanner
                 AdvancedFilterPlanError.ListRangeTooLarge,
                 NormalizeInput(listRangeText));
 
-        // A header-only range represents an omitted criteria range. The filter
-        // evaluator treats it as one empty criteria row, matching every record.
+        // Criteria may be omitted for a unique-records-only extraction. Otherwise
+        // the dialog requires a criteria range rather than silently matching all rows.
+        if (NormalizeInput(criteriaRangeText).Length == 0 && !uniqueRecordsOnly)
+            return AdvancedFilterPlanResult.Invalid(
+                AdvancedFilterPlanError.InvalidCriteriaRange,
+                NormalizeInput(criteriaRangeText));
+
+        // A header-only range represents omitted criteria for unique extraction.
         var criteriaRange = new GridRange(listRange.Start, listRange.Start);
         if (NormalizeInput(criteriaRangeText).Length > 0)
         {
