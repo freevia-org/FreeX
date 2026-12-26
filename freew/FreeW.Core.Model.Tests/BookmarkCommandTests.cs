@@ -3,6 +3,44 @@ namespace FreeW.Core.Model.Tests;
 public sealed class BookmarkCommandTests
 {
     [Fact]
+    public void BookmarkUndoAndRedo_ResolveParagraphsAfterHostReplacesThem()
+    {
+        var doc = new TextDocument();
+        var first = new Paragraph("First");
+        var last = new Paragraph("Last");
+        doc.Blocks.Add(first);
+        doc.Blocks.Add(last);
+        var bus = new DocumentCommandBus(new TestContext(doc));
+        bus.Execute(new InsertBookmarkRangeCommand(first, 1, last, 2, "Range"));
+        var firstCopy = new Paragraph("First");
+        firstCopy.BookmarkNames.AddRange(first.BookmarkNames);
+        firstCopy.BookmarkBoundaries.AddRange(first.BookmarkBoundaries);
+        var lastCopy = new Paragraph("Last");
+        lastCopy.BookmarkBoundaries.AddRange(last.BookmarkBoundaries);
+        doc.Blocks[0] = firstCopy;
+        doc.Blocks[1] = lastCopy;
+
+        bus.Undo().Should().BeTrue();
+        firstCopy.BookmarkNames.Should().BeEmpty();
+        lastCopy.BookmarkBoundaries.Should().BeEmpty();
+        bus.Redo().Should().BeTrue();
+        firstCopy.BookmarkNames.Should().Equal("Range");
+        lastCopy.BookmarkBoundaries.Should().ContainSingle();
+        bus.Execute(new RemoveBookmarkAtCommand(Bookmarks.List(doc).Single()));
+        var removedCopy = new Paragraph("First");
+        removedCopy.Runs.Clear();
+        removedCopy.Runs.AddRange(firstCopy.Runs);
+        var removedLastCopy = new Paragraph("Last");
+        removedLastCopy.Runs.Clear();
+        removedLastCopy.Runs.AddRange(lastCopy.Runs);
+        doc.Blocks[0] = removedCopy;
+        doc.Blocks[1] = removedLastCopy;
+        bus.Undo().Should().BeTrue();
+        removedCopy.BookmarkNames.Should().Equal("Range");
+        removedLastCopy.BookmarkBoundaries.Should().ContainSingle();
+    }
+
+    [Fact]
     public void InsertBookmarkRange_PreservesExistingBoundariesAndUndoAcrossParagraphs()
     {
         var first = new Paragraph("abcdef");
@@ -91,15 +129,18 @@ public sealed class BookmarkCommandTests
     {
         var paragraph = new Paragraph("Target");
         paragraph.BookmarkNames.AddRange(["old", "sibling"]);
+        paragraph.BookmarkBoundaries.Add(new BookmarkBoundary("pair", BookmarkBoundaryKind.Start, 0, "old"));
         var document = new TextDocument();
         document.Blocks.Add(paragraph);
         var bus = new DocumentCommandBus(new TestContext(document));
 
         bus.Execute(new SetParagraphBookmarkNameCommand(0, "replacement"));
         paragraph.BookmarkNames.Should().Equal("replacement", "sibling");
+        paragraph.BookmarkBoundaries.Single().Name.Should().Be("replacement");
 
         bus.Undo().Should().BeTrue();
         paragraph.BookmarkNames.Should().Equal("old", "sibling");
+        paragraph.BookmarkBoundaries.Single().Name.Should().Be("old");
 
         bus.Redo().Should().BeTrue();
         paragraph.BookmarkNames.Should().Equal("replacement", "sibling");
