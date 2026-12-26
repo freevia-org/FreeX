@@ -14,6 +14,25 @@ public sealed class OmmlMathDefaultsParityTests
     private const string MathNamespace = "http://schemas.openxmlformats.org/officeDocument/2006/math";
 
     [StaFact]
+    public void Wpf_GrowingDelimiterSeparator_UsesSharedBracketPlan()
+    {
+        var node = new MathNode.Delim("(", ")", new MathNode[]
+        {
+            new MathNode.Frac(new MathNode.Run("a"), new MathNode.Run("b")), new MathNode.Run("x")
+        }, "|");
+        var layout = MathLayoutEngine.Layout(node, "Cambria Math", 18);
+        var brackets = MathBoxRenderPlanner.Plan(layout, 0, 0, SrgbColor.Black, "Cambria Math")
+            .OfType<MathDrawOp.DrawBracket>().ToDictionary(b => b.Character);
+        brackets["|"].ScaledHeight.Should().BeApproximately(brackets["("].ScaledHeight, 0.01);
+        var visual = new DrawingVisual();
+        using var context = visual.RenderOpen();
+        SlideCanvas.RenderParaWithMath(context, new ResolvedParagraph
+        {
+            Runs = new[] { new ResolvedRun { Text = "x", FontFamily = "Cambria Math", MathLayout = layout, Color = SrgbColor.Black } }
+        }, 0, 0);
+    }
+
+    [StaFact]
     public void Wpf_TallSideLimits_UsesSeparatedSharedPlan()
     {
         var node = new MathNode.Nary("∫", false,
