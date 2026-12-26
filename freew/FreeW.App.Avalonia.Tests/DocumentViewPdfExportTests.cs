@@ -1072,6 +1072,33 @@ public sealed class DocumentViewPdfExportTests
         }, CancellationToken.None);
 
     [Fact]
+    public Task BuildPdfContent_ClipsNestedBidiTextToExactRow() =>
+        Session.Dispatch(() =>
+        {
+            const string text = "\u05E9\u05DC\u05D5\u05DD";
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            var outer = Table.Create(1, 1);
+            outer.Rows[0].HeightPt = 8;
+            outer.Rows[0].HeightRule = TableRowHeightRule.Exact;
+            var inner = Table.Create(1, 1);
+            var paragraph = inner.Rows[0].Cells[0].Paragraphs[0];
+            paragraph.Runs.Clear();
+            paragraph.Runs.Add(new Run(text));
+            outer.Rows[0].Cells[0].NestedTables.Add(inner);
+            doc.Blocks.Add(outer);
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            var ops = FlattenPdfOps(view.BuildPdfContent().Pages.SelectMany(page => page.Ops)).ToArray();
+            var screenClips = view.NestedBidiClipsForTest;
+            screenClips.Should().NotBeEmpty();
+            screenClips.Should().OnlyContain(c => c.ClipTop.HasValue && c.ClipBottom.HasValue
+                && c.ClipBottom.Value - c.ClipTop.Value <= 8 * 96.0 / 72.0);
+            ops.OfType<PdfClipGroup>().Should().Contain(clip => clip.Height <= 8
+                && FlattenPdfOps(clip.Ops).OfType<PdfText>().Any(t => t.Text.Contains(text)));
+        }, CancellationToken.None);
+
+    [Fact]
     public Task BuildPdfContent_PreservesLogicalBidiTextAndShapedPositions() =>
         Session.Dispatch(() =>
         {

@@ -15814,12 +15814,13 @@ public sealed partial class DocumentView : Control
             var lineItems = new List<CellWrappedItem>();
             var objectLineWidth = 0.0;
             var currentHeight = lineHeight;
+            var objectLineStart = 0;
 
             void FlushLine(bool manualBreak = false)
             {
                 if (lineItems.Count == 0 && !manualBreak)
                     return;
-                result.Add(new CellWrappedLine(currentHeight, [.. lineItems], 0, manualBreak));
+                result.Add(new CellWrappedLine(currentHeight, [.. lineItems], 0, manualBreak, objectLineStart));
                 lineItems.Clear();
                 objectLineWidth = 0;
                 currentHeight = lineHeight;
@@ -15830,10 +15831,14 @@ public sealed partial class DocumentView : Control
                 if (item.IsHardBreak)
                 {
                     FlushLine(manualBreak: true);
+                    objectLineStart = item.SourceEnd >= 0 ? item.SourceEnd : objectLineStart;
                     continue;
                 }
                 if (!item.IsTextElementContinuation && lineItems.Count > 0 && objectLineWidth + item.Width > maxInner)
+                {
                     FlushLine();
+                    objectLineStart = item.SourceStart >= 0 ? item.SourceStart : objectLineStart;
+                }
                 lineItems.Add(item);
                 objectLineWidth += item.Width;
                 currentHeight = Math.Max(currentHeight, item.Height);
@@ -17094,7 +17099,12 @@ public sealed partial class DocumentView : Control
             context.DrawText(Build(marker.Text, marker.Fmt), new Point(marker.X, marker.Y));
         }
         foreach (var visual in _nestedBidiVisuals)
+        {
+            using var clip = visual.Clip is { } bounds
+                ? (IDisposable)context.PushClip(new Rect(0, visual.Y + bounds.Top, Bounds.Width,
+                    Math.Max(0, bounds.Bottom - bounds.Top))) : null;
             DrawBidiWithEffects(context, visual.Line, new Point(visual.X, visual.Y));
+        }
 
         DrawNestedProofingIndicators(context, visibleProofing);
 

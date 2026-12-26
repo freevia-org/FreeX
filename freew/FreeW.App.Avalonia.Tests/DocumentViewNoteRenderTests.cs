@@ -876,6 +876,34 @@ public sealed class DocumentViewNoteRenderTests
     }
 
     [Fact]
+    public async Task NestedConsecutiveHardBreaks_KeepBlankLineAtAuthoredOffset()
+    {
+        var ran = await OnUiThread(() =>
+        {
+            var paragraph = new Paragraph { Runs = { new Run("a\n\nb") } };
+            var inner = Table.Create(1, 1);
+            inner.Rows[0].Cells[0].Paragraphs.Clear();
+            inner.Rows[0].Cells[0].Paragraphs.Add(paragraph);
+            var outer = Table.Create(1, 1);
+            outer.Rows[0].Cells[0].NestedTables.Add(inner);
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            doc.Blocks.Add(outer);
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 1200));
+            var stops = view.NestedCaretStopsForTest.Where(s => s.Text == paragraph.PlainText).ToArray();
+            var first = stops.First(s => s.Offset == 0).Point;
+            var blank = stops.First(s => s.Offset == 2).Point;
+            var last = stops.First(s => s.Offset == 3).Point;
+            blank.Y.Should().BeGreaterThan(first.Y);
+            last.Y.Should().BeGreaterThan(blank.Y);
+            stops.Where(s => s.Point.Y == blank.Y).Select(s => s.Offset).Should().OnlyContain(offset => offset == 2);
+        });
+        ran.Should().BeTrue();
+    }
+
+    [Fact]
     public async Task NestedEmptyHardBreakLine_UsesItsOwnAuthoredBoundary()
     {
         var ran = await OnUiThread(() =>

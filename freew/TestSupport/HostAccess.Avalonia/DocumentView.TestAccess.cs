@@ -35,6 +35,9 @@ public sealed partial class DocumentView
     internal IReadOnlyList<(Point Point, string Text, int Offset)> NestedCaretStopsForTest =>
         _nestedCaretStops.Select(stop => (new Point(stop.Caret.X, stop.Caret.Y + stop.Caret.Height / 2),
             stop.Paragraph.PlainText, stop.Offset)).ToArray();
+    internal IReadOnlyList<(double Y, double? ClipTop, double? ClipBottom)> NestedBidiClipsForTest =>
+        _nestedBidiVisuals.Select(visual => (visual.Y, visual.Clip is { } clip ? visual.Y + clip.Top : (double?)null,
+            visual.Clip is { } bounds ? visual.Y + bounds.Bottom : (double?)null)).ToArray();
     internal int? NestedCaretOffsetForTest => _nestedCaret?.Offset;
     internal string? NestedCaretTextForTest => _nestedCaret?.Paragraph.PlainText;
     internal bool PlaceNestedCaretForTest(Point point, bool extend = false) => TryPlaceNestedCaret(point, extend);

@@ -23,7 +23,8 @@ public sealed partial class DocumentView
         int Offset, Rect Bounds, Rect Cell, Equation Equation, EquationVisualPlan Plan, RunFormatting Format);
     private readonly List<NestedEquationVisual> _nestedEquationVisuals = new();
     private sealed record NestedBidiVisual(double X, double Y, BidiLine Line, string Text,
-        IReadOnlyList<Cell> Cells, Paragraph Paragraph, int StartOffset, double Height);
+        IReadOnlyList<Cell> Cells, Paragraph Paragraph, int StartOffset, double Height,
+        (double Top, double Bottom)? Clip);
     private readonly List<NestedBidiVisual> _nestedBidiVisuals = new();
     private sealed record NestedBidiShape(BidiLine Line, string Text, IReadOnlyList<Cell> Cells, int StartOffset);
     private NestedCaretStop? _nestedCaret;
@@ -288,6 +289,8 @@ public sealed partial class DocumentView
             for (var lineIndex = 0; lineIndex < lines.Count; lineIndex++)
             {
                 var line = lines[lineIndex];
+                if (line.Items.Count == 0 && line.SourceStart >= 0)
+                    offset = line.SourceStart;
                 var caretTop = clip is { } caretBounds ? Math.Max(y, caretBounds.Top) : y;
                 var caretBottom = clip is { } limit ? Math.Min(y + line.Height, limit.Bottom) : y + line.Height;
                 var visibleCaretHeight = Math.Max(0, caretBottom - caretTop);
@@ -303,7 +306,8 @@ public sealed partial class DocumentView
                     if (paint)
                     {
                         _nestedBidiVisuals.Add(new(x, y, bidi.Line, bidi.Text, bidi.Cells,
-                            paragraph, bidi.StartOffset, line.Height));
+                            paragraph, bidi.StartOffset, line.Height,
+                            clip is { } visualClip ? (visualClip.Top - y, visualClip.Bottom - y) : null));
                         foreach (var element in bidi.Line.Elements)
                         {
                             if (element.Width > 0)
@@ -312,13 +316,15 @@ public sealed partial class DocumentView
                             if (element.Width > 0 && bidi.Cells[element.Start].Link is { HasTarget: true } link)
                                 _nestedLinks.Add(new(new Rect(x + element.X, y, element.Width, line.Height), link));
                             var caretX = x + element.X + (element.Rtl ? element.Width : 0);
-                            _nestedCaretStops.Add(new(blockIndex, address, paragraph,
-                                bidi.StartOffset + element.Start, new Rect(caretX, y, 0, line.Height), cellRect, true));
+                            if (visibleCaretHeight > 0)
+                                _nestedCaretStops.Add(new(blockIndex, address, paragraph,
+                                    bidi.StartOffset + element.Start, new Rect(caretX, caretTop, 0, visibleCaretHeight), cellRect, true));
                         }
                         var last = bidi.Line.Elements[^1];
                         var endX = x + last.X + (last.Rtl ? 0 : last.Width);
-                        _nestedCaretStops.Add(new(blockIndex, address, paragraph, bidi.StartOffset + bidi.Text.Length,
-                            new Rect(endX, y, 0, line.Height), cellRect, true));
+                        if (visibleCaretHeight > 0)
+                            _nestedCaretStops.Add(new(blockIndex, address, paragraph, bidi.StartOffset + bidi.Text.Length,
+                                new Rect(endX, caretTop, 0, visibleCaretHeight), cellRect, true));
                     }
                     y += line.Height;
                     continue;
