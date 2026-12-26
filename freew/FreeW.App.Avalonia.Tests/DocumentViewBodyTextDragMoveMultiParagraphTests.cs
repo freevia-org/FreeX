@@ -110,6 +110,35 @@ public sealed class DocumentViewBodyTextDragMoveMultiParagraphTests
         });
     }
 
+    [Fact]
+    public async Task Tracked_move_reconciles_drop_after_removing_own_insertion()
+    {
+        await OnUiThread(() =>
+        {
+            var paragraph = new Paragraph();
+            paragraph.Runs.Add(new Run("AB"));
+            paragraph.Runs.Add(new Run("CD") { Revision = RevisionKind.Inserted, RevisionAuthor = "FreeW User" });
+            paragraph.Runs.Add(new Run("EFGH"));
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            document.Blocks.Add(paragraph);
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.Measure(new Size(800, 2000));
+            var press = GlyphPoint(view, 0, 2);
+            var drop = EndOfParagraphPoint(view, 0, 8);
+            view.ToggleTrackChanges();
+            view.SetBodySelectionForTest(0, 1, 0, 5);
+            view.TryArmBodyTextDragForTest(press).Should().BeTrue();
+            view.UpdateBodyTextDragForTest(drop, false);
+            view.CommitBodyTextDragForTest(drop, false);
+            view.Document.Paragraphs.Single().PlainText.Should().Be("ABEFGHBCDE");
+            view.Undo();
+            view.Document.Paragraphs.Single().PlainText.Should().Be("ABCDEFGH");
+            view.Document.Paragraphs.Single().Runs.Should().Contain(r => r.Text == "CD" && r.Revision == RevisionKind.Inserted);
+        });
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
