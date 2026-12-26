@@ -6894,8 +6894,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             textBrush = Brush(ShapeTextStyleResolver.DefaultTextColor(d.FillColor));
         }
 
-        // WordArt gradient text fill: override Foreground with a vertical LinearGradientBrush.
-        // Approximation: the gradient covers the text block bounding box (not per-glyph geometry).
+        // WordArt gradient text fill uses the authored direction.
         if (d.IsWordArt && d.ShapeTextGradientEndColor is { } gradEnd && d.ShapeTextColor is { } startColor)
         {
             var angle = (d.ShapeTextGradientAngle % 21600000) / 60000d * Math.PI / 180;
@@ -6976,8 +6975,10 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             };
         }
 
-        // Stroke the shaped glyph outlines directly, including the no-fill case.
-        if (d.IsWordArt && d.ShapeTextOutlineColor is { } outlineColor)
+        // Draw gradient fills in a shared text box coordinate space across paragraphs.
+        // Stroke shaped glyph outlines directly, including the no-fill case.
+        if (d.IsWordArt && (d.ShapeTextOutlineColor is not null ||
+                            !d.ShapeTextHasNoFill && textBrush is ILinearGradientBrush))
         {
             const double PtToDipLocal = 96.0 / 72.0;
             var outlineWidthDip = d.ShapeTextOutlineWidthPoints > 0
@@ -6987,7 +6988,8 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 d.ShapeTextBold ? FontWeight.Bold : FontWeight.Normal,
                 d.ShapeTextItalic ? FontStyle.Italic : FontStyle.Normal,
                 hAlign, vAlign, d.ShapeTextWrap, d.ShapeTextUnderline,
-                d.ShapeTextHasNoFill ? null : textBrush, new Pen(Brush(outlineColor), outlineWidthDip))
+                d.ShapeTextHasNoFill ? null : textBrush,
+                d.ShapeTextOutlineColor is { } outlineColor ? new Pen(Brush(outlineColor), outlineWidthDip) : null)
             {
                 ParagraphDirections = directions,
                 Margin = new Thickness(leftInset, topInset, rightInset, bottomInset),
