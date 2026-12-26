@@ -65,14 +65,14 @@ public sealed partial class DocumentView
             return;
         }
         if (IsEditingLocked || _bus.IsUndoGroupOpen || NestedTextHit(point) is not { } target
-            || !SameNestedTable(target, drag.Caret)
+            || ResolveNestedTable(target) is null
             || NestedSelectionRanges() is not { Count: > 0 } ranges) return;
         var first = ranges[0];
         var last = ranges[^1];
         var startIndex = NestedLeaf(first.Address).ParagraphIndex;
         var endIndex = NestedLeaf(last.Address).ParagraphIndex;
         var targetIndex = NestedLeaf(target.Address).ParagraphIndex;
-        var sameCell = SameNestedCell(target.Address, first.Address);
+        var sameCell = SameNestedTable(target, drag.Caret) && SameNestedCell(target.Address, first.Address);
         if (sameCell && targetIndex >= startIndex && targetIndex <= endIndex
             && (targetIndex != startIndex || target.Offset >= first.Start)
             && (targetIndex != endIndex || target.Offset <= last.End)) return;
@@ -125,7 +125,9 @@ public sealed partial class DocumentView
                     || _nestedCaret is not { } current
                     || NestedLeaf(current.Address).ParagraphIndex != startIndex) return;
             }
-            if (_nestedCaret is not { } active || ResolveNestedTable(active) is not { } table) return;
+            if (_nestedCaret is not { } active || ResolveNestedTable(active) is null) return;
+            var table = sameCell ? ResolveNestedTable(active) : ResolveNestedTable(target);
+            if (table is null) return;
             var leaf = NestedLeaf(target.Address);
             var cell = table.Rows[leaf.RowIndex].Cells[leaf.CellIndex];
             var offset = target.Offset;
