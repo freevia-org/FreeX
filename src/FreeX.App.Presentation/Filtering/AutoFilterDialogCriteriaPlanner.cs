@@ -236,6 +236,28 @@ public static class AutoFilterDialogCriteriaPlanner
             : null;
     }
 
+    public static IReadOnlyList<string> DatePresetNames { get; } =
+    [
+        "Custom", "Today", "Yesterday", "Tomorrow",
+        "This Week", "Last Week", "Next Week",
+        "This Month", "Last Month", "Next Month",
+        "This Quarter", "Last Quarter", "Next Quarter",
+        "This Year", "Last Year", "Next Year", "Year to Date"
+    ];
+
+    /// <summary>Restores the relative-date choice from persisted criteria.</summary>
+    public static int GetDatePresetIndex(string? criteria)
+    {
+        if (string.IsNullOrWhiteSpace(criteria))
+            return 0;
+
+        for (var index = 1; index < DatePresetNames.Count; index++)
+            if (string.Equals(BuildDatePresetCriteriaText(DatePresetNames[index]), criteria, StringComparison.OrdinalIgnoreCase))
+                return index;
+
+        return 0;
+    }
+
     public static string BuildDatePresetCriteriaText(string preset)
     {
         return preset switch
@@ -255,6 +277,7 @@ public static class AutoFilterDialogCriteriaPlanner
             "This Year" => "datepreset:thisYear",
             "Last Year" => "datepreset:lastYear",
             "Next Year" => "datepreset:nextYear",
+            "Year to Date" => "datepreset:yearToDate",
             _ => string.Empty
         };
     }
