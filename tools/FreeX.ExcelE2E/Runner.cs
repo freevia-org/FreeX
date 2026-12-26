@@ -201,28 +201,24 @@ internal sealed class Runner(RunOptions options)
     {
         if (step.Select is not null)
         {
-            // Go To is a modal dialog in both products: wait for it before typing, and for it to
-            // close afterwards, so fast input never lands in the grid.
-            Input.Send(app, "^g");
-            Win32.WaitUntil(() => OpenWindows(app).Count > 0, TimeSpan.FromSeconds(5), 50);
-            if (OpenWindows(app).Count == 0)
+            // Go To is a modal dialog in both products. Keys typed before its reference box has
+            // focus can be lost, so wait for the box, then confirm the active cell moved to the
+            // range's first cell; one retry covers a dialog that was slow to take the keys.
+            var anchor = NormalizeCell(step.Select.Split(':', ',')[0].Split('!')[^1]);
+            var parts = step.Select.Split('!')[^1].Split(':');
+            var isRange = parts.Length == 2 && !string.Equals(NormalizeCell(parts[0]), NormalizeCell(parts[1]), StringComparison.OrdinalIgnoreCase);
+            for (var attempt = 1; ; attempt++)
             {
-                throw new InvalidOperationException("Go To dialog did not open for Ctrl+G");
+                GoTo(app, step.Select);
+                if (step.VerifySelection)
+                {
+                    RequireSelectedCell(app, step.Select);
+                    break;
+                }
+
+                if (anchor is null || SelectedCellIs(app, anchor, isRange) || attempt == 3)
+                    break;
             }
-
-            Thread.Sleep(150);
-            Input.Send(app, Step.EscapeSendKeys(step.Select));
-            Input.Send(app, "{ENTER}");
-            Win32.WaitUntil(() => OpenWindows(app).Count == 0, TimeSpan.FromSeconds(5), 50);
-            if (OpenWindows(app).Count != 0)
-                throw new InvalidOperationException("Go To dialog did not close after selecting " + step.Select);
-
-            // FreeX applies the Go To selection after its dialog has closed; give it a moment so the
-            // next key tip does not act on the previous selection.
-            Thread.Sleep(250);
-
-            if (step.VerifySelection)
-                RequireSelectedCell(app, step.Select);
         }
 
         if (step.KeyTips is not null)
@@ -325,6 +321,68 @@ internal sealed class Runner(RunOptions options)
         Win32.VisibleTopWindows(app.ProcessId).Any(w =>
             w.Handle != app.MainWindow && !w.IsPopup &&
             string.Equals(w.Title, title, StringComparison.OrdinalIgnoreCase) && Win32.IsForegroundWindow(w.Handle));
+
+    private void GoTo(IAppDriver app, string reference)
+    {
+        Input.Send(app, "^g");
+        Win32.WaitUntil(() => OpenWindows(app).Count > 0, TimeSpan.FromSeconds(5), 50);
+        if (OpenWindows(app).Count == 0)
+        {
+            throw new InvalidOperationException("Go To dialog did not open for Ctrl+G");
+        }
+
+        Win32.WaitUntil(() => FocusIsTextInput(app), TimeSpan.FromSeconds(2), 50);
+        Thread.Sleep(150);
+        Input.Send(app, Step.EscapeSendKeys(reference));
+        Input.Send(app, "{ENTER}");
+        Win32.WaitUntil(() => OpenWindows(app).Count == 0, TimeSpan.FromSeconds(5), 50);
+        if (OpenWindows(app).Count != 0)
+            throw new InvalidOperationException("Go To dialog did not close after selecting " + reference);
+
+        // FreeX applies the Go To selection after its dialog has closed; give it a moment so the
+        // next key tip does not act on the previous selection.
+        Thread.Sleep(250);
+    }
+
+    private static bool FocusIsTextInput(IAppDriver app)
+    {
+        try
+        {
+            var focused = System.Windows.Automation.AutomationElement.FocusedElement;
+            if (focused is null || focused.Current.ProcessId != app.ProcessId)
+                return false;
+            var type = focused.Current.ControlType;
+            return type == System.Windows.Automation.ControlType.Edit || type == System.Windows.Automation.ControlType.ComboBox;
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
+
+    private static bool SelectedCellIs(IAppDriver app, string expected, bool isRange)
+    {
+        var matched = false;
+        Win32.WaitUntil(() =>
+        {
+            try
+            {
+                // Drivers report null for a multi-cell selection, which is what a range Go To makes;
+                // a single cell left selected after a range Go To means the reference was lost.
+                var observed = app.ReadSelectedCell();
+                matched = isRange
+                    ? observed is null
+                    : string.Equals(NormalizeCell(observed), expected, StringComparison.OrdinalIgnoreCase);
+            }
+            catch (Exception)
+            {
+                matched = false;
+            }
+
+            return matched;
+        }, TimeSpan.FromSeconds(2), 100);
+        return matched;
+    }
 
     private static void RequireSelectedCell(IAppDriver app, string address)
     {

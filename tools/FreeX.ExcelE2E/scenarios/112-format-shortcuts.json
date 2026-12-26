@@ -10,5 +10,5 @@
  {"name":"fmt-ctrl-shift-underscore-noborder","area":"Grid/Format","seedPreset":"table","steps":[{"select":"B2:C3"},{"keys":"^+7"},{"keys":"^+-"},{"wait":300},{"select":"H1"}]},
  {"name":"fmt-ctrl-5-strikethrough","area":"Grid/Format","seedPreset":"table","steps":[{"select":"A2:A3"},{"keys":"^5"},{"wait":300},{"select":"H1"}]},
  {"name":"fmt-date-widens-default-column","area":"Grid/Format","steps":[{"select":"A1"},{"type":"45000"},{"keys":"{ENTER}"},{"type":"2"},{"keys":"{ENTER}"},{"select":"A1:A2"},{"keys":"^+3"},{"wait":300},{"select":"H1"}]},
- {"name":"fmt-number-rewidens-auto-column","area":"Grid/Format","steps":[{"select":"A1"},{"type":"123456789"},{"keys":"{ENTER}"},{"select":"A1"},{"keys":"^+1"},{"wait":300},{"select":"H1"}],"knownGaps":["Excel remembers that it widened the column for the typed number and widens it again for the longer format; FreeX does not yet tell an auto-widened column from one the user sized."]}
+ {"name":"fmt-number-rewidens-auto-column","area":"Grid/Format","steps":[{"select":"A1"},{"type":"123456789"},{"keys":"{ENTER}"},{"select":"A1"},{"keys":"^+1"},{"wait":300},{"select":"H1"}],"knownGaps":["Excel sizes the re-widened column to 12.71 for 123,456,789.00 and FreeX to 12.86: FreeX measures Calibri digits one pixel wider in total."]}
 ]
