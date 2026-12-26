@@ -333,14 +333,19 @@ public partial class MainWindow
     {
         var dlg = new SymbolPickerDialog { Owner = this };
         if (dlg.ShowDialog() != true || string.IsNullOrEmpty(dlg.SelectedSymbol)) return;
+        InsertSelectedSymbol(dlg.SelectedSymbol);
+    }
+
+    internal void InsertSelectedSymbol(string selectedSymbol)
+    {
+        if (string.IsNullOrEmpty(selectedSymbol)) return;
         if (SheetGrid.SelectedRange is null) return;
-        var selectedSymbol = dlg.SelectedSymbol;
         if (!TryExecuteRepeatableCurrentRangeCommand(
                 "Insert Symbol",
                 SheetGrid.SelectedRange.Value,
                 currentRange =>
                 {
-                    var currentAddress = currentRange.Start;
+                    var currentAddress = SheetGrid.ActiveCell ?? currentRange.Start;
                     var currentSheet = _workbook.GetSheet(_currentSheetId);
                     var currentExisting = currentSheet?.GetCell(currentAddress)?.Value as TextValue;
                     var currentText = (currentExisting?.Value ?? "") + selectedSymbol;
