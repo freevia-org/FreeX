@@ -35,10 +35,10 @@ public sealed class PolygonClipVideoTransitionTests
     }
 
     [Fact]
-    public void NonPolygonPlaybackRemainsUnsupported()
+    public void NonPolygonPlaybackIsNotAcceptedAsPolygonGeometry()
     {
         var transition = new SlideTransition { Kind = TransitionKind.Morph, DurationMs = 600 };
-        Assert.False(PresentationVideoFrameTimeline.Supports(transition.Kind));
+        Assert.False(SlideShowPolygonClipVideoTransitionPlan.Supports(transition.Kind));
         Assert.Throws<ArgumentException>(() => SlideShowPolygonClipVideoTransitionPlan.FromPlayback(
             SlideShowPlaybackPlanner.PlanTransition(transition)));
     }
