@@ -48,6 +48,19 @@ public sealed class VideoMorphRasterTests
             var withEntrantMid = SlideRenderer.RenderAnimatedToBytes(deck, 1, 960, 540, appearance.Sample(0.5));
             Assert.Equal(original, withEntrantStart);
             Assert.NotEqual(middle, withEntrantMid);
+
+            target.Shapes.Remove(entrant);
+            var departing = SlideCloner.CloneShape(shape);
+            departing.Id = 11;
+            departing.OffsetYEmu += 250 * 9525;
+            source.Shapes.Add(departing);
+            var departure = Assert.IsType<PresentationVideoMorphPlan>(PresentationVideoMorphPlanner.Plan(target.Transition!, source, target));
+            Assert.True(departure.UsesSourceScene);
+            var outgoing = SlideRenderer.RenderAnimatedToBytes(deck, 0, 960, 540, []);
+            var departureStart = SlideRenderer.RenderAnimatedToBytes(deck, 0, 960, 540, departure.Sample(0));
+            var departureMid = SlideRenderer.RenderAnimatedToBytes(deck, 0, 960, 540, departure.Sample(0.5));
+            Assert.Equal(outgoing, departureStart);
+            Assert.NotEqual(departureStart, departureMid);
         }, CancellationToken.None);
     }
 }
