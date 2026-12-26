@@ -294,11 +294,22 @@ private MergeCellContentChoice ShowMergeCellsContentWarningDialog(MergeCellConte
         return dialog.Choice;
     }
 
+    private readonly RibbonFontComboEditTracker _fontComboEdits = new();
+
+    private void FontCombo_GotKeyboardFocus(object sender, KeyboardFocusChangedEventArgs e)
+    {
+        if (sender is ComboBox combo)
+            _fontComboEdits.Begin(combo);
+    }
+
     private void FontNameBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (_suppressToolbarSync) return;
-        if ((sender as ComboBox)?.SelectedItem is string name)
+        if (sender is ComboBox { SelectedItem: string name } combo)
+        {
             ApplyStyleDiff(new StyleDiff(FontName: name));
+            _fontComboEdits.MarkCommitted(combo, name);
+        }
     }
 
     private void FontNameBox_KeyDown(object sender, KeyEventArgs e)
@@ -307,6 +318,7 @@ private MergeCellContentChoice ShowMergeCellsContentWarningDialog(MergeCellConte
         if (_suppressToolbarSync) return;
 
         CommitFontNameBoxText(sender as ComboBox);
+        _fontComboEdits.MarkCommitted(sender as ComboBox);
         e.Handled = true;
         // Excel returns to the sheet after Enter in the Font box.
         ReturnFocusFromRibbonCombo(sender as ComboBox);
@@ -314,8 +326,9 @@ private MergeCellContentChoice ShowMergeCellsContentWarningDialog(MergeCellConte
 
     private void FontNameBox_LostKeyboardFocus(object sender, KeyboardFocusChangedEventArgs e)
     {
-        if (_suppressToolbarSync) return;
-        CommitFontNameBoxText(sender as ComboBox);
+        if (sender is ComboBox combo && !combo.IsKeyboardFocusWithin &&
+            _fontComboEdits.Finish(combo) && !_suppressToolbarSync)
+            CommitFontNameBoxText(combo);
     }
 
     private void CommitFontNameBoxText(ComboBox? combo)
@@ -328,7 +341,9 @@ private MergeCellContentChoice ShowMergeCellsContentWarningDialog(MergeCellConte
     private void FontSizeBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (_suppressToolbarSync) return;
-        CommitFontSizeBoxText(sender as ComboBox, preferSelectedItem: true);
+        if (sender is not ComboBox { SelectedItem: string size } combo) return;
+        CommitFontSizeBoxText(combo, preferSelectedItem: true);
+        _fontComboEdits.MarkCommitted(combo, size);
     }
 
     private void FontSizeBox_KeyDown(object sender, KeyEventArgs e)
@@ -337,6 +352,7 @@ private MergeCellContentChoice ShowMergeCellsContentWarningDialog(MergeCellConte
         if (_suppressToolbarSync) return;
 
         CommitFontSizeBoxText(sender as ComboBox);
+        _fontComboEdits.MarkCommitted(sender as ComboBox);
         e.Handled = true;
         // Excel returns to the sheet after Enter in the Font Size box.
         ReturnFocusFromRibbonCombo(sender as ComboBox);
@@ -352,8 +368,9 @@ private MergeCellContentChoice ShowMergeCellsContentWarningDialog(MergeCellConte
 
     private void FontSizeBox_LostKeyboardFocus(object sender, KeyboardFocusChangedEventArgs e)
     {
-        if (_suppressToolbarSync) return;
-        CommitFontSizeBoxText(sender as ComboBox);
+        if (sender is ComboBox combo && !combo.IsKeyboardFocusWithin &&
+            _fontComboEdits.Finish(combo) && !_suppressToolbarSync)
+            CommitFontSizeBoxText(combo);
     }
 
     private void CommitFontSizeBoxText(ComboBox? combo, bool preferSelectedItem = false)
