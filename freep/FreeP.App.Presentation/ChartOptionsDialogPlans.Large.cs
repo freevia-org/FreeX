@@ -242,6 +242,9 @@ public static partial class ChartOptionsDialogPlanCatalog
                 Text(ChartOptionsDialogFieldId.TrendlineForward, session.TrendlineForwardLabel, state.TrendlineForwardText, 160),
                 Text(ChartOptionsDialogFieldId.TrendlineBackward, session.TrendlineBackwardLabel, state.TrendlineBackwardText, 160),
                 Text(ChartOptionsDialogFieldId.TrendlineIntercept, session.TrendlineInterceptLabel, state.TrendlineInterceptText, 160),
+                Text(ChartOptionsDialogFieldId.TrendlineColor, "Trendline color (#RRGGBB)", state.TrendlineColorText, 160),
+                Text(ChartOptionsDialogFieldId.TrendlineWidth, "Trendline width (pt)", state.TrendlineWidthText, 160),
+                Choice(ChartOptionsDialogFieldId.TrendlineDash, "Trendline dash", state.TrendlineDashIndex, Labels(session.DashOptions, option => option.Label), 160),
                 Toggle(ChartOptionsDialogFieldId.TrendlineEquation, session.TrendlineEquationLabel, state.TrendlineEquation),
                 Toggle(ChartOptionsDialogFieldId.TrendlineRSquared, session.TrendlineRSquaredLabel, state.TrendlineRSquared),
             ]));
@@ -394,5 +397,8 @@ public static partial class ChartOptionsDialogPlanCatalog
             values.Text(ChartOptionsDialogFieldId.MarkerSize),
             values.Text(ChartOptionsDialogFieldId.ErrorPlusValues),
             values.Text(ChartOptionsDialogFieldId.ErrorMinusValues),
-            values.Text(ChartOptionsDialogFieldId.TrendlineIntercept));
+            values.Text(ChartOptionsDialogFieldId.TrendlineIntercept),
+            values.Text(ChartOptionsDialogFieldId.TrendlineColor),
+            values.Text(ChartOptionsDialogFieldId.TrendlineWidth),
+            values.SelectedIndex(ChartOptionsDialogFieldId.TrendlineDash));
 }
