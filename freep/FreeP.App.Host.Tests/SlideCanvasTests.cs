@@ -28,8 +28,11 @@ public sealed class SlideCanvasTests
         var group = new ChartPlotGroup { ChartType = ChartType.LineMarkers, XAxis = secondary };
         group.Categories.AddRange(["2024-01-01", "2024-01-02", "2024-01-05"]);
         chart.AdditionalPlotGroups.Add(group);
+        var otherAxis = new ChartAxis { IsDateAxis = true, AxisPosition = "t" };
+        chart.AdditionalPlotGroups.Add(new ChartPlotGroup { ChartType = ChartType.LineMarkers, XAxis = otherAxis });
         chart.Series.Add(new ChartSeries { Values = { 2, 4, 3 } });
         chart.Series.Add(new ChartSeries { OverrideChartType = ChartType.LineMarkers, PlotGroupIndex = 1, Values = { 1, 2, 3 } });
+        chart.Series.Add(new ChartSeries { OverrideChartType = ChartType.LineMarkers, PlotGroupIndex = 2, Values = { 3, 2, 1 } });
         slide.Shapes.Add(new SlideShape
         {
             Id = 1, Kind = SlideShapeKind.Chart, OffsetXEmu = 914400, OffsetYEmu = 457200,
@@ -39,7 +42,7 @@ public sealed class SlideCanvasTests
         canvas.Measure(new Size(960, 540));
         canvas.Arrange(new Rect(0, 0, 960, 540));
         var before = RenderPixels(canvas, 960, 540);
-        group.Categories[1] = "2024-01-04";
+        otherAxis.ReverseOrder = true;
         var after = RenderPixels(canvas, 960, 540);
         CountPixelDifferences(before, after, 0, 0, 960, 540).Should().BeGreaterThan(0);
     }

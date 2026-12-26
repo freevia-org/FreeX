@@ -6,6 +6,35 @@ namespace FreeP.App.Compositor.Tests;
 
 public sealed class ChartDateAxisPackageTests
 {
+    [Fact]
+    public void Combo_MultipleCategoryAxesPreserveIdentityAndSharedReferences()
+    {
+        var chart = new ChartShape { ChartType = ChartType.ColumnClustered, Categories = { "A", "B" },
+            SecondaryValueAxis = new ChartAxis { AxisPosition = "r" } };
+        var first = new ChartAxis { AxisId = 101, AxisPosition = "t", ReverseOrder = true };
+        var second = new ChartAxis { AxisId = 102, AxisPosition = "t", IsDateAxis = true, MajorUnit = 2 };
+        foreach (var axis in new[] { first, second, first })
+        {
+            chart.AdditionalPlotGroups.Add(new ChartPlotGroup { ChartType = ChartType.Line, XAxis = axis });
+            chart.Series.Add(new ChartSeries { PlotGroupIndex = chart.AdditionalPlotGroups.Count,
+                OverrideChartType = ChartType.Line, OnSecondaryAxis = true, Values = { 1, 2 } });
+        }
+        chart.Series.Insert(0, new ChartSeries { Values = { 2, 3 } });
+        var slide = new Slide();
+        slide.Shapes.Add(new SlideShape { Id = 1, Kind = SlideShapeKind.Chart, Chart = chart, ExtentCxEmu = 1000000, ExtentCyEmu = 1000000 });
+        var presentation = new Presentation();
+        presentation.Slides.Add(slide);
+        using var stream = new MemoryStream();
+        PptxPackageWriter.Write(presentation, stream);
+        stream.Position = 0;
+        var restored = PptxPackageReader.Read(stream).Slides[0].Shapes[0].Chart!;
+        var axes = restored.AdditionalPlotGroups.Select(g => g.XAxis!).ToArray();
+        axes.Select(a => a.AxisId).Should().Equal(101u, 102u, 101u);
+        axes[0].ReverseOrder.Should().BeTrue();
+        axes[1].IsDateAxis.Should().BeTrue();
+        axes[1].MajorUnit.Should().Be(2);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
