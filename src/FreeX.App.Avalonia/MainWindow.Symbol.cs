@@ -323,7 +323,7 @@ public sealed partial class MainWindow
             return;
 
         var selection = SymbolPickerCatalogPlanner.CreateSelection(selectedSymbol);
-        var target = _session.SelectedRange.Start;
+        var target = _session.ActiveCell;
         var result = _session.InsertSymbol(selection.Symbol);
         RefreshShell(result.Success
             ? UiText.Format(
