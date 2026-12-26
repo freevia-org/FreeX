@@ -298,11 +298,23 @@ internal sealed class WpfVideoTransitionRenderer : IPresentationVideoTransitionR
                 case TransitionKind.Wind:
                 case TransitionKind.Warp:
                 case TransitionKind.Vortex:
+                case TransitionKind.Honeycomb:
+                case TransitionKind.Glitter:
+                case TransitionKind.Ripple:
+                case TransitionKind.Curtains:
+                case TransitionKind.Shred:
+                case TransitionKind.Drape:
+                case TransitionKind.Fracture:
+                case TransitionKind.Crush:
+                case TransitionKind.Prism:
+                case TransitionKind.Prestige:
                     bool outgoingMask = frame.Kind is TransitionKind.PageCurlSingle or TransitionKind.PageCurlDouble;
                     var geometry = new GeometryGroup { FillRule = FillRule.Nonzero };
                     foreach (var polygon in outgoingMask
                         ? frame.SampleOutgoingPage(to.PixelWidth, to.PixelHeight)
-                        : frame.SampleIncomingSweptMask(to.PixelWidth, to.PixelHeight))
+                        : frame.Kind is TransitionKind.Wind or TransitionKind.Warp or TransitionKind.Vortex
+                            ? frame.SampleIncomingSweptMask(to.PixelWidth, to.PixelHeight)
+                            : frame.SampleIncomingPolygonClip(to.PixelWidth, to.PixelHeight))
                     {
                         if (polygon.Points.Count < 3) continue;
                         var figure = new PathFigure

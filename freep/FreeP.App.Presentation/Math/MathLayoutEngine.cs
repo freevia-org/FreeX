@@ -2290,15 +2290,15 @@ public static class MathLayoutEngine
     private static MathBox LayoutMatrix(MathNode.Matrix matrix, string fontFamily, double fontSizePt, LayoutOptions options)
     {
         double em = Em(fontSizePt);
-        double cellGapH = ResolveMathArrayGap(
-            ToMathArraySpacingRule(matrix.ColumnGapRule),
-            matrix.ColumnGap,
-            em * 0.25);
-        // OMML cGpRule=multiple measures cGp in half-em increments.
-        if (matrix.ColumnGapRule == MathNode.Matrix.MatrixSpacingRule.Multiple)
-            cellGapH = em * 0.5 * Math.Max(0, matrix.ColumnGap ?? 0);
-        else if (matrix.ColumnGapRule == MathNode.Matrix.MatrixSpacingRule.Exactly)
-            cellGapH = TwipsToDip(matrix.ColumnGap ?? 0);
+        // cGpRule uses ems for fixed rules, twips for exactly, and half-ems for multiple.
+        double cellGapH = matrix.ColumnGapRule switch
+        {
+            MathNode.Matrix.MatrixSpacingRule.OneAndHalf => em * 1.5,
+            MathNode.Matrix.MatrixSpacingRule.Double => em * 2,
+            MathNode.Matrix.MatrixSpacingRule.Exactly => TwipsToDip(matrix.ColumnGap ?? 0),
+            MathNode.Matrix.MatrixSpacingRule.Multiple => em * 0.5 * Math.Max(0, matrix.ColumnGap ?? 0),
+            _ => em
+        };
         double cellGapV = ResolveMathRowGap(
             ToMathArraySpacingRule(matrix.RowSpacingRule),
             matrix.RowSpacing,

@@ -1879,6 +1879,9 @@ public sealed class SlideCanvasMathBaselineTests
             try
             {
                 var defaultBox = MathLayoutEngine.Layout(ParseOmml(MatrixOmml()), "Cambria Math", 18.0);
+                var zeroGapBox = MathLayoutEngine.Layout(ParseOmml(MatrixOmml("<m:cGpRule m:val=\"3\"/><m:cGp m:val=\"0\"/>")), "Cambria Math", 18.0);
+                (defaultBox.Metrics.Width - zeroGapBox.Metrics.Width).Should().BeApproximately(24, 0.01,
+                    "the default matrix column gap is one em in the shared Avalonia plan");
                 var centeredBox = MathLayoutEngine.Layout(ParseOmml(MatrixOmml("<m:baseJc m:val=\"ctr\"/>")), "Cambria Math", 18.0);
                 var spacedBox = MathLayoutEngine.Layout(ParseOmml(MatrixOmml(
                     "<m:baseJc m:val=\"bot\"/><m:rSpRule m:val=\"2\"/><m:cGpRule m:val=\"3\"/><m:cGp m:val=\"480\"/><m:cSp m:val=\"240\"/>")),
