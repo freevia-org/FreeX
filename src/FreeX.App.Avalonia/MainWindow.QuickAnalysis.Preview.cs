@@ -147,7 +147,7 @@ public sealed partial class MainWindow
                  QuickAnalysisPreviewVisualKind.ColumnSparkline or
                  QuickAnalysisPreviewVisualKind.WinLossSparkline)
         {
-            AddSparklineQuickAnalysisPreview(layer, kind, sourceRange, rows, columns, rowHeaderWidth, columnHeaderHeight);
+            AddSparklineQuickAnalysisPreview(layer, kind, sourceRange, rows, columns, rowHeaderWidth, columnHeaderHeight, zoom);
         }
         else
         {
@@ -529,7 +529,8 @@ public sealed partial class MainWindow
         IReadOnlyList<RowMetric> rows,
         IReadOnlyList<ColMetric> columns,
         double rowHeaderWidth,
-        double columnHeaderHeight)
+        double columnHeaderHeight,
+        double zoom)
     {
         var targetColumn = columns.FirstOrDefault(column => column.Col == sourceRange.End.Col + 1);
         if (targetColumn is null || sourceRange.End.Col >= CellAddress.MaxCol)
@@ -564,7 +565,7 @@ public sealed partial class MainWindow
                 Kind = sparklineKind
             };
             var values = SparklineSeriesReader.ReadSeries(_session.Workbook, sheet, model);
-            var panel = new SparklineCellPanel(values, model) { Width = width, Height = height };
+            var panel = new SparklineCellPanel(values, model, zoomFactor: zoom) { Width = width, Height = height };
             Canvas.SetLeft(panel, targetColumn.LeftOffset + rowHeaderWidth);
             Canvas.SetTop(panel, row.TopOffset + columnHeaderHeight);
             canvas.Children.Add(panel);
