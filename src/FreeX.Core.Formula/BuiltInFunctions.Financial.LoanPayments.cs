@@ -172,7 +172,7 @@ public static partial class BuiltInFunctions
     private static ScalarValue Cumipmt(IReadOnlyList<ScalarValue> args, IEvalContext ctx)
     {
         if (FirstError(args) is { } e) return e;
-        return MapScalarArgs(args, values => CumipmtScalar(values[0], values[1], values[2], values[3], values[4], values[5]));
+        return MapScalarArgs(args, values => values.Any(v => v is BoolValue) ? ErrorValue.Value : CumipmtScalar(values[0], values[1], values[2], values[3], values[4], values[5]));
     }
 
     private static ScalarValue CumipmtScalar(ScalarValue rateValue, ScalarValue nperValue, ScalarValue pvValue, ScalarValue startValue, ScalarValue endValue, ScalarValue typeValue)
@@ -215,7 +215,7 @@ public static partial class BuiltInFunctions
     private static ScalarValue Cumprinc(IReadOnlyList<ScalarValue> args, IEvalContext ctx)
     {
         if (FirstError(args) is { } e) return e;
-        return MapScalarArgs(args, values => CumprincScalar(values[0], values[1], values[2], values[3], values[4], values[5]));
+        return MapScalarArgs(args, values => values.Any(v => v is BoolValue) ? ErrorValue.Value : CumprincScalar(values[0], values[1], values[2], values[3], values[4], values[5]));
     }
 
     private static ScalarValue CumprincScalar(ScalarValue rateValue, ScalarValue nperValue, ScalarValue pvValue, ScalarValue startValue, ScalarValue endValue, ScalarValue typeValue)
