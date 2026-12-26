@@ -11,6 +11,7 @@ using Avalonia.LogicalTree;
 using Avalonia.Platform;
 using Avalonia.Threading;
 
+using Free.Shared.Shell.Avalonia;
 using FreeX.App.Presentation;
 using FreeX.App.Presentation.Dialogs;
 using FreeX.App.Presentation.Shell;
@@ -37,8 +38,8 @@ public sealed partial class MainWindow
         new("range.advanced-filter.list-range", FreeXAutomationIdCatalog.AdvancedFilter.Dialog, FreeXAutomationIdCatalog.AdvancedFilter.SelectListRangeButton, FreeXAutomationIdCatalog.AdvancedFilter.ListRangeBox, DialogRangeSelectionFormat.Range),
         new("range.advanced-filter.criteria-range", FreeXAutomationIdCatalog.AdvancedFilter.Dialog, FreeXAutomationIdCatalog.AdvancedFilter.SelectCriteriaRangeButton, FreeXAutomationIdCatalog.AdvancedFilter.CriteriaRangeBox, DialogRangeSelectionFormat.Range),
         new("range.advanced-filter.copy-to", FreeXAutomationIdCatalog.AdvancedFilter.Dialog, FreeXAutomationIdCatalog.AdvancedFilter.SelectCopyToButton, FreeXAutomationIdCatalog.AdvancedFilter.CopyToBox, DialogRangeSelectionFormat.Range),
-        new("range.goal-seek.set-cell", "GoalSeekCompactDialog", "GoalSeekSetCellPickerButton", "GoalSeekSetCellBox", DialogRangeSelectionFormat.StartCell),
-        new("range.goal-seek.changing-cell", "GoalSeekCompactDialog", "GoalSeekChangingCellPickerButton", "GoalSeekChangingCellBox", DialogRangeSelectionFormat.StartCell),
+        new("range.goal-seek.set-cell", "GoalSeekCompactDialog", "GoalSeekSetCellPickerButton", "GoalSeekSetCellBox", DialogRangeSelectionFormat.Range),
+        new("range.goal-seek.changing-cell", "GoalSeekCompactDialog", "GoalSeekChangingCellPickerButton", "GoalSeekChangingCellBox", DialogRangeSelectionFormat.Range),
         new("range.chart-error-bars.plus", "ChartErrorBarsDialog", "ChartErrorBarsPlusPicker", "ChartErrorBarsPlusRange", DialogRangeSelectionFormat.Range),
         new("range.chart-error-bars.minus", "ChartErrorBarsDialog", "ChartErrorBarsMinusPicker", "ChartErrorBarsMinusRange", DialogRangeSelectionFormat.Range),
         new("range.chart-data-source.range", "SelectChartDataDialog", "SelectChartDataRangePickButton", "SelectChartDataRangeBox", DialogRangeSelectionFormat.Range),
@@ -485,11 +486,29 @@ public sealed partial class MainWindow
             transition,
             DetachDialogRangeSelection,
             (state, selectedRange) =>
+            {
+                if (state.Context.TargetId.StartsWith("range.goal-seek.", StringComparison.Ordinal))
+                {
+                    var reference = GoalSeekPickerReference.Format(selectedRange, state.Context.SourceSheetId);
+                    if (reference is null)
+                    {
+                        // Restore the picker dialog before presenting the warning.
+                        Dispatcher.UIThread.Post(() => RunGuarded(() => AvaloniaUserMessageDialog.ShowWarningAsync(
+                            state.Context.Dialog, UiText.Get("FillJustify_ActiveWorksheet"),
+                            UiText.Get("GoalSeek_GoalSeek"))), DispatcherPriority.Background);
+                        return;
+                    }
+
+                    state.Context.Target.Text = reference;
+                    return;
+                }
+
                 state.Context.Target.Text = state.Format == DialogRangeSelectionFormat.PageSetupPrintArea &&
                     _session.SelectedRanges.Count > 1
                     ? DialogRangeSelectionFormatter.FormatPrintAreas(_session.SelectedRanges, UseR1C1ReferenceStyle)
                     : FormatDialogRangeSelection(selectedRange, state.Format, state.Context.SourceSheetId,
-                        state.Context.TargetId.StartsWith("range.named-ranges.", StringComparison.Ordinal)),
+                        state.Context.TargetId.StartsWith("range.named-ranges.", StringComparison.Ordinal));
+            },
             state => state.Context.Target.Text = state.OriginalText,
             RestoreDialogAfterRangeSelection);
         }
