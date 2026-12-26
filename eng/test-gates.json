@@ -77,6 +77,7 @@
       "gate": "commit",
       "requiresFullHistory": true,
       "partitions": 2,
+      "platformPartitions": {"windows": 3},
       "partitionProjects": [
         "tests/FreeX.App.Avalonia.Tests/FreeX.App.Avalonia.Tests.csproj"
       ],
