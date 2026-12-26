@@ -58,9 +58,10 @@ public static partial class BuiltInFunctions
         // Measured against Excel: a period between 0 and 1 counts as period 1; a period beyond the life is
         // #NUM! unless the first year is partial (month < 12), which adds one extra period.
         if (period > 0 && iper < 1) iper = 1;
-        if (cost < 0 || salvage < 0 || ilife <= 0 || iper <= 0) return ErrorValue.Num;
+        if (cost < 0 || salvage < 0 || life <= 0 || iper <= 0) return ErrorValue.Num;
         if (imonth < 1 || imonth > 12) return ErrorValue.Num;
-        if (imonth == 12 ? iper > life : iper > ilife + 1) return ErrorValue.Num;
+        // Excel accepts a positive fractional first period even when life is below one.
+        if (!(period < 1 && life < 1) && (imonth == 12 ? iper > life : iper > ilife + 1)) return ErrorValue.Num;
         if (cost == 0) return new NumberValue(0);
         // Excel's DB has no special case for salvage >= cost: it always evaluates the
         // declining-balance rate formula below, which naturally yields 0 when salvage == cost
