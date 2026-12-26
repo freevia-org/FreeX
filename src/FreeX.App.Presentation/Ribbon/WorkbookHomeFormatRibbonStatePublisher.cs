@@ -38,6 +38,8 @@ public static class WorkbookHomeFormatRibbonStatePublisher
     /// choices by format code, so an Excel-made workbook showed the raw code instead of "Accounting".
     /// </summary>
     public static string NormalizeNumberFormatForDisplay(string numberFormat) =>
+        // The Percentage choice uses 0% as its key and applies 0.00%.
+        numberFormat == "0.00%" ? "0%" :
         string.IsNullOrEmpty(numberFormat)
             ? numberFormat
             : QuotedCurrencySymbol.Replace(numberFormat, match => match.Groups[1].Value)
