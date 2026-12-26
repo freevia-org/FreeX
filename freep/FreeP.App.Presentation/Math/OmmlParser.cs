@@ -138,7 +138,8 @@ public static class OmmlParser
             _ => new MathNode.EqArray(
                 oMathNodes,
                 alignmentPointIndices,
-                alignRowsLeft: justification != MathNode.MathParagraphJustification.Center)
+                alignRowsLeft: justification != MathNode.MathParagraphJustification.Center,
+                rowJustification: justification)
         };
 
         return new MathNode.MathParagraph(
