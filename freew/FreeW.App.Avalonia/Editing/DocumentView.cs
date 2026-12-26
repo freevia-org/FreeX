@@ -5248,7 +5248,28 @@ public sealed partial class DocumentView : Control
 
         foreach (var item in _noteItems)
         {
-            if (item.EquationPlan is { } equationPlan)
+            if (item.Image is { } image)
+            {
+                var page = RenderedPageIndexForPoint(item.X, item.Y);
+                if (page >= 0 && BuildPdfImage(new Rect(item.X, item.Y, item.Width, item.Height), image,
+                        DecodeRenderedImage(image), _surfacePlan.PageTopDip(page), pageHeightPt) is { } imageOp)
+                {
+                    EnsurePage(page);
+                    pagesOps[page].Add(imageOp);
+                    if (item.SourceRun is { } imageRun && HfRunLink(imageRun) is { HasTarget: true } imageLink)
+                    {
+                        while (pageLinkOverlays.Count <= page)
+                            pageLinkOverlays.Add(new List<Free.Shared.Pdf.PdfLinkOverlay>());
+                        pageLinkOverlays[page].Add(new Free.Shared.Pdf.PdfLinkOverlay(
+                            Math.Max(0, PdfPageX(item.X)),
+                            Math.Max(0, (item.Y - _surfacePlan.PageTopDip(page)) / PxPerPoint),
+                            item.Width / PxPerPoint, item.Height / PxPerPoint,
+                            imageLink.IsExternal ? imageLink.Url : null, imageLink.Tooltip,
+                            imageLink.IsInternal ? imageLink.Anchor?.TrimStart('#').Trim() : null));
+                    }
+                }
+            }
+            else if (item.EquationPlan is { } equationPlan)
                 AddEquation(item.X, item.Y, item.Fmt, equationPlan, null, new Rect(item.X, item.Y, 0, 0));
             else
             {
@@ -10587,6 +10608,8 @@ public sealed partial class DocumentView : Control
 
     private string ResolveNoteRunDisplayText(Run run)
     {
+        if (run.Image is not null)
+            return "\uFFFC";
         if (IsLivePageField(run))
             return _notePageFieldValues.GetValueOrDefault(run, DocumentFieldDisplayPlanner.ResolveFirstPageNumberText(_doc));
         if (run.ComplexField is { } field)
@@ -10688,8 +10711,10 @@ public sealed partial class DocumentView : Control
             var pf = ResolveParagraphFmt(para);
             var naturalHeight = Math.Max(1, Build("Ag", noteFmt).Height);
             var spans = NoteSpans(para);
-            foreach (var span in spans)
-                naturalHeight = Math.Max(naturalHeight, span.Equation is { } equation
+                foreach (var span in spans)
+                    naturalHeight = Math.Max(naturalHeight, span.Source?.Image is { } image
+                        ? NoteImageSize(image).Height
+                        : span.Equation is { } equation
                     ? MeasureEquationPlan(EquationVisualPlanner.Build(equation), span.Format).Height
                     : Build("Ag", span.Format).Height);
             lineH = ApplyLineSpacing(naturalHeight, pf);
@@ -10765,8 +10790,16 @@ public sealed partial class DocumentView : Control
             first = false;
             var consecutiveAutomaticHyphenLines = 0;
             var visibleText = string.Concat(spans.Select(span => span.Text));
+            (double Width, double Height) NoteImageSize(InlineImage image)
+            {
+                var width = image.WidthPt > 0 ? image.WidthPt * PxPerPoint : 120;
+                var height = image.HeightPt > 0 ? image.HeightPt * PxPerPoint : 80;
+                var scale = Math.Min(1, Math.Max(1, availWidth) / width);
+                return (width * scale, height * scale);
+            }
             double SpanWidth((string Text, RunFormatting Format, Equation? Equation, Run? Source) span) =>
-                span.Equation is { } equation
+                span.Source?.Image is { } image ? NoteImageSize(image).Width
+                : span.Equation is { } equation
                     ? MeasureEquationPlan(EquationVisualPlanner.Build(equation), span.Format).Width
                     : BuildForLayout(span.Text, span.Format).WidthIncludingTrailingWhitespace;
             double MeasureRange(int start, int length) => SliceNoteSpans(spans, start, length)
@@ -10776,7 +10809,20 @@ public sealed partial class DocumentView : Control
                 RunFormatting lastFormat = noteFmt;
                 foreach (var span in SliceNoteSpans(spans, start, length))
                 {
-                    if (span.Equation is { } equation)
+                    if (span.Source?.Image is { } image)
+                    {
+                        if (emitItems)
+                        {
+                            var size = NoteImageSize(image);
+                            _noteItems.Add(new NoteRenderItem
+                            {
+                                Image = image, Width = size.Width, Height = size.Height,
+                                Fmt = span.Format, X = itemX + xOffset, Y = itemY, SourceRun = span.Source,
+                                LineHeight = lineH
+                            });
+                        }
+                    }
+                    else if (span.Equation is { } equation)
                     {
                         if (emitItems)
                             _noteItems.Add(new NoteRenderItem
@@ -11645,7 +11691,7 @@ public sealed partial class DocumentView : Control
                         }
                         else if (span.Text.Length > 0)
                         {
-                            var run = new Run(span.Text, span.Format);
+                            var run = new Run(span.Text, span.Format) { Image = span.Source?.Image };
                             paragraphResult.Runs.Add(run);
                             if (span.Source is { } source)
                                 _noteProjectedRunSources[run] = source;
@@ -17019,6 +17065,12 @@ public sealed partial class DocumentView : Control
 
             foreach (var note in _noteItems)
             {
+                if (note.Image is { } image)
+                {
+                    DrawFloatingImage(context, new Rect(note.X, note.Y, note.Width, note.Height),
+                        DecodeRenderedImage(image), image, image.ReflectionPreset);
+                    continue;
+                }
                 if (note.EquationPlan is { } equationPlan)
                 {
                     DrawEquationPlan(context, equationPlan, new Point(note.X, note.Y), note.Fmt);
@@ -29193,9 +29245,9 @@ public sealed partial class DocumentView : Control
         foreach (var item in _noteItems)
         {
             if (item.SourceRun is not { } run || HfRunLink(run) is not { HasTarget: true } noteLink
-                || string.IsNullOrEmpty(item.Text))
+                || item.Image is null && string.IsNullOrEmpty(item.Text))
                 continue;
-            var width = BuildForLayout(item.Text, item.Fmt).WidthIncludingTrailingWhitespace;
+            var width = item.Image is not null ? item.Width : BuildForLayout(item.Text, item.Fmt).WidthIncludingTrailingWhitespace;
             if (point.X >= item.X && point.X <= item.X + width
                 && point.Y >= item.Y && point.Y <= item.Y + item.LineHeight)
             {
@@ -34682,6 +34734,9 @@ public sealed partial class DocumentView : Control
     private sealed class NoteRenderItem
     {
         public EquationVisualPlan? EquationPlan;
+        public InlineImage? Image;
+        public double Width;
+        public double Height;
         public Run? SourceRun;
         public double LineHeight;
         /// <summary>Text to draw (note number prefix or a wrapped word/segment).</summary>
