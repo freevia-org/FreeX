@@ -9785,7 +9785,9 @@ public static partial class DocxWriter
         // w:endnotePr from the preserved settings; default values remove the element (FreeW owns it now).
         OverlaySetting(settings, "footnotePr", BuildNotePr(footnoteNumbering, "footnotePr"));
         OverlaySetting(settings, "endnotePr", BuildNotePr(endnoteNumbering, "endnotePr"));
-        OverlayMirrorIndentCompatibility(settings, doNotFlipMirrorIndents);
+        if (doNotFlipMirrorIndents is not null || compatibilitySettings is null
+            || !compatibilitySettings.Any(setting => setting.IsWordSetting("doNotFlipMirrorIndents")))
+            OverlayMirrorIndentCompatibility(settings, doNotFlipMirrorIndents);
         OverlaySetting(settings, "doNotAutoCompressPictures", doNotAutoCompressPictures
             ? new XElement(W + "doNotAutoCompressPictures")
             : null);
@@ -9807,6 +9809,8 @@ public static partial class DocxWriter
     private static void OverlayNamedCompatibilitySettings(XElement settings, IReadOnlyList<WordCompatibilitySetting>? named)
     {
         if (named is null) return;
+        // Compatibility mode is owned by the typed document property, not the generic list.
+        named = named.Where(setting => !setting.IsCompatibilityMode).ToArray();
         var compat = settings.Element(W + "compat");
         var existing = compat?.Elements(W + "compatSetting")
             .Where(element => !ReadNamedCompatibilitySetting(element).IsCompatibilityMode).ToList() ?? [];
@@ -9845,7 +9849,7 @@ public static partial class DocxWriter
 
         if (settings is not null)
             foreach (var setting in settings)
-                if (!setting.IsWordSetting("doNotFlipMirrorIndents"))
+                if (!setting.IsCompatibilityMode && (doNotFlipMirrorIndents is null || !setting.IsWordSetting("doNotFlipMirrorIndents")))
                     compat.Add(BuildNamedCompatibilitySetting(setting));
 
         if (writeMode)
