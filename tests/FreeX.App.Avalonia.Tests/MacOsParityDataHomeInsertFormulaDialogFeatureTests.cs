@@ -347,6 +347,8 @@ public sealed class MacOsParityDataHomeInsertFormulaDialogFeatureTests
                 var browse = Find<Button>(dialog, "HyperlinkBrowseButton");
                 browse.IsVisible.Should().BeTrue();
                 AutomationProperties.GetName(browse).Should().Be(UiText.Get("Hyperlink_BrowseForAFile"));
+                AutomationProperties.GetName(Find<TextBox>(dialog, "HyperlinkCurrentFolderText"))
+                    .Should().Be(UiText.Get("Hyperlink_LookIn").Replace("_", string.Empty, StringComparison.Ordinal).TrimEnd(':'));
 
                 // Excel's Existing File pane: Current Folder / Recent Files beside the folder's files.
                 var context = Find<ListBox>(dialog, "HyperlinkCurrentFolderContext");
