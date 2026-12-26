@@ -287,7 +287,8 @@ public sealed record ChartSeriesOptionsDialogState(
     int MarkerIndex,
     string MarkerSizeText,
     string ErrorPlusText = "",
-    string ErrorMinusText = "");
+    string ErrorMinusText = "",
+    string TrendlineInterceptText = "");
 
 public sealed record ChartSeriesOptionsDialogInput(
     int SeriesIndex,
@@ -333,7 +334,8 @@ public sealed record ChartSeriesOptionsDialogInput(
     int MarkerIndex,
     string? MarkerSizeText,
     string? ErrorPlusText = null,
-    string? ErrorMinusText = null);
+    string? ErrorMinusText = null,
+    string? TrendlineInterceptText = null);
 
 public sealed class ChartSeriesOptionsDialogSession
 {
@@ -393,6 +395,7 @@ public sealed class ChartSeriesOptionsDialogSession
     public string TrendlinePeriodLabel => ChartSeriesOptionsPlanner.TrendlinePeriodLabel;
     public string TrendlineForwardLabel => ChartSeriesOptionsPlanner.TrendlineForwardLabel;
     public string TrendlineBackwardLabel => ChartSeriesOptionsPlanner.TrendlineBackwardLabel;
+    public string TrendlineInterceptLabel => ChartSeriesOptionsPlanner.TrendlineInterceptLabel;
     public string TrendlineEquationLabel => ChartSeriesOptionsPlanner.TrendlineEquationLabel;
     public string TrendlineRSquaredLabel => ChartSeriesOptionsPlanner.TrendlineRSquaredLabel;
 
@@ -514,6 +517,10 @@ public sealed class ChartSeriesOptionsDialogSession
         _planner.SetTrendlinePeriod(ParseOptionalInt(input.TrendlinePeriodText, ChartSeriesOptionsPlanner.TrendlinePeriodLabel));
         _planner.SetTrendlineForward(ParseOptional(input.TrendlineForwardText, ChartSeriesOptionsPlanner.TrendlineForwardLabel));
         _planner.SetTrendlineBackward(ParseOptional(input.TrendlineBackwardText, ChartSeriesOptionsPlanner.TrendlineBackwardLabel));
+        if (input.TrendlineInterceptText is not null)
+            _planner.SetTrendlineIntercept(ChartDialogOptionProjection.ParseOptionalDouble(
+                input.TrendlineInterceptText, _culture, double.IsFinite,
+                "Intercept must be a finite number or blank."));
         _planner.SetTrendlineEquation(input.TrendlineEquation);
         _planner.SetTrendlineRSquared(input.TrendlineRSquared);
         _planner.SetLabelPosition(ChartDialogOptionProjection.ValueAtOrDefault(
@@ -604,7 +611,8 @@ public sealed class ChartSeriesOptionsDialogSession
             FindMarkerIndex(_planner.MarkerSymbol),
             Format(_planner.MarkerSizePt),
             FormatCustomValues(_planner.ErrorPlusValues),
-            FormatCustomValues(_planner.ErrorMinusValues));
+            FormatCustomValues(_planner.ErrorMinusValues),
+            Format(_planner.TrendlineIntercept));
     }
 
     private static string FormatCustomValues(IReadOnlyList<double?> values) =>

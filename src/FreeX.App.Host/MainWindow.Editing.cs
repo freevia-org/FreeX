@@ -71,7 +71,7 @@ public partial class MainWindow
             return;
         }
 
-        if (SheetGrid.SelectedRange?.Start is { } address)
+        if ((_formulaEditCell ?? GetActiveSelectionCell()) is { } address)
         {
             var sheet = _workbook.GetSheet(_currentSheetId);
             var cell = sheet?.GetCell(address);
