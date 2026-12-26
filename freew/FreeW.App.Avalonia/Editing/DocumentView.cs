@@ -28936,7 +28936,11 @@ public sealed partial class DocumentView : Control
 
         if (_nestedCaret is { } nested)
         {
-            var nestedOutcome = ReferenceEdits.TrySetBookmark(nested.Paragraph, name);
+            if (_nestedBlockAnchor is not null || _nestedAnchorParagraph is { } anchorParagraph
+                && anchorParagraph != NestedLeaf(nested.Address).ParagraphIndex)
+                return BookmarkInsertOutcome.Invalid;
+            var nestedOutcome = ReferenceEdits.TryInsertBookmark(nested.Paragraph,
+                Math.Min(_nestedAnchor, nested.Offset), nested.Paragraph, Math.Max(_nestedAnchor, nested.Offset), name);
             Focus();
             return nestedOutcome;
         }
@@ -28945,16 +28949,23 @@ public sealed partial class DocumentView : Control
         {
             if (GetCellParagraph(cell.TableBlock, cell.Row, cell.Col, cell.ParaIdx) is not { } target)
                 return BookmarkInsertOutcome.Invalid;
-            var cellOutcome = ReferenceEdits.TrySetBookmark(target, name);
+            var anchor = _cellAnchor ?? cell;
+            if (anchor.TableBlock != cell.TableBlock || anchor.Row != cell.Row || anchor.Col != cell.Col
+                || anchor.ParaIdx != cell.ParaIdx)
+                return BookmarkInsertOutcome.Invalid;
+            var cellOutcome = ReferenceEdits.TryInsertBookmark(target, Math.Min(anchor.Offset, cell.Offset),
+                target, Math.Max(anchor.Offset, cell.Offset), name);
             Focus();
             return cellOutcome;
         }
 
-        var block = NormalizedSelection() is { } sel ? sel.Start.Block : _caret.Block;
-        if (block < 0 || block >= _doc.Blocks.Count || _doc.Blocks[block] is not Paragraph)
+        var start = NormalizedSelection()?.Start ?? _caret;
+        var end = NormalizedSelection()?.End ?? _caret;
+        if (start.Block < 0 || start.Block >= _doc.Blocks.Count || _doc.Blocks[start.Block] is not Paragraph first
+            || end.Block < 0 || end.Block >= _doc.Blocks.Count || _doc.Blocks[end.Block] is not Paragraph last)
             return BookmarkInsertOutcome.Invalid;
 
-        var outcome = ReferenceEdits.TrySetBookmark(block, name);
+        var outcome = ReferenceEdits.TryInsertBookmark(first, start.Offset, last, end.Offset, name);
         Focus();
         return outcome;
     }
