@@ -949,7 +949,15 @@ public partial class MainWindow
         BeginDialogRangeSelection(
             dialog,
             request.CollapseDialog,
-            selectedRange => dialog.ApplyRangeSelection(request.Target, selectedRange));
+            selectedRange =>
+            {
+                if (!dialog.ApplyRangeSelection(request.Target, selectedRange))
+                {
+                    // The picker restores the dialog after applying the selection.
+                    Dispatcher.BeginInvoke(new Action(() => DialogMessageHelper.ShowWarning(
+                        dialog, UiText.Get("FillJustify_ActiveWorksheet"), UiText.Get("GoalSeek_GoalSeek"))));
+                }
+            });
     }
 
     // ── Review tab ────────────────────────────────────────────────────────────
