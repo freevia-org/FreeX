@@ -14,7 +14,7 @@ public sealed class MacOsFileMenuTests
             try
             {
                 var menu = window.CreateMacOsFileMenu();
-                var file = Assert.IsType<NativeMenuItem>(Assert.Single(menu.Items));
+                var file = Assert.IsType<NativeMenuItem>(menu.Items[0]);
                 var commands = file.Menu!.Items.OfType<NativeMenuItem>().Where(item => item is not NativeMenuItemSeparator).ToArray();
                 Assert.Equal(6, commands.Length);
                 Assert.Equal(new[] { Key.N, Key.O, Key.S, Key.S, Key.W, Key.P },

@@ -30,6 +30,8 @@ public sealed partial class MainWindow
         file.Items.Add(close);
         file.Items.Add(new NativeMenuItemSeparator());
         file.Items.Add(Command("Print_Title", FreeWKeyboardCommand.PrintDocument, Key.P));
-        return new NativeMenu { Items = { new NativeMenuItem { Header = UiText.Get("MacMenu_File"), Menu = file } } };
+        var menu = new NativeMenu { Items = { new NativeMenuItem { Header = UiText.Get("MacMenu_File"), Menu = file } } };
+        AddMacOsEditMenu(menu);
+        return menu;
     }
 }
