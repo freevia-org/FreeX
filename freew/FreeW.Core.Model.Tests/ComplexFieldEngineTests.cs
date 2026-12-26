@@ -389,6 +389,28 @@ public class ComplexFieldEngineTests
     }
 
     [Fact]
+    public void CreateDateField_InNestedTable_InheritsOwningParagraphLanguage()
+    {
+        var doc = new TextDocument();
+        doc.Styles["Journal"] = new DocumentStyle
+        {
+            Id = "Journal", Name = "Journal",
+            Run = new RunFormatting { LanguageTag = "fr-FR" }
+        };
+        doc.Properties.Created = new DateTimeOffset(new DateTime(2026, 1, 5), TimeSpan.Zero);
+        var outer = Table.Create(1, 1);
+        var inner = Table.Create(1, 1);
+        outer.Rows[0].Cells[0].NestedTables.Add(inner);
+        var paragraph = inner.Rows[0].Cells[0].Paragraphs[0];
+        paragraph.StyleId = "Journal";
+        var field = Run.ComplexFieldRun(" CREATEDATE \\@ \"d MMMM yyyy\" ", "stale");
+        paragraph.Runs.Add(field);
+        doc.Blocks.Add(outer);
+
+        ComplexFieldEngine.Recompute(doc, 0, field).Should().Be("5 janvier 2026");
+    }
+
+    [Fact]
     public void CreateDateField_WithStaleKnownPosition_FallsBackToAttachedParagraph()
     {
         var doc = new TextDocument();
@@ -938,6 +960,37 @@ public class ComplexFieldEngineTests
         doc.Blocks.Add(paragraph); // 0
 
         ComplexFieldEngine.Recompute(doc, 0, 2).Should().Be("above");
+    }
+
+    [Theory]
+    [InlineData(true, "below")]
+    [InlineData(false, "above")]
+    public void Ref_AboveBelowInNestedTable_UsesTheOwningParagraph(bool fieldFirst, string expected)
+    {
+        var doc = new TextDocument();
+        var outer = Table.Create(1, 1);
+        var inner = Table.Create(1, 1);
+        outer.Rows[0].Cells[0].NestedTables.Add(inner);
+        var paragraph = inner.Rows[0].Cells[0].Paragraphs[0];
+        var field = Run.ComplexFieldRun(" REF _NestedTarget \\p ", "stale");
+        var text = new Run("Target");
+        if (fieldFirst)
+        {
+            paragraph.Runs.Add(field);
+            paragraph.Runs.Add(text);
+        }
+        else
+        {
+            paragraph.Runs.Add(text);
+            paragraph.Runs.Add(field);
+        }
+        var start = fieldFirst ? 1 : 0;
+        paragraph.BookmarkNames.Add("_NestedTarget");
+        paragraph.BookmarkBoundaries.Add(new BookmarkBoundary("b", BookmarkBoundaryKind.Start, start, "_NestedTarget"));
+        paragraph.BookmarkBoundaries.Add(new BookmarkBoundary("b", BookmarkBoundaryKind.End, start + 1));
+        doc.Blocks.Add(outer);
+
+        ComplexFieldEngine.Recompute(doc, 0, field).Should().Be(expected);
     }
 
     // REF's equivalent of the table gap: field and bookmarked target in two DIFFERENT cells of one table.

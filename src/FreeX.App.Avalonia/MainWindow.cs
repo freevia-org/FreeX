@@ -18287,7 +18287,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         };
         ApplyDialogTextBoxChrome(folderBox);
         folderBox.Height = HyperlinkDialogPlanner.FieldHeight;
-        AutomationProperties.SetName(folderBox, UiText.Get("Hyperlink_CurrentFolder"));
+        AutomationProperties.SetName(folderBox, UiText.Get("Hyperlink_LookIn").Replace("_", string.Empty, StringComparison.Ordinal).TrimEnd(':'));
         AutomationProperties.SetAutomationId(folderBox, "HyperlinkCurrentFolderText");
         var browseButton = new Button { Content = StripDisplayMnemonic(UiText.Get("Hyperlink_Browse")) };
         ApplyDialogButtonChrome(browseButton, width: HyperlinkDialogPlanner.SecondaryButtonWidth);

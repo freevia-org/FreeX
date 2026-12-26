@@ -288,13 +288,22 @@ public sealed partial class MainWindow
             return;
 
         var anchor = _session.SelectedRange.Start;
-        var commands = _session.GetCurrentGroupedEditSheetIds()
-            .OrderBy(id => id == anchor.Sheet ? 0 : 1)
-            .Select(id => DrawingInsertionPlanner.BuildShapeCommand(id, new CellAddress(id, anchor.Row, anchor.Col), kind))
-            .ToArray();
-        IWorkbookCommand command = commands.Length == 1
-            ? commands[0] : new CompositeWorkbookCommand(DrawingObjectActionPlanner.InsertShapeCommandTitle, commands);
-        var result = _session.ExecuteReviewCommand(command);
+        AddDrawingShapeCommand? activeCommand = null;
+        var result = _session.ExecuteRepeatableCommandPreservingSelection(() =>
+        {
+            var current = _session.SelectedRange.Start;
+            var commands = _session.GetCurrentGroupedEditSheetIds()
+                .OrderBy(id => id == current.Sheet ? 0 : 1)
+                .Select(id => DrawingInsertionPlanner.BuildShapeCommand(
+                    id, new CellAddress(id, current.Row, current.Col), kind,
+                    fillColor: ResolveCurrentShapeFillColor(),
+                    outlineColor: ResolveCurrentShapeOutlineColor(),
+                    hasFill: _currentShapeHasFill))
+                .ToArray();
+            activeCommand = commands[0];
+            return commands.Length == 1 ? commands[0]
+                : new CompositeWorkbookCommand(DrawingObjectActionPlanner.InsertShapeCommandTitle, commands);
+        });
         if (!result.Success)
         {
             ShowEditIssue(result.ErrorMessage ?? UiText.Get("InsertLoc_InsertShapeFailed"));
@@ -302,7 +311,7 @@ public sealed partial class MainWindow
         }
 
         _selectedDrawingObjectKind = FreeX.Core.Model.SelectionPaneObjectKind.Shape;
-        _selectedDrawingObjectId = commands[0].ShapeId;
+        _selectedDrawingObjectId = activeCommand!.ShapeId;
         RefreshShell(FormatDrawingObjectResourceText(
             DrawingObjectActionPlanner.InsertShapeSuccess(kind, FormatCellReference(anchor))));
     }
@@ -326,13 +335,18 @@ public sealed partial class MainWindow
             return;
 
         var anchor = _session.SelectedRange.Start;
-        var commands = _session.GetCurrentGroupedEditSheetIds()
-            .OrderBy(id => id == anchor.Sheet ? 0 : 1)
-            .Select(id => DrawingInsertionPlanner.BuildInlineEditTextBoxCommand(id, new CellAddress(id, anchor.Row, anchor.Col)))
-            .ToArray();
-        IWorkbookCommand command = commands.Length == 1
-            ? commands[0] : new CompositeWorkbookCommand(DrawingObjectActionPlanner.InsertTextBoxCommandTitle, commands);
-        var result = _session.ExecuteReviewCommand(command);
+        AddTextBoxCommand? activeCommand = null;
+        var result = _session.ExecuteRepeatableCommandPreservingSelection(() =>
+        {
+            var current = _session.SelectedRange.Start;
+            var commands = _session.GetCurrentGroupedEditSheetIds()
+                .OrderBy(id => id == current.Sheet ? 0 : 1)
+                .Select(id => DrawingInsertionPlanner.BuildInlineEditTextBoxCommand(id, new CellAddress(id, current.Row, current.Col)))
+                .ToArray();
+            activeCommand = commands[0];
+            return commands.Length == 1 ? commands[0]
+                : new CompositeWorkbookCommand(DrawingObjectActionPlanner.InsertTextBoxCommandTitle, commands);
+        });
         if (!result.Success)
         {
             ShowEditIssue(result.ErrorMessage ?? UiText.Get("InsertLoc_InsertTextBoxFailed"));
@@ -340,7 +354,7 @@ public sealed partial class MainWindow
         }
 
         ClearSelectedDrawingObject();
-        BeginTextBoxInlineEdit(commands[0].TextBoxId);
+        BeginTextBoxInlineEdit(activeCommand!.TextBoxId);
         RefreshShell(FormatDrawingObjectResourceText(
             DrawingObjectActionPlanner.InsertTextBoxSuccess(FormatCellReference(anchor))));
     }
@@ -358,14 +372,15 @@ public sealed partial class MainWindow
         if (!TryCommitPendingFormulaEdit())
             return;
 
-        var anchor = _session.SelectedRange.Start;
-        var commands = _session.GetCurrentGroupedEditSheetIds()
-            .Select(sheetId => new AddFormControlCommand(sheetId, new CellAddress(sheetId, anchor.Row, anchor.Col), kind))
-            .ToArray();
-        IWorkbookCommand command = commands.Length == 1
-            ? commands[0]
-            : new CompositeWorkbookCommand("Insert " + FormControlDisplayName(kind), commands);
-        var result = _session.ExecuteReviewCommand(command);
+        var result = _session.ExecuteRepeatableCommandPreservingSelection(() =>
+        {
+            var anchor = _session.SelectedRange.Start;
+            var commands = _session.GetCurrentGroupedEditSheetIds()
+                .Select(sheetId => new AddFormControlCommand(sheetId, new CellAddress(sheetId, anchor.Row, anchor.Col), kind))
+                .ToArray();
+            return commands.Length == 1 ? commands[0]
+                : new CompositeWorkbookCommand("Insert " + FormControlDisplayName(kind), commands);
+        });
         if (!result.Success)
         {
             ShowEditIssue(result.ErrorMessage ?? "Could not insert form control.");

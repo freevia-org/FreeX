@@ -529,15 +529,16 @@ public static class ComplexFieldEngine
     {
         if (blockIndex >= 0 && blockIndex < document.Blocks.Count)
         {
-            return document.Blocks[blockIndex] switch
+            var paragraph = document.Blocks[blockIndex] switch
             {
-                Paragraph paragraph => paragraph,
-                Table table => table.Rows
-                    .SelectMany(row => row.Cells)
-                    .SelectMany(cell => cell.Paragraphs)
+                Paragraph body => body.Runs.Contains(run) ? body : null,
+                Table table => DocumentBodyParagraphs.EnumerateTable(table)
+                    .Select(location => location.Paragraph)
                     .FirstOrDefault(paragraph => paragraph.Runs.Contains(run)),
                 _ => null
             };
+            if (paragraph is not null)
+                return paragraph;
         }
 
         return DocumentFieldStories.Enumerate(document)
