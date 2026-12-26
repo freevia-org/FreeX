@@ -379,6 +379,36 @@ public sealed class AvaloniaWorksheetContextMenuSearchAndMiniToolbarTests
     }, CancellationToken.None);
 
     [Fact]
+    public Task MiniToolbar_ExplicitDisplayedFontAppliesButFocusLossDoesNot() => Session.Dispatch(() =>
+    {
+        var applied = new List<string?>();
+        var factory = typeof(MainWindow).GetMethod("CreateWorksheetContextMiniToolbarComboBox",
+            BindingFlags.Static | BindingFlags.NonPublic)!;
+        var combo = (ComboBox)factory.Invoke(null,
+            [100d, "Arial", new[] { "Arial", "Calibri" }, "Font", (Action<string?>)applied.Add])!;
+        var other = new Button { Content = "Other" };
+        var window = new Window { Width = 400, Height = 140, Content = new StackPanel { Children = { combo, other } } };
+        window.Show();
+        try
+        {
+            combo.Focus();
+            other.Focus();
+            Dispatcher.UIThread.RunJobs();
+            applied.Should().BeEmpty();
+
+            combo.Focus();
+            combo.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
+            other.Focus();
+            Dispatcher.UIThread.RunJobs();
+            applied.Should().Equal("Arial");
+        }
+        finally
+        {
+            window.Close();
+        }
+    }, CancellationToken.None);
+
+    [Fact]
     public Task MiniToolbar_ActualFontDropdownInput_PreservesToolbarUntilOutsideKey() => Session.Dispatch(() =>
     {
         var window = new MainWindow([]);
