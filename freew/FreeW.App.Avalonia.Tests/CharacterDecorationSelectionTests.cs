@@ -11,6 +11,34 @@ public sealed class CharacterDecorationSelectionTests
     private static readonly HeadlessUnitTestSession Session =
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(FreeWHeadlessApp).Assembly);
 
+    [Fact]
+    public Task DecorationsRespectNestedCellSelection() => Session.Dispatch(() =>
+    {
+        var nested = Table.Create(1, 1);
+        nested.Rows[0].Cells[0] = new TableCell("ABCDE");
+        var outer = Table.Create(1, 1);
+        outer.Rows[0].Cells[0].NestedTables.Add(nested);
+        var document = TextDocument.CreateEmpty();
+        document.Blocks.Clear();
+        var body = new Paragraph("Unrelated body");
+        document.Blocks.Add(body);
+        document.Blocks.Add(outer);
+        var view = new DocumentView();
+        view.LoadDocument(document);
+        view.Measure(new Size(900, 2000));
+        var stops = view.NestedCaretStopsForTest.ToArray();
+        Assert.True(view.PlaceNestedCaretForTest(stops.Single(s => s.Text == "ABCDE" && s.Offset == 1).Point));
+        Assert.True(view.PlaceNestedCaretForTest(stops.Single(s => s.Text == "ABCDE" && s.Offset == 4).Point, true));
+        view.SetCharacterShading("#FFF2CC", ShadingPattern.Solid);
+        var formats = nested.Rows[0].Cells[0].Paragraphs[0].Runs.SelectMany(r => r.Text.Select(_ => r.Formatting)).ToArray();
+        Assert.Equal(5, formats.Length);
+        for (var i = 0; i < formats.Length; i++)
+            Assert.Equal(i is >= 1 and < 4 ? "#FFF2CC" : null, formats[i].CharacterShadingHex);
+        Assert.All(body.Runs, r => Assert.Null(r.Formatting.CharacterShadingHex));
+        view.Undo();
+        Assert.All(nested.Rows[0].Cells[0].Paragraphs[0].Runs, r => Assert.Null(r.Formatting.CharacterShadingHex));
+    }, CancellationToken.None);
+
     [Theory]
     [InlineData("cell")]
     [InlineData("header")]

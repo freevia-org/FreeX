@@ -10,6 +10,18 @@ public sealed partial class DocumentView
     {
         if (IsEditingLocked) return;
 
+        if (_nestedCaret is not null)
+        {
+            if (HasNestedSelection()) ApplyNestedFormatting(transform);
+            return;
+        }
+
+        if (_shapeCaret is not null)
+        {
+            if (CurrentShapeTextSelection is not null) ApplyShapeTextFormatting(transform);
+            return;
+        }
+
         if (_hfCaret is { } hf)
         {
             if (NormalizedHfSelection() is not { } range) return;
