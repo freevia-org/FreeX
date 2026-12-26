@@ -243,6 +243,10 @@ public static class SmartArtLayoutEngine
         if (IsCycle2Layout(data.LayoutUniqueId))
             return LayoutCycle2(nodes, frameXEmu, frameYEmu, frameCxEmu, frameCyEmu, stylePlan, theme);
 
+        if (data.Family == SmartArtFamily.Hierarchy &&
+            data.LayoutUniqueId.Replace('\\', '/').Trim().Split('/').Last().Equals("circlePictureHierarchy", StringComparison.OrdinalIgnoreCase))
+            return LayoutCirclePictureHierarchy(data, frameXEmu, frameYEmu, frameCxEmu, frameCyEmu, stylePlan);
+
         if (data.Family == SmartArtFamily.Hierarchy && IsHierarchy3Layout(data.LayoutUniqueId))
             return LayoutHierarchy3(data, frameXEmu, frameYEmu, frameCxEmu, frameCyEmu, stylePlan);
 
@@ -4439,6 +4443,64 @@ public static class SmartArtLayoutEngine
         };
         clone.Children.AddRange(visibleChildren);
         return clone;
+    }
+
+    private static IReadOnlyList<SlideShape>? LayoutCirclePictureHierarchy(
+        SmartArtData data, long x, long y, long w, long h, SmartArtStylePlan styles)
+    {
+        if (w <= 0 || h <= 0 || data.Nodes.Count != 1)
+            return null;
+        var root = data.Nodes[0];
+        if (string.IsNullOrWhiteSpace(root.Text) || root.Children.Count is < 1 or > 4 ||
+            root.Children.Any(c => string.IsNullOrWhiteSpace(c.Text) || c.Children.Count > 3 ||
+                c.Children.Any(g => string.IsNullOrWhiteSpace(g.Text) || g.Children.Count != 0)) || GetTreeWidth(root) > 6)
+            return null;
+
+        int depth = GetTreeDepth(root);
+        int leaves = GetTreeWidth(root);
+        long padX = Math.Max((long)(w * OuterPaddingFrac), 1);
+        long padY = Math.Max((long)(h * OuterPaddingFrac), 1);
+        long gapX = Math.Max((long)(w * GapFrac), 1);
+        long gapY = Math.Max((long)(h * GapFrac), 1);
+        long cellW = Math.Max((w - 2 * padX - (leaves - 1) * gapX) / leaves, 1);
+        long cellH = Math.Max((h - 2 * padY - (depth - 1) * gapY) / depth, 1);
+        long pictureSize = Math.Max(Math.Min(cellW / 2, cellH * 3 / 5), 1);
+        var links = new List<SlideShape>();
+        var shapes = new List<SlideShape>();
+        uint id = 2100;
+        int styleIndex = 0;
+
+        void Render(SmartArtNode node, int level, int firstLeaf, (long X, long Y)? parent)
+        {
+            int width = GetTreeWidth(node);
+            long left = x + padX + firstLeaf * (cellW + gapX);
+            long span = width * cellW + (width - 1) * gapX;
+            long centerX = left + span / 2;
+            long top = y + padY + level * (cellH + gapY);
+            if (parent is { } p)
+                links.Add(MakeConnector(id++, p.X, p.Y, centerX, top, styles.Connector));
+            long pictureX = centerX - pictureSize / 2;
+            var style = styles.GetNodeStyle(styleIndex++, node.Level, SmartArtFamily.Hierarchy);
+            shapes.Add(node.Picture is { Bytes.Length: > 0 }
+                ? new SlideShape { Id = id++, Name = "SmartArt_CirclePicture", Kind = SlideShapeKind.Picture,
+                    Picture = node.Picture, PictureFrameGeometry = "ellipse", OffsetXEmu = pictureX, OffsetYEmu = top,
+                    ExtentCxEmu = pictureSize, ExtentCyEmu = pictureSize }
+                : MakePicturePlaceholder(id++, pictureX, top, pictureSize, pictureSize, style));
+            if (shapes[^1].Kind == SlideShapeKind.AutoShape)
+                shapes[^1].AutoShapeKind = DrawingShapeKind.Ellipse;
+            shapes.Add(MakeCaption(id++, node.Text, style, left, top + pictureSize, span,
+                Math.Max(cellH - pictureSize, 1)));
+            int next = firstLeaf;
+            foreach (var child in node.Children)
+            {
+                Render(child, level + 1, next, (centerX, top + cellH));
+                next += GetTreeWidth(child);
+            }
+        }
+
+        Render(root, 0, 0, null);
+        links.AddRange(shapes);
+        return links;
     }
 
     private static IReadOnlyList<SlideShape> LayoutHorizontalHierarchy(
