@@ -1576,6 +1576,7 @@ public sealed partial class MainWindow : Window
                 documentWindowNumber: plan.WindowNumber);
             second.LoadDocumentContent(plan.Document);
             second._fileWorkflow.Workflow.ApplyDocumentState(plan.CurrentPath, plan.IsDirty);
+            second._documentFileWorkflow.ApplyWindowState(plan.CurrentPath);
             second.Show();
         }
         catch (Exception ex)
