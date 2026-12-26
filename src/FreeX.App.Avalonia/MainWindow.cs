@@ -15249,6 +15249,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             return;
 
         int? selectedZoomPercent = null;
+        CellAddress? revealCell = null;
         var currentZoom = StatusBarZoomSliderPlanner.ClampZoomPercent(_session.ZoomPercent);
         var dialog = new Window
         {
@@ -15384,7 +15385,9 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
 
             if (fitSelectionButton.IsChecked == true)
             {
-                selectedZoomPercent = CalculateZoomToSelectionPercent();
+                var range = ZoomSelectionPlanner.ResolveFitRange(_session.SelectedRange, _session.SelectedRanges);
+                selectedZoomPercent = CalculateZoomToSelectionPercent(range);
+                revealCell = range.Start;
                 dialog.Close();
                 return;
             }
@@ -15515,8 +15518,8 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         };
 
         await dialog.ShowDialog(this);
-        if (selectedZoomPercent is { } zoomPercent)
-            ApplyZoomPercent(zoomPercent, UiText.Get("InsertLoc_ZoomFailed"));
+        if (selectedZoomPercent is { } zoomPercent && CanApplyZoom())
+            ApplyPreparedZoomPercent(zoomPercent, UiText.Get("InsertLoc_ZoomFailed"), revealCell);
     }
 
     private static string ResolveZoomDialogValidationError(ZoomDialogValidationError? validationError) =>
@@ -15552,9 +15555,6 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             UiText.Get("MainWindow_Text_Zoom"),
             StatusBarZoomSliderPlanner.FormatZoomPercent(_session.ZoomPercent)));
     }
-
-    private int CalculateZoomToSelectionPercent() =>
-        CalculateZoomToSelectionPercent(_session.SelectedRange);
 
     private int CalculateZoomToSelectionPercent(GridRange range)
     {

@@ -2223,7 +2223,7 @@ function Test-SourceWiring {
                 "private void ZoomToSelection()",
                 "private void ApplyZoomPercent(int zoomPercent, string errorMessage)",
                 "var result = _session.SetZoomPercent(zoomPercent);",
-                "private int CalculateZoomToSelectionPercent()",
+                "private int CalculateZoomToSelectionPercent(GridRange range)",
                 "_zoomText.Text = StatusBarZoomSliderPlanner.FormatZoomPercent(_session.ZoomPercent);",
                 "private void FreezePanesAtActiveCell()",
                 "private void FreezeTopRow()",
