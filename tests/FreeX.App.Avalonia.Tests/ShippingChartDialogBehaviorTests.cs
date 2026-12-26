@@ -801,6 +801,35 @@ public sealed class ShippingChartDialogBehaviorTests
     });
 
     [Fact]
+    public Task ErrorBars_SwitchingAxesPreservesAmountsForEachKind() => Run(async f =>
+    {
+        f.Chart.Type = ChartType.Scatter;
+        var dialog = await f.OpenAsync("error");
+        var axis = Find<ComboBox>(dialog, "ChartErrorBarsAxisCombo");
+        var kind = Find<ComboBox>(dialog, "ChartErrorBarsKindCombo");
+        var value = Find<TextBox>(dialog, "ChartErrorBarsValueBox");
+        void SelectKind(ChartErrorBarKind selected) =>
+            kind.SelectedItem = kind.Items.OfType<ChartErrorBarKindChoice>().Single(item => item.Kind == selected);
+
+        SelectKind(ChartErrorBarKind.FixedValue);
+        value.Text = "7";
+        SelectKind(ChartErrorBarKind.Percentage);
+        value.Text = "12";
+        axis.SelectedItem = ChartErrorBarAxisDirection.X;
+        SelectKind(ChartErrorBarKind.FixedValue);
+        value.Text = "9";
+        axis.SelectedItem = ChartErrorBarAxisDirection.Y;
+        value.Text.Should().Be("12");
+        SelectKind(ChartErrorBarKind.FixedValue);
+        value.Text.Should().Be("7");
+        axis.SelectedItem = ChartErrorBarAxisDirection.X;
+        SelectKind(ChartErrorBarKind.FixedValue);
+        value.Text.Should().Be("9");
+        Click(dialog, "ChartErrorBarsCancelButton");
+        await f.AwaitClosedAsync();
+    });
+
+    [Fact]
     public Task ErrorBars_EditingImportedAxesPreservesUnmodeledXml() => Run(async f =>
     {
         const string yXml = """<errBars xmlns="http://schemas.openxmlformats.org/drawingml/2006/chart"><errDir val="y"/><errBarType val="both"/><errValType val="fixedVal"/><val val="3"/><extLst><ext uri="y-extension"/></extLst></errBars>""";

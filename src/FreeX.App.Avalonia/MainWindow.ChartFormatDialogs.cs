@@ -1326,10 +1326,15 @@ public sealed partial class MainWindow
         var minusPicker = CreateDialogRangePickerButton("ChartErrorBarsMinusPicker", minusLabel.Text ?? "");
         var plusRow = BuildDialogRangePickerRow(plusRange, plusPicker);
         var minusRow = BuildDialogRangePickerRow(minusRange, minusPicker);
+        var axis = ChartErrorBarAxisDirection.Y;
         var selectedKind = current.Kind;
         var amounts = new Dictionary<ChartErrorBarKind, string>
         {
             [current.Kind] = valueBox.Text ?? "",
+        };
+        var axisAmounts = new Dictionary<ChartErrorBarAxisDirection, Dictionary<ChartErrorBarKind, string>>
+        {
+            [axis] = amounts,
         };
         void UpdateRangeVisibility()
         {
@@ -1350,7 +1355,6 @@ public sealed partial class MainWindow
         UpdateRangeVisibility();
 
         var endCapsCheck = MakeErrorBarsDescriptorCheck(ChartErrorBarsDialogFieldId.EndCaps, current.EndCaps);
-        var axis = ChartErrorBarAxisDirection.Y;
         var axisLabel = new TextBlock { Text = UiText.Get("ChartErrorBars_AxisLabel"), IsVisible = readAxis is not null };
         var axisCombo = CreateChartComboBox(260, new[] { ChartErrorBarAxisDirection.Y, ChartErrorBarAxisDirection.X });
         axisCombo.SelectedItem = axis;
@@ -1369,7 +1373,9 @@ public sealed partial class MainWindow
             current = drafts.ContainsKey(next) ? draft.Original : readAxis(next);
             axis = next;
             changingAxis = true;
-            amounts.Clear();
+            if (!axisAmounts.TryGetValue(next, out var nextAmounts))
+                axisAmounts[next] = nextAmounts = new Dictionary<ChartErrorBarKind, string>();
+            amounts = nextAmounts;
             valueBox.Text = drafts.ContainsKey(next) ? draft.Value : current.Value.ToString(CultureInfo.InvariantCulture);
             kindCombo.SelectedItem = drafts.ContainsKey(next) ? draft.Kind : kindChoices.First(c => c.Kind == current.Kind);
             directionCombo.SelectedItem = drafts.ContainsKey(next) ? draft.Direction : directionChoices.First(c => c.Direction == current.Direction);

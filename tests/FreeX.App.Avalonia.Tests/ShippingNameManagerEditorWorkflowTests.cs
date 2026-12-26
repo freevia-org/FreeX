@@ -3,6 +3,7 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 using FreeX.App.Presentation.DefinedNames;
 using FreeX.Core.Model;
@@ -184,6 +185,45 @@ public sealed class ShippingNameManagerEditorWorkflowTests
             await Fixture.DrainAsync();
             AssertCurrentNameSelection(manager).Value.Should().Be("22");
             NamesSignature(fixture).Should().Be(namesAfterCommit, "Cancel must preserve the entire defined-name projection");
+        });
+
+    [Theory]
+    [InlineData("en-US")]
+    [InlineData("fr-FR")]
+    public Task ManagerRefersToEdits_ApplyCancelAndKeyboardPreserveIdentity(string culture) =>
+        WithManager(culture, async (fixture, owner, manager) =>
+        {
+            await CreateNameAsync(fixture, owner, manager);
+            var box = Fixture.Find<TextBox>(manager, "NameManagerSelectedRefersToBox");
+            var apply = Fixture.Find<Button>(manager, "NameManagerApplyRefersToButton");
+            var cancel = Fixture.Find<Button>(manager, "NameManagerCancelRefersToButton");
+            var original = box.Text;
+            box.IsReadOnly.Should().BeFalse();
+            apply.IsEnabled.Should().BeFalse();
+            box.Text = "=" + fixture.Sheet.Name + "!$B$2:$B$4";
+            apply.IsEnabled.Should().BeTrue();
+            cancel.IsEnabled.Should().BeTrue();
+            fixture.Session.Workbook.NamedRanges["ParityNativeRate"].Should()
+                .Be(GridRange.Parse("A1:A1", fixture.Sheet.Id));
+            Fixture.Click(manager, "NameManagerApplyRefersToButton");
+            await Fixture.DrainAsync();
+            fixture.Session.Workbook.NamedRanges["ParityNativeRate"].Should()
+                .Be(GridRange.Parse("B2:B4", fixture.Sheet.Id));
+            AssertCurrentNameSelection(manager).Name.Should().Be("ParityNativeRate");
+            var saved = box.Text;
+            saved.Should().NotBe(original);
+            apply.IsEnabled.Should().BeFalse();
+
+            box.Text = "=" + fixture.Sheet.Name + "!$C$1";
+            box.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
+            box.Text.Should().Be(saved);
+            cancel.IsEnabled.Should().BeFalse();
+            box.Text = "=" + fixture.Sheet.Name + "!$D$1";
+            box.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
+            await Fixture.DrainAsync();
+            fixture.Session.Workbook.NamedRanges["ParityNativeRate"].Should()
+                .Be(GridRange.Parse("D1:D1", fixture.Sheet.Id));
+            AssertCurrentNameSelection(manager).Name.Should().Be("ParityNativeRate");
         });
 
     private static async Task AcceptNewAndAssertSelectionAsync(Fixture fixture, Window owner, Window manager)

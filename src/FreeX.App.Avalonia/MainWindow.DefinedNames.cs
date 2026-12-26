@@ -3,6 +3,7 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Templates;
 using Avalonia.Interactivity;
+using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 
@@ -90,12 +91,25 @@ public sealed partial class MainWindow
 
         var selectedRefersToBox = new TextBox
         {
-            IsReadOnly = true,
+            IsEnabled = false,
             MinWidth = 240,
         };
         ApplyNamesTextBoxChrome(selectedRefersToBox);
         AutomationProperties.SetAutomationId(selectedRefersToBox, "NameManagerSelectedRefersToBox");
         AutomationProperties.SetName(selectedRefersToBox, UiText.Get("InsertLoc_RefersToFieldLabel"));
+
+        var applyRefersTo = new Button { Content = "✓", Width = 26, MinWidth = 26, IsEnabled = false };
+        var cancelRefersTo = new Button { Content = "×", Width = 26, MinWidth = 26, IsEnabled = false };
+        foreach (var button in new[] { applyRefersTo, cancelRefersTo })
+        {
+            ApplyNamesButtonChrome(button, minWidth: 26);
+            button.Padding = new Thickness(0);
+            button.Margin = new Thickness(2, 0, 0, 0);
+        }
+        AutomationProperties.SetAutomationId(applyRefersTo, "NameManagerApplyRefersToButton");
+        AutomationProperties.SetAutomationId(cancelRefersTo, "NameManagerCancelRefersToButton");
+        AutomationProperties.SetName(applyRefersTo, UiText.Get("NamedRange_Edit"));
+        AutomationProperties.SetName(cancelRefersTo, UiText.Get("Common_Cancel"));
 
         // WPF: RefersToPickerButton is 26px wide with a 4px left margin in a 32px column.
         var selectedRefersToPicker = new Button
@@ -166,9 +180,74 @@ public sealed partial class MainWindow
             editButton.IsEnabled = plan.CanEdit;
             deleteButton.IsEnabled = plan.CanDelete;
             selectedRefersToPicker.IsEnabled = plan.CanSelectRefersTo;
+            selectedRefersToBox.IsEnabled = plan.CanEdit;
             if (plan.ShouldUpdateRefersTo)
                 selectedRefersToBox.Text = plan.RefersToText;
+            UpdateRefersToButtons();
         }
+
+        void UpdateRefersToButtons()
+        {
+            var changed = namesList.SelectedItem is DefinedNameRow row &&
+                !string.Equals(row.RefersTo, selectedRefersToBox.Text, StringComparison.Ordinal);
+            applyRefersTo.IsEnabled = changed;
+            cancelRefersTo.IsEnabled = changed;
+        }
+
+        void CancelRefersToEdit()
+        {
+            if (namesList.SelectedItem is DefinedNameRow row)
+                selectedRefersToBox.Text = row.RefersTo;
+        }
+
+        async Task ApplyRefersToEditAsync()
+        {
+            if (namesList.SelectedItem is not DefinedNameRow row)
+                return;
+
+            var draft = DefinedNameUiPolicy.CreateDraft(row.Name, row.Scope, selectedRefersToBox.Text, row.Comment);
+            var plan = definedNames.PlanSave(draft, row.Identity);
+            if (!plan.Validation.IsValid)
+            {
+                var message = !plan.Validation.RefersTo.IsValid
+                    ? DescribeRefersToError(plan.Validation.RefersTo.Error)
+                    : DescribeNameError(plan.Validation.Name.Error);
+                await AvaloniaUserMessageDialog.ShowWarningAsync(dialog, message, UiText.Get("NamedRange_NamedRangeTitle"));
+                selectedRefersToBox.Focus();
+                selectedRefersToBox.SelectAll();
+                return;
+            }
+
+            var result = _session.ExecuteReviewCommand(plan.Command!);
+            if (!result.Success)
+            {
+                await AvaloniaUserMessageDialog.ShowWarningAsync(dialog,
+                    result.ErrorMessage ?? UiText.Get("NamedRange_DefineFailedMessage"), UiText.Get("NamedRange_NamedRangeTitle"));
+                selectedRefersToBox.Focus();
+                return;
+            }
+
+            RefreshShell(UiText.Format("InsertLoc_UpdatedName", row.Name));
+            RefreshRows(plan.Draft);
+        }
+
+        selectedRefersToBox.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == TextBox.TextProperty)
+                UpdateRefersToButtons();
+        };
+        selectedRefersToBox.KeyDown += (_, e) =>
+        {
+            if (!applyRefersTo.IsEnabled || e.Key is not (Key.Enter or Key.Escape))
+                return;
+            e.Handled = true;
+            if (e.Key == Key.Enter)
+                RunGuarded(ApplyRefersToEditAsync);
+            else
+                CancelRefersToEdit();
+        };
+        applyRefersTo.Click += (_, _) => RunGuarded(ApplyRefersToEditAsync);
+        cancelRefersTo.Click += (_, _) => CancelRefersToEdit();
 
         filterBox.SelectionChanged += (_, _) => RefreshRows();
 
@@ -309,10 +388,10 @@ public sealed partial class MainWindow
         AvaloniaGrid.SetRow(warningText, 2);
         warningText.Margin = new Thickness(0, 8, 0, 0);
 
-        // WPF: 70 / * / 32 columns; the row sits 8px under the group box.
+        // The row sits 8px under the group box and includes apply, cancel, and range picking.
         var selectedRefersToRow = new AvaloniaGrid
         {
-            ColumnDefinitions = new ColumnDefinitions("70,*,32"),
+            ColumnDefinitions = new ColumnDefinitions("70,*,92"),
         };
         var selectedRefersToLabel = new TextBlock
         {
@@ -324,8 +403,14 @@ public sealed partial class MainWindow
         selectedRefersToRow.Children.Add(selectedRefersToLabel);
         AvaloniaGrid.SetColumn(selectedRefersToBox, 1);
         selectedRefersToRow.Children.Add(selectedRefersToBox);
-        AvaloniaGrid.SetColumn(selectedRefersToPicker, 2);
-        selectedRefersToRow.Children.Add(selectedRefersToPicker);
+        var refersToActions = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            HorizontalAlignment = AvaloniaHorizontalAlignment.Right,
+            Children = { applyRefersTo, cancelRefersTo, selectedRefersToPicker },
+        };
+        AvaloniaGrid.SetColumn(refersToActions, 2);
+        selectedRefersToRow.Children.Add(refersToActions);
         AvaloniaGrid.SetRow(selectedRefersToRow, 4);
         AvaloniaGrid.SetRow(bottomRow, 5);
 
