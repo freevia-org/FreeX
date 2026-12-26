@@ -859,25 +859,15 @@ public sealed partial class MainWindowSourceHygieneTests
     }
 
     [Fact]
-    public void ArrangeAllMenu_ReflectsStoredWorkbookArrangementAndAppliesLiveLayout()
+    public void ArrangeAll_OpensArrangeWindowsDialogAndAppliesLiveLayout()
     {
-        // After the ribbon XAML→declarative cutover the Arrange All split-button menu is declared in the
-        // single-source ribbon (FreeXRibbonDefinition.cs). The host attaches the same Opened handler the
-        // original XAML used onto the rendered menu (MainWindow.RibbonDeclarative.cs), and that handler
-        // still drives the per-item checkmarks from the stored workbook arrangement.
-        var arrangeAll = FreeXRibbon.Build().FindTab("ViewTab")!
-            .Groups.SelectMany(group => group.Controls)
-            .OfType<RibbonDropdown>()
-            .Single(control => control.Label == "Arrange All");
-        var declarativeSource = DialogSourceTestSupport.ReadHostSources("MainWindow.RibbonDeclarative.cs");
+        // Excel's Arrange All opens the Arrange Windows dialog (Tiled / Horizontal / Vertical /
+        // Cascade, Windows of active workbook) rather than a dropdown menu.
         var source = DialogSourceTestSupport.ReadHostSources("MainWindow.ViewCommands.cs");
 
-        arrangeAll.Menu.Items.Select(item => (item.CommandId?.Value, item.Header)).Should().Contain(
-            (FreeXRibbonCommandIds.ViewArrangeCascade, "Cascade"));
-        declarativeSource.Should().Contain("arrangeMenu.Opened += ArrangeAllContextMenu_Opened;");
-        source.Should().Contain("ArrangeAllContextMenu_Opened");
-        source.Should().Contain("item.IsChecked = ArrangeAllMenuPlanner.IsChecked(item.Tag, _workbook.WindowArrangement)");
-        source.Should().Contain("ArrangeAllMenuPlanner.TryParseArrangement");
+        source.Should().Contain("new ArrangeWindowsDialog(_workbook.WindowArrangement) { Owner = this }");
+        source.Should().Contain("ApplyWindowArrangement(result.Arrangement, result.ActiveWorkbookOnly)");
+        source.Should().Contain("_windowRegistry?.ArrangeVisibleWindows(arrangement, workArea.Width, workArea.Height, restrictToDocumentId: DocumentId)");
         source.Should().Contain("_windowRegistry?.ArrangeVisibleWindows(arrangement, workArea.Width, workArea.Height)");
     }
 

@@ -12,7 +12,7 @@ public sealed class InteractiveValidationInventoryTests
     {
         InteractiveValidationInventory.KeyboardShortcuts.Should().HaveCount(96);
         InteractiveValidationInventory.KeyboardShortcuts.Sum(scenario => scenario.Interactions.Count)
-            .Should().Be(286);
+            .Should().Be(285);
         InteractiveValidationInventory.KeyboardShortcuts
             .SelectMany(scenario => scenario.Interactions)
             .Count(interaction => interaction.Steps.Any(step => step.Modifiers.HasFlag(FreeKeyModifiers.Meta)))

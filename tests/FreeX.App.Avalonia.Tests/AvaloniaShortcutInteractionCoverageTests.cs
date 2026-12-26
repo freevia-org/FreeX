@@ -81,8 +81,8 @@ public sealed class AvaloniaShortcutInteractionCoverageTests
             .Where(interaction => interaction.Kind == ShortcutInteractionKind.RibbonKeytipSequence)
             .ToArray();
 
-        allInteractions.Should().HaveCount(79);
-        interactions.Should().HaveCount(66);
+        allInteractions.Should().HaveCount(78);
+        interactions.Should().HaveCount(65);
         foreach (var interaction in interactions)
         {
             ShortcutInteractionValidationCatalog.TryResolveRibbonKeytipInteraction(interaction, out var route)
