@@ -1048,11 +1048,12 @@ public sealed class AvaloniaShellSourceTests
         source.Should().Contain("AutomationProperties.SetAutomationId(cancelButton, ZoomDialogVisualMetrics.CancelButtonAutomationId);");
         source.Should().Contain("ZoomDialogPlanner.TryCreateResult(customBox.Text, out var customResult, out var validationError)");
         source.Should().Contain("ResolveZoomDialogValidationError(validationError)");
-        source.Should().Contain("selectedZoomPercent = CalculateZoomToSelectionPercent();");
+        source.Should().Contain("selectedZoomPercent = CalculateZoomToSelectionPercent(range);");
+        source.Should().Contain("ZoomSelectionPlanner.ResolveFitRange(_session.SelectedRange, _session.SelectedRanges)");
         source.Should().Contain("private void ApplyZoomPercent(int zoomPercent, string errorMessage)");
         source.Should().Contain("var result = _session.SetZoomPercent(zoomPercent);");
         source.Should().Contain("UiText.Get(\"MainWindow_Text_Zoom\")");
-        source.Should().Contain("private int CalculateZoomToSelectionPercent()");
+        source.Should().Contain("private int CalculateZoomToSelectionPercent(GridRange range)");
         source.Should().Contain("ZoomSelectionPlanner.CalculateFitWholePercent(");
         source.Should().Contain("_zoomText.Text = StatusBarZoomSliderPlanner.FormatZoomPercent(_session.ZoomPercent);");
         catalogSource.Should().Contain("new(NativeMenuItemId.ShowFormulas, context.IsIdle, context.IsShowingFormulas)");
