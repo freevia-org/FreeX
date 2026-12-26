@@ -49,9 +49,6 @@ public sealed class FreeXCleanupB10Tests
 
             try
             {
-                window.Show();
-                window.UpdateLayout();
-
                 // Startup can replace the constructor workbook, so build the fixture in the
                 // authoritative session workbook used by the print-preview production path.
                 sheet = window.Session.Workbook.GetSheetAt(0);
@@ -84,7 +81,12 @@ public sealed class FreeXCleanupB10Tests
                 {
                     var (document, _) = ((FixedDocument Document, PrintSettingsPlan Settings))
                         window.BuildActiveSheetPrintPreview(rangedSettings);
-                    document.Pages.Count.Should().Be(1, "PageFrom=1/PageTo=1 should slice the preview down to exactly one page");
+                    document.Pages.Count.Should().Be(fullResult.Document.Pages.Count,
+                        "the preview keeps all pages for navigation and range validation");
+                    var paginator = WpfPrintPreviewToolbarPlanner.ResolvePrintPaginator(
+                        document, PrintPreviewPageRangeMode.Pages, 1, new ExportPageRange(1, 1));
+                    paginator.PageCount.Should().Be(1, "the print job applies the range exactly once");
+                    paginator.GetPage(1).Should().Be(DocumentPage.Missing);
                 };
 
                 act.Should().NotThrow(
