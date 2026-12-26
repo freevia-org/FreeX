@@ -35,21 +35,15 @@ public sealed class MacOsEditMenuTests
     {
         var ran = await HeadlessUiThread.Run(() =>
         {
-            var window = new MainWindow([]);
             var input = new TextBox { Text = "Search text", IsReadOnly = true };
-            window.Content = input;
-            window.Show();
-            try
-            {
-                Assert.True(input.Focus());
-                Assert.Same(input, window.FocusManager!.GetFocusedElement());
-                window.ExecuteMacOsEditCommand(FreeWKeyboardCommand.SelectAll);
-                Assert.Equal("Search text", input.SelectedText);
-                window.ExecuteMacOsEditCommand(FreeWKeyboardCommand.Cut);
-                Assert.Equal("Search text", input.Text);
-                Assert.Equal("Search text", input.SelectedText);
-            }
-            finally { window.Close(); }
+            Assert.True(MainWindow.TryExecuteMacOsTextInputCommand(input, FreeWKeyboardCommand.SelectAll));
+            Assert.Equal("Search text", input.SelectedText);
+            Assert.True(MainWindow.TryExecuteMacOsTextInputCommand(input, FreeWKeyboardCommand.Cut));
+            Assert.Equal("Search text", input.Text);
+            Assert.Equal("Search text", input.SelectedText);
+            Assert.True(MainWindow.TryExecuteMacOsTextInputCommand(input, FreeWKeyboardCommand.Paste));
+            Assert.Equal("Search text", input.Text);
+            Assert.False(MainWindow.TryExecuteMacOsTextInputCommand(null, FreeWKeyboardCommand.SelectAll));
         });
         Assert.True(ran);
     }

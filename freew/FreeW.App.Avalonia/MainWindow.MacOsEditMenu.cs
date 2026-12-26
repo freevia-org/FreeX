@@ -36,7 +36,14 @@ public sealed partial class MainWindow
     internal void ExecuteMacOsEditCommand(FreeWKeyboardCommand command)
     {
         // Native menus must respect the focused input, including inputs in editable combo templates.
-        var focused = FocusManager?.GetFocusedElement();
+        if (TryExecuteMacOsTextInputCommand(FocusManager?.GetFocusedElement(), command))
+            return;
+
+        _applicationCommands.Execute(command);
+    }
+
+    internal static bool TryExecuteMacOsTextInputCommand(IInputElement? focused, FreeWKeyboardCommand command)
+    {
         var textBox = focused as TextBox
             ?? (focused as global::Avalonia.Visual)?.GetVisualAncestors().OfType<TextBox>().FirstOrDefault();
         if (textBox is not null)
@@ -50,9 +57,10 @@ public sealed partial class MainWindow
                 case FreeWKeyboardCommand.Paste when !textBox.IsReadOnly: textBox.Paste(); break;
                 case FreeWKeyboardCommand.SelectAll: textBox.SelectAll(); break;
             }
-            return;
+            // A read-only input still owns the command. Do not send it to the document.
+            return true;
         }
 
-        _applicationCommands.Execute(command);
+        return false;
     }
 }
