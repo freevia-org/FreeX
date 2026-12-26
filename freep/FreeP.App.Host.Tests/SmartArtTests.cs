@@ -6319,6 +6319,25 @@ public sealed class SmartArtTests : IDisposable
             .Should().Equal("Group", "First", "Second");
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void PictureOrgChart_ReaderAndCompositorUseBoundedSharedPlan(bool deep)
+    {
+        var path = MakeSmartArtPptxWithNodeTree(
+            layoutUniqueId: "urn:microsoft.com/office/officeart/2005/8/layout/pictureOrgChart+Icon",
+            nodes: [("r", "Director"), ("c", "Team"), ("g", "Member"), ("x", "Extra")],
+            parOfConnections: [("r", "c"), ("c", "g"), (deep ? "g" : "r", "x")]);
+        var pres = PptxPackageReader.Read(path);
+        var data = pres.Slides[0].Shapes.First(s => s.Kind == SlideShapeKind.SmartArt).SmartArt!.Data!;
+        data.Family.Should().Be(SmartArtFamily.Hierarchy);
+        data.IsLiveLayoutSupported.Should().Be(!deep);
+        if (deep) return;
+        var shapes = SlideCompositor.Compose(pres, pres.Slides[0]).Skip(1).OfType<DrawOp.Shape>().ToList();
+        shapes.Select(s => s.Text?.Paragraphs.FirstOrDefault()?.Runs.FirstOrDefault()?.Text)
+            .Should().Contain(new[] { "Director", "Team", "Member", "Extra", "Add picture" });
+    }
+
     [Fact]
     public void Compositor_CirclePictureHierarchy_RendersSharedTreeAndPlaceholders()
     {

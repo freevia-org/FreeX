@@ -3066,6 +3066,9 @@ public static class PptxPackageReader
             if (smart.Data is { } pictureHierarchy && IsCirclePictureHierarchyLayout(pictureHierarchy.LayoutUniqueId)
                 && !HasCirclePictureHierarchyTopology(pictureHierarchy))
                 pictureHierarchy.IsLiveLayoutSupported = false;
+            if (smart.Data is { } pictureOrg && IsPictureOrgChartLayout(pictureOrg.LayoutUniqueId)
+                && !HasPictureOrgChartTopology(pictureOrg))
+                pictureOrg.IsLiveLayoutSupported = false;
         }
         catch
         {
@@ -4824,7 +4827,20 @@ public static class PptxPackageReader
             return false;
 
         var id = uniqueId.Replace('\\', '/').Trim().ToLowerInvariant();
-        return id.Split('/').Last() is "pictureaccentprocess" or "picturecaptionlist" or "pictureaccentlist" or "picturestack" or "picturelineup" or "picturestrips" or "continuouspicturelist" or "picturegrid" or "verticalpicturelist" or "circlepicturehierarchy";
+        return id.Split('/').Last() is "pictureaccentprocess" or "picturecaptionlist" or "pictureaccentlist" or "picturestack" or "picturelineup" or "picturestrips" or "continuouspicturelist" or "picturegrid" or "verticalpicturelist" or "circlepicturehierarchy" or "pictureorgchart+icon";
+    }
+
+    private static bool IsPictureOrgChartLayout(string uniqueId) =>
+        uniqueId.Replace('\\', '/').Trim().Split('/').Last().Equals("pictureOrgChart+Icon", StringComparison.OrdinalIgnoreCase);
+
+    private static bool HasPictureOrgChartTopology(SmartArtData data)
+    {
+        if (data.Nodes.Count != 1) return false;
+        var root = data.Nodes[0];
+        return !root.IsAssistant && !string.IsNullOrWhiteSpace(root.Text) && root.Children.Count is >= 1 and <= 4 &&
+            root.Children.All(c => !c.IsAssistant && !string.IsNullOrWhiteSpace(c.Text) && c.Children.Count <= 3 &&
+                c.Children.All(g => !g.IsAssistant && !string.IsNullOrWhiteSpace(g.Text) && g.Children.Count == 0)) &&
+            root.Children.Sum(c => Math.Max(c.Children.Count, 1)) <= 6;
     }
 
     private static bool IsCirclePictureHierarchyLayout(string uniqueId) =>

@@ -32,11 +32,9 @@ public partial class MainWindow
         if (!workflowPlan.IsReady)
             return;
 
-        var doc = PrintRenderer.RenderWorksheet(_workbook, _currentSheetId, _viewportService, workbookDirectory: ResolveWorkbookDirectoryForHeaderFooter());
         var sheet = _workbook.GetSheet(_currentSheetId);
-        var settings = sheet is null
-            ? new PrintSettingsPlan([UiText.Get("MainWindowPrintSettings_ActiveSheet")])
-            : PrintSettingsPlanner.Build(sheet, textResolver: WpfPrintSettingsTextResolver.Instance);
+        // Initial preview must honor grouped sheets just like subsequent refreshes.
+        var (doc, settings) = BuildActiveSheetPrintPreview(new PrintPreviewSettings());
         var dialog = new PrintPreviewDialog(
             _workbook.Name,
             doc,

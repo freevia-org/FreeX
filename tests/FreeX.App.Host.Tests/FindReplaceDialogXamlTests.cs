@@ -11,6 +11,16 @@ public sealed class FindReplaceDialogXamlTests
 {
 
     [Fact]
+    public void ReplaceNext_RestoresDialogKeyboardFocus()
+    {
+        var method = SourceMethodExtractor.ExtractMethodSource(ReadFindReplaceDialogSource(), "private void ReplaceOne()");
+        method.Should().Contain("var focused = Keyboard.FocusedElement;");
+        method.Should().Contain("_workflow.ReplaceNext(");
+        method.Should().Contain("Keyboard.Focus(focused);");
+    }
+
+
+    [Fact]
     public void ResultsNavigation_RestoresDialogKeyboardFocus()
     {
         var source = ReadFindReplaceDialogSource();

@@ -690,6 +690,9 @@ public abstract class MathNode
         /// <summary>True when m:eqArrPr/m:objDist is explicitly enabled.</summary>
         public bool ObjectDistribution { get; }
 
+        /// <summary>For synthesized manual lines, the one-based operator index in the preceding line.</summary>
+        public IReadOnlyList<int?>? ManualBreakOperatorIndices { get; }
+
         /// <summary>
         /// True only for the equation array synthesized from a multi-equation
         /// m:oMathPara. Its unmarked rows are left-aligned within the group;
@@ -707,7 +710,8 @@ public abstract class MathNode
             IReadOnlyList<IReadOnlyList<int>>? alignmentPointColumns = null,
             IReadOnlyList<IReadOnlyList<Marker>>? markerColumns = null,
             bool maxDistribution = false,
-            bool objectDistribution = false)
+            bool objectDistribution = false,
+            IReadOnlyList<int?>? manualBreakOperatorIndices = null)
         {
             Rows = rows;
             BaseJustification = baseJustification;
@@ -742,6 +746,7 @@ public abstract class MathNode
                 .ToArray();
             MaxDistribution = maxDistribution;
             ObjectDistribution = objectDistribution;
+            ManualBreakOperatorIndices = manualBreakOperatorIndices;
         }
 
         public int? GetAlignmentPointIndex(int rowIndex) =>

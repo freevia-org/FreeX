@@ -1030,6 +1030,36 @@ public sealed class SmartArtLayoutTests
     }
 
     [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void PictureOrgChart_UsesEditableCardsAndPhotosOrFallsBack(bool deep, bool assistant)
+    {
+        var data = MakeData(SmartArtFamily.Hierarchy, "Director");
+        data.LayoutUniqueId = "urn:microsoft.com/office/officeart/2005/8/layout/pictureOrgChart+Icon";
+        var child = new SmartArtNode { Text = "Team", Level = 1, IsAssistant = assistant,
+            Picture = new ImagePart { Bytes = Minimal1x1Png(), ContentType = "image/png" } };
+        data.Nodes[0].Children.Add(child);
+        if (deep) child.Children.Add(new SmartArtNode { Text = "Member", Level = 2,
+            Children = { new SmartArtNode { Text = "Too deep", Level = 3 } } });
+        var shapes = SmartArtLayoutEngine.Layout(data, FrameX, FrameY, FrameCx, FrameCy, DefaultTheme());
+        if (deep || assistant)
+        {
+            shapes.Should().BeNull();
+            return;
+        }
+        shapes.Should().NotBeNull();
+        shapes!.Should().HaveCount(7);
+        shapes.Count(s => s.AutoShapeKind == DrawingShapeKind.Line).Should().Be(1);
+        var photo = shapes.Single(s => s.Kind == SlideShapeKind.Picture);
+        photo.PictureFrameGeometry.Should().Be("rect");
+        photo.ExtentCxEmu.Should().Be(photo.ExtentCyEmu);
+        shapes.Where(s => s.PlainText is "Director" or "Team").Select(s => s.PlainText)
+            .Should().Equal("Director", "Team");
+        shapes.Where(s => s.Name == "SmartArt_PictureOrgCard").Should().HaveCount(2);
+    }
+
+    [Theory]
     [InlineData(2)]
     [InlineData(6)]
     public void ContinuousCycle_UnsupportedCountUsesCachedFallback(int count)

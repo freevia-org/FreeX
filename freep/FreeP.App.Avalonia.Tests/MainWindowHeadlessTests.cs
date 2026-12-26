@@ -7718,6 +7718,30 @@ public sealed class MainWindowHeadlessTests : IDisposable
     }
 
     [Fact]
+    public async Task PictureOrgChart_shape_composes_shared_cards_and_captions()
+    {
+        IReadOnlyList<DrawOp.Shape> liveShapes = [];
+        var ran = await OnUiThread(() =>
+        {
+            var window = new MainWindow(Array.Empty<string>());
+            var shape = MakeSmartArtShape(SmartArtFamily.Hierarchy,
+                "urn:microsoft.com/office/officeart/2005/8/layout/pictureOrgChart+Icon", ["Director", "Team"]);
+            var data = shape.SmartArt!.Data!;
+            var child = data.Nodes[1];
+            data.Nodes.RemoveAt(1);
+            child.Level = 1;
+            data.Nodes[0].Children.Add(child);
+            window.Editor.CurrentSlide!.Shapes.Add(shape);
+            liveShapes = SlideCompositor.Compose(window.Editor.Presentation, window.Editor.CurrentSlide)
+                .OfType<DrawOp.Shape>().Where(op => op.ShapeId is >= 2200 and < 2207).ToList();
+        });
+        if (!ran) return;
+        liveShapes.Should().HaveCount(7);
+        liveShapes.Select(op => op.Text?.Paragraphs.FirstOrDefault()?.Runs.FirstOrDefault()?.Text)
+            .Should().Contain(new[] { "Director", "Team", "Add picture" });
+    }
+
+    [Fact]
     public async Task SmartArt_table_hierarchy_shape_composes_shared_cells_without_connectors()
     {
         IReadOnlyList<DrawOp.Shape> liveShapes = [];

@@ -140,7 +140,7 @@ public static class PresentationVideoFrameTimeline
             or TransitionKind.Comb or TransitionKind.Strips or TransitionKind.Blinds or TransitionKind.RandomBar
             or TransitionKind.Wheel or TransitionKind.WheelReverse or TransitionKind.Zoom or TransitionKind.Pan or TransitionKind.Gallery
             or TransitionKind.PageCurlSingle or TransitionKind.PageCurlDouble
-            or TransitionKind.Wind or TransitionKind.Warp or TransitionKind.Vortex
+            or TransitionKind.Wind or TransitionKind.Warp or TransitionKind.Vortex or TransitionKind.Morph
             || kind is { } value && SlideShowPolygonClipVideoTransitionPlan.Supports(value);
 
     /// <summary>Distributes samples round-robin so early slides cannot consume the entire budget.</summary>

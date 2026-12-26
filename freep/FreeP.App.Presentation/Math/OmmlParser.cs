@@ -440,7 +440,7 @@ public static class OmmlParser
             rows.Add(CreateRow(children));
             alignmentPointIndices!.Add(currentAlignmentPointIndex);
             return ApplyArgumentSize(
-                new MathNode.EqArray(rows, alignmentPointIndices),
+                new MathNode.EqArray(rows, manualBreakOperatorIndices: alignmentPointIndices),
                 argumentSizeAdjustment);
         }
 
@@ -1076,9 +1076,11 @@ public static class OmmlParser
     private static int? ReadAlnAt(XElement brk)
     {
         var value = brk.Attribute(M + "alnAt")?.Value
-            ?? brk.Attribute("alnAt")?.Value;
+            ?? brk.Attribute("alnAt")?.Value
+            ?? brk.Attribute(M + "val")?.Value
+            ?? brk.Attribute("val")?.Value;
 
-        return int.TryParse(value, out var result) && result >= 0
+        return int.TryParse(value, out var result) && result is > 0 and <= 255
             ? result
             : null;
     }

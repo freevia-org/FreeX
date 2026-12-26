@@ -5256,6 +5256,24 @@ public sealed partial class DocumentView : Control
                 var colorHex = ReviewRevisionColorPlanner.ResolveColorHex(revisionColors, item.SourceRun?.RevisionAuthor);
                 var format = decision.IsRevisionStylingApplied ? item.Fmt with { ColorHex = colorHex } : item.Fmt;
                 AddTextRegion(item.Text, format, item.X, item.Y, item.LineHeight);
+                if (item.SourceRun is { } run && HfRunLink(run) is { HasTarget: true } link
+                    && !string.IsNullOrEmpty(item.Text))
+                {
+                    var pageIndex = RenderedPageIndexForPoint(item.X, item.Y);
+                    var width = BuildForLayout(item.Text, format).WidthIncludingTrailingWhitespace;
+                    if (pageIndex >= 0 && width > 0)
+                    {
+                        EnsurePage(pageIndex);
+                        while (pageLinkOverlays.Count <= pageIndex)
+                            pageLinkOverlays.Add(new List<Free.Shared.Pdf.PdfLinkOverlay>());
+                        pageLinkOverlays[pageIndex].Add(new Free.Shared.Pdf.PdfLinkOverlay(
+                            Math.Max(0, PdfPageX(item.X)),
+                            Math.Max(0, (item.Y - _surfacePlan.PageTopDip(pageIndex)) / PxPerPoint),
+                            width / PxPerPoint, Math.Max(1, item.LineHeight) / PxPerPoint,
+                            link.IsExternal ? link.Url : null, link.Tooltip,
+                            link.IsInternal ? link.Anchor?.TrimStart('#').Trim() : null));
+                    }
+                }
                 var page = PageIndexFromPageSpaceY(item.Y);
                 if (decision.IsRevisionStylingApplied && page >= 0 && item.Text.Length > 0)
                 {
@@ -10556,6 +10574,12 @@ public sealed partial class DocumentView : Control
             if (!DocumentRunFormattingResolver.HasAuthoredFontSize(_doc, paragraph, run)
                 && format.FontSizePt == _doc.DefaultRun.FontSizePt)
                 format = format with { FontSizePt = NoteFontSizePt };
+                if (!string.IsNullOrEmpty(run.HyperlinkUrl) || !string.IsNullOrEmpty(run.HyperlinkAnchor))
+                    format = format with
+                    {
+                        ColorHex = string.IsNullOrWhiteSpace(format.ColorHex) ? HyperlinkColorHex : format.ColorHex,
+                        Underline = true
+                    };
             spans.Add((text, format, run.Equation, _noteProjectedRunSources.GetValueOrDefault(run, run)));
         }
         return spans;
@@ -11254,11 +11278,34 @@ public sealed partial class DocumentView : Control
     {
         separatorY = 0;
         var finalPage = Math.Max(0, _pageCount - 1);
-        var finalBodyBottom = _placed
-            .Where(placed => !placed.Sentinel && RenderedPageIndexForPoint(placed.X, placed.Y) == finalPage)
-            .Select(placed => placed.Y + placed.LineHeight)
-            .DefaultIfEmpty(double.NaN)
-            .Max();
+        var finalBodyBottom = double.NaN;
+        void Include(double x, double y, double height)
+        {
+            if (RenderedPageIndexForPoint(x, y) != finalPage)
+                return;
+            var bottom = y + Math.Max(0, height);
+            finalBodyBottom = double.IsNaN(finalBodyBottom) ? bottom : Math.Max(finalBodyBottom, bottom);
+        }
+
+        foreach (var placed in _placed.Where(item => !item.Sentinel))
+            Include(placed.X, placed.Y, placed.LineHeight);
+        foreach (var cell in _cellHits)
+            Include(cell.Rect.X, cell.Rect.Y, cell.Rect.Height);
+        foreach (var image in _images)
+            Include(image.Rect.X, image.Rect.Y, image.Rect.Height);
+        foreach (var shape in _inlineShapes)
+            Include(shape.Rect.X, shape.Rect.Y, shape.Rect.Height);
+        foreach (var chart in _inlineCharts)
+            Include(chart.Rect.X, chart.Rect.Y, chart.Rect.Height);
+        foreach (var wordArt in _inlineWordArts)
+            Include(wordArt.Rect.X, wordArt.Rect.Y, wordArt.Rect.Height);
+        foreach (var smartArt in _inlineSmartArts)
+            Include(smartArt.Rect.X, smartArt.Rect.Y, smartArt.Rect.Height);
+        foreach (var obj in _inlineEmbeddedObjects)
+            Include(obj.Rect.X, obj.Rect.Y, obj.Rect.Height);
+        // Footnotes have already been positioned before endnotes are appended.
+        foreach (var note in _noteItems)
+            Include(note.X, note.Y, note.LineHeight);
         if (double.IsNaN(finalBodyBottom))
             return false;
 
@@ -29140,6 +29187,19 @@ public sealed partial class DocumentView : Control
             if (point.X >= x && point.X <= x + width && point.Y >= item.Y && point.Y <= item.Y + item.LineHeight)
             {
                 link = storyLink;
+                return true;
+            }
+        }
+        foreach (var item in _noteItems)
+        {
+            if (item.SourceRun is not { } run || HfRunLink(run) is not { HasTarget: true } noteLink
+                || string.IsNullOrEmpty(item.Text))
+                continue;
+            var width = BuildForLayout(item.Text, item.Fmt).WidthIncludingTrailingWhitespace;
+            if (point.X >= item.X && point.X <= item.X + width
+                && point.Y >= item.Y && point.Y <= item.Y + item.LineHeight)
+            {
+                link = noteLink;
                 return true;
             }
         }

@@ -27,6 +27,59 @@ namespace FreeW.App.Avalonia.Tests;
 public sealed class DocumentViewNoteRenderTests
 {
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task NoteHyperlinks_AreFollowableAndExported(bool endnote)
+    {
+        var ran = await OnUiThread(() =>
+        {
+            var doc = endnote ? DocWithEndnote(1, "") : DocWithFootnote(1, "");
+            var content = endnote ? doc.Endnotes[1].Content : doc.Footnotes[1].Content;
+            content.Clear();
+            var paragraph = new Paragraph();
+            paragraph.Runs.Add(new Run("External") { HyperlinkUrl = "https://example.test", HyperlinkTooltip = "Tip" });
+            paragraph.Runs.Add(new Run(" Internal") { HyperlinkAnchor = "Target" });
+            content.Add(paragraph);
+
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 4000));
+            var external = view.NoteRenderItems.First(item => item.Text.Contains("External"));
+            string? activated = null;
+            view.HyperlinkActivated += url => activated = url;
+            view.FollowHyperlinkAtPointForTest(new Point(external.X + 1, external.Y + 1)).Should().BeTrue();
+            activated.Should().Be("https://example.test");
+            var links = view.BuildPdfContent().Pages.SelectMany(page => page.LinkOverlays ?? []).ToArray();
+            links.Should().Contain(link => link.Uri == "https://example.test" && link.Tooltip == "Tip");
+            links.Should().Contain(link => link.DestinationName == "Target");
+        });
+        Assert.True(ran);
+    }
+
+    [Fact]
+    public async Task Endnotes_StartBelowTheFinalTableRow()
+    {
+        var ran = await OnUiThread(() =>
+        {
+            var doc = DocWithEndnote(1, "Endnote");
+            var table = Table.Create(1, 1);
+            table.Rows[0].Cells[0] = new TableCell("TableTop");
+            table.Rows[0].HeightPt = 180;
+            table.Rows[0].HeightRule = TableRowHeightRule.Exact;
+            doc.Blocks.Add(table);
+
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 4000));
+            // Cell text is rendered through the table path; the separator must clear the full row.
+            var separator = view.NoteSeparators.Single();
+            var body = view.GetPlacedForBlock(0).ToArray();
+            separator.Y.Should().BeGreaterThan(body.Max(item => item.Y) + 220);
+        });
+        Assert.True(ran);
+    }
+
+    [Theory]
     [InlineData(false, false)]
     [InlineData(false, true)]
     [InlineData(true, false)]
