@@ -827,16 +827,38 @@ public sealed class MathLayoutEngineTests
     [Fact]
     public void Acc_WithExplicitAccent_PlacesAccentAboveBaseOnSharedLayout()
     {
-        var acc = new MathNode.Acc("~", Run("x"));
+        var acc = new MathNode.Acc("\u00B4", Run("x"));
         var box = MathLayoutEngine.Layout(acc, "Cambria Math", FontSizePt);
         var container = (MathBox.Container)box.Children[0];
 
-        var accentGlyph = container.Children.OfType<MathBox.Glyph>().Single(g => g.Text == "~");
+        var accentGlyph = container.Children.OfType<MathBox.Glyph>().Single(g => g.Text == "\u00B4");
         var baseGlyph = AllGlyphs(container).Cast<MathBox.Glyph>().Single(g => g.Text == "x");
 
         accentGlyph.Y.Should().BeLessThan(baseGlyph.Y);
         box.Metrics.Ascent.Should().BeGreaterThan(baseGlyph.Metrics.Ascent,
             "accented math must report the added accent height before WPF/Avalonia consume the shared box");
+    }
+
+    [Fact]
+    public void Acc_Tilde_StretchesContinuousWaveAcrossBase()
+    {
+        var node = ParseOmml("<m:acc><m:accPr><m:chr m:val=\"&#x0303;\"/></m:accPr><m:e><m:r><m:t>velocity</m:t></m:r></m:e></m:acc>");
+        var box = MathLayoutEngine.Layout(node, "Cambria Math", FontSizePt);
+        var container = Assert.IsType<MathBox.Container>(box.Children[0]);
+        var child = container.Children.Last();
+        var ops = MathBoxRenderPlanner.Plan(box, 0, 0, SrgbColor.Black, "Cambria Math");
+        var lines = ops.OfType<MathDrawOp.DrawLine>().ToArray();
+
+        lines.Should().HaveCount(16);
+        (lines[^1].X2 - lines[0].X1).Should().BeApproximately(box.Metrics.Width, 0.001);
+        for (int i = 1; i < lines.Length; i++)
+        {
+            lines[i].X1.Should().BeApproximately(lines[i - 1].X2, 0.001);
+            lines[i].Y1.Should().BeApproximately(lines[i - 1].Y2, 0.001);
+        }
+        lines.Min(line => line.Y1).Should().BeLessThan(lines.Max(line => line.Y1));
+        (child.Y + child.Metrics.Ascent).Should().BeApproximately(box.Metrics.Ascent, 0.001);
+        ops.OfType<MathDrawOp.DrawGlyph>().Select(g => g.Text).Should().Equal("velocity");
     }
 
     [Fact]

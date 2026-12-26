@@ -269,6 +269,10 @@ public static class SmartArtLayoutEngine
             return LayoutLabeledHierarchy(data, frameXEmu, frameYEmu, frameCxEmu, frameCyEmu, stylePlan);
 
         if (data.Family == SmartArtFamily.Relationship &&
+            data.LayoutUniqueId.Replace('\\', '/').Trim().Split('/').Last().Equals("nestedTarget", StringComparison.OrdinalIgnoreCase))
+            return LayoutNestedTarget(nodes, frameXEmu, frameYEmu, frameCxEmu, frameCyEmu, stylePlan);
+
+        if (data.Family == SmartArtFamily.Relationship &&
             data.LayoutUniqueId.Replace('\\', '/').Trim().Split('/').Last().Equals("circleRelationship", StringComparison.OrdinalIgnoreCase))
             return LayoutCircleRelationship(data, frameXEmu, frameYEmu, frameCxEmu, frameCyEmu, stylePlan);
 
@@ -355,6 +359,44 @@ public static class SmartArtLayoutEngine
                     left, top, colW, childH, shapeKind: DrawingShapeKind.Rectangle, bold: false));
             }
         }
+        return shapes;
+    }
+
+    private static IReadOnlyList<SlideShape>? LayoutNestedTarget(
+        List<SmartArtNode> nodes, long x, long y, long w, long h, SmartArtStylePlan styles)
+    {
+        if (nodes.Count is < 2 or > 4 || w <= 0 || h <= 0 || nodes.Any(n => string.IsNullOrWhiteSpace(n.Text)))
+            return null;
+
+        double diameter = Math.Min(w, h) * 0.88;
+        double cx = x + w / 2.0;
+        double cy = y + h / 2.0;
+        double step = diameter * 0.80 / nodes.Count;
+        var shapes = new List<SlideShape>(nodes.Count * 2);
+        var labels = new List<SlideShape>(nodes.Count);
+        for (int i = 0; i < nodes.Count; i++)
+        {
+            double d = diameter - i * step;
+            long size = Math.Max((long)d, 1);
+            var style = styles.GetNodeStyle(i, nodes[i].Level, SmartArtFamily.Relationship);
+            var disc = MakeBox((uint)(2000 + i), "", style, (long)(cx - d / 2), (long)(cy - d / 2),
+                size, size, shapeKind: DrawingShapeKind.Ellipse);
+            disc.TextBody = null;
+            shapes.Add(disc);
+
+            // Outer labels occupy the exposed band above the next disc.
+            bool center = i == nodes.Count - 1;
+            long labelW = Math.Max((long)(d * (center ? 0.72 : 0.48)), 1);
+            long labelH = Math.Max((long)(center ? d * 0.35 : step * 0.42), 1);
+            double labelY = center ? cy - labelH / 2.0 : cy - d / 2 + step / 4 - labelH / 2.0;
+            var label = MakeBox((uint)(2010 + i), nodes[i].Text,
+                style with { Fill = new ThemeAwareColor(style.Fill.Resolved, alpha: 0) },
+                (long)(cx - labelW / 2.0), (long)labelY, labelW, labelH,
+                shapeKind: DrawingShapeKind.Rectangle, bold: false);
+            label.Outline = ShapeOutline.None.Instance;
+            labels.Add(label);
+        }
+        shapes.AddRange(labels);
         return shapes;
     }
 
