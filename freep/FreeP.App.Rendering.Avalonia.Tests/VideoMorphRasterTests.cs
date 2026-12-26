@@ -13,7 +13,7 @@ public sealed class VideoMorphRasterTests
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(SlideHeadlessApp).Assembly);
 
     [Fact]
-    public async Task TranslatedSceneMatchesSourceAndMovesAtMidpoint()
+    public async Task ResizedRotatedSceneMatchesSourceAndMovesAtMidpoint()
     {
         await Session.Dispatch(() =>
         {
@@ -28,6 +28,9 @@ public sealed class VideoMorphRasterTests
             source.Shapes.Add(shape);
             var moved = SlideCloner.CloneShape(shape);
             moved.OffsetXEmu += 200 * 9525;
+            moved.ExtentCxEmu *= 2;
+            moved.ExtentCyEmu *= 2;
+            moved.RotationDeg = 90;
             target.Shapes.Add(moved);
             var plan = Assert.IsType<PresentationVideoMorphPlan>(PresentationVideoMorphPlanner.Plan(target.Transition!, source, target));
             var original = SlideRenderer.RenderAnimatedToBytes(deck, 0, 960, 540, []);

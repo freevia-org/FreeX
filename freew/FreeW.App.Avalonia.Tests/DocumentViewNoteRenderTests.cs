@@ -29,6 +29,50 @@ public sealed class DocumentViewNoteRenderTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public async Task NoteInlinePictures_AppearOnTheirContinuationPageInPdf(bool endnote)
+    {
+        var ran = await OnUiThread(() =>
+        {
+            using var bitmap = new SKBitmap(2, 2);
+            bitmap.Erase(SKColors.Red);
+            using var image = SKImage.FromBitmap(bitmap);
+            using var png = image.Encode(SKEncodedImageFormat.Png, 100);
+            var doc = endnote ? DocWithEndnote(1, "") : DocWithFootnote(1, "");
+            var content = endnote ? doc.Endnotes[1].Content : doc.Footnotes[1].Content;
+            content.Clear();
+            for (var index = 0; index < 130; index++)
+                content.Add(new Paragraph($"Line {index}")
+                {
+                    Formatting = new ParagraphFormatting
+                    {
+                        SpaceBeforePt = 24, SpaceBeforeIsSet = true,
+                        LineRule = LineSpacingRule.Exact, LineHeightPt = 24, LineSpacingIsSet = true
+                    }
+                });
+            var picture = Run.FromImage(new InlineImage(png.ToArray(), 36, 18));
+            picture.HyperlinkUrl = "https://picture.example";
+            var last = new Paragraph();
+            last.Runs.Add(picture);
+            content.Add(last);
+
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 12000));
+            var pages = view.BuildPdfContent().Pages;
+            var imagePage = Enumerable.Range(0, pages.Count)
+                .Single(index => pages[index].Ops.OfType<PdfImage>().Any());
+            imagePage.Should().BeGreaterThan(0);
+            var op = pages[imagePage].Ops.OfType<PdfImage>().Single();
+            op.Width.Should().BeApproximately(36, 0.1);
+            op.Height.Should().BeApproximately(18, 0.1);
+            pages[imagePage].LinkOverlays!.Should().Contain(link => link.Uri == "https://picture.example");
+        });
+        Assert.True(ran);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task NoteHyperlinks_AreFollowableAndExported(bool endnote)
     {
         var ran = await OnUiThread(() =>
