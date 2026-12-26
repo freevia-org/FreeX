@@ -78,6 +78,33 @@ public sealed class EquationEditorTests
         ran.Should().BeTrue();
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Replacement_respects_locked_equation_content(bool blockLock)
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var equation = EquationLinearFormat.Parse("x");
+            var run = Run.FromEquation(equation);
+            var paragraph = new Paragraph();
+            paragraph.Runs.Add(run);
+            if (blockLock)
+                paragraph.BlockContentControl = new BlockContentControl(BlockContentControlKind.RichText,
+                    LockMode: ContentControlLockMode.ContentLocked);
+            else
+                run.Control = new ContentControl(ContentControlKind.RichText, LockMode: ContentControlLockMode.ContentLocked);
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            doc.Blocks.Add(paragraph);
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.ReplaceEquation(equation, EquationLinearFormat.Parse("y"));
+            EquationLocator.Find(doc, equation).Should().NotBeNull();
+        });
+        ran.Should().BeTrue();
+    }
+
     [Fact]
     public async Task Accept_uses_current_text_before_text_changed_is_dispatched()
     {
