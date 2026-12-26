@@ -56,6 +56,27 @@ public sealed class DocumentViewTextInputMethodTests
         }, CancellationToken.None);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Cross_paragraph_selection_anchors_ime_at_document_start(bool reverse)
+    {
+        await Session.Dispatch(() =>
+        {
+            var view = NewView("first paragraph");
+            view.Document.Blocks.Add(new Paragraph("second paragraph"));
+            view.Measure(new global::Avalonia.Size(816, 2000));
+            view.SetBodySelectionForTest(0, 2, 0, 2);
+            var client = RequestClient(view);
+            var expected = client.CursorRectangle;
+            expected.Height.Should().BeGreaterThan(0);
+
+            if (reverse) view.SetBodySelectionForTest(1, 3, 0, 2);
+            else view.SetBodySelectionForTest(0, 2, 1, 3);
+            client.CursorRectangle.Should().Be(expected);
+        }, CancellationToken.None);
+    }
+
     [Fact]
     public async Task Header_composition_replaces_only_the_header_selection()
     {

@@ -317,6 +317,14 @@ public sealed partial class DocumentView
         if (TryGetImeContext(out _, out var selection) && selection.Start != selection.End)
         {
             var offset = Math.Min(selection.Start, selection.End);
+            var bodyBlock = _caret.Block;
+            if (!IsEditingLocked && _cellCaret is null && _selectionAnchor is { } anchor
+                && anchor.Block != _caret.Block)
+            {
+                var start = anchor.Block < _caret.Block ? anchor : _caret;
+                bodyBlock = start.Block;
+                offset = start.Offset;
+            }
             if (IsEditingLocked && TryGetLegacyField(out var legacy, out _, out _))
                 offset += legacy.Start;
             else if (IsEditingLocked && TryResolveContentControlTextCaret(out var field))
@@ -326,7 +334,7 @@ public sealed partial class DocumentView
                 var match = _cellCaret is { } cell
                     ? pc.Block == cell.TableBlock && pc.CellRow == cell.Row && pc.CellCol == cell.Col
                         && pc.CellParaIdx == cell.ParaIdx && pc.CellParaOffset == offset
-                    : pc.Block == _caret.Block && !pc.IsCell && pc.Offset == offset;
+                    : pc.Block == bodyBlock && !pc.IsCell && pc.Offset == offset;
                 if (match)
                 {
                     rect = new Rect(pc.CaretX, pc.Y, 1.5, pc.LineHeight);
