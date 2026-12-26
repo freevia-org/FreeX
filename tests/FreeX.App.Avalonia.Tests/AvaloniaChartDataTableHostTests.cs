@@ -18,6 +18,31 @@ public sealed class AvaloniaChartDataTableHostTests
     private static readonly HeadlessUnitTestSession Session =
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(RibbonHeadlessApp).Assembly);
 
+    [Fact]
+    public Task RadarTable_PreservesLabelsAroundSpokes() =>
+        Session.Dispatch(() =>
+        {
+            var chart = new ChartModel
+            {
+                Type = ChartType.Radar, ShowLegend = false, ShowXAxisLabels = true,
+                DataTable = new ChartDataTableModel(),
+                DataRange = new GridRange(new CellAddress(default, 1, 1), new CellAddress(default, 1, 1)),
+                EmbeddedSeriesData = [new ChartEmbeddedSeriesData(0, "Sales", ["North", "East", "South"], [4, 5, 6])]
+            };
+            var request = global::FreeX.App.Presentation.Charts.ChartLayoutRequestBuilder.TryBuild(
+                chart, new global::FreeX.App.Presentation.Charts.PlotRect(20, 20, 360, 240),
+                (uint row, uint col, out double value, out string text) => { value = 0; text = ""; return false; },
+                new global::FreeX.App.Avalonia.Charts.AvaloniaTextMeasurer())!;
+            var visual = global::FreeX.App.Avalonia.Charts.AvaloniaChartVisualFactory.Render(
+                chart, request, WorkbookTheme.Office, 400, 280);
+            var labels = visual.Canvas.Children.OfType<TextBlock>().Select(label => label.Text).ToArray();
+            // Each category appears once around the radar and once in the table header.
+            foreach (var category in new[] { "North", "East", "South" })
+                labels.Count(label => label == category).Should().Be(2);
+            chart.ShowXAxisLabels.Should().BeTrue();
+            return true;
+        }, CancellationToken.None);
+
     [Theory]
     [InlineData(ChartType.Column)]
     [InlineData(ChartType.Bar)]
