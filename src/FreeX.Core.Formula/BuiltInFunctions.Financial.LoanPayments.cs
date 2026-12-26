@@ -15,7 +15,15 @@ public static partial class BuiltInFunctions
 
     private static double CalcIpmt(double rate, double per, double nper, double pv, double fv, int type)
     {
-        if (Math.Abs(rate) < 1e-14) return 0.0;
+        if (rate == 0) return 0.0;
+        // Excel retains the interest component even when 1 + rate rounds to 1.
+        // In this limit the balance is the zero-rate balance to working precision.
+        if (Math.Abs(rate) < 1e-14 && Math.Abs(rate * nper) < 1e-14)
+        {
+            if (type == 1 && per <= 1) return 0.0;
+            double zeroRatePayment = -(pv + fv) / nper;
+            return -(pv + zeroRatePayment * (per - 1)) * rate;
+        }
         // Excel: for type=1 (annuity-due), payments occur at the START of each period.
         // The period-1 payment happens before any interest has had a chance to accrue, so
         // its interest component is always 0. For per >= 2, the interest owed is charged on
