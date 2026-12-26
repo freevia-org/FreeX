@@ -114,6 +114,9 @@ public sealed class ChartPointSeriesOptionsDialogSessionTests
             TrendlineOrderText = "3",
             TrendlineForwardText = "1,5",
             TrendlineInterceptText = "-2,5",
+            TrendlineColorText = "#C00000",
+            TrendlineWidthText = "2,5",
+            TrendlineDashIndex = session.DashOptions.ToList().FindIndex(option => option.Value == OutlineDash.Dot),
             LabelFontSizeText = "9,5",
         });
 
@@ -129,6 +132,9 @@ public sealed class ChartPointSeriesOptionsDialogSessionTests
         series.Trendline!.PolynomialOrder.Should().Be(3);
         series.Trendline.Forward.Should().Be(1.5);
         series.Trendline.Intercept.Should().Be(-2.5);
+        series.Trendline.LineStyle!.Color!.Resolved.Should().Be(SrgbColor.FromRgb(0xC00000));
+        series.Trendline.LineStyle.WidthPt.Should().Be(2.5);
+        series.Trendline.LineStyle.Dash.Should().Be(OutlineDash.Dot);
         editor.CanUndo.Should().BeTrue();
 
         editor.Undo();

@@ -43,6 +43,12 @@ public sealed class ChartErrorBarsTests
             Name = "Revenue",
             Trendline = new ChartTrendline
             {
+                LineStyle = new ChartLineStyle
+                {
+                    Color = new ThemeAwareColor(SrgbColor.FromRgb(0xC00000)),
+                    WidthPt = 2.5,
+                    Dash = OutlineDash.Dot,
+                },
                 Type = ChartTrendlineType.MovingAverage,
                 Intercept = 1.25,
                 MovingAveragePeriod = 3,
@@ -76,6 +82,9 @@ public sealed class ChartErrorBarsTests
 
         roundTripped.Should().NotBeNull();
         roundTripped!.Type.Should().Be(ChartTrendlineType.MovingAverage);
+        roundTripped.LineStyle!.Color!.Resolved.Should().Be(SrgbColor.FromRgb(0xC00000));
+        roundTripped.LineStyle.WidthPt.Should().Be(2.5);
+        roundTripped.LineStyle.Dash.Should().Be(OutlineDash.Dot);
         roundTripped.Intercept.Should().Be(1.25);
         roundTripped.MovingAveragePeriod.Should().Be(3);
         roundTripped.Forward.Should().Be(1.5);
