@@ -22,16 +22,17 @@ public static class ChartDateAxisPlanner
         return TryPlan(chart, chart.CategoryAxis);
     }
 
-    public static ChartDateAxisPlan? TryPlan(ChartShape chart, ChartAxis axis)
+    public static ChartDateAxisPlan? TryPlan(ChartShape chart, ChartAxis axis, IReadOnlyList<string>? categories = null)
     {
-        if (!axis.IsDateAxis || chart.Categories.Count == 0 ||
+        categories ??= chart.Categories;
+        if (!axis.IsDateAxis || categories.Count == 0 ||
             chart.ChartType is not (ChartType.Line or ChartType.LineMarkers or ChartType.Area or ChartType.AreaStacked or ChartType.ColumnClustered
                 or ChartType.ColumnStacked or ChartType.ColumnStacked100))
             return null;
 
-        var dates = new DateTime[chart.Categories.Count];
+        var dates = new DateTime[categories.Count];
         for (int i = 0; i < dates.Length; i++)
-            if (!TryCategoryDate(chart.Categories[i], chart.ChartDate1904 == true, out dates[i]))
+            if (!TryCategoryDate(categories[i], chart.ChartDate1904 == true, out dates[i]))
                 return null;
 
         var unit = axis.BaseTimeUnit ?? ChartDateAxisTimeUnit.Days;
