@@ -9,6 +9,17 @@ namespace FreeX.App.Host.Tests;
 
 public sealed class FindReplaceDialogXamlTests
 {
+
+    [Fact]
+    public void ResultsNavigation_RestoresDialogKeyboardFocus()
+    {
+        var source = ReadFindReplaceDialogSource();
+        var method = SourceMethodExtractor.ExtractMethodSource(source, "private void FindResultsGrid_SelectionChanged(");
+        method.Should().Contain("var focused = Keyboard.FocusedElement;");
+        method.Should().Contain("_navigateTo(row.Address);");
+        method.Should().Contain("Keyboard.Focus(focused);");
+    }
+
     [Fact]
     public void Dialog_ExposesAccessKeyedFieldsOptionsAndButtons()
     {

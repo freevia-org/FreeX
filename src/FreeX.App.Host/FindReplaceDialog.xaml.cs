@@ -164,8 +164,16 @@ public sealed partial class FindReplaceDialog : Window
 
     private void FindResultsGrid_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (FindResultsGrid.SelectedItem is FindResultRow row)
-            _navigateTo(row.Address);
+        if (FindResultsGrid.SelectedItem is not FindResultRow row)
+            return;
+
+        // Navigating the worksheet can move focus to the owner. Keep keyboard navigation
+        // in the results grid so Up/Down can traverse successive matches.
+        var focused = Keyboard.FocusedElement;
+        _navigateTo(row.Address);
+        if (!IsActive) Activate();
+        if (focused is not null && !ReferenceEquals(Keyboard.FocusedElement, focused))
+            Keyboard.Focus(focused);
     }
 
     private void OptionsExpander_Expanded(object sender, RoutedEventArgs e)
