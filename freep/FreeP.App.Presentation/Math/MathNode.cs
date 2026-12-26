@@ -700,6 +700,9 @@ public abstract class MathNode
         /// </summary>
         public bool AlignRowsLeft { get; }
 
+        /// <summary>Justification of unmarked rows synthesized from a math paragraph.</summary>
+        public MathParagraphJustification? RowJustification { get; }
+
         public EqArray(
             IReadOnlyList<MathNode> rows,
             IReadOnlyList<int?>? alignmentPointIndices = null,
@@ -711,13 +714,15 @@ public abstract class MathNode
             IReadOnlyList<IReadOnlyList<Marker>>? markerColumns = null,
             bool maxDistribution = false,
             bool objectDistribution = false,
-            IReadOnlyList<int?>? manualBreakOperatorIndices = null)
+            IReadOnlyList<int?>? manualBreakOperatorIndices = null,
+            MathParagraphJustification? rowJustification = null)
         {
             Rows = rows;
             BaseJustification = baseJustification;
             RowSpacingRule = rowSpacingRule;
             RowSpacing = rowSpacing;
             AlignRowsLeft = alignRowsLeft;
+            RowJustification = rowJustification;
             MarkerColumns = markerColumns
                 ?? (alignmentPointColumns
                     ?? (alignmentPointIndices ?? System.Array.Empty<int?>())

@@ -135,6 +135,10 @@ public static class SmartArtLayoutEngine
             return LayoutPictureLineup(nodes, frameXEmu, frameYEmu, frameCxEmu, frameCyEmu, stylePlan);
 
         if (data.Family == SmartArtFamily.List &&
+            data.LayoutUniqueId.Replace('\\', '/').Trim().Split('/').Last().Equals("themePictureGrid", StringComparison.OrdinalIgnoreCase))
+            return LayoutThemePictureGrid(data, frameXEmu, frameYEmu, frameCxEmu, frameCyEmu, stylePlan);
+
+        if (data.Family == SmartArtFamily.List &&
             data.LayoutUniqueId.Replace('\\', '/').Trim().Split('/').Last().Equals("alternatingPictureCircles", StringComparison.OrdinalIgnoreCase))
             return LayoutAlternatingPictureCircles(data, frameXEmu, frameYEmu, frameCxEmu, frameCyEmu, stylePlan);
 
@@ -2604,6 +2608,55 @@ public static class SmartArtLayoutEngine
             curY += rowH + gapY;
         }
 
+        return shapes;
+    }
+
+    private static IReadOnlyList<SlideShape>? LayoutThemePictureGrid(
+        SmartArtData data, long x, long y, long w, long h, SmartArtStylePlan styles)
+    {
+        if (w <= 0 || h <= 0 || data.Nodes.Count is < 1 or > 5 || data.Nodes.Any(n =>
+            n.IsAssistant || n.Children.Count != 0 || string.IsNullOrWhiteSpace(n.Text)))
+            return null;
+
+        long padX = Math.Max((long)(w * OuterPaddingFrac), 1);
+        long padY = Math.Max((long)(h * OuterPaddingFrac), 1);
+        long gapX = Math.Max((long)(w * GapFrac), 1);
+        long gapY = Math.Max((long)(h * GapFrac), 1);
+        long innerW = w - 2 * padX;
+        long innerH = h - 2 * padY;
+        int satellites = data.Nodes.Count - 1;
+        long featureH = satellites == 0 ? innerH : (innerH - gapY) * 55 / 100;
+        long featureW = Math.Min(innerW, featureH * 2);
+        long smallW = satellites == 0 ? innerW : (innerW - (satellites - 1) * gapX) / satellites;
+        long smallH = innerH - featureH - gapY;
+        if (featureW < 12 || featureH < 12 || (satellites > 0 && (smallW < 12 || smallH < 12)))
+            return null;
+
+        var shapes = new List<SlideShape>();
+        uint id = 2400;
+        for (int i = 0; i < data.Nodes.Count; i++)
+        {
+            var node = data.Nodes[i];
+            var style = styles.GetNodeStyle(i, node.Level, SmartArtFamily.List);
+            long cardX = i == 0 ? x + (w - featureW) / 2 : x + padX + (i - 1) * (smallW + gapX);
+            long cardY = i == 0 ? y + padY : y + padY + featureH + gapY;
+            long cardW = i == 0 ? featureW : smallW;
+            long cardH = i == 0 ? featureH : smallH;
+            long inset = Math.Max(Math.Min(cardW, cardH) / 24, 1);
+            long captionH = Math.Max(cardH / 5, 1);
+            long photoW = cardW - 2 * inset;
+            long photoH = cardH - 2 * inset - captionH;
+            shapes.Add(new SlideShape { Id = id++, Name = "SmartArt_ThemeGridCard", Kind = SlideShapeKind.AutoShape,
+                AutoShapeKind = DrawingShapeKind.Rectangle, OffsetXEmu = cardX, OffsetYEmu = cardY,
+                ExtentCxEmu = cardW, ExtentCyEmu = cardH, Fill = new ShapeFill.Solid(style.Fill),
+                Outline = new ShapeOutline.Visible(style.Outline, style.OutlineWidthPt) });
+            shapes.Add(node.Picture is { Bytes.Length: > 0 }
+                ? new SlideShape { Id = id++, Name = "SmartArt_ThemeGridPicture", Kind = SlideShapeKind.Picture,
+                    Picture = node.Picture, OffsetXEmu = cardX + inset, OffsetYEmu = cardY + inset,
+                    ExtentCxEmu = photoW, ExtentCyEmu = photoH }
+                : MakePicturePlaceholder(id++, cardX + inset, cardY + inset, photoW, photoH, style));
+            shapes.Add(MakeCaption(id++, node.Text, style, cardX + inset, cardY + inset + photoH, photoW, captionH));
+        }
         return shapes;
     }
 

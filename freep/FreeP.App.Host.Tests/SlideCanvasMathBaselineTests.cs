@@ -369,6 +369,25 @@ public sealed class SlideCanvasMathBaselineTests
     }
 
     [StaFact]
+    public void RenderParaWithMath_RightJustifiedEquations_UseSharedRowPositions()
+    {
+        var node = ParseOmmlParagraph(
+            "<m:oMathParaPr><m:jc m:val=\"right\"/></m:oMathParaPr>" +
+            "<m:oMath><m:r><m:t>longer</m:t></m:r></m:oMath><m:oMath><m:r><m:t>x</m:t></m:r></m:oMath>");
+        var box = MathLayoutEngine.Layout(node, "Cambria Math", 18, paragraphWidthDip: 240);
+        var glyphs = MathBoxRenderPlanner.Plan(box, 0, 0, SrgbColor.Black, "Cambria Math")
+            .OfType<MathDrawOp.DrawGlyph>().ToArray();
+        glyphs.Single(g => g.Text == "x").X.Should().BeGreaterThan(glyphs.Single(g => g.Text == "longer").X);
+        var para = new ResolvedParagraph
+        {
+            Runs = new[] { new ResolvedRun { FontFamily = "Cambria Math", FontSizePt = 18, Color = SrgbColor.Black, MathLayout = box } }
+        };
+        var visual = new DrawingVisual();
+        using var dc = visual.RenderOpen();
+        SlideCanvas.RenderParaWithMath(dc, para, startX: 10, startY: 20);
+    }
+
+    [StaFact]
     public void RenderParaWithMath_CenterAndCenterGroup_UseDistinctSharedPositions()
     {
         double ShortX(string jc)

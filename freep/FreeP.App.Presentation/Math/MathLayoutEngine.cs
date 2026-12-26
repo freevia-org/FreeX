@@ -1872,9 +1872,7 @@ public static class MathLayoutEngine
             var alignmentOffset = alignmentOffsets[i];
             rowBox.X = alignmentOffset.HasValue
                 ? sharedAlignmentX - alignmentOffset.Value
-                : eqArray.AlignRowsLeft
-                    ? alignmentOriginX
-                    : (totalW - rowBox.Metrics.Width) / 2.0;
+                : ResolveUnmarkedEquationRowX(eqArray, totalW, rowBox.Metrics.Width, alignmentOriginX);
             rowBox.Y = y;
             container.Children.Add(rowBox);
             y += rowBox.Metrics.Height + rowGap;
@@ -2095,9 +2093,8 @@ public static class MathLayoutEngine
             }
 
             var hasMarkers = eqArray.GetMarkers(rowIndex).Count > 0;
-            rowBox.X = hasMarkers || eqArray.AlignRowsLeft
-                ? 0
-                : (result.Metrics.Width - rowBox.Metrics.Width) / 2.0;
+            rowBox.X = hasMarkers ? 0 :
+                ResolveUnmarkedEquationRowX(eqArray, result.Metrics.Width, rowBox.Metrics.Width, 0);
             rowBox.Y = rowIndex == 0
                 ? 0
                 : result.Children[rowIndex - 1].Y +
@@ -2294,9 +2291,7 @@ public static class MathLayoutEngine
             }
             else
             {
-                rowBox.X = eqArray.AlignRowsLeft
-                    ? alignmentOriginX
-                    : (totalW - rowBox.Metrics.Width) / 2.0;
+                rowBox.X = ResolveUnmarkedEquationRowX(eqArray, totalW, rowBox.Metrics.Width, alignmentOriginX);
                 rowBox.Y = y;
             }
 
@@ -2325,6 +2320,14 @@ public static class MathLayoutEngine
 
         return x;
     }
+
+    private static double ResolveUnmarkedEquationRowX(
+        MathNode.EqArray array, double width, double rowWidth, double alignmentOriginX) =>
+        array.RowJustification == MathNode.MathParagraphJustification.Right
+            ? Math.Max(0, width - rowWidth)
+            : array.AlignRowsLeft
+                ? alignmentOriginX
+                : Math.Max(0, (width - rowWidth) / 2);
 
     private static double? GetEqArrayAlignmentOffset(MathNode row, MathBox rowBox, int? alignmentPointIndex)
     {

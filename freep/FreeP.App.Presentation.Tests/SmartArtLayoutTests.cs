@@ -1030,6 +1030,37 @@ public sealed class SmartArtLayoutTests
     }
 
     [Theory]
+    [InlineData(1)]
+    [InlineData(3)]
+    [InlineData(5)]
+    [InlineData(6)]
+    public void ThemePictureGrid_UsesFeaturedCardAndSupportingPicturesOrFallsBack(int count)
+    {
+        var data = MakeData(SmartArtFamily.List, Enumerable.Range(0, count).Select(i => $"Item {i}").ToArray());
+        data.LayoutUniqueId = "urn:microsoft.com/office/officeart/2011/layout/ThemePictureGrid";
+        data.Nodes[0].Picture = new ImagePart { Bytes = Minimal1x1Png(), ContentType = "image/png" };
+        var shapes = SmartArtLayoutEngine.Layout(data, FrameX, FrameY, FrameCx, FrameCy, DefaultTheme());
+        if (count > 5)
+        {
+            shapes.Should().BeNull();
+            return;
+        }
+        shapes.Should().NotBeNull();
+        shapes!.Should().HaveCount(count * 3);
+        shapes.Count(s => s.Kind == SlideShapeKind.Picture).Should().Be(1);
+        var cards = shapes.Where(s => s.Name == "SmartArt_ThemeGridCard").ToList();
+        cards.Should().HaveCount(count);
+        if (count > 1)
+        {
+            cards[0].ExtentCyEmu.Should().BeGreaterThan(cards[1].ExtentCyEmu);
+            cards.Skip(1).Select(c => c.OffsetYEmu).Distinct().Should().ContainSingle();
+            cards.Skip(1).Select(c => c.OffsetXEmu).Should().BeInAscendingOrder();
+        }
+        shapes.Select(s => s.PlainText).Where(t => t.StartsWith("Item ")).Should()
+            .Equal(Enumerable.Range(0, count).Select(i => $"Item {i}"));
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void AlternatingPictureCircles_UsesEditableAlternatingPhotosOrFallsBack(bool nested)
