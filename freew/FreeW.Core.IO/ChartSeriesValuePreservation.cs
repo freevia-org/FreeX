@@ -28,9 +28,16 @@ internal static class ChartSeriesValuePreservation
                 continue;
             var chart = group.Single();
             var chartPart = parts.FirstOrDefault(part => part.PartName == group.Key);
+            if (chartPart is not null && chart.Source!.DataIndependentFingerprint != ChartSourceFingerprint.ComputeWithoutData(chart)
+                && chart.Source.DataAndTitleIndependentFingerprint == ChartSourceFingerprint.ComputeWithoutDataAndTitle(chart)
+                && TryUpdateTitle(chart, chartPart, out var titledLiteral)
+                && TryUpdateLiteralValues(chart, titledLiteral, out var titledLiteralData, updateLabels: true))
+            {
+                replacements[chartPart.PartName] = titledLiteralData;
+                continue;
+            }
             if (chartPart is not null && chart.Source!.Fingerprint != ChartSourceFingerprint.Compute(chart)
                 && chart.Source.DataIndependentFingerprint == ChartSourceFingerprint.ComputeWithoutData(chart)
-                && chart.Kind is not (ChartKind.Scatter or ChartKind.Bubble)
                 && TryUpdateLiteralValues(chart, chartPart, out var literalData, updateLabels: true))
             {
                 replacements[chartPart.PartName] = literalData;
@@ -96,24 +103,31 @@ internal static class ChartSeriesValuePreservation
 
             for (var i = 0; i < series.Count; i++)
             {
-                if (updateLabels && (!UpdateLiteralLabels(series[i].Element(C + "cat"), chart.Categories)
-                    || !UpdateLiteralSeriesName(series[i].Element(C + "tx"), chart.Series[i].Name)))
-                    return false;
-                var source = series[i].Element(C + (chart.Kind is ChartKind.Scatter or ChartKind.Bubble ? "yVal" : "val"));
-                var literal = source?.Element(C + "numLit");
-                var points = literal?.Elements(C + "pt").ToArray() ?? [];
-                var values = chart.Series[i].Values;
-                if (literal is null || points.Length != values.Count)
-                    return false;
-                var seen = new HashSet<int>();
-                foreach (var point in points)
+                if (updateLabels)
                 {
-                    if (!int.TryParse((string?)point.Attribute("idx"), NumberStyles.None, CultureInfo.InvariantCulture, out var index)
-                        || index < 0 || index >= values.Count || !seen.Add(index) || !double.IsFinite(values[index])
-                        || point.Element(C + "v") is not { } value)
+                    if (!UpdateLiteralSeriesName(series[i].Element(C + "tx"), chart.Series[i].Name))
                         return false;
-                    value.Value = values[index].ToString("R", CultureInfo.InvariantCulture);
+                    if (chart.Kind is ChartKind.Scatter or ChartKind.Bubble)
+                    {
+                        var x = new List<double>();
+                        foreach (var category in chart.Categories)
+                        {
+                            if (!double.TryParse(category, NumberStyles.Float, CultureInfo.InvariantCulture, out var number)
+                                || !double.IsFinite(number))
+                                return false;
+                            x.Add(number);
+                        }
+                        if (!UpdateLiteralNumbers(series[i].Element(C + "xVal"), x, allowUnchangedReference: true)
+                            || chart.Kind == ChartKind.Bubble && !UpdateLiteralNumbers(series[i].Element(C + "bubbleSize"),
+                                chart.Series[i].BubbleSizes, allowUnchangedReference: true))
+                            return false;
+                    }
+                    else if (!UpdateLiteralLabels(series[i].Element(C + "cat"), chart.Categories))
+                        return false;
                 }
+                var source = series[i].Element(C + (chart.Kind is ChartKind.Scatter or ChartKind.Bubble ? "yVal" : "val"));
+                if (!UpdateLiteralNumbers(source, chart.Series[i].Values, allowUnchangedReference: false))
+                    return false;
             }
             updated = part with { Bytes = Save(xml) };
             return true;
@@ -122,6 +136,29 @@ internal static class ChartSeriesValuePreservation
         {
             return false;
         }
+    }
+
+    private static bool UpdateLiteralNumbers(XElement? source, IReadOnlyList<double> values, bool allowUnchangedReference)
+    {
+        var literal = source?.Element(C + "numLit");
+        var cache = literal ?? (allowUnchangedReference ? source?.Element(C + "numRef")?.Element(C + "numCache") : null);
+        var points = cache?.Elements(C + "pt").ToArray() ?? [];
+        if (cache is null || points.Length != values.Count)
+            return false;
+        var seen = new HashSet<int>();
+        foreach (var point in points)
+        {
+            if (!int.TryParse((string?)point.Attribute("idx"), NumberStyles.None, CultureInfo.InvariantCulture, out var index)
+                || index < 0 || index >= values.Count || !seen.Add(index) || !double.IsFinite(values[index])
+                || point.Element(C + "v") is not { } value)
+                return false;
+            if (double.TryParse(value.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var old) && old == values[index])
+                continue;
+            if (literal is null)
+                return false;
+            value.Value = values[index].ToString("R", CultureInfo.InvariantCulture);
+        }
+        return true;
     }
 
     private static bool UpdateLiteralLabels(XElement? source, IReadOnlyList<string> labels)

@@ -100,6 +100,51 @@ public class ChartRoundTripTests
         return doc;
     }
 
+    [Theory]
+    [InlineData(ChartKind.Scatter)]
+    [InlineData(ChartKind.Bubble)]
+    public void ImportedChart_LiteralNumericCoordinatesAndSizesPreserveChartDetails(ChartKind kind)
+    {
+        var doc = new TextDocument();
+        var chart = Chart.Create(kind, ["1", "2", "3"], [10, 20, 30], "Series", "Original");
+        if (kind == ChartKind.Bubble)
+            chart.Series[0].BubbleSizes.AddRange([4, 5, 6]);
+        var paragraph = new Paragraph();
+        paragraph.Runs.Add(Run.FromChart(chart));
+        doc.Blocks.Add(paragraph);
+        const string path = "word/charts/chart1.xml";
+        var original = WriteBytes(doc);
+        var xml = EntryXml(original, path);
+        xml.Descendants(C + "externalData").Remove();
+        xml.Root!.AddFirst(new XComment("numeric source detail"));
+        xml.Descendants(C + "ser").Single().Element(C + "tx")!.ReplaceNodes(new XElement(C + "v", "Series"));
+        foreach (var source in xml.Descendants().Where(e => e.Name == C + "xVal" || e.Name == C + "yVal"
+            || e.Name == C + "bubbleSize").ToArray())
+        {
+            var literal = new XElement(source.Descendants(C + "numCache").Single()) { Name = C + "numLit" };
+            source.ReplaceNodes(literal);
+        }
+        using var input = new MemoryStream(ReplaceEntryXml(original, path, xml));
+        var imported = DocxReader.Read(input);
+        var edited = imported.Paragraphs.Single().Runs.Single(r => r.Chart is not null).Chart!;
+        edited.Categories[1] = "2.5";
+        edited.Series[0].Values[0] = 11;
+        edited.Series[0].Name = "Updated";
+        edited.Title = "New title";
+        if (kind == ChartKind.Bubble)
+            edited.Series[0].BubbleSizes[2] = 9;
+        var saved = WriteBytes(imported);
+        EntryXml(saved, path).DescendantNodes().OfType<XComment>().Should().ContainSingle(c => c.Value == "numeric source detail");
+        using var reopened = new MemoryStream(saved);
+        var result = DocxReader.Read(reopened).Paragraphs.Single().Runs.Single(r => r.Chart is not null).Chart!;
+        result.Categories.Should().Equal("1", "2.5", "3");
+        result.Series[0].Values.Should().Equal(11, 20, 30);
+        result.Series[0].Name.Should().Be("Updated");
+        result.Title.Should().Be("New title");
+        if (kind == ChartKind.Bubble)
+            result.Series[0].BubbleSizes.Should().Equal(4, 5, 9);
+    }
+
     [Fact]
     public void ImportedChart_LiteralValueEditsPreserveUnmodeledSeriesFormatting()
     {
@@ -131,8 +176,10 @@ public class ChartRoundTripTests
             .Chart!.Series.Single().Values.Should().Equal(10, 99, 17);
     }
 
-    [Fact]
-    public void ImportedChart_LiteralLabelsAndNamesPreserveChartDetails()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ImportedChart_LiteralLabelsAndNamesPreserveChartDetails(bool editTitles)
     {
         const string path = "word/charts/chart1.xml";
         var original = WriteBytes(SingleColumnChartDocument());
@@ -151,6 +198,13 @@ public class ChartRoundTripTests
         chart.Categories[1] = "Spring";
         chart.Series[0].Name = "Net revenue";
         chart.Series[0].Values[0] = 42;
+        if (editTitles)
+        {
+            chart.Title = "Updated title";
+            chart.CategoryAxisTitle = "Quarter";
+            chart.ValueAxisTitle = "Revenue";
+            chart.ShowLegend = true;
+        }
 
         var saved = WriteBytes(document);
         var written = EntryXml(saved, path);
@@ -162,6 +216,13 @@ public class ChartRoundTripTests
         result.Categories.Should().Equal("Q1", "Spring", "Q3");
         result.Series.Single().Name.Should().Be("Net revenue");
         result.Series.Single().Values.Should().Equal(42, 25.5, 17);
+        if (editTitles)
+        {
+            result.Title.Should().Be("Updated title");
+            result.CategoryAxisTitle.Should().Be("Quarter");
+            result.ValueAxisTitle.Should().Be("Revenue");
+            result.ShowLegend.Should().BeTrue();
+        }
     }
 
     [Fact]

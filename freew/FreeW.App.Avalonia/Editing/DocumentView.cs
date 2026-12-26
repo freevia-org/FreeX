@@ -32856,8 +32856,7 @@ public sealed partial class DocumentView : Control
     /// </summary>
     private bool TryArmBodyTextDrag(Point point, DocPosition pos, IPointer? pointer = null)
     {
-        // A cell drag-move is a separate, unimplemented gesture — leaving _cellCaret null here (i.e.
-        // declining to arm) keeps the existing cross-cell selection path untouched.
+        // Cell text has its own drag state; leave cross-cell selection gestures untouched.
         if (_cellCaret is not null)
             return false;
         if (NormalizedSelection() is not { } existingSelection)
@@ -32951,7 +32950,7 @@ public sealed partial class DocumentView : Control
 
     private bool TryCommitBodyTextDragMove((DocPosition Start, DocPosition End) source, Point releasePoint, bool ctrlHeld)
     {
-        if (IsEditingLocked || TrackChangesEnabled)
+        if (IsEditingLocked)
             return false;
         // AV-DRAGMOVE-MULTIPARA (r160, shared-drag-drop-content F1): the source used to have to live
         // inside one paragraph — any selection crossing a paragraph boundary armed the drag (cursor and
@@ -32966,14 +32965,44 @@ public sealed partial class DocumentView : Control
             {
                 return false;
             }
+            if (TrackChangesEnabled && !ctrlHeld)
+            {
+                // A crossed paragraph mark must not have an existing revision to overwrite.
+                if (block < source.End.Block && blockParagraph.MarkRevision != RevisionKind.None)
+                    return false;
+                var lo = block == source.Start.Block ? source.Start.Offset : 0;
+                var hi = block == source.End.Block ? source.End.Offset : blockParagraph.PlainText.Length;
+                var offset = 0;
+                foreach (var run in blockParagraph.Runs)
+                {
+                    var end = offset + run.Text.Length;
+                    if (run.Revision == RevisionKind.Deleted && offset < hi && end > lo)
+                        return false;
+                    offset = end;
+                }
+            }
         }
         if (SelectionReachesLockedContentControl(source))
             return false;
-        if (!TryHitTest(releasePoint, out var drop) || _cellCaret is not null)
+        if (!TryHitTest(releasePoint, out var drop))
             return false;
-        if (drop.Block < 0 || drop.Block >= _doc.Blocks.Count || _doc.Blocks[drop.Block] is not Paragraph)
+        var cellDrop = _cellCaret;
+        var targetTable = cellDrop is { } hit && hit.TableBlock >= 0 && hit.TableBlock < _doc.Blocks.Count
+            ? _doc.Blocks[hit.TableBlock] as Table : null;
+        var targetCell = cellDrop is { } target ? CellAt(target.TableBlock, target.Row, target.Col) : null;
+        StoreCellCaret(null);
+        _cellAnchor = null;
+        if (cellDrop is { } cell)
+        {
+            if (targetTable is null || targetCell is null || targetCell.NestedTables.Count > 0
+                || ParagraphAt(targetCell, cell.ParaIdx) is not { } targetParagraph
+                || !IsEditable(targetParagraph) || !IsNestedTextParagraph(targetParagraph)
+                || targetParagraph.Runs.Any(r => r.Control is not null))
+                return false;
+        }
+        else if (drop.Block < 0 || drop.Block >= _doc.Blocks.Count || _doc.Blocks[drop.Block] is not Paragraph)
             return false;
-        if (Compare(drop, source.Start) >= 0 && Compare(drop, source.End) <= 0)
+        if (cellDrop is null && Compare(drop, source.Start) >= 0 && Compare(drop, source.End) <= 0)
             return false; // drop inside (or right at the edge of) the source range — a documented no-op.
 
         _selectionAnchor = source.Start;
@@ -32998,6 +33027,9 @@ public sealed partial class DocumentView : Control
                 : drop.Block > source.End.Block
                     ? new DocPosition(drop.Block - (source.End.Block - source.Start.Block), drop.Offset)
                     : drop; // drop.Block < source.Start.Block, or == source.Start.Block before the range.
+        var trackedDropLength = TrackChangesEnabled && !ctrlHeld && cellDrop is null
+            && drop.Block == source.End.Block && drop.Offset > source.End.Offset
+            && _doc.Blocks[drop.Block] is Paragraph dropParagraph ? dropParagraph.PlainText.Length : (int?)null;
         _bus.BeginUndoGroup();
         var completed = false;
         try
@@ -33006,17 +33038,43 @@ public sealed partial class DocumentView : Control
             {
                 DeleteSelection();
                 if (NormalizedSelection() is not null) return false;
+                // A tracked deletion removes this author's unaccepted insertions outright. Other
+                // deleted text stays in place, so only the end paragraph's shrink shifts the drop.
+                if (trackedDropLength is { } oldLength)
+                {
+                    if (drop.Block >= _doc.Blocks.Count || _doc.Blocks[drop.Block] is not Paragraph remaining)
+                        return false;
+                    var removed = oldLength - remaining.PlainText.Length;
+                    if (removed < 0 || removed > source.End.Offset)
+                        return false;
+                    drop = drop with { Offset = drop.Offset - removed };
+                }
             }
-            var insertion = ctrlHeld ? drop : adjustedDrop;
-            _selectionAnchor = insertion;
-            _caret = insertion;
+            if (cellDrop is { } destination)
+            {
+                var tableIndex = _doc.Blocks.IndexOf(targetTable!);
+                if (tableIndex < 0 || !ReferenceEquals(CellAt(tableIndex, destination.Row, destination.Col), targetCell))
+                    return false;
+                PlaceCaretInCell(tableIndex, destination.Row, destination.Col, destination.ParaIdx, destination.Offset);
+            }
+            else
+            {
+                var insertion = ctrlHeld || TrackChangesEnabled ? drop : adjustedDrop;
+                _selectionAnchor = insertion;
+                _caret = insertion;
+            }
             completed = PasteKeepSourceFormatting(payload);
             return completed;
         }
         finally
         {
             if (completed) _bus.CommitUndoGroup(ctrlHeld ? "Copy Text" : "Move Text");
-            else _bus.RollbackUndoGroup();
+            else
+            {
+                _bus.RollbackUndoGroup();
+                StoreCellCaret(null);
+                _cellAnchor = null;
+            }
         }
     }
 
