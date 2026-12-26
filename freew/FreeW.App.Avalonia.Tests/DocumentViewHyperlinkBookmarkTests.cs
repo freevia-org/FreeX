@@ -24,6 +24,38 @@ namespace FreeW.App.Avalonia.Tests;
 /// </summary>
 public sealed class DocumentViewHyperlinkBookmarkTests
 {
+    [Fact]
+    public async Task GoToBookmark_navigates_to_the_exact_boundary_in_a_nested_table()
+    {
+        var ran = await OnUiThread(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            doc.Blocks.Add(new Paragraph("Before"));
+            var outer = Table.Create(1, 1);
+            var inner = Table.Create(1, 1);
+            var paragraph = inner.Rows[0].Cells[0].Paragraphs[0];
+            paragraph.Runs.Clear();
+            paragraph.Runs.Add(new Run("Prefix"));
+            paragraph.Runs.Add(new Run("Target"));
+            paragraph.BookmarkNames.Add("nested");
+            paragraph.BookmarkBoundaries.Add(new BookmarkBoundary("pair", BookmarkBoundaryKind.Start, 1, "nested"));
+            outer.Rows[0].Cells[0].NestedTables.Add(inner);
+            doc.Blocks.Add(outer);
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(800, 2000));
+            view.MoveCaretToBlock(0, 0);
+
+            view.GoToBookmark("#nested").Should().BeTrue();
+            view.InsertText("X");
+            var editedOuter = (Table)view.Document.Blocks[1];
+            editedOuter.Rows[0].Cells[0].NestedTables[0].Rows[0].Cells[0].Paragraphs[0]
+                .PlainText.Should().Be("PrefixXTarget");
+        });
+        Assert.True(ran);
+    }
+
     private static readonly HeadlessUnitTestSession Session =
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(FreeWHeadlessApp).Assembly);
 
