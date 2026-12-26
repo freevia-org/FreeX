@@ -14608,7 +14608,7 @@ A new blank workbook was opened instead.</value>
     <value>Tile this window and another side by side to compare them.</value>
   </data>
   <data name="ScenarioManager_Scenarios" xml:space="preserve">
-    <value>_Scenarios:</value>
+    <value>S_cenarios:</value>
   </data>
   <data name="Consolidate_Consolidate" xml:space="preserve">
     <value>Consolidate</value>
@@ -15107,7 +15107,7 @@ A new blank workbook was opened instead.</value>
     <value>{0} is deferred until FreeX has a workbook theme model. It is tracked as a documented parity gap, not a silent partial implementation.</value>
   </data>
   <data name="NameDefinition_CommentLabel" xml:space="preserve">
-    <value>_Comment:</value>
+    <value>C_omment:</value>
   </data>
   <data name="MainWindow_TooltipTitle_ProtectWorkbook" xml:space="preserve">
     <value>Protect Workbook</value>

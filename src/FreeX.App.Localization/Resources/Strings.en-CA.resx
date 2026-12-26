@@ -12501,7 +12501,7 @@
     <value>Scenario Manager</value>
   </data>
   <data name="ScenarioManager_Scenarios" xml:space="preserve">
-    <value>_Scenarios:</value>
+    <value>S_cenarios:</value>
   </data>
   <data name="ScenarioManager_AddEditScenario" xml:space="preserve">
     <value>Add/Edit Scenario</value>
@@ -15136,7 +15136,7 @@ and {0} more.</value>
     <value>_Scope:</value>
   </data>
   <data name="NameDefinition_CommentLabel" xml:space="preserve">
-    <value>_Comment:</value>
+    <value>C_omment:</value>
   </data>
   <data name="NameDefinition_RefersToLabel" xml:space="preserve">
     <value>_Refers to:</value>

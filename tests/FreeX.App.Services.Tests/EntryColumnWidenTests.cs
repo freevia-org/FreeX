@@ -38,6 +38,22 @@ public sealed class EntryColumnWidenTests
     }
 
     [Fact]
+    public void GeneralNumber_RewidensAColumnWhoseGlyphsWouldJustFit_ToTheDigitWidthSize()
+    {
+        // Excel (desktop, checked by the comparison harness): "1,234,567.891" makes the column
+        // 10.71 wide; a later 123456789012 shows as 1.23457E+11 and widens it to 11.14.
+        var (session, sheet) = CreateSession();
+        using var culture = TestCultureScope.CurrentCulture("en-US");
+
+        session.CommitCellText("1,234,567.891").Success.Should().BeTrue();
+        sheet.ColumnWidths[1].Should().BeLessThan(11.14);
+
+        session.SelectCell(new CellAddress(sheet.Id, 2, 1));
+        session.CommitCellText("123456789012").Success.Should().BeTrue();
+        sheet.ColumnWidths[1].Should().Be(11.14);
+    }
+
+    [Fact]
     public void ExplicitWidthEvenWhenUnchanged_TakesOwnershipUntilUndone()
     {
         var (session, sheet) = CreateSession();
