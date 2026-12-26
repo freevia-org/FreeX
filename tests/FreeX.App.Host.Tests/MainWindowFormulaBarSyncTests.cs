@@ -109,6 +109,27 @@ public sealed partial class MainWindowFormulaBarSyncTests
     }
 
     [Fact]
+    public void InsertCurrentDateOrTime_UsesActiveCellWithinExtendedSelection()
+    {
+        StaTestRunner.Run(() =>
+        {
+            using var harness = MainWindowHarness.Create();
+            harness.SetCellText(1, 1, "keep");
+            harness.SetCellText(2, 2, "replace");
+            harness.SelectActiveCell(2, 2);
+            harness.SelectRange(1, 1, 2, 2);
+            var grid = (SheetGridView)harness.Window.FindName("SheetGrid");
+            grid.ActiveCell = new CellAddress(harness.CurrentSheetId, 2, 2);
+
+            SourceTextTestSupport.GetPrivateMethod(harness.Window, "InsertCurrentDateOrTime")
+                .Invoke(harness.Window, [true]);
+
+            harness.CellText(1, 1).Should().Be("keep");
+            harness.CellValue(2, 2).Should().BeOfType<DateTimeValue>();
+        });
+    }
+
+    [Fact]
     public void ClearSelection_RefreshesFormulaBarForClearedActiveCell()
     {
         StaTestRunner.Run(() =>
