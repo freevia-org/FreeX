@@ -9,6 +9,15 @@ namespace FreeX.App.Host.Tests;
 
 public sealed class FindReplaceDialogXamlTests
 {
+    [Fact]
+    public void ReplaceAll_RestoresDialogKeyboardFocus()
+    {
+        var method = SourceMethodExtractor.ExtractMethodSource(ReadFindReplaceDialogSource(), "private void ReplaceAll_Click(");
+        method.Should().Contain("var focused = Keyboard.FocusedElement;");
+        method.Should().Contain("_workflow.ReplaceAll(");
+        method.Should().Contain("Keyboard.Focus(focused);");
+    }
+
 
     [Fact]
     public void ReplaceNext_RestoresDialogKeyboardFocus()

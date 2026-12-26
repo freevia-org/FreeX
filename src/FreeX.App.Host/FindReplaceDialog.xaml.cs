@@ -295,6 +295,7 @@ public sealed partial class FindReplaceDialog : Window
         // See FindNext: a blank search is allowed when a Format criterion narrows the results.
         if (string.IsNullOrEmpty(search) && _findFormatDiff is null && ShowBlankSearchWarning()) return;
 
+        var focused = Keyboard.FocusedElement;
         var result = _workflow.ReplaceAll(
             search,
             ReplaceBox.Text,
@@ -302,6 +303,11 @@ public sealed partial class FindReplaceDialog : Window
             MatchCaseBox.IsChecked == true,
             MatchEntireBox.IsChecked == true,
             replacementFormat: _replaceFormatDiff);
+
+        // Replacement may navigate the worksheet. Keep the dialog active for the result message.
+        if (!IsActive) Activate();
+        if (focused is not null && !ReferenceEquals(Keyboard.FocusedElement, focused))
+            Keyboard.Focus(focused);
 
         if (!result.Success && ShowReplaceFailureWarning(result.ErrorMessage))
             return;
