@@ -2092,7 +2092,7 @@ public sealed class AvaloniaShellSourceTests
         source.Should().Contain("AutomationProperties.SetAutomationId(_formatPainterButton, \"HomeFormatPainterButton\");");
         source.Should().Contain("UiText.Get(\"MainWindow_TooltipDescription_CopyFormattingFromOnePlaceAndApplyItToAnother\")");
         catalogSource.Should().Contain("new(NativeMenuItemId.FormatPainter, \"Format Painter\", RequiresGestureInSmoke: false)");
-        source.Should().Contain("_formatPainterMenuItem.Click += (_, _) => CaptureFormatPainterSource(persistent: false);");
+        source.Should().Contain("_formatPainterMenuItem.Click += (_, _) => ToggleFormatPainter();");
         source.Should().Contain("NativeMenuItemId.FormatPainter => _formatPainterMenuItem,");
         source.Should().Contain("var homeMenu = CreateNativeMenu(NativeMenuTopLevelId.Home);");
         catalogSource.Should().Contain("Item(NativeMenuItemId.FormatPainter)");
@@ -2544,7 +2544,10 @@ public sealed class AvaloniaShellSourceTests
         source.Should().Contain("AutomationProperties.SetAutomationId(dropdown, \"WorksheetDataValidationDropdown\");");
         source.Should().Contain("AutomationProperties.SetName(dropdown, UiText.Get(\"DataValidation_List\"));");
         source.Should().Contain("dropdown.SelectionChanged += (sender, args) =>");
-        source.Should().Contain("DataValidationDropdown_SelectionChanged(sender, args);");
+        source.Should().Contain("!movingSelection && !accepted && dropdown.SelectedItem is string selected");
+        source.Should().Contain("!ReferenceEquals(_session, targetSession) || _session.ActiveCell != targetCell");
+        source.Should().Contain("_session.FormulaEditAddress is not null");
+        source.Should().Contain("CommitSelection(selected);");
         source.Should().Contain("dropdown.AddHandler(InputElement.KeyDownEvent");
         source.Should().Contain("dropdown.ContainerPrepared +=");
         source.Should().Contain("item.AddHandler(InputElement.PointerReleasedEvent");
@@ -2562,7 +2565,6 @@ public sealed class AvaloniaShellSourceTests
         source.Should().Contain("OpenTextEntryPickListDropdown();");
         source.Should().Contain("DataValidationDropdownPlanner.GetTextEntryPickListItems(");
         source.Should().Contain("_activeDataValidationDropdown.IsDropDownOpen = true;");
-        source.Should().Contain("private void DataValidationDropdown_SelectionChanged(object? sender, SelectionChangedEventArgs e)");
         source.Should().Contain("CommitDataValidationDropdownSelection(selected);");
         source.Should().Contain("_session.CommitCellText(selected, UseR1C1ReferenceStyle)");
         source.Should().Contain("_session.CancelFormulaEdit();");
@@ -4850,7 +4852,7 @@ public sealed class AvaloniaShellSourceTests
         source.Should().Contain("MapCellTextAlignment(");
         source.Should().Contain("style?.HorizontalAlignment ?? CellHAlign.General");
         source.Should().Contain("private static TextAlignment MapCellTextAlignment(CellHAlign horizontalAlignment, bool isNumericOrDate, bool isEffectivelyRightToLeft)");
-        source.Should().Contain("CellHAlign.Center or CellHAlign.Distributed => TextAlignment.Center,");
+        source.Should().Contain("CellHAlign.Center or CellHAlign.CenterAcrossSelection or CellHAlign.Distributed => TextAlignment.Center,");
         source.Should().Contain("CellHAlign.Justify => TextAlignment.Justify,");
         // K33 (RTL): General alignment now mirrors Left/Right based on the cell's effective reading
         // order (CellTextOrientationLayoutPlanner.ResolveIsEffectivelyRightToLeft) instead of always

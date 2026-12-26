@@ -37,9 +37,8 @@ public sealed class ColumnWidthRoundTripTests
     // A narrow column whose width sits in the near-default "carrier" band (<= 9.2) and that ALSO carries
     // real cell formatting (so ClosedXML stamps a non-default style index on its <col>) must still
     // round-trip its width. Previously the loader discarded any styled column at <= 9.2 as a styling-only
-    // carrier, silently dropping these widths on a full rebuild (e.g. ExcelExamples1 Calendar gutters at
-    // 1.71 / 5.71 and Inputs columns at 8.14 / 8.71). The save path now strips the ClosedXML-stamped
-    // style from a genuinely-modelled width in that band so the loader keeps it.
+    // carrier, silently dropping these widths on a full rebuild (e.g. Calendar gutters). Explicit
+    // customWidth now distinguishes authored widths without discarding the column's default style.
     [Theory]
     [InlineData(1.71)]
     [InlineData(5.71)]

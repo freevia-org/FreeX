@@ -3295,6 +3295,96 @@ public sealed class SlideCanvasAvaloniaTests
     /// The label Y must match the marker Y — both must use effMin/effRange from the secondary scale.
     /// </summary>
     [Fact]
+    public async Task ChartCombo_DateAxisChangesAvaloniaPixels()
+    {
+        int changedPixels = 0;
+        await Run(() =>
+        {
+            var chart = new ChartShape { ChartType = ChartType.ColumnClustered, Categories = { "2024-02-28", "2024-02-29", "2024-03-03" } };
+            var secondary = new ChartAxis { IsDateAxis = true, AxisPosition = "t" };
+            chart.CategoryAxis.IsDateAxis = true;
+            var group = new ChartPlotGroup { ChartType = ChartType.LineMarkers, XAxis = secondary };
+            group.Categories.AddRange(["2024-01-01", "2024-01-02", "2024-01-05"]);
+            chart.AdditionalPlotGroups.Add(group);
+            var otherAxis = new ChartAxis { IsDateAxis = true, AxisPosition = "t" };
+            chart.AdditionalPlotGroups.Add(new ChartPlotGroup { ChartType = ChartType.LineMarkers, XAxis = otherAxis });
+            chart.Series.Add(new ChartSeries { Values = { 2, 4, 3 } });
+            chart.Series.Add(new ChartSeries { OverrideChartType = ChartType.LineMarkers, PlotGroupIndex = 1, Values = { 1, 2, 3 } });
+            chart.Series.Add(new ChartSeries { OverrideChartType = ChartType.LineMarkers, PlotGroupIndex = 2, Values = { 3, 2, 1 } });
+            var presentation = MakePresentation(presence =>
+            {
+                presence.Slides[0].Shapes.Clear();
+                presence.Slides[0].Shapes.Add(new SlideShape
+                {
+                    Id = 1, Kind = SlideShapeKind.Chart, OffsetXEmu = 914400, OffsetYEmu = 457200,
+                    ExtentCxEmu = 5486400, ExtentCyEmu = 3657600, Chart = chart,
+                });
+            });
+            var canvas = new SlideCanvas { Presentation = presentation, Slide = presentation.Slides[0] };
+            var before = RenderPixels(canvas, 960, 540);
+            otherAxis.ReverseOrder = true;
+            var after = RenderPixels(canvas, 960, 540);
+            changedPixels = CountPixelDifferences(before, after, 960, 0, 0, 960, 540);
+        });
+        changedPixels.Should().BeGreaterThan(0);
+    }
+
+    [Fact]
+    public async Task ChartArea_DateAxisChangesAvaloniaPixels()
+    {
+        int changedPixels = 0;
+        await Run(() =>
+        {
+            var chart = new ChartShape { ChartType = ChartType.AreaStacked, Categories = { "2024-02-28", "2024-02-29", "2024-03-03" } };
+            chart.Series.Add(new ChartSeries { Values = { 2, 4, 3 } });
+            chart.Series.Add(new ChartSeries { Values = { 1, 2, 2 } });
+            var presentation = MakePresentation(presence =>
+            {
+                presence.Slides[0].Shapes.Clear();
+                presence.Slides[0].Shapes.Add(new SlideShape
+                {
+                    Id = 1, Kind = SlideShapeKind.Chart, OffsetXEmu = 914400, OffsetYEmu = 457200,
+                    ExtentCxEmu = 5486400, ExtentCyEmu = 3657600, Chart = chart,
+                });
+            });
+            var canvas = new SlideCanvas { Presentation = presentation, Slide = presentation.Slides[0] };
+            var before = RenderPixels(canvas, 960, 540);
+            chart.CategoryAxis.IsDateAxis = true;
+            var after = RenderPixels(canvas, 960, 540);
+            changedPixels = CountPixelDifferences(before, after, 960, 0, 0, 960, 540);
+        });
+        changedPixels.Should().BeGreaterThan(0);
+    }
+
+    [Fact]
+    public async Task ChartTrendline_AuthoredInterceptChangesAvaloniaPixels()
+    {
+        int changedPixels = 0;
+        await Run(() =>
+        {
+            var chart = new ChartShape { ChartType = ChartType.LineMarkers, Categories = { "A", "B", "C", "D" } };
+            var series = new ChartSeries { Trendline = new ChartTrendline { Type = ChartTrendlineType.Exponential, Intercept = 1 } };
+            series.Values.AddRange(new double?[] { 3, 5, 7, 9 });
+            chart.Series.Add(series);
+            var presentation = MakePresentation(presence =>
+            {
+                presence.Slides[0].Shapes.Clear();
+                presence.Slides[0].Shapes.Add(new SlideShape
+                {
+                    Id = 1, Kind = SlideShapeKind.Chart, OffsetXEmu = 914400, OffsetYEmu = 457200,
+                    ExtentCxEmu = 5486400, ExtentCyEmu = 3657600, Chart = chart,
+                });
+            });
+            var canvas = new SlideCanvas { Presentation = presentation, Slide = presentation.Slides[0] };
+            var before = RenderPixels(canvas, 960, 540);
+            series.Trendline!.Intercept = 4;
+            var after = RenderPixels(canvas, 960, 540);
+            changedPixels = CountPixelDifferences(before, after, 960, 0, 0, 960, 540);
+        });
+        changedPixels.Should().BeGreaterThan(0);
+    }
+
+    [Fact]
     public async Task ChartErrorBars_RenderAsAdditionalPixelsInAvaloniaCanvas()
     {
         int changedPixels = 0;

@@ -38,6 +38,22 @@ public sealed record PresentationVideoMediaMuxPlan(
 /// </summary>
 public static class PresentationVideoMediaMuxPlanner
 {
+    public static bool HasIncludedCaptions(
+        PresentationVideoFramePackage package,
+        IReadOnlyList<PresentationRecordingMediaArtifact>? artifacts)
+    {
+        ArgumentNullException.ThrowIfNull(package);
+        if (artifacts is null || artifacts.Count == 0)
+            return false;
+
+        var slides = package.Frames.Select(frame => frame.SlideIndex).ToHashSet();
+        return artifacts.Any(artifact =>
+            artifact.HasPayload && slides.Contains(artifact.SlideIndex) &&
+            (artifact.Kind == PresentationRecordingMediaArtifactKind.CameraCaption ||
+             (artifact.Kind == PresentationRecordingMediaArtifactKind.NarrationCaption &&
+              package.Plan.ExportPlan.IncludeNarration)));
+    }
+
     public static PresentationVideoMediaMuxPlan Prepare(
         PresentationVideoFramePackage package,
         IReadOnlyList<PresentationRecordingMediaArtifact>? mediaArtifacts,
@@ -208,7 +224,7 @@ public static class PresentationVideoMediaMuxPlanner
         {
             var audioFilters = mediaPlan.NarrationTracks
                 .Select((track, index) =>
-                    $"[{index + 1}:a]adelay={StartDelayMilliseconds(track.StartTime)}:all=1[a{index}]")
+                    $"[{index + 1}:a]{NarrationTrim(track)}adelay={StartDelayMilliseconds(track.StartTime)}:all=1[a{index}]")
                 .ToList();
             var mixedInputs = string.Concat(mediaPlan.NarrationTracks.Select((_, index) => $"[a{index}]"));
             audioFilters.Add(mediaPlan.NarrationTracks.Count == 1
@@ -276,6 +292,9 @@ public static class PresentationVideoMediaMuxPlanner
 
     private static long StartDelayMilliseconds(TimeSpan startTime) =>
         Math.Max(0, (long)Math.Round(startTime.TotalMilliseconds, MidpointRounding.AwayFromZero));
+
+    private static string NarrationTrim(PresentationVideoMediaMuxTrack track) =>
+        track.Duration > TimeSpan.Zero ? $"atrim=duration={Seconds(track.Duration)}," : string.Empty;
 
     private static string Seconds(TimeSpan value) =>
         Math.Max(0, value.TotalSeconds).ToString("0.######", CultureInfo.InvariantCulture);

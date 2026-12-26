@@ -37,6 +37,8 @@ internal interface ILinuxMediaCapturePolicy
 
     bool HasValidPayload(byte[] payload);
 
+    bool CanRecoverInterruptedPayload(byte[] payload) => false;
+
     string WrongKindMessage(string adapterName);
 
     string UnavailableMessage(string adapterName, string reason);
@@ -226,13 +228,20 @@ internal sealed class LinuxMediaCaptureLifecycle : IDisposable
         {
             if (capture.ExitedBeforeCompletion || capture.Process.HasExited)
             {
-                return SlideShowRecordingCaptureResult.Deferred(
-                    _policy.ExitedBeforeCompletionMessage(
-                        _metadata.AdapterName,
-                        capture.Process));
+                var reason = _policy.ExitedBeforeCompletionMessage(_metadata.AdapterName, capture.Process);
+                return TryRecover(capture, reason) ?? SlideShowRecordingCaptureResult.Deferred(reason);
             }
 
-            var stop = _processAdapter.Stop(capture.Process, GracefulStopTimeout);
+            LinuxRecordingProcessStopResult stop;
+            try
+            {
+                stop = _processAdapter.Stop(capture.Process, GracefulStopTimeout);
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException && capture.Process.HasExited)
+            {
+                var reason = _policy.CaptureFailedMessage(_metadata.AdapterName, ex);
+                return TryRecover(capture, reason) ?? SlideShowRecordingCaptureResult.Deferred(reason);
+            }
             if (!stop.Exited)
             {
                 return SlideShowRecordingCaptureResult.Deferred(
@@ -247,8 +256,8 @@ internal sealed class LinuxMediaCaptureLifecycle : IDisposable
 
             if (!stop.HasExpectedRecorderExitCode)
             {
-                return SlideShowRecordingCaptureResult.Deferred(
-                    _policy.FailedMessage(_metadata.AdapterName, stop));
+                var reason = _policy.FailedMessage(_metadata.AdapterName, stop);
+                return TryRecover(capture, reason) ?? SlideShowRecordingCaptureResult.Deferred(reason);
             }
 
             if (!File.Exists(capture.OutputFile.Path))
@@ -264,18 +273,11 @@ internal sealed class LinuxMediaCaptureLifecycle : IDisposable
                     _policy.InvalidPayloadMessage(_metadata.AdapterName));
             }
 
-            var fileName = capture.PackagePath.Split('/').Last();
-            return SlideShowRecordingCaptureResult.Captured(
+            return Captured(capture, payload,
                 _policy.CapturedMessage(
                     _metadata.AdapterName,
                     capture.Device,
-                    capture.PackagePath),
-                capture.PackagePath,
-                payload.Length,
-                Convert.ToHexString(SHA256.HashData(payload)).ToLowerInvariant(),
-                payload,
-                fileName,
-                _policy.ContentType);
+                    capture.PackagePath));
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
@@ -288,6 +290,28 @@ internal sealed class LinuxMediaCaptureLifecycle : IDisposable
             capture.OutputFile.Dispose();
         }
     }
+
+    private SlideShowRecordingCaptureResult? TryRecover(ActiveCapture capture, string reason)
+    {
+        // Only a completed container from an exited process is eligible; never salvage forced stops.
+        if (!capture.Process.HasExited || !File.Exists(capture.OutputFile.Path))
+            return null;
+
+        var payload = File.ReadAllBytes(capture.OutputFile.Path);
+        return _policy.CanRecoverInterruptedPayload(payload)
+            ? Captured(capture, payload, $"{reason} Finalized capture recovered; recording may be incomplete.")
+            : null;
+    }
+
+    private SlideShowRecordingCaptureResult Captured(ActiveCapture capture, byte[] payload, string status) =>
+        SlideShowRecordingCaptureResult.Captured(
+            status,
+            capture.PackagePath,
+            payload.Length,
+            Convert.ToHexString(SHA256.HashData(payload)).ToLowerInvariant(),
+            payload,
+            capture.PackagePath.Split('/').Last(),
+            _policy.ContentType);
 
     public void CancelCapture(int slideIndex)
     {
@@ -378,6 +402,19 @@ internal sealed class LinuxMediaCaptureLifecycle : IDisposable
 
 internal static class LinuxMediaCaptureMessagePolicy
 {
+    public static string PermissionHint(string standardError, string device)
+    {
+        if (string.IsNullOrWhiteSpace(standardError) ||
+            !(standardError.Contains("permission denied", StringComparison.OrdinalIgnoreCase) ||
+              standardError.Contains("access denied", StringComparison.OrdinalIgnoreCase) ||
+              standardError.Contains("EACCES", StringComparison.OrdinalIgnoreCase)))
+        {
+            return string.Empty;
+        }
+
+        return $" Check {device} access and device permissions, then retry.";
+    }
+
     public static string ExitDetail(ILinuxRecordingChildProcess process) =>
         ExitDetail(process.ExitCode, process.StandardError);
 

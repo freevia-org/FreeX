@@ -377,7 +377,7 @@ public partial class GridView
                : pageBreakLine?.Orientation == PageBreakLineOrientation.Column ? Cursors.SizeWE
                : IsOnAutofillHandle(pos) ? Cursors.Cross
                : IsOnSelectionMoveBorder(pos) ? Cursors.SizeAll
-               : IsCtrlModifierDown() && TryHitTestHyperlinkCell(pos, out _) ? Cursors.Hand
+               : (Keyboard.Modifiers is ModifierKeys.None or ModifierKeys.Control) && TryHitTestHyperlinkCell(pos, out _) ? Cursors.Hand
                : null;
     }
 

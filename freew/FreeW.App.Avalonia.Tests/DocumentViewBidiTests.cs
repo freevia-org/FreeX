@@ -264,7 +264,15 @@ public sealed class DocumentViewBidiTests
             TestWorkspaceFileLocator.FindDirectoryContainingFileFromBaseDirectory("FreeW.slnx"),
             "freew", "FreeW.App.Avalonia", "Editing", "DocumentView.cs"));
         var compact = new string(source.Where(c => !char.IsWhiteSpace(c)).ToArray());
-        compact.Should().Contain("if(pc.BidiLayoutis{}layout){usingvarpaintClip=pc.PaintClipis{}clip?(IDisposable)context.PushClip(newRect(0,pc.Y+clip.Top,Bounds.Width,Math.Max(0,clip.Bottom-clip.Top))):null;DrawBidiWithEffects(context,layout,newPoint(pc.X+pc.BidiOriginOffset,pc.Y));}");
+        var bidiPass = compact.Split("if(pc.BidiLayoutis{}layout)", StringSplitOptions.None)[1];
+        var cellClip = bidiPass.IndexOf("context.PushClip(cellClip)", StringComparison.Ordinal);
+        var transform = bidiPass.IndexOf("PushCellTextTransform(context,pc)", StringComparison.Ordinal);
+        var paintClip = bidiPass.IndexOf("context.PushClip(newRect(0,pc.Y+clip.Top,Bounds.Width,Math.Max(0,clip.Bottom-clip.Top)))", StringComparison.Ordinal);
+        var draw = bidiPass.IndexOf("DrawBidiWithEffects(context,layout,newPoint(pc.X+pc.BidiOriginOffset,pc.Y))", StringComparison.Ordinal);
+        cellClip.Should().BeGreaterThanOrEqualTo(0);
+        transform.Should().BeGreaterThan(cellClip);
+        paintClip.Should().BeGreaterThan(transform);
+        draw.Should().BeGreaterThan(paintClip);
     }
 
     [Fact]

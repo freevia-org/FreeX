@@ -23,11 +23,17 @@ public sealed record PresentationVideoTransitionFrame(
     public SlideShowCoverUncoverSplitVideoPlan? CoverUncoverSplitPlan { get; init; }
     public SlideShowPageCurlSingleVideoTransitionPlan? PageCurlSinglePlan { get; init; }
     public SlideShowPageCurlDoubleVideoTransitionPlan? PageCurlDoublePlan { get; init; }
+    public SlideShowSweptMaskVideoTransitionPlan? SweptMaskPlan { get; init; }
+    public SlideShowPolygonClipVideoTransitionPlan? PolygonClipPlan { get; init; }
 
     public static PresentationVideoTransitionFrame Create(SlideTransition transition, SlideShowTransitionPlaybackPlan playback) =>
         new(transition.Kind, 0, playback)
         {
             FadeThroughBlack = transition.FadeThroughBlack,
+            SweptMaskPlan = transition.Kind is TransitionKind.Wind or TransitionKind.Warp or TransitionKind.Vortex
+                ? SlideShowSweptMaskVideoTransitionPlan.FromPlayback(playback) : null,
+            PolygonClipPlan = SlideShowPolygonClipVideoTransitionPlan.Supports(transition.Kind)
+                ? SlideShowPolygonClipVideoTransitionPlan.FromPlayback(playback) : null,
             DissolvePlan = transition.Kind == TransitionKind.Dissolve ? SlideShowDissolveVideoTransitionPlan.FromPlayback(playback) : null,
             ZoomPlan = transition.Kind == TransitionKind.Zoom ? SlideShowZoomVideoTransitionPlan.FromPlayback(playback) : null,
             PanPlan = transition.Kind == TransitionKind.Pan ? SlideShowPanVideoTransitionPlan.FromPlayback(playback) : null,
@@ -55,6 +61,14 @@ public sealed record PresentationVideoTransitionFrame(
             .Sample(Progress, width, height),
         _ => throw new NotSupportedException($"Not a Page Curl transition: {Kind}.")
     };
+
+    public IReadOnlyList<SlideShowMaskPolygon> SampleIncomingSweptMask(double width, double height) =>
+        Kind is TransitionKind.Wind or TransitionKind.Warp or TransitionKind.Vortex
+            ? (SweptMaskPlan ?? throw new InvalidDataException("Missing swept mask plan.")).Sample(Progress, width, height)
+            : throw new NotSupportedException($"Not a swept mask transition: {Kind}.");
+
+    public IReadOnlyList<SlideShowMaskPolygon> SampleIncomingPolygonClip(double width, double height) =>
+        (PolygonClipPlan ?? throw new InvalidDataException("Missing polygon clip plan.")).Sample(Progress, width, height);
 }
 
 public delegate byte[] PresentationVideoTransitionComposer(
@@ -125,7 +139,9 @@ public static class PresentationVideoFrameTimeline
             or TransitionKind.Cover or TransitionKind.Uncover or TransitionKind.Split
             or TransitionKind.Comb or TransitionKind.Strips or TransitionKind.Blinds or TransitionKind.RandomBar
             or TransitionKind.Wheel or TransitionKind.WheelReverse or TransitionKind.Zoom or TransitionKind.Pan or TransitionKind.Gallery
-            or TransitionKind.PageCurlSingle or TransitionKind.PageCurlDouble;
+            or TransitionKind.PageCurlSingle or TransitionKind.PageCurlDouble
+            or TransitionKind.Wind or TransitionKind.Warp or TransitionKind.Vortex or TransitionKind.Morph
+            || kind is { } value && SlideShowPolygonClipVideoTransitionPlan.Supports(value);
 
     /// <summary>Distributes samples round-robin so early slides cannot consume the entire budget.</summary>
     public static int[] AllocateBudget(IReadOnlyList<int> requested, int budget)

@@ -337,6 +337,7 @@ public static class SlideCloner
                 ShowNegativeBubbles = group.ShowNegativeBubbles,
                 DataLabels = CloneChartDataLabels(group.DataLabels)
             };
+            groupCopy.Categories.AddRange(group.Categories);
             foreach (var (index, labels) in group.PointDataLabels)
                 groupCopy.PointDataLabels[index] = CloneChartDataLabels(labels)!;
             copy.AdditionalPlotGroups.Add(groupCopy);
@@ -362,6 +363,7 @@ public static class SlideCloner
                 OnSecondaryAxis   = s.OnSecondaryAxis,
                 DataLabels        = CloneChartDataLabels(s.DataLabels),
                 ErrorBars         = CloneChartErrorBars(s.ErrorBars),
+                SecondaryErrorBars = CloneChartErrorBars(s.SecondaryErrorBars),
                 Trendline         = CloneChartTrendline(s.Trendline),
                 OverrideChartType = s.OverrideChartType,
                 ValueColorScale = CloneChartValueColorScale(s.ValueColorScale),
@@ -464,16 +466,7 @@ public static class SlideCloner
                 SpecifiedComponents = labels.SpecifiedComponents,
             };
 
-    private static ChartErrorBars? CloneChartErrorBars(ChartErrorBars? bars) => bars is null
-        ? null
-        : new ChartErrorBars
-        {
-            Direction = bars.Direction,
-            BarType = bars.BarType,
-            ValueType = bars.ValueType,
-            Value = bars.Value,
-            NoEndCap = bars.NoEndCap,
-        };
+    private static ChartErrorBars? CloneChartErrorBars(ChartErrorBars? bars) => bars?.Clone();
 
     private static ChartTrendline? CloneChartTrendline(ChartTrendline? trendline) => trendline is null
         ? null
@@ -481,6 +474,7 @@ public static class SlideCloner
         {
             Type = trendline.Type,
             PolynomialOrder = trendline.PolynomialOrder,
+            Intercept = trendline.Intercept,
             MovingAveragePeriod = trendline.MovingAveragePeriod,
             Forward = trendline.Forward,
             Backward = trendline.Backward,
@@ -543,6 +537,10 @@ public static class SlideCloner
 
     private static ChartAxis CloneChartAxis(ChartAxis a) => new()
     {
+        IsDateAxis        = a.IsDateAxis,
+        BaseTimeUnit      = a.BaseTimeUnit,
+        MajorTimeUnit    = a.MajorTimeUnit,
+        MinorTimeUnit    = a.MinorTimeUnit,
         AxisId            = a.AxisId,
         AxisPosition      = a.AxisPosition,
         Title             = a.Title,

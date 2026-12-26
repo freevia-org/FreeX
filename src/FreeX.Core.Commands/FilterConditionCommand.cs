@@ -263,6 +263,42 @@ public sealed record DateBetweenFilterCriterion(DateOnly Start, DateOnly End) : 
     }
 }
 
+/// <summary>Reapplies an imported Excel date-group checklist, including any ordinary values and blanks.</summary>
+public sealed record DateGroupFilterCriterion(
+    IReadOnlyList<WorksheetAutoFilterDateGroupItemModel> Groups,
+    IReadOnlyList<string> Values,
+    bool IncludeBlank) : IFilterCriterion
+{
+    public bool Matches(ScalarValue value) =>
+        MatchesValueList(value) || MatchesDate(value);
+
+    internal bool MatchesValueList(ScalarValue value)
+    {
+        var text = FilterValueFormatter.ToText(value);
+        return (IncludeBlank && text.Length == 0) || Values.Contains(text, StringComparer.OrdinalIgnoreCase);
+    }
+
+    internal bool MatchesDate(ScalarValue value)
+    {
+        if (value is not DateTimeValue date || !date.TryToDateTime(out var dt))
+            return false;
+
+        return Groups.Any(group =>
+            group.Year == dt.Year && (group.DateTimeGrouping switch
+            {
+                "year" => true,
+                "month" => group.Month == dt.Month,
+                "day" => group.Month == dt.Month && group.Day == dt.Day,
+                "hour" => group.Month == dt.Month && group.Day == dt.Day && group.Hour == dt.Hour,
+                "minute" => group.Month == dt.Month && group.Day == dt.Day && group.Hour == dt.Hour &&
+                    group.Minute == dt.Minute,
+                "second" => group.Month == dt.Month && group.Day == dt.Day && group.Hour == dt.Hour &&
+                    group.Minute == dt.Minute && group.Second == dt.Second,
+                _ => false
+            }));
+    }
+}
+
 /// <summary>
 /// A date AutoFilter preset whose interval is resolved when the filter is applied. Keeping the
 /// preset token (rather than the dates produced on selection day) lets Reapply Filter follow the
@@ -337,6 +373,7 @@ public sealed class FilterConditionCommand : IWorkbookCommand
         _undoSnapshot.Capture(sheet);
 
         var filterCol = _range.Start.Col + _filterColOffset;
+        FilterHiddenRowUpdater.RemoveValueFilterForReplacement(sheet, filterCol, _range);
         var effectiveDate = DateOnly.FromDateTime(DateTime.Today);
 
         // Dynamic date presets use Excel's <dynamicFilter> token for both worksheet AutoFilters and
@@ -345,6 +382,21 @@ public sealed class FilterConditionCommand : IWorkbookCommand
         var isWorksheetAutoFilter = AutoFilterRangeResolver.TryGetWorksheetAutoFilterRange(sheet, out var worksheetRange) &&
             worksheetRange == _range;
         var isStructuredTableRange = sheet.StructuredTables.Any(table => table.Range == _range);
+        var dateGroups = _criterion as DateGroupFilterCriterion;
+        var persistsDateGroups = dateGroups is not null && (isWorksheetAutoFilter || isStructuredTableRange);
+        // Reapplying an imported rule must retain its native filter attributes.
+        var existingDateGroups = isWorksheetAutoFilter
+            ? sheet.AutoFilter?.FilterColumns.FirstOrDefault(column => column.ColumnId == _filterColOffset)
+            : null;
+        var existingTableDateGroups = isStructuredTableRange
+            ? sheet.StructuredTables.First(table => table.Range == _range).FilterColumns
+                .FirstOrDefault(column => column.ColumnId == _filterColOffset)
+            : null;
+        var dateGroupsUnchanged = dateGroups is not null &&
+            (existingDateGroups is not null && existingDateGroups.DateGroups.SequenceEqual(dateGroups.Groups) &&
+             existingDateGroups.Values.SequenceEqual(dateGroups.Values) && existingDateGroups.IncludeBlank == dateGroups.IncludeBlank ||
+             existingTableDateGroups is not null && existingTableDateGroups.DateGroups.SequenceEqual(dateGroups.Groups) &&
+             existingTableDateGroups.Values.SequenceEqual(dateGroups.Values) && existingTableDateGroups.IncludeBlank == dateGroups.IncludeBlank);
         var dynamicDate = _criterion as DynamicDateFilterCriterion;
         var persistsDynamicDate = dynamicDate is not null && (isWorksheetAutoFilter || isStructuredTableRange);
         var dynamicFilter = persistsDynamicDate
@@ -360,7 +412,7 @@ public sealed class FilterConditionCommand : IWorkbookCommand
         // (they are the checklist's "Blanks" mechanism instead), so those intentionally leave the
         // model unmodified rather than emit a misleading customFilters entry.
         var built = FilterCriterionAutoFilterModelBuilder.Build(criterionToPersist, ctx.Workbook.Uses1904DateSystem);
-        if (built is not null || dynamicFilter is not null)
+        if (built is not null || dynamicFilter is not null || persistsDateGroups && !dateGroupsUnchanged)
         {
             var customFilters = built.HasValue ? built.Value.Filters : [];
             var customFiltersAnd = built.HasValue && built.Value.And;
@@ -370,8 +422,8 @@ public sealed class FilterConditionCommand : IWorkbookCommand
                 (int)_filterColOffset,
                 new WorksheetAutoFilterColumnModel(
                     ColumnId: (int)_filterColOffset,
-                    Values: [],
-                    IncludeBlank: false,
+                    Values: persistsDateGroups ? dateGroups!.Values : [],
+                    IncludeBlank: persistsDateGroups && dateGroups!.IncludeBlank,
                     CustomFilters: customFilters,
                     CustomFiltersAnd: customFiltersAnd,
                     CustomFiltersAndRaw: null,
@@ -380,14 +432,15 @@ public sealed class FilterConditionCommand : IWorkbookCommand
                     DynamicFilter: dynamicFilter,
                     ColorFilter: null,
                     IconFilter: null,
-                    DateGroups: [],
+                    DateGroups: persistsDateGroups ? dateGroups!.Groups : [],
                     NativeFiltersAttributes: null,
                     NativeFilterXmls: []));
 
             // Mirror custom criteria and dynamic date presets into the owning table's filter model.
             // A dynamic preset is first-class table metadata and round-trips its <dynamicFilter>
             // element; custom date bounds remain the fallback for ranges without a durable owner.
-            if (built is not null || (persistsDynamicDate && isStructuredTableRange))
+            if (built is not null || (persistsDynamicDate && isStructuredTableRange) ||
+                (persistsDateGroups && isStructuredTableRange))
             {
                 _tableFilterSnapshot = StructuredTableFilterColumnSync.Apply(
                     sheet,
@@ -395,8 +448,8 @@ public sealed class FilterConditionCommand : IWorkbookCommand
                     (int)_filterColOffset,
                     new StructuredTableFilterColumnModel(
                         (int)_filterColOffset,
-                        Values: [],
-                        IncludeBlank: false,
+                        Values: persistsDateGroups ? dateGroups!.Values : [],
+                        IncludeBlank: persistsDateGroups && dateGroups!.IncludeBlank,
                         CustomFilters: built is null
                             ? []
                             : [.. built.Value.Filters.Select(f => new StructuredTableCustomFilterModel(f.Operator, f.Value, f.NativeAttributes))],
@@ -404,7 +457,8 @@ public sealed class FilterConditionCommand : IWorkbookCommand
                         NativeCustomFiltersAttributes: null,
                         NativeFilterXmls: [])
                     {
-                        DynamicFilter = isStructuredTableRange ? dynamicFilter : null
+                        DynamicFilter = isStructuredTableRange ? dynamicFilter : null,
+                        DateGroups = persistsDateGroups ? dateGroups!.Groups : []
                     });
             }
         }
@@ -435,9 +489,13 @@ public sealed class FilterConditionCommand : IWorkbookCommand
             return composite.UseAnd ? First() && Second() : First() || Second();
         }
 
+        // Literal checklist values are compared before converting a date-formatted numeric cell.
+        if (criterion is DateGroupFilterCriterion group && group.MatchesValueList(value))
+            return true;
+
         if (criterion is not (DateEqualsFilterCriterion or DateNotEqualsFilterCriterion or DateAfterFilterCriterion or
             DateOnOrAfterFilterCriterion or DateBeforeFilterCriterion or DateOnOrBeforeFilterCriterion or
-            DateBetweenFilterCriterion or DynamicDateFilterCriterion))
+            DateBetweenFilterCriterion or DynamicDateFilterCriterion or DateGroupFilterCriterion))
             return criterion.Matches(value);
 
         // Formula results are numeric serials. Only date-formatted numbers participate in date filters.
@@ -462,9 +520,12 @@ public sealed class FilterConditionCommand : IWorkbookCommand
             }
         }
 
-        return criterion is DynamicDateFilterCriterion dynamicDate
-            ? dynamicDate.Matches(value, today)
-            : criterion.Matches(value);
+        return criterion switch
+        {
+            DynamicDateFilterCriterion dynamicDate => dynamicDate.Matches(value, today),
+            DateGroupFilterCriterion dateGroup => dateGroup.MatchesDate(value),
+            _ => criterion.Matches(value)
+        };
     }
 
 
@@ -528,13 +589,26 @@ internal static class FilterCriterionAutoFilterModelBuilder
                     new WorksheetAutoFilterCustomFilterModel("lessThanOrEqual", FormatNumber(between.Maximum))
                 }, true);
 
-            case DateBetweenFilterCriterion between:
+            // Date UI criteria operate on whole calendar days. Persist half-open serial intervals
+            // so that reapplying them still includes times on the selected days.
+            case DateEqualsFilterCriterion equals:
+                return DateInterval(equals.Expected, equals.Expected, uses1904DateSystem);
+            case DateNotEqualsFilterCriterion notEquals:
                 return (new[]
                 {
-                    new WorksheetAutoFilterCustomFilterModel("greaterThanOrEqual", FormatDate(between.Start, uses1904DateSystem)),
-                    new WorksheetAutoFilterCustomFilterModel("lessThanOrEqual", FormatDate(between.End, uses1904DateSystem))
-                }, true);
-
+                    new WorksheetAutoFilterCustomFilterModel("lessThan", FormatDateBoundary(notEquals.Expected, uses1904DateSystem)),
+                    new WorksheetAutoFilterCustomFilterModel("greaterThanOrEqual", FormatDateBoundary(notEquals.Expected, uses1904DateSystem, 1))
+                }, false);
+            case DateAfterFilterCriterion after:
+                return (new[] { new WorksheetAutoFilterCustomFilterModel("greaterThanOrEqual", FormatDateBoundary(after.Threshold, uses1904DateSystem, 1)) }, false);
+            case DateOnOrAfterFilterCriterion onOrAfter:
+                return (new[] { new WorksheetAutoFilterCustomFilterModel("greaterThanOrEqual", FormatDateBoundary(onOrAfter.Threshold, uses1904DateSystem)) }, false);
+            case DateBeforeFilterCriterion before:
+                return (new[] { new WorksheetAutoFilterCustomFilterModel("lessThan", FormatDateBoundary(before.Threshold, uses1904DateSystem)) }, false);
+            case DateOnOrBeforeFilterCriterion onOrBefore:
+                return (new[] { new WorksheetAutoFilterCustomFilterModel("lessThan", FormatDateBoundary(onOrBefore.Threshold, uses1904DateSystem, 1)) }, false);
+            case DateBetweenFilterCriterion between:
+                return DateInterval(between.Start, between.End, uses1904DateSystem);
             default:
                 return BuildSingle(criterion, uses1904DateSystem) is { } single ? (new[] { single }, false) : null;
         }
@@ -554,17 +628,29 @@ internal static class FilterCriterionAutoFilterModelBuilder
         NumberLessThanOrEqualFilterCriterion c => new WorksheetAutoFilterCustomFilterModel("lessThanOrEqual", FormatNumber(c.Threshold)),
         NumberEqualsFilterCriterion c => new WorksheetAutoFilterCustomFilterModel(null, FormatNumber(c.Expected)),
         NumberNotEqualsFilterCriterion c => new WorksheetAutoFilterCustomFilterModel("notEqual", FormatNumber(c.Expected)),
-        DateEqualsFilterCriterion c => new WorksheetAutoFilterCustomFilterModel(null, FormatDate(c.Expected, uses1904DateSystem)),
-        DateNotEqualsFilterCriterion c => new WorksheetAutoFilterCustomFilterModel("notEqual", FormatDate(c.Expected, uses1904DateSystem)),
-        DateAfterFilterCriterion c => new WorksheetAutoFilterCustomFilterModel("greaterThan", FormatDate(c.Threshold, uses1904DateSystem)),
-        DateOnOrAfterFilterCriterion c => new WorksheetAutoFilterCustomFilterModel("greaterThanOrEqual", FormatDate(c.Threshold, uses1904DateSystem)),
-        DateBeforeFilterCriterion c => new WorksheetAutoFilterCustomFilterModel("lessThan", FormatDate(c.Threshold, uses1904DateSystem)),
-        DateOnOrBeforeFilterCriterion c => new WorksheetAutoFilterCustomFilterModel("lessThanOrEqual", FormatDate(c.Threshold, uses1904DateSystem)),
+        // A composite has room for only two custom filters. Date equality and inequality need
+        // two bounds each, so they cannot be represented as a single composite operand.
+        DateAfterFilterCriterion c => new WorksheetAutoFilterCustomFilterModel("greaterThanOrEqual", FormatDateBoundary(c.Threshold, uses1904DateSystem, 1)),
+        DateOnOrAfterFilterCriterion c => new WorksheetAutoFilterCustomFilterModel("greaterThanOrEqual", FormatDateBoundary(c.Threshold, uses1904DateSystem)),
+        DateBeforeFilterCriterion c => new WorksheetAutoFilterCustomFilterModel("lessThan", FormatDateBoundary(c.Threshold, uses1904DateSystem)),
+        DateOnOrBeforeFilterCriterion c => new WorksheetAutoFilterCustomFilterModel("lessThan", FormatDateBoundary(c.Threshold, uses1904DateSystem, 1)),
         // Blank/NonBlank criteria have no <customFilter> equivalent in Excel's schema.
         _ => null
     };
 
     private static string FormatNumber(double value) => value.ToString(CultureInfo.InvariantCulture);
+
+    private static (IReadOnlyList<WorksheetAutoFilterCustomFilterModel> Filters, bool And) DateInterval(
+        DateOnly start, DateOnly end, bool uses1904DateSystem) =>
+        (new[]
+        {
+            new WorksheetAutoFilterCustomFilterModel("greaterThanOrEqual", FormatDateBoundary(start, uses1904DateSystem)),
+            new WorksheetAutoFilterCustomFilterModel("lessThan", FormatDateBoundary(end, uses1904DateSystem, 1))
+        }, true);
+
+    private static string FormatDateBoundary(DateOnly date, bool uses1904DateSystem, int offset = 0) =>
+        (double.Parse(FormatDate(date, uses1904DateSystem), CultureInfo.InvariantCulture) + offset)
+            .ToString(CultureInfo.InvariantCulture);
 
     // r156-remediation: Excel serial, not OADate. The two spaces differ by one for any date before
     // 1900-03-01, because Excel keeps a day that never existed (29 February 1900) and .NET does
@@ -626,9 +712,8 @@ public static class CustomFilterModelReconstructor
 /// <list type="bullet">
 /// <item>A comparison operator (greaterThan/greaterThanOrEqual/lessThan/lessThanOrEqual) only ever came
 /// from a Number/Date criterion, so it is evaluated numerically against a
-/// <see cref="NumberValue"/> cell, or against a <see cref="DateTimeValue"/> cell using the same
-/// day-precision OADate serial <see cref="FilterCriterionAutoFilterModelBuilder"/> persisted the
-/// threshold as -- and never matches any other cell type, mirroring
+/// <see cref="NumberValue"/> cell, or against a <see cref="DateTimeValue"/> cell using its full
+/// workbook serial, including the time fraction -- and never matches any other cell type, mirroring
 /// NumberGreaterThanFilterCriterion/DateAfterFilterCriterion (etc.) only ever matching their own type.</item>
 /// <item>A null/"notEqual" operator additionally covers the Text family (Contains/Begins/Ends/Equals),
 /// whose <c>Matches</c> methods all compare <see cref="FilterValueFormatter.ToText"/> of ANY cell type
@@ -663,9 +748,8 @@ internal sealed record PersistedCustomFilterCriterion(string? Operator, string V
                 // comparison operator, but non-blank text still resolves through notEqual"
                 // behaviour.
                 case DateTimeValue date when date.TryToDateTime(out _):
-                    // The stored serial is already in the workbook's date system. Converting through
-                    // a calendar date loses the 1904 offset and Excel's fictitious leap day.
-                    return CompareNumeric(Math.Floor(date.Value), threshold, Operator);
+                    // The stored serial includes the time and is already in the workbook's date system.
+                    return CompareNumeric(date.Value, threshold, Operator);
             }
         }
 

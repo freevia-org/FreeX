@@ -84,6 +84,9 @@ public static partial class BuiltInFunctions
         if (!IsValidPaymentType(type)) return ErrorValue.Num;
         type = type != 0 ? 1 : 0;
         double nper = nperValue;
+        // Excel reports #NUM! for 0^0 and #DIV/0! for PV at a -100% rate
+        // with any nonzero period, including negative periods.
+        if (rate == -1) return nper == 0 ? ErrorValue.Num : ErrorValue.DivByZero;
         // Unlike PMT (where nper == 0 is a genuine division by zero), PV has no such
         // singularity: when nper == 0, rn == (1+rate)^0 == 1 and the pmt term vanishes
         // ((rn - 1) == 0), so the closed form below correctly falls through to -fv
@@ -123,6 +126,8 @@ public static partial class BuiltInFunctions
         if (!IsValidPaymentType(type)) return ErrorValue.Num;
         type = type != 0 ? 1 : 0;
         double nper = nperValue;
+        if (rate == -1 && nper <= 0)
+            return nper == 0 ? ErrorValue.Num : ErrorValue.DivByZero;
         // See PmtScalar above: only an exact 0.0 rate takes the zero-rate shortcut.
         if (rate == 0)
             return NumberResult(-pv - pmt * nper);
@@ -158,10 +163,13 @@ public static partial class BuiltInFunctions
         // See PmtScalar above: only an exact 0.0 rate takes the zero-rate shortcut.
         if (rate == 0)
         {
-            if (Math.Abs(pmt) < 1e-10) return ErrorValue.DivByZero;
+            // A nonzero payment remains valid even when it is very small.
+            if (pmt == 0) return ErrorValue.DivByZero;
             return NumberResult(-(pv + fv) / pmt);
         }
         if (rate <= -1) return ErrorValue.Num;
+        // Excel divides by log(1 + rate); a nonzero rate can still round its base to one.
+        if (1 + rate == 1) return ErrorValue.DivByZero;
         double pmtAdj = pmt * (1 + rate * type);
         double ratio  = (pmtAdj - fv * rate) / (pmtAdj + pv * rate);
         if (ratio <= 0) return ErrorValue.Num;

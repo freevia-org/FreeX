@@ -8,6 +8,40 @@ namespace FreeX.App.Services.Tests;
 public sealed class WorkbookSessionAdvancedFilterTests
 {
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ExecuteAdvancedFilterPlan_OmittedCriteriaExtractsUniqueRecords(bool copy)
+    {
+        var workbook = new Workbook("Book");
+        var sheet = workbook.AddSheet("Data");
+        Set(sheet, 1, 1, "Name");
+        Set(sheet, 2, 1, "Apple");
+        Set(sheet, 3, 1, "Apple");
+        Set(sheet, 4, 1, "Pear");
+        var plan = AdvancedFilterPlanner.CreatePlan(
+            sheet.Id, "A1:A4", "", "H1",
+            copy ? AdvancedFilterOutputMode.CopyToAnotherLocation : AdvancedFilterOutputMode.FilterInPlace,
+            uniqueRecordsOnly: true).Plan!;
+        var session = CreateSession(workbook);
+
+        Assert.True(session.ExecuteAdvancedFilterPlan(plan).Success);
+        if (copy)
+        {
+            Assert.Equal(new TextValue("Name"), sheet.GetValue(1, 8));
+            Assert.Equal(new TextValue("Apple"), sheet.GetValue(2, 8));
+            Assert.Equal(new TextValue("Pear"), sheet.GetValue(3, 8));
+            Assert.Empty(sheet.FilterHiddenRows);
+        }
+        else
+            Assert.Equal(new uint[] { 3 }, sheet.FilterHiddenRows.OrderBy(row => row));
+
+        Assert.True(session.UndoLastEdit().Success);
+        Assert.Empty(sheet.FilterHiddenRows);
+        if (copy)
+            Assert.Null(sheet.GetCell(1, 8));
+    }
+
+    [Theory]
     [InlineData(null, false)]
     [InlineData("wrong", false)]
     [InlineData("secret", true)]
@@ -111,6 +145,32 @@ public sealed class WorkbookSessionAdvancedFilterTests
 
         redo.Success.Should().BeTrue();
         AssertCopiedEastRows(sheet);
+    }
+
+    [Fact]
+    public void ExecuteAdvancedFilterPlan_CopyFromAnotherSheet_SelectsAndUndoesOnActiveSheet()
+    {
+        var workbook = new Workbook("Book");
+        var source = workbook.AddSheet("Data");
+        var destination = workbook.AddSheet("Results");
+        workbook.ActiveSheetIndex = 1;
+        SeedList(source);
+        Set(destination, 1, 6, "Region");
+        Set(destination, 2, 6, "East");
+        var plan = AdvancedFilterPlanner.CreatePlan(
+            destination.Id, "Data!A1:C5", "F1:F2", "H1:J1",
+            AdvancedFilterOutputMode.CopyToAnotherLocation, false,
+            name => name == "Data" ? source.Id : null).Plan!;
+        var session = CreateSession(workbook);
+
+        Assert.True(session.ExecuteAdvancedFilterPlan(plan).Success);
+        AssertCopiedEastRows(destination);
+        Assert.Equal(plan.CopyToRange!.Value, session.SelectedRange);
+        Assert.True(session.UndoLastEdit().Success);
+        Assert.Null(destination.GetCell(Address(destination, 1, 8)));
+        Assert.Equal(new TextValue("East"), source.GetValue(2, 1));
+        Assert.True(session.RedoLastEdit().Success);
+        AssertCopiedEastRows(destination);
     }
 
     [Fact]

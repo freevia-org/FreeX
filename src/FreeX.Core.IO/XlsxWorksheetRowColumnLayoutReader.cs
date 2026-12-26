@@ -620,7 +620,10 @@ internal static class XlsxWorksheetRowColumnLayoutReader
                 styledColumns.Add(colNumber);
         }
 
-        if (XlsxWorksheetXmlValueParser.IsTruthy(col.Attribute("customWidth")?.Value) &&
+        // A best-fit column can have a stored width without customWidth. Its width is still
+        // the current displayed width, even though it was calculated rather than entered manually.
+        if ((XlsxWorksheetXmlValueParser.IsTruthy(col.Attribute("customWidth")?.Value) ||
+             XlsxWorksheetXmlValueParser.IsTruthy(col.Attribute("bestFit")?.Value)) &&
             XlsxWorksheetXmlValueParser.ParsePositiveFiniteDouble(col.Attribute("width")?.Value) is { } fileWidth &&
             fileWidth > 0)
         {
@@ -733,7 +736,9 @@ internal static class XlsxWorksheetRowColumnLayoutReader
 
         if (XlsxWorksheetXmlValueParser.IsTruthy(rawCustomHeight))
         {
-            height = RowHeightPointsToPixels(xlsxHeight);
+            // Authored heights must retain their fractional DIP value. Pixel snapping belongs
+            // to display; rounding here changes the point value written on a subsequent save.
+            height = xlsxHeight * PointsToDips;
             return true;
         }
 

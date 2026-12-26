@@ -65,22 +65,25 @@ public sealed class R68_PasteDestinationCaptureOrderTests
         var body = ExtractMethodBody(TryPasteClipboardImageAsyncSignature);
 
         var bitmapAwaitIndex = body.IndexOf("await (replacement?.Clipboard ?? _platformClipboard).ReadImageAsync()", StringComparison.Ordinal);
-        var destinationCaptureIndex = body.IndexOf("var destination = _session.ActiveCell;", StringComparison.Ordinal);
-        var pasteCallIndex = body.IndexOf("_session.PasteClipboardImageAtActiveCell(", StringComparison.Ordinal);
+        var pasteCallIndex = body.IndexOf("PasteClipboardImage(image);", StringComparison.Ordinal);
+        var apply = ExtractMethodBody("private void PasteClipboardImage(PlatformClipboardImage image)");
+        var destinationCaptureIndex = apply.IndexOf("var destination = _session.ActiveCell;", StringComparison.Ordinal);
+        var applyCallIndex = apply.IndexOf("_session.PasteClipboardImageAtActiveCell(", StringComparison.Ordinal);
 
         bitmapAwaitIndex.Should().BeGreaterThanOrEqualTo(0);
         destinationCaptureIndex.Should().BeGreaterThanOrEqualTo(0);
         pasteCallIndex.Should().BeGreaterThanOrEqualTo(0);
+        applyCallIndex.Should().BeGreaterThanOrEqualTo(0);
 
-        destinationCaptureIndex.Should().BeGreaterThan(bitmapAwaitIndex,
+        pasteCallIndex.Should().BeGreaterThan(bitmapAwaitIndex,
             "destination must be captured AFTER the bitmap read await, not before it");
-        destinationCaptureIndex.Should().BeLessThan(pasteCallIndex);
+        destinationCaptureIndex.Should().BeLessThan(applyCallIndex);
     }
 
     [Fact]
     public void TryPasteClipboardImageAsync_NoRegression_StillReportsThePastedPictureCell()
     {
-        var body = ExtractMethodBody(TryPasteClipboardImageAsyncSignature);
+        var body = ExtractMethodBody("private void PasteClipboardImage(PlatformClipboardImage image)");
 
         body.Should().Contain("UiText.Format(\"MainLoc_PastedPictureAt\", FormatCellReference(destination))");
 

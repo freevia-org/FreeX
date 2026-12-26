@@ -27,7 +27,8 @@ public sealed class R21_Sheets3DSpanCountTests
 
         var spanRange = new RangeValue(new ScalarValue[,] { { new NumberValue(1) } })
         {
-            SheetName = "Sheet1:Sheet3"
+            SheetName = "Sheet1:Sheet3",
+            IsSheetReference = true
         };
         var ctx = new SpanOnlyEvalContext(workbook);
 
@@ -45,7 +46,8 @@ public sealed class R21_Sheets3DSpanCountTests
 
         var singleSheetRange = new RangeValue(new ScalarValue[,] { { new NumberValue(1) } })
         {
-            SheetName = "Sheet2"
+            SheetName = "Sheet2",
+            IsSheetReference = true
         };
         var ctx = new SpanOnlyEvalContext(workbook);
 

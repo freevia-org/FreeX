@@ -1335,6 +1335,29 @@ public sealed class DocumentReferenceEditingCoordinatorTests
     }
 
     [Fact]
+    public void UpdateFields_RefreshesCitationsInNotesAndComments()
+    {
+        var document = TextDocument.CreateEmpty();
+        document.Sources.Add(new Source { Tag = "Sm24", Author = "Smith", Year = "2024" });
+        var foot = Run.ComplexFieldRun(" CITATION Sm24 ", "old foot");
+        var end = Run.ComplexFieldRun(" CITATION Sm24 ", "old end");
+        var commentRun = Run.ComplexFieldRun(" CITATION Sm24 ", "old comment");
+        document.Footnotes[1] = new Footnote(1);
+        document.Footnotes[1].Content.Add(new Paragraph { Runs = { foot } });
+        document.Endnotes[2] = new Endnote(2);
+        document.Endnotes[2].Content.Add(new Paragraph { Runs = { end } });
+        var comment = new Comment(3);
+        comment.Content.Add(new Paragraph { Runs = { commentRun } });
+        document.Comments[3] = comment;
+        var session = new DocumentEditingSession();
+        session.LoadDocument(document);
+
+        session.References.UpdateFields();
+
+        new[] { foot.Text, end.Text, commentRun.Text }.Should().Equal("(Smith, 2024)", "(Smith, 2024)", "(Smith, 2024)");
+    }
+
+    [Fact]
     public void UpdateFields_RefreshesIndependentImportedBibliographiesWithoutDeletingProse()
     {
         var first = new ComplexField(@" BIBLIOGRAPHY \l 2057 ");
@@ -2371,6 +2394,31 @@ public sealed class DocumentReferenceEditingCoordinatorTests
         session.References.TrySetBookmark(0, "Target").Should().Be(BookmarkInsertOutcome.Applied);
 
         ((Paragraph)document.Blocks[0]).BookmarkNames.Should().Equal("Target");
+    }
+
+    [Fact]
+    public void TrySetBookmark_ResolvesNestedTargetsAndChecksOtherParagraphsInTheSameTable()
+    {
+        var document = TextDocument.CreateEmpty();
+        var outer = Table.Create(1, 2);
+        var inner = Table.Create(1, 1);
+        outer.Rows[0].Cells[0].NestedTables.Add(inner);
+        document.Blocks.Add(outer);
+        var first = inner.Rows[0].Cells[0].Paragraphs[0];
+        var second = outer.Rows[0].Cells[1].Paragraphs[0];
+        var session = new DocumentEditingSession();
+        session.LoadDocument(document);
+
+        session.References.TrySetBookmark(first, "Shared").Should().Be(BookmarkInsertOutcome.Applied);
+        session.References.TrySetBookmark(first, "Shared").Should().Be(BookmarkInsertOutcome.Applied);
+        session.References.TrySetBookmark(second, "Shared").Should().Be(BookmarkInsertOutcome.DuplicateName);
+        session.References.TrySetBookmark(second, "Other").Should().Be(BookmarkInsertOutcome.Applied);
+        second.BookmarkNames.Should().Equal("Other");
+        session.Commands.Undo().Should().BeTrue();
+        second.BookmarkNames.Should().BeEmpty();
+        session.Commands.Redo().Should().BeTrue();
+        second.BookmarkNames.Should().Equal("Other");
+        session.References.TrySetBookmark(new Paragraph("Detached"), "No").Should().Be(BookmarkInsertOutcome.Invalid);
     }
 
     // Confirmed HIGH finding, other half: Bookmark Manager Delete must target only the selected instance.

@@ -174,6 +174,13 @@ public sealed class SlideShowController
             return new AdvanceResult.PlayStep(step);
         }
 
+        return AdvanceSlide();
+    }
+
+    /// <summary>Advance the slide route without synthesizing a click on pending animations.</summary>
+    public AdvanceResult AdvanceSlide()
+    {
+
         if (_zoomReturnStack.Count > 0)
         {
             var returnPoint = _zoomReturnStack.Pop();
@@ -551,10 +558,10 @@ public sealed class SlideShowController
     private static int ResolveChainEndMs(int startDelayMs, ShapeAnimation anim, Slide? slide = null,
         IReadOnlySet<ShapeAnimation>? materializedWordFades = null)
     {
-        if (anim.RepeatIndefinitely || startDelayMs == NeverAutoStartsMs)
+        if ((anim.RepeatIndefinitely && anim.DurationMs > 0) || startDelayMs == NeverAutoStartsMs)
             return NeverAutoStartsMs;
 
-        int duration = Math.Max(SlideShowPlaybackPlanner.MinShapeAnimationDurationMs, anim.DurationMs);
+        int duration = Math.Max(0, anim.DurationMs);
         // Word timing is used only when the host can materialize the word clips.
         if (slide is not null && anim.PreservedIterationXml is not null &&
             slide.Animations.Count(a => a.ShapeId == anim.ShapeId) == 1 &&

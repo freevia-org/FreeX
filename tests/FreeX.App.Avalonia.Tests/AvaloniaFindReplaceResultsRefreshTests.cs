@@ -4,7 +4,9 @@ using System.Threading.Tasks;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless;
+using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using FluentAssertions;
 using FreeX.Core.Model;
@@ -48,6 +50,7 @@ public sealed class AvaloniaFindReplaceResultsRefreshTests
                 results.Items.Count.Should().Be(1);
 
                 Click(dialog, "FindReplaceReplaceAllButton");
+                FindReplaceTestDialogs.DismissReplaceAllResult(dialog);
                 results.Items.Count.Should().Be(0);
                 sheet.GetValue(first.Row, first.Col).Should().Be(new TextValue("beta"));
                 sheet.GetValue(second.Row, second.Col).Should().Be(new TextValue("beta"));
@@ -72,9 +75,126 @@ public sealed class AvaloniaFindReplaceResultsRefreshTests
         dialog.GetVisualDescendants().OfType<T>()
             .Single(control => AutomationProperties.GetAutomationId(control) == id);
 
+    [Fact]
+    public async Task ReplaceCommands_KeepKeyboardFocusInDialog()
+    {
+        await Session.Dispatch(async () =>
+        {
+            var window = new MainWindow([]);
+            try
+            {
+                window.Show();
+                var sheet = window.Session.ActiveSheet;
+                var first = new CellAddress(sheet.Id, 2, 2);
+                var second = new CellAddress(sheet.Id, 3, 2);
+                sheet.SetCell(first, new TextValue("alpha"));
+                sheet.SetCell(second, new TextValue("alpha"));
+                await window.ShowReplaceDialogForTestAsync();
+                var dialog = window.OwnedWindows.Single(w =>
+                    AutomationProperties.GetAutomationId(w) == "FindReplaceDialog");
+                Find<TextBox>(dialog, "FindReplaceReplaceFindBox").Text = "alpha";
+                Find<TextBox>(dialog, "FindReplaceReplaceWithBox").Text = "beta";
+
+                foreach (var id in new[] { "FindReplaceReplaceButton", "FindReplaceReplaceAllButton" })
+                {
+                    var button = Find<Button>(dialog, id);
+                    button.Focus().Should().BeTrue();
+                    button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent, button));
+                    if (id == "FindReplaceReplaceAllButton")
+                    {
+                        FindReplaceTestDialogs.DismissReplaceAllResult(dialog);
+                        await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+                    }
+                    dialog.FocusManager?.GetFocusedElement().Should().BeSameAs(button);
+                }
+
+                sheet.GetValue(first.Row, first.Col).Should().Be(new TextValue("beta"));
+                sheet.GetValue(second.Row, second.Col).Should().Be(new TextValue("beta"));
+                dialog.Close();
+            }
+            finally
+            {
+                foreach (var owned in window.OwnedWindows.ToArray())
+                    if (owned.IsVisible)
+                        owned.Close();
+                window.AllowCloseWithoutDirtyPromptForParityCapture();
+                if (window.IsVisible)
+                    window.Close();
+            }
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task FindAll_KeyboardNavigationKeepsFocusInResults()
+    {
+        await Session.Dispatch(async () =>
+        {
+            var window = new MainWindow([]);
+            try
+            {
+                window.Show();
+                var sheet = window.Session.ActiveSheet;
+                var addresses = new[] { 2u, 3u, 4u }
+                    .Select(row => new CellAddress(sheet.Id, row, 2)).ToArray();
+                foreach (var address in addresses)
+                    sheet.SetCell(address, new TextValue("alpha"));
+
+                await window.ShowFindReplaceTabbedDialogForTestAsync();
+                var dialog = window.OwnedWindows.Single(w =>
+                    AutomationProperties.GetAutomationId(w) == "FindReplaceDialog");
+                Find<TextBox>(dialog, "FindReplaceFindBox").Text = "alpha";
+                Click(dialog, "FindReplaceFindAllButton");
+                var results = Find<ListBox>(dialog, "FindReplaceResultsList");
+                results.SelectedIndex = 0;
+                await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+                var first = results.GetVisualDescendants().OfType<ListBoxItem>()
+                    .Single(item => item.IsSelected);
+                first.Focus().Should().BeTrue();
+
+                dialog.KeyPress(Key.Down, RawInputModifiers.None, PhysicalKey.ArrowDown, null);
+                dialog.KeyRelease(Key.Down, RawInputModifiers.None, PhysicalKey.ArrowDown, null);
+                results.SelectedIndex.Should().Be(1);
+                window.Session.ActiveCell.Should().Be(addresses[1]);
+                (dialog.FocusManager?.GetFocusedElement() as Control)
+                    .Should().NotBeNull().And.Match<Control>(control =>
+                        control == results || results.GetVisualDescendants().Contains(control));
+
+                dialog.KeyPress(Key.Down, RawInputModifiers.None, PhysicalKey.ArrowDown, null);
+                dialog.KeyRelease(Key.Down, RawInputModifiers.None, PhysicalKey.ArrowDown, null);
+                results.SelectedIndex.Should().Be(2);
+                window.Session.ActiveCell.Should().Be(addresses[2]);
+                dialog.Close();
+            }
+            finally
+            {
+                foreach (var owned in window.OwnedWindows.ToArray())
+                    if (owned.IsVisible)
+                        owned.Close();
+                window.AllowCloseWithoutDirtyPromptForParityCapture();
+                if (window.IsVisible)
+                    window.Close();
+            }
+
+            return true;
+        }, CancellationToken.None);
+    }
+
     private static void Click(Window dialog, string id)
     {
         var button = Find<Button>(dialog, id);
         button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent, button));
+    }
+}
+
+internal static class FindReplaceTestDialogs
+{
+    public static void DismissReplaceAllResult(Window dialog)
+    {
+        var result = dialog.OwnedWindows.OfType<Free.Shared.Shell.Avalonia.AvaloniaUserMessageDialog>()
+            .Single(window => window.IsVisible);
+        result.MessageIcon.Should().Be(Free.Shared.AppServices.UserMessageIcon.Information);
+        var ok = result.GetVisualDescendants().OfType<Button>().Single(button => button.IsDefault);
+        ok.RaiseEvent(new RoutedEventArgs(Button.ClickEvent, ok));
     }
 }

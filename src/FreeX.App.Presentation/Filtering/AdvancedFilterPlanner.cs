@@ -29,7 +29,7 @@ public enum AdvancedFilterPlanError
     CopyDestinationRequired,
     InvalidCopyDestinationRange,
     CopyDestinationRangeTooLarge,
-    CopyDestinationMustBeOnListSheet
+    CopyDestinationMustBeOnActiveSheet
 }
 
 public enum AdvancedFilterErrorFocusTarget
@@ -168,15 +168,21 @@ public static class AdvancedFilterPlanner
                 AdvancedFilterPlanError.ListRangeTooLarge,
                 NormalizeInput(listRangeText));
 
-        if (!TryParseRange(currentSheetId, criteriaRangeText, resolveSheetId, out var criteriaRange))
-            return AdvancedFilterPlanResult.Invalid(
-                AdvancedFilterPlanError.InvalidCriteriaRange,
-                NormalizeInput(criteriaRangeText));
+        // A header-only range represents an omitted criteria range. The filter
+        // evaluator treats it as one empty criteria row, matching every record.
+        var criteriaRange = new GridRange(listRange.Start, listRange.Start);
+        if (NormalizeInput(criteriaRangeText).Length > 0)
+        {
+            if (!TryParseRange(currentSheetId, criteriaRangeText, resolveSheetId, out criteriaRange))
+                return AdvancedFilterPlanResult.Invalid(
+                    AdvancedFilterPlanError.InvalidCriteriaRange,
+                    NormalizeInput(criteriaRangeText));
 
-        if (criteriaRange.RowCount < 2)
-            return AdvancedFilterPlanResult.Invalid(
-                AdvancedFilterPlanError.CriteriaRangeRequiresCriteriaRows,
-                NormalizeInput(criteriaRangeText));
+            if (criteriaRange.RowCount < 2)
+                return AdvancedFilterPlanResult.Invalid(
+                    AdvancedFilterPlanError.CriteriaRangeRequiresCriteriaRows,
+                    NormalizeInput(criteriaRangeText));
+        }
 
         if (!AdvancedFilterCommand.IsCriteriaRangeWithinSupportedBounds(criteriaRange))
             return AdvancedFilterPlanResult.Invalid(
@@ -190,10 +196,13 @@ public static class AdvancedFilterPlanner
             if (copyInput.Length == 0)
                 return AdvancedFilterPlanResult.Invalid(AdvancedFilterPlanError.CopyDestinationRequired);
 
-            if (!TryParseCopyDestinationRange(copyInput, currentSheetId, out copyToRange))
+            if (!TryParseRange(currentSheetId, copyInput, resolveSheetId, out var parsedDestination) ||
+                parsedDestination.Start.Row != parsedDestination.End.Row)
                 return AdvancedFilterPlanResult.Invalid(
                     AdvancedFilterPlanError.InvalidCopyDestinationRange,
                     copyInput);
+
+            copyToRange = parsedDestination;
 
             if (copyToRange is { } parsedCopyRange &&
                 parsedCopyRange.ColCount > AdvancedFilterCommand.MaxListColumns)
@@ -204,10 +213,10 @@ public static class AdvancedFilterPlanner
             }
 
             if (copyToRange is { } destinationRange &&
-                destinationRange.Start.Sheet != listRange.Start.Sheet)
+                destinationRange.Start.Sheet != currentSheetId)
             {
                 return AdvancedFilterPlanResult.Invalid(
-                    AdvancedFilterPlanError.CopyDestinationMustBeOnListSheet,
+                    AdvancedFilterPlanError.CopyDestinationMustBeOnActiveSheet,
                     copyInput);
             }
         }
@@ -343,7 +352,7 @@ public static class AdvancedFilterPlanner
             AdvancedFilterPlanError.CopyDestinationRequired or
             AdvancedFilterPlanError.InvalidCopyDestinationRange or
             AdvancedFilterPlanError.CopyDestinationRangeTooLarge or
-            AdvancedFilterPlanError.CopyDestinationMustBeOnListSheet => AdvancedFilterErrorFocusTarget.CopyTo,
+            AdvancedFilterPlanError.CopyDestinationMustBeOnActiveSheet => AdvancedFilterErrorFocusTarget.CopyTo,
 
             _ => AdvancedFilterErrorFocusTarget.ListRange
         };
@@ -377,7 +386,7 @@ public static class AdvancedFilterPlanner
                 LocalizedTextDescriptor.Literal(AdvancedFilterCommand.CriteriaRangeTooLargeMessage),
             AdvancedFilterPlanError.CopyDestinationRequired or
             AdvancedFilterPlanError.InvalidCopyDestinationRange or
-            AdvancedFilterPlanError.CopyDestinationMustBeOnListSheet =>
+            AdvancedFilterPlanError.CopyDestinationMustBeOnActiveSheet =>
                 LocalizedTextDescriptor.Resource("AdvancedFilter_EnterValidCopyToRange"),
             AdvancedFilterPlanError.CopyDestinationRangeTooLarge =>
                 LocalizedTextDescriptor.Literal(AdvancedFilterCommand.CopyOutputTooLargeMessage),
@@ -398,7 +407,7 @@ public static class AdvancedFilterPlanner
             AdvancedFilterPlanError.CopyDestinationRequired => "Enter a copy-to range.",
             AdvancedFilterPlanError.InvalidCopyDestinationRange => "Enter a valid one-row copy-to range on the active sheet.",
             AdvancedFilterPlanError.CopyDestinationRangeTooLarge => AdvancedFilterCommand.CopyOutputTooLargeMessage,
-            AdvancedFilterPlanError.CopyDestinationMustBeOnListSheet => "Copy-to range must be on the list sheet.",
+            AdvancedFilterPlanError.CopyDestinationMustBeOnActiveSheet => "Copy-to range must be on the active sheet.",
             _ => "Advanced Filter request is invalid."
         };
 

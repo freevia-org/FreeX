@@ -629,6 +629,19 @@ public static class PageContentRenderModelBuilder
                 var textBounds = new LayoutRect(
                     bounds.Left + (sheet.IsRightToLeft ? 0 : iconGutter),
                     bounds.Top, Math.Max(0, bounds.Width - iconGutter), bounds.Height);
+                if (merge is null && style.HorizontalAlignment == HorizontalAlignment.CenterAcrossSelection &&
+                    !string.IsNullOrEmpty(text) &&
+                    CenterAcrossSelectionPlanner.FindSpan(workbook, sheet, row, col) is { } span)
+                {
+                    var last = colIndex;
+                    while (last + 1 < pageColumns.Count && pageColumns[last + 1] <= span.End)
+                        last++;
+                    var spanWidth = measurement.ColumnOffset(last) + measurement.ColumnWidthAt(last) -
+                        measurement.ColumnOffset(colIndex);
+                    textBounds = new LayoutRect(
+                        sheet.IsRightToLeft ? bounds.Right - spanWidth : bounds.Left,
+                        bounds.Top, spanWidth, bounds.Height);
+                }
                 var textLayout = string.IsNullOrEmpty(text)
                     ? null
                     : PlanCellTextLayout(
@@ -704,7 +717,7 @@ public static class PageContentRenderModelBuilder
                     TextLayout = textLayout,
                     RichTextLayout = richTextLayout,
                     TextIsRightToLeft = rightToLeftText,
-                    AccountingUnderlines = textLayout is not null && style.AccountingUnderline
+                    AccountingUnderlines = textLayout is not null && style.AccountingUnderline && cfResult.Style?.UnderlineOverride != false
                         ? AccountingUnderlineLayout.Plan(bounds, style.DoubleUnderline, scaleRatio * PixelsPerPoint)
                         : [],
                     IconIsRightToLeft = sheet.IsRightToLeft,
@@ -968,8 +981,9 @@ public static class PageContentRenderModelBuilder
             var cellLookup = BuildChartCellLookup(workbook, sheet, pageRows, pageColumns, chart);
             var liveSeries = LiveChartSeriesValueResolver.Create(workbook, chart);
             var liveNames = LiveChartSeriesNameResolver.Create(workbook, chart);
-            var overlayChart = chart;
-            if (chart.SeriesRangeDataLabels.Count > 0)
+            var overlayChart = LiveChartTitleResolver.Apply(workbook, chart, sheet.Id);
+            if (chart.SeriesRangeDataLabels.Count > 0 || chart.PointDataLabelFormats.Any(
+                    format => format.CustomTextXml?.Contains("strRef", StringComparison.Ordinal) == true))
             {
                 var read = ViewportService.CreateChartDataCellReader(workbook, chart, includeHiddenCells: true);
                 var request = ChartLayoutRequestBuilder.TryBuild(chart, new PlotRect(0, 0, 1, 1),
@@ -982,7 +996,7 @@ public static class PageContentRenderModelBuilder
                 {
                     // Range-based print series retain worksheet indexes. Independently
                     // referenced series use the compact visible indexes from the layout.
-                    overlayChart = LiveChartRangeDataLabelResolver.Apply(workbook, request.WithChart(chart), sheet.Id,
+                    overlayChart = LiveChartRangeDataLabelResolver.Apply(workbook, request.WithChart(overlayChart), sheet.Id,
                         index => liveSeries?.GetValueOrDefault(index)?.Values is null).Chart;
                 }
             }
@@ -1472,9 +1486,9 @@ public static class PageContentRenderModelBuilder
                 points * PixelsPerPoint,
                 font.Bold,
                 font.Italic,
-                (!style.AccountingUnderline && style.Underline) || (cfStyle?.Underline ?? false),
-                !style.AccountingUnderline && style.DoubleUnderline,
-                style.Strikethrough),
+                cfStyle?.UnderlineOverride ?? ((!style.AccountingUnderline && style.Underline) || (cfStyle?.Underline ?? false)),
+                cfStyle?.UnderlineOverride != false && !style.AccountingUnderline && style.DoubleUnderline,
+                cfStyle?.StrikethroughOverride ?? style.Strikethrough),
             bounds,
             scaleRatio,
             PixelsPerPoint,
@@ -1679,7 +1693,7 @@ public static class PageContentRenderModelBuilder
     private static PageTextAlignment ResolveAlignment(CellStyle style, Cell? cell) =>
         style.HorizontalAlignment switch
         {
-            HorizontalAlignment.Center => PageTextAlignment.Center,
+            HorizontalAlignment.Center or HorizontalAlignment.CenterAcrossSelection => PageTextAlignment.Center,
             HorizontalAlignment.Right => PageTextAlignment.Right,
             HorizontalAlignment.Left => PageTextAlignment.Left,
             // General alignment: numbers/dates align right, everything else left (the spreadsheet default).

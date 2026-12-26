@@ -149,7 +149,9 @@ public partial class ExportPlannerTests
         source.Should().Contain("Func<(FixedDocument Document, PrintSettingsPlan Settings)>? refreshPreview = null");
         source.Should().Contain("Func<PrintPreviewSettings, (FixedDocument Document, PrintSettingsPlan Settings)>? refreshPreviewWithSettings = null");
         source.Should().Contain("settings.Summary");
-        printExport.Should().Contain("PrintSettingsPlanner.Build(sheet, textResolver: WpfPrintSettingsTextResolver.Instance)");
+        printExport.Should().Contain("BuildActiveSheetPrintPreview(new PrintPreviewSettings())");
+        printExport.Should().Contain("PrintSettingsPlanner.Build(");
+        printExport.Should().Contain("sheetFilter: _groupedSheetIds");
         printExport.Should().Contain("showMargins: () => PageMarginsBtn_Click");
         printExport.Should().Contain("showPageSetup: () => PageSetupDialogBtn_Click");
         printExport.Should().Contain("refreshPreviewWithSettings: BuildActiveSheetPrintPreview");

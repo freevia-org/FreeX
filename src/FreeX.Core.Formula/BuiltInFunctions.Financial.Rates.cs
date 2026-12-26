@@ -15,6 +15,7 @@ public static partial class BuiltInFunctions
 
     private static ScalarValue EffectScalar(ScalarValue rateValue, ScalarValue nperyValue)
     {
+        if (rateValue is BoolValue || nperyValue is BoolValue) return ErrorValue.Value;
         double npery = Math.Truncate(ToNumber(nperyValue));
         double nomRate = ToNumber(rateValue);
         if (!double.IsFinite(nomRate) || !double.IsFinite(npery)) return ErrorValue.Num;
@@ -30,6 +31,7 @@ public static partial class BuiltInFunctions
 
     private static ScalarValue NominalScalar(ScalarValue rateValue, ScalarValue nperyValue)
     {
+        if (rateValue is BoolValue || nperyValue is BoolValue) return ErrorValue.Value;
         double npery = Math.Truncate(ToNumber(nperyValue));
         double effectRate = ToNumber(rateValue);
         if (!double.IsFinite(effectRate) || !double.IsFinite(npery)) return ErrorValue.Num;

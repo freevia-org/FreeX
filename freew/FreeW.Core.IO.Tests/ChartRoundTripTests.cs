@@ -100,6 +100,131 @@ public class ChartRoundTripTests
         return doc;
     }
 
+    [Theory]
+    [InlineData(ChartKind.Scatter)]
+    [InlineData(ChartKind.Bubble)]
+    public void ImportedChart_LiteralNumericCoordinatesAndSizesPreserveChartDetails(ChartKind kind)
+    {
+        var doc = new TextDocument();
+        var chart = Chart.Create(kind, ["1", "2", "3"], [10, 20, 30], "Series", "Original");
+        if (kind == ChartKind.Bubble)
+            chart.Series[0].BubbleSizes.AddRange([4, 5, 6]);
+        var paragraph = new Paragraph();
+        paragraph.Runs.Add(Run.FromChart(chart));
+        doc.Blocks.Add(paragraph);
+        const string path = "word/charts/chart1.xml";
+        var original = WriteBytes(doc);
+        var xml = EntryXml(original, path);
+        xml.Descendants(C + "externalData").Remove();
+        xml.Root!.AddFirst(new XComment("numeric source detail"));
+        xml.Descendants(C + "ser").Single().Element(C + "tx")!.ReplaceNodes(new XElement(C + "v", "Series"));
+        foreach (var source in xml.Descendants().Where(e => e.Name == C + "xVal" || e.Name == C + "yVal"
+            || e.Name == C + "bubbleSize").ToArray())
+        {
+            var literal = new XElement(source.Descendants(C + "numCache").Single()) { Name = C + "numLit" };
+            source.ReplaceNodes(literal);
+        }
+        using var input = new MemoryStream(ReplaceEntryXml(original, path, xml));
+        var imported = DocxReader.Read(input);
+        var edited = imported.Paragraphs.Single().Runs.Single(r => r.Chart is not null).Chart!;
+        edited.Categories[1] = "2.5";
+        edited.Series[0].Values[0] = 11;
+        edited.Series[0].Name = "Updated";
+        edited.Title = "New title";
+        if (kind == ChartKind.Bubble)
+            edited.Series[0].BubbleSizes[2] = 9;
+        var saved = WriteBytes(imported);
+        EntryXml(saved, path).DescendantNodes().OfType<XComment>().Should().ContainSingle(c => c.Value == "numeric source detail");
+        using var reopened = new MemoryStream(saved);
+        var result = DocxReader.Read(reopened).Paragraphs.Single().Runs.Single(r => r.Chart is not null).Chart!;
+        result.Categories.Should().Equal("1", "2.5", "3");
+        result.Series[0].Values.Should().Equal(11, 20, 30);
+        result.Series[0].Name.Should().Be("Updated");
+        result.Title.Should().Be("New title");
+        if (kind == ChartKind.Bubble)
+            result.Series[0].BubbleSizes.Should().Equal(4, 5, 9);
+    }
+
+    [Fact]
+    public void ImportedChart_LiteralValueEditsPreserveUnmodeledSeriesFormatting()
+    {
+        var original = WriteBytes(SingleColumnChartDocument());
+        const string path = "word/charts/chart1.xml";
+        var xml = EntryXml(original, path);
+        xml.Descendants(C + "externalData").Remove();
+        var reference = xml.Descendants(C + "val").Single().Element(C + "numRef")!;
+        var literal = new XElement(reference.Element(C + "numCache")!);
+        literal.Name = C + "numLit";
+        reference.ReplaceWith(literal);
+        var series = xml.Descendants(C + "ser").Single();
+        series.Element(C + "spPr")?.Remove();
+        series.Element(C + "cat")!.AddBeforeSelf(new XElement(C + "spPr", new XElement(A + "solidFill",
+            new XElement(A + "srgbClr", new XAttribute("val", "123456")))));
+        using var input = new MemoryStream(ReplaceEntryXml(original, path, xml));
+        var document = DocxReader.Read(input);
+        var chart = document.Paragraphs.Single().Runs.Single(run => run.Chart is not null).Chart!;
+        chart.Series[0].Values[1] = 99;
+
+        var saved = WriteBytes(document);
+        var written = EntryXml(saved, path);
+        written.Descendants(C + "numLit").Single().Elements(C + "pt")
+            .Select(point => point.Element(C + "v")!.Value).Should().Equal("10", "99", "17");
+        written.Descendants(C + "ser").Single().Element(C + "spPr")!.Descendants(A + "srgbClr")
+            .Single().Attribute("val")!.Value.Should().Be("123456");
+        using var reopened = new MemoryStream(saved);
+        DocxReader.Read(reopened).Paragraphs.Single().Runs.Single(run => run.Chart is not null)
+            .Chart!.Series.Single().Values.Should().Equal(10, 99, 17);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ImportedChart_LiteralLabelsAndNamesPreserveChartDetails(bool editTitles)
+    {
+        const string path = "word/charts/chart1.xml";
+        var original = WriteBytes(SingleColumnChartDocument());
+        var xml = EntryXml(original, path);
+        xml.Descendants(C + "externalData").Remove();
+        xml.Root!.AddFirst(new XComment("literal chart detail"));
+        var category = xml.Descendants(C + "cat").Single();
+        var literalCategory = new XElement(category.Descendants(C + "strCache").Single()) { Name = C + "strLit" };
+        category.ReplaceNodes(literalCategory);
+        var value = xml.Descendants(C + "val").Single();
+        value.ReplaceNodes(new XElement(value.Descendants(C + "numCache").Single()) { Name = C + "numLit" });
+        xml.Descendants(C + "ser").Single().Element(C + "tx")!.ReplaceNodes(new XElement(C + "v", "Revenue"));
+        using var input = new MemoryStream(ReplaceEntryXml(original, path, xml));
+        var document = DocxReader.Read(input);
+        var chart = document.Paragraphs.Single().Runs.Single(run => run.Chart is not null).Chart!;
+        chart.Categories[1] = "Spring";
+        chart.Series[0].Name = "Net revenue";
+        chart.Series[0].Values[0] = 42;
+        if (editTitles)
+        {
+            chart.Title = "Updated title";
+            chart.CategoryAxisTitle = "Quarter";
+            chart.ValueAxisTitle = "Revenue";
+            chart.ShowLegend = true;
+        }
+
+        var saved = WriteBytes(document);
+        var written = EntryXml(saved, path);
+        written.DescendantNodes().OfType<XComment>().Should().ContainSingle(c => c.Value == "literal chart detail");
+        written.Descendants(C + "strLit").Single().Elements(C + "pt").Select(p => p.Element(C + "v")!.Value)
+            .Should().Equal("Q1", "Spring", "Q3");
+        using var reopened = new MemoryStream(saved);
+        var result = DocxReader.Read(reopened).Paragraphs.Single().Runs.Single(run => run.Chart is not null).Chart!;
+        result.Categories.Should().Equal("Q1", "Spring", "Q3");
+        result.Series.Single().Name.Should().Be("Net revenue");
+        result.Series.Single().Values.Should().Equal(42, 25.5, 17);
+        if (editTitles)
+        {
+            result.Title.Should().Be("Updated title");
+            result.CategoryAxisTitle.Should().Be("Quarter");
+            result.ValueAxisTitle.Should().Be("Revenue");
+            result.ShowLegend.Should().BeTrue();
+        }
+    }
+
     [Fact]
     public void ImportedChart_MultiLevelCategoriesSurviveEditsAndWorkbookRefresh()
     {
@@ -299,6 +424,389 @@ public class ChartRoundTripTests
         var reopened = RoundTrip(imported).Paragraphs.Single().Runs.Single(run => run.Chart is not null).Chart!;
         reopened.Categories.Should().Equal(expectedCategories);
         reopened.Series.Single().Values.Should().Equal(10, 0, 30, 0);
+    }
+
+    [Fact]
+    public void ImportedChart_LegendTogglePreservesWorkbookAndOtherChartDetails()
+    {
+        var source = SingleColumnChartDocument();
+        source.Paragraphs.Single().Runs.Single(r => r.Chart is not null).Chart!.ShowLegend = true;
+        var original = WriteBytes(source);
+        const string chartPath = "word/charts/chart1.xml";
+        var xml = EntryXml(original, chartPath);
+        xml.Root!.AddFirst(new XComment("legend source detail"));
+        xml.Descendants(C + "legendPos").Single().SetAttributeValue("val", "r");
+        original = ReplaceEntryXml(original, chartPath, xml);
+        using var input = new MemoryStream(original);
+        var document = DocxReader.Read(input);
+        var chart = document.Paragraphs.Single().Runs.Single(r => r.Chart is not null).Chart!;
+
+        chart.Title = "New title";
+        var titled = WriteBytes(document);
+        EntryXml(titled, chartPath).Descendants(C + "legendPos").Single().Attribute("val")!.Value.Should().Be("r");
+        chart.ShowLegend = false;
+        var hidden = WriteBytes(document);
+        EntryXml(hidden, chartPath).Descendants(C + "legend").Should().BeEmpty();
+        EntryXml(hidden, chartPath).DescendantNodes().OfType<XComment>()
+            .Should().ContainSingle(c => c.Value == "legend source detail");
+
+        chart.ShowLegend = true;
+        chart.Series[0].Values[0] = 123;
+        var combined = WriteBytes(document);
+        EntryXml(combined, chartPath).DescendantNodes().OfType<XComment>()
+            .Should().ContainSingle(c => c.Value == "legend source detail");
+        using var reread = new MemoryStream(combined);
+        var reopened = DocxReader.Read(reread).Paragraphs.Single().Runs.Single(r => r.Chart is not null).Chart!;
+        reopened.ShowLegend.Should().BeTrue();
+        reopened.Series[0].Values[0].Should().Be(123);
+    }
+
+    [Fact]
+    public void ImportedChart_AxisTitleEditsPreserveOriginalPackage()
+    {
+        var source = SingleColumnChartDocument();
+        var initial = source.Paragraphs.Single().Runs.Single(r => r.Chart is not null).Chart!;
+        initial.Title = "Chart title";
+        initial.CategoryAxisTitle = "Old category";
+        initial.ValueAxisTitle = "Old value";
+        var original = WriteBytes(source);
+        const string chartPath = "word/charts/chart1.xml";
+        var xml = EntryXml(original, chartPath);
+        xml.Root!.AddFirst(new XComment("axis source detail"));
+        xml.Descendants(C + "catAx").Single().Element(C + "title")!.Add(new XElement(C + "layout"));
+        original = ReplaceEntryXml(original, chartPath, xml);
+        using var input = new MemoryStream(original);
+        var document = DocxReader.Read(input);
+        var chart = document.Paragraphs.Single().Runs.Single(r => r.Chart is not null).Chart!;
+        chart.CategoryAxisTitle = "New category";
+        chart.ValueAxisTitle = null;
+        var saved = WriteBytes(document);
+        var savedXml = EntryXml(saved, chartPath);
+        savedXml.DescendantNodes().OfType<XComment>().Should().ContainSingle(c => c.Value == "axis source detail");
+        savedXml.Descendants(C + "catAx").Single().Element(C + "title")!.Element(C + "layout").Should().NotBeNull();
+        using var reread = new MemoryStream(saved);
+        var reopened = DocxReader.Read(reread).Paragraphs.Single().Runs.Single(r => r.Chart is not null).Chart!;
+        reopened.Title.Should().Be("Chart title");
+        reopened.CategoryAxisTitle.Should().Be("New category");
+        reopened.ValueAxisTitle.Should().BeNull();
+
+        chart.ValueAxisTitle = "Restored value";
+        chart.Series[0].Values[0] = 123;
+        var combinedBytes = WriteBytes(document);
+        EntryXml(combinedBytes, chartPath).DescendantNodes().OfType<XComment>()
+            .Should().ContainSingle(c => c.Value == "axis source detail");
+        using var combined = new MemoryStream(combinedBytes);
+        var combinedChart = DocxReader.Read(combined).Paragraphs.Single().Runs.Single(r => r.Chart is not null).Chart!;
+        combinedChart.ValueAxisTitle.Should().Be("Restored value");
+        combinedChart.Series[0].Values[0].Should().Be(123);
+    }
+
+    [Fact]
+    public void ImportedChart_TitleEditsPreserveOriginalWorkbookAndChartDetails()
+    {
+        var source = SingleColumnChartDocument();
+        source.Paragraphs.Single().Runs.Single(r => r.Chart is not null).Chart!.Title = "Original";
+        var original = WriteBytes(source);
+        const string chartPath = "word/charts/chart1.xml";
+        var xml = EntryXml(original, chartPath);
+        xml.Root!.AddFirst(new XComment("source-only chart detail"));
+        original = ReplaceEntryXml(original, chartPath, xml);
+        using var input = new MemoryStream(original);
+        var document = DocxReader.Read(input);
+        var chart = document.Paragraphs.Single().Runs.Single(r => r.Chart is not null).Chart!;
+
+        byte[] Workbook(byte[] package)
+        {
+            using var zip = new ZipArchive(new MemoryStream(package), ZipArchiveMode.Read);
+            using var entry = zip.Entries.Single(e => e.FullName.StartsWith("word/embeddings/", StringComparison.Ordinal)
+                && e.FullName.EndsWith(".xlsx", StringComparison.Ordinal)).Open();
+            using var buffer = new MemoryStream();
+            entry.CopyTo(buffer);
+            return buffer.ToArray();
+        }
+
+        foreach (var title in new string?[] { "Updated", null, "Restored" })
+        {
+            chart.Title = title;
+            chart.WidthPt += 10;
+            var saved = WriteBytes(document);
+            var savedXml = EntryXml(saved, chartPath);
+            savedXml.DescendantNodes().OfType<XComment>().Should().ContainSingle(c => c.Value == "source-only chart detail");
+            Workbook(saved).Should().Equal(Workbook(original));
+            using var reread = new MemoryStream(saved);
+            var reopened = DocxReader.Read(reread).Paragraphs.Single().Runs.Single(r => r.Chart is not null).Chart!;
+            reopened.Title.Should().Be(title);
+            reopened.WidthPt.Should().BeApproximately(chart.WidthPt, 0.01);
+        }
+
+        chart.Title = "Data and title";
+        chart.Series[0].Values[0] = 123;
+        var combined = WriteBytes(document);
+        EntryXml(combined, chartPath).DescendantNodes().OfType<XComment>()
+            .Should().ContainSingle(c => c.Value == "source-only chart detail");
+        Workbook(combined).Should().NotEqual(Workbook(original));
+        using var combinedInput = new MemoryStream(combined);
+        var combinedChart = DocxReader.Read(combinedInput).Paragraphs.Single().Runs.Single(r => r.Chart is not null).Chart!;
+        combinedChart.Title.Should().Be("Data and title");
+        combinedChart.Series[0].Values[0].Should().Be(123);
+    }
+
+    [Fact]
+    public void ImportedChart_ValueEditPreservesWorkbookAndUnrelatedFormula()
+    {
+        var original = WriteBytes(SingleColumnChartDocument());
+        using var package = new ZipArchive(new MemoryStream(original), ZipArchiveMode.Read);
+        var chartPath = package.Entries.Single(e => e.FullName.StartsWith("word/charts/chart", StringComparison.Ordinal)
+            && e.FullName.EndsWith(".xml", StringComparison.Ordinal)).FullName;
+        var workbookPath = package.Entries.Single(e => e.FullName.StartsWith("word/embeddings/", StringComparison.Ordinal)
+            && e.FullName.EndsWith(".xlsx", StringComparison.Ordinal)).FullName;
+        using var workbookEntry = package.GetEntry(workbookPath)!.Open();
+        using var workbookBuffer = new MemoryStream();
+        workbookEntry.CopyTo(workbookBuffer);
+        var workbook = workbookBuffer.ToArray();
+        XNamespace s = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+        const string sheetPath = "xl/worksheets/sheet1.xml";
+        var sheet = EntryXml(workbook, sheetPath);
+        sheet.Descendants(s + "row").Single(row => (string?)row.Attribute("r") == "2")
+            .Add(new XElement(s + "c", new XAttribute("r", "Z2"),
+                new XElement(s + "f", "SUM(B2:B3)"), new XElement(s + "v", "42")));
+        workbook = ReplaceEntryXml(workbook, sheetPath, sheet);
+        var workbookRels = EntryXml(workbook, "xl/_rels/workbook.xml.rels");
+        workbookRels.Root!.Add(new XElement(Rel + "Relationship", new XAttribute("Id", "rIdCalc"),
+            new XAttribute("Type", "http://schemas.openxmlformats.org/officeDocument/2006/relationships/calcChain"),
+            new XAttribute("Target", "calcChain.xml")));
+        workbook = ReplaceEntryXml(workbook, "xl/_rels/workbook.xml.rels", workbookRels);
+        var workbookTypes = EntryXml(workbook, "[Content_Types].xml");
+        workbookTypes.Root!.Add(new XElement(Ct + "Override", new XAttribute("PartName", "/xl/calcChain.xml"),
+            new XAttribute("ContentType", "application/vnd.openxmlformats-officedocument.spreadsheetml.calcChain+xml")));
+        workbook = ReplaceEntryXml(workbook, "[Content_Types].xml", workbookTypes);
+        using (var buffer = new MemoryStream())
+        {
+            buffer.Write(workbook);
+            buffer.Position = 0;
+            using (var zip = new ZipArchive(buffer, ZipArchiveMode.Update, leaveOpen: true))
+            using (var stream = zip.CreateEntry("xl/calcChain.xml").Open())
+                new XDocument(new XElement(s + "calcChain")).Save(stream);
+            workbook = buffer.ToArray();
+        }
+        original = ReplaceEntryBytes(original, workbookPath, workbook);
+        var chartXml = EntryXml(original, chartPath);
+        chartXml.Root!.AddFirst(new XComment("source-only detail"));
+        original = ReplaceEntryXml(original, chartPath, chartXml);
+        using var input = new MemoryStream(original);
+        var document = DocxReader.Read(input);
+        var chart = document.Paragraphs.Single().Runs.Single(r => r.Chart is not null).Chart!;
+        chart.Series[0].Values[0] = 123;
+
+        var saved = WriteBytes(document);
+        EntryXml(saved, chartPath).DescendantNodes().OfType<XComment>()
+            .Should().ContainSingle(c => c.Value == "source-only detail");
+        using var savedPackage = new ZipArchive(new MemoryStream(saved), ZipArchiveMode.Read);
+        using var savedWorkbook = savedPackage.GetEntry(workbookPath)!.Open();
+        using var savedBuffer = new MemoryStream();
+        savedWorkbook.CopyTo(savedBuffer);
+        var savedSheet = EntryXml(savedBuffer.ToArray(), sheetPath);
+        EntryXml(savedBuffer.ToArray(), "xl/workbook.xml").Root!.Element(s + "calcPr")!
+            .Attribute("fullCalcOnLoad")!.Value.Should().Be("1");
+        using var updatedWorkbook = new ZipArchive(new MemoryStream(savedBuffer.ToArray()), ZipArchiveMode.Read);
+        updatedWorkbook.GetEntry("xl/calcChain.xml").Should().BeNull();
+        EntryXml(savedBuffer.ToArray(), "xl/_rels/workbook.xml.rels").Root!.Elements(Rel + "Relationship")
+            .Should().NotContain(e => (string?)e.Attribute("Id") == "rIdCalc");
+        EntryXml(savedBuffer.ToArray(), "[Content_Types].xml").Root!.Elements(Ct + "Override")
+            .Should().NotContain(e => (string?)e.Attribute("PartName") == "/xl/calcChain.xml");
+        savedSheet.Descendants(s + "c").Single(c => (string?)c.Attribute("r") == "Z2")
+            .Element(s + "f")!.Value.Should().Be("SUM(B2:B3)");
+        savedSheet.Descendants(s + "c").Single(c => (string?)c.Attribute("r") == "B2")
+            .Element(s + "v")!.Value.Should().Be("123");
+        using var reread = new MemoryStream(saved);
+        DocxReader.Read(reread).Paragraphs.Single().Runs.Single(r => r.Chart is not null)
+            .Chart!.Series[0].Values[0].Should().Be(123);
+    }
+
+    [Fact]
+    public void ImportedChart_LabelAndValueEditsUpdateTheOriginalWorkbook()
+    {
+        var original = WriteBytes(SingleColumnChartDocument());
+        using var package = new ZipArchive(new MemoryStream(original), ZipArchiveMode.Read);
+        var chartPath = package.Entries.Single(e => e.FullName.StartsWith("word/charts/chart", StringComparison.Ordinal)
+            && e.FullName.EndsWith(".xml", StringComparison.Ordinal)).FullName;
+        var workbookPath = package.Entries.Single(e => e.FullName.StartsWith("word/embeddings/", StringComparison.Ordinal)
+            && e.FullName.EndsWith(".xlsx", StringComparison.Ordinal)).FullName;
+        var chartXml = EntryXml(original, chartPath);
+        chartXml.Root!.AddFirst(new XComment("source-only detail"));
+        original = ReplaceEntryXml(original, chartPath, chartXml);
+        using var input = new MemoryStream(original);
+        var document = DocxReader.Read(input);
+        var chart = document.Paragraphs.Single().Runs.Single(r => r.Chart is not null).Chart!;
+        chart.Categories[0] = "New category";
+        chart.Series[0].Name = "New series";
+        chart.Series[0].Values[0] = 123;
+        var saved = WriteBytes(document);
+        EntryXml(saved, chartPath).DescendantNodes().OfType<XComment>()
+            .Should().ContainSingle(c => c.Value == "source-only detail");
+        using var savedPackage = new ZipArchive(new MemoryStream(saved), ZipArchiveMode.Read);
+        using var entry = savedPackage.GetEntry(workbookPath)!.Open();
+        using var buffer = new MemoryStream();
+        entry.CopyTo(buffer);
+        XNamespace s = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+        var sheet = EntryXml(buffer.ToArray(), "xl/worksheets/sheet1.xml");
+        string CellText(string address) => sheet.Descendants(s + "c").Single(c => (string?)c.Attribute("r") == address)
+            .Descendants(s + "t").Single().Value;
+        CellText("A2").Should().Be("New category");
+        CellText("B1").Should().Be("New series");
+        using var reread = new MemoryStream(saved);
+        var reopened = DocxReader.Read(reread).Paragraphs.Single().Runs.Single(r => r.Chart is not null).Chart!;
+        reopened.Categories[0].Should().Be("New category");
+        reopened.Series[0].Name.Should().Be("New series");
+        reopened.Series[0].Values[0].Should().Be(123);
+    }
+
+    [Theory]
+    [InlineData(ChartKind.Scatter)]
+    [InlineData(ChartKind.Bubble)]
+    public void ImportedChart_XAndSeriesNameEditsPreserveWorkbook(ChartKind kind)
+    {
+        var source = SingleColumnChartDocument();
+        var paragraph = source.Paragraphs.Single();
+        paragraph.Runs.Clear();
+        paragraph.Runs.Add(Run.FromChart(Chart.Create(kind, ["1", "2", "3"], [10, 20, 30], seriesName: "Series")));
+        var original = WriteBytes(source);
+        using var package = new ZipArchive(new MemoryStream(original), ZipArchiveMode.Read);
+        var chartPath = package.Entries.Single(e => e.FullName.StartsWith("word/charts/chart", StringComparison.Ordinal)
+            && e.FullName.EndsWith(".xml", StringComparison.Ordinal)).FullName;
+        var workbookPath = package.Entries.Single(e => e.FullName.StartsWith("word/embeddings/", StringComparison.Ordinal)
+            && e.FullName.EndsWith(".xlsx", StringComparison.Ordinal)).FullName;
+        var chartXml = EntryXml(original, chartPath);
+        chartXml.Root!.AddFirst(new XComment("source-only detail"));
+        original = ReplaceEntryXml(original, chartPath, chartXml);
+        using var input = new MemoryStream(original);
+        var document = DocxReader.Read(input);
+        var chart = document.Paragraphs.Single().Runs.Single(r => r.Chart is not null).Chart!;
+        chart.Categories[0] = "1.5";
+        chart.Series[0].Name = "New series";
+        chart.Series[0].Values[0] = 123;
+        var saved = WriteBytes(document);
+        EntryXml(saved, chartPath).DescendantNodes().OfType<XComment>()
+            .Should().ContainSingle(c => c.Value == "source-only detail");
+        using var savedPackage = new ZipArchive(new MemoryStream(saved), ZipArchiveMode.Read);
+        using var entry = savedPackage.GetEntry(workbookPath)!.Open();
+        using var buffer = new MemoryStream();
+        entry.CopyTo(buffer);
+        XNamespace s = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+        var sheet = EntryXml(buffer.ToArray(), "xl/worksheets/sheet1.xml");
+        sheet.Descendants(s + "c").Single(c => (string?)c.Attribute("r") == "A2")
+            .Element(s + "v")!.Value.Should().Be("1.5");
+        sheet.Descendants(s + "c").Single(c => (string?)c.Attribute("r") == "B1")
+            .Descendants(s + "t").Single().Value.Should().Be("New series");
+        using var reread = new MemoryStream(saved);
+        var reopened = DocxReader.Read(reread).Paragraphs.Single().Runs.Single(r => r.Chart is not null).Chart!;
+        reopened.Categories[0].Should().Be("1.5");
+        reopened.Series[0].Values[0].Should().Be(123);
+    }
+
+    [Fact]
+    public void ImportedBubbleChart_SizeEditPreservesWorkbook()
+    {
+        var source = SingleColumnChartDocument();
+        var paragraph = source.Paragraphs.Single();
+        paragraph.Runs.Clear();
+        var bubble = Chart.Create(ChartKind.Bubble, ["1", "2", "3"], [10, 20, 30], seriesName: "Series");
+        bubble.Series[0].BubbleSizes.AddRange([4, 5, 6]);
+        paragraph.Runs.Add(Run.FromChart(bubble));
+        var original = WriteBytes(source);
+        using var package = new ZipArchive(new MemoryStream(original), ZipArchiveMode.Read);
+        var chartPath = package.Entries.Single(e => e.FullName.StartsWith("word/charts/chart", StringComparison.Ordinal)
+            && e.FullName.EndsWith(".xml", StringComparison.Ordinal)).FullName;
+        var workbookPath = package.Entries.Single(e => e.FullName.StartsWith("word/embeddings/", StringComparison.Ordinal)
+            && e.FullName.EndsWith(".xlsx", StringComparison.Ordinal)).FullName;
+        var chartXml = EntryXml(original, chartPath);
+        chartXml.Root!.AddFirst(new XComment("source-only detail"));
+        original = ReplaceEntryXml(original, chartPath, chartXml);
+        using var input = new MemoryStream(original);
+        var document = DocxReader.Read(input);
+        var chart = document.Paragraphs.Single().Runs.Single(r => r.Chart is not null).Chart!;
+        chart.Series[0].BubbleSizes[0] = 9;
+        var saved = WriteBytes(document);
+        EntryXml(saved, chartPath).DescendantNodes().OfType<XComment>()
+            .Should().ContainSingle(c => c.Value == "source-only detail");
+        using var savedPackage = new ZipArchive(new MemoryStream(saved), ZipArchiveMode.Read);
+        using var entry = savedPackage.GetEntry(workbookPath)!.Open();
+        using var buffer = new MemoryStream();
+        entry.CopyTo(buffer);
+        XNamespace s = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+        EntryXml(buffer.ToArray(), "xl/worksheets/sheet1.xml").Descendants(s + "c")
+            .Single(c => (string?)c.Attribute("r") == "C2").Element(s + "v")!.Value.Should().Be("9");
+        using var reread = new MemoryStream(saved);
+        DocxReader.Read(reread).Paragraphs.Single().Runs.Single(r => r.Chart is not null)
+            .Chart!.Series[0].BubbleSizes[0].Should().Be(9);
+    }
+
+    [Fact]
+    public void ImportedChart_NumericCategoryEditPreservesWorkbook()
+    {
+        var source = SingleColumnChartDocument();
+        var originalChart = source.Paragraphs.Single().Runs.Single(r => r.Chart is not null).Chart!;
+        originalChart.Categories.Clear();
+        originalChart.Categories.AddRange(["1", "2", "3"]);
+        var original = WriteBytes(source);
+        using var package = new ZipArchive(new MemoryStream(original), ZipArchiveMode.Read);
+        var chartPath = package.Entries.Single(e => e.FullName.StartsWith("word/charts/chart", StringComparison.Ordinal)
+            && e.FullName.EndsWith(".xml", StringComparison.Ordinal)).FullName;
+        var workbookPath = package.Entries.Single(e => e.FullName.StartsWith("word/embeddings/", StringComparison.Ordinal)
+            && e.FullName.EndsWith(".xlsx", StringComparison.Ordinal)).FullName;
+        var chartXml = EntryXml(original, chartPath);
+        var reference = chartXml.Descendants(C + "cat").Single().Element(C + "strRef")!;
+        reference.Name = C + "numRef";
+        var cache = reference.Element(C + "strCache")!;
+        cache.Name = C + "numCache";
+        cache.AddFirst(new XElement(C + "formatCode", "General"));
+        chartXml.Root!.AddFirst(new XComment("source-only detail"));
+        original = ReplaceEntryXml(original, chartPath, chartXml);
+        using var workbookEntry = package.GetEntry(workbookPath)!.Open();
+        using var workbookBuffer = new MemoryStream();
+        workbookEntry.CopyTo(workbookBuffer);
+        var workbook = workbookBuffer.ToArray();
+        const string sheetPath = "xl/worksheets/sheet1.xml";
+        var sheet = EntryXml(workbook, sheetPath);
+        XNamespace s = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+        foreach (var cell in sheet.Descendants(s + "c").Where(c => ((string?)c.Attribute("r")) is "A2" or "A3" or "A4"))
+        {
+            var value = cell.Descendants(s + "t").Single().Value;
+            cell.Attribute("t")?.Remove();
+            cell.Elements().Remove();
+            cell.Add(new XElement(s + "v", value));
+        }
+        workbook = ReplaceEntryXml(workbook, sheetPath, sheet);
+        original = ReplaceEntryBytes(original, workbookPath, workbook);
+        using var input = new MemoryStream(original);
+        var document = DocxReader.Read(input);
+        var chart = document.Paragraphs.Single().Runs.Single(r => r.Chart is not null).Chart!;
+        chart.Categories[0] = "1.5";
+        var saved = WriteBytes(document);
+        EntryXml(saved, chartPath).DescendantNodes().OfType<XComment>()
+            .Should().ContainSingle(c => c.Value == "source-only detail");
+        using var savedPackage = new ZipArchive(new MemoryStream(saved), ZipArchiveMode.Read);
+        using var entry = savedPackage.GetEntry(workbookPath)!.Open();
+        using var buffer = new MemoryStream();
+        entry.CopyTo(buffer);
+        EntryXml(buffer.ToArray(), sheetPath).Descendants(s + "c").Single(c => (string?)c.Attribute("r") == "A2")
+            .Element(s + "v")!.Value.Should().Be("1.5");
+        using var reread = new MemoryStream(saved);
+        DocxReader.Read(reread).Paragraphs.Single().Runs.Single(r => r.Chart is not null)
+            .Chart!.Categories[0].Should().Be("1.5");
+    }
+
+    [Fact]
+    public void ImportedChart_ChangedSeriesLengthUsesRegeneratedData()
+    {
+        var original = WriteBytes(SingleColumnChartDocument());
+        using var input = new MemoryStream(original);
+        var document = DocxReader.Read(input);
+        var chart = document.Paragraphs.Single().Runs.Single(r => r.Chart is not null).Chart!;
+        chart.Series[0].Values.Add(456);
+        using var saved = new MemoryStream(WriteBytes(document));
+        var reopened = DocxReader.Read(saved).Paragraphs.Single().Runs.Single(r => r.Chart is not null).Chart!;
+        reopened.Series[0].Values.Should().EndWith(456);
     }
 
     [Fact]

@@ -112,6 +112,8 @@ public static partial class AvaloniaRibbonRenderer
         internal bool IsSynchronizing;
         internal bool HasPendingSelectionCommit;
         internal string? PendingSelectionValue;
+        internal bool HasFocusSession;
+        internal string? InitialText;
     }
 
     private sealed class StateStoreBinding
@@ -2660,16 +2662,31 @@ public static partial class AvaloniaRibbonRenderer
                 ExecuteWithValue(combo.CommandId, registry, value, afterExecute);
             }
 
+            if (executionState.HasFocusSession)
+                executionState.InitialText = box.Text;
             e.Handled = true;
         };
-        box.LostFocus += (_, _) =>
+        box.GotFocus += (_, _) =>
+        {
+            if (!executionState.HasFocusSession)
+            {
+                executionState.HasFocusSession = true;
+                executionState.InitialText = box.Text;
+            }
+        };
+        void FinishComboFocus()
         {
             // Opening a gallery can move focus into its popup. Selection and Enter
             // already commit gallery values, so focus transitions must not apply them.
             if (!ready || executionState.IsSynchronizing ||
-                combo.PresentationKind == RibbonComboBoxPresentationKind.Gallery)
+                combo.PresentationKind == RibbonComboBoxPresentationKind.Gallery ||
+                box.IsKeyboardFocusWithin || box.IsDropDownOpen)
                 return;
 
+            var textChanged = executionState.HasFocusSession &&
+                !string.Equals(executionState.InitialText, box.Text, StringComparison.Ordinal);
+            executionState.HasFocusSession = false;
+            executionState.InitialText = null;
             var value = ResolveComboValue(box);
             if (executionState.HasPendingSelectionCommit
                 && string.Equals(executionState.PendingSelectionValue, value, StringComparison.Ordinal))
@@ -2681,8 +2698,12 @@ public static partial class AvaloniaRibbonRenderer
             }
 
             ClearPendingComboSelection(executionState);
-            ExecuteWithValue(combo.CommandId, registry, value, afterExecute);
-        };
+            if (textChanged)
+                ExecuteWithValue(combo.CommandId, registry, value, afterExecute);
+        }
+        box.LostFocus += (_, _) => FinishComboFocus();
+        box.DropDownClosed += (_, _) =>
+            Dispatcher.UIThread.Post(FinishComboFocus, DispatcherPriority.Background);
         ready = true;
 
         ApplyEnablement(box, combo, registry, palette);
@@ -3037,6 +3058,8 @@ public static partial class AvaloniaRibbonRenderer
                 : value;
             if (!string.Equals(combo.Text, displayText, StringComparison.Ordinal))
                 combo.Text = displayText;
+            if (executionState.HasFocusSession)
+                executionState.InitialText = combo.Text;
         }
         finally
         {

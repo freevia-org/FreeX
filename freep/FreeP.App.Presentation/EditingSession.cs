@@ -84,6 +84,8 @@ public sealed class EditingSession : ICanvasGestureEditingSession
     // every keystroke in the notes pane pushes its own undo entry and the 200-deep cap silently
     // evicts unrelated earlier edits after a single paragraph of typing.
     private int?  _notesCoalesceSlideIndex;
+    private TextBody? _notesCoalesceOriginal;
+    private int[]? _notesCoalesceMapping;
     // True only while this class is itself driving Bus.Undo()/Bus.Execute() to merge a keystroke
     // into the open session. OnBusChangedInvalidateNotesCoalescing uses this to tell "our own
     // merge" apart from any other mutation (a different command, an explicit Undo/Redo, a direct
@@ -110,6 +112,8 @@ public sealed class EditingSession : ICanvasGestureEditingSession
         // keystroke -- the open session's entry is no longer safely mergeable (it may not even be
         // on top of the undo stack any more), so the next keystroke must start a fresh entry.
         _notesCoalesceSlideIndex = null;
+        _notesCoalesceOriginal = null;
+        _notesCoalesceMapping = null;
     }
 
     // ── Public model access ───────────────────────────────────────────────────────
@@ -1984,6 +1988,9 @@ public sealed class EditingSession : ICanvasGestureEditingSession
         SetSlideNotesText(_currentSlideIndex, text);
     }
 
+    internal void SetCurrentSlideNotesText(string? text, SpeakerNotesTextEditPlanner.Change? change) =>
+        SetSlideNotesText(_currentSlideIndex, text, change);
+
     /// <summary>
     /// Replaces speaker notes on an arbitrary slide with plain text. This is the shared
     /// mutation entry point for workflows that can navigate independently of the editor's
@@ -2000,17 +2007,31 @@ public sealed class EditingSession : ICanvasGestureEditingSession
     /// that entry (restoring the pre-session notes) and re-executes with the latest full text, so
     /// the whole uninterrupted typing session collapses into a single undo step.
     /// </remarks>
-    public void SetSlideNotesText(int slideIndex, string? text)
+    public void SetSlideNotesText(int slideIndex, string? text) => SetSlideNotesText(slideIndex, text, null);
+
+    private void SetSlideNotesText(int slideIndex, string? text, SpeakerNotesTextEditPlanner.Change? change)
     {
         if (slideIndex < 0 || slideIndex >= Presentation.Slides.Count)
             return;
 
-        var newNotes = BuildNotesTextBody(text, Presentation.Slides[slideIndex].Notes);
+        var coalescing = _notesCoalesceSlideIndex == slideIndex && Bus.CanUndo;
+        var original = coalescing
+            ? _notesCoalesceOriginal
+            : TextBodyModelCloner.CloneTextBody(Presentation.Slides[slideIndex].Notes);
+        var mapping = SpeakerNotesTextEditPlanner.ComposeMapping(
+            original,
+            SpeakerNotesTextEditPlanner.PlainText(Presentation.Slides[slideIndex].Notes),
+            text ?? string.Empty,
+            coalescing ? _notesCoalesceMapping : null,
+            change);
+        // Always rebuild against the pre-typing snapshot. A temporarily edited field or
+        // equation can then regain its native payload when the user types it back.
+        var newNotes = SpeakerNotesTextEditPlanner.Build(text, original, mapping);
 
         _notesCoalescingInProgress = true;
         try
         {
-            if (_notesCoalesceSlideIndex == slideIndex && Bus.CanUndo)
+            if (coalescing)
                 Bus.Undo();
 
             Bus.Execute(new SetSlideNotesCommand(slideIndex, newNotes));
@@ -2021,6 +2042,8 @@ public sealed class EditingSession : ICanvasGestureEditingSession
         }
 
         _notesCoalesceSlideIndex = slideIndex;
+        _notesCoalesceOriginal = original;
+        _notesCoalesceMapping = mapping;
     }
 
     /// <summary>
@@ -2159,100 +2182,6 @@ public sealed class EditingSession : ICanvasGestureEditingSession
     {
         if (CurrentSlide is null) return;
         Bus.Execute(new SetSlideNotesCommand(_currentSlideIndex, notes));
-    }
-
-    private static TextBody? BuildNotesTextBody(string? text, TextBody? existingNotes)
-    {
-        if (string.IsNullOrEmpty(text))
-            return null;
-
-        var body = TextBodyModelCloner.CloneTextBody(existingNotes) ?? new TextBody();
-        var existingParagraphs = body.Paragraphs.ToArray();
-        body.Paragraphs.Clear();
-        var lines = text
-            .Replace("\r\n", "\n", StringComparison.Ordinal)
-            .Replace('\r', '\n')
-            .Split('\n', StringSplitOptions.None);
-        for (var lineIndex = 0; lineIndex < lines.Length; lineIndex++)
-        {
-            var template = existingParagraphs.Length == 0
-                ? null
-                : existingParagraphs[Math.Min(lineIndex, existingParagraphs.Length - 1)];
-            var para = template is null
-                ? new Paragraph()
-                : TextBodyModelCloner.CloneParagraph(template);
-            para.Runs.Clear();
-
-            var line = lines[lineIndex];
-            if (line.Length > 0)
-                AppendNotesLineRuns(para, template, line);
-
-            body.Paragraphs.Add(para);
-        }
-
-        return body;
-    }
-
-    private static void AppendNotesLineRuns(Paragraph destination, Paragraph? template, string line)
-    {
-        var templates = template?.Runs
-            .Where(run => !string.IsNullOrEmpty(run.Text))
-            .ToArray()
-            ?? Array.Empty<Run>();
-
-        if (templates.Length == 0)
-        {
-            destination.Runs.Add(CreatePlainNotesRun(line, null));
-            return;
-        }
-
-        // Distribute the new line's characters across the old runs' character-style spans, in
-        // order, so formatting the source paragraph carried (bold word, colored span, ...) lines
-        // up with the same stretch of text it applied to before. The LAST template absorbs every
-        // remaining character instead of being capped at its own original length: typing (or
-        // deleting) at the end of a paragraph only ever changes how much text that trailing span
-        // covers, not the number of spans. Capping it and then spilling the rest into a brand-new
-        // run was the bug (round-164 freep-notes-handouts F2) -- since the very first keystroke
-        // has no template yet and always produces a single one-character run, every later
-        // keystroke's "leftover" character landed in yet another new one-character run, so a
-        // paragraph typed one key at a time ended up as one Run object per character instead of a
-        // single coherent run.
-        var offset = 0;
-        for (var i = 0; i < templates.Length; i++)
-        {
-            if (offset >= line.Length)
-                break;
-
-            var runTemplate = templates[i];
-            var isLastTemplate = i == templates.Length - 1;
-            var length = isLastTemplate
-                ? line.Length - offset
-                : Math.Min(runTemplate.Text.Length, line.Length - offset);
-            destination.Runs.Add(CreatePlainNotesRun(
-                line.Substring(offset, length),
-                runTemplate));
-            offset += length;
-        }
-    }
-
-    private static Run CreatePlainNotesRun(string text, Run? template)
-    {
-        var run = template is null
-            ? new Run()
-            : TextBodyModelCloner.CloneRun(template);
-
-        // The notes pane edits plain text, so discard non-text payloads while retaining
-        // every authored character-style span from the source notes paragraph.
-        run.Text = text;
-        run.InlineImage = null;
-        run.InlineImageWidthEmu = null;
-        run.InlineImageHeightEmu = null;
-        run.InlineOleObject = null;
-        run.InlineTable = null;
-        run.Hyperlink = null;
-        run.Field = null;
-        run.Math = null;
-        return run;
     }
 
     // ── Default shape factories (used by ribbon insert commands) ──────────────────
@@ -4646,7 +4575,8 @@ public sealed class EditingSession : ICanvasGestureEditingSession
         IEnumerable<IEnumerable<double?>> values,
         ChartType                          chartType,
         IEnumerable<IEnumerable<double?>>? xValues,
-        IEnumerable<IEnumerable<double?>>? bubbleSizes)
+        IEnumerable<IEnumerable<double?>>? bubbleSizes,
+        IReadOnlyList<int?>? sourceSeriesIndices = null)
     {
         if (CurrentSlide is null || _selectedShapeIds.Count == 0) return;
         Bus.Execute(new ReplaceChartDataCommand(
@@ -4657,7 +4587,8 @@ public sealed class EditingSession : ICanvasGestureEditingSession
             values,
             chartType,
             xValues,
-            bubbleSizes));
+            bubbleSizes,
+            sourceSeriesIndices));
     }
 
     /// <summary>Applies common chart title, legend, label, and gridline options as one undo step.</summary>

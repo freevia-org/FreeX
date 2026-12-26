@@ -106,18 +106,14 @@ public sealed class DocumentViewPolishTests
             "tab-positioned items use AvailableWidth=0 so the draw loop does not add an alignment offset");
     }
 
-    // ── Test HF-TAB-3: second segment of "Left\tRight" is at the centre tab (stop 1) ───────────────
-    // With a single \t between two segments, the second segment goes to stop-index 1 = centre tab.
-    // The centre tab sits at availWidth/2 from _contentLeft; with centre-alignment the text's visual
-    // centre is at that position, so X ≈ _contentLeft + availWidth/2 - textWidth/2.
 
     [Fact]
-    public async Task HF_single_tab_second_segment_is_near_centre_stop()
+    public async Task HF_single_tab_uses_document_default_stop()
     {
         IReadOnlyList<(string Text, double X, double Y, TextAlignment Alignment, double AvailableWidth)>? items = null;
         var ran = await OnUiThread(() =>
         {
-            var doc = DocWithTabHeader("Left\tRight");
+            var doc = DocWithTabHeader("\tRight");
             var view = new DocumentView();
             view.LoadDocument(doc);
             view.Measure(new Size(816, 4000));
@@ -129,26 +125,13 @@ public sealed class DocumentViewPolishTests
         var rightItems = items!.Where(i => i.Text == "Right").ToList();
         rightItems.Should().NotBeEmpty("the second segment of 'Left\\tRight' must produce an HfRenderItem");
         var rightItem = rightItems[0];
+        rightItem.X.Should().BeApproximately(ContentLeft + 48, 1, "the default 36pt tab interval is 48 DIPs");
 
-        // Default centre tab: stop at ContentWidth/2 relative to _contentLeft = 312px.
-        // Centre-aligned: X = _contentLeft + 312 - textWidth/2.
-        // The text must be right of _contentLeft and left of _contentLeft + ContentWidth.
-        var rightEdge = ContentLeft + ContentWidth;
-        // X > _contentLeft (it must have been shifted right by the centre stop).
-        rightItem.X.Should().BeGreaterThan(ContentLeft,
-            "the centre-tab segment must be positioned right of the left content edge");
-        rightItem.X.Should().BeLessThanOrEqualTo(rightEdge,
-            "the segment X must not exceed the right content edge");
-        // The text's visual midpoint ≈ X + textWidth/2 should be near ContentWidth/2 from contentLeft.
-        // We can check X is less than ContentLeft + ContentWidth/2 (since it's left-adjusted from the stop).
-        rightItem.X.Should().BeLessThan(ContentLeft + ContentWidth / 2 + 50,
-            "for a short word, the centre-tab X must be close to the midpoint (within ~50px)");
     }
 
-    // ── Test HF-TAB-4: triple segment "Title\t\tPage N" — page number at right tab ──────────────
 
     [Fact]
-    public async Task HF_triple_tab_page_number_is_at_right_stop()
+    public async Task HF_consecutive_tabs_use_consecutive_default_stops()
     {
         IReadOnlyList<(string Text, double X, double Y, TextAlignment Alignment, double AvailableWidth)>? items = null;
         var ran = await OnUiThread(() =>
@@ -159,6 +142,7 @@ public sealed class DocumentViewPolishTests
             var pageRun = new Run(string.Empty, RunFormatting.Default) { FieldKind = RunFieldKind.PageNumber };
             headerPara.Runs.Add(pageRun);
             var doc = DocWithTabHeaderParagraph(headerPara);
+            doc.Page.DefaultTabStopPt = 144;
             var view = new DocumentView();
             view.LoadDocument(doc);
             view.Measure(new Size(816, 4000));
@@ -174,14 +158,9 @@ public sealed class DocumentViewPolishTests
         reportItems[0].X.Should().BeApproximately(ContentLeft, 1.0,
             "the first segment (stop-index 0) must be at the left (_contentLeft)");
 
-        // Page number "1" should be at the right tab (stop-index 2 → default right tab = availWidth).
         var pageItems = items!.Where(i => i.Text == "1").ToList();
         pageItems.Should().NotBeEmpty("the PAGE field (stop-index 2) must produce an item");
-        var rightEdge = ContentLeft + ContentWidth;
-        pageItems[0].X.Should().BeGreaterThan(ContentLeft + ContentWidth * 0.6,
-            "stop-index 2 (right tab) must position the page number well into the right portion of the H/F");
-        pageItems[0].X.Should().BeLessThanOrEqualTo(rightEdge,
-            "the page-number item X must not exceed the right edge of the content area");
+        pageItems[0].X.Should().BeApproximately(ContentLeft + 384, 1, "two tabs advance through two 144pt stops");
     }
 
     // ── Test HF-TAB-5: explicit right TabStop overrides the default ───────────────────────────────
@@ -228,6 +207,91 @@ public sealed class DocumentViewPolishTests
     }
 
     // ══════════════════════════════════════════════════════════════════════════════════════════════
+    [Fact]
+    public async Task HF_tabs_use_custom_document_interval_after_a_long_prefix()
+    {
+        double x = 0;
+        var ran = await OnUiThread(() =>
+        {
+            var doc = DocWithTabHeader("A prefix over 96 pixels\tEnd");
+            doc.Page.DefaultTabStopPt = 300;
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 4000));
+            x = view.HeaderFooterItemsFull.Single(item => item.Text == "End").X;
+        });
+        if (!ran) return;
+        x.Should().BeApproximately(ContentLeft + 400, 1, "the next 300pt interval follows the measured prefix");
+    }
+
+    [Theory]
+    [InlineData("Long prefix\tRight")]
+    [InlineData("Long prefix\t\tRight")]
+    public async Task HF_explicit_tabs_advance_from_measured_pen_even_when_stops_are_passed(string text)
+    {
+        double rightX = 0;
+        var ran = await OnUiThread(() =>
+        {
+            var paragraph = new Paragraph
+            {
+                Formatting = new ParagraphFormatting
+                {
+                    TabStops = new[]
+                    {
+                        new TabStop(5, TabStopAlignment.Left),
+                        new TabStop(200, TabStopAlignment.Right),
+                    },
+                },
+            };
+            paragraph.Runs.Add(new Run(text, RunFormatting.Default));
+            var view = new DocumentView();
+            view.LoadDocument(DocWithTabHeaderParagraph(paragraph));
+            view.Measure(new Size(816, 4000));
+            rightX = view.HeaderFooterItemsFull.Single(item => item.Text == "Right").X;
+        });
+
+        if (!ran) return;
+        rightX.Should().BeGreaterThan(ContentLeft + 140, "the right stop must not be replaced by the already-passed 5pt stop");
+    }
+
+    [Theory]
+    [InlineData(TabLeader.Heavy)]
+    [InlineData(TabLeader.MiddleDot)]
+    [InlineData(TabLeader.Dots)]
+    public async Task HF_authored_leaders_follow_header_and_footer_positions(TabLeader leader)
+    {
+        var ran = await OnUiThread(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            doc.Blocks.Add(new Paragraph("Body"));
+            Paragraph StoryParagraph(string text) => new(text)
+            {
+                Formatting = new ParagraphFormatting
+                {
+                    TabStops = new[] { new TabStop(200, TabStopAlignment.Right, leader) },
+                },
+            };
+            var header = new HeaderFooter();
+            header.Paragraphs.Add(StoryParagraph("Header\tEnd"));
+            var footer = new HeaderFooter();
+            footer.Paragraphs.Add(StoryParagraph("Footer\tEnd"));
+            doc.FinalSectionHeadersFooters.Header = header;
+            doc.FinalSectionHeadersFooters.Footer = footer;
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 4000));
+            var items = view.HeaderFooterItemsFull;
+            foreach (var label in new[] { "Header", "Footer" })
+            {
+                var item = items.Single(i => i.Text == label);
+                view.TabLeaderSpans.Should().Contain(span => span.Leader == leader
+                    && Math.Abs(span.Y - item.Y) < 0.1 && span.X2 > span.X1 && span.X1 >= item.X);
+            }
+        });
+        if (!ran) return;
+    }
+
     // PART 2 — Chart annotations (axis titles, data labels, legend)
     // ══════════════════════════════════════════════════════════════════════════════════════════════
 

@@ -52,7 +52,7 @@ public sealed partial class PasteCellsCommandTests
         }
 
         var destinationStart = new CellAddress(sheet.Id, 4, 4);
-        var destinationEnd = new CellAddress(sheet.Id, 7, 6);
+        var destinationEnd = new CellAddress(sheet.Id, 7, 7);
         var command = PasteCommandFactory.CreateInternalPasteCommand(
             wb,
             sheet.Id,
@@ -115,7 +115,7 @@ public sealed partial class PasteCellsCommandTests
         sheet.SetCell(sourceStart, first);
         sheet.SetCell(sourceEnd, second);
         var destinationStart = new CellAddress(sheet.Id, 4, 4);
-        var destinationEnd = new CellAddress(sheet.Id, 6, 5);
+        var destinationEnd = new CellAddress(sheet.Id, 7, 5);
 
         var command = PasteCommandFactory.CreateInternalPasteCommand(
             wb,

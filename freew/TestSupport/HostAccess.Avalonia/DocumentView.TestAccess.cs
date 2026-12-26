@@ -21,6 +21,12 @@ namespace FreeW.App.Avalonia.Editing;
 
 public sealed partial class DocumentView
 {
+    internal (string Text, int Start, int End)? ImeContextForTest() =>
+        TryGetImeContext(out var text, out var selection) ? (text, selection.Start, selection.End) : null;
+
+    internal void SetImeSelectionForTest(int start, int end) =>
+        SetImeSelection(new global::Avalonia.Input.TextInput.TextSelection(start, end));
+
     internal void DrawFloatingGroupsForTest(global::Avalonia.Media.DrawingContext context)
     {
         foreach (var group in _floatingGroups)
@@ -455,6 +461,8 @@ public sealed partial class DocumentView
     /// alone provides.
     /// </summary>
     internal bool ActivateContentControlAtForTest(Point point) => TryActivateContentControl(point);
+    internal bool ActivateLegacyFieldAtForTest(Point point) => TryActivateLegacyField(point);
+    internal bool LeaveLegacyFieldAtForTest(Point point) => LeaveLegacyFieldOnPointer(point);
 
     /// <summary>
     /// Operates the content control the header/footer caret sits on — the click gesture's own path, which
@@ -880,6 +888,9 @@ public sealed partial class DocumentView
 
     internal void UpdateCellTextDragForTest(Point point, bool copy = false) => UpdateCellTextDrag(point, copy);
     internal void CommitCellTextDragForTest(Point point, bool copy = false) => CommitCellTextDrag(point, copy);
+    internal bool TryArmNestedTextDragForTest(Point point) => TryArmNestedTextDrag(point);
+    internal void UpdateNestedTextDragForTest(Point point, bool copy) => UpdateNestedTextDrag(point, copy);
+    internal void CommitNestedTextDragForTest(Point point, bool copy) => CommitNestedTextDrag(point, copy);
     internal void CancelCellTextDragForTest() => CancelCellTextDrag();
 
     /// <summary>

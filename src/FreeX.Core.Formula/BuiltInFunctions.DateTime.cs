@@ -264,7 +264,7 @@ public static partial class BuiltInFunctions
     {
         if (value is ErrorValue valueError) return valueError;
         if (returnTypeValue is ErrorValue returnTypeError) return returnTypeError;
-        double rawReturnType = returnTypeValue is BlankValue ? 1 : ToNumber(returnTypeValue);
+        double rawReturnType = ToNumber(returnTypeValue);
         if (!double.IsFinite(rawReturnType)) return ErrorValue.Num;
         return WeekdayScalar(value, (int)rawReturnType, uses1904DateSystem);
     }
@@ -754,7 +754,7 @@ public static partial class BuiltInFunctions
     {
         if (args[0] is ErrorValue e) return e;
         if (args.Count > 1 && args[1] is ErrorValue e1) return e1;
-        var returnTypeArg = args.Count > 1 ? args[1] : BlankValue.Instance;
+        var returnTypeArg = args.Count > 1 ? args[1] : new NumberValue(1);
         var uses1904DateSystem = ctx.Uses1904DateSystem;
         return MapBinaryMathArgs(args[0], returnTypeArg, (value, returnType) => WeeknumScalar(value, returnType, uses1904DateSystem));
     }
@@ -762,7 +762,7 @@ public static partial class BuiltInFunctions
     private static ScalarValue WeeknumScalar(ScalarValue value, ScalarValue returnTypeValue, bool uses1904DateSystem)
     {
         if (returnTypeValue is BoolValue) return ErrorValue.Value;
-        double rawReturnType = returnTypeValue is not BlankValue ? ToNumber(returnTypeValue) : 1;
+        double rawReturnType = ToNumber(returnTypeValue);
         if (!double.IsFinite(rawReturnType)) return ErrorValue.Num;
         int returnType = (int)rawReturnType;
         return WeeknumScalar(value, returnType, uses1904DateSystem);
@@ -843,29 +843,26 @@ public static partial class BuiltInFunctions
 
     private static ScalarValue Workday(IReadOnlyList<ScalarValue> args, IEvalContext ctx)
     {
-        if (args[0] is ErrorValue e0) return e0;
-        if (args[1] is ErrorValue e1) return e1;
-        if (args.Count > 2 && args[2] is ErrorValue e2) return e2;
+        if (!WorkdayRangesCompatible(args[0], args[1])) return ErrorValue.Value;
         var uses1904DateSystem = ctx.Uses1904DateSystem;
-        if (!TryCollectHolidays(args.Count > 2 ? args[2] : null, uses1904DateSystem, out var holidays, out var holidayError))
-            return holidayError!;
-        return MapBinaryMathArgs(args[0], args[1], (startDate, daysValue) => WorkdayScalar(startDate, daysValue, holidays, uses1904DateSystem));
+        TryCollectWorkdayHolidays(args.Count > 2 ? args[2] : null, uses1904DateSystem, false, out var holidays, out var holidayError);
+        return MapBinaryMathArgs(args[0], args[1], (startDate, daysValue) =>
+            WorkdayScalar(startDate, daysValue, holidays, holidayError, uses1904DateSystem));
     }
 
-    private static ScalarValue WorkdayScalar(ScalarValue startDate, ScalarValue daysValue, HashSet<double> holidays, bool uses1904DateSystem)
+    private static ScalarValue WorkdayScalar(ScalarValue startDate, ScalarValue daysValue, HashSet<double> holidays, ErrorValue? holidayError, bool uses1904DateSystem)
     {
-        double rawDays = ToNumber(daysValue);
-        if (!double.IsFinite(rawDays)) return ErrorValue.Num;
-        if (rawDays < int.MinValue + 1 || rawDays > int.MaxValue) return ErrorValue.Num;
-        // Excel truncates a fractional workday offset toward zero. Floor would move a negative
-        // fraction to an extra prior workday (for example -1.5 becomes -2 instead of -1).
-        return WorkdayScalar(startDate, (int)Math.Truncate(rawDays), holidays, uses1904DateSystem);
+        startDate = WorkdayDateArgument(startDate, uses1904DateSystem);
+        if (startDate is ErrorValue) return startDate;
+        if (!TryWorkdayOffset(daysValue, uses1904DateSystem, out int days, out var offsetError)) return offsetError!;
+        double serial = ((NumberValue)startDate).Value;
+        if (days == 0) return new NumberValue(serial - (uses1904DateSystem ? 1462 : 0));
+        if (holidayError is not null) return holidayError;
+        return WorkdayScalar(serial, days, holidays, uses1904DateSystem);
     }
 
-    private static ScalarValue WorkdayScalar(ScalarValue startDate, int days, HashSet<double> holidays, bool uses1904DateSystem)
+    private static ScalarValue WorkdayScalar(double serial, int days, HashSet<double> holidays, bool uses1904DateSystem)
     {
-        startDate = DateSerialArgument(startDate, uses1904DateSystem);
-        if (!TrySerialToDateTime(startDate, uses1904DateSystem, out _)) return ErrorValue.Num;
         // WORKDAY always returns a whole-day serial — Excel discards any time-of-day
         // fraction carried by the start date before walking forward/back.
         //
@@ -874,9 +871,8 @@ public static partial class BuiltInFunctions
         // DateTime as serial 59 ("1900-02-28"), so re-deriving the serial from a DateTime
         // after stepping through that boundary would silently skip serial 60 (a single
         // AddDays(1) from serial 59 lands straight on serial 61).
-        double serial = Math.Floor(ToNumber(startDate));
         int sign = days < 0 ? -1 : 1;
-        double maxSerial = ExcelDateSystem.DateToSerial(DateTime.MaxValue.Date, uses1904DateSystem);
+        double maxSerial = ExcelDateSystem.DateToSerial(DateTime.MaxValue.Date, false);
         // Even an all-working calendar cannot satisfy more offsets than the number of
         // available serial days. Reject impossible offsets before walking the calendar.
         if (Math.Abs((long)days) > (sign < 0 ? serial : maxSerial - serial))
@@ -893,35 +889,34 @@ public static partial class BuiltInFunctions
         {
             serial += sign;
             if (serial < 0 || serial > maxSerial) return ErrorValue.Num;
-            if (ExcelDowToMonIndex(serial, uses1904DateSystem) < 5 && !holidays.Contains(serial))
+            if (ExcelDowToMonIndex(serial, false) < 5 && !holidays.Contains(serial))
                 remaining--;
         }
         // Excel returns #NUM! when the resulting workday falls outside the valid serial-date range.
         // The pre-refactor loop got this implicitly by calling SerialToDate() on every candidate day
         // (which threw past the max serial); the serial-keyed holiday lookup no longer does, so the
         // out-of-range result must be validated explicitly here.
-        if (!TrySerialToDateTime(new NumberValue(serial), uses1904DateSystem, out _))
+        if (serial < (uses1904DateSystem ? 1462 : 0) || serial > maxSerial)
             return ErrorValue.Num;
-        return new NumberValue(serial);
+        return new NumberValue(serial - (uses1904DateSystem ? 1462 : 0));
     }
 
     private static ScalarValue Networkdays(IReadOnlyList<ScalarValue> args, IEvalContext ctx)
     {
-        if (args[0] is ErrorValue e0) return e0;
-        if (args[1] is ErrorValue e1) return e1;
-        if (args.Count > 2 && args[2] is ErrorValue e2) return e2;
+        if (!WorkdayRangesCompatible(args[0], args[1])) return ErrorValue.Value;
         var uses1904DateSystem = ctx.Uses1904DateSystem;
-        if (!TryCollectHolidays(args.Count > 2 ? args[2] : null, uses1904DateSystem, out var holidays, out var holidayError))
-            return holidayError!;
-        return MapBinaryMathArgs(args[0], args[1], (startDate, endDate) => NetworkdaysScalar(startDate, endDate, holidays, uses1904DateSystem));
+        TryCollectWorkdayHolidays(args.Count > 2 ? args[2] : null, uses1904DateSystem, true, out var holidays, out var holidayError);
+        return MapBinaryMathArgs(args[0], args[1], (startDate, endDate) =>
+            NetworkdaysScalar(startDate, endDate, holidays, holidayError, uses1904DateSystem));
     }
 
-    private static ScalarValue NetworkdaysScalar(ScalarValue startDate, ScalarValue endDate, HashSet<double> holidays, bool uses1904DateSystem)
+    private static ScalarValue NetworkdaysScalar(ScalarValue startDate, ScalarValue endDate, HashSet<double> holidays, ErrorValue? holidayError, bool uses1904DateSystem)
     {
-        startDate = DateSerialArgument(startDate, uses1904DateSystem);
-        endDate = DateSerialArgument(endDate, uses1904DateSystem);
-        if (!TrySerialToDateTime(startDate, uses1904DateSystem, out _)) return ErrorValue.Num;
-        if (!TrySerialToDateTime(endDate, uses1904DateSystem, out _)) return ErrorValue.Num;
+        startDate = WorkdayDateArgument(startDate, uses1904DateSystem);
+        if (startDate is ErrorValue) return startDate;
+        endDate = WorkdayDateArgument(endDate, uses1904DateSystem);
+        if (endDate is ErrorValue) return endDate;
+        if (holidayError is not null) return holidayError;
         // Count in Excel-serial space rather than via DateTime subtraction: DateTime collapses
         // the 1900 phantom leap day (serial 60, "1900-02-29") onto the same real date as serial
         // 59 ("1900-02-28"), so a span whose endpoints straddle that boundary would otherwise
@@ -931,13 +926,81 @@ public static partial class BuiltInFunctions
         int sign = startSerial <= endSerial ? 1 : -1;
         double lo = Math.Min(startSerial, endSerial);
         double hi = Math.Max(startSerial, endSerial);
-        int count = CountExcelWeekdaysInclusive(lo, hi, uses1904DateSystem);
+        int count = CountExcelWeekdaysInclusive(lo, hi, false);
         foreach (var hSerial in holidays)
         {
-            if (hSerial >= lo && hSerial <= hi && ExcelDowToMonIndex(hSerial, uses1904DateSystem) < 5)
+            if (hSerial >= lo && hSerial <= hi && ExcelDowToMonIndex(hSerial, false) < 5)
                 count--;
         }
         return new NumberValue(sign * count);
+    }
+
+    // Workday functions use the 1900 serial calendar internally. A literal
+    // date string in a 1904 workbook is parsed in that workbook's epoch
+    // before being interpreted as a 1900 serial.
+    private static ScalarValue WorkdayDateArgument(ScalarValue value, bool uses1904DateSystem)
+    {
+        if (value is ErrorValue) return value;
+        if (value is BoolValue) return ErrorValue.Value;
+        bool literal1904 = uses1904DateSystem && value is DirectTextLiteralValue;
+        value = DateFunctionSerial(value, uses1904DateSystem);
+        if (value is ErrorValue) return value;
+        double serial = Math.Floor(((NumberValue)value).Value);
+        if (!TrySerialToDateTime(new NumberValue(serial), uses1904DateSystem, out _)) return ErrorValue.Num;
+        return new NumberValue(serial + (uses1904DateSystem && !literal1904 ? 1462 : 0));
+    }
+
+    private static bool WorkdayRangesCompatible(ScalarValue first, ScalarValue second) =>
+        first is not RangeValue a || second is not RangeValue b ||
+        ((a.RowCount == b.RowCount || a.RowCount == 1 || b.RowCount == 1) &&
+         (a.ColCount == b.ColCount || a.ColCount == 1 || b.ColCount == 1));
+
+    private static bool TryWorkdayOffset(ScalarValue value, bool uses1904DateSystem, out int days, out ErrorValue? error)
+    {
+        days = 0;
+        error = null;
+        if (value is ErrorValue valueError) { error = valueError; return false; }
+        if (value is BoolValue) { error = ErrorValue.Value; return false; }
+        double raw;
+        if (value is TextValue or DirectTextLiteralValue)
+        {
+            if (!ExcelTextNumberParser.TryParse(ToText(value), out raw, uses1904DateSystem))
+            {
+                error = ErrorValue.Value;
+                return false;
+            }
+        }
+        else raw = ToNumber(value);
+        if (!double.IsFinite(raw) || raw < int.MinValue + 1 || raw > int.MaxValue)
+        {
+            error = ErrorValue.Num;
+            return false;
+        }
+        days = (int)Math.Truncate(raw);
+        return true;
+    }
+
+    private static bool TryCollectWorkdayHolidays(ScalarValue? arg, bool uses1904DateSystem, bool networkdays,
+        out HashSet<double> holidays, out ErrorValue? error)
+    {
+        holidays = new HashSet<double>();
+        error = null;
+        if (arg is null or BlankValue) return true;
+        if (arg is RangeValue)
+        {
+            if (!TryCollectHolidays(arg, uses1904DateSystem, out var rangeHolidays, out error)) return false;
+            foreach (double serial in rangeHolidays) holidays.Add(serial + (uses1904DateSystem ? 1462 : 0));
+            return true;
+        }
+        if (arg is ErrorValue argError) { error = argError; return false; }
+        if (arg is BoolValue) { error = ErrorValue.Value; return false; }
+        var date = WorkdayDateArgument(arg, uses1904DateSystem);
+        if (date is ErrorValue dateError) { error = dateError; return false; }
+        double result = ((NumberValue)date).Value;
+        // WORKDAY's scalar holidays use the workbook calendar even for literals.
+        if (!networkdays && uses1904DateSystem && arg is DirectTextLiteralValue) result += 1462;
+        holidays.Add(result);
+        return true;
     }
 
     private static int CountWeekdaysInclusive(DateTime lo, DateTime hi)

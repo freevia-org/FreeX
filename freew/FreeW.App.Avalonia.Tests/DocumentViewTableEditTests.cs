@@ -254,6 +254,30 @@ public sealed class DocumentViewTableEditTests
         info.Value.Offset.Should().Be(2, "landing at end of 'A1' (length 2)");
     }
 
+    [Fact]
+    public async Task ControlTab_in_table_cell_inserts_a_literal_tab_and_is_undoable()
+    {
+        string? after = null;
+        string? undone = null;
+        (int TableBlock, int Row, int Col, int ParaIdx, int Offset)? caret = null;
+        var ran = await OnUiThread(() =>
+        {
+            var (view, idx, table) = MakeTableView();
+            view.PlaceCaretInCell(idx, row: 0, col: 0, paraIdx: 0, offset: 1);
+            view.SimulateKeyForTest(global::Avalonia.Input.Key.Tab, control: true);
+            after = table.Rows[0].Cells[0].PlainText;
+            caret = view.CellCaretInfo;
+            view.Undo();
+            undone = table.Rows[0].Cells[0].PlainText;
+        });
+
+        if (!ran) return;
+        after.Should().Be("A\t1");
+        caret.Should().NotBeNull();
+        caret!.Value.Col.Should().Be(0, "Ctrl+Tab inserts a tab instead of moving to the next cell");
+        undone.Should().Be("A1");
+    }
+
     // ── test 8: non-table caret regression — body typing unaffected ──────────────────────────────
 
     [Fact]

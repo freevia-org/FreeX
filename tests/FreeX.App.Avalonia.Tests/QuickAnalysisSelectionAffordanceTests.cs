@@ -26,6 +26,23 @@ public sealed class QuickAnalysisSelectionAffordanceTests
     private static readonly HeadlessUnitTestSession Session =
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(RibbonHeadlessApp).Assembly);
 
+    [Theory]
+    [InlineData(0, 3, Key.Right, 2)]
+    [InlineData(2, 3, Key.Left, 0)]
+    [InlineData(2, 3, Key.Right, null)]
+    [InlineData(0, 3, Key.Down, 3)]
+    [InlineData(2, 3, Key.Down, 4)]
+    [InlineData(4, 3, Key.Up, 0)]
+    [InlineData(4, 3, Key.Down, null)]
+    public void QuickAnalysisUnarrangedTilesNavigateWithinTheirWrapRows(
+        int current, int columns, Key key, int? expected)
+    {
+        var find = typeof(MainWindow).GetMethod("FindQuickAnalysisUnarrangedNeighbor",
+            BindingFlags.Static | BindingFlags.NonPublic)!;
+        var enabled = new[] { true, false, true, true, true };
+        find.Invoke(null, [enabled, current, columns, key]).Should().Be(expected);
+    }
+
     [Fact]
     public void QuickAnalysisGeometryUsesDisplayedSizesAndSplitPanes()
     {
@@ -171,6 +188,8 @@ public sealed class QuickAnalysisSelectionAffordanceTests
                 var destination = new CellAddress(sheet.Id, 2, 4);
                 var originalStyle = window.Session.Workbook.GetStyle(StyleId.Default).Clone();
                 originalStyle.NumberFormat = "0.00";
+                originalStyle.Bold = true;
+                originalStyle.Italic = true;
                 var originalStyleId = window.Session.Workbook.RegisterStyle(originalStyle);
                 sheet.SetStyleOnly(destination.Row, destination.Col, originalStyleId);
                 var range = new GridRange(new CellAddress(sheet.Id, 2, 2), new CellAddress(sheet.Id, 3, 3));
@@ -186,10 +205,54 @@ public sealed class QuickAnalysisSelectionAffordanceTests
                 typeof(MainWindow).GetMethod("ShowQuickAnalysisPreview", BindingFlags.Instance | BindingFlags.NonPublic)!
                     .Invoke(window, [item]);
                 var layer = GetPrivateField<Canvas>(window, "_quickAnalysisPreviewLayer")!;
-                layer.Children.OfType<TextBlock>().Select(t => t.Text).Should().BeEquivalentTo([first, second]);
+                var labels = layer.GetVisualDescendants().OfType<TextBlock>().ToArray();
+                labels.Select(t => t.Text).Should().BeEquivalentTo([first, second]);
+                labels.Single(t => t.Text == first).FontWeight.Should().Be(global::Avalonia.Media.FontWeight.Bold);
+                labels.Single(t => t.Text == first).FontStyle.Should().Be(global::Avalonia.Media.FontStyle.Italic);
                 sheet.GetCell(2, 4).Should().BeNull();
                 sheet.GetCell(3, 4).Should().BeNull();
                 sheet.GetEffectiveStyleId(destination.Row, destination.Col).Should().Be(originalStyleId);
+            }
+            finally
+            {
+                window.AllowCloseWithoutDirtyPromptForParityCapture();
+                window.Close();
+            }
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task QuickAnalysisColorScalePreviewKeepsCellValuesVisible()
+    {
+        await Session.Dispatch(async () =>
+        {
+            var window = new MainWindow([]);
+            window.Show();
+            try
+            {
+                var sheet = window.Session.ActiveSheet;
+                for (uint row = 1; row <= 3; row++)
+                    sheet.SetCell(new CellAddress(sheet.Id, row, 1), new NumberValue(row * 10));
+                var range = new GridRange(new CellAddress(sheet.Id, 1, 1), new CellAddress(sheet.Id, 3, 1));
+                window.Session.SelectRange(range);
+                window.Session.UpdateViewportSize(881, 1440);
+                typeof(MainWindow).GetMethod("RefreshShell", BindingFlags.Instance | BindingFlags.NonPublic)!
+                    .Invoke(window, ["Ready"]);
+                Layout(window);
+                await DrainAsync();
+                var item = new QuickAnalysisShellSession().FindOpenItem(sheet, range,
+                    QuickAnalysisShellCapabilities.DialogBacked, "format.colorscale");
+                item.Should().NotBeNull();
+                typeof(MainWindow).GetMethod("ShowQuickAnalysisPreview", BindingFlags.Instance | BindingFlags.NonPublic)!
+                    .Invoke(window, [item]);
+                var layer = GetPrivateField<Canvas>(window, "_quickAnalysisPreviewLayer")!;
+                var cells = layer.Children.OfType<Border>().Where(border => border.Child is not null).ToArray();
+                cells.Should().HaveCount(3);
+                cells.SelectMany(cell => cell.GetVisualDescendants().OfType<TextBlock>())
+                    .Select(label => label.Text).Should().Contain(["10", "20", "30"]);
+                cells.Select(cell => cell.Background?.ToString()).Distinct().Should().HaveCount(3);
+                sheet.ConditionalFormats.Should().BeEmpty();
             }
             finally
             {
@@ -260,6 +323,11 @@ public sealed class QuickAnalysisSelectionAffordanceTests
                 sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new TextValue("Product"));
                 sheet.SetCell(new CellAddress(sheet.Id, 1, 2), new TextValue("Sales"));
                 sheet.SetCell(new CellAddress(sheet.Id, 2, 1), new TextValue("A"));
+                var styledCell = sheet.GetCell(2, 1)!;
+                styledCell.StyleId = window.Session.Workbook.RegisterStyle(new CellStyle
+                {
+                    Italic = true, WrapText = true, HorizontalAlignment = HorizontalAlignment.Center
+                });
                 sheet.SetCell(new CellAddress(sheet.Id, 2, 2), new NumberValue(10));
                 sheet.SetCell(new CellAddress(sheet.Id, 3, 1), new TextValue("B"));
                 sheet.SetCell(new CellAddress(sheet.Id, 3, 2), new NumberValue(20));
@@ -276,9 +344,10 @@ public sealed class QuickAnalysisSelectionAffordanceTests
                 typeof(MainWindow).GetMethod("ShowQuickAnalysisPreview", BindingFlags.Instance | BindingFlags.NonPublic)!
                     .Invoke(window, [item]);
                 var layer = GetPrivateField<Canvas>(window, "_quickAnalysisPreviewLayer")!;
-                var labels = layer.Children.OfType<TextBlock>().ToArray();
+                var labels = layer.GetVisualDescendants().OfType<TextBlock>().ToArray();
                 labels.Select(t => t.Text).Should().Contain(["Product", "Sales", "A", "B"]);
                 labels.Single(t => t.Text == "Product").FontWeight.Should().Be(global::Avalonia.Media.FontWeight.Bold);
+                labels.Single(t => t.Text == "A").FontStyle.Should().Be(global::Avalonia.Media.FontStyle.Italic);
                 layer.Children.OfType<global::Avalonia.Controls.Shapes.Line>().Should().HaveCount(4);
                 sheet.StructuredTables.Should().BeEmpty();
             }
@@ -1097,6 +1166,50 @@ public sealed class QuickAnalysisSelectionAffordanceTests
             {
                 foreach (var owned in window.OwnedWindows.ToArray())
                     owned.Close();
+                window.AllowCloseWithoutDirtyPromptForParityCapture();
+                window.Close();
+            }
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task QuickAnalysisSparklinePreviewUsesWorksheetZoom()
+    {
+        await Session.Dispatch(async () =>
+        {
+            var window = new MainWindow([]);
+            window.Show();
+            try
+            {
+                var sheet = window.Session.ActiveSheet;
+                for (uint col = 1; col <= 3; col++)
+                    sheet.SetCell(new CellAddress(sheet.Id, 1, col), new NumberValue(col * 10));
+                window.Session.SetZoomPercent(200);
+                var range = new GridRange(new CellAddress(sheet.Id, 1, 1), new CellAddress(sheet.Id, 1, 3));
+                window.Session.SelectRange(range);
+                window.Session.UpdateViewportSize(881, 1440);
+                typeof(MainWindow).GetMethod("RefreshShell", BindingFlags.Instance | BindingFlags.NonPublic)!
+                    .Invoke(window, ["Ready"]);
+                Layout(window);
+                await DrainAsync();
+                var item = new QuickAnalysisShellSession().FindOpenItem(sheet, range,
+                    QuickAnalysisShellCapabilities.DialogBacked, "sparkline.line");
+                item.Should().NotBeNull();
+                typeof(MainWindow).GetMethod("ShowQuickAnalysisPreview", BindingFlags.Instance | BindingFlags.NonPublic)!
+                    .Invoke(window, [item]);
+                var layer = GetPrivateField<Canvas>(window, "_quickAnalysisPreviewLayer")!;
+                var panel = layer.Children.OfType<SparklineCellPanel>().Single();
+                var size = new Size(panel.Width, panel.Height);
+                panel.Measure(size);
+                panel.Arrange(new Rect(size));
+                var lines = panel.Children.OfType<global::Avalonia.Controls.Shapes.Line>().ToArray();
+                lines.Should().HaveCount(2);
+                lines.Should().OnlyContain(line => Math.Abs(line.StrokeThickness - 2) < 0.001);
+                sheet.Sparklines.Should().BeEmpty();
+            }
+            finally
+            {
                 window.AllowCloseWithoutDirtyPromptForParityCapture();
                 window.Close();
             }

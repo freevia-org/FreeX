@@ -1,6 +1,6 @@
-using Free.Shared.AppServices;
 using Avalonia.Headless;
 using Avalonia.Threading;
+using Free.Shared.AppServices;
 using FreeP.App.Avalonia;
 using FreeP.Core.IO;
 using FreeP.Core.Model;
@@ -31,20 +31,16 @@ public sealed class StartupDocumentAttachmentTests
         await Session.Dispatch(
                 async () =>
                 {
-                    var window = new MainWindow([deckPath],
-                        loadRecentFilesStore: null,
-                        promptSaveChangesAsync: _ => Task.FromResult(SaveChangesPrompt.DontSave),
-                        suppressStartupRecoveryOffer: true);
-                    window.Show();
+                var window = new MainWindow([deckPath], loadRecentFilesStore: null,
+                    promptSaveChangesAsync: _ => Task.FromResult(SaveChangesPrompt.DontSave),
+                    suppressStartupRecoveryOffer: true);
                     try
                     {
+                        window.Show();
 
                         // Exercise the same attach/measure/render/dispatcher settling window as a
                         // real desktop launch, rather than checking constructor state only.
-                        Dispatcher.UIThread.RunJobs();
-                        await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Render);
-                        await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
-                        Dispatcher.UIThread.RunJobs();
+                        await SettleDispatcherAsync();
 
                         window.IsDirty.Should().BeFalse();
                         window.DirtyGeneration.Should().Be(0);
@@ -53,12 +49,12 @@ public sealed class StartupDocumentAttachmentTests
                         // Replaying the loaded value is a no-op and must not create an edit.
                         window.NotesPaneForAccessibilityTests.Text.Should().Be("Speaker notes loaded at startup");
                         window.NotesPaneForAccessibilityTests.Text = "Speaker notes loaded at startup";
-                        Dispatcher.UIThread.RunJobs();
+                        await SettleDispatcherAsync();
                         window.IsDirty.Should().BeFalse();
                         window.DirtyGeneration.Should().Be(0);
 
                         window.NotesPaneForAccessibilityTests.Text = "A genuine post-startup notes edit";
-                        Dispatcher.UIThread.RunJobs();
+                        await SettleDispatcherAsync();
                         window.IsDirty.Should().BeTrue();
                         window.DirtyGeneration.Should().Be(1);
 
@@ -75,6 +71,13 @@ public sealed class StartupDocumentAttachmentTests
                         await HeadlessUiThread.CloseWindowAsync(window);
                     }
                 },
-            CancellationToken.None);
+            CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(45));
+    }
+
+    private static async Task SettleDispatcherAsync()
+    {
+        foreach (var priority in new[] { DispatcherPriority.Render, DispatcherPriority.Background })
+            await Dispatcher.UIThread.InvokeAsync(() => { }, priority).GetTask()
+                .WaitAsync(TimeSpan.FromSeconds(15));
     }
 }

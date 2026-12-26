@@ -5,6 +5,7 @@ using Avalonia.Media;
 
 using FreeX.App.Avalonia.Charts;
 using FreeX.App.Presentation.Charts;
+using FreeX.App.Services;
 using FreeX.App.Presentation.Charts.Editing;
 using FreeX.App.Presentation.Charts.Selection;
 using FreeX.App.Presentation.DrawingInteraction;
@@ -288,6 +289,15 @@ public sealed partial class MainWindow
 
             if (point.Properties.IsLeftButtonPressed)
             {
+                if (HasHyperlinkActivationModifier(args.KeyModifiers) && !args.KeyModifiers.HasFlag(KeyModifiers.Shift) &&
+                    chart.Hyperlink is { } link &&
+                    HyperlinkNavigationPlanner.TryCreateDrawingObjectPlan(link, _session.CurrentFilePath, out var linkPlan))
+                {
+                    args.Handled = true;
+                    RunGuarded(() => OpenDrawingHyperlinkAsync(link));
+                    return;
+                }
+
                 // A resize handle or a press on the chart area of the already-selected chart begins a
                 // move/resize drag; a press on any inner element (title, legend, axis, series...)
                 // selects that element instead, like Excel.

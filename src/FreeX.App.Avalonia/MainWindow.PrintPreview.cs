@@ -524,7 +524,27 @@ public sealed partial class MainWindow
         {
             if (e.KeyModifiers is KeyModifiers.Control or KeyModifiers.Meta)
             {
-                if (e.Key == Key.F && findBox.IsEnabled)
+                if (e.Key == Key.P)
+                {
+                    if (printIcon.IsEnabled)
+                        printIcon.RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                    e.Handled = true;
+                }
+                else if (e.Key is Key.Home or Key.End && e.Source is not TextBox)
+                {
+                    navigator = navigator.JumpTo(e.Key == Key.Home ? 0 : pageCount - 1);
+                    Render();
+                    e.Handled = true;
+                }
+                else if (e.Key == Key.A && textCanvas is not null &&
+                         e.Source is not TextBox &&
+                         !(e.Source is Visual source && source.FindAncestorOfType<TextBox>() is not null))
+                {
+                    textCanvas.Focus();
+                    textCanvas.SelectAllText();
+                    e.Handled = true;
+                }
+                else if (e.Key == Key.F && findBox.IsEnabled)
                 {
                     findBox.Focus();
                     findBox.SelectAll();
@@ -2047,7 +2067,7 @@ public sealed partial class MainWindow
                     AddPreviewLine(canvas, instruction);
                     break;
                 case PrintPreviewPaintKind.Text:
-                    AddPreviewText(canvas, index, instruction);
+                    AddPreviewText(canvas, index, instruction, transparent: instruction.SearchOnly);
                     break;
                 case PrintPreviewPaintKind.Ellipse:
                     AddPreviewEllipse(canvas, instruction);
@@ -2698,7 +2718,10 @@ public sealed partial class MainWindow
                 DrawingShapeTextHAlign.Right => TextAlignment.Right,
                 _ => TextAlignment.Left
             };
-            text.TextWrapping = TextWrapping.Wrap;
+            // A transparent selection layer must avoid Avalonia's wrapping loop for explicit line
+            // breaks in mixed-direction shape text. The shape visual remains responsible for wrapping.
+            text.TextWrapping = instruction.SearchOnly && instruction.Text.Contains('\n')
+                ? TextWrapping.NoWrap : TextWrapping.Wrap;
             text.Width = Math.Max(0, instruction.Width);
             foreach (var inline in paragraph.Inlines)
             {
@@ -2733,7 +2756,10 @@ public sealed partial class MainWindow
         var top = instruction.Top;
         if (instruction.TextBoxBlock is { } textBox)
         {
-            text.TextWrapping = TextWrapping.Wrap;
+            // Avalonia's wrapping formatter can loop on mixed-direction text with explicit line breaks.
+            // The shape visual supplies the painted wrapping; this transparent block serves selection.
+            text.TextWrapping = textBox.TextWrap && !(instruction.SearchOnly && instruction.Text.Contains('\n'))
+                ? TextWrapping.Wrap : TextWrapping.NoWrap;
             text.Width = Math.Max(0, textBox.TextBounds.Width);
             text.Measure(new Size(text.Width, double.PositiveInfinity));
             var available = Math.Max(0, textBox.TextBounds.Height);

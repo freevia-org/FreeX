@@ -286,17 +286,88 @@ public sealed partial class DocumentView
     /// <summary>
     /// AV-A11Y: ticks/unticks the check-box field a semantic node describes, through the same public
     /// interaction the mouse uses — so the control's lock and the document's protection still decide,
-    /// and the change is undoable. Table cells address their own paragraph; a header/footer field is not
-    /// reachable from the body semantic tree and is not offered.
+    /// and the change is undoable. Header/footer tables share their paragraphs with the flat story.
     /// </summary>
     internal bool AutomationToggleContentControl(DocumentAccessibilityNode node)
     {
         if (node.Kind != DocumentAccessibilityNodeKind.ContentControl
             || node.ContentControlKind != FreeW.Core.Model.ContentControlKind.CheckBox
-            || node.BlockIndex < 0
             || node.RunIndex < 0)
         {
             return false;
+        }
+
+        if (node.IsLegacyFormField)
+        {
+            if (AutomationValueParagraph(node) is not { } paragraph || node.RunIndex >= paragraph.Runs.Count
+                || paragraph.Runs[node.RunIndex].ComplexField is not { FormField: { } legacy } field
+                || !LegacyFormFieldInteractionPlanner.CanFill(legacy, RestrictEditingPolicy)
+                || ContentControlInteractionPlanner.IsBlockContentControlLocked(paragraph.BlockContentControl)
+                || LegacyFormFieldInteractionPlanner.ToggleCheckBox(legacy) is not { } toggled)
+                return false;
+            _bus.Execute(new SetLegacyFormFieldCommand(field, toggled.Text, toggled.Field));
+            InvalidateLayoutAndVisual();
+            return true;
+        }
+
+        if (node.StoryKind != DocumentAccessibilityStoryKind.Body)
+        {
+            if (AutomationHeaderFooterContext(node) is not { Paragraph: { } paragraph } story
+                || node.RunIndex >= paragraph.Runs.Count)
+                return false;
+            var source = paragraph.Runs[node.RunIndex];
+            if (!ContentControlInteractionPlanner.CanEditExistingContentControl(source, RestrictEditingPolicy)
+                || ContentControlInteractionPlanner.ToggleCheckBox(source) is not { } updated)
+                return false;
+            var flatIndex = story.Story.Paragraphs.IndexOf(paragraph);
+            if (flatIndex < 0)
+                return false;
+            var target = MakeHfTarget(story.Store, story.Slot, flatIndex);
+            _bus.Execute(new ReplaceHeaderFooterContentControlRunSpanCommand(
+                target.SectionIndex, target.UseFinalSectionStore,
+                HeaderFooterDialogPlanner.CommandSlotIndexFor(target.Slot), target.ParaIdx,
+                node.RunIndex, 1, [updated]));
+            InvalidateLayoutAndVisual();
+            return true;
+        }
+
+        if (node.BlockIndex < 0)
+            return false;
+        if (node.TablePath is { Count: > 0 } path)
+        {
+            if (node.BlockIndex >= _doc.Blocks.Count || _doc.Blocks[node.BlockIndex] is not Table table)
+                return false;
+            foreach (var step in path)
+            {
+                if (step.RowIndex < 0 || step.RowIndex >= table.Rows.Count
+                    || step.CellIndex < 0 || step.CellIndex >= table.Rows[step.RowIndex].Cells.Count)
+                    return false;
+                var cell = table.Rows[step.RowIndex].Cells[step.CellIndex];
+                if (step.TableIndex < 0 || step.TableIndex >= cell.NestedTables.Count)
+                    return false;
+                table = cell.NestedTables[step.TableIndex];
+            }
+            if (TableGridProjection.At(table, node.RowIndex, node.ColumnIndex) is not { } projected
+                || node.ParagraphIndex < 0 || node.ParagraphIndex >= projected.Cell.Paragraphs.Count)
+                return false;
+            var paragraph = projected.Cell.Paragraphs[node.ParagraphIndex];
+            if (node.RunIndex >= paragraph.Runs.Count)
+                return false;
+            var run = paragraph.Runs[node.RunIndex];
+            if (!ContentControlInteractionPlanner.CanEditExistingContentControl(run, RestrictEditingPolicy)
+                || ContentControlInteractionPlanner.ToggleCheckBox(run) is not { } updated)
+                return false;
+
+            var address = new TableParagraphAddress(node.RowIndex, projected.CellIndex, node.ParagraphIndex);
+            for (var index = path.Count - 1; index >= 0; index--)
+            {
+                var step = path[index];
+                address = new TableParagraphAddress(step.RowIndex, step.CellIndex, -1, step.TableIndex, address);
+            }
+            _bus.Execute(new ReplaceNestedContentControlRunSpanCommand(
+                node.BlockIndex, address, node.RunIndex, 1, [updated]));
+            InvalidateLayoutAndVisual();
+            return true;
         }
 
         return node.RowIndex >= 0 && node.ColumnIndex >= 0 && node.ParagraphIndex >= 0
@@ -410,7 +481,7 @@ public sealed partial class DocumentView
         }
         if (node.ObjectPath is { Count: > 0 } objectPath
             && TryGetFloatingGroupChildGeometry(node.BlockIndex, node.RunIndex, objectPath, out var groupChild))
-            rectangles.Add(groupChild.Child.Rect);
+            rectangles.Add(AutomationFloatingGroupChildBounds(groupChild));
 
         switch (node.Kind)
         {
@@ -430,45 +501,59 @@ public sealed partial class DocumentView
                     rectangles.AddRange(_images
                         .Where(image => image.BlockIndex == node.BlockIndex
                             && (imageModel is null || ReferenceEquals(image.Model, imageModel)))
-                        .Select(image => image.Rect));
+                        .Select(image => RotateAutomationBounds(image.Rect, image.Model.RotationAngle)));
                     rectangles.AddRange(_floatingImages
                         .Where(image => image.BlockIndex == node.BlockIndex
                             && image.RunIndex == node.RunIndex
                             && (imageModel is null || ReferenceEquals(image.Model, imageModel)))
-                        .Select(image => image.Rect));
+                        .Select(image => RotateAutomationBounds(image.Rect, image.Model.RotationAngle)));
                 }
                 break;
             case DocumentAccessibilityNodeKind.Shape:
                 if (node.ObjectPath is not { Count: > 0 })
                 {
-                    rectangles.AddRange(_inlineShapes.Where(item => item.BlockIndex == node.BlockIndex && item.RunIndex == node.RunIndex).Select(item => item.Rect));
-                    rectangles.AddRange(_floatingShapes.Where(item => item.BlockIndex == node.BlockIndex && item.RunIndex == node.RunIndex).Select(item => item.Rect));
+                    rectangles.AddRange(_inlineShapes
+                        .Where(item => item.BlockIndex == node.BlockIndex && item.RunIndex == node.RunIndex)
+                        .Select(item => RotateAutomationBounds(item.Rect, item.RotationAngle)));
+                    rectangles.AddRange(_floatingShapes
+                        .Where(item => item.BlockIndex == node.BlockIndex && item.RunIndex == node.RunIndex)
+                        .Select(item => RotateAutomationBounds(item.Rect, item.RotationAngle)));
                 }
                 break;
             case DocumentAccessibilityNodeKind.Chart:
                 if (node.ObjectPath is not { Count: > 0 })
                 {
-                    rectangles.AddRange(_inlineCharts.Where(item => item.BlockIndex == node.BlockIndex && item.RunIndex == node.RunIndex).Select(item => item.Rect));
-                    rectangles.AddRange(_floatingCharts.Where(item => item.BlockIndex == node.BlockIndex && item.RunIndex == node.RunIndex).Select(item => item.Rect));
+                    rectangles.AddRange(_inlineCharts.Where(item => item.BlockIndex == node.BlockIndex && item.RunIndex == node.RunIndex)
+                        .Select(item => RotateAutomationBounds(item.Rect, item.Model?.RotationAngle ?? 0)));
+                    rectangles.AddRange(_floatingCharts.Where(item => item.BlockIndex == node.BlockIndex && item.RunIndex == node.RunIndex)
+                        .Select(item => RotateAutomationBounds(item.Rect, item.Model?.RotationAngle ?? 0)));
                 }
                 break;
             case DocumentAccessibilityNodeKind.WordArt:
                 if (node.ObjectPath is not { Count: > 0 })
                 {
-                    rectangles.AddRange(_inlineWordArts.Where(item => item.BlockIndex == node.BlockIndex && item.RunIndex == node.RunIndex).Select(item => item.Rect));
-                    rectangles.AddRange(_floatingWordArts.Where(item => item.BlockIndex == node.BlockIndex && item.RunIndex == node.RunIndex).Select(item => item.Rect));
+                    rectangles.AddRange(_inlineWordArts
+                        .Where(item => item.BlockIndex == node.BlockIndex && item.RunIndex == node.RunIndex)
+                        .Select(item => RotateAutomationBounds(item.Rect, item.RotationAngle)));
+                    rectangles.AddRange(_floatingWordArts
+                        .Where(item => item.BlockIndex == node.BlockIndex && item.RunIndex == node.RunIndex)
+                        .Select(item => RotateAutomationBounds(item.Rect, item.RotationAngle)));
                 }
                 break;
             case DocumentAccessibilityNodeKind.SmartArt:
                 if (node.ObjectPath is not { Count: > 0 })
                 {
-                    rectangles.AddRange(_inlineSmartArts.Where(item => item.BlockIndex == node.BlockIndex && item.RunIndex == node.RunIndex).Select(item => item.Rect));
-                    rectangles.AddRange(_floatingSmartArts.Where(item => item.BlockIndex == node.BlockIndex && item.RunIndex == node.RunIndex).Select(item => item.Rect));
+                    rectangles.AddRange(_inlineSmartArts.Where(item => item.BlockIndex == node.BlockIndex && item.RunIndex == node.RunIndex)
+                        .Select(item => RotateAutomationBounds(item.Rect, item.Model?.RotationAngle ?? 0)));
+                    rectangles.AddRange(_floatingSmartArts.Where(item => item.BlockIndex == node.BlockIndex && item.RunIndex == node.RunIndex)
+                        .Select(item => RotateAutomationBounds(item.Rect, item.Model?.RotationAngle ?? 0)));
                 }
                 break;
             case DocumentAccessibilityNodeKind.DrawingGroup:
                 if (node.ObjectPath is not { Count: > 0 })
-                    rectangles.AddRange(_floatingGroups.Where(item => item.BlockIndex == node.BlockIndex && item.RunIndex == node.RunIndex).Select(item => item.Rect));
+                    rectangles.AddRange(_floatingGroups
+                        .Where(item => item.BlockIndex == node.BlockIndex && item.RunIndex == node.RunIndex)
+                        .Select(item => RotateAutomationBounds(item.Rect, item.RotationAngle)));
                 break;
             case DocumentAccessibilityNodeKind.EmbeddedObject:
                 rectangles.AddRange(_inlineEmbeddedObjects
@@ -487,7 +572,9 @@ public sealed partial class DocumentView
                 {
                     rectangles.AddRange(_placed
                         .Where(placed => AutomationPlacedCharBelongsToNode(placed, node))
-                        .Select(placed => new Rect(placed.X, placed.Y, Math.Max(1, placed.W), Math.Max(1, placed.LineHeight))));
+                        .Select(placed => RotateCellTextRect(
+                            new Rect(placed.X, placed.Y, Math.Max(1, placed.W), Math.Max(1, placed.LineHeight)),
+                            placed)));
                 }
                 break;
         }
@@ -499,6 +586,54 @@ public sealed partial class DocumentView
                 rectangles.Add(childBounds);
         }
         return UnionRectangles(rectangles);
+    }
+
+    private static Rect RotateAutomationBounds(Rect rect, double angleDegrees)
+    {
+        var radians = angleDegrees * Math.PI / 180.0;
+        if (!double.IsFinite(radians) || Math.Abs(Math.Sin(radians)) < 1e-10)
+            return rect;
+
+        var center = rect.Center;
+        var sin = Math.Sin(radians);
+        var cos = Math.Cos(radians);
+        Point Rotate(Point point)
+        {
+            var x = point.X - center.X;
+            var y = point.Y - center.Y;
+            return new Point(center.X + x * cos - y * sin, center.Y + x * sin + y * cos);
+        }
+
+        var corners = new[]
+        {
+            Rotate(rect.TopLeft), Rotate(rect.TopRight), Rotate(rect.BottomLeft), Rotate(rect.BottomRight)
+        };
+        var left = corners.Min(point => point.X);
+        var top = corners.Min(point => point.Y);
+        var right = corners.Max(point => point.X);
+        var bottom = corners.Max(point => point.Y);
+        return new Rect(left, top, right - left, bottom - top);
+    }
+
+    private static Rect AutomationFloatingGroupChildBounds(FloatingGroupChildGeometry geometry)
+    {
+        var child = geometry.Child;
+        var rect = child.Rect;
+        var plannerRect = ToPlannerRect(rect);
+        var points = new[] { rect.TopLeft, rect.TopRight, rect.BottomRight, rect.BottomLeft }
+            .Select(point => DocumentViewLayoutPlanner.TransformPointThroughGroupChain(
+                ToPlannerPoint(point),
+                plannerRect,
+                child.RotationAngle,
+                child.FlipH,
+                child.FlipV,
+                geometry.ParentTransforms))
+            .ToArray();
+        var left = points.Min(point => point.XDip);
+        var top = points.Min(point => point.YDip);
+        var right = points.Max(point => point.XDip);
+        var bottom = points.Max(point => point.YDip);
+        return new Rect(left, top, right - left, bottom - top);
     }
 
     private Paragraph? AutomationNestedParagraph(DocumentAccessibilityNode node)

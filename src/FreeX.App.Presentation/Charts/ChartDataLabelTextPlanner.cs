@@ -11,6 +11,9 @@ namespace FreeX.App.Presentation.Charts;
 /// </summary>
 public static class ChartDataLabelTextPlanner
 {
+    public static string[] SplitLines(string text) => text.Replace("\r\n", "\n", StringComparison.Ordinal)
+        .Replace('\r', '\n').Split('\n');
+
     /// <summary>Families that support Excel's option to display labels beyond axis bounds.</summary>
     public static bool SupportsAxisBoundedLabels(ChartType type) =>
         type is ChartType.Column or ChartType.StackedColumn or ChartType.PercentStackedColumn
@@ -229,13 +232,12 @@ public static class ChartDataLabelTextPlanner
             var paragraphs = root.Descendants()
                 .Where(element => element.Name.LocalName == "p")
                 .Select(paragraph => string.Concat(paragraph.Descendants()
-                    .Where(element => element.Name.LocalName == "t")
-                    .Select(element => element.Value)))
-                .Where(paragraph => paragraph.Length > 0)
+                    .Where(element => element.Name.LocalName is "t" or "br")
+                    .Select(element => element.Name.LocalName == "br" ? "\n" : element.Value)))
                 .ToArray();
             if (paragraphs.Length > 0)
             {
-                text = string.Join(Environment.NewLine, paragraphs);
+                text = string.Join("\n", paragraphs);
                 return true;
             }
 

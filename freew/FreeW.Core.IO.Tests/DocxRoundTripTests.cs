@@ -396,7 +396,10 @@ public class DocxRoundTripTests
                     new TabStop(36, TabStopAlignment.Left, TabLeader.Dots),
                     new TabStop(108, TabStopAlignment.Center, TabLeader.Dashes),
                     new TabStop(216, TabStopAlignment.Right, TabLeader.Underline),
-                    new TabStop(324, TabStopAlignment.Decimal, TabLeader.None)
+                    new TabStop(324, TabStopAlignment.Decimal, TabLeader.None),
+                    new TabStop(396, TabStopAlignment.Left, TabLeader.Heavy),
+                    new TabStop(468, TabStopAlignment.Left, TabLeader.MiddleDot),
+                    new TabStop(500, TabStopAlignment.Bar)
                 ]
             }
         });
@@ -408,7 +411,10 @@ public class DocxRoundTripTests
             new TabStop(36, TabStopAlignment.Left, TabLeader.Dots),
             new TabStop(108, TabStopAlignment.Center, TabLeader.Dashes),
             new TabStop(216, TabStopAlignment.Right, TabLeader.Underline),
-            new TabStop(324, TabStopAlignment.Decimal, TabLeader.None));
+            new TabStop(324, TabStopAlignment.Decimal, TabLeader.None),
+            new TabStop(396, TabStopAlignment.Left, TabLeader.Heavy),
+            new TabStop(468, TabStopAlignment.Left, TabLeader.MiddleDot),
+            new TabStop(500, TabStopAlignment.Bar));
     }
 
     [Fact]
@@ -533,7 +539,9 @@ public class DocxRoundTripTests
                 TabStops =
                 [
                     new TabStop(36, TabStopAlignment.Left, TabLeader.Dots),
-                    new TabStop(108, TabStopAlignment.Left, TabLeader.None)
+                    new TabStop(108, TabStopAlignment.Left, TabLeader.None),
+                    new TabStop(216, TabStopAlignment.Left, TabLeader.Heavy),
+                    new TabStop(324, TabStopAlignment.Left, TabLeader.MiddleDot)
                 ]
             }
         });
@@ -541,10 +549,12 @@ public class DocxRoundTripTests
         var ns = XNamespace.Get("http://schemas.openxmlformats.org/wordprocessingml/2006/main");
         var tabs = WriteDocumentXml(doc).Descendants(ns + "tab").ToList();
 
-        tabs.Should().HaveCount(2);
+        tabs.Should().HaveCount(4);
         tabs[0].Attribute(ns + "leader")!.Value.Should().Be("dot");
         // A None leader writes no w:leader attribute, so leaderless stops stay byte-identical to before.
         tabs[1].Attribute(ns + "leader").Should().BeNull();
+        tabs[2].Attribute(ns + "leader")!.Value.Should().Be("heavy");
+        tabs[3].Attribute(ns + "leader")!.Value.Should().Be("middleDot");
     }
 
     [Fact]

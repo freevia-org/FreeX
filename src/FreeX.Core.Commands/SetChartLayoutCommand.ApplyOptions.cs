@@ -96,14 +96,23 @@ public sealed partial class SetChartLayoutCommand
         options.XAxisDisplayUnits?.Apply(chart, true);
         options.YAxisDisplayUnits?.Apply(chart, false);
         options.SecondaryAxisDisplayUnits?.Apply(chart, false, true);
-        if (options.Title is not null)
+        if (options.Title is not null && (options.Title != chart.Title || options.ReplaceLinkedTitle))
+        {
             chart.Title = options.Title;
+            chart.TitleFormula = null;
+        }
         if (options.TitleOverlay is { } titleOverlay)
             chart.TitleOverlay = titleOverlay;
-        if (options.XAxisTitle is not null)
+        if (options.XAxisTitle is not null && (options.XAxisTitle != chart.XAxisTitle || options.ReplaceLinkedXAxisTitle))
+        {
             chart.XAxisTitle = options.XAxisTitle;
-        if (options.YAxisTitle is not null)
+            chart.XAxisTitleVerbatimXml = null;
+        }
+        if (options.YAxisTitle is not null && (options.YAxisTitle != chart.YAxisTitle || options.ReplaceLinkedYAxisTitle))
+        {
             chart.YAxisTitle = options.YAxisTitle;
+            chart.YAxisTitleVerbatimXml = null;
+        }
         if (options.SecondaryAxisTitle is not null && options.SecondaryAxisTitle != chart.SecondaryAxisTitle)
         {
             chart.SecondaryAxisTitle = options.SecondaryAxisTitle;
@@ -112,7 +121,8 @@ public sealed partial class SetChartLayoutCommand
         if (options.SecondaryAxisTitleFontSize is { } secondaryTitleSize && double.IsFinite(secondaryTitleSize))
         {
             chart.SecondaryAxisTitleFontSize = Math.Clamp(secondaryTitleSize, 6, 72);
-            chart.SecondaryAxisTitleVerbatimXml = null;
+            chart.SecondaryAxisTitleVerbatimXml = UpdateLinkedAxisTitleFontSize(
+                chart.SecondaryAxisTitleVerbatimXml, chart.SecondaryAxisTitleFontSize.Value);
         }
         if (options.SecondaryAxisLabelFontSize is { } secondaryLabelSize && double.IsFinite(secondaryLabelSize))
             chart.SecondaryAxisLabelFontSize = Math.Clamp(secondaryLabelSize, 6, 72);

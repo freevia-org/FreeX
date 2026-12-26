@@ -29,18 +29,20 @@ public sealed class TextLayoutPlannerTests
     }
 
     [Fact]
-    public void PlanShapeAutoFitBounds_LeavesMultiColumnAndFittingShapesUntouched()
+    public void PlanShapeAutoFitBounds_GrowsMultiColumnShapeAndLeavesFittingShapesUntouched()
     {
         var multiColumn = new ResolvedTextLayout
         {
             AutoFitKind = TextAutoFitKind.Shape,
-            ColumnCount = 2
+            ColumnCount = 2,
+            InsetTopDip = 0,
+            InsetBottomDip = 0
         };
         var bounds = new LayoutRect(10, 20, 100, 50);
         var measures = new[] { new TextParagraphMeasure(0, 80, 2, 2) };
 
         TextLayoutPlanner.PlanShapeAutoFitBounds(multiColumn, bounds, measures)
-            .Should().Be(bounds);
+            .Should().Be(new LayoutRect(10, 20, 100, 84));
 
         var fitting = new ResolvedTextLayout { AutoFitKind = TextAutoFitKind.Shape };
         TextLayoutPlanner.PlanShapeAutoFitBounds(
@@ -48,6 +50,27 @@ public sealed class TextLayoutPlannerTests
                 bounds,
                 new[] { new TextParagraphMeasure(0, 1, 0, 0) })
             .Should().Be(bounds);
+    }
+
+    [Fact]
+    public void PlanShapeAutoFitBounds_UsesOrderedParagraphFlowAcrossColumns()
+    {
+        var text = new ResolvedTextLayout
+        {
+            AutoFitKind = TextAutoFitKind.Shape, ColumnCount = 2,
+            InsetTopDip = 0, InsetBottomDip = 0, Anchor = VerticalAnchor.Bottom
+        };
+        var bounds = new LayoutRect(10, 20, 100, 50);
+        var measures = new[]
+        {
+            new TextParagraphMeasure(0, 40, 0, 0),
+            new TextParagraphMeasure(1, 40, 0, 0),
+            new TextParagraphMeasure(2, 40, 0, 0)
+        };
+        var result = TextLayoutPlanner.PlanShapeAutoFitBounds(text, bounds, measures);
+        result.Height.Should().BeApproximately(80, 0.001);
+        result.Y.Should().BeApproximately(-10, 0.001);
+        result.Width.Should().Be(100);
     }
 
     [Fact]

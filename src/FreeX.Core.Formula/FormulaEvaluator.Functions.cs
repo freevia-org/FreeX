@@ -176,6 +176,12 @@ public sealed partial class FormulaEvaluator
         for (var argIndex = 0; argIndex < node.Arguments.Count; argIndex++)
         {
             var arg = node.Arguments[argIndex];
+            // REDUCE/SCAN use the first array element as the seed when the
+            // initial_value slot is omitted, including an explicit leading comma.
+            // A reference to a blank cell remains a supplied seed.
+            if (argIndex == 0 && node.Arguments.Count == 3 &&
+                functionName is "REDUCE" or "SCAN" && arg is OmittedArgumentNode)
+                continue;
 
             // A 3-D sheet-span reference (e.g. Sheet1:Sheet3!A1 or Sheet1:Sheet3!A1:B5) is only
             // valid Excel syntax as a direct argument to an aggregate function (SUM, AVERAGE,
@@ -198,7 +204,7 @@ public sealed partial class FormulaEvaluator
                     {
                         expandedArgs.Add(new RangeValue(new ScalarValue[1, 1] { { BlankValue.Instance } },
                             spanRange.Start.Row, spanRange.Start.ColumnNumber)
-                        { SheetName = $"{spanRange.SheetName}:{spanRange.EndSheetName}" });
+                        { SheetName = $"{spanRange.SheetName}:{spanRange.EndSheetName}", IsSheetReference = true });
                         continue;
                     }
 
@@ -252,14 +258,19 @@ public sealed partial class FormulaEvaluator
             }
             // EDATE and EOMONTH also distinguish an omitted required slot from
             // a reference to an empty cell.
-            else if (arg is OmittedArgumentNode && functionName is "EDATE" or "EOMONTH")
+            else if (arg is OmittedArgumentNode &&
+                     (functionName is "EDATE" or "EOMONTH" ||
+                      (argIndex < 2 && functionName is "WORKDAY" or "NETWORKDAYS" or "WORKDAY.INTL" or "NETWORKDAYS.INTL")))
             {
                 expandedArgs.Add(ErrorValue.NA);
             }
             // WEEKNUM resolves a literal text argument differently from a text
             // cell in a 1904-date-system workbook. Preserve its provenance.
             else if (arg is StringNode directText && (isDirectTextCoercingAggregate || functionName == "WEEKNUM" ||
-                     (argIndex == 0 && functionName is "EDATE" or "EOMONTH")))
+                     (argIndex == 0 && functionName is "EDATE" or "EOMONTH") ||
+                     (argIndex < 2 && functionName is "WORKDAY" or "NETWORKDAYS" or "WORKDAY.INTL" or "NETWORKDAYS.INTL") ||
+                     (argIndex == 2 && functionName == "NETWORKDAYS") ||
+                     (argIndex == 3 && functionName == "NETWORKDAYS.INTL")))
             {
                 expandedArgs.Add(new DirectTextLiteralValue(directText.Value));
             }
@@ -310,6 +321,18 @@ public sealed partial class FormulaEvaluator
                 }
 
                 expandedArgs.Add(BuildRangeValueOrError(new RangeRefNode(cell, cell, cell.SheetName), context));
+            }
+            else if (functionName == "WEEKNUM" && argIndex == 1 && arg is OmittedArgumentNode)
+            {
+                // A skipped WEEKNUM return type defaults to 1. A blank cell
+                // reference is numeric 0 and is an invalid return type.
+                expandedArgs.Add(new NumberValue(1));
+            }
+            else if (functionName == "NPV" && argIndex > 0 && arg is OmittedArgumentNode)
+            {
+                // An empty cash-flow slot occupies a period with value zero.
+                // A reference to an empty cell is instead ignored by NPV.
+                expandedArgs.Add(new NumberValue(0));
             }
             else if (functionName == "TEXTSPLIT" && argIndex == 5 && arg is OmittedArgumentNode)
             {
@@ -528,6 +551,16 @@ public sealed partial class FormulaEvaluator
                 else if (functionName == "TAKE" && argIndex is 1 or 2 &&
                          arg is not OmittedArgumentNode && value is BlankValue)
                     // An explicit blank count is zero. An omitted slot retains the full axis.
+                    expandedArgs.Add(new NumberValue(0));
+                else if (functionName is "WRAPROWS" or "WRAPCOLS" && argIndex == 2 &&
+                         arg is not OmittedArgumentNode && value is BlankValue ||
+                         functionName == "EXPAND" && argIndex is 1 or 2 &&
+                         arg is not OmittedArgumentNode && value is BlankValue)
+                    // Explicit blanks are zero; omitted arguments retain their defaults.
+                    expandedArgs.Add(new NumberValue(0));
+                else if (functionName == "SEQUENCE" && argIndex < 4 &&
+                         arg is not OmittedArgumentNode && value is BlankValue)
+                    // A referenced blank is zero; an omitted slot defaults to one.
                     expandedArgs.Add(new NumberValue(0));
                 else
                     expandedArgs.Add(value);

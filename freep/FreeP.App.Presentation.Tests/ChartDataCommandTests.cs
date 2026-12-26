@@ -14,6 +14,31 @@ namespace FreeP.App.Compositor.Tests;
 /// </summary>
 public sealed class ChartDataCommandTests
 {
+    [Fact]
+    public void ReorderedDialogSeries_KeepOriginalSeriesMetadataAndUndo()
+    {
+        var (presentation, bus, id) = MakeChartPresentation();
+        var chart = presentation.Slides[0].Shapes[0].Chart!;
+        var sales = chart.Series[0];
+        var budget = chart.Series[1];
+        var planner = ChartDataDialogPlanner.FromChart(chart);
+        planner.MoveSeries(1, 0).Should().BeTrue();
+        var plan = planner.BuildCommitPlan();
+        plan.SourceSeriesIndices.Should().Equal(1, 0);
+
+        bus.Execute(new ReplaceChartDataCommand(0, id, plan.Categories, plan.SeriesNames,
+            plan.ValuesForCommand(), plan.ChartType, plan.XValuesForCommand(),
+            plan.BubbleSizesForCommand(), plan.SourceSeriesIndices));
+
+        chart.Series[0].Should().BeSameAs(budget);
+        chart.Series[1].Should().BeSameAs(sales);
+        chart.Series[0].Values[0].Should().Be(120);
+        bus.Undo();
+        chart.Series[0].Should().BeSameAs(sales);
+        chart.Series[1].Should().BeSameAs(budget);
+        chart.Series[0].Values[0].Should().Be(100);
+    }
+
     // ── Helpers ────────────────────────────────────────────────────────────────────
 
     private static (Presentation p, PresentationCommandBus bus, uint chartShapeId) MakeChartPresentation()
@@ -2210,6 +2235,36 @@ public sealed class ChartDataCommandTests
     }
 
     [Fact]
+    public void SetChartSeriesOptions_CombinesOnPrimaryAxisAndRestoresGroupMembership()
+    {
+        var (p, bus, id) = MakeChartPresentation();
+        var chart = p.Slides[0].Shapes[0].Chart!;
+        var group = new ChartPlotGroup { ChartType = ChartType.Line, XAxis = new ChartAxis { ReverseOrder = true } };
+        group.Categories.AddRange(["X", "Y", "Z"]);
+        chart.AdditionalPlotGroups.Add(group);
+        chart.Series[1].PlotGroupIndex = 1;
+        chart.Series[1].OverrideChartType = ChartType.Line;
+        chart.Series.Add(new ChartSeries { Name = "Other", PlotGroupIndex = 1, OverrideChartType = ChartType.Line, Values = { 1, 2, 3 } });
+        bus.Execute(new SetChartSeriesOptionsCommand(0, id, new ChartSeriesOptions(
+            1, false, false, null, ChartMarkerSymbol.Auto, null, OverrideChartType: ChartType.LineMarkers)));
+        chart.Series[1].OnSecondaryAxis.Should().BeFalse();
+        chart.Series[1].PlotGroupIndex.Should().Be(2);
+        chart.Series[2].PlotGroupIndex.Should().Be(1);
+        chart.AdditionalPlotGroups[1].Categories.Should().Equal(group.Categories);
+        chart.AdditionalPlotGroups[1].XAxis.Should().BeSameAs(group.XAxis);
+        using var stream = new MemoryStream();
+        PptxPackageWriter.Write(p, stream);
+        stream.Position = 0;
+        var restored = PptxPackageReader.Read(stream).Slides[0].Shapes[0].Chart!;
+        restored.Series[1].OverrideChartType.Should().Be(ChartType.LineMarkers);
+        restored.Series[1].OnSecondaryAxis.Should().BeFalse();
+        bus.Undo();
+        chart.AdditionalPlotGroups.Should().ContainSingle().Which.Should().BeSameAs(group);
+        chart.Series[1].PlotGroupIndex.Should().Be(1);
+        chart.Series[1].OverrideChartType.Should().Be(ChartType.Line);
+    }
+
+    [Fact]
     public void SetChartSeriesOptions_AuthorsComboOverrideAndUndoRestoresIt()
     {
         var (p, bus, id) = MakeChartPresentation();
@@ -2219,7 +2274,7 @@ public sealed class ChartDataCommandTests
             0,
             id,
             new ChartSeriesOptions(
-                1, false, false, null, ChartMarkerSymbol.Auto, null,
+                1, false, true, null, ChartMarkerSymbol.Auto, null,
                 OverrideChartType: ChartType.LineMarkers)));
 
         chart.Series[1].OverrideChartType.Should().Be(ChartType.LineMarkers);

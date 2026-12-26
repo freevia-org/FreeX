@@ -2493,7 +2493,7 @@ public sealed class MacOsAppReadinessPreflightTests
                         _formatPainterButton,
                         UiText.Get("MainWindow_TooltipDescription_CopyFormattingFromOnePlaceAndApplyItToAnother"));
                     _formatPainterMenuItem.Header = "Format Painter";
-                    _formatPainterMenuItem.Click += (_, _) => CaptureFormatPainterSource(persistent: false);
+                    _formatPainterMenuItem.Click += (_, _) => ToggleFormatPainter();
                     homeMenu.Items.Add(_formatPainterMenuItem);
                     _formatPainterButton.IsEnabled = isIdle;
                     _formatPainterMenuItem.IsEnabled = _formatPainterButton.IsEnabled;
@@ -3582,7 +3582,7 @@ public sealed class MacOsAppReadinessPreflightTests
                 private void ZoomTo100Percent() => ApplyZoomPercent(100, "100% Zoom failed.");
                 private void ZoomToSelection() { }
                 private void ApplyZoomPercent(int zoomPercent, string errorMessage) { }
-                private int CalculateZoomToSelectionPercent() => 100;
+                private int CalculateZoomToSelectionPercent(GridRange range) => 100;
                 private double GetActiveZoomFactor() => 1;
                 private void FreezePanesAtActiveCell() { }
                 private void FreezeTopRow() { }
@@ -4687,7 +4687,7 @@ public sealed class MacOsAppReadinessPreflightTests
                 public GridRange SelectCurrentRegionOrAll()
                 {
                     var nextSelection = SelectionRangeService.GetNextCtrlASelection(ActiveSheet, ActiveCell, SelectedRange);
-                    SelectRange(nextSelection);
+                    SelectRanges(nextSelection, [nextSelection], ActiveCell);
                     return nextSelection;
                 }
 

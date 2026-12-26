@@ -24,6 +24,35 @@ namespace FreeX.Core.IO.Tests;
 /// </summary>
 public sealed class R95_DrawingObjectHyperlinkPreservationTests
 {
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void EditedObjectHyperlinkSurvivesSaveAlongsideCellEdit(bool textBox, bool remove)
+    {
+        var anchor = textBox
+            ? TextBoxAnchor("TextBox 1", "Hello", "FF0000", 1, 4, "rIdHlink1")
+            : ShapeAnchor("Rectangle 1", "FF0000", 1, 4, "rIdHlink1");
+        using var package = BuildPackageWithDrawing(anchor, ("rIdHlink1", "https://example.test/old", "External"));
+        var adapter = new XlsxFileAdapter();
+        var workbook = adapter.Load(package);
+        var sheet = workbook.GetSheetAt(0);
+        var kind = textBox ? SelectionPaneObjectKind.TextBox : SelectionPaneObjectKind.Shape;
+        var id = textBox ? sheet.TextBoxes.Single().Id : sheet.DrawingShapes.Single().Id;
+        var link = remove ? null : new DrawingObjectHyperlink("https://example.test/new", "External", "New tip");
+        new SetDrawingObjectHyperlinkCommand(sheet.Id, kind, id, link)
+            .Apply(new TestCommandContext(workbook)).Success.Should().BeTrue();
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 26), new TextValue("Changed"));
+        using var saved = new MemoryStream();
+        adapter.Save(workbook, saved);
+        saved.Position = 0;
+        var reloaded = new XlsxFileAdapter().Load(saved).GetSheetAt(0);
+        var actual = textBox ? reloaded.TextBoxes.Single().Hyperlink : reloaded.DrawingShapes.Single().Hyperlink;
+        actual.Should().Be(link);
+        reloaded.GetValue(new CellAddress(reloaded.Id, 1, 26)).Should().Be(new TextValue("Changed"));
+    }
+
     private static readonly XNamespace WorksheetNs = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
     private static readonly XNamespace RelNs = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
     private static readonly XNamespace PackageRelNs = "http://schemas.openxmlformats.org/package/2006/relationships";

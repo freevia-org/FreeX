@@ -77,7 +77,7 @@ public static partial class BuiltInFunctions
                 : ErrorValue.NA;
 
         if (args[0] is ErrorValue e) return e;
-        if (args[0] is RangeValue range)
+        if (args[0] is RangeValue { IsSheetReference: true } range)
         {
             var sheetName = range.SheetName ?? ctx.CurrentSheet?.Name;
             return sheetName is not null && TryGetSheetIndex(ctx, sheetName, out var rangeIndex)
@@ -85,6 +85,7 @@ public static partial class BuiltInFunctions
                 : ErrorValue.NA;
         }
 
+        if (args[0] is not (TextValue or DirectTextLiteralValue)) return ErrorValue.NA;
         var requestedSheetName = ToText(args[0]);
         return TryGetSheetIndex(ctx, requestedSheetName, out var sheetIndex)
             ? new NumberValue(sheetIndex)
@@ -100,7 +101,7 @@ public static partial class BuiltInFunctions
         }
 
         if (args[0] is ErrorValue e) return e;
-        return args[0] is RangeValue range ? SheetSpanCount(range, ctx) : ErrorValue.Value;
+        return args[0] is RangeValue { IsSheetReference: true } range ? SheetSpanCount(range, ctx) : ErrorValue.NA;
     }
 
     /// <summary>

@@ -29,6 +29,257 @@ public sealed class DocumentViewNoteRenderTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public async Task NoteInlinePicture_OnlyExpandsItsOwnLine(bool endnote)
+    {
+        var ran = await OnUiThread(() =>
+        {
+            using var bitmap = new SKBitmap(2, 2);
+            bitmap.Erase(SKColors.Red);
+            using var image = SKImage.FromBitmap(bitmap);
+            using var png = image.Encode(SKEncodedImageFormat.Png, 100);
+            var doc = endnote ? DocWithEndnote(1, "") : DocWithFootnote(1, "");
+            var content = endnote ? doc.Endnotes[1].Content : doc.Footnotes[1].Content;
+            content.Clear();
+            var paragraph = new Paragraph("First\nSecond ");
+            paragraph.Runs.Add(Run.FromImage(new InlineImage(png.ToArray(), 36, 120)));
+            paragraph.Runs.Add(new Run("\nAfter"));
+            content.Add(paragraph);
+
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 12000));
+            var items = view.NoteRenderItems;
+            var first = items.Single(item => item.Text.Trim() == "First");
+            var second = items.Single(item => item.Text.Trim() == "Second");
+            var after = items.Single(item => item.Text.Trim() == "After");
+            (second.Y - first.Y).Should().BeLessThan(40);
+            (after.Y - second.Y).Should().BeGreaterThan(150);
+        });
+        Assert.True(ran);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task NoteInlinePictures_AppearOnTheirContinuationPageInPdf(bool endnote)
+    {
+        var ran = await OnUiThread(() =>
+        {
+            using var bitmap = new SKBitmap(2, 2);
+            bitmap.Erase(SKColors.Red);
+            using var image = SKImage.FromBitmap(bitmap);
+            using var png = image.Encode(SKEncodedImageFormat.Png, 100);
+            var doc = endnote ? DocWithEndnote(1, "") : DocWithFootnote(1, "");
+            var content = endnote ? doc.Endnotes[1].Content : doc.Footnotes[1].Content;
+            content.Clear();
+            for (var index = 0; index < 130; index++)
+                content.Add(new Paragraph($"Line {index}")
+                {
+                    Formatting = new ParagraphFormatting
+                    {
+                        SpaceBeforePt = 24, SpaceBeforeIsSet = true,
+                        LineRule = LineSpacingRule.Exact, LineHeightPt = 24, LineSpacingIsSet = true
+                    }
+                });
+            var picture = Run.FromImage(new InlineImage(png.ToArray(), 36, 18));
+            picture.HyperlinkUrl = "https://picture.example";
+            var last = new Paragraph();
+            last.Runs.Add(picture);
+            content.Add(last);
+
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 12000));
+            var pages = view.BuildPdfContent().Pages;
+            var imagePage = Enumerable.Range(0, pages.Count)
+                .Single(index => pages[index].Ops.OfType<PdfImage>().Any());
+            imagePage.Should().BeGreaterThan(0);
+            var op = pages[imagePage].Ops.OfType<PdfImage>().Single();
+            op.Width.Should().BeApproximately(36, 0.1);
+            op.Height.Should().BeApproximately(18, 0.1);
+            pages[imagePage].LinkOverlays!.Should().Contain(link => link.Uri == "https://picture.example");
+        });
+        Assert.True(ran);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task NoteHyperlinks_AreFollowableAndExported(bool endnote)
+    {
+        var ran = await OnUiThread(() =>
+        {
+            var doc = endnote ? DocWithEndnote(1, "") : DocWithFootnote(1, "");
+            var content = endnote ? doc.Endnotes[1].Content : doc.Footnotes[1].Content;
+            content.Clear();
+            var paragraph = new Paragraph();
+            paragraph.Runs.Add(new Run("External") { HyperlinkUrl = "https://example.test", HyperlinkTooltip = "Tip" });
+            paragraph.Runs.Add(new Run(" Internal") { HyperlinkAnchor = "Target" });
+            content.Add(paragraph);
+
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 4000));
+            var external = view.NoteRenderItems.First(item => item.Text.Contains("External"));
+            string? activated = null;
+            view.HyperlinkActivated += url => activated = url;
+            view.FollowHyperlinkAtPointForTest(new Point(external.X + 1, external.Y + 1)).Should().BeTrue();
+            activated.Should().Be("https://example.test");
+            var links = view.BuildPdfContent().Pages.SelectMany(page => page.LinkOverlays ?? []).ToArray();
+            links.Should().Contain(link => link.Uri == "https://example.test" && link.Tooltip == "Tip");
+            links.Should().Contain(link => link.DestinationName == "Target");
+        });
+        Assert.True(ran);
+    }
+
+    [Fact]
+    public async Task Endnotes_StartBelowTheFinalTableRow()
+    {
+        var ran = await OnUiThread(() =>
+        {
+            var doc = DocWithEndnote(1, "Endnote");
+            var table = Table.Create(1, 1);
+            table.Rows[0].Cells[0] = new TableCell("TableTop");
+            table.Rows[0].HeightPt = 180;
+            table.Rows[0].HeightRule = TableRowHeightRule.Exact;
+            doc.Blocks.Add(table);
+
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 4000));
+            // Cell text is rendered through the table path; the separator must clear the full row.
+            var separator = view.NoteSeparators.Single();
+            var body = view.GetPlacedForBlock(0).ToArray();
+            separator.Y.Should().BeGreaterThan(body.Max(item => item.Y) + 220);
+        });
+        Assert.True(ran);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task PageFields_InOverflowNotesUseTheirRenderedPhysicalPage(bool endnote, bool complex)
+    {
+        var ran = await OnUiThread(() =>
+        {
+            var doc = endnote ? DocWithEndnote(1, "") : DocWithFootnote(1, "");
+            var content = endnote ? doc.Endnotes[1].Content : doc.Footnotes[1].Content;
+            content.Clear();
+            for (var index = 0; index < 150; index++)
+                content.Add(new Paragraph($"Note line {index}")
+                {
+                    Formatting = new ParagraphFormatting
+                    {
+                        SpaceBeforePt = 24, SpaceBeforeIsSet = true,
+                        LineRule = LineSpacingRule.Exact, LineHeightPt = 24, LineSpacingIsSet = true
+                    }
+                });
+            var field = complex ? Run.ComplexFieldRun(" PAGE ", "stale") : Run.PageNumberField();
+            field.Text = "stale";
+            var last = new Paragraph();
+            last.Runs.Add(field);
+            content.Add(last);
+
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            var count = view.BuildPdfContent().Pages.Count;
+            var origins = Enumerable.Range(0, count).Select(view.RenderedPageOriginForTest).ToArray();
+            var item = view.NoteRenderItems.Last();
+            var page = Enumerable.Range(0, count).Last(p => origins[p].Y <= item.Y);
+            Assert.True(page > 0);
+            item.Text.Should().Be((page + 1).ToString());
+            field.Text.Should().Be("stale");
+        });
+        Assert.True(ran);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PageCounts_IncludePagesCreatedByLongEndnotes(bool complex)
+    {
+        var ran = await OnUiThread(() =>
+        {
+            var doc = DocWithEndnote(1, "");
+            var body = (Paragraph)doc.Blocks[0];
+            body.Runs.Insert(0, Run.NumPagesField("staleBody"));
+            var note = new Paragraph();
+            note.Runs.Add(complex ? Run.ComplexFieldRun(" NUMPAGES ", "staleNote") : Run.NumPagesField("staleNote"));
+            note.Runs.Add(new Run(" " + string.Join(" ", Enumerable.Range(1, 1200).Select(i => $"word{i}"))));
+            doc.Endnotes[1].Content.Clear();
+            doc.Endnotes[1].Content.Add(note);
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 12000));
+            view.PageCount.Should().BeGreaterThan(1);
+            string.Concat(view.GetPlacedForBlock(0).Select(item => item.Ch)).Should().StartWith(view.PageCount.ToString());
+            view.NoteRenderItems.Select(item => item.Text).Should().Contain(view.PageCount.ToString());
+            note.Runs[0].Text.Should().Be("staleNote");
+        });
+        Assert.True(ran);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task NotePageCounts_IncludeFootnoteContinuationPages(bool complex)
+    {
+        var ran = await OnUiThread(() =>
+        {
+            var doc = DocWithFootnote(1, "");
+            var field = complex ? Run.ComplexFieldRun(" NUMPAGES ", "stale") : Run.NumPagesField("stale");
+            var paragraph = new Paragraph();
+            paragraph.Runs.Add(field);
+            paragraph.Runs.Add(new Run(" " + string.Join(" ", Enumerable.Range(1, 700).Select(i => $"word{i}"))));
+            doc.Footnotes[1].Content.Clear();
+            doc.Footnotes[1].Content.Add(paragraph);
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 8000));
+            view.PageCount.Should().BeGreaterThan(1);
+            view.NoteRenderItems.Select(item => item.Text).Should().Contain(view.PageCount.ToString());
+            view.NoteRenderItems.Select(item => item.Text).Should().NotContain("stale");
+            field.Text.Should().Be("stale");
+        });
+        Assert.True(ran);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task NoteFields_ResolveLivePropertiesWithoutMutatingCachedResults(bool endnote)
+    {
+        var ran = await OnUiThread(() =>
+        {
+            var doc = endnote ? DocWithEndnote(1, "") : DocWithFootnote(1, "");
+            doc.Properties.Title = "LiveTitle";
+            var content = endnote ? doc.Endnotes[1].Content : doc.Footnotes[1].Content;
+            content.Clear();
+            var paragraph = new Paragraph();
+            paragraph.Runs.Add(Run.TitleField("OldTitle"));
+            paragraph.Runs.Add(Run.ComplexFieldRun(" TITLE ", "OldComplex"));
+            paragraph.Runs.Add(Run.ComplexFieldRun(" TITLE ", "LockedTitle",
+                sequence: new ComplexFieldSequenceMetadata(IsLocked: true)));
+            content.Add(paragraph);
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 4000));
+            var text = view.NoteRenderItems.Select(item => item.Text).ToArray();
+            text.Should().Contain("LiveTitle");
+            text.Should().Contain("LockedTitle");
+            text.Should().NotContain("OldTitle");
+            text.Should().NotContain("OldComplex");
+            paragraph.Runs[0].Text.Should().Be("OldTitle");
+            paragraph.Runs[1].Text.Should().Be("OldComplex");
+        });
+        Assert.True(ran);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task ScriptBaselines_ArePreservedInPdfNotes(bool endnote)
     {
         var ran = await OnUiThread(() =>
@@ -190,6 +441,32 @@ public sealed class DocumentViewNoteRenderTests
         else
             longX.Should().BeLessThan(shortX);
         pdfLines.Should().BeGreaterThan(10, "the tab leader must also be exported");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task BarStops_DrawVerticalPdfRulesWithoutAdvancingNoteTabs(bool endnote)
+    {
+        var ran = await OnUiThread(() =>
+        {
+            double Render(bool bar)
+            {
+                var doc = endnote ? DocWithEndnote(1, "A\t12.3") : DocWithFootnote(1, "A\t12.3");
+                var paragraph = endnote ? doc.Endnotes[1].Content[0] : doc.Footnotes[1].Content[0];
+                if (bar)
+                    paragraph.Formatting = ParagraphFormatting.Default with { TabStops = [new TabStop(120, TabStopAlignment.Bar)] };
+                var view = new DocumentView();
+                view.LoadDocument(doc);
+                view.Measure(new Size(816, 4000));
+                var rules = view.BuildPdfContent().Pages.SelectMany(page => page.Ops).OfType<PdfLine>()
+                    .Count(line => Math.Abs(line.X1 - line.X2) < 0.01 && Math.Abs(line.LineWidth - 0.75) < 0.01);
+                Assert.Equal(bar ? 1 : 0, rules);
+                return view.NoteRenderItems.Single(item => item.Text.StartsWith("12", StringComparison.Ordinal)).X;
+            }
+            Assert.Equal(Render(false), Render(true), 1);
+        });
+        Assert.True(ran, "The headless drawing backend must be available.");
     }
 
     [Theory]

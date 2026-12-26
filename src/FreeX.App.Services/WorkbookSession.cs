@@ -329,7 +329,11 @@ public sealed partial class WorkbookSession : IDisposable
         _cellEditService.SetFormulaEvaluationOptionsProvider(() => new FormulaEvaluationOptions(
             GetViewTopRow(),
             GetViewLeftCol(),
-            _useR1C1ReferenceStyleProvider()));
+            _useR1C1ReferenceStyleProvider())
+        {
+            OpenWorkbookSheetCount = OpenWorkbookSheetRegistry.SheetCount,
+            SelectedCell = ActiveCell
+        });
 
         Workbook = source.Workbook;
         if (sharedDocumentStateOwner is null)
@@ -358,6 +362,8 @@ public sealed partial class WorkbookSession : IDisposable
             _findReplacePolicyText,
             addresses => AuthorizeProtectedEdit(
                 addresses.Select(address => new GridRange(address, address)), grouped: false));
+        if (sharedDocumentStateOwner is null)
+            OpenWorkbookSheetRegistry.Register(Workbook);
     }
 
     public IReadOnlyList<IFileAdapter> FileAdapters => _adapters;
@@ -442,6 +448,7 @@ public sealed partial class WorkbookSession : IDisposable
             return;
         }
 
+        OpenWorkbookSheetRegistry.Retire(Workbook);
         _cellEditService.RetireWorkbook(Workbook);
         XlsxFileAdapter.DetachSourcePackage(Workbook);
     }
@@ -986,6 +993,8 @@ public sealed partial class WorkbookSession : IDisposable
     public int SelectedRangeStartIndentLevel =>
         GetCellStyle(ActiveCell).IndentLevel;
 
+    public string SelectedRangeStartFontName => GetCellStyle(ActiveCell).FontName;
+
     public double SelectedRangeStartFontSize =>
         GetCellStyle(ActiveCell).FontSize;
 
@@ -1361,7 +1370,8 @@ public sealed partial class WorkbookSession : IDisposable
     public GridRange SelectCurrentRegionOrAll()
     {
         var nextSelection = SelectionRangeService.GetNextCtrlASelection(ActiveSheet, ActiveCell, SelectedRange);
-        SelectRange(nextSelection);
+        // Expanding to the current region or whole sheet keeps the original cell active.
+        SelectRanges(nextSelection, [nextSelection], ActiveCell);
         return nextSelection;
     }
 
@@ -2261,8 +2271,8 @@ public sealed partial class WorkbookSession : IDisposable
 
         var command = plan.CreateCommand();
         if (AllowEditRangePasswordResolver is not null &&
-            Workbook.GetSheet(plan.ListRange.Start.Sheet) is { IsProtected: true } &&
             command.GetCopyDestinationRange(Workbook) is { } destination &&
+            Workbook.GetSheet(destination.Start.Sheet) is { IsProtected: true } &&
             AuthorizeProtectedEdit([destination], grouped: false) is { } failure)
             return failure;
 
@@ -8781,6 +8791,7 @@ public sealed partial class WorkbookSession : IDisposable
         var destinationRange = expandPasteToSelectedRange
             ? GetSinglePasteDestinationRange(destination)
             : new GridRange(destination, destination);
+        destinationRange = PastePlacementPolicy.NormalizePasteSelection(clipboard.SourceRange, destinationRange, options.Transpose);
         var pasteDimensions = GetPasteDimensions(clipboard.SourceRange, options.Transpose);
         if (AuthorizePaste([destinationRange], pasteDimensions.RowCount, pasteDimensions.ColCount) is { } protectionFailure)
             return protectionFailure;

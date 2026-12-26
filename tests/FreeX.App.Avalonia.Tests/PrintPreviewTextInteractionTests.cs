@@ -71,6 +71,28 @@ public sealed class PrintPreviewTextInteractionTests
     });
 
     [Theory]
+    [InlineData(RawInputModifiers.Meta)]
+    [InlineData(RawInputModifiers.Control)]
+    public Task ModalPreviewToolbarFocus_SelectsAndCopiesPageText(RawInputModifiers modifier) =>
+        Run(async (window, clipboard) =>
+        {
+            var sheet = window.Session.ActiveSheet;
+            sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new TextValue("Alpha"));
+            sheet.SetCell(new CellAddress(sheet.Id, 1, 2), new TextValue("Beta"));
+            var dialog = await OpenPreviewAsync(window);
+            var canvas = dialog.GetVisualDescendants().OfType<PrintPreviewTextCanvas>().Single();
+            Find<Button>(dialog, "PrintPreviewZoomInButton").Focus();
+            canvas.HasSelection.Should().BeFalse();
+            dialog.KeyPress(Key.A, modifier, PhysicalKey.A, null);
+            dialog.KeyRelease(Key.A, modifier, PhysicalKey.A, null);
+            canvas.HasSelection.Should().BeTrue();
+            dialog.KeyPress(Key.C, modifier, PhysicalKey.C, null);
+            dialog.KeyRelease(Key.C, modifier, PhysicalKey.C, null);
+            await DrainAsync();
+            clipboard.Text.Should().Contain("Alpha").And.Contain("Beta");
+        });
+
+    [Theory]
     [InlineData(false, RawInputModifiers.Meta)]
     [InlineData(true, RawInputModifiers.Control)]
     public Task SelectAllCopiesTheFocusedPreviewPage(bool backstage, RawInputModifiers modifier) =>
@@ -307,6 +329,85 @@ public sealed class PrintPreviewTextInteractionTests
         public bool Disposed { get; private set; }
         public void Dispose() => Disposed = true;
     }
+
+    [Fact]
+    public Task BackstageFindAcrossRunsClearsSelectionAndStatusWhenQueryChanges() =>
+        Run(async (window, _) =>
+        {
+            var sheet = window.Session.ActiveSheet;
+            var address = new CellAddress(sheet.Id, 1, 1);
+            sheet.SetCell(address, new TextValue("Hello world"));
+            sheet.RichTextRuns[address] =
+            [
+                new CellTextRun("Hello ", true, null, null, null, null, null, null),
+                new CellTextRun("world", null, true, null, null, null, null, null)
+            ];
+            typeof(MainWindow).GetMethod("ShowBackstagePrintPane", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .Invoke(window, null);
+            await DrainAsync();
+            var query = Find<TextBox>(window, "BackstagePrintFindBox");
+            var status = Find<TextBlock>(window, "BackstagePrintFindStatus");
+            var copy = Find<Button>(window, "BackstagePrintCopyButton");
+            void FindNext()
+            {
+                window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+                window.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+            }
+            query.Focus();
+            query.Text = "lo wor";
+            await DrainAsync();
+            FindNext();
+            await DrainAsync();
+            window.GetVisualDescendants().OfType<PrintPreviewTextCanvas>().Single(c => c.HasSelection)
+                .GetSelectedText().Should().Be("lo wor");
+            copy.IsEnabled.Should().BeTrue();
+            query.Text = "absent";
+            await DrainAsync();
+            copy.IsEnabled.Should().BeFalse();
+            FindNext();
+            status.Text.Should().Be(UiText.Get("MainLoc_NoMatchesFound"));
+            query.Text = "world";
+            await DrainAsync();
+            status.Text.Should().BeEmpty();
+            FindNext();
+            await DrainAsync();
+            window.GetVisualDescendants().OfType<PrintPreviewTextCanvas>().Single(c => c.HasSelection)
+                .GetSelectedText().Should().Be("world");
+        });
+
+    [Fact]
+    public Task BackstageFindShortcutsNavigateForwardAndBackward() =>
+        Run(async (window, _) =>
+        {
+            var sheet = window.Session.ActiveSheet;
+            sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new TextValue("needle first"));
+            sheet.SetCell(new CellAddress(sheet.Id, 100, 1), new TextValue("needle second"));
+            typeof(MainWindow).GetMethod("ShowBackstagePrintPane", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .Invoke(window, null);
+            await DrainAsync();
+            var query = Find<TextBox>(window, "BackstagePrintFindBox");
+            query.Focus();
+            query.Text = "needle";
+            await DrainAsync();
+            void Press(Key key, RawInputModifiers modifiers, PhysicalKey physical)
+            {
+                window.KeyPress(key, modifiers, physical, null);
+                window.KeyRelease(key, modifiers, physical, null);
+            }
+            PrintPreviewTextCanvas Selected() => window.GetVisualDescendants()
+                .OfType<PrintPreviewTextCanvas>().Single(canvas => canvas.HasSelection);
+
+            Press(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter);
+            await DrainAsync();
+            var first = Selected();
+            Press(Key.F3, RawInputModifiers.None, PhysicalKey.F3);
+            await DrainAsync();
+            var second = Selected();
+            second.Should().NotBeSameAs(first);
+            Press(Key.F3, RawInputModifiers.Shift, PhysicalKey.F3);
+            await DrainAsync();
+            Selected().Should().BeSameAs(first);
+        });
 
     [Fact]
     public Task BackstageFindAcrossPagesClearsPreviousSelectionBeforeCopy() =>

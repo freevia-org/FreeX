@@ -12,6 +12,9 @@ public static partial class BuiltInFunctions
         if (err is not null) return err;
         int n = nums!.Count;
         if (n < 3) return ErrorValue.DivByZero;
+        // A rounded mean can differ from a repeated decimal even when the
+        // actual variance is zero (for example 0.1, 0.1, 0.1).
+        if (nums.All(x => x == nums[0])) return ErrorValue.DivByZero;
         double mean = nums.Average();
         double s2 = nums.Sum(x => (x - mean) * (x - mean)) / (n - 1);
         if (s2 == 0) return ErrorValue.DivByZero;
@@ -26,6 +29,7 @@ public static partial class BuiltInFunctions
         if (err is not null) return err;
         int n = nums!.Count;
         if (n < 3) return ErrorValue.DivByZero; // measured: SKEW.P(1,2) is #DIV/0!
+        if (nums.All(x => x == nums[0])) return ErrorValue.DivByZero;
         double mean = nums.Average();
         double s2 = nums.Sum(x => (x - mean) * (x - mean)) / n;
         if (s2 == 0) return ErrorValue.DivByZero;
@@ -40,6 +44,7 @@ public static partial class BuiltInFunctions
         if (err is not null) return err;
         int n = nums!.Count;
         if (n < 4) return ErrorValue.DivByZero;
+        if (nums.All(x => x == nums[0])) return ErrorValue.DivByZero;
         double mean = nums.Average();
         double s2 = nums.Sum(x => (x - mean) * (x - mean)) / (n - 1);
         if (s2 == 0) return ErrorValue.DivByZero;
@@ -72,17 +77,18 @@ public static partial class BuiltInFunctions
         }
         else if (TryCellNumber(args[0], out double dva)) dataList.Add(dva);
 
-        // Collect bins (sorted)
+        // Excel ignores errors and other nonnumeric cells in a bins array.
+        // If no numeric bins remain, it uses a zero boundary.
         var binsList = new List<double>();
         if (args[1] is RangeValue rvb)
         {
             foreach (var v in rvb.Flatten())
             {
-                if (v is ErrorValue bve) return bve;
                 if (TryCellNumber(v, out double bv)) binsList.Add(bv);
             }
         }
         else if (TryCellNumber(args[1], out double bva)) binsList.Add(bva);
+        if (binsList.Count == 0) binsList.Add(0);
 
         // Excel processes bins_array positionally, in the order the user supplied it — it does
         // NOT sort bins_array before binning. Supplying an unsorted bins_array yields different
@@ -121,7 +127,7 @@ public static partial class BuiltInFunctions
     {
         double alpha = ToNumber(alphaValue);
         if (alpha <= 0 || alpha >= 1 || stdev <= 0 || size < 1) return ErrorValue.Num;
-        int n = (int)Math.Truncate(size);
+        double n = Math.Truncate(size);
         return NumberResult(NormSInv(1.0 - alpha / 2.0) * stdev / Math.Sqrt(n));
     }
 
@@ -142,7 +148,7 @@ public static partial class BuiltInFunctions
     {
         double alpha = ToNumber(alphaValue);
         if (alpha <= 0 || alpha >= 1 || stdev <= 0 || size < 1) return ErrorValue.Num;
-        int n = (int)Math.Truncate(size);
+        double n = Math.Truncate(size);
         if (n < 2) return ErrorValue.DivByZero; // measured: a sample size of 1 is #DIV/0!
         double df = n - 1;
         return NumberResult(TInv(1.0 - alpha / 2.0, df) * stdev / Math.Sqrt(n));

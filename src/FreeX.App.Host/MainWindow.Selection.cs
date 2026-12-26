@@ -14,6 +14,8 @@ namespace FreeX.App.Host;
 
 public partial class MainWindow
 {
+    private HyperlinkClickCandidate? _pendingHyperlinkClick;
+
     private void SelectRow(uint row)
     {
         var range = GridSelectionNavigationPlanner.CreateWholeRowsRange(_currentSheetId, row, row);
@@ -142,12 +144,15 @@ public partial class MainWindow
         if (TryApplyFormulaRangeSelection(range, range.Start, range.End))
             return;
 
+        // Selecting the whole sheet keeps the current cell active, as in Excel.
+        // Capture it before replacing the previous (possibly multi-area) selection.
+        var activeCell = GetActiveSelectionCell() ?? range.Start;
         ClearSelectionTransientOverlays();
-        _selectionAnchor = range.Start;
+        _selectionAnchor = activeCell;
         _selectionCursor = range.End;
         SetSelectedRangesIfChanged(null);
         SheetGrid.SelectedRange = range;
-        CellAddressBox.Text = FormatCellReference(_selectionAnchor.Value);
+        CellAddressBox.Text = FormatCellReference(activeCell);
         var selectAllSheet = _workbook.GetSheet(_currentSheetId);
         var cell = SpreadsheetDisplayFormatter.ResolveFormulaBarDisplayCell(selectAllSheet, selectAllSheet?.GetCell(_selectionAnchor.Value), _selectionAnchor.Value);
         SetFormulaBarSelectionText(FormatFormulaBarText(cell, _selectionAnchor.Value));
@@ -227,6 +232,7 @@ public partial class MainWindow
         if (e.ChangedButton != MouseButton.Left)
             return;
 
+        _pendingHyperlinkClick = null;
         var pos = e.GetPosition(SheetGrid);
         // Must be the EFFECTIVE header height (includes the column-outline gutter when columns are
         // grouped), matching what DrawColumnHeader/DrawRowHeader actually render at
@@ -549,6 +555,12 @@ public partial class MainWindow
                 }
                 else
                 {
+                    // Follow a hyperlink on a completed click. Deferring until mouse-up lets
+                    // the user drag across linked cells or hold the button to select the cell.
+                    if (Keyboard.Modifiers == ModifierKeys.None &&
+                        SheetGrid.HyperlinkCells?.Contains(new CellAddress(default, newAddr.Row, newAddr.Col)) == true)
+                        _pendingHyperlinkClick = new HyperlinkClickCandidate(newAddr, pos, e.Timestamp);
+
                     // Start drag-select
                     _dragSelectionTransientOverlaysCleared = false;
                     _dragSelectActive = true;
@@ -967,7 +979,9 @@ public partial class MainWindow
             pageSize,
             colPageSize,
             _options.MoveSelectionAfterEnter,
-            AppOptionsEnterDirectionMapper.ToFormulaEditor(_options.AfterEnterDirection));
+            AppOptionsEnterDirectionMapper.ToFormulaEditor(_options.AfterEnterDirection),
+            pagingViewState.FrozenRows,
+            pagingViewState.FrozenCols);
         if (resolution is not { } resolvedNavigation) return;
 
         var tabRunStart = _tabRunStartColumn;
@@ -975,7 +989,7 @@ public partial class MainWindow
         var enterAfterTab = e.Key == Key.Enter && tabRunStart is not null;
 
         CellAddress? target = enterAfterTab
-            ? ExcelWorksheetNavigationPlanner.GetEnterAfterTabTarget(current, tabRunStart!.Value)
+            ? ExcelWorksheetNavigationPlanner.GetEnterAfterTabTarget(current, tabRunStart!.Value, _options.MoveSelectionAfterEnter)
             : resolvedNavigation.Target;
 
         if (_endMode)
@@ -1952,6 +1966,9 @@ public partial class MainWindow
     {
         var pos = e.GetPosition(SheetGrid);
         var hitAddr = _dragHeaderSelectionTarget.HasValue ? null : HitTestCell(pos);
+        if (_pendingHyperlinkClick is { } pending &&
+            !HyperlinkClickGesture.IsWithinDragThreshold(pending.Position, pos))
+            _pendingHyperlinkClick = null;
         if (!_dragSelectActive)
         {
             if (hitAddr.HasValue)
@@ -2047,6 +2064,8 @@ public partial class MainWindow
 
         var pos = e.GetPosition(SheetGrid);
         var hitAddr = HitTestCell(pos);
+        var hyperlinkClick = _pendingHyperlinkClick;
+        _pendingHyperlinkClick = null;
 
         if (_formatPainterTargetSelectionActive)
         {
@@ -2090,12 +2109,21 @@ public partial class MainWindow
             e.Handled = true;
             return;
         }
+        if (hyperlinkClick is { } click &&
+            HyperlinkClickGesture.ShouldFollow(click, hitAddr, pos, e.Timestamp) &&
+            TryOpenHyperlink(click.Address))
+        {
+            e.Handled = true;
+            return;
+        }
+
         GetFormulaRangeEntryEditor()?.Focus();
         e.Handled = true;
     }
 
     private void SheetGrid_LostMouseCapture(object sender, MouseEventArgs e)
     {
+        _pendingHyperlinkClick = null;
         if (!_dragSelectActive &&
             !_formatPainterTargetSelectionActive &&
             !_dragSelectAddsAdditionalRange &&

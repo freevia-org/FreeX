@@ -107,7 +107,7 @@ public enum ChartErrorDirection { X, Y }
 public enum ChartErrorBarType { Both, Minus, Plus }
 
 /// <summary>How the authored error magnitude is interpreted.</summary>
-public enum ChartErrorValueType { Fixed, Percentage }
+public enum ChartErrorValueType { Fixed, Percentage, StandardDeviation, StandardError, Custom }
 
 /// <summary>Trendline regression family authored under a chart series.</summary>
 public enum ChartTrendlineType { Linear, Exponential, Logarithmic, Polynomial, Power, MovingAverage }
@@ -115,6 +115,7 @@ public enum ChartTrendlineType { Linear, Exponential, Logarithmic, Polynomial, P
 /// <summary>Authored PowerPoint trendline settings from c:trendline.</summary>
 public sealed class ChartTrendline
 {
+    public double? Intercept { get; set; }
     public ChartTrendlineType Type { get; set; } = ChartTrendlineType.Linear;
     public int? PolynomialOrder { get; set; }
     public int? MovingAveragePeriod { get; set; }
@@ -132,6 +133,17 @@ public sealed class ChartErrorBars
     public ChartErrorValueType ValueType { get; set; } = ChartErrorValueType.Fixed;
     public double Value { get; set; }
     public bool NoEndCap { get; set; }
+    public IReadOnlyList<double?> PlusValues { get; set; } = Array.Empty<double?>();
+    public IReadOnlyList<double?> MinusValues { get; set; } = Array.Empty<double?>();
+    public string? PlusFormula { get; set; }
+    public string? MinusFormula { get; set; }
+
+    public ChartErrorBars Clone() => new()
+    {
+        Direction = Direction, BarType = BarType, ValueType = ValueType, Value = Value,
+        NoEndCap = NoEndCap, PlusValues = PlusValues.ToArray(), MinusValues = MinusValues.ToArray(),
+        PlusFormula = PlusFormula, MinusFormula = MinusFormula,
+    };
 }
 
 /// <summary>Authored axis crossing mode from <c>c:crosses/@val</c>.</summary>
@@ -577,6 +589,8 @@ public sealed class ChartSeries
 
     /// <summary>Optional authored error bars for this series.</summary>
     public ChartErrorBars? ErrorBars { get; set; }
+    /// <summary>Second axis set for scatter and bubble series.</summary>
+    public ChartErrorBars? SecondaryErrorBars { get; set; }
 
     /// <summary>Optional authored regression trendline for this series.</summary>
     public ChartTrendline? Trendline { get; set; }
@@ -599,9 +613,17 @@ public sealed class ChartSeries
     public ChartSeriesFormulaReferences FormulaReferences { get; } = new();
 }
 
+/// <summary>Calendar unit used by a DrawingML date axis.</summary>
+public enum ChartDateAxisTimeUnit { Days, Months, Years }
+
 /// <summary>Configuration for one chart axis (category or value).</summary>
 public sealed class ChartAxis
 {
+    /// <summary>Whether this category axis was authored as c:dateAx rather than c:catAx.</summary>
+    public bool IsDateAxis { get; set; }
+    public ChartDateAxisTimeUnit? BaseTimeUnit { get; set; }
+    public ChartDateAxisTimeUnit? MajorTimeUnit { get; set; }
+    public ChartDateAxisTimeUnit? MinorTimeUnit { get; set; }
     /// <summary>Source axis identity, when read from OOXML.</summary>
     public uint? AxisId { get; set; }
 
@@ -1089,6 +1111,8 @@ public sealed class ChartShape
 public sealed class ChartPlotGroup
 {
     public ChartType ChartType { get; set; }
+    /// <summary>Independent category cache; empty means use the chart's categories.</summary>
+    public List<string> Categories { get; } = new();
     public ChartAxis? XAxis { get; set; }
     public ChartAxis? YAxis { get; set; }
     public ScatterStyle? ScatterStyle { get; set; }

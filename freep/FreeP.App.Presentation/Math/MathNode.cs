@@ -332,7 +332,7 @@ public abstract class MathNode
         /// <summary>
         /// The separator glyph drawn between consecutive <see cref="Elements"/> when
         /// there are two or more (per ECMA-376 §22.1.2.20 CT_DPr m:sepChr).
-        /// Default (element absent) is ",". An explicit empty value means no
+        /// Default (element absent) is U+2502. An explicit empty value means no
         /// separator glyph is drawn. Irrelevant when there is a single element.
         /// </summary>
         public string SepChar { get; }
@@ -344,8 +344,8 @@ public abstract class MathNode
         public bool Grow { get; }
 
         /// <summary>
-        /// Delimiter shape from <c>m:dPr/m:shp</c>. Match keeps the existing
-        /// stretchy delimiter behavior; centered uses ordinary glyph height.
+        /// Delimiter shape from <c>m:dPr/m:shp</c>. Centered grows around the
+        /// math axis; match follows the content bounds.
         /// </summary>
         public DelimiterShape Shape { get; }
 
@@ -356,9 +356,9 @@ public abstract class MathNode
             string begChar,
             string endChar,
             IReadOnlyList<MathNode> elements,
-            string sepChar = ",",
+            string sepChar = "\u2502",
             bool grow = true,
-            DelimiterShape shape = DelimiterShape.Match)
+            DelimiterShape shape = DelimiterShape.Centered)
         {
             BegChar = begChar;
             EndChar = endChar;
@@ -404,15 +404,21 @@ public abstract class MathNode
 
         /// <summary>True when m:boxPr/m:aln marks this box as an alignment point.</summary>
         public bool IsAlignmentPoint { get; }
+        public bool IsDifferential { get; }
+        public bool NoBreak { get; }
 
         public Box(
             MathNode @base,
             bool operatorEmulator = false,
-            bool isAlignmentPoint = false)
+            bool isAlignmentPoint = false,
+            bool isDifferential = false,
+            bool noBreak = false)
         {
             Base = @base;
             OperatorEmulator = operatorEmulator;
             IsAlignmentPoint = isAlignmentPoint;
+            IsDifferential = isDifferential;
+            NoBreak = noBreak;
         }
     }
 
@@ -684,12 +690,18 @@ public abstract class MathNode
         /// <summary>True when m:eqArrPr/m:objDist is explicitly enabled.</summary>
         public bool ObjectDistribution { get; }
 
+        /// <summary>For synthesized manual lines, the one-based operator index in the preceding line.</summary>
+        public IReadOnlyList<int?>? ManualBreakOperatorIndices { get; }
+
         /// <summary>
         /// True only for the equation array synthesized from a multi-equation
         /// m:oMathPara. Its unmarked rows are left-aligned within the group;
         /// authored m:eqArr keeps its existing centered-row default.
         /// </summary>
         public bool AlignRowsLeft { get; }
+
+        /// <summary>Justification of unmarked rows synthesized from a math paragraph.</summary>
+        public MathParagraphJustification? RowJustification { get; }
 
         public EqArray(
             IReadOnlyList<MathNode> rows,
@@ -701,13 +713,16 @@ public abstract class MathNode
             IReadOnlyList<IReadOnlyList<int>>? alignmentPointColumns = null,
             IReadOnlyList<IReadOnlyList<Marker>>? markerColumns = null,
             bool maxDistribution = false,
-            bool objectDistribution = false)
+            bool objectDistribution = false,
+            IReadOnlyList<int?>? manualBreakOperatorIndices = null,
+            MathParagraphJustification? rowJustification = null)
         {
             Rows = rows;
             BaseJustification = baseJustification;
             RowSpacingRule = rowSpacingRule;
             RowSpacing = rowSpacing;
             AlignRowsLeft = alignRowsLeft;
+            RowJustification = rowJustification;
             MarkerColumns = markerColumns
                 ?? (alignmentPointColumns
                     ?? (alignmentPointIndices ?? System.Array.Empty<int?>())
@@ -736,6 +751,7 @@ public abstract class MathNode
                 .ToArray();
             MaxDistribution = maxDistribution;
             ObjectDistribution = objectDistribution;
+            ManualBreakOperatorIndices = manualBreakOperatorIndices;
         }
 
         public int? GetAlignmentPointIndex(int rowIndex) =>

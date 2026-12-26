@@ -280,6 +280,15 @@ public sealed class WorksheetFilterWorkflowSession
                 currentRange => promptPlan.CreateCommand(sheetId, currentRange, columnOffset));
         }
 
+        if (result.DateGroups is { Count: > 0 } groups)
+        {
+            var values = result.SelectedValues.Where(value => value.Length > 0).ToArray();
+            var includeBlank = result.SelectedValues.Any(value => value.Length == 0);
+            return CreatePlan(sheetId, range, columnOffset, WorksheetFilterMutationKind.ApplyFilter, "Filter",
+                currentRange => new FilterConditionCommand(sheetId, currentRange, columnOffset,
+                    new DateGroupFilterCriterion(groups, values, includeBlank)));
+        }
+
         if (result.SelectedValues.Count == 0)
             return Invalid(sheetId, range, columnOffset, WorksheetFilterMutationError.SelectionRequired);
 
@@ -547,6 +556,10 @@ public sealed class WorksheetFilterWorkflowSession
             return null;
 
         var columnOffset = (uint)column.ColumnId;
+        if (column.DateGroups.Count > 0)
+            return new FilterConditionCommand(sheetId, range, columnOffset,
+                new DateGroupFilterCriterion(column.DateGroups, column.Values, column.IncludeBlank));
+
         if (column.Values.Count > 0 || column.IncludeBlank)
             return new FilterCommand(sheetId, range, columnOffset, IncludeBlank(column.Values, column.IncludeBlank));
 
@@ -593,6 +606,10 @@ public sealed class WorksheetFilterWorkflowSession
             return null;
 
         var columnOffset = (uint)column.ColumnId;
+        if (column.DateGroups.Count > 0)
+            return new FilterConditionCommand(sheetId, range, columnOffset,
+                new DateGroupFilterCriterion(column.DateGroups, column.Values, column.IncludeBlank));
+
         if (column.Values.Count > 0 || column.IncludeBlank)
             return new FilterCommand(sheetId, range, columnOffset, IncludeBlank(column.Values, column.IncludeBlank));
 

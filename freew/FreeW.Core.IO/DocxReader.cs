@@ -4748,7 +4748,10 @@ public static partial class DocxReader
         {
             if (preservedDrawingTarget is not null && preservedDrawingRelationshipTargets is null
                 && CaptureUnmodelledChartDrawing(r, archive, preservedDrawingTarget) is { } originalDrawing)
-                chart.Source = new ChartSource(originalDrawing, ChartSourceFingerprint.Compute(chart));
+                chart.Source = new ChartSource(originalDrawing, ChartSourceFingerprint.Compute(chart),
+                    ChartSourceFingerprint.ComputeWithoutSize(chart), ChartSourceFingerprint.ComputeWithoutSeriesValues(chart),
+                    ChartSourceFingerprint.ComputeWithoutData(chart), ChartSourceFingerprint.ComputeWithoutSizeAndTitle(chart),
+                    ChartSourceFingerprint.ComputeWithoutDataAndTitle(chart));
             var chartRun = new Run(string.Empty) { Chart = chart, HyperlinkUrl = hyperlinkUrl, HyperlinkAnchor = hyperlinkAnchor, HyperlinkTooltip = hyperlinkTooltip, CommentId = commentId };
             ApplyRevision(chartRun);
             paragraph.Runs.Add(chartRun);
@@ -8172,6 +8175,7 @@ public static partial class DocxReader
                 "center" => TabStopAlignment.Center,
                 "right" or "end" => TabStopAlignment.Right,
                 "decimal" => TabStopAlignment.Decimal,
+                "bar" => TabStopAlignment.Bar,
                 _ => TabStopAlignment.Left
             };
             var leader = tab.Attribute(W + "leader")?.Value switch
@@ -8179,6 +8183,8 @@ public static partial class DocxReader
                 "dot" => TabLeader.Dots,
                 "hyphen" => TabLeader.Dashes,
                 "underscore" => TabLeader.Underline,
+                "heavy" => TabLeader.Heavy,
+                "middleDot" => TabLeader.MiddleDot,
                 _ => TabLeader.None
             };
             stops.Add(new TabStop(DxaToPoints(tab.Attribute(W + "pos")?.Value), alignment, leader));

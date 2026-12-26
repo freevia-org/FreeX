@@ -93,6 +93,8 @@ public readonly record struct PrintPreviewPaintInstruction(
     public PagePictureBlock? PictureBlock { get; init; }
     public PageOleObjectBlock? OleObjectBlock { get; init; }
     public PageTextBoxBlock? TextBoxBlock { get; init; }
+    /// <summary>Text painted by a drawing visual that remains available for preview search and selection.</summary>
+    public bool SearchOnly { get; init; }
     /// <summary>A complete paragraph that must be shaped together for bidirectional text.</summary>
     public ResolvedShapeTextParagraph? RichParagraph { get; init; }
     public bool TextRightToLeft { get; init; }
@@ -453,6 +455,7 @@ public static class PrintPreviewInstructionBuilder
                 case SelectionPaneObjectKind.Shape when shapes.TryGetValue(entry.Id, out var shape):
                     instructions.Add(new PrintPreviewPaintInstruction(PrintPreviewPaintKind.Shape, 0, 0, 0, 0,
                         null, null, 0, "", default, PageTextAlignment.Left) { ShapeBlock = shape, ShapeClip = shape.BodyClip });
+                    AddShapeSearchText(instructions, shape, textMeasurer);
                     break;
                 case SelectionPaneObjectKind.Chart when charts.TryGetValue(entry.Id, out var chart):
                     instructions.Add(new PrintPreviewPaintInstruction(
@@ -658,13 +661,43 @@ public static class PrintPreviewInstructionBuilder
         instructions.Add(PrintPreviewPaintInstruction.Ellipse(
             new LayoutRect(point.X - radius, point.Y - radius, radius * 2, radius * 2), color) with { Clip = clip });
 
+    private static void AddShapeSearchText(List<PrintPreviewPaintInstruction> instructions, PageShapeBlock shape, ITextMeasurer? measurer)
+    {
+        if (string.IsNullOrWhiteSpace(shape.Text)) return;
+        var inset = shape.WordArt is null ? shape.EffectiveTextInsets : new Free.Shared.Drawing.TextFrameInsets(0, 0, 0, 0);
+        var bounds = shape.Bounds;
+        var textBounds = new LayoutRect(bounds.Left + inset.Left, bounds.Top + inset.Top,
+            Math.Max(0, bounds.Width - inset.Left - inset.Right), Math.Max(0, bounds.Height - inset.Top - inset.Bottom));
+        var box = new PageTextBoxBlock(shape.Id, bounds, textBounds, shape.Text, null, 0, null, 0, shape.TextFont)
+        {
+            BodyClip = shape.BodyClip, RichText = shape.RichText, DefaultTextFamily = shape.DefaultTextFamily,
+            TextScale = shape.TextScale, ForceBlackText = shape.BlackAndWhite, TextWrap = shape.TextWrap,
+            RotationDegrees = shape.Appearance.Transform.RotationDegrees,
+            HorizontalAlignment = shape.TextHorizontalAlignment, VerticalAlignment = shape.TextVerticalAlignment
+        };
+        if (shape.RichText is { } rich && measurer is not null)
+            // The painted shape uses 11 pt for runs without an explicit size. Match that
+            // size when laying out the transparent selection layer.
+            AddRichTextBoxText(instructions, box, rich, measurer, searchOnly: true,
+                defaultFontSize: 11 * (96d / 72) * box.TextScale);
+        else
+            instructions.Add(PrintPreviewPaintInstruction.TextRun(new(textBounds.Left, textBounds.Top),
+                textBounds.Width, shape.Text, shape.TextFont, shape.TextHorizontalAlignment switch
+                {
+                    DrawingShapeTextHAlign.Center => PageTextAlignment.Center,
+                    DrawingShapeTextHAlign.Right => PageTextAlignment.Right,
+                    _ => PageTextAlignment.Left
+                }) with { TextBoxBlock = box, SearchOnly = true });
+    }
+
     private static void AddRichTextBoxText(List<PrintPreviewPaintInstruction> instructions,
-        PageTextBoxBlock box, IReadOnlyList<ResolvedShapeTextParagraph> paragraphs, ITextMeasurer measurer)
+        PageTextBoxBlock box, IReadOnlyList<ResolvedShapeTextParagraph> paragraphs, ITextMeasurer measurer,
+        bool searchOnly = false, double? defaultFontSize = null)
     {
         var bounds = box.TextBounds;
-        var font = new PageTextFont(box.DefaultTextFamily ?? box.Font.FontFamily, 12 * box.TextScale,
+        var font = new PageTextFont(box.DefaultTextFamily ?? box.Font.FontFamily, defaultFontSize ?? 12 * box.TextScale,
             false, false, new PresentationRgb(0, 0, 0));
-        var lines = ShapeRichTextLayout.Layout(paragraphs, font, box.TextScale, bounds.Width, true, measurer);
+        var lines = ShapeRichTextLayout.Layout(paragraphs, font, box.TextScale, bounds.Width, box.TextWrap, measurer);
         var height = lines.Sum(line => line.Height);
         var y = bounds.Top + (box.VerticalAlignment switch
         {
@@ -684,7 +717,7 @@ public static class PrintPreviewInstructionBuilder
             {
                 var paragraphText = string.Concat(paragraph.Inlines.Select(i =>
                     i.Kind == DrawingShapeTextInlineKind.Break ? "\n" : i.Text));
-                var paragraphLines = ShapeRichTextLayout.Layout([paragraph], font, box.TextScale, bounds.Width, true, measurer);
+                var paragraphLines = ShapeRichTextLayout.Layout([paragraph], font, box.TextScale, bounds.Width, box.TextWrap, measurer);
                 var paragraphHeight = paragraphLines.Sum(line => line.Height);
                 if (y >= bounds.Bottom) break;
                 if (paragraphText.Length > 0 && paragraphLines.Count > 0)
@@ -704,7 +737,8 @@ public static class PrintPreviewInstructionBuilder
                         TextBoxTextClip = bounds,
                         Clip = box.BodyClip,
                         ForceBlackText = box.ForceBlackText,
-                        TextScale = box.TextScale
+                        TextScale = box.TextScale,
+                        SearchOnly = searchOnly
                     });
                 }
                 sourceOffset += paragraphText.Length + 1;
@@ -742,9 +776,10 @@ public static class PrintPreviewInstructionBuilder
                         TextBoxFlipHorizontal = box.FlipHorizontal,
                         TextBoxFlipVertical = box.FlipVertical,
                         TextBoxTextClip = bounds,
-                        Clip = box.BodyClip
+                        Clip = box.BodyClip,
+                        SearchOnly = searchOnly
                     });
-                    if (run.Underline && run.Width > 0)
+                    if (!searchOnly && run.Underline && run.Width > 0)
                     {
                         var underlineY = baseline + run.Font.FontSize * 0.1;
                         LayoutPoint Rotate(LayoutPoint point)

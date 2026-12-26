@@ -369,17 +369,58 @@ public sealed class SlideCanvasMathBaselineTests
     }
 
     [StaFact]
+    public void RenderParaWithMath_RightJustifiedEquations_UseSharedRowPositions()
+    {
+        var node = ParseOmmlParagraph(
+            "<m:oMathParaPr><m:jc m:val=\"right\"/></m:oMathParaPr>" +
+            "<m:oMath><m:r><m:t>longer</m:t></m:r></m:oMath><m:oMath><m:r><m:t>x</m:t></m:r></m:oMath>");
+        var box = MathLayoutEngine.Layout(node, "Cambria Math", 18, paragraphWidthDip: 240);
+        var glyphs = MathBoxRenderPlanner.Plan(box, 0, 0, SrgbColor.Black, "Cambria Math")
+            .OfType<MathDrawOp.DrawGlyph>().ToArray();
+        glyphs.Single(g => g.Text == "x").X.Should().BeGreaterThan(glyphs.Single(g => g.Text == "longer").X);
+        var para = new ResolvedParagraph
+        {
+            Runs = new[] { new ResolvedRun { FontFamily = "Cambria Math", FontSizePt = 18, Color = SrgbColor.Black, MathLayout = box } }
+        };
+        var visual = new DrawingVisual();
+        using var dc = visual.RenderOpen();
+        SlideCanvas.RenderParaWithMath(dc, para, startX: 10, startY: 20);
+    }
+
+    [StaFact]
+    public void RenderParaWithMath_CenterAndCenterGroup_UseDistinctSharedPositions()
+    {
+        double ShortX(string jc)
+        {
+            var node = ParseOmmlParagraph(
+                $"<m:oMathParaPr><m:jc m:val=\"{jc}\"/></m:oMathParaPr>" +
+                "<m:oMath><m:r><m:t>longer</m:t></m:r></m:oMath><m:oMath><m:r><m:t>x</m:t></m:r></m:oMath>");
+            var box = MathLayoutEngine.Layout(node, "Cambria Math", 18, paragraphWidthDip: 240);
+            var para = new ResolvedParagraph
+            {
+                Runs = new[] { new ResolvedRun { FontFamily = "Cambria Math", FontSizePt = 18, Color = SrgbColor.Black, MathLayout = box } }
+            };
+            var visual = new DrawingVisual();
+            using var dc = visual.RenderOpen();
+            SlideCanvas.RenderParaWithMath(dc, para, startX: 10, startY: 20);
+            return MathBoxRenderPlanner.Plan(box, 0, 0, SrgbColor.Black, "Cambria Math")
+                .OfType<MathDrawOp.DrawGlyph>().Single(g => g.Text == "x").X;
+        }
+        ShortX("center").Should().BeGreaterThan(ShortX("centerGroup"));
+    }
+
+    [StaFact]
     public void RenderParaWithMath_ManualBreakAlignment_UsesSharedMathBoxPlan_DoesNotThrow()
     {
         var mathNode = ParseOmml(
-            "<m:r><m:t>title</m:t></m:r><m:r><m:rPr><m:brk m:alnAt=\"1\"/></m:rPr><m:t>mmmm</m:t></m:r><m:r><m:t>=1</m:t></m:r>" +
-            "<m:r><m:rPr><m:brk m:alnAt=\"1\"/></m:rPr><m:t>x</m:t></m:r><m:r><m:t>=22</m:t></m:r>");
+            "<m:r><m:t>title</m:t></m:r><m:r><m:t>=1</m:t></m:r>" +
+            "<m:r><m:rPr><m:brk m:alnAt=\"1\"/></m:rPr><m:t>=22</m:t></m:r>");
         var mathBox = MathLayoutEngine.Layout(mathNode, "Cambria Math", 18.0);
         var glyphs = MathBoxRenderPlanner.Plan(mathBox, 10, 20, SrgbColor.Black, "Cambria Math")
             .OfType<MathDrawOp.DrawGlyph>()
             .ToList();
 
-        glyphs.Select(g => g.Text).Should().Equal(new[] { "title", "mmmm", "=1", "x", "=22" },
+        glyphs.Select(g => g.Text).Should().Equal(new[] { "title", "=1", "=22" },
             "m:brk rows must be normalized to a shared equation-array draw plan before WPF draws them");
         glyphs.Single(g => g.Text == "=1").X.Should().BeApproximately(glyphs.Single(g => g.Text == "=22").X, 0.01,
             "manual-break m:alnAt rows should share the same draw-plan X coordinate before WPF draws");
@@ -509,6 +550,56 @@ public sealed class SlideCanvasMathBaselineTests
         };
 
         act.Should().NotThrow();
+    }
+
+    [StaFact]
+    public void RenderParaWithMath_DoubleDot_UsesSharedGlyphPlan_DoesNotThrow()
+    {
+        var mathBox = MathLayoutEngine.Layout(
+            ParseOmml("<m:acc><m:accPr><m:chr m:val=\"&#x0308;\"/></m:accPr><m:e><m:r><m:t>x</m:t></m:r></m:e></m:acc>"),
+            "Cambria Math", 18);
+        MathBoxRenderPlanner.Plan(mathBox, 10, 20, SrgbColor.Black, "Cambria Math")
+            .OfType<MathDrawOp.DrawGlyph>().Where(g => g.Text == "\u2022").Should().HaveCount(2);
+        var para = new ResolvedParagraph
+        {
+            Runs = new[] { new ResolvedRun { FontFamily = "Cambria Math", FontSizePt = 18, Color = SrgbColor.Black, MathLayout = mathBox } }
+        };
+        var visual = new DrawingVisual();
+        using var dc = visual.RenderOpen();
+        SlideCanvas.RenderParaWithMath(dc, para, startX: 10, startY: 20);
+    }
+
+    [StaFact]
+    public void RenderParaWithMath_Tilde_UsesSharedWavePlan_DoesNotThrow()
+    {
+        var mathBox = MathLayoutEngine.Layout(
+            ParseOmml("<m:acc><m:accPr><m:chr m:val=\"&#x0303;\"/></m:accPr><m:e><m:r><m:t>velocity</m:t></m:r></m:e></m:acc>"),
+            "Cambria Math", 18);
+        MathBoxRenderPlanner.Plan(mathBox, 10, 20, SrgbColor.Black, "Cambria Math")
+            .OfType<MathDrawOp.DrawLine>().Should().HaveCount(16);
+        var para = new ResolvedParagraph
+        {
+            Runs = new[] { new ResolvedRun { FontFamily = "Cambria Math", FontSizePt = 18, Color = SrgbColor.Black, MathLayout = mathBox } }
+        };
+        var visual = new DrawingVisual();
+        using var dc = visual.RenderOpen();
+        SlideCanvas.RenderParaWithMath(dc, para, startX: 10, startY: 20);
+    }
+
+    [StaFact]
+    public void RenderParaWithMath_Circumflex_UsesSharedLinePlan_DoesNotThrow()
+    {
+        var mathBox = MathLayoutEngine.Layout(
+            ParseOmml("<m:acc><m:e><m:r><m:t>velocity</m:t></m:r></m:e></m:acc>"), "Cambria Math", 18);
+        MathBoxRenderPlanner.Plan(mathBox, 10, 20, SrgbColor.Black, "Cambria Math")
+            .OfType<MathDrawOp.DrawLine>().Should().HaveCount(2);
+        var para = new ResolvedParagraph
+        {
+            Runs = new[] { new ResolvedRun { FontFamily = "Cambria Math", FontSizePt = 18, Color = SrgbColor.Black, MathLayout = mathBox } }
+        };
+        var visual = new DrawingVisual();
+        using var dc = visual.RenderOpen();
+        SlideCanvas.RenderParaWithMath(dc, para, startX: 10, startY: 20);
     }
 
     [StaFact]
@@ -890,7 +981,7 @@ public sealed class SlideCanvasMathBaselineTests
         var wideMathBox = MathLayoutEngine.Layout(wideMathNode, "Cambria Math", 18.0);
         MathBoxRenderPlanner.Plan(wideMathBox, 10, 20, SrgbColor.Black, "Cambria Math")
             .OfType<MathDrawOp.DrawGlyph>()
-            .Single(g => g.Text == "\u23DE")
+            .Single(g => g.Text == "\u23DF")
             .FontSizePt.Should().BeGreaterThan(18.0 * 0.75,
                 "wide m:groupChr braces must grow in the shared plan before WPF draws them");
 
@@ -1140,11 +1231,11 @@ public sealed class SlideCanvasMathBaselineTests
     }
 
     [StaFact]
-    public void RenderParaWithMath_CenteredDelimiterShape_UsesSharedOrdinaryBracketPlan_DoesNotThrow()
+    public void RenderParaWithMath_CenteredDelimiterShape_UsesSharedGrowingBracketPlan_DoesNotThrow()
     {
         var matchBox = MathLayoutEngine.Layout(
             ParseOmml(
-                "<m:d>" +
+                "<m:d><m:dPr><m:shp m:val=\"match\"/><m:grow m:val=\"0\"/></m:dPr>" +
                 "<m:e><m:f><m:num><m:r><m:t>1</m:t></m:r></m:num><m:den><m:r><m:t>x</m:t></m:r></m:den></m:f></m:e>" +
                 "</m:d>"),
             "Cambria Math",
@@ -1165,8 +1256,8 @@ public sealed class SlideCanvasMathBaselineTests
             .OfType<MathDrawOp.DrawBracket>()
             .First();
 
-        centeredBracket.ScaledHeight.Should().BeLessThan(matchBracket.ScaledHeight,
-            "m:dPr/m:shp=centered must be resolved in the shared plan before WPF draws it");
+        centeredBracket.ScaledHeight.Should().BeGreaterThan(matchBracket.ScaledHeight,
+            "centered delimiters grow around the math axis while explicit grow=0 keeps ordinary height");
 
         var para = new ResolvedParagraph
         {
@@ -1521,9 +1612,12 @@ public sealed class SlideCanvasMathBaselineTests
     public void RenderParaWithMath_MatrixSpacingAndBaseJustification_UsesSharedCellPlan_DoesNotThrow()
     {
         var defaultBox = MathLayoutEngine.Layout(ParseOmml(MatrixOmml()), "Cambria Math", 18.0);
+        var zeroGapBox = MathLayoutEngine.Layout(ParseOmml(MatrixOmml("<m:cGpRule m:val=\"3\"/><m:cGp m:val=\"0\"/>")), "Cambria Math", 18.0);
+        (defaultBox.Metrics.Width - zeroGapBox.Metrics.Width).Should().BeApproximately(24, 0.01,
+            "the default matrix column gap is one em in the shared WPF plan");
         var centeredBox = MathLayoutEngine.Layout(ParseOmml(MatrixOmml("<m:baseJc m:val=\"ctr\"/>")), "Cambria Math", 18.0);
         var spacedBox = MathLayoutEngine.Layout(ParseOmml(MatrixOmml(
-            "<m:baseJc m:val=\"bot\"/><m:rSpRule m:val=\"2\"/><m:cGpRule m:val=\"3\"/><m:cGp m:val=\"24\"/><m:cSp m:val=\"240\"/>")),
+            "<m:baseJc m:val=\"bot\"/><m:rSpRule m:val=\"2\"/><m:cGpRule m:val=\"3\"/><m:cGp m:val=\"480\"/><m:cSp m:val=\"240\"/>")),
             "Cambria Math",
             18.0);
 

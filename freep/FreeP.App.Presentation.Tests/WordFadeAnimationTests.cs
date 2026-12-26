@@ -9,12 +9,272 @@ namespace FreeP.App.Compositor.Tests;
 
 public sealed class WordFadeAnimationTests
 {
+    [Theory]
+    [InlineData(AnimationKind.Entrance)]
+    [InlineData(AnimationKind.Exit)]
+    public void CharacterTargetWordFadeUsesOnlyCompleteSelectedWords(AnimationKind kind)
+    {
+        var shape = Deck().Slides[0].Shapes.Single(s => s.Id == 7);
+        shape.TextBody!.Paragraphs[0].Runs[0].Text = "First two";
+        shape.TextBody.Paragraphs.Add(new Paragraph { Runs = { new Run { Text = "three last" } } });
+        var animation = new ShapeAnimation { ShapeId = 7, Kind = kind, Preset = AnimationPreset.Fade,
+            DurationMs = 400, PreservedIterationXml = Iterator, CharacterRangeStart = 6, CharacterRangeEnd = 14 };
+        var timing = Assert.IsType<SlideShowWordFadeTiming>(SlideShowWordFadePlanner.Plan(shape, animation));
+        Assert.Equal(new[] { new SlideShowWordFadeWord(6, 8, 0), new(10, 14, 200) }, timing.Words);
+        Assert.Equal(600, timing.DurationMs);
+        animation.CharacterRangeStart = 7;
+        Assert.Null(SlideShowWordFadePlanner.Plan(shape, animation));
+        animation.CharacterRangeStart = 6;
+        animation.CharacterRangeEnd = 13;
+        Assert.Null(SlideShowWordFadePlanner.Plan(shape, animation));
+        animation.CharacterRangeEnd = 500;
+        Assert.Null(SlideShowWordFadePlanner.Plan(shape, animation));
+    }
+    [Fact]
+    public void PrecomposedLatinWordsKeepUtf16OffsetsAndTiming()
+    {
+        var shape = Deck().Slides[0].Shapes.Single(s => s.Id == 7);
+        shape.TextBody!.Paragraphs[0].Runs[0].Text = "Caf\u00e9 d\u00e9j\u00e0 vu";
+        var animation = new ShapeAnimation { ShapeId = 7, Kind = AnimationKind.Entrance,
+            Preset = AnimationPreset.Fade, DurationMs = 400, PreservedIterationXml = Iterator };
+        var timing = Assert.IsType<SlideShowWordFadeTiming>(SlideShowWordFadePlanner.Plan(shape, animation));
+        Assert.Equal(new[] { new SlideShowWordFadeWord(0, 3, 0), new(5, 8, 200), new(10, 11, 400) }, timing.Words);
+        Assert.Equal(800, timing.DurationMs);
+    }
     private static readonly XNamespace P = "http://schemas.openxmlformats.org/presentationml/2006/main";
     private const string Iterator = """
         <p:iterate xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" type="wd">
           <p:tmPct val="50000"/>
         </p:iterate>
         """;
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void LetterFadeAcrossFormattedRunsPreservesTargetOffsets(bool backwards)
+    {
+        var deck = Deck();
+        var slide = deck.Slides[0];
+        var shape = slide.Shapes.Single(s => s.Id == 7);
+        var runs = shape.TextBody!.Paragraphs[0].Runs;
+        runs[0].Text = "FI";
+        runs[0].Bold = true;
+        runs.Add(new Run { Text = "RST", Italic = true });
+        var animation = new ShapeAnimation { ShapeId = 7, Kind = AnimationKind.Entrance, Preset = AnimationPreset.Fade,
+            DurationMs = 400, CharacterRangeStart = 1, CharacterRangeEnd = 3,
+            PreservedIterationXml = Iterator.Replace("wd", "lt").Replace("type=\"lt\"",
+                backwards ? "type=\"lt\" backwards=\"1\"" : "type=\"lt\"") };
+        slide.Animations.Add(animation);
+        var timing = Assert.IsType<SlideShowWordFadeTiming>(SlideShowWordFadePlanner.Plan(shape, animation));
+        Assert.Equal(backwards ? new[] { 3u, 2u, 1u } : new[] { 1u, 2u, 3u }, timing.Words.Select(w => w.Start));
+        Assert.Equal(new[] { 0, 200, 400 }, timing.Words.Select(w => w.OffsetMs));
+        var targets = new SlideShowAnimationTargetRegistry<object>();
+        var measured = new List<uint>();
+        SlideShowAnimationOverlayMaterializer.Materialize<object, object>(SlideShowAnimationOverlayPlanner.Build(deck, slide),
+            _ => new object(), (_, _) => new object(), _ => { }, targets, new HashSet<uint>(),
+            measureCharacters: (_, start, end) => { measured.Add(start); return [new LayoutRect(start * 10, 0, 10, 20)]; });
+        Assert.Equal(timing.Words.Select(w => w.Start), measured);
+        runs[1].RightToLeft = true;
+        Assert.Null(SlideShowWordFadePlanner.Plan(shape, animation));
+        runs[1].RightToLeft = false;
+        runs[1].BaselineOffset = 10000;
+        Assert.Null(SlideShowWordFadePlanner.Plan(shape, animation));
+    }
+
+    [Theory]
+    [InlineData(false, AnimationKind.Entrance)]
+    [InlineData(true, AnimationKind.Exit)]
+    public void ParagraphLetterFadeKeepsAbsoluteGlyphOffsets(bool backwards, AnimationKind kind)
+    {
+        var deck = Deck();
+        var slide = deck.Slides[0];
+        var shape = slide.Shapes.Single(s => s.Id == 7);
+        var body = shape.TextBody!;
+        body.Paragraphs[0].Runs[0].Text = "One two";
+        body.Paragraphs.Add(new Paragraph { Runs = { new Run { Text = "FIRST" } } });
+        body.Paragraphs.Add(new Paragraph { Runs = { new Run { Text = "Last" } } });
+        var animation = new ShapeAnimation { ShapeId = 7, Kind = kind, Preset = AnimationPreset.Fade,
+            DurationMs = 400, ParagraphRangeStart = 1, ParagraphRangeEnd = 1,
+            PreservedIterationXml = Iterator.Replace("wd", "lt").Replace("type=\"lt\"",
+                backwards ? "type=\"lt\" backwards=\"1\"" : "type=\"lt\"") };
+        slide.Animations.Add(animation);
+        var timing = Assert.IsType<SlideShowWordFadeTiming>(SlideShowWordFadePlanner.Plan(shape, animation));
+        var expected = new[] { 8u, 9u, 10u, 11u, 12u };
+        if (backwards) Array.Reverse(expected);
+        Assert.Equal(expected, timing.Words.Select(w => w.Start));
+        Assert.All(timing.Words, w => Assert.Equal(w.Start, w.End));
+        Assert.Equal(new[] { 0, 200, 400, 600, 800 }, timing.Words.Select(w => w.OffsetMs));
+        var targets = new SlideShowAnimationTargetRegistry<object>();
+        var measured = new List<uint>();
+        SlideShowAnimationOverlayMaterializer.Materialize<object, object>(SlideShowAnimationOverlayPlanner.Build(deck, slide),
+            _ => new object(), (_, _) => new object(), _ => { }, targets, new HashSet<uint>(),
+            measureCharacters: (_, start, end) => { measured.Add(start); return [new LayoutRect(start * 10, 0, 10, 20)]; });
+        Assert.Equal(expected, measured);
+        var ops = SlideShowAnimationStepRendererPlanner.BuildOperations(Assert.Single(SlideShowController.BuildSteps(slide)),
+            deck, targets.BuildAvailability()).Where(o => o.TargetKind == SlideShowAnimationPlaybackTargetKind.WordFade).ToArray();
+        Assert.Equal(new[] { 0, 200, 400, 600, 800 }, ops.Select(o => o.Playback.DelayMs));
+        animation.ParagraphRangeEnd = 2;
+        var multi = Assert.IsType<SlideShowWordFadeTiming>(SlideShowWordFadePlanner.Plan(shape, animation));
+        var multiOffsets = new[] { 8u, 9u, 10u, 11u, 12u, 14u, 15u, 16u, 17u };
+        if (backwards) Array.Reverse(multiOffsets);
+        Assert.Equal(multiOffsets, multi.Words.Select(w => w.Start));
+        Assert.Equal(2000, multi.DurationMs);
+        Assert.All(multi.Words, w => Assert.Equal(w.Start, w.End));
+        animation.ParagraphRangeEnd = 1;
+        body.Paragraphs[1].Runs[0].Text = "FI RST";
+        Assert.Null(SlideShowWordFadePlanner.Plan(shape, animation));
+    }
+
+    [Fact]
+    public void WholeShapeLetterFadeSkipsParagraphSeparatorsAndSupportsFormattedRuns()
+    {
+        var shape = Deck().Slides[0].Shapes.Single(s => s.Id == 7);
+        var body = shape.TextBody!;
+        body.Paragraphs[0].Runs[0].Text = "AB";
+        body.Paragraphs.Add(new Paragraph { Runs = { new Run { Text = "CD" } } });
+        var animation = new ShapeAnimation { ShapeId = 7, Kind = AnimationKind.Entrance, Preset = AnimationPreset.Fade,
+            DurationMs = 400, PreservedIterationXml = Iterator.Replace("wd", "lt") };
+        var timing = Assert.IsType<SlideShowWordFadeTiming>(SlideShowWordFadePlanner.Plan(shape, animation));
+        Assert.Equal(new[] { 0u, 1u, 3u, 4u }, timing.Words.Select(w => w.Start));
+        Assert.Equal(new[] { 0, 200, 400, 600 }, timing.Words.Select(w => w.OffsetMs));
+        body.Paragraphs[1].Runs[0].Text = "C D";
+        Assert.Null(SlideShowWordFadePlanner.Plan(shape, animation));
+        body.Paragraphs[1].Runs[0].Text = "C";
+        body.Paragraphs[1].Runs.Add(new Run { Text = "D" });
+        var formatted = Assert.IsType<SlideShowWordFadeTiming>(SlideShowWordFadePlanner.Plan(shape, animation));
+        Assert.Equal(timing.Words, formatted.Words);
+    }
+
+    [Theory]
+    [InlineData("0", 0, 400)]
+    [InlineData("75", 150, 550)]
+    [InlineData("600", 1200, 1600)]
+    public void AbsoluteWordIntervalsUseMilliseconds(string interval, int lastOffset, int duration)
+    {
+        var deck = Deck();
+        var slide = deck.Slides[0];
+        var shape = slide.Shapes.Single(s => s.Id == 7);
+        var animation = new ShapeAnimation { ShapeId = 7, Kind = AnimationKind.Entrance, Preset = AnimationPreset.Fade,
+            DurationMs = 400, PreservedIterationXml = Iterator.Replace("tmPct val=\"50000\"", $"tmAbs val=\"{interval}\"") };
+        slide.Animations.Add(animation);
+        slide.Animations.Add(new ShapeAnimation { ShapeId = 8, Trigger = AnimationTrigger.AfterPrevious });
+        var timing = Assert.IsType<SlideShowWordFadeTiming>(SlideShowWordFadePlanner.Plan(shape, animation));
+        Assert.Equal(new[] { 0, lastOffset / 2, lastOffset }, timing.Words.Select(w => w.OffsetMs));
+        Assert.Equal(duration, timing.DurationMs);
+        Assert.Equal(duration, Assert.Single(SlideShowController.BuildSteps(slide)).Entries[1].StartDelayMs);
+    }
+
+    [Theory]
+    [InlineData("indefinite")]
+    [InlineData("-1")]
+    [InlineData("4294967295")]
+    [InlineData("4294967296")]
+    public void InvalidOrUnrepresentableAbsoluteIntervalsFallBack(string interval)
+    {
+        var shape = Deck().Slides[0].Shapes.Single(s => s.Id == 7);
+        var animation = new ShapeAnimation { ShapeId = 7, Kind = AnimationKind.Exit, Preset = AnimationPreset.Fade,
+            DurationMs = 400, PreservedIterationXml = Iterator.Replace("tmPct val=\"50000\"", $"tmAbs val=\"{interval}\"") };
+        Assert.Null(SlideShowWordFadePlanner.Plan(shape, animation));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ParagraphRangeWordFadeKeepsAbsoluteOffsetsAndAuthoredOrder(bool backwards)
+    {
+        var deck = Deck();
+        var slide = deck.Slides[0];
+        var shape = slide.Shapes.Single(s => s.Id == 7);
+        var body = shape.TextBody!;
+        body.Paragraphs[0].Runs[0].Text = "One two";
+        body.Paragraphs.Add(new Paragraph { Runs = { new Run { Text = "Three four" } } });
+        body.Paragraphs.Add(new Paragraph { Runs = { new Run { Text = "Five six" } } });
+        var animation = new ShapeAnimation { ShapeId = 7, Kind = AnimationKind.Exit, Preset = AnimationPreset.Fade,
+            DurationMs = 400, ParagraphRangeStart = 1, ParagraphRangeEnd = 2,
+            PreservedIterationXml = backwards ? Iterator.Replace("type=\"wd\"", "type=\"wd\" backwards=\"1\"") : Iterator };
+        slide.Animations.Add(animation);
+        var timing = Assert.IsType<SlideShowWordFadeTiming>(SlideShowWordFadePlanner.Plan(shape, animation));
+        var expected = new[] { (8u, 12u), (14u, 17u), (19u, 22u), (24u, 26u) };
+        if (backwards) Array.Reverse(expected);
+        Assert.Equal(expected, timing.Words.Select(w => (w.Start, w.End)));
+        Assert.Equal(new[] { 0, 200, 400, 600 }, timing.Words.Select(w => w.OffsetMs));
+        Assert.Equal(1000, timing.DurationMs);
+        var targets = new SlideShowAnimationTargetRegistry<object>();
+        var measured = new List<(uint, uint)>();
+        SlideShowAnimationOverlayMaterializer.Materialize<object, object>(SlideShowAnimationOverlayPlanner.Build(deck, slide),
+            _ => new object(), (_, _) => new object(), _ => { }, targets, new HashSet<uint>(),
+            measureCharacters: (_, start, end) => { measured.Add((start, end)); return [new LayoutRect(start * 10, 0, (end - start + 1) * 10, 20)]; });
+        Assert.Equal(expected, measured);
+        var ops = SlideShowAnimationStepRendererPlanner.BuildOperations(Assert.Single(SlideShowController.BuildSteps(slide)),
+            deck, targets.BuildAvailability()).Where(o => o.TargetKind == SlideShowAnimationPlaybackTargetKind.WordFade).ToArray();
+        Assert.Equal(new[] { 0, 200, 400, 600 }, ops.Select(o => o.Playback.DelayMs));
+        animation.CharacterRangeStart = 0;
+        animation.CharacterRangeEnd = 2;
+        Assert.Null(SlideShowWordFadePlanner.Plan(shape, animation));
+        animation.CharacterRangeStart = animation.CharacterRangeEnd = null;
+        animation.ParagraphRangeEnd = 3;
+        Assert.Null(SlideShowWordFadePlanner.Plan(shape, animation));
+    }
+
+    [Theory]
+    [InlineData(false, AnimationKind.Entrance)]
+    [InlineData(true, AnimationKind.Exit)]
+    public void LetterFadeUsesSelectedAsciiLettersAndOrderedClocks(bool backwards, AnimationKind kind)
+    {
+        var deck = Deck();
+        var slide = deck.Slides[0];
+        var shape = slide.Shapes.Single(s => s.Id == 7);
+        shape.TextBody!.Paragraphs[0].Runs[0].Text = "FIRST";
+        var animation = new ShapeAnimation { ShapeId = 7, Kind = kind, Preset = AnimationPreset.Fade,
+            DurationMs = 400, CharacterRangeStart = 1, CharacterRangeEnd = 3,
+            PreservedIterationXml = Iterator.Replace("wd", "lt").Replace("type=\"lt\"",
+                backwards ? "type=\"lt\" backwards=\"1\"" : "type=\"lt\"") };
+        slide.Animations.Add(animation);
+        var timing = Assert.IsType<SlideShowWordFadeTiming>(SlideShowWordFadePlanner.Plan(shape, animation));
+        Assert.Equal(backwards ? new[] { 3u, 2u, 1u } : new[] { 1u, 2u, 3u }, timing.Words.Select(w => w.Start));
+        Assert.All(timing.Words, w => Assert.Equal(w.Start, w.End));
+        Assert.Equal(new[] { 0, 200, 400 }, timing.Words.Select(w => w.OffsetMs));
+        Assert.Equal(800, timing.DurationMs);
+        var targets = new SlideShowAnimationTargetRegistry<object>();
+        var measured = new List<uint>();
+        SlideShowAnimationOverlayMaterializer.Materialize<object, object>(SlideShowAnimationOverlayPlanner.Build(deck, slide),
+            _ => new object(), (_, _) => new object(), _ => { }, targets, new HashSet<uint>(),
+            measureCharacters: (_, start, end) => { measured.Add(start); return [new LayoutRect(start * 10, 0, 10, 20)]; });
+        Assert.Equal(timing.Words.Select(w => w.Start), measured);
+        var ops = SlideShowAnimationStepRendererPlanner.BuildOperations(Assert.Single(SlideShowController.BuildSteps(slide)),
+            deck, targets.BuildAvailability()).Where(o => o.TargetKind == SlideShowAnimationPlaybackTargetKind.WordFade).ToArray();
+        Assert.Equal(new[] { 0, 200, 400 }, ops.Select(o => o.Playback.DelayMs));
+        Assert.All(ops, o => Assert.NotNull(targets.Resolve(o)));
+        shape.TextBody.Paragraphs[0].Runs[0].Text = "F\u0301RST";
+        Assert.Null(SlideShowWordFadePlanner.Plan(shape, animation));
+    }
+
+    [Theory]
+    [InlineData("1")]
+    [InlineData("true")]
+    public void BackwardsWordFadeReversesSelectedWordsAndPlaybackOffsets(string backwards)
+    {
+        var deck = Deck();
+        var slide = deck.Slides[0];
+        var shape = slide.Shapes.Single(s => s.Id == 7);
+        var animation = new ShapeAnimation { ShapeId = 7, Kind = AnimationKind.Exit, Preset = AnimationPreset.Fade,
+            DurationMs = 400, CharacterRangeStart = 6, CharacterRangeEnd = 14,
+            PreservedIterationXml = Iterator.Replace("type=\"wd\"", $"type=\"wd\" backwards=\"{backwards}\"") };
+        slide.Animations.Add(animation);
+        var timing = Assert.IsType<SlideShowWordFadeTiming>(SlideShowWordFadePlanner.Plan(shape, animation));
+        Assert.Equal(new[] { new SlideShowWordFadeWord(10, 14, 0), new(6, 8, 200) }, timing.Words);
+        Assert.Equal(600, timing.DurationMs);
+        var targets = new SlideShowAnimationTargetRegistry<object>();
+        var measured = new List<(uint, uint)>();
+        SlideShowAnimationOverlayMaterializer.Materialize<object, object>(SlideShowAnimationOverlayPlanner.Build(deck, slide),
+            _ => new object(), (_, _) => new object(), _ => { }, targets, new HashSet<uint>(),
+            measureCharacters: (_, start, end) => { measured.Add((start, end)); return [new LayoutRect(start * 10, 0, (end - start + 1) * 10, 20)]; });
+        Assert.Equal(new[] { (10u, 14u), (6u, 8u) }, measured);
+        var operations = SlideShowAnimationStepRendererPlanner.BuildOperations(Assert.Single(SlideShowController.BuildSteps(slide)),
+            deck, targets.BuildAvailability()).Where(o => o.TargetKind == SlideShowAnimationPlaybackTargetKind.WordFade).ToArray();
+        Assert.Equal(new[] { 0, 200 }, operations.Select(o => o.Playback.DelayMs));
+        Assert.All(operations, o => Assert.NotNull(targets.Resolve(o)));
+    }
 
     private static Presentation Deck()
     {
@@ -25,6 +285,20 @@ public sealed class WordFadeAnimationTests
             TextBody = new TextBody { Paragraphs = { new Paragraph { Runs = { new Run { Text = "First two words" } } } } }
         });
         return deck;
+    }
+
+    [Fact]
+    public void WordFadeContinuesAcrossPlainParagraphsWithoutAnimatingSeparators()
+    {
+        var shape = Deck().Slides[0].Shapes.Single(s => s.Id == 7);
+        shape.TextBody!.Paragraphs[0].Runs[0].Text = "One two";
+        shape.TextBody.Paragraphs.Add(new Paragraph { Runs = { new Run { Text = "Three four" } } });
+        var animation = new ShapeAnimation { ShapeId = 7, Kind = AnimationKind.Entrance,
+            Preset = AnimationPreset.Fade, DurationMs = 400, PreservedIterationXml = Iterator };
+        var timing = Assert.IsType<SlideShowWordFadeTiming>(SlideShowWordFadePlanner.Plan(shape, animation));
+        Assert.Equal(new[] { new SlideShowWordFadeWord(0, 2, 0), new(4, 6, 200),
+            new(8, 12, 400), new(14, 17, 600) }, timing.Words);
+        Assert.Equal(1000, timing.DurationMs);
     }
 
     [Theory]
@@ -120,10 +394,10 @@ public sealed class WordFadeAnimationTests
         switch (caseName)
         {
             case "letters": animation.PreservedIterationXml = Iterator.Replace("wd", "lt"); break;
-            case "backwards": animation.PreservedIterationXml = Iterator.Replace("type=\"wd\"", "type=\"wd\" backwards=\"1\""); break;
+            case "backwards": animation.PreservedIterationXml = Iterator.Replace("type=\"wd\"", "type=\"wd\" backwards=\"invalid\""); break;
             case "malformed": animation.PreservedIterationXml = "<broken"; break;
-            case "unicode": shape.TextBody!.Paragraphs[0].Runs[0].Text = "Caf\u00e9 words"; break;
-            case "paragraphs": shape.TextBody!.Paragraphs.Add(new Paragraph { Runs = { new Run { Text = "Next" } } }); break;
+            case "unicode": shape.TextBody!.Paragraphs[0].Runs[0].Text = "Cafe\u0301 words"; break;
+            case "paragraphs": shape.TextBody!.Paragraphs.Add(new Paragraph { BulletKind = BulletKind.Char, Runs = { new Run { Text = "Next" } } }); break;
         }
         slide.Animations.Add(animation);
         var plan = SlideShowAnimationOverlayPlanner.Build(deck, slide);

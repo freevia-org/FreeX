@@ -233,7 +233,9 @@ public static partial class BuiltInFunctions
             : SingleCellArray(args[0]);
         if (args[1] is ErrorValue e) return e;
         if (args.Count > 2 && args[2] is ErrorValue e2) return e2;
-        var sigArg = args.Count > 2 ? args[2] : BlankValue.Instance;
+        // Only an absent argument uses the default. A supplied blank cell
+        // coerces to zero, which is outside the significance domain.
+        var sigArg = args.Count > 2 ? args[2] : new NumberValue(3);
         return MapBinaryMathArgs(args[1], sigArg, (xValue, sigValue) => PercentrankIncScalar(rv, xValue, sigValue));
     }
 
@@ -241,9 +243,9 @@ public static partial class BuiltInFunctions
     {
         double x = ToNumber(xValue);
         if (!double.IsFinite(x)) return ErrorValue.Num;
-        double rawSig = sigValue is not BlankValue ? ToNumber(sigValue) : 3;
-        if (!double.IsFinite(rawSig) || rawSig > int.MaxValue) return ErrorValue.Num;
-        int sig = (int)rawSig;
+        double rawSig = ToNumber(sigValue);
+        if (!double.IsFinite(rawSig)) return ErrorValue.Num;
+        int sig = rawSig > int.MaxValue ? int.MaxValue : (int)rawSig;
         if (sig < 1) return ErrorValue.Num;
         var (nums, err) = CollectRangeNumbers(rv);
         if (err is not null) return err;
@@ -253,7 +255,7 @@ public static partial class BuiltInFunctions
         if (n == 0) return ErrorValue.Num;
         if (x < sorted[0] || x > sorted[^1]) return ErrorValue.NA;
         double factor = Math.Pow(10, sig);
-        if (!double.IsFinite(factor)) return ErrorValue.Num;
+        if (!double.IsFinite(factor)) return ErrorValue.DivByZero;
 
         int below = sorted.Count(v => v < x);
         int equal = sorted.Count(v => v == x);
@@ -286,7 +288,7 @@ public static partial class BuiltInFunctions
             : SingleCellArray(args[0]);
         if (args[1] is ErrorValue e) return e;
         if (args.Count > 2 && args[2] is ErrorValue e2) return e2;
-        var sigArg = args.Count > 2 ? args[2] : BlankValue.Instance;
+        var sigArg = args.Count > 2 ? args[2] : new NumberValue(3);
         return MapBinaryMathArgs(args[1], sigArg, (xValue, sigValue) => PercentrankExcScalar(rv, xValue, sigValue));
     }
 
@@ -294,9 +296,9 @@ public static partial class BuiltInFunctions
     {
         double x = ToNumber(xValue);
         if (!double.IsFinite(x)) return ErrorValue.Num;
-        double rawSig = sigValue is not BlankValue ? ToNumber(sigValue) : 3;
-        if (!double.IsFinite(rawSig) || rawSig > int.MaxValue) return ErrorValue.Num;
-        int sig = (int)rawSig;
+        double rawSig = ToNumber(sigValue);
+        if (!double.IsFinite(rawSig)) return ErrorValue.Num;
+        int sig = rawSig > int.MaxValue ? int.MaxValue : (int)rawSig;
         if (sig < 1) return ErrorValue.Num;
         var (nums, err) = CollectRangeNumbers(rv);
         if (err is not null) return err;
@@ -306,7 +308,10 @@ public static partial class BuiltInFunctions
         if (n == 0) return ErrorValue.Num;
         if (x < sorted[0] || x > sorted[^1]) return ErrorValue.NA;
         double factor = Math.Pow(10, sig);
-        if (!double.IsFinite(factor)) return ErrorValue.Num;
+        if (!double.IsFinite(factor)) return ErrorValue.DivByZero;
+
+        // Excel returns 1 for a matching singleton, even for the exclusive variant.
+        if (n == 1) return new NumberValue(1);
 
         int below = sorted.Count(v => v < x);
         int equal = sorted.Count(v => v == x);

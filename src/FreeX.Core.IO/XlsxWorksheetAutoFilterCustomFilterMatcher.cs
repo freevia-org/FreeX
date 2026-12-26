@@ -68,9 +68,7 @@ internal static class XlsxWorksheetAutoFilterCustomFilterMatcher
                 var numeric = value switch
                 {
                     NumberValue number => number.Value,
-                    DateTimeValue date when date.TryToDateTime(out var dateValue) => DateTimeValue
-                        .FromDateTime(DateOnly.FromDateTime(dateValue).ToDateTime(TimeOnly.MinValue))
-                        .Value,
+                    DateTimeValue date when date.TryToDateTime(out _) => date.Value,
                     _ => (double?)null
                 };
                 if (numeric is { } numericValue)
@@ -98,7 +96,9 @@ internal static class XlsxWorksheetAutoFilterCustomFilterMatcher
 
     private static Regex CreateWildcardMatcher(string pattern)
     {
-        var regex = new StringBuilder(pattern.Length + 2).Append('^');
+        // Match the same whole-cell and newline semantics as the interactive AutoFilter.
+        // In particular, $ also matches before a final newline, which is not the end of a cell.
+        var regex = new StringBuilder(pattern.Length + 4).Append(@"\A");
         for (var i = 0; i < pattern.Length; i++)
         {
             var character = pattern[i];
@@ -112,9 +112,9 @@ internal static class XlsxWorksheetAutoFilterCustomFilterMatcher
                 regex.Append(Regex.Escape(character.ToString()));
         }
 
-        regex.Append('$');
+        regex.Append(@"\z");
         return new Regex(
             regex.ToString(),
-            RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+            RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Singleline);
     }
 }

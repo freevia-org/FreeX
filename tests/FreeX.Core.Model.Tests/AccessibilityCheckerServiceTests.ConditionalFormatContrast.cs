@@ -862,7 +862,7 @@ public sealed partial class AccessibilityCheckerServiceTests
         AssertFormulaFinancialCashFlowFunctionContrastLocations("AND($A1<0,NPV(0,\"25\",TRUE,$A1,$C1:$D1)>225)", "B1");
         AssertFormulaFinancialCashFlowFunctionContrastLocations("AND($A1<0,IRR($A1:$D1)>0.1)", "B1");
         AssertFormulaFinancialCashFlowFunctionContrastLocations("AND($A1<0,MIRR($A1:$D1,$H1,$I1)>0.12)", "B1");
-        AssertFormulaFinancialCashFlowFunctionContrastLocations("AND($A1<0,XNPV(0.1,$A1:$D1,$E1:$G1)>100)", "B1");
+        AssertFormulaFinancialCashFlowFunctionContrastLocations("AND($A1<0,XNPV(0.1,$J1:$L1,$E1:$G1)>100)", "B1");
         AssertFormulaFinancialCashFlowFunctionContrastLocations("AND($A1<0,XIRR($A1:$D1,$E1:$G1)>0.1)");
     }
 
@@ -2214,7 +2214,8 @@ public sealed partial class AccessibilityCheckerServiceTests
         AssertFormulaArithmeticContrastLocations("PERMUTATIONA(EXP(1000),2)>0");
         AssertFormulaArithmeticContrastLocations("PERMUTATIONA($A1,EXP(1000))>0");
         AssertFormulaArithmeticContrastLocations("PERMUTATIONA(1E308,2)>0");
-        AssertFormulaArithmeticContrastLocations("PERMUTATIONA(2147483648,1)>0", "B1", "B2", "B3", "B4");
+        AssertFormulaArithmeticContrastLocations("PERMUTATIONA(2147483646,1)>0", "B1", "B2", "B3", "B4");
+        AssertFormulaArithmeticContrastLocations("PERMUTATIONA(2147483648,1)>0");
         AssertFormulaArithmeticContrastLocations("PERMUTATIONA(2,1024)>0");
         AssertFormulaArithmeticContrastLocations("PERMUTATIONA(100000,50000)>0");
     }
@@ -3746,11 +3747,13 @@ public sealed partial class AccessibilityCheckerServiceTests
         // digit literal cap; the exact-2^53 literal 9007199254740992 (16 sig digits) caps to
         // 9007199254740990, which is BELOW the limit and so no longer errors -- matching real Excel.
         AssertFormulaBaseConversionFunctionContrastLocations("ISERROR(BASE(9010000000000000,2))", FormulaBaseConversionAllLocations);
-        AssertFormulaBaseConversionFunctionContrastLocations("ISERROR(DECIMAL(\"\",16))", FormulaBaseConversionAllLocations);
+        // Excel converts empty text to zero, so ISERROR is false in every row.
+        AssertFormulaBaseConversionFunctionContrastLocations("ISERROR(DECIMAL(\"\",16))");
         AssertFormulaBaseConversionFunctionContrastLocations("ISERROR(DECIMAL(\"2\",2))", FormulaBaseConversionAllLocations);
         AssertFormulaBaseConversionFunctionContrastLocations("ISERROR(DECIMAL(\"FF\",1))", FormulaBaseConversionAllLocations);
         AssertFormulaBaseConversionFunctionContrastLocations("ISERROR(DECIMAL(\"FF\",37))", FormulaBaseConversionAllLocations);
-        AssertFormulaBaseConversionFunctionContrastLocations("ISERROR(DECIMAL(\"ZZZZZZZZZZZ\",36))", FormulaBaseConversionAllLocations);
+        // DECIMAL permits values above 2^53 until numeric overflow.
+        AssertFormulaBaseConversionFunctionContrastLocations("ISERROR(DECIMAL(\"ZZZZZZZZZZZ\",36))");
         AssertFormulaBaseConversionFunctionContrastLocations("ISERROR(BASE($E1,2))", "B3", "B7");
         AssertFormulaBaseConversionFunctionContrastLocations("ISERROR(DECIMAL($A1,2))", "B6", "B7");
         AssertFormulaBaseConversionFunctionContrastLocations("ISNA(BASE(NA(),2))", FormulaBaseConversionAllLocations);
@@ -6339,6 +6342,10 @@ public sealed partial class AccessibilityCheckerServiceTests
         sheet.SetCell(new CellAddress(sheet.Id, row, 7), new NumberValue(44197));
         sheet.SetCell(new CellAddress(sheet.Id, row, 8), new NumberValue(0.1));
         sheet.SetCell(new CellAddress(sheet.Id, row, 9), new NumberValue(0.12));
+        // Keep the label column out of the three dated cash-flow slots.
+        sheet.SetCell(new CellAddress(sheet.Id, row, 10), firstCashFlow);
+        sheet.SetCell(new CellAddress(sheet.Id, row, 11), secondCashFlow);
+        sheet.SetCell(new CellAddress(sheet.Id, row, 12), thirdCashFlow);
     }
 
     private static Workbook CreateFormulaPaddedTextFunctionContrastWorkbook(

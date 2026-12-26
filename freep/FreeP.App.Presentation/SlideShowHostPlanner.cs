@@ -322,8 +322,8 @@ public static class SlideShowHostPlanner
         keyName?.Trim() switch
         {
             "Escape" => SlideShowHostIntent.Close,
-            "Right" or "Space" or "PageDown" or "Enter" or "Return" => SlideShowHostIntent.Advance,
-            "Left" or "PageUp" or "Back" => SlideShowHostIntent.Back,
+            "Right" or "Down" or "Space" or "PageDown" or "Enter" or "Return" => SlideShowHostIntent.Advance,
+            "Left" or "Up" or "PageUp" or "Back" => SlideShowHostIntent.Back,
             "Home" => SlideShowHostIntent.FirstSlide,
             "End" => SlideShowHostIntent.LastSlide,
             _ => SlideShowHostIntent.None
@@ -357,12 +357,18 @@ public static class SlideShowHostPlanner
 
     public static SlideShowHostCommand PlanAdvance(
         SlideShowController controller,
-        bool stopAutoAdvance = false)
+        bool stopAutoAdvance = false) => PlanAdvanceCore(controller, stopAutoAdvance, timed: false);
+
+    public static SlideShowHostCommand PlanTimedAdvance(SlideShowController controller) =>
+        PlanAdvanceCore(controller, stopAutoAdvance: true, timed: true);
+
+    private static SlideShowHostCommand PlanAdvanceCore(
+        SlideShowController controller, bool stopAutoAdvance, bool timed)
     {
         ArgumentNullException.ThrowIfNull(controller);
 
         var hasZoomReturnPath = controller.HasZoomReturnPath;
-        var result = controller.Advance();
+        var result = timed ? controller.AdvanceSlide() : controller.Advance();
         return result switch
         {
             AdvanceResult.PlayStep play => SlideShowHostCommand.PlayStep(
@@ -647,7 +653,7 @@ public static class SlideShowHostPlanner
             };
         }
         int? autoAdvanceAfterMs = presentation.UseSlideTimings &&
-            slide.Transition?.AdvanceAfterMs is int advMs && advMs > 0
+            slide.Transition?.AdvanceAfterMs is int advMs && advMs >= 0
             ? advMs
             : null;
 

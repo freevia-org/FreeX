@@ -398,7 +398,8 @@ public sealed partial class MainWindow
                     if (lastMatch != found || !run.IsAttachedToVisualTree())
                         return;
 
-                    var rectangles = run.TextLayout.HitTestTextRange(found.Start, found.Length).ToArray();
+                    var visibleLength = Math.Min(found.Length, Math.Max(0, (run.Text?.Length ?? 0) - found.Start));
+                    var rectangles = run.TextLayout.HitTestTextRange(found.Start, visibleLength).ToArray();
                     if (rectangles.Length > 0)
                         run.BringIntoView(rectangles.Aggregate((bounds, rectangle) => bounds.Union(rectangle)));
                 }, DispatcherPriority.Loaded);
@@ -406,8 +407,16 @@ public sealed partial class MainWindow
         }
 
         findBox.TextChanged += (_, _) =>
+        {
+            if (lastMatch is not null)
+                foreach (var canvas in surface?.Canvases ?? [])
+                    if (canvas.HasSelection)
+                        canvas.ClearSelection();
+            lastMatch = null;
+            findStatus.Text = "";
             findPreviousButton.IsEnabled = findNextButton.IsEnabled =
                 context.PageCount > 0 && !string.IsNullOrWhiteSpace(findBox.Text);
+        };
         findBox.KeyDown += (_, e) =>
         {
             if (e.Key != Key.Enter)
@@ -563,6 +572,13 @@ public sealed partial class MainWindow
         AutomationProperties.SetAutomationId(workspace, "BackstagePrintWorkspace");
         workspace.AddHandler(InputElement.KeyDownEvent, (_, e) =>
         {
+            if (e.Key == Key.F3 && e.KeyModifiers is KeyModifiers.None or KeyModifiers.Shift)
+            {
+                FindText(e.KeyModifiers == KeyModifiers.Shift);
+                e.Handled = true;
+                return;
+            }
+
             if (e.KeyModifiers is not (KeyModifiers.Control or KeyModifiers.Meta))
                 return;
 

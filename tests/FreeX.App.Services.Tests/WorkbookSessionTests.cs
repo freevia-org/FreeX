@@ -243,13 +243,13 @@ public sealed class WorkbookSessionTests
             "Book.fxl",
             "Opened .fxl.",
             IsFallback: false));
-        session.BeginFormulaEdit(b2);
+        session.BeginFormulaEdit(c3);
 
         var currentRegion = session.SelectCurrentRegionOrAll();
 
         currentRegion.Should().Be(new GridRange(b2, c3));
         session.SelectedRange.Should().Be(currentRegion);
-        session.ActiveCell.Should().Be(b2);
+        session.ActiveCell.Should().Be(c3);
         session.FormulaEditAddress.Should().BeNull();
         session.IsDirty.Should().BeFalse();
 
@@ -259,7 +259,7 @@ public sealed class WorkbookSessionTests
             new CellAddress(sheet.Id, 1, 1),
             new CellAddress(sheet.Id, CellAddress.MaxRow, CellAddress.MaxCol)));
         session.SelectedRange.Should().Be(wholeSheet);
-        session.ActiveCell.Should().Be(new CellAddress(sheet.Id, 1, 1));
+        session.ActiveCell.Should().Be(c3);
         session.IsDirty.Should().BeFalse();
     }
 
@@ -2881,7 +2881,7 @@ public sealed class WorkbookSessionTests
         var a2 = new CellAddress(sheet.Id, 2, 1);
         var b2 = new CellAddress(sheet.Id, 2, 2);
         var d3 = new CellAddress(sheet.Id, 3, 4);
-        var f5 = new CellAddress(sheet.Id, 5, 6);
+        var g6 = new CellAddress(sheet.Id, 6, 7);
         sheet.SetCell(a1, new TextValue("A"));
         sheet.SetCell(b1, new TextValue("B"));
         sheet.SetCell(a2, new TextValue("C"));
@@ -2893,18 +2893,18 @@ public sealed class WorkbookSessionTests
             IsFallback: false));
         session.SelectRange(new GridRange(a1, b2));
         var clipboardText = session.CopySelectedRangeText();
-        session.SelectRange(new GridRange(d3, f5));
+        session.SelectRange(new GridRange(d3, g6));
 
         var result = session.PasteClipboardTextAtActiveCell(clipboardText);
 
         result.Success.Should().BeTrue();
-        session.SelectedRange.Should().Be(new GridRange(d3, f5));
+        session.SelectedRange.Should().Be(new GridRange(d3, g6));
         sheet.GetValue(d3).Should().Be(new TextValue("A"));
         sheet.GetValue(new CellAddress(sheet.Id, 3, 5)).Should().Be(new TextValue("B"));
         sheet.GetValue(new CellAddress(sheet.Id, 3, 6)).Should().Be(new TextValue("A"));
         sheet.GetValue(new CellAddress(sheet.Id, 4, 4)).Should().Be(new TextValue("C"));
         sheet.GetValue(new CellAddress(sheet.Id, 4, 5)).Should().Be(new TextValue("D"));
-        sheet.GetValue(f5).Should().Be(new TextValue("A"));
+        sheet.GetValue(g6).Should().Be(new TextValue("D"));
     }
 
     [Fact]

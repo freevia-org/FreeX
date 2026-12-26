@@ -147,6 +147,7 @@ public sealed record ChartDataDialogCommitPlan(
     IReadOnlyList<IReadOnlyList<double?>> Values,
     ChartType ChartType)
 {
+    public IReadOnlyList<int?> SourceSeriesIndices { get; init; } = Array.Empty<int?>();
     public IReadOnlyList<IReadOnlyList<double?>> XValues { get; init; } =
         Array.Empty<IReadOnlyList<double?>>();
 
@@ -192,6 +193,7 @@ public sealed class ChartDataDialogPlanner
     private readonly ChartDataGridPlanner _grid;
     private readonly List<List<double?>> _xValues;
     private readonly List<List<double?>> _bubbleSizes;
+    private readonly List<int?> _sourceSeriesIndices;
     private ChartType _chartType;
 
     private ChartDataDialogPlanner(
@@ -204,6 +206,7 @@ public sealed class ChartDataDialogPlanner
         _chartType = chartType;
         _xValues = xValues;
         _bubbleSizes = bubbleSizes;
+        _sourceSeriesIndices = Enumerable.Range(0, grid.SeriesCount).Select(i => (int?)i).ToList();
     }
 
     public static IReadOnlyList<ChartDataDialogChartTypeOption> ChartTypeOptions { get; } =
@@ -363,6 +366,7 @@ public sealed class ChartDataDialogPlanner
     public void AddSeries()
     {
         _grid.AddSeries(DefaultSeriesName(_grid.SeriesCount + 1));
+        _sourceSeriesIndices.Add(null);
         _xValues.Add(NewCoordinateRow());
         _bubbleSizes.Add(NewCoordinateRow());
         SeedMissingCoordinates();
@@ -378,6 +382,7 @@ public sealed class ChartDataDialogPlanner
         if (!_grid.RemoveSeriesAt(seriesIndex))
             return false;
 
+        _sourceSeriesIndices.RemoveAt(seriesIndex);
         RemoveCoordinateRow(_xValues, seriesIndex);
         RemoveCoordinateRow(_bubbleSizes, seriesIndex);
         return true;
@@ -388,6 +393,9 @@ public sealed class ChartDataDialogPlanner
         if (!_grid.MoveSeries(seriesIndex, targetIndex))
             return false;
 
+        var source = _sourceSeriesIndices[seriesIndex];
+        _sourceSeriesIndices.RemoveAt(seriesIndex);
+        _sourceSeriesIndices.Insert(targetIndex, source);
         MoveCoordinateRow(_xValues, seriesIndex, targetIndex);
         MoveCoordinateRow(_bubbleSizes, seriesIndex, targetIndex);
         return true;
@@ -434,6 +442,8 @@ public sealed class ChartDataDialogPlanner
         var oldXValues = CloneMatrix(_xValues);
         var oldBubbleSizes = CloneMatrix(_bubbleSizes);
         _grid.SwitchRowsAndColumns();
+        _sourceSeriesIndices.Clear();
+        _sourceSeriesIndices.AddRange(Enumerable.Repeat((int?)null, _grid.SeriesCount));
         ReplaceMatrix(_xValues, Transpose(oldXValues));
         ReplaceMatrix(_bubbleSizes, Transpose(oldBubbleSizes));
     }
@@ -520,6 +530,7 @@ public sealed class ChartDataDialogPlanner
             ValuesForCommit(),
             _chartType)
         {
+            SourceSeriesIndices = _sourceSeriesIndices.ToArray(),
             XValues = XValuesForCommit(),
             BubbleSizes = BubbleSizesForCommit(),
         };

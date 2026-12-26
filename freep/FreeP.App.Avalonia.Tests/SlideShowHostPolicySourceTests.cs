@@ -277,6 +277,11 @@ public sealed class SlideShowHostPolicySourceTests
             "freep",
             "RendererShared",
             "SlideShowWindow.PortableSurface.cs"));
+        var rendererContracts = File.ReadAllText(Path.Combine(
+            root,
+            "freep",
+            "RendererShared",
+            "SlideShowWindow.RendererContracts.cs"));
 
         portableSurface.Should().Contain("private void DisplayCurrentSlide(");
         portableSurface.Should().Contain("_runtime.DisplayCurrentSlide(");
@@ -284,7 +289,9 @@ public sealed class SlideShowHostPolicySourceTests
         portableSurface.Should().NotContain("_mediaController.EnterSlide(");
         portableSurface.Should().NotContain("_autoAdvanceTimer");
         source.Should().NotContain("private void DisplayCurrentSlide(");
-        source.Should().Contain("_runtime.HandleAutoAdvanceElapsed(");
+        source.Should().NotContain("_runtime.HandleAutoAdvanceElapsed(");
+        rendererContracts.Should().Contain("_autoAdvanceArm.TryConsume(arm)");
+        rendererContracts.Should().Contain("_runtime.HandleAutoAdvanceElapsed(arm.DisplayVersion)");
         source.Should().Contain("TogglePresenterView,");
         source.Should().NotContain("_runtime.TogglePresenterView();");
         source.Should().Contain("_runtime.CloseRendererSession(nowUtc);");
@@ -330,6 +337,7 @@ public sealed class SlideShowHostPolicySourceTests
         source.Should().Contain("operation.RevealBaseUsingPlaybackTiming");
         source.Should().Contain("PlayShapeAnimationWithTiming(");
         source.Should().Contain("private void PlayShapeAnimationWithTiming(");
+        source.Should().Contain("_runtime.AnimationRendererSession.ResolveInstantPlayback(");
         source.Should().Contain("PlayShapeAnimationPass(element, plan, onReveal, repeat.PassCount, 0);");
         source.Should().Contain("_runtime.AnimationRendererSession.PlanRepeatPass(");
         source.Should().Contain("PlayShapeAnimationPass(element, basePlan, onReveal, passCount, passIndex + 1)");
@@ -424,7 +432,7 @@ public sealed class SlideShowHostPolicySourceTests
         source.Should().Contain("FillColorEffect(element, plan);");
         source.Should().Contain("_runtime.AnimationRendererSession.PlanEffectTracks(playback)");
         source.Should().Contain("SlideShowAnimationEffectTrackPlanner.Sample(track, trackProgress)");
-        source.Should().Contain("SlideShowAnimationEffectTrackPlanner.ResolveTimerStepCount(plan.DurationMs)");
+        source.Should().Contain("SlideShowRepeatTiming.ElapsedProgress(clock.Elapsed.TotalMilliseconds, plan.DurationMs)");
         source.Should().Contain("AddAuthoredColorOverlay(element, playback);");
         source.Should().NotContain("private void TeeterEffect(");
         source.Should().NotContain("private void BlinkEffect(");

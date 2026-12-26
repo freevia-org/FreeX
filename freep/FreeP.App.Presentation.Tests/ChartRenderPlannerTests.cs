@@ -422,6 +422,84 @@ public sealed class ChartRenderPlannerTests
     }
 
     [Fact]
+    public void BuildScenePlan_CustomErrorBarsUsePointSpecificAsymmetricValues()
+    {
+        var chart = new ChartShape { ChartType = ChartType.LineMarkers, Categories = { "A", "B", "C" } };
+        var series = new ChartSeries
+        {
+            ErrorBars = new ChartErrorBars
+            {
+                ValueType = ChartErrorValueType.Custom,
+                PlusValues = new double?[] { 1, null, 3 },
+                MinusValues = new double?[] { 2, 4, null },
+            },
+        };
+        series.Values.AddRange(new double?[] { 10, 20, 30 });
+        chart.Series.Add(series);
+        var custom = ChartRenderPlanner.BuildScenePlan(chart, new ChartPlanRect(0, 0, 400, 300)).ErrorBars;
+        custom.Should().HaveCount(3);
+        custom[1].PlusEnd.Should().BeNull();
+        custom[2].MinusEnd.Should().BeNull();
+        series.ErrorBars = new ChartErrorBars { Value = 1 };
+        var reference = ChartRenderPlanner.BuildScenePlan(chart, new ChartPlanRect(0, 0, 400, 300)).ErrorBars;
+        double unit = reference[0].Center.Y - reference[0].PlusEnd!.Value.Y;
+        (custom[0].MinusEnd!.Value.Y - custom[0].Center.Y).Should().BeApproximately(2 * unit, 1e-8);
+        (custom[2].Center.Y - custom[2].PlusEnd!.Value.Y).Should().BeApproximately(3 * unit, 1e-8);
+    }
+
+    [Theory]
+    [InlineData(ChartErrorValueType.StandardDeviation, 2.0)]
+    [InlineData(ChartErrorValueType.StandardError, 0.5773502691896258)]
+    public void BuildScenePlan_StatisticalErrorBarsUseSampleDispersion(ChartErrorValueType type, double expected)
+    {
+        var chart = new ChartShape { ChartType = ChartType.Line, Categories = { "A", "B", "C", "D" } };
+        chart.ValueAxis.Min = 0;
+        chart.ValueAxis.Max = 5;
+        var series = new ChartSeries { ErrorBars = new ChartErrorBars { ValueType = type, Value = 2 } };
+        series.Values.AddRange(new double?[] { 1, 2, 3, null });
+        chart.Series.Add(series);
+        var scene = ChartRenderPlanner.BuildScenePlan(chart, new ChartPlanRect(0, 0, 400, 300));
+        scene.ErrorBars.Should().HaveCount(3);
+        series.ErrorBars = new ChartErrorBars { Value = expected };
+        var fixedScene = ChartRenderPlanner.BuildScenePlan(chart, new ChartPlanRect(0, 0, 400, 300));
+        fixedScene.ErrorBars.Should().HaveCount(3);
+        for (int index = 0; index < scene.ErrorBars.Count; index++)
+        {
+            var actual = scene.ErrorBars[index];
+            var reference = fixedScene.ErrorBars[index];
+            (actual.Center.Y - actual.PlusEnd!.Value.Y).Should()
+                .BeApproximately(reference.Center.Y - reference.PlusEnd!.Value.Y, 1e-8);
+        }
+    }
+
+    [Theory]
+    [InlineData(ChartType.Scatter)]
+    [InlineData(ChartType.Bubble)]
+    public void BuildScenePlan_NumericAxesUseTheirOwnErrorMagnitudes(ChartType type)
+    {
+        var chart = new ChartShape { ChartType = type };
+        var series = new ChartSeries
+        {
+            ErrorBars = new ChartErrorBars { Direction = ChartErrorDirection.X, ValueType = ChartErrorValueType.Percentage, Value = 10 },
+            SecondaryErrorBars = new ChartErrorBars { Direction = ChartErrorDirection.Y, Value = 2 },
+        };
+        series.XValues.AddRange(new double?[] { 10, 20 });
+        series.Values.AddRange(new double?[] { 100, 200 });
+        series.BubbleSizes.AddRange(new double?[] { 2, 4 });
+        chart.Series.Add(series);
+        var scene = ChartRenderPlanner.BuildScenePlan(chart, new ChartPlanRect(0, 0, 400, 300));
+        scene.ErrorBars.Should().HaveCount(4);
+        var x = scene.ErrorBars.Where(bar => bar.Direction == ChartErrorDirection.X).ToArray();
+        var y = scene.ErrorBars.Where(bar => bar.Direction == ChartErrorDirection.Y).ToArray();
+        x.Should().HaveCount(2);
+        y.Should().HaveCount(2);
+        double first = x[0].PlusEnd!.Value.X - x[0].Center.X;
+        double second = x[1].PlusEnd!.Value.X - x[1].Center.X;
+        second.Should().BeApproximately(first * 2, 1e-8);
+        y[0].MinusEnd!.Value.Y.Should().BeGreaterThan(y[0].Center.Y);
+    }
+
+    [Fact]
     public void BuildScenePlan_EmitsVerticalErrorBarsForAreaPoints()
     {
         var chart = new ChartShape
@@ -614,8 +692,12 @@ public sealed class ChartRenderPlannerTests
         nextMember.Should().BeGreaterThan(indexStart);
 
         var buildMethod = source[buildStart..indexStart];
-        buildMethod.IndexOf("var geometryIndex = ChartErrorBarGeometryIndex.Create(", StringComparison.Ordinal)
-            .Should().BeLessThan(buildMethod.IndexOf("foreach (var (series, seriesIndex)", StringComparison.Ordinal));
+        int indexCreation = buildMethod.IndexOf("var geometryIndex = ChartErrorBarGeometryIndex.Create(", StringComparison.Ordinal);
+        int seriesIteration = buildMethod.IndexOf("foreach (var (series, seriesIndex, bars)", StringComparison.Ordinal);
+        indexCreation.Should().BeGreaterThanOrEqualTo(0);
+        seriesIteration.Should().BeGreaterThan(indexCreation);
+        buildMethod.IndexOf("var geometryIndex = ChartErrorBarGeometryIndex.Create(", indexCreation + 1, StringComparison.Ordinal)
+            .Should().Be(-1);
         var geometryIndex = source[indexStart..nextMember];
         geometryIndex.Should().Contain("TryAdd(series.SeriesIndex, series)")
             .And.Contain("pointIndicesSeenInArea")
@@ -1881,6 +1963,27 @@ public sealed class ChartRenderPlannerTests
     }
 
     [Fact]
+    public void BuildImportedSurface_FlatBoundaryRetainsIntersectingBands()
+    {
+        var chart = MakeImportedLargeSurfaceChart();
+        chart.Legend = LegendPosition.Right;
+        chart.ValueAxis.Min = 0;
+        chart.ValueAxis.Max = 100;
+        chart.ValueAxis.MajorUnit = 10;
+        foreach (var series in chart.Series)
+            for (int i = 0; i < series.Values.Count; i++)
+                series.Values[i] = 50;
+
+        var scene = ChartRenderPlanner.BuildScenePlan(chart, new ChartPlanRect(0, 0, 960, 540));
+        var bands = scene.LegendItems.Reverse().ToArray();
+        bands.Should().HaveCount(10);
+        var facets = scene.Surface!.Value.RenderFacets;
+        facets.Should().NotBeEmpty();
+        facets.Select(facet => facet.Fill.Color).Distinct().Should().OnlyContain(color =>
+            color == bands[4].Fill.Color || color == bands[5].Fill.Color);
+    }
+
+    [Fact]
     public void BuildImportedSurface_PathologicalAuthoredRangeCoalescesWithEndpointCoverage()
     {
         var chart = MakeImportedLargeSurfaceChart();
@@ -2116,6 +2219,23 @@ public sealed class ChartRenderPlannerTests
                 legend[bandIndex].Fill.Color,
                 $"authored interval {lower}-{upper} must use its legend palette entry");
         }
+    }
+
+    [Fact]
+    public void BuildImportedSurfaceElevationBands_DoesNotAddEmptyDecimalRoundingBand()
+    {
+        var chart = MakeImportedLargeSurfaceChart();
+        chart.Legend = LegendPosition.Right;
+        chart.ValueAxis.Min = 0;
+        chart.ValueAxis.Max = 0.07;
+        chart.ValueAxis.MajorUnit = 0.01;
+        foreach (var series in chart.Series)
+            for (int i = 0; i < series.Values.Count; i++)
+                series.Values[i] = 0.07 * i / Math.Max(1, series.Values.Count - 1);
+
+        var frame = ChartRenderPlanner.BuildFramePlan(chart, new ChartPlanRect(0, 0, 960, 540));
+        var legend = ChartRenderPlanner.BuildLegendItemPlans(chart, frame, seriesColors: null);
+        legend.Should().HaveCount(7, "the rounded quotient must not create a zero-width final band");
     }
 
     [Fact]
@@ -4781,6 +4901,107 @@ public sealed class ChartRenderPlannerTests
         plan.Bubbles.Select(b => b.PointIndex).Should().Equal(0, 2);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void BuildRadarPrimitivePlan_UsesAuthoredValueScale(bool reversed)
+    {
+        var chart = new ChartShape { ChartType = ChartType.Radar };
+        chart.Categories.AddRange(["A", "B", "C"]);
+        chart.Series.Add(new ChartSeries { Values = { 10, 20, 35 } });
+        chart.ValueAxis.Min = 10;
+        chart.ValueAxis.Max = 35;
+        chart.ValueAxis.MajorUnit = 10;
+        chart.ValueAxis.ReverseOrder = reversed;
+
+        var plan = ChartRenderPlanner.BuildRadarPrimitivePlan(chart, new ChartPlanRect(0, 0, 400, 300));
+        plan.Rings.Should().HaveCount(3);
+        plan.ValueLabels.Select(label => label.Text).Should().Equal(
+            reversed ? new[] { "35", "30", "20", "10" } : new[] { "10", "20", "30", "35" });
+        var points = plan.Series[0].Points;
+        double Distance(ChartPlanPoint point) => Math.Sqrt(
+            Math.Pow(point.X - plan.Center.X, 2) + Math.Pow(point.Y - plan.Center.Y, 2));
+        Distance(points[0]!.Value).Should().BeApproximately(reversed ? plan.Radius : 0, 0.001);
+        Distance(points[1]!.Value).Should().BeApproximately(plan.Radius * (reversed ? 0.6 : 0.4), 0.001);
+        Distance(points[2]!.Value).Should().BeApproximately(reversed ? 0 : plan.Radius, 0.001);
+    }
+
+    [Fact]
+    public void BuildRadarPrimitivePlan_ReversedCategoriesKeepLabelsAndPointsOnTheirSpokes()
+    {
+        var chart = new ChartShape { ChartType = ChartType.Radar, RadarStyle = RadarStyle.Marker };
+        chart.Categories.AddRange(["North", "East", "South", "West"]);
+        chart.Series.Add(new ChartSeries { Values = { 1, 1, 1, 1 } });
+        chart.ValueAxis.Min = 0;
+        chart.ValueAxis.Max = 1;
+        var plot = new ChartPlanRect(0, 0, 400, 300);
+        var normal = ChartRenderPlanner.BuildRadarPrimitivePlan(chart, plot);
+
+        chart.CategoryAxis.ReverseOrder = true;
+        var reversed = ChartRenderPlanner.BuildRadarPrimitivePlan(chart, plot);
+
+        reversed.Spokes[0].End.X.Should().BeApproximately(normal.Spokes[0].End.X, 0.0001);
+        reversed.Spokes[0].End.Y.Should().BeApproximately(normal.Spokes[0].End.Y, 0.0001);
+        reversed.Spokes[1].End.X.Should().BeApproximately(normal.Spokes[3].End.X, 0.0001);
+        reversed.Spokes[1].End.Y.Should().BeApproximately(normal.Spokes[3].End.Y, 0.0001);
+        reversed.CategoryLabels.Select(label => label.Text).Should().Equal("North", "East", "South", "West");
+        var eastLabel = reversed.CategoryLabels[1].Bounds;
+        (eastLabel.X + eastLabel.Width / 2).Should().BeLessThan(reversed.Center.X);
+        var eastPoint = reversed.Series[0].Points[1]!.Value;
+        eastPoint.X.Should().BeApproximately(reversed.Spokes[1].End.X, 0.0001);
+        eastPoint.Y.Should().BeApproximately(reversed.Spokes[1].End.Y, 0.0001);
+        reversed.Series[0].Markers[1].Center.Should().Be(eastPoint);
+    }
+
+    [Fact]
+    public void BuildRadarPrimitivePlan_ImplicitCategoriesIncludeTheLongestSeries()
+    {
+        var chart = new ChartShape { ChartType = ChartType.Radar, RadarStyle = RadarStyle.Marker };
+        chart.Series.Add(new ChartSeries { Values = { 1, 2 } });
+        chart.Series.Add(new ChartSeries { Values = { 1, 2, 3, 4, 5 } });
+
+        var plan = ChartRenderPlanner.BuildRadarPrimitivePlan(chart, new ChartPlanRect(0, 0, 400, 300));
+
+        plan.Spokes.Should().HaveCount(5);
+        plan.Rings[0].Points.Should().HaveCount(5);
+        plan.Series[0].Points.Should().HaveCount(5);
+        plan.Series[0].Points.Skip(2).Should().OnlyContain(point => point == null);
+        plan.Series[1].Points[4].Should().NotBeNull();
+        plan.Series[1].Markers.Select(marker => marker.PointIndex).Should().Equal(0, 1, 2, 3, 4);
+    }
+
+    [Fact]
+    public void BuildRadarPrimitivePlan_UsesAuthoredValueLabelFormat()
+    {
+        var chart = new ChartShape { ChartType = ChartType.Radar };
+        chart.Series.Add(new ChartSeries { Values = { 0.25, 0.5, 1 } });
+        chart.ValueAxis.Min = 0;
+        chart.ValueAxis.Max = 1;
+        chart.ValueAxis.MajorUnit = 0.25;
+        chart.ValueAxis.NumberFormatCode = "0.0%";
+        chart.ValueAxis.NumberFormatSourceLinked = false;
+
+        var plan = ChartRenderPlanner.BuildRadarPrimitivePlan(chart, new ChartPlanRect(0, 0, 400, 300));
+
+        plan.ValueLabels.Select(label => label.Text).Should().Equal("0.0%", "25.0%", "50.0%", "75.0%", "100.0%");
+        plan.ValueLabels.Should().OnlyContain(label =>
+            label.AxisLabelFormat == new ChartAxisLabelFormatPlan("0.0%", false));
+    }
+
+    [Fact]
+    public void BuildRadarPrimitivePlan_EmitsLabelsForFormatWithoutExplicitScale()
+    {
+        var chart = new ChartShape { ChartType = ChartType.Radar };
+        chart.Series.Add(new ChartSeries { Values = { 1000, 1500, 2000 } });
+        chart.ValueAxis.NumberFormatCode = "General";
+
+        var plan = ChartRenderPlanner.BuildRadarPrimitivePlan(chart, new ChartPlanRect(0, 0, 400, 300));
+
+        plan.ValueLabels.Should().NotBeEmpty();
+        plan.ValueLabels.Last().Text.Should().Be("2000");
+        plan.ValueLabels.Last().AxisLabelFormat!.Value.FormatCode.Should().Be("General");
+    }
+
     [Fact]
     public void BuildRadarPrimitivePlan_PlansRingsSpokesLabelsAndSeries()
     {
@@ -4976,6 +5197,27 @@ public sealed class ChartRenderPlannerTests
     }
 
     [Fact]
+    public void BuildPieSlicePrimitives_ExtremeFiniteValuesKeepAnglesAndPercentLabels()
+    {
+        var series = new ChartSeries { Name = "Share" };
+        series.Values.AddRange(new double?[] { double.MaxValue, double.MaxValue, double.PositiveInfinity });
+        var chart = new ChartShape
+        {
+            ChartType = ChartType.Pie,
+            DataLabels = new ChartDataLabels { ShowPercent = true }
+        };
+        chart.Series.Add(series);
+        var plot = new ChartPlanRect(0, 0, 200, 100);
+
+        var slices = ChartRenderPlanner.BuildPieSlicePrimitives(chart, plot);
+        slices.Should().HaveCount(2);
+        slices.Select(slice => slice.EndAngle - slice.StartAngle)
+            .Should().OnlyContain(angle => Math.Abs(angle - Math.PI) < 0.0001);
+        ChartRenderPlanner.BuildDataLabelPlans(chart, plot).Select(label => label.Text)
+            .Should().Equal("50%", "50%");
+    }
+
+    [Fact]
     public void BuildPieSlicePrimitives_ComputesClockwiseWedgesFromTop()
     {
         var series = new ChartSeries { Name = "Share" };
@@ -5047,6 +5289,41 @@ public sealed class ChartRenderPlannerTests
 
         scene.OfPieSeriesLines.Should().HaveCount(2);
         scene.OfPieSeriesLines.Should().OnlyContain(line => line.Start.X < line.End.X);
+    }
+
+    [Fact]
+    public void BuildScenePlan_OfPiePercentSplitIncludesExactThreshold()
+    {
+        var series = new ChartSeries();
+        series.Values.AddRange(new double?[] { 1, 1, 2 });
+        var chart = new ChartShape
+        {
+            ChartType = ChartType.OfPie, OfPieType = OfPieType.Pie,
+            OfPieSplitType = OfPieSplitType.Percent, OfPieSplitPosition = 25
+        };
+        chart.Series.Add(series);
+        var scene = ChartRenderPlanner.BuildScenePlan(chart, new ChartPlanRect(0, 0, 480, 320));
+        scene.OfPieSecondarySlices.Select(slice => slice.PointIndex).Should().Equal(0, 1);
+    }
+
+    [Theory]
+    [InlineData(OfPieType.Pie)]
+    [InlineData(OfPieType.Bar)]
+    public void BuildScenePlan_OfPiePercentSplitNormalizesExtremeFiniteWeights(OfPieType secondaryType)
+    {
+        var series = new ChartSeries();
+        series.Values.AddRange(new double?[] { 1e308, 1e308, 1e307, null, 0, -1, double.PositiveInfinity });
+        var chart = new ChartShape
+        {
+            ChartType = ChartType.OfPie, OfPieType = secondaryType,
+            OfPieSplitType = OfPieSplitType.Percent, OfPieSplitPosition = 10
+        };
+        chart.Series.Add(series);
+        var scene = ChartRenderPlanner.BuildScenePlan(chart, new ChartPlanRect(0, 0, 480, 320));
+        if (secondaryType == OfPieType.Pie)
+            scene.OfPieSecondarySlices.Select(slice => slice.PointIndex).Should().Equal(2);
+        else
+            scene.Rectangles.Select(bar => bar.CategoryIndex).Should().Equal(2);
     }
 
     [Fact]

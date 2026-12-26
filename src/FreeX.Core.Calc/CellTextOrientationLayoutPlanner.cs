@@ -49,6 +49,10 @@ public static class CellTextOrientationLayoutPlanner
         bool isNumeric,
         bool isEffectivelyRightToLeft)
     {
+        // Keep the existing per-cell display approximation until the adjacent span is resolved.
+        if (horizontalAlignment == HorizontalAlignment.CenterAcrossSelection)
+            return HorizontalAlignment.Center;
+
         if (horizontalAlignment != HorizontalAlignment.General)
             return horizontalAlignment;
 

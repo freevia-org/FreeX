@@ -518,8 +518,10 @@ public sealed class VisualEvidencePageLayoutShotSourceTests
         // (cell.Margins ?? table.DefaultCellMargins ?? TableCellMargins.Default), but the content
         // origin still derives from the cell-spacing-aware `rect` from SurfaceRectFor -- that is what
         // this test actually guards, so the pinned literals follow the rename.
-        source.Should().Contain("var contentTopY = rect.Top + topPad + vAlignOffset;");
-        source.Should().Contain("var tx = rect.Left + leftPad + markerInset + position.XShift;");
+        source.Should().MatchRegex(
+            @"var contentTopY = rotatedCell\s*\? rotatedOrigin.Y\s*:\s*rect.Top \+ topPad \+ vAlignOffset;");
+        source.Should().MatchRegex(
+            @"var tx = \(rotatedCell \? rotatedOrigin.X : rect.Left \+ leftPad\)\s*\+ markerInset \+ position.XShift;");
     }
 
     [Fact]

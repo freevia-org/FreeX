@@ -8,8 +8,8 @@ namespace FreeX.App.Host;
 
 public static class ExcelWorksheetNavigationPlanner
 {
-    public static CellAddress GetEnterAfterTabTarget(CellAddress current, uint tabRunStartColumn) =>
-        FreeX.App.Presentation.ExcelWorksheetNavigationPlanner.GetEnterAfterTabTarget(current, tabRunStartColumn);
+    public static CellAddress GetEnterAfterTabTarget(CellAddress current, uint tabRunStartColumn, bool moveSelectionAfterEnter = true) =>
+        FreeX.App.Presentation.ExcelWorksheetNavigationPlanner.GetEnterAfterTabTarget(current, tabRunStartColumn, moveSelectionAfterEnter);
 
     public static uint? NextTabRunStartColumn(bool isTab, uint? tabRunStartColumn, CellAddress current) =>
         FreeX.App.Presentation.ExcelWorksheetNavigationPlanner.NextTabRunStartColumn(isTab, tabRunStartColumn, current);
@@ -69,7 +69,9 @@ public static class ExcelWorksheetNavigationPlanner
         int pageRows,
         int pageColumns,
         bool moveSelectionAfterEnter,
-        FormulaEditorEnterDirection enterDirection) =>
+        FormulaEditorEnterDirection enterDirection,
+        uint? frozenRows = null,
+        uint? frozenColumns = null) =>
         FreeX.App.Presentation.ExcelWorksheetNavigationPlanner.ResolveTarget(
             sheet,
             sheetId,
@@ -82,7 +84,9 @@ public static class ExcelWorksheetNavigationPlanner
                 pageColumns,
                 moveSelectionAfterEnter,
                 enterDirection,
-                MapKey(systemKey)));
+                MapKey(systemKey),
+                frozenRows,
+                frozenColumns));
 
     public static CellAddress FindVerticalDataBoundary(Sheet? sheet, CellAddress current, int rowDirection)
         => FreeX.App.Presentation.ExcelWorksheetNavigationPlanner.FindVerticalDataBoundary(

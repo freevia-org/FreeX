@@ -11,14 +11,16 @@ namespace FreeW.Core.Model;
 /// <param name="TableRowIndex">Logical table row for a cell bookmark, or null for a body paragraph.</param>
 /// <param name="TableGridColumnIndex">Logical grid column for a cell bookmark, or null for a body paragraph.</param>
 /// <param name="TableParagraphIndex">Paragraph index within the cell, or null for a body paragraph.</param>
-/// <param name="Offset">Text offset within the target paragraph. Paragraph bookmarks currently start at zero.</param>
+/// <param name="Offset">Text offset of the authored bookmark start within the target paragraph.</param>
+/// <param name="NestedAddress">Physical recursive cell address for a nested-table bookmark, otherwise null.</param>
 public readonly record struct BookmarkLocation(
     string Name,
     int BlockIndex,
     int? TableRowIndex = null,
     int? TableGridColumnIndex = null,
     int? TableParagraphIndex = null,
-    int Offset = 0)
+    int Offset = 0,
+    TableParagraphAddress? NestedAddress = null)
 {
     public bool IsTableLocation =>
         TableRowIndex.HasValue &&
@@ -38,6 +40,21 @@ public readonly record struct BookmarkLocation(
 /// </summary>
 public static class Bookmarks
 {
+    public static bool ContainsParagraph(TextDocument doc, Paragraph paragraph) =>
+        DocumentBodyParagraphs.Enumerate(doc).Any(location => ReferenceEquals(location.Paragraph, paragraph));
+
+    public static bool IsOrderedRange(TextDocument doc, Paragraph start, Paragraph end)
+    {
+        var foundStart = false;
+        foreach (var location in DocumentBodyParagraphs.Enumerate(doc))
+        {
+            foundStart |= ReferenceEquals(location.Paragraph, start);
+            if (ReferenceEquals(location.Paragraph, end))
+                return foundStart;
+        }
+        return false;
+    }
+
     /// <summary>
     /// Lists the document's bookmark targets in document order: every body paragraph whose
     /// <see cref="Paragraph.BookmarkName"/> is a non-empty name, paired with its block index in
@@ -61,23 +78,14 @@ public static class Bookmarks
                     AddLocations(paragraph, i, locations);
                     break;
                 case Table table:
-                    for (var rowIndex = 0; rowIndex < table.Rows.Count; rowIndex++)
+                    foreach (var (paragraph, address) in DocumentBodyParagraphs.EnumerateTableLocations(table))
                     {
-                        foreach (var projectedCell in TableGridProjection.ProjectRow(table.Rows[rowIndex]))
-                        {
-                            for (var paragraphIndex = 0;
-                                 paragraphIndex < projectedCell.Cell.Paragraphs.Count;
-                                 paragraphIndex++)
-                            {
-                                AddLocations(
-                                    projectedCell.Cell.Paragraphs[paragraphIndex],
-                                    i,
-                                    locations,
-                                    rowIndex,
-                                    projectedCell.StartColumn,
-                                    paragraphIndex);
-                            }
-                        }
+                        var column = TableGridProjection.StartColumn(table.Rows[address.RowIndex], address.CellIndex);
+                        var leaf = address;
+                        while (leaf.NestedParagraph is { } child)
+                            leaf = child;
+                        AddLocations(paragraph, i, locations, address.RowIndex, column, leaf.ParagraphIndex,
+                            address.NestedParagraph is null ? null : address);
                     }
 
                     break;
@@ -113,18 +121,23 @@ public static class Bookmarks
         List<BookmarkLocation> locations,
         int? tableRowIndex = null,
         int? tableGridColumnIndex = null,
-        int? tableParagraphIndex = null)
+        int? tableParagraphIndex = null,
+        TableParagraphAddress? nestedAddress = null)
     {
         foreach (var name in paragraph.BookmarkNames)
         {
             if (!string.IsNullOrEmpty(name))
             {
+                var start = paragraph.BookmarkBoundaries.FirstOrDefault(boundary =>
+                    boundary.Kind == BookmarkBoundaryKind.Start && boundary.Name == name);
+                var offset = paragraph.Runs.Take(Math.Clamp(start?.RunIndex ?? 0, 0, paragraph.Runs.Count))
+                    .Sum(run => run.Text.Length);
                 locations.Add(new BookmarkLocation(
                     name,
                     blockIndex,
                     tableRowIndex,
                     tableGridColumnIndex,
-                    tableParagraphIndex));
+                    tableParagraphIndex, offset, nestedAddress));
             }
         }
     }
@@ -143,26 +156,8 @@ public static class Bookmarks
         if (string.IsNullOrEmpty(name))
             return null;
 
-        foreach (var block in doc.Blocks)
-        {
-            switch (block)
-            {
-                case Paragraph paragraph when HasBookmark(paragraph, name):
-                    return paragraph;
-                case Table table:
-                    foreach (var row in table.Rows)
-                        foreach (var cell in row.Cells)
-                            foreach (var cellParagraph in cell.Paragraphs)
-                                if (HasBookmark(cellParagraph, name))
-                                    return cellParagraph;
-                    break;
-            }
-        }
-        return null;
+        return FindLocation(doc, name) is { } location ? ResolveLocation(doc, location) : null;
     }
-
-    private static bool HasBookmark(Paragraph paragraph, string name) =>
-        paragraph.BookmarkNames.Contains(name, StringComparer.Ordinal);
 
     /// <summary>
     /// Clears the bookmark named <paramref name="name"/> from the document: sets
@@ -177,25 +172,32 @@ public static class Bookmarks
         if (string.IsNullOrEmpty(name))
             return;
 
-        foreach (var block in doc.Blocks)
-        {
-            switch (block)
-            {
-                case Paragraph paragraph:
-                    RemoveBookmarkName(paragraph, name);
-                    break;
-                case Table table:
-                    foreach (var row in table.Rows)
-                        foreach (var cell in row.Cells)
-                            foreach (var cellParagraph in cell.Paragraphs)
-                                RemoveBookmarkName(cellParagraph, name);
-                    break;
-            }
-        }
+        RemoveFromParagraphs(doc, DocumentBodyParagraphs.Enumerate(doc)
+            .Select(location => location.Paragraph).Where(paragraph => paragraph.BookmarkNames.Contains(name)), name);
     }
 
-    private static void RemoveBookmarkName(Paragraph paragraph, string name) =>
-        paragraph.BookmarkNames.RemoveAll(n => string.Equals(n, name, StringComparison.Ordinal));
+    internal static IReadOnlyList<Paragraph> AffectedByRemoval(TextDocument doc, IEnumerable<Paragraph> targets, string name)
+    {
+        var selected = targets.ToHashSet();
+        var keys = selected.SelectMany(paragraph => paragraph.BookmarkBoundaries)
+            .Where(boundary => boundary.Kind == BookmarkBoundaryKind.Start && boundary.Name == name)
+            .Select(boundary => boundary.PairKey).ToHashSet(StringComparer.Ordinal);
+        return DocumentBodyParagraphs.Enumerate(doc).Select(location => location.Paragraph)
+            .Where(paragraph => selected.Contains(paragraph) || paragraph.BookmarkBoundaries.Any(boundary => keys.Contains(boundary.PairKey)))
+            .ToList();
+    }
+
+    private static void RemoveFromParagraphs(TextDocument doc, IEnumerable<Paragraph> targets, string name)
+    {
+        var selected = targets.ToHashSet();
+        var keys = selected.SelectMany(paragraph => paragraph.BookmarkBoundaries)
+            .Where(boundary => boundary.Kind == BookmarkBoundaryKind.Start && boundary.Name == name)
+            .Select(boundary => boundary.PairKey).ToHashSet(StringComparer.Ordinal);
+        foreach (var paragraph in selected)
+            paragraph.BookmarkNames.RemoveAll(n => string.Equals(n, name, StringComparison.Ordinal));
+        foreach (var (_, paragraph, _) in DocumentBodyParagraphs.Enumerate(doc))
+            paragraph.BookmarkBoundaries.RemoveAll(boundary => keys.Contains(boundary.PairKey));
+    }
 
     /// <summary>
     /// Resolves a <see cref="BookmarkLocation"/> (as produced by <see cref="List"/>) back to its exact
@@ -219,6 +221,25 @@ public static class Bookmarks
             || rowIndex < 0 || rowIndex >= table.Rows.Count)
         {
             return null;
+        }
+
+        if (location.NestedAddress is { } nested)
+        {
+            var address = nested;
+            while (true)
+            {
+                if (address.RowIndex < 0 || address.RowIndex >= table.Rows.Count
+                    || address.CellIndex < 0 || address.CellIndex >= table.Rows[address.RowIndex].Cells.Count)
+                    return null;
+                var cell = table.Rows[address.RowIndex].Cells[address.CellIndex];
+                if (address.NestedParagraph is not { } child)
+                    return address.ParagraphIndex >= 0 && address.ParagraphIndex < cell.Paragraphs.Count
+                        ? cell.Paragraphs[address.ParagraphIndex] : null;
+                if (address.NestedTableIndex is not { } index || index < 0 || index >= cell.NestedTables.Count)
+                    return null;
+                table = cell.NestedTables[index];
+                address = child;
+            }
         }
 
         foreach (var projectedCell in TableGridProjection.ProjectRow(table.Rows[rowIndex]))
@@ -251,6 +272,6 @@ public static class Bookmarks
             return;
 
         if (ResolveLocation(doc, location) is { } paragraph)
-            RemoveBookmarkName(paragraph, location.Name);
+            RemoveFromParagraphs(doc, [paragraph], location.Name);
     }
 }

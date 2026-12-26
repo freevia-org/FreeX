@@ -512,6 +512,13 @@ public sealed class ResolvedBevel
 /// <summary>Resolved shape effects with concrete DIP values for the renderer.</summary>
 public sealed class ResolvedShapeEffects
 {
+    public bool HasInnerShadow { get; init; }
+    public SrgbColor InnerShadowColor { get; init; }
+    public byte InnerShadowAlpha { get; init; }
+    public double InnerShadowBlurDip { get; init; }
+    public double InnerShadowDistDip { get; init; }
+    public double InnerShadowDirDeg { get; init; }
+
     // Outer shadow
     public bool HasOuterShadow { get; init; }
     public SrgbColor OuterShadowColor { get; init; }

@@ -21,8 +21,7 @@ namespace FreeX.Core.Formula.Tests;
 /// "[>=100]\"big\";[<0]\"neg\"") and a value satisfies none of them, there is no
 /// unconditioned section to fall back to. FormatNumber's hasConditions branch used to
 /// default to `selectedIndex = 0` in that case, applying the FIRST conditioned section's
-/// format/color unconditionally. Excel instead renders the value with the plain General
-/// format (uncolored) since no section actually applies.
+/// format/color unconditionally. Excel displays hashes when neither condition matches.
 /// </summary>
 public class R79_NumberFormatterBracketSectionSelectionTests
 {
@@ -58,11 +57,12 @@ public class R79_NumberFormatterBracketSectionSelectionTests
     }
 
     [Fact]
-    public void AllSectionsConditioned_NoConditionMatches_FallsBackToGeneral()
+    public void AllSectionsConditioned_NoConditionMatches_DisplaysHashesWithoutColor()
     {
-        // 50 matches neither ">=100" nor "<0" -- Excel falls back to plain General ("50"),
-        // not the first conditioned section's text ("big").
-        NumberFormatter.Format(new NumberValue(50), "[>=100]\"big\";[<0]\"neg\"").Should().Be("50");
+        var result = NumberFormatter.FormatWithColor(new NumberValue(50), "[>=100]\"big\";[<0]\"neg\"", 12);
+        result.Text.Should().Be("############");
+        result.ColorHex.Should().BeNull();
+        result.IsInvalidCondition.Should().BeTrue();
     }
 
     [Fact]
@@ -71,5 +71,45 @@ public class R79_NumberFormatterBracketSectionSelectionTests
         // A value that DOES satisfy one of the explicit conditions still selects that
         // section's format -- unaffected by the General-fallback fix.
         NumberFormatter.Format(new NumberValue(150), "[>=100]\"big\";[<0]\"neg\"").Should().Be("big");
+    }
+
+    [Theory]
+    [InlineData(50, "[>100]0", "50")]
+    [InlineData(-5, "[>100]0;[<0]0", "5")]
+    [InlineData(50, "[>100]0;[<0]0;0.00", "50.00")]
+    [InlineData(50, "[>100]0;[<0]0;;@", "")]
+    public void NumericConditions_UseMatchingOrUnconditionalNumericSection(double value, string format, string expected)
+    {
+        var result = NumberFormatter.FormatWithColor(new NumberValue(value), format);
+        result.Text.Should().Be(expected);
+        result.IsInvalidCondition.Should().BeFalse();
+    }
+
+    [Fact]
+    public void TextSectionCannotSupplyNumericFallback()
+    {
+        var result = NumberFormatter.FormatWithColor(new NumberValue(50), "[>100]0;[<0]0;[=0]0;@", 8);
+        result.IsInvalidCondition.Should().BeTrue();
+        result.Text.Should().Be("########");
+    }
+
+    [Theory]
+    [InlineData("=TEXT(50,\"[>100]0;[<0]0\")")]
+    [InlineData("=TEXT(\"50\",\"[>100]0;[<0]0\")")]
+    [InlineData("=TEXT(45000,\"[>50000]yyyy;[<0]yyyy\")")]
+    public void TextFunction_UnmatchedConditions_ReturnsValueError(string formula)
+    {
+        var workbook = new Workbook("Conditional formats");
+        var sheet = workbook.AddSheet("Sheet1");
+        new FormulaEvaluator().Evaluate(formula, sheet, workbook).Should().Be(ErrorValue.Value);
+    }
+
+    [Fact]
+    public void TextFunction_LiteralHashesRemainText()
+    {
+        var workbook = new Workbook("Conditional formats");
+        var sheet = workbook.AddSheet("Sheet1");
+        new FormulaEvaluator().Evaluate("=TEXT(50,\"[>100]0;[<0]0;\\#\\#\\#\")", sheet, workbook)
+            .Should().Be(new TextValue("###"));
     }
 }

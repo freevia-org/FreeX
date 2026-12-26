@@ -232,6 +232,9 @@ public sealed record ChartLayoutOptions(
     // itself (from options.LegendPosition being non-null), it does not read this back out of options.
     bool? LegendPositionExplicit = null)
 {
+    public bool ReplaceLinkedTitle { get; init; }
+    public bool ReplaceLinkedXAxisTitle { get; init; }
+    public bool ReplaceLinkedYAxisTitle { get; init; }
     public ChartAxisLabelAlignment? XAxisLabelAlignment { get; init; }
     public int? ThreeDRotationX { get; init; }
     public int? ThreeDHeightPercent { get; init; }
@@ -286,6 +289,9 @@ public sealed record ChartLayoutOptions(
     public ChartManualLayoutModel? YAxisTitleLayout { get; init; }
     public ChartManualLayoutModel? SecondaryAxisTitleLayout { get; init; }
     internal string? SecondaryAxisTitleVerbatimXml { get; init; }
+    internal string? TitleFormula { get; init; }
+    internal string? XAxisTitleVerbatimXml { get; init; }
+    internal string? YAxisTitleVerbatimXml { get; init; }
     public double? SecondaryAxisTitleFontSize { get; init; }
     public double? SecondaryAxisLabelFontSize { get; init; }
     public double? SecondaryAxisLabelAngle { get; init; }
@@ -580,6 +586,9 @@ public sealed partial class SetChartLayoutCommand : IWorkbookCommand
             SecondaryAxisTitle = chart.SecondaryAxisTitle,
             SecondaryAxisTitleLayout = chart.SecondaryAxisTitleLayout,
             SecondaryAxisTitleVerbatimXml = chart.SecondaryAxisTitleVerbatimXml,
+            TitleFormula = chart.TitleFormula,
+            XAxisTitleVerbatimXml = chart.XAxisTitleVerbatimXml,
+            YAxisTitleVerbatimXml = chart.YAxisTitleVerbatimXml,
             SecondaryAxisTitleFontSize = chart.SecondaryAxisTitleFontSize,
             SecondaryAxisLabelFontSize = chart.SecondaryAxisLabelFontSize,
             SecondaryAxisLabelAngle = chart.SecondaryAxisLabelAngle,

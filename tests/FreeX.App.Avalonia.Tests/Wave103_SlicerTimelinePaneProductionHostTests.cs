@@ -20,6 +20,113 @@ public sealed class Wave103_SlicerTimelinePaneProductionHostTests
     private static readonly HeadlessUnitTestSession Session =
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(RibbonHeadlessApp).Assembly);
 
+    [Theory]
+    [InlineData(RawInputModifiers.Control)]
+    [InlineData(RawInputModifiers.Shift)]
+    public async Task Pane_SlicerKeyboardSelectionPreservesModifiersAndFocus(RawInputModifiers modifier)
+    {
+        await Session.Dispatch(() =>
+        {
+            var window = new MainWindow([]);
+            try
+            {
+                window.Show();
+                SeedFixture(window.Session.Workbook, window.Session.ActiveSheet);
+                window.RefreshSlicerTimelinePaneForTest();
+                window.Measure(new global::Avalonia.Size(1120, 720));
+                window.Arrange(new global::Avalonia.Rect(0, 0, 1120, 720));
+                window.UpdateLayout();
+                Button Tile(string caption) => FindLogical<Button>(window.SlicerTimelinePaneHostForTest,
+                    $"SlicerPaneTile_Region Slicer_{caption}");
+                void Press(Key key, PhysicalKey physical, RawInputModifiers modifiers)
+                {
+                    window.KeyPress(key, modifiers, physical, null);
+                    window.KeyRelease(key, modifiers, physical, null);
+                    window.UpdateLayout();
+                    Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+                }
+
+                Tile("West").Focus().Should().BeTrue();
+                Press(Key.Space, PhysicalKey.Space, RawInputModifiers.None);
+                window.Session.Workbook.Slicers.Single().SelectedItems.Should().Equal("West");
+                Tile("West").IsFocused.Should().BeTrue();
+                Tile("East").Focus().Should().BeTrue();
+                Press(Key.Enter, PhysicalKey.Enter, modifier);
+                window.Session.Workbook.Slicers.Single().SelectedItems.Should().BeEmpty(
+                    "selecting both available items clears the filter");
+                Tile("East").IsFocused.Should().BeTrue();
+            }
+            finally
+            {
+                window.AllowCloseWithoutDirtyPromptForParityCapture();
+                if (window.IsVisible)
+                    window.Close();
+            }
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task Pane_TimelineDraftSurvivesRefreshAndClearsAfterApplyOrClear()
+    {
+        await Session.Dispatch(() =>
+        {
+            var window = new MainWindow([]);
+            try
+            {
+                window.Show();
+                SeedFixture(window.Session.Workbook, window.Session.ActiveSheet);
+                window.RefreshSlicerTimelinePaneForTest();
+                window.Measure(new global::Avalonia.Size(1120, 720));
+                window.Arrange(new global::Avalonia.Rect(0, 0, 1120, 720));
+                window.UpdateLayout();
+                var host = window.SlicerTimelinePaneHostForTest;
+                TextBox Start() => FindLogical<TextBox>(host, "TimelinePaneStart_Order Date Timeline");
+                TextBox End() => FindLogical<TextBox>(host, "TimelinePaneEnd_Order Date Timeline");
+                Button Action(string action) => FindLogical<Button>(host, $"TimelinePane{action}_Order Date Timeline");
+
+                Start().Text = "2026-01-05";
+                End().Text = "2026-01-20";
+                Dispatcher.UIThread.RunJobs(DispatcherPriority.Input);
+                Start().Focus().Should().BeTrue();
+                Start().SelectionStart = 5;
+                Start().SelectionEnd = 7;
+                window.RefreshSlicerTimelinePaneForTest();
+                window.UpdateLayout();
+                Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+                Start().IsFocused.Should().BeTrue();
+                Start().SelectionStart.Should().Be(5);
+                Start().SelectionEnd.Should().Be(7);
+                var originalSheet = window.Session.ActiveSheet;
+                var otherSheet = window.Session.Workbook.AddSheet("Other");
+                window.Session.SelectSheet(otherSheet.Id).Should().BeTrue();
+                window.RefreshSlicerTimelinePaneForTest();
+                window.Session.SelectSheet(originalSheet.Id).Should().BeTrue();
+                window.RefreshSlicerTimelinePaneForTest();
+                Start().Text.Should().Be("2026-01-05");
+                End().Text.Should().Be("2026-01-20");
+                var timeline = window.Session.Workbook.Timelines.Single();
+                timeline.SelectedStartDate.Should().BeNull();
+                Action("Apply").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                timeline.SelectedStartDate.Should().Be("2026-01-05");
+                timeline.SelectedEndDate.Should().Be("2026-01-20");
+
+                Start().Text = "2026-01-10";
+                Dispatcher.UIThread.RunJobs(DispatcherPriority.Input);
+                Action("Clear").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                window.RefreshSlicerTimelinePaneForTest();
+                timeline.SelectedStartDate.Should().BeNull();
+                Start().Text.Should().Be("2026-01-01");
+                End().Text.Should().Be("2026-02-02");
+            }
+            finally
+            {
+                window.AllowCloseWithoutDirtyPromptForParityCapture();
+                if (window.IsVisible)
+                    window.Close();
+            }
+        }, CancellationToken.None);
+    }
+
     [Fact]
     public async Task Pane_UsesRealControlsForSlicerAndTimelineMutations_UndoRefreshCloseAndKeyboardTraversal()
     {

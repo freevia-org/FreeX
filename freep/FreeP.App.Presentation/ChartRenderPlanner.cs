@@ -631,6 +631,7 @@ public sealed class ChartScenePlan
     public ChartDataTablePrimitivePlan DataTable { get; init; }
     public ChartSecondaryValueAxisPrimitivePlan SecondaryAxis { get; init; }
     public IReadOnlyList<ChartTextPlan> CategoryAxisLabels { get; init; } = Array.Empty<ChartTextPlan>();
+    public IReadOnlyList<ChartComboXyAxisPlan> ComboCategoryAxes { get; init; } = Array.Empty<ChartComboXyAxisPlan>();
     public IReadOnlyList<ChartTextPlan> ValueAxisLabels { get; init; } = Array.Empty<ChartTextPlan>();
     public IReadOnlyList<ChartTextPlan> SurfaceSeriesAxisLabels { get; init; } = Array.Empty<ChartTextPlan>();
     public IReadOnlyList<ChartAxisTitlePlan> AxisTitles { get; init; } = Array.Empty<ChartAxisTitlePlan>();
@@ -1891,6 +1892,7 @@ public static partial class ChartRenderPlanner
             DataTable = BuildDataTablePrimitivePlan(chart, frame, seriesColors, fillPlans),
             SecondaryAxis = BuildSecondaryValueAxisPrimitivePlan(chart, frame),
             CategoryAxisLabels = BuildCategoryAxisLabelPlans(chart, frame),
+            ComboCategoryAxes = BuildComboCategoryAxes(chart, plot),
             ValueAxisLabels = BuildValueAxisLabelPlans(chart, frame),
             SurfaceSeriesAxisLabels = BuildSurfaceSeriesAxisLabelPlans(chart, frame),
             AxisTitles = BuildAxisTitlePlans(chart, frame),
@@ -2301,7 +2303,7 @@ public static partial class ChartRenderPlanner
 
                 double x = scatter
                     ? series.XValues[pointIndex] ?? double.NaN
-                    : pointIndex;
+                    : pointIndex + 1;
                 if (double.IsFinite(x))
                     samples.Add((x, value.Value));
             }
@@ -2338,8 +2340,8 @@ public static partial class ChartRenderPlanner
                 double xFraction = scatter
                     ? (value.X - scatterXMin) / scatterXRange
                     : chart.ChartType is ChartType.Line or ChartType.LineMarkers
-                        ? value.X / Math.Max(1, categoryCount - 1)
-                        : (value.X + 0.5) / categoryCount;
+                        ? (value.X - 1) / Math.Max(1, categoryCount - 1)
+                        : (value.X - 0.5) / categoryCount;
                 double yFraction = (value.Y - yMin) / yRange;
                 if (!double.IsFinite(xFraction) || !double.IsFinite(yFraction) ||
                     xFraction < 0 || xFraction > 1)
@@ -2347,6 +2349,11 @@ public static partial class ChartRenderPlanner
                     previous = null;
                     continue;
                 }
+
+                // Trendlines must use the same horizontal axis direction as
+                // the series they overlay, including scatter and bubble charts.
+                if (chart.CategoryAxis.ReverseOrder)
+                    xFraction = 1 - xFraction;
 
                 var current = new ChartPlanPoint(
                     plot.X + xFraction * plot.Width,
@@ -2443,11 +2450,16 @@ public static partial class ChartRenderPlanner
         switch (trendline.Type)
         {
             case ChartTrendlineType.Exponential:
+                // y = b * exp(a*x); the authored intercept b must be positive
+                // before it can be represented as the constant term in log space.
+                if (trendline.Intercept is { } b && (!double.IsFinite(b) || b <= 0))
+                    break;
                 fitSamples = fitSamples.Where(item => item.Y > 0).ToList();
                 if (fitSamples.Count >= 2 && TryFitPolynomial(
                     fitSamples.Select(item => (item.X, Math.Log(item.Y))).ToArray(),
                     1,
-                    out var exponential))
+                    out var exponential,
+                    trendline.Intercept is { } intercept ? Math.Log(intercept) : null))
                 {
                     evaluator = x => Math.Exp(EvaluatePolynomial(exponential, x));
                     equation = $"y = {FormatTrendlineNumber(Math.Exp(exponential[0]))}e^({FormatTrendlineNumber(exponential[1])}x)";
@@ -2480,7 +2492,7 @@ public static partial class ChartRenderPlanner
                     ? Math.Clamp(trendline.PolynomialOrder ?? 2, 2, 6)
                     : 1;
                 degree = Math.Min(degree, fitSamples.Count - 1);
-                if (TryFitPolynomial(fitSamples, degree, out var coefficients))
+                if (TryFitPolynomial(fitSamples, degree, out var coefficients, trendline.Intercept))
                 {
                     evaluator = x => EvaluatePolynomial(coefficients, x);
                     equation = BuildPolynomialEquation(coefficients);
@@ -2572,10 +2584,18 @@ public static partial class ChartRenderPlanner
     private static bool TryFitPolynomial(
         IReadOnlyList<(double X, double Y)> samples,
         int degree,
-        out double[] coefficients)
+        out double[] coefficients,
+        double? intercept = null)
     {
-        int size = degree + 1;
-        coefficients = new double[size];
+        int firstPower = intercept.HasValue ? 1 : 0;
+        int size = degree + 1 - firstPower;
+        coefficients = new double[degree + 1];
+        if (intercept is { } fixedIntercept)
+        {
+            if (!double.IsFinite(fixedIntercept) || size < 1)
+                return false;
+            coefficients[0] = fixedIntercept;
+        }
         if (samples.Count < size)
             return false;
 
@@ -2583,8 +2603,8 @@ public static partial class ChartRenderPlanner
         for (int row = 0; row < size; row++)
         {
             for (int column = 0; column < size; column++)
-                matrix[row, column] = samples.Sum(sample => Math.Pow(sample.X, row + column));
-            matrix[row, size] = samples.Sum(sample => Math.Pow(sample.X, row) * sample.Y);
+                matrix[row, column] = samples.Sum(sample => Math.Pow(sample.X, row + column + 2 * firstPower));
+            matrix[row, size] = samples.Sum(sample => Math.Pow(sample.X, row + firstPower) * (sample.Y - (intercept ?? 0)));
         }
 
         for (int pivot = 0; pivot < size; pivot++)
@@ -2617,7 +2637,7 @@ public static partial class ChartRenderPlanner
         }
 
         for (int index = 0; index < size; index++)
-            coefficients[index] = matrix[index, size];
+            coefficients[index + firstPower] = matrix[index, size];
         return true;
     }
 
@@ -2627,6 +2647,34 @@ public static partial class ChartRenderPlanner
         for (int index = coefficients.Count - 1; index >= 0; index--)
             result = result * x + coefficients[index];
         return result;
+    }
+
+    private static double? ComputeStatisticalError(
+        ChartShape chart, ChartSeries series, ChartErrorBars bars, ChartSceneGeometryKind geometryKind)
+    {
+        bool useX = bars.Direction == ChartErrorDirection.X &&
+            geometryKind is ChartSceneGeometryKind.Scatter or ChartSceneGeometryKind.Bubble;
+        var values = Enumerable.Range(0, series.Values.Count)
+            .Select(index => useX
+                ? (double?)(index < series.XValues.Count ? series.XValues[index] ?? index + 1 : index + 1)
+                : ResolveBlankSensitiveValue(chart, series.Values[index]))
+            .Where(value => value.HasValue && double.IsFinite(value.Value))
+            .Select(value => value!.Value)
+            .ToArray();
+        if (values.Length < 2)
+            return null;
+
+        // Normalize before squaring so large finite values do not overflow the variance.
+        double scale = values.Max(value => Math.Abs(value));
+        if (scale == 0)
+            return 0;
+        double mean = values.Average(value => value / scale);
+        double variance = values.Sum(value => Math.Pow(value / scale - mean, 2)) / (values.Length - 1);
+        double factor = bars.ValueType == ChartErrorValueType.StandardError
+            ? 1 / Math.Sqrt(values.Length)
+            : Math.Abs(bars.Value);
+        double error = Math.Sqrt(variance) * factor * scale;
+        return double.IsFinite(error) ? error : null;
     }
 
     private static IReadOnlyList<ChartErrorBarPrimitive> BuildErrorBarPrimitives(
@@ -2642,7 +2690,7 @@ public static partial class ChartRenderPlanner
         IReadOnlyList<SrgbColor>? seriesColors)
     {
         if (chart.Series.Count == 0 || !plot.HasPositiveArea
-            || !chart.Series.Any(series => series.ErrorBars is not null))
+            || !chart.Series.Any(series => series.ErrorBars is not null || series.SecondaryErrorBars is not null))
             return Array.Empty<ChartErrorBarPrimitive>();
 
         var result = new List<ChartErrorBarPrimitive>();
@@ -2667,13 +2715,16 @@ public static partial class ChartRenderPlanner
             scatter,
             bubble);
 
-        foreach (var (series, seriesIndex) in chart.Series.Select((value, index) => (value, index)))
+        foreach (var (series, seriesIndex, bars) in chart.Series
+                     .SelectMany((series, index) => new[] { series.ErrorBars, series.SecondaryErrorBars }
+                         .OfType<ChartErrorBars>().Select(bars => (series, index, bars))))
         {
-            if (series.ErrorBars is not { } bars)
-                continue;
-
             var stroke = ResolveAuthoredSeriesStroke(series, seriesIndex, seriesColors, 1.0)
                 ?? ResolveSeriesStroke(seriesIndex, seriesColors, 1.0);
+            bool statistical = bars.ValueType is ChartErrorValueType.StandardDeviation or ChartErrorValueType.StandardError;
+            double? statisticalError = statistical ? ComputeStatisticalError(chart, series, bars, geometryKind) : null;
+            if (statistical && !statisticalError.HasValue)
+                continue;
             for (int pointIndex = 0; pointIndex < series.Values.Count; pointIndex++)
             {
                 var value = ResolveBlankSensitiveValue(chart, series.Values[pointIndex]);
@@ -2687,8 +2738,15 @@ public static partial class ChartRenderPlanner
                 if (!center.HasValue)
                     continue;
 
-                double delta = bars.ValueType == ChartErrorValueType.Percentage
-                    ? Math.Abs(value.Value) * Math.Abs(bars.Value) / 100.0
+                double magnitudeBase = bars.Direction == ChartErrorDirection.X &&
+                    geometryKind is ChartSceneGeometryKind.Scatter or ChartSceneGeometryKind.Bubble
+                    ? pointIndex < series.XValues.Count ? series.XValues[pointIndex] ?? pointIndex + 1 : pointIndex + 1
+                    : value.Value;
+                bool custom = bars.ValueType == ChartErrorValueType.Custom;
+                double? customPlus = custom && pointIndex < bars.PlusValues.Count ? bars.PlusValues[pointIndex] : null;
+                double? customMinus = custom && pointIndex < bars.MinusValues.Count ? bars.MinusValues[pointIndex] : null;
+                double delta = custom ? 1 : statistical ? statisticalError!.Value : bars.ValueType == ChartErrorValueType.Percentage
+                    ? Math.Abs(magnitudeBase) * Math.Abs(bars.Value) / 100.0
                     : Math.Abs(bars.Value);
                 double pixels;
                 if (bars.Direction == ChartErrorDirection.Y)
@@ -2721,6 +2779,13 @@ public static partial class ChartRenderPlanner
                 if (!double.IsFinite(pixels))
                     continue;
 
+                double? plusPixels = custom ? customPlus is { } p && double.IsFinite(p) ? pixels * Math.Abs(p) : null : pixels;
+                double? minusPixels = custom ? customMinus is { } m && double.IsFinite(m) ? pixels * Math.Abs(m) : null : pixels;
+                if (plusPixels is { } pp && !double.IsFinite(pp)) plusPixels = null;
+                if (minusPixels is { } mp && !double.IsFinite(mp)) minusPixels = null;
+                if ((bars.BarType == ChartErrorBarType.Plus || minusPixels is null) &&
+                    (bars.BarType == ChartErrorBarType.Minus || plusPixels is null))
+                    continue;
                 var point = center.Value;
                 ChartPlanPoint? minus = null;
                 ChartPlanPoint? plus = null;
@@ -2736,25 +2801,25 @@ public static partial class ChartRenderPlanner
                         continue;
 
                     var unit = new ChartPlanPoint(radial.X / length, radial.Y / length);
-                    if (bars.BarType != ChartErrorBarType.Plus)
+                    if (bars.BarType != ChartErrorBarType.Plus && minusPixels is { } minusDistance)
                         minus = new ChartPlanPoint(
-                            point.X + unit.X * pixels,
-                            point.Y + unit.Y * pixels);
-                    if (bars.BarType != ChartErrorBarType.Minus)
+                            point.X + unit.X * minusDistance,
+                            point.Y + unit.Y * minusDistance);
+                    if (bars.BarType != ChartErrorBarType.Minus && plusPixels is { } plusDistance)
                         plus = new ChartPlanPoint(
-                            point.X - unit.X * pixels,
-                            point.Y - unit.Y * pixels);
+                            point.X - unit.X * plusDistance,
+                            point.Y - unit.Y * plusDistance);
                 }
                 else
                 {
-                    if (bars.BarType != ChartErrorBarType.Plus)
+                    if (bars.BarType != ChartErrorBarType.Plus && minusPixels is { } minusDistance)
                         minus = bars.Direction == ChartErrorDirection.Y
-                            ? point with { Y = point.Y + pixels }
-                            : point with { X = point.X - pixels };
-                    if (bars.BarType != ChartErrorBarType.Minus)
+                            ? point with { Y = point.Y + minusDistance }
+                            : point with { X = point.X - minusDistance };
+                    if (bars.BarType != ChartErrorBarType.Minus && plusPixels is { } plusDistance)
                         plus = bars.Direction == ChartErrorDirection.Y
-                            ? point with { Y = point.Y - pixels }
-                            : point with { X = point.X + pixels };
+                            ? point with { Y = point.Y - plusDistance }
+                            : point with { X = point.X + plusDistance };
                 }
 
                 result.Add(new ChartErrorBarPrimitive(
@@ -3329,9 +3394,12 @@ public static partial class ChartRenderPlanner
         ChartShape chart,
         ChartFramePlan frame)
     {
-        if (!frame.HasPlot || frame.IsPie || frame.IsRadar || frame.IsScatterLike || !chart.ValueAxis.HasMajorGridlines)
+        if (!frame.HasPlot || frame.IsPie || frame.IsRadar || frame.IsScatterLike)
             return EmptyMajorGridLinePrimitivePlan();
 
+        var dateAxis = ChartDateAxisPlanner.TryPlan(chart);
+        if (!chart.ValueAxis.HasMajorGridlines && !(dateAxis is not null && chart.CategoryAxis.HasMajorGridlines))
+            return EmptyMajorGridLinePrimitivePlan();
         var (minValue, maxValue, majorUnit) = ResolvePrimaryValueAxisRange(chart, frame.Plot, frame.Surface3DContext);
         double steps = ResolveFiniteAxisStepCount(minValue, maxValue, majorUnit);
         if (steps <= 0)
@@ -3340,7 +3408,7 @@ public static partial class ChartRenderPlanner
         var plot = frame.Plot;
         int tickCount = ResolveBoundedAxisTickCount(steps);
         var lines = new List<ChartGridLinePlan>(tickCount + 1);
-        for (int index = 0; index <= tickCount; index++)
+        for (int index = 0; chart.ValueAxis.HasMajorGridlines && index <= tickCount; index++)
         {
             if (frame.IsBar)
             {
@@ -3368,7 +3436,16 @@ public static partial class ChartRenderPlanner
             }
         }
 
-        if (UsesImportedTextMetrics(chart) &&
+        if (dateAxis is not null && chart.CategoryAxis.HasMajorGridlines)
+        {
+            foreach (var tick in dateAxis.MajorTicks)
+            {
+                double x = plot.X + tick.Fraction * plot.Width;
+                lines.Add(new ChartGridLinePlan(new ChartPlanPoint(x, plot.Y), new ChartPlanPoint(x, plot.Bottom)));
+            }
+        }
+
+        if (!chart.CategoryAxis.IsDateAxis && UsesImportedTextMetrics(chart) &&
             IsHundredPercentStacked(chart.ChartType) &&
             chart.CategoryAxis.HasMajorGridlines &&
             !frame.IsBar)
@@ -3498,6 +3575,20 @@ public static partial class ChartRenderPlanner
         var labels = new List<ChartTextPlan>(chart.Categories.Count);
         var plot = frame.Plot;
         bool highPosition = chart.CategoryAxis.TickLabelPosition == ChartTickLabelPosition.High;
+        if (ChartDateAxisPlanner.TryPlan(chart) is { } dateAxis)
+        {
+            double offset = UsesImportedTextMetrics(chart) ? ImportedCartesianCategoryLabelOffset : ResolveCategoryAxisLabelGap(chart);
+            double height = ResolveCategoryLabelHeight(chart);
+            double top = highPosition ? plot.Y - height - offset : plot.Bottom + offset;
+            double width = plot.Width / Math.Max(2, dateAxis.MajorTicks.Count);
+            return dateAxis.MajorTicks.Select(tick => new ChartTextPlan(
+                chart.CategoryAxis.NumberFormatCode is { } format && LooksLikeDateFormat(format)
+                    ? FormatDateValue(tick.Date, format) : tick.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+                new ChartPlanRect(plot.X + tick.Fraction * plot.Width - width / 2, top, width, height),
+                IsBold: false, FontSize: ResolveTextFontSize(chart, 7.0),
+                Alignment: ChartPlanTextAlignment.Center, AxisLabelFormat: BuildAxisLabelFormatPlan(chart.CategoryAxis)))
+                .ToArray();
+        }
         if (frame.IsBar)
         {
             int categoryCount = chart.Categories.Count;
@@ -3786,6 +3877,18 @@ public static partial class ChartRenderPlanner
 
         var plot = frame.Plot;
         var ticks = new List<ChartGridLinePlan>(chart.Categories.Count);
+        if (ChartDateAxisPlanner.TryPlan(chart) is { } dateAxis)
+        {
+            foreach (var dateTick in dateAxis.MajorTicks)
+                if (BuildAxisTickLine(plot.X + dateTick.Fraction * plot.Width, plot.Bottom, AxisMajorTickLength,
+                    chart.CategoryAxis.MajorTickMark, isHorizontal: false, outwardDirection: 1) is { } tick)
+                    ticks.Add(tick);
+            foreach (var dateTick in dateAxis.MinorTicks)
+                if (BuildAxisTickLine(plot.X + dateTick.Fraction * plot.Width, plot.Bottom, AxisMinorTickLength,
+                    chart.CategoryAxis.MinorTickMark, isHorizontal: false, outwardDirection: 1) is { } tick)
+                    ticks.Add(tick);
+            return ticks;
+        }
         if (frame.IsBar)
         {
             var majorTick = chart.CategoryAxis.MajorTickMark;
@@ -4436,6 +4539,7 @@ public static partial class ChartRenderPlanner
         bool stacked = chart.ChartType is ChartType.ColumnStacked or ChartType.ColumnStacked100;
         bool importedPercentStackedCluster = UsesImportedPercentStackedClusterLayout(chart);
         double categoryWidth = plot.Width / categoryCount;
+        var dateAxis = ChartDateAxisPlanner.TryPlan(chart);
         var columnSeriesIndices = chart.Series
             .Select((series, index) => (series, index))
             .Where(item => item.series.OverrideChartType is not (
@@ -4456,6 +4560,13 @@ public static partial class ChartRenderPlanner
             int renderCategoryIndex = ResolveCategoryRenderIndex(
                 chart.CategoryAxis, categoryIndex, categoryCount);
             var slot = ResolveBarClusterSlot(plot.X, renderCategoryIndex, spacing);
+            if (dateAxis is not null)
+            {
+                double fraction = dateAxis.CategoryFractions[categoryIndex];
+                if (fraction < 0 || fraction > 1) continue;
+                double shift = plot.X + fraction * plot.Width - (plot.X + (renderCategoryIndex + 0.5) * categoryWidth);
+                slot = slot with { ClusterStart = slot.ClusterStart + shift };
+            }
             if (importedPercentStackedCluster)
                 slot = ResolveImportedPercentStackedClusterSlot(slot);
             double stackedY = chart.ValueAxis.ReverseOrder ? plot.Y : plot.Bottom;
@@ -6221,10 +6332,23 @@ public static partial class ChartRenderPlanner
         // both mesh coverage and the interval labels in the legend.
         var bandPlan = ResolveImportedSurfaceElevationBandPlan(minimum, maximum, majorUnit);
         int bandCount = bandPlan.Count;
-        for (int bandIndex = 0; bandIndex < bandCount; bandIndex++)
+        double facetMinimum = renderPoints.Min(point => point.Value);
+        double facetMaximum = renderPoints.Max(point => point.Value);
+        // Find the first interval that can intersect this triangle. Keep boundary
+        // equality so flat triangles retain the existing clipping behavior.
+        int first = 0, last = bandCount;
+        while (first < last)
+        {
+            int middle = first + (last - first) / 2;
+            if (bandPlan.End(middle) < facetMinimum)
+                first = middle + 1;
+            else
+                last = middle;
+        }
+        for (int bandIndex = first; bandIndex < bandCount; bandIndex++)
         {
             double lower = bandPlan.Start(bandIndex);
-            if (lower >= maximum)
+            if (lower >= maximum || lower > facetMaximum)
                 break;
             double upper = bandPlan.End(bandIndex);
             var clipped = ClipSurfaceElevationPolygon(renderPoints, lower, keepAbove: true);
@@ -6290,7 +6414,7 @@ public static partial class ChartRenderPlanner
             // boundary. This removes a division-rounding phantom interval for
             // exact multiples while preserving every representable partial one.
             double precedingBoundary = ceiling <= MaximumRenderedValueIntervals + 1
-                ? InterpolateFiniteRange(minimum, maximum, (ceiling - 1.0) / ceiling)
+                ? minimum + majorUnit * (ceiling - 1.0)
                 : double.NegativeInfinity;
             if (precedingBoundary >= maximum)
                 ceiling--;
@@ -6860,6 +6984,7 @@ public static partial class ChartRenderPlanner
         var (secondaryMin, secondaryMax, _) = ComputeSecondaryValueAxisRange(chart);
         double secondaryRange = secondaryMax - secondaryMin;
         bool importedLineMarkers = chart.ChartType == ChartType.LineMarkers && UsesImportedTextMetrics(chart);
+        var dateAxis = ChartDateAxisPlanner.TryPlan(chart);
         double stepX = plot.Width / Math.Max(1, importedLineMarkers ? categoryCount : categoryCount - 1);
         var depth = BuildClassicThreeDDepthPlan(chart, plot);
         var primitives = new List<ChartLineSeriesPrimitive>();
@@ -6888,6 +7013,13 @@ public static partial class ChartRenderPlanner
                 double x = importedLineMarkers
                     ? plot.X + (renderCategoryIndex + 0.5) * stepX
                     : plot.X + renderCategoryIndex * stepX;
+                if (dateAxis is not null)
+                {
+                    if (categoryIndex >= dateAxis.CategoryFractions.Count) continue;
+                    double fraction = dateAxis.CategoryFractions[categoryIndex];
+                    if (fraction < 0 || fraction > 1) continue;
+                    x = plot.X + fraction * plot.Width;
+                }
                 double y = MapCartesianValueToY(
                     rawValue.Value,
                     effectiveMin,
@@ -6925,7 +7057,6 @@ public static partial class ChartRenderPlanner
         IReadOnlyList<SrgbColor>? seriesColors = null,
         ChartFillPlanSet? fillPlans = null)
     {
-        int categoryCount = Math.Max(1, chart.Categories.Count);
         if (chart.Series.Count == 0 || !plot.HasPositiveArea)
             return Array.Empty<ChartLineSeriesPrimitive>();
 
@@ -6933,7 +7064,7 @@ public static partial class ChartRenderPlanner
         double secondaryRange = secondaryMax - secondaryMin;
         var (primaryMin, primaryMax, _) = ComputePrimaryValueAxisRange(chart);
         double primaryRange = primaryMax - primaryMin;
-        double stepX = plot.Width / Math.Max(1, categoryCount);
+        var primaryDateAxis = ChartDateAxisPlanner.TryPlan(chart);
         var primitives = new List<ChartLineSeriesPrimitive>();
 
         for (int seriesIndex = 0; seriesIndex < chart.Series.Count; seriesIndex++)
@@ -6948,8 +7079,15 @@ public static partial class ChartRenderPlanner
             if (effectiveRange <= 0)
                 continue;
 
-            var points = new ChartPlanPoint?[categoryCount];
-            for (int categoryIndex = 0; categoryIndex < categoryCount; categoryIndex++)
+            var group = AdditionalGroup(chart, series);
+            var categoryAxis = group?.XAxis ?? chart.CategoryAxis;
+            var categories = group?.XAxis is not null && group.Categories.Count > 0 ? group.Categories : chart.Categories;
+            int seriesCategoryCount = Math.Max(1, categories.Count);
+            double stepX = plot.Width / seriesCategoryCount;
+            var dateAxis = ReferenceEquals(categoryAxis, chart.CategoryAxis)
+                ? primaryDateAxis : ChartDateAxisPlanner.TryPlan(chart, categoryAxis, categories);
+            var points = new ChartPlanPoint?[seriesCategoryCount];
+            for (int categoryIndex = 0; categoryIndex < seriesCategoryCount; categoryIndex++)
             {
                 double? rawValue = ResolveBlankSensitiveValue(
                     chart,
@@ -6960,8 +7098,15 @@ public static partial class ChartRenderPlanner
                     continue;
 
                 int renderCategoryIndex = ResolveCategoryRenderIndex(
-                    chart.CategoryAxis, categoryIndex, categoryCount);
+                    categoryAxis, categoryIndex, seriesCategoryCount);
                 double x = plot.X + (renderCategoryIndex + 0.5) * stepX;
+                if (dateAxis is not null)
+                {
+                    if (categoryIndex >= dateAxis.CategoryFractions.Count) continue;
+                    double fraction = dateAxis.CategoryFractions[categoryIndex];
+                    if (fraction < 0 || fraction > 1) continue;
+                    x = plot.X + fraction * plot.Width;
+                }
                 double y = MapCartesianValueToY(
                     rawValue.Value,
                     effectiveMin,
@@ -7180,9 +7325,10 @@ public static partial class ChartRenderPlanner
             return Array.Empty<ChartAreaSeriesPrimitive>();
 
         double stepX = plot.Width / Math.Max(1, categoryCount - 1);
+        var dateAxis = ChartDateAxisPlanner.TryPlan(chart);
         var depth = BuildClassicThreeDDepthPlan(chart, plot);
         if (chart.ChartType == ChartType.AreaStacked)
-            return BuildStackedAreaSeriesPrimitives(chart, plot, categoryCount, minValue, range, stepX, depth, seriesColors, fillPlans);
+            return BuildStackedAreaSeriesPrimitives(chart, plot, categoryCount, minValue, range, stepX, depth, seriesColors, fillPlans, dateAxis);
 
         var primitives = new List<ChartAreaSeriesPrimitive>();
 
@@ -7206,6 +7352,13 @@ public static partial class ChartRenderPlanner
                 int renderCategoryIndex = ResolveCategoryRenderIndex(
                     chart.CategoryAxis, categoryIndex, categoryCount);
                 double x = plot.X + renderCategoryIndex * stepX;
+                if (dateAxis is not null)
+                {
+                    if (categoryIndex >= dateAxis.CategoryFractions.Count) continue;
+                    double fraction = dateAxis.CategoryFractions[categoryIndex];
+                    if (fraction < 0 || fraction > 1) continue;
+                    x = plot.X + fraction * plot.Width;
+                }
                 double y = MapCartesianValueToY(
                     value.Value,
                     minValue,
@@ -7239,7 +7392,8 @@ public static partial class ChartRenderPlanner
         double stepX,
         ChartClassicThreeDDepthPlan? depth,
         IReadOnlyList<SrgbColor>? seriesColors,
-        ChartFillPlanSet? fillPlans)
+        ChartFillPlanSet? fillPlans,
+        ChartDateAxisPlan? dateAxis)
     {
         var primitives = new List<ChartAreaSeriesPrimitive>();
         var positiveStack = new double[categoryCount];
@@ -7274,6 +7428,13 @@ public static partial class ChartRenderPlanner
                 int renderCategoryIndex = ResolveCategoryRenderIndex(
                     chart.CategoryAxis, categoryIndex, categoryCount);
                 double x = plot.X + renderCategoryIndex * stepX;
+                if (dateAxis is not null)
+                {
+                    if (categoryIndex >= dateAxis.CategoryFractions.Count) continue;
+                    double fraction = dateAxis.CategoryFractions[categoryIndex];
+                    if (fraction < 0 || fraction > 1) continue;
+                    x = plot.X + fraction * plot.Width;
+                }
                 double baselineY = MapCartesianValueToY(
                     baselineValue,
                     minValue,
@@ -7748,9 +7909,7 @@ public static partial class ChartRenderPlanner
 
         int categoryCount = Math.Max(3, chart.Categories.Count > 0
             ? chart.Categories.Count
-            : chart.Series[0].Values.Count > 0
-                ? chart.Series[0].Values.Count
-                : 3);
+            : chart.Series.Max(series => series.Values.Count));
 
         bool importedRadar = UsesImportedTextMetrics(chart);
         var center = new ChartPlanPoint(
@@ -7763,7 +7922,7 @@ public static partial class ChartRenderPlanner
         {
             foreach (var value in series.Values)
             {
-                if (value.HasValue)
+                if (value.HasValue && double.IsFinite(value.Value))
                     dataMax = Math.Max(dataMax, Math.Abs(value.Value));
             }
         }
@@ -7775,17 +7934,45 @@ public static partial class ChartRenderPlanner
         double radarMax = importedRadar
             ? Math.Ceiling(dataMax / 10.0) * 10.0
             : dataMax;
+        var axis = chart.ValueAxis;
+        bool authoredScale = axis.Min.HasValue || axis.Max.HasValue || axis.MajorUnit.HasValue || axis.ReverseOrder;
+        double radarMin = axis.Min is double min && double.IsFinite(min) ? min : 0;
+        if (axis.Max is double max && double.IsFinite(max))
+            radarMax = max;
+        if (!double.IsFinite(radarMax) || radarMax <= radarMin)
+        {
+            radarMin = 0;
+            radarMax = dataMax;
+        }
+
+        // Keep authored tick spacing, but bound work for pathological major units.
+        double span = radarMax - radarMin;
+        double requestedRings = axis.MajorUnit is double unit && unit > 0 && double.IsFinite(unit)
+            ? Math.Ceiling(span / unit)
+            : ringCount;
+        bool exactTicks = double.IsFinite(requestedRings) && requestedRings >= 1 &&
+            requestedRings <= MaximumRenderedValueIntervals && double.IsFinite(span);
+        ringCount = exactTicks ? (int)requestedRings : MaximumRenderedValueIntervals;
+        var tickFractions = new double[ringCount + 1];
+        for (int i = 0; i <= ringCount; i++)
+        {
+            double fraction = exactTicks && axis.MajorUnit is double step && step > 0 && double.IsFinite(step)
+                ? Math.Min(1, step * i / span)
+                : i / (double)ringCount;
+            tickFractions[i] = axis.ReverseOrder ? 1 - fraction : fraction;
+        }
+        Array.Sort(tickFractions);
         var gridStroke = importedRadar
             ? new ChartStrokePlan(new SrgbColor(0x80, 0x80, 0x80), Alpha: 255, Thickness: 0.5)
             : DefaultGridLineStroke();
         var rings = new List<ChartRadarRingPrimitive>();
         for (int ring = 1; ring <= ringCount; ring++)
         {
-            double ringRadius = radius * ring / ringCount;
+            double ringRadius = radius * tickFractions[ring];
             var points = new ChartPlanPoint[categoryCount];
             for (int categoryIndex = 0; categoryIndex < categoryCount; categoryIndex++)
             {
-                double angle = GetRadarAngle(categoryIndex, categoryCount);
+                double angle = GetRadarAngle(categoryIndex, categoryCount, chart.CategoryAxis.ReverseOrder);
                 points[categoryIndex] = new ChartPlanPoint(
                     center.X + ringRadius * Math.Cos(angle),
                     center.Y + ringRadius * Math.Sin(angle));
@@ -7800,7 +7987,7 @@ public static partial class ChartRenderPlanner
         var spokes = new List<ChartGridLinePlan>(categoryCount);
         for (int categoryIndex = 0; categoryIndex < categoryCount; categoryIndex++)
         {
-            double angle = GetRadarAngle(categoryIndex, categoryCount);
+            double angle = GetRadarAngle(categoryIndex, categoryCount, chart.CategoryAxis.ReverseOrder);
             spokes.Add(new ChartGridLinePlan(
                 center,
                 new ChartPlanPoint(
@@ -7809,14 +7996,17 @@ public static partial class ChartRenderPlanner
         }
 
         var valueLabels = new List<ChartTextPlan>();
-        if (importedRadar)
+        var valueLabelFormat = BuildAxisLabelFormatPlan(axis);
+        if (importedRadar || authoredScale || valueLabelFormat.HasValue)
         {
             for (int ring = 0; ring <= ringCount; ring++)
             {
-                double ringRadius = radius * ring / ringCount;
+                double fraction = tickFractions[ring];
+                double ringRadius = radius * fraction;
                 double labelY = center.Y - ringRadius - 7.0 + ImportedRadarValueLabelOffsetY;
                 valueLabels.Add(new ChartTextPlan(
-                    FormatAxisValue(radarMax * ring / ringCount),
+                    FormatChartAxisLabelValue(chart, InterpolateFiniteRange(radarMin, radarMax,
+                        axis.ReverseOrder ? 1 - fraction : fraction), axis),
                     new ChartPlanRect(
                         center.X - 58.0 + ImportedRadarValueLabelOffsetX,
                         labelY,
@@ -7824,14 +8014,15 @@ public static partial class ChartRenderPlanner
                         14.0),
                     IsBold: false,
                     FontSize: ResolveTextFontSize(chart, 6.5),
-                    Alignment: ChartPlanTextAlignment.Right));
+                    Alignment: ChartPlanTextAlignment.Right,
+                    AxisLabelFormat: valueLabelFormat));
             }
         }
 
         var labels = new List<ChartTextPlan>();
         for (int categoryIndex = 0; categoryIndex < chart.Categories.Count && categoryIndex < categoryCount; categoryIndex++)
         {
-            double angle = GetRadarAngle(categoryIndex, categoryCount);
+            double angle = GetRadarAngle(categoryIndex, categoryCount, chart.CategoryAxis.ReverseOrder);
             double labelOffset = importedRadar
                 ? Math.Sin(angle) < -0.5
                     ? 39.0
@@ -7862,11 +8053,15 @@ public static partial class ChartRenderPlanner
                 double? value = ResolveBlankSensitiveValue(
                     chart,
                     categoryIndex < series.Values.Count ? series.Values[categoryIndex] : null);
-                if (!value.HasValue)
+                if (!value.HasValue || !double.IsFinite(value.Value))
                     continue;
 
-                double fraction = Math.Clamp(value.Value / dataMax, 0, 1);
-                double angle = GetRadarAngle(categoryIndex, categoryCount);
+                double fraction = authoredScale
+                    ? ClampNormalizedValue(ResolveFiniteInterpolationFraction(value.Value, radarMin, radarMax))
+                    : Math.Clamp(value.Value / dataMax, 0, 1);
+                if (axis.ReverseOrder)
+                    fraction = 1 - fraction;
+                double angle = GetRadarAngle(categoryIndex, categoryCount, chart.CategoryAxis.ReverseOrder);
                 pointSlots[categoryIndex] = new ChartPlanPoint(
                     center.X + radius * fraction * Math.Cos(angle),
                     center.Y + radius * fraction * Math.Sin(angle));
@@ -7925,7 +8120,7 @@ public static partial class ChartRenderPlanner
         {
             Center = center,
             Radius = radius,
-            ValueMaximum = dataMax,
+            ValueMaximum = authoredScale ? radarMax : dataMax,
             ValueLabels = valueLabels
         };
     }
@@ -8318,14 +8513,14 @@ public static partial class ChartRenderPlanner
         ChartShape chart,
         IReadOnlyList<(int PointIndex, double Value)> values)
     {
-        double total = values.Sum(value => value.Value);
+        var (weightScale, scaledTotal) = ResolvePieWeights(values);
         var selected = chart.OfPieSplitType switch
         {
             OfPieSplitType.Position => values
                 .TakeLast(Math.Clamp((int)Math.Round(chart.OfPieSplitPosition ?? 2), 1, values.Count - 1))
                 .Select(value => value.PointIndex),
             OfPieSplitType.Percent => values
-                .Where(value => value.Value / total * 100.0 <= Math.Clamp(chart.OfPieSplitPosition ?? 10, 0, 100))
+                .Where(value => (value.Value / weightScale) / scaledTotal * 100.0 <= Math.Clamp(chart.OfPieSplitPosition ?? 10, 0, 100))
                 .Select(value => value.PointIndex),
             OfPieSplitType.Value => values
                 .Where(value => value.Value <= Math.Max(0, chart.OfPieSplitPosition ?? 0))
@@ -8816,14 +9011,15 @@ public static partial class ChartRenderPlanner
         double total,
         string? categoryName,
         string? seriesName,
-        double? bubbleSize = null)
+        double? bubbleSize = null,
+        double? percentFraction = null)
     {
         string formattedValue = string.IsNullOrEmpty(labels.NumberFormat)
             ? FormatAxisValue(value)
             : FormatWithCode(value, labels.NumberFormat!);
 
-        string percent = total > 0
-            ? $"{value / total * 100:0}%"
+        string percent = percentFraction.HasValue || total > 0
+            ? $"{(percentFraction ?? value / total) * 100:0}%"
             : "0%";
 
         var parts = new List<string>();
@@ -9407,8 +9603,8 @@ public static partial class ChartRenderPlanner
         if (values.Length == 0)
             return Array.Empty<ChartPieSlicePrimitive>();
 
-        double total = values.Sum(value => value.Value);
-        if (total <= 0)
+        var (weightScale, scaledTotal) = ResolvePieWeights(values);
+        if (scaledTotal <= 0)
             return Array.Empty<ChartPieSlicePrimitive>();
 
         var center = new ChartPlanPoint(
@@ -9418,7 +9614,7 @@ public static partial class ChartRenderPlanner
         var primitives = new List<ChartPieSlicePrimitive>(values.Length);
         foreach (var visibleValue in values)
         {
-            double sweepAngle = visibleValue.Value / total * 2 * Math.PI;
+            double sweepAngle = (visibleValue.Value / weightScale) / scaledTotal * 2 * Math.PI;
             double endAngle = startAngle + sweepAngle;
             var fill = ResolvePointFill(
                 series,
@@ -9481,11 +9677,22 @@ public static partial class ChartRenderPlanner
         for (int pointIndex = 0; pointIndex < series.Values.Count; pointIndex++)
         {
             var value = series.Values[pointIndex];
-            if (value.HasValue && value.Value > 0)
+            if (value.HasValue && double.IsFinite(value.Value) && value.Value > 0)
                 values.Add((pointIndex, value.Value));
         }
 
         return values;
+    }
+
+    private static (double Scale, double Total) ResolvePieWeights(
+        IReadOnlyList<(int PointIndex, double Value)> values)
+    {
+        if (values.Count == 0)
+            return (1, 0);
+
+        // Scaling before summation keeps finite authored values from overflowing the total.
+        double scale = values.Max(value => value.Value);
+        return (scale, values.Sum(value => value.Value / scale));
     }
 
     private static double ResolvePieStartAngle(ChartShape chart) =>
@@ -9651,8 +9858,8 @@ public static partial class ChartRenderPlanner
             ? null
             : new ChartAxisLabelFormatPlan(axis.NumberFormatCode!, axis.NumberFormatSourceLinked);
 
-    private static double GetRadarAngle(int categoryIndex, int categoryCount) =>
-        -Math.PI / 2 + 2 * Math.PI * categoryIndex / categoryCount;
+    private static double GetRadarAngle(int categoryIndex, int categoryCount, bool reversed) =>
+        -Math.PI / 2 + (reversed ? -1 : 1) * 2 * Math.PI * categoryIndex / categoryCount;
 
     private static ChartScatterPrimitivePlan EmptyScatterPrimitivePlan() =>
         new(
@@ -9916,6 +10123,74 @@ public static partial class ChartRenderPlanner
     }
 
     private readonly record struct XyScale(double Min, double Max, double Unit, bool Reverse);
+
+    private static IReadOnlyList<ChartComboXyAxisPlan> BuildComboCategoryAxes(ChartShape chart, ChartPlanRect plot)
+    {
+        if (!plot.HasPositiveArea || chart.ChartType is not (ChartType.ColumnClustered or ChartType.ColumnStacked or ChartType.ColumnStacked100))
+            return Array.Empty<ChartComboXyAxisPlan>();
+        var plans = new List<ChartComboXyAxisPlan>();
+        var seen = new HashSet<ChartAxis>();
+        var seenIds = new HashSet<uint>();
+        if (chart.CategoryAxis.AxisId is uint primaryId) seenIds.Add(primaryId);
+        int topLabels = 0, bottomLabels = 0;
+        foreach (var group in chart.AdditionalPlotGroups)
+        {
+            if (group.ChartType is not (ChartType.Line or ChartType.LineMarkers) ||
+                group.XAxis is not { Delete: false } axis || ReferenceEquals(axis, chart.CategoryAxis) || !seen.Add(axis))
+                continue;
+            if (axis.AxisId is uint id && !seenIds.Add(id)) continue;
+            bool top = axis.AxisPosition != "b";
+            bool labelTop = axis.TickLabelPosition switch
+            {
+                ChartTickLabelPosition.High => true,
+                ChartTickLabelPosition.Low => false,
+                _ => top
+            };
+            double labelOffset = labelTop ? topLabels * 14 : (bottomLabels + 1) * 14;
+            double edge = top ? plot.Y : plot.Bottom;
+            var ticks = new List<ChartGridLinePlan>();
+            var labels = new List<ChartTextPlan>();
+            var categories = group.Categories.Count > 0 ? group.Categories : chart.Categories;
+            var date = ChartDateAxisPlanner.TryPlan(chart, axis, categories);
+            if (date is not null)
+            {
+                foreach (var tick in date.MajorTicks)
+                    Add(tick.Fraction, axis.NumberFormatCode is { } format && LooksLikeDateFormat(format)
+                        ? FormatDateValue(tick.Date, format) : tick.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), true);
+                foreach (var tick in date.MinorTicks)
+                    Add(tick.Fraction, null, false);
+            }
+            else
+            {
+                for (int i = 0; i < categories.Count; i++)
+                {
+                    int index = ResolveCategoryRenderIndex(axis, i, categories.Count);
+                    Add((index + 0.5) / categories.Count, FormatCategoryAxisLabel(categories[i], axis), true);
+                }
+            }
+            if (ticks.Count > 0 || labels.Count > 0)
+                plans.Add(new ChartComboXyAxisPlan(ticks, labels, DefaultGridLineStroke()));
+            if (labels.Count > 0)
+            {
+                if (labelTop) topLabels++;
+                else bottomLabels++;
+            }
+
+            void Add(double fraction, string? text, bool major)
+            {
+                double x = plot.X + fraction * plot.Width;
+                var tick = BuildAxisTickLine(x, edge, major ? AxisMajorTickLength : AxisMinorTickLength,
+                    major ? axis.MajorTickMark : axis.MinorTickMark ?? ChartTickMark.None, true, top ? -1 : 1);
+                if (tick is { } line) ticks.Add(line);
+                if (text is null || axis.TickLabelPosition == ChartTickLabelPosition.None) return;
+                double width = plot.Width / Math.Max(2, date?.MajorTicks.Count ?? categories.Count);
+                labels.Add(new ChartTextPlan(text, new ChartPlanRect(x - width / 2,
+                    labelTop ? plot.Y - 16 - labelOffset : plot.Bottom + 2 + labelOffset, width, 12), false,
+                    ResolveTextFontSize(chart, 7), ChartPlanTextAlignment.Center, BuildAxisLabelFormatPlan(axis)));
+            }
+        }
+        return plans;
+    }
 
     private static IReadOnlyList<ChartComboXyAxisPlan> BuildComboXyAxes(ChartShape chart, ChartPlanRect plot)
     {
@@ -10341,6 +10616,7 @@ public static partial class ChartRenderPlanner
         bool stacked = chart.ChartType is ChartType.ColumnStacked or ChartType.ColumnStacked100;
         bool importedPercentStackedCluster = UsesImportedPercentStackedClusterLayout(chart);
         double categoryWidth = plot.Width / categoryCount;
+        var dateAxis = ChartDateAxisPlanner.TryPlan(chart);
         int seriesCount = Math.Max(1, chart.Series.Count);
         var spacing = ResolveBarClusterSpacing(
             chart,
@@ -10370,6 +10646,13 @@ public static partial class ChartRenderPlanner
                 volumeBounds = bounds;
             }
             var slot = ResolveBarClusterSlot(plot.X, categoryIndex, spacing);
+            if (dateAxis is not null && categoryIndex < dateAxis.CategoryFractions.Count)
+            {
+                double fraction = dateAxis.CategoryFractions[categoryIndex];
+                if (fraction < 0 || fraction > 1) continue;
+                slot = slot with { ClusterStart = slot.ClusterStart +
+                    plot.X + fraction * plot.Width - (plot.X + (categoryIndex + 0.5) * categoryWidth) };
+            }
             if (importedPercentStackedCluster)
                 slot = ResolveImportedPercentStackedClusterSlot(slot);
             double barX = importedPercentStackedCluster
@@ -10520,7 +10803,9 @@ public static partial class ChartRenderPlanner
             return Array.Empty<ChartDataLabelPlan>();
 
         var series = chart.Series[seriesIndex];
-        int categoryCount = Math.Max(1, chart.Categories.Count);
+        var group = AdditionalGroup(chart, series);
+        var categories = group?.XAxis is not null && group.Categories.Count > 0 ? group.Categories : chart.Categories;
+        int categoryCount = Math.Max(1, categories.Count);
         var (primaryMin, primaryMax, _) = ComputePrimaryValueAxisRange(chart);
         double primaryRange = primaryMax - primaryMin;
         if (primaryRange <= 0)
@@ -10534,6 +10819,8 @@ public static partial class ChartRenderPlanner
             return Array.Empty<ChartDataLabelPlan>();
 
         double stepX = plot.Width / Math.Max(1, categoryCount - 1);
+        var categoryAxis = group?.XAxis;
+        var dateAxis = categoryAxis is null ? ChartDateAxisPlanner.TryPlan(chart) : ChartDateAxisPlanner.TryPlan(chart, categoryAxis, categories);
         double total = ComputeDataLabelTotal(chart, series, categoryIndex: 0, stacked: false, defaults);
         var plans = new List<ChartDataLabelPlan>();
 
@@ -10549,14 +10836,22 @@ public static partial class ChartRenderPlanner
                 continue;
 
             double x = plot.X + categoryIndex * stepX;
+            if (categoryAxis is not null && dateAxis is null)
+                x = plot.X + (ResolveCategoryRenderIndex(categoryAxis, categoryIndex, categoryCount) + 0.5) * plot.Width / categoryCount;
+            if (dateAxis is not null && categoryIndex < dateAxis.CategoryFractions.Count)
+            {
+                double fraction = dateAxis.CategoryFractions[categoryIndex];
+                if (fraction < 0 || fraction > 1) continue;
+                x = plot.X + fraction * plot.Width;
+            }
             double y = MapCartesianValueToY(
                 rawValue.Value,
                 effectiveMin,
                 effectiveRange,
                 plot,
                 IsValueAxisReversed(chart, series.OnSecondaryAxis));
-            string categoryName = categoryIndex < chart.Categories.Count
-                ? chart.Categories[categoryIndex]
+            string categoryName = categoryIndex < categories.Count
+                ? categories[categoryIndex]
                 : string.Empty;
             string text = FormatDataLabel(labels, rawValue.Value, total, categoryName, series.Name);
             if (string.IsNullOrEmpty(text) && !labels.ShowLegendKey)
@@ -10755,8 +11050,8 @@ public static partial class ChartRenderPlanner
         if (values.Count == 0)
             return Array.Empty<ChartDataLabelPlan>();
 
-        double total = values.Sum(value => value.Value);
-        if (total <= 0)
+        var (weightScale, scaledTotal) = ResolvePieWeights(values);
+        if (scaledTotal <= 0)
             return Array.Empty<ChartDataLabelPlan>();
 
         double centerX = plot.X + plot.Width / 2;
@@ -10767,7 +11062,8 @@ public static partial class ChartRenderPlanner
 
         foreach (var visibleValue in values)
         {
-            double sweepAngle = visibleValue.Value / total * 2 * Math.PI;
+            double fraction = (visibleValue.Value / weightScale) / scaledTotal;
+            double sweepAngle = fraction * 2 * Math.PI;
             double midAngle = startAngle + sweepAngle / 2;
             var labels = ResolvePointLabel(chart, firstSeries, visibleValue.PointIndex, defaults);
             if (labels is null)
@@ -10781,7 +11077,8 @@ public static partial class ChartRenderPlanner
             string categoryName = visibleValue.PointIndex < chart.Categories.Count
                 ? chart.Categories[visibleValue.PointIndex]
                 : string.Empty;
-            string text = FormatDataLabel(labels, visibleValue.Value, total, categoryName, firstSeries.Name);
+            string text = FormatDataLabel(labels, visibleValue.Value, 0, categoryName, firstSeries.Name,
+                percentFraction: fraction);
             if (!string.IsNullOrEmpty(text) || labels.ShowLegendKey)
             {
                 var labelCenter = OffsetExplodedSliceCenter(

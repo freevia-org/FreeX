@@ -673,13 +673,47 @@ public sealed class DocumentReferenceEditingCoordinator
             return BookmarkInsertOutcome.Invalid;
         }
 
-        var isDuplicate = Bookmarks.List(_session.Document).Any(location =>
-            location.BlockIndex != blockIndex
-            && string.Equals(location.Name, normalized, StringComparison.Ordinal));
+        var target = (Paragraph)_session.Document.Blocks[blockIndex];
+        var isDuplicate = BookmarkNameUsedElsewhere(target, normalized);
         if (isDuplicate)
             return BookmarkInsertOutcome.DuplicateName;
 
         _session.Commands.Execute(new SetParagraphBookmarkNameCommand(blockIndex, normalized));
+        return BookmarkInsertOutcome.Applied;
+    }
+
+    public BookmarkInsertOutcome TrySetBookmark(Paragraph target, string? name)
+    {
+        var normalized = name?.Trim();
+        if (string.IsNullOrEmpty(normalized) || !Bookmarks.ContainsParagraph(_session.Document, target))
+            return BookmarkInsertOutcome.Invalid;
+        if (BookmarkNameUsedElsewhere(target, normalized))
+            return BookmarkInsertOutcome.DuplicateName;
+
+        _session.Commands.Execute(new SetParagraphBookmarkNameCommand(target, normalized));
+        return BookmarkInsertOutcome.Applied;
+    }
+
+    private bool BookmarkNameUsedElsewhere(Paragraph target, string name) =>
+        Bookmarks.List(_session.Document).Any(location =>
+            string.Equals(location.Name, name, StringComparison.Ordinal)
+            && !ReferenceEquals(Bookmarks.ResolveLocation(_session.Document, location), target));
+
+    public BookmarkInsertOutcome TryInsertBookmark(
+        Paragraph start, int startOffset, Paragraph end, int endOffset, string? name)
+    {
+        var normalized = name?.Trim();
+        if (string.IsNullOrEmpty(normalized) || !Bookmarks.IsOrderedRange(_session.Document, start, end)
+            || startOffset < 0 || startOffset > start.PlainText.Length
+            || endOffset < 0 || endOffset > end.PlainText.Length
+            || (ReferenceEquals(start, end) && endOffset < startOffset))
+            return BookmarkInsertOutcome.Invalid;
+        if (BookmarkNameUsedElsewhere(start, normalized))
+            return BookmarkInsertOutcome.DuplicateName;
+        if (start.BookmarkNames.Contains(normalized, StringComparer.Ordinal))
+            return BookmarkInsertOutcome.Applied;
+
+        _session.Commands.Execute(new InsertBookmarkRangeCommand(start, startOffset, end, endOffset, normalized));
         return BookmarkInsertOutcome.Applied;
     }
 

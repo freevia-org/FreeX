@@ -1508,7 +1508,17 @@ public sealed partial class DocumentView
         if (e.Key == Key.Tab && !ctrl)
         {
             _nestedPreferredX = null;
-            NavigateNestedTab(caret, paragraph, !shift);
+            if (RestrictEditingPolicy.IsFormFieldEditingOnly)
+                NavigateFormStop(!shift);
+            else
+                NavigateNestedTab(caret, paragraph, !shift);
+            e.Handled = true;
+            return true;
+        }
+        if (e.Key == Key.Tab && ctrl)
+        {
+            _nestedPreferredX = null;
+            EditNestedText("\t");
             e.Handled = true;
             return true;
         }

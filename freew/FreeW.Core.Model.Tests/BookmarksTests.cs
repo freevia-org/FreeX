@@ -3,6 +3,35 @@ namespace FreeW.Core.Model.Tests;
 public class BookmarksTests
 {
     [Fact]
+    public void NestedBookmarks_ListResolveAndDeleteOnlyTheSelectedInstance()
+    {
+        var doc = TextDocument.CreateEmpty();
+        doc.Blocks.Clear();
+        var outer = Table.Create(1, 1);
+        var inner = Table.Create(1, 1);
+        var paragraph = inner.Rows[0].Cells[0].Paragraphs[0];
+        paragraph.Runs.Clear();
+        paragraph.Runs.Add(new Run("Prefix"));
+        paragraph.Runs.Add(new Run("Target"));
+        paragraph.BookmarkNames.Add("same");
+        paragraph.BookmarkBoundaries.Add(new BookmarkBoundary("pair", BookmarkBoundaryKind.Start, 1, "same"));
+        outer.Rows[0].Cells[0].NestedTables.Add(inner);
+        outer.Rows[0].Cells[0].Paragraphs[0].BookmarkNames.Add("same");
+        doc.Blocks.Add(outer);
+
+        var locations = Bookmarks.List(doc);
+        locations.Should().HaveCount(2);
+        locations[0].NestedAddress.Should().NotBeNull();
+        locations[0].Offset.Should().Be(6);
+        Bookmarks.ResolveLocation(doc, locations[0]).Should().BeSameAs(paragraph);
+        Bookmarks.RemoveBookmarkAt(doc, locations[0]);
+        paragraph.BookmarkNames.Should().BeEmpty();
+        outer.Rows[0].Cells[0].Paragraphs[0].BookmarkNames.Should().ContainSingle("same");
+        Bookmarks.RemoveBookmark(doc, "same");
+        Bookmarks.List(doc).Should().BeEmpty();
+    }
+
+    [Fact]
     public void List_EmptyDocument_YieldsEmptyList()
     {
         var doc = new TextDocument();

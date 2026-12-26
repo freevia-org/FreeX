@@ -86,6 +86,10 @@ public static class SmartArtLayoutEngine
 
         var stylePlan = SmartArtStylePlanner.Build(data.Family, quickStyle, colors, theme, effectiveClrMap);
 
+        if (data.Family == SmartArtFamily.Process &&
+            data.LayoutUniqueId.Replace('\\', '/').Trim().Split('/').Last().Equals("subSteps", StringComparison.OrdinalIgnoreCase))
+            return LayoutSubSteps(data, frameXEmu, frameYEmu, frameCxEmu, frameCyEmu, stylePlan);
+
         if (IsAccentProcessLayout(data.LayoutUniqueId))
         {
             var stages = GetAuthoredAccentProcessStages(data);
@@ -121,8 +125,22 @@ public static class SmartArtLayoutEngine
         if (IsPictureStackLayout(data.LayoutUniqueId))
             return LayoutPictureStack(nodes, frameXEmu, frameYEmu, frameCxEmu, frameCyEmu, stylePlan);
 
+        if (data.LayoutUniqueId.Replace('\\', '/').Trim().Split('/').Last().Equals("pictureStrips", StringComparison.OrdinalIgnoreCase))
+            return LayoutPictureStrips(nodes, frameXEmu, frameYEmu, frameCxEmu, frameCyEmu, stylePlan);
+
+        if (data.LayoutUniqueId.Replace('\\', '/').Trim().Split('/').Last().Equals("continuousPictureList", StringComparison.OrdinalIgnoreCase))
+            return LayoutContinuousPictureList(nodes, frameXEmu, frameYEmu, frameCxEmu, frameCyEmu, stylePlan);
+
         if (IsPictureLineupLayout(data.LayoutUniqueId))
             return LayoutPictureLineup(nodes, frameXEmu, frameYEmu, frameCxEmu, frameCyEmu, stylePlan);
+
+        if (data.Family == SmartArtFamily.List &&
+            data.LayoutUniqueId.Replace('\\', '/').Trim().Split('/').Last().Equals("themePictureGrid", StringComparison.OrdinalIgnoreCase))
+            return LayoutThemePictureGrid(data, frameXEmu, frameYEmu, frameCxEmu, frameCyEmu, stylePlan);
+
+        if (data.Family == SmartArtFamily.List &&
+            data.LayoutUniqueId.Replace('\\', '/').Trim().Split('/').Last().Equals("alternatingPictureCircles", StringComparison.OrdinalIgnoreCase))
+            return LayoutAlternatingPictureCircles(data, frameXEmu, frameYEmu, frameCxEmu, frameCyEmu, stylePlan);
 
         if (IsPictureGridLayout(data.LayoutUniqueId))
             return LayoutPictureGrid(nodes, frameXEmu, frameYEmu, frameCxEmu, frameCyEmu, stylePlan);
@@ -178,6 +196,10 @@ public static class SmartArtLayoutEngine
         if (IsPictureAccentProcessLayout(data.LayoutUniqueId))
             return LayoutPictureAccentProcess(nodes, frameXEmu, frameYEmu, frameCxEmu, frameCyEmu, stylePlan);
 
+        if (data.Family == SmartArtFamily.List &&
+            data.LayoutUniqueId.Replace('\\', '/').Trim().Split('/').Last().Equals("chevronList", StringComparison.OrdinalIgnoreCase))
+            return LayoutChevronList(data, frameXEmu, frameYEmu, frameCxEmu, frameCyEmu, stylePlan);
+
         if (IsVerticalChevronListLayout(data.LayoutUniqueId))
             return LayoutVerticalChevronList(nodes, frameXEmu, frameYEmu, frameCxEmu, frameCyEmu, stylePlan);
 
@@ -214,8 +236,32 @@ public static class SmartArtLayoutEngine
         if (IsGridMatrixLayout(data.LayoutUniqueId))
             return LayoutGridMatrix(nodes, frameXEmu, frameYEmu, frameCxEmu, frameCyEmu, stylePlan);
 
+        if (data.Family == SmartArtFamily.Cycle &&
+            data.LayoutUniqueId.Replace('\\', '/').Trim().Split('/').Last().Equals("continuousCycle", StringComparison.OrdinalIgnoreCase))
+            return LayoutContinuousCycle(nodes, frameXEmu, frameYEmu, frameCxEmu, frameCyEmu, stylePlan);
+
+        if (data.Family == SmartArtFamily.Cycle &&
+            data.LayoutUniqueId.Replace('\\', '/').Trim().Split('/').Last().Equals("blockCycle", StringComparison.OrdinalIgnoreCase))
+            return LayoutBlockCycle(nodes, frameXEmu, frameYEmu, frameCxEmu, frameCyEmu, stylePlan);
+
+        if (data.Family == SmartArtFamily.Cycle &&
+            data.LayoutUniqueId.Replace('\\', '/').Trim().Split('/').Last().Equals("textCycle", StringComparison.OrdinalIgnoreCase))
+            return LayoutTextCycle(nodes, frameXEmu, frameYEmu, frameCxEmu, frameCyEmu, stylePlan);
+
+        if (data.Family == SmartArtFamily.Cycle &&
+            data.LayoutUniqueId.Replace('\\', '/').Trim().Split('/').Last().Equals("gearCycle", StringComparison.OrdinalIgnoreCase))
+            return LayoutGearCycle(nodes, frameXEmu, frameYEmu, frameCxEmu, frameCyEmu, stylePlan);
+
         if (IsCycle2Layout(data.LayoutUniqueId))
             return LayoutCycle2(nodes, frameXEmu, frameYEmu, frameCxEmu, frameCyEmu, stylePlan, theme);
+
+        if (data.Family == SmartArtFamily.Hierarchy &&
+            data.LayoutUniqueId.Replace('\\', '/').Trim().Split('/').Last().Equals("circlePictureHierarchy", StringComparison.OrdinalIgnoreCase))
+            return LayoutCirclePictureHierarchy(data, frameXEmu, frameYEmu, frameCxEmu, frameCyEmu, stylePlan);
+
+        if (data.Family == SmartArtFamily.Hierarchy &&
+            data.LayoutUniqueId.Replace('\\', '/').Trim().Split('/').Last().Equals("pictureOrgChart+Icon", StringComparison.OrdinalIgnoreCase))
+            return LayoutPictureOrgChart(data, frameXEmu, frameYEmu, frameCxEmu, frameCyEmu, stylePlan);
 
         if (data.Family == SmartArtFamily.Hierarchy && IsHierarchy3Layout(data.LayoutUniqueId))
             return LayoutHierarchy3(data, frameXEmu, frameYEmu, frameCxEmu, frameCyEmu, stylePlan);
@@ -225,6 +271,10 @@ public static class SmartArtLayoutEngine
 
         if (data.Family == SmartArtFamily.Hierarchy && IsBasicHierarchyLayout(data.LayoutUniqueId))
             return LayoutBasicHierarchy(data, frameXEmu, frameYEmu, frameCxEmu, frameCyEmu, stylePlan);
+
+        if (data.Family == SmartArtFamily.Hierarchy &&
+            data.LayoutUniqueId.Replace('\\', '/').Trim().Split('/').Last().Equals("nameAndTitleOrgChart", StringComparison.OrdinalIgnoreCase))
+            return LayoutNameAndTitleOrgChart(data, frameXEmu, frameYEmu, frameCxEmu, frameCyEmu, stylePlan);
 
         if (data.Family == SmartArtFamily.Hierarchy && IsOrgChartLayout(data.LayoutUniqueId))
             return LayoutOrgChart(data, frameXEmu, frameYEmu, frameCxEmu, frameCyEmu, stylePlan);
@@ -238,6 +288,25 @@ public static class SmartArtLayoutEngine
         if (data.Family == SmartArtFamily.Hierarchy && IsLabeledHierarchyLayout(data.LayoutUniqueId))
             return LayoutLabeledHierarchy(data, frameXEmu, frameYEmu, frameCxEmu, frameCyEmu, stylePlan);
 
+        if (data.Family == SmartArtFamily.Relationship &&
+            data.LayoutUniqueId.Replace('\\', '/').Trim().Split('/').Last().Equals("nestedTarget", StringComparison.OrdinalIgnoreCase))
+            return LayoutNestedTarget(nodes, frameXEmu, frameYEmu, frameCxEmu, frameCyEmu, stylePlan);
+
+        if (data.Family == SmartArtFamily.Relationship &&
+            data.LayoutUniqueId.Replace('\\', '/').Trim().Split('/').Last().Equals("circleRelationship", StringComparison.OrdinalIgnoreCase))
+            return LayoutCircleRelationship(data, frameXEmu, frameYEmu, frameCxEmu, frameCyEmu, stylePlan);
+
+        if (data.Family == SmartArtFamily.Relationship &&
+            data.LayoutUniqueId.Replace('\\', '/').Trim().Split('/').Last().Equals("funnel", StringComparison.OrdinalIgnoreCase))
+            return LayoutFunnelRelationship(nodes, frameXEmu, frameYEmu, frameCxEmu, frameCyEmu, stylePlan);
+
+        if (data.Family == SmartArtFamily.Relationship && IsBalanceLayout(data.LayoutUniqueId))
+            return LayoutBalance(nodes, frameXEmu, frameYEmu, frameCxEmu, frameCyEmu, stylePlan);
+
+        if (data.Family == SmartArtFamily.Cycle &&
+            data.LayoutUniqueId.Replace('\\', '/').Trim().Split('/').Last().Equals("nonDirectionalCycle", StringComparison.OrdinalIgnoreCase))
+            return LayoutNonDirectionalCycle(nodes, frameXEmu, frameYEmu, frameCxEmu, frameCyEmu, stylePlan);
+
         return data.Family switch
         {
             SmartArtFamily.Process   => LayoutProcess  (nodes, frameXEmu, frameYEmu, frameCxEmu, frameCyEmu, stylePlan),
@@ -245,7 +314,7 @@ public static class SmartArtLayoutEngine
             SmartArtFamily.Cycle     => LayoutCycle     (nodes, frameXEmu, frameYEmu, frameCxEmu, frameCyEmu, stylePlan),
             SmartArtFamily.Hierarchy => LayoutHierarchy (data,  frameXEmu, frameYEmu, frameCxEmu, frameCyEmu, stylePlan, IsOrgChartLayout(data.LayoutUniqueId)),
             SmartArtFamily.Matrix    => LayoutMatrix    (nodes, frameXEmu, frameYEmu, frameCxEmu, frameCyEmu, stylePlan),
-            SmartArtFamily.Relationship => IsBasicVennLayout(data.LayoutUniqueId)
+            SmartArtFamily.Relationship => IsLinearVennLayout(data.LayoutUniqueId) || IsBasicVennLayout(data.LayoutUniqueId)
                 ? LayoutBasicVenn(nodes, frameXEmu, frameYEmu, frameCxEmu, frameCyEmu, stylePlan)
                 : IsBasicRelationshipLayout(data.LayoutUniqueId)
                     ? LayoutBasicRelationship(nodes, frameXEmu, frameYEmu, frameCxEmu, frameCyEmu, stylePlan)
@@ -265,6 +334,178 @@ public static class SmartArtLayoutEngine
                                 ? LayoutInterlockingRings(nodes, frameXEmu, frameYEmu, frameCxEmu, frameCyEmu, stylePlan)
                             : null,
             _                        => null
+        };
+    }
+
+    private static bool IsBalanceLayout(string uniqueId) =>
+        uniqueId.Replace('\\', '/').Trim().Split('/').Last().Equals("balance", StringComparison.OrdinalIgnoreCase);
+
+    private static IReadOnlyList<SlideShape>? LayoutSubSteps(
+        SmartArtData data, long x, long y, long w, long h, SmartArtStylePlan styles)
+    {
+        var stages = data.Nodes;
+        if (w <= 0 || h <= 0 || stages.Count is < 2 or > 5 || stages.Any(s =>
+            string.IsNullOrWhiteSpace(s.Text) || s.Children.Count is < 1 or > 4 ||
+            s.Children.Any(c => string.IsNullOrWhiteSpace(c.Text) || c.Children.Count != 0)))
+            return null;
+
+        long padX = Math.Max((long)(w * OuterPaddingFrac), 1);
+        long padY = Math.Max((long)(h * OuterPaddingFrac), 1);
+        long gap = Math.Max((long)(w * GapFrac), 1);
+        long gapY = Math.Max((long)(h * GapFrac), 1);
+        long colW = Math.Max((w - 2 * padX - (stages.Count - 1) * gap) / stages.Count, 1);
+        int rows = stages.Max(s => s.Children.Count);
+        long headH = Math.Max((h - 2 * padY) / 4, 1);
+        long childH = Math.Max((h - 2 * padY - headH - rows * gapY) / rows, 1);
+        var shapes = new List<SlideShape>();
+        uint id = 1100;
+        for (int i = 0; i + 1 < stages.Count; i++)
+        {
+            long right = x + padX + i * (colW + gap) + colW;
+            long mid = y + padY + headH / 2;
+            shapes.Add(MakeConnector(id++, right, mid, right + gap, mid, styles.Connector));
+        }
+        for (int i = 0; i < stages.Count; i++)
+        {
+            long left = x + padX + i * (colW + gap);
+            var stage = stages[i];
+            shapes.Add(MakeBox(id++, stage.Text, styles.GetNodeStyle(i, stage.Level, SmartArtFamily.Process),
+                left, y + padY, colW, headH, shapeKind: DrawingShapeKind.Chevron));
+            for (int j = 0; j < stage.Children.Count; j++)
+            {
+                var child = stage.Children[j];
+                long top = y + padY + headH + gapY + j * (childH + gapY);
+                shapes.Add(MakeBox(id++, child.Text, styles.GetNodeStyle(i, child.Level, SmartArtFamily.Process),
+                    left, top, colW, childH, shapeKind: DrawingShapeKind.Rectangle, bold: false));
+            }
+        }
+        return shapes;
+    }
+
+    private static IReadOnlyList<SlideShape>? LayoutNestedTarget(
+        List<SmartArtNode> nodes, long x, long y, long w, long h, SmartArtStylePlan styles)
+    {
+        if (nodes.Count is < 2 or > 4 || w <= 0 || h <= 0 || nodes.Any(n => string.IsNullOrWhiteSpace(n.Text)))
+            return null;
+
+        double diameter = Math.Min(w, h) * 0.88;
+        double cx = x + w / 2.0;
+        double cy = y + h / 2.0;
+        double step = diameter * 0.80 / nodes.Count;
+        var shapes = new List<SlideShape>(nodes.Count * 2);
+        var labels = new List<SlideShape>(nodes.Count);
+        for (int i = 0; i < nodes.Count; i++)
+        {
+            double d = diameter - i * step;
+            long size = Math.Max((long)d, 1);
+            var style = styles.GetNodeStyle(i, nodes[i].Level, SmartArtFamily.Relationship);
+            var disc = MakeBox((uint)(2000 + i), "", style, (long)(cx - d / 2), (long)(cy - d / 2),
+                size, size, shapeKind: DrawingShapeKind.Ellipse);
+            disc.TextBody = null;
+            shapes.Add(disc);
+
+            // Outer labels occupy the exposed band above the next disc.
+            bool center = i == nodes.Count - 1;
+            long labelW = Math.Max((long)(d * (center ? 0.72 : 0.48)), 1);
+            long labelH = Math.Max((long)(center ? d * 0.35 : step * 0.42), 1);
+            double labelY = center ? cy - labelH / 2.0 : cy - d / 2 + step / 4 - labelH / 2.0;
+            var label = MakeBox((uint)(2010 + i), nodes[i].Text,
+                style with { Fill = new ThemeAwareColor(style.Fill.Resolved, alpha: 0) },
+                (long)(cx - labelW / 2.0), (long)labelY, labelW, labelH,
+                shapeKind: DrawingShapeKind.Rectangle, bold: false);
+            label.Outline = ShapeOutline.None.Instance;
+            labels.Add(label);
+        }
+        shapes.AddRange(labels);
+        return shapes;
+    }
+
+    private static IReadOnlyList<SlideShape>? LayoutCircleRelationship(
+        SmartArtData data, long x, long y, long w, long h, SmartArtStylePlan styles)
+    {
+        if (w <= 0 || h <= 0 || data.Nodes.Count != 1)
+            return null;
+        var root = data.Nodes[0];
+        if (string.IsNullOrWhiteSpace(root.Text) || root.Children.Count is < 1 or > 5 ||
+            root.Children.Any(c => string.IsNullOrWhiteSpace(c.Text) || c.Children.Count != 0))
+            return null;
+
+        double diameter = Math.Min(w, h);
+        double cx = x + w / 2.0;
+        double cy = y + h / 2.0;
+        long hub = Math.Max((long)(diameter * 0.28), 1);
+        double satelliteFrac = root.Children.Count == 1 ? 0.23 : Math.Min(0.23, Math.Sin(Math.PI / root.Children.Count) * 0.42);
+        long satellite = Math.Max((long)(diameter * satelliteFrac), 1);
+        double radius = diameter * 0.34;
+        var shapes = new List<SlideShape>(root.Children.Count + 1)
+        {
+            MakeBox(1900, root.Text, styles.GetNodeStyle(0, root.Level, SmartArtFamily.Relationship),
+                (long)(cx - hub / 2.0), (long)(cy - hub / 2.0), hub, hub, shapeKind: DrawingShapeKind.Ellipse)
+        };
+        for (int i = 0; i < root.Children.Count; i++)
+        {
+            double angle = -Math.PI / 2 + i * 2 * Math.PI / root.Children.Count;
+            var child = root.Children[i];
+            shapes.Add(MakeBox((uint)(1901 + i), child.Text,
+                styles.GetNodeStyle(i + 1, child.Level, SmartArtFamily.Relationship),
+                (long)(cx + radius * Math.Cos(angle) - satellite / 2.0),
+                (long)(cy + radius * Math.Sin(angle) - satellite / 2.0), satellite, satellite,
+                shapeKind: DrawingShapeKind.Ellipse));
+        }
+        return shapes;
+    }
+
+    private static IReadOnlyList<SlideShape>? LayoutFunnelRelationship(
+        List<SmartArtNode> nodes, long x, long y, long w, long h, SmartArtStylePlan styles)
+    {
+        if (nodes.Count is < 2 or > 5 || w <= 0 || h <= 0)
+            return null;
+
+        long width = Math.Max((long)(w * 0.84), 1);
+        long height = Math.Max((long)(h * 0.78), 1);
+        long rimH = Math.Max((long)(h * 0.08), 1);
+        long top = y + (h - height - rimH) / 2 + rimH;
+        long center = x + w / 2;
+        var shapes = new List<SlideShape>(nodes.Count + 1);
+        for (int i = 0; i < nodes.Count; i++)
+        {
+            double fraction = (double)i / (nodes.Count - 1);
+            long sectionW = Math.Max((long)(width * (1 - 0.58 * fraction)), 1);
+            long sectionTop = top + height * i / nodes.Count;
+            long sectionBottom = top + height * (i + 1) / nodes.Count;
+            var section = MakeBox((uint)(1800 + i), nodes[i].Text,
+                styles.GetNodeStyle(i, nodes[i].Level, SmartArtFamily.Relationship),
+                center - sectionW / 2, sectionTop, sectionW, Math.Max(sectionBottom - sectionTop, 1),
+                shapeKind: DrawingShapeKind.Trapezoid);
+            section.FlipV = true;
+            shapes.Add(section);
+        }
+        var rim = MakeBox(1810, "", styles.GetNodeStyle(0, nodes[0].Level, SmartArtFamily.Relationship),
+            center - width / 2, top - rimH / 2, width, rimH, shapeKind: DrawingShapeKind.Ellipse);
+        rim.TextBody = null;
+        shapes.Add(rim);
+        return shapes;
+    }
+
+    private static IReadOnlyList<SlideShape>? LayoutBalance(
+        List<SmartArtNode> nodes, long x, long y, long w, long h, SmartArtStylePlan styles)
+    {
+        if (nodes.Count != 2)
+            return null;
+
+        var left = styles.GetNodeStyle(0, nodes[0].Level, SmartArtFamily.Relationship);
+        var right = styles.GetNodeStyle(1, nodes[1].Level, SmartArtFamily.Relationship);
+        // The support and beam sit behind the two editable pans.
+        return new List<SlideShape>
+        {
+            MakeBox(700, "", left, x + w * 40 / 100, y + h * 48 / 100,
+                Math.Max(w / 5, 1), Math.Max(h * 43 / 100, 1), shapeKind: DrawingShapeKind.Triangle),
+            MakeBox(701, "", right, x + w / 10, y + h * 45 / 100,
+                Math.Max(w * 80 / 100, 1), Math.Max(h / 25, 1), shapeKind: DrawingShapeKind.Rectangle),
+            MakeBox(702, nodes[0].Text, left, x + w / 20, y + h / 5,
+                Math.Max(w * 35 / 100, 1), Math.Max(h / 4, 1), shapeKind: DrawingShapeKind.Trapezoid),
+            MakeBox(703, nodes[1].Text, right, x + w * 60 / 100, y + h / 5,
+                Math.Max(w * 35 / 100, 1), Math.Max(h / 4, 1), shapeKind: DrawingShapeKind.Trapezoid)
         };
     }
 
@@ -1189,6 +1430,9 @@ public static class SmartArtLayoutEngine
         long padX = Math.Max((long)(fcx * 0.045), 1L);
         long padY = Math.Max((long)(fcy * 0.07), 1L);
         long gapY = Math.Max((long)(fcy * 0.018), 1L);
+        // Reserve at least half the usable height for stages in dense processes.
+        if (nodes.Count > 1)
+            gapY = Math.Min(gapY, Math.Max(0L, fcy - 2 * padY) / 2 / (nodes.Count - 1));
         long innerW = Math.Max(fcx - 2 * padX, 1L);
         long innerH = Math.Max(fcy - 2 * padY - (nodes.Count - 1) * gapY, 1L);
         long segmentH = Math.Max(innerH / nodes.Count, 1L);
@@ -1690,9 +1934,14 @@ public static class SmartArtLayoutEngine
         long padY = Math.Max((long)(fcy * OuterPaddingFrac), 1L);
         long gapX = Math.Max((long)(fcx * GapFrac), 1L);
         long gapY = Math.Max((long)(fcy * 0.018), 1L);
+        // Keep spacing from consuming the columns or rows when the list is dense.
+        if (groups.Count > 1)
+            gapX = Math.Min(gapX, Math.Max(0L, (fcx - 2 * padX) / 2 / (groups.Count - 1)));
+        long headerHeight = Math.Max((long)(fcy * 0.22), 1L);
+        if (maxChildren > 0)
+            gapY = Math.Min(gapY, Math.Max(0L, (fcy - 2 * padY - headerHeight) / 2 / maxChildren));
         long innerWidth = Math.Max(fcx - 2 * padX - (groups.Count - 1) * gapX, 1L);
         long groupWidth = Math.Max(innerWidth / groups.Count, 1L);
-        long headerHeight = Math.Max((long)(fcy * 0.22), 1L);
         long childStartY = fy + padY + headerHeight + gapY;
         long childHeightArea = Math.Max(fcy - 2 * padY - headerHeight - gapY, 1L);
         long childHeight = maxChildren == 0
@@ -1726,7 +1975,8 @@ public static class SmartArtLayoutEngine
             for (var childIndex = 0; childIndex < children.Count; childIndex++)
             {
                 var child = children[childIndex];
-                long indent = Math.Min(Math.Max(child.Level - group.Level - 1, 0), 3) * Math.Max((long)(groupWidth * 0.06), 1L);
+                long indent = Math.Min(groupWidth - 1,
+                    Math.Min(Math.Max(child.Level - group.Level - 1, 0), 3) * Math.Max((long)(groupWidth * 0.06), 1L));
                 long childX = groupX + indent;
                 long childWidth = Math.Max(groupWidth - indent, 1L);
                 var childStyle = stylePlan.GetNodeStyle(groupIndex + childIndex + 1, child.Level, SmartArtFamily.List);
@@ -2073,6 +2323,11 @@ public static class SmartArtLayoutEngine
         long gapX = columns > 1 ? (long)(fcx * GapFrac) : 0;
         long gapY = rows > 1 ? (long)(fcy * GapFrac) : 0;
 
+        // Keep at least half the inner height for cells when the fallback has many rows.
+        // Fixed percentage gaps otherwise push later nodes outside the graphic frame.
+        if (rows > 1)
+            gapY = Math.Min(gapY, Math.Max(0, fcy - 2 * outerPadY) / 2 / (rows - 1));
+
         long availW = fcx - 2 * outerPadX - (columns - 1) * gapX;
         long availH = fcy - 2 * outerPadY - (rows - 1) * gapY;
         long boxW = Math.Max(availW / columns, 1L);
@@ -2356,6 +2611,97 @@ public static class SmartArtLayoutEngine
         return shapes;
     }
 
+    private static IReadOnlyList<SlideShape>? LayoutThemePictureGrid(
+        SmartArtData data, long x, long y, long w, long h, SmartArtStylePlan styles)
+    {
+        if (w <= 0 || h <= 0 || data.Nodes.Count is < 1 or > 5 || data.Nodes.Any(n =>
+            n.IsAssistant || n.Children.Count != 0 || string.IsNullOrWhiteSpace(n.Text)))
+            return null;
+
+        long padX = Math.Max((long)(w * OuterPaddingFrac), 1);
+        long padY = Math.Max((long)(h * OuterPaddingFrac), 1);
+        long gapX = Math.Max((long)(w * GapFrac), 1);
+        long gapY = Math.Max((long)(h * GapFrac), 1);
+        long innerW = w - 2 * padX;
+        long innerH = h - 2 * padY;
+        int satellites = data.Nodes.Count - 1;
+        long featureH = satellites == 0 ? innerH : (innerH - gapY) * 55 / 100;
+        long featureW = Math.Min(innerW, featureH * 2);
+        long smallW = satellites == 0 ? innerW : (innerW - (satellites - 1) * gapX) / satellites;
+        long smallH = innerH - featureH - gapY;
+        if (featureW < 12 || featureH < 12 || (satellites > 0 && (smallW < 12 || smallH < 12)))
+            return null;
+
+        var shapes = new List<SlideShape>();
+        uint id = 2400;
+        for (int i = 0; i < data.Nodes.Count; i++)
+        {
+            var node = data.Nodes[i];
+            var style = styles.GetNodeStyle(i, node.Level, SmartArtFamily.List);
+            long cardX = i == 0 ? x + (w - featureW) / 2 : x + padX + (i - 1) * (smallW + gapX);
+            long cardY = i == 0 ? y + padY : y + padY + featureH + gapY;
+            long cardW = i == 0 ? featureW : smallW;
+            long cardH = i == 0 ? featureH : smallH;
+            long inset = Math.Max(Math.Min(cardW, cardH) / 24, 1);
+            long captionH = Math.Max(cardH / 5, 1);
+            long photoW = cardW - 2 * inset;
+            long photoH = cardH - 2 * inset - captionH;
+            shapes.Add(new SlideShape { Id = id++, Name = "SmartArt_ThemeGridCard", Kind = SlideShapeKind.AutoShape,
+                AutoShapeKind = DrawingShapeKind.Rectangle, OffsetXEmu = cardX, OffsetYEmu = cardY,
+                ExtentCxEmu = cardW, ExtentCyEmu = cardH, Fill = new ShapeFill.Solid(style.Fill),
+                Outline = new ShapeOutline.Visible(style.Outline, style.OutlineWidthPt) });
+            shapes.Add(node.Picture is { Bytes.Length: > 0 }
+                ? new SlideShape { Id = id++, Name = "SmartArt_ThemeGridPicture", Kind = SlideShapeKind.Picture,
+                    Picture = node.Picture, OffsetXEmu = cardX + inset, OffsetYEmu = cardY + inset,
+                    ExtentCxEmu = photoW, ExtentCyEmu = photoH }
+                : MakePicturePlaceholder(id++, cardX + inset, cardY + inset, photoW, photoH, style));
+            shapes.Add(MakeCaption(id++, node.Text, style, cardX + inset, cardY + inset + photoH, photoW, captionH));
+        }
+        return shapes;
+    }
+
+    private static IReadOnlyList<SlideShape>? LayoutAlternatingPictureCircles(
+        SmartArtData data, long x, long y, long w, long h, SmartArtStylePlan styles)
+    {
+        if (w <= 0 || h <= 0 || data.Nodes.Count is < 2 or > 6 || data.Nodes.Any(n =>
+            n.IsAssistant || n.Children.Count != 0 || string.IsNullOrWhiteSpace(n.Text)))
+            return null;
+
+        int count = data.Nodes.Count;
+        long padX = Math.Max((long)(w * OuterPaddingFrac), 1);
+        long padY = Math.Max((long)(h * OuterPaddingFrac), 1);
+        long gap = Math.Max((long)(h * GapFrac), 1);
+        long rowH = (h - 2 * padY - (count - 1) * gap) / count;
+        long diameter = Math.Min(rowH, (w - 2 * padX) / 3);
+        if (diameter < 4) return null;
+        long centerX = x + w / 2;
+        long sideGap = Math.Max((w - 2 * padX - 3 * diameter) / 4, 1);
+        var links = new List<SlideShape>();
+        var shapes = new List<SlideShape>();
+        uint id = 2300;
+        for (int i = 0; i < count; i++)
+        {
+            var node = data.Nodes[i];
+            var style = styles.GetNodeStyle(i, node.Level, SmartArtFamily.List);
+            long top = y + padY + i * (rowH + gap) + (rowH - diameter) / 2;
+            long labelX = centerX - diameter / 2;
+            long photoX = i % 2 == 0 ? labelX - sideGap - diameter : labelX + diameter + sideGap;
+            links.Add(MakeConnector(id++, i % 2 == 0 ? photoX + diameter : labelX + diameter,
+                top + diameter / 2, i % 2 == 0 ? labelX : photoX, top + diameter / 2, styles.Connector));
+            shapes.Add(node.Picture is { Bytes.Length: > 0 }
+                ? new SlideShape { Id = id++, Name = "SmartArt_AlternatingCirclePicture", Kind = SlideShapeKind.Picture,
+                    Picture = node.Picture, PictureFrameGeometry = "ellipse", OffsetXEmu = photoX, OffsetYEmu = top,
+                    ExtentCxEmu = diameter, ExtentCyEmu = diameter }
+                : MakePicturePlaceholder(id++, photoX, top, diameter, diameter, style));
+            if (shapes[^1].Kind == SlideShapeKind.AutoShape)
+                shapes[^1].AutoShapeKind = DrawingShapeKind.Ellipse;
+            shapes.Add(MakeBox(id++, node.Text, style, labelX, top, diameter, diameter,
+                shapeKind: DrawingShapeKind.Ellipse));
+        }
+        links.AddRange(shapes);
+        return links;
+    }
+
     private static IReadOnlyList<SlideShape>? LayoutPictureGrid(
         List<SmartArtNode> nodes,
         long fx, long fy, long fcx, long fcy,
@@ -2411,6 +2757,67 @@ public static class SmartArtLayoutEngine
                 captionH));
         }
 
+        return shapes;
+    }
+
+    private static IReadOnlyList<SlideShape>? LayoutPictureStrips(
+        List<SmartArtNode> nodes, long x, long y, long w, long h, SmartArtStylePlan styles)
+    {
+        if (nodes.Count is < 2 or > 6 || w <= 0 || h <= 0)
+            return null;
+
+        long padX = Math.Max((long)(w * OuterPaddingFrac), 1);
+        long padY = Math.Max((long)(h * OuterPaddingFrac), 1);
+        long gap = Math.Max((long)(h * GapFrac), 1);
+        long rowH = Math.Max((h - 2 * padY - (nodes.Count - 1) * gap) / nodes.Count, 1);
+        long rowW = Math.Max(w - 2 * padX, 1);
+        long imageW = Math.Max((long)(rowW * 0.30), 1);
+        long inset = Math.Max((long)(w * GapFrac), 1);
+        var shapes = new List<SlideShape>(nodes.Count * 2);
+        for (int i = 0; i < nodes.Count; i++)
+        {
+            var node = nodes[i];
+            var style = styles.GetNodeStyle(i, node.Level, SmartArtFamily.List);
+            long left = x + padX;
+            long top = y + padY + i * (rowH + gap);
+            shapes.Add(node.Picture is { Bytes.Length: > 0 }
+                ? new SlideShape { Id = (uint)(1500 + i * 2), Name = $"SmartArt_StripPicture_{i}",
+                    Kind = SlideShapeKind.Picture, Picture = node.Picture, OffsetXEmu = left, OffsetYEmu = top,
+                    ExtentCxEmu = imageW, ExtentCyEmu = rowH }
+                : MakePicturePlaceholder((uint)(1500 + i * 2), left, top, imageW, rowH, style));
+            shapes.Add(MakeCaption((uint)(1501 + i * 2), node.Text, style, left + imageW + inset,
+                top, Math.Max(rowW - imageW - inset, 1), rowH));
+        }
+        return shapes;
+    }
+
+    private static IReadOnlyList<SlideShape>? LayoutContinuousPictureList(
+        List<SmartArtNode> nodes, long x, long y, long w, long h, SmartArtStylePlan styles)
+    {
+        if (nodes.Count is < 2 or > 6 || w <= 0 || h <= 0)
+            return null;
+
+        long padX = Math.Max((long)(w * OuterPaddingFrac), 1);
+        long padY = Math.Max((long)(h * OuterPaddingFrac), 1);
+        long railW = Math.Max(w - 2 * padX, 1);
+        long imageH = Math.Max((long)((h - 2 * padY) * 0.62), 1);
+        long captionH = Math.Max(h - 2 * padY - imageH, 1);
+        var shapes = new List<SlideShape>(nodes.Count * 2);
+        for (int i = 0; i < nodes.Count; i++)
+        {
+            var node = nodes[i];
+            var style = styles.GetNodeStyle(i, node.Level, SmartArtFamily.List);
+            // Divide by boundaries so rounding cannot introduce gaps in the rail.
+            long left = x + padX + railW * i / nodes.Count;
+            long right = x + padX + railW * (i + 1) / nodes.Count;
+            long cellW = Math.Max(right - left, 1);
+            shapes.Add(node.Picture is { Bytes.Length: > 0 }
+                ? new SlideShape { Id = (uint)(1600 + 2 * i), Name = $"SmartArt_ContinuousPicture_{i}",
+                    Kind = SlideShapeKind.Picture, Picture = node.Picture, OffsetXEmu = left, OffsetYEmu = y + padY,
+                    ExtentCxEmu = cellW, ExtentCyEmu = imageH }
+                : MakePicturePlaceholder((uint)(1600 + 2 * i), left, y + padY, cellW, imageH, style));
+            shapes.Add(MakeCaption((uint)(1601 + 2 * i), node.Text, style, left, y + padY + imageH, cellW, captionH));
+        }
         return shapes;
     }
 
@@ -2962,6 +3369,9 @@ public static class SmartArtLayoutEngine
         return shapes;
     }
 
+    private static bool IsLinearVennLayout(string uniqueId) =>
+        uniqueId.Replace('\\', '/').Trim().Split('/').Last().Equals("linearVenn", StringComparison.OrdinalIgnoreCase);
+
     private static IReadOnlyList<SlideShape>? LayoutBasicVenn(
         List<SmartArtNode> nodes,
         long fx, long fy, long fcx, long fcy,
@@ -3378,6 +3788,195 @@ public static class SmartArtLayoutEngine
         return shapes;
     }
 
+    private static IReadOnlyList<SlideShape>? LayoutNonDirectionalCycle(
+        List<SmartArtNode> nodes, long x, long y, long w, long h, SmartArtStylePlan styles)
+    {
+        if (nodes.Count is < 3 or > 6 || w <= 0 || h <= 0)
+            return null;
+
+        // Use a circular ring even in a rectangular frame. Links have no direction;
+        // draw them first so the editable circular nodes cover their endpoints.
+        double diameter = Math.Min(w, h) * 0.9;
+        double radius = diameter * 0.34;
+        long nodeSize = Math.Max((long)(diameter * Math.Min(0.30,
+            Math.Sin(Math.PI / nodes.Count) * 0.55)), 1);
+        var centers = new (long X, long Y)[nodes.Count];
+        for (int i = 0; i < nodes.Count; i++)
+        {
+            double angle = -Math.PI / 2 + i * 2 * Math.PI / nodes.Count;
+            centers[i] = ((long)(x + w / 2.0 + radius * Math.Cos(angle)),
+                (long)(y + h / 2.0 + radius * Math.Sin(angle)));
+        }
+
+        var shapes = new List<SlideShape>(nodes.Count * 2);
+        uint id = 1000;
+        for (int i = 0; i < nodes.Count; i++)
+        {
+            var a = centers[i];
+            var b = centers[(i + 1) % nodes.Count];
+            shapes.Add(MakeConnector(id++, a.X, a.Y, b.X, b.Y, styles.Connector));
+        }
+        for (int i = 0; i < nodes.Count; i++)
+        {
+            var c = centers[i];
+            shapes.Add(MakeBox(id++, nodes[i].Text, styles.GetNodeStyle(i, nodes[i].Level, SmartArtFamily.Cycle),
+                c.X - nodeSize / 2, c.Y - nodeSize / 2, nodeSize, nodeSize,
+                shapeKind: DrawingShapeKind.Ellipse));
+        }
+        return shapes;
+    }
+
+    private static IReadOnlyList<SlideShape>? LayoutContinuousCycle(
+        List<SmartArtNode> nodes, long x, long y, long w, long h, SmartArtStylePlan styles)
+    {
+        if (nodes.Count is < 3 or > 5 || w <= 0 || h <= 0)
+            return null;
+
+        // A central editable circular arrow expresses continuous motion; labels
+        // remain separate editable shapes and never overlap the arrow.
+        double diameter = Math.Min(w, h);
+        double cx = x + w / 2.0;
+        double cy = y + h / 2.0;
+        long arrowSize = Math.Max((long)(diameter * 0.32), 1);
+        long labelW = Math.Max((long)(diameter * 0.24), 1);
+        long labelH = Math.Max((long)(diameter * 0.14), 1);
+        var shapes = new List<SlideShape>(nodes.Count + 1)
+        {
+            MakeBox(1200, "", styles.GetNodeStyle(0, nodes[0].Level, SmartArtFamily.Cycle),
+                (long)(cx - arrowSize / 2.0), (long)(cy - arrowSize / 2.0), arrowSize, arrowSize,
+                shapeKind: DrawingShapeKind.CircularArrow)
+        };
+        for (int i = 0; i < nodes.Count; i++)
+        {
+            double angle = -Math.PI / 2 + i * 2 * Math.PI / nodes.Count;
+            double nx = cx + diameter * 0.33 * Math.Cos(angle);
+            double ny = cy + diameter * 0.33 * Math.Sin(angle);
+            shapes.Add(MakeBox((uint)(1201 + i), nodes[i].Text,
+                styles.GetNodeStyle(i, nodes[i].Level, SmartArtFamily.Cycle),
+                (long)(nx - labelW / 2.0), (long)(ny - labelH / 2.0), labelW, labelH,
+                shapeKind: DrawingShapeKind.RoundedRectangle));
+        }
+        return shapes;
+    }
+
+    private static IReadOnlyList<SlideShape>? LayoutGearCycle(
+        List<SmartArtNode> nodes, long x, long y, long w, long h, SmartArtStylePlan styles)
+    {
+        if (nodes.Count is < 2 or > 4 || w <= 0 || h <= 0)
+            return null;
+
+        // Alternating centers mesh adjacent wheels. Teeth and hubs are ordinary
+        // editable shapes, so both hosts use the same geometry and colors.
+        double diameter = Math.Min(h * 0.62, w * 0.88 / (1 + (nodes.Count - 1) * 0.78));
+        long hub = Math.Max((long)(diameter * 0.76), 1);
+        long toothW = Math.Max((long)(diameter * 0.19), 1);
+        long toothH = Math.Max((long)(diameter * 0.18), 1);
+        double span = diameter * (1 + (nodes.Count - 1) * 0.78);
+        var shapes = new List<SlideShape>(nodes.Count * 9);
+        uint id = 1700;
+        for (int i = 0; i < nodes.Count; i++)
+        {
+            double cx = x + (w - span) / 2 + diameter / 2 + i * diameter * 0.78;
+            double cy = y + h / 2.0 + (i % 2 == 0 ? -1 : 1) * diameter * 0.10;
+            var style = styles.GetNodeStyle(i, nodes[i].Level, SmartArtFamily.Cycle);
+            for (int tooth = 0; tooth < 8; tooth++)
+            {
+                double angle = (tooth * 45 + (i % 2) * 22.5) * Math.PI / 180;
+                double tx = cx + diameter * 0.39 * Math.Cos(angle);
+                double ty = cy + diameter * 0.39 * Math.Sin(angle);
+                var part = MakeBox(id++, "", style, (long)(tx - toothW / 2.0), (long)(ty - toothH / 2.0),
+                    toothW, toothH, shapeKind: DrawingShapeKind.Rectangle);
+                part.TextBody = null;
+                part.RotationDeg = angle * 180 / Math.PI;
+                shapes.Add(part);
+            }
+            shapes.Add(MakeBox(id++, nodes[i].Text, style, (long)(cx - hub / 2.0), (long)(cy - hub / 2.0),
+                hub, hub, shapeKind: DrawingShapeKind.Ellipse, bold: false));
+        }
+        return shapes;
+    }
+
+    private static IReadOnlyList<SlideShape>? LayoutBlockCycle(
+        List<SmartArtNode> nodes, long x, long y, long w, long h, SmartArtStylePlan styles)
+    {
+        if (nodes.Count is < 3 or > 6 || w <= 0 || h <= 0)
+            return null;
+
+        double diameter = Math.Min(w, h);
+        double cx = x + w / 2.0;
+        double cy = y + h / 2.0;
+        double radius = diameter * 0.30;
+        long length = Math.Max((long)(diameter * Math.Sin(Math.PI / nodes.Count) * 0.56), 1);
+        long thickness = Math.Max((long)(diameter * 0.15), 1);
+        var shapes = new List<SlideShape>(nodes.Count * 2);
+        var labels = new List<SlideShape>(nodes.Count);
+        for (int i = 0; i < nodes.Count; i++)
+        {
+            double angle = -Math.PI / 2 + i * 2 * Math.PI / nodes.Count;
+            double px = cx + radius * Math.Cos(angle);
+            double py = cy + radius * Math.Sin(angle);
+            var style = styles.GetNodeStyle(i, nodes[i].Level, SmartArtFamily.Cycle);
+            var arrow = MakeBox((uint)(1300 + i), "", style, (long)(px - length / 2.0),
+                (long)(py - thickness / 2.0), length, thickness, shapeKind: DrawingShapeKind.RightArrow);
+            arrow.TextBody = null;
+            arrow.RotationDeg = angle * 180 / Math.PI + 90;
+            shapes.Add(arrow);
+            var label = MakeBox((uint)(1310 + i), nodes[i].Text, style with
+            {
+                Fill = new ThemeAwareColor(style.Fill.Resolved, alpha: 0)
+            }, (long)(px - length * 0.35), (long)(py - thickness / 2.0),
+                Math.Max((long)(length * 0.7), 1), thickness, shapeKind: DrawingShapeKind.Rectangle, bold: false);
+            label.Outline = ShapeOutline.None.Instance;
+            labels.Add(label);
+        }
+        shapes.AddRange(labels);
+        return shapes;
+    }
+
+    private static IReadOnlyList<SlideShape>? LayoutTextCycle(
+        List<SmartArtNode> nodes, long x, long y, long w, long h, SmartArtStylePlan styles)
+    {
+        if (nodes.Count is < 3 or > 6 || w <= 0 || h <= 0)
+            return null;
+
+        double diameter = Math.Min(w, h);
+        double cx = x + w / 2.0;
+        double cy = y + h / 2.0;
+        long labelW = Math.Max((long)(diameter * 0.22), 1);
+        long labelH = Math.Max((long)(diameter * 0.10), 1);
+        var centers = new (double X, double Y)[nodes.Count];
+        for (int i = 0; i < nodes.Count; i++)
+        {
+            double angle = -Math.PI / 2 + i * 2 * Math.PI / nodes.Count;
+            centers[i] = (cx + diameter * 0.34 * Math.Cos(angle), cy + diameter * 0.34 * Math.Sin(angle));
+        }
+
+        var shapes = new List<SlideShape>(nodes.Count * 2);
+        for (int i = 0; i < nodes.Count; i++)
+        {
+            var a = centers[i];
+            var b = centers[(i + 1) % nodes.Count];
+            // Trim links to the outside of the label rectangles.
+            double dx = b.X - a.X;
+            double dy = b.Y - a.Y;
+            double trim = Math.Min(0.45, Math.Min(labelW / (2 * Math.Max(Math.Abs(dx), 1)),
+                labelH / (2 * Math.Max(Math.Abs(dy), 1))));
+            shapes.Add(MakeConnector((uint)(1400 + i), (long)(a.X + dx * trim), (long)(a.Y + dy * trim),
+                (long)(b.X - dx * trim), (long)(b.Y - dy * trim), styles.Connector));
+        }
+        for (int i = 0; i < nodes.Count; i++)
+        {
+            var style = styles.GetNodeStyle(i, nodes[i].Level, SmartArtFamily.Cycle);
+            var label = MakeBox((uint)(1410 + i), nodes[i].Text,
+                style with { Fill = new ThemeAwareColor(style.Fill.Resolved, alpha: 0) },
+                (long)(centers[i].X - labelW / 2.0), (long)(centers[i].Y - labelH / 2.0), labelW, labelH,
+                shapeKind: DrawingShapeKind.Rectangle, bold: false);
+            label.Outline = ShapeOutline.None.Instance;
+            shapes.Add(label);
+        }
+        return shapes;
+    }
+
     private static IReadOnlyList<SlideShape> LayoutCycle(
         List<SmartArtNode> nodes,
         long fx, long fy, long fcx, long fcy,
@@ -3679,6 +4278,33 @@ public static class SmartArtLayoutEngine
     /// renderer-neutral ordinary shapes. Assistant nodes use rectangular boxes while
     /// regular organization nodes use rounded boxes.
     /// </summary>
+    private static IReadOnlyList<SlideShape>? LayoutNameAndTitleOrgChart(
+        SmartArtData data, long x, long y, long w, long h, SmartArtStylePlan styles)
+    {
+        if (w <= 0 || h <= 0 || !FlattenVisibleHierarchyNodes(data).Any())
+            return null;
+
+        var shapes = LayoutOrgChart(data, x, y, w, h, styles);
+        foreach (var shape in shapes)
+        {
+            if (shape.TextBody is not { } body)
+                continue;
+
+            // The first paragraph is the name; subsequent paragraphs are the title.
+            // Keep both in the same editable shape, including assistant boxes.
+            for (int i = 0; i < body.Paragraphs.Count; i++)
+            {
+                foreach (var run in body.Paragraphs[i].Runs)
+                {
+                    run.Bold = i == 0;
+                    if (i > 0)
+                        run.FontSizePt = Math.Max(8, (run.FontSizePt ?? NodeFontSizePt) * 0.8);
+                }
+            }
+        }
+        return shapes;
+    }
+
     private static IReadOnlyList<SlideShape> LayoutOrgChart(
         SmartArtData data,
         long fx, long fy, long fcx, long fcy,
@@ -3924,6 +4550,168 @@ public static class SmartArtLayoutEngine
         };
         clone.Children.AddRange(visibleChildren);
         return clone;
+    }
+
+    private static IReadOnlyList<SlideShape>? LayoutChevronList(
+        SmartArtData data, long x, long y, long w, long h, SmartArtStylePlan styles)
+    {
+        if (w <= 0 || h <= 0 || data.Nodes.Count is < 1 or > 4 || data.Nodes.Any(r =>
+            string.IsNullOrWhiteSpace(r.Text) || r.Children.Count is < 1 or > 4 ||
+            r.Children.Any(c => string.IsNullOrWhiteSpace(c.Text) || c.Children.Count != 0)) ||
+            data.Nodes.Sum(r => r.Children.Count) > 12)
+            return null;
+
+        long padX = Math.Max((long)(w * OuterPaddingFrac), 1);
+        long padY = Math.Max((long)(h * OuterPaddingFrac), 1);
+        long gapX = Math.Max((long)(w * GapFrac), 1);
+        long gapY = Math.Max((long)(h * GapFrac), 1);
+        long innerW = Math.Max(w - 2 * padX, 1);
+        long rowH = Math.Max((h - 2 * padY - (data.Nodes.Count - 1) * gapY) / data.Nodes.Count, 1);
+        long headW = Math.Max(innerW / 4, 1);
+        long childArea = Math.Max(innerW - headW - gapX, 1);
+        uint id = 2200;
+        var shapes = new List<SlideShape>();
+        for (int i = 0; i < data.Nodes.Count; i++)
+        {
+            var root = data.Nodes[i];
+            long top = y + padY + i * (rowH + gapY);
+            shapes.Add(MakeBox(id++, root.Text, styles.GetNodeStyle(i, root.Level, SmartArtFamily.List),
+                x + padX, top, headW, rowH, shapeKind: DrawingShapeKind.Chevron));
+            long childW = Math.Max((childArea - (root.Children.Count - 1) * gapX) / root.Children.Count, 1);
+            for (int j = 0; j < root.Children.Count; j++)
+            {
+                var child = root.Children[j];
+                shapes.Add(MakeBox(id++, child.Text, styles.GetNodeStyle(i, child.Level, SmartArtFamily.List),
+                    x + padX + headW + gapX + j * (childW + gapX), top, childW, rowH,
+                    shapeKind: DrawingShapeKind.Chevron, bold: false));
+            }
+        }
+        return shapes;
+    }
+
+    private static IReadOnlyList<SlideShape>? LayoutPictureOrgChart(
+        SmartArtData data, long x, long y, long w, long h, SmartArtStylePlan styles)
+    {
+        if (w <= 0 || h <= 0 || data.Nodes.Count != 1)
+            return null;
+        var root = data.Nodes[0];
+        if (string.IsNullOrWhiteSpace(root.Text) || root.IsAssistant || root.Children.Count is < 1 or > 4 ||
+            root.Children.Any(c => c.IsAssistant || string.IsNullOrWhiteSpace(c.Text) || c.Children.Count > 3 ||
+                c.Children.Any(g => g.IsAssistant || string.IsNullOrWhiteSpace(g.Text) || g.Children.Count != 0)) ||
+            root.Children.Sum(c => Math.Max(c.Children.Count, 1)) > 6)
+            return null;
+
+        int depth = GetTreeDepth(root);
+        int leaves = GetTreeWidth(root);
+        long padX = Math.Max((long)(w * OuterPaddingFrac), 1);
+        long padY = Math.Max((long)(h * OuterPaddingFrac), 1);
+        long gapX = Math.Max((long)(w * GapFrac), 1);
+        long gapY = Math.Max((long)(h * GapFrac), 1);
+        long cellW = (w - 2 * padX - (leaves - 1) * gapX) / leaves;
+        long cellH = (h - 2 * padY - (depth - 1) * gapY) / depth;
+        if (cellW < 12 || cellH < 12) return null;
+        var links = new List<SlideShape>();
+        var cards = new List<SlideShape>();
+        uint id = 2200;
+        int styleIndex = 0;
+
+        void Render(SmartArtNode node, int level, int firstLeaf, (long X, long Y)? parent)
+        {
+            int width = GetTreeWidth(node);
+            long left = x + padX + firstLeaf * (cellW + gapX);
+            long span = width * cellW + (width - 1) * gapX;
+            long center = left + span / 2;
+            long top = y + padY + level * (cellH + gapY);
+            if (parent is { } p)
+                links.Add(MakeConnector(id++, p.X, p.Y, center, top, styles.Connector));
+            // Keep each card compact even when its subtree spans several columns.
+            long cardW = Math.Min(span, Math.Max(cellW, cellH * 3));
+            long cardX = center - cardW / 2;
+            long inset = Math.Max(Math.Min(cardW, cellH) / 12, 1);
+            long pictureSize = Math.Min(cellH - 2 * inset, cardW / 3);
+            var style = styles.GetNodeStyle(styleIndex++, node.Level, SmartArtFamily.Hierarchy);
+            cards.Add(new SlideShape { Id = id++, Name = "SmartArt_PictureOrgCard", Kind = SlideShapeKind.AutoShape,
+                AutoShapeKind = DrawingShapeKind.Rectangle, OffsetXEmu = cardX, OffsetYEmu = top,
+                ExtentCxEmu = cardW, ExtentCyEmu = cellH, Fill = new ShapeFill.Solid(style.Fill),
+                Outline = new ShapeOutline.Visible(style.Outline, style.OutlineWidthPt) });
+            long pictureY = top + (cellH - pictureSize) / 2;
+            cards.Add(node.Picture is { Bytes.Length: > 0 }
+                ? new SlideShape { Id = id++, Name = "SmartArt_PictureOrgPhoto", Kind = SlideShapeKind.Picture,
+                    Picture = node.Picture, PictureFrameGeometry = "rect", OffsetXEmu = cardX + inset,
+                    OffsetYEmu = pictureY, ExtentCxEmu = pictureSize, ExtentCyEmu = pictureSize }
+                : MakePicturePlaceholder(id++, cardX + inset, pictureY, pictureSize, pictureSize, style));
+            long captionX = cardX + 2 * inset + pictureSize;
+            cards.Add(MakeCaption(id++, node.Text, style, captionX, top,
+                Math.Max(cardX + cardW - inset - captionX, 1), cellH));
+            int next = firstLeaf;
+            foreach (var child in node.Children)
+            {
+                Render(child, level + 1, next, (center, top + cellH));
+                next += GetTreeWidth(child);
+            }
+        }
+
+        Render(root, 0, 0, null);
+        links.AddRange(cards);
+        return links;
+    }
+
+    private static IReadOnlyList<SlideShape>? LayoutCirclePictureHierarchy(
+        SmartArtData data, long x, long y, long w, long h, SmartArtStylePlan styles)
+    {
+        if (w <= 0 || h <= 0 || data.Nodes.Count != 1)
+            return null;
+        var root = data.Nodes[0];
+        if (string.IsNullOrWhiteSpace(root.Text) || root.Children.Count is < 1 or > 4 ||
+            root.Children.Any(c => string.IsNullOrWhiteSpace(c.Text) || c.Children.Count > 3 ||
+                c.Children.Any(g => string.IsNullOrWhiteSpace(g.Text) || g.Children.Count != 0)) || GetTreeWidth(root) > 6)
+            return null;
+
+        int depth = GetTreeDepth(root);
+        int leaves = GetTreeWidth(root);
+        long padX = Math.Max((long)(w * OuterPaddingFrac), 1);
+        long padY = Math.Max((long)(h * OuterPaddingFrac), 1);
+        long gapX = Math.Max((long)(w * GapFrac), 1);
+        long gapY = Math.Max((long)(h * GapFrac), 1);
+        long cellW = Math.Max((w - 2 * padX - (leaves - 1) * gapX) / leaves, 1);
+        long cellH = Math.Max((h - 2 * padY - (depth - 1) * gapY) / depth, 1);
+        long pictureSize = Math.Max(Math.Min(cellW / 2, cellH * 3 / 5), 1);
+        var links = new List<SlideShape>();
+        var shapes = new List<SlideShape>();
+        uint id = 2100;
+        int styleIndex = 0;
+
+        void Render(SmartArtNode node, int level, int firstLeaf, (long X, long Y)? parent)
+        {
+            int width = GetTreeWidth(node);
+            long left = x + padX + firstLeaf * (cellW + gapX);
+            long span = width * cellW + (width - 1) * gapX;
+            long centerX = left + span / 2;
+            long top = y + padY + level * (cellH + gapY);
+            if (parent is { } p)
+                links.Add(MakeConnector(id++, p.X, p.Y, centerX, top, styles.Connector));
+            long pictureX = centerX - pictureSize / 2;
+            var style = styles.GetNodeStyle(styleIndex++, node.Level, SmartArtFamily.Hierarchy);
+            shapes.Add(node.Picture is { Bytes.Length: > 0 }
+                ? new SlideShape { Id = id++, Name = "SmartArt_CirclePicture", Kind = SlideShapeKind.Picture,
+                    Picture = node.Picture, PictureFrameGeometry = "ellipse", OffsetXEmu = pictureX, OffsetYEmu = top,
+                    ExtentCxEmu = pictureSize, ExtentCyEmu = pictureSize }
+                : MakePicturePlaceholder(id++, pictureX, top, pictureSize, pictureSize, style));
+            if (shapes[^1].Kind == SlideShapeKind.AutoShape)
+                shapes[^1].AutoShapeKind = DrawingShapeKind.Ellipse;
+            shapes.Add(MakeCaption(id++, node.Text, style, left, top + pictureSize, span,
+                Math.Max(cellH - pictureSize, 1)));
+            int next = firstLeaf;
+            foreach (var child in node.Children)
+            {
+                Render(child, level + 1, next, (centerX, top + cellH));
+                next += GetTreeWidth(child);
+            }
+        }
+
+        Render(root, 0, 0, null);
+        links.AddRange(shapes);
+        return links;
     }
 
     private static IReadOnlyList<SlideShape> LayoutHorizontalHierarchy(

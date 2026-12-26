@@ -41,6 +41,10 @@ public sealed partial class MainWindow
 {
     private const string EditDrawingTextCommandId = "EditDrawingText";
     private const string OpenDrawingHyperlinkCommandId = "OpenDrawingHyperlink";
+    private const string EditChartHyperlinkCommandId = "EditChartHyperlink";
+    private const string ClearChartHyperlinkCommandId = "ClearChartHyperlink";
+    private const string EditDrawingHyperlinkCommandId = "EditDrawingHyperlink";
+    private const string ClearDrawingHyperlinkCommandId = "ClearDrawingHyperlink";
     private const string SaveEmbeddedFileCommandId = "SaveEmbeddedFile";
     private const string RefreshLinkedPictureCommandId = "RefreshLinkedPicture";
     private const string FormatComboChartCommandId = "FormatComboChart";
@@ -50,6 +54,7 @@ public sealed partial class MainWindow
         SelectionPaneObjectKind.Shape => _session.ActiveSheet.DrawingShapes.FirstOrDefault(item => item.Id == id)?.Hyperlink,
         SelectionPaneObjectKind.TextBox => _session.ActiveSheet.TextBoxes.FirstOrDefault(item => item.Id == id)?.Hyperlink,
         SelectionPaneObjectKind.Picture => _session.ActiveSheet.Pictures.FirstOrDefault(item => item.Id == id)?.Hyperlink,
+        SelectionPaneObjectKind.Chart => _session.ActiveSheet.Charts.FirstOrDefault(item => item.Id == id)?.Hyperlink,
         _ => null
     };
 
@@ -190,6 +195,26 @@ public sealed partial class MainWindow
         var hasLinkedPicture = kind == SelectionPaneObjectKind.Picture && _selectedDrawingObjectId is { } linkedId &&
             _session.ActiveSheet.Pictures.Any(picture => picture.Id == linkedId && !string.IsNullOrWhiteSpace(picture.LinkedImageTarget));
         var ribbonMenu = BuildDrawingObjectRibbonMenu(kind, canEditText, canOpenLink, hasEmbeddedFile, hasLinkedPicture);
+        if (kind == SelectionPaneObjectKind.Chart)
+        {
+            var items = ribbonMenu.Items.ToList();
+            items.Insert(0, new RibbonMenuItem(UiText.Get("Hyperlink_InsertHyperlink"),
+                CommandId: new RibbonCommandId(EditChartHyperlinkCommandId)));
+            if (link is not null)
+                items.Insert(1, new RibbonMenuItem(UiText.Get("MainWindow_Header_ClearHyperlinks"),
+                    CommandId: new RibbonCommandId(ClearChartHyperlinkCommandId)));
+            ribbonMenu = new RibbonMenu(items);
+        }
+        else if (kind is SelectionPaneObjectKind.Shape or SelectionPaneObjectKind.TextBox or SelectionPaneObjectKind.Picture)
+        {
+            var items = ribbonMenu.Items.ToList();
+            items.Insert(0, new RibbonMenuItem(UiText.Get("Hyperlink_InsertHyperlink"),
+                CommandId: new RibbonCommandId(EditDrawingHyperlinkCommandId)));
+            if (link is not null)
+                items.Insert(1, new RibbonMenuItem(UiText.Get("MainWindow_Header_ClearHyperlinks"),
+                    CommandId: new RibbonCommandId(ClearDrawingHyperlinkCommandId)));
+            ribbonMenu = new RibbonMenu(items);
+        }
         BuildWorksheetContextMenu(ribbonMenu, DispatchDrawingObjectContextMenuCommand)
             .Open(anchor);
     }
@@ -250,6 +275,43 @@ public sealed partial class MainWindow
 
     private void DispatchDrawingObjectContextMenuCommand(RibbonCommandId commandId)
     {
+        if (commandId.Value == EditDrawingHyperlinkCommandId)
+        {
+            if (_selectedDrawingObjectId is { } id && _selectedDrawingObjectKind is { } kind)
+                RunGuarded(() => ShowDrawingHyperlinkDialogAsync(_session, kind, id));
+            return;
+        }
+        if (commandId.Value == ClearDrawingHyperlinkCommandId)
+        {
+            if (_selectedDrawingObjectId is { } id && _selectedDrawingObjectKind is { } kind)
+            {
+                var result = _session.ExecuteReviewCommand(new FreeX.Core.Commands.SetDrawingObjectHyperlinkCommand(
+                    _session.ActiveSheet.Id, kind, id, null));
+                if (!result.Success)
+                    ShowEditIssue(result.ErrorMessage ?? UiText.Get("MainLoc_ClearHyperlinksFailed"));
+                else
+                    RefreshShell(UiText.Get("MainWindow_Header_ClearHyperlinks"));
+            }
+            return;
+        }
+        if (commandId.Value == EditChartHyperlinkCommandId)
+        {
+            if (_selectedDrawingObjectKind == SelectionPaneObjectKind.Chart && _selectedDrawingObjectId is { } chartId)
+                RunGuarded(() => ShowChartHyperlinkDialogAsync(_session, chartId));
+            return;
+        }
+        if (commandId.Value == ClearChartHyperlinkCommandId)
+        {
+            if (_selectedDrawingObjectKind == SelectionPaneObjectKind.Chart && _selectedDrawingObjectId is { } chartId)
+            {
+                var result = _session.ExecuteReviewCommand(new FreeX.Core.Commands.SetChartHyperlinkCommand(_session.ActiveSheet.Id, chartId, null));
+                if (!result.Success)
+                    ShowEditIssue(result.ErrorMessage ?? UiText.Get("MainLoc_ClearHyperlinksFailed"));
+                else
+                    RefreshShell(UiText.Get("MainWindow_Header_ClearHyperlinks"));
+            }
+            return;
+        }
         if (commandId.Value == FormatComboChartCommandId)
         {
             if (_selectedDrawingObjectKind == SelectionPaneObjectKind.Chart)

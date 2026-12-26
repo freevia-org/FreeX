@@ -239,6 +239,11 @@ public static class PasteCommandFactory
         if (validationError is not null)
             return new RejectedWorkbookCommand("Paste", validationError);
 
+        // Validate the original selection before reducing an incompatible size to its anchor.
+        if (destinationRange.End.Sheet != targetSheetId || !WorksheetBounds.IsValidAddress(destinationRange.End))
+            return new RejectedWorkbookCommand("Paste", "Paste destination range is outside the worksheet bounds.");
+        destinationRange = PastePlacementPolicy.NormalizePasteSelection(sourceRange, destinationRange, options.Transpose);
+
         var pasteRows = options.Transpose ? sourceRange.ColCount : sourceRange.RowCount;
         var pasteCols = options.Transpose ? sourceRange.RowCount : sourceRange.ColCount;
         var targetRows = Math.Max(pasteRows, destinationRange.RowCount);
@@ -2082,7 +2087,10 @@ internal sealed class ExternalTextPasteSpecialCommand : IWorkbookCommand, IAffec
                 continue;
 
             existing.Value = result;
-            existing.FormulaText = null;
+            // Arithmetic paste keeps a destination formula live even when the clipboard is plain text.
+            existing.FormulaText = PasteSpecialCellsCommand.BuildCombinedFormula(
+                sheet.GetCell(address)?.FormulaText, sheet.GetCell(address)?.Value,
+                Cell.FromValue(sourceValue), _operation, useSourceFormula: false);
             sheet.SetCell(address, existing);
         }
 

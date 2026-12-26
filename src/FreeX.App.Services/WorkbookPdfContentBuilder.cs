@@ -266,7 +266,7 @@ public static partial class WorkbookPdfContentBuilder
         // appended after the cell pass.
         var textOps = new List<PdfDrawOp>();
         var mergedBorderOps = new List<PdfDrawOp>();
-        var pageGrid = new PdfPageCellGrid(contentPlan, sheet, colXs, colWidths, rowYs, rowHeights);
+        var pageGrid = new PdfPageCellGrid(contentPlan, workbook, sheet, colXs, colWidths, rowYs, rowHeights);
         var spillBoundaries = new HashSet<(int Row, int Boundary)>();
         foreach (var cell in contentPlan.Cells)
         {
@@ -814,6 +814,17 @@ public static partial class WorkbookPdfContentBuilder
                 displayText, null, fontSize, effectiveBold, effectiveItalic).Width;
             var textLeft = x + (sheet.IsRightToLeft ? 0 : iconGutterPt);
             var textCellWidth = Math.Max(0, columnWidth - iconGutterPt);
+            if (style.HorizontalAlignment == HorizontalAlignment.CenterAcrossSelection &&
+                CenterAcrossSelectionPlanner.FindSpan(workbook, sheet, cell.Row, cell.Column) is { } span &&
+                span.Start == cell.Column)
+            {
+                var last = columnIndex;
+                while (last + 1 < contentPlan.Columns.Count &&
+                    contentPlan.Columns[last + 1].Column == contentPlan.Columns[last].Column + 1 &&
+                    contentPlan.Columns[last + 1].Column <= span.End)
+                    last++;
+                textCellWidth = Math.Max(0, (last - columnIndex + 1) * columnWidth - iconGutterPt);
+            }
             var textX = effectiveAlign switch
             {
                 // Right: anchor the text's right edge inside the cell, matching the page-setup-aware
@@ -1674,8 +1685,7 @@ public static partial class WorkbookPdfContentBuilder
             }
 
             if (shape.WordArt is not null && WordArtWarpPlanner.Supports(shape.WordArtWarpPreset) &&
-                availableWidth > 0 && availableHeight > 0 && (WordArtWarpPlanner.IsEnvelope(shape.WordArtWarpPreset) ||
-                    (!shape.Text.Contains('\n') && !shape.Text.Contains('\r'))))
+                availableWidth > 0 && availableHeight > 0)
             {
                 var amplitude = WordArtWarpPlanner.Amplitude(availableWidth, availableHeight);
                 var envelope = WordArtWarpPlanner.IsEnvelope(shape.WordArtWarpPreset);
@@ -1707,7 +1717,7 @@ public static partial class WorkbookPdfContentBuilder
                     {
                         var circular = WordArtWarpPlanner.IsCircular(shape.WordArtWarpPreset)
                             ? new WordArtCircularPath(shape.WordArtWarpPreset!, availableWidth, availableHeight, measuredHeight,
-                                shape.WordArtWarpAdjustValues) : null;
+                                shape.WordArtWarpAdjustValues, warpLines.Length) : null;
                         var horizontalScale = (circular?.Length ?? availableWidth) / naturalWidth;
                         var button = WordArtWarpPlanner.IsButton(shape.WordArtWarpPreset)
                             ? new WordArtButtonPaths(shape.WordArtWarpPreset!, availableWidth, availableHeight, shape.WordArtWarpAdjustValues) : null;
@@ -1744,7 +1754,7 @@ public static partial class WorkbookPdfContentBuilder
                             else if (circular is not null)
                             {
                                 var point = circular.Baseline((cursor / horizontalScale + width / 2) / naturalWidth,
-                                    Math.Clamp(0.5 + size * 0.3 / measuredHeight, 0, 1));
+                                    Math.Clamp(0.5 + size * 0.3 / measuredHeight, 0, 1), lineIndex);
                                 glyphX = point.X - width * horizontalScale / 2;
                                 glyphBaseline = shape.Bounds.Top + topInset + point.Y;
                                 glyphSize = size * point.Height / measuredHeight;
@@ -2138,11 +2148,8 @@ public static partial class WorkbookPdfContentBuilder
             return false;
         request = ChartErrorBarRangeResolver.Apply(workbook, request, sheet.Id);
         request = ChartRangeDataLabelResolver.Apply(workbook, request, sheet.Id);
-        // Excel's series-by-category data table replaces the category axis labels with its header
-        // row (shared with the Avalonia chart visual).
-        chart = ChartDataTableLayoutPlanner.HideCategoryLabelsUnderTable(request.Chart);
-        if (!ReferenceEquals(chart, request.Chart))
-            request = request.WithChart(chart);
+        request = ChartDataTableLayoutPlanner.PrepareCategoryLabels(request);
+        chart = request.Chart;
         request = request.WithChartSize(chartBlock.Bounds.Width, chartBlock.Bounds.Height);
 
         var dataTableRows = chart.DataTable is null || request.Series.Count == 0
@@ -2340,7 +2347,7 @@ public static partial class WorkbookPdfContentBuilder
         AddChartLegendOps(workbook, chart, chartBlock.Bounds, chartLayout, palette, textMeasurer, ops, pageHeightPoints, scaleX, scaleY);
 
         AddChartFreeLabelOps(chart, workbook.Theme, chartBlock.Bounds, chartLayout.FreeLabels, textMeasurer, ops, pageHeightPoints, scaleX, scaleY);
-        AddChartDataLabelOps(workbook, chart, chartBlock.Bounds, chartLayout, ops, pageHeightPoints, scaleX, scaleY);
+        AddChartDataLabelOps(workbook, chart, chartBlock.Bounds, chartLayout, textMeasurer, ops, pageHeightPoints, scaleX, scaleY);
         if (dataTableRows is not null)
         {
             // The final chart layout may move/shrink the plot to fit axis labels and titles.
@@ -2771,9 +2778,10 @@ public static partial class WorkbookPdfContentBuilder
             var titleGap = Math.Max(5 + categoryGapExtra + labelOutwardExtent + 2, groupExtent + 2);
             var color = ToPdfColor(ChartAxisTitleStyle.Color(chart, workbook.Theme, horizontal, isSecondary) ?? new CellColor(0x40, 0x40, 0x40));
             var titleRotation = ChartAxisTitleStyle.Rotation(chart, horizontal, isSecondary);
-            if (titleRotation is not null || isSecondary && chart.SecondaryAxisTitleLayout is not null)
+            var titleLines = ChartDataLabelTextPlanner.SplitLines(axis.Title);
+            if (titleRotation is not null || isSecondary && chart.SecondaryAxisTitleLayout is not null || titleLines.Length > 1)
             {
-                var authoredRotation = titleRotation ?? (axis.Side == AxisSide.Right ? 90 : -90);
+                var authoredRotation = titleRotation ?? (horizontal ? 0 : axis.Side == AxisSide.Right ? 90 : -90);
                 var gap = titleGap;
                 var manual = isSecondary ? chart.SecondaryAxisTitleLayout : null;
                 var fitted = ChartAxisTitleStyle.FitFontSize(axis.Side, layout.PlotArea, axis.LinePosition,
@@ -2788,15 +2796,24 @@ public static partial class WorkbookPdfContentBuilder
                 var bounds = ChartAxisTitleStyle.Place(axis.Side, layout.PlotArea, axis.LinePosition,
                     width, height, authoredRotation, gap, manual,
                     chartBounds.Width, chartBounds.Height);
-                var text = new PdfText(
-                    ToPdfX(chartBounds.Left + bounds.Left, scaleX),
-                    pageHeightPoints - ((chartBounds.Top + bounds.Bottom) * scaleY),
-                    fontSize * scaleY, PdfFontFace.Bold, color,
-                    PdfWinAnsiTextCapability.Truncate(axis.Title, 128), PrintChartTextOverlayPlanner.FontFamily);
+                var titleOps = new List<PdfDrawOp>();
+                var lineHeight = bounds.Height / titleLines.Length;
+                for (var index = 0; index < titleLines.Length; index++)
+                {
+                    if (titleLines[index].Length == 0)
+                        continue;
+                    var lineWidth = titleLines.Length == 1 ? bounds.Width : textMeasurer.Measure(
+                        titleLines[index], PrintChartTextOverlayPlanner.FontFamily, fontSize, true, false).Width;
+                    titleOps.Add(new PdfText(
+                        ToPdfX(chartBounds.Left + bounds.Left + Math.Max(0, (bounds.Width - lineWidth) / 2), scaleX),
+                        pageHeightPoints - ((chartBounds.Top + bounds.Top + lineHeight * (index + 1)) * scaleY),
+                        fontSize * scaleY, PdfFontFace.Bold, color,
+                        PdfWinAnsiTextCapability.Truncate(titleLines[index], 128), PrintChartTextOverlayPlanner.FontFamily));
+                }
                 ops.Add(new PdfRotationGroup(
                     ToPdfX(chartBounds.Left + bounds.Center.X, scaleX),
                     pageHeightPoints - ((chartBounds.Top + bounds.Center.Y) * scaleY),
-                    authoredRotation, [text]));
+                    authoredRotation, titleOps));
                 return;
             }
             double left;
@@ -2878,6 +2895,7 @@ public static partial class WorkbookPdfContentBuilder
         ChartModel chart,
         LayoutRect chartBounds,
         ChartLayout layout,
+        ITextMeasurer textMeasurer,
         List<PdfDrawOp> ops,
         double pageHeightPoints,
         double scaleX,
@@ -3015,14 +3033,26 @@ public static partial class WorkbookPdfContentBuilder
                         keySize * scaleX, keySize * scaleY, ToPdfColor(keyColor)), key.FillOpacity);
             }
             if (!string.IsNullOrEmpty(label.Text))
-                labelOps.Add(new PdfText(
-                    pdfX + keyGutter * scaleX,
-                    pageHeightPoints - ((chartBounds.Top + bounds.Top + bounds.Height) * scaleY),
-                    fontSize * scaleY,
-                    PdfFontFace.Regular,
-                    textColor,
-                    PdfWinAnsiTextCapability.Truncate(label.Text, 128),
-                    PrintChartTextOverlayPlanner.FontFamily));
+            {
+                var lines = ChartDataLabelTextPlanner.SplitLines(label.Text);
+                var lineHeight = bounds.Height / lines.Length;
+                for (var index = 0; index < lines.Length; index++)
+                {
+                    if (lines[index].Length == 0)
+                        continue;
+                    var lineWidth = lines.Length == 1 ? 0 : textMeasurer.Measure(
+                        lines[index], PrintChartTextOverlayPlanner.FontFamily, fontSize, false, false).Width;
+                    var lineOffset = lines.Length == 1 ? 0 : Math.Max(0, (bounds.Width - keyGutter - lineWidth) / 2);
+                    labelOps.Add(new PdfText(
+                        pdfX + (keyGutter + lineOffset) * scaleX,
+                        pageHeightPoints - ((chartBounds.Top + bounds.Top + lineHeight * (index + 1)) * scaleY),
+                        fontSize * scaleY,
+                        PdfFontFace.Regular,
+                        textColor,
+                        PdfWinAnsiTextCapability.Truncate(lines[index], 128),
+                        PrintChartTextOverlayPlanner.FontFamily));
+                }
+            }
 
             var labelAngle = !isFunnel && double.IsFinite(chart.DataLabelAngle)
                 ? chart.DataLabelAngle
@@ -4577,10 +4607,11 @@ public static partial class WorkbookPdfContentBuilder
             }
             else
             {
-                // High-low-close: a left open tick and a right close tick on the vertical line.
-                AddSeriesLine(
-                    ops, chartBounds, new LayoutPoint(element.X - tickLength, element.OpenY), new LayoutPoint(element.X, element.OpenY),
-                    strokeColor, 1.0, pageHeightPoints, scaleX, scaleY);
+                // Only OHLC points have an open tick; HLC points have a close tick alone.
+                if (element.HasOpen)
+                    AddSeriesLine(
+                        ops, chartBounds, new LayoutPoint(element.X - tickLength, element.OpenY), new LayoutPoint(element.X, element.OpenY),
+                        strokeColor, 1.0, pageHeightPoints, scaleX, scaleY);
                 AddSeriesLine(
                     ops, chartBounds, new LayoutPoint(element.X, element.CloseY), new LayoutPoint(element.X + tickLength, element.CloseY),
                     strokeColor, 1.0, pageHeightPoints, scaleX, scaleY);
@@ -5113,7 +5144,7 @@ public static partial class WorkbookPdfContentBuilder
             var contentWidth = Math.Max(0, pdfWidth - gutter);
             var alignment = style.HorizontalAlignment switch
             {
-                HorizontalAlignment.Center => PageTextAlignment.Center,
+                HorizontalAlignment.Center or HorizontalAlignment.CenterAcrossSelection => PageTextAlignment.Center,
                 HorizontalAlignment.Right => PageTextAlignment.Right,
                 HorizontalAlignment.General when cell.IsNumericOrDate => PageTextAlignment.Right,
                 _ => PageTextAlignment.Left,

@@ -2156,7 +2156,6 @@ public static class ChartLayoutEngine
             var highs = series.HighValues;
             var lows = series.LowValues;
             var opens = series.OpenValues;
-            var hasOpen = opens is not null;
             if (highs is null || lows is null)
             {
                 seriesLayouts.Add(new SeriesLayout
@@ -2177,7 +2176,8 @@ public static class ChartLayoutEngine
                     || highs[i] is not { } high || lows[i] is not { } low || series.Values[i] is not { } close)
                     continue;
 
-                var open = hasOpen && i < opens!.Count && opens[i] is { } o ? o : close;
+                var openValue = opens is not null && i < opens.Count ? opens[i] : null;
+                var open = openValue ?? close;
                 var xValue = hasDateAxis ? datePositions[i] : i;
                 var x = categoryScale.Transform(xValue);
                 var priceScale = secondaryValueScale ?? valueScale;
@@ -2185,7 +2185,7 @@ public static class ChartLayoutEngine
                     i, x,
                     priceScale.Transform(high), priceScale.Transform(low),
                     priceScale.Transform(open), priceScale.Transform(close),
-                    open, high, low, close, hasOpen));
+                    open, high, low, close, openValue.HasValue));
             }
 
             seriesLayouts.Add(new SeriesLayout
@@ -2820,13 +2820,25 @@ public static class ChartLayoutEngine
             ticks.Add(new AxisTick(i, scale.Transform(x), label, ChartCategoryAxisSkip.IsShown(i, tickInterval)));
         }
 
+        var groups = ChartCategoryHierarchy.LayoutGroups(request, hierarchy, ticks, side, labelAngle, scale);
+        if (request.SuppressCategoryTickLabels && side is AxisSide.Bottom or AxisSide.Top)
+        {
+            // The table supplies the leaf labels. Move the remaining groups inward by the
+            // leaf-label extent used when their offsets were calculated.
+            var gap = ChartAxisLabelPlacement.CategoryGap(ChartAxisLabelStyle.FontSize(request.Chart, true),
+                request.Chart.XAxisLabelOffset) + 3;
+            var leafExtent = groups.Count == 0 ? 0 : Math.Max(0, groups.Min(group => group.OutwardOffset) - gap);
+            groups = groups.Select(group => group with { OutwardOffset = group.OutwardOffset - leafExtent }).ToArray();
+            ticks = ticks.Select(tick => tick with { Label = string.Empty }).ToList();
+        }
+
         return new AxisLayout
         {
             Side = side,
             Title = side is AxisSide.Bottom or AxisSide.Top ? request.Chart.XAxisTitle : request.Chart.YAxisTitle,
             LinePosition = linePosition,
             Ticks = ticks,
-            GroupLabels = ChartCategoryHierarchy.LayoutGroups(request, hierarchy, ticks, side, labelAngle, scale),
+            GroupLabels = groups,
             Scale = scale,
             LabelAngle = labelAngle,
         };

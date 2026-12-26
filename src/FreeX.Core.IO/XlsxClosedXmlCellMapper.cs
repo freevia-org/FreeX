@@ -201,7 +201,10 @@ internal static class XlsxClosedXmlCellMapper
     {
         if (xlValue.IsBlank) return BlankValue.Instance;
         if (xlValue.IsNumber) return new NumberValue(xlValue.GetNumber());
-        if (xlValue.IsText) return new TextValue(DecodeUnresolvedXmlHexEscapes(xlValue.GetText()));
+        // ClosedXML has already decoded shared/inline strings. A literal such as
+        // "_xD83C__xDF89_" is user text here, even though it resembles an escaped emoji.
+        // Formula cached strings require separate decoding in MapFormulaValue.
+        if (xlValue.IsText) return new TextValue(xlValue.GetText());
         if (xlValue.IsBoolean) return new BoolValue(xlValue.GetBoolean());
         if (xlValue.IsDateTime)
         {
@@ -431,12 +434,8 @@ internal static class XlsxClosedXmlCellMapper
                 XLAlignmentHorizontalValues.Justify => HorizontalAlignment.Justify,
                 XLAlignmentHorizontalValues.Distributed => HorizontalAlignment.Distributed,
                 XLAlignmentHorizontalValues.Fill => HorizontalAlignment.Fill,
-                // FreeX.Core.Model.HorizontalAlignment has no dedicated "Center Across Selection"
-                // member, so mapping centerContinuous straight to General would silently flip the
-                // text from centered to flush-left. Map it to plain Center instead: it keeps the
-                // text visually centered in its own cell (the closest available approximation to
-                // Excel's cross-cell centering) rather than discarding the alignment entirely.
-                XLAlignmentHorizontalValues.CenterContinuous => HorizontalAlignment.Center,
+                // Preserve centerContinuous separately from ordinary single-cell centering.
+                XLAlignmentHorizontalValues.CenterContinuous => HorizontalAlignment.CenterAcrossSelection,
                 _ => HorizontalAlignment.General,
             },
             VerticalAlignment = xlStyle.Alignment.Vertical switch
@@ -512,7 +511,7 @@ internal static class XlsxClosedXmlCellMapper
         font.FontColor = XLColor.FromArgb(255, style.FontColor.R, style.FontColor.G, style.FontColor.B);
     }
 
-    private static XLFontUnderlineValues MapUnderline(CellStyle style) =>
+    internal static XLFontUnderlineValues MapUnderline(CellStyle style) =>
         style.DoubleUnderline
             ? style.AccountingUnderline ? XLFontUnderlineValues.DoubleAccounting : XLFontUnderlineValues.Double
             : style.Underline || style.AccountingUnderline
@@ -624,6 +623,7 @@ internal static class XlsxClosedXmlCellMapper
             {
                 HorizontalAlignment.Left => XLAlignmentHorizontalValues.Left,
                 HorizontalAlignment.Center => XLAlignmentHorizontalValues.Center,
+                HorizontalAlignment.CenterAcrossSelection => XLAlignmentHorizontalValues.CenterContinuous,
                 HorizontalAlignment.Right => XLAlignmentHorizontalValues.Right,
                 HorizontalAlignment.Justify => XLAlignmentHorizontalValues.Justify,
                 HorizontalAlignment.Distributed => XLAlignmentHorizontalValues.Distributed,

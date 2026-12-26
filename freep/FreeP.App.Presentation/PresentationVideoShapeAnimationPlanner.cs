@@ -213,10 +213,11 @@ public static class PresentationVideoShapeAnimationPlanner
                     continue;
                 }
                 long start = stepStart + playback.DelayMs;
-                long end = playback.RepeatIndefinitely ? long.MaxValue :
+                bool repeatsIndefinitely = playback.DurationMs > 0 && playback.RepeatIndefinitely;
+                long end = repeatsIndefinitely ? long.MaxValue :
                     start + SlideShowRepeatTiming.DurationMs(playback.DurationMs, playback.RepeatCount);
                 tracks.Add(new(playback, start, end));
-                indefinite |= playback.RepeatIndefinitely;
+                indefinite |= repeatsIndefinitely;
                 stepEnd = Math.Max(stepEnd, end);
             }
             if (indefinite && i + 1 < steps.Count)

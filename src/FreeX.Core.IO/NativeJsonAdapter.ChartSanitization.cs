@@ -78,6 +78,21 @@ public sealed partial class NativeJsonAdapter
             chart.YAxisLabelFontSizeOverride = Math.Clamp(ySize, 6, 72);
         chart.YAxisLabelAngle = Math.Clamp(chart.YAxisLabelAngle, -90, 90);
         chart.YAxisLineThickness = Math.Clamp(chart.YAxisLineThickness, 0.5, 10);
+        chart.SecondaryAxisNumberFormat = NativeJsonValueSanitizer.ValidEnumOrDefault(
+            chart.SecondaryAxisNumberFormat, ChartDataLabelNumberFormat.General);
+        chart.SecondaryAxisNumberFormatCode = string.IsNullOrWhiteSpace(chart.SecondaryAxisNumberFormatCode)
+            ? null : chart.SecondaryAxisNumberFormatCode;
+        chart.SecondaryAxisMajorTickStyle = NativeJsonValueSanitizer.ValidNullableEnumOrNull(chart.SecondaryAxisMajorTickStyle);
+        chart.SecondaryAxisMinorTickStyle = NativeJsonValueSanitizer.ValidNullableEnumOrNull(chart.SecondaryAxisMinorTickStyle);
+        chart.SecondaryAxisCrosses = NativeJsonValueSanitizer.ValidNullableEnumOrNull(chart.SecondaryAxisCrosses);
+        chart.SecondaryAxisCrossBetween = NativeJsonValueSanitizer.ValidNullableEnumOrNull(chart.SecondaryAxisCrossBetween);
+        chart.SecondaryAxisDisplayUnit = NativeJsonValueSanitizer.ValidNullableEnumOrNull(chart.SecondaryAxisDisplayUnit);
+        chart.SecondaryAxisTitleFontSize = ClampNullableDouble(chart.SecondaryAxisTitleFontSize, 6, 72);
+        chart.SecondaryAxisLabelFontSize = ClampNullableDouble(chart.SecondaryAxisLabelFontSize, 6, 72);
+        chart.SecondaryAxisLabelAngle = ClampNullableDouble(chart.SecondaryAxisLabelAngle, -90, 90);
+        chart.SecondaryAxisCustomDisplayUnit = PositiveFiniteOrNull(chart.SecondaryAxisCustomDisplayUnit);
+        chart.SecondaryAxisMajorUnit = PositiveFiniteOrNull(chart.SecondaryAxisMajorUnit);
+        chart.SecondaryAxisMinorUnit = PositiveFiniteOrNull(chart.SecondaryAxisMinorUnit);
         if (!ChartTypeSupport.SupportsAxes(chart.Type))
         {
             ClearXAxisBounds(chart);
@@ -212,6 +227,29 @@ public sealed partial class NativeJsonAdapter
             chart.ExplodedSliceIndex = -1;
         chart.WaterfallTotalPointIndices = SanitizeWaterfallTotalPointIndices(chart.Type, chart.WaterfallTotalPointIndices);
 
+        if (string.IsNullOrWhiteSpace(chart.Hyperlink?.Target))
+            chart.Hyperlink = null;
+        chart.QuartileMethod = chart.QuartileMethod is "inclusive" or "exclusive" ? chart.QuartileMethod : null;
+        chart.SeriesColumnMappings = chart.SeriesColumnMappings
+            .Where(mapping => mapping.SeriesXmlIndex >= 0 && mapping.ValueColumn is > 0 and <= CellAddress.MaxCol)
+            .DistinctBy(mapping => mapping.SeriesXmlIndex)
+            .ToList();
+        chart.SeriesPlotOrder = chart.SeriesPlotOrder.Where(index => index >= 0).Distinct().ToList();
+        if (chart.EmbeddedSeriesData is { } embedded)
+            chart.EmbeddedSeriesData = embedded
+                .Where(series => series.SeriesIndex >= 0)
+                .DistinctBy(series => series.SeriesIndex)
+                .Select(series => series with
+                {
+                    Categories = (series.Categories ?? []).Select(category => category ?? "").ToArray(),
+                    Values = (series.Values ?? []).ToArray(),
+                    SizeValues = series.SizeValues?.ToArray(),
+                    StockVolumeValues = series.StockVolumeValues?.ToArray()
+                }).ToList();
+        if (chart.VerbatimSeriesFormulas is { } formulas)
+            chart.VerbatimSeriesFormulas = formulas.Where(formula => formula.SeriesIndex >= 0)
+                .DistinctBy(formula => formula.SeriesIndex).ToList();
+
         var seriesCount = ChartTypeSupport.GetDataSeriesCount(chart);
         ChartSeriesIndexSanitizer.SanitizeSecondaryAxisAndComboLineIndexes(chart, seriesCount);
         chart.SeriesTrendlines = chart.SeriesTrendlines
@@ -305,6 +343,9 @@ public sealed partial class NativeJsonAdapter
 
     private static double? ClampPositiveAxisUnit(double? value) =>
         value is null ? null : Math.Max(double.Epsilon, value.Value);
+
+    private static double? PositiveFiniteOrNull(double? value) =>
+        value is { } number && double.IsFinite(number) && number > 0 ? number : null;
 
     private static int? ClampNullableInt(int? value, int min, int max) =>
         value is { } intValue ? Math.Clamp(intValue, min, max) : null;

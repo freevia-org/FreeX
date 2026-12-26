@@ -5,6 +5,23 @@ namespace FreeP.App.Compositor.Tests;
 public sealed class SlideShowDisplayCoordinatorTests
 {
     [Fact]
+    public void QueuedTimerTicksCannotConsumeANewerArm()
+    {
+        var arms = new SlideShowAutoAdvanceArm();
+        var first = arms.Arm(1);
+        arms.Stop();
+        arms.TryConsume(first).Should().BeFalse();
+
+        // Unblanking can rearm the same display version.
+        var resumed = arms.Arm(1);
+        arms.TryConsume(first).Should().BeFalse();
+        var next = arms.Arm(2);
+        arms.TryConsume(resumed).Should().BeFalse();
+        arms.TryConsume(next).Should().BeTrue();
+        arms.TryConsume(next).Should().BeFalse();
+    }
+
+    [Fact]
     public void CoordinatorSource_RemainsFrameworkNeutralAndExcludesMediaPlaybackSession()
     {
         var root = TestWorkspaceFileLocator.FindDirectoryContainingFileFromBaseDirectory("FreeP.slnx");
@@ -49,8 +66,55 @@ public sealed class SlideShowDisplayCoordinatorTests
             "prepare-overlay",
             "enter-media",
             "play-transition:Fade",
-            "start-auto:00:00:02.5000000:1",
             "refresh-presenter");
+
+        renderer.Events.Clear();
+        coordinator.HandleTransitionCompleted(plan.DisplayVersion, renderer);
+        renderer.Events.Should().Equal("start-auto:00:00:02.5000000:1");
+        coordinator.HandleTransitionCompleted(plan.DisplayVersion, renderer);
+        renderer.Events.Should().Equal("start-auto:00:00:02.5000000:1");
+    }
+
+    [Fact]
+    public void TransitionCompletion_ArmsOnlyCurrentVisibleSlide()
+    {
+        var coordinator = new SlideShowDisplayCoordinator();
+        var renderer = new RecordingRenderer();
+        var first = coordinator.Display(MakeDisplay(
+            transition: new SlideTransition { Kind = TransitionKind.Fade }, autoAdvanceAfterMs: 0), renderer);
+        renderer.Events.Should().NotContain(e => e.StartsWith("start-auto", StringComparison.Ordinal));
+        coordinator.PlanAutoAdvanceElapsed(first.DisplayVersion).Operations.Should().BeEmpty();
+
+        var second = coordinator.Display(MakeDisplay(
+            transition: new SlideTransition { Kind = TransitionKind.Fade }, autoAdvanceAfterMs: 0), renderer);
+        coordinator.PlanTransitionCompleted(first.DisplayVersion).Operations.Should().BeEmpty();
+        coordinator.PlanScreenModeChanged(isBlank: true);
+        coordinator.PlanTransitionCompleted(second.DisplayVersion).Operations.Should().BeEmpty();
+        var resumed = coordinator.PlanScreenModeChanged(isBlank: false);
+        resumed.Operations.Single().Should().Be(new SlideShowDisplayRendererOperation(
+            SlideShowDisplayRendererOperationKind.StartAutoAdvanceTimer, TimeSpan.FromMilliseconds(1), second.DisplayVersion));
+    }
+
+    [Fact]
+    public void UnblankBeforeTransitionCompletion_DoesNotStartTimerEarly()
+    {
+        var coordinator = new SlideShowDisplayCoordinator();
+        var display = coordinator.PlanDisplay(MakeDisplay(
+            transition: new SlideTransition { Kind = TransitionKind.Fade }, autoAdvanceAfterMs: 100));
+        coordinator.PlanScreenModeChanged(isBlank: true);
+        coordinator.PlanScreenModeChanged(isBlank: false).Operations.Should().BeEmpty();
+        coordinator.PlanTransitionCompleted(display.DisplayVersion).Operations.Single().Interval
+            .Should().Be(TimeSpan.FromMilliseconds(100));
+    }
+
+    [Fact]
+    public void Display_ImmediateAdvanceYieldsToTheHost()
+    {
+        var coordinator = new SlideShowDisplayCoordinator();
+        var plan = coordinator.PlanDisplay(MakeDisplay(autoAdvanceAfterMs: 0));
+
+        plan.Operations.Single(op => op.Kind == SlideShowDisplayRendererOperationKind.StartAutoAdvanceTimer)
+            .Interval.Should().Be(TimeSpan.FromMilliseconds(1));
     }
 
     [Fact]

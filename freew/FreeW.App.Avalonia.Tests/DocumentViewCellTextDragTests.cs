@@ -110,14 +110,14 @@ public sealed class DocumentViewCellTextDragTests
     }
 
     [Fact]
-    public async Task Tracked_move_of_existing_revision_is_refused_without_mutation()
+    public async Task Tracked_move_of_deleted_revision_is_refused_without_mutation()
     {
         var ran = await HeadlessUiThread.Run(() =>
         {
             var table = Table.Create(1, 2);
             var paragraph = table.Rows[0].Cells[0].Paragraphs[0];
             paragraph.Runs.Clear();
-            paragraph.Runs.Add(new Run("ABC") { Revision = RevisionKind.Inserted, RevisionAuthor = "FreeW User" });
+            paragraph.Runs.Add(new Run("ABC") { Revision = RevisionKind.Deleted, RevisionAuthor = "FreeW User" });
             var document = TextDocument.CreateEmpty();
             document.Blocks.Clear();
             document.Blocks.Add(table);
@@ -131,8 +131,46 @@ public sealed class DocumentViewCellTextDragTests
             view.TryArmCellTextDragForTest(press).Should().BeTrue();
             view.UpdateCellTextDragForTest(drop, false);
             view.CommitCellTextDragForTest(drop, false);
-            paragraph.Runs.Should().ContainSingle(r => r.Text == "ABC" && r.Revision == RevisionKind.Inserted);
+            paragraph.Runs.Should().ContainSingle(r => r.Text == "ABC" && r.Revision == RevisionKind.Deleted);
             table.Rows[0].Cells[1].PlainText.Should().BeEmpty();
+        });
+        ran.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task Tracked_move_of_own_insertion_reconciles_cell_drop(bool otherCell, bool accept)
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var table = Table.Create(1, 2);
+            var paragraph = table.Rows[0].Cells[0].Paragraphs[0];
+            paragraph.Runs.Clear();
+            paragraph.Runs.Add(new Run("AB"));
+            paragraph.Runs.Add(new Run("CD") { Revision = RevisionKind.Inserted, RevisionAuthor = "FreeW User" });
+            paragraph.Runs.Add(new Run("EFG"));
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            document.Blocks.Add(table);
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.Measure(new Size(800, 2000));
+            var press = CellPoint(view, 0, 3);
+            var drop = otherCell ? CellPoint(view, 1, 0, true) : CellPoint(view, 0, 7, true);
+            view.ToggleTrackChanges();
+            view.SetCellTextSelectionForTest(0, 0, 0, 0, 2, 0, 0, 0, 4);
+            view.TryArmCellTextDragForTest(press).Should().BeTrue();
+            view.UpdateCellTextDragForTest(drop, false);
+            view.CommitCellTextDragForTest(drop, false);
+            table.Rows[0].Cells[0].PlainText.Should().Be(otherCell ? "ABEFG" : "ABEFGCD");
+            if (otherCell) table.Rows[0].Cells[1].PlainText.Should().Be("CD");
+            if (accept) view.AcceptAllRevisions().Should().BeTrue();
+            else view.RejectAllRevisions().Should().BeTrue();
+            table.Rows[0].Cells[0].PlainText.Should().Be(accept ? (otherCell ? "ABEFG" : "ABEFGCD") : "ABEFG");
+            if (otherCell) table.Rows[0].Cells[1].PlainText.Should().Be(accept ? "CD" : "");
         });
         ran.Should().BeTrue();
     }

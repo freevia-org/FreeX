@@ -27,12 +27,13 @@ public static class ChartDataTableRowsPlanner
         chart.Type is not (ChartType.Scatter or ChartType.Bubble or ChartType.Stock);
 
     /// <summary>
-    /// True when the table's category columns sit under a horizontal category axis, so they align
-    /// with the plot's category slots and the table's header row replaces the axis labels.
+    /// True when the chart has a horizontal category axis whose labels can be replaced
+    /// by the table header. Radial and axis-free charts have no such axis.
     /// </summary>
     public static bool AlignsToCategoryAxis(ChartModel chart) =>
-        UsesSeriesRows(chart) &&
-        chart.Type is not (ChartType.Bar or ChartType.StackedBar or ChartType.PercentStackedBar or ChartType.ThreeDBar);
+        chart.Type is ChartType.Column or ChartType.StackedColumn or ChartType.PercentStackedColumn
+            or ChartType.Line or ChartType.Area or ChartType.StackedArea or ChartType.PercentStackedArea
+            or ChartType.ThreeDColumn or ChartType.ThreeDLine or ChartType.ThreeDArea;
 
     private static IReadOnlyList<IReadOnlyList<string>> BuildSeriesRows(
         ChartModel chart, IReadOnlyList<ChartSeriesData> series, IReadOnlyList<string> categories)

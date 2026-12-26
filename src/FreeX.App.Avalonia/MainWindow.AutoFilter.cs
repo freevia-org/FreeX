@@ -212,6 +212,12 @@ public sealed partial class MainWindow
         var criteriaValidation = new AutoFilterCriteriaValidation();
         var checklistEdited = false;
         var allItems = AutoFilterMenuPlanner.CreateDialogItems(model).ToList();
+        var existingDateGroups = sheet.StructuredTables.FirstOrDefault(table => table.Range == range)?
+            .FilterColumns.FirstOrDefault(column => column.ColumnId == columnOffset)?.DateGroups;
+        if (existingDateGroups is null && sheet.AutoFilter is { } worksheetFilter &&
+            AutoFilterRangeResolver.TryGetWorksheetAutoFilterRange(sheet, out var worksheetRange) && worksheetRange == range)
+            existingDateGroups = worksheetFilter.FilterColumns.FirstOrDefault(column => column.ColumnId == columnOffset)?.DateGroups;
+        var calendarSelection = new AutoFilterCalendarSelection(existingDateGroups);
         var visibleItems = new List<AutoFilterDialogItem>();
         var expandedChecklistGroups = new HashSet<string>(StringComparer.Ordinal);
         var collapsedChecklistGroups = new HashSet<string>(StringComparer.Ordinal);
@@ -402,6 +408,7 @@ public sealed partial class MainWindow
                 checklistEdited = true;
                 if (row.IsGroup)
                 {
+                    calendarSelection.SetGroup(row.Key, box.IsChecked == true, searchBox.Text, allItems);
                     var updated = AutoFilterChecklistHierarchyPlanner.SetGroupSelection(
                         allItems,
                         row.Key,
@@ -416,7 +423,10 @@ public sealed partial class MainWindow
                 var item = visibleItems.FirstOrDefault(candidate =>
                     string.Equals(candidate.Value, row.Value, StringComparison.OrdinalIgnoreCase));
                 if (item is not null)
+                {
+                    calendarSelection.SetValue(item);
                     item.IsSelected = box.IsChecked == true;
+                }
                 updatingSelectAll = true;
                 try
                 {
@@ -493,6 +503,7 @@ public sealed partial class MainWindow
         void ApplySelectionToVisible(bool isSelected)
         {
             checklistEdited = true;
+            calendarSelection.Clear();
             var updated = AutoFilterMenuPlanner.SetSelectionForSearch(allItems, searchBox.Text, isSelected);
             allItems.Clear();
             allItems.AddRange(updated);
@@ -650,14 +661,13 @@ public sealed partial class MainWindow
                 criteriaText = string.Empty;
             }
 
-            RunAutoFilterResult(
-                range,
-                columnOffset,
-                AutoFilterMenuPlanner.BuildResult(
-                    allItems,
-                    searchBox.Text,
-                    criteriaText,
-                    addCurrentSelectionToFilter: addSelectionBox.IsChecked == true));
+            if (AutoFilterDropdownMenuPlanner.ShouldPreserveDateGroupFilter(
+                    _session.ActiveSheet, range, columnOffset, checklistEdited, searchBox.Text, criteriaText))
+                return;
+
+            var result = AutoFilterMenuPlanner.BuildResult(
+                allItems, searchBox.Text, criteriaText, addCurrentSelectionToFilter: addSelectionBox.IsChecked == true);
+            RunAutoFilterResult(range, columnOffset, calendarSelection.Apply(result, allItems));
         };
         var cancelButton = new Button { Content = UiText.CreateAutomationName(UiText.Get("Common_Cancel")) };
         AutomationProperties.SetAutomationId(cancelButton, "AutoFilterCancelButton");
@@ -796,19 +806,13 @@ public sealed partial class MainWindow
         AutomationProperties.SetName(familyRow, familyLabel);
         panel.Children.Add(familyRow);
 
-        string[] datePresets =
-        [
-            "Custom", "Today", "Yesterday", "Tomorrow",
-            "This Week", "Last Week", "Next Week",
-            "This Month", "Last Month", "Next Month",
-            "This Year", "Last Year", "Next Year",
-        ];
+        var datePresets = AutoFilterDialogCriteriaPlanner.DatePresetNames;
         ComboBox? datePresetSelector = null;
         if (model.FilterKind == AutoFilterMenuFilterKind.Date)
         {
             datePresetSelector = CreateAutoFilterCriteriaSelector(
                 datePresets.Select(preset => UiText.Get($"AutoFilter_DatePreset{preset.Replace(" ", string.Empty)}")),
-                0,
+                AutoFilterDialogCriteriaPlanner.GetDatePresetIndex(savedCriteria?.CriteriaText),
                 "AutoFilterDatePresetBox",
                 UiText.Get("AutoFilter_DatePreset"));
             panel.Children.Add(datePresetSelector);

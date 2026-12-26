@@ -58,9 +58,10 @@ public static partial class BuiltInFunctions
         // Measured against Excel: a period between 0 and 1 counts as period 1; a period beyond the life is
         // #NUM! unless the first year is partial (month < 12), which adds one extra period.
         if (period > 0 && iper < 1) iper = 1;
-        if (cost < 0 || salvage < 0 || ilife <= 0 || iper <= 0) return ErrorValue.Num;
+        if (cost < 0 || salvage < 0 || life <= 0 || iper <= 0) return ErrorValue.Num;
         if (imonth < 1 || imonth > 12) return ErrorValue.Num;
-        if (imonth == 12 ? iper > life : iper > ilife + 1) return ErrorValue.Num;
+        // Excel accepts a positive fractional first period even when life is below one.
+        if (!(period < 1 && life < 1) && (imonth == 12 ? iper > life : iper > ilife + 1)) return ErrorValue.Num;
         if (cost == 0) return new NumberValue(0);
         // Excel's DB has no special case for salvage >= cost: it always evaluates the
         // declining-balance rate formula below, which naturally yields 0 when salvage == cost
@@ -153,6 +154,20 @@ public static partial class BuiltInFunctions
         if (cost < 0 || salvage < 0 || life <= 0 || startPeriod < 0 || endPeriod < startPeriod || factor < 0)
             return ErrorValue.Num;
         if (endPeriod > life) return ErrorValue.Num;
+
+        // For a fractional start and an end in the first period, Excel's
+        // switching VDB first reduces the book value by the elapsed fraction.
+        // It then calculates the remaining fraction using that book value.
+        if (!noSwitch && cost >= salvage && life >= 1 &&
+            startPeriod > 0 && startPeriod < endPeriod && endPeriod <= 1)
+        {
+            double firstDep = Math.Min(Math.Max(cost * factor / life, (cost - salvage) / life), cost - salvage);
+            double bookAtStart = cost - firstDep * startPeriod;
+            double remainingDep = Math.Min(
+                Math.Max(bookAtStart * factor / life, (bookAtStart - salvage) / (life - startPeriod)),
+                bookAtStart - salvage);
+            return NumberResult(remainingDep * (endPeriod - startPeriod));
+        }
 
         double totalDep = 0;
         double bookValue = cost;

@@ -13,7 +13,7 @@ namespace FreeP.App.Recording.Windows;
 public sealed class WindowsNativeVideoExportAdapter : ILinuxVideoExportAdapter
 {
     public const string ExecutablePath = "windows-media-composition";
-    public static bool CanUseCaptionFallback => FindExecutable("ffmpeg") is not null;
+    public static bool CanUseCaptionFallback => DetectCaptionFallback() is not null;
 
     private readonly LinuxVideoEncoderCapability _capability;
     private readonly PresentationVideoExportOrchestrator _orchestrator;
@@ -53,17 +53,16 @@ public sealed class WindowsNativeVideoExportAdapter : ILinuxVideoExportAdapter
 
     private static ILinuxVideoExportAdapter? TryCreateCaptionFallback()
     {
+        var capability = DetectCaptionFallback();
+        return capability is null ? null : new LinuxVideoExportAdapter(capability);
+    }
+
+    private static LinuxVideoEncoderCapability? DetectCaptionFallback()
+    {
         var executable = FindExecutable("ffmpeg");
         return executable is null
             ? null
-            : new LinuxVideoExportAdapter(
-                new LinuxVideoEncoderCapability(
-                    CanEncodeMp4: true,
-                    ExecutablePath: executable,
-                    EncoderName: "mpeg4",
-                    CanCaptureNarration: false,
-                    Reason: "ffmpeg caption fallback for Windows video export.",
-                    CanMuxTimedCaptions: true));
+            : FfmpegCaptionEncoderCapabilities.ProbeFallback(executable, new SystemLinuxRecordingProbeRunner());
     }
 
     private static string? FindExecutable(string name)
@@ -99,7 +98,7 @@ public sealed class WindowsNativeVideoExportAdapter : ILinuxVideoExportAdapter
                 if (fallback is null)
                 {
                     return PresentationVideoExportBackendResult.Failed(
-                        "Windows MediaComposition cannot mux timed caption tracks. Install ffmpeg to export this captioned video.");
+                        "Windows MediaComposition cannot mux timed caption tracks. Install ffmpeg with a software MP4 encoder and mov_text to export this captioned video.");
                 }
 
                 return PresentationVideoExportBackendResult.Completed(

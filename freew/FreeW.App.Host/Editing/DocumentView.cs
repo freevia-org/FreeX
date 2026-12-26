@@ -11251,7 +11251,10 @@ public sealed partial class DocumentView : RichTextBox
         TableCellVerticalAlignment VerticalAlignment = TableCellVerticalAlignment.Top,
         VerticalMergeState VerticalMerge = VerticalMergeState.None,
         IReadOnlyList<ModelTable>? NestedTables = null,
-        IReadOnlyList<int>? NestedTableParagraphOffsets = null);
+        IReadOnlyList<int>? NestedTableParagraphOffsets = null,
+        int SourceCellIndex = -1);
+
+    private sealed record NestedTableHostTag(int Index);
 
     /// <summary>
     /// Carried on a rendered <see cref="WpfTable"/>'s Tag so <see cref="ReadTable"/> can recover values
@@ -11780,7 +11783,7 @@ public sealed partial class DocumentView : RichTextBox
                     modelCell.NestedTables
                         .Select(nested => (ModelTable)DocumentMerge.CloneBlock(nested))
                         .ToArray(),
-                    modelCell.NestedTableParagraphOffsets.ToArray());
+                    modelCell.NestedTableParagraphOffsets.ToArray(), cellIndex);
 
                 // Tab stops inside this cell clamp to its text width (see AppendRunsWithTabPlans).
                 double? cellTextWidthDip = 0;
@@ -12156,7 +12159,7 @@ public sealed partial class DocumentView : RichTextBox
                 BorderThickness = new Thickness(0),
                 Padding = new Thickness(0),
                 Background = System.Windows.Media.Brushes.Transparent
-            });
+            }) { Tag = new NestedTableHostTag(index) };
             // The nested editor has a separate FlowDocument. Its pointers cannot be used
             // with the outer paginator; the whole hosted block occupies one outer position.
             if (includeFootnotes)
@@ -13438,7 +13441,7 @@ public sealed partial class DocumentView : RichTextBox
             Width = plan.AdvanceDip <= 0
                 ? 0
                 : Math.Max(ParagraphTabStopLayoutPlanner.MinimumAdvanceDip, plan.AdvanceDip),
-            Height = 1,
+            Height = plan.Leader == TabLeader.MiddleDot ? 8 : 1,
             IsHitTestVisible = false
         };
         return new InlineUIContainer(element) { BaselineAlignment = BaselineAlignment.Baseline };
@@ -20642,6 +20645,42 @@ public sealed partial class DocumentView : RichTextBox
         if (location.BlockIndex < 0 || location.BlockIndex >= _model.Blocks.Count)
             return false;
 
+        if (location.NestedAddress is { } address)
+        {
+            var table = EnumerateRenderedTables(Document.Blocks).FirstOrDefault(candidate =>
+                candidate.Tag is WpfTableTag { SourceBlockIndex: var source } && source == location.BlockIndex);
+            while (table is not null && address.NestedParagraph is { } child
+                && address.NestedTableIndex is { } nestedIndex)
+            {
+                var cell = table.RowGroups.SelectMany(group => group.Rows)
+                    .Where(row => row.Tag is WpfTableRowTag tag && !tag.IsRepeatedHeader
+                        && tag.SourceRowIndex == address.RowIndex)
+                    .SelectMany(row => row.Cells)
+                    .FirstOrDefault(item => item.Tag is TableCellTag tag && tag.SourceCellIndex == address.CellIndex);
+                var host = cell?.Blocks.OfType<BlockUIContainer>()
+                    .FirstOrDefault(item => item.Tag is NestedTableHostTag tag && tag.Index == nestedIndex);
+                if (host?.Child is not System.Windows.Controls.RichTextBox editor)
+                    return false;
+                table = editor.Document.Blocks.OfType<WpfTable>().FirstOrDefault();
+                address = child;
+                if (address.NestedParagraph is null)
+                {
+                    var targetCell = table?.RowGroups.SelectMany(group => group.Rows)
+                        .Where(row => row.Tag is WpfTableRowTag tag && tag.SourceRowIndex == address.RowIndex)
+                        .SelectMany(row => row.Cells)
+                        .FirstOrDefault(item => item.Tag is TableCellTag tag && tag.SourceCellIndex == address.CellIndex);
+                    var paragraphs = targetCell?.Blocks.OfType<WpfParagraph>().ToList();
+                    if (paragraphs is null || address.ParagraphIndex < 0 || address.ParagraphIndex >= paragraphs.Count)
+                        return false;
+                    editor.CaretPosition = TextPointerAtParagraphOffset(paragraphs[address.ParagraphIndex], location.Offset);
+                    editor.BringIntoView();
+                    editor.Focus();
+                    return true;
+                }
+            }
+            return false;
+        }
+
         if (location.IsTableLocation)
         {
             if (_model.Blocks[location.BlockIndex] is not ModelTable table
@@ -20662,10 +20701,13 @@ public sealed partial class DocumentView : RichTextBox
                 location.Offset);
         }
 
-        if (_model.Blocks[location.BlockIndex] is not ModelParagraph)
+        if (_model.Blocks[location.BlockIndex] is not ModelParagraph
+            || TextPointerAtModelTextOffset(location.BlockIndex, location.Offset) is not { } pointer)
             return false;
 
-        BringBlockIntoView(location.BlockIndex);
+        CaretPosition = pointer;
+        pointer.Paragraph?.BringIntoView();
+        Focus();
         return true;
     }
 
@@ -20678,6 +20720,8 @@ public sealed partial class DocumentView : RichTextBox
     {
         Focus();
         CommitToModel();
+        if (BookmarkCellParagraphAtCaret() is { } cellParagraph)
+            return cellParagraph.BookmarkName;
         var index = CaretBlockIndex();
         return index >= 0 && index < _model.Blocks.Count && _model.Blocks[index] is ModelParagraph paragraph
             ? paragraph.BookmarkName
@@ -20693,15 +20737,49 @@ public sealed partial class DocumentView : RichTextBox
     public BookmarkInsertOutcome SetBookmarkAtCaret(string? name)
     {
         Focus();
+        var hasBodyRange = TryGetCurrentBodyTextRange(out var range);
+        var cellPointer = CaretPosition?.Paragraph;
+        var cellStart = !Selection.IsEmpty ? Selection.Start.Paragraph : cellPointer;
+        var cellEnd = !Selection.IsEmpty ? Selection.End.Paragraph : cellPointer;
+        var cellOffsets = cellStart is not null && ReferenceEquals(cellStart, cellEnd)
+            ? (Start: PlainOffsetInParagraph(cellStart, !Selection.IsEmpty ? Selection.Start : CaretPosition!),
+               End: PlainOffsetInParagraph(cellStart, !Selection.IsEmpty ? Selection.End : CaretPosition!))
+            : ((int Start, int End)?)null;
         CommitToModel();
-        var index = CaretBlockIndex();
-        if (index < 0 || index >= _model.Blocks.Count || _model.Blocks[index] is not ModelParagraph)
+        if (BookmarkCellParagraphAtCaret() is { } cellParagraph)
+        {
+            if (cellOffsets is not { } offsets)
+                return BookmarkInsertOutcome.Invalid;
+            var cellOutcome = ReferenceEdits.TryInsertBookmark(cellParagraph, offsets.Start, cellParagraph, offsets.End, name);
+            if (cellOutcome == BookmarkInsertOutcome.Applied)
+                Render();
+            return cellOutcome;
+        }
+        if (!hasBodyRange || range.Start.BlockIndex < 0 || range.Start.BlockIndex >= _model.Blocks.Count
+            || range.End.BlockIndex < 0 || range.End.BlockIndex >= _model.Blocks.Count
+            || _model.Blocks[range.Start.BlockIndex] is not ModelParagraph first
+            || _model.Blocks[range.End.BlockIndex] is not ModelParagraph last)
             return BookmarkInsertOutcome.Invalid;
 
-        var outcome = ReferenceEdits.TrySetBookmark(index, name);
+        var outcome = ReferenceEdits.TryInsertBookmark(first, range.Start.Offset, last, range.End.Offset, name);
         if (outcome == BookmarkInsertOutcome.Applied)
             Render();
         return outcome;
+    }
+
+    private ModelParagraph? BookmarkCellParagraphAtCaret()
+    {
+        if (!TryGetCurrentTableCellCaretTarget(out var block, out var row, out var renderedCell,
+                out var paragraph, out _)
+            || block < 0 || block >= _model.Blocks.Count || _model.Blocks[block] is not ModelTable table
+            || row < 0 || row >= table.Rows.Count
+            || !TryGetCaretRenderedTableCell(out _, out _, out var cell))
+            return null;
+
+        var sourceCell = cell.Tag is TableCellTag { SourceCellIndex: >= 0 } tag ? tag.SourceCellIndex : renderedCell;
+        var cells = table.Rows[row].Cells;
+        return sourceCell >= 0 && sourceCell < cells.Count && paragraph >= 0 && paragraph < cells[sourceCell].Paragraphs.Count
+            ? cells[sourceCell].Paragraphs[paragraph] : null;
     }
 
     /// <summary>

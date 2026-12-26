@@ -53,6 +53,7 @@ public sealed partial class XlsxFileAdapter
         int? PrintQualityVerticalDpi,
         NativeXmlPreserveBag? PageSetupMetadata,
         NativeXmlPreserveBag? HeaderFooterMetadata,
+        XElement? HeaderFooter,
         WorksheetBackgroundImage? BackgroundImage,
         XlsxHeaderFooterPictureSets HeaderFooterPictures,
         Dictionary<uint, int> RowOutlineLevels,
@@ -452,6 +453,7 @@ public sealed partial class XlsxFileAdapter
             ParseOptionalPositiveInt(pageSetup?.Attribute("verticalDpi")?.Value),
             XlsxWorksheetLayoutMetadataReader.ReadWorksheetPageSetupMetadata(pageSetup),
             XlsxWorksheetLayoutMetadataReader.ReadWorksheetHeaderFooterMetadata(headerFooter),
+            headerFooter,
             background,
             headerFooterPictures,
             rowColumnLayout.RowOutlineLevels,
@@ -760,14 +762,18 @@ public sealed partial class XlsxFileAdapter
             return null;
         }
 
-        if (!IsTruthy(sheetFormatPr?.Attribute("customHeight")?.Value) &&
+        var customHeight = IsTruthy(sheetFormatPr?.Attribute("customHeight")?.Value);
+        if (!customHeight &&
             IsAptosNarrowNormalStyle(stylesXml) &&
             Math.Abs(rowHeightPoints - 15.0) < 0.001)
         {
             rowHeightPoints = 14.5;
         }
 
-        return Math.Round(rowHeightPoints * (96.0 / 72.0), MidpointRounding.AwayFromZero);
+        var pixels = rowHeightPoints * (96.0 / 72.0);
+        // Preserve fractional pixels for authored custom heights. Excel's natural default is
+        // pixel-snapped for display, but rounding a custom height changes its saved point value.
+        return customHeight ? pixels : Math.Round(pixels, MidpointRounding.AwayFromZero);
     }
 
     private static bool IsAptosNarrowNormalStyle(XDocument? stylesXml)

@@ -127,6 +127,12 @@ public sealed class PresentationVideoExportOrchestrator
         if (!_options.CanExport(_capability))
             return LinuxVideoExportResult.Failed(_capability.Reason, outputPath);
 
+        var captionFailure = PresentationVideoCaptionPreflight.GetFailureReason(
+            _capability.CanMuxTimedCaptions,
+            PresentationVideoMediaMuxPlanner.HasIncludedCaptions(package, mediaArtifacts));
+        if (captionFailure is not null)
+            return LinuxVideoExportResult.Failed(captionFailure, outputPath);
+
         var validation = PresentationVideoFramePackageExecutor.ValidatePackage(package);
         if (!validation.IsValid)
         {

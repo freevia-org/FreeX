@@ -1,10 +1,11 @@
 using FreeX.Core.Model;
+using FreeX.Core.Formula;
 
 namespace FreeX.Core.IO;
 
 internal static class XlsxWorksheetAutoFilterMaterializer
 {
-    internal static HashSet<uint> FindNativeFilterHiddenRows(Sheet sheet)
+    internal static HashSet<uint> FindNativeFilterHiddenRows(Sheet sheet, Workbook? workbook = null)
     {
         var autoFilter = sheet.AutoFilter;
         if (autoFilter is null || autoFilter.FilterColumns.Count == 0 || string.IsNullOrWhiteSpace(autoFilter.Reference))
@@ -20,7 +21,7 @@ internal static class XlsxWorksheetAutoFilterMaterializer
             return [];
         }
 
-        var filters = BuildFilters(sheet, autoFilter, range, out var unsupportedColumnCount, out _);
+        var filters = BuildFilters(sheet, autoFilter, range, out var unsupportedColumnCount, out _, workbook);
         if (unsupportedColumnCount == 0)
             return [];
 
@@ -38,7 +39,7 @@ internal static class XlsxWorksheetAutoFilterMaterializer
         return nativeRows;
     }
 
-    public static void MaterializeFilters(Sheet sheet)
+    public static void MaterializeFilters(Sheet sheet, Workbook? workbook = null)
     {
         var autoFilter = sheet.AutoFilter;
         if (autoFilter is null || autoFilter.FilterColumns.Count == 0 || string.IsNullOrWhiteSpace(autoFilter.Reference))
@@ -66,7 +67,7 @@ internal static class XlsxWorksheetAutoFilterMaterializer
         // one of the skipped columns' real (unrepresentable) criteria -- see the fallback in the loop
         // below (R98-io-autofilter-unsupported-hiddenrows-1), which mirrors
         // XlsxStructuredTableModelMapper.MaterializeFilters' identical fallback for structured tables.
-        var filters = BuildFilters(sheet, autoFilter, range, out var unsupportedColumnCount, out var singleUnsupportedColumn);
+        var filters = BuildFilters(sheet, autoFilter, range, out var unsupportedColumnCount, out var singleUnsupportedColumn, workbook);
 
         // G2/G32: sheet.ActiveValueFilterColumns/ValueFilterHiddenRows form an ownership pair that
         // FilterCommand.RecomputeHiddenRows relies on to know which rows it may safely un-hide later
@@ -106,6 +107,7 @@ internal static class XlsxWorksheetAutoFilterMaterializer
             if (!RowMatchesAllFilters(sheet, row, filters))
             {
                 sheet.FilterHiddenRows.Add(row);
+                RegisterDateGroupOwners(sheet, row, filters);
                 if (RowFailsOnlyValueListFilters(sheet, row, filters))
                     sheet.ValueFilterHiddenRows.Add(row);
 
@@ -233,7 +235,8 @@ internal static class XlsxWorksheetAutoFilterMaterializer
         WorksheetAutoFilterModel autoFilter,
         GridRange range,
         out int unsupportedColumnCount,
-        out uint? singleUnsupportedColumn)
+        out uint? singleUnsupportedColumn,
+        Workbook? workbook)
     {
         var filters = new List<WorksheetAutoFilterState>();
         unsupportedColumnCount = 0;
@@ -271,6 +274,19 @@ internal static class XlsxWorksheetAutoFilterMaterializer
             }
 
             var column = range.Start.Col + (uint)filterColumn.ColumnId;
+            if (filterColumn.DateGroups.Count > 0 &&
+                filterColumn.CustomFilters.Count == 0 && filterColumn.CustomFiltersAndRaw is null &&
+                filterColumn.NativeCustomFiltersAttributes?.Count is not > 0 &&
+                filterColumn.Top10 is null && filterColumn.DynamicFilter is null &&
+                filterColumn.ColorFilter is null && filterColumn.IconFilter is null &&
+                filterColumn.NativeFilterXmls.Count == 0 && filterColumn.NativeFiltersAttributes?.Count is not > 0 &&
+                filterColumn.DateGroups.All(XlsxDateGroupFilterMatcher.IsSupported))
+            {
+                var kept = XlsxDateGroupFilterMatcher.BuildKeptRows(sheet, workbook, range, column, filterColumn);
+                filters.Add(new WorksheetAutoFilterState(column, null, false, kept, IsDateGroup: true));
+                continue;
+            }
+
             // Re-evaluate only the unambiguous recovery case: one supported custom-filter column
             // and no persisted row visibility. Existing row bits and mixed-column criteria retain
             // the native fallback ownership used by Clear Filter and save/load/save round trips.
@@ -325,17 +341,12 @@ internal static class XlsxWorksheetAutoFilterMaterializer
                         var dateType = dynamicFilter.Type!;
                         var evaluationDate = DateOnly.FromDateTime(DateTime.Today);
                         DynamicDateFilterRange.TryGetRange(dateType, evaluationDate, out var start, out var end);
-                        filters.Add(new WorksheetAutoFilterState(
-                            column,
-                            null,
-                            false,
-                            null,
-                            value => value is DateTimeValue date && date.TryToDateTime(out var dateTime) &&
-                                DateOnly.FromDateTime(dateTime) >= start && DateOnly.FromDateTime(dateTime) <= end));
+                        var keptRows = BuildDynamicDateKeptRows(sheet, workbook, range, column, start, end);
+                        filters.Add(new WorksheetAutoFilterState(column, null, false, keptRows));
                         continue;
                     }
 
-                    // Other dynamicFilter tokens (e.g. quarters, months and Q1) remain native-only.
+                    // Other dynamicFilter tokens (e.g. recurring months and Q1) remain native-only.
                     unsupportedColumnCount++;
                     unsupportedColumnsSeen.Add(column);
                     continue;
@@ -383,6 +394,53 @@ internal static class XlsxWorksheetAutoFilterMaterializer
     private static bool HasRawHiddenRows(Sheet sheet, GridRange range) =>
         sheet.HiddenRows.Any(row => row > range.Start.Row && row <= range.End.Row);
 
+    private static void RegisterDateGroupOwners(Sheet sheet, uint row, IReadOnlyList<WorksheetAutoFilterState> filters)
+    {
+        foreach (var filter in filters)
+        {
+            if (!filter.IsDateGroup || filter.AllowedRows!.Contains(row))
+                continue;
+            if (!sheet.ColumnFilterOwnedRows.TryGetValue(filter.Column, out var owned))
+                sheet.ColumnFilterOwnedRows[filter.Column] = owned = [];
+            owned.Add(row);
+        }
+    }
+
+    private static HashSet<uint> BuildDynamicDateKeptRows(
+        Sheet sheet, Workbook? workbook, GridRange range, uint column, DateOnly start, DateOnly end)
+    {
+        var kept = new HashSet<uint>();
+        for (var row = range.Start.Row + 1; row <= range.End.Row; row++)
+        {
+            var value = sheet.GetValue(row, column);
+            if (value is NumberValue number && workbook is not null)
+            {
+                var cell = sheet.GetCell(row, column);
+                var styleId = cell is not null && cell.StyleId != StyleId.Default
+                    ? cell.StyleId : sheet.GetStyleOnly(row, column) ?? StyleId.Default;
+                if (NumberFormatter.IsDateTimeNumberFormat(workbook.GetStyle(styleId).NumberFormat))
+                    value = new DateTimeValue(number.Value);
+            }
+
+            if (value is not DateTimeValue date)
+                continue;
+
+            DateTime dateTime;
+            if (workbook?.Uses1904DateSystem == true)
+            {
+                try { dateTime = new DateTime(1904, 1, 1).AddDays(date.Value); }
+                catch (ArgumentOutOfRangeException) { continue; }
+            }
+            else if (!date.TryToDateTime(out dateTime))
+                continue;
+
+            var day = DateOnly.FromDateTime(dateTime);
+            if (day >= start && day <= end)
+                kept.Add(row);
+        }
+        return kept;
+    }
+
     private static bool IsAverageDynamicFilter(WorksheetAutoFilterDynamicFilterModel dynamicFilter, out bool above)
     {
         above = true;
@@ -409,8 +467,8 @@ internal static class XlsxWorksheetAutoFilterMaterializer
         {
             if (!RowMatchesAllFilters(sheet, row, otherFilters))
                 continue;
-            if (sheet.GetValue(row, column) is NumberValue number)
-                numericRows.Add((row, number.Value));
+            if (TryGetRankedNumber(sheet.GetValue(row, column), out var number))
+                numericRows.Add((row, number));
         }
 
         if (numericRows.Count == 0)
@@ -439,12 +497,14 @@ internal static class XlsxWorksheetAutoFilterMaterializer
         {
             if (!RowMatchesAllFilters(sheet, row, otherFilters))
                 continue;
-            if (sheet.GetValue(row, column) is NumberValue number)
-                rankedRows.Add((row, number.Value));
+            if (TryGetRankedNumber(sheet.GetValue(row, column), out var number))
+                rankedRows.Add((row, number));
         }
 
+        // Match the live Top/Bottom filter: percentages round down, with at least one item,
+        // and every row tied at the boundary qualifies.
         var keepCount = top10.Percent
-            ? (uint)Math.Ceiling(rankedRows.Count * Math.Min(value, 100) / 100.0)
+            ? (uint)Math.Max(1, Math.Floor(rankedRows.Count * Math.Min(value, 100) / 100.0))
             : (uint)Math.Floor(value);
         if (top10.FilterValue is { } threshold)
         {
@@ -454,12 +514,33 @@ internal static class XlsxWorksheetAutoFilterMaterializer
                 .ToHashSet();
         }
 
-        return rankedRows
+        if (rankedRows.Count == 0 || keepCount == 0)
+            return [];
+
+        var boundary = rankedRows
             .OrderBy(item => top10.Top ? -item.Value : item.Value)
-            .ThenBy(item => item.Row)
-            .Take((int)Math.Min(keepCount, (uint)rankedRows.Count))
+            .ElementAt((int)Math.Min(keepCount, (uint)rankedRows.Count) - 1).Value;
+        return rankedRows
+            .Where(item => top10.Top ? item.Value >= boundary : item.Value <= boundary)
             .Select(item => item.Row)
             .ToHashSet();
+    }
+
+    // Excel dates are numeric serials for ranked filters, just as in the live commands.
+    private static bool TryGetRankedNumber(ScalarValue value, out double number)
+    {
+        switch (value)
+        {
+            case NumberValue n:
+                number = n.Value;
+                return true;
+            case DateTimeValue date:
+                number = date.Value;
+                return true;
+            default:
+                number = 0;
+                return false;
+        }
     }
 
     private static bool RowMatchesAllFilters(
@@ -498,5 +579,6 @@ internal static class XlsxWorksheetAutoFilterMaterializer
         HashSet<string>? AllowedValues,
         bool IncludeBlank,
         HashSet<uint>? AllowedRows,
-        Func<ScalarValue, bool>? CustomMatcher = null);
+        Func<ScalarValue, bool>? CustomMatcher = null,
+        bool IsDateGroup = false);
 }

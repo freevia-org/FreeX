@@ -189,9 +189,18 @@ public sealed class AutoFilterCriteriaFlyoutTests
             Assert.Empty(fixture.Sheet.AutoFilter.FilterColumns.Single().CustomFilters);
 
             panel = fixture.Open();
-            Assert.Equal(0, Find<ComboBox>(panel, "AutoFilterDatePresetBox").SelectedIndex);
+            var reopenedPreset = Find<ComboBox>(panel, "AutoFilterDatePresetBox");
+            Assert.Equal(1, reopenedPreset.SelectedIndex);
+            Assert.False(Find<ComboBox>(panel, "AutoFilterCriteriaOperatorBox").IsEnabled);
             Assert.Equal(expectedCriteria, RawCriteria(panel).Text);
             Assert.Equal(string.Empty, Find<TextBox>(panel, "AutoFilterCriteriaValueBox").Text ?? string.Empty);
+
+            reopenedPreset.SelectedIndex = AutoFilterDialogCriteriaPlanner.GetDatePresetIndex("datepreset:thisQuarter");
+            Assert.Equal("datepreset:thisQuarter", RawCriteria(panel).Text);
+            Click(panel, "AutoFilterOkButton");
+            Assert.Equal("thisQuarter", fixture.Sheet.AutoFilter!.FilterColumns.Single().DynamicFilter!.Type);
+            panel = fixture.Open();
+            Assert.Equal(reopenedPreset.SelectedIndex, Find<ComboBox>(panel, "AutoFilterDatePresetBox").SelectedIndex);
         }, CancellationToken.None);
     }
 
@@ -396,6 +405,8 @@ public sealed class AutoFilterCriteriaFlyoutTests
     [Theory]
     [InlineData("Today", "datepreset:today")]
     [InlineData("This Month", "datepreset:thisMonth")]
+    [InlineData("This Quarter", "datepreset:thisQuarter")]
+    [InlineData("Year to Date", "datepreset:yearToDate")]
     public void DatePresetsUseTheIsoCalendarRequiredByTheFilterParser(string preset, string expected)
     {
         var previousCulture = CultureInfo.CurrentCulture;
@@ -403,6 +414,8 @@ public sealed class AutoFilterCriteriaFlyoutTests
         {
             CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("fa-IR");
             Assert.Equal(expected, AutoFilterDialogCriteriaPlanner.BuildDatePresetCriteriaText(preset));
+            var index = AutoFilterDialogCriteriaPlanner.GetDatePresetIndex(expected);
+            Assert.Equal(preset, AutoFilterDialogCriteriaPlanner.DatePresetNames[index]);
         }
         finally
         {

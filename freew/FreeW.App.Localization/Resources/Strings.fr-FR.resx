@@ -423,6 +423,7 @@
   <data name="Ruler_CenterTab_ToolTip" xml:space="preserve"><value>Tabulation centrée</value></data>
   <data name="Ruler_RightTab_ToolTip" xml:space="preserve"><value>Tabulation droite</value></data>
   <data name="Ruler_DecimalTab_ToolTip" xml:space="preserve"><value>Tabulation décimale</value></data>
+  <data name="Ruler_BarTab_ToolTip" xml:space="preserve"><value>Tabulation de barre</value></data>
   <data name="Ruler_LeftTab_ToolTip" xml:space="preserve"><value>Tabulation gauche</value></data>
   <data name="Pane_RevealFormatting_Heading" xml:space="preserve"><value>Afficher la mise en forme</value></data>
   <data name="HeaderFooter_Close_Label" xml:space="preserve"><value>Fermer l'en-tête et le pied de page</value></data>

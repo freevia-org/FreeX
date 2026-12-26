@@ -137,6 +137,43 @@ public sealed class ChartPointSeriesOptionsDialogSessionTests
     }
 
     [Fact]
+    public void SeriesSession_AuthorsCustomErrorValuesAndUndoes()
+    {
+        var chart = CreateChart();
+        var editor = CreateEditor(chart);
+        var session = new ChartSeriesOptionsDialogSession(editor, culture: CultureInfo.InvariantCulture);
+        var result = session.TryCommit(SeriesInput(session.State) with
+        {
+            ErrorBarsEnabled = true,
+            ErrorValueTypeIndex = session.FindErrorValueTypeIndex(ChartErrorValueType.Custom),
+            ErrorPlusText = "1; 2.5",
+            ErrorMinusText = "0; 3",
+        });
+
+        result.Succeeded.Should().BeTrue();
+        chart.Series[0].ErrorBars!.PlusValues.Should().Equal(1, 2.5);
+        chart.Series[0].ErrorBars!.MinusValues.Should().Equal(0, 3);
+        editor.Undo();
+        chart.Series[0].ErrorBars.Should().BeNull();
+    }
+
+    [Fact]
+    public void SeriesSession_RejectsInvalidCustomErrorValues()
+    {
+        var chart = CreateChart();
+        var editor = CreateEditor(chart);
+        var session = new ChartSeriesOptionsDialogSession(editor);
+        var result = session.TryCommit(SeriesInput(session.State) with
+        {
+            ErrorBarsEnabled = true,
+            ErrorValueTypeIndex = session.FindErrorValueTypeIndex(ChartErrorValueType.Custom),
+            ErrorPlusText = "-1",
+        });
+        result.Succeeded.Should().BeFalse();
+        editor.CanUndo.Should().BeFalse();
+    }
+
+    [Fact]
     public void SeriesSession_InvalidValueDoesNotDispatch()
     {
         var chart = CreateChart();

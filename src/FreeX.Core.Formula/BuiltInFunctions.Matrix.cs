@@ -95,23 +95,12 @@ public static partial class BuiltInFunctions
 
         // Build augmented matrix [A | I]
         var aug = new double[n, 2 * n];
-        double matrixNorm = 0.0;
         for (int i = 0; i < n; i++)
         {
             for (int j = 0; j < n; j++)
-            {
                 aug[i, j] = a[i, j];
-                double av = Math.Abs(a[i, j]);
-                if (av > matrixNorm) matrixNorm = av;
-            }
             aug[i, n + i] = 1.0;
         }
-
-        // Singularity threshold scaled to the matrix's own magnitude (relative epsilon), rather
-        // than a fixed absolute cutoff, so a uniformly small-but-well-conditioned matrix (e.g.
-        // diag(1e-15)) is not falsely reported as singular. Falls back to an MDETERM-style tiny
-        // absolute floor for an all-zero matrix.
-        double pivotEpsilon = matrixNorm > 0.0 ? matrixNorm * 1e-12 : 1e-300;
 
         // Gauss-Jordan elimination with partial pivoting
         for (int col = 0; col < n; col++)
@@ -123,7 +112,9 @@ public static partial class BuiltInFunctions
                 double v = Math.Abs(aug[r, col]);
                 if (v > pivotMax) { pivotMax = v; pivotRow = r; }
             }
-            if (pivotMax < pivotEpsilon) return ErrorValue.Num; // singular
+            // Excel accepts nonzero pivots even when they are tiny relative to
+            // another matrix entry (for example, diag(1, 1E-15)).
+            if (pivotMax == 0) return ErrorValue.Num; // singular
 
             if (pivotRow != col)
             {
@@ -173,7 +164,8 @@ public static partial class BuiltInFunctions
                 double v = Math.Abs(lu[r, col]);
                 if (v > pivotMax) { pivotMax = v; pivotRow = r; }
             }
-            if (pivotMax < 1e-300) return new NumberValue(0);
+            // Excel retains determinants with very small nonzero pivots.
+            if (pivotMax == 0) return new NumberValue(0);
             if (pivotRow != col)
             {
                 for (int j = 0; j < n; j++)

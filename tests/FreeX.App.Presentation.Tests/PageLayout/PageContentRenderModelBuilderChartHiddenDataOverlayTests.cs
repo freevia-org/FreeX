@@ -29,6 +29,27 @@ namespace FreeX.App.Presentation.Tests.PageLayout;
 /// </summary>
 public sealed class PageContentRenderModelBuilderChartHiddenDataOverlayTests
 {
+    [Fact]
+    public void Build_PrintedMultilineLabelKeepsBlankLineSpacing()
+    {
+        var (workbook, sheet) = CreateChartWorkbook(showDataInHiddenRowsAndColumns: false);
+        var chart = sheet.Charts.Single();
+        chart.ShowDataLabels = false;
+        chart.PointDataLabelFormats = [new(0, 0, CustomTextXml: """
+            <c:tx xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart"
+                  xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">
+              <c:rich><a:bodyPr/><a:p><a:r><a:t>First</a:t></a:r><a:br/><a:br/>
+                <a:r><a:t>Last</a:t></a:r></a:p></c:rich>
+            </c:tx>
+            """)];
+        var layout = PageContentRenderModelBuilder.Build(workbook, sheet, Paginate(sheet), 0, Measurer)!;
+        var overlays = layout.Charts.Single().TextOverlays;
+        var first = overlays.Single(item => item.Text == "First");
+        var last = overlays.Single(item => item.Text == "Last");
+        last.Y.Should().BeGreaterThan(first.Y + first.FontSize);
+        last.X.Should().BeGreaterThan(first.X);
+    }
+
     private const string HiddenCategory = "Zeta";
     private const double HiddenValue = 777777;
     private static readonly FakeTextMeasurer Measurer = new();
@@ -113,6 +134,21 @@ public sealed class PageContentRenderModelBuilderChartHiddenDataOverlayTests
         var later = PageContentRenderModelBuilder.Build(workbook, sheet, pagination, 1, Measurer)!.Charts.Single();
         var delta = columns ? first.Bounds.Left - later.Bounds.Left : first.Bounds.Top - later.Bounds.Top;
         delta.Should().BeApproximately(precedingGridSize, 0.001);
+    }
+
+    [Fact]
+    public void Build_PrintedIndividualLabelsUseCurrentCellText()
+    {
+        var (workbook, sheet) = CreateChartWorkbook(showDataInHiddenRowsAndColumns: false);
+        var chart = sheet.Charts.Single();
+        chart.ShowDataLabels = false;
+        chart.PointDataLabelFormats = [new(0, 0, CustomTextXml:
+            "<c:tx xmlns:c=\"http://schemas.openxmlformats.org/drawingml/2006/chart\"><c:strRef><c:f>$D$1</c:f><c:strCache><c:pt idx=\"0\"><c:v>Stale</c:v></c:pt></c:strCache></c:strRef></c:tx>")];
+        var address = new CellAddress(sheet.Id, 1, 4);
+        sheet.SetCell(address, new TextValue("Current"));
+        BuildOverlayTexts(workbook, sheet).Should().Contain("Current").And.NotContain("Stale");
+        sheet.SetCell(address, new TextValue("Edited"));
+        BuildOverlayTexts(workbook, sheet).Should().Contain("Edited").And.NotContain("Stale");
     }
 
     [Fact]

@@ -363,6 +363,37 @@ public sealed class SmartArtLayoutTests
     }
 
     [Fact]
+    public void GroupedList_DenseColumnsAndRowsStayInsideTheFrame()
+    {
+        foreach (var (groupCount, childCount) in new[] { (60, 2), (2, 70) })
+        {
+            var data = new SmartArtData
+            {
+                Family = SmartArtFamily.List,
+                LayoutUniqueId = "urn:microsoft.com/office/officeart/2005/8/layout/groupedList",
+                UsesGroupedListBands = true
+            };
+            for (var groupIndex = 0; groupIndex < groupCount; groupIndex++)
+            {
+                var group = new SmartArtNode { Text = $"Group {groupIndex}", Level = 0 };
+                for (var childIndex = 0; childIndex < childCount; childIndex++)
+                    group.Children.Add(new SmartArtNode { Text = $"Child {childIndex}", Level = 4 });
+                data.Nodes.Add(group);
+            }
+
+            var shapes = SmartArtLayoutEngine.Layout(data, FrameX, FrameY, FrameCx, FrameCy, DefaultTheme());
+
+            shapes.Should().NotBeNull();
+            shapes!.Should().HaveCount(groupCount * (childCount + 2));
+            shapes.Should().OnlyContain(shape =>
+                shape.ExtentCxEmu > 0 && shape.ExtentCyEmu > 0 &&
+                shape.OffsetXEmu >= FrameX && shape.OffsetYEmu >= FrameY &&
+                shape.OffsetXEmu + shape.ExtentCxEmu <= FrameX + FrameCx &&
+                shape.OffsetYEmu + shape.ExtentCyEmu <= FrameY + FrameCy);
+        }
+    }
+
+    [Fact]
     public void GroupedList_ImportedBandGrammarAddsBandsBehindEditableNodes()
     {
         var first = new SmartArtNode { Text = "Plan", Level = 0 };
@@ -756,7 +787,7 @@ public sealed class SmartArtLayoutTests
     }
 
     [Fact]
-    public void PictureStrips_WithNodePictures_UsesLivePictureLineupGeometry()
+    public void PictureStrips_WithNodePictures_UsesStackedEditableRows()
     {
         var data = MakeData(SmartArtFamily.List, "Alpha", "Beta", "Gamma");
         data.LayoutUniqueId = "urn:microsoft.com/office/officeart/2005/8/layout/pictureStrips";
@@ -771,6 +802,21 @@ public sealed class SmartArtLayoutTests
         shapes.Where(s => s.Kind == SlideShapeKind.AutoShape)
             .Select(s => s.PlainText)
             .Should().ContainInOrder("Alpha", "Beta", "Gamma");
+        var pictures = shapes.Where(s => s.Kind == SlideShapeKind.Picture).ToList();
+        pictures.Select(s => s.OffsetXEmu).Should().OnlyContain(x => x == pictures[0].OffsetXEmu);
+        pictures.Select(s => s.OffsetYEmu).Should().BeInAscendingOrder();
+        shapes.Where(s => s.Kind == SlideShapeKind.AutoShape)
+            .Should().OnlyContain(s => s.OffsetXEmu > pictures[0].OffsetXEmu + pictures[0].ExtentCxEmu);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(7)]
+    public void PictureStrips_UnsupportedCountReturnsFallback(int count)
+    {
+        var data = MakeData(SmartArtFamily.List, Enumerable.Range(0, count).Select(i => i.ToString()).ToArray());
+        data.LayoutUniqueId = "urn:microsoft.com/office/officeart/2005/8/layout/pictureStrips";
+        SmartArtLayoutEngine.Layout(data, FrameX, FrameY, FrameCx, FrameCy, DefaultTheme()).Should().BeNull();
     }
 
     [Fact]
@@ -810,6 +856,25 @@ public sealed class SmartArtLayoutTests
         shapes.Where(s => s.Kind == SlideShapeKind.AutoShape)
             .Select(s => s.PlainText)
             .Should().ContainInOrder("Alpha", "Beta", "Gamma");
+        var pictures = shapes.Where(s => s.Kind == SlideShapeKind.Picture).ToList();
+        var captions = shapes.Where(s => s.Kind == SlideShapeKind.AutoShape).ToList();
+        for (int i = 0; i < pictures.Count; i++)
+        {
+            captions[i].OffsetXEmu.Should().Be(pictures[i].OffsetXEmu);
+            captions[i].OffsetYEmu.Should().Be(pictures[i].OffsetYEmu + pictures[i].ExtentCyEmu);
+            if (i > 0)
+                pictures[i].OffsetXEmu.Should().Be(pictures[i - 1].OffsetXEmu + pictures[i - 1].ExtentCxEmu);
+        }
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(7)]
+    public void ContinuousPictureList_UnsupportedCountReturnsFallback(int count)
+    {
+        var data = MakeData(SmartArtFamily.List, Enumerable.Range(0, count).Select(i => i.ToString()).ToArray());
+        data.LayoutUniqueId = "urn:microsoft.com/office/officeart/2005/8/layout/continuousPictureList";
+        SmartArtLayoutEngine.Layout(data, FrameX, FrameY, FrameCx, FrameCy, DefaultTheme()).Should().BeNull();
     }
 
     [Fact]
@@ -947,7 +1012,7 @@ public sealed class SmartArtLayoutTests
     }
 
     [Fact]
-    public void ContinuousCycle_ReturnsLiveCircularBoxesAndConnectors()
+    public void ContinuousCycle_ReturnsEditableLabelsAndCircularArrow()
     {
         var data = MakeData(SmartArtFamily.Cycle, "Plan", "Build", "Review", "Launch");
         data.LayoutUniqueId = "urn:microsoft.com/office/officeart/2005/8/layout/continuousCycle";
@@ -957,11 +1022,112 @@ public sealed class SmartArtLayoutTests
         shapes.Should().NotBeNull("continuousCycle is admitted through the shared cycle-family layout path");
         shapes!.Where(s => s.AutoShapeKind == DrawingShapeKind.RoundedRectangle)
             .Should().HaveCount(4, "one live box should be emitted per cycle node");
-        shapes.Where(s => s.AutoShapeKind == DrawingShapeKind.Line)
-            .Should().HaveCount(4, "continuousCycle should reuse the shared circular connector planner");
+        shapes.Where(s => s.AutoShapeKind == DrawingShapeKind.CircularArrow)
+            .Should().HaveCount(1, "continuousCycle has a central editable motion arrow");
         shapes.Where(s => s.AutoShapeKind == DrawingShapeKind.RoundedRectangle)
             .Select(s => s.TextBody?.Paragraphs.FirstOrDefault()?.Runs.FirstOrDefault()?.Text)
             .Should().BeEquivalentTo(new[] { "Plan", "Build", "Review", "Launch" });
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(3)]
+    [InlineData(5)]
+    [InlineData(6)]
+    public void ThemePictureGrid_UsesFeaturedCardAndSupportingPicturesOrFallsBack(int count)
+    {
+        var data = MakeData(SmartArtFamily.List, Enumerable.Range(0, count).Select(i => $"Item {i}").ToArray());
+        data.LayoutUniqueId = "urn:microsoft.com/office/officeart/2011/layout/ThemePictureGrid";
+        data.Nodes[0].Picture = new ImagePart { Bytes = Minimal1x1Png(), ContentType = "image/png" };
+        var shapes = SmartArtLayoutEngine.Layout(data, FrameX, FrameY, FrameCx, FrameCy, DefaultTheme());
+        if (count > 5)
+        {
+            shapes.Should().BeNull();
+            return;
+        }
+        shapes.Should().NotBeNull();
+        shapes!.Should().HaveCount(count * 3);
+        shapes.Count(s => s.Kind == SlideShapeKind.Picture).Should().Be(1);
+        var cards = shapes.Where(s => s.Name == "SmartArt_ThemeGridCard").ToList();
+        cards.Should().HaveCount(count);
+        if (count > 1)
+        {
+            cards[0].ExtentCyEmu.Should().BeGreaterThan(cards[1].ExtentCyEmu);
+            cards.Skip(1).Select(c => c.OffsetYEmu).Distinct().Should().ContainSingle();
+            cards.Skip(1).Select(c => c.OffsetXEmu).Should().BeInAscendingOrder();
+        }
+        shapes.Select(s => s.PlainText).Where(t => t.StartsWith("Item ")).Should()
+            .Equal(Enumerable.Range(0, count).Select(i => $"Item {i}"));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AlternatingPictureCircles_UsesEditableAlternatingPhotosOrFallsBack(bool nested)
+    {
+        var data = MakeData(SmartArtFamily.List, "First", "Second", "Third");
+        data.LayoutUniqueId = "urn:microsoft.com/office/officeart/2008/layout/AlternatingPictureCircles";
+        data.Nodes[0].Picture = new ImagePart { Bytes = Minimal1x1Png(), ContentType = "image/png" };
+        if (nested) data.Nodes[0].Children.Add(new SmartArtNode { Text = "Child", Level = 1 });
+        var shapes = SmartArtLayoutEngine.Layout(data, FrameX, FrameY, FrameCx, FrameCy, DefaultTheme());
+        if (nested)
+        {
+            shapes.Should().BeNull();
+            return;
+        }
+        shapes.Should().NotBeNull();
+        shapes!.Should().HaveCount(9);
+        var photo = shapes.Single(s => s.Kind == SlideShapeKind.Picture);
+        photo.PictureFrameGeometry.Should().Be("ellipse");
+        photo.ExtentCxEmu.Should().Be(photo.ExtentCyEmu);
+        var labels = shapes.Where(s => s.PlainText is "First" or "Second" or "Third").ToList();
+        labels.Select(s => s.PlainText).Should().Equal("First", "Second", "Third");
+        labels.Should().OnlyContain(s => s.AutoShapeKind == DrawingShapeKind.Ellipse);
+        var placeholders = shapes.Where(s => s.Name.StartsWith("SmartArt_PicturePlaceholder")).ToList();
+        placeholders.Should().HaveCount(2);
+        photo.OffsetXEmu.Should().BeLessThan(labels[0].OffsetXEmu);
+        placeholders[0].OffsetXEmu.Should().BeGreaterThan(labels[1].OffsetXEmu);
+        placeholders[1].OffsetXEmu.Should().BeLessThan(labels[2].OffsetXEmu);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void PictureOrgChart_UsesEditableCardsAndPhotosOrFallsBack(bool deep, bool assistant)
+    {
+        var data = MakeData(SmartArtFamily.Hierarchy, "Director");
+        data.LayoutUniqueId = "urn:microsoft.com/office/officeart/2005/8/layout/pictureOrgChart+Icon";
+        var child = new SmartArtNode { Text = "Team", Level = 1, IsAssistant = assistant,
+            Picture = new ImagePart { Bytes = Minimal1x1Png(), ContentType = "image/png" } };
+        data.Nodes[0].Children.Add(child);
+        if (deep) child.Children.Add(new SmartArtNode { Text = "Member", Level = 2,
+            Children = { new SmartArtNode { Text = "Too deep", Level = 3 } } });
+        var shapes = SmartArtLayoutEngine.Layout(data, FrameX, FrameY, FrameCx, FrameCy, DefaultTheme());
+        if (deep || assistant)
+        {
+            shapes.Should().BeNull();
+            return;
+        }
+        shapes.Should().NotBeNull();
+        shapes!.Should().HaveCount(7);
+        shapes.Count(s => s.AutoShapeKind == DrawingShapeKind.Line).Should().Be(1);
+        var photo = shapes.Single(s => s.Kind == SlideShapeKind.Picture);
+        photo.PictureFrameGeometry.Should().Be("rect");
+        photo.ExtentCxEmu.Should().Be(photo.ExtentCyEmu);
+        shapes.Where(s => s.PlainText is "Director" or "Team").Select(s => s.PlainText)
+            .Should().Equal("Director", "Team");
+        shapes.Where(s => s.Name == "SmartArt_PictureOrgCard").Should().HaveCount(2);
+    }
+
+    [Theory]
+    [InlineData(2)]
+    [InlineData(6)]
+    public void ContinuousCycle_UnsupportedCountUsesCachedFallback(int count)
+    {
+        var data = MakeData(SmartArtFamily.Cycle, Enumerable.Range(0, count).Select(i => i.ToString()).ToArray());
+        data.LayoutUniqueId = "urn:microsoft.com/office/officeart/2005/8/layout/continuousCycle";
+        SmartArtLayoutEngine.Layout(data, FrameX, FrameY, FrameCx, FrameCy, DefaultTheme()).Should().BeNull();
     }
 
     [Fact]
@@ -1067,29 +1233,109 @@ public sealed class SmartArtLayoutTests
     }
 
     [Fact]
-    public void GearCycle_ReturnsLiveCircularBoxesAndConnectors()
+    public void GearCycle_ReturnsEditableToothedWheels()
     {
         var data = MakeData(SmartArtFamily.Cycle, "Initiate", "Coordinate", "Deliver", "Improve");
         data.LayoutUniqueId = "urn:microsoft.com/office/officeart/2005/8/layout/gearCycle";
 
         var shapes = SmartArtLayoutEngine.Layout(data, FrameX, FrameY, FrameCx, FrameCy, DefaultTheme());
 
-        shapes.Should().NotBeNull("gearCycle is admitted as a bounded shared cycle-family approximation");
-        shapes!.Where(s => s.AutoShapeKind == DrawingShapeKind.RoundedRectangle)
-            .Should().HaveCount(4, "one live box should be emitted per gear-cycle node");
-        shapes.Where(s => s.AutoShapeKind == DrawingShapeKind.Line)
-            .Should().HaveCount(4, "gearCycle should reuse the shared circular connector planner");
-        shapes.Should().OnlyContain(
-            s => s.AutoShapeKind == DrawingShapeKind.RoundedRectangle || s.AutoShapeKind == DrawingShapeKind.Line,
-            "the current shared planner is honest renderer-neutral cycle geometry, not true gear-tooth geometry");
-
-        var boxes = shapes.Where(s => s.AutoShapeKind == DrawingShapeKind.RoundedRectangle).ToList();
+        shapes.Should().NotBeNull();
+        shapes!.Where(s => s.AutoShapeKind == DrawingShapeKind.Rectangle).Should().HaveCount(32);
+        shapes.Where(s => s.AutoShapeKind == DrawingShapeKind.Ellipse).Should().HaveCount(4);
+        var boxes = shapes.Where(s => s.AutoShapeKind == DrawingShapeKind.Ellipse).ToList();
         boxes.Select(s => s.TextBody?.Paragraphs.FirstOrDefault()?.Runs.FirstOrDefault()?.Text)
             .Should().BeEquivalentTo(new[] { "Initiate", "Coordinate", "Deliver", "Improve" });
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ChevronList_UsesEditableGroupedRowsOrFallsBack(bool deep)
+    {
+        var data = MakeData(SmartArtFamily.List, "Discover", "Deliver");
+        data.LayoutUniqueId = "urn:microsoft.com/office/officeart/2005/8/layout/chevronList";
+        data.Nodes[0].Children.Add(new SmartArtNode { Text = "Research", Level = 1 });
+        data.Nodes[0].Children.Add(new SmartArtNode { Text = "Review", Level = 1 });
+        data.Nodes[1].Children.Add(new SmartArtNode { Text = "Launch", Level = 1 });
+        if (deep) data.Nodes[0].Children[0].Children.Add(new SmartArtNode { Text = "Detail", Level = 2 });
+        var shapes = SmartArtLayoutEngine.Layout(data, FrameX, FrameY, FrameCx, FrameCy, DefaultTheme());
+        if (deep)
+        {
+            shapes.Should().BeNull();
+            return;
+        }
+        shapes.Should().NotBeNull();
+        shapes!.Should().HaveCount(5);
+        shapes.Should().OnlyContain(s => s.AutoShapeKind == DrawingShapeKind.Chevron);
+        shapes.Select(s => s.PlainText).Should().Equal("Discover", "Research", "Review", "Deliver", "Launch");
+        shapes[1].OffsetYEmu.Should().Be(shapes[0].OffsetYEmu);
+        shapes[2].OffsetXEmu.Should().BeGreaterThan(shapes[1].OffsetXEmu);
+        shapes[3].OffsetYEmu.Should().BeGreaterThan(shapes[0].OffsetYEmu);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CirclePictureHierarchy_UsesClippedPicturesAndCaptionsOrFallsBack(bool deep)
+    {
+        var data = MakeData(SmartArtFamily.Hierarchy, "Root");
+        data.LayoutUniqueId = "urn:microsoft.com/office/officeart/2005/8/layout/circlePictureHierarchy";
+        var child = new SmartArtNode { Text = "Team", Level = 1,
+            Picture = new ImagePart { Bytes = Minimal1x1Png(), ContentType = "image/png" } };
+        data.Nodes[0].Children.Add(child);
+        child.Children.Add(new SmartArtNode { Text = "Member", Level = 2 });
+        if (deep) child.Children[0].Children.Add(new SmartArtNode { Text = "Too deep" });
+        var shapes = SmartArtLayoutEngine.Layout(data, FrameX, FrameY, FrameCx, FrameCy, DefaultTheme());
+        if (deep)
+        {
+            shapes.Should().BeNull();
+            return;
+        }
+        shapes.Should().NotBeNull();
+        var picture = shapes!.Single(s => s.Kind == SlideShapeKind.Picture);
+        picture.PictureFrameGeometry.Should().Be("ellipse");
+        picture.ExtentCxEmu.Should().Be(picture.ExtentCyEmu);
+        shapes.Where(s => s.AutoShapeKind == DrawingShapeKind.Line).Should().HaveCount(2);
+        shapes.Where(s => s.Kind == SlideShapeKind.AutoShape).Select(s => s.PlainText)
+            .Should().Contain(new[] { "Root", "Team", "Member" });
+    }
+
+    [Theory]
+    [InlineData(2)]
+    [InlineData(4)]
+    [InlineData(5)]
+    public void NestedTarget_UsesConcentricDiscsAndVisibleLabelsOrFallback(int count)
+    {
+        var data = MakeData(SmartArtFamily.Relationship, Enumerable.Range(0, count).Select(i => $"Level {i}").ToArray());
+        data.LayoutUniqueId = "urn:microsoft.com/office/officeart/2005/8/layout/nestedTarget";
+        var shapes = SmartArtLayoutEngine.Layout(data, FrameX, FrameY, FrameCx, FrameCy, DefaultTheme());
+        if (count > 4)
+        {
+            shapes.Should().BeNull();
+            return;
+        }
+        shapes.Should().NotBeNull();
+        shapes!.Should().HaveCount(count * 2);
+        var discs = shapes.Take(count).ToList();
+        discs.Should().OnlyContain(s => s.AutoShapeKind == DrawingShapeKind.Ellipse);
+        discs.Select(s => s.ExtentCxEmu).Should().BeInDescendingOrder();
+        shapes.Skip(count).Select(s => s.PlainText).Should().Equal(Enumerable.Range(0, count).Select(i => $"Level {i}"));
+        shapes[count].OffsetYEmu.Should().BeLessThan(discs[1].OffsetYEmu);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(5)]
+    public void GearCycle_UnsupportedCountReturnsFallback(int count)
+    {
+        var data = MakeData(SmartArtFamily.Cycle, Enumerable.Range(0, count).Select(i => i.ToString()).ToArray());
+        data.LayoutUniqueId = "urn:microsoft.com/office/officeart/2005/8/layout/gearCycle";
+        SmartArtLayoutEngine.Layout(data, FrameX, FrameY, FrameCx, FrameCy, DefaultTheme()).Should().BeNull();
+    }
+
     [Fact]
-    public void TextCycle_ReturnsLiveCircularBoxesAndConnectors()
+    public void TextCycle_ReturnsEditableLabelsAndLinks()
     {
         var data = MakeData(SmartArtFamily.Cycle, "Plan", "Draft", "Review", "Publish");
         data.LayoutUniqueId = "urn:microsoft.com/office/officeart/2005/8/layout/textCycle";
@@ -1097,18 +1343,29 @@ public sealed class SmartArtLayoutTests
         var shapes = SmartArtLayoutEngine.Layout(data, FrameX, FrameY, FrameCx, FrameCy, DefaultTheme());
 
         shapes.Should().NotBeNull("textCycle is admitted as a bounded shared cycle-family layout");
-        shapes!.Where(s => s.AutoShapeKind == DrawingShapeKind.RoundedRectangle)
-            .Should().HaveCount(4, "one live box should be emitted per text-cycle node");
+        shapes!.Where(s => s.AutoShapeKind == DrawingShapeKind.Rectangle)
+            .Should().HaveCount(4, "one unboxed label should be emitted per text-cycle node");
         shapes.Where(s => s.AutoShapeKind == DrawingShapeKind.Line)
-            .Should().HaveCount(4, "textCycle should reuse the shared circular connector planner");
+            .Should().HaveCount(4, "links connect consecutive labels");
 
-        var boxes = shapes.Where(s => s.AutoShapeKind == DrawingShapeKind.RoundedRectangle).ToList();
+        var boxes = shapes.Where(s => s.AutoShapeKind == DrawingShapeKind.Rectangle).ToList();
+        boxes.Should().OnlyContain(s => s.Outline is ShapeOutline.None);
         boxes.Select(s => s.TextBody?.Paragraphs.FirstOrDefault()?.Runs.FirstOrDefault()?.Text)
             .Should().BeEquivalentTo(new[] { "Plan", "Draft", "Review", "Publish" });
     }
 
+    [Theory]
+    [InlineData(2)]
+    [InlineData(7)]
+    public void TextCycle_UnsupportedCountReturnsFallback(int count)
+    {
+        var data = MakeData(SmartArtFamily.Cycle, Enumerable.Range(0, count).Select(i => i.ToString()).ToArray());
+        data.LayoutUniqueId = "urn:microsoft.com/office/officeart/2005/8/layout/textCycle";
+        SmartArtLayoutEngine.Layout(data, FrameX, FrameY, FrameCx, FrameCy, DefaultTheme()).Should().BeNull();
+    }
+
     [Fact]
-    public void BlockCycle_ReturnsLiveCircularBoxesAndConnectors()
+    public void BlockCycle_ReturnsEditableArrowsAndUprightLabels()
     {
         var data = MakeData(SmartArtFamily.Cycle, "Sense", "Decide", "Act", "Learn");
         data.LayoutUniqueId = "urn:microsoft.com/office/officeart/2005/8/layout/blockCycle";
@@ -1116,14 +1373,26 @@ public sealed class SmartArtLayoutTests
         var shapes = SmartArtLayoutEngine.Layout(data, FrameX, FrameY, FrameCx, FrameCy, DefaultTheme());
 
         shapes.Should().NotBeNull("blockCycle is admitted as a bounded shared cycle-family layout");
-        shapes!.Where(s => s.AutoShapeKind == DrawingShapeKind.RoundedRectangle)
-            .Should().HaveCount(4, "one live box should be emitted per block-cycle node");
-        shapes.Where(s => s.AutoShapeKind == DrawingShapeKind.Line)
-            .Should().HaveCount(4, "blockCycle should reuse the shared circular connector planner");
+        shapes!.Where(s => s.AutoShapeKind == DrawingShapeKind.RightArrow)
+            .Should().HaveCount(4, "each stage has an editable block arrow");
+        shapes.Where(s => s.AutoShapeKind == DrawingShapeKind.Rectangle)
+            .Should().HaveCount(4, "labels stay upright independently of the arrows");
+        shapes.Where(s => s.AutoShapeKind == DrawingShapeKind.Rectangle)
+            .Should().OnlyContain(s => s.RotationDeg == 0);
 
-        var boxes = shapes.Where(s => s.AutoShapeKind == DrawingShapeKind.RoundedRectangle).ToList();
+        var boxes = shapes.Where(s => s.AutoShapeKind == DrawingShapeKind.Rectangle).ToList();
         boxes.Select(s => s.TextBody?.Paragraphs.FirstOrDefault()?.Runs.FirstOrDefault()?.Text)
             .Should().BeEquivalentTo(new[] { "Sense", "Decide", "Act", "Learn" });
+    }
+
+    [Theory]
+    [InlineData(2)]
+    [InlineData(7)]
+    public void BlockCycle_UnsupportedCountReturnsFallback(int count)
+    {
+        var data = MakeData(SmartArtFamily.Cycle, Enumerable.Range(0, count).Select(i => i.ToString()).ToArray());
+        data.LayoutUniqueId = "urn:microsoft.com/office/officeart/2005/8/layout/blockCycle";
+        SmartArtLayoutEngine.Layout(data, FrameX, FrameY, FrameCx, FrameCy, DefaultTheme()).Should().BeNull();
     }
 
     // ── Hierarchy layout ──────────────────────────────────────────────────────────
@@ -1137,15 +1406,15 @@ public sealed class SmartArtLayoutTests
         var shapes = SmartArtLayoutEngine.Layout(data, FrameX, FrameY, FrameCx, FrameCy, DefaultTheme());
 
         shapes.Should().NotBeNull("nonDirectionalCycle is admitted as a bounded shared cycle-family approximation");
-        shapes!.Where(s => s.AutoShapeKind == DrawingShapeKind.RoundedRectangle)
+        shapes!.Where(s => s.AutoShapeKind == DrawingShapeKind.Ellipse)
             .Should().HaveCount(4, "one live box should be emitted per non-directional cycle node");
         shapes.Where(s => s.AutoShapeKind == DrawingShapeKind.Line)
             .Should().HaveCount(4, "nonDirectionalCycle should reuse the shared circular connector planner");
         shapes.Should().OnlyContain(
-            s => s.AutoShapeKind == DrawingShapeKind.RoundedRectangle || s.AutoShapeKind == DrawingShapeKind.Line,
+            s => s.AutoShapeKind == DrawingShapeKind.Ellipse || s.AutoShapeKind == DrawingShapeKind.Line,
             "the shared planner remains honest renderer-neutral cycle geometry, not PowerPoint-specific non-directional artwork");
 
-        var boxes = shapes.Where(s => s.AutoShapeKind == DrawingShapeKind.RoundedRectangle).ToList();
+        var boxes = shapes.Where(s => s.AutoShapeKind == DrawingShapeKind.Ellipse).ToList();
         boxes.Select(s => s.TextBody?.Paragraphs.FirstOrDefault()?.Runs.FirstOrDefault()?.Text)
             .Should().BeEquivalentTo(new[] { "Observe", "Align", "Deliver", "Adapt" });
     }
@@ -1634,6 +1903,31 @@ public sealed class SmartArtLayoutTests
             .Should().HaveCount(3, "one live box should be emitted per process node");
         shapes.Where(s => s.AutoShapeKind == DrawingShapeKind.Line)
             .Should().HaveCount(2, "adjacent continuous-block process nodes need shared connectors");
+    }
+
+    [Fact]
+    public void SegmentedProcess_DenseStagesAndRelationshipsStayInsideTheFrame()
+    {
+        var data = MakeData(SmartArtFamily.Process,
+            Enumerable.Range(1, 80).Select(index => $"Stage {index}").ToArray());
+        data.LayoutUniqueId = "urn:microsoft.com/office/officeart/2005/8/layout/segmentedProcess";
+
+        var shapes = SmartArtLayoutEngine.Layout(data, FrameX, FrameY, FrameCx, FrameCy, DefaultTheme());
+
+        shapes.Should().NotBeNull();
+        var segments = shapes!.Where(shape => shape.Name.StartsWith("SmartArt_SegmentedProcess_Segment_", StringComparison.Ordinal)).ToList();
+        var relationships = shapes.Where(shape => shape.Name.StartsWith("SmartArt_SegmentedProcess_Relationship_", StringComparison.Ordinal)).ToList();
+        segments.Should().HaveCount(80);
+        relationships.Should().HaveCount(79);
+        segments.Select(shape => shape.PlainText).Should().Equal(Enumerable.Range(1, 80).Select(index => $"Stage {index}"));
+        shapes.Should().OnlyContain(shape =>
+            shape.OffsetYEmu >= FrameY && shape.OffsetYEmu + shape.ExtentCyEmu <= FrameY + FrameCy);
+        for (var index = 0; index < relationships.Count; index++)
+        {
+            relationships[index].OffsetYEmu.Should().Be(segments[index].OffsetYEmu + segments[index].ExtentCyEmu);
+            (relationships[index].OffsetYEmu + relationships[index].ExtentCyEmu)
+                .Should().Be(segments[index + 1].OffsetYEmu);
+        }
     }
 
     [Fact]
@@ -2352,6 +2646,41 @@ public sealed class SmartArtLayoutTests
     }
 
     [Fact]
+    public void LinearVenn_ProducesOverlappingEditableCirclesAndHonorsCachedFallback()
+    {
+        var data = MakeData(SmartArtFamily.Relationship, "A", "B", "C");
+        data.LayoutUniqueId = "urn:microsoft.com/office/officeart/2005/8/layout/linearVenn";
+        var shapes = SmartArtLayoutEngine.Layout(data, FrameX, FrameY, FrameCx, FrameCy, DefaultTheme());
+
+        shapes.Should().NotBeNull();
+        shapes!.Should().HaveCount(3);
+        shapes.Select(shape => shape.PlainText).Should().Equal("A", "B", "C");
+        shapes.Should().OnlyContain(shape => shape.AutoShapeKind == DrawingShapeKind.Ellipse);
+        shapes[1].OffsetXEmu.Should().BeGreaterThan(shapes[0].OffsetXEmu);
+        shapes[1].OffsetXEmu.Should().BeLessThan(shapes[0].OffsetXEmu + shapes[0].ExtentCxEmu);
+        shapes.Select(shape => shape.OffsetYEmu).Distinct().Should().ContainSingle();
+
+        data.IsLiveLayoutSupported = false;
+        SmartArtLayoutEngine.Layout(data, FrameX, FrameY, FrameCx, FrameCy, DefaultTheme())
+            .Should().BeNull("an unproven import must retain the cached drawing");
+    }
+
+    [Fact]
+    public void MatrixFallback_ManyNodesStayInsideFrameInReadingOrder()
+    {
+        var data = MakeData(SmartArtFamily.Matrix, Enumerable.Range(0, 80).Select(i => $"Node {i}").ToArray());
+        data.LayoutUniqueId = "customMatrix";
+        var shapes = SmartArtLayoutEngine.Layout(data, FrameX, FrameY, FrameCx, FrameCy, DefaultTheme());
+
+        shapes.Should().NotBeNull();
+        shapes!.Should().HaveCount(80);
+        shapes.Select(shape => shape.PlainText).Should().Equal(data.Nodes.Select(node => node.Text));
+        shapes.Should().OnlyContain(shape => shape.ExtentCyEmu > 0 && shape.OffsetYEmu >= FrameY &&
+            shape.OffsetYEmu + shape.ExtentCyEmu <= FrameY + FrameCy);
+        shapes[2].OffsetYEmu.Should().BeGreaterThan(shapes[0].OffsetYEmu + shapes[0].ExtentCyEmu);
+    }
+
+    [Fact]
     public void BasicMatrix_ReturnsWholeDiamondAndQuadrantBoxesWithoutConnectors()
     {
         var data = MakeData(SmartArtFamily.Matrix, "People", "Process", "Platform", "Proof");
@@ -2912,6 +3241,34 @@ public sealed class SmartArtLayoutTests
         var result = SmartArtLayoutEngine.Layout(data, FrameX, FrameY, FrameCx, FrameCy, DefaultTheme());
 
         result.Should().BeNull("process-family layouts outside the bounded live planner should use cached drawing");
+    }
+
+    [Theory]
+    [InlineData(3)]
+    [InlineData(4)]
+    [InlineData(6)]
+    public void NonDirectionalCycle_UsesCircularEditableNodes(int count)
+    {
+        var data = MakeData(SmartArtFamily.Cycle, Enumerable.Range(0, count).Select(i => i.ToString()).ToArray());
+        data.LayoutUniqueId = "urn:microsoft.com/office/officeart/2005/8/layout/nonDirectionalCycle";
+        var shapes = SmartArtLayoutEngine.Layout(data, FrameX, FrameY, FrameCx, FrameCy, DefaultTheme());
+        shapes.Should().NotBeNull();
+        shapes!.Should().HaveCount(count * 2);
+        shapes.Take(count).Should().OnlyContain(s => s.AutoShapeKind == DrawingShapeKind.Line);
+        shapes.Skip(count).Should().OnlyContain(s => s.AutoShapeKind == DrawingShapeKind.Ellipse && s.ExtentCxEmu == s.ExtentCyEmu);
+        shapes.Skip(count).Select(s => s.PlainText).Should().Equal(Enumerable.Range(0, count).Select(i => i.ToString()));
+        shapes.Skip(count).Should().OnlyContain(s => s.OffsetXEmu >= FrameX && s.OffsetYEmu >= FrameY &&
+            s.OffsetXEmu + s.ExtentCxEmu <= FrameX + FrameCx && s.OffsetYEmu + s.ExtentCyEmu <= FrameY + FrameCy);
+    }
+
+    [Theory]
+    [InlineData(2)]
+    [InlineData(7)]
+    public void NonDirectionalCycle_UnsupportedCountReturnsCachedFallback(int count)
+    {
+        var data = MakeData(SmartArtFamily.Cycle, Enumerable.Range(0, count).Select(i => i.ToString()).ToArray());
+        data.LayoutUniqueId = "urn:microsoft.com/office/officeart/2005/8/layout/nonDirectionalCycle";
+        SmartArtLayoutEngine.Layout(data, FrameX, FrameY, FrameCx, FrameCy, DefaultTheme()).Should().BeNull();
     }
 
     [Fact]
@@ -4940,7 +5297,7 @@ public sealed class SmartArtLayoutTests
         var ops = SlideCompositor.Compose(pres, pres.Slides[0]);
 
         var shapeOps = ops.Skip(1).OfType<DrawOp.Shape>().ToList();
-        shapeOps.Should().HaveCount(8, "gearCycle should render four live boxes plus four connectors through the shared cycle approximation");
+        shapeOps.Should().HaveCount(36, "gearCycle emits four editable hubs and eight teeth per hub");
         var renderedText = shapeOps
             .Select(op => op.Text?.Paragraphs.FirstOrDefault()?.Runs.FirstOrDefault()?.Text)
             .ToList();
@@ -4948,7 +5305,7 @@ public sealed class SmartArtLayoutTests
         renderedText.Should().Contain("Live D");
         renderedText.Should().NotContain("Cached gear cycle fallback");
         shapeOps.Where(op => op.Text is null)
-            .Should().HaveCount(4, "hosts consume shared gear-cycle connector DrawOps without renderer-local SmartArt policy");
+            .Should().HaveCount(32, "hosts consume shared editable tooth DrawOps");
     }
 
     [Fact]
@@ -6105,6 +6462,127 @@ public sealed class SmartArtLayoutTests
         // 1 background + 1 fallback shape (NOT zero live shapes from the empty live result)
         ops.Should().HaveCount(2,
             "BI2: empty live layout must fall through to cached-drawing fallback (1 bg + 1 fallback)");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SubSteps_UsesEditableStageAndChildColumnsOrFallsBack(bool deep)
+    {
+        var data = MakeData(SmartArtFamily.Process, "Plan", "Execute");
+        data.LayoutUniqueId = "urn:microsoft.com/office/officeart/2005/8/layout/subSteps";
+        data.Nodes[0].Children.Add(new SmartArtNode { Text = "Scope" });
+        data.Nodes[1].Children.Add(new SmartArtNode { Text = "Deliver" });
+        if (deep) data.Nodes[0].Children[0].Children.Add(new SmartArtNode { Text = "Detail" });
+        var shapes = SmartArtLayoutEngine.Layout(data, FrameX, FrameY, FrameCx, FrameCy, DefaultTheme());
+        if (deep)
+        {
+            shapes.Should().BeNull();
+            return;
+        }
+        shapes.Should().NotBeNull();
+        shapes!.Where(s => s.AutoShapeKind == DrawingShapeKind.Chevron).Should().HaveCount(2);
+        shapes.Where(s => s.AutoShapeKind == DrawingShapeKind.Rectangle).Should().HaveCount(2);
+        var plan = shapes.Single(s => s.PlainText == "Plan");
+        var scope = shapes.Single(s => s.PlainText == "Scope");
+        scope.OffsetXEmu.Should().Be(plan.OffsetXEmu);
+        scope.OffsetYEmu.Should().BeGreaterThan(plan.OffsetYEmu);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(5)]
+    [InlineData(6)]
+    public void CircleRelationship_UsesCentralAndSatelliteCirclesOrFallback(int count)
+    {
+        var data = MakeData(SmartArtFamily.Relationship, "Central");
+        data.LayoutUniqueId = "urn:microsoft.com/office/officeart/2005/8/layout/circleRelationship";
+        for (int i = 0; i < count; i++)
+            data.Nodes[0].Children.Add(new SmartArtNode { Text = $"Related {i}", Level = 1 });
+        var shapes = SmartArtLayoutEngine.Layout(data, FrameX, FrameY, FrameCx, FrameCy, DefaultTheme());
+        if (count > 5)
+        {
+            shapes.Should().BeNull();
+            return;
+        }
+        shapes.Should().NotBeNull();
+        shapes!.Should().HaveCount(count + 1);
+        shapes.Should().OnlyContain(s => s.AutoShapeKind == DrawingShapeKind.Ellipse &&
+            s.ExtentCxEmu == s.ExtentCyEmu && s.ExtentCxEmu > 1);
+        shapes[0].PlainText.Should().Be("Central");
+        shapes.Skip(1).Select(s => s.PlainText).Should().Equal(Enumerable.Range(0, count).Select(i => $"Related {i}"));
+    }
+
+    [Fact]
+    public void Funnel_UsesEditableTaperedSectionsAndRim()
+    {
+        var data = MakeData(SmartArtFamily.Relationship, "Input", "Filter", "Output");
+        data.LayoutUniqueId = "urn:microsoft.com/office/officeart/2005/8/layout/funnel";
+        var shapes = SmartArtLayoutEngine.Layout(data, FrameX, FrameY, FrameCx, FrameCy, DefaultTheme());
+        shapes.Should().NotBeNull();
+        shapes!.Should().HaveCount(4);
+        var sections = shapes.Where(s => s.AutoShapeKind == DrawingShapeKind.Trapezoid).ToList();
+        sections.Select(s => s.PlainText).Should().Equal("Input", "Filter", "Output");
+        sections.Select(s => s.ExtentCxEmu).Should().BeInDescendingOrder();
+        sections.Should().OnlyContain(s => s.FlipV);
+        shapes.Last().AutoShapeKind.Should().Be(DrawingShapeKind.Ellipse);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(6)]
+    public void Funnel_UnsupportedCountReturnsFallback(int count)
+    {
+        var data = MakeData(SmartArtFamily.Relationship, Enumerable.Range(0, count).Select(i => i.ToString()).ToArray());
+        data.LayoutUniqueId = "urn:microsoft.com/office/officeart/2005/8/layout/funnel";
+        SmartArtLayoutEngine.Layout(data, FrameX, FrameY, FrameCx, FrameCy, DefaultTheme()).Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(3)]
+    public void Balance_RejectsUnsupportedCardinality(int count)
+    {
+        var data = MakeData(SmartArtFamily.Relationship, Enumerable.Range(0, count).Select(i => i.ToString()).ToArray());
+        data.LayoutUniqueId = "urn:microsoft.com/office/officeart/2005/8/layout/balance";
+        SmartArtLayoutEngine.Layout(data, 0, 0, FrameCx, FrameCy, DefaultTheme()).Should().BeNull();
+    }
+
+    [Fact]
+    public void Balance_UsesTwoEditablePansAndSupport()
+    {
+        var data = MakeData(SmartArtFamily.Relationship, "Benefits", "Costs");
+        data.LayoutUniqueId = "urn:microsoft.com/office/officeart/2005/8/layout/balance";
+        var shapes = SmartArtLayoutEngine.Layout(data, FrameX, FrameY, FrameCx, FrameCy, DefaultTheme());
+        shapes.Should().NotBeNull();
+        shapes!.Should().HaveCount(4);
+        shapes[0].AutoShapeKind.Should().Be(DrawingShapeKind.Triangle);
+        shapes[1].AutoShapeKind.Should().Be(DrawingShapeKind.Rectangle);
+        shapes.Skip(2).Should().OnlyContain(s => s.AutoShapeKind == DrawingShapeKind.Trapezoid);
+        shapes.Skip(2).Select(s => s.PlainText).Should().Equal("Benefits", "Costs");
+        shapes[2].OffsetXEmu.Should().BeLessThan(shapes[3].OffsetXEmu);
+    }
+
+    [Fact]
+    public void NameAndTitleOrgChart_FormatsEditableNameAndTitleRoles()
+    {
+        var data = MakeData(SmartArtFamily.Hierarchy, "Alex\nDirector");
+        data.LayoutUniqueId = "urn:microsoft.com/office/officeart/2005/8/layout/nameAndTitleOrgChart";
+        data.Nodes[0].Children.Add(new SmartArtNode { Text = "Sam\nLead", Level = 1 });
+        var shapes = SmartArtLayoutEngine.Layout(data, FrameX, FrameY, FrameCx, FrameCy, DefaultTheme());
+        shapes.Should().NotBeNull();
+        var boxes = shapes!.Where(s => s.TextBody?.Paragraphs.Count == 2).ToList();
+        boxes.Should().HaveCount(2);
+        foreach (var box in boxes)
+        {
+            var name = box.TextBody!.Paragraphs[0].Runs[0];
+            var title = box.TextBody.Paragraphs[1].Runs[0];
+            name.Bold.Should().BeTrue();
+            title.Bold.Should().BeFalse();
+            title.FontSizePt.Should().BeLessThan(name.FontSizePt!.Value);
+        }
+        shapes.Should().Contain(s => s.AutoShapeKind == DrawingShapeKind.Line);
     }
 
     [Fact]

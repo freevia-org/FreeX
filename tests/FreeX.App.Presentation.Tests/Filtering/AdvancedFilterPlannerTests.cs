@@ -87,8 +87,6 @@ public sealed class AdvancedFilterPlannerTests
     [InlineData("bad", "F1:G2", AdvancedFilterPlanError.InvalidListRange, "bad", AdvancedFilterErrorFocusTarget.ListRange)]
     [InlineData("A1", "F1:G2", AdvancedFilterPlanError.ListRangeRequiresDataRows, "A1", AdvancedFilterErrorFocusTarget.ListRange)]
     [InlineData("A1:XFD1048576", "F1:G2", AdvancedFilterPlanError.ListRangeTooLarge, "A1:XFD1048576", AdvancedFilterErrorFocusTarget.ListRange)]
-    [InlineData("A1:C5", "", AdvancedFilterPlanError.InvalidCriteriaRange, "", AdvancedFilterErrorFocusTarget.CriteriaRange)]
-    [InlineData("A1:C5", "   ", AdvancedFilterPlanError.InvalidCriteriaRange, "", AdvancedFilterErrorFocusTarget.CriteriaRange)]
     [InlineData("A1:C5", "bad", AdvancedFilterPlanError.InvalidCriteriaRange, "bad", AdvancedFilterErrorFocusTarget.CriteriaRange)]
     [InlineData("A1:C5", "F1:G1", AdvancedFilterPlanError.CriteriaRangeRequiresCriteriaRows, "F1:G1", AdvancedFilterErrorFocusTarget.CriteriaRange)]
     [InlineData("A1:C5", "F1:XFD1048576", AdvancedFilterPlanError.CriteriaRangeTooLarge, "F1:XFD1048576", AdvancedFilterErrorFocusTarget.CriteriaRange)]
@@ -112,6 +110,21 @@ public sealed class AdvancedFilterPlannerTests
         result.Error.Should().Be(expectedError);
         result.InvalidText.Should().Be(expectedInvalidText);
         AdvancedFilterPlanner.FocusTargetForPlanError(result.Error).Should().Be(expectedFocusTarget);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void CreatePlan_OmittedCriteriaAllowsUniqueExtraction(string criteria)
+    {
+        var result = AdvancedFilterPlanner.CreatePlan(
+            SheetId, "A1:C5", criteria, "H1",
+            AdvancedFilterOutputMode.CopyToAnotherLocation, uniqueRecordsOnly: true);
+
+        result.Success.Should().BeTrue();
+        result.Plan!.UniqueRecordsOnly.Should().BeTrue();
+        result.Plan.CriteriaRange.Should().Be(new GridRange(
+            new CellAddress(SheetId, 1, 1), new CellAddress(SheetId, 1, 1)));
     }
 
     [Theory]
@@ -157,23 +170,30 @@ public sealed class AdvancedFilterPlannerTests
     }
 
     [Fact]
-    public void CreatePlan_RejectsCopyDestinationOnDifferentSheetThanListRange()
+    public void CreatePlan_AllowsCopyToActiveSheetWhenListIsOnAnotherSheet()
     {
         var currentSheetId = SheetId.New();
         var dataSheetId = SheetId.New();
-
         var result = AdvancedFilterPlanner.CreatePlan(
-            currentSheetId,
-            listRangeText: "Data!A1:D20",
-            criteriaRangeText: "F1:G2",
-            copyToRangeText: "J1",
-            outputMode: AdvancedFilterOutputMode.CopyToAnotherLocation,
-            uniqueRecordsOnly: false,
-            resolveSheetId: sheetName => sheetName == "Data" ? dataSheetId : null);
+            currentSheetId, "Data!A1:D20", "F1:G2", "J1",
+            AdvancedFilterOutputMode.CopyToAnotherLocation, false,
+            sheetName => sheetName == "Data" ? dataSheetId : null);
 
-        result.Success.Should().BeFalse();
-        result.Error.Should().Be(AdvancedFilterPlanError.CopyDestinationMustBeOnListSheet);
-        result.InvalidText.Should().Be("J1");
+        result.Success.Should().BeTrue();
+        result.Plan!.ListRange.Start.Sheet.Should().Be(dataSheetId);
+        result.Plan.CopyToCell.Should().Be(new CellAddress(currentSheetId, 1, 10));
+    }
+
+    [Fact]
+    public void CreatePlan_RejectsCopyToInactiveSheet()
+    {
+        var other = SheetId.New();
+        var result = AdvancedFilterPlanner.CreatePlan(
+            SheetId, "A1:D20", "F1:G2", "Other!J1",
+            AdvancedFilterOutputMode.CopyToAnotherLocation, false,
+            sheetName => sheetName == "Other" ? other : null);
+
+        result.Error.Should().Be(AdvancedFilterPlanError.CopyDestinationMustBeOnActiveSheet);
         AdvancedFilterPlanner.FocusTargetForPlanError(result.Error).Should().Be(AdvancedFilterErrorFocusTarget.CopyTo);
     }
 

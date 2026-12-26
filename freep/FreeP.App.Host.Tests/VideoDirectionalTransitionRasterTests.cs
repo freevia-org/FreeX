@@ -12,6 +12,51 @@ namespace FreeP.App.Host.Tests;
 public sealed class VideoDirectionalTransitionRasterTests
 {
     [Theory]
+    [InlineData(TransitionKind.Honeycomb)]
+    [InlineData(TransitionKind.Glitter)]
+    [InlineData(TransitionKind.Ripple)]
+    [InlineData(TransitionKind.Curtains)]
+    [InlineData(TransitionKind.Shred)]
+    [InlineData(TransitionKind.Drape)]
+    [InlineData(TransitionKind.Fracture)]
+    [InlineData(TransitionKind.Crush)]
+    [InlineData(TransitionKind.Prism)]
+    [InlineData(TransitionKind.Prestige)]
+    public void PolygonClipsRevealIncomingOverOutgoing(TransitionKind kind)
+    {
+        var transition = new SlideTransition { Kind = kind, Direction = TransitionDirection.Left };
+        var frame = PresentationVideoTransitionFrame.Create(transition, SlideShowPlaybackPlanner.PlanTransition(transition));
+        var outgoing = Solid(255, 0, 0, 96, 96);
+        var incoming = Solid(0, 0, 255, 96, 96);
+        using var renderer = new WpfVideoTransitionRenderer(CancellationToken.None);
+        Assert.Equal(outgoing, renderer.Render(outgoing, incoming, frame));
+        Assert.Equal(incoming, renderer.Render(outgoing, incoming, frame with { Progress = 1 }));
+        var middle = renderer.Render(outgoing, incoming, frame with { Progress = 0.5 });
+        var pixels = from y in Enumerable.Range(0, 96) from x in Enumerable.Range(0, 96) select Pixel(middle, x, y);
+        Assert.Contains(pixels, p => p.SequenceEqual(new byte[] { 0, 0, 255, 255 }));
+        Assert.Contains(pixels, p => p.SequenceEqual(new byte[] { 255, 0, 0, 255 }));
+    }
+
+    [Theory]
+    [InlineData(TransitionKind.Wind)]
+    [InlineData(TransitionKind.Warp)]
+    [InlineData(TransitionKind.Vortex)]
+    public void SweptMasksRevealIncomingOverOutgoing(TransitionKind kind)
+    {
+        var transition = new SlideTransition { Kind = kind, Direction = TransitionDirection.Right };
+        var frame = PresentationVideoTransitionFrame.Create(transition, SlideShowPlaybackPlanner.PlanTransition(transition));
+        var outgoing = Solid(255, 0, 0, 96, 96);
+        var incoming = Solid(0, 0, 255, 96, 96);
+        using var renderer = new WpfVideoTransitionRenderer(CancellationToken.None);
+        Assert.Equal(outgoing, renderer.Render(outgoing, incoming, frame));
+        Assert.Equal(incoming, renderer.Render(outgoing, incoming, frame with { Progress = 1 }));
+        var middle = renderer.Render(outgoing, incoming, frame with { Progress = 0.5 });
+        var pixels = from y in Enumerable.Range(0, 96) from x in Enumerable.Range(0, 96) select Pixel(middle, x, y);
+        Assert.Contains(pixels, p => p.SequenceEqual(new byte[] { 0, 0, 255, 255 }));
+        Assert.Contains(pixels, p => p.SequenceEqual(new byte[] { 255, 0, 0, 255 }));
+    }
+
+    [Theory]
     [InlineData(TransitionDirection.Left)]
     [InlineData(TransitionDirection.Right)]
     [InlineData(TransitionDirection.Up)]

@@ -43,7 +43,9 @@ public readonly record struct ExcelWorksheetNavigationRequest(
     int PageColumns,
     bool MoveSelectionAfterEnter = true,
     FormulaEditorEnterDirection EnterDirection = FormulaEditorEnterDirection.Down,
-    ExcelWorksheetNavigationKey SystemKey = ExcelWorksheetNavigationKey.None);
+    ExcelWorksheetNavigationKey SystemKey = ExcelWorksheetNavigationKey.None,
+    uint? FrozenRows = null,
+    uint? FrozenColumns = null);
 
 /// <summary>
 /// Result of <see cref="ExcelWorksheetNavigationPlanner.ResolveTarget"/>.
@@ -61,8 +63,10 @@ public static class ExcelWorksheetNavigationPlanner
     /// Enter after a run of Tab presses moves to the next row in the column where the run started,
     /// as in Excel (typing B1 Tab C1 Tab D1 Enter lands on B2, not A2).
     /// </summary>
-    public static CellAddress GetEnterAfterTabTarget(CellAddress current, uint tabRunStartColumn) =>
-        new(current.Sheet, (uint)Math.Min((long)CellAddress.MaxRow, (long)current.Row + 1), Math.Max(1u, tabRunStartColumn));
+    public static CellAddress GetEnterAfterTabTarget(CellAddress current, uint tabRunStartColumn, bool moveSelectionAfterEnter = true) =>
+        moveSelectionAfterEnter
+            ? new(current.Sheet, (uint)Math.Min((long)CellAddress.MaxRow, (long)current.Row + 1), Math.Max(1u, tabRunStartColumn))
+            : current;
 
     /// <summary>
     /// Updates the start column of the current Tab run: a Tab keeps the run's start (or starts a run
@@ -126,7 +130,7 @@ public static class ExcelWorksheetNavigationPlanner
             ExcelWorksheetNavigationKey.PageUp => StepAddress(sheetId, current, -pageRows, 0),
             ExcelWorksheetNavigationKey.PageDown => StepAddress(sheetId, current, pageRows, 0),
             // Includes the "End, Home" -> Ctrl+End jump and the frozen-pane origin for Ctrl+Home.
-            ExcelWorksheetNavigationKey.Home => GetHomeTarget(sheet, sheetId, current, ctrlHeld, request.EndMode),
+            ExcelWorksheetNavigationKey.Home => GetHomeTarget(sheet, sheetId, current, ctrlHeld, request.EndMode, request.FrozenRows, request.FrozenColumns),
             ExcelWorksheetNavigationKey.End => ctrlHeld ? GetCtrlEndCell(sheet, sheetId) : null,
             ExcelWorksheetNavigationKey.Enter => request.MoveSelectionAfterEnter
                 ? AdjustTargetPastMerge(
@@ -367,7 +371,7 @@ public static class ExcelWorksheetNavigationPlanner
     /// reproduces Ctrl+End instead -- jumping to the last used cell on the worksheet -- matching
     /// how "End, &lt;arrow&gt;" reproduces Ctrl+&lt;arrow&gt; (R82-app-keyboard-nav-5-2).
     /// </summary>
-    public static CellAddress GetHomeTarget(Sheet? sheet, SheetId sheetId, CellAddress current, bool ctrlHeld, bool endMode)
+    public static CellAddress GetHomeTarget(Sheet? sheet, SheetId sheetId, CellAddress current, bool ctrlHeld, bool endMode, uint? frozenRows = null, uint? frozenColumns = null)
     {
         if (endMode)
             return GetCtrlEndCell(sheet, sheetId);
@@ -375,8 +379,8 @@ public static class ExcelWorksheetNavigationPlanner
         if (!ctrlHeld)
             return new CellAddress(sheetId, current.Row, 1u);
 
-        var firstUnfrozenRow = (sheet?.FrozenRows ?? 0) + 1;
-        var firstUnfrozenCol = (sheet?.FrozenCols ?? 0) + 1;
+        var firstUnfrozenRow = (frozenRows ?? sheet?.FrozenRows ?? 0) + 1;
+        var firstUnfrozenCol = (frozenColumns ?? sheet?.FrozenCols ?? 0) + 1;
         return new CellAddress(sheetId, firstUnfrozenRow, firstUnfrozenCol);
     }
 
@@ -457,6 +461,10 @@ public static class ExcelWorksheetNavigationPlanner
         if (sheet is null)
             return false;
 
+        // A formula occupies the cell even before its cached result is calculated.
+        if (sheet.GetCell(row, col)?.HasFormula == true)
+            return true;
+
         var value = sheet.GetValue(new CellAddress(sheet.Id, row, col));
         return value is not null and not BlankValue;
     }
@@ -508,7 +516,7 @@ public static class ExcelWorksheetNavigationPlanner
         }
 
         uint? targetRow = null;
-        foreach (var address in sheet.EnumerateValueBearingCells())
+        foreach (var address in sheet.EnumerateValueBearingCells().Concat(sheet.EnumerateFormulaCells()))
         {
             if (address.Col != current.Col || sheet.IsRowEffectivelyHidden(address.Row))
                 continue;
@@ -549,7 +557,7 @@ public static class ExcelWorksheetNavigationPlanner
         }
 
         uint? targetColumn = null;
-        foreach (var address in sheet.EnumerateValueBearingCells())
+        foreach (var address in sheet.EnumerateValueBearingCells().Concat(sheet.EnumerateFormulaCells()))
         {
             if (address.Row != current.Row || sheet.IsColEffectivelyHidden(address.Col))
                 continue;

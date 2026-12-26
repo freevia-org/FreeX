@@ -2365,13 +2365,10 @@ public sealed class RecalcEngine
         bool skipDataTableBodyCells = false,
         FormulaEvaluationOptions? evaluationOptions = null)
     {
-        // Track, per dependent cell, how many distinct spill-target precedents it read the
-        // last time it was scheduled. A cell must only be skipped as "already handled" if its
-        // spill-target input count has not grown since — otherwise a cell that depends on two
-        // spill targets from different "generations" (one resolved this pass, another that only
-        // materializes in a later pass) would be permanently skipped after its first, incomplete
-        // evaluation, keeping a stale value forever. See finding H3.
-        var seenSpillDependentInputCounts = new Dictionary<CellAddress, int>();
+        // A spill member may change value without changing the set of precedents. Revisit a
+        // reader whenever its input addresses or values change, including when a previously
+        // materialized upstream spill settles after the reader was first evaluated.
+        var seenSpillDependentInputs = new Dictionary<CellAddress, Dictionary<CellAddress, ScalarValue>>();
 
         // The natural termination condition below (spillDependents.Count == 0, i.e. a real
         // fixpoint) already stops the loop as soon as no further generation of spill-target
@@ -2395,17 +2392,18 @@ public sealed class RecalcEngine
             var spillDependents = CollectSpillTargetDependentFormulaCells(
                 workbook,
                 pass == 0 ? vacatedSpillCells : null,
-                out var inputCounts);
+                out var inputs);
             spillDependents.RemoveAll(addr =>
             {
-                var currentCount = inputCounts[addr];
-                if (seenSpillDependentInputCounts.TryGetValue(addr, out var previousCount) &&
-                    currentCount <= previousCount)
+                var current = inputs[addr];
+                if (seenSpillDependentInputs.TryGetValue(addr, out var previous) &&
+                    current.Count == previous.Count &&
+                    current.All(pair => previous.TryGetValue(pair.Key, out var value) && Equals(value, pair.Value)))
                 {
                     return true;
                 }
 
-                seenSpillDependentInputCounts[addr] = currentCount;
+                seenSpillDependentInputs[addr] = current;
                 return false;
             });
             if (spillDependents.Count == 0)
@@ -2433,10 +2431,10 @@ public sealed class RecalcEngine
     private List<CellAddress> CollectSpillTargetDependentFormulaCells(
         Workbook workbook,
         IReadOnlyList<CellAddress>? extraTargets,
-        out Dictionary<CellAddress, int> inputCounts)
+        out Dictionary<CellAddress, Dictionary<CellAddress, ScalarValue>> inputs)
     {
         List<CellAddress>? result = null;
-        var counts = new Dictionary<CellAddress, int>();
+        var values = new Dictionary<CellAddress, Dictionary<CellAddress, ScalarValue>>();
 
         void CollectDependentsOf(CellAddress spillTarget)
         {
@@ -2447,13 +2445,16 @@ public sealed class RecalcEngine
                 if (depSheet?.GetCell(dep)?.HasFormula != true)
                     continue;
 
-                if (counts.TryGetValue(dep, out var count))
+                if (values.TryGetValue(dep, out var existing))
                 {
-                    counts[dep] = count + 1;
+                    existing[spillTarget] = workbook.GetSheet(spillTarget.Sheet)?.GetValue(spillTarget.Row, spillTarget.Col) ?? BlankValue.Instance;
                     continue;
                 }
 
-                counts[dep] = 1;
+                values[dep] = new Dictionary<CellAddress, ScalarValue>
+                {
+                    [spillTarget] = workbook.GetSheet(spillTarget.Sheet)?.GetValue(spillTarget.Row, spillTarget.Col) ?? BlankValue.Instance
+                };
                 result ??= [];
                 result.Add(dep);
             }
@@ -2474,7 +2475,7 @@ public sealed class RecalcEngine
                 CollectDependentsOf(target);
         }
 
-        inputCounts = counts;
+        inputs = values;
         return result ?? [];
     }
 

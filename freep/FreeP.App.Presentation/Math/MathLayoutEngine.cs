@@ -486,6 +486,9 @@ public static class MathLayoutEngine
             case MathNode.Unknown unknown when IsBinaryOperatorText(unknown.FallbackText):
                 text = unknown.FallbackText.Trim();
                 return true;
+            case MathNode.Box { NoBreak: true }:
+                text = string.Empty;
+                return false;
             case MathNode.Box box when box.OperatorEmulator:
                 return TryGetBinaryOperatorText(box.Base, out text);
             case MathNode.Phantom phantom when phantom.TransparentSpacing:
@@ -873,6 +876,7 @@ public static class MathLayoutEngine
 
         // Sub: top at baseline + 0.25em
         double subY = baseline + em * 0.25;
+        subY = ResolveScriptClearance(subY, supY, supBox.Metrics.Height, em);
 
         // HB3: for a normal-size base, supY is negative (the superscript
         // rises above the base's own top). Shift the whole box down by the
@@ -913,6 +917,9 @@ public static class MathLayoutEngine
             ? scriptX + scriptW - scriptBoxWidth
             : scriptX;
 
+    private static double ResolveScriptClearance(double subY, double supY, double supHeight, double em) =>
+        Math.Max(subY, supY + supHeight + em * 0.20);
+
     private static MathBox LayoutPreSubSup(MathNode.PreSubSup ps, string fontFamily, double fontSizePt, LayoutOptions options)
     {
         double em = Em(fontSizePt);
@@ -925,6 +932,7 @@ public static class MathLayoutEngine
         double baseline = baseBox.Metrics.Ascent;
         double supY = baseline - em * 0.40 - supBox.Metrics.Ascent;
         double subY = baseline + em * 0.25;
+        subY = ResolveScriptClearance(subY, supY, supBox.Metrics.Height, em);
 
         double deficit = supY < 0 ? -supY : 0;
         double baseY = deficit;
@@ -990,10 +998,14 @@ public static class MathLayoutEngine
         double radicandY = overlineThick + overlineClearance;
 
         double totalW = radicandX + radicand.Metrics.Width;
-        double totalH = radHeight;
+        // Approximate the radical degree's bottom at 60% of the sign height.
+        // Tall degrees can extend above the sign; include that extent in the box.
+        double degreeY = degBox is null ? 0 : radHeight * 0.60 - degBox.Metrics.Height;
+        double topShift = Math.Max(0, -degreeY);
+        double totalH = Math.Max(radHeight, degBox is null ? 0 : degreeY + degBox.Metrics.Height) + topShift;
 
         // baseline: the radicand's baseline shifted down by the overline area
-        double ascent = radicandY + radicand.Metrics.Ascent;
+        double ascent = topShift + radicandY + radicand.Metrics.Ascent;
 
         var container = new MathBox.Container();
         container.Metrics.Width  = totalW;
@@ -1003,7 +1015,7 @@ public static class MathLayoutEngine
         // Radical sign box
         var radSign = new MathBox.Radical
         {
-            X = radX, Y = 0,
+            X = radX, Y = topShift,
             OverlineWidth  = overlineWidth,
             OverlineThick  = overlineThick,
             SignWidth      = signWidth
@@ -1016,15 +1028,14 @@ public static class MathLayoutEngine
         // Overline rendered via the radical box (renderer draws the overline at Y=0)
 
         // Radicand
-        radicand.X = radicandX; radicand.Y = radicandY;
+        radicand.X = radicandX; radicand.Y = radicandY + topShift;
         container.Children.Add(radicand);
 
         // Degree index
         if (degBox is not null)
         {
-            // Position above the check-mark
             degBox.X = 0;
-            degBox.Y = Math.Max(0, radHeight * 0.05);
+            degBox.Y = degreeY + topShift;
             container.Children.Add(degBox);
         }
 
@@ -1039,8 +1050,12 @@ public static class MathLayoutEngine
         double limSizePt  = fontSizePt * 0.65;  // limit labels
 
         var operandBox = LayoutNode(nary.Operand, fontFamily, fontSizePt, options);
+        if (string.IsNullOrEmpty(nary.OperatorChar) && nary.SubLimit is null && nary.SupLimit is null)
+            return operandBox;
         double opSizePt = ResolveNaryOperatorSizePt(fontSizePt, operandBox, nary.GrowOperator);
-        var opBox = MakeGlyph(nary.OperatorChar, fontFamily, opSizePt, isItalic: false);
+        MathBox opBox = string.IsNullOrEmpty(nary.OperatorChar)
+            ? new MathBox.Container()
+            : MakeGlyph(nary.OperatorChar, fontFamily, opSizePt, isItalic: false);
         MathBox? subLimBox = nary.SubLimit is not null
             ? LayoutNode(nary.SubLimit, fontFamily, limSizePt, options) : null;
         MathBox? supLimBox = nary.SupLimit is not null
@@ -1237,10 +1252,10 @@ public static class MathLayoutEngine
         var nameBox = LayoutNode(func.FunctionName, fontFamily, fontSizePt, options);
         var argBox  = LayoutNode(func.Argument, fontFamily, fontSizePt, options);
 
-        double gap = em * 0.08;
+        double gap = nameBox.Metrics.Width > 0 && argBox.Metrics.Width > 0 ? em * 0.08 : 0;
         double totalW = nameBox.Metrics.Width + gap + argBox.Metrics.Width;
-        double totalH = Math.Max(nameBox.Metrics.Height, argBox.Metrics.Height);
         double ascent  = Math.Max(nameBox.Metrics.Ascent, argBox.Metrics.Ascent);
+        double totalH = ascent + Math.Max(nameBox.Metrics.Descent, argBox.Metrics.Descent);
 
         var c = new MathBox.Container();
         c.Metrics.Width  = totalW;
@@ -1293,6 +1308,10 @@ public static class MathLayoutEngine
             innerH = Math.Max(innerH, sepSample.Metrics.Height);
             innerAscent = Math.Max(innerAscent, sepSample.Metrics.Ascent);
         }
+        double innerDescent = innerBoxes.Select(b => b.Metrics.Descent).DefaultIfEmpty(0).Max();
+        if (sepSample is not null)
+            innerDescent = Math.Max(innerDescent, sepSample.Metrics.Descent);
+        innerH = innerAscent + innerDescent;
         // Per-gap width between consecutive elements: a bare gap when there's no
         // separator glyph, or gap + glyph + gap when there is one (glyph flanked
         // symmetrically, matching the placement loop below exactly).
@@ -1300,17 +1319,24 @@ public static class MathLayoutEngine
         if (innerBoxes.Count > 1)
             innerW += gapWidth * (innerBoxes.Count - 1);
 
-        // Brackets scale to inner height * 1.10 unless OMML m:grow is off or
-        // m:dPr/m:shp requests centered, ordinary-height delimiter glyphs.
-        bool shouldGrowBrackets = delim.Grow && delim.Shape == MathNode.Delim.DelimiterShape.Match;
-        double bracketH = shouldGrowBrackets ? innerH * 1.10 : em;
+        // Centered delimiters grow symmetrically around the math axis; matched
+        // delimiters follow the content bounds instead of the axis.
+        double axisY = innerAscent - em * 0.45;
+        bool centered = delim.Shape == MathNode.Delim.DelimiterShape.Centered;
+        double bracketCenter = centered || !delim.Grow ? axisY : innerH / 2.0;
+        double bracketH = !delim.Grow ? em : centered
+            ? 2 * Math.Max(axisY, innerH - axisY) * 1.10
+            : innerH * 1.10;
+        double bracketTop = bracketCenter - bracketH / 2.0;
+        double contentTop = Math.Min(0, bracketTop);
+        double contentBottom = Math.Max(innerH, bracketTop + bracketH);
         double bracketW = em * 0.35; // fixed bracket width
         double openBracketW = string.IsNullOrEmpty(delim.BegChar) ? 0 : bracketW;
         double closeBracketW = string.IsNullOrEmpty(delim.EndChar) ? 0 : bracketW;
 
         double totalW = openBracketW + innerW + closeBracketW;
-        double totalH = Math.Max(innerH, bracketH);
-        double ascent = innerAscent + (totalH - innerH) / 2.0;
+        double totalH = contentBottom - contentTop;
+        double ascent = innerAscent - contentTop;
 
         var c = new MathBox.Container();
         c.Metrics.Width  = totalW;
@@ -1320,15 +1346,14 @@ public static class MathLayoutEngine
         // Opening bracket
         if (!string.IsNullOrEmpty(delim.BegChar))
         {
-            double bracketTop = (totalH - bracketH) / 2.0;
-            var beg = new MathBox.Bracket(delim.BegChar) { X = 0, Y = bracketTop, ScaledHeight = bracketH };
+            var beg = new MathBox.Bracket(delim.BegChar) { X = 0, Y = bracketTop - contentTop, ScaledHeight = bracketH };
             beg.Metrics.Width = bracketW; beg.Metrics.Height = bracketH; beg.Metrics.Ascent = ascent;
             c.Children.Add(beg);
         }
 
         // Inner elements
         double x = openBracketW;
-        double innerTop = (totalH - innerH) / 2.0;
+        double innerTop = -contentTop;
         for (int i = 0; i < innerBoxes.Count; i++)
         {
             var b = innerBoxes[i];
@@ -1337,7 +1362,7 @@ public static class MathLayoutEngine
             c.Children.Add(b);
             x += b.Metrics.Width;
 
-            // Separator glyph between elements (m:sepChr; default ",", suppressed when
+            // Separator glyph between elements (m:sepChr; default U+2502, suppressed when
             // there's only one element or the value is explicitly empty).
             if (i < innerBoxes.Count - 1)
             {
@@ -1355,8 +1380,7 @@ public static class MathLayoutEngine
         // Closing bracket
         if (!string.IsNullOrEmpty(delim.EndChar))
         {
-            double bracketTop = (totalH - bracketH) / 2.0;
-            var end = new MathBox.Bracket(delim.EndChar) { X = x, Y = bracketTop, ScaledHeight = bracketH };
+            var end = new MathBox.Bracket(delim.EndChar) { X = x, Y = bracketTop - contentTop, ScaledHeight = bracketH };
             end.Metrics.Width = bracketW; end.Metrics.Height = bracketH; end.Metrics.Ascent = ascent;
             c.Children.Add(end);
         }
@@ -1371,11 +1395,31 @@ public static class MathLayoutEngine
         double em = Em(fontSizePt);
         var baseBox = LayoutNode(acc.Base, fontFamily, fontSizePt, options);
 
-        // Accent placed above: use HRule-style overline for bar (̄) or a glyph for others
-        double accentH = em * 0.25;
+        if (acc.AccentChar == "\u20D7")
+            return LayoutVectorAccent(baseBox, em);
+        if (acc.AccentChar is "^" or "\u0302" or "\u02C6")
+            return LayoutCircumflexAccent(baseBox, em);
+        if (acc.AccentChar is "~" or "\u0303" or "\u02DC")
+            return LayoutTildeAccent(baseBox, em);
+        int dotCount = acc.AccentChar switch
+        {
+            "\u0307" => 1,
+            "\u0308" => 2,
+            "\u20DB" => 3,
+            "\u20DC" => 4,
+            _ => 0
+        };
+        if (dotCount > 0)
+            return LayoutDotAccent(baseBox, em, fontFamily, fontSizePt, dotCount);
+
+        // Reserve the measured glyph bounds, not just a nominal accent band.
+        var accentGlyph = IsHorizontalRuleAccent(acc.AccentChar)
+            ? null
+            : MakeGlyph(acc.AccentChar, fontFamily, fontSizePt * 0.75, isItalic: false);
+        double accentH = Math.Max(em * 0.25, accentGlyph?.Metrics.Height ?? 0);
         double gap = em * 0.05;
         double totalH = accentH + gap + baseBox.Metrics.Height;
-        double totalW = baseBox.Metrics.Width;
+        double totalW = Math.Max(baseBox.Metrics.Width, accentGlyph?.Metrics.Width ?? 0);
         double ascent = accentH + gap + baseBox.Metrics.Ascent;
 
         var c = new MathBox.Container();
@@ -1401,16 +1445,109 @@ public static class MathLayoutEngine
         else
         {
             // Draw the accent glyph above the base.
-            var accentGlyph = MakeGlyph(acc.AccentChar, fontFamily, fontSizePt * 0.75, isItalic: false);
-            accentGlyph.X = (totalW - accentGlyph.Metrics.Width) / 2;
+            accentGlyph!.X = (totalW - accentGlyph.Metrics.Width) / 2;
             accentGlyph.Y = 0;
             c.Children.Add(accentGlyph);
         }
 
-        baseBox.X = 0; baseBox.Y = accentH + gap;
+        baseBox.X = (totalW - baseBox.Metrics.Width) / 2; baseBox.Y = accentH + gap;
         c.Children.Add(baseBox);
 
         return c;
+    }
+
+    private static MathBox LayoutDotAccent(MathBox baseBox, double em, string fontFamily, double fontSizePt, int count)
+    {
+        var dot = MakeGlyph("\u2022", fontFamily, fontSizePt * 0.38, isItalic: false);
+        double step = Math.Max(dot.Metrics.Width, em * 0.22);
+        double dotsWidth = dot.Metrics.Width + (count - 1) * step;
+        double width = Math.Max(baseBox.Metrics.Width, dotsWidth);
+        double gap = em * 0.02;
+        double band = dot.Metrics.Height;
+        var result = new MathBox.Container();
+        result.Metrics.Width = width;
+        result.Metrics.Height = band + gap + baseBox.Metrics.Height;
+        result.Metrics.Ascent = band + gap + baseBox.Metrics.Ascent;
+
+        for (int i = 0; i < count; i++)
+        {
+            var glyph = i == 0 ? dot : MakeGlyph("\u2022", fontFamily, fontSizePt * 0.38, isItalic: false);
+            glyph.X = (width - dotsWidth) / 2 + i * step;
+            glyph.Y = 0;
+            result.Children.Add(glyph);
+        }
+        baseBox.X = (width - baseBox.Metrics.Width) / 2;
+        baseBox.Y = band + gap;
+        result.Children.Add(baseBox);
+        return result;
+    }
+
+    private static MathBox LayoutTildeAccent(MathBox baseBox, double em)
+    {
+        double width = Math.Max(baseBox.Metrics.Width, em * 0.6);
+        double height = Math.Min(width * 0.3, em * 0.22);
+        double gap = em * 0.06;
+        double thickness = Math.Max(1, em * 0.045);
+        var result = new MathBox.Container();
+        result.Metrics.Width = width;
+        result.Metrics.Height = height + gap + baseBox.Metrics.Height;
+        result.Metrics.Ascent = height + gap + baseBox.Metrics.Ascent;
+
+        const int segments = 16;
+        double previousY = height / 2;
+        for (int i = 1; i <= segments; i++)
+        {
+            double x = width * i / segments;
+            double y = height / 2 - height / 2 * Math.Sin(2 * Math.PI * i / segments);
+            AddLine(result, width * (i - 1) / segments, previousY, x, y, thickness);
+            previousY = y;
+        }
+
+        baseBox.X = (width - baseBox.Metrics.Width) / 2;
+        baseBox.Y = height + gap;
+        result.Children.Add(baseBox);
+        return result;
+    }
+
+    private static MathBox LayoutCircumflexAccent(MathBox baseBox, double em)
+    {
+        double width = Math.Max(baseBox.Metrics.Width, em * 0.5);
+        double height = Math.Min(width * 0.35, em * 0.25);
+        double gap = em * 0.06;
+        double thickness = Math.Max(1, em * 0.045);
+        var result = new MathBox.Container();
+        result.Metrics.Width = width;
+        result.Metrics.Height = height + gap + baseBox.Metrics.Height;
+        result.Metrics.Ascent = height + gap + baseBox.Metrics.Ascent;
+
+        AddLine(result, 0, height, width / 2, 0, thickness);
+        AddLine(result, width / 2, 0, width, height, thickness);
+        baseBox.X = (width - baseBox.Metrics.Width) / 2;
+        baseBox.Y = height + gap;
+        result.Children.Add(baseBox);
+        return result;
+    }
+
+    private static MathBox LayoutVectorAccent(MathBox baseBox, double em)
+    {
+        double width = Math.Max(baseBox.Metrics.Width, em * 0.45);
+        double accentHeight = em * 0.24;
+        double gap = em * 0.06;
+        double thickness = Math.Max(1, em * 0.045);
+        double head = Math.Min(width * 0.4, accentHeight * 0.75);
+        double mid = accentHeight / 2;
+        var result = new MathBox.Container();
+        result.Metrics.Width = width;
+        result.Metrics.Height = accentHeight + gap + baseBox.Metrics.Height;
+        result.Metrics.Ascent = accentHeight + gap + baseBox.Metrics.Ascent;
+
+        AddLine(result, 0, mid, width, mid, thickness);
+        AddLine(result, width - head, mid - head / 2, width, mid, thickness);
+        AddLine(result, width - head, mid + head / 2, width, mid, thickness);
+        baseBox.X = (width - baseBox.Metrics.Width) / 2;
+        baseBox.Y = accentHeight + gap;
+        result.Children.Add(baseBox);
+        return result;
     }
 
     private static bool IsHorizontalRuleAccent(string accentChar) =>
@@ -1500,7 +1637,8 @@ public static class MathLayoutEngine
         if (phantom.Show)
         {
             baseBox.X = 0;
-            baseBox.Y = 0;
+            // Zero ascent changes the reported baseline, not the visible content.
+            baseBox.Y = reportedAscent - baseBox.Metrics.Ascent;
             c.Children.Add(baseBox);
         }
 
@@ -1579,6 +1717,16 @@ public static class MathLayoutEngine
     {
         double em = Em(fontSizePt);
         var baseBox = LayoutNode(gc.Base, fontFamily, fontSizePt, options);
+        if (string.IsNullOrEmpty(gc.GrpChar))
+        {
+            var emptyGroup = new MathBox.Container();
+            emptyGroup.Metrics.Width = baseBox.Metrics.Width;
+            emptyGroup.Metrics.Height = baseBox.Metrics.Height;
+            emptyGroup.Metrics.Ascent = ResolveGroupChrAscent(
+                gc.VerticalJustification, baseBox.Metrics.Ascent, baseBox.Metrics.Height);
+            emptyGroup.Children.Add(baseBox);
+            return emptyGroup;
+        }
 
         // Group char placed above or below. PowerPoint-authored braces grow
         // toward the grouped expression width; approximate that in the shared
@@ -1647,10 +1795,13 @@ public static class MathLayoutEngine
     private static MathBox LayoutEqArray(MathNode.EqArray eqArray, string fontFamily, double fontSizePt, LayoutOptions options)
     {
         double em = Em(fontSizePt);
-        double rowGap = options.InterEquationSpacingDip ?? ResolveMathArrayGap(
+        double rowGap = options.InterEquationSpacingDip ?? ResolveMathRowGap(
             ToMathArraySpacingRule(eqArray.RowSpacingRule),
             eqArray.RowSpacing,
-            em * 0.20);
+            fontFamily, fontSizePt);
+
+        if (eqArray.ManualBreakOperatorIndices is not null)
+            return LayoutManualBreakLines(eqArray, fontFamily, fontSizePt, options, rowGap, em);
 
         if (eqArray.ColumnSeparatorColumns.Any(columns => columns.Count > 0))
             return LayoutEqArrayWithColumnSeparators(eqArray, fontFamily, fontSizePt, options, rowGap, em);
@@ -1721,15 +1872,69 @@ public static class MathLayoutEngine
             var alignmentOffset = alignmentOffsets[i];
             rowBox.X = alignmentOffset.HasValue
                 ? sharedAlignmentX - alignmentOffset.Value
-                : eqArray.AlignRowsLeft
-                    ? alignmentOriginX
-                    : (totalW - rowBox.Metrics.Width) / 2.0;
+                : ResolveUnmarkedEquationRowX(eqArray, totalW, rowBox.Metrics.Width, alignmentOriginX);
             rowBox.Y = y;
             container.Children.Add(rowBox);
             y += rowBox.Metrics.Height + rowGap;
         }
 
         return container;
+    }
+
+    private static MathBox LayoutManualBreakLines(
+        MathNode.EqArray array, string fontFamily, double fontSizePt, LayoutOptions options, double gap, double em)
+    {
+        var boxes = array.Rows.Select(row => LayoutNode(row, fontFamily, fontSizePt,
+            options with { AvailableWidthDip = null })).ToArray();
+        var ascents = boxes.Select(box => box.Metrics.Ascent).ToArray();
+        var descents = boxes.Select(box => box.Metrics.Descent).ToArray();
+        var result = new MathBox.Container();
+        double x = 0, y = 0, width = 0;
+        for (int i = 0; i < boxes.Length; i++)
+        {
+            if (i > 0)
+            {
+                int? index = i < array.ManualBreakOperatorIndices!.Count ? array.ManualBreakOperatorIndices[i] : null;
+                var offsets = new List<double>();
+                CollectManualBreakOperators(array.Rows[i - 1], boxes[i - 1], 0, offsets);
+                x = index is > 0 && index <= offsets.Count ? boxes[i - 1].X + offsets[index.Value - 1] : 0;
+            }
+            boxes[i].X = x;
+            boxes[i].Y = y;
+            width = Math.Max(width, x + boxes[i].Metrics.Width);
+            y += boxes[i].Metrics.Height + gap;
+            result.Children.Add(boxes[i]);
+        }
+        double height = Math.Max(0, y - (boxes.Length > 0 ? gap : 0));
+        result.Metrics.Width = width;
+        result.Metrics.Height = height;
+        result.Metrics.Ascent = ResolveStackedArrayAscent(MathArrayBaseJustification.Center,
+            ascents, descents, gap, height, em);
+        return result;
+    }
+
+    private static void CollectManualBreakOperators(MathNode node, MathBox box, double x, List<double> offsets)
+    {
+        if (node is MathNode.Row row && box is MathBox.Container container)
+        {
+            for (int i = 0; i < Math.Min(row.Children.Count, container.Children.Count); i++)
+                CollectManualBreakOperators(row.Children[i], container.Children[i], x + container.Children[i].X, offsets);
+        }
+        else if (node is MathNode.Box { OperatorEmulator: true })
+        {
+            offsets.Add(x);
+        }
+        else if (node is MathNode.Box group && box is MathBox.Container groupBox && groupBox.Children.Count > 0)
+        {
+            CollectManualBreakOperators(group.Base, groupBox.Children[0], x, offsets);
+        }
+        else if (node is MathNode.Run run)
+        {
+            const string operators = "=+−-×÷<>≤≥≠≈±∓";
+            for (int i = 0; i < run.Text.Length; i++)
+                if (operators.Contains(run.Text[i]))
+                    offsets.Add(x + box.Metrics.Width * i / run.Text.Length);
+        }
     }
 
     private static MathBox LayoutEqArrayWithColumnSeparators(
@@ -1888,9 +2093,8 @@ public static class MathLayoutEngine
             }
 
             var hasMarkers = eqArray.GetMarkers(rowIndex).Count > 0;
-            rowBox.X = hasMarkers || eqArray.AlignRowsLeft
-                ? 0
-                : (result.Metrics.Width - rowBox.Metrics.Width) / 2.0;
+            rowBox.X = hasMarkers ? 0 :
+                ResolveUnmarkedEquationRowX(eqArray, result.Metrics.Width, rowBox.Metrics.Width, 0);
             rowBox.Y = rowIndex == 0
                 ? 0
                 : result.Children[rowIndex - 1].Y +
@@ -2087,9 +2291,7 @@ public static class MathLayoutEngine
             }
             else
             {
-                rowBox.X = eqArray.AlignRowsLeft
-                    ? alignmentOriginX
-                    : (totalW - rowBox.Metrics.Width) / 2.0;
+                rowBox.X = ResolveUnmarkedEquationRowX(eqArray, totalW, rowBox.Metrics.Width, alignmentOriginX);
                 rowBox.Y = y;
             }
 
@@ -2119,6 +2321,14 @@ public static class MathLayoutEngine
         return x;
     }
 
+    private static double ResolveUnmarkedEquationRowX(
+        MathNode.EqArray array, double width, double rowWidth, double alignmentOriginX) =>
+        array.RowJustification == MathNode.MathParagraphJustification.Right
+            ? Math.Max(0, width - rowWidth)
+            : array.AlignRowsLeft
+                ? alignmentOriginX
+                : Math.Max(0, (width - rowWidth) / 2);
+
     private static double? GetEqArrayAlignmentOffset(MathNode row, MathBox rowBox, int? alignmentPointIndex)
     {
         if (!alignmentPointIndex.HasValue)
@@ -2142,14 +2352,19 @@ public static class MathLayoutEngine
     private static MathBox LayoutMatrix(MathNode.Matrix matrix, string fontFamily, double fontSizePt, LayoutOptions options)
     {
         double em = Em(fontSizePt);
-        double cellGapH = ResolveMathArrayGap(
-            ToMathArraySpacingRule(matrix.ColumnGapRule),
-            matrix.ColumnGap,
-            em * 0.25);
-        double cellGapV = ResolveMathArrayGap(
+        // cGpRule uses ems for fixed rules, twips for exactly, and half-ems for multiple.
+        double cellGapH = matrix.ColumnGapRule switch
+        {
+            MathNode.Matrix.MatrixSpacingRule.OneAndHalf => em * 1.5,
+            MathNode.Matrix.MatrixSpacingRule.Double => em * 2,
+            MathNode.Matrix.MatrixSpacingRule.Exactly => TwipsToDip(matrix.ColumnGap ?? 0),
+            MathNode.Matrix.MatrixSpacingRule.Multiple => em * 0.5 * Math.Max(0, matrix.ColumnGap ?? 0),
+            _ => em
+        };
+        double cellGapV = ResolveMathRowGap(
             ToMathArraySpacingRule(matrix.RowSpacingRule),
             matrix.RowSpacing,
-            em * 0.20);
+            fontFamily, fontSizePt);
 
         if (matrix.Rows.Count == 0)
             return MakeGlyph("", fontFamily, fontSizePt, false);
@@ -2233,6 +2448,19 @@ public static class MathLayoutEngine
         }
 
         return container;
+    }
+
+    private static double ResolveMathRowGap(
+        MathArraySpacingRule? rule, int? value, string fontFamily, double fontSizePt)
+    {
+        if (rule == MathArraySpacingRule.Multiple)
+        {
+            // rSp is in half-lines, not multiples of the default inter-row gap.
+            double lineHeight = MakeGlyph("M", fontFamily, fontSizePt, false).Metrics.Height;
+            return lineHeight * Math.Max(0, value ?? 0) / 2.0;
+        }
+
+        return ResolveMathArrayGap(rule, value, Em(fontSizePt) * 0.20);
     }
 
     private static double ResolveMathArrayGap(
@@ -2425,6 +2653,10 @@ public static class MathLayoutEngine
     {
         if (index == 0)
             return 0;
+
+        // A differential box forms one group; separate it from the preceding integrand.
+        if (nodes[index] is MathNode.Box { IsDifferential: true })
+            return em * 0.10;
 
         return GetOperatorClassSpacingGap(nodes[index], em, OperatorClassGapSide.Before);
     }

@@ -29,6 +29,7 @@ public sealed record SlideShowAnimationOverlayShapePlan(
     public bool IsParagraphRangeBuild => ParagraphRangeShapes.Count > 0;
     public bool GroupWholeShape { get; init; }
     public IReadOnlyList<ShapeAnimation> CharacterRanges { get; init; } = [];
+    public IReadOnlyDictionary<ShapeAnimation, (uint Start, uint End)>? MixedTextRanges { get; init; }
     public ShapeAnimation? BrushUnderline { get; init; }
     public ShapeAnimation? WordFade { get; init; }
 }
@@ -46,6 +47,7 @@ public enum SlideShowAnimationPlaybackTargetKind
     Primary,
     Paragraph,
     ParagraphRange,
+    ParagraphRangeOriginal,
     Fill,
     Line,
     FontStyle,
@@ -69,6 +71,7 @@ public sealed record SlideShowAnimationPlaybackTargetAvailability(
         = new Dictionary<ShapeAnimation, IReadOnlyList<int>>();
     public IReadOnlyDictionary<ShapeAnimation, SlideShowWordFadeTiming> WordFadeTimings { get; init; }
         = new Dictionary<ShapeAnimation, SlideShowWordFadeTiming>();
+    public IReadOnlySet<ShapeAnimation> ParagraphRangeReplacements { get; init; } = new HashSet<ShapeAnimation>();
 }
 
 /// <summary>
@@ -85,6 +88,7 @@ public sealed class SlideShowAnimationTargetRegistry<TElement>
     private readonly Dictionary<uint, TElement> _fontSize = new();
     private readonly Dictionary<uint, IReadOnlyList<TElement>> _paragraphs = new();
     private readonly Dictionary<ShapeAnimation, TElement> _paragraphRanges = new();
+    private readonly Dictionary<ShapeAnimation, TElement> _paragraphOriginals = new();
     private readonly Dictionary<(uint, SlideShowAnimationPlaybackTargetKind), List<TElement>> _groupedAuxiliary = new();
     private readonly Dictionary<ShapeAnimation, IReadOnlyList<int>> _brushOffsets = new();
     private readonly Dictionary<ShapeAnimation, SlideShowWordFadeTiming> _wordFades = new();
@@ -98,6 +102,7 @@ public sealed class SlideShowAnimationTargetRegistry<TElement>
         _fontSize.Clear();
         _paragraphs.Clear();
         _paragraphRanges.Clear();
+        _paragraphOriginals.Clear();
         _groupedAuxiliary.Clear();
         _brushOffsets.Clear();
         _wordFades.Clear();
@@ -132,6 +137,9 @@ public sealed class SlideShowAnimationTargetRegistry<TElement>
         _paragraphRanges[animation] = RequireElement(element);
     }
 
+    public void RegisterParagraphOriginal(ShapeAnimation animation, TElement element) =>
+        _paragraphOriginals[animation] = RequireElement(element);
+
     public void RegisterGroupedAuxiliary(uint shapeId, SlideShowAnimationPlaybackTargetKind kind, TElement element)
     {
         var key = (shapeId, kind);
@@ -162,7 +170,8 @@ public sealed class SlideShowAnimationTargetRegistry<TElement>
         {
             GroupedAuxiliaryCounts = _groupedAuxiliary.ToDictionary(pair => pair.Key, pair => pair.Value.Count),
             BrushUnderlineOffsets = new Dictionary<ShapeAnimation, IReadOnlyList<int>>(_brushOffsets),
-            WordFadeTimings = new Dictionary<ShapeAnimation, SlideShowWordFadeTiming>(_wordFades)
+            WordFadeTimings = new Dictionary<ShapeAnimation, SlideShowWordFadeTiming>(_wordFades),
+            ParagraphRangeReplacements = _paragraphOriginals.Keys.ToHashSet()
         };
 
     public TElement? Resolve(SlideShowAnimationPlaybackOperation operation)
@@ -180,6 +189,8 @@ public sealed class SlideShowAnimationTargetRegistry<TElement>
                 ResolveParagraph(operation.ShapeId, operation.TargetIndex),
             SlideShowAnimationPlaybackTargetKind.ParagraphRange =>
                 _paragraphRanges.GetValueOrDefault(operation.Playback.Animation),
+            SlideShowAnimationPlaybackTargetKind.ParagraphRangeOriginal =>
+                _paragraphOriginals.GetValueOrDefault(operation.Playback.Animation),
             SlideShowAnimationPlaybackTargetKind.Fill =>
                 _fill.GetValueOrDefault(operation.ShapeId),
             SlideShowAnimationPlaybackTargetKind.Line =>
@@ -437,8 +448,20 @@ public static class SlideShowAnimationOverlayMaterializer
         where TElement : class where TBitmap : class
     {
         if (plan.GroupWholeShape && (createGroup is null || addGroupChild is null)) return false;
+        if (plan.MixedTextRanges is { } mixed && plan.CharacterRanges.Count == 2 && !plan.GroupWholeShape)
+        {
+            var first = plan.CharacterRanges[0];
+            var second = plan.CharacterRanges[1];
+            var outer = mixed[first];
+            var inner = mixed[second];
+            if (first.Kind == AnimationKind.Entrance && second.Kind == AnimationKind.Exit && outer != inner &&
+                outer.Start <= inner.Start && inner.End <= outer.End)
+                return TryMaterializeContainedFade(plan, first, second, outer, inner, measure, render, create,
+                    add, targets, ref count, createGroup, addGroupChild);
+        }
         // Differently overlapping ranges cannot be composited independently without double painting.
-        var groups = plan.CharacterRanges.GroupBy(a => (Start: a.CharacterRangeStart!.Value, End: a.CharacterRangeEnd!.Value))
+        var groups = plan.CharacterRanges.GroupBy(a => plan.MixedTextRanges is { } mixed
+                ? mixed[a] : (Start: a.CharacterRangeStart!.Value, End: a.CharacterRangeEnd!.Value))
             .OrderBy(g => g.Key.Start).ToArray();
         for (int i = 1; i < groups.Length; i++)
             if (groups[i].Key.Start <= groups[i - 1].Key.End) return false;
@@ -478,7 +501,9 @@ public static class SlideShowAnimationOverlayMaterializer
         for (int i = 0; i < groups.Length; i++)
         {
             var ordinary = groups[i].Where(a => !SlideShowAnimationOverlayPlanner.IsCharacterStyle(a)).ToArray();
-            var initial = ordinary.Any(a => a.Kind is AnimationKind.Entrance or AnimationKind.Motion && a.TriggerShapeId is null) ? 0 : 1;
+            var initial = plan.MixedTextRanges is not null && ordinary.Length > 0
+                ? (ordinary[0].Kind == AnimationKind.Entrance ? 0 : 1)
+                : ordinary.Any(a => a.Kind is AnimationKind.Entrance or AnimationKind.Motion && a.TriggerShapeId is null) ? 0 : 1;
             var element = CreateAndAdd(textBitmap, new(plan.ShapeId, SlideShowAnimationPlaybackTargetKind.ParagraphRange, initial)
                 { ClipRects = clips[i] }, create, Add, ref count);
             foreach (var animation in ordinary) targets.RegisterParagraphRange(animation, element);
@@ -495,6 +520,56 @@ public static class SlideShowAnimationOverlayMaterializer
                 targets.RegisterParagraphRange(animation, styled);
             }
         }
+        return true;
+    }
+
+    private static bool TryMaterializeContainedFade<TElement, TBitmap>(
+        SlideShowAnimationOverlayShapePlan plan, ShapeAnimation entrance, ShapeAnimation exit,
+        (uint Start, uint End) outer, (uint Start, uint End) inner,
+        Func<SlideShape, uint, uint, IReadOnlyList<LayoutRect>?> measure,
+        Func<SlideShape, TBitmap?> render, Func<TBitmap, SlideShowAnimationOverlayElementPlan, TElement> create,
+        Action<TElement> add, SlideShowAnimationTargetRegistry<TElement> targets, ref int count,
+        Func<uint, double, TElement>? createGroup, Action<TElement, TElement>? addGroupChild)
+        where TElement : class where TBitmap : class
+    {
+        if (createGroup is null || addGroupChild is null) return false;
+        var outerRects = measure(plan.PrimaryShape, outer.Start, outer.End);
+        var innerRects = measure(plan.PrimaryShape, inner.Start, inner.End);
+        if (outerRects is null || outerRects.Count == 0 || innerRects is null || innerRects.Count == 0) return false;
+        var remainder = new List<IReadOnlyList<LayoutRect>>();
+        var text = plan.PrimaryShape.PlainText;
+        bool AddRemainder(uint start, uint end)
+        {
+            while (text[(int)start] == '\n') { if (start == end) return true; start++; }
+            while (text[(int)end] == '\n') { if (start == end) return true; end--; }
+            var rects = measure(plan.PrimaryShape, start, end);
+            if (rects is null || rects.Count == 0) return false;
+            remainder.Add(rects);
+            return true;
+        }
+        if (outer.Start < inner.Start && !AddRemainder(outer.Start, inner.Start - 1) ||
+            inner.End < outer.End && !AddRemainder(inner.End + 1, outer.End)) return false;
+        var body = SlideCloner.CloneShape(plan.PrimaryShape);
+        body.TextBody = null;
+        var textShape = SlideCloner.CloneShape(plan.PrimaryShape);
+        textShape.Fill = null;
+        textShape.Outline = null;
+        textShape.Effects = null;
+        var bodyBitmap = render(body);
+        var textBitmap = render(textShape);
+        if (bodyBitmap is null || textBitmap is null) return false;
+
+        CreateAndAdd(bodyBitmap, new(plan.ShapeId, null, 1), create, add, ref count);
+        CreateAndAdd(textBitmap, new(plan.ShapeId, null, 1) { ClipRects = outerRects, ExcludeClipRects = true }, create, add, ref count);
+        var group = createGroup(plan.ShapeId, 0);
+        add(group);
+        targets.RegisterParagraphRange(entrance, group);
+        void AddChild(TElement child) => addGroupChild(group, child);
+        foreach (var rects in remainder)
+            CreateAndAdd(textBitmap, new(plan.ShapeId, null, 1) { ClipRects = rects }, create, AddChild, ref count);
+        var innerElement = CreateAndAdd(textBitmap, new(plan.ShapeId, SlideShowAnimationPlaybackTargetKind.ParagraphRange, 1)
+            { ClipRects = innerRects }, create, AddChild, ref count);
+        targets.RegisterParagraphRange(exit, innerElement);
         return true;
     }
 
@@ -575,6 +650,37 @@ public static class SlideShowAnimationOverlayMaterializer
         }
         foreach (var (range, bitmap) in renderedRanges)
         {
+            if (!shapePlan.GroupWholeShape && shapePlan.ParagraphRangeShapes.Count == 1 &&
+                range.Animation.Kind == AnimationKind.Emphasis && range.Animation.PreservedIterationXml is null &&
+                range.Animation.Preset is AnimationPreset.Grow or AnimationPreset.Shrink &&
+                SlideShowPlaybackPlanner.ResolveFontSizeBehavior(range.Animation) is not null &&
+                SlideShowAnimationOverlayPlanner.CreateCharacterStyleShape(range.Shape, range.Animation) is { } resized &&
+                renderShape(resized) is { } resizedBitmap)
+            {
+                var original = CreateAndAdd(bitmap, new SlideShowAnimationOverlayElementPlan(shapePlan.ShapeId, null, 1),
+                    createElement, AddLayer, ref materializedCount);
+                var replacement = CreateAndAdd(resizedBitmap, new SlideShowAnimationOverlayElementPlan(
+                    shapePlan.ShapeId, SlideShowAnimationPlaybackTargetKind.ParagraphRange, 0),
+                    createElement, AddLayer, ref materializedCount);
+                targets.RegisterParagraphOriginal(range.Animation, original);
+                targets.RegisterParagraphRange(range.Animation, replacement);
+                continue;
+            }
+            // A single paragraph style effect needs a separate styled layer; animating
+            // the original range's opacity would hide text instead of applying style.
+            if (!shapePlan.GroupWholeShape && shapePlan.ParagraphRangeShapes.Count == 1 &&
+                SlideShowAnimationOverlayPlanner.IsParagraphStyleAddition(range.Animation) &&
+                SlideShowAnimationOverlayPlanner.CreateCharacterStyleShape(range.Shape, range.Animation) is { } styled &&
+                renderShape(styled) is { } styledBitmap)
+            {
+                CreateAndAdd(bitmap, new SlideShowAnimationOverlayElementPlan(shapePlan.ShapeId, null, 1),
+                    createElement, AddLayer, ref materializedCount);
+                var styleElement = CreateAndAdd(styledBitmap, new SlideShowAnimationOverlayElementPlan(
+                    shapePlan.ShapeId, SlideShowAnimationPlaybackTargetKind.ParagraphRange, 0),
+                    createElement, AddLayer, ref materializedCount);
+                targets.RegisterParagraphRange(range.Animation, styleElement);
+                continue;
+            }
             if (group is not null && shapePlan.AuxiliaryLayers.Any(layer =>
                 layer.TargetKind is SlideShowAnimationPlaybackTargetKind.FontStyle or SlideShowAnimationPlaybackTargetKind.FontSize))
             {
@@ -864,6 +970,20 @@ public sealed class SlideShowAnimationRendererSession
             $"{plan.EffectKind} does not use portable scalar effect tracks.",
             nameof(plan));
 
+    // Zero-length passes have no repeat interval. Render one pass without
+    // scheduling zero-delay repeat callbacks.
+    public SlideShowShapeAnimationPlaybackPlan ResolveInstantPlayback(
+        SlideShowShapeAnimationPlaybackPlan plan,
+        IReadOnlyDictionary<string, string>? effectiveColorMap = null)
+    {
+        if (plan.DurationMs != 0)
+            return plan;
+
+        // A zero simple duration has no repeat interval; render one instantaneous pass.
+        var pass = PlanRepeatPass(plan, 0, effectiveColorMap);
+        return pass with { DelayMs = plan.DelayMs };
+    }
+
     public SlideShowShapeAnimationPlaybackPlan PlanRepeatPass(
         SlideShowShapeAnimationPlaybackPlan plan,
         int passIndex,
@@ -944,6 +1064,17 @@ public sealed class SlideShowAnimationRendererSession
 
 public static class SlideShowAnimationOverlayPlanner
 {
+    internal static bool IsParagraphStyleAddition(ShapeAnimation animation)
+    {
+        if (animation.Kind != AnimationKind.Emphasis || animation.PreservedIterationXml is not null ||
+            animation.Preset is not (AnimationPreset.Bold or AnimationPreset.Underline or AnimationPreset.ChangeFontStyle))
+            return false;
+        var style = SlideShowPlaybackPlanner.ResolveFontStyleBehavior(animation);
+        return style.Italic != false && style.Bold != false && style.Underline != false &&
+            (style.Italic == true || style.Bold == true || style.Underline == true ||
+             animation.Preset is AnimationPreset.Bold or AnimationPreset.Underline);
+    }
+
     internal static bool IsCharacterStyle(ShapeAnimation animation) =>
         animation.Preset is AnimationPreset.ChangeFontStyle or AnimationPreset.Bold or AnimationPreset.Underline
         || (animation.Preset is AnimationPreset.Grow or AnimationPreset.Shrink
@@ -951,7 +1082,7 @@ public static class SlideShowAnimationOverlayPlanner
 
     internal static SlideShape? CreateCharacterStyleShape(SlideShape shape, ShapeAnimation animation) =>
         animation.Preset is AnimationPreset.Grow or AnimationPreset.Shrink
-            ? BuildFontSizeShape(shape, [animation], animation)
+            ? BuildFontSizeShape(shape, [animation], animation.HasCharacterRange ? animation : null)
             : BuildFontStyleShape(shape, [animation], animation.HasCharacterRange ? animation : null);
 
     public static SlideShowAnimationOverlayPlan Build(Presentation presentation, Slide slide)
@@ -1024,9 +1155,23 @@ public static class SlideShowAnimationOverlayPlanner
                 .Where(animation => animation.ParagraphRangeStart.HasValue)
                 .ToArray();
             var wholeAnimations = shapeAnimations.Where(animation => !animation.ParagraphRangeStart.HasValue && !animation.HasCharacterRange).ToArray();
-            // Paragraph and character overlays cannot independently paint the same text.
+            IReadOnlyDictionary<ShapeAnimation, (uint Start, uint End)>? mixedRanges = null;
+            if (characterRanges.Length == 0 && rangedAnimations.Length == 2 && wholeAnimations.Length == 0)
+            {
+                mixedRanges = SlideShowMixedTextFadePlanner.Plan(shape, [], rangedAnimations, shapeAnimations);
+                if (mixedRanges is not null)
+                {
+                    characterRanges = rangedAnimations;
+                    rangedAnimations = [];
+                }
+            }
             if (characterRanges.Length > 0 && rangedAnimations.Length > 0)
-                continue;
+            {
+                mixedRanges = SlideShowMixedTextFadePlanner.Plan(shape, characterRanges, rangedAnimations, shapeAnimations);
+                if (mixedRanges is null) continue;
+                characterRanges = shapeAnimations.Where(a => a.HasCharacterRange || a.ParagraphRangeStart.HasValue).ToArray();
+                rangedAnimations = [];
+            }
             var auxiliary = BuildAuxiliaryLayers(presentation, slide.ColorMapOverride, shape, wholeAnimations);
             if (characterRanges.Length > 0 && auxiliary.Count > 0)
                 continue;
@@ -1081,6 +1226,7 @@ public static class SlideShowAnimationOverlayPlanner
             {
                 GroupWholeShape = groupWholeShape,
                 CharacterRanges = characterRanges,
+                MixedTextRanges = mixedRanges,
                 BrushUnderline = hasBrush && shapeAnimations.Count == 1
                     ? shapeAnimations[0] : null,
                 WordFade = shapeAnimations.Count == 1 && SlideShowWordFadePlanner.Plan(shape, shapeAnimations[0]) is not null
@@ -1222,7 +1368,10 @@ public static class SlideShowAnimationOverlayPlanner
 
         var fontStyleShape = SlideCloner.CloneShape(shape);
         var styledRuns = characterTarget is null
-            ? fontStyleShape.TextBody!.Paragraphs.SelectMany(paragraph => paragraph.Runs)
+            ? fontStyleShape.TextBody!.Paragraphs
+                .Where((paragraph, index) => animation.ParagraphRangeStart is not uint start ||
+                    ((uint)index >= start && (uint)index <= (animation.ParagraphRangeEnd ?? start)))
+                .SelectMany(paragraph => paragraph.Runs)
             : TextBodyRunMutator.SplitRunsAtSelection(fontStyleShape.TextBody!,
                 (int)characterTarget.CharacterRangeStart!.Value, (int)characterTarget.CharacterRangeEnd!.Value + 1);
         foreach (var run in styledRuns)
@@ -1252,7 +1401,10 @@ public static class SlideShowAnimationOverlayPlanner
         var animation = animations.FirstOrDefault(candidate =>
             candidate.Preset is AnimationPreset.Grow or AnimationPreset.Shrink
             && SlideShowPlaybackPlanner.ResolveFontSizeBehavior(candidate) is not null);
-        var runs = shape.TextBody?.Paragraphs.SelectMany(paragraph => paragraph.Runs).ToArray();
+        var runs = shape.TextBody?.Paragraphs.Where((paragraph, index) =>
+            animation?.ParagraphRangeStart is not uint start ||
+            ((uint)index >= start && (uint)index <= (animation.ParagraphRangeEnd ?? start)))
+            .SelectMany(paragraph => paragraph.Runs).ToArray();
         var size = animation is null
             ? null
             : SlideShowPlaybackPlanner.ResolveFontSizeBehavior(animation);
@@ -1266,7 +1418,10 @@ public static class SlideShowAnimationOverlayPlanner
 
         var fontSizeShape = SlideCloner.CloneShape(shape);
         var sizedRuns = characterTarget is null
-            ? fontSizeShape.TextBody!.Paragraphs.SelectMany(paragraph => paragraph.Runs)
+            ? fontSizeShape.TextBody!.Paragraphs.Where((paragraph, index) =>
+                animation.ParagraphRangeStart is not uint start ||
+                ((uint)index >= start && (uint)index <= (animation.ParagraphRangeEnd ?? start)))
+                .SelectMany(paragraph => paragraph.Runs)
             : TextBodyRunMutator.SplitRunsAtSelection(fontSizeShape.TextBody!,
                 (int)characterTarget.CharacterRangeStart!.Value, (int)characterTarget.CharacterRangeEnd!.Value + 1);
         foreach (var run in sizedRuns)
@@ -1323,6 +1478,9 @@ public static class SlideShowAnimationStepRendererPlanner
             }
             if (targets.ParagraphRangeAnimations?.Contains(playback.Animation) == true)
             {
+                if (targets.ParagraphRangeReplacements.Contains(playback.Animation))
+                    operations.Add(BuildOperation(SlideShowAnimationPlaybackTargetKind.ParagraphRangeOriginal,
+                        playback with { HideOriginalTextLayer = true }));
                 operations.Add(BuildOperation(
                     SlideShowAnimationPlaybackTargetKind.ParagraphRange,
                     playback));

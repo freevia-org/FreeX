@@ -29,6 +29,19 @@ public sealed class ExcelParityModernTextTests
     }
 
     [Theory]
+    [InlineData("=TEXTBEFORE(\"abc\",\"\",100)", "")]
+    [InlineData("=TEXTAFTER(\"abc\",\"\",100)", "abc")]
+    [InlineData("=TEXTBEFORE(\"abc\",\"\",-100)", "abc")]
+    [InlineData("=TEXTAFTER(\"abc\",\"\",-100)", "")]
+    [InlineData("=TEXTBEFORE(\"abc\",{\"x\",\"\"},4)", "")]
+    [InlineData("=TEXTAFTER(\"abc\",{\"x\",\"\"},-4)", "")]
+    [InlineData("=TEXTBEFORE(\"abc\",\"\",4,0,0,\"fallback\")", "")]
+    public void TextBeforeAfter_EmptyDelimiterRemainsBoundaryForLargeInstance(string formula, string expected)
+    {
+        _eval.Evaluate(formula, Sheet()).Should().Be(new TextValue(expected));
+    }
+
+    [Theory]
     [InlineData("=TEXTBEFORE(\"Little Red Riding Hood's red hood\",\"Red\")", "Little ")]
     [InlineData("=TEXTBEFORE(\"Little red Riding Hood's red hood\",\"red\",2)", "Little red Riding Hood's ")]
     [InlineData("=TEXTBEFORE(\"Little red Riding Hood's red hood\",\"red\",-2)", "Little ")]

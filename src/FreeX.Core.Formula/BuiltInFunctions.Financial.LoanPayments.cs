@@ -98,6 +98,8 @@ public static partial class BuiltInFunctions
         if (nper <= 0) return ErrorValue.Num;
         // Measured against Excel: a fractional period is NOT truncated (IPMT(0.05,1.5,5,10000) is -455.308).
         if (per < 1 || per > nper) return ErrorValue.Num;
+        // Excel returns zero for the first annuity-due interest payment before evaluating the rate domain.
+        if (rate <= -1) return itype == 1 && per == 1 ? new NumberValue(0) : ErrorValue.Num;
         return NumberResult(CalcIpmt(rate, per, nper, pv, fv, itype));
     }
 
@@ -130,6 +132,7 @@ public static partial class BuiltInFunctions
         int itype = type != 0 ? 1 : 0;
         if (nper <= 0) return ErrorValue.Num;
         if (per < 1 || per > nper) return ErrorValue.Num;
+        if (rate <= -1) return ErrorValue.Num;
         double pmt  = CalcPmt(rate, nper, pv, fv, itype);
         double ipmt = CalcIpmt(rate, per, nper, pv, fv, itype);
         return NumberResult(pmt - ipmt);
@@ -154,6 +157,9 @@ public static partial class BuiltInFunctions
     {
         if (k <= 0) return pv;
         double g = 1 + rate;
+        // When the growth base rounds to one, Excel uses the zero-growth balance.
+        // Avoid losing every payment in (g^k - 1) / rate.
+        if (g == 1) return pv + pmt * k;
         if (type == 1)
         {
             double gp = Math.Pow(g, k - 1);
@@ -166,7 +172,7 @@ public static partial class BuiltInFunctions
     private static ScalarValue Cumipmt(IReadOnlyList<ScalarValue> args, IEvalContext ctx)
     {
         if (FirstError(args) is { } e) return e;
-        return MapScalarArgs(args, values => CumipmtScalar(values[0], values[1], values[2], values[3], values[4], values[5]));
+        return MapScalarArgs(args, values => values.Any(v => v is BoolValue) ? ErrorValue.Value : CumipmtScalar(values[0], values[1], values[2], values[3], values[4], values[5]));
     }
 
     private static ScalarValue CumipmtScalar(ScalarValue rateValue, ScalarValue nperValue, ScalarValue pvValue, ScalarValue startValue, ScalarValue endValue, ScalarValue typeValue)
@@ -209,7 +215,7 @@ public static partial class BuiltInFunctions
     private static ScalarValue Cumprinc(IReadOnlyList<ScalarValue> args, IEvalContext ctx)
     {
         if (FirstError(args) is { } e) return e;
-        return MapScalarArgs(args, values => CumprincScalar(values[0], values[1], values[2], values[3], values[4], values[5]));
+        return MapScalarArgs(args, values => values.Any(v => v is BoolValue) ? ErrorValue.Value : CumprincScalar(values[0], values[1], values[2], values[3], values[4], values[5]));
     }
 
     private static ScalarValue CumprincScalar(ScalarValue rateValue, ScalarValue nperValue, ScalarValue pvValue, ScalarValue startValue, ScalarValue endValue, ScalarValue typeValue)

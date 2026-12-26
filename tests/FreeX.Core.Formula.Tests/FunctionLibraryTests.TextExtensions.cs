@@ -337,6 +337,37 @@ public partial class FunctionLibraryTests
             .Should().Be(new TextValue("Example"));
     }
 
+    [Theory]
+    [InlineData("=HYPERLINK(\"https://example.invalid\",123)+1", 124)]
+    [InlineData("=HYPERLINK(\"https://example.invalid\",0)+1", 1)]
+    public void Hyperlink_NumericFriendlyName_RemainsNumeric(string formula, double expected)
+    {
+        _eval.Evaluate(formula, MakeSheet()).Should().Be(new NumberValue(expected));
+    }
+
+    [Fact]
+    public void Hyperlink_LogicalFriendlyName_RemainsLogical()
+    {
+        _eval.Evaluate("=HYPERLINK(\"https://example.invalid\",TRUE)", MakeSheet())
+            .Should().Be(new BoolValue(true));
+        _eval.Evaluate("=HYPERLINK(\"https://example.invalid\",FALSE)", MakeSheet())
+            .Should().Be(new BoolValue(false));
+    }
+
+    [Fact]
+    public void Hyperlink_FriendlyNameRange_PreservesScalarTypesAndErrors()
+    {
+        var sheet = MakeSheet(
+            (1, 1, new NumberValue(123)),
+            (2, 1, new BoolValue(true)),
+            (3, 1, ErrorValue.NA));
+        var result = _eval.Evaluate("=HYPERLINK(\"https://example.invalid\",A1:A3)", sheet)
+            .Should().BeOfType<RangeValue>().Subject;
+        result.At(1, 1).Should().Be(new NumberValue(123));
+        result.At(2, 1).Should().Be(new BoolValue(true));
+        result.At(3, 1).Should().Be(ErrorValue.NA);
+    }
+
     [Fact]
     public void Hyperlink_ReturnsLinkLocationWhenFriendlyNameIsOmitted()
     {

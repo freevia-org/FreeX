@@ -6303,6 +6303,147 @@ public sealed class SmartArtTests : IDisposable
     }
 
     [Fact]
+    public void Compositor_ChevronList_RendersSharedGroupedChevrons()
+    {
+        var path = MakeSmartArtPptxWithNodeTree(
+            layoutUniqueId: "urn:microsoft.com/office/officeart/2005/8/layout/chevronList",
+            nodes: [("r", "Group"), ("a", "First"), ("b", "Second")],
+            parOfConnections: [("r", "a"), ("r", "b")]);
+        var pres = PptxPackageReader.Read(path);
+        var data = pres.Slides[0].Shapes.First(s => s.Kind == SlideShapeKind.SmartArt).SmartArt!.Data!;
+        data.Family.Should().Be(SmartArtFamily.List);
+        data.IsLiveLayoutSupported.Should().BeTrue();
+        var shapes = SlideCompositor.Compose(pres, pres.Slides[0]).Skip(1).OfType<DrawOp.Shape>().ToList();
+        shapes.Should().HaveCount(3);
+        shapes.Select(s => s.Text?.Paragraphs.FirstOrDefault()?.Runs.FirstOrDefault()?.Text)
+            .Should().Equal("Group", "First", "Second");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ThemePictureGrid_ReaderAndCompositorUseBoundedSharedPlan(bool nested)
+    {
+        var path = MakeSmartArtPptxWithNodeTree(
+            layoutUniqueId: "urn:microsoft.com/office/officeart/2011/layout/ThemePictureGrid",
+            nodes: [("a", "Feature"), ("b", "Second"), ("c", "Third")],
+            parOfConnections: nested ? [("a", "b")] : []);
+        var pres = PptxPackageReader.Read(path);
+        var data = pres.Slides[0].Shapes.First(s => s.Kind == SlideShapeKind.SmartArt).SmartArt!.Data!;
+        data.Family.Should().Be(SmartArtFamily.List);
+        data.IsLiveLayoutSupported.Should().Be(!nested);
+        if (nested) return;
+        var shapes = SlideCompositor.Compose(pres, pres.Slides[0]).Skip(1).OfType<DrawOp.Shape>().ToList();
+        shapes.Select(s => s.Text?.Paragraphs.FirstOrDefault()?.Runs.FirstOrDefault()?.Text)
+            .Should().Contain(new[] { "Feature", "Second", "Third", "Add picture" });
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AlternatingPictureCircles_ReaderAndCompositorUseBoundedSharedPlan(bool nested)
+    {
+        var path = MakeSmartArtPptxWithNodeTree(
+            layoutUniqueId: "urn:microsoft.com/office/officeart/2008/layout/AlternatingPictureCircles",
+            nodes: [("a", "First"), ("b", "Second"), ("c", "Third")],
+            parOfConnections: nested ? [("a", "b")] : []);
+        var pres = PptxPackageReader.Read(path);
+        var data = pres.Slides[0].Shapes.First(s => s.Kind == SlideShapeKind.SmartArt).SmartArt!.Data!;
+        data.Family.Should().Be(SmartArtFamily.List);
+        data.IsLiveLayoutSupported.Should().Be(!nested);
+        if (nested) return;
+        var shapes = SlideCompositor.Compose(pres, pres.Slides[0]).Skip(1).OfType<DrawOp.Shape>().ToList();
+        shapes.Select(s => s.Text?.Paragraphs.FirstOrDefault()?.Runs.FirstOrDefault()?.Text)
+            .Should().Contain(new[] { "First", "Second", "Third", "Add picture" });
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void PictureOrgChart_ReaderAndCompositorUseBoundedSharedPlan(bool deep)
+    {
+        var path = MakeSmartArtPptxWithNodeTree(
+            layoutUniqueId: "urn:microsoft.com/office/officeart/2005/8/layout/pictureOrgChart+Icon",
+            nodes: [("r", "Director"), ("c", "Team"), ("g", "Member"), ("x", "Extra")],
+            parOfConnections: [("r", "c"), ("c", "g"), (deep ? "g" : "r", "x")]);
+        var pres = PptxPackageReader.Read(path);
+        var data = pres.Slides[0].Shapes.First(s => s.Kind == SlideShapeKind.SmartArt).SmartArt!.Data!;
+        data.Family.Should().Be(SmartArtFamily.Hierarchy);
+        data.IsLiveLayoutSupported.Should().Be(!deep);
+        if (deep) return;
+        var shapes = SlideCompositor.Compose(pres, pres.Slides[0]).Skip(1).OfType<DrawOp.Shape>().ToList();
+        shapes.Select(s => s.Text?.Paragraphs.FirstOrDefault()?.Runs.FirstOrDefault()?.Text)
+            .Should().Contain(new[] { "Director", "Team", "Member", "Extra", "Add picture" });
+    }
+
+    [Fact]
+    public void Compositor_CirclePictureHierarchy_RendersSharedTreeAndPlaceholders()
+    {
+        var path = MakeSmartArtPptxWithNodeTree(
+            layoutUniqueId: "urn:microsoft.com/office/officeart/2005/8/layout/circlePictureHierarchy",
+            nodes: [("r", "Root"), ("c", "Team")], parOfConnections: [("r", "c")]);
+        var pres = PptxPackageReader.Read(path);
+        var data = pres.Slides[0].Shapes.First(s => s.Kind == SlideShapeKind.SmartArt).SmartArt!.Data!;
+        data.Family.Should().Be(SmartArtFamily.Hierarchy);
+        data.IsLiveLayoutSupported.Should().BeTrue();
+        var shapes = SlideCompositor.Compose(pres, pres.Slides[0]).Skip(1).OfType<DrawOp.Shape>().ToList();
+        shapes.Select(s => s.Text?.Paragraphs.FirstOrDefault()?.Runs.FirstOrDefault()?.Text)
+            .Should().Contain(new[] { "Root", "Team", "Add picture" });
+    }
+
+    [Fact]
+    public void Compositor_NestedTarget_RendersSharedDiscsAndEditableLabels()
+    {
+        var path = MakeSmartArtPptxWithNodeTree(
+            layoutUniqueId: "urn:microsoft.com/office/officeart/2005/8/layout/nestedTarget",
+            nodes: [("a", "Outer"), ("b", "Middle"), ("c", "Center")], parOfConnections: []);
+        var pres = PptxPackageReader.Read(path);
+        var data = pres.Slides[0].Shapes.First(s => s.Kind == SlideShapeKind.SmartArt).SmartArt!.Data!;
+        data.Family.Should().Be(SmartArtFamily.Relationship);
+        data.IsLiveLayoutSupported.Should().BeTrue();
+        var shapes = SlideCompositor.Compose(pres, pres.Slides[0]).Skip(1).OfType<DrawOp.Shape>().ToList();
+        shapes.Should().HaveCount(6);
+        shapes.Where(s => s.Text is null).Should().HaveCount(3);
+        shapes.Select(s => s.Text?.Paragraphs.FirstOrDefault()?.Runs.FirstOrDefault()?.Text)
+            .Where(t => t is not null).Should().Equal("Outer", "Middle", "Center");
+    }
+
+    [Fact]
+    public void Compositor_CircleRelationship_RendersSharedCentralAndSatelliteCircles()
+    {
+        var path = MakeSmartArtPptxWithNodeTree(
+            layoutUniqueId: "urn:microsoft.com/office/officeart/2005/8/layout/circleRelationship",
+            nodes: [("r", "Central"), ("a", "Related A"), ("b", "Related B")],
+            parOfConnections: [("r", "a"), ("r", "b")]);
+        var pres = PptxPackageReader.Read(path);
+        var data = pres.Slides[0].Shapes.First(s => s.Kind == SlideShapeKind.SmartArt).SmartArt!.Data!;
+        data.Family.Should().Be(SmartArtFamily.Relationship);
+        data.IsLiveLayoutSupported.Should().BeTrue();
+        var shapes = SlideCompositor.Compose(pres, pres.Slides[0]).Skip(1).OfType<DrawOp.Shape>().ToList();
+        shapes.Should().HaveCount(3);
+        shapes.Select(s => s.Text?.Paragraphs.FirstOrDefault()?.Runs.FirstOrDefault()?.Text)
+            .Should().Equal("Central", "Related A", "Related B");
+    }
+
+    [Fact]
+    public void Compositor_FunnelRelationship_RendersSharedSectionsAndRim()
+    {
+        var path = MakeSmartArtPptxWithNodeTree(
+            layoutUniqueId: "urn:microsoft.com/office/officeart/2005/8/layout/funnel",
+            nodes: [("n1", "Input"), ("n2", "Filter"), ("n3", "Output")],
+            parOfConnections: []);
+        var pres = PptxPackageReader.Read(path);
+        var data = pres.Slides[0].Shapes.First(s => s.Kind == SlideShapeKind.SmartArt).SmartArt!.Data!;
+        data.Family.Should().Be(SmartArtFamily.Relationship);
+        data.IsLiveLayoutSupported.Should().BeTrue();
+        var shapes = SlideCompositor.Compose(pres, pres.Slides[0]).Skip(1).OfType<DrawOp.Shape>().ToList();
+        shapes.Should().HaveCount(4, "three editable sections and a rim are shared by both hosts");
+        shapes.Select(s => s.Text?.Paragraphs.FirstOrDefault()?.Runs.FirstOrDefault()?.Text)
+            .Should().Contain(new[] { "Input", "Filter", "Output" });
+        shapes.Where(s => s.Text is null).Should().ContainSingle();
+    }
+
+    [Fact]
     public void Compositor_GearCycleSmartArt_RendersSharedLiveShapes()
     {
         var pptxPath = MakeSmartArtPptxWithNodeTree(
@@ -6320,14 +6461,14 @@ public sealed class SmartArtTests : IDisposable
         var ops = SlideCompositor.Compose(pres, pres.Slides[0]);
         var liveShapes = ops.Skip(1).OfType<DrawOp.Shape>().ToList();
 
-        liveShapes.Should().HaveCount(8, "four gear-cycle boxes plus four connectors should render from shared live data");
+        liveShapes.Should().HaveCount(36, "four editable gear hubs each have eight teeth");
         var renderedText = liveShapes
             .Select(op => op.Text?.Paragraphs.FirstOrDefault()?.Runs.FirstOrDefault()?.Text)
             .ToList();
         renderedText.Should().Contain("Initiate");
         renderedText.Should().Contain("Improve");
         liveShapes.Where(op => op.Text is null)
-            .Should().HaveCount(4, "WPF and Avalonia hosts consume shared gear-cycle connector DrawOps");
+            .Should().HaveCount(32, "WPF and Avalonia consume the shared editable tooth DrawOps");
     }
 
     [Fact]

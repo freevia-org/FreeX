@@ -6,6 +6,15 @@ namespace FreeX.App.Host.Tests;
 public sealed partial class CustomViewsDialogXamlTests
 {
     [Fact]
+    public void AddCustomView_ResolvesDefaultNameAgainstExistingWorkbookViews()
+    {
+        var source = DialogSourceTestSupport.ReadHostSources("CustomViewsDialog.xaml.cs");
+        var method = SourceMethodExtractor.ExtractMethodSource(source, "private void AddButton_Click(");
+        method.Should().Contain("CustomViewsPlanner.SuggestDefaultName(");
+        method.Should().Contain("_workbook,");
+    }
+
+    [Fact]
     public void CustomViewNameDialog_ExposesKeyboardAccessKeys()
     {
         var source = DialogSourceTestSupport.ReadHostSources("CustomViewNameDialog.cs");

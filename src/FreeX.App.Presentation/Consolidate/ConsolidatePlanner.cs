@@ -71,7 +71,7 @@ public static class ConsolidatePlanner
 
         var rowLabels = new List<string>();
         var colLabels = new List<string>();
-        var buckets = new Dictionary<(string Row, string Col), Bucket>();
+        var buckets = new Dictionary<(string Row, string Col), Bucket>(new LabelKeyComparer());
 
         foreach (var source in sources)
             CollectSource(source, options, bodyStartRow, bodyStartCol, rowLabels, colLabels, buckets);
@@ -99,6 +99,8 @@ public static class ConsolidatePlanner
             var rowLabel = options.UseLeftColumnLabels
                 ? source.CellAt(row, 0).LabelText()
                 : RowPositionLabel(row - bodyStartRow);
+            if (options.UseLeftColumnLabels && rowLabel.Length == 0)
+                continue;
             AddUnique(rowLabels, rowLabel);
 
             for (var col = bodyStartCol; col < colCount; col++)
@@ -106,6 +108,8 @@ public static class ConsolidatePlanner
                 var colLabel = options.UseTopRowLabels
                     ? source.CellAt(0, col).LabelText()
                     : ColumnPositionLabel(col - bodyStartCol);
+                if (options.UseTopRowLabels && colLabel.Length == 0)
+                    continue;
                 AddUnique(colLabels, colLabel);
 
                 var key = (rowLabel, colLabel);
@@ -178,6 +182,17 @@ public static class ConsolidatePlanner
     private static string RowPositionLabel(int offset) => $"Row {offset + 1}";
 
     private static string ColumnPositionLabel(int offset) => $"Column {offset + 1}";
+
+    private sealed class LabelKeyComparer : IEqualityComparer<(string Row, string Col)>
+    {
+        public bool Equals((string Row, string Col) x, (string Row, string Col) y) =>
+            StringComparer.OrdinalIgnoreCase.Equals(x.Row, y.Row) &&
+            StringComparer.OrdinalIgnoreCase.Equals(x.Col, y.Col);
+
+        public int GetHashCode((string Row, string Col) value) => HashCode.Combine(
+            StringComparer.OrdinalIgnoreCase.GetHashCode(value.Row),
+            StringComparer.OrdinalIgnoreCase.GetHashCode(value.Col));
+    }
 
     private sealed class Bucket
     {

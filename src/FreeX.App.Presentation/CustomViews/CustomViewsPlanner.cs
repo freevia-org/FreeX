@@ -109,13 +109,21 @@ public static class CustomViewsPlanner
     }
 
     /// <summary>
-    /// Suggests the next default name for a new view ("View 1", "View 2", …) based on the current view count.
+    /// Suggests an unused default name for a new view ("View 1", "View 2", …).
     /// The shell passes the resulting <paramref name="format"/> ("View {0}") so the label is localizable.
     /// </summary>
     public static string SuggestDefaultName(Workbook workbook, string format)
     {
         ArgumentNullException.ThrowIfNull(workbook);
-        return SuggestDefaultName(workbook.CustomViews.Count, format);
+        ArgumentNullException.ThrowIfNull(format);
+        var index = workbook.CustomViews.Count;
+        for (var attempt = 0; attempt <= workbook.CustomViews.Count; attempt++)
+        {
+            var name = SuggestDefaultName(index++, format);
+            if (CustomViewStatePlanner.FindViewIndex(workbook, name) < 0)
+                return name;
+        }
+        throw new ArgumentException("The format must produce distinct view names.", nameof(format));
     }
 
     /// <summary>

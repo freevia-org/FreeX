@@ -21,8 +21,7 @@ public static class AutoFilterChecklistPlanner
         // R104-app-presentation-autofilter-totalsrow-1: when range is a structured table's raw
         // Range and its Totals Row is shown, range.End.Row IS the Totals Row -- exclude it from the
         // distinct-values scan the same way the interactive filter-apply commands already do.
-        var lastRow = AutoFilterRangeResolver.GetFilterableLastRow(sheet, range);
-        for (var row = AutoFilterRangeResolver.GetFilterableFirstRow(sheet, range); row <= lastRow; row++)
+        foreach (var row in AutoFilterRangeResolver.EnumerateChecklistRows(sheet, range, col))
         {
             var text = ToFilterText(sheet.GetValue(row, col));
             if (seen.Add(text))
@@ -89,8 +88,7 @@ public static class AutoFilterChecklistPlanner
         // or custom formula result, not a data row) -- exclude it from the checklist exactly like
         // the interactive filter-apply commands (FilterCommand/TopBottomFilterCommand/
         // AverageFilterCommand/FilterConditionCommand) already do via GetFilterableLastRow.
-        var lastRow = AutoFilterRangeResolver.GetFilterableLastRow(sheet, range);
-        for (var row = AutoFilterRangeResolver.GetFilterableFirstRow(sheet, range); row <= lastRow; row++)
+        foreach (var row in AutoFilterRangeResolver.EnumerateChecklistRows(sheet, range, col))
         {
             var value = sheet.GetValue(row, col);
             var normalized = ToFilterText(value);

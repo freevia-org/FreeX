@@ -66,6 +66,8 @@ public sealed class TestInfrastructureCentralizationTests
     private static readonly IReadOnlyDictionary<string, string> DirectoryDeleteAllowList =
         new Dictionary<string, string>(StringComparer.Ordinal)
         {
+            ["freep/TestSupport/HostAccess.Avalonia/AutosaveAdapter.TestAccess.cs"] =
+                "owns headless autosave stores with per-adapter disposal and process-exit root cleanup in the host-access assembly",
             ["freep/FreeP.App.Host.Tests/R139_ExportPdfFeedbackPortCrossThreadTests.cs"] =
                 "file-system port adapter that forwards DeleteDirectory to the real file system",
             ["freep/FreeP.App.Presentation.Tests/PresentationFileCommandSessionTests.cs"] =

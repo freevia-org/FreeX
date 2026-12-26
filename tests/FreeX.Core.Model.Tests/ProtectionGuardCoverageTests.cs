@@ -460,6 +460,14 @@ public class ProtectionGuardCoverageTests
             ["AddChartSeriesReferenceCommand"] = (wb, sheet) => new AddChartSeriesReferenceCommand(sheet.Id, AddChartForProtectionTest(sheet), "A1", "A2"),
             ["AddChartXySeriesReferencesCommand"] = (wb, sheet) => new AddChartXySeriesReferencesCommand(sheet.Id, AddChartForProtectionTest(sheet), "A1", "A1", "A2", null),
             ["SetChartCategoryReferenceCommand"] = (wb, sheet) => new SetChartCategoryReferenceCommand(sheet.Id, AddChartForProtectionTest(sheet), "A1"),
+            ["SetChartHyperlinkCommand"] = (wb, sheet) => new SetChartHyperlinkCommand(sheet.Id, AddChartForProtectionTest(sheet), new DrawingObjectHyperlink("https://example.test", "External")),
+            ["SetDrawingObjectHyperlinkCommand"] = (wb, sheet) =>
+            {
+                var shape = new DrawingShapeModel { Anchor = new CellAddress(sheet.Id, 1, 1) };
+                sheet.DrawingShapes.Add(shape);
+                return new SetDrawingObjectHyperlinkCommand(sheet.Id, SelectionPaneObjectKind.Shape, shape.Id,
+                    new DrawingObjectHyperlink("https://example.test", "External"));
+            },
             ["SetChartPointFormatCommand"] = (wb, sheet) => new SetChartPointFormatCommand(sheet.Id, AddChartForProtectionTest(sheet), 0, 0, null, null),
             ["SetChartSeriesNameReferenceCommand"] = (wb, sheet) => new SetChartSeriesNameReferenceCommand(sheet.Id, AddChartForProtectionTest(sheet), 0, "A1"),
             ["SetChartSeriesValuesCommand"] = (wb, sheet) => new SetChartSeriesValuesCommand(sheet.Id, AddChartForProtectionTest(sheet), 0, "A2"),

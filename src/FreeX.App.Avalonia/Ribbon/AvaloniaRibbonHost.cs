@@ -488,9 +488,9 @@ internal static class AvaloniaRibbonComposition
         Bind("Format Painter", callbacks.FormatPainter);
 
         if (callbacks.SetFontSize is { } setFontSize)
-            Register(registry, "Font Size", new ValueRibbonCommand(setFontSize));
+            Register(registry, "Font Size", CreateStatefulValueRelayCommand("Font Size", setFontSize));
         if (callbacks.SetFontName is { } setFontName)
-            Register(registry, "Font", new ValueRibbonCommand(setFontName));
+            Register(registry, "Font", CreateStatefulValueRelayCommand("Font", setFontName));
         Bind(FreeXRibbonCommandIds.DataSortAscending, callbacks.SortAscending);
         Bind(FreeXRibbonCommandIds.DataSortDescending, callbacks.SortDescending);
         Bind(FreeXRibbonCommandIds.DataFilter, callbacks.ToggleFilter);

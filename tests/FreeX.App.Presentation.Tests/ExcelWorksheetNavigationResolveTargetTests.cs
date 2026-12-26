@@ -180,6 +180,28 @@ public sealed class ExcelWorksheetNavigationResolveTargetTests
         ExcelWorksheetNavigationPlanner.FindHorizontalDataBoundary(sheet, At(sheet, 1, 1), 1).Should().Be(At(sheet, 1, 4));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void DataBoundaryJumps_TreatUncalculatedFormulasAsOccupied(bool vertical)
+    {
+        var (_, sheet) = NewSheet();
+        CellAddress Position(uint index) => vertical ? At(sheet, index, 1) : At(sheet, 1, index);
+        CellAddress Jump(uint index) => vertical
+            ? ExcelWorksheetNavigationPlanner.FindVerticalDataBoundary(sheet, Position(index), 1)
+            : ExcelWorksheetNavigationPlanner.FindHorizontalDataBoundary(sheet, Position(index), 1);
+
+        sheet.SetCell(Position(2), new NumberValue(2));
+        sheet.SetFormula(Position(3), "IF(TRUE,\"\",1)");
+        sheet.SetFormula(Position(5), "1+1");
+        sheet.GetValue(Position(3)).Should().BeOfType<BlankValue>();
+
+        Jump(1).Should().Be(Position(2));
+        Jump(2).Should().Be(Position(3));
+        Jump(3).Should().Be(Position(5));
+        Jump(4).Should().Be(Position(5));
+    }
+
     [Fact]
     public void PlainSteps_StopAtCurrentCellWhenRemainingDimensionsAreHidden()
     {

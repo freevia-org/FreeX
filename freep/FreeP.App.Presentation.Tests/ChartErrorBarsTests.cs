@@ -44,6 +44,7 @@ public sealed class ChartErrorBarsTests
             Trendline = new ChartTrendline
             {
                 Type = ChartTrendlineType.MovingAverage,
+                Intercept = 1.25,
                 MovingAveragePeriod = 3,
                 Forward = 1.5,
                 Backward = 0.5,
@@ -75,6 +76,7 @@ public sealed class ChartErrorBarsTests
 
         roundTripped.Should().NotBeNull();
         roundTripped!.Type.Should().Be(ChartTrendlineType.MovingAverage);
+        roundTripped.Intercept.Should().Be(1.25);
         roundTripped.MovingAveragePeriod.Should().Be(3);
         roundTripped.Forward.Should().Be(1.5);
         roundTripped.Backward.Should().Be(0.5);
@@ -199,6 +201,88 @@ public sealed class ChartErrorBarsTests
         roundTripped.ValueType.Should().Be(ChartErrorValueType.Fixed);
         roundTripped.Value.Should().Be(1.25);
         roundTripped.NoEndCap.Should().BeTrue();
+    }
+
+    [Fact]
+    public void ErrorBars_CustomCachesAndFormulasRoundTrip()
+    {
+        var chart = new ChartShape { ChartType = ChartType.Line };
+        var series = new ChartSeries
+        {
+            ErrorBars = new ChartErrorBars
+            {
+                ValueType = ChartErrorValueType.Custom,
+                PlusValues = new double?[] { 1, null, 3 },
+                MinusValues = new double?[] { 4, 5, 6 },
+                PlusFormula = "Sheet1!$B$2:$B$4",
+            },
+        };
+        series.Values.AddRange(new double?[] { 10, 20, 30 });
+        chart.Series.Add(series);
+        var presentation = new Presentation();
+        var slide = new Slide();
+        slide.Shapes.Add(new SlideShape { Id = 1, Name = "C", Kind = SlideShapeKind.Chart, ExtentCxEmu = 1_000_000, ExtentCyEmu = 1_000_000, Chart = chart });
+        presentation.Slides.Add(slide);
+        using var stream = new MemoryStream();
+        PptxPackageWriter.Write(presentation, stream);
+        stream.Position = 0;
+        var bars = PptxPackageReader.Read(stream).Slides[0].Shapes[0].Chart!.Series[0].ErrorBars!;
+        bars.ValueType.Should().Be(ChartErrorValueType.Custom);
+        bars.PlusFormula.Should().Be("Sheet1!$B$2:$B$4");
+        bars.PlusValues.Should().Equal(1, null, 3);
+        bars.MinusValues.Should().Equal(4, 5, 6);
+        bars.Clone().PlusValues.Should().NotBeSameAs(bars.PlusValues);
+    }
+
+    [Theory]
+    [InlineData(ChartErrorValueType.StandardDeviation)]
+    [InlineData(ChartErrorValueType.StandardError)]
+    public void ErrorBars_StatisticalTypesRoundTrip(ChartErrorValueType type)
+    {
+        var chart = new ChartShape { ChartType = ChartType.Line };
+        var series = new ChartSeries { ErrorBars = new ChartErrorBars { ValueType = type, Value = 2 } };
+        series.Values.AddRange(new double?[] { 1, 2, 3 });
+        chart.Series.Add(series);
+        var presentation = new Presentation();
+        var slide = new Slide();
+        slide.Shapes.Add(new SlideShape { Id = 1, Name = "C", Kind = SlideShapeKind.Chart, ExtentCxEmu = 1_000_000, ExtentCyEmu = 1_000_000, Chart = chart });
+        presentation.Slides.Add(slide);
+        using var stream = new MemoryStream();
+        PptxPackageWriter.Write(presentation, stream);
+        stream.Position = 0;
+        var restored = PptxPackageReader.Read(stream).Slides[0].Shapes[0].Chart!.Series[0].ErrorBars!;
+        restored.ValueType.Should().Be(type);
+        restored.Value.Should().Be(type == ChartErrorValueType.StandardError ? 0 : 2);
+    }
+
+    [Theory]
+    [InlineData(ChartType.Scatter)]
+    [InlineData(ChartType.Bubble)]
+    public void ErrorBars_RoundTripBothNumericAxes(ChartType type)
+    {
+        var chart = new ChartShape { ChartType = type };
+        var series = new ChartSeries
+        {
+            ErrorBars = new ChartErrorBars { Direction = ChartErrorDirection.X, Value = 10, ValueType = ChartErrorValueType.Percentage },
+            SecondaryErrorBars = new ChartErrorBars { Direction = ChartErrorDirection.Y, Value = 3, NoEndCap = true },
+        };
+        series.XValues.AddRange(new double?[] { 10, 20 });
+        series.Values.AddRange(new double?[] { 100, 200 });
+        series.BubbleSizes.AddRange(new double?[] { 2, 4 });
+        chart.Series.Add(series);
+        var presentation = new Presentation();
+        var slide = new Slide();
+        slide.Shapes.Add(new SlideShape { Id = 1, Name = "C", Kind = SlideShapeKind.Chart, ExtentCxEmu = 1_000_000, ExtentCyEmu = 1_000_000, Chart = chart });
+        presentation.Slides.Add(slide);
+        using var stream = new MemoryStream();
+        PptxPackageWriter.Write(presentation, stream);
+        stream.Position = 0;
+        var restored = PptxPackageReader.Read(stream).Slides[0].Shapes[0].Chart!.Series[0];
+        restored.ErrorBars!.Direction.Should().Be(ChartErrorDirection.X);
+        restored.ErrorBars.Value.Should().Be(10);
+        restored.SecondaryErrorBars!.Direction.Should().Be(ChartErrorDirection.Y);
+        restored.SecondaryErrorBars.Value.Should().Be(3);
+        restored.SecondaryErrorBars.NoEndCap.Should().BeTrue();
     }
 
     [Fact]

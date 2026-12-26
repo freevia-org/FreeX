@@ -115,6 +115,8 @@ public static partial class DocxWriter
         // keep round-tripping tagged as placeholder text via a stale w:showingPlcHdr. Mutates `document`'s
         // runs in place to clear that stale flag, mirroring how the reader already mutates on load.
         preservedParts = CustomXmlDataBindingResolver.WriteBoundTextEdits(document, preservedParts);
+        preservedParts = ChartSeriesValuePreservation.Prepare(
+            EnumerateParagraphs(document).SelectMany(p => p.Runs).Select(r => r.Chart).OfType<Chart>(), preservedParts);
         var usedPartNames = CreateUsedPartNameSet(preservedParts);
 
         // Assign a relationship + media id to every inline image up front so document.xml, the
@@ -128,7 +130,7 @@ public static partial class DocxWriter
         var embeddedObjects = CollectEmbeddedObjects(document, images, usedPartNames);
         // Charts and SmartArt share the document-wide wp:docPr id space with ordinary images and shapes.
         // Collect embedded-object icons first so every subsequent drawing family can reserve a disjoint range.
-        var charts = CollectCharts(document, usedPartNames, drawingIdSeed: images.Count);
+        var charts = CollectCharts(document, usedPartNames, preservedParts, drawingIdSeed: images.Count);
         // Assign four relationship ids + four part names to every inline SmartArt diagram the same way
         // (a diagram is four separate XML parts referenced from the run drawing by dgm:relIds).
         var smartArts = CollectSmartArts(document, drawingIdSeed: images.Count + charts.Count);
@@ -523,13 +525,14 @@ public static partial class DocxWriter
     private static List<ChartPart> CollectCharts(
         TextDocument document,
         HashSet<string> usedPartNames,
+        IReadOnlyList<PreservedPart> preservedParts,
         int drawingIdSeed = 0)
     {
         var charts = new List<ChartPart>();
         foreach (var paragraph in EnumerateParagraphs(document))
             foreach (var run in paragraph.Runs)
             {
-                if (run.Chart is { } chart && !ChartSourceFingerprint.CanPreserve(chart, document.Preserved.Parts))
+                if (run.Chart is { } chart && !ChartSourceFingerprint.CanPreserve(chart, preservedParts, document.Preserved.Parts))
                     Add(chart);
                 if (run.DrawingGroup is { } group)
                     foreach (var groupedChart in EnumerateDrawingGroupChildren(group).OfType<Chart>())
@@ -1695,7 +1698,7 @@ public static partial class DocxWriter
         foreach (var paragraph in EnumerateParagraphs(document))
             foreach (var run in paragraph.Runs)
             {
-                if (run.Chart is not null && !ChartSourceFingerprint.CanPreserve(run.Chart, preservedParts))
+                if (run.Chart is not null && !ChartSourceFingerprint.CanPreserve(run.Chart, preservedParts, document.Preserved.Parts))
                     chartsByRun[run] = charts[nextChart++];
                 if (run.EmbeddedObject is not null)
                     embeddedByRun[run] = embeddedObjects[nextEmbedded++];
@@ -4140,6 +4143,7 @@ public static partial class DocxWriter
                 TabStopAlignment.Center => "center",
                 TabStopAlignment.Right => "right",
                 TabStopAlignment.Decimal => "decimal",
+                TabStopAlignment.Bar => "bar",
                 _ => "left"
             }),
             new XAttribute(W + "pos", PointsToDxa(stop.PositionPt)));
@@ -4149,6 +4153,8 @@ public static partial class DocxWriter
                 TabLeader.Dots => "dot",
                 TabLeader.Dashes => "hyphen",
                 TabLeader.Underline => "underscore",
+                TabLeader.Heavy => "heavy",
+                TabLeader.MiddleDot => "middleDot",
                 _ => "none"
             }));
         return tab;
@@ -8262,7 +8268,7 @@ public static partial class DocxWriter
             && double.IsFinite(x) ? x : index + 1;
 
     /// <summary>Builds a c:title carrying a single rich-text run with the chart title text.</summary>
-    private static XElement BuildChartTitle(string title) =>
+    internal static XElement BuildChartTitle(string title) =>
         new(C + "title",
             new XElement(C + "tx",
                 new XElement(C + "rich",

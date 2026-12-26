@@ -1659,7 +1659,7 @@ public static class PptxPackageReader
         if (notesTarget is not null)
         {
             var notesPath = ResolveRelationshipTargetZipPath(archive, GetDirectoryName(slidePath), notesTarget);
-            ReadNotesSlide(slide, archive, notesPath, scheme);
+            ReadNotesSlide(slide, archive, notesPath, scheme, allSlides, slidePartPathToId);
         }
 
         // p:hf — header/footer visibility flags
@@ -1699,7 +1699,9 @@ public static class PptxPackageReader
     /// Leaves all four untouched when the part is missing or contains no shapes.
     /// Tolerates slides with no notes without throwing.
     /// </summary>
-    private static void ReadNotesSlide(Slide slide, ZipArchive archive, string notesPath, PresentationColorScheme scheme)
+    private static void ReadNotesSlide(
+        Slide slide, ZipArchive archive, string notesPath, PresentationColorScheme scheme,
+        List<Slide>? allSlides, IReadOnlyDictionary<string, string>? slidePartPathToId)
     {
         var xml = TryLoadXmlPart(archive, notesPath);
         if (xml?.Root is null) return;
@@ -1764,7 +1766,9 @@ public static class PptxPackageReader
                     var txBody = spEl.Element(P + "txBody");
                     if (txBody is not null)
                     {
-                        var body = ReadTxBody(txBody, scheme);
+                        var notesRels = OpcRelationships.LoadTargets(archive, GetRelationshipPartPath(notesPath));
+                        var body = ReadTxBody(txBody, scheme, notesRels, allSlides,
+                            GetDirectoryName(notesPath), slidePartPathToId, archive, notesPath);
                         // Only treat as notes if there is actual text (ignore fully empty bodies).
                         if (body.Paragraphs.Count > 0 &&
                             body.Paragraphs.Any(para => para.Runs.Count > 0 && para.Runs.Any(r => !string.IsNullOrEmpty(r.Text))))
@@ -3031,7 +3035,46 @@ public static class PptxPackageReader
             {
                 hierarchyData.IsLiveLayoutSupported = true;
             }
+            else if (smart.Data is { } balanceData && IsBalanceLayout(balanceData.LayoutUniqueId)
+                     && SmartArtNodeTraversal.FlattenPreorder(balanceData).Count == 2
+                     && CanUseSimpleNodeCache(smart, balanceData))
+            {
+                balanceData.IsLiveLayoutSupported = true;
+            }
+            else if (smart.Data is { } funnelData && IsFunnelLayout(funnelData.LayoutUniqueId)
+                     && SmartArtNodeTraversal.FlattenPreorder(funnelData).Count is >= 2 and <= 5
+                     && CanUseSimpleNodeCache(smart, funnelData))
+            {
+                funnelData.IsLiveLayoutSupported = true;
+            }
+            else if (smart.Data is { } circleData && IsCircleRelationshipLayout(circleData.LayoutUniqueId)
+                     && HasCircleRelationshipTopology(circleData) && CanUseSimpleNodeCache(smart, circleData))
+            {
+                circleData.IsLiveLayoutSupported = true;
+            }
+            else if (smart.Data is { } targetData && IsNestedTargetLayout(targetData.LayoutUniqueId)
+                     && CanUseNestedTarget(targetData) && CanUseSimpleNodeCache(smart, targetData))
+            {
+                targetData.IsLiveLayoutSupported = true;
+            }
+            else if (smart.Data is { } chevronData && IsChevronListLayout(chevronData.LayoutUniqueId)
+                     && HasChevronListTopology(chevronData) && CanUseSimpleNodeCache(smart, chevronData))
+            {
+                chevronData.IsLiveLayoutSupported = true;
+            }
             TryAttachPictureNodePictures(smart, archive);
+            if (smart.Data is { } pictureHierarchy && IsCirclePictureHierarchyLayout(pictureHierarchy.LayoutUniqueId)
+                && !HasCirclePictureHierarchyTopology(pictureHierarchy))
+                pictureHierarchy.IsLiveLayoutSupported = false;
+            if (smart.Data is { } pictureOrg && IsPictureOrgChartLayout(pictureOrg.LayoutUniqueId)
+                && !HasPictureOrgChartTopology(pictureOrg))
+                pictureOrg.IsLiveLayoutSupported = false;
+            if (smart.Data is { } circles && IsAlternatingPictureCirclesLayout(circles.LayoutUniqueId)
+                && !HasAlternatingPictureCirclesTopology(circles))
+                circles.IsLiveLayoutSupported = false;
+            if (smart.Data is { } themeGrid && IsThemePictureGridLayout(themeGrid.LayoutUniqueId)
+                && !HasThemePictureGridTopology(themeGrid))
+                themeGrid.IsLiveLayoutSupported = false;
         }
         catch
         {
@@ -3767,6 +3810,29 @@ public static class PptxPackageReader
             // native caches remain authoritative until their roles are proven.
             data.IsLiveLayoutSupported = false;
         }
+
+        if (IsBalanceLayout(layoutUniqueId) && smart.FallbackShapes.Count == 0
+            && SmartArtNodeTraversal.FlattenPreorder(data).Count == 2)
+            data.IsLiveLayoutSupported = true;
+
+        if (IsFunnelLayout(layoutUniqueId) && smart.FallbackShapes.Count == 0 &&
+            SmartArtNodeTraversal.FlattenPreorder(data).Count is >= 2 and <= 5)
+            data.IsLiveLayoutSupported = true;
+
+        if (IsCircleRelationshipLayout(layoutUniqueId) && smart.FallbackShapes.Count == 0 && HasCircleRelationshipTopology(data))
+            data.IsLiveLayoutSupported = true;
+
+        if (IsNestedTargetLayout(layoutUniqueId) && smart.FallbackShapes.Count == 0 && CanUseNestedTarget(data))
+            data.IsLiveLayoutSupported = true;
+
+        if (IsChevronListLayout(layoutUniqueId) && smart.FallbackShapes.Count == 0 && HasChevronListTopology(data))
+            data.IsLiveLayoutSupported = true;
+
+        if (IsSubStepsLayout(layoutUniqueId) && data.Nodes.Count is >= 2 and <= 5 &&
+            data.Nodes.All(s => !string.IsNullOrWhiteSpace(s.Text) && s.Children.Count is >= 1 and <= 4 &&
+                s.Children.All(c => !string.IsNullOrWhiteSpace(c.Text) && c.Children.Count == 0)) &&
+            (smart.FallbackShapes.Count == 0 || CanUseSimpleNodeCache(smart, data)))
+            data.IsLiveLayoutSupported = true;
 
         return data;
 
@@ -4767,7 +4833,47 @@ public static class PptxPackageReader
             return false;
 
         var id = uniqueId.Replace('\\', '/').Trim().ToLowerInvariant();
-        return id.Split('/').Last() is "pictureaccentprocess" or "picturecaptionlist" or "pictureaccentlist" or "picturestack" or "picturelineup" or "picturestrips" or "continuouspicturelist" or "picturegrid" or "verticalpicturelist";
+        return id.Split('/').Last() is "pictureaccentprocess" or "picturecaptionlist" or "pictureaccentlist" or "picturestack" or "picturelineup" or "picturestrips" or "continuouspicturelist" or "picturegrid" or "verticalpicturelist" or "circlepicturehierarchy" or "pictureorgchart+icon" or "alternatingpicturecircles" or "themepicturegrid";
+    }
+
+    private static bool IsThemePictureGridLayout(string uniqueId) =>
+        uniqueId.Replace('\\', '/').Trim().Split('/').Last().Equals("themePictureGrid", StringComparison.OrdinalIgnoreCase);
+
+    private static bool HasThemePictureGridTopology(SmartArtData data) =>
+        data.Nodes.Count is >= 1 and <= 5 && data.Nodes.All(n =>
+            !n.IsAssistant && n.Children.Count == 0 && !string.IsNullOrWhiteSpace(n.Text));
+
+    private static bool IsAlternatingPictureCirclesLayout(string uniqueId) =>
+        uniqueId.Replace('\\', '/').Trim().Split('/').Last().Equals("alternatingPictureCircles", StringComparison.OrdinalIgnoreCase);
+
+    private static bool HasAlternatingPictureCirclesTopology(SmartArtData data) =>
+        data.Nodes.Count is >= 2 and <= 6 && data.Nodes.All(n =>
+            !n.IsAssistant && n.Children.Count == 0 && !string.IsNullOrWhiteSpace(n.Text));
+
+    private static bool IsPictureOrgChartLayout(string uniqueId) =>
+        uniqueId.Replace('\\', '/').Trim().Split('/').Last().Equals("pictureOrgChart+Icon", StringComparison.OrdinalIgnoreCase);
+
+    private static bool HasPictureOrgChartTopology(SmartArtData data)
+    {
+        if (data.Nodes.Count != 1) return false;
+        var root = data.Nodes[0];
+        return !root.IsAssistant && !string.IsNullOrWhiteSpace(root.Text) && root.Children.Count is >= 1 and <= 4 &&
+            root.Children.All(c => !c.IsAssistant && !string.IsNullOrWhiteSpace(c.Text) && c.Children.Count <= 3 &&
+                c.Children.All(g => !g.IsAssistant && !string.IsNullOrWhiteSpace(g.Text) && g.Children.Count == 0)) &&
+            root.Children.Sum(c => Math.Max(c.Children.Count, 1)) <= 6;
+    }
+
+    private static bool IsCirclePictureHierarchyLayout(string uniqueId) =>
+        uniqueId.Replace('\\', '/').Trim().Split('/').Last().Equals("circlePictureHierarchy", StringComparison.OrdinalIgnoreCase);
+
+    private static bool HasCirclePictureHierarchyTopology(SmartArtData data)
+    {
+        if (data.Nodes.Count != 1) return false;
+        var root = data.Nodes[0];
+        return !string.IsNullOrWhiteSpace(root.Text) && root.Children.Count is >= 1 and <= 4 &&
+            root.Children.All(c => !string.IsNullOrWhiteSpace(c.Text) && c.Children.Count <= 3 &&
+                c.Children.All(g => !string.IsNullOrWhiteSpace(g.Text) && g.Children.Count == 0)) &&
+            root.Children.Sum(c => Math.Max(c.Children.Count, 1)) <= 6;
     }
 
     /// <summary>
@@ -4781,6 +4887,10 @@ public static class PptxPackageReader
         // Normalise to lowercase for matching
         var uid = uniqueId.Replace('\\', '/').Trim().ToLowerInvariant();
         var layoutId = uid.Split('/').Last();
+        if (layoutId == "substeps") return SmartArtFamily.Process;
+        if (layoutId == "chevronlist") return SmartArtFamily.List;
+        if (layoutId is "alternatingpicturecircles" or "themepicturegrid") return SmartArtFamily.List;
+        if (layoutId is "balance" or "funnel" or "circlerelationship") return SmartArtFamily.Relationship;
 
         // Office's generic default definition is list-like, but it is only
         // renderable below after the exact audited cache signature is proven.
@@ -4815,6 +4925,40 @@ public static class PptxPackageReader
         return SmartArtFamily.Unknown;
     }
 
+    private static bool IsBalanceLayout(string uniqueId) =>
+        uniqueId.Replace('\\', '/').Trim().Split('/').Last().Equals("balance", StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsFunnelLayout(string uniqueId) =>
+        uniqueId.Replace('\\', '/').Trim().Split('/').Last().Equals("funnel", StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsCircleRelationshipLayout(string uniqueId) =>
+        uniqueId.Replace('\\', '/').Trim().Split('/').Last().Equals("circleRelationship", StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsNestedTargetLayout(string uniqueId) =>
+        uniqueId.Replace('\\', '/').Trim().Split('/').Last().Equals("nestedTarget", StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsChevronListLayout(string uniqueId) =>
+        uniqueId.Replace('\\', '/').Trim().Split('/').Last().Equals("chevronList", StringComparison.OrdinalIgnoreCase);
+
+    private static bool HasChevronListTopology(SmartArtData data) =>
+        data.Nodes.Count is >= 1 and <= 4 && data.Nodes.All(r => !string.IsNullOrWhiteSpace(r.Text) &&
+            r.Children.Count is >= 1 and <= 4 && r.Children.All(c => !string.IsNullOrWhiteSpace(c.Text) && c.Children.Count == 0)) &&
+        data.Nodes.Sum(r => r.Children.Count) <= 12;
+
+    private static bool CanUseNestedTarget(SmartArtData data)
+    {
+        var nodes = SmartArtNodeTraversal.FlattenPreorder(data);
+        return nodes.Count is >= 2 and <= 4 && nodes.All(n => !string.IsNullOrWhiteSpace(n.Text));
+    }
+
+    private static bool HasCircleRelationshipTopology(SmartArtData data) =>
+        data.Nodes.Count == 1 && !string.IsNullOrWhiteSpace(data.Nodes[0].Text) &&
+        data.Nodes[0].Children.Count is >= 1 and <= 5 &&
+        data.Nodes[0].Children.All(c => !string.IsNullOrWhiteSpace(c.Text) && c.Children.Count == 0);
+
+    private static bool IsSubStepsLayout(string uniqueId) =>
+        uniqueId.Replace('\\', '/').Trim().Split('/').Last().Equals("subSteps", StringComparison.OrdinalIgnoreCase);
+
     /// <summary>
     /// Bounded live-layout allow-list. Broader family classification still lets the
     /// model describe richer layouts, but rendering should use the cached
@@ -4837,7 +4981,7 @@ public static class PptxPackageReader
             SmartArtFamily.Cycle => layoutId is "cycle1" or "cycle2" or "radial1" or "basiccycle" or "multidirectionalcycle" or "radialcycle" or "radialcluster" or "radiallist" or "gearcycle" or "textcycle" or "blockcycle" or "nondirectionalcycle" or "continuouscycle",
             SmartArtFamily.Hierarchy => layoutId is "hierarchy1" or "hierarchy3" or "basichierarchy" or "horizontalhierarchy" or "labeledhierarchy" or "tablehierarchy" or "verticalbulletlist" or "orgchart" or "nameandtitleorgchart",
             SmartArtFamily.Matrix => layoutId is "matrix1" or "basicmatrix" or "titledmatrix" or "gridmatrix",
-            SmartArtFamily.Relationship => layoutId is "relationship1" or "opposingideas" or "convergingradial" or "divergingradial" or "basicvenn" or "radialvenn" or "targetlist" or "stackedvenn" or "interlockingrings",
+            SmartArtFamily.Relationship => layoutId is "relationship1" or "opposingideas" or "convergingradial" or "divergingradial" or "basicvenn" or "linearvenn" or "radialvenn" or "targetlist" or "stackedvenn" or "interlockingrings",
             _ => false
         };
     }
@@ -7334,7 +7478,7 @@ public static class PptxPackageReader
         t.AdvanceOnClick = transEl.Attribute("advClick")?.Value != "0";
 
         // advTm (auto-advance)
-        if (int.TryParse(transEl.Attribute("advTm")?.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var advTm) && advTm > 0)
+        if (int.TryParse(transEl.Attribute("advTm")?.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var advTm) && advTm >= 0)
             t.AdvanceAfterMs = advTm;
 
         // EB2: Find the effect child element across P, P14, and P159 namespaces.

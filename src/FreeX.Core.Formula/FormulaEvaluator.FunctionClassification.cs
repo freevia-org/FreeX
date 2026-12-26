@@ -191,7 +191,7 @@ public sealed partial class FormulaEvaluator
         // LARGE/SMALL ignore a logical or text cell reached through a reference (LARGE(A1,1) with
         // A1 = TRUE is #NUM!) but coerce the same value written directly (LARGE(TRUE,1) = 1), so
         // their array argument must arrive as a range when it is a bare cell reference.
-        "LARGE", "SMALL"
+        "LARGE", "SMALL", "FREQUENCY"
     };
 
     private static bool IsAggregateFunction(string name) =>
