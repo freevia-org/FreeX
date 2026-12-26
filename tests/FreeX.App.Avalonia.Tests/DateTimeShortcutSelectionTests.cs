@@ -14,7 +14,7 @@ public sealed class DateTimeShortcutSelectionTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task Shortcut_UsesSelectionStartAndRepeatsOnNewSelection(bool time)
+    public async Task Shortcut_UsesActiveCellAndRepeatsOnNewSelection(bool time)
     {
         await Session.Dispatch(() =>
         {
@@ -31,22 +31,22 @@ public sealed class DateTimeShortcutSelectionTests
 
                 typeof(MainWindow).GetMethod("InsertCurrentDateOrTime", BindingFlags.Instance | BindingFlags.NonPublic)!
                     .Invoke(window, [time]);
-                var value = sheet.GetValue(first.Start);
+                var value = sheet.GetValue(first.End);
                 value.Should().NotBe(BlankValue.Instance);
-                sheet.GetValue(first.End).Should().Be(BlankValue.Instance);
+                sheet.GetValue(first.Start).Should().Be(BlankValue.Instance);
                 session.SelectedRange.Should().Be(first);
                 session.ActiveCell.Should().Be(first.End);
                 session.CanRepeatLastAction.Should().BeTrue();
 
                 session.SelectRanges(second, [second], second.End);
                 session.RepeatLastAction().Success.Should().BeTrue();
-                sheet.GetValue(second.Start).Should().Be(value);
-                sheet.GetValue(second.End).Should().Be(BlankValue.Instance);
+                sheet.GetValue(second.End).Should().Be(value);
+                sheet.GetValue(second.Start).Should().Be(BlankValue.Instance);
 
                 session.UndoLastEdit().Success.Should().BeTrue();
-                sheet.GetValue(second.Start).Should().Be(BlankValue.Instance);
+                sheet.GetValue(second.End).Should().Be(BlankValue.Instance);
                 session.UndoLastEdit().Success.Should().BeTrue();
-                sheet.GetValue(first.Start).Should().Be(BlankValue.Instance);
+                sheet.GetValue(first.End).Should().Be(BlankValue.Instance);
             }
             finally
             {
