@@ -1800,6 +1800,9 @@ public static class MathLayoutEngine
             eqArray.RowSpacing,
             fontFamily, fontSizePt);
 
+        if (eqArray.ManualBreakOperatorIndices is not null)
+            return LayoutManualBreakLines(eqArray, fontFamily, fontSizePt, options, rowGap, em);
+
         if (eqArray.ColumnSeparatorColumns.Any(columns => columns.Count > 0))
             return LayoutEqArrayWithColumnSeparators(eqArray, fontFamily, fontSizePt, options, rowGap, em);
 
@@ -1878,6 +1881,62 @@ public static class MathLayoutEngine
         }
 
         return container;
+    }
+
+    private static MathBox LayoutManualBreakLines(
+        MathNode.EqArray array, string fontFamily, double fontSizePt, LayoutOptions options, double gap, double em)
+    {
+        var boxes = array.Rows.Select(row => LayoutNode(row, fontFamily, fontSizePt,
+            options with { AvailableWidthDip = null })).ToArray();
+        var ascents = boxes.Select(box => box.Metrics.Ascent).ToArray();
+        var descents = boxes.Select(box => box.Metrics.Descent).ToArray();
+        var result = new MathBox.Container();
+        double x = 0, y = 0, width = 0;
+        for (int i = 0; i < boxes.Length; i++)
+        {
+            if (i > 0)
+            {
+                int? index = i < array.ManualBreakOperatorIndices!.Count ? array.ManualBreakOperatorIndices[i] : null;
+                var offsets = new List<double>();
+                CollectManualBreakOperators(array.Rows[i - 1], boxes[i - 1], 0, offsets);
+                x = index is > 0 && index <= offsets.Count ? boxes[i - 1].X + offsets[index.Value - 1] : 0;
+            }
+            boxes[i].X = x;
+            boxes[i].Y = y;
+            width = Math.Max(width, x + boxes[i].Metrics.Width);
+            y += boxes[i].Metrics.Height + gap;
+            result.Children.Add(boxes[i]);
+        }
+        double height = Math.Max(0, y - (boxes.Length > 0 ? gap : 0));
+        result.Metrics.Width = width;
+        result.Metrics.Height = height;
+        result.Metrics.Ascent = ResolveStackedArrayAscent(MathArrayBaseJustification.Center,
+            ascents, descents, gap, height, em);
+        return result;
+    }
+
+    private static void CollectManualBreakOperators(MathNode node, MathBox box, double x, List<double> offsets)
+    {
+        if (node is MathNode.Row row && box is MathBox.Container container)
+        {
+            for (int i = 0; i < Math.Min(row.Children.Count, container.Children.Count); i++)
+                CollectManualBreakOperators(row.Children[i], container.Children[i], x + container.Children[i].X, offsets);
+        }
+        else if (node is MathNode.Box { OperatorEmulator: true })
+        {
+            offsets.Add(x);
+        }
+        else if (node is MathNode.Box group && box is MathBox.Container groupBox && groupBox.Children.Count > 0)
+        {
+            CollectManualBreakOperators(group.Base, groupBox.Children[0], x, offsets);
+        }
+        else if (node is MathNode.Run run)
+        {
+            const string operators = "=+−-×÷<>≤≥≠≈±∓";
+            for (int i = 0; i < run.Text.Length; i++)
+                if (operators.Contains(run.Text[i]))
+                    offsets.Add(x + box.Metrics.Width * i / run.Text.Length);
+        }
     }
 
     private static MathBox LayoutEqArrayWithColumnSeparators(

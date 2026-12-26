@@ -1544,6 +1544,19 @@ public sealed class MathLayoutEngineTests
     }
 
     [Fact]
+    public void OmmlManualBreak_AlignsToIndexedOperatorOnPreviousLine()
+    {
+        var node = ParseOmml(
+            "<m:r><m:t>a</m:t></m:r><m:r><m:t>+</m:t></m:r><m:r><m:t>b</m:t></m:r>" +
+            "<m:r><m:t>=1</m:t></m:r><m:r><m:rPr><m:brk m:alnAt=\"2\"/></m:rPr><m:t>=22</m:t></m:r>");
+        var box = MathLayoutEngine.Layout(node, "Cambria Math", FontSizePt);
+        var glyphs = MathBoxRenderPlanner.Plan(box, 0, 0, SrgbColor.Black, "Cambria Math")
+            .OfType<MathDrawOp.DrawGlyph>().ToArray();
+        glyphs.Single(g => g.Text == "=22").X.Should().BeApproximately(glyphs.Single(g => g.Text == "=1").X, 0.01);
+        glyphs.Single(g => g.Text == "=22").Y.Should().BeGreaterThan(glyphs.Single(g => g.Text == "=1").Y);
+    }
+
+    [Fact]
     public void OmmlManualBreak_LayoutsAsStackedEquationArrayRows()
     {
         var node = ParseOmml(

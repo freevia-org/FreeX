@@ -1144,7 +1144,7 @@ public sealed class OmmlParserTests
         Assert.Equal(2, eqArray.Rows.Count);
         Assert.Equal("x", Assert.IsType<MathNode.Run>(eqArray.Rows[0]).Text);
         Assert.Equal("y", Assert.IsType<MathNode.Run>(eqArray.Rows[1]).Text);
-        Assert.Equal(new int?[] { null, null }, eqArray.AlignmentPointIndices);
+        Assert.Equal(new int?[] { null, null }, eqArray.ManualBreakOperatorIndices);
     }
 
     [Fact]
@@ -1160,7 +1160,8 @@ public sealed class OmmlParserTests
 
         var box = Assert.IsType<MathNode.Box>(eqArray.Rows[1]);
         Assert.Equal("y", Assert.IsType<MathNode.Run>(box.Base).Text);
-        Assert.Equal(new int?[] { null, 1 }, eqArray.AlignmentPointIndices);
+        Assert.Equal(new int?[] { null, 1 }, eqArray.ManualBreakOperatorIndices);
+        Assert.All(eqArray.AlignmentPointIndices, Assert.Null);
     }
 
     [Fact]
