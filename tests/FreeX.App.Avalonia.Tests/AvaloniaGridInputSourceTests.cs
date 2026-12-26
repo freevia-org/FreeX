@@ -369,7 +369,7 @@ public sealed class AvaloniaGridInputSourceTests
         source.Should().Contain("private void SelectAllCells()");
         source.Should().Contain("new CellAddress(sheetId, 1, 1)");
         source.Should().Contain("new CellAddress(sheetId, CellAddress.MaxRow, CellAddress.MaxCol)");
-        source.Should().Contain("_session.SelectRange(range);");
+        source.Should().Contain("_session.SelectRanges(range, [range], _session.ActiveCell);");
     }
 
     [Fact]
