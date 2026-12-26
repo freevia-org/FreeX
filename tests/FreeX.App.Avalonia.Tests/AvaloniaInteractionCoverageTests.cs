@@ -72,7 +72,7 @@ public sealed class AvaloniaInteractionCoverageTests
         // Insert adds one Recommended PivotTables dropdown alongside the blank PivotTable command.
         Assert.Equal(683, rows.Length);
         Assert.Equal(315, rows.Count(row => row.Kind != nameof(RibbonMenuItem)));
-        Assert.Equal(372, rows.Count(row => row.Kind == nameof(RibbonMenuItem)));
+        Assert.Equal(368, rows.Count(row => row.Kind == nameof(RibbonMenuItem)));
         Assert.Equal(645, rows.Select(row => row.CommandId).Distinct().Count());
         Assert.Equal(77, definition.Tabs.Sum(tab => tab.Groups.Count));
 
@@ -121,7 +121,7 @@ public sealed class AvaloniaInteractionCoverageTests
 
                 Assert.Equal(683, results.Count(result => result.Category == "ribbon-command"));
                 Assert.Equal(77, results.Count(result => result.Category == "ribbon-collapsed-group"));
-                Assert.Equal(764, results.Count);
+                Assert.Equal(760, results.Count);
                 Assert.All(results, result => Assert.Equal("passed", result.Status));
                 Assert.DoesNotContain(results, result => result.Category == "ribbon-command-behavior");
             }
