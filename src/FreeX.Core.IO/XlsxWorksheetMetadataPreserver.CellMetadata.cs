@@ -342,7 +342,7 @@ internal static partial class XlsxWorksheetMetadataPreserver
 
             foreach (var attribute in sourceColumn.Attributes())
             {
-                if (sourceBestFit && !sameWidth && attribute.Name == "bestFit")
+                if (sourceBestFit && sourceColumn.Attribute("width") is not null && !sameWidth && attribute.Name == "bestFit")
                     continue;
                 if (IsOfficeRevisionAttribute(attribute) ||
                     IsOutlineStateAttribute(attribute) ||

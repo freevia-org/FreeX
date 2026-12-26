@@ -61,11 +61,11 @@ public sealed class XlsxBestFitColumnWidthRoundTripTests
         if (editWidth)
         {
             restored.Attribute("bestFit").Should().BeNull();
-            restored.Attribute("customWidth")?.Value.Should().Be("1");
+            restored.Attribute("customWidth")!.Value.Should().Be("1");
         }
         else
         {
-            restored.Attribute("bestFit")?.Value.Should().Be("1");
+            restored.Attribute("bestFit")!.Value.Should().Be("1");
             restored.Attribute("customWidth").Should().BeNull();
         }
     }
