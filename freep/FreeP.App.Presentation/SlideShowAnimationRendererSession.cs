@@ -47,6 +47,7 @@ public enum SlideShowAnimationPlaybackTargetKind
     Primary,
     Paragraph,
     ParagraphRange,
+    ParagraphRangeOriginal,
     Fill,
     Line,
     FontStyle,
@@ -70,6 +71,7 @@ public sealed record SlideShowAnimationPlaybackTargetAvailability(
         = new Dictionary<ShapeAnimation, IReadOnlyList<int>>();
     public IReadOnlyDictionary<ShapeAnimation, SlideShowWordFadeTiming> WordFadeTimings { get; init; }
         = new Dictionary<ShapeAnimation, SlideShowWordFadeTiming>();
+    public IReadOnlySet<ShapeAnimation> ParagraphRangeReplacements { get; init; } = new HashSet<ShapeAnimation>();
 }
 
 /// <summary>
@@ -86,6 +88,7 @@ public sealed class SlideShowAnimationTargetRegistry<TElement>
     private readonly Dictionary<uint, TElement> _fontSize = new();
     private readonly Dictionary<uint, IReadOnlyList<TElement>> _paragraphs = new();
     private readonly Dictionary<ShapeAnimation, TElement> _paragraphRanges = new();
+    private readonly Dictionary<ShapeAnimation, TElement> _paragraphOriginals = new();
     private readonly Dictionary<(uint, SlideShowAnimationPlaybackTargetKind), List<TElement>> _groupedAuxiliary = new();
     private readonly Dictionary<ShapeAnimation, IReadOnlyList<int>> _brushOffsets = new();
     private readonly Dictionary<ShapeAnimation, SlideShowWordFadeTiming> _wordFades = new();
@@ -99,6 +102,7 @@ public sealed class SlideShowAnimationTargetRegistry<TElement>
         _fontSize.Clear();
         _paragraphs.Clear();
         _paragraphRanges.Clear();
+        _paragraphOriginals.Clear();
         _groupedAuxiliary.Clear();
         _brushOffsets.Clear();
         _wordFades.Clear();
@@ -133,6 +137,9 @@ public sealed class SlideShowAnimationTargetRegistry<TElement>
         _paragraphRanges[animation] = RequireElement(element);
     }
 
+    public void RegisterParagraphOriginal(ShapeAnimation animation, TElement element) =>
+        _paragraphOriginals[animation] = RequireElement(element);
+
     public void RegisterGroupedAuxiliary(uint shapeId, SlideShowAnimationPlaybackTargetKind kind, TElement element)
     {
         var key = (shapeId, kind);
@@ -163,7 +170,8 @@ public sealed class SlideShowAnimationTargetRegistry<TElement>
         {
             GroupedAuxiliaryCounts = _groupedAuxiliary.ToDictionary(pair => pair.Key, pair => pair.Value.Count),
             BrushUnderlineOffsets = new Dictionary<ShapeAnimation, IReadOnlyList<int>>(_brushOffsets),
-            WordFadeTimings = new Dictionary<ShapeAnimation, SlideShowWordFadeTiming>(_wordFades)
+            WordFadeTimings = new Dictionary<ShapeAnimation, SlideShowWordFadeTiming>(_wordFades),
+            ParagraphRangeReplacements = _paragraphOriginals.Keys.ToHashSet()
         };
 
     public TElement? Resolve(SlideShowAnimationPlaybackOperation operation)
@@ -181,6 +189,8 @@ public sealed class SlideShowAnimationTargetRegistry<TElement>
                 ResolveParagraph(operation.ShapeId, operation.TargetIndex),
             SlideShowAnimationPlaybackTargetKind.ParagraphRange =>
                 _paragraphRanges.GetValueOrDefault(operation.Playback.Animation),
+            SlideShowAnimationPlaybackTargetKind.ParagraphRangeOriginal =>
+                _paragraphOriginals.GetValueOrDefault(operation.Playback.Animation),
             SlideShowAnimationPlaybackTargetKind.Fill =>
                 _fill.GetValueOrDefault(operation.ShapeId),
             SlideShowAnimationPlaybackTargetKind.Line =>
@@ -640,6 +650,22 @@ public static class SlideShowAnimationOverlayMaterializer
         }
         foreach (var (range, bitmap) in renderedRanges)
         {
+            if (!shapePlan.GroupWholeShape && shapePlan.ParagraphRangeShapes.Count == 1 &&
+                range.Animation.Kind == AnimationKind.Emphasis && range.Animation.PreservedIterationXml is null &&
+                range.Animation.Preset is AnimationPreset.Grow or AnimationPreset.Shrink &&
+                SlideShowPlaybackPlanner.ResolveFontSizeBehavior(range.Animation) is not null &&
+                SlideShowAnimationOverlayPlanner.CreateCharacterStyleShape(range.Shape, range.Animation) is { } resized &&
+                renderShape(resized) is { } resizedBitmap)
+            {
+                var original = CreateAndAdd(bitmap, new SlideShowAnimationOverlayElementPlan(shapePlan.ShapeId, null, 1),
+                    createElement, AddLayer, ref materializedCount);
+                var replacement = CreateAndAdd(resizedBitmap, new SlideShowAnimationOverlayElementPlan(
+                    shapePlan.ShapeId, SlideShowAnimationPlaybackTargetKind.ParagraphRange, 0),
+                    createElement, AddLayer, ref materializedCount);
+                targets.RegisterParagraphOriginal(range.Animation, original);
+                targets.RegisterParagraphRange(range.Animation, replacement);
+                continue;
+            }
             // A single paragraph style effect needs a separate styled layer; animating
             // the original range's opacity would hide text instead of applying style.
             if (!shapePlan.GroupWholeShape && shapePlan.ParagraphRangeShapes.Count == 1 &&
@@ -1056,7 +1082,7 @@ public static class SlideShowAnimationOverlayPlanner
 
     internal static SlideShape? CreateCharacterStyleShape(SlideShape shape, ShapeAnimation animation) =>
         animation.Preset is AnimationPreset.Grow or AnimationPreset.Shrink
-            ? BuildFontSizeShape(shape, [animation], animation)
+            ? BuildFontSizeShape(shape, [animation], animation.HasCharacterRange ? animation : null)
             : BuildFontStyleShape(shape, [animation], animation.HasCharacterRange ? animation : null);
 
     public static SlideShowAnimationOverlayPlan Build(Presentation presentation, Slide slide)
@@ -1375,7 +1401,10 @@ public static class SlideShowAnimationOverlayPlanner
         var animation = animations.FirstOrDefault(candidate =>
             candidate.Preset is AnimationPreset.Grow or AnimationPreset.Shrink
             && SlideShowPlaybackPlanner.ResolveFontSizeBehavior(candidate) is not null);
-        var runs = shape.TextBody?.Paragraphs.SelectMany(paragraph => paragraph.Runs).ToArray();
+        var runs = shape.TextBody?.Paragraphs.Where((paragraph, index) =>
+            animation?.ParagraphRangeStart is not uint start ||
+            ((uint)index >= start && (uint)index <= (animation.ParagraphRangeEnd ?? start)))
+            .SelectMany(paragraph => paragraph.Runs).ToArray();
         var size = animation is null
             ? null
             : SlideShowPlaybackPlanner.ResolveFontSizeBehavior(animation);
@@ -1389,7 +1418,10 @@ public static class SlideShowAnimationOverlayPlanner
 
         var fontSizeShape = SlideCloner.CloneShape(shape);
         var sizedRuns = characterTarget is null
-            ? fontSizeShape.TextBody!.Paragraphs.SelectMany(paragraph => paragraph.Runs)
+            ? fontSizeShape.TextBody!.Paragraphs.Where((paragraph, index) =>
+                animation.ParagraphRangeStart is not uint start ||
+                ((uint)index >= start && (uint)index <= (animation.ParagraphRangeEnd ?? start)))
+                .SelectMany(paragraph => paragraph.Runs)
             : TextBodyRunMutator.SplitRunsAtSelection(fontSizeShape.TextBody!,
                 (int)characterTarget.CharacterRangeStart!.Value, (int)characterTarget.CharacterRangeEnd!.Value + 1);
         foreach (var run in sizedRuns)
@@ -1446,6 +1478,9 @@ public static class SlideShowAnimationStepRendererPlanner
             }
             if (targets.ParagraphRangeAnimations?.Contains(playback.Animation) == true)
             {
+                if (targets.ParagraphRangeReplacements.Contains(playback.Animation))
+                    operations.Add(BuildOperation(SlideShowAnimationPlaybackTargetKind.ParagraphRangeOriginal,
+                        playback with { HideOriginalTextLayer = true }));
                 operations.Add(BuildOperation(
                     SlideShowAnimationPlaybackTargetKind.ParagraphRange,
                     playback));
