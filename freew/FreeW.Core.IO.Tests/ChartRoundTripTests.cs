@@ -101,6 +101,37 @@ public class ChartRoundTripTests
     }
 
     [Fact]
+    public void ImportedChart_LiteralValueEditsPreserveUnmodeledSeriesFormatting()
+    {
+        var original = WriteBytes(SingleColumnChartDocument());
+        const string path = "word/charts/chart1.xml";
+        var xml = EntryXml(original, path);
+        xml.Descendants(C + "externalData").Remove();
+        var reference = xml.Descendants(C + "val").Single().Element(C + "numRef")!;
+        var literal = new XElement(reference.Element(C + "numCache")!);
+        literal.Name = C + "numLit";
+        reference.ReplaceWith(literal);
+        var series = xml.Descendants(C + "ser").Single();
+        series.Element(C + "spPr")?.Remove();
+        series.Element(C + "cat")!.AddBeforeSelf(new XElement(C + "spPr", new XElement(A + "solidFill",
+            new XElement(A + "srgbClr", new XAttribute("val", "123456")))));
+        using var input = new MemoryStream(ReplaceEntryXml(original, path, xml));
+        var document = DocxReader.Read(input);
+        var chart = document.Paragraphs.Single().Runs.Single(run => run.Chart is not null).Chart!;
+        chart.Series[0].Values[1] = 99;
+
+        var saved = WriteBytes(document);
+        var written = EntryXml(saved, path);
+        written.Descendants(C + "numLit").Single().Elements(C + "pt")
+            .Select(point => point.Element(C + "v")!.Value).Should().Equal("10", "99", "17");
+        written.Descendants(C + "ser").Single().Element(C + "spPr")!.Descendants(A + "srgbClr")
+            .Single().Attribute("val")!.Value.Should().Be("123456");
+        using var reopened = new MemoryStream(saved);
+        DocxReader.Read(reopened).Paragraphs.Single().Runs.Single(run => run.Chart is not null)
+            .Chart!.Series.Single().Values.Should().Equal(10, 99, 17);
+    }
+
+    [Fact]
     public void ImportedChart_MultiLevelCategoriesSurviveEditsAndWorkbookRefresh()
     {
         var original = WriteBytes(SingleColumnChartDocument());
