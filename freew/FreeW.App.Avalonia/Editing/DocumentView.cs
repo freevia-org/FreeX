@@ -28957,6 +28957,35 @@ public sealed partial class DocumentView : Control
             return false;
         var target = name.TrimStart('#').Trim();
 
+        foreach (var story in DocumentFieldStories.Enumerate(_doc))
+        {
+            if (story.StoryKind != DocumentFieldStoryKind.MainDocument
+                || !story.Paragraph.BookmarkNames.Contains(target, StringComparer.Ordinal))
+                continue;
+
+            var paragraph = story.Paragraph;
+            var offset = paragraph.Runs.Take(BookmarkRunIndex(paragraph, target)).Sum(run => run.Text.Length);
+            if (FindNestedParagraphAddress(story.BodyBlockIndex, paragraph) is { } address)
+            {
+                var stop = _nestedCaretStops.FirstOrDefault(item =>
+                    ReferenceEquals(item.Paragraph, paragraph) && item.Offset == offset)
+                    ?? new NestedCaretStop(story.BodyBlockIndex, address, paragraph, offset, default, default);
+                MoveNestedTo(stop, extend: false);
+                _cellCaret = null;
+                _cellAnchor = null;
+                _hfCaret = null;
+                ClearCellBlockSelection();
+                InvalidateVisual();
+                CaretMoved?.Invoke();
+                ScrollToCaretRequested?.Invoke();
+                Focus();
+                return true;
+            }
+
+            return Bookmarks.FindLocation(_doc, target) is { } directLocation
+                && GoToBookmark(directLocation with { Offset = offset });
+        }
+
         return Bookmarks.FindLocation(_doc, target) is { } location
             && GoToBookmark(location);
     }
