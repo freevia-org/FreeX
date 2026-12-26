@@ -186,12 +186,9 @@ public sealed class DocumentParagraphFormattingCoordinator
         double lineSpacingValue) =>
         Format(blockIndices, formatting =>
         {
-            var updated = formatting with
+            var updated = Indentation.SetIndents(formatting, indentLeftPt, indentRightPt, firstLineIndentPt) with
             {
                 Alignment = alignment,
-                IndentLeftPt = Math.Max(0, indentLeftPt),
-                IndentRightPt = Math.Max(0, indentRightPt),
-                FirstLineIndentPt = firstLineIndentPt,
                 IndentLeftIsSet = true,
                 IndentRightIsSet = true,
                 FirstLineIndentIsSet = true,
@@ -229,11 +226,8 @@ public sealed class DocumentParagraphFormattingCoordinator
         bool suppressAutoHyphens,
         bool suppressLineNumbers,
         bool contextualSpacing) =>
-        Format(blockIndices, formatting => formatting with
+        Format(blockIndices, formatting => Indentation.SetIndents(formatting, indentLeftPt, indentRightPt, firstLineIndentPt) with
         {
-            IndentLeftPt = Math.Max(0, indentLeftPt),
-            IndentRightPt = Math.Max(0, indentRightPt),
-            FirstLineIndentPt = firstLineIndentPt,
             IndentLeftIsSet = true,
             IndentRightIsSet = true,
             FirstLineIndentIsSet = true,

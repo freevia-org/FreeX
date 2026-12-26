@@ -4255,23 +4255,26 @@ public sealed partial class DocumentView : Control
                     runCellTextRotationCenter);
                 if (runCellTextClip is { } cellClip)
                     linkBounds = linkBounds.Intersect(cellClip);
-                var linkPageTop = _surfacePlan.PageTopDip(runPageIndex);
-                var linkTop = Math.Max(0, (linkBounds.Top - linkPageTop) / PxPerPoint);
-                var linkBottom = (linkBounds.Bottom - linkPageTop) / PxPerPoint;
-                if (runClip is { } linkClip)
+                if (linkBounds.Width > 0 && linkBounds.Height > 0)
                 {
-                    linkTop = Math.Max(linkTop, (runY + linkClip.Top - linkPageTop) / PxPerPoint);
-                    linkBottom = Math.Min(linkBottom, (runY + linkClip.Bottom - linkPageTop) / PxPerPoint);
+                    var linkPageTop = _surfacePlan.PageTopDip(runPageIndex);
+                    var linkTop = Math.Max(0, (linkBounds.Top - linkPageTop) / PxPerPoint);
+                    var linkBottom = (linkBounds.Bottom - linkPageTop) / PxPerPoint;
+                    if (runClip is { } linkClip)
+                    {
+                        linkTop = Math.Max(linkTop, (runY + linkClip.Top - linkPageTop) / PxPerPoint);
+                        linkBottom = Math.Min(linkBottom, (runY + linkClip.Bottom - linkPageTop) / PxPerPoint);
+                    }
+                    if (linkBottom > linkTop)
+                        pageLinkOverlays[runPageIndex].Add(new Free.Shared.Pdf.PdfLinkOverlay(
+                        Math.Max(0, PdfPageX(linkBounds.Left)),
+                        linkTop,
+                        linkBounds.Width / PxPerPoint,
+                        linkBottom - linkTop,
+                        link.IsExternal ? link.Url : null,
+                        link.Tooltip,
+                        link.IsInternal ? link.Anchor?.TrimStart('#').Trim() : null));
                 }
-                if (linkBottom > linkTop)
-                    pageLinkOverlays[runPageIndex].Add(new Free.Shared.Pdf.PdfLinkOverlay(
-                    Math.Max(0, PdfPageX(linkBounds.Left)),
-                    linkTop,
-                    Math.Max(1, linkBounds.Width) / PxPerPoint,
-                    linkBottom - linkTop,
-                    link.IsExternal ? link.Url : null,
-                    link.Tooltip,
-                    link.IsInternal ? link.Anchor?.TrimStart('#').Trim() : null));
             }
 
             if (runClip is { } clip && pagesOps[runPageIndex].Count > firstRunOp)
@@ -7952,6 +7955,7 @@ public sealed partial class DocumentView : Control
         _verticalWrapOffsetForLine = null;
         _pageFlowProjected = false;
         _placed.Clear();
+        _columnPaintLines.Clear();
         _cellBreakMarks.Clear();
         _markers.Clear();
         _nestedCaretStops.Clear();
@@ -9679,6 +9683,7 @@ public sealed partial class DocumentView : Control
     private void ResetBodyLayoutArtifacts()
     {
         _placed.Clear();
+        _columnPaintLines.Clear();
         _cellBreakMarks.Clear();
         _markers.Clear();
         _nestedCaretStops.Clear();
@@ -13643,6 +13648,7 @@ public sealed partial class DocumentView : Control
 
         var reviewPolicy = CurrentReviewDisplayPolicy;
         var firstPlaced = _placed.Count;
+        var firstHyphen = _automaticHyphenGlyphs.Count;
         var lineOrigin = x;
         var fragmentGap = 0.0;
         var fragmentLastVisible = -1;
@@ -13786,6 +13792,9 @@ public sealed partial class DocumentView : Control
         // End-of-line / end-of-paragraph sentinel carries the caret slot after the last char.
         if (isLast || endsWithManualBreak)
             _placed.Add(new PlacedChar(blockIndex, SourceOffsetAtBoundary(to), x, pageSpaceY, 0, lineHeight, RunFormatting.Default, '\0', Sentinel: true, ManualBreak: endsWithManualBreak));
+
+        ApplyColumnOutdentProjection(pageSpaceY, lineHeight, colLeft, leftInset, pf,
+            FlowColumn(lineSlot), firstPlaced, firstHyphen);
 
         _layoutContentY = contentY + lineHeight;
     }
@@ -27754,9 +27763,9 @@ public sealed partial class DocumentView : Control
         if (CurrentParagraph() is not { } paragraph || !IsEditable(paragraph))
             return;
         var fmt = paragraph.Formatting;
-        if (leftPt.HasValue)     fmt = fmt with { IndentLeftPt      = Math.Max(0, leftPt.Value) };
-        if (rightPt.HasValue)    fmt = fmt with { IndentRightPt     = Math.Max(0, rightPt.Value) };
-        if (firstLinePt.HasValue) fmt = fmt with { FirstLineIndentPt = firstLinePt.Value };
+        if (leftPt.HasValue)      fmt = fmt with { IndentLeftPt = leftPt.Value, IndentLeftIsSet = true };
+        if (rightPt.HasValue)     fmt = fmt with { IndentRightPt = rightPt.Value, IndentRightIsSet = true };
+        if (firstLinePt.HasValue) fmt = fmt with { FirstLineIndentPt = firstLinePt.Value, FirstLineIndentIsSet = true };
         _editingSession.FormatParagraphs([_caret.Block], _ => fmt);
     }
 
@@ -28224,8 +28233,8 @@ public sealed partial class DocumentView : Control
     {
         if (TryFormatShapeParagraphs(f => f with
             {
-                IndentLeftPt = Math.Max(0, indentLeftPt),
-                IndentRightPt = Math.Max(0, indentRightPt),
+                IndentLeftPt = indentLeftPt,
+                IndentRightPt = indentRightPt,
                 FirstLineIndentPt = firstLineIndentPt,
                 IndentLeftIsSet = true,
                 IndentRightIsSet = true,
@@ -29470,6 +29479,10 @@ public sealed partial class DocumentView : Control
         foreach (var pc in _placed)
         {
             if (pc.Sentinel || !pc.IsHyperlink)
+                continue;
+            if (pc.CellTextClip is { } bounds && pc.CellTextDirection == CellTextDirection.Horizontal && !bounds.Contains(point))
+                continue;
+            if (pc.PaintClip is { } paintClip && (point.Y < pc.Y + paintClip.Top || point.Y > pc.Y + paintClip.Bottom))
                 continue;
             // Only count glyphs the point actually falls within horizontally (a link is a tight target),
             // and use the same vertical-band scoring as TryHitTest so the closest line wins.
@@ -32946,6 +32959,17 @@ public sealed partial class DocumentView : Control
                 continue;
             var hitTop = pc.Y;
             var hitBottom = pc.Y + pc.LineHeight;
+            var hitLeft = pc.X;
+            var hitRight = pc.X + pc.W;
+            if (pc.CellTextClip is { } bounds && pc.CellTextDirection == CellTextDirection.Horizontal)
+            {
+                hitTop = Math.Max(hitTop, bounds.Top);
+                hitBottom = Math.Min(hitBottom, bounds.Bottom);
+                hitLeft = Math.Max(hitLeft, bounds.Left);
+                hitRight = Math.Min(hitRight, bounds.Right);
+                if (hitBottom <= hitTop || hitRight < hitLeft || (pc.W > 0 && hitRight == hitLeft))
+                    continue;
+            }
             if (pc.PaintClip is { } clip)
             {
                 hitTop = Math.Max(hitTop, pc.Y + clip.Top);
@@ -32955,8 +32979,8 @@ public sealed partial class DocumentView : Control
             var dy = candidatePoint.Y < hitTop ? hitTop - candidatePoint.Y
                 : candidatePoint.Y > hitBottom ? candidatePoint.Y - hitBottom : 0;
             var dx = pc.IsBidiGlyph
-                ? Math.Max(0, Math.Max(pc.X - candidatePoint.X, candidatePoint.X - (pc.X + pc.W)))
-                : Math.Abs(candidatePoint.X - pc.X);
+                ? Math.Max(0, Math.Max(hitLeft - candidatePoint.X, candidatePoint.X - hitRight))
+                : Math.Abs(candidatePoint.X - hitLeft);
             var score = dy * 1000 + dx;
             if (score < bestScore)
             {

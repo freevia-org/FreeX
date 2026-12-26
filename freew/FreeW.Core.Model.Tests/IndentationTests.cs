@@ -77,13 +77,25 @@ public class IndentationTests
     }
 
     [Fact]
-    public void SetIndents_ClampsNegativeLeftAndRightAtZero()
+    public void SetIndents_PreservesExplicitOutdents()
     {
         var f = ParagraphFormatting.Default;
 
         var result = Indentation.SetIndents(f, leftPt: -10, rightPt: -5, firstLinePt: 0);
 
-        result.IndentLeftPt.Should().Be(0);
-        result.IndentRightPt.Should().Be(0);
+        result.IndentLeftPt.Should().Be(-10);
+        result.IndentRightPt.Should().Be(-5);
+        f.IndentLeftPt.Should().Be(0);
+    }
+
+    [Fact]
+    public void DecreaseIndent_DoesNotEraseAnAuthoredOutdent()
+    {
+        var f = ParagraphFormatting.Default with { IndentLeftPt = -18, IndentRightPt = -6 };
+
+        var result = Indentation.DecreaseIndent(f);
+
+        result.IndentLeftPt.Should().Be(-18);
+        result.IndentRightPt.Should().Be(-6);
     }
 }

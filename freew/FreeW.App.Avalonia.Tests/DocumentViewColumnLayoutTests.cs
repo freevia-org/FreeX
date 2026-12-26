@@ -24,6 +24,75 @@ public sealed class DocumentViewColumnLayoutTests
     // so every "if (!ran) return;" below turned a failing assertion into a silently passing test.
     private static Task<bool> OnUiThread(Action action) => HeadlessUiThread.Run(action);
 
+    [Fact]
+    public async Task Outdent_ClipsPaintAndLinksToPhysicalPageWithoutChangingWrapWidth()
+    {
+        var ran = await OnUiThread(() =>
+        {
+            var doc = DocWith(new PageSettings { ColumnCount = 2, ColumnSpacingPt = 36 }, 0);
+            var paragraph = new Paragraph
+            {
+                Formatting = ParagraphFormatting.Default with { IndentLeftPt = -120, IndentRightPt = 120 }
+            };
+            paragraph.Runs.Add(new Run(string.Join(" ", Enumerable.Repeat("sample", 60)))
+            { HyperlinkUrl = "https://example.test/" });
+            doc.Blocks.Add(paragraph);
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(900, 4000));
+            var glyphs = view.BodyPaintClipsForTest.Where(g => g.Block == 0).ToArray();
+            Assert.NotEmpty(glyphs);
+            var clipped = glyphs.First(g => g.Clip.HasValue && g.X + g.Width < g.Clip.Value.Left);
+            Assert.False(view.HitHyperlinkForTest(new Point(clipped.X + clipped.Width / 2, clipped.Y + 1)));
+            Assert.True(glyphs.Select(g => g.Y).Distinct().Count() > 1);
+
+            // Moving the same total indent from one edge to the other must not
+            // shrink the line budget to the physical page's paint clip.
+            var control = DocWith(new PageSettings { ColumnCount = 2, ColumnSpacingPt = 36 }, 0);
+            var controlParagraph = new Paragraph
+            {
+                Formatting = ParagraphFormatting.Default with { IndentLeftPt = 0, IndentRightPt = 0 }
+            };
+            controlParagraph.Runs.Add(new Run(paragraph.PlainText) { HyperlinkUrl = "https://example.test/" });
+            control.Blocks.Add(controlParagraph);
+            var controlView = new DocumentView();
+            controlView.LoadDocument(control);
+            controlView.Measure(new Size(900, 4000));
+            var counts = glyphs.GroupBy(g => g.Y).Select(g => g.Count()).ToArray();
+            var controlCounts = controlView.BodyPaintClipsForTest.Where(g => g.Block == 0)
+                .GroupBy(g => g.Y).Select(g => g.Count()).ToArray();
+            Assert.Equal(controlCounts, counts);
+        });
+        Assert.True(ran);
+    }
+
+    [Fact]
+    public async Task AdjacentOutdents_SplitOnlyVerticallyOverlappingPaintAtGutter()
+    {
+        var ran = await OnUiThread(() =>
+        {
+            var doc = DocWith(new PageSettings { ColumnCount = 2, ColumnSpacingPt = 24 }, 0);
+            var paragraph = new Paragraph
+            {
+                Formatting = ParagraphFormatting.Default with { IndentLeftPt = -30, IndentRightPt = -30 }
+            };
+            paragraph.Runs.Add(new Run("Left"));
+            paragraph.Runs.Add(Run.ColumnBreak());
+            paragraph.Runs.Add(new Run("Right"));
+            doc.Blocks.Add(paragraph);
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(900, 4000));
+            var glyphs = view.BodyPaintClipsForTest.Where(g => g.Block == 0 && g.Clip.HasValue).ToArray();
+            var left = glyphs.First(g => g.X < view.LayoutColumnBand(1).Left);
+            var right = glyphs.First(g => g.X >= view.LayoutColumnBand(1).Left - 40);
+            Assert.Equal(left.Clip!.Value.Right, right.Clip!.Value.Left, 5);
+            var midpoint = view.LayoutColumnBand(0).Left + view.LayoutColumnBand(0).Width + view.LayoutColumnGap / 2;
+            Assert.Equal(midpoint, left.Clip.Value.Right, 5);
+        });
+        Assert.True(ran);
+    }
+
     // ── Helpers ──────────────────────────────────────────────────────────────────────────────────────
 
     /// <summary>

@@ -35,6 +35,10 @@ public sealed partial class DocumentView
     internal IReadOnlyList<(Point Point, string Text, int Offset)> NestedCaretStopsForTest =>
         _nestedCaretStops.Select(stop => (new Point(stop.Caret.X, stop.Caret.Y + stop.Caret.Height / 2),
             stop.Paragraph.PlainText, stop.Offset)).ToArray();
+    internal IReadOnlyList<(int Block, double X, double Y, double Width, Rect? Clip)> BodyPaintClipsForTest =>
+        _placed.Where(p => !p.Sentinel && !p.IsCell)
+            .Select(p => (p.Block, p.X, p.Y, p.W, p.CellTextClip)).ToArray();
+    internal bool HitHyperlinkForTest(Point point) => TryHitTestHyperlink(point, out _);
     internal IReadOnlyList<(string Text, int Start, int Length, Rect Bounds)> NestedAutomationTextForTest =>
         _nestedAutomationText.Select(text => (text.Paragraph.PlainText, text.Start, text.Length, text.Bounds)).ToArray();
     internal IReadOnlyList<Rect> NestedLinkBoundsForTest => _nestedLinks.Select(link => link.Bounds).ToArray();

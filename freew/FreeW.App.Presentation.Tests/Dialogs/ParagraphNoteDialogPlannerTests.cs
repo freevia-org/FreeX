@@ -135,12 +135,21 @@ public sealed class ParagraphNoteDialogPlannerTests
         ParagraphIndentDialogPlanner.TryBuildResult(
                 new ParagraphIndentDialogInput("20", "-1", (int)ParagraphIndentSpecialKind.Hanging, "5"),
                 CultureInfo.InvariantCulture,
+                out result,
+                out validation)
+            .Should().BeTrue();
+        result.Should().Be(new ParagraphIndentDialogResult(20, -1, -5));
+        validation.Should().BeNull();
+
+        ParagraphIndentDialogPlanner.TryBuildResult(
+                new ParagraphIndentDialogInput("-20", "-1", (int)ParagraphIndentSpecialKind.Hanging, "-5"),
+                CultureInfo.InvariantCulture,
                 out _,
                 out validation)
             .Should().BeFalse();
 
         validation.Should().Be(new ParagraphIndentValidation(
-            ParagraphIndentDialogField.Right,
+            ParagraphIndentDialogField.SpecialAmount,
             ParagraphIndentDialogPlanner.ValidationMessage));
     }
 
@@ -214,8 +223,8 @@ public sealed class ParagraphNoteDialogPlannerTests
 
         ParagraphBreaksDialogPlanner.TryBuildResult(
                 new ParagraphBreaksDialogInput(
-                    LeftText: "1",
-                    RightText: "2",
+                    LeftText: "-1",
+                    RightText: "-2",
                     SpecialIndex: (int)ParagraphIndentSpecialKind.Hanging,
                     SpecialAmountText: "3",
                     SpaceBeforeText: "4",
@@ -235,8 +244,8 @@ public sealed class ParagraphNoteDialogPlannerTests
 
         validation.Should().BeNull();
         result.Should().Be(new ParagraphBreaksDialogResult(
-            LeftPt: 1,
-            RightPt: 2,
+            LeftPt: -1,
+            RightPt: -2,
             FirstLinePt: -3,
             SpaceBeforePt: 4,
             SpaceAfterPt: 5,
@@ -248,6 +257,22 @@ public sealed class ParagraphNoteDialogPlannerTests
             SuppressAutoHyphens: true,
             SuppressLineNumbers: true,
             ContextualSpacing: true));
+    }
+
+    [Theory]
+    [InlineData("NaN", "0", "0", ParagraphBreaksDialogField.Left)]
+    [InlineData("0", "Infinity", "0", ParagraphBreaksDialogField.Right)]
+    [InlineData("-1", "-2", "-3", ParagraphBreaksDialogField.SpaceBefore)]
+    public void ParagraphBreaks_RejectsNonFiniteIndentsAndNegativeSpacing(
+        string left, string right, string before, ParagraphBreaksDialogField field)
+    {
+        var input = new ParagraphBreaksDialogInput(left, right, 0, "0", before, "0", "1",
+            false, false, false, false, false, false, false);
+
+        ParagraphBreaksDialogPlanner.TryBuildResult(input, CultureInfo.InvariantCulture, out var result, out var validation)
+            .Should().BeFalse();
+        result.Should().BeNull();
+        validation!.Field.Should().Be(field);
     }
 
     [Fact]

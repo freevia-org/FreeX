@@ -24,6 +24,9 @@ public static class DialogNumericTextPolicy
     public static bool TryParseNonNegativeDouble(string? text, CultureInfo culture, out double value) =>
         TryParseDouble(text, culture, out value) && value >= 0;
 
+    public static bool TryParseSignedDouble(string? text, CultureInfo culture, out double value) =>
+        TryParseDouble(text, culture, out value);
+
     public static bool TryParseOptionalNonNegativeDouble(
         bool isChecked,
         string? text,

@@ -43,7 +43,7 @@ public sealed record ParagraphIndentDialogResult(
 
 public static class ParagraphIndentDialogPlanner
 {
-    public const string ValidationMessage = "Enter non-negative indent values in points.";
+    public const string ValidationMessage = "Enter valid left and right indents in points and a non-negative special indent amount.";
 
     public static DialogSurfaceSpec<ParagraphIndentDialogField> CompactSurface { get; } = new(
         Title: "Paragraph",
@@ -97,13 +97,13 @@ public static class ParagraphIndentDialogPlanner
         result = null;
         validation = null;
 
-        if (!DialogNumericTextPolicy.TryParseNonNegativeDouble(input.LeftText, culture, out var left))
+        if (!DialogNumericTextPolicy.TryParseSignedDouble(input.LeftText, culture, out var left))
         {
             validation = new ParagraphIndentValidation(ParagraphIndentDialogField.Left, ValidationMessage);
             return false;
         }
 
-        if (!DialogNumericTextPolicy.TryParseNonNegativeDouble(input.RightText, culture, out var right))
+        if (!DialogNumericTextPolicy.TryParseSignedDouble(input.RightText, culture, out var right))
         {
             validation = new ParagraphIndentValidation(ParagraphIndentDialogField.Right, ValidationMessage);
             return false;

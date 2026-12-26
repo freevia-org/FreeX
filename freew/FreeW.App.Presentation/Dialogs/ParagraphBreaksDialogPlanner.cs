@@ -119,7 +119,7 @@ public static class ParagraphBreaksDialogPlanner
 {
     public const string LeftIndentAutomationId = "paragraph-left-indent";
     public const string ValidationMessage =
-        "Enter valid non-negative values in points; line spacing must be positive.";
+        "Enter valid signed indents, non-negative spacing amounts, and positive line spacing.";
 
     public static ParagraphDialogVisualMetrics VisualMetrics { get; } = new();
 
@@ -196,13 +196,13 @@ public static class ParagraphBreaksDialogPlanner
         result = null;
         validation = null;
 
-        if (!DialogNumericTextPolicy.TryParseNonNegativeDouble(input.LeftText, culture, out var left))
+        if (!DialogNumericTextPolicy.TryParseSignedDouble(input.LeftText, culture, out var left))
         {
             validation = new ParagraphBreaksValidation(ParagraphBreaksDialogField.Left, ValidationMessage);
             return false;
         }
 
-        if (!DialogNumericTextPolicy.TryParseNonNegativeDouble(input.RightText, culture, out var right))
+        if (!DialogNumericTextPolicy.TryParseSignedDouble(input.RightText, culture, out var right))
         {
             validation = new ParagraphBreaksValidation(ParagraphBreaksDialogField.Right, ValidationMessage);
             return false;
