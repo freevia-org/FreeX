@@ -503,7 +503,7 @@ public sealed partial class MainWindow : Window
             .Where(entry => entry.OpenInNewWindow)
             .ToArray();
         // r148-startup-fileopen: TryOpenStartupDocument returns null both when nothing was asked for
-        // (no startup arguments -- silently show the blank sample document, unchanged) and when a
+        // (no startup arguments -- silently show a blank document) and when a
         // requested file could not be opened (missing/locked/corrupt/unsupported -- WPF's equivalent
         // OpenPath already pops ShowError for this; Avalonia previously showed nothing at all). Only
         // the second case should alert, so gate on there having been an actual argument to try (NOT on
@@ -512,7 +512,7 @@ public sealed partial class MainWindow : Window
         _startupOpenFailed = startupDocument is null && deferredProtectedPath is null && startupArguments.Count > 0;
         _startupOpenFailurePath = startupArguments.Count > 0 ? startupArguments[0] : null;
         if (startupDocument is null)
-            LoadDocumentAsSaved(SampleDocument.Create(), path: null);
+            LoadDocumentAsSaved(TextDocument.CreateEmpty(), path: null);
         else
             ApplyOpenResult(startupDocument);
         AddHandler(
