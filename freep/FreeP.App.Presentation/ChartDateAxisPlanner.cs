@@ -21,7 +21,7 @@ public static class ChartDateAxisPlanner
         if (!axis.IsDateAxis || chart.Categories.Count == 0 ||
             chart.ChartType is not (ChartType.Line or ChartType.LineMarkers or ChartType.Area or ChartType.AreaStacked or ChartType.ColumnClustered
                 or ChartType.ColumnStacked or ChartType.ColumnStacked100) ||
-            chart.Series.Any(series => series.OverrideChartType.HasValue))
+            !HasCompatibleCategoryGroups(chart))
             return null;
 
         var dates = new DateTime[chart.Categories.Count];
@@ -67,6 +67,18 @@ public static class ChartDateAxisPlanner
             ? BuildTicks(anchor, axis.MinorTimeUnit ?? unit, minorStep, unit, low, high, Fraction)
             : Array.Empty<ChartDateAxisTick>();
         return new ChartDateAxisPlan(positions, major, minor);
+    }
+
+    private static bool HasCompatibleCategoryGroups(ChartShape chart)
+    {
+        if (chart.AdditionalPlotGroups.Count == 0 && !chart.Series.Any(series => series.OverrideChartType.HasValue))
+            return true;
+
+        // The current combo renderer supports column-primary charts with line overlays.
+        // A separate category axis needs its own projection and is not interchangeable.
+        return chart.ChartType is ChartType.ColumnClustered or ChartType.ColumnStacked or ChartType.ColumnStacked100 &&
+            chart.AdditionalPlotGroups.All(group => group.ChartType is ChartType.Line or ChartType.LineMarkers && group.XAxis is null) &&
+            chart.Series.All(series => series.OverrideChartType is null or ChartType.Line or ChartType.LineMarkers);
     }
 
     private static IReadOnlyList<ChartDateAxisTick> BuildTicks(

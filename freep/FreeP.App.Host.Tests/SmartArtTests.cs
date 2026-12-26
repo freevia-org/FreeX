@@ -6303,6 +6303,21 @@ public sealed class SmartArtTests : IDisposable
     }
 
     [Fact]
+    public void Compositor_CirclePictureHierarchy_RendersSharedTreeAndPlaceholders()
+    {
+        var path = MakeSmartArtPptxWithNodeTree(
+            layoutUniqueId: "urn:microsoft.com/office/officeart/2005/8/layout/circlePictureHierarchy",
+            nodes: [("r", "Root"), ("c", "Team")], parOfConnections: [("r", "c")]);
+        var pres = PptxPackageReader.Read(path);
+        var data = pres.Slides[0].Shapes.First(s => s.Kind == SlideShapeKind.SmartArt).SmartArt!.Data!;
+        data.Family.Should().Be(SmartArtFamily.Hierarchy);
+        data.IsLiveLayoutSupported.Should().BeTrue();
+        var shapes = SlideCompositor.Compose(pres, pres.Slides[0]).Skip(1).OfType<DrawOp.Shape>().ToList();
+        shapes.Select(s => s.Text?.Paragraphs.FirstOrDefault()?.Runs.FirstOrDefault()?.Text)
+            .Should().Contain(new[] { "Root", "Team", "Add picture" });
+    }
+
+    [Fact]
     public void Compositor_NestedTarget_RendersSharedDiscsAndEditableLabels()
     {
         var path = MakeSmartArtPptxWithNodeTree(

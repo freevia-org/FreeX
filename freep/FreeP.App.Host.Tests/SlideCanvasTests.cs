@@ -17,6 +17,30 @@ namespace FreeP.App.Host.Tests;
 public sealed class SlideCanvasTests
 {
     [StaFact]
+    public void ChartCombo_DateAxisChangesWpfPixels()
+    {
+        var presentation = Presentation.CreateEmpty();
+        var slide = presentation.Slides[0];
+        slide.Shapes.Clear();
+        var chart = new ChartShape { ChartType = ChartType.ColumnClustered, Categories = { "2024-02-28", "2024-02-29", "2024-03-03" } };
+        chart.AdditionalPlotGroups.Add(new ChartPlotGroup { ChartType = ChartType.LineMarkers });
+        chart.Series.Add(new ChartSeries { Values = { 2, 4, 3 } });
+        chart.Series.Add(new ChartSeries { OverrideChartType = ChartType.LineMarkers, PlotGroupIndex = 1, Values = { 1, 2, 3 } });
+        slide.Shapes.Add(new SlideShape
+        {
+            Id = 1, Kind = SlideShapeKind.Chart, OffsetXEmu = 914400, OffsetYEmu = 457200,
+            ExtentCxEmu = 5486400, ExtentCyEmu = 3657600, Chart = chart,
+        });
+        var canvas = new SlideCanvas { Presentation = presentation, Slide = slide };
+        canvas.Measure(new Size(960, 540));
+        canvas.Arrange(new Rect(0, 0, 960, 540));
+        var before = RenderPixels(canvas, 960, 540);
+        chart.CategoryAxis.IsDateAxis = true;
+        var after = RenderPixels(canvas, 960, 540);
+        CountPixelDifferences(before, after, 0, 0, 960, 540).Should().BeGreaterThan(0);
+    }
+
+    [StaFact]
     public void ChartArea_DateAxisChangesWpfPixels()
     {
         var presentation = Presentation.CreateEmpty();

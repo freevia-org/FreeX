@@ -295,8 +295,14 @@ internal sealed class WpfVideoTransitionRenderer : IPresentationVideoTransitionR
                     break;
                 case TransitionKind.PageCurlSingle:
                 case TransitionKind.PageCurlDouble:
+                case TransitionKind.Wind:
+                case TransitionKind.Warp:
+                case TransitionKind.Vortex:
+                    bool outgoingMask = frame.Kind is TransitionKind.PageCurlSingle or TransitionKind.PageCurlDouble;
                     var geometry = new GeometryGroup { FillRule = FillRule.Nonzero };
-                    foreach (var polygon in frame.SampleOutgoingPage(to.PixelWidth, to.PixelHeight))
+                    foreach (var polygon in outgoingMask
+                        ? frame.SampleOutgoingPage(to.PixelWidth, to.PixelHeight)
+                        : frame.SampleIncomingSweptMask(to.PixelWidth, to.PixelHeight))
                     {
                         if (polygon.Points.Count < 3) continue;
                         var figure = new PathFigure
@@ -308,9 +314,9 @@ internal sealed class WpfVideoTransitionRenderer : IPresentationVideoTransitionR
                             figure.Segments.Add(new LineSegment(new Point(point.X, point.Y), true));
                         geometry.Children.Add(new PathGeometry([figure]));
                     }
-                    context.DrawImage(to, bounds);
+                    context.DrawImage(outgoingMask ? to : from, bounds);
                     context.PushClip(geometry);
-                    context.DrawImage(from, bounds);
+                    context.DrawImage(outgoingMask ? from : to, bounds);
                     context.Pop();
                     break;
                 default:

@@ -7064,6 +7064,7 @@ public static partial class ChartRenderPlanner
         var (primaryMin, primaryMax, _) = ComputePrimaryValueAxisRange(chart);
         double primaryRange = primaryMax - primaryMin;
         double stepX = plot.Width / Math.Max(1, categoryCount);
+        var dateAxis = ChartDateAxisPlanner.TryPlan(chart);
         var primitives = new List<ChartLineSeriesPrimitive>();
 
         for (int seriesIndex = 0; seriesIndex < chart.Series.Count; seriesIndex++)
@@ -7092,6 +7093,13 @@ public static partial class ChartRenderPlanner
                 int renderCategoryIndex = ResolveCategoryRenderIndex(
                     chart.CategoryAxis, categoryIndex, categoryCount);
                 double x = plot.X + (renderCategoryIndex + 0.5) * stepX;
+                if (dateAxis is not null)
+                {
+                    if (categoryIndex >= dateAxis.CategoryFractions.Count) continue;
+                    double fraction = dateAxis.CategoryFractions[categoryIndex];
+                    if (fraction < 0 || fraction > 1) continue;
+                    x = plot.X + fraction * plot.Width;
+                }
                 double y = MapCartesianValueToY(
                     rawValue.Value,
                     effectiveMin,
