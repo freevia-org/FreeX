@@ -2009,6 +2009,11 @@ public sealed partial class DocumentView : Control
         if (_shapeCaret is not null || _hfCaret is not null || SelectedCellRange is not null)
             return null;
 
+        // The outer caret can remain in a different control while a nested cell is active.
+        // Use the same span and selection boundaries as nested-field editing, including locks.
+        if (_nestedCaret is not null)
+            return NestedControlAtCaret()?.Source.Control;
+
         var paragraph = _cellCaret is { } cell
             ? GetCellParagraph(cell.TableBlock, cell.Row, cell.Col, cell.ParaIdx)
             : _caret.Block >= 0 && _caret.Block < _doc.Blocks.Count
