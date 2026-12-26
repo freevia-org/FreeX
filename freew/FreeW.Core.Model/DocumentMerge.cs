@@ -475,7 +475,8 @@ public static class DocumentMerge
     private static HashSet<string> BookmarkNamesIn(TextDocument document)
     {
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var paragraph in TextDocumentStoryTraversal.EnumerateBlockParagraphs(document.Blocks).Concat(EnumerateAnnotationParagraphs(document)))
+        foreach (var paragraph in TextDocumentStoryTraversal.EnumerateBlockParagraphs(document.Blocks,
+                     TextDocumentStoryTraversalOptions.IncludeNestedTables).Concat(EnumerateAnnotationParagraphs(document)))
             foreach (var name in paragraph.BookmarkNames)
                 if (!string.IsNullOrEmpty(name))
                     names.Add(name);
@@ -552,7 +553,8 @@ public static class DocumentMerge
         TextDocument source,
         IReadOnlyList<Block> clones)
     {
-        var paragraphs = TextDocumentStoryTraversal.EnumerateBlockParagraphs(clones).ToList();
+        var paragraphs = TextDocumentStoryTraversal.EnumerateBlockParagraphs(
+            clones, TextDocumentStoryTraversalOptions.IncludeNestedTables).ToList();
         var footnoteIds = new Dictionary<int, int>();
         var endnoteIds = new Dictionary<int, int>();
         var commentIds = new Dictionary<int, int>();
