@@ -840,6 +840,23 @@ public sealed class MathLayoutEngineTests
     }
 
     [Fact]
+    public void Acc_DotFamily_UsesCenteredSharedGlyphsAndPreservesBaseline()
+    {
+        foreach (var (character, count) in new[] { ("\u0307", 1), ("\u0308", 2), ("\u20DB", 3), ("\u20DC", 4) })
+        {
+            var box = MathLayoutEngine.Layout(new MathNode.Acc(character, Run("velocity")), "Cambria Math", FontSizePt);
+            var container = Assert.IsType<MathBox.Container>(box.Children[0]);
+            var baseBox = container.Children.Last();
+            var dots = container.Children.OfType<MathBox.Glyph>().Where(g => g.Text == "\u2022").ToArray();
+
+            dots.Should().HaveCount(count);
+            (dots[0].X + dots[^1].X + dots[^1].Metrics.Width).Should().BeApproximately(box.Metrics.Width, 0.001);
+            (baseBox.Y + baseBox.Metrics.Ascent).Should().BeApproximately(box.Metrics.Ascent, 0.001);
+            dots.All(d => d.Y + d.Metrics.Height <= baseBox.Y).Should().BeTrue();
+        }
+    }
+
+    [Fact]
     public void Acc_Tilde_StretchesContinuousWaveAcrossBase()
     {
         var node = ParseOmml("<m:acc><m:accPr><m:chr m:val=\"&#x0303;\"/></m:accPr><m:e><m:r><m:t>velocity</m:t></m:r></m:e></m:acc>");

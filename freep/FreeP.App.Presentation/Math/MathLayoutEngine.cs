@@ -1401,6 +1401,16 @@ public static class MathLayoutEngine
             return LayoutCircumflexAccent(baseBox, em);
         if (acc.AccentChar is "~" or "\u0303" or "\u02DC")
             return LayoutTildeAccent(baseBox, em);
+        int dotCount = acc.AccentChar switch
+        {
+            "\u0307" => 1,
+            "\u0308" => 2,
+            "\u20DB" => 3,
+            "\u20DC" => 4,
+            _ => 0
+        };
+        if (dotCount > 0)
+            return LayoutDotAccent(baseBox, em, fontFamily, fontSizePt, dotCount);
 
         // Reserve the measured glyph bounds, not just a nominal accent band.
         var accentGlyph = IsHorizontalRuleAccent(acc.AccentChar)
@@ -1444,6 +1454,32 @@ public static class MathLayoutEngine
         c.Children.Add(baseBox);
 
         return c;
+    }
+
+    private static MathBox LayoutDotAccent(MathBox baseBox, double em, string fontFamily, double fontSizePt, int count)
+    {
+        var dot = MakeGlyph("\u2022", fontFamily, fontSizePt * 0.38, isItalic: false);
+        double step = Math.Max(dot.Metrics.Width, em * 0.22);
+        double dotsWidth = dot.Metrics.Width + (count - 1) * step;
+        double width = Math.Max(baseBox.Metrics.Width, dotsWidth);
+        double gap = em * 0.02;
+        double band = dot.Metrics.Height;
+        var result = new MathBox.Container();
+        result.Metrics.Width = width;
+        result.Metrics.Height = band + gap + baseBox.Metrics.Height;
+        result.Metrics.Ascent = band + gap + baseBox.Metrics.Ascent;
+
+        for (int i = 0; i < count; i++)
+        {
+            var glyph = i == 0 ? dot : MakeGlyph("\u2022", fontFamily, fontSizePt * 0.38, isItalic: false);
+            glyph.X = (width - dotsWidth) / 2 + i * step;
+            glyph.Y = 0;
+            result.Children.Add(glyph);
+        }
+        baseBox.X = (width - baseBox.Metrics.Width) / 2;
+        baseBox.Y = band + gap;
+        result.Children.Add(baseBox);
+        return result;
     }
 
     private static MathBox LayoutTildeAccent(MathBox baseBox, double em)
