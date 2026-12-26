@@ -210,17 +210,14 @@ public sealed class RibbonMetadataConvergenceTests
     }
 
     [Fact]
-    public void ArrangeMenu_OwnsStableIconsWithoutEnglishLabelReconstruction()
+    public void ArrangeAll_IsAPlainButtonThatOpensTheArrangeWindowsDialog()
     {
-        var arrangeMenu = FreeXRibbon.Build().Tabs
+        // Excel's View > Arrange All opens the Arrange Windows dialog; it has no dropdown menu.
+        FreeXRibbon.Build().Tabs
             .SelectMany(tab => tab.Groups)
             .SelectMany(group => group.Controls)
             .OfType<RibbonDropdown>()
-            .Single(control => control.CommandId.Value == "Arrange All")
-            .Menu.Items.ToDictionary(item => item.CommandId!.Value.Value, StringComparer.Ordinal);
-
-        arrangeMenu[FreeXRibbonCommandIds.ViewArrangeTiled].Icon.Should().Be(new RibbonCommandIcon(RibbonCommandIconKind.Grid));
-        arrangeMenu[FreeXRibbonCommandIds.ViewArrangeCascade].Icon.Should().Be(new RibbonCommandIcon(RibbonCommandIconKind.Window));
+            .Should().NotContain(control => control.CommandId.Value == "Arrange All");
 
         DialogSourceTestSupport.ReadHostSources("RibbonMenuIconSeeder.cs")
             .Should().NotContain("TryResolveGenericHeader");
