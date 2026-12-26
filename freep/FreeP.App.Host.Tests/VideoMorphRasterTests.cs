@@ -9,7 +9,7 @@ namespace FreeP.App.Host.Tests;
 public sealed class VideoMorphRasterTests
 {
     [StaFact]
-    public void TranslatedSceneMatchesSourceAndMovesAtMidpoint()
+    public void ResizedRotatedSceneMatchesSourceAndMovesAtMidpoint()
     {
         var deck = Presentation.CreateEmpty();
         var source = deck.Slides[0];
@@ -22,6 +22,9 @@ public sealed class VideoMorphRasterTests
         source.Shapes.Add(shape);
         var moved = SlideCloner.CloneShape(shape);
         moved.OffsetXEmu += 200 * 9525;
+        moved.ExtentCxEmu *= 2;
+        moved.ExtentCyEmu *= 2;
+        moved.RotationDeg = 90;
         target.Shapes.Add(moved);
         var plan = Assert.IsType<PresentationVideoMorphPlan>(PresentationVideoMorphPlanner.Plan(target.Transition!, source, target));
         var original = WpfPresentationSlideImageRenderer.RenderOnSta(deck, 0, 960, 540, false, []);
