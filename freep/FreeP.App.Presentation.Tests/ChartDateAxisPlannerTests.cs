@@ -35,9 +35,25 @@ public sealed class ChartDateAxisPlannerTests
         labels.Should().HaveCount(3);
         for (int i = 0; i < labels.Length; i++)
             (labels[i].Bounds.X + labels[i].Bounds.Width / 2).Should().BeApproximately(line[i], 1e-8);
-        chart.AdditionalPlotGroups[0].XAxis = new ChartAxis { IsDateAxis = true };
-        ChartDateAxisPlanner.TryPlan(chart).Should().BeNull();
-        chart.AdditionalPlotGroups[0].XAxis = null;
+        var secondary = new ChartAxis { IsDateAxis = true, ReverseOrder = !reversed, MajorUnit = 2, AxisPosition = "t" };
+        chart.AdditionalPlotGroups[0].XAxis = secondary;
+        var independent = ChartDateAxisPlanner.TryPlan(chart, secondary)!;
+        var independentLine = ChartRenderPlanner.BuildComboOverrideLineSeriesPrimitives(chart, plot).Single()
+            .Points.Select(p => p!.Value.X).ToArray();
+        independentLine[0].Should().BeApproximately(plot.X + independent.CategoryFractions[0] * plot.Width, 1e-8);
+        (independentLine[2] < independentLine[0]).Should().Be(!reversed);
+        var independentLabels = ChartRenderPlanner.BuildDataLabelPlans(chart, plot).Where(p => p.SeriesIndex == 1)
+            .OrderBy(p => p.CategoryIndex).ToArray();
+        independentLabels.Should().HaveCount(3);
+        for (int i = 0; i < independentLabels.Length; i++)
+            (independentLabels[i].Bounds.X + independentLabels[i].Bounds.Width / 2).Should().BeApproximately(independentLine[i], 1e-8);
+        var scene = ChartRenderPlanner.BuildScenePlan(chart, new ChartPlanRect(0, 0, 500, 400));
+        scene.ComboCategoryAxes.Should().ContainSingle().Which.Labels.Select(l => l.Text)
+            .Should().Equal(independent.MajorTicks.Select(t => t.Date.ToString("yyyy-MM-dd")));
+        secondary.IsDateAxis = false;
+        var categorical = ChartRenderPlanner.BuildComboOverrideLineSeriesPrimitives(chart, plot).Single()
+            .Points.Select(p => p!.Value.X).ToArray();
+        Math.Abs(categorical[1] - categorical[0]).Should().BeApproximately(Math.Abs(categorical[2] - categorical[1]), 1e-8);
         chart.Categories[1] = "invalid";
         ChartDateAxisPlanner.TryPlan(chart).Should().BeNull();
     }
