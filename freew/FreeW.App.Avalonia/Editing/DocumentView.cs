@@ -28966,21 +28966,7 @@ public sealed partial class DocumentView : Control
             var paragraph = story.Paragraph;
             var offset = paragraph.Runs.Take(BookmarkRunIndex(paragraph, target)).Sum(run => run.Text.Length);
             if (FindNestedParagraphAddress(story.BodyBlockIndex, paragraph) is { } address)
-            {
-                var stop = _nestedCaretStops.FirstOrDefault(item =>
-                    ReferenceEquals(item.Paragraph, paragraph) && item.Offset == offset)
-                    ?? new NestedCaretStop(story.BodyBlockIndex, address, paragraph, offset, default, default);
-                MoveNestedTo(stop, extend: false);
-                _cellCaret = null;
-                _cellAnchor = null;
-                _hfCaret = null;
-                ClearCellBlockSelection();
-                InvalidateVisual();
-                CaretMoved?.Invoke();
-                ScrollToCaretRequested?.Invoke();
-                Focus();
-                return true;
-            }
+                return GoToNestedBookmark(story.BodyBlockIndex, address, paragraph, offset);
 
             return Bookmarks.FindLocation(_doc, target) is { } directLocation
                 && GoToBookmark(directLocation with { Offset = offset });
@@ -28997,6 +28983,10 @@ public sealed partial class DocumentView : Control
             return false;
 
         _hfCaret = null;
+        if (location.NestedAddress is { } address)
+            return Bookmarks.ResolveLocation(_doc, location) is { } nested
+                && GoToNestedBookmark(block, address, nested, location.Offset);
+
         if (location.IsTableLocation)
         {
             if (GetCellParagraph(
@@ -29030,6 +29020,23 @@ public sealed partial class DocumentView : Control
         InvalidateVisual();
         CaretMoved?.Invoke();
         ScrollToCaretRequested?.Invoke();
+        return true;
+    }
+
+    private bool GoToNestedBookmark(int block, TableParagraphAddress address, Paragraph paragraph, int offset)
+    {
+        var stop = _nestedCaretStops.FirstOrDefault(item =>
+            ReferenceEquals(item.Paragraph, paragraph) && item.Offset == offset)
+            ?? new NestedCaretStop(block, address, paragraph, offset, default, default);
+        MoveNestedTo(stop, extend: false);
+        _cellCaret = null;
+        _cellAnchor = null;
+        _hfCaret = null;
+        ClearCellBlockSelection();
+        InvalidateVisual();
+        CaretMoved?.Invoke();
+        ScrollToCaretRequested?.Invoke();
+        Focus();
         return true;
     }
 

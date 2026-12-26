@@ -41,7 +41,7 @@ internal static class DocumentBodyParagraphs
     internal static IEnumerable<(Paragraph Paragraph, int RowIndex)> EnumerateTable(Table table) =>
         EnumerateTableLocations(table).Select(location => (location.Paragraph, location.Address.RowIndex));
 
-    private static IEnumerable<(Paragraph Paragraph, TableParagraphAddress Address)> EnumerateTableLocations(
+    internal static IEnumerable<(Paragraph Paragraph, TableParagraphAddress Address)> EnumerateTableLocations(
         Table table)
     {
         for (var rowIndex = 0; rowIndex < table.Rows.Count; rowIndex++)

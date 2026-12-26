@@ -48,6 +48,8 @@ public sealed class DocumentViewHyperlinkBookmarkTests
             view.MoveCaretToBlock(0, 0);
 
             view.GoToBookmark("#nested").Should().BeTrue();
+            var location = Bookmarks.List(view.Document).Single(item => item.Name == "nested");
+            view.GoToBookmark(location).Should().BeTrue();
             view.InsertText("X");
             var editedOuter = (Table)view.Document.Blocks[1];
             editedOuter.Rows[0].Cells[0].NestedTables[0].Rows[0].Cells[0].Paragraphs[0]
