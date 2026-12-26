@@ -69,6 +69,13 @@ public static partial class BuiltInFunctions
         // Rate rounded to 3 decimal places. The exponent uses the RAW (untruncated) life --
         // only the period-count/loop bounds below use the truncated `ilife`.
         double rate = RoundWithExcelDigits(1 - Math.Pow(salvage / cost, 1.0 / life), 3);
+        // For a subyear life, Excel treats period 1 of a partial-year DB
+        // schedule as the final partial year, after the initial month slice.
+        if (ilife == 0 && period >= 1 && imonth < 12)
+        {
+            double first = cost * rate * imonth / 12.0;
+            return NumberResult((cost - first) * rate * (12 - imonth) / 12.0);
+        }
         double accumulated = 0;
         double dep = 0;
         for (int p = 1; p <= iper; p++)

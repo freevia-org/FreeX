@@ -93,7 +93,8 @@ public static partial class BuiltInFunctions
         if (sd >= md) return ErrorValue.Num;
         double dcf = DayCountFraction(sd, md, basis);
         double denom = 1 - discount * dcf;
-        if (Math.Abs(denom) < 1e-14) return ErrorValue.DivByZero;
+        // Excel rejects a nonpositive discount denominator, but accepts arbitrarily small positive values.
+        if (denom <= 0) return ErrorValue.Num;
         return NumberResult(investment / denom);
     }
 
