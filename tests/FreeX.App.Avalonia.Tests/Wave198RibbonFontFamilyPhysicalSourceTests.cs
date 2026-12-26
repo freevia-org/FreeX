@@ -55,7 +55,10 @@ public sealed class Wave198RibbonFontFamilyPhysicalSourceTests
         avalonia.Should().Contain("SetFontName = ApplyRibbonFontName");
         avalonia.Should().Contain("_session.SetSelectedRangeFontName(fontName)");
         avalonia.Should().Contain("ScheduleWorksheetFocusAfterRibbonComboClosed(combo.IsKeyboardFocusWithin)");
-        host.Should().Contain("Register(registry, \"Font\", new ValueRibbonCommand(setFontName))");
+        host.Should().Contain("Register(registry, \"Font\", CreateStatefulValueRelayCommand(\"Font\", setFontName))");
+        host.Should().Contain("return new StatefulValueRibbonCommand(action, state)");
+        host.Should().Contain("return new ValueRibbonCommand(action)");
+        avalonia.Should().Contain("[\"Font\"] = () => new RibbonCommandState(Value: _session.SelectedRangeStartFontName)");
         shared.Should().Contain("new StyleDiff(FontName: fontName.Trim())");
         wpf.Should().Contain("ApplyStyleDiff(new StyleDiff(FontName: name))");
         definition.Should().Contain(".ComboBox(\"Font\", \"Font\"");
