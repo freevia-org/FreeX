@@ -131,8 +131,10 @@ public class ChartRoundTripTests
             .Chart!.Series.Single().Values.Should().Equal(10, 99, 17);
     }
 
-    [Fact]
-    public void ImportedChart_LiteralLabelsAndNamesPreserveChartDetails()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ImportedChart_LiteralLabelsAndNamesPreserveChartDetails(bool editTitles)
     {
         const string path = "word/charts/chart1.xml";
         var original = WriteBytes(SingleColumnChartDocument());
@@ -151,6 +153,13 @@ public class ChartRoundTripTests
         chart.Categories[1] = "Spring";
         chart.Series[0].Name = "Net revenue";
         chart.Series[0].Values[0] = 42;
+        if (editTitles)
+        {
+            chart.Title = "Updated title";
+            chart.CategoryAxisTitle = "Quarter";
+            chart.ValueAxisTitle = "Revenue";
+            chart.ShowLegend = true;
+        }
 
         var saved = WriteBytes(document);
         var written = EntryXml(saved, path);
@@ -162,6 +171,13 @@ public class ChartRoundTripTests
         result.Categories.Should().Equal("Q1", "Spring", "Q3");
         result.Series.Single().Name.Should().Be("Net revenue");
         result.Series.Single().Values.Should().Equal(42, 25.5, 17);
+        if (editTitles)
+        {
+            result.Title.Should().Be("Updated title");
+            result.CategoryAxisTitle.Should().Be("Quarter");
+            result.ValueAxisTitle.Should().Be("Revenue");
+            result.ShowLegend.Should().BeTrue();
+        }
     }
 
     [Fact]
