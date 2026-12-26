@@ -1582,34 +1582,39 @@ public sealed partial class DocumentView
             }
         }
         var length = paragraph.PlainText.Length;
-        int WordBoundary(int offset, int direction)
-        {
-            var text = paragraph.PlainText;
-            var index = Math.Clamp(offset, 0, text.Length);
-            if (direction < 0)
-            {
-                while (index > 0 && char.IsWhiteSpace(text[index - 1])) index--;
-                while (index > 0 && !char.IsWhiteSpace(text[index - 1])) index--;
-            }
-            else
-            {
-                while (index < text.Length && !char.IsWhiteSpace(text[index])) index++;
-                while (index < text.Length && char.IsWhiteSpace(text[index])) index++;
-            }
-            return index;
-        }
+        int WordBoundary(int offset, int direction) =>
+            DocumentTextElements.WordBoundary(paragraph.PlainText, offset, direction > 0);
         if (!shift && HasNestedSelection() && e.Key is Key.Left or Key.Right && !ctrl)
         {
             var ranges = NestedSelectionRanges();
+            NestedCaretStop? visualEdge = null;
+            if (ranges.Count == 1 && FindNestedCaretStop(caret) is { Bidi: true } focus)
+            {
+                var anchor = _nestedCaretStops.Where(stop => stop.Block == caret.Block && stop.Address == caret.Address
+                    && stop.Offset == _nestedAnchor && Math.Abs(stop.Caret.Y - focus.Caret.Y) < 0.5)
+                    .OrderBy(stop => Math.Abs(stop.Caret.X - focus.Caret.X)).FirstOrDefault();
+                if (anchor is not null && Math.Abs(anchor.Caret.X - focus.Caret.X) > 0.1)
+                    visualEdge = (e.Key == Key.Left) == (anchor.Caret.X < focus.Caret.X) ? anchor : focus;
+            }
             var range = e.Key == Key.Left ? ranges[0] : ranges[^1];
-            MoveNestedTo(caret with { Address = range.Address, Paragraph = range.Paragraph,
+            MoveNestedTo(visualEdge ?? caret with { Address = range.Address, Paragraph = range.Paragraph,
                 Offset = e.Key == Key.Left ? range.Start : range.End }, false);
             e.Handled = true;
             InvalidateVisual();
             return true;
         }
-        if (e.Key is Key.Left or Key.Right && (e.Key == Key.Left ? caret.Offset == 0 : caret.Offset == length)
-            && AdjacentNestedParagraph(caret, e.Key == Key.Left ? -1 : 1) is { } adjacent)
+        var horizontalDelta = e.Key == Key.Left ? -1 : 1;
+        if (!ctrl && e.Key is Key.Left or Key.Right)
+        {
+            if (TryMoveNestedBidiCaret(caret, horizontalDelta, shift, out var logicalDelta))
+            {
+                e.Handled = true;
+                return true;
+            }
+            horizontalDelta = logicalDelta;
+        }
+        if (!ctrl && e.Key is Key.Left or Key.Right && (horizontalDelta < 0 ? caret.Offset == 0 : caret.Offset == length)
+            && AdjacentNestedParagraph(caret, horizontalDelta) is { } adjacent)
         {
             MoveNestedTo(adjacent, shift);
             e.Handled = true;
@@ -1623,8 +1628,8 @@ public sealed partial class DocumentView
             Key.Right when !ctrl && !shift && _nestedAnchor != caret.Offset => Math.Max(_nestedAnchor, caret.Offset),
             Key.Left when ctrl => WordBoundary(caret.Offset, -1),
             Key.Right when ctrl => WordBoundary(caret.Offset, 1),
-            Key.Left when !ctrl => DocumentTextElements.Previous(paragraph.PlainText, caret.Offset),
-            Key.Right when !ctrl => DocumentTextElements.Next(paragraph.PlainText, caret.Offset),
+            Key.Left or Key.Right when !ctrl && horizontalDelta < 0 => DocumentTextElements.Previous(paragraph.PlainText, caret.Offset),
+            Key.Left or Key.Right when !ctrl => DocumentTextElements.Next(paragraph.PlainText, caret.Offset),
             Key.Home => 0,
             Key.End => length,
             _ => null

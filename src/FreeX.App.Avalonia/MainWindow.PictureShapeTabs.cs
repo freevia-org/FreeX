@@ -182,6 +182,33 @@ public sealed partial class MainWindow
         RefreshShell(successStatus);
     }
 
+    private void ApplyRepeatableDrawingColor(
+        DrawingObjectTargetKind kind, bool isFill, CellColor? color, string successStatus, string failurePrefix)
+    {
+        var result = _session.ExecuteRepeatableCommandPreservingSelection(() =>
+        {
+            var selected = DrawingTargetResolver.GetTargetDrawingObject(
+                _session.ActiveSheet, _session.SelectedRange.Start, kind, _selectedDrawingObjectId ?? Guid.Empty);
+            var anchor = selected?.Anchor ?? _session.SelectedRange.Start;
+            var commands = _session.GetCurrentGroupedEditSheetIds().Select(sheetId =>
+            {
+                var target = DrawingTargetResolver.GetTargetDrawingObject(
+                    _session.Workbook.GetSheet(sheetId), anchor, kind, _selectedDrawingObjectId ?? Guid.Empty);
+                return isFill
+                    ? DrawingObjectCommandPlanner.BuildFillColorCommand(sheetId, kind, target?.Id ?? Guid.Empty, color)
+                    : DrawingObjectCommandPlanner.BuildOutlineColorCommand(sheetId, kind, target?.Id ?? Guid.Empty, color);
+            }).ToArray();
+            return commands.Length == 1 ? commands[0]
+                : new CompositeWorkbookCommand(isFill ? "Object Fill" : "Object Outline", commands);
+        });
+        if (!result.Success)
+        {
+            ShowEditIssue(result.ErrorMessage ?? UiText.Format("InsertLoc_DrawingCommandFailed", failurePrefix));
+            return;
+        }
+        RefreshShell(successStatus);
+    }
+
     private static string FormatDrawingObjectResourceText(DrawingObjectResourceText text) =>
         text.Arguments.Length == 0
             ? UiText.Get(text.ResourceKey)
@@ -238,12 +265,8 @@ public sealed partial class MainWindow
             _currentShapeHasFill = chosen is not null;
             _currentShapeFillColor = chosen;
         }
-        RunDrawingObjectCommand(
-            DrawingObjectCommandPlanner.BuildFillColorCommand(
-                _session.ActiveSheet.Id,
-                current.Kind,
-                current.Id,
-                chosen),
+        ApplyRepeatableDrawingColor(
+            current.Kind, true, chosen,
             FormatDrawingObjectResourceText(DrawingObjectActionPlanner.ShapeFillSuccess(
                 chosen is { } fill ? FormatHex(fill) : UiText.Get("FormatCells_NoFill"))),
             UiText.Get("InsertLoc_ShapeFillTitle"));
@@ -265,12 +288,8 @@ public sealed partial class MainWindow
 
         if (current.Kind == DrawingObjectTargetKind.Shape)
             _currentShapeOutlineColor = chosen;
-        RunDrawingObjectCommand(
-            DrawingObjectCommandPlanner.BuildOutlineColorCommand(
-                _session.ActiveSheet.Id,
-                current.Kind,
-                current.Id,
-                chosen),
+        ApplyRepeatableDrawingColor(
+            current.Kind, false, chosen,
             FormatDrawingObjectResourceText(DrawingObjectActionPlanner.ShapeOutlineSuccess(FormatHex(chosen))),
             UiText.Get("InsertLoc_ShapeOutlineTitle"));
     }
@@ -327,8 +346,9 @@ public sealed partial class MainWindow
             return;
         }
 
-        RunDrawingObjectCommand(
-            DrawingObjectFormatCommandPolicy.BuildRotationCommand(_session.ActiveSheet.Id, target, rotation),
+        ApplyRepeatableDrawingTransform(
+            target.Kind, DrawingObjectActionPlanner.RotateObjectCommandTitle,
+            (sheetId, id) => DrawingObjectFormatCommandPolicy.BuildRotationCommand(sheetId, target.Kind, id, rotation),
             FormatDrawingObjectResourceText(DrawingObjectActionPlanner.RotationSuccess(rotation)),
             UiText.Get("InsertLoc_RotateObjectTitle"));
     }
@@ -348,11 +368,9 @@ public sealed partial class MainWindow
         if (size is not { } chosen)
             return;
 
-        RunDrawingObjectCommand(
-            DrawingObjectFormatCommandPolicy.BuildResizeCommand(
-                _session.ActiveSheet.Id,
-                target,
-                chosen),
+        ApplyRepeatableDrawingTransform(
+            target.Kind, DrawingObjectActionPlanner.ObjectSizeCommandTitle,
+            (sheetId, id) => DrawingObjectFormatCommandPolicy.BuildResizeCommand(sheetId, target.Kind, id, chosen),
             FormatDrawingObjectResourceText(DrawingObjectActionPlanner.ResizeSuccess(chosen)),
             UiText.Get("InsertLoc_ObjectSizeTitle"));
     }
