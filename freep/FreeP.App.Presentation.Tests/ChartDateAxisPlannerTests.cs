@@ -3,6 +3,37 @@ namespace FreeP.App.Compositor.Tests;
 public sealed class ChartDateAxisPlannerTests
 {
     [Theory]
+    [InlineData(ChartType.Area, false)]
+    [InlineData(ChartType.Area, true)]
+    [InlineData(ChartType.AreaStacked, false)]
+    [InlineData(ChartType.AreaStacked, true)]
+    public void AreaGeometry_UsesCalendarPositionsForEverySeries(ChartType type, bool reversed)
+    {
+        var chart = new ChartShape { ChartType = type, Categories = { "2024-02-28", "2024-02-29", "2024-03-03" } };
+        chart.CategoryAxis.IsDateAxis = true;
+        chart.CategoryAxis.ReverseOrder = reversed;
+        chart.CategoryAxis.MajorUnit = 1;
+        chart.Series.Add(new ChartSeries { Values = { 2, 3, 4 } });
+        chart.Series.Add(new ChartSeries { Values = { 1, 2, 3 } });
+        var plot = new ChartPlanRect(0, 0, 400, 300);
+        var areas = ChartRenderPlanner.BuildAreaSeriesPrimitives(chart, plot);
+        areas.Should().HaveCount(2);
+        foreach (var area in areas)
+        {
+            double start = area.Points[0].X;
+            double end = area.Points[2].X;
+            ((area.Points[1].X - start) / (end - start)).Should().BeApproximately(0.25, 1e-8);
+            (end < start).Should().Be(reversed);
+        }
+
+        chart.Categories[1] = "invalid";
+        ChartDateAxisPlanner.TryPlan(chart).Should().BeNull();
+        var fallback = ChartRenderPlanner.BuildAreaSeriesPrimitives(chart, plot).First().Points;
+        ((fallback[1].X - fallback[0].X) / (fallback[2].X - fallback[0].X))
+            .Should().BeApproximately(0.5, 1e-8);
+    }
+
+    [Theory]
     [InlineData(ChartType.LineMarkers, false)]
     [InlineData(ChartType.LineMarkers, true)]
     [InlineData(ChartType.ColumnClustered, false)]

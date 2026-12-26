@@ -3052,6 +3052,11 @@ public static class PptxPackageReader
             {
                 circleData.IsLiveLayoutSupported = true;
             }
+            else if (smart.Data is { } targetData && IsNestedTargetLayout(targetData.LayoutUniqueId)
+                     && CanUseNestedTarget(targetData) && CanUseSimpleNodeCache(smart, targetData))
+            {
+                targetData.IsLiveLayoutSupported = true;
+            }
             TryAttachPictureNodePictures(smart, archive);
         }
         catch
@@ -3798,6 +3803,9 @@ public static class PptxPackageReader
             data.IsLiveLayoutSupported = true;
 
         if (IsCircleRelationshipLayout(layoutUniqueId) && smart.FallbackShapes.Count == 0 && HasCircleRelationshipTopology(data))
+            data.IsLiveLayoutSupported = true;
+
+        if (IsNestedTargetLayout(layoutUniqueId) && smart.FallbackShapes.Count == 0 && CanUseNestedTarget(data))
             data.IsLiveLayoutSupported = true;
 
         if (IsSubStepsLayout(layoutUniqueId) && data.Nodes.Count is >= 2 and <= 5 &&
@@ -4863,6 +4871,15 @@ public static class PptxPackageReader
 
     private static bool IsCircleRelationshipLayout(string uniqueId) =>
         uniqueId.Replace('\\', '/').Trim().Split('/').Last().Equals("circleRelationship", StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsNestedTargetLayout(string uniqueId) =>
+        uniqueId.Replace('\\', '/').Trim().Split('/').Last().Equals("nestedTarget", StringComparison.OrdinalIgnoreCase);
+
+    private static bool CanUseNestedTarget(SmartArtData data)
+    {
+        var nodes = SmartArtNodeTraversal.FlattenPreorder(data);
+        return nodes.Count is >= 2 and <= 4 && nodes.All(n => !string.IsNullOrWhiteSpace(n.Text));
+    }
 
     private static bool HasCircleRelationshipTopology(SmartArtData data) =>
         data.Nodes.Count == 1 && !string.IsNullOrWhiteSpace(data.Nodes[0].Text) &&
