@@ -18,6 +18,7 @@ public sealed partial class DocumentView
         var anchor = _selectionAnchor ?? _caret;
         var cell = _cellCaret;
         var cellAnchor = _cellAnchor ?? cell;
+        var nestedBlock = _nestedCaret?.Block;
         if (_viewMode == DocumentViewMode.PrintLayout)
         {
             var page = RenderedPageIndexForPoint(caretRect.X, caretRect.Y);
@@ -80,6 +81,16 @@ public sealed partial class DocumentView
             }
             else
             {
+                // Body selections represent tables by their outer boundaries.
+                // Do not leave a cell caret active with a body anchor: editing
+                // would otherwise replace text in that cell instead of the
+                // visible mixed selection.
+                if (cell is { } sourceCell)
+                    anchor = new DocPosition(sourceCell.TableBlock, forward ? 0 : 1);
+                else if (nestedBlock is { } sourceTable)
+                    anchor = new DocPosition(sourceTable, forward ? 0 : 1);
+                if (_cellCaret is { } destinationCell)
+                    PlacePageNavigationBodyCaret(new DocPosition(destinationCell.TableBlock, forward ? 0 : 1));
                 _selectionAnchor = anchor;
                 _cellAnchor = null;
             }

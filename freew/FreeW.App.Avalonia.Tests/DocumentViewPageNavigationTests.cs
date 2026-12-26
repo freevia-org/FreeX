@@ -65,6 +65,32 @@ public sealed class DocumentViewPageNavigationTests
         Assert.True(ran);
     }
 
+    [Fact]
+    public async Task Shift_page_down_into_a_table_keeps_a_body_selection()
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            doc.Blocks.Add(new Paragraph("First"));
+            var table = Table.Create(100, 1);
+            foreach (var row in table.Rows)
+                row.Cells[0] = new TableCell("row text");
+            doc.Blocks.Add(table);
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(900, 4000));
+            Assert.True(view.PageCount > 1);
+            view.SetBodySelectionForTest(0, 2, 0, 2);
+            view.SimulateKeyForTest(Key.PageDown, shift: true);
+            Assert.Null(view.CellCaretInfo);
+            Assert.Contains("rst", view.SelectedText);
+            view.InsertText("!");
+            Assert.All(table.Rows, row => Assert.Equal("row text", row.Cells[0].Paragraphs[0].PlainText));
+        });
+        Assert.True(ran);
+    }
+
     [Theory]
     [InlineData(DocumentViewMode.Draft)]
     [InlineData(DocumentViewMode.WebLayout)]
