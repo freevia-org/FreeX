@@ -34,7 +34,8 @@ internal static class SmartArtInsertionFactory
         var usesAccentProcessTopology = preset == SmartArtLayoutPreset.AccentProcess;
         var usesFlatComponents = preset is SmartArtLayoutPreset.BasicMatrix
             or SmartArtLayoutPreset.TitledMatrix
-            or SmartArtLayoutPreset.GridMatrix;
+            or SmartArtLayoutPreset.GridMatrix
+            or SmartArtLayoutPreset.AlternatingPictureCircles;
         var smart = new SmartArtShape
         {
             Data = new SmartArtData
@@ -72,6 +73,7 @@ internal static class SmartArtInsertionFactory
                     ModelId = ids[index],
                     Text = labels[index],
                     Level = 0,
+                    Picture = nodePictures is null ? null : ToImagePart(nodePictures[index]),
                 });
             }
         }
