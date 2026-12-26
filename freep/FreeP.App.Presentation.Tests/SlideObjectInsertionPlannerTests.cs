@@ -317,7 +317,7 @@ public sealed class SlideObjectInsertionPlannerTests
             var added = SlideObjectInsertionPlanner.ApplyCommand(
                 editor,
                 commandId,
-                smartArtPicturePayload: preset is (SmartArtLayoutPreset.PictureAccentProcess or SmartArtLayoutPreset.PictureCaptionList or SmartArtLayoutPreset.PictureAccentList or SmartArtLayoutPreset.PictureStack or SmartArtLayoutPreset.PictureLineup or SmartArtLayoutPreset.PictureStrips or SmartArtLayoutPreset.ContinuousPictureList or SmartArtLayoutPreset.PictureGrid or SmartArtLayoutPreset.VerticalPictureList)
+                smartArtPicturePayload: preset is (SmartArtLayoutPreset.PictureAccentProcess or SmartArtLayoutPreset.PictureCaptionList or SmartArtLayoutPreset.PictureAccentList or SmartArtLayoutPreset.PictureStack or SmartArtLayoutPreset.PictureLineup or SmartArtLayoutPreset.PictureStrips or SmartArtLayoutPreset.ContinuousPictureList or SmartArtLayoutPreset.PictureGrid or SmartArtLayoutPreset.AlternatingPictureCircles or SmartArtLayoutPreset.VerticalPictureList)
                     ? SlideObjectInsertionPlanner.CreateSmartArtPicturePayload(
                         [SlideObjectInsertionPlanner.CreatePicturePayload([1, 2, 3], "sample.png")])
                     : null);
@@ -326,7 +326,7 @@ public sealed class SlideObjectInsertionPlannerTests
             added!.Kind.Should().Be(SlideShapeKind.SmartArt);
             added.SmartArt!.Data!.Family.Should().NotBe(SmartArtFamily.Unknown, preset.ToString());
             added.SmartArt.Data.LayoutUniqueId.Should().Contain("/layout/", preset.ToString());
-            if (preset == SmartArtLayoutPreset.VerticalPictureList)
+            if (preset is SmartArtLayoutPreset.VerticalPictureList or SmartArtLayoutPreset.AlternatingPictureCircles)
             {
                 foreach (var node in added.SmartArt.Data.Nodes.SelectMany(node => new[] { node }.Concat(node.Children)))
                 {
@@ -726,7 +726,7 @@ public sealed class SlideObjectInsertionPlannerTests
             SlideObjectInsertionPlanner.ApplyCommand(
                 editor,
                 commandId,
-                smartArtPicturePayload: preset is (SmartArtLayoutPreset.PictureAccentProcess or SmartArtLayoutPreset.PictureCaptionList or SmartArtLayoutPreset.PictureAccentList or SmartArtLayoutPreset.PictureStack or SmartArtLayoutPreset.PictureLineup or SmartArtLayoutPreset.PictureStrips or SmartArtLayoutPreset.ContinuousPictureList or SmartArtLayoutPreset.PictureGrid or SmartArtLayoutPreset.VerticalPictureList)
+                smartArtPicturePayload: preset is (SmartArtLayoutPreset.PictureAccentProcess or SmartArtLayoutPreset.PictureCaptionList or SmartArtLayoutPreset.PictureAccentList or SmartArtLayoutPreset.PictureStack or SmartArtLayoutPreset.PictureLineup or SmartArtLayoutPreset.PictureStrips or SmartArtLayoutPreset.ContinuousPictureList or SmartArtLayoutPreset.PictureGrid or SmartArtLayoutPreset.AlternatingPictureCircles or SmartArtLayoutPreset.VerticalPictureList)
                     ? SlideObjectInsertionPlanner.CreateSmartArtPicturePayload(
                         [SlideObjectInsertionPlanner.CreatePicturePayload([1, 2, 3], "sample.png")])
                     : null).Should().NotBeNull(preset.ToString());

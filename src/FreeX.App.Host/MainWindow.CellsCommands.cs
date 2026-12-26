@@ -514,8 +514,10 @@ public partial class MainWindow
 
     private void CopyFromAbove(CopyFromAboveMode mode)
     {
-        if (SheetGrid.SelectedRange?.Start is not { } target)
+        if (SheetGrid.SelectedRange?.Start is not { } selectionStart)
             return;
+
+        var target = SheetGrid.ActiveCell ?? selectionStart;
 
         var sheet = _workbook.GetSheet(_currentSheetId);
         if (sheet is null ||

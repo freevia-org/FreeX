@@ -4368,8 +4368,8 @@ public sealed partial class DocumentView : Control
         Flush();
         foreach (var guide in RubyGuideSpans())
         {
-            var page = Math.Clamp(_surfacePlan.PageIndexFromPageSpaceY(guide.Y), 0, _pageCount - 1);
-            pagesOps[page].Add(new PdfText(Math.Max(0, PdfPageX(guide.X)),
+            var page = Math.Clamp(_surfacePlan.PageIndexFromPageSpaceY(guide.Anchor.Y), 0, _pageCount - 1);
+            PdfDrawOp op = new PdfText(Math.Max(0, PdfPageX(guide.X)),
                 pageHeightPt - (guide.Y - _surfacePlan.PageTopDip(page)) / PxPerPoint
                     - (guide.Format.FontSizePt ?? DefaultFontSizePt),
                 guide.Format.FontSizePt ?? DefaultFontSizePt,
@@ -4379,7 +4379,17 @@ public sealed partial class DocumentView : Control
                     (true, false) => PdfFontFace.Bold,
                     (false, true) => PdfFontFace.Italic,
                     _ => PdfFontFace.Regular
-                }, ParseColor(guide.Format.ColorHex), guide.Text, guide.Format.FontFamily));
+                }, ParseColor(guide.Format.ColorHex), guide.Text, guide.Format.FontFamily);
+            var pageTop = _surfacePlan.PageTopDip(page);
+            if (guide.Anchor.CellTextRotationCenter is { } center
+                && guide.Anchor.CellTextDirection != CellTextDirection.Horizontal)
+                op = new PdfRotationGroup(PdfPageX(center.X),
+                    pageHeightPt - (center.Y - pageTop) / PxPerPoint,
+                    guide.Anchor.CellTextDirection == CellTextDirection.Rotate90 ? 270 : 90, [op]);
+            if (guide.Anchor.CellTextClip is { } clip)
+                op = new PdfClipGroup(PdfPageX(clip.Left), pageHeightPt - (clip.Bottom - pageTop) / PxPerPoint,
+                    clip.Width / PxPerPoint, clip.Height / PxPerPoint, [op]);
+            pagesOps[page].Add(op);
         }
 
         void EmitBidi(int page, double x, double y, double width, double height, double baseline,
@@ -10712,10 +10722,10 @@ public sealed partial class DocumentView : Control
         var numFmt  = noteFmt with { VerticalAlign = VerticalAlign.Superscript };
         var xOffset = 0.0;
         var lineH = Math.Max(1, Build("Ag", noteFmt).Height);
-        void AddItem(string text, RunFormatting formatting, double itemX, double itemY, Run? source = null)
+        void AddItem(string text, RunFormatting formatting, double itemX, double itemY, Run? source = null, bool rubyGuide = false)
         {
             if (emitItems && !string.IsNullOrEmpty(text))
-                _noteItems.Add(new NoteRenderItem { Text = text, Fmt = formatting, X = itemX + xOffset, Y = itemY, SourceRun = source, LineHeight = lineH });
+                _noteItems.Add(new NoteRenderItem { Text = text, Fmt = formatting, X = itemX + xOffset, Y = itemY, SourceRun = source, LineHeight = lineH, IsRubyGuide = rubyGuide });
         }
 
         double PlaceLine(double lineY, double height)
@@ -10746,6 +10756,7 @@ public sealed partial class DocumentView : Control
             }
             var baseLineHeight = ApplyLineSpacing(naturalHeight, pf);
             lineH = baseLineHeight;
+            var lineRubyInset = 0.0;
             var before = pf.SpaceBeforeIsSet ? Math.Max(0, pf.SpaceBeforePt) * PxPerPoint : 0;
             lineY += Math.Max(previousAfter, before);
             lineY = PlaceLine(lineY, lineH);
@@ -10784,15 +10795,18 @@ public sealed partial class DocumentView : Control
                 }
                 if (!emitItems || isLast || alignment != TextAlignment.Justify || lineVisibleRight >= right)
                     return;
-                var text = string.Concat(_noteItems.Skip(firstItem).Select(item => item.Text)).TrimEnd();
+                var text = string.Concat(_noteItems.Skip(firstItem).Where(item => !item.IsRubyGuide).Select(item => item.Text)).TrimEnd();
                 var spaces = text.Count(character => character == ' ');
                 if (spaces == 0) return;
                 var extra = (right - lineVisibleRight) / spaces;
                 var consumed = 0;
+                var lastShift = 0.0;
                 for (var index = firstItem; index < _noteItems.Count; index++)
                 {
-                    _noteItems[index].X += consumed * extra;
-                    consumed += _noteItems[index].Text.Count(character => character == ' ');
+                    var item = _noteItems[index];
+                    if (!item.IsRubyGuide) lastShift = consumed * extra;
+                    item.X += lastShift;
+                    if (!item.IsRubyGuide) consumed += item.Text.Count(character => character == ' ');
                 }
             }
 
@@ -10801,6 +10815,7 @@ public sealed partial class DocumentView : Control
                 AlignLine(isLast: false);
                 lineY += lineH;
                 lineH = baseLineHeight;
+                lineRubyInset = 0;
                 lineY = PlaceLine(lineY, lineH);
                 firstBar = _tabBarSpans.Count;
                 AddBarStops();
@@ -10828,11 +10843,19 @@ public sealed partial class DocumentView : Control
                 var scale = Math.Min(1, Math.Max(1, availWidth) / width);
                 return (width * scale, height * scale);
             }
-            double SpanWidth((string Text, RunFormatting Format, Equation? Equation, Run? Source) span) =>
-                span.Source?.Image is { } image ? NoteImageSize(image).Width
-                : span.Equation is { } equation
-                    ? MeasureEquationPlan(EquationVisualPlanner.Build(equation), span.Format).Width
-                    : BuildForLayout(span.Text, span.Format).WidthIncludingTrailingWhitespace;
+            double SpanWidth((string Text, RunFormatting Format, Equation? Equation, Run? Source) span)
+            {
+                if (span.Source?.Image is { } image) return NoteImageSize(image).Width;
+                if (span.Equation is { } equation)
+                    return MeasureEquationPlan(EquationVisualPlanner.Build(equation), span.Format).Width;
+                var width = BuildForLayout(span.Text, span.Format).WidthIncludingTrailingWhitespace;
+                if (span.Source?.Ruby is not null && span.Text == span.Source.Text)
+                {
+                    var padding = RubyHorizontalPadding(span.Source, span.Format, width);
+                    width += padding.Leading + padding.Trailing;
+                }
+                return width;
+            }
             double MeasureRange(int start, int length) => SliceNoteSpans(spans, start, length)
                 .Sum(SpanWidth);
             void ReserveImageLine(double imageHeight)
@@ -10867,14 +10890,35 @@ public sealed partial class DocumentView : Control
             }
             void AddRange(int start, int length, double itemX, double itemY, bool hyphen = false)
             {
+                itemY = lineY + lineRubyInset;
                 RunFormatting lastFormat = noteFmt;
                 foreach (var span in SliceNoteSpans(spans, start, length))
                 {
-                    if (span.Source?.Image is { } image)
+                    if (span.Source is { Ruby: not null } rubyRun && span.Text == rubyRun.Text)
+                    {
+                        var baseWidth = BuildForLayout(span.Text, span.Format).WidthIncludingTrailingWhitespace;
+                        var padding = RubyHorizontalPadding(rubyRun, span.Format, baseWidth);
+                        var guide = BuildRubyGuide(rubyRun, span.Format,
+                            baseWidth + padding.Leading + padding.Trailing, out var guideHeight);
+                        if (guideHeight > lineRubyInset)
+                        {
+                            ReserveImageLine(baseLineHeight + guideHeight);
+                            var delta = guideHeight - lineRubyInset;
+                            if (emitItems)
+                                for (var index = firstItem; index < _noteItems.Count; index++)
+                                    _noteItems[index].Y += delta;
+                            lineRubyInset = guideHeight;
+                        }
+                        itemY = lineY + lineRubyInset;
+                        AddItem(span.Text, span.Format, itemX + padding.Leading, itemY, span.Source);
+                        foreach (var part in guide)
+                            AddItem(part.Text, part.Format, itemX + part.X, lineY + lineRubyInset - guideHeight, rubyGuide: true);
+                    }
+                    else if (span.Source?.Image is { } image)
                     {
                         var size = NoteImageSize(image);
                         ReserveImageLine(size.Height);
-                        itemY = lineY;
+                        itemY = lineY + lineRubyInset;
                         if (emitItems)
                         {
                             _noteItems.Add(new NoteRenderItem
@@ -10895,17 +10939,31 @@ public sealed partial class DocumentView : Control
                             });
                     }
                     else
-                        AddItem(span.Text, span.Format, itemX, itemY, span.Source);
+                        AddItem(span.Text, span.Format, itemX, lineY + lineRubyInset, span.Source);
                     itemX += SpanWidth(span);
                     lastFormat = span.Format;
                 }
                 if (hyphen)
                     AddItem("-", lastFormat, itemX, itemY);
             }
+            var rubyStarts = new Dictionary<int, int>();
+            var spanOffset = 0;
+            foreach (var span in spans)
+            {
+                if (span.Source?.Ruby is not null && span.Text == span.Source.Text)
+                    rubyStarts[spanOffset] = spanOffset + span.Text.Length;
+                spanOffset += span.Text.Length;
+            }
             IEnumerable<(int Start, string Text, bool IsBreak)> NoteWords()
             {
                 for (var start = 0; start < visibleText.Length;)
                 {
+                    if (rubyStarts.TryGetValue(start, out var rubyEnd))
+                    {
+                        yield return (start, visibleText[start..rubyEnd], false);
+                        start = rubyEnd;
+                        continue;
+                    }
                     var end = start;
                     if (visibleText[end] is '\r' or '\n' or '\t')
                     {
@@ -10915,7 +10973,8 @@ public sealed partial class DocumentView : Control
                     }
                     else
                     {
-                        while (end < visibleText.Length && visibleText[end] is not (' ' or '\r' or '\n' or '\t'))
+                        while (end < visibleText.Length && !rubyStarts.ContainsKey(end)
+                            && visibleText[end] is not (' ' or '\r' or '\n' or '\t'))
                             end++;
                         if (end < visibleText.Length && visibleText[end] == ' ')
                             end++;
@@ -10927,6 +10986,16 @@ public sealed partial class DocumentView : Control
 
             foreach (var (wordStart, word, isBreak) in NoteWords())
             {
+                if (rubyStarts.ContainsKey(wordStart))
+                {
+                    var width = MeasureRange(wordStart, word.Length);
+                    if (lineHasContent && penX + width > right) NextLine();
+                    AddRange(wordStart, word.Length, penX, lineY);
+                    penX += width;
+                    lineVisibleRight = penX;
+                    lineHasContent = true;
+                    continue;
+                }
                 if (isBreak)
                 {
                     NextLine();
@@ -11754,7 +11823,11 @@ public sealed partial class DocumentView : Control
                         }
                         else if (span.Text.Length > 0)
                         {
-                            var run = new Run(span.Text, span.Format) { Image = span.Source?.Image };
+                            var run = new Run(span.Text, span.Format)
+                            {
+                                Image = span.Source?.Image,
+                                Ruby = span.Source?.Text == span.Text ? span.Source.Ruby?.Clone() : null
+                            };
                             paragraphResult.Runs.Add(run);
                             if (span.Source is { } source)
                                 _noteProjectedRunSources[run] = source;
@@ -12812,8 +12885,31 @@ public sealed partial class DocumentView : Control
             }
         }
 
-        if (CanShapeBidi(cells, 0, cells.Count, pf.Rtl))
+        var shapeBidi = CanShapeBidi(cells, 0, cells.Count, pf.Rtl);
+        if (shapeBidi)
             MeasureBidiElements(ShapeBidiLine(cells, 0, cells.Count, pf.Rtl), measured, 0);
+        else if (!pf.Rtl && !cells.Any(cell => IsRubyBidiText(cell.Ch)))
+        {
+            for (var start = 0; start < cells.Count;)
+            {
+                var run = cells[start].SourceRun;
+                var end = start + 1;
+                if (run?.Ruby is not null)
+                {
+                    while (end < cells.Count && ReferenceEquals(cells[end].SourceRun, run)) end++;
+                    var width = measured.Skip(start).Take(end - start).Sum();
+                    var (leading, trailing) = RubyHorizontalPadding(run, cells[start].Fmt, width);
+                    if (width > 0)
+                    {
+                        measured[start] += leading;
+                        measured[end - 1] += trailing;
+                        cells[start] = cells[start] with { RubyLeading = leading };
+                        cells[end - 1] = cells[end - 1] with { RubyTrailing = trailing };
+                    }
+                }
+                start = end;
+            }
+        }
 
         var automaticHyphenationText = new string(cells.Select(cell =>
             !cell.IsPageBreak
@@ -13697,7 +13793,7 @@ public sealed partial class DocumentView : Control
                 continue;
             }
 
-            _placed.Add(new PlacedChar(blockIndex, SourceOffsetAt(c), x, pageSpaceY, measured[c], lineHeight, cells[c].Fmt, cells[c].Ch, Sentinel: false, CommentId: cells[c].CommentId, Revision: cells[c].Revision, RevisionAuthor: cells[c].RevisionAuthor, Link: cells[c].Link, HasFormatRevision: cells[c].FormatRevision is not null, EquationElement: cells[c].EquationElement, FormatRevisionAuthor: cells[c].FormatRevision?.Author, Control: cells[c].Control, IsLegacyFormField: cells[c].IsLegacyFormField, TextElement: cells[c].TextElement, IsTextElementContinuation: cells[c].IsTextElementContinuation, Equation: cells[c].Equation, FootnoteId: cells[c].FootnoteId, EndnoteId: cells[c].EndnoteId, PageFieldRun: cells[c].PageFieldRun, SourceRun: cells[c].SourceRun));
+            _placed.Add(new PlacedChar(blockIndex, SourceOffsetAt(c), x + cells[c].RubyLeading, pageSpaceY, Math.Max(0, measured[c] - cells[c].RubyLeading - cells[c].RubyTrailing), lineHeight, cells[c].Fmt, cells[c].Ch, Sentinel: false, CommentId: cells[c].CommentId, Revision: cells[c].Revision, RevisionAuthor: cells[c].RevisionAuthor, Link: cells[c].Link, HasFormatRevision: cells[c].FormatRevision is not null, EquationElement: cells[c].EquationElement, FormatRevisionAuthor: cells[c].FormatRevision?.Author, Control: cells[c].Control, IsLegacyFormField: cells[c].IsLegacyFormField, TextElement: cells[c].TextElement, IsTextElementContinuation: cells[c].IsTextElementContinuation, Equation: cells[c].Equation, FootnoteId: cells[c].FootnoteId, EndnoteId: cells[c].EndnoteId, PageFieldRun: cells[c].PageFieldRun, SourceRun: cells[c].SourceRun, RubyLeading: cells[c].RubyLeading, RubyTrailing: cells[c].RubyTrailing));
             x += measured[c];
             // Extra inter-word gap for justify alignment: only for spaces before the last non-space cell.
             if (wordGap > 0 && cells[c].Ch == ' ' && c < lastNonSpaceIdx)
@@ -14642,9 +14738,10 @@ public sealed partial class DocumentView : Control
                         if (line.Items.Count > 0 && line.Items[0].SourceStart >= 0)
                             paraCharOffset = Math.Max(paraCharOffset, line.Items[0].SourceStart);
                         var position = PaintPosition(itemIndex++, ty);
-                        var paintY = position.Y + (cellItems is not null && lineIndex == 0 ? paragraphSpacing.Before : 0);
+                        var paintY = position.Y + (cellItems is not null && lineIndex == 0 ? paragraphSpacing.Before : 0)
+                            + line.RubyInset;
                         lastPaintY = paintY;
-                        var lineHeight = line.Height;
+                        var lineHeight = Math.Max(1, line.Height - line.RubyInset);
                         var tx = (rotatedCell ? rotatedOrigin.X : rect.Left + leftPad)
                             + markerInset + position.XShift;
                         var bidi = line.AutomaticHyphenWidth == 0 && pIdx < cellModel.Paragraphs.Count
@@ -14696,7 +14793,8 @@ public sealed partial class DocumentView : Control
                             var placedFormatting = hidden ? itemFmt with { Hidden = true } : itemFmt;
                             var sourceRun = pIdx < cellModel.Paragraphs.Count
                                 ? cellModel.Paragraphs[pIdx].Runs[item.RunIndex] : null;
-                            _placed.Add(new PlacedChar(blockIndex, glyphOffset, tx, paintY, w, lineHeight, placedFormatting, ch,
+                            _placed.Add(new PlacedChar(blockIndex, glyphOffset, tx + item.RubyLeading, paintY,
+                                Math.Max(0, w - item.RubyLeading - item.RubyTrailing), lineHeight, placedFormatting, ch,
                                 Sentinel: false, CellRow: r, CellCol: startCol, CellParaIdx: pIdx, CellParaOffset: paraCharOffset,
                                 CommentId: sourceRun?.CommentId,
                                 Link: sourceRun is not null && (!string.IsNullOrEmpty(sourceRun.HyperlinkUrl)
@@ -14713,7 +14811,7 @@ public sealed partial class DocumentView : Control
                                 FormatRevisionAuthor: sourceRun?.FormatRevision?.Author,
                                 FootnoteId: sourceRun?.FootnoteId, EndnoteId: sourceRun?.EndnoteId,
                                 PageFieldRun: sourceRun is not null && (IsLivePageField(sourceRun) || IsLivePageReference(sourceRun)) ? sourceRun : null,
-                                SourceRun: sourceRun));
+                                SourceRun: sourceRun, RubyLeading: item.RubyLeading, RubyTrailing: item.RubyTrailing));
                             glyphOffset += item.SourceLength;
                             paraCharOffset += item.SourceLength;
                             tx += w;
@@ -14765,7 +14863,7 @@ public sealed partial class DocumentView : Control
                                 CellTextClip: rotatedCell && row.HeightRule == TableRowHeightRule.Exact ? rect : null));
                         }
 
-                        ty += lineHeight;
+                        ty += line.Height;
                     }
 
                     ty += paragraphSpacing.After;
@@ -14774,9 +14872,10 @@ public sealed partial class DocumentView : Control
                     CellWrappedLine? lastParaLine = paraLines.Count > 0 ? paraLines[^1] : null;
                     var sentinelX = lastLineEndX;
                     var sentinelY = cellItems is not null && lastParaLine.HasValue ? lastPaintY : lastParaLine.HasValue
-                        ? ty - paragraphSpacing.After - lastParaLine.Value.Height
+                        ? ty - paragraphSpacing.After - lastParaLine.Value.Height + lastParaLine.Value.RubyInset
                         : contentTopY;
-                    var sentinelH = lastParaLine.HasValue ? lastParaLine.Value.Height : Build("A", fmt).Height;
+                    var sentinelH = lastParaLine.HasValue
+                        ? Math.Max(1, lastParaLine.Value.Height - lastParaLine.Value.RubyInset) : Build("A", fmt).Height;
                     var sentinelParaOffset = cellModel.Paragraphs.Count > pIdx
                         ? cellModel.Paragraphs[pIdx].PlainText.Length
                         : 0;
@@ -15682,6 +15781,20 @@ public sealed partial class DocumentView : Control
         var result = new List<CellWrappedLine>();
         var lineHeight = Build("Ag", fmt).Height;
         var items = new List<CellWrappedItem>();
+        double RubyInset(IEnumerable<CellWrappedItem> lineItems)
+        {
+            var inset = 0.0;
+            foreach (var runIndex in lineItems.Where(item => !item.Hidden)
+                         .Select(item => item.RunIndex).Distinct())
+            {
+                var run = paragraph.Runs[runIndex];
+                if (run.Ruby is null || !CurrentReviewDisplayPolicy.IsRevisionTextVisible(run.Revision))
+                    continue;
+                var runFmt = useRunFormatting ? ResolveCellRunFmt(run, paragraph, forceBold) : fmt;
+                inset = Math.Max(inset, MeasureRubyGuideHeight(run, runFmt));
+            }
+            return inset;
+        }
         var sourceStarts = new int[paragraph.Runs.Count];
         for (var index = 1; index < sourceStarts.Length; index++)
             sourceStarts[index] = sourceStarts[index - 1] + paragraph.Runs[index - 1].Text.Length;
@@ -15774,6 +15887,35 @@ public sealed partial class DocumentView : Control
             }
         }
 
+        // Bidi shaping owns its advances; apply padding only to the ordinary cell flow.
+        if (!ResolveParagraphFmt(paragraph).Rtl && !items.Any(item => IsRubyBidiText(item.Ch)))
+        {
+            for (var start = 0; start < items.Count;)
+            {
+                var runIndex = items[start].RunIndex;
+                var end = start + 1;
+                while (end < items.Count && items[end].RunIndex == runIndex) end++;
+                var run = paragraph.Runs[runIndex];
+                if (run.Ruby is not null && !items[start].Hidden
+                    && CurrentReviewDisplayPolicy.IsRevisionTextVisible(run.Revision))
+                {
+                    var width = items.Skip(start).Take(end - start).Sum(item => item.Width);
+                    var runFmt = useRunFormatting ? ResolveCellRunFmt(run, paragraph, forceBold) : fmt;
+                    var (leading, trailing) = RubyHorizontalPadding(run, runFmt, width);
+                    if (width > 0)
+                    {
+                        items[start] = items[start] with { Width = items[start].Width + leading, RubyLeading = leading };
+                        items[end - 1] = items[end - 1] with
+                        {
+                            Width = items[end - 1].Width + trailing,
+                            RubyTrailing = trailing
+                        };
+                    }
+                }
+                start = end;
+            }
+        }
+
         if (items.Count == 0)
         {
             result.Add(new CellWrappedLine(lineHeight, [], 0));
@@ -15790,7 +15932,8 @@ public sealed partial class DocumentView : Control
             {
                 if (lineItems.Count == 0 && !manualBreak)
                     return;
-                result.Add(new CellWrappedLine(currentHeight, [.. lineItems], 0, manualBreak));
+                var inset = RubyInset(lineItems);
+                result.Add(new CellWrappedLine(currentHeight + inset, [.. lineItems], 0, manualBreak, inset));
                 lineItems.Clear();
                 objectLineWidth = 0;
                 currentHeight = lineHeight;
@@ -15803,7 +15946,9 @@ public sealed partial class DocumentView : Control
                     FlushLine(manualBreak: true);
                     continue;
                 }
-                if (!item.IsTextElementContinuation && lineItems.Count > 0 && objectLineWidth + item.Width > maxInner)
+                if (!item.IsTextElementContinuation && lineItems.Count > 0 && objectLineWidth + item.Width > maxInner
+                    && !(paragraph.Runs[item.RunIndex].Ruby is not null
+                        && lineItems[^1].RunIndex == item.RunIndex))
                     FlushLine();
                 lineItems.Add(item);
                 objectLineWidth += item.Width;
@@ -15832,10 +15977,11 @@ public sealed partial class DocumentView : Control
 
         void AddLine(int from, int to, double automaticHyphenWidth = 0, bool manualBreak = false)
         {
+            var lineItems = items.Skip(from).Take(to - from).ToList();
+            var inset = RubyInset(lineItems);
             result.Add(new CellWrappedLine(
-                Math.Max(lineHeight, items.Skip(from).Take(to - from).Select(item => item.Height).DefaultIfEmpty(lineHeight).Max()),
-                items.Skip(from).Take(to - from).ToList(),
-                automaticHyphenWidth, manualBreak));
+                Math.Max(lineHeight, lineItems.Select(item => item.Height).DefaultIfEmpty(lineHeight).Max()) + inset,
+                lineItems, automaticHyphenWidth, manualBreak, inset));
         }
 
         for (var index = 0; index < items.Count; index++)
@@ -15853,7 +15999,9 @@ public sealed partial class DocumentView : Control
             if (!items[index].Hidden && items[index].Ch == ' ')
                 lastSpace = index;
 
-            if (!items[index].IsTextElementContinuation && currentWidth + measured[index] > maxInner && index > lineStart)
+            if (!items[index].IsTextElementContinuation && currentWidth + measured[index] > maxInner && index > lineStart
+                && !(paragraph.Runs[items[index].RunIndex].Ruby is not null
+                    && items[index - 1].RunIndex == items[index].RunIndex))
             {
                 var spaceBreakAt = lastSpace > lineStart ? lastSpace : -1;
                 var automaticBreak = FindLatestAutomaticHyphenBreak(
@@ -16944,7 +17092,12 @@ public sealed partial class DocumentView : Control
         }
 
         foreach (var guide in RubyGuideSpans())
+        {
+            using var clip = guide.Anchor.CellTextClip is { } cellClip
+                ? (IDisposable)context.PushClip(cellClip) : null;
+            using var transform = PushCellTextTransform(context, guide.Anchor);
             context.DrawText(Build(guide.Text, guide.Format), new Point(guide.X, guide.Y));
+        }
 
         foreach (var effectRun in effectRuns)
             PaintTextEffectRun(context, effectRun);
@@ -32066,8 +32219,12 @@ public sealed partial class DocumentView : Control
     /// Replaces one empty editable body paragraph with parsed source blocks. Partial-paragraph and
     /// tracked-change edits keep the merge-formatting route until inline rich splicing is lossless.
     /// </summary>
-    internal bool PasteKeepSourceFormatting(TextDocument source)
+    internal bool PasteKeepSourceFormatting(TextDocument source, bool mergeFormatting = false)
     {
+        if (mergeFormatting && (IsWholeBodyTableSelection || IsTableBoundaryBodySelection
+            || _hfCaret is not null || _shapeCaret is not null || _nestedCaret is not null
+            || SelectedCellRange is not null || _cellCaret is not null))
+            return false;
         if (IsWholeBodyTableSelection || IsTableBoundaryBodySelection)
             return ReplaceWholeBodyTableSelection(() => PasteKeepSourceFormatting(source), "Paste");
         if (_hfCaret is not null)
@@ -32113,7 +32270,8 @@ public sealed partial class DocumentView : Control
                     new DocumentTextPosition(_caret.Block, _caret.Offset),
                     source,
                     out var insertion,
-                    TrackChangesEnabled))
+                    TrackChangesEnabled,
+                    mergeFormatting))
                 return false;
 
             if (replacingSelection && (_doc.Footnotes.Count != 0 || _doc.Endnotes.Count != 0 || _doc.Comments.Count != 0))
@@ -33616,6 +33774,12 @@ public sealed partial class DocumentView : Control
         || run.SmartArt is { IsFloating: true }
         || run.DrawingGroup is { IsFloating: true };
 
+    private static RunFormatting[]? RubyBaseFormats(Run run) => run.Ruby?.BaseFragments
+        .SelectMany(fragment => Enumerable.Repeat(
+            run.Formatting.Hidden && run.Ruby.BaseFragments.FirstOrDefault()?.Formatting.Hidden != true
+                ? fragment.Formatting with { Hidden = true } : fragment.Formatting,
+            fragment.Text.Length)).ToArray();
+
     private static List<Cell> ParaCells(Paragraph paragraph, bool includeFlowBreaks = false)
     {
         var cells = new List<Cell>();
@@ -33633,6 +33797,8 @@ public sealed partial class DocumentView : Control
             var link = run.HyperlinkUrl is { Length: > 0 } || run.HyperlinkAnchor is { Length: > 0 }
                 ? new LinkInfo(run.HyperlinkUrl, run.HyperlinkAnchor, run.HyperlinkTooltip)
                 : (LinkInfo?)null;
+            var rubyFormats = RubyBaseFormats(run);
+            var rubyIndex = 0;
             foreach (var ch in run.Text)
                 // AV-COMMENT: carry the run's CommentId so commented ranges survive the cell round-trip
                 // (layout + edit). Textless comment-reference runs contribute no cells, as before.
@@ -33641,7 +33807,7 @@ public sealed partial class DocumentView : Control
                 // AV-NOTE: carry the footnote/endnote reference id so note marks survive the round-trip.
                 cells.Add(new Cell(
                     ch,
-                    run.Formatting,
+                    rubyFormats is not null ? rubyFormats[rubyIndex++] : run.Formatting,
                     run.CommentId,
                     run.Revision,
                     run.RevisionAuthor,
@@ -33722,10 +33888,12 @@ public sealed partial class DocumentView : Control
             }
 
             var displayIndex = 0;
+            var rubyFormats = RubyBaseFormats(run);
+            var rubyIndex = 0;
             foreach (var ch in displayText)
                 // AV-CCEDIT: carry the control on the display path too, so a field keeps its chrome in a
                 // paragraph that layout routes here (one holding a note mark, field or equation).
-                cells.Add(new Cell(ch, displayFormatting, run.CommentId, run.Revision, run.RevisionAuthor,
+                cells.Add(new Cell(ch, rubyFormats is not null ? rubyFormats[rubyIndex++] : displayFormatting, run.CommentId, run.Revision, run.RevisionAuthor,
                     run.RevisionDateXml, link, run.FormatRevision, FootnoteId: run.FootnoteId, EndnoteId: run.EndnoteId, StyleId: run.StyleId, Control: run.Control,
                     IsLegacyFormField: run.ComplexField?.FormField is not null,
                     PageFieldRun: IsLivePageField(run) || IsLivePageReference(run) ? run : null,
@@ -33920,6 +34088,35 @@ public sealed partial class DocumentView : Control
             {
                 var cell = cells[i];
                 var rubyStart = i;
+                var rubyEnd = i + 1;
+                while (rubyEnd < cells.Count && ReferenceEquals(cells[rubyEnd].RubyRun, rubyRun))
+                    rubyEnd++;
+                var baseText = new string(cells.Skip(i).Take(rubyEnd - i).Select(c => c.Ch).ToArray());
+                if (baseText == rubyRun.Text && cells.Skip(i).Take(rubyEnd - i).All(c =>
+                    c.Revision == cell.Revision && c.RevisionAuthor == cell.RevisionAuthor
+                    && c.RevisionDateXml == cell.RevisionDateXml && c.CommentId == cell.CommentId
+                    && c.Link == cell.Link && c.FormatRevision == cell.FormatRevision))
+                {
+                    var rubyRebuilt = RevisionEditPlanner.CloneRunWithText(rubyRun, baseText);
+                    var ruby = rubyRun.Ruby!.Clone();
+                    ruby.BaseFragments.Clear();
+                    for (var fragmentStart = i; fragmentStart < rubyEnd;)
+                    {
+                        var end = fragmentStart + 1;
+                        while (end < rubyEnd && cells[end].Fmt == cells[fragmentStart].Fmt) end++;
+                        ruby.BaseFragments.Add(new RubyTextFragment(
+                            new string(cells.Skip(fragmentStart).Take(end - fragmentStart).Select(c => c.Ch).ToArray()), cells[fragmentStart].Fmt));
+                        fragmentStart = end;
+                    }
+                    rubyRebuilt.Ruby = ruby;
+                    rubyRebuilt.Formatting = cell.Fmt;
+                    rubyRebuilt.Revision = cell.Revision;
+                    rubyRebuilt.RevisionAuthor = cell.RevisionAuthor;
+                    rubyRebuilt.RevisionDateXml = cell.RevisionDateXml;
+                    paragraph.Runs.Add(rubyRebuilt);
+                    i = rubyEnd;
+                    continue;
+                }
                 do { i++; }
                 while (i < cells.Count && ReferenceEquals(cells[i].RubyRun, rubyRun)
                     && cells[i].Fmt.Equals(cell.Fmt) && cells[i].Revision == cell.Revision);
@@ -34524,6 +34721,23 @@ public sealed partial class DocumentView : Control
         return height;
     }
 
+    private static bool IsRubyBidiText(char ch) =>
+        ch is >= '\u0590' and <= '\u08ff' or >= '\ufb1d' and <= '\ufdff' or >= '\ufe70' and <= '\ufeff';
+
+    private (double Leading, double Trailing) RubyHorizontalPadding(Run run, RunFormatting format, double baseWidth)
+    {
+        var parts = BuildRubyGuide(run, format, 0, out _);
+        var guideWidth = parts.Sum(part => BuildForLayout(part.Text, part.Format).WidthIncludingTrailingWhitespace);
+        var extra = Math.Max(0, guideWidth - baseWidth);
+        var leading = run.Ruby?.Alignment switch
+        {
+            RubyAlignment.Left => 0,
+            RubyAlignment.Right => extra,
+            _ => extra / 2
+        };
+        return (leading, extra - leading);
+    }
+
     private List<(string Text, RunFormatting Format, double X)> BuildRubyGuide(
         Run run, RunFormatting baseFormat, double baseWidth, out double height)
     {
@@ -34581,29 +34795,31 @@ public sealed partial class DocumentView : Control
         return result;
     }
 
-    private IEnumerable<(string Text, RunFormatting Format, double X, double Y)> RubyGuideSpans()
+    private IEnumerable<(string Text, RunFormatting Format, double X, double Y, PlacedChar Anchor)> RubyGuideSpans()
     {
         var policy = CurrentReviewDisplayPolicy;
         for (var i = 0; i < _placed.Count;)
         {
             var first = _placed[i++];
-            if (first.Sentinel || first.IsCell || first.SourceRun?.Ruby is null
+            if (first.Sentinel || first.SourceRun?.Ruby is null
                 || IsTextHiddenInCurrentView(first.Fmt)
                 || !policy.RevisionDecision(first.Revision).IsTextVisible)
                 continue;
-            var left = first.X;
-            var right = first.X + first.W;
-            while (i < _placed.Count && !_placed[i].Sentinel && !_placed[i].IsCell
+            var left = first.X - first.RubyLeading;
+            var right = first.X + first.W + first.RubyTrailing;
+            while (i < _placed.Count && !_placed[i].Sentinel
+                && _placed[i].Block == first.Block && _placed[i].CellRow == first.CellRow
+                && _placed[i].CellCol == first.CellCol && _placed[i].CellParaIdx == first.CellParaIdx
                 && ReferenceEquals(_placed[i].SourceRun, first.SourceRun)
                 && Math.Abs(_placed[i].Y - first.Y) < 0.01)
             {
-                left = Math.Min(left, _placed[i].X);
-                right = Math.Max(right, _placed[i].X + _placed[i].W);
+                left = Math.Min(left, _placed[i].X - _placed[i].RubyLeading);
+                right = Math.Max(right, _placed[i].X + _placed[i].W + _placed[i].RubyTrailing);
                 i++;
             }
             var parts = BuildRubyGuide(first.SourceRun, first.Fmt, right - left, out var height);
             foreach (var part in parts)
-                yield return (part.Text, part.Format, left + part.X, first.Y - height);
+                yield return (part.Text, part.Format, left + part.X, first.Y - height, first);
         }
     }
 
@@ -34742,7 +34958,9 @@ public sealed partial class DocumentView : Control
         int SourceLength = 1,
         Run? PageFieldRun = null,
         Run? SourceRun = null,
-        Run? RubyRun = null);
+        Run? RubyRun = null,
+        double RubyLeading = 0,
+        double RubyTrailing = 0);
 
     /// <summary>
     /// Whether two cells belong to the same content control instance. Reference identity, not record
@@ -34786,13 +35004,16 @@ public sealed partial class DocumentView : Control
         EquationVisualPlan? EquationPlan = null,
         int SourceLength = 1,
         int SourceStart = -1,
-        int SourceEnd = -1);
+        int SourceEnd = -1,
+        double RubyLeading = 0,
+        double RubyTrailing = 0);
 
     private readonly record struct CellWrappedLine(
         double Height,
         List<CellWrappedItem> Items,
         double AutomaticHyphenWidth,
-        bool ManualBreak = false);
+        bool ManualBreak = false,
+        double RubyInset = 0);
 
     /// <summary>
     /// AV-LINK: a hyperlink target carried alongside a glyph/run. Exactly one of <see cref="Url"/> (external)
@@ -34871,7 +35092,9 @@ public sealed partial class DocumentView : Control
         CellTextDirection CellTextDirection = CellTextDirection.Horizontal,
         Point? CellTextRotationCenter = null,
         Rect? CellTextClip = null,
-        bool ManualBreak = false)
+        bool ManualBreak = false,
+        double RubyLeading = 0,
+        double RubyTrailing = 0)
     {
         /// <summary>True when this glyph is inside a table cell (as opposed to a body paragraph).</summary>
         public bool IsCell => CellRow >= 0;
@@ -35004,6 +35227,7 @@ public sealed partial class DocumentView : Control
     /// <summary>One pre-computed footnote/endnote text fragment to draw (absolute page-space position).</summary>
     private sealed class NoteRenderItem
     {
+        public bool IsRubyGuide;
         public EquationVisualPlan? EquationPlan;
         public InlineImage? Image;
         public double Width;

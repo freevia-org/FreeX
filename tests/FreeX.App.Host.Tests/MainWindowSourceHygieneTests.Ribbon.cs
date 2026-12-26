@@ -1131,7 +1131,7 @@ public sealed partial class MainWindowSourceHygieneTests
         declarativeSource.Should().Contain("PopulateAndWireRenderedHomeCombos(");
         declarativeSource.Should().Contain("fontBox.SelectionChanged += FontNameBox_SelectionChanged");
         declarativeSource.Should().Contain("fontBox.LostKeyboardFocus += FontNameBox_LostKeyboardFocus");
-        formattingSource.Should().Contain("(sender as ComboBox)?.SelectedItem is string name");
+        formattingSource.Should().Contain("sender is ComboBox { SelectedItem: string name } combo");
         formattingSource.Should().Contain("ApplyStyleDiff(new StyleDiff(FontName: name))");
         // The Font value reaches the store through the shared publisher both renderers consume,
         // not through a host-local helper.

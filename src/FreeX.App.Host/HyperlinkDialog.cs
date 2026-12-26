@@ -298,7 +298,8 @@ public sealed class HyperlinkDialog : Window
         _folderText.IsTabStop = false;
         _folderText.Height = HyperlinkDialogPlanner.FieldHeight;
         _folderText.VerticalContentAlignment = System.Windows.VerticalAlignment.Center;
-        AutomationProperties.SetName(_folderText, UiText.Get("Hyperlink_CurrentFolder"));
+        // Excel names this box after its "Look in" label; "Current Folder" is the U button beside the list.
+        AutomationProperties.SetName(_folderText, UiText.Get("Hyperlink_LookIn").Replace("_", string.Empty, StringComparison.Ordinal).TrimEnd(':'));
         AutomationProperties.SetAutomationId(_folderText, "HyperlinkCurrentFolderText");
         var browseGrid = CreateFieldRow(new Thickness(0, 0, 0, 4));
         var folderLabel = new Label

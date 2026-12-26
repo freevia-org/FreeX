@@ -301,15 +301,37 @@ public static class ChartLayoutRequestBuilder
             {
                 var ordinal = checked((int)(row - dataStartRow));
                 var index = ordinal < chart.SeriesPlotOrder.Count ? chart.SeriesPlotOrder[ordinal] : ordinal;
-                var visible = columnVisible && (sourceSheet is null || chart.ShowDataInHiddenRowsAndColumns ||
-                    !sourceSheet.IsRowEffectivelyHidden(row));
-                if (visible && cellAccessor(row, dataStartCol, out var value, out var display) && double.IsFinite(value))
+                var live = seriesValues?.GetValueOrDefault(index);
+                // Each repeated mapping represents one source-row segment. An
+                // independently edited reference can move that segment elsewhere.
+                var hasValue = false;
+                var value = 0d;
+                var display = string.Empty;
+                if (live?.Values is { } liveValues)
+                {
+                    if (live.SourceVisible && liveValues.Count > 0 &&
+                        (live.VisiblePointIndexes is null || live.VisiblePointIndexes.Contains(0)) &&
+                        liveValues[0] is { } liveValue && double.IsFinite(liveValue))
+                    {
+                        hasValue = true;
+                        value = liveValue;
+                        display = live.DisplayValues is { Count: > 0 } ? live.DisplayValues[0] : string.Empty;
+                    }
+                }
+                else
+                {
+                    var visible = columnVisible && (sourceSheet is null || chart.ShowDataInHiddenRowsAndColumns ||
+                        !sourceSheet.IsRowEffectivelyHidden(row));
+                    hasValue = visible && cellAccessor(row, dataStartCol, out value, out display) && double.IsFinite(value);
+                }
+                if (hasValue)
                 {
                     var name = seriesNameResolver?.Invoke(index);
                     segments.Add(new ChartSeriesData
                     {
                         SeriesIndex = index,
                         Name = !string.IsNullOrEmpty(name) ? name :
+                            !string.IsNullOrEmpty(live?.Name) ? live.Name :
                             ResolveSeriesName(chart, cellAccessor, startRow, dataStartCol, index),
                         Values = [value],
                         DisplayValues = [display]

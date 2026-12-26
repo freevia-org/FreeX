@@ -55,6 +55,16 @@ internal static class Input
         var deadline = DateTime.UtcNow + ForegroundPatience;
         while (!Win32.IsForegroundProcess(app.ProcessId) && DateTime.UtcNow < deadline)
         {
+            // A locked PC is not a window stealing the foreground: wait it out without spending patience.
+            if (HumanInputGuard.IsWorkstationLocked())
+            {
+                HumanInputGuard.WaitWhileLocked();
+                deadline = DateTime.UtcNow + ForegroundPatience;
+                Win32.ForceForeground(app.MainWindow);
+                Win32.WaitUntil(() => Win32.IsForegroundProcess(app.ProcessId), TimeSpan.FromSeconds(3), 50);
+                continue;
+            }
+
             Console.Error.WriteLine($"{DateTime.Now:HH:mm:ss} {app.Name} cannot take the foreground (the PC is in use); retrying in 60 s.");
             Thread.Sleep(TimeSpan.FromSeconds(60));
             Win32.ForceForeground(app.MainWindow);
