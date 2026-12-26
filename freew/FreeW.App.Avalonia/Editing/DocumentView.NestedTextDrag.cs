@@ -74,6 +74,53 @@ public sealed partial class DocumentView
         Cursor = Cursor.Default;
     }
 
+    private bool TryDragBodyTextToNested(
+        (DocPosition Start, DocPosition End) source, NestedCaretStop target, bool copy)
+    {
+        if (_bus.IsUndoGroupOpen || ResolveNestedTable(target) is null
+            || !IsEditableCellParagraph(target.Paragraph) || !IsNestedTextParagraph(target.Paragraph)
+            || target.Block < 0 || target.Block >= _doc.Blocks.Count || _doc.Blocks[target.Block] is not Table root)
+            return false;
+        _selectionAnchor = source.Start;
+        _caret = source.End;
+        var (document, ranges) = GetSelectionRichSnapshot();
+        var payload = FreeWClipboardApplicationWorkflow.BuildSelectionNativeDocument(document, ranges);
+        if (payload is null) return false;
+        _bus.BeginUndoGroup();
+        var completed = false;
+        try
+        {
+            if (!copy)
+            {
+                DeleteSelection();
+                if (NormalizedSelection() is not null) return false;
+            }
+            // Deleting body paragraphs can shift the table's block index, but not its cell address.
+            var block = _doc.Blocks.IndexOf(root);
+            if (block < 0) return false;
+            var destination = target with { Block = block };
+            if (ResolveNestedTable(destination) is null) return false;
+            StoreCellCaret(null);
+            _cellAnchor = null;
+            _nestedCaret = destination;
+            _nestedAnchor = destination.Offset;
+            _nestedAnchorParagraph = null;
+            _nestedBlockAnchor = null;
+            completed = PasteKeepSourceFormatting(payload);
+            return completed;
+        }
+        finally
+        {
+            if (completed) _bus.CommitUndoGroup(copy ? "Copy Text" : "Move Text");
+            else
+            {
+                _bus.RollbackUndoGroup();
+                _nestedCaret = null;
+                _nestedBlockAnchor = null;
+            }
+        }
+    }
+
     private void CommitNestedTextDrag(Point point, bool copy)
     {
         if (_nestedTextDrag is not { } drag) return;
