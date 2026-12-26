@@ -10711,13 +10711,16 @@ public sealed partial class DocumentView : Control
             var pf = ResolveParagraphFmt(para);
             var naturalHeight = Math.Max(1, Build("Ag", noteFmt).Height);
             var spans = NoteSpans(para);
-                foreach (var span in spans)
-                    naturalHeight = Math.Max(naturalHeight, span.Source?.Image is { } image
-                        ? NoteImageSize(image).Height
-                        : span.Equation is { } equation
+            foreach (var span in spans)
+            {
+                if (span.Source?.Image is not null)
+                    continue;
+                naturalHeight = Math.Max(naturalHeight, span.Equation is { } equation
                     ? MeasureEquationPlan(EquationVisualPlanner.Build(equation), span.Format).Height
                     : Build("Ag", span.Format).Height);
-            lineH = ApplyLineSpacing(naturalHeight, pf);
+            }
+            var baseLineHeight = ApplyLineSpacing(naturalHeight, pf);
+            lineH = baseLineHeight;
             var before = pf.SpaceBeforeIsSet ? Math.Max(0, pf.SpaceBeforePt) * PxPerPoint : 0;
             lineY += Math.Max(previousAfter, before);
             lineY = PlaceLine(lineY, lineH);
@@ -10729,6 +10732,7 @@ public sealed partial class DocumentView : Control
             var lineHasContent = false;
             var firstItem = _noteItems.Count;
             var firstLeader = _tabLeaderSpans.Count;
+            var firstBar = _tabBarSpans.Count;
             var lineStart = penX;
             var alignment = pf.Rtl && !pf.AlignmentIsSet ? TextAlignment.Right : pf.Alignment;
             void AddBarStops()
@@ -10771,7 +10775,9 @@ public sealed partial class DocumentView : Control
             {
                 AlignLine(isLast: false);
                 lineY += lineH;
+                lineH = baseLineHeight;
                 lineY = PlaceLine(lineY, lineH);
+                firstBar = _tabBarSpans.Count;
                 AddBarStops();
                 penX = textLeft;
                 lineStart = textLeft;
@@ -10804,6 +10810,36 @@ public sealed partial class DocumentView : Control
                     : BuildForLayout(span.Text, span.Format).WidthIncludingTrailingWhitespace;
             double MeasureRange(int start, int length) => SliceNoteSpans(spans, start, length)
                 .Sum(SpanWidth);
+            void ReserveImageLine(double imageHeight)
+            {
+                if (imageHeight <= lineH)
+                    return;
+                var oldY = lineY;
+                var oldOffset = xOffset;
+                lineH = imageHeight;
+                lineY = PlaceLine(lineY, lineH);
+                if (!emitItems)
+                    return;
+                // A taller inline picture can move an already-started line to the next page.
+                var dx = xOffset - oldOffset;
+                var dy = lineY - oldY;
+                for (var index = firstItem; index < _noteItems.Count; index++)
+                {
+                    _noteItems[index].X += dx;
+                    _noteItems[index].Y += dy;
+                    _noteItems[index].LineHeight = lineH;
+                }
+                for (var index = firstLeader; index < _tabLeaderSpans.Count; index++)
+                {
+                    var span = _tabLeaderSpans[index];
+                    _tabLeaderSpans[index] = (span.X1 + dx, span.X2 + dx, span.Y + dy, lineH, span.Leader, span.Fmt);
+                }
+                for (var index = firstBar; index < _tabBarSpans.Count; index++)
+                {
+                    var span = _tabBarSpans[index];
+                    _tabBarSpans[index] = (span.X + dx, span.Y + dy, lineH);
+                }
+            }
             void AddRange(int start, int length, double itemX, double itemY, bool hyphen = false)
             {
                 RunFormatting lastFormat = noteFmt;
@@ -10811,9 +10847,11 @@ public sealed partial class DocumentView : Control
                 {
                     if (span.Source?.Image is { } image)
                     {
+                        var size = NoteImageSize(image);
+                        ReserveImageLine(size.Height);
+                        itemY = lineY;
                         if (emitItems)
                         {
-                            var size = NoteImageSize(image);
                             _noteItems.Add(new NoteRenderItem
                             {
                                 Image = image, Width = size.Width, Height = size.Height,
