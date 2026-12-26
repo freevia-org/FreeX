@@ -126,7 +126,11 @@ public sealed partial class XlsxFileAdapter
         bool HasWorksheetNativeMetadataSchemaIssues,
         IReadOnlyList<string> TableRelationshipIds,
         string? CodeName,
-        IReadOnlyList<WorksheetTextImportSource> TextImportSources);
+        IReadOnlyList<WorksheetTextImportSource> TextImportSources)
+    {
+        /// <summary>What-If Data Tables (<c>&lt;f t="dataTable"&gt;</c>) declared on the worksheet.</summary>
+        public IReadOnlyList<XlsxDataTableFormula> DataTableFormulas { get; init; } = [];
+    }
 
     private static Dictionary<string, SheetXmlLayout> LoadSheetXmlLayout(
         Stream xlsxStream,
@@ -526,7 +530,12 @@ public sealed partial class XlsxFileAdapter
             hasWorksheetNativeMetadataSchemaIssues,
             tableRelationshipIds,
             codeName,
-            XlsxWorksheetTextImportMapper.Read(worksheetXml, worksheetNs));
+            XlsxWorksheetTextImportMapper.Read(worksheetXml, worksheetNs))
+        {
+            DataTableFormulas = sheetDataLayout.DataTableFormulas.Count > 0
+                ? sheetDataLayout.DataTableFormulas
+                : XlsxDataTableFormula.Read(worksheetXml.Root, worksheetNs),
+        };
     }
 
     private static IReadOnlyList<string> ReadTableRelationshipIds(

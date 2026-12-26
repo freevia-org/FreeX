@@ -92,21 +92,78 @@ public sealed class R86_DataTableFormulaLoadTests
     }
 
     [Fact]
-    public void Load_WhatIfDataTableCell_ProducesWellFormedFormulaText()
+    public void Load_WhatIfDataTable_RegistersTheTableAndKeepsCachedValues()
     {
         var sourceBytes = CreateDataTableSourcePackage();
         var adapter = new XlsxFileAdapter();
         using var source = new MemoryStream(sourceBytes, writable: false);
         var workbook = adapter.Load(source);
 
-        var cell = workbook.GetSheetAt(0).GetCell(3, 2)!; // B3
+        var sheet = workbook.GetSheetAt(0);
+        var cell = sheet.GetCell(3, 2)!; // B3
 
-        cell.HasFormula.Should().BeTrue();
-        // Pre-fix this was ClosedXML's malformed placeholder text "{TABLE(C1,B1}" -- unbalanced
-        // brace, no leading '=', no closing ')'. The fix must repair it to a well-formed string.
-        cell.FormulaText.Should().Be("TABLE(C1,B1)");
-        cell.FormulaText.Should().NotContain("{");
-        cell.FormulaText.Should().NotContain("}");
+        // Excel keeps a data table as one <f t="dataTable"> plus cached values: FreeX loads the
+        // body as values and the table itself as a registration, never as TABLE() text (which
+        // ClosedXML reports in a malformed "{TABLE(C1,B1}" shape).
+        cell.HasFormula.Should().BeFalse();
+        cell.Value.Should().Be(new NumberValue(2));
+        sheet.DataTableRegistrations.Should().ContainSingle();
+        var registration = sheet.DataTableRegistrations[0];
+        registration.TableRange.Should().Be(new GridRange(new CellAddress(sheet.Id, 2, 1), new CellAddress(sheet.Id, 3, 3)));
+        registration.InputCell.Should().Be(new CellAddress(sheet.Id, 1, 2));
+        registration.SecondInputCell.Should().Be(new CellAddress(sheet.Id, 1, 3));
+    }
+
+    [Fact]
+    public void Save_OneVariableDataTable_WritesExcelDataTableFormula()
+    {
+        var workbook = new Workbook("test");
+        var sheet = workbook.AddSheet("Sheet1");
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 2), new NumberValue(0.05)); // B1 input
+        sheet.SetFormula(new CellAddress(sheet.Id, 3, 2), "100*(1+B1)");     // B3 master formula
+        for (uint row = 4; row <= 6; row++)
+        {
+            sheet.SetCell(new CellAddress(sheet.Id, row, 1), new NumberValue(row / 100.0));
+            sheet.SetFormula(new CellAddress(sheet.Id, row, 2), $"100*(1+A{row})");
+            sheet.GetCell(row, 2)!.Value = new NumberValue(100 * (1 + row / 100.0));
+        }
+
+        sheet.RegisterDataTableRange(new DataTableRegistration(
+            new GridRange(new CellAddress(sheet.Id, 3, 1), new CellAddress(sheet.Id, 6, 2)),
+            new CellAddress(sheet.Id, 3, 2),
+            new CellAddress(sheet.Id, 1, 2),
+            SecondInputCell: null,
+            IsRowOriented: false));
+
+        var adapter = new XlsxFileAdapter();
+        using var saved = new MemoryStream();
+        adapter.Save(workbook, saved);
+
+        using (var archive = new ZipArchive(new MemoryStream(saved.ToArray(), writable: false), ZipArchiveMode.Read))
+        {
+            var document = XlsxPackageTestFixtures.LoadPackageXml(archive, "xl/worksheets/sheet1.xml");
+            var ns = document.Root!.Name.Namespace;
+            XElement Cell(string reference) => document.Descendants(ns + "c")
+                .Single(element => string.Equals(element.Attribute("r")?.Value, reference, StringComparison.Ordinal));
+
+            var formula = Cell("B4").Element(ns + "f")!;
+            formula.Attribute("t")!.Value.Should().Be("dataTable");
+            formula.Attribute("ref")!.Value.Should().Be("B4:B6");
+            formula.Attribute("dt2D")!.Value.Should().Be("0");
+            formula.Attribute("dtr")!.Value.Should().Be("0");
+            formula.Attribute("r1")!.Value.Should().Be("B1");
+            Cell("B4").Element(ns + "v")!.Value.Should().Be("104");
+            Cell("B5").Element(ns + "f").Should().BeNull();
+            Cell("B5").Element(ns + "v")!.Value.Should().Be("105");
+            Cell("B3").Element(ns + "f")!.Value.Should().Be("100*(1+B1)");
+        }
+
+        saved.Position = 0;
+        var reloaded = adapter.Load(saved);
+        var reloadedSheet = reloaded.GetSheetAt(0);
+        reloadedSheet.DataTableRegistrations.Should().ContainSingle()
+            .Which.FormulaCell.Should().Be(new CellAddress(reloadedSheet.Id, 3, 2));
+        reloadedSheet.GetCell(6, 2)!.Value.Should().Be(new NumberValue(106));
     }
 
     [Fact]
