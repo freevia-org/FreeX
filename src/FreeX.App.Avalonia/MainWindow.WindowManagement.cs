@@ -13,7 +13,7 @@ namespace FreeX.App.Avalonia;
 
 // Windows-parity "Window" group commands for the View tab:
 //   view.newWindow  -> NewWindow()
-//   view.arrangeAll -> ArrangeAllWindows()
+//   view.arrangeAll -> ShowArrangeWindowsDialog() -> ArrangeAllWindows(arrangement, activeWorkbookOnly)
 //   view.hide       -> HideActiveWindow()
 //
 // Avalonia's classic-desktop lifetime fully supports multiple top-level Windows
@@ -190,20 +190,18 @@ public sealed partial class MainWindow : Window
         RefreshShell(UiText.Get("ShellLoc_OpenedNewWindow"));
     }
 
-    // view.arrangeAll button face — keeps the Excel default (Tiled).
-    private void ArrangeAllWindows() => ArrangeAllWindows(WorkbookWindowArrangement.Tiled);
-
-    // View ▸ Window ▸ Arrange All ▸ Tiled / Horizontal / Vertical / Cascade.
-    // Each submenu item runs SetWorkbookWindowArrangementCommand (persists the choice with
+    // Arrange Windows dialog choice: Tiled / Horizontal / Vertical / Cascade, optionally only this
+    // workbook's windows. Runs SetWorkbookWindowArrangementCommand (persists the choice with
     // undo/redo, parity with the WPF host) and then applies the shared registry core's visible-window
     // target/geometry plan. Hidden workbook windows remain untouched until explicitly unhidden.
-    private void ArrangeAllWindows(WorkbookWindowArrangement arrangement)
+    private void ArrangeAllWindows(WorkbookWindowArrangement arrangement, bool activeWorkbookOnly = false)
     {
         var (workArea, scaling) = GetPrimaryWorkAreaMetrics();
         var targets = WindowRegistry.PlanVisibleArrangement(
             arrangement,
             AvaloniaWindowBoundsTranslator.PixelsToDips(workArea.Width, scaling),
-            AvaloniaWindowBoundsTranslator.PixelsToDips(workArea.Height, scaling));
+            AvaloniaWindowBoundsTranslator.PixelsToDips(workArea.Height, scaling),
+            activeWorkbookOnly ? DocumentId : null);
         if (targets.Count == 0)
         {
             RefreshShell(UiText.Get("WTA_ArrangeAll_NoWindows"));

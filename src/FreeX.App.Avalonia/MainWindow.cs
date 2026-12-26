@@ -1256,9 +1256,8 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                     // Insert ▸ PivotChart (charts the active pivot's result range).
                     // View ▸ Window group (multi-window).
                     ["New Window"] = NewWindow,
-                    ["Arrange All"] = ArrangeAllWindows,
-                    // View ▸ Window ▸ Arrange All submenu (canonical menu ids from the shared ribbon
-                    // definition). Each positions every visible window via the shared layout planner.
+                    // View ▸ Window ▸ Arrange All opens the Arrange Windows dialog (WPF parity).
+                    ["Arrange All"] = ShowArrangeWindowsDialog,
                     ["Hide"] = HideActiveWindow,
                     // View ▸ Window ▸ Side by Side + Synchronous Scrolling.
                     ["View Side by Side"] = ToggleViewSideBySide,
