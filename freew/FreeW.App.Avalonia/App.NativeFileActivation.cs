@@ -45,6 +45,14 @@ public sealed partial class App
 
         foreach (var item in files)
         {
+            if (item is IStorageFile && item.TryGetLocalPath() is { } path
+                && MainWindow.FindNativeFileWindow(desktop.Windows.OfType<MainWindow>(), path) is { } existing)
+            {
+                existing.Activate();
+                item.Dispose();
+                continue;
+            }
+
             var owner = desktop.Windows.OfType<MainWindow>().FirstOrDefault(window => window.IsActive)
                 ?? desktop.Windows.OfType<MainWindow>().FirstOrDefault(window => window.IsVisible);
             var target = owner ?? new MainWindow([], null, ApplicationOptionsStore<FreeWOptions>.Create(),

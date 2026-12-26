@@ -47,6 +47,45 @@ public sealed class NativeFileActivationTests
         Assert.True(ran);
     }
 
+    [Fact]
+    public async Task Finds_document_in_another_window_through_a_symbolic_link()
+    {
+        using var temp = new TestTemporaryDirectory("FreeW.NativeIdentity-");
+        var path = Path.Combine(temp.Path, "opened.docx");
+        var alias = Path.Combine(temp.Path, "alias.docx");
+        var document = TextDocument.CreateEmpty();
+        DocxWriter.Write(document, path);
+        File.CreateSymbolicLink(alias, path);
+        var item = DispatchProxy.Create<IStorageFile, TestStorageFile>();
+        ((TestStorageFile)(object)item).FilePath = path;
+
+        var ran = await HeadlessUiThread.RunAsync(async () =>
+        {
+            var store = ApplicationOptionsStore<FreeWOptions>.ForPath(Path.Combine(temp.Path, "settings.json"));
+            var first = new MainWindow([], new FreeWOptions(), store, suppressStartupRecoveryOffer: true);
+            var active = new MainWindow([], new FreeWOptions(), store, suppressStartupRecoveryOffer: true);
+            first.Show();
+            active.Show();
+            try
+            {
+                await first.OpenNativeFileAsync(item);
+                active.Activate();
+                Assert.Same(first, MainWindow.FindNativeFileWindow([active, first], path));
+                Assert.Same(first, MainWindow.FindNativeFileWindow([active, first], alias));
+                Assert.Null(MainWindow.FindNativeFileWindow([active, first], Path.Combine(temp.Path, "other.docx")));
+            }
+            finally
+            {
+                var closed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                first.Closed += (_, _) => closed.TrySetResult();
+                active.Close();
+                first.Close();
+                await closed.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            }
+        });
+        Assert.True(ran);
+    }
+
     public class TestStorageFile : DispatchProxy
     {
         public string FilePath { get; set; } = "";

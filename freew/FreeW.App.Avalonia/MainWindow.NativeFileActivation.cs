@@ -18,8 +18,7 @@ public sealed partial class MainWindow
             return;
         }
 
-        if (_fileWorkflow.CurrentPath is { } current
-            && string.Equals(Path.GetFullPath(current), Path.GetFullPath(path), StringComparison.Ordinal))
+        if (FindNativeFileWindow([this], path) is not null)
         {
             Activate();
             item.Dispose();
@@ -43,6 +42,52 @@ public sealed partial class MainWindow
         }
         else
             item.Dispose();
+    }
+
+    internal static MainWindow? FindNativeFileWindow(IEnumerable<MainWindow> windows, string path)
+    {
+        var identity = CanonicalNativePath(path);
+        if (identity is null) return null;
+        return windows.FirstOrDefault(window => window._fileWorkflow.CurrentPath is { } current
+            && string.Equals(CanonicalNativePath(current), identity,
+                OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal));
+    }
+
+    private static string? CanonicalNativePath(string path)
+    {
+        try
+        {
+            var full = Path.GetFullPath(path);
+            var root = Path.GetPathRoot(full);
+            if (string.IsNullOrEmpty(root)) return null;
+            var resolved = root;
+            foreach (var segment in full[root.Length..].Split(
+                [Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar], StringSplitOptions.RemoveEmptyEntries))
+            {
+                var candidate = Path.Combine(resolved, segment);
+                // On case insensitive macOS volumes, use the actual directory entry spelling.
+                if (OperatingSystem.IsMacOS() && Directory.Exists(resolved)
+                    && (File.Exists(candidate) || Directory.Exists(candidate)))
+                {
+                    var entries = Directory.EnumerateFileSystemEntries(resolved)
+                        .Where(entry => string.Equals(Path.GetFileName(entry), segment, StringComparison.OrdinalIgnoreCase))
+                        .ToArray();
+                    var exact = entries.FirstOrDefault(entry => string.Equals(Path.GetFileName(entry), segment, StringComparison.Ordinal));
+                    if (exact is not null) candidate = exact;
+                    else if (entries.Length == 1) candidate = entries[0];
+                }
+
+                FileSystemInfo entryInfo = Directory.Exists(candidate)
+                    ? new DirectoryInfo(candidate) : new FileInfo(candidate);
+                resolved = entryInfo.ResolveLinkTarget(returnFinalTarget: true)?.FullName ?? candidate;
+            }
+            return resolved;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
+            or ArgumentException or NotSupportedException)
+        {
+            return null;
+        }
     }
 
     private void ReleaseNativeFileAccess(object? sender, EventArgs args)
