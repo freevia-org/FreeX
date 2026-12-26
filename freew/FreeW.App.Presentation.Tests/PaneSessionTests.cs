@@ -217,6 +217,33 @@ public sealed class ReviewingPaneSessionTests
 
 public sealed class DocumentNotesPaneSessionTests
 {
+    [Fact]
+    public void NoteEditor_ResolvesCustomPropertiesAndVariablesWithoutSharingXml()
+    {
+        var word = System.Xml.Linq.XNamespace.Get("http://schemas.openxmlformats.org/wordprocessingml/2006/main");
+        var custom = System.Xml.Linq.XNamespace.Get("http://schemas.openxmlformats.org/officeDocument/2006/custom-properties");
+        var variant = System.Xml.Linq.XNamespace.Get("http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes");
+        var document = TextDocument.CreateEmpty();
+        document.Preserved.OriginalSettings = new System.Xml.Linq.XElement(word + "settings",
+            new System.Xml.Linq.XElement(word + "docVar", new System.Xml.Linq.XAttribute(word + "name", "Channel"),
+                new System.Xml.Linq.XAttribute(word + "val", "Preview")));
+        document.Preserved.OriginalCustomProperties = new System.Xml.Linq.XElement(custom + "Properties",
+            new System.Xml.Linq.XElement(custom + "property", new System.Xml.Linq.XAttribute("name", "Release"),
+                new System.Xml.Linq.XElement(variant + "lpwstr", "Stable")));
+        document.Footnotes[1] = new Footnote(1, "note");
+        var session = new DocumentNotesPaneSession(() => document,
+            new DocumentNotesPaneMutationActions((_, _, _) => true, (_, _) => true));
+        var editor = session.ShowAndSelect(true, 1).State.EditorDocument!;
+        var paragraph = (Paragraph)editor.Blocks[0];
+        paragraph.Runs.Clear();
+        paragraph.Runs.Add(Run.ComplexFieldRun(" DOCVARIABLE Channel ", "stale"));
+        paragraph.Runs.Add(Run.ComplexFieldRun(" DOCPROPERTY Release ", "stale"));
+        ComplexFieldEngine.Recompute(editor, 0, 0).Should().Be("Preview");
+        ComplexFieldEngine.Recompute(editor, 0, 1).Should().Be("Stable");
+        editor.Preserved.OriginalSettings!.RemoveAll();
+        document.Preserved.OriginalSettings!.HasElements.Should().BeTrue();
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
