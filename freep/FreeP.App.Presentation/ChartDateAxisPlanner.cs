@@ -17,11 +17,16 @@ public static class ChartDateAxisPlanner
 
     public static ChartDateAxisPlan? TryPlan(ChartShape chart)
     {
-        var axis = chart.CategoryAxis;
+        if (!HasCompatibleCategoryGroups(chart))
+            return null;
+        return TryPlan(chart, chart.CategoryAxis);
+    }
+
+    public static ChartDateAxisPlan? TryPlan(ChartShape chart, ChartAxis axis)
+    {
         if (!axis.IsDateAxis || chart.Categories.Count == 0 ||
             chart.ChartType is not (ChartType.Line or ChartType.LineMarkers or ChartType.Area or ChartType.AreaStacked or ChartType.ColumnClustered
-                or ChartType.ColumnStacked or ChartType.ColumnStacked100) ||
-            !HasCompatibleCategoryGroups(chart))
+                or ChartType.ColumnStacked or ChartType.ColumnStacked100))
             return null;
 
         var dates = new DateTime[chart.Categories.Count];
@@ -75,9 +80,9 @@ public static class ChartDateAxisPlanner
             return true;
 
         // The current combo renderer supports column-primary charts with line overlays.
-        // A separate category axis needs its own projection and is not interchangeable.
+        // Independent line groups are projected using their own category axis.
         return chart.ChartType is ChartType.ColumnClustered or ChartType.ColumnStacked or ChartType.ColumnStacked100 &&
-            chart.AdditionalPlotGroups.All(group => group.ChartType is ChartType.Line or ChartType.LineMarkers && group.XAxis is null) &&
+            chart.AdditionalPlotGroups.All(group => group.ChartType is ChartType.Line or ChartType.LineMarkers) &&
             chart.Series.All(series => series.OverrideChartType is null or ChartType.Line or ChartType.LineMarkers);
     }
 

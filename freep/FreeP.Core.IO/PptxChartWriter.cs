@@ -1652,7 +1652,12 @@ internal static class PptxChartWriter
         XElement? secValAxEl = null;
         if (hasSecondary)
         {
-            secCatAxEl = new XElement(C + "catAx",
+            var secondaryCategoryAxis = chart.AdditionalPlotGroups.FirstOrDefault(group =>
+                group.ChartType is not (ChartType.Scatter or ChartType.Bubble) && group.XAxis is not null &&
+                chart.Series.Any(series => series.PlotGroupIndex == chart.AdditionalPlotGroups.IndexOf(group) + 1 && series.OnSecondaryAxis))?.XAxis;
+            secCatAxEl = secondaryCategoryAxis is not null
+                ? BuildCatAxEl(secondaryCategoryAxis, SecondaryCatAxId, SecondaryValAxId)
+                : new XElement(C + "catAx",
                 new XElement(C + "axId",  new XAttribute("val", SecondaryCatAxId)),
                 new XElement(C + "scaling",
                     new XElement(C + "orientation", new XAttribute("val", "minMax"))),
@@ -3013,7 +3018,7 @@ internal static class PptxChartWriter
                     ? new XElement(C + "min", new XAttribute("val", min.ToString("G", CultureInfo.InvariantCulture))) : null),
             new XElement(C + "delete",
                 new XAttribute("val", axis.Delete ? "1" : "0")),
-            new XElement(C + "axPos", new XAttribute("val", "b")),
+            new XElement(C + "axPos", new XAttribute("val", axis.AxisPosition is "b" or "t" ? axis.AxisPosition : "b")),
             axis.HasMajorGridlines
                 ? new XElement(C + "majorGridlines")
                 : null,

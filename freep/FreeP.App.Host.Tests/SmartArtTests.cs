@@ -6303,6 +6303,23 @@ public sealed class SmartArtTests : IDisposable
     }
 
     [Fact]
+    public void Compositor_ChevronList_RendersSharedGroupedChevrons()
+    {
+        var path = MakeSmartArtPptxWithNodeTree(
+            layoutUniqueId: "urn:microsoft.com/office/officeart/2005/8/layout/chevronList",
+            nodes: [("r", "Group"), ("a", "First"), ("b", "Second")],
+            parOfConnections: [("r", "a"), ("r", "b")]);
+        var pres = PptxPackageReader.Read(path);
+        var data = pres.Slides[0].Shapes.First(s => s.Kind == SlideShapeKind.SmartArt).SmartArt!.Data!;
+        data.Family.Should().Be(SmartArtFamily.List);
+        data.IsLiveLayoutSupported.Should().BeTrue();
+        var shapes = SlideCompositor.Compose(pres, pres.Slides[0]).Skip(1).OfType<DrawOp.Shape>().ToList();
+        shapes.Should().HaveCount(3);
+        shapes.Select(s => s.Text?.Paragraphs.FirstOrDefault()?.Runs.FirstOrDefault()?.Text)
+            .Should().Equal("Group", "First", "Second");
+    }
+
+    [Fact]
     public void Compositor_CirclePictureHierarchy_RendersSharedTreeAndPlaceholders()
     {
         var path = MakeSmartArtPptxWithNodeTree(

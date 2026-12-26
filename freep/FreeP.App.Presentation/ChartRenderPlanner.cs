@@ -631,6 +631,7 @@ public sealed class ChartScenePlan
     public ChartDataTablePrimitivePlan DataTable { get; init; }
     public ChartSecondaryValueAxisPrimitivePlan SecondaryAxis { get; init; }
     public IReadOnlyList<ChartTextPlan> CategoryAxisLabels { get; init; } = Array.Empty<ChartTextPlan>();
+    public IReadOnlyList<ChartComboXyAxisPlan> ComboCategoryAxes { get; init; } = Array.Empty<ChartComboXyAxisPlan>();
     public IReadOnlyList<ChartTextPlan> ValueAxisLabels { get; init; } = Array.Empty<ChartTextPlan>();
     public IReadOnlyList<ChartTextPlan> SurfaceSeriesAxisLabels { get; init; } = Array.Empty<ChartTextPlan>();
     public IReadOnlyList<ChartAxisTitlePlan> AxisTitles { get; init; } = Array.Empty<ChartAxisTitlePlan>();
@@ -1891,6 +1892,7 @@ public static partial class ChartRenderPlanner
             DataTable = BuildDataTablePrimitivePlan(chart, frame, seriesColors, fillPlans),
             SecondaryAxis = BuildSecondaryValueAxisPrimitivePlan(chart, frame),
             CategoryAxisLabels = BuildCategoryAxisLabelPlans(chart, frame),
+            ComboCategoryAxes = BuildComboCategoryAxes(chart, plot),
             ValueAxisLabels = BuildValueAxisLabelPlans(chart, frame),
             SurfaceSeriesAxisLabels = BuildSurfaceSeriesAxisLabelPlans(chart, frame),
             AxisTitles = BuildAxisTitlePlans(chart, frame),
@@ -7064,7 +7066,7 @@ public static partial class ChartRenderPlanner
         var (primaryMin, primaryMax, _) = ComputePrimaryValueAxisRange(chart);
         double primaryRange = primaryMax - primaryMin;
         double stepX = plot.Width / Math.Max(1, categoryCount);
-        var dateAxis = ChartDateAxisPlanner.TryPlan(chart);
+        var primaryDateAxis = ChartDateAxisPlanner.TryPlan(chart);
         var primitives = new List<ChartLineSeriesPrimitive>();
 
         for (int seriesIndex = 0; seriesIndex < chart.Series.Count; seriesIndex++)
@@ -7079,6 +7081,9 @@ public static partial class ChartRenderPlanner
             if (effectiveRange <= 0)
                 continue;
 
+            var categoryAxis = AdditionalGroup(chart, series)?.XAxis ?? chart.CategoryAxis;
+            var dateAxis = ReferenceEquals(categoryAxis, chart.CategoryAxis)
+                ? primaryDateAxis : ChartDateAxisPlanner.TryPlan(chart, categoryAxis);
             var points = new ChartPlanPoint?[categoryCount];
             for (int categoryIndex = 0; categoryIndex < categoryCount; categoryIndex++)
             {
@@ -7091,7 +7096,7 @@ public static partial class ChartRenderPlanner
                     continue;
 
                 int renderCategoryIndex = ResolveCategoryRenderIndex(
-                    chart.CategoryAxis, categoryIndex, categoryCount);
+                    categoryAxis, categoryIndex, categoryCount);
                 double x = plot.X + (renderCategoryIndex + 0.5) * stepX;
                 if (dateAxis is not null)
                 {
@@ -10117,6 +10122,63 @@ public static partial class ChartRenderPlanner
 
     private readonly record struct XyScale(double Min, double Max, double Unit, bool Reverse);
 
+    private static IReadOnlyList<ChartComboXyAxisPlan> BuildComboCategoryAxes(ChartShape chart, ChartPlanRect plot)
+    {
+        if (!plot.HasPositiveArea || chart.ChartType is not (ChartType.ColumnClustered or ChartType.ColumnStacked or ChartType.ColumnStacked100))
+            return Array.Empty<ChartComboXyAxisPlan>();
+        var plans = new List<ChartComboXyAxisPlan>();
+        var seen = new HashSet<ChartAxis>();
+        foreach (var group in chart.AdditionalPlotGroups)
+        {
+            if (group.ChartType is not (ChartType.Line or ChartType.LineMarkers) ||
+                group.XAxis is not { Delete: false } axis || ReferenceEquals(axis, chart.CategoryAxis) || !seen.Add(axis))
+                continue;
+            bool top = axis.AxisPosition != "b";
+            bool labelTop = axis.TickLabelPosition switch
+            {
+                ChartTickLabelPosition.High => true,
+                ChartTickLabelPosition.Low => false,
+                _ => top
+            };
+            double edge = top ? plot.Y : plot.Bottom;
+            var ticks = new List<ChartGridLinePlan>();
+            var labels = new List<ChartTextPlan>();
+            var date = ChartDateAxisPlanner.TryPlan(chart, axis);
+            if (date is not null)
+            {
+                foreach (var tick in date.MajorTicks)
+                    Add(tick.Fraction, axis.NumberFormatCode is { } format && LooksLikeDateFormat(format)
+                        ? FormatDateValue(tick.Date, format) : tick.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), true);
+                foreach (var tick in date.MinorTicks)
+                    Add(tick.Fraction, null, false);
+            }
+            else
+            {
+                for (int i = 0; i < chart.Categories.Count; i++)
+                {
+                    int index = ResolveCategoryRenderIndex(axis, i, chart.Categories.Count);
+                    Add((index + 0.5) / chart.Categories.Count, FormatCategoryAxisLabel(chart.Categories[i], axis), true);
+                }
+            }
+            if (ticks.Count > 0 || labels.Count > 0)
+                plans.Add(new ChartComboXyAxisPlan(ticks, labels, DefaultGridLineStroke()));
+
+            void Add(double fraction, string? text, bool major)
+            {
+                double x = plot.X + fraction * plot.Width;
+                var tick = BuildAxisTickLine(x, edge, major ? AxisMajorTickLength : AxisMinorTickLength,
+                    major ? axis.MajorTickMark : axis.MinorTickMark ?? ChartTickMark.None, true, top ? -1 : 1);
+                if (tick is { } line) ticks.Add(line);
+                if (text is null || axis.TickLabelPosition == ChartTickLabelPosition.None) return;
+                double width = plot.Width / Math.Max(2, date?.MajorTicks.Count ?? chart.Categories.Count);
+                labels.Add(new ChartTextPlan(text, new ChartPlanRect(x - width / 2,
+                    labelTop ? plot.Y - 16 : plot.Bottom + 2, width, 12), false,
+                    ResolveTextFontSize(chart, 7), ChartPlanTextAlignment.Center, BuildAxisLabelFormatPlan(axis)));
+            }
+        }
+        return plans;
+    }
+
     private static IReadOnlyList<ChartComboXyAxisPlan> BuildComboXyAxes(ChartShape chart, ChartPlanRect plot)
     {
         if (!plot.HasPositiveArea)
@@ -10742,7 +10804,8 @@ public static partial class ChartRenderPlanner
             return Array.Empty<ChartDataLabelPlan>();
 
         double stepX = plot.Width / Math.Max(1, categoryCount - 1);
-        var dateAxis = ChartDateAxisPlanner.TryPlan(chart);
+        var categoryAxis = AdditionalGroup(chart, series)?.XAxis;
+        var dateAxis = categoryAxis is null ? ChartDateAxisPlanner.TryPlan(chart) : ChartDateAxisPlanner.TryPlan(chart, categoryAxis);
         double total = ComputeDataLabelTotal(chart, series, categoryIndex: 0, stacked: false, defaults);
         var plans = new List<ChartDataLabelPlan>();
 
@@ -10758,6 +10821,8 @@ public static partial class ChartRenderPlanner
                 continue;
 
             double x = plot.X + categoryIndex * stepX;
+            if (categoryAxis is not null && dateAxis is null)
+                x = plot.X + (ResolveCategoryRenderIndex(categoryAxis, categoryIndex, categoryCount) + 0.5) * plot.Width / categoryCount;
             if (dateAxis is not null && categoryIndex < dateAxis.CategoryFractions.Count)
             {
                 double fraction = dateAxis.CategoryFractions[categoryIndex];
