@@ -3,7 +3,13 @@ namespace FreeW.Core.Model;
 /// <summary>Set the primary bookmark name on a body paragraph while preserving undo state.</summary>
 public sealed class SetParagraphBookmarkNameCommand(int blockIndex, string? name) : IDocumentCommand
 {
+    private readonly Paragraph? _target;
     private string[]? _previous;
+
+    public SetParagraphBookmarkNameCommand(Paragraph target, string? name) : this(-1, name)
+    {
+        _target = target;
+    }
 
     public string Label => string.IsNullOrWhiteSpace(name) ? "Remove Bookmark" : "Add Bookmark";
 
@@ -26,8 +32,10 @@ public sealed class SetParagraphBookmarkNameCommand(int blockIndex, string? name
         _previous = null;
     }
 
-    private Paragraph? ParagraphAt(IDocumentCommandContext context) =>
-        blockIndex >= 0 && blockIndex < context.Document.Blocks.Count
+    private Paragraph? ParagraphAt(IDocumentCommandContext context) => _target is not null
+        ? DocumentBodyParagraphs.Enumerate(context.Document).Any(location => ReferenceEquals(location.Paragraph, _target))
+            ? _target : null
+        : blockIndex >= 0 && blockIndex < context.Document.Blocks.Count
             ? context.Document.Blocks[blockIndex] as Paragraph
             : null;
 }

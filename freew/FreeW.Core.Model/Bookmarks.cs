@@ -40,6 +40,9 @@ public readonly record struct BookmarkLocation(
 /// </summary>
 public static class Bookmarks
 {
+    public static bool ContainsParagraph(TextDocument doc, Paragraph paragraph) =>
+        DocumentBodyParagraphs.Enumerate(doc).Any(location => ReferenceEquals(location.Paragraph, paragraph));
+
     /// <summary>
     /// Lists the document's bookmark targets in document order: every body paragraph whose
     /// <see cref="Paragraph.BookmarkName"/> is a non-empty name, paired with its block index in
