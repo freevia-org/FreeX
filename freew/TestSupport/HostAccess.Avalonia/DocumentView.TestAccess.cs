@@ -888,6 +888,9 @@ public sealed partial class DocumentView
 
     internal void UpdateCellTextDragForTest(Point point, bool copy = false) => UpdateCellTextDrag(point, copy);
     internal void CommitCellTextDragForTest(Point point, bool copy = false) => CommitCellTextDrag(point, copy);
+    internal bool TryArmNestedTextDragForTest(Point point) => TryArmNestedTextDrag(point);
+    internal void UpdateNestedTextDragForTest(Point point, bool copy) => UpdateNestedTextDrag(point, copy);
+    internal void CommitNestedTextDragForTest(Point point, bool copy) => CommitNestedTextDrag(point, copy);
     internal void CancelCellTextDragForTest() => CancelCellTextDrag();
 
     /// <summary>

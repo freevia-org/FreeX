@@ -107,7 +107,4 @@ public sealed partial class DocumentView
         }
     }
 
-    internal bool TryArmNestedTextDragForTest(Point point) => TryArmNestedTextDrag(point);
-    internal void UpdateNestedTextDragForTest(Point point, bool copy) => UpdateNestedTextDrag(point, copy);
-    internal void CommitNestedTextDragForTest(Point point, bool copy) => CommitNestedTextDrag(point, copy);
 }
