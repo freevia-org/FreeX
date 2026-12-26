@@ -73,12 +73,7 @@ public sealed partial class GridViewRenderPerformanceTests
         visitLayouts.Should().NotContain("foreach (var arrow in arrows)");
         visitLayouts.Should().NotContain("new List<FormulaTraceArrowLayout>");
         visitLayouts.Should().NotContain("new FormulaTraceArrowLayout");
-        // Duplicate metric occurrences need an index built once per viewport, not per arrow.
-        var cellRectLookup = metricLookup[
-            metricLookup.IndexOf("public bool TryGetCellRect", StringComparison.Ordinal)..
-            metricLookup.IndexOf("private int FindRowMetricIndex", StringComparison.Ordinal)];
-        cellRectLookup.Should().NotContain("new Dictionary<");
-        source.Should().Contain("projection.PreferLastMetricOccurrence ? new Dictionary<uint, int>() : null");
+        source.Should().NotContain("Dictionary<");
         source.Should().NotContain("BuildRowMetricLookup");
         source.Should().NotContain("BuildColMetricLookup");
         adapterSource.Should().Contain("FormulaTraceOverlayPlanner.CalculateLayouts");
