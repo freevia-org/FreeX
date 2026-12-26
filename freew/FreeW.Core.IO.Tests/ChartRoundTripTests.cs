@@ -132,6 +132,39 @@ public class ChartRoundTripTests
     }
 
     [Fact]
+    public void ImportedChart_LiteralLabelsAndNamesPreserveChartDetails()
+    {
+        const string path = "word/charts/chart1.xml";
+        var original = WriteBytes(SingleColumnChartDocument());
+        var xml = EntryXml(original, path);
+        xml.Descendants(C + "externalData").Remove();
+        xml.Root!.AddFirst(new XComment("literal chart detail"));
+        var category = xml.Descendants(C + "cat").Single();
+        var literalCategory = new XElement(category.Descendants(C + "strCache").Single()) { Name = C + "strLit" };
+        category.ReplaceNodes(literalCategory);
+        var value = xml.Descendants(C + "val").Single();
+        value.ReplaceNodes(new XElement(value.Descendants(C + "numCache").Single()) { Name = C + "numLit" });
+        xml.Descendants(C + "ser").Single().Element(C + "tx")!.ReplaceNodes(new XElement(C + "v", "Revenue"));
+        using var input = new MemoryStream(ReplaceEntryXml(original, path, xml));
+        var document = DocxReader.Read(input);
+        var chart = document.Paragraphs.Single().Runs.Single(run => run.Chart is not null).Chart!;
+        chart.Categories[1] = "Spring";
+        chart.Series[0].Name = "Net revenue";
+        chart.Series[0].Values[0] = 42;
+
+        var saved = WriteBytes(document);
+        var written = EntryXml(saved, path);
+        written.DescendantNodes().OfType<XComment>().Should().ContainSingle(c => c.Value == "literal chart detail");
+        written.Descendants(C + "strLit").Single().Elements(C + "pt").Select(p => p.Element(C + "v")!.Value)
+            .Should().Equal("Q1", "Spring", "Q3");
+        using var reopened = new MemoryStream(saved);
+        var result = DocxReader.Read(reopened).Paragraphs.Single().Runs.Single(run => run.Chart is not null).Chart!;
+        result.Categories.Should().Equal("Q1", "Spring", "Q3");
+        result.Series.Single().Name.Should().Be("Net revenue");
+        result.Series.Single().Values.Should().Equal(42, 25.5, 17);
+    }
+
+    [Fact]
     public void ImportedChart_MultiLevelCategoriesSurviveEditsAndWorkbookRefresh()
     {
         var original = WriteBytes(SingleColumnChartDocument());
