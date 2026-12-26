@@ -90,6 +90,36 @@ public sealed class PresentationVideoMorphTests
         Assert.Equal(-90, start.RotationDegrees);
     }
 
+    [Fact]
+    public void TargetOnlyObjectsFadeInAlongsideMatchedObjects()
+    {
+        var deck = Deck();
+        var target = deck.Slides[1];
+        target.Shapes.Add(new SlideShape { Id = 9, ExtentCxEmu = 100 * 9525, ExtentCyEmu = 50 * 9525 });
+        var plan = Assert.IsType<PresentationVideoMorphPlan>(PresentationVideoMorphPlanner.Plan(
+            target.Transition!, deck.Slides[0], target));
+        foreach (var progress in new[] { -1.0, 0, 0.5, 1, 2, double.NaN })
+        {
+            var states = plan.Sample(progress);
+            Assert.Equal(1, states.Single(s => s.ShapeId == 7).Opacity);
+            Assert.Equal(double.IsFinite(progress) ? Math.Clamp(progress, 0, 1) : 0,
+                states.Single(s => s.ShapeId == 9).Opacity);
+        }
+    }
+
+    [Fact]
+    public void SourceOnlyObjectsAndUnsupportedEntrantsStayStatic()
+    {
+        var deck = Deck();
+        var source = deck.Slides[0];
+        var target = deck.Slides[1];
+        source.Shapes.Add(new SlideShape { Id = 8, ExtentCxEmu = 100, ExtentCyEmu = 100 });
+        Assert.Null(PresentationVideoMorphPlanner.Plan(target.Transition!, source, target));
+        source.Shapes.RemoveAt(1);
+        target.Shapes.Add(new SlideShape { Id = 9, ExtentCxEmu = 0, ExtentCyEmu = 100 });
+        Assert.Null(PresentationVideoMorphPlanner.Plan(target.Transition!, source, target));
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

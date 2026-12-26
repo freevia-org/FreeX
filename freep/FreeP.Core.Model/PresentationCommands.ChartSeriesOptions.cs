@@ -11,6 +11,8 @@ public sealed class SetChartSeriesOptionsCommand : IPresentationCommand
     private bool _oldOnSecondaryAxis;
     private bool? _oldInvertIfNegative;
     private ChartType? _oldOverrideChartType;
+    private List<ChartPlotGroup>? _oldPlotGroups;
+    private int[]? _oldPlotGroupIndices;
     private ChartAxis? _oldSecondaryValueAxis;
     private ChartLineStyle? _oldLineStyle;
     private ChartMarkerStyle? _oldMarkerStyle;
@@ -54,6 +56,8 @@ public sealed class SetChartSeriesOptionsCommand : IPresentationCommand
         _oldOnSecondaryAxis = series.OnSecondaryAxis;
         _oldInvertIfNegative = series.InvertIfNegative;
         _oldOverrideChartType = series.OverrideChartType;
+        _oldPlotGroups = null;
+        _oldPlotGroupIndices = null;
         _oldSecondaryValueAxis = CloneAxis(chart.SecondaryValueAxis);
         _oldLineStyle = CloneLineStyle(series.LineStyle);
         _oldMarkerStyle = CloneMarkerStyle(series.MarkerStyle);
@@ -66,9 +70,21 @@ public sealed class SetChartSeriesOptionsCommand : IPresentationCommand
 
         series.SmoothLine = _newOptions.SmoothLine;
         series.InvertIfNegative = _newOptions.InvertIfNegative;
-        // The current writer emits combo overrides as a secondary line plot group.
-        // Keep the model internally valid even when the dialog only changes the type.
-        series.OnSecondaryAxis = _newOptions.OnSecondaryAxis || _newOptions.OverrideChartType.HasValue;
+        bool columnCombo = chart.ChartType is ChartType.ColumnClustered or ChartType.ColumnStacked or ChartType.ColumnStacked100 &&
+            (_oldOverrideChartType is null or ChartType.Line or ChartType.LineMarkers) &&
+            (_newOptions.OverrideChartType is null or ChartType.Line or ChartType.LineMarkers) &&
+            (series.PlotGroupIndex == 0 || series.PlotGroupIndex <= chart.AdditionalPlotGroups.Count &&
+                chart.AdditionalPlotGroups[series.PlotGroupIndex - 1].ChartType is ChartType.Line or ChartType.LineMarkers);
+        if (columnCombo && (_oldOverrideChartType != _newOptions.OverrideChartType ||
+            _oldOnSecondaryAxis != _newOptions.OnSecondaryAxis && _newOptions.OverrideChartType.HasValue))
+        {
+            _oldPlotGroups = chart.AdditionalPlotGroups.ToList();
+            _oldPlotGroupIndices = chart.Series.Select(item => item.PlotGroupIndex).ToArray();
+            AssignColumnComboGroup(chart, series, _newOptions.OverrideChartType, _newOptions.OnSecondaryAxis);
+        }
+        series.OnSecondaryAxis = columnCombo && _oldPlotGroups is not null
+            ? _newOptions.OverrideChartType.HasValue && _newOptions.OnSecondaryAxis
+            : _newOptions.OnSecondaryAxis || _newOptions.OverrideChartType.HasValue;
         series.OverrideChartType = _newOptions.OverrideChartType;
         if (chart.Series.Any(item => item.OnSecondaryAxis))
             chart.SecondaryValueAxis ??= new ChartAxis();
@@ -120,6 +136,13 @@ public sealed class SetChartSeriesOptionsCommand : IPresentationCommand
         series.OnSecondaryAxis = _oldOnSecondaryAxis;
         series.InvertIfNegative = _oldInvertIfNegative;
         series.OverrideChartType = _oldOverrideChartType;
+        if (_oldPlotGroups is not null && _oldPlotGroupIndices is not null)
+        {
+            chart.AdditionalPlotGroups.Clear();
+            chart.AdditionalPlotGroups.AddRange(_oldPlotGroups);
+            for (int i = 0; i < chart.Series.Count; i++)
+                chart.Series[i].PlotGroupIndex = _oldPlotGroupIndices[i];
+        }
         chart.SecondaryValueAxis = CloneAxis(_oldSecondaryValueAxis);
         series.LineStyle = CloneLineStyle(_oldLineStyle);
         series.MarkerStyle = CloneMarkerStyle(_oldMarkerStyle);
@@ -130,6 +153,37 @@ public sealed class SetChartSeriesOptionsCommand : IPresentationCommand
         series.SecondaryErrorBars = CloneErrorBars(_oldSecondaryErrorBars);
         series.Trendline = CloneTrendline(_oldTrendline);
         ChartHelper.MarkWorkbookDirty(chart);
+    }
+
+    private static void AssignColumnComboGroup(ChartShape chart, ChartSeries series, ChartType? type, bool secondary)
+    {
+        int oldIndex = series.PlotGroupIndex;
+        ChartPlotGroup? source = oldIndex > 0 ? chart.AdditionalPlotGroups[oldIndex - 1] : null;
+        series.PlotGroupIndex = 0;
+        if (oldIndex > 0 && !chart.Series.Any(item => item.PlotGroupIndex == oldIndex))
+        {
+            chart.AdditionalPlotGroups.RemoveAt(oldIndex - 1);
+            foreach (var item in chart.Series)
+                if (item.PlotGroupIndex > oldIndex) item.PlotGroupIndex--;
+        }
+        if (type is null) return;
+
+        // Keep authored category and label metadata when splitting an existing group.
+        var group = new ChartPlotGroup
+        {
+            ChartType = type.Value,
+            XAxis = source?.XAxis ?? chart.CategoryAxis,
+            YAxis = secondary == series.OnSecondaryAxis ? source?.YAxis : null,
+            DataLabels = source?.DataLabels
+        };
+        if (source is not null)
+        {
+            group.Categories.AddRange(source.Categories);
+            foreach (var (index, labels) in source.PointDataLabels)
+                group.PointDataLabels[index] = labels;
+        }
+        chart.AdditionalPlotGroups.Add(group);
+        series.PlotGroupIndex = chart.AdditionalPlotGroups.Count;
     }
 
     private static ChartLineStyle? CloneLineStyle(ChartLineStyle? source) => source is null

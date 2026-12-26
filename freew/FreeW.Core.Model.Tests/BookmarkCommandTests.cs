@@ -3,6 +3,31 @@ namespace FreeW.Core.Model.Tests;
 public sealed class BookmarkCommandTests
 {
     [Fact]
+    public void RemoveBookmark_RestoresNestedTableNamesAcrossUndoAndRedo()
+    {
+        var document = TextDocument.CreateEmpty();
+        var outer = Table.Create(1, 1);
+        var inner = Table.Create(1, 1);
+        outer.Rows[0].Cells[0].NestedTables.Add(inner);
+        var direct = outer.Rows[0].Cells[0].Paragraphs[0];
+        var nested = inner.Rows[0].Cells[0].Paragraphs[0];
+        direct.BookmarkNames.AddRange(["target", "direct"]);
+        nested.BookmarkNames.AddRange(["nested", "target"]);
+        document.Blocks.Add(outer);
+        var bus = new DocumentCommandBus(new TestContext(document));
+
+        bus.Execute(new RemoveBookmarkCommand("target"));
+        direct.BookmarkNames.Should().Equal("direct");
+        nested.BookmarkNames.Should().Equal("nested");
+        bus.Undo().Should().BeTrue();
+        direct.BookmarkNames.Should().Equal("target", "direct");
+        nested.BookmarkNames.Should().Equal("nested", "target");
+        bus.Redo().Should().BeTrue();
+        direct.BookmarkNames.Should().Equal("direct");
+        nested.BookmarkNames.Should().Equal("nested");
+    }
+
+    [Fact]
     public void SetParagraphBookmarkName_PreservesSiblingNamesAcrossUndoAndRedo()
     {
         var paragraph = new Paragraph("Target");

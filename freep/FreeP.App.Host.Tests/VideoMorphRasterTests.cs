@@ -32,5 +32,15 @@ public sealed class VideoMorphRasterTests
         var middle = WpfPresentationSlideImageRenderer.RenderOnSta(deck, 1, 960, 540, false, plan.Sample(0.5));
         Assert.Equal(original, start);
         Assert.NotEqual(start, middle);
+
+        var entrant = SlideCloner.CloneShape(shape);
+        entrant.Id = 9;
+        entrant.OffsetYEmu += 250 * 9525;
+        target.Shapes.Add(entrant);
+        var appearance = Assert.IsType<PresentationVideoMorphPlan>(PresentationVideoMorphPlanner.Plan(target.Transition!, source, target));
+        var withEntrantStart = WpfPresentationSlideImageRenderer.RenderOnSta(deck, 1, 960, 540, false, appearance.Sample(0));
+        var withEntrantMid = WpfPresentationSlideImageRenderer.RenderOnSta(deck, 1, 960, 540, false, appearance.Sample(0.5));
+        Assert.Equal(original, withEntrantStart);
+        Assert.NotEqual(middle, withEntrantMid);
     }
 }

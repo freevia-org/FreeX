@@ -1399,6 +1399,22 @@ public sealed class MathLayoutEngineTests
     }
 
     [Fact]
+    public void OMathPara_RightJustification_AlignsUnequalRowRightEdges()
+    {
+        var node = ParseOmmlParagraph(
+            "<m:oMathParaPr><m:jc m:val=\"right\"/></m:oMathParaPr>" +
+            "<m:oMath><m:r><m:t>longer</m:t></m:r></m:oMath>" +
+            "<m:oMath><m:r><m:t>x</m:t></m:r></m:oMath>");
+        var layout = MathLayoutEngine.Layout(node, "Cambria Math", FontSizePt, paragraphWidthDip: 240);
+        var paragraph = Assert.IsType<MathBox.Container>(layout.Children[0]);
+        var equations = Assert.IsType<MathBox.Container>(paragraph.Children[0]);
+        var first = equations.Children[0];
+        var second = equations.Children[1];
+        (first.X + first.Metrics.Width).Should().BeApproximately(second.X + second.Metrics.Width, 0.01);
+        (equations.X + equations.Metrics.Width).Should().BeApproximately(240, 0.01);
+    }
+
+    [Fact]
     public void OMathPara_CenterVersusCenterGroup_PositionsUnequalEquations()
     {
         double ShortX(string justification)
