@@ -2678,6 +2678,7 @@ public sealed partial class DocumentView : Control
             TryDeleteHfSelection();
             return;
         }
+        if (TryDeleteHfTextElement(hc, backward: true)) return;
         var target = hc.Target;
         var offset = hc.Offset;
         if (offset <= 0)
@@ -2718,6 +2719,23 @@ public sealed partial class DocumentView : Control
         }, offset - removedModelLen);
     }
 
+    private bool TryDeleteHfTextElement((HfTarget Target, int Offset) caret, bool backward)
+    {
+        if (GetHfParagraph(caret.Target) is not { } paragraph) return false;
+        var text = paragraph.PlainText;
+        var start = backward ? DocumentTextElements.Previous(text, caret.Offset) : caret.Offset;
+        var end = backward ? caret.Offset : DocumentTextElements.Next(text, caret.Offset);
+        if (end - start <= 1) return false;
+        var atoms = HfAtoms(paragraph);
+        var (first, insideFirst) = HfAtomIndexForOffset(atoms, start);
+        var (last, insideLast) = HfAtomIndexForOffset(atoms, end);
+        if (insideFirst || insideLast || last > atoms.Count || atoms.Skip(first).Take(last - first).Any(a => a.IsAtomic))
+            return false;
+        if (HfEditIsAllowed(caret.Target, start, end))
+            HfEditParagraph(caret.Target, live => live.RemoveRange(first, last - first), start);
+        return true;
+    }
+
     /// <summary>Forward-delete at the H/F caret: delete the atom at the caret (a whole field atom when on one).</summary>
     private void HfDeleteForward()
     {
@@ -2728,6 +2746,7 @@ public sealed partial class DocumentView : Control
             TryDeleteHfSelection();
             return;
         }
+        if (TryDeleteHfTextElement(hc, backward: false)) return;
         var target = hc.Target;
         var offset = hc.Offset;
         var atoms0 = GetHfParagraph(target) is { } p0 ? HfAtoms(p0) : new List<HfAtom>();
