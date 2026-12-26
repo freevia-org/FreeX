@@ -361,12 +361,24 @@ public sealed class PrintPreviewPictureInstructionTests
             var directions = wordArtFrame.Child.GetType().GetProperty("ParagraphDirections",
                 BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(wordArtFrame.Child);
             ((IReadOnlyList<bool>)directions!).Should().Equal(true, false);
+            var gradientOnly = wordArtLayout with
+            {
+                Shapes = [wordArtLayout.Shapes.Single() with
+                {
+                    WordArt = wordArtLayout.Shapes.Single().WordArt! with { OutlineColor = null }
+                }]
+            };
+            var gradientCanvas = (Canvas)Activator.CreateInstance(canvasType)!;
+            mainWindowType.GetMethod("RenderPreviewInstructions", BindingFlags.NonPublic | BindingFlags.Static)!
+                .Invoke(null, [gradientCanvas, PrintPreviewInstructionBuilder.Build(gradientOnly).Instructions, null]);
+            gradientCanvas.Children.OfType<Canvas>().Single(c => c.Children.OfType<Border>().Any())
+                .Children.OfType<Border>().Single().Child!.GetType().Name.Should().Be("WordArtOutlineControl");
             var unoutlined = wordArtLayout with
             {
                 Shapes = [wordArtLayout.Shapes.Single() with
                 {
                     Text = "שלום\nHello",
-                    WordArt = wordArtLayout.Shapes.Single().WordArt! with { OutlineColor = null }
+                    WordArt = wordArtLayout.Shapes.Single().WordArt! with { OutlineColor = null, GradientEndColor = null }
                 }]
             };
             var plainCanvas = (Canvas)Activator.CreateInstance(canvasType)!;

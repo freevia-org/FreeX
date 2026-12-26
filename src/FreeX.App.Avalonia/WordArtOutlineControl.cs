@@ -7,7 +7,7 @@ using Avalonia.Media.TextFormatting;
 
 namespace FreeX.App.Avalonia;
 
-/// <summary>Draws the shaped text once, with a stroke around each glyph.</summary>
+/// <summary>Draws shaped WordArt text with an optional glyph outline.</summary>
 internal sealed class WordArtOutlineControl(
     string text,
     double fontSize,
@@ -19,7 +19,7 @@ internal sealed class WordArtOutlineControl(
     bool wrap,
     bool underline,
     IBrush? fill,
-    IPen outline) : Control
+    IPen? outline) : Control
 {
     internal IReadOnlyList<bool> ParagraphDirections { get; init; } = [];
 
@@ -63,7 +63,19 @@ internal sealed class WordArtOutlineControl(
             foreach (var formatted in formattedLines)
             {
                 if (formatted.BuildGeometry(new Point(0, top)) is { } geometry)
-                    context.DrawGeometry(fill, outline, geometry);
+                {
+                    if (fill is ILinearGradientBrush)
+                    {
+                        // Keep the gradient in the text box's coordinate space across
+                        // paragraphs, including paragraphs with different directions.
+                        using (context.PushGeometryClip(geometry))
+                            context.DrawRectangle(fill, null, new Rect(Bounds.Size));
+                        if (outline is not null)
+                            context.DrawGeometry(null, outline, geometry);
+                    }
+                    else
+                        context.DrawGeometry(fill, outline, geometry);
+                }
                 top += formatted.Height;
             }
         }

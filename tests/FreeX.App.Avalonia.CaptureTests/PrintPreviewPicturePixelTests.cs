@@ -501,6 +501,48 @@ public sealed class PrintPreviewPicturePixelTests
     }, CancellationToken.None);
 
     [Fact]
+    public Task WordArtGradientSpansAllTextParagraphs() => Session.Dispatch(() =>
+    {
+        var workbook = new Workbook("WordArt");
+        var model = new DrawingShapeModel { Kind = DrawingShapeKind.Rectangle, HasFill = false };
+        var bounds = new LayoutRect(0, 0, 240, 150);
+        var shape = new PageShapeBlock(model.Id, bounds, ShapeGeometryBuilder.Build(model.Kind, bounds),
+            DrawingObjectRenderMetadataPlanner.ResolveDrawingShapeRenderMetadata(model, workbook.Theme),
+            "MMMM\nMMMM", new PageTextFont("Arial", 36, true, false, new PresentationRgb(230, 0, 0)),
+            DrawingShapeTextHAlign.Center, DrawingShapeTextVAnchor.Middle, false)
+        {
+            BodyClip = bounds,
+            WordArt = new PageWordArtTextStyle(new CellColor(230, 0, 0), new CellColor(0, 0, 230), null, 0, false)
+        };
+        var layout = new PageContentLayout(1, bounds, bounds, new LayoutRect(0, 0, 0, 0),
+            Cells: [], GridLines: [], ColumnHeadings: [], RowHeadings: [], Charts: [], TextBoxes: [],
+            HeaderRuns: [], FooterRuns: [], Pictures: [], Comments: []) { Shapes = [shape] };
+        var canvas = new PrintPreviewTextCanvas { Width = 240, Height = 150, Background = Brushes.White };
+        typeof(MainWindow).GetMethod("RenderPreviewInstructions",
+            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!
+            .Invoke(null, [canvas, PrintPreviewInstructionBuilder.Build(layout).Instructions, workbook]);
+        canvas.Measure(new Size(240, 150));
+        canvas.Arrange(new Rect(0, 0, 240, 150));
+        using var rendered = new RenderTargetBitmap(new PixelSize(240, 150), new Vector(96, 96));
+        rendered.Render(canvas);
+        using var png = new MemoryStream();
+        rendered.Save(png);
+        using var bitmap = SKBitmap.Decode(png.ToArray())!;
+        var upperRed = 0;
+        var lowerBlue = 0;
+        for (var y = 0; y < 150; y++)
+        for (var x = 0; x < 240; x++)
+        {
+            var pixel = bitmap.GetPixel(x, y);
+            if (y < 75 && pixel.Red > pixel.Blue + 60 && pixel.Red > pixel.Green + 60) upperRed++;
+            if (y >= 75 && pixel.Blue > pixel.Red + 60 && pixel.Blue > pixel.Green + 60) lowerBlue++;
+        }
+        upperRed.Should().BeGreaterThan(100);
+        lowerBlue.Should().BeGreaterThan(100);
+        return true;
+    }, CancellationToken.None);
+
+    [Fact]
     public Task WordArtPreviewPaintsGlyphStrokeAndRespectsNoFill() => Session.Dispatch(() =>
     {
         var workbook = new Workbook("WordArt");

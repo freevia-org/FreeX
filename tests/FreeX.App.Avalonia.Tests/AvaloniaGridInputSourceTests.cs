@@ -466,12 +466,13 @@ public sealed class AvaloniaGridInputSourceTests
         var source = File.ReadAllText(RepoFile("src", "FreeX.App.Avalonia", "MainWindow.cs"));
         var overlay = source[source.IndexOf("private static Control CreateShapeTextOverlay", StringComparison.Ordinal)..
             source.IndexOf("private static double[]? GetShapeOutlineDashArray", StringComparison.Ordinal)];
-        overlay.Should().Contain("d.IsWordArt && d.ShapeTextOutlineColor is { } outlineColor");
+        overlay.Should().Contain("d.ShapeTextOutlineColor is { } outlineColor");
         overlay.Should().Contain("return new WordArtOutlineControl(");
         overlay.Should().Contain("d.IsWordArt && d.ShapeTextGradientEndColor is { } gradEnd");
         var renderer = File.ReadAllText(RepoFile("src", "FreeX.App.Avalonia", "WordArtOutlineControl.cs"));
         renderer.Should().Contain("formatted.BuildGeometry(");
         renderer.Should().Contain("context.DrawGeometry(fill, outline, geometry)");
+        renderer.Should().Contain("context.PushGeometryClip(geometry)");
     }
 
     [Fact]
