@@ -119,6 +119,9 @@ public static class OmmlParser
         // payloads place them beside jc in oMathParaPr, so accept both forms.
         var mathProperties = paragraph.Element(M + "mathPr");
         var resolvedProperties = inheritedProperties.Overlay(ParseMathProperties(mathProperties));
+        var justification = ParseMathParagraphJustification(
+            paragraphProperties,
+            resolvedProperties.DisplayDefaults == true ? resolvedProperties.DefaultJustification : null);
         var oMathNodes = paragraph.Elements(M + "oMath")
             .Select(oMath => ParseRow(
                 oMath,
@@ -135,16 +138,12 @@ public static class OmmlParser
             _ => new MathNode.EqArray(
                 oMathNodes,
                 alignmentPointIndices,
-                alignRowsLeft: true)
+                alignRowsLeft: justification != MathNode.MathParagraphJustification.Center)
         };
 
         return new MathNode.MathParagraph(
             content,
-            ParseMathParagraphJustification(
-                paragraphProperties,
-                resolvedProperties.DisplayDefaults == true
-                    ? resolvedProperties.DefaultJustification
-                    : null),
+            justification,
             ParseMathParagraphBinaryBreak(paragraphProperties, resolvedProperties),
             ParseMathParagraphBinarySubtraction(paragraphProperties, resolvedProperties),
             resolvedProperties.MathFontFamily,
