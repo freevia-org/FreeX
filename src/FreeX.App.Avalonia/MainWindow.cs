@@ -16262,8 +16262,17 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         var updatingFindResults = false;
         resultsList.SelectionChanged += (_, _) =>
         {
-            if (!updatingFindResults && resultsList.SelectedItem is WorkbookFindAllMatch match)
-                NavigateToFindAllMatch(match);
+            if (updatingFindResults || resultsList.SelectedItem is not WorkbookFindAllMatch match)
+                return;
+
+            // Worksheet navigation can activate the owner. Restore the dialog's focused
+            // control so arrow keys continue to traverse the results.
+            var focused = dialog.FocusManager?.GetFocusedElement() as Control;
+            NavigateToFindAllMatch(match);
+            if (dialog.IsVisible && !dialog.IsActive)
+                dialog.Activate();
+            if (focused is not null && !ReferenceEquals(dialog.FocusManager?.GetFocusedElement(), focused))
+                focused.Focus();
         };
         resultsList.ItemTemplate = new FuncDataTemplate<WorkbookFindAllMatch>(
             (match, _) =>

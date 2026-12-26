@@ -4,7 +4,9 @@ using System.Threading.Tasks;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless;
+using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using FluentAssertions;
 using FreeX.Core.Model;
@@ -71,6 +73,61 @@ public sealed class AvaloniaFindReplaceResultsRefreshTests
     private static T Find<T>(Window dialog, string id) where T : Control =>
         dialog.GetVisualDescendants().OfType<T>()
             .Single(control => AutomationProperties.GetAutomationId(control) == id);
+
+    [Fact]
+    public async Task FindAll_KeyboardNavigationKeepsFocusInResults()
+    {
+        await Session.Dispatch(async () =>
+        {
+            var window = new MainWindow([]);
+            try
+            {
+                window.Show();
+                var sheet = window.Session.ActiveSheet;
+                var addresses = new[] { 2u, 3u, 4u }
+                    .Select(row => new CellAddress(sheet.Id, row, 2)).ToArray();
+                foreach (var address in addresses)
+                    sheet.SetCell(address, new TextValue("alpha"));
+
+                await window.ShowFindReplaceTabbedDialogForTestAsync();
+                var dialog = window.OwnedWindows.Single(w =>
+                    AutomationProperties.GetAutomationId(w) == "FindReplaceDialog");
+                Find<TextBox>(dialog, "FindReplaceFindBox").Text = "alpha";
+                Click(dialog, "FindReplaceFindAllButton");
+                var results = Find<ListBox>(dialog, "FindReplaceResultsList");
+                results.SelectedIndex = 0;
+                await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+                var first = results.GetVisualDescendants().OfType<ListBoxItem>()
+                    .Single(item => item.IsSelected);
+                first.Focus().Should().BeTrue();
+
+                dialog.KeyPress(Key.Down, RawInputModifiers.None, PhysicalKey.ArrowDown, null);
+                dialog.KeyRelease(Key.Down, RawInputModifiers.None, PhysicalKey.ArrowDown, null);
+                results.SelectedIndex.Should().Be(1);
+                window.Session.ActiveCell.Should().Be(addresses[1]);
+                (dialog.FocusManager?.GetFocusedElement() as Control)
+                    .Should().NotBeNull().And.Match<Control>(control =>
+                        control == results || results.GetVisualDescendants().Contains(control));
+
+                dialog.KeyPress(Key.Down, RawInputModifiers.None, PhysicalKey.ArrowDown, null);
+                dialog.KeyRelease(Key.Down, RawInputModifiers.None, PhysicalKey.ArrowDown, null);
+                results.SelectedIndex.Should().Be(2);
+                window.Session.ActiveCell.Should().Be(addresses[2]);
+                dialog.Close();
+            }
+            finally
+            {
+                foreach (var owned in window.OwnedWindows.ToArray())
+                    if (owned.IsVisible)
+                        owned.Close();
+                window.AllowCloseWithoutDirtyPromptForParityCapture();
+                if (window.IsVisible)
+                    window.Close();
+            }
+
+            return true;
+        }, CancellationToken.None);
+    }
 
     private static void Click(Window dialog, string id)
     {
