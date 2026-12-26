@@ -524,7 +524,19 @@ public sealed partial class MainWindow
         {
             if (e.KeyModifiers is KeyModifiers.Control or KeyModifiers.Meta)
             {
-                if (e.Key == Key.F && findBox.IsEnabled)
+                if (e.Key == Key.P)
+                {
+                    if (printIcon.IsEnabled)
+                        printIcon.RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                    e.Handled = true;
+                }
+                else if (e.Key is Key.Home or Key.End && e.Source is not TextBox)
+                {
+                    navigator = navigator.JumpTo(e.Key == Key.Home ? 0 : pageCount - 1);
+                    Render();
+                    e.Handled = true;
+                }
+                else if (e.Key == Key.F && findBox.IsEnabled)
                 {
                     findBox.Focus();
                     findBox.SelectAll();
