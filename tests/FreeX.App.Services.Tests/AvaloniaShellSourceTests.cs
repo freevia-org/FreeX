@@ -2092,7 +2092,7 @@ public sealed class AvaloniaShellSourceTests
         source.Should().Contain("AutomationProperties.SetAutomationId(_formatPainterButton, \"HomeFormatPainterButton\");");
         source.Should().Contain("UiText.Get(\"MainWindow_TooltipDescription_CopyFormattingFromOnePlaceAndApplyItToAnother\")");
         catalogSource.Should().Contain("new(NativeMenuItemId.FormatPainter, \"Format Painter\", RequiresGestureInSmoke: false)");
-        source.Should().Contain("_formatPainterMenuItem.Click += (_, _) => CaptureFormatPainterSource(persistent: false);");
+        source.Should().Contain("_formatPainterMenuItem.Click += (_, _) => ToggleFormatPainter();");
         source.Should().Contain("NativeMenuItemId.FormatPainter => _formatPainterMenuItem,");
         source.Should().Contain("var homeMenu = CreateNativeMenu(NativeMenuTopLevelId.Home);");
         catalogSource.Should().Contain("Item(NativeMenuItemId.FormatPainter)");

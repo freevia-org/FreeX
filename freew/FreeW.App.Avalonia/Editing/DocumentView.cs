@@ -28934,6 +28934,22 @@ public sealed partial class DocumentView : Control
         if (string.IsNullOrWhiteSpace(name))
             return BookmarkInsertOutcome.Invalid;
 
+        if (_nestedCaret is { } nested)
+        {
+            var nestedOutcome = ReferenceEdits.TrySetBookmark(nested.Paragraph, name);
+            Focus();
+            return nestedOutcome;
+        }
+
+        if (_cellCaret is { } cell)
+        {
+            if (GetCellParagraph(cell.TableBlock, cell.Row, cell.Col, cell.ParaIdx) is not { } target)
+                return BookmarkInsertOutcome.Invalid;
+            var cellOutcome = ReferenceEdits.TrySetBookmark(target, name);
+            Focus();
+            return cellOutcome;
+        }
+
         var block = NormalizedSelection() is { } sel ? sel.Start.Block : _caret.Block;
         if (block < 0 || block >= _doc.Blocks.Count || _doc.Blocks[block] is not Paragraph)
             return BookmarkInsertOutcome.Invalid;

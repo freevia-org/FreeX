@@ -2601,7 +2601,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
 
         _pasteSpecialMenuItem.Menu = CreateNativePasteSpecialMenu();
 
-        _formatPainterMenuItem.Click += (_, _) => CaptureFormatPainterSource(persistent: false);
+        _formatPainterMenuItem.Click += (_, _) => ToggleFormatPainter();
 
         _selectAllMenuItem.Click += (_, _) => RunGuarded(() => ExecuteNativeEditMenuCommandAsync(NativeMenuItemId.SelectAll));
 
@@ -22977,6 +22977,11 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             return;
         }
 
+        ToggleFormatPainter();
+    }
+
+    private void ToggleFormatPainter()
+    {
         // Matches Excel/WPF's FormatPainterBtn_Click: clicking the already-armed Format Painter
         // button (single-shot or double-clicked/locked) CANCELS it instead of re-capturing a new
         // source from the current selection (R68-commands-format-painter-6-2).
