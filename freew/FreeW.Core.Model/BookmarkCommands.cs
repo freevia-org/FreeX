@@ -41,8 +41,8 @@ public sealed class RemoveBookmarkCommand(string name) : IDocumentCommand
 
     public void Apply(IDocumentCommandContext context)
     {
-        _previous = context.Document.Blocks
-            .OfType<Paragraph>()
+        _previous = DocumentBodyParagraphs.Enumerate(context.Document)
+            .Select(location => location.Paragraph)
             .Where(paragraph => paragraph.BookmarkNames.Contains(name, StringComparer.Ordinal))
             .Select(paragraph => (paragraph, paragraph.BookmarkNames.ToArray()))
             .ToList();
