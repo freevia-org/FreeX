@@ -149,6 +149,36 @@ public sealed class AvaloniaChartAxisLabelPlacementTests
         """;
 
     [Fact]
+    public async Task DataTableReplacesLeavesButKeepsCategoryGroups()
+    {
+        await Session.Dispatch(() =>
+        {
+            var chart = new ChartModel
+            {
+                Type = ChartType.Column, ShowLegend = false, DataTable = new ChartDataTableModel(),
+                MultiLevelCategoryXml = [new ChartSeriesRawXmlEntry(0, HierarchicalCategories)]
+            };
+            var request = new ChartLayoutRequest
+            {
+                Chart = chart, Categories = ["fallback", "fallback", "fallback", "fallback"],
+                Series = [new ChartSeriesData { SeriesIndex = 0, Name = "Sales", Values = [1, 2, 3, 4] }],
+                PlotArea = new PlotRect(40, 35, 600, 300), TextMeasurer = new AvaloniaTextMeasurer()
+            };
+            var prepared = ChartDataTableLayoutPlanner.PrepareCategoryLabels(request);
+            var layout = ChartLayoutEngine.Layout(prepared);
+            layout.CategoryAxis!.Ticks.Should().OnlyContain(tick => tick.Label == "");
+            layout.CategoryAxis.GroupLabels.Select(group => group.Text).Should().Equal("First", "Second");
+            prepared.DataTableRows![0].Should().Equal("", "Jan", "Feb", "Mar", "Apr");
+
+            var visual = AvaloniaChartVisualFactory.Render(chart, request, WorkbookTheme.Office, 680, 380);
+            var labels = visual.Canvas.Children.OfType<TextBlock>().Select(label => label.Text).ToArray();
+            labels.Should().Contain(["First", "Second"]);
+            foreach (var leaf in new[] { "Jan", "Feb", "Mar", "Apr" })
+                labels.Count(label => label == leaf).Should().Be(1);
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task ImportedCategoryHierarchyRendersGroupLabelsAndCanBeHidden()
     {
         await Session.Dispatch(() =>

@@ -78,8 +78,10 @@ public sealed class AvaloniaPdfChartAxisGeometryTests
         LabelX().Should().BeGreaterThan(left);
     }
 
-    [Fact]
-    public void PdfChart_ImportedCategoryGroupsArePrinted()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void PdfChart_ImportedCategoryGroupsArePrinted(bool showDataTable)
     {
         var workbook = new Workbook("Category hierarchy");
         var sheet = workbook.AddSheet("Data");
@@ -92,6 +94,7 @@ public sealed class AvaloniaPdfChartAxisGeometryTests
         {
             Type = ChartType.Column, DataRange = GridRange.Parse("A1:B2", sheet.Id),
             FirstRowIsHeader = true, FirstColIsCategories = true, Width = 300, Height = 150,
+            DataTable = showDataTable ? new ChartDataTableModel() : null,
             MultiLevelCategoryXml = [new ChartSeriesRawXmlEntry(0, """
                 <c:cat xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart">
                   <c:multiLvlStrRef><c:multiLvlStrCache>
