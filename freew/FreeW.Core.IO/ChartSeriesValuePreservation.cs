@@ -28,6 +28,15 @@ internal static class ChartSeriesValuePreservation
                 continue;
             var chart = group.Single();
             var chartPart = parts.FirstOrDefault(part => part.PartName == group.Key);
+            if (chartPart is not null && chart.Source!.DataIndependentFingerprint != ChartSourceFingerprint.ComputeWithoutData(chart)
+                && chart.Source.DataAndTitleIndependentFingerprint == ChartSourceFingerprint.ComputeWithoutDataAndTitle(chart)
+                && chart.Kind is not (ChartKind.Scatter or ChartKind.Bubble)
+                && TryUpdateTitle(chart, chartPart, out var titledLiteral)
+                && TryUpdateLiteralValues(chart, titledLiteral, out var titledLiteralData, updateLabels: true))
+            {
+                replacements[chartPart.PartName] = titledLiteralData;
+                continue;
+            }
             if (chartPart is not null && chart.Source!.Fingerprint != ChartSourceFingerprint.Compute(chart)
                 && chart.Source.DataIndependentFingerprint == ChartSourceFingerprint.ComputeWithoutData(chart)
                 && chart.Kind is not (ChartKind.Scatter or ChartKind.Bubble)
