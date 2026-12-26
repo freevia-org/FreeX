@@ -22,6 +22,7 @@ public sealed record DocumentNoteRegionRow(
     /// carries its own; a zero/NaN value means "the region's".
     /// </summary>
     public NoteRowLayout Layout { get; init; } = NoteRowLayout.Unspecified;
+    public IReadOnlyList<(int Start, int End)> AtomicRubyRanges { get; init; } = [];
 }
 
 /// <summary>One note paragraph's resolved text layout (sizes in points, distances in device-independent pixels).</summary>
@@ -1013,10 +1014,34 @@ public static class DocumentNoteRegionPlanner
                 EstimateRowHeight(text, contentWidthDip, rowMetrics, measureText))
             {
                 Layout = perNote ? LayoutOf(rowMetrics) : NoteRowLayout.Unspecified,
+                AtomicRubyRanges = atomicEquations && isFootnote && document.Footnotes.TryGetValue(id, out var rubyNote)
+                    ? RubyRanges(document, rubyNote.Content, includeRun, displayText) : [],
             });
         }
 
         return rows;
+    }
+
+    private static IReadOnlyList<(int Start, int End)> RubyRanges(TextDocument document,
+        IReadOnlyList<Paragraph> paragraphs, Func<Run, bool>? includeRun, Func<Run, string>? displayText)
+    {
+        var ranges = new List<(int, int)>();
+        var offset = 0;
+        for (var index = 0; index < paragraphs.Count; index++)
+        {
+            if (index > 0) offset++;
+            var paragraph = paragraphs[index];
+            foreach (var run in paragraph.Runs)
+            {
+                if (IsRunHidden(document, paragraph, run) || !(includeRun?.Invoke(run) ?? true)) continue;
+                var text = (run.Equation is not null ? "\uFFFC" : (displayText ?? ResolveRunDisplayText)(run))
+                    .ReplaceLineEndings("\n");
+                if (run.Ruby is not null && text.Length > 0)
+                    ranges.Add((offset, offset + text.Length));
+                offset += text.Length;
+            }
+        }
+        return ranges;
     }
 
     private static bool HasAutomaticReferenceMark(TextDocument document, int id, bool isFootnote) =>
@@ -1164,7 +1189,14 @@ public static class DocumentNoteRegionPlanner
 
             while (next < _text.Length && lines < maxLines)
             {
+                var lineStart = next;
                 (end, next) = FindLineEnd(next, available, Measure);
+                foreach (var range in Row.AtomicRubyRanges)
+                {
+                    if (next <= range.Start || next >= range.End) continue;
+                    end = next = range.Start > lineStart ? range.Start : range.End;
+                    break;
+                }
                 lines++;
             }
 
