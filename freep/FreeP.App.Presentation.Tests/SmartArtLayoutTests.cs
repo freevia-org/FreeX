@@ -1158,6 +1158,29 @@ public sealed class SmartArtLayoutTests
     }
 
     [Theory]
+    [InlineData(2)]
+    [InlineData(4)]
+    [InlineData(5)]
+    public void NestedTarget_UsesConcentricDiscsAndVisibleLabelsOrFallback(int count)
+    {
+        var data = MakeData(SmartArtFamily.Relationship, Enumerable.Range(0, count).Select(i => $"Level {i}").ToArray());
+        data.LayoutUniqueId = "urn:microsoft.com/office/officeart/2005/8/layout/nestedTarget";
+        var shapes = SmartArtLayoutEngine.Layout(data, FrameX, FrameY, FrameCx, FrameCy, DefaultTheme());
+        if (count > 4)
+        {
+            shapes.Should().BeNull();
+            return;
+        }
+        shapes.Should().NotBeNull();
+        shapes!.Should().HaveCount(count * 2);
+        var discs = shapes.Take(count).ToList();
+        discs.Should().OnlyContain(s => s.AutoShapeKind == DrawingShapeKind.Ellipse);
+        discs.Select(s => s.ExtentCxEmu).Should().BeInDescendingOrder();
+        shapes.Skip(count).Select(s => s.PlainText).Should().Equal(Enumerable.Range(0, count).Select(i => $"Level {i}"));
+        shapes[count].OffsetYEmu.Should().BeLessThan(discs[1].OffsetYEmu);
+    }
+
+    [Theory]
     [InlineData(1)]
     [InlineData(5)]
     public void GearCycle_UnsupportedCountReturnsFallback(int count)

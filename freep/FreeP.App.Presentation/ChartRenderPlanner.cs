@@ -7310,9 +7310,10 @@ public static partial class ChartRenderPlanner
             return Array.Empty<ChartAreaSeriesPrimitive>();
 
         double stepX = plot.Width / Math.Max(1, categoryCount - 1);
+        var dateAxis = ChartDateAxisPlanner.TryPlan(chart);
         var depth = BuildClassicThreeDDepthPlan(chart, plot);
         if (chart.ChartType == ChartType.AreaStacked)
-            return BuildStackedAreaSeriesPrimitives(chart, plot, categoryCount, minValue, range, stepX, depth, seriesColors, fillPlans);
+            return BuildStackedAreaSeriesPrimitives(chart, plot, categoryCount, minValue, range, stepX, depth, seriesColors, fillPlans, dateAxis);
 
         var primitives = new List<ChartAreaSeriesPrimitive>();
 
@@ -7336,6 +7337,13 @@ public static partial class ChartRenderPlanner
                 int renderCategoryIndex = ResolveCategoryRenderIndex(
                     chart.CategoryAxis, categoryIndex, categoryCount);
                 double x = plot.X + renderCategoryIndex * stepX;
+                if (dateAxis is not null)
+                {
+                    if (categoryIndex >= dateAxis.CategoryFractions.Count) continue;
+                    double fraction = dateAxis.CategoryFractions[categoryIndex];
+                    if (fraction < 0 || fraction > 1) continue;
+                    x = plot.X + fraction * plot.Width;
+                }
                 double y = MapCartesianValueToY(
                     value.Value,
                     minValue,
@@ -7369,7 +7377,8 @@ public static partial class ChartRenderPlanner
         double stepX,
         ChartClassicThreeDDepthPlan? depth,
         IReadOnlyList<SrgbColor>? seriesColors,
-        ChartFillPlanSet? fillPlans)
+        ChartFillPlanSet? fillPlans,
+        ChartDateAxisPlan? dateAxis)
     {
         var primitives = new List<ChartAreaSeriesPrimitive>();
         var positiveStack = new double[categoryCount];
@@ -7404,6 +7413,13 @@ public static partial class ChartRenderPlanner
                 int renderCategoryIndex = ResolveCategoryRenderIndex(
                     chart.CategoryAxis, categoryIndex, categoryCount);
                 double x = plot.X + renderCategoryIndex * stepX;
+                if (dateAxis is not null)
+                {
+                    if (categoryIndex >= dateAxis.CategoryFractions.Count) continue;
+                    double fraction = dateAxis.CategoryFractions[categoryIndex];
+                    if (fraction < 0 || fraction > 1) continue;
+                    x = plot.X + fraction * plot.Width;
+                }
                 double baselineY = MapCartesianValueToY(
                     baselineValue,
                     minValue,
