@@ -12501,7 +12501,7 @@
     <value>Scenario Manager</value>
   </data>
   <data name="ScenarioManager_Scenarios" xml:space="preserve">
-    <value>_Scenarios:</value>
+    <value>S_cenarios:</value>
   </data>
   <data name="ScenarioManager_AddEditScenario" xml:space="preserve">
     <value>Add/Edit Scenario</value>

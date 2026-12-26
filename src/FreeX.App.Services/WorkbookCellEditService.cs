@@ -473,8 +473,11 @@ public sealed class WorkbookCellEditService
             // Excel sizes the column in digit widths, one 7px digit per character plus a pixel:
             // 11 characters make it 11.14 wide.
             var generalWidth = Math.Round(generalText.Length + 1.0 / 7.0, 2);
+            // A column an earlier entry already widened grows again to the digit-width size even
+            // when the glyphs would just fit (Excel: 10.71 -> 11.14 for 1.23457E+11).
             return generalWidth > currentWidth &&
-                AutoFitSizingService.EstimateEntryColumnWidth(generalText, "General", style.FontSize, currentWidth) is not null
+                (sheet.EntryWidenedColumns.Contains(address.Col) ||
+                 AutoFitSizingService.EstimateEntryColumnWidth(generalText, "General", style.FontSize, currentWidth) is not null)
                 ? new SetColumnWidthCommand(sheet.Id, address.Col, address.Col, generalWidth, entryWidening: true)
                 : null;
         }

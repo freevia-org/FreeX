@@ -14608,7 +14608,7 @@ A new blank workbook was opened instead.</value>
     <value>Tile this window and another side by side to compare them.</value>
   </data>
   <data name="ScenarioManager_Scenarios" xml:space="preserve">
-    <value>_Scenarios:</value>
+    <value>S_cenarios:</value>
   </data>
   <data name="Consolidate_Consolidate" xml:space="preserve">
     <value>Consolidate</value>
