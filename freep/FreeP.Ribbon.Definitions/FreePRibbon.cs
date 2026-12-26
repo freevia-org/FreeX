@@ -1334,6 +1334,9 @@ public static class FreePRibbon
             group.Medium(SmartArtAuthoringPlanner.PictureGridLayoutCommandId,
                 FreePRibbonText.SmartArtPictureGridCommand.Label, RibbonCommandIconKind.Picture,
                 FreePRibbonText.SmartArtPictureGridCommand.KeyTip);
+            group.Medium(SmartArtAuthoringPlanner.ThemePictureGridLayoutCommandId,
+                FreePRibbonText.SmartArtThemePictureGridCommand.Label, RibbonCommandIconKind.Picture,
+                FreePRibbonText.SmartArtThemePictureGridCommand.KeyTip);
             group.Medium(SmartArtAuthoringPlanner.PictureAccentProcessLayoutCommandId,
                 FreePRibbonText.SmartArtPictureAccentProcessCommand.Label, RibbonCommandIconKind.Picture,
                 FreePRibbonText.SmartArtPictureAccentProcessCommand.KeyTip);
