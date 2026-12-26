@@ -9,6 +9,34 @@ namespace FreeW.App.Avalonia.Tests;
 public sealed class NestedTableBidiTests
 {
     [Fact]
+    public async Task Arrow_keys_follow_visual_order_in_nested_rtl_text()
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            const string text = "\u05d0\u05d1\u05d2";
+            var inner = Table.Create(1, 1);
+            inner.Rows[0].Cells[0] = new TableCell(text);
+            inner.Rows[0].Cells[0].Paragraphs[0].Formatting = ParagraphFormatting.Default with { Rtl = true };
+            var outer = Table.Create(1, 1);
+            outer.Rows[0].Cells[0].NestedTables.Add(inner);
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            document.Blocks.Add(outer);
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.Measure(new Size(816, 2000));
+            var start = view.NestedCaretStopsForTest.Single(stop => stop.Text == text && stop.Offset == 1);
+            Assert.True(view.PlaceNestedCaretForTest(start.Point));
+            view.SimulateKeyForTest(global::Avalonia.Input.Key.Right, shift: true);
+            Assert.Equal(0, view.NestedCaretOffsetForTest);
+            Assert.Equal("\u05d0", view.SelectedText);
+            view.SimulateKeyForTest(global::Avalonia.Input.Key.Left, shift: true);
+            Assert.Equal(1, view.NestedCaretOffsetForTest);
+        });
+        Assert.True(ran);
+    }
+
+    [Fact]
     public async Task Nested_bidi_links_and_revisions_keep_shaping_and_export_visibility()
     {
         var ran = await HeadlessUiThread.Run(() =>
