@@ -4,6 +4,7 @@ using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.LogicalTree;
+using Avalonia.Threading;
 using Free.Shared.Ribbon;
 using Free.Shared.Ribbon.Avalonia;
 
@@ -32,15 +33,18 @@ public sealed class AvaloniaEditableRibbonComboParityTests
                         })))
                 .Build();
             var content = AvaloniaRibbonRenderer.BuildTabContent(definition.FindTab("pageLayout")!, registry);
-            var window = new Window { Width = 420, Height = 160, Content = content };
+            var other = new Button { Content = "Other" };
+            var window = new Window { Width = 420, Height = 160, Content = new StackPanel { Children = { content, other } } };
             window.Show();
             window.Measure(new Size(420, 160));
             window.Arrange(new Rect(0, 0, 420, 160));
             try
             {
                 var combo = content.GetLogicalDescendants().OfType<ComboBox>().Single();
+                combo.Focus();
                 combo.Text = "175%";
-                combo.RaiseEvent(new FocusChangedEventArgs(InputElement.LostFocusEvent));
+                other.Focus();
+                Dispatcher.UIThread.RunJobs();
 
                 Assert.Equal(new[] { "175%" }, executed);
             }
@@ -68,17 +72,57 @@ public sealed class AvaloniaEditableRibbonComboParityTests
                         })))
                 .Build();
             var content = AvaloniaRibbonRenderer.BuildTabContent(definition.FindTab("pageLayout")!, registry);
-            var window = new Window { Width = 420, Height = 160, Content = content };
+            var other = new Button { Content = "Other" };
+            var window = new Window { Width = 420, Height = 160, Content = new StackPanel { Children = { content, other } } };
             window.Show();
             window.Measure(new Size(420, 160));
             window.Arrange(new Rect(0, 0, 420, 160));
             try
             {
                 var combo = content.GetLogicalDescendants().OfType<ComboBox>().Single();
+                combo.Focus();
                 combo.SelectedIndex = 2;
-                combo.RaiseEvent(new FocusChangedEventArgs(InputElement.LostFocusEvent));
+                other.Focus();
+                Dispatcher.UIThread.RunJobs();
 
                 Assert.Equal(new[] { "200%" }, executed);
+            }
+            finally
+            {
+                window.Close();
+            }
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task EditableCombo_UnchangedFocusDoesNotCommitDisplayedValue()
+    {
+        await Session.Dispatch(() =>
+        {
+            var executed = new List<string?>();
+            var registry = new RibbonCommandRegistry();
+            registry.Register("font", new RecordingCommand(executed));
+            var definition = new RibbonDefinitionBuilder()
+                .Tab("home", "Home", "H", tab =>
+                    tab.Group("font", "Font", "F", 1, group =>
+                        group.ComboBox("font", "Font", combo => combo with { Items = new[] { "Arial", "Calibri" } })))
+                .Build();
+            var content = AvaloniaRibbonRenderer.BuildTabContent(definition.FindTab("home")!, registry);
+            var other = new Button { Content = "Other" };
+            var window = new Window { Width = 420, Height = 160, Content = new StackPanel { Children = { content, other } } };
+            window.Show();
+            try
+            {
+                var combo = content.GetLogicalDescendants().OfType<ComboBox>().Single();
+                combo.Focus();
+                other.Focus();
+                Dispatcher.UIThread.RunJobs();
+                Assert.Empty(executed);
+                combo.Focus();
+                combo.Text = "Custom Font";
+                other.Focus();
+                Dispatcher.UIThread.RunJobs();
+                Assert.Equal(new[] { "Custom Font" }, executed);
             }
             finally
             {
