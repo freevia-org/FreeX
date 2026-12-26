@@ -33706,6 +33706,12 @@ public sealed partial class DocumentView : Control
         || run.SmartArt is { IsFloating: true }
         || run.DrawingGroup is { IsFloating: true };
 
+    private static RunFormatting[]? RubyBaseFormats(Run run) => run.Ruby?.BaseFragments
+        .SelectMany(fragment => Enumerable.Repeat(
+            run.Formatting.Hidden && run.Ruby.BaseFragments.FirstOrDefault()?.Formatting.Hidden != true
+                ? fragment.Formatting with { Hidden = true } : fragment.Formatting,
+            fragment.Text.Length)).ToArray();
+
     private static List<Cell> ParaCells(Paragraph paragraph, bool includeFlowBreaks = false)
     {
         var cells = new List<Cell>();
@@ -33723,6 +33729,8 @@ public sealed partial class DocumentView : Control
             var link = run.HyperlinkUrl is { Length: > 0 } || run.HyperlinkAnchor is { Length: > 0 }
                 ? new LinkInfo(run.HyperlinkUrl, run.HyperlinkAnchor, run.HyperlinkTooltip)
                 : (LinkInfo?)null;
+            var rubyFormats = RubyBaseFormats(run);
+            var rubyIndex = 0;
             foreach (var ch in run.Text)
                 // AV-COMMENT: carry the run's CommentId so commented ranges survive the cell round-trip
                 // (layout + edit). Textless comment-reference runs contribute no cells, as before.
@@ -33731,7 +33739,7 @@ public sealed partial class DocumentView : Control
                 // AV-NOTE: carry the footnote/endnote reference id so note marks survive the round-trip.
                 cells.Add(new Cell(
                     ch,
-                    run.Formatting,
+                    rubyFormats is not null ? rubyFormats[rubyIndex++] : run.Formatting,
                     run.CommentId,
                     run.Revision,
                     run.RevisionAuthor,
@@ -33812,10 +33820,12 @@ public sealed partial class DocumentView : Control
             }
 
             var displayIndex = 0;
+            var rubyFormats = RubyBaseFormats(run);
+            var rubyIndex = 0;
             foreach (var ch in displayText)
                 // AV-CCEDIT: carry the control on the display path too, so a field keeps its chrome in a
                 // paragraph that layout routes here (one holding a note mark, field or equation).
-                cells.Add(new Cell(ch, displayFormatting, run.CommentId, run.Revision, run.RevisionAuthor,
+                cells.Add(new Cell(ch, rubyFormats is not null ? rubyFormats[rubyIndex++] : displayFormatting, run.CommentId, run.Revision, run.RevisionAuthor,
                     run.RevisionDateXml, link, run.FormatRevision, FootnoteId: run.FootnoteId, EndnoteId: run.EndnoteId, StyleId: run.StyleId, Control: run.Control,
                     IsLegacyFormField: run.ComplexField?.FormField is not null,
                     PageFieldRun: IsLivePageField(run) || IsLivePageReference(run) ? run : null,
@@ -34010,6 +34020,35 @@ public sealed partial class DocumentView : Control
             {
                 var cell = cells[i];
                 var rubyStart = i;
+                var rubyEnd = i + 1;
+                while (rubyEnd < cells.Count && ReferenceEquals(cells[rubyEnd].RubyRun, rubyRun))
+                    rubyEnd++;
+                var baseText = new string(cells.Skip(i).Take(rubyEnd - i).Select(c => c.Ch).ToArray());
+                if (baseText == rubyRun.Text && cells.Skip(i).Take(rubyEnd - i).All(c =>
+                    c.Revision == cell.Revision && c.RevisionAuthor == cell.RevisionAuthor
+                    && c.RevisionDateXml == cell.RevisionDateXml && c.CommentId == cell.CommentId
+                    && c.Link == cell.Link && c.FormatRevision == cell.FormatRevision))
+                {
+                    var rubyRebuilt = RevisionEditPlanner.CloneRunWithText(rubyRun, baseText);
+                    var ruby = rubyRun.Ruby!.Clone();
+                    ruby.BaseFragments.Clear();
+                    for (var fragmentStart = i; fragmentStart < rubyEnd;)
+                    {
+                        var end = fragmentStart + 1;
+                        while (end < rubyEnd && cells[end].Fmt == cells[fragmentStart].Fmt) end++;
+                        ruby.BaseFragments.Add(new RubyTextFragment(
+                            new string(cells.Skip(fragmentStart).Take(end - fragmentStart).Select(c => c.Ch).ToArray()), cells[fragmentStart].Fmt));
+                        fragmentStart = end;
+                    }
+                    rubyRebuilt.Ruby = ruby;
+                    rubyRebuilt.Formatting = cell.Fmt;
+                    rubyRebuilt.Revision = cell.Revision;
+                    rubyRebuilt.RevisionAuthor = cell.RevisionAuthor;
+                    rubyRebuilt.RevisionDateXml = cell.RevisionDateXml;
+                    paragraph.Runs.Add(rubyRebuilt);
+                    i = rubyEnd;
+                    continue;
+                }
                 do { i++; }
                 while (i < cells.Count && ReferenceEquals(cells[i].RubyRun, rubyRun)
                     && cells[i].Fmt.Equals(cell.Fmt) && cells[i].Revision == cell.Revision);
