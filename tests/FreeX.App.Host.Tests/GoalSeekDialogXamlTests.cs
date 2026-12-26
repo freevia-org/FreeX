@@ -171,6 +171,28 @@ public sealed class GoalSeekDialogXamlTests
     }
 
     [Fact]
+    public void ApplyRangeSelection_OtherWorksheetDoesNotReplaceExistingReference()
+    {
+        StaTestRunner.Run(() =>
+        {
+            var sheetId = SheetId.New();
+            var otherSheet = SheetId.New();
+            var dialog = new GoalSeekDialog(sheetId, new CellAddress(sheetId, 2, 2));
+            try
+            {
+                var otherCell = new CellAddress(otherSheet, 3, 4);
+                dialog.ApplyRangeSelection(GoalSeekRangeSelectionTarget.SetCell, new GridRange(otherCell, otherCell))
+                    .Should().BeFalse();
+                DialogSourceTestSupport.GetPrivateField<TextBox>(dialog, "SetCellBox").Text.Should().Be("B2");
+            }
+            finally
+            {
+                dialog.Close();
+            }
+        });
+    }
+
+    [Fact]
     public void ApplyRangeSelection_MultipleCellsPreservesRangeForValidation()
     {
         StaTestRunner.Run(() =>
@@ -247,7 +269,7 @@ public sealed class GoalSeekDialogXamlTests
         source.Should().Contain("GoalSeekRangeSelectionRequest request");
         source.Should().Contain("BeginDialogRangeSelection(");
         source.Should().Contain("request.CollapseDialog");
-        source.Should().Contain("selectedRange => dialog.ApplyRangeSelection(request.Target, selectedRange)");
+        source.Should().Contain("dialog.ApplyRangeSelection(request.Target, selectedRange)");
     }
 
     [Theory]
