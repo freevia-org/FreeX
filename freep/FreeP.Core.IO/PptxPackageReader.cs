@@ -3057,6 +3057,11 @@ public static class PptxPackageReader
             {
                 targetData.IsLiveLayoutSupported = true;
             }
+            else if (smart.Data is { } chevronData && IsChevronListLayout(chevronData.LayoutUniqueId)
+                     && HasChevronListTopology(chevronData) && CanUseSimpleNodeCache(smart, chevronData))
+            {
+                chevronData.IsLiveLayoutSupported = true;
+            }
             TryAttachPictureNodePictures(smart, archive);
             if (smart.Data is { } pictureHierarchy && IsCirclePictureHierarchyLayout(pictureHierarchy.LayoutUniqueId)
                 && !HasCirclePictureHierarchyTopology(pictureHierarchy))
@@ -3809,6 +3814,9 @@ public static class PptxPackageReader
             data.IsLiveLayoutSupported = true;
 
         if (IsNestedTargetLayout(layoutUniqueId) && smart.FallbackShapes.Count == 0 && CanUseNestedTarget(data))
+            data.IsLiveLayoutSupported = true;
+
+        if (IsChevronListLayout(layoutUniqueId) && smart.FallbackShapes.Count == 0 && HasChevronListTopology(data))
             data.IsLiveLayoutSupported = true;
 
         if (IsSubStepsLayout(layoutUniqueId) && data.Nodes.Count is >= 2 and <= 5 &&
@@ -4844,6 +4852,7 @@ public static class PptxPackageReader
         var uid = uniqueId.Replace('\\', '/').Trim().ToLowerInvariant();
         var layoutId = uid.Split('/').Last();
         if (layoutId == "substeps") return SmartArtFamily.Process;
+        if (layoutId == "chevronlist") return SmartArtFamily.List;
         if (layoutId is "balance" or "funnel" or "circlerelationship") return SmartArtFamily.Relationship;
 
         // Office's generic default definition is list-like, but it is only
@@ -4890,6 +4899,14 @@ public static class PptxPackageReader
 
     private static bool IsNestedTargetLayout(string uniqueId) =>
         uniqueId.Replace('\\', '/').Trim().Split('/').Last().Equals("nestedTarget", StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsChevronListLayout(string uniqueId) =>
+        uniqueId.Replace('\\', '/').Trim().Split('/').Last().Equals("chevronList", StringComparison.OrdinalIgnoreCase);
+
+    private static bool HasChevronListTopology(SmartArtData data) =>
+        data.Nodes.Count is >= 1 and <= 4 && data.Nodes.All(r => !string.IsNullOrWhiteSpace(r.Text) &&
+            r.Children.Count is >= 1 and <= 4 && r.Children.All(c => !string.IsNullOrWhiteSpace(c.Text) && c.Children.Count == 0)) &&
+        data.Nodes.Sum(r => r.Children.Count) <= 12;
 
     private static bool CanUseNestedTarget(SmartArtData data)
     {
