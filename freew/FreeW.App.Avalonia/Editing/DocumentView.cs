@@ -24106,6 +24106,13 @@ public sealed partial class DocumentView : Control
         { BeginEditEquation(); e.Handled = true; return; }
         var shift = (e.KeyModifiers & KeyModifiers.Shift) != 0;
         var ctrl = (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta)) != 0;
+        if (e.Key is Key.PageUp or Key.PageDown && !ctrl
+            && (e.KeyModifiers & KeyModifiers.Alt) == 0 && _hfCaret is null && _shapeCaret is null
+            && MoveCaretByPage(e.Key == Key.PageDown, shift))
+        {
+            e.Handled = true;
+            return;
+        }
         if (ctrl && !shift && e.Key is Key.Home or Key.End
             && _hfCaret is null && _shapeCaret is null)
         {
