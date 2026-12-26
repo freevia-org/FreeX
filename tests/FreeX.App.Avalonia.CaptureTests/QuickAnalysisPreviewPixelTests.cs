@@ -275,10 +275,17 @@ public sealed class QuickAnalysisPreviewPixelTests
                     item.HoverPreview.Range.Should().Be(new GridRange(
                         new CellAddress(sheet.Id, 4, 1), new CellAddress(sheet.Id, 4, 3)));
                     var targets = layer.Children.OfType<Border>()
-                        .Where(border => border.Background is ISolidColorBrush brush &&
-                            brush.Color == Color.FromArgb(70, 198, 239, 206)).ToArray();
-                    targets.Should().HaveCount(3, "the preview covers the row below the selection");
+                        .Where(border => border.BorderBrush is ISolidColorBrush brush &&
+                            brush.Color == Color.FromRgb(84, 130, 53) && border.Child is null)
+                        .OrderBy(Canvas.GetLeft).ToArray();
+                    targets.Should().HaveCount(3, "each destination has a green preview outline");
                     targets.Select(target => Canvas.GetTop(target)).Distinct().Should().ContainSingle();
+                    var values = targets.Select(target => layer.Children.OfType<Border>().Single(border =>
+                        border.Child is not null && Canvas.GetLeft(border) == Canvas.GetLeft(target) &&
+                        Canvas.GetTop(border) == Canvas.GetTop(target))
+                        .GetVisualDescendants().OfType<TextBlock>().Select(text => text.Text).ToArray()).ToArray();
+                    values[0].Should().Contain(itemId == "total.sum.row" ? "4" : "2");
+                    values[1].Should().Contain(itemId == "total.sum.row" ? "6" : "3");
                 }
                 else if (itemId.StartsWith("sparkline.", StringComparison.Ordinal))
                 {
