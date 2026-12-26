@@ -32229,8 +32229,12 @@ public sealed partial class DocumentView : Control
     /// Replaces one empty editable body paragraph with parsed source blocks. Partial-paragraph and
     /// tracked-change edits keep the merge-formatting route until inline rich splicing is lossless.
     /// </summary>
-    internal bool PasteKeepSourceFormatting(TextDocument source)
+    internal bool PasteKeepSourceFormatting(TextDocument source, bool mergeFormatting = false)
     {
+        if (mergeFormatting && (IsWholeBodyTableSelection || IsTableBoundaryBodySelection
+            || _hfCaret is not null || _shapeCaret is not null || _nestedCaret is not null
+            || SelectedCellRange is not null || _cellCaret is not null))
+            return false;
         if (IsWholeBodyTableSelection || IsTableBoundaryBodySelection)
             return ReplaceWholeBodyTableSelection(() => PasteKeepSourceFormatting(source), "Paste");
         if (_hfCaret is not null)
@@ -32276,7 +32280,8 @@ public sealed partial class DocumentView : Control
                     new DocumentTextPosition(_caret.Block, _caret.Offset),
                     source,
                     out var insertion,
-                    TrackChangesEnabled))
+                    TrackChangesEnabled,
+                    mergeFormatting))
                 return false;
 
             if (replacingSelection && (_doc.Footnotes.Count != 0 || _doc.Endnotes.Count != 0 || _doc.Comments.Count != 0))
