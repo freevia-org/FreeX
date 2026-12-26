@@ -32998,6 +32998,8 @@ public sealed partial class DocumentView : Control
         }
         if (SelectionReachesLockedContentControl(source))
             return false;
+        if (NestedTextHit(releasePoint) is { } nestedTarget)
+            return TryDragBodyTextToNested(source, nestedTarget, ctrlHeld);
         if (!TryHitTest(releasePoint, out var drop))
             return false;
         var cellDrop = _cellCaret;
