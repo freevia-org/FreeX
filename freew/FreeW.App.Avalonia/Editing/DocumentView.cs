@@ -11254,11 +11254,34 @@ public sealed partial class DocumentView : Control
     {
         separatorY = 0;
         var finalPage = Math.Max(0, _pageCount - 1);
-        var finalBodyBottom = _placed
-            .Where(placed => !placed.Sentinel && RenderedPageIndexForPoint(placed.X, placed.Y) == finalPage)
-            .Select(placed => placed.Y + placed.LineHeight)
-            .DefaultIfEmpty(double.NaN)
-            .Max();
+        var finalBodyBottom = double.NaN;
+        void Include(double x, double y, double height)
+        {
+            if (RenderedPageIndexForPoint(x, y) != finalPage)
+                return;
+            var bottom = y + Math.Max(0, height);
+            finalBodyBottom = double.IsNaN(finalBodyBottom) ? bottom : Math.Max(finalBodyBottom, bottom);
+        }
+
+        foreach (var placed in _placed.Where(item => !item.Sentinel))
+            Include(placed.X, placed.Y, placed.LineHeight);
+        foreach (var cell in _cellHits)
+            Include(cell.Rect.X, cell.Rect.Y, cell.Rect.Height);
+        foreach (var image in _images)
+            Include(image.Rect.X, image.Rect.Y, image.Rect.Height);
+        foreach (var shape in _inlineShapes)
+            Include(shape.Rect.X, shape.Rect.Y, shape.Rect.Height);
+        foreach (var chart in _inlineCharts)
+            Include(chart.Rect.X, chart.Rect.Y, chart.Rect.Height);
+        foreach (var wordArt in _inlineWordArts)
+            Include(wordArt.Rect.X, wordArt.Rect.Y, wordArt.Rect.Height);
+        foreach (var smartArt in _inlineSmartArts)
+            Include(smartArt.Rect.X, smartArt.Rect.Y, smartArt.Rect.Height);
+        foreach (var obj in _inlineEmbeddedObjects)
+            Include(obj.Rect.X, obj.Rect.Y, obj.Rect.Height);
+        // Footnotes have already been positioned before endnotes are appended.
+        foreach (var note in _noteItems)
+            Include(note.X, note.Y, note.LineHeight);
         if (double.IsNaN(finalBodyBottom))
             return false;
 
