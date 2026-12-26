@@ -79,7 +79,7 @@ public sealed partial class CustomViewsDialog : Window
     private void AddButton_Click(object sender, RoutedEventArgs e)
     {
         var dialog = new CustomViewNameDialog(CustomViewsPlanner.SuggestDefaultName(
-            _workbook.CustomViews.Count,
+            _workbook,
             UiText.Get("CustomViews_DefaultName"))) { Owner = this };
         if (dialog.ShowDialog() != true)
             return;

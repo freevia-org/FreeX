@@ -98,6 +98,8 @@ public static partial class BuiltInFunctions
         if (nper <= 0) return ErrorValue.Num;
         // Measured against Excel: a fractional period is NOT truncated (IPMT(0.05,1.5,5,10000) is -455.308).
         if (per < 1 || per > nper) return ErrorValue.Num;
+        // Excel returns zero for the first annuity-due interest payment before evaluating the rate domain.
+        if (rate <= -1) return itype == 1 && per == 1 ? new NumberValue(0) : ErrorValue.Num;
         return NumberResult(CalcIpmt(rate, per, nper, pv, fv, itype));
     }
 
@@ -130,6 +132,7 @@ public static partial class BuiltInFunctions
         int itype = type != 0 ? 1 : 0;
         if (nper <= 0) return ErrorValue.Num;
         if (per < 1 || per > nper) return ErrorValue.Num;
+        if (rate <= -1) return ErrorValue.Num;
         double pmt  = CalcPmt(rate, nper, pv, fv, itype);
         double ipmt = CalcIpmt(rate, per, nper, pv, fv, itype);
         return NumberResult(pmt - ipmt);
