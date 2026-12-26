@@ -32890,7 +32890,37 @@ public sealed partial class DocumentView : Control
                 delta > 0, placement, extend);
             return;
         }
+        if (extend)
+        {
+            _selectionAnchor ??= _caret;
+            _cellAnchor ??= _cellCaret;
+        }
+        else if (delta is -1 or 1 && TryCollapseHorizontalSelection(delta))
+            return;
         MoveCaretAlongText(delta, extend);
+    }
+
+    private bool TryCollapseHorizontalSelection(int delta)
+    {
+        if (_cellCaret is { } cell && _cellAnchor is { } anchor
+            && cell.TableBlock == anchor.TableBlock && cell.Row == anchor.Row && cell.Col == anchor.Col
+            && cell.ParaIdx == anchor.ParaIdx && cell.Offset != anchor.Offset
+            && !_placed.Any(p => p.Block == cell.TableBlock && p.IsCell && p.CellRow == cell.Row
+                && p.CellCol == cell.Col && p.CellParaIdx == cell.ParaIdx && p.IsBidiGlyph))
+        {
+            var offset = delta < 0 ? Math.Min(cell.Offset, anchor.Offset) : Math.Max(cell.Offset, anchor.Offset);
+            ApplyCaretNavigation(new DocumentCaretNavigationResult(default,
+                new DocumentTableCaretPosition(cell.TableBlock, cell.Row, cell.Col, cell.ParaIdx, offset)), false);
+            return true;
+        }
+        if (_cellCaret is null && NormalizedSelection() is { } selection
+            && !_placed.Any(p => p.IsBidiGlyph && p.Block >= selection.Start.Block && p.Block <= selection.End.Block))
+        {
+            var edge = delta < 0 ? selection.Start : selection.End;
+            ApplyCaretNavigation(new DocumentCaretNavigationResult(new DocumentTextPosition(edge.Block, edge.Offset)), false);
+            return true;
+        }
+        return false;
     }
 
     private bool TryGetRotatedCellPlacement(out PlacedChar placement)
