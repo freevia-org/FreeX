@@ -20701,10 +20701,13 @@ public sealed partial class DocumentView : RichTextBox
                 location.Offset);
         }
 
-        if (_model.Blocks[location.BlockIndex] is not ModelParagraph)
+        if (_model.Blocks[location.BlockIndex] is not ModelParagraph
+            || TextPointerAtModelTextOffset(location.BlockIndex, location.Offset) is not { } pointer)
             return false;
 
-        BringBlockIntoView(location.BlockIndex);
+        CaretPosition = pointer;
+        pointer.Paragraph?.BringIntoView();
+        Focus();
         return true;
     }
 
