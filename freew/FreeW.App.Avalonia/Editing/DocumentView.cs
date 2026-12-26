@@ -2889,6 +2889,43 @@ public sealed partial class DocumentView : Control
         return true;
     }
 
+    private void HfWordGesture(Key key, bool extend)
+    {
+        if (_hfCaret is not { } caret || GetHfParagraph(caret.Target) is not { } paragraph)
+            return;
+        var backward = key is Key.Left or Key.Back;
+        var deleting = key is Key.Back or Key.Delete;
+        if (deleting && NormalizedHfSelection() is not null)
+        {
+            if (backward) HfBackspace(); else HfDeleteForward();
+            return;
+        }
+        var target = DocumentTextElements.WordBoundary(paragraph.PlainText, caret.Offset, !backward);
+        if (target == caret.Offset)
+        {
+            if (deleting)
+            {
+                if (backward) HfBackspace(); else HfDeleteForward();
+            }
+            else HfMoveCaret(backward ? -1 : 1, extend);
+            return;
+        }
+        if (deleting && !HfEditIsAllowed(caret.Target, Math.Min(target, caret.Offset), Math.Max(target, caret.Offset)))
+            return;
+        _hfSelectionAnchor = deleting || !extend ? null : _hfSelectionAnchor;
+        if (deleting || extend) _hfSelectionAnchor ??= caret;
+        _hfCaret = (caret.Target, target);
+        if (deleting)
+        {
+            if (backward) HfBackspace(); else HfDeleteForward();
+        }
+        else
+        {
+            InvalidateVisual();
+            CaretMoved?.Invoke();
+        }
+    }
+
     /// <summary>Move the H/F caret through the shared story model, crossing paragraph boundaries.</summary>
     private void HfMoveCaret(int delta, bool extendSelection)
     {
@@ -24227,6 +24264,12 @@ public sealed partial class DocumentView : Control
         // Editing keys (Back/Delete/Enter) route through the shared methods which already check _hfCaret.
         if (_hfCaret is not null)
         {
+            if (ctrl && e.Key is Key.Left or Key.Right or Key.Back or Key.Delete)
+            {
+                HfWordGesture(e.Key, shift);
+                e.Handled = true;
+                return;
+            }
             switch (e.Key)
             {
                 case Key.Escape:
