@@ -20,6 +20,32 @@ public sealed class OmmlMathDefaultsParityTests
 {
     private const string MathNamespace = "http://schemas.openxmlformats.org/officeDocument/2006/math";
 
+    [Fact]
+    public async Task Avalonia_MatrixColumnJustification_UsesSharedPlan()
+    {
+        await Session.Dispatch(() =>
+        {
+            var node = OmmlParser.ParsePowerPoint(
+                "<m:oMath xmlns:m=\"" + MathNamespace + "\">" +
+                "<m:m><m:mPr><m:mcs><m:mc><m:mcPr><m:count m:val=\"2\"/>" +
+                "<m:mcJc m:val=\"right\"/></m:mcPr></m:mc></m:mcs></m:mPr>" +
+                "<m:mr><m:e><m:r><m:t>x</m:t></m:r></m:e><m:e><m:r><m:t>y</m:t></m:r></m:e></m:mr>" +
+                "<m:mr><m:e><m:r><m:t>xxxx</m:t></m:r></m:e><m:e><m:r><m:t>yyyy</m:t></m:r></m:e></m:mr>" +
+                "</m:m></m:oMath>", "xy");
+            var layout = MathLayoutEngine.Layout(node, "Cambria Math", 18);
+            var glyphs = MathBoxRenderPlanner.Plan(layout, 0, 0, SrgbColor.Black, "Cambria Math")
+                .OfType<MathDrawOp.DrawGlyph>().ToDictionary(g => g.Text);
+            glyphs["x"].X.Should().BeGreaterThan(glyphs["xxxx"].X);
+            glyphs["y"].X.Should().BeGreaterThan(glyphs["yyyy"].X);
+            var bitmap = new RenderTargetBitmap(new PixelSize(320, 120));
+            using DrawingContext context = bitmap.CreateDrawingContext();
+            SlideCanvas.RenderParaWithMath(context, new ResolvedParagraph
+            {
+                Runs = new[] { new ResolvedRun { Text = "xy", FontFamily = "Cambria Math", MathLayout = layout, Color = SrgbColor.Black } }
+            }, 0, 0);
+        }, CancellationToken.None);
+    }
+
     private static readonly HeadlessUnitTestSession Session =
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(SlideHeadlessApp).Assembly);
 
