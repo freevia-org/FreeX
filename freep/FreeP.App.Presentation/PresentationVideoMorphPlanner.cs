@@ -14,6 +14,19 @@ public sealed class PresentationVideoMorphPlan
         bool FadeIn = false);
     internal readonly IReadOnlyList<ObjectTransform> _objects;
     public bool UsesSourceScene { get; }
+    private readonly PresentationVideoMorphPlan? _outgoing;
+    public bool IsMixed => _outgoing is not null;
+
+    internal PresentationVideoMorphPlan(PresentationVideoMorphPlan outgoing, PresentationVideoMorphPlan incoming)
+    {
+        _outgoing = outgoing;
+        _objects = incoming._objects;
+    }
+
+    public bool UsesSourceSceneAt(double progress) => IsMixed ? !double.IsFinite(progress) || progress < 0.5 : UsesSourceScene;
+
+    public IReadOnlyList<PresentationVideoShapeAnimationState> SampleOutgoingHandoff() =>
+        _outgoing?.Sample(0) ?? throw new InvalidOperationException("Not a mixed Morph.");
 
     internal PresentationVideoMorphPlan(IReadOnlyList<ObjectTransform> objects, bool usesSourceScene = false)
     {
@@ -23,6 +36,13 @@ public sealed class PresentationVideoMorphPlan
 
     public IReadOnlyList<PresentationVideoShapeAnimationState> Sample(double progress)
     {
+        progress = double.IsFinite(progress) ? Math.Clamp(progress, 0, 1) : 0;
+        if (_outgoing is not null)
+        {
+            if (progress < 0.5) return _outgoing.Sample(1 - 2 * progress);
+            return _objects.Select(o => new PresentationVideoShapeAnimationState(o.Id, o.FadeIn ? 2 * progress - 1 : 1,
+                0, 0, 1, 1)).ToArray();
+        }
         if (UsesSourceScene)
             progress = 1 - (double.IsFinite(progress) ? Math.Clamp(progress, 0, 1) : 0);
         double remaining = 1 - (double.IsFinite(progress) ? Math.Clamp(progress, 0, 1) : 0);
@@ -34,7 +54,10 @@ public sealed class PresentationVideoMorphPlan
 
 public static class PresentationVideoMorphPlanner
 {
-    public static PresentationVideoMorphPlan? Plan(SlideTransition transition, Slide source, Slide target)
+    public static PresentationVideoMorphPlan? Plan(SlideTransition transition, Slide source, Slide target) =>
+        Build(transition, source, target, false);
+
+    private static PresentationVideoMorphPlan? Build(SlideTransition transition, Slide source, Slide target, bool allowDepartures)
     {
         ArgumentNullException.ThrowIfNull(transition);
         ArgumentNullException.ThrowIfNull(source);
@@ -43,20 +66,21 @@ public static class PresentationVideoMorphPlanner
             return null;
 
         var matches = SlideShowMorphPlanner.Plan(transition, source, target);
-        // A departure can be rendered in reverse from the outgoing scene when
-        // there are no arrivals. Mixed unmatched scenes need two render layers.
-        if (matches.Option == "byObject" && matches.UnmatchedSourceCount != 0)
+        if (!allowDepartures && matches.Option == "byObject" && matches.UnmatchedSourceCount != 0)
         {
-            if (matches.Matches.Count != target.Shapes.Count) return null;
             var reversedMatches = SlideShowMorphPlanner.Plan(transition, target, source);
             if (reversedMatches.Matches.Count != matches.Matches.Count ||
                 matches.Matches.Any(m => !reversedMatches.Matches.Any(r => r.Source == m.Target && r.Target == m.Source)))
                 return null;
-            var reverse = Plan(transition, target, source);
-            return reverse is null ? null : new PresentationVideoMorphPlan(reverse._objects, true);
+            var reverse = Build(transition, target, source, true);
+            if (reverse is null) return null;
+            if (matches.Matches.Count == target.Shapes.Count)
+                return new PresentationVideoMorphPlan(reverse._objects, true);
+            var forward = Build(transition, source, target, true);
+            return forward is null ? null : new PresentationVideoMorphPlan(reverse, forward);
         }
         if (matches.Option != "byObject" ||
-            matches.UnmatchedSourceCount != 0 ||
+            (!allowDepartures && matches.UnmatchedSourceCount != 0) ||
             source.Shapes.Any(s => s.Id == 0) || source.Shapes.Select(s => s.Id).Distinct().Count() != source.Shapes.Count ||
             target.Shapes.Any(s => s.Id == 0) || target.Shapes.Select(s => s.Id).Distinct().Count() != target.Shapes.Count)
             return null;
@@ -97,8 +121,7 @@ public static class PresentationVideoMorphPlanner
             double y = ((double)a.OffsetYEmu - b.OffsetYEmu + (a.ExtentCyEmu - (double)b.ExtentCyEmu) / 2) / 9525;
             objects.Add(new(b.Id, x, y, sx, sy, rotation));
         }
-        // Target-only objects enter at their authored painter position. Source-only
-        // objects require a second scene and remain outside this bounded plan.
+        // Target-only objects enter at their authored painter position.
         var matchedTargets = matches.Matches.Select(m => m.Target).ToHashSet();
         foreach (var shape in target.Shapes.Where(s => !matchedTargets.Contains(s)))
         {

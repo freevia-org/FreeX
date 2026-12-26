@@ -2065,6 +2065,12 @@
   <data name="Ribbon_Command_SmartArtPictureGrid_KeyTip" xml:space="preserve">
     <value>G</value>
   </data>
+  <data name="Ribbon_Command_SmartArtThemePictureGrid_Label" xml:space="preserve">
+    <value>Theme Picture Grid</value>
+  </data>
+  <data name="Ribbon_Command_SmartArtThemePictureGrid_KeyTip" xml:space="preserve">
+    <value>TPG</value>
+  </data>
   <data name="Ribbon_Command_SmartArtPictureAccentProcess_Label" xml:space="preserve">
     <value>Picture Accent Process</value>
   </data>
