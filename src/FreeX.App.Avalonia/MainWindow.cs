@@ -1692,6 +1692,10 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 },
                 ExtraCommandStates = new Dictionary<string, Func<RibbonCommandState>>(StringComparer.Ordinal)
                 {
+                    // Ribbon font fields reflect the active cell without applying its style to a mixed selection.
+                    ["Font"] = () => new RibbonCommandState(Value: _session.SelectedRangeStartFontName),
+                    ["Font Size"] = () => new RibbonCommandState(
+                        Value: _session.SelectedRangeStartFontSize.ToString("0.##", CultureInfo.CurrentCulture)),
                     // WPF RefreshPivotChartInsertCommandState: enabled only while the selection is inside a PivotTable.
                     [FreeXRibbonCommandIds.PivotChartInsert] = () => new RibbonCommandState(
                         IsEnabled: PivotSourceContext.FindActivePivot(_session.ActiveSheet, _session.ActiveCell) is not null),

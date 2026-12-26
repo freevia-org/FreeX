@@ -993,6 +993,8 @@ public sealed partial class WorkbookSession : IDisposable
     public int SelectedRangeStartIndentLevel =>
         GetCellStyle(ActiveCell).IndentLevel;
 
+    public string SelectedRangeStartFontName => GetCellStyle(ActiveCell).FontName;
+
     public double SelectedRangeStartFontSize =>
         GetCellStyle(ActiveCell).FontSize;
 
