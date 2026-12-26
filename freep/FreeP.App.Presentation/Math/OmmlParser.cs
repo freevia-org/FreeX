@@ -960,9 +960,9 @@ public static class OmmlParser
         foreach (var mc in mcs.Elements(M + "mc"))
         {
             var mcPr = mc.Element(M + "mcPr");
-            var aln = mcPr?.Element(M + "aln");
-            var val = aln?.Attribute(M + "val")?.Value
-                   ?? aln?.Value;
+            // mcJc is the OMML matrix-column justification property. Retain
+            // aln as a fallback for older inputs handled by this parser.
+            var val = ReadVal(mcPr?.Element(M + "mcJc") ?? mcPr?.Element(M + "aln"));
             var alignment = ParseMatrixColumnAlignment(val);
             var count = ParseMatrixColumnRepeatCount(mcPr);
             for (var i = 0; i < count; i++)

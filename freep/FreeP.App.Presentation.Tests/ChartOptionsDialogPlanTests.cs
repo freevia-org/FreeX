@@ -175,6 +175,25 @@ public sealed class ChartOptionsDialogPlanTests
     }
 
     [Fact]
+    public void SeriesPlanProjectsCustomErrorValuesThroughPortableInput()
+    {
+        var chart = CreateSelectionChart();
+        chart.Series[0].ErrorBars = new ChartErrorBars
+        {
+            ValueType = ChartErrorValueType.Custom,
+            PlusValues = new double?[] { 1, 2.5 },
+            MinusValues = new double?[] { 0, 3 },
+            PlusFormula = "Sheet1!$B$2:$B$3",
+        };
+        var session = new ChartSeriesOptionsDialogSession(CreateEditor(chart), initialSeriesIndex: 0);
+        var plan = session.BuildDialogPlan();
+        plan.Field(ChartOptionsDialogFieldId.ErrorPlusValues).Text.Should().Be("1; 2.5");
+        plan.Field(ChartOptionsDialogFieldId.ErrorMinusValues).Text.Should().Be("0; 3");
+        session.TryCommit(session.BuildInput(ValuesFromPlan(plan))).Succeeded.Should().BeTrue();
+        chart.Series[0].ErrorBars!.PlusFormula.Should().Be("Sheet1!$B$2:$B$3");
+    }
+
+    [Fact]
     public void SeriesPlanAndPortableInputPreserveInheritedTriStateValues()
     {
         var chart = CreateSelectionChart();

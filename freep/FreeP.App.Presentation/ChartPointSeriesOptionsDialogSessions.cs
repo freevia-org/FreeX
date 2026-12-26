@@ -285,7 +285,9 @@ public sealed record ChartSeriesOptionsDialogState(
     bool? LabelItalic,
     string LabelColorText,
     int MarkerIndex,
-    string MarkerSizeText);
+    string MarkerSizeText,
+    string ErrorPlusText = "",
+    string ErrorMinusText = "");
 
 public sealed record ChartSeriesOptionsDialogInput(
     int SeriesIndex,
@@ -329,7 +331,9 @@ public sealed record ChartSeriesOptionsDialogInput(
     bool? LabelItalic,
     string? LabelColorText,
     int MarkerIndex,
-    string? MarkerSizeText);
+    string? MarkerSizeText,
+    string? ErrorPlusText = null,
+    string? ErrorMinusText = null);
 
 public sealed class ChartSeriesOptionsDialogSession
 {
@@ -495,6 +499,11 @@ public sealed class ChartSeriesOptionsDialogSession
             _planner.ErrorValueType));
         _planner.SetErrorValue(ParseOptional(input.ErrorValueText, "Error bar value") ?? 0);
         _planner.SetErrorNoEndCap(input.ErrorNoEndCap);
+        if (input.ErrorBarsEnabled && _planner.ErrorValueType == ChartErrorValueType.Custom)
+        {
+            ApplyCustomValues(true, input.ErrorPlusText);
+            ApplyCustomValues(false, input.ErrorMinusText);
+        }
         _planner.SetTrendlineEnabled(input.TrendlineEnabled);
         _planner.SetTrendlineType(ChartDialogOptionProjection.ValueAtOrDefault(
             TrendlineTypeOptions,
@@ -593,7 +602,36 @@ public sealed class ChartSeriesOptionsDialogSession
             _planner.LabelItalic,
             _planner.LabelColorText,
             FindMarkerIndex(_planner.MarkerSymbol),
-            Format(_planner.MarkerSizePt));
+            Format(_planner.MarkerSizePt),
+            FormatCustomValues(_planner.ErrorPlusValues),
+            FormatCustomValues(_planner.ErrorMinusValues));
+    }
+
+    private static string FormatCustomValues(IReadOnlyList<double?> values) =>
+        string.Join("; ", values.Select(value => value?.ToString("R", CultureInfo.InvariantCulture) ?? ""));
+
+    private void ApplyCustomValues(bool plus, string? text)
+    {
+        if (text is null)
+            return;
+        var existing = plus ? _planner.ErrorPlusValues : _planner.ErrorMinusValues;
+        if (text.Trim() == FormatCustomValues(existing))
+            return;
+        var values = new List<double?>();
+        if (!string.IsNullOrWhiteSpace(text))
+        {
+            foreach (var token in text.Split(';'))
+            {
+                if (string.IsNullOrWhiteSpace(token))
+                    values.Add(null);
+                else if (double.TryParse(token, NumberStyles.Float, CultureInfo.InvariantCulture, out var value)
+                    && double.IsFinite(value) && value >= 0)
+                    values.Add(value);
+                else
+                    throw new FormatException("Custom error values must be non-negative numbers separated by semicolons.");
+            }
+        }
+        _planner.SetCustomErrorValues(plus, values);
     }
 
     private static IReadOnlyList<ChartSeriesChartTypeOption> BuildSeriesChartTypeOptions(

@@ -293,6 +293,23 @@ public sealed class ChartSeriesOptionsPlanner
     public ChartErrorBarType ErrorBarType => _errorBarType;
     public ChartErrorValueType ErrorValueType => _errorValueType;
     public double ErrorValue => _errorValue;
+    public IReadOnlyList<double?> ErrorPlusValues => _customErrorBars?.PlusValues ?? Array.Empty<double?>();
+    public IReadOnlyList<double?> ErrorMinusValues => _customErrorBars?.MinusValues ?? Array.Empty<double?>();
+
+    public void SetCustomErrorValues(bool plus, IReadOnlyList<double?> values)
+    {
+        _customErrorBars ??= new ChartErrorBars();
+        if (plus)
+        {
+            _customErrorBars.PlusValues = values.ToArray();
+            _customErrorBars.PlusFormula = null;
+        }
+        else
+        {
+            _customErrorBars.MinusValues = values.ToArray();
+            _customErrorBars.MinusFormula = null;
+        }
+    }
     public bool ErrorNoEndCap => _errorNoEndCap;
     public bool TrendlineEnabled => _trendlineEnabled;
     public ChartTrendlineType TrendlineType => _trendlineType;

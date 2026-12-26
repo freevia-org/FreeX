@@ -1179,15 +1179,15 @@ public sealed class OmmlParserTests
     }
 
     [Fact]
-    public void Parse_MatrixColumnAlignments_ReadsMcsAlnMetadata()
+    public void Parse_MatrixColumnAlignments_ReadsCanonicalJustificationBeforeLegacyAlignment()
     {
         var node = Parse(
             "<m:m>" +
             "<m:mPr><m:mcs>" +
-            "<m:mc><m:mcPr><m:aln m:val=\"left\"/></m:mcPr></m:mc>" +
-            "<m:mc><m:mcPr><m:aln m:val=\"ctr\"/></m:mcPr></m:mc>" +
-            "<m:mc><m:mcPr><m:aln m:val=\"right\"/></m:mcPr></m:mc>" +
-            "<m:mc><m:mcPr><m:aln m:val=\"bogus\"/></m:mcPr></m:mc>" +
+            "<m:mc><m:mcPr><m:mcJc m:val=\"left\"/><m:aln m:val=\"right\"/></m:mcPr></m:mc>" +
+            "<m:mc><m:mcPr><m:mcJc m:val=\"center\"/></m:mcPr></m:mc>" +
+            "<m:mc><m:mcPr><m:mcJc m:val=\"right\"/></m:mcPr></m:mc>" +
+            "<m:mc><m:mcPr><m:mcJc m:val=\"bogus\"/></m:mcPr></m:mc>" +
             "</m:mcs></m:mPr>" +
             "<m:mr><m:e><m:r><m:t>a</m:t></m:r></m:e><m:e><m:r><m:t>b</m:t></m:r></m:e></m:mr>" +
             "</m:m>");
