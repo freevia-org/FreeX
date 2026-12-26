@@ -34917,6 +34917,7 @@ public sealed partial class DocumentView : Control
                 && _placed[i].Block == first.Block && _placed[i].CellRow == first.CellRow
                 && _placed[i].CellCol == first.CellCol && _placed[i].CellParaIdx == first.CellParaIdx
                 && _placed[i].IsCell == first.IsCell && _placed[i].CellTextClip == first.CellTextClip
+                && _placed[i].PaintClip == first.PaintClip
                 && ReferenceEquals(_placed[i].SourceRun, first.SourceRun)
                 && Math.Abs(_placed[i].Y - first.Y) < 0.01)
             {
@@ -34925,8 +34926,22 @@ public sealed partial class DocumentView : Control
                 i++;
             }
             var parts = BuildRubyGuide(first.SourceRun, first.Fmt, right - left, out var height);
+            var clip = first.CellTextClip;
+            if (first.PaintClip is { } paint)
+            {
+                var top = first.Y + paint.Top;
+                var bottom = first.Y + paint.Bottom;
+                if (clip is { } cell)
+                {
+                    top = Math.Max(top, cell.Top);
+                    bottom = Math.Min(bottom, cell.Bottom);
+                    clip = new Rect(cell.Left, top, cell.Width, Math.Max(0, bottom - top));
+                }
+                else
+                    clip = new Rect(_pageLeft, top, _pageWidth, Math.Max(0, bottom - top));
+            }
             foreach (var part in parts)
-                yield return (part.Text, part.Format, left + part.X, first.Y - height, first.CellTextClip, first);
+                yield return (part.Text, part.Format, left + part.X, first.Y - height, clip, first);
         }
     }
 
@@ -34945,7 +34960,7 @@ public sealed partial class DocumentView : Control
                     && p.CellRow == guide.Owner.CellRow && p.CellCol == guide.Owner.CellCol
                     && p.CellParaIdx == guide.Owner.CellParaIdx
                     && ReferenceEquals(p.SourceRun, guide.Owner.SourceRun) && Math.Abs(p.Y - guide.Owner.Y) < 0.01
-                    && p.CellTextClip == guide.Clip)
+                    && p.CellTextClip == guide.Owner.CellTextClip && p.PaintClip == guide.Owner.PaintClip)
                 .OrderBy(p => Math.Abs(localPoint.X - (p.X + p.W / 2))).Select(p => (PlacedChar?)p).FirstOrDefault();
         }
         return null;
