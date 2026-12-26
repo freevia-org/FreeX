@@ -24,6 +24,54 @@ public sealed class EquationEditorTests
     }
 
     [Fact]
+    public async Task Equation_replaces_body_selection_in_one_undo()
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            doc.Blocks.Add(new Paragraph("selected text"));
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(800, 2000));
+            view.SelectAllText();
+            var equation = EquationLinearFormat.Parse("x^2");
+            view.InsertEquation(equation);
+            EquationLocator.Find(doc, equation).Should().NotBeNull();
+            ((Paragraph)doc.Blocks[0]).PlainText.Should().NotContain("selected text");
+            view.Undo();
+            ((Paragraph)doc.Blocks[0]).PlainText.Should().Be("selected text");
+            EquationLocator.Find(doc, equation).Should().BeNull();
+        });
+        ran.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Equation_does_not_replace_a_locked_selection()
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            doc.Blocks.Add(new Paragraph("locked")
+            {
+                BlockContentControl = new BlockContentControl(BlockContentControlKind.RichText,
+                    LockMode: ContentControlLockMode.ContentLocked)
+            });
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(800, 2000));
+            view.SelectAllText();
+            var equation = EquationLinearFormat.Parse("x");
+            view.InsertEquation(equation);
+            ((Paragraph)doc.Blocks[0]).PlainText.Should().Be("locked");
+            EquationLocator.Find(doc, equation).Should().BeNull();
+            view.CanUndo.Should().BeFalse();
+        });
+        ran.Should().BeTrue();
+    }
+
+    [Fact]
     public async Task Display_equation_inserts_at_caret_and_undoes_as_one_edit()
     {
         var ran = await HeadlessUiThread.Run(() =>
