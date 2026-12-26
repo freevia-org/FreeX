@@ -33618,7 +33618,8 @@ public sealed partial class DocumentView : Control
                     // body text around it.
                     Control: run.Control,
                     IsLegacyFormField: run.ComplexField?.FormField is not null,
-                    Equation: run.Equation, EquationRun: run.Equation is null ? null : run));
+                    Equation: run.Equation, EquationRun: run.Equation is null ? null : run,
+                    RubyRun: run.Ruby is null ? null : run));
         }
         return cells;
     }
@@ -33877,6 +33878,23 @@ public sealed partial class DocumentView : Control
         var i = 0;
         while (i < cells.Count)
         {
+            if (cells[i].RubyRun is { } rubyRun)
+            {
+                var cell = cells[i];
+                var rubyStart = i;
+                do { i++; }
+                while (i < cells.Count && ReferenceEquals(cells[i].RubyRun, rubyRun)
+                    && cells[i].Fmt.Equals(cell.Fmt) && cells[i].Revision == cell.Revision);
+                var rubyText = new string(cells.Skip(rubyStart).Take(i - rubyStart).Select(c => c.Ch).ToArray());
+                // A guide belongs to its complete base. Partial edits must not duplicate it on fragments.
+                var rebuilt = RevisionEditPlanner.CloneRunWithText(rubyRun, rubyText);
+                rebuilt.Formatting = cell.Fmt;
+                rebuilt.Revision = cell.Revision;
+                rebuilt.RevisionAuthor = cell.RevisionAuthor;
+                rebuilt.RevisionDateXml = cell.RevisionDateXml;
+                paragraph.Runs.Add(rebuilt);
+                continue;
+            }
             if (cells[i].EquationRun is { } equationRun)
             {
                 var cell = cells[i];
@@ -34596,7 +34614,8 @@ public sealed partial class DocumentView : Control
         Run? EquationRun = null,
         int SourceLength = 1,
         Run? PageFieldRun = null,
-        Run? SourceRun = null);
+        Run? SourceRun = null,
+        Run? RubyRun = null);
 
     /// <summary>
     /// Whether two cells belong to the same content control instance. Reference identity, not record
