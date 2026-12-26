@@ -158,7 +158,39 @@ public sealed class NamedRangeDialogXamlTests
     }
 
     [Fact]
-    public void Dialog_UsesExcelLikeRefersToSummaryInsteadOfInlineNameEditing()
+    public void RefersToEdit_UpdatesSelectedNameAndCancelRestoresDraft()
+    {
+        StaTestRunner.Run(() =>
+        {
+            var workbook = new Workbook("Book");
+            workbook.AddSheet("Sheet1");
+            var dialog = new NamedRangeDialog(workbook, CreateCommandBus(workbook));
+            try
+            {
+                dialog.DefineOrUpdateName(new NameDefinitionDialogResult("Sales", "Workbook", "", "A1:A2"), null, null, null);
+                var box = GetControl<TextBox>(dialog, "RefersToBox");
+                var apply = GetControl<Button>(dialog, "ApplyRefersToButton");
+                box.Text = "B1:B4";
+                apply.IsEnabled.Should().BeTrue();
+                SourceTextTestSupport.GetPrivateMethod(dialog, "ApplyRefersToEdit").Invoke(dialog, null);
+                workbook.NamedRanges["Sales"].Start.Col.Should().Be(2u);
+                workbook.NamedRanges["Sales"].RowCount.Should().Be(4u);
+
+                var saved = box.Text;
+                box.Text = "C1:C9";
+                SourceTextTestSupport.GetPrivateMethod(dialog, "CancelRefersToEdit").Invoke(dialog, null);
+                box.Text.Should().Be(saved);
+                apply.IsEnabled.Should().BeFalse();
+            }
+            finally
+            {
+                dialog.Close();
+            }
+        });
+    }
+
+    [Fact]
+    public void Dialog_AllowsEditingRefersToWithoutInlineNameEditing()
     {
         var document = XamlLocalizationTestHelper.LoadLocalizedXaml("NamedRangeDialog.xaml");
         XNamespace presentation = "http://schemas.microsoft.com/winfx/2006/xaml/presentation";
@@ -170,7 +202,7 @@ public sealed class NamedRangeDialogXamlTests
 
         document.Descendants(presentation + "TextBox")
             .Single(element => element.Attribute(x + "Name")?.Value == "RefersToBox")
-            .Attribute("IsReadOnly")!.Value.Should().Be("True");
+            .Attribute("IsReadOnly").Should().BeNull();
     }
 
     [Fact]
