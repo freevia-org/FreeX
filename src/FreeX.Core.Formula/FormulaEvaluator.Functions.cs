@@ -322,6 +322,12 @@ public sealed partial class FormulaEvaluator
 
                 expandedArgs.Add(BuildRangeValueOrError(new RangeRefNode(cell, cell, cell.SheetName), context));
             }
+            else if (functionName == "NPV" && argIndex > 0 && arg is OmittedArgumentNode)
+            {
+                // An empty cash-flow slot occupies a period with value zero.
+                // A reference to an empty cell is instead ignored by NPV.
+                expandedArgs.Add(new NumberValue(0));
+            }
             else if (functionName == "TEXTSPLIT" && argIndex == 5 && arg is OmittedArgumentNode)
             {
                 // TEXTSPLIT's pad_with must default to #N/A only when the argument slot itself is

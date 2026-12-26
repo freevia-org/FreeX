@@ -324,8 +324,26 @@ internal static partial class XlsxWorksheetMetadataPreserver
                 continue;
             }
 
+            // A stored best-fit width is not a manually specified width. The width writer
+            // normally marks model widths custom; retain the source flags while the width is
+            // unchanged, and do not resurrect bestFit after a manual width edit.
+            var sourceBestFit = XlsxWorksheetXmlValueParser.IsTruthy(sourceColumn.Attribute("bestFit")?.Value);
+            var sameWidth = double.TryParse(sourceColumn.Attribute("width")?.Value, NumberStyles.Float,
+                                CultureInfo.InvariantCulture, out var sourceWidth) &&
+                            double.TryParse(targetColumn.Attribute("width")?.Value, NumberStyles.Float,
+                                CultureInfo.InvariantCulture, out var targetWidth) &&
+                            Math.Abs(sourceWidth - targetWidth) < 0.00000001;
+            if (sourceBestFit && sameWidth &&
+                !XlsxWorksheetXmlValueParser.IsTruthy(sourceColumn.Attribute("customWidth")?.Value))
+            {
+                targetColumn.SetAttributeValue("customWidth", sourceColumn.Attribute("customWidth")?.Value);
+                changed = true;
+            }
+
             foreach (var attribute in sourceColumn.Attributes())
             {
+                if (sourceBestFit && sourceColumn.Attribute("width") is not null && !sameWidth && attribute.Name == "bestFit")
+                    continue;
                 if (IsOfficeRevisionAttribute(attribute) ||
                     IsOutlineStateAttribute(attribute) ||
                     IsStylesheetIndexColumnAttribute(attribute) ||
