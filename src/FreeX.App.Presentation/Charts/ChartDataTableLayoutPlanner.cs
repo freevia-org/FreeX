@@ -153,6 +153,18 @@ public static class ChartDataTableLayoutPlanner
         return clone;
     }
 
+    /// <summary>Measures the physical height of a horizontal axis title, including rotation.</summary>
+    public static double MeasureBottomTitleExtent(
+        ChartModel chart, AxisLayout axis, bool secondary, ITextMeasurer textMeasurer)
+    {
+        if (string.IsNullOrWhiteSpace(axis.Title))
+            return 0;
+
+        var size = textMeasurer.Measure(axis.Title, null, ChartAxisTitleStyle.FontSize(chart, true, secondary), false, false);
+        var rotation = ChartAxisTitleStyle.Rotation(chart, true, secondary) ?? 0;
+        return ChartAxisTitleStyle.RotatedSize(size.Width, size.Height, rotation).Height + 2;
+    }
+
     public static double ResolveBottomAxisGutter(
         ChartModel chart,
         ChartLayout layout,
@@ -197,14 +209,8 @@ public static class ChartDataTableLayoutPlanner
                     .DefaultIfEmpty(0)
                     .Max()
                 : 0;
-            var titleExtent = string.IsNullOrWhiteSpace(axis.Title)
-                ? 0
-                : 2 + textMeasurer.Measure(
-                    axis.Title,
-                    null,
-                    chart.AxisTitleFontSize > 0 ? chart.AxisTitleFontSize : 12,
-                    false,
-                    false).Height;
+            var titleExtent = MeasureBottomTitleExtent(chart, axis!,
+                ReferenceEquals(axis, layout.SecondaryValueAxis), textMeasurer);
 
             // Axis labels and titles are painted outside the plot rectangle. Keep them above the
             // data-table footer instead of letting the footer start on the same line as the axis rule.
