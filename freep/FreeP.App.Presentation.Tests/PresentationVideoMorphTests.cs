@@ -108,13 +108,21 @@ public sealed class PresentationVideoMorphTests
     }
 
     [Fact]
-    public void SourceOnlyObjectsAndUnsupportedEntrantsStayStatic()
+    public void DeparturesUseOutgoingSceneAndMixedUnmatchedObjectsStayStatic()
     {
         var deck = Deck();
         var source = deck.Slides[0];
         var target = deck.Slides[1];
         source.Shapes.Add(new SlideShape { Id = 8, ExtentCxEmu = 100, ExtentCyEmu = 100 });
+        var departure = Assert.IsType<PresentationVideoMorphPlan>(PresentationVideoMorphPlanner.Plan(target.Transition!, source, target));
+        Assert.True(departure.UsesSourceScene);
+        Assert.Equal(1, departure.Sample(0).Single(s => s.ShapeId == 8).Opacity);
+        Assert.Equal(0.5, departure.Sample(0.5).Single(s => s.ShapeId == 8).Opacity);
+        Assert.Equal(0, departure.Sample(1).Single(s => s.ShapeId == 8).Opacity);
+        Assert.Equal(100, departure.Sample(0.5).Single(s => s.ShapeId == 7).TranslateXDip);
+        target.Shapes.Add(new SlideShape { Id = 9, ExtentCxEmu = 100, ExtentCyEmu = 100 });
         Assert.Null(PresentationVideoMorphPlanner.Plan(target.Transition!, source, target));
+        target.Shapes.RemoveAt(1);
         source.Shapes.RemoveAt(1);
         target.Shapes.Add(new SlideShape { Id = 9, ExtentCxEmu = 0, ExtentCyEmu = 100 });
         Assert.Null(PresentationVideoMorphPlanner.Plan(target.Transition!, source, target));
@@ -132,7 +140,7 @@ public sealed class PresentationVideoMorphTests
             (_, index, _, _) => [(byte)(index + 10)], renderShapes: renderer);
         if (matching)
         {
-            Assert.True(package.Frames.Count > 2);
+            Assert.True(package.Frames.Count > 2, string.Join("; ", package.TimelineDiagnostics));
             Assert.Contains(renderer.Translations, x => x > -200 && x < 0);
             Assert.Empty(package.TimelineDiagnostics);
         }
@@ -152,6 +160,46 @@ public sealed class PresentationVideoMorphTests
             (_, index, _, _) => [(byte)(index + 10)], renderShapes: new SceneRenderer(true, differentBases: true));
         Assert.Equal(2, package.Frames.Count);
         Assert.Contains(package.TimelineDiagnostics, d => d.Contains("Morph") && d.Contains("static"));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void DepartureExportChecksBothEndpoints(bool matchingEnd)
+    {
+        var deck = Deck();
+        deck.Slides[0].Shapes.Add(new SlideShape { Id = 8, ExtentCxEmu = 100, ExtentCyEmu = 100 });
+        var renderer = new DepartureRenderer(matchingEnd);
+        var package = PresentationVideoFramePackageExecutor.BuildPackage(deck,
+            new PresentationVideoExportRequest(SecondsPerSlide: 2, UseRecordedTimings: false),
+            (_, index, _, _) => [(byte)(index + 10)], renderShapes: renderer);
+        if (matchingEnd)
+        {
+            Assert.True(package.Frames.Count > 2, string.Join("; ", package.TimelineDiagnostics));
+            Assert.Contains(renderer.DepartureOpacities, opacity => opacity > 0 && opacity < 1);
+            Assert.Empty(package.TimelineDiagnostics);
+        }
+        else
+        {
+            Assert.Equal(2, package.Frames.Count);
+            Assert.Contains(package.TimelineDiagnostics, d => d.Contains("Morph") && d.Contains("static"));
+        }
+    }
+
+    private sealed class DepartureRenderer(bool matchingEnd) : IPresentationVideoShapeAnimationRenderer
+    {
+        public List<double> DepartureOpacities { get; } = [];
+
+        public byte[] RenderSlide(Presentation presentation, int slideIndex, int width, int height,
+            IReadOnlyList<PresentationVideoShapeAnimationState> states)
+        {
+            if (states.Count == 0) return [slideIndex == 0 ? (byte)1 : (byte)2];
+            if (states.All(s => s.Opacity == 0)) return [3];
+            Assert.Equal(0, slideIndex);
+            var opacity = states.Single(s => s.ShapeId == 8).Opacity;
+            DepartureOpacities.Add(opacity);
+            return opacity == 1 ? [1] : opacity == 0 ? [matchingEnd ? (byte)2 : (byte)4] : [5];
+        }
     }
 
     private sealed class SceneRenderer(bool matching, bool differentBases = false) : IPresentationVideoShapeAnimationRenderer
