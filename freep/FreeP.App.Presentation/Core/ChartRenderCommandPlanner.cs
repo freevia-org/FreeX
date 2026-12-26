@@ -277,7 +277,7 @@ public static class ChartRenderCommandPlanner
         }
         foreach (var primitive in scene.ComboBubbles)
             commands.Add(new ChartRenderCommand.Bubble(primitive));
-        foreach (var axis in scene.ComboXyAxes)
+        foreach (var axis in scene.ComboXyAxes.Concat(scene.ComboCategoryAxes))
         {
             foreach (var tick in axis.Ticks)
                 AddLine(commands, tick, axis.Stroke);

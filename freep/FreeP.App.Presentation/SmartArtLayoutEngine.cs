@@ -188,6 +188,10 @@ public static class SmartArtLayoutEngine
         if (IsPictureAccentProcessLayout(data.LayoutUniqueId))
             return LayoutPictureAccentProcess(nodes, frameXEmu, frameYEmu, frameCxEmu, frameCyEmu, stylePlan);
 
+        if (data.Family == SmartArtFamily.List &&
+            data.LayoutUniqueId.Replace('\\', '/').Trim().Split('/').Last().Equals("chevronList", StringComparison.OrdinalIgnoreCase))
+            return LayoutChevronList(data, frameXEmu, frameYEmu, frameCxEmu, frameCyEmu, stylePlan);
+
         if (IsVerticalChevronListLayout(data.LayoutUniqueId))
             return LayoutVerticalChevronList(nodes, frameXEmu, frameYEmu, frameCxEmu, frameCyEmu, stylePlan);
 
@@ -4443,6 +4447,43 @@ public static class SmartArtLayoutEngine
         };
         clone.Children.AddRange(visibleChildren);
         return clone;
+    }
+
+    private static IReadOnlyList<SlideShape>? LayoutChevronList(
+        SmartArtData data, long x, long y, long w, long h, SmartArtStylePlan styles)
+    {
+        if (w <= 0 || h <= 0 || data.Nodes.Count is < 1 or > 4 || data.Nodes.Any(r =>
+            string.IsNullOrWhiteSpace(r.Text) || r.Children.Count is < 1 or > 4 ||
+            r.Children.Any(c => string.IsNullOrWhiteSpace(c.Text) || c.Children.Count != 0)) ||
+            data.Nodes.Sum(r => r.Children.Count) > 12)
+            return null;
+
+        long padX = Math.Max((long)(w * OuterPaddingFrac), 1);
+        long padY = Math.Max((long)(h * OuterPaddingFrac), 1);
+        long gapX = Math.Max((long)(w * GapFrac), 1);
+        long gapY = Math.Max((long)(h * GapFrac), 1);
+        long innerW = Math.Max(w - 2 * padX, 1);
+        long rowH = Math.Max((h - 2 * padY - (data.Nodes.Count - 1) * gapY) / data.Nodes.Count, 1);
+        long headW = Math.Max(innerW / 4, 1);
+        long childArea = Math.Max(innerW - headW - gapX, 1);
+        uint id = 2200;
+        var shapes = new List<SlideShape>();
+        for (int i = 0; i < data.Nodes.Count; i++)
+        {
+            var root = data.Nodes[i];
+            long top = y + padY + i * (rowH + gapY);
+            shapes.Add(MakeBox(id++, root.Text, styles.GetNodeStyle(i, root.Level, SmartArtFamily.List),
+                x + padX, top, headW, rowH, shapeKind: DrawingShapeKind.Chevron));
+            long childW = Math.Max((childArea - (root.Children.Count - 1) * gapX) / root.Children.Count, 1);
+            for (int j = 0; j < root.Children.Count; j++)
+            {
+                var child = root.Children[j];
+                shapes.Add(MakeBox(id++, child.Text, styles.GetNodeStyle(i, child.Level, SmartArtFamily.List),
+                    x + padX + headW + gapX + j * (childW + gapX), top, childW, rowH,
+                    shapeKind: DrawingShapeKind.Chevron, bold: false));
+            }
+        }
+        return shapes;
     }
 
     private static IReadOnlyList<SlideShape>? LayoutCirclePictureHierarchy(

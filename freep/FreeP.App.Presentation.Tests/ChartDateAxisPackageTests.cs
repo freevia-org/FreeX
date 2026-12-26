@@ -7,6 +7,37 @@ namespace FreeP.App.Compositor.Tests;
 public sealed class ChartDateAxisPackageTests
 {
     [Fact]
+    public void Combo_IndependentCategoryAxisRoundTrips()
+    {
+        var chart = new ChartShape { ChartType = ChartType.ColumnClustered, SecondaryValueAxis = new ChartAxis { AxisPosition = "r" } };
+        chart.Categories.AddRange(["2024-02-28", "2024-02-29", "2024-03-03"]);
+        chart.CategoryAxis.IsDateAxis = true;
+        var axis = new ChartAxis
+        {
+            IsDateAxis = true, AxisPosition = "t", ReverseOrder = true,
+            NumberFormatCode = "mmm d", MajorTimeUnit = ChartDateAxisTimeUnit.Days, MajorUnit = 2
+        };
+        chart.AdditionalPlotGroups.Add(new ChartPlotGroup { ChartType = ChartType.Line, XAxis = axis });
+        chart.Series.Add(new ChartSeries { Values = { 2, 4, 3 } });
+        chart.Series.Add(new ChartSeries { PlotGroupIndex = 1, OverrideChartType = ChartType.Line, OnSecondaryAxis = true, Values = { 1, 2, 3 } });
+        var slide = new Slide();
+        slide.Shapes.Add(new SlideShape { Id = 1, Kind = SlideShapeKind.Chart, Chart = chart, ExtentCxEmu = 1000000, ExtentCyEmu = 1000000 });
+        var presentation = new Presentation();
+        presentation.Slides.Add(slide);
+        using var stream = new MemoryStream();
+        PptxPackageWriter.Write(presentation, stream);
+        stream.Position = 0;
+        var restored = PptxPackageReader.Read(stream).Slides[0].Shapes[0].Chart!;
+        var secondary = restored.AdditionalPlotGroups.Single().XAxis!;
+        secondary.IsDateAxis.Should().BeTrue();
+        secondary.ReverseOrder.Should().BeTrue();
+        secondary.AxisPosition.Should().Be("t");
+        secondary.NumberFormatCode.Should().Be("mmm d");
+        secondary.MajorUnit.Should().Be(2);
+        restored.CategoryAxis.ReverseOrder.Should().BeFalse();
+    }
+
+    [Fact]
     public void DateAxis_RoundTripsIdentityUnitsIntervalsAndBounds()
     {
         var chart = new ChartShape { ChartType = ChartType.Line };

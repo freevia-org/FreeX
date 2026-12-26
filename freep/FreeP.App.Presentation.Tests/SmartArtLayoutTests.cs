@@ -1160,6 +1160,32 @@ public sealed class SmartArtLayoutTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public void ChevronList_UsesEditableGroupedRowsOrFallsBack(bool deep)
+    {
+        var data = MakeData(SmartArtFamily.List, "Discover", "Deliver");
+        data.LayoutUniqueId = "urn:microsoft.com/office/officeart/2005/8/layout/chevronList";
+        data.Nodes[0].Children.Add(new SmartArtNode { Text = "Research", Level = 1 });
+        data.Nodes[0].Children.Add(new SmartArtNode { Text = "Review", Level = 1 });
+        data.Nodes[1].Children.Add(new SmartArtNode { Text = "Launch", Level = 1 });
+        if (deep) data.Nodes[0].Children[0].Children.Add(new SmartArtNode { Text = "Detail", Level = 2 });
+        var shapes = SmartArtLayoutEngine.Layout(data, FrameX, FrameY, FrameCx, FrameCy, DefaultTheme());
+        if (deep)
+        {
+            shapes.Should().BeNull();
+            return;
+        }
+        shapes.Should().NotBeNull();
+        shapes!.Should().HaveCount(5);
+        shapes.Should().OnlyContain(s => s.AutoShapeKind == DrawingShapeKind.Chevron);
+        shapes.Select(s => s.PlainText).Should().Equal("Discover", "Research", "Review", "Deliver", "Launch");
+        shapes[1].OffsetYEmu.Should().Be(shapes[0].OffsetYEmu);
+        shapes[2].OffsetXEmu.Should().BeGreaterThan(shapes[1].OffsetXEmu);
+        shapes[3].OffsetYEmu.Should().BeGreaterThan(shapes[0].OffsetYEmu);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public void CirclePictureHierarchy_UsesClippedPicturesAndCaptionsOrFallsBack(bool deep)
     {
         var data = MakeData(SmartArtFamily.Hierarchy, "Root");
