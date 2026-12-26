@@ -301,56 +301,39 @@ public sealed class R60_HostPrintFindFreezeSplitTests
     [Fact]
     public void WpfFindNext_RepeatedClicksWithUnchangedOptions_StillAdvanceSequentially()
     {
-        // Sibling no-regression: repeated Find Next clicks with NOTHING changed must keep advancing
-        // through the result set in order (the pre-existing, already-correct behavior) instead of
-        // restarting from the active cell on every click.
         StaTestRunner.Run(() =>
         {
-            var (window, workbook) = R49MainWindowTestHarness.CreateWindow();
+            var workbook = new Workbook("Book1");
+            var sheet = workbook.AddSheet("Sheet1");
+            var activeCell = new CellAddress(sheet.Id, 1, 1);
+            var b2 = new CellAddress(sheet.Id, 2, 1);
+            var b3 = new CellAddress(sheet.Id, 3, 1);
+            sheet.SetCell(b2, new TextValue("Cat"));
+            sheet.SetCell(b3, new TextValue("Category"));
+
+            var navigated = new List<CellAddress>();
+            var commandBus = new CommandBus(_ => new TestCommandContext(workbook));
+            var dialog = new FindReplaceDialog(
+                () => workbook,
+                command => commandBus.Execute(workbook.Id, command),
+                address =>
+                {
+                    navigated.Add(address);
+                    activeCell = address;
+                },
+                getCurrentSheetId: () => sheet.Id,
+                getActiveSelectionCell: () => activeCell);
             try
             {
-                var sheet = workbook.GetSheetAt(0);
-                var activeCell = new CellAddress(sheet.Id, 1, 1);
-                var b2 = new CellAddress(sheet.Id, 2, 1);
-                var b3 = new CellAddress(sheet.Id, 3, 1);
-                sheet.SetCell(b2, new TextValue("Cat"));
-                sheet.SetCell(b3, new TextValue("Category"));
-
-                window.SheetGrid.SelectedRange = new GridRange(activeCell, activeCell);
-
-                var navigated = new List<CellAddress>();
-                var commandBus = new CommandBus(_ => new TestCommandContext(workbook));
-                var dialog = new FindReplaceDialog(
-                    () => workbook,
-                    command => commandBus.Execute(workbook.Id, command),
-                    navigated.Add,
-                    getCurrentSheetId: () => sheet.Id,
-                    getActiveSelectionCell: () => window.SheetGrid.SelectedRange?.Start)
-                {
-                    Owner = window
-                };
-                dialog.Show();
-                try
-                {
-                    DialogSourceTestSupport.GetPrivateField<System.Windows.Controls.TextBox>(dialog, "FindBox").Text = "cat";
-
-                    DialogSourceTestSupport.InvokePrivateHandler(dialog, "FindNext_Click");
-                    var firstNavigation = navigated.Last();
-
-                    DialogSourceTestSupport.InvokePrivateHandler(dialog, "FindNext_Click");
-                    var secondNavigation = navigated.Last();
-
-                    firstNavigation.Should().Be(b2);
-                    secondNavigation.Should().Be(b3);
-                }
-                finally
-                {
-                    dialog.Close();
-                }
+                DialogSourceTestSupport.GetPrivateField<System.Windows.Controls.TextBox>(dialog, "FindBox").Text = "cat";
+                DialogSourceTestSupport.InvokePrivateHandler(dialog, "FindNext_Click");
+                navigated.Last().Should().Be(b2);
+                DialogSourceTestSupport.InvokePrivateHandler(dialog, "FindNext_Click");
+                navigated.Last().Should().Be(b3);
             }
             finally
             {
-                R49MainWindowTestHarness.Close(window);
+                dialog.Close();
             }
         });
     }

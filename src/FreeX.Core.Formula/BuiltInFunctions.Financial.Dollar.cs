@@ -14,6 +14,8 @@ public static partial class BuiltInFunctions
 
     private static ScalarValue DollardeScalar(ScalarValue dollarValue, ScalarValue fractionValue)
     {
+        // Excel rejects logical arguments rather than coercing them to 0 or 1.
+        if (dollarValue is BoolValue || fractionValue is BoolValue) return ErrorValue.Value;
         double rawFraction = ToNumber(fractionValue);
         return DollardeScalar(dollarValue, rawFraction);
     }
@@ -45,6 +47,8 @@ public static partial class BuiltInFunctions
 
     private static ScalarValue DollarfrScalar(ScalarValue dollarValue, ScalarValue fractionValue)
     {
+        // Excel rejects logical arguments rather than coercing them to 0 or 1.
+        if (dollarValue is BoolValue || fractionValue is BoolValue) return ErrorValue.Value;
         double rawFraction = ToNumber(fractionValue);
         return DollarfrScalar(dollarValue, rawFraction);
     }
