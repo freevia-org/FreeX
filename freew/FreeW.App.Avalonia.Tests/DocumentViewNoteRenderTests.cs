@@ -26,6 +26,36 @@ namespace FreeW.App.Avalonia.Tests;
 /// </summary>
 public sealed class DocumentViewNoteRenderTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task NoteHyperlinks_AreFollowableAndExported(bool endnote)
+    {
+        var ran = await OnUiThread(() =>
+        {
+            var doc = endnote ? DocWithEndnote(1, "") : DocWithFootnote(1, "");
+            var content = endnote ? doc.Endnotes[1].Content : doc.Footnotes[1].Content;
+            content.Clear();
+            var paragraph = new Paragraph();
+            paragraph.Runs.Add(new Run("External") { HyperlinkUrl = "https://example.test", HyperlinkTooltip = "Tip" });
+            paragraph.Runs.Add(new Run(" Internal") { HyperlinkAnchor = "Target" });
+            content.Add(paragraph);
+
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 4000));
+            var external = view.NoteRenderItems.First(item => item.Text.Contains("External"));
+            string? activated = null;
+            view.HyperlinkActivated += url => activated = url;
+            view.FollowHyperlinkAtPointForTest(new Point(external.X + 1, external.Y + 1)).Should().BeTrue();
+            activated.Should().Be("https://example.test");
+            var links = view.BuildPdfContent().Pages.SelectMany(page => page.LinkOverlays ?? []).ToArray();
+            links.Should().Contain(link => link.Uri == "https://example.test" && link.Tooltip == "Tip");
+            links.Should().Contain(link => link.DestinationName == "Target");
+        });
+        Assert.True(ran);
+    }
+
     [Fact]
     public async Task Endnotes_StartBelowTheFinalTableRow()
     {
