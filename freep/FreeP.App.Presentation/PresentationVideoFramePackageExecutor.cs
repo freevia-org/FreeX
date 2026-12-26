@@ -223,10 +223,45 @@ public static class PresentationVideoFramePackageExecutor
         // Stage only the frame payloads, not the renderer's individual image arrays.
         using var frameData = new PackageSizeLimitedStream(maxPackageBytes);
         byte[]? previous = null;
+        var morphPlans = new PresentationVideoMorphPlan?[storyboard.Segments.Count];
+        var morphFallbacks = new bool[storyboard.Segments.Count];
         var transitions = storyboard.Segments.Select((segment, index) =>
         {
             if (index == 0 || segment.Duration <= TimeSpan.Zero) return null;
             var transition = presentation.Slides[segment.SlideIndex].Transition;
+            if (transition?.Kind == TransitionKind.Morph)
+            {
+                if (transition.DurationMs <= 0) return null;
+                morphFallbacks[index] = true;
+                if (renderShapes is null) return null;
+                var sourceIndex = storyboard.Segments[index - 1].SlideIndex;
+                var morph = PresentationVideoMorphPlanner.Plan(transition,
+                    presentation.Slides[sourceIndex], presentation.Slides[segment.SlideIndex]);
+                if (morph is null) return null;
+
+                // Exact PNG equality is intentionally conservative: it also checks
+                // backgrounds, inherited content, object appearance and painter order.
+                cancellationToken.ThrowIfCancellationRequested();
+                var source = renderShapes.RenderSlide(presentation, sourceIndex,
+                    storyboard.OutputWidthPx, storyboard.OutputHeightPx, []);
+                var start = renderShapes.RenderSlide(presentation, segment.SlideIndex,
+                    storyboard.OutputWidthPx, storyboard.OutputHeightPx, morph.Sample(0));
+                if (source.Length == 0 || !source.AsSpan().SequenceEqual(start)) return null;
+                // Compare the uncovered scene too: a difference hidden behind an
+                // object at the start must not appear when that object moves.
+                var sourceHidden = presentation.Slides[sourceIndex].Shapes.Select(s =>
+                    new PresentationVideoShapeAnimationState(s.Id, 0, 0, 0, 1, 1)).ToArray();
+                var targetHidden = presentation.Slides[segment.SlideIndex].Shapes.Select(s =>
+                    new PresentationVideoShapeAnimationState(s.Id, 0, 0, 0, 1, 1)).ToArray();
+                var sourceBase = renderShapes.RenderSlide(presentation, sourceIndex,
+                    storyboard.OutputWidthPx, storyboard.OutputHeightPx, sourceHidden);
+                var targetBase = renderShapes.RenderSlide(presentation, segment.SlideIndex,
+                    storyboard.OutputWidthPx, storyboard.OutputHeightPx, targetHidden);
+                if (sourceBase.Length == 0 || !sourceBase.AsSpan().SequenceEqual(targetBase)) return null;
+                morphPlans[index] = morph;
+                morphFallbacks[index] = false;
+                return transition;
+            }
             if (renderTransition is null && (renderFade is null || transition?.Kind != TransitionKind.Fade || transition.FadeThroughBlack))
                 return null;
             return transition;
@@ -237,6 +272,9 @@ public static class PresentationVideoFramePackageExecutor
                     .Count(sample => sample.TransitionProgress.HasValue)
                 : 0).ToArray();
         var diagnostics = new List<string>();
+        for (int i = 0; i < morphFallbacks.Length; i++)
+            if (morphFallbacks[i])
+                diagnostics.Add($"Slide {storyboard.Segments[i].SlideNumber}: Morph scene unavailable or initial scene differs. Exporting the static slide.");
         var animationPlans = new PresentationVideoShapeAnimationPlan?[storyboard.Segments.Count];
         var animationWindows = new TimeSpan[storyboard.Segments.Count];
         var transitionWindows = new TimeSpan[storyboard.Segments.Count];
@@ -361,7 +399,10 @@ public static class PresentationVideoFramePackageExecutor
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 var image = sample.TransitionProgress is double progress
-                    ? renderTransition is not null
+                    ? morphPlans[index] is { } morph
+                        ? renderShapes!.RenderSlide(presentation, segment.SlideIndex,
+                            storyboard.OutputWidthPx, storyboard.OutputHeightPx, morph.Sample(progress))
+                        : renderTransition is not null
                         ? renderTransition(previous!, bytes, transitionFrame! with { Progress = progress })
                         : renderFade!(previous!, bytes, progress)
                     : bytes;

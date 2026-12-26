@@ -1,0 +1,99 @@
+using FreeP.Core.Model;
+using Xunit;
+
+namespace FreeP.App.Compositor.Tests;
+
+public sealed class PresentationVideoMorphTests
+{
+    private static Presentation Deck()
+    {
+        var deck = Presentation.CreateEmpty();
+        deck.Slides.Clear();
+        var source = new Slide();
+        var target = new Slide { Transition = new SlideTransition { Kind = TransitionKind.Morph, DurationMs = 500 } };
+        source.Shapes.Add(new SlideShape { Id = 7, OffsetXEmu = 100 * 9525, OffsetYEmu = 80 * 9525,
+            ExtentCxEmu = 200 * 9525, ExtentCyEmu = 100 * 9525 });
+        target.Shapes.Add(new SlideShape { Id = 7, OffsetXEmu = 300 * 9525, OffsetYEmu = 120 * 9525,
+            ExtentCxEmu = 200 * 9525, ExtentCyEmu = 100 * 9525 });
+        deck.Slides.Add(source);
+        deck.Slides.Add(target);
+        return deck;
+    }
+
+    [Fact]
+    public void SamplesObjectSpaceTranslationAndClampsEndpoints()
+    {
+        var deck = Deck();
+        var plan = Assert.IsType<PresentationVideoMorphPlan>(PresentationVideoMorphPlanner.Plan(
+            deck.Slides[1].Transition!, deck.Slides[0], deck.Slides[1]));
+        Assert.Equal(new PresentationVideoShapeAnimationState(7, 1, -200, -40, 1, 1), Assert.Single(plan.Sample(-1)));
+        Assert.Equal(new PresentationVideoShapeAnimationState(7, 1, -100, -20, 1, 1), Assert.Single(plan.Sample(0.5)));
+        Assert.Equal(new PresentationVideoShapeAnimationState(7, 1, 0, 0, 1, 1), Assert.Single(plan.Sample(2)));
+    }
+
+    [Fact]
+    public void UnsupportedScenesStayStatic()
+    {
+        var deck = Deck();
+        var source = deck.Slides[0];
+        var target = deck.Slides[1];
+        var transition = target.Transition!;
+        transition.MorphOption = "byWord";
+        Assert.Null(PresentationVideoMorphPlanner.Plan(transition, source, target));
+        transition.MorphOption = "byObject";
+        target.Shapes[0].ExtentCxEmu++;
+        Assert.Null(PresentationVideoMorphPlanner.Plan(transition, source, target));
+        target.Shapes[0].ExtentCxEmu--;
+        target.Shapes[0].Id = 0;
+        Assert.Null(PresentationVideoMorphPlanner.Plan(transition, source, target));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ExportRequiresMatchingInitialScene(bool matching)
+    {
+        var deck = Deck();
+        var renderer = new SceneRenderer(matching);
+        var package = PresentationVideoFramePackageExecutor.BuildPackage(deck,
+            new PresentationVideoExportRequest(SecondsPerSlide: 2, UseRecordedTimings: false),
+            (_, index, _, _) => [(byte)(index + 10)], renderShapes: renderer);
+        if (matching)
+        {
+            Assert.True(package.Frames.Count > 2);
+            Assert.Contains(renderer.Translations, x => x > -200 && x < 0);
+            Assert.Empty(package.TimelineDiagnostics);
+        }
+        else
+        {
+            Assert.Equal(2, package.Frames.Count);
+            Assert.Contains(package.TimelineDiagnostics, d => d.Contains("Morph") && d.Contains("static"));
+        }
+    }
+
+    [Fact]
+    public void ExportRejectsDifferentUncoveredScenes()
+    {
+        var deck = Deck();
+        var package = PresentationVideoFramePackageExecutor.BuildPackage(deck,
+            new PresentationVideoExportRequest(SecondsPerSlide: 2, UseRecordedTimings: false),
+            (_, index, _, _) => [(byte)(index + 10)], renderShapes: new SceneRenderer(true, differentBases: true));
+        Assert.Equal(2, package.Frames.Count);
+        Assert.Contains(package.TimelineDiagnostics, d => d.Contains("Morph") && d.Contains("static"));
+    }
+
+    private sealed class SceneRenderer(bool matching, bool differentBases = false) : IPresentationVideoShapeAnimationRenderer
+    {
+        public List<double> Translations { get; } = [];
+
+        public byte[] RenderSlide(Presentation presentation, int slideIndex, int width, int height,
+            IReadOnlyList<PresentationVideoShapeAnimationState> states)
+        {
+            if (states.Count == 0) return [1];
+            if (states[0].Opacity == 0) return [differentBases ? (byte)(slideIndex + 3) : (byte)3];
+            var x = states[0].TranslateXDip;
+            Translations.Add(x);
+            return [x == -200 && matching ? (byte)1 : (byte)2];
+        }
+    }
+}
