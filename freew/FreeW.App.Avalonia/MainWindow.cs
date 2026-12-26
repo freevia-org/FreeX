@@ -3943,6 +3943,7 @@ public sealed partial class MainWindow : Window
     /// </summary>
     private async Task ExportPdfAsync()
     {
+        CommitPendingNotesForSnapshot();
         var plan = FreeWExportWorkflow.CreatePlan(
             FreeWExportFormat.Pdf,
             _fileWorkflow.CurrentFileNameWithoutExtensionOr(FileText.FallbackDisplayName));
@@ -3975,6 +3976,7 @@ public sealed partial class MainWindow : Window
 
     internal async Task PrintAsync(TextDocument? document)
     {
+        CommitPendingNotesForSnapshot();
         var priorFocus = FocusManager?.GetFocusedElement();
         using var cancellation = new CancellationTokenSource();
         _printCancellation = cancellation;
@@ -4018,6 +4020,7 @@ public sealed partial class MainWindow : Window
     /// </summary>
     private async Task ExportXpsAsync()
     {
+        CommitPendingNotesForSnapshot();
         var plan = FreeWExportWorkflow.CreatePlan(
             FreeWExportFormat.Xps,
             _fileWorkflow.CurrentFileNameWithoutExtensionOr(FileText.FallbackDisplayName));
