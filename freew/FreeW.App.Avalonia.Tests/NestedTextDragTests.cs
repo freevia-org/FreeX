@@ -7,6 +7,52 @@ namespace FreeW.App.Avalonia.Tests;
 public sealed class NestedTextDragTests
 {
     [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task Cross_cell_multi_paragraph_drag_preserves_review_and_undo(bool copy, bool tracked)
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var inner = Table.Create(1, 2);
+            var source = inner.Rows[0].Cells[0];
+            source.Paragraphs.Clear();
+            source.Paragraphs.Add(new Paragraph("abc"));
+            source.Paragraphs.Add(new Paragraph("def"));
+            var destination = inner.Rows[0].Cells[1];
+            destination.Paragraphs.Clear();
+            destination.Paragraphs.Add(new Paragraph("XYZ"));
+            var outer = Table.Create(1, 1);
+            outer.Rows[0].Cells[0].NestedTables.Add(inner);
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            document.Blocks.Add(outer);
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.Measure(new Size(816, 2000));
+            var stops = view.NestedCaretStopsForTest.ToArray();
+            if (tracked) view.ToggleTrackChanges();
+            view.PlaceNestedCaretForTest(stops.Single(s => s.Text == "abc" && s.Offset == 1).Point).Should().BeTrue();
+            view.PlaceNestedCaretForTest(stops.Single(s => s.Text == "def" && s.Offset == 2).Point, true).Should().BeTrue();
+            view.TryArmNestedTextDragForTest(stops.Single(s => s.Text == "abc" && s.Offset == 2).Point).Should().BeTrue();
+            var drop = stops.Single(s => s.Text == "XYZ" && s.Offset == 1).Point;
+            view.UpdateNestedTextDragForTest(drop, copy);
+            view.CommitNestedTextDragForTest(drop, copy);
+            if (tracked) view.AcceptAllRevisions().Should().BeTrue();
+            destination.Paragraphs.Select(p => p.PlainText).Should().Equal("Xbc", "deYZ");
+            source.Paragraphs.Select(p => p.PlainText).Should().Equal(copy ? ["abc", "def"] : ["af"]);
+            if (!tracked)
+            {
+                view.Undo();
+                destination.PlainText.Should().Be("XYZ");
+                source.Paragraphs.Select(p => p.PlainText).Should().Equal("abc", "def");
+            }
+        });
+        ran.Should().BeTrue();
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task Tracked_move_reconciles_insertions_removed_from_end_paragraph(bool accept)

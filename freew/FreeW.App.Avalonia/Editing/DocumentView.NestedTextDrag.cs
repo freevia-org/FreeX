@@ -65,14 +65,15 @@ public sealed partial class DocumentView
             return;
         }
         if (IsEditingLocked || _bus.IsUndoGroupOpen || NestedTextHit(point) is not { } target
-            || target.Block != drag.Caret.Block || !SameNestedCell(target.Address, drag.Caret.Address)
+            || !SameNestedTable(target, drag.Caret)
             || NestedSelectionRanges() is not { Count: > 0 } ranges) return;
         var first = ranges[0];
         var last = ranges[^1];
         var startIndex = NestedLeaf(first.Address).ParagraphIndex;
         var endIndex = NestedLeaf(last.Address).ParagraphIndex;
         var targetIndex = NestedLeaf(target.Address).ParagraphIndex;
-        if (targetIndex >= startIndex && targetIndex <= endIndex
+        var sameCell = SameNestedCell(target.Address, first.Address);
+        if (sameCell && targetIndex >= startIndex && targetIndex <= endIndex
             && (targetIndex != startIndex || target.Offset >= first.Start)
             && (targetIndex != endIndex || target.Offset <= last.End)) return;
         if (!copy && TrackChangesEnabled)
@@ -125,22 +126,22 @@ public sealed partial class DocumentView
                     || NestedLeaf(current.Address).ParagraphIndex != startIndex) return;
             }
             if (_nestedCaret is not { } active || ResolveNestedTable(active) is not { } table) return;
-            var leaf = NestedLeaf(first.Address);
+            var leaf = NestedLeaf(target.Address);
             var cell = table.Rows[leaf.RowIndex].Cells[leaf.CellIndex];
             var offset = target.Offset;
-            if (!copy && TrackChangesEnabled && targetIndex == endIndex && target.Offset > last.End)
+            if (!copy && sameCell && TrackChangesEnabled && targetIndex == endIndex && target.Offset > last.End)
             {
                 // Ordinary tracked paragraph breaks remain in place; only own inserted text shrinks.
                 var removed = oldEndLength - cell.Paragraphs[endIndex].PlainText.Length;
                 if (removed < 0 || removed > last.End) return;
                 offset -= removed;
             }
-            else if (!copy && !TrackChangesEnabled && ranges.Count > 1 && targetIndex >= endIndex)
+            else if (!copy && sameCell && !TrackChangesEnabled && ranges.Count > 1 && targetIndex >= endIndex)
             {
                 if (targetIndex == endIndex) offset = first.Start + target.Offset - last.End;
                 targetIndex -= endIndex - startIndex;
             }
-            else if (!copy && ranges.Count == 1)
+            else if (!copy && sameCell && ranges.Count == 1)
             {
                 var removed = oldLength - first.Paragraph.PlainText.Length;
                 if (removed < 0 || removed > first.End - first.Start) return;
@@ -148,7 +149,7 @@ public sealed partial class DocumentView
             }
             if (targetIndex < 0 || targetIndex >= cell.Paragraphs.Count
                 || offset < 0 || offset > cell.Paragraphs[targetIndex].PlainText.Length) return;
-            _nestedCaret = target with { Address = WithNestedParagraph(first.Address, targetIndex),
+            _nestedCaret = target with { Address = WithNestedParagraph(target.Address, targetIndex),
                 Paragraph = cell.Paragraphs[targetIndex], Offset = offset };
             _nestedAnchor = offset;
             _nestedAnchorParagraph = null;
