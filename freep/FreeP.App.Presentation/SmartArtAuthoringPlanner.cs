@@ -143,6 +143,7 @@ public enum SmartArtLayoutPreset
     TableHierarchy,
     PictureGrid,
     AlternatingPictureCircles,
+    ThemePictureGrid,
 }
 
 /// <summary>PowerPoint SmartArt Quick Style choices exposed by the native gallery.</summary>
@@ -292,6 +293,7 @@ public static class SmartArtAuthoringPlanner
     public const string LabeledHierarchyLayoutCommandId = "freep.smartart.layout.labeled-hierarchy";
     public const string TableHierarchyLayoutCommandId = "freep.smartart.layout.table-hierarchy";
     public const string PictureGridLayoutCommandId = "freep.smartart.layout.picture-grid";
+    public const string ThemePictureGridLayoutCommandId = "freep.smartart.layout.theme-picture-grid";
     public const string SimpleQuickStyleCommandId = "freep.smartart.style.simple";
     public const string ModerateQuickStyleCommandId = "freep.smartart.style.moderate";
     public const string IntenseQuickStyleCommandId = "freep.smartart.style.intense";
@@ -611,11 +613,15 @@ public static class SmartArtAuthoringPlanner
             SmartArtLayoutPreset.ContinuousPictureList or
             SmartArtLayoutPreset.PictureGrid or
             SmartArtLayoutPreset.AlternatingPictureCircles or
+            SmartArtLayoutPreset.ThemePictureGrid or
             SmartArtLayoutPreset.VerticalPictureList);
         if (pictureLayout && (smartArt.Data is null || smartArt.Data.Nodes.Count == 0))
         {
             return NotAppliedLayout("Picture-based SmartArt layouts require a SmartArt data model with at least one node.");
         }
+        if (preset == SmartArtLayoutPreset.ThemePictureGrid && smartArt.Data!.Nodes is { } gridNodes &&
+            (gridNodes.Count > 5 || gridNodes.Any(n => n.IsAssistant || n.Children.Count != 0 || string.IsNullOrWhiteSpace(n.Text))))
+            return NotAppliedLayout("Theme Picture Grid requires one to five flat, labeled nodes.");
 
         var layoutPart = smartArt.Parts.Values.FirstOrDefault(candidate =>
             candidate.ContentType.Contains("diagramLayout", StringComparison.OrdinalIgnoreCase) ||
@@ -795,6 +801,8 @@ public static class SmartArtAuthoringPlanner
                 ("urn:microsoft.com/office/officeart/2005/8/layout/pictureGrid", SmartArtFamily.List),
             SmartArtLayoutPreset.AlternatingPictureCircles =>
                 ("urn:microsoft.com/office/officeart/2008/layout/alternatingPictureCircles", SmartArtFamily.List),
+            SmartArtLayoutPreset.ThemePictureGrid =>
+                ("urn:microsoft.com/office/officeart/2011/layout/ThemePictureGrid", SmartArtFamily.List),
             _ => throw new ArgumentOutOfRangeException(nameof(preset), preset, null),
         };
 

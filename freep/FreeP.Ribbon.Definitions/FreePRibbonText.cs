@@ -571,6 +571,7 @@ internal static class FreePRibbonText
     public static RibbonText SmartArtVerticalPictureListCommand { get; } = new("Ribbon_Command_SmartArtVerticalPictureList_Label", "Ribbon_Command_SmartArtVerticalPictureList_KeyTip");
     public static RibbonText SmartArtContinuousPictureListCommand { get; } = new("Ribbon_Command_SmartArtContinuousPictureList_Label", "Ribbon_Command_SmartArtContinuousPictureList_KeyTip");
     public static RibbonText SmartArtPictureGridCommand { get; } = new("Ribbon_Command_SmartArtPictureGrid_Label", "Ribbon_Command_SmartArtPictureGrid_KeyTip");
+    public static RibbonText SmartArtThemePictureGridCommand { get; } = new("Ribbon_Command_SmartArtThemePictureGrid_Label", "Ribbon_Command_SmartArtThemePictureGrid_KeyTip");
     public static RibbonText SmartArtPictureAccentProcessCommand { get; } = new("Ribbon_Command_SmartArtPictureAccentProcess_Label", "Ribbon_Command_SmartArtPictureAccentProcess_KeyTip");
     public static RibbonText SmartArtLabeledHierarchyCommand { get; } = new("Ribbon_Command_SmartArtLabeledHierarchy_Label", "Ribbon_Command_SmartArtLabeledHierarchy_KeyTip");
     public static RibbonText SmartArtTableHierarchyCommand { get; } = new("Ribbon_Command_SmartArtTableHierarchy_Label", "Ribbon_Command_SmartArtTableHierarchy_KeyTip");

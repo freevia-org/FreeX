@@ -4,6 +4,21 @@ namespace FreeW.App.Presentation.Tests;
 
 public sealed class HeaderFooterTextSelectionPlannerTests
 {
+    [Theory]
+    [InlineData("A\u0301B", 2)]
+    [InlineData("\U0001F642B", 2)]
+    [InlineData("\U0001F469\u200D\U0001F4BBB", 5)]
+    public void MoveHorizontal_crosses_complete_text_elements(string text, int boundary)
+    {
+        var story = Story(text, "Next");
+        HeaderFooterTextSelectionPlanner.MoveHorizontal(story, new(0, 0), 1)
+            .Should().Be(new HeaderFooterTextPosition(0, boundary));
+        HeaderFooterTextSelectionPlanner.MoveHorizontal(story, new(0, boundary), -1)
+            .Should().Be(new HeaderFooterTextPosition(0, 0));
+        HeaderFooterTextSelectionPlanner.MoveHorizontal(story, new(0, boundary), 2)
+            .Should().Be(new HeaderFooterTextPosition(1, 0));
+    }
+
     [Fact]
     public void Clamp_normalizes_paragraph_and_offset_boundaries()
     {
