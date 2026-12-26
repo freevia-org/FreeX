@@ -4391,52 +4391,46 @@ public sealed partial class DocumentView : Control
         AddPdfNestedBidiLines(EmitBidi);
 
         var emittedDestinationNames = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var location in Bookmarks.List(_doc))
+        foreach (var story in DocumentFieldStories.Enumerate(_doc))
         {
-            if (string.IsNullOrWhiteSpace(location.Name)
-                || !emittedDestinationNames.Add(location.Name)
-                || location.BlockIndex < 0
-                || location.BlockIndex >= _doc.Blocks.Count
-                || _doc.Blocks[location.BlockIndex] is not Paragraph paragraph)
+            if (story.StoryKind != DocumentFieldStoryKind.MainDocument)
+                continue;
+            foreach (var name in story.Paragraph.BookmarkNames)
             {
-                continue;
+                if (string.IsNullOrWhiteSpace(name) || !emittedDestinationNames.Add(name))
+                    continue;
+
+                var target = new BookmarkPageResolution.Target(
+                    story.Paragraph, story.BodyBlockIndex, story.TableRowIndex, story.StoryKind);
+                Point point;
+                if (story.TableRowIndex is null)
+                {
+                    var offset = target.Paragraph.Runs.Take(BookmarkRunIndex(target.Paragraph, name))
+                        .Sum(run => run.Text.Length);
+                    var placed = _placed.Where(item => item.Block == target.BlockIndex && item.Offset >= offset)
+                        .OrderBy(item => item.Offset).ThenBy(item => item.Y)
+                        .Select(item => (PlacedChar?)item).FirstOrDefault()
+                        ?? _placed.Where(item => item.Block == target.BlockIndex)
+                            .OrderBy(item => item.Offset).ThenBy(item => item.Y)
+                            .Select(item => (PlacedChar?)item).FirstOrDefault();
+                    if (placed is not { } glyph)
+                        continue;
+                    point = new Point(glyph.X, glyph.Y);
+                }
+                else if (!TryResolveBookmarkPoint(target, name, out point))
+                    continue;
+
+                var destinationPageIndex = RenderedPageIndexForPoint(point.X, point.Y);
+                if (destinationPageIndex < 0)
+                    continue;
+                while (pageNamedDestinations.Count <= destinationPageIndex)
+                    pageNamedDestinations.Add(new List<Free.Shared.Pdf.PdfNamedDestination>());
+
+                pageNamedDestinations[destinationPageIndex].Add(new Free.Shared.Pdf.PdfNamedDestination(
+                    name,
+                    Math.Max(0, PdfPageX(point.X)),
+                    Math.Max(0, (point.Y - _surfacePlan.PageTopDip(destinationPageIndex)) / PxPerPoint)));
             }
-
-            var targetOffset = 0;
-            var startBoundary = paragraph.BookmarkBoundaries.FirstOrDefault(boundary =>
-                boundary.Kind == BookmarkBoundaryKind.Start
-                && string.Equals(boundary.Name, location.Name, StringComparison.Ordinal));
-            if (startBoundary is not null)
-            {
-                var runLimit = Math.Clamp(startBoundary.RunIndex, 0, paragraph.Runs.Count);
-                targetOffset = paragraph.Runs.Take(runLimit).Sum(run => run.Text?.Length ?? 0);
-            }
-
-            var placement = _placed
-                .Where(item => item.Block == location.BlockIndex && item.Offset >= targetOffset)
-                .OrderBy(item => item.Offset)
-                .ThenBy(item => item.Y)
-                .Select(item => (PlacedChar?)item)
-                .FirstOrDefault()
-                ?? _placed
-                    .Where(item => item.Block == location.BlockIndex)
-                    .OrderBy(item => item.Offset)
-                    .ThenBy(item => item.Y)
-                    .Select(item => (PlacedChar?)item)
-                    .FirstOrDefault();
-            if (placement is not { } target)
-                continue;
-
-            var destinationPageIndex = PageIndexFromPageSpaceY(target.Y + 0.01);
-            if (destinationPageIndex < 0)
-                continue;
-            while (pageNamedDestinations.Count <= destinationPageIndex)
-                pageNamedDestinations.Add(new List<Free.Shared.Pdf.PdfNamedDestination>());
-
-            pageNamedDestinations[destinationPageIndex].Add(new Free.Shared.Pdf.PdfNamedDestination(
-                location.Name,
-                Math.Max(0, PdfPageX(target.X)),
-                Math.Max(0, (target.Y - _surfacePlan.PageTopDip(destinationPageIndex)) / PxPerPoint)));
         }
 
         // Table cell rectangles are already in page space and are painted below glyphs by the live
