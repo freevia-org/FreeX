@@ -238,6 +238,23 @@ public sealed class DocumentNotesPaneSession
         var wrapper = TextDocument.CreateEmpty();
         wrapper.DefaultRun = document.DefaultRun;
         wrapper.DefaultParagraph = document.DefaultParagraph;
+        wrapper.UseWordApplicationDefaultLineSpacing = document.UseWordApplicationDefaultLineSpacing;
+        wrapper.UseWordApplicationDefaultRunFormatting = document.UseWordApplicationDefaultRunFormatting;
+        wrapper.Theme = document.Theme;
+        wrapper.ThemeScriptFonts = document.ThemeScriptFonts;
+        wrapper.Properties.ApplyCoreProperties(document.Properties.ToCoreProperties());
+        wrapper.BibliographyStyle = document.BibliographyStyle;
+        wrapper.Sources.AddRange(document.Sources);
+        wrapper.MultiLevelList.SetNumberFormats(document.MultiLevelList.NumberFormats);
+        foreach (var (id, style) in document.Styles)
+            wrapper.Styles[id] = new DocumentStyle(style);
+        // Field evaluation also reads unmodeled properties and variables from the package XML.
+        wrapper.Preserved.OriginalCoreProperties = document.Preserved.OriginalCoreProperties is { } core ? new(core) : null;
+        wrapper.Preserved.OriginalCustomProperties = document.Preserved.OriginalCustomProperties is { } custom ? new(custom) : null;
+        wrapper.Preserved.OriginalSettings = document.Preserved.OriginalSettings is { } settings ? new(settings) : null;
+        foreach (var part in document.Preserved.Parts.Where(part =>
+            part.PartName.Equals("/docProps/app.xml", StringComparison.OrdinalIgnoreCase)))
+            wrapper.Preserved.Parts.Add(part with { Bytes = (byte[])part.Bytes.Clone() });
         wrapper.Blocks.Clear();
 
         var content = key.IsFootnote

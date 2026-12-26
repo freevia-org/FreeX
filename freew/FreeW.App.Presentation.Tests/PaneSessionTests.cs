@@ -218,6 +218,62 @@ public sealed class ReviewingPaneSessionTests
 public sealed class DocumentNotesPaneSessionTests
 {
     [Fact]
+    public void NoteEditor_ResolvesCustomPropertiesAndVariablesWithoutSharingXml()
+    {
+        var word = System.Xml.Linq.XNamespace.Get("http://schemas.openxmlformats.org/wordprocessingml/2006/main");
+        var custom = System.Xml.Linq.XNamespace.Get("http://schemas.openxmlformats.org/officeDocument/2006/custom-properties");
+        var variant = System.Xml.Linq.XNamespace.Get("http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes");
+        var document = TextDocument.CreateEmpty();
+        document.Preserved.OriginalSettings = new System.Xml.Linq.XElement(word + "settings",
+            new System.Xml.Linq.XElement(word + "docVar", new System.Xml.Linq.XAttribute(word + "name", "Channel"),
+                new System.Xml.Linq.XAttribute(word + "val", "Preview")));
+        document.Preserved.OriginalCustomProperties = new System.Xml.Linq.XElement(custom + "Properties",
+            new System.Xml.Linq.XElement(custom + "property", new System.Xml.Linq.XAttribute("name", "Release"),
+                new System.Xml.Linq.XElement(variant + "lpwstr", "Stable")));
+        document.Footnotes[1] = new Footnote(1, "note");
+        var session = new DocumentNotesPaneSession(() => document,
+            new DocumentNotesPaneMutationActions((_, _, _) => true, (_, _) => true));
+        var editor = session.ShowAndSelect(true, 1).State.EditorDocument!;
+        var paragraph = (Paragraph)editor.Blocks[0];
+        paragraph.Runs.Clear();
+        paragraph.Runs.Add(Run.ComplexFieldRun(" DOCVARIABLE Channel ", "stale"));
+        paragraph.Runs.Add(Run.ComplexFieldRun(" DOCPROPERTY Release ", "stale"));
+        ComplexFieldEngine.Recompute(editor, 0, 0).Should().Be("Preview");
+        ComplexFieldEngine.Recompute(editor, 0, 1).Should().Be("Stable");
+        editor.Preserved.OriginalSettings!.RemoveAll();
+        document.Preserved.OriginalSettings!.HasElements.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void NoteEditor_UsesDetachedDocumentFormattingAndFieldContext(bool footnote)
+    {
+        var document = TextDocument.CreateEmpty();
+        document.Styles["NoteCustom"] = new DocumentStyle { Id = "NoteCustom", Name = "Custom note" };
+        document.Theme = DocumentTheme.Catalog[1];
+        document.Properties.Title = "Original title";
+        document.Sources.Add(new Source { Tag = "Book", Title = "Source title" });
+        document.UseWordApplicationDefaultLineSpacing = false;
+        document.UseWordApplicationDefaultRunFormatting = false;
+        if (footnote) document.Footnotes[1] = new Footnote(1, "foot");
+        else document.Endnotes[1] = new Endnote(1, "end");
+        var session = new DocumentNotesPaneSession(() => document,
+            new DocumentNotesPaneMutationActions((_, _, _) => true, (_, _) => true));
+
+        var editor = session.ShowAndSelect(footnote, 1).State.EditorDocument!;
+        editor.Styles["NoteCustom"].Name.Should().Be("Custom note");
+        editor.Styles["NoteCustom"].Should().NotBeSameAs(document.Styles["NoteCustom"]);
+        editor.Theme.Should().Be(document.Theme);
+        editor.Properties.Title.Should().Be("Original title");
+        editor.Sources.Single().Tag.Should().Be("Book");
+        editor.UseWordApplicationDefaultLineSpacing.Should().BeFalse();
+        editor.UseWordApplicationDefaultRunFormatting.Should().BeFalse();
+        editor.Properties.Title = "Changed in editor";
+        document.Properties.Title.Should().Be("Original title");
+    }
+
+    [Fact]
     public void Projection_selection_apply_and_delete_preserve_rich_wrapper_ownership()
     {
         var document = TextDocument.CreateEmpty();
