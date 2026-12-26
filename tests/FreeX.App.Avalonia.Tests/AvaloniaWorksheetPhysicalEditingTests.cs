@@ -509,6 +509,34 @@ public sealed class AvaloniaWorksheetPhysicalEditingTests
     }
 
     [Fact]
+    public async Task SelectAllCells_PreservesActiveCellAndFormulaBar()
+    {
+        await Session.Dispatch(() =>
+        {
+            var window = CreateShownWindow(out var sheet);
+            try
+            {
+                var active = new CellAddress(sheet.Id, 7, 4);
+                sheet.SetCell(active, new TextValue("active"));
+                window.Session.SelectCell(active);
+                typeof(MainWindow).GetMethod("SelectAllCells", BindingFlags.Instance | BindingFlags.NonPublic)!
+                    .Invoke(window, null);
+
+                window.Session.ActiveCell.Should().Be(active);
+                window.Session.SelectedRange.Should().Be(new GridRange(
+                    new CellAddress(sheet.Id, 1, 1),
+                    new CellAddress(sheet.Id, CellAddress.MaxRow, CellAddress.MaxCol)));
+                window.FormulaBoxTextForTest.Should().Be("active");
+            }
+            finally
+            {
+                window.AllowCloseWithoutDirtyPromptForParityCapture();
+                window.Close();
+            }
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task FormulaBarPointMode_SelectAllCorner_InsertsWholeGridReferenceAndKeepsEditing()
     {
         await Session.Dispatch(() =>
