@@ -34,7 +34,10 @@ public sealed class MirrorIndentPaginationTests
         var (left, _, right, _) = PageLayout.MarginsDip(doc.Page);
         Assert.Equal(left - 24, flow.PagePadding.Left + paragraph.Margin.Left, 5);
         Assert.Equal(right + 12, flow.PagePadding.Right + paragraph.Margin.Right, 5);
-        var printFlow = Assert.IsType<FlowDocument>(PrintLayout.BuildPaginator(editor).Source);
+        Assert.IsType<SectionAwareDocumentPaginator>(PrintLayout.BuildPaginator(editor));
+        var printSegments = new System.Collections.Generic.List<PaginationEngine.SegmentPagination>();
+        _ = PaginatedEditorPanel.Build(editor, includeParityBlankPages: true, segmentPaginations: printSegments);
+        var printFlow = Assert.IsType<FlowDocument>(Assert.Single(printSegments).Paginator.Source);
         var printParagraph = Assert.IsType<System.Windows.Documents.Paragraph>(printFlow.Blocks.FirstBlock);
         Assert.Equal(left - 24, printFlow.PagePadding.Left + printParagraph.Margin.Left, 5);
         Assert.Equal(right + 12, printFlow.PagePadding.Right + printParagraph.Margin.Right, 5);

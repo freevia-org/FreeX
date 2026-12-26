@@ -23,7 +23,7 @@ internal static class PaginationEngine
             .Any(f => f.MirrorIndents == true);
     }
 
-    private static bool UsesBodyOutdentProjection(TextDocument document) =>
+    internal static bool UsesBodyOutdentProjection(TextDocument document) =>
         document.Blocks.OfType<FreeW.Core.Model.Paragraph>()
             .Select(p => DocumentParagraphFormattingResolver.Resolve(document, p))
             .Any(f => f.IndentLeftPt < 0 || f.IndentRightPt < 0);
