@@ -10722,10 +10722,10 @@ public sealed partial class DocumentView : Control
         var numFmt  = noteFmt with { VerticalAlign = VerticalAlign.Superscript };
         var xOffset = 0.0;
         var lineH = Math.Max(1, Build("Ag", noteFmt).Height);
-        void AddItem(string text, RunFormatting formatting, double itemX, double itemY, Run? source = null)
+        void AddItem(string text, RunFormatting formatting, double itemX, double itemY, Run? source = null, bool rubyGuide = false)
         {
             if (emitItems && !string.IsNullOrEmpty(text))
-                _noteItems.Add(new NoteRenderItem { Text = text, Fmt = formatting, X = itemX + xOffset, Y = itemY, SourceRun = source, LineHeight = lineH });
+                _noteItems.Add(new NoteRenderItem { Text = text, Fmt = formatting, X = itemX + xOffset, Y = itemY, SourceRun = source, LineHeight = lineH, IsRubyGuide = rubyGuide });
         }
 
         double PlaceLine(double lineY, double height)
@@ -10756,6 +10756,7 @@ public sealed partial class DocumentView : Control
             }
             var baseLineHeight = ApplyLineSpacing(naturalHeight, pf);
             lineH = baseLineHeight;
+            var lineRubyInset = 0.0;
             var before = pf.SpaceBeforeIsSet ? Math.Max(0, pf.SpaceBeforePt) * PxPerPoint : 0;
             lineY += Math.Max(previousAfter, before);
             lineY = PlaceLine(lineY, lineH);
@@ -10794,15 +10795,18 @@ public sealed partial class DocumentView : Control
                 }
                 if (!emitItems || isLast || alignment != TextAlignment.Justify || lineVisibleRight >= right)
                     return;
-                var text = string.Concat(_noteItems.Skip(firstItem).Select(item => item.Text)).TrimEnd();
+                var text = string.Concat(_noteItems.Skip(firstItem).Where(item => !item.IsRubyGuide).Select(item => item.Text)).TrimEnd();
                 var spaces = text.Count(character => character == ' ');
                 if (spaces == 0) return;
                 var extra = (right - lineVisibleRight) / spaces;
                 var consumed = 0;
+                var lastShift = 0.0;
                 for (var index = firstItem; index < _noteItems.Count; index++)
                 {
-                    _noteItems[index].X += consumed * extra;
-                    consumed += _noteItems[index].Text.Count(character => character == ' ');
+                    var item = _noteItems[index];
+                    if (!item.IsRubyGuide) lastShift = consumed * extra;
+                    item.X += lastShift;
+                    if (!item.IsRubyGuide) consumed += item.Text.Count(character => character == ' ');
                 }
             }
 
@@ -10811,6 +10815,7 @@ public sealed partial class DocumentView : Control
                 AlignLine(isLast: false);
                 lineY += lineH;
                 lineH = baseLineHeight;
+                lineRubyInset = 0;
                 lineY = PlaceLine(lineY, lineH);
                 firstBar = _tabBarSpans.Count;
                 AddBarStops();
@@ -10838,11 +10843,19 @@ public sealed partial class DocumentView : Control
                 var scale = Math.Min(1, Math.Max(1, availWidth) / width);
                 return (width * scale, height * scale);
             }
-            double SpanWidth((string Text, RunFormatting Format, Equation? Equation, Run? Source) span) =>
-                span.Source?.Image is { } image ? NoteImageSize(image).Width
-                : span.Equation is { } equation
-                    ? MeasureEquationPlan(EquationVisualPlanner.Build(equation), span.Format).Width
-                    : BuildForLayout(span.Text, span.Format).WidthIncludingTrailingWhitespace;
+            double SpanWidth((string Text, RunFormatting Format, Equation? Equation, Run? Source) span)
+            {
+                if (span.Source?.Image is { } image) return NoteImageSize(image).Width;
+                if (span.Equation is { } equation)
+                    return MeasureEquationPlan(EquationVisualPlanner.Build(equation), span.Format).Width;
+                var width = BuildForLayout(span.Text, span.Format).WidthIncludingTrailingWhitespace;
+                if (span.Source?.Ruby is not null && span.Text == span.Source.Text)
+                {
+                    var padding = RubyHorizontalPadding(span.Source, span.Format, width);
+                    width += padding.Leading + padding.Trailing;
+                }
+                return width;
+            }
             double MeasureRange(int start, int length) => SliceNoteSpans(spans, start, length)
                 .Sum(SpanWidth);
             void ReserveImageLine(double imageHeight)
@@ -10877,14 +10890,35 @@ public sealed partial class DocumentView : Control
             }
             void AddRange(int start, int length, double itemX, double itemY, bool hyphen = false)
             {
+                itemY = lineY + lineRubyInset;
                 RunFormatting lastFormat = noteFmt;
                 foreach (var span in SliceNoteSpans(spans, start, length))
                 {
-                    if (span.Source?.Image is { } image)
+                    if (span.Source is { Ruby: not null } rubyRun && span.Text == rubyRun.Text)
+                    {
+                        var baseWidth = BuildForLayout(span.Text, span.Format).WidthIncludingTrailingWhitespace;
+                        var padding = RubyHorizontalPadding(rubyRun, span.Format, baseWidth);
+                        var guide = BuildRubyGuide(rubyRun, span.Format,
+                            baseWidth + padding.Leading + padding.Trailing, out var guideHeight);
+                        if (guideHeight > lineRubyInset)
+                        {
+                            ReserveImageLine(baseLineHeight + guideHeight);
+                            var delta = guideHeight - lineRubyInset;
+                            if (emitItems)
+                                for (var index = firstItem; index < _noteItems.Count; index++)
+                                    _noteItems[index].Y += delta;
+                            lineRubyInset = guideHeight;
+                        }
+                        itemY = lineY + lineRubyInset;
+                        AddItem(span.Text, span.Format, itemX + padding.Leading, itemY, span.Source);
+                        foreach (var part in guide)
+                            AddItem(part.Text, part.Format, itemX + part.X, lineY + lineRubyInset - guideHeight, rubyGuide: true);
+                    }
+                    else if (span.Source?.Image is { } image)
                     {
                         var size = NoteImageSize(image);
                         ReserveImageLine(size.Height);
-                        itemY = lineY;
+                        itemY = lineY + lineRubyInset;
                         if (emitItems)
                         {
                             _noteItems.Add(new NoteRenderItem
@@ -10905,17 +10939,31 @@ public sealed partial class DocumentView : Control
                             });
                     }
                     else
-                        AddItem(span.Text, span.Format, itemX, itemY, span.Source);
+                        AddItem(span.Text, span.Format, itemX, lineY + lineRubyInset, span.Source);
                     itemX += SpanWidth(span);
                     lastFormat = span.Format;
                 }
                 if (hyphen)
                     AddItem("-", lastFormat, itemX, itemY);
             }
+            var rubyStarts = new Dictionary<int, int>();
+            var spanOffset = 0;
+            foreach (var span in spans)
+            {
+                if (span.Source?.Ruby is not null && span.Text == span.Source.Text)
+                    rubyStarts[spanOffset] = spanOffset + span.Text.Length;
+                spanOffset += span.Text.Length;
+            }
             IEnumerable<(int Start, string Text, bool IsBreak)> NoteWords()
             {
                 for (var start = 0; start < visibleText.Length;)
                 {
+                    if (rubyStarts.TryGetValue(start, out var rubyEnd))
+                    {
+                        yield return (start, visibleText[start..rubyEnd], false);
+                        start = rubyEnd;
+                        continue;
+                    }
                     var end = start;
                     if (visibleText[end] is '\r' or '\n' or '\t')
                     {
@@ -10925,7 +10973,8 @@ public sealed partial class DocumentView : Control
                     }
                     else
                     {
-                        while (end < visibleText.Length && visibleText[end] is not (' ' or '\r' or '\n' or '\t'))
+                        while (end < visibleText.Length && !rubyStarts.ContainsKey(end)
+                            && visibleText[end] is not (' ' or '\r' or '\n' or '\t'))
                             end++;
                         if (end < visibleText.Length && visibleText[end] == ' ')
                             end++;
@@ -10937,6 +10986,16 @@ public sealed partial class DocumentView : Control
 
             foreach (var (wordStart, word, isBreak) in NoteWords())
             {
+                if (rubyStarts.ContainsKey(wordStart))
+                {
+                    var width = MeasureRange(wordStart, word.Length);
+                    if (lineHasContent && penX + width > right) NextLine();
+                    AddRange(wordStart, word.Length, penX, lineY);
+                    penX += width;
+                    lineVisibleRight = penX;
+                    lineHasContent = true;
+                    continue;
+                }
                 if (isBreak)
                 {
                     NextLine();
@@ -11764,7 +11823,11 @@ public sealed partial class DocumentView : Control
                         }
                         else if (span.Text.Length > 0)
                         {
-                            var run = new Run(span.Text, span.Format) { Image = span.Source?.Image };
+                            var run = new Run(span.Text, span.Format)
+                            {
+                                Image = span.Source?.Image,
+                                Ruby = span.Source?.Text == span.Text ? span.Source.Ruby?.Clone() : null
+                            };
                             paragraphResult.Runs.Add(run);
                             if (span.Source is { } source)
                                 _noteProjectedRunSources[run] = source;
@@ -35159,6 +35222,7 @@ public sealed partial class DocumentView : Control
     /// <summary>One pre-computed footnote/endnote text fragment to draw (absolute page-space position).</summary>
     private sealed class NoteRenderItem
     {
+        public bool IsRubyGuide;
         public EquationVisualPlan? EquationPlan;
         public InlineImage? Image;
         public double Width;
