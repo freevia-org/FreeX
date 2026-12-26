@@ -702,6 +702,12 @@ public sealed class Run(string text, RunFormatting? formatting = null)
     }
     public RunFormatting Formatting { get; set; } = formatting ?? RunFormatting.Default;
 
+    /// <summary>
+    /// Optional Word positional tab. Its text fallback is a tab character so text-only consumers
+    /// retain the boundary. Unlike an ordinary tab, its destination is relative to the margin or indent.
+    /// </summary>
+    public PositionalTab? PositionalTab { get; set; }
+
     /// <summary>Optional inline image. When non-null this run renders/serialises as a picture.</summary>
     public InlineImage? Image { get; set; }
 

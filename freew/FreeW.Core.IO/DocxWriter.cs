@@ -4516,6 +4516,8 @@ public static partial class DocxWriter
             r.Add(BuildEmbeddedObject(embeddedPart));
         else if (run.SmartArt is not null && drawings.SmartArts.TryGetValue(run, out var smartArtPart))
             r.Add(BuildSmartArtDrawing(smartArtPart));
+        else if (run.PositionalTab is { } tab && run.Text == "\t")
+            r.Add(BuildPositionalTab(tab));
         else
         {
             // A tracked deletion stores its text in w:delText (so Word renders it as deleted content);
@@ -4539,6 +4541,23 @@ public static partial class DocxWriter
         return r;
     }
 
+    private static XElement BuildPositionalTab(PositionalTab tab) => new(W + "ptab",
+        new XAttribute(W + "alignment", tab.Alignment switch
+        {
+            PositionalTabAlignment.Center => "center",
+            PositionalTabAlignment.Right => "right",
+            _ => "left",
+        }),
+        new XAttribute(W + "relativeTo", tab.RelativeTo == PositionalTabRelativeTo.Indent ? "indent" : "margin"),
+        new XAttribute(W + "leader", tab.Leader switch
+        {
+            TabLeader.Dots => "dot",
+            TabLeader.Dashes => "hyphen",
+            TabLeader.Underline => "underscore",
+            TabLeader.MiddleDot => "middleDot",
+            _ => "none",
+        }));
+
     private static IEnumerable<XElement> BuildRunTextContent(string text, string textElement)
     {
         if (text.Length == 0)
@@ -4556,6 +4575,7 @@ public static partial class DocxWriter
             if (index < text.Length
                 && text[index] != Hyphenator.SoftHyphen
                 && text[index] != Hyphenator.NoBreakHyphen
+                && text[index] != '\t'
                 && text[index] != '\n')
                 continue;
 
@@ -4570,6 +4590,7 @@ public static partial class DocxWriter
                 {
                     Hyphenator.SoftHyphen => new XElement(W + "softHyphen"),
                     Hyphenator.NoBreakHyphen => new XElement(W + "noBreakHyphen"),
+                    '\t' => new XElement(W + "tab"),
                     _ => new XElement(W + "br"),
                 };
             start = index + 1;

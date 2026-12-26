@@ -289,6 +289,7 @@ public static class DocumentModelCloner
         Chart = source.Chart?.Clone(),
         EmbeddedObject = source.EmbeddedObject?.Clone(),
         Ruby = source.Ruby?.Clone(),
+        PositionalTab = source.PositionalTab,
         PreservedDrawing = source.PreservedDrawing?.Duplicate(),
         PreservedDrawingPreview = source.PreservedDrawingPreview,
         DrawingGroup = source.DrawingGroup is { } drawingGroup
@@ -326,7 +327,10 @@ public static class DocumentModelCloner
         var clone = CloneRunCore(source, preserveRevisions);
         clone.Text = text;
         if (!string.Equals(text, source.Text, StringComparison.Ordinal))
+        {
             clone.Ruby = null;
+            clone.PositionalTab = null;
+        }
         return clone;
     }
 

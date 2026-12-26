@@ -4971,10 +4971,25 @@ public static partial class DocxReader
                 text.Append(Hyphenator.SoftHyphen);
             else if (child.Name == W + "noBreakHyphen")
                 text.Append(Hyphenator.NoBreakHyphen);
-            else if (child.Name == W + "tab" || child.Name == W + "ptab")
-                // w:ptab (an absolute position tab, e.g. the centre/right alignment tabs Word's header
-                // and footer building blocks use) advances like a tab to the paragraph's next stop.
+            else if (child.Name == W + "tab")
                 text.Append('\t');
+            else if (child.Name == W + "ptab")
+            {
+                AddTextFragment();
+                var tabRun = new Run("\t", formatting)
+                {
+                    PositionalTab = ReadPositionalTab(child),
+                    HyperlinkUrl = hyperlinkUrl,
+                    HyperlinkAnchor = hyperlinkAnchor,
+                    HyperlinkTooltip = hyperlinkTooltip,
+                    CommentId = commentId,
+                    Control = control,
+                    StyleId = runStyleId,
+                };
+                ApplyRevision(tabRun);
+                ApplyFormatRevision(tabRun, rPr);
+                paragraph.Runs.Add(tabRun);
+            }
             else if (child.Name == W + "cr")
                 text.Append('\n');
             else if (child.Name == W + "sym" && ReadSymbolCharacter(child) is { } symbol)
@@ -5008,6 +5023,24 @@ public static partial class DocxReader
 
         AddTextFragment();
     }
+
+    private static PositionalTab ReadPositionalTab(XElement tab) => new(
+        tab.Attribute(W + "alignment")?.Value switch
+        {
+            "center" => PositionalTabAlignment.Center,
+            "right" => PositionalTabAlignment.Right,
+            _ => PositionalTabAlignment.Left,
+        },
+        tab.Attribute(W + "relativeTo")?.Value == "indent"
+            ? PositionalTabRelativeTo.Indent : PositionalTabRelativeTo.Margin,
+        tab.Attribute(W + "leader")?.Value switch
+        {
+            "dot" => TabLeader.Dots,
+            "hyphen" => TabLeader.Dashes,
+            "underscore" => TabLeader.Underline,
+            "middleDot" => TabLeader.MiddleDot,
+            _ => TabLeader.None,
+        });
 
     /// <summary>
     /// Reads <c>w:sym</c> (<c>w:font</c>, hex <c>w:char</c>). Word addresses symbol-font glyphs in the
