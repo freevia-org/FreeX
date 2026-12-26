@@ -7759,7 +7759,7 @@ public sealed partial class WorkbookSession : IDisposable
                     [
                         command,
                         new PasteColumnWidthsCommand(sheetId, clipboard.SourceRange, sheetDestination.Start.Col,
-                            clipboard.SourceRange.ColCount, clipboard.SourceAreas)
+                            sheetDestination.ColCount, clipboard.SourceAreas)
                     ]);
             }
 
