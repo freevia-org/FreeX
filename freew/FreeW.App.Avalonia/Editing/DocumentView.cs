@@ -24358,6 +24358,13 @@ public sealed partial class DocumentView : Control
             // All other keys fall through to default handling below.
         }
 
+        if (ctrl && e.Key is Key.Left or Key.Right or Key.Back or Key.Delete
+            && TryHandleBodyWordGesture(e.Key, shift))
+        {
+            e.Handled = true;
+            return;
+        }
+
         switch (input.Intent)
         {
             case DocumentEditorInputIntent.Undo: Undo(); e.Handled = true; break;
@@ -32844,6 +32851,56 @@ public sealed partial class DocumentView : Control
     }
 
     // ---- Caret movement -------------------------------------------------------------------------
+
+    private bool TryHandleBodyWordGesture(Key key, bool extend)
+    {
+        if (_hfCaret is not null || _shapeCaret is not null || _nestedCaret is not null)
+            return false;
+        var cell = _cellCaret;
+        var paragraph = cell is { } cc
+            ? GetCellParagraph(cc.TableBlock, cc.Row, cc.Col, cc.ParaIdx) : CurrentParagraph();
+        if (paragraph is null)
+            return false;
+
+        var backward = key is Key.Left or Key.Back;
+        var deleting = key is Key.Back or Key.Delete;
+        var hasSelection = cell is { } current ? _cellAnchor != current || SelectedCellRange is not null
+            : NormalizedSelection() is not null;
+        if (deleting && hasSelection)
+        {
+            if (backward) Backspace(); else DeleteForward();
+            return true;
+        }
+
+        var offset = cell?.Offset ?? _caret.Offset;
+        var text = paragraph.PlainText;
+        var target = DocumentTextElements.WordBoundary(text, offset, !backward);
+        if (target == offset)
+        {
+            if (deleting)
+            {
+                if (backward) Backspace(); else DeleteForward();
+            }
+            else MoveCaret(backward ? -1 : 1, extend);
+            return true;
+        }
+
+        var navigation = cell is { } c
+            ? new DocumentCaretNavigationResult(default,
+                new DocumentTableCaretPosition(c.TableBlock, c.Row, c.Col, c.ParaIdx, target))
+            : new DocumentCaretNavigationResult(new DocumentTextPosition(_caret.Block, target));
+        if (deleting || extend)
+        {
+            if (deleting || _selectionAnchor is null) _selectionAnchor = _caret;
+            if (deleting || _cellAnchor is null) _cellAnchor = cell;
+        }
+        ApplyCaretNavigation(navigation, deleting || extend);
+        if (deleting)
+        {
+            if (backward) Backspace(); else DeleteForward();
+        }
+        return true;
+    }
 
     internal void MoveCaret(int delta, bool extend)
     {

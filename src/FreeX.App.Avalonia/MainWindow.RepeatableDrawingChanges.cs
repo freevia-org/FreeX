@@ -6,7 +6,7 @@ namespace FreeX.App.Avalonia;
 
 public sealed partial class MainWindow
 {
-    private void ApplyRepeatableDrawingTransform(
+    private void ApplyRepeatableDrawingChange(
         DrawingObjectTargetKind kind,
         string title,
         Func<SheetId, Guid, IWorkbookCommand> buildCommand,
