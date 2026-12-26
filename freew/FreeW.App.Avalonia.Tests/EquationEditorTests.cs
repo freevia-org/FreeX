@@ -79,6 +79,22 @@ public sealed class EquationEditorTests
     }
 
     [Fact]
+    public async Task Accept_uses_current_text_before_text_changed_is_dispatched()
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var window = new EquationEditorWindow(EquationEditorSession.ForNew(), _ => new global::Avalonia.Controls.TextBlock());
+            EquationEditorCommit? commit = null;
+            window.Committed += value => commit = value;
+            window.LinearTextBox.Text = "x+1";
+            window.Accept();
+            commit.Should().NotBeNull();
+            commit!.Equation.LinearText.Should().Be("x+1");
+        });
+        ran.Should().BeTrue();
+    }
+
+    [Fact]
     public async Task Editor_inserts_template_and_commits_built_equation()
     {
         var ran = await HeadlessUiThread.Run(() =>

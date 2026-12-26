@@ -23,6 +23,8 @@ internal sealed class EquationEditorWindow : Window
     private readonly ComboBox _justification;
     private bool _updating;
 
+    internal TextBox LinearTextBox => _text;
+
     public event Action<EquationEditorCommit>? Committed;
 
     public EquationEditorWindow(EquationEditorSession session, Func<Equation, Control> previewFactory)
@@ -137,6 +139,8 @@ internal sealed class EquationEditorWindow : Window
 
     internal void Accept()
     {
+        // TextChanged can be dispatched after the user accepts the dialog.
+        TextChangedInEditor();
         var commit = _session.Commit();
         Close();
         if (commit is not null) Committed?.Invoke(commit);
