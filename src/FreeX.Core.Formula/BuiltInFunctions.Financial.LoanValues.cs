@@ -158,7 +158,8 @@ public static partial class BuiltInFunctions
         // See PmtScalar above: only an exact 0.0 rate takes the zero-rate shortcut.
         if (rate == 0)
         {
-            if (Math.Abs(pmt) < 1e-10) return ErrorValue.DivByZero;
+            // A nonzero payment remains valid even when it is very small.
+            if (pmt == 0) return ErrorValue.DivByZero;
             return NumberResult(-(pv + fv) / pmt);
         }
         if (rate <= -1) return ErrorValue.Num;
