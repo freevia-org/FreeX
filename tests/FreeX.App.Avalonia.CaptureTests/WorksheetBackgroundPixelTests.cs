@@ -473,10 +473,13 @@ public sealed class WorksheetBackgroundPixelTests
             return true;
         }, CancellationToken.None);
     [Theory]
-    [InlineData(true, false, 0)]
-    [InlineData(false, true, 0)]
-    [InlineData(false, false, 45)]
-    public Task CenterAcrossSelectionUsesCellTextFormatting(bool wrap, bool shrink, int rotation) =>
+    [InlineData(true, false, 0, false)]
+    [InlineData(false, true, 0, false)]
+    [InlineData(false, false, 45, false)]
+    [InlineData(true, false, 0, true)]
+    [InlineData(false, true, 0, true)]
+    [InlineData(false, false, 45, true)]
+    public Task CenterAcrossSelectionUsesCellTextFormatting(bool wrap, bool shrink, int rotation, bool gridlines) =>
         AvaloniaParityCaptureSession.Session.Dispatch(() =>
         {
             (int Left, int Top, int Right, int Bottom) Paint(bool across)
@@ -486,7 +489,7 @@ public sealed class WorksheetBackgroundPixelTests
                 {
                     var sheet = window.Session.ActiveSheet;
                     sheet.ShowHeadings = false;
-                    sheet.ShowGridlines = false;
+                    window.Session.SetShowGridlines(gridlines);
                     sheet.RowHeights[1] = 65;
                     var style = window.Session.Workbook.RegisterStyle(new CellStyle
                     {
@@ -505,10 +508,9 @@ public sealed class WorksheetBackgroundPixelTests
                     }
                     if (!across)
                         sheet.AddMergedRegion(GridRange.Parse("A1:C1", sheet.Id));
-                    // Keep the selection border off row 1: on the merged reference it would cover
-                    // the clipped edge of rotated text and hide those pixels.
-                    var away = new CellAddress(sheet.Id, 3, 4);
-                    window.Session.SelectRange(new GridRange(away, away));
+                    // Keep the selection outline off the text under test. A merged A1:C1
+                    // selection has a different perimeter from the unmerged A1 selection.
+                    window.Session.SelectCell(new CellAddress(sheet.Id, 2, 5));
                     window.Session.UpdateViewportSize(120, 300);
                     var root = new Grid { Children = { window.RebuildSheetGridForTest() } };
                     root.Measure(new Size(300, 120));

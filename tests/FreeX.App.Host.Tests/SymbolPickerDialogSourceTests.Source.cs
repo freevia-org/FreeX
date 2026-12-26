@@ -92,6 +92,7 @@ public sealed partial class SymbolPickerDialogSourceTests
         source.Should().Contain("string.IsNullOrEmpty(dlg.SelectedSymbol)");
         source.Should().Contain("InsertSelectedSymbol(dlg.SelectedSymbol);");
         source.Should().Contain("internal void InsertSelectedSymbol(string selectedSymbol)");
+        source.Should().Contain("var currentAddress = SheetGrid.ActiveCell ?? currentRange.Start;");
         source.Should().Contain("var currentText = (currentExisting?.Value ?? \"\") + selectedSymbol;");
         source.Should().Contain("TryExecuteRepeatableCurrentRangeCommand(");
         source.Should().Contain("CreateSingleCellEditCommand(currentAddress, Cell.FromValue(new TextValue(currentText)))");
