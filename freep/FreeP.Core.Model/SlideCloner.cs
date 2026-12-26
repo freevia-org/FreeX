@@ -337,6 +337,7 @@ public static class SlideCloner
                 ShowNegativeBubbles = group.ShowNegativeBubbles,
                 DataLabels = CloneChartDataLabels(group.DataLabels)
             };
+            groupCopy.Categories.AddRange(group.Categories);
             foreach (var (index, labels) in group.PointDataLabels)
                 groupCopy.PointDataLabels[index] = CloneChartDataLabels(labels)!;
             copy.AdditionalPlotGroups.Add(groupCopy);

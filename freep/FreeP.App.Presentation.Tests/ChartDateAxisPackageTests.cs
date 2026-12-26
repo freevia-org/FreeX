@@ -6,10 +6,12 @@ namespace FreeP.App.Compositor.Tests;
 
 public sealed class ChartDateAxisPackageTests
 {
-    [Fact]
-    public void Combo_IndependentCategoryAxisRoundTrips()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Combo_IndependentCategoryAxisRoundTrips(bool regenerate)
     {
-        var chart = new ChartShape { ChartType = ChartType.ColumnClustered, SecondaryValueAxis = new ChartAxis { AxisPosition = "r" } };
+        var chart = new ChartShape { ChartType = ChartType.ColumnClustered, RegenerateWorkbookOnSave = regenerate, SecondaryValueAxis = new ChartAxis { AxisPosition = "r" } };
         chart.Categories.AddRange(["2024-02-28", "2024-02-29", "2024-03-03"]);
         chart.CategoryAxis.IsDateAxis = true;
         var axis = new ChartAxis
@@ -17,11 +19,15 @@ public sealed class ChartDateAxisPackageTests
             IsDateAxis = true, AxisPosition = "t", ReverseOrder = true,
             NumberFormatCode = "mmm d", MajorTimeUnit = ChartDateAxisTimeUnit.Days, MajorUnit = 2
         };
-        chart.AdditionalPlotGroups.Add(new ChartPlotGroup { ChartType = ChartType.Line, XAxis = axis });
+        var group = new ChartPlotGroup { ChartType = ChartType.Line, XAxis = axis };
+        group.Categories.AddRange(["2024-01-01", "2024-01-02", "2024-01-05", "2024-01-09"]);
+        chart.AdditionalPlotGroups.Add(group);
         chart.Series.Add(new ChartSeries { Values = { 2, 4, 3 } });
-        chart.Series.Add(new ChartSeries { PlotGroupIndex = 1, OverrideChartType = ChartType.Line, OnSecondaryAxis = true, Values = { 1, 2, 3 } });
+        chart.Series.Add(new ChartSeries { PlotGroupIndex = 1, OverrideChartType = ChartType.Line, OnSecondaryAxis = true, Values = { 1, 2, 3, 4 } });
         var slide = new Slide();
         slide.Shapes.Add(new SlideShape { Id = 1, Kind = SlideShapeKind.Chart, Chart = chart, ExtentCxEmu = 1000000, ExtentCyEmu = 1000000 });
+        SlideCloner.CloneSlide(slide).Shapes.Single().Chart!.AdditionalPlotGroups.Single().Categories
+            .Should().Equal(group.Categories);
         var presentation = new Presentation();
         presentation.Slides.Add(slide);
         using var stream = new MemoryStream();
@@ -35,6 +41,8 @@ public sealed class ChartDateAxisPackageTests
         secondary.NumberFormatCode.Should().Be("mmm d");
         secondary.MajorUnit.Should().Be(2);
         restored.CategoryAxis.ReverseOrder.Should().BeFalse();
+        restored.Categories.Should().Equal(chart.Categories);
+        restored.AdditionalPlotGroups.Single().Categories.Should().Equal(group.Categories);
     }
 
     [Fact]

@@ -256,6 +256,14 @@ internal static class PptxChartReader
         for (int i = 1; i < groups.Count && i <= shape.AdditionalPlotGroups.Count; i++)
         {
             var group = shape.AdditionalPlotGroups[i - 1];
+            if (group.ChartType is not (ChartType.Scatter or ChartType.Bubble) &&
+                groups[i].Elements(C + "ser").Select(s => s.Element(C + "cat")).FirstOrDefault(c => c is not null) is { } categories)
+            {
+                var values = new List<string>();
+                ReadCategories(categories, values);
+                if (!values.SequenceEqual(shape.Categories))
+                    group.Categories.AddRange(values);
+            }
             var ids = groups[i].Elements(C + "axId").Select(e => ParseAxisId(e.Attribute("val")?.Value)).ToArray();
             if (ids.Length < 2 || !axes.TryGetValue(ids[1], out var yAxis))
                 continue;
@@ -1872,32 +1880,18 @@ internal static class PptxChartReader
 
     private static void ReadCategories(XElement catEl, List<string> categories)
     {
-        // strRef → strCache → pt/v
-        var strRef = catEl.Element(C + "strRef");
-        if (strRef is not null)
+        var cache = catEl.Element(C + "strRef")?.Element(C + "strCache")
+            ?? catEl.Element(C + "numRef")?.Element(C + "numCache")
+            ?? catEl.Element(C + "strLit") ?? catEl.Element(C + "numLit");
+        if (cache is null) return;
+        int count = Math.Clamp(ParseInt(cache.Element(C + "ptCount")?.Attribute("val")?.Value), 0, MaxChartSeriesPoints);
+        for (int i = 0; i < count; i++) categories.Add(string.Empty);
+        foreach (var pt in cache.Elements(C + "pt"))
         {
-            foreach (var pt in strRef.Element(C + "strCache")?.Elements(C + "pt")
-                     ?? Enumerable.Empty<XElement>())
-                categories.Add(pt.Element(C + "v")?.Value ?? string.Empty);
-            return;
-        }
-
-        // numRef → numCache → pt/v (numeric categories)
-        var numRef = catEl.Element(C + "numRef");
-        if (numRef is not null)
-        {
-            foreach (var pt in numRef.Element(C + "numCache")?.Elements(C + "pt")
-                     ?? Enumerable.Empty<XElement>())
-                categories.Add(pt.Element(C + "v")?.Value ?? string.Empty);
-            return;
-        }
-
-        // strLit (literal inline strings)
-        var strLit = catEl.Element(C + "strLit");
-        if (strLit is not null)
-        {
-            foreach (var pt in strLit.Elements(C + "pt"))
-                categories.Add(pt.Element(C + "v")?.Value ?? string.Empty);
+            int index = ParseInt(pt.Attribute("idx")?.Value);
+            if (index < 0 || index >= MaxChartSeriesPoints) continue;
+            while (categories.Count <= index) categories.Add(string.Empty);
+            categories[index] = pt.Element(C + "v")?.Value ?? string.Empty;
         }
     }
 

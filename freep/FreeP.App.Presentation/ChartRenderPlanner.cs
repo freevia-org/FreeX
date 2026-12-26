@@ -7057,7 +7057,6 @@ public static partial class ChartRenderPlanner
         IReadOnlyList<SrgbColor>? seriesColors = null,
         ChartFillPlanSet? fillPlans = null)
     {
-        int categoryCount = Math.Max(1, chart.Categories.Count);
         if (chart.Series.Count == 0 || !plot.HasPositiveArea)
             return Array.Empty<ChartLineSeriesPrimitive>();
 
@@ -7065,7 +7064,6 @@ public static partial class ChartRenderPlanner
         double secondaryRange = secondaryMax - secondaryMin;
         var (primaryMin, primaryMax, _) = ComputePrimaryValueAxisRange(chart);
         double primaryRange = primaryMax - primaryMin;
-        double stepX = plot.Width / Math.Max(1, categoryCount);
         var primaryDateAxis = ChartDateAxisPlanner.TryPlan(chart);
         var primitives = new List<ChartLineSeriesPrimitive>();
 
@@ -7081,11 +7079,15 @@ public static partial class ChartRenderPlanner
             if (effectiveRange <= 0)
                 continue;
 
-            var categoryAxis = AdditionalGroup(chart, series)?.XAxis ?? chart.CategoryAxis;
+            var group = AdditionalGroup(chart, series);
+            var categoryAxis = group?.XAxis ?? chart.CategoryAxis;
+            var categories = group?.XAxis is not null && group.Categories.Count > 0 ? group.Categories : chart.Categories;
+            int seriesCategoryCount = Math.Max(1, categories.Count);
+            double stepX = plot.Width / seriesCategoryCount;
             var dateAxis = ReferenceEquals(categoryAxis, chart.CategoryAxis)
-                ? primaryDateAxis : ChartDateAxisPlanner.TryPlan(chart, categoryAxis);
-            var points = new ChartPlanPoint?[categoryCount];
-            for (int categoryIndex = 0; categoryIndex < categoryCount; categoryIndex++)
+                ? primaryDateAxis : ChartDateAxisPlanner.TryPlan(chart, categoryAxis, categories);
+            var points = new ChartPlanPoint?[seriesCategoryCount];
+            for (int categoryIndex = 0; categoryIndex < seriesCategoryCount; categoryIndex++)
             {
                 double? rawValue = ResolveBlankSensitiveValue(
                     chart,
@@ -7096,7 +7098,7 @@ public static partial class ChartRenderPlanner
                     continue;
 
                 int renderCategoryIndex = ResolveCategoryRenderIndex(
-                    categoryAxis, categoryIndex, categoryCount);
+                    categoryAxis, categoryIndex, seriesCategoryCount);
                 double x = plot.X + (renderCategoryIndex + 0.5) * stepX;
                 if (dateAxis is not null)
                 {
@@ -10143,7 +10145,8 @@ public static partial class ChartRenderPlanner
             double edge = top ? plot.Y : plot.Bottom;
             var ticks = new List<ChartGridLinePlan>();
             var labels = new List<ChartTextPlan>();
-            var date = ChartDateAxisPlanner.TryPlan(chart, axis);
+            var categories = group.Categories.Count > 0 ? group.Categories : chart.Categories;
+            var date = ChartDateAxisPlanner.TryPlan(chart, axis, categories);
             if (date is not null)
             {
                 foreach (var tick in date.MajorTicks)
@@ -10154,10 +10157,10 @@ public static partial class ChartRenderPlanner
             }
             else
             {
-                for (int i = 0; i < chart.Categories.Count; i++)
+                for (int i = 0; i < categories.Count; i++)
                 {
-                    int index = ResolveCategoryRenderIndex(axis, i, chart.Categories.Count);
-                    Add((index + 0.5) / chart.Categories.Count, FormatCategoryAxisLabel(chart.Categories[i], axis), true);
+                    int index = ResolveCategoryRenderIndex(axis, i, categories.Count);
+                    Add((index + 0.5) / categories.Count, FormatCategoryAxisLabel(categories[i], axis), true);
                 }
             }
             if (ticks.Count > 0 || labels.Count > 0)
@@ -10170,7 +10173,7 @@ public static partial class ChartRenderPlanner
                     major ? axis.MajorTickMark : axis.MinorTickMark ?? ChartTickMark.None, true, top ? -1 : 1);
                 if (tick is { } line) ticks.Add(line);
                 if (text is null || axis.TickLabelPosition == ChartTickLabelPosition.None) return;
-                double width = plot.Width / Math.Max(2, date?.MajorTicks.Count ?? chart.Categories.Count);
+                double width = plot.Width / Math.Max(2, date?.MajorTicks.Count ?? categories.Count);
                 labels.Add(new ChartTextPlan(text, new ChartPlanRect(x - width / 2,
                     labelTop ? plot.Y - 16 : plot.Bottom + 2, width, 12), false,
                     ResolveTextFontSize(chart, 7), ChartPlanTextAlignment.Center, BuildAxisLabelFormatPlan(axis)));
@@ -10790,7 +10793,9 @@ public static partial class ChartRenderPlanner
             return Array.Empty<ChartDataLabelPlan>();
 
         var series = chart.Series[seriesIndex];
-        int categoryCount = Math.Max(1, chart.Categories.Count);
+        var group = AdditionalGroup(chart, series);
+        var categories = group?.XAxis is not null && group.Categories.Count > 0 ? group.Categories : chart.Categories;
+        int categoryCount = Math.Max(1, categories.Count);
         var (primaryMin, primaryMax, _) = ComputePrimaryValueAxisRange(chart);
         double primaryRange = primaryMax - primaryMin;
         if (primaryRange <= 0)
@@ -10804,8 +10809,8 @@ public static partial class ChartRenderPlanner
             return Array.Empty<ChartDataLabelPlan>();
 
         double stepX = plot.Width / Math.Max(1, categoryCount - 1);
-        var categoryAxis = AdditionalGroup(chart, series)?.XAxis;
-        var dateAxis = categoryAxis is null ? ChartDateAxisPlanner.TryPlan(chart) : ChartDateAxisPlanner.TryPlan(chart, categoryAxis);
+        var categoryAxis = group?.XAxis;
+        var dateAxis = categoryAxis is null ? ChartDateAxisPlanner.TryPlan(chart) : ChartDateAxisPlanner.TryPlan(chart, categoryAxis, categories);
         double total = ComputeDataLabelTotal(chart, series, categoryIndex: 0, stacked: false, defaults);
         var plans = new List<ChartDataLabelPlan>();
 
@@ -10835,8 +10840,8 @@ public static partial class ChartRenderPlanner
                 effectiveRange,
                 plot,
                 IsValueAxisReversed(chart, series.OnSecondaryAxis));
-            string categoryName = categoryIndex < chart.Categories.Count
-                ? chart.Categories[categoryIndex]
+            string categoryName = categoryIndex < categories.Count
+                ? categories[categoryIndex]
                 : string.Empty;
             string text = FormatDataLabel(labels, rawValue.Value, total, categoryName, series.Name);
             if (string.IsNullOrEmpty(text) && !labels.ShowLegendKey)
