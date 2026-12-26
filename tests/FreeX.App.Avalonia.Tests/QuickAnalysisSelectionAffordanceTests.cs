@@ -188,6 +188,8 @@ public sealed class QuickAnalysisSelectionAffordanceTests
                 var destination = new CellAddress(sheet.Id, 2, 4);
                 var originalStyle = window.Session.Workbook.GetStyle(StyleId.Default).Clone();
                 originalStyle.NumberFormat = "0.00";
+                originalStyle.Bold = true;
+                originalStyle.Italic = true;
                 var originalStyleId = window.Session.Workbook.RegisterStyle(originalStyle);
                 sheet.SetStyleOnly(destination.Row, destination.Col, originalStyleId);
                 var range = new GridRange(new CellAddress(sheet.Id, 2, 2), new CellAddress(sheet.Id, 3, 3));
@@ -203,7 +205,10 @@ public sealed class QuickAnalysisSelectionAffordanceTests
                 typeof(MainWindow).GetMethod("ShowQuickAnalysisPreview", BindingFlags.Instance | BindingFlags.NonPublic)!
                     .Invoke(window, [item]);
                 var layer = GetPrivateField<Canvas>(window, "_quickAnalysisPreviewLayer")!;
-                layer.Children.OfType<TextBlock>().Select(t => t.Text).Should().BeEquivalentTo([first, second]);
+                var labels = layer.GetVisualDescendants().OfType<TextBlock>().ToArray();
+                labels.Select(t => t.Text).Should().BeEquivalentTo([first, second]);
+                labels.Single(t => t.Text == first).FontWeight.Should().Be(global::Avalonia.Media.FontWeight.Bold);
+                labels.Single(t => t.Text == first).FontStyle.Should().Be(global::Avalonia.Media.FontStyle.Italic);
                 sheet.GetCell(2, 4).Should().BeNull();
                 sheet.GetCell(3, 4).Should().BeNull();
                 sheet.GetEffectiveStyleId(destination.Row, destination.Col).Should().Be(originalStyleId);
