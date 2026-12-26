@@ -7718,6 +7718,25 @@ public sealed class MainWindowHeadlessTests : IDisposable
     }
 
     [Fact]
+    public async Task ThemePictureGrid_shape_composes_shared_feature_and_supporting_cards()
+    {
+        IReadOnlyList<DrawOp.Shape> liveShapes = [];
+        var ran = await OnUiThread(() =>
+        {
+            var window = new MainWindow(Array.Empty<string>());
+            var shape = MakeSmartArtShape(SmartArtFamily.List,
+                "urn:microsoft.com/office/officeart/2011/layout/ThemePictureGrid", ["Feature", "Second", "Third"]);
+            window.Editor.CurrentSlide!.Shapes.Add(shape);
+            liveShapes = SlideCompositor.Compose(window.Editor.Presentation, window.Editor.CurrentSlide)
+                .OfType<DrawOp.Shape>().Where(op => op.ShapeId is >= 2400 and < 2409).ToList();
+        });
+        if (!ran) return;
+        liveShapes.Should().HaveCount(9);
+        liveShapes.Select(op => op.Text?.Paragraphs.FirstOrDefault()?.Runs.FirstOrDefault()?.Text)
+            .Should().Contain(new[] { "Feature", "Second", "Third", "Add picture" });
+    }
+
+    [Fact]
     public async Task AlternatingPictureCircles_shape_composes_shared_circles_and_placeholders()
     {
         IReadOnlyList<DrawOp.Shape> liveShapes = [];

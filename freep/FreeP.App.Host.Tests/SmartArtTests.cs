@@ -6322,6 +6322,25 @@ public sealed class SmartArtTests : IDisposable
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public void ThemePictureGrid_ReaderAndCompositorUseBoundedSharedPlan(bool nested)
+    {
+        var path = MakeSmartArtPptxWithNodeTree(
+            layoutUniqueId: "urn:microsoft.com/office/officeart/2011/layout/ThemePictureGrid",
+            nodes: [("a", "Feature"), ("b", "Second"), ("c", "Third")],
+            parOfConnections: nested ? [("a", "b")] : []);
+        var pres = PptxPackageReader.Read(path);
+        var data = pres.Slides[0].Shapes.First(s => s.Kind == SlideShapeKind.SmartArt).SmartArt!.Data!;
+        data.Family.Should().Be(SmartArtFamily.List);
+        data.IsLiveLayoutSupported.Should().Be(!nested);
+        if (nested) return;
+        var shapes = SlideCompositor.Compose(pres, pres.Slides[0]).Skip(1).OfType<DrawOp.Shape>().ToList();
+        shapes.Select(s => s.Text?.Paragraphs.FirstOrDefault()?.Runs.FirstOrDefault()?.Text)
+            .Should().Contain(new[] { "Feature", "Second", "Third", "Add picture" });
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public void AlternatingPictureCircles_ReaderAndCompositorUseBoundedSharedPlan(bool nested)
     {
         var path = MakeSmartArtPptxWithNodeTree(
