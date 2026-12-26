@@ -81,7 +81,8 @@ internal static class XlsxWorksheetLayoutMetadataReader
             sheetView,
             "sheetView",
             attribute => !IsModeledPrimaryViewAttribute(attribute.Name.LocalName),
-            element => !IsModeledPrimaryViewElement(element.Name.LocalName));
+            // Pane geometry is modeled, but its independently scrolled origin is not.
+            element => true);
 
         // Only stash the loaded-mode signal when a bag already exists for some other reason (e.g. a
         // preserved zoomScale<Mode> attribute): the coincidental-zoom-collision bug this enables fixing
@@ -103,9 +104,6 @@ internal static class XlsxWorksheetLayoutMetadataReader
     private static bool IsModeledPrimaryViewAttribute(string name) =>
         name is "workbookViewId" or "view" or "showGridLines" or "showRowColHeaders" or "showRuler" or
             "zoomScale" or "showFormulas" or "topLeftCell";
-
-    private static bool IsModeledPrimaryViewElement(string name) =>
-        name is "pane";
 
     public static NativeXmlPreserveBag? ReadWorksheetHeaderFooterMetadata(XElement? headerFooter)
         => ReadMetadata(
