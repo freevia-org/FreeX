@@ -728,12 +728,13 @@ public sealed partial class MainWindow
         var chosen = await dialog.ShowDialog<DrawingShapeEffectPreset?>(this);
         if (chosen is not { } preset)
             return;
-        if (ResolveSelectedShape() is not { } current)
+        if (ResolveSelectedShape() is null)
             return;
 
         var normalized = ShapeEffectsPlanner.NormalizePreset(preset);
-        RunDrawingObjectCommand(
-            ShapeEffectsPlanner.BuildCommand(_session.ActiveSheet.Id, current.Id, normalized),
+        ApplyRepeatableDrawingChange(
+            DrawingObjectTargetKind.Shape, "Shape Effects",
+            (sheetId, id) => ShapeEffectsPlanner.BuildCommand(sheetId, id, normalized),
             normalized == DrawingShapeEffectPreset.None
                 ? UiText.Get("ShapeEffects_Cleared")
                 : UiText.Format("ShapeEffects_Applied", ShapeEffectPresetLabel(normalized)),
@@ -927,12 +928,13 @@ public sealed partial class MainWindow
         var confirmed = await dialog.ShowDialog<bool>(this);
         if (!confirmed)
             return;
-        if (ResolveSelectedShape() is not { } current)
+        if (ResolveSelectedShape() is null)
             return;
 
         var result = ShapeGradientPlanner.CreateResult(startColor, endColor, SelectedDirection());
-        RunDrawingObjectCommand(
-            ShapeGradientPlanner.BuildCommand(_session.ActiveSheet.Id, current.Id, result),
+        ApplyRepeatableDrawingChange(
+            DrawingObjectTargetKind.Shape, DrawingObjectActionPlanner.ShapeGradientCommandTitle,
+            (sheetId, id) => ShapeGradientPlanner.BuildCommand(sheetId, id, result),
             FormatDrawingObjectResourceText(DrawingObjectActionPlanner.ShapeGradientSuccess(
                 FormatHex(result.StartColor),
                 FormatHex(result.EndColor))),

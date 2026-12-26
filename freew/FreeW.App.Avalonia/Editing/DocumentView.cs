@@ -2678,6 +2678,7 @@ public sealed partial class DocumentView : Control
             TryDeleteHfSelection();
             return;
         }
+        if (TryDeleteHfTextElement(hc, backward: true)) return;
         var target = hc.Target;
         var offset = hc.Offset;
         if (offset <= 0)
@@ -2718,6 +2719,23 @@ public sealed partial class DocumentView : Control
         }, offset - removedModelLen);
     }
 
+    private bool TryDeleteHfTextElement((HfTarget Target, int Offset) caret, bool backward)
+    {
+        if (GetHfParagraph(caret.Target) is not { } paragraph) return false;
+        var text = paragraph.PlainText;
+        var start = backward ? DocumentTextElements.Previous(text, caret.Offset) : caret.Offset;
+        var end = backward ? caret.Offset : DocumentTextElements.Next(text, caret.Offset);
+        if (end - start <= 1) return false;
+        var atoms = HfAtoms(paragraph);
+        var (first, insideFirst) = HfAtomIndexForOffset(atoms, start);
+        var (last, insideLast) = HfAtomIndexForOffset(atoms, end);
+        if (insideFirst || insideLast || last > atoms.Count || atoms.Skip(first).Take(last - first).Any(a => a.IsAtomic))
+            return false;
+        if (HfEditIsAllowed(caret.Target, start, end))
+            HfEditParagraph(caret.Target, live => live.RemoveRange(first, last - first), start);
+        return true;
+    }
+
     /// <summary>Forward-delete at the H/F caret: delete the atom at the caret (a whole field atom when on one).</summary>
     private void HfDeleteForward()
     {
@@ -2728,6 +2746,7 @@ public sealed partial class DocumentView : Control
             TryDeleteHfSelection();
             return;
         }
+        if (TryDeleteHfTextElement(hc, backward: false)) return;
         var target = hc.Target;
         var offset = hc.Offset;
         var atoms0 = GetHfParagraph(target) is { } p0 ? HfAtoms(p0) : new List<HfAtom>();
@@ -2887,6 +2906,43 @@ public sealed partial class DocumentView : Control
         InvalidateVisual();
         CaretMoved?.Invoke();
         return true;
+    }
+
+    private void HfWordGesture(Key key, bool extend)
+    {
+        if (_hfCaret is not { } caret || GetHfParagraph(caret.Target) is not { } paragraph)
+            return;
+        var backward = key is Key.Left or Key.Back;
+        var deleting = key is Key.Back or Key.Delete;
+        if (deleting && NormalizedHfSelection() is not null)
+        {
+            if (backward) HfBackspace(); else HfDeleteForward();
+            return;
+        }
+        var target = DocumentTextElements.WordBoundary(paragraph.PlainText, caret.Offset, !backward);
+        if (target == caret.Offset)
+        {
+            if (deleting)
+            {
+                if (backward) HfBackspace(); else HfDeleteForward();
+            }
+            else HfMoveCaret(backward ? -1 : 1, extend);
+            return;
+        }
+        if (deleting && !HfEditIsAllowed(caret.Target, Math.Min(target, caret.Offset), Math.Max(target, caret.Offset)))
+            return;
+        _hfSelectionAnchor = deleting || !extend ? null : _hfSelectionAnchor;
+        if (deleting || extend) _hfSelectionAnchor ??= caret;
+        _hfCaret = (caret.Target, target);
+        if (deleting)
+        {
+            if (backward) HfBackspace(); else HfDeleteForward();
+        }
+        else
+        {
+            InvalidateVisual();
+            CaretMoved?.Invoke();
+        }
     }
 
     /// <summary>Move the H/F caret through the shared story model, crossing paragraph boundaries.</summary>
@@ -24227,6 +24283,12 @@ public sealed partial class DocumentView : Control
         // Editing keys (Back/Delete/Enter) route through the shared methods which already check _hfCaret.
         if (_hfCaret is not null)
         {
+            if (ctrl && e.Key is Key.Left or Key.Right or Key.Back or Key.Delete)
+            {
+                HfWordGesture(e.Key, shift);
+                e.Handled = true;
+                return;
+            }
             switch (e.Key)
             {
                 case Key.Escape:
@@ -24266,6 +24328,13 @@ public sealed partial class DocumentView : Control
                     HfMoveCaretVertical(1, shift); e.Handled = true; return;
             }
             // All other keys fall through to default handling below.
+        }
+
+        if (ctrl && e.Key is Key.Left or Key.Right or Key.Back or Key.Delete
+            && TryHandleBodyWordGesture(e.Key, shift))
+        {
+            e.Handled = true;
+            return;
         }
 
         switch (input.Intent)
@@ -32750,6 +32819,56 @@ public sealed partial class DocumentView : Control
     }
 
     // ---- Caret movement -------------------------------------------------------------------------
+
+    private bool TryHandleBodyWordGesture(Key key, bool extend)
+    {
+        if (_hfCaret is not null || _shapeCaret is not null || _nestedCaret is not null)
+            return false;
+        var cell = _cellCaret;
+        var paragraph = cell is { } cc
+            ? GetCellParagraph(cc.TableBlock, cc.Row, cc.Col, cc.ParaIdx) : CurrentParagraph();
+        if (paragraph is null)
+            return false;
+
+        var backward = key is Key.Left or Key.Back;
+        var deleting = key is Key.Back or Key.Delete;
+        var hasSelection = cell is { } current ? _cellAnchor != current || SelectedCellRange is not null
+            : NormalizedSelection() is not null;
+        if (deleting && hasSelection)
+        {
+            if (backward) Backspace(); else DeleteForward();
+            return true;
+        }
+
+        var offset = cell?.Offset ?? _caret.Offset;
+        var text = paragraph.PlainText;
+        var target = DocumentTextElements.WordBoundary(text, offset, !backward);
+        if (target == offset)
+        {
+            if (deleting)
+            {
+                if (backward) Backspace(); else DeleteForward();
+            }
+            else MoveCaret(backward ? -1 : 1, extend);
+            return true;
+        }
+
+        var navigation = cell is { } c
+            ? new DocumentCaretNavigationResult(default,
+                new DocumentTableCaretPosition(c.TableBlock, c.Row, c.Col, c.ParaIdx, target))
+            : new DocumentCaretNavigationResult(new DocumentTextPosition(_caret.Block, target));
+        if (deleting || extend)
+        {
+            if (deleting || _selectionAnchor is null) _selectionAnchor = _caret;
+            if (deleting || _cellAnchor is null) _cellAnchor = cell;
+        }
+        ApplyCaretNavigation(navigation, deleting || extend);
+        if (deleting)
+        {
+            if (backward) Backspace(); else DeleteForward();
+        }
+        return true;
+    }
 
     internal void MoveCaret(int delta, bool extend)
     {

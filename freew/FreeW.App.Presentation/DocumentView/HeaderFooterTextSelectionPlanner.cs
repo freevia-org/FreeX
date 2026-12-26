@@ -1,4 +1,5 @@
 using System.Text;
+using FreeW.App.Presentation.Editing;
 using FreeW.Core.Model;
 
 namespace FreeW.App.Presentation.DocumentView;
@@ -65,7 +66,8 @@ public static class HeaderFooterTextSelectionPlanner
             if (direction < 0)
             {
                 position = position.Offset > 0
-                    ? position with { Offset = position.Offset - 1 }
+                    ? position with { Offset = DocumentTextElements.Previous(
+                        story.Paragraphs[position.ParagraphIndex].PlainText, position.Offset) }
                     : position.ParagraphIndex > 0
                         ? new HeaderFooterTextPosition(
                             position.ParagraphIndex - 1,
@@ -75,7 +77,8 @@ public static class HeaderFooterTextSelectionPlanner
             else
             {
                 position = position.Offset < paragraphLength
-                    ? position with { Offset = position.Offset + 1 }
+                    ? position with { Offset = DocumentTextElements.Next(
+                        story.Paragraphs[position.ParagraphIndex].PlainText, position.Offset) }
                     : position.ParagraphIndex + 1 < story.Paragraphs.Count
                         ? new HeaderFooterTextPosition(position.ParagraphIndex + 1, 0)
                         : position;

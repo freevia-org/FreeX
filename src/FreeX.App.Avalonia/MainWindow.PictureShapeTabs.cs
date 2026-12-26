@@ -296,7 +296,7 @@ public sealed partial class MainWindow
 
     private void ApplySelectedShapeEffect(DrawingShapeEffectPreset preset)
     {
-        if (ResolveSelectedShape() is not { } shape)
+        if (ResolveSelectedShape() is null)
             return;
 
         // Single-source the preset normalization through the portable ShapeEffectsPlanner so an unsupported
@@ -304,8 +304,9 @@ public sealed partial class MainWindow
         var normalized = ShapeEffectsPlanner.NormalizePreset(preset);
         var status = FormatDrawingObjectResourceText(
             DrawingObjectActionPlanner.ShapeEffectSuccess(normalized, ShapeEffectPresetLabel(normalized)));
-        RunDrawingObjectCommand(
-            ShapeEffectsPlanner.BuildCommand(_session.ActiveSheet.Id, shape.Id, normalized),
+        ApplyRepeatableDrawingChange(
+            DrawingObjectTargetKind.Shape, "Shape Effects",
+            (sheetId, id) => ShapeEffectsPlanner.BuildCommand(sheetId, id, normalized),
             status,
             UiText.Get("InsertLoc_ShapeEffectsLabel"));
     }
@@ -346,7 +347,7 @@ public sealed partial class MainWindow
             return;
         }
 
-        ApplyRepeatableDrawingTransform(
+        ApplyRepeatableDrawingChange(
             target.Kind, DrawingObjectActionPlanner.RotateObjectCommandTitle,
             (sheetId, id) => DrawingObjectFormatCommandPolicy.BuildRotationCommand(sheetId, target.Kind, id, rotation),
             FormatDrawingObjectResourceText(DrawingObjectActionPlanner.RotationSuccess(rotation)),
@@ -368,7 +369,7 @@ public sealed partial class MainWindow
         if (size is not { } chosen)
             return;
 
-        ApplyRepeatableDrawingTransform(
+        ApplyRepeatableDrawingChange(
             target.Kind, DrawingObjectActionPlanner.ObjectSizeCommandTitle,
             (sheetId, id) => DrawingObjectFormatCommandPolicy.BuildResizeCommand(sheetId, target.Kind, id, chosen),
             FormatDrawingObjectResourceText(DrawingObjectActionPlanner.ResizeSuccess(chosen)),
@@ -394,8 +395,9 @@ public sealed partial class MainWindow
         if (input is null)
             return;
 
-        RunDrawingObjectCommand(
-            DrawingObjectFormatCommandPolicy.BuildAltTextCommand(_session.ActiveSheet.Id, target, input),
+        ApplyRepeatableDrawingChange(
+            target.Kind, "Object Alt Text",
+            (sheetId, id) => DrawingObjectFormatCommandPolicy.BuildAltTextCommand(sheetId, target.Kind, id, input),
             FormatDrawingObjectResourceText(DrawingObjectActionPlanner.AltTextSuccess(input)),
             UiText.Get("InsertLoc_AltTextTitle"));
     }

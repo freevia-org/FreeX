@@ -1211,6 +1211,7 @@ public static class FreePRibbonCommandWorkflow
         (SmartArtAuthoringPlanner.PictureStripsLayoutCommandId, SmartArtLayoutPreset.PictureStrips),
         (SmartArtAuthoringPlanner.ContinuousPictureListLayoutCommandId, SmartArtLayoutPreset.ContinuousPictureList),
         (SmartArtAuthoringPlanner.PictureGridLayoutCommandId, SmartArtLayoutPreset.PictureGrid),
+        (SmartArtAuthoringPlanner.ThemePictureGridLayoutCommandId, SmartArtLayoutPreset.ThemePictureGrid),
         (SmartArtAuthoringPlanner.PictureAccentProcessLayoutCommandId, SmartArtLayoutPreset.PictureAccentProcess),
         (SmartArtAuthoringPlanner.LabeledHierarchyLayoutCommandId, SmartArtLayoutPreset.LabeledHierarchy),
         (SmartArtAuthoringPlanner.TableHierarchyLayoutCommandId, SmartArtLayoutPreset.TableHierarchy),
