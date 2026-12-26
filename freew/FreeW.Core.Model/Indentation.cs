@@ -53,7 +53,10 @@ public static class Indentation
         {
             IndentLeftPt = leftPt,
             IndentRightPt = rightPt,
-            FirstLineIndentPt = firstLinePt
+            FirstLineIndentPt = firstLinePt,
+            IndentLeftIsSet = true,
+            IndentRightIsSet = true,
+            FirstLineIndentIsSet = true
         };
     }
 }

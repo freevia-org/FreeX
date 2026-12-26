@@ -4386,7 +4386,7 @@ public sealed partial class DocumentView : Control
         foreach (var guide in RubyGuideSpans())
         {
             var page = Math.Clamp(_surfacePlan.PageIndexFromPageSpaceY(guide.Y), 0, _pageCount - 1);
-            pagesOps[page].Add(new PdfText(Math.Max(0, PdfPageX(guide.X)),
+            var text = new PdfText(PdfPageX(guide.X),
                 pageHeightPt - (guide.Y - _surfacePlan.PageTopDip(page)) / PxPerPoint
                     - (guide.Format.FontSizePt ?? DefaultFontSizePt),
                 guide.Format.FontSizePt ?? DefaultFontSizePt,
@@ -4396,7 +4396,15 @@ public sealed partial class DocumentView : Control
                     (true, false) => PdfFontFace.Bold,
                     (false, true) => PdfFontFace.Italic,
                     _ => PdfFontFace.Regular
-                }, ParseColor(guide.Format.ColorHex), guide.Text, guide.Format.FontFamily));
+                }, ParseColor(guide.Format.ColorHex), guide.Text, guide.Format.FontFamily);
+            if (guide.Clip is { } clip)
+            {
+                var top = _surfacePlan.PageTopDip(page);
+                pagesOps[page].Add(new PdfClipGroup(PdfPageX(clip.Left), pageHeightPt - (clip.Bottom - top) / PxPerPoint,
+                    clip.Width / PxPerPoint, clip.Height / PxPerPoint, [text]));
+            }
+            else
+                pagesOps[page].Add(text);
         }
 
         void EmitBidi(int page, double x, double y, double width, double height, double baseline,
@@ -13827,6 +13835,12 @@ public sealed partial class DocumentView : Control
                     Y = _placed[index].Y + rubyInset,
                     LineHeight = Math.Max(1, _placed[index].LineHeight - rubyInset)
                 };
+            for (var index = firstHyphen; index < _automaticHyphenGlyphs.Count; index++)
+                _automaticHyphenGlyphs[index] = _automaticHyphenGlyphs[index] with
+                {
+                    Y = _automaticHyphenGlyphs[index].Y + rubyInset,
+                    LineHeight = Math.Max(1, _automaticHyphenGlyphs[index].LineHeight - rubyInset)
+                };
         }
         ApplyColumnOutdentProjection(pageSpaceY, lineHeight, colLeft, leftInset, pf,
             FlowColumn(lineSlot), firstPlaced, firstHyphen);
@@ -17027,7 +17041,10 @@ public sealed partial class DocumentView : Control
         }
 
         foreach (var guide in RubyGuideSpans())
+        {
+            using var clip = guide.Clip is { } bounds ? (IDisposable)context.PushClip(bounds) : null;
             context.DrawText(Build(guide.Text, guide.Format), new Point(guide.X, guide.Y));
+        }
 
         foreach (var effectRun in effectRuns)
             PaintTextEffectRun(context, effectRun);
@@ -32985,10 +33002,11 @@ public sealed partial class DocumentView : Control
         if (_placed.Count == 0)
             return false;
 
-        PlacedChar? best = null;
+        var rubyHit = FindRubyGuideHit(point);
+        PlacedChar? best = rubyHit;
         Point bestPoint = point;
         var bestScore = double.MaxValue;
-        foreach (var pc in _placed)
+        foreach (var pc in rubyHit is null ? _placed : Enumerable.Empty<PlacedChar>())
         {
             var candidatePoint = UnrotateCellTextPoint(point, pc);
             if (_surfacePlan.UsesProjectedPageFlow
@@ -34689,7 +34707,7 @@ public sealed partial class DocumentView : Control
         return result;
     }
 
-    private IEnumerable<(string Text, RunFormatting Format, double X, double Y)> RubyGuideSpans()
+    private IEnumerable<(string Text, RunFormatting Format, double X, double Y, Rect? Clip, PlacedChar Owner)> RubyGuideSpans()
     {
         var policy = CurrentReviewDisplayPolicy;
         for (var i = 0; i < _placed.Count;)
@@ -34702,6 +34720,7 @@ public sealed partial class DocumentView : Control
             var left = first.X;
             var right = first.X + first.W;
             while (i < _placed.Count && !_placed[i].Sentinel && !_placed[i].IsCell
+                && _placed[i].Block == first.Block && _placed[i].CellTextClip == first.CellTextClip
                 && ReferenceEquals(_placed[i].SourceRun, first.SourceRun)
                 && Math.Abs(_placed[i].Y - first.Y) < 0.01)
             {
@@ -34711,8 +34730,26 @@ public sealed partial class DocumentView : Control
             }
             var parts = BuildRubyGuide(first.SourceRun, first.Fmt, right - left, out var height);
             foreach (var part in parts)
-                yield return (part.Text, part.Format, left + part.X, first.Y - height);
+                yield return (part.Text, part.Format, left + part.X, first.Y - height, first.CellTextClip, first);
         }
+    }
+
+    private PlacedChar? FindRubyGuideHit(Point point)
+    {
+        foreach (var guide in RubyGuideSpans())
+        {
+            if (guide.Clip is { } clip && !clip.Contains(point))
+                continue;
+            var metrics = BuildForLayout(guide.Text, guide.Format);
+            if (!new Rect(guide.X, guide.Y, metrics.WidthIncludingTrailingWhitespace, metrics.Height).Contains(point))
+                continue;
+            // The guide has no editable offsets. Route the hit to its base run on this line.
+            return _placed.Where(p => !p.Sentinel && !p.IsCell && p.Block == guide.Owner.Block
+                    && ReferenceEquals(p.SourceRun, guide.Owner.SourceRun) && Math.Abs(p.Y - guide.Owner.Y) < 0.01
+                    && (p.CellTextClip is not { } bounds || p.X + p.W >= bounds.Left && p.X <= bounds.Right))
+                .OrderBy(p => Math.Abs(point.X - (p.X + p.W / 2))).Select(p => (PlacedChar?)p).FirstOrDefault();
+        }
+        return null;
     }
 
     // Layout must use the same superscript/subscript scale that drawing uses. Otherwise a marker

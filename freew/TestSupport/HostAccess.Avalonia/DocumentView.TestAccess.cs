@@ -39,6 +39,10 @@ public sealed partial class DocumentView
         _placed.Where(p => !p.Sentinel && !p.IsCell)
             .Select(p => (p.Block, p.X, p.Y, p.W, p.CellTextClip)).ToArray();
     internal bool HitHyperlinkForTest(Point point) => TryHitTestHyperlink(point, out _);
+    internal IReadOnlyList<(Rect Bounds, Rect? Clip)> RubyGuideBoundsForTest => RubyGuideSpans()
+        .Select(guide => (new Rect(guide.X, guide.Y, BuildForLayout(guide.Text, guide.Format).WidthIncludingTrailingWhitespace,
+            BuildForLayout(guide.Text, guide.Format).Height), guide.Clip)).ToArray();
+    internal bool HitRubyGuideForTest(Point point) => FindRubyGuideHit(point) is not null;
     internal IReadOnlyList<(string Text, int Start, int Length, Rect Bounds)> NestedAutomationTextForTest =>
         _nestedAutomationText.Select(text => (text.Paragraph.PlainText, text.Start, text.Length, text.Bounds)).ToArray();
     internal IReadOnlyList<Rect> NestedLinkBoundsForTest => _nestedLinks.Select(link => link.Bounds).ToArray();

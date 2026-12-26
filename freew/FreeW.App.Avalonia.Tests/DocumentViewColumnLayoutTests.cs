@@ -67,7 +67,7 @@ public sealed class DocumentViewColumnLayoutTests
     }
 
     [Fact]
-    public async Task AdjacentOutdents_SplitOnlyVerticallyOverlappingPaintAtGutter()
+    public async Task AdjacentShortOutdents_DoNotClipInkToNominalEdgesOrGutter()
     {
         var ran = await OnUiThread(() =>
         {
@@ -76,7 +76,7 @@ public sealed class DocumentViewColumnLayoutTests
             {
                 Formatting = ParagraphFormatting.Default with { IndentLeftPt = -30, IndentRightPt = -30 }
             };
-            paragraph.Runs.Add(new Run("Left"));
+            paragraph.Runs.Add(new Run("Left", RunFormatting.Default with { Italic = true }));
             paragraph.Runs.Add(Run.ColumnBreak());
             paragraph.Runs.Add(new Run("Right"));
             doc.Blocks.Add(paragraph);
@@ -86,9 +86,9 @@ public sealed class DocumentViewColumnLayoutTests
             var glyphs = view.BodyPaintClipsForTest.Where(g => g.Block == 0 && g.Clip.HasValue).ToArray();
             var left = glyphs.First(g => g.X < view.LayoutColumnBand(1).Left);
             var right = glyphs.First(g => g.X >= view.LayoutColumnBand(1).Left - 40);
-            Assert.Equal(left.Clip!.Value.Right, right.Clip!.Value.Left, 5);
-            var midpoint = view.LayoutColumnBand(0).Left + view.LayoutColumnBand(0).Width + view.LayoutColumnGap / 2;
-            Assert.Equal(midpoint, left.Clip.Value.Right, 5);
+            Assert.Equal(left.Clip!.Value, right.Clip!.Value);
+            Assert.True(left.Clip.Value.Left < view.LayoutColumnBand(0).Left);
+            Assert.True(right.Clip.Value.Right > view.LayoutColumnBand(1).Left + view.LayoutColumnBand(1).Width);
         });
         Assert.True(ran);
     }

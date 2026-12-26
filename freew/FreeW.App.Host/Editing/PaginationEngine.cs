@@ -23,6 +23,11 @@ internal static class PaginationEngine
             .Any(f => f.MirrorIndents == true);
     }
 
+    private static bool UsesBodyOutdentProjection(TextDocument document) =>
+        document.Blocks.OfType<FreeW.Core.Model.Paragraph>()
+            .Select(p => DocumentParagraphFormattingResolver.Resolve(document, p))
+            .Any(f => f.IndentLeftPt < 0 || f.IndentRightPt < 0);
+
     private static double MirrorExpansionDip(IEnumerable<ParagraphFormatting> formats) =>
         formats.Where(f => f.MirrorIndents == true)
             .Select(f => Math.Max(0, -Math.Min(f.IndentLeftPt, f.IndentRightPt)) * 96.0 / 72.0)
@@ -974,7 +979,7 @@ internal static class PaginationEngine
         // A single-column section with footnotes is paginated one page at a time, each page reserving
         // only its own notes -- see PaginateWithPerPageFootnoteReserve.
         if ((footnoteReserveDip > 0 && segment.Page.ColumnCount <= 1)
-            || (!mirrorPrintFallback && UsesPagewiseMirrorIndents(document)))
+            || (!mirrorPrintFallback && (UsesPagewiseMirrorIndents(document) || UsesBodyOutdentProjection(document))))
         {
             return PaginateWithPerPageFootnoteReserve(
                 sourceFlow, scratchBlocks, modelBlocks, document, segment, end,
@@ -1084,9 +1089,11 @@ internal static class PaginationEngine
         var (contentWidthDip, _) = PageLayout.ContentAreaDip(segment.Page);
         // WPF block margins cannot be negative. Expand the page's content box into its margins
         // and compensate every top-level block, preserving its original physical text edges.
-        var negativeEdgeDip = mirrorPrintFallback ? 0 : MirrorExpansionDip(modelBlocks.Skip(segment.Start).Take(end - segment.Start)
-                .OfType<FreeW.Core.Model.Paragraph>()
-                .Select(p => DocumentParagraphFormattingResolver.Resolve(document, p)));
+        var negativeEdgeDip = mirrorPrintFallback ? 0 : modelBlocks.Skip(segment.Start).Take(end - segment.Start)
+            .OfType<FreeW.Core.Model.Paragraph>()
+            .Select(p => DocumentParagraphFormattingResolver.Resolve(document, p))
+            .Select(f => Math.Max(0, -Math.Min(f.IndentLeftPt, f.IndentRightPt)) * 96.0 / 72.0)
+            .DefaultIfEmpty(0).Max();
         var columns = Math.Max(1, segment.Page.ColumnCount);
         var virtualSheet = columns == 1 && negativeEdgeDip > Math.Min(padding.Left, padding.Right);
         var gapDip = Math.Max(0, segment.Page.ColumnSpacingPt * 96.0 / 72.0);
@@ -1173,9 +1180,17 @@ internal static class PaginationEngine
             foreach (var entry in pending)
             {
                 var margin = entry.Block.Margin;
+                var formatting = modelBlocks[entry.ModelIndex] is FreeW.Core.Model.Paragraph paragraph
+                    ? DocumentParagraphFormattingResolver.Resolve(document, paragraph) : null;
+                // BuildParagraph clamps WPF margins. Restore signed body edges before adding
+                // the expansion so print measurement uses the authored wrapping width.
+                var left = formatting is not null && entry.Block is System.Windows.Documents.Paragraph
+                    ? formatting.IndentLeftPt * 96.0 / 72.0 : (double.IsFinite(margin.Left) ? margin.Left : 0);
+                var right = formatting is not null && entry.Block is System.Windows.Documents.Paragraph
+                    ? formatting.IndentRightPt * 96.0 / 72.0 : (double.IsFinite(margin.Right) ? margin.Right : 0);
                 entry.Block.Margin = new Thickness(
-                    (double.IsFinite(margin.Left) ? margin.Left : 0) + leftExpansion, margin.Top,
-                    (double.IsFinite(margin.Right) ? margin.Right : 0) + rightExpansion, margin.Bottom);
+                    Math.Max(0, left + leftExpansion), margin.Top,
+                    Math.Max(0, right + rightExpansion), margin.Bottom);
             }
         }
 

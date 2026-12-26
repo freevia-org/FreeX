@@ -12893,8 +12893,10 @@ public sealed partial class DocumentView : RichTextBox
         string? preservedNumberingMarkerFont = null)
     {
         var paraFmt = Resolve(paragraph, document);
-        var mirrorFormatting = paraFmt.MirrorIndents == true ? paraFmt : null;
-        var swapMirrorValues = !inTableCell && mirrorFormatting is not null && document.DoNotFlipMirrorIndents == true;
+        // Signed body indents need the same projection/readback protection as mirrored edges.
+        var indentProjection = paraFmt.MirrorIndents == true
+            || (!inTableCell && (paraFmt.IndentLeftPt < 0 || paraFmt.IndentRightPt < 0)) ? paraFmt : null;
+        var swapMirrorValues = !inTableCell && paraFmt.MirrorIndents == true && document.DoNotFlipMirrorIndents == true;
         if (swapMirrorValues)
             paraFmt = paraFmt with { IndentLeftPt = paraFmt.IndentRightPt, IndentRightPt = paraFmt.IndentLeftPt };
         // Inside a table cell, paragraphs that don't set their own spacing follow the table style rather than
@@ -13137,7 +13139,7 @@ public sealed partial class DocumentView : RichTextBox
         {
             AlignmentIsSet = paraFmt.AlignmentIsSet,
             AuthoredSpacing = paragraph.Formatting,
-            MirrorIndentFormatting = mirrorFormatting,
+            MirrorIndentFormatting = indentProjection,
             SwapMirrorIndentValues = swapMirrorValues,
             Frame = paragraph.Frame,
             MultipleLineBasisPx = multipleLineBasisPx
@@ -21116,7 +21118,7 @@ public sealed partial class DocumentView : RichTextBox
             var leftChanged = Math.Abs(paragraph.Margin.Left - Math.Max(0, edges.LeftPt * PxPerPoint + expansion)) > 0.000001;
             var rightChanged = Math.Abs(paragraph.Margin.Right - Math.Max(0, edges.RightPt * PxPerPoint + expansion)) > 0.000001;
             var authored = tag.AuthoredSpacing ?? projected;
-            var swap = (page % 2 == 1) ^ tag.SwapMirrorIndentValues;
+            var swap = projected.MirrorIndents == true && ((page % 2 == 1) ^ tag.SwapMirrorIndentValues);
             var logicalLeftChanged = swap ? rightChanged : leftChanged;
             var logicalRightChanged = swap ? leftChanged : rightChanged;
             result = result with

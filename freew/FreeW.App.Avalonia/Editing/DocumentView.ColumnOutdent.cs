@@ -13,7 +13,7 @@ public sealed partial class DocumentView
         public double Top { get; } = top;
         public double Bottom { get; } = bottom;
         public ColumnOutdentProjection Projection { get; } = projection;
-        public HorizontalSpan Clip { get; set; } = projection.PaintClip;
+        public HorizontalSpan Clip { get; set; } = new(0, projection.PageWidthPt);
         public int FirstGlyph { get; } = firstGlyph;
         public int EndGlyph { get; } = endGlyph;
         public int FirstHyphen { get; } = firstHyphen;
@@ -44,6 +44,10 @@ public sealed partial class DocumentView
             swapMirrorIndents: _doc.DoNotFlipMirrorIndents == true);
         var projection = ColumnOutdentProjectionPlanner.Project(pageWidth, left, width,
             new ParagraphIndentGeometry(leftInset / PxPerPoint, physical.RightPt, 0), formatting.Rtl);
+        // Layout edges are not ink bounds: italic overhang and ruby guides can extend
+        // beyond them. Keep the physical page clip unless neighboring ink collides.
+        var ink = ColumnLineInkSpan(firstGlyph, _placed.Count, pageWidth);
+        projection = projection with { PaintClip = ink };
         var line = new ColumnPaintLine(page, column, y, y + height, projection,
             firstGlyph, _placed.Count, firstHyphen, _automaticHyphenGlyphs.Count);
         if (!_columnPaintLines.TryGetValue(page, out var lines))
@@ -65,6 +69,46 @@ public sealed partial class DocumentView
         }
         lines.Add(line);
         ClipColumnPaintLine(line);
+    }
+
+    private HorizontalSpan ColumnLineInkSpan(int start, int end, double pageWidth)
+    {
+        var left = double.PositiveInfinity;
+        var right = double.NegativeInfinity;
+        void Include(double x, double width, bool italic)
+        {
+            // Text metrics do not include italic ink overhang; retain a small allowance.
+            var overhang = italic ? 3.0 : 1.0;
+            left = Math.Min(left, x - overhang);
+            right = Math.Max(right, x + width + overhang);
+        }
+        for (var i = start; i < end; i++)
+        {
+            var glyph = _placed[i];
+            if (glyph.Sentinel || glyph.IsTextElementContinuation)
+                continue;
+            Include(glyph.X, glyph.W, glyph.Fmt.Italic);
+            if (glyph.SourceRun?.Ruby is null)
+                continue;
+            var baseLeft = glyph.X;
+            var baseRight = glyph.X + glyph.W;
+            var j = i + 1;
+            while (j < end && ReferenceEquals(_placed[j].SourceRun, glyph.SourceRun)
+                && Math.Abs(_placed[j].Y - glyph.Y) < 0.01)
+            {
+                baseLeft = Math.Min(baseLeft, _placed[j].X);
+                baseRight = Math.Max(baseRight, _placed[j].X + _placed[j].W);
+                j++;
+            }
+            var parts = BuildRubyGuide(glyph.SourceRun, glyph.Fmt, baseRight - baseLeft, out _);
+            foreach (var part in parts)
+                Include(baseLeft + part.X, BuildForLayout(part.Text, part.Format).WidthIncludingTrailingWhitespace, part.Format.Italic);
+            i = j - 1;
+        }
+        if (!double.IsFinite(left) || !double.IsFinite(right))
+            return new(0, 0);
+        return new(Math.Clamp((left - _pageLeft) / PxPerPoint, 0, pageWidth),
+            Math.Clamp((right - _pageLeft) / PxPerPoint, 0, pageWidth));
     }
 
     private void ClipColumnPaintLine(ColumnPaintLine line)

@@ -11,6 +11,50 @@ namespace FreeW.App.Host.Tests;
 public sealed class DocumentViewMirrorIndentTests
 {
     [StaTheory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void OrdinaryOutdentsUsePageMarginsWithoutSwappingOrChangingReadback(int page)
+    {
+        var doc = TextDocument.CreateEmpty();
+        doc.DoNotFlipMirrorIndents = true;
+        doc.Blocks.Clear();
+        doc.Blocks.Add(new Paragraph("Body")
+        {
+            Formatting = ParagraphFormatting.Default with
+            {
+                MirrorIndents = false, IndentLeftPt = -18, IndentRightPt = -6,
+                IndentLeftIsSet = true, IndentRightIsSet = true
+            }
+        });
+        doc.Blocks.Add(new Paragraph("Ordinary"));
+        var view = new DocumentView();
+        view.LoadModel(doc);
+        var blocks = view.Document.Blocks.ToList();
+        foreach (var block in blocks)
+            view.Document.Blocks.Remove(block);
+        var box = new PageBox(page, doc.Page, blocks, sourceModel: doc);
+        var paragraphs = box.Body.Document.Blocks.OfType<System.Windows.Documents.Paragraph>().ToArray();
+        var (left, _, right, _) = PageLayout.MarginsDip(doc.Page);
+        Assert.Equal(left - 24, box.Body.Padding.Left + paragraphs[0].Margin.Left, 5);
+        Assert.Equal(right - 8, box.Body.Padding.Right + paragraphs[0].Margin.Right, 5);
+        Assert.Equal(left, box.Body.Padding.Left + paragraphs[1].Margin.Left, 5);
+
+        var readback = new DocumentView();
+        readback.LoadModel(doc);
+        var expansion = DocumentView.GetMirrorScreenExpansion(readback.Document.Blocks, left, right);
+        DocumentView.ProjectMirrorIndentsForPhysicalPage(readback.Document.Blocks, page, expansion);
+        var paragraph = readback.Document.Blocks.OfType<System.Windows.Documents.Paragraph>().First();
+        paragraph.Inlines.Add(new System.Windows.Documents.Run(" edited"));
+        paragraph.Margin = new Thickness(paragraph.Margin.Left, paragraph.Margin.Top,
+            paragraph.Margin.Right + 8, paragraph.Margin.Bottom);
+        readback.CommitToModel();
+        var formatting = Assert.IsType<Paragraph>(readback.Model.Blocks[0]).Formatting;
+        Assert.Equal(-18, formatting.IndentLeftPt, 5);
+        Assert.Equal(0, formatting.IndentRightPt, 5);
+        Assert.False(formatting.MirrorIndents == true);
+    }
+
+    [StaTheory]
     [InlineData(0, 36, 12)]
     [InlineData(1, 12, 36)]
     [InlineData(2, 36, 12)]

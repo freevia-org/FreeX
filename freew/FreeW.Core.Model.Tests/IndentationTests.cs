@@ -88,6 +88,21 @@ public class IndentationTests
         f.IndentLeftPt.Should().Be(0);
     }
 
+    [Theory]
+    [InlineData(0, 0, 0)]
+    [InlineData(-18, -6, -9)]
+    public void SetIndents_AuthorsAllEdgesEvenWhenZeroOrNegative(double left, double right, double first)
+    {
+        var result = Indentation.SetIndents(ParagraphFormatting.Default, left, right, first);
+
+        result.IndentLeftPt.Should().Be(left);
+        result.IndentRightPt.Should().Be(right);
+        result.FirstLineIndentPt.Should().Be(first);
+        result.IndentLeftIsSet.Should().BeTrue();
+        result.IndentRightIsSet.Should().BeTrue();
+        result.FirstLineIndentIsSet.Should().BeTrue();
+    }
+
     [Fact]
     public void DecreaseIndent_DoesNotEraseAnAuthoredOutdent()
     {
