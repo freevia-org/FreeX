@@ -11,7 +11,8 @@ public sealed partial class MainWindow
         string title,
         Func<SheetId, Guid, IWorkbookCommand> buildCommand,
         string successStatus,
-        string failurePrefix)
+        string failurePrefix,
+        bool requireAnchorMatch = false)
     {
         var result = _session.ExecuteRepeatableCommandPreservingSelection(() =>
         {
@@ -23,7 +24,9 @@ public sealed partial class MainWindow
             {
                 var target = DrawingTargetResolver.GetTargetDrawingObject(
                     _session.Workbook.GetSheet(sheetId), anchor, kind,
-                    _selectedDrawingObjectId ?? Guid.Empty, includePictures: true);
+                    requireAnchorMatch && sheetId != _session.ActiveSheet.Id
+                        ? Guid.Empty : _selectedDrawingObjectId ?? Guid.Empty,
+                    includePictures: true, allowFallback: !requireAnchorMatch);
                 return buildCommand(sheetId, target?.Id ?? Guid.Empty);
             }).ToArray();
             return commands.Length == 1 ? commands[0] : new CompositeWorkbookCommand(title, commands);
