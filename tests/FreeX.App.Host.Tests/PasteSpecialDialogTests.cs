@@ -9,6 +9,31 @@ namespace FreeX.App.Host.Tests;
 
 public sealed class PasteSpecialDialogTests
 {
+    [Fact]
+    public void PictureOnlyClipboard_SelectsPictureAndDisablesCellOptions()
+    {
+        StaTestRunner.Run(() =>
+        {
+            var dialog = new PasteSpecialDialog(pictureOnly: true);
+            try
+            {
+                dialog.Mode.Should().Be(PasteSpecialDialogMode.Picture);
+                GetRadioButton(dialog, "_rbPicture").IsEnabled.Should().BeTrue();
+                GetRadioButton(dialog, "_rbAll").IsEnabled.Should().BeFalse();
+                GetRadioButton(dialog, "_rbLinkedPicture").IsEnabled.Should().BeFalse();
+                foreach (var name in new[] { "_pasteLinkButton", "_skipBlanks", "_transpose", "_keepColumnWidths", "_opAdd" })
+                {
+                    var field = typeof(PasteSpecialDialog).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!;
+                    ((Control)field.GetValue(dialog)!).IsEnabled.Should().BeFalse();
+                }
+            }
+            finally
+            {
+                dialog.Close();
+            }
+        });
+    }
+
     [Theory]
     [InlineData("_rbComments", PasteSpecialDialogMode.Comments)]
     [InlineData("_rbValidation", PasteSpecialDialogMode.Validation)]

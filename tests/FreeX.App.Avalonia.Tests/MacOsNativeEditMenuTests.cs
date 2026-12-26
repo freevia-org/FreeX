@@ -1,14 +1,19 @@
 using System.Reflection;
 using System.Threading;
 
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 
 using Free.Shared.AppServices;
 using Free.Shared.Shell.Avalonia;
+using FreeX.App.Presentation.Backstage;
 using FreeX.App.Presentation.Shell;
 using FreeX.App.Services;
+using FreeX.Core.Commands;
+using FreeX.Core.Model;
 
 namespace FreeX.App.Avalonia.Tests;
 
@@ -170,6 +175,166 @@ public sealed class MacOsNativeEditMenuTests
             await window.ExecuteNativeEditMenuCommandAsync(NativeMenuItemId.SelectAll);
             window.Session.SelectedRange.CellCount.Should().BeGreaterThan(1);
         });
+
+    [Theory]
+    [InlineData(NativeMenuItemId.Undo)]
+    [InlineData(NativeMenuItemId.Redo)]
+    [InlineData(NativeMenuItemId.Cut)]
+    [InlineData(NativeMenuItemId.Copy)]
+    [InlineData(NativeMenuItemId.Paste)]
+    [InlineData(NativeMenuItemId.SelectAll)]
+    public Task BackstageRailFocus_NativeEditCommandsKeepTheHiddenWorksheetAndClipboardUnchanged(
+        NativeMenuItemId command) => Run(async window =>
+        {
+            var address = window.Session.ActiveCell;
+            SeedUndoAndRedo(window, address);
+            var value = window.Session.ActiveSheet.GetValue(address);
+            var range = window.Session.SelectedRange;
+            var depth = window.Session.UndoStackDepth;
+            var historyVersion = window.Session.UndoStackVersion;
+            var dirty = window.Session.IsDirty;
+            var clipboard = CreateClipboard(window);
+            (await clipboard.WriteAsync(new PlatformClipboardContent(Text: "clipboard sentinel"))).IsSuccess.Should().BeTrue();
+            await FocusBackstageHomeAsync(window);
+
+            window.RefreshNativeTextEditMenuAvailability();
+            foreach (var field in NativeEditMenuFields)
+                GetField<NativeMenuItem>(window, field).IsEnabled.Should().BeFalse(
+                    "Backstage rail focus must not enable an Edit command against the hidden worksheet");
+
+            // Invoke the same dispatcher as native-menu clicks. Routed-key tests cannot cover this
+            // path because the native menu bypasses Backstage's KeyDown tunnel blocker.
+            await window.ExecuteNativeEditMenuCommandAsync(command);
+            await DrainInputAsync();
+
+            window.IsBackstageOverlayVisibleForTest.Should().BeTrue();
+            window.Session.ActiveSheet.GetValue(address).Should().Be(value);
+            window.Session.ActiveCell.Should().Be(address);
+            window.Session.SelectedRange.Should().Be(range);
+            window.Session.UndoStackDepth.Should().Be(depth);
+            window.Session.UndoStackVersion.Should().Be(historyVersion);
+            window.Session.CanUndo.Should().BeTrue();
+            window.Session.CanRedo.Should().BeTrue();
+            window.Session.IsDirty.Should().Be(dirty);
+            window.Session.HasPendingClipboardMarquee.Should().BeFalse();
+            (await clipboard.ReadTextAsync()).Value.Should().Be("clipboard sentinel");
+        });
+
+    [Fact]
+    public Task ClosingBackstage_RestoresNativeWorksheetUndoRedoAndSelectAll() => Run(async window =>
+    {
+        var address = window.Session.ActiveCell;
+        var originalValue = window.Session.ActiveSheet.GetValue(address);
+        SeedUndoAndRedo(window, address);
+        var editedValue = window.Session.ActiveSheet.GetValue(address);
+        await FocusBackstageHomeAsync(window);
+        window.RefreshNativeTextEditMenuAvailability();
+        GetField<NativeMenuItem>(window, "_undoMenuItem").IsEnabled.Should().BeFalse();
+
+        window.HideBackstageOverlayForTest();
+        window.UpdateLayout();
+        window.ActiveCellBorderForTest!.Focus().Should().BeTrue();
+        await DrainInputAsync();
+        window.IsBackstageOverlayVisibleForTest.Should().BeFalse();
+        GetField<NativeMenuItem>(window, "_undoMenuItem").IsEnabled.Should().BeTrue();
+        GetField<NativeMenuItem>(window, "_selectAllMenuItem").IsEnabled.Should().BeTrue();
+
+        await window.ExecuteNativeEditMenuCommandAsync(NativeMenuItemId.Undo);
+        window.Session.ActiveSheet.GetValue(address).Should().Be(originalValue);
+        await window.ExecuteNativeEditMenuCommandAsync(NativeMenuItemId.Redo);
+        window.Session.ActiveSheet.GetValue(address).Should().Be(editedValue);
+        await window.ExecuteNativeEditMenuCommandAsync(NativeMenuItemId.SelectAll);
+        window.Session.SelectedRange.CellCount.Should().BeGreaterThan(1);
+    });
+
+    [Fact]
+    public Task BackstagePrintTextBox_NativeEditCommandsKeepEditingTheTextBox() => Run(async window =>
+    {
+        var address = window.Session.ActiveCell;
+        SeedUndoAndRedo(window, address);
+        var value = window.Session.ActiveSheet.GetValue(address);
+        var range = window.Session.SelectedRange;
+        var historyVersion = window.Session.UndoStackVersion;
+        typeof(MainWindow).GetMethod("ShowBackstagePrintPane", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .Invoke(window, null);
+        window.Measure(new Size(1120, 720));
+        window.Arrange(new Rect(0, 0, 1120, 720));
+        await DrainInputAsync();
+        window.IsBackstageOverlayVisibleForTest.Should().BeTrue();
+        var copies = window.GetVisualDescendants().OfType<TextBox>()
+            .First(box => box.IsEffectivelyVisible && box.Text == "1");
+        copies.Focus().Should().BeTrue();
+        copies.Text = "23";
+        copies.SelectionStart = copies.SelectionEnd = 1;
+
+        await window.ExecuteNativeEditMenuCommandAsync(NativeMenuItemId.SelectAll);
+        copies.SelectedText.Should().Be("23");
+        window.RefreshNativeTextEditMenuAvailability();
+        GetField<NativeMenuItem>(window, "_copyMenuItem").IsEnabled.Should().BeTrue();
+        GetField<NativeMenuItem>(window, "_cutMenuItem").IsEnabled.Should().BeTrue();
+        var clipboard = CreateClipboard(window);
+        await window.ExecuteNativeEditMenuCommandAsync(NativeMenuItemId.Copy);
+        await DrainInputAsync();
+        (await clipboard.ReadTextAsync()).Value.Should().Be("23");
+        await window.ExecuteNativeEditMenuCommandAsync(NativeMenuItemId.Cut);
+        await DrainInputAsync();
+        copies.Text.Should().BeEmpty();
+        (await clipboard.ReadTextAsync()).Value.Should().Be("23");
+
+        (await clipboard.WriteAsync(new PlatformClipboardContent(Text: "7"))).IsSuccess.Should().BeTrue();
+        window.RefreshNativeTextEditMenuAvailability();
+        GetField<NativeMenuItem>(window, "_pasteMenuItem").IsEnabled.Should().BeTrue();
+        await window.ExecuteNativeEditMenuCommandAsync(NativeMenuItemId.Paste);
+        await DrainInputAsync();
+        copies.Text.Should().Be("7");
+        window.FocusManager!.GetFocusedElement().Should().BeSameAs(copies);
+        window.Session.ActiveSheet.GetValue(address).Should().Be(value);
+        window.Session.SelectedRange.Should().Be(range);
+        window.Session.UndoStackVersion.Should().Be(historyVersion);
+        window.Session.FormulaEditAddress.Should().BeNull();
+        window.IsBackstageOverlayVisibleForTest.Should().BeTrue();
+
+        // Moving from the pane editor back to the rail must remove the editor's enabled-state
+        // override rather than leave its Cut/Copy/Paste commands targeting the worksheet.
+        var rail = window.BackstagePaneButtonForTest(FreeXBackstagePaneId.Home)!;
+        rail.Focus().Should().BeTrue();
+        await DrainInputAsync();
+        foreach (var field in NativeEditMenuFields)
+            GetField<NativeMenuItem>(window, field).IsEnabled.Should().BeFalse();
+    });
+
+    private static readonly string[] NativeEditMenuFields =
+        ["_undoMenuItem", "_redoMenuItem", "_cutMenuItem", "_copyMenuItem", "_pasteMenuItem", "_selectAllMenuItem"];
+
+    private static AvaloniaPlatformClipboard CreateClipboard(MainWindow window) =>
+        new(() => window.Clipboard, new AvaloniaPlatformClipboardOptions(FlushAfterWrite: false));
+
+    private static void SeedUndoAndRedo(MainWindow window, CellAddress address)
+    {
+        window.Session.ExecuteReviewCommand(EditCellsCommand.ForValue(address.Sheet, address,
+            new TextValue("first worksheet edit")), address).Success.Should().BeTrue();
+        window.Session.ExecuteReviewCommand(EditCellsCommand.ForValue(address.Sheet, address,
+            new TextValue("second worksheet edit")), address).Success.Should().BeTrue();
+        window.Session.UndoLastEdit().Success.Should().BeTrue();
+        window.Session.CanUndo.Should().BeTrue();
+        window.Session.CanRedo.Should().BeTrue();
+        // Session commands above bypass the normal UI command path.
+        typeof(MainWindow).GetMethod("RefreshShell", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .Invoke(window, ["Ready"]);
+    }
+
+    private static async Task FocusBackstageHomeAsync(MainWindow window)
+    {
+        window.ShowBackstageOverlayForTest();
+        window.Measure(new Size(1120, 720));
+        window.Arrange(new Rect(0, 0, 1120, 720));
+        await DrainInputAsync();
+        window.IsBackstageOverlayVisibleForTest.Should().BeTrue();
+        var rail = window.BackstagePaneButtonForTest(FreeXBackstagePaneId.Home)!;
+        rail.Focus().Should().BeTrue();
+        await DrainInputAsync();
+        window.FocusManager!.GetFocusedElement().Should().BeSameAs(rail);
+    }
 
     private static Task Run(Func<MainWindow, Task> test) =>
         Session.Dispatch(async () =>

@@ -87,6 +87,58 @@ public sealed class WorkbookSessionDataTableTests
         session.SelectedRange.Should().Be(new GridRange(selected, selected));
     }
 
+    [Fact]
+    public void ExecuteDataTablePlan_RepeatLastRebuildsForCurrentSelectionAndUndoKeepsOriginal()
+    {
+        var (session, sheet, plan) = CreateOneVariableDataTableSession();
+        using (session)
+        {
+            session.SelectRange(plan.TableRange);
+            session.ExecuteDataTablePlan(plan).Success.Should().BeTrue();
+            session.CanRepeatLastAction.Should().BeTrue();
+            var original = sheet.GetCell(Address(sheet, 3, 3))!.Clone();
+
+            var next = Range(sheet.Id, 2, 6, 4, 8);
+            sheet.SetFormula(Address(sheet, 2, 7), "G1*3");
+            session.SelectRange(next);
+            session.RepeatLastAction().Success.Should().BeTrue();
+
+            sheet.GetCell(Address(sheet, 3, 7)).Should().NotBeNull();
+            sheet.GetCell(Address(sheet, 3, 3))!.FormulaText.Should().Be(original.FormulaText);
+            session.UndoLastEdit().Success.Should().BeTrue();
+            sheet.GetCell(Address(sheet, 3, 7)).Should().BeNull();
+            sheet.GetCell(Address(sheet, 3, 3))!.FormulaText.Should().Be(original.FormulaText);
+        }
+    }
+
+    [Fact]
+    public void ExecuteDataTablePlan_FailureDoesNotReplacePreviousRepeat()
+    {
+        var (session, sheet, plan) = CreateOneVariableDataTableSession();
+        using (session)
+        {
+            foreach (var (row, value) in new[] { (1u, 30d), (2u, 10d), (3u, 20d) })
+            {
+                sheet.SetCell(Address(sheet, row, 10), new NumberValue(value));
+                sheet.SetCell(Address(sheet, row, 12), new NumberValue(value));
+            }
+
+            session.SelectRange(Range(sheet.Id, 1, 10, 3, 10));
+            session.SortSelectedRange([new SortKey(0, false)], new SortOptions(), hasHeaders: false)
+                .Success.Should().BeTrue();
+
+            var invalid = plan with { ColumnInputCell = new CellAddress(new SheetId(Guid.NewGuid()), 1, 7) };
+            session.ExecuteDataTablePlan(invalid).Success.Should().BeFalse();
+            session.CanRepeatLastAction.Should().BeTrue();
+
+            session.SelectRange(Range(sheet.Id, 1, 12, 3, 12));
+            session.RepeatLastAction().Success.Should().BeTrue();
+            sheet.GetValue(Address(sheet, 1, 12)).Should().Be(new NumberValue(30));
+            sheet.GetValue(Address(sheet, 2, 12)).Should().Be(new NumberValue(20));
+            sheet.GetValue(Address(sheet, 3, 12)).Should().Be(new NumberValue(10));
+        }
+    }
+
     private static (WorkbookSession Session, Sheet Sheet, DataTablePlan Plan) CreateOneVariableDataTableSession()
     {
         var workbook = new Workbook("Book");

@@ -48,7 +48,8 @@ public enum SlideShowTransitionPlaybackActionKind
     Warp,
     Vortex,
     PageCurl,
-    Push
+    Push,
+    Comb
 }
 
 public sealed record SlideShowTransitionPlaybackPlan(
@@ -188,7 +189,12 @@ public sealed record SlideShowShapeAnimationPlaybackPlan(
     public double PeakScaleY { get => _peakScaleY ?? PeakScale; init => _peakScaleY = value; }
     public bool SplitHorizontal { get; init; }
     public bool SplitFromCenter { get; init; }
-    public int? RepeatCount { get; init; }
+    public double? RepeatCount { get; init; }
+    public double PassProgressLimit { get; init; } = 1;
+    public bool ReverseScalarPass { get; init; }
+    public bool ReverseBehaviorPass { get; init; }
+    public bool BrushUnderlineHideOriginal { get; init; }
+    public bool HideOriginalTextLayer { get; init; }
     public bool RepeatIndefinitely { get; init; }
     public bool AutoReverse { get; init; }
     public int? Acceleration { get; init; }
@@ -505,6 +511,7 @@ public static class SlideShowPlaybackPlanner
             SlideShowTransitionPlaybackKind.Push => SlideShowTransitionPlaybackActionKind.Push,
             SlideShowTransitionPlaybackKind.Split => SlideShowTransitionPlaybackActionKind.Split,
             SlideShowTransitionPlaybackKind.Blinds => SlideShowTransitionPlaybackActionKind.Blinds,
+            SlideShowTransitionPlaybackKind.Comb => SlideShowTransitionPlaybackActionKind.Comb,
             SlideShowTransitionPlaybackKind.RandomBars => SlideShowTransitionPlaybackActionKind.RandomBars,
             SlideShowTransitionPlaybackKind.Strips => SlideShowTransitionPlaybackActionKind.Strips,
             SlideShowTransitionPlaybackKind.Wheel => SlideShowTransitionPlaybackActionKind.Wheel,
@@ -577,6 +584,7 @@ public static class SlideShowPlaybackPlanner
             RawXml = transition.RawXml,
             MorphOption = transition.MorphOption,
             WheelSpokeCount = transition.WheelSpokeCount,
+            FadeThroughBlack = transition.FadeThroughBlack,
             Sound = transition.Sound
         };
     }
@@ -653,7 +661,7 @@ public static class SlideShowPlaybackPlanner
         return new SlideShowShapeAnimationPlaybackPlan(
             animation,
             effectKind,
-            Math.Max(MinShapeAnimationDurationMs, animation.DurationMs),
+            Math.Max(0, animation.DurationMs),
             Math.Max(0, startDelayMs),
             ResolveRevealTiming(animation, effectKind),
             fromOpacity,

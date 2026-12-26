@@ -1,5 +1,32 @@
 namespace FreeP.Core.Model;
 
+/// <summary>A UTF-16 range including the @ prefix, bound to a specific reviewer.</summary>
+public sealed record SlideCommentMention(
+    int Start, int Length, string AuthorId, string DisplayName,
+    string Initials = "", string UserId = "", string ProviderId = "");
+
+/// <summary>Native values are kept in their XML lexical form to avoid changing offsets or defaults.</summary>
+public sealed record SlideCommentNativeMetadata
+{
+    public string? StartDate { get; init; }
+    public string? DueDate { get; init; }
+    public string? AssignedTo { get; init; }
+    public string? Complete { get; init; }
+    public string? Title { get; init; }
+    public string? Status { get; init; }
+    public string ExtensionXml { get; init; } = string.Empty;
+    public SlideCommentNativeAuthor? Author { get; init; }
+    public IReadOnlyList<SlideCommentNativeAttribute> ExtraAttributes { get; init; } = [];
+    public IReadOnlyList<SlideCommentNativeAuthor> AssignedAuthors { get; init; } = [];
+}
+
+public sealed record SlideCommentNativeAttribute(string Name, string Value);
+public sealed record SlideCommentNativeAuthor(string Id, string Name, string Initials, string UserId, string ProviderId)
+{
+    public IReadOnlyList<SlideCommentNativeAttribute> Attributes { get; init; } = [];
+    public string ExtensionXml { get; init; } = string.Empty;
+}
+
 /// <summary>
 /// A single comment on a slide (legacy p:cm schema — ppt/comments/commentN.xml).
 ///
@@ -14,6 +41,7 @@ namespace FreeP.Core.Model;
 /// </summary>
 public sealed class SlideComment
 {
+    public SlideCommentNativeMetadata NativeMetadata { get; set; } = new();
     // ── Author ────────────────────────────────────────────────────────────────────
 
     /// <summary>Numeric author id matching a cmAuthor entry. Assigned by the IO layer on write.</summary>
@@ -34,7 +62,19 @@ public sealed class SlideComment
     public DateTime? DateTime { get; set; }
 
     /// <summary>True when the thread has been resolved in the review workflow.</summary>
-    public bool IsResolved { get; set; }
+    public bool IsResolved
+    {
+        get => _isResolved;
+        set
+        {
+            if (_isResolved == value)
+                return;
+            _isResolved = value;
+            NativeMetadata = NativeMetadata with { Status = value ? "resolved" : "active" };
+        }
+    }
+
+    private bool _isResolved;
 
     /// <summary>Timestamp for the latest resolve action. Null when the thread is open.</summary>
     public DateTime? ResolvedDateTime { get; set; }
@@ -66,6 +106,10 @@ public sealed class SlideComment
     /// <summary>Raw modern PowerPoint comment anchor XML for lossless package round-trip.</summary>
     public string ModernAnchorXml { get; set; } = string.Empty;
 
+    public string ModernTextBodyXml { get; set; } = string.Empty;
+    public bool CanEditModernTextBody { get; set; } = true;
+    public List<SlideCommentMention> Mentions { get; } = new();
+
     /// <summary>Modern-comment style replies attached to this thread.</summary>
     public List<SlideCommentReply> Replies { get; } = new();
 
@@ -89,6 +133,10 @@ public sealed class SlideComment
 
 public sealed class SlideCommentReply
 {
+    public SlideCommentNativeMetadata NativeMetadata { get; set; } = new();
+    public string ModernTextBodyXml { get; set; } = string.Empty;
+    public bool CanEditModernTextBody { get; set; } = true;
+    public List<SlideCommentMention> Mentions { get; } = new();
     public int AuthorId { get; set; }
 
     public string ModernReplyId { get; set; } = string.Empty;

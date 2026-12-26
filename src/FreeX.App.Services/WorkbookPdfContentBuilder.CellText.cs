@@ -44,9 +44,9 @@ public static partial class WorkbookPdfContentBuilder
         var cfStyle = cell.ConditionalStyle;
         var bold = cell.IsTitle || (cfStyle?.BoldOverride ?? (style.Bold || (cfStyle?.Bold ?? false)));
         var italic = cfStyle?.ItalicOverride ?? (style.Italic || (cfStyle?.Italic ?? false));
-        var underline = (!style.AccountingUnderline && style.Underline) || (cfStyle?.Underline ?? false);
-        var doubleUnderline = !style.AccountingUnderline && style.DoubleUnderline;
-        var strikethrough = style.Strikethrough;
+        var underline = cfStyle?.UnderlineOverride ?? ((!style.AccountingUnderline && style.Underline) || (cfStyle?.Underline ?? false));
+        var doubleUnderline = cfStyle?.UnderlineOverride != false && !style.AccountingUnderline && style.DoubleUnderline;
+        var strikethrough = cfStyle?.StrikethroughOverride ?? style.Strikethrough;
         var fontSize = (double.IsFinite(style.FontSize) && style.FontSize > 0
             ? style.FontSize : CellStyle.Default.FontSize) * textScale;
         var fontName = style.ResolveEffectiveFontName(workbook.Theme);
@@ -71,6 +71,9 @@ public static partial class WorkbookPdfContentBuilder
         // Match print preview's icon gutter on the sheet's leading edge.
         var gutter = Math.Min(w, iconGutterPt);
         var textBounds = new LayoutRect(x + (sheet.IsRightToLeft ? 0 : gutter), -(y + h), Math.Max(0, w - gutter), h);
+        if (!isMerged && style.HorizontalAlignment == HorizontalAlignment.CenterAcrossSelection &&
+            pageGrid.TryGetCenterAcrossBounds(cell.Row, cell.Column, out var spanLeft, out var spanWidth))
+            textBounds = new LayoutRect(spanLeft, -(y + h), spanWidth, h);
         var layout = PrintedCellTextLayoutPlanner.Plan(
             cell.DisplayText,
             style,
@@ -104,17 +107,20 @@ public static partial class WorkbookPdfContentBuilder
 
         void AddAccountingUnderline()
         {
-            if (!style.AccountingUnderline)
+            if (!style.AccountingUnderline || cfStyle?.UnderlineOverride == false)
                 return;
             foreach (var stroke in AccountingUnderlineLayout.Plan(new LayoutRect(x, -(y + h), w, h),
                          style.DoubleUnderline, textScale))
                 ops.Add(new PdfLine(stroke.X1, -stroke.Y, stroke.X2, -stroke.Y, color, stroke.Thickness));
         }
 
-        if (sheet.RichTextRuns.TryGetValue(contentAddress, out var rawRuns))
+        var hasRichRuns = sheet.RichTextRuns.TryGetValue(contentAddress, out var rawRuns);
+        var runs = hasRichRuns
+            ? CellRichRunLayoutPlanner.Resolve(rawRuns, style, workbook.Theme, workbook.IndexedColors, suppressAccountingUnderline: true)
+            : PrintedRichCellTextPlanner.CreateExpandedPlainRuns(cell.DisplayText, style, isEffectivelyRightToLeft, measurer, workbook.Theme);
+        if (runs is not null)
         {
-            var runs = CellRichRunLayoutPlanner.Resolve(rawRuns, style, workbook.Theme, workbook.IndexedColors, suppressAccountingUnderline: true);
-            var forceColor = sheet.PrintBlackAndWhite || cfStyle?.FontColor is not null ||
+            var forceColor = !hasRichRuns || sheet.PrintBlackAndWhite || cfStyle?.FontColor is not null ||
                 cell.NumberFormatColorHex is { Length: > 0 };
             PresentationRgb? forced = null;
             if (forceColor)
@@ -230,6 +236,7 @@ public static partial class WorkbookPdfContentBuilder
         private readonly IReadOnlyList<PortablePdfPageColumn> _columns;
         private readonly IReadOnlyList<PortablePdfPageRow> _rows;
         private readonly Sheet _sheet;
+        private readonly Workbook _workbook;
         private readonly double[] _colXs;
         private readonly double[] _colWidths;
         private readonly double[] _rowYs;
@@ -237,8 +244,29 @@ public static partial class WorkbookPdfContentBuilder
         private readonly List<GridRange> _merges;
         private readonly GridRange? _printRange;
 
+        public bool TryGetCenterAcrossBounds(uint row, uint column, out double left, out double width)
+        {
+            left = width = 0;
+            if (!_columnIndex.TryGetValue(column, out var index) ||
+                CenterAcrossSelectionPlanner.FindSpan(_workbook, _sheet, row, column) is not { } span ||
+                span.Start != column)
+                return false;
+            var right = _colXs[index] + _colWidths[index];
+            left = _colXs[index];
+            while (index + 1 < _columns.Count && _columns[index + 1].Column == _columns[index].Column + 1 &&
+                _columns[index + 1].Column <= span.End)
+            {
+                index++;
+                left = Math.Min(left, _colXs[index]);
+                right = Math.Max(right, _colXs[index] + _colWidths[index]);
+            }
+            width = right - left;
+            return true;
+        }
+
         public PdfPageCellGrid(
             PortablePdfPageContentPlan plan,
+            Workbook workbook,
             Sheet sheet,
             double[] colXs,
             double[] colWidths,
@@ -246,6 +274,7 @@ public static partial class WorkbookPdfContentBuilder
             double[] rowHeights)
         {
             _sheet = sheet;
+            _workbook = workbook;
             // Only the default (used-range) print range grows to take in spilling text; an explicit
             // print area is a hard edge.
             _printRange = plan.PageRequest is { RangeSource: WorkbookExportPrintRangeSource.UsedRange } request

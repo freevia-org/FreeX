@@ -52,6 +52,14 @@ public sealed class ConditionalFormatEvaluationSession
             : ViewportConditionalFormatEvaluator.MergeStyles(baseStyle, result.Value.Style);
     }
 
+    /// <summary>Returns the data bar used by the worksheet viewport.</summary>
+    public ConditionalFormatDataBar? EvaluateEffectiveDataBar(CellAddress address, ScalarValue value)
+    {
+        if (address.Sheet != _sheet.Id)
+            throw new ArgumentException("The cell address must belong to the session sheet.", nameof(address));
+        return ViewportService.EvaluateConditionalDataBar(_sheet, address, value, _workbook, _context);
+    }
+
     /// <summary>Returns the same conditional icon used by the worksheet viewport.</summary>
     public ConditionalFormatIcon? EvaluateEffectiveIcon(CellAddress address, ScalarValue value)
     {

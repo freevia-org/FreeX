@@ -16,13 +16,37 @@ public enum ProofingReviewStatus
 }
 
 /// <summary>A body position in model coordinates: leaf block index plus paragraph plain-text offset.</summary>
-public readonly record struct ProofingReviewPosition(int BlockIndex, int Offset)
+public readonly record struct ProofingReviewPosition(int BlockIndex, int Offset, TableParagraphAddress? TableParagraph = null)
     : IComparable<ProofingReviewPosition>
 {
     public int CompareTo(ProofingReviewPosition other)
     {
         var block = BlockIndex.CompareTo(other.BlockIndex);
-        return block != 0 ? block : Offset.CompareTo(other.Offset);
+        if (block != 0)
+            return block;
+        var paragraph = CompareParagraphs(TableParagraph, other.TableParagraph);
+        return paragraph != 0 ? paragraph : Offset.CompareTo(other.Offset);
+    }
+
+    private static int CompareParagraphs(TableParagraphAddress? left, TableParagraphAddress? right)
+    {
+        if (left is null || right is null)
+            return left is null ? right is null ? 0 : -1 : 1;
+        var row = left.RowIndex.CompareTo(right.RowIndex);
+        if (row != 0)
+            return row;
+        var cell = left.CellIndex.CompareTo(right.CellIndex);
+        if (cell != 0)
+            return cell;
+        // Nested tables precede the cell's trailing paragraphs in serialized order.
+        if (left.NestedTableIndex is { } ln && right.NestedTableIndex is { } rn)
+        {
+            var table = ln.CompareTo(rn);
+            return table != 0 ? table : CompareParagraphs(left.NestedParagraph, right.NestedParagraph);
+        }
+        if (left.NestedTableIndex is not null || right.NestedTableIndex is not null)
+            return left.NestedTableIndex is not null ? -1 : 1;
+        return left.ParagraphIndex.CompareTo(right.ParagraphIndex);
     }
 
     public static bool operator <(ProofingReviewPosition left, ProofingReviewPosition right) =>
@@ -52,11 +76,12 @@ public sealed record ProofingReviewIssue(
     int Length,
     string Text,
     IReadOnlyList<ProofingReviewSuggestion> Suggestions,
-    string? RuleId = null)
+    string? RuleId = null,
+    TableParagraphAddress? TableParagraph = null)
 {
-    public ProofingReviewPosition Start => new(BlockIndex, Offset);
+    public ProofingReviewPosition Start => new(BlockIndex, Offset, TableParagraph);
 
-    public ProofingReviewPosition End => new(BlockIndex, Offset + Length);
+    public ProofingReviewPosition End => new(BlockIndex, Offset + Length, TableParagraph);
 
     /// <summary>Projects a shared planner diagnostic into a walk-through issue.</summary>
     public static ProofingReviewIssue FromDiagnostic(ProofingDiagnostic diagnostic)
@@ -76,12 +101,14 @@ public sealed record ProofingReviewIssue(
                     suggestion.ParagraphOffset,
                     suggestion.Length))
                 .ToArray(),
-            diagnostic.RuleId);
+            diagnostic.RuleId,
+            diagnostic.TableParagraph);
     }
 
     internal bool IsSameOccurrence(ProofingReviewIssue other) =>
         Kind == other.Kind
         && BlockIndex == other.BlockIndex
+        && TableParagraph == other.TableParagraph
         && Offset == other.Offset
         && Length == other.Length
         && string.Equals(RuleId, other.RuleId, StringComparison.Ordinal)
@@ -89,7 +116,8 @@ public sealed record ProofingReviewIssue(
 }
 
 /// <summary>One text replacement the host applies through its ordinary undoable editing path.</summary>
-public sealed record ProofingReviewReplacement(int BlockIndex, int Offset, int Length, string Text);
+public sealed record ProofingReviewReplacement(
+    int BlockIndex, int Offset, int Length, string Text, TableParagraphAddress? TableParagraph = null);
 
 /// <summary>
 /// Renderer port of the Spelling &amp; Grammar walk-through. The host owns issue discovery (its native
@@ -256,7 +284,8 @@ public sealed class ProofingReviewSession
                 issue.BlockIndex,
                 suggestion.Offset,
                 suggestion.Length,
-                suggestion.Replacement),
+                suggestion.Replacement,
+                issue.TableParagraph),
         ]);
     }
 
@@ -277,7 +306,8 @@ public sealed class ProofingReviewSession
                 candidate.BlockIndex,
                 candidate.Offset,
                 candidate.Length,
-                suggestion.Replacement))
+                suggestion.Replacement,
+                candidate.TableParagraph))
             .ToList();
         if (replacements.Count == 0)
             return false;
@@ -311,7 +341,8 @@ public sealed class ProofingReviewSession
     private bool ApplyAndAdvance(IReadOnlyList<ProofingReviewReplacement> replacements)
     {
         var ordered = replacements
-            .OrderByDescending(replacement => new ProofingReviewPosition(replacement.BlockIndex, replacement.Offset))
+            .OrderByDescending(replacement => new ProofingReviewPosition(
+                replacement.BlockIndex, replacement.Offset, replacement.TableParagraph))
             .ToArray();
         if (!_host.ApplyReplacements(ordered))
             return false;
@@ -323,7 +354,7 @@ public sealed class ProofingReviewSession
             for (var index = _ignoredOnce.Count - 1; index >= 0; index--)
             {
                 var ignored = _ignoredOnce[index];
-                if (ignored.BlockIndex != replacement.BlockIndex)
+                if (ignored.BlockIndex != replacement.BlockIndex || ignored.TableParagraph != replacement.TableParagraph)
                     continue;
                 if (ignored.Offset < replacement.Offset + replacement.Length
                     && replacement.Offset < ignored.Offset + ignored.Length)
@@ -343,8 +374,10 @@ public sealed class ProofingReviewSession
         // whitespace in front of it.)
         var current = Current!;
         _cursor = ordered
-            .Where(replacement => replacement.BlockIndex == current.BlockIndex)
-            .Select(replacement => new ProofingReviewPosition(replacement.BlockIndex, replacement.Offset))
+            .Where(replacement => replacement.BlockIndex == current.BlockIndex
+                && replacement.TableParagraph == current.TableParagraph)
+            .Select(replacement => new ProofingReviewPosition(
+                replacement.BlockIndex, replacement.Offset, replacement.TableParagraph))
             .Where(position => position <= current.Start)
             .DefaultIfEmpty(current.Start)
             .Max();
@@ -356,7 +389,8 @@ public sealed class ProofingReviewSession
         ProofingReviewPosition position,
         ProofingReviewReplacement replacement)
     {
-        if (position.BlockIndex != replacement.BlockIndex || position.Offset <= replacement.Offset)
+        if (position.BlockIndex != replacement.BlockIndex || position.TableParagraph != replacement.TableParagraph
+            || position.Offset <= replacement.Offset)
             return position;
         if (position.Offset >= replacement.Offset + replacement.Length)
             return position with { Offset = position.Offset + replacement.Text.Length - replacement.Length };

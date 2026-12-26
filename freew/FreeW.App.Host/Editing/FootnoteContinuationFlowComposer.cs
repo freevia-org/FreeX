@@ -55,7 +55,7 @@ internal static class FootnoteContinuationFlowComposer
                     document,
                     reference.Ids,
                     pageNumber: 1,
-                    contentWidthDip).EstimatedHeightDip + trailingReserveDip > contentHeightDip)
+                    contentWidthDip, WpfNoteTextMeasure.Measure).EstimatedHeightDip + trailingReserveDip > contentHeightDip)
             .ToList();
         if (overflowReferences.Count != 1
             || references.Any(reference => reference.Index < overflowReferences[0].Index))
@@ -85,7 +85,8 @@ internal static class FootnoteContinuationFlowComposer
                 firstPageNumber: 1,
                 contentWidthDip,
                 firstAvailableHeightDip,
-                Math.Max(48, contentHeightDip - trailingReserveDip));
+                Math.Max(48, contentHeightDip - trailingReserveDip),
+                measureText: WpfNoteTextMeasure.Measure);
             if (plan.Pages.Count == 0)
                 return false;
             continuationById[reference.Ids[0]] = plan;

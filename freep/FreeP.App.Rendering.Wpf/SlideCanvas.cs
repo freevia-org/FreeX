@@ -29,6 +29,20 @@ namespace FreeP.App.Rendering.Wpf;
 /// </summary>
 public sealed partial class SlideCanvas : FrameworkElement
 {
+    private static TextDecorationCollection? RunDecorations(ResolvedRun run)
+    {
+        if (!run.Underline) return run.Strikethrough ? TextDecorations.Strikethrough : null;
+        if (!run.Strikethrough) return TextDecorations.Underline;
+        var decorations = new TextDecorationCollection();
+        foreach (var decoration in TextDecorations.Underline) decorations.Add(decoration);
+        foreach (var decoration in TextDecorations.Strikethrough) decorations.Add(decoration);
+        return decorations;
+    }
+
+    public IReadOnlyDictionary<uint, PresentationVideoShapeAnimationState>? VideoShapeStates { get; set; }
+
+    /// <summary>Paint slide-owned shapes only, while retaining template inheritance.</summary>
+    public bool RenderSlideShapesOnly { get; set; }
     private const double ImportedAptosWpfRasterScale = 0.95;
     private const double ImportedIncreasingCircleWpfRasterScaleX = 1.0;
     private const double ImportedIncreasingCircleWpfRasterScaleY = 0.94;
@@ -543,13 +557,55 @@ public sealed partial class SlideCanvas : FrameworkElement
                      SuppressedShapeIds,
                      ActiveTextEditShapeId))
         {
-            RenderCommand(dc, command);
+            if (PresentationVideoAnimationTimeline.TryGetTransform(command.Operation, VideoShapeStates, out var state, out var matrix))
+            {
+                if (state!.CharacterRanges.Count > 0 && command.Operation is DrawOp.Shape characterShape)
+                {
+                    dc.PushClip(new RectangleGeometry(new Rect(0, 0, _slideWidthDip, _slideHeightDip)));
+                    dc.PushTransform(new MatrixTransform(new Matrix(matrix.M11, matrix.M12, matrix.M21, matrix.M22, matrix.OffsetX, matrix.OffsetY)));
+                    RenderVideoCharacterShape(dc, characterShape, state, matrix);
+                    dc.Pop();
+                    dc.Pop();
+                    continue;
+                }
+                if (state!.Opacity <= 0) continue;
+                dc.PushOpacity(state.Opacity);
+                dc.PushTransform(new MatrixTransform(new Matrix(matrix.M11, matrix.M12, matrix.M21, matrix.M22, matrix.OffsetX, matrix.OffsetY)));
+                if (state.ParagraphRanges.Count > 0 && command.Operation is DrawOp.Shape paragraphShape)
+                    RenderShape(dc, paragraphShape, command.SuppressShapeText, textOverride:
+                        PresentationVideoParagraphLayerPlanner.PlanTextLayout(Slide!, paragraphShape, state.ParagraphRanges));
+                else RenderCommand(dc, command);
+                dc.Pop();
+                dc.Pop();
+            }
+            else RenderCommand(dc, command);
         }
 
         if (RenderPrintMarkup && Presentation is not null && Slide is not null)
             RenderPrintCommentCallouts(dc, Presentation, Slide);
 
         dc.Pop();
+    }
+
+    private void RenderVideoCharacterShape(DrawingContext dc, DrawOp.Shape shape, PresentationVideoShapeAnimationState state, ShapeAffineTransform transform)
+    {
+        using var measure = CreateCharacterRangeMeasure(Presentation!, Slide!);
+        var clips = PresentationVideoCharacterClips.Resolve(Slide!, state, measure, _slideWidthDip, _slideHeightDip, transform);
+        RenderShape(dc, shape, suppressText: true);
+        void Text(IReadOnlyList<LayoutRect> rects, double opacity)
+        {
+            if (rects.Count == 0 || opacity <= 0) return;
+            var geometry = new GeometryGroup { FillRule = FillRule.Nonzero };
+            foreach (var r in rects)
+                geometry.Children.Add(new RectangleGeometry(new Rect(r.X, r.Y, r.Width, r.Height)));
+            dc.PushClip(geometry);
+            dc.PushOpacity(opacity);
+            RenderShape(dc, shape, suppressText: false, textOnly: true);
+            dc.Pop();
+            dc.Pop();
+        }
+        Text(clips.Unanimated, 1);
+        foreach (var range in clips.Ranges) Text(range.Rects, range.Opacity);
     }
 
     private static void RenderPrintCommentCallouts(DrawingContext dc, Presentation presentation, Slide slide)
@@ -647,7 +703,8 @@ public sealed partial class SlideCanvas : FrameworkElement
 
     // ── AutoShape ──────────────────────────────────────────────────────────────
 
-    private static void RenderShape(DrawingContext dc, DrawOp.Shape shape, bool suppressText)
+    private static void RenderShape(DrawingContext dc, DrawOp.Shape shape, bool suppressText, bool textOnly = false,
+        ResolvedTextLayout? textOverride = null)
     {
         if (shape.Geometry.Contours.Count == 0 && shape.Text is null
             && (shape.ElbowRouteDip is null || shape.ElbowRouteDip.Count < 2)) return;
@@ -658,25 +715,28 @@ public sealed partial class SlideCanvas : FrameworkElement
         bool hasTextTransform = !autoFitPlan.TextRenderTransform.IsIdentity;
         bool hasAutoFitGeometryScale = !autoFitPlan.GeometryTransform.IsIdentity;
 
-        if (hasTransform)
+        if (!textOnly && hasTransform)
         {
             dc.PushTransform(ToWpfTransform(autoFitPlan.RenderTransform));
         }
 
-        if (hasAutoFitGeometryScale)
+        if (!textOnly && hasAutoFitGeometryScale)
         {
             dc.PushTransform(ToWpfTransform(autoFitPlan.GeometryTransform));
         }
 
         // One portable sequence (effects, extrusion, route/geometry, bevel, material); this host only
         // supplies the native sink that paints each step.
-        var sink = new ShapeSink(dc, shape, bounds);
-        ShapeRenderSequence.Dispatch(shape, ref sink);
+        if (!textOnly)
+        {
+            var sink = new ShapeSink(dc, shape, bounds);
+            ShapeRenderSequence.Dispatch(shape, ref sink);
+        }
 
-        if (hasAutoFitGeometryScale)
+        if (!textOnly && hasAutoFitGeometryScale)
             dc.Pop();
 
-        if (hasTransform)
+        if (!textOnly && hasTransform)
             dc.Pop();
 
         // Draw text overlay. Text gets its own transform (rotation only, never flipH/flipV) so
@@ -689,7 +749,7 @@ public sealed partial class SlideCanvas : FrameworkElement
 
             RenderText(
                 dc,
-                shape.Text,
+                textOverride ?? shape.Text,
                 bounds,
                 shape.SmartArtRole == SmartArtSemanticRole.FollowNode,
                 shape.UseImportedIncreasingCircleTextRaster);
@@ -720,7 +780,7 @@ public sealed partial class SlideCanvas : FrameworkElement
             plan.ExtrusionColor.Value.B));
         if (brush.CanFreeze) brush.Freeze();
 
-        var geometry = ContourListToGeometry(shape.Geometry);
+        var geometry = BuildPaintedCoverage(shape);
         dc.PushTransform(new TranslateTransform(plan.DepthOffsetDip, plan.DepthOffsetDip));
         dc.DrawGeometry(brush, null, geometry);
         dc.Pop();
@@ -786,7 +846,8 @@ public sealed partial class SlideCanvas : FrameworkElement
                 return;
             }
 
-            _geometry = ContourListToGeometry(shape.Geometry);
+            _geometry = shape.PathPaints is not null && shape.Effects is not null
+                ? BuildPaintedCoverage(shape) : ContourListToGeometry(shape.Geometry);
         }
 
         public readonly void FillShadow(ShapeShadowPass pass)
@@ -820,13 +881,27 @@ public sealed partial class SlideCanvas : FrameworkElement
             dc.Pop();
         }
 
+        public readonly void DrawInnerShadow(ShapeInnerShadowPass pass)
+        {
+            double pad = Math.Abs(pass.OffsetX) + Math.Abs(pass.OffsetY) + 1;
+            var b = shape.BoundsDip;
+            var exterior = new CombinedGeometry(GeometryCombineMode.Exclude,
+                new RectangleGeometry(new Rect(b.X - pad, b.Y - pad, b.Width + 2 * pad, b.Height + 2 * pad)), Geo);
+            var brush = new SolidColorBrush(Color.FromArgb(pass.Alpha, pass.Color.R, pass.Color.G, pass.Color.B));
+            dc.PushClip(Geo);
+            dc.PushTransform(new TranslateTransform(pass.OffsetX, pass.OffsetY));
+            dc.DrawGeometry(brush, null, exterior);
+            dc.Pop();
+            dc.Pop();
+        }
+
         // Reflection: mirror the shape's own fill+outline below itself, faded via an opacity
         // mask, exactly like the DrawOp.Picture reflection block in RenderPicture below --
         // just painting the shape geometry instead of the decoded bitmap.
         public readonly void DrawReflection(ShapeReflectionStep step)
         {
             var reflectionFillBrush = MakeBrush(shape.Fill, shape.BoundsDip);
-            var reflectionPen = MakePen(shape.Outline);
+            var reflectionPen = MakeShapePen(shape.Outline, shape.BoundsDip);
             if (reflectionFillBrush is null && reflectionPen is null) return;
 
             var reflectionMask = new LinearGradientBrush
@@ -846,7 +921,7 @@ public sealed partial class SlideCanvas : FrameworkElement
             dc.PushTransform(new TranslateTransform(step.OffsetXDip, step.OffsetYDip));
             dc.PushOpacityMask(reflectionMask);
             dc.PushOpacity(step.Opacity);
-            dc.DrawGeometry(reflectionFillBrush, reflectionPen, Geo);
+            DrawPaintedPaths(reflectionFillBrush, reflectionPen);
             dc.Pop();
             dc.Pop();
             dc.Pop();
@@ -858,7 +933,7 @@ public sealed partial class SlideCanvas : FrameworkElement
 
         public readonly void StrokeElbowRoute(IReadOnlyList<LayoutPoint> route, bool strokeOutline)
         {
-            var pen = strokeOutline ? MakePen(shape.Outline) : null;
+            var pen = strokeOutline ? MakeShapePen(shape.Outline, shape.BoundsDip) : null;
             if (pen is null) return;
 
             var pg = new PathGeometry();
@@ -869,11 +944,33 @@ public sealed partial class SlideCanvas : FrameworkElement
             dc.DrawGeometry(null, pen, pg);
         }
 
-        public readonly void DrawGeometry(bool strokeOutline) =>
-            dc.DrawGeometry(
-                MakeBrush(shape.Fill, bounds),
-                strokeOutline ? MakePen(shape.Outline) : null,
-                Geo);
+        public readonly void DrawGeometry(bool strokeOutline)
+        {
+            var brush = MakeBrush(shape.Fill, bounds);
+            var pen = strokeOutline ? MakeShapePen(shape.Outline, shape.BoundsDip) : null;
+            DrawPaintedPaths(brush, pen);
+        }
+
+        public readonly void DrawLineEnd(ShapeLineEndMarker marker)
+        {
+            var pen = MakeShapePen(shape.Outline, shape.BoundsDip);
+            if (pen is null) return;
+            var geometry = ContourListToGeometry(marker.Geometry);
+            dc.DrawGeometry(marker.Filled ? pen.Brush : null,
+                marker.Filled ? null : new Pen(pen.Brush, pen.Thickness), geometry);
+        }
+
+        private readonly void DrawPaintedPaths(Brush? brush, Pen? pen)
+        {
+            if (shape.PathPaints is not { } paths)
+            {
+                dc.DrawGeometry(brush, pen, Geo);
+                return;
+            }
+            foreach (var path in paths)
+                dc.DrawGeometry(path.Fill ? brush : null, path.Stroke ? pen : null,
+                    ContourListToGeometry(path.Geometry));
+        }
 
         public readonly void PaintMaterial(ShapeMaterialRenderPlan material) =>
             RenderImportedShapeMaterial(dc, material, Geo);
@@ -911,7 +1008,27 @@ public sealed partial class SlideCanvas : FrameworkElement
         }
     }
 
-    private static Transform ToWpfTransform(ShapeAffineTransform transform)
+    internal static Geometry BuildPaintedCoverage(DrawOp.Shape shape)
+    {
+        if (shape.PathPaints is not { } paths)
+            return ContourListToGeometry(shape.Geometry);
+
+        Geometry? coverage = null;
+        var pen = MakeShapePen(shape.Outline, shape.BoundsDip);
+        void Include(Geometry geometry) => coverage = coverage is null ? geometry :
+            new CombinedGeometry(GeometryCombineMode.Union, coverage, geometry);
+        foreach (var path in paths)
+        {
+            var geometry = ContourListToGeometry(path.Geometry);
+            if (path.Fill && shape.Fill is not ResolvedFill.None)
+                Include(geometry);
+            if (path.Stroke && pen is not null)
+                Include(geometry.GetWidenedPathGeometry(pen));
+        }
+        return coverage ?? Geometry.Empty;
+    }
+
+    internal static Transform ToWpfTransform(ShapeAffineTransform transform)
     {
         var matrixTransform = new MatrixTransform(new Matrix(
             transform.M11,
@@ -1552,7 +1669,8 @@ public sealed partial class SlideCanvas : FrameworkElement
                     paragraph,
                     placement.X,
                     placement.Y,
-                    paragraph.TabStops),
+                    paragraph.TabStops,
+                    placement.MaxWidthDip),
                 (paragraph, placement) => RenderParaWithBaseline(
                     dc,
                     paragraph,
@@ -1567,7 +1685,13 @@ public sealed partial class SlideCanvas : FrameworkElement
                     bounds,
                     useImportedAptosRasterScale,
                     useImportedAptosBodyRasterScale,
-                    useImportedIncreasingCircleText)));
+                    useImportedIncreasingCircleText)),
+            (opacity, draw) =>
+            {
+                dc.PushOpacity(opacity);
+                try { draw(); }
+                finally { dc.Pop(); }
+            });
     }
 
     private static void DrawPlainParagraphWpf(
@@ -1582,35 +1706,33 @@ public sealed partial class SlideCanvas : FrameworkElement
     {
         if (paragraph.IndentDip > 0 && formatted.MaxTextWidth > 0)
             formatted.MaxTextWidth = placement.MaxWidthDip;
-        bool useImportedAptosDisplayRasterScale = UsesImportedAptosDisplayFont(paragraph);
-        if (useImportedAptosBodyRasterScale)
+        var policy = GetPlainRasterPolicy(paragraph, useImportedAptosRasterScale,
+            useImportedAptosBodyRasterScale, useImportedIncreasingCircleText);
+        if (policy.Light)
             formatted.SetFontWeight(FontWeights.Light, 0, formatted.Text.Length);
         if (useImportedAptosRasterScale)
         {
-            double scaleX = useImportedIncreasingCircleText
-                ? ImportedIncreasingCircleWpfRasterScaleX
-                : useImportedAptosBodyRasterScale
-                ? ImportedAptosBodyWpfLightRasterScale
-                : ImportedAptosWpfRasterScale;
             double centerX = paragraph.Align == TextAlign.Center
                 ? bounds.X + bounds.Width * 0.5
                 : placement.X;
-            double scaleY = useImportedIncreasingCircleText
-                ? ImportedIncreasingCircleWpfRasterScaleY
-                : useImportedAptosDisplayRasterScale
-                    ? ImportedAptosDisplayWpfRasterScaleY
-                    : 1.0;
-            double pivotY = useImportedIncreasingCircleText
-                ? placement.Y
-                : useImportedAptosDisplayRasterScale
-                ? placement.Y + formatted.Height
-                : placement.Y;
-            dc.PushTransform(new ScaleTransform(scaleX, scaleY, centerX, pivotY));
+            double pivotY = placement.Y + (policy.BottomPivot ? formatted.Height : 0);
+            dc.PushTransform(new ScaleTransform(policy.ScaleX, policy.ScaleY, centerX, pivotY));
         }
 
         dc.DrawText(formatted, new Point(placement.X, placement.Y));
         if (useImportedAptosRasterScale)
             dc.Pop();
+    }
+
+    private static (bool Light, double ScaleX, double ScaleY, bool BottomPivot) GetPlainRasterPolicy(
+        ResolvedParagraph paragraph, bool aptos, bool body, bool increasingCircle)
+    {
+        bool display = UsesImportedAptosDisplayFont(paragraph);
+        return (body, !aptos ? 1 : increasingCircle ? ImportedIncreasingCircleWpfRasterScaleX
+            : body ? ImportedAptosBodyWpfLightRasterScale : ImportedAptosWpfRasterScale,
+            !aptos ? 1 : increasingCircle ? ImportedIncreasingCircleWpfRasterScaleY
+            : display ? ImportedAptosDisplayWpfRasterScaleY : 1,
+            aptos && !increasingCircle && display);
     }
 
     private static bool UsesImportedAptosFont(ResolvedTextLayout text) =>
@@ -1644,6 +1766,7 @@ public sealed partial class SlideCanvas : FrameworkElement
         TextBulletPlacement bullet,
         bool useNativeBulletMarkerFallback)
     {
+        if (bullet.Alpha == 0) return;
         if (bullet.Image is { Bytes.Length: > 0 } image)
         {
             try
@@ -1653,7 +1776,9 @@ public sealed partial class SlideCanvas : FrameworkElement
                 var bitmap = DecodePicture(image.Bytes);
 
                 double size = Math.Max(1.0, bullet.FontSizePt * (96.0 / 72.0));
-                dc.DrawImage(bitmap, new Rect(bullet.X, bullet.Y, size, size));
+                dc.PushOpacity(bullet.Alpha / 255.0);
+                try { dc.DrawImage(bitmap, new Rect(bullet.X, bullet.Y, size, size)); }
+                finally { dc.Pop(); }
             }
             catch
             {
@@ -1664,7 +1789,7 @@ public sealed partial class SlideCanvas : FrameworkElement
         }
 
         DrawBulletWpf(dc, bullet.Text, bullet.FontFamily, bullet.FontSizePt,
-            bullet.Color, bullet.X, bullet.Y, useNativeBulletMarkerFallback);
+            bullet.Color, bullet.Alpha, bullet.X, bullet.Y, useNativeBulletMarkerFallback);
     }
 
     private static void DrawBulletWpf(
@@ -1673,6 +1798,7 @@ public sealed partial class SlideCanvas : FrameworkElement
         string fontFamily,
         double fontSizePt,
         SrgbColor color,
+        byte alpha,
         double x,
         double y,
         bool useNativeBulletMarkerFallback)
@@ -1687,7 +1813,7 @@ public sealed partial class SlideCanvas : FrameworkElement
                     : fontFamily),
             FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
         double emPx = fontSizePt * (96.0 / 72.0);
-        var brush = new SolidColorBrush(Color.FromRgb(color.R, color.G, color.B));
+        var brush = new SolidColorBrush(Color.FromArgb(alpha, color.R, color.G, color.B));
         if (brush.CanFreeze) brush.Freeze();
 
         // WPF's fallback chain can measure the Office bullet family but drops the
@@ -1730,7 +1856,7 @@ public sealed partial class SlideCanvas : FrameworkElement
     private static void RenderParaWithTabs(
         DrawingContext dc, ResolvedParagraph para,
         double startX, double startY,
-        IReadOnlyList<ResolvedTabStop> tabStops) =>
+        IReadOnlyList<ResolvedTabStop> tabStops, double maxWidth) =>
         // Owns TextLayoutPlanner.PlanTabStops, TextLayoutPlanner.PlanTabLeaderFill(...),
         // and the former DrawTabLeaderWpf flow.
         TextNativeRenderSequence.RenderTabs(
@@ -1740,7 +1866,7 @@ public sealed partial class SlideCanvas : FrameworkElement
             tabStops,
             (run, text, rightToLeft) => BuildNativeTextArtifact(
                 run, text, fontScale: 1.0, rightToLeft),
-            (artifact, x, y) => dc.DrawText(artifact, new Point(x, y)));
+            (artifact, x, y) => dc.DrawText(artifact, new Point(x, y)), maxWidth);
 
     /// <summary>
     /// Draws plain runs with authored DrawingML baseline offsets while keeping
@@ -1946,8 +2072,7 @@ public sealed partial class SlideCanvas : FrameworkElement
             numberSubstitution: null,
             textFormattingMode: TextFormattingMode.Display,
             pixelsPerDip: 1.0);
-        if (run.Underline)     ft.SetTextDecorations(TextDecorations.Underline, 0, ft.Text.Length);
-        if (run.Strikethrough) ft.SetTextDecorations(TextDecorations.Strikethrough, 0, ft.Text.Length);
+        if (RunDecorations(run) is { } decorations) ft.SetTextDecorations(decorations, 0, ft.Text.Length);
         return ft;
     }
 
@@ -2069,10 +2194,8 @@ public sealed partial class SlideCanvas : FrameworkElement
                 ft.SetFontWeight(FontWeights.Bold, pos, len);
             if (run.Italic)
                 ft.SetFontStyle(FontStyles.Italic, pos, len);
-            if (run.Underline)
-                ft.SetTextDecorations(TextDecorations.Underline, pos, len);
-            if (run.Strikethrough)
-                ft.SetTextDecorations(TextDecorations.Strikethrough, pos, len);
+            if (RunDecorations(run) is { } decorations)
+                ft.SetTextDecorations(decorations, pos, len);
 
             ft.SetFontFamily(new FontFamily(run.FontFamily), pos, len);
             ft.SetFontSize(run.FontSizePt * (96.0 / 72.0), pos, len);
@@ -2148,17 +2271,15 @@ public sealed partial class SlideCanvas : FrameworkElement
         ResolvedTextLayout text,
         LayoutRect shapeBounds)
     {
-        var placements = TextLayoutPlanner.PlanRunPlacements(
+        var placements = TextLayoutPlanner.PlanEffectRunPlacements(
             para,
             x,
-            0,
-            (run, rightToLeft) => BuildSingleRunFormattedText(
-                run,
-                0,
-                ToFlowDirection(rightToLeft)).Width);
+            (run, value, rightToLeft) => BuildSingleRunFormattedText(
+                run.WithText(value), 0,
+                ToFlowDirection(rightToLeft)).Width, maxWidth);
         foreach (var placement in placements)
         {
-            var run = para.Runs[placement.RunIndex];
+            var run = para.Runs[placement.RunIndex].WithText(placement.Text);
 
             var runFt2 = BuildSingleRunFormattedText(
                 run,
@@ -2335,8 +2456,7 @@ public sealed partial class SlideCanvas : FrameworkElement
             System.Globalization.CultureInfo.CurrentUICulture,
             flowDirection, typeface, emPx, brush,
             numberSubstitution: null, textFormattingMode: TextFormattingMode.Display, pixelsPerDip: 1.0);
-        if (run.Underline)     ft.SetTextDecorations(TextDecorations.Underline, 0, txt.Length);
-        if (run.Strikethrough) ft.SetTextDecorations(TextDecorations.Strikethrough, 0, txt.Length);
+        if (RunDecorations(run) is { } decorations) ft.SetTextDecorations(decorations, 0, txt.Length);
         if (maxWidth > 0) ft.MaxTextWidth = maxWidth;
         return ft;
     }
@@ -2508,6 +2628,39 @@ public sealed partial class SlideCanvas : FrameworkElement
         Color foreground,
         Color background) =>
         role == PatternFillColorRole.Foreground ? foreground : background;
+
+    internal static Pen? MakeShapePen(ResolvedOutline outline, LayoutRect bounds)
+    {
+        var pen = MakePen(outline);
+        if (pen is null || outline is not ResolvedOutline.Gradient gradient)
+            return pen;
+        var result = pen.Clone();
+        result.Brush = MakeShapeGradientBrush(gradient.Fill, bounds);
+        return result;
+    }
+
+    private static Brush MakeShapeGradientBrush(ResolvedFill.Gradient gradient, LayoutRect bounds)
+    {
+        Point Map(GradientRenderPoint point)
+        {
+            var p = GradientFillRenderPlanner.InShapeBounds(point, bounds);
+            return new Point(p.X, p.Y);
+        }
+        if (gradient.Kind == GradientKind.Radial)
+            return new RadialGradientBrush(BuildGradientStops(gradient))
+            {
+                MappingMode = BrushMappingMode.Absolute,
+                Center = Map(new(0.5, 0.5)),
+                GradientOrigin = Map(new(0.5, 0.5)),
+                RadiusX = Math.Max(bounds.Width, 1) / 2,
+                RadiusY = Math.Max(bounds.Height, 1) / 2
+            };
+        var endpoints = GradientFillRenderPlanner.PlanLinearEndpoints(gradient.AngleDegrees);
+        return new LinearGradientBrush(BuildGradientStops(gradient), Map(endpoints.Start), Map(endpoints.End))
+        {
+            MappingMode = BrushMappingMode.Absolute
+        };
+    }
 
     private static Pen? MakePen(ResolvedOutline outline)
     {
@@ -2807,6 +2960,8 @@ public sealed partial class SlideCanvas : FrameworkElement
         _slideWidthDip = presentation.SlideSizeCxEmu / 9525.0;
         _slideHeightDip = presentation.SlideSizeCyEmu / 9525.0;
         int slideIndex = presentation.Slides.IndexOf(slide);
+        if (slideIndex < 0 && RenderSlideShapesOnly)
+            slideIndex = presentation.Slides.FindIndex(s => s.Id == slide.Id);
         try
         {
             _cachedOps = MasterEditTarget is { } target
@@ -2822,7 +2977,8 @@ public sealed partial class SlideCanvas : FrameworkElement
                     presentation,
                     slide,
                     slideIndex < 0 ? 0 : slideIndex,
-                    RenderSlideBackground);
+                    RenderSlideBackground,
+                    includeTemplateShapes: !RenderSlideShapesOnly);
         }
         catch (Exception)
         {

@@ -22,6 +22,10 @@ public sealed record ReviewBalloonSource(
     int ReplyCount = 0,
     string? DateXml = null)
 {
+    public int? CommentId { get; init; }
+    public Run? AnchorRun { get; init; }
+    public Paragraph? AnchorParagraph { get; init; }
+
     public string KindLabel => Kind switch
     {
         ReviewBalloonKind.Comment => Resolved ? "Resolved comment" : "Comment",
@@ -131,9 +135,12 @@ public static class ReviewBalloonLayoutPlanner
     public static IReadOnlyList<ReviewBalloonLayout> BuildLayout(
         IReadOnlyList<ReviewBalloonSource> sources,
         double viewportHeight,
-        ReviewBalloonLayoutOptions? options = null)
+        ReviewBalloonLayoutOptions? options = null,
+        IReadOnlyList<double>? anchorYs = null)
     {
         ArgumentNullException.ThrowIfNull(sources);
+        if (anchorYs is not null && anchorYs.Count != sources.Count)
+            throw new ArgumentException("Each source must have an anchor position.", nameof(anchorYs));
 
         var layoutOptions = options ?? new ReviewBalloonLayoutOptions();
         var canvasHeight = viewportHeight > 0 ? viewportHeight : 800;
@@ -143,7 +150,9 @@ public static class ReviewBalloonLayoutPlanner
 
         for (var i = 0; i < sources.Count; i++)
         {
-            var leaderStartY = canvasHeight * (i + 0.5) / totalSlots;
+            var leaderStartY = anchorYs is null
+                ? canvasHeight * (i + 0.5) / totalSlots
+                : Math.Clamp(anchorYs[i], 0, canvasHeight);
             leaderStartYs[i] = leaderStartY;
             desiredBalloonYs[i] = leaderStartY - layoutOptions.BalloonHeight / 2;
         }
@@ -255,7 +264,11 @@ public static class ReviewBalloonLayoutPlanner
             entry.BlockIndex,
             RevisionOffset(entry),
             SortKind: 0,
-            DateXml: entry.DateXml);
+            DateXml: entry.DateXml)
+        {
+            AnchorRun = entry.Run,
+            AnchorParagraph = entry.Paragraph
+        };
     }
 
     private static ReviewBalloonSource FromComment(CommentListItem item) =>
@@ -268,7 +281,10 @@ public static class ReviewBalloonLayoutPlanner
             SortKind: 1,
             item.Resolved,
             item.ReplyCount,
-            item.DateXml);
+            item.DateXml)
+        {
+            CommentId = item.Id
+        };
 
     private static int RevisionOffset(RevisionEntry entry)
     {

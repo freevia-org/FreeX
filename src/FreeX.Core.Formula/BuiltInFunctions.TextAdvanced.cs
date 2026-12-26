@@ -16,10 +16,12 @@ public static partial class BuiltInFunctions
     {
         if (args.Count < 3) return ErrorValue.Value;
         if (args[0] is ErrorValue e0) return e0;
-        if (!TryGetScalarControlArgument(args[1], out var ignoreEmptyArg, out var ignoreEmptyError)) return ignoreEmptyError;
+        // TEXTJOIN consumes the first cell of an array/reference for ignore_empty.
+        var ignoreEmptyArg = args[1] is RangeValue controlRange ? controlRange.Cells[0, 0] : args[1];
+        if (ignoreEmptyArg is ErrorValue controlError) return controlError;
+        if (!TryDirectLogicalBool(ignoreEmptyArg, out bool ignoreEmpty)) return ErrorValue.Value;
         var delimiters = FlattenTextjoinArgument(args[0]);
         if (delimiters.Error is not null) return delimiters.Error;
-        bool ignoreEmpty = ToBool(ignoreEmptyArg);
         var parts = new List<string>();
         for (int i = 2; i < args.Count; i++)
         {

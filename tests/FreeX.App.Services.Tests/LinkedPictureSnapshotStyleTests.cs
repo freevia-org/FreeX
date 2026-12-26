@@ -1,5 +1,6 @@
 using FluentAssertions;
 using FreeX.Core.Commands;
+using FreeX.Core.IO;
 using FreeX.Core.Model;
 
 namespace FreeX.App.Services.Tests;
@@ -119,6 +120,81 @@ public sealed class LinkedPictureSnapshotStyleTests
         picture.Cells.Single().Text.Should().Be("-2");
         session.UndoLastEdit().Success.Should().BeTrue();
         picture.Cells.Single().Text.Should().Be("-2.00");
+    }
+
+    [Fact]
+    public void LinkedPictureRefresh_TracksDataBarsAndIcons()
+    {
+        var workbook = new Workbook("Book");
+        var sheet = workbook.AddSheet("Sheet1");
+        using var session = new WorkbookSessionFactory().Create(
+            new StartupWorkbookLoadResult(workbook, "Book.fxl", "Opened .fxl.", IsFallback: false),
+            viewportHeight: 240, viewportWidth: 320);
+        var a1 = new CellAddress(sheet.Id, 1, 1);
+        var a2 = new CellAddress(sheet.Id, 2, 1);
+        var b1 = new CellAddress(sheet.Id, 1, 2);
+        var b2 = new CellAddress(sheet.Id, 2, 2);
+        foreach (var address in new[] { a1, b1, a2, b2 })
+        {
+            session.SelectCell(address);
+            session.CommitCellText(address.Row == 1 ? "0" : "100").Success.Should().BeTrue();
+        }
+        sheet.ConditionalFormats.Add(new ConditionalFormat
+        {
+            AppliesTo = new GridRange(a1, a2), RuleType = CfRuleType.DataBar, DataBarShowValue = false
+        });
+        sheet.ConditionalFormats.Add(new ConditionalFormat
+        {
+            AppliesTo = new GridRange(b1, b2), RuleType = CfRuleType.IconSet, IconSetStyle = "3TrafficLights1"
+        });
+        session.SelectRange(new GridRange(a1, b2));
+        var copied = session.CopySelectedRangeText();
+        session.SelectCell(new CellAddress(sheet.Id, 5, 4));
+        session.PastePictureFromClipboardAtActiveCell(copied, linkedPicture: true).Success.Should().BeTrue();
+        var picture = sheet.Pictures.Single();
+        picture.Cells.Single(c => c.RowOffset == 1 && c.ColumnOffset == 0).ConditionalDataBar
+            .Should().Match<ConditionalFormatDataBar?>(bar => bar.HasValue && !bar.Value.ShowValue);
+        picture.Cells.Single(c => c.RowOffset == 1 && c.ColumnOffset == 1).ConditionalIcon.Should().NotBeNull();
+
+        session.SelectCell(a2);
+        session.CommitCellText("50").Success.Should().BeTrue();
+        picture.Cells.Single(c => c.RowOffset == 1 && c.ColumnOffset == 0).ConditionalDataBar.Should().NotBeNull();
+        picture.Cells.Single(c => c.RowOffset == 1 && c.ColumnOffset == 1).ConditionalIcon.Should().NotBeNull();
+    }
+
+    [Fact]
+    public void ReopenedLinkedPicture_RefreshAndSaveRetainTheNewValue()
+    {
+        var workbook = new Workbook("Book");
+        var sheet = workbook.AddSheet("Sheet1");
+        var source = new CellAddress(sheet.Id, 1, 1);
+        sheet.SetCell(source, new NumberValue(10));
+        sheet.Pictures.Add(new PictureModel
+        {
+            Name = "Linked picture", Kind = PictureKind.CellRangeSnapshot, Anchor = new(sheet.Id, 3, 3),
+            Width = 100, Height = 40, SourceRowCount = 1, SourceColumnCount = 1,
+            IsLinkedToSourceRange = true, LinkedSourceRange = new GridRange(source, source),
+            Cells = { new PictureCellSnapshot(0, 0, "10", IsNumericOrDate: true) }
+        });
+        var adapter = new XlsxFileAdapter();
+        using var first = new MemoryStream();
+        adapter.Save(workbook, first);
+        first.Position = 0;
+        var loaded = adapter.Load(first);
+        var loadedSheet = loaded.GetSheetAt(0);
+        using var session = new WorkbookSessionFactory().Create(
+            new StartupWorkbookLoadResult(loaded, "Book.xlsx", "Opened .xlsx.", IsFallback: false),
+            viewportHeight: 240, viewportWidth: 320);
+        session.SelectCell(new(loadedSheet.Id, 1, 1));
+        session.CommitCellText("20").Success.Should().BeTrue();
+        loadedSheet.Pictures.Single().Cells.Single().Text.Should().Be("20");
+
+        using var saved = new MemoryStream();
+        adapter.Save(loaded, saved);
+        saved.Position = 0;
+        var picture = new XlsxFileAdapter().Load(saved).GetSheetAt(0).Pictures.Single();
+        picture.IsLinkedToSourceRange.Should().BeTrue();
+        picture.Cells.Single().Text.Should().Be("20");
     }
 
 }

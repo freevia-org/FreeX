@@ -114,6 +114,44 @@ public sealed class CellFillAlignmentRenderingTests
     }
 
     [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task DistributedMixedDirectionTextUsesVisualOrder(bool rtl, bool rich)
+    {
+        if (!OperatingSystem.IsMacOS()) return;
+        await Session.Dispatch(() =>
+        {
+            const string text = "abc שלום 123";
+            ResolvedCellTextRun[]? runs = rich ?
+            [
+                new("abc ", true, false, false, false, "Arial", 14, 14, new CellColor(255, 0, 0), CellTextRunVertAlign.None),
+                new("שלום 123", false, true, false, false, "Arial", 14, 14, new CellColor(0, 0, 255), CellTextRunVertAlign.None)
+            ] : null;
+            var border = MainWindow.CreateCellBorder(text, null, Brushes.Black,
+                TextAlignment.Center, global::Avalonia.Layout.VerticalAlignment.Center, TextWrapping.Wrap,
+                FontWeight.Normal, FontStyle.Normal, 14, null, false, cellWidth: 400,
+                horizontalAlignment: FreeX.Core.Model.HorizontalAlignment.Distributed, richRuns: runs,
+                flowDirection: rtl ? FlowDirection.RightToLeft : FlowDirection.LeftToRight);
+            var panel = ((Grid)border.Child!).Children.OfType<StackPanel>().Single();
+            var row = Assert.IsType<StackPanel>(panel.Children.Single());
+            Assert.Equal(FlowDirection.LeftToRight, row.FlowDirection);
+            var blocks = row.Children.OfType<TextBlock>().ToArray();
+            string Content(TextBlock block) => block.Text ??
+                string.Concat(block.Inlines!.OfType<global::Avalonia.Controls.Documents.Run>().Select(run => run.Text));
+            var words = blocks.Select(Content).Where(word => !string.IsNullOrWhiteSpace(word)).ToArray();
+            Assert.Equal(rtl ? new[] { "123", "שלום", "abc" } : new[] { "abc", "123", "שלום" }, words);
+            Assert.All(blocks.Where(block => Content(block) == "שלום"),
+                block => Assert.Equal(FlowDirection.RightToLeft, block.FlowDirection));
+            Assert.True(blocks.Where(block => Content(block) == " ").Sum(block => block.Width) > 10);
+            if (rich)
+                Assert.Equal(FontWeight.Bold, blocks.Single(block => Content(block) == "abc")
+                    .Inlines!.OfType<global::Avalonia.Controls.Documents.Run>().Single().FontWeight);
+        }, CancellationToken.None);
+    }
+
+    [Theory]
     [InlineData(FreeX.Core.Model.VerticalAlignment.Justify)]
     [InlineData(FreeX.Core.Model.VerticalAlignment.Distributed)]
     public async Task VerticalDistributionSpacesWrappedLines(FreeX.Core.Model.VerticalAlignment alignment)

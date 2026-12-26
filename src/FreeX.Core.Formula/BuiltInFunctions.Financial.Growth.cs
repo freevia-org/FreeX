@@ -50,15 +50,22 @@ public static partial class BuiltInFunctions
         double rate = ToNumber(rateValue);
         if (!double.IsFinite(rate) || !double.IsFinite(pv) || !double.IsFinite(fv)) return ErrorValue.Num;
         if (rate <= 0 || pv <= 0 || fv <= 0) return ErrorValue.Num;
-        return NumberResult((Math.Log(fv) - Math.Log(pv)) / Math.Log(1 + rate));
+        double logRate = Math.Log(1 + rate);
+        if (logRate == 0) return ErrorValue.DivByZero;
+        return NumberResult((Math.Log(fv) - Math.Log(pv)) / logRate);
     }
 
     private static ScalarValue Fvschedule(IReadOnlyList<ScalarValue> args, IEvalContext ctx)
     {
         if (FirstError(args) is { } e) return e;
-        var schedRange = args[1] is RangeValue scheduleRange
+        // A scalar numeric text argument (including a single cell reference)
+        // is coerced, while text inside an array/range is rejected.
+        var scheduleArg = args[1] is TextValue text && ExcelTextNumberParser.TryParse(text.Value, out var rate)
+            ? new NumberValue(rate)
+            : args[1];
+        var schedRange = scheduleArg is RangeValue scheduleRange
             ? scheduleRange
-            : SingleCellArray(args[1]);
+            : SingleCellArray(scheduleArg);
         if (args[0] is RangeValue principalRange)
             return MapUnaryTextRange(principalRange, principalValue => FvscheduleScalar(principalValue, schedRange));
         return FvscheduleScalar(args[0], schedRange);
@@ -67,14 +74,22 @@ public static partial class BuiltInFunctions
     private static ScalarValue FvscheduleScalar(ScalarValue principalValue, RangeValue schedRange)
     {
         if (principalValue is ErrorValue principalError) return principalError;
-        if (principalValue is BoolValue || RangeHasTextOrBoolean(schedRange)) return ErrorValue.Value; // measured
+        if (principalValue is BoolValue) return ErrorValue.Value; // measured
         double principal = ToNumber(principalValue);
         if (!double.IsFinite(principal)) return ErrorValue.Num;
-        var (rates, re) = CollectRangeNumbers(schedRange);
-        if (re is not null) return re;
+        if (schedRange is { IsSheetReference: true, RowCount: 1, ColCount: 1 } &&
+            schedRange.Cells[0, 0] is TextValue text &&
+            ExcelTextNumberParser.TryParse(text.Value, out var scalarRate))
+            return NumberResult(principal * (1 + scalarRate));
         double result = principal;
-        foreach (double r in rates!)
+        // Excel processes schedule cells in order. A text/boolean cell before
+        // an error yields #VALUE!, while an earlier error is propagated.
+        foreach (var cell in schedRange.Flatten())
         {
+            if (cell is ErrorValue error) return error;
+            if (cell is TextValue or BoolValue) return ErrorValue.Value;
+            if (cell is BlankValue) continue;
+            double r = ToNumber(cell);
             if (!double.IsFinite(r)) return ErrorValue.Num;
             result *= (1 + r);
         }

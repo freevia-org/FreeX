@@ -1,6 +1,7 @@
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless;
@@ -26,6 +27,41 @@ public sealed class PrintPreviewReviewDisplaySyncTests
     private static readonly HeadlessUnitTestSession Session =
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(FreeWHeadlessApp).Assembly);
 
+    [Fact]
+    public Task PrintPreview_UsesTheActiveFileNameForLiveFields() =>
+        Session.Dispatch(() =>
+        {
+            var document = TextDocument.CreateEmpty();
+            var paragraph = Assert.IsType<Paragraph>(document.Blocks[0]);
+            paragraph.Runs.Add(Run.FileNameField("old.docx"));
+            var dialog = new PrintPreviewDialog(document, "current.docx", currentFileName: "/docs/current.docx");
+            dialog.Show();
+            dialog.UpdateLayout();
+            var preview = FindPreviewDocumentView(dialog);
+            Assert.Equal("/docs/current.docx", preview.CurrentFileName);
+            Assert.Contains("/docs/current.docx", string.Concat(
+                preview.BuildPdfContent().Pages.SelectMany(page => page.Ops).OfType<PdfText>().Select(op => op.Text)));
+            dialog.Close();
+        }, CancellationToken.None);
+
+    [Fact]
+    public async Task PrintProjection_PreservesTheActiveFileName()
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var document = TextDocument.CreateEmpty();
+            var paragraph = Assert.IsType<Paragraph>(document.Blocks[0]);
+            paragraph.Runs.Add(Run.FileNameField("old.docx"));
+            var editor = new DocumentView { CurrentFileName = "/docs/current.docx" };
+            editor.LoadDocument(document);
+            var print = editor.CreatePrintView(document);
+            Assert.Equal(editor.CurrentFileName, print.CurrentFileName);
+            Assert.Contains("/docs/current.docx", string.Concat(
+                print.BuildPdfContent().Pages.SelectMany(page => page.Ops).OfType<PdfText>().Select(op => op.Text)));
+        });
+        Assert.True(ran);
+    }
+
     private static TextDocument DocWithTrackedDeletion()
     {
         var document = TextDocument.CreateEmpty();
@@ -50,6 +86,51 @@ public sealed class PrintPreviewReviewDisplaySyncTests
         return root.GetLogicalDescendants()
             .OfType<DocumentView>()
             .First(control => AutomationProperties.GetAutomationId(control) == "PrintPreviewDocumentView");
+    }
+
+    [Fact]
+    public Task PrintPreviewDialog_NavigatesRenderedPagesAndKeepsZoomWithinBounds() =>
+        Session.Dispatch(() =>
+        {
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Add(new Paragraph("Second page")
+            {
+                Formatting = ParagraphFormatting.Default with { PageBreakBefore = true }
+            });
+            var dialog = new PrintPreviewDialog(document, "Test.docx");
+            dialog.Show();
+            dialog.UpdateLayout();
+            var preview = FindPreviewDocumentView(dialog);
+            preview.PageCount.Should().BeGreaterThan(1);
+            var secondTop = preview.PreviewPageTopDip(1);
+            preview.PreviewPageAtDip(secondTop - 0.1).Should().Be(0);
+            preview.PreviewPageAtDip(secondTop).Should().Be(1);
+            dialog.GoToPage(1);
+            dialog.CurrentPageIndex.Should().Be(1);
+            dialog.SetFitMode(PreviewFitMode.Page);
+            dialog.ZoomScale.Should().BeInRange(0.05, ZoomLevels.Max);
+            dialog.SetFitMode(PreviewFitMode.Width);
+            dialog.ZoomScale.Should().BeInRange(0.05, ZoomLevels.Max);
+            dialog.SetZoom(10);
+            dialog.ZoomScale.Should().Be(ZoomLevels.Max);
+            dialog.SetZoom(0);
+            dialog.ZoomScale.Should().Be(0.05);
+            dialog.GoToPage(-1);
+            dialog.CurrentPageIndex.Should().Be(0);
+            dialog.Close();
+        }, CancellationToken.None);
+
+    [Theory]
+    [InlineData(true, 596, 472, 1000, 800, 0.5)]
+    [InlineData(false, 596, 472, 1000, 800, 0.5)]
+    [InlineData(true, 1120, 467.2, 800, 1000, 0.4)]
+    [InlineData(false, 3120, 2000, 1000, 800, 2)]
+    public void PrintPreviewFit_UsesPaperAndViewportDimensions(
+        bool fitPage, double viewportWidth, double viewportHeight, double width, double height, double expected)
+    {
+        PrintPreviewDialog.ResolveFitScale(fitPage ? PreviewFitMode.Page : PreviewFitMode.Width,
+                width, height, new Size(viewportWidth, viewportHeight))
+            .Should().BeApproximately(expected, 0.0001);
     }
 
     // ── The defect: preview must honour the live editor's No Markup setting, not All Markup ────

@@ -70,15 +70,18 @@ public static class SelectionStyleCommandPlanner
                 {
                     if (address.Row < r.Start.Row || address.Row > r.End.Row ||
                         address.Col < r.Start.Col || address.Col > r.End.Col ||
-                        sheet.ColumnWidths.ContainsKey(address.Col) ||
+                        (sheet.ColumnWidths.ContainsKey(address.Col) && !sheet.EntryWidenedColumns.Contains(address.Col)) ||
+                        sheet.HiddenCols.Contains(address.Col) ||
                         cell.Value is not (NumberValue or DateTimeValue))
                     {
                         continue;
                     }
 
                     var text = NumberFormatter.Format(cell.Value, format);
-                    var current = widths.TryGetValue(address.Col, out var w) ? w : sheet.DefaultColumnWidth;
-                    var fontSize = workbook.GetStyle(cell.StyleId).FontSize;
+                    var current = widths.TryGetValue(address.Col, out var w)
+                        ? w
+                        : sheet.ColumnWidths.GetValueOrDefault(address.Col, sheet.DefaultColumnWidth);
+                    var fontSize = workbook.GetStyle(sheet.GetEffectiveStyleId(address.Row, address.Col)).FontSize;
                     if (text is not null &&
                         AutoFitSizingService.EstimateEntryColumnWidth(text, format, fontSize, current) is { } wider)
                     {
@@ -88,7 +91,7 @@ public static class SelectionStyleCommandPlanner
             }
 
             foreach (var (col, width) in widths)
-                commands.Add(new SetColumnWidthCommand(sheetId, col, col, width));
+                commands.Add(new SetColumnWidthCommand(sheetId, col, col, width, entryWidening: true));
         }
 
         return commands;

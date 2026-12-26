@@ -41,7 +41,8 @@ public readonly record struct ViewportGeometrySettings(
     ViewportMetricPlacement MetricPlacement = ViewportMetricPlacement.MetricOffsets,
     ViewportHitTestEdgeBehavior HitTestEdges = ViewportHitTestEdgeBehavior.ExclusiveEnd,
     double? SplitColumnHeaderHeight = null,
-    double? SplitRowHeaderWidth = null)
+    double? SplitRowHeaderWidth = null,
+    bool IncludeOverlappingSplitMetrics = false)
 {
     public double EffectiveScale => Scale > 0 ? Scale : 1;
 
@@ -197,7 +198,10 @@ public static class ViewportGeometryPlanner
         }
     }
 
-    public static IReadOnlyList<RowMetric> ProjectRows(ViewportModel viewport)
+    public static IReadOnlyList<RowMetric> ProjectRows(ViewportModel viewport) =>
+        ProjectRows(viewport, includeOverlappingMainMetrics: false);
+
+    public static IReadOnlyList<RowMetric> ProjectRows(ViewportModel viewport, bool includeOverlappingMainMetrics)
     {
         var topRows = viewport.SplitPanes?.TopRows;
         if (topRows is not { Count: > 0 })
@@ -208,14 +212,17 @@ public static class ViewportGeometryPlanner
         projected.AddRange(topRows);
         foreach (var metric in viewport.RowMetrics)
         {
-            if (metric.Row > lastPinnedRow)
+            if (includeOverlappingMainMetrics || metric.Row > lastPinnedRow)
                 projected.Add(metric);
         }
 
         return projected;
     }
 
-    public static IReadOnlyList<ColMetric> ProjectColumns(ViewportModel viewport)
+    public static IReadOnlyList<ColMetric> ProjectColumns(ViewportModel viewport) =>
+        ProjectColumns(viewport, includeOverlappingMainMetrics: false);
+
+    public static IReadOnlyList<ColMetric> ProjectColumns(ViewportModel viewport, bool includeOverlappingMainMetrics)
     {
         var leftColumns = viewport.SplitPanes?.LeftColumns;
         if (leftColumns is not { Count: > 0 })
@@ -226,7 +233,7 @@ public static class ViewportGeometryPlanner
         projected.AddRange(leftColumns);
         foreach (var metric in viewport.ColMetrics)
         {
-            if (metric.Col > lastPinnedColumn)
+            if (includeOverlappingMainMetrics || metric.Col > lastPinnedColumn)
                 projected.Add(metric);
         }
 
@@ -236,7 +243,7 @@ public static class ViewportGeometryPlanner
     public static double CalculateProjectedWidth(ViewportModel viewport, ViewportGeometrySettings settings)
     {
         var width = settings.RowHeaderWidth;
-        foreach (var metric in ProjectColumns(viewport))
+        foreach (var metric in ProjectColumns(viewport, settings.IncludeOverlappingSplitMetrics))
             width += settings.GetColumnWidth(metric);
         return width;
     }
@@ -244,7 +251,7 @@ public static class ViewportGeometryPlanner
     public static double CalculateProjectedHeight(ViewportModel viewport, ViewportGeometrySettings settings)
     {
         var height = settings.ColumnHeaderHeight;
-        foreach (var metric in ProjectRows(viewport))
+        foreach (var metric in ProjectRows(viewport, settings.IncludeOverlappingSplitMetrics))
             height += settings.GetRowHeight(metric);
         return height;
     }
@@ -259,8 +266,8 @@ public static class ViewportGeometryPlanner
         if (settings.MetricPlacement == ViewportMetricPlacement.Sequential)
         {
             return TryGetSequentialCellBounds(
-                ProjectRows(viewport),
-                ProjectColumns(viewport),
+                ProjectRows(viewport, settings.IncludeOverlappingSplitMetrics),
+                ProjectColumns(viewport, settings.IncludeOverlappingSplitMetrics),
                 row,
                 column,
                 settings,
@@ -349,10 +356,10 @@ public static class ViewportGeometryPlanner
         var startColumn = Math.Min(range.Start.Col, range.End.Col);
         var endColumn = Math.Max(range.Start.Col, range.End.Col);
         var rows = settings.MetricPlacement == ViewportMetricPlacement.Sequential
-            ? ProjectRows(viewport)
+            ? ProjectRows(viewport, settings.IncludeOverlappingSplitMetrics)
             : viewport.RowMetrics;
         var columns = settings.MetricPlacement == ViewportMetricPlacement.Sequential
-            ? ProjectColumns(viewport)
+            ? ProjectColumns(viewport, settings.IncludeOverlappingSplitMetrics)
             : viewport.ColMetrics;
 
         double top;
@@ -489,8 +496,8 @@ public static class ViewportGeometryPlanner
 
         if (settings.MetricPlacement == ViewportMetricPlacement.Sequential)
         {
-            var row = HitTestRows(ProjectRows(viewport), position.Y, settings.ColumnHeaderHeight, settings);
-            var column = HitTestColumns(ProjectColumns(viewport), position.X, settings.RowHeaderWidth, settings);
+            var row = HitTestRows(ProjectRows(viewport, settings.IncludeOverlappingSplitMetrics), position.Y, settings.ColumnHeaderHeight, settings);
+            var column = HitTestColumns(ProjectColumns(viewport, settings.IncludeOverlappingSplitMetrics), position.X, settings.RowHeaderWidth, settings);
             return row is { } rowNumber && column is { } columnNumber
                 ? new CellAddress(sheetId, rowNumber, columnNumber)
                 : null;
@@ -530,13 +537,13 @@ public static class ViewportGeometryPlanner
         ViewportModel viewport,
         double coordinate,
         ViewportGeometrySettings settings) =>
-        HitTestRows(ProjectRows(viewport), coordinate, settings.ColumnHeaderHeight, settings);
+        HitTestRows(ProjectRows(viewport, settings.IncludeOverlappingSplitMetrics), coordinate, settings.ColumnHeaderHeight, settings);
 
     public static uint? HitTestProjectedColumn(
         ViewportModel viewport,
         double coordinate,
         ViewportGeometrySettings settings) =>
-        HitTestColumns(ProjectColumns(viewport), coordinate, settings.RowHeaderWidth, settings);
+        HitTestColumns(ProjectColumns(viewport, settings.IncludeOverlappingSplitMetrics), coordinate, settings.RowHeaderWidth, settings);
 
     public static ViewportOverflowAvailability CalculateOverflowAvailability(
         uint row,
@@ -754,6 +761,8 @@ public static class ViewportGeometryPlanner
             var metricSize = settings.GetRowHeight(metric);
             if (metric.Row < start || metric.Row > end)
             {
+                if (found && settings.IncludeOverlappingSplitMetrics)
+                    break;
                 if (!found)
                     position += metricSize;
                 continue;
@@ -829,6 +838,8 @@ public static class ViewportGeometryPlanner
             var metricSize = settings.GetColumnWidth(metric);
             if (metric.Col < start || metric.Col > end)
             {
+                if (found && settings.IncludeOverlappingSplitMetrics)
+                    break;
                 if (!found)
                     position += metricSize;
                 continue;

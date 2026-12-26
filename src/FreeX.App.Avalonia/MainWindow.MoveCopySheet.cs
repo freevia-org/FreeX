@@ -38,8 +38,9 @@ public sealed partial class MainWindow
 
         ClearSelectedDrawingObject();
 
-        var sheetNames = _session.SheetTabs.Select(tab => tab.Name).ToList();
-        var sourceIndex = FindActiveSheetTabIndex();
+        // The command uses workbook indices, including hidden and very hidden sheets.
+        var sheetNames = _session.Workbook.Sheets.Select(sheet => sheet.Name).ToList();
+        var sourceIndex = Math.Max(0, _session.Workbook.IndexOfSheet(_session.ActiveSheet.Id));
         var targets = MoveCopySheetPlanner.BuildTargets(sheetNames, UiText.Get("MoveCopySheet_MoveToEnd"));
         var initialIndex = MoveCopySheetPlanner.InitialTargetIndex(targets, sourceIndex);
 
@@ -154,7 +155,7 @@ public sealed partial class MainWindow
         var plan = MoveCopySheetPlanner.CreatePlan(
             targets[selectedTargetIndex].InsertBeforeIndex,
             createCopyBox.IsChecked == true,
-            _session.SheetTabs.Count);
+            sheetNames.Count);
 
         ApplyMoveOrCopySheetPlan(plan);
     }

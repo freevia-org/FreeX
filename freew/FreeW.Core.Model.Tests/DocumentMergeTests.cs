@@ -133,6 +133,30 @@ public class DocumentMergeTests
     }
 
     [Fact]
+    public void Merge_RemapsSelectedBibliographySourcesWithoutChangingOtherSwitches()
+    {
+        var source = new TextDocument();
+        source.Sources.Add(new Source { Tag = "Shared Source", Author = "Ada", Title = "Imported" });
+        source.Sources.Add(new Source { Tag = "Second", Author = "Grace", Title = "Second work" });
+        source.Sources.Add(new Source { Tag = "Unused", Author = "Other", Title = "Unused work" });
+        var paragraph = new Paragraph();
+        const string instruction = " BIBLIOGRAPHY \\l 1033 \\m \"Shared Source\" \\* MERGEFORMAT \\m Second ";
+        paragraph.Runs.Add(Run.ComplexFieldRun(instruction, "cached"));
+        source.Blocks.Add(paragraph);
+        var target = new TextDocument();
+        target.Sources.Add(new Source { Tag = "Shared Source", Author = "Different", Title = "Existing" });
+
+        var inserted = DocumentMerge.Merge(target, 0, source);
+
+        var field = inserted.Single().Should().BeOfType<Paragraph>().Which.Runs.Single().ComplexField!;
+        field.Instruction.Should().Be(" BIBLIOGRAPHY \\l 1033 \\m \"Shared Source_FreeW1\" \\* MERGEFORMAT \\m Second ");
+        target.Sources.Select(entry => entry.Tag).Should().Equal("Shared Source", "Shared Source_FreeW1", "Second");
+        Citations.TryBuildBibliographyField(target, field, out var entries).Should().BeTrue();
+        entries.Should().HaveCount(3);
+        paragraph.Runs.Single().ComplexField!.Instruction.Should().Be(instruction);
+    }
+
+    [Fact]
     public void Merge_DenseCitationTagCollisionsReuseOneCanonicalTargetIndex()
     {
         const int count = 256;

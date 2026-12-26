@@ -7,6 +7,7 @@ using Free.Shared.Shell.Avalonia;
 using FreeX.App.Presentation.Editing;
 using FreeX.App.Services;
 using FreeX.Core.Commands;
+using FreeX.Core.Model;
 
 namespace FreeX.App.Avalonia;
 
@@ -16,7 +17,7 @@ public sealed partial class MainWindow
 
     private async Task InsertCopiedCellsAsync()
     {
-        if (!TryCommitPendingFormulaEdit() || _session.ClipboardSourceRange is not { } source)
+        if (!TryCommitPendingCellEditForCommand() || _session.ClipboardSourceRange is not { } source)
             return;
 
         KeyboardInsertDeleteDialogChoice choice;
@@ -24,6 +25,9 @@ public sealed partial class MainWindow
             choice = KeyboardInsertDeleteDialogChoice.EntireRow;
         else if (SelectionRangeService.IsWholeColumnSelection(source))
             choice = KeyboardInsertDeleteDialogChoice.EntireColumn;
+        else if (_session.ClipboardIsCut &&
+                 KeyboardInsertDeletePlanner.PlanInsertCutCells(source, ExpandToClipboardShape(_session.SelectedRange, source)) is { } cutChoice)
+            choice = cutChoice;
         else
         {
             var selection = await ShowShiftDirectionAsync(CellShiftDialogMode.Insert);
@@ -39,6 +43,12 @@ public sealed partial class MainWindow
             SetClipboardMarquee(null, isCut: false);
         RefreshShell(result.Success ? "Inserted copied cells" : result.ErrorMessage ?? "Could not insert copied cells.");
     }
+
+    private static GridRange ExpandToClipboardShape(GridRange destination, GridRange source) =>
+        new(destination.Start, new CellAddress(
+            destination.Start.Sheet,
+            Math.Min(CellAddress.MaxRow, destination.Start.Row + source.RowCount - 1),
+            Math.Min(CellAddress.MaxCol, destination.Start.Col + source.ColCount - 1)));
 
     // Home ▸ Cells ▸ Insert Cells / Delete Cells (parity gap: the ribbon buttons were no-ops). A small
     // shift-direction dialog mirrors Excel's prompt; WorkbookSession owns portable command
@@ -171,6 +181,10 @@ public sealed partial class MainWindow
         string failureStatus,
         bool recalculateWorkbook = false)
     {
+        // Commit at the original address before any rows or columns move.
+        if (!TryCommitPendingCellEditForCommand())
+            return;
+
         var (topRowBeforeEdit, leftColBeforeEdit) = _session.ViewportOrigin;
         var result = operation();
 

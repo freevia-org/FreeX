@@ -252,7 +252,7 @@ public sealed partial class FormulaEvaluator
         string? sheetName;
         if (node is NamedRangeNode named)
         {
-            if (context.TryResolveLambdaBinding(named.Name) is not null ||
+            if (named.SheetQualifier is not null || context.TryResolveLambdaBinding(named.Name) is not null ||
                 (IsSheetScopedName(named.Name, context, out var isFormula) && isFormula))
                 return false;
             var namedRange = context.TryResolveNamedRange(named.Name);

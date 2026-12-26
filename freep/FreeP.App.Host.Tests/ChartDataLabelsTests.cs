@@ -204,6 +204,25 @@ public sealed class ChartDataLabelsTests : IDisposable
         rt.DataLabels!.ShowLeaderLines.Should().Be(value);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    [InlineData(null)]
+    public void RoundTrip_PointLabel_ShowLeaderLines_PreservesStateWithoutChangingCollection(bool? value)
+    {
+        var chart = BuildPieChartWithLabels(showPercent: true);
+        chart.DataLabels!.ShowLeaderLines = !value.GetValueOrDefault();
+        chart.Series[0].PointStyles[1] = new ChartPointStyle
+        {
+            DataLabels = new ChartDataLabels { ShowValue = true, ShowLeaderLines = value }
+        };
+
+        var rt = DoRoundTrip(chart);
+
+        rt.DataLabels!.ShowLeaderLines.Should().Be(!value.GetValueOrDefault());
+        rt.Series[0].PointStyles[1].DataLabels!.ShowLeaderLines.Should().Be(value);
+    }
+
     [Fact]
     public void RoundTrip_PerSeriesDataLabels_Preserved()
     {

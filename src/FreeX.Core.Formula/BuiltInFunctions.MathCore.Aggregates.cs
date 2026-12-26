@@ -9,18 +9,26 @@ public static partial class BuiltInFunctions
     {
         var arrays = new List<IReadOnlyList<ScalarValue>>();
         int firstRows = -1, firstCols = -1;
+        bool shapeMismatch = false;
         foreach (var a in args)
         {
-            if (a is ErrorValue e) return e;
-            if (a is RangeValue rv)
+            var value = a is ReferencedScalarValue reference ? reference.Value : a;
+            if (value is ErrorValue e) return e;
+            if (value is RangeValue rv)
             {
+                // Excel propagates errors in array arguments even when their
+                // dimensions differ. Check the contents before shape validation.
+                foreach (var cell in rv.Cells)
+                    if (cell is ErrorValue cellError) return cellError;
                 if (firstRows == -1) { firstRows = rv.RowCount; firstCols = rv.ColCount; }
-                else if (rv.RowCount != firstRows || rv.ColCount != firstCols) return ErrorValue.Value;
+                else if (rv.RowCount != firstRows || rv.ColCount != firstCols) shapeMismatch = true;
                 arrays.Add(rv.Flatten());
             }
-            else if (a is NumberValue nv) arrays.Add([nv]);
-            else arrays.Add([a]);
+            // SUMPRODUCT treats nonnumeric entries as zero, including direct
+            // logical arguments and single-cell references.
+            else arrays.Add([value]);
         }
+        if (shapeMismatch) return ErrorValue.Value;
         if (arrays.Count == 0) return new NumberValue(0);
         int len = arrays[0].Count;
         for (int k = 1; k < arrays.Count; k++)
@@ -33,10 +41,9 @@ public static partial class BuiltInFunctions
             {
                 var v = arrays[k][i];
                 if (v is ErrorValue ev) return ev;
-                // SUMPRODUCT multiplies booleans as 1/0 (unlike SUM, which ignores booleans
-                // encountered inside a range); non-numeric text still coerces to 0.
-                double term = v is BoolValue bv ? (bv.Value ? 1.0 : 0.0)
-                    : TryCellNumber(v, out double value) ? value : 0;
+                // Nonnumeric array entries, including logicals, contribute zero.
+                // Arithmetic in the argument can explicitly coerce them to numbers.
+                double term = TryCellNumber(v, out double value) ? value : 0;
                 product *= term;
                 if (!double.IsFinite(product)) return ErrorValue.Num;
             }
@@ -277,28 +284,32 @@ public static partial class BuiltInFunctions
 
     private static ScalarValue Lcm(IReadOnlyList<ScalarValue> args, IEvalContext ctx)
     {
-        long result = 1;
+        // Excel coerces all arguments before checking the numeric domain. A zero
+        // makes the result zero only after later errors and invalid values are checked.
+        var numbers = new List<double>(args.Count);
         foreach (var a in args)
         {
             if (a is ErrorValue e) return e;
             if (a is ReferencedScalarValue referenced)
             {
                 if (TryReferencedNumber(referenced, out double value, out var refError))
-                {
-                    if (!double.IsFinite(value) || value < 0 || value > long.MaxValue) return ErrorValue.Num;
-                    long referencedNumber = (long)value;
-                    if (referencedNumber == 0) return new NumberValue(0);
-                    long referencedGcd = GcdCalc(result, referencedNumber);
-                    if (result / referencedGcd > long.MaxValue / referencedNumber) return ErrorValue.Num;
-                    result = result / referencedGcd * referencedNumber;
-                }
+                    numbers.Add(value);
                 else if (refError is not null) return refError;
+                else if (referenced.Value is BoolValue) return ErrorValue.Value;
+                else if (referenced.Value is TextValue) numbers.Add(ToNumber(referenced.Value));
                 continue;
             }
-            double d = ToNumber(a);
+            if (a is BoolValue) return ErrorValue.Value;
+            numbers.Add(ToNumber(a));
+        }
+
+        if (numbers.Count == 0) return ErrorValue.Value;
+        long result = 1;
+        foreach (double d in numbers)
+        {
             if (!double.IsFinite(d) || d < 0 || d > long.MaxValue) return ErrorValue.Num;
             long n = (long)d;
-            if (n == 0) return new NumberValue(0);
+            if (n == 0 || result == 0) { result = 0; continue; }
             long g = GcdCalc(result, n);
             // Check overflow before multiplying
             if (result / g > long.MaxValue / n) return ErrorValue.Num;

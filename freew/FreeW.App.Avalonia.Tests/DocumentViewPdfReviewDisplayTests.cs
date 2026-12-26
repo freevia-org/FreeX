@@ -40,6 +40,51 @@ public sealed class DocumentViewPdfReviewDisplayTests
         return document;
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task BuildPdfContent_NoteRevisionsUseReviewColorsAndDecorations(bool endnote) =>
+        Session.Dispatch(() =>
+        {
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            var body = new Paragraph("Body");
+            body.Runs.Add(endnote ? Run.EndnoteReference(1) : Run.FootnoteReference(1));
+            document.Blocks.Add(body);
+            var paragraph = new Paragraph();
+            paragraph.Runs.Add(new Run("PLAIN "));
+            paragraph.Runs.Add(new Run("INSERTED ") { Revision = RevisionKind.Inserted, RevisionAuthor = "Alice" });
+            paragraph.Runs.Add(new Run("DELETED") { Revision = RevisionKind.Deleted, RevisionAuthor = "Alice" });
+            if (endnote)
+            {
+                document.Endnotes[1] = new Endnote(1, "");
+                document.Endnotes[1].Content.Clear();
+                document.Endnotes[1].Content.Add(paragraph);
+            }
+            else
+            {
+                document.Footnotes[1] = new Footnote(1, "");
+                document.Footnotes[1].Content.Clear();
+                document.Footnotes[1].Content.Add(paragraph);
+            }
+
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.ApplyDisplayForReview(ReviewDisplayMode.AllMarkup);
+            var ops = view.BuildPdfContent().Pages.SelectMany(page => page.Ops).ToArray();
+            var texts = ops.OfType<PdfText>().ToArray();
+            var plain = texts.Single(text => text.Text.Contains("PLAIN"));
+            var inserted = texts.Single(text => text.Text.Contains("INSERTED"));
+            var deleted = texts.Single(text => text.Text.Contains("DELETED"));
+            inserted.Color.Should().NotBe(plain.Color);
+            deleted.Color.Should().Be(inserted.Color);
+            ops.OfType<PdfLine>().Count(line => line.Color == inserted.Color).Should().BeGreaterThanOrEqualTo(2);
+
+            view.ApplyDisplayForReview(ReviewDisplayMode.NoMarkup);
+            string.Concat(view.BuildPdfContent().Pages.SelectMany(page => page.Ops).OfType<PdfText>()
+                .Select(text => text.Text)).Should().NotContain("DELETED");
+        }, CancellationToken.None);
+
     // ── No Markup must hide deleted text, not leak it ──────────────────────────────────────────
 
     [Fact]

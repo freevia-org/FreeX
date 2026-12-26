@@ -37,6 +37,72 @@ public sealed class SlideShowSessionControllerActionHyperlinkTests
         plan.HostCommand.SlideIndex.Should().Be(0);
     }
 
+    [Theory]
+    [InlineData(HyperlinkActionKind.NextSlide, 0, 1)]
+    [InlineData(HyperlinkActionKind.PreviousSlide, 1, 0)]
+    public void RelativeActionJumpsPastPendingBuilds(HyperlinkActionKind action, int start, int target)
+    {
+        var presentation = MakePresentation(3);
+        presentation.Slides[start].Animations.Add(new ShapeAnimation
+        {
+            ShapeId = 1, Kind = AnimationKind.Entrance, Trigger = AnimationTrigger.OnClick
+        });
+        var route = SlideShowCustomShowPlanner.BuildFullPresentationRoute(presentation, start);
+        var session = new SlideShowSessionController(presentation, route, DateTimeOffset.UtcNow,
+            SlideShowHostCapabilityRecordingCaptureBackend.Deferred("relative action test"));
+        session.Controller.HasPendingSteps.Should().BeTrue();
+
+        var plan = session.PlanHyperlinkActivation(new Hyperlink { Action = action });
+        plan.HostCommand.Kind.Should().Be(SlideShowHostCommandKind.NavigateToSlide);
+        plan.HostCommand.SlideIndex.Should().Be(target);
+    }
+
+    [Theory]
+    [InlineData(HyperlinkActionKind.PreviousSlide, 0)]
+    [InlineData(HyperlinkActionKind.NextSlide, 2)]
+    public void RelativeActionAtRouteBoundaryIsHandledWithoutPlayingBuilds(HyperlinkActionKind action, int start)
+    {
+        var session = CreateSession(3, start);
+        var plan = session.PlanHyperlinkActivation(new Hyperlink { Action = action });
+        plan.HostCommand.Kind.Should().Be(SlideShowHostCommandKind.None);
+        plan.HostCommand.IsHandled.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(HyperlinkActionKind.NextSlide, 2)]
+    [InlineData(HyperlinkActionKind.PreviousSlide, 0)]
+    public void RelativeActionUsesRevealedSlidePosition(HyperlinkActionKind action, int expectedSource)
+    {
+        var presentation = MakePresentation(4);
+        presentation.Slides[1].IsHidden = true;
+        var route = SlideShowCustomShowPlanner.BuildFullPresentationRoute(presentation, 3);
+        var session = new SlideShowSessionController(presentation, route, DateTimeOffset.UtcNow,
+            SlideShowHostCapabilityRecordingCaptureBackend.Deferred("revealed action test"));
+        session.RevealHiddenSlide(presentation.Slides[1].Id).Should().BeSameAs(presentation.Slides[1]);
+
+        var plan = session.PlanHyperlinkActivation(new Hyperlink { Action = action });
+        plan.HostCommand.Slide.Should().BeSameAs(presentation.Slides[expectedSource]);
+        session.ExecuteInputPlan(plan, MakeCallbacks(session));
+        session.DisplaySlide.Should().BeSameAs(presentation.Slides[expectedSource]);
+    }
+
+    [Theory]
+    [InlineData(HyperlinkActionKind.PreviousSlide, 0)]
+    [InlineData(HyperlinkActionKind.NextSlide, 3)]
+    public void RelativeActionAtRevealedBoundaryPreservesDisplayedSlide(HyperlinkActionKind action, int hiddenIndex)
+    {
+        var presentation = MakePresentation(4);
+        presentation.Slides[hiddenIndex].IsHidden = true;
+        var route = SlideShowCustomShowPlanner.BuildFullPresentationRoute(presentation);
+        var session = new SlideShowSessionController(presentation, route, DateTimeOffset.UtcNow,
+            SlideShowHostCapabilityRecordingCaptureBackend.Deferred("revealed boundary test"));
+        session.RevealHiddenSlide(presentation.Slides[hiddenIndex].Id);
+        var plan = session.PlanHyperlinkActivation(new Hyperlink { Action = action });
+        plan.HostCommand.Kind.Should().Be(SlideShowHostCommandKind.None);
+        session.ExecuteInputPlan(plan, MakeCallbacks(session));
+        session.DisplaySlide.Should().BeSameAs(presentation.Slides[hiddenIndex]);
+    }
+
     [Fact]
     public void PlanHyperlinkActivation_FirstSlideAction_JumpsToSlideZero()
     {

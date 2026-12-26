@@ -6477,6 +6477,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
         resolvePlan.Intent.Should().Be(PresentationReviewWorkflowIntentKind.ResolveComment);
         resolvedComment.Should().NotBeNull();
         resolvedComment!.IsResolved.Should().BeTrue();
+        resolvedComment.NativeMetadata.Status.Should().Be("resolved");
         resolvedComment.ResolvedDateTime.Should().Be(new DateTime(2026, 7, 2, 14, 0, 0, DateTimeKind.Utc));
         resolvedComment.ResolvedBy.Should().Be("FreeP User");
         resolvedPanePlan.Should().NotBeNull();
@@ -6486,6 +6487,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
             .DisabledReason.Should().Be(PresentationReviewWorkflowPlanner.CommentAlreadyResolvedMessage);
         reopenedComment.Should().NotBeNull();
         reopenedComment!.IsResolved.Should().BeFalse();
+        reopenedComment.NativeMetadata.Status.Should().Be("active");
         reopenedComment.ResolvedDateTime.Should().BeNull();
         reopenedComment.ResolvedBy.Should().BeEmpty();
         reopenedPanePlan.Should().NotBeNull();
@@ -7716,6 +7718,67 @@ public sealed class MainWindowHeadlessTests : IDisposable
     }
 
     [Fact]
+    public async Task ThemePictureGrid_shape_composes_shared_feature_and_supporting_cards()
+    {
+        IReadOnlyList<DrawOp.Shape> liveShapes = [];
+        var ran = await OnUiThread(() =>
+        {
+            var window = new MainWindow(Array.Empty<string>());
+            var shape = MakeSmartArtShape(SmartArtFamily.List,
+                "urn:microsoft.com/office/officeart/2011/layout/ThemePictureGrid", ["Feature", "Second", "Third"]);
+            window.Editor.CurrentSlide!.Shapes.Add(shape);
+            liveShapes = SlideCompositor.Compose(window.Editor.Presentation, window.Editor.CurrentSlide)
+                .OfType<DrawOp.Shape>().Where(op => op.ShapeId is >= 2400 and < 2409).ToList();
+        });
+        if (!ran) return;
+        liveShapes.Should().HaveCount(9);
+        liveShapes.Select(op => op.Text?.Paragraphs.FirstOrDefault()?.Runs.FirstOrDefault()?.Text)
+            .Should().Contain(new[] { "Feature", "Second", "Third", "Add picture" });
+    }
+
+    [Fact]
+    public async Task AlternatingPictureCircles_shape_composes_shared_circles_and_placeholders()
+    {
+        IReadOnlyList<DrawOp.Shape> liveShapes = [];
+        var ran = await OnUiThread(() =>
+        {
+            var window = new MainWindow(Array.Empty<string>());
+            var shape = MakeSmartArtShape(SmartArtFamily.List,
+                "urn:microsoft.com/office/officeart/2008/layout/AlternatingPictureCircles", ["First", "Second", "Third"]);
+            window.Editor.CurrentSlide!.Shapes.Add(shape);
+            liveShapes = SlideCompositor.Compose(window.Editor.Presentation, window.Editor.CurrentSlide)
+                .OfType<DrawOp.Shape>().Where(op => op.ShapeId is >= 2300 and < 2309).ToList();
+        });
+        if (!ran) return;
+        liveShapes.Select(op => op.Text?.Paragraphs.FirstOrDefault()?.Runs.FirstOrDefault()?.Text)
+            .Should().Contain(new[] { "First", "Second", "Third", "Add picture" });
+    }
+
+    [Fact]
+    public async Task PictureOrgChart_shape_composes_shared_cards_and_captions()
+    {
+        IReadOnlyList<DrawOp.Shape> liveShapes = [];
+        var ran = await OnUiThread(() =>
+        {
+            var window = new MainWindow(Array.Empty<string>());
+            var shape = MakeSmartArtShape(SmartArtFamily.Hierarchy,
+                "urn:microsoft.com/office/officeart/2005/8/layout/pictureOrgChart+Icon", ["Director", "Team"]);
+            var data = shape.SmartArt!.Data!;
+            var child = data.Nodes[1];
+            data.Nodes.RemoveAt(1);
+            child.Level = 1;
+            data.Nodes[0].Children.Add(child);
+            window.Editor.CurrentSlide!.Shapes.Add(shape);
+            liveShapes = SlideCompositor.Compose(window.Editor.Presentation, window.Editor.CurrentSlide)
+                .OfType<DrawOp.Shape>().Where(op => op.ShapeId is >= 2200 and < 2207).ToList();
+        });
+        if (!ran) return;
+        liveShapes.Should().HaveCount(7);
+        liveShapes.Select(op => op.Text?.Paragraphs.FirstOrDefault()?.Runs.FirstOrDefault()?.Text)
+            .Should().Contain(new[] { "Director", "Team", "Add picture" });
+    }
+
+    [Fact]
     public async Task SmartArt_table_hierarchy_shape_composes_shared_cells_without_connectors()
     {
         IReadOnlyList<DrawOp.Shape> liveShapes = [];
@@ -8175,6 +8238,75 @@ public sealed class MainWindowHeadlessTests : IDisposable
     }
 
     [Fact]
+    public async Task Notes_pane_adjacent_typing_preserves_hyperlink()
+    {
+        await OnUiThread(() =>
+        {
+            var window = new MainWindow(Array.Empty<string>());
+            var notes = new TextBody();
+            var paragraph = new Paragraph();
+            paragraph.Runs.Add(new Run { Text = "Read " });
+            paragraph.Runs.Add(new Run { Text = "link", Hyperlink = new Hyperlink { Url = "https://example.com/" } });
+            notes.Paragraphs.Add(paragraph);
+            window.Editor.SetCurrentSlideNotes(notes);
+            var box = (TextBox)typeof(MainWindow)
+                .GetField("_notesBox", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+                .GetValue(window)!;
+            box.Text = "Please Read link";
+            window.Editor.CurrentSlideNotes!.Paragraphs.Single().Runs
+                .Single(r => r.Hyperlink is not null).Hyperlink!.Url.Should().Be("https://example.com/");
+            window.Editor.Undo();
+            window.Editor.CurrentSlideNotes!.Paragraphs.Single().Runs[0].Text.Should().Be("Read ");
+        });
+    }
+
+    [Fact]
+    public async Task Notes_pane_discards_delayed_edit_after_slide_switch()
+    {
+        await OnUiThread(() =>
+        {
+            var window = new MainWindow(Array.Empty<string>());
+            var firstSlide = window.Editor.Presentation.Slides[0];
+            firstSlide.Notes = NotesText("First slide notes");
+            var secondSlide = new Slide { Notes = NotesText("Second slide notes") };
+            window.Editor.Presentation.Slides.Add(secondSlide);
+            window.Editor.SelectSlide(0);
+
+            var box = (TextBox)typeof(MainWindow)
+                .GetField("_notesBox", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+                .GetValue(window)!;
+            typeof(MainWindow).GetMethod("RefreshNotesPane",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+                .Invoke(window, null);
+            typeof(MainWindow).GetMethod("CaptureNotesSelectionBeforeEdit",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+                .Invoke(window, null);
+            window.Editor.SelectSlide(1);
+
+            var snapshot = typeof(MainWindow).GetField("_notesSelectionBeforeEdit",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+            snapshot.SetValue(window, (firstSlide, "First slide notes", 0, 5));
+            box.Text = "Stale edit from first slide";
+            typeof(MainWindow).GetMethod("ApplyNotesTextEdit",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+                .Invoke(window, new object[] { false });
+
+            PresentationNotesPaneSession.FormatText(window.Editor.CurrentSlideNotes)
+                .Should().Be("Second slide notes");
+            box.Text.Should().Be("Second slide notes");
+        });
+    }
+
+    private static TextBody NotesText(string text)
+    {
+        var body = new TextBody();
+        var paragraph = new Paragraph();
+        paragraph.Runs.Add(new Run { Text = text });
+        body.Paragraphs.Add(paragraph);
+        return body;
+    }
+
+    [Fact]
     public async Task Notes_pane_refreshes_shared_notes_page_preview_plan()
     {
         PresentationNotesPagePreviewPlan? initialPlan = null;
@@ -8499,9 +8631,8 @@ public sealed class MainWindowHeadlessTests : IDisposable
     {
         var found = false;
 
-        var ran = await OnUiThread(() =>
+        var ran = await HeadlessUiThread.RunWithWindow(window =>
         {
-            var window = new MainWindow(Array.Empty<string>());
             var registry = window.BuildCommandRegistry();
             found = registry.TryGet(commandId, out _);
         });

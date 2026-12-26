@@ -397,6 +397,54 @@ public sealed class ShapeGeometryAdjustmentPlannerTests
     }
 
     [Fact]
+    public void CustomGeometry_AllowsVerticesAndControlsOutsideThePathExtent()
+    {
+        var path = new CustomGeometryPath { PathW = 100, PathH = 100 };
+        path.Segments.Add(new(CustomSegmentKind.MoveTo, X: 0, Y: 50));
+        path.Segments.Add(new(CustomSegmentKind.CubicBezTo, X: 20, Y: 0,
+            X1: 80, Y1: 0, X2: 100, Y2: 50));
+        var shape = MakeCustomShape(path);
+
+        var vertex = ShapeGeometryAdjustmentPlanner.BuildMutationPlan(
+            shape, Bounds, "custom:0:0", new LayoutPoint(-30, 140));
+        vertex.CustomPoint!.X.Should().Be(-20);
+        vertex.CustomPoint.Y.Should().Be(120);
+        var control = ShapeGeometryAdjustmentPlanner.BuildMutationPlan(
+            shape, Bounds, "custom:0:1:c1", new LayoutPoint(250, -10));
+        control.CustomPoint!.X.Should().Be(120);
+        control.CustomPoint.Y.Should().Be(-30);
+
+        path.Segments[0] = path.Segments[0] with { X = vertex.CustomPoint.X, Y = vertex.CustomPoint.Y };
+        path.Segments[1] = path.Segments[1] with { X = control.CustomPoint.X, Y = control.CustomPoint.Y };
+        var contour = CustomGeometryBuilder.BuildCustom([path], Bounds).Contours.Single();
+        contour.Start.Should().Be(new LayoutPoint(-30, 140));
+        contour.Segments.Single().Control1.Should().Be(new LayoutPoint(250, -10));
+    }
+
+    [Fact]
+    public void CustomArcStart_AllowsPredecessorOutsideThePathExtent()
+    {
+        var path = new CustomGeometryPath { PathW = 100, PathH = 100 };
+        path.Segments.Add(new(CustomSegmentKind.MoveTo, X: 80, Y: 50));
+        path.Segments.Add(new(CustomSegmentKind.ArcTo, WR: 30, HR: 20, SwAng: 90));
+        var shape = MakeCustomShape(path);
+
+        var plan = ShapeGeometryAdjustmentPlanner.BuildMutationPlan(
+            shape, Bounds, "arc:0:1:start", new LayoutPoint(-10, 130));
+        plan.CustomPoint!.SegmentIndex.Should().Be(0);
+        plan.CustomPoint.X.Should().Be(-10);
+        plan.CustomPoint.Y.Should().BeApproximately(110, 1e-9);
+    }
+
+    [Fact]
+    public void CustomGeometry_RejectsNonFinitePointer()
+    {
+        var plan = ShapeGeometryAdjustmentPlanner.BuildMutationPlan(
+            MakeCustomTriangle(), Bounds, "custom:0:0", new LayoutPoint(double.NaN, 20));
+        plan.ShouldApply.Should().BeFalse();
+    }
+
+    [Fact]
     public void Build_CustomGeometry_ExposesCubicAndQuadraticControlHandles()
     {
         var path = new CustomGeometryPath { PathW = 100, PathH = 100 };
@@ -438,6 +486,39 @@ public sealed class ShapeGeometryAdjustmentPlannerTests
         plan.CustomPoint!.Slot.Should().Be(CustomGeometryPointSlot.Control2);
         plan.CustomPoint.X.Should().BeApproximately(70, 0.001);
         plan.CustomPoint.Y.Should().BeApproximately(50, 0.001);
+    }
+
+    [Fact]
+    public void Build_CustomGeometry_SkipsInvalidArcBeforeValidArc()
+    {
+        var path = new CustomGeometryPath { PathW = 100, PathH = 100 };
+        path.Segments.Add(new(CustomSegmentKind.MoveTo, X: 80, Y: 50));
+        path.Segments.Add(new(CustomSegmentKind.ArcTo, WR: 30, HR: 20, StAng: double.NaN, SwAng: 90));
+        path.Segments.Add(new(CustomSegmentKind.ArcTo, WR: 30, HR: 20, SwAng: 90));
+        var shape = MakeCustomShape(path);
+        var plan = ShapeGeometryAdjustmentPlanner.Build(shape, Bounds);
+        plan.Handles.Select(h => h.Name).Should().NotContain(n => n.StartsWith("arc:0:1:"));
+        plan.Handles.Select(h => h.Name).Should().Contain("arc:0:2:end");
+        var rendered = CustomGeometryBuilder.BuildCustom([path], Bounds).Contours.Single().Segments.Single();
+        plan.Handles.Single(h => h.Name == "arc:0:2:end").PositionDip.X.Should().BeApproximately(rendered.End.X, 0.0001);
+        plan.Handles.Single(h => h.Name == "arc:0:2:end").PositionDip.Y.Should().BeApproximately(rendered.End.Y, 0.0001);
+        ShapeGeometryAdjustmentPlanner.BuildMutationPlan(shape, Bounds, "arc:0:2:end", new LayoutPoint(30, 20))
+            .ArcPoint.Should().NotBeNull();
+    }
+
+    [Fact]
+    public void Build_CustomEllipseArc_HandlesMatchPolarRenderedEndpoint()
+    {
+        var path = new CustomGeometryPath { PathW = 100, PathH = 100 };
+        path.Segments.Add(new(CustomSegmentKind.MoveTo, X: 80, Y: 50));
+        path.Segments.Add(new(CustomSegmentKind.ArcTo, WR: 40, HR: 20, StAng: 45, SwAng: 90));
+        var shape = MakeCustomShape(path);
+        var handle = ShapeGeometryAdjustmentPlanner.Build(shape, Bounds).Handles.Single(h => h.Name == "arc:0:1:end");
+        handle.PositionDip.X.Should().BeApproximately(170 - 4 * Math.Sqrt(320), 0.0001);
+        handle.PositionDip.Y.Should().BeApproximately(70, 0.0001);
+        var arc = CustomGeometryBuilder.BuildCustom([path], Bounds).Contours.Single().Segments.Single();
+        arc.End.X.Should().BeApproximately(handle.PositionDip.X, 0.0001);
+        arc.End.Y.Should().BeApproximately(handle.PositionDip.Y, 0.0001);
     }
 
     [Fact]

@@ -304,17 +304,18 @@ internal static partial class RowColumnShiftHelpers
     /// formula-typed names (see <see cref="FormulaRewriter"/>'s <c>ErrorNode(ErrorValue.Ref)</c>
     /// output) — instead of deleting the dictionary entry.
     /// </summary>
-    private static void ConvertNamedRangeToRefError(Workbook workbook, string name)
+    internal static void ConvertNamedRangeToRefError(Workbook workbook, string name)
     {
-        workbook.RemoveNamedRange(name);
+        // Keep the name's hidden/comment metadata when only its target is deleted.
+        workbook.NamedRanges.Remove(name);
         workbook.NamedFormulas[name] = "#REF!";
     }
 
     /// <summary>Sheet-scoped analogue of <see cref="ConvertNamedRangeToRefError"/>.</summary>
-    private static void ConvertScopedNamedRangeToRefError(Workbook workbook, string name, SheetId scopeSheet)
+    internal static void ConvertScopedNamedRangeToRefError(Workbook workbook, string name, SheetId scopeSheet)
     {
-        workbook.RemoveScopedNamedRange(name, scopeSheet);
-        workbook.DefineNamedFormula(name, "#REF!", scopeSheet);
+        workbook.TryGetScopedNamedRangeMetadata(name, scopeSheet, out var metadata);
+        workbook.DefineNamedFormula(name, "#REF!", scopeSheet, metadata);
     }
 
     internal static void ShiftNamedRangeColumnsUp(Workbook workbook, SheetId sheetId, uint start, uint count)

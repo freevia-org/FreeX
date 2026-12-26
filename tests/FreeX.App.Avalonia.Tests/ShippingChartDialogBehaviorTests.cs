@@ -214,6 +214,38 @@ public sealed class ShippingChartDialogBehaviorTests
             f.Session.UndoStackDepth.Should().Be(before.UndoDepth + 1);
         }
     });
+    [Theory]
+    [InlineData("none")]
+    [InlineData("title")]
+    [InlineData("axis")]
+    public Task ChartTitles_ShowLiveValuesAndPreserveUneditedLinks(string replace) => Run(async f =>
+    {
+        f.Sheet.SetCell(CellAddress.Parse("F1", f.Sheet.Id), new TextValue("Current title"));
+        f.Sheet.SetCell(CellAddress.Parse("F2", f.Sheet.Id), new TextValue("Current axis"));
+        f.Chart.Title = "Cached title";
+        f.Chart.TitleFormula = "ChartDialogs!$F$1";
+        f.Chart.XAxisTitle = "Cached axis";
+        const string axisLink = """
+            <c:title xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart">
+              <c:tx><c:strRef><c:f>ChartDialogs!$F$2</c:f></c:strRef></c:tx>
+            </c:title>
+            """;
+        f.Chart.XAxisTitleVerbatimXml = axisLink;
+        var dialog = await f.OpenNamedAsync("ShowChartTitlesDialog", "ChartTitlesDialog");
+        Find<TextBox>(dialog, "ChartTitleBox").Text.Should().Be("Current title");
+        Find<TextBox>(dialog, "ChartXAxisTitleBox").Text.Should().Be("Current axis");
+        if (replace == "title")
+            Find<TextBox>(dialog, "ChartTitleBox").Text = "Cached title";
+        if (replace == "axis")
+            Find<TextBox>(dialog, "ChartXAxisTitleBox").Text = "Cached axis";
+        Find<CheckBox>(dialog, "ChartTitleOverlayCheck").IsChecked = true;
+        Click(dialog, "ChartTitlesOkButton");
+        await f.AwaitClosedAsync();
+        f.Chart.TitleFormula.Should().Be(replace == "title" ? null : "ChartDialogs!$F$1");
+        f.Chart.XAxisTitleVerbatimXml.Should().Be(replace == "axis" ? null : axisLink);
+        f.Chart.TitleOverlay.Should().BeTrue();
+    });
+
     private static readonly HeadlessUnitTestSession Headless =
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(RibbonHeadlessApp).Assembly);
 
@@ -282,6 +314,35 @@ public sealed class ShippingChartDialogBehaviorTests
             chart.ShowDataLabelCategoryName.Should().BeFalse();
             chart.SeriesDataLabelFormats.Should().ContainSingle(format => format.SeriesIndex == 1 && format.ShowCategoryName == true);
         });
+    }, ChartType.Line);
+
+    [Fact]
+    public Task ChartFormatPane_RefreshPreservesFocusedDraftWithoutCommitting() => Run(async f =>
+    {
+        var type = typeof(ShippingMainWindow);
+        var element = new ChartElementRef(ChartElementKind.ChartTitle);
+        type.GetField("_selectedChartElement", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(f.Window, element);
+        type.GetField("_selectedChartElementChartId", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(f.Window, f.Chart.Id);
+        type.GetMethod("ShowChartFormatPane", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(f.Window, [f.Chart, element]);
+        await DrainAsync();
+        var body = (StackPanel)type.GetField("_chartFormatPaneBody", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(f.Window)!;
+        var editor = body.GetVisualDescendants().OfType<TextBox>().Last();
+        editor.Focus().Should().BeTrue();
+        editor.Text = "24";
+        editor.SelectionStart = 0;
+        editor.SelectionEnd = 2;
+        var before = f.Capture();
+        type.GetMethod("RefreshChartFormatPane", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(f.Window, null);
+        await DrainAsync();
+        var restored = body.GetVisualDescendants().OfType<TextBox>().Last();
+        restored.Text.Should().Be("24");
+        restored.IsFocused.Should().BeTrue();
+        restored.SelectionStart.Should().Be(0);
+        restored.SelectionEnd.Should().Be(2);
+        f.AssertUnchanged(before);
+        body.GetVisualDescendants().OfType<TextBox>().First().Focus().Should().BeTrue();
+        await DrainAsync();
+        await f.AssertHistoryAndRoundTripAsync(before, 1, chart => chart.ChartTitleFontSize.Should().Be(24));
     }, ChartType.Line);
 
     [Fact]

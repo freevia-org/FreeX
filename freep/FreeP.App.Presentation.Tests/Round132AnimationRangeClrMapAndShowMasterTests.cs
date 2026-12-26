@@ -59,14 +59,18 @@ public sealed class Round132AnimationRangeClrMapAndShowMasterTests
         using var reader = new StreamReader(archive.GetEntry("ppt/slides/slide1.xml")!.Open());
         var slideXml = XDocument.Parse(reader.ReadToEnd());
 
-        var pRg = slideXml.Descendants(P + "spTgt")
+        // Native Fade writes a visibility set and an animEffect; every behavior target carries the range.
+        var targets = slideXml.Descendants(P + "spTgt")
             .Where(spTgt => spTgt.Attribute("spid")?.Value == "7")
-            .Select(spTgt => spTgt.Element(P + "txEl")?.Element(P + "pRg"))
-            .SingleOrDefault(element => element is not null);
-
-        pRg.Should().NotBeNull("a paragraph-scoped animation must emit p:txEl/p:pRg under its p:spTgt");
-        pRg!.Attribute("st")!.Value.Should().Be("1");
-        pRg.Attribute("end")!.Value.Should().Be("2");
+            .ToArray();
+        targets.Should().NotBeEmpty();
+        foreach (var target in targets)
+        {
+            var pRg = target.Element(P + "txEl")?.Element(P + "pRg");
+            pRg.Should().NotBeNull("a paragraph-scoped animation must emit p:txEl/p:pRg under each p:spTgt");
+            pRg!.Attribute("st")!.Value.Should().Be("1");
+            pRg.Attribute("end")!.Value.Should().Be("2");
+        }
     }
 
     [Fact]
@@ -118,7 +122,7 @@ public sealed class Round132AnimationRangeClrMapAndShowMasterTests
         // ParagraphRangeStart == null, making all three entries indistinguishable
         // whole-shape animations instead of three distinct per-paragraph reveals.
         animations.Select(a => (a.ParagraphRangeStart, a.ParagraphRangeEnd))
-            .Should().Equal(new (int?, int?)[] { (0, 0), (1, 1), (2, 2) });
+            .Should().Equal(new (uint?, uint?)[] { (0, 0), (1, 1), (2, 2) });
 
         // Round-trip again to prove the reloaded model still writes back correctly.
         using var second = new MemoryStream();
@@ -127,7 +131,7 @@ public sealed class Round132AnimationRangeClrMapAndShowMasterTests
         reloadedAgain.Slides[0].Animations
             .Where(a => a.ShapeId == 9)
             .Select(a => (a.ParagraphRangeStart, a.ParagraphRangeEnd))
-            .Should().Equal(new (int?, int?)[] { (0, 0), (1, 1), (2, 2) });
+            .Should().Equal(new (uint?, uint?)[] { (0, 0), (1, 1), (2, 2) });
     }
 
     [Fact]

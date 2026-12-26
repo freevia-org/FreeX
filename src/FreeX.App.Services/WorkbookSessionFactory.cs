@@ -3,16 +3,21 @@ using FreeX.Core.Commands;
 using FreeX.Core.Formula;
 using FreeX.Core.IO;
 using FreeX.Core.Model;
+using FreeX.App.Presentation.Editing;
 
 namespace FreeX.App.Services;
 
 public sealed class WorkbookSessionFactory
 {
     private readonly FindReplacePolicyTextSpec? _findReplacePolicyText;
+    private readonly WorkbookClipboardSession? _workbookClipboardSession;
 
-    public WorkbookSessionFactory(FindReplacePolicyTextSpec? findReplacePolicyText = null)
+    public WorkbookSessionFactory(
+        FindReplacePolicyTextSpec? findReplacePolicyText = null,
+        WorkbookClipboardSession? workbookClipboardSession = null)
     {
         _findReplacePolicyText = findReplacePolicyText;
+        _workbookClipboardSession = workbookClipboardSession;
     }
 
     /// <summary>
@@ -48,7 +53,8 @@ public sealed class WorkbookSessionFactory
             viewportWidth,
             includeObjects,
             documentState: documentState,
-            findReplacePolicyText: _findReplacePolicyText);
+            findReplacePolicyText: _findReplacePolicyText,
+            workbookClipboardSession: _workbookClipboardSession);
     }
 
     public WorkbookSession Create(
@@ -165,12 +171,17 @@ public sealed class WorkbookSessionFactory
     public static void ApplyOnOpenVolatileRecalc(
         RecalcEngine recalcEngine,
         Workbook workbook,
-        IEnumerable<IFileAdapter> adapterCatalog)
+        IEnumerable<IFileAdapter> adapterCatalog,
+        FormulaEvaluationOptions? evaluationOptions = null)
     {
         if (workbook.CalculationMode == WorkbookCalculationMode.Manual)
             return;
 
-        var report = recalcEngine.Recalculate(workbook, []);
+        var report = recalcEngine.Recalculate(workbook, [],
+            evaluationOptions: (evaluationOptions ?? new FormulaEvaluationOptions(null, null, false)) with
+            {
+                OpenWorkbookSheetCount = OpenWorkbookSheetRegistry.SheetCountIncluding(workbook)
+            });
         if (report.RecalculatedCells.Count == 0)
             return;
 

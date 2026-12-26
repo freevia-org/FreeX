@@ -1,8 +1,6 @@
 using System;
 using System.Linq;
-using System.Threading;
 using System.Threading.Tasks;
-using Avalonia.Headless;
 using Free.Shared.AppServices;
 using FreeP.App.Avalonia;
 using FreeP.App.Compositor;
@@ -24,8 +22,6 @@ namespace FreeP.App.Avalonia.Tests;
 /// </summary>
 public sealed class CommentAuthorIdentityStampingTests : IDisposable
 {
-    private static readonly HeadlessUnitTestSession Session =
-        HeadlessUnitTestSession.GetOrStartForAssembly(typeof(FreePHeadlessApp).Assembly);
     private readonly TestTemporaryDirectory _temporaryDirectory = new("FreeP.CommentAuthorIdentityStampingTests-");
 
     static CommentAuthorIdentityStampingTests()
@@ -38,15 +34,12 @@ public sealed class CommentAuthorIdentityStampingTests : IDisposable
 
     // Delegates to the shared helper: the local copy this replaced swallowed ASSERTION failures too,
     // so every "if (!ran) return;" below turned a failing assertion into a silently passing test.
-    private static Task<bool> OnUiThread(Action action) => HeadlessUiThread.Run(action);
-
     [Fact]
     public async Task ResolveCommentAuthor_PrefersPresentationPropertiesAuthor()
     {
         string? resolved = null;
-        var ran = await OnUiThread(() =>
+        var ran = await HeadlessUiThread.RunWithWindow(window =>
         {
-            var window = new MainWindow(Array.Empty<string>());
             window.Editor.Presentation.Properties.Author = "  Dana Reviewer  ";
 
             resolved = window.ResolveCommentAuthor();
@@ -60,9 +53,8 @@ public sealed class CommentAuthorIdentityStampingTests : IDisposable
     public async Task ResolveCommentAuthor_FallsBackToOsAccountName_WhenDocumentAuthorIsBlank()
     {
         string? resolved = null;
-        var ran = await OnUiThread(() =>
+        var ran = await HeadlessUiThread.RunWithWindow(window =>
         {
-            var window = new MainWindow(Array.Empty<string>());
             window.Editor.Presentation.Properties.Author = "   ";
 
             resolved = window.ResolveCommentAuthor();
@@ -76,9 +68,8 @@ public sealed class CommentAuthorIdentityStampingTests : IDisposable
     public async Task NewCommentButtonClick_StampsRealDocumentAuthor_NotTheFreePUserDefault()
     {
         SlideComment? comment = null;
-        var ran = await OnUiThread(() =>
+        var ran = await HeadlessUiThread.RunWithWindow(window =>
         {
-            var window = new MainWindow(Array.Empty<string>());
             window.Editor.Presentation.Properties.Author = "Dana Reviewer";
             window.ShowReviewCommentsPane();
 
@@ -98,9 +89,8 @@ public sealed class CommentAuthorIdentityStampingTests : IDisposable
     public async Task ReplyButtonClick_StampsRealDocumentAuthor_NotTheFreePUserDefault()
     {
         SlideCommentReply? reply = null;
-        var ran = await OnUiThread(() =>
+        var ran = await HeadlessUiThread.RunWithWindow(window =>
         {
-            var window = new MainWindow(Array.Empty<string>());
             window.Editor.CurrentSlide!.Comments.Add(new SlideComment
             {
                 Author = "Original Reviewer",
@@ -136,9 +126,8 @@ public sealed class CommentAuthorIdentityStampingTests : IDisposable
     public async Task MentionButtonReplyAutoApply_StampsRealDocumentAuthor_NotTheFreePUserDefault()
     {
         SlideCommentReply? reply = null;
-        var ran = await OnUiThread(() =>
+        var ran = await HeadlessUiThread.RunWithWindow(window =>
         {
-            var window = new MainWindow(Array.Empty<string>());
             window.Editor.CurrentSlide!.Comments.Add(new SlideComment
             {
                 Author = "Nora Reviewer",
@@ -173,9 +162,8 @@ public sealed class CommentAuthorIdentityStampingTests : IDisposable
     public async Task EditComment_KeepsPreservingTheCommentsOwnAuthor_UnaffectedByThisFix()
     {
         PresentationCommentMutationPlan? edited = null;
-        var ran = await OnUiThread(() =>
+        var ran = await HeadlessUiThread.RunWithWindow(window =>
         {
-            var window = new MainWindow(Array.Empty<string>());
             window.Editor.CurrentSlide!.Comments.Add(new SlideComment
             {
                 Author = "Original Reviewer",

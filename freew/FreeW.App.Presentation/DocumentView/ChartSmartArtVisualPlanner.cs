@@ -581,19 +581,26 @@ public static partial class ChartSmartArtVisualPlanner
         var hasAxisTitles = !isPie && plan.ShowAxisTitles
             && (!string.IsNullOrEmpty(plan.CategoryAxisTitle) || !string.IsNullOrEmpty(plan.ValueAxisTitle));
         var categoryTitleHeight = hasAxisTitles && !string.IsNullOrEmpty(plan.CategoryAxisTitle) ? 20 : 0;
+        var parentCount = chart.Kind is ChartKind.Column or ChartKind.Bar or ChartKind.Line
+            or ChartKind.Area or ChartKind.Stock or ChartKind.Combo ? chart.CategoryParentLevels.Count : 0;
+        var parentBand = parentCount == 0 ? 0 : chart.Kind == ChartKind.Bar
+            ? Math.Min(36, frame.Width * 0.3 / parentCount)
+            : Math.Min(14, frame.Height * 0.3 / parentCount);
         var valueTitleWidth = hasAxisTitles && !string.IsNullOrEmpty(plan.ValueAxisTitle) ? 24 : 0;
         // Word's default chart layout reserves a generous annotation band below the plot when axis titles are
         // visible. Without this, the plot expands into the category title and legend instead of matching Word.
         var annotationBottomReserve = hasAxisTitles
             ? 62 + (legendCount > 0 ? 14 : 0)
             : 30;
-        var plotLeft = hasAxisTitles ? 44 + valueTitleWidth : 32 + valueTitleWidth;
+        var plotLeft = (hasAxisTitles ? 44 + valueTitleWidth : 32 + valueTitleWidth)
+            + (chart.Kind == ChartKind.Bar ? parentBand * parentCount : 0);
         var plotRightMargin = (hasAxisTitles ? chart.Kind == ChartKind.Scatter ? 25 : 16 : 8) + FamilyRightMargin(chart);
         var plot = new ChartSceneRect(
             plotLeft,
             titleHeight + 8,
             Math.Max(10, frame.Width - plotLeft - plotRightMargin),
-            Math.Max(10, frame.Height - titleHeight - legendHeight - categoryTitleHeight - annotationBottomReserve));
+            Math.Max(10, frame.Height - titleHeight - legendHeight - categoryTitleHeight - annotationBottomReserve
+                - (chart.Kind == ChartKind.Bar ? 0 : parentBand * parentCount)));
 
         var gridLines = new List<ChartSceneLine>();
         var axisLines = new List<ChartSceneLine>();
@@ -848,6 +855,8 @@ public static partial class ChartSmartArtVisualPlanner
             }
         }
 
+        AddParentCategoryLabels(texts, chart, plot, parentCount, parentBand);
+
         if (plan.ShowTitle && !string.IsNullOrEmpty(chart.Title))
             texts.Add(new ChartSceneText(chart.Title!, frame.CenterX, 8, ChartSceneTextAnchor.TopCenter,
                 ChartSceneTextKind.Title, textColor, 24));
@@ -858,7 +867,8 @@ public static partial class ChartSmartArtVisualPlanner
                     ChartSceneTextKind.AxisTitle, textColor, 20, -90));
             if (!string.IsNullOrEmpty(plan.CategoryAxisTitle))
                 texts.Add(new ChartSceneText(plan.CategoryAxisTitle!, plot.CenterX,
-                    hasAxisTitles ? plot.Bottom + 27 : frame.Height - legendHeight - categoryTitleHeight + 1,
+                    hasAxisTitles ? plot.Bottom + 27 + (chart.Kind == ChartKind.Bar ? 0 : parentBand * parentCount)
+                        : frame.Height - legendHeight - categoryTitleHeight + 1,
                     ChartSceneTextAnchor.TopCenter, ChartSceneTextKind.AxisTitle, textColor, 20));
         }
 
@@ -1015,6 +1025,36 @@ public static partial class ChartSmartArtVisualPlanner
     {
         if (index < chart.Categories.Count && !string.IsNullOrEmpty(chart.Categories[index]))
             texts.Add(new ChartSceneText(chart.Categories[index], x, y, anchor, ChartSceneTextKind.CategoryAxis, "#000000", 9));
+    }
+
+    private static void AddParentCategoryLabels(List<ChartSceneText> texts, Chart chart, ChartSceneRect plot,
+        int parentCount, double band)
+    {
+        var count = chart.Categories.Count;
+        if (count == 0 || band <= 0)
+            return;
+        for (var level = 0; level < parentCount; level++)
+        {
+            var labels = chart.CategoryParentLevels[level];
+            for (var start = 0; start < Math.Min(count, labels.Count); start++)
+            {
+                if (string.IsNullOrEmpty(labels[start]))
+                    continue;
+                var end = start + 1;
+                while (end < count && (end >= labels.Count || labels[end] is null))
+                    end++;
+                var midpoint = (start + end) / 2.0;
+                var horizontal = chart.Kind == ChartKind.Bar;
+                var pointAxis = chart.Kind is ChartKind.Line or ChartKind.Area or ChartKind.Stock;
+                var x = horizontal ? plot.X - 2 - (level + 1) * band
+                    : pointAxis ? count == 1 ? plot.CenterX : plot.X + (midpoint - 0.5) * plot.Width / (count - 1)
+                    : plot.X + midpoint * plot.Width / count;
+                var y = horizontal ? plot.Y + midpoint * plot.Height / count : plot.Bottom + 14 + level * band;
+                texts.Add(new ChartSceneText(labels[start]!, x, y,
+                    horizontal ? ChartSceneTextAnchor.CenterRight : ChartSceneTextAnchor.TopCenter,
+                    ChartSceneTextKind.CategoryAxis, "#000000", Math.Min(9, band)));
+            }
+        }
     }
 
     private static void AddCategoryLabels(List<ChartSceneText> texts, Chart chart, ChartSceneRect plot, IReadOnlyList<double> xValues)

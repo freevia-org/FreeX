@@ -45,6 +45,8 @@ public enum DocumentAccessibilityStoryKind
 /// Toolkit-neutral semantic node consumed by accessibility renderers. Model coordinates are retained
 /// solely so a renderer can attach bounds and interaction without rediscovering document semantics.
 /// </summary>
+public sealed record DocumentAccessibilityTableStep(int RowIndex, int CellIndex, int TableIndex);
+
 public sealed record DocumentAccessibilityNode(
     string Id,
     DocumentAccessibilityNodeKind Kind,
@@ -82,7 +84,9 @@ public sealed record DocumentAccessibilityNode(
     /// comparing <see cref="Value"/> to the app's fixed glyph. A document that uses its own symbols
     /// (a tick and a cross, say) otherwise reports every ticked box as unticked to a screen reader.
     /// </summary>
-    bool IsCheckBoxChecked = false)
+    bool IsCheckBoxChecked = false,
+    IReadOnlyList<DocumentAccessibilityTableStep>? TablePath = null,
+    bool IsLegacyFormField = false)
 {
     public IReadOnlyList<DocumentAccessibilityNode> SemanticChildren => Children ?? [];
 }
@@ -335,9 +339,8 @@ public static class DocumentAccessibilityNodePlanner
             // (mirrors DocumentNoteRegionPlanner.BuildRows) instead of raw internal id order, which
             // drifts from reading order as soon as a note is inserted earlier in the text after a later
             // one -- otherwise a screen reader announces "Footnote 2" before "Footnote 1".
-            var noteNodes = notes
-                .OrderBy(entry => sequenceById.TryGetValue(entry.Key, out var seq) ? seq : int.MaxValue)
-                .ThenBy(entry => entry.Key)
+            var noteNodes = DocumentNoteRegionPlanner.OrderNoteIdsByReference(document, isFootnote, notes.Keys.ToArray())
+                .Select(id => new KeyValuePair<int, TNote>(id, notes[id]))
                 .Select(entry =>
                 {
                     var text = entry.Value switch
@@ -357,9 +360,9 @@ public static class DocumentAccessibilityNodePlanner
                     return new DocumentAccessibilityNode(
                         $"{idPart}:{entry.Key}",
                         noteKind,
-                        NameWithPreview($"{singular} {displayNumber}", text),
+                        NameWithPreview($"{singular} {displayNumber}".TrimEnd(), text),
                         value,
-                        $"{singular} {displayNumber}",
+                        $"{singular} {displayNumber}".TrimEnd(),
                         -1);
                 })
                 .ToArray();
@@ -453,7 +456,8 @@ public static class DocumentAccessibilityNodePlanner
         Table table,
         int blockIndex,
         int tableNumber,
-        string id)
+        string id,
+        IReadOnlyList<DocumentAccessibilityTableStep>? path = null)
     {
         var columnCount = TableGridProjection.TableWidth(table);
         var rows = new List<DocumentAccessibilityNode>(table.Rows.Count);
@@ -478,11 +482,12 @@ public static class DocumentAccessibilityNodePlanner
                         cell.NestedTables[nestedIndex],
                         blockIndex,
                         nestedIndex + 1,
-                        $"{cellId}:nested:{nestedIndex}"));
+                        $"{cellId}:nested:{nestedIndex}",
+                        (path ?? []).Append(new DocumentAccessibilityTableStep(rowIndex, projected.CellIndex, nestedIndex)).ToArray()));
                 }
                 for (var paragraphIndex = 0; paragraphIndex < cell.Paragraphs.Count; paragraphIndex++)
                 {
-                    content.Add(BuildParagraph(
+                    content.Add(WithTablePath(BuildParagraph(
                         document,
                         cell.Paragraphs[paragraphIndex],
                         blockIndex,
@@ -490,7 +495,7 @@ public static class DocumentAccessibilityNodePlanner
                         gridColumn,
                         paragraphIndex,
                         $"{cellId}:paragraph:{paragraphIndex}",
-                        $"Paragraph {paragraphIndex + 1}"));
+                        $"Paragraph {paragraphIndex + 1}"), path));
                 }
 
                 var rowSpan = cell.VerticalMerge == VerticalMergeState.Restart
@@ -509,7 +514,7 @@ public static class DocumentAccessibilityNodePlanner
                     ColumnSpan: span,
                     RowSpan: rowSpan,
                     IsHeader: table.Formatting.HeaderRow && rowIndex == 0,
-                    Children: content));
+                    Children: content, TablePath: path));
             }
 
             rows.Add(new DocumentAccessibilityNode(
@@ -520,7 +525,7 @@ public static class DocumentAccessibilityNodePlanner
                 null,
                 blockIndex,
                 rowIndex,
-                Children: cells));
+                Children: cells, TablePath: path));
         }
 
         return new DocumentAccessibilityNode(
@@ -530,8 +535,15 @@ public static class DocumentAccessibilityNodePlanner
             null,
             null,
             blockIndex,
-            Children: rows);
+            Children: rows, TablePath: path);
     }
+
+    private static DocumentAccessibilityNode WithTablePath(DocumentAccessibilityNode node,
+        IReadOnlyList<DocumentAccessibilityTableStep>? path) => path is null ? node : node with
+    {
+        TablePath = path,
+        Children = node.SemanticChildren.Select(child => WithTablePath(child, path)).ToArray()
+    };
 
     private static DocumentAccessibilityNode BuildParagraph(
         TextDocument document,
@@ -550,6 +562,28 @@ public static class DocumentAccessibilityNodePlanner
         {
             var run = paragraph.Runs[runIndex];
             var runId = $"{id}:run:{runIndex}";
+
+            if (run.ComplexField?.FormField is { } legacy)
+            {
+                var (kind, legacyLabel) = legacy.Kind switch
+                {
+                    LegacyFormFieldKind.CheckBox => (ContentControlKind.CheckBox, "Check box"),
+                    LegacyFormFieldKind.DropDown => (ContentControlKind.DropDownList, "Drop-down list"),
+                    _ => (ContentControlKind.PlainText, "Text field")
+                };
+                var policy = RestrictEditingEnforcementPolicy.From(document.Protection, document.MarkedAsFinal);
+                var name = string.IsNullOrWhiteSpace(legacy.Name) ? legacyLabel : $"{legacy.Name}, {legacyLabel.ToLowerInvariant()}";
+                children.Add(new DocumentAccessibilityNode(
+                    $"{runId}:legacyfield", DocumentAccessibilityNodeKind.ContentControl,
+                    name, run.Text, legacyLabel, blockIndex, rowIndex, columnIndex, paragraphIndex,
+                    runIndex, textOffset, run.Text.Length, ContentControlKind: kind,
+                    IsReadOnly: !LegacyFormFieldInteractionPlanner.CanFill(legacy, policy),
+                    IsCheckBoxChecked: legacy.Kind == LegacyFormFieldKind.CheckBox && legacy.IsChecked,
+                    IsLegacyFormField: true));
+                textOffset += run.Text.Length;
+                runIndex++;
+                continue;
+            }
 
             // A content control is a form field, not decoration: a screen reader has to announce that the
             // caret is in one, what it is called, what it currently holds, and whether it can be edited —

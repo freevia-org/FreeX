@@ -83,7 +83,36 @@ public static class PrintChartTextOverlayPlanner
         var overlays = new List<PrintChartTextOverlayPlan>();
         AddTitleAndAxisOverlays(overlays, chart, workbookTheme, chartRect, measureText);
         AddNonTitleOverlays(overlays, chart, workbookTheme, chartRect, chartDataCells, pageCellLookup, measureText, dataSheet, liveSeries, liveNames);
-        return overlays;
+        var result = new List<PrintChartTextOverlayPlan>();
+        foreach (var overlay in overlays)
+        {
+            var lines = ChartDataLabelTextPlanner.SplitLines(overlay.Text);
+            if (lines.Length == 1)
+            {
+                result.Add(overlay);
+                continue;
+            }
+
+            var widths = lines.Select(line => measureText(line, overlay.FontSize).WidthIncludingTrailingWhitespace).ToArray();
+            var width = widths.Max();
+            var radians = overlay.RotationDegrees * Math.PI / 180;
+            var cos = Math.Cos(radians);
+            var sin = Math.Sin(radians);
+            for (var index = 0; index < lines.Length; index++)
+            {
+                if (lines[index].Length == 0)
+                    continue;
+                var dx = (width - widths[index]) / 2;
+                var dy = index * overlay.FontSize * 1.2;
+                result.Add(overlay with
+                {
+                    Text = lines[index],
+                    X = overlay.X + dx * cos - dy * sin,
+                    Y = overlay.Y + dx * sin + dy * cos
+                });
+            }
+        }
+        return result;
     }
 
     private static void AddTitleAndAxisOverlays(
@@ -1249,6 +1278,10 @@ public static class PrintChartTextOverlayPlanner
 
         if (string.IsNullOrWhiteSpace(text))
             return "";
+
+        var lines = ChartDataLabelTextPlanner.SplitLines(text);
+        if (lines.Length > 1)
+            return string.Join("\n", lines.Select(line => BoundOverlayText(line, maxWidth, fontSize, measureText)));
 
         var boundedWidth = Math.Max(1, maxWidth);
         var candidate = text.Trim().TrimEnd();

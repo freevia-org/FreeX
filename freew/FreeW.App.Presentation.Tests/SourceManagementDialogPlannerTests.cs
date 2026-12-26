@@ -5,6 +5,37 @@ namespace FreeW.App.Presentation.Tests;
 public sealed class SourceManagementDialogPlannerTests
 {
     [Fact]
+    public void LocaleChoices_IncludeNamedLanguagesAndPreserveUnknownIds()
+    {
+        var choices = SourceManagementDialogPlanner.BuildLocaleChoices("999999");
+        choices[0].Id.Should().BeEmpty();
+        choices.Should().ContainSingle(choice => choice.Id == "1033" && choice.Label.Contains("English"));
+        choices.Should().ContainSingle(choice => choice.Id == "1036" && choice.Label.Contains("French"));
+        choices.Should().ContainSingle(choice => choice.Id == "999999" && choice.Label == "LCID 999999");
+        choices.Select(choice => choice.Id).Should().OnlyHaveUniqueItems();
+        SourceManagementDialogPlanner.BuildLocaleChoices(null)[0].Id.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void SourceLocale_IsEditableAndSurvivesTypeChangesAndCopies()
+    {
+        var source = new Source { Tag = "Work", Title = "Title", LocaleId = "1036" };
+        var entry = SourceManagementDialogPlanner.ProjectEntry(source);
+        SourceManagementDialogPlanner.BuildEntryFieldPlans(entry)
+            .Single(plan => plan.Field == SourceManagementSourceField.LocaleId).Text.Should().Be("1036");
+        SourceManagementDialogPlanner.BuildEntryFieldPlans(
+                SourceManagementDialogPlanner.ProjectEntry(null), includeLocale: true)
+            .Should().Contain(plan => plan.Field == SourceManagementSourceField.LocaleId);
+        var changed = SourceManagementDialogPlanner.CreateEntry(SourceType.WebSite,
+            new Dictionary<SourceManagementSourceField, string?> { [SourceManagementSourceField.Title] = "Title" }, entry);
+        var rebuilt = SourceManagementDialogPlanner.BuildSource(changed, source).CloneWithTag("Other");
+        rebuilt.LocaleId.Should().Be("1036");
+        var edited = SourceManagementDialogPlanner.CreateEntry(SourceType.Book,
+            new Dictionary<SourceManagementSourceField, string?> { [SourceManagementSourceField.LocaleId] = "1033" }, entry);
+        SourceManagementDialogPlanner.BuildSource(edited, source).LocaleId.Should().Be("1033");
+    }
+
+    [Fact]
     public void ManageSourcesDialogVisualMetrics_PreserveSharedWpfAuthorityGeometry()
     {
         ManageSourcesDialogVisualMetrics.ListMinimumWidth.Should().Be(220);

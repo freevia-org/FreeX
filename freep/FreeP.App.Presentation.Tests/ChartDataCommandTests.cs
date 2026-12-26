@@ -14,6 +14,31 @@ namespace FreeP.App.Compositor.Tests;
 /// </summary>
 public sealed class ChartDataCommandTests
 {
+    [Fact]
+    public void ReorderedDialogSeries_KeepOriginalSeriesMetadataAndUndo()
+    {
+        var (presentation, bus, id) = MakeChartPresentation();
+        var chart = presentation.Slides[0].Shapes[0].Chart!;
+        var sales = chart.Series[0];
+        var budget = chart.Series[1];
+        var planner = ChartDataDialogPlanner.FromChart(chart);
+        planner.MoveSeries(1, 0).Should().BeTrue();
+        var plan = planner.BuildCommitPlan();
+        plan.SourceSeriesIndices.Should().Equal(1, 0);
+
+        bus.Execute(new ReplaceChartDataCommand(0, id, plan.Categories, plan.SeriesNames,
+            plan.ValuesForCommand(), plan.ChartType, plan.XValuesForCommand(),
+            plan.BubbleSizesForCommand(), plan.SourceSeriesIndices));
+
+        chart.Series[0].Should().BeSameAs(budget);
+        chart.Series[1].Should().BeSameAs(sales);
+        chart.Series[0].Values[0].Should().Be(120);
+        bus.Undo();
+        chart.Series[0].Should().BeSameAs(sales);
+        chart.Series[1].Should().BeSameAs(budget);
+        chart.Series[0].Values[0].Should().Be(100);
+    }
+
     // ── Helpers ────────────────────────────────────────────────────────────────────
 
     private static (Presentation p, PresentationCommandBus bus, uint chartShapeId) MakeChartPresentation()
@@ -2210,6 +2235,36 @@ public sealed class ChartDataCommandTests
     }
 
     [Fact]
+    public void SetChartSeriesOptions_CombinesOnPrimaryAxisAndRestoresGroupMembership()
+    {
+        var (p, bus, id) = MakeChartPresentation();
+        var chart = p.Slides[0].Shapes[0].Chart!;
+        var group = new ChartPlotGroup { ChartType = ChartType.Line, XAxis = new ChartAxis { ReverseOrder = true } };
+        group.Categories.AddRange(["X", "Y", "Z"]);
+        chart.AdditionalPlotGroups.Add(group);
+        chart.Series[1].PlotGroupIndex = 1;
+        chart.Series[1].OverrideChartType = ChartType.Line;
+        chart.Series.Add(new ChartSeries { Name = "Other", PlotGroupIndex = 1, OverrideChartType = ChartType.Line, Values = { 1, 2, 3 } });
+        bus.Execute(new SetChartSeriesOptionsCommand(0, id, new ChartSeriesOptions(
+            1, false, false, null, ChartMarkerSymbol.Auto, null, OverrideChartType: ChartType.LineMarkers)));
+        chart.Series[1].OnSecondaryAxis.Should().BeFalse();
+        chart.Series[1].PlotGroupIndex.Should().Be(2);
+        chart.Series[2].PlotGroupIndex.Should().Be(1);
+        chart.AdditionalPlotGroups[1].Categories.Should().Equal(group.Categories);
+        chart.AdditionalPlotGroups[1].XAxis.Should().BeSameAs(group.XAxis);
+        using var stream = new MemoryStream();
+        PptxPackageWriter.Write(p, stream);
+        stream.Position = 0;
+        var restored = PptxPackageReader.Read(stream).Slides[0].Shapes[0].Chart!;
+        restored.Series[1].OverrideChartType.Should().Be(ChartType.LineMarkers);
+        restored.Series[1].OnSecondaryAxis.Should().BeFalse();
+        bus.Undo();
+        chart.AdditionalPlotGroups.Should().ContainSingle().Which.Should().BeSameAs(group);
+        chart.Series[1].PlotGroupIndex.Should().Be(1);
+        chart.Series[1].OverrideChartType.Should().Be(ChartType.Line);
+    }
+
+    [Fact]
     public void SetChartSeriesOptions_AuthorsComboOverrideAndUndoRestoresIt()
     {
         var (p, bus, id) = MakeChartPresentation();
@@ -2219,7 +2274,7 @@ public sealed class ChartDataCommandTests
             0,
             id,
             new ChartSeriesOptions(
-                1, false, false, null, ChartMarkerSymbol.Auto, null,
+                1, false, true, null, ChartMarkerSymbol.Auto, null,
                 OverrideChartType: ChartType.LineMarkers)));
 
         chart.Series[1].OverrideChartType.Should().Be(ChartType.LineMarkers);
@@ -2547,6 +2602,49 @@ public sealed class ChartDataCommandTests
         chart.Series[0].PointStyles[1].Marker!.Symbol.Should().Be(ChartMarkerSymbol.Circle);
         chart.Series[0].PointStyles[1].ExplosionPercent.Should().BeNull();
         chart.Series[0].PointStyles[1].DataLabels.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    [InlineData(null)]
+    public void PointLabelLeaderLines_UsesExtensionAndKeepsNativeCollectionSetting(bool? value)
+    {
+        var (presentation, _, _) = MakeChartPresentation();
+        var series = presentation.Slides[0].Shapes[0].Chart!.Series[0];
+        series.DataLabels = new ChartDataLabels { ShowValue = true, ShowLeaderLines = true };
+        series.PointStyles[1] = new ChartPointStyle
+        {
+            DataLabels = new ChartDataLabels { ShowValue = true, ShowLeaderLines = value }
+        };
+
+        using var stream = new MemoryStream();
+        PptxPackageWriter.Write(presentation, stream);
+        stream.Position = 0;
+        using var archive = new ZipArchive(stream, ZipArchiveMode.Read);
+        using var chartStream = archive.Entries.Single(entry =>
+            entry.FullName.StartsWith("ppt/charts/chart", StringComparison.Ordinal) &&
+            entry.FullName.EndsWith(".xml", StringComparison.Ordinal)).Open();
+        var document = XDocument.Load(chartStream);
+        XNamespace c = "http://schemas.openxmlformats.org/drawingml/2006/chart";
+        XNamespace freep = "http://freex.dev/freep/2026/presentation";
+        var point = document.Descendants(c + "dLbl").Single();
+        point.Element(c + "idx")!.Attribute("val")!.Value.Should().Be("1");
+        point.Descendants(c + "showLeaderLines").Should().BeEmpty();
+        var collection = point.Parent!;
+        collection.Name.Should().Be(c + "dLbls");
+        collection.Element(c + "showLeaderLines")!.Attribute("val")!.Value.Should().Be("1");
+        var extension = point.Element(c + "extLst");
+        if (value is null)
+        {
+            extension.Should().BeNull();
+        }
+        else
+        {
+            point.Elements().Last().Should().BeSameAs(extension);
+            var payload = extension!.Elements(c + "ext").Single().Element(freep + "pointLabelLeaderLines");
+            payload!.Attribute("val")!.Value.Should().Be(value.Value ? "1" : "0");
+        }
     }
 
     [Fact]

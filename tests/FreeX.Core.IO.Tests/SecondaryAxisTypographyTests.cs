@@ -6,6 +6,38 @@ namespace FreeX.Core.IO.Tests;
 public sealed class SecondaryAxisTypographyTests
 {
     [Fact]
+    public void SecondaryAxisWithoutSize_DoesNotSerializePrimaryOverride()
+    {
+        var workbook = new Workbook("Axis inheritance");
+        var sheet = workbook.AddSheet("Data");
+        for (uint row = 1; row <= 4; row++)
+        {
+            sheet.SetCell(new CellAddress(sheet.Id, row, 1), new TextValue($"Item {row}"));
+            sheet.SetCell(new CellAddress(sheet.Id, row, 2), new NumberValue(row * 10));
+            sheet.SetCell(new CellAddress(sheet.Id, row, 3), new NumberValue(row));
+        }
+        sheet.Charts.Add(new ChartModel
+        {
+            Type = ChartType.Column,
+            DataRange = new GridRange(new CellAddress(sheet.Id, 1, 1), new CellAddress(sheet.Id, 4, 3)),
+            ShowSecondaryAxis = true,
+            SecondaryAxisSeriesIndexes = [1],
+            UseComboLineForSecondarySeries = true,
+            ChartDefaultFontSize = 24,
+            YAxisLabelFontSize = 17
+        });
+
+        var adapter = new XlsxFileAdapter();
+        using var stream = new MemoryStream();
+        adapter.Save(workbook, stream);
+        stream.Position = 0;
+        var chart = adapter.Load(stream).GetSheetAt(0).Charts.Should().ContainSingle().Subject;
+        chart.YAxisLabelFontSize.Should().Be(17);
+        chart.SecondaryAxisLabelFontSize.Should().BeNull();
+        chart.ChartDefaultFontSize.Should().Be(24);
+    }
+
+    [Fact]
     public void ComboChart_RoundTripsIndependentSecondaryTitleAndLabelFormatting()
     {
         var workbook = new Workbook("Axis typography");

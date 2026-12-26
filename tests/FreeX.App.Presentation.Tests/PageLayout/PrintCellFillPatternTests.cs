@@ -10,6 +10,47 @@ namespace FreeX.App.Presentation.Tests.PageLayout;
 public sealed class PrintCellFillPatternTests
 {
     [Theory]
+    [InlineData(CellGradientFillType.Linear, CellFillPatternStyle.MediumGray)]
+    [InlineData(CellGradientFillType.Linear, CellFillPatternStyle.Gray125)]
+    [InlineData(CellGradientFillType.Path, CellFillPatternStyle.MediumGray)]
+    [InlineData(CellGradientFillType.Path, CellFillPatternStyle.Gray125)]
+    public void PreviewCompositesGrayPatternsOverGradients(CellGradientFillType type, CellFillPatternStyle pattern)
+    {
+        var (workbook, sheet, address) = Create(pattern);
+        var cell = sheet.GetCell(address)!;
+        var style = workbook.GetStyle(cell.StyleId).Clone();
+        style.GradientFill = new CellGradientFill
+        {
+            Type = type, Degree = 90,
+            Stops = [new(0, new CellColor(255, 0, 0)), new(1, new CellColor(0, 0, 255))]
+        };
+        cell.StyleId = workbook.RegisterStyle(style);
+        var layout = Build(workbook, sheet);
+        var block = layout.Cells.Single(c => c.Row == 1 && c.Column == 1);
+        block.FillGradient.Should().NotBeNull();
+        var instructions = PrintPreviewInstructionBuilder.Build(layout).Instructions.ToList();
+        var gradient = instructions.Single(i => i.CellFillGradient is not null);
+        var overlay = instructions.Single(i => i.CellFillPattern is not null);
+        overlay.CellFillPattern!.Pattern.Kind.Should().Be(CellFillPatternPlanKind.Opacity);
+        overlay.Fill.Should().BeNull();
+        (overlay.Left, overlay.Top, overlay.Width, overlay.Height)
+            .Should().Be((gradient.Left, gradient.Top, gradient.Width, gradient.Height));
+        instructions.IndexOf(overlay).Should().BeGreaterThan(instructions.IndexOf(gradient));
+
+        sheet.PrintBlackAndWhite = true;
+        Build(workbook, sheet).Cells.Single(c => c.Row == 1 && c.Column == 1).FillGradient.Should().BeNull();
+        sheet.PrintBlackAndWhite = false;
+        sheet.ConditionalFormats.Add(new ConditionalFormat
+        {
+            RuleType = CfRuleType.CellValue, Operator = CfOperator.GreaterThan, Value1 = "0",
+            AppliesTo = new GridRange(address, address), FormatIfTrue = new CellStyle { FillColor = new CellColor(0, 255, 0) }
+        });
+        var conditional = Build(workbook, sheet).Cells.Single(c => c.Row == 1 && c.Column == 1);
+        conditional.FillGradient.Should().BeNull();
+        conditional.FillPattern.Should().BeNull();
+    }
+
+    [Theory]
     [InlineData(CellFillPatternStyle.LightTrellis)]
     [InlineData(CellFillPatternStyle.MediumGray)]
     public void PreviewPaintsPatternsWithinTheCell(CellFillPatternStyle pattern)

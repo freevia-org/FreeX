@@ -24,7 +24,8 @@ public static class PptxPackageWriter
         string Id,
         string UserId,
         string ProviderId,
-        bool IsPreserved);
+        bool IsPreserved,
+        SlideCommentNativeAuthor? Native = null);
 
     private sealed record MediaCaptionTrackRelationship(
         string RelationshipId,
@@ -1008,14 +1009,24 @@ public static class PptxPackageWriter
             {
                 var notesPath = $"ppt/notesSlides/notesSlide{si + 1}.xml";
                 var notesRelId = $"rIdNotes{si + 1}";
+                var notesHlinkIds = new Dictionary<string, string>(StringComparer.Ordinal);
+                var notesHlinkEntries = new List<(string relId, string relType, string target, bool external)>();
+                int notesHlinkCounter = 1;
+                if (slide.Notes is not null)
+                    foreach (var run in slide.Notes.Paragraphs.SelectMany(p => p.Runs))
+                        if (run.Hyperlink is not null)
+                            EnsureHlinkRel(run.Hyperlink, presentation.Slides, si + 1,
+                                notesHlinkIds, notesHlinkEntries, ref notesHlinkCounter);
                 WriteEntry(archive, notesPath, BuildNotesSlideXml(
                     slide.Notes, slidePath, slide.NotesBodyGeometryOverride, slide.NotesSlideImageGeometryOverride,
-                    slide.NotesExtraShapesXml));
+                    slide.NotesExtraShapesXml, notesHlinkIds, presentation.Slides));
 
                 // notesSlide rels: -> slide + notesMaster
                 var notesRels = new OpcRelationshipDocument();
                 notesRels.Add("rId1", SlideRelType,       $"../slides/slide{si + 1}.xml");
                 notesRels.Add("rId2", NotesMasterRelType, "../notesMasters/notesMaster1.xml");
+                foreach (var (id, type, target, external) in notesHlinkEntries)
+                    notesRels.Add(id, type, target, external);
                 WriteRels(archive, notesPath, notesRels, packageSnapshot);
 
                 slideRels.Add(notesRelId, NotesSlideRelType, $"../notesSlides/notesSlide{si + 1}.xml");
@@ -1546,7 +1557,7 @@ public static class PptxPackageWriter
             customShowElements.Count > 0
                 ? new XElement(P + "custShowLst", customShowElements)
                 : null,
-            BuildDefaultTextStyleEl());
+            BuildDefaultTextStyleEl(p));
 
         // Emit p14:sectionLst inside p:extLst when sections are present.
         if (p.Sections.Count > 0)
@@ -1737,7 +1748,9 @@ public static class PptxPackageWriter
         string _slidePath,
         NotesPlaceholderGeometryOverride? bodyOverride = null,
         NotesPlaceholderGeometryOverride? slideImageOverride = null,
-        string? extraShapesXml = null)
+        string? extraShapesXml = null,
+        Dictionary<string, string>? hlinkRelIds = null,
+        List<Slide>? allSlides = null)
     {
         // Slide-image placeholder (required by the notes slide schema)
         var slideImgSp = new XElement(P + "sp",
@@ -1748,7 +1761,7 @@ public static class PptxPackageWriter
             BuildNotesPlaceholderSpPrEl(slideImageOverride));
 
         // Body placeholder (carries the notes text)
-        var notesTxBody = BuildNotesTxBodyEl(notes ?? new TextBody());
+        var notesTxBody = BuildNotesTxBodyEl(notes ?? new TextBody(), hlinkRelIds, allSlides);
         var notesBodySp = new XElement(P + "sp",
             new XElement(P + "nvSpPr",
                 new XElement(P + "cNvPr", new XAttribute("id", "3"), new XAttribute("name", "Content Placeholder 2")),
@@ -1819,8 +1832,11 @@ public static class PptxPackageWriter
         return new XElement(P + "spPr", xfrm);
     }
 
-    private static XElement BuildDefaultTextStyleEl()
+    private static XElement BuildDefaultTextStyleEl(Presentation presentation)
     {
+        if (presentation.DefaultTextStyleXml is { } original)
+            return UpdateDefaultTabSizes(XElement.Parse(original), presentation);
+
         var defaultTextStyle = new XElement(P + "defaultTextStyle",
             new XElement(A + "defPPr",
                 new XElement(A + "defRPr", new XAttribute("lang", "en-US"))));
@@ -1839,7 +1855,36 @@ public static class PptxPackageWriter
                     BuildDefaultTextRunPropertiesEl()));
         }
 
-        return defaultTextStyle;
+        return UpdateDefaultTabSizes(defaultTextStyle, presentation);
+    }
+
+    private static XElement UpdateDefaultTabSizes(XElement style, Presentation presentation)
+    {
+        if (style.Element(A + "defPPr") is null && presentation.DefaultTabSizeEmu.HasValue)
+            style.AddFirst(new XElement(A + "defPPr"));
+        if (style.Element(A + "defPPr") is { } defaultParagraph)
+            defaultParagraph.SetAttributeValue("defTabSz", presentation.DefaultTabSizeEmu);
+        for (int level = 0; level < 9; level++)
+        {
+            var element = style.Element(A + $"lvl{level + 1}pPr");
+            if (presentation.DefaultTabSizeByLevelEmu.TryGetValue(level, out var size))
+            {
+                if (element is null)
+                {
+                    element = new XElement(A + $"lvl{level + 1}pPr");
+                    var next = style.Elements().FirstOrDefault(e =>
+                        Enumerable.Range(level + 2, 8 - level).Any(n => e.Name == A + $"lvl{n}pPr") ||
+                        e.Name == A + "extLst");
+                    if (next is null) style.Add(element); else next.AddBeforeSelf(element);
+                }
+                element.SetAttributeValue("defTabSz", size);
+            }
+            else if (element is not null && presentation.DefaultTabSizeEmu.HasValue && presentation.DefaultTextStyleXml is null)
+                element.SetAttributeValue("defTabSz", null);
+            else if (element is not null && presentation.DefaultTextStyleXml is not null)
+                element.SetAttributeValue("defTabSz", null);
+        }
+        return style;
     }
 
     private static XElement BuildDefaultTextRunPropertiesEl() =>
@@ -1856,7 +1901,8 @@ public static class PptxPackageWriter
     /// Converts a <see cref="TextBody"/> into the p:txBody element suitable for a notes placeholder.
     /// Re-uses the existing <see cref="BuildTxBodyEl"/> but wraps it in a P: element (not A:).
     /// </summary>
-    private static XElement BuildNotesTxBodyEl(TextBody notes)
+    private static XElement BuildNotesTxBodyEl(
+        TextBody notes, Dictionary<string, string>? hlinkRelIds, List<Slide>? allSlides)
     {
         var bodyPr = new XElement(A + "bodyPr");
 
@@ -1867,7 +1913,7 @@ public static class PptxPackageWriter
         // carries no paragraph reaches it, and leaving one of three identical sites unfixed is how
         // r334 came to need r337.
         var paragraphs = notes.Paragraphs.Count > 0
-            ? notes.Paragraphs.Select(p => BuildParaEl(p))
+            ? notes.Paragraphs.Select(p => BuildParaEl(p, hlinkRelIds, allSlides))
             : [new XElement(A + "p")];
 
         return new XElement(P + "txBody",
@@ -2136,12 +2182,13 @@ public static class PptxPackageWriter
     private static bool ShouldUseModernComments(Slide slide)
         => slide.Comments.Any(comment =>
             comment.UsesModernCommentSchema ||
+            comment.Mentions.Count > 0 ||
             comment.IsResolved ||
             comment.Replies.Count > 0);
 
-    private static Dictionary<(string name, string initials), ModernCommentAuthorProfile> BuildModernAuthorMap(List<Slide> slides)
+    private static Dictionary<string, ModernCommentAuthorProfile> BuildModernAuthorMap(List<Slide> slides)
     {
-        var map = new Dictionary<(string name, string initials), ModernCommentAuthorProfile>();
+        var map = new Dictionary<string, ModernCommentAuthorProfile>(StringComparer.OrdinalIgnoreCase);
         foreach (var comment in slides.SelectMany(slide => slide.Comments))
         {
             AddModernAuthor(
@@ -2149,7 +2196,10 @@ public static class PptxPackageWriter
                 comment.Initials,
                 comment.ModernAuthorId,
                 comment.ModernAuthorUserId,
-                comment.ModernAuthorProviderId);
+                comment.ModernAuthorProviderId,
+                comment.NativeMetadata.Author);
+            foreach (var author in comment.NativeMetadata.AssignedAuthors)
+                AddModernAuthor(author.Name, author.Initials, author.Id, author.UserId, author.ProviderId, author);
             foreach (var reply in comment.Replies)
             {
                 AddModernAuthor(
@@ -2157,8 +2207,13 @@ public static class PptxPackageWriter
                     reply.Initials,
                     reply.ModernAuthorId,
                     reply.ModernAuthorUserId,
-                    reply.ModernAuthorProviderId);
+                    reply.ModernAuthorProviderId,
+                    reply.NativeMetadata.Author);
+                foreach (var mention in reply.Mentions)
+                    AddModernAuthor(mention.DisplayName, mention.Initials, mention.AuthorId, mention.UserId, mention.ProviderId);
             }
+            foreach (var mention in comment.Mentions)
+                AddModernAuthor(mention.DisplayName, mention.Initials, mention.AuthorId, mention.UserId, mention.ProviderId);
         }
 
         return map;
@@ -2168,23 +2223,26 @@ public static class PptxPackageWriter
             string initials,
             string? preservedId,
             string? preservedUserId,
-            string? preservedProviderId)
+            string? preservedProviderId,
+            SlideCommentNativeAuthor? native = null)
         {
-            var key = (name, initials);
             var hasPreservedId = !string.IsNullOrWhiteSpace(preservedId);
+            var key = hasPreservedId ? preservedId!.Trim() : SlideCommentMentionEdits.LegacyAuthorId(name, initials);
             var profile = new ModernCommentAuthorProfile(
                 name,
                 initials,
                 hasPreservedId
                     ? preservedId!.Trim()
-                    : DeterministicGuidString($"freep-modern-comment-author|{name}|{initials}"),
+                    : key,
                 string.IsNullOrWhiteSpace(preservedUserId)
                     ? $"{NormalizeModernUserId(name)}::freep"
                     : preservedUserId!.Trim(),
                 preservedProviderId ?? string.Empty,
-                hasPreservedId);
+                hasPreservedId,
+                native);
 
-            if (!map.TryGetValue(key, out var existing) || (!existing.IsPreserved && profile.IsPreserved))
+            if (!map.TryGetValue(key, out var existing) || (!existing.IsPreserved && profile.IsPreserved)
+                || (existing.Native is null && native is not null))
             {
                 map[key] = profile;
             }
@@ -2192,15 +2250,24 @@ public static class PptxPackageWriter
     }
 
     private static XDocument BuildModernAuthorsXml(
-        Dictionary<(string name, string initials), ModernCommentAuthorProfile> modernAuthorMap)
+        Dictionary<string, ModernCommentAuthorProfile> modernAuthorMap)
     {
         var authorElements = modernAuthorMap.Values.Select(profile =>
-            new XElement(P188 + "author",
+        {
+            if (profile.Native is { } native)
+            {
+                var element = new XElement(P188 + "author");
+                AddNativeAttributes(element, native.Attributes);
+                AddNativeExtension(element, native.ExtensionXml);
+                return element;
+            }
+            return new XElement(P188 + "author",
                 new XAttribute("id", profile.Id),
                 new XAttribute("name", profile.Name),
                 new XAttribute("initials", profile.Initials),
                 new XAttribute("userId", profile.UserId),
-                new XAttribute("providerId", profile.ProviderId)));
+                new XAttribute("providerId", profile.ProviderId));
+        });
 
         return new XDocument(
             new XDeclaration("1.0", "UTF-8", "yes"),
@@ -2212,11 +2279,11 @@ public static class PptxPackageWriter
     private static XDocument BuildModernCommentsXml(
         List<SlideComment> comments,
         int slideIndex,
-        Dictionary<(string name, string initials), ModernCommentAuthorProfile> modernAuthorMap)
+        Dictionary<string, ModernCommentAuthorProfile> modernAuthorMap)
     {
         var cmElements = comments.Select((comment, commentIndex) =>
         {
-            var authorId = ModernAuthorId(modernAuthorMap, comment.Author, comment.Initials);
+            var authorId = ModernAuthorId(modernAuthorMap, comment.Author, comment.Initials, comment.ModernAuthorId);
             var children = new List<object>
             {
                 BuildModernAnchorElement(comment),
@@ -2230,30 +2297,38 @@ public static class PptxPackageWriter
                 children.Add(new XElement(P188 + "replyLst",
                     comment.Replies.Select((reply, replyIndex) =>
                     {
-                        var replyAuthorId = ModernAuthorId(modernAuthorMap, reply.Author, reply.Initials);
-                        return new XElement(P188 + "reply",
+                        var replyAuthorId = ModernAuthorId(modernAuthorMap, reply.Author, reply.Initials, reply.ModernAuthorId);
+                        var element = new XElement(P188 + "reply",
                             new XAttribute("id", string.IsNullOrWhiteSpace(reply.ModernReplyId)
                                 ? DeterministicGuidString(
                                     $"freep-modern-comment-reply|{slideIndex}|{commentIndex}|{replyIndex}|{replyAuthorId}|{reply.Text}|{FormatModernDate(reply.DateTime)}")
                                 : reply.ModernReplyId.Trim()),
                             new XAttribute("authorId", replyAuthorId),
-                            new XAttribute("status", "active"),
-                            new XAttribute("created", FormatModernDate(reply.DateTime)),
-                            BuildModernTextBody(reply.Text));
+                            new XAttribute("status", reply.NativeMetadata.Status ?? "active"),
+                            new XAttribute("created", FormatModernDate(reply.DateTime)));
+                        AddNativeCommentAttributes(element, reply.NativeMetadata, includeTaskFields: false);
+                        element.Add(ModernCommentTextCodec.Build(reply.Text, reply.ModernTextBodyXml, reply.Mentions));
+                        AddNativeCommentExtension(element, reply.NativeMetadata);
+                        return element;
                     })));
             }
 
-            children.Add(BuildModernTextBody(comment.Text));
+            children.Add(ModernCommentTextCodec.Build(comment.Text, comment.ModernTextBodyXml, comment.Mentions));
 
-            return new XElement(P188 + "cm",
+            var commentElement = new XElement(P188 + "cm",
                 new XAttribute("id", string.IsNullOrWhiteSpace(comment.ModernCommentId)
                     ? DeterministicGuidString(
                         $"freep-modern-comment|{slideIndex}|{commentIndex}|{authorId}|{comment.Text}|{FormatModernDate(comment.DateTime)}")
                     : comment.ModernCommentId.Trim()),
                 new XAttribute("authorId", authorId),
-                new XAttribute("status", comment.IsResolved ? "resolved" : "active"),
-                new XAttribute("created", FormatModernDate(comment.DateTime)),
-                children);
+                new XAttribute("status", comment.IsResolved
+                    ? string.Equals(comment.NativeMetadata.Status, "closed", StringComparison.OrdinalIgnoreCase) ? "closed" : "resolved"
+                    : "active"),
+                new XAttribute("created", FormatModernDate(comment.DateTime)));
+            AddNativeCommentAttributes(commentElement, comment.NativeMetadata, includeTaskFields: true);
+            commentElement.Add(children);
+            AddNativeCommentExtension(commentElement, comment.NativeMetadata);
+            return commentElement;
         });
 
         return new XDocument(
@@ -2262,6 +2337,47 @@ public static class PptxPackageWriter
                 NsAttr("p188", P188),
                 NsAttr("a", A),
                 cmElements));
+    }
+
+    private static void AddNativeCommentAttributes(
+        XElement element, SlideCommentNativeMetadata metadata, bool includeTaskFields)
+    {
+        AddNativeAttributes(element, metadata.ExtraAttributes);
+        if (!includeTaskFields)
+            return;
+        void Add(string name, string? value)
+        {
+            if (value is not null)
+                element.Add(new XAttribute(name, value));
+        }
+        Add("startDate", metadata.StartDate);
+        Add("dueDate", metadata.DueDate);
+        Add("assignedTo", metadata.AssignedTo);
+        Add("complete", metadata.Complete);
+        Add("title", metadata.Title);
+    }
+
+    private static void AddNativeAttributes(XElement element, IReadOnlyList<SlideCommentNativeAttribute> attributes)
+    {
+        foreach (var attribute in attributes)
+        {
+            var name = XName.Get(attribute.Name);
+            if (element.Attribute(name) is null)
+                element.Add(new XAttribute(name, attribute.Value));
+        }
+    }
+
+    private static void AddNativeCommentExtension(XElement element, SlideCommentNativeMetadata metadata)
+        => AddNativeExtension(element, metadata.ExtensionXml);
+
+    private static void AddNativeExtension(XElement element, string extensionXml)
+    {
+        if (string.IsNullOrWhiteSpace(extensionXml))
+            return;
+        var extension = XElement.Parse(extensionXml, LoadOptions.PreserveWhitespace);
+        if (extension.Name != P188 + "extLst")
+            throw new InvalidDataException("Invalid modern comment extension element.");
+        element.Add(extension);
     }
 
     private static XElement BuildModernAnchorElement(SlideComment comment)
@@ -2294,21 +2410,14 @@ public static class PptxPackageWriter
             "txMkLst";
     }
 
-    private static XElement BuildModernTextBody(string text)
-        => new(P188 + "txBody",
-            new XElement(A + "bodyPr"),
-            new XElement(A + "lstStyle"),
-            new XElement(A + "p",
-                new XElement(A + "r",
-                    new XElement(A + "t", text))));
-
     private static string ModernAuthorId(
-        Dictionary<(string name, string initials), ModernCommentAuthorProfile> modernAuthorMap,
+        Dictionary<string, ModernCommentAuthorProfile> modernAuthorMap,
         string name,
-        string initials)
-        => modernAuthorMap.TryGetValue((name, initials), out var profile)
+        string initials, string? preservedId)
+        => modernAuthorMap.TryGetValue(string.IsNullOrWhiteSpace(preservedId)
+                ? SlideCommentMentionEdits.LegacyAuthorId(name, initials) : preservedId.Trim(), out var profile)
             ? profile.Id
-            : DeterministicGuidString($"freep-modern-comment-author|{name}|{initials}");
+            : SlideCommentMentionEdits.LegacyAuthorId(name, initials);
 
     private static string FormatModernDate(DateTime? value)
         => (value ?? DateTime.UtcNow).ToString("O", CultureInfo.InvariantCulture);
@@ -2458,6 +2567,8 @@ public static class PptxPackageWriter
         {
             if (effectName is null || isMorph || isP14Kind) return null;
             var attrs = new List<object?>();
+            if (transition.Kind == TransitionKind.Fade && transition.FadeThroughBlack)
+                attrs.Add(new XAttribute("thruBlk", "1"));
             if (transition.Kind == TransitionKind.Split)
             {
                 var orientation = transition.SplitOrientation
@@ -2987,12 +3098,20 @@ public static class PptxPackageWriter
                 new XAttribute("id", nodeId++),
                 new XAttribute("fill", "hold"),
                 new XElement(P + "stCondLst",
-                    new XElement(P + "cond",
+                    group[0].Trigger == AnimationTrigger.OnClick ? new XElement(P + "cond",
                         new XAttribute("evt", "onClick"),
                         new XAttribute("delay", "0"),
-                        new XElement(P + "tn", new XAttribute("val", "0")))),
+                        new XElement(P + "tn", new XAttribute("val", "0")))
+                        : new XElement(P + "cond", new XAttribute("delay", "0"))),
                 new XElement(P + "childTnLst", buildItems)));
     }
+
+    private static string EffectNodeType(AnimationTrigger trigger) => trigger switch
+    {
+        AnimationTrigger.OnClick => "clickEffect",
+        AnimationTrigger.AfterPrevious => "afterEffect",
+        _ => "withEffect"
+    };
 
     private static XElement BuildBuildItemEl(ShapeAnimation anim, AnimationTrigger triggerOverride, ref uint nodeId)
     {
@@ -3017,9 +3136,7 @@ public static class PptxPackageWriter
                         : AnimationDirectionSemantics.ResolveSplitDirection(anim))
                     : PptxAnimationMap.AnimationDirectionToSubtype(anim.Direction));
 
-        string delayStr = triggerOverride == AnimationTrigger.OnClick
-            ? "indefinite"
-            : anim.DelayMs.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        string delayStr = anim.DelayMs.ToString(System.Globalization.CultureInfo.InvariantCulture);
 
         var cTnAttrs = new List<object>
         {
@@ -3030,12 +3147,29 @@ public static class PptxPackageWriter
             new XAttribute("dur", anim.DurationMs),
             new XAttribute("fill", "hold"),
             new XAttribute("grpId", "0"),
-            new XAttribute("nodeType", "withEffect"),
+            new XAttribute("nodeType", EffectNodeType(triggerOverride)),
         };
         AddRepeatAttributes(cTnAttrs, anim);
 
-        var animEffectEl = BuildWheelSpokeAnimEffectEl(anim, ref nodeId);
+        var animEffectEl = BuildPresetAnimEffectEl(anim, ref nodeId);
         var childTimingItems = new List<object>();
+        if (anim.Kind == AnimationKind.Emphasis && anim.Preset == AnimationPreset.Spin &&
+            !string.IsNullOrWhiteSpace(anim.PreservedSpinRotationXml))
+        {
+            var rotations = XElement.Parse(anim.PreservedSpinRotationXml, LoadOptions.PreserveWhitespace);
+            foreach (var rotation in rotations.Elements(P + "animRot"))
+            {
+                var copy = new XElement(rotation);
+                foreach (var timing in copy.Descendants(P + "cTn"))
+                    timing.SetAttributeValue("id", nodeId++);
+                // A duration edit applies to the native rotation as well as its parent.
+                if (anim.PreservedSpinDurationMs is int original && original != anim.DurationMs)
+                    copy.Element(P + "cBhvr")?.Element(P + "cTn")?.SetAttributeValue("dur", anim.DurationMs);
+                foreach (var target in copy.Descendants(P + "spTgt"))
+                    target.SetAttributeValue("spid", anim.ShapeId);
+                childTimingItems.Add(copy);
+            }
+        }
         if (animEffectEl is not null)
             childTimingItems.Add(animEffectEl);
         if (AnimationAmountSemantics.IsGrowShrink(anim.Preset)
@@ -3061,6 +3195,25 @@ public static class PptxPackageWriter
             var colorBehavior = BuildPreservedColorBehaviorEl(anim, ref nodeId);
             if (colorBehavior is not null)
                 childTimingItems.Add(colorBehavior);
+        }
+
+        if (anim.BehaviorAutoReverse is { } flags && (anim.AutoReverse || flags.Any(flag => !flag.Enabled)))
+        {
+            var timings = childTimingItems.OfType<XElement>()
+                .Where(element => element.Element(P + "cBhvr")?.Element(P + "cTn") is not null)
+                .GroupBy(element => element.Name.LocalName)
+                .ToDictionary(group => group.Key, group => group
+                    .Select(element => element.Element(P + "cBhvr")!.Element(P + "cTn")!).ToArray());
+            var matches = flags.All(flag => timings.TryGetValue(flag.ElementName, out var group)
+                && flag.Occurrence < group.Length)
+                && flags.GroupBy(flag => flag.ElementName).All(group => timings[group.Key].Length == group.Count());
+            if (matches)
+            {
+                foreach (var flag in flags)
+                    timings[flag.ElementName][flag.Occurrence].SetAttributeValue("autoRev", flag.Enabled ? "1" : null);
+            }
+            else if (anim.AutoReverse && flags.All(flag => flag.Enabled))
+                cTnAttrs.Add(new XAttribute("autoRev", "1"));
         }
 
         var setEl = new XElement(P + "set",
@@ -3090,18 +3243,23 @@ public static class PptxPackageWriter
 
     /// <summary>
     /// Builds the <c>p:spTgt</c> target element for a build item, including the
-    /// <c>p:txEl/p:pRg</c> paragraph-range child when the animation targets a specific
-    /// paragraph range rather than the whole shape (see <see cref="ShapeAnimation.ParagraphRangeStart"/>).
+    /// text target when the animation addresses a paragraph or character range.
     /// </summary>
-    private static XElement BuildSpTgtEl(ShapeAnimation anim) =>
-        anim.ParagraphRangeStart.HasValue
-            ? new XElement(P + "spTgt",
-                new XAttribute("spid", anim.ShapeId),
-                new XElement(P + "txEl",
-                    new XElement(P + "pRg",
-                        new XAttribute("st", anim.ParagraphRangeStart.Value),
-                        new XAttribute("end", anim.ParagraphRangeEnd ?? anim.ParagraphRangeStart.Value))))
-            : new XElement(P + "spTgt", new XAttribute("spid", anim.ShapeId));
+    private static XElement BuildSpTgtEl(ShapeAnimation anim)
+    {
+        var target = new XElement(P + "spTgt", new XAttribute("spid", anim.ShapeId));
+        if (anim.PreservedTextTargetXml is not null)
+            target.Add(XElement.Parse(anim.PreservedTextTargetXml, LoadOptions.PreserveWhitespace));
+        else if (anim.CharacterRangeStart.HasValue || anim.CharacterRangeEnd.HasValue)
+            target.Add(new XElement(P + "txEl", new XElement(P + "charRg",
+                anim.CharacterRangeStart is { } start ? new XAttribute("st", start) : null,
+                anim.CharacterRangeEnd is { } end ? new XAttribute("end", end) : null)));
+        else if (anim.ParagraphRangeStart.HasValue)
+            target.Add(new XElement(P + "txEl", new XElement(P + "pRg",
+                new XAttribute("st", anim.ParagraphRangeStart.Value),
+                new XAttribute("end", anim.ParagraphRangeEnd ?? anim.ParagraphRangeStart.Value))));
+        return target;
+    }
 
     private static XElement? BuildPreservedColorBehaviorEl(ShapeAnimation anim, ref uint nodeId)
     {
@@ -3217,7 +3375,7 @@ public static class PptxPackageWriter
     private static XElement? BuildPreservedIterationEl(ShapeAnimation anim)
     {
         if (string.IsNullOrWhiteSpace(anim.PreservedIterationXml)
-            || anim.Preset is not (AnimationPreset.Bold or AnimationPreset.Underline))
+            || anim.Preset is not (AnimationPreset.Bold or AnimationPreset.Underline or AnimationPreset.Fade))
         {
             return null;
         }
@@ -3285,13 +3443,17 @@ public static class PptxPackageWriter
             y is not null ? new XAttribute("y", y) : null));
     }
 
-    private static XElement? BuildWheelSpokeAnimEffectEl(ShapeAnimation anim, ref uint nodeId)
+    private static XElement? BuildPresetAnimEffectEl(ShapeAnimation anim, ref uint nodeId)
     {
-        if (anim.Preset != AnimationPreset.Wheel || anim.WheelSpokeCount is not > 0)
-            return null;
+        string? filter = anim.Preset == AnimationPreset.Fade && anim.Kind is AnimationKind.Entrance or AnimationKind.Exit
+            ? "fade"
+            : anim.Preset == AnimationPreset.Wheel && anim.WheelSpokeCount is > 0
+                ? FormattableString.Invariant($"wheel(spokes={anim.WheelSpokeCount.Value})")
+                : null;
+        if (filter is null) return null;
 
         return new XElement(P + "animEffect",
-            new XAttribute("filter", FormattableString.Invariant($"wheel(spokes={anim.WheelSpokeCount.Value})")),
+            new XAttribute("filter", filter),
             new XAttribute("transition", anim.Kind == AnimationKind.Exit ? "out" : "in"),
             new XElement(P + "cBhvr",
                 new XElement(P + "cTn",
@@ -3307,9 +3469,7 @@ public static class PptxPackageWriter
     /// </summary>
     private static XElement BuildMotionBuildItemEl(ShapeAnimation anim, AnimationTrigger triggerOverride, ref uint nodeId)
     {
-        string delayStr = triggerOverride == AnimationTrigger.OnClick
-            ? "indefinite"
-            : anim.DelayMs.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        string delayStr = anim.DelayMs.ToString(System.Globalization.CultureInfo.InvariantCulture);
 
         var pathStr = BuildMotionPathString(anim.Motion!);
 
@@ -3323,10 +3483,11 @@ public static class PptxPackageWriter
                 new XElement(P + "cTn",
                     new XAttribute("id", nodeId++),
                     new XAttribute("dur", anim.DurationMs),
+                    anim.AutoReverse && anim.BehaviorAutoReverse is [{ ElementName: "animMotion", Enabled: true }]
+                        ? new XAttribute("autoRev", "1") : null,
                     new XElement(P + "stCondLst",
                         new XElement(P + "cond", new XAttribute("delay", "0")))),
-                new XElement(P + "tgtEl",
-                    new XElement(P + "spTgt", new XAttribute("spid", anim.ShapeId)))));
+                new XElement(P + "tgtEl", BuildSpTgtEl(anim))));
 
         return new XElement(P + "par",
             new XElement(P + "cTn",
@@ -3336,7 +3497,7 @@ public static class PptxPackageWriter
                 new XAttribute("presetSubtype", "0"),
                 new XAttribute("fill", "hold"),
                 new XAttribute("grpId", "0"),
-                new XAttribute("nodeType", "withEffect"),
+                new XAttribute("nodeType", EffectNodeType(triggerOverride)),
                 RepeatAttributes(anim),
                 AutoReverseAttribute(anim),
                 AccelerationAttribute(anim),
@@ -3364,31 +3525,57 @@ public static class PptxPackageWriter
             switch (seg.Kind)
             {
                 case MotionPathSegmentKind.Move:
-                    sb.Append(System.FormattableString.Invariant($"M {seg.X:F6} {seg.Y:F6} "));
+                    sb.Append($"M {FormatMotionCoordinate(seg.X)} {FormatMotionCoordinate(seg.Y)} ");
                     break;
                 case MotionPathSegmentKind.Line:
-                    sb.Append(System.FormattableString.Invariant($"L {seg.X:F6} {seg.Y:F6} "));
+                    sb.Append($"L {FormatMotionCoordinate(seg.X)} {FormatMotionCoordinate(seg.Y)} ");
                     break;
                 case MotionPathSegmentKind.Cubic:
-                    sb.Append(System.FormattableString.Invariant(
-                        $"C {seg.X1:F6} {seg.Y1:F6} {seg.X2:F6} {seg.Y2:F6} {seg.X:F6} {seg.Y:F6} "));
+                    sb.Append($"C {FormatMotionCoordinate(seg.X1)} {FormatMotionCoordinate(seg.Y1)} " +
+                        $"{FormatMotionCoordinate(seg.X2)} {FormatMotionCoordinate(seg.Y2)} " +
+                        $"{FormatMotionCoordinate(seg.X)} {FormatMotionCoordinate(seg.Y)} ");
                     break;
                 case MotionPathSegmentKind.Close:
-                    sb.Append("E ");
+                    sb.Append("Z ");
                     break;
             }
         }
-        return sb.ToString().TrimEnd();
+        return sb.Append('E').ToString();
+    }
+
+    private static string FormatMotionCoordinate(double value)
+    {
+        if (!double.IsFinite(value))
+            return "0";
+
+        var text = value.ToString("R", System.Globalization.CultureInfo.InvariantCulture);
+        var exponentIndex = text.IndexOf('E');
+        if (exponentIndex < 0)
+            return text;
+
+        // Expand round-trip scientific notation to decimal path coordinates.
+        var mantissa = text[..exponentIndex];
+        var exponent = int.Parse(text[(exponentIndex + 1)..], System.Globalization.CultureInfo.InvariantCulture);
+        var sign = mantissa.StartsWith('-') ? "-" : "";
+        mantissa = mantissa.TrimStart('-');
+        var point = mantissa.IndexOf('.');
+        var decimalPosition = (point < 0 ? mantissa.Length : point) + exponent;
+        var digits = mantissa.Replace(".", "");
+        if (decimalPosition <= 0)
+            return sign + "0." + new string('0', -decimalPosition) + digits;
+        if (decimalPosition >= digits.Length)
+            return sign + digits + new string('0', decimalPosition - digits.Length);
+        return sign + digits.Insert(decimalPosition, ".");
     }
 
     private static void AddRepeatAttributes(List<object> attributes, ShapeAnimation animation)
     {
         if (animation.RepeatIndefinitely)
             attributes.Add(new XAttribute("repeatCount", "indefinite"));
-        else if (animation.RepeatCount is > 1)
-            attributes.Add(new XAttribute("repeatCount", animation.RepeatCount.Value * 100000));
+        else if (animation.RepeatCount is > 0)
+            attributes.Add(new XAttribute("repeatCount", checked((uint)Math.Round(animation.RepeatCount.Value * 1000))));
 
-        if (animation.AutoReverse)
+        if (animation.AutoReverse && animation.BehaviorAutoReverse is null)
             attributes.Add(new XAttribute("autoRev", "1"));
 
         AddAccelerationAttributes(attributes, animation);
@@ -3397,14 +3584,13 @@ public static class PptxPackageWriter
     private static XAttribute? RepeatAttributes(ShapeAnimation animation)
         => animation.RepeatIndefinitely
             ? new XAttribute("repeatCount", "indefinite")
-            : animation.RepeatCount is > 1
-                // ST_TLTimeNodeRepeatCount is a percentage scaled by 1000 (100000 == one
-                // pass), matching the accel/decel scaling on the same p:cTn element.
-                ? new XAttribute("repeatCount", animation.RepeatCount.Value * 100000)
+            : animation.RepeatCount is > 0
+                // Repeat counts use thousandths of a pass.
+                ? new XAttribute("repeatCount", checked((uint)Math.Round(animation.RepeatCount.Value * 1000)))
                 : null;
 
     private static XAttribute? AutoReverseAttribute(ShapeAnimation animation)
-        => animation.AutoReverse ? new XAttribute("autoRev", "1") : null;
+        => animation.AutoReverse && animation.BehaviorAutoReverse is null ? new XAttribute("autoRev", "1") : null;
 
     private static void AddAccelerationAttributes(List<object> attributes, ShapeAnimation animation)
     {
@@ -3519,6 +3705,8 @@ public static class PptxPackageWriter
     {
         if (!levels.HasAny) return null;
         var el = new XElement(elementName);
+        if (levels.DefaultTabSizeEmu is > 0)
+            el.Add(new XElement(A + "defPPr", new XAttribute("defTabSz", levels.DefaultTabSizeEmu.Value)));
         for (int i = 0; i < 9; i++)
         {
             var level = levels[i];
@@ -3580,6 +3768,7 @@ public static class PptxPackageWriter
             el.Add(new XAttribute("rtl", rightToLeft.Value ? "1" : "0"));
         if (level.MarginLeftEmu.HasValue) el.Add(new XAttribute("marL", level.MarginLeftEmu.Value));
         if (level.IndentEmu.HasValue)     el.Add(new XAttribute("indent", level.IndentEmu.Value));
+        if (level.DefaultTabSizeEmu is > 0) el.Add(new XAttribute("defTabSz", level.DefaultTabSizeEmu.Value));
 
         // CT_TextParagraphProperties child order: lnSpc -> spcBef -> spcAft -> bullet group
         // -> tabLst -> defRPr. These must be added before the bullet elements below or
@@ -5180,14 +5369,17 @@ public static class PptxPackageWriter
         if (!includeLineEnds)
             return;
 
-        if (endLineEnd is not null)
-            children.Add(BuildLineEndEl("headEnd", endLineEnd));
         if (beginLineEnd is not null)
-            children.Add(BuildLineEndEl("tailEnd", beginLineEnd));
+            children.Add(BuildLineEndEl("headEnd", beginLineEnd));
+        if (endLineEnd is not null)
+            children.Add(BuildLineEndEl("tailEnd", endLineEnd));
     }
 
     private static XElement BuildLineEndEl(string localName, ShapeLineEnd lineEnd) =>
-        new(A + localName, new XAttribute("type", ToLineEndType(lineEnd.Kind)));
+        new(A + localName,
+            new XAttribute("type", ShapeLineEndTokens.WriteKind(lineEnd.Kind)),
+            ShapeLineEndTokens.WriteSize(lineEnd.Width) is { } width ? new XAttribute("w", width) : null,
+            ShapeLineEndTokens.WriteSize(lineEnd.Length) is { } length ? new XAttribute("len", length) : null);
 
     /// <summary>
     /// r192: DrawingML a:rPr/@sz is ST_TextFontSize -- an int in hundredths of a point bounded to
@@ -5206,13 +5398,6 @@ public static class PptxPackageWriter
         var hundredths = Math.Round(Math.Clamp(fontSizePt, 1, 4000) * 100);
         return (int)hundredths;
     }
-
-    private static string ToLineEndType(ShapeLineEndKind kind) =>
-        kind switch
-        {
-            ShapeLineEndKind.Triangle => "triangle",
-            _ => "none"
-        };
 
     private static bool ShouldWriteLineEnds(SlideShape shape) =>
         shape.Kind == SlideShapeKind.Connector
@@ -5235,6 +5420,8 @@ public static class PptxPackageWriter
             return new XElement(A + "lstStyle");
 
         var el = new XElement(A + "lstStyle");
+        if (levels?.DefaultTabSizeEmu is > 0)
+            el.Add(new XElement(A + "defPPr", new XAttribute("defTabSz", levels.DefaultTabSizeEmu.Value)));
         for (int i = 0; i < 9; i++)
         {
             var level = levels?[i];
@@ -5537,6 +5724,7 @@ public static class PptxPackageWriter
         // Wave 19A: write marL/indent when set
         if (para.MarginLeftEmu.HasValue) { pPr.Add(new XAttribute("marL", para.MarginLeftEmu.Value)); hasPPr = true; }
         if (para.IndentEmu.HasValue)     { pPr.Add(new XAttribute("indent", para.IndentEmu.Value)); hasPPr = true; }
+        if (para.DefaultTabSizeEmu is > 0) { pPr.Add(new XAttribute("defTabSz", para.DefaultTabSizeEmu.Value)); hasPPr = true; }
 
         // BU2: CT_TextParagraphProperties child ORDER per ECMA-376:
         //   lnSpc → spcBef → spcAft → bullet group (buClr/buSz/buFont/buNone/buAutoNum/buChar)
@@ -5630,8 +5818,6 @@ public static class PptxPackageWriter
         Dictionary<string, string>? hlinkRelIds = null,
         List<Slide>? allSlides = null)
     {
-        if (run.Text == "\n") return new XElement(A + "br");
-
         // Theme 21: math run — re-emit the preserved OMML XML verbatim.
         // The raw XML is the entire element (a14:m or mc:AlternateContent); parse it back
         // to an XElement so it slots cleanly into the parent a:p's element list.
@@ -5797,6 +5983,9 @@ public static class PptxPackageWriter
             if (hlinkEl is not null) rPr.Add(hlinkEl);
         }
 
+        if (run.Text == "\n")
+            return new XElement(A + "br", rPr.HasAttributes || rPr.HasElements ? rPr : null);
+
         return new XElement(A + "r", rPr, new XElement(A + "t", run.Text));
     }
 
@@ -5849,8 +6038,8 @@ public static class PptxPackageWriter
     private static XElement? BuildFieldRPr(FieldRun fld)
     {
         var rPr = new XElement(A + "rPr", BuildFieldRPrAttrs(fld));
-        if (fld.Color is { } color)
-            rPr.Add(new XElement(A + "solidFill", BuildColorEl(new ThemeAwareColor(color))));
+        if (fld.ThemeColor is { } color)
+            rPr.Add(new XElement(A + "solidFill", BuildColorEl(color)));
         if (!string.IsNullOrWhiteSpace(fld.FontFamily))
             rPr.Add(new XElement(A + "latin", new XAttribute("typeface", fld.FontFamily)));
         if (!string.IsNullOrWhiteSpace(fld.EastAsiaFontFamily))
@@ -6750,8 +6939,16 @@ public static class PptxPackageWriter
                 if (!writtenPaths.Contains(freshPath))
                 {
                     var entry = archive.CreateEntry(freshPath, CompressionLevel.Optimal);
+                    var bytes = shape.Kind == SlideShapeKind.Ink
+                        && (info.PartContentTypes.TryGetValue(origPath, out var type)
+                            && type.Contains("inkml", StringComparison.OrdinalIgnoreCase)
+                            || info.SlideRels.Values.Any(rel =>
+                                string.Equals(rel.TargetPath, origPath, StringComparison.OrdinalIgnoreCase)
+                                && rel.RelType.Contains("ink", StringComparison.OrdinalIgnoreCase)))
+                        ? InkShapeCoordinates.PreparePartForWrite(shape, kv.Value)
+                        : kv.Value;
                     using (var s = entry.Open())
-                        s.Write(kv.Value, 0, kv.Value.Length);
+                        s.Write(bytes, 0, bytes.Length);
                     writtenPaths.Add(freshPath);
                 }
                 pathRemap[origPath] = freshPath;
@@ -6924,6 +7121,12 @@ public static class PptxPackageWriter
             {
                 clone = new XElement(el);
             }
+            if (shape.Kind == SlideShapeKind.Ink && prvRelIdByShapeAndOldId is not null
+                && prvRelIdByShapeAndOldId.TryGetValue((shape.Id, $"__img__{shape.Id}"), out var previewId))
+            {
+                foreach (var embed in clone.DescendantsAndSelf().Attributes(R + "embed"))
+                    embed.SetValue(previewId);
+            }
             SynchronizePreservedTransform(clone, shape);
             SynchronizePreservedNonVisualProperties(clone, shape);
             return new XElement(MC + "AlternateContent",
@@ -7001,9 +7204,11 @@ public static class PptxPackageWriter
 
     private static void SynchronizePreservedTransform(XElement root, SlideShape shape)
     {
-        XElement? xfrm = root.Name == P + "graphicFrame"
+        XElement? xfrm = shape.Kind == SlideShapeKind.Ink && root.Name == P + "contentPart"
+            ? root.Elements().FirstOrDefault(e => e.Name.LocalName == "xfrm")
+            : root.Name == P + "graphicFrame"
             ? root.Element(P + "xfrm")
-            : root.Name == P + "sp"
+            : root.Name == P + "sp" || (shape.Kind == SlideShapeKind.Ink && root.Name == P + "pic")
                 ? root.Element(P + "spPr")?.Element(A + "xfrm")
                 : null;
         if (xfrm is null)
@@ -7771,12 +7976,12 @@ public static class PptxPackageWriter
     /// <summary>Maps a <see cref="HyperlinkActionKind"/> back to its <c>ppaction://</c> URI (inverse of the reader's ParseActionOnlyKind).</summary>
     private static string ActionUri(HyperlinkActionKind kind) => kind switch
     {
-        HyperlinkActionKind.NextSlide => "ppaction://hlinknextslide",
-        HyperlinkActionKind.PreviousSlide => "ppaction://hlinkprevslide",
-        HyperlinkActionKind.FirstSlide => "ppaction://hlinkfirstslide",
-        HyperlinkActionKind.LastSlide => "ppaction://hlinklastslide",
-        HyperlinkActionKind.LastSlideViewed => "ppaction://hlinklastslideviewed",
-        HyperlinkActionKind.EndShow => "ppaction://hlinkendshow",
+        HyperlinkActionKind.NextSlide => "ppaction://hlinkshowjump?jump=nextslide",
+        HyperlinkActionKind.PreviousSlide => "ppaction://hlinkshowjump?jump=previousslide",
+        HyperlinkActionKind.FirstSlide => "ppaction://hlinkshowjump?jump=firstslide",
+        HyperlinkActionKind.LastSlide => "ppaction://hlinkshowjump?jump=lastslide",
+        HyperlinkActionKind.LastSlideViewed => "ppaction://hlinkshowjump?jump=lastslideviewed",
+        HyperlinkActionKind.EndShow => "ppaction://hlinkshowjump?jump=endshow",
         _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Not an action-only hyperlink kind."),
     };
 

@@ -46,7 +46,8 @@ public enum SlideShowTransitionPlaybackKind
     Vortex,
     PageCurl,
     PushLike,
-    FadeFallback
+    FadeFallback,
+    Comb
 }
 
 public sealed record SlideShowTransitionPlan(
@@ -231,9 +232,7 @@ public static class SlideShowTransitionPlanner
 
             TransitionKind.Blinds => SlideShowTransitionPlaybackKind.Blinds,
 
-            // OOXML comb is a directional bar wipe; reuse the renderer-neutral
-            // blinds geometry so both slideshow hosts preserve horz/vert axes.
-            TransitionKind.Comb => SlideShowTransitionPlaybackKind.Blinds,
+            TransitionKind.Comb => SlideShowTransitionPlaybackKind.Comb,
 
             TransitionKind.RandomBar => SlideShowTransitionPlaybackKind.RandomBars,
 

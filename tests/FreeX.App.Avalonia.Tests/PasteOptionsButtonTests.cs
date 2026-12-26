@@ -269,6 +269,7 @@ public sealed class PasteOptionsButtonTests
     [InlineData("PasteColumnWidthsFromClipboardAsync", false)]
     [InlineData("PasteCommentsFromClipboardAsync", false)]
     [InlineData("PasteDataValidationFromClipboardAsync", false)]
+    [InlineData("PasteLinkFromClipboardAsync", false)]
     public async Task Paste_WhenWorkbookChangesDuringClipboardRead_DoesNotEditReplacement(
         string methodName, bool delayHtml)
     {
@@ -289,7 +290,9 @@ public sealed class PasteOptionsButtonTests
             {
                 var oldSheet = window.Session.ActiveSheet;
                 var method = typeof(MainWindow).GetMethod(methodName, BindingFlags.NonPublic | BindingFlags.Instance)!;
-                paste = (Task)method.Invoke(window, methodName == "PasteClipboardTextAsync" ? null : ["Test"])!;
+                var arguments = method.GetParameters()
+                    .Select(parameter => parameter.HasDefaultValue ? parameter.DefaultValue : "Test").ToArray();
+                paste = (Task)method.Invoke(window, arguments)!;
                 clipboard.Started.Task.IsCompleted.Should().BeTrue();
                 paste.IsCompleted.Should().BeFalse();
 

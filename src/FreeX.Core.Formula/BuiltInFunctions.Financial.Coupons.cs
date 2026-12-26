@@ -10,18 +10,18 @@ public static partial class BuiltInFunctions
     {
         if (FirstError(args) is { } e) return e;
         var basisArg = args.Count > 3 ? args[3] : BlankValue.Instance;
-        return MapScalarArgs([args[0], args[1], args[2], basisArg], values => CoupdaybsScalar(values[0], values[1], values[2], values[3]));
+        return MapScalarArgs([args[0], args[1], args[2], basisArg], values => CoupdaybsScalar(values[0], values[1], values[2], values[3], ctx.Uses1904DateSystem));
     }
 
-    private static ScalarValue CoupdaybsScalar(ScalarValue settlementValue, ScalarValue maturityValue, ScalarValue frequencyValue, ScalarValue basisValue)
+    private static ScalarValue CoupdaybsScalar(ScalarValue settlementValue, ScalarValue maturityValue, ScalarValue frequencyValue, ScalarValue basisValue, bool uses1904DateSystem)
     {
         double maturity = ToNumber(maturityValue);
         int frequency = (int)Math.Truncate(ToNumber(frequencyValue));
         if (frequency != 1 && frequency != 2 && frequency != 4) return ErrorValue.Num;
         if (!TryGetFinancialBasis(basisValue, out int basis)) return ErrorValue.Num;
         double settlement = ToNumber(settlementValue);
-        if (!TryGetFinancialDate(settlement, out DateTime sd) ||
-            !TryGetFinancialDate(maturity, out DateTime md)) return ErrorValue.Num;
+        if (!TryGetFinancialDate(settlement, out DateTime sd, uses1904DateSystem) ||
+            !TryGetFinancialDate(maturity, out DateTime md, uses1904DateSystem)) return ErrorValue.Num;
         if (sd >= md) return ErrorValue.Num;
         DateTime pcd = CouponDateBefore(sd, md, frequency);
         return NumberResult(ExcelCouponDaysSincePrevious(pcd, sd, basis));
@@ -31,18 +31,18 @@ public static partial class BuiltInFunctions
     {
         if (FirstError(args) is { } e) return e;
         var basisArg = args.Count > 3 ? args[3] : BlankValue.Instance;
-        return MapScalarArgs([args[0], args[1], args[2], basisArg], values => CoupdaysScalar(values[0], values[1], values[2], values[3]));
+        return MapScalarArgs([args[0], args[1], args[2], basisArg], values => CoupdaysScalar(values[0], values[1], values[2], values[3], ctx.Uses1904DateSystem));
     }
 
-    private static ScalarValue CoupdaysScalar(ScalarValue settlementValue, ScalarValue maturityValue, ScalarValue frequencyValue, ScalarValue basisValue)
+    private static ScalarValue CoupdaysScalar(ScalarValue settlementValue, ScalarValue maturityValue, ScalarValue frequencyValue, ScalarValue basisValue, bool uses1904DateSystem)
     {
         double maturity = ToNumber(maturityValue);
         int frequency = (int)Math.Truncate(ToNumber(frequencyValue));
         if (frequency != 1 && frequency != 2 && frequency != 4) return ErrorValue.Num;
         if (!TryGetFinancialBasis(basisValue, out int basis)) return ErrorValue.Num;
         double settlement = ToNumber(settlementValue);
-        if (!TryGetFinancialDate(settlement, out DateTime sd) ||
-            !TryGetFinancialDate(maturity, out DateTime md)) return ErrorValue.Num;
+        if (!TryGetFinancialDate(settlement, out DateTime sd, uses1904DateSystem) ||
+            !TryGetFinancialDate(maturity, out DateTime md, uses1904DateSystem)) return ErrorValue.Num;
         if (sd >= md) return ErrorValue.Num;
         DateTime pcd = CouponDateBefore(sd, md, frequency);
         return NumberResult(ExcelCoupdaysPeriodDays(pcd, frequency, basis));
@@ -52,18 +52,18 @@ public static partial class BuiltInFunctions
     {
         if (FirstError(args) is { } e) return e;
         var basisArg = args.Count > 3 ? args[3] : BlankValue.Instance;
-        return MapScalarArgs([args[0], args[1], args[2], basisArg], values => CoupdaysncScalar(values[0], values[1], values[2], values[3]));
+        return MapScalarArgs([args[0], args[1], args[2], basisArg], values => CoupdaysncScalar(values[0], values[1], values[2], values[3], ctx.Uses1904DateSystem));
     }
 
-    private static ScalarValue CoupdaysncScalar(ScalarValue settlementValue, ScalarValue maturityValue, ScalarValue frequencyValue, ScalarValue basisValue)
+    private static ScalarValue CoupdaysncScalar(ScalarValue settlementValue, ScalarValue maturityValue, ScalarValue frequencyValue, ScalarValue basisValue, bool uses1904DateSystem)
     {
         double maturity = ToNumber(maturityValue);
         int frequency = (int)Math.Truncate(ToNumber(frequencyValue));
         if (frequency != 1 && frequency != 2 && frequency != 4) return ErrorValue.Num;
         if (!TryGetFinancialBasis(basisValue, out int basis)) return ErrorValue.Num;
         double settlement = ToNumber(settlementValue);
-        if (!TryGetFinancialDate(settlement, out DateTime sd) ||
-            !TryGetFinancialDate(maturity, out DateTime md)) return ErrorValue.Num;
+        if (!TryGetFinancialDate(settlement, out DateTime sd, uses1904DateSystem) ||
+            !TryGetFinancialDate(maturity, out DateTime md, uses1904DateSystem)) return ErrorValue.Num;
         if (sd >= md) return ErrorValue.Num;
         DateTime ncd = CouponDateAfter(sd, md, frequency);
         if (basis == 0)
@@ -80,39 +80,39 @@ public static partial class BuiltInFunctions
     {
         if (FirstError(args) is { } e) return e;
         var basisArg = args.Count > 3 ? args[3] : BlankValue.Instance;
-        return MapScalarArgs([args[0], args[1], args[2], basisArg], values => CoupncdScalar(values[0], values[1], values[2], values[3]));
+        return MapScalarArgs([args[0], args[1], args[2], basisArg], values => CoupncdScalar(values[0], values[1], values[2], values[3], ctx.Uses1904DateSystem));
     }
 
-    private static ScalarValue CoupncdScalar(ScalarValue settlementValue, ScalarValue maturityValue, ScalarValue frequencyValue, ScalarValue basisValue)
+    private static ScalarValue CoupncdScalar(ScalarValue settlementValue, ScalarValue maturityValue, ScalarValue frequencyValue, ScalarValue basisValue, bool uses1904DateSystem)
     {
         double maturity = ToNumber(maturityValue);
         int frequency = (int)Math.Truncate(ToNumber(frequencyValue));
         if (frequency != 1 && frequency != 2 && frequency != 4) return ErrorValue.Num;
         if (!TryGetFinancialBasis(basisValue, out _)) return ErrorValue.Num;
         double settlement = ToNumber(settlementValue);
-        if (!TryGetFinancialDate(settlement, out DateTime sd) ||
-            !TryGetFinancialDate(maturity, out DateTime md)) return ErrorValue.Num;
+        if (!TryGetFinancialDate(settlement, out DateTime sd, uses1904DateSystem) ||
+            !TryGetFinancialDate(maturity, out DateTime md, uses1904DateSystem)) return ErrorValue.Num;
         if (sd >= md) return ErrorValue.Num;
         DateTime ncd = CouponDateAfter(sd, md, frequency);
-        return NumberResult(DateToSerial(ncd));
+        return NumberResult(DateToSerial(ncd, uses1904DateSystem));
     }
 
     private static ScalarValue Coupnum(IReadOnlyList<ScalarValue> args, IEvalContext ctx)
     {
         if (FirstError(args) is { } e) return e;
         var basisArg = args.Count > 3 ? args[3] : BlankValue.Instance;
-        return MapScalarArgs([args[0], args[1], args[2], basisArg], values => CoupnumScalar(values[0], values[1], values[2], values[3]));
+        return MapScalarArgs([args[0], args[1], args[2], basisArg], values => CoupnumScalar(values[0], values[1], values[2], values[3], ctx.Uses1904DateSystem));
     }
 
-    private static ScalarValue CoupnumScalar(ScalarValue settlementValue, ScalarValue maturityValue, ScalarValue frequencyValue, ScalarValue basisValue)
+    private static ScalarValue CoupnumScalar(ScalarValue settlementValue, ScalarValue maturityValue, ScalarValue frequencyValue, ScalarValue basisValue, bool uses1904DateSystem)
     {
         double maturity = ToNumber(maturityValue);
         int frequency = (int)Math.Truncate(ToNumber(frequencyValue));
         if (frequency != 1 && frequency != 2 && frequency != 4) return ErrorValue.Num;
         if (!TryGetFinancialBasis(basisValue, out _)) return ErrorValue.Num;
         double settlement = ToNumber(settlementValue);
-        if (!TryGetFinancialDate(settlement, out DateTime sd) ||
-            !TryGetFinancialDate(maturity, out DateTime md)) return ErrorValue.Num;
+        if (!TryGetFinancialDate(settlement, out DateTime sd, uses1904DateSystem) ||
+            !TryGetFinancialDate(maturity, out DateTime md, uses1904DateSystem)) return ErrorValue.Num;
         if (sd >= md) return ErrorValue.Num;
         int months = 12 / frequency;
         // Offset each schedule candidate from the ORIGINAL maturity (md.AddMonths(-count*months)),
@@ -128,20 +128,20 @@ public static partial class BuiltInFunctions
     {
         if (FirstError(args) is { } e) return e;
         var basisArg = args.Count > 3 ? args[3] : BlankValue.Instance;
-        return MapScalarArgs([args[0], args[1], args[2], basisArg], values => CouppcdScalar(values[0], values[1], values[2], values[3]));
+        return MapScalarArgs([args[0], args[1], args[2], basisArg], values => CouppcdScalar(values[0], values[1], values[2], values[3], ctx.Uses1904DateSystem));
     }
 
-    private static ScalarValue CouppcdScalar(ScalarValue settlementValue, ScalarValue maturityValue, ScalarValue frequencyValue, ScalarValue basisValue)
+    private static ScalarValue CouppcdScalar(ScalarValue settlementValue, ScalarValue maturityValue, ScalarValue frequencyValue, ScalarValue basisValue, bool uses1904DateSystem)
     {
         double maturity = ToNumber(maturityValue);
         int frequency = (int)Math.Truncate(ToNumber(frequencyValue));
         if (frequency != 1 && frequency != 2 && frequency != 4) return ErrorValue.Num;
         if (!TryGetFinancialBasis(basisValue, out _)) return ErrorValue.Num;
         double settlement = ToNumber(settlementValue);
-        if (!TryGetFinancialDate(settlement, out DateTime sd) ||
-            !TryGetFinancialDate(maturity, out DateTime md)) return ErrorValue.Num;
+        if (!TryGetFinancialDate(settlement, out DateTime sd, uses1904DateSystem) ||
+            !TryGetFinancialDate(maturity, out DateTime md, uses1904DateSystem)) return ErrorValue.Num;
         if (sd >= md) return ErrorValue.Num;
         DateTime pcd = CouponDateBefore(sd, md, frequency);
-        return NumberResult(DateToSerial(pcd));
+        return NumberResult(DateToSerial(pcd, uses1904DateSystem));
     }
 }

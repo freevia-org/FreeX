@@ -6,6 +6,17 @@ namespace FreeX.Core.Formula.Tests;
 
 public partial class FunctionLibraryTests
 {
+    [Theory]
+    [InlineData("=WRAPROWS({1,2,3},2,D1)", 1, 1)]
+    [InlineData("=WRAPROWS({1,2,3},2,D1:D1)", 1, 1)]
+    [InlineData("=WRAPCOLS({1,2,3},2,D1)", 1, 1)]
+    [InlineData("=WRAPCOLS({1,2,3},2,D1:D1)", 1, 1)]
+    public void Wrap_ExplicitBlankFillIsZero(string formula, int row, int col)
+    {
+        var result = _eval.Evaluate(formula, MakeSheet()).Should().BeOfType<RangeValue>().Subject;
+        result.Cells[row, col].Should().Be(new NumberValue(0));
+    }
+
     [Fact]
     public void Wraprows_WrapsRowVectorAndPadsWithNA()
     {

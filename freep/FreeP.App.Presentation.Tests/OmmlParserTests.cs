@@ -198,6 +198,15 @@ public sealed class OmmlParserTests
         Assert.Equal("∫", nary.OperatorChar); // ∫
     }
 
+    [Theory]
+    [InlineData("<m:chr/>")]
+    [InlineData("<m:chr m:val=\"\"/>")]
+    public void Nary_WithEmptyChr_HasNoOperator(string chr)
+    {
+        var node = Parse("<m:nary><m:naryPr>" + chr + "</m:naryPr><m:e><m:r><m:t>x</m:t></m:r></m:e></m:nary>");
+        Assert.Equal(string.Empty, Assert.IsType<MathNode.Nary>(node).OperatorChar);
+    }
+
     [Fact]
     public void Nary_WithExplicitChr_UsesThatChar()
     {
@@ -414,13 +423,13 @@ public sealed class OmmlParserTests
     }
 
     [Fact]
-    public void GroupChr_WithNoChrAndNoPos_DefaultsToTopCurlyBrace()
+    public void GroupChr_WithNoChrAndNoPos_DefaultsToBottomCurlyBrace()
     {
         var node = Parse("<m:groupChr><m:e><m:r><m:t>x</m:t></m:r></m:e></m:groupChr>");
 
         var groupChr = Assert.IsType<MathNode.GroupChr>(node);
-        Assert.True(groupChr.IsAbove);
-        Assert.Equal("\u23DE", groupChr.GrpChar);
+        Assert.False(groupChr.IsAbove);
+        Assert.Equal("\u23DF", groupChr.GrpChar);
         Assert.Equal(MathNode.GroupChr.GroupChrVerticalJustification.Top, groupChr.VerticalJustification);
         Assert.Equal("x", Assert.IsType<MathNode.Run>(groupChr.Base).Text);
     }
@@ -437,13 +446,13 @@ public sealed class OmmlParserTests
     }
 
     [Fact]
-    public void GroupChr_WithTopPosAndNoChr_DefaultsToTopCurlyBrace()
+    public void GroupChr_WithTopPosAndNoChr_UsesDefaultCharacter()
     {
         var node = Parse("<m:groupChr><m:groupChrPr><m:pos m:val=\"top\"/></m:groupChrPr><m:e><m:r><m:t>x</m:t></m:r></m:e></m:groupChr>");
 
         var groupChr = Assert.IsType<MathNode.GroupChr>(node);
         Assert.True(groupChr.IsAbove);
-        Assert.Equal("\u23DE", groupChr.GrpChar);
+        Assert.Equal("\u23DF", groupChr.GrpChar);
         Assert.Equal(MathNode.GroupChr.GroupChrVerticalJustification.Top, groupChr.VerticalJustification);
     }
 
@@ -698,12 +707,12 @@ public sealed class OmmlParserTests
     // ── HA4: m:d sepChr (separator between multiple m:e children) ─────────
 
     [Fact]
-    public void Delim_WithTwoElements_NoSepChr_DefaultsToComma()
+    public void Delim_WithTwoElements_NoSepChr_DefaultsToVerticalLine()
     {
         var node = Parse("<m:d><m:e><m:r><m:t>x</m:t></m:r></m:e><m:e><m:r><m:t>y</m:t></m:r></m:e></m:d>");
 
         var delim = Assert.IsType<MathNode.Delim>(node);
-        Assert.Equal(",", delim.SepChar);
+        Assert.Equal("\u2502", delim.SepChar);
         Assert.Equal(2, delim.Elements.Count);
     }
 
@@ -736,14 +745,14 @@ public sealed class OmmlParserTests
     }
 
     [Fact]
-    public void Delim_WithAbsentOrMatchShape_UsesExistingMatchedDelimiterShape()
+    public void Delim_WithAbsentShape_DefaultsToCenteredAndPreservesMatch()
     {
         var absent = Assert.IsType<MathNode.Delim>(
             Parse("<m:d><m:e><m:r><m:t>x</m:t></m:r></m:e></m:d>"));
         var match = Assert.IsType<MathNode.Delim>(
             Parse("<m:d><m:dPr><m:shp m:val=\"match\"/></m:dPr><m:e><m:r><m:t>x</m:t></m:r></m:e></m:d>"));
 
-        Assert.Equal(MathNode.Delim.DelimiterShape.Match, absent.Shape);
+        Assert.Equal(MathNode.Delim.DelimiterShape.Centered, absent.Shape);
         Assert.Equal(MathNode.Delim.DelimiterShape.Match, match.Shape);
     }
 
@@ -757,7 +766,7 @@ public sealed class OmmlParserTests
 
         var delim = Assert.IsType<MathNode.Delim>(node);
         Assert.Single(delim.Elements);
-        Assert.Equal(",", delim.SepChar); // parsed default, but layout must not draw it
+        Assert.Equal("\u2502", delim.SepChar); // parsed default, but layout must not draw it
     }
 
     // ── HA6: m:f fPr/type (fraction bar style) ─────────────────────────────
@@ -1135,7 +1144,7 @@ public sealed class OmmlParserTests
         Assert.Equal(2, eqArray.Rows.Count);
         Assert.Equal("x", Assert.IsType<MathNode.Run>(eqArray.Rows[0]).Text);
         Assert.Equal("y", Assert.IsType<MathNode.Run>(eqArray.Rows[1]).Text);
-        Assert.Equal(new int?[] { null, null }, eqArray.AlignmentPointIndices);
+        Assert.Equal(new int?[] { null, null }, eqArray.ManualBreakOperatorIndices);
     }
 
     [Fact]
@@ -1151,7 +1160,8 @@ public sealed class OmmlParserTests
 
         var box = Assert.IsType<MathNode.Box>(eqArray.Rows[1]);
         Assert.Equal("y", Assert.IsType<MathNode.Run>(box.Base).Text);
-        Assert.Equal(new int?[] { null, 1 }, eqArray.AlignmentPointIndices);
+        Assert.Equal(new int?[] { null, 1 }, eqArray.ManualBreakOperatorIndices);
+        Assert.All(eqArray.AlignmentPointIndices, Assert.Null);
     }
 
     [Fact]
@@ -1169,15 +1179,15 @@ public sealed class OmmlParserTests
     }
 
     [Fact]
-    public void Parse_MatrixColumnAlignments_ReadsMcsAlnMetadata()
+    public void Parse_MatrixColumnAlignments_ReadsCanonicalJustificationBeforeLegacyAlignment()
     {
         var node = Parse(
             "<m:m>" +
             "<m:mPr><m:mcs>" +
-            "<m:mc><m:mcPr><m:aln m:val=\"left\"/></m:mcPr></m:mc>" +
-            "<m:mc><m:mcPr><m:aln m:val=\"ctr\"/></m:mcPr></m:mc>" +
-            "<m:mc><m:mcPr><m:aln m:val=\"right\"/></m:mcPr></m:mc>" +
-            "<m:mc><m:mcPr><m:aln m:val=\"bogus\"/></m:mcPr></m:mc>" +
+            "<m:mc><m:mcPr><m:mcJc m:val=\"left\"/><m:aln m:val=\"right\"/></m:mcPr></m:mc>" +
+            "<m:mc><m:mcPr><m:mcJc m:val=\"center\"/></m:mcPr></m:mc>" +
+            "<m:mc><m:mcPr><m:mcJc m:val=\"right\"/></m:mcPr></m:mc>" +
+            "<m:mc><m:mcPr><m:mcJc m:val=\"bogus\"/></m:mcPr></m:mc>" +
             "</m:mcs></m:mPr>" +
             "<m:mr><m:e><m:r><m:t>a</m:t></m:r></m:e><m:e><m:r><m:t>b</m:t></m:r></m:e></m:mr>" +
             "</m:m>");

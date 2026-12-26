@@ -16,8 +16,8 @@ public sealed partial class WorksheetContextMenuPlannerTests
             "Insert",
             "Delete",
             "Clear Contents",
-            "Format Cells",
-            "Row Height",
+            "Format Cells...",
+            "Row Height...",
             "Hide",
             "Unhide");
         commands.Single(command => command.Header == "Paste Options").Children
@@ -38,8 +38,7 @@ public sealed partial class WorksheetContextMenuPlannerTests
             "Hide Rows",
             "Unhide Rows",
             "Group",
-            "Ungroup",
-            "Format Cells..."
+            "Ungroup"
         ]);
     }
 
@@ -51,33 +50,36 @@ public sealed partial class WorksheetContextMenuPlannerTests
         commands.Select(command => command.Header).Should().ContainInOrder(
             "Cut",
             "Copy",
-            "Paste",
-            "Insert Column Left",
-            "Delete Column(s)",
-            "Column Width...",
-            "AutoFit Column Width",
-            "Hide Columns",
-            "Unhide Columns",
-            "Group",
-            "Ungroup",
+            "Paste Options",
+            "Insert",
+            "Delete",
+            "Clear Contents",
             "Format Cells...",
-            "Clear Contents");
-        commands.Single(command => command.Header == "Group").Should().BeEquivalentTo(
-            new WorksheetContextMenuCommand(
-                "Group",
-                WorksheetContextMenuAction.Group,
-                AccessHeader: "_Group"));
-        commands.Single(command => command.Header == "Ungroup").Should().BeEquivalentTo(
-            new WorksheetContextMenuCommand(
-                "Ungroup",
-                WorksheetContextMenuAction.Ungroup,
-                AccessHeader: "_Ungroup"));
+            "Column Width...",
+            "Hide",
+            "Unhide");
+        commands.Single(command => command.Header == "Paste Options").Children
+            .Should().ContainSingle().Which.Should().BeEquivalentTo(
+                new WorksheetContextMenuCommand(
+                    "Paste Special",
+                    WorksheetContextMenuAction.PasteSpecial,
+                    AccessHeader: "Paste _Special"));
+        commands.Single(command => command.Header == "Insert").Should().BeEquivalentTo(
+            new WorksheetContextMenuCommand("Insert", WorksheetContextMenuAction.InsertColumnLeft, AccessHeader: "_Insert"));
+        commands.Single(command => command.Header == "Delete").Should().BeEquivalentTo(
+            new WorksheetContextMenuCommand("Delete", WorksheetContextMenuAction.DeleteColumns, AccessHeader: "_Delete"));
         commands.Single(command => command.Header == "Format Cells...").Should().BeEquivalentTo(
             new WorksheetContextMenuCommand(
                 "Format Cells...",
                 WorksheetContextMenuAction.FormatCells,
-                AccessHeader: "_Format Cells..."));
+                AccessHeader: "Format _Cells..."));
         commands.Select(command => command.Header).Should().NotContain([
+            "Paste",
+            "Insert Column Left",
+            "Delete Column(s)",
+            "AutoFit Column Width",
+            "Group",
+            "Ungroup",
             "Insert Row Above",
             "Delete Row(s)",
             "Row Height...",

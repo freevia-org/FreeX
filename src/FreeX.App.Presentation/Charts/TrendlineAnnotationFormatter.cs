@@ -33,9 +33,12 @@ public static class TrendlineAnnotationFormatter
         if (chart.ShowTrendlineEquation)
             lines.Add(GetEquationText(chart, sourcePoints, trendPoints));
 
+        double rSquared;
         if (chart.ShowTrendlineRSquared
-            && TrendlineCalculator.TryCalculateFittedRSquared(chart.TrendlineType, chart.TrendlineOrder,
-                sourcePoints, trendPoints, out var rSquared))
+            && (chart.TrendlineType == ChartTrendlineType.Linear && chart.TrendlineIntercept == 0
+                ? TrendlineCalculator.TryCalculateZeroInterceptLinearRSquared(sourcePoints, trendPoints, out rSquared)
+                : TrendlineCalculator.TryCalculateFittedRSquared(chart.TrendlineType, chart.TrendlineOrder,
+                    sourcePoints, trendPoints, out rSquared)))
             lines.Add("R² = " + (string.IsNullOrWhiteSpace(chart.TrendlineLabelNumberFormatCode)
                 ? rSquared.ToString("0.0000", CultureInfo.CurrentCulture)
                 : NumberFormatter.Format(new NumberValue(rSquared), chart.TrendlineLabelNumberFormatCode)));

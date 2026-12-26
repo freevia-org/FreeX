@@ -31,6 +31,9 @@ public sealed class SlideTransition
     /// </summary>
     public int DurationMs { get; set; } = 500;
 
+    /// <summary>For p:fade, fade through black rather than blending the slides directly.</summary>
+    public bool FadeThroughBlack { get; set; }
+
     /// <summary>
     /// Whether a mouse click advances to the next slide.
     /// Corresponds to absence/presence of <c>advClick="0"</c> on p:transition (default is true/click advances).

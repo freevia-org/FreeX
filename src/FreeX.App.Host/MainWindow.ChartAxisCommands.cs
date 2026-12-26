@@ -132,11 +132,12 @@ public partial class MainWindow
         if (!TryGetFirstChartForDialog(caption, UiText.Get(command.HostMissingSelectionMessageResourceKey), out var chart))
             return;
 
+        var current = ChartAxisPlanner.Read(chart, useXAxis, useSecondaryAxis);
         var dialog = new ChartAxisFormatDialog(chart, useXAxis, useSecondaryAxis) { Owner = this };
         if (dialog.ShowDialog() != true)
             return;
 
-        ApplyChartLayoutDialogResult(caption, chart, ChartAxisPlanner.Plan(dialog.Result));
+        ApplyChartLayoutDialogResult(caption, chart, ChartAxisPlanner.PlanEdit(current, dialog.Result));
     }
 
     private void ToggleChartAxisTicks(bool useXAxis)

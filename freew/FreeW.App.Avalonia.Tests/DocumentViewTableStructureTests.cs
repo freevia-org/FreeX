@@ -173,6 +173,326 @@ public sealed class DocumentViewTableStructureTests
 
     // ── row insert below ──────────────────────────────────────────────────────────────────────
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task OrdinaryRow_RespectsBreakSettingAtPageBoundary(bool allowBreak)
+    {
+        var ran = await OnUiThread(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            doc.Page.HeightPt = 300;
+            doc.Page.MarginTopPt = 40;
+            doc.Page.MarginBottomPt = 40;
+            var table = Table.Create(3, 1);
+            table.Rows[0].IsRepeatingHeader = true;
+            table.Rows[0].Cells[0] = new TableCell("Header");
+            table.Rows[2].AllowBreakAcrossPages = allowBreak;
+            for (var row = 1; row <= 2; row++)
+            {
+                var cell = table.Rows[row].Cells[0];
+                cell.Paragraphs.Clear();
+                for (var line = 0; line < (row == 1 ? 12 : 15); line++)
+                    cell.Paragraphs.Add(new Paragraph($"R{row} line {line:D2}"));
+            }
+            doc.Blocks.Add(table);
+            var view = new DocumentView { ViewMode = DocumentViewMode.PrintLayout };
+            view.LoadDocument(doc);
+            view.Measure(new Size(900, 4000));
+
+            var hits = GetTableCellHits(view);
+            var pages = hits.Where(hit => hit.Row == 2)
+                .Select(hit => PageIndexFromPageSpaceY(doc, hit.Rect.Y)).Distinct().Order().ToArray();
+            if (allowBreak)
+            {
+                pages.Should().Contain(0);
+                pages.Should().Contain(1);
+            }
+            else
+                pages.Should().ContainSingle().Which.Should().BeGreaterThan(0);
+            foreach (var page in pages)
+                hits.Where(hit => hit.Row == 0)
+                    .Select(hit => PageIndexFromPageSpaceY(doc, hit.Rect.Y)).Should().Contain(page);
+            var pdfText = string.Concat(view.BuildPdfContent().Pages.SelectMany(page => page.Ops)
+                .OfType<Free.Shared.Pdf.PdfText>().Select(op => op.Text));
+            for (var line = 0; line < 15; line++)
+                pdfText.Should().Contain($"R2 line {line:D2}");
+        });
+        ran.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task SplitCell_KeepLinesTogetherMovesParagraphToNextPage()
+    {
+        var ran = await OnUiThread(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            doc.Page.HeightPt = 360;
+            doc.Page.MarginTopPt = 40;
+            doc.Page.MarginBottomPt = 40;
+            var table = Table.Create(1, 1);
+            var cell = table.Rows[0].Cells[0];
+            cell.Paragraphs.Clear();
+            cell.Paragraphs.Add(new Paragraph(string.Join("\n", Enumerable.Range(0, 15).Select(i => $"First {i:D2}"))));
+            cell.Paragraphs.Add(new Paragraph(string.Join("\n", Enumerable.Range(0, 10).Select(i => $"Kept {i:D2}")))
+            {
+                Formatting = ParagraphFormatting.Default with { KeepLinesTogether = true }
+            });
+            doc.Blocks.Add(table);
+            var view = new DocumentView { ViewMode = DocumentViewMode.PrintLayout };
+            view.LoadDocument(doc);
+            view.Measure(new Size(900, 4000));
+            var pages = view.GetPlacedForBlock(0).Where(g => g.Ch != '\0')
+                .GroupBy(g => PageIndexFromPageSpaceY(doc, g.Y))
+                .ToDictionary(group => group.Key, group => string.Concat(group.Select(g => g.Ch)));
+            pages.Should().ContainKey(1);
+            pages[1].Should().Contain("Kept 00").And.Contain("Kept 09");
+            pages[0].Should().NotContain("Kept");
+        });
+        ran.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task VerticalMergeAcrossPages_UsesPageLocalSurfacesAndText()
+    {
+        var ran = await OnUiThread(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            doc.Page.HeightPt = 360;
+            doc.Page.MarginTopPt = 40;
+            doc.Page.MarginBottomPt = 40;
+            var table = Table.Create(4, 2);
+            for (var row = 0; row < 4; row++)
+            {
+                table.Rows[row].HeightPt = row == 0 ? 180 : 70;
+                table.Rows[row].HeightRule = TableRowHeightRule.Exact;
+                table.Rows[row].Cells[1] = new TableCell($"Neighbor {row}");
+                if (row > 0)
+                    table.Rows[row].Cells[0].VerticalMerge = row == 1
+                        ? VerticalMergeState.Restart : VerticalMergeState.Continue;
+            }
+            var merged = table.Rows[1].Cells[0];
+            merged.Paragraphs.Clear();
+            for (var line = 0; line < 6; line++)
+                merged.Paragraphs.Add(new Paragraph($"Merged line {line}"));
+            doc.Blocks.Add(table);
+            var view = new DocumentView { ViewMode = DocumentViewMode.PrintLayout };
+            view.LoadDocument(doc);
+            view.Measure(new Size(900, 4000));
+
+            var segments = GetTableCellHits(view).Where(hit => hit.Row == 1)
+                .Select(hit => PageIndexFromPageSpaceY(doc, hit.Rect.Top)).Distinct().Order().ToArray();
+            segments.Should().Equal(0, 1);
+            var secondPageText = string.Concat(view.GetPlacedForBlock(0)
+                .Where(g => g.Ch != '\0' && PageIndexFromPageSpaceY(doc, g.Y) == 1).Select(g => g.Ch));
+            secondPageText.Should().Contain("Merged line");
+            var pdfOps = view.BuildPdfContent().Pages.SelectMany(page => page.Ops);
+            var pdfText = string.Concat(pdfOps.SelectMany(op => op is Free.Shared.Pdf.PdfClipGroup clip
+                    ? clip.Ops : new[] { op })
+                .OfType<Free.Shared.Pdf.PdfText>().Select(op => op.Text));
+            for (var line = 0; line < 6; line++)
+                pdfText.Should().Contain($"Merged line {line}");
+        });
+        ran.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task NestedTableRows_FlowAcrossPagesWithMergedGroupsAndCaretTargets()
+    {
+        var ran = await OnUiThread(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            doc.Page.HeightPt = 300;
+            doc.Page.MarginTopPt = 40;
+            doc.Page.MarginBottomPt = 40;
+            var outer = Table.Create(2, 1);
+            outer.Rows[0].IsRepeatingHeader = true;
+            outer.Rows[0].Cells[0] = new TableCell("Outer header");
+            var cell = outer.Rows[1].Cells[0];
+            cell.Paragraphs.Clear();
+            cell.Paragraphs.Add(new Paragraph("Before nested"));
+            cell.Paragraphs.Add(new Paragraph("After nested"));
+            var nested = Table.Create(18, 2);
+            for (var row = 0; row < nested.Rows.Count; row++)
+            {
+                nested.Rows[row].HeightPt = 30;
+                nested.Rows[row].HeightRule = TableRowHeightRule.Exact;
+                nested.Rows[row].Cells[0] = new TableCell($"N{row:D2}");
+                nested.Rows[row].Cells[1] = new TableCell($"Value{row:D2}");
+            }
+            nested.Rows[1].Cells[0].VerticalMerge = VerticalMergeState.Restart;
+            nested.Rows[2].Cells[0].VerticalMerge = VerticalMergeState.Continue;
+            cell.NestedTables.Add(nested);
+            cell.NestedTableParagraphOffsets.Add(1);
+            doc.Blocks.Add(outer);
+            var view = new DocumentView { ViewMode = DocumentViewMode.PrintLayout };
+            view.LoadDocument(doc);
+            view.Measure(new Size(900, 6000));
+
+            var field = typeof(DocumentView).GetField("_nestedCaretStops", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            var stops = ((System.Collections.IEnumerable)field.GetValue(view)!).Cast<object>().ToArray();
+            Rect CellFor(Paragraph paragraph)
+            {
+                var stop = stops.First(item => ReferenceEquals(item.GetType().GetProperty("Paragraph")!.GetValue(item), paragraph));
+                return (Rect)stop.GetType().GetProperty("Cell")!.GetValue(stop)!;
+            }
+            var first = CellFor(nested.Rows[0].Cells[1].Paragraphs[0]);
+            var last = CellFor(nested.Rows[17].Cells[1].Paragraphs[0]);
+            PageIndexFromPageSpaceY(doc, last.Top).Should().BeGreaterThan(PageIndexFromPageSpaceY(doc, first.Top));
+            var merged = CellFor(nested.Rows[1].Cells[0].Paragraphs[0]);
+            var continuationNeighbor = CellFor(nested.Rows[2].Cells[1].Paragraphs[0]);
+            merged.Bottom.Should().BeApproximately(continuationNeighbor.Bottom, 0.1);
+            var pdfText = string.Concat(view.BuildPdfContent().Pages.SelectMany(page => page.Ops)
+                .OfType<Free.Shared.Pdf.PdfText>().Select(op => op.Text));
+            pdfText.Should().Contain("Before nested");
+            pdfText.Should().Contain("After nested");
+            for (var row = 0; row < nested.Rows.Count; row++)
+                pdfText.Should().Contain($"Value{row:D2}");
+        });
+        ran.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task NestedVerticalMerges_SpanRowsAndAlignCaretTargets()
+    {
+        var ran = await OnUiThread(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            var outer = Table.Create(1, 1);
+            var nested = Table.Create(3, 3);
+            var alignments = new[] { TableCellVerticalAlignment.Top, TableCellVerticalAlignment.Center,
+                TableCellVerticalAlignment.Bottom };
+            for (var row = 0; row < 3; row++)
+            {
+                nested.Rows[row].HeightPt = 40;
+                nested.Rows[row].HeightRule = TableRowHeightRule.Exact;
+                for (var col = 0; col < 3; col++)
+                {
+                    var cell = new TableCell($"Merged {col}")
+                    {
+                        VerticalMerge = row == 0 ? VerticalMergeState.Restart : VerticalMergeState.Continue,
+                        VerticalAlignment = alignments[col]
+                    };
+                    nested.Rows[row].Cells[col] = cell;
+                }
+            }
+            outer.Rows[0].Cells[0].NestedTables.Add(nested);
+            doc.Blocks.Add(outer);
+            var view = new DocumentView { ViewMode = DocumentViewMode.PrintLayout };
+            view.LoadDocument(doc);
+            view.Measure(new Size(900, 4000));
+
+            var field = typeof(DocumentView).GetField("_nestedCaretStops", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            var stops = ((System.Collections.IEnumerable)field.GetValue(view)!).Cast<object>().ToArray();
+            var carets = new List<Rect>();
+            for (var col = 0; col < 3; col++)
+            {
+                var paragraph = nested.Rows[0].Cells[col].Paragraphs[0];
+                var stop = stops.First(item => ReferenceEquals(item.GetType().GetProperty("Paragraph")!.GetValue(item), paragraph));
+                var cellRect = (Rect)stop.GetType().GetProperty("Cell")!.GetValue(stop)!;
+                var caret = (Rect)stop.GetType().GetProperty("Caret")!.GetValue(stop)!;
+                cellRect.Height.Should().BeApproximately(160, 0.1);
+                caret.Top.Should().BeGreaterThanOrEqualTo(cellRect.Top);
+                caret.Bottom.Should().BeLessThanOrEqualTo(cellRect.Bottom + 0.1);
+                carets.Add(caret);
+                stops.Count(item => ReferenceEquals(item.GetType().GetProperty("Paragraph")!.GetValue(item),
+                    nested.Rows[1].Cells[col].Paragraphs[0])).Should().Be(0);
+            }
+            carets[0].Top.Should().BeLessThan(carets[1].Top);
+            carets[1].Top.Should().BeLessThan(carets[2].Top);
+        });
+        ran.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task OversizedHeader_ContinuesAcrossPages()
+    {
+        var ran = await OnUiThread(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            doc.Page.HeightPt = 300;
+            doc.Page.MarginTopPt = 40;
+            doc.Page.MarginBottomPt = 40;
+            var table = Table.Create(1, 1);
+            table.Rows[0].IsRepeatingHeader = true;
+            var cell = table.Rows[0].Cells[0];
+            cell.Paragraphs.Clear();
+            for (var line = 0; line < 40; line++)
+                cell.Paragraphs.Add(new Paragraph($"Header line {line:D2}"));
+            doc.Blocks.Add(table);
+            var view = new DocumentView { ViewMode = DocumentViewMode.PrintLayout };
+            view.LoadDocument(doc);
+            view.Measure(new Size(900, 4000));
+            GetTableCellHits(view).Select(hit => PageIndexFromPageSpaceY(doc, hit.Rect.Y))
+                .Distinct().Count().Should().BeGreaterThan(1);
+            string.Concat(view.BuildPdfContent().Pages.SelectMany(page => page.Ops)
+                .OfType<Free.Shared.Pdf.PdfText>().Select(op => op.Text)).Should().Contain("Header line 39");
+        });
+        ran.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task OversizedRow_ContinuesTextAndRepeatsHeaderOnPhysicalPages(bool allowBreak)
+    {
+        var ran = await OnUiThread(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            var table = Table.Create(70, 2);
+            table.Rows[0].IsRepeatingHeader = true;
+            table.Rows[1].AllowBreakAcrossPages = allowBreak;
+            table.Rows[0].Cells[0] = new TableCell("Header");
+            var cell = table.Rows[1].Cells[0];
+            cell.Paragraphs.Clear();
+            for (var i = 0; i < 100; i++)
+                cell.Paragraphs.Add(new Paragraph($"Line {i:D3}"));
+            table.Rows[1].Cells[1] = new TableCell("Short cell");
+            for (var row = 2; row < table.Rows.Count; row++)
+                table.Rows[row].Cells[0] = new TableCell($"Following row {row}");
+            doc.Blocks.Add(table);
+
+            var view = new DocumentView { ViewMode = DocumentViewMode.PrintLayout };
+            view.LoadDocument(doc);
+            view.Measure(new Size(900, 6000));
+            var hits = GetTableCellHits(view);
+            var bodyPages = hits.Where(hit => hit.Row > 0)
+                .Select(hit => PageIndexFromPageSpaceY(doc, hit.Rect.Y)).Distinct().Order().ToArray();
+            bodyPages.Length.Should().BeGreaterThan(1);
+            if (!allowBreak)
+                bodyPages[0].Should().BeGreaterThan(0);
+            hits.Where(hit => hit.Row == 0)
+                .Select(hit => PageIndexFromPageSpaceY(doc, hit.Rect.Y)).Distinct()
+                .Should().Contain(bodyPages);
+            var text = view.GetPlacedForBlock(0).Where(g => g.Ch != '\0')
+                .GroupBy(g => PageIndexFromPageSpaceY(doc, g.Y))
+                .ToDictionary(g => g.Key, g => string.Concat(g.Select(x => x.Ch)));
+            foreach (var page in bodyPages)
+                text[page].Should().Contain("Header");
+            var all = string.Concat(text.OrderBy(pair => pair.Key).Select(pair => pair.Value));
+            for (var i = 0; i < 100; i++)
+                all.Should().Contain($"Line {i:D3}");
+            all.Should().Contain("Short cell");
+            var last = view.GetPlacedForBlock(0).OrderBy(g => g.Y).ThenBy(g => g.X).Last();
+            var hit = view.HitTextOffsetForTest(new Point(last.X + last.W / 2, last.Y + last.LineHeight / 2));
+            hit.Should().NotBeNull();
+            hit!.Value.CellOffset.Should().NotBeNull();
+            var pdf = view.BuildPdfContent();
+            pdf.Pages.Count.Should().BeGreaterThan(1);
+            var pdfText = string.Concat(pdf.Pages.SelectMany(page => page.Ops)
+                .OfType<Free.Shared.Pdf.PdfText>().Select(op => op.Text));
+            pdfText.Should().Contain("Line 099");
+        });
+        ran.Should().BeTrue();
+    }
+
     [Fact]
     public async Task TablePageCompositionStress_UsesSharedPlanForThreeRenderedPages()
     {

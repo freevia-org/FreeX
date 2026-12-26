@@ -17,12 +17,13 @@ public static partial class BuiltInFunctions
     {
         var kD = ToNumber(kValue);
         if (!double.IsFinite(kD)) return ErrorValue.Num;
-        // Measured against Excel: a fractional k rounds UP (LARGE(A1:A10,1.9) is the 2nd largest).
-        int k = (int)Math.Ceiling(kD);
+        // Excel rounds LARGE ranks up after rejecting values below one.
+        var rank = Math.Ceiling(kD);
         var (values, err) = CollectRangeNumbersForSelection(range);
         if (err is not null) return err;
         var nums = values!;
-        if (k < 1 || k > nums.Count) return ErrorValue.Num;
+        if (kD < 1 || kD > nums.Count) return ErrorValue.Num;
+        int k = (int)rank;
         return new NumberValue(SelectKthSmallest(nums, nums.Count - k));
     }
 
@@ -39,12 +40,13 @@ public static partial class BuiltInFunctions
     {
         var kD = ToNumber(kValue);
         if (!double.IsFinite(kD)) return ErrorValue.Num;
-        // Measured against Excel: a fractional k rounds UP (LARGE(A1:A10,1.9) is the 2nd largest).
-        int k = (int)Math.Ceiling(kD);
+        // Excel truncates SMALL ranks toward zero.
+        var rank = Math.Truncate(kD);
         var (values, err) = CollectRangeNumbersForSelection(range);
         if (err is not null) return err;
         var nums = values!;
-        if (k < 1 || k > nums.Count) return ErrorValue.Num;
+        if (kD < 1 || kD > nums.Count) return ErrorValue.Num;
+        int k = (int)rank;
         return new NumberValue(SelectKthSmallest(nums, k - 1));
     }
 
@@ -52,9 +54,7 @@ public static partial class BuiltInFunctions
     {
         if (args[0] is ErrorValue e0) return e0;
         if (args[1] is ErrorValue e1) return e1;
-        var range = args[1] is RangeValue rangeArg
-            ? rangeArg
-            : new RangeValue(new ScalarValue[1, 1] { { args[1] } });
+        if (args[1] is not RangeValue range) return ErrorValue.Value;
         if (args.Count > 2 && args[2] is ErrorValue e2) return e2;
         var orderArg = args.Count > 2 ? args[2] : BlankValue.Instance;
         return MapBinaryMathArgs(args[0], orderArg, (numberValue, orderValue) => RankScalar(range, numberValue, orderValue));
@@ -64,8 +64,8 @@ public static partial class BuiltInFunctions
     {
         var number = ToNumber(numberValue);
         if (!double.IsFinite(number)) return ErrorValue.Num;
-        double rawOrder = orderValue is not BlankValue ? ToNumber(orderValue) : 0;
-        if (!double.IsFinite(rawOrder)) return ErrorValue.Num;
+        if (orderValue is ErrorValue orderError) return orderError;
+        if (!TryDirectLogicalBool(orderValue, out var ascending)) return ErrorValue.Value;
 
         var (nums, err) = CollectRangeNumbers(range);
         if (err is not null) return err;
@@ -73,7 +73,7 @@ public static partial class BuiltInFunctions
         if (!nums!.Contains(number)) return ErrorValue.NA;
 
         int rank;
-        if (rawOrder == 0)
+        if (!ascending)
             rank = nums.Count(x => x > number) + 1;  // descending
         else
             rank = nums.Count(x => x < number) + 1;  // ascending
@@ -87,9 +87,7 @@ public static partial class BuiltInFunctions
     {
         if (args[0] is ErrorValue e0) return e0;
         if (args[1] is ErrorValue e1) return e1;
-        var range = args[1] is RangeValue rangeArg
-            ? rangeArg
-            : new RangeValue(new ScalarValue[1, 1] { { args[1] } });
+        if (args[1] is not RangeValue range) return ErrorValue.Value;
         if (args.Count > 2 && args[2] is ErrorValue e2) return e2;
         var orderArg = args.Count > 2 ? args[2] : BlankValue.Instance;
         return MapBinaryMathArgs(args[0], orderArg, (numberValue, orderValue) => RankAvgScalar(range, numberValue, orderValue));
@@ -99,12 +97,12 @@ public static partial class BuiltInFunctions
     {
         var number = ToNumber(numberValue);
         if (!double.IsFinite(number)) return ErrorValue.Num;
-        double rawOrder = orderValue is not BlankValue ? ToNumber(orderValue) : 0;
-        if (!double.IsFinite(rawOrder)) return ErrorValue.Num;
+        if (orderValue is ErrorValue orderError) return orderError;
+        if (!TryDirectLogicalBool(orderValue, out var ascending)) return ErrorValue.Value;
         var (nums, err) = CollectRangeNumbers(range);
         if (err is not null) return err;
         if (!nums!.Contains(number)) return ErrorValue.NA;
-        int betterCount = rawOrder == 0 ? nums.Count(x => x > number) : nums.Count(x => x < number);
+        int betterCount = ascending ? nums.Count(x => x < number) : nums.Count(x => x > number);
         int tieCount = nums.Count(x => x == number);
         return new NumberValue(betterCount + 1 + (tieCount - 1) / 2.0);
     }

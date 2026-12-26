@@ -33,16 +33,44 @@ public sealed class PresentationNotesPaneSession
                 editor.CurrentSlideIndex));
     }
 
-    public PresentationNotesPaneMutationResult ApplyText(string? text)
+    public PresentationNotesPaneMutationResult ApplyText(string? text, int? caret = null)
+        => ApplyTextCore(text, caret, null);
+
+    public PresentationNotesPaneMutationResult ApplyTextChange(string? text, int offset, int removed, int added)
+        => ApplyTextCore(text, null, (offset, removed, added));
+
+    public PresentationNotesPaneMutationResult ApplySelectionText(
+        string? text, string previousText, int selectionStart, int selectionEnd)
+    {
+        var editor = _getEditor();
+        var change = SpeakerNotesTextEditPlanner.DescribeSelectionChange(
+            previousText, text ?? string.Empty, selectionStart, selectionEnd);
+        if (SpeakerNotesTextEditPlanner.Normalize(previousText)
+            != SpeakerNotesTextEditPlanner.Normalize(FormatText(editor.CurrentSlideNotes)))
+            change = null;
+        return ApplyTextCore(text, null, null, change);
+    }
+
+    private PresentationNotesPaneMutationResult ApplyTextCore(
+        string? text, int? caret, (int Offset, int Removed, int Added)? nativeChange,
+        SpeakerNotesTextEditPlanner.Change? selectionChange = null)
     {
         var editor = _getEditor();
         var normalized = text ?? string.Empty;
+        var previous = FormatText(editor.CurrentSlideNotes);
         var changed = !string.Equals(
-            normalized,
-            FormatText(editor.CurrentSlideNotes),
+            SpeakerNotesTextEditPlanner.Normalize(normalized),
+            SpeakerNotesTextEditPlanner.Normalize(previous),
             StringComparison.Ordinal);
         if (changed)
-            editor.SetCurrentSlideNotesText(normalized);
+        {
+            var change = selectionChange ?? (nativeChange is { } edit
+                ? SpeakerNotesTextEditPlanner.DescribeNativeChange(previous, normalized, edit.Offset, edit.Removed, edit.Added)
+                : caret is { } position
+                    ? SpeakerNotesTextEditPlanner.DescribeChange(previous, normalized, position)
+                    : null);
+            editor.SetCurrentSlideNotesText(normalized, change);
+        }
 
         return new PresentationNotesPaneMutationResult(changed, BuildProjection());
     }

@@ -22,7 +22,6 @@ public sealed class FormulaVolatilityPolicyTests
     [InlineData("CELL", "width")]
     [InlineData("CELL", " WIDTH ")]
     [InlineData("INFO", "directory")]
-    [InlineData("INFO", "NUMFILE")]
     [InlineData("INFO", "origin")]
     [InlineData("INFO", "osversion")]
     [InlineData("INFO", "recalc")]
@@ -39,6 +38,8 @@ public sealed class FormulaVolatilityPolicyTests
     public void DynamicExceptionsAndZeroArgumentRowColumnRemainSensitive()
     {
         FormulaVolatilityPolicy.IsVolatileCall(new FunctionCallNode("CELL", [new CellRefNode("A", 1)]))
+            .Should().BeTrue();
+        FormulaVolatilityPolicy.IsVolatileCall(new FunctionCallNode("INFO", [new StringNode("NUMFILE")]))
             .Should().BeTrue();
         FormulaVolatilityPolicy.IsVolatileCall(new FunctionCallNode("INFO", [])).Should().BeTrue();
         FormulaVolatilityPolicy.IsCurrentCellSensitiveCall(new FunctionCallNode("ROW", [])).Should().BeTrue();

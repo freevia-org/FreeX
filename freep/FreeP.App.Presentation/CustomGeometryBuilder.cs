@@ -21,6 +21,7 @@ public static class CustomGeometryBuilder
         if (paths.Count == 0) return ShapeGeometry.Empty;
 
         var contours = new List<ShapeContour>();
+        bool needsWinding = false;
         foreach (var path in paths)
         {
             double pw = path.PathW > 0 ? path.PathW : Math.Max(1, bounds.Width);
@@ -40,6 +41,11 @@ public static class CustomGeometryBuilder
 
             foreach (var seg in path.Segments)
             {
+                if (!inFigure && seg.Kind != CustomSegmentKind.MoveTo && seg.Kind != CustomSegmentKind.Close)
+                {
+                    figureStart = currentPos;
+                    inFigure = true;
+                }
                 switch (seg.Kind)
                 {
                     case CustomSegmentKind.MoveTo:
@@ -90,29 +96,38 @@ public static class CustomGeometryBuilder
                     {
                         // OOXML arcTo: from currentPos, with radii wR/hR (in path-space),
                         // start angle stAng (degrees), sweep swAng (degrees).
-                        // Convert to one arc segment (SVG-style end-point parameterization).
+                        // Evaluate rays in path space before scaling into the shape bounds.
                         double wR = seg.WR * scaleX;
                         double hR = seg.HR * scaleY;
-                        double stAng = seg.StAng * Math.PI / 180.0;
-                        double swAng = seg.SwAng * Math.PI / 180.0;
-                        double endAng = stAng + swAng;
-
-                        // Center of the ellipse: back-compute from currentPos on the arc.
-                        // currentPos = center + (wR*cos(stAng), hR*sin(stAng))
-                        double cx = currentPos.X - wR * Math.Cos(stAng);
-                        double cy = currentPos.Y - hR * Math.Sin(stAng);
-                        var endPt = new LayoutPoint(cx + wR * Math.Cos(endAng), cy + hR * Math.Sin(endAng));
-
-                        bool largeArc = Math.Abs(swAng) > Math.PI;
-                        bool sweepCw  = swAng >= 0;
-                        segments.Add(ShapeSegment.ArcTo(endPt, Math.Abs(wR), Math.Abs(hR), sweepCw, largeArc));
-                        currentPos = endPt;
+                        if (!DrawingMlCustomArc.IsFinite(seg))
+                            break;
+                        double sweep = DrawingMlCustomArc.BoundedSweep(seg.SwAng);
+                        needsWinding |= Math.Abs(sweep) > 360;
+                        double startAngle = seg.StAng % 360;
+                        var startOffset = DrawingMlCustomArc.Offset(seg.WR, seg.HR, startAngle);
+                        double cx = currentPos.X - startOffset.X * scaleX;
+                        double cy = currentPos.Y - startOffset.Y * scaleY;
+                        // Endpoint arcs cannot represent a full turn: their coincident
+                        // endpoints are treated as an empty arc by native renderers.
+                        int count = Math.Abs(sweep) >= 360 ? (int)Math.Ceiling(Math.Abs(sweep) / 90) : 1;
+                        var start = currentPos;
+                        for (int i = 1; i <= count; i++)
+                        {
+                            var offset = DrawingMlCustomArc.Offset(seg.WR, seg.HR, startAngle + sweep * i / count);
+                            bool atStart = i == count && sweep % 360 == 0;
+                            var endPt = atStart ? start : new LayoutPoint(
+                                cx + offset.X * scaleX, cy + offset.Y * scaleY);
+                            segments.Add(ShapeSegment.ArcTo(endPt, Math.Abs(wR), Math.Abs(hR),
+                                sweep >= 0, count == 1 && Math.Abs(sweep) > 180));
+                            currentPos = endPt;
+                        }
                         break;
                     }
                     case CustomSegmentKind.Close:
                     {
                         if (inFigure && figureStart.HasValue)
                         {
+                            currentPos = figureStart.Value;
                             contours.Add(new ShapeContour(figureStart.Value, segments.ToList(),
                                 Closed: true, Filled: path.Fill));
                             segments.Clear();
@@ -132,6 +147,6 @@ public static class CustomGeometryBuilder
             }
         }
 
-        return contours.Count > 0 ? new ShapeGeometry(contours) : ShapeGeometry.Empty;
+        return contours.Count > 0 ? new ShapeGeometry(contours) { UseNonZeroFill = needsWinding } : ShapeGeometry.Empty;
     }
 }

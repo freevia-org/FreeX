@@ -51,6 +51,7 @@ public sealed record SlideShowRuntimeDisplayPlan(
     bool ShowNarration)
 {
     public Slide? Slide => Display.Slide;
+    public SlideShowMediaEntry? MediaEntry { get; init; }
 
     public SlideShowSlideMetrics Metrics => Display.Metrics;
 
@@ -253,6 +254,14 @@ public sealed class SlideShowRuntimeApplication
     public SlideShowDisplayRendererPlan HandleAutoAdvanceElapsed(long displayVersion) =>
         _displayCoordinator.HandleAutoAdvanceElapsed(displayVersion, RequireDisplayRenderer());
 
+    public long DisplayVersion => _displayCoordinator.DisplayVersion;
+
+    public SlideShowDisplayRendererPlan HandleTransitionCompleted(long displayVersion) =>
+        _displayCoordinator.HandleTransitionCompleted(displayVersion, RequireDisplayRenderer());
+
+    public void ExecuteTimedAdvance() =>
+        ExecuteHostCommand(SlideShowHostPlanner.PlanTimedAdvance(_session.Controller));
+
     public SlideShowDisplayRendererPlan HandleKioskRestartElapsed() =>
         _displayCoordinator.HandleKioskRestartElapsed(RequireDisplayRenderer());
 
@@ -438,6 +447,9 @@ public sealed class SlideShowRuntimeApplication
     public Hyperlink? HitTestHyperlink(Slide slide, SlideShowCanvasPointer pointer) =>
         _session.HitTestHyperlink(slide, pointer);
 
+    public bool IsInteractivePointer(SlideShowCanvasPointer pointer) => _session.IsInteractivePointer(pointer);
+    public Func<uint, SlideShowPointerState> PointerVisibility(Slide slide) => _session.PointerVisibility(slide);
+
     public SlideShowRuntimeDisplayPlan BuildDisplayPlan(
         bool animated,
         int? zoomTransitionDurationMs = null,
@@ -464,7 +476,10 @@ public sealed class SlideShowRuntimeApplication
             _captionPreference.TrackIndex,
             _captionPreference.SlideIndex,
             _presentation.ShowMediaControls,
-            _presentation.ShowWithNarration);
+            _presentation.ShowWithNarration)
+        {
+            MediaEntry = _session.MediaEntry
+        };
     }
 
     public void RestartKioskShow()

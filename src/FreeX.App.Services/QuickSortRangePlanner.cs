@@ -222,6 +222,6 @@ public static class QuickSortRangePlanner
     public static bool HasLikelyHeaderRow(Sheet sheet, GridRange range)
     {
         ArgumentNullException.ThrowIfNull(sheet);
-        return QuickAnalysisSelectionReader.HasHeaderRow(sheet, range);
+        return QuickAnalysisSelectionReader.HasSortHeaderRow(sheet, range);
     }
 }

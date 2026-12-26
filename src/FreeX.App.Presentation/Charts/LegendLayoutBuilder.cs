@@ -389,7 +389,7 @@ internal static class LegendLayoutBuilder
             IReadOnlyList<string> names = stock.StockLegendNames
                 ?? (stock.OpenValues is null ? new[] { "High", "Low", "Close" } : new[] { "Open", "High", "Low", "Close" });
             var stockLabels = new List<(int, string, ChartModel?)>(names.Count);
-            if (chart.StockSubtype is StockChartSubtype.VolumeHighLowClose or StockChartSubtype.VolumeOpenHighLowClose)
+            if (stock.VolumeValues is not null)
                 stockLabels.Add((-1, string.IsNullOrWhiteSpace(stock.StockVolumeName) ? "Volume" : stock.StockVolumeName, null));
             for (var i = 0; i < names.Count; i++)
                 stockLabels.Add((i, names[i], null));

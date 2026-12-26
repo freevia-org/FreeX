@@ -133,7 +133,8 @@ public static partial class BuiltInFunctions
 
             double orderRaw = sortOrderRaws.Count == 1 ? sortOrderRaws[0] : sortOrderRaws[k];
             if (!double.IsFinite(orderRaw)) return ErrorValue.Value;
-            int order = (int)orderRaw;
+            // Excel floors sort_order, including negative fractional values.
+            int order = (int)Math.Floor(orderRaw);
             if (order != 1 && order != -1) return ErrorValue.Value;
 
             keys[k] = (idx, order);
@@ -274,7 +275,9 @@ public static partial class BuiltInFunctions
                     if (orderArg is ErrorValue orderArgError) return orderArgError;
                     double orderRaw = ToNumber(orderArg);
                     if (!double.IsFinite(orderRaw)) return ErrorValue.Value;
-                    sortOrder = (int)orderRaw;
+                    // Excel floors the order before checking for 1 or -1. In particular,
+                    // -0.1 means descending, while -1.1 is invalid.
+                    sortOrder = (int)Math.Floor(orderRaw);
                     if (sortOrder != 1 && sortOrder != -1) return ErrorValue.Value;
                 }
                 i++;

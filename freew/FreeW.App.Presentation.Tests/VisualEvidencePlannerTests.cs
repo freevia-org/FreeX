@@ -705,6 +705,24 @@ public sealed class VisualEvidencePlannerTests : IDisposable
     }
 
     [Fact]
+    public void SharedNoteRegionPlanner_DoesNotResumeAcrossSectionBoundary()
+    {
+        var continuation = new DocumentFootnoteContinuationPlan([
+            new DocumentFootnoteContinuationPagePlan(1, DocumentFootnoteSeparatorKind.Initial, 80, 80, []),
+            new DocumentFootnoteContinuationPagePlan(2, DocumentFootnoteSeparatorKind.Continuation, 240, 240, [])
+        ]);
+        var physical = DocumentNoteRegionPlanner.BuildFootnotePhysicalPagePlan(3,
+            new Dictionary<int, DocumentFootnoteContinuationPlan> { [0] = continuation },
+            (source, target) => source / 2 == target / 2 && target != 1);
+
+        physical.PhysicalPageCount.Should().Be(4);
+        physical.Pages[1].IsContinuationOnly.Should().BeTrue();
+        physical.Pages[1].FootnotePage.Should().BeSameAs(continuation.Pages[1]);
+        physical.PhysicalPageForBodyPage(1).Should().Be(2);
+        physical.PhysicalPageForBodyPage(2).Should().Be(3);
+    }
+
+    [Fact]
     public void SharedReviewFactories_BuildF2ReviewContracts()
     {
         var tracked = FreeWVisualEvidenceDocumentFactory.BuildTrackedChangesReviewDocument();

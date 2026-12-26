@@ -550,10 +550,9 @@ public static partial class PivotTableRefreshService
     /// <c>SetSlicerSelectionCommand</c>) is completely unaffected.
     /// </para>
     /// <para>
-    /// Deliberately skips a slicer whose CacheItems is currently empty: an empty CacheItems means either
-    /// a table slicer (no pivot cache binding at all -- SourceFieldName wouldn't resolve a field here
-    /// anyway) or a pivot slicer that was never seeded with cache items in the first place (a distinct,
-    /// pre-existing gap this fix does not attempt to change the shape of).
+    /// An empty cache can also occur when a slicer was created against an empty source field.
+    /// Once the field has values, seed its indices unless an explicit selection already exists.
+    /// Table slicers and unresolved pivot bindings are excluded before accessing the cache field.
     /// </para>
     /// </summary>
     private static void ExtendBoundSlicerCacheItems(Workbook workbook, PivotTableModel pivotTable, PivotCacheModel cache)
@@ -563,7 +562,8 @@ public static partial class PivotTableRefreshService
 
         foreach (var slicer in workbook.Slicers)
         {
-            if (slicer.CacheItems.Count == 0)
+            if (slicer.SourceTableId is not null ||
+                (slicer.CacheItems.Count == 0 && slicer.SelectedItems.Count != 0))
                 continue;
             if (!string.Equals(slicer.SourcePivotTableName, pivotTable.Name, StringComparison.OrdinalIgnoreCase))
                 continue;
@@ -580,6 +580,15 @@ public static partial class PivotTableRefreshService
                     field = cache.Fields[candidateIndex];
                     break;
                 }
+            }
+            // A renamed source header keeps its position in the reconciled cache. The
+            // slicer's in-session index remains usable before the next selection command
+            // has had a chance to repair its captured name.
+            if (field is null && slicer.SourceFieldIndex is { } previousIndex &&
+                previousIndex >= 0 && previousIndex < cache.Fields.Count)
+            {
+                fieldIndex = previousIndex;
+                field = cache.Fields[previousIndex];
             }
             if (field?.SharedItems is not { Count: > 0 } sharedItems)
                 continue;

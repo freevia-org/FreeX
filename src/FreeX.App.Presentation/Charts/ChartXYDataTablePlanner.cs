@@ -53,6 +53,7 @@ public static class ChartXYDataTablePlanner
                 return point < item.Values.Count
                     ? ChartDataLabelTextPlanner.FormatAxisValue(chart.XAxisNumberFormat, point, chart.XAxisNumberFormatCode)
                     : string.Empty;
+            if (!double.IsFinite(xs[point])) return string.Empty;
             if (item.XDisplayValues is { } display && point < display.Count)
                 return display[point];
             return ChartDataLabelTextPlanner.FormatAxisValue(chart.XAxisNumberFormat, xs[point], chart.XAxisNumberFormatCode);
@@ -85,7 +86,7 @@ public static class ChartXYDataTablePlanner
     private static string Value(IReadOnlyList<double?>? values, IReadOnlyList<string>? display, int point,
         ChartDataLabelNumberFormat format, string? formatCode)
     {
-        if (values is null || point >= values.Count || values[point] is not { } value)
+        if (values is null || point >= values.Count || values[point] is not { } value || !double.IsFinite(value))
             return string.Empty;
         return display is not null && point < display.Count
             ? display[point] : ChartDataLabelTextPlanner.FormatAxisValue(format, value, formatCode);

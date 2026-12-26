@@ -5,6 +5,86 @@ namespace FreeW.App.Presentation.Tests;
 public sealed class BibliographyRegionPlannerTests
 {
     [Fact]
+    public void NativeRefreshPlans_PreserveSourceSelectionAndSkipUnsupportedFields()
+    {
+        var document = TextDocument.CreateEmpty();
+        document.Blocks.Clear();
+        document.Sources.Add(new Source { Tag = "A", Author = "Adams", Title = "First" });
+        document.Sources.Add(new Source { Tag = "B", Author = "Brown", Title = "Second" });
+        var selected = new ComplexField(@" BIBLIOGRAPHY \m B ");
+        var unsupported = new ComplexField(@" BIBLIOGRAPHY \m Missing ");
+        document.Blocks.Add(new Paragraph("Selected")
+            { SpanningFieldStart = selected, SpanningFieldOwner = selected, EndsSpanningField = true });
+        document.Blocks.Add(new Paragraph("Keep")
+            { SpanningFieldStart = unsupported, SpanningFieldOwner = unsupported, EndsSpanningField = true });
+
+        var plan = BibliographyRegionPlanner.BuildNativeRefreshPlans(document).Should().ContainSingle().Which;
+        plan.DeleteIndicesDescending.Should().Equal(0);
+        plan.Paragraphs.Should().ContainSingle().Which.PlainText.Should().Contain("Brown").And.NotContain("Adams");
+        plan.Paragraphs[0].SpanningFieldStart.Should().BeSameAs(selected);
+    }
+
+    [Fact]
+    public void GeneratedRefresh_PreservesEditedFieldSwitchesAndDoesNotReplaceLockedFields()
+    {
+        var document = TextDocument.CreateEmpty();
+        document.Blocks.Clear();
+        document.Sources.Add(new Source { Tag = "A", Author = "Adams", Title = "First" });
+        document.Sources.Add(new Source { Tag = "B", Author = "Brown", Title = "Second" });
+        var owner = new ComplexField(@" BIBLIOGRAPHY \m B ");
+        document.Blocks.Add(new Paragraph("References") { StyleId = Citations.HeadingStyleId });
+        var entry = new Paragraph("Old")
+        {
+            StyleId = Citations.EntryStyleId, SpanningFieldStart = owner,
+            SpanningFieldOwner = owner, EndsSpanningField = true
+        };
+        document.Blocks.Add(entry);
+
+        var plan = BibliographyRegionPlanner.BuildRefreshPlan(document);
+        plan.Paragraphs[1].PlainText.Should().Contain("Brown").And.NotContain("Adams");
+        plan.Paragraphs[1].SpanningFieldStart.Should().BeSameAs(owner);
+
+        var locked = owner.WithLock(true);
+        entry.SpanningFieldOwner = locked;
+        var unchanged = BibliographyRegionPlanner.BuildRefreshPlan(document);
+        unchanged.DeleteIndicesDescending.Should().BeEmpty();
+        unchanged.Paragraphs.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void NativeRefreshPlans_RespectFieldOwnershipAndKeepInstructionsAndStyles()
+    {
+        var document = TextDocument.CreateEmpty();
+        document.Blocks.Clear();
+        document.Sources.Add(new Source { Tag = "Sm24", Author = "Smith", Title = "Work", Year = "2024" });
+        var first = new ComplexField(@" BIBLIOGRAPHY \l 2057 ");
+        var second = new ComplexField(@" BIBLIOGRAPHY \l 1033 ");
+        var locked = new ComplexField(@" BIBLIOGRAPHY ").WithLock(true);
+        document.Blocks.Add(new Paragraph("Heading"));
+        document.Blocks.Add(new Paragraph("Old entry")
+            { StyleId = "ImportedEntry", SpanningFieldStart = first, SpanningFieldOwner = first });
+        document.Blocks.Add(new Paragraph("Unrelated"));
+        document.Blocks.Add(new Paragraph("More")
+            { SpanningFieldOwner = first, EndsSpanningField = true });
+        document.Blocks.Add(new Paragraph("Other")
+            { SpanningFieldStart = second, SpanningFieldOwner = second, EndsSpanningField = true });
+        document.Blocks.Add(new Paragraph("Locked")
+            { SpanningFieldStart = locked, SpanningFieldOwner = locked, EndsSpanningField = true });
+
+        var plans = BibliographyRegionPlanner.BuildNativeRefreshPlans(document);
+
+        plans.Should().HaveCount(2);
+        plans[0].DeleteIndicesDescending.Should().Equal(4);
+        plans[1].DeleteIndicesDescending.Should().Equal(3, 1);
+        var entry = plans[1].Paragraphs.Single();
+        entry.StyleId.Should().Be("ImportedEntry");
+        entry.SpanningFieldStart.Should().BeSameAs(first);
+        entry.SpanningFieldOwner!.Instruction.Should().Be(first.Instruction);
+        entry.EndsSpanningField.Should().BeTrue();
+        entry.PlainText.Should().Contain("Smith");
+    }
+
+    [Fact]
     public void BuildInsertPlan_ClampsInsertIndexAndBuildsStyledBibliography()
     {
         var document = TextDocument.CreateEmpty();

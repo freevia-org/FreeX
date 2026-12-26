@@ -195,7 +195,7 @@ public partial class SortFilterTests
     }
 
     [Fact]
-    public void Sort_MovesManualHiddenRowsWithRowsAndUndoRestores()
+    public void Sort_PinsManualHiddenRowsAndUndoRestores()
     {
         var (wb, sheet, ctx) = MakeContext();
         var sid = sheet.Id;
@@ -212,11 +212,16 @@ public partial class SortFilterTests
 
         cmd.Apply(ctx);
 
-        sheet.HiddenRows.Should().BeEquivalentTo(new[] { 1u });
+        sheet.HiddenRows.Should().BeEquivalentTo(new[] { 2u });
+        sheet.GetValue(1, 1).Should().Be(new NumberValue(2));
+        sheet.GetValue(2, 1).Should().Be(new NumberValue(1));
+        sheet.GetValue(3, 1).Should().Be(new NumberValue(3));
 
         cmd.Revert(ctx);
 
         sheet.HiddenRows.Should().BeEquivalentTo(new[] { 2u });
+        sheet.GetValue(1, 1).Should().Be(new NumberValue(3));
+        sheet.GetValue(3, 1).Should().Be(new NumberValue(2));
     }
 
     // ── Filter tests ──────────────────────────────────────────────────────────

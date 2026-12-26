@@ -6,6 +6,24 @@ namespace FreeW.App.Presentation.Tests.Options;
 public sealed class FreeWOptionsRuntimeSessionTests
 {
     [Fact]
+    public void PrintBackgroundPreferenceMergesOnlyWhenEdited()
+    {
+        var live = new FreeWOptions();
+        var session = new FreeWOptionsRuntimeSession(live);
+        var fresh = new FreeWOptions { PrintBackgroundColorsAndImages = true };
+        FreeWOptions? saved = null;
+        session.ApplyAndPersist(live.Clone(), value => { saved = value; return true; }, () => fresh);
+        saved!.PrintBackgroundColorsAndImages.Should().BeTrue();
+        live.PrintBackgroundColorsAndImages.Should().BeTrue();
+
+        var edited = live.Clone();
+        edited.PrintBackgroundColorsAndImages = false;
+        session.ApplyAndPersist(edited, value => { saved = value; return true; }, () => fresh);
+        saved!.PrintBackgroundColorsAndImages.Should().BeFalse();
+        live.PrintBackgroundColorsAndImages.Should().BeFalse();
+    }
+
+    [Fact]
     public void ConstructorNormalizesLiveOptionsAndProjectsEditorTypingState()
     {
         var live = new FreeWOptions

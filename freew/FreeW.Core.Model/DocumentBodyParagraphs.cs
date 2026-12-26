@@ -7,6 +7,40 @@ namespace FreeW.Core.Model;
 /// </summary>
 internal static class DocumentBodyParagraphs
 {
+    internal static DocumentParagraphAddress? AddressOf(TextDocument document, Paragraph paragraph)
+    {
+        foreach (var location in Enumerate(document))
+            if (ReferenceEquals(location.Paragraph, paragraph))
+                return new DocumentParagraphAddress(location.BlockIndex, location.TableParagraph);
+        return null;
+    }
+
+    internal static Paragraph? Resolve(TextDocument document, DocumentParagraphAddress address)
+    {
+        if (address.BlockIndex < 0 || address.BlockIndex >= document.Blocks.Count)
+            return null;
+        if (address.TableParagraph is not { } current)
+            return document.Blocks[address.BlockIndex] as Paragraph;
+        if (document.Blocks[address.BlockIndex] is not Table table)
+            return null;
+        while (true)
+        {
+            if (current.RowIndex < 0 || current.RowIndex >= table.Rows.Count)
+                return null;
+            var cells = table.Rows[current.RowIndex].Cells;
+            if (current.CellIndex < 0 || current.CellIndex >= cells.Count)
+                return null;
+            var cell = cells[current.CellIndex];
+            if (current.NestedParagraph is not { } child)
+                return current.ParagraphIndex >= 0 && current.ParagraphIndex < cell.Paragraphs.Count
+                    ? cell.Paragraphs[current.ParagraphIndex] : null;
+            if (current.NestedTableIndex is not { } index || index < 0 || index >= cell.NestedTables.Count)
+                return null;
+            table = cell.NestedTables[index];
+            current = child;
+        }
+    }
+
     public static IEnumerable<DocumentBodyParagraphLocation> Enumerate(TextDocument document)
     {
         ArgumentNullException.ThrowIfNull(document);
@@ -41,7 +75,7 @@ internal static class DocumentBodyParagraphs
     internal static IEnumerable<(Paragraph Paragraph, int RowIndex)> EnumerateTable(Table table) =>
         EnumerateTableLocations(table).Select(location => (location.Paragraph, location.Address.RowIndex));
 
-    private static IEnumerable<(Paragraph Paragraph, TableParagraphAddress Address)> EnumerateTableLocations(
+    internal static IEnumerable<(Paragraph Paragraph, TableParagraphAddress Address)> EnumerateTableLocations(
         Table table)
     {
         for (var rowIndex = 0; rowIndex < table.Rows.Count; rowIndex++)
@@ -80,3 +114,5 @@ internal readonly record struct DocumentBodyParagraphLocation(
     int BlockIndex,
     Paragraph Paragraph,
     TableParagraphAddress? TableParagraph = null);
+
+internal readonly record struct DocumentParagraphAddress(int BlockIndex, TableParagraphAddress? TableParagraph);

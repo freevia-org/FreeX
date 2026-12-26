@@ -27,7 +27,7 @@ public sealed partial class WorksheetContextMenuPlannerTests
             [
                 "Insert",
                 "Delete",
-                "Row Height",
+                "Row Height...",
                 "Hide",
                 "Unhide"
             ],
@@ -44,12 +44,11 @@ public sealed partial class WorksheetContextMenuPlannerTests
         {
             WorksheetContextMenuTargetKind.ColumnSelection,
             [
-                "Insert Column Left",
-                "Delete Column(s)",
+                "Insert",
+                "Delete",
                 "Column Width...",
-                "AutoFit Column Width",
-                "Group",
-                "Ungroup"
+                "Hide",
+                "Unhide"
             ],
             [
                 "Insert...",
@@ -147,7 +146,7 @@ public sealed partial class WorksheetContextMenuPlannerTests
         {
             WorksheetContextMenuTargetKind.RowSelection,
             [
-                new("Row Height", WorksheetContextMenuAction.RowHeight, AccessHeader: "Row _Height"),
+                new("Row Height...", WorksheetContextMenuAction.RowHeight, AccessHeader: "Row _Height..."),
                 new("Hide", WorksheetContextMenuAction.HideRows, AccessHeader: "_Hide"),
                 new("Unhide", WorksheetContextMenuAction.UnhideRows, AccessHeader: "Un_hide")
             ]
@@ -156,9 +155,8 @@ public sealed partial class WorksheetContextMenuPlannerTests
             WorksheetContextMenuTargetKind.ColumnSelection,
             [
                 new("Column Width...", WorksheetContextMenuAction.ColumnWidth, AccessHeader: "Column _Width..."),
-                new("AutoFit Column Width", WorksheetContextMenuAction.AutoFitColumnWidth, AccessHeader: "AutoFit Column Wi_dth"),
-                new("Hide Columns", WorksheetContextMenuAction.HideColumns, AccessHeader: "Hide Col_umns"),
-                new("Unhide Columns", WorksheetContextMenuAction.UnhideColumns, AccessHeader: "Unhide Co_lumns")
+                new("Hide", WorksheetContextMenuAction.HideColumns, AccessHeader: "_Hide"),
+                new("Unhide", WorksheetContextMenuAction.UnhideColumns, AccessHeader: "Un_hide")
             ]
         }
     };

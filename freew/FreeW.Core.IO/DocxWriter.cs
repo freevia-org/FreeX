@@ -115,6 +115,8 @@ public static partial class DocxWriter
         // keep round-tripping tagged as placeholder text via a stale w:showingPlcHdr. Mutates `document`'s
         // runs in place to clear that stale flag, mirroring how the reader already mutates on load.
         preservedParts = CustomXmlDataBindingResolver.WriteBoundTextEdits(document, preservedParts);
+        preservedParts = ChartSeriesValuePreservation.Prepare(
+            EnumerateParagraphs(document).SelectMany(p => p.Runs).Select(r => r.Chart).OfType<Chart>(), preservedParts);
         var usedPartNames = CreateUsedPartNameSet(preservedParts);
 
         // Assign a relationship + media id to every inline image up front so document.xml, the
@@ -128,7 +130,7 @@ public static partial class DocxWriter
         var embeddedObjects = CollectEmbeddedObjects(document, images, usedPartNames);
         // Charts and SmartArt share the document-wide wp:docPr id space with ordinary images and shapes.
         // Collect embedded-object icons first so every subsequent drawing family can reserve a disjoint range.
-        var charts = CollectCharts(document, usedPartNames, drawingIdSeed: images.Count);
+        var charts = CollectCharts(document, usedPartNames, preservedParts, drawingIdSeed: images.Count);
         // Assign four relationship ids + four part names to every inline SmartArt diagram the same way
         // (a diagram is four separate XML parts referenced from the run drawing by dgm:relIds).
         var smartArts = CollectSmartArts(document, drawingIdSeed: images.Count + charts.Count);
@@ -270,7 +272,7 @@ public static partial class DocxWriter
             || hasBackground
             || hasEmbeddedFonts
             || hasPreservedSettings
-            || BuildCompat(document.CompatibilityMode, document.CompatibilityFlags) is not null
+            || BuildCompat(document.CompatibilityMode, document.CompatibilityFlags, document.DoNotFlipMirrorIndents) is not null
             || !document.FootnoteNumbering.IsDefault
             || !document.EndnoteNumbering.IsDefault;
 
@@ -344,7 +346,7 @@ public static partial class DocxWriter
         WritePart(archive, "word/styles.xml", BuildStyles(document, preservedNumbering));
         WritePart(archive, ThemePartName.TrimStart('/'), BuildTheme(document.Theme));
         if (hasSettings)
-            WritePart(archive, SettingsPartName.TrimStart('/'), BuildSettings(document.Protection, document.DoNotDisplayPageBoundaries, document.RemovePersonalInformation, document.HideSpellingErrors, document.HideGrammaticalErrors, document.AutomaticallyUpdateStylesFromTemplate, document.UpdateFieldsOnOpen, document.TrackRevisions, document.DoNotTrackMoves, document.DoNotTrackFormatting, document.DoNotAutoCompressPictures, document.EmbedSystemFonts, document.SaveSubsetFonts, document.PageBordersDoNotSurroundHeader, document.PageBordersDoNotSurroundFooter, document.Page, hasBackground, hasEmbeddedFonts, document.FootnoteNumbering, document.EndnoteNumbering, document.Preserved.OriginalSettings, anyDifferentOddEvenPages, document.CompatibilityMode, document.CompatibilityFlags));
+            WritePart(archive, SettingsPartName.TrimStart('/'), BuildSettings(document.Protection, document.DoNotDisplayPageBoundaries, document.RemovePersonalInformation, document.HideSpellingErrors, document.HideGrammaticalErrors, document.AutomaticallyUpdateStylesFromTemplate, document.UpdateFieldsOnOpen, document.TrackRevisions, document.DoNotTrackMoves, document.DoNotTrackFormatting, document.DoNotAutoCompressPictures, document.EmbedSystemFonts, document.SaveSubsetFonts, document.PageBordersDoNotSurroundHeader, document.PageBordersDoNotSurroundFooter, document.Page, hasBackground, hasEmbeddedFonts, document.FootnoteNumbering, document.EndnoteNumbering, document.Preserved.OriginalSettings, anyDifferentOddEvenPages, document.CompatibilityMode, document.CompatibilityFlags, document.DoNotFlipMirrorIndents));
         if (hasBibliography)
             WritePart(archive, BibliographyPartName.TrimStart('/'), BuildBibliographySources(document));
         // Embedded fonts: word/fontTable.xml + its rels + one obfuscated .odttf per embedded style.
@@ -432,9 +434,17 @@ public static partial class DocxWriter
             // F2: the data part carries a dgm:dataModelExt pointing at the rendered-geometry drawing part.
             // Word resolves that relationship against document.xml.rels, matching native Word packages.
             WritePart(archive, "word/diagrams/" + smartArt.DataFileName, BuildDiagramData(smartArt.SmartArt, smartArt.DrawingRelationshipId));
-            WritePart(archive, "word/diagrams/" + smartArt.LayoutFileName, BuildDiagramLayout(smartArt.SmartArt));
-            WritePart(archive, "word/diagrams/" + smartArt.QuickStyleFileName, BuildDiagramQuickStyle(smartArt.SmartArt));
-            WritePart(archive, "word/diagrams/" + smartArt.ColorsFileName, BuildDiagramColors(smartArt.SmartArt));
+            var diagram = smartArt.SmartArt;
+            var imported = diagram.ImportedDefinitions;
+            WritePart(archive, "word/diagrams/" + smartArt.LayoutFileName,
+                ReadImportedDefinition(imported?.Kind == diagram.Kind && imported.LayoutId == diagram.LayoutId
+                    ? imported.LayoutXml : null, "layoutDef") ?? BuildDiagramLayout(diagram));
+            WritePart(archive, "word/diagrams/" + smartArt.QuickStyleFileName,
+                ReadImportedDefinition(imported?.StyleId == diagram.StyleId ? imported?.StyleXml : null, "styleDef")
+                    ?? BuildDiagramQuickStyle(diagram));
+            WritePart(archive, "word/diagrams/" + smartArt.ColorsFileName,
+                ReadImportedDefinition(imported?.ColorSchemeId == diagram.ColorSchemeId ? imported?.ColorsXml : null, "colorsDef")
+                    ?? BuildDiagramColors(diagram));
             WritePart(archive, "word/diagrams/" + smartArt.DrawingFileName, BuildDiagramDrawing(smartArt.SmartArt));
         }
         // Unmodelled-but-preserved parts (customXml/*, word/webSettings.xml): re-emitted byte-for-byte. Their
@@ -515,13 +525,14 @@ public static partial class DocxWriter
     private static List<ChartPart> CollectCharts(
         TextDocument document,
         HashSet<string> usedPartNames,
+        IReadOnlyList<PreservedPart> preservedParts,
         int drawingIdSeed = 0)
     {
         var charts = new List<ChartPart>();
         foreach (var paragraph in EnumerateParagraphs(document))
             foreach (var run in paragraph.Runs)
             {
-                if (run.Chart is { } chart)
+                if (run.Chart is { } chart && !ChartSourceFingerprint.CanPreserve(chart, preservedParts, document.Preserved.Parts))
                     Add(chart);
                 if (run.DrawingGroup is { } group)
                     foreach (var groupedChart in EnumerateDrawingGroupChildren(group).OfType<Chart>())
@@ -628,6 +639,27 @@ public static partial class DocxWriter
         string DrawingRelationshipId,
         string DrawingFileName,
         uint DrawingId);
+
+    private static XDocument? ReadImportedDefinition(string? xml, string rootName)
+    {
+        if (string.IsNullOrEmpty(xml))
+            return null;
+
+        try
+        {
+            using var input = new StringReader(xml);
+            using var reader = XmlReader.Create(input, SecureXmlReaderSettings.Create());
+            var document = XDocument.Load(reader);
+            return document.Root?.Name == Dgm + rootName
+                && !document.Descendants().Attributes().Any(attribute => attribute.Name.Namespace == R
+                    && !string.IsNullOrEmpty(attribute.Value))
+                ? document : null;
+        }
+        catch (XmlException)
+        {
+            return null;
+        }
+    }
 
     private static List<SmartArtPart> CollectSmartArts(TextDocument document, int drawingIdSeed = 0)
     {
@@ -803,6 +835,35 @@ public static partial class DocxWriter
         var headerCount = 0;
         var footerCount = 0;
         var linkRequiredSlots = CollectLinkRequiredHeaderFooters(document);
+        var watermarkResets = new HashSet<(PageSettings Page, HeaderFooterType Type)>();
+        var inheritedWatermarks = new HashSet<HeaderFooterType>();
+        var orderedSections = document.Blocks.OfType<Paragraph>()
+            .Where(p => p.SectionBreak is not null)
+            .Select(p => (p.SectionBreak!.Page, p.SectionBreak.HeadersFooters))
+            .Append((document.Page, document.FinalSectionHeadersFooters));
+        foreach (var (page, headers) in orderedSections)
+        {
+            foreach (var type in new[] { HeaderFooterType.Default, HeaderFooterType.Even, HeaderFooterType.First })
+            {
+                var header = type switch
+                {
+                    HeaderFooterType.Even => headers.EvenHeader,
+                    HeaderFooterType.First => headers.FirstHeader,
+                    _ => headers.Header
+                };
+                if (page.UseHeaderWatermarkVariants && type != HeaderFooterType.Default && header is null)
+                    continue;
+                if (ResolveHeaderWatermark(page, type, header) is not null)
+                {
+                    if (page.UseHeaderWatermarkVariants || type == HeaderFooterType.Default
+                        || type == HeaderFooterType.Even && page.DifferentOddEvenPages
+                        || type == HeaderFooterType.First && page.DifferentFirstPage)
+                        inheritedWatermarks.Add(type);
+                }
+                else if (inheritedWatermarks.Remove(type))
+                    watermarkResets.Add((page, type));
+            }
+        }
 
         void AddSlot(Section? section, SectionHeadersFooters hf, PageSettings page, bool legacyFinal)
         {
@@ -811,13 +872,15 @@ public static partial class DocxWriter
             // discovery order. We therefore reserve indices 1 (default) and 2 (even) for the final section.
             void AddPart(bool isHeader, HeaderFooterType type, HeaderFooter? content)
             {
-                var watermark = isHeader ? ResolveWordVisibleWatermark(page) : null;
+                var watermark = isHeader ? ResolveHeaderWatermark(page, type, content) : null;
                 var hasWatermark = watermark is not null;
                 // A blank header/footer is normally not worth a part -- except when the section owns it
                 // precisely to STOP inheriting an earlier section's content ("Link to Previous" off). Without
                 // its own reference Word (and our reader) would treat the section as linked again.
-                var keepsSectionUnlinked = content is not null && linkRequiredSlots.Contains(content);
-                if ((content is null || content.IsEmpty) && !hasWatermark && !keepsSectionUnlinked)
+                var keepsSectionUnlinked = content is not null && (linkRequiredSlots.Contains(content)
+                    || isHeader && page.UseHeaderWatermarkVariants && type != HeaderFooterType.Default);
+                var resetsWatermark = isHeader && watermarkResets.Contains((page, type));
+                if ((content is null || content.IsEmpty) && !hasWatermark && !keepsSectionUnlinked && !resetsWatermark)
                     return;
                 content ??= new HeaderFooter();
                 int index;
@@ -882,11 +945,15 @@ public static partial class DocxWriter
             // A section whose own flag is off normally drops its even/first header/footer, with one exception:
             // when a LATER section turns the flag on and is linked to previous it inherits exactly that part,
             // so dropping it would silently blank the later section after a save/reopen (linkRequiredSlots).
-            if (page.DifferentOddEvenPages || linkRequiredSlots.Contains(hf.EvenHeader!))
+            if (page.DifferentOddEvenPages || linkRequiredSlots.Contains(hf.EvenHeader!)
+                || page.UseHeaderWatermarkVariants && hf.EvenHeader is not null
+                || watermarkResets.Contains((page, HeaderFooterType.Even)))
                 AddPart(isHeader: true, HeaderFooterType.Even, hf.EvenHeader);
             if (page.DifferentOddEvenPages || linkRequiredSlots.Contains(hf.EvenFooter!))
                 AddPart(isHeader: false, HeaderFooterType.Even, hf.EvenFooter);
-            if (page.DifferentFirstPage || linkRequiredSlots.Contains(hf.FirstHeader!))
+            if (page.DifferentFirstPage || linkRequiredSlots.Contains(hf.FirstHeader!)
+                || page.UseHeaderWatermarkVariants && hf.FirstHeader is not null
+                || watermarkResets.Contains((page, HeaderFooterType.First)))
                 AddPart(isHeader: true, HeaderFooterType.First, hf.FirstHeader);
             if (page.DifferentFirstPage || linkRequiredSlots.Contains(hf.FirstFooter!))
                 AddPart(isHeader: false, HeaderFooterType.First, hf.FirstFooter);
@@ -973,9 +1040,19 @@ public static partial class DocxWriter
     // A custom FreeW text-watermark property is editable metadata, not a Word-visible watermark by
     // itself. Keep the distinction on save: an imported package with no VML shape must not gain one.
     // Explicit disabled VML remains materialized because its retained source payload is authoritative.
-    private static WatermarkOptions? ResolveWordVisibleWatermark(PageSettings page)
+    private static WatermarkOptions? ResolveHeaderWatermark(PageSettings page, HeaderFooterType type, HeaderFooter? header)
     {
-        var watermark = page.EffectiveWatermark;
+        var watermark = page.UseHeaderWatermarkVariants && type != HeaderFooterType.Default
+            ? header?.WatermarkOptions
+            : page.EffectiveWatermark;
+        return ResolveWordVisibleWatermark(watermark);
+    }
+
+    private static WatermarkOptions? ResolveWordVisibleWatermark(PageSettings page) =>
+        ResolveWordVisibleWatermark(page.EffectiveWatermark);
+
+    private static WatermarkOptions? ResolveWordVisibleWatermark(WatermarkOptions? watermark)
+    {
         if (watermark is not { IsPicture: false, NativeVmlTextPathEnabled: false })
             return watermark;
 
@@ -1621,7 +1698,7 @@ public static partial class DocxWriter
         foreach (var paragraph in EnumerateParagraphs(document))
             foreach (var run in paragraph.Runs)
             {
-                if (run.Chart is not null)
+                if (run.Chart is not null && !ChartSourceFingerprint.CanPreserve(run.Chart, preservedParts, document.Preserved.Parts))
                     chartsByRun[run] = charts[nextChart++];
                 if (run.EmbeddedObject is not null)
                     embeddedByRun[run] = embeddedObjects[nextEmbedded++];
@@ -2678,17 +2755,22 @@ public static partial class DocxWriter
                 var tcPr = BuildCellProperties(cell, effectiveShade);
                 if (tcPr is not null)
                     tc.Add(tcPr);
-                // Nested tables are written before the cell's own paragraphs: a table cell must always end
-                // with a paragraph (Word itself always inserts a trailing empty one after a nested table),
-                // and cell.Paragraphs already guarantees at least one entry below, so this ordering keeps
-                // every cell's content schema-valid regardless of whether it also has real text paragraphs.
-                foreach (var nestedTable in cell.NestedTables)
-                    tc.Add(BuildTable(nestedTable, drawings, hyperlinks, preservedNumbering, restartOverrides));
-                if (cell.Paragraphs.Count == 0)
-                    tc.Add(new XElement(W + "p"));
-                else
-                    foreach (var paragraph in cell.Paragraphs)
+                var endsWithParagraph = false;
+                foreach (var child in TextDocumentStoryTraversal.EnumerateCellBlocks(cell))
+                {
+                    if (child is Table nestedTable)
+                    {
+                        tc.Add(BuildTable(nestedTable, drawings, hyperlinks, preservedNumbering, restartOverrides));
+                        endsWithParagraph = false;
+                    }
+                    else if (child is Paragraph paragraph)
+                    {
                         tc.Add(BuildParagraph(isHeaderRow ? BoldHeaderParagraph(paragraph) : paragraph, drawings, hyperlinks, preservedNumbering: preservedNumbering, restartOverrides: restartOverrides));
+                        endsWithParagraph = true;
+                    }
+                }
+                if (!endsWithParagraph)
+                    tc.Add(new XElement(W + "p"));
                 tr.Add(tc);
             }
             tbl.Add(tr);
@@ -3686,6 +3768,11 @@ public static partial class DocxWriter
                 {
                     if (text.Length == 0)
                         return;
+                    if (!instructionText)
+                    {
+                        elements.Add(WithProps(BuildRunTextContent(text, "t")));
+                        return;
+                    }
                     elements.Add(WithProps(new XElement(
                         instructionText ? W + "instrText" : W + "t",
                         new XAttribute(XNamespace.Xml + "space", "preserve"),
@@ -3965,6 +4052,9 @@ public static partial class DocxWriter
         if (f.ContextualSpacing is { } contextualSpacing)
             pPr.Add(new XElement(W + "contextualSpacing",
                 contextualSpacing ? null : new XAttribute(W + "val", "0")));
+        if (f.MirrorIndents is { } mirrorIndents)
+            pPr.Add(new XElement(W + "mirrorIndents",
+                mirrorIndents ? null : new XAttribute(W + "val", "0")));
         if (f.Alignment == TextAlignment.Left && f.AlignmentIsSet)
             pPr.Add(new XElement(W + "jc", new XAttribute(W + "val", "left")));
         if (f.Alignment != TextAlignment.Left)
@@ -4053,6 +4143,7 @@ public static partial class DocxWriter
                 TabStopAlignment.Center => "center",
                 TabStopAlignment.Right => "right",
                 TabStopAlignment.Decimal => "decimal",
+                TabStopAlignment.Bar => "bar",
                 _ => "left"
             }),
             new XAttribute(W + "pos", PointsToDxa(stop.PositionPt)));
@@ -4062,6 +4153,8 @@ public static partial class DocxWriter
                 TabLeader.Dots => "dot",
                 TabLeader.Dashes => "hyphen",
                 TabLeader.Underline => "underscore",
+                TabLeader.Heavy => "heavy",
+                TabLeader.MiddleDot => "middleDot",
                 _ => "none"
             }));
         return tab;
@@ -4261,9 +4354,14 @@ public static partial class DocxWriter
         // switches (e.g. " REF _Ref1 \h "), wrapping a run whose w:t is the cached resolved display text. The
         // reader recovers the field from the instruction and the cached text from the wrapped run.
         if (run.CrossReference is { } crossReference)
-            return new XElement(W + "fldSimple",
-                new XAttribute(W + "instr", CrossReferenceInstruction(crossReference)),
-                BuildTextRun(run, drawings, hyperlinks, preservedNumbering, restartOverrides));
+        {
+            var fieldElement = new XElement(W + "fldSimple",
+                new XAttribute(W + "instr", CrossReferenceInstruction(crossReference)));
+            if (run.FieldLocked)
+                fieldElement.Add(new XAttribute(W + "fldLock", "1"));
+            fieldElement.Add(BuildTextRun(run, drawings, hyperlinks, preservedNumbering, restartOverrides));
+            return fieldElement;
+        }
 
         // A table-cell formula field (Word's Table > Data > Formula) emits a w:fldSimple whose w:instr is
         // the formula plus an optional number-format switch (e.g. " =SUM(ABOVE) \# "#,##0.00" "), wrapping a
@@ -4291,11 +4389,13 @@ public static partial class DocxWriter
         // Carry the run's real formatting (forcing vertAlign=superscript) so a bold/coloured/sized
         // marker is preserved rather than discarded.
         if (run.FootnoteId is { } footnoteId)
-            return MarkerRun(run, new XElement(W + "footnoteReference", new XAttribute(W + "id", footnoteId)));
+            return MarkerRun(run, new XElement(W + "footnoteReference", new XAttribute(W + "id", footnoteId),
+                run.CustomNoteMarkFollows ? new XAttribute(W + "customMarkFollows", "1") : null));
 
         // An endnote reference is a superscript run carrying a w:endnoteReference (no literal text).
         if (run.EndnoteId is { } endnoteId)
-            return MarkerRun(run, new XElement(W + "endnoteReference", new XAttribute(W + "id", endnoteId)));
+            return MarkerRun(run, new XElement(W + "endnoteReference", new XAttribute(W + "id", endnoteId),
+                run.CustomNoteMarkFollows ? new XAttribute(W + "customMarkFollows", "1") : null));
 
         // The textless comment anchor run carries the w:commentReference for its id (no literal text).
         // Guarded against document.Comments (drawings.ValidCommentIds): a reference run whose comment was
@@ -4404,7 +4504,7 @@ public static partial class DocxWriter
         }
         if (rPr is not null)
             r.Add(rPr);
-        if (run.PreservedDrawing is { } preservedDrawing)
+        if ((run.PreservedDrawing ?? (drawings.Charts.ContainsKey(run) ? null : ChartSourceFingerprint.OriginalDrawing(run.Chart))) is { } preservedDrawing)
             r.Add(BuildPreservedDrawing(preservedDrawing, drawings.PreservedDrawingRelIds));
         else if (run.DrawingGroup is not null)
             r.Add(BuildDrawingGroupDrawing(run.DrawingGroup, drawings, hyperlinks, preservedNumbering, restartOverrides));
@@ -4884,7 +4984,7 @@ public static partial class DocxWriter
                 new XElement(Wp + "effectExtent",
                     new XAttribute("l", 0), new XAttribute("t", 0),
                     new XAttribute("r", 0), new XAttribute("b", 0)),
-                BuildWrap(image.Wrapping, image.WrapTextSide),
+                BuildWrap(image.Wrapping, image.WrapTextSide, image.WrapPolygon),
                 BuildDocPr(part),
                 BuildPicGraphic(part, cx, cy)));
     }
@@ -4924,7 +5024,7 @@ public static partial class DocxWriter
                 new XElement(Wp + "effectExtent",
                     new XAttribute("l", 0), new XAttribute("t", 0),
                     new XAttribute("r", 0), new XAttribute("b", 0)),
-                BuildWrap(placement.Wrapping, placement.WrapTextSide),
+                BuildWrap(placement.Wrapping, placement.WrapTextSide, placement.WrapPolygon),
                 docPr,
                 graphic));
     }
@@ -4949,13 +5049,13 @@ public static partial class DocxWriter
     /// The single wrap element for a floating wrapping mode: wp:wrapSquare (square), wp:wrapTight (tight
     /// with a rectangular wrap polygon), wp:wrapTopAndBottom, or wp:wrapNone for the front/behind modes.
     /// </summary>
-    private static XElement BuildWrap(ImageWrapping wrapping, FloatingWrapTextSide wrapTextSide) => wrapping switch
+    private static XElement BuildWrap(ImageWrapping wrapping, FloatingWrapTextSide wrapTextSide, FloatingWrapPolygon? polygon) => wrapping switch
     {
         ImageWrapping.Square => new XElement(Wp + "wrapSquare", new XAttribute("wrapText", WrapTextSideToken(wrapTextSide))),
-        ImageWrapping.Tight => new XElement(
-            Wp + "wrapTight",
+        ImageWrapping.Tight or ImageWrapping.Through => new XElement(
+            Wp + (wrapping == ImageWrapping.Tight ? "wrapTight" : "wrapThrough"),
             new XAttribute("wrapText", WrapTextSideToken(wrapTextSide)),
-            BuildRectangularWrapPolygon()),
+            polygon is { Points.Count: >= 3 } ? BuildWrapPolygon(polygon) : BuildRectangularWrapPolygon()),
         ImageWrapping.TopAndBottom => new XElement(Wp + "wrapTopAndBottom"),
         _ => new XElement(Wp + "wrapNone"), // Behind / InFront both wrap none (distinguished by @behindDoc).
     };
@@ -4967,6 +5067,14 @@ public static partial class DocxWriter
         FloatingWrapTextSide.Largest => "largest",
         _ => "bothSides"
     };
+
+    private static XElement BuildWrapPolygon(FloatingWrapPolygon polygon) =>
+        new(Wp + "wrapPolygon",
+            new XAttribute("edited", polygon.Edited ? "1" : "0"),
+            polygon.Points.Select((point, index) => new XElement(
+                Wp + (index == 0 ? "start" : "lineTo"),
+                new XAttribute("x", point.X),
+                new XAttribute("y", point.Y))));
 
     private static XElement BuildRectangularWrapPolygon() =>
         new(
@@ -8083,24 +8191,49 @@ public static partial class DocxWriter
         {
             var name = chart.Series[c].Name;
             if (!string.IsNullOrEmpty(name))
-                headerRow.Add(EmbeddedChartWorkbookPackage.InlineStringCell($"{ColumnLetter(c + 1)}1", name));
+                headerRow.Add(EmbeddedChartWorkbookPackage.InlineStringCell($"{ChartSeriesColumn(chart, c)}1", name));
         }
+        if (chart.Kind == ChartKind.Bubble)
+            for (var c = 0; c < chart.Series.Count; c++)
+            {
+                var name = chart.Series[c].Name;
+                headerRow.Add(EmbeddedChartWorkbookPackage.InlineStringCell($"{BubbleSizeColumn(chart, c)}1",
+                    $"{(string.IsNullOrEmpty(name) ? $"Series {c + 1}" : name)} Size"));
+            }
         if (headerRow.HasElements)
             sheetData.Add(headerRow);
 
-        for (var rowIdx = 0; rowIdx < chart.Categories.Count; rowIdx++)
+        var rowCount = Math.Max(chart.Categories.Count, chart.Series.Select(series => series.Values.Count).DefaultIfEmpty().Max());
+        for (var rowIdx = 0; rowIdx < rowCount; rowIdx++)
         {
             var rowNumber = rowIdx + 2; // data starts on row 2
             var row = new XElement(s + "row", new XAttribute("r", rowNumber));
-            row.Add(EmbeddedChartWorkbookPackage.InlineStringCell($"A{rowNumber}", chart.Categories[rowIdx]));
+            if (rowIdx < chart.Categories.Count)
+            {
+                var depth = ChartCategoryColumnCount(chart);
+                for (var level = depth - 2; level >= 0; level--)
+                    if (rowIdx < chart.CategoryParentLevels[level].Count
+                        && chart.CategoryParentLevels[level][rowIdx] is { } label)
+                        row.Add(EmbeddedChartWorkbookPackage.InlineStringCell(
+                            $"{ColumnLetter(depth - 2 - level)}{rowNumber}", label));
+                if (chart.Kind is ChartKind.Scatter or ChartKind.Bubble)
+                    row.Add(ChartNumberCell(s, $"A{rowNumber}", ChartXValue(chart.Categories[rowIdx], rowIdx)));
+                else
+                    row.Add(EmbeddedChartWorkbookPackage.InlineStringCell($"{ColumnLetter(depth - 1)}{rowNumber}", chart.Categories[rowIdx]));
+            }
             for (var c = 0; c < chart.Series.Count; c++)
             {
                 var values = chart.Series[c].Values;
                 if (rowIdx < values.Count)
                     row.Add(new XElement(s + "c",
-                        new XAttribute("r", $"{ColumnLetter(c + 1)}{rowNumber}"),
+                        new XAttribute("r", $"{ChartSeriesColumn(chart, c)}{rowNumber}"),
                         new XElement(s + "v", values[rowIdx].ToString(System.Globalization.CultureInfo.InvariantCulture))));
             }
+            if (chart.Kind == ChartKind.Bubble)
+                for (var c = 0; c < chart.Series.Count; c++)
+                    if (rowIdx < chart.Series[c].Values.Count)
+                        row.Add(ChartNumberCell(s, $"{BubbleSizeColumn(chart, c)}{rowNumber}",
+                            ChartKindNormalizer.BubbleSizeAt(chart.Series[c], rowIdx)));
             sheetData.Add(row);
         }
 
@@ -8119,8 +8252,23 @@ public static partial class DocxWriter
             WritePart);
     }
 
+    private static XElement ChartNumberCell(XNamespace s, string address, double value) =>
+        new(s + "c", new XAttribute("r", address),
+            new XElement(s + "v", value.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+
+    private static int ChartCategoryColumnCount(Chart chart) =>
+        chart.Kind is ChartKind.Scatter or ChartKind.Bubble ? 1 : 1 + chart.CategoryParentLevels.Count;
+
+    private static string ChartSeriesColumn(Chart chart, int index) => ColumnLetter(ChartCategoryColumnCount(chart) + index);
+
+    private static string BubbleSizeColumn(Chart chart, int index) => ColumnLetter(chart.Series.Count + 1 + index);
+
+    private static double ChartXValue(string category, int index) =>
+        double.TryParse(category, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out var x)
+            && double.IsFinite(x) ? x : index + 1;
+
     /// <summary>Builds a c:title carrying a single rich-text run with the chart title text.</summary>
-    private static XElement BuildChartTitle(string title) =>
+    internal static XElement BuildChartTitle(string title) =>
         new(C + "title",
             new XElement(C + "tx",
                 new XElement(C + "rich",
@@ -8206,13 +8354,13 @@ public static partial class DocxWriter
             new XElement(C + "idx", new XAttribute("val", index)),
             new XElement(C + "order", new XAttribute("val", index)));
 
-        ser.Add(BuildSeriesName(series, index));
+        ser.Add(BuildSeriesName(chart, series, index));
         if (UsesPerPointPalette(chart))
             ser.Add(BuildDataPointProperties(chart, series));
         else
             ser.Add(BuildSeriesProperties(chart, index));
-        ser.Add(BuildCategoryCache(chart.Categories));
-        ser.Add(BuildValueCache(series.Values, index));
+        ser.Add(BuildCategoryCache(chart));
+        ser.Add(BuildValueCache(chart, series.Values, index));
         return ser;
     }
 
@@ -8227,7 +8375,7 @@ public static partial class DocxWriter
             new XElement(C + "idx", new XAttribute("val", index)),
             new XElement(C + "order", new XAttribute("val", index)));
 
-        ser.Add(BuildSeriesName(series, index));
+        ser.Add(BuildSeriesName(chart, series, index));
         if (UsesPerPointPalette(chart))
             ser.Add(BuildDataPointProperties(chart, series));
         else
@@ -8243,10 +8391,7 @@ public static partial class DocxWriter
             // than a non-numeric one, so it takes the same ordinal fallback this line already uses.
             // (The sibling READ path, ReadNumberCache in DocxReader, was guarded in r547;
             // this write-side parse of category TEXT was missed because it is not a cache parse.)
-            xValues.Add(double.TryParse(chart.Categories[i], System.Globalization.NumberStyles.Any,
-                System.Globalization.CultureInfo.InvariantCulture, out var x) && double.IsFinite(x)
-                ? x
-                : i + 1);
+            xValues.Add(ChartXValue(chart.Categories[i], i));
 
         ser.Add(new XElement(C + "xVal",
             new XElement(C + "numRef",
@@ -8254,7 +8399,7 @@ public static partial class DocxWriter
                 BuildNumCache(xValues))));
         ser.Add(new XElement(C + "yVal",
             new XElement(C + "numRef",
-                new XElement(C + "f", $"Sheet1!${ColumnLetter(index + 1)}$2:${ColumnLetter(index + 1)}${series.Values.Count + 1}"),
+                new XElement(C + "f", $"Sheet1!${ChartSeriesColumn(chart, index)}$2:${ChartSeriesColumn(chart, index)}${series.Values.Count + 1}"),
                 BuildNumCache(series.Values))));
         return ser;
     }
@@ -8304,19 +8449,35 @@ public static partial class DocxWriter
     }
 
     /// <summary>Builds the optional c:tx (series display name) backed by a single-cell string cache + workbook ref.</summary>
-    private static XElement? BuildSeriesName(ChartSeries series, int index)
+    private static XElement? BuildSeriesName(Chart chart, ChartSeries series, int index)
     {
         if (series.Name is not { Length: > 0 } name)
             return null;
         return new XElement(C + "tx",
             new XElement(C + "strRef",
-                new XElement(C + "f", $"Sheet1!${ColumnLetter(index + 1)}$1"),
+                new XElement(C + "f", $"Sheet1!${ChartSeriesColumn(chart, index)}$1"),
                 DrawingMlChartCache.CreateStringData(C, "strCache", 1, [new(0, name)])));
     }
 
     /// <summary>Builds c:cat → c:strRef/c:strCache: the shared category labels as a literal string cache.</summary>
-    private static XElement BuildCategoryCache(IReadOnlyList<string> categories)
+    private static XElement BuildCategoryCache(Chart chart)
     {
+        var categories = chart.Categories;
+        if (chart.CategoryParentLevels.Count > 0)
+        {
+            XElement Level(IEnumerable<KeyValuePair<int, string>> points) => new(C + "lvl",
+                points.Select(point => new XElement(C + "pt", new XAttribute("idx", point.Key),
+                    new XElement(C + "v", point.Value))));
+            var multi = DrawingMlChartCache.CreateStringData(C, "multiLvlStrCache", categories.Count, []);
+            multi.Add(Level(categories.Select((value, index) => new KeyValuePair<int, string>(index, value))));
+            foreach (var level in chart.CategoryParentLevels)
+                multi.Add(Level(level.Select((value, index) => (value, index))
+                    .Where(point => point.value is not null && point.index < categories.Count)
+                    .Select(point => new KeyValuePair<int, string>(point.index, point.value!))));
+            return new XElement(C + "cat", new XElement(C + "multiLvlStrRef",
+                new XElement(C + "f", $"Sheet1!$A$2:${ColumnLetter(ChartCategoryColumnCount(chart) - 1)}${Math.Max(2, categories.Count + 1)}"),
+                multi));
+        }
         var cache = DrawingMlChartCache.CreateStringData(
             C,
             "strCache",
@@ -8330,9 +8491,9 @@ public static partial class DocxWriter
     }
 
     /// <summary>Builds c:val → c:numRef/c:numCache: the series values as a literal number cache for column B+index.</summary>
-    private static XElement BuildValueCache(IReadOnlyList<double> values, int index)
+    private static XElement BuildValueCache(Chart chart, IReadOnlyList<double> values, int index)
     {
-        var column = ColumnLetter(index + 1);
+        var column = ChartSeriesColumn(chart, index);
         return new XElement(C + "val",
             new XElement(C + "numRef",
                 new XElement(C + "f", $"Sheet1!${column}$2:${column}${Math.Max(2, values.Count + 1)}"),
@@ -8867,7 +9028,10 @@ public static partial class DocxWriter
         return new XElement(W + "lnNumType",
             new XAttribute(W + "countBy", Math.Max(1, page.LineNumberCountBy)),
             new XAttribute(W + "restart", restart),
-            new XAttribute(W + "start", Math.Max(1, page.LineNumberStartAt)));
+            new XAttribute(W + "start", Math.Max(1, page.LineNumberStartAt)),
+            page.LineNumberDistanceTwips is >= 0
+                ? new XAttribute(W + "distance", page.LineNumberDistanceTwips.Value)
+                : null);
     }
 
     private static XElement? BuildPageNumbering(PageSettings page)
@@ -8928,7 +9092,9 @@ public static partial class DocxWriter
             {
                 var col = new XElement(W + "col", new XAttribute(W + "w", PointsToDxa(widths[i])));
                 if (i < widths.Count - 1)
-                    col.Add(new XAttribute(W + "space", PointsToDxa(page.ColumnSpacingPt)));
+                    col.Add(new XAttribute(W + "space", PointsToDxa(
+                        page.ColumnGapsPt is { } gaps && gaps.Count == widths.Count - 1
+                            ? gaps[i] : page.ColumnSpacingPt)));
                 cols.Add(col);
             }
         }
@@ -9482,7 +9648,7 @@ public static partial class DocxWriter
     /// FreeW's features still apply.
     /// </para>
     /// </summary>
-    private static XDocument BuildSettings(ProtectionSettings protection, bool doNotDisplayPageBoundaries, bool removePersonalInformation, bool hideSpellingErrors, bool hideGrammaticalErrors, bool automaticallyUpdateStylesFromTemplate, bool updateFieldsOnOpen, bool trackRevisions, bool doNotTrackMoves, bool doNotTrackFormatting, bool doNotAutoCompressPictures, bool embedSystemFonts, bool saveSubsetFonts, bool pageBordersDoNotSurroundHeader, bool pageBordersDoNotSurroundFooter, PageSettings page, bool displayBackground, bool embedTrueTypeFonts, NoteNumberingOptions footnoteNumbering, NoteNumberingOptions endnoteNumbering, XElement? original, bool anyDifferentOddEvenPages = false, int compatibilityMode = TextDocument.CurrentCompatibilityMode, IReadOnlyList<string>? compatibilityFlags = null)
+    private static XDocument BuildSettings(ProtectionSettings protection, bool doNotDisplayPageBoundaries, bool removePersonalInformation, bool hideSpellingErrors, bool hideGrammaticalErrors, bool automaticallyUpdateStylesFromTemplate, bool updateFieldsOnOpen, bool trackRevisions, bool doNotTrackMoves, bool doNotTrackFormatting, bool doNotAutoCompressPictures, bool embedSystemFonts, bool saveSubsetFonts, bool pageBordersDoNotSurroundHeader, bool pageBordersDoNotSurroundFooter, PageSettings page, bool displayBackground, bool embedTrueTypeFonts, NoteNumberingOptions footnoteNumbering, NoteNumberingOptions endnoteNumbering, XElement? original, bool anyDifferentOddEvenPages = false, int compatibilityMode = TextDocument.CurrentCompatibilityMode, IReadOnlyList<string>? compatibilityFlags = null, bool? doNotFlipMirrorIndents = null)
     {
         var autoHyphenation = page.AutoHyphenation;
         // Use the caller-supplied flag (any-section OR) instead of just the final section's flag, so a
@@ -9573,7 +9739,7 @@ public static partial class DocxWriter
                 fresh.Add(freshEndnotePr);
             // Layout compatibility (w:compat) follows endnotePr in CT_Settings order; only a non-default mode or
             // explicit legacy flags are written, so a plain authored document stays minimal.
-            if (BuildCompat(compatibilityMode, compatibilityFlags) is { } freshCompat)
+            if (BuildCompat(compatibilityMode, compatibilityFlags, doNotFlipMirrorIndents) is { } freshCompat)
                 fresh.Add(freshCompat);
             if (doNotAutoCompressPictures)
                 fresh.Add(new XElement(W + "doNotAutoCompressPictures"));
@@ -9618,6 +9784,7 @@ public static partial class DocxWriter
         // w:endnotePr from the preserved settings; default values remove the element (FreeW owns it now).
         OverlaySetting(settings, "footnotePr", BuildNotePr(footnoteNumbering, "footnotePr"));
         OverlaySetting(settings, "endnotePr", BuildNotePr(endnoteNumbering, "endnotePr"));
+        OverlayMirrorIndentCompatibility(settings, doNotFlipMirrorIndents);
         OverlaySetting(settings, "doNotAutoCompressPictures", doNotAutoCompressPictures
             ? new XElement(W + "doNotAutoCompressPictures")
             : null);
@@ -9629,12 +9796,12 @@ public static partial class DocxWriter
     /// the mode is not the current default, the compatibilityMode compatSetting. Null when nothing needs writing.
     /// Mode 12 is the reader's default for a package without the setting, so it is emitted as flags only.
     /// </summary>
-    private static XElement? BuildCompat(int mode, IReadOnlyList<string>? flags)
+    private static XElement? BuildCompat(int mode, IReadOnlyList<string>? flags, bool? doNotFlipMirrorIndents = null)
     {
         var hasFlags = flags is { Count: > 0 };
         // A package without the setting reads back as 12 (Word's own rule), so 12 needs no element of its own and
         // an authored current-mode document without flags stays minimal; every other mode is explicit.
-        if ((mode == TextDocument.CurrentCompatibilityMode || mode == 12) && !hasFlags)
+        if ((mode == TextDocument.CurrentCompatibilityMode || mode == 12) && !hasFlags && doNotFlipMirrorIndents is null)
             return null;
 
         var writeMode = mode != 12;
@@ -9654,7 +9821,32 @@ public static partial class DocxWriter
                 new XAttribute(W + "val", mode.ToString(System.Globalization.CultureInfo.InvariantCulture))));
         }
 
+        if (doNotFlipMirrorIndents is { } mirror)
+            compat.Add(MirrorIndentCompatSetting(mirror));
+
         return compat;
+    }
+
+    private static XElement MirrorIndentCompatSetting(bool value) => new(W + "compatSetting",
+        new XAttribute(W + "name", "doNotFlipMirrorIndents"),
+        new XAttribute(W + "uri", "http://schemas.microsoft.com/office/word"),
+        new XAttribute(W + "val", value ? "1" : "0"));
+
+    private static void OverlayMirrorIndentCompatibility(XElement settings, bool? value)
+    {
+        var compat = settings.Element(W + "compat");
+        if (compat is null)
+        {
+            if (value is not null)
+                OverlaySetting(settings, "compat", new XElement(W + "compat", MirrorIndentCompatSetting(value.Value)));
+            return;
+        }
+
+        compat.Elements(W + "compatSetting").Where(element =>
+            element.Attribute(W + "name")?.Value == "doNotFlipMirrorIndents"
+            && element.Attribute(W + "uri")?.Value == "http://schemas.microsoft.com/office/word").Remove();
+        if (value is { } mirror)
+            compat.Add(MirrorIndentCompatSetting(mirror));
     }
 
     private static bool HasCustomDefaultTabStop(PageSettings page) =>
@@ -9925,6 +10117,11 @@ public static partial class DocxWriter
             new XAttribute("SelectedStyle", Citations.StyleName(document.BibliographyStyle)));
 
         foreach (var source in document.Sources)
+            sources.Add(PreserveSource(source));
+
+        return new XDocument(sources);
+
+        static XElement BuildSource(Source source)
         {
             var element = new XElement(B + "Source",
                 new XElement(B + "Tag", source.Tag),
@@ -9935,6 +10132,7 @@ public static partial class DocxWriter
                 element.Add(authorElement);
 
             AddBibliographyField(element, "Title", source.Title);
+            AddBibliographyField(element, "LCID", source.LocaleId);
             AddBibliographyField(element, "BookTitle", source.BookTitle);
             AddBibliographyField(element, "ConferenceName", source.ConferenceName);
             AddBibliographyField(element, "Year", source.Year);
@@ -9976,10 +10174,75 @@ public static partial class DocxWriter
                 AddBibliographyField(element, "YearAccessed", source.Accessed);
             }
 
-            sources.Add(element);
+            return element;
         }
 
-        return new XDocument(sources);
+        static XElement PreserveSource(Source source)
+        {
+            var current = BuildSource(source);
+            if (string.IsNullOrEmpty(source.BibliographyXml))
+                return current;
+
+            XElement original;
+            try
+            {
+                using var input = new StringReader(source.BibliographyXml);
+                using var reader = XmlReader.Create(input, SecureXmlReaderSettings.Create(4 * 1024 * 1024));
+                original = XElement.Load(reader, LoadOptions.PreserveWhitespace);
+            }
+            catch (XmlException)
+            {
+                return current;
+            }
+
+            if (original.Name != B + "Source")
+                return current;
+
+            var baseline = BuildSource(DocxReader.ReadBibliographySource(original));
+            OverlayChanges(original, baseline, current);
+            return original;
+        }
+
+        static void OverlayChanges(XElement original, XElement baseline, XElement current)
+        {
+            var names = baseline.Elements().Concat(current.Elements())
+                .Select(element => element.Name).Distinct().ToList();
+            foreach (var name in names)
+            {
+                var before = baseline.Elements(name).ToList();
+                var after = current.Elements(name).ToList();
+                if (before.Count == after.Count && before.Zip(after, XNode.DeepEquals).All(equal => equal))
+                    continue;
+
+                var existing = original.Elements(name).ToList();
+                if (original.Name == B + "Source" && name == B + "Author"
+                    && existing.Count == 1 && before.Count <= 1 && after.Count <= 1)
+                {
+                    OverlayChanges(existing[0],
+                        before.FirstOrDefault() ?? new XElement(name),
+                        after.FirstOrDefault() ?? new XElement(name));
+                    if (!existing[0].HasElements && !existing[0].HasAttributes)
+                        existing[0].Remove();
+                    continue;
+                }
+
+                if (existing.Count > 0)
+                {
+                    existing[0].AddBeforeSelf(after.Select(element => new XElement(element)));
+                    existing.Remove();
+                }
+                else if (after.Count > 0)
+                {
+                    var following = current.Elements().SkipWhile(element => element.Name != name)
+                        .Skip(1).Select(element => original.Element(element.Name))
+                        .FirstOrDefault(element => element is not null);
+                    if (following is null)
+                        original.Add(after.Select(element => new XElement(element)));
+                    else
+                        following.AddBeforeSelf(after.Select(element => new XElement(element)));
+                }
+            }
+        }
 
         static void AddBibliographyField(XElement parent, string localName, string? value)
         {
@@ -10505,7 +10768,7 @@ public static partial class DocxWriter
         var hasLineSpacing = f.LineRule != LineSpacingRule.Multiple
             || System.Math.Abs(f.LineSpacing - ParagraphFormatting.Default.LineSpacing) > 0.0001;
         if (f.SpaceBeforePt <= 0 && f.SpaceAfterPt <= 0 && !f.BeforeAutoSpacing && !f.AfterAutoSpacing
-            && !f.ContextualSpacing.HasValue && !hasLineSpacing)
+            && !f.ContextualSpacing.HasValue && !f.MirrorIndents.HasValue && !hasLineSpacing)
             return null;
         var pPr = new XElement(W + "pPr");
         var hasSpacing = f.SpaceBeforePt > 0 || f.SpaceAfterPt > 0 || f.BeforeAutoSpacing || f.AfterAutoSpacing || hasLineSpacing;
@@ -10538,6 +10801,9 @@ public static partial class DocxWriter
         if (f.ContextualSpacing is { } contextualSpacing)
             pPr.Add(new XElement(W + "contextualSpacing",
                 contextualSpacing ? null : new XAttribute(W + "val", "0")));
+        if (f.MirrorIndents is { } mirrorIndents)
+            pPr.Add(new XElement(W + "mirrorIndents",
+                mirrorIndents ? null : new XAttribute(W + "val", "0")));
         return pPr;
     }
 
@@ -10674,6 +10940,9 @@ public static partial class DocxWriter
         if (f.ContextualSpacing is { } contextualSpacing)
             pPr.Add(new XElement(W + "contextualSpacing",
                 contextualSpacing ? null : new XAttribute(W + "val", "0")));
+        if (f.MirrorIndents is { } mirrorIndents)
+            pPr.Add(new XElement(W + "mirrorIndents",
+                mirrorIndents ? null : new XAttribute(W + "val", "0")));
         if (f.Alignment == TextAlignment.Left && f.AlignmentIsSet)
             pPr.Add(new XElement(W + "jc", new XAttribute(W + "val", "left")));
         if (f.Alignment != TextAlignment.Left)

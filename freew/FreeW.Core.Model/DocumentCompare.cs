@@ -918,7 +918,10 @@ public static class DocumentCompare
         if (original is null || original.Table is not null || revised.Table is not null)
             return DocumentModelCloner.CloneHeaderFooter(revised, RevisionClonePolicy.Strip);
 
-        var diffed = new HeaderFooter();
+        var diffed = new HeaderFooter
+        {
+            WatermarkOptions = PageSettings.CloneWatermarkOptions(revised.WatermarkOptions)
+        };
         diffed.Paragraphs.AddRange(DiffParagraphList(original.Paragraphs, revised.Paragraphs, author, dateXml, settings));
         return diffed;
     }

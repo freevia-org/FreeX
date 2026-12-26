@@ -98,6 +98,8 @@ public partial class MainWindow
         _keyboardCommandDispatcher.Register(KeyboardCommandShortcut.SelectVisibleCellsOnly, (_, _) => SelectGoToSpecialMatches(GoToSpecialKind.VisibleCellsOnly, showEmptyMessage: true));
         _keyboardCommandDispatcher.Register(KeyboardCommandShortcut.ScrollActiveCellIntoView, (_, _) => ScrollActiveCellIntoView());
         _keyboardCommandDispatcher.Register(KeyboardCommandShortcut.CycleSelectionCorner, (_, _) => CycleSelectionCorner());
+        _keyboardCommandDispatcher.Register(KeyboardCommandShortcut.NextSelectionArea, (_, _) => MoveToSelectionArea(forward: true));
+        _keyboardCommandDispatcher.Register(KeyboardCommandShortcut.PreviousSelectionArea, (_, _) => MoveToSelectionArea(forward: false));
         _keyboardCommandDispatcher.Register(KeyboardCommandShortcut.SelectDirectPrecedents, (_, _) => SelectFormulaAuditCells(selectDependents: false, includeTransitive: false));
         _keyboardCommandDispatcher.Register(KeyboardCommandShortcut.SelectDirectDependents, (_, _) => SelectFormulaAuditCells(selectDependents: true, includeTransitive: false));
         _keyboardCommandDispatcher.Register(KeyboardCommandShortcut.SelectAllPrecedents, (_, _) => SelectFormulaAuditCells(selectDependents: false, includeTransitive: true));

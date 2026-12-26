@@ -4,6 +4,27 @@ namespace FreeW.App.Presentation.Tests;
 
 public sealed class HeaderFooterSemanticResolutionTests
 {
+    [Fact]
+    public void PagePicturesAndReferencesUseThePageContextWithoutChangingLockedFields()
+    {
+        var context = new HeaderFooterFieldResolutionContext(
+            TextDocument.CreateEmpty(), "iv", 12, 1, 12,
+            LogicalPageNumber: 4, ResolvePageReference: _ => "target-page");
+
+        HeaderFooterVisualPlanner.ResolveFieldText(Run.ComplexFieldRun(" PAGE \\* ROMAN ", "old"), context)
+            .Should().Be("IV");
+        HeaderFooterVisualPlanner.ResolveFieldText(Run.ComplexFieldRun(" NUMPAGES \\* roman ", "old"), context)
+            .Should().Be("xii");
+        HeaderFooterVisualPlanner.ResolveFieldText(Run.ComplexFieldRun(" PAGEREF target ", "old"), context)
+            .Should().Be("target-page");
+        var locked = Run.ComplexFieldRun(" PAGEREF target ", "locked",
+            sequence: new ComplexFieldSequenceMetadata(IsLocked: true));
+        HeaderFooterVisualPlanner.ResolveFieldText(locked, context).Should().Be("locked");
+        HeaderFooterVisualPlanner.ResolveFieldText(
+            Run.ComplexFieldRun(" PAGEREF missing ", "cached"), context with { ResolvePageReference = null })
+            .Should().Be("cached");
+    }
+
     [Theory]
     [InlineData(32, 42)]
     [InlineData(28, 37)]

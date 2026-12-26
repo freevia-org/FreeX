@@ -95,7 +95,7 @@ public class R75_FinancialAnnuityFrequencyErrorTests
     }
 
     [Fact]
-    public void Frequency_ErrorInBinsArray_PropagatesError()
+    public void Frequency_ErrorInBinsArray_IsIgnored()
     {
         var wb = new Workbook();
         var sheet = wb.AddSheet("S");
@@ -106,7 +106,11 @@ public class R75_FinancialAnnuityFrequencyErrorTests
 
         var result = _eval.Evaluate("=FREQUENCY(A1:A2,B1:B2)", sheet, wb);
 
-        result.Should().Be(ErrorValue.NA);
+        result.Should().BeOfType<RangeValue>();
+        var bins = (RangeValue)result;
+        bins.RowCount.Should().Be(2);
+        bins.Cells[0, 0].Should().Be(new NumberValue(2));
+        bins.Cells[1, 0].Should().Be(new NumberValue(0));
     }
 
     [Fact]

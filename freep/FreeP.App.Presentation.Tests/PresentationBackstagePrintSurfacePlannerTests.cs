@@ -28,14 +28,15 @@ public sealed class PresentationBackstagePrintSurfacePlannerTests
         surface.Settings.Should().Contain(new Free.Shared.Shell.BackstageFieldRow("Slides", "Slides 2, 4, 5"));
         surface.Settings.Should().Contain(new Free.Shared.Shell.BackstageFieldRow("Hidden slides", "Included"));
         surface.ChoiceGroups.Select(group => group.StableId).Should().Equal(
-            "output-options", "preview", "layouts", "slide-range");
+            "output-options", "handout-order", "preview", "layouts", "slide-range");
         surface.ChoiceGroups.Select(group => group.Kind).Should().Equal(
             PresentationBackstagePrintChoiceGroupKind.OutputOptions,
+            PresentationBackstagePrintChoiceGroupKind.HandoutOrder,
             PresentationBackstagePrintChoiceGroupKind.Preview,
             PresentationBackstagePrintChoiceGroupKind.Layouts,
             PresentationBackstagePrintChoiceGroupKind.SlideRange);
         surface.ChoiceGroups.Select(group => group.Heading).Should().Equal(
-            "Output options", "Preview", "Layouts", "Slide range");
+            "Output options", "Handout order", "Preview", "Layouts", "Slide range");
         surface.ChoiceGroups.Single(group =>
                 group.Kind == PresentationBackstagePrintChoiceGroupKind.Layouts)
             .Choices.Should().ContainSingle(choice => choice.IsSelected);
@@ -61,6 +62,23 @@ public sealed class PresentationBackstagePrintSurfacePlannerTests
         handoutRequest.ColorMode.Should().Be(PresentationPrintColorMode.Grayscale);
         handoutRequest.FrameSlides.Should().BeTrue();
         handoutRequest.IncludeCommentsAndInkMarkup.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(PresentationHandoutOrder.Horizontal, PresentationHandoutOrder.Vertical)]
+    [InlineData(PresentationHandoutOrder.Vertical, PresentationHandoutOrder.Horizontal)]
+    public void HandoutOrderChoicesPreserveOtherPrintSettings(
+        PresentationHandoutOrder current, PresentationHandoutOrder other)
+    {
+        var plan = PresentationPrintBackstagePlanner.Build(new PresentationPrintRequest(
+            PresentationPrintLayoutKind.Handouts, HandoutSlidesPerPage: 6, Copies: 3, HandoutOrder: current), 8);
+        var group = PresentationBackstagePrintSurfacePlanner.Build(plan).ChoiceGroups.Single(
+            g => g.Kind == PresentationBackstagePrintChoiceGroupKind.HandoutOrder);
+        group.Choices.Single(c => c.IsSelected).Request!.HandoutOrder.Should().Be(current);
+        var request = group.Choices.Single(c => !c.IsSelected).Request!;
+        request.HandoutOrder.Should().Be(other);
+        request.Copies.Should().Be(3);
+        request.HandoutSlidesPerPage.Should().Be(6);
     }
 
     [Fact]

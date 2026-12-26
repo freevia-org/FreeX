@@ -5,6 +5,25 @@ namespace FreeW.App.Presentation.Tests;
 
 public sealed class ParagraphTabStopLayoutPlannerTests
 {
+    [Fact]
+    public void BarStops_PaintWithoutAdvancingAndRespectClearOverrides()
+    {
+        TabStop[] stops =
+        [
+            new(36, TabStopAlignment.Bar),
+            new(72, TabStopAlignment.Bar),
+            new(72, IsClear: true),
+            new(108, TabStopAlignment.Right)
+        ];
+
+        ParagraphTabStopLayoutPlanner.BarPositionsDip(stops, DipPerPoint)
+            .Should().Equal(48);
+        var next = ParagraphTabStopLayoutPlanner.ResolveNextStop(0, stops, 36, DipPerPoint);
+        next.Alignment.Should().Be(TabStopAlignment.Right);
+        next.StopPositionDip.Should().Be(144);
+        ParagraphTabStopLayoutPlanner.ResolveNextStop(0, [stops[0]], 36, DipPerPoint)
+            .Should().Be(new ParagraphTabStopResolution(48, TabStopAlignment.Left, TabLeader.None, false));
+    }
     private const double DipPerPoint = 96.0 / 72.0;
 
     [Theory]

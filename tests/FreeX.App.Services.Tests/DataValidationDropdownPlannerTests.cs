@@ -283,6 +283,21 @@ public sealed class DataValidationDropdownPlannerTests
     }
 
     [Fact]
+    public void GetTextEntryPickListItems_SortsDistinctEntriesAlphabetically()
+    {
+        var workbook = CreateWorkbook();
+        var sheet = workbook.Sheets.Single();
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new TextValue("Zulu"));
+        sheet.SetCell(new CellAddress(sheet.Id, 2, 1), new TextValue("beta"));
+        sheet.SetCell(new CellAddress(sheet.Id, 3, 1), new TextValue("ALPHA"));
+        sheet.SetCell(new CellAddress(sheet.Id, 4, 1), new TextValue("Beta"));
+        var target = new CellAddress(sheet.Id, 5, 1);
+
+        DataValidationDropdownPlanner.GetTextEntryPickListItems(sheet, target)
+            .Should().Equal("ALPHA", "Beta", "Zulu");
+    }
+
+    [Fact]
     public void HasDropdownList_IsFalse_WhenBlankCellSeparatesColumnFromActiveCell()
     {
         // No-regression sibling: the contiguous-column fallback must stop at the first blank cell

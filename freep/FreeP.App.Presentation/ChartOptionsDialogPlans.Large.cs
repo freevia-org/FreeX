@@ -230,6 +230,8 @@ public static partial class ChartOptionsDialogPlanCatalog
                 Choice(ChartOptionsDialogFieldId.ErrorBarType, session.ErrorBarTypeLabel, state.ErrorBarTypeIndex, Labels(session.ErrorBarTypeOptions, option => option.Label), 160),
                 Choice(ChartOptionsDialogFieldId.ErrorValueType, session.ErrorValueTypeLabel, state.ErrorValueTypeIndex, Labels(session.ErrorValueTypeOptions, option => option.Label), 160),
                 Text(ChartOptionsDialogFieldId.ErrorValue, session.ErrorValueLabel, state.ErrorValueText, 160),
+                Text(ChartOptionsDialogFieldId.ErrorPlusValues, "Custom plus (semicolon-separated)", state.ErrorPlusText, 160),
+                Text(ChartOptionsDialogFieldId.ErrorMinusValues, "Custom minus (semicolon-separated)", state.ErrorMinusText, 160),
                 Toggle(ChartOptionsDialogFieldId.ErrorNoEndCap, session.ErrorNoEndCapLabel, state.ErrorNoEndCap),
             ]),
             Group("series-trendline", "Trendline", [
@@ -388,5 +390,7 @@ public static partial class ChartOptionsDialogPlanCatalog
             values.NullableChecked(ChartOptionsDialogFieldId.LabelItalic),
             values.Text(ChartOptionsDialogFieldId.LabelColor),
             values.SelectedIndex(ChartOptionsDialogFieldId.Marker),
-            values.Text(ChartOptionsDialogFieldId.MarkerSize));
+            values.Text(ChartOptionsDialogFieldId.MarkerSize),
+            values.Text(ChartOptionsDialogFieldId.ErrorPlusValues),
+            values.Text(ChartOptionsDialogFieldId.ErrorMinusValues));
 }

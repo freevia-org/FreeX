@@ -117,6 +117,40 @@ public sealed class R18_hyperlink_Tests
             .Be("'Bob''s Sheet'!A1", "an embedded apostrophe in a quoted sheet name must be doubled");
     }
 
+    [Theory]
+    [InlineData("Sales!West", "'Sales!West'!$A$1")]
+    [InlineData("O'Brien!West", "'O''Brien!West'!$A$1")]
+    public void InternalHyperlinkWithBangInSheetName_QuotesAndPatchRoundTrips(string sheetName, string location)
+    {
+        var normalized = sheetName + "!$A$1";
+        XlsxFileAdapter.QuoteInternalHyperlinkAddress(normalized).Should().Be(location);
+        XlsxFileAdapter.QuoteInternalHyperlinkAddress(location).Should().Be(location);
+
+        var sourceBytes = CreateInternalHyperlinkSourcePackage(sheetName, location, "Jump original");
+        var adapter = new XlsxFileAdapter();
+        Workbook workbook;
+        using (var source = new MemoryStream(sourceBytes, writable: false))
+            workbook = adapter.Load(source);
+        XlsxFileAdapter.TryPrepareLoadedPackageSnapshotForEdit(workbook, out var blockReason)
+            .Should().BeTrue(blockReason);
+
+        var sheet = workbook.GetSheetAt(0);
+        var address = new CellAddress(sheet.Id, 1, 1);
+        sheet.Hyperlinks[address].Should().Be(normalized);
+        sheet.HyperlinkMetadata[address].Bookmark.Should().Be(normalized);
+        sheet.HyperlinkMetadata[address] = new HyperlinkMetadata(
+            HyperlinkTargetKind.PlaceInThisDocument, "Jump patched", normalized);
+
+        using var saved = new MemoryStream();
+        adapter.Save(workbook, saved);
+        adapter.LastSaveDiagnostics.Path.Should().Be(XlsxSavePath.SourcePatch, adapter.LastSaveDiagnostics.Reason);
+        var bytes = saved.ToArray();
+        ReadHyperlinkAttribute(bytes, "xl/worksheets/sheet1.xml", "A1", "location").Should().Be(location);
+
+        using var reloaded = new MemoryStream(bytes, writable: false);
+        var reloadedSheet = adapter.Load(reloaded).GetSheetAt(0);
+        reloadedSheet.Hyperlinks[new CellAddress(reloadedSheet.Id, 1, 1)].Should().Be(normalized);
+    }
     private static byte[] CreateInternalHyperlinkSourcePackage(string sheetName, string locationAttr, string tooltip)
     {
         using var package = XlsxPackageTestFixtures.CreatePackage(

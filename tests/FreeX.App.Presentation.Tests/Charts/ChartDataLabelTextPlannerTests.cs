@@ -7,6 +7,23 @@ namespace FreeX.App.Presentation.Tests.Charts;
 public sealed class ChartDataLabelTextPlannerTests
 {
     [Fact]
+    public void CustomLabelPreservesDrawingMlBreaksAndEmptyParagraphs()
+    {
+        var format = new ChartPointDataLabelFormat(0, 0, CustomTextXml: """
+            <c:tx xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart"
+                  xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">
+              <c:rich><a:bodyPr/>
+                <a:p><a:r><a:t>First</a:t></a:r><a:br/><a:fld><a:t>Field</a:t></a:fld></a:p>
+                <a:p/>
+                <a:p><a:r><a:t>Last</a:t></a:r></a:p>
+              </c:rich>
+            </c:tx>
+            """);
+        ChartDataLabelTextPlanner.FormatDataLabel(new ChartModel(), "", "", 1, pointFormat: format)
+            .Should().Be("First\nField\n\nLast");
+    }
+
+    [Fact]
     public void FormatDataLabel_CombinesSeriesCategoryAndFormattedValue()
     {
         var chart = new ChartModel

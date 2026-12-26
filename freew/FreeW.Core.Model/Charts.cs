@@ -352,6 +352,10 @@ public sealed record ChartQuickLayout(
 /// </summary>
 public sealed class Chart
 {
+    /// <summary>Original package drawing retained for an unchanged imported chart.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public ChartSource? Source { get; set; }
+
     /// <summary>The chart kind (column/bar/line/pie).</summary>
     public ChartKind Kind { get; set; } = ChartKind.Column;
 
@@ -375,6 +379,9 @@ public sealed class Chart
 
     /// <summary>The category (x-axis / slice) labels, shared by every series.</summary>
     public List<string> Categories { get; } = [];
+
+    /// <summary>Parent category boundaries, nearest parent first. Null means the preceding group continues.</summary>
+    public List<List<string?>> CategoryParentLevels { get; } = [];
 
     /// <summary>The data series (at least one). Bar/column/line/area charts may carry several; pie/doughnut use the first.</summary>
     public List<ChartSeries> Series { get; } = [];
@@ -483,6 +490,7 @@ public sealed class Chart
     {
         var clone = new Chart
         {
+            Source = Source is { } source ? source with { Drawing = source.Drawing.Duplicate() } : null,
             Kind = Kind,
             Grouping = Grouping,
             RadarFilled = RadarFilled,
@@ -504,8 +512,15 @@ public sealed class Chart
             AuthoredTextSizes = AuthoredTextSizes
         };
         clone.Categories.AddRange(Categories);
+        foreach (var level in CategoryParentLevels)
+            clone.CategoryParentLevels.Add([.. level]);
         foreach (var series in Series)
             clone.Series.Add(series.Clone());
         return clone;
     }
 }
+
+/// <summary>Original drawing and the model fingerprint at import time.</summary>
+public sealed record ChartSource(PreservedDrawing Drawing, string Fingerprint, string SizeIndependentFingerprint,
+    string SeriesValuesIndependentFingerprint, string DataIndependentFingerprint, string TitleIndependentFingerprint,
+    string DataAndTitleIndependentFingerprint);

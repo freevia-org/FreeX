@@ -104,6 +104,8 @@ public sealed partial class KeyboardShortcutMatcherTests
     [InlineData(Key.Back, Key.None, ModifierKeys.Control, KeyboardCommandShortcut.ScrollActiveCellIntoView)]
     [InlineData(Key.OemPeriod, Key.None, ModifierKeys.Control, KeyboardCommandShortcut.CycleSelectionCorner)]
     [InlineData(Key.Decimal, Key.None, ModifierKeys.Control, KeyboardCommandShortcut.CycleSelectionCorner)]
+    [InlineData(Key.None, Key.Right, ModifierKeys.Control | ModifierKeys.Alt, KeyboardCommandShortcut.NextSelectionArea)]
+    [InlineData(Key.None, Key.Left, ModifierKeys.Control | ModifierKeys.Alt, KeyboardCommandShortcut.PreviousSelectionArea)]
     [InlineData(Key.OemOpenBrackets, Key.None, ModifierKeys.Control, KeyboardCommandShortcut.SelectDirectPrecedents)]
     [InlineData(Key.OemCloseBrackets, Key.None, ModifierKeys.Control, KeyboardCommandShortcut.SelectDirectDependents)]
     [InlineData(Key.OemOpenBrackets, Key.None, ModifierKeys.Control | ModifierKeys.Shift, KeyboardCommandShortcut.SelectAllPrecedents)]

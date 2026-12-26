@@ -58,16 +58,17 @@ public static partial class BuiltInFunctions
         // Measured against Excel: a period between 0 and 1 counts as period 1; a period beyond the life is
         // #NUM! unless the first year is partial (month < 12), which adds one extra period.
         if (period > 0 && iper < 1) iper = 1;
-        if (cost < 0 || salvage < 0 || ilife <= 0 || iper <= 0) return ErrorValue.Num;
+        if (cost < 0 || salvage < 0 || life <= 0 || iper <= 0) return ErrorValue.Num;
         if (imonth < 1 || imonth > 12) return ErrorValue.Num;
-        if (imonth == 12 ? iper > life : iper > ilife + 1) return ErrorValue.Num;
+        // Excel accepts a positive fractional first period even when life is below one.
+        if (!(period < 1 && life < 1) && (imonth == 12 ? iper > life : iper > ilife + 1)) return ErrorValue.Num;
         if (cost == 0) return new NumberValue(0);
         // Excel's DB has no special case for salvage >= cost: it always evaluates the
         // declining-balance rate formula below, which naturally yields 0 when salvage == cost
         // and a small negative rate (i.e. a book-value increase) when salvage > cost.
         // Rate rounded to 3 decimal places. The exponent uses the RAW (untruncated) life --
         // only the period-count/loop bounds below use the truncated `ilife`.
-        double rate = Math.Round(1 - Math.Pow(salvage / cost, 1.0 / life), 3);
+        double rate = RoundWithExcelDigits(1 - Math.Pow(salvage / cost, 1.0 / life), 3);
         double accumulated = 0;
         double dep = 0;
         for (int p = 1; p <= iper; p++)
@@ -154,6 +155,20 @@ public static partial class BuiltInFunctions
             return ErrorValue.Num;
         if (endPeriod > life) return ErrorValue.Num;
 
+        // For a fractional start and an end in the first period, Excel's
+        // switching VDB first reduces the book value by the elapsed fraction.
+        // It then calculates the remaining fraction using that book value.
+        if (!noSwitch && cost >= salvage && life >= 1 &&
+            startPeriod > 0 && startPeriod < endPeriod && endPeriod <= 1)
+        {
+            double firstDep = Math.Min(Math.Max(cost * factor / life, (cost - salvage) / life), cost - salvage);
+            double bookAtStart = cost - firstDep * startPeriod;
+            double remainingDep = Math.Min(
+                Math.Max(bookAtStart * factor / life, (bookAtStart - salvage) / (life - startPeriod)),
+                bookAtStart - salvage);
+            return NumberResult(remainingDep * (endPeriod - startPeriod));
+        }
+
         double totalDep = 0;
         double bookValue = cost;
         // Simulate depreciation sequentially from period 0 (not from startPeriod), so that
@@ -209,10 +224,10 @@ public static partial class BuiltInFunctions
     {
         if (FirstError(args) is { } e) return e;
         var basisArg = args.Count > 6 ? args[6] : BlankValue.Instance;
-        return MapScalarArgs([args[0], args[1], args[2], args[3], args[4], args[5], basisArg], values => AmordegrcScalar(values[0], values[1], values[2], values[3], values[4], values[5], values[6]));
+        return MapScalarArgs([args[0], args[1], args[2], args[3], args[4], args[5], basisArg], values => AmordegrcScalar(values[0], values[1], values[2], values[3], values[4], values[5], values[6], ctx.Uses1904DateSystem));
     }
 
-    private static ScalarValue AmordegrcScalar(ScalarValue costValue, ScalarValue datePurchasedValue, ScalarValue firstPeriodValue, ScalarValue salvageValue, ScalarValue periodValue, ScalarValue rateValue, ScalarValue basisValue)
+    private static ScalarValue AmordegrcScalar(ScalarValue costValue, ScalarValue datePurchasedValue, ScalarValue firstPeriodValue, ScalarValue salvageValue, ScalarValue periodValue, ScalarValue rateValue, ScalarValue basisValue, bool uses1904DateSystem)
     {
         if (!TryGetFinancialBasis(basisValue, out int basis)) return ErrorValue.Num;
         // Unlike YEARFRAC/ACCRINT/PRICE, Excel's AMORDEGRC rejects basis 2 (Actual/360) with
@@ -224,10 +239,10 @@ public static partial class BuiltInFunctions
         double firstPeriod = ToNumber(firstPeriodValue);
         double salvage = ToNumber(salvageValue);
         double rate = ToNumber(rateValue);
-        return AmordegrcScalar(cost, datePurchased, firstPeriod, salvage, periodValue, rate, basis);
+        return AmordegrcScalar(cost, datePurchased, firstPeriod, salvage, periodValue, rate, basis, uses1904DateSystem);
     }
 
-    private static ScalarValue AmordegrcScalar(double cost, double datePurchased, double firstPeriod, double salvage, ScalarValue periodValue, double rate, int basis)
+    private static ScalarValue AmordegrcScalar(double cost, double datePurchased, double firstPeriod, double salvage, ScalarValue periodValue, double rate, int basis, bool uses1904DateSystem)
     {
         double period = ToNumber(periodValue);
         if (!double.IsFinite(cost) || !double.IsFinite(salvage) || !double.IsFinite(rate) || !double.IsFinite(period))
@@ -242,8 +257,8 @@ public static partial class BuiltInFunctions
         else coeff = 2.5;
 
         double depRate = rate * coeff;
-        if (!TryGetFinancialDate(datePurchased, out DateTime dp) ||
-            !TryGetFinancialDate(firstPeriod, out DateTime fp)) return ErrorValue.Num;
+        if (!TryGetFinancialDate(datePurchased, out DateTime dp, uses1904DateSystem) ||
+            !TryGetFinancialDate(firstPeriod, out DateTime fp, uses1904DateSystem)) return ErrorValue.Num;
         double firstFrac = DayCountFraction(dp, fp, basis);
 
         // Excel's AMORDEGRC rounds each period's depreciation to a whole currency unit
@@ -288,10 +303,10 @@ public static partial class BuiltInFunctions
     {
         if (FirstError(args) is { } e) return e;
         var basisArg = args.Count > 6 ? args[6] : BlankValue.Instance;
-        return MapScalarArgs([args[0], args[1], args[2], args[3], args[4], args[5], basisArg], values => AmorlincScalar(values[0], values[1], values[2], values[3], values[4], values[5], values[6]));
+        return MapScalarArgs([args[0], args[1], args[2], args[3], args[4], args[5], basisArg], values => AmorlincScalar(values[0], values[1], values[2], values[3], values[4], values[5], values[6], ctx.Uses1904DateSystem));
     }
 
-    private static ScalarValue AmorlincScalar(ScalarValue costValue, ScalarValue datePurchasedValue, ScalarValue firstPeriodValue, ScalarValue salvageValue, ScalarValue periodValue, ScalarValue rateValue, ScalarValue basisValue)
+    private static ScalarValue AmorlincScalar(ScalarValue costValue, ScalarValue datePurchasedValue, ScalarValue firstPeriodValue, ScalarValue salvageValue, ScalarValue periodValue, ScalarValue rateValue, ScalarValue basisValue, bool uses1904DateSystem)
     {
         if (!TryGetFinancialBasis(basisValue, out int basis)) return ErrorValue.Num;
         // Unlike YEARFRAC/ACCRINT/PRICE, Excel's AMORLINC rejects basis 2 (Actual/360) with
@@ -303,17 +318,17 @@ public static partial class BuiltInFunctions
         double firstPeriod = ToNumber(firstPeriodValue);
         double salvage = ToNumber(salvageValue);
         double rate = ToNumber(rateValue);
-        return AmorlincScalar(cost, datePurchased, firstPeriod, salvage, periodValue, rate, basis);
+        return AmorlincScalar(cost, datePurchased, firstPeriod, salvage, periodValue, rate, basis, uses1904DateSystem);
     }
 
-    private static ScalarValue AmorlincScalar(double cost, double datePurchased, double firstPeriod, double salvage, ScalarValue periodValue, double rate, int basis)
+    private static ScalarValue AmorlincScalar(double cost, double datePurchased, double firstPeriod, double salvage, ScalarValue periodValue, double rate, int basis, bool uses1904DateSystem)
     {
         double period = ToNumber(periodValue);
         if (!double.IsFinite(cost) || !double.IsFinite(salvage) || !double.IsFinite(rate) || !double.IsFinite(period))
             return ErrorValue.Num;
         if (cost <= 0 || salvage < 0 || rate <= 0 || period < 0) return ErrorValue.Num;
-        if (!TryGetFinancialDate(datePurchased, out DateTime dp) ||
-            !TryGetFinancialDate(firstPeriod, out DateTime fp)) return ErrorValue.Num;
+        if (!TryGetFinancialDate(datePurchased, out DateTime dp, uses1904DateSystem) ||
+            !TryGetFinancialDate(firstPeriod, out DateTime fp, uses1904DateSystem)) return ErrorValue.Num;
         double firstFrac = DayCountFraction(dp, fp, basis);
         double annualDep = cost * rate;
         double bookValue = cost;

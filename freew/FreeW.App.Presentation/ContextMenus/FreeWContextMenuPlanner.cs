@@ -9,7 +9,8 @@ public sealed record FreeWEditorContextMenuState(
     bool CanRedo,
     bool HasSelection,
     bool CanPaste,
-    bool CanEdit);
+    bool CanEdit,
+    bool CanEditCitation = false);
 
 public sealed record FreeWSpellingContextMenuState(
     ProofingDiagnostic Diagnostic,
@@ -44,6 +45,7 @@ public static class FreeWContextMenuPlanner
     public const string EditorPaste = "freew.context.editor.paste";
     public const string EditorDelete = "freew.context.editor.delete";
     public const string EditorSelectAll = "freew.context.editor.select-all";
+    public const string EditorEditCitation = "freew.context.editor.edit-citation";
     public const string EditorSpellingIgnoreAll = "freew.context.editor.spelling.ignore-all";
     public const string EditorSpellingAddToDictionary = "freew.context.editor.spelling.add-to-dictionary";
     public const string EditorSpellingReplacementPrefix = "freew.context.editor.spelling.replace.";
@@ -94,6 +96,11 @@ public static class FreeWContextMenuPlanner
         FreeWSpellingContextMenuState? spelling = null)
     {
         var items = new List<RibbonMenuItem>();
+        if (state.CanEdit && state.CanEditCitation)
+        {
+            items.Add(Command("Edit Citation...", EditorEditCitation, true));
+            items.Add(RibbonMenuItem.Separator());
+        }
         if (spelling is not null && spelling.Diagnostic.Kind == ProofingDiagnosticKind.Spelling)
             items.AddRange(BuildSpelling(spelling).Items);
 

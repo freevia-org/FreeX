@@ -100,8 +100,32 @@ internal static class PptxChartWriter
             }
 
             AddExternalData(chartDoc, workbookRelId);
+            byte[]? preservedWorkbook = null;
+            var importedChartPath = PptxPackageWriter.SourceChartPath(chart, chartIndex);
+            if (!string.IsNullOrWhiteSpace(chart.SourcePartPath))
+            {
+                bool layoutChanged = false;
+                if (!TryReadSourceWorkbook(packageSnapshot, importedChartPath, out var sourceWorkbook) ||
+                    mergedRelBytes is null ||
+                    packageSnapshot?.TryGetEntry(importedChartPath, out var sourceChartBytes) != true ||
+                    OpcXml.TryLoadXml(sourceChartBytes) is not { } sourceChart ||
+                    !ChartWorkbookPreserver.TryUpdate(sourceWorkbook, sourceChart, chartDoc, chart,
+                        BuildWorksheetXml(chart), out var updatedWorkbook, out layoutChanged))
+                {
+                    // An edit that changes the data's shape can't be merged cell-for-cell, but nothing
+                    // in the workbook was found unsafe to replace: fall back to a fresh workbook built
+                    // from the chart data, as saves did before in-place preservation existed.
+                    if (!layoutChanged)
+                        throw new InvalidDataException("The imported chart workbook cannot be updated without risking data loss.");
+                    updatedWorkbook = null;
+                }
+                preservedWorkbook = updatedWorkbook;
+            }
             WriteEntry(archive, chartPath, chartDoc);
-            WriteRegeneratedWorkbook(archive, chart, GetRegeneratedWorkbookPath(chartIndex));
+            if (preservedWorkbook is not null)
+                WriteBytes(archive, GetRegeneratedWorkbookPath(chartIndex), preservedWorkbook);
+            else
+                WriteRegeneratedWorkbook(archive, chart, GetRegeneratedWorkbookPath(chartIndex));
             if (mergedRelBytes is not null)
                 WriteBytes(archive, OpcPathHelper.GetRelationshipPartPath(chartPath), mergedRelBytes);
             else
@@ -115,6 +139,25 @@ internal static class PptxChartWriter
         WritePreservedWorkbookRelationships(archive, packageSnapshot, sourceChartPath, chartPath);
 
         return chartPath;
+    }
+
+    private static bool TryReadSourceWorkbook(
+        PptxPackageSnapshot? snapshot, string chartPath, out byte[] workbook)
+    {
+        workbook = [];
+        if (snapshot is null ||
+            !snapshot.TryGetEntry(OpcPathHelper.GetRelationshipPartPath(chartPath), out var relBytes) ||
+            OpcXml.TryLoadXml(relBytes) is not { } rels)
+            return false;
+
+        var candidates = OpcRelationships.Load(rels)
+            .Where(r => r.Type == PackageRelType)
+            .ToArray();
+        return candidates.Length == 1 && !candidates[0].IsExternal &&
+            candidates[0].Target.EndsWith(".xlsx", StringComparison.OrdinalIgnoreCase) &&
+            snapshot.TryGetEntry(OpcPathHelper.ResolveRelationshipTargetZipPath(
+                OpcPathHelper.GetDirectoryName(chartPath), candidates[0].Target), out workbook) &&
+            workbook.Length > 0;
     }
 
     internal static string WriteChartExPart(
@@ -1440,20 +1483,53 @@ internal static class PptxChartWriter
 
     private static XElement BuildPlotArea(ChartShape chart)
     {
+        var sourceAxisIds = new Dictionary<uint, long>();
+        var sourceAxes = new Dictionary<ChartAxis, long>();
+        var usedAxisIds = new HashSet<long>();
+        var reserved = chart.AdditionalPlotGroups.SelectMany(g => new[] { g.XAxis, g.YAxis })
+            .Concat(new[] { chart.CategoryAxis, chart.ValueAxis, chart.SecondaryValueAxis })
+            .Where(a => a?.AxisId is not null).Select(a => (long)a!.AxisId!.Value).ToHashSet();
+        long nextAxisId = 1;
+        long GetAxisId(ChartAxis axis)
+        {
+            if (sourceAxes.TryGetValue(axis, out long existing)) return existing;
+            if (axis.AxisId is uint sourceId && sourceAxisIds.TryGetValue(sourceId, out long shared))
+                return sourceAxes[axis] = shared;
+            long id;
+            if (axis.AxisId is uint authored && usedAxisIds.Add(authored)) id = authored;
+            else
+            {
+                while (reserved.Contains(nextAxisId) || !usedAxisIds.Add(nextAxisId)) nextAxisId++;
+                id = nextAxisId++;
+            }
+            sourceAxes[axis] = id;
+            if (axis.AxisId is uint original) sourceAxisIds[original] = id;
+            return id;
+        }
+        long PrimaryCatAxId = GetAxisId(chart.CategoryAxis);
+        long PrimaryValAxId = GetAxisId(chart.ValueAxis);
+        var secondaryCategoryAxis = chart.AdditionalPlotGroups.FirstOrDefault(group =>
+            group.ChartType is not (ChartType.Scatter or ChartType.Bubble) && group.XAxis is not null &&
+            !ReferenceEquals(group.XAxis, chart.CategoryAxis) &&
+            !(group.XAxis.AxisId is uint id && id == chart.CategoryAxis.AxisId) &&
+            chart.Series.Any(series => series.PlotGroupIndex == chart.AdditionalPlotGroups.IndexOf(group) + 1 && series.OnSecondaryAxis))?.XAxis;
+        long SecondaryCatAxId = GetAxisId(secondaryCategoryAxis ?? new ChartAxis());
+        long SecondaryValAxId = chart.SecondaryValueAxis is { } secondaryAxis ? GetAxisId(secondaryAxis) : GetAxisId(new ChartAxis());
+        long PrimarySerAxId = GetAxisId(new ChartAxis());
         bool isScatterLike = chart.ChartType is ChartType.Scatter or ChartType.Bubble;
         bool noCatAx       = chart.ChartType is ChartType.Pie or ChartType.Doughnut or ChartType.OfPie or ChartType.Funnel or ChartType.Unknown;
 
         // CA1: split series by OnSecondaryAxis only when there IS a SecondaryValueAxis and at
         // least one secondary series. All other charts use a single group (no regression).
-        bool hasSecondary = chart.SecondaryValueAxis is not null
-                            && !noCatAx
-                            && !isScatterLike
-                            && chart.Series.Any(s => s.OnSecondaryAxis);
+        bool hasSecondary = chart.HasSecondaryAxisGroups();
 
-        var primarySeries = hasSecondary
+        bool ownedGroups = chart.AdditionalPlotGroups.Count > 0;
+        var primarySeries = ownedGroups
+            ? chart.Series.Where(s => s.PlotGroupIndex == 0).ToList()
+            : hasSecondary
             ? chart.Series.Where(s => !s.OnSecondaryAxis).ToList()
             : chart.Series.ToList();
-        var secondarySeries = hasSecondary
+        var secondarySeries = hasSecondary && !ownedGroups
             ? chart.Series.Where(s => s.OnSecondaryAxis).ToList()
             : new List<ChartSeries>();
 
@@ -1461,10 +1537,10 @@ internal static class PptxChartWriter
         int serOffset = 0;
         List<XElement> primarySeriesEls;
         if (isScatterLike)
-            primarySeriesEls = primarySeries.Select((s, i) => BuildScatterSeriesEl(chart, s, serOffset + i)).ToList();
+            primarySeriesEls = primarySeries.Select((s, i) => BuildScatterSeriesEl(chart, s, ownedGroups ? chart.Series.IndexOf(s) : serOffset + i)).ToList();
         else
             primarySeriesEls = primarySeries
-                .Select((s, i) => BuildSeriesEl(chart, s, serOffset + i, SeriesSchemaFor(chart.ChartType))).ToList();
+                .Select((s, i) => BuildSeriesEl(chart, s, ownedGroups ? chart.Series.IndexOf(s) : serOffset + i, SeriesSchemaFor(chart.ChartType))).ToList();
         serOffset += primarySeries.Count;
 
         // The secondary plot group is always a c:lineChart (below), so its series are
@@ -1475,12 +1551,12 @@ internal static class PptxChartWriter
         // Build the primary chart-type element (references the primary axis pair).
         XElement? primaryChartTypeEl = BuildChartTypeEl(
             chart, primarySeriesEls, isScatterLike,
-            catAxId: PrimaryCatAxId, valAxId: PrimaryValAxId);
+            catAxId: PrimaryCatAxId, valAxId: PrimaryValAxId, serAxId: PrimarySerAxId);
 
         // CA1: inject chart-level data labels into the PRIMARY plot-type element only.
         if (primaryChartTypeEl is not null)
         {
-            var chartDlblsEl = BuildDataLabelsEl(chart.DataLabels, chart.ChartType);
+            var chartDlblsEl = BuildDataLabelsEl(chart.DataLabels, chart.ChartType, chart.PointDataLabels);
             if (chartDlblsEl is not null)
                 AddDataLabelsInSchemaOrder(primaryChartTypeEl, chartDlblsEl);
         }
@@ -1488,7 +1564,7 @@ internal static class PptxChartWriter
         // CA1: secondary plot group — always a lineChart referencing the secondary axis pair.
         // PowerPoint requires every valAx to be referenced by at least one plot group.
         XElement? secondaryChartTypeEl = null;
-        if (hasSecondary)
+        if (hasSecondary && !ownedGroups)
         {
             secondaryChartTypeEl = new XElement(C + "lineChart",
                 new XElement(C + "grouping",   new XAttribute("val", "standard")),
@@ -1496,6 +1572,70 @@ internal static class PptxChartWriter
                 secondarySeriesEls,
                 new XElement(C + "axId", new XAttribute("val", SecondaryCatAxId)),
                 new XElement(C + "axId", new XAttribute("val", SecondaryValAxId)));
+        }
+
+        var additionalGroups = new List<XElement>();
+        var xyAxes = new List<XElement>();
+        // A category axis cannot serve as the numeric X axis of an XY group.
+        // Reuse one numeric fallback across groups that omit their X axis.
+        ChartAxis? fallbackX = null;
+        var emittedAxisIds = new HashSet<long>();
+        if (!noCatAx)
+        {
+            emittedAxisIds.Add(PrimaryCatAxId);
+            emittedAxisIds.Add(PrimaryValAxId);
+        }
+        if (hasSecondary)
+        {
+            emittedAxisIds.Add(SecondaryCatAxId);
+            emittedAxisIds.Add(SecondaryValAxId);
+        }
+        if (ownedGroups)
+        {
+            for (int groupIndex = 0; groupIndex < chart.AdditionalPlotGroups.Count; groupIndex++)
+            {
+                var group = chart.AdditionalPlotGroups[groupIndex];
+                var members = chart.Series.Where(s => s.PlotGroupIndex == groupIndex + 1).ToList();
+                bool secondary = hasSecondary && members.Any(s => s.OnSecondaryAxis);
+                var groupChart = new ChartShape
+                {
+                    ChartType = group.ChartType,
+                    VaryColors = chart.VaryColors,
+                    ScatterStyle = group.ScatterStyle ?? chart.ScatterStyle,
+                    BubbleScalePercent = group.BubbleScalePercent ?? chart.BubbleScalePercent,
+                    BubbleSizeRepresents = group.BubbleSizeRepresents ?? chart.BubbleSizeRepresents,
+                    ShowNegativeBubbles = group.ShowNegativeBubbles ?? chart.ShowNegativeBubbles,
+                    BarGapWidthPercent = chart.BarGapWidthPercent,
+                    BarOverlapPercent = chart.BarOverlapPercent
+                };
+                bool scatterLike = group.ChartType is ChartType.Scatter or ChartType.Bubble;
+                var xAxis = group.XAxis ?? (scatterLike && !isScatterLike
+                    ? fallbackX ??= new ChartAxis()
+                    : chart.CategoryAxis);
+                var yAxis = group.YAxis ?? (secondary ? chart.SecondaryValueAxis ?? chart.ValueAxis : chart.ValueAxis);
+                long xAxisId = scatterLike || group.XAxis is not null ? GetAxisId(xAxis)
+                    : secondary && secondaryCategoryAxis is null ? SecondaryCatAxId : PrimaryCatAxId;
+                long yAxisId = scatterLike ? GetAxisId(yAxis) : secondary ? SecondaryValAxId : PrimaryValAxId;
+                var elements = members.Select(s => scatterLike
+                    ? BuildScatterSeriesEl(chart, s, chart.Series.IndexOf(s), group.ChartType)
+                    : BuildSeriesEl(chart, s, chart.Series.IndexOf(s), SeriesSchemaFor(group.ChartType))).ToList();
+                var groupElement = BuildChartTypeEl(groupChart, elements, scatterLike, xAxisId, yAxisId);
+                if (groupElement is null)
+                    continue;
+                if (BuildDataLabelsEl(group.DataLabels, group.ChartType, group.PointDataLabels) is { } labels)
+                    AddDataLabelsInSchemaOrder(groupElement, labels);
+                additionalGroups.Add(groupElement);
+                if (scatterLike)
+                {
+                    bool xySecondary = members.Any(s => s.OnSecondaryAxis);
+                    if (emittedAxisIds.Add(xAxisId))
+                        xyAxes.Add(BuildValAxEl(xAxis, xAxisId, yAxisId, axPos: xySecondary ? "t" : "b"));
+                    if (emittedAxisIds.Add(yAxisId))
+                        xyAxes.Add(BuildValAxEl(yAxis, yAxisId, xAxisId, axPos: xySecondary ? "r" : "l"));
+                }
+                else if (group.XAxis is not null && emittedAxisIds.Add(xAxisId))
+                    xyAxes.Add(BuildCatAxEl(xAxis, xAxisId, yAxisId));
+            }
         }
 
         // ── Primary axis elements ─────────────────────────────────────────────
@@ -1520,7 +1660,9 @@ internal static class PptxChartWriter
         XElement? secValAxEl = null;
         if (hasSecondary)
         {
-            secCatAxEl = new XElement(C + "catAx",
+            secCatAxEl = secondaryCategoryAxis is not null
+                ? BuildCatAxEl(secondaryCategoryAxis, SecondaryCatAxId, SecondaryValAxId)
+                : new XElement(C + "catAx",
                 new XElement(C + "axId",  new XAttribute("val", SecondaryCatAxId)),
                 new XElement(C + "scaling",
                     new XElement(C + "orientation", new XAttribute("val", "minMax"))),
@@ -1539,12 +1681,14 @@ internal static class PptxChartWriter
             BuildManualLayoutEl(chart.PlotAreaManualLayout),
             primaryChartTypeEl,
             secondaryChartTypeEl,
+            additionalGroups,
             xValAxEl,
             catAxEl,
             valAxEl,
             serAxEl,
             secCatAxEl,
             secValAxEl,
+            xyAxes,
             dataTableEl,
             BuildChartShapePropertiesEl(chart.PlotAreaFill, chart.PlotAreaOutline));
     }
@@ -1607,7 +1751,7 @@ internal static class PptxChartWriter
     /// <summary>Dispatches to the correct chart-type builder using the given axId pair.</summary>
     private static XElement? BuildChartTypeEl(
         ChartShape chart, List<XElement> seriesEls, bool isScatterLike,
-        int catAxId, int valAxId)
+        long catAxId, long valAxId, long serAxId = PrimarySerAxId)
     {
         var chartType = chart.ChartType switch
         {
@@ -1638,7 +1782,7 @@ internal static class PptxChartWriter
             ChartType.Waterfall =>
                 BuildWaterfallChartEl(chart, seriesEls),
             ChartType.Surface or ChartType.Surface3D =>
-                BuildSurfaceChartEl(chart, seriesEls, catAxId, valAxId, PrimarySerAxId),
+                BuildSurfaceChartEl(chart, seriesEls, catAxId, valAxId, serAxId),
             _ =>
                 BuildBarChartEl(chart, seriesEls, isBar: false, catAxId, valAxId)
         };
@@ -1698,7 +1842,7 @@ internal static class PptxChartWriter
     }
 
     private static XElement BuildBarChartEl(ChartShape chart, List<XElement> seriesEls, bool isBar,
-        int catAxId = PrimaryCatAxId, int valAxId = PrimaryValAxId)
+        long catAxId = PrimaryCatAxId, long valAxId = PrimaryValAxId)
     {
         var grouping = chart.ChartType switch
         {
@@ -1738,7 +1882,7 @@ internal static class PptxChartWriter
             : null;
 
     private static XElement BuildLineChartEl(ChartShape chart, List<XElement> seriesEls,
-        int catAxId = PrimaryCatAxId, int valAxId = PrimaryValAxId) =>
+        long catAxId = PrimaryCatAxId, long valAxId = PrimaryValAxId) =>
         new XElement(C + (chart.ThreeDStyle == ChartThreeDStyle.Line ? "line3DChart" : "lineChart"),
             new XElement(C + "grouping", new XAttribute("val", "standard")),
             BuildVaryColorsEl(chart),
@@ -1799,7 +1943,7 @@ internal static class PptxChartWriter
             chart.LeaderLinesSpecified ? new XElement(C + "leaderLines") : null);
 
     private static XElement BuildAreaChartEl(ChartShape chart, List<XElement> seriesEls,
-        int catAxId = PrimaryCatAxId, int valAxId = PrimaryValAxId) =>
+        long catAxId = PrimaryCatAxId, long valAxId = PrimaryValAxId) =>
         new XElement(C + (chart.ThreeDStyle == ChartThreeDStyle.Area ? "area3DChart" : "areaChart"),
             new XElement(C + "grouping",
                 new XAttribute("val", chart.ChartType == ChartType.AreaStacked ? "stacked" : "standard")),
@@ -1809,7 +1953,7 @@ internal static class PptxChartWriter
             new XElement(C + "axId", new XAttribute("val", valAxId)));
 
     private static XElement BuildScatterChartEl(ChartShape chart, List<XElement> seriesEls,
-        int catAxId = PrimaryCatAxId, int valAxId = PrimaryValAxId) =>
+        long catAxId = PrimaryCatAxId, long valAxId = PrimaryValAxId) =>
         new XElement(C + "scatterChart",
             new XElement(C + "scatterStyle",
                 new XAttribute("val", chart.ScatterStyle switch
@@ -1845,7 +1989,7 @@ internal static class PptxChartWriter
     }
 
     private static XElement BuildRadarChartEl(ChartShape chart, List<XElement> seriesEls,
-        int catAxId = PrimaryCatAxId, int valAxId = PrimaryValAxId) =>
+        long catAxId = PrimaryCatAxId, long valAxId = PrimaryValAxId) =>
         new XElement(C + "radarChart",
             new XElement(C + "radarStyle",
                 new XAttribute("val", chart.RadarStyle switch
@@ -1860,7 +2004,7 @@ internal static class PptxChartWriter
             new XElement(C + "axId", new XAttribute("val", valAxId)));
 
     private static XElement BuildBubbleChartEl(ChartShape chart, List<XElement> seriesEls,
-        int catAxId = PrimaryCatAxId, int valAxId = PrimaryValAxId) =>
+        long catAxId = PrimaryCatAxId, long valAxId = PrimaryValAxId) =>
         new XElement(C + "bubbleChart",
             BuildVaryColorsEl(chart),
             seriesEls,
@@ -1876,7 +2020,7 @@ internal static class PptxChartWriter
             new XAttribute("val", Math.Clamp(chart.BubbleScalePercent, 0, 300).ToString(CultureInfo.InvariantCulture)));
 
     private static XElement BuildStockChartEl(ChartShape chart, List<XElement> seriesEls,
-        int catAxId = PrimaryCatAxId, int valAxId = PrimaryValAxId) =>
+        long catAxId = PrimaryCatAxId, long valAxId = PrimaryValAxId) =>
         new XElement(C + "stockChart",
             BuildVaryColorsEl(chart),
             seriesEls,
@@ -1899,7 +2043,7 @@ internal static class PptxChartWriter
             : null;
 
     private static XElement BuildSurfaceChartEl(ChartShape chart, List<XElement> seriesEls,
-        int catAxId = PrimaryCatAxId, int valAxId = PrimaryValAxId, int serAxId = PrimarySerAxId) =>
+        long catAxId = PrimaryCatAxId, long valAxId = PrimaryValAxId, long serAxId = PrimarySerAxId) =>
         new XElement(C + (chart.ChartType == ChartType.Surface3D ? "surface3DChart" : "surfaceChart"),
             BuildVaryColorsEl(chart),
             chart.ChartType == ChartType.Surface3D ? BuildWireframeEl(chart) : null,
@@ -1913,7 +2057,7 @@ internal static class PptxChartWriter
             ? new XElement(C + "wireframe", new XAttribute("val", chart.Wireframe ? "1" : "0"))
             : null;
 
-    private static XElement BuildSerAxEl(int axId, int crossAxId) =>
+    private static XElement BuildSerAxEl(long axId, long crossAxId) =>
         new XElement(C + "serAx",
             new XElement(C + "axId", new XAttribute("val", axId)),
             new XElement(C + "scaling",
@@ -1953,18 +2097,20 @@ internal static class PptxChartWriter
     private static XElement? BuildDataLabelsEl(
         ChartDataLabels? labels,
         ChartType chartType = ChartType.ColumnClustered,
-        IReadOnlyDictionary<int, ChartDataLabels>? pointLabels = null)
+        IReadOnlyDictionary<int, ChartDataLabels>? pointLabels = null,
+        bool isPoint = false)
     {
-        if ((labels is null || !labels.HasAny) && (pointLabels is null || pointLabels.Count == 0))
+        bool hasLabels = labels is not null && (labels.HasAny || isPoint && labels.SpecifiedComponents != ChartDataLabels.Components.None);
+        if (!hasLabels && (pointLabels is null || pointLabels.Count == 0))
             return null;
 
         var el = new XElement(C + "dLbls");
 
-        if (labels is null || !labels.HasAny)
+        if (!hasLabels || labels is null)
         {
             foreach (var pair in pointLabels!.OrderBy(pair => pair.Key))
             {
-                var pointPayload = BuildDataLabelsEl(pair.Value, chartType);
+                var pointPayload = BuildDataLabelsEl(pair.Value, chartType, isPoint: true);
                 if (pointPayload is null)
                     continue;
 
@@ -1975,8 +2121,17 @@ internal static class PptxChartWriter
             return el;
         }
 
+        if (isPoint && labels.Delete == true)
+        {
+            el.Add(new XElement(C + "delete", new XAttribute("val", "1")));
+            return el;
+        }
+
+        if (isPoint && BuildManualLayoutEl(labels.ManualLayout) is { } layout)
+            el.Add(layout);
+
         // CA2: numFmt FIRST (before dLblPos and show* flags).
-        if (labels.Delete is { } deleted)
+        if (labels.Delete is { } deleted && !isPoint)
             el.Add(new XElement(C + "delete", new XAttribute("val", BoolValue(deleted))));
 
         if (!string.IsNullOrEmpty(labels.NumberFormat))
@@ -2013,32 +2168,33 @@ internal static class PptxChartWriter
         }
 
         // CA2: show* flags LAST (in schema order).
-        if (labels.ShowLegendKey)
-            el.Add(new XElement(C + "showLegendKey", new XAttribute("val", "1")));
-        if (labels.ShowValue)
-            el.Add(new XElement(C + "showVal", new XAttribute("val", "1")));
-        if (labels.ShowCategoryName)
-            el.Add(new XElement(C + "showCatName", new XAttribute("val", "1")));
-        if (labels.ShowSeriesName)
-            el.Add(new XElement(C + "showSerName", new XAttribute("val", "1")));
-        if (labels.ShowPercent)
-            el.Add(new XElement(C + "showPercent", new XAttribute("val", "1")));
-        if (labels.ShowBubbleSize)
-            el.Add(new XElement(C + "showBubbleSize", new XAttribute("val", "1")));
-        if (labels.ShowLeaderLines is { } showLeaderLines)
-            el.Add(new XElement(C + "showLeaderLines", new XAttribute("val", BoolValue(showLeaderLines))));
+        void AddFlag(string name, bool value, ChartDataLabels.Components component)
+        {
+            if (value || isPoint && labels.SpecifiedComponents.HasFlag(component))
+                el.Add(new XElement(C + name, new XAttribute("val", BoolValue(value))));
+        }
+        AddFlag("showLegendKey", labels.ShowLegendKey, ChartDataLabels.Components.Legend);
+        AddFlag("showVal", labels.ShowValue, ChartDataLabels.Components.Value);
+        AddFlag("showCatName", labels.ShowCategoryName, ChartDataLabels.Components.Category);
+        AddFlag("showSerName", labels.ShowSeriesName, ChartDataLabels.Components.Series);
+        AddFlag("showPercent", labels.ShowPercent, ChartDataLabels.Components.Percent);
+        AddFlag("showBubbleSize", labels.ShowBubbleSize, ChartDataLabels.Components.Bubble);
         if (labels.Separator is not null)
             el.Add(new XElement(C + "separator", labels.Separator));
+        if (!isPoint && labels.ShowLeaderLines is { } showLeaderLines)
+            el.Add(new XElement(C + "showLeaderLines", new XAttribute("val", BoolValue(showLeaderLines))));
+        if (isPoint && labels.ShowLeaderLines is { } pointLeaderLines)
+            el.Add(ChartPointLabelExtensions.WriteLeaderLines(pointLeaderLines));
 
         if (pointLabels is not null)
         {
-            foreach (var pair in pointLabels.OrderBy(pair => pair.Key))
+            foreach (var pair in pointLabels.OrderByDescending(pair => pair.Key))
             {
-                var pointPayload = BuildDataLabelsEl(pair.Value, chartType);
+                var pointPayload = BuildDataLabelsEl(pair.Value, chartType, isPoint: true);
                 if (pointPayload is null)
                     continue;
 
-                el.Add(new XElement(C + "dLbl",
+                el.AddFirst(new XElement(C + "dLbl",
                     new XElement(C + "idx", new XAttribute("val", pair.Key)),
                     pointPayload.Elements().Select(element => new XElement(element))));
             }
@@ -2049,17 +2205,18 @@ internal static class PptxChartWriter
 
     private static void AddDataLabelsInSchemaOrder(XElement chartTypeEl, XElement dataLabelsEl)
     {
-        var boundary = chartTypeEl.Elements()
-            .FirstOrDefault(element =>
-                element.Name == C + "firstSliceAng" ||
-                element.Name == C + "holeSize" ||
-                element.Name == C + "axId" ||
-                element.Name == C + "extLst");
-
-        if (boundary is not null)
-            boundary.AddBeforeSelf(dataLabelsEl);
+        // All supported plot groups place dLbls after ser and before their
+        // chart-specific options (gapWidth, bubbleScale, dropLines, etc.).
+        var preceding = chartTypeEl.Elements(C + "ser").LastOrDefault() ??
+            chartTypeEl.Elements().LastOrDefault(element =>
+                element.Name == C + "barDir" || element.Name == C + "grouping" ||
+                element.Name == C + "varyColors" || element.Name == C + "scatterStyle" ||
+                element.Name == C + "radarStyle" || element.Name == C + "ofPieType" ||
+                element.Name == C + "wireframe");
+        if (preceding is not null)
+            preceding.AddAfterSelf(dataLabelsEl);
         else
-            chartTypeEl.Add(dataLabelsEl);
+            chartTypeEl.AddFirst(dataLabelsEl);
     }
 
     private static XElement? BuildDataTableEl(ChartDataTableSettings? dataTable)
@@ -2319,9 +2476,9 @@ internal static class PptxChartWriter
 
     // ── Scatter/bubble series element (uses xVal/yVal/bubbleSize instead of cat/val) ────
 
-    private static XElement BuildScatterSeriesEl(ChartShape chart, ChartSeries series, int index)
+    private static XElement BuildScatterSeriesEl(ChartShape chart, ChartSeries series, int index, ChartType? chartType = null)
     {
-        var schema = SeriesSchemaFor(chart.ChartType);
+        var schema = SeriesSchemaFor(chartType ?? chart.ChartType);
         var el = new XElement(C + "ser",
             new XElement(C + "idx",   new XAttribute("val", index)),
             new XElement(C + "order", new XAttribute("val", index)));
@@ -2366,7 +2523,9 @@ internal static class PptxChartWriter
         AddPointStyleElements(el, series);
 
         // Per-series data labels
-        var serDlblsEl2 = BuildDataLabelsEl(series.DataLabels, chart.ChartType, PointDataLabels(series));
+        var serDlblsEl2 = BuildDataLabelsEl(series.DataLabels, chartType ?? series.OverrideChartType ?? chart.ChartType, PointDataLabels(series));
+        if (serDlblsEl2 is null && series.HasExplicitDataLabels)
+            serDlblsEl2 = new XElement(C + "dLbls");
         if (serDlblsEl2 is not null) el.Add(serDlblsEl2);
 
         var trendline = BuildTrendlineEl(series.Trendline);
@@ -2374,6 +2533,8 @@ internal static class PptxChartWriter
 
         var errBars = BuildErrorBarsEl(series.ErrorBars);
         if (errBars is not null) el.Add(errBars);
+        var secondaryErrBars = BuildErrorBarsEl(series.SecondaryErrorBars);
+        if (secondaryErrBars is not null) el.Add(secondaryErrBars);
 
         // X values (c:xVal)
         if (series.XValues.Count > 0)
@@ -2459,7 +2620,9 @@ internal static class PptxChartWriter
             AddPointStyleElements(el, series);
 
             // Per-series data labels
-            var serDlblsEl = BuildDataLabelsEl(series.DataLabels, chart.ChartType, PointDataLabels(series));
+            var serDlblsEl = BuildDataLabelsEl(series.DataLabels, series.OverrideChartType ?? chart.ChartType, PointDataLabels(series));
+            if (serDlblsEl is null && series.HasExplicitDataLabels)
+                serDlblsEl = new XElement(C + "dLbls");
             if (serDlblsEl is not null) el.Add(serDlblsEl);
         }
 
@@ -2473,13 +2636,16 @@ internal static class PptxChartWriter
         }
 
         // Categories
-        if (chart.Categories.Count > 0)
+        var groupCategories = series.PlotGroupIndex > 0 && series.PlotGroupIndex <= chart.AdditionalPlotGroups.Count
+            ? chart.AdditionalPlotGroups[series.PlotGroupIndex - 1].Categories : null;
+        var categories = groupCategories is { Count: > 0 } ? groupCategories : chart.Categories;
+        if (categories.Count > 0)
         {
             el.Add(BuildCategoryDataSourceEl(
                 layout is { } catLayout
-                    ? ColumnRangeRef(catLayout.CategoryColumn, lastRow)
+                    ? ColumnRangeRef(catLayout.CategoryColumns.GetValueOrDefault(series.PlotGroupIndex, catLayout.CategoryColumn), categories.Count + 1)
                     : series.FormulaReferences.Category,
-                chart.Categories));
+                categories));
         }
 
         // Values
@@ -2519,9 +2685,21 @@ internal static class PptxChartWriter
                 ChartErrorBarType.Plus => "plus",
                 _ => "both",
             })),
-            new XElement(C + "errValType", new XAttribute("val", bars.ValueType == ChartErrorValueType.Percentage ? "percentage" : "fixedVal")),
+            new XElement(C + "errValType", new XAttribute("val", bars.ValueType switch
+            {
+                ChartErrorValueType.Percentage => "percentage",
+                ChartErrorValueType.StandardDeviation => "stdDev",
+                ChartErrorValueType.StandardError => "stdErr",
+                ChartErrorValueType.Custom => "cust",
+                _ => "fixedVal",
+            })),
             new XElement(C + "noEndCap", new XAttribute("val", BoolValue(bars.NoEndCap))),
-            new XElement(C + "val", new XAttribute("val", bars.Value.ToString("G", CultureInfo.InvariantCulture))));
+            bars.ValueType == ChartErrorValueType.Custom && (bars.PlusValues.Count > 0 || bars.PlusFormula is not null)
+                ? BuildNumericDataSourceEl("plus", bars.PlusFormula, bars.PlusValues) : null,
+            bars.ValueType == ChartErrorValueType.Custom && (bars.MinusValues.Count > 0 || bars.MinusFormula is not null)
+                ? BuildNumericDataSourceEl("minus", bars.MinusFormula, bars.MinusValues) : null,
+            bars.ValueType is ChartErrorValueType.StandardError or ChartErrorValueType.Custom ? null :
+                new XElement(C + "val", new XAttribute("val", bars.Value.ToString("G", CultureInfo.InvariantCulture))));
     }
 
     private static XElement? BuildTrendlineEl(ChartTrendline? trendline)
@@ -2550,6 +2728,8 @@ internal static class PptxChartWriter
             children.Add(new XElement(C + "forward", new XAttribute("val", forward.ToString("G", CultureInfo.InvariantCulture))));
         if (trendline.Backward is { } backward)
             children.Add(new XElement(C + "backward", new XAttribute("val", backward.ToString("G", CultureInfo.InvariantCulture))));
+        if (trendline.Intercept is { } intercept)
+            children.Add(new XElement(C + "intercept", new XAttribute("val", intercept.ToString("G", CultureInfo.InvariantCulture))));
         if (trendline.DisplayEquation)
             children.Add(new XElement(C + "dispEq", new XAttribute("val", "1")));
         if (trendline.DisplayRSquared)
@@ -2835,14 +3015,18 @@ internal static class PptxChartWriter
     // CT_CatAx sequence: axId, scaling, delete, axPos, majorGridlines, minorGridlines, title,
     // numFmt, majorTickMark, minorTickMark, tickLblPos, spPr, txPr, crossAx, crosses|crossesAt,
     // auto, lblAlgn, lblOffset, tickLblSkip, tickMarkSkip, noMultiLvlLbl.
-    private static XElement BuildCatAxEl(ChartAxis axis, int axId, int crossAxId) =>
-        new XElement(C + "catAx",
+    private static XElement BuildCatAxEl(ChartAxis axis, long axId, long crossAxId) =>
+        new XElement(C + (axis.IsDateAxis ? "dateAx" : "catAx"),
             new XElement(C + "axId", new XAttribute("val", axId)),
             new XElement(C + "scaling",
-                new XElement(C + "orientation", new XAttribute("val", axis.ReverseOrder ? "maxMin" : "minMax"))),
+                new XElement(C + "orientation", new XAttribute("val", axis.ReverseOrder ? "maxMin" : "minMax")),
+                axis.IsDateAxis && axis.Max is { } max
+                    ? new XElement(C + "max", new XAttribute("val", max.ToString("G", CultureInfo.InvariantCulture))) : null,
+                axis.IsDateAxis && axis.Min is { } min
+                    ? new XElement(C + "min", new XAttribute("val", min.ToString("G", CultureInfo.InvariantCulture))) : null),
             new XElement(C + "delete",
                 new XAttribute("val", axis.Delete ? "1" : "0")),
-            new XElement(C + "axPos", new XAttribute("val", "b")),
+            new XElement(C + "axPos", new XAttribute("val", axis.AxisPosition is "b" or "t" ? axis.AxisPosition : "b")),
             axis.HasMajorGridlines
                 ? new XElement(C + "majorGridlines")
                 : null,
@@ -2854,14 +3038,40 @@ internal static class PptxChartWriter
             BuildAxisTickElements(axis),
             new XElement(C + "crossAx", new XAttribute("val", crossAxId)),
             BuildAxisCrossingElement(axis, null),
-            BuildCategoryAxisTrailingElements(axis));
+            axis.IsDateAxis ? BuildDateAxisTrailingElements(axis) : BuildCategoryAxisTrailingElements(axis));
+
+    private static IEnumerable<XElement> BuildDateAxisTrailingElements(ChartAxis axis)
+    {
+        if (axis.AutoCrossing is { } auto)
+            yield return new XElement(C + "auto", new XAttribute("val", BoolValue(auto)));
+        if (axis.LabelOffsetPercent is { } offset)
+            yield return new XElement(C + "lblOffset", new XAttribute("val", Math.Clamp(offset, 0, 100)));
+        if (axis.BaseTimeUnit is { } baseUnit)
+            yield return new XElement(C + "baseTimeUnit", new XAttribute("val", DateAxisTimeUnitValue(baseUnit)));
+        if (axis.MajorUnit is { } major)
+            yield return new XElement(C + "majorUnit", new XAttribute("val", major.ToString("G", CultureInfo.InvariantCulture)));
+        if (axis.MajorTimeUnit is { } majorUnit)
+            yield return new XElement(C + "majorTimeUnit", new XAttribute("val", DateAxisTimeUnitValue(majorUnit)));
+        if (axis.MinorUnit is { } minor)
+            yield return new XElement(C + "minorUnit", new XAttribute("val", minor.ToString("G", CultureInfo.InvariantCulture)));
+        if (axis.MinorTimeUnit is { } minorUnit)
+            yield return new XElement(C + "minorTimeUnit", new XAttribute("val", DateAxisTimeUnitValue(minorUnit)));
+    }
+
+    private static string DateAxisTimeUnitValue(ChartDateAxisTimeUnit unit) => unit switch
+    {
+        ChartDateAxisTimeUnit.Days => "days",
+        ChartDateAxisTimeUnit.Months => "months",
+        ChartDateAxisTimeUnit.Years => "years",
+        _ => throw new ArgumentOutOfRangeException(nameof(unit)),
+    };
 
     // BV2: axPos parameter — scatter/bubble X value axis must use "b" (bottom), Y stays "l" (left).
     // CA1: crosses parameter — secondary valAx crosses at "max" (right-side position).
     // CT_ValAx sequence: axId, scaling, delete, axPos, majorGridlines, minorGridlines, title,
     // numFmt, majorTickMark, minorTickMark, tickLblPos, spPr, txPr, crossAx, crosses|crossesAt,
     // crossBetween, majorUnit, minorUnit, dispUnits.
-    private static XElement BuildValAxEl(ChartAxis axis, int axId, int crossAxId,
+    private static XElement BuildValAxEl(ChartAxis axis, long axId, long crossAxId,
         string axPos = "l", string? crosses = null)
     {
         var scalingEl = new XElement(C + "scaling",
@@ -2878,7 +3088,8 @@ internal static class PptxChartWriter
             scalingEl,
             new XElement(C + "delete",
                 new XAttribute("val", axis.Delete ? "1" : "0")),
-            new XElement(C + "axPos", new XAttribute("val", axPos)),
+            new XElement(C + "axPos", new XAttribute("val",
+                axis.AxisPosition is "b" or "t" or "l" or "r" ? axis.AxisPosition : axPos)),
             axis.HasMajorGridlines
                 ? new XElement(C + "majorGridlines")
                 : null,
@@ -3173,6 +3384,7 @@ internal static class PptxChartWriter
     private readonly record struct WorksheetLayout(
         bool IsScatterLike,
         int CategoryColumn,
+        IReadOnlyDictionary<int, int> CategoryColumns,
         IReadOnlyList<int> XColumns,
         IReadOnlyList<int> ValueColumns,
         IReadOnlyList<int> BubbleSizeColumns);
@@ -3203,14 +3415,19 @@ internal static class PptxChartWriter
                     sizeColumns.Add(nextColumn++);
             }
 
-            return new WorksheetLayout(true, CategoryColumn: 0, xColumns, valueColumns, sizeColumns);
+            return new WorksheetLayout(true, CategoryColumn: 0, new Dictionary<int, int>(), xColumns, valueColumns, sizeColumns);
         }
 
         // Category charts: col A is categories, cols B.. are series values.
         for (var seriesIndex = 0; seriesIndex < chart.Series.Count; seriesIndex++)
             valueColumns.Add(seriesIndex + 2);
 
-        return new WorksheetLayout(false, CategoryColumn: 1, xColumns, valueColumns, sizeColumns);
+        var categoryColumns = new Dictionary<int, int>();
+        int nextCategoryColumn = chart.Series.Count + 2;
+        for (int i = 0; i < chart.AdditionalPlotGroups.Count; i++)
+            if (chart.AdditionalPlotGroups[i].Categories.Count > 0)
+                categoryColumns.Add(i + 1, nextCategoryColumn++);
+        return new WorksheetLayout(false, CategoryColumn: 1, categoryColumns, xColumns, valueColumns, sizeColumns);
     }
 
     private static XDocument BuildWorksheetXml(ChartShape chart)
@@ -3273,6 +3490,8 @@ internal static class PptxChartWriter
         var catPointCount = Math.Max(
             chart.Categories.Count,
             chart.Series.Count == 0 ? 0 : chart.Series.Max(series => series.Values.Count));
+        if (chart.AdditionalPlotGroups.Count > 0)
+            catPointCount = Math.Max(catPointCount, chart.AdditionalPlotGroups.Max(group => group.Categories.Count));
         for (var pointIndex = 0; pointIndex < catPointCount; pointIndex++)
         {
             var cells = new List<XElement>();
@@ -3280,6 +3499,12 @@ internal static class PptxChartWriter
                 ? chart.Categories[pointIndex]
                 : string.Empty;
             cells.Add(InlineStringCell(ss, layout.CategoryColumn, pointIndex + 2, category));
+            foreach (var (groupIndex, column) in layout.CategoryColumns)
+            {
+                var categories = chart.AdditionalPlotGroups[groupIndex - 1].Categories;
+                if (pointIndex < categories.Count)
+                    cells.Add(InlineStringCell(ss, column, pointIndex + 2, categories[pointIndex]));
+            }
 
             for (var seriesIndex = 0; seriesIndex < chart.Series.Count; seriesIndex++)
             {

@@ -223,7 +223,8 @@ public sealed class ChartDataDialogSession
             commit.ValuesForCommand(),
             commit.ChartType,
             commit.XValuesForCommand(),
-            commit.BubbleSizesForCommand());
+            commit.BubbleSizesForCommand(),
+            commit.SourceSeriesIndices);
     }
 
     private static bool IsInvalidNumericValue(object? value, CultureInfo culture)

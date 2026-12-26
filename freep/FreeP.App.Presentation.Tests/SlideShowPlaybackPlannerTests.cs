@@ -1,4 +1,5 @@
 using FreeP.App.Compositor;
+using Free.Shared.Drawing;
 
 namespace FreeP.App.Compositor.Tests;
 
@@ -221,6 +222,40 @@ public sealed class SlideShowPlaybackPlannerTests
 
         doubleCurl.ActionKind.Should().Be(SlideShowTransitionPlaybackActionKind.PageCurl);
         doubleCurl.SourceKind.Should().Be(SlideShowTransitionPlaybackKind.PageCurl);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(25)]
+    [InlineData(49)]
+    [InlineData(50)]
+    public void ShapeTiming_PreservesAuthoredMillisecondsAndRepeatEndpoints(int duration)
+    {
+        var animation = new ShapeAnimation
+        {
+            ShapeId = 1, Kind = AnimationKind.Entrance, Preset = AnimationPreset.Fade,
+            DurationMs = duration, RepeatCount = 2, AutoReverse = true
+        };
+        var plan = SlideShowPlaybackPlanner.PlanShapeAnimation(animation, 7);
+        plan.DurationMs.Should().Be(duration);
+        SlideShowPlaybackFramePlanner.PlanFrame(plan, 6, 960, 540).IsBeforeStart.Should().BeTrue();
+        var end = SlideShowPlaybackFramePlanner.PlanFrame(plan, 7 + duration * 2, 960, 540);
+        end.IsComplete.Should().BeTrue();
+        end.Progress.Should().Be(duration == 0 ? 1 : 0);
+        if (duration > 0)
+        {
+            var boundary = SlideShowPlaybackFramePlanner.PlanFrame(plan, 7 + duration, 960, 540);
+            boundary.IsComplete.Should().BeFalse();
+            boundary.Progress.Should().Be(1);
+        }
+
+        var steps = SlideShowController.BuildTriggerSteps(new[]
+        {
+            animation,
+            new ShapeAnimation { ShapeId = 2, Trigger = AnimationTrigger.AfterPrevious, DelayMs = 3 }
+        });
+        steps[0].Entries[1].StartDelayMs.Should().Be(duration * 2 + 3);
     }
 
     [Theory]
@@ -916,7 +951,8 @@ public sealed class SlideShowPlaybackPlannerTests
             960,
             540,
             960,
-            540);
+            540,
+            (_, start, _) => start == 0 ? new LayoutRect(6, 0, 88, 50) : new LayoutRect(6, 50, 88, 50));
 
         plan.Overlays.Select(overlay => overlay.Kind).Should().Equal(
             SlideShowMorphOverlayKind.TextBackground,
@@ -924,7 +960,7 @@ public sealed class SlideShowPlaybackPlannerTests
             SlideShowMorphOverlayKind.TextToken);
         plan.Overlays[0].RenderShape.TextBody.Should().BeNull();
         plan.Overlays.Skip(1).Select(overlay => overlay.RenderShape.PlainText)
-            .Should().Equal("One", "Two");
+            .Should().Equal("One\nTwo", "One\nTwo");
         plan.Overlays[1].SourceBounds.Should().Be(new SlideShowMorphRect(6, 0, 88, 50));
         plan.Overlays[2].SourceBounds.Should().Be(new SlideShowMorphRect(6, 50, 88, 50));
     }
@@ -1236,7 +1272,7 @@ public sealed class SlideShowPlaybackPlannerTests
     [Theory]
     [InlineData(TransitionDirection.Horizontal, true)]
     [InlineData(TransitionDirection.Vertical, false)]
-    public void PlanTransition_CombUsesSharedBlindsActionAndAxis(
+    public void PlanTransition_CombUsesDedicatedActionAndSharedAxis(
         TransitionDirection direction,
         bool expectedHorizontal)
     {
@@ -1247,9 +1283,9 @@ public sealed class SlideShowPlaybackPlannerTests
             DurationMs = 420
         });
 
-        plan.ActionKind.Should().Be(SlideShowTransitionPlaybackActionKind.Blinds);
-        plan.SourceKind.Should().Be(SlideShowTransitionPlaybackKind.Blinds);
-        plan.BlindsHorizontal.Should().Be(expectedHorizontal);
+        plan.ActionKind.Should().Be(SlideShowTransitionPlaybackActionKind.Comb);
+        plan.SourceKind.Should().Be(SlideShowTransitionPlaybackKind.Comb);
+        SlideShowCombTransitionPlan.FromPlayback(plan).HorizontalAxis.Should().Be(expectedHorizontal);
         plan.DurationMs.Should().Be(420);
     }
 
@@ -1385,7 +1421,7 @@ public sealed class SlideShowPlaybackPlannerTests
             startDelayMs: -10);
 
         exitFade.EffectKind.Should().Be(SlideShowShapeAnimationEffectKind.Fade);
-        exitFade.DurationMs.Should().Be(SlideShowPlaybackPlanner.MinShapeAnimationDurationMs);
+        exitFade.DurationMs.Should().Be(1);
         exitFade.DelayMs.Should().Be(0);
         exitFade.FromOpacity.Should().Be(1);
         exitFade.ToOpacity.Should().Be(0);
@@ -1518,6 +1554,25 @@ public sealed class SlideShowPlaybackPlannerTests
 
             restored.Should().BeApproximately(progress, 0.000001);
         }
+    }
+
+    [Theory]
+    [InlineData(0.5, false, 50, 0.5)]
+    [InlineData(1.5, false, 150, 0.5)]
+    [InlineData(1.5, true, 150, 0.5)]
+    [InlineData(2.25, true, 225, 0.25)]
+    public void PlanFrame_StopsAtFractionalPassEndpoint(double count, bool reverse, int endMs, double progress)
+    {
+        var plan = SlideShowPlaybackPlanner.PlanShapeAnimation(new ShapeAnimation
+        {
+            ShapeId = 17, Kind = AnimationKind.Entrance, Preset = AnimationPreset.Fade,
+            DurationMs = 100, RepeatCount = count, AutoReverse = reverse
+        }, startDelayMs: 25);
+        SlideShowPlaybackFramePlanner.PlanFrame(plan, 25 + endMs - 1, 960, 540).IsComplete.Should().BeFalse();
+        var end = SlideShowPlaybackFramePlanner.PlanFrame(plan, 25 + endMs, 960, 540);
+        end.IsComplete.Should().BeTrue();
+        end.Progress.Should().BeApproximately(progress, 0.0001);
+        SlideShowAnimationStepRendererPlanner.BuildRepeatPlan(plan).PassCount.Should().Be(count);
     }
 
     [Fact]

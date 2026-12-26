@@ -46,6 +46,27 @@ public static class WorksheetContextMenuPlanner
         };
     }
 
+    public static WorksheetContextMenuState ResolveWorksheetState(
+        Workbook workbook, Sheet sheet, CellAddress address, IReadOnlyList<GridRange> selections)
+    {
+        var state = ResolveWorksheetState(sheet, address);
+        if (!sheet.IsProtected)
+            return state;
+
+        // Match ClearContentsCommand's populated scope, including each disjoint selection.
+        // An empty selection still uses the clicked cell's protection state.
+        var ranges = selections.Count > 0 ? selections : [new GridRange(address, address)];
+        var canClear = ranges.All(range =>
+        {
+            var scope = SheetRangeScope.ClampToPopulated(sheet, range);
+            if (scope is null)
+                return CommandGuards.CanEditCell(workbook, sheet, range.Start);
+
+            return scope.Value.AllCells().All(cell => CommandGuards.CanEditCell(workbook, sheet, cell));
+        });
+        return state with { CanClearContents = canClear };
+    }
+
     private static readonly IReadOnlyList<WorksheetContextMenuCommand> ChartCommands =
         BuildChartCommands();
 
@@ -70,8 +91,12 @@ public static class WorksheetContextMenuPlanner
             WorksheetContextMenuTargetKind.Shape => ShapeCommands,
             WorksheetContextMenuTargetKind.TextBox => TextBoxCommands,
             WorksheetContextMenuTargetKind.Chart => ChartCommands,
-            WorksheetContextMenuTargetKind.RowSelection => RowSelectionCommands,
-            WorksheetContextMenuTargetKind.ColumnSelection => ColumnSelectionCommands,
+            WorksheetContextMenuTargetKind.RowSelection => state.Protection is { } rowProtection
+                ? ApplySheetProtection(RowSelectionCommands, rowProtection, state.CanClearContents)
+                : RowSelectionCommands,
+            WorksheetContextMenuTargetKind.ColumnSelection => state.Protection is { } columnProtection
+                ? ApplySheetProtection(ColumnSelectionCommands, columnProtection, state.CanClearContents)
+                : ColumnSelectionCommands,
             _ => GetWorksheetCommands(state)
         };
     }
@@ -91,7 +116,7 @@ public static class WorksheetContextMenuPlanner
         var commands = state.PivotFieldExpandCollapseTarget is null
             ? GetClipboardAwareCommands(state)
             : ApplyClipboardState(BuildWorksheetCommands(state), state.Clipboard);
-        return state.Protection is { } protection ? ApplySheetProtection(commands, protection) : commands;
+        return state.Protection is { } protection ? ApplySheetProtection(commands, protection, state.CanClearContents) : commands;
     }
 
     private static IReadOnlyList<WorksheetContextMenuCommand> GetClipboardAwareCommands(WorksheetContextMenuState state)
@@ -130,7 +155,7 @@ public static class WorksheetContextMenuPlanner
         WorksheetContextMenuAction.DeleteComment, WorksheetContextMenuAction.NewNote,
         WorksheetContextMenuAction.EditNote, WorksheetContextMenuAction.DeleteNote,
         WorksheetContextMenuAction.ShowHideNote, WorksheetContextMenuAction.ClearAll,
-        WorksheetContextMenuAction.ClearComments, WorksheetContextMenuAction.ClearContents,
+        WorksheetContextMenuAction.ClearComments,
         WorksheetContextMenuAction.ConvertTableToRange,
         WorksheetContextMenuAction.InsertTableRowAbove, WorksheetContextMenuAction.InsertTableRowBelow,
         WorksheetContextMenuAction.InsertTableColumnLeft, WorksheetContextMenuAction.InsertTableColumnRight,
@@ -173,7 +198,8 @@ public static class WorksheetContextMenuPlanner
     // Excel greys out what a protected sheet refuses, and a submenu whose every entry is greyed out.
     private static IReadOnlyList<WorksheetContextMenuCommand> ApplySheetProtection(
         IReadOnlyList<WorksheetContextMenuCommand> commands,
-        IReadOnlySet<SheetProtectionPermission> allowed)
+        IReadOnlySet<SheetProtectionPermission> allowed,
+        bool canClearContents)
     {
         WorksheetContextMenuCommand Adjust(WorksheetContextMenuCommand command)
         {
@@ -193,6 +219,7 @@ public static class WorksheetContextMenuPlanner
 
             var blocked =
                 AlwaysDisabledOnProtectedSheet.Contains(command.Action) ||
+                (command.Action == WorksheetContextMenuAction.ClearContents && !canClearContents) ||
                 (ProtectedSheetPermissions.TryGetValue(command.Action, out var permission) && !allowed.Contains(permission));
             return blocked ? command with { IsEnabled = false } : command;
         }
@@ -467,9 +494,9 @@ public static class WorksheetContextMenuPlanner
         new("Delete", WorksheetContextMenuAction.DeleteRows, AccessHeader: "_Delete"),
         WorksheetContextMenuCommand.Separator,
         new("Clear Contents", WorksheetContextMenuAction.ClearContents, AccessHeader: "Clear C_ontents"),
-        new("Format Cells", WorksheetContextMenuAction.FormatCells, AccessHeader: "Format _Cells"),
+        new("Format Cells...", WorksheetContextMenuAction.FormatCells, AccessHeader: "Format _Cells..."),
         WorksheetContextMenuCommand.Separator,
-        new("Row Height", WorksheetContextMenuAction.RowHeight, AccessHeader: "Row _Height"),
+        new("Row Height...", WorksheetContextMenuAction.RowHeight, AccessHeader: "Row _Height..."),
         new("Hide", WorksheetContextMenuAction.HideRows, AccessHeader: "_Hide"),
         new("Unhide", WorksheetContextMenuAction.UnhideRows, AccessHeader: "Un_hide")
     ]);
@@ -483,18 +510,20 @@ public static class WorksheetContextMenuPlanner
         Freeze([
         new("Cut", WorksheetContextMenuAction.Cut, AccessHeader: "Cu_t"),
         new("Copy", WorksheetContextMenuAction.Copy, AccessHeader: "_Copy"),
-        new("Paste", WorksheetContextMenuAction.Paste, AccessHeader: "_Paste"),
-        new("Insert Column Left", WorksheetContextMenuAction.InsertColumnLeft, AccessHeader: "Insert Column _Left"),
-        new("Delete Column(s)", WorksheetContextMenuAction.DeleteColumns, AccessHeader: "Delete _Column(s)"),
+        Submenu(
+            "Paste Options",
+            "_Paste Options",
+            new WorksheetContextMenuCommand("Paste Special", WorksheetContextMenuAction.PasteSpecial, AccessHeader: "Paste _Special")),
         WorksheetContextMenuCommand.Separator,
-        .. BuildColumnSizingVisibilityCommands(columnSelectionOrder: true),
+        new("Insert", WorksheetContextMenuAction.InsertColumnLeft, AccessHeader: "_Insert"),
+        new("Delete", WorksheetContextMenuAction.DeleteColumns, AccessHeader: "_Delete"),
         WorksheetContextMenuCommand.Separator,
-        new("Group", WorksheetContextMenuAction.Group, AccessHeader: "_Group"),
-        new("Ungroup", WorksheetContextMenuAction.Ungroup, AccessHeader: "_Ungroup"),
+        new("Clear Contents", WorksheetContextMenuAction.ClearContents, AccessHeader: "Clear C_ontents"),
+        new("Format Cells...", WorksheetContextMenuAction.FormatCells, AccessHeader: "Format _Cells..."),
         WorksheetContextMenuCommand.Separator,
-        new("Format Cells...", WorksheetContextMenuAction.FormatCells, AccessHeader: "_Format Cells..."),
-        WorksheetContextMenuCommand.Separator,
-        new("Clear Contents", WorksheetContextMenuAction.ClearContents, AccessHeader: "Clear C_ontents")
+        new("Column Width...", WorksheetContextMenuAction.ColumnWidth, AccessHeader: "Column _Width..."),
+        new("Hide", WorksheetContextMenuAction.HideColumns, AccessHeader: "_Hide"),
+        new("Unhide", WorksheetContextMenuAction.UnhideColumns, AccessHeader: "Un_hide")
     ]);
 
     private static IReadOnlyList<WorksheetContextMenuCommand> BuildDrawingObjectCommands(
@@ -650,6 +679,9 @@ public sealed record WorksheetContextMenuState(
 
     /// <summary>Whether cells are currently outlined after Copy or Cut (marching ants).</summary>
     public WorksheetContextMenuClipboardState Clipboard { get; init; } = WorksheetContextMenuClipboardState.None;
+
+    /// <summary>Whether the current selection can be cleared on a protected sheet.</summary>
+    public bool CanClearContents { get; init; }
 
     /// <summary>True when the clicked cell is inside a structured table.</summary>
     public bool HasTableTarget { get; init; }

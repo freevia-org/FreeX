@@ -117,7 +117,16 @@ internal static class PptxChartReader
             shape.OfPieSeriesLinesSpecified = shape.SeriesLinesSpecified;
         ApplyPowerPointAutomaticTitleDefault(chartEl, shape);
 
+        bool hasComboXy = shape.AdditionalPlotGroups.Any(g => g.ChartType is ChartType.Scatter or ChartType.Bubble);
+        bool hasStockVolume = shape.ChartType == ChartType.Stock && shape.AdditionalPlotGroups.Count == 1 &&
+            shape.AdditionalPlotGroups[0].ChartType == ChartType.ColumnClustered;
+        bool readGroupedAxes = hasComboXy || hasStockVolume || shape.AdditionalPlotGroups.Count > 0;
+        if (readGroupedAxes)
+            ReadComboPlotAxes(plotArea, shape, serIdxMap, scheme);
+
         // Axes (catAx / dateAx = category axis; valAx = value axis)
+        if (!readGroupedAxes)
+        {
         bool primaryValAxRead = false;
         foreach (var axEl in plotArea.Elements())
         {
@@ -137,26 +146,29 @@ internal static class PptxChartReader
                 }
             }
         }
+        }
 
         // Chart-level data labels (c:plotArea/c:xxx/c:dLbls or chart-level)
-        // Per OOXML the dLbls lives inside each plot-type element, read it from the first chart type el.
-        var firstChartTypeEl = plotArea.Elements().FirstOrDefault(e =>
+        // The stock plot owns price labels even when the volume plot is written first.
+        var firstChartTypeEl = hasStockVolume ? plotArea.Element(C + "stockChart") : plotArea.Elements().FirstOrDefault(e =>
             e.Name.LocalName is "barChart" or "lineChart" or "pieChart" or "doughnutChart"
             or "areaChart" or "scatterChart" or "bubbleChart" or "radarChart"
             or "bar3DChart" or "line3DChart" or "pie3DChart" or "area3DChart" or "ofPieChart"
             or "stockChart" or "surfaceChart" or "surface3DChart");
         var chartDataLabelsEl = firstChartTypeEl?.Element(C + "dLbls");
         shape.DataLabels = ReadDataLabels(chartDataLabelsEl, scheme);
+        foreach (var (index, labels) in ReadPointLabelOverrides(chartDataLabelsEl, scheme))
+            shape.PointDataLabels[index] = labels;
         ApplyPowerPointPercentStackedDataLabelDefaults(firstChartTypeEl, chartDataLabelsEl, shape.DataLabels);
         ApplyPowerPointPiePercentDataLabelDefaults(firstChartTypeEl, chartDataLabelsEl, shape.DataLabels);
         shape.DataTable = ReadDataTable(plotArea.Element(C + "dTable"), scheme);
 
         // Secondary value axis detection
         // Each plotType element has c:axId refs; if there's a second c:valAx, check which series use it.
-        var valAxIds = new List<int>();
+        var valAxIds = new List<uint>();
         foreach (var axEl in plotArea.Elements(C + "valAx"))
         {
-            var axId = ParseInt(axEl.Element(C + "axId")?.Attribute("val")?.Value);
+            var axId = ParseAxisId(axEl.Element(C + "axId")?.Attribute("val")?.Value);
             valAxIds.Add(axId);
         }
         // Scatter and bubble charts always use two value axes: one for X and one
@@ -165,16 +177,16 @@ internal static class PptxChartReader
         bool hasIndependentXAndYAxis = shape.ChartType is ChartType.Scatter or ChartType.Bubble;
 
         // If we have 2+ valAx elements, the second one is the secondary axis.
-        if (!hasIndependentXAndYAxis && valAxIds.Count >= 2)
+        if (!hasComboXy && !hasStockVolume && !hasIndependentXAndYAxis && valAxIds.Count >= 2)
         {
-            int secondaryAxId = valAxIds[1]; // second valAx is secondary
+            uint secondaryAxId = valAxIds[1]; // second valAx is secondary
 
             // Now detect which series are on the secondary axis.
             // A plot group element references its axes via c:axId children.
             // If a plot group's second c:axId equals secondaryAxId, its series are on the secondary axis.
             foreach (var plotEl in plotArea.Elements())
             {
-                var axIds = plotEl.Elements(C + "axId").Select(a => ParseInt(a.Attribute("val")?.Value)).ToList();
+                var axIds = plotEl.Elements(C + "axId").Select(a => ParseAxisId(a.Attribute("val")?.Value)).ToList();
                 if (axIds.Count >= 2 && axIds.Any(id => id == secondaryAxId))
                 {
                     // All series in this plot group are on the secondary axis.
@@ -216,6 +228,73 @@ internal static class PptxChartReader
         }
 
         return shape;
+    }
+
+    private static void ReadComboPlotAxes(XElement plotArea, ChartShape shape,
+        Dictionary<int, ChartSeries> seriesByIndex, PresentationColorScheme scheme)
+    {
+        var axes = plotArea.Elements().Where(e => e.Name == C + "catAx" || e.Name == C + "dateAx" || e.Name == C + "valAx")
+            .Where(e => e.Element(C + "axId") is not null)
+            .ToDictionary(e => ParseAxisId(e.Element(C + "axId")?.Attribute("val")?.Value));
+        var groups = plotArea.Elements().Where(IsChartTypeElement).ToList();
+        if (shape.ChartType == ChartType.Stock && groups.Count == 2 &&
+            groups.Any(g => g.Name == C + "stockChart") && groups.Any(g => g.Name == C + "barChart"))
+            groups = groups.OrderBy(g => g.Name == C + "stockChart" ? 0 : 1).ToList();
+        if (groups.Count == 0)
+            return;
+
+        var primaryIds = groups[0].Elements(C + "axId")
+            .Select(e => ParseAxisId(e.Attribute("val")?.Value)).ToArray();
+        if (primaryIds.Length >= 2)
+        {
+            if (axes.TryGetValue(primaryIds[0], out var x))
+                ReadAxis(x, shape.CategoryAxis, scheme);
+            if (axes.TryGetValue(primaryIds[1], out var y))
+                ReadAxis(y, shape.ValueAxis, scheme);
+        }
+
+        for (int i = 1; i < groups.Count && i <= shape.AdditionalPlotGroups.Count; i++)
+        {
+            var group = shape.AdditionalPlotGroups[i - 1];
+            if (group.ChartType is not (ChartType.Scatter or ChartType.Bubble) &&
+                groups[i].Elements(C + "ser").Select(s => s.Element(C + "cat")).FirstOrDefault(c => c is not null) is { } categories)
+            {
+                var values = new List<string>();
+                ReadCategories(categories, values);
+                if (!values.SequenceEqual(shape.Categories))
+                    group.Categories.AddRange(values);
+            }
+            var ids = groups[i].Elements(C + "axId").Select(e => ParseAxisId(e.Attribute("val")?.Value)).ToArray();
+            if (ids.Length < 2 || !axes.TryGetValue(ids[1], out var yAxis))
+                continue;
+            // A distinct category axis cannot share the primary date-axis projection.
+            if (group.ChartType is not (ChartType.Scatter or ChartType.Bubble) &&
+                primaryIds.Length >= 2 && ids[0] != primaryIds[0] && axes.TryGetValue(ids[0], out var categoryAxis))
+            {
+                group.XAxis = new ChartAxis();
+                ReadAxis(categoryAxis, group.XAxis, scheme);
+            }
+            bool secondary = shape.ChartType == ChartType.Stock && groups.Count == 2
+                ? primaryIds.Length >= 2 && ids[1] != primaryIds[1]
+                : yAxis.Element(C + "axPos")?.Attribute("val")?.Value is "r" or "t";
+            if (group.ChartType is ChartType.Scatter or ChartType.Bubble)
+            {
+                if (axes.TryGetValue(ids[0], out var xAxis))
+                {
+                    group.XAxis = new ChartAxis();
+                    ReadAxis(xAxis, group.XAxis, scheme);
+                }
+                group.YAxis = new ChartAxis();
+                ReadAxis(yAxis, group.YAxis, scheme);
+            }
+            if (!secondary)
+                continue;
+            shape.SecondaryValueAxis ??= new ChartAxis();
+            ReadAxis(yAxis, shape.SecondaryValueAxis, scheme);
+            foreach (var ser in groups[i].Elements(C + "ser"))
+                if (seriesByIndex.TryGetValue(ParseInt(ser.Element(C + "idx")?.Attribute("val")?.Value), out var series))
+                    series.OnSecondaryAxis = true;
+        }
     }
 
     /// <summary>
@@ -700,6 +779,28 @@ internal static class PptxChartReader
         // idx→ChartSeries map: populated as series are read so secondary-axis detection
         // can resolve a c:idx value to the right ChartSeries regardless of append order.
         var idxMap = new Dictionary<int, ChartSeries>();
+        // A volume-stock chart is a stock plot plus one column plot. The stock
+        // series are ordered HLC or OHLC; volume belongs to the separate plot.
+        var chartGroups = plotArea.Elements().Where(IsChartTypeElement).ToList();
+        if (chartGroups.Count == 2 &&
+            chartGroups.FirstOrDefault(e => e.Name == C + "stockChart") is { } stock &&
+            chartGroups.FirstOrDefault(e => e.Name == C + "barChart") is { } volume &&
+            stock.Elements(C + "ser").Count() is 3 or 4 && volume.Elements(C + "ser").Count() == 1 &&
+            volume.Element(C + "barDir")?.Attribute("val")?.Value == "col" &&
+            (volume.Element(C + "grouping")?.Attribute("val")?.Value ?? "clustered") == "clustered")
+        {
+            ReadStockChart(stock, shape, scheme, idxMap);
+            ReadSeriesFromChart(volume, shape, scheme, idxMap);
+            var labels = volume.Element(C + "dLbls");
+            var volumeGroup = new ChartPlotGroup { ChartType = ChartType.ColumnClustered,
+                DataLabels = ReadDataLabels(labels, scheme) };
+            foreach (var (index, pointLabels) in ReadPointLabelOverrides(labels, scheme))
+                volumeGroup.PointDataLabels[index] = pointLabels;
+            shape.AdditionalPlotGroups.Add(volumeGroup);
+            shape.Series[^1].OverrideChartType = ChartType.ColumnClustered;
+            shape.Series[^1].PlotGroupIndex = 1;
+            return idxMap;
+        }
         bool primaryFound = false;
 
         foreach (var el in plotArea.Elements())
@@ -798,6 +899,8 @@ internal static class PptxChartReader
                     {
                         ("col", "stacked")        => ChartType.ColumnStacked,
                         ("col", "percentStacked") => ChartType.ColumnStacked100,
+                        ("bar", "stacked")        => ChartType.BarStacked,
+                        ("bar", "percentStacked") => ChartType.BarStacked100,
                         ("bar", _)                => ChartType.BarClustered,
                         _                         => ChartType.ColumnClustered
                     };
@@ -813,17 +916,54 @@ internal static class PptxChartReader
                         ? ChartType.Surface3D
                         : ChartType.Surface;
                 }
+                else if (el.Name.LocalName is "scatterChart" or "bubbleChart")
+                {
+                    overrideType = el.Name.LocalName == "scatterChart" ? ChartType.Scatter : ChartType.Bubble;
+                }
                 else
                 {
                     overrideType = null;
                 }
-                // Stamp the override on series that were just added by this secondary group.
+                var groupLabels = el.Element(C + "dLbls");
+                var group = new ChartPlotGroup
+                {
+                    ChartType = overrideType ?? shape.ChartType,
+                    DataLabels = ReadDataLabels(groupLabels, scheme)
+                };
+                if (group.ChartType == ChartType.Scatter)
+                    group.ScatterStyle = el.Element(C + "scatterStyle")?.Attribute("val")?.Value switch
+                    {
+                        "marker" => ScatterStyle.Marker, "line" => ScatterStyle.Line,
+                        "smooth" => ScatterStyle.Smooth, "smoothMarker" => ScatterStyle.SmoothMarker,
+                        _ => ScatterStyle.LineMarker
+                    };
+                if (group.ChartType == ChartType.Bubble)
+                {
+                    if (el.Element(C + "bubbleScale") is { } scale)
+                        group.BubbleScalePercent = ParseInt(scale.Attribute("val")?.Value);
+                    group.BubbleSizeRepresents = el.Element(C + "sizeRepresents")?.Attribute("val")?.Value == "w"
+                        ? BubbleSizeRepresentation.Width : BubbleSizeRepresentation.Area;
+                    group.ShowNegativeBubbles = ParseBoolAttr(el.Element(C + "showNegBubbles"));
+                }
+                foreach (var (index, labels) in ReadPointLabelOverrides(groupLabels, scheme))
+                    group.PointDataLabels[index] = labels;
+                int groupIndex = shape.AdditionalPlotGroups.Count + 1;
+                shape.AdditionalPlotGroups.Add(group);
+
+                // Stamp both type and group ownership on the newly read series.
                 if (overrideType.HasValue)
                 {
                     foreach (var kvp in idxMap)
                         if (!keysBefore.Contains(kvp.Key))
+                        {
                             kvp.Value.OverrideChartType = overrideType;
+                            kvp.Value.PlotGroupIndex = groupIndex;
+                        }
                 }
+                else
+                    foreach (var kvp in idxMap)
+                        if (!keysBefore.Contains(kvp.Key))
+                            kvp.Value.PlotGroupIndex = groupIndex;
             }
         }
 
@@ -1108,7 +1248,10 @@ internal static class PptxChartReader
         int seriesIndex = 0;
         foreach (var serEl in OrderedSeriesElements(chartEl))
         {
-            var series = new ChartSeries();
+            var series = new ChartSeries
+            {
+                SourceSeriesIndex = ParseNullableInt(serEl.Element(C + "idx")?.Attribute("val")?.Value)
+            };
             ReadSeriesNameAndColor(serEl, shape, scheme, seriesIndex, series);
 
             // X values (c:xVal)
@@ -1140,6 +1283,7 @@ internal static class PptxChartReader
 
             // Per-series data labels override
             var dataLabelsEl = serEl.Element(C + "dLbls");
+            series.HasExplicitDataLabels = dataLabelsEl is not null;
             series.DataLabels = ReadDataLabels(dataLabelsEl, scheme);
             ReadPointDataLabels(dataLabelsEl, scheme, series);
 
@@ -1164,7 +1308,10 @@ internal static class PptxChartReader
         int seriesIndex = 0;
         foreach (var serEl in OrderedSeriesElements(chartEl))
         {
-            var series = new ChartSeries();
+            var series = new ChartSeries
+            {
+                SourceSeriesIndex = ParseNullableInt(serEl.Element(C + "idx")?.Attribute("val")?.Value)
+            };
             ReadSeriesNameAndColor(serEl, shape, scheme, seriesIndex, series);
 
             // X values (c:xVal)
@@ -1195,6 +1342,7 @@ internal static class PptxChartReader
 
             // Per-series data labels override
             var dataLabelsEl = serEl.Element(C + "dLbls");
+            series.HasExplicitDataLabels = dataLabelsEl is not null;
             series.DataLabels = ReadDataLabels(dataLabelsEl, scheme);
             ReadPointDataLabels(dataLabelsEl, scheme, series);
 
@@ -1243,7 +1391,7 @@ internal static class PptxChartReader
         series.MarkerStyle = ReadMarkerStyle(serEl.Element(C + "marker"), scheme);
         series.SmoothLine = ParseNullableBoolElement(serEl.Element(C + "smooth"));
         series.InvertIfNegative = ParseNullableBoolElement(serEl.Element(C + "invertIfNegative"));
-        series.ErrorBars = ReadErrorBars(serEl.Element(C + "errBars"));
+        ReadSeriesErrorBars(serEl, series);
         series.Trendline = ReadTrendline(serEl.Element(C + "trendline"));
 
         // Fall back to the OOXML series index in the theme accent cycle. Combo-chart
@@ -1269,7 +1417,10 @@ internal static class PptxChartReader
         int seriesIndex = 0;
         foreach (var serEl in OrderedSeriesElements(chartEl))
         {
-            var series = new ChartSeries();
+            var series = new ChartSeries
+            {
+                SourceSeriesIndex = ParseNullableInt(serEl.Element(C + "idx")?.Attribute("val")?.Value)
+            };
 
             // Series name (c:tx → strRef cache or direct c:v)
             var txEl = serEl.Element(C + "tx");
@@ -1299,7 +1450,7 @@ internal static class PptxChartReader
             series.MarkerStyle = ReadMarkerStyle(serEl.Element(C + "marker"), scheme);
             series.SmoothLine = ParseNullableBoolElement(serEl.Element(C + "smooth"));
             series.InvertIfNegative = ParseNullableBoolElement(serEl.Element(C + "invertIfNegative"));
-            series.ErrorBars = ReadErrorBars(serEl.Element(C + "errBars"));
+            ReadSeriesErrorBars(serEl, series);
             series.Trendline = ReadTrendline(serEl.Element(C + "trendline"));
 
             // Combo-chart plot groups can arrive out of visual order. Use c:idx
@@ -1348,6 +1499,7 @@ internal static class PptxChartReader
 
             // Per-series data labels override
             var dataLabelsEl = serEl.Element(C + "dLbls");
+            series.HasExplicitDataLabels = dataLabelsEl is not null;
             series.DataLabels = ReadDataLabels(dataLabelsEl, scheme);
             ReadPointDataLabels(dataLabelsEl, scheme, series);
 
@@ -1392,6 +1544,14 @@ internal static class PptxChartReader
             .ToList();
     }
 
+    private static void ReadSeriesErrorBars(XElement element, ChartSeries series)
+    {
+        var sets = element.Elements(C + "errBars").Take(2).Select(ReadErrorBars).ToArray();
+        series.ErrorBars = sets.FirstOrDefault();
+        if (sets.Length == 2 && sets[0]!.Direction != sets[1]!.Direction)
+            series.SecondaryErrorBars = sets[1];
+    }
+
     private static ChartErrorBars? ReadErrorBars(XElement? element)
     {
         if (element is null)
@@ -1400,7 +1560,9 @@ internal static class PptxChartReader
         var valueType = element.Element(C + "errValType")?.Attribute("val")?.Value;
         var barType = element.Element(C + "errBarType")?.Attribute("val")?.Value;
         var direction = element.Element(C + "errDir")?.Attribute("val")?.Value;
-        return new ChartErrorBars
+        var plus = element.Element(C + "plus");
+        var minus = element.Element(C + "minus");
+        var bars = new ChartErrorBars
         {
             Direction = direction == "x" ? ChartErrorDirection.X : ChartErrorDirection.Y,
             BarType = barType switch
@@ -1409,12 +1571,27 @@ internal static class PptxChartReader
                 "plus" => ChartErrorBarType.Plus,
                 _ => ChartErrorBarType.Both,
             },
-            ValueType = valueType == "percentage"
-                ? ChartErrorValueType.Percentage
-                : ChartErrorValueType.Fixed,
-            Value = ParseDouble(element.Element(C + "val")?.Attribute("val")?.Value) ?? 0,
+            ValueType = valueType switch
+            {
+                "percentage" => ChartErrorValueType.Percentage,
+                "stdDev" => ChartErrorValueType.StandardDeviation,
+                "stdErr" => ChartErrorValueType.StandardError,
+                "cust" => ChartErrorValueType.Custom,
+                _ => ChartErrorValueType.Fixed,
+            },
+            Value = ParseDouble(element.Element(C + "val")?.Attribute("val")?.Value)
+                ?? (valueType == "stdDev" ? 1 : 0),
             NoEndCap = ParseBoolAttr(element.Element(C + "noEndCap")),
+            PlusFormula = ReadFormula(plus?.Element(C + "numRef")),
+            MinusFormula = ReadFormula(minus?.Element(C + "numRef")),
         };
+        var plusValues = new List<double?>();
+        var minusValues = new List<double?>();
+        if (plus is not null) ReadValues(plus, plusValues);
+        if (minus is not null) ReadValues(minus, minusValues);
+        bars.PlusValues = plusValues;
+        bars.MinusValues = minusValues;
+        return bars;
     }
 
     private static ChartTrendline? ReadTrendline(XElement? element)
@@ -1435,6 +1612,7 @@ internal static class PptxChartReader
                 _ => ChartTrendlineType.Linear,
             },
             PolynomialOrder = ParseNullableInt(element.Element(C + "order")?.Attribute("val")?.Value),
+            Intercept = ParseDouble(element.Element(C + "intercept")?.Attribute("val")?.Value),
             MovingAveragePeriod = ParseNullableInt(element.Element(C + "period")?.Attribute("val")?.Value),
             Forward = ParseDouble(element.Element(C + "forward")?.Attribute("val")?.Value),
             Backward = ParseDouble(element.Element(C + "backward")?.Attribute("val")?.Value),
@@ -1702,32 +1880,18 @@ internal static class PptxChartReader
 
     private static void ReadCategories(XElement catEl, List<string> categories)
     {
-        // strRef → strCache → pt/v
-        var strRef = catEl.Element(C + "strRef");
-        if (strRef is not null)
+        var cache = catEl.Element(C + "strRef")?.Element(C + "strCache")
+            ?? catEl.Element(C + "numRef")?.Element(C + "numCache")
+            ?? catEl.Element(C + "strLit") ?? catEl.Element(C + "numLit");
+        if (cache is null) return;
+        int count = Math.Clamp(ParseInt(cache.Element(C + "ptCount")?.Attribute("val")?.Value), 0, MaxChartSeriesPoints);
+        for (int i = 0; i < count; i++) categories.Add(string.Empty);
+        foreach (var pt in cache.Elements(C + "pt"))
         {
-            foreach (var pt in strRef.Element(C + "strCache")?.Elements(C + "pt")
-                     ?? Enumerable.Empty<XElement>())
-                categories.Add(pt.Element(C + "v")?.Value ?? string.Empty);
-            return;
-        }
-
-        // numRef → numCache → pt/v (numeric categories)
-        var numRef = catEl.Element(C + "numRef");
-        if (numRef is not null)
-        {
-            foreach (var pt in numRef.Element(C + "numCache")?.Elements(C + "pt")
-                     ?? Enumerable.Empty<XElement>())
-                categories.Add(pt.Element(C + "v")?.Value ?? string.Empty);
-            return;
-        }
-
-        // strLit (literal inline strings)
-        var strLit = catEl.Element(C + "strLit");
-        if (strLit is not null)
-        {
-            foreach (var pt in strLit.Elements(C + "pt"))
-                categories.Add(pt.Element(C + "v")?.Value ?? string.Empty);
+            int index = ParseInt(pt.Attribute("idx")?.Value);
+            if (index < 0 || index >= MaxChartSeriesPoints) continue;
+            while (categories.Count <= index) categories.Add(string.Empty);
+            categories[index] = pt.Element(C + "v")?.Value ?? string.Empty;
         }
     }
 
@@ -1797,6 +1961,13 @@ internal static class PptxChartReader
 
     private static void ReadAxis(XElement axEl, ChartAxis axis, PresentationColorScheme scheme)
     {
+        axis.IsDateAxis = axEl.Name == C + "dateAx";
+        axis.BaseTimeUnit = ParseDateAxisTimeUnit(axEl.Element(C + "baseTimeUnit"));
+        axis.MajorTimeUnit = ParseDateAxisTimeUnit(axEl.Element(C + "majorTimeUnit"));
+        axis.MinorTimeUnit = ParseDateAxisTimeUnit(axEl.Element(C + "minorTimeUnit"));
+        axis.AxisId = uint.TryParse(axEl.Element(C + "axId")?.Attribute("val")?.Value,
+            NumberStyles.Integer, CultureInfo.InvariantCulture, out var axisId) ? axisId : null;
+        axis.AxisPosition = axEl.Element(C + "axPos")?.Attribute("val")?.Value;
         axis.Delete = OoxmlBooleanLexical.IsTrue(axEl.Element(C + "delete")?.Attribute("val")?.Value);
         axis.HasMajorGridlines = axEl.Element(C + "majorGridlines") is not null;
         axis.HasMinorGridlines = axEl.Element(C + "minorGridlines") is not null;
@@ -1871,6 +2042,15 @@ internal static class PptxChartReader
         axis.MajorUnit = ParseDouble(axEl.Element(C + "majorUnit")?.Attribute("val")?.Value);
         axis.MinorUnit = ParseDouble(axEl.Element(C + "minorUnit")?.Attribute("val")?.Value);
     }
+
+    private static ChartDateAxisTimeUnit? ParseDateAxisTimeUnit(XElement? element) =>
+        element?.Attribute("val")?.Value switch
+        {
+            "days" => ChartDateAxisTimeUnit.Days,
+            "months" => ChartDateAxisTimeUnit.Months,
+            "years" => ChartDateAxisTimeUnit.Years,
+            _ => null,
+        };
 
     private static (ChartTickMark? Value, string? RawToken) ParseTickMark(XElement? element)
     {
@@ -1965,23 +2145,27 @@ internal static class PptxChartReader
         PresentationColorScheme scheme,
         ChartSeries series)
     {
-        if (dLblsEl is null)
-            return;
-
-        foreach (var pointLabelEl in dLblsEl.Elements(C + "dLbl"))
+        foreach (var (index, labels) in ReadPointLabelOverrides(dLblsEl, scheme))
         {
-            var indexText = pointLabelEl.Element(C + "idx")?.Attribute("val")?.Value;
-            if (!int.TryParse(indexText, NumberStyles.Integer, CultureInfo.InvariantCulture, out var index) || index < 0)
-                continue;
-
-            var labels = ReadDataLabelValues(pointLabelEl, scheme, allowEmpty: true);
-            if (labels is null)
-                continue;
-
             if (!series.PointStyles.TryGetValue(index, out var style))
                 style = new ChartPointStyle();
             style.DataLabels = labels;
             series.PointStyles[index] = style;
+        }
+    }
+
+    private static IEnumerable<KeyValuePair<int, ChartDataLabels>> ReadPointLabelOverrides(
+        XElement? dLblsEl, PresentationColorScheme scheme)
+    {
+        if (dLblsEl is null)
+            yield break;
+
+        foreach (var point in dLblsEl.Elements(C + "dLbl"))
+        {
+            var indexText = point.Element(C + "idx")?.Attribute("val")?.Value;
+            if (int.TryParse(indexText, NumberStyles.Integer, CultureInfo.InvariantCulture, out var index) &&
+                index >= 0 && ReadDataLabelValues(point, scheme, allowEmpty: true) is { } labels)
+                yield return new(index, labels);
         }
     }
 
@@ -2001,21 +2185,18 @@ internal static class PptxChartReader
         bool showBubble  = ParseBoolAttr(dLblsEl.Element(C + "showBubbleSize"));
         bool? showLeader = dLblsEl.Element(C + "showLeaderLines") is { } leaderEl
             ? ParseBoolAttr(leaderEl)
-            : null;
+            : ChartPointLabelExtensions.ReadLeaderLines(dLblsEl);
         bool? deleted = dLblsEl.Element(C + "delete") is { } deleteEl
             ? ParseBoolAttr(deleteEl)
             : null;
 
-        // If nothing is shown this is a no-op element — return null to keep model clean.
-        if (!allowEmpty && !deleted.HasValue && !showVal && !showPct && !showCat && !showSer && !showLegend && !showBubble && !showLeader.HasValue)
-            return null;
-
         var posStr = dLblsEl.Element(C + "dLblPos")?.Attribute("val")?.Value;
         var numFmt = dLblsEl.Element(C + "numFmt")?.Attribute("formatCode")?.Value;
 
-        return new ChartDataLabels
+        var labels = new ChartDataLabels
         {
             Delete            = deleted,
+            ManualLayout      = allowEmpty ? ReadManualLayout(dLblsEl.Element(C + "layout")) : null,
             ShowValue        = showVal,
             ShowPercent      = showPct,
             ShowCategoryName = showCat,
@@ -2040,6 +2221,16 @@ internal static class PptxChartReader
                 _          => (DataLabelPosition?)null
             }
         };
+        labels.SpecifiedComponents = ChartDataLabels.Components.None;
+        foreach (var (name, component) in new[]
+        {
+            ("showVal", ChartDataLabels.Components.Value), ("showPercent", ChartDataLabels.Components.Percent),
+            ("showCatName", ChartDataLabels.Components.Category), ("showSerName", ChartDataLabels.Components.Series),
+            ("showLegendKey", ChartDataLabels.Components.Legend), ("showBubbleSize", ChartDataLabels.Components.Bubble)
+        })
+            if (dLblsEl.Element(C + name) is not null)
+                labels.SpecifiedComponents |= component;
+        return allowEmpty || labels.HasAny ? labels : null;
     }
 
     private static void ApplyPowerPointPercentStackedDataLabelDefaults(
@@ -2314,6 +2505,9 @@ internal static class PptxChartReader
 
     private static int ParseInt(string? s) =>
         int.TryParse(s, NumberStyles.Integer, CultureInfo.InvariantCulture, out var v) ? v : 0;
+
+    private static uint ParseAxisId(string? s) =>
+        uint.TryParse(s, NumberStyles.Integer, CultureInfo.InvariantCulture, out var v) ? v : 0;
 
     private static int? ParseNullableInt(string? s) =>
         int.TryParse(s, NumberStyles.Integer, CultureInfo.InvariantCulture, out var v) ? v : null;

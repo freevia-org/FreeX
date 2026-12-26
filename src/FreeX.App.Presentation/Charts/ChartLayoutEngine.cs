@@ -175,6 +175,7 @@ public static class ChartLayoutEngine
             Type = layout.Type, PlotArea = layout.PlotArea, CategoryAxis = layout.CategoryAxis,
             ValueAxis = layout.ValueAxis, SecondaryValueAxis = layout.SecondaryValueAxis,
             Radar = layout.Radar, Series = layout.Series, Legend = layout.Legend,
+            DeviationBars = layout.DeviationBars, StackedSeriesLines = layout.StackedSeriesLines,
             FreeLabels = layout.FreeLabels, SurfaceBands = layout.SurfaceBands, DataLabels = labels
         };
     }
@@ -1056,9 +1057,56 @@ public static class ChartLayoutEngine
                 ? null
                 : BuildValueAxisLayout(chart, secondaryScale, secondarySide, secondaryLine, chart.SecondaryAxisNumberFormat, chart.SecondaryAxisNumberFormatCode, chart.SecondaryAxisLabelAngle ?? chart.YAxisLabelAngle, secondary: true),
             Series = seriesLayouts,
+            DeviationBars = LayoutDeviationBars(request, categoryScale, valueScale, categoryPositions),
+            StackedSeriesLines = StackedSeriesLinePlanner.Build(chart, seriesLayouts, valueScale, horizontal: false),
             Legend = legend,
             DataLabels = dataLabels,
         };
+    }
+
+    private static IReadOnlyList<ChartDeviationBar> LayoutDeviationBars(
+        ChartLayoutRequest request, AxisScale categoryScale, AxisScale valueScale, double[]? categoryPositions)
+    {
+        var chart = request.Chart;
+        if (!chart.ShowUpDownBars || chart.Type is not (ChartType.Column or ChartType.ThreeDColumn))
+            return [];
+
+        var columns = request.Series.Where(series =>
+            !ChartRenderPolicyPlanner.IsComboLineSeries(chart, series.SeriesIndex) &&
+            !ChartRenderPolicyPlanner.IsComboScatterSeries(chart, series.SeriesIndex) &&
+            !ChartRenderPolicyPlanner.IsComboAreaSeries(chart, series.SeriesIndex)).Take(2).ToArray();
+        if (columns.Length < 2)
+            return [];
+
+        var halfWidth = (chart.UpDownBarGapWidth is { } gap
+            ? Math.Clamp(0.5 * 100.0 / (100.0 + Math.Max(0, gap)), 0.03, 0.25)
+            : 0.06) * DateCategoryUnit(categoryPositions);
+        var upColor = chart.UpBarFillColor ?? new CellColor(0x70, 0xAD, 0x47);
+        var downColor = chart.DownBarFillColor ?? new CellColor(0x44, 0x72, 0xC4);
+        var first = columns[0].Values;
+        var second = columns[1].Values;
+        var bars = new List<ChartDeviationBar>();
+        for (var i = 0; i < Math.Min(first.Count, second.Count); i++)
+        {
+            var a = first[i] ?? (chart.BlankDisplayMode == ChartBlankDisplayMode.Zero ? 0 : (double?)null);
+            var b = second[i] ?? (chart.BlankDisplayMode == ChartBlankDisplayMode.Zero ? 0 : (double?)null);
+            if (a is not { } initial || b is not { } final ||
+                !double.IsFinite(initial) || !double.IsFinite(final) || initial == final)
+                continue;
+
+            var x = CategoryX(categoryPositions, i);
+            var x0 = categoryScale.Transform(x - halfWidth);
+            var x1 = categoryScale.Transform(x + halfWidth);
+            var y0 = valueScale.Transform(initial);
+            var y1 = valueScale.Transform(final);
+            if (!double.IsFinite(x0) || !double.IsFinite(x1) || !double.IsFinite(y0) || !double.IsFinite(y1))
+                continue;
+            var rising = final > initial;
+            bars.Add(new ChartDeviationBar(LayoutRect.FromCorners(x0, y0, x1, y1),
+                rising ? upColor : downColor, rising));
+        }
+
+        return bars;
     }
 
     /// <summary>
@@ -1734,6 +1782,7 @@ public static class ChartLayoutEngine
                     chart.SecondaryAxisNumberFormat, chart.SecondaryAxisNumberFormatCode,
                     chart.SecondaryAxisLabelAngle ?? chart.XAxisLabelAngle, secondary: true),
             Series = seriesLayouts,
+            StackedSeriesLines = StackedSeriesLinePlanner.Build(chart, seriesLayouts, valueScale, horizontal: true),
             Legend = legend,
             DataLabels = dataLabels,
         };
@@ -2107,7 +2156,6 @@ public static class ChartLayoutEngine
             var highs = series.HighValues;
             var lows = series.LowValues;
             var opens = series.OpenValues;
-            var hasOpen = opens is not null;
             if (highs is null || lows is null)
             {
                 seriesLayouts.Add(new SeriesLayout
@@ -2128,7 +2176,8 @@ public static class ChartLayoutEngine
                     || highs[i] is not { } high || lows[i] is not { } low || series.Values[i] is not { } close)
                     continue;
 
-                var open = hasOpen && i < opens!.Count && opens[i] is { } o ? o : close;
+                var openValue = opens is not null && i < opens.Count ? opens[i] : null;
+                var open = openValue ?? close;
                 var xValue = hasDateAxis ? datePositions[i] : i;
                 var x = categoryScale.Transform(xValue);
                 var priceScale = secondaryValueScale ?? valueScale;
@@ -2136,7 +2185,7 @@ public static class ChartLayoutEngine
                     i, x,
                     priceScale.Transform(high), priceScale.Transform(low),
                     priceScale.Transform(open), priceScale.Transform(close),
-                    open, high, low, close, hasOpen));
+                    open, high, low, close, openValue.HasValue));
             }
 
             seriesLayouts.Add(new SeriesLayout
@@ -2297,7 +2346,8 @@ public static class ChartLayoutEngine
         ChartDataLabelNumberFormat numberFormat,
         string? numberFormatCode = null,
         double labelAngle = 0,
-        bool secondary = false)
+        bool secondary = false,
+        string? defaultTitle = null)
     {
         var isXAxis = side is AxisSide.Bottom or AxisSide.Top;
         var displayUnit = secondary
@@ -2323,6 +2373,8 @@ public static class ChartLayoutEngine
         }
 
         var title = secondary ? chart.SecondaryAxisTitle : isXAxis ? chart.XAxisTitle : chart.YAxisTitle;
+        if (string.IsNullOrEmpty(title) && defaultTitle is not null)
+            title = defaultTitle;
         // A display unit scales tick values independently of its optional caption.
         var showUnitLabel = secondary ? chart.ShowSecondaryAxisDisplayUnitLabel
             : isXAxis ? chart.ShowXAxisDisplayUnitLabel : chart.ShowYAxisDisplayUnitLabel;
@@ -2768,13 +2820,25 @@ public static class ChartLayoutEngine
             ticks.Add(new AxisTick(i, scale.Transform(x), label, ChartCategoryAxisSkip.IsShown(i, tickInterval)));
         }
 
+        var groups = ChartCategoryHierarchy.LayoutGroups(request, hierarchy, ticks, side, labelAngle, scale);
+        if (request.SuppressCategoryTickLabels && side is AxisSide.Bottom or AxisSide.Top)
+        {
+            // The table supplies the leaf labels. Move the remaining groups inward by the
+            // leaf-label extent used when their offsets were calculated.
+            var gap = ChartAxisLabelPlacement.CategoryGap(ChartAxisLabelStyle.FontSize(request.Chart, true),
+                request.Chart.XAxisLabelOffset) + 3;
+            var leafExtent = groups.Count == 0 ? 0 : Math.Max(0, groups.Min(group => group.OutwardOffset) - gap);
+            groups = groups.Select(group => group with { OutwardOffset = group.OutwardOffset - leafExtent }).ToArray();
+            ticks = ticks.Select(tick => tick with { Label = string.Empty }).ToList();
+        }
+
         return new AxisLayout
         {
             Side = side,
             Title = side is AxisSide.Bottom or AxisSide.Top ? request.Chart.XAxisTitle : request.Chart.YAxisTitle,
             LinePosition = linePosition,
             Ticks = ticks,
-            GroupLabels = ChartCategoryHierarchy.LayoutGroups(request, hierarchy, ticks, side, labelAngle, scale),
+            GroupLabels = groups,
             Scale = scale,
             LabelAngle = labelAngle,
         };
@@ -2791,6 +2855,19 @@ public static class ChartLayoutEngine
         var axisMinimum = scale.Minimum;
         var axisMaximum = scale.Maximum;
         var range = axisMaximum - axisMinimum;
+
+        if (TryBuildAuthoredDateTicks(request.Chart, scale, out var authoredTicks))
+        {
+            return new AxisLayout
+            {
+                Side = side,
+                Title = side is AxisSide.Bottom or AxisSide.Top ? request.Chart.XAxisTitle : request.Chart.YAxisTitle,
+                LinePosition = linePosition,
+                Ticks = authoredTicks,
+                Scale = scale,
+                LabelAngle = labelAngle,
+            };
+        }
 
         // OxyPlot's DateTimeAxis default IntervalLength is 60 device-independent pixels. It
         // selects from these same useful calendar-day intervals, then places ticks on the time
@@ -2838,7 +2915,7 @@ public static class ChartLayoutEngine
             var crossesDays = Math.Floor(axisMinimum) != Math.Floor(axisMaximum);
             var format = interval < 1d / 1440 ? (crossesDays ? "G" : "T")
                 : interval < 1 ? (crossesDays ? "g" : "t") : "d";
-            var text = date.ToString(format, CultureInfo.CurrentCulture);
+            var text = FormatDateAxisTick(request.Chart, date, date.ToString(format, CultureInfo.CurrentCulture));
             var label = labeledDates.Add(text) ? text : string.Empty;
             ticks.Add(new AxisTick(tickValue, scale.Transform(tickValue), label));
         }
@@ -2855,6 +2932,97 @@ public static class ChartLayoutEngine
             Scale = scale,
             LabelAngle = labelAngle,
         };
+    }
+
+    private static string FormatDateAxisTick(ChartModel chart, DateTime date, string fallback)
+    {
+        var format = chart.XAxisNumberFormatCode;
+        if (string.IsNullOrWhiteSpace(format) || format.Equals("General", StringComparison.OrdinalIgnoreCase))
+            return fallback;
+
+        try
+        {
+            // The scale uses OLE Automation days. NumberFormatter expects the workbook's Excel serial.
+            var serial = DateTimeValue.FromDateTime(date).Value - (chart.Uses1904DateSystem ? 1462 : 0);
+            var text = NumberFormatter.Format(new NumberValue(serial), format, chart.Uses1904DateSystem);
+            return string.IsNullOrEmpty(text) ? fallback : text;
+        }
+        catch (ArgumentException)
+        {
+            return fallback;
+        }
+    }
+
+    private static bool TryBuildAuthoredDateTicks(ChartModel chart, AxisScale scale, out List<AxisTick> ticks)
+    {
+        ticks = [];
+        if (chart.XAxisMajorTimeUnit is null && chart.XAxisMajorUnit is null)
+            return false;
+
+        var step = chart.XAxisMajorUnit ?? 1;
+        if (!double.IsFinite(step) || step < 1 || step > int.MaxValue || step != Math.Truncate(step))
+            return false;
+
+        var unit = chart.XAxisMajorTimeUnit ?? chart.XAxisBaseTimeUnit ?? ChartDateAxisUnit.Days;
+        if (!Enum.IsDefined(unit))
+            return false;
+
+        DateTime date;
+        try
+        {
+            var start = DateTime.FromOADate(scale.Minimum);
+            var monthIndex = ((long)start.Year * 12 + start.Month - 1) / (long)step * (long)step;
+            date = unit switch
+            {
+                ChartDateAxisUnit.Months => new DateTime((int)(monthIndex / 12), (int)(monthIndex % 12) + 1, 1),
+                ChartDateAxisUnit.Years => new DateTime(Math.Max(1, start.Year / (int)step * (int)step), 1, 1),
+                _ => start.Date,
+            };
+            if (date.Year < 100)
+                return false;
+        }
+        catch (ArgumentException)
+        {
+            return false;
+        }
+
+        // Calendar arithmetic keeps month and year ticks on their boundaries, including leap years.
+        var labeledDates = new HashSet<string>();
+        var index = 0;
+        for (; index < 512; index++)
+        {
+            var value = date.ToOADate();
+            if (value > scale.Maximum)
+                break;
+            if (value >= scale.Minimum)
+            {
+                var label = FormatDateAxisTick(chart, date, date.ToString("d", CultureInfo.CurrentCulture));
+                ticks.Add(new AxisTick(value, scale.Transform(value), labeledDates.Add(label) ? label : string.Empty));
+            }
+
+            try
+            {
+                date = unit switch
+                {
+                    ChartDateAxisUnit.Months => date.AddMonths((int)step),
+                    ChartDateAxisUnit.Years => date.AddYears((int)step),
+                    _ => date.AddDays(step),
+                };
+            }
+            catch (ArgumentOutOfRangeException)
+            {
+                break;
+            }
+        }
+
+        // Fall back to the automatic interval when the requested step would exceed the tick budget.
+        if (ticks.Count == 0 || index == 512 && date.ToOADate() <= scale.Maximum)
+            return false;
+        if (ticks[0].Value > scale.Minimum)
+            ticks.Insert(0, new AxisTick(scale.Minimum, scale.Transform(scale.Minimum), string.Empty, DrawTickMark: false));
+        if (ticks[^1].Value < scale.Maximum)
+            ticks.Add(new AxisTick(scale.Maximum, scale.Transform(scale.Maximum), string.Empty, DrawTickMark: false));
+        return true;
     }
 
     // ---- Value-range helpers --------------------------------------------------------------
@@ -3300,6 +3468,17 @@ public static class ChartLayoutEngine
         };
     }
 
+    // Combo areas are reordered for painting. Match the source data by series identity so
+    // adornments stay attached to the geometry they describe.
+    private static IEnumerable<(int Index, ChartSeriesData Series)> MatchSeriesLayouts(
+        ChartLayoutRequest request, List<SeriesLayout> layouts)
+    {
+        var source = request.Series.ToLookup(series => series.SeriesIndex);
+        for (var index = 0; index < layouts.Count; index++)
+            if (source[layouts[index].SeriesIndex].FirstOrDefault() is { } series)
+                yield return (index, series);
+    }
+
     private static void AttachTrendline(
         ChartLayoutRequest request,
         List<SeriesLayout> seriesLayouts,
@@ -3310,9 +3489,8 @@ public static class ChartLayoutEngine
         double[]? categoryPositions = null,
         LayoutRect? clip = null)
     {
-        for (var s = 0; s < request.Series.Count && s < seriesLayouts.Count; s++)
+        foreach (var (s, series) in MatchSeriesLayouts(request, seriesLayouts))
         {
-            var series = request.Series[s];
             var onSecondary = useSecondary && ChartRenderPolicyPlanner.UsesSecondaryAxis(request.Chart, series.SeriesIndex) && secondaryScale is not null;
             var yScale = onSecondary ? secondaryScale! : primaryScale;
             LayoutPoint Map(TrendPoint point) => new(xToPixel(point.X), yScale.Transform(point.Y));
@@ -3336,9 +3514,8 @@ public static class ChartLayoutEngine
         double[]? categoryPositions = null,
         AxisScale? secondaryScale = null)
     {
-        for (var s = 0; s < request.Series.Count && s < seriesLayouts.Count; s++)
+        foreach (var (s, series) in MatchSeriesLayouts(request, seriesLayouts))
         {
-            var series = request.Series[s];
             var seriesScale = seriesLayouts[s].UsesSecondaryAxis ? secondaryScale ?? valueScale : valueScale;
             LayoutPoint Map(TrendPoint point) => new(seriesScale.Transform(point.X), categoryScale.Transform(point.Y));
             var trends = new List<TrendlineLayout>();
@@ -3360,9 +3537,8 @@ public static class ChartLayoutEngine
         LayoutRect? clip = null,
         AxisScale? secondaryScale = null)
     {
-        for (var s = 0; s < request.Series.Count && s < seriesLayouts.Count; s++)
+        foreach (var (s, series) in MatchSeriesLayouts(request, seriesLayouts))
         {
-            var series = request.Series[s];
             var seriesScale = seriesLayouts[s].UsesSecondaryAxis ? secondaryScale ?? yScale : yScale;
             LayoutPoint Map(TrendPoint point) => new(xScale.Transform(point.X), seriesScale.Transform(point.Y));
             var sourcePoints = new List<TrendPoint>(series.Values.Count);
@@ -3517,9 +3693,8 @@ public static class ChartLayoutEngine
         if (!chart.HasAnyErrorBars())
             return;
 
-        for (var s = 0; s < seriesLayouts.Count && s < request.Series.Count; s++)
+        foreach (var (s, series) in MatchSeriesLayouts(request, seriesLayouts))
         {
-            var series = request.Series[s];
             if (chart.ResolveErrorBars(series.SeriesIndex) is not { } errorChart)
                 continue;
 
@@ -3597,9 +3772,8 @@ public static class ChartLayoutEngine
         if (!chart.HasAnyErrorBars())
             return;
 
-        for (var s = 0; s < seriesLayouts.Count && s < request.Series.Count; s++)
+        foreach (var (s, series) in MatchSeriesLayouts(request, seriesLayouts))
         {
-            var series = request.Series[s];
             if (chart.ResolveErrorBars(series.SeriesIndex) is not { } errorChart)
                 continue;
 
@@ -3657,9 +3831,8 @@ public static class ChartLayoutEngine
         if (!chart.HasAnyErrorBars())
             return;
 
-        for (var s = 0; s < seriesLayouts.Count && s < request.Series.Count; s++)
+        foreach (var (s, series) in MatchSeriesLayouts(request, seriesLayouts))
         {
-            var series = request.Series[s];
             var layouts = new List<ErrorBarLayout>();
             foreach (var errorChart in ResolveErrorBarDirections(chart, series.SeriesIndex, true))
             {
@@ -4228,15 +4401,9 @@ public static class ChartLayoutEngine
             Scale = categoryScale,
         };
 
-        var freqTitle = chart.YAxisTitle; // Excel shows no default value-axis title on a histogram
-        var valAxis = new AxisLayout
-        {
-            Side = AxisSide.Left,
-            Title = freqTitle,
-            LinePosition = plot.Left,
-            Ticks = BuildValueAxisLayout(chart, valueScale, AxisSide.Left, plot.Left, chart.YAxisNumberFormat, chart.YAxisNumberFormatCode, chart.YAxisLabelAngle).Ticks,
-            Scale = valueScale,
-        };
+        var valAxis = BuildValueAxisLayout(
+            chart, valueScale, AxisSide.Left, plot.Left,
+            chart.YAxisNumberFormat, chart.YAxisNumberFormatCode, chart.YAxisLabelAngle);
 
         var seriesLayout = new SeriesLayout
         {
@@ -4354,15 +4521,10 @@ public static class ChartLayoutEngine
             Scale = categoryScale,
         };
 
-        var leftTitle = !string.IsNullOrEmpty(chart.YAxisTitle) ? chart.YAxisTitle : "Count";
-        var valAxis = new AxisLayout
-        {
-            Side = AxisSide.Left,
-            Title = leftTitle,
-            LinePosition = plot.Left,
-            Ticks = BuildValueAxisLayout(chart, valueScale, AxisSide.Left, plot.Left, chart.YAxisNumberFormat, chart.YAxisNumberFormatCode, chart.YAxisLabelAngle).Ticks,
-            Scale = valueScale,
-        };
+        var valAxis = BuildValueAxisLayout(
+            chart, valueScale, AxisSide.Left, plot.Left,
+            chart.YAxisNumberFormat, chart.YAxisNumberFormatCode, chart.YAxisLabelAngle,
+            defaultTitle: "Count");
 
         // Right axis: 0–100% with 20% major ticks.
         var pctTicks = new List<AxisTick>();
@@ -4432,11 +4594,8 @@ public static class ChartLayoutEngine
             if (statistics is null)
                 continue;
 
-            var label = si < request.Categories.Count ? request.Categories[si]
-                      : (series.Name ?? $"S{si + 1}");
             boxes.Add(new BoxWhiskerStat(
                 si,
-                label,
                 statistics.LowerWhisker,
                 statistics.FirstQuartile,
                 statistics.Median,
@@ -4467,7 +4626,8 @@ public static class ChartLayoutEngine
         }
         if (double.IsInfinity(yMin) || double.IsInfinity(yMax)) { yMin = 0; yMax = 1; }
 
-        var n = boxes.Count;
+        // Empty series still occupy a category slot, as in the Windows renderer.
+        var n = request.Series.Count;
         var categoryScale = AxisScale.CreateIndexAxis(-0.5, Math.Max(0.5, n - 0.5), plot, AxisSide.Bottom);
         var valueScale    = AxisScale.CreateValueAxis(yMin, yMax, plot, AxisSide.Left,
             chart.YAxisMinimum, chart.YAxisMaximum, chart.YAxisMajorUnit);
@@ -4479,9 +4639,9 @@ public static class ChartLayoutEngine
         var linePoints = new List<SeriesPoint>(); // pairs: (lowerWhisker,top) then (UpperWhisker,bottom) then median
         var outlierPts = new List<SeriesPoint>();
 
-        for (var i = 0; i < n; i++)
+        foreach (var b in boxes)
         {
-            var b = boxes[i];
+            var i = b.SeriesIndex;
             // Box rect: Q1 → Q3.
             var cx   = categoryScale.Transform(i);
             var x0   = categoryScale.Transform(i - BoxHalfWidth);
@@ -4514,7 +4674,10 @@ public static class ChartLayoutEngine
         // Category ticks.
         var catTicks = new List<AxisTick>(n);
         for (var i = 0; i < n; i++)
-            catTicks.Add(new AxisTick(i, categoryScale.Transform(i), boxes[i].Label));
+        {
+            var label = request.Series[i].Name ?? $"Series {i + 1}";
+            catTicks.Add(new AxisTick(i, categoryScale.Transform(i), label));
+        }
 
         var catAxis = new AxisLayout
         {
@@ -4565,7 +4728,6 @@ public static class ChartLayoutEngine
 
     private readonly record struct BoxWhiskerStat(
         int SeriesIndex,
-        string Label,
         double LowerWhisker,
         double Q1,
         double Median,

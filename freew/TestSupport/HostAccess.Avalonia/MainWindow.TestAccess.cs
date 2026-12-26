@@ -14,6 +14,8 @@ namespace FreeW.App.Avalonia;
 
 public sealed partial class MainWindow
 {
+    internal void ToggleReadAloudForTests(Func<bool> backendAvailable) => ToggleReadAloud(backendAvailable);
+    internal bool IsReadAloudActiveForTests => IsReadAloudActive();
     internal DocumentView BodyEditorForNotesTest => _editor;
     internal TextDocument DocumentForFileWorkflowTest() => GetDocumentForFileWorkflow();
     internal AutosaveAdapter CreateNotesAutosaveForTest(Free.Shared.AppServices.AutosaveSnapshotStore store) =>

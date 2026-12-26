@@ -7,7 +7,7 @@ public static partial class BuiltInFunctions
     private static (IReadOnlyList<double> Values, ErrorValue? Error) CollectAValues(ScalarValue value, bool arrayTextAsZero = false)
     {
         var values = new List<double>();
-        var error = AddAValues(value, values, directText: value is DirectTextLiteralValue, arrayTextAsZero);
+        var error = AddAValues(value, values, arrayTextAsZero);
         return (values, error);
     }
 
@@ -17,7 +17,7 @@ public static partial class BuiltInFunctions
     //  - literal or computed arrays ({1,"a",TRUE}, TRANSPOSE(range), range&""): booleans are ignored and text
     //    is ignored too, except that AVERAGEA counts array text as 0;
     //  - direct scalar arguments: numeric text is parsed, other text is #VALUE!, booleans are 1/0.
-    private static ErrorValue? AddAValues(ScalarValue value, List<double> values, bool directText, bool arrayTextAsZero)
+    private static ErrorValue? AddAValues(ScalarValue value, List<double> values, bool arrayTextAsZero)
     {
         switch (value)
         {
@@ -50,18 +50,12 @@ public static partial class BuiltInFunctions
             case DirectTextLiteralValue t:
                 if (ExcelTextNumberParser.TryParse(t.Value, out var directParsed))
                     values.Add(directParsed);
-                else if (t.Value.Length == 0 || !directText)
-                    values.Add(0.0);
-                else
-                    return ErrorValue.Value;
+                else return ErrorValue.Value;
                 return null;
             case TextValue t:
                 if (ExcelTextNumberParser.TryParse(t.Value, out var textParsed))
                     values.Add(textParsed);
-                else if (t.Value.Length == 0 || !directText)
-                    values.Add(0.0);
-                else
-                    return ErrorValue.Value;
+                else return ErrorValue.Value;
                 return null;
             default:
                 return ErrorValue.Value;

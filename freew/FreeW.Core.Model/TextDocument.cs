@@ -20,7 +20,8 @@ public enum ImageWrapping
     Tight,
     TopAndBottom,
     Behind,
-    InFront
+    InFront,
+    Through
 }
 
 /// <summary>
@@ -338,6 +339,8 @@ public sealed class InlineImage(byte[] bytes, double widthPt, double heightPt, I
     /// The Word wrapping side policy for a floating square or tight image. Defaults to both sides.
     /// </summary>
     public FloatingWrapTextSide WrapTextSide { get; set; } = FloatingWrapTextSide.BothSides;
+
+    public FloatingWrapPolygon? WrapPolygon { get; set; }
 
     /// <summary>True when the image is floating (i.e. not <see cref="ImageWrapping.Inline"/>).</summary>
     public bool IsFloating => Wrapping != ImageWrapping.Inline;
@@ -981,6 +984,9 @@ public sealed class Run(string text, RunFormatting? formatting = null)
     /// is the id. Serialises as a superscript run wrapping a w:footnoteReference w:id="N".
     /// </summary>
     public int? FootnoteId { get; set; }
+
+    /// <summary>The reference is followed by an authored mark rather than an automatic number.</summary>
+    public bool CustomNoteMarkFollows { get; set; }
 
     /// <summary>
     /// When set, this run is an endnote reference marker pointing at the endnote with this id in
@@ -1845,6 +1851,12 @@ public sealed record SourceAuthorPerson(string First, string Middle, string Last
 /// </summary>
 public sealed class Source
 {
+    /// <summary>Original Word bibliography source XML, retained for lossless round trips.</summary>
+    public string? BibliographyXml { get; init; }
+
+    /// <summary>Word bibliography source locale (b:LCID), as stored in the source XML.</summary>
+    public string? LocaleId { get; init; }
+
     /// <summary>A short, stable identifier for the source (used to reference it). May be empty.</summary>
     public string Tag { get; init; } = string.Empty;
 
@@ -2053,6 +2065,8 @@ public sealed class Source
 
     private Source CloneCore(string tag, bool canonicalizeContributors) => new()
     {
+        BibliographyXml = BibliographyXml,
+        LocaleId = LocaleId,
         Tag = tag,
         Type = Type,
         Author = Author,
@@ -3365,6 +3379,9 @@ public sealed class HeaderFooter
 {
     public List<Paragraph> Paragraphs { get; } = [];
 
+    /// <summary>Native watermark in this first/even header, when variants are enabled.</summary>
+    public WatermarkOptions? WatermarkOptions { get; set; }
+
     /// <summary>
     /// Optional side-by-side layout table (e.g. Word's classic single-row, three-cell Left/Center/Right
     /// header/footer layout, <c>w:hdr</c>/<c>w:ftr</c> whose entire body is one <c>w:tbl</c>). When set, the
@@ -3719,8 +3736,7 @@ public sealed class PageSettings
     /// <summary>
     /// The gap between adjacent columns in points (w:sectPr/w:cols w:space). Defaults to 36 points
     /// (half an inch), Word's default column spacing. Only meaningful when <see cref="ColumnCount"/> &gt; 1.
-    /// Ignored when <see cref="ColumnWidthsPt"/> carries explicit unequal columns (each column then
-    /// supplies its own trailing space).
+    /// For explicit unequal columns, used when <see cref="ColumnGapsPt"/> is not specified.
     /// </summary>
     public double ColumnSpacingPt { get; set; } = 36;
 
@@ -3737,9 +3753,12 @@ public sealed class PageSettings
     /// derived from <see cref="ColumnCount"/> and <see cref="ColumnSpacingPt"/>, so existing documents
     /// are unaffected. When non-null it holds exactly <see cref="ColumnCount"/> widths and the writer
     /// emits w:cols/@w:equalWidth="0" with one w:col (w:w + trailing w:space) per column. The trailing
-    /// space of all but the last column is <see cref="ColumnSpacingPt"/>.
+    /// space of all but the last column comes from <see cref="ColumnGapsPt"/> or <see cref="ColumnSpacingPt"/>.
     /// </summary>
     public IReadOnlyList<double>? ColumnWidthsPt { get; set; }
+
+    /// <summary>Optional trailing gaps for all but the last explicit column, in points.</summary>
+    public IReadOnlyList<double>? ColumnGapsPt { get; set; }
 
     /// <summary>
     /// Optional page border drawn around the whole page (w:sectPr/w:pgBorders), or null for none.
@@ -3762,6 +3781,9 @@ public sealed class PageSettings
     /// set of custom document properties (docProps/custom.xml) so all fields round-trip losslessly.
     /// </summary>
     public WatermarkOptions? WatermarkOptions { get; set; }
+
+    /// <summary>Use the first/even header's own watermark instead of the default watermark.</summary>
+    public bool UseHeaderWatermarkVariants { get; set; }
 
     /// <summary>
     /// Returns the effective <see cref="WatermarkOptions"/> to render: <see cref="WatermarkOptions"/>
@@ -3788,11 +3810,17 @@ public sealed class PageSettings
     public int LineNumberCountBy { get; set; } = 1;
 
     /// <summary>
-    /// The starting number for the first line number shown (w:lnNumType/@w:start). Defaults to 1
+    /// The starting number for the first counted line (w:lnNumType/@w:start). Defaults to 1
     /// (Word's default). Only meaningful when <see cref="LineNumberMode"/> is not
     /// <see cref="LineNumberMode.None"/>. Always at least 1.
     /// </summary>
     public int LineNumberStartAt { get; set; } = 1;
+
+    /// <summary>
+    /// Distance from the text margin to the edge of line numbers, in twips
+    /// (w:lnNumType/@w:distance). Null lets the renderer position them automatically.
+    /// </summary>
+    public int? LineNumberDistanceTwips { get; set; }
 
     /// <summary>
     /// Number style used by PAGE fields in this section (w:sectPr/w:pgNumType/@w:fmt). Defaults to
@@ -3922,12 +3950,15 @@ public sealed class PageSettings
         ColumnSpacingPt = ColumnSpacingPt,
         ColumnsLineBetween = ColumnsLineBetween,
         ColumnWidthsPt = ColumnWidthsPt is null ? null : new List<double>(ColumnWidthsPt),
+        ColumnGapsPt = ColumnGapsPt is null ? null : new List<double>(ColumnGapsPt),
         PageBorder = PageBorder,
         Watermark = Watermark,
         WatermarkOptions = CloneWatermarkOptions(WatermarkOptions),
+        UseHeaderWatermarkVariants = UseHeaderWatermarkVariants,
         LineNumberMode = LineNumberMode,
         LineNumberCountBy = LineNumberCountBy,
         LineNumberStartAt = LineNumberStartAt,
+        LineNumberDistanceTwips = LineNumberDistanceTwips,
         PageNumberFormat = PageNumberFormat,
         PageNumberStartAt = PageNumberStartAt,
         PageNumberChapterStyleLevel = PageNumberChapterStyleLevel,
@@ -4291,6 +4322,9 @@ public sealed class TextDocument
     /// only for a mode other than 12 and 15 (or beside legacy flags).
     /// </summary>
     public int CompatibilityMode { get; set; } = CurrentCompatibilityMode;
+
+    /// <summary>Explicit Word doNotFlipMirrorIndents compatibility setting, or null when absent.</summary>
+    public bool? DoNotFlipMirrorIndents { get; set; }
 
     /// <summary>Whether Word lays this document out in a pre-2013 compatibility mode (below 15).</summary>
     public bool UsesLegacyCompatibilityLayout => CompatibilityMode < CurrentCompatibilityMode;

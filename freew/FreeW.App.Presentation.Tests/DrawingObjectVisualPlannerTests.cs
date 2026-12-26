@@ -5,6 +5,81 @@ namespace FreeW.App.Presentation.Tests;
 public sealed class DrawingObjectVisualPlannerTests
 {
     [Fact]
+    public void TextLayout_AppliesDisplayCapsAndTrackingWithoutChangingSourceOffsets()
+    {
+        var format = RunFormatting.Default with { SmallCaps = true, FontSizePt = 10, CharacterSpacingPt = 2 };
+        var plan = new DrawingObjectTextPlan("aB", ShapeTextDirection.Horizontal)
+        {
+            Paragraphs = [new DrawingObjectTextParagraphPlan(TextAlignment.Left,
+                [new DrawingObjectTextRunPlan("aB", format, 0, 0)])]
+        };
+        var layout = DrawingObjectTextLayoutPlanner.LayoutPlan(plan, 100, 60,
+            (s, f) => s.Length * (f.FontSizePt ?? 10), f => f.FontSizePt ?? 10);
+        layout.Glyphs.Select(g => g.Text).Should().Equal("A", "B");
+        layout.Glyphs.Select(g => g.Formatting.FontSizePt).Should().Equal(8, 10);
+        (layout.Glyphs[1].X - layout.Glyphs[0].X).Should().BeApproximately(8 + 8.0 / 3, 0.01);
+        layout.Glyphs.Select(g => g.Offset).Should().Equal(0, 1);
+        plan.Text.Should().Be("aB");
+        DrawingObjectTextTypography.Resolve("a", format with { AllCaps = true }, 11)
+            .Formatting.FontSizePt.Should().Be(10);
+    }
+
+    [Fact]
+    public void CharacterDecorations_MergeVisualNeighborsButNotLinesOrGaps()
+    {
+        var format = RunFormatting.Default with
+        {
+            HighlightColorHex = "#00FF00", CharacterShadingHex = "#FFFF00",
+            CharacterShadingPattern = ShadingPattern.Pct25,
+            CharacterBorder = new ParagraphBorder("#FF0000", 1)
+        };
+        DrawingObjectTextGlyphPlan Glyph(char c, int line, double x, double y, RunFormatting f) =>
+            new(c, 0, 0, 0, line, x, y, 8, 12, f);
+        var glyphs = new[]
+        {
+            Glyph('b', 0, 12, 4, format), Glyph('a', 0, 4, 4, format),
+            Glyph('x', 0, 20, 4, RunFormatting.Default),
+            Glyph('c', 0, 28, 4, format), Glyph('d', 1, 4, 20, format)
+        };
+        var decorations = DrawingObjectCharacterDecorations.Build(glyphs, 100, 40);
+        decorations.Should().HaveCount(3);
+        decorations[0].Width.Should().Be(16);
+        decorations[0].Style.BackgroundColorHex.Should().Be("#FFFF00");
+        decorations[0].Style.CharacterShadingPattern.Should().Be(ShadingPattern.Pct25);
+        DrawingObjectParagraphDecorations.Segments(
+            DrawingObjectCharacterDecorations.ToDecoration(decorations[0])).Should().HaveCount(4);
+        DrawingObjectCharacterDecorations.Build([Glyph('a', 0, 4, 4, format)], 9, 10)
+            .Single().Width.Should().Be(5);
+    }
+
+    [Fact]
+    public void TextLayout_SeparatesShadingAndMergesOnlyAdjacentMatchingBorders()
+    {
+        var border = new ParagraphBorder("#123456", 1) { LineStyle = BorderLineStyle.Double };
+        var shaded = ParagraphFormatting.Default with
+        {
+            Border = border, ShadingColorHex = "#FFFF00", ShadingPattern = ShadingPattern.Pct25
+        };
+        DrawingObjectTextParagraphPlan Paragraph(int index, ParagraphFormatting format) =>
+            new(TextAlignment.Left, [new DrawingObjectTextRunPlan("Text", RunFormatting.Default, index, 0)])
+            { Formatting = format };
+        var plan = new DrawingObjectTextPlan("Text", ShapeTextDirection.Horizontal)
+        {
+            Paragraphs = [Paragraph(0, shaded), Paragraph(1, shaded),
+                Paragraph(2, ParagraphFormatting.Default), Paragraph(3, shaded)]
+        };
+
+        var layout = DrawingObjectTextLayoutPlanner.LayoutPlan(plan, 200, 200, (s, _) => s.Length * 8, _ => 12);
+        layout.Decorations.Count(p => p.ShadingHex is not null).Should().Be(3);
+        var borders = layout.Decorations.Where(p => p.Border is not null).ToArray();
+        borders.Should().HaveCount(2);
+        borders[0].Height.Should().BeGreaterThan(borders[1].Height);
+        DrawingObjectParagraphDecorations.Segments(borders[0]).Should().HaveCount(8);
+        DrawingObjectParagraphDecorations.ShadeRecipe(ShadingPattern.Pct25)!.Primitives.Should().HaveCount(5);
+        DrawingObjectParagraphDecorations.ShadeRecipe(ShadingPattern.Solid).Should().BeNull();
+    }
+
+    [Fact]
     public void TextLayout_BaselinePositionMovesGlyphAndCaretWithoutChangingAdvance()
     {
         var formatting = new RunFormatting { PositionPt = 3 };
@@ -161,6 +236,149 @@ public sealed class DrawingObjectVisualPlannerTests
     }
 
     [Fact]
+    public void ShapeParagraphGeometry_AppliesIndentsSpacingAndLineRules()
+    {
+        var shape = new Shape(ShapeKind.TextBox, 120, 120);
+        var first = new Paragraph
+        {
+            Formatting = ParagraphFormatting.Default with
+            {
+                IndentLeftPt = 9, IndentRightPt = 6, FirstLineIndentPt = 6,
+                SpaceBeforePt = 3, SpaceBeforeIsSet = true,
+                SpaceAfterPt = 9, SpaceAfterIsSet = true,
+                LineRule = LineSpacingRule.Exact, LineHeightPt = 15, LineSpacingIsSet = true
+            }
+        };
+        first.Runs.Add(new Run("AAAA AAAA AAAA"));
+        var second = new Paragraph();
+        second.Runs.Add(new Run("B"));
+        shape.TextParagraphs.Add(first);
+        shape.TextParagraphs.Add(second);
+        var layout = DrawingObjectTextLayoutPlanner.LayoutPlan(
+            DrawingObjectTextLayoutPlanner.BuildTextPlan(shape), 90, 200, (s, _) => s.Length * 8, _ => 12);
+        var a = layout.Glyphs.Where(g => g.ParagraphIndex == 0).ToArray();
+        a[0].X.Should().BeApproximately(24, 0.01);
+        a[0].Y.Should().BeApproximately(12, 0.01);
+        a.First(g => g.LineIndex > 0).X.Should().BeApproximately(16, 0.01);
+        var lastLine = a.Max(g => g.LineIndex);
+        var b = layout.Glyphs.Single(g => g.ParagraphIndex == 1);
+        b.Y.Should().BeApproximately(4 + 4 + (lastLine + 1) * 20 + 12, 0.01);
+    }
+
+    [Fact]
+    public void ImportedListHangingIndent_PositionsMarkerWithoutMovingFirstLineText()
+    {
+        var shape = new Shape(ShapeKind.TextBox, 160, 100);
+        var paragraph = new Paragraph
+        {
+            Formatting = ParagraphFormatting.Default with
+            {
+                ListKind = ListKind.Number, ListLevelIndentLeftPt = 36,
+                ListLevelFirstLineIndentPt = -18, FirstLineIndentPt = -18, FirstLineIndentIsSet = true
+            }
+        };
+        paragraph.Runs.Add(new Run("text"));
+        shape.TextParagraphs.Add(paragraph);
+        var layout = DrawingObjectTextLayoutPlanner.LayoutPlan(
+            DrawingObjectTextLayoutPlanner.BuildTextPlan(shape), 160, 100, (s, _) => s.Length * 8, _ => 12);
+        layout.Glyphs.Single(g => g.IsListMarker).X.Should().BeApproximately(28, 0.01);
+        layout.Glyphs.First(g => !g.IsListMarker).X.Should().BeApproximately(52, 0.01);
+        layout.CaretStops.First().X.Should().BeApproximately(52, 0.01);
+    }
+
+    [Fact]
+    public void ShapeContextualSpacing_SuppressesOnlyAdjacentMatchingStyles()
+    {
+        var shape = new Shape(ShapeKind.TextBox, 120, 120);
+        foreach (var style in new[] { "A", "A", "B" })
+        {
+            var paragraph = new Paragraph
+            {
+                StyleId = style,
+                Formatting = ParagraphFormatting.Default with
+                {
+                    ContextualSpacing = true, SpaceBeforePt = 6, SpaceBeforeIsSet = true,
+                    SpaceAfterPt = 9, SpaceAfterIsSet = true
+                }
+            };
+            paragraph.Runs.Add(new Run(style));
+            shape.TextParagraphs.Add(paragraph);
+        }
+        var layout = DrawingObjectTextLayoutPlanner.LayoutPlan(
+            DrawingObjectTextLayoutPlanner.BuildTextPlan(shape), 120, 120, (s, _) => s.Length * 8, _ => 12);
+        var glyphs = layout.Glyphs.Where(g => !g.IsListMarker).ToArray();
+        glyphs[1].Y.Should().BeApproximately(glyphs[0].Y + 12, 0.01);
+        glyphs[2].Y.Should().BeApproximately(glyphs[1].Y + 12 + 12, 0.01);
+    }
+
+    [Fact]
+    public void ShapeJustification_ExpandsWrappedSpacesAndCaretPositionsButNotFinalLine()
+    {
+        var shape = new Shape(ShapeKind.TextBox, 100, 100);
+        var paragraph = new Paragraph { Formatting = ParagraphFormatting.Default with { Alignment = TextAlignment.Justify } };
+        paragraph.Runs.Add(new Run("aa bb cc dd"));
+        shape.TextParagraphs.Add(paragraph);
+        var layout = DrawingObjectTextLayoutPlanner.LayoutPlan(
+            DrawingObjectTextLayoutPlanner.BuildTextPlan(shape), 75, 100, (s, _) => s.Length * 8, _ => 12);
+        var space = layout.Glyphs.First(g => g.Text == " ");
+        space.Width.Should().BeGreaterThan(8);
+        layout.CaretStops.Should().Contain(c => c.Offset == 3 && Math.Abs(c.X - (space.X + space.Width)) < 0.01);
+        layout.Glyphs.Last().Width.Should().Be(8);
+    }
+
+    [Fact]
+    public void ShapeLists_RenderMarkersAndHangingIndentsWithoutEditableOffsets()
+    {
+        var shape = new Shape(ShapeKind.TextBox, 120, 100);
+        void Add(string text, ListKind kind, int level, int? restart = null)
+        {
+            var paragraph = new Paragraph
+            {
+                Formatting = ParagraphFormatting.Default with
+                {
+                    ListKind = kind, ListLevel = level, ListStartOverride = restart
+                }
+            };
+            paragraph.Runs.Add(new Run(text, RunFormatting.Default));
+            shape.TextParagraphs.Add(paragraph);
+        }
+        Add("one two three four", ListKind.Number, 0);
+        Add("nested", ListKind.Bullet, 1);
+        Add("two", ListKind.Number, 0);
+        Add("restart", ListKind.Number, 0, 7);
+        var plan = DrawingObjectTextLayoutPlanner.BuildTextPlan(shape);
+        var layout = DrawingObjectTextLayoutPlanner.LayoutPlan(plan, 110, 200, (s, _) => s.Length * 8, _ => 12);
+        var markers = layout.Glyphs.Where(g => g.IsListMarker).ToArray();
+        markers.Select(g => g.Text).Should().Equal("1.", "\u2022", "2.", "7.");
+        markers.Should().OnlyContain(g => g.RunIndex == -1);
+        var first = layout.Glyphs.First(g => !g.IsListMarker && g.ParagraphIndex == 0);
+        var nested = layout.Glyphs.First(g => !g.IsListMarker && g.ParagraphIndex == 1);
+        nested.X.Should().BeGreaterThan(first.X);
+        layout.Glyphs.Where(g => !g.IsListMarker && g.ParagraphIndex == 0 && g.LineIndex > first.LineIndex)
+            .Should().OnlyContain(g => g.X >= first.X);
+        layout.CaretStops.Should().OnlyContain(c => c.RunIndex >= 0);
+    }
+
+    [Fact]
+    public void RtlShapeList_HangsMarkerOnRightAndKeepsWrappedTextInsideIndent()
+    {
+        var shape = new Shape(ShapeKind.TextBox, 110, 100);
+        var paragraph = new Paragraph
+        {
+            Formatting = ParagraphFormatting.Default with { ListKind = ListKind.Bullet, Rtl = true }
+        };
+        paragraph.Runs.Add(new Run("one two three four", RunFormatting.Default));
+        shape.TextParagraphs.Add(paragraph);
+        var layout = DrawingObjectTextLayoutPlanner.LayoutPlan(
+            DrawingObjectTextLayoutPlanner.BuildTextPlan(shape), 110, 200, (s, _) => s.Length * 8, _ => 12);
+        var marker = layout.Glyphs.Single(g => g.IsListMarker);
+        var firstLine = layout.Glyphs.Where(g => !g.IsListMarker && g.LineIndex == marker.LineIndex);
+        marker.X.Should().BeGreaterThan(firstLine.Max(g => g.X + g.Width));
+        layout.Glyphs.Where(g => !g.IsListMarker).Select(g => g.LineIndex).Distinct().Count().Should().BeGreaterThan(1);
+        layout.CaretStops.Should().OnlyContain(c => c.RunIndex == 0);
+    }
+
+    [Fact]
     public void ShapeTextPlan_NonListParagraphStillDefaultsToNoListKind()
     {
         // Sibling no-regression case: an ordinary (non-list) text-box paragraph must keep
@@ -191,6 +409,44 @@ public sealed class DrawingObjectVisualPlannerTests
         layout.Glyphs.Single(glyph => glyph.Character == 'A').LineIndex.Should().Be(0);
         layout.Glyphs.Single(glyph => glyph.Character == 'B').LineIndex.Should().Be(1);
         layout.Glyphs.Select(glyph => glyph.LineIndex).Distinct().Should().Equal(0, 1);
+    }
+
+    [Fact]
+    public void TextLayout_KeepGraphemeClustersAndUtf16CaretOffsetsTogether()
+    {
+        const string accented = "e\u0301";
+        const string emoji = "\U0001F469\u200D\U0001F4BB";
+        var measured = new List<string>();
+        var layout = DrawingObjectTextLayoutPlanner.LayoutPlan(
+            new DrawingObjectTextPlan(accented + emoji + "x", ShapeTextDirection.Horizontal),
+            widthDip: 28,
+            heightDip: 40,
+            (text, _) => { measured.Add(text); return 10; },
+            _ => 10);
+
+        layout.Glyphs.Select(glyph => glyph.Text).Should().Equal(accented, emoji, "x");
+        layout.Glyphs.Select(glyph => glyph.LineIndex).Should().Equal(0, 0, 1);
+        layout.CaretStops.Select(stop => stop.Offset).Distinct().Should().Equal(0, 2, 7, 8);
+        measured.Should().OnlyContain(text => text == accented || text == emoji || text == "x");
+    }
+
+    [Fact]
+    public void TextLayout_ClustersAcrossFormattingRunsWithoutInteriorCaretStops()
+    {
+        var plan = new DrawingObjectTextPlan("", ShapeTextDirection.Horizontal)
+        {
+            Paragraphs = [new DrawingObjectTextParagraphPlan(TextAlignment.Left,
+            [
+                new DrawingObjectTextRunPlan("e", RunFormatting.Default with { Bold = true }, 0, 0),
+                new DrawingObjectTextRunPlan("\u0301\U0001F469\u200D", RunFormatting.Default, 0, 1),
+                new DrawingObjectTextRunPlan("\U0001F4BBx", RunFormatting.Default, 0, 2)
+            ])]
+        };
+        var layout = DrawingObjectTextLayoutPlanner.LayoutPlan(plan, 100, 40, (_, _) => 10, _ => 10);
+        layout.Glyphs.Select(glyph => glyph.Text).Should().Equal("e\u0301", "\U0001F469\u200D\U0001F4BB", "x");
+        layout.Glyphs[0].Formatting.Bold.Should().BeTrue();
+        layout.CaretStops.Select(stop => (stop.RunIndex, stop.Offset)).Distinct()
+            .Should().Equal((0, 0), (1, 1), (2, 2), (2, 3));
     }
 
     [Fact]

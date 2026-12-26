@@ -11,6 +11,26 @@ namespace FreeX.Core.IO.Tests;
 public sealed partial class XlsxNonChartSchemaValidationTests
 {
     [Fact]
+    public void ConditionalPictureGraphics_ProducesSchemaValidWorkbook()
+    {
+        var workbook = new Workbook("Book");
+        var sheet = workbook.AddSheet("Sheet1");
+        sheet.Pictures.Add(new PictureModel
+        {
+            Kind = PictureKind.CellRangeSnapshot, Anchor = new(sheet.Id, 3, 3),
+            Width = 160, Height = 40, SourceRowCount = 1, SourceColumnCount = 2,
+            Cells =
+            {
+                new PictureCellSnapshot(0, 0, "50") {
+                    ConditionalDataBar = new(0, 0.6, new RgbColor(20, 100, 200), true, true, true) },
+                new PictureCellSnapshot(0, 1, "100") {
+                    ConditionalIcon = new("3TrafficLights1", 2, 3, false) }
+            }
+        });
+        SchemaErrors(workbook).Should().BeEmpty();
+    }
+
+    [Fact]
     public void WorksheetPicture_ProducesSchemaValidWorkbook()
     {
         SchemaErrors(CreateWorksheetPictureSourceWorkbook()).Should().BeEmpty();

@@ -161,7 +161,8 @@ public sealed class LinuxNativeOutputCapabilityDetector
                 encoder,
                 canCaptureNarration,
                 $"Linux video export can use ffmpeg encoder '{encoder}'.",
-                CanMuxTimedCaptions: true);
+                CanMuxTimedCaptions: FfmpegCaptionEncoderCapabilities.SupportsMovText(
+                    result.StandardOutput + Environment.NewLine + result.StandardError));
     }
 
     public static string? SelectSoftwareEncoder(string output)
@@ -174,6 +175,41 @@ public sealed class LinuxNativeOutputCapabilityDetector
 
     private static string FirstNonEmpty(params string[] values) =>
         values.Select(value => value?.Trim()).FirstOrDefault(value => !string.IsNullOrWhiteSpace(value)) ?? string.Empty;
+}
+
+/// <summary>Checks the encoder listing, not just the presence of the ffmpeg executable.</summary>
+public static class FfmpegCaptionEncoderCapabilities
+{
+    public static bool SupportsMovText(string encoderListing)
+    {
+        ArgumentNullException.ThrowIfNull(encoderListing);
+        return encoderListing.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries)
+            .Select(line => line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
+            .Any(fields => fields.Length >= 2 &&
+                fields[0].Length == 6 &&
+                fields[0][0] == 'S' &&
+                string.Equals(fields[1], "mov_text", StringComparison.Ordinal));
+    }
+
+    public static LinuxVideoEncoderCapability? ProbeFallback(
+        string executable,
+        ILinuxRecordingProbeRunner probe)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(executable);
+        ArgumentNullException.ThrowIfNull(probe);
+        var result = probe.Run(executable, ["-hide_banner", "-encoders"], TimeSpan.FromSeconds(3));
+        if (!result.Succeeded)
+            return null;
+
+        var listing = result.StandardOutput + Environment.NewLine + result.StandardError;
+        var encoder = LinuxNativeOutputCapabilityDetector.SelectSoftwareEncoder(listing);
+        return encoder is null || !SupportsMovText(listing)
+            ? null
+            : new LinuxVideoEncoderCapability(
+                true, executable, encoder, false,
+                "ffmpeg caption fallback for Windows video export.",
+                CanMuxTimedCaptions: true);
+    }
 }
 
 public interface ILinuxVideoExportAdapter

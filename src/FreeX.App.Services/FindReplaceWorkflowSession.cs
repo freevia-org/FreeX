@@ -465,7 +465,11 @@ public sealed class FindReplaceWorkflowSession
         FindSearchOrder searchOrder,
         bool sameSearch)
     {
-        if (sameSearch && _lastFindResult is { } lastResult)
+        // A manual cell selection moves the starting point for Find Next. The cached
+        // result is only the cursor while it is still the active cell.
+        var activeCell = _getActiveCell();
+        if (sameSearch && _lastFindResult is { } lastResult &&
+            (activeCell is null || activeCell.Value.Equals(lastResult.Address)))
         {
             var lastIndex = FindResultIndex(results, lastResult);
             if (lastIndex >= 0)

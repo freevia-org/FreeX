@@ -12,8 +12,6 @@ public sealed class FreePRendererLocalizationExhaustionTests
     private static readonly IReadOnlyDictionary<SourceLiteral, string> AllowedCatalogValueLiterals =
         new Dictionary<SourceLiteral, string>
         {
-            [Literal("FreeP.App.Avalonia/Backstage/BackstageView.cs", "Print")] =
-                "Backstage route identifier",
             [Literal("FreeP.App.Avalonia/Backstage/BackstageView.cs", "Options")] =
                 "Backstage route identifier",
             [Literal("FreeP.App.Avalonia/Printing/CupsPrintDialog.cs", "Cancel")] =

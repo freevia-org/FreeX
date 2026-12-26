@@ -1,3 +1,4 @@
+using Free.Shared.Drawing.ConditionalFormatting;
 using System.Windows;
 using FluentAssertions;
 using FreeX.App.UI;

@@ -33,6 +33,7 @@ public sealed class ObjectFormatCommandPlannerTests
                 new ObjectFormatWrapCommand($"freew.{prefix}-wrap-inline", ImageWrapping.Inline),
                 new ObjectFormatWrapCommand($"freew.{prefix}-wrap-square", ImageWrapping.Square),
                 new ObjectFormatWrapCommand($"freew.{prefix}-wrap-tight", ImageWrapping.Tight),
+                new ObjectFormatWrapCommand($"freew.{prefix}-wrap-through", ImageWrapping.Through),
                 new ObjectFormatWrapCommand($"freew.{prefix}-wrap-top-bottom", ImageWrapping.TopAndBottom),
                 new ObjectFormatWrapCommand($"freew.{prefix}-wrap-behind", ImageWrapping.Behind),
                 new ObjectFormatWrapCommand($"freew.{prefix}-wrap-front", ImageWrapping.InFront));

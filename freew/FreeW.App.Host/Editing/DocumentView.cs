@@ -2384,19 +2384,17 @@ public sealed partial class DocumentView : RichTextBox
     }
 
     /// <summary>
-    /// Insert a full blank page after the block the caret sits in. FreeW represents this with two
-    /// page-break-before paragraphs so following content moves after the inserted blank page.
+    /// Insert a blank page at the body selection, preserving the surrounding paragraphs.
     /// </summary>
     public void InsertBlankPage()
     {
-        if (!AllowsRestrictEditingOperation(RestrictEditingOperationKind.BodyTextEdit))
+        if (!AllowsRestrictEditingOperation(RestrictEditingOperationKind.BodyTextEdit)
+            || !TryGetCurrentBodyTextRange(out var range))
             return;
 
         CommitToModel();
-        _editingSession.InsertBlocksAfter(
-            CaretBlockIndex(),
-            DocumentOps.BuildBlankPage(),
-            "Insert Blank Page");
+        if (_editingSession.TryInsertBodyBlankPage(range, out var result))
+            PlaceCaretAtModelTextOffset(result.Caret.BlockIndex, result.Caret.Offset);
     }
 
     /// <summary>
@@ -8130,7 +8128,8 @@ public sealed partial class DocumentView : RichTextBox
             layoutWidth,
             layoutHeight,
             (value, formatting) => MeasureFloatingShapeText(value, formatting).Width,
-            formatting => MeasureFloatingShapeText("Ag", formatting).Height);
+            formatting => MeasureFloatingShapeText("Ag", formatting).Height,
+            defaultFontSizePt: 9);
 
         var canvas = new Canvas
         {
@@ -8140,12 +8139,40 @@ public sealed partial class DocumentView : RichTextBox
             VerticalAlignment = VerticalAlignment.Center,
             Clip = new RectangleGeometry(new Rect(0, 0, layout.Width, layout.Height))
         };
+        foreach (var p in layout.Decorations.Concat(
+                     layout.CharacterDecorations.Select(DrawingObjectCharacterDecorations.ToDecoration)))
+        {
+            if (!string.IsNullOrWhiteSpace(p.ShadingHex) && TryParseColor(p.ShadingHex, out var shade))
+            {
+                var background = new SolidColorBrush(shade);
+                System.Windows.Media.Brush fill = DrawingObjectParagraphDecorations.ShadeRecipe(p.ShadingPattern) is { } recipe
+                    ? BuildPatternBrush(recipe, Brushes.Black, background) : background;
+                var rectangle = new System.Windows.Shapes.Rectangle { Width = p.Width, Height = p.Height, Fill = fill };
+                Canvas.SetLeft(rectangle, p.X);
+                Canvas.SetTop(rectangle, p.Y);
+                canvas.Children.Add(rectangle);
+            }
+            foreach (var s in DrawingObjectParagraphDecorations.Segments(p))
+            {
+                var stroke = TryParseColor(s.ColorHex, out var color) ? new SolidColorBrush(color) : Brushes.Black;
+                var line = new System.Windows.Shapes.Line
+                {
+                    X1 = s.X1, Y1 = s.Y1, X2 = s.X2, Y2 = s.Y2,
+                    Stroke = stroke, StrokeThickness = s.Width
+                };
+                if (s.Style == BorderLineStyle.Dashed)
+                    line.StrokeDashArray = new DoubleCollection { 4, 3 };
+                else if (s.Style == BorderLineStyle.Dotted)
+                    line.StrokeDashArray = new DoubleCollection { 1, 2 };
+                canvas.Children.Add(line);
+            }
+        }
         foreach (var glyph in layout.Glyphs)
         {
             var formatting = glyph.Formatting;
             var glyphText = new TextBlock
             {
-                Text = glyph.Character.ToString(),
+                Text = glyph.Text,
                 FontFamily = formatting.FontFamily is { Length: > 0 } family
                     ? new FontFamily(family)
                     : new FontFamily("Segoe UI"),
@@ -9959,6 +9986,9 @@ public sealed partial class DocumentView : RichTextBox
 
         // FlowDocument margins cannot distinguish inherited spacing from an explicit zero.
         public ParagraphFormatting? AuthoredSpacing { get; init; }
+        public ParagraphFormatting? MirrorIndentFormatting { get; init; }
+        public int? MirrorIndentPhysicalPage { get; init; }
+        public bool SwapMirrorIndentValues { get; init; }
 
         /// <summary>The paragraph's text-frame properties (w:framePr), carried so they survive an edit/commit cycle.</summary>
         public ParagraphFrame? Frame { get; init; }
@@ -9978,6 +10008,34 @@ public sealed partial class DocumentView : RichTextBox
         /// these back instead of the collapsed render values so the model keeps its spacing.
         /// </summary>
         public CollapsedParagraphLayout? CollapsedLayout { get; init; }
+    }
+
+    /// <summary>Apply physical-page edges to detached editable fragments, never the source flow.</summary>
+    internal static void ProjectMirrorIndentsForPhysicalPage(
+        IEnumerable<System.Windows.Documents.Block> blocks, int physicalPage)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(physicalPage, 1);
+        foreach (var block in blocks)
+        {
+            switch (block)
+            {
+                case WpfParagraph paragraph when paragraph.Tag is ParagraphTag { MirrorIndentFormatting: { } formatting } tag:
+                    var edges = ParagraphIndentPlanner.Resolve(formatting, physicalPage,
+                        swapMirrorIndents: tag.SwapMirrorIndentValues);
+                    var margin = paragraph.Margin;
+                    paragraph.Margin = new Thickness(Math.Max(0, edges.LeftPt * PxPerPoint), margin.Top,
+                        Math.Max(0, edges.RightPt * PxPerPoint), margin.Bottom);
+                    paragraph.Tag = tag with { MirrorIndentPhysicalPage = physicalPage };
+                    break;
+                case WpfList list:
+                    foreach (var item in list.ListItems)
+                        ProjectMirrorIndentsForPhysicalPage(item.Blocks, physicalPage);
+                    break;
+                case System.Windows.Documents.Section section:
+                    ProjectMirrorIndentsForPhysicalPage(section.Blocks, physicalPage);
+                    break;
+            }
+        }
     }
 
     private sealed record CollapsedParagraphLayout(
@@ -10405,7 +10463,9 @@ public sealed partial class DocumentView : RichTextBox
                 // model (numbering.xml carries the list definition). Drop it on commit.
                 break;
             case WpfRun { Tag: FootnoteMarker marker }:
-                modelParagraph.Runs.Add(ModelRun.FootnoteReference(marker.FootnoteId));
+                var footnoteRun = ModelRun.FootnoteReference(marker.FootnoteId);
+                footnoteRun.CustomNoteMarkFollows = marker.CustomMarkFollows;
+                modelParagraph.Runs.Add(footnoteRun);
                 break;
             case WpfRun { Tag: PageBreakMarker }:
                 modelParagraph.Runs.Add(ModelRun.PageBreak());
@@ -10432,7 +10492,9 @@ public sealed partial class DocumentView : RichTextBox
                 modelParagraph.Runs.Add(citationRun);
                 break;
             case WpfRun { Tag: EndnoteMarker endnoteMarker }:
-                modelParagraph.Runs.Add(ModelRun.EndnoteReference(endnoteMarker.EndnoteId));
+                var endnoteRun = ModelRun.EndnoteReference(endnoteMarker.EndnoteId);
+                endnoteRun.CustomNoteMarkFollows = endnoteMarker.CustomMarkFollows;
+                modelParagraph.Runs.Add(endnoteRun);
                 break;
             case WpfRun { Tag: TableFormulaMarker formulaMarker } formulaRun:
                 // A table-cell formula field round-trips its formula (expression + number format); the run's
@@ -11085,7 +11147,7 @@ public sealed partial class DocumentView : RichTextBox
                     {
                         IsFloating: true,
                         VerticalAnchor: VerticalAnchor.Page,
-                        Wrapping: ImageWrapping.Square or ImageWrapping.Tight
+                        Wrapping: ImageWrapping.Square or ImageWrapping.Tight or ImageWrapping.Through
                     }))
                 continue;
 
@@ -11099,7 +11161,7 @@ public sealed partial class DocumentView : RichTextBox
             foreach (var snapshot in snapshots)
             {
                 if (snapshot.Kind != DocumentFloatingObjectKind.Image
-                    || snapshot.Wrapping is not (ImageWrapping.Square or ImageWrapping.Tight)
+                    || snapshot.Wrapping is not (ImageWrapping.Square or ImageWrapping.Tight or ImageWrapping.Through)
                     || snapshot.Rect.TopDip >= surface.MarginTopDip
                     || snapshot.RunIndex < 0
                     || snapshot.RunIndex >= paragraph.Runs.Count)
@@ -11189,7 +11251,10 @@ public sealed partial class DocumentView : RichTextBox
         TableCellVerticalAlignment VerticalAlignment = TableCellVerticalAlignment.Top,
         VerticalMergeState VerticalMerge = VerticalMergeState.None,
         IReadOnlyList<ModelTable>? NestedTables = null,
-        IReadOnlyList<int>? NestedTableParagraphOffsets = null);
+        IReadOnlyList<int>? NestedTableParagraphOffsets = null,
+        int SourceCellIndex = -1);
+
+    private sealed record NestedTableHostTag(int Index);
 
     /// <summary>
     /// Carried on a rendered <see cref="WpfTable"/>'s Tag so <see cref="ReadTable"/> can recover values
@@ -11718,7 +11783,7 @@ public sealed partial class DocumentView : RichTextBox
                     modelCell.NestedTables
                         .Select(nested => (ModelTable)DocumentMerge.CloneBlock(nested))
                         .ToArray(),
-                    modelCell.NestedTableParagraphOffsets.ToArray());
+                    modelCell.NestedTableParagraphOffsets.ToArray(), cellIndex);
 
                 // Tab stops inside this cell clamp to its text width (see AppendRunsWithTabPlans).
                 double? cellTextWidthDip = 0;
@@ -12094,7 +12159,7 @@ public sealed partial class DocumentView : RichTextBox
                 BorderThickness = new Thickness(0),
                 Padding = new Thickness(0),
                 Background = System.Windows.Media.Brushes.Transparent
-            });
+            }) { Tag = new NestedTableHostTag(index) };
             // The nested editor has a separate FlowDocument. Its pointers cannot be used
             // with the outer paginator; the whole hosted block occupies one outer position.
             if (includeFootnotes)
@@ -12795,6 +12860,10 @@ public sealed partial class DocumentView : RichTextBox
         string? preservedNumberingMarkerFont = null)
     {
         var paraFmt = Resolve(paragraph, document);
+        var mirrorFormatting = paraFmt.MirrorIndents == true ? paraFmt : null;
+        var swapMirrorValues = !inTableCell && mirrorFormatting is not null && document.DoNotFlipMirrorIndents == true;
+        if (swapMirrorValues)
+            paraFmt = paraFmt with { IndentLeftPt = paraFmt.IndentRightPt, IndentRightPt = paraFmt.IndentLeftPt };
         // Inside a table cell, paragraphs that don't set their own spacing follow the table style rather than
         // the document default. Word's built-in TableNormal style (the base of every table style) uses 0pt
         // before/after and single line spacing, so its cells render compact — FreeW otherwise applied the
@@ -13035,6 +13104,8 @@ public sealed partial class DocumentView : RichTextBox
         {
             AlignmentIsSet = paraFmt.AlignmentIsSet,
             AuthoredSpacing = paragraph.Formatting,
+            MirrorIndentFormatting = mirrorFormatting,
+            SwapMirrorIndentValues = swapMirrorValues,
             Frame = paragraph.Frame,
             MultipleLineBasisPx = multipleLineBasisPx
         };
@@ -13370,7 +13441,7 @@ public sealed partial class DocumentView : RichTextBox
             Width = plan.AdvanceDip <= 0
                 ? 0
                 : Math.Max(ParagraphTabStopLayoutPlanner.MinimumAdvanceDip, plan.AdvanceDip),
-            Height = 1,
+            Height = plan.Leader == TabLeader.MiddleDot ? 8 : 1,
             IsHitTestVisible = false
         };
         return new InlineUIContainer(element) { BaselineAlignment = BaselineAlignment.Baseline };
@@ -13619,10 +13690,10 @@ public sealed partial class DocumentView : RichTextBox
             return WrapHyperlinkIfNeeded(run, BuildEmbeddedObjectRun(embedded));
 
         if (run.FootnoteId is { } footnoteId)
-            return HideTextInlineWhenNeeded(BuildFootnoteReference(footnoteId, document), effectiveFormatting);
+            return HideTextInlineWhenNeeded(BuildFootnoteReference(footnoteId, document, run.CustomNoteMarkFollows), effectiveFormatting);
 
         if (run.EndnoteId is { } endnoteId)
-            return HideTextInlineWhenNeeded(BuildEndnoteReference(endnoteId, document), effectiveFormatting);
+            return HideTextInlineWhenNeeded(BuildEndnoteReference(endnoteId, document, run.CustomNoteMarkFollows), effectiveFormatting);
 
         if (run.TableFormula is not null)
             return HideTextInlineWhenNeeded(BuildTableFormulaRun(run, document), effectiveFormatting);
@@ -15124,11 +15195,11 @@ public sealed partial class DocumentView : RichTextBox
     /// with a <see cref="FootnoteMarker"/> so <see cref="ReadInline"/> can recover the id on commit.
     /// A tooltip surfaces the footnote text when the document carries it.
     /// </summary>
-    private static WpfRun BuildFootnoteReference(int footnoteId, TextDocument document)
+    private static WpfRun BuildFootnoteReference(int footnoteId, TextDocument document, bool customMarkFollows = false)
     {
         var marker = new WpfRun(ResolveNoteBodyMarkDisplayNumber(document, footnoteId, isFootnote: true))
         {
-            Tag = new FootnoteMarker(footnoteId)
+            Tag = new FootnoteMarker(footnoteId, customMarkFollows)
         };
         // A print clone (XAML round-trip) loses the Tag but keeps the automation id; under "restart each page"
         // print still has to find the mark to renumber it for the page it lands on (RenumberFootnoteMarksByPage).
@@ -15164,11 +15235,12 @@ public sealed partial class DocumentView : RichTextBox
         var sequence = sequenceById.TryGetValue(noteId, out var resolvedSequence)
             ? resolvedSequence
             : Math.Max(1, options.StartAt);
-        return DocumentNoteRegionPlanner.ComputeDisplayNumber(sequence, options);
+        var display = DocumentNoteRegionPlanner.ComputeDisplayNumber(sequence, options);
+        return display.Length == 0 ? "\u200B" : display;
     }
 
     /// <summary>Carried on a footnote-marker WPF run's Tag so CommitToModel can round-trip its id.</summary>
-    private sealed record FootnoteMarker(int FootnoteId);
+    private sealed record FootnoteMarker(int FootnoteId, bool CustomMarkFollows = false);
 
     /// <summary>
     /// Refreshes footnote in-body reference mark text after the pagination engine has assigned WPF
@@ -15465,11 +15537,11 @@ public sealed partial class DocumentView : RichTextBox
     /// A tooltip surfaces the endnote text when the document carries it. Mirrors
     /// <see cref="BuildFootnoteReference"/>.
     /// </summary>
-    private static WpfRun BuildEndnoteReference(int endnoteId, TextDocument document)
+    private static WpfRun BuildEndnoteReference(int endnoteId, TextDocument document, bool customMarkFollows = false)
     {
         var marker = new WpfRun(ResolveNoteBodyMarkDisplayNumber(document, endnoteId, isFootnote: false))
         {
-            Tag = new EndnoteMarker(endnoteId)
+            Tag = new EndnoteMarker(endnoteId, customMarkFollows)
         };
         ApplyNoteReferencePresentation(marker, document);
         if (document.Endnotes.TryGetValue(endnoteId, out var endnote) && endnote.PlainText is { Length: > 0 } text)
@@ -15492,7 +15564,7 @@ public sealed partial class DocumentView : RichTextBox
     }
 
     /// <summary>Carried on an endnote-marker WPF run's Tag so CommitToModel can round-trip its id.</summary>
-    private sealed record EndnoteMarker(int EndnoteId);
+    private sealed record EndnoteMarker(int EndnoteId, bool CustomMarkFollows = false);
 
     /// <summary>
     /// Renders a document field run (DATE/TIME/FILENAME/AUTHOR/NUMPAGES/PAGE) as a WPF run showing the
@@ -17108,6 +17180,12 @@ public sealed partial class DocumentView : RichTextBox
         var fgBrush = new SolidColorBrush(fg);
         var bgBrush = new SolidColorBrush(bg);
         var recipe = DrawingMlPatternFillPlanner.Plan(fill.PatternPreset);
+        return BuildPatternBrush(recipe, fgBrush, bgBrush);
+    }
+
+    private static System.Windows.Media.DrawingBrush BuildPatternBrush(
+        DrawingMlPatternFillRecipe recipe, System.Windows.Media.Brush fgBrush, System.Windows.Media.Brush bgBrush)
+    {
         var tile = new System.Windows.Media.DrawingGroup();
 
         foreach (var primitive in recipe.Primitives)
@@ -20567,6 +20645,42 @@ public sealed partial class DocumentView : RichTextBox
         if (location.BlockIndex < 0 || location.BlockIndex >= _model.Blocks.Count)
             return false;
 
+        if (location.NestedAddress is { } address)
+        {
+            var table = EnumerateRenderedTables(Document.Blocks).FirstOrDefault(candidate =>
+                candidate.Tag is WpfTableTag { SourceBlockIndex: var source } && source == location.BlockIndex);
+            while (table is not null && address.NestedParagraph is { } child
+                && address.NestedTableIndex is { } nestedIndex)
+            {
+                var cell = table.RowGroups.SelectMany(group => group.Rows)
+                    .Where(row => row.Tag is WpfTableRowTag tag && !tag.IsRepeatedHeader
+                        && tag.SourceRowIndex == address.RowIndex)
+                    .SelectMany(row => row.Cells)
+                    .FirstOrDefault(item => item.Tag is TableCellTag tag && tag.SourceCellIndex == address.CellIndex);
+                var host = cell?.Blocks.OfType<BlockUIContainer>()
+                    .FirstOrDefault(item => item.Tag is NestedTableHostTag tag && tag.Index == nestedIndex);
+                if (host?.Child is not System.Windows.Controls.RichTextBox editor)
+                    return false;
+                table = editor.Document.Blocks.OfType<WpfTable>().FirstOrDefault();
+                address = child;
+                if (address.NestedParagraph is null)
+                {
+                    var targetCell = table?.RowGroups.SelectMany(group => group.Rows)
+                        .Where(row => row.Tag is WpfTableRowTag tag && tag.SourceRowIndex == address.RowIndex)
+                        .SelectMany(row => row.Cells)
+                        .FirstOrDefault(item => item.Tag is TableCellTag tag && tag.SourceCellIndex == address.CellIndex);
+                    var paragraphs = targetCell?.Blocks.OfType<WpfParagraph>().ToList();
+                    if (paragraphs is null || address.ParagraphIndex < 0 || address.ParagraphIndex >= paragraphs.Count)
+                        return false;
+                    editor.CaretPosition = TextPointerAtParagraphOffset(paragraphs[address.ParagraphIndex], location.Offset);
+                    editor.BringIntoView();
+                    editor.Focus();
+                    return true;
+                }
+            }
+            return false;
+        }
+
         if (location.IsTableLocation)
         {
             if (_model.Blocks[location.BlockIndex] is not ModelTable table
@@ -20587,10 +20701,13 @@ public sealed partial class DocumentView : RichTextBox
                 location.Offset);
         }
 
-        if (_model.Blocks[location.BlockIndex] is not ModelParagraph)
+        if (_model.Blocks[location.BlockIndex] is not ModelParagraph
+            || TextPointerAtModelTextOffset(location.BlockIndex, location.Offset) is not { } pointer)
             return false;
 
-        BringBlockIntoView(location.BlockIndex);
+        CaretPosition = pointer;
+        pointer.Paragraph?.BringIntoView();
+        Focus();
         return true;
     }
 
@@ -20603,6 +20720,8 @@ public sealed partial class DocumentView : RichTextBox
     {
         Focus();
         CommitToModel();
+        if (BookmarkCellParagraphAtCaret() is { } cellParagraph)
+            return cellParagraph.BookmarkName;
         var index = CaretBlockIndex();
         return index >= 0 && index < _model.Blocks.Count && _model.Blocks[index] is ModelParagraph paragraph
             ? paragraph.BookmarkName
@@ -20618,15 +20737,49 @@ public sealed partial class DocumentView : RichTextBox
     public BookmarkInsertOutcome SetBookmarkAtCaret(string? name)
     {
         Focus();
+        var hasBodyRange = TryGetCurrentBodyTextRange(out var range);
+        var cellPointer = CaretPosition?.Paragraph;
+        var cellStart = !Selection.IsEmpty ? Selection.Start.Paragraph : cellPointer;
+        var cellEnd = !Selection.IsEmpty ? Selection.End.Paragraph : cellPointer;
+        var cellOffsets = cellStart is not null && ReferenceEquals(cellStart, cellEnd)
+            ? (Start: PlainOffsetInParagraph(cellStart, !Selection.IsEmpty ? Selection.Start : CaretPosition!),
+               End: PlainOffsetInParagraph(cellStart, !Selection.IsEmpty ? Selection.End : CaretPosition!))
+            : ((int Start, int End)?)null;
         CommitToModel();
-        var index = CaretBlockIndex();
-        if (index < 0 || index >= _model.Blocks.Count || _model.Blocks[index] is not ModelParagraph)
+        if (BookmarkCellParagraphAtCaret() is { } cellParagraph)
+        {
+            if (cellOffsets is not { } offsets)
+                return BookmarkInsertOutcome.Invalid;
+            var cellOutcome = ReferenceEdits.TryInsertBookmark(cellParagraph, offsets.Start, cellParagraph, offsets.End, name);
+            if (cellOutcome == BookmarkInsertOutcome.Applied)
+                Render();
+            return cellOutcome;
+        }
+        if (!hasBodyRange || range.Start.BlockIndex < 0 || range.Start.BlockIndex >= _model.Blocks.Count
+            || range.End.BlockIndex < 0 || range.End.BlockIndex >= _model.Blocks.Count
+            || _model.Blocks[range.Start.BlockIndex] is not ModelParagraph first
+            || _model.Blocks[range.End.BlockIndex] is not ModelParagraph last)
             return BookmarkInsertOutcome.Invalid;
 
-        var outcome = ReferenceEdits.TrySetBookmark(index, name);
+        var outcome = ReferenceEdits.TryInsertBookmark(first, range.Start.Offset, last, range.End.Offset, name);
         if (outcome == BookmarkInsertOutcome.Applied)
             Render();
         return outcome;
+    }
+
+    private ModelParagraph? BookmarkCellParagraphAtCaret()
+    {
+        if (!TryGetCurrentTableCellCaretTarget(out var block, out var row, out var renderedCell,
+                out var paragraph, out _)
+            || block < 0 || block >= _model.Blocks.Count || _model.Blocks[block] is not ModelTable table
+            || row < 0 || row >= table.Rows.Count
+            || !TryGetCaretRenderedTableCell(out _, out _, out var cell))
+            return null;
+
+        var sourceCell = cell.Tag is TableCellTag { SourceCellIndex: >= 0 } tag ? tag.SourceCellIndex : renderedCell;
+        var cells = table.Rows[row].Cells;
+        return sourceCell >= 0 && sourceCell < cells.Count && paragraph >= 0 && paragraph < cells[sourceCell].Paragraphs.Count
+            ? cells[sourceCell].Paragraphs[paragraph] : null;
     }
 
     /// <summary>
@@ -20862,8 +21015,9 @@ public sealed partial class DocumentView : RichTextBox
         var lineHeight = collapsed?.LineHeight ?? paragraph.LineHeight;
         var lineStacking = collapsed?.LineStackingStrategy ?? paragraph.LineStackingStrategy;
         var authoredSpacing = tag?.AuthoredSpacing;
-        return ParagraphFormatting.Default with
+        var result = ParagraphFormatting.Default with
         {
+            MirrorIndents = authoredSpacing?.MirrorIndents,
             SuppressAutoHyphens = suppressAutoHyphens,
             SuppressAutoHyphensIsSet = suppressAutoHyphensIsSet,
             SuppressLineNumbers = suppressLineNumbers,
@@ -20919,6 +21073,28 @@ public sealed partial class DocumentView : RichTextBox
             // verbatim from the Tag stamped by BuildParagraph (see comment there); empty if none.
             TabStops = paragraph.Tag is ParagraphTag { TabStops: var tabStops } ? tabStops : []
         };
+        if (tag is { MirrorIndentFormatting: { } projected })
+        {
+            // Block.Margin cannot represent negative edges. Compare against the clamped
+            // projection, not the authored value, before interpreting a margin as an edit.
+            // The continuous flow has no physical page and uses logical edges (even parity).
+            var page = tag.MirrorIndentPhysicalPage ?? 2;
+            var edges = ParagraphIndentPlanner.Resolve(projected, page, swapMirrorIndents: tag.SwapMirrorIndentValues);
+            var leftChanged = Math.Abs(paragraph.Margin.Left - Math.Max(0, edges.LeftPt * PxPerPoint)) > 0.000001;
+            var rightChanged = Math.Abs(paragraph.Margin.Right - Math.Max(0, edges.RightPt * PxPerPoint)) > 0.000001;
+            var authored = tag.AuthoredSpacing ?? projected;
+            var swap = (page % 2 == 1) ^ tag.SwapMirrorIndentValues;
+            var logicalLeftChanged = swap ? rightChanged : leftChanged;
+            var logicalRightChanged = swap ? leftChanged : rightChanged;
+            result = result with
+            {
+                IndentLeftPt = logicalLeftChanged ? (swap ? paragraph.Margin.Right : paragraph.Margin.Left) / PxPerPoint : authored.IndentLeftPt,
+                IndentRightPt = logicalRightChanged ? (swap ? paragraph.Margin.Left : paragraph.Margin.Right) / PxPerPoint : authored.IndentRightPt,
+                IndentLeftIsSet = logicalLeftChanged || authored.IndentLeftIsSet,
+                IndentRightIsSet = logicalRightChanged || authored.IndentRightIsSet
+            };
+        }
+        return result;
     }
 
     // Recover the model paragraph border from a WPF paragraph's BorderBrush/BorderThickness. A bottom-only
@@ -21902,7 +22078,6 @@ public sealed partial class DocumentView : RichTextBox
             // Page geometry used to (a) place numbers in the left margin and (b) approximate page resets.
             var (_, contentHeight) = PageLayout.ContentAreaDip(page);
             var (leftMarginDip, _, _, _) = PageLayout.MarginsDip(page);
-            var gutterRight = Math.Max(0, leftMarginDip - PageLayout.PointsToDip(6));
 
             var origin = FirstLineTop(doc);
             if (origin is not { } topY)
@@ -21972,7 +22147,12 @@ public sealed partial class DocumentView : RichTextBox
                     var rect = laidOutLines[index].Rect;
                     if (plan.IsVisible && !rect.IsEmpty
                         && rect.Bottom >= bounds.Top && rect.Top <= bounds.Bottom)
+                    {
+                        var section = sections[laidOutLines[index].Source.SectionIndex];
+                        var gutterRight = LineNumberGutterPlanner.RightEdgeDip(
+                            leftMarginDip, 0, section.Page.LineNumberDistanceTwips);
                         DrawNumber(drawingContext, plan.Number, rect, gutterRight, pixelsPerDip);
+                    }
                 }
             }
             finally

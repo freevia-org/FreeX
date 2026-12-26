@@ -353,7 +353,10 @@ public static partial class ChartRenderer
         uint dataStartCol,
         uint endCol)
     {
-        if (categories.Count != 0)
+        // The shared data planner can synthesize numbered labels even when the
+        // chart has no authored category column. Those labels do not disprove
+        // the single-column, single-cell-series shape.
+        if (chart.FirstColIsCategories && categories.Count != 0)
             return false;
         if (dataStartCol != endCol)
             return false;

@@ -18,7 +18,7 @@ public sealed class CustomFilterDateSystemPersistenceTests
         var command = new FilterConditionCommand(sheet.Id, range, 0, new DateEqualsFilterCriterion(new DateOnly(1904, 1, 1)));
 
         command.Apply(new TestCommandContext(workbook)).Success.Should().BeTrue();
-        sheet.AutoFilter.FilterColumns.Single().CustomFilters.Single().Value.Should().Be("0");
+        sheet.AutoFilter.FilterColumns.Single().CustomFilters.Select(filter => filter.Value).Should().Equal("0", "1");
     }
 
     [Theory]
@@ -29,11 +29,13 @@ public sealed class CustomFilterDateSystemPersistenceTests
         var date = new DateOnly(1904, 1, 1);
         var built = FilterCriterionAutoFilterModelBuilder.Build(new DateEqualsFilterCriterion(date), uses1904);
         built.Should().NotBeNull();
-        built!.Value.Filters.Single().Value.Should().Be(expectedSerial.ToString(CultureInfo.InvariantCulture));
+        built!.Value.Filters.Select(filter => filter.Value).Should().Equal(
+            expectedSerial.ToString(CultureInfo.InvariantCulture), (expectedSerial + 1).ToString(CultureInfo.InvariantCulture));
 
         var reconstructed = CustomFilterModelReconstructor.Reconstruct(built.Value.Filters, built.Value.And);
         reconstructed.Should().NotBeNull();
         reconstructed!.Matches(new NumberValue(expectedSerial)).Should().BeTrue();
+        reconstructed.Matches(new NumberValue(expectedSerial + 0.5)).Should().BeTrue();
         reconstructed.Matches(new NumberValue(expectedSerial + 1)).Should().BeFalse();
         reconstructed.Matches(new DateTimeValue(expectedSerial)).Should().BeTrue();
     }
@@ -48,13 +50,44 @@ public sealed class CustomFilterDateSystemPersistenceTests
         built.Should().NotBeNull();
         built!.Value.And.Should().BeTrue();
         built.Value.Filters.Select(filter => filter.Value).Should().Equal(
-            lower.ToString(CultureInfo.InvariantCulture), upper.ToString(CultureInfo.InvariantCulture));
+            lower.ToString(CultureInfo.InvariantCulture), (upper + 1).ToString(CultureInfo.InvariantCulture));
 
         var reconstructed = CustomFilterModelReconstructor.Reconstruct(built.Value.Filters, built.Value.And);
         reconstructed.Should().NotBeNull();
         reconstructed!.Matches(new NumberValue(lower - 1)).Should().BeFalse();
         reconstructed.Matches(new NumberValue(lower)).Should().BeTrue();
-        reconstructed.Matches(new NumberValue(upper)).Should().BeTrue();
+        reconstructed.Matches(new NumberValue(upper + 0.5)).Should().BeTrue();
         reconstructed.Matches(new NumberValue(upper + 1)).Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void DateCriteria_ReapplyWholeDaysWithoutDiscardingNumericTime(bool uses1904)
+    {
+        var date = new DateOnly(2026, 5, 15);
+        var serial = uses1904
+            ? (date.ToDateTime(TimeOnly.MinValue) - new DateTime(1904, 1, 1)).TotalDays
+            : DateTimeValue.FromDateTime(date.ToDateTime(TimeOnly.MinValue)).Value;
+        var cases = new (IFilterCriterion Criterion, bool[] Expected)[]
+        {
+            (new DateEqualsFilterCriterion(date), [false, true, true, false]),
+            (new DateNotEqualsFilterCriterion(date), [true, false, false, true]),
+            (new DateAfterFilterCriterion(date), [false, false, false, true]),
+            (new DateOnOrAfterFilterCriterion(date), [false, true, true, true]),
+            (new DateBeforeFilterCriterion(date), [true, false, false, false]),
+            (new DateOnOrBeforeFilterCriterion(date), [true, true, true, false]),
+            (new DateBetweenFilterCriterion(date, date), [false, true, true, false])
+        };
+        foreach (var (criterion, expected) in cases)
+        {
+            var built = FilterCriterionAutoFilterModelBuilder.Build(criterion, uses1904);
+            built.Should().NotBeNull();
+            var reapplied = CustomFilterModelReconstructor.Reconstruct(built!.Value.Filters, built.Value.And);
+            reapplied.Should().NotBeNull();
+            var values = new[] { serial - 0.25, serial, serial + 0.75, serial + 1 };
+            values.Select(value => reapplied!.Matches(new NumberValue(value))).Should().Equal(expected);
+            values.Select(value => reapplied!.Matches(new DateTimeValue(value))).Should().Equal(expected);
+        }
     }
 }

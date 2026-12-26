@@ -56,6 +56,8 @@ internal static class ChartManualLayoutApplier
                 SecondaryValueAxis = layout.SecondaryValueAxis,
                 Radar = layout.Radar,
                 Series = layout.Series,
+                DeviationBars = layout.DeviationBars,
+                StackedSeriesLines = layout.StackedSeriesLines,
                 Legend = layout.Legend,
                 DataLabels = moved,
                 FreeLabels = layout.FreeLabels,

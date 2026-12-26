@@ -849,6 +849,27 @@ public sealed class ChartDataDialogPlannerTests
     }
 
     [Fact]
+    public void ChartPointOptionsPlanner_PreservesDeleteAndLayoutOnCommit()
+    {
+        var chart = MakeChart();
+        chart.Series[0].PointStyles[0] = new ChartPointStyle
+        {
+            DataLabels = new ChartDataLabels
+            {
+                Delete = true,
+                ManualLayout = new ChartManualLayout { X = 0.2 }
+            }
+        };
+        var planner = ChartPointOptionsPlanner.FromChart(chart);
+        planner.SetPointIndex(0);
+        planner.SetFillColor("#123456");
+        var labels = planner.BuildCommitPlan().DataLabels!;
+        labels.Delete.Should().BeTrue();
+        labels.ManualLayout!.X = 0.8;
+        chart.Series[0].PointStyles[0].DataLabels!.ManualLayout!.X.Should().Be(0.2);
+    }
+
+    [Fact]
     public void ChartPointOptionsPlanner_UsesWorkingCopyAndBuildsPointFormattingOptions()
     {
         var chart = MakeChart();

@@ -1,4 +1,5 @@
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
@@ -27,7 +28,13 @@ internal static class MailMergeDialogs
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
         };
         var panel = new StackPanel { Margin = new Thickness(16), Spacing = 8 };
-        var preview = new TextBlock { TextWrapping = TextWrapping.Wrap };
+        var preview = new ScrollViewer
+        {
+            MaxHeight = 150,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+        };
+        AutomationProperties.SetAutomationId(preview, RecipientSourceImportSession.PreviewAutomationId);
         var ok = new Button { Content = MailMergeDialogMetadata.OkLabel, IsDefault = true };
         panel.Children.Add(new TextBlock { Text = session.FileLabel });
         if (session.ShowsTables || session.ShowsDelimiters)
@@ -42,6 +49,11 @@ internal static class MailMergeDialogs
                 ItemsSource = choices.ToArray(),
                 SelectedIndex = session.ShowsTables ? session.SelectedTableIndex : session.SelectedDelimiterIndex,
             };
+            AutomationProperties.SetAutomationId(
+                combo,
+                session.ShowsTables
+                    ? RecipientSourceImportSession.TableAutomationId
+                    : RecipientSourceImportSession.DelimiterAutomationId);
             combo.SelectionChanged += (_, _) =>
             {
                 if (session.ShowsTables) session.SelectTable(combo.SelectedIndex);
@@ -53,15 +65,15 @@ internal static class MailMergeDialogs
         if (session.SourceNote is { } note)
             panel.Children.Add(new TextBlock { Text = note, TextWrapping = TextWrapping.Wrap });
         var headers = new CheckBox { Content = MailMergeRecipientSourceText.FirstRowHeaders, IsChecked = session.FirstRowIsHeader };
+        AutomationProperties.SetAutomationId(headers, RecipientSourceImportSession.FirstRowHeadersAutomationId);
         panel.Children.Add(headers);
         panel.Children.Add(new TextBlock { Text = MailMergeRecipientSourceText.PreviewLabel });
-        panel.Children.Add(new ScrollViewer { Content = preview, MaxHeight = 140 });
+        panel.Children.Add(preview);
         var cancel = new Button { Content = MailMergeDialogMetadata.CancelLabel, IsCancel = true };
         void Refresh()
         {
             var state = session.Preview;
-            preview.Text = state.Summary + (state.IsValid ? "\n" + string.Join("\n", new[] { string.Join(" | ", state.Header) }
-                .Concat(state.Rows.Select(row => string.Join(" | ", row)))) : string.Empty);
+            preview.Content = BuildRecipientSourcePreviewGrid(state);
             ok.IsEnabled = state.IsValid;
         }
         headers.IsCheckedChanged += (_, _) => { session.SetFirstRowIsHeader(headers.IsChecked == true); Refresh(); };
@@ -73,6 +85,62 @@ internal static class MailMergeDialogs
         dialog.Content = new ScrollViewer { Content = panel };
         await dialog.ShowDialog(owner);
         return result;
+    }
+
+    internal static Grid BuildRecipientSourcePreviewGrid(RecipientSourcePreview preview)
+    {
+        ArgumentNullException.ThrowIfNull(preview);
+        var columnCount = Math.Max(1, preview.Header.Count);
+        var grid = new Grid { MinWidth = columnCount * 110 };
+        for (var column = 0; column < columnCount; column++)
+            grid.ColumnDefinitions.Add(new ColumnDefinition(new GridLength(1, GridUnitType.Star)));
+
+        if (!preview.IsValid)
+        {
+            AddPreviewRow(grid, [preview.ErrorMessage ?? string.Empty], isHeader: false, columnSpan: columnCount);
+            return grid;
+        }
+
+        AddPreviewRow(grid, preview.Header, isHeader: true);
+        foreach (var values in preview.Rows)
+            AddPreviewRow(grid, values, isHeader: false);
+        return grid;
+    }
+
+    private static void AddPreviewRow(
+        Grid grid,
+        IReadOnlyList<string> values,
+        bool isHeader,
+        int columnSpan = 1)
+    {
+        var row = grid.RowDefinitions.Count;
+        grid.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
+        var count = columnSpan > 1 ? 1 : grid.ColumnDefinitions.Count;
+        for (var column = 0; column < count; column++)
+        {
+            var value = values.ElementAtOrDefault(column) ?? string.Empty;
+            var text = new TextBlock
+            {
+                Text = value,
+                FontWeight = isHeader ? FontWeight.SemiBold : FontWeight.Normal,
+                TextWrapping = TextWrapping.NoWrap,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                VerticalAlignment = VerticalAlignment.Center,
+            };
+            ToolTip.SetTip(text, value);
+            var cell = new Border
+            {
+                BorderBrush = Brushes.Gray,
+                BorderThickness = new Thickness(0, 0, 1, 1),
+                Padding = new Thickness(6, 4),
+                Child = text,
+            };
+            Grid.SetRow(cell, row);
+            Grid.SetColumn(cell, column);
+            if (columnSpan > 1)
+                Grid.SetColumnSpan(cell, columnSpan);
+            grid.Children.Add(cell);
+        }
     }
 
     /// <summary>

@@ -14,12 +14,16 @@ public sealed class ChartDataTableLegendKeyPlannerTests
         var request = Request(chart,
             new ChartSeriesData { SeriesIndex = 4, Values = [1] },
             new ChartSeriesData { SeriesIndex = 7, Values = [2] });
-        var keys = ChartDataTableLegendKeyPlanner.GetKeys(chart, request, [["", "* Sales", "* Costs"]]);
+        // Series-by-category table: keys sit before each series name, indexed by row.
+        var keys = ChartDataTableLegendKeyPlanner.GetKeys(chart, request, [["", "A"], ["* Sales", "1"], ["* Costs", "2"]]);
         keys.Should().BeEquivalentTo(new Dictionary<int, int> { [1] = 4, [2] = 7 });
+        ChartDataTableLegendKeyPlanner.TryGetKey(true, keys, 2, 0, out var series).Should().BeTrue();
+        series.Should().Be(7);
+        ChartDataTableLegendKeyPlanner.TryGetKey(true, keys, 0, 1, out _).Should().BeFalse("the header row holds categories");
         ChartDataTableLegendKeyPlanner.GetLabel("* Sales", true).Should().Be("Sales");
         ChartDataTableLegendKeyPlanner.GetLabel("* Sales", false).Should().Be("* Sales");
         chart.DataTable.ShowLegendKeys = false;
-        ChartDataTableLegendKeyPlanner.GetKeys(chart, request, [["", "* Sales"]]).Should().BeEmpty();
+        ChartDataTableLegendKeyPlanner.GetKeys(chart, request, [["", "A"], ["* Sales", "1"]]).Should().BeEmpty();
     }
 
     [Fact]

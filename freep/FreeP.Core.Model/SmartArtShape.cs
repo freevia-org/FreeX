@@ -170,10 +170,15 @@ public sealed class SmartArtShape
     /// <summary>
     /// Parsed data model — node tree + family classification — built from data1.xml + layout1.xml.
     /// Null when neither part was loadable (e.g. in legacy archives or the parts were missing).
-    /// When non-null and <see cref="SmartArtData.Family"/> is a supported family, the compositor
-    /// runs the <see cref="SmartArtLayoutEngine"/> instead of the cached drawing.
+    /// Supported families use the live layout unless the preserved drawing is authoritative.
     /// </summary>
     public SmartArtData? Data { get; set; }
+
+    /// <summary>
+    /// A text-only edit retained the authored drawing geometry. Render the synchronized
+    /// cached shapes until a layout regeneration replaces them.
+    /// </summary>
+    public bool PreferPreservedDrawing { get; set; }
 
     /// <summary>
     /// Parsed quickStyle hints from the SmartArt qs part. Null when absent/unreadable.

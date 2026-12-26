@@ -606,6 +606,36 @@ public sealed class SetCellParagraphMarkRevisionCommand(
 
 internal static class TableCellCommandAddress
 {
+    public static bool TryGetParagraph(TextDocument document, int blockIndex,
+        TableParagraphAddress address, out Paragraph paragraph)
+    {
+        paragraph = null!;
+        if (blockIndex < 0 || blockIndex >= document.Blocks.Count || document.Blocks[blockIndex] is not Table table)
+            return false;
+
+        var current = address;
+        while (true)
+        {
+            if (current.RowIndex < 0 || current.RowIndex >= table.Rows.Count
+                || current.CellIndex < 0 || current.CellIndex >= table.Rows[current.RowIndex].Cells.Count)
+                return false;
+            var cell = table.Rows[current.RowIndex].Cells[current.CellIndex];
+            if (current.NestedTableIndex is { } nested)
+            {
+                if (current.NestedParagraph is null || nested < 0 || nested >= cell.NestedTables.Count)
+                    return false;
+                table = cell.NestedTables[nested];
+                current = current.NestedParagraph;
+                continue;
+            }
+            if (current.NestedParagraph is not null || current.ParagraphIndex < 0
+                || current.ParagraphIndex >= cell.Paragraphs.Count)
+                return false;
+            paragraph = cell.Paragraphs[current.ParagraphIndex];
+            return true;
+        }
+    }
+
     public static bool TryGetParagraph(
         TextDocument document,
         int blockIndex,

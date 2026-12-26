@@ -36,6 +36,22 @@ namespace FreeP.App.Rendering.Avalonia;
 /// </summary>
 public sealed partial class SlideCanvas : Control
 {
+    // Avalonia's TextDecorations.Underline/Strikethrough are static AvaloniaObjects owned by the
+    // dispatcher thread that first touched them; rendering on another UI thread (headless test
+    // sessions, offscreen rasters) then throws. Build the decorations for the calling thread.
+    private static TextDecorationCollection? RunDecorations(ResolvedRun run)
+    {
+        if (!run.Underline && !run.Strikethrough) return null;
+        var decorations = new TextDecorationCollection();
+        if (run.Underline) decorations.Add(new TextDecoration { Location = TextDecorationLocation.Underline });
+        if (run.Strikethrough) decorations.Add(new TextDecoration { Location = TextDecorationLocation.Strikethrough });
+        return decorations;
+    }
+
+    public IReadOnlyDictionary<uint, PresentationVideoShapeAnimationState>? VideoShapeStates { get; set; }
+
+    /// <summary>Paint slide-owned shapes only, while retaining template inheritance.</summary>
+    public bool RenderSlideShapesOnly { get; set; }
     private const double PowerPointDefaultLineSpacingFactor = 1.18;
     private const double PowerPointFixedTextLineSpacingFactor = 1.20;
     private const double PowerPointAptosBodyCalibrationFontSizePt = 18.0;
@@ -382,7 +398,26 @@ public sealed partial class SlideCanvas : Control
                          SuppressedShapeIds,
                          ActiveTextEditShapeId))
             {
-                RenderCommand(context, command);
+                if (PresentationVideoAnimationTimeline.TryGetTransform(command.Operation, VideoShapeStates, out var state, out var transform))
+                {
+                    if (state!.CharacterRanges.Count > 0 && command.Operation is DrawOp.Shape characterShape)
+                    {
+                        using (context.PushClip(new Rect(0, 0, _slideWidthDip, _slideHeightDip)))
+                        using (context.PushTransform(new Matrix(transform.M11, transform.M12, transform.M21, transform.M22, transform.OffsetX, transform.OffsetY)))
+                            RenderVideoCharacterShape(context, characterShape, state, transform);
+                        continue;
+                    }
+                    if (state!.Opacity <= 0) continue;
+                    using (context.PushOpacity(state.Opacity))
+                    using (context.PushTransform(new Matrix(transform.M11, transform.M12, transform.M21, transform.M22, transform.OffsetX, transform.OffsetY)))
+                    {
+                        if (state.ParagraphRanges.Count > 0 && command.Operation is DrawOp.Shape paragraphShape)
+                            RenderShape(context, paragraphShape, command.SuppressShapeText, textOverride:
+                                PresentationVideoParagraphLayerPlanner.PlanTextLayout(_slide!, paragraphShape, state.ParagraphRanges));
+                        else RenderCommand(context, command);
+                    }
+                }
+                else RenderCommand(context, command);
             }
 
             if (RenderPrintMarkup && _presentation is not null && _slide is not null)
@@ -392,6 +427,25 @@ public sealed partial class SlideCanvas : Control
         // Keep the WPF draw order: rulers are chrome over the slide/aids boundary.
         if (_viewShowState.ShowRulers)
             RenderRulers(context, CurrentTransform, renderW, renderH);
+    }
+
+    private void RenderVideoCharacterShape(DrawingContext dc, DrawOp.Shape shape, PresentationVideoShapeAnimationState state, ShapeAffineTransform transform)
+    {
+        using var measure = CreateCharacterRangeMeasure(_presentation!, _slide!);
+        var clips = PresentationVideoCharacterClips.Resolve(_slide!, state, measure, _slideWidthDip, _slideHeightDip, transform);
+        RenderShape(dc, shape, suppressText: true);
+        void Text(IReadOnlyList<LayoutRect> rects, double opacity)
+        {
+            if (rects.Count == 0 || opacity <= 0) return;
+            var geometry = new GeometryGroup { FillRule = FillRule.NonZero };
+            foreach (var r in rects)
+                geometry.Children.Add(new RectangleGeometry(new Rect(r.X, r.Y, r.Width, r.Height)));
+            using (dc.PushGeometryClip(geometry))
+            using (dc.PushOpacity(opacity))
+                RenderShape(dc, shape, suppressText: false, textOnly: true);
+        }
+        Text(clips.Unanimated, 1);
+        foreach (var range in clips.Ranges) Text(range.Rects, range.Opacity);
     }
 
     private void RenderColorTransformedCanvas(DrawingContext destination, double width, double height)
@@ -565,7 +619,8 @@ public sealed partial class SlideCanvas : Control
 
     // ── AutoShape ────────────────────────────────────────────────────────────
 
-    private static void RenderShape(DrawingContext dc, DrawOp.Shape shape, bool suppressText)
+    private static void RenderShape(DrawingContext dc, DrawOp.Shape shape, bool suppressText, bool textOnly = false,
+        ResolvedTextLayout? textOverride = null)
     {
         if (shape.Geometry.Contours.Count == 0 && shape.Text is null
             && (shape.ElbowRouteDip is null || shape.ElbowRouteDip.Count < 2)) return;
@@ -576,17 +631,20 @@ public sealed partial class SlideCanvas : Control
         bool hasTextTransform = !autoFitPlan.TextRenderTransform.IsIdentity;
 
         IDisposable? transformScope = null;
-        if (hasTransform)
+        if (!textOnly && hasTransform)
             transformScope = dc.PushTransform(ToAvaloniaMatrix(autoFitPlan.RenderTransform));
 
         IDisposable? autoFitGeometryScope = null;
-        if (!autoFitPlan.GeometryTransform.IsIdentity)
+        if (!textOnly && !autoFitPlan.GeometryTransform.IsIdentity)
             autoFitGeometryScope = dc.PushTransform(ToAvaloniaMatrix(autoFitPlan.GeometryTransform));
 
         // One portable sequence (effects, extrusion, route/geometry, bevel, material); this host only
         // supplies the native sink that paints each step.
-        var sink = new ShapeSink(dc, shape, bounds);
-        ShapeRenderSequence.Dispatch(shape, ref sink);
+        if (!textOnly)
+        {
+            var sink = new ShapeSink(dc, shape, bounds);
+            ShapeRenderSequence.Dispatch(shape, ref sink);
+        }
 
         autoFitGeometryScope?.Dispose();
 
@@ -603,7 +661,7 @@ public sealed partial class SlideCanvas : Control
 
             RenderText(
                 dc,
-                shape.Text,
+                textOverride ?? shape.Text,
                 bounds,
                 shape.UseImportedIncreasingCircleTextRaster);
 
@@ -628,7 +686,7 @@ public sealed partial class SlideCanvas : Control
         var color = plan.ExtrusionColor!.Value;
         var brush = new SolidColorBrush(Color.FromArgb(
             plan.FaceAlpha, color.R, color.G, color.B));
-        var geometry = AvaloniaSlideGeometryFactory.ToGeometry(shape.Geometry);
+        var geometry = BuildPaintedCoverage(shape);
         if (geometry is null) return;
 
         using var transformScope = dc.PushTransform(
@@ -690,7 +748,8 @@ public sealed partial class SlideCanvas : Control
                 return;
             }
 
-            _geometry = AvaloniaSlideGeometryFactory.ToGeometry(shape.Geometry);
+            _geometry = shape.PathPaints is not null && shape.Effects is not null
+                ? BuildPaintedCoverage(shape) : AvaloniaSlideGeometryFactory.ToGeometry(shape.Geometry);
         }
 
         public readonly void FillShadow(ShapeShadowPass pass)
@@ -719,6 +778,19 @@ public sealed partial class SlideCanvas : Control
             dc.DrawGeometry(null, new Pen(fillBrush, pass.StrokeWidthDip), _geometry);
         }
 
+        public readonly void DrawInnerShadow(ShapeInnerShadowPass pass)
+        {
+            if (_geometry is null) return;
+            double pad = Math.Abs(pass.OffsetX) + Math.Abs(pass.OffsetY) + 1;
+            var b = shape.BoundsDip;
+            var exterior = new CombinedGeometry(GeometryCombineMode.Exclude,
+                new RectangleGeometry(new Rect(b.X - pad, b.Y - pad, b.Width + 2 * pad, b.Height + 2 * pad)), _geometry);
+            var brush = new SolidColorBrush(Color.FromArgb(pass.Alpha, pass.Color.R, pass.Color.G, pass.Color.B));
+            using var clip = dc.PushGeometryClip(_geometry);
+            using var transform = dc.PushTransform(Matrix.CreateTranslation(pass.OffsetX, pass.OffsetY));
+            dc.DrawGeometry(brush, null, exterior);
+        }
+
         // Reflection: mirror the shape's own fill+outline below itself, faded via an opacity
         // mask, then flip the whole masked result about a pivot below the shape -- the same
         // shadow/fade/flip shape as the DrawOp.Picture reflection block in RenderPicture below,
@@ -732,7 +804,7 @@ public sealed partial class SlideCanvas : Control
         public readonly void DrawReflection(ShapeReflectionStep step)
         {
             var reflectionFillBrush = MakeBrush(shape.Fill, shape.BoundsDip);
-            var reflectionPen = MakePen(shape.Outline);
+            var reflectionPen = MakeShapePen(shape.Outline, shape.BoundsDip);
             if (_geometry is null || (reflectionFillBrush is null && reflectionPen is null)) return;
 
             var reflectionStops = new GradientStops
@@ -760,7 +832,7 @@ public sealed partial class SlideCanvas : Control
                 reflectionMask,
                 new Rect(shape.BoundsDip.X, shape.BoundsDip.Y, shape.BoundsDip.Width, shape.BoundsDip.Height));
             using var opacityScope = dc.PushOpacity(step.Opacity);
-            dc.DrawGeometry(reflectionFillBrush, reflectionPen, _geometry);
+            DrawPaintedPaths(reflectionFillBrush, reflectionPen);
         }
 
         public readonly void FillExtrusion(ShapeMaterialRenderPlan material) =>
@@ -768,7 +840,7 @@ public sealed partial class SlideCanvas : Control
 
         public readonly void StrokeElbowRoute(IReadOnlyList<LayoutPoint> route, bool strokeOutline)
         {
-            var pen = strokeOutline ? MakePen(shape.Outline) : null;
+            var pen = strokeOutline ? MakeShapePen(shape.Outline, shape.BoundsDip) : null;
             if (pen is null) return;
 
             var pg = new PathGeometry();
@@ -786,10 +858,34 @@ public sealed partial class SlideCanvas : Control
         public readonly void DrawGeometry(bool strokeOutline)
         {
             if (_geometry is null) return;
-            dc.DrawGeometry(
-                MakeBrush(shape.Fill, bounds),
-                strokeOutline ? MakePen(shape.Outline) : null,
-                _geometry);
+            var brush = MakeBrush(shape.Fill, bounds);
+            var pen = strokeOutline ? MakeShapePen(shape.Outline, shape.BoundsDip) : null;
+            DrawPaintedPaths(brush, pen);
+        }
+
+        public readonly void DrawLineEnd(ShapeLineEndMarker marker)
+        {
+            var pen = MakeShapePen(shape.Outline, shape.BoundsDip);
+            if (pen is null) return;
+            var geometry = AvaloniaSlideGeometryFactory.ToGeometry(marker.Geometry);
+            if (geometry is null) return;
+            dc.DrawGeometry(marker.Filled ? pen.Brush : null,
+                marker.Filled ? null : new Pen(pen.Brush, pen.Thickness), geometry);
+        }
+
+        private readonly void DrawPaintedPaths(IBrush? brush, IPen? pen)
+        {
+            if (shape.PathPaints is not { } paths)
+            {
+                if (_geometry is not null) dc.DrawGeometry(brush, pen, _geometry);
+                return;
+            }
+            foreach (var path in paths)
+            {
+                var geometry = AvaloniaSlideGeometryFactory.ToGeometry(path.Geometry);
+                if (geometry is not null)
+                    dc.DrawGeometry(path.Fill ? brush : null, path.Stroke ? pen : null, geometry);
+            }
         }
 
         public readonly void PaintMaterial(ShapeMaterialRenderPlan material)
@@ -851,7 +947,28 @@ public sealed partial class SlideCanvas : Control
         }
     }
 
-    private static Matrix ToAvaloniaMatrix(ShapeAffineTransform transform) =>
+    internal static Geometry? BuildPaintedCoverage(DrawOp.Shape shape)
+    {
+        if (shape.PathPaints is not { } paths)
+            return AvaloniaSlideGeometryFactory.ToGeometry(shape.Geometry);
+
+        Geometry? coverage = null;
+        var pen = MakeShapePen(shape.Outline, shape.BoundsDip);
+        void Include(Geometry geometry) => coverage = coverage is null ? geometry :
+            new CombinedGeometry(GeometryCombineMode.Union, coverage, geometry);
+        foreach (var path in paths)
+        {
+            var geometry = AvaloniaSlideGeometryFactory.ToGeometry(path.Geometry);
+            if (geometry is null) continue;
+            if (path.Fill && shape.Fill is not ResolvedFill.None)
+                Include(geometry);
+            if (path.Stroke && pen is not null && geometry.GetWidenedGeometry(pen) is { } widened)
+                Include(widened);
+        }
+        return coverage;
+    }
+
+    internal static Matrix ToAvaloniaMatrix(ShapeAffineTransform transform) =>
         new(
             transform.M11,
             transform.M12,
@@ -1617,17 +1734,7 @@ public sealed partial class SlideCanvas : Control
             return;
         }
 
-        bool useImportedIncreasingCircleAptosCalibration =
-            UsesImportedIncreasingCircleAptosCalibration(
-                useImportedIncreasingCircleTextRaster,
-                text,
-                bounds);
-        double? importedIncreasingCircleFontScale =
-            useImportedIncreasingCircleAptosCalibration
-                ? ImportedIncreasingCircleAptosFontScale
-                : null;
-        TextHintingMode? fixedSizeAptosBodyHintingMode =
-            ResolveFixedSizeAptosBodyTextHintingMode(text);
+        var policy = ResolveTextRasterPolicy(useImportedIncreasingCircleTextRaster, text, bounds);
         var plan = TextLayoutPlanner.PlanMeasuredBodyText<FormattedText>(
             text,
             bounds,
@@ -1638,10 +1745,7 @@ public sealed partial class SlideCanvas : Control
                     request.MaxWidthDip,
                     request.Text.Wrap,
                     request.Text.AutoFitKind,
-                    importedIncreasingCircleFontScale
-                        ?? (fixedSizeAptosBodyHintingMode is not null
-                        ? FixedSizeAptosBodyFontScale
-                        : null));
+                    policy.FontScale);
                 return new TextNativeMeasurement<FormattedText>(
                     formattedText,
                     formattedText.Height,
@@ -1651,11 +1755,8 @@ public sealed partial class SlideCanvas : Control
             dc,
             plan,
             bounds,
-            fixedSizeAptosBodyHintingMode,
-            originOffsetY: ResolveImportedIncreasingCircleAptosOriginOffsetY(
-                useImportedIncreasingCircleTextRaster,
-                text,
-                bounds));
+            policy.HintingMode,
+            originOffsetY: policy.OriginOffsetY);
     }
 
     internal static bool UsesImportedIncreasingCircleAptosCalibration(
@@ -1791,13 +1892,15 @@ public sealed partial class SlideCanvas : Control
                     placement.X,
                     placement.Y,
                     bounds,
-                    renderText),
+                    renderText,
+                    placement.MaxWidthDip),
                 (paragraph, placement) => RenderParaWithTabs(
                     dc,
                     paragraph,
                     placement.X,
                     placement.Y,
-                    paragraph.TabStops),
+                    paragraph.TabStops,
+                    placement.MaxWidthDip),
                 (paragraph, placement) => RenderParaWithBaseline(
                     dc,
                     paragraph,
@@ -1809,7 +1912,11 @@ public sealed partial class SlideCanvas : Control
                     if (paragraph.IndentDip > 0 && formatted.MaxTextWidth > 0)
                         formatted.MaxTextWidth = placement.MaxWidthDip;
                     dc.DrawText(formatted, new Point(placement.X, placement.Y + originOffsetY));
-                }));
+                }),
+            (opacity, draw) =>
+            {
+                using (dc.PushOpacity(opacity)) draw();
+            });
     }
 
     // Fixed-size Aptos bodies use Arial on this host. The measured fallback keeps
@@ -1837,6 +1944,7 @@ public sealed partial class SlideCanvas : Control
     /// </summary>
     private static void DrawBulletPlacementAvalonia(DrawingContext dc, TextBulletPlacement bullet)
     {
+        if (bullet.Alpha == 0) return;
         if (bullet.Image is { Bytes.Length: > 0 } image)
         {
             try
@@ -1844,7 +1952,8 @@ public sealed partial class SlideCanvas : Control
                 using var ms = new MemoryStream(image.Bytes);
                 using var bitmap = new Bitmap(ms);
                 double size = Math.Max(1.0, bullet.FontSizePt * (96.0 / 72.0));
-                dc.DrawImage(bitmap, new Rect(bullet.X, bullet.Y, size, size));
+                using (dc.PushOpacity(bullet.Alpha / 255.0))
+                    dc.DrawImage(bitmap, new Rect(bullet.X, bullet.Y, size, size));
             }
             catch
             {
@@ -1855,7 +1964,7 @@ public sealed partial class SlideCanvas : Control
         }
 
         DrawBulletAvalonia(dc, bullet.Text, bullet.FontFamily, bullet.FontSizePt,
-            bullet.Color, bullet.X, bullet.Y);
+            bullet.Color, bullet.Alpha, bullet.X, bullet.Y);
     }
 
     private static void DrawBulletAvalonia(
@@ -1864,6 +1973,7 @@ public sealed partial class SlideCanvas : Control
         string fontFamily,
         double fontSizePt,
         SrgbColor color,
+        byte alpha,
         double x,
         double y)
     {
@@ -1876,7 +1986,7 @@ public sealed partial class SlideCanvas : Control
             FontStyle.Normal,
             FontWeight.Normal,
             FontStretch.Normal);
-        var brush = new SolidColorBrush(Color.FromRgb(color.R, color.G, color.B));
+        var brush = new SolidColorBrush(Color.FromArgb(alpha, color.R, color.G, color.B));
         var ft = new FormattedText(bulletText,
             System.Globalization.CultureInfo.CurrentUICulture,
             FlowDirection.LeftToRight,
@@ -1891,7 +2001,7 @@ public sealed partial class SlideCanvas : Control
     private static void RenderParaWithTabs(
         DrawingContext dc, ResolvedParagraph para,
         double startX, double startY,
-        IReadOnlyList<ResolvedTabStop> tabStops) =>
+        IReadOnlyList<ResolvedTabStop> tabStops, double maxWidth) =>
         // Owns TextLayoutPlanner.PlanTabStops, TextLayoutPlanner.PlanTabLeaderFill(...),
         // and the former DrawTabLeaderAvalonia flow.
         TextNativeRenderSequence.RenderTabs(
@@ -1901,7 +2011,7 @@ public sealed partial class SlideCanvas : Control
             tabStops,
             (run, text, rightToLeft) => BuildNativeTextArtifact(
                 run, text, fontScale: 1.0, rightToLeft),
-            (artifact, x, y) => dc.DrawText(artifact, new Point(x, y)));
+            (artifact, x, y) => dc.DrawText(artifact, new Point(x, y)), maxWidth);
 
     /// <summary>
     /// Draws plain runs with authored DrawingML baseline offsets while keeping
@@ -2103,8 +2213,7 @@ public sealed partial class SlideCanvas : Control
             System.Globalization.CultureInfo.CurrentUICulture,
             flowDirection,
             typeface, emPx, brush);
-        if (run.Underline)     ft.SetTextDecorations(TextDecorations.Underline, 0, txt.Length);
-        if (run.Strikethrough) ft.SetTextDecorations(TextDecorations.Strikethrough, 0, txt.Length);
+        if (RunDecorations(run) is { } decorations) ft.SetTextDecorations(decorations, 0, txt.Length);
         return ft;
     }
 
@@ -2193,8 +2302,8 @@ public sealed partial class SlideCanvas : Control
             if (len == 0) continue;
             if (run.Bold)         ft.SetFontWeight(FontWeight.Bold, pos, len);
             if (run.Italic)       ft.SetFontStyle(FontStyle.Italic, pos, len);
-            if (run.Underline)    ft.SetTextDecorations(TextDecorations.Underline, pos, len);
-            if (run.Strikethrough)ft.SetTextDecorations(TextDecorations.Strikethrough, pos, len);
+            if (RunDecorations(run) is { } decorations)
+                ft.SetTextDecorations(decorations, pos, len);
             ft.SetFontFamily(ResolvePowerPointFontFamily(run.FontFamily), pos, len);
             double runFontScale = fontScaleOverride ?? ResolvePowerPointFontScale(run.FontFamily);
             ft.SetFontSize(run.FontSizePt * (96.0 / 72.0) * runFontScale, pos, len);
@@ -2284,8 +2393,7 @@ public sealed partial class SlideCanvas : Control
             System.Globalization.CultureInfo.CurrentUICulture,
             flowDirection,
             typeface, emPx, brush);
-        if (run.Underline)     ft.SetTextDecorations(TextDecorations.Underline, 0, txt.Length);
-        if (run.Strikethrough) ft.SetTextDecorations(TextDecorations.Strikethrough, 0, txt.Length);
+        if (RunDecorations(run) is { } decorations) ft.SetTextDecorations(decorations, 0, txt.Length);
         return ft;
     }
 
@@ -2294,18 +2402,18 @@ public sealed partial class SlideCanvas : Control
         ResolvedParagraph para,
         double x, double y,
         LayoutRect shapeBounds,
-        ResolvedTextLayout text)
+        ResolvedTextLayout text,
+        double maxWidth = 0)
     {
-        var placements = TextLayoutPlanner.PlanRunPlacements(
+        var placements = TextLayoutPlanner.PlanEffectRunPlacements(
             para,
             x,
-            0,
-            (run, rightToLeft) => BuildSingleRunFormattedText(
-                run,
-                ToFlowDirection(rightToLeft)).Width);
+            (run, value, rightToLeft) => BuildSingleRunFormattedText(
+                run.WithText(value),
+                ToFlowDirection(rightToLeft)).Width, maxWidth);
         foreach (var placement in placements)
         {
-            var run = para.Runs[placement.RunIndex];
+            var run = para.Runs[placement.RunIndex].WithText(placement.Text);
             double drawX = placement.X;
 
             var runFt = BuildSingleRunFormattedText(
@@ -2567,6 +2675,42 @@ public sealed partial class SlideCanvas : Control
         };
     }
 
+    internal static Pen? MakeShapePen(ResolvedOutline outline, LayoutRect bounds)
+    {
+        var pen = MakePen(outline);
+        if (pen is null || outline is not ResolvedOutline.Gradient gradient)
+            return pen;
+        return new Pen(MakeShapeGradientBrush(gradient.Fill, bounds), pen.Thickness)
+        {
+            DashStyle = pen.DashStyle
+        };
+    }
+
+    private static IBrush MakeShapeGradientBrush(ResolvedFill.Gradient gradient, LayoutRect bounds)
+    {
+        RelativePoint Map(GradientRenderPoint point)
+        {
+            var p = GradientFillRenderPlanner.InShapeBounds(point, bounds);
+            return new RelativePoint(p.X, p.Y, RelativeUnit.Absolute);
+        }
+        if (gradient.Kind == GradientKind.Radial)
+            return new RadialGradientBrush
+            {
+                Center = Map(new(0.5, 0.5)),
+                GradientOrigin = Map(new(0.5, 0.5)),
+                RadiusX = new RelativeScalar(Math.Max(bounds.Width, 1) / 2, RelativeUnit.Absolute),
+                RadiusY = new RelativeScalar(Math.Max(bounds.Height, 1) / 2, RelativeUnit.Absolute),
+                GradientStops = BuildGradientStops(gradient)
+            };
+        var endpoints = GradientFillRenderPlanner.PlanLinearEndpoints(gradient.AngleDegrees);
+        return new LinearGradientBrush
+        {
+            StartPoint = Map(endpoints.Start),
+            EndPoint = Map(endpoints.End),
+            GradientStops = BuildGradientStops(gradient)
+        };
+    }
+
     private static Pen? MakePen(ResolvedOutline outline)
     {
         if (outline is ResolvedOutline.Visible vis)
@@ -2651,7 +2795,8 @@ public sealed partial class SlideCanvas : Control
                     _presentation,
                     _slide,
                     ResolveSlideIndex(),
-                    RenderSlideBackground);
+                    RenderSlideBackground,
+                    includeTemplateShapes: !RenderSlideShapesOnly);
         }
         catch (Exception)
         {

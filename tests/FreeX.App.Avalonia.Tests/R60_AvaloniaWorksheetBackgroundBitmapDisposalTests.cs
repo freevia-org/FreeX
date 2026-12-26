@@ -130,7 +130,7 @@ public sealed class R60_AvaloniaWorksheetBackgroundBitmapDisposalTests
             var sections = WorksheetBackgroundLayoutPlanner.Rows(sheet, window.Session.Viewport.RowMetrics);
             sections[1].Offset.Should().Be(83);
             var bitmap = (Bitmap)brushes[1].Source!;
-            brushes[1].DestinationRect.Rect.Y.Should().Be(-(sections[1].Offset % bitmap.PixelSize.Height));
+            brushes[1].DestinationRect.Rect.Y.Should().Be(sections[1].Offset % bitmap.PixelSize.Height);
             brushes[1].Source.Should().BeSameAs(brushes[0].Source);
 
             window.AllowCloseWithoutDirtyPromptForParityCapture();

@@ -7,18 +7,13 @@ using FreeX.Core.Model;
 namespace FreeX.App.Presentation.Tests.Filtering;
 
 /// <summary>
-/// R45-commands-autofilter-topbottom-3-1: reopening a value-list filter dropdown while ANOTHER
-/// column's filter is active must not silently uncheck values the reopened column's OWN filter
-/// still allows. AutoFilterDropdownMenuPlanner previously derived a checklist item's IsChecked
-/// state from sheet.FilterHiddenRows -- the AND-across-columns recomputed row-visibility set --
-/// which conflates "hidden by THIS column's filter" with "hidden purely by a sibling column's
-/// unrelated filter". Real Excel keeps a column's own checkbox state scoped to that column's own
-/// persisted selection (sheet.ActiveValueFilterColumns) regardless of what any other column hides.
+/// A column's dropdown lists values available after other columns' filters are applied.
+/// Its own persisted selection must survive values being temporarily unavailable.
 /// </summary>
 public sealed class R45_AutoFilterDropdownOwnColumnChecklistTests
 {
     [Fact]
-    public void CreateMenuPlan_KeepsOwnColumnValueChecked_WhenOnlyHiddenByAnotherColumnsFilter()
+    public void CreateMenuPlan_RetainsOwnSelectionWhenAnotherColumnHidesAValue()
     {
         // Range A1:B4 -- header row 1: A2=East/B2=10, A3=West/B3=20, A4=East/B4=10.
         var workbook = new Workbook("Book1");
@@ -53,13 +48,12 @@ public sealed class R45_AutoFilterDropdownOwnColumnChecklistTests
             .Where(entry => entry.Kind == AutoFilterMenuEntryKind.ChecklistItem)
             .ToDictionary(entry => entry.Value, entry => entry.IsChecked);
 
-        // "20" is still explicitly allowed by column B's own persisted filter -- it must stay
-        // checked even though its only row (3) is hidden solely by column A's unrelated filter.
+        // The value is unavailable in this dropdown, while the stored selection remains intact.
         checklist.Should().BeEquivalentTo(new Dictionary<string, bool?>
         {
-            ["10"] = true,
-            ["20"] = true
+            ["10"] = true
         });
+        sheet.ActiveValueFilterColumns[2].Should().BeEquivalentTo(["10", "20"]);
     }
 
     [Fact]
@@ -99,10 +93,9 @@ public sealed class R45_AutoFilterDropdownOwnColumnChecklistTests
     }
 
     [Fact]
-    public void CreateMenuPlan_AllValuesChecked_ForUnfilteredColumnWhileAnotherColumnFilters()
+    public void CreateMenuPlan_OnlyOffersVisibleValues_ForUnfilteredColumnWhileAnotherColumnFilters()
     {
-        // No-regression: a column with no filter of its own must show every value checked, even
-        // while another column's filter is hiding rows in the range.
+        // An unfiltered column offers the values visible after the other column's filter.
         var workbook = new Workbook("Book1");
         var sheet = workbook.AddSheet("Sheet1");
         sheet.SetCell(Address(sheet, 1, 1), new TextValue("Region"));
@@ -130,8 +123,7 @@ public sealed class R45_AutoFilterDropdownOwnColumnChecklistTests
 
         checklist.Should().BeEquivalentTo(new Dictionary<string, bool?>
         {
-            ["10"] = true,
-            ["20"] = true
+            ["10"] = true
         });
     }
 

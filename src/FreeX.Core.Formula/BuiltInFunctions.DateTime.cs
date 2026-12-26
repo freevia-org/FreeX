@@ -89,49 +89,33 @@ public static partial class BuiltInFunctions
 
     private static ScalarValue Date(IReadOnlyList<ScalarValue> args, IEvalContext ctx)
     {
-        if (args[0] is ErrorValue e0) return e0;
-        if (args[1] is ErrorValue e1) return e1;
-        if (args[2] is ErrorValue e2) return e2;
         var uses1904DateSystem = ctx.Uses1904DateSystem;
-        return MapDateTimeTernaryArgs(args, (year, month, day) => DateScalar(year, ToNumber(month), ToNumber(day), uses1904DateSystem));
+        return MapDateTimeTernaryArgs(args, (year, month, day) => DateScalar(year, month, day, uses1904DateSystem));
     }
 
     private static ScalarValue MapDateTimeTernaryArgs(
         IReadOnlyList<ScalarValue> args,
-        Func<ScalarValue, ScalarValue, ScalarValue, ScalarValue> map)
+        Func<double, double, double, ScalarValue> map)
     {
-        RangeValue? range = null;
-        foreach (var arg in args)
+        return MapScalarArgs(args, values =>
         {
-            if (arg is not RangeValue argRange)
-                continue;
-
-            range = argRange;
-            break;
-        }
-
-        if (range is null) return map(args[0], args[1], args[2]);
-
-        for (int i = 0; i < 3; i++)
-        {
-            if (args[i] is RangeValue argRange &&
-                (argRange.RowCount != range.RowCount || argRange.ColCount != range.ColCount))
-                return ErrorValue.Value;
-        }
-
-        var cells = new ScalarValue[range.RowCount, range.ColCount];
-        for (int r = 0; r < range.RowCount; r++)
-            for (int c = 0; c < range.ColCount; c++)
-                cells[r, c] = map(DateTimeArgAt(args[0], r, c), DateTimeArgAt(args[1], r, c), DateTimeArgAt(args[2], r, c));
-        return new RangeValue(cells);
+            try
+            {
+                // Coerce in argument order so each spilled cell retains its own first error.
+                Span<double> numbers = stackalloc double[3];
+                for (int i = 0; i < 3; i++)
+                {
+                    if (values[i] is ErrorValue error) return error;
+                    numbers[i] = ToNumber(values[i]);
+                }
+                return map(numbers[0], numbers[1], numbers[2]);
+            }
+            catch (FormulaEvalException ex) { return new ErrorValue(ex.ErrorCode); }
+        });
     }
 
-    private static ScalarValue DateTimeArgAt(ScalarValue value, int row, int col) =>
-        value is RangeValue range ? range.Cells[row, col] : value;
-
-    private static ScalarValue DateScalar(ScalarValue yearValue, double rawMonth, double rawDay, bool uses1904DateSystem)
+    private static ScalarValue DateScalar(double rawYear, double rawMonth, double rawDay, bool uses1904DateSystem)
     {
-        double rawYear = ToNumber(yearValue);
         if (!double.IsFinite(rawYear) || !double.IsFinite(rawMonth) || !double.IsFinite(rawDay))
             return ErrorValue.Num;
         if (rawYear < 0) return ErrorValue.Num; // measured: DATE(-0.5,1,1) is #NUM! (the year is not truncated towards 0 first)
@@ -139,8 +123,9 @@ public static partial class BuiltInFunctions
             rawYear < int.MinValue || rawMonth < int.MinValue || rawDay < int.MinValue)
             return ErrorValue.Num;
         int year  = (int)rawYear;
-        int month = (int)rawMonth;
-        int day   = (int)rawDay;
+        // Excel floors month and day before applying rollover, including negative fractions.
+        int month = (int)Math.Floor(rawMonth);
+        int day   = (int)Math.Floor(rawDay);
         if (year >= 0 && year < 1900)
             year += 1900;
         if (year < 0 || year > 9999) return ErrorValue.Num;
@@ -184,97 +169,93 @@ public static partial class BuiltInFunctions
         return ExcelDateSystem.TrySerialToDate(num, uses1904DateSystem, out dt);
     }
 
-    private static bool TryNonNegativeSerialToTimeParts(ScalarValue v, out int hour, out int minute, out int second)
+    private static bool TryNonNegativeSerialToTimeParts(double num, bool uses1904DateSystem, out int hour, out int minute, out int second)
     {
         hour = minute = second = 0;
-        var num = ToNumber(v);
-        if (!double.IsFinite(num) || num < 0 || num >= 2958466.0)
+        if (!double.IsFinite(num) || num < 0 || num >= (uses1904DateSystem ? 2957004.0 : 2958466.0))
             return false;
 
         // Excel rounds the time of day to the nearest whole second before splitting it
         // (SECOND(0.999999) is 0 of the next day, MINUTE(0.0006944444) is 1).
         var fraction = num - Math.Floor(num);
-        var totalSeconds = (int)Math.Floor(fraction * 86400.0 + 0.5 - 1e-6) % 86400;
+        var roundedSeconds = (int)Math.Floor(fraction * 86400.0 + 0.5);
+        if (roundedSeconds == 86400 && Math.Floor(num) + 1 >= (uses1904DateSystem ? 2957004.0 : 2958466.0))
+            return false;
+        var totalSeconds = roundedSeconds % 86400;
         hour = totalSeconds / 3600;
         minute = totalSeconds % 3600 / 60;
         second = totalSeconds % 60;
         return true;
     }
 
-    private static ScalarValue Year(IReadOnlyList<ScalarValue> args, IEvalContext ctx)
+    private enum DateTimePart { Year, Month, Day, Hour, Minute, Second }
+
+    private static ScalarValue Year(IReadOnlyList<ScalarValue> args, IEvalContext ctx) => ExtractDateTimePart(args[0], ctx.Uses1904DateSystem, DateTimePart.Year);
+    private static ScalarValue Month(IReadOnlyList<ScalarValue> args, IEvalContext ctx) => ExtractDateTimePart(args[0], ctx.Uses1904DateSystem, DateTimePart.Month);
+    private static ScalarValue Day(IReadOnlyList<ScalarValue> args, IEvalContext ctx) => ExtractDateTimePart(args[0], ctx.Uses1904DateSystem, DateTimePart.Day);
+    private static ScalarValue Hour(IReadOnlyList<ScalarValue> args, IEvalContext ctx) => ExtractDateTimePart(args[0], ctx.Uses1904DateSystem, DateTimePart.Hour);
+    private static ScalarValue Minute(IReadOnlyList<ScalarValue> args, IEvalContext ctx) => ExtractDateTimePart(args[0], ctx.Uses1904DateSystem, DateTimePart.Minute);
+    private static ScalarValue Second(IReadOnlyList<ScalarValue> args, IEvalContext ctx) => ExtractDateTimePart(args[0], ctx.Uses1904DateSystem, DateTimePart.Second);
+
+    private static ScalarValue ExtractDateTimePart(ScalarValue value, bool uses1904DateSystem, DateTimePart part)
     {
-        if (args[0] is ErrorValue e) return e;
-        var uses1904DateSystem = ctx.Uses1904DateSystem;
-        if (args[0] is RangeValue range) return MapUnaryTextRange(range, value => YearScalar(value, uses1904DateSystem));
-        return YearScalar(args[0], uses1904DateSystem);
+        if (value is RangeValue range)
+            return MapUnaryTextRange(range, cell => ExtractDateTimePart(cell, uses1904DateSystem, part));
+        if (value is ErrorValue error) return error;
+
+        string? text = value switch
+        {
+            DirectTextLiteralValue literal => literal.Value,
+            TextValue cellText => cellText.Value,
+            _ => null
+        };
+        double serial;
+        if (text is not null)
+        {
+            if (!ExcelTextNumberParser.TryParse(text, out serial, uses1904DateSystem))
+                return ErrorValue.Value;
+
+            // Text representing a date before the workbook epoch is #VALUE!, while
+            // an out-of-range numeric serial is #NUM!.
+            bool hasDate = ExcelTextNumberParser.IsUsStyle(ExcelCulture.Current)
+                ? ExcelTextDateTimeParser.TryParse(text, DateTime.Today, out var parsed) && parsed.HasDate
+                : TextHasDateComponent(text);
+            if (hasDate && serial < (uses1904DateSystem ? 0 : 1))
+                return ErrorValue.Value;
+        }
+        else
+        {
+            serial = ToNumber(value);
+        }
+
+        if (part is DateTimePart.Hour or DateTimePart.Minute or DateTimePart.Second)
+        {
+            if (!TryNonNegativeSerialToTimeParts(serial, uses1904DateSystem, out var hour, out var minute, out var second))
+                return ErrorValue.Num;
+            return new NumberValue(part == DateTimePart.Hour ? hour : part == DateTimePart.Minute ? minute : second);
+        }
+
+        if (!double.IsFinite(serial) || serial < 0 || serial >= (uses1904DateSystem ? 2957004.0 : 2958466.0))
+            return ErrorValue.Num;
+        // Excel rounds the clock to seconds before extracting the date, including
+        // a carry into the next serial day at midnight.
+        double day = Math.Floor(serial);
+        if ((serial - day) * 86400.0 + 0.5 >= 86400.0)
+            day++;
+        if (!uses1904DateSystem && day == 0)
+            return new NumberValue(part == DateTimePart.Year ? 1900 : part == DateTimePart.Month ? 1 : 0);
+        if (!uses1904DateSystem && day == 60)
+            return new NumberValue(part == DateTimePart.Year ? 1900 : part == DateTimePart.Month ? 2 : 29);
+        if (!ExcelDateSystem.TrySerialToDate(day, uses1904DateSystem, out var date))
+            return ErrorValue.Num;
+        return new NumberValue(part == DateTimePart.Year ? date.Year : part == DateTimePart.Month ? date.Month : date.Day);
     }
-
-    private static ScalarValue YearScalar(ScalarValue value, bool uses1904DateSystem) =>
-        !uses1904DateSystem && (IsExcelFakeLeapDay(value) || IsExcelZeroDate(value))
-            ? new NumberValue(1900)
-            : TrySerialToDateTime(value, uses1904DateSystem, out var dt) ? new NumberValue(dt.Year) : ErrorValue.Num;
-
-    private static ScalarValue Month(IReadOnlyList<ScalarValue> args, IEvalContext ctx)
-    {
-        if (args[0] is ErrorValue e) return e;
-        var uses1904DateSystem = ctx.Uses1904DateSystem;
-        if (args[0] is RangeValue range) return MapUnaryTextRange(range, value => MonthScalar(value, uses1904DateSystem));
-        return MonthScalar(args[0], uses1904DateSystem);
-    }
-
-    private static ScalarValue MonthScalar(ScalarValue value, bool uses1904DateSystem) =>
-        !uses1904DateSystem && IsExcelFakeLeapDay(value) ? new NumberValue(2)
-        : !uses1904DateSystem && IsExcelZeroDate(value) ? new NumberValue(1)
-        : TrySerialToDateTime(value, uses1904DateSystem, out var dt) ? new NumberValue(dt.Month) : ErrorValue.Num;
-
-    private static ScalarValue Day(IReadOnlyList<ScalarValue> args, IEvalContext ctx)
-    {
-        if (args[0] is ErrorValue e) return e;
-        var uses1904DateSystem = ctx.Uses1904DateSystem;
-        if (args[0] is RangeValue range) return MapUnaryTextRange(range, value => DayScalar(value, uses1904DateSystem));
-        return DayScalar(args[0], uses1904DateSystem);
-    }
-
-    private static ScalarValue DayScalar(ScalarValue value, bool uses1904DateSystem) =>
-        !uses1904DateSystem && IsExcelFakeLeapDay(value) ? new NumberValue(29)
-        : !uses1904DateSystem && IsExcelZeroDate(value) ? new NumberValue(0)
-        : TrySerialToDateTime(value, uses1904DateSystem, out var dt) ? new NumberValue(dt.Day) : ErrorValue.Num;
-
-    private static ScalarValue Hour(IReadOnlyList<ScalarValue> args, IEvalContext ctx)
-    {
-        if (args[0] is ErrorValue e) return e;
-        if (args[0] is RangeValue range) return MapUnaryTextRange(range, HourScalar);
-        return HourScalar(args[0]);
-    }
-
-    private static ScalarValue HourScalar(ScalarValue value) =>
-        TryNonNegativeSerialToTimeParts(value, out var hour, out _, out _) ? new NumberValue(hour) : ErrorValue.Num;
-
-    private static ScalarValue Minute(IReadOnlyList<ScalarValue> args, IEvalContext ctx)
-    {
-        if (args[0] is ErrorValue e) return e;
-        if (args[0] is RangeValue range) return MapUnaryTextRange(range, MinuteScalar);
-        return MinuteScalar(args[0]);
-    }
-
-    private static ScalarValue MinuteScalar(ScalarValue value) =>
-        TryNonNegativeSerialToTimeParts(value, out _, out var minute, out _) ? new NumberValue(minute) : ErrorValue.Num;
-
-    private static ScalarValue Second(IReadOnlyList<ScalarValue> args, IEvalContext ctx)
-    {
-        if (args[0] is ErrorValue e) return e;
-        if (args[0] is RangeValue range) return MapUnaryTextRange(range, SecondScalar);
-        return SecondScalar(args[0]);
-    }
-
-    private static ScalarValue SecondScalar(ScalarValue value) =>
-        TryNonNegativeSerialToTimeParts(value, out _, out _, out var second) ? new NumberValue(second) : ErrorValue.Num;
 
     private static ScalarValue Weekday(IReadOnlyList<ScalarValue> args, IEvalContext ctx)
     {
         if (args[0] is ErrorValue e) return e;
         if (args.Count > 1 && args[1] is ErrorValue returnTypeError) return returnTypeError;
-        var returnTypeArg = args.Count > 1 && args[1] is not BlankValue ? args[1] : new NumberValue(1);
+        var returnTypeArg = args.Count > 1 ? args[1] : new NumberValue(1);
         var uses1904DateSystem = ctx.Uses1904DateSystem;
         return MapBinaryMathArgs(args[0], returnTypeArg, (value, returnType) => WeekdayScalarWithReturnType(value, returnType, uses1904DateSystem));
     }
@@ -290,11 +271,17 @@ public static partial class BuiltInFunctions
 
     private static ScalarValue WeekdayScalar(ScalarValue value, int returnType, bool uses1904DateSystem)
     {
-        double rawSerial = ToNumber(value);
-        if (!ExcelDateSystem.TrySerialToDate(rawSerial, uses1904DateSystem, out var date)) return ErrorValue.Num;
+        var serialValue = DateFunctionSerial(value, uses1904DateSystem);
+        if (serialValue is ErrorValue error) return error;
+        double rawSerial = ((NumberValue)serialValue).Value;
+        if (!double.IsFinite(rawSerial) || rawSerial < 0) return ErrorValue.Num;
+        // WEEKDAY rounds the time to seconds before resolving the calendar day.
+        double day = Math.Floor(rawSerial);
+        if ((rawSerial - day) * 86400.0 + 0.5 + 1e-7 >= 86400.0) day++;
+        if (!ExcelDateSystem.TrySerialToDate(day, uses1904DateSystem, out var date)) return ErrorValue.Num;
         int dow = uses1904DateSystem
             ? (int)date.DayOfWeek
-            : (((int)Math.Floor(rawSerial) - 1) % 7 + 7) % 7; // 0=Sunday...6=Saturday in Excel's 1900 date system
+            : (((int)day - 1) % 7 + 7) % 7; // 0=Sunday...6=Saturday in Excel's 1900 date system
         return returnType switch
         {
             1 => new NumberValue(dow + 1),                     // Sun=1..Sat=7
@@ -307,17 +294,37 @@ public static partial class BuiltInFunctions
 
     private static ScalarValue Edate(IReadOnlyList<ScalarValue> args, IEvalContext ctx)
     {
-        if (args[0] is ErrorValue e0) return e0;
-        if (args[1] is ErrorValue e1) return e1;
         var uses1904DateSystem = ctx.Uses1904DateSystem;
-        return MapBinaryMathArgs(args[0], args[1], (value, monthsValue) => EdateScalar(value, monthsValue, uses1904DateSystem));
+        return MapBinaryMathArgs(args[0], args[1], (value, monthsValue) => DateOffsetScalar(value, monthsValue, uses1904DateSystem, endOfMonth: false));
     }
 
-    private static ScalarValue EdateScalar(ScalarValue value, ScalarValue monthsValue, bool uses1904DateSystem)
+    private static ScalarValue DateOffsetScalar(ScalarValue value, ScalarValue monthsValue, bool uses1904DateSystem, bool endOfMonth)
     {
-        double rawMonths = ToNumber(monthsValue);
+        if (value is ErrorValue startError) return startError;
+        if (value is BoolValue) return ErrorValue.Value;
+        // Excel coerces a literal text start_date through the workbook's date
+        // parser, then interprets that serial in the 1900 calendar.
+        bool literal1904 = uses1904DateSystem && value is DirectTextLiteralValue;
+        value = DateFunctionSerial(value, uses1904DateSystem);
+        if (value is ErrorValue) return value;
+        if (monthsValue is ErrorValue monthsError) return monthsError;
+        if (monthsValue is BoolValue) return ErrorValue.Value;
+        double rawMonths;
+        if (monthsValue is TextValue or DirectTextLiteralValue)
+        {
+            if (!ExcelTextNumberParser.TryParse(ToText(monthsValue), out rawMonths, uses1904DateSystem))
+                return ErrorValue.Value;
+        }
+        else rawMonths = ToNumber(monthsValue);
         if (!double.IsFinite(rawMonths) || rawMonths > int.MaxValue || rawMonths < int.MinValue) return ErrorValue.Num;
-        return EdateScalar(value, (int)rawMonths, uses1904DateSystem);
+        double serial = ((NumberValue)value).Value;
+        if (serial < 0 || !double.IsFinite(serial)) return ErrorValue.Num;
+        value = new NumberValue(Math.Floor(serial));
+        bool calendar1904 = uses1904DateSystem && !literal1904;
+        ScalarValue result = endOfMonth
+            ? EomonthScalar(value, (int)rawMonths, calendar1904)
+            : EdateScalar(value, (int)rawMonths, calendar1904);
+        return literal1904 && result is NumberValue number ? new NumberValue(number.Value - 1462) : result;
     }
 
     private static ScalarValue EdateScalar(ScalarValue value, int months, bool uses1904DateSystem)
@@ -333,8 +340,7 @@ public static partial class BuiltInFunctions
         {
             // EDATE returns a whole date: the time of day of start_date is dropped.
             var result = dt.Date.AddMonths(months);
-            var serial = DateToSerial(result, uses1904DateSystem);
-            return serial < (uses1904DateSystem ? 0 : 1) ? ErrorValue.Num : new NumberValue(serial);
+            return DateOffsetResultSerial(result, uses1904DateSystem);
         }
         catch { return ErrorValue.Num; }
     }
@@ -362,6 +368,12 @@ public static partial class BuiltInFunctions
         if (startValue is ErrorValue startError) return startError;
         if (endValue is ErrorValue endError) return endError;
         if (unitValue is ErrorValue unitError) return unitError;
+        // DATEDIF accepts date text as well as numeric serials, including text from cells.
+        // Normalize it before both serial comparisons and calendar conversion.
+        startValue = DateSerialArgument(startValue, uses1904DateSystem);
+        if (startValue is ErrorValue invalidStart) return invalidStart;
+        endValue = DateSerialArgument(endValue, uses1904DateSystem);
+        if (endValue is ErrorValue invalidEnd) return invalidEnd;
         if (!TrySerialToDateTime(startValue, uses1904DateSystem, out var startRaw)) return ErrorValue.Num;
         if (!TrySerialToDateTime(endValue, uses1904DateSystem, out var endRaw)) return ErrorValue.Num;
         // DATEDIF operates on whole dates — discard any time portion so that
@@ -404,6 +416,15 @@ public static partial class BuiltInFunctions
         };
     }
 
+    private static ScalarValue DateSerialArgument(ScalarValue value, bool uses1904DateSystem)
+    {
+        if (value is not (TextValue or DirectTextLiteralValue)) return value;
+        var text = ToText(value);
+        return ExcelTextNumberParser.TryParse(text, out var serial, uses1904DateSystem)
+            ? new NumberValue(serial)
+            : DatevalueScalar(value, uses1904DateSystem);
+    }
+
     private static double MonthDiff(DateTime start, DateTime end, int startDay, int endDay)
     {
         int months = (end.Year - start.Year) * 12 + (end.Month - start.Month);
@@ -423,6 +444,28 @@ public static partial class BuiltInFunctions
     {
         try
         {
+            // Excel's YD calculation has a discontinuity for a Feb 29 start
+            // when the ending year is not a leap year. On Feb 28 it counts
+            // from the previous year's February anniversary. On March 1–28
+            // it counts from March 1. March 29 and later use the usual clamp.
+            if (start.Month == 2 && start.Day == 29 && !DateTime.IsLeapYear(end.Year))
+            {
+                if (end.Month == 2 && end.Day == 28)
+                {
+                    int previousYear = end.Year - 1;
+                    var previousAnniversary = new DateTime(previousYear, 2, DateTime.DaysInMonth(previousYear, 2));
+                    return new NumberValue(DateToSerial(end, uses1904DateSystem) -
+                        DateToSerial(previousAnniversary, uses1904DateSystem));
+                }
+
+                if (end.Month == 3 && end.Day < 29)
+                {
+                    var marchFirst = new DateTime(end.Year, 3, 1);
+                    return new NumberValue(DateToSerial(end, uses1904DateSystem) -
+                        DateToSerial(marchFirst, uses1904DateSystem));
+                }
+            }
+
             // Clamp startDay in case start is Feb 29 (leap, or the 1900 phantom leap day) and
             // the anchor year is non-leap.
             int anchorYear = end.Year;
@@ -458,15 +501,11 @@ public static partial class BuiltInFunctions
 
     private static ScalarValue TimeFunc(IReadOnlyList<ScalarValue> args, IEvalContext ctx)
     {
-        if (args[0] is ErrorValue e0) return e0;
-        if (args[1] is ErrorValue e1) return e1;
-        if (args[2] is ErrorValue e2) return e2;
-        return MapDateTimeTernaryArgs(args, (hour, minute, second) => TimeScalar(hour, ToNumber(minute), ToNumber(second)));
+        return MapDateTimeTernaryArgs(args, TimeScalar);
     }
 
-    private static ScalarValue TimeScalar(ScalarValue hourValue, double rawM, double rawS)
+    private static ScalarValue TimeScalar(double rawH, double rawM, double rawS)
     {
-        double rawH = ToNumber(hourValue);
         if (!double.IsFinite(rawH) || !double.IsFinite(rawM) || !double.IsFinite(rawS)) return ErrorValue.Num;
         // Excel floors each component (TIME(0,0,-0.5) is #NUM!) and lets them offset one another:
         // TIME(12,-30,0) is 11:30 and TIME(-1,90,0) is 00:30; only a negative total is #NUM!.
@@ -647,17 +686,8 @@ public static partial class BuiltInFunctions
 
     private static ScalarValue Eomonth(IReadOnlyList<ScalarValue> args, IEvalContext ctx)
     {
-        if (args[0] is ErrorValue e0) return e0;
-        if (args[1] is ErrorValue e1) return e1;
         var uses1904DateSystem = ctx.Uses1904DateSystem;
-        return MapBinaryMathArgs(args[0], args[1], (value, monthsValue) => EomonthScalar(value, monthsValue, uses1904DateSystem));
-    }
-
-    private static ScalarValue EomonthScalar(ScalarValue value, ScalarValue monthsValue, bool uses1904DateSystem)
-    {
-        double rawMonths = ToNumber(monthsValue);
-        if (!double.IsFinite(rawMonths) || rawMonths > int.MaxValue - 1 || rawMonths < int.MinValue) return ErrorValue.Num;
-        return EomonthScalar(value, (int)rawMonths, uses1904DateSystem);
+        return MapBinaryMathArgs(args[0], args[1], (value, monthsValue) => DateOffsetScalar(value, monthsValue, uses1904DateSystem, endOfMonth: true));
     }
 
     private static ScalarValue EomonthScalar(ScalarValue value, int months, bool uses1904DateSystem)
@@ -675,10 +705,16 @@ public static partial class BuiltInFunctions
             // The calendar's real month length is used (1900 counts 28 days in February here, so
             // EOMONTH(0,1) is 59 as in Excel); month arithmetic avoids overflowing DateTime at Dec 9999.
             var eomonth = new DateTime(year, month, DateTime.DaysInMonth(year, month));
-            var serial = DateToSerial(eomonth, uses1904DateSystem);
-            return serial < (uses1904DateSystem ? 0 : 1) ? ErrorValue.Num : new NumberValue(serial);
+            return DateOffsetResultSerial(eomonth, uses1904DateSystem);
         }
         catch { return ErrorValue.Num; }
+    }
+
+    private static ScalarValue DateOffsetResultSerial(DateTime date, bool uses1904DateSystem)
+    {
+        if (date.Year < 1900) return ErrorValue.Num;
+        double serial = DateToSerial(date, uses1904DateSystem: false);
+        return new NumberValue(uses1904DateSystem ? serial - 1462 : serial);
     }
 
     private static ScalarValue EomonthFromExcelFakeLeapDay(int months)
@@ -718,7 +754,7 @@ public static partial class BuiltInFunctions
     {
         if (args[0] is ErrorValue e) return e;
         if (args.Count > 1 && args[1] is ErrorValue e1) return e1;
-        var returnTypeArg = args.Count > 1 ? args[1] : BlankValue.Instance;
+        var returnTypeArg = args.Count > 1 ? args[1] : new NumberValue(1);
         var uses1904DateSystem = ctx.Uses1904DateSystem;
         return MapBinaryMathArgs(args[0], returnTypeArg, (value, returnType) => WeeknumScalar(value, returnType, uses1904DateSystem));
     }
@@ -726,7 +762,7 @@ public static partial class BuiltInFunctions
     private static ScalarValue WeeknumScalar(ScalarValue value, ScalarValue returnTypeValue, bool uses1904DateSystem)
     {
         if (returnTypeValue is BoolValue) return ErrorValue.Value;
-        double rawReturnType = returnTypeValue is not BlankValue ? ToNumber(returnTypeValue) : 1;
+        double rawReturnType = ToNumber(returnTypeValue);
         if (!double.IsFinite(rawReturnType)) return ErrorValue.Num;
         int returnType = (int)rawReturnType;
         return WeeknumScalar(value, returnType, uses1904DateSystem);
@@ -734,12 +770,17 @@ public static partial class BuiltInFunctions
 
     private static ScalarValue WeeknumScalar(ScalarValue value, int returnType, bool uses1904DateSystem)
     {
-        if (!TrySerialToDateTime(value, uses1904DateSystem, out var dt)) return ErrorValue.Num;
+        if (value is BoolValue) return ErrorValue.Value;
+        var serialValue = DateFunctionSerial(value, uses1904DateSystem);
+        if (serialValue is ErrorValue error) return error;
+        double rawSerial = Math.Floor(((NumberValue)serialValue).Value);
+        // Excel evaluates a direct text argument to WEEKNUM in the 1900
+        // calendar after coercing it to a workbook serial. A text cell uses
+        // the workbook calendar, as does a numeric argument.
+        bool calendar1904 = uses1904DateSystem && value is not DirectTextLiteralValue;
+        if (!ExcelDateSystem.TrySerialToDate(rawSerial, calendar1904, out var dt)) return ErrorValue.Num;
         if (returnType == 21)
-            return new NumberValue(ExcelIsoWeeknum(dt, uses1904DateSystem));
-        double rawSerial = Math.Floor(ToNumber(value));
-        if (!uses1904DateSystem && rawSerial == 0)
-            return new NumberValue(0);
+            return new NumberValue(ExcelIsoWeeknum(dt, calendar1904));
 
         int firstDay = returnType switch
         {
@@ -753,9 +794,11 @@ public static partial class BuiltInFunctions
             _ => -1
         };
         if (firstDay < 0) return ErrorValue.Num;
+        if (!calendar1904 && rawSerial == 0)
+            return new NumberValue(firstDay == 6 ? 0 : 1);
         var jan1 = new DateTime(dt.Year, 1, 1);
-        int jan1Serial = (int)Math.Floor(DateToSerial(jan1, uses1904DateSystem));
-        int jan1Dow = (ExcelDowToMonIndex(jan1, uses1904DateSystem) - firstDay + 7) % 7;
+        int jan1Serial = (int)Math.Floor(DateToSerial(jan1, calendar1904));
+        int jan1Dow = (ExcelDowToMonIndex(jan1, calendar1904) - firstDay + 7) % 7;
         // Day-of-year computed from raw serial arithmetic rather than DateTime subtraction:
         // ExcelDateSystem.SerialToDate collapses the 1900 phantom leap day (serial 60,
         // "1900-02-29") onto the same real DateTime as serial 59 ("1900-02-28"), so a
@@ -774,34 +817,52 @@ public static partial class BuiltInFunctions
 
     private static ScalarValue IsoweeknumScalar(ScalarValue value, bool uses1904DateSystem)
     {
-        if (!TrySerialToDateTime(value, uses1904DateSystem, out var dt)) return ErrorValue.Num;
+        var serialValue = DateFunctionSerial(value, uses1904DateSystem);
+        if (serialValue is ErrorValue error) return error;
+        double day = Math.Floor(((NumberValue)serialValue).Value);
+        if (!ExcelDateSystem.TrySerialToDate(day, uses1904DateSystem, out var dt)) return ErrorValue.Num;
         return new NumberValue(ExcelIsoWeeknum(dt, uses1904DateSystem));
+    }
+
+    private static ScalarValue DateFunctionSerial(ScalarValue value, bool uses1904DateSystem)
+    {
+        if (value is ErrorValue error) return error;
+        if (value is not (TextValue or DirectTextLiteralValue))
+            return new NumberValue(ToNumber(value));
+
+        string text = ToText(value);
+        if (!ExcelTextNumberParser.TryParse(text, out double serial, uses1904DateSystem))
+            return ErrorValue.Value;
+        bool hasDate = ExcelTextNumberParser.IsUsStyle(ExcelCulture.Current)
+            ? ExcelTextDateTimeParser.TryParse(text, DateTime.Today, out var parsed) && parsed.HasDate
+            : TextHasDateComponent(text);
+        if (hasDate && serial < (uses1904DateSystem ? 0 : 1))
+            return ErrorValue.Value;
+        return new NumberValue(serial);
     }
 
     private static ScalarValue Workday(IReadOnlyList<ScalarValue> args, IEvalContext ctx)
     {
-        if (args[0] is ErrorValue e0) return e0;
-        if (args[1] is ErrorValue e1) return e1;
-        if (args.Count > 2 && args[2] is ErrorValue e2) return e2;
+        if (!WorkdayRangesCompatible(args[0], args[1])) return ErrorValue.Value;
         var uses1904DateSystem = ctx.Uses1904DateSystem;
-        if (!TryCollectHolidays(args.Count > 2 ? args[2] : null, uses1904DateSystem, out var holidays, out var holidayError))
-            return holidayError!;
-        return MapBinaryMathArgs(args[0], args[1], (startDate, daysValue) => WorkdayScalar(startDate, daysValue, holidays, uses1904DateSystem));
+        TryCollectWorkdayHolidays(args.Count > 2 ? args[2] : null, uses1904DateSystem, false, out var holidays, out var holidayError);
+        return MapBinaryMathArgs(args[0], args[1], (startDate, daysValue) =>
+            WorkdayScalar(startDate, daysValue, holidays, holidayError, uses1904DateSystem));
     }
 
-    private static ScalarValue WorkdayScalar(ScalarValue startDate, ScalarValue daysValue, HashSet<double> holidays, bool uses1904DateSystem)
+    private static ScalarValue WorkdayScalar(ScalarValue startDate, ScalarValue daysValue, HashSet<double> holidays, ErrorValue? holidayError, bool uses1904DateSystem)
     {
-        double rawDays = ToNumber(daysValue);
-        if (!double.IsFinite(rawDays)) return ErrorValue.Num;
-        if (rawDays < int.MinValue + 1 || rawDays > int.MaxValue) return ErrorValue.Num;
-        // Excel truncates a fractional workday offset toward zero. Floor would move a negative
-        // fraction to an extra prior workday (for example -1.5 becomes -2 instead of -1).
-        return WorkdayScalar(startDate, (int)Math.Truncate(rawDays), holidays, uses1904DateSystem);
+        startDate = WorkdayDateArgument(startDate, uses1904DateSystem);
+        if (startDate is ErrorValue) return startDate;
+        if (!TryWorkdayOffset(daysValue, uses1904DateSystem, out int days, out var offsetError)) return offsetError!;
+        double serial = ((NumberValue)startDate).Value;
+        if (days == 0) return new NumberValue(serial - (uses1904DateSystem ? 1462 : 0));
+        if (holidayError is not null) return holidayError;
+        return WorkdayScalar(serial, days, holidays, uses1904DateSystem);
     }
 
-    private static ScalarValue WorkdayScalar(ScalarValue startDate, int days, HashSet<double> holidays, bool uses1904DateSystem)
+    private static ScalarValue WorkdayScalar(double serial, int days, HashSet<double> holidays, bool uses1904DateSystem)
     {
-        if (!TrySerialToDateTime(startDate, uses1904DateSystem, out _)) return ErrorValue.Num;
         // WORKDAY always returns a whole-day serial — Excel discards any time-of-day
         // fraction carried by the start date before walking forward/back.
         //
@@ -810,9 +871,8 @@ public static partial class BuiltInFunctions
         // DateTime as serial 59 ("1900-02-28"), so re-deriving the serial from a DateTime
         // after stepping through that boundary would silently skip serial 60 (a single
         // AddDays(1) from serial 59 lands straight on serial 61).
-        double serial = Math.Floor(ToNumber(startDate));
         int sign = days < 0 ? -1 : 1;
-        double maxSerial = ExcelDateSystem.DateToSerial(DateTime.MaxValue.Date, uses1904DateSystem);
+        double maxSerial = ExcelDateSystem.DateToSerial(DateTime.MaxValue.Date, false);
         // Even an all-working calendar cannot satisfy more offsets than the number of
         // available serial days. Reject impossible offsets before walking the calendar.
         if (Math.Abs((long)days) > (sign < 0 ? serial : maxSerial - serial))
@@ -829,33 +889,34 @@ public static partial class BuiltInFunctions
         {
             serial += sign;
             if (serial < 0 || serial > maxSerial) return ErrorValue.Num;
-            if (ExcelDowToMonIndex(serial, uses1904DateSystem) < 5 && !holidays.Contains(serial))
+            if (ExcelDowToMonIndex(serial, false) < 5 && !holidays.Contains(serial))
                 remaining--;
         }
         // Excel returns #NUM! when the resulting workday falls outside the valid serial-date range.
         // The pre-refactor loop got this implicitly by calling SerialToDate() on every candidate day
         // (which threw past the max serial); the serial-keyed holiday lookup no longer does, so the
         // out-of-range result must be validated explicitly here.
-        if (!TrySerialToDateTime(new NumberValue(serial), uses1904DateSystem, out _))
+        if (serial < (uses1904DateSystem ? 1462 : 0) || serial > maxSerial)
             return ErrorValue.Num;
-        return new NumberValue(serial);
+        return new NumberValue(serial - (uses1904DateSystem ? 1462 : 0));
     }
 
     private static ScalarValue Networkdays(IReadOnlyList<ScalarValue> args, IEvalContext ctx)
     {
-        if (args[0] is ErrorValue e0) return e0;
-        if (args[1] is ErrorValue e1) return e1;
-        if (args.Count > 2 && args[2] is ErrorValue e2) return e2;
+        if (!WorkdayRangesCompatible(args[0], args[1])) return ErrorValue.Value;
         var uses1904DateSystem = ctx.Uses1904DateSystem;
-        if (!TryCollectHolidays(args.Count > 2 ? args[2] : null, uses1904DateSystem, out var holidays, out var holidayError))
-            return holidayError!;
-        return MapBinaryMathArgs(args[0], args[1], (startDate, endDate) => NetworkdaysScalar(startDate, endDate, holidays, uses1904DateSystem));
+        TryCollectWorkdayHolidays(args.Count > 2 ? args[2] : null, uses1904DateSystem, true, out var holidays, out var holidayError);
+        return MapBinaryMathArgs(args[0], args[1], (startDate, endDate) =>
+            NetworkdaysScalar(startDate, endDate, holidays, holidayError, uses1904DateSystem));
     }
 
-    private static ScalarValue NetworkdaysScalar(ScalarValue startDate, ScalarValue endDate, HashSet<double> holidays, bool uses1904DateSystem)
+    private static ScalarValue NetworkdaysScalar(ScalarValue startDate, ScalarValue endDate, HashSet<double> holidays, ErrorValue? holidayError, bool uses1904DateSystem)
     {
-        if (!TrySerialToDateTime(startDate, uses1904DateSystem, out _)) return ErrorValue.Num;
-        if (!TrySerialToDateTime(endDate, uses1904DateSystem, out _)) return ErrorValue.Num;
+        startDate = WorkdayDateArgument(startDate, uses1904DateSystem);
+        if (startDate is ErrorValue) return startDate;
+        endDate = WorkdayDateArgument(endDate, uses1904DateSystem);
+        if (endDate is ErrorValue) return endDate;
+        if (holidayError is not null) return holidayError;
         // Count in Excel-serial space rather than via DateTime subtraction: DateTime collapses
         // the 1900 phantom leap day (serial 60, "1900-02-29") onto the same real date as serial
         // 59 ("1900-02-28"), so a span whose endpoints straddle that boundary would otherwise
@@ -865,13 +926,81 @@ public static partial class BuiltInFunctions
         int sign = startSerial <= endSerial ? 1 : -1;
         double lo = Math.Min(startSerial, endSerial);
         double hi = Math.Max(startSerial, endSerial);
-        int count = CountExcelWeekdaysInclusive(lo, hi, uses1904DateSystem);
+        int count = CountExcelWeekdaysInclusive(lo, hi, false);
         foreach (var hSerial in holidays)
         {
-            if (hSerial >= lo && hSerial <= hi && ExcelDowToMonIndex(hSerial, uses1904DateSystem) < 5)
+            if (hSerial >= lo && hSerial <= hi && ExcelDowToMonIndex(hSerial, false) < 5)
                 count--;
         }
         return new NumberValue(sign * count);
+    }
+
+    // Workday functions use the 1900 serial calendar internally. A literal
+    // date string in a 1904 workbook is parsed in that workbook's epoch
+    // before being interpreted as a 1900 serial.
+    private static ScalarValue WorkdayDateArgument(ScalarValue value, bool uses1904DateSystem)
+    {
+        if (value is ErrorValue) return value;
+        if (value is BoolValue) return ErrorValue.Value;
+        bool literal1904 = uses1904DateSystem && value is DirectTextLiteralValue;
+        value = DateFunctionSerial(value, uses1904DateSystem);
+        if (value is ErrorValue) return value;
+        double serial = Math.Floor(((NumberValue)value).Value);
+        if (!TrySerialToDateTime(new NumberValue(serial), uses1904DateSystem, out _)) return ErrorValue.Num;
+        return new NumberValue(serial + (uses1904DateSystem && !literal1904 ? 1462 : 0));
+    }
+
+    private static bool WorkdayRangesCompatible(ScalarValue first, ScalarValue second) =>
+        first is not RangeValue a || second is not RangeValue b ||
+        ((a.RowCount == b.RowCount || a.RowCount == 1 || b.RowCount == 1) &&
+         (a.ColCount == b.ColCount || a.ColCount == 1 || b.ColCount == 1));
+
+    private static bool TryWorkdayOffset(ScalarValue value, bool uses1904DateSystem, out int days, out ErrorValue? error)
+    {
+        days = 0;
+        error = null;
+        if (value is ErrorValue valueError) { error = valueError; return false; }
+        if (value is BoolValue) { error = ErrorValue.Value; return false; }
+        double raw;
+        if (value is TextValue or DirectTextLiteralValue)
+        {
+            if (!ExcelTextNumberParser.TryParse(ToText(value), out raw, uses1904DateSystem))
+            {
+                error = ErrorValue.Value;
+                return false;
+            }
+        }
+        else raw = ToNumber(value);
+        if (!double.IsFinite(raw) || raw < int.MinValue + 1 || raw > int.MaxValue)
+        {
+            error = ErrorValue.Num;
+            return false;
+        }
+        days = (int)Math.Truncate(raw);
+        return true;
+    }
+
+    private static bool TryCollectWorkdayHolidays(ScalarValue? arg, bool uses1904DateSystem, bool networkdays,
+        out HashSet<double> holidays, out ErrorValue? error)
+    {
+        holidays = new HashSet<double>();
+        error = null;
+        if (arg is null or BlankValue) return true;
+        if (arg is RangeValue)
+        {
+            if (!TryCollectHolidays(arg, uses1904DateSystem, out var rangeHolidays, out error)) return false;
+            foreach (double serial in rangeHolidays) holidays.Add(serial + (uses1904DateSystem ? 1462 : 0));
+            return true;
+        }
+        if (arg is ErrorValue argError) { error = argError; return false; }
+        if (arg is BoolValue) { error = ErrorValue.Value; return false; }
+        var date = WorkdayDateArgument(arg, uses1904DateSystem);
+        if (date is ErrorValue dateError) { error = dateError; return false; }
+        double result = ((NumberValue)date).Value;
+        // WORKDAY's scalar holidays use the workbook calendar even for literals.
+        if (!networkdays && uses1904DateSystem && arg is DirectTextLiteralValue) result += 1462;
+        holidays.Add(result);
+        return true;
     }
 
     private static int CountWeekdaysInclusive(DateTime lo, DateTime hi)
@@ -912,6 +1041,8 @@ public static partial class BuiltInFunctions
 
     private static ScalarValue DaysScalar(ScalarValue endDate, ScalarValue startDate, bool uses1904DateSystem)
     {
+        endDate = DateSerialArgument(endDate, uses1904DateSystem);
+        startDate = DateSerialArgument(startDate, uses1904DateSystem);
         // Validate both operands are representable dates, but compute the difference directly
         // in serial space rather than round-tripping through DateTime: ExcelDateSystem.SerialToDate
         // maps both the 1900 phantom-leap-day serial 60 ("1900-02-29") and serial 59
@@ -935,6 +1066,8 @@ public static partial class BuiltInFunctions
 
     private static ScalarValue Days360Scalar(ScalarValue startDate, ScalarValue endDate, ScalarValue methodValue, bool uses1904DateSystem)
     {
+        startDate = DateSerialArgument(startDate, uses1904DateSystem);
+        endDate = DateSerialArgument(endDate, uses1904DateSystem);
         bool european = methodValue is not BlankValue && ToNumber(methodValue) != 0;
         if (!TrySerialToDateTime(startDate, uses1904DateSystem, out var startRaw)) return ErrorValue.Num;
         if (!TrySerialToDateTime(endDate, uses1904DateSystem, out var endRaw)) return ErrorValue.Num;
@@ -973,6 +1106,8 @@ public static partial class BuiltInFunctions
 
     private static ScalarValue YearfracScalar(ScalarValue startDate, ScalarValue endDate, int basis, bool uses1904DateSystem)
     {
+        startDate = DateSerialArgument(startDate, uses1904DateSystem);
+        endDate = DateSerialArgument(endDate, uses1904DateSystem);
         if (!TrySerialToDateTime(startDate, uses1904DateSystem, out var startRaw)) return ErrorValue.Num;
         if (!TrySerialToDateTime(endDate, uses1904DateSystem, out var endRaw)) return ErrorValue.Num;
         var startDt = startRaw.Date;

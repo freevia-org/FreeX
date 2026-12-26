@@ -1,10 +1,13 @@
+using System.Xml;
+using System.Xml.Linq;
 using FreeX.Core.Model;
+using FreeX.Core.Formula;
 
 namespace FreeX.Core.IO;
 
 internal static class XlsxStructuredTableModelMapper
 {
-    internal static HashSet<uint> FindNativeFilterHiddenRows(Sheet sheet, StructuredTableModel table)
+    internal static HashSet<uint> FindNativeFilterHiddenRows(Sheet sheet, StructuredTableModel table, Workbook? workbook = null)
     {
         if (table.FilterColumns.Count == 0)
             return [];
@@ -15,7 +18,7 @@ internal static class XlsxStructuredTableModelMapper
         var rowCount = checked((int)table.Range.RowCount);
         var headerRows = Math.Clamp(table.HeaderRowCount ?? 1, 0, rowCount);
         var firstDataRow = table.Range.Start.Row + (uint)headerRows;
-        var filters = BuildFilters(table, out _);
+        var filters = BuildFilters(sheet, table, workbook, firstDataRow, lastDataRow, out _);
         if (filters.Count == table.FilterColumns.Count)
             return [];
 
@@ -80,9 +83,11 @@ internal static class XlsxStructuredTableModelMapper
         var firstDataRow = table.Range.Start.Row + (uint)headerRows;
         var trustPersistedVisibility = HasPersistedHiddenRows(sheet, firstDataRow, lastDataRow);
 
-        var filters = BuildFilters(table, out var singleUnsupportedColumn);
+        var filters = BuildFilters(sheet, table, workbook, firstDataRow, lastDataRow, out var singleUnsupportedColumn);
         foreach (var filter in filters)
         {
+            if (filter.AllowedValues is null)
+                continue;
             sheet.ActiveValueFilterColumns[filter.Column] = filter.IncludeBlank && !filter.AllowedValues.Contains("")
                 ? [.. filter.AllowedValues, ""]
                 : [.. filter.AllowedValues];
@@ -112,7 +117,7 @@ internal static class XlsxStructuredTableModelMapper
                 if (!RowMatchesAllFilters(sheet, row, filters))
                 {
                     sheet.FilterHiddenRows.Add(row);
-                    sheet.ValueFilterHiddenRows.Add(row);
+                    RegisterFilterOwners(sheet, row, filters);
                     // R95-io-autofilter-load-hiddenrows-1: see the matching fix in
                     // XlsxWorksheetAutoFilterMaterializer.MaterializeFilters -- the row's raw XML
                     // "hidden" bit was already unioned into sheet.HiddenRows before this method ran,
@@ -136,8 +141,7 @@ internal static class XlsxStructuredTableModelMapper
             if (sheet.HiddenRows.Contains(row))
             {
                 sheet.FilterHiddenRows.Add(row);
-                if (RowFailsValueListFilters(sheet, row, filters))
-                    sheet.ValueFilterHiddenRows.Add(row);
+                RegisterFilterOwners(sheet, row, filters);
                 // R95-io-autofilter-load-hiddenrows-1: "reclassify" means MOVE, not duplicate --
                 // without removing the row from HiddenRows here it stays double-classified forever
                 // (see the sibling fix above), since no filter-clearing path ever mutates HiddenRows.
@@ -178,8 +182,7 @@ internal static class XlsxStructuredTableModelMapper
                     continue;
 
                 sheet.FilterHiddenRows.Add(row);
-                if (RowFailsValueListFilters(sheet, row, filters))
-                    sheet.ValueFilterHiddenRows.Add(row);
+                RegisterFilterOwners(sheet, row, filters);
             }
         }
 
@@ -218,7 +221,7 @@ internal static class XlsxStructuredTableModelMapper
         // R90-io-table-style-banding-5-2: snapshot which cells already carry an explicit fill BEFORE
         // this method paints anything, so the passes below that reflect dynamic table styling
         // (wholeTable, row/column stripes, firstColumn/lastColumn) can preserve a pre-existing direct
-        // cell fill instead of stomping it — Excel's direct-cell-format-wins-over-table-style
+        // cell fill instead of stomping it â€” Excel's direct-cell-format-wins-over-table-style
         // precedence, mirroring the built-in-style path's own keepExistingFill guard
         // (StructuredTableStyleService.MergeStyleOntoCell). Header/totals rows and their per-corner
         // overrides intentionally keep taking the style's fill unconditionally, matching the
@@ -297,12 +300,17 @@ internal static class XlsxStructuredTableModelMapper
     /// unsupported-ownedrows-1).
     /// </summary>
     private static List<StructuredTableFilterState> BuildFilters(
+        Sheet sheet,
         StructuredTableModel table,
+        Workbook? workbook,
+        uint firstDataRow,
+        uint lastDataRow,
         out uint? singleUnsupportedColumn)
     {
         var filters = new List<StructuredTableFilterState>();
         var unsupportedColumnsSeen = new HashSet<uint>();
         var hasUnattributableUnsupportedColumn = false;
+        var pendingRanked = new List<(uint Column, bool Above, WorksheetAutoFilterTop10Model? Top10)>();
 
         foreach (var filterColumn in table.FilterColumns)
         {
@@ -317,7 +325,56 @@ internal static class XlsxStructuredTableModelMapper
             }
 
             var column = table.Range.Start.Col + (uint)tableColumnIndex;
-            if (filterColumn.CustomFilters.Count > 0 ||
+            if (filterColumn.CustomFilters.Count == 0 && filterColumn.CustomFiltersAndRaw is null &&
+                filterColumn.NativeCustomFiltersAttributes?.Count is not > 0 &&
+                filterColumn.DynamicFilter is null && filterColumn.ColorFilter is null && filterColumn.IconFilter is null &&
+                TryReadTop10(filterColumn.NativeFilterXmls, out var top10))
+            {
+                pendingRanked.Add((column, false, top10));
+                continue;
+            }
+
+            if (filterColumn.DynamicFilter is { } averageFilter &&
+                TryGetAverageDirection(averageFilter.Type, out var above) &&
+                filterColumn.CustomFilters.Count == 0 && filterColumn.CustomFiltersAndRaw is null &&
+                filterColumn.NativeCustomFiltersAttributes?.Count is not > 0 &&
+                filterColumn.ColorFilter is null && filterColumn.IconFilter is null &&
+                filterColumn.NativeFilterXmls.Count == 0)
+            {
+                pendingRanked.Add((column, above, null));
+                continue;
+            }
+            if (filterColumn.DateGroups.Count > 0 &&
+                filterColumn.CustomFilters.Count == 0 && filterColumn.CustomFiltersAndRaw is null &&
+                filterColumn.NativeCustomFiltersAttributes?.Count is not > 0 &&
+                filterColumn.DynamicFilter is null && filterColumn.ColorFilter is null &&
+                filterColumn.IconFilter is null && filterColumn.NativeFilterXmls.Count == 0 &&
+                filterColumn.DateGroups.All(XlsxDateGroupFilterMatcher.IsSupported))
+            {
+                var kept = XlsxDateGroupFilterMatcher.BuildKeptRows(
+                    sheet, workbook, firstDataRow, lastDataRow, column,
+                    filterColumn.Values, filterColumn.IncludeBlank, filterColumn.DateGroups);
+                filters.Add(new StructuredTableFilterState(column, null, false, kept));
+                continue;
+            }
+
+            if (filterColumn.DynamicFilter is { } dynamicFilter &&
+                DynamicDateFilterRange.TryGetRange(dynamicFilter.Type, DateOnly.FromDateTime(DateTime.Today), out var start, out var end) &&
+                filterColumn.CustomFilters.Count == 0 && filterColumn.CustomFiltersAndRaw is null &&
+                filterColumn.NativeCustomFiltersAttributes?.Count is not > 0 && filterColumn.ColorFilter is null &&
+                filterColumn.IconFilter is null && filterColumn.NativeFilterXmls.Count == 0)
+            {
+                var kept = new HashSet<uint>();
+                for (var row = firstDataRow; row <= lastDataRow; row++)
+                {
+                    if (TryGetFilterDate(sheet, workbook, row, column, out var date) && date >= start && date <= end)
+                        kept.Add(row);
+                }
+                filters.Add(new StructuredTableFilterState(column, null, false, kept));
+                continue;
+            }
+            if (filterColumn.DateGroups.Count > 0 ||
+                filterColumn.CustomFilters.Count > 0 ||
                 filterColumn.CustomFiltersAndRaw is not null ||
                 filterColumn.NativeCustomFiltersAttributes?.Count > 0 ||
                 filterColumn.ColorFilter is not null ||
@@ -335,10 +392,89 @@ internal static class XlsxStructuredTableModelMapper
                 filterColumn.IncludeBlank));
         }
 
+        // Average filters are evaluated after ordinary criteria, against the rows that
+        // remain visible under those criteria, matching the worksheet filter path.
+        foreach (var (column, above, top10) in pendingRanked)
+        {
+            var kept = new HashSet<uint>();
+            var numericRows = new List<(uint Row, double Value)>();
+            for (var row = firstDataRow; row <= lastDataRow; row++)
+            {
+                if (!RowMatchesAllFilters(sheet, row, filters))
+                {
+                    kept.Add(row);
+                    continue;
+                }
+                var number = sheet.GetValue(row, column) switch
+                {
+                    NumberValue n => (double?)n.Value,
+                    DateTimeValue date => date.Value,
+                    _ => null
+                };
+                if (number is { } value && double.IsFinite(value))
+                    numericRows.Add((row, value));
+            }
+            if (numericRows.Count > 0 && top10 is { } ranked)
+            {
+                var count = ranked.Percent
+                    ? Math.Max(1, (int)Math.Floor(numericRows.Count * Math.Min(ranked.Value!.Value, 100) / 100))
+                    : (int)Math.Min(Math.Floor(ranked.Value!.Value), int.MaxValue);
+                if (count > 0)
+                {
+                    var boundary = ranked.FilterValue ?? numericRows
+                        .OrderBy(item => ranked.Top ? -item.Value : item.Value)
+                        .ElementAt(Math.Min(count, numericRows.Count) - 1).Value;
+                    foreach (var item in numericRows)
+                    {
+                        if (ranked.Top ? item.Value >= boundary : item.Value <= boundary)
+                            kept.Add(item.Row);
+                    }
+                }
+            }
+            else if (numericRows.Count > 0)
+            {
+                var average = numericRows.Average(item => item.Value);
+                foreach (var item in numericRows)
+                {
+                    if (above ? item.Value > average : item.Value < average)
+                        kept.Add(item.Row);
+                }
+            }
+            filters.Add(new StructuredTableFilterState(column, null, false, kept));
+        }
+
         singleUnsupportedColumn = !hasUnattributableUnsupportedColumn && unsupportedColumnsSeen.Count == 1
             ? unsupportedColumnsSeen.Single()
             : null;
         return filters;
+    }
+
+    private static bool TryReadTop10(IReadOnlyList<string> xmls, out WorksheetAutoFilterTop10Model? top10)
+    {
+        top10 = null;
+        if (xmls.Count != 1)
+            return false;
+        try
+        {
+            var element = XElement.Parse(xmls[0]);
+            if (element.Name != XName.Get("top10", "http://schemas.openxmlformats.org/spreadsheetml/2006/main") ||
+                element.HasElements || element.Attributes().Any(attribute => !attribute.IsNamespaceDeclaration &&
+                    attribute.Name != "top" && attribute.Name != "percent" &&
+                    attribute.Name != "val" && attribute.Name != "filterVal") ||
+                element.Attribute("top")?.Value is not (null or "0" or "1" or "true" or "false") ||
+                element.Attribute("percent")?.Value is not (null or "0" or "1" or "true" or "false"))
+                return false;
+            top10 = XlsxWorksheetAutoFilterXmlMapper.ReadTop10(element);
+            return top10?.Value is > 0 &&
+                (element.Attribute("filterVal") is null || top10.FilterValue is not null);
+        }
+        catch (XmlException) { return false; }
+    }
+
+    private static bool TryGetAverageDirection(string? type, out bool above)
+    {
+        above = string.Equals(type, "aboveAverage", StringComparison.OrdinalIgnoreCase);
+        return above || string.Equals(type, "belowAverage", StringComparison.OrdinalIgnoreCase);
     }
 
     private static bool RowMatchesAllFilters(
@@ -348,10 +484,16 @@ internal static class XlsxStructuredTableModelMapper
     {
         foreach (var filter in filters)
         {
+            if (filter.KeptRows is { } kept)
+            {
+                if (!kept.Contains(row))
+                    return false;
+                continue;
+            }
             var text = XlsxFilterValueTextFormatter.ToFilterText(sheet.GetValue(row, filter.Column));
             if (text.Length == 0 && filter.IncludeBlank)
                 continue;
-            if (!filter.AllowedValues.Contains(text))
+            if (!filter.AllowedValues!.Contains(text))
                 return false;
         }
 
@@ -365,6 +507,8 @@ internal static class XlsxStructuredTableModelMapper
     {
         foreach (var filter in filters)
         {
+            if (filter.AllowedValues is null)
+                continue;
             var text = XlsxFilterValueTextFormatter.ToFilterText(sheet.GetValue(row, filter.Column));
             if (text.Length == 0 && filter.IncludeBlank)
                 continue;
@@ -375,10 +519,52 @@ internal static class XlsxStructuredTableModelMapper
         return false;
     }
 
+    private static void RegisterFilterOwners(Sheet sheet, uint row, IReadOnlyList<StructuredTableFilterState> filters)
+    {
+        if (RowFailsValueListFilters(sheet, row, filters))
+            sheet.ValueFilterHiddenRows.Add(row);
+        foreach (var filter in filters)
+        {
+            if (filter.KeptRows is not { } kept || kept.Contains(row))
+                continue;
+            if (!sheet.ColumnFilterOwnedRows.TryGetValue(filter.Column, out var owned))
+                sheet.ColumnFilterOwnedRows[filter.Column] = owned = [];
+            owned.Add(row);
+        }
+    }
+
+    private static bool TryGetFilterDate(Sheet sheet, Workbook? workbook, uint row, uint column, out DateOnly date)
+    {
+        date = default;
+        var value = sheet.GetValue(row, column);
+        if (value is NumberValue number && workbook is not null)
+        {
+            var cell = sheet.GetCell(row, column);
+            var styleId = cell is not null && cell.StyleId != StyleId.Default
+                ? cell.StyleId : sheet.GetStyleOnly(row, column) ?? StyleId.Default;
+            if (NumberFormatter.IsDateTimeNumberFormat(workbook.GetStyle(styleId).NumberFormat))
+                value = new DateTimeValue(number.Value);
+        }
+        if (value is not DateTimeValue serial)
+            return false;
+
+        DateTime converted;
+        if (workbook?.Uses1904DateSystem == true)
+        {
+            try { converted = new DateTime(1904, 1, 1).AddDays(serial.Value); }
+            catch (ArgumentOutOfRangeException) { return false; }
+        }
+        else if (!serial.TryToDateTime(out converted))
+            return false;
+        date = DateOnly.FromDateTime(converted);
+        return true;
+    }
+
     private sealed record StructuredTableFilterState(
         uint Column,
-        HashSet<string> AllowedValues,
-        bool IncludeBlank);
+        HashSet<string>? AllowedValues,
+        bool IncludeBlank,
+        HashSet<uint>? KeptRows = null);
 
     private static void ApplyRowStripeFormats(
         Workbook workbook,
@@ -634,7 +820,7 @@ internal static class XlsxStructuredTableModelMapper
                     table.Range.End.Row,
                     table.Range.End.Col)
                 : (GridRange?)null;
-            // firstColumn/lastColumn govern ONLY the data body rows of that column — the header and
+            // firstColumn/lastColumn govern ONLY the data body rows of that column â€” the header and
             // totals corners of the first/last column are governed exclusively by
             // firstHeaderCell/lastHeaderCell/firstTotalCell/lastTotalCell (falling back to
             // headerRow/totalRow when a corner element is absent), never by firstColumn/lastColumn.

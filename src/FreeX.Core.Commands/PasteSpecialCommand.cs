@@ -70,6 +70,9 @@ public sealed class PasteSpecialCellsCommand : IWorkbookCommand, IEstimatesMemor
 
     public string Label => "Paste Special";
 
+    /// <summary>Full-format paste requires permission even when the styles happen to match.</summary>
+    internal bool RequiresFormatCellsPermission { get; init; }
+
     /// <summary>
     /// Source hyperlinks to carry with an arithmetic Operation paste of "All" (Excel replaces the
     /// destination hyperlink with the source's, or removes it when the source has none, for every
@@ -149,9 +152,27 @@ public sealed class PasteSpecialCellsCommand : IWorkbookCommand, IEstimatesMemor
         var cells = BuildDestinationCells(ctx.Workbook, sheet).ToList();
         if (sheet.IsProtected)
         {
-            foreach (var (address, _, _) in cells)
+            if (cells.Count > 0 && RequiresFormatCellsPermission &&
+                CommandGuards.RejectIfProtectedWithoutPermission(sheet, SheetProtectionPermission.FormatCells) is { } fullFormatRejection)
+            {
+                return fullFormatRejection;
+            }
+
+            foreach (var (address, cell, _) in cells)
+            {
                 if (!CommandGuards.CanEditCell(ctx.Workbook, sheet, address))
                     return CommandGuards.RejectSheetProtected();
+
+                // Value/formula-only pastes retain the destination style. Special pastes can
+                // also carry a source style or number format, including during an operation.
+                // Check the actual planned style before changing any cells on the sheet.
+                if (cell is not null &&
+                    cell.StyleId != sheet.GetEffectiveStyleId(address.Row, address.Col) &&
+                    CommandGuards.RejectIfProtectedWithoutPermission(sheet, SheetProtectionPermission.FormatCells) is { } formatRejection)
+                {
+                    return formatRejection;
+                }
+            }
         }
 
         if (CommandGuards.RejectIfSplitsArray(sheet, cells.Select(c => c.Address), allowDynamicSpillMemberWrite: true) is { } splitsArrayRejection)
@@ -338,7 +359,7 @@ public sealed class PasteSpecialCellsCommand : IWorkbookCommand, IEstimatesMemor
     /// blank destination counts as 0 (<c>=0+(1/0)</c>). Returns null (plain value result) when
     /// neither operand is a formula.
     /// </summary>
-    private static string? BuildCombinedFormula(
+    internal static string? BuildCombinedFormula(
         string? destinationFormula, ScalarValue? destinationConstant, Cell sourceCell, PasteSpecialOperation operation,
         bool useSourceFormula)
     {
@@ -408,6 +429,12 @@ internal static class PasteArithmetic
     /// </summary>
     public static ScalarValue? ApplyOperation(ScalarValue destination, ScalarValue source, PasteSpecialOperation operation, bool uses1904DateSystem)
     {
+        // Excel leaves the destination untouched when either operand is nonnumeric text,
+        // even when the other operand is an error.
+        if ((destination is TextValue && !TryNumber(destination, uses1904DateSystem, out _)) ||
+            (source is TextValue && !TryNumber(source, uses1904DateSystem, out _)))
+            return null;
+
         if (destination is ErrorValue destinationError)
             return destinationError;
         if (source is ErrorValue sourceError)

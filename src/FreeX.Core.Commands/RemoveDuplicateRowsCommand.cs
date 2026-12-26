@@ -48,6 +48,7 @@ public sealed class RemoveDuplicateRowsCommand : IWorkbookCommand, IEstimatesMem
     private Dictionary<CellAddress, CellPhoneticGuide>? _phoneticGuideSnapshot;
     private HashSet<uint>? _filterHiddenRowsSnapshot;
     private HashSet<uint>? _valueFilterHiddenRowsSnapshot;
+    private Dictionary<uint, HashSet<uint>>? _columnFilterOwnedRowsSnapshot;
     // Snapshot of sheet.MergedRegions before Apply, used by Revert. A merge entirely contained
     // within the operated range must travel with its surviving row(s) as they compact upward
     // (or be dropped if every row it covered was removed as a duplicate), otherwise the merge
@@ -171,6 +172,9 @@ public sealed class RemoveDuplicateRowsCommand : IWorkbookCommand, IEstimatesMem
         _phoneticGuideSnapshot = CaptureDictionary(sheet.CellPhoneticGuides, allInRangeAddresses);
         _filterHiddenRowsSnapshot = CaptureHiddenRowSet(sheet.FilterHiddenRows, _range.Start.Row, _range.End.Row);
         _valueFilterHiddenRowsSnapshot = CaptureHiddenRowSet(sheet.ValueFilterHiddenRows, _range.Start.Row, _range.End.Row);
+        _columnFilterOwnedRowsSnapshot = sheet.ColumnFilterOwnedRows.ToDictionary(
+            pair => pair.Key,
+            pair => pair.Value.Where(row => row >= _range.Start.Row && row <= _range.End.Row).ToHashSet());
 
         // ── 3. Clear the entire in-range area ─────────────────────────────
         foreach (var address in allInRangeAddresses)
@@ -185,6 +189,8 @@ public sealed class RemoveDuplicateRowsCommand : IWorkbookCommand, IEstimatesMem
             sheet.FilterHiddenRows.Remove(row);
             sheet.ValueFilterHiddenRows.Remove(row);
         }
+        foreach (var (column, ownedRows) in _columnFilterOwnedRowsSnapshot)
+            sheet.ColumnFilterOwnedRows[column].ExceptWith(ownedRows);
 
         // Build a fast lookup from the snapshot list.
         var snapshotMap = _snapshot.ToDictionary(s => s.Address);
@@ -197,6 +203,9 @@ public sealed class RemoveDuplicateRowsCommand : IWorkbookCommand, IEstimatesMem
                 sheet.FilterHiddenRows.Add(targetRow);
             if (_valueFilterHiddenRowsSnapshot.Contains(sourceRow))
                 sheet.ValueFilterHiddenRows.Add(targetRow);
+            foreach (var (column, ownedRows) in _columnFilterOwnedRowsSnapshot)
+                if (ownedRows.Contains(sourceRow))
+                    sheet.ColumnFilterOwnedRows[column].Add(targetRow);
 
             for (uint col = _range.Start.Col; col <= _range.End.Col; col++)
             {
@@ -392,6 +401,17 @@ public sealed class RemoveDuplicateRowsCommand : IWorkbookCommand, IEstimatesMem
                 sheet.FilterHiddenRows.Add(row);
             foreach (var row in _valueFilterHiddenRowsSnapshot)
                 sheet.ValueFilterHiddenRows.Add(row);
+        }
+
+        if (_columnFilterOwnedRowsSnapshot is not null)
+        {
+            foreach (var (column, ownedRows) in _columnFilterOwnedRowsSnapshot)
+            {
+                if (!sheet.ColumnFilterOwnedRows.TryGetValue(column, out var current))
+                    sheet.ColumnFilterOwnedRows[column] = current = [];
+                current.RemoveWhere(row => row >= _range.Start.Row && row <= _range.End.Row);
+                current.UnionWith(ownedRows);
+            }
         }
 
         // Restore merged regions to their pre-Apply state (undoing the row remap/drop above).

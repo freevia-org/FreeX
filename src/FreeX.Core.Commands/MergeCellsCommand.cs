@@ -17,19 +17,9 @@ public sealed class MergeCellsCommand : IWorkbookCommand, IAffectedCellsCommand,
     private List<GridRange>? _absorbedRegions;
     private IReadOnlyList<CellAddress> _affectedCells = [];
 
-    // R158-merge-comment-orphan: legacy Comments/CommentAuthors/ShownComments and ThreadedComments
-    // are address-keyed dictionaries independent of Cell, so blanking a non-anchor cell's Cell value
-    // (further below) does nothing to any comment that lives at that same address. Every other
-    // comment-aware code path (GridView.Rendering's indicator pass, GridView.CommentPreview's hit
-    // testing, CommentNavigationPlanner's Next Note/Comment) assumes a merged range's comments only
-    // ever live at the anchor address -- see the invariant documented at
-    // GridView.CommentPreview.cs's TryGetCommentPreviewForCell ("Comments/notes are only ever keyed
-    // on a merged range's anchor cell"). Left alone, a comment surviving at a covered address becomes
-    // both mis-rendered and permanently unreachable through every comment UI. These snapshots capture
-    // the pre-merge state of all four collections across the whole range so Apply can relocate a
-    // covered cell's comment to the anchor (first-covered-cell-wins if more than one covered cell
-    // carries one, mirroring the "upper-left value survives" rule already applied to cell values
-    // below) and Revert can put everything back exactly where it started.
+    // Notes and threaded comments are stored independently of cells. Excel discards
+    // annotations on covered cells when merging, retaining only the top-left cell's
+    // annotations. Snapshot their address-keyed state so undo restores them.
     private Dictionary<CellAddress, string>? _commentSnapshot;
     private Dictionary<CellAddress, string>? _commentAuthorSnapshot;
     private HashSet<CellAddress>? _shownCommentSnapshot;
@@ -167,46 +157,14 @@ public sealed class MergeCellsCommand : IWorkbookCommand, IAffectedCellsCommand,
         // unstyled value cell has nothing to preserve, so it is still fully removed as before.
         var topLeft = _range.Start;
 
-        // Relocate (or, if the anchor is already occupied, discard) any comment/note left behind on
-        // a covered cell -- see the field comments on the snapshot dictionaries above for why this
-        // must happen. "First covered cell wins" the anchor slot when more than one covered cell has
-        // a comment of the same kind, matching the value-loss rule Excel itself applies when merging
-        // a selection with data in more than one cell.
-        var anchorHasLegacyComment = _commentSnapshot.ContainsKey(topLeft);
-        var anchorHasThreadedComment = _threadedCommentSnapshot.ContainsKey(topLeft);
-        var legacyCommentMigrated = false;
-        var threadedCommentMigrated = false;
+        // Covered annotations are discarded, even when the anchor has none.
         foreach (var addr in _range.AllCells())
         {
             if (addr == topLeft) continue;
-
-            if (_commentSnapshot.TryGetValue(addr, out var coveredComment))
-            {
-                if (!anchorHasLegacyComment && !legacyCommentMigrated)
-                {
-                    sheet.Comments[topLeft] = coveredComment;
-                    if (_commentAuthorSnapshot.TryGetValue(addr, out var coveredAuthor))
-                        sheet.CommentAuthors[topLeft] = coveredAuthor;
-                    if (_shownCommentSnapshot.Contains(addr))
-                        sheet.ShownComments.Add(topLeft);
-                    legacyCommentMigrated = true;
-                }
-
-                sheet.Comments.Remove(addr);
-                sheet.CommentAuthors.Remove(addr);
-                sheet.ShownComments.Remove(addr);
-            }
-
-            if (_threadedCommentSnapshot.TryGetValue(addr, out var coveredThreaded))
-            {
-                if (!anchorHasThreadedComment && !threadedCommentMigrated)
-                {
-                    sheet.ThreadedComments[topLeft] = coveredThreaded;
-                    threadedCommentMigrated = true;
-                }
-
-                sheet.ThreadedComments.Remove(addr);
-            }
+            sheet.Comments.Remove(addr);
+            sheet.CommentAuthors.Remove(addr);
+            sheet.ShownComments.Remove(addr);
+            sheet.ThreadedComments.Remove(addr);
         }
 
         var affected = new List<CellAddress>();
@@ -242,8 +200,8 @@ public sealed class MergeCellsCommand : IWorkbookCommand, IAffectedCellsCommand,
     ///
     /// <para>Revert restores six things -- the merged region and the absorbed ones, the covered
     /// cells, and the four per-address comment collections -- and all six are compared here. The
-    /// comment half matters on its own: Apply MIGRATES a covered cell's comment onto the anchor, so a
-    /// merge that moved a note changed something even when every cell value already matched.</para>
+    /// comment half matters on its own: Apply removes covered annotations even when every cell
+    /// value already matched.</para>
     /// </summary>
     private bool NothingChanged(Sheet sheet)
     {
@@ -343,9 +301,7 @@ public sealed class MergeCellsCommand : IWorkbookCommand, IAffectedCellsCommand,
                 sheet.SetCell(addr, oldCell.Clone());
         }
 
-        // Undo the comment/note relocation performed in Apply -- put every one of the four
-        // collections back to exactly its pre-merge, per-address state (including putting a
-        // migrated comment back on its original covered cell and clearing it back off the anchor).
+        // Restore all four annotation collections to their pre-merge, per-address state.
         foreach (var addr in _range.AllCells())
         {
             sheet.Comments.Remove(addr);

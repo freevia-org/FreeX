@@ -24,6 +24,40 @@ namespace FreeW.App.Avalonia.Tests;
 /// </summary>
 public sealed class DocumentViewHyperlinkBookmarkTests
 {
+    [Fact]
+    public async Task GoToBookmark_navigates_to_the_exact_boundary_in_a_nested_table()
+    {
+        var ran = await OnUiThread(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            doc.Blocks.Add(new Paragraph("Before"));
+            var outer = Table.Create(1, 1);
+            var inner = Table.Create(1, 1);
+            var paragraph = inner.Rows[0].Cells[0].Paragraphs[0];
+            paragraph.Runs.Clear();
+            paragraph.Runs.Add(new Run("Prefix"));
+            paragraph.Runs.Add(new Run("Target"));
+            paragraph.BookmarkNames.Add("nested");
+            paragraph.BookmarkBoundaries.Add(new BookmarkBoundary("pair", BookmarkBoundaryKind.Start, 1, "nested"));
+            outer.Rows[0].Cells[0].NestedTables.Add(inner);
+            doc.Blocks.Add(outer);
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(800, 2000));
+            view.MoveCaretToBlock(0, 0);
+
+            view.GoToBookmark("#nested").Should().BeTrue();
+            var location = Bookmarks.List(view.Document).Single(item => item.Name == "nested");
+            view.GoToBookmark(location).Should().BeTrue();
+            view.InsertText("X");
+            var editedOuter = (Table)view.Document.Blocks[1];
+            editedOuter.Rows[0].Cells[0].NestedTables[0].Rows[0].Cells[0].Paragraphs[0]
+                .PlainText.Should().Be("PrefixXTarget");
+        });
+        Assert.True(ran);
+    }
+
     private static readonly HeadlessUnitTestSession Session =
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(FreeWHeadlessApp).Assembly);
 
@@ -263,6 +297,70 @@ public sealed class DocumentViewHyperlinkBookmarkTests
     }
 
     // ── Bookmarks ───────────────────────────────────────────────────────────────
+
+    [Fact]
+    public async Task InsertBookmark_preserves_the_selected_text_range_across_paragraphs()
+    {
+        var ran = await OnUiThread(() =>
+        {
+            var view = Build("First text", "Second text");
+            view.SetSelectionRangePublic(0, 3, 1, 4);
+            view.InsertBookmark("Range").Should().Be(BookmarkInsertOutcome.Applied);
+            var first = (Paragraph)view.Document.Blocks[0];
+            var last = (Paragraph)view.Document.Blocks[1];
+            first.Runs.Take(first.BookmarkBoundaries.Single(b => b.Name == "Range").RunIndex)
+                .Sum(r => r.Text.Length).Should().Be(3);
+            last.Runs.Take(last.BookmarkBoundaries.Single().RunIndex).Sum(r => r.Text.Length).Should().Be(4);
+        });
+        Assert.True(ran);
+    }
+
+    [Fact]
+    public async Task InsertBookmark_targets_the_active_table_cell()
+    {
+        var outcome = BookmarkInsertOutcome.Invalid;
+        var duplicate = BookmarkInsertOutcome.Invalid;
+        var correctCell = false;
+        var ran = await OnUiThread(() =>
+        {
+            var view = Build("Body");
+            var table = Table.Create(1, 2);
+            view.Document.Blocks.Add(table);
+            view.PlaceCaretInCell(1, 0, 1, 0, 0);
+            outcome = view.InsertBookmark("CellMark");
+            view.PlaceCaretInCell(1, 0, 0, 0, 0);
+            duplicate = view.InsertBookmark("CellMark");
+            correctCell = table.Rows[0].Cells[1].Paragraphs[0].BookmarkNames.Contains("CellMark")
+                && table.Rows[0].Cells[0].Paragraphs[0].BookmarkNames.Count == 0;
+        });
+        if (!ran) return;
+        outcome.Should().Be(BookmarkInsertOutcome.Applied);
+        duplicate.Should().Be(BookmarkInsertOutcome.DuplicateName);
+        correctCell.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task InsertBookmark_targets_the_active_nested_table_paragraph()
+    {
+        var ran = await OnUiThread(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            var outer = Table.Create(1, 1);
+            var inner = Table.Create(1, 1);
+            var target = inner.Rows[0].Cells[0].Paragraphs[0];
+            target.BookmarkNames.Add("Navigate");
+            outer.Rows[0].Cells[0].NestedTables.Add(inner);
+            doc.Blocks.Add(outer);
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(800, 2000));
+            view.GoToBookmark("Navigate").Should().BeTrue();
+            view.InsertBookmark("NewName").Should().Be(BookmarkInsertOutcome.Applied);
+            target.BookmarkNames.Should().Equal("Navigate", "NewName");
+        });
+        Assert.True(ran);
+    }
 
     [Fact]
     public async Task InsertBookmark_marks_the_caret_paragraph()

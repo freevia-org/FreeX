@@ -5,6 +5,7 @@ using Avalonia.Media;
 
 using FreeX.App.Avalonia.Charts;
 using FreeX.App.Presentation.Charts;
+using FreeX.App.Services;
 using FreeX.App.Presentation.Charts.Editing;
 using FreeX.App.Presentation.Charts.Selection;
 using FreeX.App.Presentation.DrawingInteraction;
@@ -288,6 +289,15 @@ public sealed partial class MainWindow
 
             if (point.Properties.IsLeftButtonPressed)
             {
+                if (HasHyperlinkActivationModifier(args.KeyModifiers) && !args.KeyModifiers.HasFlag(KeyModifiers.Shift) &&
+                    chart.Hyperlink is { } link &&
+                    HyperlinkNavigationPlanner.TryCreateDrawingObjectPlan(link, _session.CurrentFilePath, out var linkPlan))
+                {
+                    args.Handled = true;
+                    RunGuarded(() => OpenDrawingHyperlinkAsync(link));
+                    return;
+                }
+
                 // A resize handle or a press on the chart area of the already-selected chart begins a
                 // move/resize drag; a press on any inner element (title, legend, axis, series...)
                 // selects that element instead, like Excel.
@@ -405,6 +415,9 @@ public sealed partial class MainWindow
         _selectedDrawingObjectId = chart.Id;
         _selectedChartElementChartId = chart.Id;
         _selectedChartElement = element is { IsChartArea: false } ? element : null;
+        _ribbonContextSource.OnDrawingObjectSelected(SelectionPaneObjectKind.Chart);
+        RefreshTableContextualTab();
+        RefreshPivotContextualTab();
         RefreshShell(status ?? UiText.Format("ChartLoc_SelectedChart", ChartDisplayName(chart)));
     }
 
@@ -436,10 +449,13 @@ public sealed partial class MainWindow
             return;
 
         var range = _session.SelectedRange;
-        var command = ChartCommandWorkflowPlanner.BuildEmbeddedChartCommand(
+        var (viewportHeight, viewportWidth) = GetCurrentSheetViewportSize();
+        var command = ChartCommandWorkflowPlanner.CreateEmbeddedChartPlan(
             _session.ActiveSheet,
             range,
-            chartType);
+            chartType,
+            new ChartInsertionViewport(_session.Viewport, viewportWidth, viewportHeight),
+            title: null).Command;
         if (lineGrouping != ChartLineGrouping.Standard || lineMarkers)
             command.WithLineSubtype(lineGrouping, lineMarkers);
         if (stockSubtype is { } stock)
@@ -452,6 +468,12 @@ public sealed partial class MainWindow
         }
 
         ClearSelectedDrawingObject();
+        _selectedDrawingObjectKind = SelectionPaneObjectKind.Chart;
+        _selectedDrawingObjectId = command.ChartId;
+        _selectedChartElementChartId = command.ChartId;
+        _ribbonContextSource.OnDrawingObjectSelected(SelectionPaneObjectKind.Chart);
+        RefreshTableContextualTab();
+        RefreshPivotContextualTab();
         RefreshShell(UiText.Format("ChartLoc_InsertedChartFrom", chartType, FormatCellReference(range.Start)));
     }
 

@@ -1,3 +1,4 @@
+using FreeX.Core.Formula;
 using FreeX.App.Presentation.GridInteraction;
 using FreeX.Core.Model;
 
@@ -24,7 +25,7 @@ public static class QuickAnalysisSelectionReader
     /// each column (left to right) and whether the first row looks like a header. Reading uses
     /// <see cref="Sheet.GetValue(uint, uint)"/>, so blank cells map to <see cref="QuickAnalysisColumnKind.Empty"/>.
     /// </summary>
-    public static QuickAnalysisSelectionDescription Describe(Sheet sheet, GridRange range)
+    public static QuickAnalysisSelectionDescription Describe(Sheet sheet, GridRange range, Workbook? workbook = null)
     {
         ArgumentNullException.ThrowIfNull(sheet);
 
@@ -33,13 +34,16 @@ public static class QuickAnalysisSelectionReader
         var dataRange = ResolveDataRange(range, hasHeaderRow, tableContext);
         var contentRange = TryGetContentRange(sheet, dataRange);
 
+        var dateFormats = new Dictionary<StyleId, bool>();
         var columnKinds = new QuickAnalysisColumnKind[range.ColCount];
         for (var i = 0u; i < range.ColCount; i++)
         {
             columnKinds[i] = ClassifyColumn(
                 sheet,
                 contentRange,
-                range.Start.Col + i);
+                range.Start.Col + i,
+                workbook,
+                dateFormats);
         }
 
         return new QuickAnalysisSelectionDescription(range, hasHeaderRow, columnKinds)
@@ -62,13 +66,42 @@ public static class QuickAnalysisSelectionReader
         return HasHeaderRow(sheet, range, StructuredTableSelectionPlanner.Describe(sheet, range));
     }
 
+    /// <summary>Guesses a sort header from the first two rows, as Excel does.</summary>
+    public static bool HasSortHeaderRow(Sheet sheet, GridRange range)
+    {
+        ArgumentNullException.ThrowIfNull(sheet);
+        if (StructuredTableSelectionPlanner.Describe(sheet, range) is { } table)
+            return table.IncludesHeader;
+        if (range.RowCount < 2)
+            return false;
+
+        var firstRow = range.Start.Row;
+        for (var col = range.Start.Col; col <= range.End.Col; col++)
+        {
+            var first = sheet.GetValue(firstRow, col);
+            var second = sheet.GetValue(firstRow + 1, col);
+            if (first is BlankValue || second is BlankValue)
+                continue;
+
+            // Dates are numeric values in Excel; their number format is compared below.
+            var firstKind = first is DateTimeValue ? typeof(NumberValue) : first.GetType();
+            var secondKind = second is DateTimeValue ? typeof(NumberValue) : second.GetType();
+            if (firstKind != secondKind ||
+                sheet.GetEffectiveStyleId(firstRow, col) != sheet.GetEffectiveStyleId(firstRow + 1, col))
+                return true;
+        }
+
+        return false;
+    }
+
     /// <summary>
     /// Classifies a single column over the bounded content range. A numeric column with trailing blanks is
     /// still Numeric; a
     /// fully blank column is Empty. Numbers win ties when a column mixes kinds, matching the desktop hosts'
     /// bias toward offering number-driven suggestions.
     /// </summary>
-    private static QuickAnalysisColumnKind ClassifyColumn(Sheet sheet, GridRange? contentRange, uint col)
+    private static QuickAnalysisColumnKind ClassifyColumn(
+        Sheet sheet, GridRange? contentRange, uint col, Workbook? workbook, Dictionary<StyleId, bool> dateFormats)
     {
         if (contentRange is not { } range || col < range.Start.Col || col > range.End.Col)
             return QuickAnalysisColumnKind.Empty;
@@ -81,6 +114,10 @@ public static class QuickAnalysisSelectionReader
         {
             switch (sheet.GetValue(row, col))
             {
+                case NumberValue when workbook is not null &&
+                    IsDateFormatted(workbook, sheet.GetEffectiveStyleId(row, col), dateFormats):
+                    sawDate = true;
+                    break;
                 case NumberValue:
                 case BoolValue:
                     sawNumeric = true;
@@ -102,6 +139,17 @@ public static class QuickAnalysisSelectionReader
             return QuickAnalysisColumnKind.Text;
 
         return QuickAnalysisColumnKind.Empty;
+    }
+
+    private static bool IsDateFormatted(Workbook workbook, StyleId styleId, Dictionary<StyleId, bool> cache)
+    {
+        if (!cache.TryGetValue(styleId, out var isDate))
+        {
+            var format = workbook.GetStyle(styleId).NumberFormat;
+            isDate = !string.IsNullOrEmpty(format) && NumberFormatter.IsDateTimeNumberFormat(format);
+            cache.Add(styleId, isDate);
+        }
+        return isDate;
     }
 
     /// <summary>

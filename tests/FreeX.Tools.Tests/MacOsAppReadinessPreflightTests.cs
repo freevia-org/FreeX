@@ -680,9 +680,12 @@ public sealed class MacOsAppReadinessPreflightTests
         script.Should().Contain("UseNormalFont: normalFont");
         script.Should().Contain("FontNameText: fontNameBox.Text");
         script.Should().Contain("FontColor: (fontColorBox.SelectedItem as FormatCellsColorChoice)?.Color");
-        script.Should().Contain("SelectFormatCellsColor(fontColorBox, normal.FontColor)");
+        script.Should().Contain("fontColorBox.SelectAutomaticFontColor()");
         script.Should().Contain("FillPatternStyle: SelectedFormatCellsValue(currentFillStyle.FillPatternStyle, fillPatternStyleBox)");
-        script.Should().Contain("FillPatternColorText: fillEditor.PatternColorTextBox.Text");
+        script.Should().Contain("fillEditor.TryCommitInput(out var fillMessage, out var fillInvalidControl)");
+        script.Should().Contain("FillPatternColorText: fillEditor.PatternColorEdited ? fillEditor.PatternColorTextBox.Text : null");
+        script.Should().Contain("SelectedFillThemeColor: fillEditor.SelectedFillThemeColor");
+        script.Should().Contain("SelectedFillPatternThemeColor: fillEditor.SelectedPatternThemeColor");
         script.Should().Contain("CellFillPatternStyle? FillPatternStyle = null");
         script.Should().Contain("CellColor? FillPatternColor = null");
         script.Should().Contain("FillPatternStyle: request.ClearFill ? null : request.FillPatternStyle");
@@ -877,8 +880,8 @@ public sealed class MacOsAppReadinessPreflightTests
         script.Should().Contain("public bool CanFillSelectedRange(FillCellsDirection direction)");
         script.Should().Contain("public WorkbookCellEditResult FillSelectedRange(FillCellsDirection direction)");
         script.Should().Contain("new FillCellsCommand(sheetId, sheetRange, direction)");
-        script.Should().Contain("CreateBorderPresetCommand(area, preset, borderStyle, borderColor)");
-        script.Should().Contain("CellBorderPresetPlanner.Plan(preset, range, range.Start, borderStyle, borderColor)");
+        script.Should().Contain("CreateBorderPresetCommand(area, preset, borderStyle, borderColor, borderThemeColor)");
+        script.Should().Contain("CellBorderPresetPlanner.Plan(preset, range, range.Start, borderStyle, borderColor, borderThemeColor)");
         script.Should().Contain("CellBorderPresetPlanner.RequiresPerCellPlanning(preset)");
         script.Should().Contain("BorderShortcutService.HasBorderChanges(diff)");
         script.Should().Contain("GroupedApplyStyleCommand(targetSheetIds, sourceRange, diff)");
@@ -998,6 +1001,29 @@ public sealed class MacOsAppReadinessPreflightTests
         result.ExitCode.Should().NotBe(0);
         result.NormalizedCombinedOutput.Should().Contain(methodName);
         result.NormalizedCombinedOutput.Should().Contain("must delegate to");
+        result.NormalizedCombinedOutput.Should().Contain("src/FreeX.App.Avalonia/MainWindow.cs");
+    }
+
+    [Theory]
+    [InlineData("void SetFindResults(IReadOnlyList<WorkbookFindAllMatch> matches)")]
+    [InlineData("resultsList.ItemsSource = matches;")]
+    [InlineData("SetFindResults(result.Matches);")]
+    [InlineData("void RefreshVisibleFindResults()")]
+    [InlineData("RefreshVisibleFindResults();")]
+    public void MacOsAppReadinessPreflight_FailsWhenFindResultsWiringIsDisconnected(string marker)
+    {
+        using var temp = new TestTemporaryDirectory();
+        CreateMinimalMacOsReadinessRepo(temp.Path);
+        var sourcePath = Path.Combine(temp.Path, "src", "FreeX.App.Avalonia", "MainWindow.cs");
+        var source = File.ReadAllText(sourcePath);
+        source.Should().Contain(marker);
+        File.WriteAllText(sourcePath, source.Replace(marker, "DisconnectedFindResultsWiring", StringComparison.Ordinal));
+
+        var scriptPath = WorkspaceFileLocator.Find("tools", "Test-MacOsAppReadiness.ps1");
+        var result = RunScriptFromTemporaryWorkingDirectory(scriptPath, $"-ProjectRoot \"{temp.Path}\"");
+
+        result.ExitCode.Should().NotBe(0);
+        result.NormalizedCombinedOutput.Should().Contain($"macOS source wiring is missing '{marker}'");
         result.NormalizedCombinedOutput.Should().Contain("src/FreeX.App.Avalonia/MainWindow.cs");
     }
 
@@ -1238,7 +1264,7 @@ public sealed class MacOsAppReadinessPreflightTests
         var encodedCommand = Convert.ToBase64String(Encoding.Unicode.GetBytes(command));
         return TestProcessRunner.Run(
             "pwsh",
-            $"-NoProfile -ExecutionPolicy Bypass -EncodedCommand {encodedCommand}",
+            $"-NoProfile -ExecutionPolicy Bypass -OutputFormat Text -EncodedCommand {encodedCommand}",
             workingDirectory.Path);
     }
 
@@ -2466,7 +2492,7 @@ public sealed class MacOsAppReadinessPreflightTests
                         _formatPainterButton,
                         UiText.Get("MainWindow_TooltipDescription_CopyFormattingFromOnePlaceAndApplyItToAnother"));
                     _formatPainterMenuItem.Header = "Format Painter";
-                    _formatPainterMenuItem.Click += (_, _) => CaptureFormatPainterSource(persistent: false);
+                    _formatPainterMenuItem.Click += (_, _) => ToggleFormatPainter();
                     homeMenu.Items.Add(_formatPainterMenuItem);
                     _formatPainterButton.IsEnabled = isIdle;
                     _formatPainterMenuItem.IsEnabled = _formatPainterButton.IsEnabled;
@@ -2572,13 +2598,13 @@ public sealed class MacOsAppReadinessPreflightTests
                     CreateNativePasteLinkMenuItem("Paste Link")
                     private async Task PasteColumnWidthsFromClipboardAsync(string label)
                     _session.PasteColumnWidthsFromClipboardAtActiveCell(text, clipboardMarker: textRead.Marker)
-                    private async Task PasteCommentsFromClipboardAsync(string label)
-                    _session.PasteCommentsFromClipboardAtActiveCell(text, clipboardMarker: textRead.Marker)
-                    private async Task PasteDataValidationFromClipboardAsync(string label)
-                    _session.PasteDataValidationFromClipboardAtActiveCell(text, clipboardMarker: textRead.Marker)
-                    private Task PasteLinkFromClipboardAsync(string label) => PasteLinkFromClipboardCoreAsync(label, null);
-                    private async Task PasteLinkFromClipboardCoreAsync(string label, PasteReplacementContext? replacement)
-                    _session.PasteLinkFromClipboardAtActiveCell(text, clipboardMarker: textRead.Marker)
+                    private async Task PasteCommentsFromClipboardAsync(string label, bool transpose = false)
+                    _session.PasteCommentsFromClipboardAtActiveCell(text, transpose, clipboardMarker: textRead.Marker)
+                    private async Task PasteDataValidationFromClipboardAsync(string label, bool transpose = false)
+                    _session.PasteDataValidationFromClipboardAtActiveCell(text, transpose, clipboardMarker: textRead.Marker)
+                    private Task PasteLinkFromClipboardAsync(string label, bool transpose = false, bool keepSourceColumnWidths = false)
+                    private async Task PasteLinkFromClipboardCoreAsync(string label, PasteReplacementContext? replacement,
+                    _session.PasteLinkFromClipboardAtActiveCell(text, transpose, keepSourceColumnWidths, clipboardMarker: textRead.Marker)
                     HasNativePasteSpecialCommentsMenuItem: HasNativeSubmenuItem(_pasteSpecialMenuItem.Menu, "Comments and Notes")
                     HasNativePasteSpecialValidationMenuItem: HasNativeSubmenuItem(_pasteSpecialMenuItem.Menu, "Validation")
                     HasNativePasteSpecialAllExceptBordersMenuItem: HasNativeSubmenuItem(_pasteSpecialMenuItem.Menu, "All Except Borders")
@@ -2692,7 +2718,7 @@ public sealed class MacOsAppReadinessPreflightTests
                     NativeFileMenuItemId.BackstageAccount => _backstageAccountMenuItem,
                     private readonly NativeMenuItem _printMenuItem = new();
                     ConfigureNativeFileMenuItem(_printMenuItem, NativeFileMenuItemId.Print);
-                    _printMenuItem.Click += (_, _) => RunGuarded(ShowPrintDialogAsync);
+                    _printMenuItem.Click += (_, _) => RunGuarded(() => ShowPrintPreviewDialogAsync());
                     NativeFileMenuItemId.Print => _printMenuItem,
                     private readonly NativeMenuItem _printPreviewMenuItem = new();
                     ConfigureNativeFileMenuItem(_printPreviewMenuItem, NativeFileMenuItemId.PrintPreview);
@@ -2982,7 +3008,16 @@ public sealed class MacOsAppReadinessPreflightTests
                     FindLookIn.Comments
                     var result = _session.FindNext(searchText, options, matchCase, matchEntireCell);
                     var result = _session.FindAll(search.FindText, search.Options, search.MatchCase, search.MatchEntireCell);
-                    resultsList.ItemsSource = result.Matches;
+                    void SetFindResults(IReadOnlyList<WorkbookFindAllMatch> matches)
+                    {
+                        resultsList.ItemsSource = matches;
+                    }
+                    SetFindResults(result.Matches);
+                    void RefreshVisibleFindResults()
+                    {
+                        SetFindResults(result.Matches);
+                    }
+                    RefreshVisibleFindResults();
                     var result = _session.GoToCell(match.Address);
                     _session.ReplaceNextValue(
                     _session.ReplaceAllValues(
@@ -3058,7 +3093,8 @@ public sealed class MacOsAppReadinessPreflightTests
                     private string FormatWindowWorkbookTitle()
                     WindowTitlePlanner.Compose(
                     applicationName: ApplicationTitle
-                    groupSuffix: _session.IsWorkbookGrouped ? GroupTitleSuffix : ""
+                    groupSuffix: (_session.IsWorkbookGrouped ? GroupTitleSuffix : "") +
+                        (_workbookReadOnlySession.IsReadOnly ? ReadOnlyTitleSuffix : "")
                     applicationPlacement: WindowTitleApplicationPlacement.DocumentThenApplication
                     Title = FormatWindowWorkbookTitle();
                     var isGroupedTab = tab.IsGrouped && _session.IsWorkbookGrouped;
@@ -3303,9 +3339,12 @@ public sealed class MacOsAppReadinessPreflightTests
                     UseNormalFont: normalFont
                     FontNameText: fontNameBox.Text
                     FontColor: (fontColorBox.SelectedItem as FormatCellsColorChoice)?.Color
-                    SelectFormatCellsColor(fontColorBox, normal.FontColor)
+                    fontColorBox.SelectAutomaticFontColor()
                     FillPatternStyle: SelectedFormatCellsValue(currentFillStyle.FillPatternStyle, fillPatternStyleBox)
-                    FillPatternColorText: fillEditor.PatternColorTextBox.Text
+                    fillEditor.TryCommitInput(out var fillMessage, out var fillInvalidControl)
+                    FillPatternColorText: fillEditor.PatternColorEdited ? fillEditor.PatternColorTextBox.Text : null
+                    SelectedFillThemeColor: fillEditor.SelectedFillThemeColor
+                    SelectedFillPatternThemeColor: fillEditor.SelectedPatternThemeColor
                     CreateFormatCellsField("Pattern style", fillPatternStyleBox)
                     CreateFormatCellsField("Pattern color", fillPatternColorBox)
                     private static IReadOnlyList<FormatCellsNullableChoice<CellFillPatternStyle>> CreateFormatCellsFillPatternStyleChoices()
@@ -3542,7 +3581,7 @@ public sealed class MacOsAppReadinessPreflightTests
                 private void ZoomTo100Percent() => ApplyZoomPercent(100, "100% Zoom failed.");
                 private void ZoomToSelection() { }
                 private void ApplyZoomPercent(int zoomPercent, string errorMessage) { }
-                private int CalculateZoomToSelectionPercent() => 100;
+                private int CalculateZoomToSelectionPercent(GridRange range) => 100;
                 private double GetActiveZoomFactor() => 1;
                 private void FreezePanesAtActiveCell() { }
                 private void FreezeTopRow() { }
@@ -4493,9 +4532,9 @@ public sealed class MacOsAppReadinessPreflightTests
                 sortPlan.SortByColOffset
                 "Select at least two rows to sort."
                 public WorkbookCellEditResult SetSelectedRangeBorderPreset(CellBorderPreset preset)
-                CreateBorderPresetCommand(area, preset, borderStyle, borderColor)
+                CreateBorderPresetCommand(area, preset, borderStyle, borderColor, borderThemeColor)
                 CreateBorderPresetCommand(area, preset)
-                CellBorderPresetPlanner.Plan(preset, range, range.Start, borderStyle, borderColor)
+                CellBorderPresetPlanner.Plan(preset, range, range.Start, borderStyle, borderColor, borderThemeColor)
                 CellBorderPresetPlanner.RequiresPerCellPlanning(preset)
                 BorderShortcutService.HasBorderChanges(diff)
                 GroupedApplyStyleCommand(targetSheetIds, sourceRange, diff)
@@ -4644,7 +4683,7 @@ public sealed class MacOsAppReadinessPreflightTests
                 public GridRange SelectCurrentRegionOrAll()
                 {
                     var nextSelection = SelectionRangeService.GetNextCtrlASelection(ActiveSheet, ActiveCell, SelectedRange);
-                    SelectRange(nextSelection);
+                    SelectRanges(nextSelection, [nextSelection], ActiveCell);
                     return nextSelection;
                 }
 

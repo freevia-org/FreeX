@@ -222,6 +222,7 @@ public sealed class SlideShowTransitionPlaybackCoordinatorTests
         public void PlayCover(Slide slide, SlideShowTransitionPlaybackPlan plan) => Record(nameof(PlayCover), slide, plan);
         public void PlaySplit(Slide slide, SlideShowTransitionPlaybackPlan plan) => Record(nameof(PlaySplit), slide, plan);
         public void PlayBlinds(Slide slide, SlideShowTransitionPlaybackPlan plan) => Record(nameof(PlayBlinds), slide, plan);
+        public void PlayComb(Slide slide, SlideShowTransitionPlaybackPlan plan) => Record(nameof(PlayComb), slide, plan);
         public void PlayRandomBars(Slide slide, SlideShowTransitionPlaybackPlan plan) => Record(nameof(PlayRandomBars), slide, plan);
         public void PlayStrips(Slide slide, SlideShowTransitionPlaybackPlan plan) => Record(nameof(PlayStrips), slide, plan);
         public void PlayWheel(Slide slide, SlideShowTransitionPlaybackPlan plan) => Record(nameof(PlayWheel), slide, plan);

@@ -3,8 +3,33 @@ using FreeP.Core.Model;
 
 namespace FreeP.App.Compositor;
 
+public readonly record struct ShapeInnerShadowPass(double OffsetX, double OffsetY, SrgbColor Color, byte Alpha);
+
 public static class ResolvedShapeEffectRenderPlanner
 {
+    /// <summary>Samples the translated exterior mask; hosts clip it to the original shape.</summary>
+    public static IReadOnlyList<ShapeInnerShadowPass> PlanInnerShadow(ResolvedShapeEffects? effects)
+    {
+        if (effects is not { HasInnerShadow: true, InnerShadowAlpha: > 0 } ||
+            !double.IsFinite(effects.InnerShadowDistDip) || !double.IsFinite(effects.InnerShadowDirDeg))
+            return Array.Empty<ShapeInnerShadowPass>();
+
+        double radians = effects.InnerShadowDirDeg * Math.PI / 180;
+        double x = Math.Cos(radians) * effects.InnerShadowDistDip;
+        double y = Math.Sin(radians) * effects.InnerShadowDistDip;
+        double blur = double.IsFinite(effects.InnerShadowBlurDip) ? Math.Max(0, effects.InnerShadowBlurDip) : 0;
+        if (blur <= 0.5)
+            return [new(x, y, effects.InnerShadowColor, effects.InnerShadowAlpha)];
+
+        // Composite nine samples to approximate a blurred mask without host-specific filters.
+        byte alpha = (byte)Math.Clamp(Math.Round(255 * (1 - Math.Pow(1 - effects.InnerShadowAlpha / 255d, 1d / 9))), 1, 255);
+        var passes = new List<ShapeInnerShadowPass>(9);
+        for (int dy = -1; dy <= 1; dy++)
+            for (int dx = -1; dx <= 1; dx++)
+                passes.Add(new(x + dx * blur / 2, y + dy * blur / 2, effects.InnerShadowColor, alpha));
+        return passes;
+    }
+
     public static ShapeEffectRenderPlan PlanOuterEffects(
         ResolvedShapeEffects? effects,
         LayoutRect? bounds = null)

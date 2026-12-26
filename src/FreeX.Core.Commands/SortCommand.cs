@@ -385,19 +385,17 @@ public sealed class SortCommand : IWorkbookCommand, IAffectedCellsCommand, IEsti
             rows.Add((payloadCapture.Rows[ri], hasRowHeight, rowHeight, isHidden, isFilterHidden, isValueFilterHidden, ownedFilterColumns, hasOutlineLevel, outlineLevel, isGroupHidden, isCollapsedAnchor, ri));
         }
 
-        // R45-commands-sort-filter-interaction-3-1: Excel's Sort never moves a row that the
-        // active AutoFilter (or one of its Top-N/Average/condition/color column filters) is
-        // currently hiding — per Microsoft's own Sort documentation, hidden rows in a filtered
-        // range are not sorted. Such a row must stay pinned at its own physical row with its
+        // Excel's Sort leaves manually hidden and filter-hidden rows in place. Such a row
+        // must stay pinned at its own physical row with its
         // content completely untouched; only the VISIBLE rows among the range are reordered,
-        // and only into the physical slots that were themselves visible before the sort. Filter-
-        // hidden rows are therefore excluded from the sort worklist entirely here so they never
+        // and only into the physical slots that were themselves visible before the sort. Hidden
+        // rows are therefore excluded from the sort worklist entirely here so they never
         // enter the comparator and never receive another row's content.
         var visibleSlots = new List<int>(rowCount);
         var sortable = new List<(SortCellPayload[] Payloads, bool HasRowHeight, double RowHeight, bool IsHidden, bool IsFilterHidden, bool IsValueFilterHidden, List<uint>? OwnedFilterColumns, bool HasOutlineLevel, int OutlineLevel, bool IsGroupHidden, bool IsCollapsedAnchor, int OriginalIndex)>(rowCount);
         for (int ri = 0; ri < rowCount; ri++)
         {
-            if (rows[ri].IsFilterHidden || rows[ri].IsValueFilterHidden)
+            if (rows[ri].IsHidden || rows[ri].IsFilterHidden || rows[ri].IsValueFilterHidden)
                 continue;
             visibleSlots.Add(ri);
             sortable.Add(rows[ri]);
@@ -658,8 +656,13 @@ public sealed class SortCommand : IWorkbookCommand, IAffectedCellsCommand, IEsti
             columns.Add((CopyColumnPayloads(payloadCapture.Rows, ci, rowCount), ci));
         }
 
+        // Excel leaves hidden columns in their physical slots when sorting left to right.
+        // Sort only visible columns, then place them back into the visible slots.
+        var visibleSlots = Enumerable.Range(0, colCount)
+            .Where(index => !sheet.HiddenCols.Contains(startCol + (uint)index)).ToList();
+        var sortableColumns = visibleSlots.Select(index => columns[index]).ToList();
         var sortIcons = new SortIconCache(workbook, sheet);
-        columns.Sort((a, b) =>
+        sortableColumns.Sort((a, b) =>
         {
             foreach (var (index, ascending, sortOn, targetColor, customOrder, targetIcon) in keyRowIndexes)
             {
@@ -727,6 +730,9 @@ public sealed class SortCommand : IWorkbookCommand, IAffectedCellsCommand, IEsti
 
             return a.OriginalIndex.CompareTo(b.OriginalIndex);
         });
+
+        for (var index = 0; index < visibleSlots.Count; index++)
+            columns[visibleSlots[index]] = sortableColumns[index];
 
         var affected = new List<CellAddress>(rowCount * colCount);
         for (int ci = 0; ci < colCount; ci++)

@@ -37,10 +37,24 @@ public sealed class Round37TruncRoundDownUpExtremeNegativeDigitsTests
     }
 
     [Fact]
-    public void Roundup_ExtremeNegativeDigits_ReturnsZero_LikeRound()
+    public void Roundup_ExtremeNegativeDigits_ReturnsNumLikeExcel()
     {
         var sheet = MakeSheet();
-        _eval.Evaluate("=ROUNDUP(123,-400)", sheet).Should().Be(new NumberValue(0));
+        _eval.Evaluate("=ROUNDUP(123,-400)", sheet).Should().Be(ErrorValue.Num);
+    }
+
+    [Theory]
+    [InlineData("=ROUNDUP(-123,-309)")]
+    [InlineData("=ROUNDUP(1E-300,-309)")]
+    public void Roundup_UnrepresentableMultiple_ReturnsNum(string formula) =>
+        _eval.Evaluate(formula, MakeSheet()).Should().Be(ErrorValue.Num);
+
+    [Fact]
+    public void Roundup_ZeroOrRepresentableMultiple_RemainsNumeric()
+    {
+        var sheet = MakeSheet();
+        _eval.Evaluate("=ROUNDUP(0,-309)", sheet).Should().Be(new NumberValue(0));
+        _eval.Evaluate("=ROUNDUP(123,-308)", sheet).Should().Be(new NumberValue(1e308));
     }
 
     [Fact]

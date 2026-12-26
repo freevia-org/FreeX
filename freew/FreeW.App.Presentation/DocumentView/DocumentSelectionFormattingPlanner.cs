@@ -12,7 +12,8 @@ public readonly record struct DocumentFormattingTextRange(
     Paragraph Paragraph,
     int StartOffset,
     int EndOffset,
-    bool IncludesParagraphMark = false);
+    bool IncludesParagraphMark = false,
+    Table? WholeTable = null);
 
 /// <summary>
 /// Resolves the effective character formatting across arbitrary body, table-cell, header/footer, or

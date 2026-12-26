@@ -19,6 +19,8 @@ public sealed class FloatingPlacement
     /// </summary>
     public FloatingWrapTextSide WrapTextSide { get; set; } = FloatingWrapTextSide.BothSides;
 
+    public FloatingWrapPolygon? WrapPolygon { get; set; }
+
     /// <summary>True when the object is floating (Wrapping != Inline).</summary>
     public bool IsFloating => Wrapping != ImageWrapping.Inline;
 
@@ -45,6 +47,7 @@ public sealed class FloatingPlacement
     {
         Wrapping = Wrapping,
         WrapTextSide = WrapTextSide,
+        WrapPolygon = WrapPolygon,
         HorizontalOffsetPt = HorizontalOffsetPt,
         VerticalOffsetPt = VerticalOffsetPt,
         HorizontalAnchor = HorizontalAnchor,

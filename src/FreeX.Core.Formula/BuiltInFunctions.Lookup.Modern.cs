@@ -133,6 +133,14 @@ public static partial class BuiltInFunctions
         var lookupIsVertical = lookupArr.ColCount == 1;
         var lookupIsHorizontal = lookupArr.RowCount == 1;
         if (!lookupIsVertical && !lookupIsHorizontal) return ErrorValue.Value;
+        // A single lookup cell has no inherent orientation. Use the return vector's
+        // orientation so either a row or a column can be returned as a spill.
+        if (lookupIsVertical && lookupIsHorizontal)
+        {
+            if (returnArr.RowCount != 1 && returnArr.ColCount != 1) return ErrorValue.Value;
+            lookupIsVertical = returnArr.RowCount == 1;
+            lookupIsHorizontal = !lookupIsVertical;
+        }
         if (lookupIsVertical && returnArr.RowCount != lookupArr.RowCount) return ErrorValue.Value;
         if (lookupIsHorizontal && returnArr.ColCount != lookupArr.ColCount) return ErrorValue.Value;
         if (!LookupRangeVector.TryCreate(lookupArr, out var lookupVector)) return ErrorValue.Value;
@@ -319,7 +327,7 @@ public static partial class BuiltInFunctions
         for (int i = start; i != end; i += step)
         {
             var candidate = lookupVector[i];
-            if (candidate is ErrorValue err) return err;
+            if (candidate is ErrorValue) continue;
             if (MatchExactValue(candidate, lookupValue))
                 return XlookupReturnAt(returnArr, i, lookupIsVertical);
         }
@@ -344,7 +352,7 @@ public static partial class BuiltInFunctions
             for (int i = start; i != end; i += step)
             {
                 var candidate = lookupVector[i];
-                if (candidate is ErrorValue err) return err;
+                if (candidate is ErrorValue) continue;
                 if (ScalarEqualsExactLookup(candidate, lookupValue))
                     return XlookupReturnAt(returnArr, i, lookupIsVertical);
             }
@@ -356,7 +364,7 @@ public static partial class BuiltInFunctions
             for (int i = start; i != end; i += step)
             {
                 var candidate = lookupVector[i];
-                if (candidate is ErrorValue err) return err;
+                if (candidate is ErrorValue) continue;
                 if (MatchExactValue(candidate, lookupValue))
                     return XlookupReturnAt(returnArr, i, lookupIsVertical);
             }
@@ -600,7 +608,7 @@ public static partial class BuiltInFunctions
         for (int i = start; i != end; i += step)
         {
             var candidate = lookupVector[i];
-            if (candidate is ErrorValue err) return err;
+            if (candidate is ErrorValue) continue;
             if (ScalarEquals(candidate, lookupValue))
             {
                 matchIndex = i;
@@ -608,31 +616,13 @@ public static partial class BuiltInFunctions
             }
         }
 
-        // Approximate (next-smaller/next-larger) matches only ever consider candidates whose
-        // type class (number / text / bool) matches the lookup value's own type class -- a
-        // text or bool candidate can never be a numeric "next larger/smaller" match, mirroring
-        // MATCH/VLOOKUP/HLOOKUP/LOOKUP's own ApproxLookupTypeClass filtering.
-        //
-        // A genuinely blank candidate cell is let through the type-class filter (mirrors
-        // FormulaEvaluator.LookupFastPaths.cs's EvaluateLegacyLookupDirectTable /
-        // EvaluateMatchDirectRange, R29-lookup-repass-1) so CompareScalar's own blank-to-0/""
-        // coercion gets a chance to run instead of the blank row being skipped like a foreign
-        // type (text/logical).
-        //
-        // A genuinely blank lookup_value itself must also be coerced to the numeric class
-        // (Excel treats a blank lookup_value as 0 for approximate match), the same way
-        // ApproxLookupClassForLookupValue already does for VLOOKUP/HLOOKUP/MATCH/LOOKUP
-        // (R75-formula-lookup-vhx-4-2). Using the plain ApproxLookupTypeClass here instead
-        // would classify a blank lookup_value into the dedicated "blank" class, which the
-        // filter below then treats as never matching any non-blank (e.g. numeric) candidate --
-        // silently discarding every genuine next-smaller/next-larger match (R106).
-        int lookupClass = ApproxLookupClassForLookupValue(lookupValue);
+        // Modern approximate lookups use cross-type ordering and skip error cells.
+        // Unlike legacy MATCH/VLOOKUP, the next larger value can be text or logical.
         int best = -1;
         for (int i = start; i != end; i += step)
         {
             var candidate = lookupVector[i];
-            if (candidate is ErrorValue err) return err;
-            if (candidate is not BlankValue && ApproxLookupTypeClass(candidate) != lookupClass) continue;
+            if (candidate is ErrorValue) continue;
             int candidateVsLookup = CompareScalar(candidate, lookupValue);
             if (nextSmaller)
             {

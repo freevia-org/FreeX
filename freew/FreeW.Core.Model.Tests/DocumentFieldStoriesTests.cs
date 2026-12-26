@@ -107,7 +107,8 @@ public sealed class DocumentFieldStoriesTests
     [InlineData("REF", true)]
     [InlineData("SEQ", false)]
     [InlineData("STYLEREF", false)]
-    [InlineData("CITATION", false)]
+    [InlineData("CITATION", true)]
+    [InlineData("BIBLIOGRAPHY", true)]
     public void CanRecomputeComplexField_NonMainStoryRejectsPositionSensitiveFamilies(
         string keyword,
         bool expected)

@@ -450,6 +450,9 @@ public sealed partial class AutoFilterDialog : Window
             new(UiText.Get("AutoFilter_DatePresetThisMonth"), "This Month"),
             new(UiText.Get("AutoFilter_DatePresetLastMonth"), "Last Month"),
             new(UiText.Get("AutoFilter_DatePresetNextMonth"), "Next Month"),
+            new(UiText.Get("AutoFilter_DatePresetThisQuarter"), "This Quarter"),
+            new(UiText.Get("AutoFilter_DatePresetLastQuarter"), "Last Quarter"),
+            new(UiText.Get("AutoFilter_DatePresetNextQuarter"), "Next Quarter"),
             new(UiText.Get("AutoFilter_DatePresetThisYear"), "This Year"),
             new(UiText.Get("AutoFilter_DatePresetLastYear"), "Last Year"),
             new(UiText.Get("AutoFilter_DatePresetNextYear"), "Next Year")

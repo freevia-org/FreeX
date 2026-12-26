@@ -9,9 +9,6 @@ public sealed partial class MainWindow
     /// </summary>
     private void InsertContextRow(uint beforeRow)
     {
-        if (!TryCommitPendingFormulaEdit())
-            return;
-
         ApplyWorksheetStructureResult(
             () => _session.InsertRows(beforeRow),
             UiText.Get("RibbonWire_InsertedSheetRows"),
@@ -21,9 +18,6 @@ public sealed partial class MainWindow
 
     private void InsertContextColumn(uint beforeColumn)
     {
-        if (!TryCommitPendingFormulaEdit())
-            return;
-
         ApplyWorksheetStructureResult(
             () => _session.InsertColumns(beforeColumn),
             UiText.Get("RibbonWire_InsertedSheetColumns"),

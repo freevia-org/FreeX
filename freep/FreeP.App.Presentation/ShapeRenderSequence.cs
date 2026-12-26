@@ -55,6 +55,9 @@ public interface IShapeRenderSink
     /// <summary>Stroke the geometry with the shape fill brush; the width is already scaled by the outer-spread factor.</summary>
     void StrokeSoftEdge(ShapeSoftEdgePass pass);
 
+    /// <summary>Paint the translated exterior mask clipped to the original geometry.</summary>
+    void DrawInnerShadow(ShapeInnerShadowPass pass);
+
     void DrawReflection(ShapeReflectionStep step);
 
     void FillExtrusion(ShapeMaterialRenderPlan material);
@@ -63,6 +66,8 @@ public interface IShapeRenderSink
 
     /// <summary>Fill with the shape fill and, when <paramref name="strokeOutline"/>, stroke with the shape outline.</summary>
     void DrawGeometry(bool strokeOutline);
+
+    void DrawLineEnd(ShapeLineEndMarker marker);
 
     void PaintMaterial(ShapeMaterialRenderPlan material);
 
@@ -119,9 +124,16 @@ public static class ShapeRenderSequence
         else if (hasContours)
         {
             sink.DrawGeometry(strokeOutline);
+            if (shape.Fill is not ResolvedFill.None)
+                foreach (var pass in ResolvedShapeEffectRenderPlanner.PlanInnerShadow(fx))
+                    sink.DrawInnerShadow(pass);
             if (material.Kind == ImportedShapeMaterialKind.Circle)
                 sink.PaintMaterial(material);
         }
+
+        if (strokeOutline)
+            foreach (var marker in ShapeLineEndRenderPlanner.Plan(shape.Geometry, shape.ElbowRouteDip, shape.Outline, shape.PathPaints))
+                sink.DrawLineEnd(marker);
 
         if (fx is not null && hasContours)
             DispatchBevelAndContour(shape, fx, ref sink);

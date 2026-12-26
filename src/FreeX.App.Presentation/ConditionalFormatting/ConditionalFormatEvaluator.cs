@@ -395,9 +395,7 @@ public static class ConditionalFormatEvaluator
 
     private static PresentationRgb Lerp(RgbColor a, RgbColor b, double t)
     {
-        var r = (byte)Math.Round(a.R + (b.R - a.R) * t);
-        var g = (byte)Math.Round(a.G + (b.G - a.G) * t);
-        var bl = (byte)Math.Round(a.B + (b.B - a.B) * t);
-        return new PresentationRgb(r, g, bl);
+        var color = ConditionalFormatEvaluationMath.InterpolateColor(a, b, t);
+        return new PresentationRgb(color.R, color.G, color.B);
     }
 }

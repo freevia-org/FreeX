@@ -154,6 +154,12 @@ public sealed class AvaloniaPicturePickerWorkflowTests
             picture.ImageBytes.Should().Equal(Image);
         }
         window.Session.ActiveSheet.Should().BeSameAs(second);
+        var selectedKind = typeof(MainWindow).GetField("_selectedDrawingObjectKind", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        var selectedId = typeof(MainWindow).GetField("_selectedDrawingObjectId", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        var context = typeof(MainWindow).GetField("_ribbonContextSource", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        selectedKind.GetValue(window).Should().Be(SelectionPaneObjectKind.Picture);
+        selectedId.GetValue(window).Should().Be(second.Pictures.Single().Id);
+        ((AvaloniaRibbonContextSource)context.GetValue(window)!).Current.IsActive("picture.selected").Should().BeTrue();
         window.Session.GetUndoHistory(10).Should().ContainSingle();
         window.Session.UndoLastEdit().Success.Should().BeTrue();
         first.Pictures.Should().BeEmpty();

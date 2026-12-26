@@ -17,6 +17,7 @@ using FreeX.App.Presentation.QuickAnalysis;
 using FreeX.App.Presentation.TableUI;
 using FreeX.App.Services;
 using FreeX.Core.Commands;
+using SelectionPaneObjectKind = FreeX.Core.Model.SelectionPaneObjectKind;
 using PictureEmbeddedFile = FreeX.Core.Model.PictureEmbeddedFile;
 using CellAddress = FreeX.Core.Model.CellAddress;
 using Sheet = FreeX.Core.Model.Sheet;
@@ -205,14 +206,14 @@ public sealed partial class MainWindow
         var imageBytes = readResult.Bytes;
         var size = DecodePictureSize(imageBytes);
         var anchor = target.Address;
-        // Keep the active sheet first so the existing mutation aftermath stays on this view's sheet.
+        // Keep the active sheet first for the grouped command and its selection.
         var commands = target.SheetIds.OrderBy(id => id == anchor.Sheet ? 0 : 1)
-            .Select(sheetId => (IWorkbookCommand)PictureInsertionPlacementPlanner.CreateInsertPictureCommand(
+            .Select(sheetId => PictureInsertionPlacementPlanner.CreateInsertPictureCommand(
                 sheetId, new CellAddress(sheetId, anchor.Row, anchor.Col), imageBytes, contentType, size))
             .ToArray();
         IWorkbookCommand command = commands.Length == 1
             ? commands[0]
-            : new CompositeWorkbookCommand("Insert Picture", commands);
+            : new CompositeWorkbookCommand("Insert Picture", commands.Cast<IWorkbookCommand>().ToArray());
         var result = session.ExecuteReviewCommand(command);
         if (!result.Success)
         {
@@ -221,6 +222,11 @@ public sealed partial class MainWindow
         }
 
         ClearSelectedDrawingObject();
+        _selectedDrawingObjectKind = SelectionPaneObjectKind.Picture;
+        _selectedDrawingObjectId = commands[0].PictureId;
+        _ribbonContextSource.OnDrawingObjectSelected(SelectionPaneObjectKind.Picture);
+        RefreshTableContextualTab();
+        RefreshPivotContextualTab();
         RefreshShell(UiText.Format("InsertLoc_InsertedPictureAt", FormatCellReference(anchor)));
     }
 
@@ -269,7 +275,7 @@ public sealed partial class MainWindow
     /// overlay already renders. The shape is selectable and editable (move/resize/rotate) like other drawing
     /// objects. Surfaces the Core guard message on failure.
     /// </summary>
-    private void InsertShapeAtActiveCell(DrawingShapeKind kind)
+    internal void InsertShapeAtActiveCell(DrawingShapeKind kind)
     {
         // r607: the shell stays interactive during an open or a save, and the save
         // hands the LIVE workbook to the adapter on a background thread -- so a mutation
@@ -281,8 +287,13 @@ public sealed partial class MainWindow
         if (!TryCommitPendingFormulaEdit())
             return;
 
-        var anchor = _session.ActiveCell;
-        var command = DrawingInsertionPlanner.BuildShapeCommand(_session.ActiveSheet.Id, anchor, kind);
+        var anchor = _session.SelectedRange.Start;
+        var commands = _session.GetCurrentGroupedEditSheetIds()
+            .OrderBy(id => id == anchor.Sheet ? 0 : 1)
+            .Select(id => DrawingInsertionPlanner.BuildShapeCommand(id, new CellAddress(id, anchor.Row, anchor.Col), kind))
+            .ToArray();
+        IWorkbookCommand command = commands.Length == 1
+            ? commands[0] : new CompositeWorkbookCommand(DrawingObjectActionPlanner.InsertShapeCommandTitle, commands);
         var result = _session.ExecuteReviewCommand(command);
         if (!result.Success)
         {
@@ -291,7 +302,7 @@ public sealed partial class MainWindow
         }
 
         _selectedDrawingObjectKind = FreeX.Core.Model.SelectionPaneObjectKind.Shape;
-        _selectedDrawingObjectId = command.ShapeId;
+        _selectedDrawingObjectId = commands[0].ShapeId;
         RefreshShell(FormatDrawingObjectResourceText(
             DrawingObjectActionPlanner.InsertShapeSuccess(kind, FormatCellReference(anchor))));
     }
@@ -314,8 +325,13 @@ public sealed partial class MainWindow
         if (!TryCommitPendingFormulaEdit())
             return;
 
-        var anchor = _session.ActiveCell;
-        var command = DrawingInsertionPlanner.BuildInlineEditTextBoxCommand(_session.ActiveSheet.Id, anchor);
+        var anchor = _session.SelectedRange.Start;
+        var commands = _session.GetCurrentGroupedEditSheetIds()
+            .OrderBy(id => id == anchor.Sheet ? 0 : 1)
+            .Select(id => DrawingInsertionPlanner.BuildInlineEditTextBoxCommand(id, new CellAddress(id, anchor.Row, anchor.Col)))
+            .ToArray();
+        IWorkbookCommand command = commands.Length == 1
+            ? commands[0] : new CompositeWorkbookCommand(DrawingObjectActionPlanner.InsertTextBoxCommandTitle, commands);
         var result = _session.ExecuteReviewCommand(command);
         if (!result.Success)
         {
@@ -324,7 +340,7 @@ public sealed partial class MainWindow
         }
 
         ClearSelectedDrawingObject();
-        BeginTextBoxInlineEdit(command.TextBoxId);
+        BeginTextBoxInlineEdit(commands[0].TextBoxId);
         RefreshShell(FormatDrawingObjectResourceText(
             DrawingObjectActionPlanner.InsertTextBoxSuccess(FormatCellReference(anchor))));
     }
@@ -386,14 +402,20 @@ public sealed partial class MainWindow
         {
             using var stream = new MemoryStream(imageBytes);
             using var bitmap = new Bitmap(stream);
-            var width = PictureDecodePixelsToDip(bitmap.PixelSize.Width, bitmap.Dpi.X);
-            var height = PictureDecodePixelsToDip(bitmap.PixelSize.Height, bitmap.Dpi.Y);
-            return PictureInsertionPlacementPlanner.NormalizeSize(width, height);
+            return ResolveDecodedPictureSize(bitmap, imageBytes);
         }
         catch (Exception)
         {
             return null;
         }
+    }
+
+    private static PictureInsertionSize? ResolveDecodedPictureSize(Bitmap bitmap, byte[] imageBytes)
+    {
+        var (dpiX, dpiY) = ImageDpi.GetDpi(imageBytes, bitmap.Dpi.X, bitmap.Dpi.Y);
+        return PictureInsertionPlacementPlanner.NormalizeSize(
+            PictureDecodePixelsToDip(bitmap.PixelSize.Width, dpiX),
+            PictureDecodePixelsToDip(bitmap.PixelSize.Height, dpiY));
     }
 
     private static double PictureDecodePixelsToDip(int pixels, double dpi) =>
@@ -900,9 +922,7 @@ public sealed partial class MainWindow
         {
             using var stream = new MemoryStream(bytes);
             using var bitmap = new Bitmap(stream);
-            var native = PictureInsertionPlacementPlanner.NormalizeSize(
-                PictureDecodePixelsToDip(bitmap.PixelSize.Width, bitmap.Dpi.X),
-                PictureDecodePixelsToDip(bitmap.PixelSize.Height, bitmap.Dpi.Y));
+            var native = ResolveDecodedPictureSize(bitmap, bytes);
             if (native is not { } size)
                 return null;
 

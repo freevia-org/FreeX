@@ -50,6 +50,70 @@ public sealed class LinuxNarrationCaptureBackendTests
     }
 
     [Fact]
+    public void CompleteCapture_RecoversFinalizedWaveAfterEarlyExit()
+    {
+        using var temp = new TestTemporaryDirectory("freep-linux-narration-tests-");
+        var payload = BuildWavePayload();
+        var processAdapter = new FakeProcessAdapter
+        {
+            ExitDuringStartup = true,
+            PayloadOnStart = payload,
+            StandardError = "recorder interrupted"
+        };
+        using var backend = CreateBackend(temp.Path, processAdapter);
+        var started = DateTimeOffset.UtcNow;
+
+        backend.BeginCapture(StartRequest(0, started));
+        var result = backend.CompleteCapture(CompleteRequest(0, started));
+
+        result.IsCaptured.Should().BeTrue();
+        result.PayloadBytes.Should().Equal(payload);
+        result.StatusText.Should().Contain("recording may be incomplete");
+        processAdapter.StopCount.Should().Be(0);
+        File.Exists(processAdapter.Commands.Single().OutputPath).Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CompleteCapture_RecoversFinalizedWaveAfterFailedStop(bool stopThrows)
+    {
+        using var temp = new TestTemporaryDirectory("freep-linux-narration-tests-");
+        var payload = BuildWavePayload();
+        var processAdapter = new FakeProcessAdapter
+        {
+            PayloadOnStop = payload,
+            StopResult = new LinuxRecordingProcessStopResult(true, false, 1, "interrupted"),
+            StopException = stopThrows ? new IOException("stop failed") : null
+        };
+        using var backend = CreateBackend(temp.Path, processAdapter);
+        var started = DateTimeOffset.UtcNow;
+
+        backend.BeginCapture(StartRequest(0, started));
+        var result = backend.CompleteCapture(CompleteRequest(0, started));
+
+        result.IsCaptured.Should().BeTrue();
+        result.PayloadBytes.Should().Equal(payload);
+        result.StatusText.Should().Contain("recording may be incomplete");
+        File.Exists(processAdapter.Commands.Single().OutputPath).Should().BeFalse();
+    }
+
+    [Fact]
+    public void CompleteCapture_DoesNotRecoverUnfinalizedWave()
+    {
+        using var temp = new TestTemporaryDirectory("freep-linux-narration-tests-");
+        var payload = BuildWavePayload();
+        BinaryPrimitives.WriteUInt32LittleEndian(payload.AsSpan(4, 4), uint.MaxValue);
+        var processAdapter = new FakeProcessAdapter { ExitDuringStartup = true, PayloadOnStart = payload };
+        using var backend = CreateBackend(temp.Path, processAdapter);
+        var started = DateTimeOffset.UtcNow;
+
+        backend.BeginCapture(StartRequest(0, started));
+        backend.CompleteCapture(CompleteRequest(0, started)).IsDeferred.Should().BeTrue();
+        File.Exists(processAdapter.Commands.Single().OutputPath).Should().BeFalse();
+    }
+
+    [Fact]
     public void CompleteCapture_RejectsRecorderThatExitedDuringStartup()
     {
         using var temp = new TestTemporaryDirectory("freep-linux-narration-tests-");
@@ -64,6 +128,37 @@ public sealed class LinuxNarrationCaptureBackendTests
         result.StatusText.Should().Contain("exited before").And.Contain("server unavailable");
         processAdapter.StopCount.Should().Be(0);
         processAdapter.Processes.Should().ContainSingle().Which.DisposeCount.Should().Be(1);
+    }
+
+    [Fact]
+    public void CompleteCapture_ExplainsExplicitPermissionDenial()
+    {
+        using var temp = new TestTemporaryDirectory("freep-linux-narration-tests-");
+        var processAdapter = new FakeProcessAdapter
+        {
+            ExitDuringStartup = true,
+            StandardError = "opening source: Permission denied"
+        };
+        using var backend = CreateBackend(temp.Path, processAdapter);
+        var started = DateTimeOffset.UtcNow;
+
+        backend.BeginCapture(StartRequest(0, started));
+        var result = backend.CompleteCapture(CompleteRequest(0, started));
+
+        result.IsDeferred.Should().BeTrue();
+        result.StatusText.Should().Contain("Permission denied")
+            .And.Contain("Check microphone access and device permissions");
+        processAdapter.Processes.Should().ContainSingle().Which.DisposeCount.Should().Be(1);
+    }
+
+    [Theory]
+    [InlineData("EACCES", "camera", " Check camera access and device permissions, then retry.")]
+    [InlineData("access denied", "microphone", " Check microphone access and device permissions, then retry.")]
+    [InlineData("device busy", "camera", "")]
+    [InlineData("", "microphone", "")]
+    public void PermissionHint_RequiresExplicitDenial(string error, string device, string expected)
+    {
+        LinuxMediaCaptureMessagePolicy.PermissionHint(error, device).Should().Be(expected);
     }
 
     [Fact]
@@ -324,6 +419,8 @@ public sealed class LinuxNarrationCaptureBackendTests
 
         public byte[]? PayloadOnStop { get; init; }
 
+        public Exception? StopException { get; init; }
+
         public LinuxRecordingProcessStopResult StopResult { get; init; } =
             new(true, false, 0, string.Empty);
 
@@ -356,6 +453,8 @@ public sealed class LinuxNarrationCaptureBackendTests
             if (PayloadOnStop is not null)
                 File.WriteAllBytes(_commandsByProcess[process].OutputPath, PayloadOnStop);
             ((FakeChildProcess)process).MarkExited(StopResult.ExitCode);
+            if (StopException is not null)
+                throw StopException;
             return StopResult;
         }
 

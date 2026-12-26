@@ -20,6 +20,80 @@ public static class ClipboardHtmlSerializer
         if (range.RowCount == 0 || range.ColCount == 0)
             return null;
 
+        var body = new StringBuilder(TableStart);
+        foreach (var row in BuildRows(viewport, sheet, range, theme))
+            body.Append("<tr>").Append(row).Append("</tr>");
+        body.Append("</table>");
+        return CreatePayload(body);
+    }
+
+    private const string TableStart = "<table border=\"1\" cellspacing=\"0\" style=\"border-collapse:collapse\">";
+
+    /// <summary>Compacts selected ranges into one table, omitting unselected worksheet gaps.</summary>
+    public static ClipboardHtmlPayload? SerializeAreas(
+        IReadOnlyList<(GridRange Range, ViewportModel Viewport)> areas,
+        bool sideBySide,
+        Sheet? sheet,
+        WorkbookTheme theme)
+    {
+        ArgumentNullException.ThrowIfNull(areas);
+        if (areas.Count == 0)
+            return null;
+        if (areas.Count == 1)
+            return Serialize(areas[0].Viewport, sheet, areas[0].Range, theme);
+
+        var rowsByArea = new List<string[]>();
+        foreach (var (range, viewport) in areas)
+        {
+            ArgumentNullException.ThrowIfNull(viewport);
+            if (range.RowCount == 0 || range.ColCount == 0)
+                return null;
+            rowsByArea.Add(BuildRows(viewport, sheet, range, theme).ToArray());
+        }
+
+        var body = new StringBuilder(TableStart);
+        if (sideBySide)
+        {
+            var height = rowsByArea.Max(rows => rows.Length);
+            for (var row = 0; row < height; row++)
+            {
+                body.Append("<tr>");
+                for (var area = 0; area < areas.Count; area++)
+                {
+                    if (row < rowsByArea[area].Length)
+                        body.Append(rowsByArea[area][row]);
+                    else
+                        for (uint col = 0; col < areas[area].Range.ColCount; col++)
+                            body.Append("<td></td>");
+                }
+                body.Append("</tr>");
+            }
+        }
+        else
+        {
+            var width = areas.Max(area => area.Range.ColCount);
+            for (var area = 0; area < areas.Count; area++)
+                foreach (var row in rowsByArea[area])
+                {
+                    body.Append("<tr>").Append(row);
+                    for (var col = areas[area].Range.ColCount; col < width; col++)
+                        body.Append("<td></td>");
+                    body.Append("</tr>");
+                }
+        }
+        body.Append("</table>");
+        return CreatePayload(body);
+    }
+
+    private static ClipboardHtmlPayload CreatePayload(StringBuilder body)
+    {
+        var fragment = body.ToString();
+        return new ClipboardHtmlPayload(fragment, WrapAsCfHtml(fragment));
+    }
+
+    // Resolve each area independently so merges cannot span a compacted worksheet gap.
+    private static IEnumerable<string> BuildRows(ViewportModel viewport, Sheet? sheet, GridRange range, WorkbookTheme theme)
+    {
         var cellLookup = new Dictionary<(uint Row, uint Col), DisplayCell>(viewport.Cells.Count);
         foreach (var cell in viewport.Cells)
             cellLookup[(cell.Row, cell.Col)] = cell;
@@ -50,11 +124,9 @@ public static class ClipboardHtmlSerializer
             }
         }
 
-        var body = new StringBuilder();
-        body.Append("<table border=\"1\" cellspacing=\"0\" style=\"border-collapse:collapse\">");
         for (var row = range.Start.Row; row <= range.End.Row; row++)
         {
-            body.Append("<tr>");
+            var body = new StringBuilder();
             for (var col = range.Start.Col; col <= range.End.Col; col++)
             {
                 if (covered.Contains((row, col)))
@@ -79,12 +151,8 @@ public static class ClipboardHtmlSerializer
                 var display = EscapeHtml(displayCell.DisplayText ?? string.Empty);
                 body.Append($"<td{spanAttributes}{styleAttribute}>{display}</td>");
             }
-            body.Append("</tr>");
+            yield return body.ToString();
         }
-        body.Append("</table>");
-
-        var fragment = body.ToString();
-        return new ClipboardHtmlPayload(fragment, WrapAsCfHtml(fragment));
     }
 
     public static string WrapAsCfHtml(string fragment)

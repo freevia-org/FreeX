@@ -59,6 +59,23 @@ public partial class MainWindow
         if (sender is System.Windows.Controls.Button btn && btn.ContextMenu is { } cm)
             OpenRibbonContextMenu(btn, cm);
     }
+    private void FillJustifyMenuItem_Click(object sender, RoutedEventArgs e)
+    {
+        SynchronizeWorkbookSessionSelection();
+        var plan = _session.PlanFillJustify();
+        if (plan.Error is { } error)
+        {
+            _messageService.ShowWarning(error.Resolve(UiText.Get, UiText.Format), UiText.Get("FillJustify_Title"));
+            return;
+        }
+        if (plan.Command is null || plan.ExtendsSelection &&
+            !_messageService.AskYesNo(UiText.Get(plan.OverwritesBelowSelection
+                ? "FillJustify_OverwritePrompt" : "FillJustify_Overflow"), UiText.Get("FillJustify_Title")))
+            return;
+        if (TryExecuteWorksheetLayout(() => _session.ExecuteCommandPreservingSelection(plan.Command), "Fill Justify"))
+            UpdateViewport();
+    }
+
     private void FillDownMenuItem_Click(object sender, RoutedEventArgs e)
         => ExecuteFillCells(FillCellsDirection.Down);
 
@@ -145,7 +162,8 @@ public partial class MainWindow
                             currentSheet,
                             // From one selected cell Excel runs the series out to the Stop value.
                             FillSeriesPlanner.ExtendSingleCellToStopValue(currentRange, dialog.Result),
-                            dialog.Result);
+                            dialog.Result,
+                            _workbook.Uses1904DateSystem);
                     var targetSheetIds = CurrentGroupedEditSheetIds();
                     return targetSheetIds.Count > 1
                         ? new GroupedEditCellsCommand(targetSheetIds, _currentSheetId, edits)

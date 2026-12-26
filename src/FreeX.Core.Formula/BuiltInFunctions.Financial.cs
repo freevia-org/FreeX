@@ -16,10 +16,10 @@ public static partial class BuiltInFunctions
     private static bool TryGetFinancialDate(double serial, out DateTime date, bool uses1904DateSystem = false)
     {
         date = default;
-        if (!double.IsFinite(serial) || serial < 0 || serial > 2958465.0)
+        if (!double.IsFinite(serial) || serial < 0)
             return false;
-        date = SerialToDate(serial, uses1904DateSystem);
-        return true;
+        // Financial date arguments are truncated to whole Excel serial days before validation.
+        return ExcelDateSystem.TrySerialToDate(Math.Floor(serial), uses1904DateSystem, out date);
     }
 
     private static double DateToSerial(DateTime d, bool uses1904DateSystem = false) =>
@@ -57,7 +57,8 @@ public static partial class BuiltInFunctions
         DateTime cursor = start;
         while (cursor < end)
         {
-            DateTime yearEnd = new DateTime(cursor.Year + 1, 1, 1);
+            // The final representable year has no following January 1.
+            DateTime yearEnd = cursor.Year == 9999 ? end : new DateTime(cursor.Year + 1, 1, 1);
             DateTime segmentEnd = yearEnd < end ? yearEnd : end;
             double yearLength = DateTime.IsLeapYear(cursor.Year) ? 366.0 : 365.0;
             total += (segmentEnd - cursor).TotalDays / yearLength;
@@ -225,10 +226,10 @@ public static partial class BuiltInFunctions
         if (FirstError(args) is { } e) return e;
         var basisArg = args.Count > 8 ? args[8] : BlankValue.Instance;
         return MapScalarArgs([args[0], args[1], args[2], args[3], args[4], args[5], args[6], args[7], basisArg],
-            values => OddfpriceScalar(values[0], values[1], values[2], values[3], values[4], values[5], values[6], values[7], values[8]));
+            values => OddfpriceScalar(values[0], values[1], values[2], values[3], values[4], values[5], values[6], values[7], values[8], ctx.Uses1904DateSystem));
     }
 
-    private static ScalarValue OddfpriceScalar(ScalarValue settlementValue, ScalarValue maturityValue, ScalarValue issueValue, ScalarValue firstCouponValue, ScalarValue rateValue, ScalarValue yieldValue, ScalarValue redemptionValue, ScalarValue frequencyValue, ScalarValue basisValue)
+    private static ScalarValue OddfpriceScalar(ScalarValue settlementValue, ScalarValue maturityValue, ScalarValue issueValue, ScalarValue firstCouponValue, ScalarValue rateValue, ScalarValue yieldValue, ScalarValue redemptionValue, ScalarValue frequencyValue, ScalarValue basisValue, bool uses1904DateSystem)
     {
         double settlement = ToNumber(settlementValue);
         double maturity = ToNumber(maturityValue);
@@ -238,10 +239,10 @@ public static partial class BuiltInFunctions
         double redemption = ToNumber(redemptionValue);
         int frequency = (int)Math.Truncate(ToNumber(frequencyValue));
         if (!TryGetFinancialBasis(basisValue, out int basis)) return ErrorValue.Num;
-        return OddfpriceScalar(settlement, maturity, issue, firstCoupon, rate, yieldValue, redemption, frequency, basis);
+        return OddfpriceScalar(settlement, maturity, issue, firstCoupon, rate, yieldValue, redemption, frequency, basis, uses1904DateSystem);
     }
 
-    private static ScalarValue OddfpriceScalar(double settlement, double maturity, double issue, double firstCoupon, double rate, ScalarValue yieldValue, double redemption, int frequency, int basis)
+    private static ScalarValue OddfpriceScalar(double settlement, double maturity, double issue, double firstCoupon, double rate, ScalarValue yieldValue, double redemption, int frequency, int basis, bool uses1904DateSystem)
     {
         double yld = ToNumber(yieldValue);
         if (!double.IsFinite(settlement) || !double.IsFinite(maturity) || !double.IsFinite(issue) ||
@@ -251,10 +252,10 @@ public static partial class BuiltInFunctions
         if (rate < 0 || yld < 0 || redemption <= 0) return ErrorValue.Num;
         if (frequency != 1 && frequency != 2 && frequency != 4) return ErrorValue.Num;
         if (basis < 0 || basis > 4) return ErrorValue.Num;
-        if (!TryGetFinancialDate(settlement, out DateTime sd) ||
-            !TryGetFinancialDate(maturity, out DateTime md) ||
-            !TryGetFinancialDate(issue, out DateTime id) ||
-            !TryGetFinancialDate(firstCoupon, out DateTime fcd)) return ErrorValue.Num;
+        if (!TryGetFinancialDate(settlement, out DateTime sd, uses1904DateSystem) ||
+            !TryGetFinancialDate(maturity, out DateTime md, uses1904DateSystem) ||
+            !TryGetFinancialDate(issue, out DateTime id, uses1904DateSystem) ||
+            !TryGetFinancialDate(firstCoupon, out DateTime fcd, uses1904DateSystem)) return ErrorValue.Num;
         if (!(md > fcd && fcd > sd && sd > id)) return ErrorValue.Num;
         double price = OddFirstPrice(id, sd, md, fcd, rate, yld, redemption, frequency, basis);
         return NumberResult(price);
@@ -266,10 +267,10 @@ public static partial class BuiltInFunctions
         if (FirstError(args) is { } e) return e;
         var basisArg = args.Count > 8 ? args[8] : BlankValue.Instance;
         return MapScalarArgs([args[0], args[1], args[2], args[3], args[4], args[5], args[6], args[7], basisArg],
-            values => OddfyieldScalar(values[0], values[1], values[2], values[3], values[4], values[5], values[6], values[7], values[8]));
+            values => OddfyieldScalar(values[0], values[1], values[2], values[3], values[4], values[5], values[6], values[7], values[8], ctx.Uses1904DateSystem));
     }
 
-    private static ScalarValue OddfyieldScalar(ScalarValue settlementValue, ScalarValue maturityValue, ScalarValue issueValue, ScalarValue firstCouponValue, ScalarValue rateValue, ScalarValue priceValue, ScalarValue redemptionValue, ScalarValue frequencyValue, ScalarValue basisValue)
+    private static ScalarValue OddfyieldScalar(ScalarValue settlementValue, ScalarValue maturityValue, ScalarValue issueValue, ScalarValue firstCouponValue, ScalarValue rateValue, ScalarValue priceValue, ScalarValue redemptionValue, ScalarValue frequencyValue, ScalarValue basisValue, bool uses1904DateSystem)
     {
         double settlement = ToNumber(settlementValue);
         double maturity = ToNumber(maturityValue);
@@ -279,10 +280,10 @@ public static partial class BuiltInFunctions
         double redemption = ToNumber(redemptionValue);
         int frequency = (int)Math.Truncate(ToNumber(frequencyValue));
         if (!TryGetFinancialBasis(basisValue, out int basis)) return ErrorValue.Num;
-        return OddfyieldScalar(settlement, maturity, issue, firstCoupon, rate, priceValue, redemption, frequency, basis);
+        return OddfyieldScalar(settlement, maturity, issue, firstCoupon, rate, priceValue, redemption, frequency, basis, uses1904DateSystem);
     }
 
-    private static ScalarValue OddfyieldScalar(double settlement, double maturity, double issue, double firstCoupon, double rate, ScalarValue priceValue, double redemption, int frequency, int basis)
+    private static ScalarValue OddfyieldScalar(double settlement, double maturity, double issue, double firstCoupon, double rate, ScalarValue priceValue, double redemption, int frequency, int basis, bool uses1904DateSystem)
     {
         double pr = ToNumber(priceValue);
         if (!double.IsFinite(settlement) || !double.IsFinite(maturity) || !double.IsFinite(issue) ||
@@ -292,10 +293,10 @@ public static partial class BuiltInFunctions
         if (rate < 0 || pr <= 0 || redemption <= 0) return ErrorValue.Num;
         if (frequency != 1 && frequency != 2 && frequency != 4) return ErrorValue.Num;
         if (basis < 0 || basis > 4) return ErrorValue.Num;
-        if (!TryGetFinancialDate(settlement, out DateTime sd) ||
-            !TryGetFinancialDate(maturity, out DateTime md) ||
-            !TryGetFinancialDate(issue, out DateTime id) ||
-            !TryGetFinancialDate(firstCoupon, out DateTime fcd)) return ErrorValue.Num;
+        if (!TryGetFinancialDate(settlement, out DateTime sd, uses1904DateSystem) ||
+            !TryGetFinancialDate(maturity, out DateTime md, uses1904DateSystem) ||
+            !TryGetFinancialDate(issue, out DateTime id, uses1904DateSystem) ||
+            !TryGetFinancialDate(firstCoupon, out DateTime fcd, uses1904DateSystem)) return ErrorValue.Num;
         if (!(md > fcd && fcd > sd && sd > id)) return ErrorValue.Num;
 
         double y = 0.1;
@@ -319,10 +320,10 @@ public static partial class BuiltInFunctions
         if (FirstError(args) is { } e) return e;
         var basisArg = args.Count > 7 ? args[7] : BlankValue.Instance;
         return MapScalarArgs([args[0], args[1], args[2], args[3], args[4], args[5], args[6], basisArg],
-            values => OddlpriceScalar(values[0], values[1], values[2], values[3], values[4], values[5], values[6], values[7]));
+            values => OddlpriceScalar(values[0], values[1], values[2], values[3], values[4], values[5], values[6], values[7], ctx.Uses1904DateSystem));
     }
 
-    private static ScalarValue OddlpriceScalar(ScalarValue settlementValue, ScalarValue maturityValue, ScalarValue lastInterestValue, ScalarValue rateValue, ScalarValue yieldValue, ScalarValue redemptionValue, ScalarValue frequencyValue, ScalarValue basisValue)
+    private static ScalarValue OddlpriceScalar(ScalarValue settlementValue, ScalarValue maturityValue, ScalarValue lastInterestValue, ScalarValue rateValue, ScalarValue yieldValue, ScalarValue redemptionValue, ScalarValue frequencyValue, ScalarValue basisValue, bool uses1904DateSystem)
     {
         double settlement = ToNumber(settlementValue);
         double maturity = ToNumber(maturityValue);
@@ -331,10 +332,10 @@ public static partial class BuiltInFunctions
         double redemption = ToNumber(redemptionValue);
         int frequency = (int)Math.Truncate(ToNumber(frequencyValue));
         if (!TryGetFinancialBasis(basisValue, out int basis)) return ErrorValue.Num;
-        return OddlpriceScalar(settlement, maturity, lastInterest, rate, yieldValue, redemption, frequency, basis);
+        return OddlpriceScalar(settlement, maturity, lastInterest, rate, yieldValue, redemption, frequency, basis, uses1904DateSystem);
     }
 
-    private static ScalarValue OddlpriceScalar(double settlement, double maturity, double lastInterest, double rate, ScalarValue yieldValue, double redemption, int frequency, int basis)
+    private static ScalarValue OddlpriceScalar(double settlement, double maturity, double lastInterest, double rate, ScalarValue yieldValue, double redemption, int frequency, int basis, bool uses1904DateSystem)
     {
         double yld = ToNumber(yieldValue);
         if (!double.IsFinite(settlement) || !double.IsFinite(maturity) || !double.IsFinite(lastInterest) ||
@@ -343,9 +344,9 @@ public static partial class BuiltInFunctions
         if (rate < 0 || yld < 0 || redemption <= 0) return ErrorValue.Num;
         if (frequency != 1 && frequency != 2 && frequency != 4) return ErrorValue.Num;
         if (basis < 0 || basis > 4) return ErrorValue.Num;
-        if (!TryGetFinancialDate(settlement, out DateTime sd) ||
-            !TryGetFinancialDate(maturity, out DateTime md) ||
-            !TryGetFinancialDate(lastInterest, out DateTime li)) return ErrorValue.Num;
+        if (!TryGetFinancialDate(settlement, out DateTime sd, uses1904DateSystem) ||
+            !TryGetFinancialDate(maturity, out DateTime md, uses1904DateSystem) ||
+            !TryGetFinancialDate(lastInterest, out DateTime li, uses1904DateSystem)) return ErrorValue.Num;
         if (!(md > sd && sd > li)) return ErrorValue.Num;
         return NumberResult(OddLastPrice(li, sd, md, rate, yld, redemption, frequency, basis));
     }
@@ -356,10 +357,10 @@ public static partial class BuiltInFunctions
         if (FirstError(args) is { } e) return e;
         var basisArg = args.Count > 7 ? args[7] : BlankValue.Instance;
         return MapScalarArgs([args[0], args[1], args[2], args[3], args[4], args[5], args[6], basisArg],
-            values => OddlyieldScalar(values[0], values[1], values[2], values[3], values[4], values[5], values[6], values[7]));
+            values => OddlyieldScalar(values[0], values[1], values[2], values[3], values[4], values[5], values[6], values[7], ctx.Uses1904DateSystem));
     }
 
-    private static ScalarValue OddlyieldScalar(ScalarValue settlementValue, ScalarValue maturityValue, ScalarValue lastInterestValue, ScalarValue rateValue, ScalarValue priceValue, ScalarValue redemptionValue, ScalarValue frequencyValue, ScalarValue basisValue)
+    private static ScalarValue OddlyieldScalar(ScalarValue settlementValue, ScalarValue maturityValue, ScalarValue lastInterestValue, ScalarValue rateValue, ScalarValue priceValue, ScalarValue redemptionValue, ScalarValue frequencyValue, ScalarValue basisValue, bool uses1904DateSystem)
     {
         double settlement = ToNumber(settlementValue);
         double maturity = ToNumber(maturityValue);
@@ -368,10 +369,10 @@ public static partial class BuiltInFunctions
         double redemption = ToNumber(redemptionValue);
         int frequency = (int)Math.Truncate(ToNumber(frequencyValue));
         if (!TryGetFinancialBasis(basisValue, out int basis)) return ErrorValue.Num;
-        return OddlyieldScalar(settlement, maturity, lastInterest, rate, priceValue, redemption, frequency, basis);
+        return OddlyieldScalar(settlement, maturity, lastInterest, rate, priceValue, redemption, frequency, basis, uses1904DateSystem);
     }
 
-    private static ScalarValue OddlyieldScalar(double settlement, double maturity, double lastInterest, double rate, ScalarValue priceValue, double redemption, int frequency, int basis)
+    private static ScalarValue OddlyieldScalar(double settlement, double maturity, double lastInterest, double rate, ScalarValue priceValue, double redemption, int frequency, int basis, bool uses1904DateSystem)
     {
         double pr = ToNumber(priceValue);
         if (!double.IsFinite(settlement) || !double.IsFinite(maturity) || !double.IsFinite(lastInterest) ||
@@ -380,9 +381,9 @@ public static partial class BuiltInFunctions
         if (rate < 0 || pr <= 0 || redemption <= 0) return ErrorValue.Num;
         if (frequency != 1 && frequency != 2 && frequency != 4) return ErrorValue.Num;
         if (basis < 0 || basis > 4) return ErrorValue.Num;
-        if (!TryGetFinancialDate(settlement, out DateTime sd) ||
-            !TryGetFinancialDate(maturity, out DateTime md) ||
-            !TryGetFinancialDate(lastInterest, out DateTime li)) return ErrorValue.Num;
+        if (!TryGetFinancialDate(settlement, out DateTime sd, uses1904DateSystem) ||
+            !TryGetFinancialDate(maturity, out DateTime md, uses1904DateSystem) ||
+            !TryGetFinancialDate(lastInterest, out DateTime li, uses1904DateSystem)) return ErrorValue.Num;
         if (!(md > sd && sd > li)) return ErrorValue.Num;
 
         double daysInCoupon = CouponPeriodDays(li, frequency, basis);

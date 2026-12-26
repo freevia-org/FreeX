@@ -41,7 +41,10 @@ public sealed class ChartSeriesTableOrderTests
         }
         var request = ChartLayoutRequestBuilder.TryBuild(chart, new PlotRect(0, 0, 400, 300),
             (ChartLayoutRequestBuilder.ChartCellAccessor)Missing, new Measurer())!;
-        Assert.Equal(new[] { "A", type == ChartType.Bar ? "1.25" : "1.250", "2.5000" }, request.DataTableRows![1]);
+        // Excel's series-by-category table: one row per series, one column per category.
+        Assert.Equal(new[] { "", "A" }, request.DataTableRows![0]);
+        Assert.Equal(new[] { "Primary", type == ChartType.Bar ? "1.25" : "1.250" }, request.DataTableRows[1]);
+        Assert.Equal(new[] { "Secondary", "2.5000" }, request.DataTableRows[2]);
     }
 
     [Fact]
@@ -57,8 +60,9 @@ public sealed class ChartSeriesTableOrderTests
         var request = ChartLayoutRequestBuilder.TryBuild(chart, new PlotRect(0, 0, 400, 300),
             (ChartLayoutRequestBuilder.ChartCellAccessor)Read, new Measurer())!;
         Assert.Equal(new[] { 1, 0 }, request.Series.Select(series => series.SeriesIndex));
-        Assert.Equal(new[] { "", "* R1C3", "* R1C2" }, request.DataTableRows![0]);
-        Assert.Equal(new[] { "R2C1", "R2C3", "R2C2" }, request.DataTableRows[1]);
+        Assert.Equal(new[] { "", "R2C1", "R3C1" }, request.DataTableRows![0]);
+        Assert.Equal(new[] { "* R1C3", "R2C3", "R3C3" }, request.DataTableRows[1]);
+        Assert.Equal(new[] { "* R1C2", "R2C2", "R3C2" }, request.DataTableRows[2]);
         var keys = ChartDataTableLegendKeyPlanner.GetKeys(chart, request, request.DataTableRows);
         Assert.Equal(1, keys[1]);
         Assert.Equal(0, keys[2]);
@@ -82,8 +86,9 @@ public sealed class ChartSeriesTableOrderTests
         var request = ChartLayoutRequestBuilder.TryBuild(chart, new PlotRect(0, 0, 400, 300),
             (ChartLayoutRequestBuilder.ChartCellAccessor)Read, new Measurer())!;
         Assert.Equal(new[] { 1, 0 }, request.Series.Select(series => series.SeriesIndex));
-        Assert.Equal(new[] { "", "* South", "* North" }, request.DataTableRows![0]);
-        Assert.Equal(new[] { "A", "20", "10" }, request.DataTableRows[1]);
+        Assert.Equal(new[] { "", "A" }, request.DataTableRows![0]);
+        Assert.Equal(new[] { "* South", "20" }, request.DataTableRows[1]);
+        Assert.Equal(new[] { "* North", "10" }, request.DataTableRows[2]);
     }
 
     [Fact]
@@ -105,7 +110,7 @@ public sealed class ChartSeriesTableOrderTests
         }
         var request = ChartLayoutRequestBuilder.TryBuild(chart, new PlotRect(0, 0, 400, 300),
             (ChartLayoutRequestBuilder.ChartCellAccessor)Missing, new Measurer())!;
-        Assert.Equal(new[] { "A", "1.250" }, request.DataTableRows![1]);
+        Assert.Equal(new[] { "North", "1.250" }, request.DataTableRows![1]);
     }
 
     [Fact]

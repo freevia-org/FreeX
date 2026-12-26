@@ -42,7 +42,8 @@ public sealed class XlsbConditionalFormatRoundTripTests
         var records = FreeX.Core.IO.Xlsb.XlsbRecordReader.ReadAll(buffer.ToArray()).Select(r => r.Type).ToList();
 
         records.Should().Contain(FreeX.Core.IO.Xlsb.XlsbRecordType.BeginConditionalFormatting);
-        records.Count(t => t == FreeX.Core.IO.Xlsb.XlsbRecordType.BeginCFRule).Should().Be(19);
+        // Each logical rule is written once, including the rule with multiple applied ranges.
+        records.Count(t => t == FreeX.Core.IO.Xlsb.XlsbRecordType.BeginCFRule).Should().Be(18);
         records.Should().Contain([
             FreeX.Core.IO.Xlsb.XlsbRecordType.BeginColorScale,
             FreeX.Core.IO.Xlsb.XlsbRecordType.BeginDatabar,

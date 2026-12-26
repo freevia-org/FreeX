@@ -6,6 +6,7 @@ using Avalonia.Media.Imaging;
 using Avalonia.VisualTree;
 using Free.Shared.Pdf;
 using Free.Shared.Pdf.Skia;
+using Free.Shared.Shell.Avalonia;
 using SkiaSharp;
 
 using FreeX.App.Avalonia.Pdf;
@@ -282,6 +283,53 @@ public sealed class PrintPreviewPicturePixelTests
     public Task WordArtMultilineEnvelopesPaintInteriorPaths(string preset) => RenderWordArtEnvelope(preset, false);
 
     [Theory]
+    [InlineData("textArchUp")]
+    [InlineData("textCirclePour")]
+    [InlineData("textRingInside")]
+    public Task WordArtMultilineCircularPathsPaintDistinctLines(string preset) => Session.Dispatch(() =>
+    {
+        SKBitmap Render(string text)
+        {
+            var workbook = new Workbook("Circular lines");
+            var model = new DrawingShapeModel { Kind = DrawingShapeKind.Rectangle, HasFill = false, IsWordArt = true };
+            var bounds = new LayoutRect(0, 0, 240, 120);
+            var shape = new PageShapeBlock(model.Id, bounds, ShapeGeometryBuilder.Build(model.Kind, bounds),
+                DrawingObjectRenderMetadataPlanner.ResolveDrawingShapeRenderMetadata(model, workbook.Theme),
+                text, new PageTextFont("Arial", 24, true, false, new PresentationRgb(230, 0, 0)),
+                DrawingShapeTextHAlign.Center, DrawingShapeTextVAnchor.Middle, false)
+            {
+                BodyClip = bounds,
+                WordArt = new PageWordArtTextStyle(new CellColor(230, 0, 0), null, null, 0, false),
+                WordArtWarpPreset = preset
+            };
+            var layout = new PageContentLayout(1, bounds, bounds, new LayoutRect(0, 0, 0, 0),
+                Cells: [], GridLines: [], ColumnHeadings: [], RowHeadings: [], Charts: [], TextBoxes: [],
+                HeaderRuns: [], FooterRuns: [], Pictures: [], Comments: []) { Shapes = [shape] };
+            var canvas = new PrintPreviewTextCanvas { Width = 240, Height = 120 };
+            typeof(MainWindow).GetMethod("RenderPreviewInstructions",
+                System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!
+                .Invoke(null, [canvas, PrintPreviewInstructionBuilder.Build(layout).Instructions, workbook]);
+            canvas.Measure(new Size(240, 120));
+            canvas.Arrange(new Rect(0, 0, 240, 120));
+            canvas.GetVisualDescendants().Should().Contain(control => control.GetType().Name == "WordArtWarpControl");
+            using var rendered = new RenderTargetBitmap(new PixelSize(240, 120), new Vector(96, 96));
+            rendered.Render(canvas);
+            using var png = new MemoryStream();
+            rendered.Save(png);
+            return SKBitmap.Decode(png.ToArray())!;
+        }
+
+        using var single = Render("MMMMMMMM");
+        using var multiple = Render("MMMMMMMM\nMMMMMMMM\nMMMMMMMM");
+        static int RedInk(SKBitmap bitmap) =>
+            bitmap.Pixels.Count(pixel => pixel.Red > 150 && pixel.Green < 100 && pixel.Blue < 100);
+        RedInk(single).Should().BeGreaterThan(50);
+        RedInk(multiple).Should().BeGreaterThan(50);
+        single.Pixels.Zip(multiple.Pixels).Count(pair => pair.First != pair.Second).Should().BeGreaterThan(50);
+        return true;
+    }, CancellationToken.None);
+
+    [Theory]
     [InlineData("textCircle")]
     [InlineData("textArchUpPour")]
     [InlineData("textArchDownPour")]
@@ -449,6 +497,63 @@ public sealed class PrintPreviewPicturePixelTests
         if (preset == "textWave2") Ink(50, 80).Top.Should().BeGreaterThan(Ink(160, 190).Top + 8);
         if (preset == "textDoubleWave1") Ink(24, 42).Top.Should().BeLessThan(Ink(78, 96).Top - 4);
         if (preset == "textWave4") Ink(24, 42).Top.Should().BeGreaterThan(Ink(78, 96).Top + 4);
+        return true;
+    }, CancellationToken.None);
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task WordArtGradientSpansTheTextBox(bool warped) => Session.Dispatch(() =>
+    {
+        var workbook = new Workbook("WordArt");
+        var model = new DrawingShapeModel { Kind = DrawingShapeKind.Rectangle, HasFill = false };
+        var bounds = new LayoutRect(0, 0, 240, 150);
+        var shape = new PageShapeBlock(model.Id, bounds, ShapeGeometryBuilder.Build(model.Kind, bounds),
+            DrawingObjectRenderMetadataPlanner.ResolveDrawingShapeRenderMetadata(model, workbook.Theme),
+            warped ? "MMMMMMMM" : "MMMM\nMMMM", new PageTextFont("Arial", 36, true, false, new PresentationRgb(230, 0, 0)),
+            DrawingShapeTextHAlign.Center, DrawingShapeTextVAnchor.Middle, false)
+        {
+            BodyClip = bounds,
+            WordArt = new PageWordArtTextStyle(new CellColor(230, 0, 0), new CellColor(0, 0, 230), null, 0, false,
+                warped ? 0 : 5400000),
+            WordArtWarpPreset = warped ? "textWave1" : null
+        };
+        var layout = new PageContentLayout(1, bounds, bounds, new LayoutRect(0, 0, 0, 0),
+            Cells: [], GridLines: [], ColumnHeadings: [], RowHeadings: [], Charts: [], TextBoxes: [],
+            HeaderRuns: [], FooterRuns: [], Pictures: [], Comments: []) { Shapes = [shape] };
+        var canvas = new PrintPreviewTextCanvas { Width = 240, Height = 150, Background = Brushes.White };
+        typeof(MainWindow).GetMethod("RenderPreviewInstructions",
+            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!
+            .Invoke(null, [canvas, PrintPreviewInstructionBuilder.Build(layout).Instructions, workbook]);
+        canvas.Measure(new Size(240, 150));
+        canvas.Arrange(new Rect(0, 0, 240, 150));
+        using var rendered = new RenderTargetBitmap(new PixelSize(240, 150), new Vector(96, 96));
+        rendered.Render(canvas);
+        using var png = new MemoryStream();
+        rendered.Save(png);
+        using var bitmap = SKBitmap.Decode(png.ToArray())!;
+        var upperRed = 0;
+        var lowerBlue = 0;
+        double firstDifference = 0, secondDifference = 0;
+        var firstCount = 0;
+        var secondCount = 0;
+        for (var y = 0; y < 150; y++)
+        for (var x = 0; x < 240; x++)
+        {
+            var pixel = bitmap.GetPixel(x, y);
+            if ((warped ? x < 120 : y < 75) && pixel.Red > pixel.Blue + 60 && pixel.Red > pixel.Green + 60) upperRed++;
+            if ((warped ? x >= 120 : y >= 75) && pixel.Blue > pixel.Red + 60 && pixel.Blue > pixel.Green + 60) lowerBlue++;
+            if (pixel.Green < 150 && Math.Abs(pixel.Red - pixel.Blue) > 10)
+            {
+                if (warped ? x < 120 : y < 75) { firstDifference += pixel.Red - pixel.Blue; firstCount++; }
+                else { secondDifference += pixel.Red - pixel.Blue; secondCount++; }
+            }
+        }
+        upperRed.Should().BeGreaterThan(100);
+        lowerBlue.Should().BeGreaterThan(100);
+        var minimumDifference = warped ? 55 : 25;
+        (firstDifference / firstCount).Should().BeGreaterThan(minimumDifference);
+        (secondDifference / secondCount).Should().BeLessThan(-minimumDifference);
         return true;
     }, CancellationToken.None);
 
@@ -1576,15 +1681,37 @@ public sealed class PrintPreviewPicturePixelTests
     }, CancellationToken.None);
 
     [Theory]
+    [InlineData(ChartType.Column)]
+    [InlineData(ChartType.StackedColumn)]
+    [InlineData(ChartType.PercentStackedColumn)]
+    [InlineData(ChartType.Line)]
     [InlineData(ChartType.Pie)]
+    [InlineData(ChartType.ThreeDPie)]
+    [InlineData(ChartType.Doughnut)]
+    [InlineData(ChartType.Bar)]
+    [InlineData(ChartType.StackedBar)]
+    [InlineData(ChartType.PercentStackedBar)]
+    [InlineData(ChartType.Scatter)]
+    [InlineData(ChartType.Bubble)]
+    [InlineData(ChartType.Area)]
+    [InlineData(ChartType.StackedArea)]
+    [InlineData(ChartType.PercentStackedArea)]
+    [InlineData(ChartType.Radar)]
     [InlineData(ChartType.Funnel)]
     [InlineData(ChartType.Histogram)]
     [InlineData(ChartType.Pareto)]
     [InlineData(ChartType.BoxAndWhisker)]
     [InlineData(ChartType.Treemap)]
     [InlineData(ChartType.Sunburst)]
+    [InlineData(ChartType.Waterfall)]
     [InlineData(ChartType.Surface)]
+    [InlineData(ChartType.ThreeDColumn)]
+    [InlineData(ChartType.ThreeDBar)]
+    [InlineData(ChartType.ThreeDArea)]
+    [InlineData(ChartType.ThreeDLine)]
     [InlineData(ChartType.ThreeDSurface)]
+    [InlineData(ChartType.PieOfPie)]
+    [InlineData(ChartType.BarOfPie)]
     public Task AdvancedChartFamilyPrintPreviewRendersChartContent(ChartType chartType) => Session.Dispatch(() =>
     {
         var workbook = new Workbook();
@@ -1635,6 +1762,7 @@ public sealed class PrintPreviewPicturePixelTests
     [InlineData(ChartType.Sunburst)]
     [InlineData(ChartType.Surface)]
     [InlineData(ChartType.ThreeDSurface)]
+    [InlineData(ChartType.Column)]
     public Task ChartFamily_PrintPreviewAndPdfRastersSharePrintedGeometry(ChartType chartType) => Session.Dispatch(() =>
     {
         var workbook = new Workbook { Name = $"{chartType}RasterParity.xlsx" };
@@ -1667,6 +1795,7 @@ public sealed class PrintPreviewPicturePixelTests
             Width = 360,
             Height = 240,
             ShowLegend = false,
+            DataTable = new ChartDataTableModel { ShowLegendKeys = true, ShowOutline = true },
             ShowDataLabels = chartType == ChartType.Pie,
             ShowDataLabelCategoryName = chartType == ChartType.Pie,
             DataLabelPosition = ChartDataLabelPosition.OutsideEnd,
@@ -1751,6 +1880,36 @@ public sealed class PrintPreviewPicturePixelTests
             $"both {chartType} outputs should contain printed chart geometry in the same page bounds");
         seriesOverlap.IoU.Should().BeGreaterThan(0.7,
             $"Avalonia preview and PDF colored series geometry should occupy substantially the same printed pixels ({chartType})");
+        var chartText = GetScaledChartVisual(previewCanvas).GetVisualDescendants().OfType<TextBlock>().ToArray();
+        var previewLabels = chartText.Select(label => label.Text ?? string.Empty).ToArray();
+        previewLabels.Should().Contain(label => label.Contains("Sales", StringComparison.Ordinal),
+            $"the {chartType} Avalonia chart data table should include its first series");
+        previewLabels.Should().Contain(label => label.Contains("Costs", StringComparison.Ordinal),
+            $"the {chartType} Avalonia chart data table should include its second series");
+        if (OperatingSystem.IsMacOS())
+        {
+            var dataTableLabels = chartText.Where(label =>
+                label.Text?.Contains("Sales", StringComparison.Ordinal) == true ||
+                label.Text?.Contains("Costs", StringComparison.Ordinal) == true).ToArray();
+            dataTableLabels
+                .Should().NotBeEmpty($"the {chartType} Mac chart data table should expose its series labels");
+            dataTableLabels
+                .Should().OnlyContain(label => label.FontFamily.Name == AvaloniaCompactDialogChrome.MacOsUiFontFamily.Name,
+                    $"the {chartType} chart data table should use the Mac UI font chain");
+        }
+        var pdfLabels = pdfPage.Ops.OfType<PdfText>().Select(label => label.Text).ToArray();
+        pdfLabels.Should().Contain(label => label.Contains("Sales", StringComparison.Ordinal),
+            $"the {chartType} PDF chart data table should include its first series");
+        pdfLabels.Should().Contain(label => label.Contains("Costs", StringComparison.Ordinal),
+            $"the {chartType} PDF chart data table should include its second series");
+        if (chartType == ChartType.Column)
+        {
+            var tableTop = top + (bottom - top) * 70 / 100;
+            var tableInk = CountPixelMaskOverlap(previewBitmap, pdfBitmap, left, tableTop, right, bottom, IsNeutralInk);
+            Console.WriteLine($"Column data table preview/PDF neutral ink IoU={tableInk.IoU:F3}");
+            tableInk.Intersection.Should().BeGreaterThan(30,
+                "the chart footer should paint corresponding table lines and text in both outputs");
+        }
         if (chartType == ChartType.Pie)
         {
             var neutralOverlap = CountPixelMaskOverlap(previewBitmap, pdfBitmap, left, top, right, bottom, IsNeutralInk);
@@ -1979,9 +2138,12 @@ public sealed class PrintPreviewPicturePixelTests
     }
 
     [Theory]
-    [InlineData("AV office")]
-    [InlineData("سلام")]
-    public Task StraightWordArtRetainsWholeLineShaping(string text) => Session.Dispatch(() =>
+    [InlineData("AV office", false)]
+    [InlineData("سلام", true)]
+    [InlineData("abc שלום 123", false)]
+    [InlineData("ABC سلام 123", false)]
+    [InlineData("שלום Hello 123", true)]
+    public Task StraightWordArtRetainsWholeLineShaping(string text, bool rightToLeft) => Session.Dispatch(() =>
     {
         const int width = 320, height = 80;
         var font = new FontFamily("Arial");
@@ -1989,6 +2151,8 @@ public sealed class PrintPreviewPicturePixelTests
         var warped = (Control)Activator.CreateInstance(type, text, "textSlantUp", 40d, font,
             FontWeight.Normal, FontStyle.Normal, false, Brushes.Black, null,
             new[] { new DrawingShapeAdjustValue("adj", "val 0") })!;
+        type.GetProperty("ParagraphDirections", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+            .SetValue(warped, new[] { rightToLeft });
         byte[] Capture(Control control)
         {
             control.Width = width;
@@ -2003,7 +2167,7 @@ public sealed class PrintPreviewPicturePixelTests
         }
 
         using var actual = SKBitmap.Decode(Capture(warped))!;
-        using var expected = SKBitmap.Decode(Capture(new ShapedLineReference(text, font)))!;
+        using var expected = SKBitmap.Decode(Capture(new ShapedLineReference(text, font, rightToLeft)))!;
         var intersection = 0;
         var union = 0;
         for (var y = 0; y < height; y++)
@@ -2020,12 +2184,109 @@ public sealed class PrintPreviewPicturePixelTests
         return true;
     }, CancellationToken.None);
 
-    private sealed class ShapedLineReference(string text, FontFamily font) : Control
+    [Theory]
+    [InlineData(false, false, "שלום")]
+    [InlineData(true, false, "שלום")]
+    [InlineData(false, true, "שלום")]
+    [InlineData(true, true, "שלום")]
+    [InlineData(false, false, "سلام")]
+    [InlineData(true, false, "سلام")]
+    [InlineData(false, true, "سلام")]
+    [InlineData(true, true, "سلام")]
+    public Task DistributedWorksheetTextPaintsMixedRunsInVisualOrder(bool rtl, bool sheetRtl, string strongRtl) => Session.Dispatch(() =>
+    {
+        if (!OperatingSystem.IsMacOS()) return true;
+        const int width = 400, height = 60;
+        var source = new TextBlock
+        {
+            FontFamily = new FontFamily("Arial"), FontSize = 30,
+            FlowDirection = rtl ? FlowDirection.RightToLeft : FlowDirection.LeftToRight,
+            TextWrapping = TextWrapping.NoWrap
+        };
+        void Add(string text, IBrush color) => source.Inlines!.Add(new global::Avalonia.Controls.Documents.Run(text)
+            { Foreground = color });
+        Add("abc", Brushes.Red);
+        Add(" ", Brushes.Black);
+        Add(strongRtl, Brushes.Blue);
+        Add(" ", Brushes.Black);
+        Add("123", Brushes.Green);
+        var type = typeof(MainWindow).Assembly.GetType("FreeX.App.Avalonia.DistributedCellText")!;
+        var create = type.GetMethod("Create", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Public)!;
+        var control = (Control)create.Invoke(null, [source, (double)width, (double)height, true, null])!;
+        var parent = new Border
+        {
+            Width = width, Height = height, Child = control,
+            FlowDirection = sheetRtl ? FlowDirection.RightToLeft : FlowDirection.LeftToRight
+        };
+        parent.Measure(new Size(width, height));
+        parent.Arrange(new Rect(0, 0, width, height));
+        using var rendered = new RenderTargetBitmap(new PixelSize(width, height), new Vector(96, 96));
+        rendered.Render(parent);
+        using var stream = new MemoryStream();
+        rendered.Save(stream);
+        using var bitmap = SKBitmap.Decode(stream.ToArray())!;
+        double Center(Func<SKColor, bool> matches)
+        {
+            long sum = 0, count = 0;
+            for (var y = 0; y < height; y++)
+            for (var x = 0; x < width; x++)
+                if (matches(bitmap.GetPixel(x, y))) { sum += x; count++; }
+            count.Should().BeGreaterThan(20);
+            return sum / (double)count;
+        }
+        var latin = Center(c => c.Alpha > 100 && c.Red > 180 && c.Green < 80 && c.Blue < 80);
+        var hebrew = Center(c => c.Alpha > 100 && c.Blue > 180 && c.Red < 80 && c.Green < 80);
+        var digits = Center(c => c.Alpha > 100 && c.Green > 70 && c.Red < 80 && c.Blue < 80);
+        if (rtl) { digits.Should().BeLessThan(hebrew); hebrew.Should().BeLessThan(latin); }
+        else { latin.Should().BeLessThan(digits); digits.Should().BeLessThan(hebrew); }
+        return true;
+    }, CancellationToken.None);
+
+    [Fact]
+    public Task OutlinedWordArtUsesAuthoredParagraphDirections() => Session.Dispatch(() =>
+    {
+        const int width = 320, height = 120;
+        var type = typeof(MainWindow).Assembly.GetType("FreeX.App.Avalonia.WordArtOutlineControl")!;
+        var control = (Control)Activator.CreateInstance(type, "שלום Hello 123\nABC سلام 123", 32d,
+            new FontFamily("Arial"), FontWeight.Normal, FontStyle.Normal, TextAlignment.Left,
+            global::Avalonia.Layout.VerticalAlignment.Top, true, false, Brushes.Black, new Pen(Brushes.Black, 1))!;
+        var directions = type.GetProperty("ParagraphDirections", System.Reflection.BindingFlags.Instance |
+            System.Reflection.BindingFlags.NonPublic)!;
+        byte[] Capture(bool rtl)
+        {
+            directions.SetValue(control, new[] { rtl, false });
+            control.Width = width;
+            control.Height = height;
+            control.Measure(new Size(width, height));
+            control.Arrange(new Rect(0, 0, width, height));
+            using var bitmap = new RenderTargetBitmap(new PixelSize(width, height), new Vector(96, 96));
+            bitmap.Render(control);
+            using var stream = new MemoryStream();
+            bitmap.Save(stream);
+            return stream.ToArray();
+        }
+        using var rtl = SKBitmap.Decode(Capture(true))!;
+        using var ltr = SKBitmap.Decode(Capture(false))!;
+        var changed = 0;
+        var unchangedSecondLine = 0;
+        for (var y = 0; y < height; y++)
+        for (var x = 0; x < width; x++)
+        {
+            var same = rtl.GetPixel(x, y).Equals(ltr.GetPixel(x, y));
+            if (y < 40 && !same) changed++;
+            if (y >= 45 && y < 80 && same && rtl.GetPixel(x, y).Alpha > 100) unchangedSecondLine++;
+        }
+        changed.Should().BeGreaterThan(100);
+        unchangedSecondLine.Should().BeGreaterThan(100);
+        return true;
+    }, CancellationToken.None);
+
+    private sealed class ShapedLineReference(string text, FontFamily font, bool rightToLeft) : Control
     {
         public override void Render(DrawingContext context)
         {
             var formatted = new FormattedText(text, System.Globalization.CultureInfo.CurrentCulture,
-                FlowDirection.LeftToRight, new Typeface(font), 40, Brushes.Black);
+                rightToLeft ? FlowDirection.RightToLeft : FlowDirection.LeftToRight, new Typeface(font), 40, Brushes.Black);
             var geometry = formatted.BuildGeometry(new Point(0, 0));
             using (context.PushTransform(Matrix.CreateScale(
                        Bounds.Width / formatted.WidthIncludingTrailingWhitespace, Bounds.Height / formatted.Height)))

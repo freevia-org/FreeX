@@ -1,3 +1,4 @@
+using Free.Shared.Drawing.ConditionalFormatting;
 using FreeX.App.Presentation.DrawingUI;
 using FreeX.App.Presentation.Text;
 using FreeX.App.Presentation;
@@ -92,6 +93,8 @@ public readonly record struct PrintPreviewPaintInstruction(
     public PagePictureBlock? PictureBlock { get; init; }
     public PageOleObjectBlock? OleObjectBlock { get; init; }
     public PageTextBoxBlock? TextBoxBlock { get; init; }
+    /// <summary>Text painted by a drawing visual that remains available for preview search and selection.</summary>
+    public bool SearchOnly { get; init; }
     /// <summary>A complete paragraph that must be shaped together for bidirectional text.</summary>
     public ResolvedShapeTextParagraph? RichParagraph { get; init; }
     public bool TextRightToLeft { get; init; }
@@ -373,7 +376,7 @@ public static class PrintPreviewInstructionBuilder
             else if (cell.Fill is { } fill)
                 instructions.Add(PrintPreviewPaintInstruction.Rectangle(cell.Bounds, fill));
             if (cell.FillPattern is { Pattern.Kind: not CellFillPatternPlanKind.None } pattern)
-                AddCellFillPattern(instructions, cell.Bounds, cell.Fill, pattern, cell.FillPatternScale);
+                AddCellFillPattern(instructions, cell.Bounds, cell.Fill, pattern, cell.FillPatternScale, cell.FillGradient is not null);
         }
 
         // 3b. Data-bar / icon-set conditional-format overlays, painted over the cell fill and under
@@ -393,7 +396,7 @@ public static class PrintPreviewInstructionBuilder
         // 3c. In-cell sparklines sit over the fills/conditional-format marks and under printed
         // gridlines, borders, and text, matching the desktop print renderer's cell paint order.
         foreach (var sparkline in layout.Sparklines)
-            AddSparkline(instructions, sparkline);
+            AddSparkline(instructions, sparkline, layout.PrintBlackAndWhite);
 
         // 4. Gridlines.
         var gridLineColor = layout.PrintBlackAndWhite ? HeadingTextColor : GridLineColor;
@@ -420,7 +423,8 @@ public static class PrintPreviewInstructionBuilder
                 AddCellTextLayout(instructions, cell, textLayout);
             else if (!string.IsNullOrEmpty(cell.Text))
                 instructions.Add(PrintPreviewPaintInstruction.TextRun(
-                    cell.TextOrigin, cell.Bounds.Width, cell.Text, cell.Font, PageTextAlignment.Left));
+                    cell.TextOrigin, cell.Bounds.Width, cell.Text, cell.Font, PageTextAlignment.Left)
+                    with { TextRightToLeft = cell.TextIsRightToLeft });
             foreach (var stroke in cell.AccountingUnderlines)
                 instructions.Add(PrintPreviewPaintInstruction.Line(new(stroke.X1, stroke.Y),
                     new(stroke.X2, stroke.Y), cell.Font.Color, stroke.Thickness));
@@ -451,6 +455,7 @@ public static class PrintPreviewInstructionBuilder
                 case SelectionPaneObjectKind.Shape when shapes.TryGetValue(entry.Id, out var shape):
                     instructions.Add(new PrintPreviewPaintInstruction(PrintPreviewPaintKind.Shape, 0, 0, 0, 0,
                         null, null, 0, "", default, PageTextAlignment.Left) { ShapeBlock = shape, ShapeClip = shape.BodyClip });
+                    AddShapeSearchText(instructions, shape, textMeasurer);
                     break;
                 case SelectionPaneObjectKind.Chart when charts.TryGetValue(entry.Id, out var chart):
                     instructions.Add(new PrintPreviewPaintInstruction(
@@ -518,7 +523,9 @@ public static class PrintPreviewInstructionBuilder
                         AddRichTextBoxText(instructions, textBox, richText, textMeasurer);
                     else if (!string.IsNullOrEmpty(textBox.Text))
                         instructions.Add(PrintPreviewPaintInstruction.TextRun(new LayoutPoint(textBox.TextBounds.Left, textBox.TextBounds.Top),
-                            textBox.TextBounds.Width, textBox.Text, textBox.Font, textBox.HorizontalAlignment switch
+                            textBox.TextBounds.Width, textBox.Text,
+                            textBox.ForceBlackText ? textBox.Font with { Color = new PresentationRgb(0, 0, 0) } : textBox.Font,
+                            textBox.HorizontalAlignment switch
                             {
                                 DrawingShapeTextHAlign.Center => PageTextAlignment.Center,
                                 DrawingShapeTextHAlign.Right => PageTextAlignment.Right,
@@ -601,8 +608,11 @@ public static class PrintPreviewInstructionBuilder
         }
     }
 
-    private static void AddSparkline(List<PrintPreviewPaintInstruction> instructions, PageSparklineBlock block)
+    private static void AddSparkline(List<PrintPreviewPaintInstruction> instructions, PageSparklineBlock block, bool blackAndWhite)
     {
+        PresentationRgb PrintColor(CellColor color) =>
+            blackAndWhite ? new PresentationRgb(0, 0, 0) : PresentationRgb.FromCellColor(color);
+
         var model = block.Sparkline;
         var values = block.Values;
         var bounds = block.Bounds;
@@ -613,13 +623,13 @@ public static class PrintPreviewInstructionBuilder
         if (model.ShowAxis && SparklineAxisLinePlanner.ResolveY(model.Kind, values, bounds,
                 block.AxisScale.Minimum, block.AxisScale.Maximum) is { } axisY)
             instructions.Add(PrintPreviewPaintInstruction.Line(new(bounds.Left, axisY), new(bounds.Right, axisY),
-                PresentationRgb.FromCellColor(model.AxisColor ?? SparklineDefaultAxisColor), 0.75) with { Clip = bounds });
+                PrintColor(model.AxisColor ?? SparklineDefaultAxisColor), 0.75) with { Clip = bounds });
 
         if (model.Kind == SparklineKind.Line)
         {
             var line = SparklineLayoutEngine.CalculateLineLayout(model, values, bounds,
                 block.AxisScale.Minimum, block.AxisScale.Maximum, block.DateAxisPositions);
-            var color = PresentationRgb.FromCellColor(series);
+            var color = PrintColor(series);
             var thickness = (model.LineWeight ?? 0.75) * (96.0 / 72.0);
             foreach (var segment in line.Segments)
                 instructions.Add(PrintPreviewPaintInstruction.Line(segment.Start, segment.End, color, thickness) with { Clip = bounds });
@@ -631,7 +641,7 @@ public static class PrintPreviewInstructionBuilder
             foreach (var (index, pointAt) in points)
             {
                 if (markerColors[index] is { } markerColor)
-                    AddSparklineDot(instructions, pointAt, 2, PresentationRgb.FromCellColor(markerColor), bounds);
+                    AddSparklineDot(instructions, pointAt, 2, PrintColor(markerColor), bounds);
             }
             return;
         }
@@ -643,7 +653,7 @@ public static class PrintPreviewInstructionBuilder
         var bars = SparklineLayoutEngine.CalculateColumnLayout(
             model, values, bounds, block.AxisScale.MaximumAbsolute, block.DateAxisPositions);
         for (var i = 0; i < Math.Min(bars.Bars.Count, colors.Count); i++)
-            instructions.Add(PrintPreviewPaintInstruction.Rectangle(bars.Bars[i].Rect, PresentationRgb.FromCellColor(colors[i])));
+            instructions.Add(PrintPreviewPaintInstruction.Rectangle(bars.Bars[i].Rect, PrintColor(colors[i])));
     }
 
     private static void AddSparklineDot(List<PrintPreviewPaintInstruction> instructions, LayoutPoint point,
@@ -651,13 +661,43 @@ public static class PrintPreviewInstructionBuilder
         instructions.Add(PrintPreviewPaintInstruction.Ellipse(
             new LayoutRect(point.X - radius, point.Y - radius, radius * 2, radius * 2), color) with { Clip = clip });
 
+    private static void AddShapeSearchText(List<PrintPreviewPaintInstruction> instructions, PageShapeBlock shape, ITextMeasurer? measurer)
+    {
+        if (string.IsNullOrWhiteSpace(shape.Text)) return;
+        var inset = shape.WordArt is null ? shape.EffectiveTextInsets : new Free.Shared.Drawing.TextFrameInsets(0, 0, 0, 0);
+        var bounds = shape.Bounds;
+        var textBounds = new LayoutRect(bounds.Left + inset.Left, bounds.Top + inset.Top,
+            Math.Max(0, bounds.Width - inset.Left - inset.Right), Math.Max(0, bounds.Height - inset.Top - inset.Bottom));
+        var box = new PageTextBoxBlock(shape.Id, bounds, textBounds, shape.Text, null, 0, null, 0, shape.TextFont)
+        {
+            BodyClip = shape.BodyClip, RichText = shape.RichText, DefaultTextFamily = shape.DefaultTextFamily,
+            TextScale = shape.TextScale, ForceBlackText = shape.BlackAndWhite, TextWrap = shape.TextWrap,
+            RotationDegrees = shape.Appearance.Transform.RotationDegrees,
+            HorizontalAlignment = shape.TextHorizontalAlignment, VerticalAlignment = shape.TextVerticalAlignment
+        };
+        if (shape.RichText is { } rich && measurer is not null)
+            // The painted shape uses 11 pt for runs without an explicit size. Match that
+            // size when laying out the transparent selection layer.
+            AddRichTextBoxText(instructions, box, rich, measurer, searchOnly: true,
+                defaultFontSize: 11 * (96d / 72) * box.TextScale);
+        else
+            instructions.Add(PrintPreviewPaintInstruction.TextRun(new(textBounds.Left, textBounds.Top),
+                textBounds.Width, shape.Text, shape.TextFont, shape.TextHorizontalAlignment switch
+                {
+                    DrawingShapeTextHAlign.Center => PageTextAlignment.Center,
+                    DrawingShapeTextHAlign.Right => PageTextAlignment.Right,
+                    _ => PageTextAlignment.Left
+                }) with { TextBoxBlock = box, SearchOnly = true });
+    }
+
     private static void AddRichTextBoxText(List<PrintPreviewPaintInstruction> instructions,
-        PageTextBoxBlock box, IReadOnlyList<ResolvedShapeTextParagraph> paragraphs, ITextMeasurer measurer)
+        PageTextBoxBlock box, IReadOnlyList<ResolvedShapeTextParagraph> paragraphs, ITextMeasurer measurer,
+        bool searchOnly = false, double? defaultFontSize = null)
     {
         var bounds = box.TextBounds;
-        var font = new PageTextFont(box.DefaultTextFamily ?? box.Font.FontFamily, 12 * box.TextScale,
+        var font = new PageTextFont(box.DefaultTextFamily ?? box.Font.FontFamily, defaultFontSize ?? 12 * box.TextScale,
             false, false, new PresentationRgb(0, 0, 0));
-        var lines = ShapeRichTextLayout.Layout(paragraphs, font, box.TextScale, bounds.Width, true, measurer);
+        var lines = ShapeRichTextLayout.Layout(paragraphs, font, box.TextScale, bounds.Width, box.TextWrap, measurer);
         var height = lines.Sum(line => line.Height);
         var y = bounds.Top + (box.VerticalAlignment switch
         {
@@ -677,7 +717,7 @@ public static class PrintPreviewInstructionBuilder
             {
                 var paragraphText = string.Concat(paragraph.Inlines.Select(i =>
                     i.Kind == DrawingShapeTextInlineKind.Break ? "\n" : i.Text));
-                var paragraphLines = ShapeRichTextLayout.Layout([paragraph], font, box.TextScale, bounds.Width, true, measurer);
+                var paragraphLines = ShapeRichTextLayout.Layout([paragraph], font, box.TextScale, bounds.Width, box.TextWrap, measurer);
                 var paragraphHeight = paragraphLines.Sum(line => line.Height);
                 if (y >= bounds.Bottom) break;
                 if (paragraphText.Length > 0 && paragraphLines.Count > 0)
@@ -697,7 +737,8 @@ public static class PrintPreviewInstructionBuilder
                         TextBoxTextClip = bounds,
                         Clip = box.BodyClip,
                         ForceBlackText = box.ForceBlackText,
-                        TextScale = box.TextScale
+                        TextScale = box.TextScale,
+                        SearchOnly = searchOnly
                     });
                 }
                 sourceOffset += paragraphText.Length + 1;
@@ -735,9 +776,10 @@ public static class PrintPreviewInstructionBuilder
                         TextBoxFlipHorizontal = box.FlipHorizontal,
                         TextBoxFlipVertical = box.FlipVertical,
                         TextBoxTextClip = bounds,
-                        Clip = box.BodyClip
+                        Clip = box.BodyClip,
+                        SearchOnly = searchOnly
                     });
-                    if (run.Underline && run.Width > 0)
+                    if (!searchOnly && run.Underline && run.Width > 0)
                     {
                         var underlineY = baseline + run.Font.FontSize * 0.1;
                         LayoutPoint Rotate(LayoutPoint point)
@@ -745,8 +787,6 @@ public static class PrintPreviewInstructionBuilder
                             var radians = box.RotationDegrees * Math.PI / 180;
                             var dx = point.X - center.X;
                             var dy = point.Y - center.Y;
-                            if (box.FlipHorizontal) dx = -dx;
-                            if (box.FlipVertical) dy = -dy;
                             return new(center.X + dx * Math.Cos(radians) - dy * Math.Sin(radians),
                                 center.Y + dx * Math.Sin(radians) + dy * Math.Cos(radians));
                         }
@@ -839,6 +879,7 @@ public static class PrintPreviewInstructionBuilder
             {
                 Baseline = line.Baseline,
                 Clip = textLayout.Clip,
+                TextRightToLeft = cell.TextIsRightToLeft,
                 TextSource = offsets.Count == textLayout.Lines.Count ? new(firstInstruction, cell.Text, offsets[lineIndex]) : null
             });
             lineIndex++;
@@ -884,11 +925,12 @@ public static class PrintPreviewInstructionBuilder
     }
 
     private static void AddCellFillPattern(List<PrintPreviewPaintInstruction> instructions, LayoutRect bounds,
-        PresentationRgb? background, CellFillMaterializationPlan fill, double scale)
+        PresentationRgb? background, CellFillMaterializationPlan fill, double scale, bool overlayGradient)
     {
         if (fill.PatternColor is not { } foreground || bounds.Width <= 0 || bounds.Height <= 0 || scale <= 0)
             return;
-        if (fill.Pattern.Kind == CellFillPatternPlanKind.Opacity)
+        // A solid background can be preblended. A gradient needs a translucent overlay.
+        if (fill.Pattern.Kind == CellFillPatternPlanKind.Opacity && !overlayGradient)
         {
             var back = background is { } color ? new CellColor(color.R, color.G, color.B) : CellColor.White;
             instructions.Add(PrintPreviewPaintInstruction.Rectangle(bounds,

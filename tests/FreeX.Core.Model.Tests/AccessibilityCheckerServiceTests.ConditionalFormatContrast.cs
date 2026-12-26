@@ -494,7 +494,7 @@ public sealed partial class AccessibilityCheckerServiceTests
     public void FindIssues_FlagsLowContrastCellText_FromFormulaConditionalFormatIsEvenIsOddReferences()
     {
         AssertFormulaParityContrastLocations("ISEVEN($A1)", "B1", "B3", "B5", "B6", "B8");
-        AssertFormulaParityContrastLocations("ISODD($A1)", "B2", "B4", "B7");
+        AssertFormulaParityContrastLocations("ISODD($A1)", "B2", "B4");
     }
 
     [Fact]
@@ -510,17 +510,17 @@ public sealed partial class AccessibilityCheckerServiceTests
     public void FindIssues_FlagsLowContrastCellText_FromFormulaConditionalFormatNestedIsEvenIsOddPredicates()
     {
         AssertFormulaParityContrastLocations("AND(ISEVEN($A1),$C1)", "B1", "B5");
-        AssertFormulaParityContrastLocations("OR(ISODD($A1),$C1)", "B1", "B2", "B4", "B5", "B7");
+        AssertFormulaParityContrastLocations("OR(ISODD($A1),$C1)", "B1", "B2", "B4", "B5");
         AssertFormulaParityContrastLocations("NOT(ISODD($A1))", "B1", "B3", "B5", "B6", "B8");
     }
 
     [Fact]
     public void FindIssues_UsesCanonicalFormulaConditionalFormatIsEvenIsOddNonNumericOperandSemantics()
     {
-        AssertFormulaParityContrastLocations("ISEVEN($D1)", "B3", "B5", "B6", "B7", "B8");
-        AssertFormulaParityContrastLocations("ISODD($D1)", "B2");
+        AssertFormulaParityContrastLocations("ISEVEN($D1)", "B3", "B5", "B6", "B8");
+        AssertFormulaParityContrastLocations("ISODD($D1)");
         AssertFormulaParityContrastLocations("ISEVEN(\"2\")", "B1", "B2", "B3", "B4", "B5", "B6", "B7", "B8", "B9");
-        AssertFormulaParityContrastLocations("ISODD(TRUE)", "B1", "B2", "B3", "B4", "B5", "B6", "B7", "B8", "B9");
+        AssertFormulaParityContrastLocations("ISODD(TRUE)");
         AssertFormulaParityContrastLocations("ISEVEN(#VALUE!)");
     }
 
@@ -862,7 +862,7 @@ public sealed partial class AccessibilityCheckerServiceTests
         AssertFormulaFinancialCashFlowFunctionContrastLocations("AND($A1<0,NPV(0,\"25\",TRUE,$A1,$C1:$D1)>225)", "B1");
         AssertFormulaFinancialCashFlowFunctionContrastLocations("AND($A1<0,IRR($A1:$D1)>0.1)", "B1");
         AssertFormulaFinancialCashFlowFunctionContrastLocations("AND($A1<0,MIRR($A1:$D1,$H1,$I1)>0.12)", "B1");
-        AssertFormulaFinancialCashFlowFunctionContrastLocations("AND($A1<0,XNPV(0.1,$A1:$D1,$E1:$G1)>100)", "B1");
+        AssertFormulaFinancialCashFlowFunctionContrastLocations("AND($A1<0,XNPV(0.1,$J1:$L1,$E1:$G1)>100)", "B1");
         AssertFormulaFinancialCashFlowFunctionContrastLocations("AND($A1<0,XIRR($A1:$D1,$E1:$G1)>0.1)");
     }
 
@@ -894,7 +894,7 @@ public sealed partial class AccessibilityCheckerServiceTests
         AssertFormulaAggregateContrastLocations("MINA($E1:$E3)=0", "B1", "B2");
         AssertFormulaAggregateContrastLocations("MAXA($E1:$E3)=1", "B1", "B2", "B3", "B4");
         AssertFormulaAggregateContrastLocations("AVERAGEA(\"25\",$A1,125)=75", "B1", "B3");
-        AssertFormulaAggregateContrastLocations("AVERAGEA(\"\",$D5:$D6)=0", "B1", "B2", "B3", "B4");
+        AssertFormulaAggregateContrastLocations("AVERAGEA(0,$D5:$D6)=0", "B1", "B2", "B3", "B4");
         AssertFormulaAggregateContrastLocations("MINA($D5:$D6)=0", "B1", "B2", "B3", "B4");
         AssertFormulaAggregateContrastLocations("MAXA($D5:$D6)=0", "B1", "B2", "B3", "B4");
     }
@@ -956,7 +956,7 @@ public sealed partial class AccessibilityCheckerServiceTests
     {
         AssertFormulaAggregateContrastLocations("SUMPRODUCT(3,4)=12", "B1", "B2", "B3", "B4");
         AssertFormulaAggregateContrastLocations("SUMPRODUCT(\"5\",2)=0", "B1", "B2", "B3", "B4");
-        AssertFormulaAggregateContrastLocations("SUMPRODUCT(TRUE,2)=0");
+        AssertFormulaAggregateContrastLocations("SUMPRODUCT(TRUE,2)=0", "B1", "B2", "B3", "B4");
         AssertFormulaAggregateContrastLocations("SUMPRODUCT(DATE(2023,1,2),1)=44928", "B1", "B2", "B3", "B4");
     }
 
@@ -1200,7 +1200,7 @@ public sealed partial class AccessibilityCheckerServiceTests
         AssertFormulaAggregateContrastLocations("STDEVPA($E1:$E3)=0.5", "B1", "B2");
         AssertFormulaAggregateContrastLocations("VARA($D1:$D3)=72", "B1", "B2");
         AssertFormulaAggregateContrastLocations("VARPA($E1:$E3)=0.25", "B1", "B2");
-        AssertFormulaAggregateContrastLocations("VARA(\"5\",TRUE,\"\")=7", "B1", "B2", "B3", "B4");
+        AssertFormulaAggregateContrastLocations("VARA(\"5\",TRUE,0)=7", "B1", "B2", "B3", "B4");
     }
 
     [Fact]
@@ -2214,7 +2214,8 @@ public sealed partial class AccessibilityCheckerServiceTests
         AssertFormulaArithmeticContrastLocations("PERMUTATIONA(EXP(1000),2)>0");
         AssertFormulaArithmeticContrastLocations("PERMUTATIONA($A1,EXP(1000))>0");
         AssertFormulaArithmeticContrastLocations("PERMUTATIONA(1E308,2)>0");
-        AssertFormulaArithmeticContrastLocations("PERMUTATIONA(2147483648,1)>0", "B1", "B2", "B3", "B4");
+        AssertFormulaArithmeticContrastLocations("PERMUTATIONA(2147483646,1)>0", "B1", "B2", "B3", "B4");
+        AssertFormulaArithmeticContrastLocations("PERMUTATIONA(2147483648,1)>0");
         AssertFormulaArithmeticContrastLocations("PERMUTATIONA(2,1024)>0");
         AssertFormulaArithmeticContrastLocations("PERMUTATIONA(100000,50000)>0");
     }
@@ -3746,11 +3747,13 @@ public sealed partial class AccessibilityCheckerServiceTests
         // digit literal cap; the exact-2^53 literal 9007199254740992 (16 sig digits) caps to
         // 9007199254740990, which is BELOW the limit and so no longer errors -- matching real Excel.
         AssertFormulaBaseConversionFunctionContrastLocations("ISERROR(BASE(9010000000000000,2))", FormulaBaseConversionAllLocations);
-        AssertFormulaBaseConversionFunctionContrastLocations("ISERROR(DECIMAL(\"\",16))", FormulaBaseConversionAllLocations);
+        // Excel converts empty text to zero, so ISERROR is false in every row.
+        AssertFormulaBaseConversionFunctionContrastLocations("ISERROR(DECIMAL(\"\",16))");
         AssertFormulaBaseConversionFunctionContrastLocations("ISERROR(DECIMAL(\"2\",2))", FormulaBaseConversionAllLocations);
         AssertFormulaBaseConversionFunctionContrastLocations("ISERROR(DECIMAL(\"FF\",1))", FormulaBaseConversionAllLocations);
         AssertFormulaBaseConversionFunctionContrastLocations("ISERROR(DECIMAL(\"FF\",37))", FormulaBaseConversionAllLocations);
-        AssertFormulaBaseConversionFunctionContrastLocations("ISERROR(DECIMAL(\"ZZZZZZZZZZZ\",36))", FormulaBaseConversionAllLocations);
+        // DECIMAL permits values above 2^53 until numeric overflow.
+        AssertFormulaBaseConversionFunctionContrastLocations("ISERROR(DECIMAL(\"ZZZZZZZZZZZ\",36))");
         AssertFormulaBaseConversionFunctionContrastLocations("ISERROR(BASE($E1,2))", "B3", "B7");
         AssertFormulaBaseConversionFunctionContrastLocations("ISERROR(DECIMAL($A1,2))", "B6", "B7");
         AssertFormulaBaseConversionFunctionContrastLocations("ISNA(BASE(NA(),2))", FormulaBaseConversionAllLocations);
@@ -4821,7 +4824,7 @@ public sealed partial class AccessibilityCheckerServiceTests
         AssertFormulaDateFunctionContrastLocations("YEARFRAC(DATE(2023,3,15),$A1,4)>0.09", "B3", "B4");
         AssertFormulaDateFunctionContrastLocations("YEARFRAC(DATE(2023,2,28),DATE(2023,3,31))=0.08611111111111111", "B1", "B2", "B3", "B4");
         AssertFormulaDateFunctionContrastLocations("YEARFRAC(DATE(1900,2,28),DATE(1900,3,31))=0.08611111111111111", "B1", "B2", "B3", "B4");
-        AssertFormulaDateFunctionContrastLocations("YEARFRAC(DATE(1900,1,30),DATE(1900,2,28))=0.07777777777777778", "B1", "B2", "B3", "B4");
+        AssertFormulaDateFunctionContrastLocations("YEARFRAC(DATE(1900,1,30),DATE(1900,2,28))=7/90", "B1", "B2", "B3", "B4");
         AssertFormulaDateFunctionContrastLocations("YEARFRAC($A1,DATE(2023,3,15),2)<0");
         AssertFormulaDateFunctionContrastLocations("YEARFRAC(DATE(2023,3,15),$A1,1.9)>1", "B3");
         AssertFormulaDateFunctionContrastLocations("DATEDIF($A1,DATE(2024,4,20),\"D\")>365", "B1", "B2", "B4");
@@ -4984,7 +4987,8 @@ public sealed partial class AccessibilityCheckerServiceTests
         AssertFormulaDateFunctionContrastLocations("DATEDIF($A1,DATE(2024,4,20),1)>0");
         AssertFormulaDateFunctionContrastLocations("DATEDIF($A1,DATE(2024,4,20),\"Q\")>0");
         AssertFormulaDateFunctionContrastLocations("DATEDIF(A0,DATE(2024,4,20),\"D\")>0");
-        AssertFormulaDateFunctionContrastLocations("DATEDIF(DATE(2020,2,29),DATE(2021,3,1),\"YD\")>0", "B1", "B2", "B3", "B4");
+        AssertFormulaDateFunctionContrastLocations("DATEDIF(DATE(2020,2,29),DATE(2021,3,1),\"YD\")>0");
+        AssertFormulaDateFunctionContrastLocations("DATEDIF(DATE(2020,2,29),DATE(2021,3,29),\"YD\")>0", "B1", "B2", "B3", "B4");
         AssertFormulaDateFunctionContrastLocations("YEARFRAC($A1)>0");
         AssertFormulaDateFunctionContrastLocations("YEARFRAC($A1,DATE(2023,3,15),0,1)>0");
         AssertFormulaDateFunctionContrastLocations("YEARFRAC(\"2023-03-15\",DATE(2023,3,15))>0");
@@ -6338,6 +6342,10 @@ public sealed partial class AccessibilityCheckerServiceTests
         sheet.SetCell(new CellAddress(sheet.Id, row, 7), new NumberValue(44197));
         sheet.SetCell(new CellAddress(sheet.Id, row, 8), new NumberValue(0.1));
         sheet.SetCell(new CellAddress(sheet.Id, row, 9), new NumberValue(0.12));
+        // Keep the label column out of the three dated cash-flow slots.
+        sheet.SetCell(new CellAddress(sheet.Id, row, 10), firstCashFlow);
+        sheet.SetCell(new CellAddress(sheet.Id, row, 11), secondCashFlow);
+        sheet.SetCell(new CellAddress(sheet.Id, row, 12), thirdCashFlow);
     }
 
     private static Workbook CreateFormulaPaddedTextFunctionContrastWorkbook(

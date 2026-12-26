@@ -25,10 +25,12 @@ public sealed class SlideShowHostPlannerTests
     [InlineData("Right", SlideShowHostIntent.Advance)]
     [InlineData("Space", SlideShowHostIntent.Advance)]
     [InlineData("PageDown", SlideShowHostIntent.Advance)]
+    [InlineData("Down", SlideShowHostIntent.Advance)]
     [InlineData("Enter", SlideShowHostIntent.Advance)]
     [InlineData("Return", SlideShowHostIntent.Advance)]
     [InlineData("Left", SlideShowHostIntent.Back)]
     [InlineData("PageUp", SlideShowHostIntent.Back)]
+    [InlineData("Up", SlideShowHostIntent.Back)]
     [InlineData("Back", SlideShowHostIntent.Back)]
     [InlineData("Home", SlideShowHostIntent.FirstSlide)]
     [InlineData("End", SlideShowHostIntent.LastSlide)]
@@ -151,6 +153,55 @@ public sealed class SlideShowHostPlannerTests
     }
 
     [Fact]
+    public void TimedAdvance_NavigatesWithoutPlayingClickGatedAnimations()
+    {
+        var pres = MakePresentation(2);
+        pres.Slides[0].Animations.Add(new ShapeAnimation
+        {
+            ShapeId = 1,
+            Kind = AnimationKind.Entrance,
+            Preset = AnimationPreset.Appear,
+            Trigger = AnimationTrigger.OnClick,
+        });
+
+        var clicked = new SlideShowController(pres.Slides, startIndex: 0);
+        SlideShowHostPlanner.PlanAdvance(clicked).AdvanceResult.Should().BeOfType<AdvanceResult.PlayStep>();
+
+        var timed = new SlideShowController(pres.Slides, startIndex: 0);
+        timed.HasPendingSteps.Should().BeTrue();
+        var command = SlideShowHostPlanner.PlanTimedAdvance(timed);
+        command.AdvanceResult.Should().BeOfType<AdvanceResult.NavigateToSlide>()
+            .Which.SlideIndex.Should().Be(1);
+        timed.CurrentSlideIndex.Should().Be(1);
+    }
+
+    [Fact]
+    public void ZeroAdvanceTimingSurvivesPptxAndRemainsDistinctFromManualAdvance()
+    {
+        var pres = MakePresentation(1);
+        pres.UseSlideTimings = true;
+        pres.Slides[0].Transition = new SlideTransition { AdvanceAfterMs = 0, AdvanceOnClick = false };
+
+        using var stream = new MemoryStream();
+        FreeP.Core.IO.PptxPackageWriter.Write(pres, stream);
+        stream.Position = 0;
+        var reopened = FreeP.Core.IO.PptxPackageReader.Read(stream);
+        reopened.Slides[0].Transition!.AdvanceAfterMs.Should().Be(0);
+        reopened.Slides[0].Transition!.AdvanceOnClick.Should().BeFalse();
+
+        var controller = new SlideShowController(reopened.Slides, startIndex: 0);
+        SlideShowHostPlanner.BuildDisplayPlan(reopened, controller, animated: true)
+            .AutoAdvanceAfterMs.Should().Be(0);
+        reopened.UseSlideTimings = false;
+        SlideShowHostPlanner.BuildDisplayPlan(reopened, controller, animated: true)
+            .AutoAdvanceAfterMs.Should().BeNull();
+        reopened.UseSlideTimings = true;
+        reopened.Slides[0].Transition!.AdvanceAfterMs = null;
+        SlideShowHostPlanner.BuildDisplayPlan(reopened, controller, animated: true)
+            .AutoAdvanceAfterMs.Should().BeNull();
+    }
+
+    [Fact]
     public void BuildDisplayPlan_UseSlideTimingsFalseDisablesAutomaticAdvance()
     {
         var pres = MakePresentation(1);
@@ -207,7 +258,7 @@ public sealed class SlideShowHostPlannerTests
     [InlineData(TransitionKind.Flash, SlideShowTransitionPlaybackKind.Flash)]
     [InlineData(TransitionKind.Split, SlideShowTransitionPlaybackKind.Split)]
     [InlineData(TransitionKind.Blinds, SlideShowTransitionPlaybackKind.Blinds)]
-    [InlineData(TransitionKind.Comb, SlideShowTransitionPlaybackKind.Blinds)]
+    [InlineData(TransitionKind.Comb, SlideShowTransitionPlaybackKind.Comb)]
     [InlineData(TransitionKind.RandomBar, SlideShowTransitionPlaybackKind.RandomBars)]
     [InlineData(TransitionKind.Wheel, SlideShowTransitionPlaybackKind.Wheel)]
     [InlineData(TransitionKind.WheelReverse, SlideShowTransitionPlaybackKind.Wheel)]
@@ -464,20 +515,34 @@ public sealed class SlideShowHostPlannerTests
     }
 
     [Theory]
-    [InlineData(TransitionDirection.Horizontal, true)]
-    [InlineData(TransitionDirection.Vertical, false)]
-    public void PlanTransition_ResolvesCombAsDirectionalBarWipe(
+    [InlineData(TransitionDirection.Horizontal, true, false)]
+    [InlineData(TransitionDirection.Vertical, false, false)]
+    [InlineData(TransitionDirection.Left, true, false)]
+    [InlineData(TransitionDirection.Right, true, true)]
+    [InlineData(TransitionDirection.Up, false, false)]
+    [InlineData(TransitionDirection.Down, false, true)]
+    public void PlanTransition_ResolvesCombWithDirectionalAlternatingBands(
         TransitionDirection direction,
-        bool expectedHorizontal)
+        bool expectedHorizontal,
+        bool expectedReverse)
     {
-        var plan = SlideShowTransitionPlanner.Plan(new SlideTransition
+        var transition = new SlideTransition
         {
             Kind = TransitionKind.Comb,
             Direction = direction
-        });
+        };
+        var plan = SlideShowTransitionPlanner.Plan(transition);
 
-        plan.PlaybackKind.Should().Be(SlideShowTransitionPlaybackKind.Blinds);
-        plan.BlindsHorizontal.Should().Be(expectedHorizontal);
+        plan.PlaybackKind.Should().Be(SlideShowTransitionPlaybackKind.Comb);
+        var comb = SlideShowCombTransitionPlan.FromPlayback(SlideShowPlaybackPlanner.PlanTransition(transition));
+        comb.HorizontalAxis.Should().Be(expectedHorizontal);
+        comb.Reverse.Should().Be(expectedReverse);
+        var bands = SlideShowCombTransitionPlanner.BuildBands(96, 24, 0.5, comb);
+        bands.Should().HaveCount(SlideShowCombTransitionPlanner.DefaultToothCount);
+        var first = expectedHorizontal ? bands[0].IncomingX : bands[0].IncomingY;
+        var second = expectedHorizontal ? bands[1].IncomingX : bands[1].IncomingY;
+        Math.Sign(first).Should().Be(expectedReverse ? -1 : 1);
+        Math.Sign(second).Should().Be(-Math.Sign(first));
     }
 
     [Theory]

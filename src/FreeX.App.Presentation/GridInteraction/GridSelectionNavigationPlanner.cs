@@ -71,6 +71,67 @@ public static class GridSelectionNavigationPlanner
         GridSelectionCycleKey key,
         bool forward)
     {
+        var first = PlanCycleCore(sheet, primaryRange, selectedAreas, current, key, forward);
+        if (first is not { } cycle || sheet is null || sheet.MergedRegions.Count == 0)
+            return first;
+
+        // A merged cell is visited once, at its top-left address. Traversing its covered
+        // cells individually can leave the active cell inside the merge or repeatedly
+        // normalize it back to the same anchor.
+        var next = cycle;
+        var visited = new HashSet<CellAddress>();
+        while (sheet.GetMergeRegion(next.Target) is { } merge && next.Target != merge.Start)
+        {
+            if (!visited.Add(next.Target))
+                return cycle with { Target = current };
+            var area = selectedAreas is { Count: > 0 }
+                ? selectedAreas[next.TargetAreaIndex]
+                : primaryRange!.Value;
+            var cursor = SkipCoveredMerge(next.Target, merge, area, key, forward);
+            if (cursor == merge.Start && area.Contains(cursor))
+                return next with { Target = cursor };
+            if (PlanCycleCore(sheet, primaryRange, selectedAreas, cursor, key, forward) is not { } following)
+                return cycle with { Target = current };
+            next = following with
+            {
+                SourceAreaIndex = cycle.SourceAreaIndex,
+                WrappedWithinArea = next.WrappedWithinArea || following.WrappedWithinArea,
+                MovedToAnotherArea = following.TargetAreaIndex != cycle.SourceAreaIndex,
+                WrappedAcrossSelection = next.WrappedAcrossSelection || following.WrappedAcrossSelection
+            };
+        }
+        return next;
+    }
+
+    private static CellAddress SkipCoveredMerge(
+        CellAddress target, GridRange merge, GridRange area, GridSelectionCycleKey key, bool forward)
+    {
+        var coversWidth = merge.Start.Col <= area.Start.Col && merge.End.Col >= area.End.Col;
+        var coversHeight = merge.Start.Row <= area.Start.Row && merge.End.Row >= area.End.Row;
+        if (key == GridSelectionCycleKey.Tab)
+        {
+            var row = coversWidth
+                ? forward ? Math.Min(merge.End.Row, area.End.Row) : Math.Max(merge.Start.Row, area.Start.Row)
+                : target.Row;
+            var col = forward ? Math.Min(merge.End.Col, area.End.Col) : Math.Max(merge.Start.Col, area.Start.Col);
+            return new CellAddress(target.Sheet, row, col);
+        }
+
+        var column = coversHeight
+            ? forward ? Math.Min(merge.End.Col, area.End.Col) : Math.Max(merge.Start.Col, area.Start.Col)
+            : target.Col;
+        var r = forward ? Math.Min(merge.End.Row, area.End.Row) : Math.Max(merge.Start.Row, area.Start.Row);
+        return new CellAddress(target.Sheet, r, column);
+    }
+
+    private static GridSelectionCyclePlan? PlanCycleCore(
+        Sheet? sheet,
+        GridRange? primaryRange,
+        IReadOnlyList<GridRange>? selectedAreas,
+        CellAddress current,
+        GridSelectionCycleKey key,
+        bool forward)
+    {
         IReadOnlyList<GridRange>? areas = selectedAreas is { Count: > 0 }
             ? selectedAreas
             : primaryRange is { } range

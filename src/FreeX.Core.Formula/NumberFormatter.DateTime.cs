@@ -38,7 +38,12 @@ public static partial class NumberFormatter
     {
         var (parsed, displayValue) = SelectDateTimeSection(oaDate, sections, indexedColors, theme);
         if (parsed is null)
+        {
+            var parsedSections = ParseSections(sections, indexedColors, theme, out _);
+            if (CountNumericConditions(parsedSections) >= 2)
+                return InvalidConditionResult(sections, targetWidthCharacters);
             return new FormatResult(FormatGeneralDateTime(oaDate, uses1904DateSystem));
+        }
 
         if (parsed.Format == "")
             return new FormatResult("", parsed.ColorHex);
@@ -63,23 +68,21 @@ public static partial class NumberFormatter
         if (!hasConditions)
             return SelectPositionalSection(value, parsedSections);
 
-        for (var i = 0; i < parsedSections.Length; i++)
+        for (var i = 0; i < Math.Min(3, parsedSections.Length); i++)
         {
             var section = parsedSections[i];
             if (section.Condition is not null && section.Condition.Matches(value))
                 return (section, value);
         }
 
-        for (var i = 0; i < parsedSections.Length; i++)
+        for (var i = 0; i < Math.Min(3, parsedSections.Length); i++)
         {
             var section = parsedSections[i];
             if (section.Condition is null)
                 return (section, value);
         }
 
-        // Every section carries an explicit [condition] and none matched: Excel falls back to
-        // General format (uncolored), not the first conditioned section's pattern/color --
-        // matching the numeric path's identical fallback in FormatNumber.
+        // The caller distinguishes one unmatched condition from two unmatched conditions.
         return (null, value);
     }
 

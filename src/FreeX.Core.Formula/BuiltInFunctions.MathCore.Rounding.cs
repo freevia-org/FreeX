@@ -224,6 +224,9 @@ public static partial class BuiltInFunctions
         var n = ToNumber(value);
         if (!double.IsFinite(n)) return ErrorValue.Num;
         if (digits > 15) return new NumberValue(n);
+        // Excel cannot represent the next power-of-ten multiple at this scale.
+        // Zero remains zero even when the requested multiple overflows.
+        if (digits <= -309 && n != 0) return ErrorValue.Num;
         return NumberResult(RoundupWithExcelDigits(n, digits));
     }
 

@@ -30,7 +30,8 @@ public sealed class ZoomDialogSourceTests
         var source = File.ReadAllText(RepoFile("src", "FreeX.App.Avalonia", "MainWindow.cs"));
 
         source.Should().Contain("ZoomDialogPlanner.TryCreateResult(customBox.Text, out var customResult, out var validationError)");
-        source.Should().Contain("selectedZoomPercent = CalculateZoomToSelectionPercent();");
+        source.Should().Contain("ZoomSelectionPlanner.ResolveFitRange(_session.SelectedRange, _session.SelectedRanges)");
+        source.Should().Contain("selectedZoomPercent = CalculateZoomToSelectionPercent(range);");
         source.Should().Contain("selectedZoomPercent = zoom;");
         source.Should().Contain("AutomationProperties.SetAutomationId(customBox, ZoomDialogVisualMetrics.CustomPercentBoxAutomationId);");
         source.Should().Contain("AutomationProperties.SetAutomationId(okButton, ZoomDialogVisualMetrics.OkButtonAutomationId);");

@@ -396,7 +396,10 @@ public class DocxRoundTripTests
                     new TabStop(36, TabStopAlignment.Left, TabLeader.Dots),
                     new TabStop(108, TabStopAlignment.Center, TabLeader.Dashes),
                     new TabStop(216, TabStopAlignment.Right, TabLeader.Underline),
-                    new TabStop(324, TabStopAlignment.Decimal, TabLeader.None)
+                    new TabStop(324, TabStopAlignment.Decimal, TabLeader.None),
+                    new TabStop(396, TabStopAlignment.Left, TabLeader.Heavy),
+                    new TabStop(468, TabStopAlignment.Left, TabLeader.MiddleDot),
+                    new TabStop(500, TabStopAlignment.Bar)
                 ]
             }
         });
@@ -408,7 +411,10 @@ public class DocxRoundTripTests
             new TabStop(36, TabStopAlignment.Left, TabLeader.Dots),
             new TabStop(108, TabStopAlignment.Center, TabLeader.Dashes),
             new TabStop(216, TabStopAlignment.Right, TabLeader.Underline),
-            new TabStop(324, TabStopAlignment.Decimal, TabLeader.None));
+            new TabStop(324, TabStopAlignment.Decimal, TabLeader.None),
+            new TabStop(396, TabStopAlignment.Left, TabLeader.Heavy),
+            new TabStop(468, TabStopAlignment.Left, TabLeader.MiddleDot),
+            new TabStop(500, TabStopAlignment.Bar));
     }
 
     [Fact]
@@ -533,7 +539,9 @@ public class DocxRoundTripTests
                 TabStops =
                 [
                     new TabStop(36, TabStopAlignment.Left, TabLeader.Dots),
-                    new TabStop(108, TabStopAlignment.Left, TabLeader.None)
+                    new TabStop(108, TabStopAlignment.Left, TabLeader.None),
+                    new TabStop(216, TabStopAlignment.Left, TabLeader.Heavy),
+                    new TabStop(324, TabStopAlignment.Left, TabLeader.MiddleDot)
                 ]
             }
         });
@@ -541,10 +549,12 @@ public class DocxRoundTripTests
         var ns = XNamespace.Get("http://schemas.openxmlformats.org/wordprocessingml/2006/main");
         var tabs = WriteDocumentXml(doc).Descendants(ns + "tab").ToList();
 
-        tabs.Should().HaveCount(2);
+        tabs.Should().HaveCount(4);
         tabs[0].Attribute(ns + "leader")!.Value.Should().Be("dot");
         // A None leader writes no w:leader attribute, so leaderless stops stay byte-identical to before.
         tabs[1].Attribute(ns + "leader").Should().BeNull();
+        tabs[2].Attribute(ns + "leader")!.Value.Should().Be("heavy");
+        tabs[3].Attribute(ns + "leader")!.Value.Should().Be("middleDot");
     }
 
     [Fact]
@@ -777,6 +787,28 @@ public class DocxRoundTripTests
 
         page.LineNumberMode.Should().Be(LineNumberMode.None);
         page.LineNumberCountBy.Should().Be(1);
+        page.LineNumberDistanceTwips.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(721)]
+    public void LineNumbers_ExplicitDistance_RoundTripsExactTwips(int distance)
+    {
+        var doc = new TextDocument();
+        doc.Blocks.Add(new Paragraph("numbered lines"));
+        doc.Page.LineNumberMode = LineNumberMode.Continuous;
+        doc.Page.LineNumberDistanceTwips = distance;
+
+        using var stream = new MemoryStream();
+        DocxWriter.Write(doc, stream);
+        stream.Position = 0;
+        using (var zip = new ZipArchive(stream, ZipArchiveMode.Read, leaveOpen: true))
+        using (var reader = new StreamReader(zip.GetEntry("word/document.xml")!.Open()))
+            reader.ReadToEnd().Should().Contain($"w:distance=\"{distance}\"");
+
+        stream.Position = 0;
+        DocxReader.Read(stream).Page.LineNumberDistanceTwips.Should().Be(distance);
     }
 
     [Fact]
@@ -3167,6 +3199,83 @@ public class DocxRoundTripTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public void CustomNoteReference_RoundTripsItsFlagAndAuthoredText(bool endnote)
+    {
+        var document = new TextDocument();
+        var body = new Paragraph("Body");
+        var reference = endnote ? Run.EndnoteReference(1) : Run.FootnoteReference(1);
+        reference.CustomNoteMarkFollows = true;
+        body.Runs.Add(reference);
+        body.Runs.Add(new Run("*"));
+        document.Blocks.Add(body);
+        if (endnote)
+            document.Endnotes[1] = new Endnote(1, "* Note") { HasAutomaticReferenceMark = false };
+        else
+            document.Footnotes[1] = new Footnote(1, "* Note") { HasAutomaticReferenceMark = false };
+
+        using var stream = new MemoryStream();
+        DocxWriter.Write(document, stream);
+        var bytes = stream.ToArray();
+        using (var archive = new ZipArchive(new MemoryStream(bytes), ZipArchiveMode.Read))
+        using (var part = archive.GetEntry("word/document.xml")!.Open())
+        {
+            var word = (XNamespace)"http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+            var xml = XDocument.Load(part);
+            var element = xml.Descendants(word + (endnote ? "endnoteReference" : "footnoteReference")).Single();
+            element.Attribute(word + "customMarkFollows")!.Value.Should().Be("1");
+        }
+
+        var reopened = DocxReader.Read(new MemoryStream(bytes));
+        var runs = ((Paragraph)reopened.Blocks.Single()).Runs;
+        runs.Single(run => run.FootnoteId is not null || run.EndnoteId is not null)
+            .CustomNoteMarkFollows.Should().BeTrue();
+        runs.Select(run => run.Text).Should().Contain("*");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CustomNoteReference_WithInlineSymbol_PreservesTheGlyph(bool endnote)
+    {
+        var document = new TextDocument();
+        var body = new Paragraph();
+        var reference = endnote ? Run.EndnoteReference(1) : Run.FootnoteReference(1);
+        reference.CustomNoteMarkFollows = true;
+        body.Runs.Add(reference);
+        document.Blocks.Add(body);
+        if (endnote)
+            document.Endnotes[1] = new Endnote(1, "Note") { HasAutomaticReferenceMark = false };
+        else
+            document.Footnotes[1] = new Footnote(1, "Note") { HasAutomaticReferenceMark = false };
+
+        using var stream = new MemoryStream();
+        DocxWriter.Write(document, stream);
+        using (var archive = new ZipArchive(stream, ZipArchiveMode.Update, leaveOpen: true))
+        {
+            var entry = archive.GetEntry("word/document.xml")!;
+            XDocument xml;
+            using (var input = entry.Open())
+                xml = XDocument.Load(input);
+            var word = (XNamespace)"http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+            var referenceElement = xml.Descendants(word + (endnote ? "endnoteReference" : "footnoteReference")).Single();
+            referenceElement.AddAfterSelf(new XElement(word + "sym",
+                new XAttribute(word + "font", "Symbol"), new XAttribute(word + "char", "F0B7")));
+            using var output = entry.Open();
+            output.SetLength(0);
+            xml.Save(output);
+        }
+
+        stream.Position = 0;
+        var reopened = DocxReader.Read(stream);
+        var runs = ((Paragraph)reopened.Blocks.Single()).Runs;
+        runs[0].CustomNoteMarkFollows.Should().BeTrue();
+        runs[1].Text.Should().Be("\uF0B7");
+        runs[1].Formatting.SymbolFont.Should().Be("Symbol");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public void NoteBody_WithoutAutomaticReferenceMark_RoundTripsItsAbsence(bool endnote)
     {
         var document = new TextDocument();
@@ -3516,6 +3625,19 @@ public class DocxRoundTripTests
         result.Page.ColumnWidthsPt.Should().NotBeNull();
         result.Page.ColumnWidthsPt![0].Should().BeApproximately(108, 0.001);
         result.Page.ColumnWidthsPt![1].Should().BeApproximately(360, 0.001);
+    }
+
+    [Fact]
+    public void UnequalColumns_RoundTripIndividualGaps()
+    {
+        var doc = new TextDocument();
+        doc.Blocks.Add(new Paragraph("Three columns"));
+        doc.Page.ColumnCount = 3;
+        doc.Page.ColumnWidthsPt = [90, 120, 180];
+        doc.Page.ColumnGapsPt = [12, 24];
+        var result = RoundTrip(doc);
+        result.Page.ColumnWidthsPt.Should().Equal(90, 120, 180);
+        result.Page.ColumnGapsPt.Should().Equal(12, 24);
     }
 
     // S7 regression — a <w:cols w:equalWidth="0"><w:col w:w="..."/></w:cols> with a SINGLE explicit-width

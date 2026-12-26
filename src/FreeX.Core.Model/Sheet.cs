@@ -255,6 +255,10 @@ public sealed partial class Sheet
     /// <summary>Column widths override (1-based column index → width in characters).</summary>
     public Dictionary<uint, double> ColumnWidths { get; } = [];
 
+    /// <summary>Columns widened automatically on entry in this editing session. Explicit sizing
+    /// clears this state, so later entries never override a user-selected width.</summary>
+    public HashSet<uint> EntryWidenedColumns { get; } = [];
+
     /// <summary>Row heights override (1-based row index → height in pixels).</summary>
     public Dictionary<uint, double> RowHeights { get; } = [];
 
@@ -563,7 +567,7 @@ public sealed partial class Sheet
     /// <summary>Optional worksheet print quality in dots per inch. Null means printer/default quality.</summary>
     public int? PrintQualityDpi { get; set; }
 
-    /// <summary>Optional vertical worksheet print quality in dots per inch when it differs from horizontal DPI.</summary>
+    /// <summary>Optional vertical worksheet print quality in dots per inch. Null means printer/default quality.</summary>
     public int? PrintQualityVerticalDpi { get; set; }
 
     /// <summary>How formula/cell error values are represented when printing.</summary>

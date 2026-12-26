@@ -55,7 +55,7 @@ public static class ComplexFieldEngine
     }
 
     private static bool CanRecomputeKeyword(string keyword) =>
-        keyword is "=" or "REF" or "PAGEREF" or "NOTEREF" or "SEQ" or "CITATION" or "STYLEREF" or "IF"
+        keyword is "=" or "REF" or "PAGEREF" or "NOTEREF" or "SEQ" or "CITATION" or "BIBLIOGRAPHY" or "STYLEREF" or "IF"
             or "DOCPROPERTY" or "DOCVARIABLE" or "CREATEDATE" or "SAVEDATE" or "LASTSAVEDBY"
             or "TEMPLATE" or "NUMWORDS" or "NUMCHARS" or "REVNUM" or "EDITTIME" or "PRINTDATE";
 
@@ -180,6 +180,7 @@ public static class ComplexFieldEngine
             "NOTEREF" => ResolveNoteRef(document, field, blockIndex, run, run.Text, sourcePosition),
             "SEQ" => ResolveSeq(document, field, run, nestedOwner),
             "CITATION" => Citations.ResolveCitationField(document, field, run.Text),
+            "BIBLIOGRAPHY" => Citations.ResolveBibliographyField(document, field, run.Text),
             "STYLEREF" => ResolveStyleRef(document, field, blockIndex, run.Text),
             "IF" => ResolveIf(document, FieldForIfEvaluation(field), run.Text),
             "DOCPROPERTY" => ResolveDocProperty(document, field, run.Text),
@@ -1144,6 +1145,20 @@ public static class ComplexFieldEngine
             : cached;
     }
 
+    public static string ResolvePageRefDisplayForTarget(
+        TextDocument document,
+        string instruction,
+        string cached,
+        Func<BookmarkPageResolution.Target, string?> targetPageText)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        ArgumentNullException.ThrowIfNull(targetPageText);
+        var name = Argument(instruction ?? string.Empty);
+        return BookmarkPageResolution.Find(document, name) is { BlockIndex: >= 0 } target
+            ? targetPageText(target) ?? cached
+            : cached;
+    }
+
     // PAGEREF: the page number of the referenced bookmark's paragraph, via the shared canonical walk in
     // BookmarkPageResolution (row-aware for a table, and reaching headers/footers/footnotes/endnotes/text
     // boxes too); "1" when no page is known (the pure model has no pagination). A bookmark that resolves
@@ -1290,6 +1305,8 @@ public static class ComplexFieldEngine
         _ => value.ToString(CultureInfo.InvariantCulture)
     };
 
+    public static bool HasIntegerFieldPicture(string instruction) => SequencePicture(instruction) is not null;
+
     private static string? SequencePicture(string instruction)
     {
         string? picture = null;
@@ -1432,12 +1449,103 @@ public static class ComplexFieldEngine
     internal static string? FirstArgument(string instruction) =>
         Tokenize(instruction).FirstOrDefault(token => !token.StartsWith('\\'));
 
+    internal static IReadOnlyList<string> FieldTokens(string instruction) => Tokenize(instruction).ToArray();
+
+    // Rewrite only source identifiers, retaining the original spacing and all other switch arguments.
+    internal static string RewriteCitationTags(string instruction, Func<string, string> rewrite)
+    {
+        var tokens = TokenizeWithSpans(instruction).ToArray();
+        var tags = new List<(string Value, int Start, int Length)>();
+        var expectTag = true;
+        for (var i = 0; i < tokens.Length; i++)
+        {
+            var token = tokens[i];
+            if (!token.Value.StartsWith('\\'))
+            {
+                if (!expectTag)
+                    return instruction;
+                tags.Add(token);
+                expectTag = false;
+                continue;
+            }
+            if (token.Value.Length != 2)
+            {
+                if (!expectTag && token.Value.StartsWith(@"\v", StringComparison.OrdinalIgnoreCase))
+                    continue;
+                return instruction;
+            }
+            var option = char.ToLowerInvariant(token.Value[1]);
+            if (option is 'n' or 't' or 'y')
+                continue;
+            if (option == 'm')
+            {
+                if (expectTag)
+                    return instruction;
+                expectTag = true;
+                continue;
+            }
+            if (option is not ('l' or 'f' or 's' or 'p' or 'v' or '*')
+                || i + 1 >= tokens.Length || tokens[i + 1].Value.StartsWith('\\'))
+                return instruction;
+            i++;
+        }
+        if (expectTag)
+            return instruction;
+
+        return RewriteFieldTags(instruction, tags, rewrite);
+    }
+
+    // Bibliography selections use repeated \\m switches rather than a leading source argument.
+    internal static string RewriteBibliographyTags(string instruction, Func<string, string> rewrite)
+    {
+        var tokens = TokenizeWithSpans(instruction).ToArray();
+        var tags = new List<(string Value, int Start, int Length)>();
+        for (var i = 0; i < tokens.Length; i += 2)
+        {
+            var option = tokens[i].Value;
+            if (option.Length != 2 || option[0] != '\\' || i + 1 >= tokens.Length
+                || tokens[i + 1].Value.StartsWith('\\'))
+                return instruction;
+            var value = tokens[i + 1].Value;
+            if (char.ToLowerInvariant(option[1]) == 'm' && !string.IsNullOrWhiteSpace(value))
+                tags.Add(tokens[i + 1]);
+            else if (char.ToLowerInvariant(option[1]) == 'l' && int.TryParse(value, out _))
+                continue;
+            else if (option[1] == '*' && (value.Equals("MERGEFORMAT", StringComparison.OrdinalIgnoreCase)
+                || value.Equals("CHARFORMAT", StringComparison.OrdinalIgnoreCase)))
+                continue;
+            else
+                return instruction;
+        }
+
+        return RewriteFieldTags(instruction, tags, rewrite);
+    }
+
+    private static string RewriteFieldTags(string instruction, List<(string Value, int Start, int Length)> tags,
+        Func<string, string> rewrite)
+    {
+        var replacements = tags.Select(tag => (Tag: tag, Value: rewrite(tag.Value))).ToArray();
+        var result = new System.Text.StringBuilder(instruction);
+        foreach (var (tag, value) in replacements.Reverse())
+        {
+            if (value == tag.Value)
+                continue;
+            var quoted = value.Any(char.IsWhiteSpace) || value.Contains('"', StringComparison.Ordinal);
+            var serialized = quoted ? "\"" + value.Replace("\"", "\\\"", StringComparison.Ordinal) + "\"" : value;
+            result.Remove(tag.Start, tag.Length).Insert(tag.Start, serialized);
+        }
+        return result.ToString();
+    }
+
     // Splits a field instruction into whitespace-separated tokens, skipping the leading keyword, honouring
     // double-quoted spans (so a quoted argument with spaces stays one token) and splitting a "\x" switch
     // letter from a following value. The leading keyword is dropped so callers see only argument/switches.
-    private static IEnumerable<string> Tokenize(string instruction)
+    private static IEnumerable<string> Tokenize(string instruction) =>
+        TokenizeWithSpans(instruction).Select(token => token.Value);
+
+    internal static IEnumerable<(string Value, int Start, int Length)> TokenizeWithSpans(string instruction)
     {
-        var text = instruction.Trim();
+        var text = instruction;
         var i = 0;
         var first = true;
         while (i < text.Length)
@@ -1447,6 +1555,7 @@ public static class ComplexFieldEngine
             if (i >= text.Length)
                 yield break;
 
+            var tokenStart = i;
             string token;
             if (text[i] == '"')
             {
@@ -1486,7 +1595,7 @@ public static class ComplexFieldEngine
                 first = false; // drop the leading keyword (REF/PAGEREF/SEQ/…)
                 continue;
             }
-            yield return token;
+            yield return (token, tokenStart, i - tokenStart);
         }
     }
 }

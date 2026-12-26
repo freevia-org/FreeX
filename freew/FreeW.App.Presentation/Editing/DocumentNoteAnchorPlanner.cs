@@ -28,12 +28,15 @@ public static class DocumentNoteAnchorPlanner
             foreach (var row in table.Rows)
                 foreach (var cell in row.Cells)
                 {
-                    foreach (var paragraph in cell.Paragraphs)
-                        foreach (var anchor in InParagraph(paragraph, null, footnote))
-                            yield return anchor;
-                    foreach (var nested in cell.NestedTables)
-                        foreach (var anchor in InNestedTable(nested, footnote))
-                            yield return anchor;
+                    foreach (var child in TextDocumentStoryTraversal.EnumerateCellBlocks(cell))
+                        if (child is Paragraph paragraph)
+                        {
+                            foreach (var anchor in InParagraph(paragraph, null, footnote))
+                                yield return anchor;
+                        }
+                        else if (child is Table nested)
+                            foreach (var anchor in InNestedTable(nested, footnote))
+                                yield return anchor;
                 }
         }
 
@@ -47,13 +50,18 @@ public static class DocumentNoteAnchorPlanner
             for (var row = 0; row < table.Rows.Count; row++)
                 foreach (var cell in TableGridProjection.ProjectRow(table.Rows[row]))
                 {
-                    for (var index = 0; index < cell.Cell.Paragraphs.Count; index++)
-                        foreach (var anchor in InParagraph(cell.Cell.Paragraphs[index],
-                                     offset => DocumentNoteMarkerPosition.TableCell(blockIndex, row, cell.StartColumn, index, offset), footnote))
-                            yield return anchor;
-                    foreach (var nested in cell.Cell.NestedTables)
-                        foreach (var anchor in InNestedTable(nested, footnote))
-                            yield return anchor;
+                    var index = 0;
+                    foreach (var child in TextDocumentStoryTraversal.EnumerateCellBlocks(cell.Cell))
+                        if (child is Paragraph childParagraph)
+                        {
+                            var paragraphIndex = index++;
+                            foreach (var anchor in InParagraph(childParagraph,
+                                         offset => DocumentNoteMarkerPosition.TableCell(blockIndex, row, cell.StartColumn, paragraphIndex, offset), footnote))
+                                yield return anchor;
+                        }
+                        else if (child is Table nested)
+                            foreach (var anchor in InNestedTable(nested, footnote))
+                                yield return anchor;
                 }
         }
     }

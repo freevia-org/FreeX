@@ -128,7 +128,7 @@ public sealed class MainWindowWorksheetContextMenuSourceTests
     public void ContextMenuStateSkipsValidationLookupWhenSheetHasNoValidationRules()
     {
         var hostSource = DialogSourceTestSupport.ReadHostSources("MainWindow.WorksheetContextMenu.cs");
-        hostSource.Should().Contain("WorksheetContextMenuPlanner.ResolveWorksheetState(sheet, address)");
+        hostSource.Should().Contain("WorksheetContextMenuPlanner.ResolveWorksheetState(_workbook, sheet, address, selections)");
 
         var source = File.ReadAllText(WorkspaceFileLocator.Find(
             "src", "FreeX.App.Services", "Ribbon", "WorksheetContextMenuPlanner.cs"));
@@ -159,7 +159,7 @@ public sealed class MainWindowWorksheetContextMenuSourceTests
     public void PivotTableContextMenuStateUsesClickedCell()
     {
         var hostSource = DialogSourceTestSupport.ReadHostSources("MainWindow.WorksheetContextMenu.cs");
-        hostSource.Should().Contain("WorksheetContextMenuPlanner.ResolveWorksheetState(sheet, address)");
+        hostSource.Should().Contain("WorksheetContextMenuPlanner.ResolveWorksheetState(_workbook, sheet, address, selections)");
 
         var source = File.ReadAllText(WorkspaceFileLocator.Find(
             "src", "FreeX.App.Services", "Ribbon", "WorksheetContextMenuPlanner.cs"));

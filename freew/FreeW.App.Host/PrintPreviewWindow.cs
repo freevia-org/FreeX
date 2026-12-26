@@ -755,6 +755,12 @@ internal static class PrintLayout
     /// </summary>
     public static DocumentPaginator BuildPaginator(DocumentView editor)
     {
+        if (editor.Model.Page.VerticalAlignment is PageVerticalAlignment.Center or PageVerticalAlignment.Bottom
+            || editor.Model.Sections.Any(section =>
+                section.Page.VerticalAlignment is PageVerticalAlignment.Center or PageVerticalAlignment.Bottom))
+            return SectionAwareDocumentPaginator.Build(editor);
+        if (PaginationEngine.UsesPagewiseMirrorIndents(editor.Model))
+            return SectionAwareDocumentPaginator.Build(editor);
         if (editor.Model.Sections.Count > 1
             && (NeedsSectionAwareRendering(editor.Model) || HasParitySectionStarts(editor.Model)))
             return SectionAwareDocumentPaginator.Build(editor);
@@ -883,7 +889,7 @@ internal static class PrintLayout
         // that case (FootnoteContinuationFlowComposer).
         var (contentWidthDip, contentHeightDip) = PageLayout.ContentAreaDip(model.Page);
         return !model.Footnotes.Keys.Any(id =>
-            DocumentNoteRegionPlanner.BuildFootnoteRegion(model, [id], pageNumber: 1, contentWidthDip).EstimatedHeightDip
+            DocumentNoteRegionPlanner.BuildFootnoteRegion(model, [id], pageNumber: 1, contentWidthDip, WpfNoteTextMeasure.Measure).EstimatedHeightDip
             + FootnoteContinuationTrailingReserveDip > contentHeightDip);
     }
 
@@ -917,7 +923,8 @@ internal static class PrintLayout
     private static bool LineNumberingDiffers(PageSettings left, PageSettings right) =>
         left.LineNumberMode != right.LineNumberMode
         || left.LineNumberStartAt != right.LineNumberStartAt
-        || left.LineNumberCountBy != right.LineNumberCountBy;
+        || left.LineNumberCountBy != right.LineNumberCountBy
+        || left.LineNumberDistanceTwips != right.LineNumberDistanceTwips;
 
     private static bool PageGeometryDiffers(PageSettings left, PageSettings right) =>
         left.WidthPt != right.WidthPt
@@ -1414,14 +1421,14 @@ internal sealed class HeaderFooterPaginator(
                 .OrderBy(id => id)
                 .ToList();
         var noteRows = DocumentNoteRegionPlanner
-            .BuildFootnoteRegion(model, footnoteIds, pageNumber: 1, contentWidth)
+            .BuildFootnoteRegion(model, footnoteIds, pageNumber: 1, contentWidth, WpfNoteTextMeasure.Measure)
             .Rows;
         if (includeEndnotes)
         {
             var endnoteIds = model.Endnotes.Keys.OrderBy(id => id).ToList();
             noteRows = noteRows
                 .Concat(DocumentNoteRegionPlanner
-                    .BuildEndnoteRegion(model, endnoteIds, pageNumber: 1, contentWidth, isSyntheticPage: false)
+                    .BuildEndnoteRegion(model, endnoteIds, pageNumber: 1, contentWidth, isSyntheticPage: false, WpfNoteTextMeasure.Measure)
                     .Rows)
                 .ToList();
         }
@@ -1552,7 +1559,7 @@ internal sealed class HeaderFooterPaginator(
                 model.Endnotes.Keys.OrderBy(id => id).ToList(),
                 pageNumber: inner.PageCount,
                 contentWidth,
-                isSyntheticPage: false);
+                isSyntheticPage: false, WpfNoteTextMeasure.Measure);
             var contentBottom = size.Height - PageLayout.PointsToDip(page.MarginBottomPt);
             var nextContentY = Math.Max(
                 PageLayout.PointsToDip(page.MarginTopPt),
@@ -1825,12 +1832,12 @@ internal sealed class HeaderFooterPaginator(
             : zeroBasedPageNumber * linesPerPage;
 
         // Place numbers just left of the content box (in the left margin), right-aligned to a small gutter.
-        var gutterRight = Math.Max(0, content.Left - PageLayout.PointsToDip(6));
+        var gutterRight = LineNumberGutterPlanner.RightEdgeDip(content.Left, 0, page.LineNumberDistanceTwips);
 
         using var dc = visual.RenderOpen();
         for (var i = 0; i < linesThisPage; i++)
         {
-            var lineNumber = startLine + i + 1; // 1-based
+            var lineNumber = startLine + i + Math.Max(1, page.LineNumberStartAt);
             if (lineNumber % countBy != 0)
                 continue;
 

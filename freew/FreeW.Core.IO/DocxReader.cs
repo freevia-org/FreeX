@@ -231,7 +231,9 @@ public static partial class DocxReader
 
         ReadHeaderFooter(documentXml, archive, document, hyperlinkRelationships, numbering);
         ShiftSectionStartKindsToFollowingBreaks(documentXml, document);
+        var metadataWatermark = document.Page.WatermarkOptions;
         ReadNativeVmlWatermark(archive, document);
+        ReadSectionNativeWatermarks(documentXml, archive, document, metadataWatermark);
         ReadFootnotes(archive, document, imageRelationships, hyperlinkRelationships, numbering);
         ReadEndnotes(archive, document, imageRelationships, hyperlinkRelationships, numbering);
         ReadComments(archive, document, hyperlinkRelationships, numbering);
@@ -454,6 +456,9 @@ public static partial class DocxReader
             {
                 if (child.Name == W + "compatSetting")
                 {
+                    if (child.Attribute(W + "name")?.Value == "doNotFlipMirrorIndents"
+                        && child.Attribute(W + "uri")?.Value == "http://schemas.microsoft.com/office/word")
+                        document.DoNotFlipMirrorIndents = ReadOnOffValue(child.Attribute(W + "val")?.Value, defaultValue: true);
                     if (child.Attribute(W + "name")?.Value == "compatibilityMode"
                         && int.TryParse(child.Attribute(W + "val")?.Value,
                             System.Globalization.NumberStyles.Integer,
@@ -912,81 +917,86 @@ public static partial class DocxReader
             ?? root.Attribute("SelectedStyle")?.Value);
 
         foreach (var element in root.Elements(B + "Source"))
-        {
-            var author = ReadBibliographyAuthor(element);
-            var editors = ReadBibliographyPersonalContributors(element, "Editor");
-            var translators = ReadBibliographyPersonalContributors(element, "Translator");
-            var inventor = ReadBibliographyContributorDisplay(element, "Inventor");
-            var interviewee = ReadBibliographyContributorDisplay(element, "Interviewee");
-            var interviewer = ReadBibliographyContributorDisplay(element, "Interviewer");
-            var artist = ReadBibliographyContributorDisplay(element, "Artist");
-            var composer = ReadBibliographyContributorDisplay(element, "Composer");
-            var conductor = ReadBibliographyContributorDisplay(element, "Conductor");
-            var director = ReadBibliographyContributorDisplay(element, "Director");
-            var performer = ReadBibliographyContributorDisplay(element, "Performer");
-            var producerName = ReadBibliographyContributorDisplay(element, "ProducerName");
-            var writer = ReadBibliographyContributorDisplay(element, "Writer");
-            var dayAccessed = Field(element, "DayAccessed");
-            var monthAccessed = Field(element, "MonthAccessed");
-            var yearAccessed = Field(element, "YearAccessed");
-            var hasStructuredAccessedDate = dayAccessed is not null || monthAccessed is not null;
+            document.Sources.Add(ReadBibliographySource(element));
+    }
 
-            document.Sources.Add(new Source
-            {
-                Tag = Field(element, "Tag") ?? string.Empty,
-                Type = ParseSourceType(Field(element, "SourceType")),
-                Author = author.DisplayText,
-                PersonalAuthors = author.PersonalAuthors,
-                CorporateAuthor = author.CorporateAuthor,
-                Editors = editors,
-                Translators = translators,
-                Title = Field(element, "Title") ?? string.Empty,
-                BookTitle = Field(element, "BookTitle"),
-                ConferenceName = Field(element, "ConferenceName"),
-                Inventor = inventor,
-                Interviewee = interviewee,
-                Interviewer = interviewer,
-                Artist = artist,
-                Composer = composer,
-                Conductor = conductor,
-                Director = director,
-                Performer = performer,
-                ProducerName = producerName,
-                Writer = writer,
-                Year = Field(element, "Year") ?? string.Empty,
-                Month = Field(element, "Month"),
-                Day = Field(element, "Day"),
-                Institution = Field(element, "Institution"),
-                Publisher = Field(element, "Publisher"),
-                City = Field(element, "City"),
-                Edition = Field(element, "Edition"),
-                StandardNumber = Field(element, "StandardNumber"),
-                ChapterNumber = Field(element, "ChapterNumber"),
-                PatentNumber = Field(element, "PatentNumber"),
-                CaseNumber = Field(element, "CaseNumber"),
-                Court = Field(element, "Court"),
-                Reporter = Field(element, "Reporter"),
-                CountryRegion = Field(element, "CountryRegion"),
-                StateProvince = Field(element, "StateProvince"),
-                Medium = Field(element, "Medium"),
-                SourceKind = Field(element, "Type"),
-                AlbumTitle = Field(element, "AlbumTitle"),
-                ProductionCompany = Field(element, "ProductionCompany"),
-                RecordingNumber = Field(element, "RecordingNumber"),
-                Theater = Field(element, "Theater"),
-                ShortTitle = Field(element, "ShortTitle"),
-                Comments = Field(element, "Comments"),
-                Journal = Field(element, "JournalName"),
-                Volume = Field(element, "Volume"),
-                Issue = Field(element, "Issue"),
-                Pages = Field(element, "Pages"),
-                Url = Field(element, "URL"),
-                Accessed = hasStructuredAccessedDate ? null : yearAccessed,
-                AccessedDay = dayAccessed,
-                AccessedMonth = monthAccessed,
-                AccessedYear = yearAccessed,
-            });
-        }
+    internal static Source ReadBibliographySource(XElement element)
+    {
+        var author = ReadBibliographyAuthor(element);
+        var editors = ReadBibliographyPersonalContributors(element, "Editor");
+        var translators = ReadBibliographyPersonalContributors(element, "Translator");
+        var inventor = ReadBibliographyContributorDisplay(element, "Inventor");
+        var interviewee = ReadBibliographyContributorDisplay(element, "Interviewee");
+        var interviewer = ReadBibliographyContributorDisplay(element, "Interviewer");
+        var artist = ReadBibliographyContributorDisplay(element, "Artist");
+        var composer = ReadBibliographyContributorDisplay(element, "Composer");
+        var conductor = ReadBibliographyContributorDisplay(element, "Conductor");
+        var director = ReadBibliographyContributorDisplay(element, "Director");
+        var performer = ReadBibliographyContributorDisplay(element, "Performer");
+        var producerName = ReadBibliographyContributorDisplay(element, "ProducerName");
+        var writer = ReadBibliographyContributorDisplay(element, "Writer");
+        var dayAccessed = Field(element, "DayAccessed");
+        var monthAccessed = Field(element, "MonthAccessed");
+        var yearAccessed = Field(element, "YearAccessed");
+        var hasStructuredAccessedDate = dayAccessed is not null || monthAccessed is not null;
+
+        return new Source
+        {
+            BibliographyXml = element.ToString(SaveOptions.DisableFormatting),
+            LocaleId = Field(element, "LCID"),
+            Tag = Field(element, "Tag") ?? string.Empty,
+            Type = ParseSourceType(Field(element, "SourceType")),
+            Author = author.DisplayText,
+            PersonalAuthors = author.PersonalAuthors,
+            CorporateAuthor = author.CorporateAuthor,
+            Editors = editors,
+            Translators = translators,
+            Title = Field(element, "Title") ?? string.Empty,
+            BookTitle = Field(element, "BookTitle"),
+            ConferenceName = Field(element, "ConferenceName"),
+            Inventor = inventor,
+            Interviewee = interviewee,
+            Interviewer = interviewer,
+            Artist = artist,
+            Composer = composer,
+            Conductor = conductor,
+            Director = director,
+            Performer = performer,
+            ProducerName = producerName,
+            Writer = writer,
+            Year = Field(element, "Year") ?? string.Empty,
+            Month = Field(element, "Month"),
+            Day = Field(element, "Day"),
+            Institution = Field(element, "Institution"),
+            Publisher = Field(element, "Publisher"),
+            City = Field(element, "City"),
+            Edition = Field(element, "Edition"),
+            StandardNumber = Field(element, "StandardNumber"),
+            ChapterNumber = Field(element, "ChapterNumber"),
+            PatentNumber = Field(element, "PatentNumber"),
+            CaseNumber = Field(element, "CaseNumber"),
+            Court = Field(element, "Court"),
+            Reporter = Field(element, "Reporter"),
+            CountryRegion = Field(element, "CountryRegion"),
+            StateProvince = Field(element, "StateProvince"),
+            Medium = Field(element, "Medium"),
+            SourceKind = Field(element, "Type"),
+            AlbumTitle = Field(element, "AlbumTitle"),
+            ProductionCompany = Field(element, "ProductionCompany"),
+            RecordingNumber = Field(element, "RecordingNumber"),
+            Theater = Field(element, "Theater"),
+            ShortTitle = Field(element, "ShortTitle"),
+            Comments = Field(element, "Comments"),
+            Journal = Field(element, "JournalName"),
+            Volume = Field(element, "Volume"),
+            Issue = Field(element, "Issue"),
+            Pages = Field(element, "Pages"),
+            Url = Field(element, "URL"),
+            Accessed = hasStructuredAccessedDate ? null : yearAccessed,
+            AccessedDay = dayAccessed,
+            AccessedMonth = monthAccessed,
+            AccessedYear = yearAccessed,
+        };
 
         static string? Field(XElement source, string localName)
         {
@@ -1464,6 +1474,9 @@ public static partial class DocxReader
                 var widths = colElements.Select(c => DxaToPoints(c.Attribute(W + "w")!.Value)).ToList();
                 page.ColumnCount = widths.Count;
                 page.ColumnWidthsPt = widths;
+                page.ColumnGapsPt = colElements.Take(widths.Count - 1)
+                    .Select(c => c.Attribute(W + "space") is { } gap
+                        ? DxaToPoints(gap.Value) : 0).ToList();
             }
         }
 
@@ -2455,6 +2468,10 @@ public static partial class DocxReader
                 sb.Append('\t');
             else if (child.Name == W + "br")
                 sb.Append('\n');
+            else if (child.Name == W + "softHyphen")
+                sb.Append(Hyphenator.SoftHyphen);
+            else if (child.Name == W + "noBreakHyphen")
+                sb.Append(Hyphenator.NoBreakHyphen);
         }
     }
 
@@ -3106,6 +3123,7 @@ public static partial class DocxReader
             BeforeAutoSpacing = direct.SpaceBeforeIsSet ? direct.BeforeAutoSpacing : inherited.BeforeAutoSpacing,
             AfterAutoSpacing = direct.SpaceAfterIsSet ? direct.AfterAutoSpacing : inherited.AfterAutoSpacing,
             ContextualSpacing = direct.ContextualSpacing ?? inherited.ContextualSpacing,
+            MirrorIndents = direct.MirrorIndents ?? inherited.MirrorIndents,
             SpaceBeforeIsSet = direct.SpaceBeforeIsSet || inherited.SpaceBeforeIsSet,
             SpaceAfterIsSet = direct.SpaceAfterIsSet || inherited.SpaceAfterIsSet,
             LineSpacing = line.LineSpacing,
@@ -3600,7 +3618,9 @@ public static partial class DocxReader
         // and the cached resolved text (the wrapped run's text).
         if (CrossReferenceFor(instruction) is { } crossReference)
         {
-            paragraph.Runs.Add(Run.CrossReferenceFieldRun(crossReference, text, formatting));
+            var run = Run.CrossReferenceFieldRun(crossReference, text, formatting);
+            run.FieldLocked = ReadOnOffValue(fldSimple.Attribute(W + "fldLock")?.Value);
+            paragraph.Runs.Add(run);
             return;
         }
 
@@ -4726,6 +4746,12 @@ public static partial class DocxReader
         var chart = ReadChart(r, archive, imageRelationships);
         if (chart is not null)
         {
+            if (preservedDrawingTarget is not null && preservedDrawingRelationshipTargets is null
+                && CaptureUnmodelledChartDrawing(r, archive, preservedDrawingTarget) is { } originalDrawing)
+                chart.Source = new ChartSource(originalDrawing, ChartSourceFingerprint.Compute(chart),
+                    ChartSourceFingerprint.ComputeWithoutSize(chart), ChartSourceFingerprint.ComputeWithoutSeriesValues(chart),
+                    ChartSourceFingerprint.ComputeWithoutData(chart), ChartSourceFingerprint.ComputeWithoutSizeAndTitle(chart),
+                    ChartSourceFingerprint.ComputeWithoutDataAndTitle(chart));
             var chartRun = new Run(string.Empty) { Chart = chart, HyperlinkUrl = hyperlinkUrl, HyperlinkAnchor = hyperlinkAnchor, HyperlinkTooltip = hyperlinkTooltip, CommentId = commentId };
             ApplyRevision(chartRun);
             paragraph.Runs.Add(chartRun);
@@ -4839,9 +4865,16 @@ public static partial class DocxReader
         if (footnoteRef is not null && int.TryParse(footnoteRef.Attribute(W + "id")?.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var footnoteId))
         {
             var footnoteRun = Run.FootnoteReference(footnoteId, ReadRunFormatting(r.Element(W + "rPr")));
+            footnoteRun.CustomNoteMarkFollows = ReadOnOffValue(footnoteRef.Attribute(W + "customMarkFollows")?.Value, defaultValue: false);
             footnoteRun.StyleId = ReadRunStyleId(r.Element(W + "rPr"));
             ApplyRevision(footnoteRun);
             paragraph.Runs.Add(footnoteRun);
+            if (footnoteRun.CustomNoteMarkFollows && string.Concat(r.Elements(W + "t").Select(t => t.Value)) is { Length: > 0 } footnoteMark)
+                paragraph.Runs.Add(new Run(footnoteMark, footnoteRun.Formatting) { StyleId = footnoteRun.StyleId });
+            if (footnoteRun.CustomNoteMarkFollows && r.Element(W + "sym") is { } footnoteSymbol
+                && ReadSymbolCharacter(footnoteSymbol) is { } fs)
+                paragraph.Runs.Add(new Run(fs.Character, footnoteRun.Formatting with { SymbolFont = fs.Font ?? "Symbol" })
+                    { StyleId = footnoteRun.StyleId });
             return;
         }
 
@@ -4850,9 +4883,16 @@ public static partial class DocxReader
         if (endnoteRef is not null && int.TryParse(endnoteRef.Attribute(W + "id")?.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var endnoteId))
         {
             var endnoteRun = Run.EndnoteReference(endnoteId, ReadRunFormatting(r.Element(W + "rPr")));
+            endnoteRun.CustomNoteMarkFollows = ReadOnOffValue(endnoteRef.Attribute(W + "customMarkFollows")?.Value, defaultValue: false);
             endnoteRun.StyleId = ReadRunStyleId(r.Element(W + "rPr"));
             ApplyRevision(endnoteRun);
             paragraph.Runs.Add(endnoteRun);
+            if (endnoteRun.CustomNoteMarkFollows && string.Concat(r.Elements(W + "t").Select(t => t.Value)) is { Length: > 0 } endnoteMark)
+                paragraph.Runs.Add(new Run(endnoteMark, endnoteRun.Formatting) { StyleId = endnoteRun.StyleId });
+            if (endnoteRun.CustomNoteMarkFollows && r.Element(W + "sym") is { } endnoteSymbol
+                && ReadSymbolCharacter(endnoteSymbol) is { } es)
+                paragraph.Runs.Add(new Run(es.Character, endnoteRun.Formatting with { SymbolFont = es.Font ?? "Symbol" })
+                    { StyleId = endnoteRun.StyleId });
             return;
         }
 
@@ -5668,6 +5708,7 @@ public static partial class DocxReader
     {
         placement.Wrapping = ReadWrapping(anchor);
         placement.WrapTextSide = ReadWrapTextSide(anchor);
+        placement.WrapPolygon = ReadWrapPolygon(anchor);
 
         if (anchor.Attribute("relativeHeight")?.Value is { } relH
             && int.TryParse(relH, NumberStyles.Integer, CultureInfo.InvariantCulture, out var zOrder))
@@ -5686,6 +5727,7 @@ public static partial class DocxReader
     {
         image.Wrapping = ReadWrapping(anchor);
         image.WrapTextSide = ReadWrapTextSide(anchor);
+        image.WrapPolygon = ReadWrapPolygon(anchor);
 
         // Z-order: relativeHeight is an integer on wp:anchor; default 0 when absent or unparseable.
         if (anchor.Attribute("relativeHeight")?.Value is { } relH
@@ -6018,6 +6060,8 @@ public static partial class DocxReader
             return ImageWrapping.Square;
         if (anchor.Element(Wp + "wrapTight") is not null)
             return ImageWrapping.Tight;
+        if (anchor.Element(Wp + "wrapThrough") is not null)
+            return ImageWrapping.Through;
         if (anchor.Element(Wp + "wrapTopAndBottom") is not null)
             return ImageWrapping.TopAndBottom;
         // wp:wrapNone (or an unexpected/missing wrap) is a front/behind image, disambiguated by @behindDoc.
@@ -6025,10 +6069,32 @@ public static partial class DocxReader
         return OoxmlBooleanLexical.IsTrue(behindDoc) ? ImageWrapping.Behind : ImageWrapping.InFront;
     }
 
+    private static FloatingWrapPolygon? ReadWrapPolygon(XElement anchor)
+    {
+        var polygon = (anchor.Element(Wp + "wrapTight") ?? anchor.Element(Wp + "wrapThrough"))
+            ?.Element(Wp + "wrapPolygon");
+        if (polygon?.Element(Wp + "start") is not { } start)
+            return null;
+
+        var points = new List<FloatingWrapPoint>();
+        foreach (var point in new[] { start }.Concat(polygon.Elements(Wp + "lineTo")))
+        {
+            if (!long.TryParse(point.Attribute("x")?.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var x)
+                || !long.TryParse(point.Attribute("y")?.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var y))
+                return null;
+            points.Add(new FloatingWrapPoint(x, y));
+        }
+
+        return points.Count >= 3
+            ? new FloatingWrapPolygon(points, OoxmlBooleanLexical.IsTrue(polygon.Attribute("edited")?.Value))
+            : null;
+    }
+
     private static FloatingWrapTextSide ReadWrapTextSide(XElement anchor)
     {
         var wrapText = anchor.Element(Wp + "wrapSquare")?.Attribute("wrapText")?.Value
-            ?? anchor.Element(Wp + "wrapTight")?.Attribute("wrapText")?.Value;
+            ?? anchor.Element(Wp + "wrapTight")?.Attribute("wrapText")?.Value
+            ?? anchor.Element(Wp + "wrapThrough")?.Attribute("wrapText")?.Value;
         return wrapText switch
         {
             "left" => FloatingWrapTextSide.Left,
@@ -6820,6 +6886,10 @@ public static partial class DocxReader
             return null;
 
         var chartXml = LoadPart(archive, partPath);
+        // Avoid allocating unbounded category level arrays; preserve deeper charts as drawings.
+        if (chartXml?.Descendants(C + "multiLvlStrCache")
+            .Any(cache => cache.Elements(C + "lvl").Count() > 16) == true)
+            return null;
         var chartElement = chartXml?.Root?.Element(C + "chart");
         if (chartElement is null)
             return null;
@@ -6857,7 +6927,8 @@ public static partial class DocxReader
         // Categories: read once from the first series, shared across series. Scatter has no c:cat — its
         // categories live in c:xVal (a number cache), so read those as their invariant string form.
         // Series: name (c:tx string cache) + values (c:val number cache, or c:yVal for scatter / bubble).
-        ReadChartSeries(layout, chart);
+        using var workbook = new ChartEmbeddedWorkbookReader(archive, partPath, chartXml!.Root!);
+        ReadChartSeries(layout, chart, workbook);
 
         // Size: the inline or anchor extent (EMU) maps back to points.
         var extent = container.Element(Wp + "extent");
@@ -7503,6 +7574,25 @@ public static partial class DocxReader
             IsWordSuppressedByDuplicateDrawingId = isWordSuppressedByDuplicateDrawingId
         };
         ReadSmartArtGalleryIds(relIds, relationships, archive, smartArt);
+        smartArt.ImportedDefinitions = new SmartArtImportedDefinitions(
+            smartArt.Kind, smartArt.LayoutId, smartArt.StyleId, smartArt.ColorSchemeId,
+            ReadDefinition("lo", "layoutDef"), ReadDefinition("qs", "styleDef"), ReadDefinition("cs", "colorsDef"));
+
+        string? ReadDefinition(string relationshipAttribute, string rootName)
+        {
+            var id = relIds?.Attribute(R + relationshipAttribute)?.Value;
+            if (id is null || !relationships.TryGetValue(id, out var path)
+                || OpcPathHelper.FindEntry(archive, OpcPathHelper.GetRelationshipPartPath(path)) is not null)
+                return null;
+
+            var xml = LoadPart(archive, path);
+            if (xml?.Root?.Name != Dgm + rootName
+                || xml.Descendants().Attributes().Any(attribute => attribute.Name.Namespace == R
+                    && !string.IsNullOrEmpty(attribute.Value)))
+                return null;
+
+            return xml.ToString(SaveOptions.DisableFormatting);
+        }
         // Word's flat List/Process galleries may use a presentation scaffold that represents the visual
         // flow as a parent chain. The authored model remains a flat node list, so recover that shape here;
         // hierarchy diagrams keep their semantic tree intact.
@@ -7691,40 +7781,59 @@ public static partial class DocxReader
     }
 
     /// <summary>
-    /// Reads the literal string cache (c:strRef/c:strCache or a bare c:strCache) under <paramref name="parent"/>
-    /// into an ordered list of values by c:pt/@idx. Returns an empty list when the parent or cache is absent.
+    /// Reads string references, literal lists and inline series names. Cache points are indexed, not positional.
     /// </summary>
-    private static List<string> ReadStringCache(XElement? parent)
+    private static List<string> ReadStringCache(XElement? parent, ChartEmbeddedWorkbookReader workbook)
     {
-        var cache = parent?.Descendants(C + "strCache").FirstOrDefault();
-        return ReadCachePoints(cache).Select(p => p.Value).ToList();
+        if (parent?.Element(C + "v") is { } value)
+            return [value.Value];
+        var cache = parent?.Descendants(C + "strCache").FirstOrDefault()
+            ?? parent?.Descendants(C + "strLit").FirstOrDefault();
+        var values = ReadCacheValues(cache);
+        if (cache?.Elements(C + "pt").Any() != true)
+            values = workbook.Read(parent?.Element(C + "strRef")?.Element(C + "f")?.Value) ?? values;
+        return values.Select(value => value ?? string.Empty).ToList();
     }
 
-    /// <summary>Reads the literal number cache (c:numRef/c:numCache) under <paramref name="parent"/> into ordered doubles.</summary>
-    private static List<double> ReadNumberCache(XElement? parent)
+    /// <summary>Reads numeric references or literal lists, retaining missing point positions as zero.</summary>
+    private static List<double> ReadNumberCache(XElement? parent, ChartEmbeddedWorkbookReader workbook)
     {
-        var cache = parent?.Descendants(C + "numCache").FirstOrDefault();
-        return ReadCachePoints(cache)
+        var cache = parent?.Descendants(C + "numCache").FirstOrDefault()
+            ?? parent?.Descendants(C + "numLit").FirstOrDefault();
+        var values = ReadCacheValues(cache);
+        if (cache?.Elements(C + "pt").Any() != true)
+            values = workbook.Read(parent?.Element(C + "numRef")?.Element(C + "f")?.Value) ?? values;
+        return values
             // r547: IsFinite -- an overflowing cached value parses as true with Infinity, and the
             // chart planners treat a missing point as 0 already.
-            .Select(p => double.TryParse(p.Value, System.Globalization.NumberStyles.Any,
+            .Select(value => double.TryParse(value, System.Globalization.NumberStyles.Any,
                 System.Globalization.CultureInfo.InvariantCulture, out var d) && double.IsFinite(d) ? d : 0)
             .ToList();
     }
 
     /// <summary>
-    /// Returns a chart cache's points ordered by their c:pt/@idx (the OOXML cache is index-addressed, so we
-    /// sort to be robust against out-of-order or sparse points). Each point's text is its c:v value.
+    /// Retains holes in index-addressed chart data. Bound declared counts and indices so a malformed
+    /// cache cannot force a huge allocation.
     /// </summary>
-    private static IEnumerable<(int Idx, string Value)> ReadCachePoints(XElement? cache)
+    private static List<string?> ReadCacheValues(XElement? cache)
     {
         if (cache is null)
             return [];
-        return cache.Elements(C + "pt")
-            .Select(pt => (
-                Idx: int.TryParse(pt.Attribute("idx")?.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var idx) ? idx : 0,
-                Value: pt.Element(C + "v")?.Value ?? string.Empty))
-            .OrderBy(p => p.Idx);
+        const int maxPoints = 100_000;
+        var values = new List<string?>();
+        if (int.TryParse(cache.Element(C + "ptCount")?.Attribute("val")?.Value,
+            NumberStyles.None, CultureInfo.InvariantCulture, out var count) && count <= maxPoints)
+            values.AddRange(new string?[count]);
+        foreach (var point in cache.Elements(C + "pt"))
+        {
+            if (!int.TryParse(point.Attribute("idx")?.Value, NumberStyles.None, CultureInfo.InvariantCulture, out var index)
+                || index < 0 || index >= maxPoints)
+                continue;
+            while (values.Count <= index)
+                values.Add(null);
+            values[index] = point.Element(C + "v")?.Value;
+        }
+        return values;
     }
 
     /// <summary>Maps relationship id -> media part path from word/_rels/document.xml.rels.</summary>
@@ -7842,6 +7951,7 @@ public static partial class DocxReader
         }
         return ParagraphFormatting.Default with
         {
+            MirrorIndents = ddPr.Element(W + "mirrorIndents") is null ? null : ReadToggle(ddPr, "mirrorIndents"),
             SpaceBeforePt = before,
             SpaceAfterPt = after,
             BeforeAutoSpacing = beforeAuto,
@@ -7990,6 +8100,7 @@ public static partial class DocxReader
             SuppressLineNumbers = suppressLineNumbers,
             SuppressLineNumbersIsSet = suppressLineNumbersIsSet,
             Rtl = rtl,
+            MirrorIndents = pPr.Element(W + "mirrorIndents") is null ? null : ReadToggle(pPr, "mirrorIndents"),
             LineRule = lineRule,
             LineSpacing = lineSpacing,
             LineHeightPt = lineHeightPt,
@@ -8064,6 +8175,7 @@ public static partial class DocxReader
                 "center" => TabStopAlignment.Center,
                 "right" or "end" => TabStopAlignment.Right,
                 "decimal" => TabStopAlignment.Decimal,
+                "bar" => TabStopAlignment.Bar,
                 _ => TabStopAlignment.Left
             };
             var leader = tab.Attribute(W + "leader")?.Value switch
@@ -8071,6 +8183,8 @@ public static partial class DocxReader
                 "dot" => TabLeader.Dots,
                 "hyphen" => TabLeader.Dashes,
                 "underscore" => TabLeader.Underline,
+                "heavy" => TabLeader.Heavy,
+                "middleDot" => TabLeader.MiddleDot,
                 _ => TabLeader.None
             };
             stops.Add(new TabStop(DxaToPoints(tab.Attribute(W + "pos")?.Value), alignment, leader));
@@ -8196,6 +8310,11 @@ public static partial class DocxReader
 
         if (int.TryParse(lnNumType.Attribute(W + "start")?.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var startAt) && startAt >= 1)
             page.LineNumberStartAt = startAt;
+
+        page.LineNumberDistanceTwips = int.TryParse(lnNumType.Attribute(W + "distance")?.Value,
+            NumberStyles.Integer, CultureInfo.InvariantCulture, out var distance) && distance >= 0
+                ? distance
+                : null;
     }
 
     private static void ReadPageNumbering(XElement? pgNumType, PageSettings page)
@@ -9160,18 +9279,22 @@ public static partial class DocxReader
     /// The visible VML payload is the authority for rendering: FreeW text metadata without that
     /// payload remains editable, but must not create a watermark Word itself does not show.
     /// </summary>
-    private static void ReadNativeVmlWatermark(ZipArchive archive, TextDocument document)
+    private static void ReadNativeVmlWatermark(
+        ZipArchive archive, TextDocument document, PageSettings? target = null, string? headerPart = null)
     {
-        var customTextWatermark = document.Page.WatermarkOptions is { IsPicture: false };
-        if (document.Page.WatermarkOptions is { IsPicture: true } existingPictureWatermark)
+        var page = target ?? document.Page;
+        var customTextWatermark = page.WatermarkOptions is { IsPicture: false };
+        if (page.WatermarkOptions is { IsPicture: true } existingPictureWatermark)
         {
-            ApplyNativeVmlPictureGeometry(archive, document, existingPictureWatermark);
+            ApplyNativeVmlPictureGeometry(archive, page, existingPictureWatermark, headerPart);
             return;
         }
 
         foreach (var entry in archive.Entries
-                     .Where(entry => entry.FullName.StartsWith("word/header", StringComparison.OrdinalIgnoreCase)
-                         && entry.FullName.EndsWith(".xml", StringComparison.OrdinalIgnoreCase)))
+                     .Where(entry => headerPart is not null
+                         ? string.Equals(entry.FullName, headerPart, StringComparison.OrdinalIgnoreCase)
+                         : entry.FullName.StartsWith("word/header", StringComparison.OrdinalIgnoreCase)
+                             && entry.FullName.EndsWith(".xml", StringComparison.OrdinalIgnoreCase)))
         {
             var root = LoadPart(archive, entry.FullName)?.Root;
             var textShape = root?.Descendants(W + "sdt")
@@ -9191,9 +9314,9 @@ public static partial class DocxReader
                 var textPathEnabled = ParseVmlBoolean(textPath?.Attribute("on")?.Value);
                 var shapeTypeXml = ReadNativeVmlTextShapeTypeXml(root, textShape);
                 var textPathXml = textPath?.ToString(SaveOptions.DisableFormatting);
-                if (document.Page.WatermarkOptions is { IsPicture: false } existingTextWatermark)
+                if (page.WatermarkOptions is { IsPicture: false } existingTextWatermark)
                 {
-                    document.Page.WatermarkOptions = existingTextWatermark with
+                    page.WatermarkOptions = existingTextWatermark with
                     {
                         NativeVmlTextWidthPt = textWidthPt > 0 ? textWidthPt : null,
                         NativeVmlTextHeightPt = textHeightPt > 0 ? textHeightPt : null,
@@ -9206,10 +9329,10 @@ public static partial class DocxReader
                     return;
                 }
 
-                if (document.Page.EffectiveWatermark is not null)
+                if (page.EffectiveWatermark is not null)
                     return;
 
-                document.Page.WatermarkOptions = new WatermarkOptions(text)
+                page.WatermarkOptions = new WatermarkOptions(text)
                 {
                     FontFamily = ParseVmlStyleValue(textPath!.Attribute("style")?.Value, "font-family") ?? "Calibri",
                     FontColorHex = color ?? "#808080",
@@ -9250,7 +9373,7 @@ public static partial class DocxReader
 
             var pictureRotation = ParseVmlStyleNumber(pictureShape.Attribute("style")?.Value, "rotation");
             var (pictureWidthPt, pictureHeightPt) = ParseVmlShapeSize(pictureShape.Attribute("style")?.Value);
-            document.Page.WatermarkOptions = new WatermarkOptions(string.Empty)
+            page.WatermarkOptions = new WatermarkOptions(string.Empty)
             {
                 ImageBytes = imageBytes,
                 NativeVmlPictureWidthPt = pictureWidthPt > 0 ? pictureWidthPt : null,
@@ -9268,9 +9391,91 @@ public static partial class DocxReader
         // Preserve it for editing/round-trip, but prevent the host from synthesizing a text path
         // unless the package also supplied Word's canonical VML shape above.
         if (customTextWatermark
-            && document.Page.WatermarkOptions is { IsPicture: false, NativeVmlTextPathEnabled: null } textWatermark)
+            && page.WatermarkOptions is { IsPicture: false, NativeVmlTextPathEnabled: null } textWatermark)
         {
-            document.Page.WatermarkOptions = textWatermark with { NativeVmlTextPathEnabled = false };
+            page.WatermarkOptions = textWatermark with { NativeVmlTextPathEnabled = false };
+        }
+    }
+
+    private static void ReadSectionNativeWatermarks(
+        XDocument documentXml, ZipArchive archive, TextDocument document, WatermarkOptions? metadata)
+    {
+        var sections = document.Sections;
+        if (documentXml.Root?.Element(W + "body") is not { } body)
+            return;
+
+        var properties = body.Elements(W + "p")
+            .Select(p => p.Element(W + "pPr")?.Element(W + "sectPr"))
+            .Where(p => p is not null).Cast<XElement>()
+            .Concat(body.Elements(W + "sectPr")).ToArray();
+        if (properties.Length != sections.Count)
+            return;
+
+        var relationships = ReadHeaderFooterRelationships(archive);
+        var resolved = new WatermarkOptions?[sections.Count];
+        WatermarkOptions? previous = null;
+        var foundNative = false;
+        for (var i = 0; i < properties.Length; i++)
+        {
+            foreach (var (type, header) in new[]
+                {
+                    ("first", sections[i].HeadersFooters.FirstHeader),
+                    ("even", sections[i].HeadersFooters.EvenHeader)
+                })
+            {
+                var variantReference = properties[i].Elements(W + "headerReference")
+                    .FirstOrDefault(r => r.Attribute(W + "type")?.Value == type);
+                var variantId = variantReference?.Attribute(R + "id")?.Value;
+                if (header is null || variantId is null || !relationships.TryGetValue(variantId, out var variantPath))
+                    continue;
+
+                var parsedVariant = new PageSettings();
+                ReadNativeVmlWatermark(archive, document, parsedVariant, variantPath);
+                header.WatermarkOptions = parsedVariant.WatermarkOptions;
+                foundNative |= header.WatermarkOptions is not null;
+            }
+            var reference = properties[i].Elements(W + "headerReference")
+                .FirstOrDefault(r => (r.Attribute(W + "type")?.Value ?? "default") == "default");
+            if (reference is not null)
+            {
+                previous = null;
+                var id = reference.Attribute(R + "id")?.Value;
+                if (id is not null && relationships.TryGetValue(id, out var path))
+                {
+                    var parsed = new PageSettings();
+                    ReadNativeVmlWatermark(archive, document, parsed, path);
+                    previous = parsed.WatermarkOptions;
+                    foundNative |= previous is not null;
+                    if (i == properties.Length - 1 && previous is not null && metadata is not null
+                        && previous.IsPicture == metadata.IsPicture
+                        && (previous.IsPicture || previous.Text == metadata.Text))
+                    {
+                        parsed.WatermarkOptions = metadata;
+                        ReadNativeVmlWatermark(archive, document, parsed, path);
+                        previous = parsed.WatermarkOptions;
+                    }
+                }
+            }
+            resolved[i] = previous;
+        }
+
+        // Keep the legacy metadata-only import when no referenced header contains a native watermark.
+        if (!foundNative)
+            return;
+        for (var i = 0; i < sections.Count; i++)
+        {
+            var page = sections[i].Page;
+            if (sections.Count == 1 && resolved[i] is not null
+                && (metadata is not null || !string.IsNullOrEmpty(page.Watermark)))
+            {
+                // Preserve authoritative FreeW metadata and the legacy string representation.
+            }
+            else
+            {
+                page.Watermark = null;
+                page.WatermarkOptions = resolved[i];
+            }
+            page.UseHeaderWatermarkVariants = true;
         }
     }
 
@@ -9295,12 +9500,15 @@ public static partial class DocxReader
     // supplemental source geometry that is not represented by the legacy custom properties.
     private static void ApplyNativeVmlPictureGeometry(
         ZipArchive archive,
-        TextDocument document,
-        WatermarkOptions existingPictureWatermark)
+        PageSettings page,
+        WatermarkOptions existingPictureWatermark,
+        string? headerPart)
     {
         foreach (var entry in archive.Entries
-                     .Where(entry => entry.FullName.StartsWith("word/header", StringComparison.OrdinalIgnoreCase)
-                         && entry.FullName.EndsWith(".xml", StringComparison.OrdinalIgnoreCase)))
+                     .Where(entry => headerPart is not null
+                         ? string.Equals(entry.FullName, headerPart, StringComparison.OrdinalIgnoreCase)
+                         : entry.FullName.StartsWith("word/header", StringComparison.OrdinalIgnoreCase)
+                             && entry.FullName.EndsWith(".xml", StringComparison.OrdinalIgnoreCase)))
         {
             var pictureShape = LoadPart(archive, entry.FullName)?.Root?
                 .Descendants(V + "shape")
@@ -9312,7 +9520,7 @@ public static partial class DocxReader
             if (widthPt <= 0 || heightPt <= 0)
                 continue;
 
-            document.Page.WatermarkOptions = existingPictureWatermark with
+            page.WatermarkOptions = existingPictureWatermark with
             {
                 NativeVmlPictureWidthPt = widthPt,
                 NativeVmlPictureHeightPt = heightPt,

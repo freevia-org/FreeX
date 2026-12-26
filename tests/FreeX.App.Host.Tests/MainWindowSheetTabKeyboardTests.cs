@@ -363,6 +363,29 @@ public sealed class MainWindowSheetTabKeyboardTests
     }
 
     [Fact]
+    public void ArrowKeysOnInactiveFocusedSheetTab_NavigateFromFocusedTab()
+    {
+        StaTestRunner.Run(() =>
+        {
+            using var harness = MainWindowHarness.Create();
+            harness.InsertNewSheet();
+            harness.InsertNewSheet();
+            harness.ActiveSheetTabName.Should().Be("Sheet3");
+
+            harness.FocusSheetTab("Sheet1").Should().BeTrue();
+            harness.FocusedSheetTabName.Should().Be("Sheet1");
+            harness.HandleFocusedSheetTabKeyboardNavigation(Key.Right).Should().BeTrue();
+            harness.ActiveSheetTabName.Should().Be("Sheet2");
+            harness.FocusedSheetTabName.Should().Be("Sheet2");
+
+            harness.FocusSheetTab("Sheet3").Should().BeTrue();
+            harness.HandleFocusedSheetTabKeyboardNavigation(Key.Left).Should().BeTrue();
+            harness.ActiveSheetTabName.Should().Be("Sheet2");
+            harness.FocusedSheetTabName.Should().Be("Sheet2");
+        });
+    }
+
+    [Fact]
     public void ArrowKeyOnFocusedSheetTab_RoutesAsSheetTabNavigation()
     {
         StaTestRunner.Run(() =>
@@ -601,7 +624,7 @@ public sealed class MainWindowSheetTabKeyboardTests
 
         var mouseDown = Slice(source, "private void SheetTab_MouseLeftButtonDown", "private void SheetTab_MouseMove");
         var mouseMove = Slice(source, "private void SheetTab_MouseMove", "private void SheetTab_MouseLeftButtonUp");
-        var groupClick = Slice(source, "private void UpdateGroupedSheetsForClick", "private void SheetNavLeftBtn_Click");
+        var groupClick = Slice(source, "private void SelectSheetTabForClick", "private void SheetNavLeftBtn_Click");
         var leftNav = Slice(source, "private void SheetNavLeftBtn_Click", "private void SheetNavRightBtn_Click");
         var rightNav = Slice(source, "private void SheetNavRightBtn_Click", "private void SheetNavButton_MouseRightButtonDown");
         var navRightClick = Slice(source, "private void SheetNavButton_MouseRightButtonDown", "    //");
@@ -627,7 +650,7 @@ public sealed class MainWindowSheetTabKeyboardTests
         mouseDown.Should().Contain("_dragSheetTabStart = dragStart;");
         mouseDown.Should().Contain("_dragSheetTabPendingToIndex = null;");
         mouseDown.Should().Contain("CaptureSheetTabMouseForDrag(tab.Id, sender);");
-        mouseDown.Should().Contain("UpdateGroupedSheetsForClick(tab.Id);");
+        mouseDown.Should().Contain("SelectSheetTabForClick(tab.Id, Keyboard.Modifiers);");
 
         mouseMove.Should().Contain("SystemParameters.MinimumHorizontalDragDistance");
         mouseMove.Should().Contain("FindSheetTabDragTarget(current, draggedId, e.OriginalSource as System.Windows.DependencyObject)");
@@ -644,7 +667,7 @@ public sealed class MainWindowSheetTabKeyboardTests
         source.Should().Contain("private void ClearSheetTabDragState()");
         source.Should().Contain("_currentSheetId = _session.ActiveSheet.Id;");
 
-        groupClick.Should().Contain("=> UpdateGroupedSheetsForClick(clickedSheetId, Keyboard.Modifiers);");
+        groupClick.Should().Contain("UpdateGroupedSheetsForClick(clickedSheetId, modifiers);");
         groupClick.Should().Contain("UpdateGroupedSheetsForClick(SheetId clickedSheetId, ModifierKeys modifiers)");
         groupClick.Should().Contain("(modifiers & ModifierKeys.Shift) != 0");
         groupClick.Should().Contain("SheetGroupSelectionService.SelectRange");

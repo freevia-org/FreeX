@@ -570,7 +570,9 @@ public static class FindReplaceService
     {
         newText = "";
 
-        if (string.IsNullOrEmpty(searchText))
+        // A lone escape produces no characters. Excel can find that empty pattern,
+        // but Replace does not insert text at zero-width positions.
+        if (string.IsNullOrEmpty(searchText) || searchText == "~")
             return false;
 
         if (HasWildcard(searchText))

@@ -385,18 +385,23 @@ public static partial class BuiltInFunctions
     private static ScalarValue DecimalFunc(IReadOnlyList<ScalarValue> args, IEvalContext ctx)
     {
         if (args[0] is ErrorValue e0) return e0;
-        if (args[1] is ErrorValue e1) return e1;
         return MapBinaryMathArgs(args[0], args[1], DecimalScalar);
     }
 
     private static ScalarValue DecimalScalar(ScalarValue textValue, ScalarValue radixValue)
     {
         if (textValue is ErrorValue e0) return e0;
+        var text = ToText(textValue);
+        // Excel checks the original text length before evaluating the radix.
+        if (text.Length > 255) return ErrorValue.Value;
         if (radixValue is ErrorValue e1) return e1;
         if (!TryGetEngineeringTruncatedInteger(radixValue, out var radix) || radix is < 2 or > 36) return ErrorValue.Num;
 
-        var text = ToText(textValue).Trim();
-        if (text.Length == 0 || text.Length > 255) return ErrorValue.Num;
+        // Leading spaces and tabs are accepted, as is the hexadecimal 0x
+        // prefix for radix 16. Trailing whitespace is an invalid digit.
+        text = text.TrimStart(' ', '\t');
+        if (radix == 16 && text.StartsWith("0x", StringComparison.OrdinalIgnoreCase))
+            text = text[2..];
 
         double result = 0;
         foreach (var ch in text)
@@ -404,10 +409,9 @@ public static partial class BuiltInFunctions
             var digit = Base36DigitValue(ch);
             if (digit < 0 || digit >= radix) return ErrorValue.Num;
             result = result * radix + digit;
-            if (result >= TwoToThe53) return ErrorValue.Num;
         }
 
-        return new NumberValue(result);
+        return double.IsFinite(result) ? new NumberValue(result) : ErrorValue.Num;
     }
 
     private static ScalarValue BaseToDecimal(ScalarValue arg, int fromBase, int maxDigits, long signThreshold, long modulus)
@@ -437,7 +441,11 @@ public static partial class BuiltInFunctions
     {
         if (number is ErrorValue error) return error;
         if (!TryParseBaseNumber(number, fromBase, maxDigits, signThreshold, modulus, out var value)) return ErrorValue.Num;
-        if (value < 0) return DecimalToBaseText(value, toBase, NegativeModulusForBase(toBase), 10, upper);
+        if (value < 0)
+        {
+            if (!ValidNegativeBasePlaces(places)) return ErrorValue.Num;
+            return DecimalToBaseText(value, toBase, NegativeModulusForBase(toBase), 10, upper);
+        }
         if (value > MaxPositiveValueForBase(toBase)) return ErrorValue.Num;
         return FormatBaseText(value, toBase, places, upper);
     }
@@ -460,9 +468,17 @@ public static partial class BuiltInFunctions
         if (number is ErrorValue error) return error;
         if (!TryGetEngineeringTruncatedInteger(number, out var value)) return ErrorValue.Num;
         if (value < min || value > max) return ErrorValue.Num;
-        if (value < 0) return DecimalToBaseText(value, toBase, modulus, negativeWidth, upper);
+        if (value < 0)
+        {
+            if (!ValidNegativeBasePlaces(places)) return ErrorValue.Num;
+            return DecimalToBaseText(value, toBase, modulus, negativeWidth, upper);
+        }
         return FormatBaseText(value, toBase, places, upper);
     }
+
+    private static bool ValidNegativeBasePlaces(ScalarValue? places) =>
+        places is null or BlankValue ||
+        (TryGetEngineeringTruncatedInteger(places, out var count) && count is >= 1 and <= 10);
 
     private static ScalarValue DecimalToBaseText(long value, int toBase, long modulus, int width, bool upper)
     {
@@ -477,7 +493,8 @@ public static partial class BuiltInFunctions
         if (upper) converted = converted.ToUpperInvariant();
         if (placesArg is null or BlankValue) return new TextValue(converted);
         if (placesArg is ErrorValue error) return error;
-        if (!TryGetEngineeringTruncatedInteger(placesArg, out var places) || places < 0 || places > 255) return ErrorValue.Num;
+        // The fixed-width engineering conversions accept at most ten places.
+        if (!TryGetEngineeringTruncatedInteger(placesArg, out var places) || places < 0 || places > 10) return ErrorValue.Num;
         if (places < converted.Length) return ErrorValue.Num;
         return new TextValue(converted.PadLeft((int)places, '0'));
     }

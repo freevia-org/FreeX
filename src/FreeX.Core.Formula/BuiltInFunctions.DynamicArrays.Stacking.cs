@@ -4,6 +4,8 @@ namespace FreeX.Core.Formula;
 
 public static partial class BuiltInFunctions
 {
+    private static readonly NumberValue FlattenedBlankValue = new(0);
+
     private static ScalarValue VStack(IReadOnlyList<ScalarValue> args, IEvalContext ctx)
     {
         if (!TryCollectStackArrays(args, out var arrays, out var error)) return error;
@@ -137,7 +139,7 @@ public static partial class BuiltInFunctions
 
         if (args[0] is ErrorValue arrayError)
         {
-            if (ignoreErrors) return true;
+            // A scalar error is the argument's error, not an array element to skip.
             error = arrayError;
             return false;
         }
@@ -172,7 +174,8 @@ public static partial class BuiltInFunctions
     {
         if (ignoreBlanks && value is BlankValue) return;
         if (ignoreErrors && value is ErrorValue) return;
-        values.Add(value);
+        // Excel materializes retained empty cells as zero in TOCOL/TOROW results.
+        values.Add(value is BlankValue ? FlattenedBlankValue : value);
     }
 
     private static ScalarValue WrapRows(IReadOnlyList<ScalarValue> args, IEvalContext ctx)
@@ -244,6 +247,8 @@ public static partial class BuiltInFunctions
         if (args.Count > 2 && args[2] is not BlankValue)
         {
             if (!TryGetScalarFillArgument(args[2], out padWith, out error)) return false;
+            // A one-cell range containing a blank is an explicit zero fill too.
+            if (padWith is BlankValue) padWith = new NumberValue(0);
         }
 
         // A wrap_count beyond the element count is one full row/column of exactly the elements (no padding).
@@ -295,6 +300,8 @@ public static partial class BuiltInFunctions
         else if (args.Count > 3)
         {
             if (!TryGetScalarFillArgument(args[3], out padWith, out var padError)) return padError;
+            // A one-cell range containing a blank is an explicit zero fill.
+            if (padWith is BlankValue) padWith = new NumberValue(0);
         }
 
         var result = CreateFilledRange(rowCount, colCount, padWith);

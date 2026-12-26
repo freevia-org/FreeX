@@ -35,6 +35,18 @@ public sealed record PresentationRecordingMediaArtifact(
 /// </summary>
 public sealed class Presentation
 {
+    /// <summary>Presentation-wide default tab interval from a:defPPr, in EMU.</summary>
+    public long? DefaultTabSizeEmu { get; set; }
+
+    /// <summary>Explicit default tab intervals by zero-based paragraph level.</summary>
+    public Dictionary<int, long> DefaultTabSizeByLevelEmu { get; } = new();
+
+    /// <summary>Original default text style, retained for non-tab properties on save.</summary>
+    public string? DefaultTextStyleXml { get; set; }
+
+    public long? ResolveDefaultTabSizeEmu(int level) =>
+        DefaultTabSizeByLevelEmu.TryGetValue(level, out var size) ? size : DefaultTabSizeEmu;
+
     // ── Slide size ────────────────────────────────────────────────────────────────
 
     /// <summary>

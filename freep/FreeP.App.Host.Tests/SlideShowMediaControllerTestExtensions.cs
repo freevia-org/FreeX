@@ -4,7 +4,7 @@ using FreeP.Core.Model;
 namespace FreeP.App.Host.Tests;
 
 /// <summary>
-/// Test-side positional convenience over <see cref="SlideShowMediaController.EnterSlide(SlideShowMediaNativeEntryRequest, int?)"/>.
+/// Test-side positional convenience over <see cref="SlideShowMediaController.EnterSlide"/>.
 /// Production code enters a slide only through <see cref="SlideShowMediaNativeEntryRequest"/>.
 /// </summary>
 internal static class SlideShowMediaControllerTestExtensions
@@ -29,5 +29,5 @@ internal static class SlideShowMediaControllerTestExtensions
                 slide, slideDipW, slideDipH, canvasW, canvasH, captionTracks,
                 preferredCaptionShapeId, preferredCaptionTrackIndex, captionSlideIndex,
                 preferredCaptionSlideIndex, showMediaControls, showNarration),
-            presentationSlideIndex);
+            presentationSlideIndex is int index ? new SlideShowMediaEntry(index, true) : null);
 }

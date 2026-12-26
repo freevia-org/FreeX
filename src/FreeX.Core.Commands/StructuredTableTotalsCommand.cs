@@ -355,16 +355,27 @@ public sealed class SetStructuredTableTotalsRowCommand : IWorkbookCommand
             return new CommandOutcome(false, "Cannot show table totals row below the last worksheet row.");
 
         var insertRow = table.Range.End.Row + 1;
-        if (sheet.StructuredTables.Any(candidate => candidate.Range.End.Row >= insertRow && candidate.Range.End.Row >= CellAddress.MaxRow))
+        if (sheet.StructuredTables.Any(candidate => candidate.Id != table.Id &&
+            IsWithinShiftedColumns(candidate, table) && candidate.Range.Start.Row >= insertRow &&
+            candidate.Range.End.Row == CellAddress.MaxRow))
             return new CommandOutcome(false, "Cannot show table totals row: another table would move past the last worksheet row.");
 
         _previousTables = sheet.StructuredTables.ToList();
-        _rowCommand = new InsertRowsCommand(_sheetId, insertRow);
+        // Excel shifts cells in the table's columns when showing totals. Cells beside
+        // the table, including those on the same worksheet rows, stay in place.
+        var totalsRange = new GridRange(
+            new CellAddress(_sheetId, insertRow, table.Range.Start.Col),
+            new CellAddress(_sheetId, insertRow, table.Range.End.Col));
+        _rowCommand = new InsertCellsCommand(_sheetId, totalsRange, InsertCellsShiftDirection.Down)
+        {
+            AllowedStructuredTableId = table.Id,
+            MoveContainedStructuredTables = true
+        };
         var insertOutcome = _rowCommand.Apply(ctx);
         if (!insertOutcome.Success)
             return insertOutcome;
 
-        ReplaceStructuredTables(sheet, BuildTablesAfterInsert(_previousTables, table.Id, insertRow, DefaultTotalsColumns(sheet, table)));
+        ReplaceStructuredTables(sheet, BuildTablesAfterInsert(_previousTables, table, insertRow, DefaultTotalsColumns(sheet, table)));
 
         _refreshCommand = new RefreshStructuredTableTotalsCommand(_sheetId, table.Id);
         var refreshOutcome = _refreshCommand.Apply(ctx);
@@ -401,12 +412,19 @@ public sealed class SetStructuredTableTotalsRowCommand : IWorkbookCommand
             .Select(t => t.Id == table.Id ? CopyWith(t, t.Range, columnsOverride: reconciledColumns) : t)
             .ToList();
 
-        _rowCommand = new DeleteRowsCommand(_sheetId, totalsRow);
+        var totalsRange = new GridRange(
+            new CellAddress(_sheetId, totalsRow, table.Range.Start.Col),
+            new CellAddress(_sheetId, totalsRow, table.Range.End.Col));
+        _rowCommand = new DeleteCellsCommand(_sheetId, totalsRange, DeleteCellsShiftDirection.Up)
+        {
+            AllowedStructuredTableId = table.Id,
+            MoveContainedStructuredTables = true
+        };
         var deleteOutcome = _rowCommand.Apply(ctx);
         if (!deleteOutcome.Success)
             return deleteOutcome;
 
-        ReplaceStructuredTables(sheet, BuildTablesAfterDelete(tablesForDelete, table.Id, totalsRow));
+        ReplaceStructuredTables(sheet, BuildTablesAfterDelete(tablesForDelete, table, totalsRow));
         return new CommandOutcome(true, AffectedCells: [new CellAddress(_sheetId, totalsRow, table.Range.Start.Col)]);
     }
 
@@ -501,13 +519,13 @@ public sealed class SetStructuredTableTotalsRowCommand : IWorkbookCommand
 
     private static IEnumerable<StructuredTableModel> BuildTablesAfterInsert(
         IReadOnlyList<StructuredTableModel> tables,
-        int targetTableId,
+        StructuredTableModel target,
         uint insertRow,
         IReadOnlyList<StructuredTableColumnModel>? targetColumns = null)
     {
         foreach (var table in tables)
         {
-            if (table.Id == targetTableId)
+            if (table.Id == target.Id)
             {
                 yield return CopyWith(
                     table,
@@ -521,18 +539,20 @@ public sealed class SetStructuredTableTotalsRowCommand : IWorkbookCommand
                 continue;
             }
 
-            yield return CopyWith(table, ShiftRangeForInsert(table.Range, insertRow));
+            yield return IsWithinShiftedColumns(table, target) && table.Range.Start.Row >= insertRow
+                ? CopyWith(table, ShiftTableRows(table.Range, 1))
+                : table;
         }
     }
 
     private static IEnumerable<StructuredTableModel> BuildTablesAfterDelete(
         IReadOnlyList<StructuredTableModel> tables,
-        int targetTableId,
+        StructuredTableModel target,
         uint deletedRow)
     {
         foreach (var table in tables)
         {
-            if (table.Id == targetTableId)
+            if (table.Id == target.Id)
             {
                 yield return CopyWith(
                     table,
@@ -545,49 +565,18 @@ public sealed class SetStructuredTableTotalsRowCommand : IWorkbookCommand
                 continue;
             }
 
-            if (ShiftRangeForDelete(table.Range, deletedRow) is { } shiftedRange)
-                yield return CopyWith(table, shiftedRange);
+            yield return IsWithinShiftedColumns(table, target) && table.Range.Start.Row > deletedRow
+                ? CopyWith(table, ShiftTableRows(table.Range, -1))
+                : table;
         }
     }
 
-    private static GridRange ShiftRangeForInsert(GridRange range, uint insertRow)
-    {
-        if (range.Start.Row >= insertRow)
-        {
-            return new GridRange(
-                new CellAddress(range.Start.Sheet, range.Start.Row + 1, range.Start.Col),
-                new CellAddress(range.End.Sheet, range.End.Row + 1, range.End.Col));
-        }
+    private static bool IsWithinShiftedColumns(StructuredTableModel table, StructuredTableModel target) =>
+        table.Range.Start.Col >= target.Range.Start.Col && table.Range.End.Col <= target.Range.End.Col;
 
-        if (range.End.Row >= insertRow)
-        {
-            return new GridRange(
-                range.Start,
-                new CellAddress(range.End.Sheet, range.End.Row + 1, range.End.Col));
-        }
-
-        return range;
-    }
-
-    private static GridRange? ShiftRangeForDelete(GridRange range, uint deletedRow)
-    {
-        if (range.End.Row < deletedRow)
-            return range;
-
-        if (range.Start.Row > deletedRow)
-        {
-            return new GridRange(
-                new CellAddress(range.Start.Sheet, range.Start.Row - 1, range.Start.Col),
-                new CellAddress(range.End.Sheet, range.End.Row - 1, range.End.Col));
-        }
-
-        if (range.RowCount <= 1)
-            return null;
-
-        return new GridRange(
-            range.Start,
-            new CellAddress(range.End.Sheet, range.End.Row - 1, range.End.Col));
-    }
+    private static GridRange ShiftTableRows(GridRange range, int offset) =>
+        new(new CellAddress(range.Start.Sheet, (uint)(range.Start.Row + offset), range.Start.Col),
+            new CellAddress(range.End.Sheet, (uint)(range.End.Row + offset), range.End.Col));
 
     /// <summary>
     /// Measured against Excel: turning the totals row on for a table that has never had one puts the

@@ -89,6 +89,32 @@ public sealed class DocumentReferenceEditingCoordinator
 
     internal DocumentReferenceEditingCoordinator(DocumentEditingSession session) => _session = session;
 
+    public bool EditCitation(ComplexField field, IReadOnlyList<CitationFieldOptions> options)
+    {
+        ArgumentNullException.ThrowIfNull(field);
+        ArgumentNullException.ThrowIfNull(options);
+        if (!CitationFieldEditing.TryRead(field, out var existing) || existing.Count != options.Count)
+            return false;
+        var updated = field;
+        for (var index = 0; index < options.Count; index++)
+        {
+            if (!CitationFieldEditing.TryUpdate(updated, index, options[index], out updated))
+                return false;
+        }
+        if (ReferenceEquals(updated, field))
+            return false;
+
+        var run = DocumentFieldStories.Enumerate(_session.Document)
+            .SelectMany(story => story.Paragraph.Runs)
+            .FirstOrDefault(candidate => ReferenceEquals(candidate.ComplexField, field));
+        if (run is null)
+            return false;
+
+        var result = Citations.ResolveCitationField(_session.Document, updated, run.Text);
+        _session.SetCitationFieldOptions(run, updated, result);
+        return true;
+    }
+
     public Run BuildComplexFieldInsertionRun(
         string instruction,
         string? cachedResult,
@@ -242,6 +268,34 @@ public sealed class DocumentReferenceEditingCoordinator
             targetedFieldCount,
             updatedFieldCount);
     }
+
+    public bool UpdateSelectedFieldRuns(
+        IReadOnlyCollection<Run> fields,
+        Func<DocumentReferenceBlockPageResolution>? blockPageResolutionFactory = null,
+        string? fileName = null)
+    {
+        ArgumentNullException.ThrowIfNull(fields);
+        var selected = new HashSet<Run>(fields, ReferenceEqualityComparer.Instance);
+        if (selected.Count == 0)
+            return false;
+
+        var stories = DocumentFieldStories.Enumerate(_session.Document).ToArray();
+        return UpdateFieldRuns(stories, selected.Contains, blockPageResolutionFactory,
+            fileName, evaluatedAt: null, evaluationDocument: null) > 0;
+    }
+
+    public int RefreshGeneratedReferences(
+        Func<DocumentReferenceBlockPageResolution>? blockPageResolutionFactory,
+        Func<Func<int, TableParagraphAddress?, string?>?>? figurePageTextResolverFactory,
+        Func<ToaCitationPageAddressResolver?>? authorityPageAddressResolverFactory) =>
+        RefreshGeneratedReferenceRegions(blockPageResolutionFactory, null,
+            figurePageTextResolverFactory, authorityPageAddressResolverFactory);
+
+    public static bool IsGeneratedReferenceBlock(Block block) =>
+        TableOfContents.IsTocParagraph(block) || Citations.IsBibliographyParagraph(block)
+        || DocumentIndex.IsIndexParagraph(block) || TableOfFigures.IsTableOfFiguresParagraph(block)
+        || TableOfAuthorities.IsTableOfAuthoritiesParagraph(block)
+        || block is Paragraph { SpanningFieldOwner.Keyword: "BIBLIOGRAPHY" };
 
     public DocumentFieldUpdateResult UpdateFields(
         Func<DocumentReferenceBlockPageResolution>? blockPageResolutionFactory = null,
@@ -449,6 +503,11 @@ public sealed class DocumentReferenceEditingCoordinator
 
     public DocumentGeneratedReferenceEditResult RefreshBibliography(DocumentTextPosition caret)
     {
+        if (!_session.Document.Blocks.Any(Citations.IsBibliographyParagraph)
+            && BibliographyRegionPlanner.BuildNativeRefreshPlans(_session.Document).FirstOrDefault() is { } native)
+            return ApplyGeneratedReferenceRegion(caret, native.DeleteIndicesDescending,
+                native.InsertIndex, native.Paragraphs, UpdateBibliographyUndoLabel);
+
         var plan = BibliographyRegionPlanner.BuildRefreshPlan(
             _session.Document,
             _session.Document.BibliographyStyle);
@@ -614,13 +673,47 @@ public sealed class DocumentReferenceEditingCoordinator
             return BookmarkInsertOutcome.Invalid;
         }
 
-        var isDuplicate = Bookmarks.List(_session.Document).Any(location =>
-            location.BlockIndex != blockIndex
-            && string.Equals(location.Name, normalized, StringComparison.Ordinal));
+        var target = (Paragraph)_session.Document.Blocks[blockIndex];
+        var isDuplicate = BookmarkNameUsedElsewhere(target, normalized);
         if (isDuplicate)
             return BookmarkInsertOutcome.DuplicateName;
 
         _session.Commands.Execute(new SetParagraphBookmarkNameCommand(blockIndex, normalized));
+        return BookmarkInsertOutcome.Applied;
+    }
+
+    public BookmarkInsertOutcome TrySetBookmark(Paragraph target, string? name)
+    {
+        var normalized = name?.Trim();
+        if (string.IsNullOrEmpty(normalized) || !Bookmarks.ContainsParagraph(_session.Document, target))
+            return BookmarkInsertOutcome.Invalid;
+        if (BookmarkNameUsedElsewhere(target, normalized))
+            return BookmarkInsertOutcome.DuplicateName;
+
+        _session.Commands.Execute(new SetParagraphBookmarkNameCommand(target, normalized));
+        return BookmarkInsertOutcome.Applied;
+    }
+
+    private bool BookmarkNameUsedElsewhere(Paragraph target, string name) =>
+        Bookmarks.List(_session.Document).Any(location =>
+            string.Equals(location.Name, name, StringComparison.Ordinal)
+            && !ReferenceEquals(Bookmarks.ResolveLocation(_session.Document, location), target));
+
+    public BookmarkInsertOutcome TryInsertBookmark(
+        Paragraph start, int startOffset, Paragraph end, int endOffset, string? name)
+    {
+        var normalized = name?.Trim();
+        if (string.IsNullOrEmpty(normalized) || !Bookmarks.IsOrderedRange(_session.Document, start, end)
+            || startOffset < 0 || startOffset > start.PlainText.Length
+            || endOffset < 0 || endOffset > end.PlainText.Length
+            || (ReferenceEquals(start, end) && endOffset < startOffset))
+            return BookmarkInsertOutcome.Invalid;
+        if (BookmarkNameUsedElsewhere(start, normalized))
+            return BookmarkInsertOutcome.DuplicateName;
+        if (start.BookmarkNames.Contains(normalized, StringComparer.Ordinal))
+            return BookmarkInsertOutcome.Applied;
+
+        _session.Commands.Execute(new InsertBookmarkRangeCommand(start, startOffset, end, endOffset, normalized));
         return BookmarkInsertOutcome.Applied;
     }
 
@@ -1192,6 +1285,8 @@ public sealed class DocumentReferenceEditingCoordinator
                 var allowEmptyResult = false;
                 if (run.CrossReference is { } crossReference)
                 {
+                    if (run.FieldLocked)
+                        continue;
                     resolved = CrossReferences.ResolveField(
                         document,
                         crossReference,
@@ -1293,6 +1388,32 @@ public sealed class DocumentReferenceEditingCoordinator
             var pages = ResolveBlockPages(blockPageResolutionFactory);
             if (RefreshTableOfContents(BuildPageTextResolver(pages)).Applied)
                 refreshedCount++;
+        }
+
+        var nativeOwners = BibliographyRegionPlanner.BuildNativeRefreshPlans(document)
+            .Select(plan => plan.Paragraphs[0].SpanningFieldOwner).ToArray();
+        var ownsNativeGroup = nativeOwners.Length > 0 && !_session.Commands.IsUndoGroupOpen;
+        if (ownsNativeGroup)
+            _session.Commands.BeginUndoGroup();
+        try
+        {
+            foreach (var owner in nativeOwners)
+            {
+                // Earlier replacements can move a sparse field's remaining paragraphs.
+                var native = BibliographyRegionPlanner.BuildNativeRefreshPlans(document)
+                    .First(plan => ReferenceEquals(plan.Paragraphs[0].SpanningFieldOwner, owner));
+                if (ApplyGeneratedRegion(native.DeleteIndicesDescending, native.InsertIndex,
+                        native.Paragraphs, "Update Bibliography").Applied)
+                    refreshedCount++;
+            }
+            if (ownsNativeGroup)
+                _session.Commands.CommitUndoGroup("Update Bibliographies");
+        }
+        catch
+        {
+            if (ownsNativeGroup && _session.Commands.IsUndoGroupOpen)
+                _session.Commands.RollbackUndoGroup();
+            throw;
         }
 
         if (document.Blocks.Any(Citations.IsBibliographyParagraph))

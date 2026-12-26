@@ -30,12 +30,9 @@ public static partial class BuiltInFunctions
 
     private static ScalarValue Concatenate(IReadOnlyList<ScalarValue> args, IEvalContext ctx)
     {
-        if (FirstError(args) is { } e) return e;
-
         // Excel's dynamic-array CONCATENATE broadcasts range/array arguments element-wise
-        // (equally-shaped ranges pair up cell-by-cell; a scalar broadcasts across every cell;
-        // mismatched non-1x1 shapes yield #VALUE!) via the shared MapScalarArgs helper. With no
-        // range arguments at all, this collapses to a single ordinary scalar concatenation.
+        // via MapScalarArgs, including #N/A padding on unequal axes. Evaluate errors in argument
+        // order for each cell, even when a later argument is a scalar error.
         return MapScalarArgs(args, scalarArgs =>
         {
             if (FirstError(scalarArgs) is { } cellError) return cellError;
@@ -79,6 +76,8 @@ public static partial class BuiltInFunctions
 
     private static ScalarValue HyperlinkScalar(ScalarValue link, ScalarValue? friendlyName)
     {
+        if (link is ErrorValue linkError) return linkError;
+        if (friendlyName is ErrorValue friendlyError) return friendlyError;
         // friendlyName is null only when the argument slot was genuinely omitted (see call
         // sites above, which pass `args.Count > 1 ? args[1] : null`); in that case Excel falls
         // back to displaying the link location. A present-but-blank friendly_name (e.g. a
@@ -92,6 +91,11 @@ public static partial class BuiltInFunctions
 
         if (friendlyName is BlankValue)
             return new NumberValue(0);
+
+        // Excel preserves numeric and logical friendly names as their original
+        // value types, so downstream arithmetic and TYPE see the same value.
+        if (friendlyName is NumberValue or DateTimeValue or BoolValue)
+            return friendlyName;
 
         var display = friendlyName switch
         {

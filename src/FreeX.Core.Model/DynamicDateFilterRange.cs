@@ -16,6 +16,9 @@ public static class DynamicDateFilterRange
         "thismonth" => "thisMonth",
         "lastmonth" => "lastMonth",
         "nextmonth" => "nextMonth",
+        "thisquarter" => "thisQuarter",
+        "lastquarter" => "lastQuarter",
+        "nextquarter" => "nextQuarter",
         "thisyear" => "thisYear",
         "lastyear" => "lastYear",
         "nextyear" => "nextYear",
@@ -38,6 +41,9 @@ public static class DynamicDateFilterRange
             "thisMonth" => MonthRange(today),
             "lastMonth" => MonthRange(today.AddMonths(-1)),
             "nextMonth" => MonthRange(today.AddMonths(1)),
+            "thisQuarter" => QuarterRange(today),
+            "lastQuarter" => QuarterRange(today.AddMonths(-3)),
+            "nextQuarter" => QuarterRange(today.AddMonths(3)),
             "thisYear" => (new DateOnly(today.Year, 1, 1), new DateOnly(today.Year, 12, 31)),
             "lastYear" => (new DateOnly(today.Year - 1, 1, 1), new DateOnly(today.Year - 1, 12, 31)),
             "nextYear" => (new DateOnly(today.Year + 1, 1, 1), new DateOnly(today.Year + 1, 12, 31)),
@@ -50,4 +56,12 @@ public static class DynamicDateFilterRange
 
     private static (DateOnly Start, DateOnly End) MonthRange(DateOnly date) =>
         (new DateOnly(date.Year, date.Month, 1), new DateOnly(date.Year, date.Month, DateTime.DaysInMonth(date.Year, date.Month)));
+
+    private static (DateOnly Start, DateOnly End) QuarterRange(DateOnly date)
+    {
+        var firstMonth = ((date.Month - 1) / 3) * 3 + 1;
+        var lastMonth = firstMonth + 2;
+        return (new DateOnly(date.Year, firstMonth, 1),
+            new DateOnly(date.Year, lastMonth, DateTime.DaysInMonth(date.Year, lastMonth)));
+    }
 }

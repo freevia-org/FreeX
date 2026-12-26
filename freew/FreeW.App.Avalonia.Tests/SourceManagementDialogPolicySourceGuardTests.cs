@@ -20,8 +20,10 @@ public sealed class SourceManagementDialogPolicySourceGuardTests
         source.Should().Contain("plan.PersonalAuthorFieldsEnabled");
         source.Should().Contain("plan.CorporateAuthorFieldEnabled");
         source.Should().Contain("SourceManagementDialogPlanner.ApplyPrimaryAuthorEditorState(");
-        source.Should().Contain("_fields.ToDictionary(pair => pair.Key, pair => (string?)pair.Value.Text),");
-        source.Should().Contain("_entryBaseline);");
+        source.Should().Contain("SourceManagementDialogPlanner.BuildLocaleChoices(");
+        source.Should().Contain("_fields.ToDictionary(pair => pair.Key, pair => (string?)pair.Value.Text)");
+        source.Should().Contain("values[SourceManagementSourceField.LocaleId]");
+        source.Should().Contain("SourceManagementDialogPlanner.CreateEntry(SelectedType, values, _entryBaseline)");
     }
 
     [Fact]

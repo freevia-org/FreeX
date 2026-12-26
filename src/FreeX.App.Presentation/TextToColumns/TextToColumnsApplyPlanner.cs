@@ -1,3 +1,4 @@
+using System.Globalization;
 using FreeX.Core.Model;
 
 namespace FreeX.App.Presentation.TextToColumns;
@@ -14,17 +15,47 @@ public static class TextToColumnsApplyPlanner
     public const string OutsideBoundsMessage = "The Text to Columns result falls outside the worksheet bounds.";
 
     /// <summary>Reads display values through the last populated row, retaining interior blanks.</summary>
-    public static IReadOnlyList<string> ReadSourceTexts(Sheet sheet, GridRange range)
+    public static IReadOnlyList<string> ReadSourceTexts(Sheet sheet, GridRange range, bool uses1904DateSystem = false)
     {
         ArgumentNullException.ThrowIfNull(sheet);
         var texts = new List<string>();
         var lastRow = LastContentRow(sheet, range);
         for (var row = range.Start.Row; row <= lastRow; row++)
-            texts.Add(SpreadsheetDisplayFormatter.FormatScalarValue(sheet.GetValue(row, range.Start.Col)));
+            texts.Add(FormatSourceValue(sheet.GetValue(row, range.Start.Col), uses1904DateSystem));
 
         while (texts.Count > 0 && string.IsNullOrEmpty(texts[^1]))
             texts.RemoveAt(texts.Count - 1);
         return texts;
+    }
+
+    private static string FormatSourceValue(ScalarValue value, bool uses1904DateSystem)
+    {
+        if (value is DateTimeValue date)
+        {
+            try
+            {
+                var timeOnly = !uses1904DateSystem && date.Value is >= 0 and < 1;
+                var calendar = uses1904DateSystem
+                    ? new DateTime(1904, 1, 1).AddDays(date.Value)
+                    : timeOnly ? DateTime.MinValue.AddDays(date.Value) : date.ToDateTime();
+                // Match the millisecond precision of OADate conversion and avoid displaying
+                // floating-point noise from the 1904 epoch conversion as fractional seconds.
+                var remainder = calendar.Ticks % TimeSpan.TicksPerMillisecond;
+                var adjustment = remainder < TimeSpan.TicksPerMillisecond / 2
+                    ? -remainder : TimeSpan.TicksPerMillisecond - remainder;
+                if (calendar.Ticks <= DateTime.MaxValue.Ticks - adjustment)
+                    calendar = calendar.AddTicks(adjustment);
+                var format = timeOnly ? "HH:mm:ss.FFFFFFF" :
+                    calendar.TimeOfDay == TimeSpan.Zero ? "yyyy-MM-dd" : "yyyy-MM-dd HH:mm:ss.FFFFFFF";
+                return calendar.ToString(format, CultureInfo.InvariantCulture);
+            }
+            catch (Exception error) when (error is ArgumentException or OverflowException)
+            {
+                return date.Value.ToString(CultureInfo.InvariantCulture);
+            }
+        }
+
+        return SpreadsheetDisplayFormatter.FormatScalarValue(value);
     }
 
     private static uint LastContentRow(Sheet sheet, GridRange range) =>
@@ -120,7 +151,7 @@ public static class TextToColumnsApplyPlanner
 
         return targetSheetIds
             .Distinct()
-            .Select(sheetId => BuildSheetPlan(workbook.GetSheet(sheetId), sourceRange, result))
+            .Select(sheetId => BuildSheetPlan(workbook.GetSheet(sheetId), sourceRange, result, workbook.Uses1904DateSystem))
             .Where(plan => plan is not null)
             .Cast<TextToColumnsSheetApplyPlan>()
             .ToList();
@@ -150,7 +181,8 @@ public static class TextToColumnsApplyPlanner
         TextToColumnsResult result,
         GridRange sourceRange,
         CellAddress? destination = null,
-        TextToColumnsAdvancedOptions? advancedOptions = null)
+        TextToColumnsAdvancedOptions? advancedOptions = null,
+        bool uses1904DateSystem = false)
     {
         ArgumentNullException.ThrowIfNull(result);
 
@@ -168,7 +200,8 @@ public static class TextToColumnsApplyPlanner
                 result.ColumnFormats,
                 advancedOptions,
                 fillMissingFields: false,
-                trimFields: true);
+                trimFields: true,
+                uses1904DateSystem: uses1904DateSystem);
         }
 
         return edits;
@@ -219,7 +252,8 @@ public static class TextToColumnsApplyPlanner
     private static TextToColumnsSheetApplyPlan? BuildSheetPlan(
         Sheet? sheet,
         GridRange sourceRange,
-        TextToColumnsDialogResult result)
+        TextToColumnsDialogResult result,
+        bool uses1904DateSystem)
     {
         if (sheet is null)
             return null;
@@ -232,7 +266,8 @@ public static class TextToColumnsApplyPlanner
             fixedWidth
                 ? text => SplitFixedWidthText(text, result.FixedWidthBreakPositions ?? [])
                 : text => SplitText(text, result.Delimiters, result.TextQualifierChar, result.TreatConsecutiveDelimitersAsOne),
-            keepTextSpaces: !fixedWidth, onOutsideBounds: () => exceedsBounds = true);
+            keepTextSpaces: !fixedWidth, onOutsideBounds: () => exceedsBounds = true,
+            uses1904DateSystem: uses1904DateSystem);
 
         return new TextToColumnsSheetApplyPlan(sheet.Id, sheetRange, destination, edits, exceedsBounds);
     }
@@ -248,7 +283,8 @@ public static class TextToColumnsApplyPlanner
         TextToColumnsAdvancedOptions? advancedOptions,
         Func<string, string[]> split,
         bool keepTextSpaces = true,
-        Action? onOutsideBounds = null)
+        Action? onOutsideBounds = null,
+        bool uses1904DateSystem = false)
     {
         ArgumentNullException.ThrowIfNull(sheet);
         ArgumentNullException.ThrowIfNull(split);
@@ -281,10 +317,19 @@ public static class TextToColumnsApplyPlanner
                 // Number/DateTime/Bool typed directly into the cell) must still carry its value
                 // across, or the destination row is silently left blank. Mirrors the Avalonia
                 // shell's ReadTextToColumnsSources, which stringifies every scalar type up front.
-                text = SpreadsheetDisplayFormatter.FormatScalarValue(cellValue);
+                text = FormatSourceValue(cellValue, uses1904DateSystem);
             }
 
             var parts = split(text);
+            // An unsplit date in a General column already has the correct workbook serial.
+            // Retain it directly so formatting and reparsing cannot lose time precision.
+            if (cellValue is DateTimeValue && parts.Length == 1 && parts[0] == text &&
+                GetColumnFormat(columnFormats, 0) == TextToColumnsColumnFormat.General)
+            {
+                edits.Add((new CellAddress(sheet.Id, targetRow, destination.Col), Cell.FromValue(cellValue)));
+                continue;
+            }
+
             AddFieldEdits(
                 edits,
                 sheet.Id,
@@ -297,7 +342,8 @@ public static class TextToColumnsApplyPlanner
                 fillMissingFields: false,
                 trimFields: true,
                 keepTextSpaces: keepTextSpaces,
-                onOutsideBounds: onOutsideBounds);
+                onOutsideBounds: onOutsideBounds,
+                uses1904DateSystem: uses1904DateSystem);
         }
 
         return edits;
@@ -315,7 +361,8 @@ public static class TextToColumnsApplyPlanner
         bool fillMissingFields,
         bool trimFields,
         bool keepTextSpaces = true,
-        Action? onOutsideBounds = null)
+        Action? onOutsideBounds = null,
+        bool uses1904DateSystem = false)
     {
         var outputIndex = 0u;
         for (var index = 0; index < fieldCount; index++)
@@ -363,13 +410,13 @@ public static class TextToColumnsApplyPlanner
                 // stays text keeps its surrounding spaces, exactly as Excel does.
                 // Delimited fields that stay text keep their surrounding spaces; fixed-width fields
                 // are trimmed (both match Excel).
-                value = TextToColumnsValueConverter.ConvertValue(text.Trim(), columnFormat, advancedOptions);
+                value = TextToColumnsValueConverter.ConvertValue(text.Trim(), columnFormat, advancedOptions, uses1904DateSystem);
                 if (value is TextValue && keepTextSpaces)
-                    value = TextToColumnsValueConverter.ConvertValue(text, columnFormat, advancedOptions);
+                    value = TextToColumnsValueConverter.ConvertValue(text, columnFormat, advancedOptions, uses1904DateSystem);
             }
             else
             {
-                value = TextToColumnsValueConverter.ConvertValue(text, columnFormat, advancedOptions);
+                value = TextToColumnsValueConverter.ConvertValue(text, columnFormat, advancedOptions, uses1904DateSystem);
             }
 
             edits.Add((address, Cell.FromValue(value)));

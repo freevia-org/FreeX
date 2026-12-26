@@ -277,6 +277,8 @@ public sealed class SetChartDisplayOptionsCommand : IPresentationCommand
         ? null
         : new ChartDataLabels
         {
+            Delete = source.Delete,
+            ManualLayout = source.ManualLayout?.Clone(),
             ShowValue = source.ShowValue,
             ShowPercent = source.ShowPercent,
             ShowCategoryName = source.ShowCategoryName,

@@ -1308,6 +1308,7 @@ public sealed class ReviewWorkflowAdapterTests
                 null));
             var comment = window.Editor.CurrentSlide.Comments[0];
             comment.IsResolved.Should().BeTrue();
+            comment.NativeMetadata.Status.Should().Be("resolved");
             comment.ResolvedDateTime.Should().Be(resolvedAt);
             comment.ResolvedBy.Should().Be("FreeP User");
             window.LastCommentPanePlan!.Comments.Single().CanReopen.Should().BeTrue();
@@ -1321,6 +1322,7 @@ public sealed class ReviewWorkflowAdapterTests
             reopen.ShouldApply.Should().BeTrue();
             var reopened = window.Editor.CurrentSlide.Comments[0];
             reopened.IsResolved.Should().BeFalse();
+            reopened.NativeMetadata.Status.Should().Be("active");
             reopened.ResolvedDateTime.Should().BeNull();
             reopened.ResolvedBy.Should().BeEmpty();
             window.LastCommentPanePlan!.Comments.Single().CanResolve.Should().BeTrue();

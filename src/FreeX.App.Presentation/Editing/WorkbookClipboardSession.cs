@@ -75,6 +75,48 @@ public static class ClipboardRichContentSnapshot
         var snapshot = new Sheet(source.Id, source.Name);
         bool InCopiedArea(CellAddress address) =>
             areas is { Count: > 0 } ? areas.Any(area => area.Contains(address)) : range.Contains(address);
+        bool IntersectsCopiedArea(GridRange candidate) =>
+            areas is { Count: > 0 } ? areas.Any(area => area.Overlaps(candidate)) : range.Overlaps(candidate);
+
+        foreach (var region in source.MergedRegions)
+        {
+            if (IntersectsCopiedArea(region))
+                snapshot.AddMergedRegion(region);
+        }
+
+        foreach (var validation in source.DataValidations)
+        {
+            if (IntersectsCopiedArea(validation.AppliesTo) || validation.AdditionalRanges.Any(IntersectsCopiedArea))
+                snapshot.DataValidations.Add(validation.Clone());
+        }
+
+        foreach (var rule in source.ConditionalFormats)
+        {
+            if (!rule.AllRanges.Any(IntersectsCopiedArea))
+                continue;
+
+            var clone = rule.Clone();
+            clone.AdditionalRanges = rule.AdditionalRanges?.ToArray();
+            snapshot.ConditionalFormats.Add(clone);
+        }
+
+        foreach (var (address, comment) in source.Comments)
+        {
+            if (!InCopiedArea(address))
+                continue;
+
+            snapshot.Comments[address] = comment;
+            if (source.CommentAuthors.TryGetValue(address, out var author))
+                snapshot.CommentAuthors[address] = author;
+            if (source.ShownComments.Contains(address))
+                snapshot.ShownComments.Add(address);
+        }
+
+        foreach (var (address, comment) in source.ThreadedComments)
+        {
+            if (InCopiedArea(address))
+                snapshot.ThreadedComments[address] = ThreadedCommentCloner.Clone(comment, ThreadedCommentIdPolicy.Preserve);
+        }
 
         foreach (var (address, runs) in source.RichTextRuns)
         {

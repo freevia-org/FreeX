@@ -917,7 +917,7 @@ internal static class XlsxCustomViewMapper
         return element;
     }
 
-    private static WorksheetHeaderFooter ReadHeaderFooter(string? value)
+    internal static WorksheetHeaderFooter ReadHeaderFooter(string? value)
     {
         var sections = new[] { new StringBuilder(), new StringBuilder(), new StringBuilder() };
         var current = sections[1];

@@ -20,7 +20,7 @@ public sealed class WorksheetBackgroundLayoutTests
         Assert.Equal(2, sections.Count);
         Assert.Equal(new WorksheetBackgroundLayoutPlanner.Section(0, 2, 0), sections[0]);
         Assert.Equal(new WorksheetBackgroundLayoutPlanner.Section(2, 2, 70), sections[1]);
-        Assert.Equal(-6, WorksheetBackgroundLayoutPlanner.TileOrigin(sections[1].Offset, 16));
+        Assert.Equal(6, WorksheetBackgroundLayoutPlanner.TileOrigin(sections[1].Offset, 16));
     }
 
     [Fact]
@@ -58,7 +58,7 @@ public sealed class WorksheetBackgroundLayoutTests
         Assert.Equal(2, sections.Count);
         Assert.Equal(new WorksheetBackgroundLayoutPlanner.Section(0, 2, 0), sections[0]);
         Assert.Equal(new WorksheetBackgroundLayoutPlanner.Section(2, 1, (firstWidth + 3 * defaultWidth) * scale), sections[1]);
-        Assert.Equal(-((firstWidth + 3 * defaultWidth) * scale % 16),
+        Assert.Equal((firstWidth + 3 * defaultWidth) * scale % 16,
             WorksheetBackgroundLayoutPlanner.TileOrigin(sections[1].Offset, 16));
     }
 }

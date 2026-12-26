@@ -29,6 +29,19 @@ public sealed class ExcelParityModernTextTests
     }
 
     [Theory]
+    [InlineData("=TEXTBEFORE(\"abc\",\"\",100)", "")]
+    [InlineData("=TEXTAFTER(\"abc\",\"\",100)", "abc")]
+    [InlineData("=TEXTBEFORE(\"abc\",\"\",-100)", "abc")]
+    [InlineData("=TEXTAFTER(\"abc\",\"\",-100)", "")]
+    [InlineData("=TEXTBEFORE(\"abc\",{\"x\",\"\"},4)", "")]
+    [InlineData("=TEXTAFTER(\"abc\",{\"x\",\"\"},-4)", "")]
+    [InlineData("=TEXTBEFORE(\"abc\",\"\",4,0,0,\"fallback\")", "")]
+    public void TextBeforeAfter_EmptyDelimiterRemainsBoundaryForLargeInstance(string formula, string expected)
+    {
+        _eval.Evaluate(formula, Sheet()).Should().Be(new TextValue(expected));
+    }
+
+    [Theory]
     [InlineData("=TEXTBEFORE(\"Little Red Riding Hood's red hood\",\"Red\")", "Little ")]
     [InlineData("=TEXTBEFORE(\"Little red Riding Hood's red hood\",\"red\",2)", "Little red Riding Hood's ")]
     [InlineData("=TEXTBEFORE(\"Little red Riding Hood's red hood\",\"red\",-2)", "Little ")]
@@ -69,6 +82,34 @@ public sealed class ExcelParityModernTextTests
     public void TextBeforeAfter_ReturnNaWhenDelimiterIsMissing(string formula)
     {
         _eval.Evaluate(formula, Sheet()).Should().Be(ErrorValue.NA);
+    }
+
+    [Theory]
+    [InlineData("=TEXTBEFORE(\"\",\"x\",1)")]
+    [InlineData("=TEXTAFTER(\"\",\"x\",-1)")]
+    [InlineData("=TEXTBEFORE(\"\",\"x\",1,0,1,\"missing\")")]
+    [InlineData("=TEXTAFTER(\"\",\"x\",1,0,0,\"missing\")")]
+    [InlineData("=TEXTBEFORE(A1,\"x\",1)")]
+    [InlineData("=TEXTAFTER(A1,\"x\",1)")]
+    public void TextBeforeAfter_ExplicitInstanceOnEmptyTextReturnsValueError(string formula)
+    {
+        _eval.Evaluate(formula, Sheet()).Should().Be(ErrorValue.Value);
+    }
+
+    [Theory]
+    [InlineData("=TEXTBEFORE(\"\",\"x\")")]
+    [InlineData("=TEXTAFTER(\"\",\"x\")")]
+    public void TextBeforeAfter_OmittedInstanceOnEmptyTextReturnsNa(string formula)
+    {
+        _eval.Evaluate(formula, Sheet()).Should().Be(ErrorValue.NA);
+    }
+
+    [Theory]
+    [InlineData("=TEXTBEFORE(\"\",\"x\",,,,\"missing\")")]
+    [InlineData("=TEXTAFTER(\"\",\"x\",,,,\"missing\")")]
+    public void TextBeforeAfter_OmittedInstanceOnEmptyTextUsesFallback(string formula)
+    {
+        _eval.Evaluate(formula, Sheet()).Should().Be(new TextValue("missing"));
     }
 
     [Theory]

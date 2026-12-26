@@ -134,12 +134,10 @@ public sealed partial class FormulaEvaluator
             !TryCreateDirectRangeCursor(dateRange, context, out var dates, out result))
             return true;
 
-        if (TryFindDirectRangeError(values, context, out var rangeError) ||
-            TryFindDirectRangeError(dates, context, out rangeError))
-        {
-            result = rangeError;
-            return true;
-        }
+        // Let the general path preserve Excel's positional error precedence
+        // whenever a slot is not numeric (including an error cell).
+        if (HasNonNumericDirectRangeSlot(values, context) || HasNonNumericDirectRangeSlot(dates, context))
+            return false;
 
         try
         {
@@ -410,27 +408,16 @@ public sealed partial class FormulaEvaluator
             FormulaSafetyLimits.MaxMaterializedRangeCells;
     }
 
-    private static bool TryFindDirectRangeError(
-        DirectRangeCursor cursor,
-        IEvalContext context,
-        out ErrorValue error)
+    private static bool HasNonNumericDirectRangeSlot(DirectRangeCursor cursor, IEvalContext context)
     {
         for (var row = cursor.StartRow; row <= cursor.EndRow; row++)
-        {
             for (var col = cursor.StartCol; col <= cursor.EndCol; col++)
             {
                 var value = cursor.SheetName is null
                     ? context.GetCellValue(row, col)
                     : context.GetCellValue(cursor.SheetName, row, col);
-                if (value is ErrorValue cellError)
-                {
-                    error = cellError;
-                    return true;
-                }
+                if (value is not (NumberValue or DateTimeValue)) return true;
             }
-        }
-
-        error = ErrorValue.Value;
         return false;
     }
 

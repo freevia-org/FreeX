@@ -2118,6 +2118,7 @@ public static class MailMerge
             DoNotTrackFormatting = template.DoNotTrackFormatting,
             DoNotAutoCompressPictures = template.DoNotAutoCompressPictures,
             CompatibilityMode = template.CompatibilityMode,
+            DoNotFlipMirrorIndents = template.DoNotFlipMirrorIndents,
             EmbedSystemFonts = template.EmbedSystemFonts,
             SaveSubsetFonts = template.SaveSubsetFonts,
             PageBordersDoNotSurroundHeader = template.PageBordersDoNotSurroundHeader,
@@ -3358,12 +3359,14 @@ public static class MailMerge
         to.ColumnSpacingPt = from.ColumnSpacingPt;
         to.ColumnsLineBetween = from.ColumnsLineBetween;
         to.ColumnWidthsPt = from.ColumnWidthsPt is null ? null : new List<double>(from.ColumnWidthsPt);
+        to.ColumnGapsPt = from.ColumnGapsPt is null ? null : new List<double>(from.ColumnGapsPt);
         to.PageBorder = from.PageBorder;
         to.Watermark = from.Watermark;
         to.WatermarkOptions = PageSettings.CloneWatermarkOptions(from.WatermarkOptions);
         to.LineNumberMode = from.LineNumberMode;
         to.LineNumberCountBy = from.LineNumberCountBy;
         to.LineNumberStartAt = from.LineNumberStartAt;
+        to.LineNumberDistanceTwips = from.LineNumberDistanceTwips;
         to.PageNumberFormat = from.PageNumberFormat;
         to.PageNumberStartAt = from.PageNumberStartAt;
         to.PageNumberChapterStyleLevel = from.PageNumberChapterStyleLevel;

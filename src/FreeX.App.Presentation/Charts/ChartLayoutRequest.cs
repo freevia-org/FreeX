@@ -89,6 +89,9 @@ public sealed class ChartLayoutRequest
     /// <summary>Original point indexes when hidden source rows or columns were removed.</summary>
     public IReadOnlyList<int>? SourcePointIndexes { get; init; }
 
+    /// <summary>Keep category groups visible while a data table supplies the leaf labels.</summary>
+    public bool SuppressCategoryTickLabels { get; init; }
+
     /// <summary>Formatted table cells, with one list per row, when the host can resolve source cells.</summary>
     public IReadOnlyList<IReadOnlyList<string>>? DataTableRows { get; init; }
     public required PlotRect PlotArea { get; init; }
@@ -139,6 +142,7 @@ public sealed class ChartLayoutRequest
             CategoryDatePositions = CategoryDatePositions,
             Series = Series,
             SourcePointIndexes = SourcePointIndexes,
+            SuppressCategoryTickLabels = SuppressCategoryTickLabels,
             DataTableRows = DataTableRows,
             PlotArea = PlotArea,
             TextMeasurer = TextMeasurer,
@@ -160,6 +164,7 @@ public sealed class ChartLayoutRequest
             CategoryDatePositions = CategoryDatePositions,
             Series = Series,
             SourcePointIndexes = SourcePointIndexes,
+            SuppressCategoryTickLabels = SuppressCategoryTickLabels,
             DataTableRows = DataTableRows,
             PlotArea = plotArea,
             TextMeasurer = TextMeasurer,
@@ -171,6 +176,14 @@ public sealed class ChartLayoutRequest
             AxisTitleGutterBottom = AxisTitleGutterBottom,
             AxisTitleGutterTop = AxisTitleGutterTop,
         };
+
+    public ChartLayoutRequest WithDataTableRows(IReadOnlyList<IReadOnlyList<string>> rows) =>
+        Clone(ChartWidth, ChartHeight, AxisTitleGutterLeft, AxisTitleGutterRight,
+            AxisTitleGutterBottom, AxisTitleGutterTop, dataTableRows: rows);
+
+    public ChartLayoutRequest WithSuppressedCategoryTickLabels() =>
+        Clone(ChartWidth, ChartHeight, AxisTitleGutterLeft, AxisTitleGutterRight,
+            AxisTitleGutterBottom, AxisTitleGutterTop, suppressCategoryTickLabels: true);
 
     /// <summary>A copy with series in their display order, retaining their stable indexes.</summary>
     public ChartLayoutRequest WithSeries(IReadOnlyList<ChartSeriesData> series) =>
@@ -184,7 +197,9 @@ public sealed class ChartLayoutRequest
         double gutterRight,
         double gutterBottom,
         double gutterTop,
-        IReadOnlyList<ChartSeriesData>? series = null) =>
+        IReadOnlyList<ChartSeriesData>? series = null,
+        bool? suppressCategoryTickLabels = null,
+        IReadOnlyList<IReadOnlyList<string>>? dataTableRows = null) =>
         new()
         {
             Chart = Chart,
@@ -192,7 +207,8 @@ public sealed class ChartLayoutRequest
             CategoryDatePositions = CategoryDatePositions,
             Series = series ?? Series,
             SourcePointIndexes = SourcePointIndexes,
-            DataTableRows = DataTableRows,
+            SuppressCategoryTickLabels = suppressCategoryTickLabels ?? SuppressCategoryTickLabels,
+            DataTableRows = dataTableRows ?? DataTableRows,
             PlotArea = PlotArea,
             TextMeasurer = TextMeasurer,
             ReserveLegendGutter = ReserveLegendGutter,

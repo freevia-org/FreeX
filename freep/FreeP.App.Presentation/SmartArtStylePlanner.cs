@@ -29,7 +29,16 @@ public sealed class SmartArtStylePlan
     public SmartArtNodeStyle GetNodeStyle(int nodeIndex, int level, SmartArtFamily family)
     {
         var paletteIndex = family == SmartArtFamily.Hierarchy ? Math.Max(level, 0) : Math.Max(nodeIndex, 0);
-        var baseFill = SelectBaseFill(paletteIndex);
+        return GetNodeStyleForPalette(paletteIndex, level, family);
+    }
+
+    public SmartArtNodeStyle GetHierarchy3RoleStyle(int roleIndex, int level) =>
+        GetNodeStyleForPalette(Math.Max(roleIndex, 0), level, SmartArtFamily.Hierarchy, varySingleColor: true);
+
+    private SmartArtNodeStyle GetNodeStyleForPalette(
+        int paletteIndex, int level, SmartArtFamily family, bool varySingleColor = false)
+    {
+        var baseFill = SelectBaseFill(paletteIndex, varySingleColor);
 
         if (family == SmartArtFamily.Hierarchy && _profile == SmartArtStyleProfile.SimpleFill)
         {
@@ -66,9 +75,9 @@ public sealed class SmartArtStylePlan
             });
     }
 
-    private SrgbColor SelectBaseFill(int index)
+    private SrgbColor SelectBaseFill(int index, bool varySingleColor)
     {
-        if (!_singleColor || _palette.Length == 1)
+        if (!_singleColor || (_palette.Length == 1 && !varySingleColor))
             return _palette[index % _palette.Length];
 
         var baseColor = _palette[0];

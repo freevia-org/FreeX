@@ -54,7 +54,8 @@ public static class SlideCompositor
         PresentationModel presentation,
         Slide slide,
         int slideIndex = 0,
-        bool includeBackground = true)
+        bool includeBackground = true,
+        bool includeTemplateShapes = true)
     {
         ArgumentNullException.ThrowIfNull(presentation);
         ArgumentNullException.ThrowIfNull(slide);
@@ -102,13 +103,13 @@ public static class SlideCompositor
         // Background Graphics" set against a layout in Slide Master view — every slide using that
         // layout inherits the hidden master decoration unless it overrides showMasterSp itself).
         // All three must be true for a given slide to show its master's decoration shapes.
-        if (presentation.ShowMasterShapes && slide.ShowMasterShapes && (layout?.ShowMasterShapes ?? true) && master is not null)
+        if (includeTemplateShapes && presentation.ShowMasterShapes && slide.ShowMasterShapes && (layout?.ShowMasterShapes ?? true) && master is not null)
         {
             foreach (var shape in master.Placeholders.Where(shape => shape.Placeholder is null))
                 ComposeShape(shape, slide, presentation, theme, ops, slideIndex, effectiveClrMap);
         }
 
-        if (layout is not null)
+        if (includeTemplateShapes && layout is not null)
         {
             foreach (var shape in layout.Placeholders.Where(shape => shape.Placeholder is null))
                 ComposeShape(shape, slide, presentation, theme, ops, slideIndex, effectiveClrMap);
@@ -116,7 +117,12 @@ public static class SlideCompositor
 
         // 3. Shapes in z-order (back to front)
         foreach (var shape in slide.Shapes)
+        {
+            int first = ops.Count;
             ComposeShape(shape, slide, presentation, theme, ops, slideIndex, effectiveClrMap);
+            for (int i = first; i < ops.Count; i++)
+                ops[i].SlideOwnedShapeId = shape.Id;
+        }
 
         return ops;
     }
@@ -299,7 +305,7 @@ public static class SlideCompositor
 
             case SlideShapeKind.Table:
                 if (shape.Table is not null)
-                    ComposeTable(shape, theme, ops, effectiveClrMap);
+                    ComposeTable(shape, presentation, theme, ops, effectiveClrMap);
                 break;
 
             case SlideShapeKind.Chart:
@@ -400,7 +406,7 @@ public static class SlideCompositor
             absCy = (long)Math.Round(child.ExtentCyEmu * scaleY);
         }
 
-        if (group.RotationDeg == 0)
+        if (group.RotationDeg == 0 && !group.FlipH && !group.FlipV)
         {
             return identityBounds ? child : child.WithTransformedBounds(absX, absY, absCx, absCy);
         }
@@ -420,6 +426,8 @@ public static class SlideCompositor
         double sin = Math.Sin(radians);
         double dx = childCenterX - groupCenterX;
         double dy = childCenterY - groupCenterY;
+        if (group.FlipH) dx = -dx;
+        if (group.FlipV) dy = -dy;
         double rotatedCenterX = groupCenterX + dx * cos - dy * sin;
         double rotatedCenterY = groupCenterY + dx * sin + dy * cos;
 
@@ -427,7 +435,9 @@ public static class SlideCompositor
         long rotatedOffY = (long)Math.Round(rotatedCenterY - absCy / 2.0);
 
         var transformed = child.WithTransformedBounds(rotatedOffX, rotatedOffY, absCx, absCy);
-        transformed.RotationDeg = child.RotationDeg + group.RotationDeg;
+        transformed.RotationDeg = group.RotationDeg + (group.FlipH ^ group.FlipV ? -child.RotationDeg : child.RotationDeg);
+        transformed.FlipH = child.FlipH ^ group.FlipH;
+        transformed.FlipV = child.FlipV ^ group.FlipV;
         return transformed;
     }
 
@@ -452,11 +462,6 @@ public static class SlideCompositor
         // Resolve anchor (placeholder inheritance).
         var anchor = PlaceholderResolver.ResolveAnchor(shape, slide, presentation);
         var boundsDip = AnchorToBounds(anchor);
-
-        // Build geometry from the resolved bounds.
-        var geometry = shape.CustomGeometry.Count > 0
-            ? CustomGeometryBuilder.BuildCustom(shape.CustomGeometry, boundsDip)
-            : ShapeGeometryBuilder.Build(shape.AutoShapeKind, boundsDip, shape.PresetGeometryAdjustments);
 
         // Placeholder inheritance source (layout, then master) -- shared by fill/outline/text
         // resolution below. A shape that is itself a placeholder and omits Fill/Outline/TextBody
@@ -551,10 +556,20 @@ public static class SlideCompositor
             elbowRouteDip = pts;
         }
 
+        // Keep paths separate for painting: opposite winding in distinct a:path
+        // elements must not cancel. The aggregate remains available for bounds.
+        var pathPaints = shape.CustomGeometry.Count > 0
+            ? shape.CustomGeometry.Select(path => new ShapePathPaint(
+                CustomGeometryBuilder.BuildCustom([path], boundsDip), path.Fill, path.Stroke)).ToArray()
+            : null;
+        var geometry = shape.CustomGeometry.Count > 0
+            ? CustomGeometryBuilder.BuildCustom(shape.CustomGeometry, boundsDip)
+            : ShapeGeometryBuilder.Build(shape.AutoShapeKind, boundsDip, shape.PresetGeometryAdjustments);
         ops.Add(new DrawOp.Shape
         {
             ShapeId = shape.Id,
             Geometry = geometry,
+            PathPaints = pathPaints,
             Fill = fill,
             Outline = outline,
             RotationDeg = anchor.RotationDeg,
@@ -589,13 +604,19 @@ public static class SlideCompositor
         if (fx is null) return null;
 
         bool hasBevel = fx.BevelTop is not null || fx.BevelBottom is not null;
-        if (!fx.HasOuterShadow && !fx.HasGlow && !fx.HasSoftEdge && fx.Reflection is null
+        if (!fx.HasOuterShadow && !fx.HasInnerShadow && !fx.HasGlow && !fx.HasSoftEdge && fx.Reflection is null
             && !hasBevel && fx.ExtrusionHeightEmu == 0 && fx.ContourWidthEmu == 0
             && string.IsNullOrEmpty(fx.PrstMaterial) && fx.Scene3d is null)
             return null;
 
         return new ResolvedShapeEffects
         {
+            HasInnerShadow = fx.HasInnerShadow,
+            InnerShadowColor = fx.InnerShadowColor,
+            InnerShadowAlpha = fx.InnerShadowAlpha,
+            InnerShadowBlurDip = fx.InnerShadowBlurRadEmu / EmuPerDip,
+            InnerShadowDistDip = fx.InnerShadowDistEmu / EmuPerDip,
+            InnerShadowDirDeg = fx.InnerShadowDirDeg,
             HasOuterShadow     = fx.HasOuterShadow,
             OuterShadowColor   = fx.OuterShadowColor,
             OuterShadowAlpha   = fx.OuterShadowAlpha,
@@ -1642,7 +1663,7 @@ public static class SlideCompositor
 
     // ─── Table ───────────────────────────────────────────────────────────────────────────────
 
-    private static void ComposeTable(SlideShape shape, PresentationTheme theme, List<DrawOp> ops,
+    private static void ComposeTable(SlideShape shape, PresentationModel presentation, PresentationTheme theme, List<DrawOp> ops,
         IReadOnlyDictionary<string, string>? effectiveClrMap = null)
     {
         var table = shape.Table!;
@@ -1741,7 +1762,7 @@ public static class SlideCompositor
                         PointsToDip(DefaultCellInsetVertPt));
 
                     textLayout = ResolveTableCellTextLayout(
-                        cell.TextBody, insets,
+                        cell.TextBody, presentation, insets,
                         resolvedTextColor, theme, effectiveClrMap,
                         cell.Anchor ?? TableCellAnchor.Top);
                 }
@@ -2019,8 +2040,9 @@ public static class SlideCompositor
     {
         var smart = shape.SmartArt!;
 
-        // ── Try live layout first ──────────────────────────────────────────────────
-        if (smart.Data is not null && smart.Data.Family != SmartArtFamily.Unknown)
+        // Text-only edits can retain authored geometry that the bounded live
+        // planner cannot reproduce. Both hosts consume these same draw ops.
+        if (!smart.PreferPreservedDrawing && smart.Data is not null && smart.Data.Family != SmartArtFamily.Unknown)
         {
             var liveShapes = SmartArtLayoutEngine.Layout(
                 smart.Data,
@@ -2032,6 +2054,7 @@ public static class SlideCompositor
 
             if (liveShapes is not null)
             {
+                SmartArtEditingPlanner.ApplyHierarchy3AuthoredVisuals(smart, liveShapes);
                 foreach (var liveShape in liveShapes)
                     ComposeShape(liveShape, slide, presentation, theme, ops, effectiveClrMap: effectiveClrMap);
                 return;
@@ -2249,8 +2272,18 @@ public static class SlideCompositor
         return theme.ColorScheme[slot];
     }
 
+    private static IReadOnlyList<ResolvedTabStop> ResolveTabStops(Paragraph paragraph) =>
+        paragraph.TabStops.OrderBy(tab => tab.PositionEmu)
+            .Select(tab => new ResolvedTabStop
+            {
+                PositionDip = tab.PositionEmu / EmuPerDip,
+                Alignment = tab.Alignment,
+                Leader = tab.Leader
+            }).ToArray();
+
     private static ResolvedTextLayout ResolveTableCellTextLayout(
         TextBody body,
+        PresentationModel presentation,
         TextFrameInsets insets,
         SrgbColor? styleTextColor,
         PresentationTheme theme,
@@ -2314,7 +2347,10 @@ public static class SlideCompositor
                 SpaceBeforePercent = cellSpaceBefore.Percent,
                 SpaceAfterPercent  = cellSpaceAfter.Percent,
                 LineSpacingPercent = cellLineSpacing.Percent,
-                LineSpacingPointsExact = cellLineSpacing.PointsExact
+                LineSpacingPointsExact = cellLineSpacing.PointsExact,
+                TabStops = ResolveTabStops(para),
+                DefaultTabSizeDip = (para.DefaultTabSizeEmu ?? body.LstStyle?.ResolveDefaultTabSizeEmu(para.Level)
+                    ?? presentation.ResolveDefaultTabSizeEmu(para.Level) ?? DrawingMlCoordinateUnits.EmuPerInch) / EmuPerDip
             });
         }
 
@@ -2386,12 +2422,12 @@ public static class SlideCompositor
             ThemeColorResolver.Resolve(v.Color, theme, effectiveClrMap),
             PointsToDip(v.WidthPt),
             v.Dash,
-            v.Color.Alpha),
+            v.Color.Alpha) { BeginLineEnd = v.BeginLineEnd, EndLineEnd = v.EndLineEnd },
         // Wave 22B: gradient outline — resolve each gradient stop color
         ShapeOutline.GradientVisible gv => new ResolvedOutline.Gradient(
             ResolveGradientFill(gv.Gradient, theme, effectiveClrMap),
             PointsToDip(gv.WidthPt),
-            gv.Dash),
+            gv.Dash) { BeginLineEnd = gv.BeginLineEnd, EndLineEnd = gv.EndLineEnd },
         _ => ResolvedOutline.None.Instance
     };
 
@@ -2491,9 +2527,10 @@ public static class SlideCompositor
         var layoutStyle = layoutBody?.LstStyle?.Resolve(paraLevel);
 
         TextStyleLevel? masterStyle = null;
+        TextStyleLevels? masterLevels = null;
         if (masterTextStyles is not null)
         {
-            var masterLevels = category switch
+            masterLevels = category switch
             {
                 TextStyleCategory.Title => masterTextStyles.TitleStyle,
                 TextStyleCategory.Body  => masterTextStyles.BodyStyle,
@@ -2502,10 +2539,15 @@ public static class SlideCompositor
             masterStyle = masterLevels.Resolve(paraLevel);
         }
 
-        if (shapeStyle is null && layoutStyle is null && masterStyle is null)
+        var tabSize = shapeLstStyle?.ResolveDefaultTabSizeEmu(paraLevel)
+            ?? layoutBody?.LstStyle?.ResolveDefaultTabSizeEmu(paraLevel)
+            ?? masterLevels?.ResolveDefaultTabSizeEmu(paraLevel);
+        if (shapeStyle is null && layoutStyle is null && masterStyle is null && tabSize is null)
             return null;
 
-        return MergeTextStyleLevels(shapeStyle, layoutStyle, masterStyle);
+        var merged = MergeTextStyleLevels(shapeStyle, layoutStyle, masterStyle);
+        merged.DefaultTabSizeEmu = tabSize;
+        return merged;
     }
 
     /// <summary>
@@ -2559,6 +2601,7 @@ public static class SlideCompositor
             RightToLeft   = shape?.RightToLeft    ?? layout?.RightToLeft    ?? master?.RightToLeft,
             MarginLeftEmu = shape?.MarginLeftEmu  ?? layout?.MarginLeftEmu  ?? master?.MarginLeftEmu,
             IndentEmu     = shape?.IndentEmu      ?? layout?.IndentEmu      ?? master?.IndentEmu,
+            DefaultTabSizeEmu = shape?.DefaultTabSizeEmu ?? layout?.DefaultTabSizeEmu ?? master?.DefaultTabSizeEmu,
             SpaceBeforePt          = spcBefLayer?.SpaceBeforePt,
             SpaceBeforePercent     = spcBefLayer?.SpaceBeforePercent,
             SpaceAfterPt           = spcAftLayer?.SpaceAfterPt,
@@ -3029,14 +3072,7 @@ public static class SlideCompositor
             }
 
             // Wave 18B: resolve tab stops (EMU → DIP)
-            IReadOnlyList<ResolvedTabStop> resolvedTabStops = para.TabStops.Count > 0
-                ? para.TabStops.Select(t => new ResolvedTabStop
-                    {
-                        PositionDip = t.PositionEmu / EmuPerDip,
-                        Alignment   = t.Alignment,
-                        Leader      = t.Leader
-                    }).ToList()
-                : Array.Empty<ResolvedTabStop>();
+            IReadOnlyList<ResolvedTabStop> resolvedTabStops = ResolveTabStops(para);
 
             var marker = PresentationListMarkerPlanner.Resolve(
                 para,
@@ -3091,9 +3127,12 @@ public static class SlideCompositor
                 LineSpacingPercent = lineSpacing.Percent,
                 LineSpacingPointsExact = lineSpacing.PointsExact,
                 TabStops = resolvedTabStops,  // Wave 18B
+                DefaultTabSizeDip = (para.DefaultTabSizeEmu ?? inheritedStyle?.DefaultTabSizeEmu
+                    ?? presentation.ResolveDefaultTabSizeEmu(para.Level) ?? DrawingMlCoordinateUnits.EmuPerInch) / EmuPerDip,
                 // Wave 19A:
                 BulletText       = marker.Text,
                 BulletColor      = bulletColor,
+                BulletAlpha      = marker.Color?.Alpha ?? 255,
                 BulletFontFamily = bulletFontFamily,
                 BulletFontSizePt = bulletFontSizePt,
                 IndentDip        = indentDip,

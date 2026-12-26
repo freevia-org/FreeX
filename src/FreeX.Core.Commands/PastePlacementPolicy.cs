@@ -2,8 +2,18 @@ using FreeX.Core.Model;
 
 namespace FreeX.Core.Commands;
 
-internal static class PastePlacementPolicy
+public static class PastePlacementPolicy
 {
+    /// <summary>Use the selection for complete repeats, otherwise paste once at its start.</summary>
+    public static GridRange NormalizePasteSelection(GridRange sourceRange, GridRange selection, bool transpose)
+    {
+        var rows = transpose ? sourceRange.ColCount : sourceRange.RowCount;
+        var cols = transpose ? sourceRange.RowCount : sourceRange.ColCount;
+        return selection.RowCount % rows == 0 && selection.ColCount % cols == 0
+            ? selection
+            : new GridRange(selection.Start, selection.Start);
+    }
+
     public static GridRange ExpandDestinationRange(GridRange sourceRange, GridRange destination, bool transpose)
     {
         var minimum = GetDestinationRange(sourceRange, destination.Start, transpose);

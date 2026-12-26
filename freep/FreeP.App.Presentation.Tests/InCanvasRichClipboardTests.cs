@@ -299,8 +299,8 @@ public sealed class InCanvasRichClipboardTests
                 outlineGradient,
                 widthPt: 2.25,
                 dash: OutlineDash.LongDashDot,
-                beginLineEnd: new ShapeLineEnd(ShapeLineEndKind.Triangle),
-                endLineEnd: new ShapeLineEnd(ShapeLineEndKind.Triangle)),
+                beginLineEnd: new ShapeLineEnd(ShapeLineEndKind.Diamond, ShapeLineEndSize.Large, ShapeLineEndSize.Small),
+                endLineEnd: new ShapeLineEnd(ShapeLineEndKind.Arrow, ShapeLineEndSize.Small, ShapeLineEndSize.Medium)),
             TextShadow = new RunTextShadow
             {
                 Color = themed,
@@ -383,8 +383,8 @@ public sealed class InCanvasRichClipboardTests
         decodedOutline.WidthPt.Should().BeApproximately(2.25, 0.0001);
         decodedOutline.Dash.Should().Be(OutlineDash.LongDashDot);
         decodedOutline.Gradient.Kind.Should().Be(GradientKind.Linear);
-        decodedOutline.BeginLineEnd!.Kind.Should().Be(ShapeLineEndKind.Triangle);
-        decodedOutline.EndLineEnd!.Kind.Should().Be(ShapeLineEndKind.Triangle);
+        decodedOutline.BeginLineEnd.Should().Be(new ShapeLineEnd(ShapeLineEndKind.Diamond, ShapeLineEndSize.Large, ShapeLineEndSize.Small));
+        decodedOutline.EndLineEnd.Should().Be(new ShapeLineEnd(ShapeLineEndKind.Arrow, ShapeLineEndSize.Small, ShapeLineEndSize.Medium));
 
         decodedAll.TextShadow.Should().BeEquivalentTo(new RunTextShadow
         {

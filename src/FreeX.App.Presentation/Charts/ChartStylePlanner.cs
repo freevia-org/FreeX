@@ -24,6 +24,13 @@ public sealed record ChartStyleGalleryOptionDescriptor(
 /// </summary>
 public static class ChartStylePlanner
 {
+    /// <summary>ChartEx plots have no default outline. Authored outline settings still take precedence.</summary>
+    public static bool IsPlotAreaBorderSuppressed(ChartModel chart) =>
+        chart.IsPlotAreaLineSuppressed ||
+        (chart.Type is ChartType.Histogram or ChartType.Waterfall &&
+         chart.PlotAreaNoLine is null && chart.PlotAreaBorderColor is null &&
+         chart.PlotAreaBorderThemeColor is null && chart.PlotAreaBorderThickness == 1);
+
     public const int MinStyleId = 1;
     public const int MaxStyleId = 48;
 

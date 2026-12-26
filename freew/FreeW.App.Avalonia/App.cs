@@ -61,7 +61,10 @@ public sealed partial class App : Application
             new SisterAvaloniaWindowStartupDescriptor<MainWindow, FreeWOptions>(
                 (startupArguments, options, optionsStore) =>
                     new MainWindow(startupArguments, options, optionsStore)),
-            onEmergencySnapshot: AutosaveAdapter.TryEmergencySnapshots);
+            onEmergencySnapshot: AutosaveAdapter.TryEmergencySnapshots)
+        {
+            EnableLinuxIme = true
+        };
 
     public override void OnFrameworkInitializationCompleted()
     {

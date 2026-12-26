@@ -19,7 +19,8 @@ public static class PptxPackageReader
         string Name,
         string Initials,
         string UserId,
-        string ProviderId);
+        string ProviderId,
+        SlideCommentNativeAuthor? Native = null);
 
     // ── OOXML namespaces ─────────────────────────────────────────────────────────
     private static readonly XNamespace P   = "http://schemas.openxmlformats.org/presentationml/2006/main";
@@ -323,6 +324,18 @@ public static class PptxPackageReader
 
         var presRoot = presXml.Root;
         var presDir = GetDirectoryName(presPath);
+
+        if (presRoot.Element(P + "defaultTextStyle") is { } defaultStyle)
+        {
+            presentation.DefaultTextStyleXml = defaultStyle.ToString(SaveOptions.DisableFormatting);
+            if (ParseLongNullable(defaultStyle.Element(A + "defPPr")?.Attribute("defTabSz")?.Value) is > 0 and { } defaultTab)
+                presentation.DefaultTabSizeEmu = defaultTab;
+            for (int level = 0; level < 9; level++)
+            {
+                if (ParseLongNullable(defaultStyle.Element(A + $"lvl{level + 1}pPr")?.Attribute("defTabSz")?.Value) is > 0 and { } levelTab)
+                    presentation.DefaultTabSizeByLevelEmu[level] = levelTab;
+            }
+        }
 
         // Slide size
         var sldSz = presRoot.Element(P + "sldSz");
@@ -986,7 +999,12 @@ public static class PptxPackageReader
             var initials = authorEl.Attribute("initials")?.Value ?? string.Empty;
             var userId = authorEl.Attribute("userId")?.Value ?? string.Empty;
             var providerId = authorEl.Attribute("providerId")?.Value ?? string.Empty;
-            result[id] = new ModernCommentAuthor(id, name, initials, userId, providerId);
+            var native = new SlideCommentNativeAuthor(id, name, initials, userId, providerId)
+            {
+                Attributes = ReadNativeAttributes(authorEl, _ => true),
+                ExtensionXml = ReadNativeExtension(authorEl)
+            };
+            result[id] = new ModernCommentAuthor(id, name, initials, userId, providerId, native);
         }
 
         return result;
@@ -1066,7 +1084,8 @@ public static class PptxPackageReader
                 Initials = author.Initials,
                 Text = ReadModernCommentText(cmEl),
                 DateTime = created,
-                IsResolved = string.Equals(cmEl.Attribute("status")?.Value, "resolved", StringComparison.OrdinalIgnoreCase),
+                IsResolved = string.Equals(cmEl.Attribute("status")?.Value, "resolved", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(cmEl.Attribute("status")?.Value, "closed", StringComparison.OrdinalIgnoreCase),
                 Xemu = ParseLong(posEl?.Attribute("x")?.Value),
                 Yemu = ParseLong(posEl?.Attribute("y")?.Value),
                 Idx = comments.Count + 1,
@@ -1077,7 +1096,11 @@ public static class PptxPackageReader
                 ModernAuthorProviderId = author.ProviderId,
                 ModernAnchorKind = anchorEl?.Name.LocalName ?? string.Empty,
                 ModernAnchorXml = anchorEl?.ToString(SaveOptions.DisableFormatting) ?? string.Empty,
+                ModernTextBodyXml = cmEl.Element(P188 + "txBody")?.ToString(SaveOptions.DisableFormatting) ?? string.Empty,
+                CanEditModernTextBody = ModernCommentTextCodec.CanEdit(cmEl.Element(P188 + "txBody")),
+                NativeMetadata = ReadCommentNativeMetadata(cmEl, authorMap),
             };
+            comment.Mentions.AddRange(ModernCommentTextCodec.ReadMentions(cmEl.Element(P188 + "txBody")));
 
             foreach (var replyEl in cmEl.Element(P188 + "replyLst")?.Elements(P188 + "reply") ?? [])
             {
@@ -1093,11 +1116,66 @@ public static class PptxPackageReader
                     Initials = replyAuthor.Initials,
                     Text = ReadModernCommentText(replyEl),
                     DateTime = ParseDateTime(replyEl.Attribute("created")?.Value),
+                    ModernTextBodyXml = replyEl.Element(P188 + "txBody")?.ToString(SaveOptions.DisableFormatting) ?? string.Empty,
+                    CanEditModernTextBody = ModernCommentTextCodec.CanEdit(replyEl.Element(P188 + "txBody")),
+                    NativeMetadata = ReadCommentNativeMetadata(replyEl, authorMap),
                 });
+                comment.Replies[^1].Mentions.AddRange(ModernCommentTextCodec.ReadMentions(replyEl.Element(P188 + "txBody")));
             }
 
             comments.Add(comment);
         }
+    }
+
+    private static SlideCommentNativeMetadata ReadCommentNativeMetadata(
+        XElement element, Dictionary<string, ModernCommentAuthor> authors)
+    {
+        var known = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "id", "authorId", "status", "created", "startDate", "dueDate", "assignedTo", "complete", "title"
+        };
+        var extra = ReadNativeAttributes(element, a =>
+            a.Name.Namespace != XNamespace.None || !known.Contains(a.Name.LocalName));
+        var assignedTo = element.Attribute("assignedTo")?.Value;
+        var assignedAuthors = (assignedTo ?? string.Empty).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Where(authors.ContainsKey)
+            .Select(id => authors[id])
+            .Select(a => a.Native!)
+            .ToArray();
+        return new SlideCommentNativeMetadata
+        {
+            StartDate = element.Attribute("startDate")?.Value,
+            DueDate = element.Attribute("dueDate")?.Value,
+            AssignedTo = assignedTo,
+            Complete = element.Attribute("complete")?.Value,
+            Title = element.Attribute("title")?.Value,
+            Status = element.Attribute("status")?.Value,
+            ExtensionXml = ReadNativeExtension(element),
+            ExtraAttributes = extra,
+            Author = authors.TryGetValue(element.Attribute("authorId")?.Value ?? string.Empty, out var author)
+                ? author.Native : null,
+            AssignedAuthors = assignedAuthors
+        };
+    }
+
+    private static XAttribute[] NativeNamespaces(XElement element) => element.AncestorsAndSelf()
+        .SelectMany(e => e.Attributes().Where(a => a.IsNamespaceDeclaration))
+        .GroupBy(a => a.Name).Select(g => g.First()).ToArray();
+
+    private static SlideCommentNativeAttribute[] ReadNativeAttributes(XElement element, Func<XAttribute, bool> include) =>
+        NativeNamespaces(element).Concat(element.Attributes().Where(a => !a.IsNamespaceDeclaration && include(a)))
+            .Select(a => new SlideCommentNativeAttribute(a.Name.ToString(), a.Value)).ToArray();
+
+    private static string ReadNativeExtension(XElement element)
+    {
+        if (element.Element(P188 + "extLst") is not { } source)
+            return string.Empty;
+        var extension = new XElement(source);
+        foreach (var ns in NativeNamespaces(element))
+            if (extension.Attribute(ns.Name) is null)
+                extension.Add(new XAttribute(ns));
+        return extension.ToString(SaveOptions.DisableFormatting);
     }
 
     private static XElement? ReadModernAnchorElement(XElement commentEl)
@@ -1285,6 +1363,8 @@ public static class PptxPackageReader
     private static void ReadTextStyleLevels(XElement? styleEl, TextStyleLevels levels, PresentationColorScheme scheme)
     {
         if (styleEl is null) return;
+        if (ParseLongNullable(styleEl.Element(A + "defPPr")?.Attribute("defTabSz")?.Value) is > 0 and { } defaultTab)
+            levels.DefaultTabSizeEmu = defaultTab;
         for (int i = 1; i <= 9; i++)
         {
             var lvlEl = styleEl.Element(A + $"lvl{i}pPr");
@@ -1350,6 +1430,8 @@ public static class PptxPackageReader
 
         if (ParseLongNullable(lvlEl.Attribute("marL")?.Value) is { } ml)  level.MarginLeftEmu = ml;
         if (ParseLongNullable(lvlEl.Attribute("indent")?.Value) is { } ind) level.IndentEmu    = ind;
+        if (ParseLongNullable(lvlEl.Attribute("defTabSz")?.Value) is > 0 and { } tabSize)
+            level.DefaultTabSizeEmu = tabSize;
 
         // Bullet
         if (lvlEl.Element(A + "buNone") is not null)
@@ -1577,7 +1659,7 @@ public static class PptxPackageReader
         if (notesTarget is not null)
         {
             var notesPath = ResolveRelationshipTargetZipPath(archive, GetDirectoryName(slidePath), notesTarget);
-            ReadNotesSlide(slide, archive, notesPath, scheme);
+            ReadNotesSlide(slide, archive, notesPath, scheme, allSlides, slidePartPathToId);
         }
 
         // p:hf — header/footer visibility flags
@@ -1617,7 +1699,9 @@ public static class PptxPackageReader
     /// Leaves all four untouched when the part is missing or contains no shapes.
     /// Tolerates slides with no notes without throwing.
     /// </summary>
-    private static void ReadNotesSlide(Slide slide, ZipArchive archive, string notesPath, PresentationColorScheme scheme)
+    private static void ReadNotesSlide(
+        Slide slide, ZipArchive archive, string notesPath, PresentationColorScheme scheme,
+        List<Slide>? allSlides, IReadOnlyDictionary<string, string>? slidePartPathToId)
     {
         var xml = TryLoadXmlPart(archive, notesPath);
         if (xml?.Root is null) return;
@@ -1682,7 +1766,9 @@ public static class PptxPackageReader
                     var txBody = spEl.Element(P + "txBody");
                     if (txBody is not null)
                     {
-                        var body = ReadTxBody(txBody, scheme);
+                        var notesRels = OpcRelationships.LoadTargets(archive, GetRelationshipPartPath(notesPath));
+                        var body = ReadTxBody(txBody, scheme, notesRels, allSlides,
+                            GetDirectoryName(notesPath), slidePartPathToId, archive, notesPath);
                         // Only treat as notes if there is actual text (ignore fully empty bodies).
                         if (body.Paragraphs.Count > 0 &&
                             body.Paragraphs.Any(para => para.Runs.Count > 0 && para.Runs.Any(r => !string.IsNullOrEmpty(r.Text))))
@@ -1920,7 +2006,7 @@ public static class PptxPackageReader
         string? slideDir = null,
         IReadOnlyDictionary<string, string>? slidePartPathToId = null)
     {
-        if (hlinkEl is null || slideRels is null) return null;
+        if (hlinkEl is null) return null;
 
         var rId     = hlinkEl.Attribute(R + "id")?.Value;
         var action  = hlinkEl.Attribute("action")?.Value;
@@ -1932,6 +2018,7 @@ public static class PptxPackageReader
 
         if (!string.IsNullOrEmpty(rId))
         {
+            if (slideRels is null) return null;
             var rel = slideRels.FirstOrDefault(r => r.Id == rId);
             if (rel == default) return null;
 
@@ -2012,6 +2099,12 @@ public static class PptxPackageReader
 
         return action.ToLowerInvariant() switch
         {
+            "ppaction://hlinkshowjump?jump=nextslide" => HyperlinkActionKind.NextSlide,
+            "ppaction://hlinkshowjump?jump=previousslide" => HyperlinkActionKind.PreviousSlide,
+            "ppaction://hlinkshowjump?jump=firstslide" => HyperlinkActionKind.FirstSlide,
+            "ppaction://hlinkshowjump?jump=lastslideviewed" => HyperlinkActionKind.LastSlideViewed,
+            "ppaction://hlinkshowjump?jump=lastslide" => HyperlinkActionKind.LastSlide,
+            "ppaction://hlinkshowjump?jump=endshow" => HyperlinkActionKind.EndShow,
             "ppaction://hlinknextslide" => HyperlinkActionKind.NextSlide,
             "ppaction://hlinkprevslide" => HyperlinkActionKind.PreviousSlide,
             "ppaction://hlinkfirstslide" => HyperlinkActionKind.FirstSlide,
@@ -2539,6 +2632,9 @@ public static class PptxPackageReader
             ObjectKind          = PreservedObjectKind.Ink,
             RawXml              = contentPartEl.ToString(SaveOptions.DisableFormatting),
             WasAlternateContent = wasAc,
+            AlternateContentFallbackXml = wasAc
+                ? originalEl.Element(MC + "Fallback")?.Elements().FirstOrDefault()?.ToString(SaveOptions.DisableFormatting)
+                : null,
             McRequiresToken     = mcRequiresToken,
             McRequiresNsUri     = mcRequiresNsUri,
         };
@@ -2602,6 +2698,9 @@ public static class PptxPackageReader
             OffsetYEmu      = offY,
             ExtentCxEmu     = extCx,
             ExtentCyEmu     = extCy,
+            RotationDeg     = ParseLong(xfrmEl?.Attribute("rot")?.Value) / 60000.0,
+            FlipH           = OoxmlBooleanLexical.IsTrue(xfrmEl?.Attribute("flipH")?.Value),
+            FlipV           = OoxmlBooleanLexical.IsTrue(xfrmEl?.Attribute("flipV")?.Value),
             Picture         = fallback,
             PreservedObject = info,
         };
@@ -2906,6 +3005,18 @@ public static class PptxPackageReader
         try
         {
             smart.Data = ReadSmartArtData(smart);
+            // Restore cache authority only when the drawing can be paired to the
+            // reloaded nodes without relying on drawing order.
+            if (smart.FallbackShapes.Count > 0 && dataPartPath is not null &&
+                smart.Parts.TryGetValue(dataPartPath, out var dataPart) &&
+                smart.DrawingPartPath is { } cachePath && smart.Parts.TryGetValue(cachePath, out var cachePart))
+            {
+                var dataXml = OpcXml.TryLoadXml(dataPart.Bytes);
+                var cacheXml = OpcXml.TryLoadXml(cachePart.Bytes);
+                smart.PreferPreservedDrawing = cacheXml is not null &&
+                    SmartArtDrawingProvenance.IsMarked(cacheXml) &&
+                    CanPreferPreservedSmartArtDrawing(smart, dataXml, cacheXml);
+            }
             if (smart.Data is { } data
                 && IsGroupedListLayout(data.LayoutUniqueId)
                 && (CanUseGroupedListNodeAndBandCache(smart, data)
@@ -2924,7 +3035,46 @@ public static class PptxPackageReader
             {
                 hierarchyData.IsLiveLayoutSupported = true;
             }
+            else if (smart.Data is { } balanceData && IsBalanceLayout(balanceData.LayoutUniqueId)
+                     && SmartArtNodeTraversal.FlattenPreorder(balanceData).Count == 2
+                     && CanUseSimpleNodeCache(smart, balanceData))
+            {
+                balanceData.IsLiveLayoutSupported = true;
+            }
+            else if (smart.Data is { } funnelData && IsFunnelLayout(funnelData.LayoutUniqueId)
+                     && SmartArtNodeTraversal.FlattenPreorder(funnelData).Count is >= 2 and <= 5
+                     && CanUseSimpleNodeCache(smart, funnelData))
+            {
+                funnelData.IsLiveLayoutSupported = true;
+            }
+            else if (smart.Data is { } circleData && IsCircleRelationshipLayout(circleData.LayoutUniqueId)
+                     && HasCircleRelationshipTopology(circleData) && CanUseSimpleNodeCache(smart, circleData))
+            {
+                circleData.IsLiveLayoutSupported = true;
+            }
+            else if (smart.Data is { } targetData && IsNestedTargetLayout(targetData.LayoutUniqueId)
+                     && CanUseNestedTarget(targetData) && CanUseSimpleNodeCache(smart, targetData))
+            {
+                targetData.IsLiveLayoutSupported = true;
+            }
+            else if (smart.Data is { } chevronData && IsChevronListLayout(chevronData.LayoutUniqueId)
+                     && HasChevronListTopology(chevronData) && CanUseSimpleNodeCache(smart, chevronData))
+            {
+                chevronData.IsLiveLayoutSupported = true;
+            }
             TryAttachPictureNodePictures(smart, archive);
+            if (smart.Data is { } pictureHierarchy && IsCirclePictureHierarchyLayout(pictureHierarchy.LayoutUniqueId)
+                && !HasCirclePictureHierarchyTopology(pictureHierarchy))
+                pictureHierarchy.IsLiveLayoutSupported = false;
+            if (smart.Data is { } pictureOrg && IsPictureOrgChartLayout(pictureOrg.LayoutUniqueId)
+                && !HasPictureOrgChartTopology(pictureOrg))
+                pictureOrg.IsLiveLayoutSupported = false;
+            if (smart.Data is { } circles && IsAlternatingPictureCirclesLayout(circles.LayoutUniqueId)
+                && !HasAlternatingPictureCirclesTopology(circles))
+                circles.IsLiveLayoutSupported = false;
+            if (smart.Data is { } themeGrid && IsThemePictureGridLayout(themeGrid.LayoutUniqueId)
+                && !HasThemePictureGridTopology(themeGrid))
+                themeGrid.IsLiveLayoutSupported = false;
         }
         catch
         {
@@ -3310,6 +3460,90 @@ public static class PptxPackageReader
     /// part bytes already loaded into <paramref name="smart"/>.Parts.
     /// Returns null when the data or layout part is absent or unreadable.
     /// </summary>
+    private static bool CanPreferPreservedSmartArtDrawing(
+        SmartArtShape smart, XDocument? dataXml, XDocument? cacheXml)
+    {
+        if (smart.Data is not { } data || dataXml is null || cacheXml is null)
+            return false;
+
+        XNamespace diagram = "http://schemas.openxmlformats.org/drawingml/2006/diagram";
+        XNamespace drawing = "http://schemas.microsoft.com/office/drawing/2008/diagram";
+        XNamespace art = "http://schemas.openxmlformats.org/drawingml/2006/main";
+        if (cacheXml.Descendants(drawing + "grpSp").Any())
+            return false;
+
+        var nodes = SmartArtNodeTraversal.FlattenPreorder(data);
+        var bodies = cacheXml.Descendants(drawing + "txBody").ToArray();
+        var fallbacks = smart.FallbackShapes.Where(shape => shape.TextBody is not null).ToArray();
+        if (nodes.Count == 0 || bodies.Length != nodes.Count || fallbacks.Length != bodies.Length ||
+            bodies.Any(body => body.Parent?.Name != drawing + "sp") ||
+            nodes.Any(node => string.IsNullOrWhiteSpace(node.ModelId)) ||
+            nodes.Select(node => node.ModelId).Distinct(StringComparer.Ordinal).Count() != nodes.Count)
+            return false;
+
+        static string Normalize(string? text) =>
+            (text ?? string.Empty).Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n');
+        string BodyText(XElement body) => string.Join("\n", body.Elements(art + "p").Select(paragraph =>
+        {
+            var text = new System.Text.StringBuilder();
+            foreach (var element in paragraph.Descendants())
+            {
+                if (element.Name == art + "t")
+                    text.Append(element.Value);
+                else if (element.Name == art + "br")
+                    text.Append('\n');
+            }
+            return text.ToString();
+        }));
+
+        var texts = bodies.Select(BodyText).ToArray();
+        if (!texts.SequenceEqual(fallbacks.Select(shape => Normalize(shape.PlainText)), StringComparer.Ordinal))
+            return false;
+        var ids = bodies.Select(body => ((string?)body.Parent?.Attribute("modelId"))?.Trim()).ToArray();
+        if (ids.All(string.IsNullOrWhiteSpace))
+        {
+            // Text is usable as identity only for a complete one-to-one mapping.
+            var nodeTexts = nodes.Select(node => Normalize(node.Text)).ToArray();
+            return nodeTexts.All(text => !string.IsNullOrWhiteSpace(text)) &&
+                nodeTexts.Distinct(StringComparer.Ordinal).Count() == nodes.Count &&
+                texts.Distinct(StringComparer.Ordinal).Count() == texts.Length &&
+                nodeTexts.ToHashSet(StringComparer.Ordinal).SetEquals(texts);
+        }
+
+        if (ids.Any(string.IsNullOrWhiteSpace) ||
+            ids.Distinct(StringComparer.Ordinal).Count() != ids.Length)
+            return false;
+        var owners = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+        foreach (var connection in dataXml.Root?.Element(diagram + "cxnLst")?.Elements(diagram + "cxn") ?? [])
+        {
+            if ((string?)connection.Attribute("type") != "presOf")
+                continue;
+            var source = ((string?)connection.Attribute("srcId"))?.Trim();
+            var destination = ((string?)connection.Attribute("destId"))?.Trim();
+            if (string.IsNullOrWhiteSpace(source) || string.IsNullOrWhiteSpace(destination))
+                return false;
+            if (!owners.TryGetValue(destination, out var sources))
+                owners[destination] = sources = new HashSet<string>(StringComparer.Ordinal);
+            sources.Add(source);
+        }
+
+        var used = new HashSet<int>();
+        foreach (var node in nodes)
+        {
+            var matches = Enumerable.Range(0, ids.Length).Where(index =>
+                ids[index] == node.ModelId ||
+                owners.TryGetValue(ids[index]!, out var sources) && sources.Contains(node.ModelId)).ToArray();
+            if (matches.Length != 1)
+                return false;
+            var index = matches[0];
+            if (owners.TryGetValue(ids[index]!, out var mapped) &&
+                (mapped.Count != 1 || !mapped.Contains(node.ModelId)) ||
+                texts[index] != Normalize(node.Text) || !used.Add(index))
+                return false;
+        }
+        return true;
+    }
+
     private static SmartArtData? ReadSmartArtData(SmartArtShape smart)
     {
         // Find data part (ends with data*.xml)
@@ -3576,6 +3810,29 @@ public static class PptxPackageReader
             // native caches remain authoritative until their roles are proven.
             data.IsLiveLayoutSupported = false;
         }
+
+        if (IsBalanceLayout(layoutUniqueId) && smart.FallbackShapes.Count == 0
+            && SmartArtNodeTraversal.FlattenPreorder(data).Count == 2)
+            data.IsLiveLayoutSupported = true;
+
+        if (IsFunnelLayout(layoutUniqueId) && smart.FallbackShapes.Count == 0 &&
+            SmartArtNodeTraversal.FlattenPreorder(data).Count is >= 2 and <= 5)
+            data.IsLiveLayoutSupported = true;
+
+        if (IsCircleRelationshipLayout(layoutUniqueId) && smart.FallbackShapes.Count == 0 && HasCircleRelationshipTopology(data))
+            data.IsLiveLayoutSupported = true;
+
+        if (IsNestedTargetLayout(layoutUniqueId) && smart.FallbackShapes.Count == 0 && CanUseNestedTarget(data))
+            data.IsLiveLayoutSupported = true;
+
+        if (IsChevronListLayout(layoutUniqueId) && smart.FallbackShapes.Count == 0 && HasChevronListTopology(data))
+            data.IsLiveLayoutSupported = true;
+
+        if (IsSubStepsLayout(layoutUniqueId) && data.Nodes.Count is >= 2 and <= 5 &&
+            data.Nodes.All(s => !string.IsNullOrWhiteSpace(s.Text) && s.Children.Count is >= 1 and <= 4 &&
+                s.Children.All(c => !string.IsNullOrWhiteSpace(c.Text) && c.Children.Count == 0)) &&
+            (smart.FallbackShapes.Count == 0 || CanUseSimpleNodeCache(smart, data)))
+            data.IsLiveLayoutSupported = true;
 
         return data;
 
@@ -3887,8 +4144,8 @@ public static class PptxPackageReader
             || nodeShapes.Count + templateShapes.Count + connectorShapes.Count != smart.FallbackShapes.Count)
             return false;
 
-        if (smart.FallbackShapes.Any(HasUnsupportedSmartArtShapeEffects)
-            || HasUnsupportedSmartArtDrawingEffects(smart))
+        if (smart.FallbackShapes.Any(HasUnsupportedHierarchy3ShapeEffects)
+            || HasUnsupportedHierarchy3DrawingEffects(smart))
             return false;
 
         var cachedNodeTexts = nodeShapes.Select(shape => shape.PlainText)
@@ -3899,6 +4156,23 @@ public static class PptxPackageReader
             return false;
 
         return connectorShapes.All(shape => string.IsNullOrWhiteSpace(shape.PlainText));
+    }
+
+    private static bool HasUnsupportedHierarchy3ShapeEffects(SlideShape shape)
+    {
+        var effects = shape.Effects;
+        return effects is not null && (effects.BevelTop is not null || effects.BevelBottom is not null ||
+            effects.ExtrusionHeightEmu != 0 || effects.ContourWidthEmu != 0 || effects.Scene3d is not null ||
+            !string.IsNullOrWhiteSpace(effects.PrstMaterial) || effects.ExtrusionColor is not null || effects.ContourColor is not null);
+    }
+
+    private static bool HasUnsupportedHierarchy3DrawingEffects(SmartArtShape smart)
+    {
+        if (smart.DrawingPartPath is not { } path || !smart.Parts.TryGetValue(path, out var part)) return false;
+        var doc = OpcXml.TryLoadXml(part.Bytes);
+        return doc is null || doc.Descendants(A + "effectDag").Any() || doc.Descendants(A + "effectLst")
+            .SelectMany(e => e.Elements()).Any(e => e.Name != A + "glow" && e.Name != A + "outerShdw" &&
+                e.Name != A + "innerShdw" && e.Name != A + "softEdge");
     }
 
     private static bool CanUseCycle2NodeAndArrowCache(SmartArtShape smart, SmartArtData data)
@@ -4559,7 +4833,47 @@ public static class PptxPackageReader
             return false;
 
         var id = uniqueId.Replace('\\', '/').Trim().ToLowerInvariant();
-        return id.Split('/').Last() is "pictureaccentprocess" or "picturecaptionlist" or "pictureaccentlist" or "picturestack" or "picturelineup" or "picturestrips" or "continuouspicturelist" or "picturegrid" or "verticalpicturelist";
+        return id.Split('/').Last() is "pictureaccentprocess" or "picturecaptionlist" or "pictureaccentlist" or "picturestack" or "picturelineup" or "picturestrips" or "continuouspicturelist" or "picturegrid" or "verticalpicturelist" or "circlepicturehierarchy" or "pictureorgchart+icon" or "alternatingpicturecircles" or "themepicturegrid";
+    }
+
+    private static bool IsThemePictureGridLayout(string uniqueId) =>
+        uniqueId.Replace('\\', '/').Trim().Split('/').Last().Equals("themePictureGrid", StringComparison.OrdinalIgnoreCase);
+
+    private static bool HasThemePictureGridTopology(SmartArtData data) =>
+        data.Nodes.Count is >= 1 and <= 5 && data.Nodes.All(n =>
+            !n.IsAssistant && n.Children.Count == 0 && !string.IsNullOrWhiteSpace(n.Text));
+
+    private static bool IsAlternatingPictureCirclesLayout(string uniqueId) =>
+        uniqueId.Replace('\\', '/').Trim().Split('/').Last().Equals("alternatingPictureCircles", StringComparison.OrdinalIgnoreCase);
+
+    private static bool HasAlternatingPictureCirclesTopology(SmartArtData data) =>
+        data.Nodes.Count is >= 2 and <= 6 && data.Nodes.All(n =>
+            !n.IsAssistant && n.Children.Count == 0 && !string.IsNullOrWhiteSpace(n.Text));
+
+    private static bool IsPictureOrgChartLayout(string uniqueId) =>
+        uniqueId.Replace('\\', '/').Trim().Split('/').Last().Equals("pictureOrgChart+Icon", StringComparison.OrdinalIgnoreCase);
+
+    private static bool HasPictureOrgChartTopology(SmartArtData data)
+    {
+        if (data.Nodes.Count != 1) return false;
+        var root = data.Nodes[0];
+        return !root.IsAssistant && !string.IsNullOrWhiteSpace(root.Text) && root.Children.Count is >= 1 and <= 4 &&
+            root.Children.All(c => !c.IsAssistant && !string.IsNullOrWhiteSpace(c.Text) && c.Children.Count <= 3 &&
+                c.Children.All(g => !g.IsAssistant && !string.IsNullOrWhiteSpace(g.Text) && g.Children.Count == 0)) &&
+            root.Children.Sum(c => Math.Max(c.Children.Count, 1)) <= 6;
+    }
+
+    private static bool IsCirclePictureHierarchyLayout(string uniqueId) =>
+        uniqueId.Replace('\\', '/').Trim().Split('/').Last().Equals("circlePictureHierarchy", StringComparison.OrdinalIgnoreCase);
+
+    private static bool HasCirclePictureHierarchyTopology(SmartArtData data)
+    {
+        if (data.Nodes.Count != 1) return false;
+        var root = data.Nodes[0];
+        return !string.IsNullOrWhiteSpace(root.Text) && root.Children.Count is >= 1 and <= 4 &&
+            root.Children.All(c => !string.IsNullOrWhiteSpace(c.Text) && c.Children.Count <= 3 &&
+                c.Children.All(g => !string.IsNullOrWhiteSpace(g.Text) && g.Children.Count == 0)) &&
+            root.Children.Sum(c => Math.Max(c.Children.Count, 1)) <= 6;
     }
 
     /// <summary>
@@ -4573,6 +4887,10 @@ public static class PptxPackageReader
         // Normalise to lowercase for matching
         var uid = uniqueId.Replace('\\', '/').Trim().ToLowerInvariant();
         var layoutId = uid.Split('/').Last();
+        if (layoutId == "substeps") return SmartArtFamily.Process;
+        if (layoutId == "chevronlist") return SmartArtFamily.List;
+        if (layoutId is "alternatingpicturecircles" or "themepicturegrid") return SmartArtFamily.List;
+        if (layoutId is "balance" or "funnel" or "circlerelationship") return SmartArtFamily.Relationship;
 
         // Office's generic default definition is list-like, but it is only
         // renderable below after the exact audited cache signature is proven.
@@ -4607,6 +4925,40 @@ public static class PptxPackageReader
         return SmartArtFamily.Unknown;
     }
 
+    private static bool IsBalanceLayout(string uniqueId) =>
+        uniqueId.Replace('\\', '/').Trim().Split('/').Last().Equals("balance", StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsFunnelLayout(string uniqueId) =>
+        uniqueId.Replace('\\', '/').Trim().Split('/').Last().Equals("funnel", StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsCircleRelationshipLayout(string uniqueId) =>
+        uniqueId.Replace('\\', '/').Trim().Split('/').Last().Equals("circleRelationship", StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsNestedTargetLayout(string uniqueId) =>
+        uniqueId.Replace('\\', '/').Trim().Split('/').Last().Equals("nestedTarget", StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsChevronListLayout(string uniqueId) =>
+        uniqueId.Replace('\\', '/').Trim().Split('/').Last().Equals("chevronList", StringComparison.OrdinalIgnoreCase);
+
+    private static bool HasChevronListTopology(SmartArtData data) =>
+        data.Nodes.Count is >= 1 and <= 4 && data.Nodes.All(r => !string.IsNullOrWhiteSpace(r.Text) &&
+            r.Children.Count is >= 1 and <= 4 && r.Children.All(c => !string.IsNullOrWhiteSpace(c.Text) && c.Children.Count == 0)) &&
+        data.Nodes.Sum(r => r.Children.Count) <= 12;
+
+    private static bool CanUseNestedTarget(SmartArtData data)
+    {
+        var nodes = SmartArtNodeTraversal.FlattenPreorder(data);
+        return nodes.Count is >= 2 and <= 4 && nodes.All(n => !string.IsNullOrWhiteSpace(n.Text));
+    }
+
+    private static bool HasCircleRelationshipTopology(SmartArtData data) =>
+        data.Nodes.Count == 1 && !string.IsNullOrWhiteSpace(data.Nodes[0].Text) &&
+        data.Nodes[0].Children.Count is >= 1 and <= 5 &&
+        data.Nodes[0].Children.All(c => !string.IsNullOrWhiteSpace(c.Text) && c.Children.Count == 0);
+
+    private static bool IsSubStepsLayout(string uniqueId) =>
+        uniqueId.Replace('\\', '/').Trim().Split('/').Last().Equals("subSteps", StringComparison.OrdinalIgnoreCase);
+
     /// <summary>
     /// Bounded live-layout allow-list. Broader family classification still lets the
     /// model describe richer layouts, but rendering should use the cached
@@ -4629,7 +4981,7 @@ public static class PptxPackageReader
             SmartArtFamily.Cycle => layoutId is "cycle1" or "cycle2" or "radial1" or "basiccycle" or "multidirectionalcycle" or "radialcycle" or "radialcluster" or "radiallist" or "gearcycle" or "textcycle" or "blockcycle" or "nondirectionalcycle" or "continuouscycle",
             SmartArtFamily.Hierarchy => layoutId is "hierarchy1" or "hierarchy3" or "basichierarchy" or "horizontalhierarchy" or "labeledhierarchy" or "tablehierarchy" or "verticalbulletlist" or "orgchart" or "nameandtitleorgchart",
             SmartArtFamily.Matrix => layoutId is "matrix1" or "basicmatrix" or "titledmatrix" or "gridmatrix",
-            SmartArtFamily.Relationship => layoutId is "relationship1" or "opposingideas" or "convergingradial" or "divergingradial" or "basicvenn" or "radialvenn" or "targetlist" or "stackedvenn" or "interlockingrings",
+            SmartArtFamily.Relationship => layoutId is "relationship1" or "opposingideas" or "convergingradial" or "divergingradial" or "basicvenn" or "linearvenn" or "radialvenn" or "targetlist" or "stackedvenn" or "interlockingrings",
             _ => false
         };
     }
@@ -6365,16 +6717,9 @@ public static class PptxPackageReader
                 lstStyle.Element(A + "lvl1pPr")?.Attribute("rtl")?.Value);
 
             // Full lstStyle — read all 9 levels if any are present
-            bool hasAny = false;
             var levels = new TextStyleLevels();
-            for (int i = 1; i <= 9; i++)
-            {
-                var lvlEl = lstStyle.Element(A + $"lvl{i}pPr");
-                if (lvlEl is null) continue;
-                levels[i - 1] = ReadTextStyleLevel(lvlEl, scheme);
-                hasAny = true;
-            }
-            if (hasAny) body.LstStyle = levels;
+            ReadTextStyleLevels(lstStyle, levels, scheme);
+            if (levels.HasAny) body.LstStyle = levels;
         }
 
         foreach (var pEl in txBody.Elements(A + "p"))
@@ -6445,6 +6790,8 @@ public static class PptxPackageReader
             // Wave 19A: marL/indent/buClr/buSzPct/buFont
             if (ParseLongNullable(pPr.Attribute("marL")?.Value) is { } paraMarL) para.MarginLeftEmu = paraMarL;
             if (ParseLongNullable(pPr.Attribute("indent")?.Value) is { } paraInd) para.IndentEmu = paraInd;
+            if (ParseLongNullable(pPr.Attribute("defTabSz")?.Value) is > 0 and { } tabSize)
+                para.DefaultTabSizeEmu = tabSize;
             if (pPr.Element(A + "buClrTx") is not null)
             {
                 para.BulletColorFollowsText = true;
@@ -6541,7 +6888,10 @@ public static class PptxPackageReader
 
         if (child.Name == A + "br")
         {
-            para.Runs.Add(new Run { Text = "\n" });
+            // DrawingML soft breaks may carry their own character properties.
+            var lineBreak = ReadRun(child, scheme, slideRels, allSlides, slideDir, slidePartPathToId);
+            lineBreak.Text = "\n";
+            para.Runs.Add(lineBreak);
             return;
         }
 
@@ -6835,7 +7185,7 @@ public static class PptxPackageReader
             if (solidFill is not null)
             {
                 var tac = PptxColorReader.TryReadColor(solidFill, scheme);
-                if (tac is not null) fld.Color = tac.Resolved;
+                if (tac is not null) fld.ThemeColor = tac;
             }
         }
 
@@ -7128,7 +7478,7 @@ public static class PptxPackageReader
         t.AdvanceOnClick = transEl.Attribute("advClick")?.Value != "0";
 
         // advTm (auto-advance)
-        if (int.TryParse(transEl.Attribute("advTm")?.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var advTm) && advTm > 0)
+        if (int.TryParse(transEl.Attribute("advTm")?.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var advTm) && advTm >= 0)
             t.AdvanceAfterMs = advTm;
 
         // EB2: Find the effect child element across P, P14, and P159 namespaces.
@@ -7148,6 +7498,8 @@ public static class PptxPackageReader
         if (effectEl is not null)
         {
             t.Kind = PptxAnimationMap.ElementNameToTransitionKind(effectEl.Name.LocalName);
+            if (t.Kind == TransitionKind.Fade)
+                t.FadeThroughBlack = OoxmlBooleanLexical.IsTrue(effectEl.Attribute("thruBlk")?.Value);
 
             // Split carries two independent modifiers: orient=horz|vert and
             // dir=in|out. Preserve both; other transitions use dir (or the
@@ -7549,24 +7901,21 @@ public static class PptxPackageReader
             }
         }
 
-        // Delay and inner trigger
-        int delayMs = 0;
-        var stCondLst = cTn.Element(P + "stCondLst");
-        var innerTrigger = outerTrigger;
-        if (stCondLst is not null)
+        // Node type identifies the trigger independently of the start-condition delay.
+        // Older FreeP wrote withEffect for both With Previous and After Previous.
+        // Their positive delays are indistinguishable from genuine With Previous;
+        // package properties are retained from arbitrary producers, not a version marker.
+        // Prefer the OOXML node type rather than guessing from the delay.
+        var delay = cTn.Element(P + "stCondLst")?.Element(P + "cond")?.Attribute("delay")?.Value;
+        bool hasDelay = int.TryParse(delay, NumberStyles.Integer, CultureInfo.InvariantCulture, out int delayMs);
+        var innerTrigger = delay == "indefinite" ? AnimationTrigger.OnClick : cTn.Attribute("nodeType")?.Value switch
         {
-            var cond = stCondLst.Element(P + "cond");
-            var delay = cond?.Attribute("delay")?.Value;
-            if (delay == "indefinite")
-                innerTrigger = AnimationTrigger.OnClick;
-            else if (delay != null && int.TryParse(delay, NumberStyles.Integer, CultureInfo.InvariantCulture, out var delayVal))
-            {
-                delayMs = delayVal;
-                innerTrigger = delayVal == 0 ? AnimationTrigger.WithPrevious : AnimationTrigger.AfterPrevious;
-            }
-        }
-
-        if (TryReadBehaviorDelay(buildPar, out var behaviorDelayMs))
+            "clickEffect" => AnimationTrigger.OnClick,
+            "withEffect" => AnimationTrigger.WithPrevious,
+            "afterEffect" => AnimationTrigger.AfterPrevious,
+            _ => hasDelay ? (delayMs == 0 ? AnimationTrigger.WithPrevious : AnimationTrigger.AfterPrevious) : outerTrigger
+        };
+        if ((!hasDelay || delayMs == 0) && TryReadBehaviorDelay(buildPar, out var behaviorDelayMs))
             delayMs = behaviorDelayMs;
 
         // Check for motion path: look for p:animMotion anywhere in descendants.
@@ -7574,7 +7923,7 @@ public static class PptxPackageReader
         if (animMotion is not null)
         {
             var motionRepeat = ReadRepeat(cTn);
-            return ReadMotionBuildItem(
+            var motion = ReadMotionBuildItem(
                 animMotion,
                 buildPar,
                 durationMs,
@@ -7583,6 +7932,18 @@ public static class PptxPackageReader
                 motionRepeat.Count,
                 motionRepeat.Indefinite,
                 ReadBoolean(cTn.Attribute("autoRev")?.Value));
+            if (motion is not null)
+                motion.DelayMs = delayMs;
+            if (motion is not null && cTn.Attribute("autoRev") is null && FindSpTgt(buildPar) is { } motionTarget
+                && uint.TryParse(motionTarget.Attribute("spid")?.Value, NumberStyles.Integer,
+                    CultureInfo.InvariantCulture, out var motionShapeId)
+                && ReadBehaviorAutoReverse(buildPar, motionShapeId) is { Count: 1 } motionFlags
+                && motionFlags[0] is { ElementName: "animMotion", Enabled: true })
+            {
+                motion.AutoReverse = true;
+                motion.BehaviorAutoReverse = motionFlags;
+            }
+            return motion;
         }
 
         // Preset entrance/emphasis/exit animation.
@@ -7592,6 +7953,11 @@ public static class PptxPackageReader
         if (!int.TryParse(presetIdStr, NumberStyles.Integer, CultureInfo.InvariantCulture, out var presetId)) return null;
 
         var presetSubtype = cTn.Attribute("presetSubtype")?.Value;
+        var spinRotations = presetClass == "emph" && presetId == 8
+            ? buildPar.Descendants(P + "animRot").ToArray() : [];
+        var preservedSpinRotationXml = spinRotations.Length == 0 ? null
+            : new XElement(P + "childTnLst", spinRotations.Select(element => new XElement(element)))
+                .ToString(SaveOptions.DisableFormatting);
         var scaleBehavior = ReadScaleBehavior(
             buildPar.Descendants(P + "animScale").FirstOrDefault());
         var preservedNumericBehaviorXml = presetClass == "emph" && presetId == 4
@@ -7660,7 +8026,8 @@ public static class PptxPackageReader
         var preservedFontStyleBehaviorXml = isNativeFontStyle || isNativeBold || isNativeUnderline
             ? BuildPreservedFillBehaviorXml(nativeFontBehavior!)
             : null;
-        var preservedIterationXml = isNativeBold || isNativeUnderline
+        var preservedIterationXml = isNativeBold || isNativeUnderline ||
+            (presetClass is "entr" or "exit" && presetId == 10)
             ? buildPar.Descendants(P + "iterate").FirstOrDefault()
                 ?.ToString(SaveOptions.DisableFormatting)
             : null;
@@ -7673,7 +8040,8 @@ public static class PptxPackageReader
         var spTgt = FindSpTgt(buildPar);
         if (spTgt is null) return null;
         if (!uint.TryParse(spTgt.Attribute("spid")?.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var shapeId)) return null;
-        var (paragraphRangeStart, paragraphRangeEnd) = ReadParagraphRange(spTgt);
+        var (paragraphRangeStart, paragraphRangeEnd, characterRangeStart, characterRangeEnd, preservedTextTarget) =
+            ReadTextTarget(spTgt);
 
         var (kind, preset) = PptxAnimationMap.OoxmlToAnimationPreset(presetClass, presetId);
         if (isNativeFillColor)
@@ -7710,6 +8078,9 @@ public static class PptxPackageReader
             && PptxAnimationMap.IsKnownOoxmlPreset(presetClass, presetId);
         if (preset == AnimationPreset.Grow)
             preset = AnimationAmountSemantics.ResolvePreset(preset, scaleBehavior);
+        var behaviorAutoReverse = cTn.Attribute("autoRev") is null
+            ? ReadBehaviorAutoReverse(buildPar, shapeId) : null;
+        autoReverse |= behaviorAutoReverse is not null && behaviorAutoReverse.All(flag => flag.Enabled);
         var direction = AnimationAmountSemantics.IsGrowShrink(preset)
             ? null
             : PptxAnimationMap.SubtypeToAnimationDirection(presetSubtype, preset);
@@ -7735,11 +8106,14 @@ public static class PptxPackageReader
             RepeatCount    = repeatInfo.Count,
             RepeatIndefinitely = repeatInfo.Indefinite,
             AutoReverse    = autoReverse,
+            BehaviorAutoReverse = behaviorAutoReverse,
             Acceleration   = acceleration,
             Deceleration   = deceleration,
             Direction      = direction,
             WheelSpokeCount = wheelSpokeCount,
             EffectSubtype  = authoredEffectSubtype,
+            PreservedSpinRotationXml = preservedSpinRotationXml,
+            PreservedSpinDurationMs = preservedSpinRotationXml is null ? null : durationMs,
             ScaleBehavior = scaleBehavior,
             PreservedColorBehaviorXml = preservedColorBehaviorXml,
             PreservedNumericBehaviorXml = preservedNumericBehaviorXml,
@@ -7753,26 +8127,41 @@ public static class PptxPackageReader
             RawPresetSubtype = knownPreset ? null : presetSubtype,
             ParagraphRangeStart = paragraphRangeStart,
             ParagraphRangeEnd = paragraphRangeEnd,
+            CharacterRangeStart = characterRangeStart,
+            CharacterRangeEnd = characterRangeEnd,
+            PreservedTextTargetXml = preservedTextTarget,
         };
     }
 
-    /// <summary>
-    /// Reads a paragraph-range target from <c>p:spTgt/p:txEl/p:pRg</c> (0-based inclusive
-    /// start/end paragraph indices). PowerPoint emits this when an animation build item
-    /// targets a specific paragraph rather than the whole shape — most commonly one entry
-    /// per paragraph for a "By 1st Level Paragraphs" entrance/emphasis/exit build. Returns
-    /// (null, null) when <paramref name="spTgt"/> has no <c>p:txEl/p:pRg</c> child, meaning
-    /// the animation targets the whole shape.
-    /// </summary>
-    private static (int? Start, int? End) ReadParagraphRange(XElement spTgt)
+    private static (uint? ParagraphStart, uint? ParagraphEnd, uint? CharacterStart, uint? CharacterEnd, string? Preserved)
+        ReadTextTarget(XElement spTgt)
     {
-        var pRg = spTgt.Element(P + "txEl")?.Element(P + "pRg");
-        if (pRg is null) return (null, null);
-        if (!int.TryParse(pRg.Attribute("st")?.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var start) || start < 0)
-            return (null, null);
-        var end = int.TryParse(pRg.Attribute("end")?.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var e) && e >= start ? e : start;
-        return (start, end);
+        var txEl = spTgt.Element(P + "txEl");
+        if (txEl is null) return (null, null, null, null, null);
+        var children = txEl.Elements().ToArray();
+        if (children.Length == 1 && txEl.Attributes().All(a => a.IsNamespaceDeclaration)
+            && txEl.Nodes().OfType<XText>().All(t => string.IsNullOrWhiteSpace(t.Value))
+            && children[0].Attributes().All(a => a.IsNamespaceDeclaration || a.Name == "st" || a.Name == "end")
+            && !children[0].HasElements && string.IsNullOrWhiteSpace(children[0].Value))
+        {
+            var range = children[0];
+            var startText = range.Attribute("st")?.Value;
+            var endText = range.Attribute("end")?.Value;
+            if (range.Name == P + "pRg"
+                && TryReadTextIndex(startText, out var ps)
+                && TryReadTextIndex(endText, out var pe) && pe >= ps)
+                return (ps, pe, null, null, null);
+            if (range.Name == P + "charRg"
+                && TryReadTextIndex(startText, out var cs)
+                && TryReadTextIndex(endText, out var ce) && ce >= cs)
+                return (null, null, cs, ce, null);
+        }
+
+        return (null, null, null, null, txEl.ToString(SaveOptions.DisableFormatting));
     }
+
+    private static bool TryReadTextIndex(string? text, out uint value) =>
+        uint.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out value);
 
     private static string? BuildPreservedFillBehaviorXml(XElement colorBehavior)
     {
@@ -7784,6 +8173,28 @@ public static class PptxPackageReader
             P + "childTnLst",
             behaviorList.Elements().Select(element => new XElement(element)))
             .ToString(SaveOptions.DisableFormatting);
+    }
+
+    private static IReadOnlyList<AnimationBehaviorReverse>? ReadBehaviorAutoReverse(XElement buildPar, uint shapeId)
+    {
+        // Keep individual flags for mixed groups; promote only uniformly reversed groups.
+        var behaviors = buildPar.Descendants(P + "cBhvr")
+            .Where(behavior => behavior.Parent?.Name.LocalName is "animScale" or "animMotion"
+                or "animRot" or "animClr" or "anim" or "animEffect")
+            .Where(behavior => uint.TryParse(behavior.Element(P + "tgtEl")?.Element(P + "spTgt")
+                ?.Attribute("spid")?.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var id)
+                && id == shapeId)
+            .ToArray();
+        var occurrences = new Dictionary<string, int>(StringComparer.Ordinal);
+        var flags = behaviors.Select(behavior =>
+        {
+            var name = behavior.Parent!.Name.LocalName;
+            var occurrence = occurrences.GetValueOrDefault(name);
+            occurrences[name] = occurrence + 1;
+            return new AnimationBehaviorReverse(name, occurrence,
+                ReadBoolean(behavior.Element(P + "cTn")?.Attribute("autoRev")?.Value));
+        }).ToArray();
+        return flags.Any(flag => flag.Enabled) ? flags : null;
     }
 
     private static AnimationScaleBehavior? ReadScaleBehavior(XElement? animScale)
@@ -7831,20 +8242,17 @@ public static class PptxPackageReader
             .FirstOrDefault(spokes => spokes is not null);
     }
 
-    private static (int? Count, bool Indefinite) ReadRepeat(XElement cTn)
+    private static (double? Count, bool Indefinite) ReadRepeat(XElement cTn)
     {
         var value = cTn.Attribute("repeatCount")?.Value;
         if (string.Equals(value, "indefinite", StringComparison.OrdinalIgnoreCase))
             return (null, true);
 
-        // ST_TLTimeNodeRepeatCount is a percentage scaled by 1000: 100000 == 100% == one
-        // pass, so a genuine 3x repeat is authored as repeatCount="300000". This mirrors
-        // the accel/decel scaling on the same p:cTn element (see ReadTimingPercentage).
-        if (!int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var scaled))
+        // Repeat counts are thousandths of a pass, unlike accel/decel percentages.
+        if (!uint.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var scaled))
             return (null, false);
 
-        var count = (int)Math.Round(scaled / 100000.0, MidpointRounding.AwayFromZero);
-        return count > 1 ? (count, false) : (null, false);
+        return scaled > 0 ? (scaled / 1000.0, false) : (null, false);
     }
 
     private static bool ReadBoolean(string? value) =>
@@ -7889,7 +8297,7 @@ public static class PptxPackageReader
     private static ShapeAnimation? ReadMotionBuildItem(
         XElement animMotion, XElement buildPar,
         int durationMs, AnimationTrigger trigger, uint? triggerShapeId,
-        int? repeatCount, bool repeatIndefinitely, bool autoReverse)
+        double? repeatCount, bool repeatIndefinitely, bool autoReverse)
     {
         // p:animMotion has: path attr (mini-language), origin attr, cBhvr child with spTgt.
         var pathStr = animMotion.Attribute("path")?.Value ?? string.Empty;
@@ -7902,35 +8310,12 @@ public static class PptxPackageReader
                  ?? FindSpTgt(buildPar);
         if (spTgt is null) return null;
         if (!uint.TryParse(spTgt.Attribute("spid")?.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var shapeId)) return null;
+        var (paragraphStart, paragraphEnd, characterStart, characterEnd, preservedTarget) = ReadTextTarget(spTgt);
 
         // Duration from animMotion/cBhvr/cTn
         var cTnDur = cBhvr?.Element(P + "cTn")?.Attribute("dur")?.Value;
         if (cTnDur != null && int.TryParse(cTnDur, NumberStyles.Integer, CultureInfo.InvariantCulture, out var d) && d > 0)
             durationMs = d;
-
-        // Delay: read from the outer buildPar cTn/stCondLst/cond/@delay, mirroring
-        // ReadBuildItem. The writer emits the delay there for non-OnClick timing.
-        int delayMs = 0;
-        var outerStCondLst = buildPar.Element(P + "cTn")?.Element(P + "stCondLst");
-        if (outerStCondLst is not null)
-        {
-            var delayCond = outerStCondLst.Element(P + "cond");
-            var delayVal = delayCond?.Attribute("delay")?.Value;
-            if (delayVal != null && delayVal != "indefinite" && int.TryParse(delayVal, NumberStyles.Integer, CultureInfo.InvariantCulture, out var delayParsed))
-            {
-                delayMs = delayParsed;
-                if (trigger != AnimationTrigger.OnClick)
-                    trigger = delayParsed == 0 ? AnimationTrigger.WithPrevious : AnimationTrigger.AfterPrevious;
-            }
-        }
-
-        // FreeP writes the motion build delay on the outer withEffect cTn and
-        // leaves the animMotion/cBhvr condition at 0. Keep a non-zero outer
-        // delay instead of letting that inner sentinel erase it, while still
-        // honoring non-zero behavior delays used by real PowerPoint files.
-        if (TryReadBehaviorDelay(animMotion, out var behaviorDelayMs)
-            && (behaviorDelayMs != 0 || delayMs == 0))
-            delayMs = behaviorDelayMs;
 
         var motion = ParseMotionPath(pathStr, origin, ptsTypes);
 
@@ -7940,7 +8325,7 @@ public static class PptxPackageReader
             Kind           = AnimationKind.Motion,
             Preset         = AnimationPreset.Appear, // unused for motion
             Trigger        = trigger,
-            DelayMs        = delayMs,
+            DelayMs        = 0, // The enclosing effect supplies the start delay.
             DurationMs     = durationMs,
             RepeatCount    = repeatCount,
             RepeatIndefinitely = repeatIndefinitely,
@@ -7949,6 +8334,11 @@ public static class PptxPackageReader
             Deceleration   = ReadTimingPercentage(buildPar.Element(P + "cTn")?.Attribute("decel")?.Value),
             Motion         = motion,
             TriggerShapeId = triggerShapeId,
+            ParagraphRangeStart = paragraphStart,
+            ParagraphRangeEnd = paragraphEnd,
+            CharacterRangeStart = characterStart,
+            CharacterRangeEnd = characterEnd,
+            PreservedTextTargetXml = preservedTarget,
         };
     }
 
@@ -8015,9 +8405,11 @@ public static class PptxPackageReader
         int count = tokens.Count;
 
         int i = 0;
+        double currentX = 0, currentY = 0, startX = 0, startY = 0;
         while (i < count)
         {
             var cmd = tokens[i++];
+            bool relative = cmd.Length == 1 && char.IsLower(cmd[0]);
             switch (cmd.ToUpperInvariant())
             {
                 case "M":
@@ -8025,6 +8417,9 @@ public static class PptxPackageReader
                     if (i + 1 >= count) break;
                     double x = ParsePathDouble(tokens[i++]);
                     double y = ParsePathDouble(tokens[i++]);
+                    if (relative) { x += currentX; y += currentY; }
+                    currentX = startX = x;
+                    currentY = startY = y;
                     mp.Segments.Add(MotionPathSegment.MoveTo(x, y));
                     break;
                 }
@@ -8033,6 +8428,9 @@ public static class PptxPackageReader
                     if (i + 1 >= count) break;
                     double x = ParsePathDouble(tokens[i++]);
                     double y = ParsePathDouble(tokens[i++]);
+                    if (relative) { x += currentX; y += currentY; }
+                    currentX = x;
+                    currentY = y;
                     mp.Segments.Add(MotionPathSegment.LineTo(x, y));
                     break;
                 }
@@ -8045,13 +8443,24 @@ public static class PptxPackageReader
                     double y2 = ParsePathDouble(tokens[i++]);
                     double x  = ParsePathDouble(tokens[i++]);
                     double y  = ParsePathDouble(tokens[i++]);
+                    if (relative)
+                    {
+                        x1 += currentX; y1 += currentY;
+                        x2 += currentX; y2 += currentY;
+                        x += currentX; y += currentY;
+                    }
+                    currentX = x;
+                    currentY = y;
                     mp.Segments.Add(MotionPathSegment.CubicTo(x1, y1, x2, y2, x, y));
                     break;
                 }
                 case "Z":
-                case "E":
                     mp.Segments.Add(MotionPathSegment.Close());
+                    currentX = startX;
+                    currentY = startY;
                     break;
+                case "E":
+                    return mp;
                 // Silently skip unknown commands.
             }
         }

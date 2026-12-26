@@ -179,7 +179,7 @@ public sealed class AutofillCommand : IWorkbookCommand, IEstimatesMemory
         var sourceCell = GetFillSourceCell(sheet, sourceAddr);
         var sourceHasFormula = sourceCell is { HasFormula: true, FormulaText: not null };
         var sourceLength = plan.Axis == FillAxis.Vertical ? (int)_sourceRange.RowCount : (int)_sourceRange.ColCount;
-        var naturalScalarSeries = sourceHasFormula ? null : TryCreateScalarSeries(sheet, plan);
+        var naturalScalarSeries = sourceHasFormula ? null : TryCreateScalarSeries(sheet, plan, ctx.Workbook.Uses1904DateSystem);
         var naturalListSeries = sourceHasFormula || naturalScalarSeries is not null ? null : TryCreateListSeries(sheet, plan);
         // Ctrl flips the natural default for a detected series (a 2+ cell scalar trend, or any
         // text/list series): it becomes a plain copy instead. Ctrl has no effect on formula fills.
@@ -271,9 +271,10 @@ public sealed class AutofillCommand : IWorkbookCommand, IEstimatesMemory
                 var computedMixedValue = false;
                 if (scalarSeries is not null)
                 {
-                    if (scalarSeries.MonthLines is not null)
+                    if (scalarSeries.TryGetMonthLine(addr, out var monthLine))
                     {
-                        newCell = Cell.FromValue(new DateTimeValue(AddMonthsToSerial(scalarSeries.MonthLineFor(addr), offset)));
+                        newCell = Cell.FromValue(new DateTimeValue(AddMonthsToSerial(
+                            monthLine, offset, ctx.Workbook.Uses1904DateSystem)));
                     }
                     else
                     {
@@ -988,7 +989,7 @@ public sealed class AutofillCommand : IWorkbookCommand, IEstimatesMemory
         };
     }
 
-    private ScalarSeries? TryCreateScalarSeries(Sheet sheet, FillPlan plan)
+    private ScalarSeries? TryCreateScalarSeries(Sheet sheet, FillPlan plan, bool uses1904DateSystem)
     {
         // A trend can only be fitted across 2+ samples along the axis actually being filled: a
         // single row filled DOWN (or a single column filled RIGHT) has only one source value per
@@ -1025,12 +1026,14 @@ public sealed class AutofillCommand : IWorkbookCommand, IEstimatesMemory
         // one line below.
         var lines = new Dictionary<uint, (double Anchor, double Step)>();
         var monthLines = new Dictionary<uint, MonthLine>();
-        var allMonthly = values.All(value => value is DateTimeValue);
+        var isDateSeries = values.All(value => value is DateTimeValue);
+        var allMonthly = isDateSeries;
         foreach (var (lineKey, cells) in EnumerateSeriesLines(plan))
         {
             var numbers = cells.Select(addr => ToSeriesNumber(sheet.GetValue(addr))).ToList();
             lines[lineKey] = FitScalarLine(numbers, plan);
-            if (allMonthly && TryFitMonthLine(numbers, plan) is { } monthLine)
+            // Month recognition is per line, even after another line used a day-based fit.
+            if (isDateSeries && TryFitMonthLine(numbers, plan, uses1904DateSystem) is { } monthLine)
                 monthLines[lineKey] = monthLine;
             else
             {
@@ -1041,7 +1044,7 @@ public sealed class AutofillCommand : IWorkbookCommand, IEstimatesMemory
             }
         }
 
-        return new ScalarSeries(lines, plan.Axis, createValue) { MonthLines = allMonthly && monthLines.Count > 0 ? monthLines : null };
+        return new ScalarSeries(lines, plan.Axis, createValue) { MonthLines = monthLines.Count > 0 ? monthLines : null };
     }
 
     /// <summary>
@@ -1049,7 +1052,7 @@ public sealed class AutofillCommand : IWorkbookCommand, IEstimatesMemory
     /// month (or both on a month end) month by month instead of by a fixed number of days:
     /// 1/1, 2/1 -&gt; 3/1, 4/1; 1/31, 2/29 -&gt; 3/31, 4/30; 1/1/2024, 1/1/2025 -&gt; 1/1/2026.
     /// </summary>
-    private static MonthLine? TryFitMonthLine(IReadOnlyList<double> serials, FillPlan plan)
+    private static MonthLine? TryFitMonthLine(IReadOnlyList<double> serials, FillPlan plan, bool uses1904DateSystem)
     {
         if (serials.Count < 2)
             return null;
@@ -1058,8 +1061,8 @@ public sealed class AutofillCommand : IWorkbookCommand, IEstimatesMemory
         {
             if (Math.Abs((serials[i] - Math.Floor(serials[i])) - (serials[0] - Math.Floor(serials[0]))) > 1e-9)
                 return null;
-            var previous = SerialToDate(serials[i - 1]);
-            var current = SerialToDate(serials[i]);
+            var previous = SerialToDate(serials[i - 1], uses1904DateSystem);
+            var current = SerialToDate(serials[i], uses1904DateSystem);
             if (previous is null || current is null)
                 return null;
             var months = (current.Value.Year - previous.Value.Year) * 12 + current.Value.Month - previous.Value.Month;
@@ -1073,8 +1076,8 @@ public sealed class AutofillCommand : IWorkbookCommand, IEstimatesMemory
 
         var up = plan.Direction is FillDirection.Up or FillDirection.Left;
         var anchor = up ? serials[0] : serials[^1];
-        var anchorDate = SerialToDate(anchor)!.Value;
-        var allMonthEnds = serials.All(serial => IsMonthEnd(SerialToDate(serial)!.Value));
+        var anchorDate = SerialToDate(anchor, uses1904DateSystem)!.Value;
+        var allMonthEnds = serials.All(serial => IsMonthEnd(SerialToDate(serial, uses1904DateSystem)!.Value));
         return new MonthLine(anchor, up ? -monthStep!.Value : monthStep!.Value, allMonthEnds && anchorDate.Day > 27);
     }
 
@@ -1089,20 +1092,25 @@ public sealed class AutofillCommand : IWorkbookCommand, IEstimatesMemory
         return false;
     }
 
-    private static DateTime? SerialToDate(double serial) =>
-        serial is >= 61 and < 2958465 ? DateTime.FromOADate(Math.Floor(serial)) : null;
+    private static DateTime? SerialToDate(double serial, bool uses1904DateSystem)
+    {
+        if (uses1904DateSystem)
+            return serial is >= 0 and < 2957004 ? new DateTime(1904, 1, 1).AddDays(Math.Floor(serial)) : null;
+        return serial is >= 61 and < 2958465 ? DateTime.FromOADate(Math.Floor(serial)) : null;
+    }
 
     private static bool IsMonthEnd(DateTime date) => date.Day == DateTime.DaysInMonth(date.Year, date.Month);
 
-    private static double AddMonthsToSerial(MonthLine line, int offset)
+    private static double AddMonthsToSerial(MonthLine line, int offset, bool uses1904DateSystem)
     {
-        var anchorDate = SerialToDate(line.Anchor)!.Value;
+        var anchorDate = SerialToDate(line.Anchor, uses1904DateSystem)!.Value;
         var fraction = line.Anchor - Math.Floor(line.Anchor);
         var target = new DateTime(anchorDate.Year, anchorDate.Month, 1).AddMonths(line.MonthStep * offset);
         var day = line.MonthEnd
             ? DateTime.DaysInMonth(target.Year, target.Month)
             : Math.Min(anchorDate.Day, DateTime.DaysInMonth(target.Year, target.Month));
-        return new DateTime(target.Year, target.Month, day).ToOADate() + fraction;
+        var date = new DateTime(target.Year, target.Month, day);
+        return (uses1904DateSystem ? (date - new DateTime(1904, 1, 1)).TotalDays : date.ToOADate()) + fraction;
     }
 
     private static double ToSeriesNumber(ScalarValue? value) => value switch
@@ -1677,13 +1685,14 @@ public sealed class AutofillCommand : IWorkbookCommand, IEstimatesMemory
         FillAxis Axis,
         Func<double, ScalarValue> CreateValue)
     {
-        /// <summary>When set, the series steps by whole months (see <see cref="TryFitMonthLine"/>).</summary>
+        /// <summary>Lines that step by whole months (see <see cref="TryFitMonthLine"/>).</summary>
         public IReadOnlyDictionary<uint, MonthLine>? MonthLines { get; init; }
 
-        public MonthLine MonthLineFor(CellAddress addr)
+        public bool TryGetMonthLine(CellAddress addr, out MonthLine line)
         {
             var key = Axis == FillAxis.Vertical ? addr.Col : addr.Row;
-            return MonthLines!.TryGetValue(key, out var line) ? line : MonthLines.Values.First();
+            line = default;
+            return MonthLines?.TryGetValue(key, out line) == true;
         }
 
         public (double Anchor, double Step) LineFor(CellAddress addr)

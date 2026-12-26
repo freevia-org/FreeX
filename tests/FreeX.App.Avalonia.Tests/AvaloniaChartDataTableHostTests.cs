@@ -19,6 +19,84 @@ public sealed class AvaloniaChartDataTableHostTests
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(RibbonHeadlessApp).Assembly);
 
     [Fact]
+    public Task RadarTable_PreservesLabelsAroundSpokes() =>
+        Session.Dispatch(() =>
+        {
+            var chart = new ChartModel
+            {
+                Type = ChartType.Radar, ShowLegend = false, ShowXAxisLabels = true,
+                DataTable = new ChartDataTableModel(),
+                DataRange = new GridRange(new CellAddress(default, 1, 1), new CellAddress(default, 1, 1)),
+                EmbeddedSeriesData = [new ChartEmbeddedSeriesData(0, "Sales", ["North", "East", "South"], [4, 5, 6])]
+            };
+            var request = global::FreeX.App.Presentation.Charts.ChartLayoutRequestBuilder.TryBuild(
+                chart, new global::FreeX.App.Presentation.Charts.PlotRect(20, 20, 360, 240),
+                (uint row, uint col, out double value, out string text) => { value = 0; text = ""; return false; },
+                new global::FreeX.App.Avalonia.Charts.AvaloniaTextMeasurer())!;
+            var visual = global::FreeX.App.Avalonia.Charts.AvaloniaChartVisualFactory.Render(
+                chart, request, WorkbookTheme.Office, 400, 280);
+            var labels = visual.Canvas.Children.OfType<TextBlock>().Select(label => label.Text).ToArray();
+            // Each category appears once around the radar and once in the table header.
+            foreach (var category in new[] { "North", "East", "South" })
+                labels.Count(label => label == category).Should().Be(2);
+            chart.ShowXAxisLabels.Should().BeTrue();
+            return true;
+        }, CancellationToken.None);
+
+    [Fact]
+    public Task RotatedBottomTitle_ReservesSpaceBelowTable() =>
+        Session.Dispatch(() =>
+        {
+            var chart = new ChartModel
+            {
+                Type = ChartType.Column, ShowLegend = false, XAxisTitle = "Long horizontal title",
+                XAxisTitleFontSize = 20, XAxisTitleRotation = 90 * 60000,
+                DataTable = new ChartDataTableModel(),
+                DataRange = new GridRange(new CellAddress(default, 1, 1), new CellAddress(default, 1, 1)),
+                EmbeddedSeriesData = [new ChartEmbeddedSeriesData(0, "Sales", ["Q1", "Q2"], [4, 5])]
+            };
+            var request = global::FreeX.App.Presentation.Charts.ChartLayoutRequestBuilder.TryBuild(
+                chart, new global::FreeX.App.Presentation.Charts.PlotRect(20, 20, 500, 400),
+                (uint row, uint col, out double value, out string text) => { value = 0; text = ""; return false; },
+                new global::FreeX.App.Avalonia.Charts.AvaloniaTextMeasurer())!;
+            var visual = global::FreeX.App.Avalonia.Charts.AvaloniaChartVisualFactory.Render(
+                chart, request, WorkbookTheme.Office, 540, 440);
+            var title = visual.Canvas.Children.OfType<TextBlock>().Single(label => label.Text == chart.XAxisTitle);
+            var header = visual.Canvas.Children.OfType<TextBlock>().Last(label => label.Text == "Q2");
+            title.Measure(global::Avalonia.Size.Infinity);
+            var centerY = Canvas.GetTop(title) + title.DesiredSize.Height / 2;
+            var rotatedTop = centerY - title.DesiredSize.Width / 2;
+            rotatedTop.Should().BeGreaterThan(Canvas.GetTop(header) + header.Height);
+            return true;
+        }, CancellationToken.None);
+
+    [Theory]
+    [InlineData(ChartType.Column)]
+    [InlineData(ChartType.Bar)]
+    public Task AutomaticBottomTitle_AppearsBelowDataTable(ChartType type) =>
+        Session.Dispatch(() =>
+        {
+            var chart = new ChartModel
+            {
+                Type = type, ShowLegend = false, XAxisTitle = "Horizontal title",
+                DataTable = new ChartDataTableModel(),
+                EmbeddedSeriesData = [new ChartEmbeddedSeriesData(0, "Sales", ["Q1", "Q2"], [4, 5])],
+                DataRange = new GridRange(new CellAddress(default, 1, 1), new CellAddress(default, 1, 1))
+            };
+            var request = global::FreeX.App.Presentation.Charts.ChartLayoutRequestBuilder.TryBuild(
+                chart, new global::FreeX.App.Presentation.Charts.PlotRect(20, 20, 360, 240),
+                (uint row, uint col, out double value, out string text) => { value = 0; text = ""; return false; },
+                new global::FreeX.App.Avalonia.Charts.AvaloniaTextMeasurer())!;
+            var visual = global::FreeX.App.Avalonia.Charts.AvaloniaChartVisualFactory.Render(
+                chart, request, WorkbookTheme.Office, 400, 280);
+            var title = visual.Canvas.Children.OfType<TextBlock>().Single(label => label.Text == "Horizontal title");
+            var tableValue = visual.Canvas.Children.OfType<TextBlock>().Last(label => label.Text == "Q2");
+            title.Measure(global::Avalonia.Size.Infinity);
+            (Canvas.GetTop(title)).Should().BeGreaterThan(Canvas.GetTop(tableValue) + tableValue.DesiredSize.Height);
+            return true;
+        }, CancellationToken.None);
+
+    [Fact]
     public Task NarrowChartTable_FitsLongHeadersWithinFinalPlotWidth() =>
         Session.Dispatch(() =>
         {
@@ -41,7 +119,11 @@ public sealed class AvaloniaChartDataTableHostTests
                 measurer)!;
             var visual = global::FreeX.App.Avalonia.Charts.AvaloniaChartVisualFactory.Render(
                 chart, request, WorkbookTheme.Office, 540, 280);
+            // The series name sits in the column left of the plot; the plot moves right (up to 40%
+            // of its width) and the table font shrinks until the name fits.
             var header = visual.Canvas.Children.OfType<TextBlock>().Last(label => label.Text == name);
+            var category = visual.Canvas.Children.OfType<TextBlock>().Single(label => label.Text == "Q1");
+            (Canvas.GetLeft(header) + header.Width).Should().BeLessThanOrEqualTo(Canvas.GetLeft(category) + 0.5);
             header.FontSize.Should().BeLessThan(12);
             var measured = measurer.Measure(name, header.FontFamily.Name, header.FontSize, false, false).Width;
             (header.Width - 8).Should().BeGreaterThanOrEqualTo(measured - 1);
@@ -183,9 +265,15 @@ public sealed class AvaloniaChartDataTableHostTests
                 labels.Should().Contain("10");
                 labels.Should().Contain("Q3");
                 labels.Should().Contain("30");
-                var tableHeader = chartLabels.Last(label => label.Text == "Sales");
-                Canvas.GetLeft(tableHeader).Should().BeGreaterThan(28,
-                    "the data table should align with the final plot after the value-axis title gutter is applied");
+                // Excel's series-by-category table: categories head the columns under the plot (in
+                // place of the category axis labels) and the series name sits left of the plot.
+                labels.Count(label => label == "Q1").Should().Be(1, "the table header replaces the category axis labels");
+                var categoryHeader = chartLabels.Single(label => label.Text == "Q1");
+                var seriesName = chartLabels.Last(label => label.Text == "Sales");
+                Canvas.GetLeft(categoryHeader).Should().BeGreaterThan(28,
+                    "the category columns align with the final plot after the value-axis title gutter is applied");
+                (Canvas.GetLeft(seriesName) + seriesName.Width).Should().BeLessThanOrEqualTo(Canvas.GetLeft(categoryHeader) + 0.5,
+                    "the series-name column sits left of the plot area");
             }
             finally
             {

@@ -32,6 +32,46 @@ public sealed class QuickAnalysisSelectionReaderTests
     }
 
     [Fact]
+    public void Describe_RecognizesFormattedDateSerialsAndKeepsOrdinaryNumbersNumeric()
+    {
+        var workbook = new Workbook("Book");
+        var sheet = workbook.AddSheet("Sheet1");
+        var dateStyle = CellStyle.Default.Clone();
+        dateStyle.NumberFormat = "m/d/yyyy";
+        var dateStyleId = workbook.RegisterStyle(dateStyle);
+        for (uint row = 1; row <= 3; row++)
+        {
+            sheet.SetCell(new CellAddress(sheet.Id, row, 1), new NumberValue(46000 + row));
+            sheet.GetCell(row, 1)!.StyleId = dateStyleId;
+            sheet.SetCell(new CellAddress(sheet.Id, row, 2), new NumberValue(46000 + row));
+        }
+
+        var range = Range(sheet, 1, 1, 3, 2);
+        var description = QuickAnalysisSelectionReader.Describe(sheet, range, workbook);
+        description.ColumnKinds.Should().Equal(QuickAnalysisColumnKind.Date, QuickAnalysisColumnKind.Numeric);
+        var request = QuickAnalysisShellRequestPlanner.Build(sheet, range, QuickAnalysisShellCapabilities.DialogBacked, workbook);
+        request.ShellPlan.AllItems().Select(item => item.Id).Should().Contain("format.dateoccurring");
+        var open = new QuickAnalysisShellSession().PlanOpen(
+            sheet, range, QuickAnalysisShellCapabilities.DialogBacked, workbook);
+        open.CanOpen.Should().BeTrue();
+        open.ShellPlan.AllItems().Select(item => item.Id).Should().Contain("format.dateoccurring");
+    }
+
+    [Fact]
+    public void Describe_MixedNumericAndDateFormatsRetainsNumericClassification()
+    {
+        var workbook = new Workbook("Book");
+        var sheet = workbook.AddSheet("Sheet1");
+        var style = CellStyle.Default.Clone();
+        style.NumberFormat = "yyyy-mm-dd";
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new NumberValue(46000));
+        sheet.GetCell(1, 1)!.StyleId = workbook.RegisterStyle(style);
+        sheet.SetCell(new CellAddress(sheet.Id, 2, 1), new NumberValue(10));
+        QuickAnalysisSelectionReader.Describe(sheet, Range(sheet, 1, 1, 2, 1), workbook)
+            .ColumnKinds.Should().Equal(QuickAnalysisColumnKind.Numeric);
+    }
+
+    [Fact]
     public void Describe_DetectsHeaderRow_WhenFirstRowAllTextOverNumericData()
     {
         var sheet = CreateSheet();

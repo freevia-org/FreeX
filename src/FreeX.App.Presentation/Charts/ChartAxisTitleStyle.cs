@@ -158,7 +158,7 @@ public static class ChartAxisLabelStyle
 {
     public static double FontSize(ChartModel chart, bool horizontal, bool secondary = false)
     {
-        var size = secondary ? chart.SecondaryAxisLabelFontSize ?? chart.YAxisLabelFontSize
+        var size = secondary ? chart.SecondaryAxisLabelFontSize ?? chart.ChartDefaultFontSize
             : horizontal ? chart.XAxisLabelFontSize : chart.YAxisLabelFontSize;
         return double.IsFinite(size) && size > 0 ? size : 10;
     }

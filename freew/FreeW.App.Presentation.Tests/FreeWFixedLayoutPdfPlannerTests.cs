@@ -31,7 +31,7 @@ public sealed class FreeWFixedLayoutPdfPlannerTests
         result.Pages.Should().HaveCount(2);
         result.Pages[0].WidthPoints.Should().Be(700);
         result.Pages[0].HeightPoints.Should().Be(500);
-        result.Pages[0].LinkOverlays.Should().BeNull("temporary print rotation cannot retain untransformed links");
+        result.Pages[0].LinkOverlays.Should().Equal(new PdfLinkOverlay(694, 1, 4, 3, "https://example.com"));
         var rotation = result.Pages[0].Ops.Should().ContainSingle().Which.Should().BeOfType<PdfRotationGroup>().Subject;
         rotation.CenterX.Should().Be(250);
         rotation.CenterY.Should().Be(250);
@@ -39,6 +39,24 @@ public sealed class FreeWFixedLayoutPdfPlannerTests
         rotation.Ops.Should().ContainSingle().Which.Should().BeSameAs(secondOp);
 
         result.Pages[1].Should().BeSameAs(document.Pages[2], "an already-landscape page needs no transform");
+    }
+
+    [Theory]
+    [InlineData(600, 800, PrintOrientation.Landscape)]
+    [InlineData(800, 600, PrintOrientation.Portrait)]
+    public void Apply_RotatesNavigationGeometryWithThePage(double width, double height, PrintOrientation orientation)
+    {
+        var link = new PdfLinkOverlay(10, 20, 30, 40, null, "Jump", "chapter");
+        var destination = new PdfNamedDestination("chapter", 15, 25);
+        var document = new PdfContentDocument(
+            [new PdfContentPage(width, height, [], [link], [destination])]);
+
+        var page = FreeWFixedLayoutPdfPlanner.Apply(document, new PrintSelection(Orientation: orientation)).Pages.Single();
+
+        page.WidthPoints.Should().Be(height);
+        page.HeightPoints.Should().Be(width);
+        page.LinkOverlays.Should().Equal(link with { X = height - 60, Y = 10, Width = 40, Height = 30 });
+        page.NamedDestinations.Should().Equal(destination with { X = height - 25, Y = 15 });
     }
 
     [Fact]

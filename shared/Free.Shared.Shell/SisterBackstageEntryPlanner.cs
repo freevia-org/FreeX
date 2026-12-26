@@ -102,6 +102,8 @@ public sealed record SisterBackstageEntryPlanSpec<TContent>(
 /// </summary>
 public static class SisterBackstageEntryPlanner
 {
+    public const string PrintPaneId = "print";
+
     public static IReadOnlyList<SisterBackstageEntryPlan<TContent>> Build<TContent>(
         SisterBackstageEntryPlanSpec<TContent> spec)
     {
@@ -165,7 +167,8 @@ public static class SisterBackstageEntryPlanner
 
         if (spec.BuildPrintPane is not null)
             entries.Add(SisterBackstageEntryPlan<TContent>.Pane(
-                "Print", BackstageIconKind.Print, spec.BuildPrintPane, iconCommandName: "print"));
+                "Print", BackstageIconKind.Print, spec.BuildPrintPane, iconCommandName: "print")
+                with { StableId = PrintPaneId });
         else if (spec.Print is not null)
             entries.Add(SisterBackstageEntryPlan<TContent>.Command(
                 "Print", BackstageIconKind.Print, spec.Print, iconCommandName: "print"));

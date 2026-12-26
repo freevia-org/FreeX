@@ -197,14 +197,28 @@ public static class PortablePdfWriter
                 break;
             case PdfText text:
                 PdfPatternResource? textPattern = null;
-                if (colorOverride is null && text.FillGradient is { } textGradient)
-                    patternResources.ByGradient.TryGetValue(textGradient, out textPattern);
+                PdfPatternResource? strokePattern = null;
+                if (colorOverride is null)
+                {
+                    if (text.FillRadialGradient is { } textRadial)
+                        patternResources.ByRadial.TryGetValue(textRadial, out textPattern);
+                    else if (text.FillGradient is { } textGradient)
+                        patternResources.ByGradient.TryGetValue(textGradient, out textPattern);
+                    if (text.StrokeRadialGradient is { } strokeRadial)
+                        patternResources.ByRadial.TryGetValue(strokeRadial, out strokePattern);
+                    else if (text.StrokeGradient is { } strokeGradient)
+                        patternResources.ByGradient.TryGetValue(strokeGradient, out strokePattern);
+                }
                 var specialText = textPattern is not null || text.StrokeColor is not null;
                 if (specialText) content.AppendLine("q");
                 if (text.StrokeColor is { } textStroke && text.StrokeWidth > 0)
                 {
-                    AppendRgb(content, colorOverride ?? textStroke, "RG");
+                    if (strokePattern is not null) AppendStrokePattern(content, strokePattern.ResourceName);
+                    else AppendRgb(content, colorOverride ?? textStroke, "RG");
                     content.AppendLine($"{FormatNumber(text.StrokeWidth)} w");
+                    if (text.StrokeCap is { } cap) content.AppendLine($"{(cap == PdfStrokeCap.Round ? 1 : cap == PdfStrokeCap.Square ? 2 : 0)} J");
+                    if (text.StrokeJoin is { } join) content.AppendLine($"{(join == PdfStrokeJoin.Round ? 1 : join == PdfStrokeJoin.Bevel ? 2 : 0)} j");
+                    AppendDashPattern(content, text.StrokeDash);
                     content.AppendLine(text.FillText ? "2 Tr" : "1 Tr");
                 }
                 if (text.FillText || (text.StrokeColor is not null && text.StrokeWidth > 0))
@@ -595,9 +609,8 @@ public static class PortablePdfWriter
             byGradient.Add(gradient, resource);
         }
 
-        foreach (var fill in document.Pages.SelectMany(page => page.Ops).SelectMany(EnumerateOps).OfType<PdfFillRectRadialGradient>())
+        foreach (var radial in document.Pages.SelectMany(page => page.Ops).SelectMany(EnumerateOps).SelectMany(EnumerateRadialGradients))
         {
-            var radial = fill.Gradient;
             if (byRadial.ContainsKey(radial) || !double.IsFinite(radial.CenterX) || !double.IsFinite(radial.CenterY) ||
                 !double.IsFinite(radial.RadiusX) || !double.IsFinite(radial.RadiusY) || radial.RadiusX <= 0 || radial.RadiusY <= 0 ||
                 !PdfRenderGeometry.TryNormalizeGradient(new PdfLinearGradient(0, 0, 1, 0, radial.Stops), out var stops))
@@ -779,6 +792,19 @@ public static class PortablePdfWriter
                 if (path.StrokeGradient is { } strokeGradient)
                     yield return strokeGradient;
                 break;
+        }
+        if (op is PdfText { StrokeGradient: { } textStrokeGradient })
+            yield return textStrokeGradient;
+    }
+
+    private static IEnumerable<PdfRadialGradient> EnumerateRadialGradients(PdfDrawOp op)
+    {
+        if (op is PdfFillRectRadialGradient fill)
+            yield return fill.Gradient;
+        if (op is PdfText text)
+        {
+            if (text.FillRadialGradient is { } fillGradient) yield return fillGradient;
+            if (text.StrokeRadialGradient is { } strokeGradient) yield return strokeGradient;
         }
     }
 
@@ -1394,7 +1420,7 @@ public static class PortablePdfWriter
             case PdfEffectKind.Shadow:
                 AppendEffectPass(content, group.Ops, parameters.Color, opacity,
                     parameters.OffsetX, parameters.OffsetY, parameters.Radius * 0.18,
-                    imageResources, opacityResources, patternResources);
+                    imageResources, opacityResources, patternResources, group);
                 break;
 
             case PdfEffectKind.Glow:
@@ -1473,7 +1499,8 @@ public static class PortablePdfWriter
         double spread,
         IReadOnlyDictionary<PdfImage, PdfImageResource> imageResources,
         IReadOnlyDictionary<double, PdfOpacityResource> opacityResources,
-        PatternResourceSet patternResources)
+        PatternResourceSet patternResources,
+        PdfEffectGroup? shadow = null)
     {
         // PDF has no portable vector blur primitive. A symmetric weighted stamp kernel is a
         // deterministic approximation that keeps the blur centered instead of drifting along a
@@ -1493,6 +1520,11 @@ public static class PortablePdfWriter
             var stampOffsetY = offsetY + (spread * stamp.Y);
             if (stampOffsetX != 0 || stampOffsetY != 0)
                 content.AppendLine($"1 0 0 1 {FormatNumber(stampOffsetX)} {FormatNumber(stampOffsetY)} cm");
+            if (shadow?.Parameters.ShadowTransform is { } transform)
+            {
+                var m = PdfRenderGeometry.GetShadowTransform(shadow, transform);
+                content.AppendLine($"{FormatNumber(m.A)} {FormatNumber(m.B)} {FormatNumber(m.C)} {FormatNumber(m.D)} {FormatNumber(m.E)} {FormatNumber(m.F)} cm");
+            }
             foreach (var op in ops)
                 AppendDrawOp(content, op, imageResources, opacityResources, patternResources, color);
             content.AppendLine("Q");
@@ -1506,6 +1538,27 @@ public static class PortablePdfWriter
         IReadOnlyDictionary<double, PdfOpacityResource> opacityResources,
         PatternResourceSet patternResources)
     {
+        if (group.Parameters.ReflectionPlacement is not null)
+        {
+            var m = PdfRenderGeometry.GetPlacedReflectionTransform(group);
+            for (var index = 0; index < ReflectionPassCount; index++)
+            {
+                var band = PdfRenderGeometry.GetReflectionFadeBand(group, (double)index / ReflectionPassCount,
+                    (double)(index + 1) / ReflectionPassCount);
+                if (band.Count < 3) continue;
+                var opacity = ReflectionPassOpacity(group, index);
+                content.AppendLine("q");
+                AppendOpacityState(content, opacityResources.TryGetValue(opacity, out var resource) ? resource.ResourceName : null);
+                content.AppendLine($"{FormatNumber(band[0].X)} {FormatNumber(band[0].Y)} m");
+                foreach (var point in band.Skip(1)) content.AppendLine($"{FormatNumber(point.X)} {FormatNumber(point.Y)} l");
+                content.AppendLine("h W n");
+                content.AppendLine($"{FormatNumber(m.A)} {FormatNumber(m.B)} {FormatNumber(m.C)} {FormatNumber(m.D)} {FormatNumber(m.E)} {FormatNumber(m.F)} cm");
+                foreach (var op in group.Ops)
+                    AppendDrawOp(content, op, imageResources, opacityResources, patternResources, group.Parameters.Color);
+                content.AppendLine("Q");
+            }
+            return;
+        }
         var startOpacity = PdfRenderGeometry.NormalizeOpacity(group.Parameters.Opacity);
         var endOpacity = PdfRenderGeometry.NormalizeOpacity(group.Parameters.ReflectionEndOpacity);
         var startPosition = Math.Clamp(group.Parameters.ReflectionStartPosition, 0, 1);
@@ -1537,6 +1590,8 @@ public static class PortablePdfWriter
 
     private static double ReflectionPassOpacity(PdfEffectGroup group, int index)
     {
+        if (group.Parameters.ReflectionPlacement is not null)
+            return PdfRenderGeometry.PlacedReflectionOpacity(group.Parameters, (index + 0.5) / ReflectionPassCount);
         var start = PdfRenderGeometry.NormalizeOpacity(group.Parameters.Opacity);
         var end = PdfRenderGeometry.NormalizeOpacity(group.Parameters.ReflectionEndOpacity);
         var opacity = start + (end - start) * (index + 0.5) / ReflectionPassCount;
@@ -1613,6 +1668,8 @@ public static class PortablePdfWriter
     private static (double A, double B, double C, double D, double E, double F) GetReflectionTransform(
         PdfEffectGroup group)
     {
+        if (group.Parameters.ReflectionPlacement is not null)
+            return PdfRenderGeometry.GetPlacedReflectionTransform(group);
         var axisAngle = (group.Parameters.ReflectionDirectionDegrees - 90) * Math.PI / 180d;
         var cos = Math.Cos(axisAngle);
         var sin = Math.Sin(axisAngle);

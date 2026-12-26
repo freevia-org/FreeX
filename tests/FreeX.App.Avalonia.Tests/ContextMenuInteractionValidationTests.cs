@@ -111,10 +111,13 @@ public sealed class ContextMenuInteractionValidationTests
         // Field-wide pivot actions carry a clicked-cell target and use the host-specific dispatch path;
         // this inventory covers generic worksheet actions only. Their targeted plans are exercised by
         // the WPF and Avalonia pivot context-menu tests.
+        // Group and Ungroup remain routable commands and are absent from Excel's header menus.
         AssertActionSet<WorksheetContextMenuAction>(
             inventory,
             "context-menu.worksheet",
             WorksheetContextMenuAction.None,
+            WorksheetContextMenuAction.Group,
+            WorksheetContextMenuAction.Ungroup,
             WorksheetContextMenuAction.CollapseEntirePivotField,
             WorksheetContextMenuAction.ExpandEntirePivotField);
         inventory.Should().Contain(row =>

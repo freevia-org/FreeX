@@ -83,7 +83,7 @@ public sealed class AnimationPresetRoundTripTests
         var slideXml = XDocument.Parse(reader.ReadToEnd());
         XNamespace p = "http://schemas.openxmlformats.org/presentationml/2006/main";
         var cTn = slideXml.Descendants(p + "cTn")
-            .Single(element => element.Attribute("nodeType")?.Value == "withEffect");
+            .Single(element => element.Attribute("presetID") is not null);
 
         cTn.Attribute("presetClass")!.Value.Should().Be(kind == AnimationKind.Entrance ? "entr" : "exit");
         cTn.Attribute("presetID")!.Value.Should().Be(expectedPresetId.ToString());
@@ -117,7 +117,7 @@ public sealed class AnimationPresetRoundTripTests
             var slideXml = XDocument.Parse(reader.ReadToEnd());
             XNamespace p = "http://schemas.openxmlformats.org/presentationml/2006/main";
             slideXml.Descendants(p + "cTn")
-                .Single(element => element.Attribute("nodeType")?.Value == "withEffect")
+                .Single(element => element.Attribute("presetID") is not null)
                 .Attribute("presetID")!.Value
                 .Should().Be("32");
         }
@@ -135,7 +135,7 @@ public sealed class AnimationPresetRoundTripTests
         var secondXml = XDocument.Parse(secondReader.ReadToEnd());
         XNamespace p2 = "http://schemas.openxmlformats.org/presentationml/2006/main";
         secondXml.Descendants(p2 + "cTn")
-            .Single(element => element.Attribute("nodeType")?.Value == "withEffect")
+            .Single(element => element.Attribute("presetID") is not null)
             .Attribute("presetID")!.Value
             .Should().Be("32");
     }
@@ -188,11 +188,9 @@ public sealed class AnimationPresetRoundTripTests
         var slideXml = XDocument.Parse(reader.ReadToEnd());
         XNamespace p = "http://schemas.openxmlformats.org/presentationml/2006/main";
         var cTn = slideXml.Descendants(p + "cTn")
-            .Single(element => element.Attribute("presetID")?.Value is not null
-                && element.Attribute("nodeType")?.Value == "withEffect");
-        // ST_TLTimeNodeRepeatCount is a percentage scaled by 1000 (100000 == one pass),
-        // so a model RepeatCount of 3 is authored as "300000", not the literal "3".
-        cTn.Attribute("repeatCount")!.Value.Should().Be("300000");
+            .Single(element => element.Attribute("presetID")?.Value is not null);
+        // Repeat counts are thousandths of a pass.
+        cTn.Attribute("repeatCount")!.Value.Should().Be("3000");
         cTn.Attribute("autoRev")!.Value.Should().Be("1");
         cTn.Attribute("accel")!.Value.Should().Be("25000");
         cTn.Attribute("decel")!.Value.Should().Be("35000");
@@ -887,6 +885,39 @@ public sealed class AnimationPresetRoundTripTests
             .Descendants(p + "attrName")
             .Single()
             .Value.Should().Be("style.color");
+    }
+
+    [Fact]
+    public void NativeSpinRotationSurvivesImportCloneAndSave()
+    {
+        const string ns = "http://schemas.openxmlformats.org/presentationml/2006/main";
+        var deck = Presentation.CreateEmpty();
+        deck.Slides[0].Shapes.Add(new SlideShape { Id = 7 });
+        deck.Slides[0].Animations.Add(new ShapeAnimation
+        {
+            ShapeId = 7, Kind = AnimationKind.Emphasis, Preset = AnimationPreset.Spin,
+            EffectSubtype = "halfSpin",
+            PreservedSpinRotationXml = $"<p:childTnLst xmlns:p=\"{ns}\"><p:animRot by=\"-10800000\"><p:cBhvr><p:cTn id=\"99\" dur=\"500\"/><p:tgtEl><p:spTgt spid=\"7\"/></p:tgtEl></p:cBhvr></p:animRot></p:childTnLst>"
+        });
+        using var first = new MemoryStream();
+        PptxPackageWriter.Write(deck, first);
+        var imported = PptxPackageReader.Read(new MemoryStream(first.ToArray()));
+        var clone = SlideCloner.CloneSlide(imported.Slides[0]);
+        var animation = clone.Animations.Single();
+        Assert.Contains("-10800000", animation.PreservedSpinRotationXml);
+        Assert.False(PresentationVideoShapeAnimationPlanner.Plan(clone, 1000, 960, 540, 20).CanRender);
+
+        imported.Slides[0].Animations.Single().DurationMs = 1200;
+        using var second = new MemoryStream();
+        PptxPackageWriter.Write(imported, second);
+        using var archive = new ZipArchive(new MemoryStream(second.ToArray()), ZipArchiveMode.Read);
+        using var reader = new StreamReader(archive.GetEntry("ppt/slides/slide1.xml")!.Open());
+        var xml = XDocument.Parse(reader.ReadToEnd());
+        XNamespace p = ns;
+        var rotation = Assert.Single(xml.Descendants(p + "animRot"));
+        Assert.Equal("-10800000", rotation.Attribute("by")?.Value);
+        Assert.Equal("1200", rotation.Descendants(p + "cTn").Single().Attribute("dur")?.Value);
+        Assert.Equal("7", rotation.Descendants(p + "spTgt").Single().Attribute("spid")?.Value);
     }
 
     [Fact]

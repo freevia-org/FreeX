@@ -17,8 +17,10 @@ public sealed class FreeWRibbonCanonicalOwnershipTests
         var wpf = FreeWRibbon.Build(FreeWRibbonCapabilities.Wpf);
         var avalonia = FreeWRibbon.Build(FreeWRibbonCapabilities.Avalonia);
 
-        Hash(TabSignature(wpf.FindTab(tabId)!)).Should().Be(expectedWpfHash);
-        Hash(TabSignature(avalonia.FindTab(tabId)!)).Should().Be(expectedAvaloniaHash);
+        var actualWpf = Hash(TabSignature(wpf.FindTab(tabId)!));
+        var actualAvalonia = Hash(TabSignature(avalonia.FindTab(tabId)!));
+        Assert.True(actualWpf == expectedWpfHash && actualAvalonia == expectedAvaloniaHash,
+            $"{tabId}: wpf={actualWpf}, avalonia={actualAvalonia}");
     }
 
 

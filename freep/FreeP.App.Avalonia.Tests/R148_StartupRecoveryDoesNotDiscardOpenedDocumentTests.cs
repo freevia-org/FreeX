@@ -57,6 +57,24 @@ public sealed class R148_StartupRecoveryDoesNotDiscardOpenedDocumentTests
         File.WriteAllText(sidecarPath, AutosaveSnapshotStore.SerializeSidecar(sidecar));
     }
 
+    [Fact]
+    public void Default_adapters_use_separate_temporary_recovery_directories()
+    {
+        using var second = new AutosaveAdapter(Presentation.CreateEmpty, NewWorkflow(), (_, _) => { });
+        var secondDirectory = second.StoreDirectoryForTests!;
+        string firstDirectory;
+        using (var first = new AutosaveAdapter(Presentation.CreateEmpty, NewWorkflow(), (_, _) => { }))
+        {
+            firstDirectory = first.StoreDirectoryForTests!;
+            firstDirectory.Should().NotBeNullOrEmpty();
+            secondDirectory.Should().NotBe(firstDirectory);
+            WriteCandidate(new AutosaveSnapshotStore(firstDirectory), "isolated", "2026-06-20T07:00:00Z", "Deck");
+            first.RecoveryCountForTests.Should().Be(1);
+            second.RecoveryCountForTests.Should().Be(0);
+        }
+        Directory.Exists(firstDirectory).Should().BeFalse();
+    }
+
     /// <summary>
     /// THE FIX: when the window already has an explicitly opened document (simulated the same way
     /// <c>MainWindow</c>'s constructor leaves it after a successful startup open --

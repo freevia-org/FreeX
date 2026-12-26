@@ -650,6 +650,8 @@ public sealed partial class FormulaEvaluator
 
         if (argument is NamedRangeNode named)
         {
+            if (named.SheetQualifier is not null)
+                return FastAggregateRangeResolution.Unsupported;
             if (context.TryResolveLambdaBinding(named.Name) is not null)
                 return FastAggregateRangeResolution.Unsupported;
 

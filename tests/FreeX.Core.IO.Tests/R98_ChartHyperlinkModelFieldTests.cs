@@ -33,6 +33,30 @@ namespace FreeX.Core.IO.Tests;
 /// </summary>
 public sealed class R98_ChartHyperlinkModelFieldTests
 {
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void EditedChartHyperlinkSurvivesSaveAlongsideCellEdit(bool remove)
+    {
+        using var package = BuildSingleChartPackage("Chart 1", "https://example.test/old", "Sales");
+        var adapter = new XlsxFileAdapter();
+        var workbook = adapter.Load(package);
+        var sheet = workbook.GetSheetAt(0);
+        var chart = sheet.Charts.Single();
+        var replacement = remove ? null : new DrawingObjectHyperlink("https://example.test/new", "External", "New tip");
+        new SetChartHyperlinkCommand(sheet.Id, chart.Id, replacement).Apply(new TestCommandContext(workbook))
+            .Success.Should().BeTrue();
+        var address = new CellAddress(sheet.Id, 1, 26);
+        sheet.SetCell(address, new TextValue("Changed cell"));
+
+        using var saved = new MemoryStream();
+        adapter.Save(workbook, saved);
+        saved.Position = 0;
+        var reloaded = new XlsxFileAdapter().Load(saved).GetSheetAt(0);
+        reloaded.Charts.Single().Hyperlink.Should().Be(replacement);
+        reloaded.GetValue(new CellAddress(reloaded.Id, 1, 26)).Should().Be(new TextValue("Changed cell"));
+    }
+
     private static readonly XNamespace SpreadsheetDrawingNs = "http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing";
     private static readonly XNamespace DrawingNs = "http://schemas.openxmlformats.org/drawingml/2006/main";
     private static readonly XNamespace ChartNs = "http://schemas.openxmlformats.org/drawingml/2006/chart";

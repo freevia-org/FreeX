@@ -126,8 +126,10 @@ public sealed class ConnectorAttachmentTests
     [Theory]
     [InlineData(Free.Shared.Drawing.DrawingShapeKind.Pentagon, 0, 0, 38)]
     [InlineData(Free.Shared.Drawing.DrawingShapeKind.Pentagon, 1, 50, 0)]
-    [InlineData(Free.Shared.Drawing.DrawingShapeKind.Hexagon, 0, 0, 50)]
-    [InlineData(Free.Shared.Drawing.DrawingShapeKind.Octagon, 2, 100, 50)]
+    [InlineData(Free.Shared.Drawing.DrawingShapeKind.Hexagon, 0, 100, 50)]
+    [InlineData(Free.Shared.Drawing.DrawingShapeKind.Hexagon, 4, 25, 0)]
+    [InlineData(Free.Shared.Drawing.DrawingShapeKind.Octagon, 2, 71, 100)]
+    [InlineData(Free.Shared.Drawing.DrawingShapeKind.Octagon, 7, 71, 0)]
     [InlineData(Free.Shared.Drawing.DrawingShapeKind.Cross, 3, 50, 100)]
     public void ConnectionSiteHelper_PolygonSitesFollowVisibleOutline(
         Free.Shared.Drawing.DrawingShapeKind kind,
@@ -144,6 +146,22 @@ public sealed class ConnectorAttachmentTests
         y.Should().Be(expectedY);
     }
 
+    [Theory]
+    [InlineData(Free.Shared.Drawing.DrawingShapeKind.Hexagon, 4, 10000, 60000, 10, 24)]
+    [InlineData(Free.Shared.Drawing.DrawingShapeKind.Hexagon, 1, 10000, 60000, 190, 76)]
+    [InlineData(Free.Shared.Drawing.DrawingShapeKind.Octagon, 0, 40000, 0, 200, 40)]
+    [InlineData(Free.Shared.Drawing.DrawingShapeKind.Octagon, 2, 40000, 0, 160, 100)]
+    public void ConnectionSiteHelper_AdjustedPolygonsUseNativeIndexedGuides(
+        Free.Shared.Drawing.DrawingShapeKind kind, int index, double adj, double vf, long x, long y)
+    {
+        var shape = MakeRect(1, 30, 40, 200, 100);
+        shape.AutoShapeKind = kind;
+        shape.PresetGeometryAdjustments["adj"] = adj;
+        if (kind == Free.Shared.Drawing.DrawingShapeKind.Hexagon)
+            shape.PresetGeometryAdjustments["vf"] = vf;
+        ConnectionSiteHelper.Resolve(shape, index).Should().Be((30 + x, 40 + y));
+    }
+
     [Fact]
     public void ConnectionSiteHelper_Star5SitesFollowOuterVertices()
     {
@@ -154,6 +172,43 @@ public sealed class ConnectorAttachmentTests
         ConnectionSiteHelper.Resolve(shape, 1).Should().Be((50L, 0L));
         ConnectionSiteHelper.Resolve(shape, 2).Should().Be((98L, 35L));
         ConnectionSiteHelper.Resolve(shape, 3).Should().Be((50L, 71L));
+    }
+
+    [Theory]
+    [InlineData(false, 0, 12500, 50000)]
+    [InlineData(false, 1, 179052, 26482)]
+    [InlineData(false, 2, 187500, 50000)]
+    [InlineData(false, 3, 153502, 26482)]
+    [InlineData(true, 0, 10000, 50000)]
+    [InlineData(true, 1, 94842, 98933)]
+    [InlineData(true, 2, 77631, 88745)]
+    [InlineData(true, 3, 105234, 80935)]
+    public void ConnectionSiteHelper_CircularArrowUsesPresetGuides(bool authored, int site, int x, int y)
+    {
+        var shape = MakeRect(1, 1000, 2000, 200000, 100000);
+        shape.AutoShapeKind = Free.Shared.Drawing.DrawingShapeKind.CircularArrow;
+        if (authored)
+        {
+            shape.PresetGeometryAdjustments["adj1"] = 18000;
+            shape.PresetGeometryAdjustments["adj2"] = 1800000;
+            shape.PresetGeometryAdjustments["adj3"] = 5400000;
+            shape.PresetGeometryAdjustments["adj4"] = 10800000;
+            shape.PresetGeometryAdjustments["adj5"] = 10000;
+        }
+
+        ConnectionSiteHelper.Resolve(shape, site).Should().Be((1000L + x, 2000L + y));
+    }
+
+    [Fact]
+    public void ConnectionSiteHelper_CircularArrowTransformsGuides()
+    {
+        var shape = MakeRect(1, 1000, 2000, 200000, 100000);
+        shape.AutoShapeKind = Free.Shared.Drawing.DrawingShapeKind.CircularArrow;
+        shape.FlipH = true;
+        shape.RotationDeg = 90;
+
+        ConnectionSiteHelper.Resolve(shape, 0).Should().Be((101000L, 139500L));
+        ConnectionSiteHelper.Resolve(shape, 4).Should().Be((101000L, 52000L));
     }
 
     [Fact]

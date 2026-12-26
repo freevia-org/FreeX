@@ -14,16 +14,21 @@ internal static partial class XlsxChartXmlWriter
             // text. An auto-linked/blank title (no <c:tx> in the source file) can still carry an
             // explicit manual layout/overlay below -- omitting <c:tx> here keeps that case
             // faithful instead of writing a bogus empty <a:t/> run.
-            string.IsNullOrWhiteSpace(chart.Title)
+            !string.IsNullOrWhiteSpace(chart.TitleFormula)
+                ? new XElement(chartNs + "tx",
+                    new XElement(chartNs + "strRef",
+                        new XElement(chartNs + "f", chart.TitleFormula),
+                        new XElement(chartNs + "strCache",
+                            new XElement(chartNs + "ptCount", new XAttribute("val", 1)),
+                            new XElement(chartNs + "pt", new XAttribute("idx", 0), new XElement(chartNs + "v", chart.Title ?? "")))))
+                : string.IsNullOrWhiteSpace(chart.Title)
                 ? null
                 : new XElement(chartNs + "tx",
                     new XElement(chartNs + "rich",
                         // CT_TextBody requires bodyPr before the paragraph(s).
                         new XElement(drawingNs + "bodyPr"),
-                        new XElement(drawingNs + "p",
-                            new XElement(drawingNs + "r",
-                                ToTextRunProperties(chart.ChartTitleTextThemeColor, chart.ChartTitleTextColor, fontSize, drawingNs),
-                                new XElement(drawingNs + "t", chart.Title))))),
+                        XlsxChartTitleText.Paragraph(chart.Title!, drawingNs, () =>
+                            ToTextRunProperties(chart.ChartTitleTextThemeColor, chart.ChartTitleTextColor, fontSize, drawingNs)))),
             ToManualLayoutXml(chart.TitleLayout, chartNs),
             chart.TitleOverlay
                 ? new XElement(chartNs + "overlay", new XAttribute("val", "1"))
@@ -41,6 +46,7 @@ internal static partial class XlsxChartXmlWriter
     /// </summary>
     private static bool ShouldWriteChartTitle(ChartModel chart, XNamespace chartNs) =>
         !string.IsNullOrWhiteSpace(chart.Title) ||
+        !string.IsNullOrWhiteSpace(chart.TitleFormula) ||
         ToManualLayoutXml(chart.TitleLayout, chartNs) is not null ||
         chart.TitleOverlay;
 
@@ -106,10 +112,8 @@ internal static partial class XlsxChartXmlWriter
                 new XElement(chartNs + "tx",
                     new XElement(chartNs + "rich",
                         ToAxisTitleBodyPr(vertical, rotationOverride, drawingNs),
-                        new XElement(drawingNs + "p",
-                            new XElement(drawingNs + "r",
-                                ToTextRunProperties(textThemeColor, textColor, fontSize, drawingNs),
-                                new XElement(drawingNs + "t", title))))),
+                        XlsxChartTitleText.Paragraph(title, drawingNs, () =>
+                            ToTextRunProperties(textThemeColor, textColor, fontSize, drawingNs)))),
                 ToManualLayoutXml(layout, chartNs));
 
     /// <summary>

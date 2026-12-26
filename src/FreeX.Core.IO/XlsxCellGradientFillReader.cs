@@ -69,7 +69,7 @@ internal static class XlsxCellGradientFillReader
         }
     }
 
-    private static CellGradientFill? ReadGradientFill(
+    internal static CellGradientFill? ReadGradientFill(
         XElement fill,
         XNamespace ns,
         WorkbookTheme theme,

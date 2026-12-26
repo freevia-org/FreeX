@@ -117,7 +117,7 @@ public sealed class MainWindowWorksheetContextMenuKeyboardTests
                 new CellAddress(harness.CurrentSheetId, 5, CellAddress.MaxCol)));
             harness.OpenMenuHeaders.Should().ContainInOrder([
                 "Cu_t", "_Copy", "_Paste Options", "_Insert", "_Delete",
-                "Clear C_ontents", "Format _Cells", "Row _Height", "_Hide", "Un_hide"
+                "Clear C_ontents", "Format _Cells...", "Row _Height...", "_Hide", "Un_hide"
             ]);
             harness.OpenMenuHeaders.Should().NotContain(["_Paste", "AutoFit Row He_ight", "_Group", "_Ungroup", "Column _Width..."]);
             harness.OpenMenuHeadersRecursive.Should().Contain("Paste _Special");
@@ -153,7 +153,7 @@ public sealed class MainWindowWorksheetContextMenuKeyboardTests
             harness.OpenMouseHeaderContextMenu(FreeX.App.UI.GridHeaderContextMenuTarget.Row, 5);
 
             harness.SelectedRange.Should().Be(expectedRange);
-            harness.OpenMenuHeaders.Should().Contain("Row _Height");
+            harness.OpenMenuHeaders.Should().Contain("Row _Height...");
             harness.OpenMenuHeaders.Should().Contain("_Paste Options");
             harness.OpenMenuHeaders.Should().NotContain(["AutoFit Row He_ight", "_Group", "_Ungroup", "Column _Width..."]);
         });
@@ -195,8 +195,8 @@ public sealed class MainWindowWorksheetContextMenuKeyboardTests
                 "_Insert",
                 "_Delete",
                 "Clear C_ontents",
-                "Format _Cells",
-                "Row _Height",
+                "Format _Cells...",
+                "Row _Height...",
                 "_Hide",
                 "Un_hide"
             ]);
@@ -242,17 +242,14 @@ public sealed class MainWindowWorksheetContextMenuKeyboardTests
             harness.OpenMenuHeaders.Should().ContainInOrder([
                 "Cu_t",
                 "_Copy",
-                "_Paste",
-                "Insert Column _Left",
-                "Delete _Column(s)",
+                "_Paste Options",
+                "_Insert",
+                "_Delete",
+                "Clear C_ontents",
+                "Format _Cells...",
                 "Column _Width...",
-                "AutoFit Column Wi_dth",
-                "Hide Col_umns",
-                "Unhide Co_lumns",
-                "_Group",
-                "_Ungroup",
-                "_Format Cells...",
-                "Clear C_ontents"
+                "_Hide",
+                "Un_hide"
             ]);
             harness.OpenMenuHeaders.Should().NotContain("Row _Height...");
             harness.OpenMenuHeaders.Should().NotContain("Insert Row _Above");

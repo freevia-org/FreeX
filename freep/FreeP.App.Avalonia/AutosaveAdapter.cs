@@ -67,7 +67,7 @@ internal sealed partial class AutosaveAdapter : IDisposable
                 ConfirmDiscardOrSaveAsync: confirmDiscardOrSaveAsync,
                 PromptResponseOverride: ResolvePromptResponse),
             UiText.Get,
-            sessionFactory: sessionPorts => sessionFactory?.Invoke(sessionPorts) ?? new FreePAutosaveSession(sessionPorts),
+            sessionFactory: sessionPorts => sessionFactory?.Invoke(sessionPorts) ?? CreateDefaultSession(sessionPorts),
             // FreeP's WPF host (the reference) words the startup offer with the unquoted display name.
             quoteStartupDisplayName: false);
     }
@@ -109,7 +109,22 @@ internal sealed partial class AutosaveAdapter : IDisposable
     /// </summary>
     public Task RecoverUnsavedPresentationsAsync(Window owner) => _host.RecoverManuallyAsync(owner);
 
-    public void Dispose() => _host.Dispose();
+    public void Dispose()
+    {
+        _host.Dispose();
+        ReleaseTestStore();
+    }
+
+    private FreePAutosaveSession CreateDefaultSession(AutosaveDocumentPorts<Presentation> ports)
+    {
+        AutosaveSnapshotStore? store = null;
+        ResolveDefaultStore(ref store);
+        return store is null ? new FreePAutosaveSession(ports) : new FreePAutosaveSession(ports, store);
+    }
+
+    /// <summary>Allows the headless host to isolate its default recovery directory.</summary>
+    partial void ResolveDefaultStore(ref AutosaveSnapshotStore? store);
+    partial void ReleaseTestStore();
 
     private static bool? ResolvePromptResponse(string message)
     {

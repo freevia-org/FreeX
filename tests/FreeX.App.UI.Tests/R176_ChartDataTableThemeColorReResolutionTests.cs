@@ -56,12 +56,8 @@ public sealed class R176_ChartDataTableThemeColorReResolutionTests
         [],
         []);
 
-    private static List<TextAnnotation> DataTableAnnotations(PlotModel model) =>
-        model.Annotations
-            .OfType<TextAnnotation>()
-            .Where(annotation => annotation.Text?.Contains("North", StringComparison.Ordinal) == true ||
-                                 annotation.Text?.Contains("Q1", StringComparison.Ordinal) == true)
-            .ToList();
+    private static List<ChartDataTableAnnotation> DataTableAnnotations(PlotModel model) =>
+        model.Annotations.OfType<ChartDataTableAnnotation>().ToList();
 
     private static PlotModel Render(ChartDataTableModel dataTable, WorkbookTheme theme)
     {
@@ -86,10 +82,10 @@ public sealed class R176_ChartDataTableThemeColorReResolutionTests
             SwappedTheme());
 
         var annotations = DataTableAnnotations(model);
-        annotations.Should().HaveCount(2);
+        annotations.Should().ContainSingle();
 
         annotations.Should().OnlyContain(
-            annotation => annotation.Background == OxyColor.FromRgb(NewThemeFill.R, NewThemeFill.G, NewThemeFill.B),
+            annotation => annotation.Fill == OxyColor.FromRgb(NewThemeFill.R, NewThemeFill.G, NewThemeFill.B),
             "the Data Table's FillThemeColor must be re-resolved against the CURRENT theme, not the stale baked FillColor");
         annotations.Should().OnlyContain(
             annotation => annotation.Stroke == OxyColor.FromRgb(NewThemeBorder.R, NewThemeBorder.G, NewThemeBorder.B),
@@ -115,9 +111,9 @@ public sealed class R176_ChartDataTableThemeColorReResolutionTests
             SwappedTheme());
 
         var annotations = DataTableAnnotations(model);
-        annotations.Should().HaveCount(2);
+        annotations.Should().ContainSingle();
         annotations.Should().OnlyContain(
-            annotation => annotation.Background == OxyColor.FromRgb(NewThemeFill.R, NewThemeFill.G, NewThemeFill.B));
+            annotation => annotation.Fill == OxyColor.FromRgb(NewThemeFill.R, NewThemeFill.G, NewThemeFill.B));
         annotations.Should().OnlyContain(
             annotation => annotation.Stroke == OxyColor.FromRgb(NewThemeBorder.R, NewThemeBorder.G, NewThemeBorder.B));
         annotations.Should().OnlyContain(
@@ -139,9 +135,9 @@ public sealed class R176_ChartDataTableThemeColorReResolutionTests
             SwappedTheme());
 
         var annotations = DataTableAnnotations(model);
-        annotations.Should().HaveCount(2);
+        annotations.Should().ContainSingle();
         annotations.Should().OnlyContain(
-            annotation => annotation.Background == OxyColor.FromRgb(StaleBakedFill.R, StaleBakedFill.G, StaleBakedFill.B),
+            annotation => annotation.Fill == OxyColor.FromRgb(StaleBakedFill.R, StaleBakedFill.G, StaleBakedFill.B),
             "a Data Table with no theme reference must keep its explicit colors regardless of the active theme");
         annotations.Should().OnlyContain(
             annotation => annotation.Stroke == OxyColor.FromRgb(StaleBakedBorder.R, StaleBakedBorder.G, StaleBakedBorder.B));
@@ -164,8 +160,8 @@ public sealed class R176_ChartDataTableThemeColorReResolutionTests
 
         before.Should().NotBeEmpty();
         after.Should().NotBeEmpty();
-        before[0].Background.Should().NotBe(after[0].Background,
+        before[0].Fill.Should().NotBe(after[0].Fill,
             "swapping the workbook's Theme Colors must change the Data Table's rendered fill");
-        after[0].Background.Should().Be(OxyColor.FromRgb(NewThemeFill.R, NewThemeFill.G, NewThemeFill.B));
+        after[0].Fill.Should().Be(OxyColor.FromRgb(NewThemeFill.R, NewThemeFill.G, NewThemeFill.B));
     }
 }

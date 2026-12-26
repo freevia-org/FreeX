@@ -56,6 +56,31 @@ public sealed class DocumentNoteRegionPlannerWordMetricsTests
     }
 
     [Fact]
+    public void FootnoteRegion_UsesCharacterStyleSizeEvenWhenItMatchesTheDocumentDefault()
+    {
+        var document = TextDocument.CreateEmpty();
+        document.DefaultRun = document.DefaultRun with { FontSizePt = 11 };
+        document.Styles["NoteSize"] = new DocumentStyle
+        {
+            Id = "NoteSize", Name = "Note size", Run = new RunFormatting { FontSizePt = 11 }
+        };
+        document.Styles["Derived"] = new DocumentStyle
+        {
+            Id = "Derived", Name = "Derived", BasedOnStyleId = "NoteSize"
+        };
+        var note = new Footnote(1);
+        var paragraph = new Paragraph();
+        paragraph.Runs.Add(new Run("Styled") { StyleId = "Derived" });
+        note.Content.Add(paragraph);
+        document.Footnotes[1] = note;
+
+        var plan = DocumentNoteRegionPlanner.BuildFootnoteRegion(document, [1], 1, 600);
+
+        plan.TextFontSizePt.Should().Be(11);
+        plan.Rows.Single().Layout.FontSizePt.Should().Be(11);
+    }
+
+    [Fact]
     public void FootnoteRegion_WithoutAFootnoteStyle_KeepsTheHistoricalEstimate()
     {
         var document = TextDocument.CreateEmpty();
@@ -88,6 +113,23 @@ public sealed class DocumentNoteRegionPlannerWordMetricsTests
         bands[1].Fragments[0].Label.Should().BeNull("a continuation repeats no note number");
         var words = string.Join(" ", bands.SelectMany(band => band.Fragments).Where(f => f.NoteId == 1).Select(f => f.Text));
         words.Should().Be(longNote, "every word of the note appears once, in order");
+    }
+
+    [Fact]
+    public void SequentialBands_KeepNonbreakingSpacesWithTheirWords()
+    {
+        foreach (var space in new[] { '\u00A0', '\u2007', '\u202F' })
+        {
+            var document = DocumentWithFootnoteStyle($"aa bb{space}cc");
+            var bands = DocumentNoteRegionPlanner.BuildSequentialFootnoteBands(
+                document,
+                [([1], 0, 1), ([], 0, 2)],
+                7,
+                (_, text) => text.Length);
+
+            bands[0].Fragments.Should().ContainSingle().Which.Text.Should().Be("aa");
+            bands[1].Fragments.Should().ContainSingle().Which.Text.Should().Be($"bb{space}cc");
+        }
     }
 
     [Fact]

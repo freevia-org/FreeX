@@ -1,3 +1,4 @@
+using Free.Shared.Drawing.ConditionalFormatting;
 using FluentAssertions;
 
 namespace FreeX.App.Presentation.Tests;

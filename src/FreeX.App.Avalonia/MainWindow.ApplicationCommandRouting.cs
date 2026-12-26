@@ -41,7 +41,7 @@ public partial class MainWindow
                 },
                 SaveWorkbookAsync: _ => SaveCurrentWorkbookAsync(),
                 SaveWorkbookAsAsync: _ => ExecuteBackstageCommandWorkflowAsync(FreeXBackstageCommandId.SaveAs),
-                PrintWorkbookAsync: _ => ShowPrintDialogAsync(),
+                PrintWorkbookAsync: _ => ShowPrintPreviewDialogAsync(),
                 ExportPdfXpsAsync: _ => ShowBackstageExportDialogAsync(),
                 OpenPrintBackstageAsync: _ =>
                 {

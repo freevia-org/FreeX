@@ -32,6 +32,11 @@ public enum SmartArtKind
     Hierarchy
 }
 
+/// <summary>Self-contained imported gallery definitions and the settings they describe.</summary>
+public sealed record SmartArtImportedDefinitions(
+    SmartArtKind Kind, string? LayoutId, string? StyleId, string? ColorSchemeId,
+    string? LayoutXml, string? StyleXml, string? ColorsXml);
+
 /// <summary>
 /// One node of a <see cref="SmartArt"/> diagram: its display <see cref="Text"/> plus an ordered list of
 /// <see cref="Children"/> (used by <see cref="SmartArtKind.Hierarchy"/>; empty for flat List/Process
@@ -75,6 +80,9 @@ public sealed class SmartArtNode
 /// </summary>
 public sealed class SmartArt
 {
+    /// <summary>Original self-contained definitions, retained until their gallery setting changes.</summary>
+    public SmartArtImportedDefinitions? ImportedDefinitions { get; set; }
+
     /// <summary>The diagram kind (List / Process / Hierarchy).</summary>
     public SmartArtKind Kind { get; set; } = SmartArtKind.List;
 

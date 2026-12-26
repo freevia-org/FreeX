@@ -20,7 +20,8 @@ public sealed record ProofingDiagnostic(
     string? LanguageTag,
     ProofingDiagnosticKind Kind = ProofingDiagnosticKind.Spelling,
     string? RuleId = null,
-    IReadOnlyList<ProofingSuggestion>? Suggestions = null)
+    IReadOnlyList<ProofingSuggestion>? Suggestions = null,
+    TableParagraphAddress? TableParagraph = null)
 {
     /// <summary>The proposed fixes, never null (empty when the issue has an explanation only).</summary>
     public IReadOnlyList<ProofingSuggestion> SuggestionsOrEmpty => Suggestions ?? [];
@@ -70,7 +71,8 @@ public static class ProofingDiagnosticPlanner
         bool spellCheckEnabled,
         IEnumerable<string>? customDictionaryWords,
         GrammarCheckOptions? grammarOptions,
-        IProofingSpellingProvider? spellingProvider = null)
+        IProofingSpellingProvider? spellingProvider = null,
+        bool includeTables = false)
     {
         ArgumentNullException.ThrowIfNull(document);
         grammarOptions ??= GrammarCheckOptions.Default;
@@ -87,19 +89,23 @@ public static class ProofingDiagnosticPlanner
         }
 
         var diagnostics = new List<ProofingDiagnostic>();
-        for (var blockIndex = 0; blockIndex < document.Blocks.Count; blockIndex++)
+        foreach (var location in DocumentBodyParagraphs.Enumerate(document))
         {
-            if (document.Blocks[blockIndex] is not Paragraph paragraph)
+            if (!includeTables && location.TableParagraph is not null)
                 continue;
 
+            var first = diagnostics.Count;
             AddParagraphDiagnostics(
                 diagnostics,
-                blockIndex,
-                paragraph,
+                location.BlockIndex,
+                location.Paragraph,
                 document,
                 customWords,
                 grammarOptions,
                 spellingProvider);
+            if (location.TableParagraph is { } address)
+                for (var i = first; i < diagnostics.Count; i++)
+                    diagnostics[i] = diagnostics[i] with { TableParagraph = address };
         }
 
         return diagnostics;
@@ -121,8 +127,9 @@ public static class ProofingDiagnosticPlanner
         bool spellCheckEnabled,
         IEnumerable<string>? customDictionaryWords = null,
         GrammarCheckOptions? grammarOptions = null,
-        IProofingSpellingProvider? spellingProvider = null) =>
-        Build(document, spellCheckEnabled, customDictionaryWords, grammarOptions, spellingProvider)
+        IProofingSpellingProvider? spellingProvider = null,
+        bool includeTables = false) =>
+        Build(document, spellCheckEnabled, customDictionaryWords, grammarOptions, spellingProvider, includeTables)
             .Where(diagnostic => diagnostic.Kind switch
             {
                 ProofingDiagnosticKind.Spelling => !document.HideSpellingErrors,

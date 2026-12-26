@@ -51,6 +51,24 @@ public sealed class NumericCitationInsertionTests
     }
 
     [Fact]
+    public void UpdateFields_CitationLocatorsAndSuppressionSurviveRefresh()
+    {
+        var doc = TextDocument.CreateEmpty();
+        doc.Blocks.Clear();
+        doc.Sources.Add(new Source { Tag = "Sm24", Author = "Smith", Year = "2024" });
+        doc.Blocks.Add(new Paragraph
+        {
+            Runs = { Run.ComplexFieldRun(" CITATION Sm24 \\n \\p 12 ", "old") }
+        });
+        var view = new DocumentView();
+        view.LoadDocument(doc);
+        view.UpdateFields();
+        var run = view.Document.Blocks.OfType<Paragraph>().Single().Runs.Single();
+        run.Text.Should().Be("(2024, p. 12)");
+        run.ComplexField!.Instruction.Should().Be(" CITATION Sm24 \\n \\p 12 ");
+    }
+
+    [Fact]
     public void UpdateFields_CitationFieldAndBibliographyRefreshTogether()
     {
         var first = new Source { Tag = "Ada1843", Author = "Ada Lovelace", Title = "Notes", Year = "1843" };

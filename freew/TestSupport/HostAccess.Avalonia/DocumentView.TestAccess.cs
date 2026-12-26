@@ -21,12 +21,24 @@ namespace FreeW.App.Avalonia.Editing;
 
 public sealed partial class DocumentView
 {
+    internal (string Text, int Start, int End)? ImeContextForTest() =>
+        TryGetImeContext(out var text, out var selection) ? (text, selection.Start, selection.End) : null;
+
+    internal void SetImeSelectionForTest(int start, int end) =>
+        SetImeSelection(new global::Avalonia.Input.TextInput.TextSelection(start, end));
+
+    internal void DrawFloatingGroupsForTest(global::Avalonia.Media.DrawingContext context)
+    {
+        foreach (var group in _floatingGroups)
+            DrawFloatingGroup(context, group);
+    }
     internal IReadOnlyList<(Point Point, string Text, int Offset)> NestedCaretStopsForTest =>
         _nestedCaretStops.Select(stop => (new Point(stop.Caret.X, stop.Caret.Y + stop.Caret.Height / 2),
             stop.Paragraph.PlainText, stop.Offset)).ToArray();
     internal int? NestedCaretOffsetForTest => _nestedCaret?.Offset;
     internal string? NestedCaretTextForTest => _nestedCaret?.Paragraph.PlainText;
     internal bool PlaceNestedCaretForTest(Point point, bool extend = false) => TryPlaceNestedCaret(point, extend);
+    internal void PositionCaretForContextMenuForTest(Point point) => PositionCaretForContextMenu(point);
     internal IReadOnlyList<(double X, double Y, string Text, RunFormatting Fmt)> LayoutMarkersForTest =>
         _markers.Select(marker => (marker.X, marker.Y, marker.Text, marker.Fmt)).ToArray();
     internal IReadOnlyList<(Rect Rect, double? ClipTop, double? ClipBottom, int Diagonals)> TableSurfacesForTest =>
@@ -206,6 +218,8 @@ public sealed partial class DocumentView
     }
 
     internal void SimulateHyperlinkActivatedForTest(string url) => HyperlinkActivated?.Invoke(url);
+    internal bool FollowHyperlinkAtPointForTest(Point point) =>
+        TryHitTestHyperlink(point, out var link) && FollowHyperlink(link);
 
     internal bool HitTestHeaderFooterForTest(Point point)
     {
@@ -452,6 +466,8 @@ public sealed partial class DocumentView
     /// alone provides.
     /// </summary>
     internal bool ActivateContentControlAtForTest(Point point) => TryActivateContentControl(point);
+    internal bool ActivateLegacyFieldAtForTest(Point point) => TryActivateLegacyField(point);
+    internal bool LeaveLegacyFieldAtForTest(Point point) => LeaveLegacyFieldOnPointer(point);
 
     /// <summary>
     /// Operates the content control the header/footer caret sits on — the click gesture's own path, which
@@ -666,8 +682,7 @@ public sealed partial class DocumentView
     internal (double Left, double Width) LayoutColumnBand(int colIndex)
     {
         if (_laidOutWidth < 0) Relayout(FallbackWidth);
-        var left = _contentLeft + colIndex * (_colWidth + _colGap);
-        return (left, _colWidth);
+        return (_columnPlan.LeftDip(_contentLeft, colIndex), _columnPlan.WidthAt(colIndex));
     }
 
     /// <summary>
@@ -878,6 +893,9 @@ public sealed partial class DocumentView
 
     internal void UpdateCellTextDragForTest(Point point, bool copy = false) => UpdateCellTextDrag(point, copy);
     internal void CommitCellTextDragForTest(Point point, bool copy = false) => CommitCellTextDrag(point, copy);
+    internal bool TryArmNestedTextDragForTest(Point point) => TryArmNestedTextDrag(point);
+    internal void UpdateNestedTextDragForTest(Point point, bool copy) => UpdateNestedTextDrag(point, copy);
+    internal void CommitNestedTextDragForTest(Point point, bool copy) => CommitNestedTextDrag(point, copy);
     internal void CancelCellTextDragForTest() => CancelCellTextDrag();
 
     /// <summary>
@@ -1440,6 +1458,15 @@ public sealed partial class DocumentView
             return _noteItems
                 .Select(i => (i.Text, i.X, i.Y, i.Fmt.VerticalAlign == VerticalAlign.Superscript))
                 .ToList();
+        }
+    }
+
+    internal IReadOnlyList<(string Text, RunFormatting Format, double Y)> NoteRenderStyledItems
+    {
+        get
+        {
+            if (_laidOutWidth < 0) Relayout(FallbackWidth);
+            return _noteItems.Select(item => (item.Text, item.Fmt, item.Y)).ToList();
         }
     }
 

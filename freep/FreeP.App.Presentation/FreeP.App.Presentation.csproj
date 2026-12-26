@@ -34,6 +34,12 @@
   </ItemGroup>
 
   <ItemGroup>
+    <EmbeddedResource Include="../../third_party/freep-spelling/2026.02.25/en_US.txt" LogicalName="FreeP.Spelling.en_US.txt" />
+    <EmbeddedResource Include="../../third_party/freep-spelling/2026.02.25/en_GB-ise.txt" LogicalName="FreeP.Spelling.en_GB-ise.txt" />
+    <EmbeddedResource Include="../../third_party/freep-spelling/2026.02.25/Copyright" LogicalName="FreeP.Spelling.Copyright.txt" />
+  </ItemGroup>
+
+  <ItemGroup>
     <!-- One renderer-independent embedded copy keeps Legal Notices available without network or
          reliance on files beside the executable. The host projects also import FamilyLegalBundle.props
          so the same source documents remain visible in packaged distributions. -->

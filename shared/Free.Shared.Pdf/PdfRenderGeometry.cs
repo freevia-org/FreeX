@@ -9,6 +9,77 @@ namespace Free.Shared.Pdf;
 /// </summary>
 public static class PdfRenderGeometry
 {
+    /// <summary>Maps a screen-space shadow transform to a PDF-space affine matrix.</summary>
+    public static (double A, double B, double C, double D, double E, double F) GetShadowTransform(
+        PdfEffectGroup group, PdfShadowTransform transform)
+    {
+        var x = group.BoundsX + group.BoundsWidth * transform.AnchorX;
+        var y = group.BoundsY + group.BoundsHeight * (1 - transform.AnchorY);
+        var a = transform.ScaleX;
+        var b = -Math.Tan(transform.SkewYDegrees * Math.PI / 180) * a;
+        var c = -Math.Tan(transform.SkewXDegrees * Math.PI / 180) * transform.ScaleY;
+        var d = transform.ScaleY;
+        return (a, b, c, d, x - a * x - c * y, y - b * x - d * y);
+    }
+
+    public static (double A, double B, double C, double D, double E, double F) GetPlacedReflectionTransform(PdfEffectGroup group)
+    {
+        var placement = group.Parameters.ReflectionPlacement!;
+        var m = GetShadowTransform(group, placement.Transform);
+        return (m.A, m.B, m.C, m.D, m.E + placement.OffsetX, m.F + placement.OffsetY);
+    }
+
+    public static (double X, double Y, double Width, double Height) GetPlacedReflectionBounds(PdfEffectGroup group)
+    {
+        var m = GetPlacedReflectionTransform(group);
+        var x = group.BoundsX; var y = group.BoundsY;
+        var w = group.BoundsWidth; var h = group.BoundsHeight;
+        var xs = new[] { m.A*x+m.C*y+m.E, m.A*(x+w)+m.C*y+m.E, m.A*x+m.C*(y+h)+m.E, m.A*(x+w)+m.C*(y+h)+m.E };
+        var ys = new[] { m.B*x+m.D*y+m.F, m.B*(x+w)+m.D*y+m.F, m.B*x+m.D*(y+h)+m.F, m.B*(x+w)+m.D*(y+h)+m.F };
+        return (xs.Min(), ys.Min(), xs.Max()-xs.Min(), ys.Max()-ys.Min());
+    }
+
+    /// <summary>Clips the reflected bounds to a directional fade interval in PDF coordinates.</summary>
+    public static IReadOnlyList<PdfPathPoint> GetReflectionFadeBand(PdfEffectGroup group, double t0, double t1)
+    {
+        var r = GetPlacedReflectionBounds(group);
+        var angle = group.Parameters.ReflectionFadeDirectionDegrees * Math.PI / 180;
+        var dx = Math.Cos(angle); var dy = -Math.Sin(angle);
+        var points = new List<PdfPathPoint> { new(r.X, r.Y), new(r.X+r.Width, r.Y),
+            new(r.X+r.Width, r.Y+r.Height), new(r.X, r.Y+r.Height) };
+        double Project(PdfPathPoint p) => p.X * dx + p.Y * dy;
+        var min = points.Min(Project); var max = points.Max(Project);
+        List<PdfPathPoint> Clip(List<PdfPathPoint> polygon, double edge, bool lower)
+        {
+            var result = new List<PdfPathPoint>();
+            if (polygon.Count == 0) return result;
+            var previous = polygon[^1];
+            foreach (var current in polygon)
+            {
+                var p = Project(previous) - edge; var c = Project(current) - edge;
+                var pin = lower ? p >= 0 : p <= 0; var cin = lower ? c >= 0 : c <= 0;
+                if (pin != cin)
+                {
+                    var t = p / (p - c);
+                    result.Add(new PdfPathPoint(previous.X + t * (current.X - previous.X), previous.Y + t * (current.Y - previous.Y)));
+                }
+                if (cin) result.Add(current);
+                previous = current;
+            }
+            return result;
+        }
+        return Clip(Clip(points, min + (max-min)*t0, true), min + (max-min)*t1, false);
+    }
+
+    public static double PlacedReflectionOpacity(PdfEffectParameters p, double t)
+    {
+        var start = Math.Clamp(p.ReflectionStartPosition, 0, 1);
+        var end = Math.Clamp(p.ReflectionEndPosition, start, 1);
+        if (t <= start) return NormalizeOpacity(p.Opacity);
+        if (t < end) return NormalizeOpacity(p.Opacity + (p.ReflectionEndOpacity - p.Opacity) * (t-start)/(end-start));
+        return end >= 1 ? NormalizeOpacity(p.ReflectionEndOpacity) : NormalizeOpacity(p.ReflectionEndOpacity * (1-t)/(1-end));
+    }
+
     public static double ToCanvasY(double pageHeight, double pdfY) => pageHeight - pdfY;
 
     public static double ToCanvasTop(double pageHeight, double pdfY, double height) =>

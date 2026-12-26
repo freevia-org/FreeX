@@ -32,6 +32,40 @@ public sealed class MainWindowRenderedFormatPainterTests
         });
     }
 
+    [Fact]
+    public void DoubleClickArmsPersistentPainter_AndNextClickCancelsIt()
+    {
+        ReusableFreeXMainWindowSession.Run(window =>
+        {
+            var flags = BindingFlags.Instance | BindingFlags.NonPublic;
+            var preview = typeof(MainWindow).GetMethod("FormatPainterBtn_PreviewMouseLeftButtonDown", flags)!;
+            var click = typeof(MainWindow).GetMethod("FormatPainterBtn_Click", flags)!;
+            var active = typeof(MainWindow).GetField("_formatPainterActive", flags)!;
+            var persistent = typeof(MainWindow).GetField("_formatPainterPersistent", flags)!;
+            var args = new System.Windows.Input.MouseButtonEventArgs(
+                System.Windows.Input.Mouse.PrimaryDevice, 0, System.Windows.Input.MouseButton.Left);
+            args.RoutedEvent = System.Windows.UIElement.PreviewMouseLeftButtonDownEvent;
+            typeof(System.Windows.Input.MouseButtonEventArgs).GetProperty("ClickCount")!.SetValue(args, 2);
+
+            try
+            {
+                preview.Invoke(window, [window, args]);
+                args.Handled.Should().BeTrue("the double-click preview consumes the button's mouse-down");
+                ((bool)active.GetValue(window)!).Should().BeTrue();
+                ((bool)persistent.GetValue(window)!).Should().BeTrue();
+
+                // The handled preview prevents the native click for that mouse-down. The next
+                // independent click must cancel immediately, with no pending suppression.
+                click.Invoke(window, [window, new RoutedEventArgs()]);
+                ((bool)active.GetValue(window)!).Should().BeFalse();
+            }
+            finally
+            {
+                typeof(MainWindow).GetMethod("CancelFormatPainter", flags)!.Invoke(window, null);
+            }
+        });
+    }
+
     /// <summary>
     /// Returns true if <paramref name="element"/> has a <see cref="UIElement.PreviewMouseLeftButtonDownEvent"/>
     /// handler whose method name matches <paramref name="methodName"/>. Reads the internal

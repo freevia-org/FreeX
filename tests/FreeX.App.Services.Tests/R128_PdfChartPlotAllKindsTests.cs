@@ -30,6 +30,67 @@ namespace FreeX.App.Services.Tests;
 public sealed class R128_PdfChartPlotAllKindsTests
 {
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void BuildWithPageSetup_ChartColorsFollowBlackAndWhitePrintSetting(bool blackAndWhite)
+    {
+        var workbook = new Workbook { Name = "ChartPrintColors.xlsx" };
+        var sheet = workbook.AddSheet("Sheet1");
+        PopulateChartSource(sheet);
+        sheet.PrintArea = GridRange.Parse("A1:H20", sheet.Id);
+        sheet.PrintBlackAndWhite = blackAndWhite;
+        var chart = new ChartModel
+        {
+            Type = ChartType.Column, DataRange = GridRange.Parse("A1:B4", sheet.Id),
+            Left = 24, Top = 24, Width = 360, Height = 240, ShowLegend = false,
+            Title = "Red title", ChartTitleTextColor = new CellColor(255, 0, 0),
+            SeriesFormats = [new ChartSeriesFormat(0, FillColor: new CellColor(0, 0, 255))]
+        };
+        sheet.Charts.Add(chart);
+        var ops = Flatten(WorkbookPdfContentBuilder.BuildWithPageSetup(workbook, CreatePageSetupPdfPlan(workbook))
+            .Pages.Single().Ops).ToArray();
+        ops.OfType<PdfText>().Single(text => text.Text == "Red title").Color
+            .Should().Be(blackAndWhite ? new PdfColor(54, 54, 54) : new PdfColor(255, 0, 0));
+        var seriesColor = blackAndWhite ? new PdfColor(18, 18, 18) : new PdfColor(0, 0, 255);
+        ops.OfType<PdfFillRect>().Should().Contain(rect => rect.Color == seriesColor);
+        chart.ChartTitleTextColor.Should().Be(new CellColor(255, 0, 0));
+        chart.SeriesFormats[0].FillColor.Should().Be(new CellColor(0, 0, 255));
+    }
+
+    [Theory]
+    [InlineData(ChartType.Histogram, false)]
+    [InlineData(ChartType.Waterfall, false)]
+    [InlineData(ChartType.Column, true)]
+    public void BuildWithPageSetup_ChartExPlotHasNoDefaultBorder(ChartType type, bool defaultBorder)
+    {
+        int CountBorders(CellColor? color, bool noLine, PdfColor expected)
+        {
+            var workbook = new Workbook { Name = "PlotBorder.xlsx" };
+            var sheet = workbook.AddSheet("Sheet1");
+            PopulateChartSource(sheet);
+            sheet.PrintArea = GridRange.Parse("A1:H20", sheet.Id);
+            sheet.Charts.Add(new ChartModel
+            {
+                Type = type, DataRange = GridRange.Parse("A1:B4", sheet.Id),
+                FirstRowIsHeader = true, FirstColIsCategories = type != ChartType.Histogram,
+                Left = 24, Top = 24, Width = 360, Height = 240, ShowLegend = false,
+                PlotAreaBorderColor = color, PlotAreaNoLine = noLine ? true : null
+            });
+            var ops = WorkbookPdfContentBuilder.BuildWithPageSetup(workbook, CreatePageSetupPdfPlan(workbook))
+                .Pages.Single().Ops;
+            return Flatten(ops).OfType<PdfStrokeRect>()
+                .Count(rect => rect.Color == expected && rect.Width > 100 && rect.Height > 50);
+        }
+
+        // The chart's outer border can share the default plot color.
+        var gray = new PdfColor(0xD9, 0xD9, 0xD9);
+        var explicitColor = new PdfColor(12, 34, 56);
+        CountBorders(null, false, gray).Should().Be(CountBorders(null, true, gray) + (defaultBorder ? 1 : 0));
+        CountBorders(new CellColor(12, 34, 56), false, explicitColor).Should().Be(1);
+        CountBorders(new CellColor(12, 34, 56), true, explicitColor).Should().Be(0);
+    }
+
+    [Theory]
     [InlineData(ChartType.Line, false)]
     [InlineData(ChartType.ThreeDLine, true)]
     public void BuildWithPageSetup_ThreeDLineEmitsShadedRibbon(ChartType type, bool hasRibbon)
@@ -543,10 +604,20 @@ public sealed class R128_PdfChartPlotAllKindsTests
         page.Ops.OfType<PdfFillRect>()
             .Should().Contain(rect => rect.Color == new PdfColor(fill.R, fill.G, fill.B),
                 "the configured data-table fill should be emitted as PDF vector geometry");
-        var table = page.Ops.OfType<PdfFillRect>().Single(rect => rect.Color == new PdfColor(fill.R, fill.G, fill.B));
-        var axisLabel = page.Ops.OfType<PdfText>().Where(text => text.Text == "Jan" && text.FontFamily is not null).MaxBy(text => text.Y)!;
-        axisLabel.Y.Should().BeGreaterThan(table.Y + table.Height,
-            "the category-axis label must remain above the data-table footer");
+        // Excel's series-by-category table: the header row (categories) starts at the plot's left
+        // edge and replaces the category axis labels; the series rows extend left of the plot for
+        // the series names. So the table fill comes in two parts.
+        var tableFills = page.Ops.OfType<PdfFillRect>().Where(rect => rect.Color == new PdfColor(fill.R, fill.G, fill.B)).ToArray();
+        tableFills.Should().HaveCount(2);
+        var header = tableFills.MaxBy(rect => rect.Y)!;
+        var body = tableFills.MinBy(rect => rect.Y)!;
+        header.X.Should().BeGreaterThan(body.X, "the empty top-left cell is not part of the table");
+        var chartTexts = page.Ops.OfType<PdfText>().Where(text => text.FontFamily is null).ToArray();
+        chartTexts.Should().Contain(text => text.Text == "Jan" && text.Y > header.Y && text.Y < header.Y + header.Height,
+            "the categories head the table's columns");
+        chartTexts.Count(text => text.Text == "Jan").Should().Be(1, "the table replaces the category axis labels");
+        chartTexts.Should().Contain(text => text.Text == "Sales" && text.Y > body.Y && text.Y < body.Y + body.Height &&
+            text.X < header.X, "the series name sits left of the plot area");
         page.Ops.OfType<PdfLine>()
             .Should().Contain(line => line.Color == new PdfColor(border.R, border.G, border.B) && line.LineWidth > 0,
                 "the configured data-table borders should be emitted as visible PDF lines");
@@ -653,8 +724,10 @@ public sealed class R128_PdfChartPlotAllKindsTests
         var ops = WorkbookPdfContentBuilder.BuildWithPageSetup(workbook, CreatePageSetupPdfPlan(workbook))
             .Pages.Single().Ops.OfType<PdfLine>()
             .Where(line => line.Color == new PdfColor(border.R, border.G, border.B)).ToArray();
-        ops.Count(line => line.Y1 == line.Y2).Should().Be((outline ? 2 : 0) + (horizontal ? 3 : 0));
-        ops.Count(line => line.X1 == line.X2).Should().Be((outline ? 2 : 0) + (vertical ? 1 : 0));
+        // One series over three categories: a header row plus one series row, and a series-name
+        // column plus three category columns. The outline steps around the empty top-left cell.
+        ops.Count(line => line.Y1 == line.Y2).Should().Be((outline ? 3 : 0) + (horizontal ? 1 : 0));
+        ops.Count(line => line.X1 == line.X2).Should().Be((outline ? 3 : 0) + (vertical ? 3 : 0));
     }
 
     [Fact]
@@ -1320,6 +1393,45 @@ public sealed class R128_PdfChartPlotAllKindsTests
             "the negative bar's inverted white fill has its own shaded side facet");
     }
 
+    [Theory]
+    [InlineData(ChartType.StackedColumn)]
+    [InlineData(ChartType.PercentStackedColumn)]
+    [InlineData(ChartType.StackedBar)]
+    [InlineData(ChartType.PercentStackedBar)]
+    public void BuildWithPageSetup_StackedSeriesLinesFollowVisibilityAndStyle(ChartType type)
+    {
+        bool HasConnector(bool show)
+        {
+            var workbook = new Workbook { Name = "StackedConnectors.xlsx" };
+            var sheet = workbook.AddSheet("Sheet1");
+            sheet.PrintArea = GridRange.Parse("A1:H20", sheet.Id);
+            void Set(uint row, uint col, ScalarValue value) => sheet.SetCell(new CellAddress(sheet.Id, row, col), value);
+            Set(1, 1, new TextValue("Category"));
+            Set(1, 2, new TextValue("First"));
+            Set(1, 3, new TextValue("Second"));
+            for (uint row = 2; row <= 4; row++)
+            {
+                Set(row, 1, new TextValue($"Item {row}"));
+                Set(row, 2, new NumberValue(row * 10));
+                Set(row, 3, new NumberValue(row * 5 + 2));
+            }
+            sheet.Charts.Add(new ChartModel
+            {
+                Type = type, DataRange = GridRange.Parse("A1:C4", sheet.Id),
+                Left = 24, Top = 24, Width = 360, Height = 240, ShowLegend = false,
+                ShowSeriesLines = show, SeriesLineColor = new CellColor(12, 34, 56),
+                SeriesLineThickness = 2, SeriesLineDashStyle = ChartLineDashStyle.Dash
+            });
+            var ops = WorkbookPdfContentBuilder.BuildWithPageSetup(workbook, CreatePageSetupPdfPlan(workbook))
+                .Pages.Single().Ops;
+            return Flatten(ops).OfType<PdfPath>().Any(path => path.StrokeColor == new PdfColor(12, 34, 56) &&
+                path.StrokeDash is not null);
+        }
+
+        HasConnector(false).Should().BeFalse();
+        HasConnector(true).Should().BeTrue();
+    }
+
     [Fact]
     public void BuildWithPageSetup_WaterfallSeriesLinesFollowVisibilityAndStyle()
     {
@@ -1448,6 +1560,31 @@ public sealed class R128_PdfChartPlotAllKindsTests
                 group.Ops.OfType<PdfPath>().Any(path => path.StrokeColor == new PdfColor(stroke.R, stroke.G, stroke.B)));
         operations.OfType<PdfFillEllipse>().Should().BeEmpty(
             "Filled Radar intentionally has no point markers, even when the series marker format requests them");
+    }
+
+    [Fact]
+    public void BuildWithPageSetup_FilledRadarHonorsNoFillWithStoredColor()
+    {
+        var workbook = new Workbook { Name = "UnfilledRadar.pdf" };
+        var sheet = workbook.AddSheet("Sheet1");
+        PopulateChartSource(sheet);
+        sheet.PrintArea = GridRange.Parse("A1:H20", sheet.Id);
+        var fill = new CellColor(210, 30, 50);
+        var stroke = new CellColor(20, 45, 80);
+        sheet.Charts.Add(new ChartModel
+        {
+            Type = ChartType.Radar,
+            DataRange = GridRange.Parse("A1:B4", sheet.Id),
+            RadarFilled = true,
+            ShowLegend = false,
+            SeriesFormats = [new ChartSeriesFormat(0, FillColor: fill, StrokeColor: stroke, NoFill: true)],
+        });
+
+        var page = WorkbookPdfContentBuilder.BuildWithPageSetup(workbook, CreatePageSetupPdfPlan(workbook))
+            .Pages.Should().ContainSingle().Subject;
+        var paths = Flatten(page.Ops).OfType<PdfPath>().ToArray();
+        paths.Should().NotContain(path => path.FillColor == new PdfColor(fill.R, fill.G, fill.B));
+        paths.Should().Contain(path => path.StrokeColor == new PdfColor(stroke.R, stroke.G, stroke.B));
     }
 
     [Fact]

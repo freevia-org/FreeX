@@ -51,8 +51,33 @@ public sealed record DocumentColumnLayoutPlan(
     double GapDip,
     bool LineBetween)
 {
-    public double LeftDip(double contentLeftDip, int columnIndex) =>
-        contentLeftDip + Math.Clamp(columnIndex, 0, Math.Max(0, Count - 1)) * (WidthDip + GapDip);
+    public IReadOnlyList<double>? WidthsDip { get; init; }
+    public IReadOnlyList<double>? GapsDip { get; init; }
+
+    public double WidthAt(int column) => WidthsDip?[Math.Clamp(column, 0, Count - 1)] ?? WidthDip;
+
+    public double GapAfter(int column) => GapsDip?[column] ?? GapDip;
+
+    public double LeftDip(double contentLeftDip, int columnIndex)
+    {
+        var index = Math.Clamp(columnIndex, 0, Count - 1);
+        if (WidthsDip is null && GapsDip is null)
+            return contentLeftDip + index * (WidthDip + GapDip);
+        for (var column = 0; column < index; column++)
+            contentLeftDip += WidthAt(column) + GapAfter(column);
+        return contentLeftDip;
+    }
+
+    public int ColumnAt(double x, double contentLeftDip)
+    {
+        for (var column = 0; column < Count - 1; column++)
+            if (x < RuleDip(contentLeftDip, column))
+                return column;
+        return Count - 1;
+    }
+
+    public double RuleDip(double contentLeftDip, int afterColumn) =>
+        LeftDip(contentLeftDip, afterColumn) + WidthAt(afterColumn) + GapAfter(afterColumn) / 2;
 }
 
 public sealed record DocumentGridlineSegment(double X1, double Y1, double X2, double Y2);
@@ -211,6 +236,7 @@ public sealed record DocumentViewSurfacePlan(
 
     /// <summary>Number of rendered page columns after live page projection; one preserves the vertical stack.</summary>
     public int PageGridColumns { get; init; } = 1;
+    public DocumentPageStack? PageStack { get; init; }
 
     public bool UsesProjectedPageFlow =>
         IsPrintLayout && (UsesHorizontalPageFlow || PageGridColumns > 1);
@@ -246,16 +272,18 @@ public sealed record DocumentViewSurfacePlan(
             : trailingExtentDip;
 
     public double PageTopDip(int pageIndex) =>
-        IsPrintLayout ? DeskPaddingDip + Math.Max(0, pageIndex) * PageStrideDip : 0;
+        IsPrintLayout ? DeskPaddingDip + (PageStack?.Top(pageIndex) ?? Math.Max(0, pageIndex) * PageStrideDip) : 0;
 
     public double ScrollableHeightForPages(int pageCount, double trailingExtentDip = 0) =>
         IsPrintLayout
-            ? (UsesProjectedPageFlow
+            ? (!UsesProjectedPageFlow && PageStack is { } stack
+                ? stack.Top(Math.Max(1, pageCount)) + DeskPaddingDip + MarginBottomDip + Math.Max(0, trailingExtentDip)
+                : (UsesProjectedPageFlow
                 ? (UsesHorizontalPageFlow
                     ? 1
                     : (int)Math.Ceiling(Math.Max(1, pageCount) / (double)PageGridColumns))
                 : Math.Max(1, pageCount)) * PageStrideDip
-                + DeskPaddingDip + MarginBottomDip + Math.Max(0, trailingExtentDip)
+                + DeskPaddingDip + MarginBottomDip + Math.Max(0, trailingExtentDip))
             : trailingExtentDip;
 
     public double ContentYToPageSpaceY(double contentY, int columnCount)
@@ -282,6 +310,8 @@ public sealed record DocumentViewSurfacePlan(
         if (rel < 0)
             return 0;
 
+        if (PageStack is { } stack)
+            return stack.PageAt(rel);
         return Math.Max(0, (int)(rel / PageStrideDip));
     }
 }
@@ -365,7 +395,9 @@ public sealed record DocumentFloatingWrapExclusionZone(
     DocumentFloatRect Rect,
     ImageWrapping Wrapping,
     FloatingWrapTextSide WrapTextSide = FloatingWrapTextSide.BothSides,
-    int BlockIndex = -1);
+    int BlockIndex = -1,
+    IReadOnlyList<DocumentFloatPoint>? Polygon = null,
+    int RunIndex = -1);
 
 public sealed record DocumentFloatingWrapReservationPlan(
     DocumentFloatingObjectKind Kind,
@@ -437,6 +469,7 @@ public sealed record DocumentFloatingTextWrapLinePlan(
     double? TopAndBottomExclusionBottomDip,
     DocumentFloatingSplitLinePlan? SplitLine = null)
 {
+    public IReadOnlyList<DocumentFloatRect>? TextFragments { get; init; }
     public bool HasLateralExclusion => LeftDeltaDip > 0 || RightShrinkDip > 0;
 
     public bool HasTopAndBottomAdvance =>
@@ -472,7 +505,8 @@ public sealed record DocumentFloatingObjectSnapshot(
     double RotationAngle = 0,
     bool FlipH = false,
     bool FlipV = false,
-    FloatingWrapTextSide WrapTextSide = FloatingWrapTextSide.BothSides)
+    FloatingWrapTextSide WrapTextSide = FloatingWrapTextSide.BothSides,
+    FloatingWrapPolygon? WrapPolygon = null)
 {
     public string TypeTag => Kind switch
     {
@@ -488,8 +522,8 @@ public sealed record DocumentFloatingGroupChildSnapshot(
 
 public static class DocumentViewLayoutPlanner
 {
-    private const double DefaultWrapGapDip = 9.0;
-    private const double DefaultMinimumLineWidthDip = 20.0;
+    public const double DefaultWrapGapDip = 9.0;
+    public const double DefaultMinimumLineWidthDip = 20.0;
     private const double DefaultTableRowHeightDip = 24.0;
     private const double MinimumTableRowHeightDip = 14.0;
     private const double EstimatedTableLineHeightDip = 18.0;
@@ -553,16 +587,31 @@ public static class DocumentViewLayoutPlanner
             return new DocumentColumnLayoutPlan(1, contentWidthDip, 0, false);
 
         var gapDip = Math.Max(0, PageLayout.PointsToDip(page.ColumnSpacingPt));
-        // Neither WPF's FlowDocument nor the hand-rolled Avalonia flow can render genuinely unequal
-        // column widths from one PageSettings.ColumnWidthsPt split, so both settle for a single
-        // representative width. Splitting the content area evenly (ignoring the individual widths)
-        // is that representative value: it is what non-unequal sections already compute below, and
-        // it is the only choice that guarantees exactly `columns` columns actually fit. Using the
-        // narrowest of the explicit widths instead (the previous approach) undersizes every column,
-        // so WPF's IsColumnWidthFlexible stretch -- which fits as many columns of at least the given
-        // width as the content area allows, not exactly `columns` of them -- can pack in an extra
-        // phantom column when the widest/narrowest ratio is large (e.g. FreeW's built-in 'Left'/
-        // 'Right' presets: a 108pt sidebar beside a 324pt body renders 3 columns instead of 2).
+        if (page.ColumnWidthsPt is { } widths && widths.Count == columns
+            && widths.All(width => double.IsFinite(width) && width > 0))
+        {
+            var gaps = page.ColumnGapsPt is { } authoredGaps && authoredGaps.Count == columns - 1
+                && authoredGaps.All(gap => double.IsFinite(gap) && gap >= 0)
+                ? authoredGaps.Select(PageLayout.PointsToDip).ToArray()
+                : Enumerable.Repeat(gapDip, columns - 1).ToArray();
+            var gapTotal = gaps.Sum();
+            var maxGaps = Math.Max(0, contentWidthDip - columns);
+            if (gapTotal > maxGaps && gapTotal > 0)
+            {
+                var scale = maxGaps / gapTotal;
+                gaps = gaps.Select(gap => gap * scale).ToArray();
+                gapTotal = gaps.Sum();
+            }
+            var widthTotal = Math.Max(columns, contentWidthDip - gapTotal);
+            var sum = widths.Sum();
+            return new DocumentColumnLayoutPlan(columns, widthTotal / columns, gapTotal / (columns - 1),
+                page.ColumnsLineBetween)
+            {
+                WidthsDip = widths.Select(width => width / sum * widthTotal).ToArray(),
+                GapsDip = gaps,
+            };
+        }
+
         var columnWidthDip = (contentWidthDip - (columns - 1) * gapDip) / columns;
 
         return new DocumentColumnLayoutPlan(
@@ -1540,7 +1589,8 @@ public static class DocumentViewLayoutPlanner
                     image.VerticalOffsetPt,
                     image.RotationAngle,
                     image.FlipH,
-                    image.FlipV);
+                    image.FlipV,
+                    image.WrapPolygon);
             }
             else if (run.Shape is { IsFloating: true, Placement: { } shapePlacement } shape)
             {
@@ -1721,12 +1771,84 @@ public static class DocumentViewLayoutPlanner
         ArgumentNullException.ThrowIfNull(snapshots);
 
         return snapshots
-            .Select(snapshot => BuildWrapExclusionZone(snapshot.Rect, snapshot.Wrapping, snapshot.WrapTextSide)
-                is { } zone
-                ? zone with { BlockIndex = snapshot.BlockIndex }
-                : null)
+            .Select(snapshot => BuildSnapshotWrapZone(snapshot))
             .OfType<DocumentFloatingWrapExclusionZone>()
             .ToList();
+    }
+
+    private static DocumentFloatingWrapExclusionZone? BuildSnapshotWrapZone(DocumentFloatingObjectSnapshot snapshot)
+    {
+        var zone = BuildWrapExclusionZone(snapshot.Rect, snapshot.Wrapping, snapshot.WrapTextSide);
+        if (zone is null)
+            return null;
+
+        zone = zone with { BlockIndex = snapshot.BlockIndex, RunIndex = snapshot.RunIndex };
+        if (snapshot.Wrapping is not (ImageWrapping.Tight or ImageWrapping.Through) || snapshot.WrapPolygon is not { Points.Count: >= 3 } polygon
+            || snapshot.Rect.WidthDip <= 0 || snapshot.Rect.HeightDip <= 0
+            || !double.IsFinite(snapshot.RotationAngle))
+            return zone;
+
+        var rect = snapshot.Rect;
+        var cx = rect.LeftDip + rect.WidthDip / 2;
+        var cy = rect.TopDip + rect.HeightDip / 2;
+        var radians = snapshot.RotationAngle * Math.PI / 180;
+        var cos = Math.Cos(radians);
+        var sin = Math.Sin(radians);
+        var points = polygon.Points.Select(point =>
+        {
+            var x = (point.X / 21600.0 - 0.5) * rect.WidthDip * (snapshot.FlipH ? -1 : 1);
+            var y = (point.Y / 21600.0 - 0.5) * rect.HeightDip * (snapshot.FlipV ? -1 : 1);
+            return new DocumentFloatPoint(cx + x * cos - y * sin, cy + x * sin + y * cos);
+        }).ToArray();
+        if (points.Any(point => !double.IsFinite(point.XDip) || !double.IsFinite(point.YDip)))
+            return zone;
+
+        var left = points.Min(point => point.XDip);
+        var top = points.Min(point => point.YDip);
+        var right = points.Max(point => point.XDip);
+        var bottom = points.Max(point => point.YDip);
+        if (right <= left || bottom <= top)
+            return zone;
+        return zone with { Rect = new DocumentFloatRect(left, top, right - left, bottom - top), Polygon = points };
+    }
+
+    // Tight wrapping uses the outer envelope of the contour over the entire line band.
+    private static DocumentFloatRect? WrapRectForLine(DocumentFloatingWrapExclusionZone zone, double top, double bottom)
+    {
+        var rect = zone.Rect;
+        if (rect.BottomDip <= top || rect.TopDip >= bottom)
+            return null;
+        if (zone.Polygon is not { Count: >= 3 } points)
+            return rect;
+
+        var left = double.PositiveInfinity;
+        var right = double.NegativeInfinity;
+        for (var i = 0; i < points.Count; i++)
+        {
+            var a = points[i];
+            var b = points[(i + 1) % points.Count];
+            var dy = b.YDip - a.YDip;
+            if (Math.Abs(dy) < 1e-9)
+            {
+                if (a.YDip >= top && a.YDip <= bottom)
+                {
+                    left = Math.Min(left, Math.Min(a.XDip, b.XDip));
+                    right = Math.Max(right, Math.Max(a.XDip, b.XDip));
+                }
+                continue;
+            }
+
+            var t0 = Math.Max(0, Math.Min((top - a.YDip) / dy, (bottom - a.YDip) / dy));
+            var t1 = Math.Min(1, Math.Max((top - a.YDip) / dy, (bottom - a.YDip) / dy));
+            if (t0 > t1)
+                continue;
+            var x0 = a.XDip + t0 * (b.XDip - a.XDip);
+            var x1 = a.XDip + t1 * (b.XDip - a.XDip);
+            left = Math.Min(left, Math.Min(x0, x1));
+            right = Math.Max(right, Math.Max(x0, x1));
+        }
+
+        return right >= left ? new DocumentFloatRect(left, top, right - left, bottom - top) : null;
     }
 
     public static IReadOnlyList<DocumentFloatingGroupChildSnapshot> BuildFloatingGroupChildSnapshots(
@@ -1807,7 +1929,7 @@ public static class DocumentViewLayoutPlanner
         ImageWrapping wrapping,
         FloatingWrapTextSide wrapTextSide = FloatingWrapTextSide.BothSides)
     {
-        return wrapping is ImageWrapping.Square or ImageWrapping.Tight or ImageWrapping.TopAndBottom
+        return wrapping is ImageWrapping.Square or ImageWrapping.Tight or ImageWrapping.Through or ImageWrapping.TopAndBottom
             ? new DocumentFloatingWrapExclusionZone(pageSpaceRect, wrapping, wrapTextSide)
             : null;
     }
@@ -1935,7 +2057,7 @@ public static class DocumentViewLayoutPlanner
         var verticalAnchor = placement?.VerticalAnchor ?? floatingImage!.VerticalAnchor;
         var verticalOffsetPt = placement?.VerticalOffsetPt ?? floatingImage!.VerticalOffsetPt;
 
-        if (wrapping is not (ImageWrapping.Square or ImageWrapping.Tight or ImageWrapping.TopAndBottom)
+        if (wrapping is not (ImageWrapping.Square or ImageWrapping.Tight or ImageWrapping.Through or ImageWrapping.TopAndBottom)
             || verticalAnchor != VerticalAnchor.Paragraph
             || horizontalAnchor is not (HorizontalAnchor.Margin or HorizontalAnchor.Column)
             || widthPt <= 0
@@ -2072,7 +2194,7 @@ public static class DocumentViewLayoutPlanner
         ImageWrapping wrapping,
         double? topAndBottomReservationWidthDip)
     {
-        if (wrapping is not (ImageWrapping.Square or ImageWrapping.Tight or ImageWrapping.TopAndBottom))
+        if (wrapping is not (ImageWrapping.Square or ImageWrapping.Tight or ImageWrapping.Through or ImageWrapping.TopAndBottom))
             return null;
 
         var resolvedWidthPt = widthPt > 0 ? widthPt : defaultWidthPt;
@@ -2118,8 +2240,7 @@ public static class DocumentViewLayoutPlanner
             if (zone.Wrapping == ImageWrapping.TopAndBottom)
                 continue;
 
-            var rect = zone.Rect;
-            if (rect.BottomDip <= lineTopDip || rect.TopDip >= lineBottomDip)
+            if (WrapRectForLine(zone, lineTopDip, lineBottomDip) is not { } rect)
                 continue;
 
             if (rect.RightDip <= columnLeftDip || rect.LeftDip >= columnRightDip)
@@ -2186,20 +2307,20 @@ public static class DocumentViewLayoutPlanner
         var columnRightDip = columnLeftDip + Math.Max(0, baseTextWidthDip);
         var lineBottomDip = lineTopDip + Math.Max(1, lineHeightDip);
         var active = zones
+            .Select(zone => (Zone: zone, Rect: WrapRectForLine(zone, lineTopDip, lineBottomDip)))
             .Where(zone =>
-                zone.Wrapping is ImageWrapping.Square or ImageWrapping.Tight
-                && zone.Rect.BottomDip > lineTopDip
-                && zone.Rect.TopDip < lineBottomDip
-                && zone.Rect.RightDip > columnLeftDip
-                && zone.Rect.LeftDip < columnRightDip)
+                zone.Zone.Wrapping is ImageWrapping.Square or ImageWrapping.Tight or ImageWrapping.Through
+                && zone.Rect is { } rect
+                && rect.RightDip > columnLeftDip
+                && rect.LeftDip < columnRightDip)
             .ToList();
 
         // Multiple contemporaneous exclusions need a full interval solver. Keep the established
         // one-fragment behavior until that can be represented without dropping text.
-        if (active.Count != 1 || active[0].WrapTextSide != FloatingWrapTextSide.BothSides)
+        if (active.Count != 1 || active[0].Zone.WrapTextSide != FloatingWrapTextSide.BothSides)
             return null;
 
-        var rect = active[0].Rect;
+        var rect = active[0].Rect!;
         var firstRightDip = Math.Clamp(rect.LeftDip - wrapGapDip, columnLeftDip, columnRightDip);
         var secondLeftDip = Math.Clamp(rect.RightDip + wrapGapDip, columnLeftDip, columnRightDip);
         var firstWidthDip = firstRightDip - columnLeftDip;
@@ -2225,7 +2346,9 @@ public static class DocumentViewLayoutPlanner
         double columnGapDip,
         double baseTextWidthDip,
         double wrapGapDip = DefaultWrapGapDip,
-        double minimumLineWidthDip = DefaultMinimumLineWidthDip)
+        double minimumLineWidthDip = DefaultMinimumLineWidthDip,
+        DocumentColumnLayoutPlan? columnPlan = null,
+        Func<double, int>? columnAtContentY = null)
     {
         ArgumentNullException.ThrowIfNull(zones);
         ArgumentNullException.ThrowIfNull(surface);
@@ -2260,7 +2383,8 @@ public static class DocumentViewLayoutPlanner
                 safeColumnCount,
                 safeColumnWidthDip,
                 safeColumnGapDip,
-                minimumWidthDip);
+                minimumWidthDip,
+                columnPlan);
             if (exclusionBottomDip is null)
                 break;
 
@@ -2280,8 +2404,12 @@ public static class DocumentViewLayoutPlanner
 
         var safeTextAreaHeightDip = Math.Max(1, surface.TextAreaHeightDip);
         var slot = Math.Max(0, (int)(plannedContentYDip / safeTextAreaHeightDip));
-        var columnIndex = safeColumnCount > 1 ? slot % safeColumnCount : 0;
-        var columnLeftDip = contentLeftDip + columnIndex * (safeColumnWidthDip + safeColumnGapDip);
+        var columnIndex = columnAtContentY?.Invoke(plannedContentYDip)
+            ?? (safeColumnCount > 1 ? slot % safeColumnCount : 0);
+        var columnLeftDip = columnPlan?.LeftDip(contentLeftDip, columnIndex)
+            ?? contentLeftDip + columnIndex * (safeColumnWidthDip + safeColumnGapDip);
+        if (columnPlan is not null)
+            safeColumnWidthDip = columnPlan.WidthAt(columnIndex);
         var plannedPageSpaceYDip = surface.ContentYToPageSpaceY(plannedContentYDip, safeColumnCount);
         var lateral = BuildSquareTightWrapExclusion(
             zoneList,
@@ -2303,6 +2431,8 @@ public static class DocumentViewLayoutPlanner
             wrapGapDip,
             minimumWidthDip);
 
+        var fragments = BuildThroughTextFragments(zoneList, plannedPageSpaceYDip, safeLineHeightDip,
+            columnLeftDip, safeBaseTextWidthDip, wrapGapDip, minimumWidthDip);
         return new DocumentFloatingTextWrapLinePlan(
             requestedContentYDip,
             plannedContentYDip,
@@ -2315,7 +2445,96 @@ public static class DocumentViewLayoutPlanner
             lateral.RightShrinkDip,
             effectiveTextWidthDip,
             appliedTopAndBottomBottomDip,
-            splitLine);
+            splitLine) { TextFragments = fragments };
+    }
+
+    // Through wrapping permits text in concave openings. Project each horizontal slab of the
+    // polygon over the full line height, then subtract the occupied intervals from the column.
+    public static IReadOnlyList<DocumentFloatRect>? BuildThroughTextFragments(
+        IReadOnlyList<DocumentFloatingWrapExclusionZone> zones, double top, double height,
+        double columnLeft, double columnWidth, double gap, double minimumWidth)
+    {
+        var bottom = top + Math.Max(1, height);
+        if (!zones.Any(z => z.Wrapping == ImageWrapping.Through
+            && z.Rect.BottomDip > top && z.Rect.TopDip < bottom))
+            return null;
+
+        var columnRight = columnLeft + Math.Max(0, columnWidth);
+        var occupied = new List<(double Left, double Right)>();
+        foreach (var zone in zones)
+        {
+            if (zone.Wrapping is not (ImageWrapping.Square or ImageWrapping.Tight or ImageWrapping.Through or ImageWrapping.TopAndBottom)
+                || WrapRectForLine(zone, top, bottom) is not { } extent)
+                continue;
+            if (zone.Wrapping == ImageWrapping.TopAndBottom)
+                return Array.Empty<DocumentFloatRect>();
+
+            var intervals = zone.Wrapping == ImageWrapping.Through && zone.Polygon is { Count: >= 3 } polygon
+                ? ProjectPolygonBand(polygon, top, bottom)
+                : new List<(double Left, double Right)> { (extent.LeftDip, extent.RightDip) };
+            if (intervals.Count == 0)
+                continue;
+
+            if (zone.WrapTextSide != FloatingWrapTextSide.BothSides)
+            {
+                var left = intervals.Min(i => i.Left);
+                var right = intervals.Max(i => i.Right);
+                var useLeft = zone.WrapTextSide == FloatingWrapTextSide.Left
+                    || (zone.WrapTextSide == FloatingWrapTextSide.Largest
+                        && left - columnLeft >= columnRight - right);
+                occupied.Add(useLeft ? (left - gap, columnRight) : (columnLeft, right + gap));
+            }
+            else
+            {
+                occupied.AddRange(intervals.Select(i => (i.Left - gap, i.Right + gap)));
+            }
+        }
+
+        var result = new List<DocumentFloatRect>();
+        var cursor = columnLeft;
+        foreach (var interval in occupied.OrderBy(i => i.Left))
+        {
+            var left = Math.Clamp(interval.Left, columnLeft, columnRight);
+            var right = Math.Clamp(interval.Right, columnLeft, columnRight);
+            if (left - cursor >= minimumWidth)
+                result.Add(new DocumentFloatRect(cursor, top, left - cursor, bottom - top));
+            cursor = Math.Max(cursor, right);
+        }
+        if (columnRight - cursor >= minimumWidth)
+            result.Add(new DocumentFloatRect(cursor, top, columnRight - cursor, bottom - top));
+        return result;
+    }
+
+    private static List<(double Left, double Right)> ProjectPolygonBand(
+        IReadOnlyList<DocumentFloatPoint> points, double top, double bottom)
+    {
+        var edges = points.Select(p => p.YDip).Where(y => y > top && y < bottom)
+            .Append(top).Append(bottom).Distinct().OrderBy(y => y).ToArray();
+        var intervals = new List<(double Left, double Right)>();
+        for (var slab = 0; slab + 1 < edges.Length; slab++)
+        {
+            var y0 = edges[slab];
+            var y1 = edges[slab + 1];
+            var mid = (y0 + y1) / 2;
+            var crossings = new List<(double Mid, double Start, double End)>();
+            for (var i = 0; i < points.Count; i++)
+            {
+                var a = points[i];
+                var b = points[(i + 1) % points.Count];
+                if (mid <= Math.Min(a.YDip, b.YDip) || mid >= Math.Max(a.YDip, b.YDip))
+                    continue;
+                double XAt(double y) => a.XDip + (y - a.YDip) * (b.XDip - a.XDip) / (b.YDip - a.YDip);
+                crossings.Add((XAt(mid), XAt(y0), XAt(y1)));
+            }
+            crossings.Sort((a, b) => a.Mid.CompareTo(b.Mid));
+            for (var i = 0; i + 1 < crossings.Count; i += 2)
+            {
+                var a = crossings[i];
+                var b = crossings[i + 1];
+                intervals.Add((Math.Min(a.Start, a.End), Math.Max(b.Start, b.End)));
+            }
+        }
+        return intervals;
     }
 
     public static double? BuildTopAndBottomWrapExclusionBottom(
@@ -2326,7 +2545,8 @@ public static class DocumentViewLayoutPlanner
         int columnCount,
         double columnWidthDip,
         double columnGapDip,
-        double minimumSideWidthDip = DefaultMinimumLineWidthDip)
+        double minimumSideWidthDip = DefaultMinimumLineWidthDip,
+        DocumentColumnLayoutPlan? columnPlan = null)
     {
         ArgumentNullException.ThrowIfNull(zones);
 
@@ -2338,13 +2558,12 @@ public static class DocumentViewLayoutPlanner
 
         foreach (var zone in zones)
         {
-            var rect = zone.Rect;
-            if (rect.BottomDip <= lineTopDip || rect.TopDip >= lineBottomDip)
+            if (WrapRectForLine(zone, lineTopDip, lineBottomDip) is not { } rect)
                 continue;
 
             if (zone.Wrapping == ImageWrapping.TopAndBottom)
             {
-                maxBottomDip = Math.Max(maxBottomDip ?? double.MinValue, rect.BottomDip);
+                maxBottomDip = Math.Max(maxBottomDip ?? double.MinValue, zone.Rect.BottomDip);
                 continue;
             }
 
@@ -2358,11 +2577,21 @@ public static class DocumentViewLayoutPlanner
                     safeColumnCount - 1);
             }
 
-            var columnLeftDip = contentLeftDip + columnIndex * columnStrideDip;
+            if (columnPlan is not null)
+                columnIndex = columnPlan.ColumnAt(rect.LeftDip, contentLeftDip);
+            var columnLeftDip = columnPlan?.LeftDip(contentLeftDip, columnIndex)
+                ?? contentLeftDip + columnIndex * columnStrideDip;
+            var width = columnPlan?.WidthAt(columnIndex) ?? safeColumnWidthDip;
             var freeLeftDip = rect.LeftDip - columnLeftDip;
-            var freeRightDip = columnLeftDip + safeColumnWidthDip - rect.RightDip;
+            var freeRightDip = columnLeftDip + width - rect.RightDip;
             if (freeLeftDip < minimumSideWidthDip && freeRightDip < minimumSideWidthDip)
-                maxBottomDip = Math.Max(maxBottomDip ?? double.MinValue, rect.BottomDip);
+            {
+                if (zone.Wrapping == ImageWrapping.Through
+                    && BuildThroughTextFragments([zone], lineTopDip, lineHeightDip, columnLeftDip, width,
+                        DefaultWrapGapDip, minimumSideWidthDip) is { Count: > 0 })
+                    continue;
+                maxBottomDip = Math.Max(maxBottomDip ?? double.MinValue, zone.Rect.BottomDip);
+            }
         }
 
         return maxBottomDip;
@@ -3036,7 +3265,8 @@ public static class DocumentViewLayoutPlanner
             placement.VerticalOffsetPt,
             rotationAngle,
             flipH,
-            flipV);
+            flipV,
+            placement.WrapPolygon);
     }
 
     private static void AddSnapshot(
@@ -3060,7 +3290,8 @@ public static class DocumentViewLayoutPlanner
         double verticalOffsetPt,
         double rotationAngle = 0,
         bool flipH = false,
-        bool flipV = false)
+        bool flipV = false,
+        FloatingWrapPolygon? wrapPolygon = null)
     {
         var placement = BuildFloatingObjectPlacement(
             surface,
@@ -3084,7 +3315,8 @@ public static class DocumentViewLayoutPlanner
             rotationAngle,
             flipH,
             flipV,
-            wrapTextSide));
+            wrapTextSide,
+            wrapPolygon));
     }
 
     private static double EstimateWordArtWidthPt(WordArt wordArt) =>

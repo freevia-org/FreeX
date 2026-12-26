@@ -40,7 +40,7 @@ internal static partial class XlsxChartXmlWriter
                 chart.ShowXAxisLabels,
                 chart.XAxisTickLabelPosition,
                 chart.XAxisLabelTextColor,
-                chart.XAxisLabelFontSize,
+                chart.XAxisLabelFontSizeOverride,
                 chart.XAxisLabelAngle,
                 chart.XAxisLabelTextThemeColor,
                 chart.XAxisTitleTextThemeColor ?? chart.AxisTitleTextThemeColor,
@@ -85,7 +85,7 @@ internal static partial class XlsxChartXmlWriter
                 chart.ShowYAxisLabels,
                 chart.YAxisTickLabelPosition,
                 chart.YAxisLabelTextColor,
-                chart.YAxisLabelFontSize,
+                chart.YAxisLabelFontSizeOverride,
                 chart.YAxisLabelAngle,
                 chart.YAxisLabelTextThemeColor,
                 chart.YAxisTitleTextThemeColor ?? chart.AxisTitleTextThemeColor,
@@ -136,7 +136,7 @@ internal static partial class XlsxChartXmlWriter
                     chart.ShowYAxisLabels,
                     chart.YAxisTickLabelPosition,
                     chart.YAxisLabelTextColor,
-                    chart.YAxisLabelFontSize,
+                    chart.SecondaryAxisLabelFontSize,
                     chart.YAxisLabelAngle,
                     chart.YAxisLabelTextThemeColor,
                     chart.YAxisTitleTextThemeColor ?? chart.AxisTitleTextThemeColor,
@@ -243,7 +243,7 @@ internal static partial class XlsxChartXmlWriter
             valueAxisShowLabels,
             valueAxisTickLabelPosition,
             chart.YAxisLabelTextColor,
-            chart.YAxisLabelFontSize,
+            chart.YAxisLabelFontSizeOverride,
             chart.YAxisLabelAngle,
             chart.YAxisLabelTextThemeColor,
             valueTitleThemeColor ?? chart.AxisTitleTextThemeColor,
@@ -329,7 +329,7 @@ internal static partial class XlsxChartXmlWriter
                 chart.ShowYAxisLabels,
                 chart.YAxisTickLabelPosition,
                 chart.SecondaryAxisLabelTextColor ?? chart.YAxisLabelTextColor,
-                chart.SecondaryAxisLabelFontSize ?? chart.YAxisLabelFontSize,
+                chart.SecondaryAxisLabelFontSize,
                 chart.SecondaryAxisLabelAngle ?? chart.YAxisLabelAngle,
                 chart.SecondaryAxisLabelTextThemeColor ?? (chart.SecondaryAxisLabelTextColor is null ? chart.YAxisLabelTextThemeColor : null),
                 chart.SecondaryAxisTitleTextThemeColor ?? (chart.SecondaryAxisTitleTextColor is null ? chart.YAxisTitleTextThemeColor ?? chart.AxisTitleTextThemeColor : null),
@@ -430,7 +430,7 @@ internal static partial class XlsxChartXmlWriter
             new XElement(chartNs + "minorTickMark", new XAttribute("val", ToXlsxTickMark(categoryAxisMinorTickStyle))),
             new XElement(chartNs + "tickLblPos", new XAttribute("val", ToXlsxTickLabelPosition(categoryAxisShowLabels, categoryAxisTickLabelPosition))),
             ToAxisLineShapeProperties(categoryAxisLineColor, categoryAxisLineThickness, chartNs, drawingNs),
-            ToAxisLabelTextProperties(chart.XAxisLabelTextThemeColor, chart.XAxisLabelTextColor, chart.XAxisLabelFontSize, chart.XAxisLabelAngle, chartNs, drawingNs),
+            ToAxisLabelTextProperties(chart.XAxisLabelTextThemeColor, chart.XAxisLabelTextColor, chart.XAxisLabelFontSizeOverride, chart.XAxisLabelAngle, chartNs, drawingNs),
             new XElement(chartNs + "crossAx", new XAttribute("val", ValueAxisId)),
             ToAxisCrossesXml(categoryAxisCrosses, categoryAxisCrossesAt, chartNs),
             isDateAxis ? null : ToAxisLabelAlignmentXml(chart.XAxisLabelAlignment, chartNs),
@@ -474,7 +474,7 @@ internal static partial class XlsxChartXmlWriter
         bool showLabels,
         ChartAxisTickLabelPosition tickLabelPosition,
         CellColor? labelTextColor,
-        double labelFontSize,
+        double? labelFontSize,
         double labelAngle,
         WorkbookThemeColorReference? labelTextThemeColor,
         WorkbookThemeColorReference? axisTitleTextThemeColor,
@@ -740,12 +740,12 @@ internal static partial class XlsxChartXmlWriter
     private static XElement? ToAxisLabelTextProperties(
         WorkbookThemeColorReference? textThemeColor,
         CellColor? textColor,
-        double fontSize,
+        double? fontSize,
         double angle,
         XNamespace chartNs,
         XNamespace drawingNs)
     {
-        if (textThemeColor is null && textColor is null && fontSize == 11 && angle == 0)
+        if (textThemeColor is null && textColor is null && fontSize is null && angle == 0)
             return null;
 
         return new XElement(chartNs + "txPr",
@@ -753,7 +753,7 @@ internal static partial class XlsxChartXmlWriter
             new XElement(drawingNs + "p",
                 new XElement(drawingNs + "pPr",
                     new XElement(drawingNs + "defRPr",
-                        new XAttribute("sz", Math.Clamp((int)Math.Round(fontSize * 100), 600, 7200)),
+                        fontSize is { } size ? new XAttribute("sz", Math.Clamp((int)Math.Round(size * 100), 600, 7200)) : null,
                         ToSolidFill(textThemeColor, textColor, drawingNs)))));
     }
 

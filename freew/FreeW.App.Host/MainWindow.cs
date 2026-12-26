@@ -422,6 +422,7 @@ public sealed partial class MainWindow : Window
 
         var editor = new DocumentView(_platformClipboard) { Margin = new Thickness(40, 24, 40, 24) };
         _editor = editor;
+        editor.CitationEditRequested += OnCitationEditRequested;
         _lastFocusedDocumentEditor = editor;
         _editorChromeRefreshTimer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher)
         {
@@ -1748,6 +1749,7 @@ public sealed partial class MainWindow : Window
                 TabStopAlignment.Center => "C",
                 TabStopAlignment.Right => "R",
                 TabStopAlignment.Decimal => ".",
+                TabStopAlignment.Bar => "|",
                 _ => "L"
             };
             button.ToolTip = _hRuler.SelectedTabStopAlignment switch
@@ -1755,6 +1757,7 @@ public sealed partial class MainWindow : Window
                 TabStopAlignment.Center => UiText.Get("Ruler_CenterTab_ToolTip"),
                 TabStopAlignment.Right => UiText.Get("Ruler_RightTab_ToolTip"),
                 TabStopAlignment.Decimal => UiText.Get("Ruler_DecimalTab_ToolTip"),
+                TabStopAlignment.Bar => UiText.Get("Ruler_BarTab_ToolTip"),
                 _ => UiText.Get("Ruler_LeftTab_ToolTip")
             };
         }
@@ -1766,6 +1769,7 @@ public sealed partial class MainWindow : Window
                 TabStopAlignment.Left => TabStopAlignment.Center,
                 TabStopAlignment.Center => TabStopAlignment.Right,
                 TabStopAlignment.Right => TabStopAlignment.Decimal,
+                TabStopAlignment.Decimal => TabStopAlignment.Bar,
                 _ => TabStopAlignment.Left
             };
             Refresh();
@@ -3395,6 +3399,7 @@ public sealed partial class MainWindow : Window
         // Both panes deliberately attach to the same model instance. Synchronization below only
         // refreshes the peer projection, so neither pane loses its command history on every edit.
         splitEditor.LoadModel(_editor.Model);
+        splitEditor.CitationEditRequested += OnCitationEditRequested;
         splitEditor.SetViewMode(_editor.ViewMode);
         splitEditor.ZoomLevel = _editor.ZoomLevel;
         splitEditor.ApplyViewDepthLayout(_viewSession.CurrentDepth.Layout);
@@ -3650,6 +3655,21 @@ public sealed partial class MainWindow : Window
 
     private void Print() => PrintDocument(_editor, "FreeW Document");
 
+    private void WarnAboutMirrorPrintLayout(DocumentView editor)
+    {
+        if (PaginationEngine.GetMirrorPrintWarning(editor) is { } reason)
+        {
+            DialogMessageHelper.ShowInfo(this,
+                UiText.Format("PrintLayout_MirrorFallbackWarning_Format", reason),
+                UiText.Get("PrintLayout_Title"));
+            return;
+        }
+        if (PaginationEngine.HasOverlappingMirrorColumns(editor.Model))
+            DialogMessageHelper.ShowInfo(this,
+                UiText.Get("PrintLayout_MirrorOverlapWarning"),
+                UiText.Get("PrintLayout_Title"));
+    }
+
     private void PrintMailMergeDocument(TextDocument document)
     {
         var printEditor = new DocumentView();
@@ -3659,6 +3679,7 @@ public sealed partial class MainWindow : Window
 
     private void PrintDocument(DocumentView editor, string description)
     {
+        WarnAboutMirrorPrintLayout(editor);
         // Compose the same physical sequence used by Print Preview before opening the dialog. This
         // gives the native range control exact bounds that include section parity blanks and note
         // continuation pages.
@@ -3700,6 +3721,7 @@ public sealed partial class MainWindow : Window
 
     private void OpenPrintPreview()
     {
+        WarnAboutMirrorPrintLayout(_editor);
         var preview = new PrintPreviewWindow(_editor, _file.DisplayName) { Owner = this };
         preview.Show();
     }
@@ -3713,6 +3735,7 @@ public sealed partial class MainWindow : Window
     /// </summary>
     private void ExportToPdf()
     {
+        WarnAboutMirrorPrintLayout(_editor);
         var plan = FreeWExportWorkflow.CreatePlan(FreeWExportFormat.Pdf, _file.DisplayName);
         var saveResult = WpfFileDialogService.ShowSaveDialog(
             this,
@@ -3770,6 +3793,7 @@ public sealed partial class MainWindow : Window
     /// </summary>
     private void ExportToXps()
     {
+        WarnAboutMirrorPrintLayout(_editor);
         var plan = FreeWExportWorkflow.CreatePlan(FreeWExportFormat.Xps, _file.DisplayName);
         var saveResult = WpfFileDialogService.ShowSaveDialog(
             this,

@@ -40,6 +40,16 @@ public sealed record PresentationVideoExportCapabilityPlan(
     bool IsDeferred,
     string StatusText);
 
+/// <summary>Caption muxing is optional and must not disable ordinary MP4 export.</summary>
+public static class PresentationVideoCaptionPreflight
+{
+    public const string UnavailableReason =
+        "Timed caption export requires an available ffmpeg caption muxer. Install ffmpeg or export without captions.";
+
+    public static string? GetFailureReason(bool canMuxTimedCaptions, bool hasCaptionTracks) =>
+        hasCaptionTracks && !canMuxTimedCaptions ? UnavailableReason : null;
+}
+
 public sealed record PresentationVideoExportHandoffPlan(
     PresentationVideoFramePackagePlan PackagePlan,
     PresentationVideoExportHandoffHostCapabilities HostCapabilities,
@@ -68,7 +78,10 @@ public sealed record PresentationVideoFramePackageFrame(
 public sealed record PresentationVideoFramePackage(
     PresentationVideoFramePackagePlan Plan,
     IReadOnlyList<PresentationVideoFramePackageFrame> Frames,
-    byte[] Bytes);
+    byte[] Bytes)
+{
+    public IReadOnlyList<string> TimelineDiagnostics { get; init; } = [];
+}
 
 public sealed record PresentationVideoFramePackageArtifact(
     PresentationVideoFramePackage Package,
@@ -116,6 +129,12 @@ public sealed record PresentationVideoFramePackageMaterializationResult(
 /// </summary>
 public static class PresentationVideoFramePackageExecutor
 {
+    /// <summary>
+    /// Maximum size of an in-memory encoder-input ZIP, including its manifest and ZIP headers.
+    /// Larger packages are rejected rather than allocating unbounded frame and archive buffers.
+    /// </summary>
+    public const int MaxPackageBytes = 128 * 1024 * 1024;
+
     public const string PackageContentType = "application/zip";
     public const string PackageExtension = ".zip";
     public const string EncoderInputPackageKind = "FreePVideoEncoderInputPackage";
@@ -169,8 +188,26 @@ public static class PresentationVideoFramePackageExecutor
         Presentation presentation,
         PresentationVideoExportRequest? request,
         PresentationSlideImageRenderer renderSlideToPng,
-        PresentationVideoExportHandoffHostCapabilities? hostCapabilities = null)
+        PresentationVideoExportHandoffHostCapabilities? hostCapabilities = null,
+        Func<byte[], byte[], double, byte[]>? renderFade = null,
+        PresentationVideoTransitionComposer? renderTransition = null,
+        CancellationToken cancellationToken = default,
+        IPresentationVideoShapeAnimationRenderer? renderShapes = null)
+        => BuildPackageWithLimit(MaxPackageBytes, presentation, request, renderSlideToPng,
+            hostCapabilities, renderFade, renderTransition, cancellationToken, renderShapes);
+
+    internal static PresentationVideoFramePackage BuildPackageWithLimit(
+        int maxPackageBytes,
+        Presentation presentation,
+        PresentationVideoExportRequest? request,
+        PresentationSlideImageRenderer renderSlideToPng,
+        PresentationVideoExportHandoffHostCapabilities? hostCapabilities = null,
+        Func<byte[], byte[], double, byte[]>? renderFade = null,
+        PresentationVideoTransitionComposer? renderTransition = null,
+        CancellationToken cancellationToken = default,
+        IPresentationVideoShapeAnimationRenderer? renderShapes = null)
     {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxPackageBytes);
         ArgumentNullException.ThrowIfNull(presentation);
         ArgumentNullException.ThrowIfNull(renderSlideToPng);
 
@@ -182,11 +219,166 @@ public static class PresentationVideoFramePackageExecutor
         var frameDigits = Math.Max(4, storyboard.Segments.Count.ToString().Length);
         var slideDigits = Math.Max(2, presentation.Slides.Count.ToString().Length);
         var frames = new List<PresentationVideoFramePackageFrame>(storyboard.Segments.Count);
-        var frameBytes = new List<(PresentationVideoFramePackageFrame Frame, byte[] Bytes)>(storyboard.Segments.Count);
+        // The manifest needs rendered byte counts, but must precede frames in the archive.
+        // Stage only the frame payloads, not the renderer's individual image arrays.
+        using var frameData = new PackageSizeLimitedStream(maxPackageBytes);
+        byte[]? previous = null;
+        var morphPlans = new PresentationVideoMorphPlan?[storyboard.Segments.Count];
+        var morphFallbacks = new bool[storyboard.Segments.Count];
+        var transitions = storyboard.Segments.Select((segment, index) =>
+        {
+            if (index == 0 || segment.Duration <= TimeSpan.Zero) return null;
+            var transition = presentation.Slides[segment.SlideIndex].Transition;
+            if (transition?.Kind == TransitionKind.Morph)
+            {
+                if (transition.DurationMs <= 0) return null;
+                morphFallbacks[index] = true;
+                if (renderShapes is null) return null;
+                var sourceIndex = storyboard.Segments[index - 1].SlideIndex;
+                var morph = PresentationVideoMorphPlanner.Plan(transition,
+                    presentation.Slides[sourceIndex], presentation.Slides[segment.SlideIndex]);
+                if (morph is null) return null;
+
+                // Exact PNG equality is intentionally conservative: it also checks
+                // backgrounds, inherited content, object appearance and painter order.
+                cancellationToken.ThrowIfCancellationRequested();
+                var source = renderShapes.RenderSlide(presentation, sourceIndex,
+                    storyboard.OutputWidthPx, storyboard.OutputHeightPx, []);
+                var start = renderShapes.RenderSlide(presentation, segment.SlideIndex,
+                    storyboard.OutputWidthPx, storyboard.OutputHeightPx, morph.Sample(0));
+                if (source.Length == 0 || !source.AsSpan().SequenceEqual(start)) return null;
+                // Compare the uncovered scene too: a difference hidden behind an
+                // object at the start must not appear when that object moves.
+                var sourceHidden = presentation.Slides[sourceIndex].Shapes.Select(s =>
+                    new PresentationVideoShapeAnimationState(s.Id, 0, 0, 0, 1, 1)).ToArray();
+                var targetHidden = presentation.Slides[segment.SlideIndex].Shapes.Select(s =>
+                    new PresentationVideoShapeAnimationState(s.Id, 0, 0, 0, 1, 1)).ToArray();
+                var sourceBase = renderShapes.RenderSlide(presentation, sourceIndex,
+                    storyboard.OutputWidthPx, storyboard.OutputHeightPx, sourceHidden);
+                var targetBase = renderShapes.RenderSlide(presentation, segment.SlideIndex,
+                    storyboard.OutputWidthPx, storyboard.OutputHeightPx, targetHidden);
+                if (sourceBase.Length == 0 || !sourceBase.AsSpan().SequenceEqual(targetBase)) return null;
+                morphPlans[index] = morph;
+                morphFallbacks[index] = false;
+                return transition;
+            }
+            if (renderTransition is null && (renderFade is null || transition?.Kind != TransitionKind.Fade || transition.FadeThroughBlack))
+                return null;
+            return transition;
+        }).ToArray();
+        var requested = storyboard.Segments.Select((segment, index) =>
+            transitions[index] is { } transition
+                ? PresentationVideoFrameTimeline.Plan(transition, segment.Duration, PresentationVideoFrameTimeline.MaxTransitionSamplesPerSegment)
+                    .Count(sample => sample.TransitionProgress.HasValue)
+                : 0).ToArray();
+        var diagnostics = new List<string>();
+        for (int i = 0; i < morphFallbacks.Length; i++)
+            if (morphFallbacks[i])
+                diagnostics.Add($"Slide {storyboard.Segments[i].SlideNumber}: Morph scene unavailable or initial scene differs. Exporting the static slide.");
+        var animationPlans = new PresentationVideoShapeAnimationPlan?[storyboard.Segments.Count];
+        var animationWindows = new TimeSpan[storyboard.Segments.Count];
+        var transitionWindows = new TimeSpan[storyboard.Segments.Count];
+        var demands = new int[storyboard.Segments.Count * 2];
+        for (int i = 0; i < storyboard.Segments.Count; i++)
+        {
+            var segment = storyboard.Segments[i];
+            demands[2 * i] = requested[i];
+            var slide = presentation.Slides[segment.SlideIndex];
+            if (slide.Animations.Count == 0) continue;
+            var transition = transitions[i];
+            var transitionTicks = PresentationVideoFrameTimeline.Supports(transition?.Kind)
+                ? Math.Min(segment.Duration.Ticks, Math.Max(0L, transition!.DurationMs) * TimeSpan.TicksPerMillisecond) : 0;
+            transitionWindows[i] = TimeSpan.FromTicks(Math.Max(0, transitionTicks));
+            animationWindows[i] = segment.Duration - transitionWindows[i];
+            if (renderShapes is null || animationWindows[i] <= TimeSpan.Zero ||
+                animationWindows[i].TotalMilliseconds > int.MaxValue ||
+                presentation.SlideSizeCxEmu <= 0 || presentation.SlideSizeCyEmu <= 0)
+            {
+                diagnostics.Add($"Slide {segment.SlideNumber}: shape animation unavailable (renderer, time window or slide dimensions). Exporting the static slide.");
+                continue;
+            }
+            int durationMs = Math.Max(1, (int)Math.Ceiling(animationWindows[i].TotalMilliseconds));
+            var animation = PresentationVideoShapeAnimationPlanner.Plan(slide, durationMs,
+                presentation.SlideSizeCxEmu / 9525d, presentation.SlideSizeCyEmu / 9525d,
+                PresentationVideoShapeAnimationPlanner.MaxSamples, presentation);
+            if (!animation.CanRender)
+            {
+                foreach (var diagnostic in animation.Diagnostics)
+                    diagnostics.Add($"Slide {segment.SlideNumber}, shape {diagnostic.ShapeId}: {diagnostic.Reason} Exporting the static slide.");
+                continue;
+            }
+            animationPlans[i] = animation;
+            demands[2 * i + 1] = Math.Max(0, animation.SampleOffsetsMs.Count - 1);
+        }
+        var allocation = PresentationVideoFrameTimeline.AllocateBudget(demands, PresentationVideoFrameTimeline.MaxExtraSamplesPerPackage);
+        var allocated = Enumerable.Range(0, requested.Length).Select(i => allocation[2 * i]).ToArray();
+        for (var i = 0; i < requested.Length; i++)
+            if (allocated[i] < requested[i])
+                diagnostics.Add($"Slide {storyboard.Segments[i].SlideNumber}: video transition reduced from {requested[i]} to {allocated[i]} samples by the package budget.");
 
         for (var index = 0; index < storyboard.Segments.Count; index++)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             var segment = storyboard.Segments[index];
+            if (animationPlans[index] is { } animation)
+            {
+                int budget = allocation[2 * index + 1] + 1;
+                if (budget < animation.SampleOffsetsMs.Count)
+                    animation = PresentationVideoShapeAnimationPlanner.Plan(presentation.Slides[segment.SlideIndex],
+                        animation.DurationMs, presentation.SlideSizeCxEmu / 9525d,
+                        presentation.SlideSizeCyEmu / 9525d, budget, presentation);
+                if (!animation.CanRender)
+                {
+                    diagnostics.Add($"Slide {segment.SlideNumber}: shape animation exceeds the package sample budget. Exporting the static slide.");
+                }
+                else
+                {
+                    int frameCheckpoint = frames.Count;
+                    long dataCheckpoint = frameData.Position;
+                    try
+                    {
+                        byte[] RenderState(int ms)
+                        {
+                            cancellationToken.ThrowIfCancellationRequested();
+                            var result = renderShapes!.RenderSlide(presentation, segment.SlideIndex,
+                                storyboard.OutputWidthPx, storyboard.OutputHeightPx, animation.SampleAt(ms));
+                            if (result.Length == 0) throw new InvalidOperationException("Video shape renderer returned no bytes.");
+                            return result;
+                        }
+                        var initial = RenderState(0);
+                        var animatedTransition = transitions[index];
+                        if (transitionWindows[index] > TimeSpan.Zero)
+                        {
+                            var animatedPlayback = SlideShowPlaybackPlanner.PlanTransition(presentation,
+                                presentation.Slides[segment.SlideIndex], animatedTransition!);
+                            var frame = PresentationVideoTransitionFrame.Create(animatedTransition!, animatedPlayback);
+                            foreach (var sample in PresentationVideoFrameTimeline.Plan(animatedTransition, transitionWindows[index], allocated[index]))
+                            {
+                                cancellationToken.ThrowIfCancellationRequested();
+                                var image = sample.TransitionProgress is double progress
+                                    ? renderTransition is not null
+                                        ? renderTransition(previous!, initial, frame with { Progress = progress })
+                                        : renderFade!(previous!, initial, progress)
+                                    : initial;
+                                AddFrame(image, sample.Offset, sample.Duration);
+                            }
+                        }
+                        foreach (var sample in PresentationVideoAnimationTimeline.Samples(animation, animationWindows[index]))
+                            AddFrame(sample.Offset == TimeSpan.Zero ? initial : RenderState(
+                                (int)(sample.Offset.Ticks / TimeSpan.TicksPerMillisecond)),
+                                transitionWindows[index] + sample.Offset, sample.Duration);
+                        previous = RenderState(animation.DurationMs);
+                        continue;
+                    }
+                    catch (PresentationVideoCharacterMeasurementException ex)
+                    {
+                        frames.RemoveRange(frameCheckpoint, frames.Count - frameCheckpoint);
+                        frameData.SetLength(dataCheckpoint);
+                        frameData.Position = dataCheckpoint;
+                        diagnostics.Add($"Slide {segment.SlideNumber}: {ex.Message} Exporting the static slide.");
+                    }
+                }
+            }
             var bytes = renderSlideToPng(
                 presentation,
                 segment.SlideIndex,
@@ -195,38 +387,122 @@ public static class PresentationVideoFramePackageExecutor
             if (bytes.Length == 0)
                 throw new InvalidOperationException($"Video frame renderer returned no bytes for slide {segment.SlideNumber}.");
 
-            var fileName =
-                $"frames/slide-{segment.SlideNumber.ToString($"D{slideDigits}")}-frame-{(index + 1).ToString($"D{frameDigits}")}.png";
-            var frame = new PresentationVideoFramePackageFrame(
-                index,
-                segment.SlideIndex,
-                segment.SlideNumber,
-                segment.SlideTitle,
-                fileName,
-                bytes.Length,
-                storyboard.OutputWidthPx,
-                storyboard.OutputHeightPx,
-                segment.StartTime,
-                segment.Duration,
-                segment.TimingSource);
+            var transition = transitions[index];
+            var playback = transition is not null && PresentationVideoFrameTimeline.Supports(transition.Kind)
+                ? SlideShowPlaybackPlanner.PlanTransition(presentation, presentation.Slides[segment.SlideIndex], transition)
+                : null;
+            var transitionFrame = playback is not null ? PresentationVideoTransitionFrame.Create(transition!, playback) : null;
+            var samples = segment.Duration > TimeSpan.Zero
+                ? PresentationVideoFrameTimeline.Plan(transition, segment.Duration, allocated[index])
+                : new[] { new PresentationVideoTimelineSample(TimeSpan.Zero, segment.Duration, null) };
+            foreach (var sample in samples)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var image = sample.TransitionProgress is double progress
+                    ? morphPlans[index] is { } morph
+                        ? renderShapes!.RenderSlide(presentation, segment.SlideIndex,
+                            storyboard.OutputWidthPx, storyboard.OutputHeightPx, morph.Sample(progress))
+                        : renderTransition is not null
+                        ? renderTransition(previous!, bytes, transitionFrame! with { Progress = progress })
+                        : renderFade!(previous!, bytes, progress)
+                    : bytes;
+                AddFrame(image, sample.Offset, sample.Duration);
+            }
+            previous = bytes;
 
-            frames.Add(frame);
-            frameBytes.Add((frame, bytes));
+            void AddFrame(byte[] image, TimeSpan offset, TimeSpan duration)
+            {
+                if (image.Length == 0) throw new InvalidOperationException("Video timeline renderer returned an empty frame.");
+                var frameIndex = frames.Count;
+                var fileName =
+                    $"frames/slide-{segment.SlideNumber.ToString($"D{slideDigits}")}-frame-{(frameIndex + 1).ToString($"D{frameDigits}")}.png";
+                var frame = new PresentationVideoFramePackageFrame(
+                    index, segment.SlideIndex, segment.SlideNumber, segment.SlideTitle,
+                    fileName, image.Length, storyboard.OutputWidthPx, storyboard.OutputHeightPx,
+                    segment.StartTime + offset, duration, segment.TimingSource);
+                frames.Add(frame);
+                frameData.Write(image, 0, image.Length);
+            }
         }
 
-        var packageBytes = BuildZipPackage(plan, frames, frameBytes);
-        return new PresentationVideoFramePackage(plan, frames, packageBytes);
+        using var stream = new PackageSizeLimitedStream(maxPackageBytes);
+        using (var archive = new ZipArchive(stream, ZipArchiveMode.Create, leaveOpen: true))
+        {
+            WriteTextEntry(archive, "manifest.json", JsonSerializer.Serialize(BuildManifest(plan, frames), ManifestJsonOptions));
+            WriteTextEntry(archive, "encoder-deferred.txt", EncoderDeferredReason);
+            var offset = 0;
+            foreach (var frame in frames)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var length = checked((int)frame.ByteCount);
+                WriteBytesEntry(archive, frame.FileName, frameData.GetBuffer().AsSpan(offset, length));
+                offset = checked(offset + length);
+            }
+        }
+        return new PresentationVideoFramePackage(plan, frames, stream.ToArray()) { TimelineDiagnostics = diagnostics };
+    }
+
+    internal sealed class PackageSizeLimitedStream(int limit) : MemoryStream
+    {
+        private void EnsureBoundedCapacity(long length)
+        {
+            if (length > limit)
+                throw new InvalidOperationException($"Video frame package exceeds the {limit} byte limit.");
+            if (length > base.Capacity)
+                base.Capacity = (int)Math.Min(limit, Math.Max(length, Math.Max(256L, base.Capacity * 2L)));
+        }
+
+        public override int Capacity
+        {
+            get => base.Capacity;
+            set
+            {
+                if (value > limit)
+                    throw new InvalidOperationException($"Video frame package exceeds the {limit} byte limit.");
+                base.Capacity = value;
+            }
+        }
+
+        public override void Write(byte[] buffer, int offset, int count)
+        {
+            ArgumentOutOfRangeException.ThrowIfNegative(count);
+            EnsureBoundedCapacity(checked(Position + count));
+            base.Write(buffer, offset, count);
+        }
+
+        public override void Write(ReadOnlySpan<byte> buffer)
+        {
+            EnsureBoundedCapacity(checked(Position + buffer.Length));
+            base.Write(buffer);
+        }
+
+        public override void WriteByte(byte value)
+        {
+            EnsureBoundedCapacity(checked(Position + 1));
+            base.WriteByte(value);
+        }
+
+        public override void SetLength(long value)
+        {
+            EnsureBoundedCapacity(value);
+            base.SetLength(value);
+        }
     }
 
     public static PresentationVideoFramePackageArtifact BuildPackageWithDiagnostics(
         Presentation presentation,
         PresentationVideoExportRequest? request,
         PresentationSlideImageRenderer renderSlideToPng,
-        PresentationVideoExportHandoffHostCapabilities? hostCapabilities = null)
+        PresentationVideoExportHandoffHostCapabilities? hostCapabilities = null,
+        Func<byte[], byte[], double, byte[]>? renderFade = null,
+        PresentationVideoTransitionComposer? renderTransition = null,
+        CancellationToken cancellationToken = default,
+        IPresentationVideoShapeAnimationRenderer? renderShapes = null)
     {
         var imageDiagnostics = new List<string>();
         using var capture = SlideImageRenderDiagnostics.Capture(imageDiagnostics);
-        var package = BuildPackage(presentation, request, renderSlideToPng, hostCapabilities);
+        var package = BuildPackage(presentation, request, renderSlideToPng, hostCapabilities, renderFade, renderTransition, cancellationToken, renderShapes);
+        imageDiagnostics.AddRange(package.TimelineDiagnostics);
         return new PresentationVideoFramePackageArtifact(package, imageDiagnostics);
     }
 
@@ -434,7 +710,7 @@ public static class PresentationVideoFramePackageExecutor
             BuildHostCapability(
                 "Timed captions",
                 hostCapabilities.CanMuxTimedCaptions,
-                "This host cannot mux timed captions; install ffmpeg or use a host with mov_text support."),
+                PresentationVideoCaptionPreflight.UnavailableReason),
         ];
     }
 
@@ -457,27 +733,6 @@ public static class PresentationVideoFramePackageExecutor
             PresentationVideoExportHandoffStatus.HostEncoderReady => $"{hostName}: host MP4 encoder ready",
             _ => $"{hostName}: MP4 encoder deferred; frame package ready",
         };
-
-    private static byte[] BuildZipPackage(
-        PresentationVideoFramePackagePlan plan,
-        IReadOnlyList<PresentationVideoFramePackageFrame> frames,
-        IReadOnlyList<(PresentationVideoFramePackageFrame Frame, byte[] Bytes)> frameBytes)
-    {
-        using var stream = new MemoryStream();
-        using (var archive = new ZipArchive(stream, ZipArchiveMode.Create, leaveOpen: true))
-        {
-            WriteTextEntry(
-                archive,
-                "manifest.json",
-                JsonSerializer.Serialize(BuildManifest(plan, frames), ManifestJsonOptions));
-            WriteTextEntry(archive, "encoder-deferred.txt", EncoderDeferredReason);
-
-            foreach (var (frame, bytes) in frameBytes)
-                WriteBytesEntry(archive, frame.FileName, bytes);
-        }
-
-        return stream.ToArray();
-    }
 
     private static PresentationVideoFramePackageManifest BuildManifest(
         PresentationVideoFramePackagePlan plan,
@@ -526,12 +781,12 @@ public static class PresentationVideoFramePackageExecutor
     private static void WriteTextEntry(ZipArchive archive, string name, string text) =>
         WriteBytesEntry(archive, name, Encoding.UTF8.GetBytes(text));
 
-    private static void WriteBytesEntry(ZipArchive archive, string name, byte[] bytes)
+    private static void WriteBytesEntry(ZipArchive archive, string name, ReadOnlySpan<byte> bytes)
     {
         var entry = archive.CreateEntry(name, CompressionLevel.NoCompression);
         entry.LastWriteTime = DeterministicZipTimestamp;
         using var entryStream = entry.Open();
-        entryStream.Write(bytes, 0, bytes.Length);
+        entryStream.Write(bytes);
     }
 
     private static bool EntryContains(ZipArchiveEntry? entry, string marker)

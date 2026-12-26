@@ -27,6 +27,29 @@ public sealed class FindReplaceWorkflowSessionTests
     }
 
     [Fact]
+    public void FindNext_AfterManualSelection_ResumesFromTheActiveCell()
+    {
+        var workbook = CreateWorkbook();
+        var sheet = workbook.Sheets.Single();
+        var a1 = Address(sheet, 1, 1);
+        var b1 = Address(sheet, 1, 2);
+        var c1 = Address(sheet, 1, 3);
+        var d1 = Address(sheet, 1, 4);
+        var e1 = Address(sheet, 1, 5);
+        foreach (var address in new[] { b1, c1, e1 })
+            sheet.SetCell(address, new TextValue("match"));
+        var activeCell = a1;
+        var workflow = CreateWorkflow(workbook, () => activeCell, address => activeCell = address);
+        var options = Options(sheet, FindSearchOrder.ByRows);
+
+        workflow.FindNext("match", options).SelectedMatch!.Address.Should().Be(b1);
+        activeCell = d1; // The user selected a different cell while the dialog remained open.
+
+        workflow.FindNext("match", options).SelectedMatch!.Address.Should().Be(e1);
+        workflow.FindNext("match", options).SelectedMatch!.Address.Should().Be(b1);
+    }
+
+    [Fact]
     public void FindNext_ChangedSearchOrder_RestartsFromActiveCellInTheNewOrder()
     {
         var workbook = CreateWorkbook();

@@ -156,6 +156,8 @@ public interface IMediaPlaybackSession : IDisposable
 
     MediaPlaybackCapabilities Capabilities { get; }
     MediaPlaybackState State { get; }
+    // True while a seek is queued locally rather than submitted to the native player.
+    bool IsSeekQueued => false;
     TimeSpan Position { get; }
     TimeSpan Duration { get; }
     int Volume { get; set; }

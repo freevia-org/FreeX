@@ -1,5 +1,3 @@
-using System.Threading;
-using Avalonia.Headless;
 using Free.Shared.AppServices;
 using Free.Shared.Drawing;
 using Free.Shared.Ribbon;
@@ -10,9 +8,6 @@ namespace FreeP.App.Avalonia.Tests;
 
 public sealed class HeaderFooterCommandRoutingTests
 {
-    private static readonly HeadlessUnitTestSession Session =
-        HeadlessUnitTestSession.GetOrStartForAssembly(typeof(FreePHeadlessApp).Assembly);
-
     static HeaderFooterCommandRoutingTests()
     {
         if (AppProduct.Current is null)
@@ -24,9 +19,8 @@ public sealed class HeaderFooterCommandRoutingTests
     {
         HeaderFooterState? state = null;
         var visible = false;
-        var ran = await OnUiThread(() =>
+        var ran = await HeadlessUiThread.RunWithWindow(window =>
         {
-            var window = new MainWindow(Array.Empty<string>());
             window.Editor.Presentation.Slides[0].HfVisibility = new HfFlags
             {
                 ShowDate = true,
@@ -52,9 +46,8 @@ public sealed class HeaderFooterCommandRoutingTests
     {
         HfFlags? flags = null;
         string? footer = null;
-        var ran = await OnUiThread(() =>
+        var ran = await HeadlessUiThread.RunWithWindow(window =>
         {
-            var window = new MainWindow(Array.Empty<string>());
 
             Execute(window.BuildCommandRegistry(), HeaderFooterCommandPlanner.HeaderFooterCommandId);
             window.ActiveHeaderFooterDialog!.ApplyForTests(
@@ -86,9 +79,8 @@ public sealed class HeaderFooterCommandRoutingTests
     {
         HeaderFooterApplyPlan? plan = null;
         Run? dateRun = null;
-        var ran = await OnUiThread(() =>
+        var ran = await HeadlessUiThread.RunWithWindow(window =>
         {
-            var window = new MainWindow(Array.Empty<string>());
 
             Execute(window.BuildCommandRegistry(), HeaderFooterCommandPlanner.DateTimeCommandId);
             var dialog = window.ActiveHeaderFooterDialog!;
@@ -120,9 +112,8 @@ public sealed class HeaderFooterCommandRoutingTests
         HfFlags? contentFlags = null;
         HeaderFooterApplyPlan? plan = null;
         bool? showSpecialPlaceholders = null;
-        var ran = await OnUiThread(() =>
+        var ran = await HeadlessUiThread.RunWithWindow(window =>
         {
-            var window = new MainWindow(Array.Empty<string>());
             window.Editor.Presentation.Layouts.Add(new SlideLayout
             {
                 Id = "content",
@@ -165,9 +156,8 @@ public sealed class HeaderFooterCommandRoutingTests
         bool? snapToGrid = null;
         bool? snapToShapes = null;
         bool? notesPaneVisible = null;
-        var ran = await OnUiThread(() =>
+        var ran = await HeadlessUiThread.RunWithWindow(window =>
         {
-            var window = new MainWindow(Array.Empty<string>());
             var registry = window.BuildCommandRegistry();
 
             Execute(registry, PresentationViewShowPlanner.GridlinesCommandId);
@@ -196,9 +186,8 @@ public sealed class HeaderFooterCommandRoutingTests
         PresentationViewZoomState canvasStateAfterZoom = default;
         PresentationViewZoomState windowStateAfterFit = default;
         PresentationViewZoomState canvasStateAfterFit = default;
-        var ran = await OnUiThread(() =>
+        var ran = await HeadlessUiThread.RunWithWindow(window =>
         {
-            var window = new MainWindow(Array.Empty<string>());
             var registry = window.BuildCommandRegistry();
 
             Execute(
@@ -221,10 +210,6 @@ public sealed class HeaderFooterCommandRoutingTests
         windowStateAfterFit.ZoomPercent.Should().Be(175);
         canvasStateAfterFit.Should().Be(windowStateAfterFit);
     }
-
-    private static Task<bool> OnUiThread(Action action) =>
-        Session.Dispatch(action, CancellationToken.None)
-            .ContinueWith(task => task.Exception is null, CancellationToken.None);
 
     private static void Execute(
         RibbonCommandRegistry registry,

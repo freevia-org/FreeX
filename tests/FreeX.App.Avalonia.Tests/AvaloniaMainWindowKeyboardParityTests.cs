@@ -51,6 +51,8 @@ public sealed class AvaloniaMainWindowKeyboardParityTests
     [InlineData(Key.Add, KeyModifiers.Control | KeyModifiers.Alt, KeyboardCommandShortcut.ZoomIn)]
     [InlineData(Key.Subtract, KeyModifiers.Control | KeyModifiers.Alt, KeyboardCommandShortcut.ZoomOut)]
     [InlineData(Key.Decimal, KeyModifiers.Control, KeyboardCommandShortcut.CycleSelectionCorner)]
+    [InlineData(Key.Right, KeyModifiers.Control | KeyModifiers.Alt, KeyboardCommandShortcut.NextSelectionArea)]
+    [InlineData(Key.Left, KeyModifiers.Control | KeyModifiers.Alt, KeyboardCommandShortcut.PreviousSelectionArea)]
     public void ApplicationMatcher_PreservesNativeKeyAliases(
         Key key,
         KeyModifiers modifiers,
@@ -189,6 +191,38 @@ public sealed class AvaloniaMainWindowKeyboardParityTests
             await Press(window, Key.F2, KeyModifiers.Control);
             window.Session.FormulaEditAddress.Should().BeNull();
         }, optionsSession);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task CopyAbove_RespectsGroupedSheetsAndUndoesTogether(bool grouped, bool valueOnly)
+    {
+        await Run(async (window, sheet) =>
+        {
+            var session = window.Session;
+            var other = session.Workbook.AddSheet("OtherCopyAbove");
+            var source = new CellAddress(sheet.Id, 1, 2);
+            var target = new CellAddress(sheet.Id, 2, 2);
+            var otherTarget = new CellAddress(other.Id, 2, 2);
+            sheet.SetFormula(source, "1+1");
+            other.SetCell(otherTarget, new TextValue("original"));
+            session.RecalculateWorkbook();
+            session.SelectCell(target);
+            if (grouped)
+                session.SelectAllVisibleSheets();
+            await Press(window, Key.OemQuotes, KeyModifiers.Control | (valueOnly ? KeyModifiers.Shift : KeyModifiers.None));
+            sheet.GetValue(target).Should().Be(new NumberValue(2));
+            sheet.GetCell(target)!.FormulaText.Should().Be(valueOnly ? null : "1+1");
+            other.GetValue(otherTarget).Should().Be(grouped ? new NumberValue(2) : new TextValue("original"));
+            if (grouped)
+                other.GetCell(otherTarget)!.FormulaText.Should().Be(valueOnly ? null : "1+1");
+            session.UndoLastEdit().Success.Should().BeTrue();
+            sheet.GetValue(target).Should().Be(BlankValue.Instance);
+            other.GetValue(otherTarget).Should().Be(new TextValue("original"));
+        });
     }
 
     [Fact]

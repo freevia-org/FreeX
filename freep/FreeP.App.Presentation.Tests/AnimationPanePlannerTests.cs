@@ -8,6 +8,18 @@ namespace FreeP.App.Compositor.Tests;
 
 public sealed class AnimationPanePlannerTests
 {
+    [Theory]
+    [InlineData("2147483.648", true)]
+    [InlineData("4294967.295", true)]
+    [InlineData("4294967.296", false)]
+    [InlineData("0.0001", false)]
+    public void RepeatParserUsesUnsignedOoxmlRange(string text, bool valid)
+    {
+        AnimationPanePlanner.TryParseRepeat(text, out var count, out var indefinite).Should().Be(valid);
+        indefinite.Should().BeFalse();
+        if (valid) count.Should().Be(double.Parse(text, CultureInfo.InvariantCulture));
+    }
+
     private static readonly CultureInfo Invariant = CultureInfo.InvariantCulture;
 
     [Fact]

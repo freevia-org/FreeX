@@ -5,6 +5,31 @@ namespace FreeW.Core.Model.Tests;
 public sealed class ProofingDiagnosticPlannerTests
 {
     [Fact]
+    public void Build_can_address_nested_table_paragraphs_in_document_order()
+    {
+        var doc = TextDocument.CreateEmpty();
+        doc.Blocks.Clear();
+        var table = new Table();
+        var row = new TableRow();
+        var cell = new TableCell("teh");
+        var nested = new Table();
+        var nestedRow = new TableRow();
+        nestedRow.Cells.Add(new TableCell("teh"));
+        nested.Rows.Add(nestedRow);
+        cell.NestedTables.Add(nested);
+        row.Cells.Add(cell);
+        table.Rows.Add(row);
+        doc.Blocks.Add(table);
+
+        ProofingDiagnosticPlanner.Build(doc, true).Should().BeEmpty();
+        var issues = ProofingDiagnosticPlanner.Build(doc, true, null, null, includeTables: true);
+        issues.Should().HaveCount(2);
+        issues[0].TableParagraph.Should().Be(new TableParagraphAddress(0, 0, -1, 0,
+            new TableParagraphAddress(0, 0, 0)));
+        issues[1].TableParagraph.Should().Be(new TableParagraphAddress(0, 0, 0));
+    }
+
+    [Fact]
     public void Build_uses_host_dictionary_and_falls_back_when_language_is_unavailable()
     {
         var doc = DocumentWithRun(new Run("mispellt teh", new RunFormatting { LanguageTag = "en-GB" }));

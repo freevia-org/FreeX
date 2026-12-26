@@ -563,6 +563,27 @@ foreach ($requiredHeading in @("Commit gate", "Release gate", "all platforms", "
     }
 }
 
+# Windows CreateProcess has a 32,767-character command-line limit. Leave room for
+# dotnet, MSBuild and VSTest arguments around the generated class filter.
+$avaloniaGate = $manifest.gates | Where-Object id -eq 'freex-avalonia' | Select-Object -First 1
+$windowsPartitions = [int]$avaloniaGate.partitions
+if ($avaloniaGate.PSObject.Properties.Name -contains 'platformPartitions' -and
+    $avaloniaGate.platformPartitions.PSObject.Properties.Name -contains 'windows') {
+    $windowsPartitions = [int]$avaloniaGate.platformPartitions.windows
+}
+try {
+    for ($partition = 0; $partition -lt $windowsPartitions; $partition++) {
+        $filter = & (Join-Path $PSScriptRoot 'Get-TestProjectPartitionFilter.ps1') `
+            -ProjectPath 'tests/FreeX.App.Avalonia.Tests/FreeX.App.Avalonia.Tests.csproj' `
+            -PartitionIndex $partition -PartitionCount $windowsPartitions
+        if ($filter.Length -gt 25000) {
+            $errors.Add("FreeX Windows Avalonia partition $partition exceeds the safe VSTest filter length.")
+        }
+    }
+}
+catch {
+    $errors.Add($_.Exception.Message)
+}
 if ($errors.Count -gt 0) {
     throw ("Test-gate contract failed:`n - " + ($errors -join "`n - "))
 }

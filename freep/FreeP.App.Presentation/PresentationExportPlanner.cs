@@ -86,6 +86,8 @@ public sealed record PresentationSlideRangeParseResult(
     IReadOnlyList<int> SlideNumbers,
     string? ErrorMessage);
 
+public enum PresentationHandoutOrder { Horizontal, Vertical }
+
 public sealed record PresentationPrintRequest(
     PresentationPrintLayoutKind Layout,
     PresentationSlideRangeRequest? SlideRange = null,
@@ -95,7 +97,8 @@ public sealed record PresentationPrintRequest(
     bool Collate = true,
     PresentationPrintColorMode ColorMode = PresentationPrintColorMode.Color,
     bool FrameSlides = false,
-    bool IncludeCommentsAndInkMarkup = false);
+    bool IncludeCommentsAndInkMarkup = false,
+    PresentationHandoutOrder HandoutOrder = PresentationHandoutOrder.Horizontal);
 
 public sealed record PresentationSlideRangePlan(
     PresentationSlideRangeKind Kind,
@@ -120,7 +123,8 @@ public sealed record PresentationPrintOptionsPlan(
     bool FrameSlides,
     bool IncludeCommentsAndInkMarkup,
     string DisplaySummary,
-    IReadOnlyList<string> SummaryLines);
+    IReadOnlyList<string> SummaryLines,
+    PresentationHandoutOrder HandoutOrder = PresentationHandoutOrder.Horizontal);
 
 public sealed record PresentationHandoutSlideSlot(
     int PageIndex,
@@ -451,7 +455,8 @@ public static class PresentationExportPlanner
             slidesPerPage,
             Math.Max(1, pageWidth),
             Math.Max(1, pageHeight),
-            slideAspect);
+            slideAspect,
+            printPlan.Options.HandoutOrder);
 
         return new PresentationHandoutLayoutPlan(
             printPlan,
@@ -486,7 +491,8 @@ public static class PresentationExportPlanner
             slidesPerPage,
             Math.Max(1, pageWidth),
             Math.Max(1, pageHeight),
-            slideAspect);
+            slideAspect,
+            printPlan.Options.HandoutOrder);
 
         return new PresentationHandoutLayoutPlan(
             printPlan,
@@ -1001,7 +1007,8 @@ public static class PresentationExportPlanner
             request.FrameSlides,
             request.IncludeCommentsAndInkMarkup,
             string.Join(", ", lines),
-            lines);
+            lines,
+            Enum.IsDefined(request.HandoutOrder) ? request.HandoutOrder : PresentationHandoutOrder.Horizontal);
     }
 
     private static PresentationPrintColorMode NormalizePrintColorMode(PresentationPrintColorMode colorMode) =>
@@ -1020,13 +1027,14 @@ public static class PresentationExportPlanner
         int slidesPerPage,
         double pageWidth,
         double pageHeight,
-        double slideAspect)
+        double slideAspect,
+        PresentationHandoutOrder order)
     {
         if (slideNumbers.Count == 0)
             return [];
 
         var cellCount = slidesPerPage;
-        var cellBounds = BuildHandoutCellBounds(cellCount, pageWidth, pageHeight);
+        var cellBounds = BuildHandoutCellBounds(cellCount, pageWidth, pageHeight, order);
         var pageCount = (int)Math.Ceiling(slideNumbers.Count / (double)slidesPerPage);
         var pages = new List<PresentationHandoutPagePlan>(pageCount);
 
@@ -1066,7 +1074,8 @@ public static class PresentationExportPlanner
     private static IReadOnlyList<LayoutRect> BuildHandoutCellBounds(
         int slidesPerPage,
         double pageWidth,
-        double pageHeight)
+        double pageHeight,
+        PresentationHandoutOrder order)
     {
         var (columns, rows) = slidesPerPage switch
         {
@@ -1083,16 +1092,15 @@ public static class PresentationExportPlanner
         var cellWidth = (content.Width - (DefaultHandoutGutter * (columns - 1))) / columns;
         var cellHeight = (content.Height - (DefaultHandoutGutter * (rows - 1))) / rows;
         var cells = new List<LayoutRect>(slidesPerPage);
-        for (var row = 0; row < rows; row++)
+        for (var index = 0; index < slidesPerPage; index++)
         {
-            for (var column = 0; column < columns; column++)
-            {
+                var row = order == PresentationHandoutOrder.Vertical ? index % rows : index / columns;
+                var column = order == PresentationHandoutOrder.Vertical ? index / rows : index % columns;
                 cells.Add(new LayoutRect(
                     content.X + (column * (cellWidth + DefaultHandoutGutter)),
                     content.Y + (row * (cellHeight + DefaultHandoutGutter)),
                     cellWidth,
                     cellHeight));
-            }
         }
 
         return cells;

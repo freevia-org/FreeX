@@ -8,6 +8,72 @@ namespace Free.Shared.Pdf.Tests;
 public sealed class PortablePdfWriterTests
 {
     [Fact]
+    public void PlacedReflection_TransformsFadesAndScalesWithPagePlacement()
+    {
+        var text = new PdfText(10, 40, 16, PdfFontFace.Regular, PdfColor.Black, "Reflection");
+        var placement = new PdfReflectionPlacement(new PdfShadowTransform(0.8, -0.75, 10, 0, 0, 1), 5, -3);
+        var parameters = new PdfEffectParameters(null, 0.8, 0, ReflectionEndOpacity: 0.1,
+            ReflectionFadeDirectionDegrees: 45, ReflectionPlacement: placement);
+        var reflection = new PdfEffectGroup(PdfEffectKind.Reflection, 10, 30, 70, 18, parameters, [text]);
+        var m = PdfRenderGeometry.GetPlacedReflectionTransform(reflection);
+        (m.A * 10 + m.C * 30 + m.E).Should().BeApproximately(15, 1e-8);
+        (m.B * 10 + m.D * 30 + m.F).Should().BeApproximately(27, 1e-8);
+        PdfRenderGeometry.GetReflectionFadeBand(reflection, 0, 0.5).Count.Should().BeGreaterThanOrEqualTo(3);
+        PdfRenderGeometry.PlacedReflectionOpacity(parameters, 0.5).Should().BeApproximately(0.45, 1e-8);
+        var page = new PdfContentPage(100, 80, [reflection]);
+        var document = new PdfContentDocument([page]);
+        Encoding.ASCII.GetString(PortablePdfWriter.WriteToBytes(document)).Should().Contain(" W n");
+        var png = Free.Shared.Pdf.Skia.SkiaPdfWriter.RenderPagesToPng(document).Single();
+        using var bitmap = SkiaSharp.SKBitmap.Decode(png);
+        bitmap.Pixels.Should().Contain(c => c.Red < 240 && c.Green < 240 && c.Blue < 240);
+        var otherDirection = reflection with { Parameters = parameters with { ReflectionFadeDirectionDegrees = 135 } };
+        var other = new PdfContentDocument([new PdfContentPage(100, 80, [otherDirection])]);
+        png.SequenceEqual(Free.Shared.Pdf.Skia.SkiaPdfWriter.RenderPagesToPng(other).Single()).Should().BeFalse();
+        var mapped = PdfContentPagePlacement.MapOps(page, 0, 0, 200, 160, 160).OfType<PdfEffectGroup>().Single();
+        mapped.Parameters.ReflectionPlacement.Should().Be(placement with { OffsetX = 10, OffsetY = -6 });
+    }
+
+    [Fact]
+    public void ShadowTransform_IsAnchoredAndRenderedByBothPdfWriters()
+    {
+        var text = new PdfText(10, 30, 12, PdfFontFace.Regular, PdfColor.Black, "Shadow");
+        var parameters = new PdfEffectParameters(PdfColor.Black, 1, 0,
+            ShadowTransform: new PdfShadowTransform(0.5, 1.5, 0, 0, 1, 1));
+        var shadow = new PdfEffectGroup(PdfEffectKind.Shadow, 10, 20, 40, 30, parameters, [text]);
+        var m = PdfRenderGeometry.GetShadowTransform(shadow, parameters.ShadowTransform!);
+        (m.A * 50 + m.C * 20 + m.E).Should().Be(50);
+        (m.B * 50 + m.D * 20 + m.F).Should().Be(20);
+        var document = new PdfContentDocument([new PdfContentPage(100, 80, [shadow])]);
+        Encoding.ASCII.GetString(PortablePdfWriter.WriteToBytes(document)).Should().Contain("0.5 0 0 1.5 25 -10 cm");
+        var scaled = Free.Shared.Pdf.Skia.SkiaPdfWriter.RenderPagesToPng(document).Single();
+        var unscaled = new PdfContentDocument([new PdfContentPage(100, 80,
+            [shadow with { Parameters = parameters with { ShadowTransform = null } }])]);
+        scaled.SequenceEqual(Free.Shared.Pdf.Skia.SkiaPdfWriter.RenderPagesToPng(unscaled).Single()).Should().BeFalse();
+    }
+
+    [Fact]
+    public void TextStrokeStyle_IsWrittenAndScaledWithPagePlacement()
+    {
+        var text = new PdfText(10, 40, 20, PdfFontFace.Regular, PdfColor.Black, "Outline")
+        {
+            FillText = false, StrokeColor = PdfColor.Black, StrokeWidth = 2,
+            StrokeDash = new PdfDashPattern([8, 6, 2, 6], 1), StrokeCap = PdfStrokeCap.Square,
+            StrokeJoin = PdfStrokeJoin.Bevel
+        };
+        var page = new PdfContentPage(100, 80, [text]);
+        var pdf = Encoding.ASCII.GetString(PortablePdfWriter.WriteToBytes(new PdfContentDocument([page])));
+        pdf.Should().Contain("2 J").And.Contain("2 j").And.Contain("[8 6 2 6] 1 d").And.Contain("1 Tr");
+        var mapped = PdfContentPagePlacement.MapOps(page, 0, 0, 200, 160, 160).OfType<PdfText>().Single();
+        mapped.StrokeDash.Should().BeEquivalentTo(new PdfDashPattern([16, 12, 4, 12], 2));
+        mapped.StrokeCap.Should().Be(PdfStrokeCap.Square);
+        mapped.StrokeJoin.Should().Be(PdfStrokeJoin.Bevel);
+        var dashed = Free.Shared.Pdf.Skia.SkiaPdfWriter.RenderPagesToPng(new PdfContentDocument([page])).Single();
+        var solidPage = new PdfContentPage(100, 80, [text with { StrokeDash = null }]);
+        var solid = Free.Shared.Pdf.Skia.SkiaPdfWriter.RenderPagesToPng(new PdfContentDocument([solidPage])).Single();
+        dashed.SequenceEqual(solid).Should().BeFalse();
+    }
+
+    [Fact]
     public void Write_EmitsValidPdfWithTextFillAndStroke()
     {
         var page = new PdfContentPage(612, 792, new PdfDrawOp[]

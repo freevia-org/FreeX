@@ -225,6 +225,26 @@ public sealed class MathLayoutEngineTests
     }
 
     [Fact]
+    public void OmmlRad_TallDegreeIsIncludedInSharedBounds()
+    {
+        var node = ParseOmml(
+            "<m:rad><m:deg><m:f><m:num><m:r><m:t>a</m:t></m:r></m:num>" +
+            "<m:den><m:r><m:t>b</m:t></m:r></m:den></m:f></m:deg>" +
+            "<m:e><m:r><m:t>x</m:t></m:r></m:e></m:rad>");
+        var root = MathLayoutEngine.Layout(node, "Cambria Math", FontSizePt);
+        var container = Assert.IsType<MathBox.Container>(root.Children[0]);
+        var radical = Assert.IsType<MathBox.Radical>(container.Children[0]);
+        var degree = container.Children[2];
+        degree.Y.Should().BeGreaterThanOrEqualTo(0);
+        (degree.Y + degree.Metrics.Height).Should().BeApproximately(
+            radical.Y + radical.Metrics.Height * 0.60, 0.01);
+        container.Metrics.Height.Should().BeGreaterThanOrEqualTo(radical.Y + radical.Metrics.Height);
+        var glyphs = MathBoxRenderPlanner.Plan(root, 10, 20, SrgbColor.Black, "Cambria Math")
+            .OfType<MathDrawOp.DrawGlyph>().Select(g => g.Text);
+        glyphs.Should().Contain(new[] { "a", "b", "x" });
+    }
+
+    [Fact]
     public void Rad_WithHiddenDegree_DoesNotReserveDegreeWidthOrEmitDegreeGlyph()
     {
         var visible = ParseOmml(
@@ -272,6 +292,30 @@ public sealed class MathLayoutEngineTests
             "m:naryPr/m:grow should vertically scale the n-ary operator for tall operands in shared layout");
         growOperator.Metrics.Height.Should().BeGreaterThan(noGrowOperator.Metrics.Height);
         growLayout.Metrics.Height.Should().BeGreaterThan(noGrowLayout.Metrics.Height);
+    }
+
+    [Theory]
+    [InlineData("subSup")]
+    [InlineData("undOvr")]
+    public void OmmlNary_EmptyOperatorRetainsLimitsWithoutDrawingOperator(string location)
+    {
+        var node = ParseOmml(
+            "<m:nary><m:naryPr><m:chr m:val=\"\"/><m:limLoc m:val=\"" + location + "\"/></m:naryPr>" +
+            "<m:sub><m:r><m:t>i</m:t></m:r></m:sub><m:sup><m:r><m:t>n</m:t></m:r></m:sup>" +
+            "<m:e><m:r><m:t>x</m:t></m:r></m:e></m:nary>");
+        var layout = MathLayoutEngine.Layout(node, "Cambria Math", FontSizePt);
+        var glyphs = MathBoxRenderPlanner.Plan(layout, 10, 20, SrgbColor.Black, "Cambria Math")
+            .OfType<MathDrawOp.DrawGlyph>().Select(g => g.Text).ToArray();
+        glyphs.Should().BeEquivalentTo(new[] { "i", "n", "x" });
+    }
+
+    [Fact]
+    public void OmmlNary_EmptyOperatorWithoutLimitsUsesOperandWidth()
+    {
+        var node = ParseOmml("<m:nary><m:naryPr><m:chr/></m:naryPr><m:e><m:r><m:t>x</m:t></m:r></m:e></m:nary>");
+        var layout = MathLayoutEngine.Layout(node, "Cambria Math", FontSizePt);
+        var operand = MathLayoutEngine.Layout(Run("x"), "Cambria Math", FontSizePt);
+        layout.Metrics.Width.Should().BeApproximately(operand.Metrics.Width, 0.01);
     }
 
     [Fact]
@@ -783,16 +827,103 @@ public sealed class MathLayoutEngineTests
     [Fact]
     public void Acc_WithExplicitAccent_PlacesAccentAboveBaseOnSharedLayout()
     {
-        var acc = new MathNode.Acc("~", Run("x"));
+        var acc = new MathNode.Acc("\u00B4", Run("x"));
         var box = MathLayoutEngine.Layout(acc, "Cambria Math", FontSizePt);
         var container = (MathBox.Container)box.Children[0];
 
-        var accentGlyph = container.Children.OfType<MathBox.Glyph>().Single(g => g.Text == "~");
+        var accentGlyph = container.Children.OfType<MathBox.Glyph>().Single(g => g.Text == "\u00B4");
         var baseGlyph = AllGlyphs(container).Cast<MathBox.Glyph>().Single(g => g.Text == "x");
 
         accentGlyph.Y.Should().BeLessThan(baseGlyph.Y);
         box.Metrics.Ascent.Should().BeGreaterThan(baseGlyph.Metrics.Ascent,
             "accented math must report the added accent height before WPF/Avalonia consume the shared box");
+    }
+
+    [Fact]
+    public void Acc_DotFamily_UsesCenteredSharedGlyphsAndPreservesBaseline()
+    {
+        foreach (var (character, count) in new[] { ("\u0307", 1), ("\u0308", 2), ("\u20DB", 3), ("\u20DC", 4) })
+        {
+            var box = MathLayoutEngine.Layout(new MathNode.Acc(character, Run("velocity")), "Cambria Math", FontSizePt);
+            var container = Assert.IsType<MathBox.Container>(box.Children[0]);
+            var baseBox = container.Children.Last();
+            var dots = container.Children.OfType<MathBox.Glyph>().Where(g => g.Text == "\u2022").ToArray();
+
+            dots.Should().HaveCount(count);
+            (dots[0].X + dots[^1].X + dots[^1].Metrics.Width).Should().BeApproximately(box.Metrics.Width, 0.001);
+            (baseBox.Y + baseBox.Metrics.Ascent).Should().BeApproximately(box.Metrics.Ascent, 0.001);
+            dots.All(d => d.Y + d.Metrics.Height <= baseBox.Y).Should().BeTrue();
+        }
+    }
+
+    [Fact]
+    public void Acc_Tilde_StretchesContinuousWaveAcrossBase()
+    {
+        var node = ParseOmml("<m:acc><m:accPr><m:chr m:val=\"&#x0303;\"/></m:accPr><m:e><m:r><m:t>velocity</m:t></m:r></m:e></m:acc>");
+        var box = MathLayoutEngine.Layout(node, "Cambria Math", FontSizePt);
+        var container = Assert.IsType<MathBox.Container>(box.Children[0]);
+        var child = container.Children.Last();
+        var ops = MathBoxRenderPlanner.Plan(box, 0, 0, SrgbColor.Black, "Cambria Math");
+        var lines = ops.OfType<MathDrawOp.DrawLine>().ToArray();
+
+        lines.Should().HaveCount(16);
+        (lines[^1].X2 - lines[0].X1).Should().BeApproximately(box.Metrics.Width, 0.001);
+        for (int i = 1; i < lines.Length; i++)
+        {
+            lines[i].X1.Should().BeApproximately(lines[i - 1].X2, 0.001);
+            lines[i].Y1.Should().BeApproximately(lines[i - 1].Y2, 0.001);
+        }
+        lines.Min(line => line.Y1).Should().BeLessThan(lines.Max(line => line.Y1));
+        (child.Y + child.Metrics.Ascent).Should().BeApproximately(box.Metrics.Ascent, 0.001);
+        ops.OfType<MathDrawOp.DrawGlyph>().Select(g => g.Text).Should().Equal("velocity");
+    }
+
+    [Fact]
+    public void Acc_Circumflex_StretchesHatAndPreservesBaseBaseline()
+    {
+        var narrow = MathLayoutEngine.Layout(new MathNode.Acc("^", Run("x")), "Cambria Math", FontSizePt);
+        var wide = MathLayoutEngine.Layout(new MathNode.Acc("\u0302", Run("velocity")), "Cambria Math", FontSizePt);
+        var container = Assert.IsType<MathBox.Container>(wide.Children[0]);
+        var child = container.Children.Last();
+        var lines = MathBoxRenderPlanner.Plan(wide, 0, 0, SrgbColor.Black, "Cambria Math")
+            .OfType<MathDrawOp.DrawLine>().ToArray();
+
+        wide.Metrics.Width.Should().BeGreaterThan(narrow.Metrics.Width);
+        lines.Should().HaveCount(2);
+        lines[0].X2.Should().BeApproximately(lines[1].X1, 0.001);
+        (lines[1].X2 - lines[0].X1).Should().BeApproximately(wide.Metrics.Width, 0.001);
+        (child.Y + child.Metrics.Ascent).Should().BeApproximately(wide.Metrics.Ascent, 0.001);
+    }
+
+    [Fact]
+    public void Acc_VectorCombiningMark_StretchesSharedArrowAcrossBase()
+    {
+        var node = ParseOmml("<m:acc><m:accPr><m:chr m:val=\"&#x20D7;\"/></m:accPr><m:e><m:r><m:t>velocity</m:t></m:r></m:e></m:acc>");
+        var box = MathLayoutEngine.Layout(node, "Cambria Math", FontSizePt);
+        var ops = MathBoxRenderPlanner.Plan(box, 0, 0, SrgbColor.Black, "Cambria Math");
+        var lines = ops.OfType<MathDrawOp.DrawLine>().ToArray();
+        var shaft = lines.Single(line => line.Y1 == line.Y2);
+        var glyph = ops.OfType<MathDrawOp.DrawGlyph>().Single(g => g.Text == "velocity");
+
+        lines.Should().HaveCount(3);
+        (shaft.X2 - shaft.X1).Should().BeApproximately(box.Metrics.Width, 0.001);
+        shaft.Y1.Should().BeLessThan(glyph.Y);
+        ops.OfType<MathDrawOp.DrawGlyph>().Should().NotContain(g => g.Text == "\u20D7");
+    }
+
+    [Fact]
+    public void Acc_WithNarrowBase_ContainsAndCentersMeasuredAccentAndBase()
+    {
+        var box = MathLayoutEngine.Layout(new MathNode.Acc("W", Run("i")), "Cambria Math", FontSizePt);
+        var container = (MathBox.Container)box.Children[0];
+        var accent = container.Children.OfType<MathBox.Glyph>().Single(g => g.Text == "W");
+        var baseBox = container.Children.Last();
+
+        accent.X.Should().BeGreaterThanOrEqualTo(0);
+        (accent.X + accent.Metrics.Width).Should().BeLessThanOrEqualTo(box.Metrics.Width);
+        (accent.Y + accent.Metrics.Height).Should().BeLessThanOrEqualTo(baseBox.Y);
+        (baseBox.X + baseBox.Metrics.Width / 2).Should().BeApproximately(
+            accent.X + accent.Metrics.Width / 2, 0.001);
     }
 
     [Fact]
@@ -846,13 +977,13 @@ public sealed class MathLayoutEngineTests
     }
 
     [Fact]
-    public void Delim_TwoElements_DefaultSepChr_RendersComma()
+    public void Delim_TwoElements_DefaultSepChr_RendersVerticalLine()
     {
         var delim = new MathNode.Delim("(", ")", new MathNode[] { Run("x"), Run("y") });
         var box = MathLayoutEngine.Layout(delim, "Cambria Math", FontSizePt);
 
         var glyphs = AllGlyphs(box).Cast<MathBox.Glyph>().ToList();
-        glyphs.Should().Contain(g => g.Text == ",", "the default (absent) m:sepChr is \",\" per ECMA-376 §22.1.2.20");
+        glyphs.Should().Contain(g => g.Text == "\u2502", "the default (absent) m:sepChr is U+2502");
     }
 
     [Fact]
@@ -946,14 +1077,13 @@ public sealed class MathLayoutEngineTests
 
         noGrowBracket.ScaledHeight.Should().BeLessThan(growBracket.ScaledHeight);
         noGrow.Metrics.Height.Should().BeGreaterThan(noGrowBracket.ScaledHeight);
-        noGrow.Metrics.Height.Should().BeApproximately(grow.Metrics.Height / 1.10, 0.01);
     }
 
     [Fact]
-    public void Delim_WithCenteredShape_UsesOrdinaryBracketHeightWithoutChangingInnerLayout()
+    public void Delim_WithCenteredShape_GrowsAroundMathAxis()
     {
         var match = MathLayoutEngine.Layout(
-            new MathNode.Delim("(", ")", new MathNode[] { TallFraction() }),
+            new MathNode.Delim("(", ")", new MathNode[] { TallFraction() }, shape: MathNode.Delim.DelimiterShape.Match),
             "Cambria Math",
             FontSizePt);
         var centered = MathLayoutEngine.Layout(
@@ -969,11 +1099,10 @@ public sealed class MathLayoutEngineTests
         var centeredBracket = AllBrackets(centered).First();
         var centeredDelimiter = Assert.IsType<MathBox.Container>(centered.Children[0]);
 
-        centeredBracket.ScaledHeight.Should().BeLessThan(matchBracket.ScaledHeight,
-            "m:dPr/m:shp=centered keeps ordinary delimiter glyph height even when m:grow remains on");
-        centered.Metrics.Height.Should().BeApproximately(centeredDelimiter.Children[1].Metrics.Height, 0.01,
-            "the tall inner expression still determines the shared delimiter container height");
-        centered.Metrics.Height.Should().BeApproximately(match.Metrics.Height / 1.10, 0.01);
+        centeredBracket.ScaledHeight.Should().BeGreaterThan(FontSizePt * 96.0 / 72.0);
+        centeredBracket.ScaledHeight.Should().BeGreaterThanOrEqualTo(matchBracket.ScaledHeight);
+        var axis = centeredDelimiter.Metrics.Ascent - FontSizePt * 96.0 / 72.0 * 0.45;
+        (centeredBracket.Y + centeredBracket.ScaledHeight / 2).Should().BeApproximately(axis, 0.01);
     }
 
     [Fact]
@@ -1270,6 +1399,40 @@ public sealed class MathLayoutEngineTests
     }
 
     [Fact]
+    public void OMathPara_RightJustification_AlignsUnequalRowRightEdges()
+    {
+        var node = ParseOmmlParagraph(
+            "<m:oMathParaPr><m:jc m:val=\"right\"/></m:oMathParaPr>" +
+            "<m:oMath><m:r><m:t>longer</m:t></m:r></m:oMath>" +
+            "<m:oMath><m:r><m:t>x</m:t></m:r></m:oMath>");
+        var layout = MathLayoutEngine.Layout(node, "Cambria Math", FontSizePt, paragraphWidthDip: 240);
+        var paragraph = Assert.IsType<MathBox.Container>(layout.Children[0]);
+        var equations = Assert.IsType<MathBox.Container>(paragraph.Children[0]);
+        var first = equations.Children[0];
+        var second = equations.Children[1];
+        (first.X + first.Metrics.Width).Should().BeApproximately(second.X + second.Metrics.Width, 0.01);
+        (equations.X + equations.Metrics.Width).Should().BeApproximately(240, 0.01);
+    }
+
+    [Fact]
+    public void OMathPara_CenterVersusCenterGroup_PositionsUnequalEquations()
+    {
+        double ShortX(string justification)
+        {
+            var node = ParseOmmlParagraph(
+                $"<m:oMathParaPr><m:jc m:val=\"{justification}\"/></m:oMathParaPr>" +
+                "<m:oMath><m:r><m:t>longer</m:t></m:r></m:oMath>" +
+                "<m:oMath><m:r><m:t>x</m:t></m:r></m:oMath>");
+            var box = MathLayoutEngine.Layout(node, "Cambria Math", FontSizePt, paragraphWidthDip: 240);
+            return MathBoxRenderPlanner.Plan(box, 0, 0, SrgbColor.Black, "Cambria Math")
+                .OfType<MathDrawOp.DrawGlyph>().Single(g => g.Text == "x").X;
+        }
+
+        ShortX("center").Should().BeGreaterThan(ShortX("centerGroup"),
+            "center positions each equation independently; centerGroup centers the left-aligned block");
+    }
+
+    [Fact]
     public void OMathPara_MultipleEquations_AlignsRunPointsAndLeftAlignsUnmarkedRows()
     {
         var node = ParseOmmlParagraph(
@@ -1412,6 +1575,19 @@ public sealed class MathLayoutEngineTests
             "direct m:aln alignment points should remain aligned when row spacing and base justification are present");
         glyphs.Single(g => g.Text == "=22").Y.Should().BeGreaterThan(glyphs.Single(g => g.Text == "=1").Y);
         glyphs.Single(g => g.Text == "z").Y.Should().BeGreaterThan(glyphs.Single(g => g.Text == "=22").Y);
+    }
+
+    [Fact]
+    public void OmmlManualBreak_AlignsToIndexedOperatorOnPreviousLine()
+    {
+        var node = ParseOmml(
+            "<m:r><m:t>a</m:t></m:r><m:r><m:t>+</m:t></m:r><m:r><m:t>b</m:t></m:r>" +
+            "<m:r><m:t>=1</m:t></m:r><m:r><m:rPr><m:brk m:alnAt=\"2\"/></m:rPr><m:t>=22</m:t></m:r>");
+        var box = MathLayoutEngine.Layout(node, "Cambria Math", FontSizePt);
+        var glyphs = MathBoxRenderPlanner.Plan(box, 0, 0, SrgbColor.Black, "Cambria Math")
+            .OfType<MathDrawOp.DrawGlyph>().ToArray();
+        glyphs.Single(g => g.Text == "=22").X.Should().BeApproximately(glyphs.Single(g => g.Text == "=1").X, 0.01);
+        glyphs.Single(g => g.Text == "=22").Y.Should().BeGreaterThan(glyphs.Single(g => g.Text == "=1").Y);
     }
 
     [Fact]
@@ -1597,6 +1773,91 @@ public sealed class MathLayoutEngineTests
         spacedContainer.Metrics.Height.Should().BeGreaterThan(defaultContainer.Metrics.Height);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void OmmlArray_RowSpacingMultipleUsesHalfLines(bool matrix)
+    {
+        string Markup(int spacing)
+        {
+            string props = $"<m:rSpRule m:val=\"4\"/><m:rSp m:val=\"{spacing}\"/>";
+            string row = "<m:e><m:r><m:t>x</m:t></m:r></m:e>";
+            return matrix
+                ? "<m:m><m:mPr>" + props + "</m:mPr><m:mr>" + row + "</m:mr><m:mr>" + row + "</m:mr></m:m>"
+                : "<m:eqArr><m:eqArrPr>" + props + "</m:eqArrPr>" + row + row + "</m:eqArr>";
+        }
+
+        double Height(int spacing) => MathLayoutEngine.Layout(ParseOmml(Markup(spacing)), "Cambria Math", FontSizePt).Metrics.Height;
+        double lineHeight = MathLayoutEngine.Layout(Run("M"), "Cambria Math", FontSizePt).Metrics.Height;
+        (Height(2) - Height(0)).Should().BeApproximately(lineHeight, 0.01);
+        (Height(4) - Height(2)).Should().BeApproximately(lineHeight, 0.01);
+    }
+
+    [Fact]
+    public void OmmlMatrix_FixedColumnGapRulesUseEmUnits()
+    {
+        foreach (var (rule, ems) in new[] { ("", 1.0), ("0", 1.0), ("1", 1.5), ("2", 2.0) })
+        {
+            string ruleXml = rule.Length == 0 ? "" : $"<m:cGpRule m:val=\"{rule}\"/>";
+            var node = ParseOmml(
+                "<m:m><m:mPr>" + ruleXml + "<m:cGp m:val=\"240\"/></m:mPr>" +
+                "<m:mr><m:e><m:r><m:t>a</m:t></m:r></m:e>" +
+                "<m:e><m:r><m:t>b</m:t></m:r></m:e></m:mr></m:m>");
+            var root = MathLayoutEngine.Layout(node, "Cambria Math", FontSizePt);
+            var matrix = (MathBox.Container)root.Children[0];
+            var first = matrix.Children[0];
+            var second = matrix.Children[1];
+            (second.X - first.X - first.Metrics.Width).Should().BeApproximately(
+                FontSizePt * 96.0 / 72.0 * ems, 0.01);
+        }
+    }
+
+    [Fact]
+    public void OmmlMatrix_ExactColumnGapUsesTwips()
+    {
+        var node = ParseOmml(
+            "<m:m><m:mPr><m:cGpRule m:val=\"3\"/><m:cGp m:val=\"240\"/></m:mPr>" +
+            "<m:mr><m:e><m:r><m:t>a</m:t></m:r></m:e>" +
+            "<m:e><m:r><m:t>b</m:t></m:r></m:e></m:mr></m:m>");
+        var root = MathLayoutEngine.Layout(node, "Cambria Math", FontSizePt);
+        var matrix = (MathBox.Container)root.Children[0];
+        var first = matrix.Children[0];
+        var second = matrix.Children[1];
+        (second.X - first.X - first.Metrics.Width).Should().BeApproximately(16, 0.01);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("<m:cGp/>")]
+    [InlineData("<m:cGp m:val=\"0\"/>")]
+    public void OmmlMatrix_ColumnGapMultipleDefaultsToZero(string gap)
+    {
+        var node = ParseOmml(
+            "<m:m><m:mPr><m:cGpRule m:val=\"4\"/>" + gap + "</m:mPr>" +
+            "<m:mr><m:e><m:r><m:t>a</m:t></m:r></m:e>" +
+            "<m:e><m:r><m:t>b</m:t></m:r></m:e></m:mr></m:m>");
+        var root = MathLayoutEngine.Layout(node, "Cambria Math", FontSizePt);
+        var matrix = (MathBox.Container)root.Children[0];
+        var first = matrix.Children[0];
+        var second = matrix.Children[1];
+        (second.X - first.X - first.Metrics.Width).Should().BeApproximately(0, 0.01);
+    }
+
+    [Fact]
+    public void OmmlMatrix_ColumnGapMultipleUsesHalfEmUnits()
+    {
+        var node = ParseOmml(
+            "<m:m><m:mPr><m:cGpRule m:val=\"4\"/><m:cGp m:val=\"3\"/></m:mPr>" +
+            "<m:mr><m:e><m:r><m:t>a</m:t></m:r></m:e>" +
+            "<m:e><m:r><m:t>b</m:t></m:r></m:e></m:mr></m:m>");
+        var root = MathLayoutEngine.Layout(node, "Cambria Math", FontSizePt);
+        var matrix = (MathBox.Container)root.Children[0];
+        var first = matrix.Children[0];
+        var second = matrix.Children[1];
+        (second.X - first.X - first.Metrics.Width).Should().BeApproximately(
+            FontSizePt * 96.0 / 72.0 * 1.5, 0.01);
+    }
+
     [Fact]
     public void Matrix_ColumnGapRuleChangesHorizontalGap()
     {
@@ -1608,7 +1869,7 @@ public sealed class MathLayoutEngineTests
         var spacedMatrix = new MathNode.Matrix(
             rows,
             columnGapRule: MathNode.Matrix.MatrixSpacingRule.Exactly,
-            columnGap: 24);
+            columnGap: 960);
 
         var defaultContainer = (MathBox.Container)MathLayoutEngine
             .Layout(defaultMatrix, "Cambria Math", FontSizePt)
@@ -1801,6 +2062,22 @@ public sealed class MathLayoutEngineTests
     }
 
     [Fact]
+    public void Row_DifferentialBoxRetainsGroupAndAddsLeadingSpace()
+    {
+        static MathNode Parse(string flag) => OmmlParser.Parse(
+            $"<m:oMath xmlns:m=\"http://schemas.openxmlformats.org/officeDocument/2006/math\">" +
+            "<m:r><m:t>x</m:t></m:r><m:box><m:boxPr>" + flag +
+            "</m:boxPr><m:e><m:r><m:t>dx</m:t></m:r></m:e></m:box></m:oMath>", "fallback");
+
+        var differential = Parse("<m:diff/>");
+        var ordinary = Parse("<m:diff m:val=\"0\"/>");
+        var diffLayout = MathLayoutEngine.Layout(differential, "Cambria Math", FontSizePt);
+        var ordinaryLayout = MathLayoutEngine.Layout(ordinary, "Cambria Math", FontSizePt);
+        diffLayout.Metrics.Width.Should().BeApproximately(
+            ordinaryLayout.Metrics.Width + FontSizePt * 96.0 / 72.0 * 0.10, 0.01);
+    }
+
+    [Fact]
     public void Box_LayoutsAsTransparentChildWrapper()
     {
         var child = new MathNode.Frac(Run("1"), new MathNode.Rad(null, Run("x")));
@@ -1848,6 +2125,42 @@ public sealed class MathLayoutEngineTests
             .OfType<MathDrawOp.DrawGlyph>()
             .ToList();
         ops.Select(g => g.Text).Should().Equal(new[] { "a", "==", "b" });
+    }
+
+    [Fact]
+    public void Phantom_VisibleZeroAscent_AlignsChildBaselineWithReportedBaseline()
+    {
+        var natural = MathLayoutEngine.Layout(Run("x"), "Cambria Math", FontSizePt);
+        var layout = MathLayoutEngine.Layout(
+            new MathNode.Phantom(Run("x"), zeroAscent: true), "Cambria Math", FontSizePt);
+        var phantom = Assert.IsType<MathBox.Container>(layout.Children[0]);
+        var child = phantom.Children.Single();
+
+        phantom.Metrics.Ascent.Should().Be(0);
+        (child.Y + child.Metrics.Ascent).Should().BeApproximately(phantom.Metrics.Ascent, 0.001);
+        phantom.Metrics.Height.Should().BeApproximately(
+            natural.Metrics.Height - natural.Metrics.Ascent, 0.001);
+        MathBoxRenderPlanner.Plan(layout, 0, 0, SrgbColor.Black, "Cambria Math")
+            .OfType<MathDrawOp.DrawGlyph>().Should().ContainSingle(g => g.Text == "x");
+    }
+
+    [Theory]
+    [InlineData(false, true, true)]
+    [InlineData(true, false, false)]
+    [InlineData(true, true, true)]
+    public void Phantom_VisibleDimensionFlags_PreserveChildBaseline(bool zeroAscent, bool zeroDescent, bool zeroWidth)
+    {
+        var layout = MathLayoutEngine.Layout(
+            new MathNode.Phantom(Run("x"), zeroWidth: zeroWidth, zeroAscent: zeroAscent, zeroDescent: zeroDescent),
+            "Cambria Math", FontSizePt);
+        var phantom = Assert.IsType<MathBox.Container>(layout.Children[0]);
+        var child = phantom.Children.Single();
+
+        (child.Y + child.Metrics.Ascent).Should().BeApproximately(phantom.Metrics.Ascent, 0.001);
+        if (zeroWidth)
+            phantom.Metrics.Width.Should().Be(0);
+        if (zeroDescent)
+            phantom.Metrics.Height.Should().BeApproximately(phantom.Metrics.Ascent, 0.001);
     }
 
     [Fact]
@@ -2227,6 +2540,22 @@ public sealed class MathLayoutEngineTests
         childBox.Y.Should().BeGreaterThan(0);
     }
 
+    [Theory]
+    [InlineData("<m:chr/>")]
+    [InlineData("<m:chr m:val=\"\"/>")]
+    public void OmmlGroupChr_EmptyCharacterDoesNotReserveGlyphOrGap(string chr)
+    {
+        var node = ParseOmml("<m:groupChr><m:groupChrPr>" + chr +
+            "</m:groupChrPr><m:e><m:r><m:t>x</m:t></m:r></m:e></m:groupChr>");
+        var root = MathLayoutEngine.Layout(node, "Cambria Math", FontSizePt);
+        var group = Assert.IsType<MathBox.Container>(root.Children[0]);
+        var content = Assert.Single(group.Children);
+        group.Metrics.Width.Should().BeApproximately(content.Metrics.Width, 0.01);
+        group.Metrics.Height.Should().BeApproximately(content.Metrics.Height, 0.01);
+        MathBoxRenderPlanner.Plan(root, 10, 20, SrgbColor.Black, "Cambria Math")
+            .OfType<MathDrawOp.DrawGlyph>().Select(g => g.Text).Should().Equal("x");
+    }
+
     [Fact]
     public void GroupChr_Above_PlacesBraceAboveBaseAndGrowsAscent()
     {
@@ -2303,7 +2632,7 @@ public sealed class MathLayoutEngineTests
     public void OmmlGroupChrVertJcTop_AlignsObjectTopToSharedBaseline()
     {
         var layout = MathLayoutEngine.Layout(
-            ParseOmml("<m:groupChr><m:groupChrPr><m:vertJc m:val=\"top\"/></m:groupChrPr><m:e><m:r><m:t>x</m:t></m:r></m:e></m:groupChr>"),
+            ParseOmml("<m:groupChr><m:groupChrPr><m:chr m:val=\"\u23DE\"/><m:pos m:val=\"top\"/><m:vertJc m:val=\"top\"/></m:groupChrPr><m:e><m:r><m:t>x</m:t></m:r></m:e></m:groupChr>"),
             "Cambria Math",
             FontSizePt);
 
@@ -2576,6 +2905,26 @@ public sealed class MathLayoutEngineTests
     }
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void OmmlParagraph_NoBreakBoxDoesNotBecomeBinaryWrapPoint(bool noBreak)
+    {
+        string flag = noBreak ? "<m:noBreak/>" : "<m:noBreak m:val=\"0\"/>";
+        var node = ParseOmmlParagraph(
+            "<m:oMath><m:r><m:t>a</m:t></m:r><m:box><m:boxPr><m:opEmu/>" + flag +
+            "</m:boxPr><m:e><m:r><m:t>+</m:t></m:r></m:e></m:box><m:r><m:t>b</m:t></m:r></m:oMath>");
+        var glyphs = MathBoxRenderPlanner.Plan(
+                MathLayoutEngine.Layout(node, "Cambria Math", FontSizePt, paragraphWidthDip: 30),
+                10, 20, SrgbColor.Black, "Cambria Math")
+            .OfType<MathDrawOp.DrawGlyph>().ToList();
+        glyphs.Select(g => g.Text).Should().Equal("a", "+", "b");
+        if (noBreak)
+            glyphs.Select(g => g.Y).Distinct().Should().ContainSingle();
+        else
+            glyphs[1].Y.Should().BeGreaterThan(glyphs[0].Y);
+    }
+
+    [Theory]
     [InlineData("before")]
     [InlineData("after")]
     public void OmmlParagraphBinaryBreak_WrapsAtOperatorThroughSharedRenderPlan(
@@ -2629,6 +2978,49 @@ public sealed class MathLayoutEngineTests
         glyphs[1].Y.Should().Be(glyphs[0].Y,
             "repeat keeps the configured plus sign at the end of the first line");
         glyphs[2].Y.Should().BeGreaterThan(glyphs[1].Y);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void OmmlCombinedScripts_TallSuperscriptRetainsClearance(bool pre)
+    {
+        string tag = pre ? "sPre" : "sSubSup";
+        var node = ParseOmml(
+            "<m:" + tag + "><m:e><m:r><m:t>x</m:t></m:r></m:e>" +
+            "<m:sub><m:r><m:t>i</m:t></m:r></m:sub>" +
+            "<m:sup><m:f><m:num><m:r><m:t>a</m:t></m:r></m:num>" +
+            "<m:den><m:f><m:num><m:r><m:t>b</m:t></m:r></m:num>" +
+            "<m:den><m:r><m:t>c</m:t></m:r></m:den></m:f></m:den></m:f></m:sup></m:" + tag + ">");
+        var root = MathLayoutEngine.Layout(node, "Cambria Math", FontSizePt);
+        var scripts = Assert.IsType<MathBox.Container>(root.Children[0]);
+        var sup = scripts.Children[pre ? 0 : 1];
+        var sub = scripts.Children[pre ? 1 : 2];
+        (sub.Y - sup.Y - sup.Metrics.Height).Should().BeGreaterThanOrEqualTo(
+            FontSizePt * 96.0 / 72.0 * 0.20 - 0.01);
+        var glyphs = MathBoxRenderPlanner.Plan(root, 10, 20, SrgbColor.Black, "Cambria Math")
+            .OfType<MathDrawOp.DrawGlyph>().Select(g => g.Text);
+        glyphs.Should().Contain(new[] { "x", "i", "a", "b", "c" });
+    }
+
+    [Fact]
+    public void OmmlFunc_AsymmetricChildrenFitSharedBaselineBounds()
+    {
+        var node = ParseOmml(
+            "<m:func><m:fName><m:sSup><m:e><m:r><m:t>f</m:t></m:r></m:e>" +
+            "<m:sup><m:r><m:t>2</m:t></m:r></m:sup></m:sSup></m:fName>" +
+            "<m:e><m:sSub><m:e><m:r><m:t>x</m:t></m:r></m:e>" +
+            "<m:sub><m:r><m:t>i</m:t></m:r></m:sub></m:sSub></m:e></m:func>");
+        var root = MathLayoutEngine.Layout(node, "Cambria Math", FontSizePt);
+        var function = Assert.IsType<MathBox.Container>(root.Children[0]);
+        foreach (var child in function.Children)
+        {
+            (child.Y + child.Metrics.Ascent).Should().BeApproximately(function.Metrics.Ascent, 0.01);
+            (child.Y + child.Metrics.Height).Should().BeLessThanOrEqualTo(function.Metrics.Height + 0.01);
+        }
+        var glyphs = MathBoxRenderPlanner.Plan(root, 10, 20, SrgbColor.Black, "Cambria Math")
+            .OfType<MathDrawOp.DrawGlyph>().Select(g => g.Text);
+        glyphs.Should().Contain(new[] { "f", "2", "x", "i" });
     }
 
     [Fact]

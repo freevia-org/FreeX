@@ -7,6 +7,7 @@ using FreeW.App.Host;
 using FreeW.App.Host.Editing;
 using FreeW.Core.IO;
 using FreeW.Core.Model;
+using Free.Shared.Pdf.Wpf;
 using Xunit;
 
 namespace FreeW.App.Host.Tests;
@@ -192,12 +193,13 @@ public sealed class HeaderFooterPaginatorTests
         // pack the way Word packs it.
         Assert.InRange(paginator.PageCount, 2, 12);
         Assert.Equal(5, paginator.PageCount);
-        for (var pageIndex = 0; pageIndex < 3; pageIndex++)
-        {
-            var page = paginator.GetPage(pageIndex);
-            var container = Assert.IsType<ContainerVisual>(page.Visual);
-            Assert.True(container.Children.Count >= 2, $"page {pageIndex + 1} should include its note overlay");
-        }
+        var pageText = Enumerable.Range(0, paginator.PageCount)
+            .Select(index => string.Concat(WpfVisualTextOverlayExtractor
+                .Extract(paginator.GetPage(index).Visual, 1).Select(part => part.Text)))
+            .ToArray();
+        Assert.True(pageText.Count(text => text.Contains("continuation", StringComparison.Ordinal)) >= 2);
+        Assert.Contains("continuation1", pageText[0], StringComparison.Ordinal);
+        Assert.Contains("continuation700", string.Concat(pageText), StringComparison.Ordinal);
     }
 
     [StaFact]

@@ -6,6 +6,16 @@ public static partial class BuiltInFunctions
 {
     private static ScalarValue Sequence(IReadOnlyList<ScalarValue> args, IEvalContext ctx)
     {
+        // A single-cell reference supplies a scalar control, including zero for an
+        // empty cell. It must not lift SEQUENCE into a one-cell result array.
+        if (args.Any(static a => a is RangeValue { IsSheetReference: true, RowCount: 1, ColCount: 1 }))
+        {
+            args = args.Select(static a =>
+                a is RangeValue { IsSheetReference: true, RowCount: 1, ColCount: 1 } cell
+                    ? cell.Cells[0, 0] is BlankValue ? new NumberValue(0) : cell.Cells[0, 0]
+                    : a).ToArray();
+        }
+
         // Measured against Excel: an array argument is lifted element by element and each element's
         // sequence contributes only its first value (SEQUENCE({2}) is 1, SEQUENCE({2,3}) is {1,1}).
         if (args.Any(static a => a is RangeValue))
@@ -15,7 +25,11 @@ public static partial class BuiltInFunctions
                 : args.Concat(Enumerable.Repeat<ScalarValue>(BlankValue.Instance, 4 - args.Count)).ToArray();
             return MapScalarArgs(padded, scalars =>
             {
-                var one = Sequence(scalars, ctx);
+                var values = scalars.ToArray();
+                for (int i = 0; i < args.Count; i++)
+                    if (args[i] is RangeValue && values[i] is BlankValue)
+                        values[i] = new NumberValue(0);
+                var one = Sequence(values, ctx);
                 return one is RangeValue sequence ? sequence.Cells[0, 0] : one;
             });
         }

@@ -21,6 +21,260 @@ namespace FreeW.App.Avalonia.Tests;
 public sealed class DocumentViewPdfExportTests
 {
     [Fact]
+    public async Task InternalLinksResolveToTableAndNestedTableBookmarkDestinations()
+    {
+        await Session.Dispatch(() =>
+        {
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            document.Blocks.Add(new Paragraph
+            {
+                Runs = { new Run("Jump") { HyperlinkAnchor = "nestedTarget" } }
+            });
+            document.Blocks.Add(new Paragraph("Next page")
+            {
+                Formatting = ParagraphFormatting.Default with { PageBreakBefore = true }
+            });
+            var outer = Table.Create(1, 1);
+            outer.Rows[0].Cells[0].Paragraphs[0].BookmarkNames.Add("cellTarget");
+            var inner = Table.Create(1, 1);
+            var target = inner.Rows[0].Cells[0].Paragraphs[0];
+            target.Runs.Clear();
+            target.Runs.Add(new Run("Prefix "));
+            target.Runs.Add(new Run("Target", RunFormatting.Default with { Bold = true }));
+            target.BookmarkNames.Add("nestedTarget");
+            target.BookmarkBoundaries.Add(new BookmarkBoundary("pair", BookmarkBoundaryKind.Start, 1, "nestedTarget"));
+            outer.Rows[0].Cells[0].NestedTables.Add(inner);
+            document.Blocks.Add(outer);
+
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            var pdf = view.BuildPdfContent();
+            pdf.Pages[0].LinkOverlays!.Should().Contain(link => link.DestinationName == "nestedTarget");
+            var destinations = pdf.Pages.Skip(1).SelectMany(page => page.NamedDestinations ?? []).ToArray();
+            destinations.Select(destination => destination.Name).Should().Contain("cellTarget").And.Contain("nestedTarget");
+            var nested = destinations.Single(destination => destination.Name == "nestedTarget");
+            var page = pdf.Pages.Single(page => page.NamedDestinations?.Contains(nested) == true);
+            var text = page.Ops.OfType<PdfText>().First(op => op.Text.StartsWith("Target", StringComparison.Ordinal));
+            nested.X.Should().BeApproximately(text.X, 0.1);
+            Encoding.Latin1.GetString(PortablePdfWriter.WriteToBytes(pdf)).Should().Contain("/Dest [");
+        }, CancellationToken.None);
+    }
+
+    [Theory]
+    [InlineData(DocumentViewMode.PrintLayout)]
+    [InlineData(DocumentViewMode.WebLayout)]
+    public Task PageBackground_IsFirstOnEachExportedPage_AndCanBeExcludedForPrinting(
+        DocumentViewMode mode) => Session.Dispatch(() =>
+    {
+        var doc = TextDocument.CreateEmpty();
+        doc.Page.BackgroundColorHex = "#123456";
+        var view = new DocumentView { ViewMode = mode };
+        view.LoadDocument(doc);
+
+        var exported = view.BuildPdfContent();
+        exported.Pages.Should().NotBeEmpty();
+        foreach (var page in exported.Pages)
+        {
+            var background = page.Ops[0].Should().BeOfType<PdfFillRect>().Subject;
+            background.Color.Should().Be(new PdfColor(0x12, 0x34, 0x56));
+            background.Width.Should().Be(page.WidthPoints);
+            background.Height.Should().Be(page.HeightPoints);
+        }
+
+        view.BuildPdfContent(includePageBackground: false).Pages
+            .SelectMany(page => page.Ops).OfType<PdfFillRect>()
+            .Should().NotContain(rect => rect.Color == new PdfColor(0x12, 0x34, 0x56));
+    }, CancellationToken.None);
+
+    [Theory]
+    [InlineData(true, true, false, true)]
+    [InlineData(true, false, false, false)]
+    [InlineData(false, true, false, false)]
+    [InlineData(false, true, true, true)]
+    public Task ParagraphSpacing_SuppressesOnlyContextualOrAutomaticListGaps(
+        bool contextual, bool sameStyle, bool autoList, bool suppressed) => Session.Dispatch(() =>
+    {
+        double Gap(bool withSpacing)
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            var format = ParagraphFormatting.Default with
+            {
+                ListKind = autoList ? ListKind.Bullet : ListKind.None,
+                ContextualSpacing = contextual,
+                SpaceBeforeIsSet = true, SpaceAfterIsSet = true,
+                SpaceBeforePt = withSpacing ? 24 : 0, SpaceAfterPt = withSpacing ? 18 : 0,
+                BeforeAutoSpacing = autoList, AfterAutoSpacing = autoList
+            };
+            doc.Blocks.Add(new Paragraph("A") { StyleId = "StyleA", Formatting = format });
+            doc.Blocks.Add(new Paragraph("B") { StyleId = sameStyle ? "StyleA" : "StyleB", Formatting = format });
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            var text = view.BuildPdfContent().Pages.SelectMany(page => page.Ops).OfType<PdfText>().ToArray();
+            return text.Single(item => item.Text == "A").Y - text.Single(item => item.Text == "B").Y;
+        }
+
+        (Gap(true) - Gap(false)).Should().BeApproximately(suppressed ? 0 : 24, 0.5);
+    }, CancellationToken.None);
+
+    [Theory]
+    [InlineData(30, 12, 30)]
+    [InlineData(12, 30, 30)]
+    [InlineData(0, 15, 15)]
+    [InlineData(15, 0, 15)]
+    public Task AdjacentParagraphs_UseTheLargerSpacing(double after, double before, double expected) => Session.Dispatch(() =>
+    {
+        double Gap(double firstAfter, double secondBefore)
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            doc.Blocks.Add(new Paragraph("A") { Formatting = ParagraphFormatting.Default with
+                { SpaceAfterPt = firstAfter, SpaceAfterIsSet = true } });
+            doc.Blocks.Add(new Paragraph("B") { Formatting = ParagraphFormatting.Default with
+                { SpaceBeforePt = secondBefore, SpaceBeforeIsSet = true } });
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            var text = view.BuildPdfContent().Pages.SelectMany(page => page.Ops).OfType<PdfText>().ToArray();
+            return text.Single(item => item.Text == "A").Y - text.Single(item => item.Text == "B").Y;
+        }
+
+        (Gap(after, before) - Gap(0, 0)).Should().BeApproximately(expected, 0.5);
+    }, CancellationToken.None);
+
+    [Fact]
+    public Task ImportedList_UsesNumberingIndentAndHangingMarkerStop() => Session.Dispatch(() =>
+    {
+        var doc = TextDocument.CreateEmpty();
+        doc.Blocks.Clear();
+        doc.Blocks.Add(new Paragraph("X")
+        {
+            Formatting = ParagraphFormatting.Default with
+            {
+                ListKind = ListKind.Number, ListLevelIndentLeftPt = 72,
+                ListLevelFirstLineIndentPt = -54
+            }
+        });
+        var view = new DocumentView();
+        view.LoadDocument(doc);
+        var text = view.BuildPdfContent().Pages.SelectMany(page => page.Ops).OfType<PdfText>().ToArray();
+        var marker = text.Single(item => item.Text == "1.");
+        var body = text.Single(item => item.Text == "X");
+        (body.X - marker.X).Should().BeApproximately(54, 0.5);
+        body.X.Should().BeApproximately(doc.Page.MarginLeftPt + 72, 0.5);
+    }, CancellationToken.None);
+
+    [Theory]
+    [InlineData(DocumentViewMode.WebLayout)]
+    [InlineData(DocumentViewMode.Draft)]
+    public Task BuildPdfContent_PreservesReviewPolicyWhenReprojecting(DocumentViewMode mode) => Session.Dispatch(() =>
+    {
+        var doc = TextDocument.CreateEmpty();
+        doc.Blocks.Clear();
+        doc.Blocks.Add(new Paragraph
+        {
+            Runs =
+            {
+                new Run("Visible "),
+                new Run("SECRET") { Revision = RevisionKind.Deleted },
+                new Run("INSERTED") { Revision = RevisionKind.Inserted }
+            }
+        });
+        var view = new DocumentView { ViewMode = mode };
+        view.LoadDocument(doc);
+        string Text() => string.Concat(FlattenPdfOps(view.BuildPdfContent().Pages.SelectMany(page => page.Ops))
+            .OfType<PdfText>().Select(text => text.Text));
+
+        view.ApplyDisplayForReview(ReviewDisplayMode.NoMarkup);
+        Text().Should().Contain("INSERTED").And.NotContain("SECRET");
+        view.ApplyDisplayForReview(ReviewDisplayMode.Original);
+        Text().Should().Contain("SECRET").And.NotContain("INSERTED");
+        view.ApplyDisplayForReview(ReviewDisplayMode.AllMarkup);
+        Text().Should().Contain("SECRET").And.Contain("INSERTED");
+    }, CancellationToken.None);
+
+    [Fact]
+    public Task DeletedListParagraph_CollapsesOnlyInFinalView() => Session.Dispatch(() =>
+    {
+        var doc = TextDocument.CreateEmpty();
+        doc.Blocks.Clear();
+        var deleted = new Paragraph { MarkRevision = RevisionKind.Deleted };
+        deleted.Runs.Add(new Run("Deleted") { Revision = RevisionKind.Deleted });
+        deleted.Formatting = ParagraphFormatting.Default with { ListKind = ListKind.Number };
+        doc.Blocks.Add(deleted);
+        doc.Blocks.Add(new Paragraph("X"));
+        var view = new DocumentView();
+        view.LoadDocument(doc);
+        view.ApplyDisplayForReview(ReviewDisplayMode.NoMarkup);
+        var finalY = view.BuildPdfContent().Pages.SelectMany(page => page.Ops).OfType<PdfText>()
+            .Single(item => item.Text == "X").Y;
+        view.ApplyDisplayForReview(ReviewDisplayMode.AllMarkup);
+        view.BuildPdfContent().Pages.SelectMany(page => page.Ops).OfType<PdfText>()
+            .Single(item => item.Text == "X").Y.Should().BeLessThan(finalY);
+    }, CancellationToken.None);
+
+    [Fact]
+    public Task BuildPdfContent_RendersPreservedDrawingPreviewWithoutReplacingTheDrawing() =>
+        Session.Dispatch(() =>
+        {
+            var png = Convert.FromBase64String(
+                "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==");
+            var drawing = new PreservedDrawing("<w:drawing />", []);
+            var run = Run.FromPreservedDrawing(drawing);
+            run.PreservedDrawingPreview = new InlineImage(png, 144, 72);
+            var paragraph = new Paragraph { Runs = { new Run("Before"), run, new Run("After") } };
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            doc.Blocks.Add(paragraph);
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            var ops = view.BuildPdfContent().Pages.SelectMany(page => page.Ops).ToArray();
+            var image = ops.OfType<PdfImage>().Should().ContainSingle().Subject;
+            image.Width.Should().BeApproximately(144, 0.1);
+            image.Height.Should().BeApproximately(72, 0.1);
+            ops.OfType<PdfText>().Select(text => text.Text).Should().Contain("Before").And.Contain("After");
+            run.PreservedDrawing.Should().BeSameAs(drawing);
+            run.Image.Should().BeNull();
+        }, CancellationToken.None);
+
+    [Fact]
+    public Task NestedTableLinks_AreStyledHitTestedAndExported() =>
+        Session.Dispatch(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            var inner = Table.Create(1, 1);
+            var paragraph = new Paragraph();
+            paragraph.Runs.Add(new Run("A") { HyperlinkUrl = "https://example.test/", HyperlinkTooltip = "Visit" });
+            paragraph.Runs.Add(new Run("B") { HyperlinkAnchor = "Details" });
+            paragraph.Runs.Add(new Run("C"));
+            inner.Rows[0].Cells[0].Paragraphs.Clear();
+            inner.Rows[0].Cells[0].Paragraphs.Add(paragraph);
+            var outer = Table.Create(1, 1);
+            outer.Rows[0].Cells[0].NestedTables.Add(inner);
+            outer.Rows[0].Cells[0].NestedTableParagraphOffsets.Add(0);
+            doc.Blocks.Add(outer);
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            var links = view.BuildPdfContent().Pages.SelectMany(page => page.LinkOverlays ?? []).ToArray();
+            links.Should().ContainSingle(link => link.Uri == "https://example.test/" && link.Tooltip == "Visit");
+            links.Should().ContainSingle(link => link.DestinationName == "Details");
+            links.Should().HaveCount(2);
+            var marker = view.LayoutMarkersForTest.Single(item => item.Text == "A");
+            marker.Fmt.Underline.Should().BeTrue();
+            marker.Fmt.ColorHex.Should().Be("#0563C1");
+            var hitTest = typeof(DocumentView).GetMethod("TryHitTestHyperlink",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+            object?[] hit = [new Point(marker.X + 1, marker.Y + 1), null];
+            ((bool)hitTest.Invoke(view, hit)!).Should().BeTrue();
+            var url = hit[1]!.GetType().GetProperty("Url")!.GetValue(hit[1]);
+            url.Should().Be("https://example.test/");
+            var plain = view.LayoutMarkersForTest.Single(item => item.Text == "C");
+            hit = [new Point(plain.X + 1, plain.Y + 1), null];
+            ((bool)hitTest.Invoke(view, hit)!).Should().BeFalse();
+        }, CancellationToken.None);
+
+    [Fact]
     public Task BuildPdfContent_ExactRowClipsGeneratedHyphensAndLinkOverlays() =>
         Session.Dispatch(() =>
         {
@@ -64,6 +318,37 @@ public sealed class DocumentViewPdfExportTests
             var bottom = doc.Page.HeightPt - clips[0].Y;
             links.Should().OnlyContain(link => link.Y >= top - 0.001 && link.Y + link.Height <= bottom + 0.001);
             paragraph.PlainText.Should().Be("characteristically");
+        }, CancellationToken.None);
+
+    [Fact]
+    public Task BuildPdfContent_ExactRowClipsUseOwningSectionWidth() =>
+        Session.Dispatch(() =>
+        {
+            foreach (var (firstWidth, finalWidth) in new[] { (800d, 400d), (400d, 800d) })
+            {
+                var doc = TextDocument.CreateEmpty();
+                doc.Blocks.Clear();
+                doc.Page.WidthPt = finalWidth;
+                var firstPage = new PageSettings { WidthPt = firstWidth, HeightPt = 600 };
+                var table = Table.Create(1, 1);
+                table.Rows[0].HeightPt = 8;
+                table.Rows[0].HeightRule = TableRowHeightRule.Exact;
+                table.Rows[0].Cells[0] = new TableCell("first\nsecond");
+                doc.Blocks.Add(table);
+                doc.Blocks.Add(new Paragraph("Section end")
+                {
+                    SectionBreak = new Section(firstPage, SectionBreakKind.NextPage)
+                });
+                doc.Blocks.Add(new Paragraph("Final section"));
+                var view = new DocumentView();
+                view.LoadDocument(doc);
+                var pages = view.BuildPdfContent().Pages;
+                pages.Count.Should().BeGreaterThanOrEqualTo(2);
+                var clips = pages[0].Ops.OfType<PdfClipGroup>()
+                    .Where(clip => clip.Ops.OfType<PdfText>().Any()).ToArray();
+                clips.Should().NotBeEmpty();
+                clips.Should().OnlyContain(clip => Math.Abs(clip.Width - firstWidth) < 0.001);
+            }
         }, CancellationToken.None);
 
     [Fact]
@@ -198,7 +483,7 @@ public sealed class DocumentViewPdfExportTests
             view.LoadDocument(document);
             var pdf = view.BuildPdfContent();
             pdf.Pages.Count.Should().BeGreaterThan(1);
-            var ops = pdf.Pages.SelectMany(page => page.Ops).ToArray();
+            var ops = FlattenPdfOps(pdf.Pages.SelectMany(page => page.Ops)).ToArray();
             var text = ops.OfType<PdfText>().Select(op => op.Text).ToArray();
             foreach (var part in new[] { "a", "b", "c", "d" })
                 text.Should().Contain(part);
@@ -289,7 +574,7 @@ public sealed class DocumentViewPdfExportTests
             var view = new DocumentView();
             view.LoadDocument(document);
             var pdf = view.BuildPdfContent();
-            var ops = pdf.Pages.SelectMany(page => page.Ops).ToArray();
+            var ops = FlattenPdfOps(pdf.Pages.SelectMany(page => page.Ops)).ToArray();
             var text = ops.OfType<PdfText>().Select(op => op.Text).ToArray();
             foreach (var part in new[] { "a", "b", "c", "d" })
                 text.Should().Contain(part);
@@ -298,6 +583,32 @@ public sealed class DocumentViewPdfExportTests
             text.Should().NotContain(part => part.Contains('\uFFFC'));
             ops.OfType<PdfLine>().Should().HaveCountGreaterThanOrEqualTo(2);
             PortablePdfWriter.WriteToBytes(pdf).Should().StartWith(Encoding.ASCII.GetBytes("%PDF-"));
+        }, CancellationToken.None);
+
+    [Fact]
+    public Task BuildPdfContent_ClipsNestedAndDirectEquationsToExactRows() =>
+        Session.Dispatch(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            var outer = Table.Create(1, 1);
+            outer.Rows[0].HeightPt = 8;
+            outer.Rows[0].HeightRule = TableRowHeightRule.Exact;
+            var direct = outer.Rows[0].Cells[0].Paragraphs[0];
+            direct.Runs.Clear();
+            direct.Runs.Add(Run.FromEquation(new Equation([MathRun.Fraction("direct", "denominator")])));
+            var inner = Table.Create(1, 1);
+            var nested = inner.Rows[0].Cells[0].Paragraphs[0];
+            nested.Runs.Clear();
+            nested.Runs.Add(Run.FromEquation(new Equation([MathRun.Fraction("nested", "denominator")])));
+            outer.Rows[0].Cells[0].NestedTables.Add(inner);
+            doc.Blocks.Add(outer);
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            var ops = FlattenPdfOps(view.BuildPdfContent().Pages.SelectMany(page => page.Ops)).ToArray();
+            var clips = ops.OfType<PdfClipGroup>().ToArray();
+            clips.Should().Contain(clip => clip.Height <= 8 && FlattenPdfOps(clip.Ops).OfType<PdfText>().Any(t => t.Text == "direct"));
+            clips.Should().Contain(clip => clip.Height <= 8 && FlattenPdfOps(clip.Ops).OfType<PdfText>().Any(t => t.Text == "nested"));
         }, CancellationToken.None);
 
     [Fact]
@@ -351,6 +662,39 @@ public sealed class DocumentViewPdfExportTests
             text.Should().Contain("Footnote ");
             text.Should().Contain("body");
             pdf.Pages.SelectMany(page => page.Ops).Should().Contain(op => op is PdfLine);
+        }, CancellationToken.None);
+
+    [Fact]
+    public Task BuildPdfContent_ExportsPatternedBodyCharacterShading() =>
+        Session.Dispatch(() =>
+        {
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            var paragraph = new Paragraph();
+            paragraph.Runs.Add(new Run("Patterned", RunFormatting.Default with
+            {
+                HighlightColorHex = "#FF0000",
+                CharacterShadingHex = "#00FF00",
+                CharacterShadingPattern = ShadingPattern.Pct25,
+            }));
+            paragraph.Runs.Add(new Run(" Solid", RunFormatting.Default with
+            {
+                CharacterShadingHex = "#FFFF00",
+                CharacterShadingPattern = ShadingPattern.Solid,
+            }));
+            document.Blocks.Add(paragraph);
+            var view = new DocumentView();
+            view.LoadDocument(document);
+
+            var pdf = view.BuildPdfContent();
+            var ops = pdf.Pages.SelectMany(p => p.Ops).ToList();
+            var pattern = ops.OfType<PdfFillRectPattern>().Single(p => p.Pattern.CustomRecipe is not null);
+            pattern.Pattern.Background.Should().Be(new PdfColor(0, 255, 0));
+            pattern.Pattern.Foreground.Should().Be(PdfColor.Black);
+            pattern.Pattern.CustomRecipe!.Primitives.Should().NotBeEmpty();
+            ops.IndexOf(pattern).Should().BeLessThan(ops.FindIndex(p => p is PdfText t && t.Text == "Patterned"));
+            ops.OfType<PdfFillRect>().Should().Contain(p => p.Color == new PdfColor(255, 255, 0));
+            SkiaPdfWriter.WriteToBytes(pdf).Should().StartWith(Encoding.ASCII.GetBytes("%PDF-"));
         }, CancellationToken.None);
 
     [Fact]
@@ -728,6 +1072,23 @@ public sealed class DocumentViewPdfExportTests
         }, CancellationToken.None);
 
     [Fact]
+    public Task BuildPdfContent_PreservesLogicalBidiTextAndShapedPositions() =>
+        Session.Dispatch(() =>
+        {
+            const string text = "abc \u05E9\u05B8\u05DC\u05D5\u05DD 123";
+            var document = TextDocument.CreateEmpty();
+            document.Paragraphs.Single().Runs.Add(new Run(text, RunFormatting.Default));
+            var view = new DocumentView();
+            view.LoadDocument(document);
+
+            var labels = FlattenPdfOps(view.BuildPdfContent().Pages.SelectMany(page => page.Ops))
+                .OfType<PdfText>().ToList();
+            string.Concat(labels.Select(label => label.Text)).Should().Be(text);
+            labels.Should().Contain(label => label.Glyphs != null && label.Glyphs.Count > 0);
+            labels.Select(label => label.X).Distinct().Count().Should().BeGreaterThan(1);
+        }, CancellationToken.None);
+
+    [Fact]
     public Task BuildPdfContent_IncludesTableSurfacesBeforeCellText() =>
         Session.Dispatch(() =>
         {
@@ -762,6 +1123,33 @@ public sealed class DocumentViewPdfExportTests
             ops.OfType<PdfLine>().Should().Contain(line => line.Color == new PdfColor(0x00, 0xAA, 0x00));
             firstTextIndex.Should().BeGreaterThan(0);
             ops.Take(firstTextIndex).Any(op => op is PdfFillRect or PdfStrokeRect or PdfLine).Should().BeTrue();
+        }, CancellationToken.None);
+
+    [Fact]
+    public Task BuildPdfContent_PreservesStyledCellBorderGeometry() =>
+        Session.Dispatch(() =>
+        {
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            var table = Table.Create(1, 1);
+            table.Rows[0].Cells[0].Borders = new CellBorders
+            {
+                Top = new CellBorderEdge(BorderLineStyle.Wave, "#123456", 1),
+                Bottom = new CellBorderEdge(BorderLineStyle.Dashed, "#234567", 1),
+                Left = new CellBorderEdge(BorderLineStyle.Dotted, "#345678", 1)
+            };
+            document.Blocks.Add(table);
+            var view = new DocumentView();
+            view.LoadDocument(document);
+
+            var ops = FlattenPdfOps(view.BuildPdfContent().Pages.SelectMany(page => page.Ops)).ToList();
+            var wave = ops.OfType<PdfPath>().Single(path => path.StrokeColor == new PdfColor(0x12, 0x34, 0x56));
+            wave.Contours.Single().Segments.Count.Should().BeGreaterThan(2);
+            ops.OfType<PdfOpacityGroup>().Should().Contain(group => group.Opacity == TableCellBorderVisualPlanner.WaveStrokeOpacity);
+            ops.OfType<PdfPath>().Should().Contain(path => path.StrokeColor == new PdfColor(0x23, 0x45, 0x67)
+                && path.StrokeDash != null);
+            ops.OfType<PdfPath>().Should().Contain(path => path.StrokeColor == new PdfColor(0x34, 0x56, 0x78)
+                && path.StrokeDash != null);
         }, CancellationToken.None);
 
     [Fact]
@@ -2122,6 +2510,67 @@ public sealed class DocumentViewPdfExportTests
         }, CancellationToken.None);
 
     [Fact]
+    public Task BuildPdfContent_UsesFirstAndEvenHeaderWatermarks()
+        => Session.Dispatch(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            doc.Page.WidthPt = 260;
+            doc.Page.HeightPt = 180;
+            doc.Page.MarginTopPt = 18;
+            doc.Page.MarginBottomPt = 18;
+            doc.Page.DifferentFirstPage = true;
+            doc.Page.DifferentOddEvenPages = true;
+            doc.Page.UseHeaderWatermarkVariants = true;
+            doc.Page.WatermarkOptions = new WatermarkOptions("DEFAULT");
+            doc.FirstHeader = new HeaderFooter { WatermarkOptions = new WatermarkOptions("FIRST") };
+            doc.EvenHeader = new HeaderFooter { WatermarkOptions = new WatermarkOptions("EVEN") };
+            for (var i = 0; i < 30; i++)
+                doc.Blocks.Add(new Paragraph($"Body line {i}"));
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            var pages = view.BuildPdfContent().Pages;
+            pages.Count.Should().BeGreaterThanOrEqualTo(3);
+            for (var i = 0; i < pages.Count; i++)
+            {
+                var marks = FlattenPdfOps(pages[i].Ops).OfType<PdfText>()
+                    .Select(text => text.Text).Where(text => text is "FIRST" or "EVEN" or "DEFAULT");
+                marks.Should().Equal(i == 0 ? "FIRST" : i % 2 == 1 ? "EVEN" : "DEFAULT");
+            }
+        }, CancellationToken.None);
+
+    [Fact]
+    public Task BuildPdfContent_UsesOwningSectionWatermark()
+        => Session.Dispatch(() =>
+        {
+            foreach (var (first, last) in new (string?, string?)[]
+                { ("FIRST", "LAST"), ("FIRST", null), (null, "LAST") })
+            {
+                var document = TextDocument.CreateEmpty();
+                document.Blocks.Clear();
+                document.Page.WatermarkOptions = last is null ? null : new WatermarkOptions(last);
+                var firstPage = new PageSettings
+                {
+                    WatermarkOptions = first is null ? null : new WatermarkOptions(first)
+                };
+                document.Blocks.Add(new Paragraph("First body")
+                {
+                    SectionBreak = new Section(firstPage, SectionBreakKind.NextPage)
+                });
+                document.Blocks.Add(new Paragraph("Last body"));
+                var view = new DocumentView();
+                view.LoadDocument(document);
+                var pages = view.BuildPdfContent().Pages;
+                pages.Should().HaveCount(2);
+                string[] Watermarks(int page) => FlattenPdfOps(pages[page].Ops)
+                    .OfType<PdfText>().Select(text => text.Text)
+                    .Where(text => text is "FIRST" or "LAST").ToArray();
+                Watermarks(0).Should().Equal(first is null ? [] : new[] { first });
+                Watermarks(1).Should().Equal(last is null ? [] : new[] { last });
+            }
+        }, CancellationToken.None);
+
+    [Fact]
     public Task BuildPdfContent_IncludesPictureWatermarkGeometryRotationAndOpacity() =>
         Session.Dispatch(() =>
         {
@@ -2204,6 +2653,8 @@ public sealed class DocumentViewPdfExportTests
                 },
             });
             document.Blocks.Add(new Paragraph("Third"));
+            document.Blocks.Add(new Paragraph("Fourth"));
+            document.Blocks.Add(new Paragraph("Fifth"));
 
             var view = new DocumentView();
             view.LoadDocument(document);
@@ -2214,7 +2665,7 @@ public sealed class DocumentViewPdfExportTests
                 .Where(text => text.Color == new PdfColor(0x60, 0x60, 0x60))
                 .ToArray();
 
-            lineNumbers.Select(text => text.Text).Should().Equal("3", "5");
+            lineNumbers.Select(text => text.Text).Should().Equal("4", "6");
             lineNumbers.Should().OnlyContain(text => text.FontSize == 8 && text.X < document.Page.MarginLeftPt);
             ops.IndexOf(lineNumbers[0]).Should().BeLessThan(
                 ops.FindIndex(op => op is PdfText text && text.Text.Contains("First", StringComparison.Ordinal)));
@@ -2230,6 +2681,12 @@ public sealed class DocumentViewPdfExportTests
                     gutterInk++;
             }
             gutterInk.Should().BeGreaterThan(3);
+
+            document.Page.LineNumberDistanceTwips = 225;
+            view.LoadDocument(document);
+            var spacedNumber = view.BuildPdfContent().Pages.Single().Ops.OfType<PdfText>()
+                .First(text => text.Color == new PdfColor(0x60, 0x60, 0x60));
+            spacedNumber.X.Should().BeApproximately(lineNumbers[0].X - 5.25, 0.01);
         }, CancellationToken.None);
 
     [Fact]
@@ -2355,10 +2812,98 @@ public sealed class DocumentViewPdfExportTests
             flattened.IndexOf(planText).Should().BeLessThan(flattened.IndexOf(shipText));
             flattened.IndexOf(shipText).Should().BeLessThan(flattened.IndexOf(reviewText));
             flattened.IndexOf(reviewText).Should().BeLessThan(flattened.IndexOf(tailText));
-            ops.OfType<PdfFillRect>().Should().Contain(fill => fill.Color == new PdfColor(0xF9, 0xF9, 0xF9));
+            texts.Select(text => text.Text).Should().NotContain("SmartArt (Process)");
             PortablePdfWriter.WriteToBytes(pdf).Should().StartWith(Encoding.ASCII.GetBytes("%PDF-"));
             using var rendered = SKBitmap.Decode(SkiaPdfWriter.RenderPagesToPng(pdf, dpi: 96).Single());
             CountNonWhitePixels(rendered).Should().BeGreaterThan(500);
+        }, CancellationToken.None);
+
+    [Fact]
+    public Task BuildPdfContent_SmartArtLabelsScaleWithTheirDiagramViewport() =>
+        Session.Dispatch(() =>
+        {
+            foreach (var (kind, layout) in new[]
+            {
+                (SmartArtKind.List, "list1"),
+                (SmartArtKind.Hierarchy, "orgchart1"),
+                (SmartArtKind.List, "cycle1"),
+                (SmartArtKind.List, "pyramid1")
+            })
+            foreach (var width in new[] { 120.0, 240.0 })
+            {
+                var art = SmartArt.Create(kind, ["Alpha", "Beta", "Gamma", "Delta"]);
+                art.LayoutId = layout;
+                art.WidthPt = width;
+                art.HeightPt = width / 2;
+                art.ColorSchemeId = "accent2";
+                art.StyleId = "flat1";
+                var plan = ChartSmartArtVisualPlanner.BuildSmartArtPlan(art);
+                var geometryWidth = plan.HierarchyGeometry?.NaturalWidth ?? plan.LayoutGeometry!.NaturalWidth;
+                var geometryHeight = plan.HierarchyGeometry?.NaturalHeight ?? plan.LayoutGeometry!.NaturalHeight;
+                var widthDip = width * 96 / 72;
+                var heightDip = widthDip / 2;
+                var inset = layout is "orgchart1" or "pyramid1" ? 0 : Math.Min(6, Math.Min(widthDip, heightDip) / 4);
+                var scale = Math.Min((widthDip - 2 * inset) / geometryWidth, (heightDip - 2 * inset) / geometryHeight);
+                if (layout == "pyramid1" && geometryWidth == 300 && geometryHeight == 150)
+                    scale *= 0.75;
+
+                var document = TextDocument.CreateEmpty();
+                document.Paragraphs.Single().Runs.Add(new Run(string.Empty, RunFormatting.Default) { SmartArt = art });
+                var view = new DocumentView();
+                view.LoadDocument(document);
+                var label = FlattenPdfOps(view.BuildPdfContent().Pages.SelectMany(page => page.Ops))
+                    .OfType<PdfText>().Single(text => text.Text == "Alpha");
+                label.FontSize.Should().BeApproximately(Math.Max(1, plan.Nodes[0].FontSizeDip * scale * 72 / 96), 0.001);
+            }
+        }, CancellationToken.None);
+
+    [Fact]
+    public Task BuildPdfContent_WrapsSmartArtLabelsWithinTheNode() =>
+        Session.Dispatch(() =>
+        {
+            var art = SmartArt.Create(SmartArtKind.List, ["A long label with several words that should wrap"]);
+            art.LayoutId = "list1";
+            art.WidthPt = 150;
+            art.HeightPt = 100;
+            var document = TextDocument.CreateEmpty();
+            document.Paragraphs.Single().Runs.Add(new Run(string.Empty, RunFormatting.Default) { SmartArt = art });
+            var view = new DocumentView();
+            view.LoadDocument(document);
+
+            var labels = FlattenPdfOps(view.BuildPdfContent().Pages.SelectMany(page => page.Ops))
+                .OfType<PdfText>().Where(text => !string.IsNullOrWhiteSpace(text.Text)).ToList();
+            labels.Count.Should().BeGreaterThan(1);
+            labels.Select(text => text.Y).Distinct().Count().Should().BeGreaterThan(1);
+            string.Join(" ", labels.Select(text => text.Text)).Should().Be("A long label with several words that should wrap");
+        }, CancellationToken.None);
+
+    [Fact]
+    public Task BuildPdfContent_NativeSmartArtLayoutsHaveNoDiagnosticFrameOrCaption() =>
+        Session.Dispatch(() =>
+        {
+            foreach (var (kind, layout) in new[]
+            {
+                (SmartArtKind.List, "list1"),
+                (SmartArtKind.Process, "process1"),
+                (SmartArtKind.Hierarchy, "orgchart1"),
+                (SmartArtKind.List, "cycle1"),
+                (SmartArtKind.List, "matrix1")
+            })
+            {
+                var art = SmartArt.Create(kind, ["Alpha", "Beta", "Gamma"]);
+                art.LayoutId = layout;
+                var document = TextDocument.CreateEmpty();
+                document.Paragraphs.Single().Runs.Add(new Run(string.Empty, RunFormatting.Default) { SmartArt = art });
+                var view = new DocumentView();
+                view.LoadDocument(document);
+
+                var ops = FlattenPdfOps(view.BuildPdfContent().Pages.SelectMany(page => page.Ops)).ToList();
+                var texts = ops.OfType<PdfText>().Select(text => text.Text).ToArray();
+                texts.Should().Contain("Alpha").And.Contain("Beta").And.Contain("Gamma");
+                texts.Should().NotContain(text => text.StartsWith("SmartArt (", StringComparison.Ordinal));
+                ops.OfType<PdfFillRect>().Should().NotContain(fill => fill.Color == new PdfColor(0xF9, 0xF9, 0xF9));
+                ops.OfType<PdfPath>().Should().NotBeEmpty();
+            }
         }, CancellationToken.None);
 
     [Fact]
@@ -3006,6 +3551,159 @@ public sealed class DocumentViewPdfExportTests
             var outline = group.Ops.OfType<PdfStrokeRect>().Single();
             outline.Dash.Should().NotBeNull();
             outline.Dash!.Segments.Should().Equal(4, 2, 1, 2);
+        }, CancellationToken.None);
+
+    [Fact]
+    public Task BuildPdfContent_TracksMixedSpacingInContextuallyShapedTextBox() =>
+        Session.Dispatch(() =>
+        {
+            double HebrewX(double spacing)
+            {
+                var document = TextDocument.CreateEmpty();
+                document.Blocks.Clear();
+                var shape = new Shape(ShapeKind.TextBox, 200, 80, "#FFFFFF")
+                {
+                    Placement = new FloatingPlacement { Wrapping = ImageWrapping.InFront }
+                };
+                var text = new Paragraph();
+                text.Runs.Add(new Run("\u05d0\u05d1 ", RunFormatting.Default with { FontSizePt = 12 }));
+                text.Runs.Add(new Run("ab", RunFormatting.Default with { FontSizePt = 12, CharacterSpacingPt = spacing }));
+                shape.TextParagraphs.Add(text);
+                var anchor = new Paragraph();
+                anchor.Runs.Add(Run.FromShape(shape));
+                document.Blocks.Add(anchor);
+                var view = new DocumentView();
+                view.LoadDocument(document);
+                view.Measure(new global::Avalonia.Size(800, 1200));
+                return view.BuildPdfContent().Pages.SelectMany(p => p.Ops).OfType<PdfText>()
+                    .Single(p => p.Text == "\u05d0\u05d1").X;
+            }
+
+            HebrewX(2).Should().BeGreaterThan(HebrewX(0) + 2);
+        }, CancellationToken.None);
+
+    [Fact]
+    public Task BuildPdfContent_ExportsNativeShapedTextBoxDisplayCapitals() =>
+        Session.Dispatch(() =>
+        {
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            var shape = new Shape(ShapeKind.TextBox, 144, 80, "#FFFFFF")
+            {
+                Placement = new FloatingPlacement { Wrapping = ImageWrapping.InFront }
+            };
+            var text = new Paragraph();
+            text.Runs.Add(new Run("\u05d0a", RunFormatting.Default with { AllCaps = true }));
+            shape.TextParagraphs.Add(text);
+            var anchor = new Paragraph();
+            anchor.Runs.Add(Run.FromShape(shape));
+            document.Blocks.Add(anchor);
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.Measure(new global::Avalonia.Size(800, 1200));
+            var letters = view.BuildPdfContent().Pages.SelectMany(p => p.Ops).OfType<PdfText>();
+            letters.Should().Contain(p => p.Text.Contains("A"));
+            text.PlainText.Should().Be("\u05d0a");
+        }, CancellationToken.None);
+
+    [Fact]
+    public Task BuildPdfContent_ExportsTrackedTextBoxCapitalsAtSeparatePositions() =>
+        Session.Dispatch(() =>
+        {
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            var shape = new Shape(ShapeKind.TextBox, 144, 80, "#FFFFFF")
+            {
+                Placement = new FloatingPlacement { Wrapping = ImageWrapping.InFront }
+            };
+            var text = new Paragraph();
+            text.Runs.Add(new Run("ab", RunFormatting.Default with
+            {
+                AllCaps = true, CharacterSpacingPt = 2, FontSizePt = 10
+            }));
+            shape.TextParagraphs.Add(text);
+            var anchor = new Paragraph();
+            anchor.Runs.Add(Run.FromShape(shape));
+            document.Blocks.Add(anchor);
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.Measure(new global::Avalonia.Size(800, 1200));
+            var letters = view.BuildPdfContent().Pages.SelectMany(p => p.Ops).OfType<PdfText>()
+                .Where(p => p.Text is "A" or "B").OrderBy(p => p.X).ToArray();
+            letters.Should().HaveCount(2);
+            letters[1].X.Should().BeGreaterThan(letters[0].X + 7);
+            text.PlainText.Should().Be("ab");
+        }, CancellationToken.None);
+
+    [Fact]
+    public Task BuildPdfContent_ExportsTextBoxCharacterShadingAndJoinedBorder() =>
+        Session.Dispatch(() =>
+        {
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            var shape = new Shape(ShapeKind.TextBox, 144, 80, "#FFFFFF")
+            {
+                Placement = new FloatingPlacement { Wrapping = ImageWrapping.InFront }
+            };
+            var text = new Paragraph();
+            text.Runs.Add(new Run("Decorated", RunFormatting.Default with
+            {
+                CharacterShadingHex = "#FFFF00", CharacterShadingPattern = ShadingPattern.Pct25,
+                CharacterBorder = new ParagraphBorder("#C00000", 1) { LineStyle = BorderLineStyle.Dashed }
+            }));
+            shape.TextParagraphs.Add(text);
+            var anchor = new Paragraph();
+            anchor.Runs.Add(Run.FromShape(shape));
+            document.Blocks.Add(anchor);
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.Measure(new global::Avalonia.Size(800, 1200));
+
+            var ops = view.BuildPdfContent().Pages.SelectMany(p => p.Ops).ToList();
+            var shade = ops.OfType<PdfFillRectPattern>().Single(p => p.Pattern.CustomRecipe is not null);
+            var borders = ops.OfType<PdfPath>().Where(p => p.StrokeColor == new PdfColor(0xC0, 0, 0)).ToArray();
+            borders.Should().HaveCount(4);
+            ops.IndexOf(shade).Should().BeLessThan(ops.IndexOf(borders[0]));
+            ops.IndexOf(borders[0]).Should().BeLessThan(ops.FindIndex(p => p is PdfText t && t.Text.Contains("Decorated")));
+            SkiaPdfWriter.WriteToBytes(view.BuildPdfContent()).Should().StartWith(Encoding.ASCII.GetBytes("%PDF-"));
+        }, CancellationToken.None);
+
+    [Fact]
+    public Task BuildPdfContent_ExportsTextBoxParagraphShadingAndBorderBeforeText() =>
+        Session.Dispatch(() =>
+        {
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            var shape = new Shape(ShapeKind.TextBox, 144, 80, "#FFFFFF")
+            {
+                Placement = new FloatingPlacement { Wrapping = ImageWrapping.InFront }
+            };
+            var text = new Paragraph
+            {
+                Formatting = ParagraphFormatting.Default with
+                {
+                    ShadingColorHex = "#FFFF00", ShadingPattern = ShadingPattern.Pct25,
+                    Border = new ParagraphBorder("#C00000", 1, BottomOnly: true)
+                    { LineStyle = BorderLineStyle.Dashed }
+                }
+            };
+            text.Runs.Add(new Run("Decorated"));
+            shape.TextParagraphs.Add(text);
+            var anchor = new Paragraph();
+            anchor.Runs.Add(Run.FromShape(shape));
+            document.Blocks.Add(anchor);
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.Measure(new global::Avalonia.Size(800, 1200));
+
+            var ops = view.BuildPdfContent().Pages.SelectMany(p => p.Ops).ToList();
+            var shade = ops.OfType<PdfFillRectPattern>().Single(p => p.Pattern.CustomRecipe is not null);
+            shade.Pattern.CustomRecipe!.Primitives.Should().HaveCount(5);
+            var border = ops.OfType<PdfPath>().Single(p => p.StrokeDash is not null
+                && p.StrokeColor == new PdfColor(0xC0, 0, 0));
+            ops.IndexOf(shade).Should().BeLessThan(ops.IndexOf(border));
+            ops.IndexOf(border).Should().BeLessThan(ops.FindIndex(p => p is PdfText t && t.Text.Contains("Decorated")));
+            SkiaPdfWriter.WriteToBytes(view.BuildPdfContent()).Should().StartWith(Encoding.ASCII.GetBytes("%PDF-"));
         }, CancellationToken.None);
 
     [Fact]

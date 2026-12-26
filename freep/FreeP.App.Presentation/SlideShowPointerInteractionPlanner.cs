@@ -25,10 +25,12 @@ public static class SlideShowPointerInteractionPlanner
     public static SlideShowPointerClickIntent PlanClick(
         Slide? slide,
         Presentation presentation,
-        SlideShowCanvasPointer pointer)
+        SlideShowCanvasPointer pointer,
+        Func<SlideShape, SlideShowPoint, Hyperlink?>? textHitTest = null,
+        Func<uint, SlideShowPointerState>? visibility = null)
     {
         ArgumentNullException.ThrowIfNull(presentation);
-        return SlideShowHostPlanner.PlanPointerClick(slide, MapToSlide(pointer), presentation);
+        return SlideShowHostPlanner.PlanPointerClick(slide, MapToSlide(pointer), presentation, textHitTest, visibility);
     }
 
     public static Hyperlink? HitTestHyperlink(

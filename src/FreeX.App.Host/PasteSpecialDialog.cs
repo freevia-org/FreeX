@@ -37,6 +37,7 @@ public sealed partial class PasteSpecialDialog : Window
     private readonly IReadOnlyDictionary<PasteSpecialDialogMode, RadioButton> _pasteChoiceButtons;
     private readonly IReadOnlyDictionary<PasteSpecialOperation, RadioButton> _operationButtons;
     private bool _pasteLinkRequested;
+    private readonly bool _pictureOnly;
 
     public PasteSpecialDialogMode Mode
     {
@@ -77,8 +78,9 @@ public sealed partial class PasteSpecialDialog : Window
     public PasteSpecialDialogSelection Selection =>
         PasteSpecialPlanner.CreateSelection(Mode, Operation, SkipBlanks, Transpose, KeepColumnWidths, PasteLink);
 
-    public PasteSpecialDialog()
+    public PasteSpecialDialog(bool pictureOnly = false)
     {
+        _pictureOnly = pictureOnly;
         var surface = PasteSpecialPlanner.Surface;
 
         Title = surface.Title.ResolveWpf(UiText.Get);
@@ -152,6 +154,22 @@ public sealed partial class PasteSpecialDialog : Window
             [PasteSpecialOperation.Multiply] = _opMultiply,
             [PasteSpecialOperation.Divide] = _opDivide,
         };
+        if (pictureOnly)
+        {
+            foreach (var (mode, button) in _pasteChoiceButtons)
+            {
+                button.IsEnabled = mode == PasteSpecialDialogMode.Picture;
+                button.IsChecked = mode == PasteSpecialDialogMode.Picture;
+            }
+
+            _pasteLinkButton.IsEnabled = false;
+            _skipBlanks.IsEnabled = false;
+            _transpose.IsEnabled = false;
+            _keepColumnWidths.IsEnabled = false;
+            foreach (var button in _operationButtons.Values)
+                button.IsEnabled = false;
+        }
+
         ApplyAutomationMetadata();
 
         stack.Children.Add(CreatePasteGroup());
@@ -165,6 +183,13 @@ public sealed partial class PasteSpecialDialog : Window
 
     private void FocusInitialKeyboardTarget()
     {
+        if (_pictureOnly)
+        {
+            _rbPicture.Focus();
+            Keyboard.Focus(_rbPicture);
+            return;
+        }
+
         _rbAll.Focus();
         Keyboard.Focus(_rbAll);
     }

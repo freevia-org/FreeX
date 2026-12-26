@@ -430,19 +430,22 @@ public sealed partial class FormulaEvaluator
 
     private static ScalarValue EvaluateDirectLarge(DirectSelectionBuffer numbers, double k, bool topLevelFunction)
     {
-        var ordinal = (int)k;
-        if (ordinal < 1 || ordinal > numbers.Count)
+        // LARGE rounds fractional ranks up, but rejects ranks below one.
+        if (k < 1) return ErrorValue.Num;
+        var rank = Math.Ceiling(k);
+        if (!double.IsFinite(rank) || rank < 1 || rank > numbers.Count)
             return ErrorValue.Num;
 
+        var ordinal = (int)rank;
         var value = SelectDirectKthSmallest(numbers, numbers.Count - ordinal);
         return topLevelFunction ? new NumberValue(value) : FastNumberResult(value);
     }
 
     private static ScalarValue EvaluateDirectSmall(DirectSelectionBuffer numbers, double k, bool topLevelFunction)
     {
-        var ordinal = (int)k;
-        if (ordinal < 1 || ordinal > numbers.Count)
+        if (!double.IsFinite(k) || k < 1 || k > numbers.Count)
             return ErrorValue.Num;
+        var ordinal = (int)k;
 
         var value = SelectDirectKthSmallest(numbers, ordinal - 1);
         return topLevelFunction ? new NumberValue(value) : FastNumberResult(value);
@@ -488,6 +491,7 @@ public sealed partial class FormulaEvaluator
 
     private static ScalarValue EvaluateDirectQuartileInc(DirectSelectionBuffer numbers, double quartile)
     {
+        if (quartile < 0) return ErrorValue.Num;
         var rawQuartile = (int)Math.Truncate(quartile);
         if (rawQuartile < 0 || rawQuartile > 4)
             return ErrorValue.Num;

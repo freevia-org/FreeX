@@ -57,9 +57,8 @@ public sealed partial class FormulaEvaluator
         if (IsLinkedDataTypeFieldAccessShape(node.Name))
             return ErrorValue.Field;
 
-        // Local LET/LAMBDA bindings shadow workbook named ranges (and any explicit sheet
-        // qualifier below, which can never apply to a purely local binding).
-        var binding = context.TryResolveLambdaBinding(node.Name);
+        // Explicit sheet references cannot refer to a local LET/LAMBDA binding.
+        var binding = node.SheetQualifier is null ? context.TryResolveLambdaBinding(node.Name) : null;
         if (binding is not null) return binding;
 
         // An explicit sheet qualifier (the "Sheet2" in "Sheet2!MyName") forces resolution
@@ -156,16 +155,16 @@ public sealed partial class FormulaEvaluator
     {
         isFormula = false;
         var workbook = context.CurrentWorkbook;
-        var sheet = context.CurrentSheet;
-        if (workbook is null || sheet is null) return false;
+        var scope = context.NameLookupSheetId;
+        if (workbook is null || scope is not { } sheetId) return false;
 
-        if (workbook.ScopedNamedFormulas.ContainsKey((name, sheet.Id)))
+        if (workbook.ScopedNamedFormulas.ContainsKey((name, sheetId)))
         {
             isFormula = true;
             return true;
         }
 
-        return workbook.ScopedNamedRanges.ContainsKey((name, sheet.Id));
+        return workbook.ScopedNamedRanges.ContainsKey((name, sheetId));
     }
 
     /// <summary>
@@ -189,7 +188,7 @@ public sealed partial class FormulaEvaluator
         // reflects the formula's real defining scope, not just the calling cell's sheet.
         FreeX.Core.Model.SheetId? scopeSheetId =
             IsSheetScopedName(name, context, out var isScopedFormula) && isScopedFormula
-                ? context.CurrentSheet!.Id
+                ? context.NameLookupSheetId
                 : null;
 
         result = EvaluateNamedFormulaText(name, formulaText, context, scopeSheetId);
@@ -224,7 +223,10 @@ public sealed partial class FormulaEvaluator
         {
             var ast = GetOrParseFormula(formulaText);
             ast = ApplyRelativeNameAnchor(ast, context);
-            return EvaluateNamedFormulaAst(ast, context);
+            // Excel writes a sheet qualifier for a local name captured by a definition.
+            // Unqualified names inside the definition refer to workbook names, independently
+            // of the sheet containing the formula that invokes it.
+            return EvaluateNamedFormulaAst(ast, new NamedFormulaEvalContext(context));
         }
         catch (FormulaEvalException ex)
         {
@@ -391,7 +393,19 @@ public sealed partial class FormulaEvaluator
         range = null!;
         error = null;
 
-        if (!TryEvaluateNamedFormula(name, context, out var result))
+        ScalarValue result;
+        if (context.CurrentWorkbook is { } workbook && context.CurrentSheet is { } sheet)
+        {
+            var text = workbook.TryGetNamedFormulaText(name, sheet.Id);
+            if (text is not null)
+            {
+                var scope = workbook.ScopedNamedFormulas.ContainsKey((name, sheet.Id)) ? sheet.Id : (FreeX.Core.Model.SheetId?)null;
+                result = EvaluateNamedFormulaText(name, text, context, scope);
+            }
+            else if (!TryEvaluateNamedFormula(name, context, out result))
+                return false;
+        }
+        else if (!TryEvaluateNamedFormula(name, context, out result))
             return false;
 
         if (result is RangeValue rangeValue)
@@ -839,7 +853,7 @@ public sealed partial class FormulaEvaluator
             if (IsLinkedDataTypeFieldAccessShape(named.Name))
                 return ErrorValue.Field;
 
-            var binding = context.TryResolveLambdaBinding(named.Name);
+            var binding = named.SheetQualifier is null ? context.TryResolveLambdaBinding(named.Name) : null;
             if (binding is not null)
                 return binding;
 
@@ -1347,7 +1361,7 @@ public sealed partial class FormulaEvaluator
         return false;
     }
 
-    private static bool TryEvaluateReferenceDimensionFunction(
+    private bool TryEvaluateReferenceDimensionFunction(
         string functionName,
         FunctionCallNode node,
         IEvalContext context,
@@ -1356,6 +1370,24 @@ public sealed partial class FormulaEvaluator
         result = BlankValue.Instance;
         if (node.Arguments.Count != 1 || functionName is not ("ROWS" or "COLUMNS" or "AREAS" or "ROW" or "COLUMN"))
             return false;
+
+        if (node.Arguments[0] is FunctionCallNode { FunctionName: "XLOOKUP" } lookup)
+        {
+            var reference = EvaluateXlookupAsReference(lookup, context);
+            if (reference is ErrorValue error) { result = error; return true; }
+            if (reference is not RangeValue selected) return false;
+            result = functionName switch
+            {
+                "ROW" => BuildPositionalNumbers(selected.StartRow, selected.StartRow + (uint)selected.RowCount - 1,
+                    selected.StartCol, selected.SheetName, isRow: true),
+                "COLUMN" => BuildPositionalNumbers(selected.StartCol, selected.StartCol + (uint)selected.ColCount - 1,
+                    selected.StartRow, selected.SheetName, isRow: false),
+                "ROWS" => new NumberValue(selected.RowCount),
+                "COLUMNS" => new NumberValue(selected.ColCount),
+                _ => new NumberValue(1)
+            };
+            return true;
+        }
 
         if (TryResolveStructuredArgumentRange(node.Arguments[0], context, out var structuredRange))
         {
@@ -1446,7 +1478,7 @@ public sealed partial class FormulaEvaluator
     private static bool TryResolveNamedRangeNodeToRawRangeRef(NamedRangeNode node, IEvalContext context, out RangeRefNode range)
     {
         range = null!;
-        if (context.TryResolveLambdaBinding(node.Name) is not null)
+        if (node.SheetQualifier is null && context.TryResolveLambdaBinding(node.Name) is not null)
             return false;
 
         FreeX.Core.Model.GridRange? gridRange;
@@ -1726,7 +1758,7 @@ public sealed partial class FormulaEvaluator
             NamedRangeNode nm => ResolveNamedRangeNodeAsReference(nm, context) is RangeValue ? TrueValue : FalseValue,
             // INDEX/CHOOSE both count as reference-returning for ISREF too, the same as OFFSET/
             // INDIRECT -- see R55-formula-lookup-offset-indirect-5-2.
-            FunctionCallNode fn when fn.FunctionName is "OFFSET" or "INDIRECT" or "INDEX" or "CHOOSE"
+            FunctionCallNode fn when fn.FunctionName is "OFFSET" or "INDIRECT" or "INDEX" or "CHOOSE" or "XLOOKUP"
                 => EvaluateReferenceReturningIsRef(fn, context),
             _                 => FalseValue
         };
@@ -1734,6 +1766,9 @@ public sealed partial class FormulaEvaluator
 
     private ScalarValue EvaluateReferenceReturningIsRef(FunctionCallNode node, IEvalContext context)
     {
+        if (node.FunctionName == "XLOOKUP")
+            return EvaluateXlookupAsReference(node, context) is RangeValue ? TrueValue : FalseValue;
+
         var value = EvaluateNode(node, context);
 
         return value is ErrorValue error
@@ -1904,7 +1939,7 @@ public sealed partial class FormulaEvaluator
         ScalarValue reference;
         if (node is NamedRangeNode named)
             reference = ResolveNamedRangeNodeAsReference(named, context);
-        else if (node is FunctionCallNode fn && fn.FunctionName is "OFFSET" or "INDIRECT" or "INDEX" or "CHOOSE")
+        else if (node is FunctionCallNode fn && fn.FunctionName is "OFFSET" or "INDIRECT" or "INDEX" or "CHOOSE" or "XLOOKUP")
             reference = EvaluateReferenceReturningFunction(fn, context);
         else
             return null;
@@ -1950,7 +1985,7 @@ public sealed partial class FormulaEvaluator
         // INDEX/CHOOSE both count as reference-returning for ISFORMULA/FORMULATEXT's argument too,
         // the same as OFFSET/INDIRECT (and the same as the r55 ISREF/CELL fixes) -- see
         // R55-formula-lookup-offset-indirect-5-2 and R56-formula-information-fns-5-1.
-        if (node is FunctionCallNode fn && fn.FunctionName is "OFFSET" or "INDIRECT" or "INDEX" or "CHOOSE")
+        if (node is FunctionCallNode fn && fn.FunctionName is "OFFSET" or "INDIRECT" or "INDEX" or "CHOOSE" or "XLOOKUP")
         {
             var reference = EvaluateReferenceReturningFunction(fn, context);
             if (reference is ErrorValue error)
@@ -2065,13 +2100,66 @@ public sealed partial class FormulaEvaluator
 
         // INDEX/CHOOSE both count as reference-returning for CELL's reference argument too, the
         // same as OFFSET/INDIRECT -- see R55-formula-lookup-offset-indirect-5-2.
-        if (node is FunctionCallNode fn && fn.FunctionName is "OFFSET" or "INDIRECT" or "INDEX" or "CHOOSE")
+        if (node is FunctionCallNode fn && fn.FunctionName is "OFFSET" or "INDIRECT" or "INDEX" or "CHOOSE" or "XLOOKUP")
         {
             var value = EvaluateReferenceReturningFunction(fn, context);
             return value is ErrorValue or RangeValue ? value : ErrorValue.Value;
         }
 
         return ErrorValue.Value;
+    }
+
+    private ScalarValue EvaluateXlookupAsReference(FunctionCallNode node, IEvalContext context)
+    {
+        if (node.Arguments.Count is < 3 or > 6) return ErrorValue.Value;
+        var lookup = EvaluateArrayOperand(node.Arguments[1], context);
+        if (lookup is ErrorValue lookupError) return lookupError;
+        int rows = lookup is RangeValue lookupRange ? lookupRange.RowCount : 1;
+        int cols = lookup is RangeValue lookupRange2 ? lookupRange2.ColCount : 1;
+        if (rows != 1 && cols != 1) return ErrorValue.Value;
+        var returnValue = EvaluateArrayOperand(node.Arguments[2], context);
+        if (returnValue is ErrorValue returnError) return returnError;
+        int returnRows = returnValue is RangeValue returnRange ? returnRange.RowCount : 1;
+        int returnCols = returnValue is RangeValue returnRange2 ? returnRange2.ColCount : 1;
+        if ((cols == 1 && returnRows != rows) || (rows == 1 && returnCols != cols)) return ErrorValue.Value;
+        var matchArgs = new List<FormulaNode> { node.Arguments[0], node.Arguments[1] };
+        if (node.Arguments.Count > 4) matchArgs.Add(node.Arguments[4]);
+        if (node.Arguments.Count > 5) matchArgs.Add(node.Arguments[5]);
+        var match = EvaluateNode(new FunctionCallNode("XMATCH", matchArgs), context);
+        if (match == ErrorValue.NA && node.Arguments.Count >= 4 && node.Arguments[3] is not OmittedArgumentNode)
+        {
+            // A lookup-value error propagates; only a missing match selects if_not_found.
+            if (EvaluateNode(node.Arguments[0], context) is ErrorValue valueError) return valueError;
+            return EvaluateReferenceOrValue(node.Arguments[3], context);
+        }
+        if (match is ErrorValue) return match;
+        if (match is not NumberValue index) return ErrorValue.Value;
+        var indexNode = new NumberNode(index.Value);
+        FormulaNode[] indexArgs = cols == 1
+            ? [node.Arguments[2], indexNode, new NumberNode(0)]
+            : [node.Arguments[2], new NumberNode(0), indexNode];
+        // For a single-column/row return, INDEX's zero axis retains the chosen cell.
+        return EvaluateIndexAsReference(new FunctionCallNode("INDEX", indexArgs), context);
+    }
+
+    private ScalarValue EvaluateReferenceOrValue(FormulaNode node, IEvalContext context)
+    {
+        if (node is FunctionCallNode { FunctionName: "IF" } conditional && conditional.Arguments.Count is 2 or 3)
+        {
+            var condition = EvaluateNode(conditional.Arguments[0], context);
+            if (condition is ErrorValue error) return error;
+            var taken = TryCoerceCondition(condition);
+            if (taken is null) return ErrorValue.Value;
+            return taken.Value
+                ? EvaluateReferenceOrValue(conditional.Arguments[1], context)
+                : conditional.Arguments.Count == 3
+                    ? EvaluateReferenceOrValue(conditional.Arguments[2], context)
+                    : FalseValue;
+        }
+        if (node is CellRefNode or RangeRefNode or NamedRangeNode or FullColumnRangeRefNode or FullRowRangeRefNode ||
+            node is FunctionCallNode { FunctionName: "INDEX" or "OFFSET" or "INDIRECT" or "CHOOSE" or "XLOOKUP" })
+            return EvaluateChooseAsReference(new FunctionCallNode("CHOOSE", [new NumberNode(1), node]), context);
+        return EvaluateNode(node, context);
     }
 
     private ScalarValue EvaluateReferenceReturningFunction(FunctionCallNode node, IEvalContext context)
@@ -2086,6 +2174,7 @@ public sealed partial class FormulaEvaluator
             // supported for OFFSET/INDIRECT/ANCHORARRAY here. See R55-formula-lookup-offset-
             // indirect-5-1/-2.
             "INDEX"    => EvaluateIndexAsReference(node, context),
+            "XLOOKUP"  => EvaluateXlookupAsReference(node, context),
             "CHOOSE"   => EvaluateChooseAsReference(node, context),
             _          => ErrorValue.Value
         };
@@ -2234,7 +2323,7 @@ public sealed partial class FormulaEvaluator
                 ? ErrorValue.Ref
                 : BuildRangeValueOrError(ToRangeRef(fullRowRange), context),
             NamedRangeNode namedRange => ResolveNamedRangeNodeAsReference(namedRange, context),
-            FunctionCallNode fn when fn.FunctionName is "OFFSET" or "INDIRECT" or "INDEX" or "CHOOSE" =>
+            FunctionCallNode fn when fn.FunctionName is "OFFSET" or "INDIRECT" or "INDEX" or "CHOOSE" or "XLOOKUP" =>
                 EvaluateReferenceReturningFunction(fn, context),
             FunctionCallNode fn when fn.FunctionName == "ANCHORARRAY" => EvaluateAnchorArray(fn, context),
             _ => ErrorValue.Value
@@ -2344,7 +2433,7 @@ public sealed partial class FormulaEvaluator
                 baseHeight = namedRange.RowCount; baseWidth = namedRange.ColCount;
                 baseSheet = namedRange.SheetName;
                 break;
-            case FunctionCallNode fn when fn.FunctionName is "OFFSET" or "INDIRECT" or "ANCHORARRAY" or "INDEX" or "CHOOSE":
+            case FunctionCallNode fn when fn.FunctionName is "OFFSET" or "INDIRECT" or "ANCHORARRAY" or "INDEX" or "CHOOSE" or "XLOOKUP":
                 // The base argument may itself be a reference-returning function call, e.g.
                 // OFFSET(INDIRECT("A1"),1,1), OFFSET(OFFSET(A1,0,0),1,1), OFFSET(INDEX(A1:A5,3),1,0),
                 // or OFFSET(CHOOSE(2,A1,B1),1,0) — all are valid in Excel: INDEX and CHOOSE return a

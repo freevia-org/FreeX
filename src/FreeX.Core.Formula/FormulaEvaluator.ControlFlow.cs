@@ -283,6 +283,11 @@ public sealed partial class FormulaEvaluator
         return idx >= 1 && idx < argumentCount ? idx : null;
     }
 
+    // IFS and SWITCH turn an omitted result slot into zero. A referenced empty cell remains
+    // blank, as it does for IF and CHOOSE, until the surrounding expression consumes it.
+    private ScalarValue EvaluateConditionalResult(FormulaNode node, IEvalContext context) =>
+        node is OmittedArgumentNode ? NumberValueFor(0d) : EvaluateArrayOperand(node, context);
+
     private ScalarValue EvaluateIfs(FunctionCallNode node, IEvalContext context)
     {
         if (node.Arguments.Count < 2 || node.Arguments.Count % 2 != 0) return ErrorValue.Value;
@@ -293,7 +298,7 @@ public sealed partial class FormulaEvaluator
             if (cond is RangeValue conditionRange) return EvaluateIfsConditionRange(node, context, conditionRange, i);
             bool? taken = TryCoerceCondition(cond);
             if (taken is null) return ErrorValue.Value;
-            if (taken.Value) return EvaluateArrayOperand(node.Arguments[i + 1], context);
+            if (taken.Value) return EvaluateConditionalResult(node.Arguments[i + 1], context);
         }
         return ErrorValue.NA;
     }
@@ -345,7 +350,7 @@ public sealed partial class FormulaEvaluator
             int resultIndex = i + 1;
             if (!resultCache.TryGetValue(resultIndex, out var result))
             {
-                result = EvaluateArrayOperand(node.Arguments[resultIndex], context);
+                result = EvaluateConditionalResult(node.Arguments[resultIndex], context);
                 resultCache[resultIndex] = result;
             }
 
@@ -404,7 +409,7 @@ public sealed partial class FormulaEvaluator
 
             valueCache[valueIndex] = val;
             if (BuiltInFunctions.ScalarEquals(expr, val))
-                return EvaluateArrayOperand(node.Arguments[valueIndex + 1], context);
+                return EvaluateConditionalResult(node.Arguments[valueIndex + 1], context);
         }
         return hasDefault ? EvaluateArrayOperand(node.Arguments[^1], context) : ErrorValue.NA;
     }
@@ -471,7 +476,7 @@ public sealed partial class FormulaEvaluator
             int resultIndex = valueIndex + 1;
             if (!resultCache.TryGetValue(resultIndex, out var result))
             {
-                result = EvaluateArrayOperand(node.Arguments[resultIndex], context);
+                result = EvaluateConditionalResult(node.Arguments[resultIndex], context);
                 resultCache[resultIndex] = result;
             }
 

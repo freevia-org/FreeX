@@ -134,9 +134,10 @@ public sealed class AvaloniaChartRenderer
             ClipToBounds = true,
             IsHitTestVisible = false,
         };
-
-        // Chart-area border (on top of background, under everything else).
-        AddChartAreaBorder(canvas, width, height);
+        // Chart text is printed/exported content: draw it with grayscale antialiasing so its
+        // glyph colors match the PDF and the macOS host instead of picking up subpixel (LCD)
+        // color fringes that differ by platform and dilute thin, colored labels.
+        TextOptions.SetTextRenderingMode(canvas, TextRenderingMode.Antialias);
 
         var isPie = layout.Series.Any(s => s.Kind == SeriesGeometryKind.PieSlices);
         // Surface charts draw their own walls/plot border (SurfacePrimitiveRole.Wall).
@@ -160,9 +161,12 @@ public sealed class AvaloniaChartRenderer
         }
 
         // Fix 2: Axis titles — render after axes so they don't overlap tick labels awkwardly.
-        RenderAxisTitle(canvas, layout.ValueAxis, layout.PlotArea);
-        RenderAxisTitle(canvas, layout.CategoryAxis, layout.PlotArea, categoryAxis: true);
-        if (layout.SecondaryValueAxis is not null)
+        var titleBelowTable = dataTable is null ? null : AvaloniaChartDataTablePlan.FindAutomaticBottomTitle(_chart, layout);
+        if (!ReferenceEquals(layout.ValueAxis, titleBelowTable))
+            RenderAxisTitle(canvas, layout.ValueAxis, layout.PlotArea);
+        if (!ReferenceEquals(layout.CategoryAxis, titleBelowTable))
+            RenderAxisTitle(canvas, layout.CategoryAxis, layout.PlotArea, categoryAxis: true);
+        if (layout.SecondaryValueAxis is not null && !ReferenceEquals(layout.SecondaryValueAxis, titleBelowTable))
             RenderAxisTitle(canvas, layout.SecondaryValueAxis, layout.PlotArea, isSecondary: true);
 
         var isTreemap = layout.Type == ModelChartType.Treemap;
@@ -176,7 +180,42 @@ public sealed class AvaloniaChartRenderer
         foreach (var series in layout.Series)
             RenderSeries(canvas, series, isTreemap ? layout.DataLabels : [], barSeriesCount);
 
+        if (layout.StackedSeriesLines.Count > 0)
+        {
+            var lineInkStart = canvas.Children.Count;
+            RenderSeriesLineConnectors(canvas, layout.StackedSeriesLines);
+            ClipPlotInk(canvas, lineInkStart);
+        }
+
+        var deviationInkStart = canvas.Children.Count;
+        foreach (var bar in layout.DeviationBars)
+        {
+            var color = (bar.IsRising ? _chart.UpBarFillThemeColor : _chart.DownBarFillThemeColor)
+                ?.Resolve(_theme) ?? bar.FillColor;
+            var rect = new AvaloniaRectangle
+            {
+                Width = bar.Rect.Width,
+                Height = bar.Rect.Height,
+                Fill = SolidBrush(color),
+            };
+            Canvas.SetLeft(rect, bar.Rect.Left);
+            Canvas.SetTop(rect, bar.Rect.Top);
+            canvas.Children.Add(rect);
+        }
+
+        ClipPlotInk(canvas, deviationInkStart);
+
+        // Trendlines overlay the complete plot, including later opaque series.
+        foreach (var series in layout.Series)
+        {
+            if (series.Trendline is { Points.Count: >= 2 } trendline)
+                RenderTrendline(canvas, trendline, series.SeriesIndex);
+            foreach (var additional in series.AdditionalTrendlines)
+                RenderTrendline(canvas, additional, series.SeriesIndex);
+        }
+
         // Whiskers overlay all series, including later stacked or overlapping bars.
+        var errorInkStart = canvas.Children.Count;
         foreach (var series in layout.Series)
         {
             if (series.ErrorBars is { Whiskers.Count: > 0 } errorBars)
@@ -185,11 +224,16 @@ public sealed class AvaloniaChartRenderer
                 RenderErrorBars(canvas, additional);
         }
 
+        ClipPlotInk(canvas, errorInkStart);
+
         RenderLegend(canvas, layout.Legend, layout.Series);
         RenderFreeLabels(canvas, layout.FreeLabels);
         // Treemap labels are rendered inline with white text inside RenderTreemapTiles.
         if (!isTreemap)
-            RenderDataLabels(canvas, layout.DataLabels, layout.Series);
+            RenderDataLabels(canvas, layout.DataLabels, layout.Series, layout.PlotArea);
+
+        // Draw the object outline over plot content, while keeping manually positioned titles above it.
+        AddChartAreaBorder(canvas, width, height);
 
         // Chart title -- drawn last so a title dragged over the plot area (manual layout) stays on top
         // of the plot background, gridlines and series like Excel, instead of disappearing behind them.
@@ -199,6 +243,11 @@ public sealed class AvaloniaChartRenderer
             AddChartTitle(canvas, width, layout.PlotArea.Top);
 
         dataTable?.Render(canvas, (index, bounds) => RenderDataTableLegendKey(canvas, index, bounds, layout.Series));
+        if (dataTable is not null && titleBelowTable is not null)
+            RenderAxisTitle(canvas, titleBelowTable, layout.PlotArea,
+                isSecondary: ReferenceEquals(titleBelowTable, layout.SecondaryValueAxis),
+                categoryAxis: ReferenceEquals(titleBelowTable, layout.CategoryAxis),
+                positionOverride: dataTable.Top + dataTable.Height + 2);
 
         return canvas;
     }
@@ -259,21 +308,22 @@ public sealed class AvaloniaChartRenderer
         if (_chart.IsChartAreaLineSuppressed)
             return;
 
-        var borderColor = _chart.ResolveChartAreaBorderColor(_theme);
-        var thickness = _chart.ChartAreaBorderThickness ?? 0;
-        if (borderColor is null || thickness <= 0)
-            return;
+        var borderColor = _chart.ResolveChartAreaBorderColor(_theme) ?? new CellColor(166, 166, 166);
+        var thickness = _chart.ChartAreaBorderThickness is { } value && double.IsFinite(value) && value > 0
+            ? value
+            : 1;
+        thickness = Math.Min(thickness, Math.Min(Math.Max(1, width), Math.Max(1, height)));
 
         var rect = new AvaloniaRectangle
         {
-            Width = Math.Max(1, width),
-            Height = Math.Max(1, height),
+            Width = Math.Max(0, width - thickness),
+            Height = Math.Max(0, height - thickness),
             Fill = Brushes.Transparent,
-            Stroke = SolidBrush(borderColor.Value),
+            Stroke = SolidBrush(borderColor),
             StrokeThickness = thickness,
         };
-        Canvas.SetLeft(rect, 0);
-        Canvas.SetTop(rect, 0);
+        Canvas.SetLeft(rect, thickness / 2);
+        Canvas.SetTop(rect, thickness / 2);
         canvas.Children.Add(rect);
     }
 
@@ -416,13 +466,14 @@ public sealed class AvaloniaChartRenderer
                 ? SolidBrush(plotFill)
                 : DefaultPlotBackground;
 
-        IBrush borderBrush = _chart.IsPlotAreaLineSuppressed
+        var suppressBorder = ChartStylePlanner.IsPlotAreaBorderSuppressed(_chart);
+        IBrush borderBrush = suppressBorder
             ? Brushes.Transparent
             : _chart.ResolvePlotAreaBorderColor(_theme) is { } plotBorder
                 ? SolidBrush(plotBorder)
                 : DefaultPlotBorderBrush;
 
-        double borderThickness = _chart.IsPlotAreaLineSuppressed ? 0 : _chart.PlotAreaBorderThickness;
+        double borderThickness = suppressBorder ? 0 : _chart.PlotAreaBorderThickness;
 
         var rect = new AvaloniaRectangle
         {
@@ -441,6 +492,7 @@ public sealed class AvaloniaChartRenderer
 
     private void RenderSeries(Canvas canvas, SeriesLayout series, IReadOnlyList<DataLabelBox> extraLabels, int barSeriesCount = 0)
     {
+        var inkStart = canvas.Children.Count;
         switch (series.Kind)
         {
             case SeriesGeometryKind.Columns:
@@ -482,12 +534,28 @@ public sealed class AvaloniaChartRenderer
                 break;
         }
 
-        // Fix 4: Trendlines — draw trendline overlay after the series geometry.
-        if (series.Trendline is { Points.Count: >= 2 } tl)
-            RenderTrendline(canvas, tl, series.SeriesIndex);
-        foreach (var additional in series.AdditionalTrendlines)
-            RenderTrendline(canvas, additional, series.SeriesIndex);
+        ClipPlotInk(canvas, inkStart);
+    }
 
+    // Keep ink in its original parent and paint order. Geometry is already expressed in chart
+    // coordinates; positioned rectangles/markers need the plot clip translated into local space.
+    // Do not clamp data points: an out-of-range segment can still cross the visible plot.
+    private void ClipPlotInk(Canvas canvas, int firstChild)
+    {
+        if (!ChartPlotClipPolicy.ShouldClip(_chart.Type))
+            return;
+
+        for (var index = firstChild; index < canvas.Children.Count; index++)
+        {
+            var child = canvas.Children[index];
+            var left = Canvas.GetLeft(child);
+            var top = Canvas.GetTop(child);
+            child.Clip = new RectangleGeometry(new Rect(
+                _plotArea.Left - (double.IsFinite(left) ? left : 0),
+                _plotArea.Top - (double.IsFinite(top) ? top : 0),
+                Math.Max(0, _plotArea.Width),
+                Math.Max(0, _plotArea.Height)));
+        }
     }
 
     private void RenderBars(Canvas canvas, SeriesLayout series, int barSeriesCount = 0)
@@ -622,7 +690,7 @@ public sealed class AvaloniaChartRenderer
 
         // Waterfall connector lines are the Excel "Series Lines" option and are off by default.
         if (_chart.ShowSeriesLines && series.WaterfallConnectors.Count > 0)
-            RenderWaterfallConnectors(canvas, series.WaterfallConnectors);
+            RenderSeriesLineConnectors(canvas, series.WaterfallConnectors);
     }
 
     private void AddThreeDSideFacet(Canvas canvas, LayoutRect rect, CellColor fill, byte alpha, LayoutPoint? depth)
@@ -648,7 +716,7 @@ public sealed class AvaloniaChartRenderer
             StrokeThickness = 0.5,
         };
 
-    private void RenderWaterfallConnectors(
+    private void RenderSeriesLineConnectors(
         Canvas canvas,
         IReadOnlyList<(LayoutPoint Left, LayoutPoint Right)> connectors)
     {
@@ -1111,7 +1179,7 @@ public sealed class AvaloniaChartRenderer
         foreach (var p in series.Points)
             sourcePoints.Add(new AvaloniaPoint(p.Position.X, p.Position.Y));
 
-        if (isFilledRadar)
+        if (isFilledRadar && format?.NoFill != true)
         {
             canvas.Children.Add(new AvaloniaPolygon
             {
@@ -1244,14 +1312,17 @@ public sealed class AvaloniaChartRenderer
             }
             else
             {
-                // High-low-close: a left open tick and a right close tick on the vertical line.
-                canvas.Children.Add(new Line
+                // Only OHLC points have an open tick; HLC points have a close tick alone.
+                if (element.HasOpen)
                 {
-                    StartPoint = new AvaloniaPoint(element.X - tickLength, element.OpenY),
-                    EndPoint = new AvaloniaPoint(element.X, element.OpenY),
-                    Stroke = stroke,
-                    StrokeThickness = 1,
-                });
+                    canvas.Children.Add(new Line
+                    {
+                        StartPoint = new AvaloniaPoint(element.X - tickLength, element.OpenY),
+                        EndPoint = new AvaloniaPoint(element.X, element.OpenY),
+                        Stroke = stroke,
+                        StrokeThickness = 1,
+                    });
+                }
                 canvas.Children.Add(new Line
                 {
                     StartPoint = new AvaloniaPoint(element.X, element.CloseY),
@@ -1484,7 +1555,9 @@ public sealed class AvaloniaChartRenderer
         if (dashArray is not null)
             polyline.StrokeDashArray = dashArray;
 
+        var inkStart = canvas.Children.Count;
         canvas.Children.Add(polyline);
+        ClipPlotInk(canvas, inkStart);
 
         // F18: equation / R-squared annotation text, mirroring the WPF TextAnnotation placed at the
         // trendline's data anchor (top-left = source data's min X, max Y) with a light background box.
@@ -2089,16 +2162,16 @@ public sealed class AvaloniaChartRenderer
         var labelFontSize = ChartAxisLabelStyle.FontSize(_chart, horizontal, isSecondary);
         var showLabels = horizontal ? _chart.ShowXAxisLabels : _chart.ShowYAxisLabels;
 
-        if (!drawsAxisLine)
+        if (drawsAxisLine)
         {
-            // No axis rule to draw.
+            // The rule spans the scale, including the half-category slots beyond the outer ticks.
+            if (horizontal)
+                AddLine(canvas, axis.Scale.ScreenMin, axis.LinePosition, axis.Scale.ScreenMax, axis.LinePosition,
+                    axisLineBrush, axisLineThickness);
+            else
+                AddLine(canvas, axis.LinePosition, axis.Scale.ScreenMin, axis.LinePosition, axis.Scale.ScreenMax,
+                    axisLineBrush, axisLineThickness);
         }
-        else if (horizontal)
-            AddLine(canvas, FirstTickPos(axis), axis.LinePosition, LastTickPos(axis), axis.LinePosition,
-                axisLineBrush, axisLineThickness);
-        else
-            AddLine(canvas, axis.LinePosition, FirstTickPos(axis), axis.LinePosition, LastTickPos(axis),
-                axisLineBrush, axisLineThickness);
 
         var labelAngle = axis.LabelAngle;
         var labelGap = isValueAxis || _chart.Type is ChartType.Scatter or ChartType.Bubble ? TickLength + 1 :
@@ -2242,7 +2315,7 @@ public sealed class AvaloniaChartRenderer
     }
 
     // Fix 2: Axis title rendering.
-    private void RenderAxisTitle(Canvas canvas, AxisLayout? axis, LayoutRect plot, bool isSecondary = false, bool categoryAxis = false)
+    private void RenderAxisTitle(Canvas canvas, AxisLayout? axis, LayoutRect plot, bool isSecondary = false, bool categoryAxis = false, double? positionOverride = null)
     {
         if (axis is null || string.IsNullOrWhiteSpace(axis.Title))
             return;
@@ -2267,36 +2340,21 @@ public sealed class AvaloniaChartRenderer
         };
         var title = CreateTitle(fontSize);
         title.Measure(Size.Infinity);
-        var gap = ChartAxisTitleStyle.OutwardGap(_chart, axis, new AvaloniaTextMeasurer(), isSecondary, categoryAxis);
+        var gap = positionOverride.HasValue ? 0 : ChartAxisTitleStyle.OutwardGap(_chart, axis, new AvaloniaTextMeasurer(), isSecondary, categoryAxis);
         var manual = isSecondary ? _chart.SecondaryAxisTitleLayout : horizontal ? _chart.XAxisTitleLayout : _chart.YAxisTitleLayout;
-        var fitted = ChartAxisTitleStyle.FitFontSize(axis.Side, plot, axis.LinePosition, fontSize,
+        var position = positionOverride ?? axis.LinePosition;
+        var fitted = ChartAxisTitleStyle.FitFontSize(axis.Side, plot, position, fontSize,
             title.DesiredSize.Width, title.DesiredSize.Height, rotation, gap, manual, _canvasWidth, _canvasHeight);
         if (fitted < fontSize)
         {
             title = CreateTitle(fitted);
             title.Measure(Size.Infinity);
         }
-        var bounds = ChartAxisTitleStyle.Place(axis.Side, plot, axis.LinePosition,
+        var bounds = ChartAxisTitleStyle.Place(axis.Side, plot, position,
             title.DesiredSize.Width, title.DesiredSize.Height, rotation, gap, manual, _canvasWidth, _canvasHeight);
         Canvas.SetLeft(title, bounds.Left);
         Canvas.SetTop(title, bounds.Top);
         canvas.Children.Add(title);
-    }
-
-    private static double FirstTickPos(AxisLayout axis)
-    {
-        var min = double.PositiveInfinity;
-        foreach (var tick in axis.Ticks)
-            min = Math.Min(min, tick.Position);
-        return double.IsInfinity(min) ? axis.LinePosition : min;
-    }
-
-    private static double LastTickPos(AxisLayout axis)
-    {
-        var max = double.NegativeInfinity;
-        foreach (var tick in axis.Ticks)
-            max = Math.Max(max, tick.Position);
-        return double.IsInfinity(max) ? axis.LinePosition : max;
     }
 
     private static void AddTickLabel(
@@ -2687,12 +2745,13 @@ public sealed class AvaloniaChartRenderer
 
     // ── Data labels ───────────────────────────────────────────────────────────
 
-    private void RenderDataLabels(Canvas canvas, IReadOnlyList<DataLabelBox> labels, IReadOnlyList<SeriesLayout> series)
+    private void RenderDataLabels(Canvas canvas, IReadOnlyList<DataLabelBox> labels, IReadOnlyList<SeriesLayout> series, LayoutRect plot)
     {
         if (labels.Count == 0)
             return;
 
         var isFunnel = _chart.Type == ModelChartType.Funnel;
+        var clipToPlot = ChartDataLabelTextPlanner.SupportsAxisBoundedLabels(_chart.Type) && !_chart.ShowDataLabelsOverMaximum;
         var defaultFontSize = isFunnel ? 10 : _chart.DataLabelFontSize > 0 ? _chart.DataLabelFontSize : DefaultDataLabelFontSize;
         var seriesFormats = _chart.SeriesDataLabelFormats
             .GroupBy(format => format.SeriesIndex)
@@ -2734,7 +2793,7 @@ public sealed class AvaloniaChartRenderer
                 var points = new AvaloniaList<AvaloniaPoint>();
                 foreach (var point in leaderPoints)
                     points.Add(new AvaloniaPoint(point.X, point.Y));
-                canvas.Children.Add(new AvaloniaPolyline
+                var leader = new AvaloniaPolyline
                 {
                     Points = points,
                     Stroke = SolidBrush(_chart.ResolveDataLabelLeaderLineColor(_theme) ?? new CellColor(0x80, 0x80, 0x80)),
@@ -2742,7 +2801,10 @@ public sealed class AvaloniaChartRenderer
                         ? _chart.DataLabelLeaderLineThickness : 1,
                     StrokeDashArray = ToAvaloniaStrokeDashArray(_chart.DataLabelLeaderLineDashStyle),
                     IsHitTestVisible = false,
-                });
+                };
+                if (clipToPlot)
+                    leader.Clip = new RectangleGeometry(new Rect(plot.Left, plot.Top, plot.Width, plot.Height));
+                canvas.Children.Add(leader);
             }
 
             var labelFill = pointFormat?.ResolveFillColor(_theme)
@@ -2806,6 +2868,8 @@ public sealed class AvaloniaChartRenderer
                 labelVisual.RenderTransformOrigin = new RelativePoint(0.5, 0.5, RelativeUnit.Relative);
                 labelVisual.RenderTransform = new RotateTransform(labelAngle);
             }
+            if (clipToPlot)
+                labelVisual.Clip = DataLabelPlotClip(plot, labelBounds, labelAngle);
 
             // Draw label background box when fill or border is set.
             if (labelFillBrush is not null || (labelBorderBrush is not null && labelBorderThickness > 0))
@@ -2867,6 +2931,31 @@ public sealed class AvaloniaChartRenderer
             Canvas.SetTop(labelVisual, labelBounds.Top);
             canvas.Children.Add(labelVisual);
         }
+    }
+
+    // Clip geometry is in the label's local coordinates, before its rotation is applied.
+    private static Geometry DataLabelPlotClip(LayoutRect plot, LayoutRect label, double angle)
+    {
+        if (Math.Abs(angle) <= 0.5)
+            return new RectangleGeometry(new Rect(plot.Left - label.Left, plot.Top - label.Top, plot.Width, plot.Height));
+
+        var radians = -angle * Math.PI / 180;
+        var cos = Math.Cos(radians);
+        var sin = Math.Sin(radians);
+        var cx = label.Width / 2;
+        var cy = label.Height / 2;
+        AvaloniaPoint Local(double x, double y)
+        {
+            var dx = x - label.Left - cx;
+            var dy = y - label.Top - cy;
+            return new AvaloniaPoint(cx + dx * cos - dy * sin, cy + dx * sin + dy * cos);
+        }
+
+        var figure = new PathFigure { StartPoint = Local(plot.Left, plot.Top), IsClosed = true, Segments = new PathSegments() };
+        figure.Segments!.Add(new LineSegment { Point = Local(plot.Right, plot.Top) });
+        figure.Segments.Add(new LineSegment { Point = Local(plot.Right, plot.Bottom) });
+        figure.Segments.Add(new LineSegment { Point = Local(plot.Left, plot.Bottom) });
+        return new PathGeometry { Figures = new PathFigures { figure } };
     }
 
     // ── Colors ──────────────────────────────────────────────────────────────

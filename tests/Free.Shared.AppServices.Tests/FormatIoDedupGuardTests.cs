@@ -52,7 +52,13 @@ public sealed class FormatIoDedupGuardTests
     {
         var text = ReadRepoFile(relativePath);
         text.Should().Contain("DrawingMlChartCache.Create");
-        System.Text.RegularExpressions.Regex.IsMatch(text, @"\b(?:C|chartNs)\s*\+\s*""ptCount""").Should().BeFalse(
+        // Multi-level category caches have their own ptCount and use lvl elements.
+        // The shared single-level cache builder does not construct that structure.
+        var singleLevelSource = System.Text.RegularExpressions.Regex.Replace(
+            text,
+            @"(new\s+XElement\(\s*(?:C|chartNs)\s*\+\s*""multiLvlStrCache""\s*,\s*)new\s+XElement\(\s*(?:C|chartNs)\s*\+\s*""ptCount""",
+            "$1");
+        System.Text.RegularExpressions.Regex.IsMatch(singleLevelSource, @"\b(?:C|chartNs)\s*\+\s*""ptCount""").Should().BeFalse(
             "a private numCache/strCache point loop re-creates the three copies the shared helper replaced");
         text.Should().NotContain("\"G15\"",
             "chart cache numbers are Free.Shared.Drawing.DrawingMlChartCache.FormatNumber (round-trippable)");

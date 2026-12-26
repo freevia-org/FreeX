@@ -133,7 +133,8 @@ public sealed class CanvasGestureOwnershipTests
         var avalonia = ReadRepoFile("freep", "FreeP.App.Avalonia", "SlideShowWindow.cs");
 
         session.Should().Contain("SlideShowPointerInteractionPlanner.PlanClick");
-        session.Should().Contain("SlideShowPointerInteractionPlanner.HitTestHyperlink");
+        session.Should().Contain("SlideShowHostPlanner.HitTestHyperlink(");
+        session.Should().Contain("SlideShowPointerInteractionPlanner.MapToSlide(pointer), CreateTextHitTest(slide)");
         session.Should().Contain("SlideShowPointerInteractionPlanner.MapInkPoint");
         session.Should().Contain("SlideShowPointerClickIntentKind.Zoom");
         runtime.Should().Contain("_session.PlanPointerInput(pointer)");

@@ -23,9 +23,12 @@ public sealed class QuickAnalysisShellSession
     public QuickAnalysisShellOpenPlan PlanOpen(
         Sheet? sheet,
         GridRange? selection,
-        QuickAnalysisShellCapabilities capabilities)
+        QuickAnalysisShellCapabilities capabilities,
+        Workbook? workbook = null)
     {
-        var request = QuickAnalysisShellRequestPlanner.Build(sheet, selection, capabilities);
+        var request = workbook is null
+            ? QuickAnalysisShellRequestPlanner.Build(sheet, selection, capabilities)
+            : QuickAnalysisShellRequestPlanner.Build(sheet, selection, capabilities, workbook);
         var openPlan = QuickAnalysisShellOpenPlanner.Plan(request);
         _preserveOpenIssueStatus = !openPlan.CanOpen;
         return openPlan;

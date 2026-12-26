@@ -15,7 +15,10 @@ public sealed record SlideShowInkRenderStrokePlan(
     IReadOnlyList<LayoutPoint> Points,
     SrgbColor Color,
     double ThicknessDip,
-    byte Alpha);
+    byte Alpha)
+{
+    public int TraceIndex { get; init; }
+}
 
 public static class SlideShowInkRenderPlanner
 {
@@ -73,18 +76,21 @@ public static class SlideShowInkRenderPlanner
         var brushes = ReadBrushes(root, channels);
         var slideWidthDip = presentation.SlideSizeCxEmu / DrawingMlCoordinateUnits.EmuPerPixel;
         var slideHeightDip = presentation.SlideSizeCyEmu / DrawingMlCoordinateUnits.EmuPerPixel;
+        var source = InkShapeCoordinates.SourceFrame(shape, root);
         var frame = new LayoutRect(
-            shape.OffsetXEmu / DrawingMlCoordinateUnits.EmuPerPixel,
-            shape.OffsetYEmu / DrawingMlCoordinateUnits.EmuPerPixel,
-            shape.ExtentCxEmu / DrawingMlCoordinateUnits.EmuPerPixel,
-            shape.ExtentCyEmu / DrawingMlCoordinateUnits.EmuPerPixel);
+            source.X / DrawingMlCoordinateUnits.EmuPerPixel,
+            source.Y / DrawingMlCoordinateUnits.EmuPerPixel,
+            source.Width / DrawingMlCoordinateUnits.EmuPerPixel,
+            source.Height / DrawingMlCoordinateUnits.EmuPerPixel);
         var isFreePAbsolute = string.Equals(
             GetAttribute(root, "format", FreePInk),
             "freep-slideshow-ink",
             StringComparison.OrdinalIgnoreCase);
 
         var result = new List<SlideShowInkRenderStrokePlan>();
-        foreach (var trace in root.Descendants().Where(element => element.Name.LocalName == "trace"))
+        foreach (var (trace, traceIndex) in root.Descendants()
+                     .Where(element => element.Name.LocalName == "trace")
+                     .Select((element, index) => (element, index)))
         {
             var points = ReadTracePoints(trace, channels);
             if (points.Count == 0)
@@ -97,6 +103,8 @@ public static class SlideShowInkRenderPlanner
                     .ToList();
             }
 
+            points = points.Select(point => InkShapeCoordinates.Transform(point, source, shape)).ToList();
+
             var brush = ResolveBrush(trace, brushes, channels);
             result.Add(new SlideShowInkRenderStrokePlan(
                 points
@@ -105,13 +113,13 @@ public static class SlideShowInkRenderPlanner
                     .ToArray(),
                 brush.Color,
                 brush.ThicknessDip,
-                brush.Alpha));
+                brush.Alpha) { TraceIndex = traceIndex });
         }
 
         return result.Where(stroke => stroke.Points.Count > 0).ToArray();
     }
 
-    private static byte[]? FindInkPart(PreservedObjectInfo info)
+    internal static byte[]? FindInkPart(PreservedObjectInfo info)
     {
         foreach (var part in info.Parts)
         {

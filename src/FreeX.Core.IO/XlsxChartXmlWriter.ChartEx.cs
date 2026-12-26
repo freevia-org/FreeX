@@ -47,9 +47,7 @@ internal static partial class XlsxChartXmlWriter
             new XElement(chartExNs + "tx",
                 new XElement(chartExNs + "rich",
                     new XElement(drawingNs + "bodyPr"),
-                    new XElement(drawingNs + "p",
-                        new XElement(drawingNs + "r",
-                            new XElement(drawingNs + "t", chart.Title))))));
+                    XlsxChartTitleText.Paragraph(chart.Title ?? "", drawingNs))));
 
     // CT_Legend (chartEx): position is the "pos" attribute (t/b/l/r), not a legendPos child element.
     private static XElement? ToChartExLegendXml(ChartModel chart, XNamespace chartExNs)

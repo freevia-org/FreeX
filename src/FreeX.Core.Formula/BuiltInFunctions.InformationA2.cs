@@ -51,7 +51,19 @@ public static partial class BuiltInFunctions
         }
         else
         {
-            cellValue = ctx.GetCellValue(row, col);
+            // CELL without a reference uses the selected cell at calculation time.
+            // The selection belongs to the calling view, which may be on another sheet.
+            var selected = ctx.EvaluationOptions?.SelectedCell;
+            var selectedSheet = selected is { } address ? ctx.CurrentWorkbook?.GetSheet(address.Sheet) : null;
+            if (selected is { } cell && selectedSheet is not null)
+            {
+                row = cell.Row;
+                col = cell.Col;
+                sheet = selectedSheet;
+                cellValue = ctx.GetCellValue(sheet.Name, row, col);
+            }
+            else
+                cellValue = ctx.GetCellValue(row, col);
         }
 
         var underlying = sheet?.GetCell(row, col);
@@ -71,7 +83,7 @@ public static partial class BuiltInFunctions
             case "row":
                 return new NumberValue(row);
             case "contents":
-                return cellValue;
+                return cellValue is BlankValue ? new NumberValue(0) : cellValue;
             case "type":
                 return new TextValue(cellValue switch
                 {
@@ -86,14 +98,20 @@ public static partial class BuiltInFunctions
             }
             case "width":
             {
-                if (sheet is null) return new NumberValue(8);
-                // Excel reports 0 for a hidden or outline-collapsed column's width, not the
-                // width it would display if shown (IsColEffectivelyHidden ORs both mechanisms).
-                if (sheet.IsColEffectivelyHidden(col)) return new NumberValue(0);
-                var width = sheet.ColumnWidths.TryGetValue(col, out var w)
-                    ? w
-                    : sheet.DefaultColumnWidth;
-                return new NumberValue(Math.Round(width, 0, MidpointRounding.AwayFromZero));
+                // Excel returns the displayed width and whether the column uses the sheet default.
+                // An explicitly set width remains explicit even when equal to the default.
+                bool isDefault = true;
+                double width = 8;
+                if (sheet is not null)
+                {
+                    isDefault = !sheet.ColumnWidths.TryGetValue(col, out var storedWidth);
+                    width = sheet.IsColEffectivelyHidden(col) ? 0
+                        : isDefault ? sheet.DefaultColumnWidth : storedWidth;
+                }
+                return new RangeValue(new ScalarValue[,]
+                {
+                    { new NumberValue(Math.Round(width, 0, MidpointRounding.AwayFromZero)), new BoolValue(isDefault) }
+                });
             }
             case "filename":
                 return new TextValue(CellFilenameInfo(ctx, sheet));
@@ -457,7 +475,7 @@ public static partial class BuiltInFunctions
                 try { return new TextValue(EnsureTrailingDirectorySeparator(Environment.CurrentDirectory)); }
                 catch { return new TextValue(""); }
             case "numfile":
-                return new NumberValue(ctx.CurrentWorkbook?.SheetCount ?? 1);
+                return new NumberValue(ctx.EvaluationOptions?.OpenWorkbookSheetCount ?? ctx.CurrentWorkbook?.SheetCount ?? 1);
             case "origin":
             {
                 // Excel's legacy-compatible origin result follows the active worksheet window's
@@ -607,6 +625,9 @@ public static partial class BuiltInFunctions
         number = 0;
         error = ErrorValue.Value;
 
+        // ISODD and ISEVEN reject logical values, including those read from cells.
+        if (value is BoolValue) return false;
+
         double numeric;
         try
         {
@@ -656,6 +677,15 @@ public static partial class BuiltInFunctions
         if (needsK && args.Count < 4) return ErrorValue.Value;
 
         int kIndex = needsK ? args.Count - 1 : -1;
+
+        // Functions 1–13 use the reference form. Computed arrays and scalar values
+        // are accepted by the array form (14–19), but Excel rejects them here.
+        if (!needsK)
+            for (int i = 2; i < args.Count; i++)
+                if (args[i] is not ErrorValue &&
+                    args[i] is not RangeValue { IsSheetReference: true } &&
+                    args[i] is not UnionValue)
+                    return ErrorValue.Value;
 
         if (funcNum == 3)
             return AggregateCountA(args, ctx, kIndex, ignoreErrors, ignoreHiddenRows, ignoreNestedAggregates);

@@ -48,6 +48,236 @@ public sealed class SlideHeadlessApp : HeadlessFluentApplication
 /// </summary>
 public sealed class SlideCanvasAvaloniaTests
 {
+    [Fact]
+    public async Task AdjustedPolygonPresets_AvaloniaUsesAuthoredGuides()
+    {
+        await Run(() =>
+        {
+            foreach (var (kind, adjustment, inside, outside) in new[]
+            {
+                (DrawingShapeKind.Hexagon, 10000d, new global::Avalonia.Point(20, 2), new global::Avalonia.Point(2, 2)),
+                (DrawingShapeKind.Octagon, 40000d, new global::Avalonia.Point(30, 12), new global::Avalonia.Point(10, 10))
+            })
+            {
+                var geometry = ShapeGeometryBuilder.Build(kind, new LayoutRect(0, 0, 200, 100),
+                    new Dictionary<string, double> { ["adj"] = adjustment });
+                var native = Free.Shared.Drawing.Avalonia.AvaloniaShapeGeometryAdapter.ToGeometry(geometry)!;
+                native.FillContains(inside).Should().BeTrue();
+                native.FillContains(outside).Should().BeFalse();
+            }
+        });
+    }
+
+    [Fact]
+    public async Task BuildOverlaysHideAvaloniaMathUntilItsParagraphIsVisible()
+    {
+        await Run(() =>
+        {
+            var shape = new SlideShape
+            {
+                Id = 7, OffsetXEmu = 80 * 9525, OffsetYEmu = 80 * 9525,
+                ExtentCxEmu = 600 * 9525, ExtentCyEmu = 300 * 9525,
+                Fill = ShapeFill.None.Instance, Outline = ShapeOutline.None.Instance,
+                TextBody = new TextBody { Paragraphs = {
+                    new Paragraph { Runs = { new Run { Text = "First paragraph", FontSizePt = 24,
+                        Color = new ThemeAwareColor(SrgbColor.Black) } } },
+                    new Paragraph { Runs = { new Run { Text = "x+1", FontSizePt = 24,
+                        Color = new ThemeAwareColor(new SrgbColor(255, 0, 0)),
+                        Math = new MathRunInfo { RawXml = "<m:oMath xmlns:m=\"http://schemas.openxmlformats.org/officeDocument/2006/math\"><m:r><m:t>x+1</m:t></m:r></m:oMath>" } } } }
+                } }
+            };
+            var overlays = SlideShowAnimationBuildPlanner.CreateParagraphShapes(shape);
+            var deck = MakePresentation(p => { p.Slides[0].Shapes.Clear(); p.Slides[0].Shapes.Add(overlays[0]); });
+            var slide = deck.Slides[0];
+            var canvas = new SlideCanvas { Presentation = deck, Slide = slide };
+            static bool HasRed(byte[] pixels) => Enumerable.Range(0, pixels.Length / 4).Any(i =>
+                pixels[i * 4 + 2] > pixels[i * 4 + 1] + 70 && pixels[i * 4 + 2] > pixels[i * 4] + 70);
+            var hidden = RenderPixels(canvas, 960, 540);
+            var reference = SlideCloner.CloneShape(overlays[0]);
+            reference.TextBody!.Paragraphs[1].Runs[0].Math = null;
+            slide.Shapes[0] = reference;
+            Assert.Equal(RenderPixels(canvas, 960, 540), hidden);
+            slide.Shapes[0] = overlays[1];
+            Assert.True(HasRed(RenderPixels(canvas, 960, 540)));
+        });
+    }
+
+    [Fact]
+    public async Task BuildOverlaysKeepAvaloniaParagraphPositions()
+    {
+        await Run(() =>
+        {
+            var shape = new SlideShape
+            {
+                Id = 7, OffsetXEmu = 80 * 9525, OffsetYEmu = 80 * 9525,
+                ExtentCxEmu = 600 * 9525, ExtentCyEmu = 300 * 9525,
+                Fill = ShapeFill.None.Instance, Outline = ShapeOutline.None.Instance,
+                TextBody = new TextBody { Paragraphs = {
+                    new Paragraph { Runs = { new Run { Text = "First paragraph", FontSizePt = 24 } } },
+                    new Paragraph { Runs = { new Run { Text = "Second paragraph", FontSizePt = 24,
+                        Color = new ThemeAwareColor(new SrgbColor(0, 180, 0)) } } }
+                } }
+            };
+            var deck = MakePresentation(p => { p.Slides[0].Shapes.Clear(); p.Slides[0].Shapes.Add(shape); });
+            var slide = deck.Slides[0];
+            var canvas = new SlideCanvas { Presentation = deck, Slide = slide };
+            static int[] GreenPositions(byte[] pixels) =>
+                Enumerable.Range(0, pixels.Length / 4).Where(i =>
+                {
+                    int g = pixels[i * 4 + 1];
+                    return g > pixels[i * 4] + 70 && g > pixels[i * 4 + 2] + 70;
+                }).ToArray();
+            var expected = GreenPositions(RenderPixels(canvas, 960, 540));
+            Assert.NotEmpty(expected);
+            var overlays = SlideShowAnimationBuildPlanner.CreateParagraphShapes(shape);
+            slide.Shapes[0] = overlays[0];
+            Assert.Empty(GreenPositions(RenderPixels(canvas, 960, 540)));
+            slide.Shapes[0] = overlays[1];
+            Assert.Equal(expected, GreenPositions(RenderPixels(canvas, 960, 540)));
+        });
+    }
+
+    [Fact]
+    public async Task CustomPathEffectCoverage_UnionsOppositeWinding()
+    {
+        await Run(() =>
+        {
+            static ShapeGeometry Rectangle(bool reverse)
+            {
+                var path = new CustomGeometryPath { PathW = 100, PathH = 100 };
+                path.Segments.Add(new(CustomSegmentKind.MoveTo, X: 0, Y: 0));
+                path.Segments.Add(new(CustomSegmentKind.LineTo, X: reverse ? 0 : 100, Y: reverse ? 100 : 0));
+                path.Segments.Add(new(CustomSegmentKind.LineTo, X: 100, Y: 100));
+                path.Segments.Add(new(CustomSegmentKind.LineTo, X: reverse ? 100 : 0, Y: reverse ? 0 : 100));
+                path.Segments.Add(new(CustomSegmentKind.Close));
+                return CustomGeometryBuilder.BuildCustom([path], new LayoutRect(0, 0, 100, 100));
+            }
+            var shape = new DrawOp.Shape
+            {
+                Fill = new ResolvedFill.Solid(new SrgbColor(0, 0, 0)),
+                PathPaints = [new(Rectangle(false), true, false), new(Rectangle(true), true, false)]
+            };
+            SlideCanvas.BuildPaintedCoverage(shape)!.FillContains(new global::Avalonia.Point(50, 50)).Should().BeTrue();
+        });
+    }
+
+    [Fact]
+    public async Task CustomFullTurnArc_ProducesVisibleAvaloniaEllipse()
+    {
+        await Run(() =>
+        {
+            foreach (var sweep in new[] { 540d, -540d, 720d, -720d })
+            {
+            var path = new CustomGeometryPath { PathW = 100, PathH = 100 };
+            path.Segments.Add(new(CustomSegmentKind.MoveTo, X: 80, Y: 50));
+            path.Segments.Add(new(CustomSegmentKind.ArcTo, WR: 30, HR: 20, SwAng: sweep));
+            path.Segments.Add(new(CustomSegmentKind.Close));
+            var portable = CustomGeometryBuilder.BuildCustom([path], new LayoutRect(10, 20, 200, 100));
+            var native = Free.Shared.Drawing.Avalonia.AvaloniaShapeGeometryAdapter.ToGeometry(portable)!;
+            native.Bounds.Width.Should().BeApproximately(120, 0.01);
+            native.Bounds.Height.Should().BeApproximately(40, 0.01);
+            native.FillContains(new global::Avalonia.Point(110, sweep > 0 ? 75 : 65)).Should().BeTrue();
+            }
+        });
+    }
+
+    [Fact]
+    public async Task CharacterRangeMeasurement_ReturnsWrappedBidiRectangles()
+    {
+        await Run(() =>
+        {
+            var presentation = Presentation.CreateEmpty();
+            var slide = presentation.Slides[0];
+            var shape = new SlideShape
+            {
+                Id = 7, ExtentCxEmu = 80 * DrawingMlCoordinateUnits.EmuPerPixel,
+                ExtentCyEmu = 180 * DrawingMlCoordinateUnits.EmuPerPixel,
+                TextBody = new TextBody { Paragraphs = { new Paragraph
+                {
+                    RightToLeft = true,
+                    Runs = { new Run { Text = "אבגדה abc אבגדה abc אבגדה", FontSizePt = 16 } }
+                } } }
+            };
+            slide.Shapes.Add(shape);
+            using var measure = SlideCanvas.CreateCharacterRangeMeasure(presentation, slide);
+            var rects = measure.Measure(shape, 0, (uint)shape.PlainText.Length - 1);
+            rects.Should().NotBeNull();
+            rects!.Select(r => r.Y).Distinct().Count().Should().BeGreaterThan(1);
+        });
+    }
+
+    [Theory]
+    [InlineData("Aptos", "Arial")]
+    [InlineData("Arial", "Aptos")]
+    public async Task MorphMeasurement_MixedFontsUsePerRunScale(string first, string second)
+    {
+        await Run(() =>
+        {
+            var bounds = new LayoutRect(0, 0, 1000, 200);
+            SlideCanvas.MorphParagraph Measure(params string[] families)
+            {
+                var paragraph = new ResolvedParagraph
+                {
+                    Runs = families.Select(f => new ResolvedRun { Text = "MMMM", FontFamily = f, FontSizePt = 24 }).ToArray()
+                };
+                var text = new ResolvedTextLayout { Paragraphs = [paragraph] };
+                SlideCanvas.ResolveTextRasterPolicy(false, text, bounds).FontScale.Should().BeNull();
+                return SlideCanvas.CreateMorphParagraph(new(0, text, paragraph, bounds.Width, false), false, bounds).Artifact;
+            }
+
+            var mixed = Measure(first, second);
+            var firstOnly = Measure(first);
+            var secondOnly = Measure(second);
+            using (mixed.Layout)
+            using (firstOnly.Layout)
+            using (secondOnly.Layout)
+            {
+                SlideCanvas.MeasureMorphRange(mixed, 0, 4)!.Value.Width.Should()
+                    .BeApproximately(SlideCanvas.MeasureMorphRange(firstOnly, 0, 4)!.Value.Width, 0.1);
+                SlideCanvas.MeasureMorphRange(mixed, 4, 4)!.Value.Width.Should()
+                    .BeApproximately(SlideCanvas.MeasureMorphRange(secondOnly, 0, 4)!.Value.Width, 0.1);
+            }
+        });
+    }
+
+    [Fact]
+    public async Task MorphMeasurement_UsesRenderedAptosCalibrationAndOrigin()
+    {
+        await Run(() =>
+        {
+            var paragraph = new ResolvedParagraph
+            {
+                Runs = [new ResolvedRun { Text = "Circle", FontFamily = "Aptos", FontSizePt = 44 }]
+            };
+            var text = new ResolvedTextLayout
+            {
+                Paragraphs = [paragraph],
+                InsetLeftDip = 111760d / 9525,
+                InsetRightDip = 111760d / 9525,
+                InsetTopDip = 111760d / 9525,
+                InsetBottomDip = 111760d / 9525,
+                ColumnSpacingDip = 1270d / 9525
+            };
+            var bounds = new LayoutRect(0, 0, 2500245d / 9525, 3556686d / 9525);
+            var request = new TextParagraphMeasurementRequest(0, text, paragraph, bounds.Width, false);
+            var policy = SlideCanvas.ResolveTextRasterPolicy(true, text, bounds);
+            policy.FontScale.Should().Be(SlideCanvas.ImportedIncreasingCircleAptosFontScale);
+            policy.OriginOffsetY.Should().Be(SlideCanvas.ImportedIncreasingCircleAptosOriginOffsetY);
+
+            var calibrated = SlideCanvas.CreateMorphParagraph(request, true, bounds).Artifact;
+            var ordinary = SlideCanvas.CreateMorphParagraph(request, false, bounds).Artifact;
+            using (calibrated.Layout)
+            using (ordinary.Layout)
+            {
+                var raw = calibrated.Layout.HitTestTextRange(0, paragraph.Runs[0].Text.Length).Single();
+                var uncalibrated = ordinary.Layout.HitTestTextRange(0, paragraph.Runs[0].Text.Length).Single();
+                var measured = SlideCanvas.MeasureMorphRange(calibrated, 0, paragraph.Runs[0].Text.Length)!.Value;
+                measured.Width.Should().BeLessThan(uncalibrated.Width);
+                measured.Y.Should().BeApproximately(raw.Y + policy.OriginOffsetY, 0.001);
+            }
+        });
+    }
+
     private static readonly HeadlessUnitTestSession Session =
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(SlideHeadlessApp).Assembly);
 
@@ -3064,6 +3294,96 @@ public sealed class SlideCanvasAvaloniaTests
     /// to compute the label Y-coordinate for an OnSecondaryAxis series.
     /// The label Y must match the marker Y — both must use effMin/effRange from the secondary scale.
     /// </summary>
+    [Fact]
+    public async Task ChartCombo_DateAxisChangesAvaloniaPixels()
+    {
+        int changedPixels = 0;
+        await Run(() =>
+        {
+            var chart = new ChartShape { ChartType = ChartType.ColumnClustered, Categories = { "2024-02-28", "2024-02-29", "2024-03-03" } };
+            var secondary = new ChartAxis { IsDateAxis = true, AxisPosition = "t" };
+            chart.CategoryAxis.IsDateAxis = true;
+            var group = new ChartPlotGroup { ChartType = ChartType.LineMarkers, XAxis = secondary };
+            group.Categories.AddRange(["2024-01-01", "2024-01-02", "2024-01-05"]);
+            chart.AdditionalPlotGroups.Add(group);
+            var otherAxis = new ChartAxis { IsDateAxis = true, AxisPosition = "t" };
+            chart.AdditionalPlotGroups.Add(new ChartPlotGroup { ChartType = ChartType.LineMarkers, XAxis = otherAxis });
+            chart.Series.Add(new ChartSeries { Values = { 2, 4, 3 } });
+            chart.Series.Add(new ChartSeries { OverrideChartType = ChartType.LineMarkers, PlotGroupIndex = 1, Values = { 1, 2, 3 } });
+            chart.Series.Add(new ChartSeries { OverrideChartType = ChartType.LineMarkers, PlotGroupIndex = 2, Values = { 3, 2, 1 } });
+            var presentation = MakePresentation(presence =>
+            {
+                presence.Slides[0].Shapes.Clear();
+                presence.Slides[0].Shapes.Add(new SlideShape
+                {
+                    Id = 1, Kind = SlideShapeKind.Chart, OffsetXEmu = 914400, OffsetYEmu = 457200,
+                    ExtentCxEmu = 5486400, ExtentCyEmu = 3657600, Chart = chart,
+                });
+            });
+            var canvas = new SlideCanvas { Presentation = presentation, Slide = presentation.Slides[0] };
+            var before = RenderPixels(canvas, 960, 540);
+            otherAxis.ReverseOrder = true;
+            var after = RenderPixels(canvas, 960, 540);
+            changedPixels = CountPixelDifferences(before, after, 960, 0, 0, 960, 540);
+        });
+        changedPixels.Should().BeGreaterThan(0);
+    }
+
+    [Fact]
+    public async Task ChartArea_DateAxisChangesAvaloniaPixels()
+    {
+        int changedPixels = 0;
+        await Run(() =>
+        {
+            var chart = new ChartShape { ChartType = ChartType.AreaStacked, Categories = { "2024-02-28", "2024-02-29", "2024-03-03" } };
+            chart.Series.Add(new ChartSeries { Values = { 2, 4, 3 } });
+            chart.Series.Add(new ChartSeries { Values = { 1, 2, 2 } });
+            var presentation = MakePresentation(presence =>
+            {
+                presence.Slides[0].Shapes.Clear();
+                presence.Slides[0].Shapes.Add(new SlideShape
+                {
+                    Id = 1, Kind = SlideShapeKind.Chart, OffsetXEmu = 914400, OffsetYEmu = 457200,
+                    ExtentCxEmu = 5486400, ExtentCyEmu = 3657600, Chart = chart,
+                });
+            });
+            var canvas = new SlideCanvas { Presentation = presentation, Slide = presentation.Slides[0] };
+            var before = RenderPixels(canvas, 960, 540);
+            chart.CategoryAxis.IsDateAxis = true;
+            var after = RenderPixels(canvas, 960, 540);
+            changedPixels = CountPixelDifferences(before, after, 960, 0, 0, 960, 540);
+        });
+        changedPixels.Should().BeGreaterThan(0);
+    }
+
+    [Fact]
+    public async Task ChartTrendline_AuthoredInterceptChangesAvaloniaPixels()
+    {
+        int changedPixels = 0;
+        await Run(() =>
+        {
+            var chart = new ChartShape { ChartType = ChartType.LineMarkers, Categories = { "A", "B", "C", "D" } };
+            var series = new ChartSeries { Trendline = new ChartTrendline { Type = ChartTrendlineType.Exponential, Intercept = 1 } };
+            series.Values.AddRange(new double?[] { 3, 5, 7, 9 });
+            chart.Series.Add(series);
+            var presentation = MakePresentation(presence =>
+            {
+                presence.Slides[0].Shapes.Clear();
+                presence.Slides[0].Shapes.Add(new SlideShape
+                {
+                    Id = 1, Kind = SlideShapeKind.Chart, OffsetXEmu = 914400, OffsetYEmu = 457200,
+                    ExtentCxEmu = 5486400, ExtentCyEmu = 3657600, Chart = chart,
+                });
+            });
+            var canvas = new SlideCanvas { Presentation = presentation, Slide = presentation.Slides[0] };
+            var before = RenderPixels(canvas, 960, 540);
+            series.Trendline!.Intercept = 4;
+            var after = RenderPixels(canvas, 960, 540);
+            changedPixels = CountPixelDifferences(before, after, 960, 0, 0, 960, 540);
+        });
+        changedPixels.Should().BeGreaterThan(0);
+    }
+
     [Fact]
     public async Task ChartErrorBars_RenderAsAdditionalPixelsInAvaloniaCanvas()
     {

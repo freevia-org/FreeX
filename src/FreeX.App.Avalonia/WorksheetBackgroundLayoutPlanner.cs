@@ -66,6 +66,7 @@ internal static class WorksheetBackgroundLayoutPlanner
         return offset;
     }
 
+    // Avalonia's tiled ImageBrush shifts its source by the destination origin.
     internal static double TileOrigin(double offset, double tileSize) =>
-        tileSize > 0 && double.IsFinite(tileSize) && double.IsFinite(offset) ? -(offset % tileSize) : 0;
+        tileSize > 0 && double.IsFinite(tileSize) && double.IsFinite(offset) ? offset % tileSize : 0;
 }

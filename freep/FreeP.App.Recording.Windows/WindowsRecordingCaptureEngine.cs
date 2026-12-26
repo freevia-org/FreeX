@@ -64,6 +64,7 @@ public sealed class WindowsRecordingCaptureEngine : IWindowsRecordingCaptureEngi
         {
             TryClose(alias);
             temporaryFile?.Dispose();
+            throw;
         }
     }
 

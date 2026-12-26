@@ -254,6 +254,30 @@ public sealed class DocumentViewTableEditTests
         info.Value.Offset.Should().Be(2, "landing at end of 'A1' (length 2)");
     }
 
+    [Fact]
+    public async Task ControlTab_in_table_cell_inserts_a_literal_tab_and_is_undoable()
+    {
+        string? after = null;
+        string? undone = null;
+        (int TableBlock, int Row, int Col, int ParaIdx, int Offset)? caret = null;
+        var ran = await OnUiThread(() =>
+        {
+            var (view, idx, table) = MakeTableView();
+            view.PlaceCaretInCell(idx, row: 0, col: 0, paraIdx: 0, offset: 1);
+            view.SimulateKeyForTest(global::Avalonia.Input.Key.Tab, control: true);
+            after = table.Rows[0].Cells[0].PlainText;
+            caret = view.CellCaretInfo;
+            view.Undo();
+            undone = table.Rows[0].Cells[0].PlainText;
+        });
+
+        if (!ran) return;
+        after.Should().Be("A\t1");
+        caret.Should().NotBeNull();
+        caret!.Value.Col.Should().Be(0, "Ctrl+Tab inserts a tab instead of moving to the next cell");
+        undone.Should().Be("A1");
+    }
+
     // ── test 8: non-table caret regression — body typing unaffected ──────────────────────────────
 
     [Fact]
@@ -345,6 +369,112 @@ public sealed class DocumentViewTableEditTests
         var sent1 = para1!.First(p => p.Sentinel);
         sent0.Y.Should().BeApproximately(para0Y[0], 2, "BE1: para0 sentinel must sit on para0's line");
         sent1.Y.Should().BeApproximately(para1Y[0], 2, "BE1: para1 sentinel must sit on para1's line");
+    }
+
+    [Fact]
+    public async Task PageRef_to_later_table_row_uses_the_row_page()
+    {
+        string? referenceText = null;
+        string? targetPage = null;
+        var reference = Run.ComplexFieldRun(" PAGEREF rowTarget ", "old");
+        var ran = await OnUiThread(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            doc.Blocks.Add(new Paragraph { Runs = { reference } });
+            var table = Table.Create(55, 1);
+            for (var row = 0; row < table.Rows.Count; row++)
+            {
+                var paragraph = table.Rows[row].Cells[0].Paragraphs[0];
+                paragraph.Runs.Clear();
+                paragraph.Runs.Add(new Run($"Row {row + 1} "));
+            }
+            var target = table.Rows[54].Cells[0].Paragraphs[0];
+            target.BookmarkNames.Add("rowTarget");
+            target.Runs.Clear();
+            target.Runs.Add(new Run("x") { FieldKind = RunFieldKind.PageNumber });
+            doc.Blocks.Add(table);
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 6000));
+            referenceText = string.Concat(view.GetPlacedForBlock(0).Select(item => item.Ch));
+            targetPage = string.Concat(view.GetCellPlaced(1, row: 54, col: 0, paraIdx: 0)
+                .Where(item => !item.Sentinel).Select(item => item.Ch));
+        });
+
+        if (!ran)
+            return;
+
+        targetPage.Should().NotBe("1");
+        referenceText.Should().Be(targetPage);
+        reference.Text.Should().Be("old");
+    }
+
+    [Fact]
+    public async Task TablePageField_uses_the_physical_page_of_the_cell()
+    {
+        string? visible = null;
+        var field = new Run("stale") { FieldKind = RunFieldKind.PageNumber };
+        var ran = await OnUiThread(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            doc.Blocks.Add(new Paragraph("First page")
+            {
+                SectionBreak = new Section(new PageSettings(), SectionBreakKind.NextPage)
+            });
+            var table = Table.Create(55, 1);
+            var paragraph = table.Rows[0].Cells[0].Paragraphs[0];
+            paragraph.Runs.Clear();
+            paragraph.Runs.Add(field);
+            doc.Blocks.Add(table);
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 6000));
+            visible = string.Concat(view.GetCellPlaced(1, row: 0, col: 0, paraIdx: 0)
+                .Where(item => !item.Sentinel).Select(item => item.Ch));
+        });
+
+        if (!ran)
+            return;
+
+        visible.Should().Be("2");
+        field.Text.Should().Be("stale");
+    }
+
+    [Fact]
+    public async Task MultiPageTable_UsesLiveNumPagesWithoutMutatingCache()
+    {
+        string? visible = null;
+        var field = Run.NumPagesField("stale");
+        var ran = await OnUiThread(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            var table = Table.Create(55, 1);
+            var paragraph = table.Rows[0].Cells[0].Paragraphs[0];
+            paragraph.Runs.Clear();
+            paragraph.Runs.Add(field);
+            for (var row = 1; row < table.Rows.Count; row++)
+            {
+                table.Rows[row].Cells[0].Paragraphs.Clear();
+                table.Rows[row].Cells[0].Paragraphs.Add(new Paragraph($"Table row {row + 1}"));
+            }
+            doc.Blocks.Add(table);
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 6000));
+            view.PageCount.Should().BeGreaterThan(1);
+            visible = string.Concat(view.GetCellPlaced(0, row: 0, col: 0, paraIdx: 0)
+                .Where(item => !item.Sentinel).Select(item => item.Ch));
+            visible.Should().Be(view.PageCount.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        });
+
+        if (!ran)
+            return;
+
+        visible.Should().NotBeNullOrEmpty();
+        field.Text.Should().Be("stale");
     }
 
     [Fact]

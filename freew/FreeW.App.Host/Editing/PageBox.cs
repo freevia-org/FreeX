@@ -360,6 +360,10 @@ internal sealed class PageBox : Border
         // Single-column pages (the default) are a no-op (ColumnWidth stays +Infinity).
         DocumentView.ApplyColumnLayout(bodyFlow, page);
 
+        // pageNumber is the physical ordinal, not the section's displayed PAGE field.
+        // The panel has already cut spanning paragraphs into page-owned pieces.
+        DocumentView.ProjectMirrorIndentsForPhysicalPage(pageBlocks, pageNumber);
+
         DocumentView.ResolvePageSectionFields(pageBlocks, sectionOrdinal, sectionPageCount);
 
         // Footnote in-body reference marks were built continuously-numbered (no page known yet at
@@ -1206,8 +1210,8 @@ internal sealed class PageBox : Border
         var panel = new StackPanel { Orientation = Orientation.Vertical };
         double textSizePx = FootnoteTextSizePt * (96.0 / 72.0);
         var plan = footnoteIds.Count > 0
-            ? DocumentNoteRegionPlanner.BuildFootnoteRegion(model, footnoteIds, pageNumber: 1, contentWidth)
-            : DocumentNoteRegionPlanner.BuildEndnoteRegion(model, endnoteIds, pageNumber: 1, contentWidth, isEndnotePage);
+            ? DocumentNoteRegionPlanner.BuildFootnoteRegion(model, footnoteIds, pageNumber: 1, contentWidth, WpfNoteTextMeasure.Measure)
+            : DocumentNoteRegionPlanner.BuildEndnoteRegion(model, endnoteIds, pageNumber: 1, contentWidth, isEndnotePage, WpfNoteTextMeasure.Measure);
 
         if (plan.Kind == DocumentNoteRegionKind.Footnotes && plan.Rows.Count > 0)
         {

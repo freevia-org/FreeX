@@ -8,6 +8,7 @@ using Avalonia.Controls.Platform;
 using Avalonia.Platform.Storage;
 using Free.Shared.AppServices.Printing;
 using FreeX.App.Presentation.PageLayout;
+using FreeX.App.Services;
 using Fixture = FreeX.App.Avalonia.Tests.ShippingFunctionArgumentsEditBoundaryFixture;
 
 namespace FreeX.App.Avalonia.Tests;
@@ -143,6 +144,73 @@ public sealed class ShippingPrintPdfDestinationTests
             print.SubmitCalls.Should().Be(0);
             storage.PickerCalls.Should().Be(0);
             fixture.AssertModelUnchanged(before);
+        });
+
+    [Theory]
+    [InlineData("session")]
+    [InlineData("selection")]
+    [InlineData("sheet")]
+    public Task PrintDialog_AbandonsStaleTargetAfterPrinterDiscovery(string change)
+    {
+        var print = new ControlledPrintService { DelayDiscovery = true };
+        var storage = new ControlledStorage();
+        return Fixture.Run(async fixture =>
+        {
+            var owner = (Window)TopLevel.GetTopLevel(fixture.FormulaBox)!;
+            Task? opener = null;
+            try
+            {
+                opener = (Task)Invoke(owner, "ShowPrintDialogAsync", [])!;
+                await UntilAsync(() => print.DiscoverCalls > 0);
+                opener.IsCompleted.Should().BeFalse("discovery is held by the controlled service");
+
+                switch (change)
+                {
+                    case "session":
+                        var replacement = new WorkbookSessionFactory().CreateNew(600, 800, includeObjects: true);
+                        Invoke(owner, "ReplaceSession", [replacement]);
+                        break;
+                    case "selection":
+                        fixture.Session.SelectCell(fixture.Address("B1"));
+                        break;
+                    case "sheet":
+                        var otherSheet = fixture.Session.Workbook.AddSheet("OtherPrintTarget");
+                        fixture.Session.SelectSheet(otherSheet.Id);
+                        break;
+                }
+
+                print.AllowDiscovery();
+                await UntilAsync(() => opener.IsCompleted || owner.OwnedWindows.Any());
+                owner.OwnedWindows.Should().BeEmpty("a stale print request must not open a dialog");
+                opener.IsCompleted.Should().BeTrue();
+                await opener;
+                print.SubmitCalls.Should().Be(0);
+                storage.PickerCalls.Should().Be(0);
+            }
+            finally
+            {
+                print.AllowDiscovery();
+                storage.Cancel();
+                foreach (var child in owner.OwnedWindows.ToArray()) child.Close();
+                if (opener is not null) await opener.WaitAsync(TimeSpan.FromSeconds(5));
+                await Fixture.DrainAsync();
+            }
+        }, "en-US", configureServices: () => ScopedStorageProviderFactoryOverride.Enter(storage), printService: print);
+    }
+
+    [Fact]
+    public Task PrintDialog_AbandonsTargetChangedWhileDialogIsOpen() =>
+        WithSurface("en-US", "dialog", delayDiscovery: false, async (fixture, owner, root, print, storage) =>
+        {
+            var selector = Fixture.Find<ComboBox>(root, "PrintPrinterComboBox");
+            await UntilAsync(() => selector.Items.OfType<string>().Contains(print.QueueName));
+            selector.SelectedItem = print.QueueName;
+            fixture.Session.SelectCell(fixture.Address("B1"));
+            Fixture.Click(root, "PrintConfirmButton");
+            await UntilAsync(() => !((Window)root).IsVisible);
+            await Fixture.DrainAsync();
+            print.SubmitCalls.Should().Be(0);
+            storage.PickerCalls.Should().Be(0);
         });
 
     [Theory]

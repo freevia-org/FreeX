@@ -48,6 +48,7 @@ public sealed class CrossCoreResidualDeduplicationTests
         var nested = Table.Create(1, 1);
         nested.Rows[0].Cells[0].Paragraphs[0].Runs.Add(new Run("nested"));
         table.Rows[0].Cells[0].NestedTables.Add(nested);
+        table.Rows[0].Cells[0].NestedTableParagraphOffsets.Add(1);
         Block[] blocks = [direct, table];
 
         TextDocumentStoryTraversal.EnumerateBlockParagraphs(blocks)

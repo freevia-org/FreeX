@@ -28,6 +28,109 @@ public sealed class AvaloniaChartTitleAndCommentCardLayoutTests
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(RibbonHeadlessApp).Assembly);
 
     [Fact]
+    public async Task LinkedAxisTitle_RendersCurrentWorksheetText()
+    {
+        await Session.Dispatch(() =>
+        {
+            var workbook = new Workbook("Linked axis");
+            var sheet = workbook.AddSheet("Data");
+            sheet.SetCell(new CellAddress(sheet.Id, 1, 2), new TextValue("Current axis"));
+            var chart = new ChartModel
+            {
+                Type = ChartType.Column, DataRange = GridRange.Parse("A1:A2", sheet.Id),
+                XAxisTitle = "Cached axis", XAxisTitleVerbatimXml = """
+                    <c:title xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart">
+                      <c:tx><c:strRef><c:f>Data!$B$1</c:f></c:strRef></c:tx>
+                    </c:title>
+                    """
+            };
+            var request = new ChartLayoutRequest
+            {
+                Chart = chart, Categories = ["A", "B"],
+                Series = [new ChartSeriesData { SeriesIndex = 0, Values = [10, 20] }],
+                PlotArea = new PlotRect(40, 20, 240, 150), TextMeasurer = new AvaloniaTextMeasurer()
+            };
+            request = LiveChartRangeDataLabelResolver.Apply(workbook, request, sheet.Id);
+            var visual = AvaloniaChartVisualFactory.Render(chart, request, WorkbookTheme.Office, 360, 240);
+            Assert.Contains(visual.Canvas.Children.OfType<TextBlock>(), title => title.Text == "Current axis");
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task LinkedChartTitle_RendersCurrentWorksheetText()
+    {
+        await Session.Dispatch(() =>
+        {
+            var workbook = new Workbook("Linked title");
+            var sheet = workbook.AddSheet("Data");
+            sheet.SetCell(new CellAddress(sheet.Id, 1, 2), new TextValue("Current title"));
+            var chart = new ChartModel
+            {
+                Type = ChartType.Column, DataRange = GridRange.Parse("A1:A2", sheet.Id),
+                Title = "Cached title", TitleFormula = "Data!$B$1"
+            };
+            var request = new ChartLayoutRequest
+            {
+                Chart = chart, Categories = ["A", "B"],
+                Series = [new ChartSeriesData { SeriesIndex = 0, Values = [10, 20] }],
+                PlotArea = new PlotRect(40, 20, 240, 150), TextMeasurer = new AvaloniaTextMeasurer()
+            };
+            request = LiveChartRangeDataLabelResolver.Apply(workbook, request, sheet.Id);
+            var visual = AvaloniaChartVisualFactory.Render(chart, request, WorkbookTheme.Office, 360, 240);
+            Assert.Contains(visual.Canvas.Children.OfType<TextBlock>(), title => title.Text == "Current title");
+            Assert.Equal("Cached title", chart.Title);
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task NativeReload_RendersSecondaryAxisTitleAndDisplayUnits()
+    {
+        await Session.Dispatch(() =>
+        {
+            var workbook = new Workbook("Axis formatting");
+            var sheet = workbook.AddSheet("Data");
+            var chart = new ChartModel
+            {
+                Type = ChartType.Column,
+                DataRange = GridRange.Parse("A1:C3", sheet.Id),
+                ShowSecondaryAxis = true,
+                SecondaryAxisSeriesIndexes = [1],
+                SecondaryAxisTitle = "Growth",
+                SecondaryAxisTitleFontSize = 17,
+                SecondaryAxisTitleRotation = 30 * 60000,
+                SecondaryAxisDisplayUnit = ChartAxisDisplayUnit.Millions,
+                ShowSecondaryAxisDisplayUnitLabel = true
+            };
+            sheet.Charts.Add(chart);
+            using var stream = new MemoryStream();
+            var adapter = new FreeX.Core.IO.NativeJsonAdapter();
+            adapter.Save(workbook, stream);
+            stream.Position = 0;
+            var loaded = adapter.Load(stream).GetSheetAt(0).Charts.Single();
+            var request = new ChartLayoutRequest
+            {
+                Chart = loaded,
+                Categories = ["A", "B"],
+                Series =
+                [
+                    new ChartSeriesData { SeriesIndex = 0, Name = "Sales", Values = [10, 20] },
+                    new ChartSeriesData { SeriesIndex = 1, Name = "Growth", Values = [2_000_000, 4_000_000] }
+                ],
+                PlotArea = new PlotRect(40, 20, 240, 150),
+                TextMeasurer = new AvaloniaTextMeasurer()
+            };
+            var canvas = new AvaloniaChartRenderer(loaded, WorkbookTheme.Office)
+                .Render(ChartLayoutEngine.Layout(request), 360, 240);
+            var title = canvas.Children.OfType<TextBlock>().Single(text => text.Text == "Growth (Millions)");
+            Assert.Equal(17, title.FontSize);
+            Assert.Equal(30, Assert.IsType<RotateTransform>(title.RenderTransform).Angle);
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task LegendEntries_RenderTheirOwnTextFormatting()
     {
         await Session.Dispatch(() =>

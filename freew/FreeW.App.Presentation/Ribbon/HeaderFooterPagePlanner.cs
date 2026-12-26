@@ -103,6 +103,20 @@ public static class HeaderFooterPagePlanner
             _ => false
         };
 
+    public static WatermarkOptions? ResolveWatermark(
+        HeaderFooterPageSectionPlan section, bool differentOddEvenPages, int logicalPageNumber)
+    {
+        var page = section.PageSettings;
+        if (!page.UseHeaderWatermarkVariants)
+            return page.EffectiveWatermark;
+
+        var slots = ResolveSlots(section.HeadersFooters, section.SectionRelativePageNumber,
+            page, differentOddEvenPages, logicalPageNumber);
+        return slots.HeaderSlot == HeaderFooterSlotKind.Header
+            ? page.EffectiveWatermark
+            : slots.Header?.WatermarkOptions;
+    }
+
     public static HeaderFooterSlotPlan ResolveSlots(
         SectionHeadersFooters headersFooters,
         int sectionRelativePageNumber,

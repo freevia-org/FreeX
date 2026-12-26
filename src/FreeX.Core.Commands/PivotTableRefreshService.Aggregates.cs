@@ -5,13 +5,13 @@ namespace FreeX.Core.Commands;
 public static partial class PivotTableRefreshService
 {
     private static bool HasNumericValue(ScalarValue value) =>
-        value is NumberValue or DateTimeValue or BoolValue;
+        value is NumberValue or DateTimeValue;
 
     private static bool IsNonBlank(ScalarValue value) =>
         value is not BlankValue;
 
-    // FIX 2: Returns null when the group has rows but no numeric values for
-    // min/max/product/stddev/var (Excel shows a blank cell in those cases).
+    // Returns null for absent values. Excel ignores logical and text values in numeric
+    // summaries, while min/max/product display zero for a populated nonnumeric group.
     // Returns 0 (not null) for sum/count/average/countnums (Excel convention).
     private static double? Aggregate(
         IEnumerable<IReadOnlyList<ScalarValue>> rows,
@@ -34,6 +34,7 @@ public static partial class PivotTableRefreshService
             return SumAggregate(rows, dataField, pivotTable, headers);
 
         var nonBlankCount = 0;
+        var hasTextOrLogicalValue = false;
         var numericCount = 0;
         var sum = 0d;
         var mean = 0d;
@@ -47,6 +48,8 @@ public static partial class PivotTableRefreshService
             var value = GetDataFieldValue(row, dataField, pivotTable, headers);
             if (IsNonBlank(value))
                 nonBlankCount++;
+            if (value is TextValue or BoolValue)
+                hasTextOrLogicalValue = true;
 
             if (!HasNumericValue(value))
                 continue;
@@ -78,13 +81,13 @@ public static partial class PivotTableRefreshService
         if (summaryFunction.Equals("average", StringComparison.OrdinalIgnoreCase) ||
             summaryFunction.Equals("avg", StringComparison.OrdinalIgnoreCase))
             return numericCount == 0 ? 0 : sum / numericCount;
-        // FIX 2: Return null (blank) instead of 0 when no numeric values for min/max/product/stddev/var
+        var emptyNumericResult = hasTextOrLogicalValue ? 0d : (double?)null;
         if (summaryFunction.Equals("min", StringComparison.OrdinalIgnoreCase))
-            return numericCount == 0 ? null : min;
+            return numericCount == 0 ? emptyNumericResult : min;
         if (summaryFunction.Equals("max", StringComparison.OrdinalIgnoreCase))
-            return numericCount == 0 ? null : max;
+            return numericCount == 0 ? emptyNumericResult : max;
         if (summaryFunction.Equals("product", StringComparison.OrdinalIgnoreCase))
-            return numericCount == 0 ? null : product;
+            return numericCount == 0 ? emptyNumericResult : product;
         if (summaryFunction.Equals("stddev", StringComparison.OrdinalIgnoreCase) ||
             summaryFunction.Equals("stddevs", StringComparison.OrdinalIgnoreCase) ||
             summaryFunction.Equals("stddev.s", StringComparison.OrdinalIgnoreCase))
@@ -183,7 +186,7 @@ public static partial class PivotTableRefreshService
                 return null;
             var runningTotal = RunningTotal(rows, runningTotalScopeRows, dataField, pivotTable, headers);
             var scopeTotal = AggregateDouble(runningTotalScopeRows, dataField with { ShowValuesAs = PivotShowValuesAs.None }, pivotTable, headers);
-            return Math.Abs(scopeTotal) < 0.0000001 ? 0 : runningTotal / scopeTotal;
+            return scopeTotal == 0 ? 0 : runningTotal / scopeTotal;
         }
         if (dataField.ShowValuesAs is PivotShowValuesAs.DifferenceFrom or PivotShowValuesAs.PercentDifferenceFrom or PivotShowValuesAs.PercentOf)
         {
@@ -198,10 +201,10 @@ public static partial class PivotTableRefreshService
                 return null;
             var numericValue = value ?? 0;
             if (dataField.ShowValuesAs == PivotShowValuesAs.PercentOf)
-                return Math.Abs(baseValue) < 0.0000001 ? 0 : numericValue / baseValue;
+                return baseValue == 0 ? 0 : numericValue / baseValue;
             var difference = numericValue - baseValue;
             return dataField.ShowValuesAs == PivotShowValuesAs.PercentDifferenceFrom
-                ? Math.Abs(baseValue) < 0.0000001 ? 0 : difference / baseValue
+                ? baseValue == 0 ? 0 : difference / baseValue
                 : difference;
         }
         if (dataField.ShowValuesAs is PivotShowValuesAs.RankSmallest or PivotShowValuesAs.RankLargest)
@@ -213,9 +216,8 @@ public static partial class PivotTableRefreshService
             var grandTotal = AggregateDouble(context.GrandTotalRows, dataField with { ShowValuesAs = PivotShowValuesAs.None }, pivotTable, headers);
             var rowTotal = AggregateDouble(context.RowTotalRows, dataField with { ShowValuesAs = PivotShowValuesAs.None }, pivotTable, headers);
             var columnTotal = AggregateDouble(context.ColumnTotalRows, dataField with { ShowValuesAs = PivotShowValuesAs.None }, pivotTable, headers);
-            var indexDenominator = rowTotal * columnTotal;
             var numericValue = value ?? 0;
-            return Math.Abs(indexDenominator) < 0.0000001 ? 0 : numericValue * grandTotal / indexDenominator;
+            return rowTotal == 0 || columnTotal == 0 ? 0 : (numericValue / rowTotal) * (grandTotal / columnTotal);
         }
 
         // For the three "% of Parent" modes, use the immediate-parent denominator rows
@@ -235,7 +237,7 @@ public static partial class PivotTableRefreshService
 
         var denominator = AggregateDouble(denominatorRows, dataField with { ShowValuesAs = PivotShowValuesAs.None }, pivotTable, headers);
         var numVal = value ?? 0;
-        return Math.Abs(denominator) < 0.0000001 ? 0 : numVal / denominator;
+        return denominator == 0 ? 0 : numVal / denominator;
     }
 
     // A calculated row/column item's value is a formula over sibling items' aggregates
@@ -267,7 +269,7 @@ public static partial class PivotTableRefreshService
             return rawValue;
 
         var denominator = AggregateDouble(denominatorRows, dataField with { ShowValuesAs = PivotShowValuesAs.None }, pivotTable, headers);
-        return Math.Abs(denominator) < 0.0000001 ? 0 : rawValue / denominator;
+        return denominator == 0 ? 0 : rawValue / denominator;
     }
 
     private static IEnumerable<IReadOnlyList<ScalarValue>> PercentOfParentTotalRows(

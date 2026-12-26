@@ -101,7 +101,7 @@ public sealed class DocumentDesignEditingCoordinator
     public DocumentDesignEditResult SetPageColor(string? colorHex, int sectionIndex = -1) =>
         UpdatePage(
             page => page.BackgroundColorHex = NormalizePageColor(colorHex),
-            sectionIndex,
+            -1, // OOXML stores the background on the document, not on a section.
             "Page Color");
 
     public DocumentDesignEditResult SetPageBorder(PageBorder? border, int sectionIndex = -1) =>
@@ -124,6 +124,7 @@ public sealed class DocumentDesignEditingCoordinator
             {
                 page.WatermarkOptions = options;
                 page.Watermark = null;
+                page.UseHeaderWatermarkVariants = false;
             },
             sectionIndex,
             "Watermark");

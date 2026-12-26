@@ -77,10 +77,10 @@ public partial class FormulaEvaluatorTests
     }
 
     [Fact]
-    public void And_DirectText_ReturnsValueError()
+    public void And_DirectLogicalText_ReturnsTrue()
     {
         var sheet = new Sheet(SheetId.New(), "S");
-        _evaluator.Evaluate("=AND(\"TRUE\")", sheet).Should().Be(ErrorValue.Value);
+        _evaluator.Evaluate("=AND(\"TRUE\")", sheet).Should().Be(new BoolValue(true));
     }
 
     [Fact]
@@ -117,10 +117,10 @@ public partial class FormulaEvaluatorTests
     }
 
     [Fact]
-    public void Or_DirectText_ReturnsValueError()
+    public void Or_DirectLogicalText_ReturnsFalse()
     {
         var sheet = new Sheet(SheetId.New(), "S");
-        _evaluator.Evaluate("=OR(\"FALSE\")", sheet).Should().Be(ErrorValue.Value);
+        _evaluator.Evaluate("=OR(\"FALSE\")", sheet).Should().Be(new BoolValue(false));
     }
 
     [Fact]
@@ -141,10 +141,10 @@ public partial class FormulaEvaluatorTests
     }
 
     [Fact]
-    public void Xor_DirectText_ReturnsValueError()
+    public void Xor_DirectLogicalText_ReturnsTrue()
     {
         var sheet = new Sheet(SheetId.New(), "S");
-        _evaluator.Evaluate("=XOR(\"TRUE\")", sheet).Should().Be(ErrorValue.Value);
+        _evaluator.Evaluate("=XOR(\"TRUE\")", sheet).Should().Be(new BoolValue(true));
     }
 
     [Fact]

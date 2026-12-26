@@ -24,8 +24,23 @@ namespace FreeX.App.Services.Tests;
 /// <see cref="RecalcEngine"/> whose dependency graph is rebuilt, then the helper -- without ever
 /// going through <see cref="WorkbookSessionFactory.Create"/>/<c>CreateOpened</c>.
 /// </summary>
+[Collection("Open workbook registry")]
 public sealed class WorkbookSessionFactoryApplyOnOpenVolatileRecalcTests
 {
+    [Fact]
+    public async Task ApplyOnOpenVolatileRecalc_NumfileIncludesOpeningWorkbookOnce()
+    {
+        using var existing = new WorkbookSessionFactory().CreateNew(240, 320);
+        using var temp = new TestTemporaryDirectory();
+        var path = Path.Combine(temp.Path, "numfile.xlsx");
+        await File.WriteAllBytesAsync(path, CreateXlsxWithFormula("INFO(\"numfile\")", cachedValue: "999"));
+        var baseline = OpenWorkbookSheetRegistry.SheetCount;
+        var workbook = await LoadAndApplyOnOpenAsync(path);
+        workbook.GetSheet("FormulaCases")!.GetCell(1, 3)!.Value
+            .Should().Be(new NumberValue(baseline + workbook.SheetCount));
+        OpenWorkbookSheetRegistry.SheetCountIncluding(existing.Workbook).Should().Be(baseline);
+    }
+
     [Fact]
     public async Task ApplyOnOpenVolatileRecalc_VolatilityHiddenBehindDefinedNameRefreshesOnOpen()
     {

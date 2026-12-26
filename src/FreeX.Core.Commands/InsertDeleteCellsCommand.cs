@@ -63,6 +63,7 @@ public sealed class InsertCellsCommand : IWorkbookCommand, IAffectedCellsCommand
     /// band shift may cross because the owning command resizes it afterwards.
     /// </summary>
     internal int? AllowedStructuredTableId { get; init; }
+    internal bool MoveContainedStructuredTables { get; init; }
 
     public InsertCellsCommand(SheetId sheetId, GridRange range, InsertCellsShiftDirection direction)
     {
@@ -228,7 +229,7 @@ public sealed class InsertCellsCommand : IWorkbookCommand, IAffectedCellsCommand
 
             // G3: see the Shift-Right branch above for why this band-scoped operation must refuse
             // rather than silently shift AutoFilter/table state it cannot safely relocate.
-            if (AutoFilterOverlapsBand(ctx.Workbook, sheet, shiftRegion, AllowedStructuredTableId))
+            if (AutoFilterOverlapsBand(ctx.Workbook, sheet, shiftRegion, AllowedStructuredTableId, MoveContainedStructuredTables))
                 return new CommandOutcome(false,
                     "This operation is not allowed. The operation is attempting to shift cells in a table or AutoFilter range on your worksheet.");
 
@@ -1166,7 +1167,9 @@ public sealed class InsertCellsCommand : IWorkbookCommand, IAffectedCellsCommand
     /// placed on Sheet2, Excel's default "New Worksheet" destination) — mirrors the same N33
     /// workbook-wide rationale in RowColumnShiftHelpers.AddressState.cs's CapturePivotTables.
     /// </summary>
-    internal static bool AutoFilterOverlapsBand(Workbook workbook, Sheet sheet, CellShiftRegion band, int? allowedStructuredTableId = null)
+    internal static bool AutoFilterOverlapsBand(
+        Workbook workbook, Sheet sheet, CellShiftRegion band, int? allowedStructuredTableId = null,
+        bool moveContainedTables = false, bool deleting = false)
     {
         if (AutoFilterRangeResolver.TryGetWorksheetAutoFilterRange(sheet, out var autoFilterRange) &&
             RangeIntersectsBand(autoFilterRange, band))
@@ -1179,6 +1182,12 @@ public sealed class InsertCellsCommand : IWorkbookCommand, IAffectedCellsCommand
             // Table-scoped row/column insert/delete (InsertTableRowsCommand & co.) shifts exactly one
             // table's own cells and resizes that table itself, so it exempts the table it owns.
             if (allowedStructuredTableId == table.Id)
+                continue;
+            // A table-scoped totals toggle can move an entire lower table when its
+            // columns fit inside the shifted band. The caller also moves its range.
+            if (moveContainedTables && table.Range.Start.Col >= band.StartCol &&
+                table.Range.End.Col <= band.EndCol &&
+                (deleting ? table.Range.Start.Row > band.StartRow : table.Range.Start.Row >= band.StartRow))
                 continue;
             if (RangeIntersectsBand(table.Range, band))
                 return true;
@@ -1427,15 +1436,9 @@ public sealed class InsertCellsCommand : IWorkbookCommand, IAffectedCellsCommand
     }
 
     /// <summary>
-    /// Delete Shift Left: named ranges fully inside [bandStartRow..bandEndRow] are removed when
-    /// entirely within the deleted columns — R21-defined-name-management-3: Excel would turn such a
-    /// name into #REF!, but GridRange cannot represent that sentinel here (see Workbook.cs's
-    /// RemoveNamedRangesForSheet, which drops a dangling global/scoped range for the same reason),
-    /// so it is dropped instead of being left pointing at whatever now occupies the old address —
-    /// or shifted left by <paramref name="count"/> when entirely right of the deleted columns.
-    /// R38-commands-insert-delete-shift-2-1: a range straddling the delete boundary now SHRINKS to
-    /// its surviving portion (mirroring RowColumnShiftHelpers.Rules.cs's TranslateRangeDeleteLeft
-    /// fix for CF/DV rule ranges) instead of being left stale.
+    /// Delete Shift Left: named ranges fully inside the row band shift or shrink with the
+    /// surviving cells. A fully deleted target becomes a #REF! named formula, preserving
+    /// its identity and metadata in Name Manager.
     /// </summary>
     internal static void DeleteNamedRangesInBandLeft(
         Workbook workbook, SheetId sheetId,
@@ -1449,7 +1452,7 @@ public sealed class InsertCellsCommand : IWorkbookCommand, IAffectedCellsCommand
             if (range.End.Col < deletedStartCol) continue;
             if (range.Start.Col >= deletedStartCol && range.End.Col <= deletedEndCol)
             {
-                workbook.RemoveNamedRange(name);
+                RowColumnShiftHelpers.ConvertNamedRangeToRefError(workbook, name);
                 continue;
             }
             if (range.Start.Col > deletedEndCol)
@@ -1474,7 +1477,7 @@ public sealed class InsertCellsCommand : IWorkbookCommand, IAffectedCellsCommand
             if (range.End.Col < deletedStartCol) continue;
             if (range.Start.Col >= deletedStartCol && range.End.Col <= deletedEndCol)
             {
-                workbook.RemoveScopedNamedRange(name, scopeSheet);
+                RowColumnShiftHelpers.ConvertScopedNamedRangeToRefError(workbook, name, scopeSheet);
                 continue;
             }
             if (range.Start.Col > deletedEndCol)
@@ -1508,7 +1511,7 @@ public sealed class InsertCellsCommand : IWorkbookCommand, IAffectedCellsCommand
             if (range.End.Row < deletedStartRow) continue;
             if (range.Start.Row >= deletedStartRow && range.End.Row <= deletedEndRow)
             {
-                workbook.RemoveNamedRange(name);
+                RowColumnShiftHelpers.ConvertNamedRangeToRefError(workbook, name);
                 continue;
             }
             if (range.Start.Row > deletedEndRow)
@@ -1533,7 +1536,7 @@ public sealed class InsertCellsCommand : IWorkbookCommand, IAffectedCellsCommand
             if (range.End.Row < deletedStartRow) continue;
             if (range.Start.Row >= deletedStartRow && range.End.Row <= deletedEndRow)
             {
-                workbook.RemoveScopedNamedRange(name, scopeSheet);
+                RowColumnShiftHelpers.ConvertScopedNamedRangeToRefError(workbook, name, scopeSheet);
                 continue;
             }
             if (range.Start.Row > deletedEndRow)
@@ -1557,8 +1560,8 @@ public sealed class InsertCellsCommand : IWorkbookCommand, IAffectedCellsCommand
     /// <summary>
     /// Delete Shift Left: a chart DataRange fully inside [bandStartRow..bandEndRow] and fully within
     /// the deleted columns collapses to a single column at the delete boundary -- unlike a named
-    /// range (dropped by <see cref="DeleteNamedRangesInBandLeft"/> above; Excel would turn such a
-    /// name into #REF!), <see cref="ChartModel.DataRange"/> is a non-nullable GridRange with no
+    /// range (converted to #REF! by <see cref="DeleteNamedRangesInBandLeft"/> above),
+    /// <see cref="ChartModel.DataRange"/> is a non-nullable GridRange with no
     /// sentinel to express "source is gone" (the exact rationale documented on
     /// RowColumnShiftHelpers.CollapseDeletedChartRowRange for the whole-row/whole-column delete
     /// sibling of this fix). A DataRange straddling the delete boundary shrinks to its surviving
@@ -2028,6 +2031,7 @@ public sealed class DeleteCellsCommand : IWorkbookCommand, IAffectedCellsCommand
     /// band shift may cross because the owning command resizes it afterwards.
     /// </summary>
     internal int? AllowedStructuredTableId { get; init; }
+    internal bool MoveContainedStructuredTables { get; init; }
 
     public DeleteCellsCommand(SheetId sheetId, GridRange range, DeleteCellsShiftDirection direction)
     {
@@ -2116,8 +2120,7 @@ public sealed class DeleteCellsCommand : IWorkbookCommand, IAffectedCellsCommand
                     cfFormulas, cfThresholds, dvFormulas));
 
             // R21-defined-name-management-1/-3: named ranges fully inside the band's row span are
-            // shifted left (surviving portion) or removed (fully inside the deleted columns — see
-            // InsertCellsCommand.DeleteNamedRangesInBandLeft for the #REF!-vs-drop rationale).
+            // shifted left (surviving portion) or converted to #REF! when fully deleted.
             InsertCellsCommand.DeleteNamedRangesInBandLeft(ctx.Workbook, _sheetId, _range.Start.Row, _range.End.Row, _range.Start.Col, _range.End.Col, width);
 
             // chart-binding F1 follow-up: remap SeriesIndex/PointIndex-keyed chart formatting BEFORE
@@ -2172,7 +2175,7 @@ public sealed class DeleteCellsCommand : IWorkbookCommand, IAffectedCellsCommand
 
             // G3: see InsertCellsCommand.AutoFilterOverlapsBand — this band-scoped shift cannot
             // safely relocate AutoFilter.Reference/FilterHiddenRows, so refuse rather than corrupt.
-            if (InsertCellsCommand.AutoFilterOverlapsBand(ctx.Workbook, sheet, shiftRegion, AllowedStructuredTableId))
+            if (InsertCellsCommand.AutoFilterOverlapsBand(ctx.Workbook, sheet, shiftRegion, AllowedStructuredTableId, MoveContainedStructuredTables, deleting: true))
                 return new CommandOutcome(false,
                     "This operation is not allowed. The operation is attempting to shift cells in a table or AutoFilter range on your worksheet.");
 

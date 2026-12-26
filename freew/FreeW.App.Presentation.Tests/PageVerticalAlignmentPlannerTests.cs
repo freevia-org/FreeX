@@ -5,6 +5,19 @@ namespace FreeW.App.Presentation.Tests;
 public sealed class PageVerticalAlignmentPlannerTests
 {
     [Theory]
+    [InlineData(new[] { 0 }, new[] { 0 }, true)]
+    [InlineData(new[] { 0, 0 }, new[] { 0, 1 }, true)]
+    [InlineData(new[] { 0 }, new[] { 1 }, false)]
+    [InlineData(new[] { 0 }, new int[0], false)]
+    [InlineData(new[] { 0, 1 }, new[] { 1 }, false)]
+    [InlineData(new int[0], new[] { 0 }, false)]
+    public void Justification_RequiresAFullPageOfOneContinuingSection(
+        int[] current, int[] next, bool expected)
+    {
+        PageVerticalAlignmentPlanner.IsJustifiablePage(current, next).Should().Be(expected);
+    }
+
+    [Theory]
     [InlineData(PageVerticalAlignment.Top, PageVerticalAlignment.Center)]
     [InlineData(PageVerticalAlignment.Center, PageVerticalAlignment.Bottom)]
     [InlineData(PageVerticalAlignment.Bottom, PageVerticalAlignment.Justified)]

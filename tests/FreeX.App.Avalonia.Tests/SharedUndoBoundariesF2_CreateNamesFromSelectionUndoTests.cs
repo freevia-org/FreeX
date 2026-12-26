@@ -8,81 +8,21 @@ using FluentAssertions;
 
 namespace FreeX.App.Avalonia.Tests;
 
-/// <summary>
-/// shared-undo-boundaries F2: the Avalonia "Create Names from Selection" dialog
-/// (<c>MainWindow.DefinedNames.cs</c>'s <c>ShowCreateNamesFromSelectionDialogAsync</c>) planned N
-/// defined names from the selection via <see cref="DefinedNamesSession.PlanCreateNamesFromSelection"/>
-/// and <see cref="DefinedNamesSession.BuildCreateCommands"/>, then executed each of the N resulting
-/// <see cref="DefineNamedRangeCommand"/>s as its own, separate call to
-/// <c>WorkbookSession.ExecuteReviewCommand</c> inside a foreach loop. Each call pushes its own
-/// undo entry, so a single "Create Names from Selection" dialog action left N undo entries on the
-/// stack instead of one -- pressing Ctrl+Z once only removed the last-created name, leaving the
-/// rest behind. The WPF host's identical feature (<c>MainWindow.FormulaCommands.cs</c>'s
-/// <c>CreateNamesFromSelectionBtn_Click</c>) instead builds a single
-/// <see cref="CreateNamedRangesFromSelectionCommand"/> and executes it once, so undo removes every
-/// name the dialog created in one step, matching Excel.
-///
-/// The fix wraps the same N <see cref="DefineNamedRangeCommand"/>s <see cref="DefinedNamesSession"/>
-/// already builds into one <see cref="CompositeWorkbookCommand"/> (the same helper the WPF host and
-/// several other Avalonia dialogs already use to group multi-command edits into a single undo step)
-/// and executes that once. These tests exercise the exact mechanism the dialog handler now uses --
-/// <see cref="DefinedNamesSession.PlanCreateNamesFromSelection"/>,
-/// <see cref="DefinedNamesSession.BuildCreateCommands"/>, <see cref="CompositeWorkbookCommand"/>, and
-/// <see cref="WorkbookCellEditService"/>'s undo stack -- directly (rather than driving the live modal
-/// <c>Window</c>, which several sibling Avalonia dialog tests in this project document as unsafe to
-/// drive headless), so they prove the undo-boundary behavior itself, not just a source string.
-/// </summary>
+/// <summary>Checks that Create Names from Selection executes one shared command.</summary>
 public sealed class SharedUndoBoundariesF2_CreateNamesFromSelectionUndoTests
 {
-    // ── (1) Source contract: the dialog handler must build one CompositeWorkbookCommand (or a
-    // single command when there is exactly one planned name) and execute it once, not loop
-    // ExecuteReviewCommand over BuildCreateCommands' results. ──────────────────────────────────
-
     [Fact]
-    public void CreateNamesFromSelectionSource_ExecutesOneCompositeCommand_NotOnePerPlannedName()
+    public void CreateNamesFromSelectionSource_ExecutesSharedCommandOnce()
     {
         var source = TestWorkspaceFileLocator.ReadAllTextFromBaseDirectory(
             "src", "FreeX.App.Avalonia", "MainWindow.DefinedNames.cs");
-
-        var start = source.IndexOf(
-            "private async Task ShowCreateNamesFromSelectionDialogAsync()",
-            StringComparison.Ordinal);
-        start.Should().BeGreaterThanOrEqualTo(0, "the dialog method must still exist");
-        var end = source.IndexOf(
-            "// ── Helpers",
-            start,
-            StringComparison.Ordinal);
-        end.Should().BeGreaterThan(start);
-        var dialogMethod = source[start..end];
-
-        dialogMethod.Should().Contain(
-            "new CompositeWorkbookCommand(",
-            "the handler must group the planned DefineNamedRangeCommands into a single composite " +
-            "so the whole dialog action is one undo entry, matching the WPF host's " +
-            "CreateNamedRangesFromSelectionCommand");
-        dialogMethod.Should().NotContain(
-            "foreach (var command in definedNames.BuildCreateCommands(planned))",
-            "the buggy per-command loop (one ExecuteReviewCommand call per planned name, one undo " +
-            "entry per name) must be gone");
-
-        // Exactly one ExecuteReviewCommand call should remain in this method: the single composite
-        // (or lone) command, not one per planned name.
-        var callCount = 0;
-        var searchFrom = 0;
-        while (true)
-        {
-            var index = dialogMethod.IndexOf("_session.ExecuteReviewCommand(", searchFrom, StringComparison.Ordinal);
-            if (index < 0)
-                break;
-            callCount++;
-            searchFrom = index + 1;
-        }
-
-        callCount.Should().Be(1, "the dialog must push exactly one undo entry for the whole action");
+        source.Should().Contain("new CreateNamedRangesFromSelectionCommand(");
+        source.Should().Contain("var result = ExecuteCreateNamesFromSelection(options);");
+        source.Should().NotContain("definedNames.BuildCreateCommands(planned)");
     }
 
     // ── (2) Behavioral: wrapping DefinedNamesSession.BuildCreateCommands' output in a
-    // CompositeWorkbookCommand (the fixed mechanism) collapses N name creations into one undo
+    // CompositeWorkbookCommand (the previous composite mechanism) collapses N name creations into one undo
     // step; the old per-command-loop mechanism (reproduced here as the "before" case) leaves N
     // separate undo entries behind, matching the finding's reported break. ─────────────────────
 
@@ -94,7 +34,7 @@ public sealed class SharedUndoBoundariesF2_CreateNamesFromSelectionUndoTests
         var commands = definedNames.BuildCreateCommands(planned);
         commands.Should().HaveCount(3, "the fixture selects three distinct row labels");
 
-        // Exactly what the fixed MainWindow.DefinedNames.cs handler now does.
+        // The previous composite approach also grouped its undo entries.
         IWorkbookCommand command = commands.Count == 1
             ? commands[0]
             : new CompositeWorkbookCommand("Create Names from Selection", commands);

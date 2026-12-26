@@ -1,3 +1,4 @@
+using Free.Shared.Drawing.ConditionalFormatting;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;

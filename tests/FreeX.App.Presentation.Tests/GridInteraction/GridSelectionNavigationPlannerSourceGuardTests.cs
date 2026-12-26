@@ -20,7 +20,9 @@ public sealed class GridSelectionNavigationPlannerSourceGuardTests
             "src",
             "FreeX.App.Host",
             "MainWindow.Selection.cs"));
-        wpfSelection.Should().Contain("GridSelectionNavigationPlanner.PlanCycle(");
+        wpfSelection.Should().Contain("GridSelectionNavigationPlanner.PlanSelectableCycle(");
+        wpfSelection.Should().MatchRegex(@"GridSelectionNavigationPlanner\.PlanSelectableCycle\(\s*_workbook,\s*sheet,");
+        wpfSelection.Should().NotContain("GridSelectionNavigationPlanner.PlanCycle(");
         wpfSelection.Should().Contain("GridSelectionNavigationPlanner.UpdateDisjointSelectionAreas(");
         wpfSelection.Should().Contain("GridSelectionNavigationPlanner.FormatDragDimensionText(");
         wpfSelection.Should().Contain("StructuredTableSelectionPlanner.PlanWholeColumns(");
@@ -55,6 +57,7 @@ public sealed class GridSelectionNavigationPlannerSourceGuardTests
             "src",
             "FreeX.App.Host",
             "MainWindow.Editing.cs"));
+        wpfEditing.Should().MatchRegex(@"GridSelectionNavigationPlanner\.PlanEditCommitMove\([\s\S]*?fallbackTarget,\s*_workbook\);");
         wpfEditing.Should().Contain("StructuredTableSelectionPlanner.TryResolveDataBodyRange(");
         wpfEditing.Should().Contain("DefinedNameUiPolicy.PlanNameBoxDefinition(");
         wpfEditing.Should().NotContain("StructuredTableSelectionPlanner.ContainsTableName(");

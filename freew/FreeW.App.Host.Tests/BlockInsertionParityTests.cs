@@ -29,7 +29,7 @@ public sealed class BlockInsertionParityTests
     }
 
     [StaFact]
-    public void Blank_page_matches_Avalonia_as_one_undoable_two_break_mutation()
+    public void Blank_page_at_paragraph_end_is_one_undoable_mutation()
     {
         var document = new TextDocument();
         document.Blocks.Add(new Paragraph("Body"));
@@ -48,5 +48,29 @@ public sealed class BlockInsertionParityTests
         editor.Model.Blocks.Should().ContainSingle()
             .Which.Should().BeOfType<Paragraph>()
             .Which.PlainText.Should().Be("Body");
+    }
+
+    [StaFact]
+    public void Blank_page_replaces_selection_at_the_caret_like_Avalonia()
+    {
+        var document = new TextDocument();
+        document.Blocks.Add(new Paragraph("AlphaCUTOmega"));
+        var editor = new DocumentView();
+        editor.LoadModel(document);
+        var paragraph = editor.Document.Blocks.OfType<WpfParagraph>().Single();
+        var start = paragraph.Inlines.FirstInline!.ContentStart;
+        editor.Selection.Select(start.GetPositionAtOffset(5)!, start.GetPositionAtOffset(8)!);
+
+        editor.InsertBlankPage();
+
+        var blocks = editor.Model.Blocks.Cast<Paragraph>().ToArray();
+        blocks.Should().HaveCount(3);
+        blocks[0].PlainText.Should().Be("Alpha");
+        blocks[1].PlainText.Should().BeEmpty();
+        blocks[2].PlainText.Should().Be("Omega");
+        blocks.Skip(1).Should().OnlyContain(p => p.Formatting.PageBreakBefore);
+        editor.Undo();
+        editor.Model.Blocks.Should().ContainSingle()
+            .Which.Should().BeOfType<Paragraph>().Which.PlainText.Should().Be("AlphaCUTOmega");
     }
 }

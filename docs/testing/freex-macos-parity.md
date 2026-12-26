@@ -4,12 +4,75 @@ This log tracks focused functionality and rendering checks of the Avalonia FreeX
 
 ## Priority queue
 
-1. Complete Quick Analysis parity: Avalonia reacts to hover/focus, paints previews for conditional-format, chart, totals, table, and sparkline item types, and sizes the popup/tab viewport to the available worksheet area. Native macOS smoke verifies popup rendering, first-action focus with a Data Bars preview, Escape dismissal/preview clearing, and compact-window placement/scrolling at all four viewport corners. Headless Avalonia UI checks cover arrow-key tile navigation, four data-driven chart suggestions plus the full chart picker, Data Bars/Color Scale/Icon Set, Greater Than and Top 10 dialog-backed rules, total formulas, tables, PivotTable, and sparklines. Windows comparison remains open.
+1. Complete Quick Analysis parity: Avalonia reacts to hover/focus, paints previews for conditional-format, chart, totals, table, and sparkline item types, and sizes the popup/tab viewport to the available worksheet area. Native macOS smoke verifies popup rendering, first-action focus with a Data Bars preview, Escape dismissal/preview clearing, placement at all four viewport corners, and compact-window scrolling. Headless Avalonia UI checks cover arrow-key tile navigation, four data-driven chart suggestions plus the full chart picker, Data Bars/Color Scale/Icon Set, Greater Than and Top 10 dialog-backed rules, total formulas, tables, PivotTable, and sparklines. Windows comparison remains open.
 2. Verify chart rendering on macOS: chart labels use FreeX's Mac UI font chain; date-category axes use automatic calendar ticks; the Avalonia host renders chart data tables across chart families and reserves footer space for them; volume-stock charts carry volume values from live ranges or embedded caches into separate Accent 1 bars with a primary volume axis and secondary OHLC price axis. Compare chart titles, axes, legends, labels, data tables, and volume-stock charts with the WPF renderer, then continue reviewing chart-family rendering and editing.
-3. Print preview: render worksheet charts and cropped pictures with Avalonia visuals when supported, retaining portable fallback instructions for PDF and text search. Chart data tables now reserve footer space and render in both Avalonia chart visuals and the shared PDF chart path; output verification remains open.
+3. Print preview: render worksheet charts and cropped pictures with Avalonia visuals when supported, retaining portable fallback instructions for PDF and text search. Chart data tables render in Avalonia and PDF for all 31 non-stock chart types supported by the portable layout engine; volume-stock tables have separate coverage. A native Print view smoke confirms a cropped worksheet picture displays only its retained green and orange bands; the removed blue and red edge bands do not appear. Native Print Preview search locates and highlights worksheet text on the rendered page. Native Windows comparison remains open.
 4. Continue paired feature walkthroughs across editing, formulas, data, insert/review, sheets/views, and workbook output, prioritizing missing behavior and visible defects.
 
 ## Executed checks
+
+- 2026-12-24: Native FreeX saves preserve independently formatted primary and secondary chart axis titles, secondary scale and tick settings, and display-unit captions. Round-trip checks cover built-in and custom units; an Avalonia rendering check verifies the reloaded secondary title, rotation and caption. No WPF tests ran.
+
+- 2026-12-24: Rich shape text in Print Preview uses the painted shape's 11 pt default when positioning the transparent search and selection layer. A focused Avalonia check covers mixed-direction text and selection. Native Windows comparison remains open. No WPF tests ran.
+
+- 2026-12-24: Avalonia print-preview and PDF raster checks confirm chart data-table series labels render for all 31 supported non-stock chart types. On macOS, the rendered series labels use FreeX's Mac UI font chain. A native Print view smoke shows the column chart's series rows, value cells, legend keys, and table grid in the page preview. The dedicated volume-stock case covers its separate OHLC/volume table. Native Windows comparison remains open. No WPF tests ran.
+
+- 2026-12-24: The Avalonia print-preview raster suite passes 126/126 cases. Its general chart-content check now covers all 31 non-stock chart types supported by the portable layout engine; the existing volume-stock case separately verifies volume bars, OHLC prices, and a chart data table. Picture crop, flip, rotation, and printed chart geometry checks remain in the same suite. Native Windows comparison remains open. No WPF tests ran.
+
+- 2026-12-24: Native Avalonia Quick Analysis smoke passed on macOS at 1120×720 and 520×380 window sizes. The popup opened over the worksheet, focused Data Bars, and rendered its preview; Escape closed the popup and cleared the preview. At the compact size, the gallery remained inside the worksheet viewport and exposed vertical scrolling. Four-corner placement/scrolling and Windows comparison remain open. No WPF tests ran.
+- 2026-12-24: Native Avalonia Quick Analysis at 1120×720 kept the suggestions palette within the worksheet viewport for selections at the top-left (A1:D4), top-right (O1:R4), bottom-left (A15:D18), and bottom-right (O15:R18). The disposable sample workbook was not saved. Windows comparison remains open. No WPF tests ran.
+- 2026-12-24: On macOS, Control+Q opened Quick Analysis for A1:D4 in `samplefile.xlsx`. The popup rendered its category tabs and suggestion tiles, focused Data Bars, and showed the selected-range summary. Native keyboard dismissal and Windows comparison remain open. No WPF tests ran.
+- 2026-12-24: Native Avalonia Print Preview rendered a cropped worksheet picture on a portrait page. The preview retained the green and orange center bands and clipped the blue and red edge bands, matching the picture crop. Native Windows comparison remains open. No WPF tests ran.
+- 2026-12-24: Native Avalonia Print Preview search for `charlie` located and highlighted `Charlie` in the rendered page from `samplefile.xlsx`. Native Windows comparison remains open. No WPF tests ran.
+- 2026-12-24: Native Avalonia Print Preview rendered the line chart from `testchartsheet.xlsx` on a portrait page at fit zoom, including its value axis and legend. Worksheet-chart output, text search, and Windows comparison remain open. No WPF tests ran.
+
+- 2026-12-21: Paste Names inserts at the inline editor’s caret and retains focus. Focused Avalonia checks cover commit, cancellation, undo and XLSX persistence. No WPF tests ran.
+
+- 2026-12-21: Create Names from Selection redefines existing workbook names using the shared command. Repeating the same definition is a no-op, and undo restores the prior definition. Focused Avalonia checks cover the collision. No WPF tests ran.
+
+- 2026-12-21: Evaluate Formula recalculates before displaying a result in manual mode. Focused Avalonia checks cover stale formulas and nonformula selection. No WPF tests ran.
+
+- 2026-12-21: Single-column stacked progress charts with repeated column mappings render source rows as segments of one bar. Focused checks cover both orientations, percent variants, axis bounds and ordinary charts. No WPF tests ran.
+
+- 2026-12-21: Remove Duplicates registers a repeatable command across the current sheet group. Focused session checks cover no-op, protected-sheet failure, retry and undo. No WPF tests ran.
+
+- 2026-12-21: Black-and-white printing converts chart ink to neutral tones in Avalonia preview and PDF while preserving the workbook’s authored colors. Focused checks cover both print modes. No WPF tests ran.
+
+- 2026-12-21: Quick Sort and Custom Sort recalculate the workbook after success, including in manual calculation mode. Rejected and cancelled sorts leave dirty formulas unchanged. Focused Avalonia checks cover both paths. No WPF tests ran.
+
+- 2026-12-21: In-place Advanced Filter recalculates visibility-dependent formulas such as SUBTOTAL. Copy-to-location retains the source rows and their totals. Focused Avalonia checks cover both paths. No WPF tests ran.
+
+- 2026-12-21: Histogram and Waterfall plots omit the default outline in Avalonia and PDF. Authored borders and explicit no-line settings remain supported. Focused policy, rendering and PDF checks cover these defaults. No WPF tests ran.
+
+- 2026-12-21: Rejected inline validation keeps the editor focused for correction on Enter, Tab and Ctrl+Enter. Warning cancellation discards the edit. Focused Avalonia checks cover both outcomes. No WPF tests ran.
+
+- 2026-12-21: Removing an active AutoFilter through the Avalonia toggle immediately recalculates visibility-dependent formulas such as SUBTOTAL. A focused headless check verifies the restored rows and total. No WPF tests ran.
+
+- 2026-12-21: Stacked and 100% stacked column and bar charts render optional Series Lines in Avalonia and PDF output. Shared geometry follows the outer edges of the displayed segments and bridges missing categories like the Windows renderer. Focused layout, PDF and Skia pixel checks cover visibility, orientation, signs and styling. Native Windows comparison remains open. No WPF tests ran.
+
+- 2026-12-21: Chart axis labels inherit the chart's current default font size until an axis specifies its own size. Primary and secondary overrides survive XLSX and native saves, duplication and undo. Editing other axis settings preserves inheritance. Focused shared and Avalonia rendering checks cover these paths. Native Windows comparison remains open. No WPF tests ran.
+
+- 2026-12-21: Ctrl+Enter during formula pointing commits to the original cell in both Avalonia editing surfaces. The referenced range remains unchanged, and ordinary multi-cell fills retain their selection. Focused headless checks cover both surfaces. No WPF tests ran.
+
+- 2026-12-21: Plain cell text in Avalonia print preview follows the effective reading order, including explicit overrides of the sheet direction. Focused checks cover both directions and their propagation to the preview controls. Native Windows comparison remains open. No WPF tests ran.
+
+- 2026-12-21: Cartesian chart data ink is clipped to the plot on Avalonia, including error bars and trendlines. Selection and highlight bounds follow the same plot limits. Skia pixel checks cover boundary crossings and markers; projected and non-Cartesian charts retain their existing extents. Native Windows comparison remains open. No WPF tests ran.
+
+- 2026-12-21: The Avalonia Comments pane refreshes when the active sheet changes and after undo or redo. Its filter survives sheet switches, and stale rows cannot navigate to or modify another sheet. Focused headless checks cover populated and empty sheets, filtering, navigation, and history. Native Windows comparison remains open. No WPF tests ran.
+
+- 2026-12-20: Date-axis tick labels honor the authored number format in automatic and explicit intervals, including 1904 workbooks. Repeated formatted labels retain their tick marks. Native Windows comparison remains open. No WPF tests ran.
+
+- 2026-12-20: Date-category chart axes honor authored major day, month and year intervals using calendar boundaries. Focused layout checks cover leap-year months and multi-month and yearly intervals. Native Windows comparison remains open. No WPF tests ran.
+
+- 2026-12-20: Filled radar charts honor an explicit No Fill setting in Avalonia and PDF output even when a previous fill color remains stored. The series outline remains visible. Native Windows comparison remains open. No WPF tests ran.
+
+- 2026-12-20: XLSX chart saves preserve disabled series fills and lines when previous colors remain stored. Regression cases cover column, line and scatter series through save and reopen. Native visual comparison remains open. No WPF tests ran.
+
+- 2026-12-20: Fill-handle month and year series use the workbook’s 1904 calendar, preserving month ends and time fractions in both directions. Focused autofill checks passed 116/116. No WPF tests ran.
+
+- 2026-12-20: Fill Series uses the workbook’s 1904 calendar for month, year and weekday steps, including numeric date seeds and month-end preservation. Focused Fill Series checks passed 144/144 and the Avalonia build passed. No WPF tests ran.
+
+- 2026-12-20: Text to Columns converts explicit and automatically recognized dates using the workbook’s 1900 or 1904 date system. Grouped sheets, shifted date values and time-only entries retain their meaning. Focused Text to Columns checks passed 157/157 and the Avalonia build passed. No WPF tests ran.
 
 - 2026-12-20: Linked pictures refresh after explicit workbook, sheet and dirty-cell calculation, including pictures on other sheets. Direct changes also refresh pictures in manual calculation mode. Five regression cases failed on the previous code and passed with the fix. Focused service checks passed 14/14. No WPF tests ran.
 
@@ -788,3 +851,72 @@ Print preview also supports Command+A and Control+A on the focused page in the d
 - 2026-12-20: Styled mixed-direction worksheet cells use host-resolved visual runs in print preview and PDF, retaining logical source offsets and independent formatting. Focused planner and PDF checks cover run positions and glyphs. Native visual comparison and mixed-direction drawing text remain open. No WPF tests ran.
 
 - 2026-12-20: PDF drawing shapes and text boxes split styled text at host-resolved bidi boundaries, preserving visual order, font styles and underlines. Focused planner and PDF checks passed and the Avalonia build succeeded. Native visual comparison remains open. No WPF tests ran.
+
+- 2026-12-20: Warped WordArt PDF export shapes mixed-direction text in visual run order before positioning glyph clusters. Paragraph direction is retained for explicit line breaks. Portable backends retain their existing fallback. Focused PDF regression checks passed on macOS. Native comparison remains open. No WPF tests ran.
+
+- 2026-12-20: Avalonia WordArt warping uses authored paragraph direction for worksheet and print preview text shaping. Straight-warp raster checks cover mixed Hebrew, Arabic and Latin text, including an RTL paragraph. Native comparison remains open. No WPF tests ran.
+
+- 2026-12-20: Unwarped WordArt PDF text now uses directional glyph shaping and visual run order when the font backend supports it. Text outlines and fills remain attached to the shaped text. Focused PDF drawing checks passed 77/77. Native comparison remains open. No WPF tests ran.
+
+- 2026-12-20: Repeating a quick or custom sort rechecks protected ranges on the current selection. F4 requests the new range password and leaves data unchanged on cancellation or an incorrect password.
+
+- 2026-12-20: Charts with independently referenced series now honor each source range’s hidden rows and columns. Shared hidden positions are removed, individual hidden points become gaps, and point formatting follows the remaining positions. Show Data in Hidden Rows and Columns restores all values. Focused chart checks passed on macOS. Native comparison remains open. No WPF tests ran.
+
+- 2026-12-20: Stock charts retain price data when an independently referenced volume or open column is hidden. Hidden optional dimensions are omitted from the legend and data table. Hiding a required price dimension removes the stock series. Show Data in Hidden Rows and Columns restores all dimensions. Focused chart checks passed on macOS. Native comparison remains open. No WPF tests ran.
+
+- 2026-12-20: Outlined and unwarped WordArt honor authored paragraph reading direction in the worksheet and print preview. Each explicit line retains its own direction. Native comparison remains open. No WPF tests ran.
+
+- 2026-12-20: Justified and distributed rich worksheet text preserves bidirectional visual order in print preview and PDF. Expanded spaces follow visual runs while selection retains logical offsets. Native comparison remains open. No WPF tests ran.
+
+- 2026-12-20: Plain justified and distributed worksheet text also uses bidirectional visual runs in print preview and PDF on macOS. Expanded spaces retain their visual positions and logical selection offsets. Native comparison remains open. No WPF tests ran.
+
+- 2026-12-20: Distributed worksheet cells arrange mixed Hebrew, Arabic and Latin text in visual run order on macOS, with extra spacing and rich formatting retained. Native comparison remains open. No WPF tests ran.
+
+- 2026-12-20: Repeating Quick Analysis sparklines replaces the sparkline at each destination. Undo restores the previous groups and formatting, and redo restores the replacement. No WPF tests ran.
+
+- 2026-12-20: PDF line sparklines use the shared marker color rules, including tolerance for nearly equal high and low values. Focused PDF sparkline checks passed 25/25. Native comparison remains open. No WPF tests ran.
+
+- 2026-12-20: Black-and-white sheet printing renders sparkline lines, markers, bars and axes in black in preview and PDF. Focused preview and PDF checks passed 15/15 and 8/8. Native comparison remains open. No WPF tests ran.
+
+- 2026-12-20: AutoFilter value, color and icon sorts request protected-range passwords for the sortable data body. Headers and table totals are excluded. Repeating a sort checks the new selection. Focused service checks passed 53/53. Native dialog interaction remains open. No WPF tests ran.
+
+- 2026-12-20: Repeating AutoFilter actions on another sheet rebuilds the command against the destination sheet, including sort protection and table bounds. Selections without the requested filter column are rejected. Focused service and shared workflow checks passed. No WPF tests ran.
+
+- 2026-12-20: Avalonia Quick Analysis recognizes numeric cells with date/time formats as dates when offering the Date Occurring rule. Ordinary numbers retain numeric suggestions. Focused Quick Analysis checks passed 252/252 and the Avalonia build passed with zero warnings and errors. No WPF tests ran.
+
+- 2026-12-20: Date Occurring rules and Avalonia Quick Analysis previews interpret serials using the workbook’s 1900 or 1904 date system. Focused calculation checks passed 142 with 4 benchmark skips, preview checks passed 2/2, and the Avalonia build passed. No WPF tests ran.
+
+- 2026-12-20: Print-preview and PDF raster comparisons now include a column chart with a data table. Both outputs retain the series labels. The macOS print-preview pixel suite passed 104/104. Native Windows visual comparison remains open. No WPF tests ran.
+
+- 2026-12-24: Native workbook saves retain cached chart series, source-column mappings, plot order, combo scatter settings, and associated chart metadata. Reloaded charts preserve their series labels and values in Avalonia rendering. Focused native IO and Avalonia checks passed. Native Windows comparison remains open. No WPF tests ran.
+
+- 2026-12-24: Native workbook saves retain chart identities and restore drawing order after charts load. Mixed chart and shape stacking survives reopening. Focused native IO tests passed on macOS. No WPF tests ran.
+
+- 2026-12-24: Avalonia chart objects open their saved hyperlinks from the context menu and with the platform hyperlink modifier. Headless checks cover navigation to a worksheet cell through both routes. No WPF tests ran.
+
+- 2026-12-24: Avalonia chart hyperlink dialogs edit the selected chart, retain screen tips, and support clearing links with undo and redo. Focused command and headless dialog checks cover protected charts and unchanged worksheet cells. No WPF tests ran.
+
+- 2026-12-24: Avalonia shapes, text boxes and pictures support editing and clearing object hyperlinks from the context menu and hyperlink dialog. Undo restores the original link and source state. XLSX regression checks cover replacement and removal after reopening. No WPF tests ran.
+
+- 2026-12-24: Individual chart labels linked to worksheet cells use current cell text in Avalonia, print preview and PDF. Focused checks cover cross-sheet and host-sheet references, blank cells, unresolved cached labels and XLSX round trips. The workbook retains the original reference. No WPF tests ran.
+
+- 2026-12-24: Multiline chart labels preserve DrawingML line breaks and empty paragraphs in Avalonia, print preview and PDF. Focused rendering and text checks passed on macOS. No WPF tests ran.
+
+- 2026-12-24: PDF output preserves multiline chart axis titles, including blank lines and vertical rotation. Focused PDF checks cover horizontal and vertical titles. No WPF tests ran.
+
+- 2026-12-25: XLSX chart and axis titles retain all DrawingML text runs, line breaks and empty paragraphs. Saving multiline titles writes explicit DrawingML breaks. Focused import and round-trip checks passed. No WPF tests ran.
+
+- 2026-12-25: Cell-linked chart titles use current worksheet text in Avalonia, print preview and PDF. XLSX and native saves retain the title reference. Editing the title removes the link, and undo restores it. Focused rendering, PDF, command and XLSX checks passed. No WPF tests ran.
+
+- 2026-12-25: Primary and secondary chart axis titles linked to cells resolve current text in Avalonia and print/PDF. XLSX references survive saves and secondary title size edits. Title edits and undo preserve link state. Focused checks passed. No WPF tests ran.
+
+- 2026-12-25: Avalonia timeline date drafts survive pane refreshes and sheet changes within the workbook. Applying or clearing a filter discards the draft after success. A headless interaction check covers refresh, apply and clear. No WPF tests ran.
+- 2026-12-25: Avalonia slicer tiles retain keyboard focus after filtering and honor Control, Command and Shift selection gestures. Pane refresh preserves scroll position. Headless keyboard checks cover selection and focus. No WPF tests ran.
+
+- 2026-12-26: The Avalonia Chart Titles dialog shows current cell-linked title text. Accepting unchanged fields preserves their links, and editing a field replaces its link even when the new text matches the cached title. Headless dialog checks cover both title and axis edits. No WPF tests ran.
+
+- 2026-12-26: Backstage Print Preview clears the previous search selection and status when the query changes. Scrolling to a match spanning rich-text runs uses the first run's visible range. Headless checks cover cross-run search and changing queries. No WPF tests ran.
+
+- 2026-12-26: Backstage Print Preview supports F3 and Shift+F3 to navigate matches forward and backward while the preview workspace has focus. A headless interaction check covers both directions across pages. No WPF tests ran.
+
+- 2026-12-26: Multiline circular WordArt uses separate paths for each line in the Avalonia worksheet, print preview and PDF. Arch, circle-pour and ring cases have focused geometry and raster coverage. Native Windows comparison remains open. No WPF tests ran.

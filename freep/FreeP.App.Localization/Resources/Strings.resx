@@ -4122,4 +4122,13 @@
   <data name="Ribbon_Command_SmartArtBasicList_KeyTip" xml:space="preserve"><value>BL</value></data>
   <data name="Ribbon_Command_SmartArtRadialList_Label" xml:space="preserve"><value>Radial List</value></data>
   <data name="Ribbon_Command_SmartArtRadialList_KeyTip" xml:space="preserve"><value>RL</value></data>
+  <data name="Model3d_Rotation_Title" xml:space="preserve"><value>3D Model Rotation</value></data>
+  <data name="Model3d_Rotation_X" xml:space="preserve"><value>X rotation (degrees)</value></data>
+  <data name="Model3d_Rotation_Y" xml:space="preserve"><value>Y rotation (degrees)</value></data>
+  <data name="Model3d_Rotation_Z" xml:space="preserve"><value>Z rotation (degrees)</value></data>
+  <data name="Model3d_Rotation_PreviewNotice" xml:space="preserve"><value>The cached preview may not reflect rotation until opened in a 3D-capable editor.</value></data>
+  <data name="Model3d_Rotation_InvalidInput" xml:space="preserve"><value>Enter angles between -360 and 360 degrees.</value></data>
+  <data name="Model3d_Rotation_Reset" xml:space="preserve"><value>Reset</value></data>
+  <data name="Model3d_Rotation_Accept" xml:space="preserve"><value>OK</value></data>
+  <data name="Model3d_Rotation_Cancel" xml:space="preserve"><value>Cancel</value></data>
 </root>

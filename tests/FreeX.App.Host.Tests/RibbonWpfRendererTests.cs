@@ -19,6 +19,14 @@ public class RibbonWpfRendererTests
         public void Execute(RibbonCommandContext context) => Invocations++;
     }
 
+    private sealed class StatefulRecordingCommand : IRibbonStatefulCommand
+    {
+        public bool Enabled { get; set; } = true;
+        public int Invocations { get; private set; }
+        public RibbonCommandState GetState() => new(IsEnabled: Enabled);
+        public void Execute(RibbonCommandContext context) => Invocations++;
+    }
+
     [Fact]
     public void AdaptivePanel_CollapsesLowestPriorityGroupsFirst_WhenNarrow()
     {
@@ -312,6 +320,65 @@ public class RibbonWpfRendererTests
             font.Invocations.Should().Be(0);
             number.Invocations.Should().Be(0);
         });
+    }
+
+    [Fact]
+    public void CollapsedGroup_ExposesAuthoredDialogLauncherAndInvokesItsCommand()
+    {
+        var registry = new RibbonCommandRegistry();
+        var command = new StatefulRecordingCommand();
+        registry.Register("OpenDialog", command);
+
+        StaTestRunner.Run(() =>
+        {
+            var menu = BuildCollapsedLauncherMenu(registry);
+            var item = menu.Items.OfType<MenuItem>()
+                .Single(candidate => RibbonMetadata.GetCommandName(candidate) == "OpenDialog");
+
+            item.Header.Should().Be("Format Cells");
+            RibbonMetadata.GetRole(item).Should().Be(RibbonMetadataRole.GroupDialogLauncher);
+            RibbonTooltip.GetKeyTip(item).Should().Be("DG");
+            RibbonTooltip.GetTitle(item).Should().Be("Format Cells");
+            RibbonTooltip.GetDescription(item).Should().Be("Open cell formatting.");
+            item.IsEnabled.Should().BeTrue();
+            item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent, item));
+            command.Invocations.Should().Be(1);
+        });
+    }
+
+    [Fact]
+    public void CollapsedGroup_DialogLauncherRespectsCommandAvailabilityAndState()
+    {
+        StaTestRunner.Run(() =>
+        {
+            var registry = new RibbonCommandRegistry();
+            var missing = BuildCollapsedLauncherMenu(registry).Items.OfType<MenuItem>()
+                .Single(candidate => RibbonMetadata.GetCommandName(candidate) == "OpenDialog");
+            missing.IsEnabled.Should().BeFalse();
+
+            registry.Register("OpenDialog", new StatefulRecordingCommand { Enabled = false });
+            var disabled = BuildCollapsedLauncherMenu(registry).Items.OfType<MenuItem>()
+                .Single(candidate => RibbonMetadata.GetCommandName(candidate) == "OpenDialog");
+            disabled.IsEnabled.Should().BeFalse();
+            disabled.IsCheckable.Should().BeFalse();
+        });
+    }
+
+    private static ContextMenu BuildCollapsedLauncherMenu(IRibbonCommandRegistry registry)
+    {
+        var definition = new RibbonDefinitionBuilder()
+            .Tab("t", "T", "T", tab => tab.Group("g", "Group", "G", 1, group => group
+                .Medium("Copy", "Copy", RibbonCommandIconKind.Copy, "C")
+                .DialogLauncher("OpenDialog", "Format Cells", "Open cell formatting.", "DG")))
+            .Build();
+        var host = BuildHost();
+        host.Child = RibbonWpfRenderer.BuildTabContent(definition.FindTab("t")!, host, registry);
+        Layout(host, 600);
+        var group = Descendants(host).OfType<RibbonGroupHost>().Single();
+        group.Collapsed = true;
+        return Descendants((DependencyObject)group.Content).OfType<Button>()
+            .Single(button => RibbonMetadata.GetRole(button) == RibbonMetadataRole.CollapsedGroupButton)
+            .ContextMenu!;
     }
 
     [Fact]

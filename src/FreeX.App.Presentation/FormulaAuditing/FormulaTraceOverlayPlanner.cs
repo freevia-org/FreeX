@@ -36,6 +36,9 @@ public readonly record struct FormulaTraceViewportProjection(
     double MinimumRowHeight,
     FormulaTraceMetricPositionMode PositionMode)
 {
+    /// <summary>Use the scrollable occurrence when split panes display the same address twice.</summary>
+    public bool PreferLastMetricOccurrence { get; init; }
+
     public static FormulaTraceViewportProjection FromMetricOffsets(
         double rowHeaderWidth,
         double columnHeaderHeight) =>
@@ -312,6 +315,8 @@ public static class FormulaTraceOverlayPlanner
         private readonly FormulaTraceViewportProjection _projection;
         private readonly double[]? _sequentialRowTops;
         private readonly double[]? _sequentialColumnLefts;
+        private readonly Dictionary<uint, int>? _rowIndices;
+        private readonly Dictionary<uint, int>? _columnIndices;
         private readonly uint _firstRow;
         private readonly uint _lastRow;
         private readonly uint _firstCol;
@@ -330,6 +335,15 @@ public static class FormulaTraceOverlayPlanner
             _lastRow = _hasRows ? _rows[^1].Row : 0;
             _firstCol = _hasColumns ? _columns[0].Col : 0;
             _lastCol = _hasColumns ? _columns[^1].Col : 0;
+            _rowIndices = projection.PreferLastMetricOccurrence ? new Dictionary<uint, int>() : null;
+            _columnIndices = projection.PreferLastMetricOccurrence ? new Dictionary<uint, int>() : null;
+            if (_rowIndices is not null && _columnIndices is not null)
+            {
+                for (var i = 0; i < _rows.Count; i++)
+                    _rowIndices[_rows[i].Row] = i;
+                for (var i = 0; i < _columns.Count; i++)
+                    _columnIndices[_columns[i].Col] = i;
+            }
 
             if (projection.PositionMode == FormulaTraceMetricPositionMode.SequentialVisibleMetrics)
             {
@@ -368,10 +382,14 @@ public static class FormulaTraceOverlayPlanner
         }
 
         private int FindRowMetricIndex(uint row) =>
-            FindMetricIndex(_rows, row, _firstRow, _lastRow, static metric => metric.Row);
+            _rowIndices is not null
+                ? _rowIndices.GetValueOrDefault(row, -1)
+                : FindMetricIndex(_rows, row, _firstRow, _lastRow, static metric => metric.Row);
 
         private int FindColumnMetricIndex(uint column) =>
-            FindMetricIndex(_columns, column, _firstCol, _lastCol, static metric => metric.Col);
+            _columnIndices is not null
+                ? _columnIndices.GetValueOrDefault(column, -1)
+                : FindMetricIndex(_columns, column, _firstCol, _lastCol, static metric => metric.Col);
     }
 
     private static double[] BuildSequentialRowTops(

@@ -35,7 +35,7 @@ public sealed class ChartSeriesNameResolverTests
         var request = ChartLayoutRequestBuilder.TryBuild(chart, new PlotRect(0, 0, 400, 300),
             (ChartLayoutRequestBuilder.ChartCellAccessor)Read, new Measurer(), data, resolver)!;
         Assert.Equal("Revenue", request.Series[0].Name);
-        Assert.Equal("Revenue", request.DataTableRows![0][1]);
+        Assert.Equal("Revenue", request.DataTableRows![1][0]);
 
         labels.SetCell(new CellAddress(labels.Id, 1, 1), new TextValue("Updated"));
         Assert.Equal("Updated", ChartSeriesNameResolver.Create(workbook, chart)!(0));

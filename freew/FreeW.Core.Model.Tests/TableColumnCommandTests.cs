@@ -198,12 +198,12 @@ public class TableColumnCommandTests
         bus.Execute(new MergeCellsVerticalCommand(blockIndex: 0, columnIndex: 2, firstRow: 0, lastRow: 1));
 
         // Y (row 0, grid col 2 → cell index 1) becomes the merge head.
-        row0.Cells[1].PlainText.Should().Be("Y");
+        row0.Cells[1].Paragraphs.Select(p => p.PlainText).Should().Equal("Y", "C");
         row0.Cells[1].VerticalMerge.Should().Be(VerticalMergeState.Restart,
             "Y is the head of the vertical merge at grid column 2");
 
         // C (row 1, grid col 2 → cell index 2) becomes the continuation.
-        row1.Cells[2].PlainText.Should().Be("C");
+        row1.Cells[2].PlainText.Should().BeEmpty();
         row1.Cells[2].VerticalMerge.Should().Be(VerticalMergeState.Continue,
             "C continues the vertical merge at grid column 2");
 

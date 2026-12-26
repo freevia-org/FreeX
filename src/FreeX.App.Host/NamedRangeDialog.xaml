@@ -53,16 +53,25 @@
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="70"/>
                 <ColumnDefinition Width="*"/>
-                <ColumnDefinition Width="32"/>
+                <ColumnDefinition Width="92"/>
             </Grid.ColumnDefinitions>
             <Label Content="{local:Loc Key=NamedRange_RefersTo2}" Target="{Binding ElementName=RefersToBox}" VerticalAlignment="Center"/>
-            <TextBox x:Name="RefersToBox" Grid.Column="1" IsReadOnly="True"
+            <TextBox x:Name="RefersToBox" Grid.Column="1" IsEnabled="False"
+                     TextChanged="RefersToBox_TextChanged" PreviewKeyDown="RefersToBox_PreviewKeyDown"
                      ToolTip="{local:Loc Key=NamedRange_SelectedNameReference}"/>
-            <Button x:Name="RefersToPickerButton" Grid.Column="2" Content="..." IsTabStop="False" Width="26" Margin="4,0,0,0"
+            <StackPanel Grid.Column="2" Orientation="Horizontal" HorizontalAlignment="Right">
+                <Button x:Name="ApplyRefersToButton" Content="✓" Width="26" Margin="2,0,0,0" IsEnabled="False"
+                        ToolTip="{local:Loc Key=NamedRange_Edit}" AutomationProperties.Name="{local:Loc Key=NamedRange_Edit}"
+                        Click="ApplyRefersToButton_Click"/>
+                <Button x:Name="CancelRefersToButton" Content="×" Width="26" Margin="2,0,0,0" IsEnabled="False"
+                        ToolTip="{local:Loc Key=Common_Cancel}" AutomationProperties.Name="{local:Loc Key=Common_Cancel}"
+                        Click="CancelRefersToButton_Click"/>
+            <Button x:Name="RefersToPickerButton" Content="..." IsTabStop="False" Width="26" Margin="4,0,0,0"
                     ToolTip="{local:Loc Key=NamedRange_CollapseDialogAndSelectTheReferencedRange}"
                     AutomationProperties.Name="{local:Loc Key=NamedRange_SelectReferencedRange}"
                     AutomationProperties.HelpText="{local:Loc Key=NamedRange_CollapseDialogAndSelectTheReferencedRangeFromTheWorkshee}"
                     Click="RefersToPickerButton_Click"/>
+            </StackPanel>
         </Grid>
 
         <StackPanel Grid.Row="5" Orientation="Horizontal" HorizontalAlignment="Right">

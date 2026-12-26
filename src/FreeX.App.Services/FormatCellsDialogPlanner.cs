@@ -164,13 +164,22 @@ public sealed record FormatCellsCompactDialogInput(
     CellBorder? BorderLeft,
     CellReadingOrder? ReadingOrder = null,
     string? UnderlineLabel = null,
-    FormatCellsDialogFontLabels? UnderlineLabels = null);
+    FormatCellsDialogFontLabels? UnderlineLabels = null,
+    bool ClearFontColor = false,
+    WorkbookThemeColorReference? SelectedFontThemeColor = null,
+    WorkbookThemeColorReference? SelectedFillThemeColor = null,
+    WorkbookThemeColorReference? SelectedFillPatternThemeColor = null,
+    WorkbookThemeColorReference? SelectedBorderThemeColor = null);
 
 public sealed record FormatCellsCompactDialogPlan(
     FormatCellsCompactRequest Request,
     CellBorderPreset? BorderPreset,
     BorderStyle BorderStyle,
-    CellColor? BorderColor);
+    CellColor? BorderColor)
+{
+    public FormatCellsDialogBorderSelection BorderSelection { get; init; } = FormatCellsDialogBorderSelection.None;
+    public WorkbookThemeColorReference? BorderThemeColor { get; init; }
+}
 
 /// <summary>
 /// Shared WPF-authority measurements for the Format Cells Alignment tab.
@@ -498,9 +507,16 @@ public static class FormatCellsDialogPlanner
             Underline: Changed(current.Underline, underline),
             Strikethrough: Changed(current.Strikethrough, strikethrough),
             FontSize: Changed(current.FontSize, fontSize.Value),
-            FillColor: input.ClearFill ? null : ChangedOptional(current.FillColor, fillColor),
+            FillColor: input.ClearFill ? null : fillColor is not null && current.FillThemeColor is not null
+                ? fillColor : ChangedOptional(current.FillColor, fillColor),
+            FillThemeColor: input.ClearFill ? null : input.SelectedFillThemeColor,
             ClearFill: input.ClearFill,
-            FontColor: Changed(current.FontColor, fontColor),
+            FontColor: input.ClearFontColor || input.UseNormalFont
+                ? CellColor.Black
+                : input.FontColor is not null && current.FontThemeColor is not null
+                    ? fontColor
+                    : Changed(current.FontColor, fontColor),
+            FontThemeColor: input.ClearFontColor || input.UseNormalFont ? null : input.SelectedFontThemeColor,
             BorderTop: input.BorderTop,
             BorderRight: input.BorderRight,
             BorderBottom: input.BorderBottom,
@@ -525,13 +541,15 @@ public static class FormatCellsDialogPlanner
                 : Changed(current.FillPatternStyle, input.FillPatternStyle),
             FillPatternColor: input.ClearFill
                 ? null
-                : ChangedOptional(current.FillPatternColor, fillPatternColor));
+                : fillPatternColor is not null && current.FillPatternThemeColor is not null
+                    ? fillPatternColor : ChangedOptional(current.FillPatternColor, fillPatternColor),
+            FillPatternThemeColor: input.ClearFill ? null : input.SelectedFillPatternThemeColor);
 
         plan = new FormatCellsCompactDialogPlan(
             request,
             input.BorderPreset,
             input.BorderStyle,
-            input.BorderColor);
+            input.BorderColor) { BorderThemeColor = input.SelectedBorderThemeColor };
         return true;
     }
 

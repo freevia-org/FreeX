@@ -124,6 +124,47 @@ public static class TrendlineCalculator
         return false;
     }
 
+    /// <summary>Excel's uncentered R² for a linear trendline constrained through the origin.</summary>
+    internal static bool TryCalculateZeroInterceptLinearRSquared(
+        IReadOnlyList<TrendPoint> source, IReadOnlyList<TrendPoint> trend, out double rSquared)
+    {
+        rSquared = 0;
+        if (trend.Count < 2 || trend[^1].X == trend[0].X)
+            return false;
+
+        var slope = (trend[^1].Y - trend[0].Y) / (trend[^1].X - trend[0].X);
+        var scale = 0.0;
+        var count = 0;
+        foreach (var point in source)
+        {
+            var predicted = slope * point.X;
+            if (!double.IsFinite(point.Y) || !double.IsFinite(predicted))
+                continue;
+            scale = Math.Max(scale, Math.Max(Math.Abs(point.Y), Math.Abs(predicted)));
+            count++;
+        }
+
+        if (count < 2 || scale == 0)
+            return false;
+
+        var actualSquares = 0.0;
+        var predictedSquares = 0.0;
+        foreach (var point in source)
+        {
+            var predicted = slope * point.X;
+            if (!double.IsFinite(point.Y) || !double.IsFinite(predicted))
+                continue;
+            actualSquares += Math.Pow(point.Y / scale, 2);
+            predictedSquares += Math.Pow(predicted / scale, 2);
+        }
+
+        // Modern Excel uses uncentered sums of squares for a linear fit forced through zero.
+        if (actualSquares == 0)
+            return false;
+        rSquared = predictedSquares / actualSquares;
+        return double.IsFinite(rSquared);
+    }
+
     /// <summary>Measures the fitted curve at the source coordinates, independently of drawing sample density.</summary>
     public static bool TryCalculateFittedRSquared(
         ChartTrendlineType type, int order, IReadOnlyList<TrendPoint> source,

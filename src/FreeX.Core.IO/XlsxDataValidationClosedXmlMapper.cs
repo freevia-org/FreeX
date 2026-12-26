@@ -107,6 +107,11 @@ internal static class XlsxDataValidationClosedXmlMapper
                 {
                     dv.Formula1 = xlDv.MinValue;
                     dv.Formula2 = xlDv.MaxValue;
+                    if (dv.Type is DvType.Date or DvType.Time)
+                    {
+                        dv.Formula1 = MarkImportedDateTimeExpression(dv.Formula1);
+                        dv.Formula2 = MarkImportedDateTimeExpression(dv.Formula2);
+                    }
                 }
 
                 foreach (var additionalRange in ranges.Skip(1))
@@ -125,7 +130,7 @@ internal static class XlsxDataValidationClosedXmlMapper
         }
     }
 
-    public static void Save(Sheet sheet, IXLWorksheet xlSheet, List<string>? warnings = null)
+    public static void Save(Sheet sheet, IXLWorksheet xlSheet, List<string>? warnings = null, bool uses1904DateSystem = false)
     {
         foreach (var dv in sheet.DataValidations)
         {
@@ -184,8 +189,14 @@ internal static class XlsxDataValidationClosedXmlMapper
                 // arbitrary boolean expressions, not numeric bounds, so they must be left untouched
                 // too. Only WholeNumber/Decimal/Date/Time bounds ever need this canonicalization.
                 var appliesNumericNormalization = dv.Type is DvType.WholeNumber or DvType.Decimal or DvType.Date or DvType.Time;
-                var f1 = dv.IsX14 ? "" : ((appliesNumericNormalization ? NormalizeNumericFormulaForSave(dv.Type, dv.Formula1) : dv.Formula1) ?? "");
-                var f2 = dv.IsX14 ? "" : ((appliesNumericNormalization ? NormalizeNumericFormulaForSave(dv.Type, dv.Formula2) : dv.Formula2) ?? "");
+                var f1 = dv.IsX14 ? "" : ((appliesNumericNormalization ? NormalizeNumericFormulaForSave(dv.Type, dv.Formula1, uses1904DateSystem) : dv.Formula1) ?? "");
+                var f2 = dv.IsX14 ? "" : ((appliesNumericNormalization ? NormalizeNumericFormulaForSave(dv.Type, dv.Formula2, uses1904DateSystem) : dv.Formula2) ?? "");
+                if (dv.Type is DvType.Date or DvType.Time)
+                {
+                    // The model's '=' marks an expression. OOXML formula1/formula2 omit it.
+                    f1 = UnmarkImportedDivision(f1);
+                    f2 = UnmarkImportedDivision(f2);
+                }
 
                 switch (dv.Type)
                 {
@@ -259,7 +270,9 @@ internal static class XlsxDataValidationClosedXmlMapper
         if ((trimmed.Length > 1 && trimmed.StartsWith('"') && trimmed.EndsWith('"')) || trimmed.StartsWith('='))
             return unmarked;
 
-        return $"\"{trimmed.Replace("\"", "\"\"", StringComparison.Ordinal)}\"";
+        // Whitespace inside an inline list literal is part of its first/last item.
+        // Use the trimmed copy only to recognize already-quoted formulas.
+        return $"\"{unmarked.Replace("\"", "\"\"", StringComparison.Ordinal)}\"";
     }
 
     /// <summary>
@@ -272,7 +285,7 @@ internal static class XlsxDataValidationClosedXmlMapper
     /// date/time string), and a formula or cell/range reference (anything that fails to parse as
     /// either) is left completely untouched.
     /// </summary>
-    internal static string? NormalizeNumericFormulaForSave(DvType type, string? formula)
+    internal static string? NormalizeNumericFormulaForSave(DvType type, string? formula, bool uses1904DateSystem = false)
     {
         if (string.IsNullOrWhiteSpace(formula))
             return formula;
@@ -287,11 +300,29 @@ internal static class XlsxDataValidationClosedXmlMapper
 
         return type switch
         {
-            DvType.Date => TryParseDateOnly(trimmed, out var dateSerial) ? dateSerial : formula,
+            DvType.Date => TryParseDateOnly(trimmed, uses1904DateSystem, out var dateSerial) ? dateSerial : formula,
             DvType.Time => TryParseTimeOnly(trimmed, out var timeSerial) ? timeSerial : formula,
             _ => formula,
         };
     }
+
+    private static string? MarkImportedDateTimeExpression(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+            return value;
+
+        var trimmed = value.Trim();
+        // XLSX date/time bounds are serial numbers or Excel expressions. A formula like
+        // 1/2 must not be interpreted by the UI's date parser as a calendar date.
+        return System.Text.RegularExpressions.Regex.IsMatch(trimmed, @"^\d+\s*/\s*\d+$")
+            ? "=" + trimmed
+            : value;
+    }
+
+    private static string UnmarkImportedDivision(string value) =>
+        value.StartsWith('=') && System.Text.RegularExpressions.Regex.IsMatch(value[1..], @"^\d+\s*/\s*\d+$")
+            ? value[1..]
+            : value;
 
     // This is a thin wrapper over DataValidationNumericBoundText.TryParse/ToInvariantString -- the
     // ONE shared parse also used by the dialog-entry gate
@@ -317,7 +348,7 @@ internal static class XlsxDataValidationClosedXmlMapper
         return false;
     }
 
-    private static bool TryParseDateOnly(string trimmed, out string serialText)
+    private static bool TryParseDateOnly(string trimmed, bool uses1904DateSystem, out string serialText)
     {
         if (DateTime.TryParse(trimmed, CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsed) ||
             DateTime.TryParse(trimmed, CultureInfo.CurrentCulture, DateTimeStyles.None, out parsed))
@@ -325,7 +356,9 @@ internal static class XlsxDataValidationClosedXmlMapper
             // Excel serial, not the raw OADate — a date-validation bound is compared against stored
             // cell serials, which place 1900-01-01..1900-02-28 one day below their OADate. Mirrors
             // DataValidationBoundsParser.TryParseDateBound on the in-app side.
-            serialText = FormatSerial(DateTimeValue.FromDateTime(parsed).Value);
+            serialText = FormatSerial(uses1904DateSystem
+                ? (parsed - new DateTime(1904, 1, 1)).TotalDays
+                : DateTimeValue.FromDateTime(parsed).Value);
             return true;
         }
 
@@ -436,9 +469,15 @@ internal static class XlsxDataValidationClosedXmlMapper
     /// two genuinely different, both-populated rules (e.g. a List "Yes,No" and a Custom
     /// "ISNUMBER(A1)" on the same range) collapse into one another.
     /// </summary>
-    private static bool HasSameRuleContent(DataValidation left, DataValidation right) =>
+    // Rules with different input or alert behavior are distinct even if their formulas match.
+    internal static bool HasSameRuleContent(DataValidation left, DataValidation right) =>
         left.Type == right.Type &&
         left.Operator == right.Operator &&
+        left.AllowBlank == right.AllowBlank &&
+        left.ShowDropdown == right.ShowDropdown &&
+        left.AlertStyle == right.AlertStyle &&
+        left.ShowInputMessage == right.ShowInputMessage &&
+        left.ShowErrorMessage == right.ShowErrorMessage &&
         FormulaMatchesOrEitherBlank(left.Formula1, right.Formula1) &&
         FormulaMatchesOrEitherBlank(left.Formula2, right.Formula2) &&
         string.Equals(left.ErrorTitle, right.ErrorTitle, StringComparison.Ordinal) &&

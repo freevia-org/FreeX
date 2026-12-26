@@ -1174,11 +1174,11 @@ public static class InCanvasRichClipboardPlanner
 
     private static ClipboardLineEndDto? ToDto(ShapeLineEnd? lineEnd) => lineEnd is null
         ? null
-        : new ClipboardLineEndDto { Kind = lineEnd.Kind };
+        : new ClipboardLineEndDto { Kind = lineEnd.Kind, Width = lineEnd.Width, Length = lineEnd.Length };
 
     private static ShapeLineEnd? FromDto(ClipboardLineEndDto? dto) => dto is null
         ? null
-        : new ShapeLineEnd(dto.Kind);
+        : new ShapeLineEnd(dto.Kind, dto.Width, dto.Length);
 
     private static ThemeAwareColor? FromDto(ClipboardColorDto? dto)
     {
@@ -1487,6 +1487,8 @@ public static class InCanvasRichClipboardPlanner
     private sealed class ClipboardLineEndDto
     {
         public ShapeLineEndKind Kind { get; set; }
+        public ShapeLineEndSize? Width { get; set; }
+        public ShapeLineEndSize? Length { get; set; }
     }
 
     private sealed class ClipboardColorDto

@@ -31,7 +31,7 @@ public sealed class R76_CellInfoWidthHiddenColumnTests
         sheet.ColumnWidths[1] = 20;
         sheet.HiddenCols.Add(1);
 
-        _eval.Evaluate("=CELL(\"width\",A1)", sheet, wb).Should().Be(new NumberValue(0));
+        _eval.Evaluate("=INDEX(CELL(\"width\",A1),1,1)", sheet, wb).Should().Be(new NumberValue(0));
     }
 
     [Fact]
@@ -41,7 +41,7 @@ public sealed class R76_CellInfoWidthHiddenColumnTests
         sheet.ColumnWidths[1] = 20;
         sheet.GroupHiddenCols.Add(1);
 
-        _eval.Evaluate("=CELL(\"width\",A1)", sheet, wb).Should().Be(new NumberValue(0));
+        _eval.Evaluate("=INDEX(CELL(\"width\",A1),1,1)", sheet, wb).Should().Be(new NumberValue(0));
     }
 
     [Fact]
@@ -50,7 +50,7 @@ public sealed class R76_CellInfoWidthHiddenColumnTests
         var (wb, sheet) = MakeWb();
         sheet.ColumnWidths[1] = 12.6;
 
-        _eval.Evaluate("=CELL(\"width\",A1)", sheet, wb).Should().Be(new NumberValue(13));
+        _eval.Evaluate("=INDEX(CELL(\"width\",A1),1,1)", sheet, wb).Should().Be(new NumberValue(13));
     }
 
     [Fact]
@@ -61,6 +61,24 @@ public sealed class R76_CellInfoWidthHiddenColumnTests
         // the new IsColEffectivelyHidden check must not affect an ordinary visible column.
         var (wb, sheet) = MakeWb();
 
-        _eval.Evaluate("=CELL(\"width\",A1)", sheet, wb).Should().Be(new NumberValue(8));
+        _eval.Evaluate("=INDEX(CELL(\"width\",A1),1,1)", sheet, wb).Should().Be(new NumberValue(8));
+    }
+
+    [Fact]
+    public void CellWidth_ReturnsWidthAndWhetherItIsDefault()
+    {
+        var (wb, sheet) = MakeWb();
+        sheet.ColumnWidths[2] = sheet.DefaultColumnWidth;
+        sheet.ColumnWidths[3] = 12.6;
+        sheet.HiddenCols.Add(3);
+
+        var defaultResult = _eval.Evaluate("=CELL(\"width\",A1)", sheet, wb).Should().BeOfType<RangeValue>().Subject;
+        defaultResult.RowCount.Should().Be(1);
+        defaultResult.ColCount.Should().Be(2);
+        defaultResult.At(1, 1).Should().Be(new NumberValue(Math.Round(sheet.DefaultColumnWidth, 0, MidpointRounding.AwayFromZero)));
+        defaultResult.At(1, 2).Should().Be(new BoolValue(true));
+        _eval.Evaluate("=INDEX(CELL(\"width\",B1),1,2)", sheet, wb).Should().Be(new BoolValue(false));
+        _eval.Evaluate("=INDEX(CELL(\"width\",C1),1,1)", sheet, wb).Should().Be(new NumberValue(0));
+        _eval.Evaluate("=INDEX(CELL(\"width\",C1),1,2)", sheet, wb).Should().Be(new BoolValue(false));
     }
 }

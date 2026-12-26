@@ -99,6 +99,7 @@ public enum NativeMenuItemId
     FillUp,
     FillLeft,
     FillSeries,
+    FillJustify,
     Clear,
     ClearAll,
     ClearFormats,
@@ -545,6 +546,7 @@ public static class NativeMenuCatalog
         new(NativeMenuItemId.FillUp, "Up", RequiresGestureInSmoke: false),
         new(NativeMenuItemId.FillLeft, "Left", RequiresGestureInSmoke: false),
         new(NativeMenuItemId.FillSeries, "Series...", RequiresGestureInSmoke: false),
+        new(NativeMenuItemId.FillJustify, "Justify", RequiresGestureInSmoke: false),
         new(NativeMenuItemId.Clear, "Clear", RequiresGestureInSmoke: false),
         new(NativeMenuItemId.ClearAll, "Clear All", RequiresGestureInSmoke: false),
         new(NativeMenuItemId.ClearFormats, "Clear Formats", RequiresGestureInSmoke: false),
@@ -907,7 +909,8 @@ public static class NativeMenuCatalog
         Item(NativeMenuItemId.FillUp),
         Item(NativeMenuItemId.FillLeft),
         NativeMenuEntryPlan.Separator,
-        Item(NativeMenuItemId.FillSeries)
+        Item(NativeMenuItemId.FillSeries),
+        Item(NativeMenuItemId.FillJustify)
     ];
 
     public static IReadOnlyList<NativeMenuEntryPlan> ClearMenuEntries { get; } =
@@ -1177,6 +1180,7 @@ public static class NativeMenuCatalog
             new(NativeMenuItemId.FillUp, context.CanFillUp),
             new(NativeMenuItemId.FillLeft, context.CanFillLeft),
             new(NativeMenuItemId.FillSeries, context.CanFillSeries),
+            new(NativeMenuItemId.FillJustify, context.IsIdle),
             new(NativeMenuItemId.Clear, context.CanClear),
             new(NativeMenuItemId.ClearAll, context.CanClear),
             new(NativeMenuItemId.ClearFormats, context.CanClear),

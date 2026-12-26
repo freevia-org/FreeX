@@ -146,7 +146,8 @@ jobs:
     # Only FreeX's x64 Windows/Linux gates use the I5 pool. Other apps and platforms,
     # including macOS, stay on the hosted runner recorded in the test-gate matrix.
     runs-on: ${{ inputs.runner_pool == 'self-hosted' && matrix.app == 'FreeX' && matrix.platform == 'windows' && 'freex-i5-windows' || inputs.runner_pool == 'self-hosted' && matrix.app == 'FreeX' && matrix.platform == 'linux' && 'freex-i5-linux' || matrix.runner }}
-    timeout-minutes: 45
+    # The Windows FreeX Avalonia partition exceeded 45 minutes on a hosted runner.
+    timeout-minutes: ${{ matrix.app == 'FreeX' && matrix.platform == 'windows' && matrix.gateId == 'freex-avalonia' && 90 || 45 }}
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
@@ -166,8 +167,11 @@ jobs:
         if: runner.os == 'Linux' && inputs.runner_pool == 'hosted' && matrix.gateId == 'freex-portable-unix' && matrix.partitionIndex == 1
         shell: bash
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends fonts-dejavu-core
+          # Restrict this Ubuntu package operation to the Ubuntu archive. Third-party
+          # repositories on hosted images can be temporarily unavailable.
+          apt_source=(-o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-)
+          sudo apt-get "${apt_source[@]}" update
+          sudo apt-get "${apt_source[@]}" install -y --no-install-recommends fonts-dejavu-core
       - name: Cache NuGet packages
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:

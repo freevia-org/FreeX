@@ -290,15 +290,15 @@ public partial class DataValidationDialog : Window
 
     private void SourcePickerButton_Click(object sender, RoutedEventArgs e)
     {
-        ApplySelectionSourceTo(Formula1Box);
-
+        if (string.IsNullOrWhiteSpace(Formula1Box.Text))
+            ApplySelectionSourceTo(Formula1Box);
         RequestRangeSelection(DataValidationRangeSelectionTarget.Formula1, Formula1Box);
     }
 
     private void SourcePicker2Button_Click(object sender, RoutedEventArgs e)
     {
-        ApplySelectionSourceTo(Formula2Box);
-
+        if (string.IsNullOrWhiteSpace(Formula2Box.Text))
+            ApplySelectionSourceTo(Formula2Box);
         RequestRangeSelection(DataValidationRangeSelectionTarget.Formula2, Formula2Box);
     }
 

@@ -53,7 +53,9 @@ internal static class NativeJsonVisualDtoMapper
                 ColumnOffset = cell.ColumnOffset,
                 Text = cell.Text,
                 Style = NativeJsonAdapter.FromCellStyle(cell.Style),
-                IsNumericOrDate = cell.IsNumericOrDate
+                IsNumericOrDate = cell.IsNumericOrDate,
+                ConditionalIcon = cell.ConditionalIcon,
+                ConditionalDataBar = cell.ConditionalDataBar
             })
             .ToList()
     };
@@ -124,7 +126,11 @@ internal static class NativeJsonVisualDtoMapper
                     cellDto.ColumnOffset,
                     cellDto.Text ?? "",
                     NativeJsonAdapter.ToCellStyle(cellDto.Style),
-                    cellDto.IsNumericOrDate));
+                    cellDto.IsNumericOrDate)
+                {
+                    ConditionalIcon = cellDto.ConditionalIcon,
+                    ConditionalDataBar = cellDto.ConditionalDataBar
+                });
             }
 
             return picture;
@@ -493,6 +499,8 @@ internal class PictureCellDto
     public string? Text { get; set; }
     public NativeJsonAdapter.CellStyleDto? Style { get; set; }
     public bool IsNumericOrDate { get; set; }
+    public ConditionalFormatIcon? ConditionalIcon { get; set; }
+    public ConditionalFormatDataBar? ConditionalDataBar { get; set; }
 }
 
 internal class TextBoxDto

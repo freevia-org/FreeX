@@ -72,7 +72,7 @@ public sealed class CrossCoreResidualPolicyTests
     {
         foreach (var file in new[]
         {
-            "AutofillCommand.cs", "CopyRangeCommand.cs", "FillCellsCommand.cs",
+            "AutofillCommand.cs", "CopyRangeCommand.cs",
             "MoveRangeCommand.cs", "PasteCommentsCommand.cs", "RemoveDuplicateRowsCommand.cs",
         })
         {
@@ -80,6 +80,12 @@ public sealed class CrossCoreResidualPolicyTests
             source.Should().Contain("ThreadedCommentCloner.Clone(");
             source.Should().NotContain("private static ThreadedComment CloneThreadedComment(");
         }
+
+        // Fill Cells preserves the destination's notes and threads, as Excel does.
+        var fillSource = Read("src", "FreeX.Core.Commands", "FillCellsCommand.cs");
+        fillSource.Should().NotContain("ThreadedCommentCloner.Clone(");
+        fillSource.Should().NotContain("sheet.Comments");
+        fillSource.Should().NotContain("sheet.ThreadedComments");
 
         Read("src", "FreeX.Core.Calc", "ViewportService.cs").Should().Contain("BorderStylePrecedence.ResolveWinner(");
         Read("src", "FreeX.App.Presentation", "Rendering", "CellBorderVisualPlanner.cs")

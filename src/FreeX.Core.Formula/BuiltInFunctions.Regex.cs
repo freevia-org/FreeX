@@ -138,7 +138,7 @@ public static partial class BuiltInFunctions
         if (!TryGetOptionalInteger(args, 3, defaultValue: 0, out int occurrence, out error))
             return error;
 
-        if (!TryCreateRegexFromPattern(patternText, args.Count > 4 ? args[4] : BlankValue.Instance, out var regex, out error))
+        if (!TryCreateRegexFromPattern(patternText, args.Count > 4 ? args[4] : BlankValue.Instance, out var regex, out error, ToText(replacement)))
             return error;
 
         if (args[0] is RangeValue textRange)
@@ -292,11 +292,6 @@ public static partial class BuiltInFunctions
         // Excel's REGEX* functions use PCRE2 syntax, which supports backreferences, lookaround,
         // and atomic groups. .NET's regex engine supports those constructs too; do not reject
         // them based on the older RE2 compatibility assumption.
-        // Excel accepts Python-style named-group syntax (?P<name>...); .NET only
-        // recognizes (?<name>...). Translate before compiling so a pattern real Excel accepts
-        // doesn't spuriously fail here with #VALUE!.
-        text = TranslatePythonNamedGroups(text);
-
         // PCRE2's default non-multiline '$' behavior also permits a match immediately before a
         // final newline. .NET uses that same rule for LF, so leave the anchor unchanged.
 
@@ -320,7 +315,8 @@ public static partial class BuiltInFunctions
         string patternText,
         ScalarValue caseSensitivityValue,
         out Regex regex,
-        out ScalarValue error)
+        out ScalarValue error,
+        string? replacement = null)
     {
         regex = new Regex("$.");
         error = ErrorValue.Value;
@@ -330,7 +326,7 @@ public static partial class BuiltInFunctions
 
         try
         {
-            regex = new Regex(patternText, options, FormulaSafetyLimits.RegexTimeout);
+            regex = new Regex(TranslatePcreCaptureGroups(patternText, replacement), options, FormulaSafetyLimits.RegexTimeout);
             return true;
         }
         catch (ArgumentException)
@@ -339,11 +335,6 @@ public static partial class BuiltInFunctions
             return false;
         }
     }
-
-    private static readonly Regex PythonNamedGroupSyntax = new(@"\(\?P<", RegexOptions.Compiled);
-
-    private static string TranslatePythonNamedGroups(string pattern) =>
-        PythonNamedGroupSyntax.IsMatch(pattern) ? PythonNamedGroupSyntax.Replace(pattern, "(?<") : pattern;
 
     // RE2 Unicode *script* names (as opposed to .NET's general-category / "Is"-block names) that
     // real spreadsheet patterns are most likely to reference, mapped to their nearest .NET named

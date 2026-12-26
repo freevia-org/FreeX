@@ -132,18 +132,14 @@ public sealed class R54_IoB_SheetVisibilityAndErrorValueTests
         reloaded.GetSheetAt(1).IsHidden.Should().BeFalse();
     }
 
-    // Matches the established, deliberately-tested design for #SPILL!/#CALC! in
-    // XlsxClosedXmlCellMapperErrorRoundTripTests.cs: ClosedXML's XLError enum has no member for
-    // these codes, so MapValueInverse preserves the exact code as visible TEXT on save rather than
-    // silently downgrading to a different, wrong-but-valid error (#N/A). A saved cell that reads
-    // literally "#FIELD!"/"#GETTING_DATA"/etc. is honest about what happened; #N/A is not.
+    // ClosedXML cannot represent these codes, but the XLSX adapter preserves them as errors.
     [Theory]
     [InlineData("#FIELD!")]
     [InlineData("#CONNECT!")]
     [InlineData("#UNKNOWN!")]
     [InlineData("#BLOCKED!")]
     [InlineData("#GETTING_DATA")]
-    public void Save_PlainValueCellWithExtendedErrorCode_RoundTripsAsVisibleTextNotNA(string errorCode)
+    public void Save_PlainValueCellWithExtendedErrorCode_RoundTripsAsError(string errorCode)
     {
         var adapter = new XlsxFileAdapter();
         var workbook = new Workbook();
@@ -156,8 +152,8 @@ public sealed class R54_IoB_SheetVisibilityAndErrorValueTests
         using var reloadStream = new MemoryStream(saved.ToArray(), writable: false);
         var reloaded = adapter.Load(reloadStream);
         var reloadedValue = reloaded.GetSheetAt(0).GetCell(1, 1)!.Value;
-        reloadedValue.Should().Be(new TextValue(errorCode),
-            $"{errorCode} is a real Excel-365 error code FreeX already models and must not be downgraded to #N/A");
+        reloadedValue.Should().Be(new ErrorValue(errorCode),
+            $"{errorCode} is an Excel error and must retain its value type");
         reloadedValue.Should().NotBe(new ErrorValue("#N/A"));
     }
 

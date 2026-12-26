@@ -28,7 +28,12 @@ public sealed partial class MainWindow
 
     private async Task ShowEvaluateFormulaDialogAsync()
     {
-        var summary = EvaluateFormulaDialogPlanner.CreateSummary(_session.Workbook, _session.ActiveCell);
+        if (_isOpening || _isSaving || !TryCommitPendingCellEditForCommand())
+            return;
+
+        // Evaluate Formula shows the current result even when calculation mode is Manual.
+        _session.RecalculateWorkbook();
+        var summary = EvaluateFormulaDialogPlanner.CreateSummary(_session.Workbook, _session.SelectedRange.Start);
         if (summary is null)
         {
             ShowEditIssue(UiText.Get(EvaluateFormulaDialogPlanner.SelectFormulaMessageKey));

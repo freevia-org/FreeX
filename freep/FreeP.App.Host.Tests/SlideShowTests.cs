@@ -83,9 +83,10 @@ public sealed class SlideShowControllerTests
         SlideShowAnimationBuildPlanner.IsParagraphBuild(slide, shape.Id).Should().BeTrue();
         var overlays = SlideShowAnimationBuildPlanner.CreateParagraphShapes(shape);
         overlays.Should().HaveCount(2);
-        overlays[0].TextBody!.Paragraphs.Should().ContainSingle();
-        overlays[0].PlainText.Should().Be("First");
-        overlays[1].PlainText.Should().Be("Second");
+        overlays[0].TextBody!.Paragraphs.Should().HaveCount(2);
+        overlays[1].TextBody!.Paragraphs.Should().HaveCount(2);
+        overlays[0].TextBody!.Paragraphs[1].Runs[0].TextFill.Should().NotBeNull();
+        overlays[1].TextBody!.Paragraphs[0].Runs[0].TextFill.Should().NotBeNull();
         overlays[0].Fill.Should().BeNull();
         overlays[0].Outline.Should().BeNull();
         overlays[0].Effects.Should().BeNull();
@@ -1501,6 +1502,76 @@ public sealed class SlideShowWindowTests
 public sealed class ParagraphRangeOverlayPrecedenceTests
 {
     [StaFact]
+    public void MixedTargets_MaterializeUnderWholeShapeCanvas()
+    {
+        var pres = Presentation.CreateEmpty();
+        var slide = pres.Slides[0];
+        pres.Slides.Add(new Slide());
+        slide.Shapes.Add(new SlideShape
+        {
+            Id = 42, Kind = SlideShapeKind.AutoShape, AutoShapeKind = DrawingShapeKind.Rectangle,
+            ExtentCxEmu = 4572000, ExtentCyEmu = 2743200,
+            TextBody = new TextBody { Paragraphs = { new Paragraph { Runs = { new Run { Text = "Text" } } } } }
+        });
+        slide.Animations.Add(new ShapeAnimation { ShapeId = 42, Kind = AnimationKind.Entrance, Preset = AnimationPreset.Fade });
+        var range = new ShapeAnimation { ShapeId = 42, Kind = AnimationKind.Exit, Preset = AnimationPreset.Fade,
+            Trigger = AnimationTrigger.AfterPrevious, ParagraphRangeStart = 0, ParagraphRangeEnd = 0 };
+        slide.Animations.Add(range);
+        var window = new SlideShowWindow(pres, startIndex: 1);
+        try
+        {
+            window.ExecuteBack().Should().BeOfType<BackResult.NavigateToSlide>();
+            var field = typeof(SlideShowWindow).GetField("_animationTargets", BindingFlags.NonPublic | BindingFlags.Instance);
+            var registry = (SlideShowAnimationTargetRegistry<FrameworkElement>)field!.GetValue(window)!;
+            var ops = SlideShowAnimationStepRendererPlanner.BuildOperations(
+                SlideShowController.BuildSteps(slide).Single(), pres, registry.BuildAvailability());
+            var group = registry.Resolve(ops[0]).Should().BeOfType<System.Windows.Controls.Canvas>().Which;
+            group.Children.Contains(registry.Resolve(ops[1])).Should().BeTrue();
+        }
+        finally { window.Close(); }
+    }
+
+    [StaFact]
+    public void CharacterTarget_DoesNotRegisterWholeShapeOverlay()
+    {
+        var pres = Presentation.CreateEmpty();
+        var slide = pres.Slides[0];
+        pres.Slides.Add(new Slide());
+        slide.Shapes.Add(new SlideShape { Id = 42, Kind = SlideShapeKind.AutoShape });
+        slide.Animations.Add(new ShapeAnimation
+        {
+            ShapeId = 42, Kind = AnimationKind.Entrance, Preset = AnimationPreset.Fade,
+            Trigger = AnimationTrigger.OnClick, DurationMs = 900,
+            CharacterRangeStart = 0
+        });
+        var after = new ShapeAnimation { ShapeId = 43, Trigger = AnimationTrigger.AfterPrevious, DelayMs = 20 };
+        var interactive = new ShapeAnimation { ShapeId = 43, TriggerShapeId = 99, Trigger = AnimationTrigger.AfterPrevious, DelayMs = 30 };
+        slide.Animations.Add(after);
+        slide.Animations.Add(new ShapeAnimation
+        {
+            ShapeId = 42, TriggerShapeId = 99, Trigger = AnimationTrigger.OnClick,
+            CharacterRangeStart = 0, DurationMs = 900
+        });
+        slide.Animations.Add(interactive);
+        var window = new SlideShowWindow(pres, startIndex: 1);
+        try
+        {
+            window.ExecuteBack().Should().BeOfType<BackResult.NavigateToSlide>();
+            window.Controller.CurrentSteps.Should().ContainSingle().Which.Entries
+                .Should().ContainSingle().Which.StartDelayMs.Should().Be(920);
+            window.Controller.FireTrigger(99).Should().ContainSingle().Which.Entries
+                .Should().ContainSingle().Which.StartDelayMs.Should().Be(930);
+            var field = typeof(SlideShowWindow).GetField("_animationTargets", BindingFlags.NonPublic | BindingFlags.Instance);
+            var targets = (SlideShowAnimationTargetRegistry<FrameworkElement>)field!.GetValue(window)!;
+            targets.BuildAvailability().PrimaryShapeIds.Should().NotContain(42u);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [StaFact]
     public void PrepareAnimationOverlay_PrefersRangedTiming_OverBldLstMarker_WhenBothPresent()
     {
         // Two slides: slide 0 carries the animated shape under test; slide 1 is a plain
@@ -2151,6 +2222,40 @@ public sealed class SlideShowMediaControllerTests
     }
 
     [StaFact]
+    public void OverlappingCaptions_ReconcileIndependentStyledViews()
+    {
+        var overlay = new System.Windows.Controls.Canvas();
+        var ctrl = new SlideShowMediaController(overlay, new FakeFileWriter());
+        var track = new PresentationMediaTranscriptTrackDescriptor(0, 1, "Video", 0, "English", "en",
+            "captions.vtt", "text/vtt", PresentationMediaTranscriptTrackStatus.Available, "",
+            [new(TimeSpan.Zero, TimeSpan.FromSeconds(2), "First"),
+             new(TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(3), "Second")
+             { Spans = [new("Second", Bold: true)], Alignment = PresentationMediaTranscriptCueAlignment.Right }]);
+        ctrl.EnterSlide(SlideWithMedia(MakeMediaShape(cy: 40 * 9525)), 960, 720, 960, 720, [track]);
+        ctrl.RefreshCaptionsForTest(TimeSpan.FromSeconds(1));
+        var views = ctrl.CaptionViewsForTest(1);
+        views.Should().HaveCount(2);
+        views[1].Inlines.OfType<System.Windows.Documents.Run>().Single().FontWeight
+            .Should().Be(System.Windows.FontWeights.Bold);
+        views[1].TextAlignment.Should().Be(System.Windows.TextAlignment.Right);
+        var hosts = overlay.Children.OfType<System.Windows.Controls.Border>().ToArray();
+        hosts.Should().HaveCount(2);
+        Math.Abs(System.Windows.Controls.Canvas.GetTop(hosts[0]) - System.Windows.Controls.Canvas.GetTop(hosts[1]))
+            .Should().BeGreaterThanOrEqualTo(Math.Min(hosts[0].Height, hosts[1].Height));
+        ctrl.RefreshCaptionsForTest(TimeSpan.FromSeconds(2));
+        ctrl.CaptionViewsForTest(1).Should().ContainSingle();
+        ctrl.RefreshCaptionsForTest(TimeSpan.FromSeconds(1)); // Reinsert the earlier cue after the later one.
+        views = ctrl.CaptionViewsForTest(1);
+        var reordered = overlay.Children.OfType<System.Windows.Controls.Border>().ToArray();
+        var firstHost = reordered.Single(host => ReferenceEquals(host.Child, views[0]));
+        var secondHost = reordered.Single(host => ReferenceEquals(host.Child, views[1]));
+        System.Windows.Controls.Panel.GetZIndex(firstHost).Should().BeLessThan(System.Windows.Controls.Panel.GetZIndex(secondHost));
+        ctrl.RefreshCaptionsForTest(TimeSpan.FromSeconds(3));
+        overlay.Children.OfType<System.Windows.Controls.Border>().Should().BeEmpty();
+        ctrl.Teardown();
+    }
+
+    [StaFact]
     public void EnterSlide_WithCaptionTrack_CreatesAndTearsDownCaptionSurface()
     {
         var fakeWriter = new FakeFileWriter();
@@ -2423,6 +2528,7 @@ public sealed class SlideShowMediaControllerTests
             Cues: [new(TimeSpan.Zero, TimeSpan.FromSeconds(2), "Resize me")]);
 
         ctrl.EnterSlide(slide, 960, 720, 960, 720, [track]);
+        ctrl.RefreshCaptionsForTest(TimeSpan.Zero);
         var caption = overlay.Children.OfType<System.Windows.Controls.Border>().Single();
         System.Windows.Controls.Canvas.GetLeft(caption).Should().Be(0);
 

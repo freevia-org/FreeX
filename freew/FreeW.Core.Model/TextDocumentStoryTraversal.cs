@@ -29,6 +29,28 @@ public enum TextDocumentStorySubset
 /// </summary>
 public static class TextDocumentStoryTraversal
 {
+    /// <summary>Enumerates a cell's paragraphs and nested tables in their authored order.</summary>
+    public static IEnumerable<Block> EnumerateCellBlocks(TableCell cell)
+    {
+        ArgumentNullException.ThrowIfNull(cell);
+        if (cell.NestedTables.Count == 0)
+        {
+            foreach (var paragraph in cell.Paragraphs)
+                yield return paragraph;
+            yield break;
+        }
+        var tablesByOffset = Enumerable.Range(0, cell.NestedTables.Count).ToLookup(table =>
+            table < cell.NestedTableParagraphOffsets.Count
+                ? Math.Clamp(cell.NestedTableParagraphOffsets[table], 0, cell.Paragraphs.Count) : 0);
+        for (var paragraph = 0; paragraph <= cell.Paragraphs.Count; paragraph++)
+        {
+            foreach (var table in tablesByOffset[paragraph])
+                yield return cell.NestedTables[table];
+            if (paragraph < cell.Paragraphs.Count)
+                yield return cell.Paragraphs[paragraph];
+        }
+    }
+
     public static IEnumerable<Paragraph> EnumerateBlockParagraphs(
         IEnumerable<Block> blocks,
         TextDocumentStoryTraversalOptions options = TextDocumentStoryTraversalOptions.None)
@@ -148,15 +170,10 @@ public static class TextDocumentStoryTraversal
         foreach (var row in table.Rows)
             foreach (var cell in row.Cells)
             {
-                foreach (var cellParagraph in cell.Paragraphs)
-                    yield return cellParagraph;
-
-                if (options.HasFlag(TextDocumentStoryTraversalOptions.IncludeNestedTables))
-                {
-                    foreach (var nestedTable in cell.NestedTables)
-                        foreach (var nestedParagraph in EnumerateBlockParagraphsCore(nestedTable, options))
-                            yield return nestedParagraph;
-                }
+                foreach (var child in EnumerateCellBlocks(cell))
+                    if (child is Paragraph || options.HasFlag(TextDocumentStoryTraversalOptions.IncludeNestedTables))
+                        foreach (var childParagraph in EnumerateBlockParagraphsCore(child, options))
+                            yield return childParagraph;
             }
     }
 

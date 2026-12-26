@@ -27,7 +27,7 @@ public static class QuickAnalysisSelectionInterpreter
 {
     public const long MaximumAnalyzedCellCount = 1_000_000;
 
-    public static QuickAnalysisSelectionInterpretation Interpret(Sheet sheet, GridRange selection)
+    public static QuickAnalysisSelectionInterpretation Interpret(Sheet sheet, GridRange selection, Workbook? workbook = null)
     {
         ArgumentNullException.ThrowIfNull(sheet);
 
@@ -35,7 +35,9 @@ public static class QuickAnalysisSelectionInterpreter
         return eligibility == QuickAnalysisSelectionEligibility.Eligible
             ? new QuickAnalysisSelectionInterpretation(
                 eligibility,
-                QuickAnalysisSelectionReader.Describe(sheet, selection))
+                workbook is null
+                    ? QuickAnalysisSelectionReader.Describe(sheet, selection)
+                    : QuickAnalysisSelectionReader.Describe(sheet, selection, workbook))
             : new QuickAnalysisSelectionInterpretation(eligibility, Description: null);
     }
 

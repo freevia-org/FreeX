@@ -116,10 +116,11 @@ internal static class AdvancedFilterPlanBuilder
         Sheet sheet,
         GridRange listRange,
         IReadOnlyList<List<ICriteriaCheck>> criteriaRows,
-        bool uniqueRecordsOnly = false)
+        bool uniqueRecordsOnly = false,
+        IReadOnlyList<uint>? uniqueColumns = null)
     {
         var result = new List<uint>(GetRowResultCapacity(listRange));
-        var seen = uniqueRecordsOnly ? new UniqueRowSet(sheet, listRange) : null;
+        var seen = uniqueRecordsOnly ? new UniqueRowSet(sheet, listRange, uniqueColumns) : null;
 
         for (var row = listRange.Start.Row + 1; row <= listRange.End.Row; row++)
         {
@@ -239,11 +240,12 @@ internal static class AdvancedFilterPlanBuilder
     {
         private readonly HashSet<UniqueRowKey> _seen;
 
-        public UniqueRowSet(Sheet sheet, GridRange listRange)
+        public UniqueRowSet(Sheet sheet, GridRange listRange, IReadOnlyList<uint>? columns = null)
         {
             _seen = new HashSet<UniqueRowKey>(
                 GetRowResultCapacity(listRange),
-                new RowKeyComparer(sheet, listRange));
+                new RowKeyComparer(sheet, columns ?? Enumerable.Range((int)listRange.Start.Col,
+                    (int)listRange.ColCount).Select(col => (uint)col).ToArray()));
         }
 
         public bool Add(uint row)
@@ -254,7 +256,7 @@ internal static class AdvancedFilterPlanBuilder
 
     private readonly record struct UniqueRowKey(uint Row);
 
-    private sealed class RowKeyComparer(Sheet sheet, GridRange listRange) : IEqualityComparer<UniqueRowKey>
+    private sealed class RowKeyComparer(Sheet sheet, IReadOnlyList<uint> columns) : IEqualityComparer<UniqueRowKey>
     {
         private const int FnvOffsetBasis = unchecked((int)2166136261);
         private const int FnvPrime = 16777619;
@@ -264,7 +266,7 @@ internal static class AdvancedFilterPlanBuilder
             if (left.Row == right.Row)
                 return true;
 
-            for (var col = listRange.Start.Col; col <= listRange.End.Col; col++)
+            foreach (var col in columns)
             {
                 if (!FormattedTextEquals(sheet.GetValue(left.Row, col), sheet.GetValue(right.Row, col)))
                     return false;
@@ -276,12 +278,12 @@ internal static class AdvancedFilterPlanBuilder
         public int GetHashCode(UniqueRowKey key)
         {
             var hash = FnvOffsetBasis;
-            for (var col = listRange.Start.Col; col <= listRange.End.Col; col++)
+            for (var index = 0; index < columns.Count; index++)
             {
-                if (col != listRange.Start.Col)
+                if (index != 0)
                     AddChar(ref hash, '\u001f');
 
-                AddValueTextHash(ref hash, sheet.GetValue(key.Row, col));
+                AddValueTextHash(ref hash, sheet.GetValue(key.Row, columns[index]));
             }
 
             return hash;

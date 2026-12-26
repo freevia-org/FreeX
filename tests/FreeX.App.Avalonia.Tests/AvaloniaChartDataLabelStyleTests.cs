@@ -19,6 +19,35 @@ namespace FreeX.App.Avalonia.Tests;
 [Collection("AvaloniaHeadless")]
 public sealed class AvaloniaChartDataLabelStyleTests
 {
+    [Fact]
+    public async Task CustomLabelRendersDrawingMlLineBreaks()
+    {
+        await Session.Dispatch(() =>
+        {
+            var chart = new ChartModel
+            {
+                Type = ChartType.Column, ShowLegend = false,
+                PointDataLabelFormats = [new(0, 0, CustomTextXml: """
+                    <c:tx xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart"
+                          xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">
+                      <c:rich><a:bodyPr/><a:p><a:r><a:t>First</a:t></a:r><a:br/>
+                        <a:r><a:t>Last</a:t></a:r></a:p></c:rich>
+                    </c:tx>
+                    """)]
+            };
+            var layout = ChartLayoutEngine.Layout(new ChartLayoutRequest
+            {
+                Chart = chart, Categories = ["A"],
+                Series = [new ChartSeriesData { SeriesIndex = 0, Values = [10] }],
+                PlotArea = new PlotRect(40, 35, 240, 150), TextMeasurer = new AvaloniaTextMeasurer()
+            });
+            var canvas = new AvaloniaChartRenderer(chart, WorkbookTheme.Office).Render(layout, 340, 250);
+            var label = canvas.Children.OfType<Canvas>().SelectMany(c => c.Children.OfType<TextBlock>())
+                .Single(text => text.Text == "First\nLast");
+            Assert.True(label.Height > label.FontSize);
+        }, CancellationToken.None);
+    }
+
     private static readonly HeadlessUnitTestSession Session =
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(RibbonHeadlessApp).Assembly);
 

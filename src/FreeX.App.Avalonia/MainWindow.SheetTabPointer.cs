@@ -29,7 +29,7 @@ public sealed partial class MainWindow
             return;
 
         var point = args.GetCurrentPoint(this);
-        if (point.Properties.PointerUpdateKind == PointerUpdateKind.RightButtonPressed)
+        if (IsContextClick(point, args))
         {
             // WPF selects the tab before ContextMenuOpening. Preserve an existing group when the
             // clicked tab is already in it, but make an outside tab current before its menu opens.
@@ -354,7 +354,7 @@ public sealed partial class MainWindow
     private void HandleSheetTabNavigationPointerPressed(Button button, PointerPressedEventArgs args)
     {
         var point = args.GetCurrentPoint(button);
-        if (point.Properties.PointerUpdateKind != PointerUpdateKind.RightButtonPressed)
+        if (!IsContextClick(point, args))
             return;
 
         args.Handled = true;

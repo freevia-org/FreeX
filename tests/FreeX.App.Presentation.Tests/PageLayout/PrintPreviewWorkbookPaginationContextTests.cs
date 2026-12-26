@@ -38,13 +38,14 @@ public sealed class PrintPreviewWorkbookPaginationContextTests
     }
 
     [Fact]
-    public void BuildContentPlan_UsesDisplayedPageNumberForHeaderFooterBandsAndPictures()
+    public void BuildContentPlan_UsesPhysicalSheetPageForVariantsAndDisplayedNumberForTokens()
     {
         var workbook = new Workbook("Book");
         var cover = workbook.AddSheet("Cover");
         cover.PrintArea = GridRange.Parse("A1:B2", cover.Id);
         var details = workbook.AddSheet("Details");
-        details.PrintArea = GridRange.Parse("A1:B2", details.Id);
+        details.PrintArea = GridRange.Parse("A1:B3", details.Id);
+        details.RowPageBreaks.Add(2);
         details.DifferentFirstPageHeaderFooter = true;
         details.DifferentOddEvenHeaderFooter = true;
         details.FirstPageFooter = new WorksheetHeaderFooter("", "First", "");
@@ -55,13 +56,16 @@ public sealed class PrintPreviewWorkbookPaginationContextTests
 
         PrintPreviewWorkbookPaginationContext.TryCreate(workbook, Measurer, out var context).Should().BeTrue();
         context.Pages[1].PrintedPageNumber.Should().Be(2);
-        context.BuildPage(1)!.FooterRuns.Select(run => run.Text).Should().Contain("Even 2");
+        context.BuildPage(1)!.FooterRuns.Select(run => run.Text).Should().Contain("First");
+        context.BuildPage(2)!.FooterRuns.Select(run => run.Text).Should().Contain("Even 3");
 
         PrintPreviewPaginationContext.TryCreate(workbook, details, Measurer, out var sheetContext).Should().BeTrue();
         var plan = sheetContext.BuildContentPlan(0, overridePageNumber: 2, overrideTotalPages: 2)!;
-        plan.HeaderFooter.Footer.Center.Should().Be("Even &P");
-        plan.HeaderFooter.FooterPictures.Right.Should().BeSameAs(picture);
-        plan.HeaderFooter.FooterRuns.Select(run => run.Text).Should().Contain("Even 2");
+        plan.HeaderFooter.Footer.Center.Should().Be("First");
+        var secondPage = sheetContext.BuildContentPlan(1, overridePageNumber: 3, overrideTotalPages: 3)!;
+        secondPage.HeaderFooter.Footer.Center.Should().Be("Even &P");
+        secondPage.HeaderFooter.FooterPictures.Right.Should().BeSameAs(picture);
+        secondPage.HeaderFooter.FooterRuns.Select(run => run.Text).Should().Contain("Even 3");
     }
 
     [Fact]

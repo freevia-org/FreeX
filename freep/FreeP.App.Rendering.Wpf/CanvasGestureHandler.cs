@@ -153,9 +153,15 @@ public sealed partial class CanvasGestureHandler : IDisposable
         _adornerLayer?.Remove(_adorner);
     }
 
-    private void OnEditorSelectionChanged(object? sender, EventArgs e) => RefreshAdorner();
-    private void OnEditorChanged() => RefreshAdorner();
-    private void OnEditorCurrentSlideChanged(object? sender, EventArgs e) => RefreshAdorner();
+    private void OnEditorSelectionChanged(object? sender, EventArgs e) => ClearInkAndRefresh();
+    private void OnEditorChanged() => ClearInkAndRefresh();
+    private void OnEditorCurrentSlideChanged(object? sender, EventArgs e) => ClearInkAndRefresh();
+
+    private void ClearInkAndRefresh()
+    {
+        _gestureRouter.ClearInkSelection();
+        RefreshAdorner();
+    }
 
     /// <summary>Captures the selected source and arms source-then-target Format Painter mode.</summary>
     public bool BeginFormatPainter() => _editor.BeginFormatPainter();
@@ -182,6 +188,7 @@ public sealed partial class CanvasGestureHandler : IDisposable
             e.ClickCount,
             ToGestureModifiers(Keyboard.Modifiers)));
         _glue.ApplyPressAction(plan);
+        RefreshAdorner();
         if (plan.CapturePointer)
             _canvas.CaptureMouse();
         e.Handled = plan.Handled;
@@ -314,6 +321,7 @@ public sealed partial class CanvasGestureHandler : IDisposable
             ToGestureModifiers(modifiers));
         if (plan.Action == CanvasGestureKeyboardActionKind.CancelGesture)
             CancelActiveGesture(releaseCapture: true);
+        RefreshAdorner();
         return plan.Handled;
     }
 
@@ -340,6 +348,7 @@ public sealed partial class CanvasGestureHandler : IDisposable
 
     private void RefreshAdorner()
     {
+        _adorner.UpdateInkSelection(_gestureRouter.ProjectSelectedInk(ToCoreTransform(_canvas.CurrentTransform)));
         _adorner.UpdateProjection(
             _glue.BuildAdornerProjection(ToCoreTransform(_canvas.CurrentTransform)));
     }

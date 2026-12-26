@@ -13,6 +13,14 @@ public readonly record struct ConditionalFormatEvaluationStatistics(
 /// <summary>Pure conditional-format aggregate and threshold math shared by every renderer.</summary>
 public static class ConditionalFormatEvaluationMath
 {
+    /// <summary>Interpolates a color-scale stop using Excel's truncated channel deltas.</summary>
+    public static RgbColor InterpolateColor(RgbColor start, RgbColor end, double position)
+    {
+        var t = Math.Clamp(position, 0d, 1d);
+        static byte Channel(byte a, byte b, double fraction) => (byte)(a + (int)((b - a) * fraction));
+        return new RgbColor(Channel(start.R, end.R, t), Channel(start.G, end.G, t), Channel(start.B, end.B, t));
+    }
+
     public sealed class StatisticsAccumulator
     {
         private readonly List<double>? _values;

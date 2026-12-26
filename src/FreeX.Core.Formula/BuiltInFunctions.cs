@@ -653,7 +653,7 @@ public static partial class BuiltInFunctions
     /// Argument-aware refinement of <see cref="IsVolatile(string)"/>: CELL and INFO are only
     /// SOMETIMES volatile in Excel. CELL("width", ...) reports static layout metadata (not live
     /// state), and INFO(...) is non-volatile for a fixed set of constant info-types (directory/
-    /// numfile/origin/osversion/recalc/release/system). Every other volatile name -- and CELL/INFO
+    /// origin/osversion/recalc/release/system). Every other volatile name -- and CELL/INFO
     /// calls whose first argument isn't a compile-time constant string -- stay unconditionally
     /// volatile, matching <see cref="IsVolatile(string)"/>.
     /// </summary>
@@ -679,7 +679,7 @@ public static partial class BuiltInFunctions
     }
 
     private static readonly HashSet<string> NonVolatileInfoTypes =
-        ["directory", "numfile", "origin", "osversion", "recalc", "release", "system"];
+        ["directory", "origin", "osversion", "recalc", "release", "system"];
 
     /// <summary>Check if a function name is registered.</summary>
     public static bool Exists(string name) => Functions.ContainsKey(name);
@@ -827,6 +827,9 @@ public interface IEvalContext
 
     /// <summary>Returns the current evaluation sheet (the formula's host sheet), or null when no sheet context.</summary>
     Model.Sheet? CurrentSheet { get; }
+
+    /// <summary>Scope used for unqualified defined names, independent of the formula host sheet.</summary>
+    Model.SheetId? NameLookupSheetId => CurrentSheet?.Id;
 
     /// <summary>Optional per-call application context for view-dependent formula results.</summary>
     FormulaEvaluationOptions? EvaluationOptions => null;

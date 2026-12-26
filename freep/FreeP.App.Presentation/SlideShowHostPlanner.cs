@@ -24,6 +24,7 @@ public enum SlideShowHostCommandKind
 public enum SlideShowPointerClickIntentKind
 {
     NoOp,
+    Blocked,
     Trigger,
     Zoom,
     Hyperlink,
@@ -40,6 +41,7 @@ public sealed record SlideShowPointerClickIntent(
     bool ShowBackground = true)
 {
     public bool IsHandled => Kind is
+        SlideShowPointerClickIntentKind.Blocked or
         SlideShowPointerClickIntentKind.Trigger or
         SlideShowPointerClickIntentKind.Zoom or
         SlideShowPointerClickIntentKind.Hyperlink;
@@ -140,6 +142,7 @@ public sealed record SlideShowHostCommand
     public AdvanceResult? AdvanceResult { get; }
 
     public BackResult? BackResult { get; }
+    public bool IsForwardAdvance { get; internal init; }
 
     /// <summary>Authored Zoom transition duration override in milliseconds.</summary>
     public int? TransitionDurationMs { get; }
@@ -319,8 +322,8 @@ public static class SlideShowHostPlanner
         keyName?.Trim() switch
         {
             "Escape" => SlideShowHostIntent.Close,
-            "Right" or "Space" or "PageDown" or "Enter" or "Return" => SlideShowHostIntent.Advance,
-            "Left" or "PageUp" or "Back" => SlideShowHostIntent.Back,
+            "Right" or "Down" or "Space" or "PageDown" or "Enter" or "Return" => SlideShowHostIntent.Advance,
+            "Left" or "Up" or "PageUp" or "Back" => SlideShowHostIntent.Back,
             "Home" => SlideShowHostIntent.FirstSlide,
             "End" => SlideShowHostIntent.LastSlide,
             _ => SlideShowHostIntent.None
@@ -354,11 +357,18 @@ public static class SlideShowHostPlanner
 
     public static SlideShowHostCommand PlanAdvance(
         SlideShowController controller,
-        bool stopAutoAdvance = false)
+        bool stopAutoAdvance = false) => PlanAdvanceCore(controller, stopAutoAdvance, timed: false);
+
+    public static SlideShowHostCommand PlanTimedAdvance(SlideShowController controller) =>
+        PlanAdvanceCore(controller, stopAutoAdvance: true, timed: true);
+
+    private static SlideShowHostCommand PlanAdvanceCore(
+        SlideShowController controller, bool stopAutoAdvance, bool timed)
     {
         ArgumentNullException.ThrowIfNull(controller);
 
-        var result = controller.Advance();
+        var hasZoomReturnPath = controller.HasZoomReturnPath;
+        var result = timed ? controller.AdvanceSlide() : controller.Advance();
         return result switch
         {
             AdvanceResult.PlayStep play => SlideShowHostCommand.PlayStep(
@@ -372,7 +382,7 @@ public static class SlideShowHostPlanner
                 stopAutoAdvance,
                 result,
                 transitionDurationMs: nav.TransitionDurationMs,
-                useDestinationBackground: nav.UseDestinationBackground),
+                useDestinationBackground: nav.UseDestinationBackground) with { IsForwardAdvance = !hasZoomReturnPath },
             AdvanceResult.AtEnd => SlideShowHostCommand.Close(stopAutoAdvance, result),
             _ => SlideShowHostCommand.HandledNoOp(stopAutoAdvance, advanceResult: result)
         };
@@ -415,7 +425,9 @@ public static class SlideShowHostPlanner
     public static SlideShowPointerClickIntent PlanPointerClick(
         Slide? slide,
         SlideShowPoint slidePoint,
-        Presentation? presentation = null)
+        Presentation? presentation = null,
+        Func<SlideShape, SlideShowPoint, Hyperlink?>? textHitTest = null,
+        Func<uint, SlideShowPointerState>? visibility = null)
     {
         ArgumentNullException.ThrowIfNull(slidePoint);
 
@@ -424,7 +436,13 @@ public static class SlideShowHostPlanner
             return new SlideShowPointerClickIntent(SlideShowPointerClickIntentKind.Advance);
         }
 
-        var triggerShapeId = HitTestTriggerShape(slide, slidePoint);
+        var shapeHit = SlideShowPointerShapeHitTest.HitTest(slide, slidePoint, visibility);
+        if (shapeHit?.HasUncertainVisibility == true && shapeHit.Path.Any(s => s.Hyperlink is not null ||
+            s.Kind is SlideShapeKind.Zoom or SlideShapeKind.Media || slide.Animations.Any(a => a.TriggerShapeId == s.Id) ||
+            s.TextBody?.Paragraphs.Any(p => p.Runs.Any(r => r.Hyperlink is not null)) == true))
+            return new SlideShowPointerClickIntent(SlideShowPointerClickIntentKind.Blocked);
+
+        var triggerShapeId = HitTestTriggerShape(slide, slidePoint, visibility);
         if (triggerShapeId is not null)
         {
             return new SlideShowPointerClickIntent(
@@ -437,6 +455,7 @@ public static class SlideShowHostPlanner
                 presentation,
                 slide,
                 slidePoint,
+                visibility,
                 out var targetSlideIndex,
                 out var returnToParent,
                 out var transitionDurationMs,
@@ -450,7 +469,7 @@ public static class SlideShowHostPlanner
                 ShowBackground: showBackground);
         }
 
-        var hyperlink = HitTestHyperlink(slide, slidePoint);
+        var hyperlink = HitTestHyperlink(slide, slidePoint, textHitTest, visibility);
         if (hyperlink is not null)
         {
             return new SlideShowPointerClickIntent(
@@ -523,6 +542,39 @@ public static class SlideShowHostPlanner
         }
 
         return PlanJump(controller, slides, targetIndex, animateSlide: false, stopAutoAdvance: true);
+    }
+
+    /// <summary>Action buttons jump to a slide rather than advancing the current animation build.</summary>
+    public static SlideShowHostCommand PlanRelativeSlideJump(
+        SlideShowController controller, IReadOnlyList<Slide> slides, int direction,
+        int? displayedSourceIndex = null, IReadOnlyList<int>? sourceIndices = null)
+    {
+        ArgumentNullException.ThrowIfNull(controller);
+        ArgumentNullException.ThrowIfNull(slides);
+        int target = controller.CurrentSlideIndex + Math.Sign(direction);
+        if (displayedSourceIndex is int displayed && sourceIndices is not null)
+        {
+            if (sourceIndices.Count != slides.Count)
+                return SlideShowHostCommand.HandledNoOp(stopAutoAdvance: true);
+            // A revealed hidden slide is not in the route. Find its adjacent route
+            // member in presentation order, not relative to the parked controller.
+            target = -1;
+            int bestDistance = int.MaxValue;
+            for (int i = 0; i < sourceIndices.Count; i++)
+            {
+                long distance = ((long)sourceIndices[i] - displayed) * Math.Sign(direction);
+                if (distance > 0 && distance < bestDistance)
+                {
+                    target = i;
+                    bestDistance = (int)distance;
+                }
+            }
+        }
+        if (direction == 0 || target < 0 || target >= slides.Count)
+            return SlideShowHostCommand.HandledNoOp(stopAutoAdvance: true);
+
+        return PlanJump(controller, slides, target, animateSlide: controller.ShowWithAnimation, stopAutoAdvance: true)
+            with { IsForwardAdvance = direction > 0 };
     }
 
     public static SlideShowHostCommand PlanSlideNumberJump(
@@ -601,7 +653,7 @@ public static class SlideShowHostPlanner
             };
         }
         int? autoAdvanceAfterMs = presentation.UseSlideTimings &&
-            slide.Transition?.AdvanceAfterMs is int advMs && advMs > 0
+            slide.Transition?.AdvanceAfterMs is int advMs && advMs >= 0
             ? advMs
             : null;
 
@@ -728,150 +780,60 @@ public static class SlideShowHostPlanner
             canvasY * (metrics.HeightDip / effectiveHeight));
     }
 
-    public static Hyperlink? HitTestHyperlink(Slide slide, SlideShowPoint slidePoint)
+    public static Hyperlink? HitTestHyperlink(Slide slide, SlideShowPoint slidePoint,
+        Func<SlideShape, SlideShowPoint, Hyperlink?>? textHitTest = null,
+        Func<uint, SlideShowPointerState>? visibility = null)
     {
         ArgumentNullException.ThrowIfNull(slide);
         ArgumentNullException.ThrowIfNull(slidePoint);
 
-        return HitTestHyperlinkInShapes(slide.Shapes, slidePoint);
+        var hit = SlideShowPointerShapeHitTest.HitTest(slide, slidePoint, visibility);
+        if (hit is null || hit.HasUncertainVisibility) return null;
+        for (int i = hit.Path.Count - 1; i >= 0; i--)
+        {
+            var shape = hit.Path[i];
+            if (shape.Kind == SlideShapeKind.Group)
+            {
+                if (shape.Hyperlink is not null) return shape.Hyperlink;
+                continue;
+            }
+            if (textHitTest is not null)
+            {
+                var link = textHitTest(shape, slidePoint);
+                if (link is not null) return link;
+            }
+            else if (shape.TextBody is not null && SlideShowPointerShapeHitTest.TryLocalPoint(shape, slidePoint, out var local) &&
+                SlideShowTextHyperlinkHitTestPlanner.HitTest(shape, local) is { } link)
+                return link;
+            if (shape.Hyperlink is not null) return shape.Hyperlink;
+        }
+        return null;
     }
 
-    public static uint? HitTestTriggerShape(Slide slide, SlideShowPoint slidePoint)
+    public static uint? HitTestTriggerShape(Slide slide, SlideShowPoint slidePoint,
+        Func<uint, SlideShowPointerState>? visibility = null)
     {
         ArgumentNullException.ThrowIfNull(slide);
         ArgumentNullException.ThrowIfNull(slidePoint);
-
-        var triggerShapeIds = slide.Animations
-            .Where(a => a.TriggerShapeId is not null)
-            .Select(a => a.TriggerShapeId!.Value)
-            .Distinct();
-
-        foreach (var shapeId in triggerShapeIds)
-        {
-            var shape = FindShapeById(slide.Shapes, shapeId);
-            if (shape is not null && HitTestShape(shape, slidePoint))
-            {
-                return shapeId;
-            }
-        }
-
-        return null;
-    }
-
-    private static SlideShape? FindShapeById(
-        IReadOnlyList<SlideShape> shapes,
-        uint shapeId)
-    {
-        foreach (var shape in shapes)
-        {
-            if (shape.Id == shapeId)
-                return shape;
-
-            if (shape.Children.Count > 0)
-            {
-                var child = FindShapeById(shape.Children, shapeId);
-                if (child is not null)
-                    return child;
-            }
-        }
-
-        return null;
+        return SlideShowTriggerHitTestPlanner.HitTest(slide, slidePoint, visibility);
     }
 
     private static bool TryGetZoomTargetSlideIndex(
         Presentation presentation,
         Slide slide,
         SlideShowPoint slidePoint,
+        Func<uint, SlideShowPointerState>? visibility,
         out int targetSlideIndex,
         out bool returnToParent,
         out int? transitionDurationMs,
         out bool showBackground)
     {
-        foreach (var shape in slide.Shapes)
-        {
-            if (!HitTestShape(shape, slidePoint))
-                continue;
-
-            if (shape.Kind == SlideShapeKind.Zoom &&
-                ZoomNavigationService.TryGetTargetSlideIndex(
-                    presentation,
-                    shape.PreservedObject,
-                    RelativeShapeX(shape, slidePoint),
-                    RelativeShapeY(shape, slidePoint),
-                    out targetSlideIndex,
-                    out returnToParent,
-                    out transitionDurationMs,
-                    out showBackground))
-            {
-                return true;
-            }
-
-            if (shape.Children.Count > 0 && TryGetZoomTargetSlideIndexInShapes(
-                    presentation,
-                    shape.Children,
-                    slidePoint,
-                    out targetSlideIndex,
-                    out returnToParent,
-                    out transitionDurationMs,
-                    out showBackground))
-            {
-                return true;
-            }
-        }
-
-        targetSlideIndex = -1;
-        returnToParent = false;
-        transitionDurationMs = null;
-        showBackground = true;
-        return false;
-    }
-
-    private static bool TryGetZoomTargetSlideIndexInShapes(
-        Presentation presentation,
-        IReadOnlyList<SlideShape> shapes,
-        SlideShowPoint slidePoint,
-        out int targetSlideIndex,
-        out bool returnToParent,
-        out int? transitionDurationMs,
-        out bool showBackground)
-    {
-        foreach (var shape in shapes)
-        {
-            if (!HitTestShape(shape, slidePoint))
-                continue;
-
-            if (shape.Kind == SlideShapeKind.Zoom &&
-                ZoomNavigationService.TryGetTargetSlideIndex(
-                    presentation,
-                    shape.PreservedObject,
-                    RelativeShapeX(shape, slidePoint),
-                    RelativeShapeY(shape, slidePoint),
-                    out targetSlideIndex,
-                    out returnToParent,
-                    out transitionDurationMs,
-                    out showBackground))
-            {
-                return true;
-            }
-
-            if (shape.Children.Count > 0 && TryGetZoomTargetSlideIndexInShapes(
-                    presentation,
-                    shape.Children,
-                    slidePoint,
-                    out targetSlideIndex,
-                    out returnToParent,
-                    out transitionDurationMs,
-                    out showBackground))
-            {
-                return true;
-            }
-        }
-
-        targetSlideIndex = -1;
-        returnToParent = false;
-        transitionDurationMs = null;
-        showBackground = true;
-        return false;
+        var hit = SlideShowZoomHitTestPlanner.HitTest(presentation, slide, slidePoint, visibility);
+        targetSlideIndex = hit?.SlideIndex ?? -1;
+        returnToParent = hit?.ReturnToParent ?? false;
+        transitionDurationMs = hit?.TransitionDurationMs;
+        showBackground = hit?.ShowBackground ?? true;
+        return hit is not null;
     }
 
     private static SlideShowHostCommand PlanJump(
@@ -930,82 +892,4 @@ public static class SlideShowHostPlanner
             slide);
     }
 
-    private static Hyperlink? HitTestHyperlinkInShapes(
-        IReadOnlyList<SlideShape> shapes,
-        SlideShowPoint slidePoint)
-    {
-        foreach (var shape in shapes)
-        {
-            if (!HitTestShape(shape, slidePoint))
-            {
-                continue;
-            }
-
-            if (shape.Hyperlink is not null)
-            {
-                return shape.Hyperlink;
-            }
-
-            if (shape.Children.Count > 0)
-            {
-                var groupResult = HitTestHyperlinkInShapes(shape.Children, slidePoint);
-                if (groupResult is not null)
-                {
-                    return groupResult;
-                }
-            }
-
-            if (shape.TextBody is null)
-            {
-                continue;
-            }
-
-            var textResult = SlideShowTextHyperlinkHitTestPlanner.HitTest(shape, slidePoint);
-            if (textResult is not null)
-            {
-                return textResult;
-            }
-        }
-
-        return null;
-    }
-
-    private static SlideShape? FindShape(IEnumerable<SlideShape> shapes, uint shapeId)
-    {
-        foreach (var shape in shapes)
-        {
-            if (shape.Id == shapeId)
-                return shape;
-
-            if (shape.Children.Count > 0 && FindShape(shape.Children, shapeId) is { } child)
-                return child;
-        }
-
-        return null;
-    }
-
-    private static bool HitTestShape(SlideShape shape, SlideShowPoint slidePoint)
-    {
-        var shapeX = shape.OffsetXEmu / EmusPerDip;
-        var shapeY = shape.OffsetYEmu / EmusPerDip;
-        var shapeWidth = shape.ExtentCxEmu / EmusPerDip;
-        var shapeHeight = shape.ExtentCyEmu / EmusPerDip;
-
-        return slidePoint.X >= shapeX
-            && slidePoint.X <= shapeX + shapeWidth
-            && slidePoint.Y >= shapeY
-            && slidePoint.Y <= shapeY + shapeHeight;
-    }
-
-    private static double RelativeShapeX(SlideShape shape, SlideShowPoint point)
-    {
-        var width = shape.ExtentCxEmu / EmusPerDip;
-        return width <= 0 ? 0 : (point.X - shape.OffsetXEmu / EmusPerDip) / width;
-    }
-
-    private static double RelativeShapeY(SlideShape shape, SlideShowPoint point)
-    {
-        var height = shape.ExtentCyEmu / EmusPerDip;
-        return height <= 0 ? 0 : (point.Y - shape.OffsetYEmu / EmusPerDip) / height;
-    }
 }

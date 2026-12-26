@@ -7,6 +7,7 @@ public sealed class AddSparklineCommand : IWorkbookCommand
     private readonly SheetId _sheetId;
     private readonly SparklineModel _sparkline;
     private bool _added;
+    private readonly List<(int Index, SparklineModel Sparkline)> _replaced = [];
 
     public string Label => "Insert Sparkline";
 
@@ -64,6 +65,14 @@ public sealed class AddSparklineCommand : IWorkbookCommand
         if (CommandGuards.RejectIfProtectedWithoutPermission(sheet, SheetProtectionPermission.EditObjects) is { } protectedOutcome)
             return protectedOutcome;
 
+        // A cell can display only one sparkline. Preserve any previous entries so
+        // replacing a location remains reversible, including imported duplicates.
+        _replaced.Clear();
+        for (var index = 0; index < sheet.Sparklines.Count; index++)
+            if (sheet.Sparklines[index].Location == _sparkline.Location)
+                _replaced.Add((index, sheet.Sparklines[index]));
+        for (var index = _replaced.Count - 1; index >= 0; index--)
+            sheet.Sparklines.RemoveAt(_replaced[index].Index);
         sheet.Sparklines.Add(_sparkline);
         _added = true;
         return new CommandOutcome(true, AffectedCells: [_sparkline.Location]);
@@ -74,7 +83,11 @@ public sealed class AddSparklineCommand : IWorkbookCommand
         if (!_added)
             return;
 
-        ctx.GetSheet(_sheetId).Sparklines.Remove(_sparkline);
+        var sparklines = ctx.GetSheet(_sheetId).Sparklines;
+        sparklines.Remove(_sparkline);
+        foreach (var (index, sparkline) in _replaced)
+            sparklines.Insert(Math.Min(index, sparklines.Count), sparkline);
+        _replaced.Clear();
         _added = false;
     }
 }

@@ -41,6 +41,11 @@ internal sealed class PrintPreviewTextCanvas : Canvas
     {
         Focusable = true;
         Cursor = new Cursor(StandardCursorType.Ibeam);
+        // The page shows the printout, and the PDF/printer path rasterizes text with grayscale
+        // antialiasing. Subpixel (LCD) text here gave cell, chart-axis and chart data-table text
+        // colored fringes the printed page never has, so the preview and the PDF raster differed
+        // wherever a chart carries much text (a data table under a column chart, for example).
+        TextOptions.SetTextRenderingMode(this, TextRenderingMode.Antialias);
     }
 
     public void RegisterText(int instructionIndex, SelectableTextBlock block, PreviewTextSource? source = null)

@@ -18,7 +18,7 @@ public sealed partial class DocumentView
         _textInputClient = new DocumentTextInputClient(this);
         TextInputMethodClientRequested += (_, e) =>
         {
-            if (!IsEditingLocked || CanEditContentControlTextAtCaret())
+            if (!IsEditingLocked || CanEditContentControlTextAtCaret() || CanFillLegacyFieldAtCaret())
                 e.Client = _textInputClient;
         };
         CaretMoved += OnImePositionChanged;
@@ -69,12 +69,74 @@ public sealed partial class DocumentView
     {
         text = string.Empty;
         selection = default;
-        if (IsEditingLocked || _nestedCaret is not null || _hfCaret is not null || _shapeCaret is not null || SelectedCellRange is not null)
+        if (SelectedCellRange is not null)
             return false;
+
+        // A protected form can still contain an editable field. Never disclose the surrounding
+        // protected paragraph to the input method; its offsets are local to the field instead.
+        if (IsEditingLocked)
+        {
+            if (TryGetHfControlTextSpan(out var hfField) && GetHfParagraph(hfField.Target) is { } hfParagraph)
+            {
+                text = string.Concat(hfParagraph.Runs.GetRange(hfField.RunIndex, hfField.RunCount).Select(run => run.Text));
+                selection = new TextSelection(Math.Clamp(hfField.SelectionStart, 0, text.Length),
+                    Math.Clamp(hfField.SelectionStart + hfField.SelectionLength, 0, text.Length));
+                return true;
+            }
+            if (TryGetLegacyField(out var legacy, out var start, out var length)
+                && legacy.Run.ComplexField?.FormField is { Kind: LegacyFormFieldKind.Text } form
+                && FreeW.App.Presentation.DocumentView.LegacyFormFieldInteractionPlanner.CanFill(form, RestrictEditingPolicy))
+            {
+                text = legacy.Run.Text;
+                selection = new TextSelection(Math.Clamp(start, 0, text.Length), Math.Clamp(start + length, 0, text.Length));
+                return true;
+            }
+            if (!TryResolveContentControlTextCaret(out var field) || !TryGetContentControlSpanRuns(field, out var runs))
+                return false;
+            text = string.Concat(runs.Select(run => run.Text));
+            selection = new TextSelection(Math.Clamp(field.Start, 0, text.Length),
+                Math.Clamp(field.Start + field.Length, 0, text.Length));
+            return true;
+        }
 
         Paragraph? paragraph;
         int anchor, caret;
-        if (_cellCaret is { } cell)
+        if (_hfCaret is { } hf)
+        {
+            var start = _hfSelectionAnchor ?? hf;
+            if (!SameHfStory(start.Target, hf.Target) || start.Target.ParaIdx != hf.Target.ParaIdx
+                || !HfTypingIsAllowed(hf.Target, hf.Offset))
+                return false;
+            paragraph = GetHfParagraph(hf.Target);
+            anchor = start.Offset;
+            caret = hf.Offset;
+        }
+        else if (_nestedCaret is { } nested)
+        {
+            if (_nestedBlockAnchor is not null
+                || (_nestedAnchorParagraph is { } index && index != NestedLeaf(nested.Address).ParagraphIndex))
+                return false;
+            paragraph = ResolveNestedParagraph(nested);
+            if (paragraph is null || !IsEditableCellParagraph(paragraph))
+                return false;
+            anchor = _nestedAnchor;
+            caret = nested.Offset;
+        }
+        else if (_shapeCaret is { } shape)
+        {
+            var start = _shapeSelectionAnchor ?? shape;
+            if (start.BlockIndex != shape.BlockIndex || start.RunIndex != shape.RunIndex
+                || start.TextParagraphIndex != shape.TextParagraphIndex
+                || !TryGetShapeImeParagraph(shape, out _, out var shapeParagraph)
+                || start.TextRunIndex < 0 || start.TextRunIndex >= shapeParagraph.Runs.Count
+                || shape.TextRunIndex < 0 || shape.TextRunIndex >= shapeParagraph.Runs.Count)
+                return false;
+            text = shapeParagraph.PlainText;
+            selection = new TextSelection(ShapeImeOffset(shapeParagraph, start.TextRunIndex, start.Offset),
+                ShapeImeOffset(shapeParagraph, shape.TextRunIndex, shape.Offset));
+            return true;
+        }
+        else if (_cellCaret is { } cell)
         {
             paragraph = _cellCaretParagraph;
             var start = _cellAnchor ?? cell;
@@ -89,17 +151,79 @@ public sealed partial class DocumentView
             paragraph = CurrentParagraph();
             var start = _selectionAnchor ?? _caret;
             if (start.Block != _caret.Block)
-                return false;
+            {
+                if (!TryGetBodyImeParagraphs(start, _caret, out var parts))
+                    return false;
+                text = string.Join("\n", parts.Select(part => part.Text));
+                selection = new TextSelection(BodyImeOffset(parts, start), BodyImeOffset(parts, _caret));
+                return true;
+            }
             anchor = start.Offset;
             caret = _caret.Offset;
         }
 
-        if (paragraph is null || (_cellCaret is not null ? !IsEditableCellParagraph(paragraph) : !IsEditable(paragraph)))
+        if (paragraph is null || (_hfCaret is null && (_cellCaret is not null || _nestedCaret is not null
+            ? !IsEditableCellParagraph(paragraph) : !IsEditable(paragraph))))
             return false;
         text = new string(ParaCells(paragraph).Select(c => c.Ch).ToArray());
         selection = new TextSelection(Math.Clamp(anchor, 0, text.Length), Math.Clamp(caret, 0, text.Length));
         return true;
     }
+
+    private bool TryGetBodyImeParagraphs(DocPosition first, DocPosition last, out List<(int Block, string Text)> parts)
+    {
+        parts = [];
+        for (var block = Math.Min(first.Block, last.Block); block <= Math.Max(first.Block, last.Block); block++)
+        {
+            if (block < 0 || block >= _doc.Blocks.Count || _doc.Blocks[block] is not Paragraph paragraph
+                || !IsEditable(paragraph) || HasLockedContentControl(paragraph))
+                return false;
+            parts.Add((block, new string(ParaCells(paragraph).Select(c => c.Ch).ToArray())));
+        }
+        return true;
+    }
+
+    private static int BodyImeOffset(List<(int Block, string Text)> parts, DocPosition position)
+    {
+        var offset = 0;
+        foreach (var part in parts)
+        {
+            if (part.Block == position.Block)
+                return offset + Math.Clamp(position.Offset, 0, part.Text.Length);
+            offset += part.Text.Length + 1;
+        }
+        return offset;
+    }
+
+    private static DocPosition BodyImePosition(List<(int Block, string Text)> parts, int offset)
+    {
+        foreach (var part in parts)
+        {
+            if (offset <= part.Text.Length)
+                return new DocPosition(part.Block, Math.Max(0, offset));
+            offset -= part.Text.Length + 1;
+        }
+        var last = parts[^1];
+        return new DocPosition(last.Block, last.Text.Length);
+    }
+
+    private bool TryGetShapeImeParagraph(
+        (int BlockIndex, int RunIndex, int TextParagraphIndex, int TextRunIndex, int Offset) caret,
+        out Shape shape, out Paragraph paragraph)
+    {
+        paragraph = null!;
+        if (!TryGetShapeTextTarget(caret.BlockIndex, caret.RunIndex, _activeShapeTextChildPath, out _, out shape)
+            || caret.TextParagraphIndex < 0 || caret.TextParagraphIndex >= shape.TextParagraphs.Count)
+            return false;
+        paragraph = shape.TextParagraphs[caret.TextParagraphIndex];
+        return paragraph.Runs.Count > 0 && paragraph.Runs.All(run => IsShapeTextRunEditable(run)
+            && run.FieldKind == RunFieldKind.None && run.ComplexField is null && run.Image is null
+            && run.Shape is null);
+    }
+
+    private static int ShapeImeOffset(Paragraph paragraph, int runIndex, int offset) =>
+        paragraph.Runs.Take(runIndex).Sum(run => run.Text.Length)
+        + Math.Clamp(offset, 0, paragraph.Runs[runIndex].Text.Length);
 
     private void SetImeSelection(TextSelection selection)
     {
@@ -107,18 +231,62 @@ public sealed partial class DocumentView
             return;
         var anchor = Math.Clamp(selection.Start, 0, text.Length);
         var caret = Math.Clamp(selection.End, 0, text.Length);
+        if (IsEditingLocked && TryGetHfControlTextSpan(out var hfField))
+        {
+            anchor += hfField.Start;
+            caret += hfField.Start;
+        }
+        else if (IsEditingLocked && TryGetLegacyField(out var legacy, out _, out _))
+        {
+            anchor += legacy.Start;
+            caret += legacy.Start;
+        }
+        else if (IsEditingLocked && TryResolveContentControlTextCaret(out var field))
+        {
+            anchor += field.SpanStart;
+            caret += field.SpanStart;
+        }
         _settingImeSelection = true;
         try
         {
-            if (_cellCaret is { } cell)
+            if (_hfCaret is { } hf)
+            {
+                _hfSelectionAnchor = (hf.Target, anchor);
+                _hfCaret = (hf.Target, caret);
+            }
+            else if (_nestedCaret is { } nested)
+            {
+                var next = nested with { Offset = caret };
+                _nestedCaret = FindNestedCaretStop(next) ?? next;
+                _nestedAnchor = anchor;
+                _nestedAnchorParagraph = NestedLeaf(nested.Address).ParagraphIndex;
+                _nestedPreferredX = null;
+            }
+            else if (_shapeCaret is { } shape)
+            {
+                if (!TryGetShapeImeParagraph(shape, out var target, out _))
+                    return;
+                _shapeSelectionAnchor = ShapeTextPositionAtOffset(target, shape.BlockIndex, shape.RunIndex, shape.TextParagraphIndex, anchor);
+                _shapeCaret = ShapeTextPositionAtOffset(target, shape.BlockIndex, shape.RunIndex, shape.TextParagraphIndex, caret);
+            }
+            else if (_cellCaret is { } cell)
             {
                 _cellCaret = cell with { Offset = caret };
                 _cellAnchor = cell with { Offset = anchor };
             }
             else
             {
-                _caret = _caret with { Offset = caret };
-                _selectionAnchor = _caret with { Offset = anchor };
+                var previousAnchor = _selectionAnchor ?? _caret;
+                if (previousAnchor.Block != _caret.Block && TryGetBodyImeParagraphs(previousAnchor, _caret, out var parts))
+                {
+                    _caret = BodyImePosition(parts, caret);
+                    _selectionAnchor = BodyImePosition(parts, anchor);
+                }
+                else
+                {
+                    _caret = _caret with { Offset = caret };
+                    _selectionAnchor = _caret with { Offset = anchor };
+                }
             }
             CaretMoved?.Invoke();
             InvalidateVisual();
@@ -149,12 +317,24 @@ public sealed partial class DocumentView
         if (TryGetImeContext(out _, out var selection) && selection.Start != selection.End)
         {
             var offset = Math.Min(selection.Start, selection.End);
+            var bodyBlock = _caret.Block;
+            if (!IsEditingLocked && _cellCaret is null && _selectionAnchor is { } anchor
+                && anchor.Block != _caret.Block)
+            {
+                var start = anchor.Block < _caret.Block ? anchor : _caret;
+                bodyBlock = start.Block;
+                offset = start.Offset;
+            }
+            if (IsEditingLocked && TryGetLegacyField(out var legacy, out _, out _))
+                offset += legacy.Start;
+            else if (IsEditingLocked && TryResolveContentControlTextCaret(out var field))
+                offset += field.SpanStart;
             foreach (var pc in _placed)
             {
                 var match = _cellCaret is { } cell
                     ? pc.Block == cell.TableBlock && pc.CellRow == cell.Row && pc.CellCol == cell.Col
                         && pc.CellParaIdx == cell.ParaIdx && pc.CellParaOffset == offset
-                    : pc.Block == _caret.Block && !pc.IsCell && pc.Offset == offset;
+                    : pc.Block == bodyBlock && !pc.IsCell && pc.Offset == offset;
                 if (match)
                 {
                     rect = new Rect(pc.CaretX, pc.Y, 1.5, pc.LineHeight);

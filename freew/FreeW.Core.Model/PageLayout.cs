@@ -29,7 +29,8 @@ public static class PageLayout
     /// </summary>
     public static (double Left, double Top, double Right, double Bottom) MarginsDip(
         PageSettings page,
-        int pageIndex = 0)
+        int pageIndex = 0,
+        bool? mirrorMargins = null)
     {
         ArgumentNullException.ThrowIfNull(page);
 
@@ -38,10 +39,14 @@ public static class PageLayout
         var right = PointsToDip(page.MarginRightPt);
         var bottom = PointsToDip(page.MarginBottomPt);
         var gutter = Math.Max(0, PointsToDip(page.GutterPt));
+        var mirrored = mirrorMargins ?? page.MirrorMargins;
 
-        if (page.GutterAtTop && !page.MirrorMargins)
+        if (mirrored && Math.Max(0, pageIndex) % 2 == 1)
+            (left, right) = (right, left);
+
+        if (page.GutterAtTop && !mirrored)
             top += gutter;
-        else if (page.MirrorMargins && Math.Max(0, pageIndex) % 2 == 1)
+        else if (mirrored && Math.Max(0, pageIndex) % 2 == 1)
             right += gutter;
         else
             left += gutter;

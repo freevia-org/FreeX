@@ -513,9 +513,7 @@ public sealed class AvaloniaMainWindowChromeSourceTests
         // The landing cell then goes through GridSelectionNavigationPlanner.PlanEditCommitMove
         // (cycle within the selection, else the merge-adjusted target), shared with the WPF host.
         source.Should().Contain("GridSelectionNavigationPlanner.PlanEditCommitMove(");
-        source.Should().Contain("var rowDelta = GetCellIndexDelta(current.Row, target.Row);");
-        source.Should().Contain("var colDelta = GetCellIndexDelta(current.Col, target.Col);");
-        source.Should().Contain("_session.MoveActiveCell(rowDelta, colDelta);");
+        source.Should().Contain("MoveOrExtendActiveCellTo(target, extendSelection: false);");
         source.Should().Contain("FocusShellRegion(ShellFocusTarget.Worksheet);");
         source.Should().Contain("private bool IsFormulaRangeEntryActiveForPointMode()");
     }
@@ -816,7 +814,9 @@ public sealed class AvaloniaMainWindowChromeSourceTests
         insertObjectsSource.Should().Contain("foreach (var group in DrawingInsertionPlanner.ShapeGroups)");
         insertObjectsSource.Should().Contain("DrawingInsertionPlanner.BuildShapeCommand(");
         insertObjectsSource.Should().Contain("DrawingInsertionPlanner.BuildInlineEditTextBoxCommand(");
-        insertObjectsSource.Should().Contain("BeginTextBoxInlineEdit(command.TextBoxId);");
+        insertObjectsSource.Should().Contain("BeginTextBoxInlineEdit(commands[0].TextBoxId);");
+        insertObjectsSource.Should().Contain("new CompositeWorkbookCommand(DrawingObjectActionPlanner.InsertShapeCommandTitle, commands)");
+        insertObjectsSource.Should().Contain("new CompositeWorkbookCommand(DrawingObjectActionPlanner.InsertTextBoxCommandTitle, commands)");
         insertObjectsSource.Should().Contain("DrawingObjectActionPlanner.InsertShapeSuccess(");
         insertObjectsSource.Should().Contain("DrawingObjectActionPlanner.InsertTextBoxSuccess(");
         mainSource.Should().Contain("InsertShape = InsertShapeAtActiveCell");
@@ -972,7 +972,7 @@ public sealed class AvaloniaMainWindowChromeSourceTests
         source.Should().Contain("PageSetupDialogPlanner.PlanOpen(source)");
         source.Should().Contain("FocusOpenPlan(openPlan)");
         source.Should().Contain("PageSetupDialogPlanner.PlanInitialFocus(");
-        source.Should().Contain("new PageLayoutCommandSession([sheet.Id]).TryPlanPageSetup(");
+        source.Should().Contain("CreatePageLayoutCommandSession().TryPlanPageSetup(");
         sessionSource.Should().Contain("PageSetupSubmissionPlanner.TryBuild(sourceSheet, fields, requestedAction)");
         sessionSource.Should().Contain("submission.TryBuildCompositeCommandForTargets(sourceSheet, _targetSheetIds)");
         source.Should().Contain("PageSetupDialogPlanner.PlanValidationFocus(");
@@ -1105,7 +1105,7 @@ public sealed class AvaloniaMainWindowChromeSourceTests
         source.Should().Contain("await ApplyPageSetupFieldsAsync(");
         source.Should().Contain("dialogResult.Value.RequestedAction");
         source.Should().Contain("PageSetupSubmissionPlanner.TryBuild(_session.ActiveSheet, fields, requestedAction)");
-        source.Should().Contain("new PageLayoutCommandSession([sheet.Id]).TryPlanPageSetup(");
+        source.Should().Contain("CreatePageLayoutCommandSession().TryPlanPageSetup(");
         source.Should().Contain("result = (fields, submission.Submission!.RequestedAction);");
         source.Should().Contain("printButton.Click += (_, _) => Accept(PageSetupDialogAction.Print);");
         source.Should().Contain("printPreviewButton.Click += (_, _) => Accept(PageSetupDialogAction.PrintPreview);");
@@ -1115,7 +1115,7 @@ public sealed class AvaloniaMainWindowChromeSourceTests
         source.Should().NotContain("optionsButton.IsEnabled = false;");
 
         var submissionIndex = source.IndexOf(
-            "var build = new PageLayoutCommandSession([sheet.Id]).TryPlanPageSetup(",
+            "var build = CreatePageLayoutCommandSession().TryPlanPageSetup(",
             StringComparison.Ordinal);
         var refreshIndex = source.IndexOf("RefreshShell(status);", submissionIndex, StringComparison.Ordinal);
         var followUpIndex = source.IndexOf(

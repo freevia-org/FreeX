@@ -1,4 +1,5 @@
 using FreeW.Core.Model;
+using System.Globalization;
 
 namespace FreeW.App.Presentation.DocumentView;
 
@@ -104,6 +105,12 @@ public sealed record DocumentFootnoteContinuationFragment(
     bool EndsNote,
     double EstimatedHeightDip)
 {
+    /// <summary>Offset in the note's visible text, with paragraph breaks normalized to LF.</summary>
+    public int SourceOffset { get; init; }
+
+    /// <summary>The single source separator consumed at a page boundary, if any.</summary>
+    public string BoundarySeparator { get; init; } = string.Empty;
+
     /// <summary>The layout of the note this fragment belongs to (unspecified: the region's).</summary>
     public NoteRowLayout Layout { get; init; } = NoteRowLayout.Unspecified;
 }
@@ -172,13 +179,14 @@ public static class DocumentNoteRegionPlanner
         TextDocument document,
         IReadOnlyList<int> footnoteIds,
         int pageNumber,
-        double contentWidthDip)
+        double contentWidthDip,
+        Func<NoteRowLayout, string, double>? measureText = null)
     {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(footnoteIds);
 
         var metrics = ResolveFootnoteTextMetrics(document, footnoteIds);
-        var rows = BuildRows(document, footnoteIds, isFootnote: true, contentWidthDip, metrics);
+        var rows = BuildRows(document, footnoteIds, isFootnote: true, contentWidthDip, metrics, measureText: measureText);
         var height = EstimateRegionHeight(
             rows,
             hasHeading: false,
@@ -216,21 +224,31 @@ public static class DocumentNoteRegionPlanner
     public static IReadOnlyList<DocumentFootnoteContinuationPagePlan> BuildSequentialFootnoteBands(
         TextDocument document,
         IReadOnlyList<(IReadOnlyList<int> FootnoteIds, double BandHeightDip, int PageNumber)> pages,
-        double contentWidthDip)
+        double contentWidthDip,
+        Func<NoteRowLayout, string, double>? measureText = null)
+    {
+        ArgumentNullException.ThrowIfNull(pages);
+        return BuildSequentialFootnoteBands(document, pages.Select(page =>
+            (page.FootnoteIds, page.BandHeightDip, page.PageNumber, ContentWidthDip: contentWidthDip)).ToArray(), measureText);
+    }
+
+    /// <summary>Composes bands using each physical page's content width, including across section changes.</summary>
+    public static IReadOnlyList<DocumentFootnoteContinuationPagePlan> BuildSequentialFootnoteBands(
+        TextDocument document,
+        IReadOnlyList<(IReadOnlyList<int> FootnoteIds, double BandHeightDip, int PageNumber, double ContentWidthDip)> pages,
+        Func<NoteRowLayout, string, double>? measureText = null)
     {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(pages);
 
         var result = new List<DocumentFootnoteContinuationPagePlan>(pages.Count);
         var carried = new List<FootnoteFragmentState>();
-        foreach (var (ids, bandHeightDip, pageNumber) in pages)
+        foreach (var (ids, bandHeightDip, pageNumber, contentWidthDip) in pages)
         {
             var metrics = ResolveFootnoteTextMetrics(document, ids.Count > 0 ? ids : carried.Select(s => s.Row.NoteId).ToList());
             var queue = carried
-                .Concat(BuildRows(document, ids, isFootnote: true, contentWidthDip, metrics)
-                    .Select(row => new FootnoteFragmentState(
-                        row,
-                        row.Text.ReplaceLineEndings(" ").Split(' ', StringSplitOptions.RemoveEmptyEntries).ToList())))
+                .Concat(BuildRows(document, ids, isFootnote: true, contentWidthDip, metrics, measureText: measureText)
+                    .Select(row => new FootnoteFragmentState(row)))
                 .ToList();
             if (queue.Count == 0)
             {
@@ -254,16 +272,10 @@ public static class DocumentNoteRegionPlanner
                 var state = queue[index];
                 // Each note wraps and stacks by its own paragraph's metrics (notes of one page can differ).
                 var noteMetrics = MetricsOf(state.Row.Layout, metrics);
-                var charsPerLine = ApproximateCharsPerLine(contentWidthDip - noteMetrics.IndentLeftDip, noteMetrics.CharWidthDip);
                 var maxLines = Math.Max(1, (int)Math.Floor((remaining + 0.5) / noteMetrics.LineHeightDip));
-                var wordCount = state.RemainingWords.Count == 0
-                    ? 0
-                    : WordsThatFit(state.RemainingWords, maxLines * charsPerLine);
-                var text = string.Join(" ", state.RemainingWords.Take(wordCount));
-                state.RemainingWords.RemoveRange(0, wordCount);
-                var lines = Math.Max(1, (int)Math.Ceiling(text.Length / (double)charsPerLine));
+                var (text, offset, lines, endsNote, separatorAfter) = state.Take(
+                    maxLines, contentWidthDip - noteMetrics.IndentLeftDip, noteMetrics, measureText);
                 var height = lines * noteMetrics.LineHeightDip;
-                var endsNote = state.RemainingWords.Count == 0;
                 fragments.Add(new DocumentFootnoteContinuationFragment(
                     state.Row.NoteId,
                     state.Row.SequenceIndex,
@@ -274,6 +286,8 @@ public static class DocumentNoteRegionPlanner
                     height)
                 {
                     Layout = state.Row.Layout,
+                    SourceOffset = offset,
+                    BoundarySeparator = separatorAfter,
                 });
                 state.StartsNote = false;
                 remaining -= height + (endsNote ? noteMetrics.RowGapDip : 0);
@@ -282,7 +296,7 @@ public static class DocumentNoteRegionPlanner
                 index++;
             }
 
-            carried = queue.Skip(index).Where(state => state.RemainingWords.Count > 0 || state.StartsNote).ToList();
+            carried = queue.Skip(index).Where(state => !state.Finished || state.StartsNote).ToList();
             result.Add(new DocumentFootnoteContinuationPagePlan(
                 pageNumber,
                 separator,
@@ -357,7 +371,7 @@ public static class DocumentNoteRegionPlanner
     {
         foreach (var id in footnoteIds)
         {
-            var metrics = ResolveSingleFootnoteMetrics(document, id);
+            var metrics = ResolveSingleNoteMetrics(document, id, isFootnote: true);
             if (metrics is { } resolved)
                 return resolved;
         }
@@ -366,15 +380,37 @@ public static class DocumentNoteRegionPlanner
     }
 
     /// <summary>The metrics of one footnote (its first paragraph with text); null when it has none to read.</summary>
-    private static NoteTextMetrics? ResolveSingleFootnoteMetrics(TextDocument document, int id)
+    private static NoteTextMetrics ResolveEndnoteTextMetrics(TextDocument document, IReadOnlyList<int> endnoteIds)
+    {
+        foreach (var id in endnoteIds)
+        {
+            if (ResolveSingleNoteMetrics(document, id, isFootnote: false) is { } metrics)
+                return metrics;
+        }
+        return NoteTextMetrics.Default;
+    }
+
+    /// <summary>The metrics of one note's first text paragraph, or null when it has none.</summary>
+    private static NoteTextMetrics? ResolveSingleNoteMetrics(TextDocument document, int id, bool isFootnote)
     {
         {
-            if (!document.Footnotes.TryGetValue(id, out var footnote))
-                return null;
-            foreach (var paragraph in footnote.Content)
+            IReadOnlyList<Paragraph> content;
+            if (isFootnote)
+            {
+                if (!document.Footnotes.TryGetValue(id, out var footnote))
+                    return null;
+                content = footnote.Content;
+            }
+            else
+            {
+                if (!document.Endnotes.TryGetValue(id, out var endnote))
+                    return null;
+                content = endnote.Content;
+            }
+            foreach (var paragraph in content)
             {
                 var textRun = paragraph.Runs
-                    .Where(run => run.FootnoteId is null && !string.IsNullOrWhiteSpace(run.Text))
+                    .Where(run => run.FootnoteId is null && run.EndnoteId is null && !string.IsNullOrWhiteSpace(run.Text))
                     .OrderByDescending(run => run.Text.Length)
                     .FirstOrDefault();
                 if (textRun is null)
@@ -384,7 +420,7 @@ public static class DocumentNoteRegionPlanner
                 // estimate; the document-wide default body size is not the footnote size.
                 var run = DocumentRunFormattingResolver.Resolve(document, paragraph, textRun);
                 if (run.FontSizePt is not { } sizePt || sizePt <= 0
-                    || (textRun.Formatting.FontSizePt is null && !StyleChainSetsFontSize(document, paragraph.StyleId)))
+                    || !DocumentRunFormattingResolver.HasAuthoredFontSize(document, paragraph, textRun))
                     return NoteTextMetrics.Default;
 
                 var paragraphFormatting = DocumentParagraphFormattingResolver.Resolve(document, paragraph);
@@ -428,20 +464,6 @@ public static class DocumentNoteRegionPlanner
         return null;
     }
 
-    private static bool StyleChainSetsFontSize(TextDocument document, string? styleId)
-    {
-        var seen = new HashSet<string>(StringComparer.Ordinal);
-        while (!string.IsNullOrWhiteSpace(styleId)
-            && seen.Add(styleId)
-            && document.Styles.TryGetValue(styleId, out var style))
-        {
-            if (style.Run.FontSizePt is > 0)
-                return true;
-            styleId = style.BasedOnStyleId;
-        }
-        return false;
-    }
-
     /// <summary>
     /// A font's single line (ascent + descent + gap) as a multiple of its size, for the common Office
     /// faces; other faces use the historical 1.25 estimate.
@@ -458,7 +480,8 @@ public static class DocumentNoteRegionPlanner
     /// <summary>
     /// Splits the supplied footnotes into physical-page fragments using the same width and line-height estimate
     /// as the ordinary note region. The first page has its own available note band; following pages use the
-    /// continuation band. Text is split only at word boundaries and every source word appears in order.
+    /// continuation band. Prefer whitespace boundaries; oversized unbroken text is split without
+    /// splitting surrogate pairs. Fragment offsets refer to the original LF-normalized note text.
     /// </summary>
     public static DocumentFootnoteContinuationPlan BuildFootnoteContinuation(
         TextDocument document,
@@ -467,20 +490,22 @@ public static class DocumentNoteRegionPlanner
         double contentWidthDip,
         double firstAvailableHeightDip,
         double continuationAvailableHeightDip,
-        bool atomicEquations = false)
+        bool atomicEquations = false,
+        Func<NoteRowLayout, string, double>? measureText = null,
+        Func<DocumentFootnoteContinuationFragment, double>? measureFragment = null,
+        Func<Run, bool>? includeRun = null,
+        Func<Run, string>? displayText = null,
+        double interNoteSpacingDip = 0)
     {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(footnoteIds);
 
-        var rows = BuildRows(document, footnoteIds, isFootnote: true, contentWidthDip, atomicEquations: atomicEquations);
+        var metrics = ResolveFootnoteTextMetrics(document, footnoteIds);
+        var rows = BuildRows(document, footnoteIds, isFootnote: true, contentWidthDip, metrics, atomicEquations, measureText, includeRun, displayText);
         if (rows.Count == 0)
             return new DocumentFootnoteContinuationPlan([]);
 
-        var lineHeight = NoteTextFontSizePt * PxPerPoint * 1.25;
-        var charsPerLine = ApproximateContinuationCharsPerLine(contentWidthDip);
-        var states = rows.Select(row => new FootnoteFragmentState(
-            row,
-            row.Text.ReplaceLineEndings(" ").Split(' ', StringSplitOptions.RemoveEmptyEntries).ToList())).ToList();
+        var states = rows.Select(row => new FootnoteFragmentState(row)).ToList();
         var pages = new List<DocumentFootnoteContinuationPagePlan>();
         var stateIndex = 0;
         var pageNumber = Math.Max(1, firstPageNumber);
@@ -488,6 +513,7 @@ public static class DocumentNoteRegionPlanner
 
         while (stateIndex < states.Count)
         {
+            var lineHeight = MetricsOf(states[stateIndex].Row.Layout, metrics).LineHeightDip;
             var available = Math.Max(lineHeight, pages.Count == 0
                 ? firstAvailableHeightDip
                 : continuationAvailableHeightDip);
@@ -502,27 +528,57 @@ public static class DocumentNoteRegionPlanner
             while (stateIndex < states.Count && remainingHeight >= lineHeight)
             {
                 var state = states[stateIndex];
-                var maxLines = Math.Max(1, (int)Math.Floor(remainingHeight / lineHeight));
-                var maxCharacters = Math.Max(1, maxLines * charsPerLine);
-                var wordCount = WordsThatFit(state.RemainingWords, maxCharacters);
-                var text = string.Join(" ", state.RemainingWords.Take(wordCount));
-                state.RemainingWords.RemoveRange(0, wordCount);
+                var noteMetrics = MetricsOf(state.Row.Layout, metrics);
+                lineHeight = noteMetrics.LineHeightDip;
+                var gap = fragments.Count == 0 ? 0 : Math.Max(0, interNoteSpacingDip);
+                var fragmentSpace = remainingHeight - gap;
+                if (fragmentSpace < lineHeight)
+                    break;
+                var maxLines = Math.Max(1, (int)Math.Floor(fragmentSpace / lineHeight));
+                var start = state.Offset;
+                DocumentFootnoteContinuationFragment TakeFragment(int lines)
+                {
+                    state.Restore(start);
+                    var (text, offset, count, endsNote, separatorAfter) = state.Take(
+                        lines, contentWidthDip - noteMetrics.IndentLeftDip, noteMetrics, measureText);
+                    var fragment = new DocumentFootnoteContinuationFragment(
+                        state.Row.NoteId, state.Row.SequenceIndex, state.StartsNote ? state.Row.Label : null,
+                        text, state.StartsNote, endsNote, Math.Ceiling(count * lineHeight))
+                    { Layout = state.Row.Layout, SourceOffset = offset, BoundarySeparator = separatorAfter };
+                    return measureFragment is null ? fragment : fragment with
+                    {
+                        EstimatedHeightDip = Math.Ceiling(Math.Max(1, measureFragment(fragment)))
+                    };
+                }
 
-                var estimatedLines = Math.Max(1, (int)Math.Ceiling(text.Length / (double)charsPerLine));
-                var estimatedHeight = Math.Ceiling(estimatedLines * lineHeight);
-                var endsNote = state.RemainingWords.Count == 0;
-                fragments.Add(new DocumentFootnoteContinuationFragment(
-                    state.Row.NoteId,
-                    state.Row.SequenceIndex,
-                    state.StartsNote ? state.Row.Label : null,
-                    text,
-                    state.StartsNote,
-                    endsNote,
-                    estimatedHeight));
+                var fragment = TakeFragment(maxLines);
+                if (measureFragment is not null && fragment.EstimatedHeightDip > fragmentSpace)
+                {
+                    var low = 1;
+                    var high = maxLines - 1;
+                    var fitting = 0;
+                    while (low <= high)
+                    {
+                        var middle = low + (high - low) / 2;
+                        if (TakeFragment(middle).EstimatedHeightDip <= fragmentSpace)
+                        {
+                            fitting = middle;
+                            low = middle + 1;
+                        }
+                        else high = middle - 1;
+                    }
+                    if (fitting == 0 && fragments.Count > 0)
+                    {
+                        state.Restore(start);
+                        break;
+                    }
+                    fragment = TakeFragment(Math.Max(1, fitting));
+                }
+                fragments.Add(fragment);
                 state.StartsNote = false;
-                remainingHeight -= estimatedHeight;
+                remainingHeight -= gap + fragment.EstimatedHeightDip;
 
-                if (endsNote)
+                if (fragment.EndsNote)
                     stateIndex++;
                 else
                     break;
@@ -561,9 +617,10 @@ public static class DocumentNoteRegionPlanner
                 fragment.SequenceIndex,
                 fragment.Label ?? string.Empty,
                 fragment.Text,
-                fragment.EstimatedHeightDip))
+                fragment.EstimatedHeightDip) { Layout = fragment.Layout })
             .ToList();
         var hasSeparator = page.SeparatorKind is not DocumentFootnoteSeparatorKind.None;
+        var layout = rows.FirstOrDefault()?.Layout ?? NoteRowLayout.Unspecified;
         return new DocumentNoteRegionPlan(
             DocumentNoteRegionKind.Footnotes,
             Math.Max(1, page.PageNumber),
@@ -571,12 +628,19 @@ public static class DocumentNoteRegionPlanner
             Heading: null,
             SeparatorXOffsetDip: 0,
             SeparatorWidthDip: Math.Min(FootnoteSeparatorWidthDip, Math.Max(0, contentWidthDip)),
-            TextFontSizePt: NoteTextFontSizePt,
-            LabelFontSizePt: NoteTextFontSizePt * LabelScale,
+            TextFontSizePt: layout.IsSpecified ? layout.FontSizePt : NoteTextFontSizePt,
+            LabelFontSizePt: (layout.IsSpecified ? layout.FontSizePt : NoteTextFontSizePt) * LabelScale,
             EstimatedHeightDip: hasSeparator
                 ? Math.Max(page.EstimatedHeightDip, EstimateRegionHeight(rows, hasHeading: false, hasSeparator: true))
                 : Math.Max(page.EstimatedHeightDip, EstimateRegionHeight(rows, hasHeading: false, hasSeparator: false)),
-            Rows: rows);
+            Rows: rows)
+        {
+            TextFontFamily = layout.FontFamily,
+            ExactLineHeightDip = layout.ExactLineHeightDip,
+            TextIndentDip = layout.IndentDip,
+            HangingDip = layout.HangingDip,
+            Justified = layout.Justified,
+        };
     }
 
     /// <summary>
@@ -587,7 +651,8 @@ public static class DocumentNoteRegionPlanner
     /// </summary>
     public static DocumentFootnotePhysicalPagePlan BuildFootnotePhysicalPagePlan(
         int bodyPageCount,
-        IReadOnlyDictionary<int, DocumentFootnoteContinuationPlan> continuationByBodyPage)
+        IReadOnlyDictionary<int, DocumentFootnoteContinuationPlan> continuationByBodyPage,
+        Func<int, int, bool>? canShareContinuationWithBodyPage = null)
     {
         ArgumentNullException.ThrowIfNull(continuationByBodyPage);
 
@@ -610,7 +675,8 @@ public static class DocumentNoteRegionPlanner
             var continuationPages = continuation.Pages.Skip(1).ToList();
             var nextBodyPageIndex = bodyPageIndex + 1;
             var canResumeOnNextBodyPage = nextBodyPageIndex < safeBodyPageCount
-                && !continuationByBodyPage.ContainsKey(nextBodyPageIndex);
+                && !continuationByBodyPage.ContainsKey(nextBodyPageIndex)
+                && (canShareContinuationWithBodyPage?.Invoke(bodyPageIndex, nextBodyPageIndex) ?? true);
             var continuationOnlyCount = canResumeOnNextBodyPage
                 ? Math.Max(0, continuationPages.Count - 1)
                 : continuationPages.Count;
@@ -634,16 +700,19 @@ public static class DocumentNoteRegionPlanner
         IReadOnlyList<int> endnoteIds,
         int pageNumber,
         double contentWidthDip,
-        bool isSyntheticPage)
+        bool isSyntheticPage,
+        Func<NoteRowLayout, string, double>? measureText = null)
     {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(endnoteIds);
 
-        var rows = BuildRows(document, endnoteIds, isFootnote: false, contentWidthDip);
+        var metrics = ResolveEndnoteTextMetrics(document, endnoteIds);
+        var rows = BuildRows(document, endnoteIds, isFootnote: false, contentWidthDip, metrics, measureText: measureText);
         var height = EstimateRegionHeight(
             rows,
             hasHeading: isSyntheticPage,
-            hasSeparator: rows.Count > 0);
+            hasSeparator: rows.Count > 0,
+            metrics);
         return new DocumentNoteRegionPlan(
             DocumentNoteRegionKind.Endnotes,
             Math.Max(1, pageNumber),
@@ -653,10 +722,19 @@ public static class DocumentNoteRegionPlanner
             // Word uses the same short two-inch separator for endnotes as footnotes, whether
             // they continue on the final body page or begin a dedicated endnote page.
             SeparatorWidthDip: Math.Min(FootnoteSeparatorWidthDip, Math.Max(0, contentWidthDip)),
-            TextFontSizePt: NoteTextFontSizePt,
-            LabelFontSizePt: NoteTextFontSizePt * LabelScale,
+            TextFontSizePt: metrics.FontSizePt,
+            LabelFontSizePt: metrics.FontSizePt * LabelScale,
             EstimatedHeightDip: height,
-            Rows: rows);
+            Rows: rows)
+        {
+            TextFontFamily = metrics.FontFamily,
+            SeparatorHeightDip = metrics.SeparatorHeightDip,
+            RowGapDip = metrics.RowGapDip,
+            ExactLineHeightDip = metrics.ExactLineDip,
+            TextIndentDip = metrics.IndentLeftDip,
+            HangingDip = metrics.HangingDip,
+            Justified = metrics.Justified,
+        };
     }
 
     public static IReadOnlyList<int> FootnoteIdsForEvidencePage(TextDocument document, int pageNumber)
@@ -675,7 +753,14 @@ public static class DocumentNoteRegionPlanner
         document.Endnotes.Keys.OrderBy(k => k).ToList();
 
     public static string ComputeDisplayNumber(int sequenceIndex, NoteNumberingOptions options)
-        => NoteNumberFormatter.Format(sequenceIndex, options);
+        => sequenceIndex == 0 ? string.Empty : NoteNumberFormatter.Format(sequenceIndex, options);
+
+    public static IReadOnlyList<int> OrderNoteIdsByReference(TextDocument document, bool isFootnote, IReadOnlyList<int> ids)
+    {
+        var locations = ResolveReferenceLocationsById(document, isFootnote, ids);
+        return ids.OrderBy(id => locations.TryGetValue(id, out var location) ? location.Order : int.MaxValue)
+            .ThenBy(id => id).ToArray();
+    }
 
     /// <summary>
     /// Computes each footnote's (or endnote's) Word-compatible display sequence number, honoring
@@ -735,34 +820,37 @@ public static class DocumentNoteRegionPlanner
         {
             var pageIdSet = new HashSet<int>(pageGroupIds);
             var scoped = orderedIds.Where(pageIdSet.Contains).ToList();
-            return scoped
-                .Select((id, index) => (id, sequence: startAt + index))
-                .ToDictionary(pair => pair.id, pair => pair.sequence);
+            return AssignSequences(scoped, _ => 0);
         }
 
-        if (options.NumberRestart == NoteNumberRestart.EachSection)
+        return AssignSequences(orderedIds, id => options.NumberRestart == NoteNumberRestart.EachSection
+            && locationById.TryGetValue(id, out var location) ? location.SectionIndex : 0);
+
+        IReadOnlyDictionary<int, int> AssignSequences(IEnumerable<int> ids, Func<int, int> group)
         {
             var result = new Dictionary<int, int>();
             var nextInSection = new Dictionary<int, int>();
-            foreach (var id in orderedIds)
+            foreach (var id in ids)
             {
-                var section = locationById.TryGetValue(id, out var location) ? location.SectionIndex : 0;
+                var section = group(id);
                 var sequence = nextInSection.TryGetValue(section, out var next) ? next : startAt;
+                if (locationById.TryGetValue(id, out var location) && location.CustomMarkFollows)
+                {
+                    // Custom marks do not consume an automatic number.
+                    result[id] = 0;
+                    continue;
+                }
                 result[id] = sequence;
                 nextInSection[section] = sequence + 1;
             }
             return result;
         }
-
-        return orderedIds
-            .Select((id, index) => (id, sequence: startAt + index))
-            .ToDictionary(pair => pair.id, pair => pair.sequence);
     }
 
     /// <summary>Where one note's reference run was found: which section it lives in, plus its
     /// reading-order rank among the other ids <see cref="ResolveReferenceLocationsById"/> was asked
     /// to locate (0 = first-encountered).</summary>
-    private readonly record struct NoteReferenceLocation(int SectionIndex, int Order);
+    private readonly record struct NoteReferenceLocation(int SectionIndex, int Order, bool CustomMarkFollows);
 
     /// <summary>
     /// Locates each requested note id's reference run in reading order: <see cref="TextDocument.Blocks"/>
@@ -795,7 +883,7 @@ public static class DocumentNoteRegionPlanner
             {
                 var id = isFootnote ? run.FootnoteId : run.EndnoteId;
                 if (id is { } noteId && remaining.Remove(noteId))
-                    result[noteId] = new NoteReferenceLocation(forSectionIndex, order++);
+                    result[noteId] = new NoteReferenceLocation(forSectionIndex, order++, run.CustomNoteMarkFollows);
 
                 if (run.Shape is { } shape)
                     ScanParagraphs(shape.TextParagraphs, forSectionIndex);
@@ -831,9 +919,7 @@ public static class DocumentNoteRegionPlanner
                 {
                     foreach (var cell in row.Cells)
                     {
-                        Scan(cell.Paragraphs);
-                        foreach (var nestedTable in cell.NestedTables)
-                            Scan([nestedTable]);
+                        Scan(TextDocumentStoryTraversal.EnumerateCellBlocks(cell));
                     }
                 }
             }
@@ -876,22 +962,17 @@ public static class DocumentNoteRegionPlanner
         bool isFootnote,
         double contentWidthDip,
         NoteTextMetrics? metrics = null,
-        bool atomicEquations = false)
+        bool atomicEquations = false,
+        Func<NoteRowLayout, string, double>? measureText = null,
+        Func<Run, bool>? includeRun = null,
+        Func<Run, string>? displayText = null)
     {
         var textMetrics = metrics ?? NoteTextMetrics.Default;
         var rows = new List<DocumentNoteRegionRow>();
         var options = isFootnote ? document.FootnoteNumbering : document.EndnoteNumbering;
         var sequenceById = ComputeSequenceById(document, isFootnote, ids);
-        // Lay rows out in the same reading-order sequence used for their display numbers, not in
-        // whatever order the caller happened to supply ids. Callers pass ids sorted by raw internal
-        // id, which drifts from reading order as soon as a note is inserted earlier in the text
-        // after a later one -- without this sort the note list would show a higher display number
-        // above a lower one. An id with no resolved sequence (should not normally happen) sorts
-        // after every located id, falling back to id order among itself for determinism.
-        var orderedIds = ids
-            .OrderBy(id => sequenceById.TryGetValue(id, out var seq) ? seq : int.MaxValue)
-            .ThenBy(id => id)
-            .ToList();
+        // A section restart can repeat numbers on the same physical page.
+        var orderedIds = OrderNoteIdsByReference(document, isFootnote, ids);
 
         foreach (var id in orderedIds)
         {
@@ -910,27 +991,26 @@ public static class DocumentNoteRegionPlanner
 
             var text = atomicEquations && isFootnote && document.Footnotes.TryGetValue(id, out var note)
                 ? string.Join(Environment.NewLine, note.Content.Select(paragraph => string.Concat(paragraph.Runs
-                    .Where(run => !IsRunHidden(document, paragraph, run))
-                    .Select(run => run.Equation is not null ? "\uFFFC" : ResolveRunDisplayText(run)))))
-                : ResolvePlainText(document, id, isFootnote);
+                    .Where(run => !IsRunHidden(document, paragraph, run) && (includeRun?.Invoke(run) ?? true))
+                    .Select(run => run.Equation is not null ? "\uFFFC" : (displayText ?? ResolveRunDisplayText)(run)))))
+                : ResolvePlainText(document, id, isFootnote, includeRun, displayText);
             var sequence = sequenceById.TryGetValue(id, out var resolvedSequence)
                 ? resolvedSequence
                 : Math.Max(1, options.StartAt);
             var label = HasAutomaticReferenceMark(document, id, isFootnote)
                 ? ComputeDisplayNumber(sequence, options)
                 : string.Empty;
-            // A footnote takes the layout of its own paragraph style; endnotes (and a footnote with nothing
-            // authored to read) keep the region's metrics.
-            var perNote = isFootnote && metrics is not null;
+            // Each note uses its own paragraph style when region metrics were requested.
+            var perNote = metrics is not null;
             var rowMetrics = perNote
-                ? ResolveSingleFootnoteMetrics(document, id) ?? NoteTextMetrics.Default
+                ? ResolveSingleNoteMetrics(document, id, isFootnote) ?? NoteTextMetrics.Default
                 : textMetrics;
             rows.Add(new DocumentNoteRegionRow(
                 id,
                 sequence,
                 label,
                 text,
-                EstimateRowHeight(text, contentWidthDip, rowMetrics))
+                EstimateRowHeight(text, contentWidthDip, rowMetrics, measureText))
             {
                 Layout = perNote ? LayoutOf(rowMetrics) : NoteRowLayout.Unspecified,
             });
@@ -944,19 +1024,21 @@ public static class DocumentNoteRegionPlanner
             ? document.Footnotes.TryGetValue(id, out var footnote) && footnote.HasAutomaticReferenceMark
             : document.Endnotes.TryGetValue(id, out var endnote) && endnote.HasAutomaticReferenceMark;
 
-    private static string ResolvePlainText(TextDocument document, int id, bool isFootnote)
+    private static string ResolvePlainText(TextDocument document, int id, bool isFootnote, Func<Run, bool>? includeRun,
+        Func<Run, string>? displayText)
     {
         if (isFootnote)
             return document.Footnotes.TryGetValue(id, out var footnote)
-                ? ResolveVisiblePlainText(document, footnote.Content)
+                ? ResolveVisiblePlainText(document, footnote.Content, includeRun, displayText)
                 : string.Empty;
 
         return document.Endnotes.TryGetValue(id, out var endnote)
-            ? ResolveVisiblePlainText(document, endnote.Content)
+            ? ResolveVisiblePlainText(document, endnote.Content, includeRun, displayText)
             : string.Empty;
     }
 
-    public static string ResolveVisiblePlainText(TextDocument document, IReadOnlyList<Paragraph> content)
+    public static string ResolveVisiblePlainText(TextDocument document, IReadOnlyList<Paragraph> content,
+        Func<Run, bool>? includeRun = null, Func<Run, string>? displayText = null)
     {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(content);
@@ -964,8 +1046,8 @@ public static class DocumentNoteRegionPlanner
         return string.Join(
             Environment.NewLine,
             content.Select(paragraph => string.Concat(paragraph.Runs
-                .Where(run => !IsRunHidden(document, paragraph, run))
-                .Select(ResolveRunDisplayText))));
+                .Where(run => !IsRunHidden(document, paragraph, run) && (includeRun?.Invoke(run) ?? true))
+                .Select(displayText ?? ResolveRunDisplayText))));
     }
 
     /// <summary>
@@ -1020,24 +1102,14 @@ public static class DocumentNoteRegionPlanner
         return height;
     }
 
-    private static double EstimateRowHeight(string text, double contentWidthDip, NoteTextMetrics metrics)
+    private static double EstimateRowHeight(string text, double contentWidthDip, NoteTextMetrics metrics,
+        Func<NoteRowLayout, string, double>? measureText)
     {
-        var approxCharsPerLine = ApproximateCharsPerLine(contentWidthDip - metrics.IndentLeftDip, metrics.CharWidthDip);
-        // Each paragraph of a note starts a line of its own, an empty one (Word keeps a trailing blank note
-        // paragraph) still takes a whole line.
-        var lines = 0;
-        foreach (var paragraph in text.ReplaceLineEndings("\n").Split('\n'))
-            lines += Math.Max(1, (int)Math.Ceiling(paragraph.Length / (double)approxCharsPerLine));
-        lines = Math.Max(1, lines);
+        var state = new FootnoteFragmentState(new DocumentNoteRegionRow(0, 0, "", text, 0));
+        var (_, _, lines, _, _) = state.Take(int.MaxValue, contentWidthDip - metrics.IndentLeftDip, metrics, measureText);
         return metrics.FontFamily is null
             ? Math.Ceiling(lines * metrics.LineHeightDip)
             : lines * metrics.LineHeightDip;
-    }
-
-    private static int ApproximateCharsPerLine(double contentWidthDip, double charWidthDip = NoteAverageCharacterWidthDip)
-    {
-        var usableWidth = Math.Max(80, contentWidthDip - 20);
-        return Math.Max(12, (int)Math.Floor(usableWidth / Math.Max(1, charWidthDip)));
     }
 
     /// <summary>Average advance of running text, as a fraction of the font size.</summary>
@@ -1048,36 +1120,125 @@ public static class DocumentNoteRegionPlanner
         _ => 0.5,
     };
 
-    private static int ApproximateContinuationCharsPerLine(double contentWidthDip)
-        // Continuation pages use the same note text column and font as the initial region. Keeping
-        // one width model prevents a long footnote from being split at a different line count than
-        // the renderer uses for its ordinary note band.
-        => ApproximateCharsPerLine(contentWidthDip);
-
-    private static int WordsThatFit(IReadOnlyList<string> words, int maxCharacters)
-    {
-        if (words.Count == 0)
-            return 0;
-
-        var length = 0;
-        for (var i = 0; i < words.Count; i++)
-        {
-            var nextLength = length + (i == 0 ? 0 : 1) + words[i].Length;
-            if (i > 0 && nextLength > maxCharacters)
-                return i;
-            length = nextLength;
-            if (length >= maxCharacters)
-                return i + 1;
-        }
-
-        return words.Count;
-    }
-
-    private sealed class FootnoteFragmentState(DocumentNoteRegionRow row, List<string> remainingWords)
+    private sealed class FootnoteFragmentState(DocumentNoteRegionRow row)
     {
         public DocumentNoteRegionRow Row { get; } = row;
-        public List<string> RemainingWords { get; } = remainingWords;
         public bool StartsNote { get; set; } = true;
+        public bool Finished { get; private set; }
+        private readonly string _text = row.Text.ReplaceLineEndings("\n");
+        private int _offset;
+        private bool _pendingTrailingLine;
+        public int Offset => _offset;
+
+        public void Restore(int offset)
+        {
+            _offset = offset;
+            _pendingTrailingLine = offset == _text.Length && _text.EndsWith('\n');
+            Finished = false;
+        }
+
+        public (string Text, int Offset, int Lines, bool EndsNote, string SeparatorAfter) Take(
+            int maxLines, double width, NoteTextMetrics metrics, Func<NoteRowLayout, string, double>? measureText)
+        {
+            var start = _offset;
+            if (_pendingTrailingLine)
+            {
+                _pendingTrailingLine = false;
+                Finished = true;
+                return (string.Empty, start, 1, true, string.Empty);
+            }
+            var end = start;
+            var next = start;
+            var lines = 0;
+            var layout = Row.Layout.IsSpecified ? Row.Layout : LayoutOf(metrics);
+            var available = Math.Max(1, measureText is null ? width - 20 : width);
+            var measured = new Dictionary<string, double>(StringComparer.Ordinal);
+            double Measure(string text)
+            {
+                if (measureText is null)
+                    return text.Length * metrics.CharWidthDip;
+                if (!measured.TryGetValue(text, out var value))
+                    measured[text] = value = measureText(layout, text);
+                return value;
+            }
+
+            while (next < _text.Length && lines < maxLines)
+            {
+                (end, next) = FindLineEnd(next, available, Measure);
+                lines++;
+            }
+
+            if (next == _text.Length && end < next && _text[end] == '\n')
+            {
+                // A terminal break owns an empty line, even when it falls on the page boundary.
+                if (lines < maxLines)
+                {
+                    end = next;
+                    lines++;
+                }
+                else
+                    _pendingTrailingLine = true;
+            }
+
+            var separator = next > end ? _text[end..next] : string.Empty;
+            _offset = next;
+            Finished = _offset >= _text.Length && !_pendingTrailingLine;
+            return (_text[start..end], start, Math.Max(1, lines), Finished, separator);
+        }
+
+        private (int End, int Next) FindLineEnd(int start, double width, Func<string, double> measure)
+        {
+            var cursor = start;
+            var breakEnd = -1;
+            var breakNext = -1;
+            var lineWidth = 0.0;
+            while (cursor < _text.Length)
+            {
+                if (_text[cursor] == '\n')
+                    return (cursor, cursor + 1);
+
+                var whitespace = IsBreakableSpace(_text[cursor]);
+                var end = cursor + 1;
+                while (end < _text.Length && _text[end] != '\n'
+                    && IsBreakableSpace(_text[end]) == whitespace)
+                    end++;
+
+                var tokenWidth = measure(_text[cursor..end]);
+                if (lineWidth + tokenWidth <= width)
+                {
+                    lineWidth += tokenWidth;
+                    if (whitespace)
+                    {
+                        breakEnd = end - 1;
+                        breakNext = end;
+                    }
+                    cursor = end;
+                    continue;
+                }
+
+                if (breakEnd > start)
+                    return (breakEnd, breakNext);
+                if (cursor > start)
+                    return (cursor, cursor);
+
+                // A single word can exceed the band. Split only at text-element boundaries.
+                var word = _text[cursor..end];
+                var elements = StringInfo.ParseCombiningCharacters(word);
+                var fitted = cursor;
+                for (var i = 0; i < elements.Length; i++)
+                {
+                    var boundary = cursor + (i + 1 < elements.Length ? elements[i + 1] : word.Length);
+                    if (i > 0 && measure(_text[start..boundary]) > width)
+                        break;
+                    fitted = boundary;
+                }
+                return (fitted, fitted);
+            }
+            return (cursor, cursor);
+        }
+
+        private static bool IsBreakableSpace(char value) =>
+            char.IsWhiteSpace(value) && value is not ('\u00A0' or '\u2007' or '\u202F');
     }
 
 }

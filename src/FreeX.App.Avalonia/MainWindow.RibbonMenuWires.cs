@@ -195,7 +195,8 @@ public sealed partial class MainWindow
         ApplyWorksheetStructureResult(
             () => _session.InsertSelectedRows(),
             UiText.Get("RibbonWire_InsertedSheetRows"),
-            UiText.Get("RibbonWire_InsertSheetRowsFailed"));
+            UiText.Get("RibbonWire_InsertSheetRowsFailed"),
+            recalculateWorkbook: true);
     }
 
     private void InsertSheetColumns()
@@ -203,7 +204,8 @@ public sealed partial class MainWindow
         ApplyWorksheetStructureResult(
             () => _session.InsertSelectedColumns(),
             UiText.Get("RibbonWire_InsertedSheetColumns"),
-            UiText.Get("RibbonWire_InsertSheetColumnsFailed"));
+            UiText.Get("RibbonWire_InsertSheetColumnsFailed"),
+            recalculateWorkbook: true);
     }
 
     private void DeleteSheetRows()
@@ -211,7 +213,8 @@ public sealed partial class MainWindow
         ApplyWorksheetStructureResult(
             () => _session.DeleteSelectedRows(),
             UiText.Get("RibbonWire_DeletedSheetRows"),
-            UiText.Get("RibbonWire_DeleteSheetRowsFailed"));
+            UiText.Get("RibbonWire_DeleteSheetRowsFailed"),
+            recalculateWorkbook: true);
     }
 
     private void DeleteSheetColumns()
@@ -219,7 +222,8 @@ public sealed partial class MainWindow
         ApplyWorksheetStructureResult(
             () => _session.DeleteSelectedColumns(),
             UiText.Get("RibbonWire_DeletedSheetColumns"),
-            UiText.Get("RibbonWire_DeleteSheetColumnsFailed"));
+            UiText.Get("RibbonWire_DeleteSheetColumnsFailed"),
+            recalculateWorkbook: true);
     }
 
     // Mirrors the WPF host's ClearFormulaTraceArrowsAfterStructuralEdit invalidation:

@@ -407,6 +407,15 @@ public static class ChartAxisPlanner
     /// format falls back to General. When both bounds are auto (null) the matching axis-bounds clear flag is
     /// set so the command resets any stale numeric bounds on that axis.
     /// </summary>
+    public static ChartLayoutOptions PlanEdit(ChartAxisInput original, ChartAxisInput edited)
+    {
+        // A dialog can change other axis properties without authoring a font size.
+        // Leaving the size out of the command preserves any inherited size.
+        if (original.LabelFontSize == edited.LabelFontSize)
+            edited = edited with { LabelFontSize = null };
+        return Plan(edited);
+    }
+
     public static ChartLayoutOptions Plan(ChartAxisInput input)
     {
         var normalized = Normalize(input);

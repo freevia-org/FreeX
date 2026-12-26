@@ -57,7 +57,8 @@ public static class DrawingShapeKindSupport
             DrawingShapeKind.Cylinder or
             DrawingShapeKind.Chord or
             DrawingShapeKind.Heart or
-            DrawingShapeKind.QuadArrow => true,
+            DrawingShapeKind.QuadArrow or
+            DrawingShapeKind.CircularArrow => true,
             _ => false
         };
 

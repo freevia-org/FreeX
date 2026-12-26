@@ -67,6 +67,7 @@ public static class ObjectFormatCommandPlanner
         ("inline", ImageWrapping.Inline),
         ("square", ImageWrapping.Square),
         ("tight", ImageWrapping.Tight),
+        ("through", ImageWrapping.Through),
         ("top-bottom", ImageWrapping.TopAndBottom),
         ("behind", ImageWrapping.Behind),
         ("front", ImageWrapping.InFront),

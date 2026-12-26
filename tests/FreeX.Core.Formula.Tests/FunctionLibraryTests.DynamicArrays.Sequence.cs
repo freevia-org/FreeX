@@ -6,6 +6,26 @@ namespace FreeX.Core.Formula.Tests;
 
 public partial class FunctionLibraryTests
 {
+    [Theory]
+    [InlineData("=SEQUENCE(D1)")]
+    [InlineData("=SEQUENCE(2,D1)")]
+    [InlineData("=SEQUENCE(D1:D1)")]
+    [InlineData("=SEQUENCE(2,D1:D1)")]
+    public void Sequence_ExplicitBlankDimensionReturnsCalc(string formula)
+    {
+        _eval.Evaluate(formula, MakeSheet()).Should().Be(ErrorValue.Calc);
+    }
+
+    [Theory]
+    [InlineData("=SEQUENCE(2,2,D1,D1)")]
+    [InlineData("=SEQUENCE(2,2,D1:D1,D1:D1)")]
+    public void Sequence_ExplicitBlankStartAndStepAreZero(string formula)
+    {
+        var result = _eval.Evaluate(formula, MakeSheet()).Should().BeOfType<RangeValue>().Subject;
+        result.Cells[0, 0].Should().Be(new NumberValue(0));
+        result.Cells[1, 1].Should().Be(new NumberValue(0));
+    }
+
     [Fact]
     public void Sequence_3Rows_ReturnsColumnVector()
     {

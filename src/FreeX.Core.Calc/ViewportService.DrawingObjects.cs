@@ -200,7 +200,7 @@ public sealed partial class ViewportService
             ShapeTextOutlineColor: shape.ResolveShapeTextOutlineColor(theme),
             ShapeTextOutlineWidthPoints: shape.ShapeTextOutlineWidthPoints,
             ShapeTextHasNoFill: shape.ShapeTextHasNoFill,
-            ShapeTextGradientAngle: shape.ShapeTextGradientAngle) { ShapeHasNoFill = !shape.HasFill, WordArtWarpPreset = shape.WarpPreset, WordArtWarpAdjustValues = shape.WarpAdjustValues, ShapeTextInsets = shape.ShapeTextInsets, ShapeTextDocument = shape.ShapeTextDocument };
+            ShapeTextGradientAngle: shape.ShapeTextGradientAngle) { ShapeHasNoFill = !shape.HasFill, AdjustValues = shape.AdjustValues, WordArtWarpPreset = shape.WarpPreset, WordArtWarpAdjustValues = shape.WarpAdjustValues, ShapeTextInsets = shape.ShapeTextInsets, ShapeTextDocument = shape.ShapeTextDocument };
     }
 
     // Projects the authored shape effect preset into the render plan using the same parameter

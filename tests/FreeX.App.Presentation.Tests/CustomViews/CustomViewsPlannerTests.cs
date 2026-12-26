@@ -61,6 +61,16 @@ public sealed class CustomViewsPlannerTests
     }
 
     [Fact]
+    public void SuggestDefaultName_SkipsExistingNameAfterDeletionOrManualNaming()
+    {
+        var wb = NewWorkbook();
+        CustomViewsPlanner.BuildSaveCommand("view 2").Apply(Ctx(wb));
+        CustomViewsPlanner.BuildSaveCommand("View 3").Apply(Ctx(wb));
+
+        CustomViewsPlanner.SuggestDefaultName(wb, "View {0}").Should().Be("View 4");
+    }
+
+    [Fact]
     public void SuggestDefaultName_FromCountUsesFormat()
     {
         CustomViewsPlanner.SuggestDefaultName(2, "Custom View {0}")

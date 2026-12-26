@@ -474,8 +474,8 @@ public sealed class VisualEvidencePageLayoutShotSourceTests
     {
         var source = File.ReadAllText(RepositoryFile("freew", "FreeW.App.Avalonia", "Editing", "DocumentView.cs"));
 
-        source.Should().Contain("PageBorderVisibilityPlanner.ShouldRender(pageBorder.Display, pageIndex)");
-        source.Should().Contain("PageBorderVisibilityPlanner.ShouldRender(pb.Display, pageIndex)");
+        source.Should().Contain("PageBorderVisibilityPlanner.ShouldRender(pageBorder.Display, section.SectionRelativePageNumber - 1)");
+        source.Should().Contain("PageBorderVisibilityPlanner.ShouldRender(pb.Display, section.SectionRelativePageNumber - 1)");
         source.Should().Contain("DrawPageBordersForLayer(context, PageBorderRenderLayer.BehindText)");
         source.Should().Contain("DrawPageBordersForLayer(context, PageBorderRenderLayer.InFrontOfText)");
         source.Should().Contain("PageBorderVisibilityPlanner.LayerFor(border.ZOrder)");
@@ -518,8 +518,10 @@ public sealed class VisualEvidencePageLayoutShotSourceTests
         // (cell.Margins ?? table.DefaultCellMargins ?? TableCellMargins.Default), but the content
         // origin still derives from the cell-spacing-aware `rect` from SurfaceRectFor -- that is what
         // this test actually guards, so the pinned literals follow the rename.
-        source.Should().Contain("var contentTopY = rect.Top + topPad + vAlignOffset;");
-        source.Should().Contain("var tx = rect.Left + leftPad + markerInset;");
+        source.Should().MatchRegex(
+            @"var contentTopY = rotatedCell\s*\? rotatedOrigin.Y\s*:\s*rect.Top \+ topPad \+ vAlignOffset;");
+        source.Should().MatchRegex(
+            @"var tx = \(rotatedCell \? rotatedOrigin.X : rect.Left \+ leftPad\)\s*\+ markerInset \+ position.XShift;");
     }
 
     [Fact]

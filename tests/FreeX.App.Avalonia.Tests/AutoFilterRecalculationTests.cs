@@ -1,4 +1,5 @@
 using Avalonia.Headless;
+using System.Reflection;
 using System.Threading;
 
 using FreeX.Core.Model;
@@ -56,6 +57,32 @@ public sealed class AutoFilterRecalculationTests
             fixture.Sheet.GetValue(fixture.TotalAddress).Should().Be(new NumberValue(30));
             fixture.Window.AllowCloseWithoutDirtyPromptForParityCapture();
             fixture.Window.Close();
+        }, CancellationToken.None);
+
+    [Fact]
+    public Task FilterToggleOff_RecalculatesSubtotalAfterRowsBecomeVisible() =>
+        Session.Dispatch(() =>
+        {
+            var fixture = CreateFixture();
+            try
+            {
+                fixture.Window.RunAutoFilterForTest(fixture.Range, 0, ["North"]);
+                fixture.Sheet.FilterHiddenRows.Should().Contain(3u);
+                fixture.Sheet.GetValue(fixture.TotalAddress).Should().Be(new NumberValue(10));
+
+                // Invoke the ribbon/menu handler, which removes the filter itself.
+                typeof(MainWindow).GetMethod("ToggleAutoFilter", BindingFlags.Instance | BindingFlags.NonPublic)!
+                    .Invoke(fixture.Window, null);
+
+                fixture.Window.Session.ActiveSheetHasAutoFilter.Should().BeFalse();
+                fixture.Sheet.FilterHiddenRows.Should().NotContain(3u);
+                fixture.Sheet.GetValue(fixture.TotalAddress).Should().Be(new NumberValue(30));
+            }
+            finally
+            {
+                fixture.Window.AllowCloseWithoutDirtyPromptForParityCapture();
+                fixture.Window.Close();
+            }
         }, CancellationToken.None);
 
     private static FilterFixture CreateFixture()

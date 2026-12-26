@@ -3,6 +3,9 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.Threading;
 using Avalonia.Media;
 using FreeX.App.Services;
 using FreeX.Core.Model;
@@ -65,21 +68,26 @@ internal static class RibbonColorPaletteFlyout
             Spacing = 5,
         };
 
-        root.Children.Add(CreateTextAction(topActionLabel, () =>
+        var top = CreateTextAction(topActionLabel, () =>
         {
             topAction();
             flyout?.Hide();
-        }, "RibbonColorPaletteTopAction"));
+        }, "RibbonColorPaletteTopAction");
+        root.Children.Add(top);
         root.Children.Add(CreateSeparator());
         root.Children.Add(CreateSectionLabel("Theme Colors"));
-        root.Children.Add(CreateThemeGrid(themeSection.ThemeColumns, Apply));
+        var themeGrid = CreateThemeGrid(themeSection.ThemeColumns, Apply);
+        root.Children.Add(themeGrid);
         root.Children.Add(CreateSectionLabel("Standard Colors", new Thickness(0, 3, 0, 0)));
-        root.Children.Add(CreateSwatchRow(standardSection.Swatches, Apply, "RibbonStandardColor"));
+        var standardGrid = CreateSwatchRow(standardSection.Swatches, Apply, "RibbonStandardColor");
+        root.Children.Add(standardGrid);
+        Grid? recentGrid = null;
 
         if (recentSection is { Swatches.Count: > 0 })
         {
             root.Children.Add(CreateSectionLabel("Recent Colors", new Thickness(0, 3, 0, 0)));
-            root.Children.Add(CreateSwatchRow(recentSection.Swatches, Apply, "RibbonRecentColor"));
+            recentGrid = CreateSwatchRow(recentSection.Swatches, Apply, "RibbonRecentColor");
+            root.Children.Add(recentGrid);
         }
 
         root.Children.Add(CreateSeparator());
@@ -90,6 +98,14 @@ internal static class RibbonColorPaletteFlyout
                 Apply(selected, themeColor: null);
         }, "RibbonColorPaletteMoreColors");
         root.Children.Add(moreColors);
+
+        var rows = new List<IReadOnlyList<Button>> { new[] { top } };
+        AddGridRows(rows, themeGrid);
+        AddGridRows(rows, standardGrid);
+        if (recentGrid is not null)
+            AddGridRows(rows, recentGrid);
+        rows.Add(new[] { moreColors });
+        AttachKeyboardNavigation(root, rows);
 
         flyout = new Flyout
         {
@@ -103,7 +119,76 @@ internal static class RibbonColorPaletteFlyout
                 Child = root,
             },
         };
+        flyout.Opened += (_, _) => Dispatcher.UIThread.Post(() =>
+        {
+            if (flyout.IsOpen && rows.Count > 1)
+                rows[1][0].Focus();
+        }, DispatcherPriority.Input);
         return flyout;
+    }
+
+    private static void AddGridRows(List<IReadOnlyList<Button>> rows, Grid grid)
+    {
+        foreach (var row in grid.Children.OfType<Button>().GroupBy(Grid.GetRow).OrderBy(group => group.Key))
+            rows.Add(row.OrderBy(Grid.GetColumn).ToArray());
+    }
+
+    private static void AttachKeyboardNavigation(StackPanel root, IReadOnlyList<IReadOnlyList<Button>> rows)
+    {
+        var preferredColumn = 0;
+        var moving = false;
+        foreach (var row in rows)
+        for (var column = 0; column < row.Count; column++)
+        {
+            var index = column;
+            row[column].GotFocus += (_, _) =>
+            {
+                if (!moving && row.Count > 1)
+                    preferredColumn = index;
+            };
+        }
+
+        root.AddHandler(InputElement.KeyDownEvent, (_, args) =>
+        {
+            if (args.KeyModifiers != KeyModifiers.None ||
+                args.Key is not (Key.Left or Key.Right or Key.Up or Key.Down or Key.Home or Key.End))
+                return;
+
+            var focused = TopLevel.GetTopLevel(root)?.FocusManager?.GetFocusedElement();
+            var rowIndex = -1;
+            var columnIndex = -1;
+            for (var r = 0; r < rows.Count && rowIndex < 0; r++)
+            for (var c = 0; c < rows[r].Count; c++)
+                if (ReferenceEquals(rows[r][c], focused))
+                {
+                    rowIndex = r;
+                    columnIndex = c;
+                    break;
+                }
+            if (rowIndex < 0)
+                return;
+
+            var nextRow = rowIndex;
+            var nextColumn = columnIndex;
+            switch (args.Key)
+            {
+                case Key.Left: nextColumn = Math.Max(0, columnIndex - 1); break;
+                case Key.Right: nextColumn = Math.Min(rows[rowIndex].Count - 1, columnIndex + 1); break;
+                case Key.Up: nextRow = Math.Max(0, rowIndex - 1); break;
+                case Key.Down: nextRow = Math.Min(rows.Count - 1, rowIndex + 1); break;
+                case Key.Home: nextRow = 0; nextColumn = 0; break;
+                case Key.End: nextRow = rows.Count - 1; nextColumn = 0; break;
+            }
+            if (args.Key is Key.Up or Key.Down)
+                nextColumn = Math.Min(preferredColumn, rows[nextRow].Count - 1);
+            else if (rows[nextRow].Count > 1)
+                preferredColumn = nextColumn;
+
+            moving = true;
+            try { rows[nextRow][nextColumn].Focus(); }
+            finally { moving = false; }
+            args.Handled = true;
+        }, RoutingStrategies.Tunnel);
     }
 
     private static Grid CreateThemeGrid(

@@ -112,6 +112,13 @@ public static class ChartElementMapPlanner
     private static ChartElementRegion Region(ChartElementKind kind, params ChartHitShape[] shapes) =>
         new(new ChartElementRef(kind), shapes);
 
+    private static void AddPlotRegion(List<ChartElementRegion> regions, ChartElementRegion region, ChartLayout layout)
+    {
+        var visible = ChartPlotClipPolicy.ShouldClip(layout.Type) ? region.ClipTo(layout.PlotArea) : region;
+        if (visible is not null)
+            regions.Add(visible);
+    }
+
     // ---- Title / legend -------------------------------------------------------------------
 
     private static void AddChartTitle(
@@ -421,9 +428,11 @@ public static class ChartElementMapPlanner
         {
             var series = layout.Series[i];
 
-            if (series.ErrorBars is { Whiskers.Count: > 0 } errorBars)
+            var errorBarLayouts = (series.ErrorBars is { } primaryErrors ? new[] { primaryErrors } : Array.Empty<ErrorBarLayout>())
+                .Concat(series.AdditionalErrorBars);
+            var segments = new List<(LayoutPoint, LayoutPoint)>();
+            foreach (var errorBars in errorBarLayouts)
             {
-                var segments = new List<(LayoutPoint, LayoutPoint)>();
                 foreach (var w in errorBars.Whiskers)
                 {
                     if (w.HasPlus)
@@ -441,22 +450,21 @@ public static class ChartElementMapPlanner
                     }
                 }
 
-                segments.RemoveAll(sg => !IsFinite(sg.Item1) || !IsFinite(sg.Item2));
-                if (segments.Count > 0)
-                {
-                    regions.Add(new ChartElementRegion(
-                        ChartElementRef.ForErrorBars(series.SeriesIndex),
-                        [new SegmentsHitShape(segments, ErrorBarTolerance)]));
-                }
             }
+
+            segments.RemoveAll(sg => !IsFinite(sg.Item1) || !IsFinite(sg.Item2));
+            if (segments.Count > 0)
+                AddPlotRegion(regions, new ChartElementRegion(
+                    ChartElementRef.ForErrorBars(series.SeriesIndex),
+                    [new SegmentsHitShape(segments, ErrorBarTolerance)]), layout);
 
             var trendlines = (series.Trendline is { } primary ? new[] { primary } : Array.Empty<TrendlineLayout>())
                 .Concat(individualTrendlines ? series.AdditionalTrendlines : []);
             foreach (var trendline in trendlines.Where(t => t.Points.Count >= 2).Reverse())
             {
-                regions.Add(new ChartElementRegion(
+                AddPlotRegion(regions, new ChartElementRegion(
                     ChartElementRef.ForTrendline(series.SeriesIndex, trendline.TrendlineIndex),
-                    [SegmentsHitShape.FromPolyline(trendline.Points, SeriesLineTolerance)]));
+                    [SegmentsHitShape.FromPolyline(trendline.Points, SeriesLineTolerance)]), layout);
             }
         }
     }
@@ -604,7 +612,7 @@ public static class ChartElementMapPlanner
             }
 
             foreach (var (pointIndex, shapes) in byPoint)
-                nested.Add(new ChartElementRegion(ChartElementRef.ForDataPoint(series.SeriesIndex, pointIndex), shapes));
+                AddPlotRegion(nested, new ChartElementRegion(ChartElementRef.ForDataPoint(series.SeriesIndex, pointIndex), shapes), layout);
         }
     }
 
@@ -616,7 +624,7 @@ public static class ChartElementMapPlanner
             var series = layout.Series[i];
             var shapes = BuildSeriesShapes(series);
             if (shapes.Count > 0)
-                regions.Add(new ChartElementRegion(ChartElementRef.ForSeries(series.SeriesIndex), shapes));
+                AddPlotRegion(regions, new ChartElementRegion(ChartElementRef.ForSeries(series.SeriesIndex), shapes), layout);
         }
     }
 

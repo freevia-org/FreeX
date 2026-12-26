@@ -23,6 +23,7 @@ public static class DocumentModelCloner
         target.DefaultParagraph = source.DefaultParagraph;
         target.DoNotAutoCompressPictures = source.DoNotAutoCompressPictures;
         target.CompatibilityMode = source.CompatibilityMode;
+        target.DoNotFlipMirrorIndents = source.DoNotFlipMirrorIndents;
         target.CompatibilityFlags.Clear();
         target.CompatibilityFlags.AddRange(source.CompatibilityFlags);
         target.EmbedSystemFonts = source.EmbedSystemFonts;
@@ -43,11 +44,13 @@ public static class DocumentModelCloner
         target.Page.ColumnSpacingPt = source.Page.ColumnSpacingPt;
         target.Page.ColumnsLineBetween = source.Page.ColumnsLineBetween;
         target.Page.ColumnWidthsPt = source.Page.ColumnWidthsPt is null ? null : new List<double>(source.Page.ColumnWidthsPt);
+        target.Page.ColumnGapsPt = source.Page.ColumnGapsPt is null ? null : new List<double>(source.Page.ColumnGapsPt);
         target.Page.PageBorder = source.Page.PageBorder;
         target.Page.Watermark = source.Page.Watermark;
         target.Page.LineNumberMode = source.Page.LineNumberMode;
         target.Page.LineNumberCountBy = source.Page.LineNumberCountBy;
         target.Page.LineNumberStartAt = source.Page.LineNumberStartAt;
+        target.Page.LineNumberDistanceTwips = source.Page.LineNumberDistanceTwips;
         target.Page.AutoHyphenation = source.Page.AutoHyphenation;
         target.Page.VerticalAlignment = source.Page.VerticalAlignment;
         target.Page.DifferentFirstPage = source.Page.DifferentFirstPage;
@@ -301,6 +304,7 @@ public static class DocumentModelCloner
         TableFormula = source.TableFormula,
         FootnoteId = source.FootnoteId,
         EndnoteId = source.EndnoteId,
+        CustomNoteMarkFollows = source.CustomNoteMarkFollows,
         CommentId = source.CommentId,
         IsCommentReference = source.IsCommentReference,
         IsPageBreak = source.IsPageBreak,
@@ -529,7 +533,10 @@ public static class DocumentModelCloner
         if (source is null)
             return null;
 
-        var clone = new HeaderFooter();
+        var clone = new HeaderFooter
+        {
+            WatermarkOptions = PageSettings.CloneWatermarkOptions(source.WatermarkOptions)
+        };
         foreach (var paragraph in source.Paragraphs)
             clone.Paragraphs.Add(CloneParagraphCore(paragraph, preserveRevisions));
         return clone;

@@ -601,6 +601,8 @@ public sealed class Ruler : FrameworkElement
         dc.DrawLine(TabPen, new Point(x, top), new Point(x, bottom));
         switch (alignment)
         {
+            case TabStopAlignment.Bar:
+                break;
             case TabStopAlignment.Center:
                 dc.DrawLine(TabPen, new Point(x - 4, top), new Point(x + 4, top));
                 break;

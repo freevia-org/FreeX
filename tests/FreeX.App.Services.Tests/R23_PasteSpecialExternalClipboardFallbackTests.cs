@@ -61,6 +61,7 @@ public sealed class R23_PasteSpecialExternalClipboardFallbackTests
         var a1 = new CellAddress(sheet.Id, 1, 1);
         var c1 = new CellAddress(sheet.Id, 1, 3);
         sheet.SetCell(a1, new NumberValue(99));
+        sheet.SetCell(c1, new NumberValue(7));
         var session = CreateSession(new StartupWorkbookLoadResult(
             workbook, "Book.fxl", "Opened .fxl.", IsFallback: false));
         session.SelectCell(a1);
@@ -71,8 +72,37 @@ public sealed class R23_PasteSpecialExternalClipboardFallbackTests
             copy.Text, PasteCellsMode.Formats, default, clipboardMarker: "another-copy");
 
         result.Success.Should().BeTrue();
-        // An external text paste must not use the captured cell's format-only command.
-        sheet.GetValue(c1).Should().Be(new NumberValue(99));
+        result.IsNoOp.Should().BeTrue();
+        sheet.GetValue(c1).Should().Be(new NumberValue(7));
+    }
+
+    [Theory]
+    [InlineData(PasteCellsMode.Formats, false)]
+    [InlineData(PasteCellsMode.Formats, true)]
+    [InlineData(PasteCellsMode.Formulas, false)]
+    [InlineData(PasteCellsMode.Formulas, true)]
+    public void ExternalTextDoesNotOverwriteCellsForMetadataOnlyModes(PasteCellsMode mode, bool staleCopy)
+    {
+        var workbook = CreateWorkbook();
+        var sheet = workbook.Sheets.Single();
+        var source = new CellAddress(sheet.Id, 1, 1);
+        var destination = new CellAddress(sheet.Id, 1, 3);
+        sheet.SetCell(source, new NumberValue(99));
+        sheet.SetCell(destination, new NumberValue(7));
+        var session = CreateSession(new StartupWorkbookLoadResult(
+            workbook, "Book.fxl", "Opened .fxl.", IsFallback: false));
+        if (staleCopy)
+        {
+            session.SelectCell(source);
+            session.CopySelectedRangeText();
+        }
+        session.SelectCell(destination);
+        var result = session.PasteSpecialClipboardAtActiveCell("10\t20", mode, default);
+        result.Success.Should().BeTrue();
+        result.IsNoOp.Should().BeTrue();
+        sheet.GetValue(destination).Should().Be(new NumberValue(7));
+        sheet.GetCell(new CellAddress(sheet.Id, 1, 4)).Should().BeNull();
+        session.ClipboardSourceRange.Should().BeNull();
     }
 
     [Theory]

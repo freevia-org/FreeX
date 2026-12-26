@@ -66,6 +66,24 @@ public sealed class R15_filter_a_Tests
         criterion.Matches(new TextValue("dog")).Should().BeFalse();
     }
 
+    [Theory]
+    [InlineData("a?", "a\n", true)]
+    [InlineData("a*b", "a\nb", true)]
+    [InlineData("a", "a\n", false)]
+    [InlineData("?", "😀", false)]
+    [InlineData("??", "😀", true)]
+    [InlineData("a~*", "a*", true)]
+    public void TextEquals_WildcardsRespectLineBreaksAndFullString(string pattern, string value, bool matches)
+    {
+        new TextEqualsFilterCriterion(pattern).Matches(new TextValue(value)).Should().Be(matches);
+    }
+
+    [Fact]
+    public void TextEndsWith_DoesNotMatchBeforeFinalLineBreak()
+    {
+        new TextEndsWithFilterCriterion("a").Matches(new TextValue("a\n")).Should().BeFalse();
+    }
+
     [Fact]
     public void AdvancedFilter_PlainWildcardCriterion_MatchesPatternAsPrefix()
     {

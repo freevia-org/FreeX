@@ -46,7 +46,7 @@ public static class DocumentParagraphFormattingResolver
         if (style is null)
             return ApplyDocumentDefaults(direct, document.DefaultParagraph);
         if (direct == ParagraphFormatting.Default)
-            return style;
+            return style with { MirrorIndents = style.MirrorIndents ?? document.DefaultParagraph.MirrorIndents };
 
         var defaults = ParagraphFormatting.Default;
         var lineFrom = direct.LineSpacingIsSet
@@ -60,6 +60,7 @@ public static class DocumentParagraphFormattingResolver
 
         return direct with
         {
+            MirrorIndents = direct.MirrorIndents ?? style.MirrorIndents ?? document.DefaultParagraph.MirrorIndents,
             ContextualSpacing = direct.ContextualSpacing
                 ?? style.ContextualSpacing
                 ?? document.DefaultParagraph.ContextualSpacing,
@@ -141,12 +142,14 @@ public static class DocumentParagraphFormattingResolver
             return direct with
             {
                 ContextualSpacing = direct.ContextualSpacing ?? documentDefaults.ContextualSpacing,
+                MirrorIndents = direct.MirrorIndents ?? documentDefaults.MirrorIndents,
             };
         }
 
         return direct with
         {
             ContextualSpacing = direct.ContextualSpacing ?? documentDefaults.ContextualSpacing,
+            MirrorIndents = direct.MirrorIndents ?? documentDefaults.MirrorIndents,
             LineSpacing = documentDefaults.LineSpacing,
             LineRule = documentDefaults.LineRule,
             LineHeightPt = documentDefaults.LineHeightPt,
@@ -204,6 +207,7 @@ public static class DocumentParagraphFormattingResolver
             BeforeAutoSpacing = over.SpaceBeforeIsSet ? over.BeforeAutoSpacing : inherited.BeforeAutoSpacing,
             AfterAutoSpacing = over.SpaceAfterIsSet ? over.AfterAutoSpacing : inherited.AfterAutoSpacing,
             ContextualSpacing = over.ContextualSpacing ?? inherited.ContextualSpacing,
+            MirrorIndents = over.MirrorIndents ?? inherited.MirrorIndents,
             LineSpacing = lineFrom.LineSpacing,
             LineRule = lineFrom.LineRule,
             LineHeightPt = lineFrom.LineHeightPt,

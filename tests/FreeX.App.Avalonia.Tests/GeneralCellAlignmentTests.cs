@@ -78,7 +78,7 @@ public sealed class GeneralCellAlignmentTests
             var window = new MainWindow([]);
             var sheet = window.Session.Workbook.AddSheet("Justified");
             window.Session.SelectSheet(sheet.Id);
-            var style = new CellStyle { HorizontalAlignment = HorizontalAlignment.Justify };
+            var style = new CellStyle { HorizontalAlignment = HorizontalAlignment.Justify, WrapText = true };
             var cell = Cell.FromValue(new TextValue("Several words in a justified cell"));
             cell.StyleId = window.Session.Workbook.RegisterStyle(style);
             sheet.SetCell(new CellAddress(sheet.Id, 1, 1), cell);
@@ -89,6 +89,91 @@ public sealed class GeneralCellAlignmentTests
             var text = Assert.Single(Descendants(border).OfType<TextBlock>());
             Assert.Equal(TextAlignment.Justify, text.TextAlignment);
             Assert.Equal(global::Avalonia.Media.TextWrapping.Wrap, text.TextWrapping);
+        }, CancellationToken.None);
+    }
+
+    [Theory]
+    [InlineData(HorizontalAlignment.Justify)]
+    [InlineData(HorizontalAlignment.Distributed)]
+    public async Task WorksheetJustifyAndDistributedDoNotWrapUnlessRequested(HorizontalAlignment alignment)
+    {
+        await Session.Dispatch(() =>
+        {
+            var window = new MainWindow([]);
+            var sheet = window.Session.Workbook.AddSheet("NoWrap");
+            window.Session.SelectSheet(sheet.Id);
+            var cell = Cell.FromValue(new TextValue("Several long words that cannot fit in this narrow cell"));
+            cell.StyleId = window.Session.Workbook.RegisterStyle(new CellStyle
+            {
+                HorizontalAlignment = alignment,
+                WrapText = false
+            });
+            sheet.ColumnWidths[1] = 8;
+            sheet.SetCell(new CellAddress(sheet.Id, 1, 1), cell);
+            window.Session.UpdateViewportSize(881, 1440);
+            var border = Descendants(window.RebuildSheetGridForTest()).OfType<WorksheetCellBorder>()
+                .Single(c => c.AutomationCoordinate == (1u, 1u));
+            var textBlocks = Descendants(border).OfType<TextBlock>().ToArray();
+            Assert.NotEmpty(textBlocks);
+            Assert.All(textBlocks, text => Assert.Equal(TextWrapping.NoWrap, text.TextWrapping));
+            Assert.DoesNotContain(Descendants(border).OfType<StackPanel>(),
+                panel => panel.Orientation == global::Avalonia.Layout.Orientation.Vertical && panel.Children.Count > 1);
+            if (alignment == HorizontalAlignment.Justify)
+                Assert.Equal(TextAlignment.Center, Assert.Single(textBlocks).TextAlignment);
+        }, CancellationToken.None);
+    }
+
+    [Theory]
+    [InlineData(HorizontalAlignment.Justify, false)]
+    [InlineData(HorizontalAlignment.Distributed, false)]
+    [InlineData(HorizontalAlignment.Justify, true)]
+    [InlineData(HorizontalAlignment.Distributed, true)]
+    public async Task WorksheetRotatedTextBreaksLinesOnlyWhenWrapIsRequested(HorizontalAlignment alignment, bool wrap)
+    {
+        await Session.Dispatch(() =>
+        {
+            var window = new MainWindow([]);
+            var sheet = window.Session.Workbook.AddSheet("RotatedWrap");
+            window.Session.SelectSheet(sheet.Id);
+            var cell = Cell.FromValue(new TextValue("Several long words that cannot fit in this narrow cell"));
+            cell.StyleId = window.Session.Workbook.RegisterStyle(new CellStyle
+            {
+                HorizontalAlignment = alignment,
+                TextRotation = 45,
+                WrapText = wrap
+            });
+            sheet.ColumnWidths[1] = 8;
+            sheet.SetCell(new CellAddress(sheet.Id, 1, 1), cell);
+            window.Session.UpdateViewportSize(881, 1440);
+            var border = Descendants(window.RebuildSheetGridForTest()).OfType<WorksheetCellBorder>()
+                .Single(c => c.AutomationCoordinate == (1u, 1u));
+            var text = Assert.Single(Descendants(border).OfType<TextBlock>());
+            Assert.Equal(wrap ? TextWrapping.Wrap : TextWrapping.NoWrap, text.TextWrapping);
+            Assert.Equal(wrap, text.TextLayout.TextLines.Count > 1);
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task WorksheetDistributedWrapsWhenRequested()
+    {
+        await Session.Dispatch(() =>
+        {
+            var window = new MainWindow([]);
+            var sheet = window.Session.Workbook.AddSheet("DistributedWrap");
+            window.Session.SelectSheet(sheet.Id);
+            var cell = Cell.FromValue(new TextValue("Several long words that cannot fit in this narrow cell"));
+            cell.StyleId = window.Session.Workbook.RegisterStyle(new CellStyle
+            {
+                HorizontalAlignment = HorizontalAlignment.Distributed,
+                WrapText = true
+            });
+            sheet.ColumnWidths[1] = 8;
+            sheet.SetCell(new CellAddress(sheet.Id, 1, 1), cell);
+            window.Session.UpdateViewportSize(881, 1440);
+            var border = Descendants(window.RebuildSheetGridForTest()).OfType<WorksheetCellBorder>()
+                .Single(c => c.AutomationCoordinate == (1u, 1u));
+            Assert.Contains(Descendants(border).OfType<StackPanel>(),
+                panel => panel.Orientation == global::Avalonia.Layout.Orientation.Vertical && panel.Children.Count > 1);
         }, CancellationToken.None);
     }
 

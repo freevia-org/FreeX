@@ -225,6 +225,14 @@ public static class SlideCloner
 
     private static ChartShape CloneChart(ChartShape src)
     {
+        var axes = new Dictionary<ChartAxis, ChartAxis>();
+        ChartAxis CloneAxis(ChartAxis axis)
+        {
+            if (!axes.TryGetValue(axis, out var clone))
+                axes[axis] = clone = CloneChartAxis(axis);
+            return clone;
+        }
+
         var copy = new ChartShape
         {
             ChartType    = src.ChartType,
@@ -267,8 +275,8 @@ public static class SlideCloner
             ChartExLegendEditRequested = src.ChartExLegendEditRequested,
             ChartExPlotAreaEditRequested = src.ChartExPlotAreaEditRequested,
             VaryColors = src.VaryColors,
-            CategoryAxis = CloneChartAxis(src.CategoryAxis),
-            ValueAxis    = CloneChartAxis(src.ValueAxis),
+            CategoryAxis = CloneAxis(src.CategoryAxis),
+            ValueAxis    = CloneAxis(src.ValueAxis),
             DataTable    = src.DataTable is null ? null : CloneChartDataTableSettings(src.DataTable),
             DisplayBlanksAs = src.DisplayBlanksAs,
             PlotVisibleOnly = src.PlotVisibleOnly,
@@ -297,7 +305,7 @@ public static class SlideCloner
             ShowNegativeBubbles = src.ShowNegativeBubbles,
             RadarStyle = src.RadarStyle,
             DataLabels = CloneChartDataLabels(src.DataLabels),
-            SecondaryValueAxis = src.SecondaryValueAxis is null ? null : CloneChartAxis(src.SecondaryValueAxis),
+            SecondaryValueAxis = src.SecondaryValueAxis is null ? null : CloneAxis(src.SecondaryValueAxis),
             RegenerateWorkbookOnSave = src.RegenerateWorkbookOnSave,
             SourcePartPath = src.SourcePartPath,
             IsChartEx = src.IsChartEx,
@@ -314,6 +322,27 @@ public static class SlideCloner
             PreservedChartSpaceExtensionsXml = src.PreservedChartSpaceExtensionsXml,
         };
 
+        foreach (var (index, labels) in src.PointDataLabels)
+            copy.PointDataLabels[index] = CloneChartDataLabels(labels)!;
+        foreach (var group in src.AdditionalPlotGroups)
+        {
+            var groupCopy = new ChartPlotGroup
+            {
+                ChartType = group.ChartType,
+                XAxis = group.XAxis is null ? null : CloneAxis(group.XAxis),
+                YAxis = group.YAxis is null ? null : CloneAxis(group.YAxis),
+                ScatterStyle = group.ScatterStyle,
+                BubbleScalePercent = group.BubbleScalePercent,
+                BubbleSizeRepresents = group.BubbleSizeRepresents,
+                ShowNegativeBubbles = group.ShowNegativeBubbles,
+                DataLabels = CloneChartDataLabels(group.DataLabels)
+            };
+            groupCopy.Categories.AddRange(group.Categories);
+            foreach (var (index, labels) in group.PointDataLabels)
+                groupCopy.PointDataLabels[index] = CloneChartDataLabels(labels)!;
+            copy.AdditionalPlotGroups.Add(groupCopy);
+        }
+
         foreach (var c in src.Categories)
             copy.Categories.Add(c);
 
@@ -321,6 +350,9 @@ public static class SlideCloner
         {
             var sc = new ChartSeries
             {
+                SourceSeriesIndex = s.SourceSeriesIndex,
+                PlotGroupIndex = s.PlotGroupIndex,
+                HasExplicitDataLabels = s.HasExplicitDataLabels,
                 Name              = s.Name,
                 ChartExLayoutId  = s.ChartExLayoutId,
                 FillColor         = s.FillColor,
@@ -331,6 +363,7 @@ public static class SlideCloner
                 OnSecondaryAxis   = s.OnSecondaryAxis,
                 DataLabels        = CloneChartDataLabels(s.DataLabels),
                 ErrorBars         = CloneChartErrorBars(s.ErrorBars),
+                SecondaryErrorBars = CloneChartErrorBars(s.SecondaryErrorBars),
                 Trendline         = CloneChartTrendline(s.Trendline),
                 OverrideChartType = s.OverrideChartType,
                 ValueColorScale = CloneChartValueColorScale(s.ValueColorScale),
@@ -417,6 +450,7 @@ public static class SlideCloner
             ? null
             : new ChartDataLabels
             {
+                ManualLayout = labels.ManualLayout?.Clone(),
                 Delete = labels.Delete,
                 ShowValue = labels.ShowValue,
                 ShowPercent = labels.ShowPercent,
@@ -429,18 +463,10 @@ public static class SlideCloner
                 NumberFormat = labels.NumberFormat,
                 Separator = labels.Separator,
                 TextStyle = CloneChartTextStyle(labels.TextStyle),
+                SpecifiedComponents = labels.SpecifiedComponents,
             };
 
-    private static ChartErrorBars? CloneChartErrorBars(ChartErrorBars? bars) => bars is null
-        ? null
-        : new ChartErrorBars
-        {
-            Direction = bars.Direction,
-            BarType = bars.BarType,
-            ValueType = bars.ValueType,
-            Value = bars.Value,
-            NoEndCap = bars.NoEndCap,
-        };
+    private static ChartErrorBars? CloneChartErrorBars(ChartErrorBars? bars) => bars?.Clone();
 
     private static ChartTrendline? CloneChartTrendline(ChartTrendline? trendline) => trendline is null
         ? null
@@ -448,6 +474,7 @@ public static class SlideCloner
         {
             Type = trendline.Type,
             PolynomialOrder = trendline.PolynomialOrder,
+            Intercept = trendline.Intercept,
             MovingAveragePeriod = trendline.MovingAveragePeriod,
             Forward = trendline.Forward,
             Backward = trendline.Backward,
@@ -510,6 +537,12 @@ public static class SlideCloner
 
     private static ChartAxis CloneChartAxis(ChartAxis a) => new()
     {
+        IsDateAxis        = a.IsDateAxis,
+        BaseTimeUnit      = a.BaseTimeUnit,
+        MajorTimeUnit    = a.MajorTimeUnit,
+        MinorTimeUnit    = a.MinorTimeUnit,
+        AxisId            = a.AxisId,
+        AxisPosition      = a.AxisPosition,
         Title             = a.Title,
         TitleStyle        = CloneChartTextStyle(a.TitleStyle),
         NumberFormatCode  = a.NumberFormatCode,
@@ -548,6 +581,7 @@ public static class SlideCloner
         var copy = new SmartArtShape
         {
             Data = source.Data is null ? null : CloneSmartArtData(source.Data),
+            PreferPreservedDrawing = source.PreferPreservedDrawing,
             QuickStyle = source.QuickStyle is null ? null : CloneSmartArtQuickStyle(source.QuickStyle),
             Colors = source.Colors is null ? null : CloneSmartArtColors(source.Colors),
             DrawingPartPath = source.DrawingPartPath,
@@ -585,6 +619,7 @@ public static class SlideCloner
     {
         var copy = CloneSmartArt(source);
         target.Data = copy.Data;
+        target.PreferPreservedDrawing = copy.PreferPreservedDrawing;
         target.QuickStyle = copy.QuickStyle;
         target.Colors = copy.Colors;
         target.DrawingPartPath = copy.DrawingPartPath;
@@ -716,6 +751,7 @@ public static class SlideCloner
             ResolvedDateTime = c.ResolvedDateTime,
             ResolvedBy       = c.ResolvedBy,
             UsesModernCommentSchema = c.UsesModernCommentSchema,
+            NativeMetadata = c.NativeMetadata,
             ModernCommentId = mintFreshModernIds && !string.IsNullOrWhiteSpace(c.ModernCommentId)
                 ? NewModernId()
                 : c.ModernCommentId,
@@ -724,16 +760,23 @@ public static class SlideCloner
             ModernAuthorProviderId = c.ModernAuthorProviderId,
             ModernAnchorKind = c.ModernAnchorKind,
             ModernAnchorXml = c.ModernAnchorXml,
+            ModernTextBodyXml = c.ModernTextBodyXml,
+            CanEditModernTextBody = c.CanEditModernTextBody,
             Xemu     = c.Xemu,
             Yemu     = c.Yemu,
             Idx      = c.Idx,
         };
+
+        clone.Mentions.AddRange(c.Mentions);
 
         foreach (var reply in c.Replies)
         {
             clone.Replies.Add(new SlideCommentReply
             {
                 AuthorId = reply.AuthorId,
+                NativeMetadata = reply.NativeMetadata,
+                ModernTextBodyXml = reply.ModernTextBodyXml,
+                CanEditModernTextBody = reply.CanEditModernTextBody,
                 ModernReplyId = mintFreshModernIds && !string.IsNullOrWhiteSpace(reply.ModernReplyId)
                     ? NewModernId()
                     : reply.ModernReplyId,
@@ -745,6 +788,7 @@ public static class SlideCloner
                 Text = reply.Text,
                 DateTime = reply.DateTime,
             });
+            clone.Replies[^1].Mentions.AddRange(reply.Mentions);
         }
 
         return clone;
@@ -768,6 +812,7 @@ public static class SlideCloner
         RawXml          = t.RawXml,
         MorphOption     = t.MorphOption,
         WheelSpokeCount = t.WheelSpokeCount,
+        FadeThroughBlack = t.FadeThroughBlack,
         Sound           = t.Sound is null ? null : new TransitionSound
         {
             AudioBytes  = t.Sound.AudioBytes is not null ? (byte[])t.Sound.AudioBytes.Clone() : null,
@@ -792,11 +837,14 @@ public static class SlideCloner
             RepeatCount   = a.RepeatCount,
             RepeatIndefinitely = a.RepeatIndefinitely,
             AutoReverse   = a.AutoReverse,
+            BehaviorAutoReverse = a.BehaviorAutoReverse?.ToArray(),
             Acceleration  = a.Acceleration,
             Deceleration  = a.Deceleration,
             Direction     = a.Direction,
             WheelSpokeCount = a.WheelSpokeCount,
             EffectSubtype = a.EffectSubtype,
+            PreservedSpinRotationXml = a.PreservedSpinRotationXml,
+            PreservedSpinDurationMs = a.PreservedSpinDurationMs,
             ScaleBehavior = a.ScaleBehavior?.Clone(),
             PreservedColorBehaviorXml = a.PreservedColorBehaviorXml,
             PreservedNumericBehaviorXml = a.PreservedNumericBehaviorXml,
@@ -810,6 +858,9 @@ public static class SlideCloner
             RawPresetSubtype = a.RawPresetSubtype,
             ParagraphRangeStart = a.ParagraphRangeStart,
             ParagraphRangeEnd = a.ParagraphRangeEnd,
+            CharacterRangeStart = a.CharacterRangeStart,
+            CharacterRangeEnd = a.CharacterRangeEnd,
+            PreservedTextTargetXml = a.PreservedTextTargetXml,
         };
 
         if (a.Motion is not null)

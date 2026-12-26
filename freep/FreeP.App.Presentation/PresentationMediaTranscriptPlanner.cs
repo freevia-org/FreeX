@@ -293,7 +293,7 @@ public static class PresentationMediaTranscriptPlanner
     public const string MissingCaptionContentMessage = "Caption authoring requires typed cues or transcript text.";
     public const string AmbiguousCaptionContentMessage = "Caption authoring accepts either typed cues or transcript text, not both.";
     public const string EmptyCaptionContentMessage = "Caption authoring requires at least one valid cue.";
-    public const string InvalidCaptionCueTimingMessage = "Caption cues must have non-negative, increasing, non-overlapping time ranges.";
+    public const string InvalidCaptionCueTimingMessage = "Caption cues must have non-negative, ordered start times and positive durations.";
     public const string InvalidCaptionSourceMessage = "Internal caption track source must be a relative .vtt, .srt, .ttml, or .dfxp package path or file name.";
     public const string CaptionAuthoringReadyMessage = "Author internal WebVTT, SRT, TTML, or DFXP caption tracks for the selected media.";
     public const string CaptionAuthoringExternalTrackMessage = "External caption links can be inspected, replaced with authored captions, or deleted.";
@@ -638,8 +638,56 @@ public static class PresentationMediaTranscriptPlanner
         if (track is null || !track.HasTranscript || position < TimeSpan.Zero)
             return null;
 
-        return track.Cues.FirstOrDefault(cue =>
-            position >= cue.StartTime && position < cue.EndTime);
+        return FindActiveCues(track, position).Select(item => item.Cue).FirstOrDefault();
+    }
+
+    public static IReadOnlyList<(int Index, PresentationMediaTranscriptCueDescriptor Cue)> FindActiveCues(
+        PresentationMediaTranscriptTrackDescriptor? track, TimeSpan position)
+    {
+        if (track is null || !track.HasTranscript || position < TimeSpan.Zero)
+            return [];
+
+        return track.Cues.Select((cue, index) => (Index: index, Cue: cue))
+            .Where(item => position >= item.Cue.StartTime && position < item.Cue.EndTime)
+            .OrderBy(item => item.Cue.StartTime)
+            .ThenByDescending(item => item.Cue.EndTime)
+            .ThenBy(item => item.Index)
+            .ToArray();
+    }
+
+    public static PresentationMediaTranscriptCueAlignment ResolveTextAlignment(PresentationMediaTranscriptCueDescriptor cue)
+    {
+        if (cue.Alignment is not (PresentationMediaTranscriptCueAlignment.Start or PresentationMediaTranscriptCueAlignment.End))
+            return cue.Alignment;
+
+        // Resolve logical alignment from the first strong letter, defaulting to LTR.
+        var rtl = false;
+        foreach (var rune in cue.Text.EnumerateRunes())
+        {
+            if (!Rune.IsLetter(rune))
+                continue;
+            var value = rune.Value;
+            rtl = value is >= 0x0590 and <= 0x08FF or >= 0xFB1D and <= 0xFDFF or
+                >= 0xFE70 and <= 0xFEFF or >= 0x10800 and <= 0x10FFF or >= 0x1E800 and <= 0x1EEFF;
+            break;
+        }
+        return (cue.Alignment == PresentationMediaTranscriptCueAlignment.Start) != rtl
+            ? PresentationMediaTranscriptCueAlignment.Left
+            : PresentationMediaTranscriptCueAlignment.Right;
+    }
+
+    private static double ResolvePositionPercent(PresentationMediaTranscriptCueDescriptor? cue)
+    {
+        if (cue?.PositionPercent is { } position)
+            return Math.Clamp(position, 0, 100);
+        // WebVTT's computed position uses the authored alignment, not its resolved
+        // direction-dependent position alignment. Start and End both default to 50%.
+        return cue?.Alignment switch
+        {
+            PresentationMediaTranscriptCueAlignment.Left => 0,
+            PresentationMediaTranscriptCueAlignment.Right => 100,
+            _ => 50
+        };
     }
 
     public static PresentationMediaCaptionPlacement ComputeCaptionPlacement(
@@ -663,14 +711,12 @@ public static class PresentationMediaTranscriptPlanner
         var widthPercent = Math.Clamp(cue?.SizePercent ?? 100, 1, 100);
         var width = Math.Max(1, mediaWidth * widthPercent / 100);
         var height = Math.Max(1, defaultHeight);
-        var positionPercent = Math.Clamp(cue?.PositionPercent ?? 50, 0, 100);
+        var positionPercent = ResolvePositionPercent(cue);
         var anchorX = mediaWidth * positionPercent / 100;
-        var alignment = cue?.Alignment ?? PresentationMediaTranscriptCueAlignment.Center;
-        var x = alignment is PresentationMediaTranscriptCueAlignment.Start
-            or PresentationMediaTranscriptCueAlignment.Left
+        var alignment = cue is null ? PresentationMediaTranscriptCueAlignment.Center : ResolveTextAlignment(cue);
+        var x = alignment is PresentationMediaTranscriptCueAlignment.Left
             ? anchorX
-            : alignment is PresentationMediaTranscriptCueAlignment.End
-                or PresentationMediaTranscriptCueAlignment.Right
+            : alignment is PresentationMediaTranscriptCueAlignment.Right
                     ? anchorX - width
                     : anchorX - width / 2;
         x = Math.Clamp(x, 0, Math.Max(0, mediaWidth - width));
@@ -754,14 +800,12 @@ public static class PresentationMediaTranscriptPlanner
     {
         var height = Math.Max(1, mediaHeight * Math.Clamp(cue?.SizePercent ?? 100, 1, 100) / 100);
         var width = Math.Max(1, defaultHeight);
-        var positionPercent = Math.Clamp(cue?.PositionPercent ?? 50, 0, 100);
+        var positionPercent = ResolvePositionPercent(cue);
         var anchorY = mediaHeight * positionPercent / 100;
-        var alignment = cue?.Alignment ?? PresentationMediaTranscriptCueAlignment.Center;
-        var y = alignment is PresentationMediaTranscriptCueAlignment.Start
-            or PresentationMediaTranscriptCueAlignment.Left
+        var alignment = cue is null ? PresentationMediaTranscriptCueAlignment.Center : ResolveTextAlignment(cue);
+        var y = alignment is PresentationMediaTranscriptCueAlignment.Left
             ? anchorY
-            : alignment is PresentationMediaTranscriptCueAlignment.End
-                or PresentationMediaTranscriptCueAlignment.Right
+            : alignment is PresentationMediaTranscriptCueAlignment.Right
                     ? anchorY - height
                     : anchorY - height / 2;
         y = Math.Clamp(y, 0, Math.Max(0, mediaHeight - height));
@@ -1081,18 +1125,18 @@ public static class PresentationMediaTranscriptPlanner
 
     private static bool ValidateCaptionCueTiming(IReadOnlyList<PresentationMediaTranscriptCueDescriptor> cues)
     {
-        var previousEnd = TimeSpan.Zero;
+        var previousStart = TimeSpan.Zero;
         for (var index = 0; index < cues.Count; index++)
         {
             var cue = cues[index];
             if (cue.StartTime < TimeSpan.Zero
                 || cue.EndTime <= cue.StartTime
-                || (index > 0 && cue.StartTime < previousEnd))
+                || (index > 0 && cue.StartTime < previousStart))
             {
                 return false;
             }
 
-            previousEnd = cue.EndTime;
+            previousStart = cue.StartTime;
         }
 
         return true;

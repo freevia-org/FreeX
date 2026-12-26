@@ -29,18 +29,20 @@ public sealed class TextLayoutPlannerTests
     }
 
     [Fact]
-    public void PlanShapeAutoFitBounds_LeavesMultiColumnAndFittingShapesUntouched()
+    public void PlanShapeAutoFitBounds_GrowsMultiColumnShapeAndLeavesFittingShapesUntouched()
     {
         var multiColumn = new ResolvedTextLayout
         {
             AutoFitKind = TextAutoFitKind.Shape,
-            ColumnCount = 2
+            ColumnCount = 2,
+            InsetTopDip = 0,
+            InsetBottomDip = 0
         };
         var bounds = new LayoutRect(10, 20, 100, 50);
         var measures = new[] { new TextParagraphMeasure(0, 80, 2, 2) };
 
         TextLayoutPlanner.PlanShapeAutoFitBounds(multiColumn, bounds, measures)
-            .Should().Be(bounds);
+            .Should().Be(new LayoutRect(10, 20, 100, 84));
 
         var fitting = new ResolvedTextLayout { AutoFitKind = TextAutoFitKind.Shape };
         TextLayoutPlanner.PlanShapeAutoFitBounds(
@@ -48,6 +50,27 @@ public sealed class TextLayoutPlannerTests
                 bounds,
                 new[] { new TextParagraphMeasure(0, 1, 0, 0) })
             .Should().Be(bounds);
+    }
+
+    [Fact]
+    public void PlanShapeAutoFitBounds_UsesOrderedParagraphFlowAcrossColumns()
+    {
+        var text = new ResolvedTextLayout
+        {
+            AutoFitKind = TextAutoFitKind.Shape, ColumnCount = 2,
+            InsetTopDip = 0, InsetBottomDip = 0, Anchor = VerticalAnchor.Bottom
+        };
+        var bounds = new LayoutRect(10, 20, 100, 50);
+        var measures = new[]
+        {
+            new TextParagraphMeasure(0, 40, 0, 0),
+            new TextParagraphMeasure(1, 40, 0, 0),
+            new TextParagraphMeasure(2, 40, 0, 0)
+        };
+        var result = TextLayoutPlanner.PlanShapeAutoFitBounds(text, bounds, measures);
+        result.Height.Should().BeApproximately(80, 0.001);
+        result.Y.Should().BeApproximately(-10, 0.001);
+        result.Width.Should().Be(100);
     }
 
     [Fact]
@@ -1009,7 +1032,7 @@ public sealed class TextLayoutPlannerTests
     }
 
     [Fact]
-    public void PlanBaselineLines_SplitsOversizedTokensAndAdvancesEmptyLinesOneDip()
+    public void PlanBaselineLines_SplitsOversizedTokensAndAdvancesEmptyLinesByFontHeight()
     {
         var paragraph = new ResolvedParagraph
         {
@@ -1026,11 +1049,35 @@ public sealed class TextLayoutPlannerTests
         lines.Should().HaveCount(3);
         lines[0].Fragments.Should().BeEmpty();
         lines[0].TopY.Should().Be(10);
-        lines[1].TopY.Should().Be(11);
+        lines[0].HeightDip.Should().Be(4);
+        lines[0].BaselineY.Should().Be(13);
+        lines[1].TopY.Should().Be(14);
         lines.Skip(1)
             .Select(line => string.Concat(line.Fragments.Select(fragment => fragment.Text)))
             .Should().Equal("ab", "cd");
-        lines[1].Fragments[0].Y.Should().Be(7);
+        lines[1].Fragments[0].Y.Should().Be(10);
+    }
+
+    [Fact]
+    public void PlanBaselineLines_UsesBreakFontMetricsForConsecutiveAndTrailingEmptyLines()
+    {
+        var paragraph = new ResolvedParagraph
+        {
+            Runs = new[]
+            {
+                new ResolvedRun { Text = "\r\n", FontSizePt = 12 },
+                new ResolvedRun { Text = "\n", FontSizePt = 20 }
+            }
+        };
+
+        var lines = TextLayoutPlanner.PlanBaselineLines(
+            paragraph, 0, 10, 100,
+            (run, text, _) => new TextBaselineFragmentMeasure(text.Length, run.FontSizePt / 2, run.FontSizePt));
+
+        lines.Select(line => line.TopY).Should().Equal(10, 22, 42);
+        lines.Select(line => line.HeightDip).Should().Equal(12, 20, 20);
+        lines.Select(line => line.BaselineY).Should().Equal(16, 32, 52);
+        lines.Should().OnlyContain(line => line.Fragments.Count == 0);
     }
 
     [Fact]

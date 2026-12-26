@@ -132,25 +132,24 @@ public sealed class PortableXpsWriterTests
     }
 
     [Fact]
-    public async Task AvaloniaExport_TextDocumentUsesRasterPageFallbackInsideXpsPackage()
+    public async Task AvaloniaExport_TextDocumentContainsSelectableGlyphs()
     {
         await Session.Dispatch(() =>
         {
             var view = new DocumentView();
-            view.InsertText("Cyrillic XPS fallback");
+            view.InsertText("Selectable XPS text");
 
             using var stream = new MemoryStream();
             FreeWAvaloniaXpsExport.Save(view, stream);
 
             using var archive = new ZipArchive(new MemoryStream(stream.ToArray()), ZipArchiveMode.Read);
             archive.GetEntry("FixedDocSeq.fdseq").Should().NotBeNull();
-            var png = archive.Entries.Should().ContainSingle(entry =>
-                entry.FullName.EndsWith(".png", StringComparison.OrdinalIgnoreCase)).Which;
             var page = ReadPart(archive, "Documents/1/Pages/1.fpage");
-            var brush = page.Descendants(Xps + "ImageBrush").Should().ContainSingle().Which;
-            brush.Attribute("ViewboxUnits")!.Value.Should().Be("Absolute");
-            brush.Attribute("ImageSource")!.Value.Should().Be("/" + png.FullName);
-            AssertResourceRelationship(archive, "Documents/1/Pages/_rels/1.fpage.rels", "required-resource", "/" + png.FullName);
+            var glyphs = page.Descendants(Xps + "Glyphs").ToArray();
+            glyphs.Should().NotBeEmpty();
+            string.Concat(glyphs.Select(g => g.Attribute("UnicodeString")!.Value))
+                .Should().Contain("Selectable XPS text");
+            glyphs.Should().OnlyContain(g => g.Attribute("FontUri") != null);
         }, CancellationToken.None);
     }
 

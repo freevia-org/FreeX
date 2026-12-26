@@ -1,3 +1,4 @@
+using Free.Shared.Drawing.ConditionalFormatting;
 using System.Threading;
 using System.Reflection;
 using Avalonia;

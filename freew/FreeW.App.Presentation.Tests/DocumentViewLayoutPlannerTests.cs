@@ -186,7 +186,7 @@ public sealed class DocumentViewLayoutPlannerTests
     }
 
     [Fact]
-    public void BuildColumnPlan_UnequalColumnsSplitEvenlyForCorrectColumnCountAndNonPrintModesCollapseToSingleColumn()
+    public void BuildColumnPlan_PreservesUnequalGeometryAndNonPrintModesCollapseToSingleColumn()
     {
         var page = new PageSettings
         {
@@ -197,20 +197,34 @@ public sealed class DocumentViewLayoutPlannerTests
 
         var print = DocumentViewLayoutPlanner.BuildColumnPlan(page, contentWidthDip: 640, usePageColumns: true);
         var continuous = DocumentViewLayoutPlanner.BuildColumnPlan(page, contentWidthDip: 640, usePageColumns: false);
-
-        // Neither WPF's FlowDocument nor Avalonia's hand-rolled flow can render genuinely unequal
-        // column widths, so the plan splits the content area evenly instead of degrading to the
-        // narrowest explicit width -- the narrowest-width approximation undersizes every column and
-        // (on WPF's flexible-width stretch) can pack in a phantom extra column. See
         // DocumentViewLayoutPlanner.BuildColumnPlan and ColumnLayoutTests.UnequalWidths_RenderExactlyTheConfiguredColumnCount.
         print.Count.Should().Be(3);
         print.WidthDip.Should().BeApproximately((640d - 2 * 24) / 3, 0.01); // (640 - (columns-1)*gap) / columns
         print.GapDip.Should().BeApproximately(24, 0.01);
+        print.WidthAt(1).Should().BeApproximately(print.WidthAt(0) * 120 / 90, 0.01);
+        print.LeftDip(0, 2).Should().BeApproximately(print.WidthAt(0) + print.WidthAt(1) + 48, 0.01);
 
         continuous.Count.Should().Be(1);
         continuous.WidthDip.Should().Be(640);
         continuous.GapDip.Should().Be(0);
         continuous.LineBetween.Should().BeFalse();
+    }
+
+    [Fact]
+    public void BuildColumnPlan_UsesIndividualGapsForRulesAndHitTesting()
+    {
+        var page = new PageSettings
+        {
+            ColumnCount = 3, ColumnWidthsPt = [90, 120, 180], ColumnGapsPt = [12, 24],
+            ColumnsLineBetween = true
+        };
+        var plan = DocumentViewLayoutPlanner.BuildColumnPlan(page, 568, true);
+        plan.WidthAt(0).Should().BeApproximately(120, 0.01);
+        plan.WidthAt(1).Should().BeApproximately(160, 0.01);
+        plan.WidthAt(2).Should().BeApproximately(240, 0.01);
+        plan.LeftDip(10, 2).Should().BeApproximately(338, 0.01);
+        plan.RuleDip(10, 1).Should().BeApproximately(322, 0.01);
+        plan.ColumnAt(330, 10).Should().Be(2);
     }
 
     [Fact]

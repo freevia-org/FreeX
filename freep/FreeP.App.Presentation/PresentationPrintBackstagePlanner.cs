@@ -356,7 +356,8 @@ public static class PresentationPrintBackstagePlanner
             plan.Options.Collate,
             plan.Options.ColorMode,
             plan.Options.FrameSlides,
-            plan.Options.IncludeCommentsAndInkMarkup);
+            plan.Options.IncludeCommentsAndInkMarkup,
+            plan.Options.HandoutOrder);
 
     private static PresentationSlideRangeRequest ToRangeRequest(PresentationSlideRangePlan range) =>
         range.Kind switch

@@ -27,12 +27,14 @@ public interface ICanvasGestureEditingSession
     void RotateShape(uint shapeId, double newRotationDeg);
     bool ApplySelectedTransforms(IEnumerable<CanvasShapeTransform> transforms);
     void DeleteSelected();
+    bool TryEraseInkStroke(uint shapeId, int traceIndex) => false;
 
     bool BeginFormatPainter();
     void CancelFormatPainter();
     bool TryApplyFormatPainterToShape(uint targetShapeId);
     bool SetPictureCrop(uint shapeId, PictureCropValues values);
     void SetShapeGeometryAdjustment(uint shapeId, string name, double? value);
+    void SetShapeGeometryHeadAdjustments(uint shapeId, double radius, double angle);
     void SetCustomGeometryPoint(uint shapeId, int pathIndex, int segmentIndex, double x, double y,
         CustomGeometryPointSlot slot = CustomGeometryPointSlot.Endpoint);
     void SetCustomGeometryArcPoint(uint shapeId, int pathIndex, int segmentIndex, double value,

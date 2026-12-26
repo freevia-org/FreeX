@@ -5,6 +5,37 @@ namespace FreeP.App.Compositor.Tests;
 
 public sealed class MediaPlaybackBackendTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void NativeCompletionFromReplacedPlayer_IsRejectedEvenWhenRaisedAfterSeek(bool raiseBeforeSeek)
+    {
+        var context = new QueuedContext();
+        var oldPlayer = new object();
+        var current = oldPlayer;
+        var dispatcher = new MediaPlaybackNativeEventDispatcher(context, () => current);
+        var completions = 0;
+        if (raiseBeforeSeek)
+            dispatcher.Post(oldPlayer, () => completions++);
+
+        current = new object(); // Seek or restart replaces the native player.
+        if (!raiseBeforeSeek)
+            dispatcher.Post(oldPlayer, () => completions++);
+        dispatcher.Post(current, () => completions++);
+        context.Drain();
+        completions.Should().Be(1);
+    }
+
+    private sealed class QueuedContext : SynchronizationContext
+    {
+        private readonly Queue<Action> _callbacks = new();
+        public override void Post(SendOrPostCallback d, object? state) => _callbacks.Enqueue(() => d(state));
+        public void Drain()
+        {
+            while (_callbacks.TryDequeue(out var callback)) callback();
+        }
+    }
+
     [Fact]
     public void LibVlcFactory_ReportsDeterministicFallbackWhenNativeBootstrapFails()
     {

@@ -876,7 +876,7 @@ public sealed class AvaloniaShellSourceTests
         source.Should().Contain("_selectAllMenuItem.Click += (_, _) => RunGuarded(() => ExecuteNativeEditMenuCommandAsync(NativeMenuItemId.SelectAll));");
         var focusedEditBlock = ExtractSourceBlock(nativeEditSource,
             "if (GetNativeTextEditMenuTarget() is { } editor)",
-            "// A modeless dialog");
+            "if (IsNativeEditMenuBlockedForWorksheet())");
         focusedEditBlock.Should().Contain("!editor.IsReadOnly");
         focusedEditBlock.Should().Contain("editor.Undo();");
         focusedEditBlock.Should().Contain("editor.Redo();");
@@ -890,7 +890,7 @@ public sealed class AvaloniaShellSourceTests
         focusedEditBlock.Should().NotContain("UndoLastEdit");
         focusedEditBlock.Should().NotContain("RedoLastEdit");
         var workbookEditBlock = ExtractSourceBlock(nativeEditSource,
-            "if (IsNativeEditMenuFocusedInOwnedDialog())",
+            "if (IsNativeEditMenuBlockedForWorksheet())",
             "internal void RefreshNativeTextEditMenuAvailability()");
         workbookEditBlock.Should().Contain("return;");
         workbookEditBlock.Should().Contain("UndoLastEdit();");
@@ -1784,7 +1784,7 @@ public sealed class AvaloniaShellSourceTests
         source.Should().Contain("using AvaloniaEllipse = Avalonia.Controls.Shapes.Ellipse;");
         source.Should().Contain("using AvaloniaRectangle = Avalonia.Controls.Shapes.Rectangle;");
         source.Should().Contain("DrawingShapeKind.Ellipse => CreateEllipseShapeVisual(fill, strokeBrush, strokeThickness, dashArray, w, h),");
-        source.Should().Contain("_ => CreateDrawingShapeGeometryVisual(drawingObject.ShapeKind, fill, strokeBrush, strokeThickness, dashArray, w, h),");
+        source.Should().Contain("_ => CreateDrawingShapeGeometryVisual(drawingObject.ShapeKind, fill, strokeBrush, strokeThickness, dashArray, w, h, drawingObject.AdjustValues),");
         source.Should().Contain("private static Control CreateDrawingShapeGeometryVisual(");
         source.Should().Contain("new AvaloniaRectangle");
         source.Should().Contain("private static Control CreateDrawingImageVisual(");
@@ -1889,9 +1889,7 @@ public sealed class AvaloniaShellSourceTests
         // The landing cell then goes through GridSelectionNavigationPlanner.PlanEditCommitMove
         // (cycle within the selection, else the merge-adjusted target), shared with the WPF host.
         source.Should().Contain("GridSelectionNavigationPlanner.PlanEditCommitMove(");
-        source.Should().Contain("var rowDelta = GetCellIndexDelta(current.Row, target.Row);");
-        source.Should().Contain("var colDelta = GetCellIndexDelta(current.Col, target.Col);");
-        source.Should().Contain("_session.MoveActiveCell(rowDelta, colDelta);");
+        source.Should().Contain("MoveOrExtendActiveCellTo(target, extendSelection: false);");
         source.Should().Contain("var result = _session.CommitCellText(_formulaBox.Text ?? \"\", UseR1C1ReferenceStyle);");
         source.Should().Contain("if (_isOpening || _isSaving)");
         source.Should().Contain("UiText.Get(\"File_FinishSavingBeforeEditing\")");
@@ -2042,12 +2040,12 @@ public sealed class AvaloniaShellSourceTests
         source.Should().Contain("_session.PasteSpecialClipboardAtActiveCell(text, mode, options, keepSourceColumnWidths: true, clipboardReadFailed: clipboardReadFailed, html: html, clipboardMarker: textRead.Marker)");
         source.Should().Contain("private async Task PasteColumnWidthsFromClipboardAsync(string label)");
         source.Should().Contain("_session.PasteColumnWidthsFromClipboardAtActiveCell(text, clipboardMarker: textRead.Marker)");
-        source.Should().Contain("private async Task PasteCommentsFromClipboardAsync(string label)");
-        source.Should().Contain("_session.PasteCommentsFromClipboardAtActiveCell(text, clipboardMarker: textRead.Marker)");
-        source.Should().Contain("private async Task PasteDataValidationFromClipboardAsync(string label)");
-        source.Should().Contain("_session.PasteDataValidationFromClipboardAtActiveCell(text, clipboardMarker: textRead.Marker)");
-        source.Should().Contain("private Task PasteLinkFromClipboardAsync(string label)");
-        source.Should().Contain("_session.PasteLinkFromClipboardAtActiveCell(text, clipboardMarker: textRead.Marker)");
+        source.Should().Contain("private async Task PasteCommentsFromClipboardAsync(string label, bool transpose = false)");
+        source.Should().Contain("_session.PasteCommentsFromClipboardAtActiveCell(text, transpose, clipboardMarker: textRead.Marker)");
+        source.Should().Contain("private async Task PasteDataValidationFromClipboardAsync(string label, bool transpose = false)");
+        source.Should().Contain("_session.PasteDataValidationFromClipboardAtActiveCell(text, transpose, clipboardMarker: textRead.Marker)");
+        source.Should().Contain("private Task PasteLinkFromClipboardAsync(string label, bool transpose = false, bool keepSourceColumnWidths = false)");
+        source.Should().Contain("_session.PasteLinkFromClipboardAtActiveCell(text, transpose, keepSourceColumnWidths, clipboardMarker: textRead.Marker)");
         source.Should().Contain("private async Task PasteSpecialExternalTextFromClipboardAsync(string label)");
         source.Should().Contain("_session.PasteClipboardTextAtActiveCell(text, preserveText: true, clipboardReadFailed: clipboardReadFailed, html: html)");
         source.Should().Contain("private Task PastePictureFromClipboardAsync(string label, bool linkedPicture)");
@@ -2094,7 +2092,7 @@ public sealed class AvaloniaShellSourceTests
         source.Should().Contain("AutomationProperties.SetAutomationId(_formatPainterButton, \"HomeFormatPainterButton\");");
         source.Should().Contain("UiText.Get(\"MainWindow_TooltipDescription_CopyFormattingFromOnePlaceAndApplyItToAnother\")");
         catalogSource.Should().Contain("new(NativeMenuItemId.FormatPainter, \"Format Painter\", RequiresGestureInSmoke: false)");
-        source.Should().Contain("_formatPainterMenuItem.Click += (_, _) => CaptureFormatPainterSource(persistent: false);");
+        source.Should().Contain("_formatPainterMenuItem.Click += (_, _) => ToggleFormatPainter();");
         source.Should().Contain("NativeMenuItemId.FormatPainter => _formatPainterMenuItem,");
         source.Should().Contain("var homeMenu = CreateNativeMenu(NativeMenuTopLevelId.Home);");
         catalogSource.Should().Contain("Item(NativeMenuItemId.FormatPainter)");
@@ -2222,7 +2220,7 @@ public sealed class AvaloniaShellSourceTests
         sessionSource.Should().Contain("SortDialogPlanner.CreateCommandPlan(sortKeys, options, hasHeaders)");
         sessionSource.Should().Contain("sortPlan.CreateCommand");
         sessionSource.Should().Contain("\"Select at least two rows to sort.\"");
-        quickSortSource.Should().Contain("QuickAnalysisSelectionReader.HasHeaderRow(sheet, range)");
+        quickSortSource.Should().Contain("QuickAnalysisSelectionReader.HasSortHeaderRow(sheet, range)");
 
         source.Should().Contain("private readonly NativeMenuItem _sortAscendingMenuItem = new();");
         source.Should().Contain("private readonly NativeMenuItem _sortDescendingMenuItem = new();");
@@ -2546,7 +2544,10 @@ public sealed class AvaloniaShellSourceTests
         source.Should().Contain("AutomationProperties.SetAutomationId(dropdown, \"WorksheetDataValidationDropdown\");");
         source.Should().Contain("AutomationProperties.SetName(dropdown, UiText.Get(\"DataValidation_List\"));");
         source.Should().Contain("dropdown.SelectionChanged += (sender, args) =>");
-        source.Should().Contain("DataValidationDropdown_SelectionChanged(sender, args);");
+        source.Should().Contain("!movingSelection && !accepted && dropdown.SelectedItem is string selected");
+        source.Should().Contain("!ReferenceEquals(_session, targetSession) || _session.ActiveCell != targetCell");
+        source.Should().Contain("_session.FormulaEditAddress is not null");
+        source.Should().Contain("CommitSelection(selected);");
         source.Should().Contain("dropdown.AddHandler(InputElement.KeyDownEvent");
         source.Should().Contain("dropdown.ContainerPrepared +=");
         source.Should().Contain("item.AddHandler(InputElement.PointerReleasedEvent");
@@ -2564,7 +2565,6 @@ public sealed class AvaloniaShellSourceTests
         source.Should().Contain("OpenTextEntryPickListDropdown();");
         source.Should().Contain("DataValidationDropdownPlanner.GetTextEntryPickListItems(");
         source.Should().Contain("_activeDataValidationDropdown.IsDropDownOpen = true;");
-        source.Should().Contain("private void DataValidationDropdown_SelectionChanged(object? sender, SelectionChangedEventArgs e)");
         source.Should().Contain("CommitDataValidationDropdownSelection(selected);");
         source.Should().Contain("_session.CommitCellText(selected, UseR1C1ReferenceStyle)");
         source.Should().Contain("_session.CancelFormulaEdit();");
@@ -2871,7 +2871,7 @@ public sealed class AvaloniaShellSourceTests
         parityCaptureSource.Should().Contain("private Task ShowEvaluateFormulaParityDialogAsync()");
         parityCaptureSource.Should().Contain("ShowEvaluateFormulaDialogAsync");
         parityCaptureSource.Should().Contain("EvaluateFormulaParityFixture.CreateSummary(_session.ActiveSheet.Id)");
-        evaluateFormulaSource.Should().Contain("EvaluateFormulaDialogPlanner.CreateSummary(_session.Workbook, _session.ActiveCell)");
+        evaluateFormulaSource.Should().Contain("EvaluateFormulaDialogPlanner.CreateSummary(_session.Workbook, _session.SelectedRange.Start)");
         evaluateFormulaSource.Should().Contain("EvaluateFormulaDialogPlanner.CreateSession(summary)");
         evaluateFormulaSource.Should().Contain("AutomationProperties.SetAutomationId(dialog, \"EvaluateFormulaDialog\")");
         evaluateFormulaSource.Should().Contain("UiText.Get(EvaluateFormulaDialogPlanner.TitleKey)");
@@ -4426,7 +4426,9 @@ public sealed class AvaloniaShellSourceTests
         smokeSource.Should().Contain("var nativeFillColorSwatchCount = CountNativeColorPaletteSwatches(_fillColorMenuItem.Menu);");
         smokeSource.Should().Contain("var nativeFontColorSwatchCount = CountNativeColorPaletteSwatches(_fontColorMenuItem.Menu);");
         smokeSource.Should().Contain("private static int CountNativeColorPaletteSwatches(NativeMenu? menu)");
-        source.Should().Contain("if (cellStyle.ResolveFillColor(theme) is { } fillColor)");
+        source.Should().Contain("cellStyle, theme, CellFillMaterializationProfile.Avalonia, CellFillFallbackKind.Transparent");
+        source.Should().Contain("CellGradientBrush.Build(gradient)");
+        source.Should().Contain("CellPatternFill.Build(fillPlan)");
         source.Should().Contain(": Brush(style.ResolveFontColor(_session.Workbook.Theme));");
     }
 
@@ -4734,7 +4736,7 @@ public sealed class AvaloniaShellSourceTests
         source.Should().Contain("enabled ? \"MainLoc_WrappedStatusFormat\" : \"MainLoc_UnwrappedStatusFormat\",");
         source.Should().Contain("var textWrapping = style?.WrapText == true ? TextWrapping.Wrap : TextWrapping.NoWrap;");
         source.Should().Contain("var effectiveTextWrapping = textRotation == 255 ? TextWrapping.NoWrap");
-        source.Should().Contain(": horizontalAlignment is CellHAlign.Justify or CellHAlign.Distributed ? TextWrapping.Wrap : textWrapping;");
+        source.Should().Contain("horizontalAlignment == CellHAlign.Justify && effectiveTextWrapping == TextWrapping.NoWrap");
         source.Should().Contain("TextWrapping = isFillAlign ? TextWrapping.NoWrap : effectiveTextWrapping,");
         source.Should().Contain("TextTrimming = TextTrimming.None,");
         source.Should().Contain("AddCellTextOverflowOverlayToGrid(");
@@ -4765,9 +4767,9 @@ public sealed class AvaloniaShellSourceTests
         source.Should().Contain("var result = _session.IncreaseSelectedRangeIndent();");
         source.Should().Contain("ShowEditIssue(result.ErrorMessage ?? UiText.Get(\"MainLoc_IncreaseIndentFailed\"));");
         source.Should().Contain("RefreshShell(UiText.Format(\"MainLoc_IncreasedIndentStatusFormat\", rangeReference));");
-        source.Should().Contain("var indentPadding = GetCellIndentPadding(style) + GetPivotRowLabelTextPadding(address.Row, address.Col);");
-        source.Should().Contain("private static double GetCellIndentPadding(CellStyle? style)");
-        source.Should().Contain("Math.Clamp(style.IndentLevel, 0, 15) * CellIndentLevelWidth;");
+        source.Should().Contain("var indentPadding = GetCellIndentPadding(style, horizontalAlignment) + GetPivotRowLabelTextPadding(address.Row, address.Col);");
+        source.Should().Contain("private static double GetCellIndentPadding(CellStyle? style, CellHAlign alignment)");
+        source.Should().Contain("Math.Clamp(style.IndentLevel, 0, 15) * CellIndentLevelWidth");
         // The indent insets from the side the text is anchored to: for a right-anchored (right-aligned
         // or RTL) cell the indent is added to the RIGHT margin, otherwise to the left.
         source.Should().Contain("scaledHorizontalPadding + (isRightAnchored ? 0 : scaledIndentPadding),");
@@ -4850,7 +4852,7 @@ public sealed class AvaloniaShellSourceTests
         source.Should().Contain("MapCellTextAlignment(");
         source.Should().Contain("style?.HorizontalAlignment ?? CellHAlign.General");
         source.Should().Contain("private static TextAlignment MapCellTextAlignment(CellHAlign horizontalAlignment, bool isNumericOrDate, bool isEffectivelyRightToLeft)");
-        source.Should().Contain("CellHAlign.Center or CellHAlign.Distributed => TextAlignment.Center,");
+        source.Should().Contain("CellHAlign.Center or CellHAlign.CenterAcrossSelection or CellHAlign.Distributed => TextAlignment.Center,");
         source.Should().Contain("CellHAlign.Justify => TextAlignment.Justify,");
         // K33 (RTL): General alignment now mirrors Left/Right based on the cell's effective reading
         // order (CellTextOrientationLayoutPlanner.ResolveIsEffectivelyRightToLeft) instead of always
@@ -4966,8 +4968,8 @@ public sealed class AvaloniaShellSourceTests
         // The dialog seeds per-edge controls from the active cell's existing borders (WPF-parity)…
         source.Should().Contain("SeedBorderEdge(borderTopStyleBox, borderTopColorBox, borderTopToggle, currentStyle.BorderTop);");
         // …and an edge still at its seeded value reads back as "no change"; an edit applies style+color.
-        source.Should().Contain("CellBorder? ReadBorderSide(ComboBox styleBox, FormatCellsColorPicker colorBox, (BorderStyle? Style, CellColor Color) seeded)");
-        source.Should().Contain("if (style == seeded.Style && (style is null || color == seeded.Color))");
+        source.Should().Contain("CellBorder? ReadBorderSide(ComboBox styleBox, FormatCellsColorPicker colorBox, (BorderStyle? Style, CellColor Color, WorkbookThemeColorReference? Theme) seeded)");
+        source.Should().Contain("if (style == seeded.Style && (style is null || color == seeded.Color && theme == seeded.Theme))");
         source.Should().Contain("\"FormatCellsDoubleUnderlineBox\"");
         source.Should().Contain("\"FormatCellsShrinkToFitBox\"");
         source.Should().Contain("\"FormatCellsIndentLevelBox\"");
@@ -4991,10 +4993,14 @@ public sealed class AvaloniaShellSourceTests
         source.Should().Contain("Bold: boldBox.IsChecked == true");
         source.Should().Contain("FontNameText: fontNameBox.Text");
         source.Should().Contain("FontColor: (fontColorBox.SelectedItem as FormatCellsColorChoice)?.Color");
-        source.Should().Contain("SelectFormatCellsColor(fontColorBox, normal.FontColor)");
+        source.Should().Contain("fontColorBox.SelectAutomaticFontColor();");
+        source.Should().Contain("ClearFontColor: (fontColorBox.SelectedItem as FormatCellsColorChoice)?.Automatic == true");
         source.Should().Contain("MergeCells: mergeCellsBox.IsChecked == true");
         source.Should().Contain("FillPatternStyle: SelectedFormatCellsValue(currentFillStyle.FillPatternStyle, fillPatternStyleBox)");
-        source.Should().Contain("FillPatternColorText: fillEditor.PatternColorTextBox.Text");
+        source.Should().Contain("fillEditor.TryCommitInput(out var fillMessage, out var fillInvalidControl)");
+        source.Should().Contain("FillPatternColorText: fillEditor.PatternColorEdited ? fillEditor.PatternColorTextBox.Text : null");
+        source.Should().Contain("SelectedFillThemeColor: fillEditor.SelectedFillThemeColor");
+        source.Should().Contain("SelectedFillPatternThemeColor: fillEditor.SelectedPatternThemeColor");
         source.Should().Contain("selection.Request.MergeCells");
         source.Should().Contain("var mergeContentResolution = MergeCellContentResolution.KeepFirstCell;");
         source.Should().Contain("if (selection.Request.MergeCells == true)");
@@ -5019,12 +5025,12 @@ public sealed class AvaloniaShellSourceTests
         // border-preset/merge commands per disjoint area of the selection (GetSelectionSizingRanges()),
         // not just the single active SelectedRange -- matching Excel's Ctrl+click multi-area formatting
         // and the already-fixed sibling ApplySelectedRangeStyle (R127-cellscmds-multiarea-style-1).
-        sessionSource.Should().Contain("CreateBorderPresetCommand(area, preset, borderStyle, borderColor)");
+        sessionSource.Should().Contain("CreateBorderPresetCommand(area, preset, borderStyle, borderColor, borderThemeColor)");
         sessionSource.Should().Contain("CreateFormatCellsMergeCommands(area, shouldMerge, mergeContentResolution)");
         sessionSource.Should().Contain("GetSelectionSizingRanges()");
         sessionSource.Should().Contain("CellMergePlanner.CreateMergeCommands(");
         sessionSource.Should().Contain("CellMergePlanner.CreateMergeAndCenterCommands(");
-        sessionSource.Should().Contain("CellBorderPresetPlanner.Plan(preset, range, address, borderStyle, borderColor)");
+        sessionSource.Should().Contain("CellBorderPresetPlanner.Plan(preset, range, address, borderStyle, borderColor, borderThemeColor)");
         plannerSource.Should().Contain("bool? MergeCells = null");
         plannerSource.Should().Contain("bool? DoubleUnderline = null");
         plannerSource.Should().Contain("bool? ShrinkToFit = null");
@@ -5261,7 +5267,8 @@ public sealed class AvaloniaShellSourceTests
         source.Should().Contain("private string FormatWindowWorkbookTitle()");
         source.Should().Contain("WindowTitlePlanner.Compose(");
         source.Should().Contain("applicationName: ApplicationTitle");
-        source.Should().Contain("groupSuffix: _session.IsWorkbookGrouped ? GroupTitleSuffix : \"\"");
+        source.Should().Contain("groupSuffix: (_session.IsWorkbookGrouped ? GroupTitleSuffix : \"\") +");
+        source.Should().Contain("(_workbookReadOnlySession.IsReadOnly ? ReadOnlyTitleSuffix : \"\")");
         source.Should().Contain("applicationPlacement: WindowTitleApplicationPlacement.DocumentThenApplication");
         source.Should().Contain("Title = FormatWindowWorkbookTitle();");
         source.Should().Contain("var isGroupedTab = tab.IsGrouped && _session.IsWorkbookGrouped;");
@@ -5632,7 +5639,20 @@ public sealed class AvaloniaShellSourceTests
         source.Should().Contain("return ShowFindReplaceTabbedDialogAsync(replaceMode: true);");
         source.Should().Contain("ShowOwnedModelessWindow(");
         source.Should().Contain("_findReplaceDialog = dialog;");
-        source.Should().Contain("resultsList.ItemsSource = result.Matches;");
+        source.Should().Contain("void SetFindResults(IReadOnlyList<WorkbookFindAllMatch> matches)");
+        source.Should().Contain("void RefreshVisibleFindResults()");
+        source.Should().Contain("void DoFindAll()");
+        source.Should().Contain("void DoReplace()");
+        var setResultsStart = source.IndexOf("void SetFindResults(IReadOnlyList<WorkbookFindAllMatch> matches)", StringComparison.Ordinal);
+        var refreshResultsStart = source.IndexOf("void RefreshVisibleFindResults()", setResultsStart, StringComparison.Ordinal);
+        var findAllStart = source.IndexOf("void DoFindAll()", refreshResultsStart, StringComparison.Ordinal);
+        var replaceStart = source.IndexOf("void DoReplace()", findAllStart, StringComparison.Ordinal);
+        var setResults = source[setResultsStart..refreshResultsStart];
+        setResults.Should().Contain("updatingFindResults = true;");
+        setResults.Should().Contain("resultsList.ItemsSource = matches;");
+        setResults.Should().Contain("updatingFindResults = false;");
+        source[refreshResultsStart..findAllStart].Should().Contain("SetFindResults(result.Matches);");
+        source[findAllStart..replaceStart].Should().Contain("SetFindResults(result.Matches);");
         source.Should().Contain("var result = _session.GoToCell(match.Address);");
         source.Should().Contain("_session.ReplaceNextValue(");
         source.Should().Contain("_session.ReplaceAllValues(");
@@ -6039,14 +6059,15 @@ public sealed class AvaloniaShellSourceTests
         getDataSource.Should().NotContain("Patterns = [\"*.csv\", \"*.tsv\", \"*.tab\", \"*.txt\"]");
         getDataSource.Should().Contain("ImportDataPlanner.DecodeBytes(readResult.Bytes, encodingKind)");
         getDataSource.Should().Contain("ImportDataPlanner.PreviewText(decodedText, options");
-        getDataSource.Should().Contain("ImportDataPlanner.ResolveDelimiter(options, decodedText)");
+        var parserSource = File.ReadAllText(RepositoryFileLocator.Find("src", "FreeX.App.Avalonia", "GetDataSnapshotParser.cs"));
+        getDataSource.Should().Contain("GetDataSnapshotParser.ParseAsync(");
+        parserSource.Should().Contain("Task.Run(");
+        parserSource.Should().Contain("ImportDataPlanner.ResolveDelimiter(options, decodedText)");
+        parserSource.Should().Contain("new DelimitedTextFileAdapter(");
+        parserSource.Should().Contain("delimiter, allowSeparatorDirective, options.TreatConsecutiveDelimitersAsOne);");
+        parserSource.Should().Contain("textAdapter.Load(textStream)");
 
-        // The parse reuses the existing delimited-text reader and applies via ImportSheetCommand on the
-        // shared session command path; the source (including its resolved anchor) is remembered so
-        // Refresh can re-run it back into the same anchor rather than the current selection.
-        getDataSource.Should().Contain("new DelimitedTextFileAdapter(");
-        getDataSource.Should().Contain("delimiter, allowSeparatorDirective, options.TreatConsecutiveDelimitersAsOne);");
-        getDataSource.Should().Contain("imported = adapter.Load(stream);");
+        // The shared session command path remembers the source and its resolved anchor for Refresh.
         getDataSource.Should().Contain("WorkbookImportWorkflow.ApplyImportedWorkbookEdit(");
         getDataSource.Should().Contain("command => _session.ExecuteImportCommand(command,");
         getDataSource.Should().Contain("new SetWorksheetTextImportSourceCommand(destination.Sheet, metadata)");
@@ -6056,7 +6077,7 @@ public sealed class AvaloniaShellSourceTests
         getDataSource.Should().NotContain("new ImportSheetCommand(");
         getDataSource.Should().Contain("_session.AddSheet()");
         getDataSource.Should().Contain("new WorkbookImportRefreshSource(");
-        getDataSource.Should().Contain("private async Task RefreshImportedDataAsync()");
+        getDataSource.Should().Contain("private Task RefreshImportedDataAsync()");
         getDataSource.Should().Contain("EnumerateImportSources().Where(source => source.Target.CanRefresh(session.Workbook))");
         getDataSource.Should().Contain("FileByteReadWorkflow.ReadLocalPathAsync(path)");
 
@@ -6159,11 +6180,11 @@ public sealed class AvaloniaShellSourceTests
     {
         var source = File.ReadAllText(RepositoryFileLocator.Find("src", "FreeX.App.Avalonia", "MainWindow.cs"));
 
-        source.Should().Contain("colorBox.SelectColor(b.ResolveColor(_session.Workbook.Theme));");
+        source.Should().Contain("colorBox.SelectColor(b.ResolveColor(_session.Workbook.Theme), b.ThemeColor);");
         source.Should().NotContain("colorBox.SelectColor(b.Color);");
 
         // The untouched-edge guard that keeps the theme link alive on OK.
-        source.Should().Contain("if (style == seeded.Style && (style is null || color == seeded.Color))");
+        source.Should().Contain("if (style == seeded.Style && (style is null || color == seeded.Color && theme == seeded.Theme))");
     }
 }
 

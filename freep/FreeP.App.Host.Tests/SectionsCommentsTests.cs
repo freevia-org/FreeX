@@ -281,6 +281,48 @@ public sealed class SectionsCommentsTests : IDisposable
     }
 
     [Fact]
+    public void ModernComments_ResolveReopen_RoundTripsNativeStatusAndThread()
+    {
+        using var source = BuildModernCommentsPptx();
+        var pres = PptxPackageReader.Read(source);
+        var comment = pres.Slides[0].Comments[0];
+        comment.NativeMetadata = comment.NativeMetadata with { Status = "closed", Title = "Imported task" };
+
+        var closedPath = WriteToPptx(pres);
+        pres = PptxPackageReader.Read(closedPath);
+        pres.Slides[0].Comments[0].NativeMetadata.Status.Should().Be("closed");
+
+        var reopen = PresentationReviewWorkflowPlanner.BuildReopenCommentPlan(pres.Slides, 0, 0);
+        PresentationReviewWorkflowPlanner.TryApplyCommentMutationPlan(pres.Slides, reopen).Should().BeTrue();
+        var activePath = WriteToPptx(pres);
+        using (var zip = ZipFile.OpenRead(activePath))
+        {
+            var root = LoadXml(zip, "ppt/comments/comment1.xml").Descendants().Single(e => e.Name.LocalName == "cm");
+            root.Attribute("status")!.Value.Should().Be("active");
+        }
+
+        pres = PptxPackageReader.Read(activePath);
+        comment = pres.Slides[0].Comments[0];
+        comment.IsResolved.Should().BeFalse();
+        comment.NativeMetadata.Title.Should().Be("Imported task");
+        comment.ModernCommentId.Should().Be("{33333333-3333-3333-3333-333333333333}");
+        comment.Replies.Should().ContainSingle().Which.ModernReplyId.Should().Be("{44444444-4444-4444-4444-444444444444}");
+
+        var resolve = PresentationReviewWorkflowPlanner.BuildResolveCommentPlan(pres.Slides, 0, 0);
+        PresentationReviewWorkflowPlanner.TryApplyCommentMutationPlan(pres.Slides, resolve).Should().BeTrue();
+        var resolvedPath = WriteToPptx(pres);
+        using (var zip = ZipFile.OpenRead(resolvedPath))
+        {
+            var root = LoadXml(zip, "ppt/comments/comment1.xml").Descendants().Single(e => e.Name.LocalName == "cm");
+            root.Attribute("status")!.Value.Should().Be("resolved");
+        }
+        comment = PptxPackageReader.Read(resolvedPath).Slides[0].Comments[0];
+        comment.IsResolved.Should().BeTrue();
+        comment.NativeMetadata.Title.Should().Be("Imported task");
+        comment.Replies.Should().ContainSingle().Which.Text.Should().Be("Reply retained.");
+    }
+
+    [Fact]
     public void ModernComments_ReadWrite_PreservesImportedAuthorAndThreadIds()
     {
         using var ms = BuildModernCommentsPptx();

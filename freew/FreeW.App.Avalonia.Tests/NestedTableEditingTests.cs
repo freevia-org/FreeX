@@ -1091,6 +1091,37 @@ public sealed class NestedTableEditingTests
     }
 
     [Fact]
+    public async Task ControlTab_in_nested_cell_inserts_a_literal_tab_without_leaving_the_cell()
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var inner = Table.Create(1, 1);
+            var nestedCell = new TableCell("first");
+            inner.Rows[0].Cells[0] = nestedCell;
+            var outerCell = new TableCell("outer");
+            outerCell.NestedTables.Add(inner);
+            var outer = Table.Create(1, 1);
+            outer.Rows[0].Cells[0] = outerCell;
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            document.Blocks.Add(outer);
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.Measure(new global::Avalonia.Size(816, 2000));
+            var point = view.NestedCaretStopsForTest.Single(stop => stop.Text == "first" && stop.Offset == 2).Point;
+            view.PlaceNestedCaretForTest(point).Should().BeTrue();
+
+            view.SimulateKeyForTest(Key.Tab, control: true);
+
+            nestedCell.PlainText.Should().Be("fi\trst");
+            outerCell.PlainText.Should().Be("outer");
+            view.Undo();
+            nestedCell.PlainText.Should().Be("first");
+        });
+        ran.Should().BeTrue();
+    }
+
+    [Fact]
     public async Task Tracked_nested_split_can_be_reviewed_and_undone()
     {
         var ran = await HeadlessUiThread.Run(() =>

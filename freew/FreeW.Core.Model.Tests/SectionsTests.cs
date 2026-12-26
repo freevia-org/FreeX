@@ -72,6 +72,7 @@ public class SectionsTests
             },
             LineNumberMode = LineNumberMode.Continuous,
             LineNumberCountBy = 5,
+            LineNumberDistanceTwips = 721,
             AutoHyphenation = true,
             VerticalAlignment = PageVerticalAlignment.Center,
             DifferentFirstPage = true,
@@ -107,6 +108,7 @@ public class SectionsTests
         clone.WatermarkOptions.Layout.Should().Be(WatermarkLayout.Horizontal);
         clone.LineNumberMode.Should().Be(LineNumberMode.Continuous);
         clone.LineNumberCountBy.Should().Be(5);
+        clone.LineNumberDistanceTwips.Should().Be(721);
         clone.AutoHyphenation.Should().BeTrue();
         clone.VerticalAlignment.Should().Be(PageVerticalAlignment.Center);
         clone.DifferentFirstPage.Should().BeTrue();

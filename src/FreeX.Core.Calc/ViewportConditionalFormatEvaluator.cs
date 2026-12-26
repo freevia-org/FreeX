@@ -435,7 +435,7 @@ internal static partial class ViewportConditionalFormatEvaluator
             CfRuleType.NotContainsText => MatchesTextRule(cf, value, TextRuleMatchKind.NotContains),
             CfRuleType.BeginsWith => MatchesTextRule(cf, value, TextRuleMatchKind.BeginsWith),
             CfRuleType.EndsWith => MatchesTextRule(cf, value, TextRuleMatchKind.EndsWith),
-            CfRuleType.DateOccurring => MatchesDateOccurring(cf, value, DateTime.Today),
+            CfRuleType.DateOccurring => MatchesDateOccurring(cf, value, DateTime.Today, workbook.Uses1904DateSystem),
             CfRuleType.Blanks => IsBlankValue(value),
             CfRuleType.NoBlanks => !IsBlankValue(value),
             CfRuleType.Errors => value is ErrorValue,

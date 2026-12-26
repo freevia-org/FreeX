@@ -546,7 +546,7 @@ internal static partial class ViewportConditionalFormatEvaluator
             System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Singleline | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
     }
 
-    internal static bool MatchesDateOccurring(ConditionalFormat cf, ScalarValue value, DateTime today)
+    internal static bool MatchesDateOccurring(ConditionalFormat cf, ScalarValue value, DateTime today, bool uses1904DateSystem = false)
     {
         // Like every other rule matcher in this file, accept both NumberValue and DateTimeValue
         // (via TryGetDouble): date arithmetic (e.g. =A1+1) always decays to a plain NumberValue
@@ -554,16 +554,10 @@ internal static partial class ViewportConditionalFormatEvaluator
         if (!TryGetDouble(value, out double serial))
             return false;
 
-        DateTime date;
-        try
-        {
-            date = DateTime.FromOADate(serial).Date;
-        }
-        catch (ArgumentException)
-        {
+        if (!ExcelDateSystem.TrySerialToDate(serial, uses1904DateSystem, out var date))
             return false;
-        }
 
+        date = date.Date;
         today = today.Date;
 
         return (cf.DateOccurringPeriod ?? "today") switch

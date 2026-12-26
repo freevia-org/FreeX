@@ -146,16 +146,19 @@ public sealed partial class MainWindow
     internal static ViewportModel ProjectFormulaTraceViewport(ViewportModel viewport) =>
         viewport.SplitPanes is null ? viewport : viewport with
         {
-            RowMetrics = ViewportGeometryPlanner.ProjectRows(viewport),
-            ColMetrics = ViewportGeometryPlanner.ProjectColumns(viewport)
+            RowMetrics = ViewportGeometryPlanner.ProjectRows(viewport, includeOverlappingMainMetrics: true),
+            ColMetrics = ViewportGeometryPlanner.ProjectColumns(viewport, includeOverlappingMainMetrics: true)
         };
 
-    private static FormulaTraceViewportProjection CreateFormulaTraceProjection(
+    internal static FormulaTraceViewportProjection CreateFormulaTraceProjection(
         ViewportModel viewport, bool showHeadings, double zoomFactor) =>
         FormulaTraceViewportProjection.FromSequentialVisibleMetrics(
             showHeadings ? GetRowHeaderWidth(viewport, zoomFactor) : 0,
             showHeadings ? GetColumnHeaderHeight(viewport, zoomFactor) : 0,
-            zoomFactor, MinimumDisplayedColumnWidth, MinimumDisplayedRowHeight);
+            zoomFactor, MinimumDisplayedColumnWidth, MinimumDisplayedRowHeight) with
+        {
+            PreferLastMetricOccurrence = viewport.SplitPanes is not null
+        };
 
     private bool TryNavigateFormulaTraceMarker(PointerPressedEventArgs args)
     {

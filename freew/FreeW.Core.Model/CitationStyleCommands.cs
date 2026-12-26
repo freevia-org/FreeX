@@ -29,7 +29,7 @@ public sealed class ApplyCitationStyleCommand(CitationStyle style) : IDocumentCo
         {
             _previousStyle = document.BibliographyStyle;
             _previousCitationResults = EnumerateRuns(document)
-                .Where(run => run.ComplexField?.Keyword == "CITATION")
+                .Where(run => run.ComplexField is { Keyword: "CITATION", IsLocked: false })
                 .Select(run => (run, run.Text))
                 .ToList();
             _previousBibliography = document.Blocks
@@ -43,7 +43,7 @@ public sealed class ApplyCitationStyleCommand(CitationStyle style) : IDocumentCo
         document.BibliographyStyle = style;
         foreach (var run in EnumerateRuns(document))
         {
-            if (run.ComplexField is { Keyword: "CITATION" } field)
+            if (run.ComplexField is { Keyword: "CITATION", IsLocked: false } field)
                 run.Text = Citations.ResolveCitationField(document, field, run.Text);
         }
 
@@ -100,80 +100,9 @@ public sealed class ApplyCitationStyleCommand(CitationStyle style) : IDocumentCo
     private static IEnumerable<Run> EnumerateRuns(TextDocument document)
     {
         var seen = new HashSet<Run>(ReferenceEqualityComparer.Instance);
-        foreach (var block in document.Blocks)
-            foreach (var run in EnumerateBlockRuns(block))
+        foreach (var story in DocumentFieldStories.Enumerate(document))
+            foreach (var run in story.Paragraph.Runs)
                 if (seen.Add(run))
                     yield return run;
-
-        foreach (var run in EnumerateHeadersFootersRuns(document.FinalSectionHeadersFooters))
-            if (seen.Add(run))
-                yield return run;
-    }
-
-    private static IEnumerable<Run> EnumerateBlockRuns(Block block)
-    {
-        switch (block)
-        {
-            case Paragraph paragraph:
-                foreach (var run in EnumerateParagraphRuns(paragraph))
-                    yield return run;
-                if (paragraph.SectionBreak is { } section)
-                    foreach (var run in EnumerateHeadersFootersRuns(section.HeadersFooters))
-                        yield return run;
-                break;
-            case Table table:
-                foreach (var paragraph in table.Rows
-                             .SelectMany(row => row.Cells)
-                             .SelectMany(cell => cell.Paragraphs))
-                    foreach (var run in EnumerateParagraphRuns(paragraph))
-                        yield return run;
-                break;
-        }
-    }
-
-    private static IEnumerable<Run> EnumerateParagraphRuns(Paragraph paragraph)
-    {
-        foreach (var run in paragraph.Runs)
-        {
-            yield return run;
-            if (run.Shape is { } shape)
-                foreach (var nested in shape.TextParagraphs.SelectMany(EnumerateParagraphRuns))
-                    yield return nested;
-            if (run.DrawingGroup is { } group)
-                foreach (var nested in EnumerateDrawingGroupRuns(group))
-                    yield return nested;
-        }
-    }
-
-    private static IEnumerable<Run> EnumerateDrawingGroupRuns(DrawingGroup group)
-    {
-        foreach (var child in group.Children)
-        {
-            if (child is Shape shape)
-                foreach (var run in shape.TextParagraphs.SelectMany(EnumerateParagraphRuns))
-                    yield return run;
-            if (child is DrawingGroup nested)
-                foreach (var run in EnumerateDrawingGroupRuns(nested))
-                    yield return run;
-        }
-    }
-
-    private static IEnumerable<Run> EnumerateHeadersFootersRuns(SectionHeadersFooters headersFooters)
-    {
-        foreach (var headerFooter in new[]
-                 {
-                     headersFooters.Header,
-                     headersFooters.Footer,
-                     headersFooters.EvenHeader,
-                     headersFooters.EvenFooter,
-                     headersFooters.FirstHeader,
-                     headersFooters.FirstFooter
-                 })
-        {
-            if (headerFooter is null)
-                continue;
-            foreach (var run in headerFooter.Paragraphs.SelectMany(EnumerateParagraphRuns))
-                yield return run;
-        }
     }
 }

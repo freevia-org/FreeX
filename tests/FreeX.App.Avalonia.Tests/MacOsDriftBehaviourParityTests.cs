@@ -1,5 +1,6 @@
 using System.Threading;
 
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
@@ -97,6 +98,37 @@ public sealed class MacOsDriftBehaviourParityTests
             window.Show();
 
             window.HandleSheetTabRightPress(second.Id).Should().BeTrue();
+            Dispatcher.UIThread.RunJobs();
+
+            window.Session.ActiveSheet.Id.Should().Be(second.Id);
+            window.IsSheetTabContextMenuOpenForTest(second.Id).Should().BeTrue();
+        });
+
+    [Fact]
+    public Task MacControlClickOnSheetTabOpensTheContextMenu() =>
+        Run(window =>
+        {
+            if (!OperatingSystem.IsMacOS())
+                return;
+
+            var first = window.Session.ActiveSheet.Id;
+            var second = window.Session.Workbook.AddSheet("Second");
+            window.Session.SelectSheet(second.Id);
+            window.Session.SelectSheet(first);
+            window.RefreshShellForTest();
+            window.Show();
+            window.Measure(new Size(1120, 720));
+            window.Arrange(new Rect(0, 0, 1120, 720));
+            window.UpdateLayout();
+            Dispatcher.UIThread.RunJobs();
+            var tab = window.SheetTabButtonForTest(second.Id)!;
+            var point = tab.TranslatePoint(new global::Avalonia.Point(
+                tab.Bounds.Width / 2, tab.Bounds.Height / 2), window)!.Value;
+            tab.Bounds.Width.Should().BeGreaterThan(0);
+
+            window.MouseMove(point, RawInputModifiers.None);
+            window.MouseDown(point, MouseButton.Left, RawInputModifiers.Control | RawInputModifiers.LeftMouseButton);
+            window.MouseUp(point, MouseButton.Left, RawInputModifiers.Control);
             Dispatcher.UIThread.RunJobs();
 
             window.Session.ActiveSheet.Id.Should().Be(second.Id);

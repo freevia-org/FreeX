@@ -6,6 +6,67 @@ namespace FreeP.App.Compositor.Tests;
 public sealed class ChartTrendlineRenderTests
 {
     [Fact]
+    public void ScenePlan_ExponentialUsesPositiveAuthoredIntercept()
+    {
+        var chart = new ChartShape { ChartType = ChartType.LineMarkers, Categories = { "A", "B", "C" } };
+        var series = new ChartSeries
+        {
+            Trendline = new ChartTrendline { Type = ChartTrendlineType.Exponential, Intercept = 2, DisplayEquation = true },
+        };
+        series.Values.AddRange(new double?[] { 4, 8, 16 });
+        chart.Series.Add(series);
+        var trend = ChartRenderPlanner.BuildScenePlan(chart, new ChartPlanRect(0, 0, 400, 300)).Trendlines.Single();
+        trend.Labels.Single().Text.Should().StartWith("y = 2e^");
+        trend.Labels.Single().Text.Should().Contain("0.693");
+
+        series.Trendline!.Intercept = 0;
+        ChartRenderPlanner.BuildScenePlan(chart, new ChartPlanRect(0, 0, 400, 300)).Trendlines.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(ChartTrendlineType.Linear)]
+    [InlineData(ChartTrendlineType.Polynomial)]
+    public void ScenePlan_UsesAuthoredInterceptWithOneBasedCategories(ChartTrendlineType type)
+    {
+        var chart = new ChartShape { ChartType = ChartType.LineMarkers, Categories = { "A", "B", "C", "D" } };
+        var series = new ChartSeries
+        {
+            Trendline = new ChartTrendline { Type = type, PolynomialOrder = 2, Intercept = 1, DisplayEquation = true },
+        };
+        series.Values.AddRange(new double?[] { 3, 5, 7, 9 });
+        chart.Series.Add(series);
+        var trend = ChartRenderPlanner.BuildScenePlan(chart, new ChartPlanRect(0, 0, 400, 300)).Trendlines.Single();
+        trend.Labels.Single().Text.Should().Contain("+ 1");
+        trend.Labels.Single().Text.Should().Contain("2x");
+    }
+
+    [Theory]
+    [InlineData(ChartType.Line, ChartSceneGeometryKind.Line)]
+    [InlineData(ChartType.Scatter, ChartSceneGeometryKind.Scatter)]
+    [InlineData(ChartType.Bubble, ChartSceneGeometryKind.Bubble)]
+    public void Trendline_ReverseHorizontalAxisMirrorsProjection(ChartType type, ChartSceneGeometryKind kind)
+    {
+        var chart = new ChartShape { ChartType = type };
+        chart.Categories.AddRange(["A", "B", "C"]);
+        var series = new ChartSeries { Trendline = new ChartTrendline() };
+        series.XValues.AddRange([1, 2, 3]);
+        series.Values.AddRange([2, 4, 6]);
+        chart.Series.Add(series);
+        var plot = new ChartPlanRect(20, 30, 400, 200);
+        var normal = ChartRenderPlanner.BuildTrendlinePrimitives(chart, plot, kind).Single().Segments;
+
+        chart.CategoryAxis.ReverseOrder = true;
+        var reversed = ChartRenderPlanner.BuildTrendlinePrimitives(chart, plot, kind).Single().Segments;
+        reversed.Count.Should().Be(normal.Count);
+        for (int i = 0; i < normal.Count; i++)
+        {
+            reversed[i].Start.X.Should().BeApproximately(plot.X + plot.Right - normal[i].Start.X, 0.001);
+            reversed[i].End.X.Should().BeApproximately(plot.X + plot.Right - normal[i].End.X, 0.001);
+            reversed[i].Start.Y.Should().BeApproximately(normal[i].Start.Y, 0.001);
+        }
+    }
+
+    [Fact]
     public void ScenePlan_RendersLinearTrendlineAcrossCategoryPlot()
     {
         var chart = new ChartShape { ChartType = ChartType.Line };

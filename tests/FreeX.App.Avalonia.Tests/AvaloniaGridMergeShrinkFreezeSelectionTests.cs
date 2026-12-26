@@ -29,8 +29,8 @@ public sealed class AvaloniaGridMergeShrinkFreezeSelectionTests
         // merge keeps rendering instead of leaving a blank hole. See
         // AvaloniaMainWindowGridRenderStage1Tests for full J4 coverage.
         source.Should().Contain(
-            "ViewportGeometryPlanner.ResolveVisibleMergeAnchor(fragmentMerge, rowMetrics, colMetrics) is { } primary",
-            "visible merge fragments must share the resolved primary anchor when frozen and scrolled bands overlap");
+            "ViewportGeometryPlanner.ResolveVisibleMergeAnchor(fragmentMerge, bandRows, bandColumns) is { } primary",
+            "visible merge fragments must share the resolved primary anchor within each split band");
         source.Should().Contain(
             "continue;",
             "the loop must skip adding a separate grid child for non-anchor merge members");

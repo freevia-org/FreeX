@@ -815,6 +815,30 @@ public sealed partial class XlsxFileAdapter : IFileAdapter, IWarningCollectingFi
                     sheet.SetCell(addr, cell);
             }
 
+            // ClosedXML does not expose extended Excel error codes as cell values. Restore
+            // these non-formula cells from the raw worksheet, including their cell style.
+            foreach (var ((row, col), error) in xmlLayout?.PlainExtendedErrors ?? [])
+            {
+                var existing = sheet.GetCell(row, col);
+                if (existing is not null)
+                {
+                    existing.Value = error;
+                    continue;
+                }
+
+                var xlCell = xlSheet.Cell((int)row, (int)col);
+                var errorCell = Cell.FromValue(error);
+                var styleId = GetRegisteredStyleId(
+                    xlCell, workbook, workbook.Theme, indexedColors, styleIdsByXlsxStyleValue,
+                    cellBorderStyles, cellGradientFills,
+                    populatedCellStyleIndexes is not null && populatedCellStyleIndexes.TryGetValue((row, col), out var errorStyleIndex)
+                        ? errorStyleIndex : null,
+                    styleIdsByNativeBorderStyleIndex, styleIdsByNativeGradientStyleIndex);
+                if (styleId is { } id)
+                    errorCell.StyleId = id;
+                sheet.SetCell(new CellAddress(sheet.Id, row, col), errorCell);
+            }
+
             // ClosedXML's CellsUsed() silently skips SharedString cells whose SST entry is an
             // empty string (t="s" with <v> pointing to SST[n]="").  Those cells are data cells
             // that carry a formula-empty-string value ("") and must be loaded as TextValue("").
@@ -1129,12 +1153,14 @@ public sealed partial class XlsxFileAdapter : IFileAdapter, IWarningCollectingFi
                 : xlSheet.PageSetup.FirstPageNumber;
             sheet.PrintBlackAndWhite = xlSheet.PageSetup.BlackAndWhite;
             sheet.PrintDraftQuality = xlSheet.PageSetup.DraftQuality;
-            sheet.PrintQualityDpi = xlSheet.PageSetup.HorizontalDpi > 0
-                ? xlSheet.PageSetup.HorizontalDpi
+            // ClosedXML supplies defaults for omitted attributes. Use the original XML
+            // when available so a vertical-only setting cannot become horizontal too.
+            sheet.PrintQualityDpi = xmlLayout is { } printLayout
+                ? printLayout.PrintQualityDpi
+                : xlSheet.PageSetup.HorizontalDpi > 0 ? xlSheet.PageSetup.HorizontalDpi : null;
+            sheet.PrintQualityVerticalDpi = xmlLayout is { } verticalPrintLayout
+                ? verticalPrintLayout.PrintQualityVerticalDpi
                 : xlSheet.PageSetup.VerticalDpi > 0 ? xlSheet.PageSetup.VerticalDpi : null;
-            sheet.PrintQualityVerticalDpi = xlSheet.PageSetup.VerticalDpi > 0
-                ? xlSheet.PageSetup.VerticalDpi
-                : null;
             sheet.PrintErrorValue = XlsxWorksheetPageSetupMapper.FromPrintErrorValue(xlSheet.PageSetup.PrintErrorValue);
             sheet.PrintComments = XlsxWorksheetPageSetupMapper.FromPrintComments(xlSheet.PageSetup.ShowComments);
             sheet.DifferentFirstPageHeaderFooter = xlSheet.PageSetup.DifferentFirstPageOnHF;
@@ -1165,6 +1191,20 @@ public sealed partial class XlsxFileAdapter : IFileAdapter, IWarningCollectingFi
                 XlsxWorksheetPageSetupMapper.FromHeaderFooterText(XlsxWorksheetPageSetupMapper.GetHeaderFooterText(xlSheet.PageSetup.Footer.Left, XLHFOccurrence.EvenPages)),
                 XlsxWorksheetPageSetupMapper.FromHeaderFooterText(XlsxWorksheetPageSetupMapper.GetHeaderFooterText(xlSheet.PageSetup.Footer.Center, XLHFOccurrence.EvenPages)),
                 XlsxWorksheetPageSetupMapper.FromHeaderFooterText(XlsxWorksheetPageSetupMapper.GetHeaderFooterText(xlSheet.PageSetup.Footer.Right, XLHFOccurrence.EvenPages)));
+            if (xmlLayout?.HeaderFooter is { } headerFooterXml)
+            {
+                // ClosedXML can interpret the second ampersand in &&L as a section marker.
+                // Read the original text so escaped markers and empty sections remain intact.
+                var ns = headerFooterXml.Name.Namespace;
+                WorksheetHeaderFooter Read(string name) =>
+                    XlsxCustomViewMapper.ReadHeaderFooter(headerFooterXml.Element(ns + name)?.Value);
+                sheet.PageHeader = Read("oddHeader");
+                sheet.PageFooter = Read("oddFooter");
+                sheet.FirstPageHeader = Read("firstHeader");
+                sheet.FirstPageFooter = Read("firstFooter");
+                sheet.EvenPageHeader = Read("evenHeader");
+                sheet.EvenPageFooter = Read("evenFooter");
+            }
             if (xlSheet.PageSetup.FirstRowToRepeatAtTop > 0 && xlSheet.PageSetup.LastRowToRepeatAtTop > 0)
             {
                 sheet.PrintTitleRows = new WorksheetRepeatRange(

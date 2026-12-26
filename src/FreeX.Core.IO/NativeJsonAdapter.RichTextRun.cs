@@ -69,6 +69,9 @@ public sealed partial class NativeJsonAdapter
         public bool? DoubleUnderline { get; set; }
 
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public bool? AccountingUnderline { get; set; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public int? Charset { get; set; }
 
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -117,6 +120,7 @@ public sealed partial class NativeJsonAdapter
             FontSize     = run.FontSize,
             VertAlign    = run.VertAlign,
             DoubleUnderline = run.DoubleUnderline,
+            AccountingUnderline = run.AccountingUnderline,
             Charset      = run.Charset,
             Family       = run.Family,
             Scheme       = run.Scheme,
@@ -185,7 +189,8 @@ public sealed partial class NativeJsonAdapter
         dto.DoubleUnderline,
         dto.Charset,
         dto.Family,
-        dto.Scheme);
+        dto.Scheme,
+        dto.AccountingUnderline);
 
     private static CellRunColor? ToCellRunColor(CellTextRunDto dto)
     {

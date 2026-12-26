@@ -83,6 +83,13 @@ public sealed partial class SelectionAdorner : Adorner, ISelectionAdornerSurface
     private SelectionAdornerState State => _controller.State;
 
     private SelectionAdornerState _state => State;
+    private IReadOnlyList<CanvasGesturePoint> _inkSelection = [];
+
+    public void UpdateInkSelection(IReadOnlyList<CanvasGesturePoint> points)
+    {
+        _inkSelection = points;
+        InvalidateVisual();
+    }
 
     // ── Construction ──────────────────────────────────────────────────────────────────────────
 
@@ -99,6 +106,11 @@ public sealed partial class SelectionAdorner : Adorner, ISelectionAdornerSurface
     protected override void OnRender(DrawingContext dc)
     {
         base.OnRender(dc);
+        if (_inkSelection.Count == 1)
+            dc.DrawEllipse(HandleFill, HandleBorder, new Point(_inkSelection[0].X, _inkSelection[0].Y), 4, 4);
+        for (var i = 1; i < _inkSelection.Count; i++)
+            dc.DrawLine(EditPointPreviewPen, new Point(_inkSelection[i - 1].X, _inkSelection[i - 1].Y),
+                new Point(_inkSelection[i].X, _inkSelection[i].Y));
 
         // The draw order (snap guides, marquee, selection boxes, geometry handles, previews) is the
         // shared SelectionAdornerDrawPlanner's; this adorner only maps each step onto WPF drawing.

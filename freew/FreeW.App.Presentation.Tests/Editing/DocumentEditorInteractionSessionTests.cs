@@ -88,6 +88,28 @@ public sealed class DocumentEditorInteractionSessionTests
     }
 
     [Fact]
+    public void SelectionProjectionIncludesEnclosedTablesAndNestedContent()
+    {
+        var table = Table.Create(2, 2);
+        table.Rows[0].Cells[0] = new TableCell("left");
+        table.Rows[0].Cells[1] = new TableCell("right");
+        table.Rows[1].Cells[0] = new TableCell("after");
+        var nested = Table.Create(1, 1);
+        nested.Rows[0].Cells[0] = new TableCell("nested");
+        table.Rows[1].Cells[0].NestedTables.Add(nested);
+        table.Rows[1].Cells[0].NestedTableParagraphOffsets.Add(0);
+        table.Rows[1].Cells[1] = new TableCell("bottom");
+        var session = SessionWith(new Paragraph("alpha"), table, new Paragraph("omega"));
+
+        var text = session.Interaction.ProjectSelectionText(new DocumentTextRange(
+            new DocumentTextPosition(2, 2), new DocumentTextPosition(0, 2)));
+
+        text.Should().Be("pha\nleft\tright\nnested\nafter\tbottom\nom");
+        TableContentProjection.Paragraphs(table).Select(p => p.PlainText)
+            .Should().Equal("left", "right", "nested", "after", "bottom");
+    }
+
+    [Fact]
     public void SelectionRangeProjectionsClampAndSkipNonTextBlocks()
     {
         var first = new Paragraph { Runs = { new Run("one"), new Run("two") } };

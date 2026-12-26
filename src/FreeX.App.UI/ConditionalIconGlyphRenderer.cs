@@ -1,3 +1,4 @@
+using Free.Shared.Drawing.ConditionalFormatting;
 using System.Collections.Concurrent;
 using System.Windows;
 using System.Windows.Media;

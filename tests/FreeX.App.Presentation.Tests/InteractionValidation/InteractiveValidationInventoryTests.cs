@@ -10,9 +10,9 @@ public sealed class InteractiveValidationInventoryTests
     [Fact]
     public void KeyboardShortcuts_ContainTheDocumentedLogicalScenariosByArea()
     {
-        InteractiveValidationInventory.KeyboardShortcuts.Should().HaveCount(95);
+        InteractiveValidationInventory.KeyboardShortcuts.Should().HaveCount(96);
         InteractiveValidationInventory.KeyboardShortcuts.Sum(scenario => scenario.Interactions.Count)
-            .Should().Be(284);
+            .Should().Be(286);
         InteractiveValidationInventory.KeyboardShortcuts
             .SelectMany(scenario => scenario.Interactions)
             .Count(interaction => interaction.Steps.Any(step => step.Modifiers.HasFlag(FreeKeyModifiers.Meta)))
@@ -36,7 +36,7 @@ public sealed class InteractiveValidationInventoryTests
                 ["Review"] = 2,
                 ["Ribbon"] = 1,
                 ["Row/Column"] = 2,
-                ["Selection"] = 8,
+                ["Selection"] = 9,
                 ["Sheet Tabs"] = 3,
                 ["UI"] = 4,
                 ["View"] = 4,

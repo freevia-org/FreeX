@@ -51,10 +51,9 @@ public sealed class InsertSectionBreakSectionScopeTests
 
         view.InsertSectionBreak(SectionBreakKind.NextPage);
 
-        // The new section-break paragraph was inserted right after the caret's own block (index 0).
+        // The leading half ends at the caret, before the original section boundary.
         var inserted = view.Document.Blocks
             .OfType<Paragraph>()
-            .Skip(1)
             .First(p => p.SectionBreak is not null);
 
         inserted.SectionBreak.Should().NotBeNull();
@@ -83,7 +82,7 @@ public sealed class InsertSectionBreakSectionScopeTests
 
         var inserted = view.Document.Blocks
             .OfType<Paragraph>()
-            .Skip(2)
+            .Skip(1)
             .First(p => p.SectionBreak is not null);
 
         var insertedPage = inserted.SectionBreak!.Page;

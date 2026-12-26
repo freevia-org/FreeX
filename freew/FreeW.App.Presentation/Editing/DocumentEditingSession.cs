@@ -70,6 +70,9 @@ public sealed record NamedStyleApplicationResult(
 /// </summary>
 public sealed class DocumentEditingSession
 {
+    internal void SetCitationFieldOptions(Run run, ComplexField field, string result) =>
+        _commands.Execute(new SetCitationFieldOptionsCommand(run, field, result));
+
     private readonly Func<string?> _revisionAuthor;
     private readonly Func<string?> _revisionDateXml;
     private DocumentCommandBus _commands;
@@ -1269,6 +1272,339 @@ public sealed class DocumentEditingSession
         return true;
     }
 
+    /// <summary>Split the body at the selection and end the leading section there.</summary>
+    public bool TryInsertBodySectionBreak(
+        DocumentTextRange range, Section section, out DocumentParagraphEditResult result)
+    {
+        ArgumentNullException.ThrowIfNull(section);
+        return TryInsertBodyBreak(range, section, out result);
+    }
+
+    /// <summary>Replace a body selection with a blank page, preserving the surrounding paragraphs.</summary>
+    public bool TryInsertBodyBlankPage(DocumentTextRange range, out DocumentParagraphEditResult result) =>
+        TryInsertBodyBreak(range.Normalize(), null, out result);
+
+    private bool TryInsertBodyBreak(
+        DocumentTextRange range, Section? section, out DocumentParagraphEditResult result)
+    {
+        result = default;
+        if (range.Start.BlockIndex == range.End.BlockIndex &&
+            range.Start.BlockIndex >= 0 && range.Start.BlockIndex < Document.Blocks.Count &&
+            Document.Blocks[range.Start.BlockIndex] is Paragraph bookmarked &&
+            (bookmarked.BookmarkNames.Count != 0 || bookmarked.BookmarkBoundaries.Count != 0))
+            return TryInsertRichBodySectionBreak(range, section, out result);
+
+        if (!TryResolveBodySpan(range, requireStructuralEdit: false, out var span, allowFlowBreaks: true))
+            return TryInsertRichBodySectionBreak(range, section, out result);
+
+        if (span.Start.BlockIndex == span.End.BlockIndex &&
+            Document.Blocks[span.Start.BlockIndex] is Paragraph source &&
+            source.Runs.Any(run => run.IsPageBreak || run.IsColumnBreak))
+        {
+            if (source.BookmarkBoundaries.Count != 0 || source.BookmarkNames.Count != 0 ||
+                source.DropCap is not null || source.PreservedNumbering is not null ||
+                source.ParagraphFormatRevision is not null ||
+                ContentControlInteractionPlanner.IsBlockContentControlLocked(source.BlockContentControl) ||
+                !source.Runs.All(run => IsPortableBodyTextRunCore(run, allowFlowBreaks: true)))
+                return false;
+
+            var head = CreateParagraph(source, keepStyle: true);
+            var tail = CreateParagraph(source, keepStyle: true);
+            var position = 0;
+            foreach (var run in source.Runs)
+            {
+                var end = position + run.Text.Length;
+                if (run.Text.Length == 0)
+                {
+                    if (position < span.Start.Offset)
+                        head.Runs.Add(RevisionEditPlanner.CloneRunWithText(run, string.Empty));
+                    else if (position >= span.End.Offset)
+                        tail.Runs.Add(RevisionEditPlanner.CloneRunWithText(run, string.Empty));
+                }
+                else
+                {
+                    var left = Math.Clamp(span.Start.Offset - position, 0, run.Text.Length);
+                    var right = Math.Clamp(span.End.Offset - position, 0, run.Text.Length);
+                    if (left > 0)
+                        head.Runs.Add(RevisionEditPlanner.CloneRunWithText(run, run.Text[..left]));
+                    if (right < run.Text.Length)
+                        tail.Runs.Add(RevisionEditPlanner.CloneRunWithText(run, run.Text[right..]));
+                }
+                position = end;
+            }
+            head.SectionBreak = section;
+            tail.SectionBreak = source.SectionBreak;
+            result = CompleteBodyBreakSplit(span.Start.BlockIndex, 1, head, tail, section);
+            return true;
+        }
+
+        if (!CanRestructure(span))
+            return TryInsertRichBodySectionBreak(range, section, out result);
+
+        var remaining = BuildRangeReplacement(span, string.Empty, null, default);
+        var offset = Math.Clamp(span.Start.Offset, 0, remaining.PlainText.Length);
+        var first = CreateParagraph(remaining, keepStyle: true);
+        AppendClonedRuns(first, remaining, 0, offset);
+        first.SectionBreak = section;
+        var second = CreateParagraph(remaining, keepStyle: true);
+        AppendClonedRuns(second, remaining, offset, remaining.PlainText.Length);
+        second.SectionBreak = remaining.SectionBreak;
+        var count = span.End.BlockIndex - span.Start.BlockIndex + 1;
+        result = CompleteBodyBreakSplit(span.Start.BlockIndex, count, first, second, section);
+        return true;
+    }
+
+    private DocumentParagraphEditResult CompleteBodyBreakSplit(
+        int index, int count, Paragraph first, Paragraph second, Section? section)
+    {
+        if (section is not null)
+        {
+            _commands.Execute(new ReplaceBlocksCommand(index, count, [first, second]));
+            return new DocumentParagraphEditResult(new DocumentTextPosition(index + 1, 0), count);
+        }
+
+        second.Formatting = second.Formatting with { PageBreakBefore = true };
+        // At the document start the leading empty paragraph is already the blank page.
+        if (index == 0 && first.PlainText.Length == 0 && first.Runs.Count == 0)
+        {
+            first.Formatting = ParagraphFormatting.Default;
+            first.StyleId = null;
+            _commands.Execute(new ReplaceBlocksCommand(index, count, [first, second]));
+            return new DocumentParagraphEditResult(new DocumentTextPosition(index, 0), count);
+        }
+
+        var blank = DocumentOps.CreatePageBreak();
+        _commands.Execute(new ReplaceBlocksCommand(index, count, [first, blank, second]));
+        return new DocumentParagraphEditResult(new DocumentTextPosition(index + 1, 0), count);
+    }
+
+    private bool TryInsertMultiParagraphSectionBreak(
+        DocumentTextRange range, Section? section, out DocumentParagraphEditResult result)
+    {
+        result = default;
+        var start = range.Start;
+        var end = range.End;
+        if (start.BlockIndex < 0 || end.BlockIndex >= Document.Blocks.Count ||
+            start.BlockIndex >= end.BlockIndex || Document.Blocks[start.BlockIndex] is not Paragraph firstSource ||
+            Document.Blocks[end.BlockIndex] is not Paragraph lastSource)
+            return false;
+
+        var first = CreateParagraph(firstSource, keepStyle: true);
+        var second = CreateParagraph(firstSource, keepStyle: true);
+        var mapped = new List<(BookmarkBoundary Boundary, bool Selected, bool First, int Index, bool PublicName)>();
+        for (var block = start.BlockIndex; block <= end.BlockIndex; block++)
+        {
+            if (Document.Blocks[block] is not Paragraph source ||
+                !ReferenceEquals(source.BlockContentControl, firstSource.BlockContentControl) ||
+                !ReferenceEquals(source.BlockCustomXml, firstSource.BlockCustomXml) ||
+                ContentControlInteractionPlanner.IsBlockContentControlLocked(source.BlockContentControl) ||
+                source.SpanningFieldStart is not null || source.SpanningFieldOwner is not null || source.EndsSpanningField ||
+                source.DropCap is not null || source.Frame is not null || source.FrameHorizontalAlignment is not null ||
+                source.LegacyTextBoxFrame is not null || source.PreservedNumbering is not null ||
+                source.ParagraphFormatRevision is not null || source.MarkRevision != RevisionKind.None)
+                return false;
+
+            var isFirst = block == start.BlockIndex;
+            var isLast = block == end.BlockIndex;
+            var length = source.PlainText.Length;
+            var from = isFirst ? Math.Clamp(start.Offset, 0, length) : 0;
+            var to = isLast ? Math.Clamp(end.Offset, 0, length) : length;
+            var positions = new (int Offset, int FirstIndex, int SecondIndex)[source.Runs.Count + 1];
+            var offset = 0;
+            for (var index = 0; index < source.Runs.Count; index++)
+            {
+                var run = source.Runs[index];
+                positions[index] = (offset, first.Runs.Count, second.Runs.Count);
+                var left = isFirst ? Math.Clamp(from - offset, 0, run.Text.Length) : 0;
+                var right = isLast ? Math.Clamp(to - offset, 0, run.Text.Length) : run.Text.Length;
+                var removed = run.Text.Length == 0
+                    ? !(isFirst && offset < from || isLast && offset >= to)
+                    : left < right;
+                if (!IsPortableBodyTextRunCore(run, allowFlowBreaks: true))
+                {
+                    var partial = left > 0 && left < run.Text.Length || right > 0 && right < run.Text.Length;
+                    var wholeRemoval = removed && (run.Text.Length == 0 || left == 0 && right == run.Text.Length);
+                    if (partial || removed && (!wholeRemoval || !CanRemoveWholeSectionRun(source, index, from, to)))
+                        return false;
+                }
+
+                if (run.Text.Length == 0)
+                {
+                    if (isFirst && offset < from)
+                        first.Runs.Add(RevisionEditPlanner.CloneRunWithText(run, run.Text));
+                    else if (isLast && offset >= to)
+                        second.Runs.Add(RevisionEditPlanner.CloneRunWithText(run, run.Text));
+                }
+                else
+                {
+                    if (left > 0)
+                        first.Runs.Add(RevisionEditPlanner.CloneRunWithText(run, run.Text[..left]));
+                    if (isLast && right < run.Text.Length)
+                        second.Runs.Add(RevisionEditPlanner.CloneRunWithText(run, run.Text[right..]));
+                }
+                offset += run.Text.Length;
+            }
+            positions[^1] = (offset, first.Runs.Count, second.Runs.Count);
+
+            void Map(BookmarkBoundary boundary, bool publicName)
+            {
+                var position = positions[Math.Clamp(boundary.RunIndex, 0, source.Runs.Count)];
+                var before = isFirst && position.Offset < from;
+                var after = isLast && position.Offset >= to;
+                mapped.Add((boundary, !before && !after, before,
+                    before ? position.FirstIndex : after ? position.SecondIndex : 0, publicName));
+            }
+
+            foreach (var boundary in source.BookmarkBoundaries)
+                Map(boundary, boundary.Name is { } name && source.BookmarkNames.Contains(name));
+            foreach (var name in source.BookmarkNames)
+            {
+                if (source.BookmarkBoundaries.Any(b => b.Kind == BookmarkBoundaryKind.Start && b.Name == name))
+                    continue;
+                var key = Guid.NewGuid().ToString("N");
+                Map(new BookmarkBoundary(key, BookmarkBoundaryKind.Start, 0, name), true);
+                Map(new BookmarkBoundary(key, BookmarkBoundaryKind.End, source.Runs.Count), false);
+            }
+        }
+
+        var deletedPairs = mapped.Where(item => item.Selected).GroupBy(item => item.Boundary.PairKey)
+            .Where(group => group.Any(item => item.Boundary.Kind == BookmarkBoundaryKind.Start) &&
+                            group.Any(item => item.Boundary.Kind == BookmarkBoundaryKind.End))
+            .Select(group => group.Key).ToHashSet(StringComparer.Ordinal);
+        foreach (var item in mapped)
+        {
+            if (deletedPairs.Contains(item.Boundary.PairKey))
+                continue;
+            var inFirst = item.Selected ? item.Boundary.Kind == BookmarkBoundaryKind.End : item.First;
+            var paragraph = inFirst ? first : second;
+            var index = item.Selected ? inFirst ? first.Runs.Count : 0 : item.Index;
+            paragraph.BookmarkBoundaries.Add(item.Boundary with { RunIndex = index });
+            if (item.PublicName && item.Boundary.Name is { } name && !paragraph.BookmarkNames.Contains(name))
+                paragraph.BookmarkNames.Add(name);
+        }
+        first.SectionBreak = section;
+        second.SectionBreak = lastSource.SectionBreak;
+        second.MarkFormatting = lastSource.MarkFormatting;
+        if (section is null)
+        {
+            second.Formatting = lastSource.Formatting;
+            second.StyleId = lastSource.StyleId;
+        }
+        var count = end.BlockIndex - start.BlockIndex + 1;
+        result = CompleteBodyBreakSplit(start.BlockIndex, count, first, second, section);
+        return true;
+    }
+
+    private bool TryInsertRichBodySectionBreak(
+        DocumentTextRange range, Section? section, out DocumentParagraphEditResult result)
+    {
+        if (range.Start.BlockIndex != range.End.BlockIndex)
+            return TryInsertMultiParagraphSectionBreak(range, section, out result);
+
+        result = default;
+        if (range.Start.BlockIndex != range.End.BlockIndex ||
+            range.Start.BlockIndex < 0 || range.Start.BlockIndex >= Document.Blocks.Count ||
+            Document.Blocks[range.Start.BlockIndex] is not Paragraph source ||
+            ContentControlInteractionPlanner.IsBlockContentControlLocked(source.BlockContentControl) ||
+            source.SpanningFieldStart is not null || source.SpanningFieldOwner is not null || source.EndsSpanningField ||
+            source.DropCap is not null || source.Frame is not null || source.FrameHorizontalAlignment is not null ||
+            source.LegacyTextBoxFrame is not null || source.PreservedNumbering is not null ||
+            source.ParagraphFormatRevision is not null || source.MarkRevision != RevisionKind.None)
+            return false;
+
+        var start = Math.Clamp(range.Start.Offset, 0, source.PlainText.Length);
+        var endOffset = Math.Clamp(range.End.Offset, start, source.PlainText.Length);
+        var first = CreateParagraph(source, keepStyle: true);
+        var second = CreateParagraph(source, keepStyle: true);
+        var boundaries = new (int Offset, int FirstIndex, int SecondIndex)[source.Runs.Count + 1];
+        var position = 0;
+        for (var index = 0; index < source.Runs.Count; index++)
+        {
+            var run = source.Runs[index];
+            boundaries[index] = (position, first.Runs.Count, second.Runs.Count);
+            var end = position + run.Text.Length;
+            if (run.Text.Length == 0)
+            {
+                if (position < start)
+                    first.Runs.Add(RevisionEditPlanner.CloneRunWithText(run, run.Text));
+                else if (position >= endOffset)
+                    second.Runs.Add(RevisionEditPlanner.CloneRunWithText(run, run.Text));
+                else if (!IsPortableBodyTextRunCore(run, allowFlowBreaks: true) &&
+                    !CanRemoveWholeSectionRun(source, index, start, endOffset))
+                    return false;
+            }
+            else
+            {
+                var left = Math.Clamp(start - position, 0, run.Text.Length);
+                var right = Math.Clamp(endOffset - position, 0, run.Text.Length);
+                if (!IsPortableBodyTextRunCore(run, allowFlowBreaks: true))
+                {
+                    var partial = left > 0 && left < run.Text.Length || right > 0 && right < run.Text.Length;
+                    var wholeRemoval = left == 0 && right == run.Text.Length;
+                    if (partial || left != right && (!wholeRemoval || !CanRemoveWholeSectionRun(source, index, start, endOffset)))
+                        return false;
+                }
+                if (left > 0)
+                    first.Runs.Add(RevisionEditPlanner.CloneRunWithText(run, run.Text[..left]));
+                if (right < run.Text.Length)
+                    second.Runs.Add(RevisionEditPlanner.CloneRunWithText(run, run.Text[right..]));
+            }
+            position = end;
+        }
+        boundaries[^1] = (position, first.Runs.Count, second.Runs.Count);
+
+        var deletedPairs = source.BookmarkBoundaries
+            .Where(boundary =>
+            {
+                var offset = boundaries[Math.Clamp(boundary.RunIndex, 0, source.Runs.Count)].Offset;
+                return offset >= start && offset < endOffset;
+            })
+            .GroupBy(boundary => boundary.PairKey)
+            .Where(group => group.Any(b => b.Kind == BookmarkBoundaryKind.Start) &&
+                            group.Any(b => b.Kind == BookmarkBoundaryKind.End))
+            .Select(group => group.Key).ToHashSet(StringComparer.Ordinal);
+
+        foreach (var boundary in source.BookmarkBoundaries)
+        {
+            if (deletedPairs.Contains(boundary.PairKey))
+                continue;
+            var target = boundaries[Math.Clamp(boundary.RunIndex, 0, source.Runs.Count)];
+            var inFirst = target.Offset < start ||
+                target.Offset < endOffset && boundary.Kind == BookmarkBoundaryKind.End;
+            var index = target.Offset < start ? target.FirstIndex :
+                target.Offset >= endOffset ? target.SecondIndex : inFirst ? first.Runs.Count : 0;
+            var paragraph = inFirst ? first : second;
+            paragraph.BookmarkBoundaries.Add(boundary with { RunIndex = index });
+            if (boundary.Kind == BookmarkBoundaryKind.Start && boundary.Name is { } name &&
+                source.BookmarkNames.Contains(name) && !paragraph.BookmarkNames.Contains(name))
+                paragraph.BookmarkNames.Add(name);
+        }
+
+        // A newly authored whole-paragraph bookmark has no explicit boundaries. After a split it
+        // must span both paragraphs, rather than being duplicated or shortened to one half.
+        foreach (var name in source.BookmarkNames)
+        {
+            if (source.BookmarkBoundaries.Any(boundary => boundary.Name == name && deletedPairs.Contains(boundary.PairKey)))
+                continue;
+            if (source.BookmarkBoundaries.Any(boundary =>
+                boundary.Kind == BookmarkBoundaryKind.Start && boundary.Name == name))
+                continue;
+
+            if (start == 0 && endOffset == source.PlainText.Length && start != endOffset)
+                continue;
+            var key = Guid.NewGuid().ToString("N");
+            first.BookmarkNames.Add(name);
+            first.BookmarkBoundaries.Insert(0, new BookmarkBoundary(key, BookmarkBoundaryKind.Start, 0, name));
+            second.BookmarkBoundaries.Add(new BookmarkBoundary(key, BookmarkBoundaryKind.End, second.Runs.Count));
+        }
+
+        first.SectionBreak = section;
+        second.SectionBreak = source.SectionBreak;
+        second.MarkFormatting = source.MarkFormatting;
+        result = CompleteBodyBreakSplit(range.Start.BlockIndex, 1, first, second, section);
+        return true;
+    }
+
     /// <summary>
     /// Inserts tracked text at a model-relative body caret. Formatting and hyperlink state inherit from
     /// the character immediately before the caret, matching the WPF renderer's established behavior.
@@ -1339,6 +1675,183 @@ public sealed class DocumentEditingSession
             inheritHyperlink: false,
             hyperlink,
             out result);
+
+    /// <summary>Marks a whole body containing tables as deleted, retaining a tracked insertion point.</summary>
+    public bool TryDeleteWholeBodyTableSelectionAsRevision(out DocumentTextEditResult result)
+    {
+        result = default;
+        if (Document.Blocks.Count == 0 || !Document.Blocks.Any(block => block is Table))
+            return false;
+
+        var author = ResolveRevisionAuthor();
+        var date = _revisionDateXml();
+        // A structural mark cannot represent both an insertion and a deletion by different authors.
+        // Refuse that case before changing anything rather than overwriting the earlier revision.
+        foreach (var block in Document.Blocks)
+        {
+            if (block is Paragraph { MarkRevision: RevisionKind.Inserted }) return false;
+            if (block is Table table && table.Rows.Any(row => row.RowRevision == RevisionKind.Inserted
+                && !string.Equals(row.RowRevisionAuthor, author, StringComparison.Ordinal))) return false;
+            if (block is not (Paragraph or Table)) return false;
+        }
+
+        var replacement = new List<Block>
+        {
+            new Paragraph
+            {
+                MarkRevision = RevisionKind.Inserted,
+                MarkRevisionAuthor = author,
+                MarkRevisionDateXml = date
+            }
+        };
+        foreach (var block in Document.Blocks)
+        {
+            var copy = DocumentModelCloner.CloneBlock(block, RevisionClonePolicy.Preserve);
+            if (copy is Paragraph paragraph)
+            {
+                RevisionEditPlanner.DeleteRangeAsRevision(paragraph, 0, paragraph.PlainText.Length, author, date);
+                for (var index = paragraph.Runs.Count - 1; index >= 0; index--)
+                {
+                    var run = paragraph.Runs[index];
+                    if (run.Text.Length != 0 || !RevisionEditPlanner.RunCarriesNonTextContent(run)) continue;
+                    if (run.Revision == RevisionKind.Inserted && run.RevisionAuthor == author)
+                        paragraph.Runs.RemoveAt(index);
+                    else if (run.Revision != RevisionKind.Deleted)
+                    {
+                        run.Revision = RevisionKind.Deleted;
+                        run.RevisionAuthor = author;
+                        run.RevisionDateXml = date;
+                    }
+                }
+                if (paragraph.MarkRevision == RevisionKind.None)
+                {
+                    paragraph.MarkRevision = RevisionKind.Deleted;
+                    paragraph.MarkRevisionAuthor = author;
+                    paragraph.MarkRevisionDateXml = date;
+                }
+            }
+            else if (copy is Table table)
+            {
+                for (var index = table.Rows.Count - 1; index >= 0; index--)
+                {
+                    var row = table.Rows[index];
+                    if (row.RowRevision == RevisionKind.Inserted)
+                        table.Rows.RemoveAt(index);
+                    else if (row.RowRevision == RevisionKind.None)
+                    {
+                        row.RowRevision = RevisionKind.Deleted;
+                        row.RowRevisionAuthor = author;
+                        row.RowRevisionDateXml = date;
+                    }
+                }
+                if (table.Rows.Count == 0) continue;
+            }
+            replacement.Add(copy);
+        }
+        _commands.Execute(new ReplaceBlocksCommand(0, Document.Blocks.Count, replacement));
+        result = new DocumentTextEditResult(new DocumentTextPosition(0, 0), KeptDeletedText: true);
+        return true;
+    }
+
+    public bool TryDeleteTableBoundarySelectionAsRevision(
+        DocumentTextRange range,
+        out DocumentTextEditResult result)
+    {
+        result = default;
+        var normalized = range.Normalize();
+        var first = normalized.Start.BlockIndex;
+        var last = normalized.End.BlockIndex;
+        if (first < 0 || last >= Document.Blocks.Count || first >= last
+            || Document.Blocks[first] is not (Paragraph or Table)
+            || Document.Blocks[last] is not (Paragraph or Table)
+            || Document.Blocks[first] is not Paragraph && Document.Blocks[last] is not Paragraph
+            || Document.Blocks.Skip(first).Take(last - first + 1).Any(block => block is not (Paragraph or Table)))
+            return false;
+        if (Document.Blocks[first] is Table && normalized.Start.Offset != 0
+            || Document.Blocks[last] is Table && normalized.End.Offset != 1)
+            return false;
+
+        var author = ResolveRevisionAuthor();
+        var date = _revisionDateXml();
+        foreach (var block in Document.Blocks.Skip(first).Take(last - first + 1))
+        {
+            if (block is Paragraph { MarkRevision: RevisionKind.Inserted }) return false;
+            if (block is Table table && table.Rows.Any(row => row.RowRevision == RevisionKind.Inserted
+                && !string.Equals(row.RowRevisionAuthor, author, StringComparison.Ordinal))) return false;
+        }
+
+        var replacement = new List<Block>();
+        Paragraph? caretParagraph = null;
+        var caretOffset = 0;
+        for (var index = first; index <= last; index++)
+        {
+            var source = Document.Blocks[index];
+            var copy = DocumentModelCloner.CloneBlock(source, RevisionClonePolicy.Preserve);
+            if (copy is Paragraph paragraph)
+            {
+                var start = index == first ? normalized.Start.Offset : 0;
+                var end = index == last ? normalized.End.Offset : paragraph.PlainText.Length;
+                RevisionEditPlanner.DeleteRangeAsRevision(paragraph, start, end, author, date);
+                for (var runIndex = paragraph.Runs.Count - 1; runIndex >= 0; runIndex--)
+                {
+                    var run = paragraph.Runs[runIndex];
+                    if (run.Text.Length != 0 || !RevisionEditPlanner.RunCarriesNonTextContent(run)) continue;
+                    if (run.Revision == RevisionKind.Inserted && run.RevisionAuthor == author)
+                        paragraph.Runs.RemoveAt(runIndex);
+                    else if (run.Revision != RevisionKind.Deleted)
+                    {
+                        run.Revision = RevisionKind.Deleted;
+                        run.RevisionAuthor = author;
+                        run.RevisionDateXml = date;
+                    }
+                }
+                var paragraphIsFullySelected =
+                    index > first && index < last
+                    || index == first && start == 0
+                    || index == last && end == paragraph.PlainText.Length && paragraph.PlainText.Length > 0;
+                if (paragraphIsFullySelected && paragraph.MarkRevision == RevisionKind.None)
+                {
+                    paragraph.MarkRevision = RevisionKind.Deleted;
+                    paragraph.MarkRevisionAuthor = author;
+                    paragraph.MarkRevisionDateXml = date;
+                }
+                replacement.Add(paragraph);
+                if (ReferenceEquals(source, Document.Blocks[first]))
+                {
+                    caretParagraph = paragraph;
+                    caretOffset = start;
+                }
+                else if (index == last)
+                {
+                    caretParagraph = paragraph;
+                    caretOffset = 0;
+                }
+            }
+            else if (copy is Table copiedTable)
+            {
+                for (var rowIndex = copiedTable.Rows.Count - 1; rowIndex >= 0; rowIndex--)
+                {
+                    var row = copiedTable.Rows[rowIndex];
+                    if (row.RowRevision == RevisionKind.Inserted)
+                        copiedTable.Rows.RemoveAt(rowIndex);
+                    else if (row.RowRevision == RevisionKind.None)
+                    {
+                        row.RowRevision = RevisionKind.Deleted;
+                        row.RowRevisionAuthor = author;
+                        row.RowRevisionDateXml = date;
+                    }
+                }
+                if (copiedTable.Rows.Count > 0) replacement.Add(copiedTable);
+            }
+        }
+        if (caretParagraph is null) return false;
+        var caretBlock = first + replacement.IndexOf(caretParagraph);
+        _commands.Execute(new ReplaceBlocksCommand(first, last - first + 1, replacement));
+        result = new DocumentTextEditResult(
+            new DocumentTextPosition(caretBlock, Math.Clamp(caretOffset, 0, caretParagraph.PlainText.Length)),
+            KeptDeletedText: true);
+        return true;
+    }
 
     /// <summary>
     /// Marks a body range as deleted. Forward Delete can advance past retained struck text; Backspace and
@@ -1642,7 +2155,8 @@ public sealed class DocumentEditingSession
     private bool TryResolveBodySpan(
         DocumentTextRange range,
         bool requireStructuralEdit,
-        out DocumentTextRange span)
+        out DocumentTextRange span,
+        bool allowFlowBreaks = false)
     {
         span = range.Normalize();
         if (span.Anchor.BlockIndex < 0
@@ -1655,7 +2169,10 @@ public sealed class DocumentEditingSession
         for (var blockIndex = span.Anchor.BlockIndex; blockIndex <= span.Active.BlockIndex; blockIndex++)
         {
             if (Document.Blocks[blockIndex] is not Paragraph paragraph
-                || !IsPortableBodyTextParagraph(paragraph)
+                || !(IsPortableBodyTextParagraph(paragraph) ||
+                    allowFlowBreaks && paragraph.BookmarkBoundaries.Count == 0 &&
+                    !ContentControlInteractionPlanner.IsBlockContentControlLocked(paragraph.BlockContentControl) &&
+                    paragraph.Runs.All(run => IsPortableBodyTextRunCore(run, allowFlowBreaks: true)))
                 || requireStructuralEdit && !CanRestructure(paragraph))
             {
                 return false;
@@ -1904,7 +2421,33 @@ public sealed class DocumentEditingSession
     /// </summary>
     private static Section? SurvivingSectionBreak(Paragraph earlier, Paragraph later) => later.SectionBreak;
 
-    private static bool IsPortableBodyTextRun(Run run) =>
+    // References and revision markup need their own deletion workflow; ordinary fields and drawings
+    // can be removed intact when the selection covers the entire run.
+    private static bool CanRemoveWholeSectionRun(Paragraph paragraph, int index, int start, int end)
+    {
+        var run = paragraph.Runs[index];
+        if (run.FootnoteId is not null || run.EndnoteId is not null || run.CommentId is not null || run.IsCommentReference ||
+            run.Revision != RevisionKind.None || run.FormatRevision is not null || run.MoveRevisionId is not null ||
+            !ContentControlInteractionPlanner.CanDeleteContentControl(run.Control))
+            return false;
+
+        if (run.Control is not { } control)
+            return true;
+
+        var first = index;
+        var last = index;
+        while (first > 0 && ReferenceEquals(paragraph.Runs[first - 1].Control, control))
+            first--;
+        while (last + 1 < paragraph.Runs.Count && ReferenceEquals(paragraph.Runs[last + 1].Control, control))
+            last++;
+        var controlStart = paragraph.Runs.Take(first).Sum(item => item.Text.Length);
+        var controlEnd = controlStart + paragraph.Runs.Skip(first).Take(last - first + 1).Sum(item => item.Text.Length);
+        return start <= controlStart && (controlEnd == controlStart ? end > controlEnd : end >= controlEnd);
+    }
+
+    private static bool IsPortableBodyTextRun(Run run) => IsPortableBodyTextRunCore(run, allowFlowBreaks: false);
+
+    private static bool IsPortableBodyTextRunCore(Run run, bool allowFlowBreaks) =>
         run.Image is null
         && run.Equation is null
         && run.Shape is null
@@ -1924,8 +2467,8 @@ public sealed class DocumentEditingSession
         && run.FootnoteId is null
         && run.EndnoteId is null
         && !run.IsCommentReference
-        && !run.IsPageBreak
-        && !run.IsColumnBreak
+        && (allowFlowBreaks || !run.IsPageBreak)
+        && (allowFlowBreaks || !run.IsColumnBreak)
         && run.Control is null
         && run.MoveRevisionId is null;
 

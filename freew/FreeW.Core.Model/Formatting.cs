@@ -21,13 +21,13 @@ public enum LineSpacingRule { Multiple, AtLeast, Exact }
 public enum ListKind { None, Bullet, Number, MultiLevel }
 
 /// <summary>Horizontal alignment of text at a paragraph tab stop (maps to OOXML w:tab/@w:val).</summary>
-public enum TabStopAlignment { Left, Center, Right, Decimal }
+public enum TabStopAlignment { Left, Center, Right, Decimal, Bar }
 
 /// <summary>
 /// Leader fill drawn across the empty space a tab character jumps over (maps to OOXML
 /// w:tab/@w:leader). <see cref="None"/> leaves the gap blank.
 /// </summary>
-public enum TabLeader { None, Dots, Dashes, Underline }
+public enum TabLeader { None, Dots, Dashes, Underline, Heavy, MiddleDot }
 
 /// <summary>
 /// Immutable paragraph tab stop (pPr/w:tabs/w:tab). Round-trips to docx as a single
@@ -486,6 +486,9 @@ public sealed record RunFormatting
 /// </summary>
 public sealed record ParagraphFormatting
 {
+    /// <summary>Null inherits; true interprets the left/right indents as inside/outside.</summary>
+    public bool? MirrorIndents { get; init; }
+
     public TextAlignment Alignment { get; init; } = TextAlignment.Left;
 
     /// <summary>

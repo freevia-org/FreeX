@@ -28,6 +28,39 @@ public sealed class R188_AvaloniaEndHomeAndFrozenHomeTests
     private static readonly HeadlessUnitTestSession Session =
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(RibbonHeadlessApp).Assembly);
 
+    [Theory]
+    [InlineData(0u, 0u)]
+    [InlineData(4u, 5u)]
+    public async Task CtrlHome_UsesThisWindowsFreezeCounts(uint rows, uint columns)
+    {
+        await Session.Dispatch(async () =>
+        {
+            var window = new MainWindow([]);
+            var sheet = window.Session.Workbook.AddSheet("WindowFreezeFixture");
+            try
+            {
+                window.Session.SelectSheet(sheet.Id);
+                window.Session.SetFreezePanes(rows, columns).Success.Should().BeTrue();
+                // Another window can leave different freeze counts on the shared sheet.
+                sheet.FrozenRows = 2;
+                sheet.FrozenCols = 3;
+                window.Session.SelectCell(new CellAddress(sheet.Id, 20, 20));
+
+                await window.RaiseKeyDownForTest(
+                    new KeyEventArgs { Key = Key.Home, KeyModifiers = KeyModifiers.Control });
+
+                window.Session.ActiveCell.Should().Be(new CellAddress(sheet.Id, rows + 1, columns + 1));
+            }
+            finally
+            {
+                window.AllowCloseWithoutDirtyPromptForParityCapture();
+                window.Close();
+            }
+
+            return true;
+        }, CancellationToken.None);
+    }
+
     [Fact]
     public async Task EndThenHome_JumpsToTheUsedRangeEndLikeCtrlEnd()
     {

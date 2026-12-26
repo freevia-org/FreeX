@@ -189,6 +189,17 @@ public sealed class DocumentEditorInteractionSession
         var hasSelectedParagraph = false;
         for (var blockIndex = range.Start.BlockIndex; blockIndex <= range.End.BlockIndex; blockIndex++)
         {
+            if (blockIndex >= range.Start.BlockIndex && blockIndex <= range.End.BlockIndex
+                && _editing.Document.Blocks[blockIndex] is Table table
+                && (blockIndex > range.Start.BlockIndex || range.Start.Offset == 0)
+                && (blockIndex < range.End.BlockIndex || range.End.Offset >= 1)
+                && TableContentProjection.Paragraphs(table).Any())
+            {
+                if (hasSelectedParagraph) text.Append('\n');
+                text.Append(TableContentProjection.PlainText(table));
+                hasSelectedParagraph = true;
+                continue;
+            }
             if (_editing.Document.Blocks[blockIndex] is not Paragraph paragraph)
                 continue;
 

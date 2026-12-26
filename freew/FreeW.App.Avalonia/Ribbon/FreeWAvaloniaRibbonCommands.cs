@@ -1083,7 +1083,9 @@ internal static class FreeWAvaloniaRibbonCommands
         new(
             HasSelection: () => requiredKind == "Shape"
                 ? editor.SelectedFloatingShape() is not null
-                : editor.SelectedFloatingInfo?.Kind == requiredKind,
+                : requiredKind == "Image"
+                    ? editor.SelectedFloatingImage() is not null
+                    : editor.SelectedFloatingInfo?.Kind == requiredKind,
             ApplyPosition: position =>
             {
                 if (requiredKind == "Shape")
@@ -1238,7 +1240,7 @@ internal static class FreeWAvaloniaRibbonCommands
             HasSelection: target => target == ObjectFormatTarget.Picture
                 ? editor.SelectedFloatingImage() is not null
                 : editor.SelectedFloatingShape() is not null,
-            HasTransformSelection: () => editor.SelectedFloatingInfo is not null,
+            HasTransformSelection: () => editor.SelectedDrawingObjectInfo is not null,
             ApplyWrap: (_, wrapping) => editor.SetFloatingWrap(wrapping),
             ApplyTransform: (_, command) =>
             {

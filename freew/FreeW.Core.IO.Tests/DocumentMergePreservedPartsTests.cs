@@ -125,6 +125,25 @@ public class DocumentMergePreservedPartsTests
     }
 
     [Fact]
+    public void Merge_RemapsEveryCitationSourceWithoutRewritingSwitchValues()
+    {
+        var source = new TextDocument();
+        source.Sources.Add(new Source { Tag = "First Source", Author = "First", Year = "2020" });
+        source.Sources.Add(new Source { Tag = "Second", Author = "Second", Year = "2021" });
+        source.Blocks.Add(new Paragraph { Runs = { Run.ComplexFieldRun(
+            " CITATION \\l 1033 \"First Source\" \\f \"see First Source\" \\m Second \\s \"Second\" ", "cached") } });
+        var target = new TextDocument();
+        target.Sources.Add(new Source { Tag = "First Source", Author = "Other", Year = "2000" });
+        target.Sources.Add(new Source { Tag = "Second", Author = "Other", Year = "2001" });
+
+        DocumentMerge.Merge(target, 0, source);
+        var reread = DocxReader.Read(new MemoryStream(WriteBytes(target)));
+        reread.Sources.Select(s => s.Tag).Should().Contain("First Source_FreeW1").And.Contain("Second_FreeW1");
+        reread.Blocks.OfType<Paragraph>().Single().Runs.Single().ComplexField!.Instruction.Should().Be(
+            " CITATION \\l 1033 \"First Source_FreeW1\" \\f \"see First Source\" \\m Second_FreeW1 \\s \"Second\" ");
+    }
+
+    [Fact]
     public void Merge_WritesTransferredSectionBreakAndHeaderFooter()
     {
         var source = new TextDocument();

@@ -8,6 +8,48 @@ namespace FreeX.Core.Commands;
 public static class AutoFilterRangeResolver
 {
     /// <summary>
+    /// Rows available in a column's filter checklist. The column's own filter is ignored so
+    /// previously deselected values can be restored, while other columns still constrain it.
+    /// </summary>
+    public static IEnumerable<uint> EnumerateChecklistRows(Sheet sheet, GridRange range, uint column)
+    {
+        ArgumentNullException.ThrowIfNull(sheet);
+        var valueFilters = sheet.ActiveValueFilterColumns
+            .Where(pair => pair.Key != column && pair.Key >= range.Start.Col && pair.Key <= range.End.Col)
+            .Select(pair => (Column: pair.Key, Matcher: FilterAllowedValueMatcher.Create(pair.Value)))
+            .ToArray();
+        var otherOwnedRows = sheet.ColumnFilterOwnedRows
+            .Where(pair => pair.Key != column && pair.Key >= range.Start.Col && pair.Key <= range.End.Col)
+            .Select(pair => pair.Value)
+            .ToArray();
+        var lastRow = GetFilterableLastRow(sheet, range);
+        for (var row = GetFilterableFirstRow(sheet, range); row <= lastRow; row++)
+        {
+            var available = true;
+            foreach (var filter in valueFilters)
+            {
+                if (!filter.Matcher.Contains(FilterValueFormatter.ToText(sheet.GetValue(row, filter.Column))))
+                {
+                    available = false;
+                    break;
+                }
+            }
+            if (!available)
+                continue;
+
+            foreach (var ownedRows in otherOwnedRows)
+            {
+                if (ownedRows.Contains(row))
+                {
+                    available = false;
+                    break;
+                }
+            }
+            if (available)
+                yield return row;
+        }
+    }
+    /// <summary>
     /// Resolves the explicit worksheet-level <c>&lt;autoFilter&gt;</c> range on <paramref name="sheet"/>.
     /// </summary>
     public static bool TryGetWorksheetAutoFilterRange(Sheet sheet, out GridRange range)

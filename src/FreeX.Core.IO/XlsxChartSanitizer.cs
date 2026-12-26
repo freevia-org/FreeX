@@ -78,7 +78,6 @@ internal static class XlsxChartSanitizer
             chart.XAxisMinorUnit = null;
         }
         chart.XAxisLogScale = false;
-        chart.XAxisNumberFormat = ChartDataLabelNumberFormat.General;
     }
 
     private static void ClearYAxisValueBounds(ChartModel chart)
@@ -88,12 +87,14 @@ internal static class XlsxChartSanitizer
         chart.YAxisMajorUnit = null;
         chart.YAxisMinorUnit = null;
         chart.YAxisLogScale = false;
-        chart.YAxisNumberFormat = ChartDataLabelNumberFormat.General;
     }
 
     private static void ClearXAxisBounds(ChartModel chart)
     {
         ClearXAxisValueBounds(chart);
+        chart.XAxisNumberFormat = ChartDataLabelNumberFormat.General;
+        chart.XAxisNumberFormatCode = null;
+        chart.XAxisNumberFormatSourceLinked = null;
         chart.ShowXAxisMajorGridlines = false;
         chart.ShowXAxisMinorGridlines = false;
         chart.XAxisMajorGridlineColor = null;
@@ -103,7 +104,8 @@ internal static class XlsxChartSanitizer
         chart.XAxisMinorTickStyle = ChartAxisTickStyle.None;
         chart.ShowXAxisLabels = true;
         chart.XAxisLabelTextColor = null;
-        chart.XAxisLabelFontSize = 11;
+        chart.XAxisLabelTextThemeColor = null;
+        chart.XAxisLabelFontSizeOverride = null;
         chart.XAxisLabelAngle = 0;
         chart.XAxisLineColor = null;
         chart.XAxisLineThickness = 1;
@@ -112,6 +114,9 @@ internal static class XlsxChartSanitizer
     private static void ClearYAxisBounds(ChartModel chart)
     {
         ClearYAxisValueBounds(chart);
+        chart.YAxisNumberFormat = ChartDataLabelNumberFormat.General;
+        chart.YAxisNumberFormatCode = null;
+        chart.YAxisNumberFormatSourceLinked = null;
         chart.ShowYAxisMajorGridlines = false;
         chart.ShowYAxisMinorGridlines = false;
         chart.YAxisMajorGridlineColor = null;
@@ -121,7 +126,8 @@ internal static class XlsxChartSanitizer
         chart.YAxisMinorTickStyle = ChartAxisTickStyle.None;
         chart.ShowYAxisLabels = true;
         chart.YAxisLabelTextColor = null;
-        chart.YAxisLabelFontSize = 11;
+        chart.YAxisLabelTextThemeColor = null;
+        chart.YAxisLabelFontSizeOverride = null;
         chart.YAxisLabelAngle = 0;
         chart.YAxisLineColor = null;
         chart.YAxisLineThickness = 1;

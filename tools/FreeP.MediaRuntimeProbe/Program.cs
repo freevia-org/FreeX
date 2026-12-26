@@ -1,6 +1,94 @@
 using System.Runtime.InteropServices;
+using System.Collections.Concurrent;
 using System.Text.Json;
 using FreeP.App.Media;
+using LibVLCSharp.Shared;
+
+if (args is ["--direct-play-order", var directNativeDirectory])
+{
+    Core.Initialize(directNativeDirectory);
+    var directFactory = new LibVlcMediaPlaybackBackendFactory();
+    if (!directFactory.TryCreate(out var directBackend, out var directFailure) || directBackend is null)
+        throw new InvalidOperationException(directFailure?.Message);
+    using (directBackend)
+    {
+        var previous = SynchronizationContext.Current;
+        var context = new QueuedPlaybackContext();
+        SynchronizationContext.SetSynchronizationContext(context);
+        try
+        {
+            using var session = (LibVlcMediaPlaybackSession)directBackend.CreateSession();
+            using var nativeEnded = new ManualResetEventSlim();
+            var completions = 0;
+            session.Ended += (_, _) => completions++;
+            session.Open(MediaPlaybackSource.FromBytes(CreateWav(32000), "audio/wav", isVideo: false));
+            var original = session.NativePlayer;
+            original.EndReached += (_, _) => nativeEnded.Set();
+            session.Play();
+            if (!context.PumpUntil(() => session.State == MediaPlaybackState.Playing, TimeSpan.FromSeconds(5)))
+                throw new TimeoutException("Initial playback did not start.");
+            if (!context.PumpUntil(() => session.Position >= TimeSpan.FromMilliseconds(500), TimeSpan.FromSeconds(5)))
+                throw new TimeoutException("Initial playback did not advance.");
+            var positionBeforePlay = session.Position;
+            session.Play();
+            var redundantPlayPreservedPlayer = ReferenceEquals(original, session.NativePlayer);
+            var redundantPlayPreservedPosition = session.Position >= positionBeforePlay;
+            // Hold the managed queue while the native player ends.
+            if (!nativeEnded.Wait(TimeSpan.FromSeconds(8)))
+                throw new TimeoutException("Native completion did not arrive.");
+            var stateBeforeRestart = session.State;
+            var nativeStateBeforeRestart = original.State;
+            session.Play();
+            var replaced = !ReferenceEquals(original, session.NativePlayer);
+            context.Drain();
+            var staleRejected = completions == 0 && session.State != MediaPlaybackState.Ended;
+            var newCompleted = context.PumpUntil(() => completions > 0, TimeSpan.FromSeconds(8));
+            Console.WriteLine(JsonSerializer.Serialize(new { redundantPlayPreservedPlayer, redundantPlayPreservedPosition, stateBeforeRestart = stateBeforeRestart.ToString(), nativeStateBeforeRestart = nativeStateBeforeRestart.ToString(), replaced, staleRejected, newCompleted, completions }));
+            return redundantPlayPreservedPlayer && redundantPlayPreservedPosition && stateBeforeRestart == MediaPlaybackState.Playing && nativeStateBeforeRestart == VLCState.Ended && replaced && staleRejected && newCompleted && completions == 1 ? 0 : 2;
+        }
+        finally
+        {
+            SynchronizationContext.SetSynchronizationContext(previous);
+        }
+    }
+}
+
+if (args is ["--completion-position", var nativeDirectory])
+{
+    Core.Initialize(nativeDirectory);
+    var probeFactory = new LibVlcMediaPlaybackBackendFactory();
+    if (!probeFactory.TryCreate(out var probeBackend, out var probeFailure) || probeBackend is null)
+        throw new InvalidOperationException(probeFailure?.Message);
+    using (probeBackend)
+    using (var probe = probeBackend.CreateSession())
+    using (var finished = new ManualResetEventSlim())
+    {
+        probe.Ended += (_, _) => finished.Set();
+        probe.Open(MediaPlaybackSource.FromBytes(CreateWav(80000), "audio/wav", isVideo: false));
+        probe.Play();
+        if (!SpinWait.SpinUntil(() => probe.State == MediaPlaybackState.Playing, TimeSpan.FromSeconds(5)))
+            throw new TimeoutException("Native playback did not start.");
+        var native = (LibVlcMediaPlaybackSession)probe;
+        var beforeSeek = native.NativePlayer;
+        var seekAccepted = probe.Seek(TimeSpan.FromSeconds(6));
+        var seekReplacedPlayer = !ReferenceEquals(beforeSeek, native.NativePlayer);
+        if (!SpinWait.SpinUntil(() => probe.State == MediaPlaybackState.Playing && !probe.IsSeekQueued, TimeSpan.FromSeconds(5)))
+            throw new TimeoutException("Native seek did not start.");
+        var seekObserved = SpinWait.SpinUntil(() => probe.Position >= TimeSpan.FromSeconds(5.75), TimeSpan.FromSeconds(5));
+        var durationAfterSeek = probe.Duration.TotalMilliseconds;
+        var positionAfterSeek = probe.Position.TotalMilliseconds;
+        probe.Pause();
+        var beforeResume = native.NativePlayer;
+        probe.Play();
+        var resumeReplacedPlayer = !ReferenceEquals(beforeResume, native.NativePlayer);
+        var observed = new List<object>();
+        var deadline = DateTime.UtcNow.AddSeconds(10);
+        while (!finished.Wait(20) && DateTime.UtcNow < deadline)
+            observed.Add(new { positionMs = probe.Position.TotalMilliseconds, durationMs = probe.Duration.TotalMilliseconds, state = probe.State.ToString() });
+        Console.WriteLine(JsonSerializer.Serialize(new { ended = finished.IsSet, seekAccepted, seekObserved, seekReplacedPlayer, resumeReplacedPlayer, durationAfterSeek, positionAfterSeek, observed, finalPositionMs = probe.Position.TotalMilliseconds, finalDurationMs = probe.Duration.TotalMilliseconds }, new JsonSerializerOptions { WriteIndented = true }));
+        return finished.IsSet && seekAccepted && seekObserved && seekReplacedPlayer && resumeReplacedPlayer ? 0 : 2;
+    }
+}
 
 var factory = new LibVlcMediaPlaybackBackendFactory();
 var availability = factory.Probe();
@@ -90,12 +178,11 @@ return report.isAvailable
     ? 0
     : 2;
 
-static byte[] CreateWav()
+static byte[] CreateWav(int sampleCount = 1600)
 {
     const int sampleRate = 8000;
     const short channels = 1;
     const short bitsPerSample = 16;
-    const int sampleCount = 1600;
     var dataLength = sampleCount * channels * (bitsPerSample / 8);
     using var stream = new MemoryStream(44 + dataLength);
     using var writer = new BinaryWriter(stream);
@@ -114,4 +201,24 @@ static byte[] CreateWav()
     writer.Write(dataLength);
     writer.Write(new byte[dataLength]);
     return stream.ToArray();
+}
+
+sealed class QueuedPlaybackContext : SynchronizationContext
+{
+    private readonly ConcurrentQueue<Action> _callbacks = new();
+    public override void Post(SendOrPostCallback d, object? state) => _callbacks.Enqueue(() => d(state));
+    public void Drain()
+    {
+        while (_callbacks.TryDequeue(out var callback)) callback();
+    }
+    public bool PumpUntil(Func<bool> condition, TimeSpan timeout)
+    {
+        var deadline = DateTime.UtcNow + timeout;
+        while (!condition() && DateTime.UtcNow < deadline)
+        {
+            Drain();
+            Thread.Sleep(5);
+        }
+        return condition();
+    }
 }

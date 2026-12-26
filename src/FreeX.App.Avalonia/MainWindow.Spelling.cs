@@ -21,6 +21,9 @@ public sealed partial class MainWindow
         if (_isOpening || _isSaving)
             return;
 
+        if (!TryCommitPendingCellEditForCommand())
+            return;
+
         var options = _optionsRuntimeSession.Reload();
         var controller = new SpellCheckSessionController(new SpellCheckSessionAdapter(
             () => _session.Workbook,

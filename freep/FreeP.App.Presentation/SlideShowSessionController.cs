@@ -1,3 +1,4 @@
+using Free.Shared.Drawing;
 using FreeP.Core.Model;
 
 namespace FreeP.App.Compositor;
@@ -61,7 +62,7 @@ public sealed record SlideShowHostExecutionCallbacks(
 /// Shared slideshow session reducer. It owns the UI-neutral presenter state while
 /// each host remains responsible for input, dispatchers, native visuals, and timers.
 /// </summary>
-public sealed class SlideShowSessionController
+public sealed partial class SlideShowSessionController
 {
     private readonly Presentation _presentation;
     private readonly SlideShowPlaybackRoute _playbackRoute;
@@ -105,6 +106,7 @@ public sealed class SlideShowSessionController
             loopUntilStopped: _presentation.LoopUntilStopped
                 || _presentation.ShowType == PresentationShowType.BrowsedAtKiosk);
         _currentRouteSlideIndex = _playbackRoute.StartIndex;
+        MediaEntry = new SlideShowMediaEntry(_currentRouteSlideIndex);
         var sourceSlideIndex = CurrentPresentationSlideIndex;
         TimingRecorderState = SlideShowTimingRecorderPlanner.CreateState(sourceSlideIndex, startedAtUtc);
         RecordingExecutionState = SlideShowRecordingExecutionPlanner.CreateState(
@@ -122,6 +124,7 @@ public sealed class SlideShowSessionController
     public SlideShowController Controller { get; }
 
     public SlideShowPlaybackRoute PlaybackRoute => _playbackRoute;
+    public SlideShowMediaEntry MediaEntry { get; private set; }
 
     public SlideShowScreenMode ScreenMode { get; private set; }
 
@@ -471,6 +474,7 @@ public sealed class SlideShowSessionController
         }
 
         _revealedHiddenSlide = target.Slide;
+        MediaEntry = new SlideShowMediaEntry(-1);
         _revealedHiddenSlideSourceIndex = target.SourceSlideIndex;
         _revealedHiddenSlideEntryStepConsumed = false;
 
@@ -507,7 +511,9 @@ public sealed class SlideShowSessionController
     {
         if (_revealedHiddenSlide is null)
         {
-            return Controller.ConsumeEntryAutoPlayStep();
+            var step = Controller.ConsumeEntryAutoPlayStep();
+            if (step is not null && DisplaySlide is { } slide) Controller.RecordPlayedStep(slide, step, DateTimeOffset.UtcNow);
+            return step;
         }
 
         if (_revealedHiddenSlideEntryStepConsumed || !Controller.ShowWithAnimation)
@@ -523,13 +529,17 @@ public sealed class SlideShowSessionController
         }
 
         var head = steps[0];
-        return head.Entries.Count == 0 || head.Entries[0].Animation.Trigger == AnimationTrigger.OnClick
-            ? null
-            : head;
+        if (head.Entries.Count == 0 || head.Entries[0].Animation.Trigger == AnimationTrigger.OnClick) return null;
+        Controller.RecordPlayedStep(_revealedHiddenSlide, head, DateTimeOffset.UtcNow);
+        return head;
     }
 
+    public Func<uint, SlideShowPointerState> PointerVisibility(Slide slide) => Controller.PointerVisibility(slide,
+        DateTimeOffset.UtcNow, _presentation.SlideSizeCxEmu, _presentation.SlideSizeCyEmu);
+
     public SlideShowPointerClickIntent PlanPointerClick(SlideShowCanvasPointer pointer) =>
-        SlideShowPointerInteractionPlanner.PlanClick(DisplaySlide, _presentation, pointer);
+        SlideShowPointerInteractionPlanner.PlanClick(DisplaySlide, _presentation, pointer, CreateTextHitTest(DisplaySlide),
+            DisplaySlide is { } slide ? PointerVisibility(slide) : null);
 
     public SlideShowSessionPointerPlan PlanPointerInput(SlideShowCanvasPointer pointer)
     {
@@ -658,10 +668,10 @@ public sealed class SlideShowSessionController
         switch (action)
         {
             case HyperlinkActionKind.NextSlide:
-                command = PlanAdvance(stopAutoAdvance: true);
+                command = PlanRelativeHyperlinkJump(1);
                 return true;
             case HyperlinkActionKind.PreviousSlide:
-                command = PlanBack(stopAutoAdvance: true);
+                command = PlanRelativeHyperlinkJump(-1);
                 return true;
             case HyperlinkActionKind.FirstSlide:
                 command = PlanFirstSlide();
@@ -684,6 +694,11 @@ public sealed class SlideShowSessionController
                 return false;
         }
     }
+
+    private SlideShowHostCommand PlanRelativeHyperlinkJump(int direction) =>
+        SlideShowHostPlanner.PlanRelativeSlideJump(Controller, _playbackRoute.Slides, direction,
+            _revealedHiddenSlideSourceIndex >= 0 ? _revealedHiddenSlideSourceIndex : null,
+            _playbackRoute.SourceSlideIndices);
 
     /// <summary>
     /// Jumps to whichever route slide was on screen immediately before the current one --
@@ -733,7 +748,17 @@ public sealed class SlideShowSessionController
     public Hyperlink? HitTestHyperlink(
         Slide slide,
         SlideShowCanvasPointer pointer) =>
-        SlideShowPointerInteractionPlanner.HitTestHyperlink(slide, pointer);
+        SlideShowHostPlanner.HitTestHyperlink(
+            slide, SlideShowPointerInteractionPlanner.MapToSlide(pointer), CreateTextHitTest(slide), PointerVisibility(slide));
+
+    public bool IsInteractivePointer(SlideShowCanvasPointer pointer)
+    {
+        if (IsScreenBlank || DisplaySlide is not { } slide) return false;
+        if (PlanPointerClick(pointer).Kind is SlideShowPointerClickIntentKind.Trigger
+            or SlideShowPointerClickIntentKind.Zoom or SlideShowPointerClickIntentKind.Hyperlink) return true;
+        var hit = SlideShowPointerShapeHitTest.HitTest(slide, SlideShowPointerInteractionPlanner.MapToSlide(pointer), PointerVisibility(slide));
+        return hit is { HasUncertainVisibility: false, Shape.Kind: SlideShapeKind.Media, Shape.Media: not null };
+    }
 
     public SlideShowInkExecutionResult BeginPointerInk(SlideShowCanvasPointer pointer) =>
         IsScreenBlank
@@ -757,6 +782,12 @@ public sealed class SlideShowSessionController
     {
         ArgumentNullException.ThrowIfNull(command);
         ArgumentNullException.ThrowIfNull(callbacks);
+
+        if (command.Kind == SlideShowHostCommandKind.None)
+        {
+            if (command.StopAutoAdvance) callbacks.StopAutoAdvance();
+            return;
+        }
 
         // Round-173 F1: RevealHiddenSlide deliberately leaves Controller parked on the
         // underlying route slide (see that method's own doc comment), so a click-step
@@ -790,6 +821,7 @@ public sealed class SlideShowSessionController
                 // shape that was never drawn there.
                 if (wasDisplayingRevealedHiddenSlide && Controller.CurrentSlide is { } returningSlide)
                 {
+                    MediaEntry = new SlideShowMediaEntry(_currentRouteSlideIndex);
                     callbacks.NavigateToSlide(new SlideShowNavigationRequest(
                         returningSlide,
                         Controller.CurrentSlideIndex,
@@ -798,10 +830,12 @@ public sealed class SlideShowSessionController
                         UseDestinationBackground: true));
                 }
 
+                if (DisplaySlide is { } stepSlide) Controller.RecordPlayedStep(stepSlide, command.Step, nowUtc);
                 callbacks.PlayAnimationStep(command.Step);
                 break;
             case SlideShowHostCommandKind.NavigateToSlide when command.Slide is not null:
-                MoveToSlide(command.SlideIndex, nowUtc);
+                MoveToSlide(command.SlideIndex, nowUtc,
+                    !wasDisplayingRevealedHiddenSlide && command.IsForwardAdvance);
                 callbacks.NavigateToSlide(new SlideShowNavigationRequest(
                     command.Slide,
                     command.SlideIndex,
@@ -824,7 +858,7 @@ public sealed class SlideShowSessionController
                 // exercises this reducer directly with a bare callback that does not recurse
                 // into DisplayCurrentSlide, and that test is a deliberate round-161 contract --
                 // removing this line would fail it for no production benefit.
-                if (Controller.ConsumeEntryAutoPlayStep() is { } entryAutoPlayStep)
+                if (ConsumeEntryAutoPlayStep() is { } entryAutoPlayStep)
                 {
                     callbacks.PlayAnimationStep(entryAutoPlayStep);
                 }
@@ -957,7 +991,7 @@ public sealed class SlideShowSessionController
             nowUtc);
     }
 
-    public void MoveToSlide(int routeSlideIndex, DateTimeOffset nowUtc)
+    public void MoveToSlide(int routeSlideIndex, DateTimeOffset nowUtc, bool isForwardAdvance = false)
     {
         EnsureOpen();
 
@@ -968,6 +1002,7 @@ public sealed class SlideShowSessionController
         }
 
         _currentRouteSlideIndex = routeSlideIndex;
+        MediaEntry = new SlideShowMediaEntry(routeSlideIndex, isForwardAdvance);
         var sourceSlideIndex = _playbackRoute.GetSourceSlideIndex(routeSlideIndex);
         TimingRecorderState = SlideShowTimingRecorderPlanner.EnterSlide(
             TimingRecorderState,

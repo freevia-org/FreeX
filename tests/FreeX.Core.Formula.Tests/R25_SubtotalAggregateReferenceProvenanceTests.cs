@@ -96,15 +96,12 @@ public sealed class R25_SubtotalAggregateReferenceProvenanceTests
     }
 
     [Fact]
-    public void Aggregate_ComputedArrayOperand_IncludesAllElements_DespiteHiddenSheetRow()
+    public void Aggregate_ReferenceForm_RejectsComputedArray()
     {
-        // Mirror of the R19 SUBTOTAL guard for AGGREGATE: SEQUENCE(4) is a virtual array anchored at
-        // the default (1,1)/null coordinates, so even with option 1 (ignore hidden rows) and sheet
-        // row 2 hidden, its elements — which have no sheet position — must all be counted.
+        // Excel rejects SEQUENCE in the reference form even when hidden rows are ignored.
         var sheet = MakeSheet();
         sheet.GroupHiddenRows.Add(2);
 
-        // {1;2;3;4} summed in full regardless of the hidden sheet row => 10.
-        _eval.Evaluate("=AGGREGATE(9,1,SEQUENCE(4))", sheet).Should().Be(new NumberValue(10));
+        _eval.Evaluate("=AGGREGATE(9,1,SEQUENCE(4))", sheet).Should().Be(ErrorValue.Value);
     }
 }

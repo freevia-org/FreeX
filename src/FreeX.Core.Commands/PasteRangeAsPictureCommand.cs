@@ -66,7 +66,11 @@ public sealed class PasteRangeAsPictureCommand : IWorkbookCommand
                 address.Col - sourceRange.Start.Col,
                 snapshot.Text,
                 snapshot.Style?.Clone(),
-                snapshot.IsNumericOrDate));
+                snapshot.IsNumericOrDate)
+            {
+                ConditionalIcon = snapshot.ConditionalIcon,
+                ConditionalDataBar = snapshot.ConditionalDataBar
+            });
         }
     }
 

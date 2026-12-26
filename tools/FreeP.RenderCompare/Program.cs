@@ -94,6 +94,7 @@ internal static class Program
                 "--powerpoint-corpus-validate" => RunPowerPointCorpusValidation(args[1..]),
                 "--powerpoint-corpus-capture-refs" => RunPowerPointCorpusCaptureReferences(args[1..]),
                 "--generate-corpus"           => RunGenerateCorpus(args[1..]),
+                "--generate-chart-reference-fixtures" => RunGenerateChartReferenceFixtures(args[1..]),
                 "--generate-presenter-ink-probe" => RunGeneratePresenterInkProbe(args[1..]),
                 "--patch-chart-labels-19"     => RunPatchChartLabels19(args[1..]),
                 "--generate-smartart-fixture" => RunGenerateSmartArtFixture(args[1..]),
@@ -428,7 +429,7 @@ internal static class Program
     {
         if (args.Length < 2)
         {
-            Console.Error.WriteLine("usage: --diff <a.png> <b.png> [--heatmap <out.png>]");
+            Console.Error.WriteLine("usage: --diff <a.png> <b.png> [--heatmap <out.png>] [--region x,y,width,height]");
             return 2;
         }
 
@@ -436,13 +437,24 @@ internal static class Program
         var pathB = Path.GetFullPath(args[1]);
 
         string? heatmapPath = null;
-        for (var i = 2; i < args.Length - 1; i++)
+        System.Windows.Int32Rect? region = null;
+        for (var i = 2; i < args.Length; i++)
         {
-            if (args[i].Equals("--heatmap", StringComparison.OrdinalIgnoreCase))
+            if (i + 1 >= args.Length) return 2;
+            if (args[i].Equals("--heatmap", StringComparison.OrdinalIgnoreCase) && heatmapPath is null)
             {
                 heatmapPath = Path.GetFullPath(args[i + 1]);
                 i++;
             }
+            else if (args[i].Equals("--region", StringComparison.OrdinalIgnoreCase) && region is null)
+            {
+                var parts = args[++i].Split(',');
+                if (parts.Length != 4 || !parts.All(p => int.TryParse(p, out _))) return 2;
+                var values = parts.Select(int.Parse).ToArray();
+                if (values[0] < 0 || values[1] < 0 || values[2] <= 0 || values[3] <= 0) return 2;
+                region = new System.Windows.Int32Rect(values[0], values[1], values[2], values[3]);
+            }
+            else return 2;
         }
 
         if (!File.Exists(pathA)) { Console.Error.WriteLine($"File not found: {pathA}"); return 1; }
@@ -452,10 +464,11 @@ internal static class Program
         Console.WriteLine($"  A : {pathA}");
         Console.WriteLine($"  B : {pathB}");
 
-        var result = ImageDiff.Compare(pathA, pathB, heatmapPath);
+        var result = ImageDiff.Compare(pathA, pathB, heatmapPath, region);
 
         Console.WriteLine($"  dimensions A : {result.WidthA}x{result.HeightA}");
         Console.WriteLine($"  dimensions B : {result.WidthB}x{result.HeightB}");
+        if (region is { } bounds) Console.WriteLine($"  region       : {bounds.X},{bounds.Y},{bounds.Width},{bounds.Height}");
         Console.WriteLine($"  mean channel diff : {result.MeanChannelDiffPercent:F4} %");
         Console.WriteLine($"  max  channel diff : {result.MaxChannelDiff} / 255");
         if (heatmapPath != null)
@@ -607,6 +620,21 @@ internal static class Program
     }
 
     // -----------------------------------------------------------------------
+    private static int RunGenerateChartReferenceFixtures(string[] args)
+    {
+        if (args.Length != 2)
+        {
+            Console.Error.WriteLine("usage: --generate-chart-reference-fixtures <corpus-dir> <new-output-dir>");
+            return 2;
+        }
+        var output = Path.GetFullPath(args[1]);
+        if (Directory.Exists(output) && Directory.EnumerateFileSystemEntries(output).Any())
+            throw new IOException("Fixture output directory must be empty.");
+        ChartReferenceFixtures.Generate(Path.GetFullPath(args[0]), output);
+        Console.WriteLine($"Generated fixture decks and region manifest: {output}");
+        return 0;
+    }
+
     // Mode: --generate-corpus
     // -----------------------------------------------------------------------
     private static int RunGenerateCorpus(string[] args)
@@ -940,6 +968,7 @@ internal static class Program
         Console.WriteLine("      Capture PowerPoint COM slide PNGs into a reference tree; --force permits overwriting an existing tree.");
         Console.WriteLine();
         Console.WriteLine("  --generate-corpus <outDir>");
+        Console.WriteLine("  --generate-chart-reference-fixtures <corpus-dir> <new-output-dir>");
         Console.WriteLine("      Author test .pptx decks via PowerPoint COM.");
         Console.WriteLine();
         Console.WriteLine("  --generate-presenter-ink-probe <output.pptx>");

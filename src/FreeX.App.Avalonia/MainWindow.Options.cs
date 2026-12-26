@@ -1049,7 +1049,8 @@ public sealed partial class MainWindow
                         ShowOptionsWarning(OptionsText("Options_QuickAccessImportRequiresLocalPath"));
                         return;
                     }
-                    var result = quickAccessSession.TryImport(picker.LocalPath);
+                    var result = await AvaloniaQuickAccessCustomizationFiles.ImportAsync(
+                        _workbookFileAccessService, StorageProvider, picker.StorageFile, picker.LocalPath, quickAccessSession);
                     if (!result.Success || result.Customization is null)
                     {
                         ShowOptionsWarning(result.ErrorMessage ?? OptionsText("Options_QuickAccessImportFailed"));
@@ -1088,15 +1089,16 @@ public sealed partial class MainWindow
                     return;
                 using (picker)
                 {
-                    string? errorMessage = null;
                     quickAccessSession.SetPlacement(quickAccessBelowRibbonBox.IsChecked == true);
                     quickAccessSession.SetVisible(quickAccessVisibleBox.IsChecked == true);
                     quickAccessSession.SetCommandLabels(quickAccessCommandLabelsBox.IsChecked == true);
-                    if (string.IsNullOrWhiteSpace(picker.LocalPath) ||
-                        !quickAccessSession.TryExport(picker.LocalPath, out errorMessage))
+                    if (string.IsNullOrWhiteSpace(picker.LocalPath))
                     {
-                        ShowOptionsWarning(errorMessage ?? OptionsText("Options_QuickAccessExportRequiresLocalPath"));
+                        ShowOptionsWarning(OptionsText("Options_QuickAccessExportRequiresLocalPath"));
+                        return;
                     }
+                    await AvaloniaQuickAccessCustomizationFiles.ExportAsync(
+                        _workbookFileAccessService, StorageProvider, picker.StorageFile, picker.LocalPath, quickAccessSession);
                 }
             }
             catch (Exception ex)

@@ -17,10 +17,15 @@ public static class PictureCellSnapshotBuilder
         var value = sheet.GetValue(row, col);
         if (formats is not null)
             style = formats.EvaluateEffectiveStyle(new CellAddress(sheet.Id, row, col), value, style);
+        var address = new CellAddress(sheet.Id, row, col);
         return new PictureCellSnapshot(
             rowOffset, columnOffset,
             NumberFormatter.Format(value, style.NumberFormat, workbook.Uses1904DateSystem),
             style.Clone(),
-            value is NumberValue or DateTimeValue);
+            value is NumberValue or DateTimeValue)
+        {
+            ConditionalIcon = formats?.EvaluateEffectiveIcon(address, value),
+            ConditionalDataBar = formats?.EvaluateEffectiveDataBar(address, value)
+        };
     }
 }

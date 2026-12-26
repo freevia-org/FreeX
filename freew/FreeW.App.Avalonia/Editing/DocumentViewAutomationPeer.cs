@@ -214,6 +214,12 @@ internal sealed class DocumentViewAutomationPeer : ControlAutomationPeer, IValue
     internal bool ToggleContentControlNode(DocumentAccessibilityNode node) =>
         _owner.AutomationToggleContentControl(node);
 
+    internal bool CanSetContentControlValue(DocumentAccessibilityNode node) =>
+        _owner.CanSetAutomationControlValue(node);
+
+    internal bool SetContentControlValue(DocumentAccessibilityNode node, string value) =>
+        _owner.SetAutomationControlValue(node, value);
+
     internal void NotifyObjectSelectionChanged()
     {
         var current = SelectedObjectNodes().Select(node => node.Id).ToArray();
@@ -462,7 +468,7 @@ internal class DocumentValueAutomationPeer(
 
     public string? Value => Node.Value;
 
-    public void SetValue(string? value) =>
+    public virtual void SetValue(string? value) =>
         throw new NotSupportedException("Document semantic text is read-only through UI Automation.");
 
     internal override void NotifyNodeChanged(DocumentAccessibilityNode oldNode, DocumentAccessibilityNode newNode)
@@ -491,7 +497,13 @@ internal sealed class DocumentContentControlAutomationPeer : DocumentValueAutoma
 
     private bool IsCheckBox => Node.ContentControlKind == FreeW.Core.Model.ContentControlKind.CheckBox;
 
-    public override bool IsReadOnly => Node.IsReadOnly;
+    public override bool IsReadOnly => !_root.CanSetContentControlValue(Node);
+
+    public override void SetValue(string? value)
+    {
+        if (value is null || !_root.SetContentControlValue(Node, value))
+            throw new NotSupportedException("This content control cannot accept a text value.");
+    }
 
     // r153-remediation: this used to compare Node.Value against the app's fixed CheckedGlyph, so a
     // document carrying its own w14 checked/unchecked symbols was announced as unticked to a screen

@@ -35,7 +35,10 @@ public sealed record FormatCellsCompactRequest(
     CellFillPatternStyle? FillPatternStyle = null,
     CellColor? FillPatternColor = null,
     CellReadingOrder? ReadingOrder = null,
-    bool? AccountingUnderline = null);
+    bool? AccountingUnderline = null,
+    WorkbookThemeColorReference? FontThemeColor = null,
+    WorkbookThemeColorReference? FillThemeColor = null,
+    WorkbookThemeColorReference? FillPatternThemeColor = null);
 
 public readonly record struct FormatCellsCompactBorderPresetMetadata(
     CellBorderPreset Preset,
@@ -90,9 +93,12 @@ public static class FormatCellsCompactPlanner
             FontName: NormalizeFontName(request.FontName),
             FontSize: NormalizeFontSize(request.FontSize),
             FontColor: request.FontColor,
+            FontThemeColor: request.FontThemeColor,
             FillColor: request.ClearFill ? null : request.FillColor,
+            FillThemeColor: request.ClearFill ? null : request.FillThemeColor,
             FillPatternStyle: request.ClearFill ? null : request.FillPatternStyle,
             FillPatternColor: request.ClearFill ? null : request.FillPatternColor,
+            FillPatternThemeColor: request.ClearFill ? null : request.FillPatternThemeColor,
             HAlign: request.HorizontalAlignment,
             VAlign: request.VerticalAlignment,
             WrapText: request.WrapText,

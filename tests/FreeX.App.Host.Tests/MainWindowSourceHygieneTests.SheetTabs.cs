@@ -551,14 +551,14 @@ public sealed partial class MainWindowSourceHygieneTests
         selectionSource.Should().Contain("if (TryHandleFocusedSheetTabKeyboardNavigation(e))");
         sheetTabsSource.Should().Contain("private bool TryHandleFocusedSheetTabKeyboardNavigation(System.Windows.Input.KeyEventArgs e)");
         sheetTabsSource.Should().Contain("Keyboard.Modifiers != ModifierKeys.None");
-        sheetTabsSource.Should().Contain("if (FindSheetTabContextMenuTarget(focusedElement) is null)");
-        sheetTabsSource.Should().Contain("Key.Left => FocusAdjacentVisibleSheetTab(-1)");
-        sheetTabsSource.Should().Contain("Key.Right => FocusAdjacentVisibleSheetTab(1)");
+        sheetTabsSource.Should().Contain("FindSheetTabContextMenuTarget(focusedElement)?.DataContext is not SheetTabViewModel focusedTab");
+        sheetTabsSource.Should().Contain("Key.Left => FocusAdjacentVisibleSheetTab(focusedTab.Id, -1)");
+        sheetTabsSource.Should().Contain("Key.Right => FocusAdjacentVisibleSheetTab(focusedTab.Id, 1)");
         sheetTabsSource.Should().Contain("Key.Home => FocusEdgeVisibleSheetTab(first: true)");
         sheetTabsSource.Should().Contain("Key.End => FocusEdgeVisibleSheetTab(first: false)");
         sheetTabsSource.Should().Contain("FocusSheetTab(nextSheetId.Value);");
         sheetTabsSource.Should().Contain("FocusSheetTab(sheetId.Value);");
-        focusAdjacentSource.Should().Contain("SheetTabFocusPlanner.AdjacentTab(_sheetTabs, _currentSheetId, direction, static tab => tab.Id)");
+        focusAdjacentSource.Should().Contain("SheetTabFocusPlanner.AdjacentTab(_sheetTabs, focusedSheetId, direction, static tab => tab.Id)");
         focusAdjacentSource.Should().NotContain("_sheetTabs.ToList()");
         focusEdgeSource.Should().Contain("SheetTabFocusPlanner.EdgeTab(_sheetTabs, first, static tab => tab.Id)");
         focusEdgeSource.Should().NotContain("_sheetTabs.ToList()");

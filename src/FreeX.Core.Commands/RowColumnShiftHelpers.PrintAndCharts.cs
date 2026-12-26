@@ -194,6 +194,13 @@ internal static partial class RowColumnShiftHelpers
             sheet.ColumnWidths.Select(kv => new KeyValuePair<uint, double>(kv.Key, kv.Value * 8)),
             sheet.DefaultColumnWidth * 8, col);
 
+    // A two-cell anchor can explicitly request absolute positioning through editAs. Its
+    // physical XML element remains twoCellAnchor even though it must not move with cells.
+    private static bool ChartMovesWithCells(ChartModel chart) =>
+        chart.DrawingAnchorKind != ChartDrawingAnchorKind.Absolute &&
+        !(chart.DrawingAnchorKind == ChartDrawingAnchorKind.TwoCell &&
+          chart.DrawingAnchorEditAs == ChartDrawingAnchorEditAs.Absolute);
+
     /// <summary>
     /// Row insert: a chart anchored at/below <paramref name="start"/> (using the row heights as they
     /// stand at call time — rows before <paramref name="start"/> are untouched by a row insert, so
@@ -208,7 +215,7 @@ internal static partial class RowColumnShiftHelpers
         if (insertedHeight <= 0) return;
         var boundary = CumulativeSize(sheet.RowHeights, sheet.DefaultRowHeight, start);
         foreach (var chart in sheet.Charts)
-            if (chart.DrawingAnchorKind != ChartDrawingAnchorKind.Absolute && chart.Top >= boundary)
+            if (ChartMovesWithCells(chart) && chart.Top >= boundary)
                 chart.Top += insertedHeight;
     }
 
@@ -231,7 +238,7 @@ internal static partial class RowColumnShiftHelpers
         if (removedHeight <= 0) return;
         foreach (var chart in sheet.Charts)
         {
-            if (chart.DrawingAnchorKind == ChartDrawingAnchorKind.Absolute) continue;
+            if (!ChartMovesWithCells(chart)) continue;
             if (chart.Top >= bandBottom)
                 chart.Top -= removedHeight;
             else if (chart.Top >= bandTop)
@@ -251,7 +258,7 @@ internal static partial class RowColumnShiftHelpers
             sheet.ColumnWidths.Select(kv => new KeyValuePair<uint, double>(kv.Key, kv.Value * 8)),
             sheet.DefaultColumnWidth * 8, start);
         foreach (var chart in sheet.Charts)
-            if (chart.DrawingAnchorKind != ChartDrawingAnchorKind.Absolute && chart.Left >= boundary)
+            if (ChartMovesWithCells(chart) && chart.Left >= boundary)
                 chart.Left += insertedWidth;
     }
 
@@ -269,7 +276,7 @@ internal static partial class RowColumnShiftHelpers
         if (removedWidth <= 0) return;
         foreach (var chart in sheet.Charts)
         {
-            if (chart.DrawingAnchorKind == ChartDrawingAnchorKind.Absolute) continue;
+            if (!ChartMovesWithCells(chart)) continue;
             if (chart.Left >= bandRight)
                 chart.Left -= removedWidth;
             else if (chart.Left >= bandLeft)

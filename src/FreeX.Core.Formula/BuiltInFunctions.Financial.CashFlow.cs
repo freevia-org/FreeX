@@ -26,6 +26,14 @@ public static partial class BuiltInFunctions
         int n = cf.Count;
         if (n < 2) return ErrorValue.DivByZero;
 
+        // Excel divides by the reinvestment factor at -100% even when there
+        // are no positive flows. A negative flow after period zero likewise
+        // requires division by the zero financing factor.
+        if (reinvestRate == -1) return ErrorValue.DivByZero;
+        if (financeRate == -1)
+            for (int i = 1; i < n; i++)
+                if (cf[i] < 0) return ErrorValue.DivByZero;
+
         double npvNeg = 0;
         for (int i = 0; i < n; i++)
             if (cf[i] < 0) npvNeg += cf[i] / Math.Pow(1 + financeRate, i);
@@ -37,7 +45,6 @@ public static partial class BuiltInFunctions
         // Measured against Excel: no negative flow is #DIV/0!, but all-negative flows (no positive) give -100%.
         if (npvNeg == 0) return ErrorValue.DivByZero;
         if (npvPos == 0) return new NumberValue(-1);
-        if (1 + reinvestRate == 0) return ErrorValue.DivByZero;
         double mirr = Math.Pow((-npvPos * Math.Pow(1 + reinvestRate, n - 1)) / npvNeg, 1.0 / (n - 1)) - 1;
         return NumberResult(mirr);
     }
@@ -73,14 +80,18 @@ public static partial class BuiltInFunctions
         // 1 + guess must be > 0 for the Newton iteration to make sense (mirrors IRR's guard).
         if (!double.IsFinite(guess) || guess <= -1) return ErrorValue.Num;
         if (RangeHasTextOrBoolean(valRange) || RangeHasTextOrBoolean(dateRange)) return ErrorValue.Value;
-        var (vals, ve) = CollectRangeNumbers(valRange);
-        var (datesRaw, de) = CollectRangeNumbers(dateRange);
+        // Preserve positional pairs. Excel treats blank cash flows as zero; dropping
+        // blanks independently shifts subsequent dates onto the wrong cash flows.
+        var (vals, ve) = CollectDatedCashFlowSlots(valRange);
+        var (datesRaw, de) = CollectDatedCashFlowSlots(dateRange);
         if (ve is not null) return ve;
         if (de is not null) return de;
         var cf = vals!;
         var ds = datesRaw!;
         if (cf.Count < 2) return ErrorValue.NA;
         if (cf.Count != ds.Count) return ErrorValue.Num;
+        for (int i = 0; i < cf.Count; i++)
+            if (cf[i] != 0 && ds[i] == 0) return ErrorValue.Num;
         // Excel requires at least one positive and one negative cash flow.
         bool xirrHasPositive = false, xirrHasNegative = false;
         for (int i = 0; i < cf.Count; i++)
@@ -156,7 +167,13 @@ public static partial class BuiltInFunctions
         double rate = ToNumber(rateValue);
         // Measured against Excel: XNPV(0, ...) and any negative rate are #NUM!.
         if (!double.IsFinite(rate) || rate <= 0) return ErrorValue.Num;
-        if (RangeHasTextOrBoolean(valRange) || RangeHasTextOrBoolean(dateRange)) return ErrorValue.Value;
+        // Validate positionally: the anchor date is read first, followed by
+        // the anchor value. Later pairs propagate cell errors before rejecting
+        // a nonnumeric slot in that pair.
+        if (RangeHasNonNumericSlot(valRange) || RangeHasNonNumericSlot(dateRange))
+        {
+            if (ValidateXnpvSlots(valRange, dateRange) is { } slotError) return slotError;
+        }
 
         var (valueCount, valueError) = CountRangeNumbers(valRange);
         if (valueError is not null) return valueError;
@@ -245,7 +262,50 @@ public static partial class BuiltInFunctions
         return true;
     }
 
-    /// <summary>True when the range holds a text or boolean cell (Excel answers #VALUE! for these in XIRR/XNPV/FVSCHEDULE).</summary>
+    // Keep blanks in place so dates remain paired with their corresponding cash flows.
+    private static (List<double>?, ErrorValue?) CollectDatedCashFlowSlots(RangeValue range)
+    {
+        var values = new List<double>();
+        foreach (var cell in range.Flatten())
+        {
+            switch (cell)
+            {
+                case ErrorValue error: return (null, error);
+                case NumberValue number: values.Add(number.Value); break;
+                case DateTimeValue date: values.Add(date.Value); break;
+                case BlankValue: values.Add(0); break;
+                default: return (null, ErrorValue.Value);
+            }
+        }
+        return (values, null);
+    }
+
+    private static bool RangeHasNonNumericSlot(RangeValue range) =>
+        range.Flatten().Any(cell => cell is not (NumberValue or DateTimeValue));
+
+    private static ErrorValue? ValidateXnpvSlots(RangeValue values, RangeValue dates)
+    {
+        var valueCells = values.Flatten().ToArray();
+        var dateCells = dates.Flatten().ToArray();
+        if (valueCells.Length == 0 || dateCells.Length == 0) return ErrorValue.Num;
+
+        static bool Numeric(ScalarValue cell) => cell is NumberValue or DateTimeValue;
+        if (dateCells[0] is ErrorValue firstDateError) return firstDateError;
+        if (!Numeric(dateCells[0])) return ErrorValue.Value;
+        if (valueCells[0] is ErrorValue firstValueError) return firstValueError;
+        if (!Numeric(valueCells[0])) return ErrorValue.Value;
+
+        for (var i = 1; i < Math.Min(valueCells.Length, dateCells.Length); i++)
+        {
+            if (valueCells[i] is ErrorValue valueError) return valueError;
+            if (dateCells[i] is ErrorValue dateError) return dateError;
+            if (!Numeric(valueCells[i]) || !Numeric(dateCells[i])) return ErrorValue.Num;
+        }
+
+        return null;
+    }
+
+    /// <summary>True when the range holds a text or boolean cell.</summary>
     private static bool RangeHasTextOrBoolean(RangeValue range)
     {
         for (int r = 0; r < range.RowCount; r++)

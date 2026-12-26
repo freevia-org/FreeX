@@ -44,14 +44,11 @@ public sealed partial class FormulaEvaluator
             return true;
         }
 
-        bool ignoreEmpty;
-        try
+        // Match TEXTJOIN's normal evaluation path, including logical text
+        // ("TRUE" and "FALSE") supplied as the ignore_empty control.
+        if (!BuiltInFunctions.TryDirectLogicalBool(ignoreValue, out var ignoreEmpty))
         {
-            ignoreEmpty = BuiltInFunctions.ToBool(ignoreValue);
-        }
-        catch (FormulaEvalException ex)
-        {
-            result = ErrorFromCode(ex.ErrorCode);
+            result = ErrorValue.Value;
             return true;
         }
 

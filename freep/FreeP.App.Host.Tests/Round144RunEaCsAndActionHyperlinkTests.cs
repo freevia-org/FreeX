@@ -140,12 +140,12 @@ public sealed class Round144RunEaCsAndActionHyperlinkTests : IDisposable
     // ─────────────────────────────────────────────────────────────────────────────
 
     [Theory]
-    [InlineData(HyperlinkActionKind.NextSlide, "ppaction://hlinknextslide")]
-    [InlineData(HyperlinkActionKind.PreviousSlide, "ppaction://hlinkprevslide")]
-    [InlineData(HyperlinkActionKind.FirstSlide, "ppaction://hlinkfirstslide")]
-    [InlineData(HyperlinkActionKind.LastSlide, "ppaction://hlinklastslide")]
-    [InlineData(HyperlinkActionKind.LastSlideViewed, "ppaction://hlinklastslideviewed")]
-    [InlineData(HyperlinkActionKind.EndShow, "ppaction://hlinkendshow")]
+    [InlineData(HyperlinkActionKind.NextSlide, "ppaction://hlinkshowjump?jump=nextslide")]
+    [InlineData(HyperlinkActionKind.PreviousSlide, "ppaction://hlinkshowjump?jump=previousslide")]
+    [InlineData(HyperlinkActionKind.FirstSlide, "ppaction://hlinkshowjump?jump=firstslide")]
+    [InlineData(HyperlinkActionKind.LastSlide, "ppaction://hlinkshowjump?jump=lastslide")]
+    [InlineData(HyperlinkActionKind.LastSlideViewed, "ppaction://hlinkshowjump?jump=lastslideviewed")]
+    [InlineData(HyperlinkActionKind.EndShow, "ppaction://hlinkshowjump?jump=endshow")]
     public void RoundTrip_ShapeActionOnlyHyperlink_PreservesAction(HyperlinkActionKind kind, string expectedUri)
     {
         var p = new Presentation();
@@ -156,6 +156,9 @@ public sealed class Round144RunEaCsAndActionHyperlinkTests : IDisposable
         p.Slides.Add(slide);
 
         var path = WriteToPptx(p);
+        using (var archive = System.IO.Compression.ZipFile.OpenRead(path))
+        using (var reader = new StreamReader(archive.GetEntry("ppt/slides/slide1.xml")!.Open()))
+            reader.ReadToEnd().Should().Contain(expectedUri);
         var reloaded = PptxPackageReader.Read(path);
 
         var rtShape = reloaded.Slides[0].Shapes.First(s => s.Name == "Shape1");
@@ -187,8 +190,39 @@ public sealed class Round144RunEaCsAndActionHyperlinkTests : IDisposable
         slideXml.Should().NotBeNull();
         using var reader = new StreamReader(slideXml!.Open());
         var xml = reader.ReadToEnd();
-        xml.Should().Contain("ppaction://hlinknextslide");
+        xml.Should().Contain("ppaction://hlinkshowjump?jump=nextslide");
         xml.Should().NotContain("r:id", "an action-only hlinkClick needs no relationship");
+    }
+
+    [Theory]
+    [InlineData(HyperlinkActionKind.NextSlide, "ppaction://hlinknextslide")]
+    [InlineData(HyperlinkActionKind.PreviousSlide, "ppaction://hlinkprevslide")]
+    [InlineData(HyperlinkActionKind.FirstSlide, "ppaction://hlinkfirstslide")]
+    [InlineData(HyperlinkActionKind.LastSlide, "ppaction://hlinklastslide")]
+    [InlineData(HyperlinkActionKind.LastSlideViewed, "ppaction://hlinklastslideviewed")]
+    [InlineData(HyperlinkActionKind.EndShow, "ppaction://hlinkendshow")]
+    public void ReadActionOnlyHyperlink_LegacyAliasesRemainSupported(HyperlinkActionKind kind, string legacyUri)
+    {
+        var presentation = new Presentation();
+        var slide = new Slide();
+        var shape = MakeShape();
+        shape.Hyperlink = new Hyperlink { Action = kind };
+        slide.Shapes.Add(shape);
+        presentation.Slides.Add(slide);
+        var path = WriteToPptx(presentation);
+        using (var archive = System.IO.Compression.ZipFile.Open(path, System.IO.Compression.ZipArchiveMode.Update))
+        {
+            const string entryName = "ppt/slides/slide1.xml";
+            var entry = archive.GetEntry(entryName)!;
+            System.Xml.Linq.XDocument xml;
+            using (var stream = entry.Open()) xml = System.Xml.Linq.XDocument.Load(stream);
+            var link = xml.Descendants(System.Xml.Linq.XName.Get("hlinkClick", "http://schemas.openxmlformats.org/drawingml/2006/main")).Single();
+            link.SetAttributeValue("action", legacyUri);
+            entry.Delete();
+            using var output = archive.CreateEntry(entryName).Open();
+            xml.Save(output);
+        }
+        PptxPackageReader.Read(path).Slides[0].Shapes.First(s => s.Name == "Shape1").Hyperlink!.Action.Should().Be(kind);
     }
 
     [Fact]

@@ -428,6 +428,33 @@ public sealed class PptxRoundTripTests : IDisposable
     }
 
     [Fact]
+    public void RoundTrip_HexagonAndOctagon_PreserveAuthoredGuides()
+    {
+        var pres = new Presentation();
+        var slide = new Slide();
+        foreach (var kind in new[] { DrawingShapeKind.Hexagon, DrawingShapeKind.Octagon })
+        {
+            var shape = new SlideShape { Id = (uint)slide.Shapes.Count + 1, Name = kind.ToString(),
+                Kind = SlideShapeKind.AutoShape, AutoShapeKind = kind,
+                ExtentCxEmu = 914400, ExtentCyEmu = 457200 };
+            shape.PresetGeometryAdjustments["adj"] = 40000;
+            if (kind == DrawingShapeKind.Hexagon)
+                shape.PresetGeometryAdjustments["vf"] = 60000;
+            slide.Shapes.Add(shape);
+        }
+        pres.Slides.Add(slide);
+        var reloaded = PptxPackageReader.Read(WriteToPptx(pres));
+        foreach (var kind in new[] { DrawingShapeKind.Hexagon, DrawingShapeKind.Octagon })
+        {
+            var shape = reloaded.Slides[0].Shapes.Single(s => s.Name == kind.ToString());
+            shape.AutoShapeKind.Should().Be(kind);
+            shape.PresetGeometryAdjustments["adj"].Should().Be(40000);
+            if (kind == DrawingShapeKind.Hexagon)
+                shape.PresetGeometryAdjustments["vf"].Should().Be(60000);
+        }
+    }
+
+    [Fact]
     public void RoundTrip_ChevronAndHomePlate_PreserveAuthoredPointDepth()
     {
         var pres = new Presentation();
@@ -982,6 +1009,63 @@ public sealed class PptxRoundTripTests : IDisposable
         vis.WidthPt.Should().BeApproximately(2.0, 0.01);
         vis.Dash.Should().Be(OutlineDash.Dash);
         vis.Color.Resolved.R.Should().Be(0xFF);
+    }
+
+    [Theory]
+    [InlineData("triangle", ShapeLineEndKind.Triangle)]
+    [InlineData("stealth", ShapeLineEndKind.Stealth)]
+    [InlineData("diamond", ShapeLineEndKind.Diamond)]
+    [InlineData("oval", ShapeLineEndKind.Oval)]
+    [InlineData("arrow", ShapeLineEndKind.Arrow)]
+    public void RoundTrip_ExternalConnectorLineEnds_PreservesKindAndSize(string token, ShapeLineEndKind kind)
+    {
+        var pres = Presentation.CreateEmpty();
+        pres.Slides[0].Shapes.Add(new SlideShape
+        {
+            Id = 42,
+            Name = "Sized connector",
+            Kind = SlideShapeKind.Connector,
+            AutoShapeKind = DrawingShapeKind.Line,
+            ExtentCxEmu = 1828800,
+            ExtentCyEmu = 914400,
+            Outline = new ShapeOutline.Visible(ThemeAwareColor.Black,
+                beginLineEnd: new ShapeLineEnd(ShapeLineEndKind.Triangle),
+                endLineEnd: new ShapeLineEnd(ShapeLineEndKind.Diamond))
+        });
+        var seed = WriteToPptx(pres);
+        XNamespace a = "http://schemas.openxmlformats.org/drawingml/2006/main";
+        using var external = RewriteSlideXml(seed, doc =>
+        {
+            var head = doc.Descendants(a + "headEnd").Single();
+            head.Attribute("type")!.Value.Should().Be("triangle");
+            head.SetAttributeValue("type", token);
+            head.SetAttributeValue("w", "lg");
+            head.SetAttributeValue("len", "sm");
+            var tail = doc.Descendants(a + "tailEnd").Single();
+            tail.Attribute("type")!.Value.Should().Be("diamond");
+            tail.SetAttributeValue("type", "diamond");
+            tail.SetAttributeValue("w", "sm");
+            tail.SetAttributeValue("len", "med");
+            return doc;
+        });
+        var loaded = PptxPackageReader.Read(external);
+        var outline = loaded.Slides[0].Shapes.Single(s => s.Name == "Sized connector")
+            .Outline.Should().BeOfType<ShapeOutline.Visible>().Subject;
+        outline.BeginLineEnd.Should().Be(new ShapeLineEnd(kind, ShapeLineEndSize.Large, ShapeLineEndSize.Small));
+        outline.EndLineEnd.Should().Be(new ShapeLineEnd(ShapeLineEndKind.Diamond, ShapeLineEndSize.Small, ShapeLineEndSize.Medium));
+
+        var saved = WriteToPptx(loaded);
+        using var archive = ZipFile.OpenRead(saved);
+        using var slide = archive.GetEntry("ppt/slides/slide1.xml")!.Open();
+        var xml = XDocument.Load(slide);
+        var savedHead = xml.Descendants(a + "headEnd").Single();
+        savedHead.Attribute("type")!.Value.Should().Be(token);
+        savedHead.Attribute("w")!.Value.Should().Be("lg");
+        savedHead.Attribute("len")!.Value.Should().Be("sm");
+        var reopened = PptxPackageReader.Read(saved).Slides[0].Shapes.Single(s => s.Name == "Sized connector")
+            .Outline.Should().BeOfType<ShapeOutline.Visible>().Subject;
+        reopened.BeginLineEnd.Should().Be(outline.BeginLineEnd);
+        reopened.EndLineEnd.Should().Be(outline.EndLineEnd);
     }
 
     [Fact]

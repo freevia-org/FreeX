@@ -314,7 +314,10 @@ public sealed class R75_ClipboardMarqueeOverlayTests
             "ClearClipboardVisualState-on-Escape behavior while also clearing copied drawing objects");
 
         var guardIndex = source.IndexOf(escapeClipboardGuard, StringComparison.Ordinal);
-        var body = source.Substring(guardIndex, 300);
+        var returnIndex = source.IndexOf("return;", guardIndex, StringComparison.Ordinal);
+        returnIndex.Should().BeGreaterThan(guardIndex);
+        var body = source[guardIndex..returnIndex];
+        body.Should().Contain("_session.CancelOwnedCellClipboard();");
         body.Should().Contain("SetClipboardMarquee(null, isCut: false);");
         body.Should().Contain("_drawingObjectClipboard.Clear();");
     }
@@ -331,7 +334,7 @@ public sealed class R75_ClipboardMarqueeOverlayTests
             "source range the user has since overwritten");
 
         var commitAcrossSelectionBody = ExtractMethodBody(
-            source, "private bool CommitEditAcrossSelection(string text)");
+            source, "private bool CommitEditAcrossSelection(string text, bool formulaRangeEntryActive)");
         commitAcrossSelectionBody.Should().Contain("SetClipboardMarquee(null, isCut: false);",
             "the Ctrl+Enter fill-selection commit path must cancel the marquee identically to the single-cell commit");
     }

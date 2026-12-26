@@ -165,8 +165,16 @@ public static partial class BuiltInFunctions
         var stats = RegressionStats(xs, ys);
         if (stats.Error is not null) return stats.Error;
         if (stats.Count < 2) return ErrorValue.DivByZero;
+        if (!double.IsFinite(stats.Sxx) || !double.IsFinite(stats.Syy) || !double.IsFinite(stats.Sxy))
+            return ErrorValue.Num;
         if (stats.Sxx == 0 || stats.Syy == 0) return ErrorValue.DivByZero;
-        return NumberResult(stats.Sxy / Math.Sqrt(stats.Sxx * stats.Syy));
+        // Preserve the usual calculation when its product is representable.
+        // Otherwise take the roots separately to avoid overflow or underflow.
+        var product = stats.Sxx * stats.Syy;
+        var correlation = double.IsFinite(product) && product >= 2.2250738585072014E-308
+            ? stats.Sxy / Math.Sqrt(product)
+            : (stats.Sxy / Math.Sqrt(stats.Sxx)) / Math.Sqrt(stats.Syy);
+        return NumberResult(correlation);
     }
 
     private static (int Count, double Sxx, double Sxy, double Syy, ErrorValue? Error) RegressionStats(List<double> xs, List<double> ys)

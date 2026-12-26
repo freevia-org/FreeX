@@ -22,7 +22,7 @@ public partial class FunctionLibraryTests
     {
         _eval.Evaluate("=LARGE(5,1)", MakeSheet()).Should().Be(new NumberValue(5));
         _eval.Evaluate("=SMALL(5,1)", MakeSheet()).Should().Be(new NumberValue(5));
-        _eval.Evaluate("=RANK(5,5)", MakeSheet()).Should().Be(new NumberValue(1));
+        _eval.Evaluate("=RANK(5,5)", MakeSheet()).Should().Be(ErrorValue.Value);
     }
 
     [Fact]
@@ -726,10 +726,10 @@ public partial class FunctionLibraryTests
     }
 
     [Fact]
-    public void Percentrank_OverflowingSignificance_ReturnsNumError()
+    public void Percentrank_OverflowingSignificance_ReturnsDivisionError()
     {
         var sheet = MakeSheet((1,1,new NumberValue(1)),(2,1,new NumberValue(2)),(3,1,new NumberValue(3)));
-        _eval.Evaluate("=PERCENTRANK(A1:A3,2,400)", sheet).Should().Be(ErrorValue.Num);
+        _eval.Evaluate("=PERCENTRANK(A1:A3,2,400)", sheet).Should().Be(ErrorValue.DivByZero);
     }
 
     [Fact]

@@ -358,20 +358,27 @@ public static class PortableXpsWriter
                 $"{F(scale)},0,{F(skew)},1,{F(x * (1 - scale) - skew * y)},0");
         }
         ApplyTextTransform(glyph, text.X, FlipY(text.Y, pageHeight));
-        void ApplyTextGradient()
+        void ApplyTextGradient(XElement element, bool outline = false)
         {
-            if (text.FillText && text.FillGradient is { } gradient &&
-                options.GlyphOverlays?.GetValueOrDefault(text)?.IsTransparent != true &&
-                TryGetGradientStops(gradient, out var stops))
+            if (options.GlyphOverlays?.GetValueOrDefault(text)?.IsTransparent == true)
+                return;
+            var radial = outline ? text.StrokeRadialGradient : text.FillRadialGradient;
+            var gradient = outline ? text.StrokeGradient : text.FillGradient;
+            XElement? brush = null;
+            if (radial is not null)
+                brush = RadialGradientBrush(radial, outline ? text.StrokeColor ?? text.Color : text.Color, pageHeight);
+            else if (gradient is not null && TryGetGradientStops(gradient, out var stops))
+                brush = LinearGradientBrush(gradient, stops, pageHeight);
+            if (brush is not null)
             {
-                glyph.Attribute("Fill")?.Remove();
-                glyph.Add(new XElement(Xps + "Glyphs.Fill", LinearGradientBrush(gradient, stops, pageHeight)));
+                element.Attribute("Fill")?.Remove();
+                element.Add(new XElement(Xps + "Glyphs.Fill", brush));
             }
         }
         if (text.StrokeColor is not { } stroke || text.StrokeWidth <= 0)
         {
             if (!text.FillText) glyph.SetAttributeValue("Fill", "#00000000");
-            ApplyTextGradient();
+            if (text.FillText) ApplyTextGradient(glyph);
             return glyph;
         }
 
@@ -386,11 +393,12 @@ public static class PortableXpsWriter
             outline.SetAttributeValue("OriginY", F(FlipY(text.Y, pageHeight) + dy));
             ApplyTextTransform(outline, text.X + dx, FlipY(text.Y, pageHeight) + dy);
             outline.SetAttributeValue("Fill", Color(stroke));
+            ApplyTextGradient(outline, true);
             canvas.Add(outline);
         }
         if (text.FillText)
         {
-            ApplyTextGradient();
+            ApplyTextGradient(glyph);
             canvas.Add(glyph);
         }
         return canvas;
@@ -795,13 +803,15 @@ public static class PortableXpsWriter
     }
 
     private static XElement RadialGradientBrush(PdfFillRectRadialGradient fill, double pageHeight)
+        => RadialGradientBrush(fill.Gradient, fill.FallbackColor, pageHeight);
+
+    private static XElement RadialGradientBrush(PdfRadialGradient gradient, PdfColor fallback, double pageHeight)
     {
-        var gradient = fill.Gradient;
         if (!double.IsFinite(gradient.CenterX) || !double.IsFinite(gradient.CenterY) ||
             !double.IsFinite(gradient.RadiusX) || !double.IsFinite(gradient.RadiusY) ||
             gradient.RadiusX <= 0 || gradient.RadiusY <= 0 ||
             !TryGetGradientStops(new PdfLinearGradient(0, 0, 1, 0, gradient.Stops), out var stops))
-            return Fill(fill.FallbackColor);
+            return Fill(fallback);
         var center = $"{TransformNumber(gradient.CenterX)},{TransformNumber(FlipY(gradient.CenterY, pageHeight))}";
         return new XElement(Xps + "RadialGradientBrush",
             new XAttribute("MappingMode", "Absolute"), new XAttribute("SpreadMethod", "Pad"),

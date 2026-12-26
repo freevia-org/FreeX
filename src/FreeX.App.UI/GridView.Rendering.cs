@@ -1,3 +1,4 @@
+using Free.Shared.Drawing.ConditionalFormatting;
 using System.Globalization;
 using System.Collections.Generic;
 using System.Windows;
@@ -846,6 +847,18 @@ public partial class GridView
                     continue;
                 rect = iconLayout.TextRect;
                 renderWidth = rect.Width;
+            }
+
+            // Only project a complete span in this pane. A partial span must not be
+            // centered against the viewport edge as though it were the selection edge.
+            if (cell.CenterAcrossSelectionSpan is { } across &&
+                cell.ConditionalIcon is null &&
+                CenterAcrossSelectionPlanner.TryGetWidth(across,
+                    column => colLookup.TryGetValue(column, out var metric) ? metric.Width : null,
+                    out var acrossWidth))
+            {
+                rect = new Rect(rect.Left, rect.Top, acrossWidth, rect.Height);
+                renderWidth = acrossWidth;
             }
 
             var hAlign   = style?.HorizontalAlignment ?? CellHAlign.General;

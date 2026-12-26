@@ -5,7 +5,38 @@ namespace FreeP.App.Avalonia.Tests;
 
 public sealed class SlideShowAnimationTimingParityTests
 {
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(25)]
+    [InlineData(49)]
+    [InlineData(50)]
+    public void ShortShapeTimingUsesElapsedTimeAndInstantEndpoint(int duration)
+    {
+        SlideShowRepeatTiming.ElapsedProgress(0, duration).Should().Be(duration == 0 ? 1 : 0);
+        SlideShowRepeatTiming.ElapsedProgress(duration / 2.0, duration)
+            .Should().Be(duration == 0 ? 1 : 0.5);
+        SlideShowRepeatTiming.ElapsedProgress(duration + 10, duration).Should().Be(1);
+    }
+
     private const int Acceleration = 25000;
+
+    [Fact]
+    public void ShapeAdaptersUseElapsedTiming()
+    {
+        var root = TestWorkspaceFileLocator.FindDirectoryContainingFileFromBaseDirectory("FreeP.slnx");
+        var source = File.ReadAllText(Path.Combine(root, "freep", "FreeP.App.Avalonia", "SlideShowWindow.cs"));
+        foreach (var name in new[] { "AnimateTrajectory", "AnimateFlashOpacity" })
+        {
+            var start = source.IndexOf("private void " + name + "(", StringComparison.Ordinal);
+            start.Should().BeGreaterThanOrEqualTo(0);
+            var end = source.IndexOf("\n    private ", start + 1, StringComparison.Ordinal);
+            var method = source[start..end];
+            method.Should().Contain("SlideShowRepeatTiming.ElapsedProgress(clock.Elapsed.TotalMilliseconds");
+            method.Should().Contain("Stopwatch.StartNew()");
+            method.Should().NotContain("frame / (double)steps");
+        }
+    }
     private const int Deceleration = 35000;
 
     [Fact]
@@ -111,6 +142,43 @@ public sealed class SlideShowAnimationTimingParityTests
         Math.Abs(actual.NormalizedY - oldGlobalProgressSample.NormalizedY)
             .Should().BeGreaterThan(1e-3,
                 "WPF retimes trajectory key times and preserves their interpolation instead of easing global elapsed progress");
+    }
+
+    [Fact]
+    public void Repeated_color_pass_reuses_one_persistent_overlay()
+    {
+        var cache = new SlideShowColorOverlayCache();
+        var parent = new global::Avalonia.Controls.Canvas();
+        var target = new global::Avalonia.Controls.Border();
+        var created = 0;
+        global::Avalonia.Controls.Shapes.Rectangle Create()
+        {
+            created++;
+            return new global::Avalonia.Controls.Shapes.Rectangle();
+        }
+
+        var forward = cache.GetOrCreate(target, parent, Create);
+        var reverse = cache.GetOrCreate(target, parent, Create);
+        reverse.Should().BeSameAs(forward);
+        parent.Children.Should().ContainSingle();
+        created.Should().Be(1);
+        parent.Children.Remove(forward);
+        cache.GetOrCreate(target, parent, Create).Should().NotBeSameAs(forward);
+        created.Should().Be(2);
+    }
+
+    [Fact]
+    public void Reversed_color_overlay_samples_original_clock_at_partial_endpoint()
+    {
+        var plan = SlideShowPlaybackPlanner.PlanShapeAnimation(new ShapeAnimation
+        {
+            Kind = AnimationKind.Emphasis, Preset = AnimationPreset.ColorPulse, DurationMs = 400
+        }, 0) with { ReverseScalarPass = true, PassProgressLimit = 0.5 };
+        var from = global::Avalonia.Media.Color.FromArgb(255, 0, 0, 0);
+        var to = global::Avalonia.Media.Color.FromArgb(255, 200, 100, 40);
+        var progress = SlideShowRepeatTiming.ScalarProgress(plan, 0.5);
+        AvaloniaSlideShowAnimationTiming.SampleColorKeyframes([(from, 0), (to, 1)], progress)
+            .Should().Be(global::Avalonia.Media.Color.FromArgb(255, 150, 75, 30));
     }
 
     [Fact]

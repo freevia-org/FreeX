@@ -18,9 +18,11 @@ public sealed record OptionsDialogInitialState(
 public sealed class OptionsDialogSession
 {
     private readonly BasicApplicationOptionsDialogSession<FreeWOptions> _basicSession;
+    private readonly bool _printBackgroundColorsAndImages;
 
     public OptionsDialogSession(FreeWOptions? options, CultureInfo culture)
     {
+        _printBackgroundColorsAndImages = options?.PrintBackgroundColorsAndImages ?? false;
         _basicSession = new BasicApplicationOptionsDialogSession<FreeWOptions>(
             options,
             culture,
@@ -71,6 +73,8 @@ public sealed class OptionsDialogSession
             return basicPlan;
 
         OptionsDialogWorkflowPlanner.ApplyExtensions(basicPlan.Result!, input);
+        basicPlan.Result!.PrintBackgroundColorsAndImages =
+            input.PrintBackgroundColorsAndImages ?? _printBackgroundColorsAndImages;
         return basicPlan;
     }
 }

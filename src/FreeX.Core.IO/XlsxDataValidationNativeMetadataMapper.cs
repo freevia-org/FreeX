@@ -168,7 +168,7 @@ internal static class XlsxDataValidationNativeMetadataMapper
             if (!session.TryGetWorksheet(sheet, out var edit))
                 continue;
 
-            if (TryCreateDataValidationsElement(sheet, containerSource, out var replacement))
+            if (TryCreateDataValidationsElement(sheet, containerSource, workbook.Uses1904DateSystem, out var replacement))
             {
                 edit.Root.Element(DataValidationsName)?.Remove();
                 AddDataValidationsInOrder(edit.Root, replacement);
@@ -217,6 +217,7 @@ internal static class XlsxDataValidationNativeMetadataMapper
     private static bool TryCreateDataValidationsElement(
         Sheet sheet,
         DataValidation? containerSource,
+        bool uses1904DateSystem,
         out XElement dataValidations)
     {
         dataValidations = new XElement(DataValidationsName);
@@ -226,7 +227,7 @@ internal static class XlsxDataValidationNativeMetadataMapper
         var count = 0;
         foreach (var validation in sheet.DataValidations)
         {
-            if (!TryCreateValidationElement(sheet, validation, out var validationElement))
+            if (!TryCreateValidationElement(sheet, validation, uses1904DateSystem, out var validationElement))
                 continue;
 
             dataValidations.Add(validationElement);
@@ -247,6 +248,7 @@ internal static class XlsxDataValidationNativeMetadataMapper
     private static bool TryCreateValidationElement(
         Sheet sheet,
         DataValidation validation,
+        bool uses1904DateSystem,
         out XElement validationElement)
     {
         validationElement = null!;
@@ -310,10 +312,10 @@ internal static class XlsxDataValidationNativeMetadataMapper
             formula1 = validation.Type == DvType.List
                 ? XlsxDataValidationClosedXmlMapper.NormalizeListFormulaForSave(validation.Formula1 ?? "")
                 : appliesNumericNormalization
-                    ? XlsxDataValidationClosedXmlMapper.NormalizeNumericFormulaForSave(validation.Type, validation.Formula1)
+                    ? XlsxDataValidationClosedXmlMapper.NormalizeNumericFormulaForSave(validation.Type, validation.Formula1, uses1904DateSystem)
                     : validation.Formula1;
             formula2 = appliesNumericNormalization
-                ? XlsxDataValidationClosedXmlMapper.NormalizeNumericFormulaForSave(validation.Type, validation.Formula2)
+                ? XlsxDataValidationClosedXmlMapper.NormalizeNumericFormulaForSave(validation.Type, validation.Formula2, uses1904DateSystem)
                 : validation.Formula2;
         }
 

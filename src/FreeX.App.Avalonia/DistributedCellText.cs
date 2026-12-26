@@ -78,6 +78,50 @@ internal static class DistributedCellText
                 return block;
             }
 
+            // The native bidi resolver returns runs in left-to-right visual order.
+            // Expand spaces within those runs before arranging the fragments. Keeping
+            // spaces separate puts the added width on the correct side of RTL text.
+            if (MacOsBidiLayout.TryGetVisualRuns(text.Substring(start, length),
+                    source.FlowDirection == FlowDirection.RightToLeft) is { } visualRuns)
+            {
+                var visualFragments = new List<(TextBlock Block, bool Space, double Width)>();
+                foreach (var visual in visualRuns)
+                {
+                    var runFragments = new List<(TextBlock Block, bool Space, double Width)>();
+                    var stop = start + visual.Start + visual.Length;
+                    for (var index = start + visual.Start; index < stop;)
+                    {
+                        var isSpace = text[index] == ' ';
+                        var next = isSpace ? index + 1 : text.IndexOf(' ', index, stop - index);
+                        if (next < 0) next = stop;
+                        var block = MakeBlock(index, next - index, TextAlignment.Left);
+                        block.FlowDirection = visual.RightToLeft ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
+                        block.Measure(Size.Infinity);
+                        runFragments.Add((block, isSpace, block.TextLayout.WidthIncludingTrailingWhitespace));
+                        index = next;
+                    }
+                    if (visual.RightToLeft) runFragments.Reverse();
+                    visualFragments.AddRange(runFragments);
+                }
+
+                var remainingWidth = width - visualFragments.Sum(fragment => fragment.Width);
+                if (remainingWidth > 0)
+                {
+                    var visualRow = new StackPanel
+                    {
+                        Orientation = Orientation.Horizontal, FlowDirection = FlowDirection.LeftToRight, Height = lineHeight
+                    };
+                    var visualBaseline = visualFragments.Max(fragment => fragment.Block.TextLayout.TextLines[0].Baseline);
+                    foreach (var (block, isSpace, fragmentWidth) in visualFragments)
+                    {
+                        block.Width = fragmentWidth + (isSpace ? remainingWidth / spaces : 0);
+                        block.Margin = new Thickness(0, Math.Max(0, visualBaseline - block.TextLayout.TextLines[0].Baseline), 0, 0);
+                        visualRow.Children.Add(block);
+                    }
+                    return visualRow;
+                }
+            }
+
             // Keep the original spaces and their run formatting. Each space receives an
             // equal share of the extra width, including spaces in consecutive groups.
             var fragments = new List<(TextBlock Block, int Spaces, double Width)>();
@@ -112,11 +156,18 @@ internal static class DistributedCellText
             return row;
         }
 
+        // Visual rows are already ordered left to right. An RTL parent would mirror
+        // their placement a second time. Individual text blocks retain their direction.
+        var hasVisualRuns = lines.Any(line => line.FirstTextSourceIndex >= 0 &&
+            line.FirstTextSourceIndex <= text.Length &&
+            MacOsBidiLayout.TryGetVisualRuns(text.Substring(line.FirstTextSourceIndex,
+                Math.Min(line.Length, text.Length - line.FirstTextSourceIndex)),
+                source.FlowDirection == FlowDirection.RightToLeft) is not null);
         var panel = new StackPanel
         {
             Margin = source.Margin,
             VerticalAlignment = source.VerticalAlignment,
-            FlowDirection = source.FlowDirection,
+            FlowDirection = hasVisualRuns ? FlowDirection.LeftToRight : source.FlowDirection,
             ClipToBounds = true
         };
         for (var i = 0; i < lines.Count; i++)

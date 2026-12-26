@@ -16,6 +16,7 @@ public interface ISlideShowTransitionPlaybackRenderer
     void PlayCover(Slide slide, SlideShowTransitionPlaybackPlan plan);
     void PlaySplit(Slide slide, SlideShowTransitionPlaybackPlan plan);
     void PlayBlinds(Slide slide, SlideShowTransitionPlaybackPlan plan);
+    void PlayComb(Slide slide, SlideShowTransitionPlaybackPlan plan);
     void PlayRandomBars(Slide slide, SlideShowTransitionPlaybackPlan plan);
     void PlayStrips(Slide slide, SlideShowTransitionPlaybackPlan plan);
     void PlayWheel(Slide slide, SlideShowTransitionPlaybackPlan plan);
@@ -97,6 +98,9 @@ public static class SlideShowTransitionPlaybackCoordinator
                 return;
             case SlideShowTransitionPlaybackActionKind.Blinds:
                 renderer.PlayBlinds(slide, plan);
+                return;
+            case SlideShowTransitionPlaybackActionKind.Comb:
+                renderer.PlayComb(slide, plan);
                 return;
             case SlideShowTransitionPlaybackActionKind.RandomBars:
                 renderer.PlayRandomBars(slide, plan);

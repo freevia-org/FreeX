@@ -353,6 +353,30 @@ public sealed class DocumentObjectEditingCoordinatorTests
     }
 
     [Fact]
+    public void WordArtResizeAndMove_RestoresOptionalBoundsAndPlacementOnUndo()
+    {
+        var art = new WordArt("Title")
+        {
+            HeightPt = 45,
+            Placement = new FloatingPlacement { Wrapping = ImageWrapping.Square, HorizontalOffsetPt = 10, VerticalOffsetPt = 20 }
+        };
+        var paragraph = new Paragraph();
+        paragraph.Runs.Add(Run.FromWordArt(art));
+        var session = SessionWith(paragraph);
+        var target = new DocumentObjectTarget(0, 0);
+
+        session.Objects.ResizeAndMove(target, 180, 70, 3, -2).Applied.Should().BeTrue();
+        (art.WidthPt, art.HeightPt).Should().Be((180, 70));
+        (art.Placement.HorizontalOffsetPt, art.Placement.VerticalOffsetPt).Should().Be((13, 18));
+        session.Commands.Undo().Should().BeTrue();
+        art.WidthPt.Should().BeNull();
+        art.HeightPt.Should().Be(45);
+        (art.Placement.HorizontalOffsetPt, art.Placement.VerticalOffsetPt).Should().Be((10, 20));
+        session.Commands.Redo().Should().BeTrue();
+        (art.WidthPt, art.HeightPt).Should().Be((180, 70));
+    }
+
+    [Fact]
     public void ResizeAndMoveFloatingImage_IsOneUndoableEdit()
     {
         var image = new InlineImage([], 80, 40)

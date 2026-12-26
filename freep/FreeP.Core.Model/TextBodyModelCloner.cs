@@ -68,6 +68,7 @@ public static class TextBodyModelCloner
             AutoNumTextTemplate = source.AutoNumTextTemplate,
             MarginLeftEmu = source.MarginLeftEmu,
             IndentEmu = source.IndentEmu,
+            DefaultTabSizeEmu = source.DefaultTabSizeEmu,
             BulletColor = CloneThemeAwareColor(source.BulletColor),
             BulletColorFollowsText = source.BulletColorFollowsText,
             BulletSizePct = source.BulletSizePct,
@@ -396,14 +397,14 @@ public static class TextBodyModelCloner
     };
 
     private static ShapeLineEnd? CloneLineEnd(ShapeLineEnd? source) =>
-        source is null ? null : new ShapeLineEnd(source.Kind);
+        source is null ? null : source with { };
 
     private static TextStyleLevels? CloneTextStyleLevels(TextStyleLevels? source)
     {
         if (source is null)
             return null;
 
-        var copy = new TextStyleLevels();
+        var copy = new TextStyleLevels { DefaultTabSizeEmu = source.DefaultTabSizeEmu };
         for (var index = 0; index < 9; index++)
             copy[index] = CloneTextStyleLevel(source[index]);
         return copy;
@@ -418,6 +419,7 @@ public static class TextBodyModelCloner
                 RightToLeft = source.RightToLeft,
                 MarginLeftEmu = source.MarginLeftEmu,
                 IndentEmu = source.IndentEmu,
+                DefaultTabSizeEmu = source.DefaultTabSizeEmu,
                 SpaceBeforePt = source.SpaceBeforePt,
                 SpaceBeforePercent = source.SpaceBeforePercent,
                 SpaceAfterPt = source.SpaceAfterPt,

@@ -256,6 +256,29 @@ public sealed class WorkbookSessionQuickAnalysisOwnershipTests
     }
 
     [Fact]
+    public void ExecuteQuickAnalysisSparklines_ReplacesLocationsAndRestoresPreviousGroupsOnUndo()
+    {
+        using var session = new WorkbookSessionFactory().CreateNew(240, 320);
+        var sheet = session.ActiveSheet;
+        var range = Range(sheet.Id, 1, 1, 3, 2);
+        SeedNumericRange(sheet, range);
+        session.SelectRange(range);
+        session.ExecuteQuickAnalysisSparklines(Operation(session, "sparkline.line")).Success.Should().BeTrue();
+        var original = sheet.Sparklines.ToArray();
+        original.Should().HaveCount(3);
+
+        session.SelectRange(range);
+        session.ExecuteQuickAnalysisSparklines(Operation(session, "sparkline.column")).Success.Should().BeTrue();
+        sheet.Sparklines.Should().HaveCount(3);
+        sheet.Sparklines.Should().OnlyContain(item => item.Kind == SparklineKind.Column);
+        session.UndoLastEdit().Success.Should().BeTrue();
+        sheet.Sparklines.Should().Equal(original);
+        session.RedoLastEdit().Success.Should().BeTrue();
+        sheet.Sparklines.Should().HaveCount(3);
+        sheet.Sparklines.Should().OnlyContain(item => item.Kind == SparklineKind.Column);
+    }
+
+    [Fact]
     public void ExecuteQuickAnalysisSparklines_RejectsOverlapWithoutEditing()
     {
         using var session = new WorkbookSessionFactory().CreateNew(240, 320);

@@ -3,10 +3,11 @@ using System.IO.Compression;
 using System.Runtime.CompilerServices;
 using System.Xml.Linq;
 using FreeX.Core.Model;
+using Free.Shared.Drawing.ConditionalFormatting;
 
 namespace FreeX.Core.IO;
 
-internal static class XlsxWorksheetDrawingObjectWriter
+internal static partial class XlsxWorksheetDrawingObjectWriter
 {
     // R95-io-drawing-hyperlink-2-2: mirrors XlsxWorksheetChartWriter's HyperlinkRelationshipType --
     // the OOXML package relationship type for an a:hlinkClick's r:id target.
@@ -134,7 +135,23 @@ internal static class XlsxWorksheetDrawingObjectWriter
     {
         var rewrittenNames = new HashSet<string>(StringComparer.Ordinal);
         var sourceLoadedNames = new HashSet<string>(StringComparer.Ordinal);
-        CollectDrawingObjectNames(sheet.Pictures, IsSupportedPicture, picture => picture.Name, picture => picture.IsSourceLoaded, rewrittenNames, sourceLoadedNames);
+        var sourceNames = sheet.Pictures.Select(p => p.SourceXlsxName)
+            .Concat(sheet.TextBoxes.Select(t => t.SourceXlsxName))
+            .Concat(sheet.DrawingShapes.Select(s => s.SourceXlsxName))
+            .Concat(sheet.Charts.Select(c => c.Name))
+            .Where(name => !string.IsNullOrEmpty(name)).GroupBy(name => name!, StringComparer.Ordinal)
+            .ToDictionary(group => group.Key, group => group.Count(), StringComparer.Ordinal);
+        foreach (var picture in sheet.Pictures.Where(IsSupportedPicture))
+        {
+            if (picture.SourceXlsxName is not { } sourceName) continue;
+            if (sourceNames.GetValueOrDefault(sourceName) > 1 ||
+                sheet.Pictures.Any(p => !ReferenceEquals(p, picture) && p.Name == picture.Name) ||
+                sheet.TextBoxes.Any(t => t.Name == picture.Name) || sheet.DrawingShapes.Any(s => s.Name == picture.Name) ||
+                sheet.Charts.Any(c => c.Name == picture.Name))
+                throw new InvalidOperationException("Cannot safely rewrite a picture with an ambiguous name.");
+        }
+        // The source anchor still has its original name after a picture is renamed.
+        CollectDrawingObjectNames(sheet.Pictures, IsSupportedPicture, picture => picture.SourceXlsxName ?? picture.Name, XlsxPictureSnapshotSourceState.IsPreserved, rewrittenNames, sourceLoadedNames);
         CollectDrawingObjectNames(sheet.TextBoxes, IsSupportedTextBox, textBox => textBox.Name, textBox => textBox.IsSourceLoaded, rewrittenNames, sourceLoadedNames);
         CollectDrawingObjectNames(sheet.DrawingShapes, IsSupportedShape, shape => shape.Name, shape => shape.IsSourceLoaded, rewrittenNames, sourceLoadedNames);
         rewrittenNames.ExceptWith(sourceLoadedNames);
@@ -382,6 +399,10 @@ internal static class XlsxWorksheetDrawingObjectWriter
         var drawingRelsXml = new XDocument(new XElement(packageRelNs + "Relationships", preservedRelationships));
         var anchors = new List<XElement>(preservedAnchors);
         var nextPictureIndex = pictureIndex;
+        // Snapshot groups can contain many shapes per cell. Allocate their IDs across the
+        // drawing part so adjacent pictures never reuse IDs when their groups are large.
+        long nextSnapshotShapeId = 2_000_000_000;
+        long AllocateSnapshotShapeId() => nextSnapshotShapeId--;
         var shapeIndex = 1;
         var hyperlinkRelIndex = 1;
 
@@ -391,12 +412,9 @@ internal static class XlsxWorksheetDrawingObjectWriter
         // DuplicateSheetDrawingCloner, PasteShapesCommand/PasteTextBoxesCommand/PastePicturesCommand)
         // and falling back to the R95 mechanism -- re-reading the pre-rebuild hyperlink from the TRUE
         // source .xlsx package by the object's stable cNvPr@name (oldObjectHyperlinksByName) -- only
-        // when the model itself carries none. The fallback keeps a plain source-loaded object (whose
-        // model was never populated by an older snapshot / a caller that skips the model field)
-        // round-tripping exactly as it did before the model field existed; the model is preferred so a
-        // CLONE (which has no source-package entry under its own sheet's name at all) still gets its
-        // hyperlink. Returns null when the object has no hyperlink from either source.
-        XElement? BuildObjectHyperlinkElement(DrawingObjectHyperlink? modelHyperlink, string? name)
+        // when a source-loaded object has no model link. Edited objects must not use that fallback,
+        // because a null model link can represent an intentional removal. Clones use their model link.
+        XElement? BuildObjectHyperlinkElement(DrawingObjectHyperlink? modelHyperlink, string? name, bool sourceLoaded = false)
         {
             string target;
             string? targetMode;
@@ -407,7 +425,7 @@ internal static class XlsxWorksheetDrawingObjectWriter
                 targetMode = modelHyperlink.TargetMode;
                 tooltip = modelHyperlink.Tooltip;
             }
-            else if (!string.IsNullOrEmpty(name) && oldObjectHyperlinksByName.TryGetValue(name, out var oldHyperlink))
+            else if (sourceLoaded && !string.IsNullOrEmpty(name) && oldObjectHyperlinksByName.TryGetValue(name, out var oldHyperlink))
             {
                 target = oldHyperlink.Target;
                 targetMode = oldHyperlink.TargetMode;
@@ -521,7 +539,7 @@ internal static class XlsxWorksheetDrawingObjectWriter
                     spreadsheetDrawingNs,
                     drawingNs,
                     relNs,
-                    BuildObjectHyperlinkElement(picture.Hyperlink, picture.Name)));
+                    BuildObjectHyperlinkElement(picture.Hyperlink, picture.Name, picture.IsSourceLoaded)));
                 return;
             }
 
@@ -537,7 +555,7 @@ internal static class XlsxWorksheetDrawingObjectWriter
                     picture,
                     currentPictureIndex,
                     spreadsheetDrawingNs,
-                    drawingNs));
+                    drawingNs, sheet.IsRightToLeft, AllocateSnapshotShapeId));
                 return;
             }
 
@@ -616,7 +634,7 @@ internal static class XlsxWorksheetDrawingObjectWriter
                 drawingNs,
                 relNs,
                 svgRelId,
-                BuildObjectHyperlinkElement(picture.Hyperlink, picture.Name),
+                BuildObjectHyperlinkElement(picture.Hyperlink, picture.Name, picture.IsSourceLoaded),
                 embeddedFileRelId));
         }
 
@@ -629,7 +647,7 @@ internal static class XlsxWorksheetDrawingObjectWriter
                 drawingNs,
                 relNs,
                 link => BuildObjectHyperlinkElement(link, null)!.Attribute(relNs + "id")!.Value,
-                BuildObjectHyperlinkElement(textBox.Hyperlink, textBox.Name)));
+                BuildObjectHyperlinkElement(textBox.Hyperlink, textBox.Name, textBox.IsSourceLoaded)));
         }
 
         void AddShapeAnchor(DrawingShapeModel shape)
@@ -645,7 +663,7 @@ internal static class XlsxWorksheetDrawingObjectWriter
             anchors.Add(ToOneCellDrawingShapeAnchor(
                 shape,
                 shapeIndex++,
-                BuildObjectHyperlinkElement(shape.Hyperlink, shape.Name),
+                BuildObjectHyperlinkElement(shape.Hyperlink, shape.Name, shape.IsSourceLoaded),
                 link => BuildObjectHyperlinkElement(link, null)!.Attribute(relNs + "id")!.Value,
                 spreadsheetDrawingNs,
                 drawingNs,
@@ -900,7 +918,9 @@ internal static class XlsxWorksheetDrawingObjectWriter
         PictureModel picture,
         int pictureIndex,
         XNamespace spreadsheetDrawingNs,
-        XNamespace drawingNs)
+        XNamespace drawingNs,
+        bool isRightToLeft,
+        Func<long> allocateShapeId)
     {
         var widthEmu = Math.Max(1, DrawingMlCoordinateUnits.PixelsToEmu(picture.Width));
         var heightEmu = Math.Max(1, DrawingMlCoordinateUnits.PixelsToEmu(picture.Height));
@@ -920,24 +940,50 @@ internal static class XlsxWorksheetDrawingObjectWriter
                 cellLookup[(cell.RowOffset, cell.ColumnOffset)] = cell;
         }
 
-        var groupId = 10000L + pictureIndex;
+        var groupId = allocateShapeId();
         var children = new List<XElement>
         {
-            ToPictureSnapshotBackgroundShape(groupId + 1, widthEmu, heightEmu, spreadsheetDrawingNs, drawingNs)
+            ToPictureSnapshotBackgroundShape(allocateShapeId(), widthEmu, heightEmu, spreadsheetDrawingNs, drawingNs)
         };
 
-        var cellSerial = 1;
         foreach (var cell in cellLookup.Values.OrderBy(c => c.RowOffset).ThenBy(c => c.ColumnOffset))
         {
-            children.Add(ToPictureSnapshotCellShape(
-                cell,
-                groupId * 1000 + cellSerial++,
-                cell.ColumnOffset * cellWidthEmu,
-                cell.RowOffset * cellHeightEmu,
-                cellWidthEmu,
-                cellHeightEmu,
-                spreadsheetDrawingNs,
-                drawingNs));
+            var x = cell.ColumnOffset * cellWidthEmu;
+            var y = cell.RowOffset * cellHeightEmu;
+            var cellShape = ToPictureSnapshotCellShape(cell, allocateShapeId(),
+                x, y, cellWidthEmu, cellHeightEmu, spreadsheetDrawingNs, drawingNs);
+            if (cell.ConditionalDataBar is null && cell.ConditionalIcon is null)
+            {
+                children.Add(cellShape);
+                continue;
+            }
+
+            // Keep the original text and style in the marked cell for FreeX reloads. A separate
+            // visible text shape sits above the conditional graphics in the exported group.
+            var visibleText = new XElement(cellShape);
+            HidePictureSnapshotCellText(cellShape, drawingNs);
+            children.Add(cellShape);
+            foreach (var graphic in ToPictureSnapshotConditionalGraphics(cell, x, y, cellWidthEmu, cellHeightEmu,
+                         () => allocateShapeId(), spreadsheetDrawingNs, drawingNs, isRightToLeft))
+                children.Add(graphic);
+
+            if (!string.IsNullOrEmpty(cell.Text) && cell.ConditionalDataBar is not { ShowValue: false } &&
+                cell.ConditionalIcon is not { ShowValue: false })
+            {
+                var properties = visibleText.Element(spreadsheetDrawingNs + "nvSpPr")?.Element(spreadsheetDrawingNs + "cNvPr");
+                properties?.SetAttributeValue("id", allocateShapeId());
+                properties?.SetAttributeValue("name", $"Display {cell.RowOffset}_{cell.ColumnOffset}");
+                properties?.Element(drawingNs + "extLst")?.Remove();
+                var spPr = visibleText.Element(spreadsheetDrawingNs + "spPr")!;
+                spPr.Elements().Where(e => e.Name == drawingNs + "solidFill" || e.Name == drawingNs + "noFill").Remove();
+                spPr.Add(new XElement(drawingNs + "noFill"));
+                if (cell.ConditionalIcon is { ShowValue: true })
+                {
+                    var body = visibleText.Descendants(drawingNs + "bodyPr").FirstOrDefault();
+                    body?.SetAttributeValue(isRightToLeft ? "rIns" : "lIns", DrawingMlCoordinateUnits.PixelsToEmu(20));
+                }
+                children.Add(visibleText);
+            }
         }
 
         var rotation = NormalizeRotation(picture.RotationDegrees);
@@ -1038,7 +1084,8 @@ internal static class XlsxWorksheetDrawingObjectWriter
             new XElement(spreadsheetDrawingNs + "nvSpPr",
                 new XElement(spreadsheetDrawingNs + "cNvPr",
                     new XAttribute("id", shapeId),
-                    new XAttribute("name", $"Cell {cell.RowOffset}_{cell.ColumnOffset}")),
+                    new XAttribute("name", $"Cell {cell.RowOffset}_{cell.ColumnOffset}"),
+                    XlsxPictureCellDisplayMetadata.Write(cell, drawingNs)),
                 new XElement(spreadsheetDrawingNs + "cNvSpPr")),
             new XElement(spreadsheetDrawingNs + "spPr",
                 new XElement(drawingNs + "xfrm",
@@ -1868,7 +1915,7 @@ internal static class XlsxWorksheetDrawingObjectWriter
     // with no raster is still "supported" — AddPictureAnchor reconstructs it as a vector <xdr:grpSp>
     // of per-cell shapes from Cells (see ToOneCellPictureSnapshotAnchor) rather than an <xdr:pic>.
     private static bool IsSupportedPicture(PictureModel picture) =>
-        !picture.IsSourceLoaded &&
+        !XlsxPictureSnapshotSourceState.IsPreserved(picture) &&
         double.IsFinite(picture.Width) &&
         double.IsFinite(picture.Height) &&
         picture.Width > 0 &&

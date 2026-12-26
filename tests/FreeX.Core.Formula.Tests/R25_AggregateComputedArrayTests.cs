@@ -29,7 +29,7 @@ public sealed class R25_AggregateComputedArrayTests
     }
 
     [Fact]
-    public void Aggregate_ComputedArrayOperand_IncludesAllElements_DespiteHiddenSheetRow1()
+    public void Aggregate_ReferenceForm_RejectsComputedFilter()
     {
         // A1:A5 = {10,20,30,40,50}; B1:B5 all 1 so FILTER keeps every row unchanged. Sheet row 1
         // (which has nothing to do with the computed array's own positions) is hidden.
@@ -41,17 +41,14 @@ public sealed class R25_AggregateComputedArrayTests
             (5, 1, new NumberValue(50)), (5, 2, new NumberValue(1)));
         sheet.GroupHiddenRows.Add(1);
 
-        // Pre-fix: AGGREGATE mistook the computed array's element 0 for "sheet row 1", which is
-        // hidden, and dropped it -> 20+30+40+50 = 140. Real Excel / post-fix: a virtual array has
-        // no sheet position, so hidden-row exclusion must not apply -> 150.
-        // function_num 9 = SUM, options 5 = ignore hidden rows (and nested SUBTOTAL/AGGREGATE).
+        // Excel requires a reference for function 9 and rejects FILTER's computed array.
         var result = _eval.Evaluate("=AGGREGATE(9,5,FILTER(A1:A5,B1:B5>0))", sheet);
 
-        result.Should().Be(new NumberValue(150));
+        result.Should().Be(ErrorValue.Value);
     }
 
     [Fact]
-    public void Aggregate_ComputedArrayOperand_NestedAggregateTextAtHiddenDefaultCoordDoesNotExclude()
+    public void Aggregate_ReferenceForm_RejectsSequence()
     {
         // Cell A1 itself literally holds the text of an AGGREGATE(...) formula (simulating the
         // nested-AGGREGATE exclusion trigger), but the computed array passed to the outer AGGREGATE
@@ -62,12 +59,10 @@ public sealed class R25_AggregateComputedArrayTests
         sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new NumberValue(999));
         sheet.SetFormula(new CellAddress(sheet.Id, 1, 1), "=AGGREGATE(9,0,B1:B2)");
 
-        // SEQUENCE(3) => {1;2;3}; AGGREGATE(9,0,...) should sum all three => 6, not skip element 1
-        // because it happens to land on default coordinate (1,1) which holds a nested AGGREGATE
-        // formula. options 0 = ignore nothing but nested SUBTOTAL/AGGREGATE cells.
+        // Excel rejects a computed array in the reference form regardless of cell coordinates.
         var result = _eval.Evaluate("=AGGREGATE(9,0,SEQUENCE(3))", sheet);
 
-        result.Should().Be(new NumberValue(6));
+        result.Should().Be(ErrorValue.Value);
     }
 
     [Fact]

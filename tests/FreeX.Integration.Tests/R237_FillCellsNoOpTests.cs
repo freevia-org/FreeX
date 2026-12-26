@@ -8,7 +8,7 @@ namespace FreeX.Integration.Tests;
 /// r237: Fill Down over cells that already hold what the fill would write. r229 put this command on
 /// the debt list because its target set is never empty, so the post-hoc "did we write anything" test
 /// could not decide it; r234 built the cell comparison; r236 found that insufficient because this
-/// command also writes hyperlinks, rich text, phonetic guides and comments.
+/// command also writes hyperlinks, rich text and phonetic guides.
 /// <para>
 /// The decision now walks all five of the snapshots it keeps for undo -- which is complete by
 /// construction, because those snapshots are the record of what it writes. The companion cases below
@@ -71,10 +71,9 @@ public sealed class R237_FillCellsNoOpTests
     }
 
     [Fact]
-    public void FillingDownWhenOnlyANoteDiffers_IsARealEdit()
+    public void FillingDownWhenOnlyANoteDiffers_PreservesNoteAndReportsNoOp()
     {
-        // Same argument for the comment snapshot, which is the one CellEditCompanionSnapshot does
-        // not carry -- so even r236's proposed remedy would have missed this without the extra list.
+        // Excel Fill Down leaves the destination's note untouched.
         var (sheet, ctx) = Fixture();
         for (uint row = 1; row <= 2; row++)
             sheet.SetCell(new CellAddress(sheet.Id, row, 1), new TextValue("same"));
@@ -84,6 +83,7 @@ public sealed class R237_FillCellsNoOpTests
         var outcome = new FillCellsCommand(sheet.Id, Column(sheet, 1, 2), FillCellsDirection.Down)
             .Apply(ctx);
 
-        outcome.IsNoOp.Should().BeFalse();
+        outcome.IsNoOp.Should().BeTrue();
+        sheet.Comments[target].Should().Be("a note");
     }
 }

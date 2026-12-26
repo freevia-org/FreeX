@@ -141,6 +141,32 @@ public sealed class R153_BackstagePrintNowPageRangeTests
         });
     }
 
+    [Fact]
+    public void PreviewWithPageRange_KeepsFullDocumentUntilPrintPagination()
+    {
+        StaTestRunner.Run(() =>
+        {
+            using var harness = Harness.Create(showWindow: false);
+            var sheet = harness.Workbook.GetSheet(harness.Workbook.Sheets[0].Id)!;
+            sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new TextValue("First"));
+            sheet.SetCell(new CellAddress(sheet.Id, 1, 5), new TextValue("Second"));
+            sheet.SetCell(new CellAddress(sheet.Id, 1, 9), new TextValue("Third"));
+            sheet.SetPrintAreas([
+                new GridRange(new CellAddress(sheet.Id, 1, 1), new CellAddress(sheet.Id, 2, 3)),
+                new GridRange(new CellAddress(sheet.Id, 1, 5), new CellAddress(sheet.Id, 2, 7)),
+                new GridRange(new CellAddress(sheet.Id, 1, 9), new CellAddress(sheet.Id, 2, 11))
+            ]);
+
+            var settings = new PrintPreviewSettings(PageFrom: 2, PageTo: 3);
+            var (document, _) = harness.BuildPreview(settings);
+
+            document.Pages.Count.Should().Be(3, "the preview must retain the original page numbering");
+            harness.TryResolveBackstagePrintPaginator(document, settings, out var paginator)
+                .Should().BeTrue("the valid range is resolved against the original document");
+            paginator!.PageCount.Should().Be(2, "the range is applied only once");
+        });
+    }
+
     private static FixedDocument ThreePageDocument()
     {
         var document = new FixedDocument();
@@ -154,9 +180,18 @@ public sealed class R153_BackstagePrintNowPageRangeTests
     {
         private readonly MainWindow _window;
 
-        private Harness(MainWindow window) => _window = window;
+        private Harness(MainWindow window, Workbook workbook)
+        {
+            _window = window;
+            Workbook = workbook;
+        }
 
-        public static Harness Create()
+        public Workbook Workbook { get; }
+
+        public (FixedDocument Document, PrintSettingsPlan Settings) BuildPreview(PrintPreviewSettings settings) =>
+            _window.BuildActiveSheetPrintPreview(settings);
+
+        public static Harness Create(bool showWindow = true)
         {
             var workbook = new Workbook("Book1");
             workbook.AddSheet("Sheet1");
@@ -179,12 +214,15 @@ public sealed class R153_BackstagePrintNowPageRangeTests
                 Height = 720
             };
 
-            window.Show();
-            window.Activate();
-            window.UpdateLayout();
-            PumpDispatcher();
+            if (showWindow)
+            {
+                window.Show();
+                window.Activate();
+                window.UpdateLayout();
+                PumpDispatcher();
+            }
 
-            return new Harness(window);
+            return new Harness(window, workbook);
         }
 
         /// <summary>

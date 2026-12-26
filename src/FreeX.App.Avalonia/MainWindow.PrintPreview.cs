@@ -15,6 +15,7 @@ using Avalonia.VisualTree;
 using Free.Shared.AppServices;
 using Free.Shared.AppServices.Printing;
 using FreeX.App.Avalonia.Charts;
+using FreeX.App.Presentation.Charts;
 using FreeX.App.Presentation.ConditionalFormatting;
 using FreeX.App.Presentation.Drawing;
 using FreeX.App.Presentation.DrawingInteraction;
@@ -523,7 +524,27 @@ public sealed partial class MainWindow
         {
             if (e.KeyModifiers is KeyModifiers.Control or KeyModifiers.Meta)
             {
-                if (e.Key == Key.F && findBox.IsEnabled)
+                if (e.Key == Key.P)
+                {
+                    if (printIcon.IsEnabled)
+                        printIcon.RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                    e.Handled = true;
+                }
+                else if (e.Key is Key.Home or Key.End && e.Source is not TextBox)
+                {
+                    navigator = navigator.JumpTo(e.Key == Key.Home ? 0 : pageCount - 1);
+                    Render();
+                    e.Handled = true;
+                }
+                else if (e.Key == Key.A && textCanvas is not null &&
+                         e.Source is not TextBox &&
+                         !(e.Source is Visual source && source.FindAncestorOfType<TextBox>() is not null))
+                {
+                    textCanvas.Focus();
+                    textCanvas.SelectAllText();
+                    e.Handled = true;
+                }
+                else if (e.Key == Key.F && findBox.IsEnabled)
                 {
                     findBox.Focus();
                     findBox.SelectAll();
@@ -2046,7 +2067,7 @@ public sealed partial class MainWindow
                     AddPreviewLine(canvas, instruction);
                     break;
                 case PrintPreviewPaintKind.Text:
-                    AddPreviewText(canvas, index, instruction);
+                    AddPreviewText(canvas, index, instruction, transparent: instruction.SearchOnly);
                     break;
                 case PrintPreviewPaintKind.Ellipse:
                     AddPreviewEllipse(canvas, instruction);
@@ -2090,6 +2111,8 @@ public sealed partial class MainWindow
                     workbook,
                     chart,
                     hostSheetId: chartSheet?.Id);
+                if (visual is not null)
+                    AvaloniaChartPrintColors.Apply(visual, chartSheet?.PrintBlackAndWhite == true);
             }
             catch (NotSupportedException)
             {
@@ -2122,7 +2145,7 @@ public sealed partial class MainWindow
                 {
                     Width = Math.Max(0, chartBounds.Width),
                     Height = Math.Max(0, chartBounds.Height),
-                    Fill = PreviewBrush(chartFillColor),
+                    Fill = PreviewBrush(ChartPrintColor(chartFillColor)),
                     IsHitTestVisible = false,
                 };
                 Canvas.SetLeft(chartFill, chartBounds.Left - offsetX);
@@ -2154,7 +2177,7 @@ public sealed partial class MainWindow
                     Width = Math.Max(0, chartBounds.Width),
                     Height = Math.Max(0, chartBounds.Height),
                     Fill = Brushes.Transparent,
-                    Stroke = PreviewBrush(chartBlock.Outline),
+                    Stroke = PreviewBrush(ChartPrintColor(chartBlock.Outline)),
                     StrokeThickness = chartBlock.OutlineThickness,
                     IsHitTestVisible = false,
                 };
@@ -2163,6 +2186,14 @@ public sealed partial class MainWindow
                 target.Children.Add(chartOutline);
             }
             return true;
+
+            PresentationRgb ChartPrintColor(PresentationRgb color)
+            {
+                if (chartSheet?.PrintBlackAndWhite != true)
+                    return color;
+                var gray = ChartPrintColorPolicy.Luminance(color.R, color.G, color.B);
+                return new PresentationRgb(gray, gray, gray);
+            }
         }
 
         return false;
@@ -2219,7 +2250,7 @@ public sealed partial class MainWindow
         var paint = shape.Appearance.Paint;
         var visual = ComposeDrawingShapeEffects(path, CreateEffectCopy, shape.Effect,
             paint.HasFill ? paint.Fill : null, paint.HasOutline ? paint.Outline : null,
-            shape.Appearance.IsLineLike, Math.Max(1, bounds.Width), Math.Max(1, bounds.Height));
+            shape.Appearance.IsLineLike, Math.Max(1, bounds.Width), Math.Max(1, bounds.Height), shape.BlackAndWhite);
         ApplyDrawingObjectTransform(visual, shape.Appearance.Transform.RotationDegrees, shape.Appearance.Transform.FlipHorizontal, shape.Appearance.Transform.FlipVertical);
         Canvas.SetLeft(visual, bounds.Left - clip.Left);
         Canvas.SetTop(visual, bounds.Top - clip.Top);
@@ -2284,7 +2315,7 @@ public sealed partial class MainWindow
                         (long)((shape.EffectiveTextInsets.Top) * 9525), (long)((shape.EffectiveTextInsets.Bottom) * 9525))
                 };
                 textVisual = CreateShapeTextOverlay(wordArtBounds, bounds.Width, bounds.Height, WorkbookTheme.Office, 1,
-                    shape.TextFont.FontFamily);
+                    shape.TextFont.FontFamily, shape.WordArtParagraphDirections);
             }
             else if (shape.RichText is { } rich)
             {
@@ -2370,6 +2401,40 @@ public sealed partial class MainWindow
 
         if (canvas is PrintPreviewTextCanvas previewCanvas)
             previewCanvas.Own(bitmap);
+
+        if (instruction.ImageCrop is { } signedCrop &&
+            (signedCrop.Left < 0 || signedCrop.Top < 0 || signedCrop.Right < 0 || signedCrop.Bottom < 0))
+        {
+            var plan = Free.Shared.Drawing.SourceRectCropGeometry.Plan(
+                bitmap.PixelSize.Width, bitmap.PixelSize.Height,
+                signedCrop.Left, signedCrop.Top, signedCrop.Right, signedCrop.Bottom);
+            var frame = new Canvas
+            {
+                Width = width, Height = height, ClipToBounds = true, IsHitTestVisible = false,
+            };
+            var contentWidth = width * (1 - plan.DestinationInsetLeft - plan.DestinationInsetRight);
+            var contentHeight = height * (1 - plan.DestinationInsetTop - plan.DestinationInsetBottom);
+            var content = new Canvas
+            {
+                Width = contentWidth, Height = contentHeight, ClipToBounds = true, IsHitTestVisible = false,
+            };
+            var croppedImage = new AvaloniaImage
+            {
+                Source = bitmap,
+                Width = contentWidth * bitmap.PixelSize.Width / plan.SourceWidth,
+                Height = contentHeight * bitmap.PixelSize.Height / plan.SourceHeight,
+                Stretch = Stretch.Fill,
+                IsHitTestVisible = false,
+            };
+            Canvas.SetLeft(croppedImage, -contentWidth * plan.SourceX / plan.SourceWidth);
+            Canvas.SetTop(croppedImage, -contentHeight * plan.SourceY / plan.SourceHeight);
+            content.Children.Add(croppedImage);
+            Canvas.SetLeft(content, width * plan.DestinationInsetLeft);
+            Canvas.SetTop(content, height * plan.DestinationInsetTop);
+            frame.Children.Add(content);
+            AddPreviewPictureVisual(canvas, frame, instruction);
+            return;
+        }
 
         var (leftCrop, topCrop, rightCrop, bottomCrop) = NormalizeImageCrop(instruction.ImageCrop);
         var visibleWidth = 1 - leftCrop - rightCrop;
@@ -2653,7 +2718,10 @@ public sealed partial class MainWindow
                 DrawingShapeTextHAlign.Right => TextAlignment.Right,
                 _ => TextAlignment.Left
             };
-            text.TextWrapping = TextWrapping.Wrap;
+            // A transparent selection layer must avoid Avalonia's wrapping loop for explicit line
+            // breaks in mixed-direction shape text. The shape visual remains responsible for wrapping.
+            text.TextWrapping = instruction.SearchOnly && instruction.Text.Contains('\n')
+                ? TextWrapping.NoWrap : TextWrapping.Wrap;
             text.Width = Math.Max(0, instruction.Width);
             foreach (var inline in paragraph.Inlines)
             {
@@ -2688,7 +2756,10 @@ public sealed partial class MainWindow
         var top = instruction.Top;
         if (instruction.TextBoxBlock is { } textBox)
         {
-            text.TextWrapping = TextWrapping.Wrap;
+            // Avalonia's wrapping formatter can loop on mixed-direction text with explicit line breaks.
+            // The shape visual supplies the painted wrapping; this transparent block serves selection.
+            text.TextWrapping = textBox.TextWrap && !(instruction.SearchOnly && instruction.Text.Contains('\n'))
+                ? TextWrapping.Wrap : TextWrapping.NoWrap;
             text.Width = Math.Max(0, textBox.TextBounds.Width);
             text.Measure(new Size(text.Width, double.PositiveInfinity));
             var available = Math.Max(0, textBox.TextBounds.Height);
@@ -2700,15 +2771,12 @@ public sealed partial class MainWindow
             };
             text.MaxHeight = Math.Max(0, textBox.TextBounds.Bottom - top);
             text.ClipToBounds = true;
-            if (Math.Abs(textBox.RotationDegrees % 360) > 0.0001 || textBox.FlipHorizontal || textBox.FlipVertical)
+            if (Math.Abs(textBox.RotationDegrees % 360) > 0.0001)
             {
                 text.RenderTransformOrigin = new RelativePoint(
                     textBox.Bounds.Left + textBox.Bounds.Width / 2 - left,
                     textBox.Bounds.Top + textBox.Bounds.Height / 2 - top, RelativeUnit.Absolute);
-                var transform = new TransformGroup();
-                transform.Children.Add(new ScaleTransform(textBox.FlipHorizontal ? -1 : 1, textBox.FlipVertical ? -1 : 1));
-                transform.Children.Add(new RotateTransform(textBox.RotationDegrees));
-                text.RenderTransform = transform;
+                text.RenderTransform = new RotateTransform(textBox.RotationDegrees);
             }
             canvas.RegisterLogicalText(instructionIndex, text, instruction.TextSource, instruction.Text);
             if (textBox.BodyClip is { } bodyClip)
@@ -2748,21 +2816,14 @@ public sealed partial class MainWindow
             text.Clip = new RectangleGeometry(new Rect(textClip.Left - left, textClip.Top - top,
                 Math.Max(0, textClip.Width), Math.Max(0, textClip.Height)));
         }
-        if ((Math.Abs(instruction.RotationDegrees) > 0.001 || instruction.TextBoxFlipHorizontal || instruction.TextBoxFlipVertical) &&
+        // A flipped box keeps its text readable. Only rotation applies to the glyphs.
+        if (Math.Abs(instruction.RotationDegrees) > 0.001 &&
             instruction.Baseline is { } rotatedBaseline)
         {
             text.RenderTransformOrigin = instruction.TextBoxRotationCenter is { } center
                 ? new RelativePoint(center.X - left, center.Y - top, RelativeUnit.Absolute)
                 : new RelativePoint(0, rotatedBaseline - top, RelativeUnit.Absolute);
-            if (instruction.TextBoxFlipHorizontal || instruction.TextBoxFlipVertical)
-            {
-                var transform = new TransformGroup();
-                transform.Children.Add(new ScaleTransform(instruction.TextBoxFlipHorizontal ? -1 : 1, instruction.TextBoxFlipVertical ? -1 : 1));
-                transform.Children.Add(new RotateTransform(instruction.RotationDegrees));
-                text.RenderTransform = transform;
-            }
-            else
-                text.RenderTransform = new RotateTransform(instruction.RotationDegrees);
+            text.RenderTransform = new RotateTransform(instruction.RotationDegrees);
             var host = new Canvas { Width = canvas.Width, Height = canvas.Height };
             if (instruction.Clip is { } rotatedClip)
                 host.Clip = new RectangleGeometry(new Rect(rotatedClip.Left, rotatedClip.Top,

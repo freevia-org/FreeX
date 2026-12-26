@@ -234,6 +234,7 @@ public sealed partial class MainWindow : Window
             ((owner, discovery, cancellationToken) =>
                 CupsPrintDialog.ShowAsync(owner, discovery, cancellationToken: cancellationToken));
         _restorePrintOwnerFocus = restorePrintOwnerFocus ?? RestorePrintOwnerFocus;
+        _options = options ?? _optionsStore.Load();
         _savePrintPdf = saveSelectedPrintPdf is not null
             ? (view, stream, selection) =>
             {
@@ -246,11 +247,11 @@ public sealed partial class MainWindow : Window
                     savePrintPdf(view, stream);
                     return NoImageDiagnosticsPrintResult;
                 }
-                : (view, stream, selection) => FreeWAvaloniaPdfExport.Save(view, stream, selection);
+                : (view, stream, selection) => FreeWAvaloniaPdfExport.Save(
+                    view, stream, selection, _options.PrintBackgroundColorsAndImages);
         _pickExportPath = pickExportPath ?? PickExportPathAsync;
         _pickPdfImportPathAsync = pickPdfImportPathAsync ?? PromptPdfImportPathAsync;
         _askHeaderFooterText = askHeaderFooterText;
-        _options = options ?? _optionsStore.Load();
         _optionsRuntime = new FreeWOptionsRuntimeSession(_options);
         ApplyEditorTypingOptions(_optionsRuntime.EditorTypingOptions);
 
@@ -474,8 +475,11 @@ public sealed partial class MainWindow : Window
         _editor.CaretMoved += () => { if (_thesaurusPane.IsVisible) _thesaurusPane.Refresh(); };
         _editor.ViewModeChanged += () => UpdateStatus(_editor);
         _editor.ViewModeChanged += UpdateViewModeButtons;
+        _editor.LegacyFormFieldOptionsRequested += field => RunUiTask(() =>
+            OpenLegacyFormFieldOptionsAsync(field, value => LegacyFormFieldOptionsDialog.ShowAsync(this, value)));
         _editor.HyperlinkActivated += OpenExternalUri;
         _editor.ContextMenuCommandRequested += OnEditorContextMenuCommandRequested;
+        _editor.CitationEditRequested += OnCitationEditRequested;
 
         UpdateViewModeButtons();
         // shared-startup-args F1: FreeWApplicationStartup used to plan startup arguments capped at
@@ -1098,6 +1102,15 @@ public sealed partial class MainWindow : Window
             return;
         }
 
+        await OpenLegacyFormFieldOptionsAsync(target.Field, showDialogAsync);
+    }
+
+    private async Task OpenLegacyFormFieldOptionsAsync(
+        ComplexField field, Func<LegacyFormField, Task<LegacyFormField?>> showDialogAsync)
+    {
+        if (field.FormField is not { } formField)
+            return;
+
         if (_editor.GetRestrictEditingDecision(RestrictEditingOperationKind.BodyTextEdit).IsBlocked)
         {
             _status.Text = LegacyFormFieldOptionsModel.Text("EditBlocked");
@@ -1105,8 +1118,8 @@ public sealed partial class MainWindow : Window
             return;
         }
 
-        var updated = await showDialogAsync(target.FormField);
-        if (updated is not null && !_editor.ApplyLegacyFormFieldOptions(target.Field, updated))
+        var updated = await showDialogAsync(formField);
+        if (updated is not null && !_editor.ApplyLegacyFormFieldOptions(field, updated))
             _status.Text = LegacyFormFieldOptionsModel.Text("ChangeFailed");
         _editor.Focus();
     }
@@ -1488,7 +1501,9 @@ public sealed partial class MainWindow : Window
                 DirectPrintCapability,
                 PrintAsync,
                 _editor.CurrentReviewDisplayState,
-                _editor.ShowMarkupBalloons).ShowDialog(this);
+                _editor.ShowMarkupBalloons,
+                _options.PrintBackgroundColorsAndImages,
+                _editor.CurrentFileName).ShowDialog(this);
         }
         catch (Exception ex)
         {
@@ -1855,6 +1870,7 @@ public sealed partial class MainWindow : Window
 
         var splitEditor = new DocumentView
         {
+            CurrentFileName = _editor.CurrentFileName,
             SpellingProvider = _editor.SpellingProvider,
             ViewMode = _editor.ViewMode,
             ShowGridlines = _editor.ShowGridlines,
@@ -1864,6 +1880,7 @@ public sealed partial class MainWindow : Window
         // Both panes deliberately attach to the same model instance. Synchronization below only
         // refreshes the peer projection, so neither pane loses its command history on every edit.
         splitEditor.LoadDocument(_editor.Document);
+        splitEditor.CitationEditRequested += OnCitationEditRequested;
         splitEditor.ApplyViewDepthLayout(plan.Layout);
         splitEditor.DocumentChanged += () => OnDocumentEditorChanged(splitEditor);
         splitEditor.GotFocus += (_, _) =>
@@ -1943,6 +1960,7 @@ public sealed partial class MainWindow : Window
     {
         var snapshot = new DocumentView
         {
+            CurrentFileName = _editor.CurrentFileName,
             Focusable = false,
             IsHitTestVisible = false,
             ViewMode = DocumentViewMode.PrintLayout,
@@ -3592,7 +3610,8 @@ public sealed partial class MainWindow : Window
         {
             var (document, ranges) = editor.GetSelectionRichSnapshot();
             richDocument = FreeWClipboardApplicationWorkflow.BuildSelectionRichDocument(document, ranges);
-            nativeDocument = FreeWClipboardApplicationWorkflow.BuildSelectionNativeDocument(document, ranges);
+            nativeDocument = FreeWClipboardApplicationWorkflow.BuildSelectionNativeDocument(
+                document, ranges, editor.IsWholeBodyTableSelection);
         }
         var result = await FreeWClipboardApplicationWorkflow.WriteSelectionAsync(
             _platformClipboard,
@@ -3968,10 +3987,7 @@ public sealed partial class MainWindow : Window
                 {
                     var printView = _editor;
                     if (document is not null)
-                    {
-                        printView = new DocumentView();
-                        printView.LoadDocument(document);
-                    }
+                        printView = _editor.CreatePrintView(document);
 
                     printPdfResult = _savePrintPdf(printView, stream, selection);
                     return ValueTask.CompletedTask;
@@ -4487,8 +4503,20 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    private void ToggleReadAloud()
+    private void ToggleReadAloud() => ToggleReadAloud(() =>
     {
+        using var probe = new AvaloniaSpeechEngine();
+        return probe.IsBackendAvailable;
+    });
+
+    private void ToggleReadAloud(Func<bool> backendAvailable)
+    {
+        if (!IsReadAloudActive() && !backendAvailable())
+        {
+            _status.Text = UiText.Get("ReadAloud_BackendUnavailable_Status");
+            return;
+        }
+
         EnsureReadAloudSession().ToggleStartStop();
         RefreshRibbonCommandStates();
     }
@@ -4639,6 +4667,8 @@ public sealed partial class MainWindow : Window
     {
         RefreshDocumentWindowTitle();
         _editor.CurrentFileName = _fileWorkflow.CurrentFileName;
+        if (_splitEditor is { } split)
+            split.CurrentFileName = _editor.CurrentFileName;
         UpdateStatus();
     }
 

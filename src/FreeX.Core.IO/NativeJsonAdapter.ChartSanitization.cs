@@ -56,7 +56,8 @@ public sealed partial class NativeJsonAdapter
         chart.XAxisCrosses = NativeJsonValueSanitizer.ValidEnumOrDefault(chart.XAxisCrosses, ChartAxisCrosses.AutoZero);
         chart.XAxisCrossBetween = NativeJsonValueSanitizer.ValidNullableEnumOrNull(chart.XAxisCrossBetween);
         chart.XAxisDisplayUnit = NativeJsonValueSanitizer.ValidNullableEnumOrNull(chart.XAxisDisplayUnit);
-        chart.XAxisLabelFontSize = Math.Clamp(chart.XAxisLabelFontSize, 6, 72);
+        if (chart.XAxisLabelFontSizeOverride is { } xSize)
+            chart.XAxisLabelFontSizeOverride = Math.Clamp(xSize, 6, 72);
         chart.XAxisLabelAngle = Math.Clamp(chart.XAxisLabelAngle, -90, 90);
         chart.XAxisLabelSkip = Math.Max(0, chart.XAxisLabelSkip);
         chart.XAxisTickMarkSkip = Math.Max(0, chart.XAxisTickMarkSkip);
@@ -73,13 +74,37 @@ public sealed partial class NativeJsonAdapter
         chart.YAxisCrosses = NativeJsonValueSanitizer.ValidEnumOrDefault(chart.YAxisCrosses, ChartAxisCrosses.AutoZero);
         chart.YAxisCrossBetween = NativeJsonValueSanitizer.ValidNullableEnumOrNull(chart.YAxisCrossBetween);
         chart.YAxisDisplayUnit = NativeJsonValueSanitizer.ValidNullableEnumOrNull(chart.YAxisDisplayUnit);
-        chart.YAxisLabelFontSize = Math.Clamp(chart.YAxisLabelFontSize, 6, 72);
+        if (chart.YAxisLabelFontSizeOverride is { } ySize)
+            chart.YAxisLabelFontSizeOverride = Math.Clamp(ySize, 6, 72);
         chart.YAxisLabelAngle = Math.Clamp(chart.YAxisLabelAngle, -90, 90);
         chart.YAxisLineThickness = Math.Clamp(chart.YAxisLineThickness, 0.5, 10);
-        if (!ChartTypeSupport.SupportsXAxisBounds(chart.Type))
+        chart.SecondaryAxisNumberFormat = NativeJsonValueSanitizer.ValidEnumOrDefault(
+            chart.SecondaryAxisNumberFormat, ChartDataLabelNumberFormat.General);
+        chart.SecondaryAxisNumberFormatCode = string.IsNullOrWhiteSpace(chart.SecondaryAxisNumberFormatCode)
+            ? null : chart.SecondaryAxisNumberFormatCode;
+        chart.SecondaryAxisMajorTickStyle = NativeJsonValueSanitizer.ValidNullableEnumOrNull(chart.SecondaryAxisMajorTickStyle);
+        chart.SecondaryAxisMinorTickStyle = NativeJsonValueSanitizer.ValidNullableEnumOrNull(chart.SecondaryAxisMinorTickStyle);
+        chart.SecondaryAxisCrosses = NativeJsonValueSanitizer.ValidNullableEnumOrNull(chart.SecondaryAxisCrosses);
+        chart.SecondaryAxisCrossBetween = NativeJsonValueSanitizer.ValidNullableEnumOrNull(chart.SecondaryAxisCrossBetween);
+        chart.SecondaryAxisDisplayUnit = NativeJsonValueSanitizer.ValidNullableEnumOrNull(chart.SecondaryAxisDisplayUnit);
+        chart.SecondaryAxisTitleFontSize = ClampNullableDouble(chart.SecondaryAxisTitleFontSize, 6, 72);
+        chart.SecondaryAxisLabelFontSize = ClampNullableDouble(chart.SecondaryAxisLabelFontSize, 6, 72);
+        chart.SecondaryAxisLabelAngle = ClampNullableDouble(chart.SecondaryAxisLabelAngle, -90, 90);
+        chart.SecondaryAxisCustomDisplayUnit = PositiveFiniteOrNull(chart.SecondaryAxisCustomDisplayUnit);
+        chart.SecondaryAxisMajorUnit = PositiveFiniteOrNull(chart.SecondaryAxisMajorUnit);
+        chart.SecondaryAxisMinorUnit = PositiveFiniteOrNull(chart.SecondaryAxisMinorUnit);
+        if (!ChartTypeSupport.SupportsAxes(chart.Type))
+        {
             ClearXAxisBounds(chart);
-        if (!ChartTypeSupport.SupportsYAxisBounds(chart.Type))
             ClearYAxisBounds(chart);
+        }
+        else
+        {
+            if (!ChartTypeSupport.SupportsXAxisBounds(chart.Type))
+                ClearXAxisValueBounds(chart, keepDateAxisUnits: chart.XAxisIsDateAxis);
+            if (!ChartTypeSupport.SupportsYAxisBounds(chart.Type))
+                ClearYAxisValueBounds(chart);
+        }
         chart.LegendPosition = NativeJsonValueSanitizer.ValidEnumOrDefault(chart.LegendPosition, ChartLegendPosition.Right);
         chart.XAxisPosition = NativeJsonValueSanitizer.ValidEnumOrDefault(chart.XAxisPosition, ChartAxisPosition.Bottom);
         chart.YAxisPosition = NativeJsonValueSanitizer.ValidEnumOrDefault(chart.YAxisPosition, ChartAxisPosition.Left);
@@ -202,6 +227,29 @@ public sealed partial class NativeJsonAdapter
             chart.ExplodedSliceIndex = -1;
         chart.WaterfallTotalPointIndices = SanitizeWaterfallTotalPointIndices(chart.Type, chart.WaterfallTotalPointIndices);
 
+        if (string.IsNullOrWhiteSpace(chart.Hyperlink?.Target))
+            chart.Hyperlink = null;
+        chart.QuartileMethod = chart.QuartileMethod is "inclusive" or "exclusive" ? chart.QuartileMethod : null;
+        chart.SeriesColumnMappings = chart.SeriesColumnMappings
+            .Where(mapping => mapping.SeriesXmlIndex >= 0 && mapping.ValueColumn is > 0 and <= CellAddress.MaxCol)
+            .DistinctBy(mapping => mapping.SeriesXmlIndex)
+            .ToList();
+        chart.SeriesPlotOrder = chart.SeriesPlotOrder.Where(index => index >= 0).Distinct().ToList();
+        if (chart.EmbeddedSeriesData is { } embedded)
+            chart.EmbeddedSeriesData = embedded
+                .Where(series => series.SeriesIndex >= 0)
+                .DistinctBy(series => series.SeriesIndex)
+                .Select(series => series with
+                {
+                    Categories = (series.Categories ?? []).Select(category => category ?? "").ToArray(),
+                    Values = (series.Values ?? []).ToArray(),
+                    SizeValues = series.SizeValues?.ToArray(),
+                    StockVolumeValues = series.StockVolumeValues?.ToArray()
+                }).ToList();
+        if (chart.VerbatimSeriesFormulas is { } formulas)
+            chart.VerbatimSeriesFormulas = formulas.Where(formula => formula.SeriesIndex >= 0)
+                .DistinctBy(formula => formula.SeriesIndex).ToList();
+
         var seriesCount = ChartTypeSupport.GetDataSeriesCount(chart);
         ChartSeriesIndexSanitizer.SanitizeSecondaryAxisAndComboLineIndexes(chart, seriesCount);
         chart.SeriesTrendlines = chart.SeriesTrendlines
@@ -296,6 +344,9 @@ public sealed partial class NativeJsonAdapter
     private static double? ClampPositiveAxisUnit(double? value) =>
         value is null ? null : Math.Max(double.Epsilon, value.Value);
 
+    private static double? PositiveFiniteOrNull(double? value) =>
+        value is { } number && double.IsFinite(number) && number > 0 ? number : null;
+
     private static int? ClampNullableInt(int? value, int min, int max) =>
         value is { } intValue ? Math.Clamp(intValue, min, max) : null;
 
@@ -336,13 +387,21 @@ public sealed partial class NativeJsonAdapter
             .ToList();
     }
 
+    private static void ClearXAxisValueBounds(ChartModel chart, bool keepDateAxisUnits = false)
+    {
+        if (!keepDateAxisUnits)
+        {
+            chart.XAxisMinimum = null;
+            chart.XAxisMaximum = null;
+            chart.XAxisMajorUnit = null;
+            chart.XAxisMinorUnit = null;
+        }
+        chart.XAxisLogScale = false;
+    }
+
     private static void ClearXAxisBounds(ChartModel chart)
     {
-        chart.XAxisMinimum = null;
-        chart.XAxisMaximum = null;
-        chart.XAxisMajorUnit = null;
-        chart.XAxisMinorUnit = null;
-        chart.XAxisLogScale = false;
+        ClearXAxisValueBounds(chart);
         chart.XAxisNumberFormat = ChartDataLabelNumberFormat.General;
         chart.XAxisNumberFormatCode = null;
         chart.XAxisNumberFormatSourceLinked = null;
@@ -356,19 +415,24 @@ public sealed partial class NativeJsonAdapter
         chart.ShowXAxisLabels = true;
         chart.XAxisLabelTextColor = null;
         chart.XAxisLabelTextThemeColor = null;
-        chart.XAxisLabelFontSize = 11;
+        chart.XAxisLabelFontSizeOverride = null;
         chart.XAxisLabelAngle = 0;
         chart.XAxisLineColor = null;
         chart.XAxisLineThickness = 1;
     }
 
-    private static void ClearYAxisBounds(ChartModel chart)
+    private static void ClearYAxisValueBounds(ChartModel chart)
     {
         chart.YAxisMinimum = null;
         chart.YAxisMaximum = null;
         chart.YAxisMajorUnit = null;
         chart.YAxisMinorUnit = null;
         chart.YAxisLogScale = false;
+    }
+
+    private static void ClearYAxisBounds(ChartModel chart)
+    {
+        ClearYAxisValueBounds(chart);
         chart.YAxisNumberFormat = ChartDataLabelNumberFormat.General;
         chart.YAxisNumberFormatCode = null;
         chart.YAxisNumberFormatSourceLinked = null;
@@ -382,7 +446,7 @@ public sealed partial class NativeJsonAdapter
         chart.ShowYAxisLabels = true;
         chart.YAxisLabelTextColor = null;
         chart.YAxisLabelTextThemeColor = null;
-        chart.YAxisLabelFontSize = 11;
+        chart.YAxisLabelFontSizeOverride = null;
         chart.YAxisLabelAngle = 0;
         chart.YAxisLineColor = null;
         chart.YAxisLineThickness = 1;

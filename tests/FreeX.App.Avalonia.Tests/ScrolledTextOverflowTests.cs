@@ -77,6 +77,32 @@ public sealed class ScrolledTextOverflowTests
     }
 
     [Fact]
+    public async Task ScrolledTextCanEnterTheRightSplitBandFromItsOwnLeftEdge()
+    {
+        await Session.Dispatch(() =>
+        {
+            var window = new MainWindow([]);
+            try
+            {
+                var sheet = window.Session.Workbook.AddSheet("SplitScrolledOverflow");
+                const string text = "Long text entering the scrolling split pane from column C";
+                sheet.SetCell(new CellAddress(sheet.Id, 1, 3), new TextValue(text));
+                window.Session.SelectSheet(sheet.Id);
+                window.Session.UpdateViewportSize(120, 500);
+                window.Session.SetSplitPanes(null, 3u).Success.Should().BeTrue();
+                window.Session.SetViewportOrigin(1, 4);
+
+                OverflowTexts((Grid)window.RebuildSheetGridForTest()).Should().Contain(text);
+            }
+            finally
+            {
+                window.AllowCloseWithoutDirtyPromptForParityCapture();
+                window.Close();
+            }
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task RightAlignedTextCanEnterFromBeyondTheRightEdge()
     {
         await Session.Dispatch(() =>

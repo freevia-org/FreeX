@@ -6,6 +6,24 @@ namespace FreeX.Core.Formula.Tests;
 
 public partial class FunctionLibraryTests
 {
+    [Theory]
+    [InlineData("=EXPAND({1,2;3,4},D1,3)")]
+    [InlineData("=EXPAND({1,2;3,4},D1:D1,3)")]
+    [InlineData("=EXPAND({1,2;3,4},3,D1)")]
+    [InlineData("=EXPAND({1,2;3,4},3,D1:D1)")]
+    public void Expand_ExplicitBlankDimensionReturnsValueError(string formula)
+    {
+        _eval.Evaluate(formula, MakeSheet()).Should().Be(ErrorValue.Value);
+    }
+
+    [Fact]
+    public void Expand_BlankRangePadIsZero()
+    {
+        var result = _eval.Evaluate("=EXPAND({1,2;3,4},3,3,D1:D1)", MakeSheet())
+            .Should().BeOfType<RangeValue>().Subject;
+        result.Cells[2, 2].Should().Be(new NumberValue(0));
+    }
+
     [Fact]
     public void Expand_LargerRowsAndColumns_PadsWithNA()
     {

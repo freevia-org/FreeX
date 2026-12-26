@@ -119,6 +119,8 @@ public enum HorizontalAlignment
     Distributed,
     /// <summary>Repeats the cell text to fill the column width. Excel: "fill".</summary>
     Fill,
+    /// <summary>Centers text across adjacent selected cells without merging them.</summary>
+    CenterAcrossSelection,
 }
 
 /// <summary>

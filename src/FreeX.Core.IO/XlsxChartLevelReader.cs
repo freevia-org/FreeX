@@ -28,6 +28,7 @@ internal static class XlsxChartLevelReader
             ?? chartXml.Root?.Element(ChartExNs + "chart");
         var chartNs = chartElement?.Name.Namespace ?? ChartNs;
         var title = chartElement?.Element(chartNs + "title");
+        chart.TitleFormula = title?.Element(chartNs + "tx")?.Element(chartNs + "strRef")?.Element(chartNs + "f")?.Value;
         chart.TitleLayout = XlsxChartMetadataReader.ReadManualLayout(title?.Element(chartNs + "layout"));
         chart.TitleOverlay = XlsxChartScalarReader.IsTrue(title?.Element(chartNs + "overlay")?.Attribute("val")?.Value);
         XlsxChartFormattingReader.ApplyChartTitleFormatting(title, chart);
@@ -297,12 +298,15 @@ internal static class XlsxChartLevelReader
         if (element is null)
             return null;
 
-        foreach (var text in element.Descendants(DrawingNs + "t"))
-        {
-            var value = text.Value;
-            if (!string.IsNullOrWhiteSpace(value))
-                return value;
-        }
+        if (XlsxChartTitleText.Read(element) is { } title)
+            return title;
+
+        var cachedTitle = element.Element(ChartNs + "tx")?.Element(ChartNs + "strRef")?
+            .Element(ChartNs + "strCache")?.Elements(ChartNs + "pt")
+            .OrderBy(point => (int?)point.Attribute("idx") ?? 0)
+            .Select(point => point.Element(ChartNs + "v")?.Value).FirstOrDefault();
+        if (cachedTitle is not null)
+            return cachedTitle;
 
         // chartEx titles carry plain text in <cx:tx><cx:txData><cx:v>.
         foreach (var text in element.Descendants(ChartExNs + "v"))

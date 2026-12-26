@@ -120,7 +120,7 @@ public sealed class ExcelParityStatisticalAliasTests
     [Fact]
     public void AverageA_DirectTextMatchesExcelCoercion()
     {
-        Number("=AVERAGEA(\"5\",TRUE,\"\")", Values()).Should().BeApproximately(2, 1e-12);
+        _eval.Evaluate("=AVERAGEA(\"5\",TRUE,\"\")", Values()).Should().Be(ErrorValue.Value);
         _eval.Evaluate("=AVERAGEA(\"Not available\")", Values()).Should().Be(ErrorValue.Value);
         _eval.Evaluate("=AVERAGEA(A1:A2)", Values()).Should().Be(ErrorValue.DivByZero);
     }
@@ -177,8 +177,8 @@ public sealed class ExcelParityStatisticalAliasTests
     [Fact]
     public void AVarianceFunctions_DirectTextAndEmptySetMatchExcel()
     {
-        Number("=VARA(\"5\",TRUE,\"\")", Values()).Should().BeApproximately(7, 1e-12);
-        Number("=VARPA(\"5\",TRUE,\"\")", Values()).Should().BeApproximately(14.0 / 3.0, 1e-12);
+        _eval.Evaluate("=VARA(\"5\",TRUE,\"\")", Values()).Should().Be(ErrorValue.Value);
+        _eval.Evaluate("=VARPA(\"5\",TRUE,\"\")", Values()).Should().Be(ErrorValue.Value);
 
         _eval.Evaluate("=VARA(\"n/a\",1)", Values()).Should().Be(ErrorValue.Value);
         _eval.Evaluate("=STDEVA(A1:A2)", Values()).Should().Be(ErrorValue.DivByZero);

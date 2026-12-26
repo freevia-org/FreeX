@@ -86,6 +86,14 @@ public sealed class RunToggleOffAndNestedTableOrderReaderTests
 
         cell.NestedTables.Should().HaveCount(2);
         cell.NestedTableParagraphOffsets.Should().Equal(1, 2);
+        using var stream = new MemoryStream();
+        DocxWriter.Write(doc, stream);
+        stream.Position = 0;
+        var reopened = DocxReader.Read(stream);
+        TextDocumentStoryTraversal.EnumerateBlockParagraphs(reopened.Blocks,
+                TextDocumentStoryTraversalOptions.IncludeNestedTables)
+            .Select(p => p.PlainText).Where(text => text.Length > 0)
+            .Should().Equal("before", "inner", "middle", "inner");
     }
 
     [Theory]

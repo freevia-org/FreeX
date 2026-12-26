@@ -34,6 +34,9 @@ public sealed partial class MainWindow
 
     private async Task CheckFormulaErrorsAsync()
     {
+        if (_isOpening || _isSaving || !TryCommitPendingCellEditForCommand())
+            return;
+
         _session.RecalculateWorkbook();
 
         var issues = FormulaAuditingService.FindFormulaErrorIssues(_session.Workbook, _session.ActiveSheet.Id, _session.CyclicCells);

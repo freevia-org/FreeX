@@ -155,6 +155,9 @@ public sealed class ChartSeriesOptionsPlanner
     [
         new(ChartErrorValueType.Fixed, "Fixed value"),
         new(ChartErrorValueType.Percentage, "Percentage"),
+        new(ChartErrorValueType.StandardDeviation, "Standard deviation"),
+        new(ChartErrorValueType.StandardError, "Standard error"),
+        new(ChartErrorValueType.Custom, "Custom"),
     ];
 
     public static IReadOnlyList<ChartTrendlineTypeOption> TrendlineTypeOptions { get; } =
@@ -191,11 +194,13 @@ public sealed class ChartSeriesOptionsPlanner
     private ChartErrorDirection _errorDirection;
     private ChartErrorBarType _errorBarType;
     private ChartErrorValueType _errorValueType;
+    private ChartErrorBars? _customErrorBars;
     private double _errorValue;
     private bool _errorNoEndCap;
     private bool _trendlineEnabled;
     private ChartTrendlineType _trendlineType;
     private int? _trendlineOrder;
+    private double? _trendlineIntercept;
     private int? _trendlinePeriod;
     private double? _trendlineForward;
     private double? _trendlineBackward;
@@ -288,6 +293,23 @@ public sealed class ChartSeriesOptionsPlanner
     public ChartErrorBarType ErrorBarType => _errorBarType;
     public ChartErrorValueType ErrorValueType => _errorValueType;
     public double ErrorValue => _errorValue;
+    public IReadOnlyList<double?> ErrorPlusValues => _customErrorBars?.PlusValues ?? Array.Empty<double?>();
+    public IReadOnlyList<double?> ErrorMinusValues => _customErrorBars?.MinusValues ?? Array.Empty<double?>();
+
+    public void SetCustomErrorValues(bool plus, IReadOnlyList<double?> values)
+    {
+        _customErrorBars ??= new ChartErrorBars();
+        if (plus)
+        {
+            _customErrorBars.PlusValues = values.ToArray();
+            _customErrorBars.PlusFormula = null;
+        }
+        else
+        {
+            _customErrorBars.MinusValues = values.ToArray();
+            _customErrorBars.MinusFormula = null;
+        }
+    }
     public bool ErrorNoEndCap => _errorNoEndCap;
     public bool TrendlineEnabled => _trendlineEnabled;
     public ChartTrendlineType TrendlineType => _trendlineType;
@@ -380,6 +402,7 @@ public sealed class ChartSeriesOptionsPlanner
         _showBubbleSize = labels?.ShowBubbleSize == true;
         _showLeaderLines = labels?.ShowLeaderLines;
         var errorBars = series.ErrorBars;
+        _customErrorBars = errorBars?.Clone();
         _errorBarsEnabled = errorBars is not null;
         _errorDirection = errorBars?.Direction ?? ChartErrorDirection.Y;
         _errorBarType = errorBars?.BarType ?? ChartErrorBarType.Both;
@@ -390,6 +413,7 @@ public sealed class ChartSeriesOptionsPlanner
         _trendlineEnabled = trendline is not null;
         _trendlineType = trendline?.Type ?? ChartTrendlineType.Linear;
         _trendlineOrder = trendline?.PolynomialOrder;
+        _trendlineIntercept = trendline?.Intercept;
         _trendlinePeriod = trendline?.MovingAveragePeriod;
         _trendlineForward = trendline?.Forward;
         _trendlineBackward = trendline?.Backward;
@@ -503,6 +527,10 @@ public sealed class ChartSeriesOptionsPlanner
                 ValueType = _errorValueType,
                 Value = _errorValue,
                 NoEndCap = _errorNoEndCap,
+                PlusValues = _customErrorBars?.PlusValues.ToArray() ?? Array.Empty<double?>(),
+                MinusValues = _customErrorBars?.MinusValues.ToArray() ?? Array.Empty<double?>(),
+                PlusFormula = _customErrorBars?.PlusFormula,
+                MinusFormula = _customErrorBars?.MinusFormula,
             }
             : null,
         Trendline: _trendlineEnabled
@@ -510,6 +538,8 @@ public sealed class ChartSeriesOptionsPlanner
             {
                 Type = _trendlineType,
                 PolynomialOrder = _trendlineType == ChartTrendlineType.Polynomial ? _trendlineOrder : null,
+                Intercept = _trendlineType is ChartTrendlineType.Linear or ChartTrendlineType.Polynomial or ChartTrendlineType.Exponential
+                    ? _trendlineIntercept : null,
                 MovingAveragePeriod = _trendlineType == ChartTrendlineType.MovingAverage ? _trendlinePeriod : null,
                 Forward = _trendlineForward,
                 Backward = _trendlineBackward,

@@ -137,10 +137,21 @@ public sealed class ResolvedTabStop
 /// </summary>
 public sealed class ResolvedParagraph
 {
+    /// <summary>Paint-only opacity; never used for measurement or paragraph flow.</summary>
+    public double RenderOpacity { get; internal set; } = 1;
+
+    internal ResolvedParagraph WithRenderOpacity(double opacity)
+    {
+        var copy = (ResolvedParagraph)MemberwiseClone();
+        copy.RenderOpacity = opacity;
+        return copy;
+    }
+
     public IReadOnlyList<ResolvedRun> Runs { get; init; } = Array.Empty<ResolvedRun>();
     public TextAlign Align { get; init; } = TextAlign.Left;
     /// <summary>Resolved paragraph reading direction after model/style inheritance.</summary>
     public bool RightToLeft { get; init; }
+    public double DefaultTabSizeDip { get; init; } = 96;
     public int Level { get; init; }
     public BulletKind BulletKind { get; init; } = BulletKind.None;
     public string? BulletChar { get; init; }
@@ -191,6 +202,9 @@ public sealed class ResolvedParagraph
     /// <summary>Resolved bullet color (may differ from the run color for Char bullets).</summary>
     public SrgbColor BulletColor { get; init; } = SrgbColor.Black;
 
+    /// <summary>Opacity of the resolved marker, including explicitly transparent bullets.</summary>
+    public byte BulletAlpha { get; init; } = 255;
+
     /// <summary>Resolved bullet font family (may differ from the paragraph font for Char bullets).</summary>
     public string BulletFontFamily { get; init; } = "Calibri";
 
@@ -216,7 +230,17 @@ public sealed class ResolvedParagraph
 /// </summary>
 public sealed class ResolvedTextLayout
 {
-    public IReadOnlyList<ResolvedParagraph> Paragraphs { get; init; } = Array.Empty<ResolvedParagraph>();
+    private IReadOnlyList<ResolvedParagraph> _paragraphs = Array.Empty<ResolvedParagraph>();
+    public IReadOnlyList<ResolvedParagraph> Paragraphs { get => _paragraphs; init => _paragraphs = value; }
+
+    internal ResolvedTextLayout WithParagraphOpacities(IReadOnlyList<double> opacities)
+    {
+        if (opacities.Count != Paragraphs.Count)
+            throw new InvalidOperationException("Paragraph opacity count does not match the resolved layout.");
+        var copy = (ResolvedTextLayout)MemberwiseClone();
+        copy._paragraphs = Paragraphs.Select((paragraph, i) => paragraph.WithRenderOpacity(opacities[i])).ToArray();
+        return copy;
+    }
     public VerticalAnchor Anchor { get; init; } = VerticalAnchor.Top;
 
     /// <summary>Left inset in DIP (device-independent pixels at 96 DPI).</summary>
@@ -417,6 +441,9 @@ public abstract class ResolvedOutline
 {
     private ResolvedOutline() { }
 
+    public ShapeLineEnd? BeginLineEnd { get; init; }
+    public ShapeLineEnd? EndLineEnd { get; init; }
+
     public sealed class None : ResolvedOutline { public static readonly None Instance = new(); private None() { } }
 
     public sealed class Visible : ResolvedOutline
@@ -485,6 +512,13 @@ public sealed class ResolvedBevel
 /// <summary>Resolved shape effects with concrete DIP values for the renderer.</summary>
 public sealed class ResolvedShapeEffects
 {
+    public bool HasInnerShadow { get; init; }
+    public SrgbColor InnerShadowColor { get; init; }
+    public byte InnerShadowAlpha { get; init; }
+    public double InnerShadowBlurDip { get; init; }
+    public double InnerShadowDistDip { get; init; }
+    public double InnerShadowDirDeg { get; init; }
+
     // Outer shadow
     public bool HasOuterShadow { get; init; }
     public SrgbColor OuterShadowColor { get; init; }
@@ -553,6 +587,9 @@ public enum SmartArtSemanticRole
     FollowNode
 }
 
+/// <summary>One independently painted DrawingML path.</summary>
+public sealed record ShapePathPaint(ShapeGeometry Geometry, bool Fill, bool Stroke);
+
 /// <summary>
 /// Base class for a single resolved draw operation emitted by the compositor.
 /// Operations are ordered back-to-front (painter's algorithm = z-order).
@@ -560,6 +597,12 @@ public enum SmartArtSemanticRole
 public abstract class DrawOp
 {
     private DrawOp() { }
+
+    /// <summary>
+    /// The top-level slide shape that emitted this operation, or null for inherited
+    /// master/layout content. Raw shape IDs are only unique within their owning part.
+    /// </summary>
+    public uint? SlideOwnedShapeId { get; internal set; }
 
     // ── Shape draw op ─────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -582,6 +625,9 @@ public abstract class DrawOp
         /// Built by <see cref="ShapeGeometryBuilder"/> from the resolved bounds.
         /// </summary>
         public ShapeGeometry Geometry { get; init; } = ShapeGeometry.Empty;
+
+        /// <summary>Independently painted DrawingML paths, when the shape has multiple paths.</summary>
+        public IReadOnlyList<ShapePathPaint>? PathPaints { get; init; }
 
         /// <summary>Resolved fill (None, Solid, or Gradient).</summary>
         public ResolvedFill Fill { get; init; } = ResolvedFill.None.Instance;

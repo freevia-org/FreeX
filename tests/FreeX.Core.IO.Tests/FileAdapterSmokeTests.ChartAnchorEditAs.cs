@@ -25,6 +25,12 @@ public partial class FileAdapterSmokeTests
     }
 
     [Fact]
+    public void XlsxAdapter_ResizedChartKeepsTwoCellAbsoluteEditAs()
+    {
+        AssertChartTwoCellAnchorEditAsRoundTrips("absolute", "Absolute", chartEx: false, resize: true);
+    }
+
+    [Fact]
     public void XlsxAdapter_RoundTripsChartExTwoCellAnchorEditAs()
     {
         AssertChartTwoCellAnchorEditAsRoundTrips("oneCell", "OneCell", chartEx: true);
@@ -56,7 +62,7 @@ public partial class FileAdapterSmokeTests
             .Should().Be(ChartDrawingAnchorEditAs.OneCell);
     }
 
-    private static void AssertChartTwoCellAnchorEditAsRoundTrips(string? sourceEditAs, string? expectedEditAs, bool chartEx)
+    private static void AssertChartTwoCellAnchorEditAsRoundTrips(string? sourceEditAs, string? expectedEditAs, bool chartEx, bool resize = false)
     {
         var workbook = new Workbook("ChartEditAs");
         var sheet = workbook.AddSheet("Sheet1");
@@ -86,6 +92,9 @@ public partial class FileAdapterSmokeTests
         chart.DrawingAnchorKind.Should().Be(ChartDrawingAnchorKind.TwoCell,
             "editAs describes behavior and must not be conflated with the physical anchor element");
         chart.DrawingAnchorEditAs?.ToString().Should().Be(expectedEditAs);
+        var width = chart.Width;
+        if (resize)
+            chart.Width += 80;
 
         using var saved = new MemoryStream();
         adapter.Save(loaded, saved);
@@ -94,5 +103,12 @@ public partial class FileAdapterSmokeTests
         var savedDrawing = LoadPackageXml(savedArchive.GetEntry("xl/drawings/drawing1.xml")!);
         var savedAnchor = savedDrawing.Descendants(EditAsSpreadsheetDrawingNs + "twoCellAnchor").Should().ContainSingle().Subject;
         savedAnchor.Attribute("editAs")?.Value.Should().Be(sourceEditAs);
+        if (resize)
+        {
+            saved.Position = 0;
+            var reloaded = adapter.Load(saved).GetSheetAt(0).Charts.Should().ContainSingle().Subject;
+            reloaded.DrawingAnchorEditAs.Should().Be(ChartDrawingAnchorEditAs.Absolute);
+            reloaded.Width.Should().BeApproximately(width + 80, 1);
+        }
     }
 }

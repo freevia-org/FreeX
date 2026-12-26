@@ -143,20 +143,23 @@ public sealed class SetColumnWidthCommand : IWorkbookCommand
     private readonly uint _startCol;
     private readonly uint _endCol;
     private readonly double? _width;
+    private readonly bool _entryWidening;
     private Dictionary<uint, double>? _previousWidths;
     private HashSet<uint>? _previousHiddenCols;
+    private HashSet<uint>? _previousEntryWidenedCols;
     private List<(DrawingShapeModel Shape, double OldWidth)>? _previousShapeWidths;
     private List<(PictureModel Picture, double OldWidth)>? _previousPictureWidths;
     private List<(TextBoxModel TextBox, double OldWidth)>? _previousTextBoxWidths;
 
     public string Label => _width.HasValue ? "Set Column Width" : "AutoFit Column Width";
 
-    public SetColumnWidthCommand(SheetId sheetId, uint startCol, uint endCol, double? width)
+    public SetColumnWidthCommand(SheetId sheetId, uint startCol, uint endCol, double? width, bool entryWidening = false)
     {
         _sheetId = sheetId;
         _startCol = Math.Min(startCol, endCol);
         _endCol = Math.Max(startCol, endCol);
         _width = width;
+        _entryWidening = entryWidening;
     }
 
     public CommandOutcome Apply(ICommandContext ctx)
@@ -172,6 +175,7 @@ public sealed class SetColumnWidthCommand : IWorkbookCommand
 
         _previousWidths = RangeSnapshot.Capture(sheet.ColumnWidths, _startCol, _endCol);
         _previousHiddenCols = RangeSnapshot.Capture(sheet.HiddenCols, _startCol, _endCol);
+        _previousEntryWidenedCols = RangeSnapshot.Capture(sheet.EntryWidenedColumns, _startCol, _endCol);
 
         // R90-commands-shape-geometry-5-2: honor Excel's default "Move and size with cells" anchor
         // behavior -- see the matching comment in SetRowHeightCommand.Apply above. Must run BEFORE
@@ -188,6 +192,11 @@ public sealed class SetColumnWidthCommand : IWorkbookCommand
 
         for (uint col = _startCol; col <= _endCol; col++)
         {
+            if (_entryWidening && _width is > 0)
+                sheet.EntryWidenedColumns.Add(col);
+            else
+                sheet.EntryWidenedColumns.Remove(col);
+
             if (_width == 0)
             {
                 sheet.ColumnWidths.Remove(col);
@@ -217,6 +226,8 @@ public sealed class SetColumnWidthCommand : IWorkbookCommand
         && _previousHiddenCols is not null
         && SetRowHeightCommand.SameMap(_previousWidths, RangeSnapshot.Capture(sheet.ColumnWidths, _startCol, _endCol))
         && RangeSnapshot.Capture(sheet.HiddenCols, _startCol, _endCol).SetEquals(_previousHiddenCols)
+        && _previousEntryWidenedCols is not null
+        && RangeSnapshot.Capture(sheet.EntryWidenedColumns, _startCol, _endCol).SetEquals(_previousEntryWidenedCols)
         && (_previousShapeWidths?.TrueForAll(e => e.Shape.Width.Equals(e.OldWidth)) ?? true)
         && (_previousPictureWidths?.TrueForAll(e => e.Picture.Width.Equals(e.OldWidth)) ?? true)
         && (_previousTextBoxWidths?.TrueForAll(e => e.TextBox.Width.Equals(e.OldWidth)) ?? true);
@@ -228,6 +239,8 @@ public sealed class SetColumnWidthCommand : IWorkbookCommand
         RangeSnapshot.Restore(sheet.ColumnWidths, _startCol, _endCol, _previousWidths);
         if (_previousHiddenCols is not null)
             RangeSnapshot.Restore(sheet.HiddenCols, _startCol, _endCol, _previousHiddenCols);
+        if (_previousEntryWidenedCols is not null)
+            RangeSnapshot.Restore(sheet.EntryWidenedColumns, _startCol, _endCol, _previousEntryWidenedCols);
 
         if (_previousShapeWidths is not null)
             foreach (var (shape, oldWidth) in _previousShapeWidths)

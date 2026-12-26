@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace FreeW.Core.Model;
 
 /// <summary>
@@ -205,23 +207,207 @@ public static class Citations
     }
 
     /// <summary>
-    /// Resolves a <c>CITATION tag</c> field against the document's current source list and active style.
-    /// Missing/deleted sources keep their cached display text, matching Word's dangling reference behavior.
+    /// Resolves a citation field against the current sources and style. Unsupported switches or missing
+    /// sources retain the cached result rather than silently dropping citation information.
     /// </summary>
     public static string ResolveCitationField(TextDocument document, ComplexField field, string cached)
     {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(field);
 
-        var tag = ComplexFieldEngine.Argument(field.Instruction).Trim();
-        if (tag.Length == 0)
+        var tokens = ComplexFieldEngine.FieldTokens(field.Instruction);
+        var entries = new List<CitationFieldEntry>();
+        string? fieldLocale = null;
+        for (var i = 0; i < tokens.Count; i++)
+        {
+            var token = tokens[i];
+            if (!token.StartsWith('\\'))
+            {
+                if (entries.Count != 0 || string.IsNullOrWhiteSpace(token))
+                    return cached;
+                entries.Add(new CitationFieldEntry(token.Trim()));
+                continue;
+            }
+
+            if (entries.Count > 0 && token.Length > 2 && token.StartsWith(@"\v", StringComparison.OrdinalIgnoreCase))
+            {
+                entries[^1] = entries[^1] with { Volume = token[2..] };
+                continue;
+            }
+            if (token.Length == 2 && entries.Count > 0)
+            {
+                var index = entries.Count - 1;
+                var current = entries[index];
+                switch (char.ToLowerInvariant(token[1]))
+                {
+                    case 'n':
+                        entries[index] = current with { SuppressAuthor = true };
+                        continue;
+                    case 'y':
+                        entries[index] = current with { SuppressYear = true };
+                        continue;
+                    case 't':
+                        entries[index] = current with { SuppressTitle = true };
+                        continue;
+                }
+            }
+            if (token.Length != 2 || i + 1 >= tokens.Count || tokens[i + 1].StartsWith('\\'))
+                return cached;
+            var value = tokens[++i];
+            switch (char.ToLowerInvariant(token[1]))
+            {
+                case 'l': // Locale may precede the first tag.
+                    if (!int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out _))
+                        return cached;
+                    fieldLocale = value;
+                    break;
+                case '*' when value.Equals("MERGEFORMAT", StringComparison.OrdinalIgnoreCase)
+                    || value.Equals("CHARFORMAT", StringComparison.OrdinalIgnoreCase):
+                    break;
+                case 'm' when entries.Count > 0 && !string.IsNullOrWhiteSpace(value):
+                    entries.Add(new CitationFieldEntry(value.Trim()));
+                    break;
+                case 'f' when entries.Count > 0:
+                case 's' when entries.Count > 0:
+                case 'p' when entries.Count > 0:
+                case 'v' when entries.Count > 0:
+                    var entry = entries[^1];
+                    entries[^1] = char.ToLowerInvariant(token[1]) switch
+                    {
+                        'f' => entry with { Prefix = value },
+                        's' => entry with { Suffix = value },
+                        'v' => entry with { Volume = value },
+                        _ => entry with { Pages = value },
+                    };
+                    break;
+                default:
+                    return cached;
+            }
+        }
+
+        if (entries.Count == 0)
+            return cached;
+        var results = new List<string>();
+        var parenthetical = true;
+        foreach (var entry in entries)
+        {
+            var source = document.Sources.FirstOrDefault(s =>
+                string.Equals(s.Tag?.Trim(), entry.Tag, StringComparison.Ordinal));
+            if (source is null)
+                return cached;
+            var text = FormatCitationEntry(document, source, entry, fieldLocale);
+            if (text.Length == 0 && entry.Prefix.Length == 0 && entry.Suffix.Length == 0)
+                continue;
+            var wrapped = text.Length >= 2 && text[0] == '(' && text[^1] == ')';
+            parenthetical &= wrapped;
+            results.Add(entry.Prefix + (wrapped ? text[1..^1] : text) + entry.Suffix);
+        }
+        var result = string.Join("; ", results);
+        return parenthetical && result.Length > 0 ? "(" + result + ")" : result;
+    }
+
+    /// <summary>Recomputes an inline bibliography result without adding a separate heading.</summary>
+    public static string ResolveBibliographyField(TextDocument document, ComplexField field, string cached)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        ArgumentNullException.ThrowIfNull(field);
+        if (!TryBuildBibliographyField(document, field, out var paragraphs))
             return cached;
 
-        var source = document.Sources.FirstOrDefault(s =>
-            string.Equals(s.Tag?.Trim() ?? string.Empty, tag, StringComparison.Ordinal));
-        return source is null
-            ? cached
-            : FormatInText(document, source, document.BibliographyStyle);
+        return string.Join("\n", paragraphs.Skip(1).Select(paragraph => paragraph.PlainText));
+    }
+
+    /// <summary>Builds a bibliography field result, honoring Word's repeated source-tag switches.</summary>
+    public static bool TryBuildBibliographyField(
+        TextDocument document, ComplexField field, out IReadOnlyList<Paragraph> paragraphs, CitationStyle? style = null)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        ArgumentNullException.ThrowIfNull(field);
+        paragraphs = [];
+        if (field.Keyword != "BIBLIOGRAPHY" || field.IsLocked || field.NestedFields is { Count: > 0 })
+            return false;
+
+        var tags = new HashSet<string>(StringComparer.Ordinal);
+        var tokens = ComplexFieldEngine.FieldTokens(field.Instruction);
+        for (var index = 0; index < tokens.Count; index++)
+        {
+            var option = tokens[index];
+            if (option.Length != 2 || option[0] != '\\' || ++index >= tokens.Count
+                || tokens[index].StartsWith('\\'))
+                return false;
+            var value = tokens[index];
+            if (char.ToLowerInvariant(option[1]) == 'l' && int.TryParse(value, out _))
+                continue;
+            if (char.ToLowerInvariant(option[1]) == 'm' && !string.IsNullOrWhiteSpace(value))
+            {
+                tags.Add(value);
+                continue;
+            }
+            if (option[1] == '*' && (value.Equals("MERGEFORMAT", StringComparison.OrdinalIgnoreCase)
+                || value.Equals("CHARFORMAT", StringComparison.OrdinalIgnoreCase)))
+                continue;
+            return false;
+        }
+
+        if (tags.Any(tag => !document.Sources.Any(source => string.Equals(source.Tag?.Trim(), tag, StringComparison.Ordinal))))
+            return false;
+        paragraphs = BuildBibliography(document, style ?? document.BibliographyStyle, tags.Count == 0 ? null : tags);
+        return true;
+    }
+
+    private sealed record CitationFieldEntry(
+        string Tag, string Prefix = "", string Suffix = "", string Pages = "",
+        bool SuppressAuthor = false, bool SuppressYear = false, bool SuppressTitle = false, string Volume = "");
+
+    private static string FormatCitationEntry(
+        TextDocument document, Source source, CitationFieldEntry entry, string? fieldLocale)
+    {
+        var style = document.BibliographyStyle;
+        if (!entry.SuppressAuthor && !entry.SuppressYear && !entry.SuppressTitle
+            && entry.Pages.Length == 0 && entry.Volume.Length == 0)
+            return FormatInText(document, source, style);
+
+        string result;
+        if (IsNumericStyle(style))
+            result = FormatInText(document, source, style);
+        else
+        {
+            var author = FormatInTextAuthor(ResponsibleName(source));
+            var title = author.Length == 0 && !entry.SuppressTitle ? source.Title?.Trim() ?? string.Empty : string.Empty;
+            if (entry.SuppressAuthor)
+                author = string.Empty;
+            var name = author.Length > 0 ? author : title;
+            var year = entry.SuppressYear || style == CitationStyle.Mla ? string.Empty : source.Year?.Trim() ?? string.Empty;
+            var separator = style is CitationStyle.Chicago or CitationStyle.Turabian ? " " : ", ";
+            var inner = string.Join(separator, new[] { name, year }.Where(value => value.Length > 0));
+            result = inner.Length == 0 ? string.Empty : "(" + inner + ")";
+        }
+
+        var pages = entry.Pages.Trim();
+        var volume = entry.Volume.Trim();
+        // A source LCID takes precedence over the field's locale switch.
+        var locale = string.IsNullOrWhiteSpace(source.LocaleId) ? fieldLocale : source.LocaleId;
+        var german = int.TryParse(locale, NumberStyles.None, CultureInfo.InvariantCulture, out var lcid)
+            && (lcid & 0x3ff) == 7;
+        if (pages.Length == 0 && volume.Length == 0)
+            return result;
+        var locator = pages;
+        if (pages.Length > 0 && style is not (CitationStyle.Mla or CitationStyle.Chicago or CitationStyle.Turabian)
+            && !pages.StartsWith("p.", StringComparison.OrdinalIgnoreCase)
+            && !pages.StartsWith("pp.", StringComparison.OrdinalIgnoreCase)
+            && !pages.StartsWith("S.", StringComparison.OrdinalIgnoreCase))
+            locator = (german ? "S. " : pages.Contains('-') || pages.Contains('\u2013') ? "pp. " : "p. ") + pages;
+        if (volume.Length > 0)
+        {
+            var volumeLabel = (german ? "Bd. " : "vol. ") + volume;
+            locator = locator.Length == 0 ? volumeLabel : volumeLabel + ", " + locator;
+        }
+        if (result.Length >= 2 && result[0] == '[' && result[^1] == ']')
+            return "[" + result[1..^1] + ", " + locator + "]";
+        var separatorBeforePages = style == CitationStyle.Mla ? " " : ", ";
+        if (result.Length >= 2 && result[0] == '(' && result[^1] == ')')
+            return "(" + result[1..^1] + separatorBeforePages + locator + ")";
+        return "(" + locator + ")";
     }
 
     private static string QuoteFieldArgument(string value) =>
@@ -1225,6 +1411,10 @@ public static class Citations
     /// the heading. Deterministic and side-effect free — it never mutates <paramref name="document"/>.
     /// </summary>
     public static IReadOnlyList<Paragraph> BuildBibliography(TextDocument document, CitationStyle style)
+        => BuildBibliography(document, style, null);
+
+    private static IReadOnlyList<Paragraph> BuildBibliography(
+        TextDocument document, CitationStyle style, IReadOnlySet<string>? selectedTags)
     {
         ArgumentNullException.ThrowIfNull(document);
 
@@ -1237,6 +1427,8 @@ public static class Citations
         {
             for (var i = 0; i < document.Sources.Count; i++)
             {
+                if (selectedTags is not null && !selectedTags.Contains(document.Sources[i].Tag?.Trim() ?? string.Empty))
+                    continue;
                 paragraphs.Add(
                     new Paragraph(FormatBibliographyEntry(document.Sources[i], style, i + 1))
                     {
@@ -1248,6 +1440,7 @@ public static class Citations
         }
 
         var ordered = document.Sources
+            .Where(source => selectedTags is null || selectedTags.Contains(source.Tag?.Trim() ?? string.Empty))
             .OrderBy(ResponsibleName, StringComparer.OrdinalIgnoreCase)
             .ThenBy(s => s.Title?.Trim() ?? string.Empty, StringComparer.OrdinalIgnoreCase)
             .ThenBy(s => s.Tag?.Trim() ?? string.Empty, StringComparer.OrdinalIgnoreCase);
@@ -1302,6 +1495,7 @@ public static class Citations
         && Same(left.Performer, right.Performer)
         && Same(left.ProducerName, right.ProducerName)
         && Same(left.Writer, right.Writer)
+        && Same(left.LocaleId, right.LocaleId)
         && Same(left.Year, right.Year)
         && Same(left.Month, right.Month)
         && Same(left.Day, right.Day)

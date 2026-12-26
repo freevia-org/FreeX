@@ -128,7 +128,7 @@ public sealed class DialogLifecycleParityTests
     {
         await Session.Dispatch(() =>
         {
-            var window = new MainWindow([]);
+            var window = new MainWindow([], loadRecentFilesStore: null, suppressStartupRecoveryOffer: true);
             window.Show();
             try
             {
@@ -158,6 +158,13 @@ public sealed class DialogLifecycleParityTests
             finally
             {
                 window.Close();
+                var closeDeadline = System.Diagnostics.Stopwatch.StartNew();
+                while (window.IsVisible && closeDeadline.Elapsed < TimeSpan.FromSeconds(10))
+                {
+                    global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+                    System.Threading.Thread.Sleep(10);
+                }
+                window.IsVisible.Should().BeFalse("the asynchronous editor close must complete");
             }
         }, CancellationToken.None);
     }

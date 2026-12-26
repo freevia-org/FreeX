@@ -197,7 +197,8 @@ public sealed class RecordingVideoExportAdapterTests : IDisposable
                 ExecutablePath: WindowsNativeVideoExportAdapter.ExecutablePath,
                 EncoderName: "Windows MediaComposition",
                 CanCaptureNarration: false,
-                Reason: "test"),
+                Reason: "test",
+                CanMuxTimedCaptions: true),
             captionFallback: fallback,
             captionFallbackFactory: static () => null);
         var captionBytes = Encoding.UTF8.GetBytes(
@@ -260,7 +261,7 @@ public sealed class RecordingVideoExportAdapterTests : IDisposable
             [artifact]);
 
         result.Succeeded.Should().BeFalse();
-        result.FailureReason.Should().Contain("cannot mux timed caption tracks");
+        result.FailureReason.Should().Be(PresentationVideoCaptionPreflight.UnavailableReason);
     }
 
     private static PresentationVideoFramePackage BuildPackage(bool includeNarration = false) =>

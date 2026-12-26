@@ -248,15 +248,15 @@ public partial class FunctionLibraryTests
     }
 
     // num_digits so far negative it overflows int (Math.Truncate/(int) cast saturates to
-    // int.MinValue), whose own negation also overflows -- ROUND must zero out the number
-    // just like ROUNDUP/ROUNDDOWN do for the identical extreme digits, not return #NUM!.
+    // int.MinValue), whose own negation also overflows. Excel returns zero for
+    // ROUND/ROUNDDOWN and #NUM! for ROUNDUP when the required multiple is unrepresentable.
     [Fact]
-    public void Round_ExtremeNegativeDigits_MatchesRoundupRounddown_ReturnsZero()
+    public void Round_ExtremeNegativeDigits_MatchesExcel()
     {
         var sheet = MakeSheet();
         _eval.Evaluate("=ROUND(123,-3000000000)", sheet).Should().Be(new NumberValue(0));
         _eval.Evaluate("=ROUNDDOWN(123,-3000000000)", sheet).Should().Be(new NumberValue(0));
-        _eval.Evaluate("=ROUNDUP(123,-3000000000)", sheet).Should().Be(new NumberValue(0));
+        _eval.Evaluate("=ROUNDUP(123,-3000000000)", sheet).Should().Be(ErrorValue.Num);
     }
 
     // No-regression sibling: ordinary (non-extreme) negative num_digits must still round
@@ -438,6 +438,39 @@ public partial class FunctionLibraryTests
             var n = ((NumberValue)result).Value;
             n.Should().BeGreaterThanOrEqualTo(1).And.BeLessThanOrEqualTo(10);
         }
+    }
+
+    [Theory]
+    [InlineData("=RANDBETWEEN(1.2,1.8)", 2)]
+    [InlineData("=RANDBETWEEN(1.2,2.1)", 2)]
+    [InlineData("=RANDBETWEEN(-1.9,-1.1)", -1)]
+    [InlineData("=RANDBETWEEN(-2.8,-1.2)", -2)]
+    [InlineData("=RANDBETWEEN(1.5,1.5)", 2)]
+    public void Randbetween_FractionalBounds_UsesExcelIntegerInterval(string formula, double expected)
+    {
+        _eval.Evaluate(formula, MakeSheet()).Should().Be(new NumberValue(expected));
+    }
+
+    [Theory]
+    [InlineData("=RANDBETWEEN(1.2,1.1)")]
+    [InlineData("=RANDBETWEEN(-1.1,-1.2)")]
+    public void Randbetween_ReversedFractionalBounds_ReturnsNumError(string formula)
+    {
+        _eval.Evaluate(formula, MakeSheet()).Should().Be(ErrorValue.Num);
+    }
+
+    [Fact]
+    public void Randbetween_FractionalBounds_SpillsElementwise()
+    {
+        var sheet = MakeSheet(
+            (1, 1, new NumberValue(1.2)),
+            (2, 1, new NumberValue(-2.8)),
+            (1, 2, new NumberValue(1.8)),
+            (2, 2, new NumberValue(-1.2)));
+        var result = _eval.Evaluate("=RANDBETWEEN(A1:A2,B1:B2)", sheet)
+            .Should().BeOfType<RangeValue>().Subject;
+        result.At(1, 1).Should().Be(new NumberValue(2));
+        result.At(2, 1).Should().Be(new NumberValue(-2));
     }
 
     [Fact]
@@ -633,12 +666,12 @@ public partial class FunctionLibraryTests
 
 
     [Fact]
-    public void Log_OmittedBase_DefaultsTo10()
+    public void Log_ExplicitBlankBase_ReturnsNum()
     {
         var sheet = MakeSheet();
-        var result = _eval.Evaluate("=LOG(1000,)", sheet);
-        result.Should().BeOfType<NumberValue>();
-        ((NumberValue)result).Value.Should().BeApproximately(3, 1e-10);
+        _eval.Evaluate("=LOG(1000,)", sheet).Should().Be(ErrorValue.Num);
+        _eval.Evaluate("=LOG(1000,A1)", sheet).Should().Be(ErrorValue.Num);
+        _eval.Evaluate("=LOG(1000,0)", sheet).Should().Be(ErrorValue.Num);
     }
 
     [Fact]
@@ -1048,13 +1081,16 @@ public partial class FunctionLibraryTests
     [Fact] public void Lcm_DirectNumericText_CoercesValue() =>
         _eval.Evaluate("=LCM(\"6\",8)", MakeSheet()).Should().Be(new NumberValue(24));
 
-    [Fact] public void Lcm_ReferencedLogicalAndText_IgnoresValues()
+    [Fact] public void Lcm_ReferencedLogical_ReturnsValueErrorAndNumericTextCoerces()
     {
         var sheet = MakeSheet(
             (1, 1, new BoolValue(true)),
             (2, 1, new TextValue("6")),
             (3, 1, new NumberValue(8)));
-        _eval.Evaluate("=LCM(A1:A3)", sheet).Should().Be(new NumberValue(8));
+        _eval.Evaluate("=LCM(A1:A3)", sheet).Should().Be(ErrorValue.Value);
+        _eval.Evaluate("=LCM(A2:A3)", sheet).Should().Be(new NumberValue(24));
+        _eval.Evaluate("=LCM(A4:A4)", sheet).Should().Be(ErrorValue.Value);
+        _eval.Evaluate("=LCM(A4,2)", sheet).Should().Be(new NumberValue(2));
     }
 
     [Fact] public void Lcm_NegativeArgument_ReturnsNumError() =>

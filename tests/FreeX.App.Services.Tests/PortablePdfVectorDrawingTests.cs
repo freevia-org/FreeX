@@ -9,6 +9,39 @@ namespace FreeX.App.Services.Tests;
 public sealed class PortablePdfVectorDrawingTests
 {
     [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void PlainShapeTextPdfHonorsUnderlineAndPrintColor(bool underline, bool blackAndWhite)
+    {
+        var workbook = new Workbook { Name = "ShapeUnderline.xlsx" };
+        var sheet = workbook.AddSheet("Sheet1");
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new TextValue("A1"));
+        sheet.PrintArea = GridRange.Parse("A1:H20", sheet.Id);
+        sheet.PrintBlackAndWhite = blackAndWhite;
+        sheet.DrawingShapes.Add(new DrawingShapeModel
+        {
+            Anchor = new CellAddress(sheet.Id, 3, 2), Width = 220, Height = 100,
+            Kind = DrawingShapeKind.Rectangle, ShapeText = "Underlined shape", ShapeTextUnderline = underline,
+            ShapeTextColor = new CellColor(12, 34, 56), ShapeTextHAlign = DrawingShapeTextHAlign.Center,
+            RotationDegrees = 30
+        });
+        var clip = WorkbookPdfContentBuilder.BuildWithPageSetup(workbook, CreatePageSetupPdfPlan(workbook))
+            .Pages.Single().Ops.OfType<PdfClipGroup>().SelectMany(c => c.Ops.OfType<PdfRotationGroup>())
+            .SelectMany(g => g.Ops.OfType<PdfClipGroup>()).Single(c => c.Ops.OfType<PdfText>().Any(t => t.Text == "Underlined shape"));
+        var text = clip.Ops.OfType<PdfText>().Single();
+        var lines = clip.Ops.OfType<PdfLine>().ToArray();
+        lines.Should().HaveCount(underline ? 1 : 0);
+        if (underline)
+        {
+            lines[0].Color.Should().Be(blackAndWhite ? PdfColor.Black : new PdfColor(12, 34, 56));
+            lines[0].X1.Should().Be(text.X);
+            lines[0].X2.Should().BeGreaterThan(text.X);
+            lines[0].Y1.Should().BeLessThan(text.Y);
+        }
+    }
+
+    [Theory]
     [InlineData(DrawingShapeEffectPreset.Shadow, PdfEffectKind.Shadow)]
     [InlineData(DrawingShapeEffectPreset.Glow, PdfEffectKind.Glow)]
     [InlineData(DrawingShapeEffectPreset.SoftEdges, PdfEffectKind.SoftEdge)]
@@ -292,6 +325,37 @@ public sealed class PortablePdfVectorDrawingTests
     }
 
     [Theory]
+    [InlineData("textArchUp")]
+    [InlineData("textCirclePour")]
+    [InlineData("textRingInside")]
+    public void BuildWithPageSetup_WordArtMultilineUsesCircularPaths(string preset)
+    {
+        var workbook = new Workbook { Name = "Multiline.xlsx" };
+        var sheet = workbook.AddSheet("Sheet1");
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new TextValue("A1"));
+        sheet.PrintArea = GridRange.Parse("A1:H20", sheet.Id);
+        sheet.DrawingShapes.Add(new DrawingShapeModel
+        {
+            Anchor = new CellAddress(sheet.Id, 3, 2), Width = 260, Height = 120,
+            Kind = DrawingShapeKind.Rectangle, IsWordArt = true,
+            ShapeText = "MMMMMM\nMMMMMM\nMMMMMM",
+            WarpPreset = preset, ShapeTextColor = new CellColor(230, 0, 0)
+        });
+        var document = WorkbookPdfContentBuilder.BuildWithPageSetup(workbook, CreatePageSetupPdfPlan(workbook));
+        var glyphs = document.Pages.Single().Ops.OfType<PdfClipGroup>()
+            .SelectMany(clip => clip.Ops.OfType<PdfRotationGroup>())
+            .SelectMany(group => group.Ops.OfType<PdfClipGroup>())
+            .SelectMany(clip => clip.Ops.OfType<PdfRotationGroup>())
+            .Where(group => group.Ops.OfType<PdfText>().Any()).ToArray();
+        glyphs.Should().HaveCount(18);
+        glyphs.Select(group => group.RotationDegrees).Distinct().Count().Should().BeGreaterThan(2);
+        glyphs.Take(6).Zip(glyphs.Skip(6).Take(6))
+            .Should().Contain(pair => Math.Abs(pair.First.CenterY - pair.Second.CenterY) > 1);
+        using var bitmap = SKBitmap.Decode(SkiaPdfWriter.RenderPagesToPng(document, dpi: 72).Single());
+        bitmap!.Pixels.Count(pixel => pixel.Red > 150 && pixel.Green < 100 && pixel.Blue < 100).Should().BeGreaterThan(50);
+    }
+
+    [Theory]
     [InlineData("textDeflateInflate", 3)]
     [InlineData("textDeflateInflateDeflate", 5)]
     public void BuildWithPageSetup_WordArtMultilineUsesInteriorEnvelopePaths(string preset, int lineCount)
@@ -567,6 +631,65 @@ public sealed class PortablePdfVectorDrawingTests
         measurer.Directions.Should().Equal(false, false, true);
     }
 
+    [Fact]
+    public void BuildWithPageSetup_MixedDirectionWordArtWarpsVisualClusters()
+    {
+        const string text = "abc שלום 123";
+        var workbook = new Workbook { Name = "MixedWordArt.xlsx" };
+        var sheet = workbook.AddSheet("Sheet1");
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new TextValue("A1"));
+        sheet.PrintArea = GridRange.Parse("A1:H20", sheet.Id);
+        sheet.DrawingShapes.Add(new DrawingShapeModel
+        {
+            Anchor = new CellAddress(sheet.Id, 3, 2), Width = 260, Height = 100,
+            Kind = DrawingShapeKind.Rectangle, IsWordArt = true, ShapeText = text, WarpPreset = "textWave1",
+            ShapeTextDocument = new DrawingShapeTextDocument([
+                new DrawingShapeTextParagraph([new DrawingShapeTextInline(DrawingShapeTextInlineKind.Run, text)])
+            ])
+        });
+        var measurer = new TestDirectionalMeasurer();
+        var document = WorkbookPdfContentBuilder.BuildWithPageSetup(workbook, CreatePageSetupPdfPlan(workbook),
+            textMeasurer: measurer);
+        var glyphs = document.Pages.Single().Ops.OfType<PdfClipGroup>()
+            .SelectMany(clip => clip.Ops.OfType<PdfRotationGroup>())
+            .SelectMany(group => group.Ops.OfType<PdfClipGroup>())
+            .SelectMany(clip => clip.Ops.OfType<PdfRotationGroup>())
+            .SelectMany(group => group.Ops.OfType<PdfText>())
+            .Where(item => item.Glyphs is { Count: > 0 }).ToArray();
+        measurer.Directions.Should().Equal(false, false, true);
+        string.Concat(glyphs.Select(g => g.Text)).Should().Be("abc123םולש");
+    }
+
+    [Fact]
+    public void BuildWithPageSetup_UnwarpedWordArtShapesMixedDirectionText()
+    {
+        const string text = "abc שלום 123";
+        var workbook = new Workbook { Name = "FlatWordArt.xlsx" };
+        var sheet = workbook.AddSheet("Sheet1");
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new TextValue("A1"));
+        sheet.PrintArea = GridRange.Parse("A1:H20", sheet.Id);
+        sheet.DrawingShapes.Add(new DrawingShapeModel
+        {
+            Anchor = new CellAddress(sheet.Id, 3, 2), Width = 260, Height = 100,
+            Kind = DrawingShapeKind.Rectangle, IsWordArt = true, ShapeText = text,
+            ShapeTextOutlineColor = new CellColor(255, 0, 0),
+            ShapeTextDocument = new DrawingShapeTextDocument([
+                new DrawingShapeTextParagraph([new DrawingShapeTextInline(DrawingShapeTextInlineKind.Run, text)])
+            ])
+        });
+        var measurer = new TestDirectionalMeasurer();
+        var document = WorkbookPdfContentBuilder.BuildWithPageSetup(workbook, CreatePageSetupPdfPlan(workbook),
+            textMeasurer: measurer);
+        var glyph = document.Pages.Single().Ops.OfType<PdfClipGroup>()
+            .SelectMany(clip => clip.Ops.OfType<PdfRotationGroup>())
+            .SelectMany(group => group.Ops.OfType<PdfClipGroup>())
+            .SelectMany(clip => clip.Ops.OfType<PdfText>())
+            .Single(item => item.Text == text);
+        measurer.Directions.Should().Equal(false, false, true);
+        glyph.Glyphs!.Select(g => (char)g.GlyphId).Should().Equal("abc 123 םולש".ToCharArray());
+        glyph.StrokeColor.Should().NotBeNull();
+    }
+
     private sealed class TestDirectionalMeasurer : FreeX.App.Presentation.Text.IBidirectionalTextMeasurer, IPdfBidirectionalTextShaper
     {
         public List<bool> Directions { get; } = [];
@@ -620,6 +743,48 @@ public sealed class PortablePdfVectorDrawingTests
         spans[0].X.Should().BeLessThan(spans[2].X);
         spans[2].X.Should().BeLessThan(spans[1].X);
         spans.Should().OnlyContain(t => t.Glyphs != null && t.Glyphs.Count > 0);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void BuildWithPageSetup_DistributedMixedCellUsesVisualPositions(bool rich)
+    {
+        var workbook = new Workbook { Name = "DistributedRich.xlsx" };
+        var sheet = workbook.AddSheet("Sheet1");
+        sheet.ColumnWidths[1] = 40;
+        var address = new CellAddress(sheet.Id, 1, 1);
+        var cell = Cell.FromValue(new TextValue("abc שלום 123"));
+        cell.StyleId = workbook.RegisterStyle(new CellStyle
+        {
+            FontSize = 12, HorizontalAlignment = HorizontalAlignment.Distributed
+        });
+        sheet.SetCell(address, cell);
+        if (rich) sheet.RichTextRuns[address] = [
+            new("abc ", true, null, null, null, "Arial", 12, null),
+            new("שלום ", null, true, null, null, "Arial", 12, null),
+            new("123", null, null, null, null, "Arial", 12, null)
+        ];
+        sheet.PrintArea = GridRange.Parse("A1:C5", sheet.Id);
+        var page = WorkbookPdfContentBuilder.BuildWithPageSetup(workbook, CreatePageSetupPdfPlan(workbook),
+            textMeasurer: new TestDirectionalMeasurer()).Pages.Single();
+
+        static IEnumerable<PdfText> Texts(IEnumerable<PdfDrawOp> ops)
+        {
+            foreach (var op in ops)
+            {
+                if (op is PdfText text) yield return text;
+                var children = op switch { PdfClipGroup clip => clip.Ops, PdfRotationGroup rotation => rotation.Ops, _ => null };
+                if (children is not null)
+                    foreach (var child in Texts(children)) yield return child;
+            }
+        }
+
+        var spans = Texts(page.Ops).Where(text => text.Text is "abc" or "שלום" or "123").ToArray();
+        spans.Should().HaveCount(3);
+        spans.Single(text => text.Text == "abc").X.Should().BeLessThan(spans.Single(text => text.Text == "123").X);
+        spans.Single(text => text.Text == "123").X.Should().BeLessThan(spans.Single(text => text.Text == "שלום").X);
+        spans.Should().OnlyContain(text => text.Glyphs != null && text.Glyphs.Count > 0);
     }
 
     [Fact]
@@ -841,6 +1006,27 @@ public sealed class PortablePdfVectorDrawingTests
         text.FontFamily.Should().Be("Cambria");
         text.Color.Should().Be(new PdfColor(12, 34, 56));
         text.Face.Should().Be(PdfFontFace.BoldItalic);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void BuildWithPageSetup_TextBoxHonorsBlackAndWhitePrinting(bool blackAndWhite)
+    {
+        var workbook = new Workbook { Name = "TextBoxPrintColor.xlsx" };
+        var sheet = workbook.AddSheet("Sheet1");
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new TextValue("A1"));
+        sheet.PrintArea = GridRange.Parse("A1:H20", sheet.Id);
+        sheet.PrintBlackAndWhite = blackAndWhite;
+        sheet.TextBoxes.Add(new TextBoxModel
+        {
+            Anchor = new CellAddress(sheet.Id, 3, 2), Width = 180, Height = 80,
+            Text = "Printed box", TextBold = true, TextColor = new CellColor(12, 34, 56)
+        });
+        var text = WorkbookPdfContentBuilder.BuildWithPageSetup(workbook, CreatePageSetupPdfPlan(workbook))
+            .Pages.Single().Ops.OfType<PdfText>().Single(t => t.Text == "Printed box");
+        text.Color.Should().Be(blackAndWhite ? PdfColor.Black : new PdfColor(12, 34, 56));
+        text.Face.Should().Be(PdfFontFace.Bold);
     }
 
     [Fact]

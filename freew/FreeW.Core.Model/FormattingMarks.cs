@@ -23,6 +23,9 @@ public static class FormattingMarks
     /// <summary>The rightwards-arrow glyph shown in place of a tab (U+2192).</summary>
     public const char TabArrow = '→';
 
+    /// <summary>The bent arrow shown at a manual line break.</summary>
+    public const char ManualLineBreak = '↵';
+
     /// <summary>
     /// Produce a display-only annotation of <paramref name="text"/> for a single paragraph's worth of
     /// content: every space becomes <see cref="SpaceDot"/>, every tab becomes <see cref="TabArrow"/>,

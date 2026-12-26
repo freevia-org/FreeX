@@ -145,7 +145,26 @@ internal sealed partial class BackstageView : UserControl
         {
             panel.Children.Add(Kit.SubHeading(group.Heading));
             foreach (var choice in group.Choices)
-                panel.Children.Add(PrintChoiceRow(choice));
+            {
+                if (choice.Request is { } request)
+                {
+                    var button = new Button
+                    {
+                        Content = choice.DisplayText,
+                        IsEnabled = choice.IsAvailable && !choice.IsSelected,
+                        HorizontalAlignment = HorizontalAlignment.Left,
+                        Margin = new Thickness(0, 0, 0, 8)
+                    };
+                    button.Click += (_, _) =>
+                    {
+                        _printSession.SetRequest(request);
+                        _backstage.Show(SisterBackstageEntryPlanner.PrintPaneId);
+                    };
+                    panel.Children.Add(button);
+                }
+                else
+                    panel.Children.Add(PrintChoiceRow(choice));
+            }
         }
 
         panel.Children.Add(Kit.SubHeading(surface.CustomRangeHeading));
@@ -175,7 +194,7 @@ internal sealed partial class BackstageView : UserControl
         _customRangeApplyButton.Click += (_, _) =>
         {
             _printSession.ApplyCustomRange(_customRangeInput.Text);
-            _backstage.Show(surface.PrintHeading);
+            _backstage.Show(SisterBackstageEntryPlanner.PrintPaneId);
         };
         panel.Children.Add(_customRangeInput);
         panel.Children.Add(_customRangeApplyButton);

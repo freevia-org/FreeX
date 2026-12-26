@@ -1637,7 +1637,8 @@ public sealed class RecalcEngine
             refs,
             ref cacheableForDependencyPlan,
             namedFormulaStack: null,
-            localScopeNames: null);
+            localScopeNames: null,
+            nameLookupSheetId: sheetId);
 
         if (containsSelfExcludingCall &&
             IsCellExcludedBySelfExcludingCall(ast, sheetId, formulaCell, workbook))
@@ -2364,13 +2365,10 @@ public sealed class RecalcEngine
         bool skipDataTableBodyCells = false,
         FormulaEvaluationOptions? evaluationOptions = null)
     {
-        // Track, per dependent cell, how many distinct spill-target precedents it read the
-        // last time it was scheduled. A cell must only be skipped as "already handled" if its
-        // spill-target input count has not grown since — otherwise a cell that depends on two
-        // spill targets from different "generations" (one resolved this pass, another that only
-        // materializes in a later pass) would be permanently skipped after its first, incomplete
-        // evaluation, keeping a stale value forever. See finding H3.
-        var seenSpillDependentInputCounts = new Dictionary<CellAddress, int>();
+        // A spill member may change value without changing the set of precedents. Revisit a
+        // reader whenever its input addresses or values change, including when a previously
+        // materialized upstream spill settles after the reader was first evaluated.
+        var seenSpillDependentInputs = new Dictionary<CellAddress, Dictionary<CellAddress, ScalarValue>>();
 
         // The natural termination condition below (spillDependents.Count == 0, i.e. a real
         // fixpoint) already stops the loop as soon as no further generation of spill-target
@@ -2394,17 +2392,18 @@ public sealed class RecalcEngine
             var spillDependents = CollectSpillTargetDependentFormulaCells(
                 workbook,
                 pass == 0 ? vacatedSpillCells : null,
-                out var inputCounts);
+                out var inputs);
             spillDependents.RemoveAll(addr =>
             {
-                var currentCount = inputCounts[addr];
-                if (seenSpillDependentInputCounts.TryGetValue(addr, out var previousCount) &&
-                    currentCount <= previousCount)
+                var current = inputs[addr];
+                if (seenSpillDependentInputs.TryGetValue(addr, out var previous) &&
+                    current.Count == previous.Count &&
+                    current.All(pair => previous.TryGetValue(pair.Key, out var value) && Equals(value, pair.Value)))
                 {
                     return true;
                 }
 
-                seenSpillDependentInputCounts[addr] = currentCount;
+                seenSpillDependentInputs[addr] = current;
                 return false;
             });
             if (spillDependents.Count == 0)
@@ -2432,10 +2431,10 @@ public sealed class RecalcEngine
     private List<CellAddress> CollectSpillTargetDependentFormulaCells(
         Workbook workbook,
         IReadOnlyList<CellAddress>? extraTargets,
-        out Dictionary<CellAddress, int> inputCounts)
+        out Dictionary<CellAddress, Dictionary<CellAddress, ScalarValue>> inputs)
     {
         List<CellAddress>? result = null;
-        var counts = new Dictionary<CellAddress, int>();
+        var values = new Dictionary<CellAddress, Dictionary<CellAddress, ScalarValue>>();
 
         void CollectDependentsOf(CellAddress spillTarget)
         {
@@ -2446,13 +2445,16 @@ public sealed class RecalcEngine
                 if (depSheet?.GetCell(dep)?.HasFormula != true)
                     continue;
 
-                if (counts.TryGetValue(dep, out var count))
+                if (values.TryGetValue(dep, out var existing))
                 {
-                    counts[dep] = count + 1;
+                    existing[spillTarget] = workbook.GetSheet(spillTarget.Sheet)?.GetValue(spillTarget.Row, spillTarget.Col) ?? BlankValue.Instance;
                     continue;
                 }
 
-                counts[dep] = 1;
+                values[dep] = new Dictionary<CellAddress, ScalarValue>
+                {
+                    [spillTarget] = workbook.GetSheet(spillTarget.Sheet)?.GetValue(spillTarget.Row, spillTarget.Col) ?? BlankValue.Instance
+                };
                 result ??= [];
                 result.Add(dep);
             }
@@ -2473,7 +2475,7 @@ public sealed class RecalcEngine
                 CollectDependentsOf(target);
         }
 
-        inputCounts = counts;
+        inputs = values;
         return result ?? [];
     }
 
@@ -2751,7 +2753,8 @@ public sealed class RecalcEngine
         FormulaDependencySet refs,
         ref bool cacheableForDependencyPlan,
         HashSet<string>? namedFormulaStack,
-        HashSet<string>? localScopeNames)
+        HashSet<string>? localScopeNames,
+        SheetId? nameLookupSheetId)
     {
         switch (node)
         {
@@ -2865,7 +2868,7 @@ public sealed class RecalcEngine
                 // register the dependency edge on the WRONG sheet's name whenever a formula
                 // explicitly qualifies a reference to the OTHER sheet's local name. See
                 // R92-io-defined-name-scope-eval-5-1.
-                var resolveSheetId = defaultSheetId;
+                var resolveSheetId = nameLookupSheetId;
                 if (named.SheetQualifier is { } sheetQualifier)
                 {
                     var qualifiedSheet = workbook?.GetSheet(sheetQualifier);
@@ -2889,17 +2892,26 @@ public sealed class RecalcEngine
                 // would register a dependency on the wrong cells whenever the scoped name is a
                 // formula. Check for an explicit sheet-scoped FORMULA first, mirroring the eval
                 // side's precedence exactly, before ever consulting the range resolver.
-                var sheetScopedIsFormula = workbook is not null &&
-                    workbook.ScopedNamedFormulas.ContainsKey((named.Name, resolveSheetId));
+                var sheetScopedIsFormula = workbook is not null && resolveSheetId is { } scopedId &&
+                    workbook.ScopedNamedFormulas.ContainsKey((named.Name, scopedId));
 
-                if (!sheetScopedIsFormula &&
-                    workbook is not null && workbook.TryGetNamedRange(named.Name, resolveSheetId, out var namedRange))
+                GridRange? resolvedRange = null;
+                if (!sheetScopedIsFormula && workbook is not null)
+                {
+                    if (resolveSheetId is { } rangeScope && workbook.TryGetNamedRange(named.Name, rangeScope, out var scopedRange))
+                        resolvedRange = scopedRange;
+                    else if (resolveSheetId is null && workbook.NamedRanges.TryGetValue(named.Name, out var globalRange))
+                        resolvedRange = globalRange;
+                }
+                if (resolvedRange is { } namedRange)
                 {
                     refs.AddRange(namedRange);
                     return false;
                 }
 
-                var formulaText = workbook?.TryGetNamedFormulaText(named.Name, resolveSheetId);
+                var formulaText = resolveSheetId is { } formulaScope
+                    ? workbook?.TryGetNamedFormulaText(named.Name, formulaScope)
+                    : workbook?.NamedFormulas.GetValueOrDefault(named.Name);
                 if (formulaText is not null && !string.IsNullOrWhiteSpace(formulaText))
                 {
                     // Keyed by (name, defining-scope) — not the bare name — via the exact same
@@ -2946,7 +2958,8 @@ public sealed class RecalcEngine
                             refs,
                             ref cacheableForDependencyPlan,
                             namedFormulaStack,
-                            localScopeNames);
+                            localScopeNames: null,
+                            nameLookupSheetId: null);
                     }
                     catch (FormulaParseException)
                     {
@@ -3003,13 +3016,13 @@ public sealed class RecalcEngine
 
             case BinaryOpNode binary:
             {
-                var leftHasVolatile = CollectReferences(binary.Left, defaultSheetId, formulaCell, workbook, refs, ref cacheableForDependencyPlan, namedFormulaStack, localScopeNames);
-                var rightHasVolatile = CollectReferences(binary.Right, defaultSheetId, formulaCell, workbook, refs, ref cacheableForDependencyPlan, namedFormulaStack, localScopeNames);
+                var leftHasVolatile = CollectReferences(binary.Left, defaultSheetId, formulaCell, workbook, refs, ref cacheableForDependencyPlan, namedFormulaStack, localScopeNames, nameLookupSheetId);
+                var rightHasVolatile = CollectReferences(binary.Right, defaultSheetId, formulaCell, workbook, refs, ref cacheableForDependencyPlan, namedFormulaStack, localScopeNames, nameLookupSheetId);
                 return leftHasVolatile || rightHasVolatile;
             }
 
             case UnaryOpNode unary:
-                return CollectReferences(unary.Operand, defaultSheetId, formulaCell, workbook, refs, ref cacheableForDependencyPlan, namedFormulaStack, localScopeNames);
+                return CollectReferences(unary.Operand, defaultSheetId, formulaCell, workbook, refs, ref cacheableForDependencyPlan, namedFormulaStack, localScopeNames, nameLookupSheetId);
 
             // R111-calc-union-intersection-endpoint-deps: a parenthesized multi-area union
             // (e.g. "(A1:A5,C1:C5)", parsed to UnionNode -- see R93_AreasUnionValueModelTests),
@@ -3032,7 +3045,7 @@ public sealed class RecalcEngine
                 var hasVolatile = false;
                 for (var i = 0; i < areas.Count; i++)
                 {
-                    if (CollectReferences(areas[i], defaultSheetId, formulaCell, workbook, refs, ref cacheableForDependencyPlan, namedFormulaStack, localScopeNames))
+                    if (CollectReferences(areas[i], defaultSheetId, formulaCell, workbook, refs, ref cacheableForDependencyPlan, namedFormulaStack, localScopeNames, nameLookupSheetId))
                         hasVolatile = true;
                 }
                 return hasVolatile;
@@ -3045,15 +3058,15 @@ public sealed class RecalcEngine
                 // minimum correct for the common case: any cell that could affect either operand's
                 // extent or value still dirties this formula, and a volatile function on either
                 // side still marks it volatile -- never silently dropped as before.
-                var leftHasVolatile = CollectReferences(intersection.Left, defaultSheetId, formulaCell, workbook, refs, ref cacheableForDependencyPlan, namedFormulaStack, localScopeNames);
-                var rightHasVolatile = CollectReferences(intersection.Right, defaultSheetId, formulaCell, workbook, refs, ref cacheableForDependencyPlan, namedFormulaStack, localScopeNames);
+                var leftHasVolatile = CollectReferences(intersection.Left, defaultSheetId, formulaCell, workbook, refs, ref cacheableForDependencyPlan, namedFormulaStack, localScopeNames, nameLookupSheetId);
+                var rightHasVolatile = CollectReferences(intersection.Right, defaultSheetId, formulaCell, workbook, refs, ref cacheableForDependencyPlan, namedFormulaStack, localScopeNames, nameLookupSheetId);
                 return leftHasVolatile || rightHasVolatile;
             }
 
             case NamedRangeEndpointNode endpointNode:
             {
-                var startHasVolatile = CollectReferences(endpointNode.Start, defaultSheetId, formulaCell, workbook, refs, ref cacheableForDependencyPlan, namedFormulaStack, localScopeNames);
-                var endHasVolatile = CollectReferences(endpointNode.End, defaultSheetId, formulaCell, workbook, refs, ref cacheableForDependencyPlan, namedFormulaStack, localScopeNames);
+                var startHasVolatile = CollectReferences(endpointNode.Start, defaultSheetId, formulaCell, workbook, refs, ref cacheableForDependencyPlan, namedFormulaStack, localScopeNames, nameLookupSheetId);
+                var endHasVolatile = CollectReferences(endpointNode.End, defaultSheetId, formulaCell, workbook, refs, ref cacheableForDependencyPlan, namedFormulaStack, localScopeNames, nameLookupSheetId);
                 return startHasVolatile || endHasVolatile;
             }
 
@@ -3135,7 +3148,7 @@ public sealed class RecalcEngine
 
                 for (var i = 0; i < pairCount; i++)
                 {
-                    if (CollectReferences(letArgs[i * 2 + 1], defaultSheetId, formulaCell, workbook, refs, ref cacheableForDependencyPlan, namedFormulaStack, scopeNames))
+                    if (CollectReferences(letArgs[i * 2 + 1], defaultSheetId, formulaCell, workbook, refs, ref cacheableForDependencyPlan, namedFormulaStack, scopeNames, nameLookupSheetId))
                         hasVolatile = true;
 
                     if (letArgs[i * 2] is NamedRangeNode letName)
@@ -3145,7 +3158,7 @@ public sealed class RecalcEngine
                     }
                 }
 
-                if (CollectReferences(letArgs[^1], defaultSheetId, formulaCell, workbook, refs, ref cacheableForDependencyPlan, namedFormulaStack, scopeNames))
+                if (CollectReferences(letArgs[^1], defaultSheetId, formulaCell, workbook, refs, ref cacheableForDependencyPlan, namedFormulaStack, scopeNames, nameLookupSheetId))
                     hasVolatile = true;
 
                 return hasVolatile;
@@ -3175,7 +3188,7 @@ public sealed class RecalcEngine
                     }
                 }
 
-                return CollectReferences(lambdaArgs[^1], defaultSheetId, formulaCell, workbook, refs, ref cacheableForDependencyPlan, namedFormulaStack, scopeNames);
+                return CollectReferences(lambdaArgs[^1], defaultSheetId, formulaCell, workbook, refs, ref cacheableForDependencyPlan, namedFormulaStack, scopeNames, nameLookupSheetId);
             }
 
             // R156-freex-recalc-order-F1: a literal-string INDIRECT("A1") / INDIRECT("Sheet!A1")
@@ -3227,7 +3240,7 @@ public sealed class RecalcEngine
             // parameter names into local scope) so the body's precedents are registered precisely,
             // exactly like the NamedRangeNode case already does for a BARE named-formula reference.
             case FunctionCallNode namedLambdaCall when TryGetNamedLambdaFormulaText(
-                namedLambdaCall.FunctionName, defaultSheetId, workbook, localScopeNames,
+                namedLambdaCall.FunctionName, nameLookupSheetId, workbook, localScopeNames,
                 out var namedLambdaText, out var namedLambdaScopeId):
             {
                 cacheableForDependencyPlan = false;
@@ -3238,7 +3251,7 @@ public sealed class RecalcEngine
                 var callArguments = namedLambdaCall.Arguments;
                 for (var i = 0; i < callArguments.Count; i++)
                 {
-                    if (CollectReferences(callArguments[i], defaultSheetId, formulaCell, workbook, refs, ref cacheableForDependencyPlan, namedFormulaStack, localScopeNames))
+                    if (CollectReferences(callArguments[i], defaultSheetId, formulaCell, workbook, refs, ref cacheableForDependencyPlan, namedFormulaStack, localScopeNames, nameLookupSheetId))
                         hasVolatile = true;
                 }
 
@@ -3285,7 +3298,8 @@ public sealed class RecalcEngine
                                 refs,
                                 ref cacheableForDependencyPlan,
                                 namedFormulaStack,
-                                localScopeNames: null))
+                                localScopeNames: null,
+                                nameLookupSheetId: null))
                         {
                             hasVolatile = true;
                         }
@@ -3324,7 +3338,7 @@ public sealed class RecalcEngine
                         arguments[1] is CellRefNode or RangeRefNode or FullColumnRangeRefNode or FullRowRangeRefNode)
                         continue;
 
-                    if (CollectReferences(arguments[i], defaultSheetId, formulaCell, workbook, refs, ref cacheableForDependencyPlan, namedFormulaStack, localScopeNames))
+                    if (CollectReferences(arguments[i], defaultSheetId, formulaCell, workbook, refs, ref cacheableForDependencyPlan, namedFormulaStack, localScopeNames, nameLookupSheetId))
                         containsVolatileFunction = true;
                 }
 
@@ -3385,7 +3399,7 @@ public sealed class RecalcEngine
     /// </summary>
     private static bool TryGetNamedLambdaFormulaText(
         string functionName,
-        SheetId defaultSheetId,
+        SheetId? nameLookupSheetId,
         FreeX.Core.Model.Workbook? workbook,
         HashSet<string>? localScopeNames,
         out string formulaText,
@@ -3420,13 +3434,15 @@ public sealed class RecalcEngine
         if (BuiltInFunctions.TryGet(functionName, out _))
             return false;
 
-        var text = workbook.TryGetNamedFormulaText(functionName, defaultSheetId);
+        var text = nameLookupSheetId is { } lookupSheet
+            ? workbook.TryGetNamedFormulaText(functionName, lookupSheet)
+            : workbook.NamedFormulas.GetValueOrDefault(functionName);
         if (text is null || string.IsNullOrWhiteSpace(text))
             return false;
 
         formulaText = text;
-        scopeSheetId = workbook.ScopedNamedFormulas.ContainsKey((functionName, defaultSheetId))
-            ? defaultSheetId
+        scopeSheetId = nameLookupSheetId is { } scopedSheet && workbook.ScopedNamedFormulas.ContainsKey((functionName, scopedSheet))
+            ? scopedSheet
             : null;
         return true;
     }

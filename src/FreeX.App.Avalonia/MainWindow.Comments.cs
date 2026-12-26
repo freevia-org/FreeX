@@ -28,7 +28,8 @@ public sealed partial class MainWindow
         new(IsEnabled: true);
 
     private RibbonCommandState GetReviewDeleteCommentRibbonState() =>
-        new(IsEnabled: ReviewSessionController.HasThreadedCommentAtSelection());
+        new(IsEnabled: ReviewSessionController.HasThreadedCommentAtSelection() ||
+            ReviewSessionController.HasNoteAtSelection());
 
     private RibbonCommandState GetReviewNavigateCommentRibbonState() =>
         new(IsEnabled: _session.ActiveSheet.ThreadedComments.Count > 0);
@@ -116,16 +117,17 @@ public sealed partial class MainWindow
             return;
 
         var controller = CreateReviewSessionController(target, preserveSelection: true);
-        var result = threaded ? controller.DeleteThreadedComment() : controller.DeleteNote();
+        var deleteThreaded = threaded && (controller.HasThreadedCommentAtSelection() || !controller.HasNoteAtSelection());
+        var result = deleteThreaded ? controller.DeleteThreadedComment() : controller.DeleteNote();
         if (!result.Success)
         {
             RefreshShell(result.ErrorMessage ?? UiText.Get("InsertLoc_CouldNotDeleteComment"));
             return;
         }
 
-        if (threaded && _inlineThreadedCommentEditAddress == target)
+        if (deleteThreaded && _inlineThreadedCommentEditAddress == target)
             ClearInlineThreadedCommentEditorState();
-        if (!threaded && _inlineNoteEditAddress == target)
+        if (!deleteThreaded && _inlineNoteEditAddress == target)
             ClearInlineNoteEditorState();
         ApplyReviewRefreshPlan(result.RefreshPlan, UiText.Get("InsertLoc_ClearedCommentsAndNotes"));
     }

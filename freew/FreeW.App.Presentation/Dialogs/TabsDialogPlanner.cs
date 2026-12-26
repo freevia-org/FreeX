@@ -138,7 +138,8 @@ public static class TabsDialogPlanner
         new(TabStopAlignment.Left, "Left"),
         new(TabStopAlignment.Center, "Center"),
         new(TabStopAlignment.Right, "Right"),
-        new(TabStopAlignment.Decimal, "Decimal")
+        new(TabStopAlignment.Decimal, "Decimal"),
+        new(TabStopAlignment.Bar, "Bar")
     ];
 
     public static readonly IReadOnlyList<TabsDialogChoice<TabLeader>> Leaders =
@@ -146,7 +147,9 @@ public static class TabsDialogPlanner
         new(TabLeader.None, "1 None"),
         new(TabLeader.Dots, "2 ...."),
         new(TabLeader.Dashes, "3 ----"),
-        new(TabLeader.Underline, "4 ____")
+        new(TabLeader.Underline, "4 ____"),
+        new(TabLeader.Heavy, "5 ━━━"),
+        new(TabLeader.MiddleDot, "6 ····")
     ];
 
     public static TabsDialogState BuildInitialState(

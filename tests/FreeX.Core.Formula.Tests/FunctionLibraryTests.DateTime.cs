@@ -214,15 +214,21 @@ public partial class FunctionLibraryTests
     }
 
     [Fact]
-    public void DateAndTime_MismatchedRangeArgumentShapes_ReturnValueError()
+    public void DateAndTime_OrthogonalRangeArguments_CrossBroadcast()
     {
         var sheet = MakeSheet(
             (1, 1, new NumberValue(2024)), (2, 1, new NumberValue(2025)),
             (1, 2, new NumberValue(1)),    (1, 3, new NumberValue(2)),
             (1, 4, new NumberValue(15)),   (2, 4, new NumberValue(20)));
 
-        _eval.Evaluate("=DATE(A1:A2,B1:C1,D1:D2)", sheet).Should().Be(ErrorValue.Value);
-        _eval.Evaluate("=TIME(A1:A2,B1:C1,D1:D2)", sheet).Should().Be(ErrorValue.Value);
+        var dates = _eval.Evaluate("=DATE(A1:A2,B1:C1,D1:D2)", sheet).Should().BeOfType<RangeValue>().Subject;
+        dates.Cells[0, 0].Should().Be(new NumberValue(new DateTime(2024, 1, 15).ToOADate()));
+        dates.Cells[0, 1].Should().Be(new NumberValue(new DateTime(2024, 2, 15).ToOADate()));
+        dates.Cells[1, 0].Should().Be(new NumberValue(new DateTime(2025, 1, 20).ToOADate()));
+        dates.Cells[1, 1].Should().Be(new NumberValue(new DateTime(2025, 2, 20).ToOADate()));
+        var times = _eval.Evaluate("=TIME(A1:A2,B1:C1,D1:D2)", sheet).Should().BeOfType<RangeValue>().Subject;
+        ((NumberValue)times.Cells[0, 0]).Value.Should().BeApproximately(new TimeSpan(8, 1, 15).TotalDays, 1e-12);
+        ((NumberValue)times.Cells[1, 1]).Value.Should().BeApproximately(new TimeSpan(9, 2, 20).TotalDays, 1e-12);
     }
 
     [Fact]
@@ -445,13 +451,14 @@ public partial class FunctionLibraryTests
     }
 
     [Fact]
-    public void Weekday_OmittedReturnType_DefaultsToType1()
+    public void Weekday_EmptyReturnType_ReturnsNum()
     {
         var sheet = MakeSheet();
         var serial = new DateTime(2024, 1, 7).ToOADate();
         sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new NumberValue(serial));
 
-        _eval.Evaluate("=WEEKDAY(A1,)", sheet).Should().Be(new NumberValue(1));
+        _eval.Evaluate("=WEEKDAY(A1,)", sheet).Should().Be(ErrorValue.Num);
+        _eval.Evaluate("=WEEKDAY(A1)", sheet).Should().Be(new NumberValue(1));
     }
 
     [Fact]
@@ -636,7 +643,7 @@ public partial class FunctionLibraryTests
     {
         // DATEDIF(DATE(2020,2,29), DATE(2021,3,1), "YD") — start is Feb 29 in leap year 2020,
         // anchor year 2021 is non-leap: constructing new DateTime(2021,2,29) would throw.
-        // Excel returns 1 (days from Feb 28 2021 to Mar 1 2021).
+        // Excel returns 0 at the March 1 boundary.
         var sheet = MakeSheet();
         var s1 = new DateTime(2020, 2, 29).ToOADate();
         var s2 = new DateTime(2021, 3, 1).ToOADate();
@@ -644,7 +651,7 @@ public partial class FunctionLibraryTests
         sheet.SetCell(new CellAddress(sheet.Id, 1, 2), new NumberValue(s2));
         var result = _eval.Evaluate("=DATEDIF(A1,B1,\"YD\")", sheet);
         result.Should().NotBe(ErrorValue.Num, "leap-day start in non-leap anchor year must not throw #NUM!");
-        result.Should().Be(new NumberValue(1));
+        result.Should().Be(new NumberValue(0));
     }
 
     [Fact]

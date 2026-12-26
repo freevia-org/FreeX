@@ -101,6 +101,9 @@ public sealed record PresentationCommentMentionCandidate(
     string InsertToken,
     string SourceLabel)
 {
+    public string AuthorId { get; init; } = "";
+    public string UserId { get; init; } = "";
+    public string ProviderId { get; init; } = "";
     public string Label => $"@{InsertToken}";
 
     public string Summary => string.IsNullOrWhiteSpace(Initials)
@@ -134,7 +137,11 @@ public sealed record PresentationCommentMentionInsertionPlan(
     int SelectionStart,
     int SelectionLength,
     PresentationCommentMentionCandidate? Candidate,
-    string? ValidationMessage);
+    string? ValidationMessage)
+{
+    public int? MentionStart { get; init; }
+    public int MentionLength { get; init; }
+}
 
 public sealed record PresentationCommentReplyDescriptor(
     int ReplyIndex,
@@ -646,20 +653,36 @@ public sealed record PresentationProofingScopeDescriptor(
     int? ReplyIndex,
     string SourceName,
     string Text,
-    string Snippet);
+    string Snippet)
+{
+    public IReadOnlyList<PresentationProofingLanguageSpan> LanguageSpans { get; init; } = [];
+}
 
 public sealed record PresentationProofingIssueMatch(
     int Start,
     int Length,
     string Text,
-    string Message);
+    string Message)
+{
+    public string? SuggestedReplacement { get; init; }
+    internal Lazy<string>? DeferredSuggestion { get; init; }
+}
 
 public sealed record PresentationProofingIssueDescriptor(
     PresentationProofingScopeDescriptor Scope,
     int Start,
     int Length,
     string Text,
-    string Message);
+    string Message)
+{
+    private string? _suggestedReplacement;
+    internal Lazy<string>? DeferredSuggestion { get; init; }
+    public string? SuggestedReplacement
+    {
+        get => _suggestedReplacement ?? DeferredSuggestion?.Value;
+        init => _suggestedReplacement = value;
+    }
+}
 
 public sealed record PresentationProofingIgnoredIssueDescriptor(
     PresentationProofingScopeDescriptor Scope,
@@ -1036,7 +1059,8 @@ public static class PresentationReviewWorkflowPlanner
         var resolved = deckComments.Count(comment => comment.IsResolved);
         var replies = deckComments.Sum(comment => comment.Replies.Count);
         var mentions = deckComments.Sum(comment =>
-            CountMentions(comment.Text) + comment.Replies.Sum(reply => CountMentions(reply.Text)));
+            ExtractMentions(comment.Text, comment.Mentions).Count +
+            comment.Replies.Sum(reply => ExtractMentions(reply.Text, reply.Mentions).Count));
         var filterPlans = BuildCommentPaneFilters(comments, filterKind);
         var selectedDisplayIndex = Array.FindIndex(descriptors, descriptor => descriptor.IsSelected);
 
@@ -1126,6 +1150,11 @@ public static class PresentationReviewWorkflowPlanner
             return InvalidMutation(PresentationReviewWorkflowIntentKind.EditComment, slideIndex, commentIndex, EmptyCommentMessage);
         }
 
+        if (normalizedText != current.Text &&
+            (!current.CanEditModernTextBody || !FreeP.Core.IO.ModernCommentTextCodec.CanRewrite(current.ModernTextBodyXml, normalizedText)))
+            return InvalidMutation(PresentationReviewWorkflowIntentKind.EditComment, slideIndex, commentIndex,
+                "This comment contains native rich text that cannot be edited safely.");
+
         var effectiveAuthor = NormalizeText(author) ?? current.Author;
         var comment = new SlideComment
         {
@@ -1137,17 +1166,21 @@ public static class PresentationReviewWorkflowPlanner
             ResolvedDateTime = current.ResolvedDateTime,
             ResolvedBy = current.ResolvedBy,
             UsesModernCommentSchema = current.UsesModernCommentSchema,
+            NativeMetadata = current.NativeMetadata,
             ModernCommentId = current.ModernCommentId,
             ModernAuthorId = current.ModernAuthorId,
             ModernAuthorUserId = current.ModernAuthorUserId,
             ModernAuthorProviderId = current.ModernAuthorProviderId,
             ModernAnchorKind = current.ModernAnchorKind,
             ModernAnchorXml = current.ModernAnchorXml,
+            ModernTextBodyXml = current.ModernTextBodyXml,
+            CanEditModernTextBody = current.CanEditModernTextBody,
             Xemu = current.Xemu,
             Yemu = current.Yemu,
             Idx = current.Idx,
             AuthorId = current.AuthorId
         };
+        comment.Mentions.AddRange(SlideCommentMentionEdits.Rebase(current.Text, normalizedText, current.Mentions));
         CopyReplies(current, comment);
 
         return new PresentationCommentMutationPlan(
@@ -1233,22 +1266,38 @@ public static class PresentationReviewWorkflowPlanner
         IReadOnlyList<Slide> slides,
         string? query = null,
         string? currentAuthor = null,
-        string? currentInitials = null)
+        string? currentInitials = null,
+        string? currentAuthorId = null,
+        string? currentUserId = null,
+        string? currentProviderId = null)
     {
         ArgumentNullException.ThrowIfNull(slides);
 
         var normalizedQuery = NormalizeMentionQuery(query);
-        var candidates = new Dictionary<string, PresentationCommentMentionCandidate>(StringComparer.Ordinal);
+        var candidates = new Dictionary<string, PresentationCommentMentionCandidate>(StringComparer.OrdinalIgnoreCase);
 
-        AddMentionCandidate(candidates, currentAuthor, currentInitials, "Current author");
         foreach (var comment in slides.SelectMany(slide => slide.Comments))
         {
-            AddMentionCandidate(candidates, comment.Author, comment.Initials, "Comment author");
+            AddMentionCandidate(candidates, comment.Author, comment.Initials, "Comment author",
+                comment.ModernAuthorId, comment.ModernAuthorUserId, comment.ModernAuthorProviderId);
             foreach (var reply in comment.Replies)
             {
-                AddMentionCandidate(candidates, reply.Author, reply.Initials, "Reply author");
+                AddMentionCandidate(candidates, reply.Author, reply.Initials, "Reply author",
+                    reply.ModernAuthorId, reply.ModernAuthorUserId, reply.ModernAuthorProviderId);
             }
         }
+
+        // Without an ID, match the supplied name and initials against preserved identities.
+        // A name alone cannot distinguish authors sharing that display name.
+        var currentName = NormalizeText(currentAuthor);
+        var hasCurrentName = currentName is not null && candidates.Values.Any(candidate =>
+            string.Equals(candidate.DisplayName,
+                PresentationCommentMetadataPolicy.NormalizeAuthorDisplayName(currentName), StringComparison.OrdinalIgnoreCase) &&
+            (string.IsNullOrWhiteSpace(currentInitials) || string.Equals(candidate.Initials,
+                PresentationCommentMetadataPolicy.NormalizeInitialsBadge(currentInitials, currentName), StringComparison.OrdinalIgnoreCase)));
+        if (!string.IsNullOrWhiteSpace(currentAuthorId) || !hasCurrentName)
+            AddMentionCandidate(candidates, currentAuthor, currentInitials, "Current author",
+                currentAuthorId, currentUserId, currentProviderId);
 
         var filtered = candidates.Values
             .Where(candidate => MatchesMentionCandidate(candidate, normalizedQuery))
@@ -1264,10 +1313,14 @@ public static class PresentationReviewWorkflowPlanner
         string? text,
         int caretIndex,
         string? currentAuthor = null,
-        string? currentInitials = null)
+        string? currentInitials = null,
+        string? currentAuthorId = null,
+        string? currentUserId = null,
+        string? currentProviderId = null)
     {
         var query = ExtractMentionQueryBeforeCaret(text, caretIndex);
-        return BuildCommentMentionPickerPlan(slides, query, currentAuthor, currentInitials);
+        return BuildCommentMentionPickerPlan(slides, query, currentAuthor, currentInitials,
+            currentAuthorId, currentUserId, currentProviderId);
     }
 
     public static PresentationCommentMentionInsertionPlan BuildCommentMentionInsertionPlan(
@@ -1343,7 +1396,7 @@ public static class PresentationReviewWorkflowPlanner
             replaceStart + inserted.Length,
             0,
             candidate,
-            null);
+            null) { MentionStart = replaceStart + prefix.Length, MentionLength = replacement.Length };
     }
 
     private static string? ExtractMentionQueryBeforeCaret(string? text, int caretIndex)
@@ -2390,11 +2443,12 @@ public static class PresentationReviewWorkflowPlanner
         return plan;
     }
 
-    public static PresentationProofingRequestPlan BuildProofingRequestPlan(Presentation presentation)
+    public static PresentationProofingRequestPlan BuildProofingRequestPlan(
+        Presentation presentation, PresentationProofingExecutionPlan? existingPlan = null)
     {
         ArgumentNullException.ThrowIfNull(presentation);
 
-        var executionPlan = BuildProofingExecutionPlan(presentation);
+        var executionPlan = existingPlan ?? BuildProofingExecutionPlan(presentation);
         var textShapes = executionPlan.Scopes.Count(scope =>
             scope.Kind is PresentationProofingScopeKind.SlideTitle
                 or PresentationProofingScopeKind.ShapeText
@@ -2419,12 +2473,13 @@ public static class PresentationReviewWorkflowPlanner
 
     public static PresentationProofingExecutionPlan BuildProofingExecutionPlan(
         Presentation presentation,
-        Func<PresentationProofingScopeDescriptor, IEnumerable<PresentationProofingIssueMatch>>? scanner = null)
+        Func<PresentationProofingScopeDescriptor, IEnumerable<PresentationProofingIssueMatch>>? scanner = null,
+        IPresentationSpellingProvider? spellingProvider = null)
     {
         ArgumentNullException.ThrowIfNull(presentation);
 
         var scopes = EnumerateProofingScopes(presentation).ToArray();
-        scanner ??= ScanBuiltInProofingIssues;
+        scanner ??= scope => ScanBuiltInProofingIssues(scope, spellingProvider ?? PresentationSpellingProvider.Default);
         var issues = new List<PresentationProofingIssueDescriptor>();
         foreach (var scope in scopes)
         {
@@ -2435,7 +2490,11 @@ public static class PresentationReviewWorkflowPlanner
                     Math.Clamp(match.Start, 0, scope.Text.Length),
                     Math.Clamp(match.Length, 0, Math.Max(0, scope.Text.Length - Math.Clamp(match.Start, 0, scope.Text.Length))),
                     match.Text,
-                    match.Message));
+                    match.Message)
+                {
+                    SuggestedReplacement = match.SuggestedReplacement,
+                    DeferredSuggestion = match.DeferredSuggestion
+                });
             }
         }
 
@@ -2471,7 +2530,9 @@ public static class PresentationReviewWorkflowPlanner
         var rows = visibleIssues
             .Select((issue, index) =>
             {
-                var suggestion = SuggestProofingReplacement(issue.Text);
+                var suggestion = issue.DeferredSuggestion is not null && normalizedSelection != index
+                    ? string.Empty
+                    : issue.SuggestedReplacement ?? SuggestProofingReplacement(issue.Text);
                 var canApply = normalizedSelection == index &&
                     suggestion.Length > 0 &&
                     !string.Equals(issue.Text, suggestion, StringComparison.Ordinal);
@@ -2920,7 +2981,7 @@ public static class PresentationReviewWorkflowPlanner
             left.ReplyIndex == right.ReplyIndex;
 
     private static string NormalizeProofingIssueTextKey(string text)
-        => text.ToUpperInvariant();
+        => text.Normalize(System.Text.NormalizationForm.FormC).Replace('\u2019', '\'').ToUpperInvariant();
 
     private static bool TryGetDictionaryWordKey(
         PresentationProofingIssueDescriptor issue,
@@ -2930,7 +2991,7 @@ public static class PresentationReviewWorkflowPlanner
         if (!string.Equals(issue.Message, ProofingPossibleMisspellingMessage, StringComparison.Ordinal))
             return false;
 
-        var words = EnumerateProofingWords(issue.Text).ToArray();
+        var words = PresentationProofingTokenizer.Words(issue.Text).ToArray();
         if (words.Length != 1 ||
             words[0].Start != 0 ||
             words[0].Length != issue.Text.Length)
@@ -2943,57 +3004,51 @@ public static class PresentationReviewWorkflowPlanner
     }
 
     private static IEnumerable<PresentationProofingIssueMatch> ScanBuiltInProofingIssues(
-        PresentationProofingScopeDescriptor scope)
+        PresentationProofingScopeDescriptor scope, IPresentationSpellingProvider spellingProvider)
     {
-        foreach (var typo in BuiltInProofingCorrections)
+        foreach (var word in PresentationProofingTokenizer.Words(scope.Text))
         {
-            var start = 0;
-            while (start < scope.Text.Length)
+            var spans = scope.LanguageSpans.Where(span =>
+                span.Start < word.Start + word.Length && word.Start < span.Start + span.Length).ToArray();
+            if (spans.Any(span => span.NoProof))
+                continue;
+            var languages = spans.Select(span => string.IsNullOrWhiteSpace(span.Language) ? "en-US" : span.Language)
+                .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+            if (languages.Length > 1)
+                continue;
+            var language = languages.FirstOrDefault();
+            if (spellingProvider.Check(word.Text, language) != false)
+                continue;
+            yield return new PresentationProofingIssueMatch(word.Start, word.Length, word.Text,
+                ProofingPossibleMisspellingMessage)
             {
-                var index = scope.Text.IndexOf(typo.Key, start, StringComparison.OrdinalIgnoreCase);
-                if (index < 0)
-                    break;
-
-                yield return new PresentationProofingIssueMatch(
-                    index,
-                    typo.Key.Length,
-                    scope.Text.Substring(index, typo.Key.Length),
-                    ProofingPossibleMisspellingMessage);
-                start = index + typo.Key.Length;
-            }
+                DeferredSuggestion = new Lazy<string>(() =>
+                {
+                    var suggestion = spellingProvider.Suggest(word.Text, language).FirstOrDefault();
+                    return suggestion is null ? string.Empty : MatchReplacementCasing(word.Text, suggestion);
+                })
+            };
         }
 
-        foreach (var repeatedWord in ScanRepeatedWords(scope.Text))
-            yield return repeatedWord;
-
-        foreach (var repeatedTerminalPunctuation in ScanRepeatedTerminalPunctuation(scope.Text))
-            yield return repeatedTerminalPunctuation;
-
-        foreach (var punctuationSpacing in ScanPunctuationSpacing(scope.Text))
-            yield return punctuationSpacing;
-
-        foreach (var extraSpacing in ScanExtraInteriorSpaces(scope.Text))
-            yield return extraSpacing;
-
-        foreach (var sentenceStart in ScanSentenceStartCapitalization(scope.Text))
-            yield return sentenceStart;
-
-        foreach (var articleAgreement in ScanArticleAgreement(scope.Text))
-            yield return articleAgreement;
-
-        foreach (var subjectVerbAgreement in ScanSubjectVerbAgreement(scope.Text))
-            yield return subjectVerbAgreement;
-
-        foreach (var grammarConfusion in ScanGrammarConfusions(scope.Text))
-            yield return grammarConfusion;
+        var grammarIssues = ScanRepeatedWords(scope.Text)
+            .Concat(ScanRepeatedTerminalPunctuation(scope.Text))
+            .Concat(ScanPunctuationSpacing(scope.Text))
+            .Concat(ScanExtraInteriorSpaces(scope.Text))
+            .Concat(ScanSentenceStartCapitalization(scope.Text))
+            .Concat(ScanArticleAgreement(scope.Text))
+            .Concat(ScanSubjectVerbAgreement(scope.Text))
+            .Concat(ScanGrammarConfusions(scope.Text));
+        foreach (var issue in grammarIssues)
+        {
+            if (!scope.LanguageSpans.Any(span => span.NoProof &&
+                span.Start < issue.Start + issue.Length && issue.Start < span.Start + span.Length))
+                yield return issue;
+        }
     }
 
     private static string SuggestProofingReplacement(string text)
     {
-        if (BuiltInProofingCorrections.TryGetValue(text, out var replacement))
-            return MatchReplacementCasing(text, replacement);
-
-        if (BuiltInGrammarCorrections.TryGetValue(text, out replacement))
+        if (BuiltInGrammarCorrections.TryGetValue(text, out var replacement))
             return MatchGrammarCasing(text, replacement);
 
         if (text.Length == 1 && char.IsLower(text[0]))
@@ -3820,28 +3875,6 @@ public static class PresentationReviewWorkflowPlanner
         return MatchReplacementCasing(source, replacement);
     }
 
-    private static readonly IReadOnlyDictionary<string, string> BuiltInProofingCorrections =
-        new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
-        {
-            ["alot"] = "a lot",
-            ["becuase"] = "because",
-            ["begining"] = "beginning",
-            ["definately"] = "definitely",
-            ["enviroment"] = "environment",
-            ["eror"] = "error",
-            ["maintainance"] = "maintenance",
-            ["occassion"] = "occasion",
-            ["teh"] = "the",
-            ["recieve"] = "receive",
-            ["adress"] = "address",
-            ["occured"] = "occurred",
-            ["seperate"] = "separate",
-            ["thier"] = "their",
-            ["tommorow"] = "tomorrow",
-            ["untill"] = "until",
-            ["wich"] = "which",
-        };
-
     private static readonly IReadOnlyDictionary<string, string> BuiltInGrammarCorrections =
         new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
         {
@@ -4095,7 +4128,7 @@ public static class PresentationReviewWorkflowPlanner
         SlideComment comment,
         bool isSelected)
     {
-        var mentions = ExtractMentions(comment.Text);
+        var mentions = ExtractMentions(comment.Text, comment.Mentions);
         var replies = comment.Replies
             .Select((reply, index) => DescribeCommentReply(index, reply))
             .ToArray();
@@ -4135,7 +4168,7 @@ public static class PresentationReviewWorkflowPlanner
         int replyIndex,
         SlideCommentReply reply)
     {
-        var mentions = ExtractMentions(reply.Text);
+        var mentions = ExtractMentions(reply.Text, reply.Mentions);
         return new(
             replyIndex,
             reply.Author,
@@ -4164,17 +4197,21 @@ public static class PresentationReviewWorkflowPlanner
             ResolvedDateTime = comment.ResolvedDateTime,
             ResolvedBy = comment.ResolvedBy,
             UsesModernCommentSchema = comment.UsesModernCommentSchema,
+            NativeMetadata = comment.NativeMetadata,
             ModernCommentId = comment.ModernCommentId,
             ModernAuthorId = comment.ModernAuthorId,
             ModernAuthorUserId = comment.ModernAuthorUserId,
             ModernAuthorProviderId = comment.ModernAuthorProviderId,
             ModernAnchorKind = comment.ModernAnchorKind,
             ModernAnchorXml = comment.ModernAnchorXml,
+            ModernTextBodyXml = comment.ModernTextBodyXml,
+            CanEditModernTextBody = comment.CanEditModernTextBody,
             Xemu = comment.Xemu,
             Yemu = comment.Yemu,
             Idx = comment.Idx,
             AuthorId = comment.AuthorId,
         };
+        clone.Mentions.AddRange(comment.Mentions);
         CopyReplies(comment, clone);
         return clone;
     }
@@ -4230,15 +4267,19 @@ public static class PresentationReviewWorkflowPlanner
             target.Replies.Add(new SlideCommentReply
             {
                 AuthorId = reply.AuthorId,
+                NativeMetadata = reply.NativeMetadata,
                 ModernReplyId = reply.ModernReplyId,
                 ModernAuthorId = reply.ModernAuthorId,
                 ModernAuthorUserId = reply.ModernAuthorUserId,
                 ModernAuthorProviderId = reply.ModernAuthorProviderId,
+                ModernTextBodyXml = reply.ModernTextBodyXml,
+                CanEditModernTextBody = reply.CanEditModernTextBody,
                 Author = reply.Author,
                 Initials = reply.Initials,
                 Text = reply.Text,
                 DateTime = reply.DateTime,
             });
+            target.Replies[^1].Mentions.AddRange(reply.Mentions);
         }
     }
 
@@ -4246,7 +4287,8 @@ public static class PresentationReviewWorkflowPlanner
         IDictionary<string, PresentationCommentMentionCandidate> candidates,
         string? author,
         string? initials,
-        string sourceLabel)
+        string sourceLabel,
+        string? authorId = null, string? userId = null, string? providerId = null)
     {
         if (NormalizeText(author) is not { } normalizedAuthor)
         {
@@ -4255,8 +4297,12 @@ public static class PresentationReviewWorkflowPlanner
 
         var displayName = PresentationCommentMetadataPolicy.NormalizeAuthorDisplayName(normalizedAuthor);
         var initialsBadge = PresentationCommentMetadataPolicy.NormalizeInitialsBadge(initials, displayName);
-        var identityKey = PresentationCommentMetadataPolicy.BuildAuthorIdentityKey(displayName, initialsBadge);
-        if (string.IsNullOrWhiteSpace(identityKey) || candidates.ContainsKey(identityKey))
+        var identityKey = string.IsNullOrWhiteSpace(authorId)
+            ? PresentationCommentMetadataPolicy.BuildAuthorIdentityKey(displayName, initialsBadge)
+            : authorId.Trim();
+        if (string.IsNullOrWhiteSpace(identityKey) || candidates.ContainsKey(identityKey) ||
+            (!string.IsNullOrWhiteSpace(authorId) && candidates.Values.Any(candidate =>
+                string.Equals(candidate.AuthorId, identityKey, StringComparison.OrdinalIgnoreCase))))
         {
             return;
         }
@@ -4277,7 +4323,13 @@ public static class PresentationReviewWorkflowPlanner
             initialsBadge,
             identityKey,
             insertToken,
-            sourceLabel));
+            sourceLabel)
+        {
+            AuthorId = string.IsNullOrWhiteSpace(authorId)
+                ? SlideCommentMentionEdits.LegacyAuthorId(author!, initials ?? "") : authorId.Trim(),
+            UserId = userId ?? "",
+            ProviderId = providerId ?? ""
+        });
     }
 
     private static bool MatchesMentionCandidate(
@@ -4405,8 +4457,8 @@ public static class PresentationReviewWorkflowPlanner
             PresentationCommentPaneFilterKind.Open => !comment.IsResolved,
             PresentationCommentPaneFilterKind.Resolved => comment.IsResolved,
             PresentationCommentPaneFilterKind.Mentions =>
-                CountMentions(comment.Text) > 0 ||
-                comment.Replies.Any(reply => CountMentions(reply.Text) > 0),
+                ExtractMentions(comment.Text, comment.Mentions).Count > 0 ||
+                comment.Replies.Any(reply => ExtractMentions(reply.Text, reply.Mentions).Count > 0),
             _ => true
         };
 
@@ -4522,14 +4574,19 @@ public static class PresentationReviewWorkflowPlanner
     private static int CountMentions(string? text)
         => ExtractMentions(text).Count;
 
-    private static IReadOnlyList<PresentationCommentMentionDescriptor> ExtractMentions(string? text)
+    private static IReadOnlyList<PresentationCommentMentionDescriptor> ExtractMentions(
+        string? text, IReadOnlyList<SlideCommentMention>? structured = null)
     {
         if (string.IsNullOrWhiteSpace(text))
         {
             return [];
         }
 
-        List<PresentationCommentMentionDescriptor>? mentions = null;
+        var mentions = new List<PresentationCommentMentionDescriptor>();
+        var owned = structured?.Where(m => SlideCommentMentionEdits.IsValid(text, m)).ToArray() ?? [];
+        foreach (var mention in owned)
+            mentions.Add(new PresentationCommentMentionDescriptor(mentions.Count, mention.Start, mention.Length,
+                text.Substring(mention.Start + 1, mention.Length - 1), mention.AuthorId));
         for (var index = 0; index < text.Length; index++)
         {
             if (text[index] != '@' || !HasMentionBoundaryBefore(text, index))
@@ -4554,8 +4611,9 @@ public static class PresentationReviewWorkflowPlanner
                 continue;
             }
 
+            if (owned.Any(m => index < m.Start + m.Length && m.Start < end))
+                continue;
             var displayText = text[start..end];
-            mentions ??= [];
             mentions.Add(new PresentationCommentMentionDescriptor(
                 mentions.Count,
                 index,
@@ -4565,7 +4623,7 @@ public static class PresentationReviewWorkflowPlanner
             index = end - 1;
         }
 
-        return mentions ?? [];
+        return mentions.OrderBy(m => m.Start).Select((m, index) => m with { MentionIndex = index }).ToArray();
     }
 
     private static bool HasMentionBoundaryBefore(string text, int atIndex)
@@ -5704,7 +5762,7 @@ public static class PresentationReviewWorkflowPlanner
                 if (!string.IsNullOrWhiteSpace(text))
                 {
                     var isTitle = shape.Placeholder?.Type is PlaceholderType.Title or PlaceholderType.CenteredTitle;
-                    yield return new PresentationProofingScopeDescriptor(
+                    yield return WithProofingLanguages(new PresentationProofingScopeDescriptor(
                         isTitle ? PresentationProofingScopeKind.SlideTitle : PresentationProofingScopeKind.ShapeText,
                         slideIndex,
                         shape.Id,
@@ -5714,7 +5772,7 @@ public static class PresentationReviewWorkflowPlanner
                         null,
                         isTitle ? $"Slide {slideIndex + 1} title" : DescribeShape(shape),
                         text,
-                        BuildPreview(text));
+                        BuildPreview(text)), shape.TextBody!);
                 }
 
                 foreach (var tableCell in EnumerateTableCellProofingScopes(slideIndex, shape))
@@ -5728,7 +5786,7 @@ public static class PresentationReviewWorkflowPlanner
                 var notesText = TextBodyToPlainText(slide.Notes);
                 if (!string.IsNullOrWhiteSpace(notesText))
                 {
-                    yield return new PresentationProofingScopeDescriptor(
+                    yield return WithProofingLanguages(new PresentationProofingScopeDescriptor(
                         PresentationProofingScopeKind.SpeakerNotes,
                         slideIndex,
                         null,
@@ -5738,7 +5796,7 @@ public static class PresentationReviewWorkflowPlanner
                         null,
                         $"Slide {slideIndex + 1} speaker notes",
                         notesText,
-                        BuildPreview(notesText));
+                        BuildPreview(notesText)), slide.Notes);
                 }
             }
 
@@ -5810,7 +5868,7 @@ public static class PresentationReviewWorkflowPlanner
                     continue;
                 }
 
-                yield return new PresentationProofingScopeDescriptor(
+                yield return WithProofingLanguages(new PresentationProofingScopeDescriptor(
                     PresentationProofingScopeKind.TableCellText,
                     slideIndex,
                     shape.Id,
@@ -5820,9 +5878,27 @@ public static class PresentationReviewWorkflowPlanner
                     null,
                     $"{DescribeShape(shape)} cell {rowIndex + 1},{columnIndex + 1}",
                     text,
-                    BuildPreview(text));
+                    BuildPreview(text)), cell.TextBody);
             }
         }
+    }
+
+    private static PresentationProofingScopeDescriptor WithProofingLanguages(
+        PresentationProofingScopeDescriptor scope, TextBody body)
+    {
+        var spans = new List<PresentationProofingLanguageSpan>();
+        int offset = 0;
+        foreach (var paragraph in body.Paragraphs)
+        {
+            foreach (var run in paragraph.Runs)
+            {
+                if (run.Text.Length > 0)
+                    spans.Add(new(offset, run.Text.Length, run.Language, run.NoProof == true));
+                offset += run.Text.Length;
+            }
+            offset++; // TextBodyToPlainText joins paragraphs with a newline.
+        }
+        return scope with { LanguageSpans = spans };
     }
 
     private static bool TryGetProofingScopeText(

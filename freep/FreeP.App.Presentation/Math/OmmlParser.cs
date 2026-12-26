@@ -119,6 +119,9 @@ public static class OmmlParser
         // payloads place them beside jc in oMathParaPr, so accept both forms.
         var mathProperties = paragraph.Element(M + "mathPr");
         var resolvedProperties = inheritedProperties.Overlay(ParseMathProperties(mathProperties));
+        var justification = ParseMathParagraphJustification(
+            paragraphProperties,
+            resolvedProperties.DisplayDefaults == true ? resolvedProperties.DefaultJustification : null);
         var oMathNodes = paragraph.Elements(M + "oMath")
             .Select(oMath => ParseRow(
                 oMath,
@@ -135,16 +138,13 @@ public static class OmmlParser
             _ => new MathNode.EqArray(
                 oMathNodes,
                 alignmentPointIndices,
-                alignRowsLeft: true)
+                alignRowsLeft: justification != MathNode.MathParagraphJustification.Center,
+                rowJustification: justification)
         };
 
         return new MathNode.MathParagraph(
             content,
-            ParseMathParagraphJustification(
-                paragraphProperties,
-                resolvedProperties.DisplayDefaults == true
-                    ? resolvedProperties.DefaultJustification
-                    : null),
+            justification,
             ParseMathParagraphBinaryBreak(paragraphProperties, resolvedProperties),
             ParseMathParagraphBinarySubtraction(paragraphProperties, resolvedProperties),
             resolvedProperties.MathFontFamily,
@@ -440,7 +440,7 @@ public static class OmmlParser
             rows.Add(CreateRow(children));
             alignmentPointIndices!.Add(currentAlignmentPointIndex);
             return ApplyArgumentSize(
-                new MathNode.EqArray(rows, alignmentPointIndices),
+                new MathNode.EqArray(rows, manualBreakOperatorIndices: alignmentPointIndices),
                 argumentSizeAdjustment);
         }
 
@@ -645,9 +645,9 @@ public static class OmmlParser
         // m:chr is the operator character. Per ECMA-376 §22.1.2.75 (CT_Nary),
         // when m:chr is absent the default n-ary operator is the integral sign ∫ (U+222B).
         var chrEl = naryPr?.Element(M + "chr");
-        string opChar = chrEl?.Attribute(M + "val")?.Value
-                     ?? chrEl?.Value
-                     ?? "∫"; // ∫ (integral) — CT_Nary default m:chr
+        string opChar = chrEl is null
+            ? "\u222B"
+            : chrEl.Attribute(M + "val")?.Value ?? chrEl.Value;
 
         // m:limLoc: "undOvr" = limits above/below; "subSup" = as scripts.
         // Per ECMA-376 §22.1.2.66 (CT_LimLoc), the default (element absent) is "subSup".
@@ -774,20 +774,20 @@ public static class OmmlParser
 
         // Per ECMA-376 §22.1.2.20 (CT_DPr): m:sepChr is the separator glyph drawn
         // between the m:e children when there are two or more. When ABSENT the
-        // default is ",". When PRESENT with an explicit empty m:val, no separator
+        // default is U+2502. When PRESENT with an explicit empty m:val, no separator
         // glyph is drawn — same explicit-empty semantics as begChr/endChr.
         var sepChrEl = dPr?.Element(M + "sepChr");
         string sepChr = sepChrEl is null
-            ? ","
+            ? "\u2502"
             : sepChrEl.Attribute(M + "val")?.Value ?? sepChrEl.Value;
 
         // m:grow is CT_OnOff. Absent means on; present with false/off/0 means
         // delimiters keep normal glyph height instead of stretching to content.
         var growEl = dPr?.Element(M + "grow");
         bool grow = growEl is null || IsOnOffOn(growEl);
-        var shape = ReadVal(dPr?.Element(M + "shp")) == "centered"
-            ? MathNode.Delim.DelimiterShape.Centered
-            : MathNode.Delim.DelimiterShape.Match;
+        var shape = ReadVal(dPr?.Element(M + "shp")) == "match"
+            ? MathNode.Delim.DelimiterShape.Match
+            : MathNode.Delim.DelimiterShape.Centered;
 
         var elements = new List<MathNode>();
         foreach (var eEl in el.Elements(M + "e"))
@@ -829,7 +829,9 @@ public static class OmmlParser
         return new MathNode.Box(
             eEl is null ? new MathNode.Unknown(FlattenText(el)) : ParseRow(eEl, inheritedProperties),
             operatorEmulator: IsOnOffOn(boxPr?.Element(M + "opEmu")),
-            isAlignmentPoint: IsOnOffOn(boxPr?.Element(M + "aln")));
+            isAlignmentPoint: IsOnOffOn(boxPr?.Element(M + "aln")),
+            isDifferential: IsOnOffOn(boxPr?.Element(M + "diff")),
+            noBreak: IsOnOffOn(boxPr?.Element(M + "noBreak")));
     }
 
     private static MathNode ParsePhantom(XElement el, MathNode.MathProperties inheritedProperties)
@@ -891,10 +893,10 @@ public static class OmmlParser
     {
         var grpPr = el.Element(M + "groupChrPr");
         var pos = ReadVal(grpPr?.Element(M + "pos"));
-        bool isAbove = pos is not "bot";
+        bool isAbove = pos == "top";
 
         string grpChar = ReadVal(grpPr?.Element(M + "chr"))
-                      ?? (isAbove ? "\u23DE" : "\u23DF");
+                      ?? "\u23DF";
         var eEl = el.Element(M + "e") ?? el;
         return new MathNode.GroupChr(
             grpChar,
@@ -958,9 +960,9 @@ public static class OmmlParser
         foreach (var mc in mcs.Elements(M + "mc"))
         {
             var mcPr = mc.Element(M + "mcPr");
-            var aln = mcPr?.Element(M + "aln");
-            var val = aln?.Attribute(M + "val")?.Value
-                   ?? aln?.Value;
+            // mcJc is the OMML matrix-column justification property. Retain
+            // aln as a fallback for older inputs handled by this parser.
+            var val = ReadVal(mcPr?.Element(M + "mcJc") ?? mcPr?.Element(M + "aln"));
             var alignment = ParseMatrixColumnAlignment(val);
             var count = ParseMatrixColumnRepeatCount(mcPr);
             for (var i = 0; i < count; i++)
@@ -1074,9 +1076,11 @@ public static class OmmlParser
     private static int? ReadAlnAt(XElement brk)
     {
         var value = brk.Attribute(M + "alnAt")?.Value
-            ?? brk.Attribute("alnAt")?.Value;
+            ?? brk.Attribute("alnAt")?.Value
+            ?? brk.Attribute(M + "val")?.Value
+            ?? brk.Attribute("val")?.Value;
 
-        return int.TryParse(value, out var result) && result >= 0
+        return int.TryParse(value, out var result) && result is > 0 and <= 255
             ? result
             : null;
     }

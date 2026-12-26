@@ -592,6 +592,7 @@ public sealed class ReplaceChartDataCommand : IPresentationCommand
     private readonly List<List<double?>> _newValues;   // [seriesIndex][categoryIndex], nulls = gaps
     private readonly List<List<double?>>? _newXValues;
     private readonly List<List<double?>>? _newBubbleSizes;
+    private readonly IReadOnlyList<int?>? _sourceSeriesIndices;
     private readonly ChartType?        _newChartType;
 
     // Captured prior state (W6: nullable to preserve gaps; W8: full series list for styling).
@@ -637,11 +638,13 @@ public sealed class ReplaceChartDataCommand : IPresentationCommand
         IEnumerable<IEnumerable<double?>> values,
         ChartType? chartType,
         IEnumerable<IEnumerable<double?>>? xValues,
-        IEnumerable<IEnumerable<double?>>? bubbleSizes)
+        IEnumerable<IEnumerable<double?>>? bubbleSizes,
+        IReadOnlyList<int?>? sourceSeriesIndices = null)
         : this(slideIndex, shapeId, categories, seriesNames, values, chartType)
     {
         _newXValues = xValues?.Select(row => row.ToList()).ToList();
         _newBubbleSizes = bubbleSizes?.Select(row => row.ToList()).ToList();
+        _sourceSeriesIndices = sourceSeriesIndices?.ToArray();
     }
 
     /// <summary>
@@ -694,7 +697,15 @@ public sealed class ReplaceChartDataCommand : IPresentationCommand
         _oldPreservedChartExXml = chart.PreservedChartExXml;
         _oldChartExLayoutId = chart.ChartExLayoutId;
 
-        // Apply new state.
+        // Keep formatting and plot-group metadata attached to the original series when moved.
+        if (_sourceSeriesIndices is { } sources && sources.Count == _newSeriesNames.Count &&
+            sources.All(index => index is null || index >= 0 && index < _oldSeries.Count) &&
+            sources.Where(index => index.HasValue).Distinct().Count() == sources.Count(index => index.HasValue))
+        {
+            chart.Series.Clear();
+            foreach (var source in sources)
+                chart.Series.Add(source is { } index ? _oldSeries[index] : new ChartSeries());
+        }
         ApplyForward(chart, _newCategories, _newSeriesNames, _newValues);
         if (_newChartType.HasValue)
         {

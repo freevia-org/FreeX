@@ -6,6 +6,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Threading;
 using FreeW.App.Avalonia.Editing;
 using FreeW.App.Presentation.Backstage;
 using FreeW.App.Presentation.Shell;
@@ -21,6 +22,23 @@ internal sealed class PrintPreviewDialog : Window
 {
     private readonly DocumentView _preview = new();
     private readonly TextBlock _pageCount = new();
+    private readonly ScrollViewer _scroll = new()
+    {
+        HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+        VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+    };
+    private readonly ScaleTransform _zoom = new(1, 1);
+    private readonly TextBox _pageNumber = new() { Width = 52 };
+    private readonly Button _previous = new() { Content = "\u2039" };
+    private readonly Button _next = new() { Content = "\u203A" };
+    private readonly TextBlock _zoomLabel = new();
+    private readonly ToggleButton _fitPage = new();
+    private readonly ToggleButton _fitWidth = new();
+    private double _scale = ZoomLevels.Default;
+    private PreviewFitMode _fitMode;
+    private Size _lastViewport;
+    private double? _navigationOffset;
+    private int _currentPage;
     private readonly TextBlock _actionStatus = new()
     {
         Foreground = Brushes.Firebrick,
@@ -40,7 +58,9 @@ internal sealed class PrintPreviewDialog : Window
         BackstageDirectPrintCapability? directPrintCapability = null,
         Func<Task>? directPrint = null,
         FreeW.App.Presentation.DocumentView.ReviewDisplayState? reviewDisplayState = null,
-        bool showMarkupBalloons = false)
+        bool showMarkupBalloons = false,
+        bool printBackgroundColorsAndImages = false,
+        string? currentFileName = null)
     {
         ArgumentNullException.ThrowIfNull(document);
 
@@ -62,7 +82,9 @@ internal sealed class PrintPreviewDialog : Window
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         AutomationProperties.SetAutomationId(this, "FreeWPrintPreviewDialog");
 
+        _preview.CurrentFileName = currentFileName;
         _preview.LoadDocument(document);
+        _preview.ShowDocumentPageBackground = printBackgroundColorsAndImages;
         _preview.ViewMode = DocumentViewMode.PrintLayout;
         _preview.Focusable = false;
         if (reviewDisplayState is { } liveReviewState)
@@ -88,6 +110,15 @@ internal sealed class PrintPreviewDialog : Window
 
         Content = BuildShell(state);
         Opened += (_, _) => UpdatePageCount();
+        _scroll.ScrollChanged += (_, _) =>
+        {
+            UpdateScrollPage();
+            if (_lastViewport != _scroll.Viewport)
+            {
+                _lastViewport = _scroll.Viewport;
+                Dispatcher.UIThread.Post(RefreshFit, DispatcherPriority.Loaded);
+            }
+        };
         KeyDown += OnKeyDown;
     }
 
@@ -110,6 +141,9 @@ internal sealed class PrintPreviewDialog : Window
         var toolbar = BuildToolbar();
         DockPanel.SetDock(toolbar, Dock.Top);
         root.Children.Add(toolbar);
+        var navigation = BuildNavigation();
+        DockPanel.SetDock(navigation, Dock.Top);
+        root.Children.Add(navigation);
 
         var grid = new Grid
         {
@@ -120,18 +154,162 @@ internal sealed class PrintPreviewDialog : Window
         Grid.SetColumn(summary, 0);
         grid.Children.Add(summary);
 
-        var scroll = new ScrollViewer
+        _scroll.Content = new Border
         {
-            HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
-            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
             Padding = new Thickness(36, 24),
-            Content = _preview,
+            Child = new LayoutTransformControl { LayoutTransform = _zoom, Child = _preview },
         };
-        Grid.SetColumn(scroll, 1);
-        grid.Children.Add(scroll);
+        Grid.SetColumn(_scroll, 1);
+        grid.Children.Add(_scroll);
 
         root.Children.Add(grid);
         return root;
+    }
+
+    private Control BuildNavigation()
+    {
+        var bar = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 6,
+            Margin = new Thickness(12, 4),
+        };
+        ToolTip.SetTip(_previous, UiText.Get("PrintPreview_PreviousPage_Label"));
+        ToolTip.SetTip(_next, UiText.Get("PrintPreview_NextPage_Label"));
+        AutomationProperties.SetName(_previous, UiText.Get("PrintPreview_PreviousPage_Label"));
+        AutomationProperties.SetName(_next, UiText.Get("PrintPreview_NextPage_Label"));
+        AutomationProperties.SetName(_pageNumber, UiText.Get("PrintPreview_PageNumber_Label"));
+        _previous.Click += (_, _) => GoToPage(_currentPage - 1);
+        _next.Click += (_, _) => GoToPage(_currentPage + 1);
+        _pageNumber.KeyDown += (_, e) =>
+        {
+            if (e.Key != Key.Enter)
+                return;
+            if (int.TryParse(_pageNumber.Text, out var page))
+                GoToPage(Math.Clamp(page, 1, Math.Max(1, _preview.PageCount)) - 1);
+            UpdateNavigation();
+            e.Handled = true;
+        };
+        bar.Children.Add(_previous);
+        bar.Children.Add(_pageNumber);
+        bar.Children.Add(_next);
+        foreach (var (symbol, label, step) in new (string, string, Func<double, double>)[]
+        {
+            ("\u2212", "Shell_ZoomOut_Label", value => value - ZoomLevels.Step),
+            ("+", "Shell_ZoomIn_Label", value => value + ZoomLevels.Step),
+        })
+        {
+            var button = new Button { Content = symbol };
+            ToolTip.SetTip(button, UiText.Get(label));
+            AutomationProperties.SetName(button, UiText.Get(label));
+            button.Click += (_, _) => SetZoom(step(_scale));
+            bar.Children.Add(button);
+        }
+        _zoomLabel.VerticalAlignment = VerticalAlignment.Center;
+        bar.Children.Add(_zoomLabel);
+        _fitPage.Content = UiText.Get("PrintPreview_FitPage_Label");
+        _fitWidth.Content = UiText.Get("PrintPreview_FitWidth_Label");
+        _fitPage.Click += (_, _) => SetFitMode(PreviewFitMode.Page);
+        _fitWidth.Click += (_, _) => SetFitMode(PreviewFitMode.Width);
+        bar.Children.Add(_fitPage);
+        bar.Children.Add(_fitWidth);
+        return new Border { Background = Brushes.White, Child = bar };
+    }
+
+    internal void GoToPage(int pageIndex)
+    {
+        _currentPage = Math.Clamp(pageIndex, 0, Math.Max(0, _preview.PageCount - 1));
+        if (ApplyFitScale())
+        {
+            Dispatcher.UIThread.Post(ScrollToCurrentPage, DispatcherPriority.Loaded);
+            return;
+        }
+        ScrollToCurrentPage();
+    }
+
+    private void ScrollToCurrentPage()
+    {
+        var y = _currentPage == 0 ? 0 : _preview.PreviewPageTopDip(_currentPage) * _scale + 24;
+        var max = Math.Max(0, _scroll.Extent.Height - _scroll.Viewport.Height);
+        _navigationOffset = Math.Min(y, max);
+        _scroll.Offset = new Vector(_scroll.Offset.X, _navigationOffset.Value);
+        UpdateNavigation();
+    }
+
+    internal int CurrentPageIndex => _currentPage;
+    internal double ZoomScale => _scale;
+
+    internal void SetZoom(double scale)
+    {
+        _fitMode = PreviewFitMode.None;
+        ApplyScale(double.IsFinite(scale) ? Math.Clamp(Math.Round(scale, 2), 0.05, ZoomLevels.Max) : ZoomLevels.Default);
+        Dispatcher.UIThread.Post(ScrollToCurrentPage, DispatcherPriority.Loaded);
+    }
+
+    internal void SetFitMode(PreviewFitMode mode)
+    {
+        _fitMode = mode;
+        RefreshFit();
+        UpdateNavigation();
+    }
+
+    private void RefreshFit()
+    {
+        if (ApplyFitScale())
+            Dispatcher.UIThread.Post(ScrollToCurrentPage, DispatcherPriority.Loaded);
+    }
+
+    private bool ApplyFitScale()
+    {
+        if (_fitMode == PreviewFitMode.None || _scroll.Viewport.Width <= 0 || _scroll.Viewport.Height <= 0)
+            return false;
+        var paper = _preview.PreviewPageSizeDip(_currentPage);
+        var scale = ResolveFitScale(_fitMode, paper.Width, paper.Height, _scroll.Viewport);
+        if (Math.Abs(scale - _scale) < 0.001)
+            return false;
+        ApplyScale(scale);
+        return true;
+    }
+
+    internal static double ResolveFitScale(PreviewFitMode mode, double width, double height, Size viewport)
+    {
+        // Include the preview border padding and the document's desk around the paper.
+        var horizontal = Math.Max(1, viewport.Width - 72) / Math.Max(1, width + 48);
+        var vertical = Math.Max(1, viewport.Height - 48) / Math.Max(1, height + 48);
+        return Math.Clamp(mode == PreviewFitMode.Page ? Math.Min(horizontal, vertical) : horizontal, 0.05, ZoomLevels.Max);
+    }
+
+    private void ApplyScale(double scale)
+    {
+        _scale = scale;
+        _zoom.ScaleX = _scale;
+        _zoom.ScaleY = _scale;
+        UpdateNavigation();
+    }
+
+    private void UpdateScrollPage()
+    {
+        var y = _scroll.Offset.Y;
+        if (_navigationOffset is { } requested && Math.Abs(y - requested) < 0.5)
+            return;
+        _navigationOffset = null;
+        var page = _preview.PreviewPageAtDip(Math.Max(0, y - 24) / _scale);
+        if (page != _currentPage)
+        {
+            _currentPage = page;
+            RefreshFit();
+        }
+        UpdateNavigation();
+    }
+
+    private void UpdateNavigation()
+    {
+        _pageNumber.Text = (_currentPage + 1).ToString();
+        _previous.IsEnabled = _currentPage > 0;
+        _next.IsEnabled = _currentPage + 1 < _preview.PageCount;
+        _zoomLabel.Text = ZoomLevels.FormatPercent(_scale);
+        _fitPage.IsChecked = _fitMode == PreviewFitMode.Page;
+        _fitWidth.IsChecked = _fitMode == PreviewFitMode.Width;
     }
 
     private Control BuildToolbar()
@@ -267,5 +445,8 @@ internal sealed class PrintPreviewDialog : Window
     private void UpdatePageCount()
     {
         _pageCount.Text = _session.SetPageCount(_preview.PageCount).PageCountText;
+        UpdateNavigation();
     }
 }
+
+internal enum PreviewFitMode { None, Page, Width }

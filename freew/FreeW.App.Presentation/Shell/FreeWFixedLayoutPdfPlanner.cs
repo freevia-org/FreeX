@@ -47,7 +47,18 @@ public static class FreeWFixedLayoutPdfPlanner
                 page.WidthPoints / 2d,
                 90,
                 page.Ops)],
-            LinkOverlays: null,
-            NamedDestinations: null);
+            // Navigation geometry is top-left based, unlike the PDF user-space rotation above.
+            LinkOverlays: page.LinkOverlays?.Select(link => link with
+            {
+                X = page.HeightPoints - link.Y - link.Height,
+                Y = link.X,
+                Width = link.Height,
+                Height = link.Width
+            }).ToArray(),
+            NamedDestinations: page.NamedDestinations?.Select(destination => destination with
+            {
+                X = page.HeightPoints - destination.Y,
+                Y = destination.X
+            }).ToArray());
     }
 }

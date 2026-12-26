@@ -110,6 +110,29 @@ public partial class DataValidationTests
 
     // ─── TextLength validation ────────────────────────────────────────────────
 
+    [Theory]
+    [InlineData(0.00001, 7)]
+    [InlineData(0.000001, 8)]
+    [InlineData(0.0000001, 9)]
+    [InlineData(-123.45, 7)]
+    [InlineData(1e15, 16)]
+    [InlineData(1e20, 5)]
+    public void Validate_TextLength_NumericValuesUseExcelTextLength(double value, int expectedLength)
+    {
+        // Lengths measured with Excel's Text Length validation, including scientific notation.
+        var dv = new DataValidation
+        {
+            Type = DvType.TextLength,
+            Operator = DvOperator.Equal,
+            Formula1 = expectedLength.ToString(System.Globalization.CultureInfo.InvariantCulture),
+        };
+
+        DataValidationService.Validate(dv, new NumberValue(value)).Should().BeNull();
+        DataValidationService.Validate(dv, new DateTimeValue(value)).Should().BeNull();
+        dv.Formula1 = (expectedLength + 1).ToString(System.Globalization.CultureInfo.InvariantCulture);
+        DataValidationService.Validate(dv, new NumberValue(value)).Should().NotBeNull();
+    }
+
     [Fact]
     public void Validate_TextLength_LessThan_AcceptsShortText()
     {

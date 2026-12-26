@@ -7,6 +7,39 @@ namespace FreeX.Core.Model.Tests;
 
 public sealed partial class PageLayoutCommandTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SetPageSetupCommand_PreservesUnknownPaperCodeUntilSizeChanges(bool changeMargins)
+    {
+        var workbook = new Workbook("test");
+        var sheet = workbook.AddSheet("Sheet1");
+        var context = new TestCommandContext(workbook);
+        sheet.PaperSize = WorksheetPaperSize.A4;
+        sheet.PaperSizeCode = 123;
+        sheet.PageMargins = WorksheetPageMargins.Normal;
+
+        SetPageSetupCommand CreateCommand(WorksheetPaperSize size, WorksheetPageMargins margins) => new(
+            sheet.Id, sheet.PageOrientation, size, margins, sheet.PrintGridlines, sheet.PrintHeadings,
+            sheet.ScaleToFit, sheet.PrintTitleRows, sheet.PrintTitleColumns);
+
+        var command = CreateCommand(WorksheetPaperSize.A4,
+            changeMargins ? WorksheetPageMargins.Wide : WorksheetPageMargins.Normal);
+        var outcome = command.Apply(context);
+        outcome.Success.Should().BeTrue();
+        outcome.IsNoOp.Should().Be(!changeMargins);
+        sheet.PaperSizeCode.Should().Be(123);
+        command.Revert(context);
+        sheet.PaperSizeCode.Should().Be(123);
+
+        var changeSize = CreateCommand(WorksheetPaperSize.Legal, WorksheetPageMargins.Normal);
+        changeSize.Apply(context).Success.Should().BeTrue();
+        sheet.PaperSizeCode.Should().Be(PaperSizeCodes.GetCode(WorksheetPaperSize.Legal));
+        changeSize.Revert(context);
+        sheet.PaperSize.Should().Be(WorksheetPaperSize.A4);
+        sheet.PaperSizeCode.Should().Be(123);
+    }
+
     [Fact]
     public void SetPageSetupCommand_AppliesDialogSettingsAsOneUndoableOperation()
     {

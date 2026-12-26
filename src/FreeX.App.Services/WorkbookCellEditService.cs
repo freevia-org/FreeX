@@ -434,11 +434,13 @@ public sealed class WorkbookCellEditService
         IReadOnlyList<(CellAddress Address, Cell NewCell)> edits)
     {
         if (edits.Count != 1 || workbook.GetSheet(address.Sheet) is not { } sheet ||
-            sheet.ColumnWidths.ContainsKey(address.Col))
+            sheet.HiddenCols.Contains(address.Col) ||
+            (sheet.ColumnWidths.ContainsKey(address.Col) && !sheet.EntryWidenedColumns.Contains(address.Col)))
         {
             return null;
         }
 
+        var currentWidth = sheet.ColumnWidths.GetValueOrDefault(address.Col, sheet.DefaultColumnWidth);
         var newCell = edits[0].NewCell;
         var previousStyleId = sheet.GetCell(address.Row, address.Col)?.StyleId ?? StyleId.Default;
         // A typed value keeps the format already on the cell, its row or its column (a style-only
@@ -471,9 +473,9 @@ public sealed class WorkbookCellEditService
             // Excel sizes the column in digit widths, one 7px digit per character plus a pixel:
             // 11 characters make it 11.14 wide.
             var generalWidth = Math.Round(generalText.Length + 1.0 / 7.0, 2);
-            return generalWidth > sheet.DefaultColumnWidth &&
-                AutoFitSizingService.EstimateEntryColumnWidth(generalText, "General", style.FontSize, sheet.DefaultColumnWidth) is not null
-                ? new SetColumnWidthCommand(sheet.Id, address.Col, address.Col, generalWidth)
+            return generalWidth > currentWidth &&
+                AutoFitSizingService.EstimateEntryColumnWidth(generalText, "General", style.FontSize, currentWidth) is not null
+                ? new SetColumnWidthCommand(sheet.Id, address.Col, address.Col, generalWidth, entryWidening: true)
                 : null;
         }
 
@@ -493,9 +495,9 @@ public sealed class WorkbookCellEditService
         if (text is null)
             return null;
 
-        var width = AutoFitSizingService.EstimateEntryColumnWidth(text, style.NumberFormat, style.FontSize, sheet.DefaultColumnWidth);
+        var width = AutoFitSizingService.EstimateEntryColumnWidth(text, style.NumberFormat, style.FontSize, currentWidth);
         return width is { } wider
-            ? new SetColumnWidthCommand(sheet.Id, address.Col, address.Col, wider)
+            ? new SetColumnWidthCommand(sheet.Id, address.Col, address.Col, wider, entryWidening: true)
             : null;
     }
 

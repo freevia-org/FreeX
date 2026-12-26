@@ -67,4 +67,30 @@ public sealed class WordArtCircularPathTests
             [new DrawingShapeAdjustValue("adj2", "val 20000")]);
         thin.Baseline(0.25, 0.5).Height.Should().BeLessThan(thick.Baseline(0.25, 0.5).Height);
     }
+
+    [Theory]
+    [InlineData("textArchUp")]
+    [InlineData("textArchDown")]
+    [InlineData("textCircle")]
+    [InlineData("textArchUpPour")]
+    [InlineData("textCirclePour")]
+    [InlineData("textRingInside")]
+    [InlineData("textRingOutside")]
+    public void MultipleLinesOccupySeparatePaths(string preset)
+    {
+        var path = new WordArtCircularPath(preset, 240, 120, 20, null, 3);
+        foreach (var fraction in new[] { 0.1, 0.5, 0.9 })
+        {
+            var first = path.Baseline(fraction, 0.8, 0);
+            var middle = path.Baseline(fraction, 0.8, 1);
+            var last = path.Baseline(fraction, 0.8, 2);
+            static double Distance((double X, double Y, double Angle, double Height) a,
+                (double X, double Y, double Angle, double Height) b) =>
+                Math.Sqrt(Math.Pow(a.X - b.X, 2) + Math.Pow(a.Y - b.Y, 2));
+            Distance(first, middle).Should().BeGreaterThan(1);
+            Distance(middle, last).Should().BeGreaterThan(1);
+            first.Height.Should().BeGreaterThan(0);
+            first.Height.Should().BeApproximately(last.Height, 0.001);
+        }
+    }
 }

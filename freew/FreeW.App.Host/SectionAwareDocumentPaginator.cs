@@ -71,7 +71,7 @@ internal sealed class SectionAwareDocumentPaginator : DocumentPaginator
 
         // Footnote bands of the pages laid out under a footnote reserve, composed in page order so a long
         // note that overflows its band continues at the top of the next page's band.
-        var bandPages = new List<(IReadOnlyList<int> FootnoteIds, double BandHeightDip, int PageNumber)>();
+        var bandPages = new List<(IReadOnlyList<int> FootnoteIds, double BandHeightDip, int PageNumber, double ContentWidthDip)>();
         var bandPageIndexes = new List<int>();
         for (var i = 0; i < _pageBoxes.Count; i++)
         {
@@ -82,13 +82,13 @@ internal sealed class SectionAwareDocumentPaginator : DocumentPaginator
             var ids = body.Segment.PageFootnoteIds is { } reserved
                 ? (body.LocalPage == 0 ? reserved : Array.Empty<int>())
                 : _pageBoxes[i].FootnoteIds;
-            bandPages.Add((ids, body.Segment.FootnoteReserveDip, _pageBoxes[i].PageNumber));
+            var (bandWidth, _) = PageLayout.ContentAreaDip(_pageBoxes[i].PageGeometry);
+            bandPages.Add((ids, body.Segment.FootnoteReserveDip, _pageBoxes[i].PageNumber, bandWidth));
             bandPageIndexes.Add(i);
         }
         if (bandPages.Count > 0)
         {
-            var (bandWidth, _) = PageLayout.ContentAreaDip(_model.Page);
-            var bands = DocumentNoteRegionPlanner.BuildSequentialFootnoteBands(_model, bandPages, bandWidth);
+            var bands = DocumentNoteRegionPlanner.BuildSequentialFootnoteBands(_model, bandPages, WpfNoteTextMeasure.Measure);
             for (var k = 0; k < bands.Count && k < bandPageIndexes.Count; k++)
                 _footnoteBands[bandPageIndexes[k]] = bands[k];
         }
@@ -213,15 +213,22 @@ internal sealed class SectionAwareDocumentPaginator : DocumentPaginator
         // A repeat GetPage (PDF export asks twice per page) hands back the same cached visual.
         if (VisualTreeHelper.GetParent(page.Visual) is ContainerVisual previous)
             previous.Children.Remove(page.Visual);
-        container.Children.Add(page.Visual);
+        // Native columns need separate alignment per column; a single translation would move
+        // already-full columns beyond the body area.
+        var offset = segment.Page.ColumnCount <= 1
+            ? WpfPageBodyAlignment.ResolveOffset(segment.Paginator, page, localPage, segment.Page.VerticalAlignment)
+            : 0;
+        var body = new ContainerVisual { Offset = new Vector(0, offset) };
+        body.Children.Add(page.Visual);
 
         // Outline / shadow / glow / reflection, painted over the body exactly as the single-flow print
         // path does (TextEffectsPrintPaginator); the segment page is already in sheet coordinates.
         if (segment.TextEffectPlans is { Count: > 0 } plans
             && TextEffectsPrintPaginator.BuildEffectsVisual(page.Visual, plans) is { } effects)
         {
-            container.Children.Add(effects);
+            body.Children.Add(effects);
         }
+        container.Children.Add(body);
     }
 
     /// <summary>Fallback when no segment pagination is available: the page box's own block shard.</summary>
@@ -306,9 +313,9 @@ internal sealed class SectionAwareDocumentPaginator : DocumentPaginator
             return;
 
         var plan = footnoteIds.Count > 0
-            ? DocumentNoteRegionPlanner.BuildFootnoteRegion(_model, footnoteIds, box.PageNumber, contentWidth)
+            ? DocumentNoteRegionPlanner.BuildFootnoteRegion(_model, footnoteIds, box.PageNumber, contentWidth, WpfNoteTextMeasure.Measure)
             : DocumentNoteRegionPlanner.BuildEndnoteRegion(
-                _model, endnoteIds, box.PageNumber, contentWidth, box.IsEndnoteSyntheticPage);
+                _model, endnoteIds, box.PageNumber, contentWidth, box.IsEndnoteSyntheticPage, WpfNoteTextMeasure.Measure);
         if (plan.Rows.Count == 0)
             return;
 
@@ -412,7 +419,7 @@ internal sealed class SectionAwareDocumentPaginator : DocumentPaginator
         double contentWidth)
     {
         var ids = box.FootnoteIds.Count > 0 ? box.FootnoteIds : band.Fragments.Select(f => f.NoteId).Distinct().ToList();
-        var metricsPlan = DocumentNoteRegionPlanner.BuildFootnoteRegion(_model, ids, box.PageNumber, contentWidth);
+        var metricsPlan = DocumentNoteRegionPlanner.BuildFootnoteRegion(_model, ids, box.PageNumber, contentWidth, WpfNoteTextMeasure.Measure);
         var noteFont = DocumentFontFamilies.Create(metricsPlan.TextFontFamily ?? "Calibri");
         var visual = new ContainerVisual();
         var rules = new DrawingVisual();

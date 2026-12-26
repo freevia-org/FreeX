@@ -6,6 +6,26 @@ namespace FreeX.Core.Formula.Tests;
 
 public partial class FunctionLibraryTests
 {
+    [Theory]
+    [InlineData("1.99", 1)]
+    [InlineData("-0.1", 3)]
+    [InlineData("-0.9", 3)]
+    public void Sortby_FractionalOrder_FloorsBeforeValidation(string order, int first)
+    {
+        var result = _eval.Evaluate($"=SORTBY({{3;1;2}},{{3;1;2}},{order})", MakeSheet())
+            .Should().BeOfType<RangeValue>().Subject;
+        result.Cells[0, 0].Should().Be(new NumberValue(first));
+    }
+
+    [Theory]
+    [InlineData("-1.01")]
+    [InlineData("-1.99")]
+    [InlineData("0.9")]
+    public void Sortby_FractionalOrderOutsideValidFlooredValues_ReturnsValueError(string order)
+    {
+        _eval.Evaluate($"=SORTBY({{3;1;2}},{{3;1;2}},{order})", MakeSheet()).Should().Be(ErrorValue.Value);
+    }
+
     [Fact]
     public void Sortby_SortsRowsBySeparateKeyArray()
     {

@@ -1,5 +1,22 @@
 # Third-Party Notices
 
+## FreeP spelling dictionaries
+
+The embedded US and British English word lists are from English Speller Database
+(SCOWL), release 2026.02.25, size 60:
+https://github.com/en-wl/wordlist-diff/tree/rel-2026.02.25
+
+The upstream copyright and permission notice is included in
+`third_party/freep-spelling/2026.02.25/Copyright` and embedded in FreeP.
+Copyright 2000-2026 by Kevin Atkinson
+
+Permission to use, copy, modify, distribute, and sell any part of SCOWLv2, or
+word lists created from it, is hereby granted without fee, provided that the
+above copyright notice appears in all copies and that both the above
+copyright notice and this notice appear in supporting documentation.  Kevin
+Atkinson makes no representations about the suitability of this database for
+any purpose.  It is provided "as is" without express or implied warranty.
+
 This file summarizes third-party NuGet packages referenced by the FreeX
 solution after restore on 2026-12-17. Each package remains governed by its own
 license. This notice does not change those license terms.
@@ -32,7 +49,7 @@ license text and package-provided license text found in the restored packages.
 
 ## Commercial-Use Note
 
-FluentAssertions 8.11.0 is a test/development dependency only; it is not part of
+FluentAssertions 8.12.1 is a test/development dependency only; it is not part of
 the application runtime publish output. Versions 8 and later require a paid
 license for commercial use. Before using the test suite in a commercial
 organization or distributing it for commercial use, replace this dependency,
@@ -43,7 +60,7 @@ obtained.
 
 | Package | Version | License | Project |
 | --- | --- | --- | --- |
-| AngleSharp | 1.11.1 | MIT | https://anglesharp.github.io/ |
+| AngleSharp | 1.11.2 | MIT | https://anglesharp.github.io/ |
 | Avalonia | 12.0.5-freex.grid.8 | MIT | https://avaloniaui.net/ |
 | Avalonia.Angle.Windows.Natives | 2.1.27548.20260419 | BSD-style package license file | https://avaloniaui.net/ |
 | Avalonia.BuildServices | 11.3.2 | MIT | https://avaloniaui.net/ |
@@ -72,11 +89,11 @@ obtained.
 | ExcelDataReader | 3.9.0 | MIT | https://github.com/ExcelDataReader/ExcelDataReader |
 | ExcelNumberFormat | 1.1.0 | MIT | https://github.com/andersnm/ExcelNumberFormat |
 | ExtendedNumerics.BigDecimal | 3004.0.1.330 | MIT | https://www.nuget.org/packages/ExtendedNumerics.BigDecimal/ |
-| HarfBuzzSharp | 8.3.1.3 | MIT | https://go.microsoft.com/fwlink/?linkid=868515 |
-| HarfBuzzSharp.NativeAssets.Linux | 8.3.1.3 | MIT | https://go.microsoft.com/fwlink/?linkid=868515 |
-| HarfBuzzSharp.NativeAssets.macOS | 8.3.1.3 | MIT | https://go.microsoft.com/fwlink/?linkid=868515 |
-| HarfBuzzSharp.NativeAssets.WebAssembly | 8.3.1.3 | MIT | https://go.microsoft.com/fwlink/?linkid=868515 |
-| HarfBuzzSharp.NativeAssets.Win32 | 8.3.1.3 | MIT | https://go.microsoft.com/fwlink/?linkid=868515 |
+| HarfBuzzSharp | 15.0.0.100 | MIT | https://go.microsoft.com/fwlink/?linkid=868515 |
+| HarfBuzzSharp.NativeAssets.Linux | 15.0.0.100 | MIT | https://go.microsoft.com/fwlink/?linkid=868515 |
+| HarfBuzzSharp.NativeAssets.macOS | 15.0.0.100 | MIT | https://go.microsoft.com/fwlink/?linkid=868515 |
+| HarfBuzzSharp.NativeAssets.WebAssembly | 15.0.0.100 | MIT | https://go.microsoft.com/fwlink/?linkid=868515 |
+| HarfBuzzSharp.NativeAssets.Win32 | 15.0.0.100 | MIT | https://go.microsoft.com/fwlink/?linkid=868515 |
 | LibVLCSharp | 3.10.2 | LGPL-2.1-or-later | https://code.videolan.org/videolan/LibVLCSharp |
 | LibVLCSharp.Avalonia | 3.10.2 | LGPL-2.1-or-later | https://code.videolan.org/videolan/LibVLCSharp |
 | MathNet.Numerics.Signed | 5.0.0 | MIT | https://numerics.mathdotnet.com/ |
@@ -136,7 +153,7 @@ obtained.
 | Package | Version | License | Project |
 | --- | --- | --- | --- |
 | coverlet.collector | 10.1.1 | MIT | https://github.com/coverlet-coverage/coverlet |
-| FluentAssertions | 8.11.0 | Package license file | https://xceed.com/products/unit-testing/fluent-assertions/ |
+| FluentAssertions | 8.12.1 | Package license file | https://xceed.com/products/unit-testing/fluent-assertions/ |
 | Microsoft.CodeCoverage | 17.14.1 | MIT | https://github.com/microsoft/vstest |
 | Microsoft.NET.ILLink.Tasks | 10.0.8 | MIT | https://dot.net/ |
 | Microsoft.NET.Test.Sdk | 17.14.1 | MIT | https://github.com/microsoft/vstest |

@@ -445,19 +445,27 @@ internal static class StructuredTableEditEffects
         if (otherDataRows.Count == 0)
             return new PropagateCalculatedColumnCommand(address.Sheet, table.Id, column.Id, address.Row, formulaText, otherDataRows);
 
-        // Only treat this as "typing a calculated column" when every other data-body row in the
-        // column is either blank or already carries the same row-shifted formula shape as the
-        // edited cell — otherwise this is an ordinary column of independent per-row formulas
-        // (or mixed values) and Excel would not silently overwrite it.
-        // Measured against Excel: editing one cell of an EXISTING calculated column re-fills the whole
-        // column with the new formula; cells that already diverge from the column formula (exceptions)
-        // are left as they are. A column with no recorded calculated formula keeps the stricter rule
-        // below (only blank or identically-shaped siblings qualify).
+        // Excel propagates an edit only while the other rows still agree with the
+        // existing calculated-column formula. A blank, literal, or different formula
+        // is an exception that prevents propagation for this edit. The edited row
+        // itself may be the exception being repaired.
         var storedFormula = column.CalculatedColumnFormula;
+        var firstRow = GetDataBodyRowBounds(table).FirstDataRow;
         var targetRows = new List<uint>(otherDataRows.Count);
         foreach (var otherRow in otherDataRows)
         {
             var otherCell = sheet.GetCell(new CellAddress(address.Sheet, otherRow, address.Col));
+            if (storedFormula is not null)
+            {
+                var oldExpected = ShiftFormulaRows(storedFormula, firstRow, otherRow, sheet.Name);
+                if (otherCell?.HasFormula != true ||
+                    !string.Equals(otherCell.FormulaText, oldExpected, StringComparison.Ordinal))
+                    return null;
+
+                targetRows.Add(otherRow);
+                continue;
+            }
+
             if (otherCell is null || (!otherCell.HasFormula && otherCell.Value is BlankValue))
             {
                 targetRows.Add(otherRow);
@@ -466,9 +474,7 @@ internal static class StructuredTableEditEffects
 
             if (!otherCell.HasFormula || otherCell.FormulaText is null)
             {
-                if (storedFormula is null)
-                    return null;
-                continue;
+                return null;
             }
 
             var expectedFormula = ShiftFormulaRows(formulaText, address.Row, otherRow, sheet.Name);
@@ -478,12 +484,7 @@ internal static class StructuredTableEditEffects
                 continue;
             }
 
-            if (storedFormula is null)
-                return null;
-            var firstRow = GetDataBodyRowBounds(table).FirstDataRow;
-            var oldExpected = ShiftFormulaRows(storedFormula, firstRow, otherRow, sheet.Name);
-            if (string.Equals(otherCell.FormulaText, oldExpected, StringComparison.Ordinal))
-                targetRows.Add(otherRow);
+            return null;
         }
 
         return new PropagateCalculatedColumnCommand(address.Sheet, table.Id, column.Id, address.Row, formulaText, targetRows);

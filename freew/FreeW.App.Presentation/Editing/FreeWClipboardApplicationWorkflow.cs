@@ -365,18 +365,56 @@ public static class FreeWClipboardApplicationWorkflow
     /// </summary>
     public static TextDocument? BuildSelectionNativeDocument(
         TextDocument source,
-        IReadOnlyList<DocumentFormattingTextRange>? ranges)
+        IReadOnlyList<DocumentFormattingTextRange>? ranges,
+        bool wholeBody = false)
     {
         ArgumentNullException.ThrowIfNull(source);
+        if (wholeBody)
+        {
+            if (source.Blocks.Count == 0) return null;
+            var whole = new TextDocument();
+            whole.Blocks.Clear();
+            whole.Blocks.AddRange(source.Blocks.Select(block =>
+                DocumentModelCloner.CloneBlock(block, RevisionClonePolicy.Preserve)));
+            foreach (var (styleId, style) in source.Styles) whole.Styles[styleId] = style;
+            whole.DefaultRun = source.DefaultRun;
+            whole.Theme = source.Theme;
+            whole.ThemeScriptFonts = source.ThemeScriptFonts;
+            CopyReferencedNotesAndComments(source, whole, whole.Blocks.SelectMany(block => block switch
+            {
+                Paragraph p => new[] { p },
+                Table table => TableContentProjection.Paragraphs(table),
+                _ => Enumerable.Empty<Paragraph>()
+            }));
+            return whole;
+        }
         if (ranges is null || ranges.Count == 0)
             return null;
 
         var document = new TextDocument();
         document.Blocks.Clear();
         var wroteAnyContent = false;
-        foreach (var range in ranges)
+        for (var rangeIndex = 0; rangeIndex < ranges.Count; rangeIndex++)
         {
+            var range = ranges[rangeIndex];
             var paragraph = range.Paragraph;
+            var wholeTable = range.WholeTable;
+            var tableParagraphs = wholeTable is null
+                ? Array.Empty<Paragraph>()
+                : TableContentProjection.Paragraphs(wholeTable).ToArray();
+            if (wholeTable is not null && tableParagraphs.Length > 0
+                && ReferenceEquals(tableParagraphs[0], paragraph)
+                && rangeIndex + tableParagraphs.Length <= ranges.Count
+                && tableParagraphs.Select((p, index) => (Paragraph: p, Range: ranges[rangeIndex + index]))
+                    .All(item => ReferenceEquals(item.Paragraph, item.Range.Paragraph)
+                        && ReferenceEquals(item.Range.WholeTable, wholeTable)
+                        && item.Range.StartOffset == 0 && item.Range.EndOffset == item.Paragraph.PlainText.Length))
+            {
+                document.Blocks.Add(DocumentModelCloner.CloneBlock(wholeTable, RevisionClonePolicy.Preserve));
+                wroteAnyContent = true;
+                rangeIndex += tableParagraphs.Length - 1;
+                continue;
+            }
             var textLength = paragraph.PlainText.Length;
             var start = Math.Clamp(Math.Min(range.StartOffset, range.EndOffset), 0, textLength);
             var end = Math.Clamp(Math.Max(range.StartOffset, range.EndOffset), 0, textLength);
@@ -450,7 +488,12 @@ public static class FreeWClipboardApplicationWorkflow
         document.DefaultRun = source.DefaultRun;
         document.Theme = source.Theme;
         document.ThemeScriptFonts = source.ThemeScriptFonts;
-        CopyReferencedNotesAndComments(source, document);
+        CopyReferencedNotesAndComments(source, document, document.Blocks.SelectMany(block => block switch
+        {
+            Paragraph p => new[] { p },
+            Table table => TableContentProjection.Paragraphs(table),
+            _ => Enumerable.Empty<Paragraph>()
+        }));
         return document;
     }
 

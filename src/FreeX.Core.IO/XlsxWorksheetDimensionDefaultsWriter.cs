@@ -122,10 +122,16 @@ internal static class XlsxWorksheetDimensionDefaultsWriter
     /// load snaps to 19 whole pixels. Saving that back as a custom 14.25pt would shrink every row
     /// and stop them auto-fitting, so 19px goes back out as Excel's natural 14.5pt, not custom.
     /// </summary>
-    private static double? TryGetUnchangedSourceDefaultRowHeight(Sheet sheet) =>
-        Math.Abs(sheet.DefaultRowHeight - Math.Round(14.5 * (96.0 / 72.0), MidpointRounding.AwayFromZero)) < 0.01
+    private static double? TryGetUnchangedSourceDefaultRowHeight(Sheet sheet)
+    {
+        var attributes = XmlNativeBagSerializer.Deserialize(sheet.SheetFormatMetadata?.Get("sheetFormatPr")).NativeAttributes;
+        if (attributes.TryGetValue("customHeight", out var customHeight) && customHeight is "1" or "true")
+            return null;
+
+        return Math.Abs(sheet.DefaultRowHeight - Math.Round(14.5 * (96.0 / 72.0), MidpointRounding.AwayFromZero)) < 0.01
             ? 14.5
             : null;
+    }
 
     private static bool IsNonDefaultColumnWidth(double value) =>
         double.IsFinite(value) && value > 0 && Math.Abs(value - 8.43) >= 0.01;

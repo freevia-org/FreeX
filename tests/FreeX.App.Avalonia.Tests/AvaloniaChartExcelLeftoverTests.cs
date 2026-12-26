@@ -204,6 +204,22 @@ public sealed class AvaloniaChartExcelLeftoverTests
     }
 
     [Fact]
+    public async Task Filled_radar_honors_no_fill_even_with_a_stored_fill_color()
+    {
+        await Session.Dispatch(() =>
+        {
+            var chart = new ChartModel { Type = ChartType.Radar, ShowLegend = false, RadarFilled = true };
+            chart.SeriesFormats.Add(new ChartSeriesFormat(0, FillColor: new CellColor(210, 30, 50), NoFill: true));
+            var series = new ChartSeriesData { SeriesIndex = 0, Name = "North", Values = [12, 19, 14, 22, 17] };
+
+            var canvas = Render(chart, ["A", "B", "C", "D", "E"], series);
+
+            canvas.Children.OfType<Polygon>().Should().BeEmpty();
+            canvas.Children.OfType<Polyline>().Should().Contain(line => line.Stroke != null);
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task Titled_axes_keep_their_titles_inside_the_chart_and_clear_of_the_tick_labels()
     {
         await Session.Dispatch(() =>

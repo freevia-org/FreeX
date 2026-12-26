@@ -10,6 +10,36 @@ namespace FreeX.App.Host.Tests;
 public sealed class FindReplaceDialogXamlTests
 {
     [Fact]
+    public void ReplaceAll_RestoresDialogKeyboardFocus()
+    {
+        var method = SourceMethodExtractor.ExtractMethodSource(ReadFindReplaceDialogSource(), "private void ReplaceAll_Click(");
+        method.Should().Contain("var focused = Keyboard.FocusedElement;");
+        method.Should().Contain("_workflow.ReplaceAll(");
+        method.Should().Contain("Keyboard.Focus(focused);");
+    }
+
+
+    [Fact]
+    public void ReplaceNext_RestoresDialogKeyboardFocus()
+    {
+        var method = SourceMethodExtractor.ExtractMethodSource(ReadFindReplaceDialogSource(), "private void ReplaceOne()");
+        method.Should().Contain("var focused = Keyboard.FocusedElement;");
+        method.Should().Contain("_workflow.ReplaceNext(");
+        method.Should().Contain("Keyboard.Focus(focused);");
+    }
+
+
+    [Fact]
+    public void ResultsNavigation_RestoresDialogKeyboardFocus()
+    {
+        var source = ReadFindReplaceDialogSource();
+        var method = SourceMethodExtractor.ExtractMethodSource(source, "private void FindResultsGrid_SelectionChanged(");
+        method.Should().Contain("var focused = Keyboard.FocusedElement;");
+        method.Should().Contain("_navigateTo(row.Address);");
+        method.Should().Contain("Keyboard.Focus(focused);");
+    }
+
+    [Fact]
     public void Dialog_ExposesAccessKeyedFieldsOptionsAndButtons()
     {
         var document = LoadDialogXaml();
@@ -58,8 +88,12 @@ public sealed class FindReplaceDialogXamlTests
 
         WithDialog(dialog =>
         {
-            GetPrivateControl<TabItem>(dialog, "FindTab").Header.Should().Be("_Find");
-            GetPrivateControl<TabItem>(dialog, "ReplaceTab").Header.Should().Be("_Replace");
+            GetPrivateControl<TabItem>(dialog, "FindTab").Header.Should().Be("Fin_d");
+            GetPrivateControl<TabItem>(dialog, "ReplaceTab").Header.Should().Be("Re_place");
+            var buttonKeys = new[] { "FindAllBtn", "FindNextBtn", "ReplaceBtn", "ReplaceAllBtn", "CloseBtn" }
+                .Select(name => (string)GetPrivateControl<Button>(dialog, name).Content)
+                .Select(text => char.ToUpperInvariant(text[text.IndexOf('_') + 1]));
+            buttonKeys.Intersect(new[] { 'D', 'P' }).Should().BeEmpty();
         });
 
         AssertNamedElement(document, presentation, xaml, "TextBox", "FindBox");

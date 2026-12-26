@@ -173,9 +173,9 @@ public partial class FunctionLibraryTests
             (2, 1, ErrorValue.Value), (2, 2, new NumberValue(20)),
             (3, 1, new TextValue("#N/A")), (3, 2, new NumberValue(30)));
 
-        _eval.Evaluate("=COUNTIF(A1:A3,\"#N/A\")", sheet).Should().Be(new NumberValue(2));
+        _eval.Evaluate("=COUNTIF(A1:A3,\"#N/A\")", sheet).Should().Be(new NumberValue(1));
         _eval.Evaluate("=COUNTIF(A1:A3,\"#VALUE!\")", sheet).Should().Be(new NumberValue(1));
-        _eval.Evaluate("=SUMIF(A1:A3,\"#N/A\",B1:B3)", sheet).Should().Be(new NumberValue(40));
+        _eval.Evaluate("=SUMIF(A1:A3,\"#N/A\",B1:B3)", sheet).Should().Be(new NumberValue(10));
     }
 
     [Fact]

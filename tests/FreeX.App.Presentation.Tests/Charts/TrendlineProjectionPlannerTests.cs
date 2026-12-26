@@ -22,6 +22,48 @@ public sealed class TrendlineProjectionPlannerTests
         (first.Y - (slope * first.X)).Should().BeApproximately(5, 1e-9);
     }
 
+    [Fact]
+    public void Plan_uses_uncentered_r_squared_for_a_linear_intercept_of_zero()
+    {
+        using var cultureScope = TestCultureScope.InvariantCurrentCulture();
+        var chart = Chart(ChartTrendlineType.Linear);
+        chart.TrendlineIntercept = 0;
+        chart.ShowTrendlineRSquared = true;
+
+        var plan = TrendlineProjectionPlanner.Plan(chart, Points((1, 2), (2, 3), (3, 4)));
+
+        // The fitted slope is 10/7. Excel uses sum(z²)/sum(y²) = 200/203.
+        plan.Should().NotBeNull();
+        plan!.AnnotationLines.Should().ContainSingle().Which.Should().Be("R² = 0.9852");
+    }
+
+    [Fact]
+    public void Plan_omits_r_squared_when_zero_intercept_has_no_nonzero_y_values()
+    {
+        var chart = Chart(ChartTrendlineType.Linear);
+        chart.TrendlineIntercept = 0;
+        chart.ShowTrendlineRSquared = true;
+
+        var plan = TrendlineProjectionPlanner.Plan(chart, Points((1, 0), (2, 0)));
+
+        plan.Should().NotBeNull();
+        plan!.AnnotationLines.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Plan_keeps_existing_r_squared_for_a_nonzero_fixed_intercept()
+    {
+        using var cultureScope = TestCultureScope.InvariantCurrentCulture();
+        var chart = Chart(ChartTrendlineType.Linear);
+        chart.TrendlineIntercept = 5;
+        chart.ShowTrendlineRSquared = true;
+
+        var plan = TrendlineProjectionPlanner.Plan(chart, Points((1, 2), (2, 3), (3, 4)));
+
+        plan.Should().NotBeNull();
+        plan!.AnnotationLines.Should().ContainSingle().Which.Should().Be("R² = -2.4286");
+    }
+
     [Theory]
     [InlineData(ChartTrendlineType.Linear)]
     [InlineData(ChartTrendlineType.Exponential)]

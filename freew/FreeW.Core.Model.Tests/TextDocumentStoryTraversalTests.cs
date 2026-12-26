@@ -81,6 +81,7 @@ public sealed class TextDocumentStoryTraversalTests
         var nested = Table.Create(1, 1);
         nested.Rows[0].Cells[0].Paragraphs[0] = new Paragraph("nested");
         outer.Rows[0].Cells[0].NestedTables.Add(nested);
+        outer.Rows[0].Cells[0].NestedTableParagraphOffsets.Add(1);
         document.Blocks.Add(outer);
 
         TextDocumentStoryTraversal.EnumerateParagraphs(

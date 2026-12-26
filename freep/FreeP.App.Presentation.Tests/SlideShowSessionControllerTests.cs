@@ -5,6 +5,32 @@ namespace FreeP.App.Compositor.Tests;
 public sealed class SlideShowSessionControllerTests
 {
     [Fact]
+    public void MediaEntries_DistinguishForwardNavigationAndHiddenReveal()
+    {
+        var presentation = MakePresentation(3);
+        presentation.Slides[1].IsHidden = true;
+        var route = SlideShowCustomShowPlanner.BuildFullPresentationRoute(presentation, startIndex: 0);
+        var started = DateTimeOffset.UtcNow;
+        var session = new SlideShowSessionController(
+            presentation, route, started,
+            new SlideShowDeterministicRecordingCaptureBackend("focused test"));
+
+        var initial = session.MediaEntry;
+        initial.RouteIndex.Should().Be(0);
+        initial.IsForwardAdvance.Should().BeFalse();
+        session.RevealNextHiddenSlide();
+        session.MediaEntry.RouteIndex.Should().Be(-1);
+        session.MediaEntry.Should().NotBeSameAs(initial);
+        session.MoveToSlide(1, started, isForwardAdvance: true);
+        session.MediaEntry.RouteIndex.Should().Be(1);
+        session.MediaEntry.IsForwardAdvance.Should().BeTrue();
+        var forward = session.MediaEntry;
+        session.MoveToSlide(0, started);
+        session.MediaEntry.IsForwardAdvance.Should().BeFalse();
+        session.MediaEntry.Should().NotBeSameAs(forward);
+    }
+
+    [Fact]
     public void SessionController_CoordinatesTimingRecordingInkAndCloseState()
     {
         var presentation = MakePresentation(2);

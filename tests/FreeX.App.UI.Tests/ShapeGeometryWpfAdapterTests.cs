@@ -9,6 +9,22 @@ namespace FreeX.App.UI.Tests;
 public sealed class ShapeGeometryWpfAdapterTests
 {
     [Fact]
+    public void Create_UsesAuthoredCircularArrowGuides()
+    {
+        var rect = new Rect(0, 0, 120, 80);
+        DrawingShapeAdjustValue[] guides = [new("adj3", "val 5400000"), new("adj4", "val 0")];
+        var expected = WpfShapeGeometryAdapter.ToGeometry(Free.Shared.Drawing.ShapeGeometryBuilder.Build(
+            DrawingShapeKind.CircularArrow, new Free.Shared.Drawing.LayoutRect(0, 0, 120, 80),
+            new Dictionary<string, double> { ["adj3"] = 5400000, ["adj4"] = 0 }), FillRule.Nonzero);
+        var actual = ShapeGeometryWpfAdapter.Create(DrawingShapeKind.CircularArrow, rect, guides);
+        actual.ToString(System.Globalization.CultureInfo.InvariantCulture)
+            .Should().Be(expected.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        actual.ToString(System.Globalization.CultureInfo.InvariantCulture)
+            .Should().NotBe(ShapeGeometryWpfAdapter.Create(DrawingShapeKind.CircularArrow, rect)
+                .ToString(System.Globalization.CultureInfo.InvariantCulture));
+    }
+
+    [Fact]
     public void Create_ReturnsNonEmptyFrozenGeometryForEveryRenderableShape()
     {
         var rect = new Rect(10, 20, 120, 80);

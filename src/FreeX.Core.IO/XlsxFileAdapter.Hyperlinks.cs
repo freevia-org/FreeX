@@ -24,7 +24,8 @@ public sealed partial class XlsxFileAdapter
         if (string.IsNullOrWhiteSpace(address))
             return address;
 
-        var bangIndex = address.IndexOf('!');
+        // A sheet name can itself contain '!'. The final bang separates it from the cell or name.
+        var bangIndex = address.LastIndexOf('!');
         if (bangIndex < 0)
             return address;
 
@@ -76,7 +77,9 @@ public sealed partial class XlsxFileAdapter
             return false;
 
         var sheet = SheetId.New();
-        var parts = reference.Split(':');
+        // Hyperlink locations commonly use absolute A1 references, including $A$1 and $A:$B.
+        // CellAddress.TryParse accepts only unadorned coordinates.
+        var parts = reference.Replace("$", "", StringComparison.Ordinal).Split(':');
         if (parts.Length == 1)
             return CellAddress.TryParse(parts[0], sheet, out _);
 
@@ -117,7 +120,8 @@ public sealed partial class XlsxFileAdapter
         if (string.IsNullOrWhiteSpace(address))
             return address;
 
-        var bangIndex = address.IndexOf('!');
+        // A sheet name can itself contain '!'. The final bang separates it from the cell or name.
+        var bangIndex = address.LastIndexOf('!');
         if (bangIndex <= 0)
             return address;
 

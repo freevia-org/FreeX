@@ -407,8 +407,8 @@ public sealed class ViewportGeometryPlannerOwnershipTests
         autofill.Should().NotContain("TryResolveSplitPaneRowMetric(");
         autofill.Should().NotContain("CalculateSplitDividerHorizontalY(");
 
-        avalonia.Should().Contain("ViewportGeometryPlanner.ProjectRows(viewport)");
-        avalonia.Should().Contain("ViewportGeometryPlanner.ProjectColumns(viewport)");
+        avalonia.Should().Contain("ViewportGeometryPlanner.ProjectRows(viewport, includeOverlappingMainMetrics: true)");
+        avalonia.Should().Contain("ViewportGeometryPlanner.ProjectColumns(viewport, includeOverlappingMainMetrics: true)");
         avalonia.Should().Contain("ViewportGeometryPlanner.ResolveVisibleMergeAnchor(");
         avalonia.Should().Contain("ViewportGeometryPlanner.CalculateVisibleMergeSpan(");
         avalonia.Should().Contain("ViewportGeometryPlanner.TryGetCellBounds(");

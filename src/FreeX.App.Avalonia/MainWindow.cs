@@ -1,3 +1,4 @@
+using Free.Shared.Drawing.ConditionalFormatting;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Collections;
@@ -73,7 +74,7 @@ using FreeX.App.Presentation.Shapes;
 
 using AvaloniaEllipse = Avalonia.Controls.Shapes.Ellipse;
 using AvaloniaGrid = Avalonia.Controls.Grid;
-using AvaloniaHorizontalAlignment = Avalonia.Layout.HorizontalAlignment;
+using AvaloniaHorizontalAlignment = global::Avalonia.Layout.HorizontalAlignment;
 using AvaloniaRectangle = Avalonia.Controls.Shapes.Rectangle;
 using AvaloniaVerticalAlignment = Avalonia.Layout.VerticalAlignment;
 using CellHAlign = FreeX.Core.Model.HorizontalAlignment;
@@ -89,6 +90,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
 
     private const string ApplicationTitle = "FreeX";
     private const string GroupTitleSuffix = " [Group]";
+    private const string ReadOnlyTitleSuffix = " [Read-Only]";
     private const string DirtyTitleSuffix = " *";
     private const string TitleSeparator = " - ";
 
@@ -428,8 +430,12 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
     // matching the WPF host's singleton NewWorkbookNameSequence across its document windows.
     private static readonly NewWorkbookNameSequence NewWorkbookNames = new();
 
+    // Independent workbook windows share the internal clipboard, matching the OS clipboard
+    // and the Windows host. Document state and command histories remain per workbook.
+    private static readonly WorkbookClipboardSession SharedWorkbookClipboard = new();
+
     private readonly WorkbookSessionFactory _sessionFactory =
-        new(FindReplaceDialogSchema.ResolvePolicyText(UiText.Get));
+        new(FindReplaceDialogSchema.ResolvePolicyText(UiText.Get), SharedWorkbookClipboard);
     private readonly WorkbookOpenService _openService = new();
     private readonly WorkbookSaveService _saveService = WorkbookSaveServiceFactory.Create();
     private readonly WorkbookFileWorkflow _fileWorkflow;
@@ -554,6 +560,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
 
     private CellAddress? _lastCellPointerPressAddress;
     private long _lastCellPointerPressTimestamp;
+    private (CellAddress Address, Point Position)? _validationPointerCell;
     private CellAddress? _pivotDetailsDoubleClickHandledAddress;
     private long _pivotDetailsDoubleClickHandledTimestamp;
     private readonly FormulaRangeEditingSession _formulaRangeEditingSession = new();
@@ -612,6 +619,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
     private readonly Button _pasteButton = new();
     private readonly DropDownButton _pasteSpecialButton = new();
     private readonly Button _formatPainterButton = new();
+    private bool _formatPainterSuppressNextClickToggle;
     private readonly DropDownButton _autoSumButton = new();
     private readonly MenuItem _autoSumSumFlyoutItem = new();
     private readonly MenuItem _autoSumAverageFlyoutItem = new();
@@ -625,6 +633,8 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
     private readonly MenuItem _fillUpFlyoutItem = new();
     private readonly MenuItem _fillLeftFlyoutItem = new();
     private readonly MenuItem _fillSeriesFlyoutItem = new();
+    private readonly MenuItem _fillJustifyFlyoutItem = new();
+    private readonly NativeMenuItem _fillJustifyMenuItem = new();
     private readonly DropDownButton _clearButton = new();
     private readonly MenuItem _clearAllFlyoutItem = new();
     private readonly MenuItem _clearFormatsFlyoutItem = new();
@@ -861,6 +871,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
     private int? _cellDragFormulaReferenceLength;
     private Control? _cellDragSelectionCapture;
     private IPointer? _cellDragSelectionPointer;
+    private WorksheetHyperlinkClick? _pendingWorksheetHyperlinkClick;
     private HeaderResizeKind _headerSelectionDragKind;
     private uint _headerSelectionDragAnchorIndex;
     private HeaderResizeDrag? _headerResizeDrag;
@@ -907,6 +918,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
     // new on-disk write time after every successful save to this path so the save's own write is
     // never mistaken for an external modification next time.
     private DateTime? _currentFileSourceLastWriteTimeUtc;
+    private static bool _isQuitInProgress;
     private bool _allowCloseWithoutDirtyPrompt;
     private bool _isDirtyCloseDialogOpen;
     private Task? _pendingDirtyWorkbookGate;
@@ -1081,8 +1093,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             _openService,
             request => RecentFileRegistrationService.RegisterIfNeeded(_recentFiles, request),
             recentFilesChanged: () => RefreshNativeOpenRecentMenu(!_isOpening && !_isSaving),
-            validateSaveTarget: target => _session.GetTruncatedSourceSaveWarning(target.Path) ??
-                WorkbookSaveTargetPolicy.BlockUnsupportedXlsxFeatures(target, _session.CurrentXlsxFeatureReport));
+            validateSaveTarget: target => _session.GetTruncatedSourceSaveWarning(target.Path));
 
         _session.DataValidationPromptResolver = ResolveDataValidationPrompt;
         _session.AllowEditRangePasswordResolver = ResolveAllowEditRangePassword;
@@ -1132,10 +1143,11 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         };
         Deactivated += (_, _) => ScheduleNativeEditMenuRefresh();
         RefreshShell(_session.StartupStatus);
-        if (_session.LoadWarnings.Count > 0)
+        if (_session.LoadWarnings.Count > 0 || _session.CurrentXlsxFeatureReport?.HasUnsupportedFeatures == true)
         {
             var startupWarnings = _session.LoadWarnings;
-            base.Opened += (_, _) => RunGuarded(() => ShowOpenWarningsAsync(startupWarnings));
+            var startupFeatureReport = _session.CurrentXlsxFeatureReport;
+            base.Opened += (_, _) => RunGuarded(() => ShowWorkbookOpenWarningsAsync(startupFeatureReport, startupWarnings));
         }
     }
 
@@ -1171,7 +1183,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 InsertShape = InsertShapeAtActiveCell,
                 InsertTextBox = InsertTextBoxAtActiveCell,
                 InsertFormControl = InsertFormControlAtActiveCell,
-                FormatPainter = () => CaptureFormatPainterSource(persistent: false),
+                FormatPainter = () => FormatPainterButton_Click(null, new RoutedEventArgs()),
                 SetFontSize = ApplyRibbonFontSize,
                 SetFontName = ApplyRibbonFontName,
                 SetPageLayoutScaleWidth = ApplyPageLayoutScaleWidth,
@@ -1269,6 +1281,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                     ["Up"] = () => FillSelectedRange(FillCellsDirection.Up),
                     ["Left"] = () => FillSelectedRange(FillCellsDirection.Left),
                     ["Series"] = FillSeries,
+                    ["Justify"] = FillJustify,
                     // Home ▸ Editing ▸ Clear dropdown items (canonical menu ids from HomeRibbonMenus.Clear).
                     ["Clear All"] = ClearSelectedRangeAll,
                     ["Clear Formats"] = ClearSelectedRangeFormats,
@@ -1679,6 +1692,10 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 },
                 ExtraCommandStates = new Dictionary<string, Func<RibbonCommandState>>(StringComparer.Ordinal)
                 {
+                    // Ribbon font fields reflect the active cell without applying its style to a mixed selection.
+                    ["Font"] = () => new RibbonCommandState(Value: _session.SelectedRangeStartFontName),
+                    ["Font Size"] = () => new RibbonCommandState(
+                        Value: _session.SelectedRangeStartFontSize.ToString("0.##", CultureInfo.CurrentCulture)),
                     // WPF RefreshPivotChartInsertCommandState: enabled only while the selection is inside a PivotTable.
                     [FreeXRibbonCommandIds.PivotChartInsert] = () => new RibbonCommandState(
                         IsEnabled: PivotSourceContext.FindActivePivot(_session.ActiveSheet, _session.ActiveCell) is not null),
@@ -1796,13 +1813,18 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         };
         _ribbonCommandRegistry = ribbonCommandRegistry;
         _ribbonControl = ribbon;
+        ConfigureFormatPainterGestures(ribbon);
         ConfigureWorksheetRibbonFlyouts(ribbon);
         ribbon.Loaded += (_, _) => ConfigureWorksheetRibbonFlyouts(ribbon);
         // Narrow windows show groups in compact forms built after this point; give them the same
         // color flyouts and combo focus handling.
         ribbon.AddHandler(
             AvaloniaRibbonRenderer.GroupPresentationShownEvent,
-            (_, args) => ConfigureWorksheetRibbonFlyouts(args.Presentation));
+            (_, args) =>
+            {
+                ConfigureFormatPainterGestures(args.Presentation);
+                ConfigureWorksheetRibbonFlyouts(args.Presentation);
+            });
 
         var formulaBar = BuildToolbar();
 
@@ -2520,7 +2542,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         _exportPdfMenuItem.Click += (_, _) => RunGuarded(ExportActiveSheetPdfAsync);
 
         ConfigureNativeFileMenuItem(_printMenuItem, NativeFileMenuItemId.Print);
-        _printMenuItem.Click += (_, _) => RunGuarded(ShowPrintDialogAsync);
+        _printMenuItem.Click += (_, _) => RunGuarded(() => ShowPrintPreviewDialogAsync());
 
         ConfigurePageSetupNativeMenuItem(_filePageSetupMenuItem);
         _pageSetupMenuItem.Click += (_, _) => RunGuarded(() => ExecuteOwnedNativeFileMenuItemAsync(NativeFileMenuItemId.PageSetup));
@@ -2583,7 +2605,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
 
         _pasteSpecialMenuItem.Menu = CreateNativePasteSpecialMenu();
 
-        _formatPainterMenuItem.Click += (_, _) => CaptureFormatPainterSource(persistent: false);
+        _formatPainterMenuItem.Click += (_, _) => ToggleFormatPainter();
 
         _selectAllMenuItem.Click += (_, _) => RunGuarded(() => ExecuteNativeEditMenuCommandAsync(NativeMenuItemId.SelectAll));
 
@@ -2703,6 +2725,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         _fillLeftMenuItem.Click += (_, _) => FillSelectedRange(FillCellsDirection.Left);
 
         _fillSeriesMenuItem.Click += (_, _) => FillSeries();
+        _fillJustifyMenuItem.Click += (_, _) => FillJustify();
 
         _clearMenuItem.Menu = CreateNativeClearMenu();
 
@@ -3050,6 +3073,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             NativeMenuItemId.FillUp => _fillUpMenuItem,
             NativeMenuItemId.FillLeft => _fillLeftMenuItem,
             NativeMenuItemId.FillSeries => _fillSeriesMenuItem,
+            NativeMenuItemId.FillJustify => _fillJustifyMenuItem,
             NativeMenuItemId.Clear => _clearMenuItem,
             NativeMenuItemId.ClearAll => _clearAllMenuItem,
             NativeMenuItemId.ClearFormats => _clearFormatsMenuItem,
@@ -3471,8 +3495,16 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         _formatPainterButton.Click += FormatPainterButton_Click;
         _formatPainterButton.DoubleTapped += (_, args) =>
         {
+            _formatPainterSuppressNextClickToggle = true;
             CaptureFormatPainterSource(persistent: true);
             args.Handled = true;
+        };
+        // A release outside the button can end the gesture without a Click.
+        // Clear the suppression after the release/capture-loss event finishes routing.
+        _formatPainterButton.PointerCaptureLost += (_, _) =>
+        {
+            if (_formatPainterSuppressNextClickToggle)
+                Dispatcher.UIThread.Post(() => _formatPainterSuppressNextClickToggle = false, DispatcherPriority.Background);
         };
         AutomationProperties.SetAutomationId(_formatPainterButton, "HomeFormatPainterButton");
         AutomationProperties.SetName(_formatPainterButton, UiText.CreateAutomationName(UiText.Get("MainWindow_TooltipTitle_FormatPainter")));
@@ -3530,6 +3562,9 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         _fillSeriesFlyoutItem.Header = UiText.Get("MainWindow_Header_Series");
         AutomationProperties.SetAutomationId(_fillSeriesFlyoutItem, "HomeFillSeriesMenuItem");
         _fillSeriesFlyoutItem.Click += (_, _) => FillSeries();
+        _fillJustifyFlyoutItem.Header = UiText.Get("FillJustify_Label");
+        AutomationProperties.SetAutomationId(_fillJustifyFlyoutItem, "HomeFillJustifyMenuItem");
+        _fillJustifyFlyoutItem.Click += (_, _) => FillJustify();
 
         _clearButton.Content = UiText.Get("Common_Clear");
         _clearButton.Padding = new Thickness(10, 4);
@@ -4542,7 +4577,8 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             dirtyMarker: DirtyTitleSuffix,
             separator: TitleSeparator,
             windowSuffix: _windowTitleSuffix,
-            groupSuffix: _session.IsWorkbookGrouped ? GroupTitleSuffix : "",
+            groupSuffix: (_session.IsWorkbookGrouped ? GroupTitleSuffix : "") +
+                (_workbookReadOnlySession.IsReadOnly ? ReadOnlyTitleSuffix : ""),
             applicationPlacement: WindowTitleApplicationPlacement.DocumentThenApplication);
 
     private void RefreshShell(string status)
@@ -4629,6 +4665,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         RefreshPivotFieldPane();
         RefreshSlicerTimelinePane();
         RefreshChartFormatPane();
+        RefreshCommentsPaneForActiveSheet();
         RefreshPivotContextualTab();
         UpdateSaveButton();
         WorkbookHomeFormatRibbonStatePublisher.Publish(
@@ -4807,7 +4844,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         // shared-progress-reporting F2: same lifetime as the Cancel button above.
         _fileOperationProgressBar.IsVisible = _fileOperationCancellationSession.IsActive;
         _openButton.IsEnabled = isIdle && StorageProvider.CanOpen;
-        _saveButton.IsEnabled = isIdle && _session.CanSaveCurrentSource(out _);
+        _saveButton.IsEnabled = isIdle && _fileWorkflow.ResolveExistingSaveTarget(_session.CurrentFilePath) is not null;
         _saveButton.Content = _session.IsDirty ? "Save*" : "Save";
         _saveAsButton.IsEnabled = isIdle && StorageProvider.CanSave;
         _newSheetButton.IsEnabled = isIdle;
@@ -4830,6 +4867,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         _fillRightFlyoutItem.IsEnabled = isIdle && _session.CanFillSelectedRange(FillCellsDirection.Right);
         _fillUpFlyoutItem.IsEnabled = isIdle && _session.CanFillSelectedRange(FillCellsDirection.Up);
         _fillLeftFlyoutItem.IsEnabled = isIdle && _session.CanFillSelectedRange(FillCellsDirection.Left);
+        _fillJustifyFlyoutItem.IsEnabled = isIdle;
         _fillSeriesFlyoutItem.IsEnabled = isIdle &&
             (_session.CanFillSelectedRange(FillCellsDirection.Down) ||
              _session.CanFillSelectedRange(FillCellsDirection.Right));
@@ -4837,7 +4875,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             _fillRightFlyoutItem.IsEnabled ||
             _fillUpFlyoutItem.IsEnabled ||
             _fillLeftFlyoutItem.IsEnabled ||
-            _fillSeriesFlyoutItem.IsEnabled;
+            _fillSeriesFlyoutItem.IsEnabled || _fillJustifyFlyoutItem.IsEnabled;
         _clearButton.IsEnabled = isIdle;
         _boldButton.IsEnabled = isIdle;
         _italicButton.IsEnabled = isIdle;
@@ -5327,20 +5365,16 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         var zoomFactor = GetActiveZoomFactor();
         var headerOffset = showHeadings ? 1 : 0;
 
-        // Window ▸ Split (viewport.SplitPanes, distinct from Freeze Panes) pins extra rows/columns
-        // ahead of the main scrollable pane, exactly like BuildFrozenAwareRowMetrics/ColMetrics
-        // already pin frozen rows/columns into RowMetrics/ColMetrics themselves. Freeze panes need
-        // no special handling here because they're baked into RowMetrics/ColMetrics upstream; split
-        // panes are NOT (they're kept in the separate SplitPanes.TopRows/LeftColumns/Cells lists so
-        // each pane can eventually scroll independently), so this prepends them into the row/column
-        // sequence actually walked below — producing all four split quadrants (TopLeft/TopRight/
-        // BottomLeft/BottomRight) as one continuous, correctly-ordered grid. This mirrors WPF's
-        // SplitPaneCellLayoutPlanner in spirit (same source metrics/cells), adapted to Avalonia's
-        // single-Grid-of-rows/columns rendering model instead of DrawingContext painting.
+        // Split bands and the scrollable bands can show the same logical rows or columns.
+        // Keep both sets of slots so each pane can paint and receive input independently.
         var rowMetrics = CombineSplitRowMetrics(viewport);
         var colMetrics = CombineSplitColumnMetrics(viewport);
         var splitRowCount = viewport.SplitPanes?.TopRows?.Count ?? 0;
         var splitColCount = viewport.SplitPanes?.LeftColumns?.Count ?? 0;
+        IReadOnlyList<RowMetric> topBandRows = splitRowCount == 0 ? [] : rowMetrics.Take(splitRowCount).ToArray();
+        IReadOnlyList<RowMetric> bottomBandRows = splitRowCount == 0 ? rowMetrics : rowMetrics.Skip(splitRowCount).ToArray();
+        IReadOnlyList<ColMetric> leftBandColumns = splitColCount == 0 ? [] : colMetrics.Take(splitColCount).ToArray();
+        IReadOnlyList<ColMetric> rightBandColumns = splitColCount == 0 ? colMetrics : colMetrics.Skip(splitColCount).ToArray();
 
         var cellsByAddress = viewport.Cells.ToDictionary(cell => (cell.Row, cell.Col));
         if (viewport.SplitPanes?.Cells is { Count: > 0 } splitCells)
@@ -5408,6 +5442,10 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 var colMetric = colMetrics[colIndex];
                 var col = colMetric.Col;
                 var address = new CellAddress(_session.ActiveSheet.Id, row, col);
+                var bandRows = rowIndex < splitRowCount ? topBandRows : bottomBandRows;
+                var bandColumns = colIndex < splitColCount ? leftBandColumns : rightBandColumns;
+                var bandRowIndex = rowIndex < splitRowCount ? rowIndex : rowIndex - splitRowCount;
+                var bandColIndex = colIndex < splitColCount ? colIndex : colIndex - splitColCount;
                 var mergeRegion = _session.ActiveSheet.GetMergeRegion(address);
                 if (mergeRegion is { } merge)
                 {
@@ -5420,7 +5458,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                     // the topmost/leftmost *visible* member as a substitute anchor in that case, so
                     // the merge still paints (and still carries the true anchor's content/style).
                     var isVisibleAnchor = ViewportGeometryPlanner.IsVisibleMergeFragmentAnchor(
-                        merge, rowIndex, colIndex, rowMetrics, colMetrics,
+                        merge, bandRowIndex, bandColIndex, bandRows, bandColumns,
                         _session.ActiveSheet.IsRowEffectivelyHidden, _session.ActiveSheet.IsColEffectivelyHidden);
                     if (!isVisibleAnchor)
                     {
@@ -5455,10 +5493,10 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 {
                     var mergeSpan = ViewportGeometryPlanner.CalculateVisibleMergeSpan(
                         anchorMerge,
-                        rowIndex,
-                        colIndex,
-                        rowMetrics,
-                        colMetrics,
+                        bandRowIndex,
+                        bandColIndex,
+                        bandRows,
+                        bandColumns,
                         CreateAvaloniaViewportGeometrySettings(viewport, showHeadings, zoomFactor),
                         _session.ActiveSheet.IsRowEffectivelyHidden,
                         _session.ActiveSheet.IsColEffectivelyHidden);
@@ -5469,7 +5507,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 // Frozen and scrolled bands can expose disjoint portions of one merge.
                 // Paint the other fragments with the anchor's formatting and without duplicate content.
                 var isSecondaryMergeFragment = mergeRegion is { } fragmentMerge &&
-                    ViewportGeometryPlanner.ResolveVisibleMergeAnchor(fragmentMerge, rowMetrics, colMetrics) is { } primary &&
+                    ViewportGeometryPlanner.ResolveVisibleMergeAnchor(fragmentMerge, bandRows, bandColumns) is { } primary &&
                     (primary.Row != row || primary.Col != col);
                 if (isSecondaryMergeFragment)
                 {
@@ -5514,13 +5552,20 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             }
         }
 
-        AddCellTextOverflowOverlayToGrid(
-            grid,
-            cellsByAddress,
-            rowMetrics,
-            colMetrics,
-            showHeadings,
-            zoomFactor);
+        AddCenterAcrossSelectionText(grid, rowMetrics, colMetrics, showHeadings, zoomFactor);
+        if (splitRowCount == 0 && splitColCount == 0)
+        {
+            AddCellTextOverflowOverlayToGrid(grid, cellsByAddress, rowMetrics, colMetrics, showHeadings, zoomFactor);
+        }
+        else
+        {
+            var splitY = topBandRows.Sum(metric => GetDisplayedRowHeight(metric, zoomFactor));
+            var splitX = leftBandColumns.Sum(metric => GetDisplayedColumnWidth(metric, zoomFactor));
+            foreach (var (rows, y) in new[] { (topBandRows, 0.0), (bottomBandRows, splitY) })
+            foreach (var (columns, x, scrolling) in new[] { (leftBandColumns, 0.0, false), (rightBandColumns, splitX, true) })
+                AddCellTextOverflowOverlayToGrid(grid, cellsByAddress, rows, columns, showHeadings, zoomFactor,
+                    rowOrigin: y, columnOrigin: x, splitBand: true, scrollingBand: scrolling);
+        }
 
         if (splitRowCount > 0 || splitColCount > 0)
         {
@@ -5745,7 +5790,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
     /// </summary>
     private static IReadOnlyList<RowMetric> CombineSplitRowMetrics(ViewportModel viewport)
     {
-        return ViewportGeometryPlanner.ProjectRows(viewport);
+        return ViewportGeometryPlanner.ProjectRows(viewport, includeOverlappingMainMetrics: true);
     }
 
     /// <summary>
@@ -5755,7 +5800,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
     /// </summary>
     private static IReadOnlyList<ColMetric> CombineSplitColumnMetrics(ViewportModel viewport)
     {
-        return ViewportGeometryPlanner.ProjectColumns(viewport);
+        return ViewportGeometryPlanner.ProjectColumns(viewport, includeOverlappingMainMetrics: true);
     }
 
     /// <summary>
@@ -6105,12 +6150,15 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         // Resolve cell bounds first — needed for both the input-message tooltip (which is
         // type-agnostic and must show during edit, matching WPF/Excel) and the arrow button
         // (which is list-DV-only and hidden during edit).
-        if (!TryGetDisplayedCellOverlayBounds(
+        if (_validationPointerCell is { } pointer && pointer.Address != _session.ActiveCell)
+            _validationPointerCell = null;
+        if (!TryGetValidationOverlayBounds(
                 viewport,
                 _session.ActiveSheet,
                 _session.ActiveCell,
                 showHeadings,
                 zoomFactor,
+                _validationPointerCell,
                 out var left,
                 out var top,
                 out var width,
@@ -6250,12 +6298,23 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         // selection, and Enter accepts it. Escape leaves the cell unchanged.
         var movingSelection = false;
         var accepted = false;
+        var targetSession = _session;
+        var targetCell = _session.ActiveCell;
+        void CommitSelection(string selected)
+        {
+            // A popup can outlive a sheet switch, workbook replacement, or a new edit.
+            // Its selection belongs only to the cell for which it was created.
+            if (!ReferenceEquals(_session, targetSession) || _session.ActiveCell != targetCell ||
+                _session.FormulaEditAddress is not null)
+                return;
+            CommitDataValidationDropdownSelection(selected);
+        }
         dropdown.SelectionChanged += (sender, args) =>
         {
-            if (!movingSelection && !accepted)
+            if (!movingSelection && !accepted && dropdown.SelectedItem is string selected)
             {
                 accepted = true;
-                DataValidationDropdown_SelectionChanged(sender, args);
+                CommitSelection(selected);
             }
         };
         // A click on the already previewed item does not raise SelectionChanged.
@@ -6282,7 +6341,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                     return;
                 accepted = true;
                 dropdown.IsDropDownOpen = false;
-                CommitDataValidationDropdownSelection(selected);
+                CommitSelection(selected);
             }, RoutingStrategies.Tunnel, handledEventsToo: true);
         };
         dropdown.AddHandler(InputElement.KeyDownEvent, (_, e) =>
@@ -6313,7 +6372,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             {
                 accepted = true;
                 dropdown.IsDropDownOpen = false;
-                CommitDataValidationDropdownSelection(selected);
+                CommitSelection(selected);
                 e.Handled = true;
             }
         }, RoutingStrategies.Tunnel, handledEventsToo: true);
@@ -6623,14 +6682,14 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         Control shapeControl = drawingObject.ShapeKind switch
         {
             DrawingShapeKind.Ellipse => CreateEllipseShapeVisual(fill, strokeBrush, strokeThickness, dashArray, w, h),
-            _ => CreateDrawingShapeGeometryVisual(drawingObject.ShapeKind, fill, strokeBrush, strokeThickness, dashArray, w, h),
+            _ => CreateDrawingShapeGeometryVisual(drawingObject.ShapeKind, fill, strokeBrush, strokeThickness, dashArray, w, h, drawingObject.AdjustValues),
         };
 
         shapeControl = ComposeDrawingShapeEffects(
             shapeControl,
             (copyFill, copyStroke, copyThickness, copyW, copyH) => drawingObject.ShapeKind == DrawingShapeKind.Ellipse
                 ? CreateEllipseShapeVisual(copyFill, copyStroke, copyThickness, null, copyW, copyH)
-                : CreateDrawingShapeGeometryVisual(drawingObject.ShapeKind, copyFill, copyStroke, copyThickness, null, copyW, copyH),
+                : CreateDrawingShapeGeometryVisual(drawingObject.ShapeKind, copyFill, copyStroke, copyThickness, null, copyW, copyH, drawingObject.AdjustValues),
             drawingObject.Effect,
             metadata.FillColor,
             metadata.OutlineColor,
@@ -6657,17 +6716,18 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             if (metadata.HasShapeText)
             {
                 var text = CreateShapeTextOverlay(drawingObject, w, h, theme, zoomFactor);
+                // Clip only the text to the shape bounds. Effects and arrowheads may extend
+                // beyond the shape, and the text counter-flips around the full shape center.
+                var textLayer = new AvaloniaGrid
+                {
+                    Width = w, Height = h, IsHitTestVisible = false, ClipToBounds = true
+                };
+                textLayer.Children.Add(text);
                 if (drawingObject.FlipHorizontal || drawingObject.FlipVertical)
                 {
-                    // Counter-flip around the full shape center. The text may have
-                    // asymmetric insets, so its own bounds cannot serve as the pivot.
-                    var textLayer = new AvaloniaGrid { Width = w, Height = h, IsHitTestVisible = false };
-                    textLayer.Children.Add(text);
                     ApplyDrawingObjectTransform(textLayer, 0, drawingObject.FlipHorizontal, drawingObject.FlipVertical);
-                    grid.Children.Add(textLayer);
                 }
-                else
-                    grid.Children.Add(text);
+                grid.Children.Add(textLayer);
             }
             return grid;
         }
@@ -6812,7 +6872,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
     // For WordArt shapes: applies gradient Foreground and an outline approximation when set.
     // Returns Control (not TextBlock) so an outline layer Panel can be returned when needed.
     private static Control CreateShapeTextOverlay(DrawingObjectBounds d, double w, double h, WorkbookTheme theme, double zoomFactor,
-        string? wordArtFontFamily = null)
+        string? wordArtFontFamily = null, IReadOnlyList<bool>? wordArtParagraphDirections = null)
     {
         var leftInset = (d.ShapeTextInsets?.Left / 9525d ?? 4) * zoomFactor;
         var rightInset = (d.ShapeTextInsets?.Right / 9525d ?? 4) * zoomFactor;
@@ -6839,8 +6899,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             textBrush = Brush(ShapeTextStyleResolver.DefaultTextColor(d.FillColor));
         }
 
-        // WordArt gradient text fill: override Foreground with a vertical LinearGradientBrush.
-        // Approximation: the gradient covers the text block bounding box (not per-glyph geometry).
+        // WordArt gradient text fill uses the authored direction.
         if (d.IsWordArt && d.ShapeTextGradientEndColor is { } gradEnd && d.ShapeTextColor is { } startColor)
         {
             var angle = (d.ShapeTextGradientAngle % 21600000) / 60000d * Math.PI / 180;
@@ -6882,6 +6941,9 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         var decorations = d.ShapeTextUnderline
             ? CreateTextDecorations(TextDecorationLocation.Underline)
             : null;
+        IReadOnlyList<bool> directions = !d.IsWordArt ? [] : wordArtParagraphDirections ??
+            (d.ShapeTextDocument is { } directionDocument
+                ? ShapeTextStyleResolver.WordArtLineDirections(directionDocument, theme) : []);
 
         var fillBlock = new TextBlock
         {
@@ -6901,9 +6963,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         if (d.IsWordArt && !string.IsNullOrWhiteSpace(authoredWordArtFont))
             fillBlock.FontFamily = wordArtFont;
 
-        if (d.IsWordArt && !string.IsNullOrEmpty(d.ShapeText) && WordArtWarpControl.Supports(d.WordArtWarpPreset) &&
-            (WordArtWarpPlanner.IsEnvelope(d.WordArtWarpPreset) ||
-             (!d.ShapeText.Contains('\n') && !d.ShapeText.Contains('\r'))))
+        if (d.IsWordArt && !string.IsNullOrEmpty(d.ShapeText) && WordArtWarpControl.Supports(d.WordArtWarpPreset))
         {
             var outline = d.ShapeTextOutlineColor is { } color
                 ? new Pen(Brush(color), d.ShapeTextOutlineWidthPoints > 0
@@ -6914,13 +6974,16 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 d.ShapeTextItalic ? FontStyle.Italic : FontStyle.Normal, d.ShapeTextUnderline,
                 d.ShapeTextHasNoFill ? null : textBrush, outline, d.WordArtWarpAdjustValues)
             {
+                ParagraphDirections = directions,
                 Margin = new Thickness(leftInset, topInset, rightInset, bottomInset),
                 IsHitTestVisible = false,
             };
         }
 
-        // Stroke the shaped glyph outlines directly, including the no-fill case.
-        if (d.IsWordArt && d.ShapeTextOutlineColor is { } outlineColor)
+        // Draw gradient fills in a shared text box coordinate space across paragraphs.
+        // Stroke shaped glyph outlines directly, including the no-fill case.
+        if (d.IsWordArt && (d.ShapeTextOutlineColor is not null ||
+                            !d.ShapeTextHasNoFill && textBrush is ILinearGradientBrush))
         {
             const double PtToDipLocal = 96.0 / 72.0;
             var outlineWidthDip = d.ShapeTextOutlineWidthPoints > 0
@@ -6930,11 +6993,36 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 d.ShapeTextBold ? FontWeight.Bold : FontWeight.Normal,
                 d.ShapeTextItalic ? FontStyle.Italic : FontStyle.Normal,
                 hAlign, vAlign, d.ShapeTextWrap, d.ShapeTextUnderline,
-                d.ShapeTextHasNoFill ? null : textBrush, new Pen(Brush(outlineColor), outlineWidthDip))
+                d.ShapeTextHasNoFill ? null : textBrush,
+                d.ShapeTextOutlineColor is { } outlineColor ? new Pen(Brush(outlineColor), outlineWidthDip) : null)
             {
+                ParagraphDirections = directions,
                 Margin = new Thickness(leftInset, topInset, rightInset, bottomInset),
                 IsHitTestVisible = false,
             };
+        }
+
+        if (d.IsWordArt && directions.Count > 0 && !d.ShapeTextHasNoFill)
+        {
+            var lines = (d.ShapeText ?? "").Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
+            var stack = new StackPanel
+            {
+                Margin = fillBlock.Margin, VerticalAlignment = vAlign, IsHitTestVisible = false
+            };
+            for (var index = 0; index < lines.Length; index++)
+            {
+                stack.Children.Add(new TextBlock
+                {
+                    Text = lines[index], FontSize = fontSizeDip, FontFamily = fillBlock.FontFamily,
+                    FontWeight = fillBlock.FontWeight, FontStyle = fillBlock.FontStyle,
+                    TextDecorations = decorations, Foreground = textBrush, TextAlignment = hAlign,
+                    TextWrapping = fillBlock.TextWrapping, TextTrimming = fillBlock.TextTrimming,
+                    FlowDirection = index < directions.Count && directions[index]
+                        ? FlowDirection.RightToLeft : FlowDirection.LeftToRight,
+                    IsHitTestVisible = false
+                });
+            }
+            return stack;
         }
 
         return d.IsWordArt && d.ShapeTextHasNoFill
@@ -7039,10 +7127,11 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         double strokeThickness,
         double[]? dashArray,
         double w,
-        double h)
+        double h,
+        IReadOnlyList<DrawingShapeAdjustValue>? adjustments = null)
     {
         if (shapeKind is { } kind &&
-            AvaloniaDrawingShapeGeometryFactory.CreateGeometry(kind, w, h) is { } geometry)
+            AvaloniaDrawingShapeGeometryFactory.CreateGeometry(kind, w, h, adjustments) is { } geometry)
         {
             var path = new global::Avalonia.Controls.Shapes.Path
             {
@@ -7094,6 +7183,41 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
 
             if (renderPlan.Crop is { } crop)
             {
+                if (crop.Left < 0 || crop.Top < 0 || crop.Right < 0 || crop.Bottom < 0)
+                {
+                    var plan = Free.Shared.Drawing.SourceRectCropGeometry.Plan(
+                        bitmap.PixelSize.Width, bitmap.PixelSize.Height,
+                        crop.Left, crop.Top, crop.Right, crop.Bottom);
+                    var frameWidth = Math.Max(1, width);
+                    var frameHeight = Math.Max(1, height);
+                    var contentWidth = frameWidth * (1 - plan.DestinationInsetLeft - plan.DestinationInsetRight);
+                    var contentHeight = frameHeight * (1 - plan.DestinationInsetTop - plan.DestinationInsetBottom);
+                    var frameCanvas = new Canvas { ClipToBounds = true, IsHitTestVisible = false };
+                    var content = new Canvas
+                    {
+                        Width = contentWidth,
+                        Height = contentHeight,
+                        ClipToBounds = true,
+                        IsHitTestVisible = false,
+                    };
+                    var image = new Image
+                    {
+                        Source = bitmap,
+                        Width = contentWidth * bitmap.PixelSize.Width / plan.SourceWidth,
+                        Height = contentHeight * bitmap.PixelSize.Height / plan.SourceHeight,
+                        Stretch = Stretch.Fill,
+                        IsHitTestVisible = false,
+                    };
+                    Canvas.SetLeft(image, -contentWidth * plan.SourceX / plan.SourceWidth);
+                    Canvas.SetTop(image, -contentHeight * plan.SourceY / plan.SourceHeight);
+                    content.Children.Add(image);
+                    Canvas.SetLeft(content, frameWidth * plan.DestinationInsetLeft);
+                    Canvas.SetTop(content, frameHeight * plan.DestinationInsetTop);
+                    frameCanvas.Children.Add(content);
+                    frame.Child = frameCanvas;
+                    return frame;
+                }
+
                 frame.Background = new ImageBrush(bitmap)
                 {
                     Stretch = Stretch.Fill,
@@ -7107,7 +7231,9 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             frame.Child = new Image
             {
                 Source = bitmap,
-                Stretch = Stretch.UniformToFill,
+                // Picture bounds describe the authored size. Stretch the complete source
+                // into that rectangle, including when its aspect ratio has changed.
+                Stretch = Stretch.Fill,
             };
             return frame;
         }
@@ -7183,13 +7309,24 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 cellWidth,
                 cellHeight);
 
-            if (cellStyle.ResolveFillColor(theme) is { } fillColor)
+            // Match the worksheet's fill precedence and pattern policy. The picture's
+            // white background supplies the fallback for cells without a fill.
+            var fillPlan = CellFillMaterializationPlanner.Plan(
+                cellStyle, theme, CellFillMaterializationProfile.Avalonia, CellFillFallbackKind.Transparent);
+            IBrush? fill = fillPlan.BackgroundKind switch
+            {
+                CellFillBackgroundKind.Solid when fillPlan.SolidColor is { } color => Brush(color),
+                CellFillBackgroundKind.LinearGradient or CellFillBackgroundKind.RadialGradient
+                    when fillPlan.Gradient is { } gradient => CellGradientBrush.Build(gradient),
+                _ => null,
+            };
+            if (fill is not null)
             {
                 var fillRect = new AvaloniaRectangle
                 {
                     Width = cellRect.Width,
                     Height = cellRect.Height,
-                    Fill = Brush(fillColor),
+                    Fill = fill,
                     IsHitTestVisible = false,
                 };
                 Canvas.SetLeft(fillRect, cellRect.X);
@@ -7197,7 +7334,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 canvas.Children.Add(fillRect);
             }
 
-            if (CellPatternFill.Build(cellStyle, theme) is { } patternBrush)
+            if (CellPatternFill.Build(fillPlan) is { } patternBrush)
             {
                 var patternRect = new AvaloniaRectangle
                 {
@@ -7210,6 +7347,18 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 Canvas.SetTop(patternRect, cellRect.Y);
                 canvas.Children.Add(patternRect);
             }
+        }
+
+        foreach (var cell in cellLookup.Values)
+        {
+            if (ConditionalFormatCellRenderPlanner.PlanDataBar(cell.ConditionalDataBar) is not { } bar)
+                continue;
+            var layer = CreateConditionalDataBarLayer(bar, 1);
+            layer.Width = cellWidth;
+            layer.Height = cellHeight;
+            Canvas.SetLeft(layer, cell.ColumnOffset * cellWidth);
+            Canvas.SetTop(layer, cell.RowOffset * cellHeight);
+            canvas.Children.Add(layer);
         }
 
         for (uint row = 1; row < rowCount; row++)
@@ -7242,9 +7391,8 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
 
         foreach (var cell in cellLookup.Values)
         {
-            if (string.IsNullOrEmpty(cell.Text))
-                continue;
-
+            var icon = ConditionalFormatCellRenderPlanner.PlanIcon(cell.ConditionalIcon);
+            var showValue = cell.ConditionalDataBar is not { ShowValue: false } && cell.ConditionalIcon is not { ShowValue: false };
             var style = cell.Style;
             var foreground = style is null ? Brushes.Black : Brush(style.ResolveFontColor(theme));
             var horizontalAlignment = style?.HorizontalAlignment ?? CellHAlign.General;
@@ -7262,30 +7410,46 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             var fontSize = ToWorksheetDisplayFontSize(style?.FontSize);
             var textDecorations = BuildTextDecorations(style);
 
-            var text = new Border
+            var hasText = showValue && !string.IsNullOrEmpty(cell.Text);
+            if (hasText)
             {
-                Width = Math.Max(1, cellWidth - 6),
-                Height = Math.Max(1, cellHeight - 2),
-                ClipToBounds = true,
-                Background = Brushes.Transparent,
-                IsHitTestVisible = false,
-                Child = new TextBlock
+                // Use the worksheet text layout for Camera pictures as well. Borders are painted
+                // separately below so shared edges still resolve against neighboring snapshots.
+                var textStyle = style;
+                if (style is not null && HasVisibleCellBorder(style))
                 {
-                    Text = cell.Text,
-                    FontSize = fontSize,
-                    FontWeight = weight,
-                    FontStyle = fontStyle,
-                    Foreground = foreground,
-                    TextAlignment = textAlignment,
-                    FlowDirection = flowDirection,
-                    TextDecorations = textDecorations,
-                    TextTrimming = TextTrimming.CharacterEllipsis,
-                    VerticalAlignment = AvaloniaVerticalAlignment.Center,
-                },
-            };
-            Canvas.SetLeft(text, cell.ColumnOffset * cellWidth + 3);
-            Canvas.SetTop(text, cell.RowOffset * cellHeight + 1);
-            canvas.Children.Add(text);
+                    textStyle = style.Clone();
+                    textStyle.BorderTop = textStyle.BorderRight = textStyle.BorderBottom =
+                        textStyle.BorderLeft = textStyle.BorderDiagonalDown = textStyle.BorderDiagonalUp = default;
+                }
+
+                var verticalAlignment = style?.VerticalAlignment ?? CellVAlign.Bottom;
+                var text = CreateCellBorder(
+                    cell.Text, Brushes.Transparent, foreground, textAlignment,
+                    MapCellVerticalAlignment(verticalAlignment), style?.WrapText == true ? TextWrapping.Wrap : TextWrapping.NoWrap,
+                    weight, fontStyle, fontSize, textDecorations, false,
+                    indentPadding: GetCellIndentPadding(style, horizontalAlignment),
+                    textRotation: style?.TextRotation ?? 0,
+                    style: textStyle, showGridlines: false, cellWidth: cellWidth, cellHeight: cellHeight,
+                    horizontalAlignment: horizontalAlignment, verticalAlignmentModel: verticalAlignment,
+                    isNumeric: cell.IsNumericOrDate, conditionalIcon: icon, flowDirection: flowDirection,
+                    fontFamily: ResolveAvaloniaCellFontFamily(style, theme), theme: theme,
+                    isWorksheetCell: true, isSheetRightToLeft: isSheetRightToLeft);
+                text.Width = cellWidth;
+                text.Height = cellHeight;
+                Canvas.SetLeft(text, cell.ColumnOffset * cellWidth);
+                Canvas.SetTop(text, cell.RowOffset * cellHeight);
+                canvas.Children.Add(text);
+            }
+            if (!hasText && icon is { } glyph)
+            {
+                var layer = CreateConditionalIconLayer(glyph, 1, isSheetRightToLeft);
+                layer.Width = cellWidth;
+                layer.Height = cellHeight;
+                Canvas.SetLeft(layer, cell.ColumnOffset * cellWidth);
+                Canvas.SetTop(layer, cell.RowOffset * cellHeight);
+                canvas.Children.Add(layer);
+            }
 
             if (style is { } borderStyle && HasVisibleCellBorder(borderStyle))
             {
@@ -7468,8 +7632,9 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         // Each section keeps the image anchored to A1 as the body scrolls.
         var rows = WorksheetBackgroundLayoutPlanner.Rows(sheet, rowMetrics);
         var columns = WorksheetBackgroundLayoutPlanner.Columns(sheet, colMetrics, showFormulas ? 2 : 1);
-        var tileWidth = backgroundImage.PixelSize.Width * zoomFactor;
-        var tileHeight = backgroundImage.PixelSize.Height * zoomFactor;
+        var tileSize = backgroundBrush.DestinationRect.Rect.Size;
+        var tileWidth = tileSize.Width * zoomFactor;
+        var tileHeight = tileSize.Height * zoomFactor;
         foreach (var row in rows)
         foreach (var column in columns)
         {
@@ -7508,13 +7673,15 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             return null;
         }
 
+        // Skia decodes stream bitmaps at 96 DPI. Read the source density for the logical tile size.
+        var tileSize = ImageDpi.GetLogicalSize(background.ImageBytes, bitmap.PixelSize.Width, bitmap.PixelSize.Height);
         var brush = new ImageBrush(bitmap)
         {
             TileMode = TileMode.Tile,
             Stretch = Stretch.None,
             AlignmentX = AlignmentX.Left,
             AlignmentY = AlignmentY.Top,
-            DestinationRect = new RelativeRect(0, 0, bitmap.PixelSize.Width, bitmap.PixelSize.Height, RelativeUnit.Absolute),
+            DestinationRect = new RelativeRect(0, 0, tileSize.Width, tileSize.Height, RelativeUnit.Absolute),
         };
 
         // Dispose the previously cached brush's native bitmap before replacing the reference — Avalonia's
@@ -7696,13 +7863,110 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             MinimumDisplayedColumnWidth,
             MinimumDisplayedRowHeight,
             ViewportMetricPlacement.Sequential,
-            ViewportHitTestEdgeBehavior.InclusiveEnd);
+            ViewportHitTestEdgeBehavior.InclusiveEnd,
+            IncludeOverlappingSplitMetrics: true);
 
     private static double GetDisplayedColumnWidth(ColMetric metric, double zoomFactor) =>
         Math.Max(MinimumDisplayedColumnWidth, metric.Width) * zoomFactor;
 
     private static double GetDisplayedRowHeight(RowMetric metric, double zoomFactor) =>
         Math.Max(MinimumDisplayedRowHeight, metric.Height) * zoomFactor;
+
+    private void AddCenterAcrossSelectionText(
+        AvaloniaGrid grid,
+        IReadOnlyList<RowMetric> rows,
+        IReadOnlyList<ColMetric> columns,
+        bool showHeadings,
+        double zoom)
+    {
+        var sheet = _session.ActiveSheet;
+        var offset = showHeadings ? 1 : 0;
+        var splitColumnCount = _session.Viewport.SplitPanes?.LeftColumns.Count ?? 0;
+        for (var ri = 0; ri < rows.Count; ri++)
+        for (var ci = 0; ci < columns.Count; ci++)
+        {
+            var row = rows[ri].Row;
+            var col = columns[ci].Col;
+            var isBandStart = ci == 0 || ci == splitColumnCount;
+            if (!isBandStart && sheet.GetCell(new CellAddress(sheet.Id, row, col)) is null &&
+                !sheet.HasSpillValues)
+                continue;
+            if (CenterAcrossSelectionPlanner.FindSpan(_session.Workbook, sheet, row, col) is not { } span ||
+                span.End == span.Start || (col != span.Start && !isBandStart))
+                continue;
+            var address = new CellAddress(sheet.Id, row, span.Start);
+            if (Equals(_inlineCellEditAddress, address) || _session.ResolveDisplayCell(address) is not { } cell ||
+                string.IsNullOrEmpty(cell.DisplayText) || cell.ConditionalIcon is not null ||
+                cell.ConditionalDataBar is { ShowValue: false })
+                continue;
+            var last = ci;
+            var bandEnd = ci < splitColumnCount ? splitColumnCount : columns.Count;
+            while (last + 1 < bandEnd && columns[last + 1].Col <= span.End)
+                last++;
+            var style = cell.Style;
+            var flow = MapCellFlowDirection(CellTextOrientationLayoutPlanner.ResolveIsEffectivelyRightToLeft(
+                style?.ReadingOrder ?? CellReadingOrder.Context, sheet.IsRightToLeft));
+            IReadOnlyList<ResolvedCellTextRun>? runs = null;
+            if (sheet.RichTextRuns.TryGetValue(address, out var rawRuns))
+                runs = ResolveWorksheetRichRuns(rawRuns, style ?? CellStyle.Default, _session.Workbook, zoom, cell.DisplayText);
+            // The center belongs to the entire logical span, including columns outside the viewport.
+            double MissingWidth(uint first, uint end)
+            {
+                var width = 0d;
+                for (var c = first; c <= end; c++)
+                {
+                    if (sheet.IsColEffectivelyHidden(c)) continue;
+                    var chars = sheet.ColumnWidths.GetValueOrDefault(c, sheet.DefaultColumnWidth);
+                    var pixels = ColumnWidthPixelMapper.ColumnWidthToPixels(chars);
+                    width += Math.Max(MinimumDisplayedColumnWidth, Math.Max(1, pixels) * (_session.IsShowingFormulas ? 2 : 1)) * zoom;
+                }
+                return width;
+            }
+            var before = span.Start < col ? MissingWidth(span.Start, col - 1) : 0;
+            var after = columns[last].Col < span.End ? MissingWidth(columns[last].Col + 1, span.End) : 0;
+            var visibleWidth = 0d;
+            for (var index = ci; index <= last; index++)
+                visibleWidth += GetDisplayedColumnWidth(columns[index], zoom);
+            var fullWidth = visibleWidth + before + after;
+            var height = GetDisplayedRowHeight(rows[ri], zoom);
+            // Use the ordinary cell text renderer for wrapping, rotation, shrink-to-fit,
+            // rich runs and baseline formatting. Borders remain on the individual cells.
+            var textStyle = style?.Clone();
+            if (textStyle is not null)
+            {
+                textStyle.BorderTop = textStyle.BorderBottom = textStyle.BorderLeft = textStyle.BorderRight = default;
+                textStyle.BorderDiagonalDown = textStyle.BorderDiagonalUp = default;
+            }
+            var content = CreateCellBorder(
+                cell.DisplayText, null,
+                style is null ? Brushes.Black : Brush(style.ResolveFontColor(_session.Workbook.Theme)),
+                TextAlignment.Center, MapCellVerticalAlignment(style?.VerticalAlignment ?? CellVAlign.Bottom),
+                style?.WrapText == true ? TextWrapping.Wrap : TextWrapping.NoWrap,
+                style?.Bold == true ? FontWeight.Bold : FontWeight.Normal,
+                style?.Italic == true ? FontStyle.Italic : FontStyle.Normal,
+                ToWorksheetDisplayFontSize(style?.FontSize), BuildTextDecorations(style), false,
+                textRotation: style?.TextRotation ?? 0, style: textStyle, showGridlines: false,
+                zoomFactor: zoom, cellWidth: fullWidth, cellHeight: height,
+                horizontalAlignment: CellHAlign.CenterAcrossSelection,
+                verticalAlignmentModel: style?.VerticalAlignment,
+                isNumeric: cell.RawValue is NumberValue or DateTimeValue,
+                richRuns: runs, flowDirection: flow,
+                fontFamily: ResolveAvaloniaCellFontFamily(style, _session.Workbook.Theme),
+                theme: _session.Workbook.Theme, isSheetRightToLeft: sheet.IsRightToLeft);
+            content.Width = fullWidth;
+            content.Height = height;
+            content.HorizontalAlignment = global::Avalonia.Layout.HorizontalAlignment.Center;
+            var shift = (after - before) / 2 * (sheet.IsRightToLeft ? -1 : 1);
+            if (Math.Abs(shift) > 0.01)
+                content.RenderTransform = new TranslateTransform(shift, 0);
+            var clip = new Border { Child = content, ClipToBounds = true, IsHitTestVisible = false, ZIndex = 51 };
+            AvaloniaGrid.SetRow(clip, ri + offset);
+            AvaloniaGrid.SetColumn(clip, ci + offset);
+            AvaloniaGrid.SetColumnSpan(clip, last - ci + 1);
+            grid.Children.Add(clip);
+            ci = last;
+        }
+    }
 
     private void AddCellTextOverflowOverlayToGrid(
         AvaloniaGrid grid,
@@ -7711,14 +7975,18 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         IReadOnlyList<ColMetric> colMetrics,
         bool showHeadings,
         double zoomFactor,
-        ViewportModel? renderingViewport = null)
+        ViewportModel? renderingViewport = null,
+        double rowOrigin = 0,
+        double columnOrigin = 0,
+        bool splitBand = false,
+        bool scrollingBand = false)
     {
         if (rowMetrics.Count == 0 || colMetrics.Count == 0)
             return;
 
         var overflowViewport = renderingViewport ?? _session.Viewport;
         var rowTopByRow = new Dictionary<uint, double>(rowMetrics.Count);
-        var rowTop = showHeadings ? GetColumnHeaderHeight(overflowViewport, zoomFactor) : 0;
+        var rowTop = rowOrigin + (showHeadings ? GetColumnHeaderHeight(overflowViewport, zoomFactor) : 0);
         foreach (var metric in rowMetrics)
         {
             rowTopByRow[metric.Row] = rowTop;
@@ -7726,8 +7994,8 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         }
 
         var colLeftByCol = new Dictionary<uint, double>(colMetrics.Count);
-        var colLeft = showHeadings ? GetRowHeaderWidth(overflowViewport, zoomFactor) : 0;
-        var splitColumnCount = overflowViewport.SplitPanes?.LeftColumns.Count ?? 0;
+        var colLeft = columnOrigin + (showHeadings ? GetRowHeaderWidth(overflowViewport, zoomFactor) : 0);
+        var splitColumnCount = splitBand ? 0 : overflowViewport.SplitPanes?.LeftColumns.Count ?? 0;
         var splitBoundary = colLeft;
         for (var index = 0; index < Math.Min(splitColumnCount, colMetrics.Count); index++)
             splitBoundary += GetDisplayedColumnWidth(colMetrics[index], zoomFactor);
@@ -7745,9 +8013,10 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         };
         AutomationProperties.SetAutomationId(layer, "WorksheetCellTextOverflowOverlay");
 
-        if (renderingViewport is null)
+
+        if (renderingViewport is null && (!splitBand || scrollingBand))
             AddScrolledCellTextOverflow(layer, cellsByAddress, rowMetrics, colMetrics,
-                rowTopByRow, colLeftByCol, zoomFactor);
+                rowTopByRow, colLeftByCol, zoomFactor, splitBand);
 
         foreach (var cell in cellsByAddress.Values)
         {
@@ -7777,7 +8046,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             IReadOnlyList<ResolvedCellTextRun>? richRuns = null;
             if (_session.ActiveSheet.RichTextRuns.TryGetValue(address, out var rawOverflowRuns))
             {
-                richRuns = ResolveWorksheetRichRuns(rawOverflowRuns, style ?? CellStyle.Default, _session.Workbook, zoomFactor);
+                richRuns = ResolveWorksheetRichRuns(rawOverflowRuns, style ?? CellStyle.Default, _session.Workbook, zoomFactor, cell.DisplayText);
             }
             var rowHeight = GetDisplayedRowHeight(rowMetrics[rowIndex], zoomFactor);
             var colWidth = GetDisplayedColumnWidth(colMetrics[colIndex], zoomFactor);
@@ -7817,12 +8086,12 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 : (Width: textWidth, Height: textHeight);
             var overflowExtentWidth = overflowExtent.Width;
             textHeight = overflowExtent.Height;
-            var indent = GetCellIndentPadding(style) * zoomFactor;
             var horizontalPadding = CellTextHorizontalPadding * zoomFactor;
             var effectiveAlignment = CellTextOrientationLayoutPlanner.ResolveEffectiveHorizontalAlignment(
                 CellTextOrientationLayoutPlanner.ResolveGeneralValueAlignment(style?.HorizontalAlignment ?? CellHAlign.General, cell.RawValue),
                 isNumeric: false,
                 flowDirection == FlowDirection.RightToLeft);
+            var indent = GetCellIndentPadding(style, effectiveAlignment) * zoomFactor;
             var textLeft = effectiveAlignment switch
             {
                 CellHAlign.Right => left + colWidth - horizontalPadding - indent - overflowExtentWidth,
@@ -7837,11 +8106,11 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             var textSlotHeight = Math.Max(0, rowHeight - (gridlineInset * 2));
             var textSlotOffset = verticalAlignment switch
             {
-                CellVAlign.Top => materialization.BaselineOffset,
-                CellVAlign.Center => Math.Max(0, (textSlotHeight - textHeight) / 2) + materialization.BaselineOffset / 2,
+                CellVAlign.Top => 0,
+                CellVAlign.Center => Math.Max(0, (textSlotHeight - textHeight) / 2),
                 _ => Math.Max(0, textSlotHeight - textHeight),
             };
-            var textTop = top + gridlineInset + textSlotOffset;
+            var textTop = top + gridlineInset + textSlotOffset + materialization.BaselineOffset;
 
             var cellRight = left + colWidth;
             var spillLeft = textLeft;
@@ -8049,16 +8318,17 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
     }
 
     internal static IReadOnlyList<ResolvedCellTextRun> ResolveWorksheetRichRuns(
-        IReadOnlyList<CellTextRun> runs, CellStyle style, Workbook workbook, double zoomFactor)
+        IReadOnlyList<CellTextRun> runs, CellStyle style, Workbook workbook, double zoomFactor, string? displayText = null)
     {
         // The portable planner uses workbook points. Avalonia text sizes are DIPs.
         var resolved = CellRichRunLayoutPlanner.Resolve(runs, style, workbook.Theme, workbook.IndexedColors, suppressAccountingUnderline: true);
-        return CellRichRunLayoutPlanner.ApplyCellScript(resolved, style)
+        var scaled = CellRichRunLayoutPlanner.ApplyCellScript(resolved, style)
             .Select(run => run with
             {
                 RenderedFontSize = ToWorksheetDisplayFontSize(run.RenderedFontSize) * zoomFactor,
                 BaseFontSize = ToWorksheetDisplayFontSize(run.BaseFontSize) * zoomFactor
             }).ToArray();
+        return displayText is null ? scaled : FormattedRichTextRuns.Resolve(displayText, style.NumberFormat, scaled) ?? Array.Empty<ResolvedCellTextRun>();
     }
 
     /// <summary>
@@ -8455,6 +8725,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         // Detach FIRST so the Capture(null) inside the cleanup below cannot re-raise
         // PointerCaptureLost back into this handler (which would re-enter indefinitely).
         DetachCellSelectionDragHandlers();
+        _pendingWorksheetHyperlinkClick = null;
         // Do NOT commit autofill or selection-move: capture lost means the drag was interrupted,
         // so silently clear all drag state.
         _cellDragSelectionPointer?.Capture(null);
@@ -8499,6 +8770,10 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
 
     private void ContinueCellSelectionDrag(PointerEventArgs args, CellAddress address)
     {
+        if (_pendingWorksheetHyperlinkClick is { } click &&
+            !click.IsWithinDragThreshold(args.GetPosition(_sheetGridHost)))
+            _pendingWorksheetHyperlinkClick = null;
+
         if (_cellDragSelectionAnchor is not { } anchor ||
             !args.GetCurrentPoint(_sheetGridHost).Properties.IsLeftButtonPressed)
         {
@@ -8627,6 +8902,14 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
 
     private async Task EndCellSelectionDragAsync(PointerReleasedEventArgs args)
     {
+        var hyperlinkClick = _pendingWorksheetHyperlinkClick;
+        _pendingWorksheetHyperlinkClick = null;
+        var clickTime = _sheetGridHost.GetPlatformSettings()?.GetDoubleTapTime(PointerType.Mouse)
+            ?? TimeSpan.FromMilliseconds(500);
+        var followHyperlink = hyperlinkClick is not null &&
+            TryResolveCellPointerAddress(args, out var releasedOn) &&
+            hyperlinkClick.ShouldFollow(_session.ActiveSheet.GetMergeRegion(releasedOn)?.Start ?? releasedOn,
+                args.GetPosition(_sheetGridHost), Stopwatch.GetTimestamp(), clickTime);
         var formulaRangeEditor = GetFormulaRangeEntryEditor();
         if (_autofillDragging)
         {
@@ -8661,6 +8944,9 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         RestoreFormulaRangeEditorFocusAfterDrag(formulaRangeEditor);
 
         args.Handled = true;
+        if (followHyperlink && hyperlinkClick is not null &&
+            _session.TryGetHyperlinkPlan(hyperlinkClick.Address, out _))
+            await OpenHyperlinkAsync(hyperlinkClick.Address);
     }
 
     private bool TryResolveCellPointerAddress(PointerEventArgs args, out CellAddress address)
@@ -9762,8 +10048,12 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
     /// with zero indication until the first Save failed, round 149).
     /// </para>
     /// </summary>
-    private WorkbookReadOnlyOpenOutcome ApplyWorkbookReadOnlyOpenPolicy(Workbook workbook, string? filePath = null) =>
-        _workbookReadOnlySession.RunOpen(workbook, new AvaloniaWorkbookReadOnlyOpenPromptPort(this), filePath);
+    private WorkbookReadOnlyOpenOutcome ApplyWorkbookReadOnlyOpenPolicy(Workbook workbook, string? filePath = null)
+    {
+        var outcome = _workbookReadOnlySession.RunOpen(workbook, new AvaloniaWorkbookReadOnlyOpenPromptPort(this), filePath);
+        Title = FormatWindowWorkbookTitle();
+        return outcome;
+    }
 
     private sealed class AvaloniaWorkbookReadOnlyOpenPromptPort(MainWindow owner) : IWorkbookReadOnlyOpenPromptPort
     {
@@ -9993,7 +10283,8 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 sparklineEntry.OverrideMin,
                 sparklineEntry.OverrideMax,
                 sparklineEntry.OverrideMaxAbs,
-                sparklineEntry.DateAxisPositions)
+                sparklineEntry.DateAxisPositions,
+                zoomFactor)
             : null;
 
         if (!hasCell)
@@ -10048,7 +10339,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             _ => null,
         };
         // Pattern fills (Gray0625…DarkTrellis) layer on top of the solid/gradient background.
-        var patternBrush = CellPatternFill.Build(fillPlan);
+        var patternBrush = CellPatternFill.Build(fillPlan, zoomFactor);
 
         var foreground = style is null
             ? Brushes.Black
@@ -10067,7 +10358,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         var fontSize = ToWorksheetDisplayFontSize(style?.FontSize);
         var fontFamily = ResolveAvaloniaCellFontFamily(style, _session.Workbook.Theme);
         var textDecorations = BuildTextDecorations(style);
-        var indentPadding = GetCellIndentPadding(style) + GetPivotRowLabelTextPadding(address.Row, address.Col);
+        var indentPadding = GetCellIndentPadding(style, horizontalAlignment) + GetPivotRowLabelTextPadding(address.Row, address.Col);
         var textRotation = style?.TextRotation ?? CellStyle.Default.TextRotation;
 
         // Highlight and color-scale rules are already baked into cell.Style (fill/font) by the
@@ -10085,11 +10376,21 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         if (cell.ConditionalDataBar is not { ShowValue: false } && !string.IsNullOrEmpty(cell.DisplayText) &&
             _session.ActiveSheet.RichTextRuns.TryGetValue(textSourceAddress, out var rawRuns))
         {
-            richRuns = ResolveWorksheetRichRuns(rawRuns, style ?? CellStyle.Default, _session.Workbook, zoomFactor);
+            richRuns = ResolveWorksheetRichRuns(rawRuns, style ?? CellStyle.Default, _session.Workbook, zoomFactor, cell.DisplayText);
         }
 
         // A zero-width bar has no paint instruction, but Show Bar Only still hides the value.
         var displayText = cell.ConditionalDataBar is { ShowValue: false } ? string.Empty : cell.DisplayText;
+        // The text is painted over the full center-across span by the worksheet overlay.
+        if (!renderOnly && !string.IsNullOrEmpty(displayText) && mergeRegion is null && cell.ConditionalIcon is null &&
+            cell.ConditionalDataBar is not { ShowValue: false } &&
+            style?.HorizontalAlignment == CellHAlign.CenterAcrossSelection &&
+            CenterAcrossSelectionPlanner.FindSpan(_session.Workbook, _session.ActiveSheet, row, col) is { } across &&
+            across.Start == col && across.End > col && !Equals(_inlineCellEditAddress, address))
+        {
+            displayText = string.Empty;
+            richRuns = null;
+        }
         if (isNumeric && !string.IsNullOrEmpty(displayText) &&
             !(_session.IsShowingFormulas && cell.Formula is not null) &&
             style?.WrapText != true && style?.ShrinkToFit != true)
@@ -10349,7 +10650,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         double fontSize,
         TextDecorationCollection? textDecorations,
         bool selected,
-        CellAddress address,
+        CellAddress displayAddress,
         double indentPadding = 0,
         int textRotation = 0,
         CellStyle? style = null,
@@ -10372,6 +10673,9 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         bool trackActiveCell = true,
         bool renderOnly = false)
     {
+        // The visible border may stand in for a merged cell whose anchor is offscreen.
+        // Content and commands belong to the anchor even when the border occupies another slot.
+        var address = mergeRegion?.Start ?? displayAddress;
         var applySelectionFill = selected &&
             address != _session.ActiveCell &&
             mergeRegion?.Contains(_session.ActiveCell) != true;
@@ -10412,7 +10716,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             richRuns: richRuns,
             flowDirection: flowDirection,
             commentDisplay: commentDisplay,
-            errorIndicator: HasErrorIndicatorAt(address),
+            errorIndicator: HasErrorIndicatorAt(displayAddress),
             fontFamily: fontFamily,
             suppressDefaultGridlines: CellSurfaceGridlinePlanner.HasVisibleFill(
                 style,
@@ -10468,8 +10772,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         // remain available through the persistent worksheet automation surface.
         var representsActiveCell = trackActiveCell && (address == _session.ActiveCell ||
             mergeRegion?.Contains(_session.ActiveCell) == true);
-        var contentAddress = mergeRegion?.Start ?? address;
-        var automationAddress = representsActiveCell ? _session.ActiveCell : contentAddress;
+        var automationAddress = representsActiveCell ? _session.ActiveCell : address;
         accessibleCell.SetAutomationOwner(_sheetGridHost, automationAddress.Row, automationAddress.Col);
 
         // The active cell (not just any selected cell) is made a REAL focusable/focus-tracked
@@ -10492,13 +10795,16 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         border.PointerPressed += (_, args) =>
         {
             var point = args.GetCurrentPoint(border);
+            _pendingWorksheetHyperlinkClick = null;
             if (point.Properties.IsLeftButtonPressed && TryNavigateFormulaTraceMarker(args))
             {
                 args.Handled = true;
                 return;
             }
+            if (point.Properties.IsLeftButtonPressed || point.Properties.IsRightButtonPressed)
+                _validationPointerCell = (address, args.GetPosition(_sheetGridHost));
             if (IsBorderDrawModeActive && point.Properties.IsLeftButtonPressed)
-                RecordBorderDrawPress(border, address, args);
+                RecordBorderDrawPress(border, displayAddress, args);
             if (point.Properties.IsLeftButtonPressed &&
                 _formulaRangeEditingSession.ShouldAppendDisjointReference(
                     FormulaBarAvaloniaInputAdapter.ToFormulaEditorModifiers(args.KeyModifiers)) &&
@@ -10526,7 +10832,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             {
                 // Right-click selects the clicked cell (so the menu commands target it) and then
                 // opens the worksheet cell context menu, built from the shared neutral plan.
-                if (!IsSelectedCell(address))
+                if (!IsSelectedCell(address, mergeRegion))
                     SelectCell(address);
                 OpenWorksheetCellContextMenu((Control?)_activeCellBorder ?? _sheetGridHost, clickedCell: address);
                 args.Handled = true;
@@ -10570,7 +10876,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             // selection-drag so the drag extent becomes the range that gets bordered.
             if (!IsBorderDrawModeActive &&
                 (TryBeginAutofillDrag(args, border, address) ||
-                 TryBeginSelectionMoveDrag(args, border, address)))
+                 TryBeginSelectionMoveDrag(args, border, displayAddress)))
             {
                 args.Handled = true;
                 return;
@@ -10601,7 +10907,13 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 return;
             }
 
+            var selectingForFormatPainter = _session.IsFormatPainterActive;
             SelectClickedCell(address, args.KeyModifiers);
+            if (point.Properties.IsLeftButtonPressed && args.KeyModifiers == KeyModifiers.None &&
+                !IsBorderDrawModeActive && !selectingForFormatPainter && _keyboardSelectionMode != ExcelSelectionMode.Extend &&
+                _session.ActiveCell == address && _session.TryGetHyperlinkPlan(address, out var hyperlinkPlan))
+                _pendingWorksheetHyperlinkClick = new WorksheetHyperlinkClick(
+                    address, args.GetPosition(_sheetGridHost), Stopwatch.GetTimestamp());
             // Shift-click and Extend mode retain the original anchor for subsequent
             // dragging and Shift+Arrow navigation.
             BeginCellSelectionDrag(args, border, address, _selectionExtensionAnchor);
@@ -10979,7 +11291,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 _session.Workbook.GetSheet(address.Sheet),
                 address,
                 enterAfterTab
-                    ? ExcelWorksheetNavigationPlanner.GetEnterAfterTabTarget(address, tabRunStart!.Value)
+                    ? ExcelWorksheetNavigationPlanner.GetEnterAfterTabTarget(address, tabRunStart!.Value, MoveSelectionAfterEnter)
                     : target);
             CommitInlineCellEdit(address, adjustedTarget, args.Key, args.KeyModifiers.HasFlag(KeyModifiers.Shift));
             args.Handled = true;
@@ -10988,13 +11300,15 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         {
             var text = editor.Text ?? _inlineCellEditText ?? "";
             _formulaBox.Text = text;
-            ClearInlineCellEditorState();
-            if (CommitEditAcrossSelection(text))
+            if (CommitEditAcrossSelection(text, formulaRangeEntryActive))
             {
+                ClearInlineCellEditorState();
                 ClearFormulaRangeEntryState();
                 RefreshShell(UiText.Get("MainLoc_Ready"));
                 FocusShellRegion(ShellFocusTarget.Worksheet);
             }
+            else
+                RestoreInlineCellEditorFocus(editor, address);
             args.Handled = true;
         }
         else if (args.Key == Key.Escape)
@@ -11079,8 +11393,8 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
 
     private void CommitInlineCellEdit(CellAddress current, CellAddress adjustedTarget, Key key, bool shiftHeld)
     {
+        var editor = _inlineCellEditor;
         _formulaBox.Text = _inlineCellEditor?.Text ?? _inlineCellEditText ?? "";
-        ClearInlineCellEditorState();
         if (CommitFormulaBox())
         {
             MoveActiveCellAfterEditCommit(current, adjustedTarget, key, shiftHeld);
@@ -11091,6 +11405,19 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             // and keeping the next physical F2/text packet on the worksheet rather than the shell
             // host after an Enter/Tab edit continuation.
             MoveFocusToActiveCellBorder();
+        }
+        else
+            RestoreInlineCellEditorFocus(editor, current);
+    }
+
+    private void RestoreInlineCellEditorFocus(TextBox? editor, CellAddress address)
+    {
+        if (editor is not null && ReferenceEquals(_inlineCellEditor, editor) &&
+            _session.FormulaEditAddress == address)
+        {
+            // A rejected edit remains available for correction. The validation prompt may have
+            // taken focus, so return it to the same editor without changing its selection.
+            editor.Focus();
         }
     }
 
@@ -11138,10 +11465,9 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             target = resolved;
         }
 
-        var rowDelta = GetCellIndexDelta(current.Row, target.Row);
-        var colDelta = GetCellIndexDelta(current.Col, target.Col);
-        if (rowDelta != 0 || colDelta != 0)
-            _session.MoveActiveCell(rowDelta, colDelta);
+        // Selecting a merged destination must select its full rectangle, as worksheet
+        // navigation does. Range commands after the edit then see the entire merge.
+        MoveOrExtendActiveCellTo(target, extendSelection: false);
         BroadcastIfViewportChanged(previousOrigin);
     }
 
@@ -11730,79 +12056,70 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 ? merge
                 : range;
 
-            if (range.Start.Sheet != _session.ActiveSheet.Id ||
-                !TryResolveVisibleSelectionGridSpan(
-                    layoutRange,
-                    rowMetrics,
-                    colMetrics,
-                    out var rowIndex,
-                    out var rowSpan,
-                    out var colIndex,
-                    out var colSpan,
-                    out var hasTopEdge,
-                    out var hasLeftEdge,
-                    out var hasBottomEdge,
-                    out var hasRightEdge))
-            {
+            if (range.Start.Sheet != _session.ActiveSheet.Id)
                 continue;
+
+            foreach (var span in ResolveVisibleSelectionGridSpans(layoutRange, rowMetrics, colMetrics))
+            {
+                var (rowIndex, rowSpan, colIndex, colSpan, hasTopEdge, hasLeftEdge, hasBottomEdge, hasRightEdge) = span;
+
+                var outline = new Border
+                {
+                    BorderBrush = SelectionBorder,
+                    BorderThickness = new Thickness(
+                        hasLeftEdge ? thickness : 0,
+                        hasTopEdge ? thickness : 0,
+                        hasRightEdge ? thickness : 0,
+                        hasBottomEdge ? thickness : 0),
+                    Margin = new Thickness(
+                        hasLeftEdge ? -halfThickness : 0,
+                        hasTopEdge ? -halfThickness : 0,
+                        hasRightEdge ? -halfThickness : 0,
+                        hasBottomEdge ? -halfThickness : 0),
+                    IsHitTestVisible = false,
+                    ClipToBounds = false,
+                    ZIndex = 100,
+                };
+                AutomationProperties.SetAutomationId(outline, "WorksheetSelectionOutline");
+                AvaloniaGrid.SetRow(outline, rowIndex + headerOffset);
+                AvaloniaGrid.SetRowSpan(outline, rowSpan);
+                AvaloniaGrid.SetColumn(outline, colIndex + headerOffset);
+                AvaloniaGrid.SetColumnSpan(outline, colSpan);
+                grid.Children.Add(outline);
+
+                if (!range.Equals(_session.SelectedRange))
+                    continue;
+
+                _activeSelectionOutlineVisual = outline;
+                _activeSelectionHasTopEdge = hasTopEdge;
+                _activeSelectionHasLeftEdge = hasLeftEdge;
+                _activeSelectionHasBottomEdge = hasBottomEdge;
+                _activeSelectionHasRightEdge = hasRightEdge;
+
+                if (!EnableFillHandleAndCellDragAndDrop || !hasRightEdge || !hasBottomEdge)
+                    continue;
+
+                var handleSize = Math.Max(AutofillHandleSize, AutofillHandleSize * zoomFactor);
+                var handle = new Border
+                {
+                    Width = handleSize,
+                    Height = handleSize,
+                    // Solid selection-green square centred on the bottom-right corner, like the WPF
+                    // grid's DrawSelectionHandle (whose 2 DIP pen fully covers its 6 DIP white rect).
+                    Background = SelectionBorder,
+                    HorizontalAlignment = AvaloniaHorizontalAlignment.Right,
+                    VerticalAlignment = AvaloniaVerticalAlignment.Bottom,
+                    Margin = new Thickness(0, 0, -(handleSize / 2), -(handleSize / 2)),
+                    IsHitTestVisible = false,
+                    ClipToBounds = false,
+                    ZIndex = 101,
+                };
+                AutomationProperties.SetAutomationId(handle, "WorksheetAutofillHandle");
+                AvaloniaGrid.SetRow(handle, rowIndex + rowSpan - 1 + headerOffset);
+                AvaloniaGrid.SetColumn(handle, colIndex + colSpan - 1 + headerOffset);
+                grid.Children.Add(handle);
+                _autofillHandleVisual = handle;
             }
-
-            var outline = new Border
-            {
-                BorderBrush = SelectionBorder,
-                BorderThickness = new Thickness(
-                    hasLeftEdge ? thickness : 0,
-                    hasTopEdge ? thickness : 0,
-                    hasRightEdge ? thickness : 0,
-                    hasBottomEdge ? thickness : 0),
-                Margin = new Thickness(
-                    hasLeftEdge ? -halfThickness : 0,
-                    hasTopEdge ? -halfThickness : 0,
-                    hasRightEdge ? -halfThickness : 0,
-                    hasBottomEdge ? -halfThickness : 0),
-                IsHitTestVisible = false,
-                ClipToBounds = false,
-                ZIndex = 100,
-            };
-            AutomationProperties.SetAutomationId(outline, "WorksheetSelectionOutline");
-            AvaloniaGrid.SetRow(outline, rowIndex + headerOffset);
-            AvaloniaGrid.SetRowSpan(outline, rowSpan);
-            AvaloniaGrid.SetColumn(outline, colIndex + headerOffset);
-            AvaloniaGrid.SetColumnSpan(outline, colSpan);
-            grid.Children.Add(outline);
-
-            if (!range.Equals(_session.SelectedRange))
-                continue;
-
-            _activeSelectionOutlineVisual = outline;
-            _activeSelectionHasTopEdge = hasTopEdge;
-            _activeSelectionHasLeftEdge = hasLeftEdge;
-            _activeSelectionHasBottomEdge = hasBottomEdge;
-            _activeSelectionHasRightEdge = hasRightEdge;
-
-            if (!EnableFillHandleAndCellDragAndDrop || !hasRightEdge || !hasBottomEdge)
-                continue;
-
-            var handleSize = Math.Max(AutofillHandleSize, AutofillHandleSize * zoomFactor);
-            var handle = new Border
-            {
-                Width = handleSize,
-                Height = handleSize,
-                // Solid selection-green square centred on the bottom-right corner, like the WPF
-                // grid's DrawSelectionHandle (whose 2 DIP pen fully covers its 6 DIP white rect).
-                Background = SelectionBorder,
-                HorizontalAlignment = AvaloniaHorizontalAlignment.Right,
-                VerticalAlignment = AvaloniaVerticalAlignment.Bottom,
-                Margin = new Thickness(0, 0, -(handleSize / 2), -(handleSize / 2)),
-                IsHitTestVisible = false,
-                ClipToBounds = false,
-                ZIndex = 101,
-            };
-            AutomationProperties.SetAutomationId(handle, "WorksheetAutofillHandle");
-            AvaloniaGrid.SetRow(handle, rowIndex + rowSpan - 1 + headerOffset);
-            AvaloniaGrid.SetColumn(handle, colIndex + colSpan - 1 + headerOffset);
-            grid.Children.Add(handle);
-            _autofillHandleVisual = handle;
         }
     }
 
@@ -11826,39 +12143,28 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         var activeCellRange = _session.ActiveSheet.GetMergeRegion(_session.ActiveCell)
             ?? new GridRange(_session.ActiveCell, _session.ActiveCell);
 
-        if (!TryResolveVisibleSelectionGridSpan(
-                activeCellRange,
-                rowMetrics,
-                colMetrics,
-                out var rowIndex,
-                out var rowSpan,
-                out var colIndex,
-                out var colSpan,
-                out _,
-                out _,
-                out _,
-                out _))
+        foreach (var span in ResolveVisibleSelectionGridSpans(activeCellRange, rowMetrics, colMetrics))
         {
-            return;
-        }
+            var (rowIndex, rowSpan, colIndex, colSpan, _, _, _, _) = span;
 
-        var thickness = Math.Max(SelectionOutlineThickness, SelectionOutlineThickness * zoomFactor);
-        var halfThickness = thickness / 2;
-        var activeCellBox = new Border
-        {
-            BorderBrush = SelectionBorder,
-            BorderThickness = new Thickness(thickness),
-            Margin = new Thickness(-halfThickness),
-            IsHitTestVisible = false,
-            ClipToBounds = false,
-            ZIndex = 100,
-        };
-        AutomationProperties.SetAutomationId(activeCellBox, "WorksheetActiveCellBox");
-        AvaloniaGrid.SetRow(activeCellBox, rowIndex + headerOffset);
-        AvaloniaGrid.SetRowSpan(activeCellBox, rowSpan);
-        AvaloniaGrid.SetColumn(activeCellBox, colIndex + headerOffset);
-        AvaloniaGrid.SetColumnSpan(activeCellBox, colSpan);
-        grid.Children.Add(activeCellBox);
+            var thickness = Math.Max(SelectionOutlineThickness, SelectionOutlineThickness * zoomFactor);
+            var halfThickness = thickness / 2;
+            var activeCellBox = new Border
+            {
+                BorderBrush = SelectionBorder,
+                BorderThickness = new Thickness(thickness),
+                Margin = new Thickness(-halfThickness),
+                IsHitTestVisible = false,
+                ClipToBounds = false,
+                ZIndex = 100,
+            };
+            AutomationProperties.SetAutomationId(activeCellBox, "WorksheetActiveCellBox");
+            AvaloniaGrid.SetRow(activeCellBox, rowIndex + headerOffset);
+            AvaloniaGrid.SetRowSpan(activeCellBox, rowSpan);
+            AvaloniaGrid.SetColumn(activeCellBox, colIndex + headerOffset);
+            AvaloniaGrid.SetColumnSpan(activeCellBox, colSpan);
+            grid.Children.Add(activeCellBox);
+        }
     }
 
     private void AddClipboardMarqueeOverlayToGrid(
@@ -11876,36 +12182,38 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         var areas = _clipboardMarqueeAreas.Count > 1 ? _clipboardMarqueeAreas : [range];
         foreach (var area in areas)
         {
-            if (area.Start.Sheet != _session.ActiveSheet.Id || area.End.Sheet != _session.ActiveSheet.Id ||
-                !TryResolveVisibleSelectionGridSpan(area, rowMetrics, colMetrics,
-                    out var rowIndex, out var rowSpan, out var colIndex, out var colSpan,
-                    out _, out _, out _, out _))
+            if (area.Start.Sheet != _session.ActiveSheet.Id || area.End.Sheet != _session.ActiveSheet.Id)
                 continue;
 
-            void AddStroke(IBrush brush, double thickness, string? automationId)
+            foreach (var span in ResolveVisibleSelectionGridSpans(area, rowMetrics, colMetrics))
             {
-                var stroke = new AvaloniaRectangle
-                {
-                    Stroke = brush,
-                    StrokeThickness = Math.Max(1, thickness * zoomFactor),
-                    StrokeDashArray = new AvaloniaList<double>([4, 4]),
-                    StrokeDashOffset = _clipboardMarqueeOffset,
-                    IsHitTestVisible = false,
-                    ClipToBounds = false,
-                    ZIndex = 90,
-                };
-                if (automationId is not null) AutomationProperties.SetAutomationId(stroke, automationId);
-                AvaloniaGrid.SetRow(stroke, rowIndex + headerOffset);
-                AvaloniaGrid.SetRowSpan(stroke, rowSpan);
-                AvaloniaGrid.SetColumn(stroke, colIndex + headerOffset);
-                AvaloniaGrid.SetColumnSpan(stroke, colSpan);
-                grid.Children.Add(stroke);
-                _clipboardMarqueeVisuals.Add(stroke);
-            }
+                var (rowIndex, rowSpan, colIndex, colSpan, _, _, _, _) = span;
 
-            AddStroke(ClipboardMarqueeBrush, 2.5,
-                _clipboardMarqueeIsCut ? "WorksheetClipboardCutMarquee" : "WorksheetClipboardCopyMarquee");
-            AddStroke(Brushes.White, 1.5, null);
+                void AddStroke(IBrush brush, double thickness, string? automationId)
+                {
+                    var stroke = new AvaloniaRectangle
+                    {
+                        Stroke = brush,
+                        StrokeThickness = Math.Max(1, thickness * zoomFactor),
+                        StrokeDashArray = new AvaloniaList<double>([4, 4]),
+                        StrokeDashOffset = _clipboardMarqueeOffset,
+                        IsHitTestVisible = false,
+                        ClipToBounds = false,
+                        ZIndex = 90,
+                    };
+                    if (automationId is not null) AutomationProperties.SetAutomationId(stroke, automationId);
+                    AvaloniaGrid.SetRow(stroke, rowIndex + headerOffset);
+                    AvaloniaGrid.SetRowSpan(stroke, rowSpan);
+                    AvaloniaGrid.SetColumn(stroke, colIndex + headerOffset);
+                    AvaloniaGrid.SetColumnSpan(stroke, colSpan);
+                    grid.Children.Add(stroke);
+                    _clipboardMarqueeVisuals.Add(stroke);
+                }
+
+                AddStroke(ClipboardMarqueeBrush, 2.5,
+                    _clipboardMarqueeIsCut ? "WorksheetClipboardCutMarquee" : "WorksheetClipboardCopyMarquee");
+                AddStroke(Brushes.White, 1.5, null);
+            }
         }
     }
 
@@ -11959,39 +12267,28 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             Math.Max(source.End.Row, target.Row),
             Math.Max(source.End.Col, target.Col));
 
-        if (!TryResolveVisibleSelectionGridSpan(
-                new GridRange(previewStart, previewEnd),
-                rowMetrics,
-                colMetrics,
-                out var rowIndex,
-                out var rowSpan,
-                out var colIndex,
-                out var colSpan,
-                out _,
-                out _,
-                out _,
-                out _))
+        foreach (var span in ResolveVisibleSelectionGridSpans(new GridRange(previewStart, previewEnd), rowMetrics, colMetrics))
         {
-            return;
-        }
+            var (rowIndex, rowSpan, colIndex, colSpan, _, _, _, _) = span;
 
-        var thickness = Math.Max(2.0, 2.0 * zoomFactor);
-        var preview = new AvaloniaRectangle
-        {
-            Stroke = Brushes.Black,
-            StrokeThickness = thickness,
-            StrokeDashArray = new AvaloniaList<double>([4, 4]),
-            IsHitTestVisible = false,
-            ClipToBounds = false,
-            ZIndex = 95,
-        };
-        AutomationProperties.SetAutomationId(preview, "WorksheetAutofillPreview");
-        AvaloniaGrid.SetRow(preview, rowIndex + headerOffset);
-        AvaloniaGrid.SetRowSpan(preview, rowSpan);
-        AvaloniaGrid.SetColumn(preview, colIndex + headerOffset);
-        AvaloniaGrid.SetColumnSpan(preview, colSpan);
-        grid.Children.Add(preview);
-        _autofillPreviewVisual = preview;
+            var thickness = Math.Max(2.0, 2.0 * zoomFactor);
+            var preview = new AvaloniaRectangle
+            {
+                Stroke = Brushes.Black,
+                StrokeThickness = thickness,
+                StrokeDashArray = new AvaloniaList<double>([4, 4]),
+                IsHitTestVisible = false,
+                ClipToBounds = false,
+                ZIndex = 95,
+            };
+            AutomationProperties.SetAutomationId(preview, "WorksheetAutofillPreview");
+            AvaloniaGrid.SetRow(preview, rowIndex + headerOffset);
+            AvaloniaGrid.SetRowSpan(preview, rowSpan);
+            AvaloniaGrid.SetColumn(preview, colIndex + headerOffset);
+            AvaloniaGrid.SetColumnSpan(preview, colSpan);
+            grid.Children.Add(preview);
+            _autofillPreviewVisual = preview;
+        }
     }
 
     /// <summary>
@@ -12017,47 +12314,75 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             return;
         }
 
-        if (!TryResolveVisibleSelectionGridSpan(
-                previewRange,
-                rowMetrics,
-                colMetrics,
-                out var rowIndex,
-                out var rowSpan,
-                out var colIndex,
-                out var colSpan,
-                out var hasTopEdge,
-                out var hasLeftEdge,
-                out var hasBottomEdge,
-                out var hasRightEdge))
+        foreach (var span in ResolveVisibleSelectionGridSpans(previewRange, rowMetrics, colMetrics))
         {
-            return;
-        }
+            var (rowIndex, rowSpan, colIndex, colSpan, hasTopEdge, hasLeftEdge, hasBottomEdge, hasRightEdge) = span;
 
-        var thickness = Math.Max(SelectionOutlineThickness, SelectionOutlineThickness * zoomFactor);
-        var halfThickness = thickness / 2;
-        var preview = new Border
+            var thickness = Math.Max(SelectionOutlineThickness, SelectionOutlineThickness * zoomFactor);
+            var halfThickness = thickness / 2;
+            var preview = new Border
+            {
+                BorderBrush = SelectionBorder,
+                BorderThickness = new Thickness(
+                    hasLeftEdge ? thickness : 0,
+                    hasTopEdge ? thickness : 0,
+                    hasRightEdge ? thickness : 0,
+                    hasBottomEdge ? thickness : 0),
+                Margin = new Thickness(
+                    hasLeftEdge ? -halfThickness : 0,
+                    hasTopEdge ? -halfThickness : 0,
+                    hasRightEdge ? -halfThickness : 0,
+                    hasBottomEdge ? -halfThickness : 0),
+                IsHitTestVisible = false,
+                ClipToBounds = false,
+                ZIndex = 96,
+            };
+            AutomationProperties.SetAutomationId(preview, "WorksheetSelectionMovePreview");
+            AvaloniaGrid.SetRow(preview, rowIndex + headerOffset);
+            AvaloniaGrid.SetRowSpan(preview, rowSpan);
+            AvaloniaGrid.SetColumn(preview, colIndex + headerOffset);
+            AvaloniaGrid.SetColumnSpan(preview, colSpan);
+            grid.Children.Add(preview);
+        }
+    }
+
+    private IEnumerable<(int RowIndex, int RowSpan, int ColIndex, int ColSpan,
+        bool Top, bool Left, bool Bottom, bool Right)> ResolveVisibleSelectionGridSpans(
+        GridRange range, IReadOnlyList<RowMetric> rows, IReadOnlyList<ColMetric> columns) =>
+        ResolveVisibleSelectionGridSpans(range, rows, columns,
+            _session.Viewport.SplitPanes?.TopRows?.Count ?? 0,
+            _session.Viewport.SplitPanes?.LeftColumns?.Count ?? 0);
+
+    private static IEnumerable<(int RowIndex, int RowSpan, int ColIndex, int ColSpan,
+        bool Top, bool Left, bool Bottom, bool Right)> ResolveVisibleSelectionGridSpans(
+        GridRange range, IReadOnlyList<RowMetric> rows, IReadOnlyList<ColMetric> columns,
+        int splitRowCount, int splitColumnCount)
+    {
+        var splitRows = Math.Min(splitRowCount, rows.Count);
+        var splitColumns = Math.Min(splitColumnCount, columns.Count);
+        var rowBands = splitRows > 0 && splitRows < rows.Count
+            ? new[] { (Start: 0, Count: splitRows), (Start: splitRows, Count: rows.Count - splitRows) }
+            : new[] { (Start: 0, Count: rows.Count) };
+        var columnBands = splitColumns > 0 && splitColumns < columns.Count
+            ? new[] { (Start: 0, Count: splitColumns), (Start: splitColumns, Count: columns.Count - splitColumns) }
+            : new[] { (Start: 0, Count: columns.Count) };
+        foreach (var rowBand in rowBands)
         {
-            BorderBrush = SelectionBorder,
-            BorderThickness = new Thickness(
-                hasLeftEdge ? thickness : 0,
-                hasTopEdge ? thickness : 0,
-                hasRightEdge ? thickness : 0,
-                hasBottomEdge ? thickness : 0),
-            Margin = new Thickness(
-                hasLeftEdge ? -halfThickness : 0,
-                hasTopEdge ? -halfThickness : 0,
-                hasRightEdge ? -halfThickness : 0,
-                hasBottomEdge ? -halfThickness : 0),
-            IsHitTestVisible = false,
-            ClipToBounds = false,
-            ZIndex = 96,
-        };
-        AutomationProperties.SetAutomationId(preview, "WorksheetSelectionMovePreview");
-        AvaloniaGrid.SetRow(preview, rowIndex + headerOffset);
-        AvaloniaGrid.SetRowSpan(preview, rowSpan);
-        AvaloniaGrid.SetColumn(preview, colIndex + headerOffset);
-        AvaloniaGrid.SetColumnSpan(preview, colSpan);
-        grid.Children.Add(preview);
+            var bandRows = rowBand.Start == 0 && rowBand.Count == rows.Count
+                ? rows : rows.Skip(rowBand.Start).Take(rowBand.Count).ToArray();
+            foreach (var columnBand in columnBands)
+            {
+                var bandColumns = columnBand.Start == 0 && columnBand.Count == columns.Count
+                    ? columns : columns.Skip(columnBand.Start).Take(columnBand.Count).ToArray();
+                if (TryResolveVisibleSelectionGridSpan(range, bandRows, bandColumns,
+                    out var rowIndex, out var rowSpan, out var colIndex, out var colSpan,
+                    out var top, out var left, out var bottom, out var right))
+                {
+                    yield return (rowIndex + rowBand.Start, rowSpan, colIndex + columnBand.Start,
+                        colSpan, top, left, bottom, right);
+                }
+            }
+        }
     }
 
     private static bool TryResolveVisibleSelectionGridSpan(
@@ -12167,8 +12492,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             return;
         }
 
-        _sheetGridHost.Cursor = HasHyperlinkActivationModifier(args.KeyModifiers) &&
-            TryResolveCellPointerAddress(args, out var address) &&
+        _sheetGridHost.Cursor = TryResolveCellPointerAddress(args, out var address) &&
             _session.TryGetHyperlinkPlan(address, out _)
                 ? new Cursor(StandardCursorType.Hand)
                 : Cursor.Default;
@@ -12365,6 +12689,36 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         }
     }
 
+    internal readonly record struct FormulaReferenceFragment(
+        double Left, double Top, double Width, double Height,
+        bool TopEdge, bool LeftEdge, bool BottomEdge, bool RightEdge);
+
+    internal static IEnumerable<FormulaReferenceFragment> ResolveFormulaReferenceFragments(
+        ViewportModel viewport, GridRange range, bool showHeadings, double zoomFactor)
+    {
+        var rows = CombineSplitRowMetrics(viewport);
+        var columns = CombineSplitColumnMetrics(viewport);
+        var settings = CreateAvaloniaViewportGeometrySettings(viewport, showHeadings, zoomFactor);
+        var tops = new double[rows.Count + 1];
+        var lefts = new double[columns.Count + 1];
+        tops[0] = settings.ColumnHeaderHeight;
+        lefts[0] = settings.RowHeaderWidth;
+        for (var i = 0; i < rows.Count; i++)
+            tops[i + 1] = tops[i] + settings.GetRowHeight(rows[i]);
+        for (var i = 0; i < columns.Count; i++)
+            lefts[i + 1] = lefts[i] + settings.GetColumnWidth(columns[i]);
+
+        foreach (var span in ResolveVisibleSelectionGridSpans(range, rows, columns,
+                     viewport.SplitPanes?.TopRows?.Count ?? 0, viewport.SplitPanes?.LeftColumns?.Count ?? 0))
+        {
+            yield return new FormulaReferenceFragment(
+                lefts[span.ColIndex], tops[span.RowIndex],
+                lefts[span.ColIndex + span.ColSpan] - lefts[span.ColIndex],
+                tops[span.RowIndex + span.RowSpan] - tops[span.RowIndex],
+                span.Top, span.Left, span.Bottom, span.Right);
+        }
+    }
+
     private void AddFormulaReferenceHighlightOverlay(
         Canvas overlay,
         ViewportModel viewport,
@@ -12379,24 +12733,25 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             if (highlight.Range is not { } range || range.Start.Sheet != _session.ActiveSheet.Id)
                 continue;
 
-            if (!TryGetDisplayedRangeBounds(viewport, range, showHeadings, zoomFactor, out var left, out var top, out var width, out var height))
-                continue;
-
             var brush = FormulaReferenceBrushes[highlight.PaletteIndex % FormulaReferenceBrushes.Count];
-            var border = new Border
+            foreach (var fragment in ResolveFormulaReferenceFragments(viewport, range, showHeadings, zoomFactor))
             {
-                Width = width,
-                Height = height,
-                BorderBrush = brush,
-                BorderThickness = new Thickness(2),
-                Background = CreateFormulaReferenceFill(brush),
-                IsHitTestVisible = false,
-            };
-            AutomationProperties.SetAutomationId(border, "WorksheetFormulaReferenceHighlight");
-            Canvas.SetLeft(border, left);
-            Canvas.SetTop(border, top);
-            overlay.Children.Add(border);
-            _formulaReferenceGridHighlightVisuals.Add(border);
+                var border = new Border
+                {
+                    Width = fragment.Width,
+                    Height = fragment.Height,
+                    BorderBrush = brush,
+                    BorderThickness = new Thickness(fragment.LeftEdge ? 2 : 0, fragment.TopEdge ? 2 : 0,
+                        fragment.RightEdge ? 2 : 0, fragment.BottomEdge ? 2 : 0),
+                    Background = CreateFormulaReferenceFill(brush),
+                    IsHitTestVisible = false,
+                };
+                AutomationProperties.SetAutomationId(border, "WorksheetFormulaReferenceHighlight");
+                Canvas.SetLeft(border, fragment.Left);
+                Canvas.SetTop(border, fragment.Top);
+                overlay.Children.Add(border);
+                _formulaReferenceGridHighlightVisuals.Add(border);
+            }
         }
     }
 
@@ -12418,64 +12773,61 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
 
         foreach (var highlight in GetFormulaReferenceHighlights(_formulaBox.Text ?? ""))
         {
-            if (highlight.Range is not { } range || range.Start.Sheet != _session.ActiveSheet.Id ||
-                !TryGetDisplayedRangeBounds(
-                    viewport,
-                    range,
-                    showHeadings,
-                    zoomFactor,
-                    out var left,
-                    out var top,
-                    out var width,
-                    out var height))
+            if (highlight.Range is not { } range || range.Start.Sheet != _session.ActiveSheet.Id)
             {
                 continue;
             }
 
             var brush = FormulaReferenceBrushes[highlight.PaletteIndex % FormulaReferenceBrushes.Count];
-            var preview = new Border
+            foreach (var fragment in ResolveFormulaReferenceFragments(viewport, range, showHeadings, zoomFactor))
             {
-                Width = width,
-                Height = height,
-                BorderBrush = brush,
-                BorderThickness = new Thickness(2),
-                Background = CreateFormulaReferenceFill(brush),
-                IsHitTestVisible = false,
-                IsVisible = false,
-            };
-            Canvas.SetLeft(preview, left);
-            Canvas.SetTop(preview, top);
-            overlay.Children.Add(preview);
-            _formulaReferenceGripPreviewVisuals.Add(preview);
-
-            // Keep the visible square small like WPF, but give the pointer a forgiving hit area.
-            // The transparent outer border is the actual input target; its child is decorative.
-            var grip = new Border
-            {
-                Width = FormulaReferenceGripHitSize,
-                Height = FormulaReferenceGripHitSize,
-                Background = Brushes.Transparent,
-                Child = new Border
+                if (!fragment.RightEdge || !fragment.BottomEdge)
+                    continue;
+                var (left, top, width, height, _, _, _, _) = fragment;
+                var preview = new Border
                 {
-                    Width = FormulaReferenceGripSize,
-                    Height = FormulaReferenceGripSize,
-                    Background = brush,
+                    Width = width,
+                    Height = height,
+                    BorderBrush = brush,
+                    BorderThickness = new Thickness(2),
+                    Background = CreateFormulaReferenceFill(brush),
                     IsHitTestVisible = false,
-                    HorizontalAlignment = AvaloniaHorizontalAlignment.Center,
-                    VerticalAlignment = AvaloniaVerticalAlignment.Center,
-                },
-                Cursor = new Cursor(StandardCursorType.SizeAll),
-            };
-            AutomationProperties.SetAutomationId(grip, "WorksheetFormulaReferenceGrip");
-            AutomationProperties.SetName(
-                grip,
-                UiText.Format("FormulaPointMode_ResizeGripAutomationNameFormat", highlight.Text));
-            Canvas.SetLeft(grip, left + width - FormulaReferenceGripHitSize / 2);
-            Canvas.SetTop(grip, top + height - FormulaReferenceGripHitSize / 2);
-            grip.PointerPressed += (_, args) =>
-                BeginFormulaReferenceDrag(args, grip, preview, highlight);
-            overlay.Children.Add(grip);
-            _formulaReferenceGripVisuals.Add(grip);
+                    IsVisible = false,
+                };
+                Canvas.SetLeft(preview, left);
+                Canvas.SetTop(preview, top);
+                overlay.Children.Add(preview);
+                _formulaReferenceGripPreviewVisuals.Add(preview);
+
+                // Keep the visible square small like WPF, but give the pointer a forgiving hit area.
+                // The transparent outer border is the actual input target; its child is decorative.
+                var grip = new Border
+                {
+                    Width = FormulaReferenceGripHitSize,
+                    Height = FormulaReferenceGripHitSize,
+                    Background = Brushes.Transparent,
+                    Child = new Border
+                    {
+                        Width = FormulaReferenceGripSize,
+                        Height = FormulaReferenceGripSize,
+                        Background = brush,
+                        IsHitTestVisible = false,
+                        HorizontalAlignment = AvaloniaHorizontalAlignment.Center,
+                        VerticalAlignment = AvaloniaVerticalAlignment.Center,
+                    },
+                    Cursor = new Cursor(StandardCursorType.SizeAll),
+                };
+                AutomationProperties.SetAutomationId(grip, "WorksheetFormulaReferenceGrip");
+                AutomationProperties.SetName(
+                    grip,
+                    UiText.Format("FormulaPointMode_ResizeGripAutomationNameFormat", highlight.Text));
+                Canvas.SetLeft(grip, left + width - FormulaReferenceGripHitSize / 2);
+                Canvas.SetTop(grip, top + height - FormulaReferenceGripHitSize / 2);
+                grip.PointerPressed += (_, args) =>
+                    BeginFormulaReferenceDrag(args, grip, preview, highlight);
+                overlay.Children.Add(grip);
+                _formulaReferenceGripVisuals.Add(grip);
+            }
         }
     }
 
@@ -12500,7 +12852,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         _formulaReferenceDragGrip = grip;
         _formulaReferenceDragPreviewVisual = preview;
         _formulaReferenceDragEditor = editor;
-        UpdateFormulaReferenceDragPreview(range);
+        UpdateFormulaReferenceDragPreview(range, args.GetPosition(_sheetGridHost));
 
         _sheetGridHost.PointerMoved += FormulaReferenceDragPointerMoved;
         _sheetGridHost.PointerReleased += FormulaReferenceDragPointerReleased;
@@ -12517,7 +12869,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         if (TryResolveCellPointerAddress(args, out var targetCell) &&
             _formulaRangeEditingSession.PlanActiveReferenceDrag(targetCell) is { } previewRange)
         {
-            UpdateFormulaReferenceDragPreview(previewRange);
+            UpdateFormulaReferenceDragPreview(previewRange, args.GetPosition(_sheetGridHost));
         }
 
         args.Handled = true;
@@ -12575,25 +12927,26 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         _formulaRangeEditingSession.CancelReferenceDrag();
     }
 
-    private void UpdateFormulaReferenceDragPreview(GridRange range)
+    private void UpdateFormulaReferenceDragPreview(GridRange range, Point pointer)
     {
         if (_formulaReferenceDragGrip is not { } grip ||
-            _formulaReferenceDragPreviewVisual is not { } preview ||
-            !TryGetDisplayedRangeBounds(
-                _session.Viewport,
-                range,
-                _session.IsShowingHeadings,
-                GetActiveZoomFactor(),
-                out var left,
-                out var top,
-                out var width,
-                out var height))
+            _formulaReferenceDragPreviewVisual is not { } preview)
         {
             return;
         }
 
+        var fragments = ResolveFormulaReferenceFragments(
+            _session.Viewport, range, _session.IsShowingHeadings, GetActiveZoomFactor()).ToArray();
+        if (fragments.Length == 0)
+            return;
+        var fragment = fragments.MinBy(f =>
+            Math.Pow(pointer.X - Math.Clamp(pointer.X, f.Left, f.Left + f.Width), 2) +
+            Math.Pow(pointer.Y - Math.Clamp(pointer.Y, f.Top, f.Top + f.Height), 2));
+        var (left, top, width, height, _, _, _, _) = fragment;
         preview.Width = width;
         preview.Height = height;
+        preview.BorderThickness = new Thickness(fragment.LeftEdge ? 2 : 0, fragment.TopEdge ? 2 : 0,
+            fragment.RightEdge ? 2 : 0, fragment.BottomEdge ? 2 : 0);
         Canvas.SetLeft(preview, left);
         Canvas.SetTop(preview, top);
         preview.IsVisible = true;
@@ -13072,7 +13425,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         // WPF plans the menu for the clicked cell (OnGridContextMenuRequested), which stays inside a
         // preserved multi-cell selection; the keyboard path uses the active cell.
         var address = clickedCell ?? _session.ActiveCell;
-        var state = WorksheetContextMenuPlanner.ResolveWorksheetState(sheet, address) with
+        var state = WorksheetContextMenuPlanner.ResolveWorksheetState(_session.Workbook, sheet, address, _session.SelectedRanges) with
         {
             PivotFieldExpandCollapseTarget = PivotGridAdornmentPlanner.FindExpandCollapseTarget(
                 _session.Workbook, sheet, address),
@@ -13196,9 +13549,8 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         bool? isSheetRightToLeft = null)
     {
         var effectiveText = FormatTextForRotation(text, textRotation);
-        // Justify wraps to the cell width and distributes spaces on all but the final line.
-        var effectiveTextWrapping = textRotation == 255 ? TextWrapping.NoWrap
-            : horizontalAlignment is CellHAlign.Justify or CellHAlign.Distributed ? TextWrapping.Wrap : textWrapping;
+        // Alignment does not enable Wrap Text. Without wrapping, long text stays on one line.
+        var effectiveTextWrapping = textRotation == 255 ? TextWrapping.NoWrap : textWrapping;
         var scaledFontSize = Math.Max(1, fontSize * zoomFactor);
         // Gridline/selection border thickness scales with zoom so it grows together with cell
         // content/text — matching Excel/WPF where the whole grid (gridlines included) is scaled by a
@@ -13212,8 +13564,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         // the continuation from the cell edge.
         var scaledCellEdgePadding = horizontalPadding * zoomFactor;
         var scaledHorizontalPadding = Math.Max(0, scaledCellEdgePadding - scaledBorderThickness);
-        var scaledIndentPadding = horizontalAlignment == CellHAlign.Justify
-            ? 0 : indentPadding * zoomFactor;
+        var scaledIndentPadding = indentPadding * zoomFactor;
 
         if (CellTextOrientationLayoutPlanner.IsStackedTextRotation(textRotation) && richRuns is { Count: > 0 })
             richRuns = string.Concat(richRuns.Select(run => run.Text)) == text
@@ -13289,10 +13640,14 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             }
         }
 
-        var textMarginTop = superSubOffsetDip;  // negative = up (superscript), positive = down (subscript)
+        // Oriented text keeps its existing margin-based layout. Unrotated text is shifted
+        // after alignment so the full baseline offset applies for every vertical alignment.
+        var textMarginTop = CellTextOrientationLayoutPlanner.HasTextOrientation(textRotation) ? superSubOffsetDip : 0;
         // Fill alignment and vertical (rotation 255) text always render left-anchored regardless of
         // the cell's configured alignment (see the TextAlignment assignment just below).
-        var effectiveTextAlignment = (isFillAlign || textRotation == 255) ? TextAlignment.Left : textAlignment;
+        var effectiveTextAlignment = (isFillAlign || textRotation == 255) ? TextAlignment.Left
+            : horizontalAlignment == CellHAlign.Justify && effectiveTextWrapping == TextWrapping.NoWrap
+                ? TextAlignment.Center : textAlignment;
         // Format Cells > Alignment > Indent insets from the side the text is anchored to, not always
         // the physical left: a right-aligned cell (explicit Right, or General text-content mirrored
         // into TextAlignment.Right by a right-to-left sheet — see MapCellTextAlignment) anchors its
@@ -13376,7 +13731,8 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 distributedText: horizontalAlignment == CellHAlign.Distributed,
                 textContentWidth: Math.Max(1, cellWidth - 2 * scaledBorderThickness),
                 textContentHeight: Math.Max(1, cellHeight - 2 * scaledBorderThickness),
-                verticalTextAlignment: verticalAlignmentModel ?? style?.VerticalAlignment);
+                verticalTextAlignment: verticalAlignmentModel ?? style?.VerticalAlignment,
+                baselineOffset: superSubOffsetDip);
 
         if (isWorksheetCell && style is { AccountingUnderline: true } && !string.IsNullOrEmpty(text) &&
             conditionalDataBar is not { ShowValue: false } && conditionalIcon is not { ShowValue: false })
@@ -13469,7 +13825,8 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         bool distributedText = false,
         double textContentWidth = 80,
         double textContentHeight = 20,
-        CellVAlign? verticalTextAlignment = null)
+        CellVAlign? verticalTextAlignment = null,
+        double baselineOffset = 0)
     {
         var content = new AvaloniaGrid { ClipToBounds = true };
 
@@ -13521,9 +13878,14 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         if (conditionalDataBar is not { ShowValue: false } &&
             conditionalIcon is not { ShowValue: false } &&
             (conditionalIcon is null || cellWidth > conditionalIcon.Value.TextGutter * zoomFactor && cellHeight > 0))
-            content.Children.Add(distributedText || verticalTextAlignment is CellVAlign.Justify or CellVAlign.Distributed
+        {
+            var textContent = distributedText || verticalTextAlignment is CellVAlign.Justify or CellVAlign.Distributed
                 ? DistributedCellText.Create(textBlock, textContentWidth, textContentHeight, distributedText, verticalTextAlignment)
-                : textBlock);
+                : textBlock;
+            if (baselineOffset != 0)
+                textContent.RenderTransform = new TranslateTransform(0, baselineOffset);
+            content.Children.Add(textContent);
+        }
 
         if (conditionalIcon is { } iconGlyph)
             content.Children.Add(CreateConditionalIconLayer(iconGlyph, zoomFactor, isRightToLeft));
@@ -13875,6 +14237,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 _fillLeftFlyoutItem,
                 new Separator(),
                 _fillSeriesFlyoutItem,
+                _fillJustifyFlyoutItem,
             },
         };
 
@@ -14064,10 +14427,10 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         return RibbonColorPaletteFlyout.Create(
             _session.Workbook.Theme,
             _recentColors,
-            includeClearFill ? "No Fill" : "Automatic",
+            includeClearFill ? UiText.Get("FormatCells_NoFill") : UiText.Get("Options_Automatic"),
             includeClearFill
                 ? ClearSelectedRangeFill
-                : () => ApplySelectedRangeFontColor(CellColor.Black, themeColor: null),
+                : ClearSelectedRangeFontColor,
             (color, themeColor) => ApplySelectedRangePaletteColor(color, themeColor, target),
             "More Colors...",
             () => ShowMoreColorsDialogAsync(
@@ -14083,6 +14446,13 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             var clearFillItem = new NativeMenuItem { Header = UiText.Get("FormatCells_NoFill") };
             clearFillItem.Click += (_, _) => ClearSelectedRangeFill();
             menu.Items.Add(clearFillItem);
+        }
+
+        if (target == ColorPaletteTarget.Font)
+        {
+            var automaticItem = new NativeMenuItem { Header = UiText.Get("Options_Automatic") };
+            automaticItem.Click += (_, _) => ClearSelectedRangeFontColor();
+            menu.Items.Add(automaticItem);
         }
 
         foreach (var swatch in CellColorPalettePlanner.BuildDefaultSwatches(_session.Workbook.Theme))
@@ -14265,8 +14635,12 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         return menuItem;
     }
 
-    private static double GetCellIndentPadding(CellStyle? style) =>
-        style is null ? 0 : Math.Clamp(style.IndentLevel, 0, 15) * CellIndentLevelWidth;
+    // Center, Justify, Distributed and Fill ignore the cell's indent level.
+    // Pivot adornment space is added separately by the worksheet renderer.
+    private static double GetCellIndentPadding(CellStyle? style, CellHAlign alignment) =>
+        style is not null && alignment is CellHAlign.General or CellHAlign.Left or CellHAlign.Right
+            ? Math.Clamp(style.IndentLevel, 0, 15) * CellIndentLevelWidth
+            : 0;
 
     private static TextDecorationCollection? BuildTextDecorations(CellStyle? style)
     {
@@ -14312,7 +14686,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         horizontalAlignment switch
         {
             CellHAlign.Left => TextAlignment.Left,
-            CellHAlign.Center or CellHAlign.Distributed => TextAlignment.Center,
+            CellHAlign.Center or CellHAlign.CenterAcrossSelection or CellHAlign.Distributed => TextAlignment.Center,
             CellHAlign.Justify => TextAlignment.Justify,
             CellHAlign.Right => TextAlignment.Right,
             CellHAlign.General when isNumericOrDate => isEffectivelyRightToLeft ? TextAlignment.Left : TextAlignment.Right,
@@ -14535,7 +14909,9 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         if (targetSheetId is null)
             return false;
 
-        SelectSheetTabFromKeyboard(targetSheetId.Value, selectRange);
+        // Worksheet shortcuts keep keyboard focus in the worksheet. Tab-key navigation
+        // uses SelectSheetTabFromKeyboard to move focus between the tabs themselves.
+        SelectSheet(targetSheetId.Value, selectRange, toggle: false);
         return true;
     }
 
@@ -14873,6 +15249,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             return;
 
         int? selectedZoomPercent = null;
+        CellAddress? revealCell = null;
         var currentZoom = StatusBarZoomSliderPlanner.ClampZoomPercent(_session.ZoomPercent);
         var dialog = new Window
         {
@@ -15008,7 +15385,9 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
 
             if (fitSelectionButton.IsChecked == true)
             {
-                selectedZoomPercent = CalculateZoomToSelectionPercent();
+                var range = ZoomSelectionPlanner.ResolveFitRange(_session.SelectedRange, _session.SelectedRanges);
+                selectedZoomPercent = CalculateZoomToSelectionPercent(range);
+                revealCell = range.Start;
                 dialog.Close();
                 return;
             }
@@ -15139,8 +15518,8 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         };
 
         await dialog.ShowDialog(this);
-        if (selectedZoomPercent is { } zoomPercent)
-            ApplyZoomPercent(zoomPercent, UiText.Get("InsertLoc_ZoomFailed"));
+        if (selectedZoomPercent is { } zoomPercent && CanApplyZoom())
+            ApplyPreparedZoomPercent(zoomPercent, UiText.Get("InsertLoc_ZoomFailed"), revealCell);
     }
 
     private static string ResolveZoomDialogValidationError(ZoomDialogValidationError? validationError) =>
@@ -15176,9 +15555,6 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             UiText.Get("MainWindow_Text_Zoom"),
             StatusBarZoomSliderPlanner.FormatZoomPercent(_session.ZoomPercent)));
     }
-
-    private int CalculateZoomToSelectionPercent() =>
-        CalculateZoomToSelectionPercent(_session.SelectedRange);
 
     private int CalculateZoomToSelectionPercent(GridRange range)
     {
@@ -15739,9 +16115,11 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         replaceTabPanel.Children.Add(replaceFindRow);
         replaceTabPanel.Children.Add(replaceWithRow);
 
-        var findTabItem = new TabItem { Header = Fr(FindReplaceDialogText.Find), Content = findTabGrid };
+        var findTabHeader = FindReplaceDialogSchema.ResolveTabHeader(FindReplaceDialogText.Find, UiText.Get);
+        var replaceTabHeader = FindReplaceDialogSchema.ResolveTabHeader(FindReplaceDialogText.Replace, UiText.Get);
+        var findTabItem = new TabItem { Header = StripDisplayMnemonic(findTabHeader), Content = findTabGrid };
         AutomationProperties.SetAutomationId(findTabItem, "FindReplaceFindTab");
-        var replaceTabItem = new TabItem { Header = Fr(FindReplaceDialogText.Replace), Content = replaceTabPanel };
+        var replaceTabItem = new TabItem { Header = StripDisplayMnemonic(replaceTabHeader), Content = replaceTabPanel };
         AutomationProperties.SetAutomationId(replaceTabItem, "FindReplaceReplaceTab");
 
         // The compact WPF host auto-sizes its tab host (no fixed per-tab height any more).
@@ -15885,10 +16263,27 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         var resultsList = new ListBox { MinHeight = FindReplaceDialogPlanner.ResultsMinimumHeight };
         AutomationProperties.SetName(resultsList, Fr(FindReplaceDialogText.ResultsAutomationName));
         AutomationProperties.SetAutomationId(resultsList, "FindReplaceResultsList");
+        var updatingFindResults = false;
+        void RestoreFindDialogFocus(Control? focused)
+        {
+            if (!dialog.IsVisible)
+                return;
+            if (!dialog.IsActive)
+                dialog.Activate();
+            if (focused is not null && !ReferenceEquals(dialog.FocusManager?.GetFocusedElement(), focused))
+                focused.Focus();
+        }
+
         resultsList.SelectionChanged += (_, _) =>
         {
-            if (resultsList.SelectedItem is WorkbookFindAllMatch match)
-                NavigateToFindAllMatch(match);
+            if (updatingFindResults || resultsList.SelectedItem is not WorkbookFindAllMatch match)
+                return;
+
+            // Worksheet navigation can activate the owner. Restore the dialog's focused
+            // control so arrow keys continue to traverse the results.
+            var focused = dialog.FocusManager?.GetFocusedElement() as Control;
+            NavigateToFindAllMatch(match);
+            RestoreFindDialogFocus(focused);
         };
         resultsList.ItemTemplate = new FuncDataTemplate<WorkbookFindAllMatch>(
             (match, _) =>
@@ -16005,6 +16400,22 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             if (dialog.IsVisible)
                 Dispatcher.UIThread.Post(FocusSearchBox, DispatcherPriority.Input);
         };
+        // Avalonia renders these headers as plain strings, so route the English tab keys explicitly.
+        dialog.AddHandler(InputElement.KeyDownEvent, (_, e) =>
+        {
+            if (e.KeyModifiers != KeyModifiers.Alt)
+                return;
+
+            var index = e.Key == Key.D && findTabHeader == "Fin_d" ? 0
+                : e.Key == Key.P && replaceTabHeader == "Re_place" ? 1
+                : -1;
+            if (index < 0)
+                return;
+
+            tabs.SelectedIndex = index;
+            Dispatcher.UIThread.Post(FocusSearchBox, DispatcherPriority.Input);
+            e.Handled = true;
+        }, RoutingStrategies.Tunnel);
         UpdateButtonVisibility();
 
         var options = optionsControls;
@@ -16052,7 +16463,9 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             // WPF HideFindAllResults: Find Next collapses the Find All list.
             resultsList.ItemsSource = null;
             resultsBorder.IsVisible = false;
+            var focused = dialog.FocusManager?.GetFocusedElement() as Control;
             var r = _session.FindNext(CurrentFindText(), BuildOptions(), MatchCase(), MatchEntire());
+            RestoreFindDialogFocus(focused);
             if (!r.Success)
             {
                 // WPF FindNext: every failed search reports the plain "No matches found." status.
@@ -16062,6 +16475,29 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             // WPF FindNext status: "Match {i} of {n}".
             statusLabel.Text = Fr(FindReplaceDialogText.MatchStatus, r.MatchIndex, r.MatchCount);
             RefreshShell(statusLabel.Text);
+        }
+
+        void SetFindResults(IReadOnlyList<WorkbookFindAllMatch> matches)
+        {
+            updatingFindResults = true;
+            try
+            {
+                resultsList.ItemsSource = matches;
+            }
+            finally
+            {
+                updatingFindResults = false;
+            }
+        }
+
+        void RefreshVisibleFindResults()
+        {
+            if (!resultsBorder.IsVisible)
+                return;
+
+            var result = _session.FindAll(CurrentFindText(), BuildOptions(), MatchCase(), MatchEntire());
+            if (result.Success)
+                SetFindResults(result.Matches);
         }
 
         void DoFindAll()
@@ -16075,7 +16511,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 statusLabel.Text = result.ErrorMessage ?? Fr(FindReplaceDialogText.FindAllFailed);
                 return;
             }
-            resultsList.ItemsSource = result.Matches;
+            SetFindResults(result.Matches);
             resultsBorder.IsVisible = true;
             statusLabel.Text = result.MatchCount == 0
                 ? Fr(FindReplaceDialogText.NoMatchesFound)
@@ -16089,6 +16525,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             if (!TryCommitPendingFormulaEdit()) return;
             // WPF ReplaceOne uses the submitted-dialog behaviour: skip non-replaceable matches and
             // advance to the following match after a replacement.
+            var focused = dialog.FocusManager?.GetFocusedElement() as Control;
             var r = _session.ReplaceNextValue(
                 CurrentFindText(),
                 replaceWithBox.Text ?? "",
@@ -16097,6 +16534,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 MatchEntire(),
                 replacementFormat,
                 FindReplaceNextBehavior.SubmittedDialogStyle);
+            RestoreFindDialogFocus(focused);
             if (!r.Success)
             {
                 // WPF ShowReplaceFailureWarning: a modal warning titled with the dialog.
@@ -16104,6 +16542,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                     RunGuarded(() => ShowFindReplaceWarningAsync(r.ErrorMessage));
                 return;
             }
+            RefreshVisibleFindResults();
             if (r.ReplacedCount == 0)
             {
                 statusLabel.Text = r.MatchCount == 0
@@ -16122,18 +16561,28 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         {
             if (BlankSearchBlocked()) return;
             if (!TryCommitPendingFormulaEdit()) return;
+            var focused = dialog.FocusManager?.GetFocusedElement() as Control;
             var r = _session.ReplaceAllValues(CurrentFindText(), replaceWithBox.Text ?? "", BuildOptions(), MatchCase(), MatchEntire(), replacementFormat);
+            RestoreFindDialogFocus(focused);
             if (!r.Success)
             {
                 if (!string.IsNullOrWhiteSpace(r.ErrorMessage))
                     RunGuarded(() => ShowFindReplaceWarningAsync(r.ErrorMessage));
                 return;
             }
+            RefreshVisibleFindResults();
             // WPF ReplaceAll: "No matches found." when nothing was replaced, else "Replaced N cell(s).".
             statusLabel.Text = r.ReplacedCount == 0
                 ? Fr(FindReplaceDialogText.NoMatchesFound)
                 : Fr(FindReplaceDialogText.ReplacedCellsStatus, r.ReplacedCount);
             RefreshShell(statusLabel.Text);
+            var message = statusLabel.Text;
+            RunGuarded(async () =>
+            {
+                await AvaloniaUserMessageDialog.ShowAsync(
+                    dialog, message, dialog.Title ?? string.Empty, UserMessageIcon.Information);
+                RestoreFindDialogFocus(focused);
+            });
         }
 
         findNextButton.Click += (_, _) => DoFindNext();
@@ -16801,6 +17250,8 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         var historyList = new ListBox
         {
             ItemsSource = BuildGoToReferenceChoices(defaultReference),
+            // Label.Target and the dialog mnemonic must focus the list itself, as WPF does.
+            Focusable = true,
             MinHeight = GoToDialogVisualMetrics.HistoryListMinHeight,
             Margin = new Thickness(0, GoToDialogVisualMetrics.HistoryListTopMargin, 0, 0),
         };
@@ -16821,7 +17272,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
 
         var specialButton = new Button
         {
-            Content = StripDisplayMnemonic(UiText.Get("GoTo_Special")),
+            Content = UiText.Get("GoTo_Special"),
             Width = GoToDialogVisualMetrics.SpecialButtonWidth,
             MinWidth = GoToDialogVisualMetrics.SpecialButtonWidth,
         };
@@ -16885,7 +17336,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
 
         acceptButton.Click += (_, _) => AcceptReference();
         cancelButton.Click += (_, _) => dialog.Close();
-        specialButton.Click += (_, _) => RunGuarded(async () =>
+        void OpenSpecial() => RunGuarded(async () =>
         {
             var special = await ShowGoToSpecialInputDialogAsync();
             if (special is null)
@@ -16894,6 +17345,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             result = new GoToDialogResult(Reference: null, special.Kind, special.Options);
             dialog.Close();
         });
+        specialButton.Click += (_, _) => OpenSpecial();
         inputBox.KeyDown += (_, e) =>
         {
             if (e.Key == Key.Enter)
@@ -16923,9 +17375,11 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(GoToDialogVisualMetrics.HistoryColumnWidth) });
         root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
-        var historyLabel = new TextBlock
+        var historyLabel = new Label
         {
-            Text = StripDisplayMnemonic(UiText.Get("GoTo_GoTo2")),
+            Content = new global::Avalonia.Controls.Primitives.AccessText { Text = UiText.Get("GoTo_GoTo2") },
+            Target = historyList,
+            Padding = new Thickness(0),
             VerticalAlignment = AvaloniaVerticalAlignment.Center,
             Margin = new Thickness(0, 0, GoToDialogVisualMetrics.HistoryLabelRightMargin, GoToDialogVisualMetrics.HistoryLabelBottomMargin),
         };
@@ -16937,14 +17391,20 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         Grid.SetColumnSpan(historyList, 2);
         root.Children.Add(historyList);
 
-        var referenceLabel = new TextBlock
+        var referenceLabel = new Label
         {
-            Text = StripDisplayMnemonic(UiText.Get("GoTo_Reference")),
+            Content = new global::Avalonia.Controls.Primitives.AccessText { Text = UiText.Get("GoTo_Reference") },
+            Target = inputBox,
+            Padding = new Thickness(0),
             VerticalAlignment = AvaloniaVerticalAlignment.Center,
             Margin = new Thickness(0, GoToDialogVisualMetrics.ReferenceLabelTopMargin, GoToDialogVisualMetrics.ReferenceLabelRightMargin, GoToDialogVisualMetrics.ReferenceLabelBottomMargin),
         };
         Grid.SetRow(referenceLabel, 2);
         root.Children.Add(referenceLabel);
+        AutomationProperties.SetLabeledBy(historyList, historyLabel);
+        AutomationProperties.SetLabeledBy(inputBox, referenceLabel);
+        AutomationProperties.SetAccessKey(historyList, ShellStringText.CreateAcceleratorKey(UiText.Get("GoTo_GoTo2")));
+        AutomationProperties.SetAccessKey(inputBox, ShellStringText.CreateAcceleratorKey(UiText.Get("GoTo_Reference")));
 
         inputBox.Margin = new Thickness(0, GoToDialogVisualMetrics.ReferenceInputTopMargin, 0, GoToDialogVisualMetrics.ReferenceInputBottomMargin);
         Grid.SetRow(inputBox, 2);
@@ -16956,6 +17416,12 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         root.Children.Add(buttonRow);
 
         dialog.Content = root;
+        InstallDialogMnemonics(dialog,
+        [
+            (UiText.Get("GoTo_GoTo2"), historyList, () => { historyList.Focus(); }),
+            (UiText.Get("GoTo_Reference"), inputBox, () => AvaloniaCompactDialogChrome.FocusAndSelect(inputBox)),
+            (UiText.Get("GoTo_Special"), specialButton, OpenSpecial),
+        ]);
         dialog.Opened += (_, _) =>
         {
             AvaloniaCompactDialogChrome.FocusAndSelect(inputBox);
@@ -17498,7 +17964,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         return await ShowHyperlinkInputDialogWithPrefillAsync(prefill);
     }
 
-    private async Task<HyperlinkDialogPlan?> ShowHyperlinkInputDialogWithPrefillAsync(HyperlinkDialogPrefill prefill)
+    private async Task<HyperlinkDialogPlan?> ShowHyperlinkInputDialogWithPrefillAsync(HyperlinkDialogPrefill prefill, bool drawingObject = false)
     {
         HyperlinkDialogPlan? result = null;
         var linkTypeChoices = CreateHyperlinkTypeChoices();
@@ -17573,6 +18039,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         var displayBox = new TextBox
         {
             Text = prefill.DisplayText,
+            IsEnabled = !drawingObject,
         };
         AutomationProperties.SetName(displayBox, UiText.Get("Hyperlink_TextToDisplay"));
         AutomationProperties.SetAutomationId(displayBox, "HyperlinkDisplayTextBox");
@@ -18754,7 +19221,9 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             selection.BorderStyle,
             selection.BorderColor,
             selection.Request.MergeCells,
-            mergeContentResolution);
+            mergeContentResolution,
+            selection.BorderSelection,
+            selection.BorderThemeColor);
         if (!result.Success)
         {
             ShowEditIssue(result.ErrorMessage ?? UiText.Get("MainLoc_FormatCellsFailed"));
@@ -19361,7 +19830,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 fontSizeBox.Text = size;
         };
 
-        var fontColorBox = CreateFormatCellsColorPicker(UiText.Get("FormatCells_NoChange"), includeClear: false, UiText.Get("FormatCells_MoreFontColors"));
+        var fontColorBox = CreateFormatCellsColorPicker(UiText.Get("FormatCells_NoChange"), includeClear: false, UiText.Get("FormatCells_MoreFontColors"), allowAutomatic: true, theme: _session.Workbook.Theme);
         AutomationProperties.SetName(fontColorBox, UiText.Get("FormatCells_FontColorTitle"));
         AutomationProperties.SetAutomationId(fontColorBox, "FormatCellsFontColorBox");
         var normalFontBox = CreateFormatCellsCheckBox(UiText.Get("FormatCells_NormalFont"), "FormatCellsNormalFontBox", false);
@@ -19380,7 +19849,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             strikethroughBox.IsChecked = normal.Strikethrough;
             superscriptBox.IsChecked = normal.Superscript;
             subscriptBox.IsChecked = normal.Subscript;
-            SelectFormatCellsColor(fontColorBox, normal.FontColor);
+            fontColorBox.SelectAutomaticFontColor();
         };
 
         // Live font preview: a sample TextBlock reflecting bold/italic/underline/size/color as the
@@ -19567,9 +20036,11 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         var fontColorSyncedText = fontColorTextBox.Text;
         fontColorBox.SelectionChanged += (_, _) =>
         {
-            if (fontColorBox.SelectedColor is not { } pickedFontColor)
+            var choice = fontColorBox.SelectedItem as FormatCellsColorChoice;
+            var pickedFontColor = choice?.Automatic == true ? CellColor.Black : choice?.Color;
+            if (pickedFontColor is not { } color)
                 return;
-            fontColorSyncedText = FormatRgb(pickedFontColor);
+            fontColorSyncedText = FormatRgb(color);
             fontColorTextBox.Text = fontColorSyncedText;
         };
         void CommitFontColorText()
@@ -19638,8 +20109,16 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 BorderThickness = new Thickness(1),
             };
             AutomationProperties.SetName(fontSwatchButton, fontSwatchLabel);
+            if (fontSwatchEntry.ResourceKey == "FormatCells_AutomaticFontColor")
+                AutomationProperties.SetAutomationId(fontSwatchButton, "FormatCellsAutomaticFontColorButton");
             ToolTip.SetTip(fontSwatchButton, fontSwatchLabel);
-            fontSwatchButton.Click += (_, _) => fontColorBox.SelectColor(fontSwatchColor);
+            fontSwatchButton.Click += (_, _) =>
+            {
+                if (fontSwatchEntry.ResourceKey == "FormatCells_AutomaticFontColor")
+                    fontColorBox.SelectAutomaticFontColor();
+                else
+                    fontColorBox.SelectColor(fontSwatchColor);
+            };
             fontColorPalette.Children.Add(fontSwatchButton);
         }
 
@@ -19669,12 +20148,20 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         var borderStyleBox = CreateFormatCellsBorderStyleListBox(
             "FormatCellsBorderStyleBox",
             BorderStyle.Thin);
-        var borderColorBox = CreateFormatCellsColorPicker(UiText.Get("FormatCells_NoChange"), includeClear: false, UiText.Get("FormatCells_MoreBorderColors"));
+        var borderColorBox = CreateFormatCellsColorPicker(UiText.Get("FormatCells_NoChange"), includeClear: false, UiText.Get("FormatCells_MoreBorderColors"), theme: _session.Workbook.Theme);
         borderColorBox.ConfigureCompactPickButton();
         borderColorBox.BorderBrush = Brush(112, 112, 112);
         borderColorBox.CornerRadius = new CornerRadius(0);
         AutomationProperties.SetName(borderColorBox, UiText.Get("FormatCells_BorderColorTitle"));
         AutomationProperties.SetAutomationId(borderColorBox, "FormatCellsBorderColorBox");
+
+        void CommitBorderColorText(FormatCellsColorPicker picker, TextBox box)
+        {
+            if (string.Equals(box.Text, FormatRgb(picker.SelectedColor ?? CellColor.Black), StringComparison.Ordinal))
+                return;
+            if (TryParseRgb(box.Text, out var color))
+                picker.SelectColor(color);
+        }
 
         TextBox CreateBorderColorTextBox(FormatCellsColorPicker picker, string automationId)
         {
@@ -19696,8 +20183,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             };
             box.LostFocus += (_, _) =>
             {
-                if (TryParseRgb(box.Text, out var color))
-                    picker.SelectColor(color);
+                CommitBorderColorText(picker, box);
             };
             return box;
         }
@@ -19749,7 +20235,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
 
         FormatCellsColorPicker CreateBorderEdgeColorBox(string automationId)
         {
-            var box = CreateFormatCellsColorPicker(UiText.Get("FormatCells_NoChange"), includeClear: false, UiText.Get("FormatCells_MoreBorderColors"));
+            var box = CreateFormatCellsColorPicker(UiText.Get("FormatCells_NoChange"), includeClear: false, UiText.Get("FormatCells_MoreBorderColors"), theme: _session.Workbook.Theme);
             box.ConfigureCompactPickButton();
             box.BorderBrush = Brush(112, 112, 112);
             box.CornerRadius = new CornerRadius(0);
@@ -19794,7 +20280,9 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             borderStyleBox.SelectedItem is FormatCellsNullableChoice<BorderStyle> { Value: { } style }
                 ? style
                 : BorderStyle.Thin;
-        CellBorder SelectedBorderLine() => new(SelectedBorderLineStyle(), SelectedBorderLineColor());
+        WorkbookThemeColorReference? SelectedBorderLineTheme() =>
+            (borderColorBox.SelectedItem as FormatCellsColorChoice)?.ThemeColor;
+        CellBorder SelectedBorderLine() => new(SelectedBorderLineStyle(), SelectedBorderLineColor(), SelectedBorderLineTheme());
 
         // The real BorderStyle selected in an edge's style box, or null when the box is on "None".
         static BorderStyle? EdgeStyle(ComboBox box) =>
@@ -19805,13 +20293,16 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         // Compose this edge's per-edge value. Returns null (no change) while the edge still matches the
         // value the dialog seeded from the cell's current border, so an untouched edge never re-applies
         // the active cell's border across a mixed-border range; an explicit edit applies its style+colour.
-        CellBorder? ReadBorderSide(ComboBox styleBox, FormatCellsColorPicker colorBox, (BorderStyle? Style, CellColor Color) seeded)
+        WorkbookThemeColorReference? EdgeTheme(FormatCellsColorPicker box) =>
+            box.SelectedColor is null ? SelectedBorderLineTheme() : (box.SelectedItem as FormatCellsColorChoice)?.ThemeColor;
+        CellBorder? ReadBorderSide(ComboBox styleBox, FormatCellsColorPicker colorBox, (BorderStyle? Style, CellColor Color, WorkbookThemeColorReference? Theme) seeded)
         {
             var style = EdgeStyle(styleBox);
             var color = EdgeColor(colorBox);
-            if (style == seeded.Style && (style is null || color == seeded.Color))
+            var theme = EdgeTheme(colorBox);
+            if (style == seeded.Style && (style is null || color == seeded.Color && theme == seeded.Theme))
                 return null;
-            return style is { } s ? new CellBorder(s, color) : null;
+            return style is { } s ? new CellBorder(s, color, theme) : new CellBorder(BorderStyle.None);
         }
 
         // Select the "None"/style entry in an edge's style box by BorderStyle (null => None).
@@ -19899,7 +20390,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 if (toggle.IsChecked == true)
                 {
                     SetEdgeStyle(styleBox, SelectedBorderLineStyle());
-                    colorBox.SelectColor(SelectedBorderLineColor());
+                    colorBox.SelectColor(SelectedBorderLineColor(), SelectedBorderLineTheme());
                 }
                 else
                 {
@@ -19945,7 +20436,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                     if (on)
                     {
                         SetEdgeStyle(styleBox, sharedStyle);
-                        colorBox.SelectColor(sharedColor);
+                        colorBox.SelectColor(sharedColor, SelectedBorderLineTheme());
                     }
                     else
                     {
@@ -19966,18 +20457,46 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             RenderBorderPreview();
         }
 
+        var borderSelection = FormatCellsDialogBorderSelection.None;
+        (BorderStyle? Style, CellColor Color, WorkbookThemeColorReference? Theme) seededTopBorder = default, seededRightBorder = default,
+            seededBottomBorder = default, seededLeftBorder = default;
+        void CaptureBorderSeeds()
+        {
+            seededTopBorder = (EdgeStyle(borderTopStyleBox), EdgeColor(borderTopColorBox), EdgeTheme(borderTopColorBox));
+            seededRightBorder = (EdgeStyle(borderRightStyleBox), EdgeColor(borderRightColorBox), EdgeTheme(borderRightColorBox));
+            seededBottomBorder = (EdgeStyle(borderBottomStyleBox), EdgeColor(borderBottomColorBox), EdgeTheme(borderBottomColorBox));
+            seededLeftBorder = (EdgeStyle(borderLeftStyleBox), EdgeColor(borderLeftColorBox), EdgeTheme(borderLeftColorBox));
+        }
+
         var borderNoneButton = new Button { Content = UiText.Get("FormatCells_BorderPresetNone"), MinWidth = 70 };
         AutomationProperties.SetAutomationId(borderNoneButton, "FormatCellsBorderPresetNoneButton");
         ApplyDialogButtonChrome(borderNoneButton);
-        borderNoneButton.Click += (_, _) => SetBorderSidesChecked(false, false, false, false, false, false);
+        borderNoneButton.Click += (_, _) =>
+        {
+            borderSelection = new(true, null, null);
+            SetBorderSidesChecked(false, false, false, false, false, false);
+            CaptureBorderSeeds();
+        };
         var borderOutlineButton = new Button { Content = UiText.Get("FormatCells_BorderPresetOutline"), MinWidth = 70 };
         AutomationProperties.SetAutomationId(borderOutlineButton, "FormatCellsBorderPresetOutlineButton");
         ApplyDialogButtonChrome(borderOutlineButton);
-        borderOutlineButton.Click += (_, _) => SetBorderSidesChecked(true, true, true, true, false, false);
+        borderOutlineButton.Click += (_, _) =>
+        {
+            borderSelection = borderSelection with { Clear = false, Outline = SelectedBorderLine() };
+            SetBorderSidesChecked(true, true, true, true,
+                borderInsideHorizontalToggle.IsChecked == true, borderInsideVerticalToggle.IsChecked == true);
+            CaptureBorderSeeds();
+        };
         var borderInsideButton = new Button { Content = UiText.Get("FormatCells_BorderPresetInside"), MinWidth = 70 };
         AutomationProperties.SetAutomationId(borderInsideButton, "FormatCellsBorderPresetInsideButton");
         ApplyDialogButtonChrome(borderInsideButton);
-        borderInsideButton.Click += (_, _) => SetBorderSidesChecked(false, false, false, false, true, true);
+        borderInsideButton.Click += (_, _) =>
+        {
+            borderSelection = borderSelection with { Clear = false, Inside = SelectedBorderLine() };
+            borderInsideHorizontalToggle.IsChecked = true;
+            borderInsideVerticalToggle.IsChecked = true;
+            RenderBorderPreview();
+        };
 
         // Two-way diagram-toggle <-> per-edge-style sync.
         borderTopToggle.IsCheckedChanged += (_, _) => SyncEdgeFromToggle(borderTopToggle, borderTopStyleBox, borderTopColorBox);
@@ -20010,7 +20529,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 // colour the grid is actually painting, not the RGB baked in at load time. Write-back
                 // stays safe because ReadBorderSide compares against the seeded BOX value, so an
                 // untouched edge still yields null and keeps its CellBorder.ThemeColor link.
-                colorBox.SelectColor(b.ResolveColor(_session.Workbook.Theme));
+                colorBox.SelectColor(b.ResolveColor(_session.Workbook.Theme), b.ThemeColor);
                 toggle.IsChecked = true;
             }
             else
@@ -20033,10 +20552,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             borderSyncing = false;
         }
 
-        var seededTopBorder = (EdgeStyle(borderTopStyleBox), EdgeColor(borderTopColorBox));
-        var seededRightBorder = (EdgeStyle(borderRightStyleBox), EdgeColor(borderRightColorBox));
-        var seededBottomBorder = (EdgeStyle(borderBottomStyleBox), EdgeColor(borderBottomColorBox));
-        var seededLeftBorder = (EdgeStyle(borderLeftStyleBox), EdgeColor(borderLeftColorBox));
+        CaptureBorderSeeds();
 
         RenderBorderPreview();
 
@@ -20111,6 +20627,16 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         {
             // Enter accepts without moving focus, so a typed font colour is committed here too.
             CommitFontColorText();
+            CommitBorderColorText(borderColorBox, borderColorTextBox);
+            CommitBorderColorText(borderTopColorBox, borderTopColorTextBox);
+            CommitBorderColorText(borderRightColorBox, borderRightColorTextBox);
+            CommitBorderColorText(borderBottomColorBox, borderBottomColorTextBox);
+            CommitBorderColorText(borderLeftColorBox, borderLeftColorTextBox);
+            if (!fillEditor.TryCommitInput(out var fillMessage, out var fillInvalidControl))
+            {
+                ShowFormatCellsError(fillMessage, fillInvalidControl, FormatCellsDialogPlannerTab.Fill);
+                return;
+            }
             var normalFont = normalFontBox.IsChecked == true;
             var clearFill = fillEditor.ClearFill;
             var borderChoice = borderPresetBox.SelectedItem as FormatCellsNullableChoice<CellBorderPreset>;
@@ -20127,7 +20653,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             // was chosen in the preset combo.
             var hasInsideToggle = borderInsideHorizontalToggle.IsChecked == true
                 || borderInsideVerticalToggle.IsChecked == true;
-            var borderPreset = borderChoice?.Value
+            var borderPreset = borderSelection.HasRangeOperations ? null : borderChoice?.Value
                 ?? (hasInsideToggle ? CellBorderPreset.Inside : (CellBorderPreset?)null);
             var plannerInput = new FormatCellsCompactDialogInput(
                 CurrentStyle: currentFillStyle,
@@ -20163,10 +20689,12 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 FontNameText: fontNameBox.Text,
                 FontSizeText: fontSizeBox.Text,
                 FontColor: (fontColorBox.SelectedItem as FormatCellsColorChoice)?.Color,
-                FillColorText: fillEditor.FillColorTextBox.Text,
+                ClearFontColor: (fontColorBox.SelectedItem as FormatCellsColorChoice)?.Automatic == true,
+                SelectedFontThemeColor: (fontColorBox.SelectedItem as FormatCellsColorChoice)?.ThemeColor,
+                FillColorText: fillEditor.FillColorEdited ? fillEditor.FillColorTextBox.Text : null,
                 ClearFill: clearFill,
                 FillPatternStyle: SelectedFormatCellsValue(currentFillStyle.FillPatternStyle, fillPatternStyleBox),
-                FillPatternColorText: fillEditor.PatternColorTextBox.Text,
+                FillPatternColorText: fillEditor.PatternColorEdited ? fillEditor.PatternColorTextBox.Text : null,
                 Locked: lockedBox.IsChecked == true,
                 Hidden: hiddenBox.IsChecked == true,
                 BorderPreset: borderPreset,
@@ -20177,7 +20705,10 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 BorderBottom: borderBottomSide,
                 BorderLeft: borderLeftSide,
                 UnderlineLabel: underlineStyleBox.SelectedItem as string,
-                UnderlineLabels: fontLabels);
+                UnderlineLabels: fontLabels,
+                SelectedFillThemeColor: fillEditor.SelectedFillThemeColor,
+                SelectedFillPatternThemeColor: fillEditor.SelectedPatternThemeColor,
+                SelectedBorderThemeColor: SelectedBorderLineTheme());
             if (!FormatCellsDialogPlanner.TryCreateCompactPlan(plannerInput, out var plan, out var validation))
             {
                 Control? target = validation!.Target switch
@@ -20195,7 +20726,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 return;
             }
 
-            result = plan;
+            result = plan! with { BorderSelection = borderSelection };
             dialog.Close();
         }
 
@@ -21103,8 +21634,9 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         new("Distributed", CellVAlign.Distributed),
     ];
 
-    private FormatCellsColorPicker CreateFormatCellsColorPicker(string noColorLabel, bool includeClear, string moreColorsTitle) =>
-        new(_recentColors, ShowMoreColorsDialogAsync, noColorLabel, includeClear, moreColorsTitle);
+    private FormatCellsColorPicker CreateFormatCellsColorPicker(
+        string noColorLabel, bool includeClear, string moreColorsTitle, bool allowAutomatic = false, WorkbookTheme? theme = null) =>
+        new(_recentColors, ShowMoreColorsDialogAsync, noColorLabel, includeClear, moreColorsTitle, allowAutomatic: allowAutomatic, theme: theme);
 
     private static IReadOnlyList<FormatCellsNullableChoice<CellFillPatternStyle>> CreateFormatCellsFillPatternStyleChoices() =>
     [
@@ -21756,7 +22288,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             {
                 ShowSaveIssue(UiText.Get("File_FinishSavingBeforeEditing"));
             }
-            else if (CommitEditAcrossSelection(_formulaBox.Text ?? ""))
+            else if (CommitEditAcrossSelection(_formulaBox.Text ?? "", formulaRangeEntryActive))
             {
                 ClearFormulaRangeEntryState();
                 RefreshShell(UiText.Get("MainLoc_Ready"));
@@ -22229,14 +22761,6 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             edit.Text.Length);
     }
 
-    private static int GetCellIndexDelta(uint current, uint target)
-    {
-        var delta = (long)target - current;
-        return delta >= 0
-            ? (int)Math.Min(int.MaxValue, delta)
-            : -(int)Math.Min(int.MaxValue, -delta);
-    }
-
     private bool CommitFormulaBox()
     {
         if (_isOpening || _isSaving)
@@ -22267,6 +22791,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 ShouldDiscardFormulaEditOnDecline(declinedAlertStyle, decision))
             {
                 _session.CancelFormulaEdit();
+                ClearInlineCellEditorState();
                 _formulaBoxEditOriginalText = null;
                 ClearFormulaRangeEntryState();
                 RefreshShell(UiText.Get("MainLoc_Ready"));
@@ -22309,13 +22834,20 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
     // cell of the current selection as a single undoable command, mirroring the WPF host's
     // CommitEditAcrossSelection (MainWindow.Editing.cs). Unlike CommitAndMove, the selection is
     // not collapsed to one cell -- Excel keeps the whole range selected after a Ctrl+Enter fill.
-    private bool CommitEditAcrossSelection(string text)
+    private bool CommitEditAcrossSelection(string text, bool formulaRangeEntryActive)
     {
         if (_isOpening || _isSaving)
         {
             ShowSaveIssue(UiText.Get("File_FinishSavingBeforeEditing"));
             return false;
         }
+
+        // Pointing moves the grid selection to the referenced cells while the edit remains
+        // attached to the original cell. Ctrl+Enter must commit there without overwriting
+        // the reference. An ordinary multi-cell selection still receives the fill.
+        if (formulaRangeEntryActive && _session.FormulaEditAddress is { } formulaCell &&
+            !_session.SelectedRange.Contains(formulaCell))
+            return CommitFormulaBox();
 
         var result = _session.CommitCellTextAcrossSelection(text, UseR1C1ReferenceStyle);
 
@@ -22330,6 +22862,21 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         // R75-render-selection-marquee-4-2: same edit-commit marquee cancellation as CommitFormulaBox.
         SetClipboardMarquee(null, isCut: false);
         return true;
+    }
+
+    private bool TryCommitPendingCellEditForCommand()
+    {
+        // Reference selection must remain active until the user finishes the formula.
+        if (GetFormulaRangeEntryEditor() is not null)
+            return false;
+
+        if (_inlineCellEditAddress is not null)
+        {
+            _formulaBox.Text = _inlineCellEditor?.Text ?? _inlineCellEditText ?? "";
+            return CommitFormulaBox();
+        }
+
+        return TryCommitPendingFormulaEdit();
     }
 
     private bool TryCommitPendingFormulaEdit()
@@ -22402,7 +22949,42 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
     private void PasteButton_Click(object? sender, RoutedEventArgs e) =>
         RunGuarded(PasteClipboardTextAsync);
 
+    private void ConfigureFormatPainterGestures(Control presentation)
+    {
+        presentation.RemoveHandler(InputElement.DoubleTappedEvent, FormatPainterRibbonDoubleTapped);
+        presentation.AddHandler(InputElement.DoubleTappedEvent, FormatPainterRibbonDoubleTapped, RoutingStrategies.Bubble);
+    }
+
+    private void FormatPainterRibbonDoubleTapped(object? sender, TappedEventArgs e)
+    {
+        var button = e.Source as Button ?? (e.Source as Visual)?.GetVisualAncestors().OfType<Button>().FirstOrDefault();
+        if (button is null || !Equals(button.Tag, "Format Painter"))
+            return;
+
+        _formatPainterSuppressNextClickToggle = true;
+        CaptureFormatPainterSource(persistent: true);
+        // A release outside the button can end the gesture without a Click.
+        void ClearAfterCaptureLost(object? _, PointerCaptureLostEventArgs args)
+        {
+            button.PointerCaptureLost -= ClearAfterCaptureLost;
+            Dispatcher.UIThread.Post(() => _formatPainterSuppressNextClickToggle = false, DispatcherPriority.Background);
+        }
+        button.PointerCaptureLost += ClearAfterCaptureLost;
+        e.Handled = true;
+    }
+
     private void FormatPainterButton_Click(object? sender, RoutedEventArgs e)
+    {
+        if (_formatPainterSuppressNextClickToggle)
+        {
+            _formatPainterSuppressNextClickToggle = false;
+            return;
+        }
+
+        ToggleFormatPainter();
+    }
+
+    private void ToggleFormatPainter()
     {
         // Matches Excel/WPF's FormatPainterBtn_Click: clicking the already-armed Format Painter
         // button (single-shot or double-clicked/locked) CANCELS it instead of re-capturing a new
@@ -22446,6 +23028,26 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             "MainLoc_ActionRangeStatusFormat",
             functionName.ToUpperInvariant(),
             targetReference));
+    }
+
+    private void FillJustify()
+    {
+        if (_isOpening || _isSaving || !TryCommitPendingFormulaEdit())
+            return;
+        var plan = _session.PlanFillJustify();
+        if (plan.Error is { } error)
+        {
+            ShowEditIssue(error.Resolve(UiText.Get, UiText.Format));
+            return;
+        }
+        if (plan.Command is null || plan.ExtendsSelection &&
+            ShowSynchronousPrompt(FreeXSynchronousPromptCatalog.ForFillJustifyOverflow(plan.OverwritesBelowSelection)) != UserMessageResult.Yes)
+            return;
+        var result = _session.ExecuteCommandPreservingSelection(plan.Command);
+        if (!result.Success)
+            ShowEditIssue(result.ErrorMessage ?? "Fill Justify failed.");
+        else
+            RefreshShell("Fill Justify");
     }
 
     private void FillSelectedRange(FillCellsDirection direction)
@@ -22524,6 +23126,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             return;
         }
 
+        _session.RecalculateWorkbook();
         RefreshShell(UiText.Format(
             "MainLoc_SortedX",
             UiText.Format(
@@ -22554,6 +23157,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         }
 
         _filterWorkflowSession.ResetAutoFilterState();
+        RecalculateAfterAutoFilterMutation();
         RefreshShell(wasEnabled ? UiText.Get("MainLoc_RemovedFilter") : UiText.Get("MainLoc_AddedFilter"));
     }
 
@@ -22582,11 +23186,16 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         if (selection is null)
             return;
 
-        var rangeReference = FormatRangeReference(range);
         var sortPlan = SortDialogPlanner.CreateCommandPlan(
             selection.Levels,
             selection.Options,
             selection.HasHeaders);
+        ApplyCustomSortPlan(sortPlan, range);
+    }
+
+    private void ApplyCustomSortPlan(SortDialogCommandPlan sortPlan, GridRange range)
+    {
+        var rangeReference = FormatRangeReference(range);
         var result = _session.SortSelectedRange(sortPlan, range);
         if (!result.Success)
         {
@@ -22594,6 +23203,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             return;
         }
 
+        _session.RecalculateWorkbook();
         RefreshShell(UiText.Format("MainLoc_SortedX", rangeReference));
     }
 
@@ -24205,6 +24815,11 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         if (plan is null)
             return;
 
+        ApplyAdvancedFilterPlan(plan);
+    }
+
+    private void ApplyAdvancedFilterPlan(AdvancedFilterPlan plan)
+    {
         var result = _session.ExecuteAdvancedFilterPlan(plan);
         if (!result.Success)
         {
@@ -24212,6 +24827,11 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             ShowEditIssue(result.ErrorMessage ?? UiText.Get("MainLoc_AdvancedFilterFailed"));
             return;
         }
+
+        // In-place filtering changes row visibility without reporting edited cells. Formulas
+        // such as SUBTOTAL depend on that visibility and need a workbook recalculation.
+        if (plan.OutputMode == AdvancedFilterOutputMode.FilterInPlace)
+            RecalculateAfterAutoFilterMutation();
 
         _filterWorkflowSession.RememberAdvancedFilter(
             plan.ListRange,
@@ -26884,6 +27504,19 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         useSelectionButton.Click += (_, _) => ApplySelectionSourceTo(formula1Box);
         useSelection2Button.Click += (_, _) => ApplySelectionSourceTo(formula2Box);
 
+        // Seed an empty field before the range picker captures its original text.
+        // Existing criteria remain intact if the user cancels the picker.
+        sourcePickerButton.Click += (_, _) =>
+        {
+            if (string.IsNullOrWhiteSpace(formula1Box.Text))
+                ApplySelectionSourceTo(formula1Box);
+        };
+        sourcePicker2Button.Click += (_, _) =>
+        {
+            if (string.IsNullOrWhiteSpace(formula2Box.Text))
+                ApplySelectionSourceTo(formula2Box);
+        };
+
         var allowBlankBox = new CheckBox
         {
             Content = UiText.Get("DataValidation_IgnoreBlank"),
@@ -27745,6 +28378,8 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         // (and this method is only reached via a Success result, so every call here is a real change).
         SetClipboardMarquee(null, isCut: false);
 
+        // History can restore comments on the same sheet without changing the active sheet.
+        RefreshCommentsPaneForActiveSheet(force: true);
         RefreshShell(successStatus);
 
         // Undo/Redo can return the workbook to its last-saved state (WorkbookSession clears
@@ -27839,13 +28474,15 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         // Place plain text AND an HTML table fragment on the OS clipboard together, matching real
         // Excel and the WPF host's M7 CF_HTML export: destinations that understand HTML (LibreOffice
         // Writer/Calc, browsers, Word/Outlook) pick up bold/fill/merges/number-format display styling
-        // instead of only flattened TSV text. Only single-range selections build the HTML fragment
-        // (mirroring TryCopySelectedRangeText's own single-range Viewport/SelectedRange usage) —
-        // multi-area selections keep the existing plain-text-only behavior.
+        // instead of only flattened TSV text. Multi-area copies compact the selected areas
+        // while retaining their source formatting.
         PlatformClipboardContent clipboardContent;
-        if (_session.SelectedRanges.Count > 1)
+        if (copyResult.CopyAreas is { } areas && copyResult.CopyOrientation is { } orientation)
         {
-            clipboardContent = new PlatformClipboardContent(Text: copiedText);
+            clipboardContent = BuildClipboardTextAndHtmlContent(copiedText,
+                ClipboardHtmlSerializer.SerializeAreas(areas,
+                    orientation == MultiRangeCopyOrientation.SideBySideColumns,
+                    _session.ActiveSheet, _session.Workbook.Theme));
         }
         else
         {
@@ -27957,7 +28594,8 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             return;
 
         ClearSelectedDrawingObject();
-        _session.SelectRange(range);
+        // The whole-sheet selection retains the cell that was active before selecting.
+        _session.SelectRanges(range, [range], _session.ActiveCell);
         RefreshShell(UiText.Format("MainLoc_SelectedX", FormatRangeReference(range)));
     }
 
@@ -28161,6 +28799,12 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         if (read.Status != PlatformClipboardReadStatus.Success
             || read.Value is not { PngBytes.Length: > 0 } image)
             return false;
+        PasteClipboardImage(image);
+        return true;
+    }
+
+    private void PasteClipboardImage(PlatformClipboardImage image)
+    {
         var pngBytes = image.PngBytes;
         var pixelWidth = image.PixelWidth ?? 0;
         var pixelHeight = image.PixelHeight ?? 0;
@@ -28175,12 +28819,11 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         if (!result.Success)
         {
             ShowEditIssue(result.ErrorMessage ?? UiText.Get("MainLoc_PastePictureFailed"));
-            return true;
+            return;
         }
 
         SetClipboardMarquee(null, isCut: false);
         RefreshShell(UiText.Format("MainLoc_PastedPictureAt", FormatCellReference(destination)));
-        return true;
     }
 
     internal async Task<bool> TryPasteExternalClipboardImageAsync()
@@ -28291,7 +28934,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         RefreshShell(UiText.Format("MainLoc_PastedLabelAt", label, FormatCellReference(destination)));
     }
 
-    private async Task PasteCommentsFromClipboardAsync(string label)
+    private async Task PasteCommentsFromClipboardAsync(string label, bool transpose = false)
     {
         if (_isOpening || _isSaving)
             return;
@@ -28312,7 +28955,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
 
         var text = textRead.Text;
         var destination = _session.ActiveCell;
-        var result = _session.PasteCommentsFromClipboardAtActiveCell(text, clipboardMarker: textRead.Marker);
+        var result = _session.PasteCommentsFromClipboardAtActiveCell(text, transpose, clipboardMarker: textRead.Marker);
         if (!result.Success)
         {
             ShowEditIssue(result.ErrorMessage ?? UiText.Get("MainLoc_PasteCommentsFailed"));
@@ -28323,7 +28966,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         RefreshShell(UiText.Format("MainLoc_PastedLabelAt", label, FormatCellReference(destination)));
     }
 
-    private async Task PasteDataValidationFromClipboardAsync(string label)
+    private async Task PasteDataValidationFromClipboardAsync(string label, bool transpose = false)
     {
         if (_isOpening || _isSaving)
             return;
@@ -28344,7 +28987,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
 
         var text = textRead.Text;
         var destination = _session.ActiveCell;
-        var result = _session.PasteDataValidationFromClipboardAtActiveCell(text, clipboardMarker: textRead.Marker);
+        var result = _session.PasteDataValidationFromClipboardAtActiveCell(text, transpose, clipboardMarker: textRead.Marker);
         if (!result.Success)
         {
             ShowEditIssue(result.ErrorMessage ?? UiText.Get("MainLoc_PasteValidationFailed"));
@@ -28355,9 +28998,11 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         RefreshShell(UiText.Format("MainLoc_PastedLabelAt", label, FormatCellReference(destination)));
     }
 
-    private Task PasteLinkFromClipboardAsync(string label) => PasteLinkFromClipboardCoreAsync(label, null);
+    private Task PasteLinkFromClipboardAsync(string label, bool transpose = false, bool keepSourceColumnWidths = false)
+        => PasteLinkFromClipboardCoreAsync(label, null, transpose, keepSourceColumnWidths);
 
-    private async Task PasteLinkFromClipboardCoreAsync(string label, PasteReplacementContext? replacement)
+    private async Task PasteLinkFromClipboardCoreAsync(string label, PasteReplacementContext? replacement,
+        bool transpose = false, bool keepSourceColumnWidths = false)
     {
         if (_isOpening || _isSaving)
             return;
@@ -28377,7 +29022,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
 
         var text = textRead.Text;
         var destination = _session.ActiveCell;
-        var result = _session.PasteLinkFromClipboardAtActiveCell(text, clipboardMarker: textRead.Marker);
+        var result = _session.PasteLinkFromClipboardAtActiveCell(text, transpose, keepSourceColumnWidths, clipboardMarker: textRead.Marker);
         if (!result.Success)
         {
             ShowEditIssue(result.ErrorMessage ?? UiText.Get("MainLoc_PasteLinkFailed"));
@@ -28996,6 +29641,23 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         }
 
         RefreshShell(UiText.Format("MainLoc_ClearedFillStatusFormat", rangeReference));
+    }
+
+    private void ClearSelectedRangeFontColor()
+    {
+        if (_isOpening || _isSaving || !TryCommitPendingFormulaEdit())
+            return;
+
+        var rangeReference = FormatRangeReference(_session.SelectedRange);
+        var result = _session.ClearSelectedRangeFontColor();
+        if (!result.Success)
+        {
+            RefreshShell(_statusText.Text ?? UiText.Get("MainLoc_Ready"));
+            ShowEditIssue(result.ErrorMessage ?? UiText.Get("MainLoc_FontColorFailed"));
+            return;
+        }
+
+        RefreshShell(UiText.Format("MainLoc_AppliedFontColorStatusFormat", rangeReference));
     }
 
     private void ApplySelectedRangeFontColor(CellColor fontColor, WorkbookThemeColorReference? themeColor = null)
@@ -30072,8 +30734,15 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             !IsTextEditingEventSource(e))
         {
             e.Handled = true;
+            var pasteSession = _session;
+            var marker = pasteSession.OwnedCellClipboardMarker;
             await PasteClipboardTextAsync();
-            SetClipboardMarquee(null, isCut: false);
+            if (!ReferenceEquals(_session, pasteSession))
+                return;
+            if (marker is not null)
+                _session.CancelOwnedCellClipboard(marker);
+            if (_session.OwnedCellClipboardMarker is null)
+                SetClipboardMarquee(null, isCut: false);
             return;
         }
 
@@ -30261,6 +30930,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 (_clipboardMarqueeRange is not null || _drawingObjectClipboard.HasContent))
             {
                 e.Handled = true;
+                _session.CancelOwnedCellClipboard();
                 SetClipboardMarquee(null, isCut: false);
                 _drawingObjectClipboard.Clear();
                 RefreshShell(UiText.Get("MainLoc_Ready"));
@@ -30500,14 +31170,6 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         return true;
     }
 
-    private void DataValidationDropdown_SelectionChanged(object? sender, SelectionChangedEventArgs e)
-    {
-        if (sender is not ComboBox { SelectedItem: string selected })
-            return;
-
-        CommitDataValidationDropdownSelection(selected);
-    }
-
     private void CommitDataValidationDropdownSelection(string selected)
     {
         if (_isOpening || _isSaving)
@@ -30693,7 +31355,14 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                     UiText.Get("DirtyWorkbook_DiscardAndClose")))
             {
                 _allowCloseWithoutDirtyPrompt = true;
-                Close();
+                try
+                {
+                    Close();
+                }
+                finally
+                {
+                    _allowCloseWithoutDirtyPrompt = false;
+                }
             }
         }
         catch (Exception ex)
@@ -30704,46 +31373,71 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
 
     private async Task TryQuitApplicationAsync()
     {
-        if (_isOpening || _isSaving)
+        if (_isQuitInProgress)
+            return;
+
+        _isQuitInProgress = true;
+        try
         {
-            ShowOpenIssue(UiText.Get("File_FinishOperationBeforeQuitting"));
-            return;
+            var approved = new Dictionary<WorkbookId, int>();
+            while (true)
+            {
+                // Commit pending edits in every view before asking about its document. A window
+                // may open or change while an earlier document's dialog is awaiting a response.
+                var windows = WindowRegistry.Windows.ToArray();
+                foreach (var window in windows)
+                {
+                    if (window._isOpening || window._isSaving)
+                    {
+                        window.ShowOpenIssue(UiText.Get("File_FinishOperationBeforeQuitting"));
+                        return;
+                    }
+
+                    if (!window.TryCommitPendingFormulaEdit())
+                        return;
+                }
+
+                var next = windows
+                    .OrderBy(window => ReferenceEquals(window, this) ? 0 : 1)
+                    .FirstOrDefault(window => window._session.IsDirty &&
+                        (!approved.TryGetValue(window.DocumentId, out var generation) ||
+                         generation != window._session.DirtyGeneration));
+                if (next is null)
+                    break;
+
+                var documentId = next.DocumentId;
+                var dirtyGeneration = next._session.DirtyGeneration;
+                if (!await next.ConfirmBeforeDestructiveWorkbookActionAsync(
+                        UiText.Get("DirtyWorkbook_QuitFreeXTitle"),
+                        UiText.Get("DirtyWorkbook_DiscardAndQuit")))
+                    return;
+
+                approved[documentId] = dirtyGeneration;
+            }
+
+            // The close cascade is synchronous. Limit the bypass to that call so a canceled
+            // shutdown leaves every surviving window protected by its normal close prompt.
+            var closingWindows = WindowRegistry.Windows.ToArray();
+            foreach (var window in closingWindows)
+                window._allowCloseWithoutDirtyPrompt = true;
+            try
+            {
+                if (Application.Current?.ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
+                    desktop.TryShutdown(0);
+                else
+                    foreach (var window in closingWindows)
+                        window.Close();
+            }
+            finally
+            {
+                foreach (var window in closingWindows)
+                    window._allowCloseWithoutDirtyPrompt = false;
+            }
         }
-
-        if (!TryCommitPendingFormulaEdit())
-            return;
-
-        if (!await ConfirmBeforeDestructiveWorkbookActionAsync(
-                UiText.Get("DirtyWorkbook_QuitFreeXTitle"),
-                UiText.Get("DirtyWorkbook_DiscardAndQuit")))
-            return;
-
-        // The confirmation above answers for the shared document, not just this window: a
-        // "New Window" sibling views the SAME WorkbookSession document state (CreateSiblingView),
-        // so on Discard the document stays dirty (only Save clears it) and _allowCloseWithoutDirtyPrompt
-        // is otherwise a per-window flag. Without propagating it here, desktop.TryShutdown's cascade
-        // reaches each sibling's own MainWindow_Closing, which re-checks the still-dirty shared session
-        // and -- once this window has already unregistered -- finds itself the "last" window for the
-        // document and prompts a SECOND time for the identical file. If the user cancels that redundant
-        // prompt, shutdown aborts with this window already gone: a half-quit split of one document
-        // across an open and a closed window. Marking every sibling here keeps the single confirmation
-        // authoritative for the whole document and matches the WPF host, which has no separate quit
-        // gate at all -- it relies solely on the per-window Closing handler's own
-        // DocumentSharedWithOtherWindows() check (see MainWindow.WorkbookLifecycle.cs), so it never
-        // duplicates a prompt in the first place.
-        foreach (var sibling in WindowRegistry.Windows)
+        finally
         {
-            if (sibling.DocumentId == DocumentId)
-                sibling._allowCloseWithoutDirtyPrompt = true;
+            _isQuitInProgress = false;
         }
-
-        if (Application.Current?.ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
-        {
-            desktop.TryShutdown(0);
-            return;
-        }
-
-        Close();
     }
 
     private void BeginActiveCellEditFromKeyboard()
@@ -30822,7 +31516,9 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 pageRows,
                 pageCols,
                 MoveSelectionAfterEnter,
-                AfterEnterDirection));
+                AfterEnterDirection,
+                FrozenRows: _session.GetEffectiveFrozenRows(),
+                FrozenColumns: _session.GetEffectiveFrozenCols()));
         if (_endMode)
             _endMode = false;
 
@@ -30856,7 +31552,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         }
 
         var navigationTarget = enterAfterTab
-            ? ExcelWorksheetNavigationPlanner.GetEnterAfterTabTarget(current, tabRunStart!.Value)
+            ? ExcelWorksheetNavigationPlanner.GetEnterAfterTabTarget(current, tabRunStart!.Value, MoveSelectionAfterEnter)
             : resolvedNavigation.Target;
 
         // Arrow/Tab/Enter navigation on a protected sheet must SKIP a locked cell it would
@@ -31035,6 +31731,15 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         if (_formulaBox.IsFocused)
             return;
 
+        // The worksheet handles wheel input in the tunnel so ScrollViewer cannot consume it.
+        // Let nested controls receive their bubbling wheel events before the worksheet pans.
+        // Zoom modifiers still apply to the worksheet even when the pointer is over a control.
+        if (!e.KeyModifiers.HasFlag(KeyModifiers.Shift) &&
+            double.IsFinite(e.Delta.Y) && e.Delta.Y != 0 &&
+            (!double.IsFinite(e.Delta.X) || Math.Abs(e.Delta.Y) >= Math.Abs(e.Delta.X)) &&
+            ShouldRouteWorksheetWheelToChild(e.Source, IsWheelZoomModifier(e.KeyModifiers)))
+            return;
+
         CloseAutoFilterFlyout();
 
         // Select the axis before quantizing: both axes may carry tiny trackpad deltas, and rounding
@@ -31066,21 +31771,6 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         var scroll = OperatingSystem.IsMacOS()
             ? (horizontalDominant ? horizontal : vertical)
             : (horizontalScroll && horizontal != 0 ? horizontal : vertical);
-        var notches = ResolveWorksheetWheelNotches(scroll, horizontalScroll, zoom: false);
-        // Consume the packet even while a fractional Mac gesture is waiting for its next whole step,
-        // so an ancestor ScrollViewer cannot scroll independently of the worksheet viewport.
-        e.Handled = true;
-        if (notches == 0)
-            return;
-
-        var rowDelta = horizontalScroll ? 0 : -notches;
-        var colDelta = horizontalScroll ? -notches : 0;
-        var visibleSpan = colDelta != 0
-            ? _horizontalWorksheetScrollBar.ViewportSize
-            : _verticalWorksheetScrollBar.ViewportSize;
-        var step = WorkbookViewportScrollPlanner.NormalizeWheelScrollStep(
-            GetSystemWheelScrollLines(),
-            visibleSpan);
         SplitPanePointerWheelTarget? splitTarget = null;
         if (TryGetSplitPanePointerLayout(out var splitLayout))
         {
@@ -31092,9 +31782,26 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 splitLayout.Height,
                 splitLayout.RowHeaderWidth,
                 splitLayout.ColumnHeaderHeight,
-                colDelta != 0,
+                horizontalScroll,
                 splitLayout.MetricScale);
         }
+
+        // Scrollbar chrome determines the effective axis even for a vertical wheel gesture.
+        var effectiveHorizontal = splitTarget?.Horizontal ?? horizontalScroll;
+        var notches = ResolveWorksheetWheelNotches(scroll, effectiveHorizontal, zoom: false);
+        // Consume the packet even while a fractional Mac gesture is waiting for its next whole step,
+        // so an ancestor ScrollViewer cannot scroll independently of the worksheet viewport.
+        e.Handled = true;
+        if (notches == 0)
+            return;
+
+        var (rowDelta, colDelta) = ResolveWorksheetWheelDeltas(notches, horizontalScroll, splitTarget);
+        var visibleSpan = effectiveHorizontal
+            ? _horizontalWorksheetScrollBar.ViewportSize
+            : _verticalWorksheetScrollBar.ViewportSize;
+        var step = WorkbookViewportScrollPlanner.NormalizeWheelScrollStep(
+            GetSystemWheelScrollLines(),
+            visibleSpan);
 
         if (splitTarget is { } target && !CanScrollSplitPane(target.Region, target.Horizontal))
         {
@@ -31123,6 +31830,26 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
 
         e.Handled = true;
     }
+
+    internal static (int RowDelta, int ColDelta) ResolveWorksheetWheelDeltas(
+        int notches,
+        bool horizontalScroll,
+        SplitPanePointerWheelTarget? splitTarget) =>
+        (splitTarget?.Horizontal ?? horizontalScroll) ? (0, -notches) : (-notches, 0);
+
+    internal static bool ShouldRouteWorksheetWheelToChild(object? source, bool zoom)
+    {
+        if (zoom || source is not Visual visual)
+            return false;
+
+        return visual is IWorksheetWheelScrollOwner { OwnsWorksheetWheel: true } ||
+            visual.GetVisualAncestors().OfType<IWorksheetWheelScrollOwner>().Any(owner => owner.OwnsWorksheetWheel);
+    }
+
+    internal static int ResolveChildWheelNotches(double delta, PointerWheelNotchAccumulator accumulator) =>
+        OperatingSystem.IsMacOS()
+            ? accumulator.Accumulate(delta)
+            : WorkbookViewportScrollPlanner.NormalizePointerWheelNotches(delta);
 
     private static int GetSystemWheelScrollLines()
     {
@@ -31472,7 +32199,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             // ApplyWorkbookReadOnlyOpenPolicy (MainWindow.Backstage.cs), called at the same
             // point in the open sequence, right after the session/shell refresh.
             ApplyWorkbookReadOnlyOpenPolicy(_session.Workbook, target.Path);
-            await ShowOpenWarningsAsync(result.LoadWarnings);
+            await ShowWorkbookOpenWarningsAsync(_session.CurrentXlsxFeatureReport, result.LoadWarnings);
             }
         }
         catch (OperationCanceledException) when (operationCancellation.Token.IsCancellationRequested)
@@ -31565,6 +32292,25 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
     }
 
     private async Task<bool> SaveCurrentWorkbookAsync()
+    {
+        // Save As and save warnings may need a visible owner. Restore a hidden workbook's
+        // visibility after the save attempt, including when its picker is canceled.
+        var restoreHidden = WindowRegistry.HiddenWindows.Contains(this);
+        if (restoreHidden && !WindowRegistry.Unhide(this))
+            return false;
+
+        try
+        {
+            return await SaveCurrentWorkbookCoreAsync();
+        }
+        finally
+        {
+            if (restoreHidden && WindowRegistry.Windows.Contains(this) && WindowRegistry.CanHide(this))
+                WindowRegistry.Hide(this);
+        }
+    }
+
+    private async Task<bool> SaveCurrentWorkbookCoreAsync()
     {
         if (_isSaving)
             return false;
@@ -32154,6 +32900,11 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
 
                 try
                 {
+                    // Keep the selected destination's security-scoped access alive through the
+                    // atomic write. The picker may return a path whose extension is normalized
+                    // separately, so retain the identity of the actual selected storage item.
+                    var exportAccessIdentity = await _workbookFileAccessService.CreateIdentityAsync(path, storageFile.StorageFile);
+                    using var exportAccess = await _workbookFileAccessService.BeginAccessAsync(StorageProvider, exportAccessIdentity);
                     string? adapterFailureMessage = null;
                     var workflowResult = await WorkbookExportWorkflow.ExecuteBooleanAsync(
                         requestPlan.Request,
@@ -32402,11 +33153,12 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 ConfirmTargetAsync: (saveTarget, _) =>
                 {
                     var extension = Path.GetExtension(saveTarget.Path);
-                    var confirmed =
-                        !LossyFormatFeatureLossPlanner.RequiresFeatureLossConfirmation(
+                    var confirmed = string.Equals(extension, ".xlsx", StringComparison.OrdinalIgnoreCase)
+                        ? ConfirmUnsupportedXlsxFeatureSave(sessionAtSaveStart.CurrentXlsxFeatureReport)
+                        : !LossyFormatFeatureLossPlanner.RequiresFeatureLossConfirmation(
                             sessionAtSaveStart.Workbook,
                             extension) ||
-                        ResolveLossyFormatFeatureLossConfirm(extension) == UserMessageResult.Yes;
+                          ResolveLossyFormatFeatureLossConfirm(extension) == UserMessageResult.Yes;
                     return Task.FromResult(confirmed);
                 },
                 ExecutionStarting: () =>
@@ -32504,6 +33256,32 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
     partial void ResolveExternallyModifiedFileOverwriteConfirmHandler(
         ref Func<string, UserMessageResult>? handler);
 
+    private bool ConfirmUnsupportedXlsxFeatureSave(XlsxFeatureReport? report)
+    {
+        if (report?.HasUnsupportedFeatures != true)
+            return true;
+
+        var message = DeferredCommandMessageResolver.Resolve(
+            DeferredCommandMessagePlanner.UnsupportedXlsxFeatureSaveWarning(report),
+            AvaloniaPlannerTextResources.Text);
+        Func<string, string, UserMessageResult>? handler = null;
+        ResolveUnsupportedXlsxFeatureSaveConfirmHandler(ref handler);
+        if (handler is not null)
+            return handler(message.Title, message.Body) == UserMessageResult.Yes;
+        if (!IsVisible)
+        {
+            ShowSaveIssue(message.Body);
+            return false;
+        }
+
+        return AvaloniaSynchronousUserMessageDialog.ShowMessage(
+            this, new UserMessageRequest(message.Body, message.Title, UserMessageButtons.YesNo, UserMessageIcon.Warning),
+            UserMessageResult.No) == UserMessageResult.Yes;
+    }
+
+    partial void ResolveUnsupportedXlsxFeatureSaveConfirmHandler(
+        ref Func<string, string, UserMessageResult>? handler);
+
     private UserMessageResult ResolveLossyFormatFeatureLossConfirm(string extension)
     {
         Func<string, UserMessageResult>? handler = null;
@@ -32562,6 +33340,19 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
 
     partial void ResolveSaveFailureNoticeHandler(ref Action<string, string, UserMessageIcon>? handler);
 
+    private async Task ShowWorkbookOpenWarningsAsync(XlsxFeatureReport? report, IReadOnlyList<string> warnings)
+    {
+        if (report?.HasUnsupportedFeatures == true)
+        {
+            var message = DeferredCommandMessageResolver.Resolve(
+                DeferredCommandMessagePlanner.UnsupportedXlsxFeatureOpenWarning(report),
+                AvaloniaPlannerTextResources.Text);
+            await ShowOpenWarningMessageAsync(message.Title, message.Body);
+        }
+
+        await ShowOpenWarningsAsync(warnings);
+    }
+
     private async Task ShowOpenWarningsAsync(IReadOnlyList<string> warnings)
     {
         if (warnings.Count == 0)
@@ -32575,6 +33366,11 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         if (warnings.Count > maxShown)
             message += UiText.Format("MainWindowMessage_XlsxLoadWarningsMoreFormat", warnings.Count - maxShown);
 
+        await ShowOpenWarningMessageAsync(title, message);
+    }
+
+    private async Task ShowOpenWarningMessageAsync(string title, string message)
+    {
         Action<string, string, UserMessageIcon>? handler = null;
         ResolveSaveFailureNoticeHandler(ref handler);
         try
@@ -32821,7 +33617,8 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 },
             };
 
-            await dialog.ShowDialog(this);
+            var owner = IsVisible ? this : WindowRegistry.VisibleWindows.FirstOrDefault() ?? this;
+            await dialog.ShowDialog(owner);
             return choice;
         }
         finally

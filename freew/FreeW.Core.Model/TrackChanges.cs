@@ -204,6 +204,11 @@ public static class TrackChanges
 
                 case Table table:
                     ResolveTable(table, accept, dropKind);
+                    if (table.Rows.Count == 0)
+                    {
+                        blocks.RemoveAt(index);
+                        break;
+                    }
                     index++;
                     break;
 

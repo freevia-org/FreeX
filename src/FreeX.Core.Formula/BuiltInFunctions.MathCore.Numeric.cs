@@ -31,6 +31,27 @@ public static partial class BuiltInFunctions
         var n = ToNumber(value);
         if (!double.IsFinite(n) || !double.IsFinite(d)) return ErrorValue.Num;
         if (d == 0) return ErrorValue.DivByZero;
+        // Excel's MOD rejects quotients at or above this magnitude.
+        // Check before decimal arithmetic, which otherwise produces a remainder.
+        if (Math.Abs(n / d) >= 1_125_900_000_000d) return ErrorValue.Num;
+        // Match the decimal precision correction used by QUOTIENT and the
+        // multiple-rounding functions. Binary division can put 0.3 / 0.1
+        // just below 3, making MOD return almost a whole divisor.
+        if (TryToExcelDecimal(n, out var decimalNumber) && decimalNumber != 0 &&
+            TryToExcelDecimal(d, out var decimalDivisor) && decimalDivisor != 0)
+        {
+            try
+            {
+                var remainder = decimalNumber % decimalDivisor;
+                if (remainder != 0 && (remainder < 0) != (decimalDivisor < 0))
+                    remainder += decimalDivisor;
+                return new NumberValue((double)remainder);
+            }
+            catch (OverflowException)
+            {
+                // Fall back for values outside the decimal arithmetic range.
+            }
+        }
         return NumberResult(n - d * Math.Floor(n / d));
     }
 
@@ -83,9 +104,13 @@ public static partial class BuiltInFunctions
         double db = ToNumber(bottomValue);
         double dt = ToNumber(topValue);
         if (!double.IsFinite(db) || !double.IsFinite(dt)) return ErrorValue.Num;
-        if (!TryTruncateToLong(db, out long bottom) || !TryTruncateToLong(dt, out long top))
+        // Excel checks the original ordering first, then narrows the interval to
+        // integers. If it contains none, Excel returns the ceiling of the bottom.
+        if (db > dt) return ErrorValue.Num;
+        if (!TryTruncateToLong(Math.Ceiling(db), out long bottom) ||
+            !TryTruncateToLong(Math.Floor(dt), out long top))
             return ErrorValue.Num;
-        if (bottom > top) return ErrorValue.Num;
+        if (bottom > top) top = bottom;
         // NextInt64(min, max) is [min, max); add 1 to make top inclusive.
         long exclusiveTop;
         try { exclusiveTop = checked(top + 1); }
@@ -111,7 +136,8 @@ public static partial class BuiltInFunctions
     {
         if (args[0] is ErrorValue e0) return e0;
         if (args.Count > 1 && args[1] is ErrorValue e1) return e1;
-        var baseArg = args.Count > 1 && args[1] is not BlankValue ? args[1] : new NumberValue(10.0);
+        // Only an absent argument defaults to 10. A supplied blank coerces to 0.
+        var baseArg = args.Count > 1 ? args[1] : new NumberValue(10.0);
         return MapBinaryMathArgs(args[0], baseArg, (left, right) => LogScalar(left, ToNumber(right)));
     }
 

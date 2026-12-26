@@ -14,6 +14,13 @@ public partial class SortFilterTests
     [InlineData("thisWeek", 2026, 5, 22, 2026, 5, 24, false)]
     [InlineData("lastMonth", 2026, 1, 15, 2025, 12, 31, true)]
     [InlineData("nextMonth", 2026, 1, 15, 2026, 2, 1, true)]
+    [InlineData("thisQuarter", 2026, 5, 22, 2026, 4, 1, true)]
+    [InlineData("thisQuarter", 2026, 5, 22, 2026, 6, 30, true)]
+    [InlineData("thisQuarter", 2026, 5, 22, 2026, 7, 1, false)]
+    [InlineData("lastQuarter", 2026, 1, 15, 2025, 12, 31, true)]
+    [InlineData("lastQuarter", 2026, 1, 15, 2026, 1, 1, false)]
+    [InlineData("nextQuarter", 2026, 12, 31, 2027, 3, 31, true)]
+    [InlineData("nextQuarter", 2026, 12, 31, 2027, 4, 1, false)]
     [InlineData("thisYear", 2026, 5, 22, 2026, 12, 31, true)]
     [InlineData("yearToDate", 2026, 5, 22, 2026, 5, 23, false)]
     public void DynamicDateFilterCriterion_ResolvesAgainstTheReapplyDate(
@@ -38,6 +45,16 @@ public partial class SortFilterTests
         FilterInputParser.TryParseCriterion("datepreset:THISWEEK", out var criterion, out var error).Should().BeTrue(error);
         criterion.Should().BeOfType<DynamicDateFilterCriterion>()
             .Which.Type.Should().Be("thisWeek");
+    }
+
+    [Theory]
+    [InlineData("THISQUARTER", "thisQuarter")]
+    [InlineData("LASTQUARTER", "lastQuarter")]
+    [InlineData("NEXTQUARTER", "nextQuarter")]
+    public void DynamicQuarterPresetParser_NormalizesExcelTokens(string input, string expected)
+    {
+        FilterInputParser.TryParseCriterion($"datepreset:{input}", out var criterion, out var error).Should().BeTrue(error);
+        criterion.Should().BeOfType<DynamicDateFilterCriterion>().Which.Type.Should().Be(expected);
     }
 
     [Fact]

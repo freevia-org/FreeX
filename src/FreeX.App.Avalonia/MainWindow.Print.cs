@@ -54,6 +54,24 @@ public sealed partial class MainWindow
 
         ClearSelectedDrawingObject();
 
+        var session = _session;
+        var sheet = session.ActiveSheet;
+        var selectedRange = session.SelectedRange;
+        var selectedRanges = session.SelectedRanges.ToArray();
+        var groupedSheetIds = GetGroupedPrintSheetIds();
+        bool IsPrintTargetCurrent()
+        {
+            if (_isOpening || _isSaving || !ReferenceEquals(_session, session) ||
+                !ReferenceEquals(_session.ActiveSheet, sheet) || _session.SelectedRange != selectedRange ||
+                !_session.SelectedRanges.SequenceEqual(selectedRanges))
+                return false;
+
+            var currentGroup = GetGroupedPrintSheetIds();
+            return groupedSheetIds is null
+                ? currentGroup is null
+                : currentGroup is not null && groupedSheetIds.SetEquals(currentGroup);
+        }
+
         var scopePlan = WorkbookExportScopePlanner.Build(
             _session.Workbook, HasPrintSelection(_session.SelectedRange), WorkbookExportPrintSurface.MacOs);
 
@@ -66,12 +84,17 @@ public sealed partial class MainWindow
         var discovery = _printService.IsSupported
             ? await _printService.DiscoverAsync()
             : new PrinterDiscoveryResult(PrinterDiscoveryStatus.Unavailable, [], null);
-        await ShowPrintDialogCoreAsync(scopePlan, discovery);
+        // Printer discovery can outlive a workbook or selection change.
+        if (!IsPrintTargetCurrent())
+            return;
+
+        await ShowPrintDialogCoreAsync(scopePlan, discovery, IsPrintTargetCurrent);
     }
 
     private async Task ShowPrintDialogCoreAsync(
         WorkbookExportScopePlan scopePlan,
-        PrinterDiscoveryResult discovery)
+        PrinterDiscoveryResult discovery,
+        Func<bool> isPrintTargetCurrent)
     {
         var selectedScope = scopePlan.DefaultScope;
         var selectedSides = PrintPreviewSidesMode.OneSided;
@@ -119,7 +142,7 @@ public sealed partial class MainWindow
                 Text = BuildPrintDialogText(canSpool),
             });
 
-        if (selection is null)
+        if (selection is null || !isPrintTargetCurrent())
             return;
 
         var usePrinter = canSpool && selection.DestinationKind == PrintDestinationKind.Printer;
@@ -423,10 +446,12 @@ public sealed partial class MainWindow
                     return WorkbookPrintFallbackResult.Canceled(UiText.Get("Print_SaveCanceled"));
                 }
 
-                path = exportTargetPlan.Path;
-
                 try
                 {
+                    var accessIdentity = await _workbookFileAccessService.CreateIdentityAsync(path, storageFile.StorageFile);
+                    using var access = await _workbookFileAccessService.BeginAccessAsync(
+                        (pickerOwner ?? this).StorageProvider, accessIdentity);
+                    path = exportTargetPlan.Path;
                     var exportExecution = await AtomicExportExecutorFactory.Create()
                         .ExecuteAsync<int>(
                             path,

@@ -113,6 +113,34 @@ public sealed class SparklineCommandTests
     }
 
     [Fact]
+    public void AddSparklineCommand_ReplacesExistingLocationAndRestoresItOnUndo()
+    {
+        var workbook = new Workbook("test");
+        var sheet = workbook.AddSheet("Sheet1");
+        var context = new TestCommandContext(workbook);
+        var location = new CellAddress(sheet.Id, 1, 6);
+        var original = new SparklineModel
+        {
+            Location = location, DataRange = GridRange.Parse("A1:E1", sheet.Id),
+            Kind = SparklineKind.Line, GroupId = 42, ShowMarkers = true
+        };
+        var other = new SparklineModel { Location = new CellAddress(sheet.Id, 2, 6) };
+        sheet.Sparklines.AddRange([original, other]);
+        var command = new AddSparklineCommand(sheet.Id, GridRange.Parse("B1:E1", sheet.Id),
+            location, SparklineKind.Column);
+
+        command.Apply(context).Success.Should().BeTrue();
+        sheet.Sparklines.Should().HaveCount(2);
+        sheet.Sparklines.Single(item => item.Location == location).Kind.Should().Be(SparklineKind.Column);
+        command.Revert(context);
+        sheet.Sparklines.Should().Equal(original, other);
+        command.Apply(context).Success.Should().BeTrue();
+        sheet.Sparklines.Count(item => item.Location == location).Should().Be(1);
+        command.Revert(context);
+        sheet.Sparklines.Should().Equal(original, other);
+    }
+
+    [Fact]
     public void AddSparklineCommand_AllowsDataOnAnotherSheetAndRejectsForeignLocations()
     {
         var wb = new Workbook("test");

@@ -752,11 +752,6 @@ internal static partial class ViewportConditionalFormatEvaluator
     }
 
     private static CellColor Lerp(RgbColor a, RgbColor b, double t)
-    {
-        byte r = (byte)Math.Round(a.R + (b.R - a.R) * t);
-        byte g = (byte)Math.Round(a.G + (b.G - a.G) * t);
-        byte bl = (byte)Math.Round(a.B + (b.B - a.B) * t);
-        return new CellColor(r, g, bl);
-    }
+        => ConditionalFormatEvaluationMath.InterpolateColor(a, b, t).ToCellColor();
 
 }

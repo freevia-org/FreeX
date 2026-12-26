@@ -1,8 +1,29 @@
 using Avalonia.Media;
+using Avalonia.Controls;
+using Avalonia.Controls.Shapes;
 using FreeP.App.Compositor;
 using FreeP.Core.Model;
 
 namespace FreeP.App.Avalonia;
+
+internal sealed class SlideShowColorOverlayCache
+{
+    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<Control, Rectangle> _overlays = new();
+
+    public Rectangle GetOrCreate(Control element, Panel parent, Func<Rectangle> create)
+    {
+        if (_overlays.TryGetValue(element, out var overlay) && parent.Children.Contains(overlay))
+            return overlay;
+
+        _overlays.Remove(element);
+        overlay = create();
+        Canvas.SetLeft(overlay, Canvas.GetLeft(element));
+        Canvas.SetTop(overlay, Canvas.GetTop(element));
+        parent.Children.Add(overlay);
+        _overlays.Add(element, overlay);
+        return overlay;
+    }
+}
 
 internal static class AvaloniaSlideShowAnimationTiming
 {

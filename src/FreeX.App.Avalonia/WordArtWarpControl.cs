@@ -13,6 +13,8 @@ internal sealed class WordArtWarpControl(
     string text, string preset, double fontSize, FontFamily fontFamily, FontWeight weight, FontStyle style, bool underline,
     IBrush? fill, IPen? outline, IReadOnlyList<DrawingShapeAdjustValue>? adjustments) : Control
 {
+    internal IReadOnlyList<bool> ParagraphDirections { get; init; } = [];
+
     internal static bool Supports(string? preset) => WordArtWarpPlanner.Supports(preset);
 
     public override void Render(DrawingContext context)
@@ -34,14 +36,16 @@ internal sealed class WordArtWarpControl(
         var amplitude = WordArtWarpPlanner.Amplitude(Bounds.Width, Bounds.Height);
         var envelope = WordArtWarpPlanner.IsEnvelope(preset);
         var size = Math.Max(1, envelope ? fontSize : Math.Min(fontSize, (Bounds.Height - 2 * amplitude) * 0.90));
+        var direction = lineIndex < ParagraphDirections.Count && ParagraphDirections[lineIndex]
+            ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
         FormattedText Format(string value) => new(value, CultureInfo.CurrentCulture,
-            FlowDirection.LeftToRight, typeface, size, fill ?? Brushes.Black);
+            direction, typeface, size, fill ?? Brushes.Black);
         var full = Format(lineText);
         var baseline = (Bounds.Height + full.Baseline - (full.Height - full.Baseline)) / 2;
         // Shape the complete line before warping. Splitting Unicode text elements
         // before shaping loses kerning, ligatures and joining forms.
         using var layout = new TextLayout(lineText, typeface, size, fill ?? Brushes.Black,
-            flowDirection: FlowDirection.LeftToRight);
+            flowDirection: direction);
         var glyphs = new List<(Geometry? Geometry, double Advance)>();
         foreach (var run in layout.TextLines.SelectMany(line => line.TextRuns).OfType<ShapedTextRun>())
         {
@@ -69,7 +73,7 @@ internal sealed class WordArtWarpControl(
         var naturalWidth = glyphs.Sum(glyph => glyph.Advance);
         if (naturalWidth <= 0) return;
         var circular = WordArtWarpPlanner.IsCircular(preset)
-            ? new WordArtCircularPath(preset, Bounds.Width, Bounds.Height, full.Height, adjustments) : null;
+            ? new WordArtCircularPath(preset, Bounds.Width, Bounds.Height, full.Height, adjustments, lineCount) : null;
         var scaleX = (circular?.Length ?? Bounds.Width) / naturalWidth;
         var button = WordArtWarpPlanner.IsButton(preset)
             ? new WordArtButtonPaths(preset, Bounds.Width, Bounds.Height, adjustments) : null;
@@ -101,7 +105,7 @@ internal sealed class WordArtWarpControl(
             else if (circular is not null)
             {
                 var point = circular.Baseline((previousWidth + advance / 2) / naturalWidth,
-                    full.Baseline / Math.Max(1, full.Height));
+                    full.Baseline / Math.Max(1, full.Height), lineIndex);
                 x = point.X;
                 y = point.Y;
                 angle = point.Angle;
@@ -152,7 +156,18 @@ internal sealed class WordArtWarpControl(
                     * new Matrix(1, 0, shear, 1, 0, 0)
                     * Matrix.CreateRotation(angle)
                     * Matrix.CreateTranslation(x, y);
-                using (context.PushTransform(transform))
+                if (fill is ILinearGradientBrush)
+                {
+                    if (geometry is not null)
+                        DrawGradientGeometry(context, geometry, transform, fill);
+                    if (underline && advance > 0)
+                        DrawGradientGeometry(context, new RectangleGeometry(
+                            new Rect(0, size * 0.08, advance, Math.Max(1, size * 0.05))), transform, fill);
+                    using (context.PushTransform(transform))
+                        if (geometry is not null && outline is not null)
+                            context.DrawGeometry(null, outline, geometry);
+                }
+                else using (context.PushTransform(transform))
                 {
                     if (geometry is not null)
                         context.DrawGeometry(fill, outline, geometry);
@@ -162,6 +177,16 @@ internal sealed class WordArtWarpControl(
             }
             previousWidth += advance;
         }
+    }
+
+    private void DrawGradientGeometry(DrawingContext context, Geometry geometry, Matrix transform, IBrush brush)
+    {
+        // The gradient belongs to the WordArt box. Transform only the glyph clip,
+        // so each shaped cluster samples the same gradient.
+        var transformed = new GeometryGroup { Transform = new MatrixTransform(transform) };
+        transformed.Children.Add(geometry);
+        using (context.PushGeometryClip(transformed))
+            context.DrawRectangle(brush, null, new Rect(Bounds.Size));
     }
 
 }

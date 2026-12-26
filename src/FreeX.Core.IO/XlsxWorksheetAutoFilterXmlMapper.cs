@@ -466,7 +466,7 @@ internal static class XlsxWorksheetAutoFilterXmlMapper
             NativeAttributes: nativeAttributes.Count == 0 ? null : nativeAttributes);
     }
 
-    private static WorksheetAutoFilterTop10Model? ReadTop10(XElement? top10)
+    internal static WorksheetAutoFilterTop10Model? ReadTop10(XElement? top10)
     {
         if (top10 is null)
             return null;

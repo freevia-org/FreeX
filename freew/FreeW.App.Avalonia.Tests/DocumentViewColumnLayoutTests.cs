@@ -44,6 +44,8 @@ public sealed class DocumentViewColumnLayoutTests
         doc.Page.MarginBottomPt  = page.MarginBottomPt  > 0 ? page.MarginBottomPt  : 72;
         doc.Page.ColumnCount        = page.ColumnCount;
         doc.Page.ColumnSpacingPt    = page.ColumnSpacingPt > 0 ? page.ColumnSpacingPt : 36;
+        doc.Page.ColumnWidthsPt     = page.ColumnWidthsPt;
+        doc.Page.ColumnGapsPt       = page.ColumnGapsPt;
         doc.Page.ColumnsLineBetween = page.ColumnsLineBetween;
         return doc;
     }
@@ -427,8 +429,16 @@ public sealed class DocumentViewColumnLayoutTests
         explicitOnY.Should().Equal(omittedY);
     }
 
-    [Fact]
-    public async Task Default_widow_control_never_strands_a_single_line_at_a_page_boundary()
+    [Theory]
+    [InlineData(0, false, false)]
+    [InlineData(18, false, false)]
+    [InlineData(-18, false, false)]
+    [InlineData(18, true, false)]
+    [InlineData(-18, true, false)]
+    [InlineData(18, false, true)]
+    [InlineData(-18, true, true)]
+    public async Task Default_widow_control_never_strands_a_single_line_at_a_page_boundary(
+        double firstLineIndent, bool tabbed, bool equation)
     {
         // Word's default widow/orphan control (omitted w:widowControl) never leaves one line of a
         // paragraph alone at the bottom (orphan) or top (widow) of a page. Sweep the amount of filler
@@ -438,7 +448,7 @@ public sealed class DocumentViewColumnLayoutTests
         int[] defaultLinesPerPage = [];
         var ran = await OnUiThread(() =>
         {
-            static int[] LinesPerPage(int fillerCount, ParagraphFormatting formatting)
+            int[] LinesPerPage(int fillerCount, int extraSpacing, ParagraphFormatting formatting)
             {
                 var doc = TextDocument.CreateEmpty();
                 doc.Blocks.Clear();
@@ -450,13 +460,23 @@ public sealed class DocumentViewColumnLayoutTests
                 doc.Page.MarginBottomPt = 36;
 
                 for (var index = 0; index < fillerCount; index++)
-                    doc.Blocks.Add(new Paragraph($"Filler paragraph {index + 1}."));
+                    doc.Blocks.Add(new Paragraph($"Filler paragraph {index + 1}.")
+                    {
+                        Formatting = index == fillerCount - 1
+                            ? ParagraphFormatting.Default with { SpaceAfterPt = extraSpacing, SpaceAfterIsSet = true }
+                            : ParagraphFormatting.Default
+                    });
 
-                doc.Blocks.Add(new Paragraph(string.Join(" ", Enumerable.Repeat(
-                    "Widow and orphan control keeps two lines together on both sides of a break.", 4)))
+                var sample = tabbed
+                    ? "Widow\t12.34\t56.78 and orphan control keeps two lines together on both sides of a break."
+                    : "Widow and orphan control keeps two lines together on both sides of a break.";
+                var paragraph = new Paragraph(string.Join(" ", Enumerable.Repeat(sample, 4)))
                 {
                     Formatting = formatting
-                });
+                };
+                if (equation)
+                    paragraph.Runs.Insert(0, Run.FromEquation(new Equation([MathRun.Fraction("a", "b")])));
+                doc.Blocks.Add(paragraph);
 
                 var view = new DocumentView();
                 view.LoadDocument(doc);
@@ -473,16 +493,25 @@ public sealed class DocumentViewColumnLayoutTests
                 return [.. groups];
             }
 
-            var widowOff = ParagraphFormatting.Default with { WidowControl = false, WidowControlIsSet = true };
+            var formatting = ParagraphFormatting.Default with
+            {
+                IndentLeftPt = 24, FirstLineIndentPt = firstLineIndent,
+                TabStops = [new TabStop(90, TabStopAlignment.Right), new TabStop(150, TabStopAlignment.Decimal)]
+            };
+            var widowOff = formatting with { WidowControl = false, WidowControlIsSet = true };
             for (var fillerCount = 1; fillerCount < 16; fillerCount++)
             {
-                var offPages = LinesPerPage(fillerCount, widowOff);
-                if (offPages.Length == 2 && (offPages[0] == 1 || offPages[1] == 1))
+                for (var spacing = 0; spacing < (tabbed || equation ? 14 : 1); spacing += 2)
                 {
-                    strandedWithoutWidowControl = true;
-                    defaultLinesPerPage = LinesPerPage(fillerCount, ParagraphFormatting.Default);
-                    break;
+                    var offPages = LinesPerPage(fillerCount, spacing, widowOff);
+                    if (offPages.Length >= 2 && offPages.Any(lines => lines == 1))
+                    {
+                        strandedWithoutWidowControl = true;
+                        defaultLinesPerPage = LinesPerPage(fillerCount, spacing, formatting);
+                        break;
+                    }
                 }
+                if (strandedWithoutWidowControl) break;
             }
         });
 
@@ -491,6 +520,56 @@ public sealed class DocumentViewColumnLayoutTests
         strandedWithoutWidowControl.Should().BeTrue("the sweep must reach a boundary that strands one line without widow control");
         defaultLinesPerPage.Should().OnlyContain(lines => lines >= 2,
             "default widow/orphan control never leaves a single line of the paragraph alone on a page");
+    }
+
+    [Fact]
+    public async Task Widow_control_replans_at_later_pages_of_a_long_paragraph()
+    {
+        int[] controlled = [];
+        var found = false;
+        var ran = await OnUiThread(() =>
+        {
+            static int[] LinesPerPage(int words, bool widow)
+            {
+                var doc = TextDocument.CreateEmpty();
+                doc.Blocks.Clear();
+                doc.Page.WidthPt = 360;
+                doc.Page.HeightPt = 216;
+                doc.Page.MarginLeftPt = doc.Page.MarginRightPt = 36;
+                doc.Page.MarginTopPt = doc.Page.MarginBottomPt = 36;
+                doc.Blocks.Add(new Paragraph(string.Join(" ", Enumerable.Repeat("layout", words)))
+                {
+                    Formatting = ParagraphFormatting.Default with { WidowControl = widow, WidowControlIsSet = true }
+                });
+                var view = new DocumentView();
+                view.LoadDocument(doc);
+                view.Measure(new Size(600, 3000));
+                var ys = view.GetPlacedForBlock(0).Select(glyph => glyph.Y).Distinct().OrderBy(y => y).ToArray();
+                var groups = new List<int>();
+                for (var index = 0; index < ys.Length; index++)
+                {
+                    if (index == 0 || ys[index] - ys[index - 1] > 60)
+                        groups.Add(0);
+                    groups[^1]++;
+                }
+                return [.. groups];
+            }
+
+            for (var words = 50; words <= 250; words += 2)
+            {
+                var unguarded = LinesPerPage(words, false);
+                if (unguarded.Length < 3 || unguarded[^1] != 1)
+                    continue;
+                found = true;
+                controlled = LinesPerPage(words, true);
+                break;
+            }
+        });
+
+        if (!ran) return;
+        found.Should().BeTrue("the sweep should reach a one-line final page");
+        controlled.Should().HaveCountGreaterThanOrEqualTo(3);
+        controlled.Should().OnlyContain(lines => lines >= 2);
     }
 
     // R137: KeepWithNext must keep a heading and its following body paragraph on the same page.
@@ -549,6 +628,94 @@ public sealed class DocumentViewColumnLayoutTests
             "KeepWithNext must carry the whole heading paragraph onto the same page as the body " +
             "paragraph that follows it, so the two are adjacent lines rather than separated by a " +
             "page break's margin gap");
+    }
+
+    [Fact]
+    public async Task KeepWithNext_reserves_the_entire_heading_chain()
+    {
+        var gaps = new List<double>();
+        var ran = await OnUiThread(() =>
+        {
+            for (var fillers = 6; fillers <= 10; fillers++)
+            {
+                var doc = TextDocument.CreateEmpty();
+                doc.Blocks.Clear();
+                doc.Page.WidthPt = 360;
+                doc.Page.HeightPt = 216;
+                doc.Page.MarginLeftPt = doc.Page.MarginRightPt = 36;
+                doc.Page.MarginTopPt = doc.Page.MarginBottomPt = 36;
+                for (var index = 0; index < fillers; index++)
+                    doc.Blocks.Add(new Paragraph($"Filler paragraph {index + 1}."));
+
+                var first = doc.Blocks.Count;
+                doc.Blocks.Add(new Paragraph("First heading.")
+                {
+                    Formatting = ParagraphFormatting.Default with { KeepWithNext = true }
+                });
+                doc.Blocks.Add(new Paragraph("Second heading.")
+                {
+                    Formatting = ParagraphFormatting.Default with { KeepWithNext = true }
+                });
+                doc.Blocks.Add(new Paragraph("Body paragraph with enough words to wrap over several lines "
+                    + "and remain together with the headings.")
+                {
+                    Formatting = ParagraphFormatting.Default with { KeepLinesTogether = true }
+                });
+
+                var view = new DocumentView();
+                view.LoadDocument(doc);
+                view.Measure(new Size(600, 3000));
+                var firstBottom = view.GetPlacedForBlock(first).Max(g => g.Y);
+                var second = view.GetPlacedForBlock(first + 1);
+                gaps.Add(second.Min(g => g.Y) - firstBottom);
+                gaps.Add(view.GetPlacedForBlock(first + 2).Min(g => g.Y) - second.Max(g => g.Y));
+            }
+        });
+
+        if (!ran) return;
+        gaps.Should().OnlyContain(gap => gap < 60, "the heading chain must not split at a page boundary");
+    }
+
+    [Fact]
+    public async Task KeepWithNext_reserves_the_first_table_row_after_a_heading_chain()
+    {
+        var keptGaps = new List<double>();
+        var unkeptGaps = new List<double>();
+        var ran = await OnUiThread(() =>
+        {
+            foreach (var keep in new[] { false, true })
+            for (var fillers = 3; fillers <= 9; fillers++)
+            {
+                var doc = TextDocument.CreateEmpty();
+                doc.Blocks.Clear();
+                doc.Page.WidthPt = 360;
+                doc.Page.HeightPt = 216;
+                doc.Page.MarginLeftPt = doc.Page.MarginRightPt = 36;
+                doc.Page.MarginTopPt = doc.Page.MarginBottomPt = 36;
+                for (var i = 0; i < fillers; i++)
+                    doc.Blocks.Add(new Paragraph($"Filler {i}."));
+
+                doc.Blocks.Add(new Paragraph("First heading") { Formatting = ParagraphFormatting.Default with { KeepWithNext = keep } });
+                var heading = doc.Blocks.Count;
+                doc.Blocks.Add(new Paragraph("Second heading") { Formatting = ParagraphFormatting.Default with { KeepWithNext = keep } });
+                var row = new TableRow { HeightPt = 55, HeightRule = TableRowHeightRule.Exact };
+                row.Cells.Add(new TableCell("Table content"));
+                var table = new Table();
+                table.Rows.Add(row);
+                doc.Blocks.Add(table);
+
+                var view = new DocumentView();
+                view.LoadDocument(doc);
+                view.Measure(new Size(600, 3000));
+                var headingY = view.GetPlacedForBlock(heading).Max(g => g.Y);
+                var tableY = view.GetPlacedForBlock(heading + 1).Min(g => g.Y);
+                (keep ? keptGaps : unkeptGaps).Add(tableY - headingY);
+            }
+        });
+
+        if (!ran) return;
+        keptGaps.Should().OnlyContain(gap => gap < 80);
+        unkeptGaps.Should().Contain(gap => gap > 80);
     }
 
     // Sibling/no-regression: an otherwise-identical heading WITHOUT KeepWithNext set must still be
@@ -775,7 +942,7 @@ public sealed class DocumentViewColumnLayoutTests
     /// content width, matching the no-explicit-widths equal-column formula.
     /// </summary>
     [Fact]
-    public async Task TwoColumn_unequal_preset_width_stretches_to_fill_content_width()
+    public async Task TwoColumn_unequal_preset_uses_authored_proportions()
     {
         int colCount = -1;
         double colWidth = -1, colGap = -1, contentWidthUsed = -1;
@@ -810,14 +977,75 @@ public sealed class DocumentViewColumnLayoutTests
 
         colCount.Should().Be(2, "the preset still declares two columns");
         colGap.Should().BeApproximately(48, 0.01, "36pt gap converts to 48 DIP");
-        // Equal redistribution over the fixed count: (624 - 48) / 2 = 288 DIP per column.
-        colWidth.Should().BeApproximately(288, 0.01,
-            "the column width must be redistributed to fill the content width, not left at the " +
-            "narrowest-approximation 144 DIP");
-        band1.Left.Should().BeApproximately(band0.Left + colWidth + colGap, 0.01);
-        // Before the fix this totalled 336 DIP (144+48+144), leaving ~288 DIP of the page unused.
+        colWidth.Should().BeApproximately(288, 0.01);
+        band0.Width.Should().BeApproximately(144, 0.01);
+        band1.Width.Should().BeApproximately(432, 0.01);
+        band1.Left.Should().BeApproximately(band0.Left + band0.Width + colGap, 0.01);
         contentWidthUsed.Should().BeApproximately(624, 0.5,
             "both columns plus the gap between them must span the full content width");
+    }
+
+    [Fact]
+    public async Task Unequal_columns_wrap_text_to_each_actual_width()
+    {
+        int narrowLines = 0, wideLines = 0;
+        var ran = await OnUiThread(() =>
+        {
+            var doc = DocWith(new PageSettings
+            {
+                ColumnCount = 2, ColumnSpacingPt = 24, ColumnWidthsPt = [108, 336]
+            }, 0);
+            var paragraph = new Paragraph(string.Concat(Enumerable.Repeat("word ", 24)));
+            paragraph.Runs.Add(Run.ColumnBreak());
+            paragraph.Runs.Add(new Run(string.Concat(Enumerable.Repeat("word ", 24))));
+            doc.Blocks.Add(paragraph);
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 4000));
+            var first = view.LayoutColumnBand(0);
+            var second = view.LayoutColumnBand(1);
+            var glyphs = view.GetPlacedForBlock(0).ToArray();
+            narrowLines = glyphs.Where(g => g.X >= first.Left - 1 && g.X < first.Left + first.Width)
+                .Select(g => Math.Round(g.Y)).Distinct().Count();
+            wideLines = glyphs.Where(g => g.X >= second.Left - 1 && g.X < second.Left + second.Width)
+                .Select(g => Math.Round(g.Y)).Distinct().Count();
+        });
+        if (!ran) return;
+        wideLines.Should().BeGreaterThan(0);
+        narrowLines.Should().BeGreaterThan(wideLines);
+    }
+
+    [Fact]
+    public async Task Continuous_sections_with_equal_counts_use_their_own_widths_and_rules()
+    {
+        var ran = await OnUiThread(() =>
+        {
+            var doc = DocWith(new PageSettings
+            {
+                ColumnCount = 2, ColumnSpacingPt = 24, ColumnWidthsPt = [324, 120],
+                ColumnsLineBetween = true
+            }, 0);
+            doc.Blocks.Add(new Paragraph("FirstSection")
+            {
+                SectionBreak = new Section(new PageSettings
+                {
+                    ColumnCount = 2, ColumnSpacingPt = 24, ColumnWidthsPt = [120, 324],
+                    ColumnsLineBetween = true
+                }, SectionBreakKind.Continuous)
+            });
+            doc.Blocks.Add(new Paragraph("SecondSection"));
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            var pages = view.BuildPdfContent().Pages;
+            pages.Should().HaveCount(1);
+            var rules = pages[0].Ops.OfType<Free.Shared.Pdf.PdfLine>().ToArray();
+            rules.Should().HaveCount(2);
+            rules[0].X1.Should().NotBeApproximately(rules[1].X1, 1);
+            var firstY = view.GetPlacedForBlock(0).Min(glyph => glyph.Y);
+            var secondY = view.GetPlacedForBlock(1).Min(glyph => glyph.Y);
+            (secondY - firstY).Should().BeGreaterThan(10);
+        });
+        if (!ran) return;
     }
 
     /// <summary>

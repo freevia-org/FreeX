@@ -17,16 +17,17 @@ public static class TextToColumnsValueConverter
     public static ScalarValue ConvertValue(
         string text,
         TextToColumnsColumnFormat columnFormat,
-        TextToColumnsAdvancedOptions? advancedOptions = null) =>
+        TextToColumnsAdvancedOptions? advancedOptions = null,
+        bool uses1904DateSystem = false) =>
         columnFormat switch
         {
             TextToColumnsColumnFormat.Text => new TextValue(text),
-            TextToColumnsColumnFormat.DateMDY when TryParseDate(text, DateOrderMDY, out var date) => new DateTimeValue(date.ToOADate()),
-            TextToColumnsColumnFormat.DateDMY when TryParseDate(text, DateOrderDMY, out var date) => new DateTimeValue(date.ToOADate()),
-            TextToColumnsColumnFormat.DateYMD when TryParseDate(text, DateOrderYMD, out var date) => new DateTimeValue(date.ToOADate()),
-            TextToColumnsColumnFormat.DateMYD when TryParseDate(text, DateOrderMYD, out var date) => new DateTimeValue(date.ToOADate()),
-            TextToColumnsColumnFormat.DateDYM when TryParseDate(text, DateOrderDYM, out var date) => new DateTimeValue(date.ToOADate()),
-            TextToColumnsColumnFormat.DateYDM when TryParseDate(text, DateOrderYDM, out var date) => new DateTimeValue(date.ToOADate()),
+            TextToColumnsColumnFormat.DateMDY when TryParseDate(text, DateOrderMDY, out var date) => ToDateValue(date, uses1904DateSystem),
+            TextToColumnsColumnFormat.DateDMY when TryParseDate(text, DateOrderDMY, out var date) => ToDateValue(date, uses1904DateSystem),
+            TextToColumnsColumnFormat.DateYMD when TryParseDate(text, DateOrderYMD, out var date) => ToDateValue(date, uses1904DateSystem),
+            TextToColumnsColumnFormat.DateMYD when TryParseDate(text, DateOrderMYD, out var date) => ToDateValue(date, uses1904DateSystem),
+            TextToColumnsColumnFormat.DateDYM when TryParseDate(text, DateOrderDYM, out var date) => ToDateValue(date, uses1904DateSystem),
+            TextToColumnsColumnFormat.DateYDM when TryParseDate(text, DateOrderYDM, out var date) => ToDateValue(date, uses1904DateSystem),
             // General (the wizard's default, unmodified-per-column format) must match Excel and
             // FreeX's own typed-cell-entry path (CellEntryParser.ParseScalarValue): a number-first,
             // then date-like-text, then boolean, then text fallback chain. Number is tried before
@@ -37,18 +38,28 @@ public static class TextToColumnsValueConverter
             TextToColumnsColumnFormat.General when ExcelDateEntryParser.TryParseCurrentCulture(
                 text,
                 allowTimeOnly: true,
-                out var generalDate) => new DateTimeValue(generalDate.ToOADate()),
+                out var generalDate) => ToDateValue(generalDate, uses1904DateSystem),
             TextToColumnsColumnFormat.General when IsBooleanText(text, out var generalBool) => new BoolValue(generalBool),
             // A date column whose text does not fit the chosen order (a "1/2/2024" under YMD) falls back
             // to the ordinary General recognition, as Excel does, instead of staying text.
             _ when columnFormat != TextToColumnsColumnFormat.Skip && ExcelDateEntryParser.TryParseCurrentCulture(
                 text,
                 allowTimeOnly: true,
-                out var fallbackDate) => new DateTimeValue(fallbackDate.ToOADate()),
+                out var fallbackDate) => ToDateValue(fallbackDate, uses1904DateSystem),
             _ when TryParseNumber(text, advancedOptions, out var number) => new NumberValue(number),
             _ when IsBooleanText(text, out var value) => new BoolValue(value),
             _ => new TextValue(text)
         };
+
+    private static DateTimeValue ToDateValue(DateTime date, bool uses1904DateSystem)
+    {
+        // Time-only entries have no calendar date and retain their fractional serial.
+        if (date.Date == DateTime.MinValue.Date)
+            return new DateTimeValue(date.TimeOfDay.TotalDays);
+        return uses1904DateSystem
+            ? new DateTimeValue((date - new DateTime(1904, 1, 1)).TotalDays)
+            : DateTimeValue.FromDateTime(date);
+    }
 
     private static readonly HashSet<string> ExcelErrorCodes = new(StringComparer.OrdinalIgnoreCase)
     {

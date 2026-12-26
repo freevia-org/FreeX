@@ -11,6 +11,7 @@ public sealed class PasteColumnWidthsCommand : IWorkbookCommand
     private readonly IReadOnlyList<GridRange>? _sourceAreas;
     private readonly IReadOnlyList<GridRange>? _destinationAreas;
     private Dictionary<uint, double?>? _previousWidths;
+    private HashSet<uint>? _previousEntryWidenedColumns;
 
     public string Label => "Paste Column Widths";
 
@@ -52,11 +53,13 @@ public sealed class PasteColumnWidthsCommand : IWorkbookCommand
         var mappings = EnumerateMappings().ToArray();
         _previousWidths = mappings.Select(mapping => mapping.Destination).Distinct()
             .ToDictionary(col => col, col => targetSheet.ColumnWidths.TryGetValue(col, out var width) ? (double?)width : null);
+        _previousEntryWidenedColumns = _previousWidths.Keys.Where(targetSheet.EntryWidenedColumns.Contains).ToHashSet();
         // Snapshot source widths before writing, including when a destination overlaps the source.
         var sourceWidths = mappings.Select(mapping => mapping.Source).Distinct()
             .ToDictionary(col => col, col => sourceSheet.ColumnWidths.TryGetValue(col, out var width) ? (double?)width : null);
         foreach (var (sourceCol, destinationCol) in mappings)
         {
+            targetSheet.EntryWidenedColumns.Remove(destinationCol);
             if (sourceWidths[sourceCol] is { } width)
                 targetSheet.ColumnWidths[destinationCol] = width;
             else
@@ -68,7 +71,7 @@ public sealed class PasteColumnWidthsCommand : IWorkbookCommand
 
     private bool NothingChanged(Sheet sheet)
     {
-        return _previousWidths is null || _previousWidths.All(pair =>
+        return _previousWidths is null || (_previousEntryWidenedColumns?.Count ?? 0) == 0 && _previousWidths.All(pair =>
             (sheet.ColumnWidths.TryGetValue(pair.Key, out var width) ? (double?)width : null) == pair.Value);
     }
 
@@ -97,6 +100,8 @@ public sealed class PasteColumnWidthsCommand : IWorkbookCommand
         if (_previousWidths is null)
             return;
         var sheet = ctx.GetSheet(_sheetId);
+        if (_previousEntryWidenedColumns is not null)
+            sheet.EntryWidenedColumns.UnionWith(_previousEntryWidenedColumns);
         foreach (var (col, width) in _previousWidths)
         {
             if (width is { } value)

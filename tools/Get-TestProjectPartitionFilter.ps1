@@ -127,7 +127,25 @@ $baseFilter = @(
         Where-Object { -not [string]::IsNullOrWhiteSpace([string]$_) } |
         Select-Object -Last 1
 )
-$partitionFilter = '(' + (($selectedClasses | ForEach-Object { "FullyQualifiedName~$_." }) -join '|') + ')'
+$terms = @($selectedClasses | ForEach-Object { "FullyQualifiedName~$_." })
+$partitionFilter = '(' + ($terms -join '|') + ')'
+if ($partitionFilter.Length -gt 25000) {
+    # Windows limits process command lines to 32,767 characters. Shorten only class
+    # names that are unambiguous among all discovered classes and namespace segments.
+    $segmentCounts = [System.Collections.Generic.Dictionary[string, int]]::new([StringComparer]::Ordinal)
+    foreach ($qualified in $seenClasses) {
+        foreach ($segment in @($qualified.Split('.') | Sort-Object -Unique)) {
+            if ($segmentCounts.ContainsKey($segment)) { $segmentCounts[$segment]++ }
+            else { $segmentCounts[$segment] = 1 }
+        }
+    }
+    $terms = @(foreach ($qualified in $selectedClasses) {
+        $simple = $qualified.Substring($qualified.LastIndexOf('.') + 1)
+        if ($segmentCounts[$simple] -eq 1) { "FullyQualifiedName~.$simple." }
+        else { "FullyQualifiedName~$qualified." }
+    })
+    $partitionFilter = '(' + ($terms -join '|') + ')'
+}
 if ($baseFilter.Count -gt 0) {
     "($([string]$baseFilter[0]))&$partitionFilter"
 }

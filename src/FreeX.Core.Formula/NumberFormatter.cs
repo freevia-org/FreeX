@@ -9,7 +9,7 @@ public static partial class NumberFormatter
     private static readonly Regex NumericQuotedTextRegex = new("\"[^\"]*\"");
 
     // Returned alongside display text so the grid can apply conditional colors.
-    public readonly record struct FormatResult(string Text, string? ColorHex = null);
+    public readonly record struct FormatResult(string Text, string? ColorHex = null, bool IsInvalidCondition = false);
 
     public static string Format(ScalarValue value, string formatString)
         => FormatWithColor(value, formatString).Text;
@@ -163,7 +163,7 @@ public static partial class NumberFormatter
         if (targetWidthCharacters is not > 0 || result.Text.Length <= targetWidthCharacters.Value)
             return result;
 
-        return new FormatResult(new string('#', targetWidthCharacters.Value), result.ColorHex);
+        return result with { Text = new string('#', targetWidthCharacters.Value) };
     }
 
     // ── General format ────────────────────────────────────────────────────────
@@ -500,10 +500,10 @@ public static partial class NumberFormatter
                 selectedIndex = FindParsedSectionIndex(parsedSections, section => section.Condition is null);
                 if (selectedIndex < 0)
                 {
-                    // Every section in this format carries an explicit [condition] and none of
-                    // them matched the value -- Excel has no section left to fall back to, so it
-                    // renders the value with the plain General format (and no color), not the
-                    // first conditioned section's pattern/text/color unconditionally.
+                    // Two unmatched numeric conditions leave no applicable section. Cells show
+                    // hashes and TEXT returns #VALUE!. A single condition falls back to General.
+                    if (CountNumericConditions(parsedSections) >= 2)
+                        return InvalidConditionResult(sections, targetWidthCharacters);
                     return new FormatResult(FormatNumberGeneral(value, targetWidthCharacters));
                 }
             }
@@ -634,11 +634,23 @@ public static partial class NumberFormatter
         return false;
     }
 
+    private static int CountNumericConditions(IReadOnlyList<ParsedSection> sections)
+    {
+        var count = 0;
+        for (var index = 0; index < Math.Min(3, sections.Count); index++)
+            if (sections[index].Condition is not null)
+                count++;
+        return count;
+    }
+
+    private static FormatResult InvalidConditionResult(string[] sections, int? targetWidthCharacters) =>
+        new(BuildInvalidDateTimeIndicator(string.Join(";", sections), targetWidthCharacters), IsInvalidCondition: true);
+
     private static int FindParsedSectionIndex(
         IReadOnlyList<ParsedSection> sections,
         Func<ParsedSection, bool> predicate)
     {
-        for (var index = 0; index < sections.Count; index++)
+        for (var index = 0; index < Math.Min(3, sections.Count); index++)
         {
             if (predicate(sections[index]))
                 return index;

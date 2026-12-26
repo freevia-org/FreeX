@@ -62,7 +62,10 @@ public sealed record AutoFilterDialogResult(
     // Excel's "Sort by Color" swatch picker sitting alongside Filter by Color.
     AutoFilterColorFilter? SortByColorFilter = null,
     AutoFilterIconFilter? IconFilter = null,
-    AutoFilterIconFilter? SortByIconFilter = null);
+    AutoFilterIconFilter? SortByIconFilter = null)
+{
+    public IReadOnlyList<WorksheetAutoFilterDateGroupItemModel>? DateGroups { get; init; }
+}
 
 public sealed record AutoFilterColorFilter(AutoFilterColorFilterKind Kind, CellColor? Color);
 

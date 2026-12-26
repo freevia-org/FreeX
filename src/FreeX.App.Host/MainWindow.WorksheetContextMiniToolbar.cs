@@ -73,6 +73,7 @@ public partial class MainWindow
         };
         fontName.SelectionChanged += FontNameBox_SelectionChanged;
         fontName.KeyDown += FontNameBox_KeyDown;
+        fontName.GotKeyboardFocus += FontCombo_GotKeyboardFocus;
         fontName.LostKeyboardFocus += FontNameBox_LostKeyboardFocus;
         AutomationProperties.SetName(fontName, UiText.Get("MainWindow_AutomationName_Font"));
         commands.Children.Add(fontName);
@@ -88,6 +89,7 @@ public partial class MainWindow
         };
         fontSize.SelectionChanged += FontSizeBox_SelectionChanged;
         fontSize.KeyDown += FontSizeBox_KeyDown;
+        fontSize.GotKeyboardFocus += FontCombo_GotKeyboardFocus;
         fontSize.LostKeyboardFocus += FontSizeBox_LostKeyboardFocus;
         AutomationProperties.SetName(fontSize, UiText.Get("MainWindow_AutomationName_FontSize"));
         commands.Children.Add(fontSize);

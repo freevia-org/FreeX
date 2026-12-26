@@ -11,6 +11,72 @@ namespace FreeX.App.Services.Tests;
 /// </summary>
 public sealed class EntryColumnWidenTests
 {
+    [Fact]
+    public void LaterEntry_WidensAnAutomaticallySizedColumnAgain_AndHistoryRestoresSizingOwnership()
+    {
+        var (session, sheet) = CreateSession();
+        using var culture = TestCultureScope.CurrentCulture("en-US");
+
+        session.CommitCellText("$1,234.50").Success.Should().BeTrue();
+        var firstWidth = sheet.ColumnWidths[1];
+        sheet.EntryWidenedColumns.Should().Contain(1u);
+
+        session.SelectCell(new CellAddress(sheet.Id, 2, 1));
+        session.CommitCellText("123456789012").Success.Should().BeTrue();
+        var wider = sheet.ColumnWidths[1];
+        wider.Should().BeGreaterThan(firstWidth);
+
+        session.UndoLastEdit().Success.Should().BeTrue();
+        sheet.ColumnWidths[1].Should().Be(firstWidth);
+        sheet.EntryWidenedColumns.Should().Contain(1u);
+        session.RedoLastEdit().Success.Should().BeTrue();
+        sheet.ColumnWidths[1].Should().Be(wider);
+
+        session.SelectCell(new CellAddress(sheet.Id, 3, 1));
+        session.CommitCellText("1").Success.Should().BeTrue();
+        sheet.ColumnWidths[1].Should().Be(wider, "entry sizing must never shrink a column");
+    }
+
+    [Fact]
+    public void ExplicitWidthEvenWhenUnchanged_TakesOwnershipUntilUndone()
+    {
+        var (session, sheet) = CreateSession();
+        using var culture = TestCultureScope.CurrentCulture("en-US");
+        session.CommitCellText("$1,234.50").Success.Should().BeTrue();
+        var width = sheet.ColumnWidths[1];
+
+        session.SetSelectedColumnsWidth(width).Success.Should().BeTrue();
+        sheet.EntryWidenedColumns.Should().NotContain(1u);
+        session.SelectCell(new CellAddress(sheet.Id, 2, 1));
+        session.CommitCellText("123456789012").Success.Should().BeTrue();
+        sheet.ColumnWidths[1].Should().Be(width);
+
+        session.UndoLastEdit().Success.Should().BeTrue();
+        session.UndoLastEdit().Success.Should().BeTrue();
+        sheet.EntryWidenedColumns.Should().Contain(1u);
+        session.RedoLastEdit().Success.Should().BeTrue();
+        sheet.EntryWidenedColumns.Should().NotContain(1u);
+    }
+
+    [Fact]
+    public void StructuralColumnEdits_MoveAndRestoreAutomaticSizingOwnership()
+    {
+        var (session, sheet) = CreateSession();
+        using var culture = TestCultureScope.CurrentCulture("en-US");
+        session.CommitCellText("$1,234.50").Success.Should().BeTrue();
+
+        session.InsertColumns(1).Success.Should().BeTrue();
+        sheet.EntryWidenedColumns.Should().BeEquivalentTo([2u]);
+        session.DeleteColumns(2).Success.Should().BeTrue();
+        sheet.EntryWidenedColumns.Should().BeEmpty();
+        session.UndoLastEdit().Success.Should().BeTrue();
+        sheet.EntryWidenedColumns.Should().BeEquivalentTo([2u]);
+        session.UndoLastEdit().Success.Should().BeTrue();
+        sheet.EntryWidenedColumns.Should().BeEquivalentTo([1u]);
+        session.RedoLastEdit().Success.Should().BeTrue();
+        sheet.EntryWidenedColumns.Should().BeEquivalentTo([2u]);
+    }
+
     [Theory]
     [InlineData("$1,234.50", 8.71)]
     [InlineData("12/16/2026", 9.71)]

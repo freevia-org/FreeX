@@ -41,7 +41,8 @@ public sealed record ShapeGeometryAdjustmentMutationPlan(
     double? Value,
     string? DisabledReason,
     ShapeGeometryCustomPointMutationPlan? CustomPoint = null,
-    ShapeGeometryArcPointMutationPlan? ArcPoint = null);
+    ShapeGeometryArcPointMutationPlan? ArcPoint = null,
+    double? SecondaryValue = null);
 
 /// <summary>
 /// Shared planning for PowerPoint-style preset-shape edit points.
@@ -94,8 +95,21 @@ public static class ShapeGeometryAdjustmentPlanner
         if (shape.CustomGeometry.Count > 0)
             return BuildCustomGeometryPlan(shape, boundsDip);
 
+        if (shape.Kind == SlideShapeKind.AutoShape && shape.AutoShapeKind == DrawingShapeKind.CircularArrow)
+        {
+            var handles = CircularArrowGeometry.GetHandles(boundsDip, shape.PresetGeometryAdjustments)
+                .Select(h => new ShapeGeometryAdjustmentHandlePlan(h.Name, h.Name switch
+                {
+                    "adj2" => "Arrowhead angle",
+                    "adj4" => "Start angle",
+                    "adj1" => "Shaft thickness and end angle",
+                    _ => "Arrowhead radius"
+                }, h.Position, h.Value, h.Minimum, h.Maximum)).ToArray();
+            return new(shape.Id, handles.Length > 0, handles.Length > 0 ? null : UnsupportedShapeMessage, handles);
+        }
+
         if (shape.Kind != SlideShapeKind.AutoShape ||
-            shape.AutoShapeKind is not (DrawingShapeKind.Chord or DrawingShapeKind.RoundedRectangle or DrawingShapeKind.Triangle or DrawingShapeKind.Star5 or DrawingShapeKind.Star8 or DrawingShapeKind.Explosion or
+            shape.AutoShapeKind is not (DrawingShapeKind.Chord or DrawingShapeKind.RoundedRectangle or DrawingShapeKind.Triangle or DrawingShapeKind.Hexagon or DrawingShapeKind.Octagon or DrawingShapeKind.Star5 or DrawingShapeKind.Star8 or DrawingShapeKind.Explosion or
                 DrawingShapeKind.RightArrow or DrawingShapeKind.LeftArrow or DrawingShapeKind.UpArrow or DrawingShapeKind.DownArrow or
                 DrawingShapeKind.LeftRightArrow or DrawingShapeKind.UpDownArrow or
                 DrawingShapeKind.Chevron or DrawingShapeKind.HomePlate or
@@ -109,6 +123,19 @@ public static class ShapeGeometryAdjustmentPlanner
                 CanEdit: false,
                 UnsupportedShapeMessage,
                 Array.Empty<ShapeGeometryAdjustmentHandlePlan>());
+        }
+
+        if (shape.AutoShapeKind is DrawingShapeKind.Hexagon or DrawingShapeKind.Octagon)
+        {
+            if (boundsDip.Width <= 0 || boundsDip.Height <= 0)
+                return new(shape.Id, false, UnsupportedShapeMessage, []);
+            var hex = shape.AutoShapeKind == DrawingShapeKind.Hexagon;
+            var maximum = hex ? PresetShapeAdjustmentMath.HexagonMaximum(boundsDip.Width, boundsDip.Height) : 50000;
+            var adjustment = ReadAdjustment(shape, "adj", hex ? 25000 : 29289, maximum);
+            var inset = PresetShapeAdjustmentMath.PolygonInset(boundsDip.Width, boundsDip.Height, adjustment, maximum);
+            return new(shape.Id, true, null,
+                [new("adj", hex ? "Hexagon inset" : "Octagon corner inset",
+                    new(boundsDip.Left + inset, boundsDip.Top), adjustment, 0, maximum)]);
         }
 
         if (shape.AutoShapeKind == DrawingShapeKind.Triangle)
@@ -472,6 +499,9 @@ public static class ShapeGeometryAdjustmentPlanner
 
         if (shape.CustomGeometry.Count > 0)
         {
+            if (!double.IsFinite(pointerDip.X) || !double.IsFinite(pointerDip.Y))
+                return new(false, null, null, InvalidHandleMessage);
+
             if (TryParseArcHandle(handleName, out var arcPathIndex, out var arcSegmentIndex, out var arcSlot) &&
                 arcPathIndex >= 0 && arcPathIndex < shape.CustomGeometry.Count)
             {
@@ -486,8 +516,8 @@ public static class ShapeGeometryAdjustmentPlanner
 
                 var arcWidth = PathWidth(arcPath, boundsDip);
                 var arcHeight = PathHeight(arcPath, boundsDip);
-                var rawX = Math.Clamp((pointerDip.X - boundsDip.Left) / boundsDip.Width * arcWidth, 0, arcWidth);
-                var rawY = Math.Clamp((pointerDip.Y - boundsDip.Top) / boundsDip.Height * arcHeight, 0, arcHeight);
+                var rawX = (pointerDip.X - boundsDip.Left) / boundsDip.Width * arcWidth;
+                var rawY = (pointerDip.Y - boundsDip.Top) / boundsDip.Height * arcHeight;
 
                 // The arc's start point is not one of its own parameters: the renderer always
                 // treats it as wherever the pen already sits (see TryGetArcStartTarget), so
@@ -539,14 +569,31 @@ public static class ShapeGeometryAdjustmentPlanner
 
             var pathWidth = PathWidth(path, boundsDip);
             var pathHeight = PathHeight(path, boundsDip);
-            var x = Math.Clamp((pointerDip.X - boundsDip.Left) / boundsDip.Width * pathWidth, 0, pathWidth);
-            var y = Math.Clamp((pointerDip.Y - boundsDip.Top) / boundsDip.Height * pathHeight, 0, pathHeight);
+            // DrawingML path coordinates and Bézier controls may lie outside the path extent.
+            var x = (pointerDip.X - boundsDip.Left) / boundsDip.Width * pathWidth;
+            var y = (pointerDip.Y - boundsDip.Top) / boundsDip.Height * pathHeight;
             return new(
                 true,
                 handleName,
                 null,
                 null,
                 new ShapeGeometryCustomPointMutationPlan(pathIndex, segmentIndex, x, y, slot));
+        }
+
+        if (shape.AutoShapeKind == DrawingShapeKind.CircularArrow)
+        {
+            var handle = CircularArrowGeometry.GetHandles(boundsDip, shape.PresetGeometryAdjustments)
+                .FirstOrDefault(h => h.Name == handleName);
+            if (handle is { Name: "adj1" })
+            {
+                var (radius, angle) = CircularArrowGeometry.FindHeadHandleValues(
+                    boundsDip, shape.PresetGeometryAdjustments, handle, pointerDip);
+                return new(true, handleName, radius, null, SecondaryValue: angle);
+            }
+            return handle is null
+                ? new(false, null, null, InvalidHandleMessage)
+                : new(true, handleName, CircularArrowGeometry.FindHandleValue(
+                    boundsDip, shape.PresetGeometryAdjustments, handle, pointerDip), null);
         }
 
         if (shape.AutoShapeKind is DrawingShapeKind.RoundedRectangle or DrawingShapeKind.Triangle or DrawingShapeKind.Star5 or DrawingShapeKind.Star8 or DrawingShapeKind.Explosion ||
@@ -632,6 +679,16 @@ public static class ShapeGeometryAdjustmentPlanner
             }
 
             return new(false, null, null, InvalidHandleMessage);
+        }
+
+        if (shape.AutoShapeKind is DrawingShapeKind.Hexagon or DrawingShapeKind.Octagon)
+        {
+            if (handleName != "adj")
+                return new(false, null, null, InvalidHandleMessage);
+            var maximum = shape.AutoShapeKind == DrawingShapeKind.Hexagon
+                ? PresetShapeAdjustmentMath.HexagonMaximum(boundsDip.Width, boundsDip.Height) : 50000;
+            var value = (pointerDip.X - boundsDip.Left) / Math.Min(boundsDip.Width, boundsDip.Height) * 100000;
+            return new(true, "adj", Math.Clamp(value, 0, maximum), null);
         }
 
         if (shape.AutoShapeKind is DrawingShapeKind.Chevron or DrawingShapeKind.HomePlate)
@@ -890,8 +947,8 @@ public static class ShapeGeometryAdjustmentPlanner
                             boundsDip.Left + x / pathWidth * boundsDip.Width,
                             boundsDip.Top + y / pathHeight * boundsDip.Height),
                         x,
-                        0,
-                        pathWidth));
+                        double.NegativeInfinity,
+                        double.PositiveInfinity));
                 }
 
                 if (segment.Kind == CustomSegmentKind.ArcTo &&
@@ -1076,16 +1133,22 @@ public static class ShapeGeometryAdjustmentPlanner
                     break;
                 case CustomSegmentKind.ArcTo:
                 {
-                    var startAngle = segment.StAng * Math.PI / 180.0;
-                    var endAngle = (segment.StAng + segment.SwAng) * Math.PI / 180.0;
+                    if (!DrawingMlCustomArc.IsFinite(segment))
+                    {
+                        if (index == segmentIndex)
+                            return false;
+                        break;
+                    }
                     var wR = segment.WR;
                     var hR = segment.HR;
-                    var cx = currentX - wR * Math.Cos(startAngle);
-                    var cy = currentY - hR * Math.Sin(startAngle);
+                    var startOffset = DrawingMlCustomArc.Offset(wR, hR, segment.StAng);
+                    var endOffset = DrawingMlCustomArc.Offset(wR, hR, segment.StAng % 360 + DrawingMlCustomArc.BoundedSweep(segment.SwAng));
+                    var cx = currentX - startOffset.X;
+                    var cy = currentY - startOffset.Y;
                     var arcStartX = currentX;
                     var arcStartY = currentY;
-                    var arcEndX = cx + wR * Math.Cos(endAngle);
-                    var arcEndY = cy + hR * Math.Sin(endAngle);
+                    var arcEndX = cx + endOffset.X;
+                    var arcEndY = cy + endOffset.Y;
                     if (index == segmentIndex)
                     {
                         centerX = cx;

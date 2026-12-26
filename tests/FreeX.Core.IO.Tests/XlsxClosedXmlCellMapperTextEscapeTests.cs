@@ -2,12 +2,34 @@ using System.IO.Compression;
 using System.Text;
 using ClosedXML.Excel;
 using FluentAssertions;
+using FreeX.Core.IO;
 using FreeX.Core.Model;
 
 namespace FreeX.Core.IO.Tests;
 
 public sealed class XlsxClosedXmlCellMapperTextEscapeTests
 {
+    [Theory]
+    [InlineData("_xD83C__xDF89_")]
+    [InlineData("literal _xD83C_ and 🎉")]
+    public void LiteralSurrogateLookingText_SurvivesWorkbookRoundTrip(string original)
+    {
+        var workbook = new Workbook("Text escapes");
+        var sheet = workbook.AddSheet("Sheet1");
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new TextValue(original));
+        var adapter = new XlsxFileAdapter();
+        using var first = new MemoryStream();
+        adapter.Save(workbook, first);
+        first.Position = 0;
+        var loaded = adapter.Load(first);
+        loaded.Sheets[0].GetCell(1, 1)!.Value.Should().BeOfType<TextValue>().Which.Value.Should().Be(original);
+        using var second = new MemoryStream();
+        adapter.Save(loaded, second);
+        second.Position = 0;
+        var reloaded = adapter.Load(second);
+        reloaded.Sheets[0].GetCell(1, 1)!.Value.Should().BeOfType<TextValue>().Which.Value.Should().Be(original);
+    }
+
     // Excel and ClosedXML write characters they cannot emit literally into a string-valued formula's
     // cached <v> using the OOXML _xHHHH_ escape (one entry per UTF-16 code unit). Unlike shared strings,
     // ClosedXML does NOT decode that cached <v> on read, so MapFormulaValue must reverse it. These cases
@@ -35,6 +57,8 @@ public sealed class XlsxClosedXmlCellMapperTextEscapeTests
     [Theory]
     [InlineData("🎉Another Thing")]   // emoji in a plain (shared-string) cell
     [InlineData("_x0041_")]           // literal "_x0041_" — ClosedXML's shared-string read already decodes it
+    [InlineData("_xD83C__xDF89_")]    // literal surrogate-looking escapes are also ordinary text
+    [InlineData("literal _xD83C_ and 🎉")] // mixed literal escape and actual astral text
     [InlineData("a_x0041_b🎉c")]      // mixed
     public void MapValue_LeavesAlreadyDecodedSharedStringTextUntouched(string original)
     {

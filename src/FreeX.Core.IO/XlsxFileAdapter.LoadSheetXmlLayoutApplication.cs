@@ -71,7 +71,7 @@ public sealed partial class XlsxFileAdapter
         // Keep ordinary filter materialization at its original layout boundary. Structured-table
         // filters are loaded later by XlsxFileAdapter and depend on raw row visibility still being
         // available to their own ownership pass.
-        XlsxWorksheetAutoFilterMapper.MaterializeFilters(sheet);
+        XlsxWorksheetAutoFilterMapper.MaterializeFilters(sheet, workbook);
         var worksheetFilterHadPersistedVisibility = false;
         if (layout.AutoFilter is { Reference: { Length: > 0 } autoFilterReference })
         {
@@ -91,11 +91,8 @@ public sealed partial class XlsxFileAdapter
         sheet.PrintCopies = layout.PrintCopies;
         sheet.FitToPage = layout.FitToPage;
         sheet.AutoPageBreaks = layout.AutoPageBreaks;
-        if (layout.PrintQualityDpi is { } printQualityDpi)
-            sheet.PrintQualityDpi = printQualityDpi;
-        sheet.PrintQualityVerticalDpi = layout.PrintQualityVerticalDpi == sheet.PrintQualityDpi
-            ? null
-            : layout.PrintQualityVerticalDpi;
+        sheet.PrintQualityDpi = layout.PrintQualityDpi;
+        sheet.PrintQualityVerticalDpi = layout.PrintQualityVerticalDpi;
         sheet.PageMarginsMetadata = layout.PageMarginsMetadata;
         sheet.PrintOptionsMetadata = layout.PrintOptionsMetadata;
         sheet.PageSetupMetadata = layout.PageSetupMetadata;
@@ -224,6 +221,7 @@ public sealed partial class XlsxFileAdapter
             picture.SourceXlsxAspectLock = picture.LockAspectRatio;
             picture.PrintObject = picturePart.PrintObject;
             picture.SourceXlsxPrintObject = picturePart.PrintObject;
+            XlsxPictureSnapshotSourceState.Capture(picture);
             sheet.Pictures.Add(picture);
             AddLoadedDrawingObjectOrder(
                 loadedDrawingObjectOrder,

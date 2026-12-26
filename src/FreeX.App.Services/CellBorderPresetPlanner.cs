@@ -79,10 +79,11 @@ public static class CellBorderPresetPlanner
         GridRange range,
         CellAddress address,
         BorderStyle style = BorderStyle.Thin,
-        CellColor? color = null)
+        CellColor? color = null,
+        WorkbookThemeColorReference? themeColor = null)
     {
         var borderColor = color ?? CellColor.Black;
-        return preset switch
+        var diff = preset switch
         {
             CellBorderPreset.All => BorderShortcutService.GetAllBorderDiff(style, borderColor),
             CellBorderPreset.Outside => BorderShortcutService.GetOutlineBorderDiff(range, address, style, borderColor),
@@ -111,6 +112,18 @@ public static class CellBorderPresetPlanner
             CellBorderPreset.TopAndDoubleBottom =>
                 BorderShortcutService.GetTopAndBottomBorderDiff(range, address, style, BorderStyle.Double, borderColor),
             _ => throw new ArgumentOutOfRangeException(nameof(preset), preset, null)
+        };
+        if (themeColor is not { } link)
+            return diff;
+
+        CellBorder? Link(CellBorder? border) => border is { Style: not BorderStyle.None } value
+            ? value with { ThemeColor = link } : border;
+        return diff with
+        {
+            BorderTop = Link(diff.BorderTop),
+            BorderRight = Link(diff.BorderRight),
+            BorderBottom = Link(diff.BorderBottom),
+            BorderLeft = Link(diff.BorderLeft)
         };
     }
 

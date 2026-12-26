@@ -19,19 +19,37 @@ public sealed class BookmarkUndoParityTests
         editor.CaretPosition = editor.Document.Blocks.OfType<WpfParagraph>().Single().ContentStart;
 
         editor.SetBookmarkAtCaret("replacement");
-        CurrentNames(editor).Should().Equal("replacement", "sibling");
-        editor.BookmarkNames().Should().Equal("replacement", "sibling");
+        CurrentNames(editor).Should().Equal("old", "sibling", "replacement");
+        editor.BookmarkNames().Should().Equal("old", "sibling", "replacement");
         editor.Undo();
         CurrentNames(editor).Should().Equal("old", "sibling");
         editor.Redo();
-        CurrentNames(editor).Should().Equal("replacement", "sibling");
+        CurrentNames(editor).Should().Equal("old", "sibling", "replacement");
 
         editor.RemoveBookmark("sibling");
-        CurrentNames(editor).Should().Equal("replacement");
+        CurrentNames(editor).Should().Equal("old", "replacement");
         editor.Undo();
-        CurrentNames(editor).Should().Equal("replacement", "sibling");
+        CurrentNames(editor).Should().Equal("old", "sibling", "replacement");
         editor.Redo();
-        CurrentNames(editor).Should().Equal("replacement");
+        CurrentNames(editor).Should().Equal("old", "replacement");
+    }
+
+    [StaFact]
+    public void GoToBookmark_PlacesCaretAtTheAuthoredBoundary()
+    {
+        var paragraph = new Paragraph("Prefix");
+        paragraph.Runs.Add(new Run("Target"));
+        paragraph.BookmarkNames.Add("Mark");
+        paragraph.BookmarkBoundaries.Add(new BookmarkBoundary("pair", BookmarkBoundaryKind.Start, 1, "Mark"));
+        paragraph.BookmarkBoundaries.Add(new BookmarkBoundary("pair", BookmarkBoundaryKind.End, 2));
+        var document = new TextDocument();
+        document.Blocks.Add(paragraph);
+        var editor = new DocumentView();
+        editor.LoadModel(document);
+
+        editor.GoToBookmark("Mark").Should().BeTrue();
+        editor.BodyTextRangeForTest().Should().Be(new DocumentTextRange(
+            new DocumentTextPosition(0, 6), new DocumentTextPosition(0, 6)));
     }
 
     // Confirmed HIGH finding: Insert Bookmark allowed a duplicate name. SetBookmarkAtCaret must reject a

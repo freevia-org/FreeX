@@ -137,7 +137,7 @@ public sealed partial class PivotTableRefreshServiceTests
     // -----------------------------------------------------------------------
 
     [Fact]
-    public void Refresh_MinOverAllTextValues_ProducesBlankCell()
+    public void Refresh_MinOverAllTextValues_ProducesZero()
     {
         var workbook = new Workbook("PivotMinTextParity");
         var sheet = workbook.AddSheet("Data");
@@ -163,13 +163,12 @@ public sealed partial class PivotTableRefreshServiceTests
         PivotTableRefreshService.Refresh(workbook, sheet, pivot);
 
         Text(sheet, "D3").Should().Be("East");
-        // Excel shows blank (empty cell) when min has no numeric values, not 0
         var cellValue = sheet.GetCell(Addr(sheet, "E3"))?.Value;
-        cellValue.Should().BeOfType<BlankValue>("min of all-text group should be blank, not 0");
+        cellValue.Should().Be(new NumberValue(0));
     }
 
     [Fact]
-    public void Refresh_MaxOverAllTextValues_ProducesBlankCell()
+    public void Refresh_MaxOverAllTextValues_ProducesZero()
     {
         var workbook = new Workbook("PivotMaxTextParity");
         var sheet = workbook.AddSheet("Data");
@@ -192,11 +191,11 @@ public sealed partial class PivotTableRefreshServiceTests
         PivotTableRefreshService.Refresh(workbook, sheet, pivot);
 
         var cellValue = sheet.GetCell(Addr(sheet, "E3"))?.Value;
-        cellValue.Should().BeOfType<BlankValue>("max of all-text group should be blank, not 0");
+        cellValue.Should().Be(new NumberValue(0));
     }
 
     [Fact]
-    public void Refresh_ProductOverAllTextValues_ProducesBlankCell()
+    public void Refresh_ProductOverAllTextValues_ProducesZero()
     {
         var workbook = new Workbook("PivotProductTextParity");
         var sheet = workbook.AddSheet("Data");
@@ -219,7 +218,7 @@ public sealed partial class PivotTableRefreshServiceTests
         PivotTableRefreshService.Refresh(workbook, sheet, pivot);
 
         var cellValue = sheet.GetCell(Addr(sheet, "E3"))?.Value;
-        cellValue.Should().BeOfType<BlankValue>("product of all-text group should be blank, not 0");
+        cellValue.Should().Be(new NumberValue(0));
     }
 
     [Fact]

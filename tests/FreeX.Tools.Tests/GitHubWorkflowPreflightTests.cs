@@ -29,7 +29,7 @@ public sealed class GitHubWorkflowPreflightTests
         workflow.Should().NotContain("contents: write");
         workflow.Should().NotContain("pull_request_target");
         workflow.Should().Contain("runs-on: ${{ inputs.runner_pool == 'self-hosted' && matrix.app == 'FreeX' && matrix.platform == 'windows' && 'freex-i5-windows' || inputs.runner_pool == 'self-hosted' && matrix.app == 'FreeX' && matrix.platform == 'linux' && 'freex-i5-linux' || matrix.runner }}");
-        workflow.Should().Contain("timeout-minutes: 45");
+        workflow.Should().Contain("timeout-minutes: ${{ matrix.app == 'FreeX' && matrix.platform == 'windows' && matrix.gateId == 'freex-avalonia' && 90 || 45 }}");
         workflow.Should().Contain("actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1");
         workflow.Should().Contain("persist-credentials: false");
         workflow.Should().Contain("fetch-depth: ${{ matrix.fetchDepth }}");

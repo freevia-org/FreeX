@@ -6,6 +6,26 @@ namespace FreeW.App.Presentation.Tests.Editing;
 public sealed class DocumentDesignEditingCoordinatorTests
 {
     [Fact]
+    public void PageColor_IsDocumentWideEvenWhenCaretIsInAnEarlierSection()
+    {
+        var document = TextDocument.CreateEmpty();
+        var firstSection = new PageSettings();
+        document.Blocks.Insert(0, new Paragraph("First")
+        {
+            SectionBreak = new Section(firstSection, SectionBreakKind.NextPage)
+        });
+        var session = SessionWith(document);
+
+        session.Design.SetPageColor("123456", 0).Applied.Should().BeTrue();
+        document.Page.BackgroundColorHex.Should().Be("#123456");
+        firstSection.BackgroundColorHex.Should().BeNull();
+        session.Commands.Undo().Should().BeTrue();
+        document.Page.BackgroundColorHex.Should().BeNull();
+        session.Commands.Redo().Should().BeTrue();
+        document.Page.BackgroundColorHex.Should().Be("#123456");
+    }
+
+    [Fact]
     public void PageSurfaceMutationsNormalizeAndRestoreCompleteState()
     {
         var document = TextDocument.CreateEmpty();

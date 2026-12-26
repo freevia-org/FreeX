@@ -22,6 +22,8 @@ public sealed class ApplyStyleCommand : IWorkbookCommand, IEstimatesMemory
     private readonly StyleDiff _diff;
     private List<(CellAddress Address, Cell? OldCell, StyleOnlyCellState StyleState)>? _snapshot;
     private List<(CellAddress Address, IReadOnlyList<CellTextRun> OldRuns)>? _richTextSnapshot;
+    private Dictionary<uint, StyleId?>? _protectionAxisSnapshot;
+    private bool _protectionAxisIsRow;
 
     private const int BytesPerCell = 200;
 
@@ -53,6 +55,8 @@ public sealed class ApplyStyleCommand : IWorkbookCommand, IEstimatesMemory
             return validationOutcome;
 
         _snapshot = [];
+        _protectionAxisSnapshot = null;
+        _richTextSnapshot = null;
         var styleCache = new Dictionary<StyleId, StyleId>();
 
         // Compute the zone in which we will CREATE new style-only entries for empty cells.
@@ -195,6 +199,27 @@ public sealed class ApplyStyleCommand : IWorkbookCommand, IEstimatesMemory
             }
         }
 
+        // A whole-row/column protection format must also cover empty cells outside the
+        // used range. Preserve that default without materializing the entire worksheet axis.
+        if (_diff.Locked is not null || _diff.Hidden is not null)
+        {
+            if (commandSource is StyleOnlySource.Row or StyleOnlySource.Column)
+            {
+                _protectionAxisIsRow = commandSource == StyleOnlySource.Row;
+                var styles = _protectionAxisIsRow ? sheet.RowStyles : sheet.ColumnStyles;
+                var first = _protectionAxisIsRow ? _range.Start.Row : _range.Start.Col;
+                var last = _protectionAxisIsRow ? _range.End.Row : _range.End.Col;
+                _protectionAxisSnapshot = [];
+                for (var index = first; index <= last; index++)
+                {
+                    var previous = styles.TryGetValue(index, out var existing) ? existing : (StyleId?)null;
+                    _protectionAxisSnapshot[index] = previous;
+                    styles[index] = StyleDiffStyleCache.GetOrRegister(
+                        ctx.Workbook, _diff, previous ?? StyleId.Default, styleCache);
+                }
+            }
+        }
+
         // Report the affected cells (mirroring PropagateCalculatedColumnCommand's use of its own
         // snapshot) so WorkbookSession's undo/redo selection-restore path (ApplySuccessfulHistoryResult
         // / CommandOutcome.AffectedCells contract) knows which sheet and range this style command
@@ -231,6 +256,14 @@ public sealed class ApplyStyleCommand : IWorkbookCommand, IEstimatesMemory
     /// <summary>r246: every snapshot this command keeps -- see the r237 invariant.</summary>
     private bool NothingChanged(Sheet sheet)
     {
+        if (_protectionAxisSnapshot is not null)
+        {
+            var styles = _protectionAxisIsRow ? sheet.RowStyles : sheet.ColumnStyles;
+            foreach (var (index, previous) in _protectionAxisSnapshot)
+                if (!styles.TryGetValue(index, out var current) || current != previous)
+                    return false;
+        }
+
         if (_snapshot is not null)
         {
             foreach (var (address, oldCell, styleState) in _snapshot)
@@ -262,6 +295,17 @@ public sealed class ApplyStyleCommand : IWorkbookCommand, IEstimatesMemory
     {
         if (_snapshot is null) return;
         var sheet = ctx.GetSheet(_sheetId);
+        if (_protectionAxisSnapshot is not null)
+        {
+            var styles = _protectionAxisIsRow ? sheet.RowStyles : sheet.ColumnStyles;
+            foreach (var (index, previous) in _protectionAxisSnapshot)
+            {
+                if (previous is { } style)
+                    styles[index] = style;
+                else
+                    styles.Remove(index);
+            }
+        }
         foreach (var (addr, oldCell, styleState) in _snapshot)
         {
             if (oldCell is null)

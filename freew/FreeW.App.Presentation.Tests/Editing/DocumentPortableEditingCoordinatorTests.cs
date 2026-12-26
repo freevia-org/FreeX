@@ -257,6 +257,27 @@ public sealed class DocumentTableEditingCoordinatorTests
     }
 
     [Fact]
+    public void RectangularMergeCarriesEveryCellInReadingOrderAndUndoRestoresIt()
+    {
+        var table = Table.Create(2, 2);
+        table.Rows[0].Cells[0] = new TableCell("A");
+        table.Rows[0].Cells[1] = new TableCell("B");
+        table.Rows[1].Cells[0] = new TableCell("C");
+        table.Rows[1].Cells[1] = new TableCell("D");
+        var session = SessionWith(table);
+
+        session.Tables.MergeCells(new DocumentTableCellAddress(0, 0, 0), new DocumentTableCellAddress(0, 1, 1))
+            .Applied.Should().BeTrue();
+        table.Rows[0].Cells[0].Paragraphs.Select(p => p.PlainText).Should().Equal("A", "B", "C", "D");
+        table.Rows[1].Cells[0].Paragraphs.Select(p => p.PlainText).Should().Equal(string.Empty);
+        session.Commands.Undo().Should().BeTrue();
+        table.Rows[0].Cells.Select(c => c.Paragraphs[0].PlainText).Should().Equal("A", "B");
+        table.Rows[1].Cells.Select(c => c.Paragraphs[0].PlainText).Should().Equal("C", "D");
+        session.Commands.Redo().Should().BeTrue();
+        table.Rows[0].Cells[0].Paragraphs.Select(p => p.PlainText).Should().Equal("A", "B", "C", "D");
+    }
+
+    [Fact]
     public void MergeCellsOnASingleColumnSelectionStillOnlyMergesVertically()
     {
         // Sibling no-regression test: a selection confined to one column (multiple rows, single
@@ -1314,6 +1335,62 @@ public sealed class DocumentReferenceEditingCoordinatorTests
     }
 
     [Fact]
+    public void UpdateFields_RefreshesCitationsInNotesAndComments()
+    {
+        var document = TextDocument.CreateEmpty();
+        document.Sources.Add(new Source { Tag = "Sm24", Author = "Smith", Year = "2024" });
+        var foot = Run.ComplexFieldRun(" CITATION Sm24 ", "old foot");
+        var end = Run.ComplexFieldRun(" CITATION Sm24 ", "old end");
+        var commentRun = Run.ComplexFieldRun(" CITATION Sm24 ", "old comment");
+        document.Footnotes[1] = new Footnote(1);
+        document.Footnotes[1].Content.Add(new Paragraph { Runs = { foot } });
+        document.Endnotes[2] = new Endnote(2);
+        document.Endnotes[2].Content.Add(new Paragraph { Runs = { end } });
+        var comment = new Comment(3);
+        comment.Content.Add(new Paragraph { Runs = { commentRun } });
+        document.Comments[3] = comment;
+        var session = new DocumentEditingSession();
+        session.LoadDocument(document);
+
+        session.References.UpdateFields();
+
+        new[] { foot.Text, end.Text, commentRun.Text }.Should().Equal("(Smith, 2024)", "(Smith, 2024)", "(Smith, 2024)");
+    }
+
+    [Fact]
+    public void UpdateFields_RefreshesIndependentImportedBibliographiesWithoutDeletingProse()
+    {
+        var first = new ComplexField(@" BIBLIOGRAPHY \l 2057 ");
+        var second = new ComplexField(@" BIBLIOGRAPHY \l 1033 ");
+        var prose = new Paragraph("Between");
+        var document = new TextDocument
+        {
+            Blocks =
+            {
+                new Paragraph("References heading"),
+                new Paragraph("Old") { StyleId = "Bibliography", SpanningFieldStart = first,
+                    SpanningFieldOwner = first, EndsSpanningField = true },
+                prose,
+                new Paragraph("Old again") { StyleId = "Bibliography", SpanningFieldStart = second,
+                    SpanningFieldOwner = second, EndsSpanningField = true }
+            }
+        };
+        document.Sources.Add(new Source { Tag = "Sm24", Author = "Smith", Title = "Work", Year = "2024" });
+        var session = new DocumentEditingSession();
+        session.LoadDocument(document);
+
+        var result = session.References.UpdateFields();
+
+        result.RefreshedGeneratedRegionCount.Should().Be(2);
+        document.Blocks[2].Should().BeSameAs(prose);
+        ((Paragraph)document.Blocks[1]).SpanningFieldOwner.Should().BeSameAs(first);
+        ((Paragraph)document.Blocks[3]).SpanningFieldOwner.Should().BeSameAs(second);
+        ((Paragraph)document.Blocks[1]).PlainText.Should().Contain("Smith");
+        session.Commands.Undo().Should().BeTrue();
+        ((Paragraph)document.Blocks[3]).PlainText.Should().Be("Old again");
+    }
+
+    [Fact]
     public void BibliographyInsertAndRefreshOwnInsertionCaretAndAtomicUndo()
     {
         var lead = new Paragraph("Lead");
@@ -2317,6 +2394,31 @@ public sealed class DocumentReferenceEditingCoordinatorTests
         session.References.TrySetBookmark(0, "Target").Should().Be(BookmarkInsertOutcome.Applied);
 
         ((Paragraph)document.Blocks[0]).BookmarkNames.Should().Equal("Target");
+    }
+
+    [Fact]
+    public void TrySetBookmark_ResolvesNestedTargetsAndChecksOtherParagraphsInTheSameTable()
+    {
+        var document = TextDocument.CreateEmpty();
+        var outer = Table.Create(1, 2);
+        var inner = Table.Create(1, 1);
+        outer.Rows[0].Cells[0].NestedTables.Add(inner);
+        document.Blocks.Add(outer);
+        var first = inner.Rows[0].Cells[0].Paragraphs[0];
+        var second = outer.Rows[0].Cells[1].Paragraphs[0];
+        var session = new DocumentEditingSession();
+        session.LoadDocument(document);
+
+        session.References.TrySetBookmark(first, "Shared").Should().Be(BookmarkInsertOutcome.Applied);
+        session.References.TrySetBookmark(first, "Shared").Should().Be(BookmarkInsertOutcome.Applied);
+        session.References.TrySetBookmark(second, "Shared").Should().Be(BookmarkInsertOutcome.DuplicateName);
+        session.References.TrySetBookmark(second, "Other").Should().Be(BookmarkInsertOutcome.Applied);
+        second.BookmarkNames.Should().Equal("Other");
+        session.Commands.Undo().Should().BeTrue();
+        second.BookmarkNames.Should().BeEmpty();
+        session.Commands.Redo().Should().BeTrue();
+        second.BookmarkNames.Should().Equal("Other");
+        session.References.TrySetBookmark(new Paragraph("Detached"), "No").Should().Be(BookmarkInsertOutcome.Invalid);
     }
 
     // Confirmed HIGH finding, other half: Bookmark Manager Delete must target only the selected instance.
