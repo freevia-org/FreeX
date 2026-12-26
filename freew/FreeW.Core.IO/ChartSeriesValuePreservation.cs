@@ -28,6 +28,22 @@ internal static class ChartSeriesValuePreservation
                 continue;
             var chart = group.Single();
             var chartPart = parts.FirstOrDefault(part => part.PartName == group.Key);
+            if (chartPart is not null && chart.Source!.Fingerprint != ChartSourceFingerprint.Compute(chart)
+                && chart.Source.DataIndependentFingerprint == ChartSourceFingerprint.ComputeWithoutData(chart)
+                && chart.Kind is not (ChartKind.Scatter or ChartKind.Bubble)
+                && TryUpdateLiteralValues(chart, chartPart, out var literalData, updateLabels: true))
+            {
+                replacements[chartPart.PartName] = literalData;
+                continue;
+            }
+            if (chartPart is not null
+                && chart.Source!.Fingerprint != ChartSourceFingerprint.Compute(chart)
+                && chart.Source!.SeriesValuesIndependentFingerprint == ChartSourceFingerprint.ComputeWithoutSeriesValues(chart)
+                && TryUpdateLiteralValues(chart, chartPart, out var literalChart))
+            {
+                replacements[chartPart.PartName] = literalChart;
+                continue;
+            }
             // Multi-level category workbooks may require a different column layout from the imported cache.
             if (chartPart is not null && chart.CategoryParentLevels.Count == 0
                 && chart.Source!.SizeIndependentFingerprint != ChartSourceFingerprint.ComputeWithoutSize(chart)
@@ -61,6 +77,89 @@ internal static class ChartSeriesValuePreservation
         }
         return replacements.Count == 0 ? parts : parts.Select(part =>
             replacements.GetValueOrDefault(part.PartName, part)).ToArray();
+    }
+
+    private static bool TryUpdateLiteralValues(Chart chart, PreservedPart part, out PreservedPart updated, bool updateLabels = false)
+    {
+        updated = null!;
+        try
+        {
+            var xml = Load(part.Bytes);
+            if (xml.Root?.Element(C + "externalData") is not null)
+                return false;
+            var series = xml.Root?.Element(C + "chart")?.Element(C + "plotArea")?.Elements()
+                .SelectMany(plot => plot.Elements(C + "ser")).ToList() ?? [];
+            if (chart.Kind == ChartKind.Combo)
+                series = series.OrderBy(s => (int?)s.Element(C + "order")?.Attribute("val") ?? int.MaxValue).ToList();
+            if (series.Count != chart.Series.Count || series.Count == 0)
+                return false;
+
+            for (var i = 0; i < series.Count; i++)
+            {
+                if (updateLabels && (!UpdateLiteralLabels(series[i].Element(C + "cat"), chart.Categories)
+                    || !UpdateLiteralSeriesName(series[i].Element(C + "tx"), chart.Series[i].Name)))
+                    return false;
+                var source = series[i].Element(C + (chart.Kind is ChartKind.Scatter or ChartKind.Bubble ? "yVal" : "val"));
+                var literal = source?.Element(C + "numLit");
+                var points = literal?.Elements(C + "pt").ToArray() ?? [];
+                var values = chart.Series[i].Values;
+                if (literal is null || points.Length != values.Count)
+                    return false;
+                var seen = new HashSet<int>();
+                foreach (var point in points)
+                {
+                    if (!int.TryParse((string?)point.Attribute("idx"), NumberStyles.None, CultureInfo.InvariantCulture, out var index)
+                        || index < 0 || index >= values.Count || !seen.Add(index) || !double.IsFinite(values[index])
+                        || point.Element(C + "v") is not { } value)
+                        return false;
+                    value.Value = values[index].ToString("R", CultureInfo.InvariantCulture);
+                }
+            }
+            updated = part with { Bytes = Save(xml) };
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or XmlException or ArgumentException or OverflowException)
+        {
+            return false;
+        }
+    }
+
+    private static bool UpdateLiteralLabels(XElement? source, IReadOnlyList<string> labels)
+    {
+        var literal = source?.Element(C + "strLit");
+        var cache = literal ?? source?.Element(C + "strRef")?.Element(C + "strCache");
+        var points = cache?.Elements(C + "pt").ToArray() ?? [];
+        if (cache is null || points.Length != labels.Count)
+            return false;
+        var seen = new HashSet<int>();
+        foreach (var point in points)
+        {
+            if (!int.TryParse((string?)point.Attribute("idx"), NumberStyles.None, CultureInfo.InvariantCulture, out var index)
+                || index < 0 || index >= labels.Count || !seen.Add(index) || point.Element(C + "v") is not { } value)
+                return false;
+            if (value.Value != labels[index])
+            {
+                if (literal is null)
+                    return false;
+                value.Value = labels[index];
+            }
+        }
+        return true;
+    }
+
+    private static bool UpdateLiteralSeriesName(XElement? source, string? name)
+    {
+        if (source is null)
+            return name is null;
+        if (source.Element(C + "v") is { } value)
+        {
+            if (name is null)
+                return false;
+            value.Value = name;
+            return true;
+        }
+        var cached = source.Element(C + "strRef")?.Element(C + "strCache")?.Elements(C + "pt").ToArray();
+        return cached is { Length: 1 } && cached[0].Element(C + "v")?.Value == name;
     }
 
     public static bool WasUpdated(Chart chart, IReadOnlyList<PreservedPart> parts, IReadOnlyList<PreservedPart> original)
