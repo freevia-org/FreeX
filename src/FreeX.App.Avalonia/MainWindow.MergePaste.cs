@@ -9,6 +9,7 @@ using FreeX.App.Presentation.Editing;
 using FreeX.App.Services;
 using FreeX.Core.Commands;
 using FreeX.Core.Model;
+using Free.Shared.AppServices;
 
 // GOTCHA: an unqualified HorizontalAlignment inside a MainWindow partial resolves to the
 // Avalonia.Controls.Control.HorizontalAlignment property, not the layout enum. Alias the enum
@@ -285,10 +286,38 @@ public sealed partial class MainWindow
         if (!TryCommitPendingFormulaEdit())
             return;
 
-        var choice = await PromptPasteSpecialModeAsync();
+        var pasteSession = _session;
+        var observation = await ReadClipboardTextForPastePlanningAsync();
+        if (!CanContinueClipboardPaste(pasteSession) || !observation.Available || observation.ReadFailed)
+            return;
+
+        PlatformClipboardImage? picture = null;
+        var isInternalCopy = SharedWorkbookClipboard.Content is { } snapshot &&
+            string.Equals(snapshot.Marker, observation.Marker, StringComparison.Ordinal);
+        if (string.IsNullOrEmpty(observation.Text) && !isInternalCopy)
+        {
+            var imageRead = await _platformClipboard.ReadAsync(PlatformClipboardReadRequest.Image);
+            if (!CanContinueClipboardPaste(pasteSession))
+                return;
+            if (imageRead.Status == PlatformClipboardReadStatus.Success &&
+                imageRead.Value?.Image is { PngBytes.Length: > 0 } image)
+                picture = image;
+            else if (!SharedWorkbookClipboard.HasContent && string.IsNullOrEmpty(observation.Text))
+                return;
+        }
+
+        var choice = await PromptPasteSpecialModeAsync(pictureOnly: picture is not null);
+        if (!CanContinueClipboardPaste(pasteSession))
+            return;
         if (choice is not { } selection)
         {
             RefreshShell(_statusText.Text ?? UiText.Get("TableLoc_Ready"));
+            return;
+        }
+
+        if (picture is not null)
+        {
+            PasteClipboardImage(picture);
             return;
         }
 
@@ -332,7 +361,7 @@ public sealed partial class MainWindow
     /// Shows the native dialog and returns the shared typed selection, or <c>null</c>. The shared
     /// catalog supplies content order, action policy, labels, stable identities, and default state.
     /// </summary>
-    internal async Task<PasteSpecialDialogSelection?> PromptPasteSpecialModeAsync()
+    internal async Task<PasteSpecialDialogSelection?> PromptPasteSpecialModeAsync(bool pictureOnly = false)
     {
         PasteSpecialDialogSelection? result = null;
         var surface = PasteSpecialPlanner.Surface;
@@ -374,8 +403,8 @@ public sealed partial class MainWindow
             {
                 Content = UiText.Get(choice.WpfLabelTextKey),
                 GroupName = "PasteSpecialMode",
-                IsChecked = choice.IsDefault,
-                IsEnabled = choice.IsEnabled,
+                IsChecked = pictureOnly ? choice.Mode == PasteSpecialDialogMode.Picture : choice.IsDefault,
+                IsEnabled = pictureOnly ? choice.Mode == PasteSpecialDialogMode.Picture : choice.IsEnabled,
                 Tag = choice,
                 // WPF: a ~16px radio with a 6px bottom margin; the compact radio here is a 20px row.
                 Margin = new Thickness(0, 0, 0, 2),
@@ -405,6 +434,8 @@ public sealed partial class MainWindow
         var skipBlanksBox = CreateAvaloniaToggle(surface.GetToggle(PasteSpecialToggleKind.SkipBlanks));
         var transposeBox = CreateAvaloniaToggle(surface.GetToggle(PasteSpecialToggleKind.Transpose));
         var keepColumnWidthsBox = CreateAvaloniaToggle(surface.GetToggle(PasteSpecialToggleKind.KeepColumnWidths));
+        if (pictureOnly)
+            skipBlanksBox.IsEnabled = transposeBox.IsEnabled = keepColumnWidthsBox.IsEnabled = false;
 
         // WPF toggle margins are (0,0,0,8) / (0,4,0,8) / (0,0,0,8) around ~16px check boxes; the
         // compact check box here is a 20px row, so 4px keeps the same 24px pitch.
@@ -431,7 +462,7 @@ public sealed partial class MainWindow
                 Content = UiText.Get(operation.WpfLabelTextKey),
                 GroupName = "PasteSpecialOperation",
                 IsChecked = operation.IsDefault,
-                IsEnabled = operation.IsEnabled,
+                IsEnabled = !pictureOnly && operation.IsEnabled,
                 Tag = operation.Operation,
                 Margin = new Thickness(0, 0, 12, 2),
             };
@@ -459,7 +490,7 @@ public sealed partial class MainWindow
             Content = pasteLinkAction.ResolveAvaloniaLabel(UiText.Get),
             // WPF footer: Paste Link 96 wide, OK and Cancel 80 wide, 8px apart.
             MinWidth = 96,
-            IsEnabled = pasteLinkAction.IsEnabled,
+            IsEnabled = !pictureOnly && pasteLinkAction.IsEnabled,
         };
         ApplyDataOpsButtonChrome(pasteLinkButton);
         AutomationProperties.SetAutomationId(pasteLinkButton, pasteLinkAction.AvaloniaAutomationId);

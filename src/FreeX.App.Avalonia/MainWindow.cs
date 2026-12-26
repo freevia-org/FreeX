@@ -28770,6 +28770,12 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         if (read.Status != PlatformClipboardReadStatus.Success
             || read.Value is not { PngBytes.Length: > 0 } image)
             return false;
+        PasteClipboardImage(image);
+        return true;
+    }
+
+    private void PasteClipboardImage(PlatformClipboardImage image)
+    {
         var pngBytes = image.PngBytes;
         var pixelWidth = image.PixelWidth ?? 0;
         var pixelHeight = image.PixelHeight ?? 0;
@@ -28784,12 +28790,11 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         if (!result.Success)
         {
             ShowEditIssue(result.ErrorMessage ?? UiText.Get("MainLoc_PastePictureFailed"));
-            return true;
+            return;
         }
 
         SetClipboardMarquee(null, isCut: false);
         RefreshShell(UiText.Format("MainLoc_PastedPictureAt", FormatCellReference(destination)));
-        return true;
     }
 
     internal async Task<bool> TryPasteExternalClipboardImageAsync()
