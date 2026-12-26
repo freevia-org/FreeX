@@ -315,8 +315,7 @@ public static class FormulaTraceOverlayPlanner
         private readonly FormulaTraceViewportProjection _projection;
         private readonly double[]? _sequentialRowTops;
         private readonly double[]? _sequentialColumnLefts;
-        private readonly Dictionary<uint, int>? _rowIndices;
-        private readonly Dictionary<uint, int>? _columnIndices;
+        private readonly bool _preferLastOccurrence;
         private readonly uint _firstRow;
         private readonly uint _lastRow;
         private readonly uint _firstCol;
@@ -335,15 +334,7 @@ public static class FormulaTraceOverlayPlanner
             _lastRow = _hasRows ? _rows[^1].Row : 0;
             _firstCol = _hasColumns ? _columns[0].Col : 0;
             _lastCol = _hasColumns ? _columns[^1].Col : 0;
-            _rowIndices = projection.PreferLastMetricOccurrence ? new Dictionary<uint, int>() : null;
-            _columnIndices = projection.PreferLastMetricOccurrence ? new Dictionary<uint, int>() : null;
-            if (_rowIndices is not null && _columnIndices is not null)
-            {
-                for (var i = 0; i < _rows.Count; i++)
-                    _rowIndices[_rows[i].Row] = i;
-                for (var i = 0; i < _columns.Count; i++)
-                    _columnIndices[_columns[i].Col] = i;
-            }
+            _preferLastOccurrence = projection.PreferLastMetricOccurrence;
 
             if (projection.PositionMode == FormulaTraceMetricPositionMode.SequentialVisibleMetrics)
             {
@@ -382,13 +373,13 @@ public static class FormulaTraceOverlayPlanner
         }
 
         private int FindRowMetricIndex(uint row) =>
-            _rowIndices is not null
-                ? _rowIndices.GetValueOrDefault(row, -1)
+            _preferLastOccurrence
+                ? FindLastMetricIndex(_rows, row, static metric => metric.Row)
                 : FindMetricIndex(_rows, row, _firstRow, _lastRow, static metric => metric.Row);
 
         private int FindColumnMetricIndex(uint column) =>
-            _columnIndices is not null
-                ? _columnIndices.GetValueOrDefault(column, -1)
+            _preferLastOccurrence
+                ? FindLastMetricIndex(_columns, column, static metric => metric.Col)
                 : FindMetricIndex(_columns, column, _firstCol, _lastCol, static metric => metric.Col);
     }
 
@@ -420,6 +411,22 @@ public static class FormulaTraceOverlayPlanner
         }
 
         return positions;
+    }
+
+    // Overlapping split panes can list the same row or column more than once; the last
+    // occurrence wins. A backwards scan avoids allocating a lookup per layout pass.
+    private static int FindLastMetricIndex<TMetric>(
+        IReadOnlyList<TMetric> metrics,
+        uint address,
+        Func<TMetric, uint> getAddress)
+    {
+        for (var i = metrics.Count - 1; i >= 0; i--)
+        {
+            if (getAddress(metrics[i]) == address)
+                return i;
+        }
+
+        return -1;
     }
 
     private static int FindMetricIndex<TMetric>(
