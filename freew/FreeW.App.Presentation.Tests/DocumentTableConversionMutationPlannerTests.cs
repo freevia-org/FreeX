@@ -37,6 +37,20 @@ public sealed class DocumentTableConversionMutationPlannerTests
         document.Blocks.Should().HaveCount(3);
     }
 
+    [Theory]
+    [InlineData(0, 2)]
+    [InlineData(1, 0)]
+    [InlineData(0, 0)]
+    public void Text_to_table_rejects_noncontiguous_or_unordered_indices(int first, int last)
+    {
+        var document = new TextDocument();
+        document.Blocks.Add(new Paragraph("A"));
+        document.Blocks.Add(new Paragraph("B"));
+        document.Blocks.Add(new Paragraph("C"));
+
+        DocumentTableConversionMutationPlanner.PlanTextToTable(document, [first, last], ',').Should().BeNull();
+    }
+
     [Fact]
     public void Text_to_table_rejects_empty_invalid_and_nonparagraph_ranges()
     {

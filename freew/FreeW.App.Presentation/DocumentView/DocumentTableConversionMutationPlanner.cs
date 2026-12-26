@@ -20,7 +20,9 @@ public static class DocumentTableConversionMutationPlanner
 
         var first = selectedParagraphIndices[0];
         var last = selectedParagraphIndices[^1];
-        if (first < 0 || last < first || last >= document.Blocks.Count)
+        if (first < 0 || last < first || last >= document.Blocks.Count
+            || selectedParagraphIndices.Count != last - first + 1
+            || selectedParagraphIndices.Where((index, offset) => index != first + offset).Any())
             return null;
 
         var paragraphs = new List<Paragraph>();
