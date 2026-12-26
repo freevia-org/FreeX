@@ -4294,7 +4294,7 @@ public sealed partial class WorkbookSession : IDisposable
         if (result.Success && !result.IsNoOp)
         {
             CancelPendingCutAfterMutatingEdit();
-            ApplySuccessfulEditResult(result, SelectedRange.Start);
+            ApplySuccessfulEditResult(result, ActiveCell);
         }
         return result;
     }
@@ -4302,7 +4302,7 @@ public sealed partial class WorkbookSession : IDisposable
     private WorkbookCellEditResult? TryBuildSymbolCommand(string symbol, out IWorkbookCommand? command)
     {
         command = null;
-        var target = SelectedRange.Start;
+        var target = ActiveCell;
         if (AuthorizeProtectedEdit([new GridRange(target, target)]) is { } protectionFailure)
             return protectionFailure;
 
