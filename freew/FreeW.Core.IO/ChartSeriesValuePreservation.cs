@@ -28,6 +28,14 @@ internal static class ChartSeriesValuePreservation
                 continue;
             var chart = group.Single();
             var chartPart = parts.FirstOrDefault(part => part.PartName == group.Key);
+            if (chartPart is not null
+                && chart.Source!.Fingerprint != ChartSourceFingerprint.Compute(chart)
+                && chart.Source!.SeriesValuesIndependentFingerprint == ChartSourceFingerprint.ComputeWithoutSeriesValues(chart)
+                && TryUpdateLiteralValues(chart, chartPart, out var literalChart))
+            {
+                replacements[chartPart.PartName] = literalChart;
+                continue;
+            }
             // Multi-level category workbooks may require a different column layout from the imported cache.
             if (chartPart is not null && chart.CategoryParentLevels.Count == 0
                 && chart.Source!.SizeIndependentFingerprint != ChartSourceFingerprint.ComputeWithoutSize(chart)
@@ -61,6 +69,48 @@ internal static class ChartSeriesValuePreservation
         }
         return replacements.Count == 0 ? parts : parts.Select(part =>
             replacements.GetValueOrDefault(part.PartName, part)).ToArray();
+    }
+
+    private static bool TryUpdateLiteralValues(Chart chart, PreservedPart part, out PreservedPart updated)
+    {
+        updated = null!;
+        try
+        {
+            var xml = Load(part.Bytes);
+            if (xml.Root?.Element(C + "externalData") is not null)
+                return false;
+            var series = xml.Root?.Element(C + "chart")?.Element(C + "plotArea")?.Elements()
+                .SelectMany(plot => plot.Elements(C + "ser")).ToList() ?? [];
+            if (chart.Kind == ChartKind.Combo)
+                series = series.OrderBy(s => (int?)s.Element(C + "order")?.Attribute("val") ?? int.MaxValue).ToList();
+            if (series.Count != chart.Series.Count || series.Count == 0)
+                return false;
+
+            for (var i = 0; i < series.Count; i++)
+            {
+                var source = series[i].Element(C + (chart.Kind is ChartKind.Scatter or ChartKind.Bubble ? "yVal" : "val"));
+                var literal = source?.Element(C + "numLit");
+                var points = literal?.Elements(C + "pt").ToArray() ?? [];
+                var values = chart.Series[i].Values;
+                if (literal is null || points.Length != values.Count)
+                    return false;
+                var seen = new HashSet<int>();
+                foreach (var point in points)
+                {
+                    if (!int.TryParse((string?)point.Attribute("idx"), NumberStyles.None, CultureInfo.InvariantCulture, out var index)
+                        || index < 0 || index >= values.Count || !seen.Add(index) || !double.IsFinite(values[index])
+                        || point.Element(C + "v") is not { } value)
+                        return false;
+                    value.Value = values[index].ToString("R", CultureInfo.InvariantCulture);
+                }
+            }
+            updated = part with { Bytes = Save(xml) };
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or XmlException or ArgumentException or OverflowException)
+        {
+            return false;
+        }
     }
 
     public static bool WasUpdated(Chart chart, IReadOnlyList<PreservedPart> parts, IReadOnlyList<PreservedPart> original)
