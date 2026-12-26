@@ -244,8 +244,20 @@ public static class PresentationVideoFramePackageExecutor
                 cancellationToken.ThrowIfCancellationRequested();
                 var source = renderShapes.RenderSlide(presentation, sourceIndex,
                     storyboard.OutputWidthPx, storyboard.OutputHeightPx, []);
-                var start = renderShapes.RenderSlide(presentation, morph.UsesSourceScene ? sourceIndex : segment.SlideIndex,
+                var start = renderShapes.RenderSlide(presentation, morph.UsesSourceSceneAt(0) ? sourceIndex : segment.SlideIndex,
                     storyboard.OutputWidthPx, storyboard.OutputHeightPx, morph.Sample(0));
+                if (morph.IsMixed)
+                {
+                    var outgoing = renderShapes.RenderSlide(presentation, sourceIndex,
+                        storyboard.OutputWidthPx, storyboard.OutputHeightPx, morph.SampleOutgoingHandoff());
+                    var incoming = renderShapes.RenderSlide(presentation, segment.SlideIndex,
+                        storyboard.OutputWidthPx, storyboard.OutputHeightPx, morph.Sample(0.5));
+                    var end = renderShapes.RenderSlide(presentation, segment.SlideIndex,
+                        storyboard.OutputWidthPx, storyboard.OutputHeightPx, morph.Sample(1));
+                    var target = renderShapes.RenderSlide(presentation, segment.SlideIndex,
+                        storyboard.OutputWidthPx, storyboard.OutputHeightPx, []);
+                    if (outgoing.Length == 0 || !outgoing.AsSpan().SequenceEqual(incoming) || !end.AsSpan().SequenceEqual(target)) return null;
+                }
                 if (morph.UsesSourceScene)
                 {
                     var end = renderShapes.RenderSlide(presentation, sourceIndex,
@@ -408,7 +420,7 @@ public static class PresentationVideoFramePackageExecutor
                 cancellationToken.ThrowIfCancellationRequested();
                 var image = sample.TransitionProgress is double progress
                     ? morphPlans[index] is { } morph
-                        ? renderShapes!.RenderSlide(presentation, morph.UsesSourceScene
+                        ? renderShapes!.RenderSlide(presentation, morph.UsesSourceSceneAt(progress)
                                 ? storyboard.Segments[index - 1].SlideIndex : segment.SlideIndex,
                             storyboard.OutputWidthPx, storyboard.OutputHeightPx, morph.Sample(progress))
                         : renderTransition is not null

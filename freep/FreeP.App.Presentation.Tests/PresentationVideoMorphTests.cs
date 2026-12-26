@@ -108,7 +108,7 @@ public sealed class PresentationVideoMorphTests
     }
 
     [Fact]
-    public void DeparturesUseOutgoingSceneAndMixedUnmatchedObjectsStayStatic()
+    public void DeparturesAndArrivalsUseVerifiedSceneHandoff()
     {
         var deck = Deck();
         var source = deck.Slides[0];
@@ -121,7 +121,15 @@ public sealed class PresentationVideoMorphTests
         Assert.Equal(0, departure.Sample(1).Single(s => s.ShapeId == 8).Opacity);
         Assert.Equal(100, departure.Sample(0.5).Single(s => s.ShapeId == 7).TranslateXDip);
         target.Shapes.Add(new SlideShape { Id = 9, ExtentCxEmu = 100, ExtentCyEmu = 100 });
-        Assert.Null(PresentationVideoMorphPlanner.Plan(target.Transition!, source, target));
+        var mixed = Assert.IsType<PresentationVideoMorphPlan>(PresentationVideoMorphPlanner.Plan(target.Transition!, source, target));
+        Assert.True(mixed.IsMixed);
+        Assert.True(mixed.UsesSourceSceneAt(0.25));
+        Assert.False(mixed.UsesSourceSceneAt(0.5));
+        Assert.Equal(0.5, mixed.Sample(0.25).Single(s => s.ShapeId == 8).Opacity);
+        Assert.Equal(0, mixed.SampleOutgoingHandoff().Single(s => s.ShapeId == 8).Opacity);
+        Assert.Equal(0, mixed.Sample(0.5).Single(s => s.ShapeId == 9).Opacity);
+        Assert.Equal(0.5, mixed.Sample(0.75).Single(s => s.ShapeId == 9).Opacity);
+        Assert.Equal(1, mixed.Sample(1).Single(s => s.ShapeId == 9).Opacity);
         target.Shapes.RemoveAt(1);
         source.Shapes.RemoveAt(1);
         target.Shapes.Add(new SlideShape { Id = 9, ExtentCxEmu = 0, ExtentCyEmu = 100 });
@@ -183,6 +191,43 @@ public sealed class PresentationVideoMorphTests
         {
             Assert.Equal(2, package.Frames.Count);
             Assert.Contains(package.TimelineDiagnostics, d => d.Contains("Morph") && d.Contains("static"));
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void MixedExportRequiresMatchingHandoff(bool matchingHandoff)
+    {
+        var deck = Deck();
+        deck.Slides[0].Shapes.Add(new SlideShape { Id = 8, ExtentCxEmu = 100, ExtentCyEmu = 100 });
+        deck.Slides[1].Shapes.Add(new SlideShape { Id = 9, ExtentCxEmu = 100, ExtentCyEmu = 100 });
+        var package = PresentationVideoFramePackageExecutor.BuildPackage(deck,
+            new PresentationVideoExportRequest(SecondsPerSlide: 2, UseRecordedTimings: false),
+            (_, index, _, _) => [(byte)(index + 10)], renderShapes: new MixedRenderer(matchingHandoff));
+        if (matchingHandoff)
+        {
+            Assert.True(package.Frames.Count > 2);
+            Assert.Empty(package.TimelineDiagnostics);
+        }
+        else
+        {
+            Assert.Equal(2, package.Frames.Count);
+            Assert.Contains(package.TimelineDiagnostics, d => d.Contains("Morph") && d.Contains("static"));
+        }
+    }
+
+    private sealed class MixedRenderer(bool matchingHandoff) : IPresentationVideoShapeAnimationRenderer
+    {
+        public byte[] RenderSlide(Presentation presentation, int slideIndex, int width, int height,
+            IReadOnlyList<PresentationVideoShapeAnimationState> states)
+        {
+            if (states.Count == 0) return [slideIndex == 0 ? (byte)1 : (byte)3];
+            if (states.All(s => s.Opacity == 0)) return [4];
+            if (slideIndex == 0)
+                return states.Single(s => s.ShapeId == 8).Opacity == 1 ? [1] : [2];
+            var opacity = states.Single(s => s.ShapeId == 9).Opacity;
+            return opacity == 1 ? [3] : [matchingHandoff ? (byte)2 : (byte)5];
         }
     }
 
