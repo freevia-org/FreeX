@@ -219,13 +219,15 @@ public sealed partial class MainWindow
         comboBox.Text = text;
         AutomationProperties.SetName(comboBox, automationName);
 
-        // The seeded text is the selection's current value, so only a different value is a command.
-        var lastApplied = text;
-        void Commit(string? value)
+        // The displayed value can represent just the active cell in a mixed selection.
+        // An explicit choice must apply it to all cells, even when it matches the seed.
+        string? lastApplied = null;
+        void Commit(string? value, bool explicitAction = true)
         {
             var candidate = value?.Trim();
             if (string.IsNullOrEmpty(candidate) ||
-                string.Equals(candidate, lastApplied, StringComparison.OrdinalIgnoreCase))
+                string.Equals(candidate, lastApplied, StringComparison.OrdinalIgnoreCase) ||
+                (!explicitAction && lastApplied is null && string.Equals(candidate, text, StringComparison.OrdinalIgnoreCase)))
             {
                 return;
             }
@@ -247,7 +249,13 @@ public sealed partial class MainWindow
             Commit(comboBox.Text);
             args.Handled = true;
         };
-        comboBox.LostFocus += (_, _) => Commit(comboBox.Text);
+        void FinishFocus()
+        {
+            if (!comboBox.IsKeyboardFocusWithin && !comboBox.IsDropDownOpen)
+                Commit(comboBox.Text, explicitAction: false);
+        }
+        comboBox.LostFocus += (_, _) => FinishFocus();
+        comboBox.DropDownClosed += (_, _) => Dispatcher.UIThread.Post(FinishFocus, DispatcherPriority.Background);
         return comboBox;
     }
 
