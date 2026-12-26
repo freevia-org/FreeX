@@ -500,19 +500,23 @@ public sealed class PrintPreviewPicturePixelTests
         return true;
     }, CancellationToken.None);
 
-    [Fact]
-    public Task WordArtGradientSpansAllTextParagraphs() => Session.Dispatch(() =>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task WordArtGradientSpansTheTextBox(bool warped) => Session.Dispatch(() =>
     {
         var workbook = new Workbook("WordArt");
         var model = new DrawingShapeModel { Kind = DrawingShapeKind.Rectangle, HasFill = false };
         var bounds = new LayoutRect(0, 0, 240, 150);
         var shape = new PageShapeBlock(model.Id, bounds, ShapeGeometryBuilder.Build(model.Kind, bounds),
             DrawingObjectRenderMetadataPlanner.ResolveDrawingShapeRenderMetadata(model, workbook.Theme),
-            "MMMM\nMMMM", new PageTextFont("Arial", 36, true, false, new PresentationRgb(230, 0, 0)),
+            warped ? "MMMMMMMM" : "MMMM\nMMMM", new PageTextFont("Arial", 36, true, false, new PresentationRgb(230, 0, 0)),
             DrawingShapeTextHAlign.Center, DrawingShapeTextVAnchor.Middle, false)
         {
             BodyClip = bounds,
-            WordArt = new PageWordArtTextStyle(new CellColor(230, 0, 0), new CellColor(0, 0, 230), null, 0, false)
+            WordArt = new PageWordArtTextStyle(new CellColor(230, 0, 0), new CellColor(0, 0, 230), null, 0, false,
+                warped ? 0 : 5400000),
+            WordArtWarpPreset = warped ? "textWave1" : null
         };
         var layout = new PageContentLayout(1, bounds, bounds, new LayoutRect(0, 0, 0, 0),
             Cells: [], GridLines: [], ColumnHeadings: [], RowHeadings: [], Charts: [], TextBoxes: [],
@@ -530,15 +534,26 @@ public sealed class PrintPreviewPicturePixelTests
         using var bitmap = SKBitmap.Decode(png.ToArray())!;
         var upperRed = 0;
         var lowerBlue = 0;
+        double firstDifference = 0, secondDifference = 0;
+        var firstCount = 0;
+        var secondCount = 0;
         for (var y = 0; y < 150; y++)
         for (var x = 0; x < 240; x++)
         {
             var pixel = bitmap.GetPixel(x, y);
-            if (y < 75 && pixel.Red > pixel.Blue + 60 && pixel.Red > pixel.Green + 60) upperRed++;
-            if (y >= 75 && pixel.Blue > pixel.Red + 60 && pixel.Blue > pixel.Green + 60) lowerBlue++;
+            if ((warped ? x < 120 : y < 75) && pixel.Red > pixel.Blue + 60 && pixel.Red > pixel.Green + 60) upperRed++;
+            if ((warped ? x >= 120 : y >= 75) && pixel.Blue > pixel.Red + 60 && pixel.Blue > pixel.Green + 60) lowerBlue++;
+            if (pixel.Green < 150 && Math.Abs(pixel.Red - pixel.Blue) > 10)
+            {
+                if (warped ? x < 120 : y < 75) { firstDifference += pixel.Red - pixel.Blue; firstCount++; }
+                else { secondDifference += pixel.Red - pixel.Blue; secondCount++; }
+            }
         }
         upperRed.Should().BeGreaterThan(100);
         lowerBlue.Should().BeGreaterThan(100);
+        var minimumDifference = warped ? 55 : 25;
+        (firstDifference / firstCount).Should().BeGreaterThan(minimumDifference);
+        (secondDifference / secondCount).Should().BeLessThan(-minimumDifference);
         return true;
     }, CancellationToken.None);
 

@@ -156,7 +156,18 @@ internal sealed class WordArtWarpControl(
                     * new Matrix(1, 0, shear, 1, 0, 0)
                     * Matrix.CreateRotation(angle)
                     * Matrix.CreateTranslation(x, y);
-                using (context.PushTransform(transform))
+                if (fill is ILinearGradientBrush)
+                {
+                    if (geometry is not null)
+                        DrawGradientGeometry(context, geometry, transform, fill);
+                    if (underline && advance > 0)
+                        DrawGradientGeometry(context, new RectangleGeometry(
+                            new Rect(0, size * 0.08, advance, Math.Max(1, size * 0.05))), transform, fill);
+                    using (context.PushTransform(transform))
+                        if (geometry is not null && outline is not null)
+                            context.DrawGeometry(null, outline, geometry);
+                }
+                else using (context.PushTransform(transform))
                 {
                     if (geometry is not null)
                         context.DrawGeometry(fill, outline, geometry);
@@ -166,6 +177,16 @@ internal sealed class WordArtWarpControl(
             }
             previousWidth += advance;
         }
+    }
+
+    private void DrawGradientGeometry(DrawingContext context, Geometry geometry, Matrix transform, IBrush brush)
+    {
+        // The gradient belongs to the WordArt box. Transform only the glyph clip,
+        // so each shaped cluster samples the same gradient.
+        var transformed = new GeometryGroup { Transform = new MatrixTransform(transform) };
+        transformed.Children.Add(geometry);
+        using (context.PushGeometryClip(transformed))
+            context.DrawRectangle(brush, null, new Rect(Bounds.Size));
     }
 
 }
