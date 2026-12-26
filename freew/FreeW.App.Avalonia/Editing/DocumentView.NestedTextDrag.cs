@@ -75,10 +75,20 @@ public sealed partial class DocumentView
         if (targetIndex >= startIndex && targetIndex <= endIndex
             && (targetIndex != startIndex || target.Offset >= first.Start)
             && (targetIndex != endIndex || target.Offset <= last.End)) return;
-        // Tracked paragraph-boundary moves need revision-aware address mapping.
-        if (!copy && TrackChangesEnabled && (ranges.Count > 1
-            || first.Paragraph.Runs.Any(r => r.Revision == RevisionKind.Deleted)))
-            return;
+        if (!copy && TrackChangesEnabled)
+        {
+            foreach (var range in ranges)
+            {
+                if (range.Address != last.Address && range.Paragraph.MarkRevision != RevisionKind.None) return;
+                var offset = 0;
+                foreach (var run in range.Paragraph.Runs)
+                {
+                    var end = offset + run.Text.Length;
+                    if (run.Revision == RevisionKind.Deleted && offset < range.End && end > range.Start) return;
+                    offset = end;
+                }
+            }
+        }
         var (document, selection) = GetSelectionRichSnapshot();
         var payload = FreeWClipboardApplicationWorkflow.BuildSelectionNativeDocument(document, selection);
         if (payload is null && ranges.Count > 1)
@@ -103,6 +113,7 @@ public sealed partial class DocumentView
             }
         }
         var oldLength = first.Paragraph.PlainText.Length;
+        var oldEndLength = last.Paragraph.PlainText.Length;
         _bus.BeginUndoGroup();
         var completed = false;
         try
@@ -117,7 +128,14 @@ public sealed partial class DocumentView
             var leaf = NestedLeaf(first.Address);
             var cell = table.Rows[leaf.RowIndex].Cells[leaf.CellIndex];
             var offset = target.Offset;
-            if (!copy && ranges.Count > 1 && targetIndex >= endIndex)
+            if (!copy && TrackChangesEnabled && targetIndex == endIndex && target.Offset > last.End)
+            {
+                // Ordinary tracked paragraph breaks remain in place; only own inserted text shrinks.
+                var removed = oldEndLength - cell.Paragraphs[endIndex].PlainText.Length;
+                if (removed < 0 || removed > last.End) return;
+                offset -= removed;
+            }
+            else if (!copy && !TrackChangesEnabled && ranges.Count > 1 && targetIndex >= endIndex)
             {
                 if (targetIndex == endIndex) offset = first.Start + target.Offset - last.End;
                 targetIndex -= endIndex - startIndex;

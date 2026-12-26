@@ -9,6 +9,83 @@ public sealed class NestedTextDragTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public async Task Tracked_move_reconciles_insertions_removed_from_end_paragraph(bool accept)
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var inner = Table.Create(1, 1);
+            var cell = inner.Rows[0].Cells[0];
+            cell.Paragraphs.Clear();
+            cell.Paragraphs.Add(new Paragraph("abc"));
+            var end = new Paragraph();
+            end.Runs.Clear();
+            end.Runs.Add(new Run("de") { Revision = RevisionKind.Inserted, RevisionAuthor = "FreeW User" });
+            end.Runs.Add(new Run("fgh"));
+            cell.Paragraphs.Add(end);
+            var outer = Table.Create(1, 1);
+            outer.Rows[0].Cells[0].NestedTables.Add(inner);
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            document.Blocks.Add(outer);
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.Measure(new Size(816, 2000));
+            var stops = view.NestedCaretStopsForTest.ToArray();
+            view.ToggleTrackChanges();
+            view.PlaceNestedCaretForTest(stops.Single(s => s.Text == "abc" && s.Offset == 1).Point).Should().BeTrue();
+            view.PlaceNestedCaretForTest(stops.Single(s => s.Text == "defgh" && s.Offset == 2).Point, true).Should().BeTrue();
+            view.TryArmNestedTextDragForTest(stops.Single(s => s.Text == "abc" && s.Offset == 2).Point).Should().BeTrue();
+            var drop = stops.Single(s => s.Text == "defgh" && s.Offset == 5).Point;
+            view.UpdateNestedTextDragForTest(drop, false);
+            view.CommitNestedTextDragForTest(drop, false);
+            if (accept) view.AcceptAllRevisions().Should().BeTrue();
+            else view.RejectAllRevisions().Should().BeTrue();
+            cell.Paragraphs.Select(p => p.PlainText).Should().Equal(accept ? ["afghbc", "de"] : ["abc", "fgh"]);
+        });
+        ran.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task Tracked_multi_paragraph_move_preserves_review_boundaries(bool before, bool accept)
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var inner = Table.Create(1, 1);
+            var cell = inner.Rows[0].Cells[0];
+            cell.Paragraphs.Clear();
+            foreach (var text in new[] { "abc", "", "defgh" }) cell.Paragraphs.Add(new Paragraph(text));
+            var outer = Table.Create(1, 1);
+            outer.Rows[0].Cells[0].NestedTables.Add(inner);
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            document.Blocks.Add(outer);
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.Measure(new Size(816, 2000));
+            var stops = view.NestedCaretStopsForTest.ToArray();
+            view.ToggleTrackChanges();
+            view.PlaceNestedCaretForTest(stops.Single(s => s.Text == "abc" && s.Offset == 1).Point).Should().BeTrue();
+            view.PlaceNestedCaretForTest(stops.Single(s => s.Text == "defgh" && s.Offset == 2).Point, true).Should().BeTrue();
+            view.TryArmNestedTextDragForTest(stops.Single(s => s.Text == "abc" && s.Offset == 2).Point).Should().BeTrue();
+            var drop = before ? stops.Single(s => s.Text == "abc" && s.Offset == 0).Point
+                : stops.Single(s => s.Text == "defgh" && s.Offset == 5).Point;
+            view.UpdateNestedTextDragForTest(drop, false);
+            view.CommitNestedTextDragForTest(drop, false);
+            if (accept) view.AcceptAllRevisions().Should().BeTrue();
+            else view.RejectAllRevisions().Should().BeTrue();
+            cell.Paragraphs.Select(p => p.PlainText).Should().Equal(!accept
+                ? ["abc", "", "defgh"] : before ? ["bc", "", "deafgh"] : ["afghbc", "", "de"]);
+        });
+        ran.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task Multi_paragraph_move_remaps_drop_and_preserves_empty_paragraphs(bool before)
     {
         var ran = await HeadlessUiThread.Run(() =>
