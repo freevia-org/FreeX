@@ -1174,6 +1174,50 @@ public sealed class QuickAnalysisSelectionAffordanceTests
     }
 
     [Fact]
+    public async Task QuickAnalysisSparklinePreviewUsesWorksheetZoom()
+    {
+        await Session.Dispatch(async () =>
+        {
+            var window = new MainWindow([]);
+            window.Show();
+            try
+            {
+                var sheet = window.Session.ActiveSheet;
+                for (uint col = 1; col <= 3; col++)
+                    sheet.SetCell(new CellAddress(sheet.Id, 1, col), new NumberValue(col * 10));
+                window.Session.SetZoomPercent(200);
+                var range = new GridRange(new CellAddress(sheet.Id, 1, 1), new CellAddress(sheet.Id, 1, 3));
+                window.Session.SelectRange(range);
+                window.Session.UpdateViewportSize(881, 1440);
+                typeof(MainWindow).GetMethod("RefreshShell", BindingFlags.Instance | BindingFlags.NonPublic)!
+                    .Invoke(window, ["Ready"]);
+                Layout(window);
+                await DrainAsync();
+                var item = new QuickAnalysisShellSession().FindOpenItem(sheet, range,
+                    QuickAnalysisShellCapabilities.DialogBacked, "sparkline.line");
+                item.Should().NotBeNull();
+                typeof(MainWindow).GetMethod("ShowQuickAnalysisPreview", BindingFlags.Instance | BindingFlags.NonPublic)!
+                    .Invoke(window, [item]);
+                var layer = GetPrivateField<Canvas>(window, "_quickAnalysisPreviewLayer")!;
+                var panel = layer.Children.OfType<SparklineCellPanel>().Single();
+                var size = new Size(panel.Width, panel.Height);
+                panel.Measure(size);
+                panel.Arrange(new Rect(size));
+                var lines = panel.Children.OfType<global::Avalonia.Controls.Shapes.Line>().ToArray();
+                lines.Should().HaveCount(2);
+                lines.Should().OnlyContain(line => Math.Abs(line.StrokeThickness - 2) < 0.001);
+                sheet.Sparklines.Should().BeEmpty();
+            }
+            finally
+            {
+                window.AllowCloseWithoutDirtyPromptForParityCapture();
+                window.Close();
+            }
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task QuickAnalysisLineSparklines_ClickInPopup_InsertsOneSparklinePerDataRow()
     {
         await Session.Dispatch(async () =>
