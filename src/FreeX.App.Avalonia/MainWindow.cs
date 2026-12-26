@@ -7945,7 +7945,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 style?.Bold == true ? FontWeight.Bold : FontWeight.Normal,
                 style?.Italic == true ? FontStyle.Italic : FontStyle.Normal,
                 ToWorksheetDisplayFontSize(style?.FontSize), BuildTextDecorations(style), false,
-                textRotation: style?.TextRotation ?? 0, style: textStyle, showGridlines: false,
+                textRotation: style?.TextRotation ?? 0, style: textStyle, showGridlines: _session.IsShowingGridlines,
                 zoomFactor: zoom, cellWidth: fullWidth, cellHeight: height,
                 horizontalAlignment: CellHAlign.CenterAcrossSelection,
                 verticalAlignmentModel: style?.VerticalAlignment,
@@ -7953,6 +7953,8 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 richRuns: runs, flowDirection: flow,
                 fontFamily: ResolveAvaloniaCellFontFamily(style, _session.Workbook.Theme),
                 theme: _session.Workbook.Theme, isSheetRightToLeft: sheet.IsRightToLeft);
+            // Match the ordinary cell's text inset without painting a second gridline over the span.
+            content.BorderBrush = Brushes.Transparent;
             content.Width = fullWidth;
             content.Height = height;
             content.HorizontalAlignment = global::Avalonia.Layout.HorizontalAlignment.Center;
