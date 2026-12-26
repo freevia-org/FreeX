@@ -1589,8 +1589,8 @@ public sealed partial class DocumentView
             Key.Right when !ctrl && !shift && _nestedAnchor != caret.Offset => Math.Max(_nestedAnchor, caret.Offset),
             Key.Left when ctrl => WordBoundary(caret.Offset, -1),
             Key.Right when ctrl => WordBoundary(caret.Offset, 1),
-            Key.Left when !ctrl => Math.Max(0, caret.Offset - 1),
-            Key.Right when !ctrl => Math.Min(length, caret.Offset + 1),
+            Key.Left when !ctrl => DocumentTextElements.Previous(paragraph.PlainText, caret.Offset),
+            Key.Right when !ctrl => DocumentTextElements.Next(paragraph.PlainText, caret.Offset),
             Key.Home => 0,
             Key.End => length,
             _ => null
