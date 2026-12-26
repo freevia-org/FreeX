@@ -293,7 +293,7 @@ public sealed class FreeWClipboardApplicationWorkflowTests
 
     [Theory]
     [InlineData(PasteSpecialOption.KeepTextOnly, DocumentPasteTextKind.TextOnly, false)]
-    [InlineData(PasteSpecialOption.MergeFormatting, DocumentPasteTextKind.MergeFormatting, false)]
+    [InlineData(PasteSpecialOption.MergeFormatting, DocumentPasteTextKind.MergeFormatting, true)]
     [InlineData(PasteSpecialOption.KeepSourceFormatting, DocumentPasteTextKind.MergeFormatting, true)]
     public void PlanPaste_OwnsPasteSpecialFallbackPolicy(
         PasteSpecialOption option,
@@ -307,6 +307,7 @@ public sealed class FreeWClipboardApplicationWorkflowTests
 
         plan.TextKind.Should().Be(expectedKind);
         plan.PreferRichDocument.Should().Be(expectsRichDocument);
+        plan.MergeRichFormatting.Should().Be(option == PasteSpecialOption.MergeFormatting);
     }
 
     /// <summary>
