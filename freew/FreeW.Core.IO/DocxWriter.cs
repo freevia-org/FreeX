@@ -9751,7 +9751,7 @@ public static partial class DocxWriter
         // position; an element whose feature is off is simply removed, since the modelled value — not the
         // preserved one — is authoritative for these. Unmodelled settings keep their place.
         var settings = new XElement(original);
-        OverlayNamedCompatibilitySettings(settings, compatibilitySettings);
+        OverlayNamedCompatibilitySettings(settings, compatibilitySettings, doNotFlipMirrorIndents is not null);
         OverlaySetting(settings, "removePersonalInformation", removePersonalInformation ? new XElement(W + "removePersonalInformation") : null);
         OverlaySetting(settings, "doNotDisplayPageBoundaries", doNotDisplayPageBoundaries ? new XElement(W + "doNotDisplayPageBoundaries") : null);
         OverlaySetting(settings, "embedTrueTypeFonts", embedTrueTypeFonts ? new XElement(W + "embedTrueTypeFonts") : null);
@@ -9806,14 +9806,16 @@ public static partial class DocxWriter
         return element;
     }
 
-    private static void OverlayNamedCompatibilitySettings(XElement settings, IReadOnlyList<WordCompatibilitySetting>? named)
+    private static void OverlayNamedCompatibilitySettings(XElement settings, IReadOnlyList<WordCompatibilitySetting>? named, bool hasTypedMirrorSetting)
     {
         if (named is null) return;
         // Compatibility mode is owned by the typed document property, not the generic list.
-        named = named.Where(setting => !setting.IsCompatibilityMode).ToArray();
+        named = named.Where(setting => !setting.IsCompatibilityMode
+            && !(hasTypedMirrorSetting && setting.IsWordSetting("doNotFlipMirrorIndents"))).ToArray();
         var compat = settings.Element(W + "compat");
         var existing = compat?.Elements(W + "compatSetting")
-            .Where(element => !ReadNamedCompatibilitySetting(element).IsCompatibilityMode).ToList() ?? [];
+            .Where(element => !ReadNamedCompatibilitySetting(element).IsCompatibilityMode
+                && !(hasTypedMirrorSetting && ReadNamedCompatibilitySetting(element).IsWordSetting("doNotFlipMirrorIndents"))).ToList() ?? [];
         if (existing.Select(ReadNamedCompatibilitySetting).SequenceEqual(named)) return;
         if (compat is null)
         {
@@ -9881,9 +9883,18 @@ public static partial class DocxWriter
             return;
         }
 
-        compat.Elements(W + "compatSetting").Where(element =>
+        var existing = compat.Elements(W + "compatSetting").Where(element =>
             element.Attribute(W + "name")?.Value == "doNotFlipMirrorIndents"
-            && element.Attribute(W + "uri")?.Value == "http://schemas.microsoft.com/office/word").Remove();
+            && element.Attribute(W + "uri")?.Value == WordCompatibilitySetting.WordUri).ToList();
+        if (existing.Count == 1 && value is { } unchanged
+            && (existing[0].Attribute(W + "val")?.Value switch
+            {
+                null or "1" or "true" or "on" => (bool?)true,
+                "0" or "false" or "off" => false,
+                _ => null
+            }) == unchanged)
+            return;
+        foreach (var element in existing) element.Remove();
         if (value is { } mirror)
             compat.Add(MirrorIndentCompatSetting(mirror));
     }

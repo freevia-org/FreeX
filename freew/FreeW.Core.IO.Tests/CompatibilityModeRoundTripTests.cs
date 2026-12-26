@@ -142,11 +142,15 @@ public sealed class CompatibilityModeRoundTripTests
             new XElement(W + "compatSetting", new XAttribute(W + "name", "doNotFlipMirrorIndents"),
                 new XAttribute(W + "uri", otherUri), new XAttribute(W + "val", "0"))));
         var document = Read(source);
+        document.DoNotFlipMirrorIndents.Should().Be(value is "1" or "true");
         document.CompatibilitySettings.Should().Equal(
-            new WordCompatibilitySetting("doNotFlipMirrorIndents", WordUri, value),
             new WordCompatibilitySetting("doNotFlipMirrorIndents", otherUri, "0"));
-        document.CompatibilitySettings.Count(setting => setting.IsWordSetting("doNotFlipMirrorIndents")).Should().Be(1);
-        Read(Write(document)).CompatibilitySettings.Should().Equal(document.CompatibilitySettings);
+        var saved = Write(document);
+        ReadSettings(saved).Element(W + "compat")!.Elements(W + "compatSetting")
+            .Single(element => (string?)element.Attribute(W + "uri") == WordUri)
+            .Attribute(W + "val")!.Value.Should().Be(value);
+        Read(saved).DoNotFlipMirrorIndents.Should().Be(document.DoNotFlipMirrorIndents);
+        Read(saved).CompatibilitySettings.Should().Equal(document.CompatibilitySettings);
     }
 
     [Fact]
@@ -156,7 +160,9 @@ public sealed class CompatibilityModeRoundTripTests
             new XElement(W + "compatSetting", new XAttribute(W + "name", "doNotFlipMirrorIndents"),
                 new XAttribute(W + "uri", "urn:other-vendor"), new XAttribute(W + "val", "1")))));
         document.CompatibilitySettings.Should().NotContain(setting => setting.IsWordSetting("doNotFlipMirrorIndents"));
-        Read(Write(document)).CompatibilitySettings.Should().Equal(document.CompatibilitySettings);
+        var reopened = Read(Write(document));
+        reopened.DoNotFlipMirrorIndents.Should().BeNull();
+        reopened.CompatibilitySettings.Should().Equal(document.CompatibilitySettings);
         new TextDocument().CompatibilitySettings.Should().BeEmpty();
     }
 
@@ -165,7 +171,13 @@ public sealed class CompatibilityModeRoundTripTests
     {
         var document = new TextDocument();
         document.CompatibilitySettings.Add(new("doNotFlipMirrorIndents", WordUri, "0"));
-        Read(Write(document)).CompatibilitySettings.Should().Equal(document.CompatibilitySettings);
+        var saved = Write(document);
+        var reopened = Read(saved);
+        reopened.DoNotFlipMirrorIndents.Should().BeFalse();
+        reopened.CompatibilitySettings.Should().BeEmpty();
+        ReadSettings(saved).Element(W + "compat")!.Elements(W + "compatSetting")
+            .Single(element => (string?)element.Attribute(W + "name") == "doNotFlipMirrorIndents")
+            .Attribute(W + "val")!.Value.Should().Be("0");
     }
 
     private static XElement CompatibilitySetting(string name, string value) =>
