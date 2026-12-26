@@ -1,4 +1,5 @@
 using FreeX.App.Services;
+using FreeX.App.Presentation.Editing;
 using FreeX.Core.Commands;
 using FreeX.Core.Model;
 
@@ -6,6 +7,28 @@ namespace FreeX.App.Avalonia.Tests;
 
 public sealed class WorkbookSessionCommandBoundaryRegressionTests
 {
+    [Theory]
+    [InlineData(CopyFromAboveMode.FormulaOrContent)]
+    [InlineData(CopyFromAboveMode.Value)]
+    public void CopyFromAbove_UsesActiveCellWithinExtendedSelection(CopyFromAboveMode mode)
+    {
+        using var session = new WorkbookSessionFactory().CreateNew(240, 320);
+        var sheet = session.ActiveSheet;
+        var selection = GridRange.Parse("B2:D4", sheet.Id);
+        var active = selection.End;
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 2), new TextValue("wrong source"));
+        sheet.SetCell(new CellAddress(sheet.Id, 3, 4), new TextValue("active source"));
+        session.SelectRanges(selection, [selection], active);
+
+        session.CopyFromAbove(mode)!.Success.Should().BeTrue();
+        sheet.GetValue(active).Should().Be(new TextValue("active source"));
+        sheet.GetValue(selection.Start).Should().Be(BlankValue.Instance);
+        session.SelectedRange.Should().Be(selection);
+        session.ActiveCell.Should().Be(active);
+        session.UndoLastEdit().Success.Should().BeTrue();
+        sheet.GetValue(active).Should().Be(BlankValue.Instance);
+    }
+
     [Fact]
     public void PasteKeepingSourceWidths_TilesWidthsAcrossSelectedDestinationAndUndoes()
     {
