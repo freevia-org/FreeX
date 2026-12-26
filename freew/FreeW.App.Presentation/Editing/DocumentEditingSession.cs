@@ -255,7 +255,8 @@ public sealed class DocumentEditingSession
         DocumentTextPosition caret,
         TextDocument? source,
         out DocumentParagraphEditResult result,
-        bool trackChanges = false)
+        bool trackChanges = false,
+        bool mergeFormatting = false)
     {
         result = default;
         if (source is null
@@ -267,6 +268,13 @@ public sealed class DocumentEditingSession
             || IsOffsetInsideContentControl(destination, caret.Offset))
         {
             return false;
+        }
+
+        if (mergeFormatting)
+        {
+            source = DocumentPasteFormatting.Merge(source, Document, destination, caret.Offset);
+            if (source is null)
+                return false;
         }
 
         var clones = DocumentMerge.CloneBlocksForInsertion(Document, source).ToList();
