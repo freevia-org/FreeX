@@ -119,6 +119,7 @@ public sealed partial class DocumentView : Control
 
     private readonly Dictionary<string, IBrush> _brushCache = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<PlacedChar> _placed = new();
+    private readonly List<PlacedChar> _cellBreakMarks = new();
     private readonly OutlineCollapseState _outlineCollapse = new();
     private readonly List<(double X, double Y, string Text, RunFormatting Fmt)> _markers = new();
     // AV-TAB: leader spans emitted during body tab layout; drawn in Render before glyph text.
@@ -7901,6 +7902,7 @@ public sealed partial class DocumentView : Control
         _verticalWrapOffsetForLine = null;
         _pageFlowProjected = false;
         _placed.Clear();
+        _cellBreakMarks.Clear();
         _markers.Clear();
         _nestedCaretStops.Clear();
         _nestedAutomationCells.Clear();
@@ -8433,6 +8435,12 @@ public sealed partial class DocumentView : Control
                 return TranslateCellTextPlacement(placed, 0, OffsetFor(anchor.X, anchor.Y));
             })
             .ToList();
+        for (var index = 0; index < _cellBreakMarks.Count; index++)
+        {
+            var mark = _cellBreakMarks[index];
+            var anchor = mark.CellTextRotationCenter ?? new Point(mark.X, mark.Y);
+            _cellBreakMarks[index] = TranslateCellTextPlacement(mark, 0, OffsetFor(anchor.X, anchor.Y));
+        }
         _placed.Clear();
         _placed.AddRange(shiftedPlaced);
         ShiftBodyTuples(OffsetFor, OffsetForOwnedObject);
@@ -8573,6 +8581,13 @@ public sealed partial class DocumentView : Control
                 return TranslateCellTextPlacement(item, point.X - anchor.X, point.Y - anchor.Y);
             })
             .ToList();
+        for (var index = 0; index < _cellBreakMarks.Count; index++)
+        {
+            var mark = _cellBreakMarks[index];
+            var anchor = mark.CellTextRotationCenter ?? new Point(mark.X, mark.Y);
+            var point = moveForBlock?.Invoke(anchor.X, anchor.Y, mark.Block) ?? Move(anchor.X, anchor.Y);
+            _cellBreakMarks[index] = TranslateCellTextPlacement(mark, point.X - anchor.X, point.Y - anchor.Y);
+        }
         _placed.Clear();
         _placed.AddRange(placed);
 
@@ -9615,6 +9630,7 @@ public sealed partial class DocumentView : Control
     private void ResetBodyLayoutArtifacts()
     {
         _placed.Clear();
+        _cellBreakMarks.Clear();
         _markers.Clear();
         _nestedCaretStops.Clear();
         _nestedAutomationCells.Clear();
@@ -14695,6 +14711,11 @@ public sealed partial class DocumentView : Control
                         }
                         lastLineEndX = tx;
 
+                        if (line.ManualBreak)
+                            _cellBreakMarks.Add(new PlacedChar(blockIndex, glyphOffset, tx, paintY, 0, lineHeight,
+                                fmt, '\0', Sentinel: true, CellRow: r, CellCol: startCol,
+                                CellParaIdx: pIdx, ManualBreak: true));
+
                         if (line.AutomaticHyphenWidth > 0)
                         {
                             _automaticHyphenGlyphs.Add(new AutomaticHyphenGlyph(
@@ -15736,11 +15757,11 @@ public sealed partial class DocumentView : Control
             var objectLineWidth = 0.0;
             var currentHeight = lineHeight;
 
-            void FlushLine()
+            void FlushLine(bool manualBreak = false)
             {
-                if (lineItems.Count == 0)
+                if (lineItems.Count == 0 && !manualBreak)
                     return;
-                result.Add(new CellWrappedLine(currentHeight, [.. lineItems], 0));
+                result.Add(new CellWrappedLine(currentHeight, [.. lineItems], 0, manualBreak));
                 lineItems.Clear();
                 objectLineWidth = 0;
                 currentHeight = lineHeight;
@@ -15748,6 +15769,11 @@ public sealed partial class DocumentView : Control
 
             foreach (var item in items)
             {
+                if (item.IsHardBreak)
+                {
+                    FlushLine(manualBreak: true);
+                    continue;
+                }
                 if (!item.IsTextElementContinuation && lineItems.Count > 0 && objectLineWidth + item.Width > maxInner)
                     FlushLine();
                 lineItems.Add(item);
@@ -15775,19 +15801,19 @@ public sealed partial class DocumentView : Control
         var lastSpace = -1;
         var consecutiveAutomaticHyphenLines = 0;
 
-        void AddLine(int from, int to, double automaticHyphenWidth = 0)
+        void AddLine(int from, int to, double automaticHyphenWidth = 0, bool manualBreak = false)
         {
             result.Add(new CellWrappedLine(
                 Math.Max(lineHeight, items.Skip(from).Take(to - from).Select(item => item.Height).DefaultIfEmpty(lineHeight).Max()),
                 items.Skip(from).Take(to - from).ToList(),
-                automaticHyphenWidth));
+                automaticHyphenWidth, manualBreak));
         }
 
         for (var index = 0; index < items.Count; index++)
         {
             if (items[index].IsHardBreak)
             {
-                AddLine(lineStart, index);
+                AddLine(lineStart, index, manualBreak: true);
                 lineStart = index + 1;
                 currentWidth = 0;
                 lastSpace = -1;
@@ -27778,6 +27804,8 @@ public sealed partial class DocumentView : Control
             else if (pc.Ch == '\t')
                 yield return (pc, FormattingMarks.TabArrow);
         }
+        foreach (var pc in _cellBreakMarks)
+            yield return (pc, FormattingMarks.ManualLineBreak);
     }
 
     /// <summary>
@@ -34560,7 +34588,8 @@ public sealed partial class DocumentView : Control
     private readonly record struct CellWrappedLine(
         double Height,
         List<CellWrappedItem> Items,
-        double AutomaticHyphenWidth);
+        double AutomaticHyphenWidth,
+        bool ManualBreak = false);
 
     /// <summary>
     /// AV-LINK: a hyperlink target carried alongside a glyph/run. Exactly one of <see cref="Url"/> (external)

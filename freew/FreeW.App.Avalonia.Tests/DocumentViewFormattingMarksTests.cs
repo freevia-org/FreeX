@@ -12,6 +12,24 @@ public sealed class DocumentViewFormattingMarksTests
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(FreeWHeadlessApp).Assembly);
 
     [Fact]
+    public async Task Manual_line_breaks_in_cells_show_a_bent_arrow() =>
+        await Session.Dispatch(() =>
+        {
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            var table = new Table();
+            var row = new TableRow();
+            row.Cells.Add(new TableCell("First\nSecond"));
+            table.Rows.Add(row);
+            document.Blocks.Add(table);
+            var view = new DocumentView { ShowParagraphMarks = true };
+            view.LoadDocument(document);
+            view.Measure(new Size(800, 2000));
+            view.FormattingMarksForTest.Select(mark => mark.Glyph).Should().Contain(FormattingMarks.ManualLineBreak);
+            row.Cells[0].Paragraphs.Single().PlainText.Should().Be("First\nSecond");
+        }, CancellationToken.None);
+
+    [Fact]
     public async Task Manual_line_breaks_are_not_shown_as_paragraph_ends() =>
         await Session.Dispatch(() =>
         {
