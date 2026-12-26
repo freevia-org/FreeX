@@ -30,7 +30,11 @@ public sealed class NestedTableBidiTests
             view.SimulateKeyForTest(global::Avalonia.Input.Key.Right, shift: true);
             Assert.Equal(0, view.NestedCaretOffsetForTest);
             Assert.Equal("\u05d0", view.SelectedText);
+            view.SimulateKeyForTest(global::Avalonia.Input.Key.Left);
+            Assert.Equal(1, view.NestedCaretOffsetForTest);
             view.SimulateKeyForTest(global::Avalonia.Input.Key.Left, shift: true);
+            Assert.Equal(2, view.NestedCaretOffsetForTest);
+            view.SimulateKeyForTest(global::Avalonia.Input.Key.Right);
             Assert.Equal(1, view.NestedCaretOffsetForTest);
         });
         Assert.True(ran);

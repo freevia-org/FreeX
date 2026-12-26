@@ -1567,8 +1567,17 @@ public sealed partial class DocumentView
         if (!shift && HasNestedSelection() && e.Key is Key.Left or Key.Right && !ctrl)
         {
             var ranges = NestedSelectionRanges();
+            NestedCaretStop? visualEdge = null;
+            if (ranges.Count == 1 && FindNestedCaretStop(caret) is { Bidi: true } focus)
+            {
+                var anchor = _nestedCaretStops.Where(stop => stop.Block == caret.Block && stop.Address == caret.Address
+                    && stop.Offset == _nestedAnchor && Math.Abs(stop.Caret.Y - focus.Caret.Y) < 0.5)
+                    .OrderBy(stop => Math.Abs(stop.Caret.X - focus.Caret.X)).FirstOrDefault();
+                if (anchor is not null && Math.Abs(anchor.Caret.X - focus.Caret.X) > 0.1)
+                    visualEdge = (e.Key == Key.Left) == (anchor.Caret.X < focus.Caret.X) ? anchor : focus;
+            }
             var range = e.Key == Key.Left ? ranges[0] : ranges[^1];
-            MoveNestedTo(caret with { Address = range.Address, Paragraph = range.Paragraph,
+            MoveNestedTo(visualEdge ?? caret with { Address = range.Address, Paragraph = range.Paragraph,
                 Offset = e.Key == Key.Left ? range.Start : range.End }, false);
             e.Handled = true;
             InvalidateVisual();
