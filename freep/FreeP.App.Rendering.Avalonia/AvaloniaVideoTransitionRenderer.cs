@@ -214,11 +214,23 @@ public sealed class AvaloniaVideoTransitionRenderer(CancellationToken cancellati
                 case TransitionKind.Wind:
                 case TransitionKind.Warp:
                 case TransitionKind.Vortex:
+                case TransitionKind.Honeycomb:
+                case TransitionKind.Glitter:
+                case TransitionKind.Ripple:
+                case TransitionKind.Curtains:
+                case TransitionKind.Shred:
+                case TransitionKind.Drape:
+                case TransitionKind.Fracture:
+                case TransitionKind.Crush:
+                case TransitionKind.Prism:
+                case TransitionKind.Prestige:
                     bool outgoingMask = frame.Kind is TransitionKind.PageCurlSingle or TransitionKind.PageCurlDouble;
                     var geometry = new GeometryGroup { FillRule = FillRule.NonZero };
                     foreach (var polygon in outgoingMask
                         ? frame.SampleOutgoingPage(to.PixelSize.Width, to.PixelSize.Height)
-                        : frame.SampleIncomingSweptMask(to.PixelSize.Width, to.PixelSize.Height))
+                        : frame.Kind is TransitionKind.Wind or TransitionKind.Warp or TransitionKind.Vortex
+                            ? frame.SampleIncomingSweptMask(to.PixelSize.Width, to.PixelSize.Height)
+                            : frame.SampleIncomingPolygonClip(to.PixelSize.Width, to.PixelSize.Height))
                     {
                         if (polygon.Points.Count < 3) continue;
                         var figure = new PathFigure
