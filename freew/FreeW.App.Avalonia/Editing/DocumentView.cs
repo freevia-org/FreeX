@@ -4366,6 +4366,21 @@ public sealed partial class DocumentView : Control
         }
 
         Flush();
+        foreach (var guide in RubyGuideSpans())
+        {
+            var page = Math.Clamp(_surfacePlan.PageIndexFromPageSpaceY(guide.Y), 0, _pageCount - 1);
+            pagesOps[page].Add(new PdfText(Math.Max(0, PdfPageX(guide.X)),
+                pageHeightPt - (guide.Y - _surfacePlan.PageTopDip(page)) / PxPerPoint
+                    - (guide.Format.FontSizePt ?? DefaultFontSizePt),
+                guide.Format.FontSizePt ?? DefaultFontSizePt,
+                (guide.Format.Bold, guide.Format.Italic) switch
+                {
+                    (true, true) => PdfFontFace.BoldItalic,
+                    (true, false) => PdfFontFace.Bold,
+                    (false, true) => PdfFontFace.Italic,
+                    _ => PdfFontFace.Regular
+                }, ParseColor(guide.Format.ColorHex), guide.Text, guide.Format.FontFamily));
+        }
 
         void EmitBidi(int page, double x, double y, double width, double height, double baseline,
             RunFormatting format, string text, IReadOnlyList<PdfGlyphPlacement>? glyphs,
@@ -13044,6 +13059,7 @@ public sealed partial class DocumentView : Control
                         pf, wrapPlan.ColumnLeftDip, defaultTabStopPt);
 
             if (!cells[i].IsTextElementContinuation && i > lineStart
+                && !(cells[i].SourceRun?.Ruby is not null && ReferenceEquals(cells[i].SourceRun, cells[i - 1].SourceRun))
                 && (throughFit is { } fit ? fit.End < i + 1 : lineWidth + measured[i] > lineAvail))
             {
                 var spaceBreakAt = lastBreak >= lineStart ? lastBreak + 1 : -1;
@@ -13364,6 +13380,16 @@ public sealed partial class DocumentView : Control
             if (heights[c] > naturalHeight)
                 naturalHeight = heights[c];
         }
+
+        // Ruby guides occupy space above the entire line, not just the annotated glyphs.
+        var rubyInset = 0.0;
+        var rubyRuns = new HashSet<Run>(ReferenceEqualityComparer.Instance);
+        for (var c = from; c < to; c++)
+            if (cells[c].SourceRun is { Ruby: not null } rubyRun && rubyRuns.Add(rubyRun)
+                && CurrentReviewDisplayPolicy.RevisionDecision(cells[c].Revision).IsTextVisible
+                && !IsTextHiddenInCurrentView(cells[c].Fmt))
+                rubyInset = Math.Max(rubyInset, MeasureRubyGuideHeight(rubyRun, cells[c].Fmt));
+        naturalHeight += rubyInset;
 
         // Apply line-spacing rule from paragraph formatting.
         double lineHeight = ApplyLineSpacing(naturalHeight * naturalLineHeightScale, pf);
@@ -13732,6 +13758,15 @@ public sealed partial class DocumentView : Control
         if (isLast || endsWithManualBreak)
             _placed.Add(new PlacedChar(blockIndex, SourceOffsetAtBoundary(to), x, pageSpaceY, 0, lineHeight, RunFormatting.Default, '\0', Sentinel: true, ManualBreak: endsWithManualBreak));
 
+        if (rubyInset > 0)
+        {
+            for (var index = firstPlaced; index < _placed.Count; index++)
+                _placed[index] = _placed[index] with
+                {
+                    Y = _placed[index].Y + rubyInset,
+                    LineHeight = Math.Max(1, _placed[index].LineHeight - rubyInset)
+                };
+        }
         _layoutContentY = contentY + lineHeight;
     }
 
@@ -16907,6 +16942,9 @@ public sealed partial class DocumentView : Control
                     DrawProofingSquiggle(context, positionedPc);
             }
         }
+
+        foreach (var guide in RubyGuideSpans())
+            context.DrawText(Build(guide.Text, guide.Format), new Point(guide.X, guide.Y));
 
         foreach (var effectRun in effectRuns)
             PaintTextEffectRun(context, effectRun);
@@ -33619,7 +33657,7 @@ public sealed partial class DocumentView : Control
                     Control: run.Control,
                     IsLegacyFormField: run.ComplexField?.FormField is not null,
                     Equation: run.Equation, EquationRun: run.Equation is null ? null : run,
-                    RubyRun: run.Ruby is null ? null : run));
+                    RubyRun: run.Ruby is null ? null : run, SourceRun: run.Ruby is null ? null : run));
         }
         return cells;
     }
@@ -34478,6 +34516,95 @@ public sealed partial class DocumentView : Control
         }
 
         return formatted;
+    }
+
+    private double MeasureRubyGuideHeight(Run run, RunFormatting format)
+    {
+        BuildRubyGuide(run, format, 0, out var height);
+        return height;
+    }
+
+    private List<(string Text, RunFormatting Format, double X)> BuildRubyGuide(
+        Run run, RunFormatting baseFormat, double baseWidth, out double height)
+    {
+        var result = new List<(string, RunFormatting, double)>();
+        height = 0;
+        if (run.Ruby is not { } ruby)
+            return result;
+
+        var size = ruby.PhoneticSizeHalfPoints is > 0
+            ? ruby.PhoneticSizeHalfPoints.Value / 2.0
+            : (baseFormat.FontSizePt ?? DefaultFontSizePt) / 2;
+        var distribute = ruby.Alignment is RubyAlignment.DistributeLetter or RubyAlignment.DistributeSpace;
+        var parts = new List<(string Text, RunFormatting Format, double Width)>();
+        foreach (var fragment in ruby.PhoneticFragments)
+        {
+            if (fragment.Text.Length == 0) continue;
+            var format = fragment.Formatting with
+            {
+                FontSizePt = size,
+                FontFamily = fragment.Formatting.FontFamily ?? baseFormat.FontFamily,
+                ColorHex = fragment.Formatting.ColorHex ?? baseFormat.ColorHex
+            };
+            var starts = distribute ? System.Globalization.StringInfo.ParseCombiningCharacters(fragment.Text) : [0];
+            for (var i = 0; i < starts.Length; i++)
+            {
+                var end = i + 1 < starts.Length ? starts[i + 1] : fragment.Text.Length;
+                var text = fragment.Text[starts[i]..end];
+                var metrics = BuildForLayout(text, format);
+                parts.Add((text, format, metrics.WidthIncludingTrailingWhitespace));
+                height = Math.Max(height, metrics.Height);
+            }
+        }
+        if (parts.Count == 0) return result;
+
+        var width = parts.Sum(part => part.Width);
+        var spare = Math.Max(0, baseWidth - width);
+        var gap = ruby.Alignment == RubyAlignment.DistributeSpace ? spare / parts.Count
+            : distribute && parts.Count > 1 ? spare / (parts.Count - 1) : 0;
+        var x = ruby.Alignment switch
+        {
+            RubyAlignment.Left => 0,
+            RubyAlignment.Right => baseWidth - width,
+            RubyAlignment.DistributeLetter when parts.Count > 1 => 0,
+            RubyAlignment.DistributeSpace => gap / 2,
+            _ => (baseWidth - width) / 2
+        };
+        foreach (var part in parts)
+        {
+            result.Add((part.Text, part.Format, x));
+            x += part.Width + gap;
+        }
+        var baseSize = baseFormat.FontSizePt ?? DefaultFontSizePt;
+        var extraRaise = Math.Max(0, (ruby.RaiseHalfPoints ?? 0) / 2.0 - baseSize) * PxPerPoint;
+        height += 1 + extraRaise;
+        return result;
+    }
+
+    private IEnumerable<(string Text, RunFormatting Format, double X, double Y)> RubyGuideSpans()
+    {
+        var policy = CurrentReviewDisplayPolicy;
+        for (var i = 0; i < _placed.Count;)
+        {
+            var first = _placed[i++];
+            if (first.Sentinel || first.IsCell || first.SourceRun?.Ruby is null
+                || IsTextHiddenInCurrentView(first.Fmt)
+                || !policy.RevisionDecision(first.Revision).IsTextVisible)
+                continue;
+            var left = first.X;
+            var right = first.X + first.W;
+            while (i < _placed.Count && !_placed[i].Sentinel && !_placed[i].IsCell
+                && ReferenceEquals(_placed[i].SourceRun, first.SourceRun)
+                && Math.Abs(_placed[i].Y - first.Y) < 0.01)
+            {
+                left = Math.Min(left, _placed[i].X);
+                right = Math.Max(right, _placed[i].X + _placed[i].W);
+                i++;
+            }
+            var parts = BuildRubyGuide(first.SourceRun, first.Fmt, right - left, out var height);
+            foreach (var part in parts)
+                yield return (part.Text, part.Format, left + part.X, first.Y - height);
+        }
     }
 
     // Layout must use the same superscript/subscript scale that drawing uses. Otherwise a marker
