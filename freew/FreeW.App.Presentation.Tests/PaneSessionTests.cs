@@ -217,6 +217,35 @@ public sealed class ReviewingPaneSessionTests
 
 public sealed class DocumentNotesPaneSessionTests
 {
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void NoteEditor_UsesDetachedDocumentFormattingAndFieldContext(bool footnote)
+    {
+        var document = TextDocument.CreateEmpty();
+        document.Styles["NoteCustom"] = new DocumentStyle { Id = "NoteCustom", Name = "Custom note" };
+        document.Theme = DocumentTheme.Catalog[1];
+        document.Properties.Title = "Original title";
+        document.Sources.Add(new Source { Tag = "Book", Title = "Source title" });
+        document.UseWordApplicationDefaultLineSpacing = false;
+        document.UseWordApplicationDefaultRunFormatting = false;
+        if (footnote) document.Footnotes[1] = new Footnote(1, "foot");
+        else document.Endnotes[1] = new Endnote(1, "end");
+        var session = new DocumentNotesPaneSession(() => document,
+            new DocumentNotesPaneMutationActions((_, _, _) => true, (_, _) => true));
+
+        var editor = session.ShowAndSelect(footnote, 1).State.EditorDocument!;
+        editor.Styles["NoteCustom"].Name.Should().Be("Custom note");
+        editor.Styles["NoteCustom"].Should().NotBeSameAs(document.Styles["NoteCustom"]);
+        editor.Theme.Should().Be(document.Theme);
+        editor.Properties.Title.Should().Be("Original title");
+        editor.Sources.Single().Tag.Should().Be("Book");
+        editor.UseWordApplicationDefaultLineSpacing.Should().BeFalse();
+        editor.UseWordApplicationDefaultRunFormatting.Should().BeFalse();
+        editor.Properties.Title = "Changed in editor";
+        document.Properties.Title.Should().Be("Original title");
+    }
+
     [Fact]
     public void Projection_selection_apply_and_delete_preserve_rich_wrapper_ownership()
     {

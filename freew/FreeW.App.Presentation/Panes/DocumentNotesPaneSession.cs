@@ -238,6 +238,16 @@ public sealed class DocumentNotesPaneSession
         var wrapper = TextDocument.CreateEmpty();
         wrapper.DefaultRun = document.DefaultRun;
         wrapper.DefaultParagraph = document.DefaultParagraph;
+        wrapper.UseWordApplicationDefaultLineSpacing = document.UseWordApplicationDefaultLineSpacing;
+        wrapper.UseWordApplicationDefaultRunFormatting = document.UseWordApplicationDefaultRunFormatting;
+        wrapper.Theme = document.Theme;
+        wrapper.ThemeScriptFonts = document.ThemeScriptFonts;
+        wrapper.Properties.ApplyCoreProperties(document.Properties.ToCoreProperties());
+        wrapper.BibliographyStyle = document.BibliographyStyle;
+        wrapper.Sources.AddRange(document.Sources);
+        wrapper.MultiLevelList.SetNumberFormats(document.MultiLevelList.NumberFormats);
+        foreach (var (id, style) in document.Styles)
+            wrapper.Styles[id] = new DocumentStyle(style);
         wrapper.Blocks.Clear();
 
         var content = key.IsFootnote
