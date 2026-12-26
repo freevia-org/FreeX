@@ -3069,6 +3069,9 @@ public static class PptxPackageReader
             if (smart.Data is { } pictureOrg && IsPictureOrgChartLayout(pictureOrg.LayoutUniqueId)
                 && !HasPictureOrgChartTopology(pictureOrg))
                 pictureOrg.IsLiveLayoutSupported = false;
+            if (smart.Data is { } circles && IsAlternatingPictureCirclesLayout(circles.LayoutUniqueId)
+                && !HasAlternatingPictureCirclesTopology(circles))
+                circles.IsLiveLayoutSupported = false;
         }
         catch
         {
@@ -4827,8 +4830,15 @@ public static class PptxPackageReader
             return false;
 
         var id = uniqueId.Replace('\\', '/').Trim().ToLowerInvariant();
-        return id.Split('/').Last() is "pictureaccentprocess" or "picturecaptionlist" or "pictureaccentlist" or "picturestack" or "picturelineup" or "picturestrips" or "continuouspicturelist" or "picturegrid" or "verticalpicturelist" or "circlepicturehierarchy" or "pictureorgchart+icon";
+        return id.Split('/').Last() is "pictureaccentprocess" or "picturecaptionlist" or "pictureaccentlist" or "picturestack" or "picturelineup" or "picturestrips" or "continuouspicturelist" or "picturegrid" or "verticalpicturelist" or "circlepicturehierarchy" or "pictureorgchart+icon" or "alternatingpicturecircles";
     }
+
+    private static bool IsAlternatingPictureCirclesLayout(string uniqueId) =>
+        uniqueId.Replace('\\', '/').Trim().Split('/').Last().Equals("alternatingPictureCircles", StringComparison.OrdinalIgnoreCase);
+
+    private static bool HasAlternatingPictureCirclesTopology(SmartArtData data) =>
+        data.Nodes.Count is >= 2 and <= 6 && data.Nodes.All(n =>
+            !n.IsAssistant && n.Children.Count == 0 && !string.IsNullOrWhiteSpace(n.Text));
 
     private static bool IsPictureOrgChartLayout(string uniqueId) =>
         uniqueId.Replace('\\', '/').Trim().Split('/').Last().Equals("pictureOrgChart+Icon", StringComparison.OrdinalIgnoreCase);
@@ -4869,6 +4879,7 @@ public static class PptxPackageReader
         var layoutId = uid.Split('/').Last();
         if (layoutId == "substeps") return SmartArtFamily.Process;
         if (layoutId == "chevronlist") return SmartArtFamily.List;
+        if (layoutId == "alternatingpicturecircles") return SmartArtFamily.List;
         if (layoutId is "balance" or "funnel" or "circlerelationship") return SmartArtFamily.Relationship;
 
         // Office's generic default definition is list-like, but it is only

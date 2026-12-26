@@ -3,6 +3,18 @@ namespace FreeP.App.Compositor.Tests;
 public sealed class ChartDateAxisPlannerTests
 {
     [Fact]
+    public void Combo_IndependentAxesWithSameSideStackLabelsAndDeduplicateIds()
+    {
+        var chart = new ChartShape { ChartType = ChartType.ColumnClustered, Categories = { "A", "B" } };
+        chart.AdditionalPlotGroups.Add(new ChartPlotGroup { ChartType = ChartType.Line, XAxis = new ChartAxis { AxisId = 101, AxisPosition = "t" } });
+        chart.AdditionalPlotGroups.Add(new ChartPlotGroup { ChartType = ChartType.Line, XAxis = new ChartAxis { AxisId = 102, AxisPosition = "t" } });
+        chart.AdditionalPlotGroups.Add(new ChartPlotGroup { ChartType = ChartType.Line, XAxis = new ChartAxis { AxisId = 101, AxisPosition = "t" } });
+        var axes = ChartRenderPlanner.BuildScenePlan(chart, new ChartPlanRect(0, 0, 500, 400)).ComboCategoryAxes;
+        axes.Should().HaveCount(2);
+        axes[0].Labels[0].Bounds.Y.Should().BeGreaterThan(axes[1].Labels[0].Bounds.Y);
+    }
+
+    [Fact]
     public void Combo_IndependentDatasetControlsPositionsAndLabels()
     {
         var chart = new ChartShape { ChartType = ChartType.ColumnClustered, Categories = { "A", "B" } };

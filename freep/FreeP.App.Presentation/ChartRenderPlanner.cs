@@ -10130,11 +10130,15 @@ public static partial class ChartRenderPlanner
             return Array.Empty<ChartComboXyAxisPlan>();
         var plans = new List<ChartComboXyAxisPlan>();
         var seen = new HashSet<ChartAxis>();
+        var seenIds = new HashSet<uint>();
+        if (chart.CategoryAxis.AxisId is uint primaryId) seenIds.Add(primaryId);
+        int topLabels = 0, bottomLabels = 0;
         foreach (var group in chart.AdditionalPlotGroups)
         {
             if (group.ChartType is not (ChartType.Line or ChartType.LineMarkers) ||
                 group.XAxis is not { Delete: false } axis || ReferenceEquals(axis, chart.CategoryAxis) || !seen.Add(axis))
                 continue;
+            if (axis.AxisId is uint id && !seenIds.Add(id)) continue;
             bool top = axis.AxisPosition != "b";
             bool labelTop = axis.TickLabelPosition switch
             {
@@ -10142,6 +10146,7 @@ public static partial class ChartRenderPlanner
                 ChartTickLabelPosition.Low => false,
                 _ => top
             };
+            double labelOffset = labelTop ? topLabels * 14 : (bottomLabels + 1) * 14;
             double edge = top ? plot.Y : plot.Bottom;
             var ticks = new List<ChartGridLinePlan>();
             var labels = new List<ChartTextPlan>();
@@ -10165,6 +10170,11 @@ public static partial class ChartRenderPlanner
             }
             if (ticks.Count > 0 || labels.Count > 0)
                 plans.Add(new ChartComboXyAxisPlan(ticks, labels, DefaultGridLineStroke()));
+            if (labels.Count > 0)
+            {
+                if (labelTop) topLabels++;
+                else bottomLabels++;
+            }
 
             void Add(double fraction, string? text, bool major)
             {
@@ -10175,7 +10185,7 @@ public static partial class ChartRenderPlanner
                 if (text is null || axis.TickLabelPosition == ChartTickLabelPosition.None) return;
                 double width = plot.Width / Math.Max(2, date?.MajorTicks.Count ?? categories.Count);
                 labels.Add(new ChartTextPlan(text, new ChartPlanRect(x - width / 2,
-                    labelTop ? plot.Y - 16 : plot.Bottom + 2, width, 12), false,
+                    labelTop ? plot.Y - 16 - labelOffset : plot.Bottom + 2 + labelOffset, width, 12), false,
                     ResolveTextFontSize(chart, 7), ChartPlanTextAlignment.Center, BuildAxisLabelFormatPlan(axis)));
             }
         }
