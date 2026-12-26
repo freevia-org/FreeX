@@ -509,6 +509,42 @@ public sealed class AvaloniaWorksheetPhysicalEditingTests
     }
 
     [Fact]
+    public async Task SelectCurrentRegionOrAll_PreservesInteriorActiveCell()
+    {
+        await Session.Dispatch(async () =>
+        {
+            var window = CreateShownWindow(out var sheet);
+            try
+            {
+                var b2 = new CellAddress(sheet.Id, 2, 2);
+                var c3 = new CellAddress(sheet.Id, 3, 3);
+                sheet.SetCell(b2, new TextValue("first"));
+                sheet.SetCell(new CellAddress(sheet.Id, 2, 3), new TextValue("top"));
+                sheet.SetCell(new CellAddress(sheet.Id, 3, 2), new TextValue("left"));
+                sheet.SetCell(c3, new TextValue("current"));
+                window.Session.SelectCell(c3);
+
+                for (var i = 0; i < 2; i++)
+                {
+                    await window.RaiseKeyDownForTest(new KeyEventArgs { Key = Key.A, KeyModifiers = KeyModifiers.Control });
+                    window.Session.ActiveCell.Should().Be(c3);
+                    window.FormulaBoxTextForTest.Should().Be("current");
+                    if (i == 0)
+                        window.Session.SelectedRange.Should().Be(new GridRange(b2, c3));
+                    else
+                        window.Session.SelectedRange.End.Should().Be(new CellAddress(sheet.Id, CellAddress.MaxRow, CellAddress.MaxCol));
+                }
+            }
+            finally
+            {
+                window.AllowCloseWithoutDirtyPromptForParityCapture();
+                window.Close();
+            }
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task SelectAllCells_PreservesActiveCellAndFormulaBar()
     {
         await Session.Dispatch(() =>

@@ -1368,7 +1368,8 @@ public sealed partial class WorkbookSession : IDisposable
     public GridRange SelectCurrentRegionOrAll()
     {
         var nextSelection = SelectionRangeService.GetNextCtrlASelection(ActiveSheet, ActiveCell, SelectedRange);
-        SelectRange(nextSelection);
+        // Expanding to the current region or whole sheet keeps the original cell active.
+        SelectRanges(nextSelection, [nextSelection], ActiveCell);
         return nextSelection;
     }
 
