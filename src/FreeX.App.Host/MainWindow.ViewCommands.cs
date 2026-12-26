@@ -184,33 +184,26 @@ public partial class MainWindow
         ApplyOpenedWorksheetViewState();
     }
 
-    private void ArrangeAllPickerBtn_Click(object sender, RoutedEventArgs e)
+    // View ▸ Window ▸ Arrange All opens Excel's Arrange Windows dialog.
+    private void ArrangeAllBtn_Click(object sender, RoutedEventArgs e)
     {
-        if (sender is System.Windows.Controls.Button btn && btn.ContextMenu is { } cm)
-            OpenRibbonContextMenu(btn, cm);
-    }
-
-    private void ArrangeAllContextMenu_Opened(object sender, RoutedEventArgs e)
-    {
-        if (sender is not ContextMenu menu)
+        var dialog = new ArrangeWindowsDialog(_workbook.WindowArrangement) { Owner = this };
+        if (dialog.ShowDialog() != true || dialog.Result is not { } result)
             return;
 
-        foreach (var item in menu.Items.OfType<MenuItem>())
-            item.IsChecked = ArrangeAllMenuPlanner.IsChecked(item.Tag, _workbook.WindowArrangement);
+        ApplyWindowArrangement(result.Arrangement, result.ActiveWorkbookOnly);
     }
 
-    private void ArrangeAllMenuItem_Click(object sender, RoutedEventArgs e)
+    private void ApplyWindowArrangement(WorkbookWindowArrangement arrangement, bool activeWorkbookOnly)
     {
-        if (!ArrangeAllMenuPlanner.TryParseArrangement(
-                (sender as System.Windows.Controls.MenuItem)?.Tag,
-                out var arrangement))
-            return;
-
         if (!TryExecuteCommand(new SetWorkbookWindowArrangementCommand(arrangement), "Arrange Windows"))
             return;
 
         var workArea = SystemParameters.WorkArea;
-        _windowRegistry?.ArrangeVisibleWindows(arrangement, workArea.Width, workArea.Height);
+        if (activeWorkbookOnly)
+            _windowRegistry?.ArrangeVisibleWindows(arrangement, workArea.Width, workArea.Height, restrictToDocumentId: DocumentId);
+        else
+            _windowRegistry?.ArrangeVisibleWindows(arrangement, workArea.Width, workArea.Height);
         RefreshViewWindowCommandState();
     }
 
