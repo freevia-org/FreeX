@@ -43,6 +43,33 @@ public sealed class AvaloniaChartDataTableHostTests
             return true;
         }, CancellationToken.None);
 
+    [Fact]
+    public Task RotatedBottomTitle_ReservesSpaceBelowTable() =>
+        Session.Dispatch(() =>
+        {
+            var chart = new ChartModel
+            {
+                Type = ChartType.Column, ShowLegend = false, XAxisTitle = "Long horizontal title",
+                XAxisTitleFontSize = 20, XAxisTitleRotation = 90 * 60000,
+                DataTable = new ChartDataTableModel(),
+                DataRange = new GridRange(new CellAddress(default, 1, 1), new CellAddress(default, 1, 1)),
+                EmbeddedSeriesData = [new ChartEmbeddedSeriesData(0, "Sales", ["Q1", "Q2"], [4, 5])]
+            };
+            var request = global::FreeX.App.Presentation.Charts.ChartLayoutRequestBuilder.TryBuild(
+                chart, new global::FreeX.App.Presentation.Charts.PlotRect(20, 20, 500, 400),
+                (uint row, uint col, out double value, out string text) => { value = 0; text = ""; return false; },
+                new global::FreeX.App.Avalonia.Charts.AvaloniaTextMeasurer())!;
+            var visual = global::FreeX.App.Avalonia.Charts.AvaloniaChartVisualFactory.Render(
+                chart, request, WorkbookTheme.Office, 540, 440);
+            var title = visual.Canvas.Children.OfType<TextBlock>().Single(label => label.Text == chart.XAxisTitle);
+            var header = visual.Canvas.Children.OfType<TextBlock>().Last(label => label.Text == "Q2");
+            title.Measure(global::Avalonia.Size.Infinity);
+            var centerY = Canvas.GetTop(title) + title.DesiredSize.Height / 2;
+            var rotatedTop = centerY - title.DesiredSize.Width / 2;
+            rotatedTop.Should().BeGreaterThan(Canvas.GetTop(header) + header.Height);
+            return true;
+        }, CancellationToken.None);
+
     [Theory]
     [InlineData(ChartType.Column)]
     [InlineData(ChartType.Bar)]
