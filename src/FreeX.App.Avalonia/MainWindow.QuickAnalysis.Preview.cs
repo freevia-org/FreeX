@@ -300,27 +300,23 @@ public sealed partial class MainWindow
                     if (formula is null || _session.SelectedRanges.Any(area => area.Contains(destination)) ||
                         sheet.StructuredTables.Any(table => table.Range.Contains(destination)))
                         continue;
-                    AddPreviewRectangle(layer, left, top, width, height, cellOverlayFill, cellOverlayBorder);
                     var value = evaluator.Evaluate(formula, sheet, _session.Workbook, destination);
-                    var style = _session.Workbook.GetStyle(sheet.GetEffectiveStyleId(row.Row, column.Col));
-                    var numberFormat = route.TotalFormulaKind == QuickAnalysisTotalFormulaKind.PercentTotal
-                        ? QuickAnalysisTotalsPlanner.PercentTotalNumberFormat
-                        : style.NumberFormat;
-                    var label = new TextBlock
+                    var styleId = sheet.GetEffectiveStyleId(row.Row, column.Col);
+                    var style = _session.Workbook.GetStyle(styleId);
+                    if (route.TotalFormulaKind == QuickAnalysisTotalFormulaKind.PercentTotal)
                     {
-                        Text = NumberFormatter.Format(value, numberFormat),
-                        Width = width,
-                        Height = height,
-                        FontSize = Math.Max(1, 11 * zoom),
-                        TextAlignment = TextAlignment.Right,
-                        VerticalAlignment = global::Avalonia.Layout.VerticalAlignment.Center,
-                        Foreground = Brush(55, 86, 35),
-                        IsHitTestVisible = false,
-                        ClipToBounds = true
-                    };
-                    Canvas.SetLeft(label, left);
-                    Canvas.SetTop(label, top);
-                    layer.Children.Add(label);
+                        style = style.Clone();
+                        style.NumberFormat = QuickAnalysisTotalsPlanner.PercentTotalNumberFormat;
+                    }
+                    var cell = new DisplayCell(row.Row, column.Col, value,
+                        NumberFormatter.Format(value, style.NumberFormat), formula, styleId, null, style);
+                    var visual = CreateCell(cell, row.Row, column.Col, zoom, cellWidth, cellHeight,
+                        includeSelection: false, trackActiveCell: false, renderOnly: true);
+                    Canvas.SetLeft(visual, cellLeft);
+                    Canvas.SetTop(visual, cellTop);
+                    layer.Children.Add(visual);
+                    AddPreviewRectangle(layer, cellLeft, cellTop, cellWidth, cellHeight,
+                        Brushes.Transparent, cellOverlayBorder);
                 }
                 else if (!ReferenceEquals(cellOverlayFill, Brushes.Transparent))
                 {
