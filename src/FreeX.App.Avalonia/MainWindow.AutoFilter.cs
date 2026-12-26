@@ -806,20 +806,13 @@ public sealed partial class MainWindow
         AutomationProperties.SetName(familyRow, familyLabel);
         panel.Children.Add(familyRow);
 
-        string[] datePresets =
-        [
-            "Custom", "Today", "Yesterday", "Tomorrow",
-            "This Week", "Last Week", "Next Week",
-            "This Month", "Last Month", "Next Month",
-            "This Quarter", "Last Quarter", "Next Quarter",
-            "This Year", "Last Year", "Next Year",
-        ];
+        var datePresets = AutoFilterDialogCriteriaPlanner.DatePresetNames;
         ComboBox? datePresetSelector = null;
         if (model.FilterKind == AutoFilterMenuFilterKind.Date)
         {
             datePresetSelector = CreateAutoFilterCriteriaSelector(
                 datePresets.Select(preset => UiText.Get($"AutoFilter_DatePreset{preset.Replace(" ", string.Empty)}")),
-                0,
+                AutoFilterDialogCriteriaPlanner.GetDatePresetIndex(savedCriteria?.CriteriaText),
                 "AutoFilterDatePresetBox",
                 UiText.Get("AutoFilter_DatePreset"));
             panel.Children.Add(datePresetSelector);

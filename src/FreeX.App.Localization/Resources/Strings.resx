@@ -10803,6 +10803,9 @@ Saved PDF file:&#xD;
   <data name="AutoFilter_DatePresetNextYear" xml:space="preserve">
     <value>Next Year</value>
   </data>
+  <data name="AutoFilter_DatePresetYeartoDate" xml:space="preserve">
+    <value>Year to Date</value>
+  </data>
   <data name="MainWindow_Content_Feedback" xml:space="preserve">
     <value>Feedback</value>
   </data>
