@@ -322,6 +322,12 @@ public sealed partial class FormulaEvaluator
 
                 expandedArgs.Add(BuildRangeValueOrError(new RangeRefNode(cell, cell, cell.SheetName), context));
             }
+            else if (functionName == "WEEKNUM" && argIndex == 1 && arg is OmittedArgumentNode)
+            {
+                // A skipped WEEKNUM return type defaults to 1. A blank cell
+                // reference is numeric 0 and is an invalid return type.
+                expandedArgs.Add(new NumberValue(1));
+            }
             else if (functionName == "TEXTSPLIT" && argIndex == 5 && arg is OmittedArgumentNode)
             {
                 // TEXTSPLIT's pad_with must default to #N/A only when the argument slot itself is
