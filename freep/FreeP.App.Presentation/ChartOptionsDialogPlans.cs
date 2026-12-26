@@ -155,6 +155,8 @@ public enum ChartOptionsDialogFieldId
     ErrorBarType,
     ErrorValueType,
     ErrorValue,
+    ErrorPlusValues,
+    ErrorMinusValues,
     ErrorNoEndCap,
     Trendline,
     TrendlineType,
