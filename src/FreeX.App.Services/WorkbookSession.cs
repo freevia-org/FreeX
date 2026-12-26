@@ -1552,7 +1552,7 @@ public sealed partial class WorkbookSession : IDisposable
 
     public WorkbookCellEditResult? CopyFromAbove(CopyFromAboveMode mode)
     {
-        var target = SelectedRange.Start;
+        var target = ActiveCell;
         if (CopyFromAbovePlanner.CreateEdit(ActiveSheet, target, mode) is not { } edit)
             return null;
 
