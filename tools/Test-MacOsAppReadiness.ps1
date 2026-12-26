@@ -3037,7 +3037,7 @@ function Test-SourceWiring {
                 "if (keepSourceColumnWidths)",
                 "public GridRange SelectCurrentRegionOrAll()",
                 "SelectionRangeService.GetNextCtrlASelection(ActiveSheet, ActiveCell, SelectedRange)",
-                "SelectRange(nextSelection)",
+                "SelectRanges(nextSelection, [nextSelection], ActiveCell)",
                 "return nextSelection;",
                 "private readonly FindReplaceWorkflowSession _findReplaceWorkflow;",
                 "_findReplaceWorkflow = new FindReplaceWorkflowSession(",
