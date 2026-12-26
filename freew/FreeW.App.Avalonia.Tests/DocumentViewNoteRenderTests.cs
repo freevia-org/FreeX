@@ -29,6 +29,38 @@ public sealed class DocumentViewNoteRenderTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public async Task NoteInlinePicture_OnlyExpandsItsOwnLine(bool endnote)
+    {
+        var ran = await OnUiThread(() =>
+        {
+            using var bitmap = new SKBitmap(2, 2);
+            bitmap.Erase(SKColors.Red);
+            using var image = SKImage.FromBitmap(bitmap);
+            using var png = image.Encode(SKEncodedImageFormat.Png, 100);
+            var doc = endnote ? DocWithEndnote(1, "") : DocWithFootnote(1, "");
+            var content = endnote ? doc.Endnotes[1].Content : doc.Footnotes[1].Content;
+            content.Clear();
+            var paragraph = new Paragraph("First\nSecond ");
+            paragraph.Runs.Add(Run.FromImage(new InlineImage(png.ToArray(), 36, 120)));
+            paragraph.Runs.Add(new Run("\nAfter"));
+            content.Add(paragraph);
+
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 12000));
+            var items = view.NoteRenderItems;
+            var first = items.Single(item => item.Text.Trim() == "First");
+            var second = items.Single(item => item.Text.Trim() == "Second");
+            var after = items.Single(item => item.Text.Trim() == "After");
+            (second.Y - first.Y).Should().BeLessThan(40);
+            (after.Y - second.Y).Should().BeGreaterThan(150);
+        });
+        Assert.True(ran);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task NoteInlinePictures_AppearOnTheirContinuationPageInPdf(bool endnote)
     {
         var ran = await OnUiThread(() =>
