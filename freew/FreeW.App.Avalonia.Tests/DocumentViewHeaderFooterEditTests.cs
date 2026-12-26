@@ -23,6 +23,23 @@ public sealed class DocumentViewHeaderFooterEditTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public async Task Delete_removes_a_complete_header_text_element(bool backward)
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var (doc, view) = MakeViewWithHeader("A\u0301B");
+            view.PlaceCaretInHeaderFooter(false, 0, backward ? 2 : 0);
+            view.SimulateKeyForTest(backward ? Key.Back : Key.Delete);
+            Assert.Equal("B", HeaderText(doc));
+            view.Undo();
+            Assert.Equal("A\u0301B", HeaderText(doc));
+        });
+        Assert.True(ran);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task Word_gestures_edit_only_the_active_story(bool footer)
     {
         var ran = await HeadlessUiThread.Run(() =>
