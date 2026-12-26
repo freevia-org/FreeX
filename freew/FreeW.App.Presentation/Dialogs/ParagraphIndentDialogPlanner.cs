@@ -97,13 +97,13 @@ public static class ParagraphIndentDialogPlanner
         result = null;
         validation = null;
 
-        if (!DialogNumericTextPolicy.TryParseSignedDouble(input.LeftText, culture, out var left))
+        if (!ParagraphIndentNumericTextPolicy.TryParseSignedDouble(input.LeftText, culture, out var left))
         {
             validation = new ParagraphIndentValidation(ParagraphIndentDialogField.Left, ValidationMessage);
             return false;
         }
 
-        if (!DialogNumericTextPolicy.TryParseSignedDouble(input.RightText, culture, out var right))
+        if (!ParagraphIndentNumericTextPolicy.TryParseSignedDouble(input.RightText, culture, out var right))
         {
             validation = new ParagraphIndentValidation(ParagraphIndentDialogField.Right, ValidationMessage);
             return false;

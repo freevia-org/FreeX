@@ -196,13 +196,13 @@ public static class ParagraphBreaksDialogPlanner
         result = null;
         validation = null;
 
-        if (!DialogNumericTextPolicy.TryParseSignedDouble(input.LeftText, culture, out var left))
+        if (!ParagraphIndentNumericTextPolicy.TryParseSignedDouble(input.LeftText, culture, out var left))
         {
             validation = new ParagraphBreaksValidation(ParagraphBreaksDialogField.Left, ValidationMessage);
             return false;
         }
 
-        if (!DialogNumericTextPolicy.TryParseSignedDouble(input.RightText, culture, out var right))
+        if (!ParagraphIndentNumericTextPolicy.TryParseSignedDouble(input.RightText, culture, out var right))
         {
             validation = new ParagraphBreaksValidation(ParagraphBreaksDialogField.Right, ValidationMessage);
             return false;
