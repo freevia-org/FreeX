@@ -11,6 +11,7 @@ public sealed partial class XlsxFileAdapter
         HashSet<string> loadedScenarioNames,
         Dictionary<string, List<WorksheetCustomViewState>> customViewStatesById)
     {
+        ApplyDataTableFormulas(sheet, layout.DataTableFormulas);
         sheet.HiddenRows.UnionWith(layout.HiddenRows);
         sheet.HiddenCols.UnionWith(layout.HiddenCols);
         sheet.IsProtected = layout.IsProtected;
@@ -791,5 +792,30 @@ public sealed partial class XlsxFileAdapter
         }
 
         return false;
+    }
+
+    /// <summary>
+    /// Registers each Excel data table and turns its first result cell (which ClosedXML reports as
+    /// a TABLE() formula) into a plain cached value, like the rest of the body. A later edit to a
+    /// driver cell, or F9, re-derives the body through the registration.
+    /// </summary>
+    private static void ApplyDataTableFormulas(Sheet sheet, IReadOnlyList<XlsxDataTableFormula> tables)
+    {
+        foreach (var table in tables)
+        {
+            if (table.ToRegistration(sheet.Id) is not { } registration)
+                continue;
+
+            var first = registration.BodyRange.Start;
+            if (sheet.GetCell(first) is { HasFormula: true } cell &&
+                cell.FormulaText!.StartsWith("TABLE(", StringComparison.OrdinalIgnoreCase))
+            {
+                var plain = Cell.FromValue(cell.Value);
+                plain.StyleId = cell.StyleId;
+                sheet.SetCell(first, plain);
+            }
+
+            sheet.RegisterDataTableRange(registration);
+        }
     }
 }
