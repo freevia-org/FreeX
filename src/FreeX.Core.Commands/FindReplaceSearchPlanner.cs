@@ -35,19 +35,42 @@ internal static class FindReplaceSearchPlanner
         if (cell.HasFormula || cell.Value is not NumberValue number)
             return null;
         var format = workbook.GetStyle(cell.StyleId).NumberFormat;
-        var quoted = false;
-        var hasPercent = false;
-        foreach (var ch in format)
-        {
-            if (ch == '"')
-                quoted = !quoted;
-            else if (ch == '%' && !quoted)
-                hasPercent = true;
-        }
-
-        return hasPercent
+        return HasSinglePercentSection(format)
             ? Math.Round(number.Value * 100d, 12).ToString(CultureInfo.InvariantCulture) + "%"
             : null;
+    }
+
+    // Excel's Find in Formulas uses percentage entry text when any format section has
+    // exactly one operative percent sign. Quoted and escaped characters, and the
+    // characters consumed by spacing (_) or fill (*) directives, are literals.
+    private static bool HasSinglePercentSection(string format)
+    {
+        var quoted = false;
+        var percentCount = 0;
+        for (var i = 0; i < format.Length; i++)
+        {
+            var ch = format[i];
+            if (ch == '"')
+            {
+                quoted = !quoted;
+            }
+            else if (!quoted && ch is '\\' or '_' or '*')
+            {
+                i++;
+            }
+            else if (!quoted && ch == ';')
+            {
+                if (percentCount == 1)
+                    return true;
+                percentCount = 0;
+            }
+            else if (!quoted && ch == '%')
+            {
+                percentCount++;
+            }
+        }
+
+        return percentCount == 1;
     }
 
     /// <summary>

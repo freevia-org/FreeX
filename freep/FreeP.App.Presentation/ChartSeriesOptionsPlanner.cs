@@ -86,6 +86,7 @@ public sealed class ChartSeriesOptionsPlanner
     public const string TrendlinePeriodLabel = "Moving average period";
     public const string TrendlineForwardLabel = "Forecast forward";
     public const string TrendlineBackwardLabel = "Forecast backward";
+    public const string TrendlineInterceptLabel = "Set intercept";
     public const string TrendlineEquationLabel = "Display equation";
     public const string TrendlineRSquaredLabel = "Display R-squared";
     public const string LabelPositionLabel = "Label position";
@@ -317,6 +318,7 @@ public sealed class ChartSeriesOptionsPlanner
     public int? TrendlinePeriod => _trendlinePeriod;
     public double? TrendlineForward => _trendlineForward;
     public double? TrendlineBackward => _trendlineBackward;
+    public double? TrendlineIntercept => _trendlineIntercept;
     public bool TrendlineEquation => _trendlineEquation;
     public bool TrendlineRSquared => _trendlineRSquared;
     public DataLabelPosition LabelPosition => _labelPosition;
@@ -476,6 +478,7 @@ public sealed class ChartSeriesOptionsPlanner
     public void SetTrendlinePeriod(int? value) => _trendlinePeriod = value is null ? null : Math.Max(2, value.Value);
     public void SetTrendlineForward(double? value) => _trendlineForward = NormalizeForecast(value);
     public void SetTrendlineBackward(double? value) => _trendlineBackward = NormalizeForecast(value);
+    public void SetTrendlineIntercept(double? value) => _trendlineIntercept = value;
     public void SetTrendlineEquation(bool value) => _trendlineEquation = value;
     public void SetTrendlineRSquared(bool value) => _trendlineRSquared = value;
     public void SetLabelPosition(DataLabelPosition value) => _labelPosition = value;
