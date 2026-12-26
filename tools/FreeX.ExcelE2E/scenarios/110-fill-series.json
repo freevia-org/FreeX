@@ -4,5 +4,5 @@
  {"name":"fill-series-dialog-linear","area":"Home/Editing","seed":{"Sheet1":{"A1":"3"}},"steps":[{"select":"A1:A6"},{"keyTips":"H F I S"},{"wait":1200,"shot":"dialog"},{"keys":"{ENTER}"},{"wait":600},{"select":"H1"}]},
  {"name":"fill-flash-fill-ctrl-e","area":"Grid/Fill","seed":{"Sheet1":{"A1":"Ann Lee","A2":"Bo Kim","A3":"Cy Diaz","B1":"Ann"}},"steps":[{"select":"B2"},{"keys":"^e"},{"wait":800},{"select":"H1"}]},
  {"name":"fill-ctrl-enter-many","area":"Grid/Fill","steps":[{"select":"B2:C4"},{"type":"=ROW()*10"},{"keys":"^{ENTER}"},{"wait":300},{"select":"H1"}]},
- {"name":"fill-justify-keytip","area":"Home/Editing","seed":{"Sheet1":{"A1":"one","A2":"two","A3":"three"}},"steps":[{"select":"A1:A3"},{"keyTips":"H F I J"},{"wait":600},{"select":"H1"}],"knownGaps":["FreeX has no Fill > Justify command yet; Excel rewraps the text to the column width."]}
+ {"name":"fill-justify-keytip","area":"Home/Editing","seed":{"Sheet1":{"A1":"one","A2":"two","A3":"three"}},"steps":[{"select":"A1:A3"},{"keyTips":"H F I J"},{"wait":600},{"select":"H1"}]}
 ]
