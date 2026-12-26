@@ -4,7 +4,7 @@ using System.Linq;
 using System.Windows.Documents;
 using System.Windows;
 using Xunit;
-using Paragraph = FreeW.Core.Model.Paragraph;
+using ModelParagraph = FreeW.Core.Model.Paragraph;
 
 namespace FreeW.App.Host.Tests;
 
@@ -18,7 +18,7 @@ public sealed class DocumentViewMirrorIndentTests
         var doc = TextDocument.CreateEmpty();
         doc.DoNotFlipMirrorIndents = true;
         doc.Blocks.Clear();
-        doc.Blocks.Add(new Paragraph("Body")
+        doc.Blocks.Add(new ModelParagraph("Body")
         {
             Formatting = ParagraphFormatting.Default with
             {
@@ -26,7 +26,7 @@ public sealed class DocumentViewMirrorIndentTests
                 IndentLeftIsSet = true, IndentRightIsSet = true
             }
         });
-        doc.Blocks.Add(new Paragraph("Ordinary"));
+        doc.Blocks.Add(new ModelParagraph("Ordinary"));
         var view = new DocumentView();
         view.LoadModel(doc);
         var blocks = view.Document.Blocks.ToList();
@@ -48,7 +48,7 @@ public sealed class DocumentViewMirrorIndentTests
         paragraph.Margin = new Thickness(paragraph.Margin.Left, paragraph.Margin.Top,
             paragraph.Margin.Right + 8, paragraph.Margin.Bottom);
         readback.CommitToModel();
-        var formatting = Assert.IsType<Paragraph>(readback.Model.Blocks[0]).Formatting;
+        var formatting = Assert.IsType<ModelParagraph>(readback.Model.Blocks[0]).Formatting;
         Assert.Equal(-18, formatting.IndentLeftPt, 5);
         Assert.Equal(0, formatting.IndentRightPt, 5);
         Assert.False(formatting.MirrorIndents == true);
@@ -63,7 +63,7 @@ public sealed class DocumentViewMirrorIndentTests
         var doc = TextDocument.CreateEmpty();
         doc.DoNotFlipMirrorIndents = true;
         doc.Blocks.Clear();
-        doc.Blocks.Add(new Paragraph("Body") { Formatting = new ParagraphFormatting
+        doc.Blocks.Add(new ModelParagraph("Body") { Formatting = new ParagraphFormatting
         {
             MirrorIndents = true, IndentLeftPt = 12, IndentRightPt = 36,
             IndentLeftIsSet = true, IndentRightIsSet = true
@@ -77,7 +77,7 @@ public sealed class DocumentViewMirrorIndentTests
         Assert.Equal(right * 96 / 72, paragraph.Margin.Right, 5);
         paragraph.Inlines.Add(new System.Windows.Documents.Run(" edited"));
         view.CommitToModel();
-        var result = Assert.IsType<Paragraph>(Assert.Single(view.Model.Blocks)).Formatting;
+        var result = Assert.IsType<ModelParagraph>(Assert.Single(view.Model.Blocks)).Formatting;
         Assert.True(result.MirrorIndents);
         Assert.Equal(12, result.IndentLeftPt, 5);
         Assert.Equal(36, result.IndentRightPt, 5);
@@ -91,7 +91,7 @@ public sealed class DocumentViewMirrorIndentTests
         var doc = TextDocument.CreateEmpty();
         doc.DoNotFlipMirrorIndents = true;
         doc.Blocks.Clear();
-        doc.Blocks.Add(new Paragraph("Body") { Formatting = new ParagraphFormatting
+        doc.Blocks.Add(new ModelParagraph("Body") { Formatting = new ParagraphFormatting
         {
             MirrorIndents = true, IndentLeftPt = 12, IndentRightPt = 36,
             IndentLeftIsSet = true, IndentRightIsSet = true
@@ -102,7 +102,7 @@ public sealed class DocumentViewMirrorIndentTests
         var paragraph = view.Document.Blocks.OfType<System.Windows.Documents.Paragraph>().Single();
         paragraph.Margin = new Thickness(56, paragraph.Margin.Top, paragraph.Margin.Right, paragraph.Margin.Bottom);
         view.CommitToModel();
-        var result = Assert.IsType<Paragraph>(Assert.Single(view.Model.Blocks)).Formatting;
+        var result = Assert.IsType<ModelParagraph>(Assert.Single(view.Model.Blocks)).Formatting;
         Assert.Equal(left, result.IndentLeftPt, 5);
         Assert.Equal(right, result.IndentRightPt, 5);
     }
@@ -114,14 +114,14 @@ public sealed class DocumentViewMirrorIndentTests
     {
         var doc = TextDocument.CreateEmpty();
         doc.Blocks.Clear();
-        doc.Blocks.Add(new Paragraph("Mirrored")
+        doc.Blocks.Add(new ModelParagraph("Mirrored")
         {
             Formatting = ParagraphFormatting.Default with
             {
                 MirrorIndents = true, IndentLeftPt = -18, IndentRightPt = 30
             }
         });
-        doc.Blocks.Add(new Paragraph("Ordinary"));
+        doc.Blocks.Add(new ModelParagraph("Ordinary"));
         var view = new DocumentView();
         view.LoadModel(doc);
         var blocks = view.Document.Blocks.ToList();
@@ -143,10 +143,10 @@ public sealed class DocumentViewMirrorIndentTests
         var expansion = DocumentView.GetMirrorScreenExpansion(readback.Document.Blocks, left, right);
         DocumentView.ProjectMirrorIndentsForPhysicalPage(readback.Document.Blocks, page, expansion);
         readback.CommitToModel();
-        var result = (Paragraph)readback.Model.Blocks[0];
+        var result = (ModelParagraph)readback.Model.Blocks[0];
         Assert.Equal(-18, result.Formatting.IndentLeftPt, 5);
         Assert.Equal(30, result.Formatting.IndentRightPt, 5);
-        Assert.Equal(0, ((Paragraph)readback.Model.Blocks[1]).Formatting.IndentLeftPt, 5);
+        Assert.Equal(0, ((ModelParagraph)readback.Model.Blocks[1]).Formatting.IndentLeftPt, 5);
     }
 
     [StaTheory]
@@ -161,7 +161,7 @@ public sealed class DocumentViewMirrorIndentTests
         doc.Page.ColumnCount = columns;
         doc.Page.ColumnSpacingPt = 36;
         doc.Blocks.Clear();
-        doc.Blocks.Add(new Paragraph("Mirrored")
+        doc.Blocks.Add(new ModelParagraph("Mirrored")
         {
             Formatting = ParagraphFormatting.Default with
             {
@@ -174,7 +174,7 @@ public sealed class DocumentViewMirrorIndentTests
         row.Cells.Add(new FreeW.Core.Model.TableCell("Cell"));
         table.Rows.Add(row);
         doc.Blocks.Add(table);
-        doc.Blocks.Add(new Paragraph("Ordinary"));
+        doc.Blocks.Add(new ModelParagraph("Ordinary"));
         var view = new DocumentView();
         view.LoadModel(doc);
         var blocks = view.Document.Blocks.ToList();
@@ -204,11 +204,11 @@ public sealed class DocumentViewMirrorIndentTests
         readback.LoadModel(doc);
         DocumentView.ProjectMirrorIndentsForPhysicalPage(readback.Document.Blocks, page, expansion);
         readback.CommitToModel();
-        var formatting = Assert.IsType<Paragraph>(readback.Model.Blocks[0]).Formatting;
+        var formatting = Assert.IsType<ModelParagraph>(readback.Model.Blocks[0]).Formatting;
         Assert.Equal(-12, formatting.IndentLeftPt, 5);
         Assert.Equal(24, formatting.IndentRightPt, 5);
         Assert.IsType<FreeW.Core.Model.Table>(readback.Model.Blocks[1]);
-        Assert.Equal(0, Assert.IsType<Paragraph>(readback.Model.Blocks[2]).Formatting.IndentLeftPt, 5);
+        Assert.Equal(0, Assert.IsType<ModelParagraph>(readback.Model.Blocks[2]).Formatting.IndentLeftPt, 5);
     }
 
     [StaFact]
@@ -266,7 +266,7 @@ public sealed class DocumentViewMirrorIndentTests
     {
         var doc = TextDocument.CreateEmpty();
         doc.Blocks.Clear();
-        doc.Blocks.Add(new Paragraph("Body")
+        doc.Blocks.Add(new ModelParagraph("Body")
         {
             Formatting = ParagraphFormatting.Default with
             {
@@ -289,7 +289,7 @@ public sealed class DocumentViewMirrorIndentTests
     {
         var doc = TextDocument.CreateEmpty();
         doc.Blocks.Clear();
-        doc.Blocks.Add(new Paragraph("Body")
+        doc.Blocks.Add(new ModelParagraph("Body")
         {
             Formatting = ParagraphFormatting.Default with
             {
@@ -302,7 +302,7 @@ public sealed class DocumentViewMirrorIndentTests
         var paragraph = view.Document.Blocks.OfType<System.Windows.Documents.Paragraph>().Single();
         Assert.Equal(48, paragraph.Margin.Left, 5);
         view.CommitToModel();
-        var formatting = ((Paragraph)view.Model.Blocks[0]).Formatting;
+        var formatting = ((ModelParagraph)view.Model.Blocks[0]).Formatting;
         Assert.True(formatting.MirrorIndents);
         Assert.Equal(12, formatting.IndentLeftPt, 5);
         Assert.Equal(36, formatting.IndentRightPt, 5);
@@ -319,7 +319,7 @@ public sealed class DocumentViewMirrorIndentTests
     {
         var doc = TextDocument.CreateEmpty();
         doc.Blocks.Clear();
-        doc.Blocks.Add(new Paragraph("Body")
+        doc.Blocks.Add(new ModelParagraph("Body")
         {
             Formatting = ParagraphFormatting.Default with
             {
@@ -339,7 +339,7 @@ public sealed class DocumentViewMirrorIndentTests
                 page != 1 ? 56 : margin.Right, margin.Bottom);
         paragraph.Inlines.Add(new System.Windows.Documents.Run(" edited"));
         view.CommitToModel();
-        var edited = Assert.IsType<Paragraph>(Assert.Single(view.Model.Blocks));
+        var edited = Assert.IsType<ModelParagraph>(Assert.Single(view.Model.Blocks));
         Assert.Equal("Body edited", edited.PlainText);
         Assert.True(edited.Formatting.MirrorIndents);
         Assert.Equal(-18, edited.Formatting.IndentLeftPt, 5);
@@ -355,7 +355,7 @@ public sealed class DocumentViewMirrorIndentTests
     {
         var doc = TextDocument.CreateEmpty();
         doc.Blocks.Clear();
-        doc.Blocks.Add(new Paragraph("Body")
+        doc.Blocks.Add(new ModelParagraph("Body")
         {
             Formatting = ParagraphFormatting.Default with
             {
@@ -365,7 +365,7 @@ public sealed class DocumentViewMirrorIndentTests
         var view = new DocumentView();
         view.LoadModel(doc);
         view.CommitToModel();
-        var formatting = ((Paragraph)view.Model.Blocks[0]).Formatting;
+        var formatting = ((ModelParagraph)view.Model.Blocks[0]).Formatting;
         Assert.Equal(mirrored, formatting.MirrorIndents);
         Assert.Equal(12, formatting.IndentLeftPt, 5);
         Assert.Equal(36, formatting.IndentRightPt, 5);
