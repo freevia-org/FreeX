@@ -5,23 +5,36 @@ namespace FreeW.App.Presentation.Tests;
 public sealed class DocumentTableConversionMutationPlannerTests
 {
     [Fact]
-    public void Text_to_table_uses_paragraphs_across_mixed_span_and_replaces_whole_span()
+    public void Text_to_table_converts_contiguous_paragraphs()
     {
         var document = new TextDocument();
         document.Blocks.Add(new Paragraph("A;B"));
-        document.Blocks.Add(Table.Create(1, 1));
         document.Blocks.Add(new Paragraph("C"));
 
-        var plan = DocumentTableConversionMutationPlanner.PlanTextToTable(document, [0, 2], ';');
+        var plan = DocumentTableConversionMutationPlanner.PlanTextToTable(document, [0, 1], ';');
 
         plan.Should().NotBeNull();
         plan!.StartIndex.Should().Be(0);
-        plan.RemoveCount.Should().Be(3);
+        plan.RemoveCount.Should().Be(2);
         var table = plan.Replacement.Should().ContainSingle().Which.Should().BeOfType<Table>().Which;
         table.Rows.Should().HaveCount(2);
         table.Rows[0].Cells.Select(cell => cell.PlainText).Should().Equal("A", "B");
         table.Rows[1].Cells.Select(cell => cell.PlainText).Should().Equal("C", "");
         table.Formatting.Borders.Should().BeTrue();
+    }
+
+    [Fact]
+    public void Text_to_table_preserves_intervening_nonparagraph_blocks()
+    {
+        var document = new TextDocument();
+        document.Blocks.Add(new Paragraph("A;B"));
+        var existing = Table.Create(1, 1);
+        document.Blocks.Add(existing);
+        document.Blocks.Add(new Paragraph("C"));
+
+        DocumentTableConversionMutationPlanner.PlanTextToTable(document, [0, 2], ';').Should().BeNull();
+        document.Blocks[1].Should().BeSameAs(existing);
+        document.Blocks.Should().HaveCount(3);
     }
 
     [Fact]
