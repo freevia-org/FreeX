@@ -23,28 +23,25 @@ public sealed partial class MainWindowAdaptiveRibbonTests
             using var harness = MainWindowHarness.Create();
 
             harness.SelectRibbonTab("View", 220);
-            var arrangeAll = harness.CollapsedActiveMenuItem("Window", "Arrange All");
+            var freezePanes = harness.CollapsedActiveMenuItem("Window", "Freeze Panes");
 
-            arrangeAll.Should().NotBeNull(harness.DebugActiveRibbonChildren);
+            freezePanes.Should().NotBeNull(harness.DebugActiveRibbonChildren);
 
-            // The collapsed Window overflow clones the live "Arrange All" submenu, so it must mirror the
-            // source's full set of arrangement options together with their keyboard shortcuts. (The live
-            // Arrange All command is not a radio/checkable group in the declarative ribbon -- its check
-            // state is refreshed on the source ContextMenu rather than per-item -- so the meaningful mirror
-            // invariant is the option set and gesture text, not a check-mark.)
-            var options = arrangeAll!.Items.OfType<MenuItem>().ToList();
+            // The collapsed Window overflow clones the live "Freeze Panes" submenu, so it must mirror the
+            // source's full set of options together with their keyboard shortcuts.
+            var options = freezePanes!.Items.OfType<MenuItem>().ToList();
             options.Select(item => item.Header?.ToString())
-                .Should().Equal(new[] { "Tiled", "Horizontal", "Vertical", "Cascade" },
-                    "the cloned Arrange All submenu should mirror every source arrangement option in order");
+                .Should().Equal(new[] { "Freeze Panes", "Freeze Top Row", "Freeze First Column", "Unfreeze Panes" },
+                    "the cloned Freeze Panes submenu should mirror every source option in order");
             options.Select(item => item.InputGestureText)
-                .Should().Equal(new[] { "T", "H", "V", "C" },
-                    "each cloned arrangement option should carry the same keyboard shortcut as its source item");
+                .Should().Equal(new[] { "F", "R", "C", "U" },
+                    "each cloned option should carry the same keyboard shortcut as its source item");
 
             // Opening the cloned submenu must run the source's deferred refresh path without throwing and
             // leave the option set intact (it is the live submenu-opened update hook for the clone).
-            arrangeAll.RaiseEvent(new RoutedEventArgs(MenuItem.SubmenuOpenedEvent, arrangeAll));
-            arrangeAll.Items.OfType<MenuItem>().Select(item => item.Header?.ToString())
-                .Should().Equal(new[] { "Tiled", "Horizontal", "Vertical", "Cascade" },
+            freezePanes.RaiseEvent(new RoutedEventArgs(MenuItem.SubmenuOpenedEvent, freezePanes));
+            freezePanes.Items.OfType<MenuItem>().Select(item => item.Header?.ToString())
+                .Should().Equal(new[] { "Freeze Panes", "Freeze Top Row", "Freeze First Column", "Unfreeze Panes" },
                     "the cloned submenu options should stay stable after the submenu-opened refresh runs");
         });
     }
