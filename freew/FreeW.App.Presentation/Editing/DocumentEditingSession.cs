@@ -270,16 +270,11 @@ public sealed class DocumentEditingSession
             return false;
         }
 
-        if (mergeFormatting)
-        {
-            source = DocumentPasteFormatting.Merge(source, Document, destination, caret.Offset);
-            if (source is null)
-                return false;
-        }
-
         var clones = DocumentMerge.CloneBlocksForInsertion(Document, source).ToList();
         if (clones.Count == 0)
             return false;
+        if (mergeFormatting)
+            DocumentPasteFormatting.Apply(source, clones, Document, destination, caret.Offset);
         // r166: CloneBlocksForInsertion above already transferred exactly the styles the cloned content
         // references, renaming any whose display Name collides with an existing target style. Copying
         // every source style again here by id alone undid that: an UNUSED source style whose Name

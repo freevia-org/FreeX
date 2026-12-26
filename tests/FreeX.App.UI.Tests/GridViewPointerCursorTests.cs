@@ -369,7 +369,7 @@ public sealed class GridViewPointerCursorTests
             source.IndexOf("var (target, _, _, _) = HitTestResize(pos);", StringComparison.Ordinal)..
             source.IndexOf("public static GridAutoScrollRequest", StringComparison.Ordinal)];
 
-        hoverCursorBlock.Should().Contain("IsCtrlModifierDown() && TryHitTestHyperlinkCell(pos, out _) ? Cursors.Hand");
+        hoverCursorBlock.Should().Contain("(Keyboard.Modifiers is ModifierKeys.None or ModifierKeys.Control) && TryHitTestHyperlinkCell(pos, out _) ? Cursors.Hand");
         hoverCursorBlock.Should().Contain("private bool TryHitTestHyperlinkCell(Point pos, out CellAddress address)");
         hoverCursorBlock.Should().Contain("HyperlinkCells.Contains(hitCell)");
         source.Should().Contain("public void RefreshPointerCursor()");

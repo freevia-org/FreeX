@@ -73,7 +73,7 @@ public static partial class BuiltInFunctions
         switch (basis)
         {
             case 0: // US 30/360 (NASD)
-                return Days30360Us(d1, d2) / 360.0;
+                return Days30360UsCoupon(d1, d2) / 360.0;
             case 1: return ActualActualDayCountFraction(d1, d2);
             case 2: return (d2 - d1).TotalDays / 360.0;
             case 3: return (d2 - d1).TotalDays / 365.0;

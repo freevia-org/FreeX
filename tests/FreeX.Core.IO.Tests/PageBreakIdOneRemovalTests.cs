@@ -18,6 +18,31 @@ public class PageBreakIdOneRemovalTests
     private static readonly XNamespace WorksheetNs = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
 
     [Fact]
+    public void XlsxAdapter_BreakAfterFirstRowOrColumn_PreservesSpanAndPivotFlagOnSave()
+    {
+        var (loaded, adapter) = LoadWorkbookWithInjectedBreaks(rowBreakIds: [1], columnBreakIds: [1]);
+        var sheet = loaded.GetSheetAt(0);
+        sheet.RowPageBreaksMetadata!.BreakNativeAttributes[1]["max"].Should().Be("9");
+        sheet.ColumnPageBreaksMetadata!.BreakNativeAttributes[1]["max"].Should().Be("19");
+        sheet.SetCell(new CellAddress(sheet.Id, 2, 1), new TextValue("edited"));
+
+        using var saved = new MemoryStream();
+        adapter.Save(loaded, saved);
+        saved.Position = 0;
+        using var archive = new ZipArchive(saved, ZipArchiveMode.Read);
+        var root = XlsxPackageTestFixtures.LoadPackageXml(archive.GetEntry("xl/worksheets/sheet1.xml")!).Root!;
+        foreach (var (name, max) in new[] { ("rowBreaks", "9"), ("colBreaks", "19") })
+        {
+            var brk = root.Element(WorksheetNs + name)!.Elements(WorksheetNs + "brk")
+                .Single(element => (string?)element.Attribute("id") == "1");
+            ((string?)brk.Attribute("min")).Should().Be("2");
+            ((string?)brk.Attribute("max")).Should().Be(max);
+            ((string?)brk.Attribute("pt")).Should().Be("1");
+            ((string?)brk.Attribute("man")).Should().Be("1");
+        }
+    }
+
+    [Fact]
     public void XlsxAdapter_RemovingBreakAfterRowOne_IsNotResurrectedOnSave()
     {
         var (loaded, adapter) = LoadWorkbookWithInjectedBreaks(rowBreakIds: [1], columnBreakIds: [1]);
@@ -112,7 +137,9 @@ public class PageBreakIdOneRemovalTests
                     rowBreakIds.Select(id => new XElement(
                         WorksheetNs + "brk",
                         new XAttribute("id", id),
-                        new XAttribute("max", "16383"),
+                        id == 1 ? new XAttribute("min", "2") : null,
+                        new XAttribute("max", id == 1 ? "9" : "16383"),
+                        id == 1 ? new XAttribute("pt", "1") : null,
                         new XAttribute("man", "1")))),
                 new XElement(
                     WorksheetNs + "colBreaks",
@@ -121,7 +148,9 @@ public class PageBreakIdOneRemovalTests
                     columnBreakIds.Select(id => new XElement(
                         WorksheetNs + "brk",
                         new XAttribute("id", id),
-                        new XAttribute("max", "1048575"),
+                        id == 1 ? new XAttribute("min", "2") : null,
+                        new XAttribute("max", id == 1 ? "19" : "1048575"),
+                        id == 1 ? new XAttribute("pt", "1") : null,
                         new XAttribute("man", "1")))));
 
             entry.Delete();

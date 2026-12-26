@@ -17,5 +17,5 @@ internal static class XlsxWorksheetPageBreakIdReader
     }
 
     public static bool IsSupported(uint id, uint maxBreakId) =>
-        id >= 2 && id <= maxBreakId;
+        id >= 1 && id <= maxBreakId;
 }

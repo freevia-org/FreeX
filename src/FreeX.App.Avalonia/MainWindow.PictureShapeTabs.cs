@@ -27,6 +27,16 @@ namespace FreeX.App.Avalonia;
 public sealed partial class MainWindow
 {
     private static AvaloniaCompactDialogChromeStyle PictureShapeDialogChromeStyle => new(FormulaBarFontFamily);
+    private bool _currentShapeHasFill = true;
+    private CellColor? _currentShapeFillColor;
+    private CellColor? _currentShapeOutlineColor;
+
+    private CellColor? ResolveCurrentShapeFillColor() => _currentShapeHasFill
+        ? _currentShapeFillColor ?? DrawingShapeModel.ResolveDefaultFillColor(_session.Workbook.Theme)
+        : null;
+
+    private CellColor ResolveCurrentShapeOutlineColor() =>
+        _currentShapeOutlineColor ?? DrawingShapeModel.ResolveDefaultOutlineColor(_session.Workbook.Theme);
 
     /// <summary>
     /// Picture/Shape Format command id -> handler entries. Merge these into
@@ -215,19 +225,27 @@ public sealed partial class MainWindow
         var initial =
             DrawingObjectFormatCommandPolicy.ResolveFillColor(target.Target, _session.Workbook.Theme) ??
             DrawingShapeModel.ResolveDefaultFillColor(_session.Workbook.Theme);
-        var color = await ShowMoreColorsDialogAsync(UiText.Get("InsertLoc_ShapeFillTitle"), initial);
-        if (color is not { } chosen)
+        var choice = await ShowColorPickerDialogAsync(
+            UiText.Get("InsertLoc_ShapeFillTitle"), initial, allowNoColor: true, theme: _session.Workbook.Theme);
+        if (choice is not { } selected)
             return;
         if (ResolveSelectedFillOutlineTarget() is not { } current)
             return;
 
+        var chosen = selected.Color;
+        if (current.Kind == DrawingObjectTargetKind.Shape)
+        {
+            _currentShapeHasFill = chosen is not null;
+            _currentShapeFillColor = chosen;
+        }
         RunDrawingObjectCommand(
             DrawingObjectCommandPlanner.BuildFillColorCommand(
                 _session.ActiveSheet.Id,
                 current.Kind,
                 current.Id,
                 chosen),
-            FormatDrawingObjectResourceText(DrawingObjectActionPlanner.ShapeFillSuccess(FormatHex(chosen))),
+            FormatDrawingObjectResourceText(DrawingObjectActionPlanner.ShapeFillSuccess(
+                chosen is { } fill ? FormatHex(fill) : UiText.Get("FormatCells_NoFill"))),
             UiText.Get("InsertLoc_ShapeFillTitle"));
     }
 
@@ -245,6 +263,8 @@ public sealed partial class MainWindow
         if (ResolveSelectedFillOutlineTarget() is not { } current)
             return;
 
+        if (current.Kind == DrawingObjectTargetKind.Shape)
+            _currentShapeOutlineColor = chosen;
         RunDrawingObjectCommand(
             DrawingObjectCommandPlanner.BuildOutlineColorCommand(
                 _session.ActiveSheet.Id,
