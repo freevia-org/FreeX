@@ -430,6 +430,31 @@ public sealed class SlideCanvasMathBaselineTests
     }
 
     [Fact]
+    public async Task RenderParaWithMath_CenterAndCenterGroup_UseDistinctSharedPositions()
+    {
+        await Run(() =>
+        {
+            double ShortX(string jc)
+            {
+                var node = ParseOmmlParagraph(
+                    $"<m:oMathParaPr><m:jc m:val=\"{jc}\"/></m:oMathParaPr>" +
+                    "<m:oMath><m:r><m:t>longer</m:t></m:r></m:oMath><m:oMath><m:r><m:t>x</m:t></m:r></m:oMath>");
+                var box = MathLayoutEngine.Layout(node, "Cambria Math", 18, paragraphWidthDip: 240);
+                var para = new ResolvedParagraph
+                {
+                    Runs = new[] { new ResolvedRun { FontFamily = "Cambria Math", FontSizePt = 18, Color = SrgbColor.Black, MathLayout = box } }
+                };
+                var bitmap = new RenderTargetBitmap(new PixelSize(260, 140));
+                using DrawingContext dc = bitmap.CreateDrawingContext();
+                SlideCanvas.RenderParaWithMath(dc, para, startX: 10, startY: 20);
+                return MathBoxRenderPlanner.Plan(box, 0, 0, SrgbColor.Black, "Cambria Math")
+                    .OfType<MathDrawOp.DrawGlyph>().Single(g => g.Text == "x").X;
+            }
+            ShortX("center").Should().BeGreaterThan(ShortX("centerGroup"));
+        });
+    }
+
+    [Fact]
     public async Task RenderParaWithMath_ManualBreakAlignment_UsesSharedMathBoxPlan_DoesNotThrow()
     {
         System.Exception? thrown = null;

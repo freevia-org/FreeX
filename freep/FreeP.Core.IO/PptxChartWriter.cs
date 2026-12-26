@@ -1508,7 +1508,12 @@ internal static class PptxChartWriter
         }
         long PrimaryCatAxId = GetAxisId(chart.CategoryAxis);
         long PrimaryValAxId = GetAxisId(chart.ValueAxis);
-        long SecondaryCatAxId = GetAxisId(new ChartAxis());
+        var secondaryCategoryAxis = chart.AdditionalPlotGroups.FirstOrDefault(group =>
+            group.ChartType is not (ChartType.Scatter or ChartType.Bubble) && group.XAxis is not null &&
+            !ReferenceEquals(group.XAxis, chart.CategoryAxis) &&
+            !(group.XAxis.AxisId is uint id && id == chart.CategoryAxis.AxisId) &&
+            chart.Series.Any(series => series.PlotGroupIndex == chart.AdditionalPlotGroups.IndexOf(group) + 1 && series.OnSecondaryAxis))?.XAxis;
+        long SecondaryCatAxId = GetAxisId(secondaryCategoryAxis ?? new ChartAxis());
         long SecondaryValAxId = chart.SecondaryValueAxis is { } secondaryAxis ? GetAxisId(secondaryAxis) : GetAxisId(new ChartAxis());
         long PrimarySerAxId = GetAxisId(new ChartAxis());
         bool isScatterLike = chart.ChartType is ChartType.Scatter or ChartType.Bubble;
@@ -1608,7 +1613,8 @@ internal static class PptxChartWriter
                     ? fallbackX ??= new ChartAxis()
                     : chart.CategoryAxis);
                 var yAxis = group.YAxis ?? (secondary ? chart.SecondaryValueAxis ?? chart.ValueAxis : chart.ValueAxis);
-                long xAxisId = scatterLike ? GetAxisId(xAxis) : secondary ? SecondaryCatAxId : PrimaryCatAxId;
+                long xAxisId = scatterLike || group.XAxis is not null ? GetAxisId(xAxis)
+                    : secondary && secondaryCategoryAxis is null ? SecondaryCatAxId : PrimaryCatAxId;
                 long yAxisId = scatterLike ? GetAxisId(yAxis) : secondary ? SecondaryValAxId : PrimaryValAxId;
                 var elements = members.Select(s => scatterLike
                     ? BuildScatterSeriesEl(chart, s, chart.Series.IndexOf(s), group.ChartType)
@@ -1627,6 +1633,8 @@ internal static class PptxChartWriter
                     if (emittedAxisIds.Add(yAxisId))
                         xyAxes.Add(BuildValAxEl(yAxis, yAxisId, xAxisId, axPos: xySecondary ? "r" : "l"));
                 }
+                else if (group.XAxis is not null && emittedAxisIds.Add(xAxisId))
+                    xyAxes.Add(BuildCatAxEl(xAxis, xAxisId, yAxisId));
             }
         }
 
@@ -1652,9 +1660,6 @@ internal static class PptxChartWriter
         XElement? secValAxEl = null;
         if (hasSecondary)
         {
-            var secondaryCategoryAxis = chart.AdditionalPlotGroups.FirstOrDefault(group =>
-                group.ChartType is not (ChartType.Scatter or ChartType.Bubble) && group.XAxis is not null &&
-                chart.Series.Any(series => series.PlotGroupIndex == chart.AdditionalPlotGroups.IndexOf(group) + 1 && series.OnSecondaryAxis))?.XAxis;
             secCatAxEl = secondaryCategoryAxis is not null
                 ? BuildCatAxEl(secondaryCategoryAxis, SecondaryCatAxId, SecondaryValAxId)
                 : new XElement(C + "catAx",

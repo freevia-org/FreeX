@@ -1399,6 +1399,24 @@ public sealed class MathLayoutEngineTests
     }
 
     [Fact]
+    public void OMathPara_CenterVersusCenterGroup_PositionsUnequalEquations()
+    {
+        double ShortX(string justification)
+        {
+            var node = ParseOmmlParagraph(
+                $"<m:oMathParaPr><m:jc m:val=\"{justification}\"/></m:oMathParaPr>" +
+                "<m:oMath><m:r><m:t>longer</m:t></m:r></m:oMath>" +
+                "<m:oMath><m:r><m:t>x</m:t></m:r></m:oMath>");
+            var box = MathLayoutEngine.Layout(node, "Cambria Math", FontSizePt, paragraphWidthDip: 240);
+            return MathBoxRenderPlanner.Plan(box, 0, 0, SrgbColor.Black, "Cambria Math")
+                .OfType<MathDrawOp.DrawGlyph>().Single(g => g.Text == "x").X;
+        }
+
+        ShortX("center").Should().BeGreaterThan(ShortX("centerGroup"),
+            "center positions each equation independently; centerGroup centers the left-aligned block");
+    }
+
+    [Fact]
     public void OMathPara_MultipleEquations_AlignsRunPointsAndLeftAlignsUnmarkedRows()
     {
         var node = ParseOmmlParagraph(

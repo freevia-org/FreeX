@@ -119,6 +119,7 @@ public sealed partial class DocumentView : Control
 
     private readonly Dictionary<string, IBrush> _brushCache = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<PlacedChar> _placed = new();
+    private readonly List<PlacedChar> _cellBreakMarks = new();
     private readonly OutlineCollapseState _outlineCollapse = new();
     private readonly List<(double X, double Y, string Text, RunFormatting Fmt)> _markers = new();
     // AV-TAB: leader spans emitted during body tab layout; drawn in Render before glyph text.
@@ -7901,6 +7902,7 @@ public sealed partial class DocumentView : Control
         _verticalWrapOffsetForLine = null;
         _pageFlowProjected = false;
         _placed.Clear();
+        _cellBreakMarks.Clear();
         _markers.Clear();
         _nestedCaretStops.Clear();
         _nestedAutomationCells.Clear();
@@ -8433,6 +8435,12 @@ public sealed partial class DocumentView : Control
                 return TranslateCellTextPlacement(placed, 0, OffsetFor(anchor.X, anchor.Y));
             })
             .ToList();
+        for (var index = 0; index < _cellBreakMarks.Count; index++)
+        {
+            var mark = _cellBreakMarks[index];
+            var anchor = mark.CellTextRotationCenter ?? new Point(mark.X, mark.Y);
+            _cellBreakMarks[index] = TranslateCellTextPlacement(mark, 0, OffsetFor(anchor.X, anchor.Y));
+        }
         _placed.Clear();
         _placed.AddRange(shiftedPlaced);
         ShiftBodyTuples(OffsetFor, OffsetForOwnedObject);
@@ -8573,6 +8581,13 @@ public sealed partial class DocumentView : Control
                 return TranslateCellTextPlacement(item, point.X - anchor.X, point.Y - anchor.Y);
             })
             .ToList();
+        for (var index = 0; index < _cellBreakMarks.Count; index++)
+        {
+            var mark = _cellBreakMarks[index];
+            var anchor = mark.CellTextRotationCenter ?? new Point(mark.X, mark.Y);
+            var point = moveForBlock?.Invoke(anchor.X, anchor.Y, mark.Block) ?? Move(anchor.X, anchor.Y);
+            _cellBreakMarks[index] = TranslateCellTextPlacement(mark, point.X - anchor.X, point.Y - anchor.Y);
+        }
         _placed.Clear();
         _placed.AddRange(placed);
 
@@ -9615,6 +9630,7 @@ public sealed partial class DocumentView : Control
     private void ResetBodyLayoutArtifacts()
     {
         _placed.Clear();
+        _cellBreakMarks.Clear();
         _markers.Clear();
         _nestedCaretStops.Clear();
         _nestedAutomationCells.Clear();
@@ -10711,13 +10727,16 @@ public sealed partial class DocumentView : Control
             var pf = ResolveParagraphFmt(para);
             var naturalHeight = Math.Max(1, Build("Ag", noteFmt).Height);
             var spans = NoteSpans(para);
-                foreach (var span in spans)
-                    naturalHeight = Math.Max(naturalHeight, span.Source?.Image is { } image
-                        ? NoteImageSize(image).Height
-                        : span.Equation is { } equation
+            foreach (var span in spans)
+            {
+                if (span.Source?.Image is not null)
+                    continue;
+                naturalHeight = Math.Max(naturalHeight, span.Equation is { } equation
                     ? MeasureEquationPlan(EquationVisualPlanner.Build(equation), span.Format).Height
                     : Build("Ag", span.Format).Height);
-            lineH = ApplyLineSpacing(naturalHeight, pf);
+            }
+            var baseLineHeight = ApplyLineSpacing(naturalHeight, pf);
+            lineH = baseLineHeight;
             var before = pf.SpaceBeforeIsSet ? Math.Max(0, pf.SpaceBeforePt) * PxPerPoint : 0;
             lineY += Math.Max(previousAfter, before);
             lineY = PlaceLine(lineY, lineH);
@@ -10729,6 +10748,7 @@ public sealed partial class DocumentView : Control
             var lineHasContent = false;
             var firstItem = _noteItems.Count;
             var firstLeader = _tabLeaderSpans.Count;
+            var firstBar = _tabBarSpans.Count;
             var lineStart = penX;
             var alignment = pf.Rtl && !pf.AlignmentIsSet ? TextAlignment.Right : pf.Alignment;
             void AddBarStops()
@@ -10771,7 +10791,9 @@ public sealed partial class DocumentView : Control
             {
                 AlignLine(isLast: false);
                 lineY += lineH;
+                lineH = baseLineHeight;
                 lineY = PlaceLine(lineY, lineH);
+                firstBar = _tabBarSpans.Count;
                 AddBarStops();
                 penX = textLeft;
                 lineStart = textLeft;
@@ -10804,6 +10826,36 @@ public sealed partial class DocumentView : Control
                     : BuildForLayout(span.Text, span.Format).WidthIncludingTrailingWhitespace;
             double MeasureRange(int start, int length) => SliceNoteSpans(spans, start, length)
                 .Sum(SpanWidth);
+            void ReserveImageLine(double imageHeight)
+            {
+                if (imageHeight <= lineH)
+                    return;
+                var oldY = lineY;
+                var oldOffset = xOffset;
+                lineH = imageHeight;
+                lineY = PlaceLine(lineY, lineH);
+                if (!emitItems)
+                    return;
+                // A taller inline picture can move an already-started line to the next page.
+                var dx = xOffset - oldOffset;
+                var dy = lineY - oldY;
+                for (var index = firstItem; index < _noteItems.Count; index++)
+                {
+                    _noteItems[index].X += dx;
+                    _noteItems[index].Y += dy;
+                    _noteItems[index].LineHeight = lineH;
+                }
+                for (var index = firstLeader; index < _tabLeaderSpans.Count; index++)
+                {
+                    var span = _tabLeaderSpans[index];
+                    _tabLeaderSpans[index] = (span.X1 + dx, span.X2 + dx, span.Y + dy, lineH, span.Leader, span.Fmt);
+                }
+                for (var index = firstBar; index < _tabBarSpans.Count; index++)
+                {
+                    var span = _tabBarSpans[index];
+                    _tabBarSpans[index] = (span.X + dx, span.Y + dy, lineH);
+                }
+            }
             void AddRange(int start, int length, double itemX, double itemY, bool hyphen = false)
             {
                 RunFormatting lastFormat = noteFmt;
@@ -10811,9 +10863,11 @@ public sealed partial class DocumentView : Control
                 {
                     if (span.Source?.Image is { } image)
                     {
+                        var size = NoteImageSize(image);
+                        ReserveImageLine(size.Height);
+                        itemY = lineY;
                         if (emitItems)
                         {
-                            var size = NoteImageSize(image);
                             _noteItems.Add(new NoteRenderItem
                             {
                                 Image = image, Width = size.Width, Height = size.Height,
@@ -13682,7 +13736,7 @@ public sealed partial class DocumentView : Control
 
         // End-of-line / end-of-paragraph sentinel carries the caret slot after the last char.
         if (isLast || endsWithManualBreak)
-            _placed.Add(new PlacedChar(blockIndex, SourceOffsetAtBoundary(to), x, pageSpaceY, 0, lineHeight, RunFormatting.Default, '\0', Sentinel: true));
+            _placed.Add(new PlacedChar(blockIndex, SourceOffsetAtBoundary(to), x, pageSpaceY, 0, lineHeight, RunFormatting.Default, '\0', Sentinel: true, ManualBreak: endsWithManualBreak));
 
         _layoutContentY = contentY + lineHeight;
     }
@@ -14656,6 +14710,11 @@ public sealed partial class DocumentView : Control
                             tx = lineOrigin + (last.Rtl ? last.X : last.X + last.Width);
                         }
                         lastLineEndX = tx;
+
+                        if (line.ManualBreak)
+                            _cellBreakMarks.Add(new PlacedChar(blockIndex, glyphOffset, tx, paintY, 0, lineHeight,
+                                fmt, '\0', Sentinel: true, CellRow: r, CellCol: startCol,
+                                CellParaIdx: pIdx, ManualBreak: true));
 
                         if (line.AutomaticHyphenWidth > 0)
                         {
@@ -15698,11 +15757,11 @@ public sealed partial class DocumentView : Control
             var objectLineWidth = 0.0;
             var currentHeight = lineHeight;
 
-            void FlushLine()
+            void FlushLine(bool manualBreak = false)
             {
-                if (lineItems.Count == 0)
+                if (lineItems.Count == 0 && !manualBreak)
                     return;
-                result.Add(new CellWrappedLine(currentHeight, [.. lineItems], 0));
+                result.Add(new CellWrappedLine(currentHeight, [.. lineItems], 0, manualBreak));
                 lineItems.Clear();
                 objectLineWidth = 0;
                 currentHeight = lineHeight;
@@ -15710,6 +15769,11 @@ public sealed partial class DocumentView : Control
 
             foreach (var item in items)
             {
+                if (item.IsHardBreak)
+                {
+                    FlushLine(manualBreak: true);
+                    continue;
+                }
                 if (!item.IsTextElementContinuation && lineItems.Count > 0 && objectLineWidth + item.Width > maxInner)
                     FlushLine();
                 lineItems.Add(item);
@@ -15737,19 +15801,19 @@ public sealed partial class DocumentView : Control
         var lastSpace = -1;
         var consecutiveAutomaticHyphenLines = 0;
 
-        void AddLine(int from, int to, double automaticHyphenWidth = 0)
+        void AddLine(int from, int to, double automaticHyphenWidth = 0, bool manualBreak = false)
         {
             result.Add(new CellWrappedLine(
                 Math.Max(lineHeight, items.Skip(from).Take(to - from).Select(item => item.Height).DefaultIfEmpty(lineHeight).Max()),
                 items.Skip(from).Take(to - from).ToList(),
-                automaticHyphenWidth));
+                automaticHyphenWidth, manualBreak));
         }
 
         for (var index = 0; index < items.Count; index++)
         {
             if (items[index].IsHardBreak)
             {
-                AddLine(lineStart, index);
+                AddLine(lineStart, index, manualBreak: true);
                 lineStart = index + 1;
                 currentWidth = 0;
                 lastSpace = -1;
@@ -27727,7 +27791,7 @@ public sealed partial class DocumentView : Control
         {
             if (pc.Sentinel)
             {
-                yield return (pc, FormattingMarks.Pilcrow);
+                yield return (pc, pc.ManualBreak ? FormattingMarks.ManualLineBreak : FormattingMarks.Pilcrow);
                 continue;
             }
 
@@ -27740,6 +27804,8 @@ public sealed partial class DocumentView : Control
             else if (pc.Ch == '\t')
                 yield return (pc, FormattingMarks.TabArrow);
         }
+        foreach (var pc in _cellBreakMarks)
+            yield return (pc, FormattingMarks.ManualLineBreak);
     }
 
     /// <summary>
@@ -34522,7 +34588,8 @@ public sealed partial class DocumentView : Control
     private readonly record struct CellWrappedLine(
         double Height,
         List<CellWrappedItem> Items,
-        double AutomaticHyphenWidth);
+        double AutomaticHyphenWidth,
+        bool ManualBreak = false);
 
     /// <summary>
     /// AV-LINK: a hyperlink target carried alongside a glyph/run. Exactly one of <see cref="Url"/> (external)
@@ -34600,7 +34667,8 @@ public sealed partial class DocumentView : Control
         Run? SourceRun = null,
         CellTextDirection CellTextDirection = CellTextDirection.Horizontal,
         Point? CellTextRotationCenter = null,
-        Rect? CellTextClip = null)
+        Rect? CellTextClip = null,
+        bool ManualBreak = false)
     {
         /// <summary>True when this glyph is inside a table cell (as opposed to a body paragraph).</summary>
         public bool IsCell => CellRow >= 0;

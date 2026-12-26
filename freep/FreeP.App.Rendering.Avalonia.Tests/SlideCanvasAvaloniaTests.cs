@@ -3306,8 +3306,11 @@ public sealed class SlideCanvasAvaloniaTests
             var group = new ChartPlotGroup { ChartType = ChartType.LineMarkers, XAxis = secondary };
             group.Categories.AddRange(["2024-01-01", "2024-01-02", "2024-01-05"]);
             chart.AdditionalPlotGroups.Add(group);
+            var otherAxis = new ChartAxis { IsDateAxis = true, AxisPosition = "t" };
+            chart.AdditionalPlotGroups.Add(new ChartPlotGroup { ChartType = ChartType.LineMarkers, XAxis = otherAxis });
             chart.Series.Add(new ChartSeries { Values = { 2, 4, 3 } });
             chart.Series.Add(new ChartSeries { OverrideChartType = ChartType.LineMarkers, PlotGroupIndex = 1, Values = { 1, 2, 3 } });
+            chart.Series.Add(new ChartSeries { OverrideChartType = ChartType.LineMarkers, PlotGroupIndex = 2, Values = { 3, 2, 1 } });
             var presentation = MakePresentation(presence =>
             {
                 presence.Slides[0].Shapes.Clear();
@@ -3319,7 +3322,7 @@ public sealed class SlideCanvasAvaloniaTests
             });
             var canvas = new SlideCanvas { Presentation = presentation, Slide = presentation.Slides[0] };
             var before = RenderPixels(canvas, 960, 540);
-            group.Categories[1] = "2024-01-04";
+            otherAxis.ReverseOrder = true;
             var after = RenderPixels(canvas, 960, 540);
             changedPixels = CountPixelDifferences(before, after, 960, 0, 0, 960, 540);
         });

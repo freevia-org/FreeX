@@ -134,6 +134,10 @@ public static class SmartArtLayoutEngine
         if (IsPictureLineupLayout(data.LayoutUniqueId))
             return LayoutPictureLineup(nodes, frameXEmu, frameYEmu, frameCxEmu, frameCyEmu, stylePlan);
 
+        if (data.Family == SmartArtFamily.List &&
+            data.LayoutUniqueId.Replace('\\', '/').Trim().Split('/').Last().Equals("alternatingPictureCircles", StringComparison.OrdinalIgnoreCase))
+            return LayoutAlternatingPictureCircles(data, frameXEmu, frameYEmu, frameCxEmu, frameCyEmu, stylePlan);
+
         if (IsPictureGridLayout(data.LayoutUniqueId))
             return LayoutPictureGrid(nodes, frameXEmu, frameYEmu, frameCxEmu, frameCyEmu, stylePlan);
 
@@ -2601,6 +2605,48 @@ public static class SmartArtLayoutEngine
         }
 
         return shapes;
+    }
+
+    private static IReadOnlyList<SlideShape>? LayoutAlternatingPictureCircles(
+        SmartArtData data, long x, long y, long w, long h, SmartArtStylePlan styles)
+    {
+        if (w <= 0 || h <= 0 || data.Nodes.Count is < 2 or > 6 || data.Nodes.Any(n =>
+            n.IsAssistant || n.Children.Count != 0 || string.IsNullOrWhiteSpace(n.Text)))
+            return null;
+
+        int count = data.Nodes.Count;
+        long padX = Math.Max((long)(w * OuterPaddingFrac), 1);
+        long padY = Math.Max((long)(h * OuterPaddingFrac), 1);
+        long gap = Math.Max((long)(h * GapFrac), 1);
+        long rowH = (h - 2 * padY - (count - 1) * gap) / count;
+        long diameter = Math.Min(rowH, (w - 2 * padX) / 3);
+        if (diameter < 4) return null;
+        long centerX = x + w / 2;
+        long sideGap = Math.Max((w - 2 * padX - 3 * diameter) / 4, 1);
+        var links = new List<SlideShape>();
+        var shapes = new List<SlideShape>();
+        uint id = 2300;
+        for (int i = 0; i < count; i++)
+        {
+            var node = data.Nodes[i];
+            var style = styles.GetNodeStyle(i, node.Level, SmartArtFamily.List);
+            long top = y + padY + i * (rowH + gap) + (rowH - diameter) / 2;
+            long labelX = centerX - diameter / 2;
+            long photoX = i % 2 == 0 ? labelX - sideGap - diameter : labelX + diameter + sideGap;
+            links.Add(MakeConnector(id++, i % 2 == 0 ? photoX + diameter : labelX + diameter,
+                top + diameter / 2, i % 2 == 0 ? labelX : photoX, top + diameter / 2, styles.Connector));
+            shapes.Add(node.Picture is { Bytes.Length: > 0 }
+                ? new SlideShape { Id = id++, Name = "SmartArt_AlternatingCirclePicture", Kind = SlideShapeKind.Picture,
+                    Picture = node.Picture, PictureFrameGeometry = "ellipse", OffsetXEmu = photoX, OffsetYEmu = top,
+                    ExtentCxEmu = diameter, ExtentCyEmu = diameter }
+                : MakePicturePlaceholder(id++, photoX, top, diameter, diameter, style));
+            if (shapes[^1].Kind == SlideShapeKind.AutoShape)
+                shapes[^1].AutoShapeKind = DrawingShapeKind.Ellipse;
+            shapes.Add(MakeBox(id++, node.Text, style, labelX, top, diameter, diameter,
+                shapeKind: DrawingShapeKind.Ellipse));
+        }
+        links.AddRange(shapes);
+        return links;
     }
 
     private static IReadOnlyList<SlideShape>? LayoutPictureGrid(
