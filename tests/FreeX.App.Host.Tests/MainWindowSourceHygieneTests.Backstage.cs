@@ -791,8 +791,8 @@ public sealed partial class MainWindowSourceHygieneTests
         backstageSource.Should().Contain("SsPrintPreviewViewer.Document = refreshed.Document;");
         backstageSource.Should().Contain("SsPrintOptionsHost.Content = PrintPreviewSettingsPanelFactory.Build(");
         backstageSource.Should().Contain("NativePrintDialogService.ShowPrintDialogAndPrint(");
-        printSource.Should().Contain("var doc = PrintRenderer.RenderWorksheet(_workbook, _currentSheetId, _viewportService, workbookDirectory: ResolveWorkbookDirectoryForHeaderFooter());");
-        printSource.Should().Contain("PrintSettingsPlanner.Build(sheet, textResolver: WpfPrintSettingsTextResolver.Instance)");
+        printSource.Should().Contain("BuildActiveSheetPrintPreview(new PrintPreviewSettings())");
+        printSource.Should().Contain("sheetFilter: _groupedSheetIds");
         printSource.Should().Contain("new PrintPreviewDialog(");
         printSource.Should().Contain("refreshPreviewWithSettings: BuildActiveSheetPrintPreview");
         previewSource.Should().Contain("Content = UiText.Get(\"PrintPreview_PrintButton\")");
