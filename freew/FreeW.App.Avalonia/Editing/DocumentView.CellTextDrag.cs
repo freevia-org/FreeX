@@ -118,8 +118,12 @@ public sealed partial class DocumentView
                 }
             }
         }
-        if (!TryHitTest(point, out var bodyDrop)) { RestoreCellTextDrag(drag); return; }
-        var cellDrop = _cellCaret;
+        var nestedDrop = NestedTextHit(point);
+        if (nestedDrop is not null && (ResolveNestedTable(nestedDrop) is null
+            || !IsEditableCellParagraph(nestedDrop.Paragraph) || !IsNestedTextParagraph(nestedDrop.Paragraph))) return;
+        DocPosition bodyDrop = default;
+        if (nestedDrop is null && !TryHitTest(point, out bodyDrop)) { RestoreCellTextDrag(drag); return; }
+        var cellDrop = nestedDrop is null ? _cellCaret : null;
         var destinationCell = cellDrop is { } hitCell ? CellAt(hitCell.TableBlock, hitCell.Row, hitCell.Col) : null;
         RestoreCellTextDrag(drag);
         if (cellDrop is { } drop)
@@ -130,8 +134,8 @@ public sealed partial class DocumentView
             if (ReferenceEquals(destinationCell, drag.Cell)
                 && CompareCellEndpoints(drop, start) >= 0 && CompareCellEndpoints(drop, end) <= 0) return;
         }
-        else if (bodyDrop.Block < 0 || bodyDrop.Block >= _doc.Blocks.Count
-                 || _doc.Blocks[bodyDrop.Block] is not Paragraph body || !IsEditable(body)) return;
+        else if (nestedDrop is null && (bodyDrop.Block < 0 || bodyDrop.Block >= _doc.Blocks.Count
+                 || _doc.Blocks[bodyDrop.Block] is not Paragraph body || !IsEditable(body))) return;
 
         var (document, ranges) = GetSelectionRichSnapshot();
         var payload = FreeWClipboardApplicationWorkflow.BuildSelectionNativeDocument(document, ranges);
@@ -163,7 +167,17 @@ public sealed partial class DocumentView
                         index, RevisionKind.Deleted, RevisionAuthor, _editingSession.RevisionDateXmlForEdit()));
                 }
             }
-            if (cellDrop is { } target)
+            if (nestedDrop is { } nested)
+            {
+                if (ResolveNestedTable(nested) is null) return;
+                StoreCellCaret(null);
+                _cellAnchor = null;
+                _nestedCaret = nested;
+                _nestedAnchor = nested.Offset;
+                _nestedAnchorParagraph = null;
+                _nestedBlockAnchor = null;
+            }
+            else if (cellDrop is { } target)
             {
                 if (!ReferenceEquals(CellAt(target.TableBlock, target.Row, target.Col), destinationCell)) return;
                 if (!copy && !TrackChangesEnabled && ReferenceEquals(destinationCell, drag.Cell)
@@ -191,6 +205,8 @@ public sealed partial class DocumentView
             else
             {
                 drag.Bus.RollbackUndoGroup();
+                _nestedCaret = null;
+                _nestedBlockAnchor = null;
                 RestoreCellTextDrag(drag);
             }
         }

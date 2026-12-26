@@ -44,6 +44,29 @@ public sealed partial class DocumentView
         }
     }
 
+    private (int TableBlock, int Row, int Col, int ParaIdx, int Offset)? NestedDragCellHit(Point point)
+    {
+        var cell = _cellCaret;
+        var anchor = _cellAnchor;
+        var body = _caret;
+        var bodyAnchor = _selectionAnchor;
+        try
+        {
+            if (!TryHitTest(point, out _) || _cellCaret is not { } hit
+                || CellAt(hit.TableBlock, hit.Row, hit.Col) is not { } target || target.NestedTables.Count > 0
+                || ParagraphAt(target, hit.ParaIdx) is not { } paragraph || !IsEditable(paragraph)
+                || !IsNestedTextParagraph(paragraph)) return null;
+            return hit;
+        }
+        finally
+        {
+            StoreCellCaret(cell);
+            _cellAnchor = anchor;
+            _caret = body;
+            _selectionAnchor = bodyAnchor;
+        }
+    }
+
     private bool TryArmNestedTextDrag(Point point, IPointer? pointer = null)
     {
         if (_nestedCaret is not { } caret || _nestedBlockAnchor is not null
@@ -138,7 +161,10 @@ public sealed partial class DocumentView
             || NestedSelectionRanges() is not { Count: > 0 } ranges) return;
         var target = NestedTextHit(point);
         var bodyTarget = target is null ? NestedDragBodyHit(point) : null;
-        if (target is null && bodyTarget is null || target is not null && ResolveNestedTable(target) is null) return;
+        var cellTarget = target is null && bodyTarget is null ? NestedDragCellHit(point) : null;
+        var targetCell = cellTarget is { } hit ? CellAt(hit.TableBlock, hit.Row, hit.Col) : null;
+        if (target is null && bodyTarget is null && cellTarget is null
+            || target is not null && ResolveNestedTable(target) is null) return;
         var first = ranges[0];
         var last = ranges[^1];
         var startIndex = NestedLeaf(first.Address).ParagraphIndex;
@@ -200,6 +226,17 @@ public sealed partial class DocumentView
                     || NestedLeaf(current.Address).ParagraphIndex != startIndex) return;
             }
             if (_nestedCaret is not { } active || ResolveNestedTable(active) is null) return;
+            if (cellTarget is { } destinationCell)
+            {
+                if (!ReferenceEquals(CellAt(destinationCell.TableBlock, destinationCell.Row, destinationCell.Col), targetCell))
+                    return;
+                _nestedCaret = null;
+                _nestedAnchorParagraph = null;
+                PlaceCaretInCell(destinationCell.TableBlock, destinationCell.Row, destinationCell.Col,
+                    destinationCell.ParaIdx, destinationCell.Offset);
+                completed = PasteKeepSourceFormatting(payload);
+                return;
+            }
             if (bodyTarget is { } body)
             {
                 _nestedCaret = null;
@@ -248,6 +285,8 @@ public sealed partial class DocumentView
             else
             {
                 drag.Bus.RollbackUndoGroup();
+                StoreCellCaret(null);
+                _cellAnchor = null;
                 _nestedCaret = drag.Caret;
                 _nestedAnchor = drag.Anchor;
                 _nestedAnchorParagraph = drag.AnchorParagraph;
