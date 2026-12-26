@@ -3,29 +3,12 @@ using FreeW.Core.Model;
 
 namespace FreeW.App.Presentation.Editing;
 
-/// <summary>Builds a destination-styled copy of ordinary rich clipboard paragraphs.</summary>
+/// <summary>Applies destination typography to imported clipboard content without flattening its structure.</summary>
 public static class DocumentPasteFormatting
 {
-    public static TextDocument? Merge(
-        TextDocument source, TextDocument destination, Paragraph paragraph, int offset)
+    public static void Apply(TextDocument source, IReadOnlyList<Block> imported,
+        TextDocument destination, Paragraph paragraph, int offset)
     {
-        ArgumentNullException.ThrowIfNull(source);
-        ArgumentNullException.ThrowIfNull(destination);
-        ArgumentNullException.ThrowIfNull(paragraph);
-
-        // Non-text stories and objects require their own import rules. Let the caller use
-        // its existing text fallback rather than silently losing their associated parts.
-        if (source.Blocks.Count == 0 || source.Blocks.Any(block => block is not Paragraph)
-            || source.Blocks.Cast<Paragraph>().Any(p => p.SectionBreak is not null
-                || p.Runs.Any(r => r.Image is not null || r.Equation is not null || r.Shape is not null
-                    || r.WordArt is not null || r.Ruby is not null || r.Chart is not null
-                    || r.SmartArt is not null || r.EmbeddedObject is not null
-                    || r.PreservedDrawing is not null || r.DrawingGroup is not null || r.CommentId is not null
-                    || r.FootnoteId is not null || r.EndnoteId is not null || r.Control is not null
-                    || r.FieldKind != RunFieldKind.None || r.ComplexField is not null
-                    || r.Revision != RevisionKind.None)))
-            return null;
-
         var position = 0;
         Run? atCaret = null;
         foreach (var run in paragraph.Runs)
@@ -38,31 +21,58 @@ public static class DocumentPasteFormatting
         var target = atCaret is null
             ? DocumentRunFormattingResolver.Resolve(destination, paragraph, RunFormatting.Default)
             : DocumentRunFormattingResolver.Resolve(destination, paragraph, atCaret);
-        var result = new TextDocument();
-        DocumentModelCloner.CopyShellBase(destination, result);
-        foreach (var sourceParagraph in source.Blocks.Cast<Paragraph>())
+        const TextDocumentStoryTraversalOptions options = TextDocumentStoryTraversalOptions.IncludeNestedTables;
+        var originals = TextDocumentStoryTraversal.EnumerateBlockParagraphs(source.Blocks, options).ToArray();
+        var copies = TextDocumentStoryTraversal.EnumerateBlockParagraphs(imported, options).ToArray();
+        var topLevel = source.Blocks.OfType<Paragraph>().ToHashSet();
+        for (var index = 0; index < originals.Length; index++)
         {
-            var copy = new Paragraph { StyleId = paragraph.StyleId, Formatting = paragraph.Formatting };
-            var cloned = DocumentModelCloner.CloneParagraph(sourceParagraph, RevisionClonePolicy.Preserve);
-            for (var i = 0; i < cloned.Runs.Count; i++)
+            var original = originals[index];
+            var copy = copies[index];
+            if (topLevel.Contains(original))
             {
-                var run = cloned.Runs[i];
-                var original = sourceParagraph.Runs[i];
-                var emphasis = DocumentRunFormattingResolver.Resolve(source, sourceParagraph, original);
-                run.StyleId = null;
-                run.Formatting = target with
+                var list = DocumentParagraphFormattingResolver.Resolve(source, original);
+                copy.StyleId = paragraph.StyleId;
+                copy.Formatting = list.ListKind == ListKind.None ? paragraph.Formatting : paragraph.Formatting with
                 {
-                    Bold = emphasis.Bold || target.Bold,
-                    Italic = emphasis.Italic || target.Italic,
-                    Underline = emphasis.Underline || target.Underline,
-                    Strikethrough = emphasis.Strikethrough || target.Strikethrough,
-                    VerticalAlign = emphasis.VerticalAlign != VerticalAlign.Baseline
-                        ? emphasis.VerticalAlign : target.VerticalAlign
+                    ListKind = list.ListKind, ListLevel = list.ListLevel,
+                    ListStartOverride = list.ListStartOverride, ListNumberFormat = list.ListNumberFormat,
+                    ListMarkerText = list.ListMarkerText, ListLevelIndentLeftPt = list.ListLevelIndentLeftPt,
+                    ListLevelFirstLineIndentPt = list.ListLevelFirstLineIndentPt
                 };
-                copy.Runs.Add(run);
             }
-            result.Blocks.Add(copy);
+            // Cell paragraph geometry and object payloads remain intact. Only text typography changes.
+            for (var runIndex = 0; runIndex < original.Runs.Count; runIndex++)
+            {
+                var sourceRun = original.Runs[runIndex];
+                var run = copy.Runs[runIndex];
+                run.StyleId = null;
+                run.Formatting = MergeFormat(DocumentRunFormattingResolver.Resolve(source, original, sourceRun), target);
+                if (sourceRun.Ruby is { } sourceRuby && run.Ruby is { } ruby)
+                {
+                    MergeFragments(sourceRuby.BaseFragments, ruby.BaseFragments);
+                    MergeFragments(sourceRuby.PhoneticFragments, ruby.PhoneticFragments);
+                }
+            }
+
+            void MergeFragments(IReadOnlyList<RubyTextFragment> from, List<RubyTextFragment> to)
+            {
+                for (var fragment = 0; fragment < from.Count; fragment++)
+                    to[fragment] = from[fragment] with
+                    {
+                        Formatting = MergeFormat(DocumentRunFormattingResolver.Resolve(
+                            source, original, from[fragment].Formatting), target)
+                    };
+            }
         }
-        return result;
     }
+
+    private static RunFormatting MergeFormat(RunFormatting emphasis, RunFormatting target) => target with
+    {
+        Bold = emphasis.Bold || target.Bold,
+        Italic = emphasis.Italic || target.Italic,
+        Underline = emphasis.Underline || target.Underline,
+        Strikethrough = emphasis.Strikethrough || target.Strikethrough,
+        VerticalAlign = emphasis.VerticalAlign != VerticalAlign.Baseline ? emphasis.VerticalAlign : target.VerticalAlign
+    };
 }
