@@ -949,7 +949,7 @@ public partial class MainWindow
         BeginDialogRangeSelection(
             dialog,
             request.CollapseDialog,
-            selectedRange => dialog.ApplyRangeSelection(request.Target, selectedRange.Start));
+            selectedRange => dialog.ApplyRangeSelection(request.Target, selectedRange));
     }
 
     // ── Review tab ────────────────────────────────────────────────────────────

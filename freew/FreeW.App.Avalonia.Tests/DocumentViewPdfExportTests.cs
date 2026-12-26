@@ -20,6 +20,47 @@ namespace FreeW.App.Avalonia.Tests;
 /// </summary>
 public sealed class DocumentViewPdfExportTests
 {
+    [Fact]
+    public async Task InternalLinksResolveToTableAndNestedTableBookmarkDestinations()
+    {
+        await Session.Dispatch(() =>
+        {
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            document.Blocks.Add(new Paragraph
+            {
+                Runs = { new Run("Jump") { HyperlinkAnchor = "nestedTarget" } }
+            });
+            document.Blocks.Add(new Paragraph("Next page")
+            {
+                Formatting = ParagraphFormatting.Default with { PageBreakBefore = true }
+            });
+            var outer = Table.Create(1, 1);
+            outer.Rows[0].Cells[0].Paragraphs[0].BookmarkNames.Add("cellTarget");
+            var inner = Table.Create(1, 1);
+            var target = inner.Rows[0].Cells[0].Paragraphs[0];
+            target.Runs.Clear();
+            target.Runs.Add(new Run("Prefix "));
+            target.Runs.Add(new Run("Target", RunFormatting.Default with { Bold = true }));
+            target.BookmarkNames.Add("nestedTarget");
+            target.BookmarkBoundaries.Add(new BookmarkBoundary("pair", BookmarkBoundaryKind.Start, 1, "nestedTarget"));
+            outer.Rows[0].Cells[0].NestedTables.Add(inner);
+            document.Blocks.Add(outer);
+
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            var pdf = view.BuildPdfContent();
+            pdf.Pages[0].LinkOverlays!.Should().Contain(link => link.DestinationName == "nestedTarget");
+            var destinations = pdf.Pages.Skip(1).SelectMany(page => page.NamedDestinations ?? []).ToArray();
+            destinations.Select(destination => destination.Name).Should().Contain("cellTarget").And.Contain("nestedTarget");
+            var nested = destinations.Single(destination => destination.Name == "nestedTarget");
+            var page = pdf.Pages.Single(page => page.NamedDestinations?.Contains(nested) == true);
+            var text = page.Ops.OfType<PdfText>().First(op => op.Text.StartsWith("Target", StringComparison.Ordinal));
+            nested.X.Should().BeApproximately(text.X, 0.1);
+            Encoding.Latin1.GetString(PortablePdfWriter.WriteToBytes(pdf)).Should().Contain("/Dest [");
+        }, CancellationToken.None);
+    }
+
     [Theory]
     [InlineData(DocumentViewMode.PrintLayout)]
     [InlineData(DocumentViewMode.WebLayout)]

@@ -92,13 +92,15 @@ public partial class GoalSeekDialog : Window
         DialogFocus.FocusAndSelect(target);
     }
 
-    public void ApplyRangeSelection(GoalSeekRangeSelectionTarget target, CellAddress address)
+    public void ApplyRangeSelection(GoalSeekRangeSelectionTarget target, GridRange selection)
     {
         var textBox = target == GoalSeekRangeSelectionTarget.SetCell
             ? SetCellBox
             : ChangingCellBox;
 
-        textBox.Text = address.ToA1();
+        // Keep the entire selection visible so the single-cell parser can reject a
+        // multi-cell range instead of silently substituting its top-left cell.
+        textBox.Text = selection.CellCount == 1 ? selection.Start.ToA1() : selection.ToString();
         DialogFocus.FocusAndSelect(textBox);
     }
 
