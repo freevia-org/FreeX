@@ -78,7 +78,7 @@ public sealed partial class App : Application
     {
         SisterAvaloniaStandardDesktopFactory.Initialize(this, DesktopProfile);
         if (this.TryGetFeature<global::Avalonia.Controls.ApplicationLifetimes.IActivatableLifetime>() is { } lifetime)
-            lifetime.Activated += (_, args) => _ = HandleNativeActivationAsync(args);
+            lifetime.Activated += (_, args) => AvaloniaUiTaskGuard.Run(() => HandleNativeActivationAsync(args));
 
         base.OnFrameworkInitializationCompleted();
     }
