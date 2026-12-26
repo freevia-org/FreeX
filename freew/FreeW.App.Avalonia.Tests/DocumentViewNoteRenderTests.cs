@@ -26,6 +26,29 @@ namespace FreeW.App.Avalonia.Tests;
 /// </summary>
 public sealed class DocumentViewNoteRenderTests
 {
+    [Fact]
+    public async Task Endnotes_StartBelowTheFinalTableRow()
+    {
+        var ran = await OnUiThread(() =>
+        {
+            var doc = DocWithEndnote(1, "Endnote");
+            var table = Table.Create(1, 1);
+            table.Rows[0].Cells[0] = new TableCell("TableTop");
+            table.Rows[0].HeightPt = 180;
+            table.Rows[0].HeightRule = TableRowHeightRule.Exact;
+            doc.Blocks.Add(table);
+
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 4000));
+            // Cell text is rendered through the table path; the separator must clear the full row.
+            var separator = view.NoteSeparators.Single();
+            var body = view.GetPlacedForBlock(0).ToArray();
+            separator.Y.Should().BeGreaterThan(body.Max(item => item.Y) + 220);
+        });
+        Assert.True(ran);
+    }
+
     [Theory]
     [InlineData(false, false)]
     [InlineData(false, true)]
