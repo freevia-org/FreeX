@@ -290,7 +290,11 @@ public sealed partial class MainWindow
         var anchor = _session.SelectedRange.Start;
         var commands = _session.GetCurrentGroupedEditSheetIds()
             .OrderBy(id => id == anchor.Sheet ? 0 : 1)
-            .Select(id => DrawingInsertionPlanner.BuildShapeCommand(id, new CellAddress(id, anchor.Row, anchor.Col), kind))
+            .Select(id => DrawingInsertionPlanner.BuildShapeCommand(
+                id, new CellAddress(id, anchor.Row, anchor.Col), kind,
+                fillColor: ResolveCurrentShapeFillColor(),
+                outlineColor: ResolveCurrentShapeOutlineColor(),
+                hasFill: _currentShapeHasFill))
             .ToArray();
         IWorkbookCommand command = commands.Length == 1
             ? commands[0] : new CompositeWorkbookCommand(DrawingObjectActionPlanner.InsertShapeCommandTitle, commands);
