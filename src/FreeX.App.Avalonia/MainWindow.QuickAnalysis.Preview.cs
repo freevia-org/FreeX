@@ -152,7 +152,7 @@ public sealed partial class MainWindow
         else
         {
             var evaluator = totalData.HasValue ? new FormulaEvaluator() : null;
-            var displayCells = kind is QuickAnalysisPreviewVisualKind.IconSet or QuickAnalysisPreviewVisualKind.Highlight or QuickAnalysisPreviewVisualKind.ClearFormat
+            var displayCells = kind is QuickAnalysisPreviewVisualKind.IconSet or QuickAnalysisPreviewVisualKind.ColorScale or QuickAnalysisPreviewVisualKind.Highlight or QuickAnalysisPreviewVisualKind.ClearFormat
                 ? viewport.Cells.ToDictionary(cell => (cell.Row, cell.Col))
                 : null;
             var highlightStyle = kind == QuickAnalysisPreviewVisualKind.Highlight ? conditionalPreview?.HighlightStyle : null;
@@ -243,8 +243,25 @@ public sealed partial class MainWindow
                 }
                 else if (kind == QuickAnalysisPreviewVisualKind.ColorScale && result.ColorScale is { } scale)
                 {
-                    AddPreviewRectangle(layer, cellLeft, cellTop, cellWidth, cellHeight,
-                        Brush(255, scale.Fill.R, scale.Fill.G, scale.Fill.B), Brushes.Transparent, 0);
+                    var address = new CellAddress(sheet.Id, row.Row, column.Col);
+                    var cell = displayCells is not null && displayCells.TryGetValue((row.Row, column.Col), out var visibleCell)
+                        ? visibleCell
+                        : _session.ResolveDisplayCell(address);
+                    if (cell is { } displayCell)
+                    {
+                        // Paint the value and its formatting over the worksheet with the
+                        // proposed fill. An opaque rectangle alone hides the value.
+                        var style = (displayCell.Style ?? CellStyle.Default).Clone();
+                        style.FillColor = new CellColor(scale.Fill.R, scale.Fill.G, scale.Fill.B);
+                        style.FillThemeColor = null;
+                        style.FillPatternStyle = CellFillPatternStyle.None;
+                        style.GradientFill = null;
+                        var visual = CreateCell(displayCell with { Style = style }, row.Row, column.Col,
+                            zoom, cellWidth, cellHeight, includeSelection: false, trackActiveCell: false, renderOnly: true);
+                        Canvas.SetLeft(visual, cellLeft);
+                        Canvas.SetTop(visual, cellTop);
+                        layer.Children.Add(visual);
+                    }
                 }
                 else if (kind == QuickAnalysisPreviewVisualKind.IconSet && result.IconSet is { } iconSet)
                 {
