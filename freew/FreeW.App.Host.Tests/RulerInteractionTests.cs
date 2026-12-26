@@ -174,6 +174,38 @@ public sealed class RulerInteractionTests
         result.Should().Be(expected);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void FirstLineDragUsesEffectiveIndentButPreservesRawInheritance(bool numbered)
+    {
+        var document = TextDocument.CreateEmpty();
+        document.Styles["Indented"] = new DocumentStyle
+        {
+            Id = "Indented", Name = "Indented",
+            Paragraph = ParagraphFormatting.Default with { IndentLeftPt = 36 }
+        };
+        var paragraph = new Paragraph
+        {
+            StyleId = "Indented",
+            Formatting = numbered
+                ? ParagraphFormatting.Default with
+                {
+                    ListKind = ListKind.Number, ListLevelIndentLeftPt = 36, ListLevelFirstLineIndentPt = -18
+                }
+                : ParagraphFormatting.Default
+        };
+
+        var effective = DocumentView.ResolveRulerParagraphFormatting(document, paragraph);
+        effective.IndentLeftPt.Should().Be(36);
+        effective.FirstLineIndentPt.Should().Be(numbered ? -18 : 0);
+        var planned = Ruler.IndentsForDrag(effective, Ruler.DragKind.FirstLineIndent, 48);
+        var applied = DocumentView.ApplyRulerIndentToParagraph(
+            paragraph.Formatting, planned, DocumentRulerDragKind.FirstLineIndent);
+        applied.Should().Be(paragraph.Formatting with { FirstLineIndentPt = 12, FirstLineIndentIsSet = true });
+        applied.IndentLeftIsSet.Should().BeFalse();
+    }
+
     // ── Vertical ruler metrics ────────────────────────────────────────────────────────────────────
 
     [Fact]

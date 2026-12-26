@@ -85,7 +85,8 @@ public sealed partial class DocumentView
         for (var i = start; i < end; i++)
         {
             var glyph = _placed[i];
-            if (glyph.Sentinel || glyph.IsTextElementContinuation)
+            if (glyph.Sentinel || glyph.IsTextElementContinuation || IsTextHiddenInCurrentView(glyph.Fmt)
+                || !CurrentReviewDisplayPolicy.RevisionDecision(glyph.Revision).IsTextVisible)
                 continue;
             Include(glyph.X, glyph.W, glyph.Fmt.Italic);
             if (glyph.SourceRun?.Ruby is null)
@@ -94,10 +95,15 @@ public sealed partial class DocumentView
             var baseRight = glyph.X + glyph.W;
             var j = i + 1;
             while (j < end && ReferenceEquals(_placed[j].SourceRun, glyph.SourceRun)
-                && Math.Abs(_placed[j].Y - glyph.Y) < 0.01)
+                && !_placed[j].Sentinel && !_placed[j].IsCell && _placed[j].Block == glyph.Block
+                && _placed[j].CellTextClip == glyph.CellTextClip && Math.Abs(_placed[j].Y - glyph.Y) < 0.01)
             {
                 baseLeft = Math.Min(baseLeft, _placed[j].X);
                 baseRight = Math.Max(baseRight, _placed[j].X + _placed[j].W);
+                var part = _placed[j];
+                if (!part.IsTextElementContinuation && !IsTextHiddenInCurrentView(part.Fmt)
+                    && CurrentReviewDisplayPolicy.RevisionDecision(part.Revision).IsTextVisible)
+                    Include(part.X, part.W, part.Fmt.Italic);
                 j++;
             }
             var parts = BuildRubyGuide(glyph.SourceRun, glyph.Fmt, baseRight - baseLeft, out _);

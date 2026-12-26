@@ -22872,7 +22872,7 @@ public sealed partial class DocumentView : Control
     private Flyout? _contentControlCalendarFlyout;
 
     private ParagraphFormatting RulerParagraphFormatting() =>
-        CurrentParagraph()?.Formatting ?? ParagraphFormatting.Default;
+        CurrentParagraph() is { } paragraph ? ResolveParagraphFmt(paragraph) : ParagraphFormatting.Default;
 
     private Rect HorizontalRulerRect()
     {

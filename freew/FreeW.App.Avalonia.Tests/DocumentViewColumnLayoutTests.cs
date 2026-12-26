@@ -25,6 +25,82 @@ public sealed class DocumentViewColumnLayoutTests
     private static Task<bool> OnUiThread(Action action) => HeadlessUiThread.Run(action);
 
     [Fact]
+    public async Task Ruler_UsesEffectiveStyleAndNumberingIndents()
+    {
+        var ran = await OnUiThread(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            doc.Styles["Inset"] = new DocumentStyle
+            {
+                Id = "Inset", Name = "Inset",
+                Paragraph = ParagraphFormatting.Default with
+                { IndentLeftPt = 24, IndentLeftIsSet = true, IndentRightPt = 12, IndentRightIsSet = true }
+            };
+            doc.Blocks.Add(new Paragraph("List")
+            {
+                StyleId = "Inset",
+                Formatting = ParagraphFormatting.Default with
+                { ListKind = ListKind.Number, ListLevelIndentLeftPt = 48, ListLevelFirstLineIndentPt = -18 }
+            });
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            var formatting = view.RulerFormattingForTest;
+            Assert.Equal(48, formatting.IndentLeftPt);
+            Assert.Equal(12, formatting.IndentRightPt);
+            Assert.Equal(-18, formatting.FirstLineIndentPt);
+        });
+        Assert.True(ran);
+    }
+
+    [Fact]
+    public async Task ColumnInk_IncludesEveryRubyBaseGlyph()
+    {
+        var ran = await OnUiThread(() =>
+        {
+            var ruby = new RubyAnnotation { Alignment = RubyAlignment.Left, PhoneticSizeHalfPoints = 8 };
+            ruby.BaseFragments.Add(new RubyTextFragment("WIDEBASE", RunFormatting.Default));
+            ruby.PhoneticFragments.Add(new RubyTextFragment("x", RunFormatting.Default));
+            var doc = DocWith(new PageSettings { ColumnCount = 2 }, 0);
+            var paragraph = new Paragraph { Formatting = ParagraphFormatting.Default with { IndentLeftPt = -30 } };
+            paragraph.Runs.Add(Run.FromRuby(ruby));
+            doc.Blocks.Add(paragraph);
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(900, 4000));
+            var glyphs = view.BodyPaintClipsForTest.Where(g => g.Block == 0).ToArray();
+            Assert.True(glyphs.Length > 1);
+            Assert.True(view.ColumnInkDipForTest().Right >= glyphs.Max(g => g.X + g.Width));
+        });
+        Assert.True(ran);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ColumnInk_ExcludesInvisibleTrailingText(bool deleted)
+    {
+        var ran = await OnUiThread(() =>
+        {
+            var doc = DocWith(new PageSettings { ColumnCount = 2 }, 0);
+            var paragraph = new Paragraph("Visible");
+            var invisible = new Run(" LONGHIDDENTEXT");
+            if (deleted) invisible.Revision = RevisionKind.Deleted;
+            else invisible.Formatting = invisible.Formatting with { Hidden = true };
+            paragraph.Runs.Add(invisible);
+            doc.Blocks.Add(paragraph);
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.ApplyDisplayForReview(ReviewDisplayMode.NoMarkup);
+            view.Measure(new Size(900, 4000));
+            var glyphs = view.BodyPaintClipsForTest.Where(g => g.Block == 0).ToArray();
+            Assert.True(glyphs.Length > 1);
+            Assert.True(view.ColumnInkDipForTest().Right < glyphs.Max(g => g.X + g.Width));
+        });
+        Assert.True(ran);
+    }
+
+    [Fact]
     public async Task Outdent_ClipsPaintAndLinksToPhysicalPageWithoutChangingWrapWidth()
     {
         var ran = await OnUiThread(() =>

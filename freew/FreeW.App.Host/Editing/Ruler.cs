@@ -251,7 +251,7 @@ public sealed class Ruler : FrameworkElement
                 return;
             Focus();
             var point = e.GetPosition(this);
-            var formatting = _editor.CurrentParagraphFormatting;
+            var formatting = _editor.CurrentRulerParagraphFormatting;
             _drag = HitTest(point, metrics, formatting);
             CaptureMouse();
             e.Handled = true;
@@ -268,7 +268,7 @@ public sealed class Ruler : FrameworkElement
                 return;
             var startMargin = kind == DragKind.TopMargin ? page.MarginTopPt : page.MarginBottomPt;
             Focus();
-            _drag = new DragOperation(kind, -1, _editor.CurrentParagraphFormatting, point, startMargin);
+            _drag = new DragOperation(kind, -1, _editor.CurrentRulerParagraphFormatting, point, startMargin);
             CaptureMouse();
             e.Handled = true;
         }
@@ -313,7 +313,7 @@ public sealed class Ruler : FrameworkElement
             if (TryCurrentMetrics() is not { } metrics)
                 return;
             var point = e.GetPosition(this);
-            Cursor = HitTest(point, metrics, _editor.CurrentParagraphFormatting).Kind switch
+            Cursor = HitTest(point, metrics, _editor.CurrentRulerParagraphFormatting).Kind switch
             {
                 DragKind.LeftIndent or DragKind.FirstLineIndent or DragKind.RightIndent or DragKind.TabStop => Cursors.SizeWE,
                 _ => Cursors.Arrow
@@ -600,7 +600,7 @@ public sealed class Ruler : FrameworkElement
     // content edges, scaled by zoom — matching how the editor lays the text column out.
     private void DrawHorizontalIndentMarkers(DrawingContext dc, double contentStart, double contentEnd, double zoom, double bottom)
     {
-        var f = _editor.CurrentParagraphFormatting;
+        var f = _editor.CurrentRulerParagraphFormatting;
 
         var leftX = contentStart + PageLayout.PointsToDip(f.IndentLeftPt) * zoom;
         var rightX = contentEnd - PageLayout.PointsToDip(f.IndentRightPt) * zoom;

@@ -4336,6 +4336,15 @@ public sealed partial class DocumentView : RichTextBox
     public ParagraphFormatting CurrentParagraphFormatting =>
         SelectedModelParagraphs().FirstOrDefault()?.Formatting ?? ParagraphFormatting.Default;
 
+    // Ruler coordinates describe rendered geometry, including style and numbering indents.
+    internal ParagraphFormatting CurrentRulerParagraphFormatting =>
+        SelectedModelParagraphs().FirstOrDefault() is { } paragraph
+            ? ResolveRulerParagraphFormatting(_model, paragraph)
+            : ParagraphFormatting.Default;
+
+    internal static ParagraphFormatting ResolveRulerParagraphFormatting(TextDocument document, ModelParagraph paragraph) =>
+        DocumentParagraphFormattingResolver.Resolve(document, paragraph);
+
     /// <summary>
     /// The <em>effective</em> character formatting of the current selection (or the caret), resolved the
     /// same way the toolbar/format-painter reads it: font, size, colour, highlight, bold/italic/underline/

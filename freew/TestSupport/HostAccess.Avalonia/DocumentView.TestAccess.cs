@@ -38,6 +38,12 @@ public sealed partial class DocumentView
     internal IReadOnlyList<(int Block, double X, double Y, double Width, Rect? Clip)> BodyPaintClipsForTest =>
         _placed.Where(p => !p.Sentinel && !p.IsCell)
             .Select(p => (p.Block, p.X, p.Y, p.W, p.CellTextClip)).ToArray();
+    internal (double Left, double Right) ColumnInkDipForTest()
+    {
+        var span = ColumnLineInkSpan(0, _placed.Count, LayoutPaperSizeAt(0).Width / PxPerPoint);
+        return (_pageLeft + span.LeftPt * PxPerPoint, _pageLeft + span.RightPt * PxPerPoint);
+    }
+    internal ParagraphFormatting RulerFormattingForTest => RulerParagraphFormatting();
     internal bool HitHyperlinkForTest(Point point) => TryHitTestHyperlink(point, out _);
     internal IReadOnlyList<(Rect Bounds, Rect? Clip)> RubyGuideBoundsForTest => RubyGuideSpans()
         .Select(guide => (new Rect(guide.X, guide.Y, BuildForLayout(guide.Text, guide.Format).WidthIncludingTrailingWhitespace,
