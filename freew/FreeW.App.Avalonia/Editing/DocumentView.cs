@@ -12822,8 +12822,31 @@ public sealed partial class DocumentView : Control
             }
         }
 
-        if (CanShapeBidi(cells, 0, cells.Count, pf.Rtl))
+        var shapeBidi = CanShapeBidi(cells, 0, cells.Count, pf.Rtl);
+        if (shapeBidi)
             MeasureBidiElements(ShapeBidiLine(cells, 0, cells.Count, pf.Rtl), measured, 0);
+        else if (!pf.Rtl && !cells.Any(cell => IsRubyBidiText(cell.Ch)))
+        {
+            for (var start = 0; start < cells.Count;)
+            {
+                var run = cells[start].SourceRun;
+                var end = start + 1;
+                if (run?.Ruby is not null)
+                {
+                    while (end < cells.Count && ReferenceEquals(cells[end].SourceRun, run)) end++;
+                    var width = measured.Skip(start).Take(end - start).Sum();
+                    var (leading, trailing) = RubyHorizontalPadding(run, cells[start].Fmt, width);
+                    if (width > 0)
+                    {
+                        measured[start] += leading;
+                        measured[end - 1] += trailing;
+                        cells[start] = cells[start] with { RubyLeading = leading };
+                        cells[end - 1] = cells[end - 1] with { RubyTrailing = trailing };
+                    }
+                }
+                start = end;
+            }
+        }
 
         var automaticHyphenationText = new string(cells.Select(cell =>
             !cell.IsPageBreak
@@ -13707,7 +13730,7 @@ public sealed partial class DocumentView : Control
                 continue;
             }
 
-            _placed.Add(new PlacedChar(blockIndex, SourceOffsetAt(c), x, pageSpaceY, measured[c], lineHeight, cells[c].Fmt, cells[c].Ch, Sentinel: false, CommentId: cells[c].CommentId, Revision: cells[c].Revision, RevisionAuthor: cells[c].RevisionAuthor, Link: cells[c].Link, HasFormatRevision: cells[c].FormatRevision is not null, EquationElement: cells[c].EquationElement, FormatRevisionAuthor: cells[c].FormatRevision?.Author, Control: cells[c].Control, IsLegacyFormField: cells[c].IsLegacyFormField, TextElement: cells[c].TextElement, IsTextElementContinuation: cells[c].IsTextElementContinuation, Equation: cells[c].Equation, FootnoteId: cells[c].FootnoteId, EndnoteId: cells[c].EndnoteId, PageFieldRun: cells[c].PageFieldRun, SourceRun: cells[c].SourceRun));
+            _placed.Add(new PlacedChar(blockIndex, SourceOffsetAt(c), x + cells[c].RubyLeading, pageSpaceY, Math.Max(0, measured[c] - cells[c].RubyLeading - cells[c].RubyTrailing), lineHeight, cells[c].Fmt, cells[c].Ch, Sentinel: false, CommentId: cells[c].CommentId, Revision: cells[c].Revision, RevisionAuthor: cells[c].RevisionAuthor, Link: cells[c].Link, HasFormatRevision: cells[c].FormatRevision is not null, EquationElement: cells[c].EquationElement, FormatRevisionAuthor: cells[c].FormatRevision?.Author, Control: cells[c].Control, IsLegacyFormField: cells[c].IsLegacyFormField, TextElement: cells[c].TextElement, IsTextElementContinuation: cells[c].IsTextElementContinuation, Equation: cells[c].Equation, FootnoteId: cells[c].FootnoteId, EndnoteId: cells[c].EndnoteId, PageFieldRun: cells[c].PageFieldRun, SourceRun: cells[c].SourceRun, RubyLeading: cells[c].RubyLeading, RubyTrailing: cells[c].RubyTrailing));
             x += measured[c];
             // Extra inter-word gap for justify alignment: only for spaces before the last non-space cell.
             if (wordGap > 0 && cells[c].Ch == ' ' && c < lastNonSpaceIdx)
@@ -14707,7 +14730,8 @@ public sealed partial class DocumentView : Control
                             var placedFormatting = hidden ? itemFmt with { Hidden = true } : itemFmt;
                             var sourceRun = pIdx < cellModel.Paragraphs.Count
                                 ? cellModel.Paragraphs[pIdx].Runs[item.RunIndex] : null;
-                            _placed.Add(new PlacedChar(blockIndex, glyphOffset, tx, paintY, w, lineHeight, placedFormatting, ch,
+                            _placed.Add(new PlacedChar(blockIndex, glyphOffset, tx + item.RubyLeading, paintY,
+                                Math.Max(0, w - item.RubyLeading - item.RubyTrailing), lineHeight, placedFormatting, ch,
                                 Sentinel: false, CellRow: r, CellCol: startCol, CellParaIdx: pIdx, CellParaOffset: paraCharOffset,
                                 CommentId: sourceRun?.CommentId,
                                 Link: sourceRun is not null && (!string.IsNullOrEmpty(sourceRun.HyperlinkUrl)
@@ -14724,7 +14748,7 @@ public sealed partial class DocumentView : Control
                                 FormatRevisionAuthor: sourceRun?.FormatRevision?.Author,
                                 FootnoteId: sourceRun?.FootnoteId, EndnoteId: sourceRun?.EndnoteId,
                                 PageFieldRun: sourceRun is not null && (IsLivePageField(sourceRun) || IsLivePageReference(sourceRun)) ? sourceRun : null,
-                                SourceRun: sourceRun));
+                                SourceRun: sourceRun, RubyLeading: item.RubyLeading, RubyTrailing: item.RubyTrailing));
                             glyphOffset += item.SourceLength;
                             paraCharOffset += item.SourceLength;
                             tx += w;
@@ -15797,6 +15821,35 @@ public sealed partial class DocumentView : Control
                     SourceLength: isNote ? textIndex == 0 ? run.Text.Length : 0 : 1,
                     SourceStart: sourceStarts[runIndex] + (isNote ? textIndex == 0 ? 0 : run.Text.Length : Math.Min(textIndex, run.Text.Length)),
                     SourceEnd: sourceStarts[runIndex] + (isNote ? run.Text.Length : Math.Min(textIndex + 1, run.Text.Length))));
+            }
+        }
+
+        // Bidi shaping owns its advances; apply padding only to the ordinary cell flow.
+        if (!ResolveParagraphFmt(paragraph).Rtl && !items.Any(item => IsRubyBidiText(item.Ch)))
+        {
+            for (var start = 0; start < items.Count;)
+            {
+                var runIndex = items[start].RunIndex;
+                var end = start + 1;
+                while (end < items.Count && items[end].RunIndex == runIndex) end++;
+                var run = paragraph.Runs[runIndex];
+                if (run.Ruby is not null && !items[start].Hidden
+                    && CurrentReviewDisplayPolicy.IsRevisionTextVisible(run.Revision))
+                {
+                    var width = items.Skip(start).Take(end - start).Sum(item => item.Width);
+                    var runFmt = useRunFormatting ? ResolveCellRunFmt(run, paragraph, forceBold) : fmt;
+                    var (leading, trailing) = RubyHorizontalPadding(run, runFmt, width);
+                    if (width > 0)
+                    {
+                        items[start] = items[start] with { Width = items[start].Width + leading, RubyLeading = leading };
+                        items[end - 1] = items[end - 1] with
+                        {
+                            Width = items[end - 1].Width + trailing,
+                            RubyTrailing = trailing
+                        };
+                    }
+                }
+                start = end;
             }
         }
 
@@ -34561,6 +34614,23 @@ public sealed partial class DocumentView : Control
         return height;
     }
 
+    private static bool IsRubyBidiText(char ch) =>
+        ch is >= '\u0590' and <= '\u08ff' or >= '\ufb1d' and <= '\ufdff' or >= '\ufe70' and <= '\ufeff';
+
+    private (double Leading, double Trailing) RubyHorizontalPadding(Run run, RunFormatting format, double baseWidth)
+    {
+        var parts = BuildRubyGuide(run, format, 0, out _);
+        var guideWidth = parts.Sum(part => BuildForLayout(part.Text, part.Format).WidthIncludingTrailingWhitespace);
+        var extra = Math.Max(0, guideWidth - baseWidth);
+        var leading = run.Ruby?.Alignment switch
+        {
+            RubyAlignment.Left => 0,
+            RubyAlignment.Right => extra,
+            _ => extra / 2
+        };
+        return (leading, extra - leading);
+    }
+
     private List<(string Text, RunFormatting Format, double X)> BuildRubyGuide(
         Run run, RunFormatting baseFormat, double baseWidth, out double height)
     {
@@ -34628,16 +34698,16 @@ public sealed partial class DocumentView : Control
                 || IsTextHiddenInCurrentView(first.Fmt)
                 || !policy.RevisionDecision(first.Revision).IsTextVisible)
                 continue;
-            var left = first.X;
-            var right = first.X + first.W;
+            var left = first.X - first.RubyLeading;
+            var right = first.X + first.W + first.RubyTrailing;
             while (i < _placed.Count && !_placed[i].Sentinel
                 && _placed[i].Block == first.Block && _placed[i].CellRow == first.CellRow
                 && _placed[i].CellCol == first.CellCol && _placed[i].CellParaIdx == first.CellParaIdx
                 && ReferenceEquals(_placed[i].SourceRun, first.SourceRun)
                 && Math.Abs(_placed[i].Y - first.Y) < 0.01)
             {
-                left = Math.Min(left, _placed[i].X);
-                right = Math.Max(right, _placed[i].X + _placed[i].W);
+                left = Math.Min(left, _placed[i].X - _placed[i].RubyLeading);
+                right = Math.Max(right, _placed[i].X + _placed[i].W + _placed[i].RubyTrailing);
                 i++;
             }
             var parts = BuildRubyGuide(first.SourceRun, first.Fmt, right - left, out var height);
@@ -34781,7 +34851,9 @@ public sealed partial class DocumentView : Control
         int SourceLength = 1,
         Run? PageFieldRun = null,
         Run? SourceRun = null,
-        Run? RubyRun = null);
+        Run? RubyRun = null,
+        double RubyLeading = 0,
+        double RubyTrailing = 0);
 
     /// <summary>
     /// Whether two cells belong to the same content control instance. Reference identity, not record
@@ -34825,7 +34897,9 @@ public sealed partial class DocumentView : Control
         EquationVisualPlan? EquationPlan = null,
         int SourceLength = 1,
         int SourceStart = -1,
-        int SourceEnd = -1);
+        int SourceEnd = -1,
+        double RubyLeading = 0,
+        double RubyTrailing = 0);
 
     private readonly record struct CellWrappedLine(
         double Height,
@@ -34911,7 +34985,9 @@ public sealed partial class DocumentView : Control
         CellTextDirection CellTextDirection = CellTextDirection.Horizontal,
         Point? CellTextRotationCenter = null,
         Rect? CellTextClip = null,
-        bool ManualBreak = false)
+        bool ManualBreak = false,
+        double RubyLeading = 0,
+        double RubyTrailing = 0)
     {
         /// <summary>True when this glyph is inside a table cell (as opposed to a body paragraph).</summary>
         public bool IsCell => CellRow >= 0;
