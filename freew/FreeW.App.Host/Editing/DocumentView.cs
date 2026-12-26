@@ -10011,18 +10011,19 @@ public sealed partial class DocumentView : RichTextBox
         public CollapsedParagraphLayout? CollapsedLayout { get; init; }
     }
 
-    // Expand only paragraph-only sheets: list and table ownership needs a separate projection.
+    // Tables retain their own cell geometry. Lists and sections can contain body paragraphs.
     internal static double GetMirrorScreenExpansion(IEnumerable<System.Windows.Documents.Block> blocks,
         double marginLeft, double marginRight)
     {
-        var paragraphs = blocks.OfType<WpfParagraph>().ToArray();
-        if (paragraphs.Length == 0 || paragraphs.Length != blocks.Count()
-            || paragraphs.Any(p => p.Tag is not ParagraphTag))
-            return 0;
-        var needed = paragraphs.Select(p => (p.Tag as ParagraphTag)?.MirrorIndentFormatting)
-            .OfType<ParagraphFormatting>()
-            .Select(f => Math.Max(0, -Math.Min(f.IndentLeftPt, f.IndentRightPt)) * PxPerPoint)
-            .DefaultIfEmpty(0).Max();
+        double Needed(System.Windows.Documents.Block block) => block switch
+        {
+            WpfParagraph { Tag: ParagraphTag { MirrorIndentFormatting: { } f } } =>
+                Math.Max(0, -Math.Min(f.IndentLeftPt, f.IndentRightPt)) * PxPerPoint,
+            WpfList list => list.ListItems.SelectMany(item => item.Blocks).Select(Needed).DefaultIfEmpty(0).Max(),
+            System.Windows.Documents.Section section => section.Blocks.Select(Needed).DefaultIfEmpty(0).Max(),
+            _ => 0
+        };
+        var needed = blocks.Select(Needed).DefaultIfEmpty(0).Max();
         return Math.Min(needed, Math.Max(0, Math.Min(marginLeft, marginRight)));
     }
 
@@ -10051,10 +10052,20 @@ public sealed partial class DocumentView : RichTextBox
                     break;
                 case WpfList list:
                     foreach (var item in list.ListItems)
-                        ProjectMirrorIndentsForPhysicalPage(item.Blocks, physicalPage);
+                        ProjectMirrorIndentsForPhysicalPage(item.Blocks, physicalPage, expansionDip);
                     break;
                 case System.Windows.Documents.Section section:
-                    ProjectMirrorIndentsForPhysicalPage(section.Blocks, physicalPage);
+                    ProjectMirrorIndentsForPhysicalPage(section.Blocks, physicalPage, expansionDip);
+                    break;
+                default:
+                    // Keep non-paragraph blocks (notably tables) at their original width and origin.
+                    // Cell margins belong to the table and must not receive the sheet expansion.
+                    if (expansionDip > 0)
+                    {
+                        var margin = block.Margin;
+                        block.Margin = new Thickness((double.IsFinite(margin.Left) ? margin.Left : 0) + expansionDip,
+                            margin.Top, (double.IsFinite(margin.Right) ? margin.Right : 0) + expansionDip, margin.Bottom);
+                    }
                     break;
             }
         }

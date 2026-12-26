@@ -105,6 +105,68 @@ public sealed class DocumentViewMirrorIndentTests
         Assert.Equal(0, ((Paragraph)readback.Model.Blocks[1]).Formatting.IndentLeftPt, 5);
     }
 
+    [StaTheory]
+    [InlineData(1, 1)]
+    [InlineData(1, 2)]
+    [InlineData(2, 1)]
+    [InlineData(2, 2)]
+    [InlineData(3, 2)]
+    public void PageBox_MixedBlocksPreserveMirrorOutdentAndColumnOrigins(int columns, int page)
+    {
+        var doc = TextDocument.CreateEmpty();
+        doc.Page.ColumnCount = columns;
+        doc.Page.ColumnSpacingPt = 36;
+        doc.Blocks.Clear();
+        doc.Blocks.Add(new Paragraph("Mirrored")
+        {
+            Formatting = ParagraphFormatting.Default with
+            {
+                MirrorIndents = true, IndentLeftPt = -12, IndentRightPt = 24,
+                IndentLeftIsSet = true, IndentRightIsSet = true
+            }
+        });
+        var table = new FreeW.Core.Model.Table();
+        var row = new FreeW.Core.Model.TableRow();
+        row.Cells.Add(new FreeW.Core.Model.TableCell("Cell"));
+        table.Rows.Add(row);
+        doc.Blocks.Add(table);
+        doc.Blocks.Add(new Paragraph("Ordinary"));
+        var view = new DocumentView();
+        view.LoadModel(doc);
+        var blocks = view.Document.Blocks.ToList();
+        foreach (var block in blocks)
+            view.Document.Blocks.Remove(block);
+        var box = new PageBox(page, doc.Page, blocks, sourceModel: doc);
+        var flow = box.Body.Document;
+        var paragraphs = flow.Blocks.OfType<System.Windows.Documents.Paragraph>().ToArray();
+        var renderedTable = flow.Blocks.OfType<System.Windows.Documents.Table>().Single();
+        var (left, _, right, _) = PageLayout.MarginsDip(doc.Page);
+        const double expansion = 16; // 12pt
+        Assert.Equal(left + (page == 1 ? 32 : -16), box.Body.Padding.Left + paragraphs[0].Margin.Left, 5);
+        Assert.Equal(right + (page == 1 ? -16 : 32), box.Body.Padding.Right + paragraphs[0].Margin.Right, 5);
+        Assert.Equal(left, box.Body.Padding.Left + paragraphs[1].Margin.Left, 5);
+        Assert.Equal(left, box.Body.Padding.Left + renderedTable.Margin.Left, 5);
+        Assert.Equal(right, box.Body.Padding.Right + renderedTable.Margin.Right, 5);
+        if (columns > 1)
+        {
+            var original = new FlowDocument();
+            DocumentView.ApplyColumnLayout(original, doc.Page);
+            Assert.Equal(original.ColumnWidth, flow.ColumnWidth - 2 * expansion, 5);
+            Assert.Equal(original.ColumnGap, flow.ColumnGap + 2 * expansion, 5);
+            Assert.Equal(original.ColumnWidth + original.ColumnGap, flow.ColumnWidth + flow.ColumnGap, 5);
+        }
+
+        var readback = new DocumentView();
+        readback.LoadModel(doc);
+        DocumentView.ProjectMirrorIndentsForPhysicalPage(readback.Document.Blocks, page, expansion);
+        readback.CommitToModel();
+        var formatting = Assert.IsType<Paragraph>(readback.Model.Blocks[0]).Formatting;
+        Assert.Equal(-12, formatting.IndentLeftPt, 5);
+        Assert.Equal(24, formatting.IndentRightPt, 5);
+        Assert.IsType<FreeW.Core.Model.Table>(readback.Model.Blocks[1]);
+        Assert.Equal(0, Assert.IsType<Paragraph>(readback.Model.Blocks[2]).Formatting.IndentLeftPt, 5);
+    }
+
     [StaFact]
     public void SplitParagraph_PageFragmentsKeepLogicalEdgesThroughEditUndoRedo()
     {
