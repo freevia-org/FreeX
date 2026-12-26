@@ -11,6 +11,51 @@ public sealed class NestedTextDragTests
     [InlineData(true, false)]
     [InlineData(false, true)]
     [InlineData(true, true)]
+    public async Task Drag_between_separate_nested_tables_with_identical_cell_addresses(bool copy, bool tracked)
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var first = Table.Create(1, 1);
+            first.Rows[0].Cells[0] = new TableCell("ABCDE");
+            var second = Table.Create(1, 1);
+            second.Rows[0].Cells[0] = new TableCell("XYZ");
+            var outerA = Table.Create(1, 1);
+            var outerB = Table.Create(1, 1);
+            outerA.Rows[0].Cells[0].NestedTables.Add(first);
+            outerB.Rows[0].Cells[0].NestedTables.Add(second);
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            document.Blocks.Add(outerA);
+            document.Blocks.Add(outerB);
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.Measure(new Size(816, 3000));
+            var stops = view.NestedCaretStopsForTest.ToArray();
+            if (tracked) view.ToggleTrackChanges();
+            view.PlaceNestedCaretForTest(stops.Single(s => s.Text == "ABCDE" && s.Offset == 1).Point).Should().BeTrue();
+            view.PlaceNestedCaretForTest(stops.Single(s => s.Text == "ABCDE" && s.Offset == 3).Point, true).Should().BeTrue();
+            view.TryArmNestedTextDragForTest(stops.Single(s => s.Text == "ABCDE" && s.Offset == 2).Point).Should().BeTrue();
+            var drop = stops.Single(s => s.Text == "XYZ" && s.Offset == 1).Point;
+            view.UpdateNestedTextDragForTest(drop, copy);
+            view.CommitNestedTextDragForTest(drop, copy);
+            if (tracked) view.AcceptAllRevisions().Should().BeTrue();
+            first.Rows[0].Cells[0].PlainText.Should().Be(copy ? "ABCDE" : "ADE");
+            second.Rows[0].Cells[0].PlainText.Should().Be("XBCYZ");
+            if (!tracked)
+            {
+                view.Undo();
+                first.Rows[0].Cells[0].PlainText.Should().Be("ABCDE");
+                second.Rows[0].Cells[0].PlainText.Should().Be("XYZ");
+            }
+        });
+        ran.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
     public async Task Cross_cell_multi_paragraph_drag_preserves_review_and_undo(bool copy, bool tracked)
     {
         var ran = await HeadlessUiThread.Run(() =>
