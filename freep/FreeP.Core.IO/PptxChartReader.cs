@@ -120,11 +120,12 @@ internal static class PptxChartReader
         bool hasComboXy = shape.AdditionalPlotGroups.Any(g => g.ChartType is ChartType.Scatter or ChartType.Bubble);
         bool hasStockVolume = shape.ChartType == ChartType.Stock && shape.AdditionalPlotGroups.Count == 1 &&
             shape.AdditionalPlotGroups[0].ChartType == ChartType.ColumnClustered;
-        if (hasComboXy || hasStockVolume)
+        bool readGroupedAxes = hasComboXy || hasStockVolume || shape.AdditionalPlotGroups.Count > 0;
+        if (readGroupedAxes)
             ReadComboPlotAxes(plotArea, shape, serIdxMap, scheme);
 
         // Axes (catAx / dateAx = category axis; valAx = value axis)
-        if (!hasComboXy && !hasStockVolume)
+        if (!readGroupedAxes)
         {
         bool primaryValAxRead = false;
         foreach (var axEl in plotArea.Elements())
@@ -258,6 +259,13 @@ internal static class PptxChartReader
             var ids = groups[i].Elements(C + "axId").Select(e => ParseAxisId(e.Attribute("val")?.Value)).ToArray();
             if (ids.Length < 2 || !axes.TryGetValue(ids[1], out var yAxis))
                 continue;
+            // A distinct category axis cannot share the primary date-axis projection.
+            if (group.ChartType is not (ChartType.Scatter or ChartType.Bubble) &&
+                primaryIds.Length >= 2 && ids[0] != primaryIds[0] && axes.TryGetValue(ids[0], out var categoryAxis))
+            {
+                group.XAxis = new ChartAxis();
+                ReadAxis(categoryAxis, group.XAxis, scheme);
+            }
             bool secondary = shape.ChartType == ChartType.Stock && groups.Count == 2
                 ? primaryIds.Length >= 2 && ids[1] != primaryIds[1]
                 : yAxis.Element(C + "axPos")?.Attribute("val")?.Value is "r" or "t";
