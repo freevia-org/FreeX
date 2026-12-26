@@ -58,6 +58,45 @@ public sealed partial class DocumentView
                 $"Section {sectionNumber} {StoryName(headerFooterCaret.Target.Slot)}");
         }
 
+        // Nested cells have their own caret and selection addresses. The outer body/cell
+        // caret can remain at the insertion point that originally contained the table.
+        if (_nestedCaret is { } nested && ResolveNestedTable(nested) is { } nestedTable)
+        {
+            var leaf = NestedLeaf(nested.Address);
+            var row = nestedTable.Rows[leaf.RowIndex];
+            var column = TableGridProjection.StartColumn(row, leaf.CellIndex);
+            var caretLocation = AccessibleDocumentLocation.TableCell(
+                0, leaf.RowIndex, column, leaf.ParagraphIndex, nested.Offset);
+            AccessibleDocumentLocation? anchorLocation = null;
+            if (_nestedBlockAnchor is { } blockAnchor && SameNestedTable(blockAnchor, nested))
+            {
+                var anchorLeaf = NestedLeaf(blockAnchor.Address);
+                var anchorColumn = TableGridProjection.StartColumn(
+                    nestedTable.Rows[anchorLeaf.RowIndex], anchorLeaf.CellIndex);
+                anchorLocation = AccessibleDocumentLocation.TableCell(
+                    0, anchorLeaf.RowIndex, anchorColumn, anchorLeaf.ParagraphIndex, blockAnchor.Offset);
+            }
+            else if (_nestedBlockAnchor is null)
+            {
+                anchorLocation = AccessibleDocumentLocation.TableCell(
+                    0, leaf.RowIndex, column, _nestedAnchorParagraph ?? leaf.ParagraphIndex, _nestedAnchor);
+            }
+
+            var tableDocument = new TextDocument();
+            tableDocument.Blocks.Add(nestedTable);
+            var snapshot = AccessibleDocumentSnapshotPlanner.Build(tableDocument, caretLocation, anchorLocation);
+            if (_nestedBlockAnchor is { } selectionAnchor && SameNestedTable(selectionAnchor, nested))
+            {
+                var anchorLeaf = NestedLeaf(selectionAnchor.Address);
+                var anchorColumn = TableGridProjection.StartColumn(
+                    nestedTable.Rows[anchorLeaf.RowIndex], anchorLeaf.CellIndex);
+                var selectionStatus = AccessibleDocumentSnapshotPlanner.BuildTableSelectionStatus(
+                    tableDocument, 0, anchorLeaf.RowIndex, anchorColumn, leaf.RowIndex, column);
+                return snapshot with { Status = $"Nested table; {selectionStatus}" };
+            }
+            return snapshot with { Status = $"Nested table; {snapshot.Status}" };
+        }
+
         var caret = _cellCaret is { } cell
             ? AccessibleDocumentLocation.TableCell(cell.TableBlock, cell.Row, cell.Col, cell.ParaIdx, cell.Offset)
             : AccessibleDocumentLocation.Body(_caret.Block, _caret.Offset);
