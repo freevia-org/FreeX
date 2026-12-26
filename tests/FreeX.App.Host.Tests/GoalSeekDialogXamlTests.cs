@@ -155,13 +155,36 @@ public sealed class GoalSeekDialogXamlTests
             {
                 dialog.ApplyRangeSelection(
                     GoalSeekRangeSelectionTarget.SetCell,
-                    new CellAddress(sheetId, 3, 2));
+                    new GridRange(new CellAddress(sheetId, 3, 2), new CellAddress(sheetId, 3, 2)));
                 dialog.ApplyRangeSelection(
                     GoalSeekRangeSelectionTarget.ChangingCell,
-                    new CellAddress(sheetId, 7, 4));
+                    new GridRange(new CellAddress(sheetId, 7, 4), new CellAddress(sheetId, 7, 4)));
 
                 DialogSourceTestSupport.GetPrivateField<TextBox>(dialog, "SetCellBox").Text.Should().Be("B3");
                 DialogSourceTestSupport.GetPrivateField<TextBox>(dialog, "ChangingCellBox").Text.Should().Be("D7");
+            }
+            finally
+            {
+                dialog.Close();
+            }
+        });
+    }
+
+    [Fact]
+    public void ApplyRangeSelection_MultipleCellsPreservesRangeForValidation()
+    {
+        StaTestRunner.Run(() =>
+        {
+            var sheetId = SheetId.New();
+            var dialog = new GoalSeekDialog(sheetId, null);
+            try
+            {
+                dialog.ApplyRangeSelection(GoalSeekRangeSelectionTarget.SetCell,
+                    new GridRange(new CellAddress(sheetId, 1, 1), new CellAddress(sheetId, 2, 2)));
+                var text = DialogSourceTestSupport.GetPrivateField<TextBox>(dialog, "SetCellBox").Text;
+                text.Should().Be("A1:B2");
+                FreeX.App.Services.GoalSeekRequestParser.Parse(sheetId, text, "10", "C1")
+                    .Error.Should().Be(FreeX.App.Services.GoalSeekRequestParseError.InvalidSetCellAddress);
             }
             finally
             {
@@ -224,7 +247,7 @@ public sealed class GoalSeekDialogXamlTests
         source.Should().Contain("GoalSeekRangeSelectionRequest request");
         source.Should().Contain("BeginDialogRangeSelection(");
         source.Should().Contain("request.CollapseDialog");
-        source.Should().Contain("selectedRange => dialog.ApplyRangeSelection(request.Target, selectedRange.Start)");
+        source.Should().Contain("selectedRange => dialog.ApplyRangeSelection(request.Target, selectedRange)");
     }
 
     [Theory]

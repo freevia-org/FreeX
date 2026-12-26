@@ -157,6 +157,9 @@ public static partial class BuiltInFunctions
     {
         if (k <= 0) return pv;
         double g = 1 + rate;
+        // When the growth base rounds to one, Excel uses the zero-growth balance.
+        // Avoid losing every payment in (g^k - 1) / rate.
+        if (g == 1) return pv + pmt * k;
         if (type == 1)
         {
             double gp = Math.Pow(g, k - 1);
