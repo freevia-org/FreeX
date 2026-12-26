@@ -4683,7 +4683,7 @@ public sealed class MacOsAppReadinessPreflightTests
                 public GridRange SelectCurrentRegionOrAll()
                 {
                     var nextSelection = SelectionRangeService.GetNextCtrlASelection(ActiveSheet, ActiveCell, SelectedRange);
-                    SelectRange(nextSelection);
+                    SelectRanges(nextSelection, [nextSelection], ActiveCell);
                     return nextSelection;
                 }
 
