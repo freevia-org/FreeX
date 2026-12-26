@@ -1259,10 +1259,6 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                     ["Arrange All"] = ArrangeAllWindows,
                     // View ▸ Window ▸ Arrange All submenu (canonical menu ids from the shared ribbon
                     // definition). Each positions every visible window via the shared layout planner.
-                    [FreeXRibbonCommandIds.ViewArrangeTiled] = () => ArrangeAllWindows(WorkbookWindowArrangement.Tiled),
-                    [FreeXRibbonCommandIds.ViewArrangeHorizontal] = () => ArrangeAllWindows(WorkbookWindowArrangement.Horizontal),
-                    [FreeXRibbonCommandIds.ViewArrangeVertical] = () => ArrangeAllWindows(WorkbookWindowArrangement.Vertical),
-                    [FreeXRibbonCommandIds.ViewArrangeCascade] = () => ArrangeAllWindows(WorkbookWindowArrangement.Cascade),
                     ["Hide"] = HideActiveWindow,
                     // View ▸ Window ▸ Side by Side + Synchronous Scrolling.
                     ["View Side by Side"] = ToggleViewSideBySide,
@@ -1701,10 +1697,6 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                         IsEnabled: PivotSourceContext.FindActivePivot(_session.ActiveSheet, _session.ActiveCell) is not null),
                     ["Switch Windows"] = () => new RibbonCommandState(IsEnabled: WindowRegistry.VisibleCount > 1),
                     // WPF ArrangeAllContextMenu_Opened: the stored arrangement is shown checked.
-                    [FreeXRibbonCommandIds.ViewArrangeTiled] = () => GetArrangeAllRibbonState(WorkbookWindowArrangement.Tiled),
-                    [FreeXRibbonCommandIds.ViewArrangeHorizontal] = () => GetArrangeAllRibbonState(WorkbookWindowArrangement.Horizontal),
-                    [FreeXRibbonCommandIds.ViewArrangeVertical] = () => GetArrangeAllRibbonState(WorkbookWindowArrangement.Vertical),
-                    [FreeXRibbonCommandIds.ViewArrangeCascade] = () => GetArrangeAllRibbonState(WorkbookWindowArrangement.Cascade),
                     ["Hide"] = () => new RibbonCommandState(IsEnabled: WindowRegistry.CanHide(this)),
                     ["Unhide"] = () => new RibbonCommandState(IsEnabled: WindowRegistry.HiddenWindows.Count > 0),
                     ["Gridlines"] = () => GetWorkbookViewRibbonState().GetCommandState("Gridlines"),
