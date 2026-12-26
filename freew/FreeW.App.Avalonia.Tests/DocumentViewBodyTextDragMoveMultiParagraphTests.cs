@@ -62,6 +62,57 @@ public sealed class DocumentViewBodyTextDragMoveMultiParagraphTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public async Task Tracked_drag_preserves_deleted_source_and_marks_inserted_text(bool copy)
+    {
+        await OnUiThread(() =>
+        {
+            var view = BuildThreeParagraphView();
+            var press = GlyphPoint(view, 0, 2);
+            var drop = EndOfParagraphPoint(view, 2, 9);
+            view.ToggleTrackChanges();
+            view.SetBodySelectionForTest(0, 1, 1, 2);
+            view.TryArmBodyTextDragForTest(press).Should().BeTrue();
+            view.UpdateBodyTextDragForTest(drop, copy);
+            view.CommitBodyTextDragForTest(drop, copy);
+
+            var paragraphs = view.Document.Paragraphs.ToArray();
+            paragraphs[0].Runs.Any(r => r.Revision == RevisionKind.Deleted).Should().Be(!copy);
+            paragraphs[0].MarkRevision.Should().Be(copy ? RevisionKind.None : RevisionKind.Deleted);
+            paragraphs.SelectMany(p => p.Runs).Where(r => r.Revision == RevisionKind.Inserted)
+                .Select(r => r.Text).Should().Equal("AAA BBBB", "CC");
+            view.Undo();
+            ParagraphTexts(view).Should().Equal("AAAA BBBB", "CCCC DDDD", "EEEE FFFF");
+            view.Document.Paragraphs.SelectMany(p => p.Runs).Should().OnlyContain(r => r.Revision == RevisionKind.None);
+        });
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Tracked_move_within_paragraph_uses_original_drop_offset(bool beforeSource)
+    {
+        await OnUiThread(() =>
+        {
+            var view = BuildThreeParagraphView();
+            var press = GlyphPoint(view, 0, 3);
+            var drop = beforeSource ? GlyphPoint(view, 0, 0) : EndOfParagraphPoint(view, 0, 9);
+            view.ToggleTrackChanges();
+            view.SetBodySelectionForTest(0, 2, 0, 5);
+            view.TryArmBodyTextDragForTest(press).Should().BeTrue();
+            view.UpdateBodyTextDragForTest(drop, false);
+            view.CommitBodyTextDragForTest(drop, false);
+            var paragraph = view.Document.Paragraphs.First();
+            paragraph.PlainText.Should().Be(beforeSource ? "AA AAAA BBBB" : "AAAA BBBBAA ");
+            paragraph.Runs.Where(r => r.Revision == RevisionKind.Deleted).Select(r => r.Text).Should().Equal("AA ");
+            paragraph.Runs.Where(r => r.Revision == RevisionKind.Inserted).Select(r => r.Text).Should().Equal("AA ");
+            view.Undo();
+            ParagraphTexts(view).Should().Equal("AAAA BBBB", "CCCC DDDD", "EEEE FFFF");
+        });
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task Drag_preserves_run_formatting_and_undo(bool copy)
     {
         await OnUiThread(() =>
