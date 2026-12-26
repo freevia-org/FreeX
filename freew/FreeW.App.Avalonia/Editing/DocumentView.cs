@@ -23172,16 +23172,16 @@ public sealed partial class DocumentView : Control
                 var otherMargin = drag.Kind == DocumentRulerDragKind.TopMargin
                     ? _doc.Page.MarginBottomPt
                     : _doc.Page.MarginTopPt;
-                var margin = DocumentRulerInteractionPlanner.ResolveVerticalMargin(
+                var resolvedMarginPt = DocumentRulerInteractionPlanner.ResolveVerticalMargin(
                     drag.Kind,
                     drag.StartMarginPt,
                     point.Y - drag.Start.Y,
                     otherMargin,
                     vertical);
                 if (drag.Kind == DocumentRulerDragKind.TopMargin)
-                    ApplyPageSettings(page => page.MarginTopPt = margin);
+                    ApplyPageSettings(page => page.MarginTopPt = resolvedMarginPt);
                 else
-                    ApplyPageSettings(page => page.MarginBottomPt = margin);
+                    ApplyPageSettings(page => page.MarginBottomPt = resolvedMarginPt);
             }
         }
         else if (RulerHorizontalMetrics() is { } horizontal)
