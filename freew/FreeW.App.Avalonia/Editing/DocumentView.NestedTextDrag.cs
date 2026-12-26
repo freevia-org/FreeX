@@ -24,11 +24,11 @@ public sealed partial class DocumentView
     private bool TryArmNestedTextDrag(Point point, IPointer? pointer = null)
     {
         if (_nestedCaret is not { } caret || _nestedBlockAnchor is not null
-            || NestedSelectionRanges() is not { Count: 1 } ranges
-            || ranges[0].End <= ranges[0].Start
+            || NestedSelectionRanges() is not { Count: > 0 } ranges
             || NestedTextHit(point) is not { } hit || hit.Block != caret.Block
-            || hit.Address != caret.Address || hit.Offset < ranges[0].Start || hit.Offset >= ranges[0].End
-            || !IsEditableCellParagraph(ranges[0].Paragraph) || !IsNestedTextParagraph(ranges[0].Paragraph))
+            || !SameNestedCell(hit.Address, caret.Address)
+            || !ranges.Any(r => r.Address == hit.Address && hit.Offset >= r.Start && hit.Offset < r.End)
+            || ranges.Any(r => !IsEditableCellParagraph(r.Paragraph) || !IsNestedTextParagraph(r.Paragraph)))
             return false;
         _nestedTextDrag = new(caret, _nestedAnchor, _nestedAnchorParagraph, point, pointer, _doc, _bus);
         pointer?.Capture(this);
@@ -65,16 +65,44 @@ public sealed partial class DocumentView
             return;
         }
         if (IsEditingLocked || _bus.IsUndoGroupOpen || NestedTextHit(point) is not { } target
-            || target.Block != drag.Caret.Block || target.Address != drag.Caret.Address
-            || NestedSelectionRanges() is not { Count: 1 } ranges) return;
-        var range = ranges[0];
-        if (target.Offset >= range.Start && target.Offset <= range.End) return;
-        if (!copy && TrackChangesEnabled && range.Paragraph.Runs.Any(r => r.Revision == RevisionKind.Deleted))
+            || target.Block != drag.Caret.Block || !SameNestedCell(target.Address, drag.Caret.Address)
+            || NestedSelectionRanges() is not { Count: > 0 } ranges) return;
+        var first = ranges[0];
+        var last = ranges[^1];
+        var startIndex = NestedLeaf(first.Address).ParagraphIndex;
+        var endIndex = NestedLeaf(last.Address).ParagraphIndex;
+        var targetIndex = NestedLeaf(target.Address).ParagraphIndex;
+        if (targetIndex >= startIndex && targetIndex <= endIndex
+            && (targetIndex != startIndex || target.Offset >= first.Start)
+            && (targetIndex != endIndex || target.Offset <= last.End)) return;
+        // Tracked paragraph-boundary moves need revision-aware address mapping.
+        if (!copy && TrackChangesEnabled && (ranges.Count > 1
+            || first.Paragraph.Runs.Any(r => r.Revision == RevisionKind.Deleted)))
             return;
         var (document, selection) = GetSelectionRichSnapshot();
         var payload = FreeWClipboardApplicationWorkflow.BuildSelectionNativeDocument(document, selection);
+        if (payload is null && ranges.Count > 1)
+        {
+            payload = new TextDocument { DefaultRun = document.DefaultRun, Theme = document.Theme };
+            foreach (var (id, style) in document.Styles) payload.Styles[id] = style;
+        }
         if (payload is null) return;
-        var oldLength = range.Paragraph.PlainText.Length;
+        if (ranges.Count > 1)
+        {
+            // The clipboard builder omits empty slices; paragraph breaks must survive a drag.
+            payload.Blocks.Clear();
+            foreach (var range in ranges)
+            {
+                var slice = FreeWClipboardApplicationWorkflow.BuildSelectionNativeDocument(document,
+                    [new DocumentFormattingTextRange(range.Paragraph, range.Start, range.End, false)]);
+                payload.Blocks.Add(slice?.Blocks[0] ?? new Paragraph
+                {
+                    Formatting = range.Paragraph.Formatting,
+                    StyleId = range.Paragraph.StyleId
+                });
+            }
+        }
+        var oldLength = first.Paragraph.PlainText.Length;
         _bus.BeginUndoGroup();
         var completed = false;
         try
@@ -82,13 +110,28 @@ public sealed partial class DocumentView
             if (!copy)
             {
                 if (!EditNestedText(string.Empty, delete: true) || HasNestedSelection()
-                    || _nestedCaret is not { } current || !ReferenceEquals(current.Paragraph, range.Paragraph)) return;
+                    || _nestedCaret is not { } current
+                    || NestedLeaf(current.Address).ParagraphIndex != startIndex) return;
             }
-            if (_nestedCaret is null || ResolveNestedParagraph(drag.Caret) is not { } paragraph) return;
-            var removed = oldLength - paragraph.PlainText.Length;
-            if (removed < 0 || removed > range.End - range.Start) return;
-            var offset = target.Offset > range.End ? target.Offset - removed : target.Offset;
-            _nestedCaret = target with { Offset = offset };
+            if (_nestedCaret is not { } active || ResolveNestedTable(active) is not { } table) return;
+            var leaf = NestedLeaf(first.Address);
+            var cell = table.Rows[leaf.RowIndex].Cells[leaf.CellIndex];
+            var offset = target.Offset;
+            if (!copy && ranges.Count > 1 && targetIndex >= endIndex)
+            {
+                if (targetIndex == endIndex) offset = first.Start + target.Offset - last.End;
+                targetIndex -= endIndex - startIndex;
+            }
+            else if (!copy && ranges.Count == 1)
+            {
+                var removed = oldLength - first.Paragraph.PlainText.Length;
+                if (removed < 0 || removed > first.End - first.Start) return;
+                if (targetIndex == startIndex && target.Offset > first.End) offset -= removed;
+            }
+            if (targetIndex < 0 || targetIndex >= cell.Paragraphs.Count
+                || offset < 0 || offset > cell.Paragraphs[targetIndex].PlainText.Length) return;
+            _nestedCaret = target with { Address = WithNestedParagraph(first.Address, targetIndex),
+                Paragraph = cell.Paragraphs[targetIndex], Offset = offset };
             _nestedAnchor = offset;
             _nestedAnchorParagraph = null;
             completed = PasteKeepSourceFormatting(payload);

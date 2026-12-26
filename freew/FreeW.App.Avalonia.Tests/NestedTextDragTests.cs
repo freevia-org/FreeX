@@ -9,6 +9,41 @@ public sealed class NestedTextDragTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public async Task Multi_paragraph_move_remaps_drop_and_preserves_empty_paragraphs(bool before)
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var inner = Table.Create(1, 1);
+            var cell = inner.Rows[0].Cells[0];
+            cell.Paragraphs.Clear();
+            foreach (var text in new[] { "abc", "", "defgh" }) cell.Paragraphs.Add(new Paragraph(text));
+            var outer = Table.Create(1, 1);
+            outer.Rows[0].Cells[0].NestedTables.Add(inner);
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            document.Blocks.Add(outer);
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.Measure(new Size(816, 2000));
+            var stops = view.NestedCaretStopsForTest.ToArray();
+            view.PlaceNestedCaretForTest(stops.Single(s => s.Text == "abc" && s.Offset == 1).Point).Should().BeTrue();
+            view.PlaceNestedCaretForTest(stops.Single(s => s.Text == "defgh" && s.Offset == 2).Point, true).Should().BeTrue();
+            view.TryArmNestedTextDragForTest(stops.Single(s => s.Text == "abc" && s.Offset == 2).Point).Should().BeTrue();
+            var drop = before ? stops.Single(s => s.Text == "abc" && s.Offset == 0).Point
+                : stops.Single(s => s.Text == "defgh" && s.Offset == 5).Point;
+            view.UpdateNestedTextDragForTest(drop, false);
+            view.CommitNestedTextDragForTest(drop, false);
+            cell.Paragraphs.Select(p => p.PlainText).Should().Equal(before
+                ? ["bc", "", "deafgh"] : ["afghbc", "", "de"]);
+            view.Undo();
+            cell.Paragraphs.Select(p => p.PlainText).Should().Equal("abc", "", "defgh");
+        });
+        ran.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task Tracked_nested_move_can_be_accepted_or_rejected(bool accept)
     {
         var ran = await HeadlessUiThread.Run(() =>
