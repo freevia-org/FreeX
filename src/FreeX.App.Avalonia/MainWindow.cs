@@ -31482,7 +31482,9 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 pageRows,
                 pageCols,
                 MoveSelectionAfterEnter,
-                AfterEnterDirection));
+                AfterEnterDirection,
+                FrozenRows: _session.GetEffectiveFrozenRows(),
+                FrozenColumns: _session.GetEffectiveFrozenCols()));
         if (_endMode)
             _endMode = false;
 
