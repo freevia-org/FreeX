@@ -13,6 +13,31 @@ namespace FreeW.Core.IO.Tests;
 /// </summary>
 public class MultiBookmarkRoundTripTests
 {
+    private sealed class CommandContext(TextDocument document) : IDocumentCommandContext
+    {
+        public TextDocument Document { get; } = document;
+    }
+
+    [Fact]
+    public void AuthoredCrossParagraphBookmark_RoundTripsExactOffsetsAndPairing()
+    {
+        var document = TextDocument.CreateEmpty();
+        document.Blocks.Clear();
+        var first = new Paragraph("abcdef");
+        var last = new Paragraph("uvwxyz");
+        document.Blocks.Add(first);
+        document.Blocks.Add(last);
+        new InsertBookmarkRangeCommand(first, 2, last, 3, "Range").Apply(new CommandContext(document));
+
+        var reopened = RoundTrip(document).Paragraphs.ToArray();
+        var start = reopened[0].BookmarkBoundaries.Single(b => b.Kind == BookmarkBoundaryKind.Start);
+        var end = reopened[1].BookmarkBoundaries.Single(b => b.Kind == BookmarkBoundaryKind.End);
+        start.Name.Should().Be("Range");
+        end.PairKey.Should().Be(start.PairKey);
+        reopened[0].Runs.Take(start.RunIndex).Sum(r => r.Text.Length).Should().Be(2);
+        reopened[1].Runs.Take(end.RunIndex).Sum(r => r.Text.Length).Should().Be(3);
+    }
+
     private static readonly XNamespace W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 
     private static TextDocument RoundTrip(TextDocument document)

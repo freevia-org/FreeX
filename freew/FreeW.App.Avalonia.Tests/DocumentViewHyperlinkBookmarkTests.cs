@@ -299,6 +299,23 @@ public sealed class DocumentViewHyperlinkBookmarkTests
     // ── Bookmarks ───────────────────────────────────────────────────────────────
 
     [Fact]
+    public async Task InsertBookmark_preserves_the_selected_text_range_across_paragraphs()
+    {
+        var ran = await OnUiThread(() =>
+        {
+            var view = Build("First text", "Second text");
+            view.SetSelectionRangePublic(0, 3, 1, 4);
+            view.InsertBookmark("Range").Should().Be(BookmarkInsertOutcome.Applied);
+            var first = (Paragraph)view.Document.Blocks[0];
+            var last = (Paragraph)view.Document.Blocks[1];
+            first.Runs.Take(first.BookmarkBoundaries.Single(b => b.Name == "Range").RunIndex)
+                .Sum(r => r.Text.Length).Should().Be(3);
+            last.Runs.Take(last.BookmarkBoundaries.Single().RunIndex).Sum(r => r.Text.Length).Should().Be(4);
+        });
+        Assert.True(ran);
+    }
+
+    [Fact]
     public async Task InsertBookmark_targets_the_active_table_cell()
     {
         var outcome = BookmarkInsertOutcome.Invalid;
@@ -340,7 +357,7 @@ public sealed class DocumentViewHyperlinkBookmarkTests
             view.Measure(new Size(800, 2000));
             view.GoToBookmark("Navigate").Should().BeTrue();
             view.InsertBookmark("NewName").Should().Be(BookmarkInsertOutcome.Applied);
-            target.BookmarkNames.Should().Equal("NewName");
+            target.BookmarkNames.Should().Equal("Navigate", "NewName");
         });
         Assert.True(ran);
     }

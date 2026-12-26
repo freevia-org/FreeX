@@ -699,6 +699,24 @@ public sealed class DocumentReferenceEditingCoordinator
             string.Equals(location.Name, name, StringComparison.Ordinal)
             && !ReferenceEquals(Bookmarks.ResolveLocation(_session.Document, location), target));
 
+    public BookmarkInsertOutcome TryInsertBookmark(
+        Paragraph start, int startOffset, Paragraph end, int endOffset, string? name)
+    {
+        var normalized = name?.Trim();
+        if (string.IsNullOrEmpty(normalized) || !Bookmarks.IsOrderedRange(_session.Document, start, end)
+            || startOffset < 0 || startOffset > start.PlainText.Length
+            || endOffset < 0 || endOffset > end.PlainText.Length
+            || (ReferenceEquals(start, end) && endOffset < startOffset))
+            return BookmarkInsertOutcome.Invalid;
+        if (BookmarkNameUsedElsewhere(start, normalized))
+            return BookmarkInsertOutcome.DuplicateName;
+        if (start.BookmarkNames.Contains(normalized, StringComparer.Ordinal))
+            return BookmarkInsertOutcome.Applied;
+
+        _session.Commands.Execute(new InsertBookmarkRangeCommand(start, startOffset, end, endOffset, normalized));
+        return BookmarkInsertOutcome.Applied;
+    }
+
     public DocumentReferenceTextEditResult InsertNote(
         int blockIndex,
         int textOffset,

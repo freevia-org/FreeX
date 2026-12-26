@@ -1,5 +1,76 @@
 namespace FreeW.Core.Model;
 
+/// <summary>Insert a bookmark at exact text offsets, including ranges spanning paragraphs.</summary>
+public sealed class InsertBookmarkRangeCommand(
+    Paragraph start, int startOffset, Paragraph end, int endOffset, string name) : IDocumentCommand
+{
+    private readonly string _pairKey = "user:" + Guid.NewGuid().ToString("N");
+    private List<(Paragraph Paragraph, Run[] Runs, string[] Names, BookmarkBoundary[] Boundaries)>? _previous;
+
+    public string Label => "Add Bookmark";
+
+    public bool HasEffect(IDocumentCommandContext context) =>
+        !string.IsNullOrWhiteSpace(name) && Bookmarks.IsOrderedRange(context.Document, start, end)
+        && startOffset >= 0 && startOffset <= start.PlainText.Length
+        && endOffset >= 0 && endOffset <= end.PlainText.Length
+        && (!ReferenceEquals(start, end) || endOffset >= startOffset)
+        && !Bookmarks.List(context.Document).Any(location => location.Name == name);
+
+    public void Apply(IDocumentCommandContext context)
+    {
+        if (!HasEffect(context))
+            return;
+        var paragraphs = DocumentBodyParagraphs.Enumerate(context.Document).Select(item => item.Paragraph).ToList();
+        var first = paragraphs.FindIndex(item => ReferenceEquals(item, start));
+        var last = paragraphs.FindIndex(item => ReferenceEquals(item, end));
+        if (first < 0 || last < first || string.IsNullOrWhiteSpace(name)
+            || startOffset < 0 || startOffset > start.PlainText.Length
+            || endOffset < 0 || endOffset > end.PlainText.Length
+            || (first == last && endOffset < startOffset))
+            return;
+
+        _previous = new[] { start, end }.Distinct().Select(paragraph =>
+            (paragraph, paragraph.Runs.ToArray(), paragraph.BookmarkNames.ToArray(), paragraph.BookmarkBoundaries.ToArray())).ToList();
+        var startBoundaries = BookmarkBoundaryMapper.Capture(start);
+        var endBoundaries = ReferenceEquals(start, end) ? startBoundaries : BookmarkBoundaryMapper.Capture(end);
+        if (ReferenceEquals(start, end))
+        {
+            BookmarkBoundaryMapper.EnsureRunBoundaryAtTextOffset(start, endOffset);
+            BookmarkBoundaryMapper.EnsureRunBoundaryAtTextOffset(start, startOffset);
+            BookmarkBoundaryMapper.Restore(start, startBoundaries);
+        }
+        else
+        {
+            BookmarkBoundaryMapper.EnsureRunBoundaryAtTextOffset(start, startOffset);
+            BookmarkBoundaryMapper.EnsureRunBoundaryAtTextOffset(end, endOffset);
+            BookmarkBoundaryMapper.Restore(start, startBoundaries);
+            BookmarkBoundaryMapper.Restore(end, endBoundaries);
+        }
+
+        start.BookmarkNames.Add(name);
+        start.BookmarkBoundaries.Add(new BookmarkBoundary(_pairKey, BookmarkBoundaryKind.Start,
+            BookmarkBoundaryMapper.EnsureRunBoundaryAtTextOffset(start, startOffset), name));
+        end.BookmarkBoundaries.Add(new BookmarkBoundary(_pairKey, BookmarkBoundaryKind.End,
+            BookmarkBoundaryMapper.EnsureRunBoundaryAtTextOffset(end, endOffset)));
+    }
+
+    public void Revert(IDocumentCommandContext context)
+    {
+        if (_previous is null)
+            return;
+        foreach (var (paragraph, runs, names, boundaries) in _previous)
+        {
+            paragraph.Runs.Clear();
+            paragraph.Runs.AddRange(runs);
+            paragraph.BookmarkNames.Clear();
+            paragraph.BookmarkNames.AddRange(names);
+            paragraph.BookmarkBoundaries.Clear();
+            paragraph.BookmarkBoundaries.AddRange(boundaries);
+        }
+        _previous = null;
+    }
+}
+
 /// <summary>Set the primary bookmark name on a body paragraph while preserving undo state.</summary>
 public sealed class SetParagraphBookmarkNameCommand(int blockIndex, string? name) : IDocumentCommand
 {
@@ -43,17 +114,16 @@ public sealed class SetParagraphBookmarkNameCommand(int blockIndex, string? name
 /// <summary>Remove every occurrence of one bookmark name while preserving undo state.</summary>
 public sealed class RemoveBookmarkCommand(string name) : IDocumentCommand
 {
-    private List<(Paragraph Paragraph, string[] Names)>? _previous;
+    private List<(Paragraph Paragraph, string[] Names, BookmarkBoundary[] Boundaries)>? _previous;
 
     public string Label => "Delete Bookmark";
 
     public void Apply(IDocumentCommandContext context)
     {
-        _previous = DocumentBodyParagraphs.Enumerate(context.Document)
+        var targets = DocumentBodyParagraphs.Enumerate(context.Document)
             .Select(location => location.Paragraph)
-            .Where(paragraph => paragraph.BookmarkNames.Contains(name, StringComparer.Ordinal))
-            .Select(paragraph => (paragraph, paragraph.BookmarkNames.ToArray()))
-            .ToList();
+            .Where(paragraph => paragraph.BookmarkNames.Contains(name, StringComparer.Ordinal));
+        _previous = BookmarkRemovalSnapshot.Capture(context.Document, targets, name);
         Bookmarks.RemoveBookmark(context.Document, name);
     }
 
@@ -62,11 +132,7 @@ public sealed class RemoveBookmarkCommand(string name) : IDocumentCommand
         if (_previous is null)
             return;
 
-        foreach (var (paragraph, names) in _previous)
-        {
-            paragraph.BookmarkNames.Clear();
-            paragraph.BookmarkNames.AddRange(names);
-        }
+        BookmarkRemovalSnapshot.Restore(_previous);
         _previous = null;
     }
 }
@@ -79,7 +145,7 @@ public sealed class RemoveBookmarkCommand(string name) : IDocumentCommand
 /// </summary>
 public sealed class RemoveBookmarkAtCommand(BookmarkLocation location) : IDocumentCommand
 {
-    private string[]? _previous;
+    private List<(Paragraph Paragraph, string[] Names, BookmarkBoundary[] Boundaries)>? _previous;
 
     public string Label => "Delete Bookmark";
 
@@ -88,17 +154,35 @@ public sealed class RemoveBookmarkAtCommand(BookmarkLocation location) : IDocume
         if (Bookmarks.ResolveLocation(context.Document, location) is not { } paragraph)
             return;
 
-        _previous = [.. paragraph.BookmarkNames];
-        paragraph.BookmarkNames.RemoveAll(n => string.Equals(n, location.Name, StringComparison.Ordinal));
+        _previous = BookmarkRemovalSnapshot.Capture(context.Document, [paragraph], location.Name);
+        Bookmarks.RemoveBookmarkAt(context.Document, location);
     }
 
     public void Revert(IDocumentCommandContext context)
     {
-        if (_previous is null || Bookmarks.ResolveLocation(context.Document, location) is not { } paragraph)
+        if (_previous is null)
             return;
 
-        paragraph.BookmarkNames.Clear();
-        paragraph.BookmarkNames.AddRange(_previous);
+        BookmarkRemovalSnapshot.Restore(_previous);
         _previous = null;
+    }
+}
+
+internal static class BookmarkRemovalSnapshot
+{
+    public static List<(Paragraph Paragraph, string[] Names, BookmarkBoundary[] Boundaries)> Capture(
+        TextDocument document, IEnumerable<Paragraph> targets, string name) =>
+        Bookmarks.AffectedByRemoval(document, targets, name)
+            .Select(paragraph => (paragraph, paragraph.BookmarkNames.ToArray(), paragraph.BookmarkBoundaries.ToArray())).ToList();
+
+    public static void Restore(IEnumerable<(Paragraph Paragraph, string[] Names, BookmarkBoundary[] Boundaries)> snapshot)
+    {
+        foreach (var (paragraph, names, boundaries) in snapshot)
+        {
+            paragraph.BookmarkNames.Clear();
+            paragraph.BookmarkNames.AddRange(names);
+            paragraph.BookmarkBoundaries.Clear();
+            paragraph.BookmarkBoundaries.AddRange(boundaries);
+        }
     }
 }

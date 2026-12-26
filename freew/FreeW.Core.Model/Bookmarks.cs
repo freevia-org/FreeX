@@ -43,6 +43,18 @@ public static class Bookmarks
     public static bool ContainsParagraph(TextDocument doc, Paragraph paragraph) =>
         DocumentBodyParagraphs.Enumerate(doc).Any(location => ReferenceEquals(location.Paragraph, paragraph));
 
+    public static bool IsOrderedRange(TextDocument doc, Paragraph start, Paragraph end)
+    {
+        var foundStart = false;
+        foreach (var location in DocumentBodyParagraphs.Enumerate(doc))
+        {
+            foundStart |= ReferenceEquals(location.Paragraph, start);
+            if (ReferenceEquals(location.Paragraph, end))
+                return foundStart;
+        }
+        return false;
+    }
+
     /// <summary>
     /// Lists the document's bookmark targets in document order: every body paragraph whose
     /// <see cref="Paragraph.BookmarkName"/> is a non-empty name, paired with its block index in
@@ -160,12 +172,32 @@ public static class Bookmarks
         if (string.IsNullOrEmpty(name))
             return;
 
-        foreach (var location in DocumentBodyParagraphs.Enumerate(doc))
-            RemoveBookmarkName(location.Paragraph, name);
+        RemoveFromParagraphs(doc, DocumentBodyParagraphs.Enumerate(doc)
+            .Select(location => location.Paragraph).Where(paragraph => paragraph.BookmarkNames.Contains(name)), name);
     }
 
-    private static void RemoveBookmarkName(Paragraph paragraph, string name) =>
-        paragraph.BookmarkNames.RemoveAll(n => string.Equals(n, name, StringComparison.Ordinal));
+    internal static IReadOnlyList<Paragraph> AffectedByRemoval(TextDocument doc, IEnumerable<Paragraph> targets, string name)
+    {
+        var selected = targets.ToHashSet();
+        var keys = selected.SelectMany(paragraph => paragraph.BookmarkBoundaries)
+            .Where(boundary => boundary.Kind == BookmarkBoundaryKind.Start && boundary.Name == name)
+            .Select(boundary => boundary.PairKey).ToHashSet(StringComparer.Ordinal);
+        return DocumentBodyParagraphs.Enumerate(doc).Select(location => location.Paragraph)
+            .Where(paragraph => selected.Contains(paragraph) || paragraph.BookmarkBoundaries.Any(boundary => keys.Contains(boundary.PairKey)))
+            .ToList();
+    }
+
+    private static void RemoveFromParagraphs(TextDocument doc, IEnumerable<Paragraph> targets, string name)
+    {
+        var selected = targets.ToHashSet();
+        var keys = selected.SelectMany(paragraph => paragraph.BookmarkBoundaries)
+            .Where(boundary => boundary.Kind == BookmarkBoundaryKind.Start && boundary.Name == name)
+            .Select(boundary => boundary.PairKey).ToHashSet(StringComparer.Ordinal);
+        foreach (var paragraph in selected)
+            paragraph.BookmarkNames.RemoveAll(n => string.Equals(n, name, StringComparison.Ordinal));
+        foreach (var (_, paragraph, _) in DocumentBodyParagraphs.Enumerate(doc))
+            paragraph.BookmarkBoundaries.RemoveAll(boundary => keys.Contains(boundary.PairKey));
+    }
 
     /// <summary>
     /// Resolves a <see cref="BookmarkLocation"/> (as produced by <see cref="List"/>) back to its exact
@@ -240,6 +272,6 @@ public static class Bookmarks
             return;
 
         if (ResolveLocation(doc, location) is { } paragraph)
-            RemoveBookmarkName(paragraph, location.Name);
+            RemoveFromParagraphs(doc, [paragraph], location.Name);
     }
 }

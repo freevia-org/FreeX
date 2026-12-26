@@ -3,6 +3,65 @@ namespace FreeW.Core.Model.Tests;
 public sealed class BookmarkCommandTests
 {
     [Fact]
+    public void InsertBookmarkRange_PreservesExistingBoundariesAndUndoAcrossParagraphs()
+    {
+        var first = new Paragraph("abcdef");
+        var last = new Paragraph("uvwxyz");
+        first.BookmarkNames.Add("Existing");
+        first.BookmarkBoundaries.Add(new BookmarkBoundary("existing", BookmarkBoundaryKind.Start, 0, "Existing"));
+        var doc = TextDocument.CreateEmpty();
+        doc.Blocks.Add(first);
+        doc.Blocks.Add(last);
+        var bus = new DocumentCommandBus(new TestContext(doc));
+        bus.Execute(new InsertBookmarkRangeCommand(first, 2, last, 3, "Range"));
+        first.Runs.Take(first.BookmarkBoundaries.Single(b => b.Name == "Range").RunIndex)
+            .Sum(r => r.Text.Length).Should().Be(2);
+        last.Runs.Take(last.BookmarkBoundaries.Single().RunIndex).Sum(r => r.Text.Length).Should().Be(3);
+        bus.Undo().Should().BeTrue();
+        first.Runs.Should().ContainSingle();
+        first.BookmarkNames.Should().Equal("Existing");
+        last.BookmarkBoundaries.Should().BeEmpty();
+        bus.Redo().Should().BeTrue();
+        first.BookmarkNames.Should().Equal("Existing", "Range");
+        last.BookmarkBoundaries.Should().ContainSingle();
+    }
+
+    [Fact]
+    public void InsertBookmarkRange_SplitsBothEndsOfOneRunWithoutChangingText()
+    {
+        var paragraph = new Paragraph("abcdef");
+        var doc = TextDocument.CreateEmpty();
+        doc.Blocks.Add(paragraph);
+        var bus = new DocumentCommandBus(new TestContext(doc));
+        bus.Execute(new InsertBookmarkRangeCommand(paragraph, 2, paragraph, 4, "Range"));
+        paragraph.Runs.Select(r => r.Text).Should().Equal("ab", "cd", "ef");
+        paragraph.BookmarkBoundaries.Select(b => b.RunIndex).Should().Equal(1, 2);
+        bus.Undo().Should().BeTrue();
+        paragraph.Runs.Select(r => r.Text).Should().Equal("abcdef");
+    }
+
+    [Fact]
+    public void RemoveBookmarkAt_RemovesAndRestoresTheMatchingCrossParagraphEnd()
+    {
+        var first = new Paragraph("First");
+        var last = new Paragraph("Last");
+        var doc = TextDocument.CreateEmpty();
+        doc.Blocks.Add(first);
+        doc.Blocks.Add(last);
+        var bus = new DocumentCommandBus(new TestContext(doc));
+        bus.Execute(new InsertBookmarkRangeCommand(first, 1, last, 2, "Range"));
+        var location = Bookmarks.List(doc).Single();
+        bus.Execute(new RemoveBookmarkAtCommand(location));
+        first.BookmarkBoundaries.Should().BeEmpty();
+        last.BookmarkBoundaries.Should().BeEmpty();
+        bus.Undo().Should().BeTrue();
+        first.BookmarkBoundaries.Should().ContainSingle();
+        last.BookmarkBoundaries.Should().ContainSingle();
+        bus.Redo().Should().BeTrue();
+        last.BookmarkBoundaries.Should().BeEmpty();
+    }
+
+    [Fact]
     public void RemoveBookmark_RestoresNestedTableNamesAcrossUndoAndRedo()
     {
         var document = TextDocument.CreateEmpty();

@@ -20734,19 +20734,31 @@ public sealed partial class DocumentView : RichTextBox
     public BookmarkInsertOutcome SetBookmarkAtCaret(string? name)
     {
         Focus();
+        var hasBodyRange = TryGetCurrentBodyTextRange(out var range);
+        var cellPointer = CaretPosition?.Paragraph;
+        var cellStart = !Selection.IsEmpty ? Selection.Start.Paragraph : cellPointer;
+        var cellEnd = !Selection.IsEmpty ? Selection.End.Paragraph : cellPointer;
+        var cellOffsets = cellStart is not null && ReferenceEquals(cellStart, cellEnd)
+            ? (Start: PlainOffsetInParagraph(cellStart, !Selection.IsEmpty ? Selection.Start : CaretPosition!),
+               End: PlainOffsetInParagraph(cellStart, !Selection.IsEmpty ? Selection.End : CaretPosition!))
+            : ((int Start, int End)?)null;
         CommitToModel();
         if (BookmarkCellParagraphAtCaret() is { } cellParagraph)
         {
-            var cellOutcome = ReferenceEdits.TrySetBookmark(cellParagraph, name);
+            if (cellOffsets is not { } offsets)
+                return BookmarkInsertOutcome.Invalid;
+            var cellOutcome = ReferenceEdits.TryInsertBookmark(cellParagraph, offsets.Start, cellParagraph, offsets.End, name);
             if (cellOutcome == BookmarkInsertOutcome.Applied)
                 Render();
             return cellOutcome;
         }
-        var index = CaretBlockIndex();
-        if (index < 0 || index >= _model.Blocks.Count || _model.Blocks[index] is not ModelParagraph)
+        if (!hasBodyRange || range.Start.BlockIndex < 0 || range.Start.BlockIndex >= _model.Blocks.Count
+            || range.End.BlockIndex < 0 || range.End.BlockIndex >= _model.Blocks.Count
+            || _model.Blocks[range.Start.BlockIndex] is not ModelParagraph first
+            || _model.Blocks[range.End.BlockIndex] is not ModelParagraph last)
             return BookmarkInsertOutcome.Invalid;
 
-        var outcome = ReferenceEdits.TrySetBookmark(index, name);
+        var outcome = ReferenceEdits.TryInsertBookmark(first, range.Start.Offset, last, range.End.Offset, name);
         if (outcome == BookmarkInsertOutcome.Applied)
             Render();
         return outcome;
