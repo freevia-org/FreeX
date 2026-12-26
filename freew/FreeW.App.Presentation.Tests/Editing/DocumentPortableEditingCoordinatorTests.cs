@@ -2396,6 +2396,31 @@ public sealed class DocumentReferenceEditingCoordinatorTests
         ((Paragraph)document.Blocks[0]).BookmarkNames.Should().Equal("Target");
     }
 
+    [Fact]
+    public void TrySetBookmark_ResolvesNestedTargetsAndChecksOtherParagraphsInTheSameTable()
+    {
+        var document = TextDocument.CreateEmpty();
+        var outer = Table.Create(1, 2);
+        var inner = Table.Create(1, 1);
+        outer.Rows[0].Cells[0].NestedTables.Add(inner);
+        document.Blocks.Add(outer);
+        var first = inner.Rows[0].Cells[0].Paragraphs[0];
+        var second = outer.Rows[0].Cells[1].Paragraphs[0];
+        var session = new DocumentEditingSession();
+        session.LoadDocument(document);
+
+        session.References.TrySetBookmark(first, "Shared").Should().Be(BookmarkInsertOutcome.Applied);
+        session.References.TrySetBookmark(first, "Shared").Should().Be(BookmarkInsertOutcome.Applied);
+        session.References.TrySetBookmark(second, "Shared").Should().Be(BookmarkInsertOutcome.DuplicateName);
+        session.References.TrySetBookmark(second, "Other").Should().Be(BookmarkInsertOutcome.Applied);
+        second.BookmarkNames.Should().Equal("Other");
+        session.Commands.Undo().Should().BeTrue();
+        second.BookmarkNames.Should().BeEmpty();
+        session.Commands.Redo().Should().BeTrue();
+        second.BookmarkNames.Should().Equal("Other");
+        session.References.TrySetBookmark(new Paragraph("Detached"), "No").Should().Be(BookmarkInsertOutcome.Invalid);
+    }
+
     // Confirmed HIGH finding, other half: Bookmark Manager Delete must target only the selected instance.
     [Fact]
     public void RemoveBookmarkAt_RemovesOnlyTheSelectedInstance_NotEveryParagraphSharingTheName()

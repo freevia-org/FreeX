@@ -20717,6 +20717,8 @@ public sealed partial class DocumentView : RichTextBox
     {
         Focus();
         CommitToModel();
+        if (BookmarkCellParagraphAtCaret() is { } cellParagraph)
+            return cellParagraph.BookmarkName;
         var index = CaretBlockIndex();
         return index >= 0 && index < _model.Blocks.Count && _model.Blocks[index] is ModelParagraph paragraph
             ? paragraph.BookmarkName
@@ -20733,6 +20735,13 @@ public sealed partial class DocumentView : RichTextBox
     {
         Focus();
         CommitToModel();
+        if (BookmarkCellParagraphAtCaret() is { } cellParagraph)
+        {
+            var cellOutcome = ReferenceEdits.TrySetBookmark(cellParagraph, name);
+            if (cellOutcome == BookmarkInsertOutcome.Applied)
+                Render();
+            return cellOutcome;
+        }
         var index = CaretBlockIndex();
         if (index < 0 || index >= _model.Blocks.Count || _model.Blocks[index] is not ModelParagraph)
             return BookmarkInsertOutcome.Invalid;
@@ -20741,6 +20750,21 @@ public sealed partial class DocumentView : RichTextBox
         if (outcome == BookmarkInsertOutcome.Applied)
             Render();
         return outcome;
+    }
+
+    private ModelParagraph? BookmarkCellParagraphAtCaret()
+    {
+        if (!TryGetCurrentTableCellCaretTarget(out var block, out var row, out var renderedCell,
+                out var paragraph, out _)
+            || block < 0 || block >= _model.Blocks.Count || _model.Blocks[block] is not ModelTable table
+            || row < 0 || row >= table.Rows.Count
+            || !TryGetCaretRenderedTableCell(out _, out _, out var cell))
+            return null;
+
+        var sourceCell = cell.Tag is TableCellTag { SourceCellIndex: >= 0 } tag ? tag.SourceCellIndex : renderedCell;
+        var cells = table.Rows[row].Cells;
+        return sourceCell >= 0 && sourceCell < cells.Count && paragraph >= 0 && paragraph < cells[sourceCell].Paragraphs.Count
+            ? cells[sourceCell].Paragraphs[paragraph] : null;
     }
 
     /// <summary>
