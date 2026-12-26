@@ -318,6 +318,11 @@ public sealed class QuickAnalysisSelectionAffordanceTests
                 sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new TextValue("Product"));
                 sheet.SetCell(new CellAddress(sheet.Id, 1, 2), new TextValue("Sales"));
                 sheet.SetCell(new CellAddress(sheet.Id, 2, 1), new TextValue("A"));
+                var styledCell = sheet.GetCell(2, 1)!;
+                styledCell.StyleId = window.Session.Workbook.RegisterStyle(new CellStyle
+                {
+                    Italic = true, WrapText = true, HorizontalAlignment = HorizontalAlignment.Center
+                });
                 sheet.SetCell(new CellAddress(sheet.Id, 2, 2), new NumberValue(10));
                 sheet.SetCell(new CellAddress(sheet.Id, 3, 1), new TextValue("B"));
                 sheet.SetCell(new CellAddress(sheet.Id, 3, 2), new NumberValue(20));
@@ -334,9 +339,10 @@ public sealed class QuickAnalysisSelectionAffordanceTests
                 typeof(MainWindow).GetMethod("ShowQuickAnalysisPreview", BindingFlags.Instance | BindingFlags.NonPublic)!
                     .Invoke(window, [item]);
                 var layer = GetPrivateField<Canvas>(window, "_quickAnalysisPreviewLayer")!;
-                var labels = layer.Children.OfType<TextBlock>().ToArray();
+                var labels = layer.GetVisualDescendants().OfType<TextBlock>().ToArray();
                 labels.Select(t => t.Text).Should().Contain(["Product", "Sales", "A", "B"]);
                 labels.Single(t => t.Text == "Product").FontWeight.Should().Be(global::Avalonia.Media.FontWeight.Bold);
+                labels.Single(t => t.Text == "A").FontStyle.Should().Be(global::Avalonia.Media.FontStyle.Italic);
                 layer.Children.OfType<global::Avalonia.Controls.Shapes.Line>().Should().HaveCount(4);
                 sheet.StructuredTables.Should().BeEmpty();
             }

@@ -440,33 +440,36 @@ public sealed partial class MainWindow
 
         var header = row == preview.Range.Start.Row;
         var fill = preview.Fill(row);
-        var border = preview.Banding.Border;
-        AddPreviewRectangle(layer, left, top, width, height,
-            Brush(fill.R, fill.G, fill.B),
-            border is { } color ? Brush(color.R, color.G, color.B) : Brushes.Transparent,
-            border is null ? 0 : 1);
-
-        var style = _session.Workbook.GetStyle(sheet.GetEffectiveStyleId(row, col));
-        var value = sheet.GetValue(row, col);
-        var label = new TextBlock
+        var banding = preview.Banding;
+        var border = banding.Border is { } color ? new CellBorder(BorderStyle.Thin, color) : (CellBorder?)null;
+        // Match the style changes made by ApplyStructuredTableStyleCommand.
+        var diff = header
+            ? new StyleDiff(FillColor: fill, FontColor: banding.HeaderFontColor, Bold: true,
+                BorderBottom: banding.HorizontalBorders ? null : border,
+                BorderTop: banding.HorizontalBorders ? border : null)
+            : new StyleDiff(FillColor: banding.HorizontalBorders && fill == CellColor.White ? null : fill,
+                FontColor: CellColor.Black, Bold: false,
+                ClearFill: banding.HorizontalBorders && fill == CellColor.White ? true : null,
+                BorderTop: border, BorderRight: banding.HorizontalBorders ? null : border,
+                BorderBottom: banding.HorizontalBorders && row != preview.Range.End.Row ? null : border,
+                BorderLeft: banding.HorizontalBorders ? null : border);
+        if (banding.HorizontalBorders && border is not null)
         {
-            Text = NumberFormatter.Format(value, style.NumberFormat),
-            FontFamily = new FontFamily(style.FontName),
-            FontSize = Math.Max(1, style.FontSize * 4 / 3 * zoom),
-            FontWeight = header ? FontWeight.Bold : FontWeight.Normal,
-            Foreground = header
-                ? Brush(preview.Banding.HeaderFontColor.R, preview.Banding.HeaderFontColor.G, preview.Banding.HeaderFontColor.B)
-                : Brushes.Black,
-            Width = Math.Max(0, width - (header ? 20 * zoom : 6 * zoom)),
-            Height = height,
-            TextAlignment = !header && value is NumberValue ? TextAlignment.Right : TextAlignment.Left,
-            VerticalAlignment = global::Avalonia.Layout.VerticalAlignment.Center,
-            ClipToBounds = true,
-            IsHitTestVisible = false
-        };
-        Canvas.SetLeft(label, left + 3 * zoom);
-        Canvas.SetTop(label, top);
-        layer.Children.Add(label);
+            if (col == preview.Range.Start.Col) diff = diff with { BorderLeft = border };
+            if (col == preview.Range.End.Col) diff = diff with { BorderRight = border };
+        }
+
+        var address = new CellAddress(sheet.Id, row, col);
+        var value = sheet.GetValue(row, col);
+        var styleId = sheet.GetEffectiveStyleId(row, col);
+        var style = _session.Workbook.GetStyle(styleId);
+        var cell = _session.ResolveDisplayCell(address) ??
+            new DisplayCell(row, col, value, NumberFormatter.Format(value, style.NumberFormat), null, styleId, null, style);
+        var visual = CreateCell(cell with { Style = diff.ApplyTo(cell.Style ?? style) }, row, col,
+            zoom, width, height, includeSelection: false, trackActiveCell: false, renderOnly: true);
+        Canvas.SetLeft(visual, left);
+        Canvas.SetTop(visual, top);
+        layer.Children.Add(visual);
 
         if (!header || width < 20 * zoom || height < 12 * zoom)
             return;
