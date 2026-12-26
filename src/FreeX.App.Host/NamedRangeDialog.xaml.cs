@@ -108,6 +108,52 @@ public sealed partial class NamedRangeDialog : Window
         EditButton.IsEnabled = plan.CanEdit;
         DeleteButton.IsEnabled = plan.CanDelete;
         RefersToPickerButton.IsEnabled = plan.CanSelectRefersTo;
+        RefersToBox.IsEnabled = plan.CanEdit;
+        UpdateRefersToEditButtons();
+    }
+
+    private void RefersToBox_TextChanged(object sender, TextChangedEventArgs e) => UpdateRefersToEditButtons();
+
+    private void UpdateRefersToEditButtons()
+    {
+        if (ApplyRefersToButton is null || CancelRefersToButton is null)
+            return;
+
+        var changed = NamesList?.SelectedItem is DefinedNameRow row &&
+            !string.Equals(row.RefersTo, RefersToBox.Text, StringComparison.Ordinal);
+        ApplyRefersToButton.IsEnabled = changed;
+        CancelRefersToButton.IsEnabled = changed;
+    }
+
+    private void RefersToBox_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (!ApplyRefersToButton.IsEnabled || e.Key is not (Key.Enter or Key.Escape))
+            return;
+
+        if (e.Key == Key.Enter)
+            ApplyRefersToEdit();
+        else
+            CancelRefersToEdit();
+        e.Handled = true;
+    }
+
+    private void ApplyRefersToButton_Click(object sender, RoutedEventArgs e) => ApplyRefersToEdit();
+    private void CancelRefersToButton_Click(object sender, RoutedEventArgs e) => CancelRefersToEdit();
+
+    private void ApplyRefersToEdit()
+    {
+        if (NamesList.SelectedItem is not DefinedNameRow row)
+            return;
+
+        DefineOrUpdateName(
+            new NameDefinitionDialogResult(row.Name, row.ScopeLabel, row.Comment, RefersToBox.Text, row.Scope.SheetId),
+            row.Name, row.ScopeLabel, row.Scope.SheetId);
+    }
+
+    private void CancelRefersToEdit()
+    {
+        if (NamesList.SelectedItem is DefinedNameRow row)
+            RefersToBox.Text = row.RefersTo;
     }
 
     private void RefersToPickerButton_Click(object sender, RoutedEventArgs e)

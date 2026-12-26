@@ -168,6 +168,8 @@ public static partial class BuiltInFunctions
             return NumberResult(-(pv + fv) / pmt);
         }
         if (rate <= -1) return ErrorValue.Num;
+        // Excel divides by log(1 + rate); a nonzero rate can still round its base to one.
+        if (1 + rate == 1) return ErrorValue.DivByZero;
         double pmtAdj = pmt * (1 + rate * type);
         double ratio  = (pmtAdj - fv * rate) / (pmtAdj + pv * rate);
         if (ratio <= 0) return ErrorValue.Num;
