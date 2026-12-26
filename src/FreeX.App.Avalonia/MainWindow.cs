@@ -871,6 +871,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
     private int? _cellDragFormulaReferenceLength;
     private Control? _cellDragSelectionCapture;
     private IPointer? _cellDragSelectionPointer;
+    private WorksheetHyperlinkClick? _pendingWorksheetHyperlinkClick;
     private HeaderResizeKind _headerSelectionDragKind;
     private uint _headerSelectionDragAnchorIndex;
     private HeaderResizeDrag? _headerResizeDrag;
@@ -8720,6 +8721,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         // Detach FIRST so the Capture(null) inside the cleanup below cannot re-raise
         // PointerCaptureLost back into this handler (which would re-enter indefinitely).
         DetachCellSelectionDragHandlers();
+        _pendingWorksheetHyperlinkClick = null;
         // Do NOT commit autofill or selection-move: capture lost means the drag was interrupted,
         // so silently clear all drag state.
         _cellDragSelectionPointer?.Capture(null);
@@ -8764,6 +8766,10 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
 
     private void ContinueCellSelectionDrag(PointerEventArgs args, CellAddress address)
     {
+        if (_pendingWorksheetHyperlinkClick is { } click &&
+            !click.IsWithinDragThreshold(args.GetPosition(_sheetGridHost)))
+            _pendingWorksheetHyperlinkClick = null;
+
         if (_cellDragSelectionAnchor is not { } anchor ||
             !args.GetCurrentPoint(_sheetGridHost).Properties.IsLeftButtonPressed)
         {
@@ -8892,6 +8898,14 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
 
     private async Task EndCellSelectionDragAsync(PointerReleasedEventArgs args)
     {
+        var hyperlinkClick = _pendingWorksheetHyperlinkClick;
+        _pendingWorksheetHyperlinkClick = null;
+        var clickTime = _sheetGridHost.GetPlatformSettings()?.GetDoubleTapTime(PointerType.Mouse)
+            ?? TimeSpan.FromMilliseconds(500);
+        var followHyperlink = hyperlinkClick is not null &&
+            TryResolveCellPointerAddress(args, out var releasedOn) &&
+            hyperlinkClick.ShouldFollow(_session.ActiveSheet.GetMergeRegion(releasedOn)?.Start ?? releasedOn,
+                args.GetPosition(_sheetGridHost), Stopwatch.GetTimestamp(), clickTime);
         var formulaRangeEditor = GetFormulaRangeEntryEditor();
         if (_autofillDragging)
         {
@@ -8926,6 +8940,9 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         RestoreFormulaRangeEditorFocusAfterDrag(formulaRangeEditor);
 
         args.Handled = true;
+        if (followHyperlink && hyperlinkClick is not null &&
+            _session.TryGetHyperlinkPlan(hyperlinkClick.Address, out _))
+            await OpenHyperlinkAsync(hyperlinkClick.Address);
     }
 
     private bool TryResolveCellPointerAddress(PointerEventArgs args, out CellAddress address)
@@ -10774,6 +10791,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         border.PointerPressed += (_, args) =>
         {
             var point = args.GetCurrentPoint(border);
+            _pendingWorksheetHyperlinkClick = null;
             if (point.Properties.IsLeftButtonPressed && TryNavigateFormulaTraceMarker(args))
             {
                 args.Handled = true;
@@ -10885,7 +10903,13 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 return;
             }
 
+            var selectingForFormatPainter = _session.IsFormatPainterActive;
             SelectClickedCell(address, args.KeyModifiers);
+            if (point.Properties.IsLeftButtonPressed && args.KeyModifiers == KeyModifiers.None &&
+                !IsBorderDrawModeActive && !selectingForFormatPainter && _keyboardSelectionMode != ExcelSelectionMode.Extend &&
+                _session.ActiveCell == address && _session.TryGetHyperlinkPlan(address, out var hyperlinkPlan))
+                _pendingWorksheetHyperlinkClick = new WorksheetHyperlinkClick(
+                    address, args.GetPosition(_sheetGridHost), Stopwatch.GetTimestamp());
             // Shift-click and Extend mode retain the original anchor for subsequent
             // dragging and Shift+Arrow navigation.
             BeginCellSelectionDrag(args, border, address, _selectionExtensionAnchor);
@@ -12464,8 +12488,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             return;
         }
 
-        _sheetGridHost.Cursor = HasHyperlinkActivationModifier(args.KeyModifiers) &&
-            TryResolveCellPointerAddress(args, out var address) &&
+        _sheetGridHost.Cursor = TryResolveCellPointerAddress(args, out var address) &&
             _session.TryGetHyperlinkPlan(address, out _)
                 ? new Cursor(StandardCursorType.Hand)
                 : Cursor.Default;
