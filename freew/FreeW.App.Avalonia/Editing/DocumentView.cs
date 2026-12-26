@@ -22863,7 +22863,7 @@ public sealed partial class DocumentView : Control
 
         // Content-control hit testing also places the caret, so arm a selected-text drag first.
         if (updateKind == PointerUpdateKind.LeftButtonPressed && !shift && !ctrlOrMeta
-            && TryArmCellTextDrag(point, e.Pointer))
+            && (TryArmNestedTextDrag(point, e.Pointer) || TryArmCellTextDrag(point, e.Pointer)))
         {
             e.Handled = true;
             return;
@@ -23177,6 +23177,13 @@ public sealed partial class DocumentView : Control
             return;
         }
 
+        if (_nestedTextDrag is not null)
+        {
+            UpdateNestedTextDrag(point, (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta)) != 0);
+            e.Handled = true;
+            return;
+        }
+
         if (_nestedDragPointer == e.Pointer)
         {
             TryPlaceNestedCaret(point, extend: true);
@@ -23281,6 +23288,7 @@ public sealed partial class DocumentView : Control
         if (_floatingDrag.IsActive)
             TryCancelFloatDrag();
         _nestedDragPointer = null;
+        CancelNestedTextDrag();
         if (_rulerDrag is not null)
             CancelRulerInteraction();
         CancelCellTextDrag();
@@ -23315,6 +23323,12 @@ public sealed partial class DocumentView : Control
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
     {
         base.OnPointerReleased(e);
+        if (_nestedTextDrag is not null)
+        {
+            CommitNestedTextDrag(e.GetPosition(this), (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta)) != 0);
+            e.Handled = true;
+            return;
+        }
         if (_nestedDragPointer == e.Pointer)
         {
             TryPlaceNestedCaret(e.GetPosition(this), extend: true);
