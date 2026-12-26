@@ -21,6 +21,27 @@ public sealed class OmmlMathDefaultsParityTests
     private const string MathNamespace = "http://schemas.openxmlformats.org/officeDocument/2006/math";
 
     [Fact]
+    public async Task Avalonia_TallSideLimits_UsesSeparatedSharedPlan()
+    {
+        await Session.Dispatch(() =>
+        {
+            var node = new MathNode.Nary("∫", false,
+                new MathNode.Frac(new MathNode.Run("c"), new MathNode.Run("d")),
+                new MathNode.Frac(new MathNode.Run("a"), new MathNode.Run("b")), new MathNode.Run("x"));
+            var layout = MathLayoutEngine.Layout(node, "Cambria Math", 18);
+            var glyphs = MathBoxRenderPlanner.Plan(layout, 0, 0, SrgbColor.Black, "Cambria Math")
+                .OfType<MathDrawOp.DrawGlyph>().ToDictionary(g => g.Text);
+            glyphs["b"].Y.Should().BeLessThan(glyphs["c"].Y);
+            var bitmap = new RenderTargetBitmap(new PixelSize(320, 120));
+            using DrawingContext context = bitmap.CreateDrawingContext();
+            SlideCanvas.RenderParaWithMath(context, new ResolvedParagraph
+            {
+                Runs = new[] { new ResolvedRun { Text = "x", FontFamily = "Cambria Math", MathLayout = layout, Color = SrgbColor.Black } }
+            }, 0, 0);
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task Avalonia_MatrixColumnJustification_UsesSharedPlan()
     {
         await Session.Dispatch(() =>
