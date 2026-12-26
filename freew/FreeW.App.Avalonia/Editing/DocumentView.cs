@@ -12233,6 +12233,29 @@ public sealed partial class DocumentView : Control
             return MeasureKeepWithNextTableHeight(blockIndex + 1, table, textWidth);
         if (_doc.Blocks[blockIndex + 1] is not Paragraph nextParagraph)
             return 0.0;
+        // Inline image paragraphs use their own atomic image flow, not text line measurement.
+        // Reserve the first image, or the whole image sequence when it must stay together.
+        var imageRuns = nextParagraph.Runs.Where(r => r.Image is { IsFloating: false }).ToArray();
+        if (imageRuns.Length > 0 && nextParagraph.Runs.All(r =>
+                r.Shape is null && r.Chart is null && r.WordArt is null && r.SmartArt is null
+                && r.EmbeddedObject is null && r.PreservedDrawing is null))
+        {
+            var format = ResolveParagraphFmt(nextParagraph);
+            continues = format.KeepWithNext && blockIndex + 2 < _doc.Blocks.Count
+                && _doc.Blocks[blockIndex + 2] is (Paragraph or Table);
+            var all = continues || DocumentParagraphPaginationPlanner.ShouldKeepParagraphTogether(format);
+            var height = 0d;
+            foreach (var run in all ? imageRuns : imageRuns.Take(1))
+            {
+                var image = run.Image!;
+                var width = image.WidthPt > 0 ? image.WidthPt * PxPerPoint : 120;
+                var imageHeight = image.HeightPt > 0 ? image.HeightPt * PxPerPoint : 80;
+                if (width > textWidth) imageHeight *= textWidth / width;
+                height += imageHeight;
+                if (all) height += ReflectionExtraHeight(image, imageHeight) + 6;
+            }
+            return format.SpaceBeforePt * PxPerPoint + height;
+        }
         if (nextParagraph.Runs.Any(r =>
                 r.Image is not null || r.Shape is not null || r.Chart is not null
                 || r.WordArt is not null || r.SmartArt is not null || r.EmbeddedObject is not null))
