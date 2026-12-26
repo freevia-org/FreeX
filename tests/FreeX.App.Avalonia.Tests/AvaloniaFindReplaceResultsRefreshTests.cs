@@ -50,6 +50,7 @@ public sealed class AvaloniaFindReplaceResultsRefreshTests
                 results.Items.Count.Should().Be(1);
 
                 Click(dialog, "FindReplaceReplaceAllButton");
+                FindReplaceTestDialogs.DismissReplaceAllResult(dialog);
                 results.Items.Count.Should().Be(0);
                 sheet.GetValue(first.Row, first.Col).Should().Be(new TextValue("beta"));
                 sheet.GetValue(second.Row, second.Col).Should().Be(new TextValue("beta"));
@@ -99,6 +100,11 @@ public sealed class AvaloniaFindReplaceResultsRefreshTests
                     var button = Find<Button>(dialog, id);
                     button.Focus().Should().BeTrue();
                     button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent, button));
+                    if (id == "FindReplaceReplaceAllButton")
+                    {
+                        FindReplaceTestDialogs.DismissReplaceAllResult(dialog);
+                        await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+                    }
                     dialog.FocusManager?.GetFocusedElement().Should().BeSameAs(button);
                 }
 
@@ -178,5 +184,17 @@ public sealed class AvaloniaFindReplaceResultsRefreshTests
     {
         var button = Find<Button>(dialog, id);
         button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent, button));
+    }
+}
+
+internal static class FindReplaceTestDialogs
+{
+    public static void DismissReplaceAllResult(Window dialog)
+    {
+        var result = dialog.OwnedWindows.OfType<Free.Shared.Shell.Avalonia.AvaloniaUserMessageDialog>()
+            .Single(window => window.IsVisible);
+        result.MessageIcon.Should().Be(Free.Shared.AppServices.UserMessageIcon.Information);
+        var ok = result.GetVisualDescendants().OfType<Button>().Single(button => button.IsDefault);
+        ok.RaiseEvent(new RoutedEventArgs(Button.ClickEvent, ok));
     }
 }

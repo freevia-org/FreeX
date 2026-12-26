@@ -16572,6 +16572,13 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 ? Fr(FindReplaceDialogText.NoMatchesFound)
                 : Fr(FindReplaceDialogText.ReplacedCellsStatus, r.ReplacedCount);
             RefreshShell(statusLabel.Text);
+            var message = statusLabel.Text;
+            RunGuarded(async () =>
+            {
+                await AvaloniaUserMessageDialog.ShowAsync(
+                    dialog, message, dialog.Title ?? string.Empty, UserMessageIcon.Information);
+                RestoreFindDialogFocus(focused);
+            });
         }
 
         findNextButton.Click += (_, _) => DoFindNext();

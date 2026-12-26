@@ -84,6 +84,7 @@ public sealed class R127_FindReplaceMultiAreaSelectionScopeTests
                 var replaceAllButton = dialog.GetVisualDescendants().OfType<Button>()
                     .Single(b => AutomationProperties.GetAutomationId(b) == "FindReplaceReplaceAllButton");
                 replaceAllButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent, replaceAllButton));
+                FindReplaceTestDialogs.DismissReplaceAllResult(dialog);
 
                 sheet.GetValue(b3.Row, b3.Col).Should().Be(
                     new TextValue("FY2025"), "B3 is inside the first Ctrl+click selected area");
@@ -151,6 +152,7 @@ public sealed class R127_FindReplaceMultiAreaSelectionScopeTests
                 var replaceAllButton = dialog.GetVisualDescendants().OfType<Button>()
                     .Single(b => AutomationProperties.GetAutomationId(b) == "FindReplaceReplaceAllButton");
                 replaceAllButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent, replaceAllButton));
+                FindReplaceTestDialogs.DismissReplaceAllResult(dialog);
 
                 sheet.GetValue(b3.Row, b3.Col).Should().Be(new TextValue("FY2025"), "B3 is inside the selection scope");
                 sheet.GetValue(a100.Row, a100.Col).Should().Be(
