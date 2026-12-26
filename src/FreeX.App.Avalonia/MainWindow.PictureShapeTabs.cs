@@ -346,8 +346,9 @@ public sealed partial class MainWindow
             return;
         }
 
-        RunDrawingObjectCommand(
-            DrawingObjectFormatCommandPolicy.BuildRotationCommand(_session.ActiveSheet.Id, target, rotation),
+        ApplyRepeatableDrawingTransform(
+            target.Kind, DrawingObjectActionPlanner.RotateObjectCommandTitle,
+            (sheetId, id) => DrawingObjectFormatCommandPolicy.BuildRotationCommand(sheetId, target.Kind, id, rotation),
             FormatDrawingObjectResourceText(DrawingObjectActionPlanner.RotationSuccess(rotation)),
             UiText.Get("InsertLoc_RotateObjectTitle"));
     }
@@ -367,11 +368,9 @@ public sealed partial class MainWindow
         if (size is not { } chosen)
             return;
 
-        RunDrawingObjectCommand(
-            DrawingObjectFormatCommandPolicy.BuildResizeCommand(
-                _session.ActiveSheet.Id,
-                target,
-                chosen),
+        ApplyRepeatableDrawingTransform(
+            target.Kind, DrawingObjectActionPlanner.ObjectSizeCommandTitle,
+            (sheetId, id) => DrawingObjectFormatCommandPolicy.BuildResizeCommand(sheetId, target.Kind, id, chosen),
             FormatDrawingObjectResourceText(DrawingObjectActionPlanner.ResizeSuccess(chosen)),
             UiText.Get("InsertLoc_ObjectSizeTitle"));
     }
