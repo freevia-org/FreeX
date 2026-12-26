@@ -876,6 +876,70 @@ public sealed class DocumentViewNoteRenderTests
     }
 
     [Fact]
+    public async Task NestedBidiLinksAndAutomation_RespectExactRowClip()
+    {
+        var ran = await OnUiThread(() =>
+        {
+            var inner = Table.Create(1, 1);
+            var paragraph = inner.Rows[0].Cells[0].Paragraphs[0];
+            paragraph.Runs.Clear();
+            paragraph.Runs.Add(new Run(string.Join("\n", Enumerable.Repeat("\u05E9\u05DC\u05D5\u05DD", 12)))
+            { HyperlinkUrl = "https://example.test/" });
+            var outer = Table.Create(1, 1);
+            outer.Rows[0].HeightRule = TableRowHeightRule.Exact;
+            outer.Rows[0].HeightPt = 24;
+            outer.Rows[0].Cells[0].NestedTables.Add(inner);
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            doc.Blocks.Add(outer);
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 1200));
+            var clips = view.NestedBidiClipsForTest;
+            clips.Should().NotBeEmpty();
+            var top = clips.First(c => c.ClipTop.HasValue).ClipTop!.Value;
+            var bottom = clips.First(c => c.ClipBottom.HasValue).ClipBottom!.Value;
+            var text = view.NestedAutomationTextForTest.Where(t => t.Text == paragraph.PlainText).ToArray();
+            text.Should().NotBeEmpty();
+            view.NestedLinkBoundsForTest.Should().NotBeEmpty();
+            foreach (var rect in text.Select(t => t.Bounds).Concat(view.NestedLinkBoundsForTest))
+            {
+                rect.Top.Should().BeGreaterThanOrEqualTo(top);
+                rect.Bottom.Should().BeLessThanOrEqualTo(bottom);
+            }
+        });
+        ran.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task NestedWrappedFieldAutomation_MapsEveryFragmentToAuthoredRange()
+    {
+        var ran = await OnUiThread(() =>
+        {
+            var field = Run.ComplexFieldRun(" MERGEFIELD Example ", string.Join(" ", Enumerable.Repeat("field", 100)));
+            field.ComplexField = field.ComplexField!.WithLock(true);
+            var paragraph = new Paragraph { Runs = { new Run("prefix "), field, new Run(" suffix") } };
+            var inner = Table.Create(1, 1);
+            inner.Rows[0].Cells[0].Paragraphs.Clear();
+            inner.Rows[0].Cells[0].Paragraphs.Add(paragraph);
+            var outer = Table.Create(1, 1);
+            outer.Rows[0].Cells[0].NestedTables.Add(inner);
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            doc.Blocks.Add(outer);
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 1200));
+            var fragments = view.NestedAutomationTextForTest.Where(t => t.Text == paragraph.PlainText
+                && t.Start == "prefix ".Length && t.Length == field.Text.Length).ToArray();
+            fragments.Select(t => t.Bounds.Y).Distinct().Count().Should().BeGreaterThan(2);
+            view.NestedAutomationTextForTest.Where(t => t.Text == paragraph.PlainText)
+                .Should().OnlyContain(t => t.Start >= 0 && t.Start + t.Length <= paragraph.PlainText.Length);
+        });
+        ran.Should().BeTrue();
+    }
+
+    [Fact]
     public async Task NestedConsecutiveHardBreaks_KeepBlankLineAtAuthoredOffset()
     {
         var ran = await OnUiThread(() =>

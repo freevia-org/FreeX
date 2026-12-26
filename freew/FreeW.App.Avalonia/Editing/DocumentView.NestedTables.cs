@@ -294,6 +294,7 @@ public sealed partial class DocumentView
                 var caretTop = clip is { } caretBounds ? Math.Max(y, caretBounds.Top) : y;
                 var caretBottom = clip is { } limit ? Math.Min(y + line.Height, limit.Bottom) : y + line.Height;
                 var visibleCaretHeight = Math.Max(0, caretBottom - caretTop);
+                Rect VisibleBounds(double x, double width) => new(x, caretTop, width, visibleCaretHeight);
                 var bidi = address is null ? null : ShapeNestedBidiLine(paragraph, line.Items, spacing.Rtl);
                 var lineWidth = bidi?.Line.Layout.WidthIncludingTrailingWhitespace ?? line.Items.Sum(item => item.Width);
                 var remaining = Math.Max(0, width - lineWidth);
@@ -310,11 +311,11 @@ public sealed partial class DocumentView
                             clip is { } visualClip ? (visualClip.Top - y, visualClip.Bottom - y) : null));
                         foreach (var element in bidi.Line.Elements)
                         {
-                            if (element.Width > 0)
+                            if (element.Width > 0 && visibleCaretHeight > 0)
                                 _nestedAutomationText.Add(new(paragraph, bidi.StartOffset + element.Start, element.Length,
-                                    new Rect(x + element.X, y, element.Width, line.Height)));
-                            if (element.Width > 0 && bidi.Cells[element.Start].Link is { HasTarget: true } link)
-                                _nestedLinks.Add(new(new Rect(x + element.X, y, element.Width, line.Height), link));
+                                    VisibleBounds(x + element.X, element.Width)));
+                            if (element.Width > 0 && visibleCaretHeight > 0 && bidi.Cells[element.Start].Link is { HasTarget: true } link)
+                                _nestedLinks.Add(new(VisibleBounds(x + element.X, element.Width), link));
                             var caretX = x + element.X + (element.Rtl ? element.Width : 0);
                             if (visibleCaretHeight > 0)
                                 _nestedCaretStops.Add(new(blockIndex, address, paragraph,
@@ -346,9 +347,12 @@ public sealed partial class DocumentView
                     else if (paint && !item.Hidden && item.EmbeddedObject is null && !item.IsHardBreak
                         && !item.IsTextElementContinuation)
                     {
-                        if (item.Width > 0)
-                            _nestedAutomationText.Add(new(paragraph, item.SourceStart,
-                                item.TextElement?.Length ?? item.SourceLength, new Rect(x, y, item.Width, line.Height)));
+                        // Field display fragments share the authored run's range, even when
+                        // their displayed characters have no interior editable boundary.
+                        var textStart = owner >= 0 ? owner : item.SourceStart;
+                        var textLength = owner >= 0 ? run.Text.Length : item.TextElement?.Length ?? item.SourceLength;
+                        if (item.Width > 0 && visibleCaretHeight > 0 && textStart >= 0 && textLength > 0)
+                            _nestedAutomationText.Add(new(paragraph, textStart, textLength, VisibleBounds(x, item.Width)));
                         var format = ResolveRunFmt(run, paragraph);
                         if (HfRunLink(run) is { } link)
                         {
@@ -357,15 +361,15 @@ public sealed partial class DocumentView
                                 ColorHex = string.IsNullOrWhiteSpace(format.ColorHex) ? HyperlinkColorHex : format.ColorHex,
                                 Underline = true
                             };
-                            if (item.Width > 0)
+                            if (item.Width > 0 && visibleCaretHeight > 0)
                             {
-                                var bounds = new Rect(x, y, item.Width, line.Height);
+                                var bounds = VisibleBounds(x, item.Width);
                                 if (_nestedLinks.Count > 0 && _nestedLinks[^1] is { } previous
-                                    && previous.Link == link && previous.Bounds.Y == y
-                                    && previous.Bounds.Height == line.Height && Math.Abs(previous.Bounds.Right - x) < 0.01)
+                                    && previous.Link == link && previous.Bounds.Y == bounds.Y
+                                    && previous.Bounds.Height == bounds.Height && Math.Abs(previous.Bounds.Right - x) < 0.01)
                                     _nestedLinks[^1] = previous with
                                     {
-                                        Bounds = new Rect(previous.Bounds.X, y, previous.Bounds.Width + item.Width, line.Height)
+                                        Bounds = new Rect(previous.Bounds.X, bounds.Y, previous.Bounds.Width + item.Width, bounds.Height)
                                     };
                                 else
                                     _nestedLinks.Add(new(bounds, link));
