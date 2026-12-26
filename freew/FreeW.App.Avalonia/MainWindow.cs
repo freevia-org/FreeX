@@ -3966,7 +3966,7 @@ public sealed partial class MainWindow : Window
             path,
             (stream, _) =>
             {
-                var result = FreeWAvaloniaPdfExport.Save(_editor, stream);
+                var result = FreeWAvaloniaPdfExport.Save(_editor, stream, _fileWorkflow.DisplayName);
                 return ValueTask.FromResult(new FreeWExportArtifact(
                     result.PageCount,
                     result.Backend.ToString(),
