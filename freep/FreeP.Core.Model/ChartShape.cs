@@ -1111,6 +1111,8 @@ public sealed class ChartShape
 public sealed class ChartPlotGroup
 {
     public ChartType ChartType { get; set; }
+    /// <summary>Independent category cache; empty means use the chart's categories.</summary>
+    public List<string> Categories { get; } = new();
     public ChartAxis? XAxis { get; set; }
     public ChartAxis? YAxis { get; set; }
     public ScatterStyle? ScatterStyle { get; set; }

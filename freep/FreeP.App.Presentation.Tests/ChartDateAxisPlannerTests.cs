@@ -2,6 +2,29 @@ namespace FreeP.App.Compositor.Tests;
 
 public sealed class ChartDateAxisPlannerTests
 {
+    [Fact]
+    public void Combo_IndependentDatasetControlsPositionsAndLabels()
+    {
+        var chart = new ChartShape { ChartType = ChartType.ColumnClustered, Categories = { "A", "B" } };
+        var axis = new ChartAxis { IsDateAxis = true, AxisPosition = "t", MajorUnit = 1 };
+        var group = new ChartPlotGroup { ChartType = ChartType.LineMarkers, XAxis = axis,
+            DataLabels = new ChartDataLabels { ShowCategoryName = true } };
+        group.Categories.AddRange(["2024-02-28", "2024-02-29", "2024-03-03"]);
+        chart.AdditionalPlotGroups.Add(group);
+        chart.Series.Add(new ChartSeries { Values = { 2, 4 } });
+        chart.Series.Add(new ChartSeries { PlotGroupIndex = 1, OverrideChartType = ChartType.LineMarkers, Values = { 1, 2, 3 } });
+        var plot = new ChartPlanRect(0, 0, 400, 300);
+        var points = ChartRenderPlanner.BuildComboOverrideLineSeriesPrimitives(chart, plot).Single().Points;
+        points.Should().HaveCount(3);
+        ((points[1]!.Value.X - points[0]!.Value.X) / (points[2]!.Value.X - points[0]!.Value.X))
+            .Should().BeApproximately(0.25, 1e-8);
+        ChartRenderPlanner.BuildDataLabelPlans(chart, plot).Where(p => p.SeriesIndex == 1)
+            .Select(p => p.Text).Should().Equal(group.Categories);
+        group.Categories[1] = "invalid";
+        ChartDateAxisPlanner.TryPlan(chart, axis, group.Categories).Should().BeNull();
+        ChartRenderPlanner.BuildComboOverrideLineSeriesPrimitives(chart, plot).Single().Points.Should().HaveCount(3);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

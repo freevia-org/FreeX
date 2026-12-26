@@ -2631,13 +2631,16 @@ internal static class PptxChartWriter
         }
 
         // Categories
-        if (chart.Categories.Count > 0)
+        var groupCategories = series.PlotGroupIndex > 0 && series.PlotGroupIndex <= chart.AdditionalPlotGroups.Count
+            ? chart.AdditionalPlotGroups[series.PlotGroupIndex - 1].Categories : null;
+        var categories = groupCategories is { Count: > 0 } ? groupCategories : chart.Categories;
+        if (categories.Count > 0)
         {
             el.Add(BuildCategoryDataSourceEl(
                 layout is { } catLayout
-                    ? ColumnRangeRef(catLayout.CategoryColumn, lastRow)
+                    ? ColumnRangeRef(catLayout.CategoryColumns.GetValueOrDefault(series.PlotGroupIndex, catLayout.CategoryColumn), categories.Count + 1)
                     : series.FormulaReferences.Category,
-                chart.Categories));
+                categories));
         }
 
         // Values
@@ -3376,6 +3379,7 @@ internal static class PptxChartWriter
     private readonly record struct WorksheetLayout(
         bool IsScatterLike,
         int CategoryColumn,
+        IReadOnlyDictionary<int, int> CategoryColumns,
         IReadOnlyList<int> XColumns,
         IReadOnlyList<int> ValueColumns,
         IReadOnlyList<int> BubbleSizeColumns);
@@ -3406,14 +3410,19 @@ internal static class PptxChartWriter
                     sizeColumns.Add(nextColumn++);
             }
 
-            return new WorksheetLayout(true, CategoryColumn: 0, xColumns, valueColumns, sizeColumns);
+            return new WorksheetLayout(true, CategoryColumn: 0, new Dictionary<int, int>(), xColumns, valueColumns, sizeColumns);
         }
 
         // Category charts: col A is categories, cols B.. are series values.
         for (var seriesIndex = 0; seriesIndex < chart.Series.Count; seriesIndex++)
             valueColumns.Add(seriesIndex + 2);
 
-        return new WorksheetLayout(false, CategoryColumn: 1, xColumns, valueColumns, sizeColumns);
+        var categoryColumns = new Dictionary<int, int>();
+        int nextCategoryColumn = chart.Series.Count + 2;
+        for (int i = 0; i < chart.AdditionalPlotGroups.Count; i++)
+            if (chart.AdditionalPlotGroups[i].Categories.Count > 0)
+                categoryColumns.Add(i + 1, nextCategoryColumn++);
+        return new WorksheetLayout(false, CategoryColumn: 1, categoryColumns, xColumns, valueColumns, sizeColumns);
     }
 
     private static XDocument BuildWorksheetXml(ChartShape chart)
@@ -3476,6 +3485,8 @@ internal static class PptxChartWriter
         var catPointCount = Math.Max(
             chart.Categories.Count,
             chart.Series.Count == 0 ? 0 : chart.Series.Max(series => series.Values.Count));
+        if (chart.AdditionalPlotGroups.Count > 0)
+            catPointCount = Math.Max(catPointCount, chart.AdditionalPlotGroups.Max(group => group.Categories.Count));
         for (var pointIndex = 0; pointIndex < catPointCount; pointIndex++)
         {
             var cells = new List<XElement>();
@@ -3483,6 +3494,12 @@ internal static class PptxChartWriter
                 ? chart.Categories[pointIndex]
                 : string.Empty;
             cells.Add(InlineStringCell(ss, layout.CategoryColumn, pointIndex + 2, category));
+            foreach (var (groupIndex, column) in layout.CategoryColumns)
+            {
+                var categories = chart.AdditionalPlotGroups[groupIndex - 1].Categories;
+                if (pointIndex < categories.Count)
+                    cells.Add(InlineStringCell(ss, column, pointIndex + 2, categories[pointIndex]));
+            }
 
             for (var seriesIndex = 0; seriesIndex < chart.Series.Count; seriesIndex++)
             {

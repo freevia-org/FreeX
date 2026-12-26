@@ -50,7 +50,9 @@ public static partial class BuiltInFunctions
         double rate = ToNumber(rateValue);
         if (!double.IsFinite(rate) || !double.IsFinite(pv) || !double.IsFinite(fv)) return ErrorValue.Num;
         if (rate <= 0 || pv <= 0 || fv <= 0) return ErrorValue.Num;
-        return NumberResult((Math.Log(fv) - Math.Log(pv)) / Math.Log(1 + rate));
+        double logRate = Math.Log(1 + rate);
+        if (logRate == 0) return ErrorValue.DivByZero;
+        return NumberResult((Math.Log(fv) - Math.Log(pv)) / logRate);
     }
 
     private static ScalarValue Fvschedule(IReadOnlyList<ScalarValue> args, IEvalContext ctx)
