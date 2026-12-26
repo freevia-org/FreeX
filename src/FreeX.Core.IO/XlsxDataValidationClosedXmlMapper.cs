@@ -194,8 +194,8 @@ internal static class XlsxDataValidationClosedXmlMapper
                 if (dv.Type is DvType.Date or DvType.Time)
                 {
                     // The model's '=' marks an expression. OOXML formula1/formula2 omit it.
-                    f1 = f1.StartsWith('=') ? f1[1..] : f1;
-                    f2 = f2.StartsWith('=') ? f2[1..] : f2;
+                    f1 = UnmarkImportedDivision(f1);
+                    f2 = UnmarkImportedDivision(f2);
                 }
 
                 switch (dv.Type)
@@ -314,11 +314,15 @@ internal static class XlsxDataValidationClosedXmlMapper
         var trimmed = value.Trim();
         // XLSX date/time bounds are serial numbers or Excel expressions. A formula like
         // 1/2 must not be interpreted by the UI's date parser as a calendar date.
-        return trimmed.StartsWith('=') ||
-               double.TryParse(trimmed, NumberStyles.Float, CultureInfo.InvariantCulture, out _)
-            ? value
-            : "=" + trimmed;
+        return System.Text.RegularExpressions.Regex.IsMatch(trimmed, @"^\d+\s*/\s*\d+$")
+            ? "=" + trimmed
+            : value;
     }
+
+    private static string UnmarkImportedDivision(string value) =>
+        value.StartsWith('=') && System.Text.RegularExpressions.Regex.IsMatch(value[1..], @"^\d+\s*/\s*\d+$")
+            ? value[1..]
+            : value;
 
     // This is a thin wrapper over DataValidationNumericBoundText.TryParse/ToInvariantString -- the
     // ONE shared parse also used by the dialog-entry gate
