@@ -11033,7 +11033,8 @@ public sealed partial class DocumentView : Control
                 measureFragment: fragment => LayoutNoteContentCore(
                     fragment.Label ?? string.Empty, projectFragment(fragment), 0, 0, geometry.Width, emitItems: false),
                 includeRun: run => CurrentReviewDisplayPolicy.RevisionDecision(run.Revision).IsTextVisible,
-                displayText: ResolveNoteRunDisplayText);
+                displayText: ResolveNoteRunDisplayText,
+                interNoteSpacingDip: FootnoteInterNoteSpacing);
 
             if (plan.Pages.Count == 0)
                 continue;
@@ -11652,14 +11653,18 @@ public sealed partial class DocumentView : Control
                     _noteSeparators.Add((geometry.Left, geometry.Left + separatorWidth, bandTop));
 
                 var y = bandTop + FootnoteTopPadding;
+                var firstFragment = true;
                 foreach (var fragment in page.Fragments)
                 {
+                    if (!firstFragment)
+                        y += FootnoteInterNoteSpacing;
                     y = LayoutNoteContent(
                         fragment.Label ?? string.Empty,
                         fragmentParagraphs(fragment),
                         geometry.Left,
                         y,
                         geometry.Width);
+                    firstFragment = false;
                 }
             }
         }

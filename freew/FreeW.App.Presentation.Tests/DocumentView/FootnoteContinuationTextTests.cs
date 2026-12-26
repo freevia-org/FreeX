@@ -6,6 +6,27 @@ namespace FreeW.App.Presentation.Tests.DocumentView;
 public sealed class FootnoteContinuationTextTests
 {
     [Theory]
+    [InlineData(50, 2)]
+    [InlineData(60, 1)]
+    public void InterNoteSpacing_ConsumesBandOnlyBetweenNotesOnTheSamePage(double firstBand, int pageCount)
+    {
+        var document = new TextDocument();
+        document.Footnotes[1] = new Footnote(1, "First");
+        document.Footnotes[2] = new Footnote(2, "Second");
+
+        var plan = DocumentNoteRegionPlanner.BuildFootnoteContinuation(
+            document, [1, 2], 1, 480, firstBand, 60,
+            measureFragment: _ => 16, interNoteSpacingDip: 15);
+
+        plan.Pages.Should().HaveCount(pageCount);
+        plan.Pages.SelectMany(page => page.Fragments).Select(fragment => fragment.NoteId)
+            .Should().Equal(1, 2);
+        plan.Pages[0].EstimatedHeightDip.Should().Be(pageCount == 1 ? 55 : 24);
+        if (pageCount == 2)
+            plan.Pages[1].EstimatedHeightDip.Should().Be(16);
+    }
+
+    [Theory]
     [InlineData(23, 23, 2)]
     [InlineData(80, 80, 1)]
     public void Continuations_KeepTerminalEmptyParagraph(double firstHeight, double nextHeight, int pageCount)
