@@ -591,13 +591,15 @@ public sealed partial class MainWindow
             return;
         }
 
-        if (ResolveSelectedPicture() is not { } current)
+        if (ResolveSelectedPicture() is null)
             return;
 
-        RunDrawingObjectCommand(
-            PictureCropDialogPlanner.BuildCommand(_session.ActiveSheet.Id, current.Id, result),
+        ApplyRepeatableDrawingChange(
+            DrawingObjectTargetKind.Picture, "Crop Picture",
+            (sheetId, id) => PictureCropDialogPlanner.BuildCommand(sheetId, id, result),
             UiText.Get("PictureCrop_Applied"),
-            "Crop Picture");
+            "Crop Picture",
+            requireAnchorMatch: true);
     }
 
     /// <summary>"Reset Crop" menu item — clears all four crop edges on the selected image picture.</summary>
@@ -612,10 +614,12 @@ public sealed partial class MainWindow
         }
 
         _isPictureCropMode = true;
-        RunDrawingObjectCommand(
-            PictureCropDialogPlanner.BuildResetCommand(_session.ActiveSheet.Id, picture.Id),
+        ApplyRepeatableDrawingChange(
+            DrawingObjectTargetKind.Picture, "Crop Picture",
+            PictureCropDialogPlanner.BuildResetCommand,
             UiText.Get("PictureCrop_Applied"),
-            "Crop Picture");
+            "Crop Picture",
+            requireAnchorMatch: true);
     }
 
     private static TextBox CropBox(string automationId, string text)
