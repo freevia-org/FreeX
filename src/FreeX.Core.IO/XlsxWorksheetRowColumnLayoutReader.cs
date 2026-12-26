@@ -733,7 +733,9 @@ internal static class XlsxWorksheetRowColumnLayoutReader
 
         if (XlsxWorksheetXmlValueParser.IsTruthy(rawCustomHeight))
         {
-            height = RowHeightPointsToPixels(xlsxHeight);
+            // Authored heights must retain their fractional DIP value. Pixel snapping belongs
+            // to display; rounding here changes the point value written on a subsequent save.
+            height = xlsxHeight * PointsToDips;
             return true;
         }
 

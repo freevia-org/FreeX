@@ -1158,6 +1158,33 @@ public sealed class SmartArtLayoutTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CirclePictureHierarchy_UsesClippedPicturesAndCaptionsOrFallsBack(bool deep)
+    {
+        var data = MakeData(SmartArtFamily.Hierarchy, "Root");
+        data.LayoutUniqueId = "urn:microsoft.com/office/officeart/2005/8/layout/circlePictureHierarchy";
+        var child = new SmartArtNode { Text = "Team", Level = 1,
+            Picture = new ImagePart { Bytes = Minimal1x1Png(), ContentType = "image/png" } };
+        data.Nodes[0].Children.Add(child);
+        child.Children.Add(new SmartArtNode { Text = "Member", Level = 2 });
+        if (deep) child.Children[0].Children.Add(new SmartArtNode { Text = "Too deep" });
+        var shapes = SmartArtLayoutEngine.Layout(data, FrameX, FrameY, FrameCx, FrameCy, DefaultTheme());
+        if (deep)
+        {
+            shapes.Should().BeNull();
+            return;
+        }
+        shapes.Should().NotBeNull();
+        var picture = shapes!.Single(s => s.Kind == SlideShapeKind.Picture);
+        picture.PictureFrameGeometry.Should().Be("ellipse");
+        picture.ExtentCxEmu.Should().Be(picture.ExtentCyEmu);
+        shapes.Where(s => s.AutoShapeKind == DrawingShapeKind.Line).Should().HaveCount(2);
+        shapes.Where(s => s.Kind == SlideShapeKind.AutoShape).Select(s => s.PlainText)
+            .Should().Contain(new[] { "Root", "Team", "Member" });
+    }
+
+    [Theory]
     [InlineData(2)]
     [InlineData(4)]
     [InlineData(5)]

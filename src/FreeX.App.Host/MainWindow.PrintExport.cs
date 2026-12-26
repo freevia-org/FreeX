@@ -97,20 +97,8 @@ public partial class MainWindow
                 break;
         }
 
-        // Apply page range subset to the preview document when a range is specified.
-        if ((settings.PageFrom.HasValue || settings.PageTo.HasValue) && document.Pages.Count > 0)
-        {
-            if (PrintSettingsPlanner.TryValidatePageRange(
-                    settings.PageFrom, settings.PageTo, document.Pages.Count,
-                    out var from, out var to))
-            {
-                var rangedDoc = new FixedDocument();
-                rangedDoc.DocumentPaginator.PageSize = document.DocumentPaginator.PageSize;
-                for (var i = from - 1; i <= to - 1 && i < document.Pages.Count; i++)
-                    rangedDoc.Pages.Add(PrintRenderer.ClonePageAsBitmap(document, document.Pages[i]));
-                document = rangedDoc;
-            }
-        }
+        // Keep the full document for preview navigation and page-range validation.
+        // The print command applies the requested range to its paginator exactly once.
 
         var sheet = _workbook.GetSheet(_currentSheetId);
         var plan = sheet is null

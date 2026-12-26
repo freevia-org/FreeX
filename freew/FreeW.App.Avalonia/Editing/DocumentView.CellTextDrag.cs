@@ -101,11 +101,23 @@ public sealed partial class DocumentView
             || drag.Cell.Paragraphs.Skip(start.ParaIdx).Take(end.ParaIdx - start.ParaIdx + 1)
                 .Any(p => !IsEditable(p) || !IsNestedTextParagraph(p) || p.Runs.Any(r => r.Control is not null)))
             return;
-        // Deleting an existing insertion can shrink the source and invalidate the drop address.
-        if (TrackChangesEnabled && !copy && drag.Cell.Paragraphs.Skip(start.ParaIdx)
-            .Take(end.ParaIdx - start.ParaIdx + 1)
-            .Any(p => p.MarkRevision != RevisionKind.None || p.Runs.Any(r => r.Revision != RevisionKind.None)))
-            return;
+        if (TrackChangesEnabled && !copy)
+        {
+            for (var index = start.ParaIdx; index <= end.ParaIdx; index++)
+            {
+                var paragraph = drag.Cell.Paragraphs[index];
+                if (index < end.ParaIdx && paragraph.MarkRevision != RevisionKind.None) return;
+                var lo = index == start.ParaIdx ? start.Offset : 0;
+                var hi = index == end.ParaIdx ? end.Offset : paragraph.PlainText.Length;
+                var offset = 0;
+                foreach (var run in paragraph.Runs)
+                {
+                    var next = offset + run.Text.Length;
+                    if (run.Revision == RevisionKind.Deleted && offset < hi && next > lo) return;
+                    offset = next;
+                }
+            }
+        }
         if (!TryHitTest(point, out var bodyDrop)) { RestoreCellTextDrag(drag); return; }
         var cellDrop = _cellCaret;
         var destinationCell = cellDrop is { } hitCell ? CellAt(hitCell.TableBlock, hitCell.Row, hitCell.Col) : null;
@@ -124,6 +136,10 @@ public sealed partial class DocumentView
         var (document, ranges) = GetSelectionRichSnapshot();
         var payload = FreeWClipboardApplicationWorkflow.BuildSelectionNativeDocument(document, ranges);
         if (payload is null) return;
+        var trackedDropLength = TrackChangesEnabled && !copy && cellDrop is { } trackedTarget
+            && ReferenceEquals(destinationCell, drag.Cell) && trackedTarget.ParaIdx == end.ParaIdx
+            && trackedTarget.Offset > end.Offset
+            ? drag.Cell.Paragraphs[end.ParaIdx].PlainText.Length : (int?)null;
         _bus.BeginUndoGroup();
         var completed = false;
         try
@@ -132,6 +148,13 @@ public sealed partial class DocumentView
                 return;
             if (!copy && TrackChangesEnabled)
             {
+                // Removing prior insertions shrinks the end paragraph without removing its mark.
+                if (trackedDropLength is { } oldLength && cellDrop is { } trackedDrop)
+                {
+                    var removed = oldLength - drag.Cell.Paragraphs[end.ParaIdx].PlainText.Length;
+                    if (removed < 0 || removed > end.Offset) return;
+                    cellDrop = trackedDrop with { Offset = trackedDrop.Offset - removed };
+                }
                 // Text deletion retains characters; each selected paragraph break needs its own revision.
                 for (var index = start.ParaIdx; index < end.ParaIdx; index++)
                 {

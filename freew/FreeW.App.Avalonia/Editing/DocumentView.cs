@@ -32950,7 +32950,7 @@ public sealed partial class DocumentView : Control
 
     private bool TryCommitBodyTextDragMove((DocPosition Start, DocPosition End) source, Point releasePoint, bool ctrlHeld)
     {
-        if (IsEditingLocked || TrackChangesEnabled)
+        if (IsEditingLocked)
             return false;
         // AV-DRAGMOVE-MULTIPARA (r160, shared-drag-drop-content F1): the source used to have to live
         // inside one paragraph — any selection crossing a paragraph boundary armed the drag (cursor and
@@ -32964,6 +32964,22 @@ public sealed partial class DocumentView : Control
                 || !IsEditable(blockParagraph))
             {
                 return false;
+            }
+            if (TrackChangesEnabled && !ctrlHeld)
+            {
+                // A crossed paragraph mark must not have an existing revision to overwrite.
+                if (block < source.End.Block && blockParagraph.MarkRevision != RevisionKind.None)
+                    return false;
+                var lo = block == source.Start.Block ? source.Start.Offset : 0;
+                var hi = block == source.End.Block ? source.End.Offset : blockParagraph.PlainText.Length;
+                var offset = 0;
+                foreach (var run in blockParagraph.Runs)
+                {
+                    var end = offset + run.Text.Length;
+                    if (run.Revision == RevisionKind.Deleted && offset < hi && end > lo)
+                        return false;
+                    offset = end;
+                }
             }
         }
         if (SelectionReachesLockedContentControl(source))
@@ -33011,6 +33027,9 @@ public sealed partial class DocumentView : Control
                 : drop.Block > source.End.Block
                     ? new DocPosition(drop.Block - (source.End.Block - source.Start.Block), drop.Offset)
                     : drop; // drop.Block < source.Start.Block, or == source.Start.Block before the range.
+        var trackedDropLength = TrackChangesEnabled && !ctrlHeld && cellDrop is null
+            && drop.Block == source.End.Block && drop.Offset > source.End.Offset
+            && _doc.Blocks[drop.Block] is Paragraph dropParagraph ? dropParagraph.PlainText.Length : (int?)null;
         _bus.BeginUndoGroup();
         var completed = false;
         try
@@ -33019,6 +33038,17 @@ public sealed partial class DocumentView : Control
             {
                 DeleteSelection();
                 if (NormalizedSelection() is not null) return false;
+                // A tracked deletion removes this author's unaccepted insertions outright. Other
+                // deleted text stays in place, so only the end paragraph's shrink shifts the drop.
+                if (trackedDropLength is { } oldLength)
+                {
+                    if (drop.Block >= _doc.Blocks.Count || _doc.Blocks[drop.Block] is not Paragraph remaining)
+                        return false;
+                    var removed = oldLength - remaining.PlainText.Length;
+                    if (removed < 0 || removed > source.End.Offset)
+                        return false;
+                    drop = drop with { Offset = drop.Offset - removed };
+                }
             }
             if (cellDrop is { } destination)
             {
@@ -33029,7 +33059,7 @@ public sealed partial class DocumentView : Control
             }
             else
             {
-                var insertion = ctrlHeld ? drop : adjustedDrop;
+                var insertion = ctrlHeld || TrackChangesEnabled ? drop : adjustedDrop;
                 _selectionAnchor = insertion;
                 _caret = insertion;
             }

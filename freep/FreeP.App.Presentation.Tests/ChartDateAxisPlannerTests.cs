@@ -3,6 +3,46 @@ namespace FreeP.App.Compositor.Tests;
 public sealed class ChartDateAxisPlannerTests
 {
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ColumnLineCombo_SharesDatePositionsAndFallsBackForIndependentAxes(bool reversed)
+    {
+        var chart = new ChartShape { ChartType = ChartType.ColumnClustered, Categories = { "2024-02-28", "2024-02-29", "2024-03-03" } };
+        chart.CategoryAxis.IsDateAxis = true;
+        chart.CategoryAxis.ReverseOrder = reversed;
+        chart.CategoryAxis.MajorUnit = 1;
+        chart.AdditionalPlotGroups.Add(new ChartPlotGroup { ChartType = ChartType.LineMarkers, DataLabels = new ChartDataLabels { ShowValue = true } });
+        chart.Series.Add(new ChartSeries { Values = { 2, 4, 3 } });
+        chart.Series.Add(new ChartSeries { OverrideChartType = ChartType.LineMarkers, PlotGroupIndex = 1, Values = { 1, 2, 3 } });
+        chart.DataLabels = new ChartDataLabels { ShowValue = true };
+        var axis = ChartDateAxisPlanner.TryPlan(chart)!;
+        axis.MajorTicks.Select(t => t.Date).Should().Contain(new DateTime(2024, 2, 29));
+        var plot = new ChartPlanRect(0, 0, 400, 300);
+        var columns = ChartRenderPlanner.BuildColumnPrimitives(chart, plot).OrderBy(p => p.CategoryIndex)
+            .Select(p => p.Bounds.X + p.Bounds.Width / 2).ToArray();
+        var line = ChartRenderPlanner.BuildComboOverrideLineSeriesPrimitives(chart, plot).Single()
+            .Points.Select(p => p!.Value.X).ToArray();
+        line.Should().HaveCount(3);
+        for (int i = 0; i < line.Length; i++)
+        {
+            line[i].Should().BeApproximately(plot.X + axis.CategoryFractions[i] * plot.Width, 1e-8);
+            columns[i].Should().BeApproximately(line[i], 1);
+        }
+        ((line[1] - line[0]) / (line[2] - line[0])).Should().BeApproximately(0.25, 1e-8);
+        (line[2] < line[0]).Should().Be(reversed);
+        var labels = ChartRenderPlanner.BuildDataLabelPlans(chart, plot).Where(p => p.SeriesIndex == 1)
+            .OrderBy(p => p.CategoryIndex).ToArray();
+        labels.Should().HaveCount(3);
+        for (int i = 0; i < labels.Length; i++)
+            (labels[i].Bounds.X + labels[i].Bounds.Width / 2).Should().BeApproximately(line[i], 1e-8);
+        chart.AdditionalPlotGroups[0].XAxis = new ChartAxis { IsDateAxis = true };
+        ChartDateAxisPlanner.TryPlan(chart).Should().BeNull();
+        chart.AdditionalPlotGroups[0].XAxis = null;
+        chart.Categories[1] = "invalid";
+        ChartDateAxisPlanner.TryPlan(chart).Should().BeNull();
+    }
+
+    [Theory]
     [InlineData(ChartType.Area, false)]
     [InlineData(ChartType.Area, true)]
     [InlineData(ChartType.AreaStacked, false)]

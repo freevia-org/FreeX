@@ -512,6 +512,23 @@ public sealed class SlideCanvasMathBaselineTests
     }
 
     [StaFact]
+    public void RenderParaWithMath_DoubleDot_UsesSharedGlyphPlan_DoesNotThrow()
+    {
+        var mathBox = MathLayoutEngine.Layout(
+            ParseOmml("<m:acc><m:accPr><m:chr m:val=\"&#x0308;\"/></m:accPr><m:e><m:r><m:t>x</m:t></m:r></m:e></m:acc>"),
+            "Cambria Math", 18);
+        MathBoxRenderPlanner.Plan(mathBox, 10, 20, SrgbColor.Black, "Cambria Math")
+            .OfType<MathDrawOp.DrawGlyph>().Where(g => g.Text == "\u2022").Should().HaveCount(2);
+        var para = new ResolvedParagraph
+        {
+            Runs = new[] { new ResolvedRun { FontFamily = "Cambria Math", FontSizePt = 18, Color = SrgbColor.Black, MathLayout = mathBox } }
+        };
+        var visual = new DrawingVisual();
+        using var dc = visual.RenderOpen();
+        SlideCanvas.RenderParaWithMath(dc, para, startX: 10, startY: 20);
+    }
+
+    [StaFact]
     public void RenderParaWithMath_Tilde_UsesSharedWavePlan_DoesNotThrow()
     {
         var mathBox = MathLayoutEngine.Layout(

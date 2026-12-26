@@ -3058,6 +3058,9 @@ public static class PptxPackageReader
                 targetData.IsLiveLayoutSupported = true;
             }
             TryAttachPictureNodePictures(smart, archive);
+            if (smart.Data is { } pictureHierarchy && IsCirclePictureHierarchyLayout(pictureHierarchy.LayoutUniqueId)
+                && !HasCirclePictureHierarchyTopology(pictureHierarchy))
+                pictureHierarchy.IsLiveLayoutSupported = false;
         }
         catch
         {
@@ -4813,7 +4816,20 @@ public static class PptxPackageReader
             return false;
 
         var id = uniqueId.Replace('\\', '/').Trim().ToLowerInvariant();
-        return id.Split('/').Last() is "pictureaccentprocess" or "picturecaptionlist" or "pictureaccentlist" or "picturestack" or "picturelineup" or "picturestrips" or "continuouspicturelist" or "picturegrid" or "verticalpicturelist";
+        return id.Split('/').Last() is "pictureaccentprocess" or "picturecaptionlist" or "pictureaccentlist" or "picturestack" or "picturelineup" or "picturestrips" or "continuouspicturelist" or "picturegrid" or "verticalpicturelist" or "circlepicturehierarchy";
+    }
+
+    private static bool IsCirclePictureHierarchyLayout(string uniqueId) =>
+        uniqueId.Replace('\\', '/').Trim().Split('/').Last().Equals("circlePictureHierarchy", StringComparison.OrdinalIgnoreCase);
+
+    private static bool HasCirclePictureHierarchyTopology(SmartArtData data)
+    {
+        if (data.Nodes.Count != 1) return false;
+        var root = data.Nodes[0];
+        return !string.IsNullOrWhiteSpace(root.Text) && root.Children.Count is >= 1 and <= 4 &&
+            root.Children.All(c => !string.IsNullOrWhiteSpace(c.Text) && c.Children.Count <= 3 &&
+                c.Children.All(g => !string.IsNullOrWhiteSpace(g.Text) && g.Children.Count == 0)) &&
+            root.Children.Sum(c => Math.Max(c.Children.Count, 1)) <= 6;
     }
 
     /// <summary>

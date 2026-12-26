@@ -31,6 +31,9 @@ public static partial class BuiltInFunctions
         var n = ToNumber(value);
         if (!double.IsFinite(n) || !double.IsFinite(d)) return ErrorValue.Num;
         if (d == 0) return ErrorValue.DivByZero;
+        // Excel's MOD rejects quotients at or above this magnitude.
+        // Check before decimal arithmetic, which otherwise produces a remainder.
+        if (Math.Abs(n / d) >= 1_125_900_000_000d) return ErrorValue.Num;
         // Match the decimal precision correction used by QUOTIENT and the
         // multiple-rounding functions. Binary division can put 0.3 / 0.1
         // just below 3, making MOD return almost a whole divisor.
