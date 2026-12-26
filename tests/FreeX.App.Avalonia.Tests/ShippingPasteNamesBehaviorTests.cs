@@ -30,6 +30,38 @@ public sealed class ShippingPasteNamesBehaviorTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
+    public Task Accept_WithExtendedSelection_StagesFormulaInActiveCell(bool commit) => Run(async f =>
+    {
+        var first = Address(f.Sheet, "C3");
+        f.Sheet.SetCell(first, new TextValue("keep"));
+        var range = new GridRange(first, f.Target);
+        f.Session.SelectRanges(range, [range], f.Target);
+        f.RefreshShell();
+        var before = f.Capture();
+        var dialog = await f.OpenAsync();
+        Choose(dialog, "Revenue");
+        Click(dialog, "PasteNamesOkButton");
+        await f.AwaitClosedAsync();
+
+        f.Session.FormulaEditAddress.Should().Be(f.Target);
+        f.FormulaBox.Text.Should().Be("=Revenue");
+        f.AssertUnchanged(before);
+        await f.PressEditorKeyAsync(commit ? Key.Enter : Key.Escape);
+        if (commit)
+            await f.AssertHistoryAndXlsxAsync(before, workbook =>
+            {
+                AssertFormula(workbook, "Revenue", 10);
+                var sheet = workbook.Sheets.Single(item => item.Name == "Target");
+                sheet.GetValue(Address(sheet, "C3")).Should().Be(new TextValue("keep"));
+            });
+        else
+            f.AssertUnchanged(before with { Selection = f.Session.SelectedRange });
+        f.Sheet.GetValue(first).Should().Be(new TextValue("keep"));
+    });
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
     public Task InlineEditor_InsertsAtItsOwnCaretAndKeepsEditingUntilCommitOrCancel(bool commit) => Run(async f =>
     {
         var before = f.Capture();
@@ -303,6 +335,9 @@ public sealed class ShippingPasteNamesBehaviorTests
         public Sheet Peer { get; }
         public CellAddress Target => Address(Sheet, "D4");
         public Task? PendingOpener { get; private set; }
+        public void RefreshShell() => typeof(ShippingMainWindow)
+            .GetMethod("RefreshShell", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .Invoke(_window, ["Ready"]);
         public async Task BeginInlineAsync(string text, int caret)
         {
             typeof(ShippingMainWindow).GetMethod("BeginInlineCellEdit", BindingFlags.Instance | BindingFlags.NonPublic)!
