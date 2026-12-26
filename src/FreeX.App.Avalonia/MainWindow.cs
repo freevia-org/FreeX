@@ -7960,7 +7960,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             // Ordinary and merged cells lay text out over the whole cell but draw it inside a
             // gridline inset (offset by one stroke, clipped one stroke short of each edge).
             // Apply the same inset so clipped (e.g. rotated) text matches a merged cell.
-            var inset = Math.Max(1, zoom);
+            var inset = _session.IsShowingGridlines ? Math.Max(1, zoom) : 0;
             var shift = (after - before) / 2 * (sheet.IsRightToLeft ? -1 : 1) + inset;
             content.RenderTransform = new TranslateTransform(shift, 0);
             var clip = new Border
