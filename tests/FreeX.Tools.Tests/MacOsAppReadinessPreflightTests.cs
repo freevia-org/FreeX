@@ -3581,7 +3581,7 @@ public sealed class MacOsAppReadinessPreflightTests
                 private void ZoomTo100Percent() => ApplyZoomPercent(100, "100% Zoom failed.");
                 private void ZoomToSelection() { }
                 private void ApplyZoomPercent(int zoomPercent, string errorMessage) { }
-                private int CalculateZoomToSelectionPercent() => 100;
+                private int CalculateZoomToSelectionPercent(GridRange range) => 100;
                 private double GetActiveZoomFactor() => 1;
                 private void FreezePanesAtActiveCell() { }
                 private void FreezeTopRow() { }
