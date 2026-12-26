@@ -16260,6 +16260,16 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         AutomationProperties.SetName(resultsList, Fr(FindReplaceDialogText.ResultsAutomationName));
         AutomationProperties.SetAutomationId(resultsList, "FindReplaceResultsList");
         var updatingFindResults = false;
+        void RestoreFindDialogFocus(Control? focused)
+        {
+            if (!dialog.IsVisible)
+                return;
+            if (!dialog.IsActive)
+                dialog.Activate();
+            if (focused is not null && !ReferenceEquals(dialog.FocusManager?.GetFocusedElement(), focused))
+                focused.Focus();
+        }
+
         resultsList.SelectionChanged += (_, _) =>
         {
             if (updatingFindResults || resultsList.SelectedItem is not WorkbookFindAllMatch match)
@@ -16269,10 +16279,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             // control so arrow keys continue to traverse the results.
             var focused = dialog.FocusManager?.GetFocusedElement() as Control;
             NavigateToFindAllMatch(match);
-            if (dialog.IsVisible && !dialog.IsActive)
-                dialog.Activate();
-            if (focused is not null && !ReferenceEquals(dialog.FocusManager?.GetFocusedElement(), focused))
-                focused.Focus();
+            RestoreFindDialogFocus(focused);
         };
         resultsList.ItemTemplate = new FuncDataTemplate<WorkbookFindAllMatch>(
             (match, _) =>
@@ -16452,7 +16459,9 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             // WPF HideFindAllResults: Find Next collapses the Find All list.
             resultsList.ItemsSource = null;
             resultsBorder.IsVisible = false;
+            var focused = dialog.FocusManager?.GetFocusedElement() as Control;
             var r = _session.FindNext(CurrentFindText(), BuildOptions(), MatchCase(), MatchEntire());
+            RestoreFindDialogFocus(focused);
             if (!r.Success)
             {
                 // WPF FindNext: every failed search reports the plain "No matches found." status.
@@ -16512,6 +16521,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             if (!TryCommitPendingFormulaEdit()) return;
             // WPF ReplaceOne uses the submitted-dialog behaviour: skip non-replaceable matches and
             // advance to the following match after a replacement.
+            var focused = dialog.FocusManager?.GetFocusedElement() as Control;
             var r = _session.ReplaceNextValue(
                 CurrentFindText(),
                 replaceWithBox.Text ?? "",
@@ -16520,6 +16530,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 MatchEntire(),
                 replacementFormat,
                 FindReplaceNextBehavior.SubmittedDialogStyle);
+            RestoreFindDialogFocus(focused);
             if (!r.Success)
             {
                 // WPF ShowReplaceFailureWarning: a modal warning titled with the dialog.
@@ -16546,7 +16557,9 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         {
             if (BlankSearchBlocked()) return;
             if (!TryCommitPendingFormulaEdit()) return;
+            var focused = dialog.FocusManager?.GetFocusedElement() as Control;
             var r = _session.ReplaceAllValues(CurrentFindText(), replaceWithBox.Text ?? "", BuildOptions(), MatchCase(), MatchEntire(), replacementFormat);
+            RestoreFindDialogFocus(focused);
             if (!r.Success)
             {
                 if (!string.IsNullOrWhiteSpace(r.ErrorMessage))

@@ -75,6 +75,51 @@ public sealed class AvaloniaFindReplaceResultsRefreshTests
             .Single(control => AutomationProperties.GetAutomationId(control) == id);
 
     [Fact]
+    public async Task ReplaceCommands_KeepKeyboardFocusInDialog()
+    {
+        await Session.Dispatch(async () =>
+        {
+            var window = new MainWindow([]);
+            try
+            {
+                window.Show();
+                var sheet = window.Session.ActiveSheet;
+                var first = new CellAddress(sheet.Id, 2, 2);
+                var second = new CellAddress(sheet.Id, 3, 2);
+                sheet.SetCell(first, new TextValue("alpha"));
+                sheet.SetCell(second, new TextValue("alpha"));
+                await window.ShowReplaceDialogForTestAsync();
+                var dialog = window.OwnedWindows.Single(w =>
+                    AutomationProperties.GetAutomationId(w) == "FindReplaceDialog");
+                Find<TextBox>(dialog, "FindReplaceReplaceFindBox").Text = "alpha";
+                Find<TextBox>(dialog, "FindReplaceReplaceWithBox").Text = "beta";
+
+                foreach (var id in new[] { "FindReplaceReplaceButton", "FindReplaceReplaceAllButton" })
+                {
+                    var button = Find<Button>(dialog, id);
+                    button.Focus().Should().BeTrue();
+                    button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent, button));
+                    dialog.FocusManager?.GetFocusedElement().Should().BeSameAs(button);
+                }
+
+                sheet.GetValue(first.Row, first.Col).Should().Be(new TextValue("beta"));
+                sheet.GetValue(second.Row, second.Col).Should().Be(new TextValue("beta"));
+                dialog.Close();
+            }
+            finally
+            {
+                foreach (var owned in window.OwnedWindows.ToArray())
+                    if (owned.IsVisible)
+                        owned.Close();
+                window.AllowCloseWithoutDirtyPromptForParityCapture();
+                if (window.IsVisible)
+                    window.Close();
+            }
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task FindAll_KeyboardNavigationKeepsFocusInResults()
     {
         await Session.Dispatch(async () =>
