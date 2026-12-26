@@ -59,6 +59,51 @@ public sealed class ChartSingleColumnStackedRequestTests
     [Theory]
     [InlineData(ChartType.StackedColumn)]
     [InlineData(ChartType.StackedBar)]
+    public void ProgressSegments_UseLiveReferencesAndRespectHiddenSources(ChartType type)
+    {
+        var chart = Chart(type);
+        chart.SeriesColumnMappings = [new(0, 1), new(1, 1)];
+        var live = new Dictionary<int, ChartSeriesValueData>
+        {
+            [0] = new([0.75], ["75%"], Name: "Edited"),
+            [1] = new([0.25], ["25%"], SourceVisible: false)
+        };
+        var request = ChartLayoutRequestBuilder.TryBuild(chart, new PlotRect(0, 0, 400, 300),
+            (ChartLayoutRequestBuilder.ChartCellAccessor)Read, new Measurer(), seriesValues: live)!;
+
+        var segment = Assert.Single(request.Series);
+        Assert.Equal(0, segment.SeriesIndex);
+        Assert.Equal("Edited", segment.Name);
+        Assert.Equal(new double?[] { 0.75 }, segment.Values);
+        Assert.Equal(new[] { "75%" }, segment.DisplayValues);
+    }
+
+    [Fact]
+    public void ProgressSegments_UseLiveReferenceWhenOriginalCellIsBlank()
+    {
+        var chart = Chart(ChartType.StackedColumn);
+        chart.SeriesColumnMappings = [new(0, 1), new(1, 1)];
+        static bool Blank(uint row, uint col, out double value, out string text)
+        {
+            value = 0;
+            text = "";
+            return false;
+        }
+        var live = new Dictionary<int, ChartSeriesValueData>
+        {
+            [0] = new([0.75], ["75%"]),
+            [1] = new([0.25], ["25%"], VisiblePointIndexes: [])
+        };
+        var request = ChartLayoutRequestBuilder.TryBuild(chart, new PlotRect(0, 0, 400, 300),
+            (ChartLayoutRequestBuilder.ChartCellAccessor)Blank, new Measurer(), seriesValues: live)!;
+
+        var segment = Assert.Single(request.Series);
+        Assert.Equal(new double?[] { 0.75 }, segment.Values);
+    }
+
+    [Theory]
+    [InlineData(ChartType.StackedColumn)]
+    [InlineData(ChartType.StackedBar)]
     public void ProgressSegments_JoinWithinOneBar(ChartType type)
     {
         var chart = Chart(type);
