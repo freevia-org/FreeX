@@ -32950,7 +32950,7 @@ public sealed partial class DocumentView : Control
 
     private bool TryCommitBodyTextDragMove((DocPosition Start, DocPosition End) source, Point releasePoint, bool ctrlHeld)
     {
-        if (IsEditingLocked || TrackChangesEnabled)
+        if (IsEditingLocked)
             return false;
         // AV-DRAGMOVE-MULTIPARA (r160, shared-drag-drop-content F1): the source used to have to live
         // inside one paragraph — any selection crossing a paragraph boundary armed the drag (cursor and
@@ -32965,6 +32965,11 @@ public sealed partial class DocumentView : Control
             {
                 return false;
             }
+            // Deleting an existing insertion physically removes it, invalidating the drop offset.
+            // Ordinary tracked deletions retain text and paragraph marks at their original positions.
+            if (TrackChangesEnabled && !ctrlHeld && (blockParagraph.MarkRevision != RevisionKind.None
+                || blockParagraph.Runs.Any(run => run.Revision != RevisionKind.None)))
+                return false;
         }
         if (SelectionReachesLockedContentControl(source))
             return false;
@@ -33029,7 +33034,7 @@ public sealed partial class DocumentView : Control
             }
             else
             {
-                var insertion = ctrlHeld ? drop : adjustedDrop;
+                var insertion = ctrlHeld || TrackChangesEnabled ? drop : adjustedDrop;
                 _selectionAnchor = insertion;
                 _caret = insertion;
             }
