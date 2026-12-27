@@ -451,6 +451,40 @@ public sealed class ChartSecondaryAxisFormatTests
     }
 
     [Fact]
+    public void Point_pane_edits_only_the_selected_point_and_undo_preserves_labels_and_other_points()
+    {
+        var (chart, context, sheet) = AddChart();
+        chart.Type = ChartType.Column;
+        var other = new ChartPointFillFormat(0, 1) { FillColor = new CellColor(10, 20, 30) };
+        var selected = new ChartPointFillFormat(1, 2) { FillColor = new CellColor(40, 50, 60) };
+        chart.PointFillColors = [other, selected];
+        var label = new ChartPointDataLabelFormat(1, 2, IsDeleted: true);
+        chart.PointDataLabelFormats.Add(label);
+        var element = ChartElementRef.ForDataPoint(1, 2);
+
+        var pane = ChartFormatPanePlanner.Build(chart, element, theme: context.Workbook.Theme);
+        pane.MoreOptionsTarget.Should().Be(ChartElementFormatTarget.DataPoint);
+        pane.Rows.Select(row => row.Id).Should().Equal(ChartPointFormatPanePlanner.Fill, ChartPointFormatPanePlanner.FillTransparency);
+        pane.Rows[0].Value.Should().Be("#28323C");
+        ChartFormatPanePlanner.Plan(chart, element, ChartFormatPanePlanner.RowShowDataLabels, "true").Should().BeNull();
+        var command = ChartPointFormatPanePlanner.Plan(sheet.Id, chart, 1, 2, context.Workbook.Theme,
+            ChartPointFormatPanePlanner.Fill, "#AABBCC");
+        command.Should().NotBeNull();
+        command!.Apply(context).Success.Should().BeTrue();
+        chart.PointFillColors.Should().Contain(other);
+        chart.PointFillColors.Should().ContainSingle(p => p.SeriesIndex == 1 && p.PointIndex == 2 && p.FillColor == new CellColor(0xAA, 0xBB, 0xCC));
+        chart.PointDataLabelFormats.Should().Equal(label);
+        chart.SeriesFormats.Should().BeEmpty();
+        command.Revert(context);
+        chart.PointFillColors.Should().Equal(other, selected);
+        chart.PointDataLabelFormats.Should().Equal(label);
+
+        var labels = ChartFormatPanePlanner.Build(chart, ChartElementRef.ForDataLabel(1, 2));
+        labels.MoreOptionsTarget.Should().Be(ChartElementFormatTarget.DataLabels);
+        labels.Rows.Should().Contain(row => row.Id == ChartFormatPanePlanner.RowShowDataLabels);
+    }
+
+    [Fact]
     public void Point_transparency_rejects_nonfinite_and_out_of_range_values()
     {
         var (chart, context, sheet) = AddChart();
