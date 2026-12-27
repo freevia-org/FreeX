@@ -93,6 +93,8 @@ internal static class Program
         using var guard = Environment.GetEnvironmentVariable("FREEX_E2E_NO_INPUT_GUARD") == "1" ? null : new HumanInputGuard();
         HumanInputGuard.Current = guard;
         var quiet = TimeSpan.FromMinutes(2);
+        // Scenarios switch to the US input language; hand the person back the one they had.
+        var originalLayout = Win32.ForegroundKeyboardLayout();
         try
         {
             foreach (var scenario in scenarios)
@@ -130,6 +132,8 @@ internal static class Program
         {
             runner.Dispose();
             StartedProcesses.EndAll();
+            if (Win32.ForegroundKeyboardLayout() != originalLayout)
+                Win32.RequestForegroundKeyboardLayout(originalLayout);
         }
 
         WriteSummary(options.OutputRoot, results);

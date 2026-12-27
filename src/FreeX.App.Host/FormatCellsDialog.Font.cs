@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 using FreeX.App.Services;
 using FreeX.Core.Model;
@@ -33,6 +34,17 @@ public partial class FormatCellsDialog
         }
 
         DlgFontSamplePreview.TextDecorations = decorations;
+    }
+
+    // Alt+O (Font style) focuses the list box itself; move focus onto the selected style so the
+    // arrow keys step from it (Regular, Down, Down = Bold), as in Excel.
+    private void FontStyleList_GotKeyboardFocus(object sender, KeyboardFocusChangedEventArgs e)
+    {
+        if (!ReferenceEquals(e.NewFocus, DlgFontStyleList) || DlgFontStyleList.SelectedItem is null)
+            return;
+
+        if (DlgFontStyleList.ItemContainerGenerator.ContainerFromItem(DlgFontStyleList.SelectedItem) is ListBoxItem item)
+            item.Focus();
     }
 
     private static FormatCellsDialogFontLabels FontLabels() =>

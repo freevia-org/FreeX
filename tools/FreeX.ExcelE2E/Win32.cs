@@ -115,6 +115,20 @@ internal static class Win32
         return Rectangle.FromLTRB(r.Left, r.Top, r.Right, r.Bottom);
     }
 
+    public static IntPtr ForegroundKeyboardLayout()
+    {
+        var thread = GetWindowThreadProcessId(GetForegroundWindow(), out _);
+        return GetKeyboardLayout(thread);
+    }
+
+    /// <summary>Asks the foreground window to switch input language (WM_INPUTLANGCHANGEREQUEST).</summary>
+    public static void RequestForegroundKeyboardLayout(IntPtr layout)
+    {
+        var foreground = GetForegroundWindow();
+        if (foreground != IntPtr.Zero)
+            PostMessage(foreground, 0x0050, IntPtr.Zero, layout);
+    }
+
     public static void PostClose(IntPtr handle) => PostMessage(handle, WM_CLOSE, IntPtr.Zero, IntPtr.Zero);
 
     public static List<TopWindow> VisibleTopWindows(int processId)
@@ -241,6 +255,7 @@ internal static class Win32
     [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr hwnd, out RECT rect);
     [DllImport("user32.dll")] private static extern IntPtr GetWindowLongPtr(IntPtr hwnd, int index);
     [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] private static extern IntPtr GetKeyboardLayout(uint threadId);
     [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr hwnd);
     [DllImport("user32.dll")] private static extern bool BringWindowToTop(IntPtr hwnd);
     [DllImport("user32.dll")] private static extern bool ShowWindow(IntPtr hwnd, int cmd);

@@ -232,6 +232,8 @@ public sealed class AvaloniaChartTitleAndCommentCardLayoutTests
             var y = canvas.Children.OfType<TextBlock>().Single(item => item.Text == "Revenue");
             x.FontSize.Should().Be(18);
             y.FontSize.Should().Be(9);
+            x.FontWeight.Should().Be(FontWeight.Normal);
+            y.FontWeight.Should().Be(FontWeight.Normal);
             ((ISolidColorBrush)x.Foreground!).Color.Should().Be(Color.FromRgb(210, 20, 40));
             ((ISolidColorBrush)y.Foreground!).Color.Should().Be(Color.FromRgb(20, 80, 210));
             ((RotateTransform)x.RenderTransform!).Angle.Should().Be(45);
