@@ -49,6 +49,49 @@ public sealed class XlsxWorksheetViewMSplitTopLeftTests
         document.Save(replacementStream, System.Xml.Linq.SaveOptions.DisableFormatting);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Save_LoadedFrozenPane_PreservesScrolledPaneOriginOnlyForUnchangedGeometry(bool resize)
+    {
+        using var source = new MemoryStream();
+        source.Write(CreateSourcePackage());
+        using (var archive = new ZipArchive(source, ZipArchiveMode.Update, leaveOpen: true))
+        {
+            const string path = "xl/worksheets/sheet1.xml";
+            var xml = LoadPackageXml(archive, path);
+            var ns = xml.Root!.Name.Namespace;
+            var view = xml.Root.Element(ns + "sheetViews")!.Element(ns + "sheetView")!;
+            view.Elements(ns + "pane").Remove();
+            view.AddFirst(new XElement(ns + "pane", new XAttribute("xSplit", "1"),
+                new XAttribute("ySplit", "1"), new XAttribute("state", "frozen"),
+                new XAttribute("topLeftCell", "F12"), new XAttribute("activePane", "bottomRight")));
+            ReplacePackageXml(archive, path, xml);
+        }
+
+        source.Position = 0;
+        var adapter = new XlsxFileAdapter();
+        var workbook = adapter.Load(source);
+        var sheet = workbook.GetSheetAt(0);
+        sheet.FrozenRows.Should().Be(1);
+        sheet.FrozenCols.Should().Be(1);
+        sheet.PrimaryViewMetadata!.Get("sheetView").Should().Contain("F12");
+        if (resize)
+            sheet.FrozenRows = 2;
+        sheet.SetCell(new CellAddress(sheet.Id, 2, 1), new TextValue("edited"));
+        using var saved = new MemoryStream();
+        adapter.Save(workbook, saved);
+        saved.Position = 0;
+        using var result = new ZipArchive(saved, ZipArchiveMode.Read);
+        var savedXml = LoadPackageXml(result, "xl/worksheets/sheet1.xml");
+        var savedNs = savedXml.Root!.Name.Namespace;
+        var savedPane = savedXml.Root.Element(savedNs + "sheetViews")!.Element(savedNs + "sheetView")!
+            .Element(savedNs + "pane")!;
+        ((string?)savedPane.Attribute("topLeftCell")).Should().Be(resize ? "B3" : "F12", "saved pane is {0}", savedPane);
+        if (!resize)
+            ((string?)savedPane.Attribute("state")).Should().Be("frozen");
+    }
+
     private static byte[] SetGenuineSplitPane(byte[] sourceBytes, string xSplit, string ySplit)
     {
         using var stream = new MemoryStream();
