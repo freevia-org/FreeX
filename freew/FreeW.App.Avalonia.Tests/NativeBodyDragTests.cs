@@ -8,6 +8,17 @@ namespace FreeW.App.Avalonia.Tests;
 public sealed class NativeBodyDragTests
 {
     [Theory]
+    [InlineData(KeyModifiers.None, DragDropEffects.Copy | DragDropEffects.Move, DragDropEffects.Move)]
+    [InlineData(KeyModifiers.Control, DragDropEffects.Copy | DragDropEffects.Move, DragDropEffects.Copy)]
+    [InlineData(KeyModifiers.Meta, DragDropEffects.Move, DragDropEffects.None)]
+    [InlineData(KeyModifiers.None, DragDropEffects.Copy, DragDropEffects.Copy)]
+    public void Native_drag_feedback_advertises_only_the_chosen_effect(
+        KeyModifiers modifiers, DragDropEffects allowed, DragDropEffects expected)
+    {
+        DocumentView.ChooseNativeDragEffect(modifiers, allowed).Should().Be(expected);
+    }
+
+    [Theory]
     [InlineData(KeyModifiers.None, DragDropEffects.Copy | DragDropEffects.Move, false)]
     [InlineData(KeyModifiers.Control, DragDropEffects.Copy | DragDropEffects.Move, true)]
     [InlineData(KeyModifiers.Meta, DragDropEffects.Copy | DragDropEffects.Move, true)]
