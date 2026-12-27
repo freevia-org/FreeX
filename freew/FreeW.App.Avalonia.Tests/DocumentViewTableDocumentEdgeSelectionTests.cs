@@ -10,6 +10,38 @@ public sealed class DocumentViewTableDocumentEdgeSelectionTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
+    public async Task Shift_paragraph_navigation_preserves_the_cell_anchor(bool end)
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            doc.Blocks.Add(new Paragraph("Before"));
+            var table = Table.Create(1, 1);
+            table.Rows[0].Cells[0] = new TableCell("Target");
+            doc.Blocks.Add(table);
+            doc.Blocks.Add(new Paragraph("After"));
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(900, 4000));
+            view.PlaceCaretInCell(1, 0, 0, 0, 3);
+            view.SimulateKeyForTest(end ? Key.End : Key.Home, control: true, shift: true);
+            var original = view.SelectedText;
+            view.SimulateKeyForTest(end ? Key.Up : Key.Down, control: true, shift: true);
+            Assert.Equal(end ? "get\n" : "Tar", view.SelectedText);
+            view.SimulateKeyForTest(end ? Key.Down : Key.Up, control: true, shift: true);
+            Assert.Equal(original, view.SelectedText);
+            var (_, ranges) = view.GetSelectionRichSnapshot();
+            var target = Assert.Single(ranges, r => ReferenceEquals(r.Paragraph, table.Rows[0].Cells[0].Paragraphs[0]));
+            Assert.Equal(end ? 3 : 0, target.StartOffset);
+            Assert.Equal(end ? 6 : 3, target.EndOffset);
+        });
+        Assert.True(ran);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
     public async Task Shift_line_edge_continues_the_table_selection(bool end)
     {
         var ran = await HeadlessUiThread.Run(() =>

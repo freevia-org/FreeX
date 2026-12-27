@@ -97,6 +97,28 @@ public sealed partial class DocumentView
         return true;
     }
 
+    // Paragraph navigation uses document order, including paragraphs in cells
+    // and nested tables, independent of wrapping or the visual column layout.
+    private bool ExtendTableDocumentEdgeByParagraph(bool forward)
+    {
+        if (ActiveTableDocumentEdgeSelection is not { } edge
+            || !edge.ParagraphStarts.TryGetValue(edge.Paragraph, out var anchorStart)) return false;
+        var focus = edge.FocusIndex ?? (edge.ToEnd ? edge.End : edge.Start);
+        var paragraphs = edge.ParagraphStarts.OrderBy(pair => pair.Value).ToArray();
+        var index = Array.FindLastIndex(paragraphs, pair => pair.Value <= focus);
+        if (index < 0) return true;
+        var current = paragraphs[index];
+        int next;
+        if (!forward && focus > current.Value)
+            next = current.Value;
+        else if (forward)
+            next = index + 1 < paragraphs.Length ? paragraphs[index + 1].Value : edge.Text.Length;
+        else
+            next = index > 0 ? paragraphs[index - 1].Value : 0;
+        SetProjectedEdgeFocus(edge, anchorStart + edge.Offset, next);
+        return true;
+    }
+
     private bool ExtendTableDocumentEdgeToLineEdge(bool toEnd)
     {
         if (ActiveTableDocumentEdgeSelection is not { } edge

@@ -24250,6 +24250,12 @@ public sealed partial class DocumentView : Control
                 e.Handled = true;
                 return;
             }
+            if (shift && ctrl && (e.KeyModifiers & KeyModifiers.Alt) == 0
+                && e.Key is Key.Up or Key.Down && ExtendTableDocumentEdgeByParagraph(e.Key == Key.Down))
+            {
+                e.Handled = true;
+                return;
+            }
             if (shift && !ctrl && (e.KeyModifiers & KeyModifiers.Alt) == 0
                 && e.Key is Key.Up or Key.Down && ExtendTableDocumentEdgeVertically(e.Key == Key.Down))
             {
