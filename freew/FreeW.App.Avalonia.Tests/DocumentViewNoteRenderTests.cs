@@ -991,7 +991,9 @@ public sealed class DocumentViewNoteRenderTests
             var last = stops.First(stop => stop.Offset == 3).Point;
             blank.Y.Should().BeGreaterThan(first.Y);
             last.Y.Should().BeGreaterThan(blank.Y);
-            view.NoteRenderItems.Should().Contain(item => item.Text.Contains("blank line note"));
+            var lines = view.NoteRenderItems.GroupBy(item => item.Y)
+                .Select(line => string.Concat(line.OrderBy(item => item.X).Select(item => item.Text)));
+            lines.Should().Contain(line => line.Contains("blank line note"));
         });
         ran.Should().BeTrue();
     }

@@ -93,9 +93,16 @@ public sealed class DocumentViewColumnLayoutTests
             view.LoadDocument(doc);
             view.ApplyDisplayForReview(ReviewDisplayMode.NoMarkup);
             view.Measure(new Size(900, 4000));
-            var glyphs = view.BodyPaintClipsForTest.Where(g => g.Block == 0).ToArray();
-            Assert.True(glyphs.Length > 1);
-            Assert.True(view.ColumnInkDipForTest().Right < glyphs.Max(g => g.X + g.Width));
+            var visibleDoc = DocWith(new PageSettings { ColumnCount = 2 }, 0);
+            visibleDoc.Blocks.Add(new Paragraph("Visible"));
+            var visibleView = new DocumentView();
+            visibleView.LoadDocument(visibleDoc);
+            visibleView.ApplyDisplayForReview(ReviewDisplayMode.NoMarkup);
+            visibleView.Measure(new Size(900, 4000));
+            var actual = view.ColumnInkDipForTest();
+            var expected = visibleView.ColumnInkDipForTest();
+            Assert.Equal(expected.Left, actual.Left, 3);
+            Assert.Equal(expected.Right, actual.Right, 3);
         });
         Assert.True(ran);
     }

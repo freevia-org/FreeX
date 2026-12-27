@@ -346,7 +346,7 @@ public sealed class DocumentViewTableStructureTests
             var merged = CellFor(nested.Rows[1].Cells[0].Paragraphs[0]);
             var continuationNeighbor = CellFor(nested.Rows[2].Cells[1].Paragraphs[0]);
             merged.Bottom.Should().BeApproximately(continuationNeighbor.Bottom, 0.1);
-            var pdfText = string.Concat(view.BuildPdfContent().Pages.SelectMany(page => page.Ops)
+            var pdfText = string.Concat(view.BuildPdfContent().Pages.SelectMany(page => page.Ops.FlattenClips())
                 .OfType<Free.Shared.Pdf.PdfText>().Select(op => op.Text));
             pdfText.Should().Contain("Before nested");
             pdfText.Should().Contain("After nested");
