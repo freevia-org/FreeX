@@ -261,6 +261,19 @@ public partial class MainWindow
     private void PasteKeepSourceColumnWidthsMenuItem_Click(object sender, RoutedEventArgs e) =>
         ExecutePaste(PasteMode.All, keepColumnWidths: true);
 
+    private void PasteFormulasAndNumberFormattingMenuItem_Click(object sender, RoutedEventArgs e) =>
+        ExecutePaste(PasteMode.All, new PasteSpecialOptions(ContentKind: PasteSpecialContentKind.FormulasAndNumberFormats));
+
+    // Keep Source Formatting is Excel's plain paste: contents and the source's formats.
+    private void PasteKeepSourceFormattingMenuItem_Click(object sender, RoutedEventArgs e) =>
+        ExecutePaste(PasteMode.All);
+
+    private void PasteNoBordersMenuItem_Click(object sender, RoutedEventArgs e) =>
+        ExecutePaste(PasteMode.All, new PasteSpecialOptions(ContentKind: PasteSpecialContentKind.AllExceptBorders));
+
+    private void PasteValuesAndNumberFormattingMenuItem_Click(object sender, RoutedEventArgs e) =>
+        ExecutePaste(PasteMode.All, new PasteSpecialOptions(ContentKind: PasteSpecialContentKind.ValuesAndNumberFormats));
+
     private void PasteValuesAndSourceFormattingMenuItem_Click(object sender, RoutedEventArgs e) =>
         ExecutePaste(PasteMode.All, new PasteSpecialOptions(ContentKind: PasteSpecialContentKind.ValuesAndSourceFormatting));
 
