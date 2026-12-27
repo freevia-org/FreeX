@@ -5212,6 +5212,37 @@ public sealed class MainWindowHeadlessTests : IDisposable
     }
 
     [Fact]
+    public async Task ProofingPane_ignored_issues_survive_slide_change_but_not_replacement()
+    {
+        PresentationProofingPanePlan? afterSlideChange = null;
+        PresentationProofingPanePlan? afterReplacement = null;
+
+        var ran = await OnUiThread(() =>
+        {
+            var window = new MainWindow(
+                Array.Empty<string>(),
+                loadRecentFilesStore: null,
+                proofingDictionaryStore: new PresentationCustomDictionaryStore(storePath: null));
+            window.Editor.CurrentSlide!.Title = "Title eror";
+            window.ShowProofingPane();
+            window.IgnoreSelectedProofingIssue();
+            window.Editor.InsertSlide();
+            window.Editor.SelectSlide(0);
+            afterSlideChange = window.ShowProofingPane();
+
+            var replacement = Presentation.CreateEmpty();
+            replacement.Slides[0].Title = "Title eror";
+            window.LoadPresentationContent(replacement);
+            afterReplacement = window.ShowProofingPane();
+        });
+
+        if (!ran) return;
+        afterSlideChange!.IssueCount.Should().Be(0);
+        afterReplacement!.Rows.Should().ContainSingle(row => row.Text == "eror");
+        afterReplacement.SelectedRowIndex.Should().Be(0);
+    }
+
+    [Fact]
     public async Task ProofingPane_add_to_dictionary_uses_shared_session_state()
     {
         PresentationProofingPanePlan? opened = null;
@@ -7489,6 +7520,43 @@ public sealed class MainWindowHeadlessTests : IDisposable
             .Should().BeInAscendingOrder("Avalonia host should consume shared left-to-right bending-process geometry");
         liveShapes.Where(op => op.Text is null)
             .Should().HaveCount(2, "Avalonia host should consume shared bending-process connector ops");
+    }
+
+    [Fact]
+    public async Task SmartArt_basic_chevron_process_fixture_uses_process_family_and_shared_geometry()
+    {
+        SmartArtShape? smartArt = null;
+        IReadOnlyList<DrawOp.Shape> liveShapes = [];
+
+        var ran = await OnUiThread(() =>
+        {
+            var window = new MainWindow(Array.Empty<string>());
+            var shape = MakeSmartArtShape(
+                SmartArtFamily.Process,
+                "urn:microsoft.com/office/officeart/2005/8/layout/basicChevronProcess",
+                ["Plan", "Build", "Ship"]);
+            smartArt = shape.SmartArt;
+            window.Editor.CurrentSlide!.Shapes.Clear();
+            window.Editor.CurrentSlide.Shapes.Add(shape);
+
+            liveShapes = SlideCompositor.Compose(window.Editor.Presentation, window.Editor.CurrentSlide)
+                .OfType<DrawOp.Shape>()
+                .ToList();
+        });
+
+        if (!ran) return;
+        smartArt.Should().NotBeNull();
+        smartArt!.Data!.Family.Should().Be(SmartArtFamily.Process,
+            "Basic Chevron Process is a process diagram, not a list fixture");
+        liveShapes.Should().HaveCount(3);
+        liveShapes.Select(op => op.Text?.Paragraphs.FirstOrDefault()?.Runs.FirstOrDefault()?.Text)
+            .Should().Equal("Plan", "Build", "Ship");
+        liveShapes.Select(op => op.BoundsDip.X).Should().BeInAscendingOrder();
+        for (var index = 0; index < liveShapes.Count - 1; index++)
+        {
+            liveShapes[index].BoundsDip.Right.Should().BeGreaterThan(liveShapes[index + 1].BoundsDip.X,
+                "Avalonia consumes the shared overlapping chevron geometry");
+        }
     }
 
     [Fact]

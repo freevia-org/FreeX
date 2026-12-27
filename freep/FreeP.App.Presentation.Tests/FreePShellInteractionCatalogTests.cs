@@ -33,6 +33,31 @@ public sealed class FreePShellInteractionCatalogTests
         }
     }
 
+    [Theory]
+    [InlineData(FreePKeyboardCommand.SelectAll)]
+    [InlineData(FreePKeyboardCommand.Copy)]
+    [InlineData(FreePKeyboardCommand.Cut)]
+    [InlineData(FreePKeyboardCommand.Paste)]
+    public void TextEditingShortcutsDeferOnlyWhenEditableTextHasFocus(FreePKeyboardCommand command)
+    {
+        FreePKeyboardShortcutFocusPolicy.ShouldDeferToEditableText(command, editableTextControlFocused: true)
+            .Should().BeTrue();
+        FreePKeyboardShortcutFocusPolicy.ShouldDeferToEditableText(command, editableTextControlFocused: false)
+            .Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(FreePKeyboardCommand.Undo)]
+    [InlineData(FreePKeyboardCommand.Redo)]
+    [InlineData(FreePKeyboardCommand.Find)]
+    [InlineData(FreePKeyboardCommand.SavePresentation)]
+    [InlineData(FreePKeyboardCommand.DeleteSelectedShapes)]
+    public void UnrelatedShortcutsAreNotSuppressedByEditableTextFocus(FreePKeyboardCommand command)
+    {
+        FreePKeyboardShortcutFocusPolicy.ShouldDeferToEditableText(command, editableTextControlFocused: true)
+            .Should().BeFalse();
+    }
+
     [Fact]
     public void SlideMenuPreservesWpfOrderSeparatorsAndDynamicState()
     {

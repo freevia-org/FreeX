@@ -1096,7 +1096,7 @@ public sealed partial class SlideCanvas : FrameworkElement
         // 18A: apply crop via CroppedBitmap (source sub-rect)
         if (plan.HasSourceCrop)
         {
-            var source = plan.SourceRectPixels;
+            var source = plan.HasReflection ? plan.ReflectionSourceRectPixels : plan.SourceRectPixels;
             var cropped = new CroppedBitmap(
                 bitmap,
                 new Int32Rect(source.X, source.Y, source.Width, source.Height));
@@ -1245,7 +1245,7 @@ public sealed partial class SlideCanvas : FrameworkElement
     /// Returns a new (frozen) <see cref="WriteableBitmap"/> with effects applied.
     /// Alpha is handled separately via PushOpacity — only pixel-level effects are done here.
     /// </summary>
-    private static BitmapSource ApplyColorEffectsWpf(BitmapSource src, PictureColorEffectPlan effectPlan)
+    internal static BitmapSource ApplyColorEffectsWpf(BitmapSource src, PictureColorEffectPlan effectPlan)
     {
         // Convert to Bgra32 for direct pixel access
         var bgra = new FormatConvertedBitmap(src, PixelFormats.Bgra32, null, 0);
@@ -3126,6 +3126,10 @@ public sealed partial class SlideCanvas : FrameworkElement
                 return;
 
             var focusChange = _coordinator.GetFocusChange(delta);
+            focusChange.PreviousPeer?.RaisePropertyChangedEvent(
+                AutomationElementIdentifiers.ItemStatusProperty, "Active", string.Empty);
+            focusChange.CurrentPeer?.RaisePropertyChangedEvent(
+                AutomationElementIdentifiers.ItemStatusProperty, string.Empty, "Active");
             focusChange.PreviousPeer?.RaiseAutomationEvent(AutomationEvents.AutomationFocusChanged);
             focusChange.CurrentPeer?.RaiseAutomationEvent(AutomationEvents.AutomationFocusChanged);
         }
@@ -3188,7 +3192,7 @@ public sealed partial class SlideCanvas : FrameworkElement
 
         protected override string GetHelpTextCore() => _adapter.HelpText;
 
-        protected override string GetItemStatusCore() => string.Empty;
+        protected override string GetItemStatusCore() => _adapter.ItemStatus;
 
         protected override string GetItemTypeCore() => string.Empty;
 

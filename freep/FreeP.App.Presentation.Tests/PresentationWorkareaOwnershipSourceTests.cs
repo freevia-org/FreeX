@@ -103,6 +103,7 @@ public sealed class PresentationWorkareaOwnershipSourceTests
                  })
         {
             endpoint.Should().Contain("ResetAnimationSession =")
+                .And.Contain("ResetReviewSession =")
                 .And.Contain("ResetAnimationSelection =")
                 .And.Contain("RefreshAnimationPaneAfterEditorChanged =")
                 .And.Contain("RefreshAnimationPaneAfterNavigation =")

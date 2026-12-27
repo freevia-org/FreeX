@@ -160,6 +160,64 @@ public sealed class TextLayoutPlannerTests
     }
 
     [Fact]
+    public void PlanColumns_RtlColStartsAtRightAndFlowsOverflowLeft()
+    {
+        var text = new ResolvedTextLayout
+        {
+            ColumnCount = 3,
+            ColumnSpacingDip = 10,
+            RightToLeftColumns = true,
+            InsetLeftDip = 0,
+            InsetRightDip = 0,
+            InsetTopDip = 0,
+            InsetBottomDip = 0,
+            Paragraphs = new[] { Paragraph(), Paragraph(), Paragraph() }
+        };
+        var layout = TextLayoutPlanner.GetColumnLayout(text, new LayoutRect(0, 0, 300, 40));
+        var measures = new[]
+        {
+            new TextParagraphMeasure(0, 40, 0, 0),
+            new TextParagraphMeasure(1, 40, 0, 0),
+            new TextParagraphMeasure(2, 40, 0, 0)
+        };
+
+        var plan = TextLayoutPlanner.PlanColumns(text, layout, measures);
+
+        plan.Paragraphs.Select(placement => placement.ColumnIndex).Should().Equal(2, 1, 0);
+        plan.Paragraphs[0].X.Should().BeApproximately(206.6667, 0.001);
+        plan.Paragraphs[1].X.Should().BeApproximately(103.3333, 0.001);
+        plan.Paragraphs[2].X.Should().Be(0);
+    }
+
+    [Fact]
+    public void PlanColumns_ExplicitFalseRtlColStartsLeftAndFlowsRight()
+    {
+        var text = new ResolvedTextLayout
+        {
+            ColumnCount = 2,
+            ColumnSpacingDip = 20,
+            RightToLeftColumns = false,
+            InsetLeftDip = 0,
+            InsetRightDip = 0,
+            InsetTopDip = 0,
+            InsetBottomDip = 0,
+            Paragraphs = new[] { Paragraph(), Paragraph() }
+        };
+        var layout = TextLayoutPlanner.GetColumnLayout(text, new LayoutRect(0, 0, 300, 40));
+        var measures = new[]
+        {
+            new TextParagraphMeasure(0, 40, 0, 0),
+            new TextParagraphMeasure(1, 40, 0, 0)
+        };
+
+        var plan = TextLayoutPlanner.PlanColumns(text, layout, measures);
+
+        plan.Paragraphs.Select(placement => placement.ColumnIndex).Should().Equal(0, 1);
+        plan.Paragraphs[0].X.Should().Be(0);
+        plan.Paragraphs[1].X.Should().Be(160);
+    }
+
+    [Fact]
     public void PlanColumns_BulletedParagraph_PlansBulletSlotInAssignedColumn()
     {
         var text = new ResolvedTextLayout
@@ -224,6 +282,34 @@ public sealed class TextLayoutPlannerTests
                 (1, 0, 1),
                 (1, 1, 1));
         plan[2].X.Should().BeApproximately(160, 0.001);
+    }
+
+    [Fact]
+    public void PlanColumnLines_RtlColFlowsLineOverflowFromRightToLeft()
+    {
+        var text = new ResolvedTextLayout
+        {
+            ColumnCount = 2,
+            ColumnSpacingDip = 20,
+            RightToLeftColumns = true,
+            InsetLeftDip = 0,
+            InsetRightDip = 0,
+            InsetTopDip = 0,
+            InsetBottomDip = 0,
+            Paragraphs = new[] { Paragraph(), Paragraph() }
+        };
+        var layout = TextLayoutPlanner.GetColumnLayout(text, new LayoutRect(0, 0, 300, 100));
+        var lines = new[]
+        {
+            new TextColumnLineMeasure(0, 0, 40, 0, 0, true, false),
+            new TextColumnLineMeasure(0, 1, 40, 0, 0, false, true),
+            new TextColumnLineMeasure(1, 0, 40, 0, 0, true, false)
+        };
+
+        var plan = TextLayoutPlanner.PlanColumnLines(text, layout, lines);
+
+        plan.Select(line => (line.ColumnIndex, line.X)).Should().Equal(
+            (1, 160), (1, 160), (0, 0));
     }
 
     [Fact]
@@ -515,6 +601,7 @@ public sealed class TextLayoutPlannerTests
         var text = new ResolvedTextLayout
         {
             AutoFit = true,
+            RightToLeftColumns = true,
             HasStoredFontScale = true,
             FontScale = 0.625,
             Paragraphs = new[]
@@ -543,6 +630,7 @@ public sealed class TextLayoutPlannerTests
         scaled.FontScale.Should().BeLessThan(0.625, "the box is now smaller than what produced the cached scale");
         scaled.Paragraphs[0].Runs[0].FontSizePt.Should().BeApproximately(18.0 * 0.6, 0.001);
         scaled.Paragraphs[0].BulletFontSizePt.Should().BeApproximately(14.0 * 0.6, 0.001);
+        scaled.RightToLeftColumns.Should().BeTrue();
     }
 
     /// <summary>

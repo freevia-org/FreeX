@@ -612,8 +612,8 @@ public sealed class PresentationReviewWorkflowSession
         var plan = LastProofingPanePlan!;
         var normalized = plan.Rows.Any(row => row.RowIndex == rowIndex)
             ? rowIndex
-            : plan.SelectedRowIndex;
-        SelectedProofingIssueRowIndex = normalized >= 0 ? normalized : null;
+            : -1;
+        SelectedProofingIssueRowIndex = normalized;
         LastProofingPanePlan = PresentationReviewWorkflowPlanner.BuildProofingPanePlan(
             LastProofingExecutionPlan!,
             SelectedProofingIssueRowIndex,
@@ -621,6 +621,14 @@ public sealed class PresentationReviewWorkflowSession
             ProofingDictionaryState);
         _callbacks.PresentProofingPane(LastProofingPanePlan);
         return LastProofingPanePlan;
+    }
+
+    /// <summary>Drops review choices that belong to the presentation being replaced.</summary>
+    public void ResetForReplacedPresentation()
+    {
+        SelectedCommentIndex = null;
+        SelectedProofingIssueRowIndex = null;
+        ProofingIgnoreState = PresentationProofingIgnoreState.Empty;
     }
 
     public PresentationProofingCorrectionMutationPlan ApplyProofingCorrection(
@@ -786,9 +794,8 @@ public sealed class PresentationReviewWorkflowSession
             SelectedProofingIssueRowIndex,
             ProofingIgnoreState,
             ProofingDictionaryState);
-        SelectedProofingIssueRowIndex = LastProofingPanePlan.SelectedRowIndex >= 0
-            ? LastProofingPanePlan.SelectedRowIndex
-            : null;
+        if (LastProofingPanePlan.SelectedRowIndex >= 0)
+            SelectedProofingIssueRowIndex = LastProofingPanePlan.SelectedRowIndex;
         _callbacks.RenderProofingPaneIfVisible(LastProofingPanePlan);
     }
 

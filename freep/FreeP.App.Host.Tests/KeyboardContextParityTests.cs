@@ -1,7 +1,9 @@
 using Free.Shared.Shell.Wpf;
+using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
+using System.Windows.Threading;
 using FreeP.App.Compositor;
 
 namespace FreeP.App.Host.Tests;
@@ -44,6 +46,59 @@ public sealed class KeyboardContextParityTests
             Execute(window, Key.D, ModifierKeys.Control);
             window.Editor.Presentation.Slides.Should().HaveCount(before + 1);
         });
+    }
+
+    [StaFact]
+    public void WpfEditableTextKeepsNativeTextCommandsAndWorkspaceKeepsDocumentCommands()
+    {
+        var window = new MainWindow(
+            new FreePOptions(),
+            messageService: TestUserMessageService.DiscardUnsavedChanges)
+        {
+            WindowStyle = WindowStyle.None,
+            ShowInTaskbar = false,
+            Left = -10000,
+            Top = -10000,
+            Width = 400,
+            Height = 300,
+        };
+
+        try
+        {
+            window.ApplyPresentationViewModeState(new PresentationViewModeState(PresentationViewMode.NotesPage));
+            window.Show();
+            window.UpdateLayout();
+            window.Dispatcher.Invoke(DispatcherPriority.ApplicationIdle, new Action(() => { }));
+            var notes = window.NotesPaneForAccessibilityTests;
+            notes.Text = "editable notes";
+            notes.Focus().Should().BeTrue();
+            Keyboard.FocusedElement.Should().Be(notes);
+
+            foreach (var key in new[] { Key.A, Key.C, Key.X, Key.V })
+            {
+                var shellCommand = FindShellCommand(window, key, ModifierKeys.Control);
+                shellCommand.CanExecute(null, window).Should().BeFalse(
+                    $"the shell's Ctrl+{key} command must yield to the focused Notes TextBox");
+            }
+
+            ApplicationCommands.SelectAll.CanExecute(null, notes).Should().BeTrue();
+            ApplicationCommands.SelectAll.Execute(null, notes);
+            notes.SelectionLength.Should().Be(notes.Text.Length,
+                "the native TextBox command remains usable after the shell declines its competing binding");
+
+            var shape = new SlideShape { Id = 912, Name = "Workspace selection" };
+            window.Editor.CurrentSlide!.Shapes.Add(shape);
+            window.SlideCanvas.Focus().Should().BeTrue();
+            Keyboard.FocusedElement.Should().Be(window.SlideCanvas);
+            var selectAll = FindShellCommand(window, Key.A, ModifierKeys.Control);
+            selectAll.CanExecute(null, window).Should().BeTrue();
+            selectAll.Execute(null, window);
+            window.Editor.SelectedShapeIds.Should().Contain(shape.Id);
+        }
+        finally
+        {
+            window.Close();
+        }
     }
 
     [StaFact]
@@ -212,6 +267,12 @@ public sealed class KeyboardContextParityTests
                 gesture.Key == key && gesture.Modifiers == modifiers);
         ((RoutedCommand)binding.Command).Execute(null, window);
     }
+
+    private static RoutedCommand FindShellCommand(MainWindow window, Key key, ModifierKeys modifiers) =>
+        (RoutedCommand)window.InputBindings.OfType<KeyBinding>()
+            .Single(candidate => candidate.Gesture is KeyGesture gesture &&
+                gesture.Key == key && gesture.Modifiers == modifiers)
+            .Command;
 
     private static void WithWindow(Action<MainWindow> assertion) =>
         ReusableFreePMainWindowSession.Run(assertion);

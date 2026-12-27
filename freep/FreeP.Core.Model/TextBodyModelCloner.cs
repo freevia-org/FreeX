@@ -29,6 +29,7 @@ public static class TextBodyModelCloner
             Text3dEffects = PresentationModelCloneHelper.CloneShapeEffects(source.Text3dEffects),
             ColumnCount = source.ColumnCount,
             ColumnSpacingEmu = source.ColumnSpacingEmu,
+            RightToLeftColumns = source.RightToLeftColumns,
         };
 
         foreach (var adjust in source.WarpAdjusts)
@@ -55,6 +56,7 @@ public static class TextBodyModelCloner
 
         var copy = new Paragraph
         {
+            EndParagraphProperties = source.EndParagraphProperties is null ? null : CloneRun(source.EndParagraphProperties),
             Align = source.Align,
             RightToLeft = source.RightToLeft,
             Level = source.Level,

@@ -15,6 +15,25 @@ public sealed class RecordingVideoExportAdapterTests : IDisposable
 
     public void Dispose() => _temporaryDirectory.Dispose();
 
+    [Theory]
+    [InlineData(PresentationVideoQualityKind.Standard, 852, 480)]
+    [InlineData(PresentationVideoQualityKind.Hd, 1280, 720)]
+    [InlineData(PresentationVideoQualityKind.FullHd, 1920, 1080)]
+    [InlineData(PresentationVideoQualityKind.UltraHd, 3840, 2160)]
+    public void WindowsNativeProfile_UsesSharedDescriptorDimensions(
+        PresentationVideoQualityKind kind,
+        int expectedWidth,
+        int expectedHeight)
+    {
+        var quality = PresentationExportPlanner.BuildVideoQualityDescriptors()
+            .Single(descriptor => descriptor.Quality == kind);
+
+        var profile = WindowsNativeVideoExportAdapter.CreateEncodingProfile(quality);
+
+        profile.Video.Width.Should().Be((uint)expectedWidth);
+        profile.Video.Height.Should().Be((uint)expectedHeight);
+    }
+
     [Fact]
     public void EncoderProbe_SelectsPreferredSoftwareEncoder()
     {
@@ -190,7 +209,16 @@ public sealed class RecordingVideoExportAdapterTests : IDisposable
     public async Task WindowsNativeExport_ForwardsPersistedCaptionsToTheTimedTextFallback()
     {
         var output = Path.Combine(_tempDirectory, "captioned-native.mp4");
-        var fallback = new CaptionFallback();
+        var fallbackRunner = new SuccessfulVideoProcessRunner();
+        var fallback = new LinuxVideoExportAdapter(
+            new LinuxVideoEncoderCapability(
+                CanEncodeMp4: true,
+                ExecutablePath: "ffmpeg.exe",
+                EncoderName: "mpeg4",
+                CanCaptureNarration: false,
+                Reason: "test caption fallback",
+                CanMuxTimedCaptions: true),
+            fallbackRunner);
         var adapter = new WindowsNativeVideoExportAdapter(
             new LinuxVideoEncoderCapability(
                 CanEncodeMp4: true,
@@ -202,10 +230,12 @@ public sealed class RecordingVideoExportAdapterTests : IDisposable
             captionFallback: fallback,
             captionFallbackFactory: static () => null);
         var captionBytes = Encoding.UTF8.GetBytes(
-            "WEBVTT\n\n00:00:00.000 --> 00:00:00.500\nHello\n");
+            "WEBVTT\n\n00:00:00.100 --> 00:00:00.500\nHello\n");
+        var presentation = Presentation.CreateEmpty();
+        presentation.Slides.Add(new Slide { LayoutId = presentation.Layouts[0].Id, Title = "Second" });
         var artifact = new PresentationRecordingMediaArtifact(
             PresentationRecordingMediaArtifactKind.NarrationCaption,
-            SlideIndex: 0,
+            SlideIndex: 1,
             SuggestedFileName: "slide-1-narration-captions.vtt",
             ContentType: "text/vtt",
             PackagePath: "ppt/media/recording-captions/slide-1-narration-captions.vtt",
@@ -217,15 +247,17 @@ public sealed class RecordingVideoExportAdapterTests : IDisposable
             PayloadBytes: captionBytes);
 
         var result = await adapter.ExportAsync(
-            BuildPackage(includeNarration: true),
+            BuildPackage(presentation, includeNarration: true),
             output,
             CancellationToken.None,
             [artifact]);
 
         result.Succeeded.Should().BeTrue(result.FailureReason);
         result.MuxedCaptionTrackCount.Should().Be(1);
-        fallback.Artifacts.Should().ContainSingle().Which.Kind
-            .Should().Be(PresentationRecordingMediaArtifactKind.NarrationCaption);
+        result.StatusText.Should().Contain("caption");
+        fallbackRunner.Arguments.Should().ContainInOrder("-itsoffset", "1", "-i");
+        fallbackRunner.Arguments.Should().ContainInOrder("-map", "1:0", "-c:s", "mov_text");
+        fallbackRunner.Arguments.Should().ContainInOrder("-t", "2", "-c:v", "mpeg4");
     }
 
     [Fact]
@@ -305,29 +337,6 @@ public sealed class RecordingVideoExportAdapterTests : IDisposable
         {
             File.WriteAllText(invocation.Arguments[^1], "not an mp4");
             return Task.FromResult(new ProcessResult(0, string.Empty, string.Empty));
-        }
-    }
-
-    private sealed class CaptionFallback : ILinuxVideoExportAdapter
-    {
-        public LinuxVideoEncoderCapability Capability =>
-            new(true, "ffmpeg.exe", "mpeg4", false, "test caption fallback");
-
-        public List<PresentationRecordingMediaArtifact> Artifacts { get; } = [];
-
-        public Task<LinuxVideoExportResult> ExportAsync(
-            PresentationVideoFramePackage package,
-            string outputPath,
-            CancellationToken cancellationToken = default,
-            IReadOnlyList<PresentationRecordingMediaArtifact>? mediaArtifacts = null)
-        {
-            Artifacts.AddRange(mediaArtifacts ?? []);
-            File.WriteAllBytes(outputPath, Encoding.ASCII.GetBytes("0000ftyp0000moov0000mdat"));
-            return Task.FromResult(LinuxVideoExportResult.Success(
-                outputPath,
-                "mpeg4",
-                new FileInfo(outputPath).Length,
-                muxedCaptionTrackCount: Artifacts.Count));
         }
     }
 

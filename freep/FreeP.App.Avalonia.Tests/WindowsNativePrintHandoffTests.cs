@@ -1,4 +1,6 @@
 using System.Buffers.Binary;
+using System.Text;
+using Free.Shared.AppServices.Printing;
 using FreeP.App.Recording;
 using FreeP.App.Recording.Windows;
 using FreeP.App.Compositor;
@@ -120,6 +122,61 @@ public sealed class WindowsNativePrintHandoffTests
         var adapter = WindowsNativePrintOutput.CreateVideoAdapter(capability);
 
         adapter.Should().BeOfType<WindowsNativeVideoExportAdapter>();
+    }
+
+    [Fact]
+    public async Task WindowsNativeVideoAdapter_MuxesTimedCaptionThroughSharedFfmpegContract()
+    {
+        var presentation = Presentation.CreateEmpty();
+        presentation.Slides.Add(new Slide { LayoutId = presentation.Layouts[0].Id, Title = "Second" });
+        var package = PresentationVideoFramePackageExecutor.BuildPackage(
+            presentation,
+            new PresentationVideoExportRequest(SecondsPerSlide: 0.2),
+            static (_, _, _, _) => TinyPng);
+        var fallbackRunner = new CapturingVideoProcessRunner();
+        var fallback = new LinuxVideoExportAdapter(
+            new LinuxVideoEncoderCapability(
+                CanEncodeMp4: true,
+                ExecutablePath: "ffmpeg.exe",
+                EncoderName: "mpeg4",
+                CanCaptureNarration: false,
+                Reason: "test caption fallback",
+                CanMuxTimedCaptions: true),
+            fallbackRunner);
+        var adapter = new WindowsNativeVideoExportAdapter(
+            new LinuxVideoEncoderCapability(
+                CanEncodeMp4: true,
+                ExecutablePath: WindowsNativeVideoExportAdapter.ExecutablePath,
+                EncoderName: "Windows MediaComposition",
+                CanCaptureNarration: false,
+                Reason: "test",
+                CanMuxTimedCaptions: true),
+            captionFallback: fallback,
+            captionFallbackFactory: static () => null);
+        var captionBytes = Encoding.UTF8.GetBytes(
+            "WEBVTT\r\n\r\n00:00.100 --> 00:00.500\r\nCamera caption\r\n");
+        var caption = new PresentationRecordingMediaArtifact(
+            PresentationRecordingMediaArtifactKind.CameraCaption,
+            SlideIndex: 1,
+            SuggestedFileName: "slide-2-camera-captions.vtt",
+            ContentType: "text/vtt",
+            PackagePath: "ppt/media/recording-captions/slide-2-camera-captions.vtt",
+            ContentLengthBytes: captionBytes.Length,
+            ContentSha256: "caption-sha",
+            DurationMs: 500,
+            CapturedByHost: "test",
+            StatusText: "captured",
+            PayloadBytes: captionBytes);
+        using var temporaryDirectory = new TestTemporaryDirectory("freep-avalonia-caption-export-");
+        var outputPath = Path.Combine(temporaryDirectory.Path, "captioned.mp4");
+
+        var result = await adapter.ExportAsync(package, outputPath, CancellationToken.None, [caption]);
+
+        result.Succeeded.Should().BeTrue(result.FailureReason);
+        result.MuxedCaptionTrackCount.Should().Be(1);
+        fallbackRunner.Arguments.Should().ContainInOrder("-itsoffset", "1", "-i");
+        fallbackRunner.Arguments.Should().ContainInOrder("-map", "1:0", "-c:s", "mov_text");
+        fallbackRunner.Arguments.Should().ContainInOrder("-t", "2", "-c:v", "mpeg4");
     }
 
     [Fact]
@@ -250,6 +307,22 @@ public sealed class WindowsNativePrintHandoffTests
         "data"u8.CopyTo(wav.AsSpan(36));
         BinaryPrimitives.WriteUInt32LittleEndian(wav.AsSpan(40), (uint)dataLength);
         return wav;
+    }
+
+    private sealed class CapturingVideoProcessRunner : IProcessRunner
+    {
+        public List<string> Arguments { get; } = [];
+
+        public Task<ProcessResult> RunAsync(
+            ProcessInvocation invocation,
+            CancellationToken cancellationToken = default)
+        {
+            Arguments.AddRange(invocation.Arguments);
+            File.WriteAllBytes(
+                invocation.Arguments[^1],
+                Encoding.ASCII.GetBytes("0000ftyp0000moov0000mdat"));
+            return Task.FromResult(new ProcessResult(0, string.Empty, string.Empty));
+        }
     }
 
     private sealed class FakeWindowsRecordingDeviceCatalog(

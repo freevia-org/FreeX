@@ -31312,7 +31312,7 @@ public sealed partial class DocumentView : Control
             if (shapeCaret.TextRunIndex >= 0 && shapeCaret.TextRunIndex < paragraph.Runs.Count)
             {
                 var run = paragraph.Runs[shapeCaret.TextRunIndex];
-                return run.FieldKind != RunFieldKind.None || (includeCrossReference && run.CrossReference is not null) ? run : null;
+                return run.FieldKind != RunFieldKind.None || (includeCrossReference && (run.CrossReference is not null || run.TableFormula is not null)) ? run : null;
             }
         }
 
@@ -31351,7 +31351,7 @@ public sealed partial class DocumentView : Control
         foreach (var run in paragraph.Runs)
         {
             var modelLength = run.Text.Length;
-            if ((run.FieldKind != RunFieldKind.None || (includeCrossReference && run.CrossReference is not null))
+            if ((run.FieldKind != RunFieldKind.None || (includeCrossReference && (run.CrossReference is not null || run.TableFormula is not null)))
                 && offset >= modelOffset
                 && offset <= modelOffset + modelLength)
                 return run;
@@ -31382,7 +31382,7 @@ public sealed partial class DocumentView : Control
                 : run.FieldKind != RunFieldKind.None
                     ? ResolveSimpleFieldDisplayText(run).Length
                     : run.Text.Length;
-            if ((run.FieldKind != RunFieldKind.None || (includeCrossReference && run.CrossReference is not null))
+            if ((run.FieldKind != RunFieldKind.None || (includeCrossReference && (run.CrossReference is not null || run.TableFormula is not null)))
                 && offset >= displayOffset
                 && offset <= displayOffset + displayLength)
                 return run;
@@ -31417,7 +31417,7 @@ public sealed partial class DocumentView : Control
 
         if (ReferenceEdits.UpdateSelectedFieldRuns(selectedFields, BuildReferenceBlockPageResolution, CurrentFileName))
         {
-            InvalidateLayoutAndVisual();
+            OnModelChanged();
             Focus();
         }
     }
@@ -31595,7 +31595,7 @@ public sealed partial class DocumentView : Control
 
     private static bool IsTargetField(Run run, bool includeSimple) =>
         run.ComplexField is not null ||
-        (includeSimple && (run.FieldKind != RunFieldKind.None || run.CrossReference is not null));
+        (includeSimple && (run.FieldKind != RunFieldKind.None || run.CrossReference is not null || run.TableFormula is not null));
 
     private static void AddComplexFieldsInModelRange(
         Paragraph paragraph, int start, int end, List<Run> selected, bool includeSimple)
@@ -31897,12 +31897,15 @@ public sealed partial class DocumentView : Control
     /// </summary>
     public void UpdateFields()
     {
-        ReferenceEdits.UpdateFields(
+        var result = ReferenceEdits.UpdateFields(
             blockPageResolutionFactory: BuildReferenceBlockPageResolution,
             fileName: CurrentFileName,
             figurePageTextResolverFactory: BuildTableOfFiguresPageTextResolver,
             authorityPageAddressResolverFactory: BuildTableOfAuthoritiesPageResolver);
-        InvalidateVisual();
+        if (result.UpdatedFieldCount > 0 || result.RefreshedGeneratedRegionCount > 0)
+            OnModelChanged();
+        else
+            InvalidateVisual();
         Focus();
     }
 
