@@ -19,6 +19,13 @@ public static class TableColumnLayoutPlanner
     /// </summary>
     public const int MaximumLaidOutColumns = 4096;
 
+    public static int ResolveGridColumnCount(Table table)
+    {
+        ArgumentNullException.ThrowIfNull(table);
+        return Math.Min(MaximumLaidOutColumns,
+            Math.Max(table.ColumnWidthsPt.Count, TableGridProjection.TableWidth(table)));
+    }
+
     public static double ResolveTableWidthDip(Table table, double? measuredWidthDip = null)
     {
         ArgumentNullException.ThrowIfNull(table);
@@ -87,7 +94,8 @@ public static class TableColumnLayoutPlanner
     {
         ArgumentNullException.ThrowIfNull(table);
         ArgumentNullException.ThrowIfNull(measurements);
-        var columnCount = table.ColumnCount;
+        // Physical cell counts omit grid spans and leading skipped columns.
+        var columnCount = ResolveGridColumnCount(table);
         if (table.AutoFit != AutoFitMode.Contents
             || columnCount == 0
             || table.Rows.SelectMany(row => row.Cells).Any(cell =>
