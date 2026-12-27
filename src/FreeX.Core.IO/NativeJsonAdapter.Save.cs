@@ -253,6 +253,9 @@ public sealed partial class NativeJsonAdapter
                 ViewLeftCol = NativeJsonValueSanitizer.ValidColumnPaneOrNull(s.ViewLeftCol),
                 ActiveRow = NativeJsonValueSanitizer.ValidRowPaneOrNull(s.ActiveRow),
                 ActiveCol = NativeJsonValueSanitizer.ValidColumnPaneOrNull(s.ActiveCol),
+                SavedSelectionRanges = s.SavedSelectionRanges is { Count: > 0 } savedSelection
+                    ? XlsxSqrefParser.FormatSelection(savedSelection)
+                    : null,
                 SplitRow = NativeJsonValueSanitizer.ValidFrozenRowsOrZero(s.FrozenRows) > 0 || NativeJsonValueSanitizer.ValidFrozenColumnsOrZero(s.FrozenCols) > 0
                     ? null
                     : NativeJsonValueSanitizer.ValidRowPaneOrNull(s.SplitRow),

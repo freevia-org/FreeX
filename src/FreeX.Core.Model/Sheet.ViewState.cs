@@ -7,6 +7,7 @@ public sealed partial class Sheet
     {
         ActiveRow = 1;
         ActiveCol = 1;
+        SavedSelectionRanges = null;
         ViewTopRow = 1;
         ViewLeftCol = 1;
     }

@@ -1179,6 +1179,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 InsertPivotTable = () => RunGuarded(ShowInsertPivotTableDialogAsync),
                 InsertRecommendedPivotTables = () => RunGuarded(ShowRecommendedPivotTablesAsync),
                 InsertPicture = () => RunGuarded(InsertPictureFromFileAsync),
+                ChartInserted = SelectRibbonInsertedChart,
                 InsertObject = () => RunGuarded(InsertEmbeddedObjectAsync),
                 InsertIcons = () => RunGuarded(InsertIconGalleryAsync),
                 InsertWordArt = () => RunGuarded(InsertWordArtAsync),
@@ -21968,6 +21969,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         Grid.SetColumn(searchBox, 3);
         Grid.SetRow(lookInLabel, 1);
         Grid.SetRow(lookInBox, 1);
+        Grid.SetColumn(lookInBox, 1);
         Grid.SetRow(matchRow, 2);
         Grid.SetColumnSpan(matchRow, 4);
         panel.Children.Add(withinLabel);

@@ -79,7 +79,7 @@ public sealed partial class SymbolPickerDialogSourceTests
         source.Should().Contain("SymbolPickerCatalogPlanner.GetPreferredFontChoices()");
         source.Should().Contain("SymbolPickerCatalogPlanner.GetSubsetNames()");
         source.Should().Contain("SymbolPickerCatalogPlanner.PlanSymbolList(");
-        source.Should().Contain("SymbolPickerCatalogPlanner.DefaultRecentSymbols");
+        source.Should().Contain("SymbolPickerCatalogPlanner.GetRecentSymbols()");
         source.Should().Contain("ObservableCollection<SymbolPickerCatalogEntry>");
         source.Should().Contain("ItemsSource = SymbolPickerCatalogPlanner.GetSpecialCharacters()");
         source.Should().NotContain("public static IReadOnlyList<SymbolPickerSpecialCharacter>");

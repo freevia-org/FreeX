@@ -324,4 +324,85 @@ public sealed class GSlicersFixesTests
 
         timeline.Level.Should().Be(1);
     }
+
+    // ── Inserting a slicer for a structured table ──────────────────────────────────────────────
+
+    private static (Workbook Workbook, Sheet Sheet, StructuredTableModel Table) CreateTableWorkbook()
+    {
+        var workbook = new Workbook("TableSlicerInsertTest");
+        var sheet = workbook.AddSheet("Data");
+        sheet.SetCell(Addr(sheet, "A1"), new TextValue("Region"));
+        sheet.SetCell(Addr(sheet, "B1"), new TextValue("Amount"));
+        sheet.SetCell(Addr(sheet, "A2"), new TextValue("North"));
+        sheet.SetCell(Addr(sheet, "B2"), new NumberValue(10));
+        sheet.SetCell(Addr(sheet, "A3"), new TextValue("South"));
+        sheet.SetCell(Addr(sheet, "B3"), new NumberValue(20));
+        var table = new StructuredTableModel
+        {
+            Id = 7,
+            Name = "Table1",
+            DisplayName = "Table1",
+            Range = Range(sheet, "A1", "B3"),
+            HasAutoFilter = true
+        };
+        table.Columns.Add(new StructuredTableColumnModel(1, "Region"));
+        table.Columns.Add(new StructuredTableColumnModel(2, "Amount"));
+        sheet.StructuredTables.Add(table);
+        return (workbook, sheet, table);
+    }
+
+    [Fact]
+    public void AddTableSlicerCommand_AddsAWorkingSlicerAndUndoRemovesIt()
+    {
+        var (workbook, sheet, _) = CreateTableWorkbook();
+        var ctx = new TestCommandContext(workbook);
+        var command = new AddTableSlicerCommand(" Region ", tableId: 7, columnId: 1);
+
+        command.Apply(ctx).Success.Should().BeTrue();
+
+        var slicer = workbook.Slicers.Should().ContainSingle().Which;
+        slicer.Name.Should().Be("Region");
+        slicer.SourceFieldName.Should().Be("Region");
+        slicer.SourceTableId.Should().Be(7);
+        slicer.SourceTableColumnId.Should().Be(1);
+        slicer.DrawingAnchor.Should().NotBeNull();
+        slicer.SelectedItems.Should().BeEmpty();
+
+        new SetSlicerSelectionCommand("Region", ["North"]).Apply(ctx).Success.Should().BeTrue();
+        sheet.FilterHiddenRows.Should().Equal(3u);
+
+        command.Revert(ctx);
+        workbook.Slicers.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void AddTableSlicerCommand_OnAFilteredColumn_StartsWithTheFilteredItemsSelected()
+    {
+        var (workbook, _, table) = CreateTableWorkbook();
+        table.FilterColumns.Add(new StructuredTableFilterColumnModel(0, ["South"]));
+
+        new AddTableSlicerCommand("Region", 7, 1).Apply(new TestCommandContext(workbook)).Success.Should().BeTrue();
+
+        workbook.Slicers.Single().SelectedItems.Should().Equal("South");
+        workbook.Slicers.Single().SelectionCaptured.Should().BeTrue();
+    }
+
+    [Fact]
+    public void AddTableSlicerCommand_RejectsBadTargetsWithoutChangingTheWorkbook()
+    {
+        var (workbook, sheet, _) = CreateTableWorkbook();
+        var ctx = new TestCommandContext(workbook);
+
+        new AddTableSlicerCommand(" ", 7, 1).Apply(ctx).Success.Should().BeFalse();
+        new AddTableSlicerCommand("Region", 8, 1).Apply(ctx).Success.Should().BeFalse();
+        new AddTableSlicerCommand("Region", 7, 9).Apply(ctx).Success.Should().BeFalse();
+        workbook.Slicers.Should().BeEmpty();
+
+        new AddTableSlicerCommand("Region", 7, 1).Apply(ctx).Success.Should().BeTrue();
+        new AddTableSlicerCommand(" region ", 7, 2).Apply(ctx).Success.Should().BeFalse("the name is taken");
+
+        sheet.IsProtected = true;
+        new AddTableSlicerCommand("Amount", 7, 2).Apply(ctx).Success.Should().BeFalse("the sheet is protected");
+        workbook.Slicers.Should().ContainSingle();
+    }
 }
