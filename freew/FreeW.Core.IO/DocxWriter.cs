@@ -7756,7 +7756,8 @@ public static partial class DocxWriter
         var resourceName = "FreeW.Core.IO.SmartArtLayoutTemplates." + fileName;
         using var stream = typeof(DocxWriter).Assembly.GetManifestResourceStream(resourceName)
             ?? throw new InvalidOperationException("Embedded SmartArt layout template not found: " + resourceName);
-        var layout = XDocument.Load(stream);
+        using var reader = XmlReader.Create(stream, SecureXmlReaderSettings.Create());
+        var layout = XDocument.Load(reader);
         var root = layout.Root ?? throw new InvalidOperationException("SmartArt layout template has no root: " + resourceName);
         root.SetAttributeValue("uniqueId", layoutUrn);
 
