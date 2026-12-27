@@ -43,7 +43,7 @@ public sealed class R90_TextToColumnsDestinationPickerSourceRangeTests
 
             harness.SelectRange(1, 1, 2, 1);
 
-            // Select A1:A2, Data > Text to Columns > Delimited > Comma (defaults), click the
+            // Select A1:A2, Data > Text to Columns > Delimited > Comma, click the
             // "Select destination cell" picker icon, click F1 on the sheet, then Finish.
             harness.RunTextToColumnsPickingDestination(destinationRow: 1, destinationCol: 6);
 
@@ -143,6 +143,8 @@ public sealed class R90_TextToColumnsDestinationPickerSourceRangeTests
             Window.Dispatcher.BeginInvoke(new Action(() =>
             {
                 var dialog = Window.OwnedWindows.OfType<TextToColumnsDialog>().Single();
+                // Excel starts with Tab checked; these rows are comma-separated.
+                DialogSourceTestSupport.GetPrivateField<CheckBox>(dialog, "_commaBox").IsChecked = true;
 
                 var picker = WpfTestTree.FindVisualDescendants<Button>(dialog)
                     .Single(button => AutomationProperties.GetName(button) == "Select destination cell");
@@ -173,6 +175,8 @@ public sealed class R90_TextToColumnsDestinationPickerSourceRangeTests
             Window.Dispatcher.BeginInvoke(new Action(() =>
             {
                 var dialog = Window.OwnedWindows.OfType<TextToColumnsDialog>().Single();
+                // Excel starts with Tab checked; these rows are comma-separated.
+                DialogSourceTestSupport.GetPrivateField<CheckBox>(dialog, "_commaBox").IsChecked = true;
                 var finishButton = DialogSourceTestSupport.GetPrivateField<Button>(dialog, "_finishButton");
                 DialogSourceTestSupport.ClickButton(finishButton);
             }), System.Windows.Threading.DispatcherPriority.Background);

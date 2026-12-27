@@ -2,6 +2,9 @@
  {
   "name": "fn-financial",
   "area": "Grid/Formulas",
+  "knownGaps": [
+   "The currency result widens column F to 9.7 in Excel and 9.9 in FreeX at this PC's 150% scaling; FreeX measures text at 96 DPI. Values and display text match."
+  ],
   "seedPreset": "table",
   "steps": [
    {
