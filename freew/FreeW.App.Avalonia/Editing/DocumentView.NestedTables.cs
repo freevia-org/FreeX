@@ -282,6 +282,11 @@ public sealed partial class DocumentView
             var caretBoundaries = address is null ? null
                 : System.Globalization.StringInfo.ParseCombiningCharacters(text).ToHashSet();
             caretBoundaries?.Add(text.Length);
+            var formOffsets = new Dictionary<int, int>();
+            var runStarts = new int[paragraph.Runs.Count];
+            for (var i = 1; i < runStarts.Length; i++)
+                runStarts[i] = runStarts[i - 1] + paragraph.Runs[i - 1].Text.Length;
+            bool IsCaretBoundary(int position) => caretBoundaries?.Contains(position) == true;
             var offset = 0;
             if (spacing.SpaceBeforeIsSet)
                 y += Math.Max(0, spacing.SpaceBeforePt) * PxPerPoint;
@@ -317,13 +322,13 @@ public sealed partial class DocumentView
                             if (element.Width > 0 && visibleCaretHeight > 0 && bidi.Cells[element.Start].Link is { HasTarget: true } link)
                                 _nestedLinks.Add(new(VisibleBounds(x + element.X, element.Width), link));
                             var caretX = x + element.X + (element.Rtl ? element.Width : 0);
-                            if (visibleCaretHeight > 0)
+                            if (visibleCaretHeight > 0 && IsCaretBoundary(bidi.StartOffset + element.Start))
                                 _nestedCaretStops.Add(new(blockIndex, address, paragraph,
                                     bidi.StartOffset + element.Start, new Rect(caretX, caretTop, 0, visibleCaretHeight), cellRect, true));
                         }
                         var last = bidi.Line.Elements[^1];
                         var endX = x + last.X + (last.Rtl ? 0 : last.Width);
-                        if (visibleCaretHeight > 0)
+                        if (visibleCaretHeight > 0 && IsCaretBoundary(bidi.StartOffset + bidi.Text.Length))
                             _nestedCaretStops.Add(new(blockIndex, address, paragraph, bidi.StartOffset + bidi.Text.Length,
                                 new Rect(endX, caretTop, 0, visibleCaretHeight), cellRect, true));
                     }
@@ -333,12 +338,24 @@ public sealed partial class DocumentView
                 foreach (var item in line.Items)
                 {
                     var run = paragraph.Runs[item.RunIndex];
-                    var owner = run.ComplexField is not null || run.FieldKind != RunFieldKind.None
-                        ? paragraph.Runs.Take(item.RunIndex).Sum(r => r.Text.Length) : -1;
+                    var editableForm = run.ComplexField?.FormField is not null;
+                    var owner = !editableForm && (run.ComplexField is not null || run.FieldKind != RunFieldKind.None)
+                        ? runStarts[item.RunIndex] : -1;
                     var caret = CellTextSourceBoundary.ForCaret(item.SourceStart, item.SourceEnd, owner);
+                    if (editableForm)
+                    {
+                        // Wrapped field display boundaries are atomic; legacy form results remain editable.
+                        var index = formOffsets.GetValueOrDefault(item.RunIndex);
+                        while (index < run.Text.Length && run.Text[index] is '\r' or '\n')
+                            index++;
+                        var start = runStarts[item.RunIndex] + Math.Min(index, run.Text.Length);
+                        var end = runStarts[item.RunIndex] + Math.Min(index + 1, run.Text.Length);
+                        caret = (start, end);
+                        formOffsets[item.RunIndex] = index + 1;
+                    }
                     if (caret.Start >= 0)
                         offset = caret.Start;
-                    if (address is not null && caret.Start >= 0 && visibleCaretHeight > 0)
+                    if (address is not null && IsCaretBoundary(offset) && visibleCaretHeight > 0)
                         _nestedCaretStops.Add(new(blockIndex, address, paragraph, offset, new Rect(x, caretTop, 0, visibleCaretHeight), cellRect));
                     if (paint && address is not null && item.Equation is { } equation && item.EquationPlan is { } plan)
                         _nestedEquationVisuals.Add(new(blockIndex, address, paragraph, offset,
@@ -349,7 +366,7 @@ public sealed partial class DocumentView
                     {
                         // Field display fragments share the authored run's range, even when
                         // their displayed characters have no interior editable boundary.
-                        var textStart = owner >= 0 ? owner : item.SourceStart;
+                        var textStart = editableForm ? caret.Start : owner >= 0 ? owner : item.SourceStart;
                         var textLength = owner >= 0 ? run.Text.Length : item.TextElement?.Length ?? item.SourceLength;
                         if (item.Width > 0 && visibleCaretHeight > 0 && textStart >= 0 && textLength > 0)
                             _nestedAutomationText.Add(new(paragraph, textStart, textLength, VisibleBounds(x, item.Width)));
@@ -385,7 +402,7 @@ public sealed partial class DocumentView
                 // of a different length than their cached source. Keep stops in model offsets.
                 if (lineIndex == lines.Count - 1)
                     offset = paragraph.Runs.Sum(run => run.Text.Length);
-                if (address is not null && offset >= 0 && visibleCaretHeight > 0)
+                if (address is not null && IsCaretBoundary(offset) && visibleCaretHeight > 0)
                     _nestedCaretStops.Add(new(blockIndex, address, paragraph, offset, new Rect(x, caretTop, 0, visibleCaretHeight), cellRect));
                 y += line.Height;
             }
