@@ -337,6 +337,8 @@ public static class ChartFormatPanePlanner
             case RowThreeDPerspective:
                 return TryInteger(value, 0, 240, out var perspective) ? new ChartLayoutOptions { ThreeDPerspective = perspective } : null;
             case RowShowLabels:
+                if (element.Kind == ChartElementKind.SecondaryValueAxis)
+                    return new ChartLayoutOptions { SecondaryAxisShowLabels = on };
                 return horizontal ? new ChartLayoutOptions(ShowXAxisLabels: on) : new ChartLayoutOptions(ShowYAxisLabels: on);
             case RowCategoryLabelAlignment:
                 return Enum.TryParse<ChartAxisLabelAlignment>(value, out var alignment) && Enum.IsDefined(alignment) && value == alignment.ToString()
@@ -893,6 +895,7 @@ public static class ChartFormatPanePlanner
         rows.Add(PreciseNumber(RowMinorUnit, "ChartFormatPane_AxisMinorUnit", chart.SecondaryAxisMinorUnit));
         rows.Add(Number(RowLabelFontSize, "ChartFormatPane_LabelFontSize",
             ChartAxisLabelStyle.FontSize(chart, horizontal: false, secondary: true)));
+        rows.Add(Toggle(RowShowLabels, "ChartFormatPane_ShowAxisLabels", chart.SecondaryAxisShowLabels ?? chart.ShowYAxisLabels));
         AddAxisLabelPositionRow(rows, chart.SecondaryAxisTickLabelPosition ?? chart.YAxisTickLabelPosition);
         AddAxisTextAndTickRows(rows, chart.SecondaryAxisLabelAngle ?? chart.YAxisLabelAngle,
             chart.SecondaryAxisMajorTickStyle ?? chart.YAxisMajorTickStyle,

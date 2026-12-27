@@ -310,7 +310,7 @@ public static class ChartLayoutEngine
         // chart inset usually covers short primary labels, but a long right-axis label (or a side
         // legend occupying that gutter) can otherwise be clipped or overlap the legend. Reserve
         // only the width that the host's existing outer margin does not already provide.
-        if (request.ChartWidth > 0 && request.Chart.ShowYAxisLabels)
+        if (request.ChartWidth > 0 && (request.Chart.ShowYAxisLabels || request.Chart.SecondaryAxisShowLabels == true))
         {
             var hasLeftLegend = layout.Legend.Position == ChartLegendPosition.Left && !request.Chart.LegendOverlay;
             var hasRightLegend = layout.Legend.Position == ChartLegendPosition.Right && !request.Chart.LegendOverlay;
@@ -354,7 +354,7 @@ public static class ChartLayoutEngine
             var position = ChartAxisLabelPlacement.GetPosition(request.Chart, axis.Side, ReferenceEquals(axis, layout.SecondaryValueAxis));
             var categorySpacing = ReferenceEquals(axis, layout.CategoryAxis) &&
                 request.Chart.Type is not (ChartType.Scatter or ChartType.Bubble);
-            if (!(horizontal ? request.Chart.ShowXAxisLabels : request.Chart.ShowYAxisLabels))
+            if (!ChartAxisLabelPlacement.ShowLabels(request.Chart, horizontal, ReferenceEquals(axis, layout.SecondaryValueAxis)))
                 continue;
             if (position == ChartAxisTickLabelPosition.NextTo && axis.GroupLabels.Count == 0 &&
                 (!categorySpacing || request.Chart.XAxisLabelOffset <= 100))

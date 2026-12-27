@@ -140,6 +140,8 @@ public sealed partial class SetChartLayoutCommand
             chart.XAxisTickLabelPosition = ValidEnumOrDefault(xLabelPosition, ChartAxisTickLabelPosition.NextTo);
         if (options.YAxisTickLabelPosition is { } yLabelPosition)
             chart.YAxisTickLabelPosition = ValidEnumOrDefault(yLabelPosition, ChartAxisTickLabelPosition.NextTo);
+        if (options.SecondaryAxisShowLabels is { } secondaryShowLabels)
+            chart.SecondaryAxisShowLabels = secondaryShowLabels;
         if (options.SecondaryAxisTickLabelPosition is { } secondaryLabelPosition)
             chart.SecondaryAxisTickLabelPosition = ValidEnumOrDefault(secondaryLabelPosition, ChartAxisTickLabelPosition.NextTo);
         ApplyManualLayouts(chart, options);
