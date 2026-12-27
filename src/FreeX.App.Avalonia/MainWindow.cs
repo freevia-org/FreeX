@@ -11381,6 +11381,14 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
 
     private void BeginInlineCellEdit(CellAddress address, string editText, int caretIndex)
     {
+        // Excel warns on the first keystroke (or F2) in a locked cell of a protected sheet and
+        // starts no edit.
+        if (_session.GetCellEditStartRejection(address) is { } protectionMessage)
+        {
+            ShowEditIssue(protectionMessage);
+            return;
+        }
+
         ClearSelectedDrawingObject();
         _inlineCellEditAddress = address;
         _inlineCellEditText = editText;
