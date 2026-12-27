@@ -19,10 +19,11 @@ The pending commits below are not ancestors of this baseline.
 
 ## Remaining work on main
 
-Avalonia 12 does not provide an X11 native drag source. FreeW supplies an Xdnd
-source for outgoing body-text drags, with copy/move negotiation and selection
-transfer. Incoming cross-application Xdnd and Wayland-native drag transport
-remain separate gaps. The Linux gate exercises outgoing Xdnd against a GTK target.
+Avalonia 12 does not provide an X11 native drag source. FreeW supplies Xdnd
+source and proxy target support for body content, with copy/move negotiation
+and selection transfer. The Linux gate exercises outgoing copy/move and incoming
+rich text against an independent GTK process. Wayland-native drag transport
+remains a separate gap; X11 support does not establish Wayland parity.
 
 | Area | Gap / boundary | Next verification |
 | --- | --- | --- |
@@ -33,6 +34,11 @@ remain separate gaps. The Linux gate exercises outgoing Xdnd against a GTK targe
 | Platform interaction | WPF and Avalonia have separate editing and rendering surfaces; dialog/source tests do not establish native accessibility, IME or print fidelity. | Exercise keyboard, selection, screen reader and clipboard on each OS; compare rendered pages with the same fonts and page settings. |
 
 ## Validation History
+
+- [Linux workflow 52070871683](https://github.com/freevia-org/FreeX/actions/runs/52070871683)
+  passed x64 and arm64 for the incoming Xdnd candidate `9aea5bba01` (PR #1354).
+  ARM64 passed on retry after an IBus input smoke failure; the first attempt
+  did not demonstrate a packaging defect. This is X11 evidence only.
 
 - Historical failed candidate `f88ac99fd3` (`codex/freew-nested-note-anchor-20261220`): five-slice integration
   candidate spanning nested note ownership/activation, exact table-row clipping,
