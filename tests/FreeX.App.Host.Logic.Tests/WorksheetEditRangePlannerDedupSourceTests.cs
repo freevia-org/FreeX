@@ -23,7 +23,7 @@ public sealed class WorksheetEditRangePlannerDedupSourceTests
         var cellsSource = DialogSourceTestSupport.ReadHostSources("MainWindow.CellsCommands.cs");
         cellsSource.Should().Contain("using FreeX.App.Presentation.Editing;");
         cellsSource.Should().Contain("using FreeX.App.Presentation.GridInteraction;");
-        cellsSource.Should().Contain("CopyFromAbovePlanner.CreateEdit(sheet, target, mode)");
+        cellsSource.Should().Contain("CopyFromAboveEditPlanner.CreateText(sheet, target, mode, _options.UseR1C1ReferenceStyle)");
         cellsSource.Should().Contain("SelectionMoveOverwritePlanner.HasOverwriteTargets(sheet, sourceRange, targetRange)");
 
         var selectionMoveMethod = SourceMethodExtractor.ExtractMethodSource(

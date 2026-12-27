@@ -77,6 +77,9 @@ public static class ChartFormatPanePlanner
     public const string RowCategoryTickInterval = "categoryTickInterval";
     public const string RowGridlines = "gridlines";
     public const string RowMinorGridlines = "minorGridlines";
+    public const string RowMajorGridlineColor = "majorGridlineColor";
+    public const string RowMinorGridlineColor = "minorGridlineColor";
+    public const string RowGridlineWidth = "gridlineWidth";
     public const string RowMinimum = "minimum";
     public const string RowMaximum = "maximum";
     public const string RowMajorUnit = "majorUnit";
@@ -349,6 +352,24 @@ public static class ChartFormatPanePlanner
                 return horizontal ? new ChartLayoutOptions(ShowXAxisMajorGridlines: on) : new ChartLayoutOptions(ShowYAxisMajorGridlines: on);
             case RowMinorGridlines:
                 return horizontal ? new ChartLayoutOptions(ShowXAxisMinorGridlines: on) : new ChartLayoutOptions(ShowYAxisMinorGridlines: on);
+            case RowMajorGridlineColor:
+            case RowMinorGridlineColor:
+            {
+                CellColor? color = null;
+                if (value.Length > 0 && !ColorInputParser.TryParseOptionalHexColor(value, out color))
+                    return null;
+                var colors = horizontal
+                    ? new ChartAxisGridlineColors(chart.XAxisMajorGridlineColor, chart.XAxisMinorGridlineColor)
+                    : new ChartAxisGridlineColors(chart.YAxisMajorGridlineColor, chart.YAxisMinorGridlineColor);
+                colors = rowId == RowMajorGridlineColor ? colors with { Major = color } : colors with { Minor = color };
+                return horizontal ? new ChartLayoutOptions { XAxisGridlineColors = colors }
+                    : new ChartLayoutOptions { YAxisGridlineColors = colors };
+            }
+            case RowGridlineWidth:
+                return TryNumber(value, 0.5, 10, out var gridlineWidth)
+                    ? horizontal ? new ChartLayoutOptions(XAxisGridlineThickness: gridlineWidth)
+                        : new ChartLayoutOptions(YAxisGridlineThickness: gridlineWidth)
+                    : null;
             case RowMinimum:
                 return TryNumber(value, double.MinValue, double.MaxValue, out var min)
                     ? element.Kind == ChartElementKind.SecondaryValueAxis
@@ -797,6 +818,9 @@ public static class ChartFormatPanePlanner
         }
         rows.Add(Toggle(RowGridlines, "ChartFormatPane_MajorGridlines", horizontal ? chart.ShowXAxisMajorGridlines : chart.ShowYAxisMajorGridlines));
         rows.Add(Toggle(RowMinorGridlines, "ChartFormatPane_MinorGridlines", horizontal ? chart.ShowXAxisMinorGridlines : chart.ShowYAxisMinorGridlines));
+        rows.Add(Text(RowMajorGridlineColor, "ChartFormatPane_MajorGridlineColor", FormatHex(horizontal ? chart.XAxisMajorGridlineColor : chart.YAxisMajorGridlineColor)));
+        rows.Add(Text(RowMinorGridlineColor, "ChartFormatPane_MinorGridlineColor", FormatHex(horizontal ? chart.XAxisMinorGridlineColor : chart.YAxisMinorGridlineColor)));
+        rows.Add(Number(RowGridlineWidth, "ChartFormatPane_GridlineWidth", horizontal ? chart.XAxisGridlineThickness : chart.YAxisGridlineThickness));
         AddPositionRows(rows, ChartAxisPositionSettings.Read(chart, horizontal), horizontal ? chart.XAxisReverseOrder : chart.YAxisReverseOrder);
 
         var supportsBounds = horizontal
