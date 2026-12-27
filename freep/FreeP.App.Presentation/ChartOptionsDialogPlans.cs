@@ -165,6 +165,9 @@ public enum ChartOptionsDialogFieldId
     TrendlineForward,
     TrendlineBackward,
     TrendlineIntercept,
+    TrendlineColor,
+    TrendlineWidth,
+    TrendlineDash,
     TrendlineEquation,
     TrendlineRSquared,
 }

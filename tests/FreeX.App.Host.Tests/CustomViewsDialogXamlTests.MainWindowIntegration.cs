@@ -10,7 +10,7 @@ public sealed partial class CustomViewsDialogXamlTests
         var source = DialogSourceTestSupport.ReadHostSources("MainWindow.ViewCommands.cs");
         var methodStart = source.IndexOf("private void CustomViewsBtn_Click(", StringComparison.Ordinal);
         methodStart.Should().BeGreaterThanOrEqualTo(0);
-        var nextMethodStart = source.IndexOf("private void ArrangeAllPickerBtn_Click(", methodStart, StringComparison.Ordinal);
+        var nextMethodStart = source.IndexOf("private void ArrangeAllBtn_Click(", methodStart, StringComparison.Ordinal);
         nextMethodStart.Should().BeGreaterThan(methodStart);
         var method = source[methodStart..nextMethodStart];
 

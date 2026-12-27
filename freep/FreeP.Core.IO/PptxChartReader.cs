@@ -1392,7 +1392,7 @@ internal static class PptxChartReader
         series.SmoothLine = ParseNullableBoolElement(serEl.Element(C + "smooth"));
         series.InvertIfNegative = ParseNullableBoolElement(serEl.Element(C + "invertIfNegative"));
         ReadSeriesErrorBars(serEl, series);
-        series.Trendline = ReadTrendline(serEl.Element(C + "trendline"));
+        series.Trendline = ReadTrendline(serEl.Element(C + "trendline"), scheme);
 
         // Fall back to the OOXML series index in the theme accent cycle. Combo-chart
         // plot groups can arrive out of visual order, so the group-local index would
@@ -1451,7 +1451,7 @@ internal static class PptxChartReader
             series.SmoothLine = ParseNullableBoolElement(serEl.Element(C + "smooth"));
             series.InvertIfNegative = ParseNullableBoolElement(serEl.Element(C + "invertIfNegative"));
             ReadSeriesErrorBars(serEl, series);
-            series.Trendline = ReadTrendline(serEl.Element(C + "trendline"));
+            series.Trendline = ReadTrendline(serEl.Element(C + "trendline"), scheme);
 
             // Combo-chart plot groups can arrive out of visual order. Use c:idx
             // rather than the group-local position so their theme accent is stable.
@@ -1594,7 +1594,7 @@ internal static class PptxChartReader
         return bars;
     }
 
-    private static ChartTrendline? ReadTrendline(XElement? element)
+    private static ChartTrendline? ReadTrendline(XElement? element, PresentationColorScheme scheme)
     {
         if (element is null)
             return null;
@@ -1602,6 +1602,7 @@ internal static class PptxChartReader
         var type = element.Element(C + "trendlineType")?.Attribute("val")?.Value;
         return new ChartTrendline
         {
+            LineStyle = ReadLineStyle(element.Element(C + "spPr")?.Element(A + "ln"), scheme),
             Type = type switch
             {
                 "exp" => ChartTrendlineType.Exponential,

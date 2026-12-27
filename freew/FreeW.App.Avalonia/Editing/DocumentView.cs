@@ -9345,6 +9345,23 @@ public sealed partial class DocumentView : Control
                     hasInlineSmArt |= run.SmartArt is { IsFloating: false };
                     hasEmbeddedObject |= run.EmbeddedObject is not null;
                 }
+                var imageOnlyFlow = hasInlineImage && !hasInlineShape && !hasInlineChart && !hasInlineWordArt
+                    && !hasInlineSmArt && !hasEmbeddedObject && !hasInlineDrawingPreview;
+                if ((imageOnlyFlow || hasInlineShape || hasInlineChart || hasInlineWordArt || hasInlineSmArt
+                        || hasEmbeddedObject || hasInlineDrawingPreview)
+                    && (ResolveParagraphFmt(paragraph).KeepWithNext
+                        || DocumentParagraphPaginationPlanner.ShouldKeepParagraphTogether(ResolveParagraphFmt(paragraph))))
+                {
+                    var format = ResolveParagraphFmt(paragraph);
+                    var height = MeasureInlineFlowParagraphHeight(paragraph, textWidth, imageOnlyFlow);
+                    if (format.KeepWithNext && paragraph.SectionBreak is null
+                        && blockIndex + 1 < _doc.Blocks.Count
+                        && _doc.Blocks[blockIndex + 1] is not Paragraph { Formatting.PageBreakBefore: true })
+                    {
+                        height += MeasureKeepWithNextFollowOnHeight(blockIndex, textWidth);
+                    }
+                    ReserveCompleteParagraph(height);
+                }
                 if (hasAnyImage && !hasInlineShape && !hasInlineChart && !hasInlineWordArt && !hasInlineSmArt
                     && !hasEmbeddedObject && !hasInlineDrawingPreview)
                 {
@@ -12293,6 +12310,56 @@ public sealed partial class DocumentView : Control
             return MeasureKeepWithNextTableHeight(blockIndex + 1, table, textWidth);
         if (_doc.Blocks[blockIndex + 1] is not Paragraph nextParagraph)
             return 0.0;
+        if (nextParagraph.Runs.Any(r => r.Shape is { IsFloating: false } || r.Chart is { IsFloating: false }
+                || r.WordArt is { IsFloating: false } || r.SmartArt is { IsFloating: false }
+                || r.EmbeddedObject is not null || r.PreservedDrawingPreview is { IsFloating: false }))
+        {
+            var format = ResolveParagraphFmt(nextParagraph);
+            continues = format.KeepWithNext && blockIndex + 2 < _doc.Blocks.Count
+                && _doc.Blocks[blockIndex + 2] is (Paragraph or Table);
+            var all = continues || DocumentParagraphPaginationPlanner.ShouldKeepParagraphTogether(format);
+            var height = 0d;
+            foreach (var run in nextParagraph.Runs)
+            {
+                if (TryMeasureInlineFlowObject(run, textWidth) is { } objectHeight)
+                {
+                    height += objectHeight;
+                    if (all) height += 6;
+                }
+                else if (!string.IsNullOrEmpty(run.Text))
+                {
+                    var fmt = ResolveRunFmt(run, nextParagraph);
+                    if (IsTextHiddenInCurrentView(fmt)) continue;
+                    height += Build("Ag", fmt).Height;
+                }
+                else continue;
+                if (!all) break;
+            }
+            return format.SpaceBeforePt * PxPerPoint + height;
+        }
+        // Inline image paragraphs use their own atomic image flow, not text line measurement.
+        // Reserve the first image, or the whole image sequence when it must stay together.
+        var imageRuns = nextParagraph.Runs.Where(r => r.Image is { IsFloating: false }).ToArray();
+        if (imageRuns.Length > 0 && nextParagraph.Runs.All(r =>
+                r.Shape is null && r.Chart is null && r.WordArt is null && r.SmartArt is null
+                && r.EmbeddedObject is null && r.PreservedDrawing is null))
+        {
+            var format = ResolveParagraphFmt(nextParagraph);
+            continues = format.KeepWithNext && blockIndex + 2 < _doc.Blocks.Count
+                && _doc.Blocks[blockIndex + 2] is (Paragraph or Table);
+            var all = continues || DocumentParagraphPaginationPlanner.ShouldKeepParagraphTogether(format);
+            var height = 0d;
+            foreach (var run in all ? imageRuns : imageRuns.Take(1))
+            {
+                var image = run.Image!;
+                var width = image.WidthPt > 0 ? image.WidthPt * PxPerPoint : 120;
+                var imageHeight = image.HeightPt > 0 ? image.HeightPt * PxPerPoint : 80;
+                if (width > textWidth) imageHeight *= textWidth / width;
+                height += imageHeight;
+                if (all) height += ReflectionExtraHeight(image, imageHeight) + 6;
+            }
+            return format.SpaceBeforePt * PxPerPoint + height;
+        }
         if (nextParagraph.Runs.Any(r =>
                 r.Image is not null || r.Shape is not null || r.Chart is not null
                 || r.WordArt is not null || r.SmartArt is not null || r.EmbeddedObject is not null))
@@ -12387,6 +12454,63 @@ public sealed partial class DocumentView : Control
 
         var firstLineHeight = ApplyLineSpacing(firstLineNaturalH, nextPf);
         return nextPf.SpaceBeforePt * PxPerPoint + firstLineHeight;
+    }
+
+    private double? TryMeasureInlineFlowObject(Run run, double textWidth)
+    {
+        double width, height;
+        if (InlineDisplayImage(run) is { IsFloating: false } image)
+        {
+            width = image.WidthPt > 0 ? image.WidthPt * PxPerPoint : 120;
+            height = image.HeightPt > 0 ? image.HeightPt * PxPerPoint : 80;
+            if (width > textWidth) height *= textWidth / width;
+            return height + ReflectionExtraHeight(image, height);
+        }
+        if (run.Shape is { IsFloating: false } shape)
+        {
+            width = shape.WidthPt > 0 ? shape.WidthPt * PxPerPoint : 120;
+            height = shape.HeightPt > 0 ? shape.HeightPt * PxPerPoint : 80;
+        }
+        else if (run.Chart is { IsFloating: false } chart)
+        {
+            width = chart.WidthPt > 0 ? chart.WidthPt * PxPerPoint : 360 * PxPerPoint;
+            height = chart.HeightPt > 0 ? chart.HeightPt * PxPerPoint : 216 * PxPerPoint;
+        }
+        else if (run.WordArt is { IsFloating: false } wordArt)
+        {
+            width = WordArtWidthPt(wordArt) * PxPerPoint;
+            height = WordArtHeightPt(wordArt) * PxPerPoint;
+        }
+        else if (run.SmartArt is { IsFloating: false } smartArt)
+        {
+            width = smartArt.WidthPt > 0 ? smartArt.WidthPt * PxPerPoint : 468 * PxPerPoint;
+            height = smartArt.HeightPt > 0 ? smartArt.HeightPt * PxPerPoint : 216 * PxPerPoint;
+        }
+        else if (run.EmbeddedObject is { } embedded)
+        {
+            var plan = EmbeddedObjectVisualPlanner.Build(embedded);
+            width = plan.WidthPt * PxPerPoint;
+            height = plan.HeightPt * PxPerPoint;
+        }
+        else return null;
+        return width > textWidth ? height * textWidth / width : height;
+    }
+
+    private double MeasureInlineFlowParagraphHeight(Paragraph paragraph, double textWidth, bool imageOnlyFlow)
+    {
+        var height = 0d;
+        foreach (var run in paragraph.Runs)
+        {
+            if (imageOnlyFlow && run.Image is not { IsFloating: false }) continue;
+            if (TryMeasureInlineFlowObject(run, textWidth) is { } objectHeight)
+                height += objectHeight + 6;
+            else if (!imageOnlyFlow && !string.IsNullOrEmpty(run.Text))
+            {
+                var format = ResolveRunFmt(run, paragraph);
+                if (!IsTextHiddenInCurrentView(format)) height += Build("Ag", format).Height;
+            }
+        }
+        return height;
     }
 
     private double MeasurePlainParagraphHeight(

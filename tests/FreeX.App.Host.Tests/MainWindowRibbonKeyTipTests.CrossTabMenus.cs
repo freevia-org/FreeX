@@ -32,10 +32,6 @@ public sealed partial class MainWindowRibbonKeyTipTests
             harness.ActiveMenuItemGestureText("Freeze Panes").Should().Be("F");
             harness.ActiveMenuItemGestureText("Unfreeze Panes").Should().Be("U");
             harness.HandleKeyTip(Key.Escape);
-
-            harness.OpenRibbonMenu(Key.W, Key.A);
-            harness.ActiveMenuItemGestureText("Tiled").Should().Be("T");
-            harness.ActiveMenuItemGestureText("Cascade").Should().Be("C");
         });
     }
 }

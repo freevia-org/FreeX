@@ -291,7 +291,7 @@ public static class FreeXRibbonDefinition
             .Group("ViewWindowGroup", "Window", null, priority: 90,
                 g => g
                 .Medium("New Window", "New Window", Ico.Window, "N")
-                .Medium("Arrange All", "Arrange All", Ico.Grid, "A", menu: m => m.Item(FreeXRibbonCommandIds.ViewArrangeTiled, "Tiled", Ico.Grid, "T").Item(FreeXRibbonCommandIds.ViewArrangeHorizontal, "Horizontal", "H").Item(FreeXRibbonCommandIds.ViewArrangeVertical, "Vertical", "V").Item(FreeXRibbonCommandIds.ViewArrangeCascade, "Cascade", Ico.Window, "C"))
+                .Medium("Arrange All", "Arrange All", Ico.Grid, "A")
                 .Medium(FreeXRibbonCommandIds.ViewFreezePanes, "Freeze Panes", Ico.Freeze, "F", menu: m => m.Item(FreeXRibbonCommandIds.ViewFreezeAtSelection, "Freeze Panes", "F").Item(FreeXRibbonCommandIds.ViewFreezeTopRow, "Freeze Top Row", "R").Item(FreeXRibbonCommandIds.ViewFreezeFirstColumn, "Freeze First Column", "C").Separator().Item(FreeXRibbonCommandIds.ViewUnfreezePanes, "Unfreeze Panes", "U"))
                 .IconToggle("Split", "Split", Ico.Window, "S")
                 .IconToggle("View Side by Side", "View Side by Side", Ico.Window, "B")

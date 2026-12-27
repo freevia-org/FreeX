@@ -2284,6 +2284,8 @@ public static partial class ChartRenderPlanner
             var trendline = series.Trendline;
             if (trendline is null)
                 continue;
+            if (trendline.LineStyle?.NoFill == true)
+                continue;
 
             double yMin = series.OnSecondaryAxis ? secondaryMin : primaryMin;
             double yMax = series.OnSecondaryAxis ? secondaryMax : primaryMax;
@@ -2320,6 +2322,13 @@ public static partial class ChartRenderPlanner
                     ?? ResolveSeriesStroke(seriesIndex, seriesColors, 1.0)).Thickness)),
                 Dash = OutlineDash.Dash
             };
+            if (trendline.LineStyle is { } trendlineStyle)
+                stroke = stroke with
+                {
+                    Color = trendlineStyle.Color?.Resolved ?? stroke.Color,
+                    Thickness = PointsToDip(trendlineStyle.WidthPt) ?? stroke.Thickness,
+                    Dash = trendlineStyle.Dash,
+                };
 
             var values = BuildTrendlineValues(samples, trendline);
             if (values.Count < 2)

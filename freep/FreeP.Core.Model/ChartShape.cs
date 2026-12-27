@@ -115,6 +115,7 @@ public enum ChartTrendlineType { Linear, Exponential, Logarithmic, Polynomial, P
 /// <summary>Authored PowerPoint trendline settings from c:trendline.</summary>
 public sealed class ChartTrendline
 {
+    public ChartLineStyle? LineStyle { get; set; }
     public double? Intercept { get; set; }
     public ChartTrendlineType Type { get; set; } = ChartTrendlineType.Linear;
     public int? PolynomialOrder { get; set; }
@@ -384,6 +385,7 @@ public sealed class ChartTextStyle
 /// <summary>Authored chart line stroke style shared by IO and renderer-neutral chart planning.</summary>
 public sealed class ChartLineStyle
 {
+    public ChartLineStyle Clone() => (ChartLineStyle)MemberwiseClone();
     /// <summary>Stroke color. Null means use the chart's series color fallback.</summary>
     public ThemeAwareColor? Color { get; set; }
 
