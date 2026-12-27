@@ -15,6 +15,25 @@ public sealed class RecordingVideoExportAdapterTests : IDisposable
 
     public void Dispose() => _temporaryDirectory.Dispose();
 
+    [Theory]
+    [InlineData(PresentationVideoQualityKind.Standard, 852, 480)]
+    [InlineData(PresentationVideoQualityKind.Hd, 1280, 720)]
+    [InlineData(PresentationVideoQualityKind.FullHd, 1920, 1080)]
+    [InlineData(PresentationVideoQualityKind.UltraHd, 3840, 2160)]
+    public void WindowsNativeProfile_UsesSharedDescriptorDimensions(
+        PresentationVideoQualityKind kind,
+        int expectedWidth,
+        int expectedHeight)
+    {
+        var quality = PresentationExportPlanner.BuildVideoQualityDescriptors()
+            .Single(descriptor => descriptor.Quality == kind);
+
+        var profile = WindowsNativeVideoExportAdapter.CreateEncodingProfile(quality);
+
+        profile.Video.Width.Should().Be((uint)expectedWidth);
+        profile.Video.Height.Should().Be((uint)expectedHeight);
+    }
+
     [Fact]
     public void EncoderProbe_SelectsPreferredSoftwareEncoder()
     {
