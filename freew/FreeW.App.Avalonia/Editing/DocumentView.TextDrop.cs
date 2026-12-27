@@ -22,7 +22,9 @@ public sealed partial class DocumentView
         if (!CanAcceptContent(e.DataTransfer))
             return;
 
-        e.DragEffects = IsEditingLocked ? DragDropEffects.None : DragDropEffects.Copy;
+        e.DragEffects = IsEditingLocked ? DragDropEffects.None
+            : _nativeBodyDragSource is not null ? e.DragEffects & (DragDropEffects.Copy | DragDropEffects.Move)
+            : e.DragEffects & DragDropEffects.Copy;
         e.Handled = true;
     }
 
@@ -30,6 +32,15 @@ public sealed partial class DocumentView
     {
         if (!CanAcceptContent(e.DataTransfer))
             return;
+
+        if (_nativeBodyDragSource is not null)
+        {
+            TryHandleNativeBodyDrop(e.GetPosition(this), e.DragEffects);
+            // The local move is already committed; do not ask the source to delete again.
+            e.DragEffects = DragDropEffects.Copy;
+            e.Handled = true;
+            return;
+        }
 
         var content = CaptureDropContent(e.DataTransfer);
         e.DragEffects = TryDropContent(e.GetPosition(this), content) ? DragDropEffects.Copy : DragDropEffects.None;

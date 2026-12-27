@@ -1,0 +1,102 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Free.Shared.Shell.Avalonia;
+using FreeW.App.Presentation.Editing;
+using FreeW.Core.Model;
+
+namespace FreeW.App.Avalonia.Editing;
+
+public sealed partial class DocumentView
+{
+    private PointerPressedEventArgs? _bodyDragPress;
+    private (DocPosition Start, DocPosition End)? _nativeBodyDragSource;
+    private long _nativeDragDocumentVersion;
+    private bool _nativeBodyDropHandled;
+
+    private bool IsOutsideNativeDragSurface(Point point)
+    {
+        if (!new Rect(Bounds.Size).Contains(point))
+            return true;
+        var top = TopLevel.GetTopLevel(this);
+        return top is not null && TranslatePoint(point, top) is { } inWindow
+            && !new Rect(top.ClientSize).Contains(inWindow);
+    }
+
+    private void StartNativeBodyDrag()
+    {
+        if (_bodyDragPress is not { } press || _bodyDragSourceSelection is not { } source
+            || _nativeBodyDragSource is not null)
+            return;
+
+        var (document, ranges) = GetSelectionRichSnapshot();
+        var rich = FreeWClipboardApplicationWorkflow.BuildSelectionRichDocument(document, ranges);
+        var native = FreeWClipboardApplicationWorkflow.BuildSelectionNativeDocument(document, ranges);
+        var content = FreeWClipboardApplicationWorkflow.CreateWriteContent(SelectedText, rich, native);
+        if (content is null)
+            return;
+
+        var canMove = CanMoveNativeSelection();
+        var version = _nativeDragDocumentVersion;
+        var originalDocument = _doc;
+        _nativeBodyDragSource = source;
+        _nativeBodyDropHandled = false;
+        var pointer = _bodyDragPointer;
+        _bodyDragPending = _bodyDragActive = false;
+        _bodyDragSourceSelection = null;
+        _bodyDragPointer = null;
+        _bodyDragPress = null;
+        Cursor = Cursor.Default;
+        pointer?.Capture(null);
+        RunNativeBodyDrag(press, content, source, originalDocument, version, canMove);
+    }
+
+    internal bool CanMoveNativeSelection()
+    {
+        return NormalizedSelection() is { } source && !IsEditingLocked && !TrackChangesEnabled
+            && !SelectionReachesLockedContentControl(source)
+            && Enumerable.Range(source.Start.Block, source.End.Block - source.Start.Block + 1)
+                .All(index => index >= 0 && index < _doc.Blocks.Count
+                    && _doc.Blocks[index] is Paragraph paragraph && IsEditable(paragraph));
+    }
+
+    private async void RunNativeBodyDrag(
+        PointerPressedEventArgs press, Free.Shared.AppServices.PlatformClipboardContent content,
+        (DocPosition Start, DocPosition End) source, TextDocument document, long version, bool canMove)
+    {
+        try
+        {
+            using var transfer = AvaloniaPlatformClipboard.BuildDataTransfer(content, out var bitmap);
+            using (bitmap)
+            {
+                var allowed = DragDropEffects.Copy | (canMove ? DragDropEffects.Move : DragDropEffects.None);
+                var effect = await DragDrop.DoDragDropAsync(press, transfer, allowed);
+                // Never delete after a cancelled/copy drop, a local drop, or an intervening edit.
+                if (effect == DragDropEffects.Move && canMove && !_nativeBodyDropHandled
+                    && ReferenceEquals(document, _doc) && version == _nativeDragDocumentVersion
+                    && NormalizedSelection() == source && !IsEditingLocked)
+                    DeleteSelection();
+            }
+        }
+        catch (Exception)
+        {
+            // Some backends do not support native drag sessions. The source remains intact.
+        }
+        finally
+        {
+            _nativeBodyDragSource = null;
+            _nativeBodyDropHandled = false;
+            InvalidateVisual();
+        }
+    }
+
+    private bool TryHandleNativeBodyDrop(Point point, DragDropEffects effects)
+    {
+        if (_nativeBodyDragSource is not { } source)
+            return false;
+        _nativeBodyDropHandled = true;
+        if (NormalizedSelection() == source)
+            TryCommitBodyTextDragMove(source, point, (effects & DragDropEffects.Move) == 0);
+        return true;
+    }
+}
