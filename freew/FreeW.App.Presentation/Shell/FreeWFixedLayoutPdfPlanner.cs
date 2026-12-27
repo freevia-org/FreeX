@@ -19,12 +19,27 @@ public static class FreeWFixedLayoutPdfPlanner
             .Select(page => ApplyOrientation(page, selection.Orientation))
             .ToArray();
         var properties = document.Properties;
-        if (properties is { Outlines.Count: > 0 } && (first != 1 || last != document.Pages.Count))
+        if (properties is { Outlines.Count: > 0 })
             properties = properties with
             {
                 Outlines = properties.Outlines
                     .Where(outline => outline.PageIndex >= first - 1 && outline.PageIndex < last)
-                    .Select(outline => outline with { PageIndex = outline.PageIndex - first + 1 })
+                    .Select(outline =>
+                    {
+                        var page = document.Pages[outline.PageIndex];
+                        var rotated = selection.Orientation switch
+                        {
+                            PrintOrientation.Portrait => page.WidthPoints > page.HeightPoints,
+                            PrintOrientation.Landscape => page.HeightPoints > page.WidthPoints,
+                            _ => false
+                        };
+                        return outline with
+                        {
+                            PageIndex = outline.PageIndex - first + 1,
+                            X = rotated && outline.Y is { } y ? page.HeightPoints - y : rotated ? null : outline.X,
+                            Y = rotated ? outline.X : outline.Y
+                        };
+                    })
                     .ToArray()
             };
         return new PdfContentDocument(pages, properties);

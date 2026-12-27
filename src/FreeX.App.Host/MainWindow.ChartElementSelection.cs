@@ -44,7 +44,7 @@ public partial class MainWindow
                 ShowChartAxisFormatDialog(useXAxis: false, useSecondaryAxis: true);
                 break;
             case ChartElementFormatTarget.DataSeries:
-                ShowChartSeriesFormatDialog();
+                ShowChartSeriesFormatDialog(element.SeriesIndex >= 0 ? element.SeriesIndex : null);
                 break;
             case ChartElementFormatTarget.DataLabels:
                 ChartDataLabelsBtn_Click(this, new RoutedEventArgs());
