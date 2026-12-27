@@ -2,7 +2,6 @@ using System.ComponentModel;
 using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using Avalonia.Threading;
 using Free.Shared.AppServices.Printing;
@@ -83,6 +82,10 @@ internal sealed class AvaloniaScreenClipService : IScreenClipService
     {
         if (OperatingSystem.IsWindows())
             return WindowsScreenCapture.CapturePng(region);
+
+        if (OperatingSystem.IsLinux() && string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("WAYLAND_DISPLAY"))
+            && X11ScreenCapture.TryCaptureBgra(region) is { } pixels)
+            return ScreenCapturePng.EncodeBgraPng(pixels, region.Width, region.Height);
 
         using var outputFile = TemporaryFileLease.CreateForExternalWriter(
             "freew-screen-clip-",
@@ -247,7 +250,7 @@ internal static class WindowsScreenCapture
                 handle.Free();
             }
 
-            return EncodeBgraPng(pixels, region.Width, region.Height);
+            return ScreenCapturePng.EncodeBgraPng(pixels, region.Width, region.Height);
         }
         finally
         {
@@ -259,31 +262,6 @@ internal static class WindowsScreenCapture
                 DeleteDC(memoryDc);
             ReleaseDC(IntPtr.Zero, screenDc);
         }
-    }
-
-    private static byte[] EncodeBgraPng(byte[] pixels, int width, int height)
-    {
-        using var bitmap = new WriteableBitmap(
-            new PixelSize(width, height),
-            new Vector(96, 96),
-            PixelFormat.Bgra8888,
-            AlphaFormat.Premul);
-        using (var framebuffer = bitmap.Lock())
-        {
-            var sourceStride = width * 4;
-            for (var row = 0; row < height; row++)
-            {
-                Marshal.Copy(
-                    pixels,
-                    row * sourceStride,
-                    IntPtr.Add(framebuffer.Address, row * framebuffer.RowBytes),
-                    sourceStride);
-            }
-        }
-
-        using var output = new MemoryStream();
-        bitmap.Save(output);
-        return output.ToArray();
     }
 
     [StructLayout(LayoutKind.Sequential)]
