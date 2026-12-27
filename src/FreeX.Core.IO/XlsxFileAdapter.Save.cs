@@ -438,24 +438,13 @@ public sealed partial class XlsxFileAdapter
                     xlSheet.Row((int)rowNum).Hide();
             }
 
-            // Runtime-owned filter visibility is represented by filter criteria, not raw hidden
-            // bits. FilterHiddenRows can also contain explicit fresh-save/imported state with no
-            // runtime ownership, so preserve that legacy contract while excluding rows owned by
-            // materializable filters. Native-only criteria are different: FreeX cannot re-evaluate
-            // them, so add their residual rows back for save-load-save fidelity.
+            // Excel does not re-evaluate an AutoFilter when it opens a file: the rows' hidden bits ARE
+            // the filtered state, so every filter-hidden row is written hidden, as Excel saves it.
+            // Without this, Excel opens a FreeX-saved filtered sheet with the filter arrows active but
+            // every row visible. On reload, XlsxWorksheetAutoFilterMaterializer reclassifies those
+            // bits back into filter ownership. Native-only criteria FreeX cannot re-evaluate add their
+            // residual rows too.
             var serializedFilterHiddenRows = new HashSet<uint>(sheet.FilterHiddenRows);
-            var materializedByWorksheetFilter = new HashSet<uint>(sheet.ValueFilterHiddenRows);
-            foreach (var ownedRows in sheet.ColumnFilterOwnedRows.Values)
-                materializedByWorksheetFilter.UnionWith(ownedRows);
-            // Only the worksheet AutoFilter is re-applied when it is written; a table's filter is
-            // written as table XML, so the rows it hides keep their hidden bit here, as Excel saves them.
-            foreach (var table in sheet.StructuredTables)
-            {
-                if (table.HasAutoFilter)
-                    materializedByWorksheetFilter.RemoveWhere(row => row > table.Range.Start.Row && row <= table.Range.End.Row);
-            }
-
-            serializedFilterHiddenRows.ExceptWith(materializedByWorksheetFilter);
 
             var nativeFilterHiddenRows = XlsxWorksheetAutoFilterMaterializer.FindNativeFilterHiddenRows(sheet, workbook);
             foreach (var table in sheet.StructuredTables)

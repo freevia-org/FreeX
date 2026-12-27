@@ -155,12 +155,12 @@ public sealed class R82_ClipboardCutCopyGuardTests
                 "the internal paste must have written A1's value to E1; a null here means the copy " +
                 "or paste did not complete, not that filtered rows were mishandled");
             sheet.GetCell(1, 5)!.Value.Should().Be(new NumberValue(1));
-            (sheet.GetCell(2, 5)?.Value ?? BlankValue.Instance).Should().Be(
-                BlankValue.Instance,
-                "row 2 is AutoFilter-hidden and must not be reproduced by an internal paste");
-            sheet.GetCell(3, 5).Should().NotBeNull(
-                "the internal paste must have written A3's value to E3");
-            sheet.GetCell(3, 5)!.Value.Should().Be(new NumberValue(3));
+            // Row 2 is AutoFilter-hidden, so its value is never reproduced; as in Excel, the visible
+            // rows paste as one solid block, so A3's value lands right below A1's.
+            sheet.GetCell(2, 5).Should().NotBeNull(
+                "the internal paste must have written A3's value to E2");
+            sheet.GetCell(2, 5)!.Value.Should().Be(new NumberValue(3));
+            (sheet.GetCell(3, 5)?.Value ?? BlankValue.Instance).Should().Be(BlankValue.Instance);
         });
     }
 

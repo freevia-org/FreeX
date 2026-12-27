@@ -52,6 +52,7 @@ public sealed class R155_FormulaTextAssignmentAllowlistTests
         ["ConsolidateCommand.cs"] = "authoring: writes fresh consolidation formulas into new cells",
         ["FindReplaceService.cs"] = "guarded upstream: EditCellsCommand rejects editing a legacy array anchor",
         ["InsertCopiedCellsPlanner.cs"] = "routes through the preserving helper",
+        ["ClipboardVisibleBlockCompactor.cs"] = "clear-to-literal: a multiple-selection paste turns formulas into values, as Excel does; a filtered-copy rebase saves and restores the array fields around the assignment",
     };
 
     // Deliberately not anchored to a receiver name: the point is to catch an assignment written in

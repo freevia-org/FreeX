@@ -1027,6 +1027,9 @@ public partial class MainWindow
             else if (resolution.Snapshot is { } clip)
             {
                 var expandPasteToSelectedRange = ClipboardPastePlanner.ShouldFillSelectedDestinationRange(clip.IsCut, options);
+                // Excel pastes a copied filtered range or multiple selection as one solid block; the stored
+                // clipboard keeps the real source addresses for the marquee and the source-address pastes.
+                var pasteClip = ClipboardVisibleBlockCompactor.Compact(clip, clip.SourceSheet?.Name ?? _workbook.GetSheet(_currentSheetId)?.Name ?? string.Empty);
                 IWorkbookCommand CreatePasteCommand()
                 {
                     var currentRange = SheetGrid.SelectedRange ?? range;
@@ -1047,8 +1050,8 @@ public partial class MainWindow
                     var currentAreas = GetCurrentSelectionRanges(currentRange);
                     if (currentAreas.Count > 1)
                     {
-                        var pasteRowCount = options.Transpose ? clip.SourceRange.ColCount : clip.SourceRange.RowCount;
-                        var pasteColCount = options.Transpose ? clip.SourceRange.RowCount : clip.SourceRange.ColCount;
+                        var pasteRowCount = options.Transpose ? pasteClip.SourceRange.ColCount : pasteClip.SourceRange.RowCount;
+                        var pasteColCount = options.Transpose ? pasteClip.SourceRange.RowCount : pasteClip.SourceRange.ColCount;
                         if (clip.IsCut ||
                             currentAreas.Any(area => area.RowCount != pasteRowCount || area.ColCount != pasteColCount))
                         {
@@ -1068,14 +1071,14 @@ public partial class MainWindow
                                 var sheetPasteCommand = PasteCommandFactory.CreateInternalPasteCommand(
                                     _workbook,
                                     sheetId,
-                                    clip.SourceRange,
-                                    clip.Cells,
+                                    pasteClip.SourceRange,
+                                    pasteClip.Cells,
                                     sheetDestinationRange,
                                     ClipboardPastePlanner.ToCorePasteMode(mode),
                                     options,
-                                    clip.SourceAreas,
-                                    sourceSheetOverride: clip.SourceSheet,
-                                    sourceWorkbookOverride: clip.SourceWorkbook);
+                                    pasteClip.SourceAreas,
+                                    sourceSheetOverride: pasteClip.SourceSheet,
+                                    sourceWorkbookOverride: pasteClip.SourceWorkbook);
                                 if (keepColumnWidths)
                                 {
                                     sheetPasteCommand = new CompositeWorkbookCommand(
@@ -1127,24 +1130,24 @@ public partial class MainWindow
                         var sheetPasteCommand = PasteCommandFactory.CreateInternalPasteCommand(
                             _workbook,
                             sheetId,
-                            clip.SourceRange,
-                            clip.Cells,
+                            pasteClip.SourceRange,
+                            pasteClip.Cells,
                             sheetDestinationRange,
                             ClipboardPastePlanner.ToCorePasteMode(mode),
                             options,
-                            clip.SourceAreas,
+                            pasteClip.SourceAreas,
                             // external-refs-F1: clip.SourceSheet is the live Sheet captured at
                             // Copy time in the (possibly different) window that owned it -- pass
                             // it through so hyperlinks/rich-text/merged-regions/comments/CF still
                             // resolve for a cross-window paste, where _workbook.GetSheet(clip.
                             // SourceRange.Start.Sheet) below would otherwise always miss.
-                            sourceSheetOverride: clip.SourceSheet,
+                            sourceSheetOverride: pasteClip.SourceSheet,
                             // freex-cell-styles-F1: clip.SourceWorkbook is the live Workbook
                             // captured at Copy time alongside SourceSheet above -- pass it through
                             // so a pasted cell's StyleId (a raw index into THAT workbook's style
                             // table) is translated into this (destination) workbook's own style
                             // table instead of being trusted as an index into it.
-                            sourceWorkbookOverride: clip.SourceWorkbook);
+                            sourceWorkbookOverride: pasteClip.SourceWorkbook);
                         if (keepColumnWidths)
                         {
                             sheetPasteCommand = new CompositeWorkbookCommand(
