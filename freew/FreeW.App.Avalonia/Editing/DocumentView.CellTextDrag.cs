@@ -72,6 +72,18 @@ public sealed partial class DocumentView
         if (drag.Active) Cursor = new Cursor(copy ? StandardCursorType.Hand : StandardCursorType.SizeAll);
     }
 
+    private void TryStartNativeCellTextDrag()
+    {
+        if (_cellTextDrag is not { Active: true } drag) return;
+        var canMove = !IsEditingLocked && !TrackChangesEnabled && SelectionFormattingRanges()
+            .All(r => IsEditable(r.Paragraph) && r.Paragraph.Runs.All(run => run.Control is null));
+        TryStartX11SelectionDrag(drag.Pointer, canMove,
+            () => IsCellTextDragCurrent(drag) && _cellCaret == drag.Caret && _cellAnchor == drag.Anchor,
+            () => _cellTextDrag = null,
+            () => _cellTextDrag = drag,
+            () => DeleteCellSelection(drag.Caret));
+    }
+
     private void CancelCellTextDrag()
     {
         if (_cellTextDrag is not { } drag) return;

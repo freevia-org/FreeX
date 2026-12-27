@@ -81,6 +81,42 @@ public sealed class FormControlListPickerTests
         return true;
     }, CancellationToken.None);
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task ScrollBar_TrackClickPagesAndThumbDragCommitsOnce(bool horizontal) => Session.Dispatch(() =>
+    {
+        var control = new FormControlModel
+        {
+            Kind = FormControlKind.ScrollBar, Min = 0, Max = 100, Value = 50, PageChange = 15
+        };
+        var targets = new List<int>();
+        var visual = new FormControlVisual(control, 1, (model, plan) =>
+        {
+            if (plan.TargetValue is { } target) { targets.Add(target); model.Value = target; }
+        }) { Width = horizontal ? 200 : 20, Height = horizontal ? 20 : 200 };
+        var canvas = new Canvas();
+        canvas.Children.Add(visual);
+        var window = new Window { Width = 220, Height = 220, Content = canvas };
+        window.Show();
+        try
+        {
+            Point At(double axis) => horizontal ? new Point(axis, 10) : new Point(10, axis);
+            window.MouseDown(At(40), MouseButton.Left);
+            window.MouseUp(At(40), MouseButton.Left);
+            Assert.Equal(new[] { 35 }, targets);
+
+            // The thumb begins at 20 + 0.35 * 140 and is 20 units long.
+            window.MouseDown(At(79), MouseButton.Left);
+            window.MouseMove(At(149), RawInputModifiers.LeftMouseButton);
+            Assert.Single(targets);
+            window.MouseUp(At(149), MouseButton.Left);
+            Assert.Equal(new[] { 35, 85 }, targets);
+            return true;
+        }
+        finally { window.Close(); }
+    }, CancellationToken.None);
+
     [Fact]
     public Task KeyboardToggleRetainsFocusAfterWorksheetRefresh() => Session.Dispatch(() =>
     {

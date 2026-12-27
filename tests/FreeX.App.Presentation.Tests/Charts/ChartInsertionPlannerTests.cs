@@ -86,7 +86,8 @@ public sealed class ChartInsertionPlannerTests
         chart.DataRange.Should().Be(expectedRange);
         chart.Left.Should().Be(plan.Placement.Left);
         chart.Top.Should().Be(plan.Placement.Top);
-        chart.Title.Should().Be("Chart");
+        chart.Title.Should().Be("Sales", "Excel titles a new one-series chart with its series name");
+        chart.ShowLegend.Should().BeFalse("Excel shows no legend on a new one-series chart");
     }
 
     [Fact]
