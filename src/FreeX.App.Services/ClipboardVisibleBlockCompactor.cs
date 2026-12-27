@@ -112,14 +112,75 @@ public static class ClipboardVisibleBlockCompactor
             range.Start,
             new CellAddress(range.End.Sheet, range.Start.Row + (uint)visibleRows.Count - 1, range.Start.Col + (uint)cols.Count - 1));
 
+        var segments = BuildSegments(visibleRows, cols, range.Start.Sheet, rowIndex, colIndex);
         return snapshot with
         {
             SourceRange = compactRange,
             Cells = cells,
             PictureCells = pictures,
             SourceAreas = null,
-            SourceSheet = snapshot.SourceSheet is null ? null : RemapRichContent(snapshot.SourceSheet, Map),
+            SourceSheet = snapshot.SourceSheet is null ? null : RemapRichContent(snapshot.SourceSheet, Map, segments),
         };
+    }
+
+    /// <summary>A copied rectangle that moves as one piece, and how far it moves.</summary>
+    private readonly record struct Segment(GridRange Source, int RowDelta, int ColDelta);
+
+    private static List<Segment> BuildSegments(
+        List<uint> rows, List<uint> cols, SheetId sheet,
+        Dictionary<uint, uint> rowIndex, Dictionary<uint, uint> colIndex)
+    {
+        static List<(uint Start, uint End)> Runs(List<uint> values)
+        {
+            var runs = new List<(uint, uint)>();
+            var start = values[0];
+            var previous = values[0];
+            foreach (var value in values.Skip(1))
+            {
+                if (value != previous + 1)
+                {
+                    runs.Add((start, previous));
+                    start = value;
+                }
+                previous = value;
+            }
+            runs.Add((start, previous));
+            return runs;
+        }
+
+        var segments = new List<Segment>();
+        foreach (var (rowStart, rowEnd) in Runs(rows))
+        foreach (var (colStart, colEnd) in Runs(cols))
+        {
+            segments.Add(new Segment(
+                new GridRange(new CellAddress(sheet, rowStart, colStart), new CellAddress(sheet, rowEnd, colEnd)),
+                (int)rowIndex[rowStart] - (int)rowStart,
+                (int)colIndex[colStart] - (int)colStart));
+        }
+
+        return segments;
+    }
+
+    /// <summary>Moves each part of a rule's ranges that was copied along with its piece of the block.</summary>
+    private static List<GridRange> RemapRanges(IEnumerable<GridRange> ranges, List<Segment> segments)
+    {
+        var result = new List<GridRange>();
+        foreach (var range in ranges)
+        foreach (var segment in segments)
+        {
+            if (range.Start.Sheet != segment.Source.Start.Sheet || !range.Overlaps(segment.Source))
+                continue;
+
+            var top = Math.Max(range.Start.Row, segment.Source.Start.Row);
+            var bottom = Math.Min(range.End.Row, segment.Source.End.Row);
+            var left = Math.Max(range.Start.Col, segment.Source.Start.Col);
+            var right = Math.Min(range.End.Col, segment.Source.End.Col);
+            result.Add(new GridRange(
+                new CellAddress(range.Start.Sheet, (uint)(top + segment.RowDelta), (uint)(left + segment.ColDelta)),
+                new CellAddress(range.Start.Sheet, (uint)(bottom + segment.RowDelta), (uint)(right + segment.ColDelta))));
+        }
+
+        return result;
     }
 
     private static IEnumerable<uint> Span(uint start, uint end)
@@ -128,7 +189,7 @@ public static class ClipboardVisibleBlockCompactor
             yield return value;
     }
 
-    private static Sheet RemapRichContent(Sheet source, Func<CellAddress, CellAddress?> map)
+    private static Sheet RemapRichContent(Sheet source, Func<CellAddress, CellAddress?> map, List<Segment> segments)
     {
         var remapped = new Sheet(source.Id, source.Name);
         foreach (var region in source.MergedRegions)
@@ -140,10 +201,25 @@ public static class ClipboardVisibleBlockCompactor
                 remapped.AddMergedRegion(new GridRange(start, end));
             }
         }
+        // Excel moves validation and conditional formatting with the pasted block: keep the part
+        // of each rule that was copied, in the block's coordinates.
         foreach (var rule in source.DataValidations)
-            remapped.DataValidations.Add(rule);
+        {
+            var ranges = RemapRanges([rule.AppliesTo, .. rule.AdditionalRanges], segments);
+            if (ranges.Count > 0)
+                remapped.DataValidations.Add(rule.CloneForRanges(ranges[0], ranges.Skip(1), rule.Id));
+        }
+
         foreach (var rule in source.ConditionalFormats)
-            remapped.ConditionalFormats.Add(rule);
+        {
+            var ranges = RemapRanges(rule.AllRanges, segments);
+            if (ranges.Count == 0)
+                continue;
+            var clone = rule.Clone();
+            clone.AppliesTo = ranges[0];
+            clone.AdditionalRanges = ranges.Count > 1 ? ranges.Skip(1).ToArray() : null;
+            remapped.ConditionalFormats.Add(clone);
+        }
 
         foreach (var (address, comment) in source.Comments)
         {

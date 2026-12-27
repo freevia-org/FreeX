@@ -81,6 +81,7 @@ public static partial class FormulaRangeAutoExtender
         var extended = Cell.FromFormula(result.ToString());
         extended.StyleId = formulaCell.StyleId;
         extended.ArrayMode = formulaCell.ArrayMode;
+        extended.IgnoreFormulaError = formulaCell.IgnoreFormulaError;
         return (formulaAddress, extended);
     }
 

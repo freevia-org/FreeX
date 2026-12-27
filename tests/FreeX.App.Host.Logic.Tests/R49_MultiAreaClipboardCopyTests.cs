@@ -24,7 +24,7 @@ namespace FreeX.App.Host.Tests;
 public sealed class R49_MultiAreaClipboardCopyTests
 {
     [Fact]
-    public void ExecuteCopy_MultiAreaSelection_PastesBothAreasAtDestination_LeavesGapUntouched()
+    public void ExecuteCopy_MultiAreaSelection_PastesBothAreasAtDestination_JoinedIntoOneBlock()
     {
         StaTestRunner.Run(() =>
         {
@@ -67,17 +67,16 @@ public sealed class R49_MultiAreaClipboardCopyTests
                 sheet.GetCell(2, 5)!.Value.Should().Be(new NumberValue(2));
                 sheet.GetCell(3, 5)!.Value.Should().Be(new NumberValue(3));
 
-                // Column C's data (shifted to column G = 7) must ALSO be present -- this is exactly
-                // the area that was silently dropped before the fix.
-                sheet.GetCell(1, 7)!.Value.Should().Be(new NumberValue(10));
-                sheet.GetCell(2, 7)!.Value.Should().Be(new NumberValue(20));
-                sheet.GetCell(3, 7)!.Value.Should().Be(new NumberValue(30));
+                // Column C's data must ALSO be present: as in Excel, the two areas join into one
+                // block, so it lands right next to column A's data, in column F.
+                sheet.GetCell(1, 6)!.Value.Should().Be(new NumberValue(10));
+                sheet.GetCell(2, 6)!.Value.Should().Be(new NumberValue(20));
+                sheet.GetCell(3, 6)!.Value.Should().Be(new NumberValue(30));
 
-                // The gap column B's shifted position (column F = 6) was never part of either
-                // selected area, so it must be left untouched/blank.
-                (sheet.GetCell(1, 6)?.Value ?? BlankValue.Instance).Should().Be(BlankValue.Instance);
-                (sheet.GetCell(2, 6)?.Value ?? BlankValue.Instance).Should().Be(BlankValue.Instance);
-                (sheet.GetCell(3, 6)?.Value ?? BlankValue.Instance).Should().Be(BlankValue.Instance);
+                // Nothing is written past the joined block.
+                (sheet.GetCell(1, 7)?.Value ?? BlankValue.Instance).Should().Be(BlankValue.Instance);
+                (sheet.GetCell(2, 7)?.Value ?? BlankValue.Instance).Should().Be(BlankValue.Instance);
+                (sheet.GetCell(3, 7)?.Value ?? BlankValue.Instance).Should().Be(BlankValue.Instance);
             }
             finally
             {
