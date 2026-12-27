@@ -76,6 +76,7 @@ public static class ChartFormatPanePlanner
     public const string RowCategoryLabelInterval = "categoryLabelInterval";
     public const string RowCategoryTickInterval = "categoryTickInterval";
     public const string RowGridlines = "gridlines";
+    public const string RowMinorGridlines = "minorGridlines";
     public const string RowMinimum = "minimum";
     public const string RowMaximum = "maximum";
     public const string RowMajorUnit = "majorUnit";
@@ -181,6 +182,8 @@ public static class ChartFormatPanePlanner
             case ChartElementKind.ValueAxis:
             case ChartElementKind.CategoryGridlines:
             case ChartElementKind.ValueGridlines:
+            case ChartElementKind.CategoryMinorGridlines:
+            case ChartElementKind.ValueMinorGridlines:
                 AddAxisRows(rows, chart, element);
                 break;
             case ChartElementKind.SecondaryValueAxis:
@@ -344,6 +347,8 @@ public static class ChartFormatPanePlanner
                     : null;
             case RowGridlines:
                 return horizontal ? new ChartLayoutOptions(ShowXAxisMajorGridlines: on) : new ChartLayoutOptions(ShowYAxisMajorGridlines: on);
+            case RowMinorGridlines:
+                return horizontal ? new ChartLayoutOptions(ShowXAxisMinorGridlines: on) : new ChartLayoutOptions(ShowYAxisMinorGridlines: on);
             case RowMinimum:
                 return TryNumber(value, double.MinValue, double.MaxValue, out var min)
                     ? element.Kind == ChartElementKind.SecondaryValueAxis
@@ -371,7 +376,8 @@ public static class ChartFormatPanePlanner
             case RowAxisReverseOrder:
             {
                 if (element.Kind is not (ChartElementKind.CategoryAxis or ChartElementKind.ValueAxis or
-                    ChartElementKind.SecondaryValueAxis or ChartElementKind.CategoryGridlines or ChartElementKind.ValueGridlines))
+                    ChartElementKind.SecondaryValueAxis or ChartElementKind.CategoryGridlines or ChartElementKind.ValueGridlines or
+                    ChartElementKind.CategoryMinorGridlines or ChartElementKind.ValueMinorGridlines))
                     return null;
                 var secondary = element.Kind == ChartElementKind.SecondaryValueAxis;
                 var current = ChartAxisPositionSettings.Read(chart, horizontal, secondary);
@@ -385,7 +391,7 @@ public static class ChartFormatPanePlanner
                         Crosses = crosses,
                         CrossesAt = crosses == ChartAxisCrosses.Custom
                             ? current.CrossesAt ?? (secondary ? chart.YAxisCrossesAt : null) ??
-                              ((element.Kind is ChartElementKind.CategoryAxis or ChartElementKind.CategoryGridlines) && !chart.XAxisIsDateAxis ? 1 : 0)
+                              ((element.Kind is ChartElementKind.CategoryAxis or ChartElementKind.CategoryGridlines or ChartElementKind.CategoryMinorGridlines) && !chart.XAxisIsDateAxis ? 1 : 0)
                             : null,
                     };
                 }
@@ -407,7 +413,8 @@ public static class ChartFormatPanePlanner
             case RowShowDisplayUnitLabel:
             {
                 if (element.Kind is not (ChartElementKind.CategoryAxis or ChartElementKind.ValueAxis or
-                    ChartElementKind.SecondaryValueAxis or ChartElementKind.CategoryGridlines or ChartElementKind.ValueGridlines))
+                    ChartElementKind.SecondaryValueAxis or ChartElementKind.CategoryGridlines or ChartElementKind.ValueGridlines or
+                    ChartElementKind.CategoryMinorGridlines or ChartElementKind.ValueMinorGridlines))
                     return null;
                 var secondary = element.Kind == ChartElementKind.SecondaryValueAxis;
                 var current = ChartAxisDisplayUnitSettings.Read(chart, horizontal, secondary);
@@ -789,6 +796,7 @@ public static class ChartFormatPanePlanner
             rows.Add(Number(RowCategoryTickInterval, "ChartFormatPane_CategoryTickInterval", chart.XAxisTickMarkSkip));
         }
         rows.Add(Toggle(RowGridlines, "ChartFormatPane_MajorGridlines", horizontal ? chart.ShowXAxisMajorGridlines : chart.ShowYAxisMajorGridlines));
+        rows.Add(Toggle(RowMinorGridlines, "ChartFormatPane_MinorGridlines", horizontal ? chart.ShowXAxisMinorGridlines : chart.ShowYAxisMinorGridlines));
         AddPositionRows(rows, ChartAxisPositionSettings.Read(chart, horizontal), horizontal ? chart.XAxisReverseOrder : chart.YAxisReverseOrder);
 
         var supportsBounds = horizontal
