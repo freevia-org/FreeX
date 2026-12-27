@@ -22292,4 +22292,16 @@ and {0} more.</value>
   <data name="ChartFormatPane_AxisMinorUnit" xml:space="preserve">
     <value>Minor u_nit</value>
   </data>
+  <data name="ChartFormatPane_AxisLabelPosition" xml:space="preserve">
+    <value>Label position</value>
+  </data>
+  <data name="ChartFormatPane_AxisLabelNextTo" xml:space="preserve">
+    <value>Next to axis</value>
+  </data>
+  <data name="ChartFormatPane_AxisLabelLow" xml:space="preserve">
+    <value>Low</value>
+  </data>
+  <data name="ChartFormatPane_AxisLabelHigh" xml:space="preserve">
+    <value>High</value>
+  </data>
 </root>

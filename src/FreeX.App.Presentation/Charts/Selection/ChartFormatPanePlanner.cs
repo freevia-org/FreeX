@@ -72,6 +72,7 @@ public static class ChartFormatPanePlanner
     public const string RowShowLabels = "showLabels";
     public const string RowLabelFontSize = "labelFontSize";
     public const string RowLabelAngle = "labelAngle";
+    public const string RowAxisLabelPosition = "axisLabelPosition";
     public const string RowMajorTickStyle = "majorTickStyle";
     public const string RowMinorTickStyle = "minorTickStyle";
     public const string RowMinorUnit = "minorUnit";
@@ -346,6 +347,14 @@ public static class ChartFormatPanePlanner
                 return TryInteger(value, 0, int.MaxValue, out var tickInterval) ? new ChartLayoutOptions(XAxisTickMarkSkip: tickInterval) : null;
             case RowCategoryLabelOffset:
                 return TryInteger(value, 0, 1000, out var offset) ? new ChartLayoutOptions(XAxisLabelOffset: offset) : null;
+            case RowAxisLabelPosition:
+                if (!Enum.TryParse<ChartAxisTickLabelPosition>(value, out var axisLabelPosition) ||
+                    !Enum.IsDefined(axisLabelPosition) || value != axisLabelPosition.ToString())
+                    return null;
+                return element.Kind == ChartElementKind.SecondaryValueAxis
+                    ? new ChartLayoutOptions { SecondaryAxisTickLabelPosition = axisLabelPosition }
+                    : horizontal ? new ChartLayoutOptions { XAxisTickLabelPosition = axisLabelPosition }
+                    : new ChartLayoutOptions { YAxisTickLabelPosition = axisLabelPosition };
             case RowLabelAngle:
                 return TryNumber(value, ChartAxisPlanner.MinLabelAngle, ChartAxisPlanner.MaxLabelAngle, out var angle)
                     ? element.Kind == ChartElementKind.SecondaryValueAxis
@@ -836,6 +845,7 @@ public static class ChartFormatPanePlanner
         var horizontal = ChartElementCommandPlanner.IsHorizontalAxis(chart, element.Kind);
         rows.Add(Toggle(RowShowLabels, "ChartFormatPane_ShowAxisLabels", horizontal ? chart.ShowXAxisLabels : chart.ShowYAxisLabels));
         rows.Add(Number(RowLabelFontSize, "ChartFormatPane_LabelFontSize", horizontal ? chart.XAxisLabelFontSize : chart.YAxisLabelFontSize));
+        AddAxisLabelPositionRow(rows, horizontal ? chart.XAxisTickLabelPosition : chart.YAxisTickLabelPosition);
         AddAxisTextAndTickRows(rows,
             horizontal ? chart.XAxisLabelAngle : chart.YAxisLabelAngle,
             horizontal ? chart.XAxisMajorTickStyle : chart.YAxisMajorTickStyle,
@@ -883,6 +893,7 @@ public static class ChartFormatPanePlanner
         rows.Add(PreciseNumber(RowMinorUnit, "ChartFormatPane_AxisMinorUnit", chart.SecondaryAxisMinorUnit));
         rows.Add(Number(RowLabelFontSize, "ChartFormatPane_LabelFontSize",
             ChartAxisLabelStyle.FontSize(chart, horizontal: false, secondary: true)));
+        AddAxisLabelPositionRow(rows, chart.SecondaryAxisTickLabelPosition ?? chart.YAxisTickLabelPosition);
         AddAxisTextAndTickRows(rows, chart.SecondaryAxisLabelAngle ?? chart.YAxisLabelAngle,
             chart.SecondaryAxisMajorTickStyle ?? chart.YAxisMajorTickStyle,
             chart.SecondaryAxisMinorTickStyle ?? chart.YAxisMinorTickStyle);
@@ -890,6 +901,17 @@ public static class ChartFormatPanePlanner
         rows.Add(Button(RowResetBounds, "ChartFormatPane_ResetBounds"));
         AddDisplayUnitRows(rows, ChartAxisDisplayUnitSettings.Read(chart, false, true));
     }
+
+    private static readonly IReadOnlyList<ChartFormatPaneChoice> AxisLabelPositionChoices =
+    [
+        new(nameof(ChartAxisTickLabelPosition.NextTo), "ChartFormatPane_AxisLabelNextTo"),
+        new(nameof(ChartAxisTickLabelPosition.Low), "ChartFormatPane_AxisLabelLow"),
+        new(nameof(ChartAxisTickLabelPosition.High), "ChartFormatPane_AxisLabelHigh"),
+    ];
+
+    private static void AddAxisLabelPositionRow(List<ChartFormatPaneRow> rows, ChartAxisTickLabelPosition position) =>
+        rows.Add(new(RowAxisLabelPosition, "ChartFormatPane_AxisLabelPosition", ChartFormatRowKind.Choice,
+            position.ToString(), AxisLabelPositionChoices));
 
     private static readonly IReadOnlyList<ChartFormatPaneChoice> TickStyleChoices =
     [

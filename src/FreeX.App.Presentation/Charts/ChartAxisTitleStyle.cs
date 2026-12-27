@@ -48,7 +48,7 @@ public static class ChartAxisTitleStyle
         const double tickLength = 4;
         var horizontal = axis.Side is AxisSide.Bottom or AxisSide.Top;
         var groupExtent = axis.GroupLabels.Select(label => label.OutwardOffset + label.Extent).DefaultIfEmpty(0).Max();
-        if (ChartAxisLabelPlacement.ResolveSide(axis.Side, ChartAxisLabelPlacement.GetPosition(chart, axis.Side)) != axis.Side)
+        if (ChartAxisLabelPlacement.ResolveSide(axis.Side, ChartAxisLabelPlacement.GetPosition(chart, axis.Side, secondary)) != axis.Side)
             groupExtent = 0;
         var categoryGap = categoryAxis && chart.Type is not (ChartType.Scatter or ChartType.Bubble)
             ? Math.Max(0, ChartAxisLabelPlacement.CategoryGap(ChartAxisLabelStyle.FontSize(chart, horizontal), chart.XAxisLabelOffset) - tickLength - 1)
