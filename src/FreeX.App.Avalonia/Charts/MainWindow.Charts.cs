@@ -2,6 +2,7 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
+using Avalonia.Threading;
 
 using FreeX.App.Avalonia.Charts;
 using FreeX.App.Presentation.Charts;
@@ -467,14 +468,30 @@ public sealed partial class MainWindow
             return;
         }
 
+        SelectInsertedChart(command.ChartId);
+        RefreshShell(UiText.Format("ChartLoc_InsertedChartFrom", chartType, FormatCellReference(range.Start)));
+    }
+
+    private void SelectInsertedChart(Guid chartId)
+    {
         ClearSelectedDrawingObject();
         _selectedDrawingObjectKind = SelectionPaneObjectKind.Chart;
-        _selectedDrawingObjectId = command.ChartId;
-        _selectedChartElementChartId = command.ChartId;
+        _selectedDrawingObjectId = chartId;
+        _selectedChartElementChartId = chartId;
         _ribbonContextSource.OnDrawingObjectSelected(SelectionPaneObjectKind.Chart);
         RefreshTableContextualTab();
         RefreshPivotContextualTab();
-        RefreshShell(UiText.Format("ChartLoc_InsertedChartFrom", chartType, FormatCellReference(range.Start)));
     }
+
+    private void SelectRibbonInsertedChart(Guid chartId) =>
+        // The ribbon menu's close and focus events run after the command and clear the drawing selection.
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (_session.ActiveSheet.Charts.All(chart => chart.Id != chartId))
+                return;
+
+            SelectInsertedChart(chartId);
+            RefreshShell(UiText.Get("MainLoc_Ready"));
+        }, DispatcherPriority.Background);
 
 }

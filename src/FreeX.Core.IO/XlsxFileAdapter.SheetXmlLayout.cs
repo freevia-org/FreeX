@@ -43,6 +43,7 @@ public sealed partial class XlsxFileAdapter
         uint? ViewLeftCol,
         uint? ActiveRow,
         uint? ActiveCol,
+        string? SelectionReference,
         NativeXmlPreserveBag? PrintOptionsMetadata,
         WorksheetAutoFilterModel? AutoFilter,
         bool? UsePrinterDefaults,
@@ -349,7 +350,10 @@ public sealed partial class XlsxFileAdapter
         }
         var pane = sheetView?.Element(worksheetNs + "pane");
         var viewTopLeft = ParseOptionalCellReference(sheetView?.Attribute("topLeftCell")?.Value);
-        var activeCell = ReadActiveSelectionCell(sheetView, pane, worksheetNs);
+        var activeSelection = FindActiveSelection(sheetView, pane, worksheetNs);
+        var activeCell = activeSelection is null
+            ? null
+            : ParseOptionalCellReference(activeSelection.Attribute("activeCell")?.Value);
         var background = XlsxWorksheetBackgroundReaderWriter.Read(archive, worksheetPath, worksheetXml);
         var headerFooterPictures = XlsxHeaderFooterPictureReaderWriter.Read(archive, worksheetPath, worksheetXml);
         var drawingParts = XlsxWorksheetDrawingPartReader.ReadParts(archive, worksheetPath, worksheetXml, warnings);
@@ -448,6 +452,7 @@ public sealed partial class XlsxFileAdapter
             viewTopLeft?.Col,
             activeCell?.Row,
             activeCell?.Col,
+            activeSelection?.Attribute("sqref")?.Value,
             XlsxWorksheetLayoutMetadataReader.ReadWorksheetPrintOptionsMetadata(printOptions),
             autoFilter,
             ParseOptionalBool(pageSetup?.Attribute("usePrinterDefaults")?.Value),
@@ -861,7 +866,7 @@ public sealed partial class XlsxFileAdapter
         return null;
     }
 
-    private static CellAddress? ReadActiveSelectionCell(XElement? sheetView, XElement? pane, XNamespace worksheetNs)
+    private static XElement? FindActiveSelection(XElement? sheetView, XElement? pane, XNamespace worksheetNs)
     {
         if (sheetView is null)
             return null;
@@ -890,11 +895,10 @@ public sealed partial class XlsxFileAdapter
                 selectionPaneName = "topLeft";
 
             if (string.Equals(selectionPaneName, activePaneName, StringComparison.Ordinal))
-                return ParseOptionalCellReference(activeCell);
+                return selection;
         }
 
-        var fallbackActiveCell = fallbackSelection?.Attribute("activeCell")?.Value;
-        return string.IsNullOrWhiteSpace(fallbackActiveCell) ? null : ParseOptionalCellReference(fallbackActiveCell);
+        return fallbackSelection;
     }
 
     private static XElement? FindNormalCellStyle(XElement stylesRoot, XNamespace ns)

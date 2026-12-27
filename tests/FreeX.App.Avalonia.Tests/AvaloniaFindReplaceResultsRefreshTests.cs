@@ -145,6 +145,8 @@ public sealed class AvaloniaFindReplaceResultsRefreshTests
                     AutomationProperties.GetAutomationId(w) == "FindReplaceDialog");
                 Find<TextBox>(dialog, "FindReplaceFindBox").Text = "alpha";
                 Click(dialog, "FindReplaceFindAllButton");
+                foreach (var combo in dialog.GetVisualDescendants().OfType<ComboBox>().Where(box => box.Parent is Grid))
+                    Grid.GetColumn(combo).Should().BeGreaterThan(0, "option boxes must not cover their labels");
                 var results = Find<ListBox>(dialog, "FindReplaceResultsList");
                 results.SelectedIndex = 0;
                 await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);

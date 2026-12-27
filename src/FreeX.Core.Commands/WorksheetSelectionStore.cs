@@ -12,6 +12,10 @@ public sealed record WorksheetSelectionSnapshot(
     GridRange PrimaryRange,
     IReadOnlyList<GridRange>? AdditionalRanges)
 {
+    /// <summary>Every selected area: the additional ranges when there are any, else the primary range.</summary>
+    public IReadOnlyList<GridRange> SelectionRanges =>
+        AdditionalRanges is { Count: > 0 } ? AdditionalRanges : [PrimaryRange];
+
     /// <summary>
     /// Rewrites this snapshot onto <paramref name="targetSheet"/>, preserving row/column
     /// coordinates. Used to mirror the selection across a grouped set of sheets, the way

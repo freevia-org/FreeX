@@ -356,6 +356,12 @@ public sealed partial class Sheet
     }
 
     /// <summary>
+    /// Saved selection areas from the worksheet view, when present. The active cell is stored separately in
+    /// <see cref="ActiveRow"/>/<see cref="ActiveCol"/>; areas that do not contain it are stale and ignored.
+    /// </summary>
+    public IReadOnlyList<GridRange>? SavedSelectionRanges { get; set; }
+
+    /// <summary>
     /// True when this sheet is authored right-to-left (OOXML <c>sheetView/@rightToLeft</c>), as Excel
     /// sets via Page Layout &gt; Sheet Right-to-Left for Arabic/Hebrew workbooks. Mirrors column order
     /// (column A on the right), header side, and scrollbar side; consumers that render the grid or

@@ -16,17 +16,16 @@ using AvaloniaHorizontalAlignment = Avalonia.Layout.HorizontalAlignment;
 namespace FreeX.App.Avalonia;
 
 /// <summary>
-/// Insert ▸ Slicer / Insert ▸ Timeline for the active PivotTable. Both commands resolve the active (or first)
-/// pivot on the active sheet and present the WPF dialog shape: an editable field combo (the pivot's source
-/// fields, or a typed field name) and a caption box seeded with the default control name, then create the
-/// slicer or timeline for that field under that caption through shared application plans.
+/// Insert ▸ Slicer supports the active structured table and PivotTable; Insert ▸ Timeline remains PivotTable-only.
+/// The slicer dialog offers table or pivot source fields and creates the matching model-backed control through
+/// shared application plans. Both flows use the WPF dialog shape: an editable field combo and a caption box.
 /// The Core command behind each plan validates the field and the name (and that a
 /// timeline field actually contains dates) and surfaces an error if not; the shell relays that message rather
 /// than crashing. When no pivot is present, the shell just shows an explanatory status line.
 /// </summary>
 public sealed partial class MainWindow
 {
-    /// <summary>Opens the Insert Slicer field picker for the active PivotTable (Insert-tab ribbon button).</summary>
+    /// <summary>Opens the Insert Slicer field picker for the active table or PivotTable.</summary>
     private void InsertSlicer() => RunGuarded(ShowInsertSlicerDialogAsync);
 
     /// <summary>Opens the Insert Timeline field picker for the active PivotTable (Insert-tab ribbon button).</summary>
@@ -50,6 +49,36 @@ public sealed partial class MainWindow
     {
         if (_isOpening || _isSaving || !TryCommitPendingFormulaEdit())
             return;
+
+        // Excel offers the same Insert Slicer command for Tables and PivotTables. Prefer the selected
+        // structured table when the active cell is inside one; otherwise retain the PivotTable fallback.
+        if (TryGetActiveStructuredTable(out var table))
+        {
+            var tableFields = table.Columns
+                .Select(column => column.Name)
+                .Where(field => !string.IsNullOrWhiteSpace(field))
+                .ToList();
+            if (tableFields.Count == 0)
+            {
+                RefreshShell(UiText.Get("PivotLoc_NoFieldsToSlice"));
+                return;
+            }
+
+            await ShowInsertPivotControlDialogAsync(
+                tableFields,
+                new InsertPivotControlDialogText(
+                    TitleKey: "PivotSlicerTimeline_InsertSlicer",
+                    GroupKey: "PivotSlicerTimeline_ChooseFieldsGroup",
+                    FieldLabelKey: "PivotSlicerTimeline_FieldToConnectLabel",
+                    CaptionLabelKey: "PivotSlicerTimeline_SlicerCaptionLabel",
+                    DefaultNameKey: "PivotSlicerTimeline_DefaultSlicerName",
+                    MissingFieldKey: "PivotSlicerTimeline_SelectFieldToConnect",
+                    MissingCaptionKey: "PivotSlicerTimeline_EnterSlicerCaption"),
+                automationPrefix: "InsertSlicer",
+                (string fieldName, string caption, out string error) =>
+                    TryInsertTableSlicerControl(table, fieldName, caption, out error));
+            return;
+        }
 
         var pivot = ResolveInsertControlPivot();
         if (pivot is null)
@@ -131,6 +160,30 @@ public sealed partial class MainWindow
         PivotApplication.ReadSourceHeaders(new PivotApplicationTarget(_session.ActiveSheet, pivot))
             .Where(header => !string.IsNullOrWhiteSpace(header))
             .ToList();
+
+    private bool TryInsertTableSlicerControl(StructuredTableModel table, string fieldName, string caption, out string error)
+    {
+        var column = table.Columns.FirstOrDefault(candidate =>
+            string.Equals(candidate.Name, fieldName.Trim(), StringComparison.CurrentCultureIgnoreCase));
+        if (column is null)
+        {
+            error = UiText.Get("PivotSlicerTimeline_SelectFieldToConnect");
+            return false;
+        }
+
+        _slicerTimelinePaneDismissed = false;
+        var outcome = PivotApplication.Execute(
+            PivotApplication.PlanInsertTableSlicer(table, column.Id, caption));
+        if (!outcome.Success)
+        {
+            error = outcome.Message?.Detail ?? UiText.Format("PivotLoc_CouldNotInsertSlicer", fieldName);
+            return false;
+        }
+
+        error = string.Empty;
+        RefreshShell(UiText.Format("PivotLoc_InsertedSlicerFor", fieldName));
+        return true;
+    }
 
     /// <summary>
     /// The WPF InsertSlicerDialog / InsertTimelineDialog shape: one captioned group box holding an editable
