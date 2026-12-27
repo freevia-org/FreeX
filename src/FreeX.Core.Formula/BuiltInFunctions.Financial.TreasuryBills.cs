@@ -19,7 +19,7 @@ public static partial class BuiltInFunctions
         double discount = ToNumber(discountValue);
         if (!double.IsFinite(settlement) || !double.IsFinite(maturity) || !double.IsFinite(discount))
             return ErrorValue.Num;
-        if (discount <= 0 || discount >= 1) return ErrorValue.Num;
+        if (discount <= 0) return ErrorValue.Num;
         if (!TryGetFinancialDate(settlement, out DateTime sd, uses1904DateSystem) ||
             !TryGetFinancialDate(maturity, out DateTime md, uses1904DateSystem)) return ErrorValue.Num;
         // Serial subtraction includes Excel's fictitious 1900-02-29.
@@ -27,7 +27,13 @@ public static partial class BuiltInFunctions
         // A treasury bill runs at most one CALENDAR year (maturity up to settlement + 1 year, 366 days in a leap year).
         if (dsm <= 0 || (sd.Year < 9999 && md > sd.AddYears(1))) return ErrorValue.Num;
         if (dsm <= 182)
-            return NumberResult((365 * discount) / (360 - discount * dsm));
+        {
+            double denominator = 360 - discount * dsm;
+            // Excel returns zero for a zero bill price and rejects a negative price.
+            if (denominator < 0) return ErrorValue.Num;
+            if (denominator == 0) return new NumberValue(0);
+            return NumberResult((365 * discount) / denominator);
+        }
 
         // 182 < DSM <= 365: Excel's documented bond-equivalent-yield quadratic.
         // P = TBILLPRICE(settlement, maturity, discount); M = DSM.
@@ -60,7 +66,7 @@ public static partial class BuiltInFunctions
         // A treasury bill runs at most one CALENDAR year (maturity up to settlement + 1 year, 366 days in a leap year).
         if (dsm <= 0 || (sd.Year < 9999 && md > sd.AddYears(1))) return ErrorValue.Num;
         double price = 100 * (1 - discount * dsm / 360.0);
-        return price <= 0 ? ErrorValue.Num : NumberResult(price);
+        return price < 0 ? ErrorValue.Num : NumberResult(price);
     }
 
     private static ScalarValue Tbillyield(IReadOnlyList<ScalarValue> args, IEvalContext ctx)

@@ -410,7 +410,7 @@ public static partial class BuiltInFunctions
             "M"  => new NumberValue(MonthDiff(start, end, startDay, endDay)),
             "Y"  => new NumberValue(YearDiff(start, end, startDay, endDay)),
             "YM" => new NumberValue((int)MonthDiff(start, end, startDay, endDay) % 12),
-            "YD" => DateDifYD(start, end, startDay, uses1904DateSystem),
+            "YD" => DateDifYD(start, end, startDay, Math.Floor(ToNumber(endValue)), uses1904DateSystem),
             "MD" => DateDifMD(end, startDay, endDay),
             _    => ErrorValue.Num
         };
@@ -440,28 +440,33 @@ public static partial class BuiltInFunctions
         return years;
     }
 
-    private static ScalarValue DateDifYD(DateTime start, DateTime end, int startDay, bool uses1904DateSystem)
+    private static ScalarValue DateDifYD(DateTime start, DateTime end, int startDay, double endSerial, bool uses1904DateSystem)
     {
         try
         {
+            // Excel's 1900 calendar includes February 29, which DateTime represents as February 28.
+            bool IsExcelLeapYear(int year) => DateTime.IsLeapYear(year) || (!uses1904DateSystem && year == 1900);
+            double AnniversarySerial(int year, int month, int day) =>
+                !uses1904DateSystem && year == 1900 && month == 2 && day == 29
+                    ? 60 : DateToSerial(new DateTime(year, month, day), uses1904DateSystem);
+
             // Excel's YD calculation has a discontinuity for a Feb 29 start
             // when the ending year is not a leap year. On Feb 28 it counts
             // from the previous year's February anniversary. On March 1–28
             // it counts from March 1. March 29 and later use the usual clamp.
-            if (start.Month == 2 && start.Day == 29 && !DateTime.IsLeapYear(end.Year))
+            if (start.Month == 2 && startDay == 29 && !IsExcelLeapYear(end.Year))
             {
                 if (end.Month == 2 && end.Day == 28)
                 {
                     int previousYear = end.Year - 1;
-                    var previousAnniversary = new DateTime(previousYear, 2, DateTime.DaysInMonth(previousYear, 2));
-                    return new NumberValue(DateToSerial(end, uses1904DateSystem) -
-                        DateToSerial(previousAnniversary, uses1904DateSystem));
+                    int previousDay = IsExcelLeapYear(previousYear) ? 29 : 28;
+                    return new NumberValue(endSerial - AnniversarySerial(previousYear, 2, previousDay));
                 }
 
                 if (end.Month == 3 && end.Day < 29)
                 {
                     var marchFirst = new DateTime(end.Year, 3, 1);
-                    return new NumberValue(DateToSerial(end, uses1904DateSystem) -
+                    return new NumberValue(endSerial -
                         DateToSerial(marchFirst, uses1904DateSystem));
                 }
             }
@@ -477,7 +482,9 @@ public static partial class BuiltInFunctions
                 clampedDay = Math.Min(startDay, DateTime.DaysInMonth(prevYear, start.Month));
                 anchor = new DateTime(prevYear, start.Month, clampedDay);
             }
-            return new NumberValue(DateToSerial(end, uses1904DateSystem) - DateToSerial(anchor, uses1904DateSystem));
+            double anchorSerial = start.Month == 2 && startDay == 29 && anchor.Year == 1900 && !uses1904DateSystem
+                ? 60 : DateToSerial(anchor, uses1904DateSystem);
+            return new NumberValue(endSerial - anchorSerial);
         }
         catch (ArgumentOutOfRangeException) { return ErrorValue.Num; }
     }

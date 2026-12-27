@@ -9,6 +9,49 @@ namespace FreeX.App.Host.Tests;
 
 public sealed class FindReplaceDialogXamlTests
 {
+    [Theory]
+    [InlineData(false, "FindBox")]
+    [InlineData(true, "ReplaceFindBox")]
+    public void ChangingSearchText_ClearsPreviousFindAllResults(bool replaceMode, string fieldName)
+    {
+        StaTestRunner.Run(() =>
+        {
+            var workbook = new Workbook("Book1");
+            var sheet = workbook.AddSheet("Sheet1");
+            sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new TextValue("foo"));
+            sheet.SetCell(new CellAddress(sheet.Id, 1, 2), new TextValue("bar"));
+            var commandBus = new CommandBus(_ => new TestCommandContext(workbook));
+            var dialog = new FindReplaceDialog(
+                () => workbook,
+                command => commandBus.Execute(workbook.Id, command),
+                _ => { },
+                replaceMode: replaceMode,
+                getCurrentSheetId: () => sheet.Id);
+            dialog.Show();
+            try
+            {
+                var search = GetPrivateControl<TextBox>(dialog, fieldName);
+                var results = GetPrivateControl<DataGrid>(dialog, "FindResultsGrid");
+                search.Text = "foo";
+                InvokePrivate(dialog, "FindAll_Click");
+                results.Items.Count.Should().Be(1);
+                results.Visibility.Should().Be(System.Windows.Visibility.Visible);
+
+                search.Text = "bar";
+                results.Items.Count.Should().Be(0);
+                results.Visibility.Should().Be(System.Windows.Visibility.Collapsed);
+
+                InvokePrivate(dialog, "FindAll_Click");
+                results.Items.Count.Should().Be(1);
+                results.Visibility.Should().Be(System.Windows.Visibility.Visible);
+            }
+            finally
+            {
+                dialog.Close();
+            }
+        });
+    }
+
     [Fact]
     public void ReplaceAll_RestoresDialogKeyboardFocus()
     {
