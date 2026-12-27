@@ -94,6 +94,43 @@ public sealed class DocumentNoteRegionPlannerWordMetricsTests
     }
 
     [Fact]
+    public void FootnoteRegion_UsesParagraphStyleWithoutAnAuthoredFontSize()
+    {
+        var document = TextDocument.CreateEmpty();
+        document.Styles["NoteLayout"] = new DocumentStyle
+        {
+            Id = "NoteLayout",
+            Name = "Note layout",
+            Paragraph = ParagraphFormatting.Default with
+            {
+                SpaceAfterPt = 6,
+                SpaceAfterIsSet = true,
+                LineRule = LineSpacingRule.Exact,
+                LineHeightPt = 12,
+                LineSpacingIsSet = true,
+                IndentLeftPt = 18,
+                FirstLineIndentPt = -9,
+                Alignment = TextAlignment.Justify,
+            },
+        };
+        var note = new Footnote(1);
+        note.Content.Add(new Paragraph("A short note") { StyleId = "NoteLayout" });
+        document.Footnotes[1] = note;
+
+        var plan = DocumentNoteRegionPlanner.BuildFootnoteRegion(document, [1], 1, 600);
+
+        plan.TextFontSizePt.Should().Be(DocumentNoteRegionPlanner.NoteTextFontSizePt);
+        plan.TextFontFamily.Should().BeNull();
+        plan.ExactLineHeightDip.Should().BeApproximately(12 * PxPerPoint, 0.01);
+        plan.RowGapDip.Should().BeApproximately(6 * PxPerPoint, 0.01);
+        plan.TextIndentDip.Should().BeApproximately(18 * PxPerPoint, 0.01);
+        plan.HangingDip.Should().BeApproximately(9 * PxPerPoint, 0.01);
+        plan.Justified.Should().BeTrue();
+        plan.Rows.Single().EstimatedHeightDip.Should().BeApproximately(12 * PxPerPoint, 0.01);
+        plan.EstimatedHeightDip.Should().BeApproximately(plan.SeparatorHeightDip + 18 * PxPerPoint, 0.01);
+    }
+
+    [Fact]
     public void SequentialBands_ContinueALongNote_OnTheNextPage_InWordOrder()
     {
         var longNote = string.Join(" ", Enumerable.Range(1, 400).Select(i => $"w{i:000}"));
