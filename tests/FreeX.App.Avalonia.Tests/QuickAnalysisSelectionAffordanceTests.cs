@@ -562,6 +562,25 @@ public sealed class QuickAnalysisSelectionAffordanceTests
                 await DrainAsync();
                 moveLeft.Handled.Should().BeTrue();
                 dataBars.IsFocused.Should().BeTrue();
+
+                var tabs = popup.Child!.GetVisualDescendants().OfType<TabControl>().Single();
+                tabs.SelectedIndex = 1;
+                await DrainAsync();
+                var selectedTab = tabs.Items.OfType<TabItem>().ElementAt(1);
+                selectedTab.Focus().Should().BeTrue();
+                var enterCategory = new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Down };
+                selectedTab.RaiseEvent(enterCategory);
+                await DrainAsync();
+                enterCategory.Handled.Should().BeTrue();
+                var firstTile = ((ScrollViewer)selectedTab.Content!).GetVisualDescendants()
+                    .OfType<Button>().First(button => button.IsEnabled);
+                firstTile.IsFocused.Should().BeTrue();
+                var returnToCategory = new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Up };
+                firstTile.RaiseEvent(returnToCategory);
+                await DrainAsync();
+                returnToCategory.Handled.Should().BeTrue();
+                selectedTab.IsFocused.Should().BeTrue();
+                GetPrivateField<Canvas>(window, "_quickAnalysisPreviewLayer").Should().BeNull();
             }
             finally
             {

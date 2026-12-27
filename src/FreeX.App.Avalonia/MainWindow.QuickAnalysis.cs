@@ -110,15 +110,7 @@ public sealed partial class MainWindow
         foreach (var group in shellPlan.Groups)
         {
             var buttonRow = new WrapPanel { Orientation = Orientation.Horizontal };
-            foreach (var item in group.Items)
-            {
-                var button = CreateQuickAnalysisItemButton(popup, item, previewInteraction);
-                if (item.IsEnabled && firstEnabledOption is null)
-                    firstEnabledOption = button;
-                buttonRow.Children.Add(button);
-            }
-
-            tabs.Items.Add(new TabItem
+            var tab = new TabItem
             {
                 Header = UiText.Get(group.TitleResourceKey),
                 Content = new ScrollViewer
@@ -126,7 +118,25 @@ public sealed partial class MainWindow
                     VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
                     Content = buttonRow,
                 },
-            });
+            };
+            foreach (var item in group.Items)
+            {
+                var button = CreateQuickAnalysisItemButton(popup, tab, item, previewInteraction);
+                if (item.IsEnabled && firstEnabledOption is null)
+                    firstEnabledOption = button;
+                buttonRow.Children.Add(button);
+            }
+            // Let keyboard users enter the selected category after switching tabs.
+            tab.KeyDown += (_, args) =>
+            {
+                if (args.Handled || args.KeyModifiers != KeyModifiers.None || args.Key != Key.Down ||
+                    !tab.IsFocused || !tab.IsSelected)
+                    return;
+                var first = buttonRow.Children.OfType<Button>().FirstOrDefault(button => button.IsEnabled);
+                if (first?.Focus(NavigationMethod.Directional) == true)
+                    args.Handled = true;
+            };
+            tabs.Items.Add(tab);
         }
 
         var closeButton = new Button { Content = UiText.Get("TableLoc_Close") };
@@ -208,7 +218,7 @@ public sealed partial class MainWindow
     }
 
     private Button CreateQuickAnalysisItemButton(
-        Popup popup, QuickAnalysisShellItemPlan item, QuickAnalysisPreviewInteraction previewInteraction)
+        Popup popup, TabItem tab, QuickAnalysisShellItemPlan item, QuickAnalysisPreviewInteraction previewInteraction)
     {
         var button = new Button
         {
@@ -224,7 +234,7 @@ public sealed partial class MainWindow
         ToolTip.SetTip(button, item.ToolTip);
         button.PointerEntered += (_, _) => previewInteraction.PointerEntered(button, item);
         button.PointerExited += (_, _) => previewInteraction.PointerExited(button);
-        button.KeyDown += (_, args) => MoveQuickAnalysisFocusWithArrow(button, args);
+        button.KeyDown += (_, args) => MoveQuickAnalysisFocusWithArrow(button, tab, args);
         button.GotFocus += (_, _) => previewInteraction.FocusGained(button, item);
         button.LostFocus += (_, _) => previewInteraction.FocusLost(button);
         button.Click += (_, _) => RunGuarded(async () =>
@@ -294,7 +304,7 @@ public sealed partial class MainWindow
         }
     }
 
-    private static void MoveQuickAnalysisFocusWithArrow(Button button, KeyEventArgs args)
+    private static void MoveQuickAnalysisFocusWithArrow(Button button, TabItem tab, KeyEventArgs args)
     {
         if (args.KeyModifiers != KeyModifiers.None ||
             args.Key is not (Key.Left or Key.Right or Key.Up or Key.Down) ||
@@ -351,7 +361,7 @@ public sealed partial class MainWindow
                 target = allButtons[next];
         }
 
-        if (target?.Focus() == true)
+        if (target?.Focus() == true || target is null && args.Key == Key.Up && tab.Focus(NavigationMethod.Directional))
             args.Handled = true;
 
         static double CenterX(Button candidate) => candidate.Bounds.X + (candidate.Bounds.Width / 2);
