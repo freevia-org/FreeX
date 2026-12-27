@@ -171,7 +171,7 @@ public sealed class ChartDisplayOptionsPlanner
     private bool? _showLeaderLines;
     private DataLabelPosition _labelPosition = DataLabelPosition.OutsideEnd;
     private string _labelNumberFormat = string.Empty;
-    private string _labelSeparator = string.Empty;
+    private string? _labelSeparator;
     private string _labelFontFamily = string.Empty;
     private double? _labelFontSizePt;
     private bool? _labelBold;
@@ -222,7 +222,7 @@ public sealed class ChartDisplayOptionsPlanner
         _showLeaderLines = labels?.ShowLeaderLines;
         _labelPosition = labels?.Position ?? DataLabelPosition.OutsideEnd;
         _labelNumberFormat = labels?.NumberFormat ?? string.Empty;
-        _labelSeparator = labels?.Separator ?? string.Empty;
+        _labelSeparator = labels?.Separator;
         _labelFontFamily = labels?.TextStyle?.FontFamily ?? string.Empty;
         _labelFontSizePt = labels?.TextStyle?.FontSizePt;
         _labelBold = labels?.TextStyle?.Bold;
@@ -336,7 +336,7 @@ public sealed class ChartDisplayOptionsPlanner
     public bool? ShowLeaderLines => _showLeaderLines;
     public DataLabelPosition LabelPosition => _labelPosition;
     public string LabelNumberFormat => _labelNumberFormat;
-    public string LabelSeparator => _labelSeparator;
+    public string LabelSeparator => _labelSeparator ?? string.Empty;
     public string LabelFontFamily => _labelFontFamily;
     public double? LabelFontSizePt => _labelFontSizePt;
     public bool? LabelBold => _labelBold;
@@ -412,7 +412,11 @@ public sealed class ChartDisplayOptionsPlanner
     public void SetShowLeaderLines(bool? show) => _showLeaderLines = show;
     public void SetLabelPosition(DataLabelPosition position) => _labelPosition = position;
     public void SetLabelNumberFormat(string? format) => _labelNumberFormat = format ?? string.Empty;
-    public void SetLabelSeparator(string? separator) => _labelSeparator = separator ?? string.Empty;
+    public void SetLabelSeparator(string? separator)
+    {
+        if (separator != LabelSeparator)
+            _labelSeparator = separator;
+    }
     public void SetLabelFontFamily(string? value) => _labelFontFamily = value?.Trim() ?? string.Empty;
     public void SetLabelFontSize(double? value) => _labelFontSizePt = value;
     public void SetLabelBold(bool? value) => _labelBold = value;
@@ -447,7 +451,7 @@ public sealed class ChartDisplayOptionsPlanner
         _showSeriesLabels,
         _showLegendKeys,
         string.IsNullOrWhiteSpace(_labelNumberFormat) ? null : _labelNumberFormat,
-        string.IsNullOrEmpty(_labelSeparator) ? null : _labelSeparator,
+        _labelSeparator,
         _barGapWidthPercent,
         _barOverlapPercent,
         _displayBlanksAs,
