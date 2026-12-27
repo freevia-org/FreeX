@@ -225,6 +225,11 @@ public sealed partial class FindReplaceDialog : Window
         if (_syncingSearchText)
             return;
 
+        // Find All results describe the previous query. Remove them before the new
+        // text can be used to navigate an obsolete match.
+        if (FindResultsGrid.Visibility == Visibility.Visible)
+            HideFindAllResults();
+
         _syncingSearchText = true;
         try
         {

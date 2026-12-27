@@ -193,6 +193,9 @@ public sealed class DefinedNamesSession
         var isSameEntry = original is { } identity
             && string.Equals(identity.Name, normalized.Name, StringComparison.OrdinalIgnoreCase)
             && identity.Scope.HasSameIdentity(normalized.Scope);
+        var isRename = original is { } originalIdentity
+            && !string.Equals(originalIdentity.Name, normalized.Name, StringComparison.Ordinal)
+            && originalIdentity.Scope.HasSameIdentity(normalized.Scope);
         var isRange = TryParseRange(normalized.RefersTo, out var range)
             && !IsExplicitRelativeAddress(normalized.RefersTo);
         var currentlyRange = isSameEntry && IsRangeEntry(normalized.Name, normalized.Scope);
@@ -207,11 +210,19 @@ public sealed class DefinedNamesSession
         }
         else
         {
-            var define = BuildFormulaCommand(normalized);
+            var define = BuildFormulaCommand(
+                normalized,
+                isRename
+                    ? text => RenameDefinedNameCommand.RewriteOwnDefinition(
+                        _workbook, original!.Value.Name, normalized.Name, original.Value.Scope.SheetId, text)
+                    : null);
             command = isSameEntry && currentlyRange
                 ? BuildKindChangeCommand(normalized.Name, normalized.Scope, define)
                 : define;
         }
+
+        if (isRename)
+            command = new RenameDefinedNameCommand(original!.Value.Name, normalized.Name, original.Value.Scope.SheetId, command);
 
         return new DefinedNameCommandPlan(normalized, validation, command);
     }
@@ -352,14 +363,15 @@ public sealed class DefinedNamesSession
             draft.Scope.SheetId,
             allowRedefine);
 
-    private static DefineNamedFormulaCommand BuildFormulaCommand(DefinedNameDraft draft)
+    private static DefineNamedFormulaCommand BuildFormulaCommand(
+        DefinedNameDraft draft, Func<string, string>? rewriteText = null)
     {
         var formulaText = draft.RefersTo.StartsWith('=')
             ? draft.RefersTo[1..].Trim()
             : draft.RefersTo;
         return new DefineNamedFormulaCommand(
             draft.Name,
-            formulaText,
+            rewriteText?.Invoke(formulaText) ?? formulaText,
             draft.Scope.SheetId,
             new NamedRangeMetadata(draft.Scope.Label, draft.Comment));
     }
