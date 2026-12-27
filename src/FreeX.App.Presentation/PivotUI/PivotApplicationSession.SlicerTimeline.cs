@@ -24,6 +24,18 @@ public sealed partial class PivotApplicationSession
             new AddSlicerCommand(slicerName, target.PivotTable.Name, sourceFieldName));
     }
 
+    public PivotApplicationPlan PlanInsertTableSlicer(
+        StructuredTableModel table,
+        int sourceColumnId,
+        string slicerName)
+    {
+        ArgumentNullException.ThrowIfNull(table);
+        return PlanMutation(
+            target: null,
+            new AddTableSlicerCommand(slicerName, table.Id, sourceColumnId),
+            slicerName);
+    }
+
     public PivotApplicationPlan PlanInsertTimeline(
         PivotApplicationTarget target,
         string timelineName,

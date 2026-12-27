@@ -50,6 +50,30 @@ internal static class XlsxSqrefParser
     public static bool TryParseCellRangeToken(string token, SheetId sheet, out GridRange range) =>
         TryParseRangeTokenCore(token, sheet, allowWholeRowOrColumn: false, out range);
 
+    /// <summary>Reads the areas of a selection reference, skipping any that are not valid.</summary>
+    public static IReadOnlyList<GridRange>? ParseSelection(string? reference, SheetId sheet) =>
+        reference?
+            .Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)
+            .Select(token => TryParseRangeToken(token, sheet, out var range) ? range : (GridRange?)null)
+            .OfType<GridRange>()
+            .ToArray();
+
+    /// <summary>Writes selection areas the way Excel does, with whole rows and columns as 3:4 and C:D.</summary>
+    public static string FormatSelection(IEnumerable<GridRange> ranges) =>
+        string.Join(' ', ranges.Select(ToSelectionReference));
+
+    private static string ToSelectionReference(GridRange range)
+    {
+        var allColumns = range.Start.Col == 1 && range.End.Col == CellAddress.MaxCol;
+        var allRows = range.Start.Row == 1 && range.End.Row == CellAddress.MaxRow;
+        if (allColumns && !allRows)
+            return string.Create(CultureInfo.InvariantCulture, $"{range.Start.Row}:{range.End.Row}");
+        if (allRows && !allColumns)
+            return $"{CellAddress.NumberToColumnName(range.Start.Col)}:{CellAddress.NumberToColumnName(range.End.Col)}";
+
+        return range.Start == range.End ? range.Start.ToA1() : $"{range.Start.ToA1()}:{range.End.ToA1()}";
+    }
+
     public static bool TryParseRangeToken(string token, SheetId sheet, out GridRange range) =>
         TryParseRangeTokenCore(token, sheet, allowWholeRowOrColumn: true, out range);
 

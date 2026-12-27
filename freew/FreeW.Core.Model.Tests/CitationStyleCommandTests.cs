@@ -2,6 +2,69 @@ namespace FreeW.Core.Model.Tests;
 
 public sealed class CitationStyleCommandTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ApplyCitationStyle_PreservesGeneratedBibliographyFieldSelectionAndLock(bool locked)
+    {
+        var document = TextDocument.CreateEmpty();
+        document.Blocks.Clear();
+        document.Sources.Add(new Source { Tag = "A", Author = "Adams", Title = "First" });
+        document.Sources.Add(new Source { Tag = "B", Author = "Brown", Title = "Second" });
+        var field = new ComplexField(@" BIBLIOGRAPHY \m B ").WithLock(locked);
+        var heading = new Paragraph("Bibliography") { StyleId = Citations.HeadingStyleId };
+        var entry = new Paragraph("old entry")
+        {
+            StyleId = Citations.EntryStyleId, SpanningFieldOwner = field,
+            SpanningFieldStart = field, EndsSpanningField = true
+        };
+        document.Blocks.Add(heading);
+        document.Blocks.Add(entry);
+        var bus = new DocumentCommandBus(new TestContext(document));
+
+        bus.Execute(new ApplyCitationStyleCommand(CitationStyle.Ieee));
+        var current = document.Blocks.OfType<Paragraph>().Single(p => p.StyleId == Citations.EntryStyleId);
+        if (locked)
+            current.Should().BeSameAs(entry);
+        else
+        {
+            current.PlainText.Should().Contain("[2]").And.Contain("Brown").And.NotContain("Adams");
+            current.SpanningFieldOwner.Should().BeSameAs(field);
+            current.SpanningFieldStart.Should().BeSameAs(field);
+        }
+
+        bus.Undo().Should().BeTrue();
+        document.Blocks.Should().Equal(heading, entry);
+        bus.Redo().Should().BeTrue();
+        document.Blocks.OfType<Paragraph>().Single(p => p.StyleId == Citations.EntryStyleId)
+            .SpanningFieldOwner.Should().BeSameAs(field);
+    }
+
+    [Fact]
+    public void ApplyCitationStyle_RefreshesNativeBibliographyFieldsAndRestoresThemOnUndo()
+    {
+        var document = TextDocument.CreateEmpty();
+        document.Sources.Add(new Source { Tag = "A", Author = "Adams", Title = "First", Year = "2020" });
+        document.Sources.Add(new Source { Tag = "B", Author = "Brown", Title = "Second", Year = "2024" });
+        var bibliography = Run.ComplexFieldRun(@" BIBLIOGRAPHY \m B ", "old bibliography");
+        var locked = Run.ComplexFieldRun(" BIBLIOGRAPHY ", "locked bibliography");
+        locked.ComplexField = locked.ComplexField!.WithLock(true);
+        var unsupported = Run.ComplexFieldRun(@" BIBLIOGRAPHY \m Missing ", "cached bibliography");
+        document.Blocks.Add(new Paragraph { Runs = { bibliography, locked, unsupported } });
+        var bus = new DocumentCommandBus(new TestContext(document));
+
+        bus.Execute(new ApplyCitationStyleCommand(CitationStyle.Ieee));
+        bibliography.Text.Should().Contain("[2]").And.Contain("Brown").And.NotContain("Adams");
+        locked.Text.Should().Be("locked bibliography");
+        unsupported.Text.Should().Be("cached bibliography");
+        var updated = bibliography.Text;
+
+        bus.Undo().Should().BeTrue();
+        bibliography.Text.Should().Be("old bibliography");
+        bus.Redo().Should().BeTrue();
+        bibliography.Text.Should().Be(updated);
+    }
+
     [Fact]
     public void ApplyCitationStyle_RefreshesNotesAndCommentRepliesWithoutUnlockingFields()
     {

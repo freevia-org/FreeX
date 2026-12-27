@@ -47,6 +47,7 @@ public sealed class NativeJsonChartAxisRoundTripTests
             SecondaryAxisTitleTextThemeColor = new WorkbookThemeColorReference(WorkbookThemeColorSlot.Accent3),
             SecondaryAxisLabelFontSize = 14,
             SecondaryAxisLabelAngle = 35,
+            SecondaryAxisShowLabels = !customUnit,
             SecondaryAxisLabelTextColor = new CellColor(44, 55, 66),
             SecondaryAxisLabelTextThemeColor = new WorkbookThemeColorReference(WorkbookThemeColorSlot.Accent4),
             SecondaryAxisMinimum = 2,

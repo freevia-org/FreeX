@@ -2,6 +2,7 @@ using System;
 using System.Windows;
 using FreeX.App.Presentation.Charts;
 using FreeX.App.Presentation.Charts.Editing;
+using FreeX.App.Presentation.Charts.Selection;
 using FreeX.Core.Commands;
 using FreeX.Core.Model;
 
@@ -795,7 +796,7 @@ public partial class MainWindow
         ShowChartSeriesFormatDialog();
     }
 
-    private void ShowChartSeriesFormatDialog()
+    private void ShowChartSeriesFormatDialog(int? seriesIndex = null)
     {
         var command = ChartWorkflowCommandCatalog.FormatDataSeries;
         var caption = ChartWorkflowCaption(command);
@@ -809,11 +810,15 @@ public partial class MainWindow
         }
 
         var seriesCount = ChartSeriesFormatPlanner.GetSeriesCount(chart);
-        var dialog = new ChartSeriesFormatDialog(chart, seriesCount) { Owner = this };
+        var targetIndex = seriesIndex ?? (SheetGrid.SelectedChartElement is
+            { Kind: ChartElementKind.Series or ChartElementKind.DataPoint, SeriesIndex: >= 0 } selected
+                ? selected.SeriesIndex : (int?)null);
+        var dialog = new ChartSeriesFormatDialog(chart, seriesCount, targetIndex) { Owner = this };
         if (dialog.ShowDialog() != true)
             return;
 
-        ApplyChartLayoutDialogResult(caption, chart, ChartSeriesFormatPlanner.Plan(chart, dialog.Result));
+        if (dialog.Edits.Count > 0)
+            ApplyChartLayoutDialogResult(caption, chart, ChartSeriesFormatPlanner.PlanEdits(chart, dialog.Edits));
     }
 
     private void ChartSeriesMarkerSizeBtn_Click(object sender, RoutedEventArgs e)

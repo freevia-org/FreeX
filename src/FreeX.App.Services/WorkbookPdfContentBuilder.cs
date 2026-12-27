@@ -2634,7 +2634,7 @@ public static partial class WorkbookPdfContentBuilder
                 return;
 
             var horizontal = axis.Side is AxisSide.Bottom or AxisSide.Top;
-            var showLabels = horizontal ? chart.ShowXAxisLabels : chart.ShowYAxisLabels;
+            var showLabels = ChartAxisLabelPlacement.ShowLabels(chart, horizontal, secondary);
             if (!showLabels)
                 return;
 

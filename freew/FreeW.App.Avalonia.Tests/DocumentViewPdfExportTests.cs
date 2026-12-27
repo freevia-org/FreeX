@@ -21,6 +21,38 @@ namespace FreeW.App.Avalonia.Tests;
 public sealed class DocumentViewPdfExportTests
 {
     [Fact]
+    public async Task PdfExportsDocumentMetadataAndHeadingNavigation()
+    {
+        await Session.Dispatch(() =>
+        {
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            document.Properties.Title = "Report";
+            document.Properties.Subject = "Planning";
+            document.Properties.Keywords = "alpha; beta";
+            document.Properties.Language = "en-GB";
+            document.Blocks.Add(new Paragraph("Opening") { StyleId = "Heading1" });
+            document.Blocks.Add(new Paragraph("Body"));
+            document.Blocks.Add(new Paragraph("Next")
+            {
+                StyleId = "Heading2",
+                Formatting = ParagraphFormatting.Default with { PageBreakBefore = true }
+            });
+            var view = new DocumentView();
+            view.LoadDocument(document);
+
+            var pdf = view.BuildPdfContent();
+            pdf.Properties!.Title.Should().Be("Report");
+            pdf.Properties.Subject.Should().Be("Planning");
+            pdf.Properties.Keywords.Should().Be("alpha; beta");
+            pdf.Properties.Language.Should().Be("en-GB");
+            pdf.Properties.Outlines.Select(item => (item.Title, item.PageIndex, item.Level))
+                .Should().Equal(("Opening", 0, 1), ("Next", 1, 2));
+            pdf.Properties.Outlines.Should().OnlyContain(item => item.X >= 0 && item.Y >= 0);
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task InternalLinksResolveToTableAndNestedTableBookmarkDestinations()
     {
         await Session.Dispatch(() =>

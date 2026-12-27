@@ -337,6 +337,7 @@ public sealed partial class NativeJsonAdapter
         public double? SecondaryAxisTitleRotation { get; set; }
         public double? SecondaryAxisLabelFontSize { get; set; }
         public double? SecondaryAxisLabelAngle { get; set; }
+        public bool? SecondaryAxisShowLabels { get; set; }
         public ChartAxisTickLabelPosition? SecondaryAxisTickLabelPosition { get; set; }
         public CellColor? SecondaryAxisLabelTextColor { get; set; }
         public ThemeColorReferenceDto? SecondaryAxisLabelTextThemeColor { get; set; }

@@ -14,7 +14,7 @@ public sealed class AvaloniaSymbolPickerSourceTests
 
         source.Should().Contain("using FreeX.App.Presentation.Dialogs;");
         source.Should().Contain("SymbolPickerCatalogPlanner.GetPreferredFontChoices()");
-        source.Should().Contain("SymbolPickerCatalogPlanner.DefaultRecentSymbols");
+        source.Should().Contain("SymbolPickerCatalogPlanner.GetRecentSymbols()");
         source.Should().Contain("SymbolPickerCatalogPlanner.GetSubsetNames()");
         source.Should().Contain("SymbolPickerCatalogPlanner.PlanSymbolList(");
         source.Should().Contain("SymbolPickerCatalogPlanner.CreateSymbolEntry(");

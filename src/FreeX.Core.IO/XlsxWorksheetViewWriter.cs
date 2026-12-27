@@ -212,22 +212,35 @@ internal static class XlsxWorksheetViewWriter
                 changed = true;
             }
 
-            if (!string.Equals(activeSelection.Attribute("activeCell")?.Value, activeCell, StringComparison.Ordinal))
+            // Areas that do not contain the active cell are left over from an earlier selection; writing
+            // them would produce an activeCell outside its own sqref, which Excel repairs on open.
+            var activeAddress = new CellAddress(sheet.Id, sheet.ActiveRow!.Value, sheet.ActiveCol!.Value);
+            var activeArea = -1;
+            for (var index = 0; index < (sheet.SavedSelectionRanges?.Count ?? 0) && activeArea < 0; index++)
             {
-                // Stale selection (names a different cell than the model's current active cell):
-                // the model wins -- collapse sqref to the single active cell too. The collapsed
-                // sqref is now a single area, so any activeCellId (an index into a multi-area sqref
-                // list per ECMA-376 CT_Selection) referencing a since-discarded area is no longer
-                // valid and must be cleared, or it points past the new single-area sqref and forces
-                // Excel to repair the file on open.
-                changed |= XlsxXmlNormalizationHelpers.SetOrRemoveAttributeIfChanged(activeSelection, "activeCell", activeCell);
-                changed |= XlsxXmlNormalizationHelpers.SetOrRemoveAttributeIfChanged(activeSelection, "sqref", activeCell);
-                changed |= XlsxXmlNormalizationHelpers.SetOrRemoveAttributeIfChanged(activeSelection, "activeCellId", null);
+                if (sheet.SavedSelectionRanges![index].Contains(activeAddress))
+                    activeArea = index;
             }
-            // else: the native selection already names the model's active cell -- preserve its
-            // sqref (and activeCellId) verbatim, including a multi-cell/multi-area range the model
-            // does not itself track, so an unrelated view-only save (e.g. zoom) never narrows a
-            // genuine preserved selection down to a single cell.
+
+            var savedReference = activeArea < 0
+                ? null
+                : XlsxSqrefParser.FormatSelection(sheet.SavedSelectionRanges!);
+            if (!string.Equals(activeSelection.Attribute("activeCell")?.Value, activeCell, StringComparison.Ordinal) ||
+                savedReference is not null &&
+                !string.Equals(activeSelection.Attribute("sqref")?.Value, savedReference, StringComparison.Ordinal))
+            {
+                // Stale selection: the model wins. activeCellId indexes the areas of a multi-area sqref
+                // (ECMA-376 CT_Selection), so it has to be rewritten with them, or it points past the
+                // new sqref and forces Excel to repair the file on open.
+                changed |= XlsxXmlNormalizationHelpers.SetOrRemoveAttributeIfChanged(activeSelection, "activeCell", activeCell);
+                changed |= XlsxXmlNormalizationHelpers.SetOrRemoveAttributeIfChanged(activeSelection, "sqref", savedReference ?? activeCell);
+                changed |= XlsxXmlNormalizationHelpers.SetOrRemoveAttributeIfChanged(
+                    activeSelection,
+                    "activeCellId",
+                    activeArea > 0 ? activeArea.ToString(CultureInfo.InvariantCulture) : null);
+            }
+            // else: the native selection already matches the model -- preserve it verbatim, so an
+            // unrelated view-only save (e.g. zoom) never narrows it.
         }
 
         if (sheet.FrozenRows == 0 && sheet.FrozenCols == 0 &&

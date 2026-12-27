@@ -387,11 +387,48 @@ public sealed partial class ChartDialogTests
     }
 
     [Fact]
+    public void ChartSeriesFormatDialog_SwitchingSeriesLoadsItsFormatAndKeepsRawDrafts()
+    {
+        StaTestRunner.Run(() =>
+        {
+            var sheet = new SheetId(Guid.NewGuid());
+            var chart = new ChartModel
+            {
+                Type = ChartType.Line,
+                FirstColIsCategories = true,
+                DataRange = new GridRange(new CellAddress(sheet, 1, 1), new CellAddress(sheet, 4, 3))
+            };
+            chart.SeriesFormats.Add(new ChartSeriesFormat(0, FillColor: new CellColor(1, 2, 3)));
+            chart.SeriesFormats.Add(new ChartSeriesFormat(1, FillColor: new CellColor(4, 5, 6)));
+            var dialog = new ChartSeriesFormatDialog(chart, ChartSeriesFormatPlanner.GetSeriesCount(chart), 1);
+            try
+            {
+                var selector = WpfTestTree.FindLogicalDescendants<ComboBox>(dialog)
+                    .Single(control => AutomationProperties.GetAutomationId(control) == "ChartSeriesFormatSeriesCombo");
+                var fill = WpfTestTree.FindLogicalDescendants<TextBox>(dialog)
+                    .Single(control => AutomationProperties.GetAutomationId(control) == "ChartSeriesFormatFillButton");
+                selector.SelectedIndex.Should().Be(1);
+                fill.Text.Should().Be("#040506");
+                fill.Text = "invalid draft";
+                selector.SelectedIndex = 0;
+                fill.Text.Should().Be("#010203");
+                selector.SelectedIndex = 1;
+                fill.Text.Should().Be("invalid draft");
+                chart.SeriesFormats[1].FillColor.Should().Be(new CellColor(4, 5, 6));
+            }
+            finally
+            {
+                dialog.Close();
+            }
+        });
+    }
+
+    [Fact]
     public void ChartSeriesFormatDialog_UsesSharedContractAndPlanner()
     {
         var source = DialogSourceTestSupport.ReadHostSources("ChartSeriesFormatDialog.cs");
 
-        source.Should().Contain("public ChartSeriesFormatInput Result { get; private set; }");
+        source.Should().Contain("public IReadOnlyList<ChartSeriesFormatEdit> Edits { get; private set; }");
         source.Should().Contain("ChartSeriesFormatPlanner.ReadDefault(chart)");
         source.Should().NotContain("public static ChartSeriesFormatInput CreateResult(");
         source.Should().NotContain("public static ChartSeriesFormatInput FromChart(");

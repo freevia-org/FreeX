@@ -120,6 +120,9 @@ public static class SymbolPickerCatalogPlanner
         "\u2713"
     ];
 
+    private static readonly object RecentSymbolsGate = new();
+    private static string[] _recentSymbolsValue = DefaultRecentSymbolsValue.ToArray();
+
     private static readonly IReadOnlyDictionary<string, string> FriendlySymbolNames = new Dictionary<string, string>(StringComparer.Ordinal)
     {
         ["\u00a1"] = "Inverted Exclamation Mark",
@@ -237,6 +240,25 @@ public static class SymbolPickerCatalogPlanner
     ];
 
     public static IReadOnlyList<string> DefaultRecentSymbols => DefaultRecentSymbolsValue;
+
+    /// <summary>Returns a snapshot of the symbols accepted during this application session.</summary>
+    public static IReadOnlyList<string> GetRecentSymbols()
+    {
+        lock (RecentSymbolsGate)
+            return _recentSymbolsValue.ToArray();
+    }
+
+    /// <summary>Stores an accepted picker list for the next dialog opened in this application session.</summary>
+    public static void SetRecentSymbols(IEnumerable<string> symbols)
+    {
+        ArgumentNullException.ThrowIfNull(symbols);
+        lock (RecentSymbolsGate)
+            _recentSymbolsValue = symbols
+                .Where(static symbol => !string.IsNullOrEmpty(symbol))
+                .Distinct(StringComparer.Ordinal)
+                .Take(DefaultRecentSymbolCapacity)
+                .ToArray();
+    }
 
     public static IReadOnlyList<string> GetPreferredFontChoices() => PreferredFontChoicesValue;
 

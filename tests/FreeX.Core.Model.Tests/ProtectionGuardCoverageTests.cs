@@ -297,6 +297,7 @@ public class ProtectionGuardCoverageTests
         ["GroupPivotItemsCommand"] = "Pivot Group Selection; guards UsePivotTableReports itself, requires pivot/cache model.",
         ["SetSlicerSelectionCommand"] = "Slicer selection; requires slicer model.",
         ["AddSlicerCommand"] = "Slicer insertion; requires pivot + slicer models.",
+        ["AddTableSlicerCommand"] = "Table slicer insertion; requires a structured table. Guards covered by GSlicersFixesTests.",
         ["SetTimelineRangeCommand"] = "Timeline range; requires timeline model.",
         ["SetTimelineGranularityCommand"] = "Timeline granularity; requires timeline model.",
         ["AddTimelineCommand"] = "Timeline insertion; requires timeline model.",

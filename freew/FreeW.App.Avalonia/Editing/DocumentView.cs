@@ -5624,8 +5624,51 @@ public sealed partial class DocumentView : Control
         var properties = new Free.Shared.Pdf.PdfDocumentProperties(
             Title: string.IsNullOrWhiteSpace(_doc.Properties.Title) ? null : _doc.Properties.Title,
             Author: string.IsNullOrWhiteSpace(_doc.Properties.Author) ? null : _doc.Properties.Author,
-            Creator: "FreeW");
+            Subject: string.IsNullOrWhiteSpace(_doc.Properties.Subject) ? null : _doc.Properties.Subject,
+            Keywords: string.IsNullOrWhiteSpace(_doc.Properties.Keywords) ? null : _doc.Properties.Keywords,
+            Creator: "FreeW")
+        {
+            Language = string.IsNullOrWhiteSpace(_doc.Properties.Language) ? null : _doc.Properties.Language,
+            Outlines = BuildPdfHeadingOutlines(reviewPolicy, pages.Count)
+        };
         return new Free.Shared.Pdf.PdfContentDocument(pages, properties);
+    }
+
+    private IReadOnlyList<PdfOutlineEntry> BuildPdfHeadingOutlines(ReviewDisplayPolicy reviewPolicy, int pageCount)
+    {
+        var headings = DocumentOutline.Of(_doc);
+        if (headings.Count == 0)
+            return [];
+
+        var headingBlocks = headings.Select(heading => heading.BlockIndex).ToHashSet();
+        var firstGlyphs = _placed
+            .Where(item => headingBlocks.Contains(item.Block) && !item.Sentinel && !item.Fmt.Hidden
+                && reviewPolicy.RevisionDecision(item.Revision).IsTextVisible)
+            .GroupBy(item => item.Block)
+            .ToDictionary(group => group.Key, group => group
+                .OrderBy(item => RenderedPageIndexForPoint(item.X, item.Y)).ThenBy(item => item.Y).ThenBy(item => item.X).First());
+        var outlines = new List<PdfOutlineEntry>();
+        foreach (var heading in headings)
+        {
+            if (!firstGlyphs.TryGetValue(heading.BlockIndex, out var glyph)
+                || _doc.Blocks[heading.BlockIndex] is not Paragraph paragraph)
+                continue;
+
+            var page = RenderedPageIndexForPoint(glyph.X, glyph.Y);
+            if (page < 0 || page >= pageCount)
+                continue;
+
+            var title = string.Concat(paragraph.Runs.Where(run => !run.Formatting.Hidden
+                && reviewPolicy.RevisionDecision(run.Revision).IsTextVisible).Select(run => run.Text)).Trim();
+            if (title.Length > 0)
+                outlines.Add(new PdfOutlineEntry(title, page)
+                {
+                    Level = heading.Level,
+                    X = Math.Max(0, PdfPageX(glyph.X)),
+                    Y = Math.Max(0, (glyph.Y - _surfacePlan.PageTopDip(page)) / PxPerPoint)
+                });
+        }
+        return outlines;
     }
 
     /// <summary>Width, in PDF points, reserved for the Review &gt; Show Markup &gt; Balloons strip.</summary>

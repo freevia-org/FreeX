@@ -14,18 +14,35 @@ public static class FreeWFixedLayoutPdfPlanner
         if (document.Pages.Count == 0)
             throw new InvalidOperationException("Print export requires at least one rendered page.");
 
-        var pages = SelectPages(document.Pages, selection.EffectivePageRange)
+        var (first, last) = FreeWPrintRequestPlanner.ResolvePageRange(selection.EffectivePageRange, document.Pages.Count);
+        var pages = document.Pages.Skip(first - 1).Take(last - first + 1)
             .Select(page => ApplyOrientation(page, selection.Orientation))
             .ToArray();
-        return new PdfContentDocument(pages, document.Properties);
-    }
-
-    private static IEnumerable<PdfContentPage> SelectPages(
-        IReadOnlyList<PdfContentPage> pages,
-        PrintPageRange range)
-    {
-        var (first, last) = FreeWPrintRequestPlanner.ResolvePageRange(range, pages.Count);
-        return pages.Skip(first - 1).Take(last - first + 1);
+        var properties = document.Properties;
+        if (properties is { Outlines.Count: > 0 })
+            properties = properties with
+            {
+                Outlines = properties.Outlines
+                    .Where(outline => outline.PageIndex >= first - 1 && outline.PageIndex < last)
+                    .Select(outline =>
+                    {
+                        var page = document.Pages[outline.PageIndex];
+                        var rotated = selection.Orientation switch
+                        {
+                            PrintOrientation.Portrait => page.WidthPoints > page.HeightPoints,
+                            PrintOrientation.Landscape => page.HeightPoints > page.WidthPoints,
+                            _ => false
+                        };
+                        return outline with
+                        {
+                            PageIndex = outline.PageIndex - first + 1,
+                            X = rotated && outline.Y is { } y ? page.HeightPoints - y : rotated ? null : outline.X,
+                            Y = rotated ? outline.X : outline.Y
+                        };
+                    })
+                    .ToArray()
+            };
+        return new PdfContentDocument(pages, properties);
     }
 
     private static PdfContentPage ApplyOrientation(PdfContentPage page, PrintOrientation orientation)
