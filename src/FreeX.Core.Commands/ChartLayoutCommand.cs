@@ -312,6 +312,11 @@ public sealed record ChartLayoutOptions(
     internal WorkbookThemeColorReference? SecondaryAxisTitleTextThemeColor { get; init; }
     public double? SecondaryAxisTitleFontSize { get; init; }
     public double? SecondaryAxisLabelFontSize { get; init; }
+    public CellColor? SecondaryAxisLabelTextColor { get; init; }
+    public WorkbookThemeColorReference? SecondaryAxisLabelTextThemeColor { get; init; }
+    public bool ClearSecondaryAxisLabelTextColor { get; init; }
+    public bool ClearSecondaryAxisLabelFontSize { get; init; }
+    public bool ClearSecondaryAxisLineThickness { get; init; }
     public double? SecondaryAxisLabelAngle { get; init; }
     public ChartAxisTickLabelPosition? XAxisTickLabelPosition { get; init; }
     public ChartAxisTickLabelPosition? YAxisTickLabelPosition { get; init; }
@@ -627,6 +632,8 @@ public sealed partial class SetChartLayoutCommand : IWorkbookCommand
             SecondaryAxisTitleTextThemeColor = chart.SecondaryAxisTitleTextThemeColor,
             SecondaryAxisTitleFontSize = chart.SecondaryAxisTitleFontSize,
             SecondaryAxisLabelFontSize = chart.SecondaryAxisLabelFontSize,
+            SecondaryAxisLabelTextColor = chart.SecondaryAxisLabelTextColor,
+            SecondaryAxisLabelTextThemeColor = chart.SecondaryAxisLabelTextThemeColor,
             SecondaryAxisLabelAngle = chart.SecondaryAxisLabelAngle,
             XAxisTickLabelPosition = chart.XAxisTickLabelPosition,
             YAxisTickLabelPosition = chart.YAxisTickLabelPosition,

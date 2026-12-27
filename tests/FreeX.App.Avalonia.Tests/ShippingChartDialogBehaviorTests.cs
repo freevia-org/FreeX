@@ -960,6 +960,38 @@ public sealed class ShippingChartDialogBehaviorTests
         await f.AssertHistoryAndRoundTripAsync(before, 1, chart => AssertErrorBars(chart, perSeries));
     });
 
+    [Fact]
+    public Task SecondaryAxisDialogEditsLabelAndLineStylesIndependently() => Run(async f =>
+    {
+        f.Chart.ShowSecondaryAxis = true;
+        f.Chart.SecondaryAxisSeriesIndexes = [1];
+        f.Chart.YAxisLabelTextColor = new CellColor(1, 2, 3);
+        f.Chart.YAxisLineColor = new CellColor(4, 5, 6);
+        var before = f.Capture();
+        var method = typeof(ShippingMainWindow).GetMethod("ShowChartAxisFormatDialog", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        var pending = (Task)method.Invoke(f.Window, [false, "Axis", true])!;
+        await DrainAsync();
+        var dialog = f.Window.OwnedWindows.Should().ContainSingle().Which;
+        Find<TextBox>(dialog, ColorTextBoxId("ChartAxisLabelColorBox")).Text = "#112233";
+        Find<TextBox>(dialog, "ChartAxisLabelFontSizeBox").Text = "18";
+        Find<TextBox>(dialog, ColorTextBoxId("ChartAxisLineColorBox")).Text = "#445566";
+        Find<TextBox>(dialog, "ChartAxisLineWidthBox").Text = "3.5";
+        Find<CheckBox>(dialog, "ChartAxisLabelsCheck").IsChecked = false;
+        Click(dialog, "ChartAxisFormatOkButton");
+        await pending.WaitAsync(TimeSpan.FromSeconds(5));
+        await f.AssertHistoryAndRoundTripAsync(before, 1, chart =>
+        {
+            chart.SecondaryAxisLabelTextColor.Should().Be(new CellColor(0x11, 0x22, 0x33));
+            chart.SecondaryAxisLabelFontSize.Should().Be(18);
+            chart.SecondaryAxisLineColor.Should().Be(new CellColor(0x44, 0x55, 0x66));
+            chart.SecondaryAxisLineThickness.Should().Be(3.5);
+            chart.SecondaryAxisShowLabels.Should().BeFalse();
+            chart.YAxisLabelTextColor.Should().Be(new CellColor(1, 2, 3));
+            chart.YAxisLineColor.Should().Be(new CellColor(4, 5, 6));
+            chart.ShowYAxisLabels.Should().BeTrue();
+        });
+    });
+
     [Theory]
     [InlineData(true, false)]
     [InlineData(false, false)]
