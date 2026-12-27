@@ -350,8 +350,7 @@ public sealed partial class WorkbookSession : IDisposable
         SheetTabs = selection.Tabs;
         SelectSingleSheetGroup(ActiveSheet.Id);
         RefreshSheetTabsForActiveSheet();
-        ActiveCell = GetInitialActiveCell(ActiveSheet);
-        SetSingleSelectedRange(new GridRange(ActiveCell, ActiveCell));
+        SelectInitialRanges();
         SeedViewSplitAndFrozenOverrides();
         Viewport = BuildViewport();
         _findReplaceWorkflow = new FindReplaceWorkflowSession(
@@ -605,6 +604,7 @@ public sealed partial class WorkbookSession : IDisposable
 
             selectionSheet.ActiveRow = snapshot.Anchor.Row;
             selectionSheet.ActiveCol = snapshot.Anchor.Col;
+            selectionSheet.SavedSelectionRanges = snapshot.SelectionRanges;
         }
 
         var sheetIds = new HashSet<SheetId>();
@@ -1341,13 +1341,10 @@ public sealed partial class WorkbookSession : IDisposable
             return false;
         }
 
-        IReadOnlyList<GridRange> ranges = snapshot.AdditionalRanges is { Count: > 0 }
-            ? snapshot.AdditionalRanges
-            : new[] { snapshot.PrimaryRange };
         ActiveCell = snapshot.Anchor;
         ActiveSheet.ActiveRow = ActiveCell.Row;
         ActiveSheet.ActiveCol = ActiveCell.Col;
-        SetSelectedRanges(snapshot.PrimaryRange, ranges);
+        SetSelectedRanges(snapshot.PrimaryRange, snapshot.SelectionRanges);
         return true;
     }
 
@@ -1843,8 +1840,7 @@ public sealed partial class WorkbookSession : IDisposable
 
         if ((sheetChanged || restoredSheetIds.Contains(ActiveSheet.Id)) && !TryRestoreActiveWorksheetSelection())
         {
-            ActiveCell = GetInitialActiveCell(ActiveSheet);
-            SetSingleSelectedRange(new GridRange(ActiveCell, ActiveCell));
+            SelectInitialRanges();
         }
 
         FormulaEditAddress = null;
@@ -2922,8 +2918,7 @@ public sealed partial class WorkbookSession : IDisposable
         {
             if (!TryRestoreActiveWorksheetSelection())
             {
-                ActiveCell = GetInitialActiveCell(ActiveSheet);
-                SetSingleSelectedRange(new GridRange(ActiveCell, ActiveCell));
+                SelectInitialRanges();
             }
 
             RefreshViewport();
@@ -2959,8 +2954,7 @@ public sealed partial class WorkbookSession : IDisposable
         {
             if (!TryRestoreActiveWorksheetSelection())
             {
-                ActiveCell = GetInitialActiveCell(ActiveSheet);
-                SetSingleSelectedRange(new GridRange(ActiveCell, ActiveCell));
+                SelectInitialRanges();
             }
 
             RefreshViewport();
@@ -8132,10 +8126,9 @@ public sealed partial class WorkbookSession : IDisposable
         }
         else if (!TryRestoreActiveWorksheetSelection())
         {
-            ActiveCell = GetInitialActiveCell(ActiveSheet);
+            SelectInitialRanges();
             ActiveSheet.ActiveRow = ActiveCell.Row;
             ActiveSheet.ActiveCol = ActiveCell.Col;
-            SetSingleSelectedRange(new GridRange(ActiveCell, ActiveCell));
         }
 
         FormulaEditAddress = null;
@@ -9708,6 +9701,20 @@ public sealed partial class WorkbookSession : IDisposable
 
     private static bool IsXlsxPath(string path) =>
         string.Equals(Path.GetExtension(path), ".xlsx", StringComparison.OrdinalIgnoreCase);
+
+    // A sheet that this view has not selected in yet opens with the selection saved in its file.
+    private void SelectInitialRanges()
+    {
+        ActiveCell = GetInitialActiveCell(ActiveSheet);
+        if (ActiveSheet.SavedSelectionRanges is { Count: > 0 } saved &&
+            saved.FirstOrDefault(range => range.Contains(ActiveCell)) is { } primary && primary.Contains(ActiveCell))
+        {
+            SetSelectedRanges(primary, saved);
+            return;
+        }
+
+        SetSingleSelectedRange(new GridRange(ActiveCell, ActiveCell));
+    }
 
     private static CellAddress GetInitialActiveCell(Sheet sheet) =>
         new(sheet.Id, Math.Max(1, sheet.ActiveRow ?? 1), Math.Max(1, sheet.ActiveCol ?? 1));

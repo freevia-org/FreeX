@@ -49,9 +49,7 @@ public sealed class RibbonTabParityTests
         CommandTitles(Group(insertTab, "Tables")).Should().NotContain("Recommended PivotTables",
             "FreeX does not generate recommended PivotTable layouts, so this excluded command must not appear actionable");
         CommandTitles(Group(insertTab, "Charts")).Should().Contain("Recommended Charts");
-        // Insert Slicer is surfaced on the PivotTable Analyze contextual tab (it requires a table/pivot
-        // context); the Insert tab's Filters group carries only the timeline affordance.
-        CommandTitles(Group(insertTab, "Filters")).Should().Contain("Insert Timeline");
+        CommandTitles(Group(insertTab, "Filters")).Should().ContainInOrder("Insert Slicer", "Insert Timeline");
         CommandTitles(Group(insertTab, "Controls")).Should().ContainSingle("Form Controls");
         CommandTitles(Group(insertTab, "Links")).Should().Contain("Insert Link");
         CommandTitles(Group(insertTab, "Comments")).Should().Contain("Comment");
@@ -394,7 +392,8 @@ public sealed class RibbonTabParityTests
         CommandTitles(Group(tableTab, "Tools")).Should().Contain([
             "Summarize with PivotTable",
             "Remove Duplicates",
-            "Convert to Range"]);
+            "Convert to Range",
+            "Insert Slicer"]);
         CommandTitles(Group(tableTab, "Style Options")).Should().Contain([
             "Total Row",
             "First Column",

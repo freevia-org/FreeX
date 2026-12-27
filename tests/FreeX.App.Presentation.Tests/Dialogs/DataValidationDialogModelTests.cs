@@ -259,6 +259,8 @@ public sealed class DataValidationDialogModelTests
     [InlineData(DvType.Time, "99:99")]
     [InlineData(DvType.TextLength, "-1")]
     [InlineData(DvType.Custom, "=A1>")]
+    [InlineData(DvType.List, "=SUM(")]
+    [InlineData(DvType.List, "=A1+")]
     public void Validate_MalformedFormula1_FailsOnFormula1(DvType type, string formula1)
     {
         var model = DataValidationDialogModel.ForType(type);

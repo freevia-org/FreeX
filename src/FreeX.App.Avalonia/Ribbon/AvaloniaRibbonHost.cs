@@ -169,6 +169,9 @@ internal sealed record AvaloniaRibbonHostCallbacks
     public Action? InsertPicture { get; init; }
     public Action? InsertObject { get; init; }
 
+    /// <summary>Selects a chart that an Insert ▸ Charts button has just added.</summary>
+    public Action<Guid>? ChartInserted { get; init; }
+
     /// <summary>Insert ▸ Icons — choose a bundled SVG icon and place it on the sheet.</summary>
     public Action? InsertIcons { get; init; }
 
@@ -311,9 +314,15 @@ internal sealed class InsertChartRibbonCommand : IRibbonStatefulCommand
     private readonly Func<WorkbookSession?> _session;
     private readonly ChartType _chartType;
     private readonly Action<string> _setStatus;
+    private readonly Action<Guid>? _inserted;
 
-    public InsertChartRibbonCommand(Func<WorkbookSession?> session, ChartType chartType, Action<string> setStatus)
+    public InsertChartRibbonCommand(
+        Func<WorkbookSession?> session,
+        ChartType chartType,
+        Action<string> setStatus,
+        Action<Guid>? inserted = null)
     {
+        _inserted = inserted;
         _session = session ?? throw new ArgumentNullException(nameof(session));
         _chartType = chartType;
         _setStatus = setStatus ?? throw new ArgumentNullException(nameof(setStatus));
@@ -332,6 +341,8 @@ internal sealed class InsertChartRibbonCommand : IRibbonStatefulCommand
         _setStatus(result.Success
             ? UiText.Format("ChartLoc_InsertedChartStatusFormat", _chartType)
             : result.ErrorMessage ?? UiText.Get("ChartLoc_InsertChartFailed"));
+        if (result.Success)
+            _inserted?.Invoke(command.ChartId);
     }
 
     public RibbonCommandState GetState() => new(IsEnabled: _session() is not null);
@@ -472,7 +483,7 @@ internal static class AvaloniaRibbonComposition
 
         // Register the Insert ▸ Charts controls with a real insert action: each canonical id the factory maps
         // to a ChartType gets an InsertChartRibbonCommand; unmapped ids remain unregistered and disabled.
-        RegisterChartCommands(registry, session, setStatus);
+        RegisterChartCommands(registry, session, setStatus, callbacks.ChartInserted);
 
         // Override the controls whose behavior lives in the Avalonia shell (dialogs / selection commands)
         // with host callbacks, so the declarative ribbon invokes the same handlers as the native menus.
@@ -622,13 +633,14 @@ internal static class AvaloniaRibbonComposition
     private static void RegisterChartCommands(
         IRibbonCommandRegistry registry,
         Func<WorkbookSession?> session,
-        Action<string> setStatus)
+        Action<string> setStatus,
+        Action<Guid>? inserted)
     {
         foreach (var id in FreeXRibbonCommandCatalog.Enumerate(BuildDefinition()))
         {
             if (ChartCommandWorkflowPlanner.ChartTypeForRibbonCommand(id.Value) is not { } chartType)
                 continue;
-            registry.Register(id, new InsertChartRibbonCommand(session, chartType, setStatus));
+            registry.Register(id, new InsertChartRibbonCommand(session, chartType, setStatus, inserted));
         }
     }
 

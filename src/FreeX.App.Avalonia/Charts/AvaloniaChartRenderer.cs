@@ -2158,7 +2158,7 @@ public sealed class AvaloniaChartRenderer
         var labelBrush = ChartAxisLabelStyle.Color(_chart, _theme, horizontal, isSecondary) is { } labelColor
             ? SolidBrush(labelColor) : AxisLabelBrush;
         var labelFontSize = ChartAxisLabelStyle.FontSize(_chart, horizontal, isSecondary);
-        var showLabels = horizontal ? _chart.ShowXAxisLabels : _chart.ShowYAxisLabels;
+        var showLabels = ChartAxisLabelPlacement.ShowLabels(_chart, horizontal, isSecondary);
 
         if (drawsAxisLine)
         {

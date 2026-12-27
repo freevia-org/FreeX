@@ -1318,7 +1318,17 @@ public partial class MainWindow
 
         var row = Math.Clamp(sheet.ActiveRow ?? 1u, 1u, CellAddress.MaxRow);
         var col = Math.Clamp(sheet.ActiveCol ?? 1u, 1u, CellAddress.MaxCol);
-        SetActiveCell(new CellAddress(_currentSheetId, row, col));
+        var activeCell = new CellAddress(_currentSheetId, row, col);
+        SetActiveCell(activeCell);
+
+        // A sheet not selected in yet opens with the selection saved in its file.
+        if (sheet.SavedSelectionRanges is { Count: > 0 } savedRanges &&
+            savedRanges.Any(range => range.Contains(activeCell)))
+        {
+            var primary = savedRanges.First(range => range.Contains(activeCell));
+            if (savedRanges.Count > 1 || primary.Start != primary.End)
+                ApplyWorksheetSelectionSnapshot(new WorksheetSelectionSnapshot(activeCell, activeCell, primary, savedRanges));
+        }
     }
 
     // Saves the selection that still describes the sheet being navigated away from, so it can be

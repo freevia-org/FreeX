@@ -146,6 +146,24 @@ public sealed class ChartSecondaryAxisFormatTests
     }
 
     [Fact]
+    public void Secondary_label_visibility_edits_independently_and_undoes_inheritance()
+    {
+        var (chart, context, sheet) = AddChart();
+        chart.ShowYAxisLabels = false;
+        var axis = new ChartElementRef(ChartElementKind.SecondaryValueAxis);
+        var options = ChartFormatPanePlanner.Plan(chart, axis, ChartFormatPanePlanner.RowShowLabels, "true")!;
+        var command = new SetChartLayoutCommand(sheet.Id, chart.Id, options);
+        command.Apply(context).Success.Should().BeTrue();
+        chart.SecondaryAxisShowLabels.Should().BeTrue();
+        chart.ShowYAxisLabels.Should().BeFalse();
+        ChartFormatPanePlanner.Build(chart, axis).Rows.Single(row => row.Id == ChartFormatPanePlanner.RowShowLabels)
+            .Value.Should().Be("true");
+        command.Revert(context);
+        chart.SecondaryAxisShowLabels.Should().BeNull();
+        chart.ShowYAxisLabels.Should().BeFalse();
+    }
+
+    [Fact]
     public void Secondary_axis_dialog_preserves_inherited_ticks_and_applies_explicit_edits()
     {
         var (chart, context, sheet) = AddChart();
@@ -207,6 +225,7 @@ public sealed class ChartSecondaryAxisFormatTests
             ChartFormatPanePlanner.RowMajorUnit,
             ChartFormatPanePlanner.RowMinorUnit,
             ChartFormatPanePlanner.RowLabelFontSize,
+            ChartFormatPanePlanner.RowShowLabels,
             ChartFormatPanePlanner.RowAxisLabelPosition,
             ChartFormatPanePlanner.RowLabelAngle,
             ChartFormatPanePlanner.RowMajorTickStyle,
@@ -214,7 +233,7 @@ public sealed class ChartSecondaryAxisFormatTests
             ChartFormatPanePlanner.RowLogScale,
             ChartFormatPanePlanner.RowResetBounds,
             ChartFormatPanePlanner.RowDisplayUnit);
-        pane.Rows.Select(row => row.Value).Should().Equal("AutoZero", "false", "1", "1000", "100", "10", "11", "NextTo", "0", "Outside", "None", "true", "", "Auto");
+        pane.Rows.Select(row => row.Value).Should().Equal("AutoZero", "false", "1", "1000", "100", "10", "11", "true", "NextTo", "0", "Outside", "None", "true", "", "Auto");
         pane.MoreOptionsTarget.Should().Be(ChartElementFormatTarget.SecondaryAxis);
     }
 

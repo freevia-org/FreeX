@@ -325,6 +325,7 @@ public sealed partial class NativeJsonAdapter
                 SecondaryAxisTitleRotation = chartDto.SecondaryAxisTitleRotation,
                 SecondaryAxisLabelFontSize = chartDto.SecondaryAxisLabelFontSize,
                 SecondaryAxisLabelAngle = chartDto.SecondaryAxisLabelAngle,
+                SecondaryAxisShowLabels = chartDto.SecondaryAxisShowLabels,
                 SecondaryAxisTickLabelPosition = chartDto.SecondaryAxisTickLabelPosition,
                 SecondaryAxisLabelTextColor = chartDto.SecondaryAxisLabelTextColor,
                 SecondaryAxisLabelTextThemeColor = ToThemeColorReference(chartDto.SecondaryAxisLabelTextThemeColor),

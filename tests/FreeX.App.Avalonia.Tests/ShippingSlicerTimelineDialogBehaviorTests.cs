@@ -119,6 +119,39 @@ public sealed class ShippingSlicerTimelineDialogBehaviorTests
     });
 
     [Fact]
+    public Task Slicer_InsideAStructuredTable_ConnectsToTheTableColumn() => Run(async fixture =>
+    {
+        var session = fixture.WorkbookSession;
+        var sheet = session.ActiveSheet;
+        var table = new StructuredTableModel
+        {
+            Id = 41,
+            Name = "PickerTable",
+            DisplayName = "PickerTable",
+            Range = new GridRange(CellAddress.Parse("A1", sheet.Id), CellAddress.Parse("C3", sheet.Id)),
+            HasAutoFilter = true,
+        };
+        table.Columns.Add(new StructuredTableColumnModel(1, "Region"));
+        table.Columns.Add(new StructuredTableColumnModel(2, "Date"));
+        table.Columns.Add(new StructuredTableColumnModel(3, "Amount"));
+        sheet.StructuredTables.Add(table);
+        session.SelectCell(CellAddress.Parse("A2", sheet.Id));
+
+        var dialog = await fixture.OpenAsync(timeline: false);
+        Find<ComboBox>(dialog, "InsertSlicerFieldList").Text = "Region";
+        Find<TextBox>(dialog, "InsertSlicerCaptionBox").Text = "Table region";
+        Click(dialog, "InsertSlicerOkButton");
+        await fixture.AwaitClosedAsync();
+
+        var slicer = session.Workbook.Slicers.Single(item => item.Name == "Table region");
+        slicer.SourceTableId.Should().Be(41);
+        slicer.SourceTableColumnId.Should().Be(1);
+        slicer.SourcePivotTableName.Should().BeNullOrEmpty();
+        session.UndoLastEdit().Success.Should().BeTrue();
+        fixture.AssertUnchanged();
+    });
+
+    [Fact]
     public Task Timeline_NonDateRejectionCanBeCorrectedInTheSameShippingPicker() => Run(async fixture =>
     {
         var dialog = await fixture.OpenAsync(timeline: true);

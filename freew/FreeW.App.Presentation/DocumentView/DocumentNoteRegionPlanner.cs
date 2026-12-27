@@ -1,5 +1,6 @@
 using FreeW.Core.Model;
 using System.Globalization;
+using System.Text;
 
 namespace FreeW.App.Presentation.DocumentView;
 
@@ -37,6 +38,7 @@ public readonly record struct NoteRowLayout(
     double HangingDip,
     bool Justified)
 {
+    public double RightIndentDip { get; init; }
     public static NoteRowLayout Unspecified { get; } = new(0, null, 0, 0, double.NaN, 0, 0, 0, false);
 
     public bool IsSpecified => FontSizePt > 0;
@@ -77,6 +79,7 @@ public sealed record DocumentNoteRegionPlan(
 
     /// <summary>Left indent of the note paragraph's text column (where wrapped lines start).</summary>
     public double TextIndentDip { get; init; }
+    public double RightIndentDip { get; init; }
 
     /// <summary>
     /// How far the first line's reference mark hangs left of <see cref="TextIndentDip"/>; the note text starts
@@ -210,6 +213,7 @@ public static class DocumentNoteRegionPlanner
             RowGapDip = metrics.RowGapDip,
             ExactLineHeightDip = metrics.ExactLineDip,
             TextIndentDip = metrics.IndentLeftDip,
+            RightIndentDip = metrics.IndentRightDip,
             HangingDip = metrics.HangingDip,
             Justified = metrics.Justified,
         };
@@ -275,7 +279,7 @@ public static class DocumentNoteRegionPlanner
                 var noteMetrics = MetricsOf(state.Row.Layout, metrics);
                 var maxLines = Math.Max(1, (int)Math.Floor((remaining + 0.5) / noteMetrics.LineHeightDip));
                 var (text, offset, lines, endsNote, separatorAfter) = state.Take(
-                    maxLines, contentWidthDip - noteMetrics.IndentLeftDip, noteMetrics, measureText);
+                    maxLines, contentWidthDip - noteMetrics.IndentLeftDip - noteMetrics.IndentRightDip, noteMetrics, measureText);
                 var height = lines * noteMetrics.LineHeightDip;
                 fragments.Add(new DocumentFootnoteContinuationFragment(
                     state.Row.NoteId,
@@ -330,7 +334,8 @@ public static class DocumentNoteRegionPlanner
         double ExactLineDip = 0,
         double IndentLeftDip = 0,
         double HangingDip = 0,
-        bool Justified = false)
+        bool Justified = false,
+        double IndentRightDip = 0)
     {
         public static NoteTextMetrics Default { get; } = new(
             NoteTextFontSizePt,
@@ -350,7 +355,7 @@ public static class DocumentNoteRegionPlanner
         metrics.ExactLineDip,
         metrics.IndentLeftDip,
         metrics.HangingDip,
-        metrics.Justified);
+        metrics.Justified) { RightIndentDip = metrics.IndentRightDip };
 
     /// <summary>The metrics a row was laid out with: its own when it carries them, else the region's.</summary>
     private static NoteTextMetrics MetricsOf(NoteRowLayout layout, NoteTextMetrics fallback) =>
@@ -366,7 +371,8 @@ public static class DocumentNoteRegionPlanner
                 layout.ExactLineHeightDip,
                 layout.IndentDip,
                 layout.HangingDip,
-                layout.Justified);
+                layout.Justified,
+                layout.RightIndentDip);
 
     private static NoteTextMetrics ResolveFootnoteTextMetrics(TextDocument document, IReadOnlyList<int> footnoteIds)
     {
@@ -420,9 +426,10 @@ public static class DocumentNoteRegionPlanner
                 // Only an authored note size (direct or through the note's style chain) replaces the
                 // estimate; the document-wide default body size is not the footnote size.
                 var run = DocumentRunFormattingResolver.Resolve(document, paragraph, textRun);
-                if (run.FontSizePt is not { } sizePt || sizePt <= 0
-                    || !DocumentRunFormattingResolver.HasAuthoredFontSize(document, paragraph, textRun))
-                    return NoteTextMetrics.Default;
+                var authoredSize = run.FontSizePt is > 0
+                    && DocumentRunFormattingResolver.HasAuthoredFontSize(document, paragraph, textRun);
+                var sizePt = authoredSize ? run.FontSizePt!.Value : NoteTextFontSizePt;
+                var fontFamily = authoredSize ? run.FontFamily : null;
 
                 var paragraphFormatting = DocumentParagraphFormattingResolver.Resolve(document, paragraph);
                 var multiple = paragraphFormatting.LineRule == LineSpacingRule.Multiple
@@ -438,7 +445,7 @@ public static class DocumentNoteRegionPlanner
                     : 0;
                 var lineHeightDip = exactLine
                     ? paragraphFormatting.LineHeightPt * PxPerPoint
-                    : sizePt * PxPerPoint * NaturalLineRatio(run.FontFamily) * multiple;
+                    : sizePt * PxPerPoint * NaturalLineRatio(fontFamily) * multiple;
                 var rowGapDip = paragraphFormatting.SpaceAfterIsSet
                     ? Math.Max(0, paragraphFormatting.SpaceAfterPt) * PxPerPoint
                     : DefaultRowGapDip;
@@ -446,19 +453,22 @@ public static class DocumentNoteRegionPlanner
                 // Word's separator is its own paragraph in the Normal style's font.
                 var normal = DocumentRunFormattingResolver.Resolve(document, new Paragraph(), RunFormatting.Default);
                 var separatorSizePt = normal.FontSizePt is > 0 and var normalSize ? normalSize : sizePt;
-                var separatorHeightDip = separatorSizePt * PxPerPoint * NaturalLineRatio(normal.FontFamily);
+                var separatorHeightDip = authoredSize
+                    ? separatorSizePt * PxPerPoint * NaturalLineRatio(normal.FontFamily)
+                    : DefaultSeparatorHeightDip;
 
                 return new NoteTextMetrics(
                     sizePt,
-                    run.FontFamily,
+                    fontFamily,
                     lineHeightDip,
-                    sizePt * PxPerPoint * AverageCharacterEm(run.FontFamily),
+                    authoredSize ? sizePt * PxPerPoint * AverageCharacterEm(fontFamily) : NoteAverageCharacterWidthDip,
                     rowGapDip,
                     separatorHeightDip,
                     exactLine ? lineHeightDip : 0,
                     indentLeftDip,
                     hangingDip,
-                    paragraphFormatting.Alignment == TextAlignment.Justify);
+                    paragraphFormatting.Alignment == TextAlignment.Justify,
+                    paragraphFormatting.IndentRightPt * PxPerPoint);
             }
         }
 
@@ -541,7 +551,7 @@ public static class DocumentNoteRegionPlanner
                 {
                     state.Restore(start);
                     var (text, offset, count, endsNote, separatorAfter) = state.Take(
-                        lines, contentWidthDip - noteMetrics.IndentLeftDip, noteMetrics, measureText);
+                        lines, contentWidthDip - noteMetrics.IndentLeftDip - noteMetrics.IndentRightDip, noteMetrics, measureText);
                     var fragment = new DocumentFootnoteContinuationFragment(
                         state.Row.NoteId, state.Row.SequenceIndex, state.StartsNote ? state.Row.Label : null,
                         text, state.StartsNote, endsNote, Math.Ceiling(count * lineHeight))
@@ -639,6 +649,7 @@ public static class DocumentNoteRegionPlanner
             TextFontFamily = layout.FontFamily,
             ExactLineHeightDip = layout.ExactLineHeightDip,
             TextIndentDip = layout.IndentDip,
+            RightIndentDip = layout.RightIndentDip,
             HangingDip = layout.HangingDip,
             Justified = layout.Justified,
         };
@@ -733,6 +744,7 @@ public static class DocumentNoteRegionPlanner
             RowGapDip = metrics.RowGapDip,
             ExactLineHeightDip = metrics.ExactLineDip,
             TextIndentDip = metrics.IndentLeftDip,
+            RightIndentDip = metrics.IndentRightDip,
             HangingDip = metrics.HangingDip,
             Justified = metrics.Justified,
         };
@@ -1131,7 +1143,7 @@ public static class DocumentNoteRegionPlanner
         Func<NoteRowLayout, string, double>? measureText)
     {
         var state = new FootnoteFragmentState(new DocumentNoteRegionRow(0, 0, "", text, 0));
-        var (_, _, lines, _, _) = state.Take(int.MaxValue, contentWidthDip - metrics.IndentLeftDip, metrics, measureText);
+        var (_, _, lines, _, _) = state.Take(int.MaxValue, contentWidthDip - metrics.IndentLeftDip - metrics.IndentRightDip, metrics, measureText);
         return metrics.FontFamily is null
             ? Math.Ceiling(lines * metrics.LineHeightDip)
             : lines * metrics.LineHeightDip;
@@ -1230,10 +1242,11 @@ public static class DocumentNoteRegionPlanner
                     return (cursor, cursor + 1);
 
                 var whitespace = IsBreakableSpace(_text[cursor]);
-                var end = cursor + 1;
+                var end = cursor + StringInfo.GetNextTextElementLength(_text, cursor);
                 while (end < _text.Length && _text[end] != '\n'
-                    && IsBreakableSpace(_text[end]) == whitespace)
-                    end++;
+                    && IsBreakableSpace(_text[end]) == whitespace
+                    && !CanBreakBetween(_text, end))
+                    end += StringInfo.GetNextTextElementLength(_text, end);
 
                 var tokenWidth = measure(_text[cursor..end]);
                 if (lineWidth + tokenWidth <= width)
@@ -1243,6 +1256,10 @@ public static class DocumentNoteRegionPlanner
                     {
                         breakEnd = end - 1;
                         breakNext = end;
+                    }
+                    else if (end < _text.Length && CanBreakBetween(_text, end))
+                    {
+                        breakEnd = breakNext = end;
                     }
                     cursor = end;
                     continue;
@@ -1271,6 +1288,34 @@ public static class DocumentNoteRegionPlanner
 
         private static bool IsBreakableSpace(char value) =>
             char.IsWhiteSpace(value) && value is not ('\u00A0' or '\u2007' or '\u202F');
+
+        private static bool CanBreakBetween(string text, int offset)
+        {
+            // Callers advance by text elements; look back through combining marks for the base rune.
+            var start = offset;
+            Rune left;
+            do
+            {
+                if (Rune.DecodeLastFromUtf16(text.AsSpan(0, start), out left, out var consumed)
+                    != System.Buffers.OperationStatus.Done)
+                    return false;
+                start -= consumed;
+            } while (start > 0 && Rune.GetUnicodeCategory(left) is UnicodeCategory.NonSpacingMark
+                or UnicodeCategory.SpacingCombiningMark or UnicodeCategory.EnclosingMark);
+            if (!Rune.TryGetRuneAt(text, offset, out var right))
+                return false;
+
+            // Do not strand opening punctuation or start a line with closing punctuation.
+            if (left.Value is 0x3008 or 0x300A or 0x300C or 0x300E or 0x3010 or 0xFF08
+                || right.Value is 0x3001 or 0x3002 or 0x3009 or 0x300B or 0x300D or 0x300F
+                    or 0x3011 or 0xFF01 or 0xFF09 or 0xFF0C or 0xFF0E or 0xFF1A or 0xFF1B or 0xFF1F)
+                return false;
+
+            return IsCjk(left.Value) || IsCjk(right.Value);
+        }
+
+        private static bool IsCjk(int value) => value is >= 0x3040 and <= 0x30FF
+            or >= 0x3400 and <= 0x9FFF or >= 0xAC00 and <= 0xD7AF or >= 0x20000 and <= 0x3134F;
     }
 
 }
