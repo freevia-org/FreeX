@@ -29,6 +29,8 @@ internal static class XlsxChartLevelReader
         var chartNs = chartElement?.Name.Namespace ?? ChartNs;
         var title = chartElement?.Element(chartNs + "title");
         chart.TitleFormula = title?.Element(chartNs + "tx")?.Element(chartNs + "strRef")?.Element(chartNs + "f")?.Value;
+        chart.TitleVerbatimXml = title?.Element(chartNs + "tx")?.Element(chartNs + "rich") is not null
+            ? title.ToString(SaveOptions.DisableFormatting) : null;
         chart.TitleLayout = XlsxChartMetadataReader.ReadManualLayout(title?.Element(chartNs + "layout"));
         chart.TitleOverlay = XlsxChartScalarReader.IsTrue(title?.Element(chartNs + "overlay")?.Attribute("val")?.Value);
         XlsxChartFormattingReader.ApplyChartTitleFormatting(title, chart);
