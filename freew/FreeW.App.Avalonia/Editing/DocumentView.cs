@@ -5636,25 +5636,52 @@ public sealed partial class DocumentView : Control
 
     private IReadOnlyList<PdfOutlineEntry> BuildPdfHeadingOutlines(ReviewDisplayPolicy reviewPolicy, int pageCount)
     {
-        var headings = DocumentOutline.Of(_doc);
+        var headings = DocumentOutline.OfIncludingTableCells(_doc);
         if (headings.Count == 0)
             return [];
 
-        var headingBlocks = headings.Select(heading => heading.BlockIndex).ToHashSet();
         var firstGlyphs = _placed
-            .Where(item => headingBlocks.Contains(item.Block) && !item.Sentinel && !item.Fmt.Hidden
+            .Where(item => !item.Sentinel && !item.Fmt.Hidden
                 && reviewPolicy.RevisionDecision(item.Revision).IsTextVisible)
-            .GroupBy(item => item.Block)
+            .GroupBy(item => (item.Block, item.CellRow, item.CellCol, item.CellParaIdx))
             .ToDictionary(group => group.Key, group => group
                 .OrderBy(item => RenderedPageIndexForPoint(item.X, item.Y)).ThenBy(item => item.Y).ThenBy(item => item.X).First());
         var outlines = new List<PdfOutlineEntry>();
         foreach (var heading in headings)
         {
-            if (!firstGlyphs.TryGetValue(heading.BlockIndex, out var glyph)
-                || _doc.Blocks[heading.BlockIndex] is not Paragraph paragraph)
+            if (!TryResolveProofingParagraph(heading.BlockIndex, heading.TableCellAddress, out var paragraph))
                 continue;
 
-            var page = RenderedPageIndexForPoint(glyph.X, glyph.Y);
+            double x, y;
+            if (heading.TableCellAddress is { NestedTableIndex: not null } nested)
+            {
+                var stop = _nestedCaretStops.Where(item => item.Block == heading.BlockIndex
+                        && NormalizeProofingAddress(item.Address) == nested && ReferenceEquals(item.Paragraph, paragraph))
+                    .OrderBy(item => RenderedPageIndexForPoint(item.Caret.X, item.Caret.Y))
+                    .ThenBy(item => item.Caret.Y).ThenBy(item => item.Offset).FirstOrDefault();
+                if (stop is null)
+                    continue;
+                x = stop.Caret.X;
+                y = stop.Caret.Y;
+            }
+            else
+            {
+                var row = -1;
+                var column = -1;
+                var para = -1;
+                if (heading.TableCellAddress is { } cell && _doc.Blocks[heading.BlockIndex] is Table table)
+                {
+                    row = cell.RowIndex;
+                    column = TableGridProjection.StartColumn(table.Rows[row], cell.CellIndex);
+                    para = cell.ParagraphIndex;
+                }
+                if (!firstGlyphs.TryGetValue((heading.BlockIndex, row, column, para), out var glyph))
+                    continue;
+                x = glyph.X;
+                y = glyph.Y;
+            }
+
+            var page = RenderedPageIndexForPoint(x, y);
             if (page < 0 || page >= pageCount)
                 continue;
 
@@ -5664,8 +5691,8 @@ public sealed partial class DocumentView : Control
                 outlines.Add(new PdfOutlineEntry(title, page)
                 {
                     Level = heading.Level,
-                    X = Math.Max(0, PdfPageX(glyph.X)),
-                    Y = Math.Max(0, (glyph.Y - _surfacePlan.PageTopDip(page)) / PxPerPoint)
+                    X = Math.Max(0, PdfPageX(x)),
+                    Y = Math.Max(0, (y - _surfacePlan.PageTopDip(page)) / PxPerPoint)
                 });
         }
         return outlines;
