@@ -34,6 +34,25 @@ public sealed class FormControlInteractionServiceTests
         control.Value.Should().Be(6);
     }
 
+    [Fact]
+    public void SetScrollBarValue_ClampsWritesAndUndoesLinkedCell()
+    {
+        var (workbook, sheet) = NewWorkbook();
+        var address = new CellAddress(sheet.Id, 1, 2);
+        sheet.SetCell(address, new NumberValue(4));
+        var control = new FormControlModel
+        {
+            Kind = FormControlKind.ScrollBar, Min = 0, Max = 10, Value = 4, LinkedCell = "B1"
+        };
+
+        var command = FormControlInteractionService.CreateSetValueCommand(control, 99, sheet.Id, workbook);
+        ApplyAndVerify(command, workbook, address, new NumberValue(10));
+        control.Value.Should().Be(10);
+        command!.Revert(new TestCommandContext(workbook));
+        control.Value.Should().Be(4);
+        sheet.GetValue(address).Should().Be(new NumberValue(4));
+    }
+
     // ── Helpers ──────────────────────────────────────────────────────────────
 
     private static (Workbook Workbook, Sheet Sheet) NewWorkbook()

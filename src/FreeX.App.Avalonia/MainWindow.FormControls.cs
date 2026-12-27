@@ -95,7 +95,9 @@ public sealed partial class MainWindow
         var sheetId = sheet.Id;
         var workbook = _session.Workbook;
 
-        var command = control.Kind == FormControlKind.DropDown && interaction.ListItemIndex > 0
+        var command = control.Kind == FormControlKind.ScrollBar && interaction.TargetValue is { } value
+            ? FormControlInteractionService.CreateSetValueCommand(control, value, sheetId, workbook)
+            : control.Kind == FormControlKind.DropDown && interaction.ListItemIndex > 0
             ? FormControlInteractionService.CreateSelectListItemCommand(control, interaction.ListItemIndex, sheetId, workbook)
             : FormControlInteractionService.CreateCommand(
                 new FormControlInteractionRequest(control, interaction.Gesture, interaction.ListItemIndex),
@@ -148,7 +150,40 @@ internal sealed class FormControlVisual : Control, IWorksheetWheelScrollOwner
     public bool OwnsWorksheetWheel =>
         IsHitTestVisible && _control.Kind == FormControlKind.ListBox && _listItems is { Count: > 0 };
     private bool _listInitialized;
+    private double? _scrollDragOffset;
+    private int? _scrollPreviewValue;
     internal FormControlModel Model => _control;
+
+    internal void RestoreListViewport(FormControlVisual previous)
+    {
+        if (_control.Kind != FormControlKind.ListBox || !previous._listInitialized)
+            return;
+        _listFirstIndex = previous._listFirstIndex;
+        _listInitialized = true;
+        InvalidateVisual();
+    }
+
+    private void EnsureListItemVisible(int oneBasedIndex)
+    {
+        if (_listItems is null || oneBasedIndex < 1 || oneBasedIndex > _listItems.Count)
+            return;
+        var visible = VisibleListRows;
+        var maximumFirst = Math.Max(0, _listItems.Count - visible);
+        if (!_listInitialized)
+        {
+            _listFirstIndex = Math.Clamp((_control.SelectedIndex ?? 1) - visible, 0, maximumFirst);
+            _listInitialized = true;
+        }
+        _listFirstIndex = Math.Clamp(_listFirstIndex, 0, maximumFirst);
+        var index = oneBasedIndex - 1;
+        if (index < _listFirstIndex)
+            _listFirstIndex = index;
+        else if (index >= _listFirstIndex + visible)
+            _listFirstIndex = index - visible + 1;
+    }
+
+    private int VisibleListRows =>
+        Math.Max(1, (int)Math.Floor(Bounds.Height / (FormControlRenderPlanner.ListItemRowHeight * _zoom)));
 
     public FormControlVisual(
         FormControlModel control,
@@ -173,6 +208,12 @@ internal sealed class FormControlVisual : Control, IWorksheetWheelScrollOwner
             LostFocus += (_, _) => InvalidateVisual();
             KeyDown += OnControlKeyDown;
             AddHandler(PointerPressedEvent, OnPointerPressed, handledEventsToo: false);
+            if (control.Kind == FormControlKind.ScrollBar)
+            {
+                PointerMoved += OnScrollBarMoved;
+                PointerReleased += OnScrollBarReleased;
+                PointerCaptureLost += (_, _) => CancelScrollBarDrag();
+            }
             if (control.Kind == FormControlKind.ListBox)
                 AddHandler(PointerWheelChangedEvent, OnListWheelChanged, handledEventsToo: false);
             Cursor = new Cursor(StandardCursorType.Hand);
@@ -216,6 +257,49 @@ internal sealed class FormControlVisual : Control, IWorksheetWheelScrollOwner
             return;
         }
 
+        if (_control.Kind == FormControlKind.ScrollBar &&
+            e.Key is Key.PageUp or Key.PageDown or Key.Home or Key.End)
+        {
+            var min = _control.Min ?? 0;
+            var max = Math.Max(min, _control.Max ?? 30000);
+            var current = _control.Value ?? min;
+            var page = Math.Max(1, _control.PageChange ?? 10);
+            var target = e.Key switch
+            {
+                Key.Home => min,
+                Key.End => max,
+                Key.PageUp => (int)Math.Clamp((long)current - page, min, max),
+                _ => (int)Math.Clamp((long)current + page, min, max)
+            };
+            e.Handled = true;
+            _clickCallback(_control, new(FormControlGesture.Body, 0, target));
+            InvalidateVisual();
+            return;
+        }
+
+        if (_control.Kind == FormControlKind.ListBox && _listItems is { Count: > 0 } &&
+            e.Key is Key.Up or Key.Down or Key.PageUp or Key.PageDown or Key.Home or Key.End)
+        {
+            var current = _control.SelectedIndex ?? 0;
+            var target = e.Key switch
+            {
+                Key.Home => 1,
+                Key.End => _listItems.Count,
+                _ => (int)Math.Clamp((long)current + (e.Key switch
+                {
+                    Key.Up => -1,
+                    Key.Down => 1,
+                    Key.PageUp => -VisibleListRows,
+                    _ => VisibleListRows
+                }), 1, _listItems.Count)
+            };
+            e.Handled = true;
+            EnsureListItemVisible(target);
+            _clickCallback(_control, new(FormControlGesture.Body, target));
+            InvalidateVisual();
+            return;
+        }
+
         FormControlInteractionPlan? interaction = _control.Kind switch
         {
             FormControlKind.CheckBox or FormControlKind.OptionButton when e.Key is Key.Space or Key.Enter =>
@@ -224,14 +308,13 @@ internal sealed class FormControlVisual : Control, IWorksheetWheelScrollOwner
             FormControlKind.Spinner when e.Key == Key.Down => new(FormControlGesture.StepDown, 0),
             FormControlKind.ScrollBar when e.Key is Key.Up or Key.Left => new(FormControlGesture.StepUp, 0),
             FormControlKind.ScrollBar when e.Key is Key.Down or Key.Right => new(FormControlGesture.StepDown, 0),
-            FormControlKind.ListBox when _listItems is { Count: > 0 } && e.Key is Key.Up or Key.Down =>
-                new(FormControlGesture.Body, Math.Clamp((_control.SelectedIndex ?? 0) +
-                    (e.Key == Key.Up ? -1 : 1), 1, _listItems.Count)),
             _ => null
         };
         if (interaction is not { } plan)
             return;
         e.Handled = true;
+        if (_control.Kind == FormControlKind.ListBox)
+            EnsureListItemVisible(plan.ListItemIndex);
         _clickCallback(_control, plan);
         InvalidateVisual();
     }
@@ -254,6 +337,37 @@ internal sealed class FormControlVisual : Control, IWorksheetWheelScrollOwner
         var point = e.GetPosition(this);
         var rect = new Rect(0, 0, Bounds.Width, Bounds.Height);
 
+        if (_control.Kind == FormControlKind.ScrollBar)
+        {
+            var layout = FormControlRenderPlanner.GetScrollBarLayout(ToLayoutRect(rect), _control);
+            var position = layout.Position(new LayoutPoint(point.X, point.Y));
+            var buttons = FormControlRenderPlanner.GetScrollBarButtonLayout(ToLayoutRect(rect));
+            var axisStart = layout.Horizontal ? rect.Left : rect.Top;
+            var axisEnd = layout.Horizontal ? rect.Right : rect.Bottom;
+            var firstEnd = layout.Horizontal ? buttons.FirstButton.Right : buttons.FirstButton.Bottom;
+            var secondStart = layout.Horizontal ? buttons.SecondButton.Left : buttons.SecondButton.Top;
+            if (position >= firstEnd && position <= secondStart && position >= axisStart && position <= axisEnd)
+            {
+                e.Handled = true;
+                if (position >= layout.ThumbStart && position <= layout.ThumbStart + layout.ThumbLength)
+                {
+                    _scrollDragOffset = position - layout.ThumbStart;
+                    _scrollPreviewValue = _control.Value ?? layout.Minimum;
+                    e.Pointer.Capture(this);
+                }
+                else
+                {
+                    var current = _control.Value ?? layout.Minimum;
+                    var page = Math.Max(1, _control.PageChange ?? 10);
+                    var target = (int)Math.Clamp((long)current + (position < layout.ThumbStart ? -page : page),
+                        layout.Minimum, layout.Maximum);
+                    _clickCallback(_control, new(FormControlGesture.Body, 0, target));
+                }
+                InvalidateVisual();
+                return;
+            }
+        }
+
         var interaction = FormControlRenderPlanner.PlanInteraction(
             _control,
             ToLayoutRect(rect),
@@ -270,6 +384,39 @@ internal sealed class FormControlVisual : Control, IWorksheetWheelScrollOwner
         _clickCallback(_control, interaction);
         InvalidateVisual();
         e.Handled = true;
+    }
+
+    private void OnScrollBarMoved(object? sender, PointerEventArgs e)
+    {
+        if (_scrollDragOffset is not { } offset) return;
+        var layout = FormControlRenderPlanner.GetScrollBarLayout(
+            new LayoutRect(0, 0, Bounds.Width, Bounds.Height), _control, _scrollPreviewValue);
+        var point = e.GetPosition(this);
+        _scrollPreviewValue = layout.ValueAt(layout.Position(new LayoutPoint(point.X, point.Y)) - offset);
+        InvalidateVisual();
+        e.Handled = true;
+    }
+
+    private void OnScrollBarReleased(object? sender, PointerReleasedEventArgs e)
+    {
+        if (_scrollDragOffset is not { } offset) return;
+        var layout = FormControlRenderPlanner.GetScrollBarLayout(
+            new LayoutRect(0, 0, Bounds.Width, Bounds.Height), _control, _scrollPreviewValue);
+        var point = e.GetPosition(this);
+        var target = layout.ValueAt(layout.Position(new LayoutPoint(point.X, point.Y)) - offset);
+        CancelScrollBarDrag();
+        e.Pointer.Capture(null);
+        e.Handled = true;
+        if (target != (_control.Value ?? layout.Minimum))
+            _clickCallback?.Invoke(_control, new(FormControlGesture.Body, 0, target));
+    }
+
+    private void CancelScrollBarDrag()
+    {
+        if (_scrollDragOffset is null) return;
+        _scrollDragOffset = null;
+        _scrollPreviewValue = null;
+        InvalidateVisual();
     }
 
     private void OnListWheelChanged(object? sender, PointerWheelEventArgs e)
@@ -404,6 +551,9 @@ internal sealed class FormControlVisual : Control, IWorksheetWheelScrollOwner
         DrawRaisedButton(context, secondButton);
         DrawTriangle(context, firstButton, layout.FirstDirection);
         DrawTriangle(context, secondButton, layout.SecondDirection);
+        var thumb = FormControlRenderPlanner.GetScrollBarLayout(ToLayoutRect(rect), _control, _scrollPreviewValue).Thumb;
+        if (thumb.Width > 0 && thumb.Height > 0)
+            DrawRaisedButton(context, ToAvaloniaRect(thumb));
     }
 
     private void DrawDropDown(DrawingContext context, Rect rect)
@@ -449,6 +599,7 @@ internal sealed class FormControlVisual : Control, IWorksheetWheelScrollOwner
             _listFirstIndex = Math.Clamp((_control.SelectedIndex ?? 1) - visible, 0, Math.Max(0, _listItems.Count - visible));
             _listInitialized = true;
         }
+        _listFirstIndex = Math.Clamp(_listFirstIndex, 0, Math.Max(0, _listItems.Count - visible));
         using var clip = context.PushClip(rect.Deflate(1));
         for (var index = _listFirstIndex; index < _listItems.Count && (index - _listFirstIndex) * rowHeight < rect.Height - 1; index++)
         {

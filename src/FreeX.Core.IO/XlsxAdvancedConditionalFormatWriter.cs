@@ -223,7 +223,7 @@ internal static partial class XlsxAdvancedConditionalFormatWriter
         // owning <conditionalFormatting> container (so it can be replaced) and the container's already-
         // parsed sqref range-token count (used only as a cross-check guard -- the real per-rule ranges
         // always come straight from the model).
-        var physicalBlocks = new List<(XElement Container, XElement CfRule, int RangeTokenCount)>();
+        var physicalBlocks = new List<(XElement Container, XElement CfRule, string Sqref)>();
         foreach (var conditionalFormatting in root.Elements(worksheetNs + "conditionalFormatting"))
         {
             var sqref = conditionalFormatting.Attribute("sqref")?.Value;
@@ -239,8 +239,7 @@ internal static partial class XlsxAdvancedConditionalFormatWriter
                     continue;
                 }
 
-                var tokenCount = sqref.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Length;
-                physicalBlocks.Add((conditionalFormatting, rule, tokenCount));
+                physicalBlocks.Add((conditionalFormatting, rule, sqref));
             }
         }
 
@@ -250,10 +249,9 @@ internal static partial class XlsxAdvancedConditionalFormatWriter
         for (var i = 0; i < groups.Count; i++)
         {
             var group = groups[i];
-            var (container, cfRule, tokenCount) = physicalBlocks[i];
+            var (container, cfRule, sqref) = physicalBlocks[i];
 
-            var expectedTokenCount = group.Sum(cf => cf.RangeCount);
-            if (tokenCount != expectedTokenCount)
+            if (!SqrefMatchesGroupRanges(sqref, group, sheet.Id))
                 continue;
 
             if (group.Count == 1)
@@ -283,6 +281,54 @@ internal static partial class XlsxAdvancedConditionalFormatWriter
 
             container.ReplaceWith(replacements);
         }
+    }
+
+    /// <summary>
+    /// Cross-check that the container ClosedXML wrote covers exactly the group's ranges. ClosedXML
+    /// lists them one token each, or -- when the ranges of identical rules touch, like B2:B4 and a
+    /// pasted C2:C4 -- folds them into one rectangle (B2:C4). The fold is accepted when every model
+    /// range lies inside one sqref token, the model ranges do not overlap, and the areas add up, so
+    /// the two cover the same cells.
+    /// </summary>
+    private static bool SqrefMatchesGroupRanges(string sqref, List<ConditionalFormat> group, SheetId sheetId)
+    {
+        var tokens = sqref.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var modelRanges = group.SelectMany(cf => cf.AllRanges).ToList();
+        if (tokens.Length == modelRanges.Count)
+            return true;
+
+        var sqrefRanges = new List<GridRange>(tokens.Length);
+        foreach (var token in tokens)
+        {
+            try
+            {
+                sqrefRanges.Add(GridRange.ParseCellOrRange(token, sheetId));
+            }
+            catch (Exception ex) when (ex is FormatException or ArgumentException)
+            {
+                return false;
+            }
+        }
+
+        for (var a = 0; a < modelRanges.Count; a++)
+        {
+            if (!sqrefRanges.Any(token => Contains(token, modelRanges[a])))
+                return false;
+            for (var b = a + 1; b < modelRanges.Count; b++)
+            {
+                if (modelRanges[a].Overlaps(modelRanges[b]))
+                    return false;
+            }
+        }
+
+        return modelRanges.Sum(Area) == sqrefRanges.Sum(Area);
+
+        static bool Contains(GridRange outer, GridRange inner) =>
+            inner.Start.Row >= outer.Start.Row && inner.End.Row <= outer.End.Row &&
+            inner.Start.Col >= outer.Start.Col && inner.End.Col <= outer.End.Col;
+
+        static long Area(GridRange range) =>
+            ((long)range.End.Row - range.Start.Row + 1) * ((long)range.End.Col - range.Start.Col + 1);
     }
 
     /// <summary>

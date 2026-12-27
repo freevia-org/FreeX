@@ -81,6 +81,42 @@ public sealed class FormControlListPickerTests
         return true;
     }, CancellationToken.None);
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task ScrollBar_TrackClickPagesAndThumbDragCommitsOnce(bool horizontal) => Session.Dispatch(() =>
+    {
+        var control = new FormControlModel
+        {
+            Kind = FormControlKind.ScrollBar, Min = 0, Max = 100, Value = 50, PageChange = 15
+        };
+        var targets = new List<int>();
+        var visual = new FormControlVisual(control, 1, (model, plan) =>
+        {
+            if (plan.TargetValue is { } target) { targets.Add(target); model.Value = target; }
+        }) { Width = horizontal ? 200 : 20, Height = horizontal ? 20 : 200 };
+        var canvas = new Canvas();
+        canvas.Children.Add(visual);
+        var window = new Window { Width = 220, Height = 220, Content = canvas };
+        window.Show();
+        try
+        {
+            Point At(double axis) => horizontal ? new Point(axis, 10) : new Point(10, axis);
+            window.MouseDown(At(40), MouseButton.Left);
+            window.MouseUp(At(40), MouseButton.Left);
+            Assert.Equal(new[] { 35 }, targets);
+
+            // The thumb begins at 20 + 0.35 * 140 and is 20 units long.
+            window.MouseDown(At(79), MouseButton.Left);
+            window.MouseMove(At(149), RawInputModifiers.LeftMouseButton);
+            Assert.Single(targets);
+            window.MouseUp(At(149), MouseButton.Left);
+            Assert.Equal(new[] { 35, 85 }, targets);
+            return true;
+        }
+        finally { window.Close(); }
+    }, CancellationToken.None);
+
     [Fact]
     public Task KeyboardToggleRetainsFocusAfterWorksheetRefresh() => Session.Dispatch(() =>
     {
@@ -160,6 +196,79 @@ public sealed class FormControlListPickerTests
         {
             window.Close();
         }
+        return true;
+    }, CancellationToken.None);
+
+    [Fact]
+    public Task ListBoxPageAndBoundaryKeysUseVisibleRowsAtCurrentZoom() => Session.Dispatch(() =>
+    {
+        var control = new FormControlModel { Kind = FormControlKind.ListBox, SelectedIndex = 5 };
+        var items = new FormControlListItems(12, index => index.ToString());
+        var visual = new FormControlVisual(control, 2, (model, plan) => model.SelectedIndex = plan.ListItemIndex, items)
+        {
+            Width = 100, Height = 90
+        };
+        var canvas = new Canvas();
+        canvas.Children.Add(visual);
+        var window = new Window { Width = 120, Height = 110, Content = canvas };
+        window.Show();
+        try
+        {
+            void Press(Key key, int expected)
+            {
+                var args = new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = key };
+                visual.RaiseEvent(args);
+                Assert.True(args.Handled);
+                Assert.Equal(expected, control.SelectedIndex);
+            }
+
+            Press(Key.PageDown, 8);
+            Press(Key.PageUp, 5);
+            Press(Key.End, 12);
+            window.MouseDown(new Point(10, 5), MouseButton.Left);
+            window.MouseUp(new Point(10, 5), MouseButton.Left);
+            Assert.Equal(10, control.SelectedIndex);
+            Press(Key.Home, 1);
+            window.MouseDown(new Point(10, 5), MouseButton.Left);
+            window.MouseUp(new Point(10, 5), MouseButton.Left);
+            Assert.Equal(1, control.SelectedIndex);
+        }
+        finally { window.Close(); }
+        return true;
+    }, CancellationToken.None);
+
+    [Fact]
+    public Task ListBoxKeyboardSelectionScrollsAndViewportSurvivesRebuild() => Session.Dispatch(() =>
+    {
+        var control = new FormControlModel { Kind = FormControlKind.ListBox, SelectedIndex = 3 };
+        var items = new FormControlListItems(12, index => index.ToString());
+        void Select(FormControlModel model, FormControlInteractionPlan plan) => model.SelectedIndex = plan.ListItemIndex;
+        var visual = new FormControlVisual(control, 1, Select, items) { Width = 100, Height = 45 };
+        var canvas = new Canvas();
+        canvas.Children.Add(visual);
+        var window = new Window { Width = 120, Height = 100, Content = canvas };
+        window.Show();
+        try
+        {
+            visual.Focus();
+            visual.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Down });
+            Assert.Equal(4, control.SelectedIndex);
+
+            var replacement = new FormControlVisual(control, 1, Select, items) { Width = 100, Height = 45 };
+            replacement.RestoreListViewport(visual);
+            canvas.Children.Clear();
+            canvas.Children.Add(replacement);
+            window.MouseDown(new Point(10, 5), MouseButton.Left);
+            window.MouseUp(new Point(10, 5), MouseButton.Left);
+            Assert.Equal(2, control.SelectedIndex);
+
+            replacement.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Up });
+            Assert.Equal(1, control.SelectedIndex);
+            window.MouseDown(new Point(10, 5), MouseButton.Left);
+            window.MouseUp(new Point(10, 5), MouseButton.Left);
+            Assert.Equal(1, control.SelectedIndex);
+        }
+        finally { window.Close(); }
         return true;
     }, CancellationToken.None);
 

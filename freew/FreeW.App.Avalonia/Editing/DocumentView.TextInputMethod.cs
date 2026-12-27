@@ -4,6 +4,7 @@ using Avalonia.Input;
 using Avalonia.Input.TextInput;
 using Avalonia.Media;
 using Avalonia.Media.TextFormatting;
+using FreeW.App.Presentation.Ribbon;
 using FreeW.Core.Model;
 
 namespace FreeW.App.Avalonia.Editing;
@@ -105,6 +106,12 @@ public sealed partial class DocumentView
         int anchor, caret;
         if (_hfCaret is { } hf)
         {
+            if (TryGetStoryImeParagraphs(out var parts, out var first, out var last))
+            {
+                text = string.Join("\n", parts.Select(part => part.Text));
+                selection = new TextSelection(BodyImeOffset(parts, first), BodyImeOffset(parts, last));
+                return true;
+            }
             var start = _hfSelectionAnchor ?? hf;
             if (!SameHfStory(start.Target, hf.Target) || start.Target.ParaIdx != hf.Target.ParaIdx
                 || !HfTypingIsAllowed(hf.Target, hf.Offset))
@@ -115,6 +122,12 @@ public sealed partial class DocumentView
         }
         else if (_nestedCaret is { } nested)
         {
+            if (TryGetTableImeParagraphs(out var parts, out var first, out var last))
+            {
+                text = string.Join("\n", parts.Select(part => part.Text));
+                selection = new TextSelection(BodyImeOffset(parts, first), BodyImeOffset(parts, last));
+                return true;
+            }
             if (_nestedBlockAnchor is not null
                 || (_nestedAnchorParagraph is { } index && index != NestedLeaf(nested.Address).ParagraphIndex))
                 return false;
@@ -126,6 +139,12 @@ public sealed partial class DocumentView
         }
         else if (_shapeCaret is { } shape)
         {
+            if (TryGetStoryImeParagraphs(out var parts, out var first, out var last))
+            {
+                text = string.Join("\n", parts.Select(part => part.Text));
+                selection = new TextSelection(BodyImeOffset(parts, first), BodyImeOffset(parts, last));
+                return true;
+            }
             var start = _shapeSelectionAnchor ?? shape;
             if (start.BlockIndex != shape.BlockIndex || start.RunIndex != shape.RunIndex
                 || start.TextParagraphIndex != shape.TextParagraphIndex
@@ -140,6 +159,12 @@ public sealed partial class DocumentView
         }
         else if (_cellCaret is { } cell)
         {
+            if (TryGetTableImeParagraphs(out var parts, out var first, out var last))
+            {
+                text = string.Join("\n", parts.Select(part => part.Text));
+                selection = new TextSelection(BodyImeOffset(parts, first), BodyImeOffset(parts, last));
+                return true;
+            }
             paragraph = _cellCaretParagraph;
             var start = _cellAnchor ?? cell;
             if (start.TableBlock != cell.TableBlock || start.Row != cell.Row || start.Col != cell.Col
@@ -169,6 +194,100 @@ public sealed partial class DocumentView
             return false;
         text = new string(ParaCells(paragraph).Select(c => c.Ch).ToArray());
         selection = new TextSelection(Math.Clamp(anchor, 0, text.Length), Math.Clamp(caret, 0, text.Length));
+        return true;
+    }
+
+    private bool TryGetStoryImeParagraphs(out List<(int Block, string Text)> parts,
+        out DocPosition anchor, out DocPosition caret)
+    {
+        parts = [];
+        anchor = caret = default;
+        if (IsEditingLocked) return false;
+        if (_hfCaret is { } hf && _hfSelectionAnchor is { } hfAnchor
+            && SameHfStory(hfAnchor.Target, hf.Target) && hfAnchor.Target.ParaIdx != hf.Target.ParaIdx
+            && ResolveHfStore(hf.Target) is { } store
+            && HeaderFooterDialogPlanner.GetSlot(store, hf.Target.Slot) is { } story)
+        {
+            anchor = new DocPosition(hfAnchor.Target.ParaIdx, hfAnchor.Offset);
+            caret = new DocPosition(hf.Target.ParaIdx, hf.Offset);
+            var lo = Math.Min(anchor.Block, caret.Block);
+            var hi = Math.Max(anchor.Block, caret.Block);
+            if (lo < 0 || hi >= story.Paragraphs.Count) return false;
+            for (var i = lo; i <= hi; i++)
+            {
+                var paragraph = story.Paragraphs[i];
+                var target = hf.Target with { ParaIdx = i };
+                if (HasLockedContentControl(paragraph) || !HfEditIsAllowed(target, 0, HfParaLength(target)))
+                    return false;
+                parts.Add((i, new string(ParaCells(paragraph).Select(c => c.Ch).ToArray())));
+            }
+            return true;
+        }
+        if (_shapeCaret is not { } shape || _shapeSelectionAnchor is not { } shapeAnchor
+            || shape.BlockIndex != shapeAnchor.BlockIndex || shape.RunIndex != shapeAnchor.RunIndex
+            || shape.TextParagraphIndex == shapeAnchor.TextParagraphIndex
+            || !TryGetShapeTextTarget(shape.BlockIndex, shape.RunIndex, _activeShapeTextChildPath, out _, out var targetShape))
+            return false;
+        var firstIndex = Math.Min(shape.TextParagraphIndex, shapeAnchor.TextParagraphIndex);
+        var lastIndex = Math.Max(shape.TextParagraphIndex, shapeAnchor.TextParagraphIndex);
+        if (firstIndex < 0 || lastIndex >= targetShape.TextParagraphs.Count) return false;
+        for (var i = firstIndex; i <= lastIndex; i++)
+        {
+            var position = ShapeTextPositionAtOffset(targetShape, shape.BlockIndex, shape.RunIndex, i, 0);
+            if (!TryGetShapeImeParagraph(position, out _, out var paragraph)) return false;
+            parts.Add((i, paragraph.PlainText));
+        }
+        var anchorParagraph = targetShape.TextParagraphs[shapeAnchor.TextParagraphIndex];
+        var caretParagraph = targetShape.TextParagraphs[shape.TextParagraphIndex];
+        if (shapeAnchor.TextRunIndex < 0 || shapeAnchor.TextRunIndex >= anchorParagraph.Runs.Count
+            || shape.TextRunIndex < 0 || shape.TextRunIndex >= caretParagraph.Runs.Count) return false;
+        anchor = new DocPosition(shapeAnchor.TextParagraphIndex,
+            ShapeImeOffset(anchorParagraph, shapeAnchor.TextRunIndex, shapeAnchor.Offset));
+        caret = new DocPosition(shape.TextParagraphIndex, ShapeImeOffset(caretParagraph, shape.TextRunIndex, shape.Offset));
+        return true;
+    }
+
+    private bool TryGetTableImeParagraphs(out List<(int Block, string Text)> parts,
+        out DocPosition anchor, out DocPosition caret)
+    {
+        parts = [];
+        anchor = caret = default;
+        TableCell? cell;
+        if (_nestedCaret is { } nested && _nestedBlockAnchor is null
+            && ResolveNestedTable(nested) is { } table)
+        {
+            var leaf = NestedLeaf(nested.Address);
+            var index = _nestedAnchorParagraph ?? leaf.ParagraphIndex;
+            cell = table.Rows[leaf.RowIndex].Cells[leaf.CellIndex];
+            if (index == leaf.ParagraphIndex || index < 0 || index >= cell.Paragraphs.Count) return false;
+            var start = nested with { Address = WithNestedParagraph(nested.Address, index),
+                Paragraph = cell.Paragraphs[index], Offset = _nestedAnchor };
+            if (!CanSelectNestedParagraphs(start, nested)) return false;
+            anchor = new DocPosition(index, _nestedAnchor);
+            caret = new DocPosition(leaf.ParagraphIndex, nested.Offset);
+        }
+        else if (_cellCaret is { } current && _cellAnchor is { } start
+            && start.TableBlock == current.TableBlock && start.Row == current.Row && start.Col == current.Col
+            && start.ParaIdx != current.ParaIdx)
+        {
+            cell = GetCellModel(current.TableBlock, current.Row, current.Col);
+            anchor = new DocPosition(start.ParaIdx, start.Offset);
+            caret = new DocPosition(current.ParaIdx, current.Offset);
+        }
+        else return false;
+
+        var lo = Math.Min(anchor.Block, caret.Block);
+        var hi = Math.Max(anchor.Block, caret.Block);
+        if (cell is null || lo < 0 || hi >= cell.Paragraphs.Count
+            || cell.NestedTableParagraphOffsets.Any(offset => offset > lo && offset <= hi))
+            return false;
+        for (var i = lo; i <= hi; i++)
+        {
+            var paragraph = cell.Paragraphs[i];
+            if (!IsEditableCellParagraph(paragraph) || HasLockedContentControl(paragraph))
+                return false;
+            parts.Add((i, new string(ParaCells(paragraph).Select(c => c.Ch).ToArray())));
+        }
         return true;
     }
 
@@ -251,7 +370,45 @@ public sealed partial class DocumentView
         _settingImeSelection = true;
         try
         {
-            if (_hfCaret is { } hf)
+            if (TryGetStoryImeParagraphs(out var storyParts, out _, out _))
+            {
+                var start = BodyImePosition(storyParts, anchor);
+                var end = BodyImePosition(storyParts, caret);
+                if (_hfCaret is { } storyHf)
+                {
+                    _hfSelectionAnchor = (storyHf.Target with { ParaIdx = start.Block }, start.Offset);
+                    _hfCaret = (storyHf.Target with { ParaIdx = end.Block }, end.Offset);
+                }
+                else if (_shapeCaret is { } storyShape
+                    && TryGetShapeTextTarget(storyShape.BlockIndex, storyShape.RunIndex, _activeShapeTextChildPath, out _, out var target))
+                {
+                    _shapeSelectionAnchor = ShapeTextPositionAtOffset(target, storyShape.BlockIndex, storyShape.RunIndex, start.Block, start.Offset);
+                    _shapeCaret = ShapeTextPositionAtOffset(target, storyShape.BlockIndex, storyShape.RunIndex, end.Block, end.Offset);
+                }
+            }
+            else if (TryGetTableImeParagraphs(out var parts, out _, out _))
+            {
+                var start = BodyImePosition(parts, anchor);
+                var end = BodyImePosition(parts, caret);
+                if (_nestedCaret is { } nested)
+                {
+                    var leaf = NestedLeaf(nested.Address);
+                    var table = ResolveNestedTable(nested)!;
+                    var paragraph = table.Rows[leaf.RowIndex].Cells[leaf.CellIndex].Paragraphs[end.Block];
+                    var next = nested with { Address = WithNestedParagraph(nested.Address, end.Block),
+                        Paragraph = paragraph, Offset = end.Offset };
+                    _nestedCaret = FindNestedCaretStop(next) ?? next;
+                    _nestedAnchorParagraph = start.Block;
+                    _nestedAnchor = start.Offset;
+                    _nestedPreferredX = null;
+                }
+                else if (_cellCaret is { } cell)
+                {
+                    _cellCaret = cell with { ParaIdx = end.Block, Offset = end.Offset };
+                    _cellAnchor = cell with { ParaIdx = start.Block, Offset = start.Offset };
+                }
+            }
+            else if (_hfCaret is { } hf)
             {
                 _hfSelectionAnchor = (hf.Target, anchor);
                 _hfCaret = (hf.Target, caret);
@@ -279,10 +436,10 @@ public sealed partial class DocumentView
             else
             {
                 var previousAnchor = _selectionAnchor ?? _caret;
-                if (previousAnchor.Block != _caret.Block && TryGetBodyImeParagraphs(previousAnchor, _caret, out var parts))
+                if (previousAnchor.Block != _caret.Block && TryGetBodyImeParagraphs(previousAnchor, _caret, out var bodyParts))
                 {
-                    _caret = BodyImePosition(parts, caret);
-                    _selectionAnchor = BodyImePosition(parts, anchor);
+                    _caret = BodyImePosition(bodyParts, caret);
+                    _selectionAnchor = BodyImePosition(bodyParts, anchor);
                 }
                 else
                 {
