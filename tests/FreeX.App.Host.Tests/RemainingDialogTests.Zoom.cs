@@ -28,6 +28,16 @@ public sealed partial class RemainingDialogTests
     }
 
     [Fact]
+    public void ZoomDialog_CustomAccessKeyUsesClickWithoutSelectingOnAltHeldFocus()
+    {
+        var source = DialogSourceTestSupport.ReadHostSources("ZoomDialog.cs");
+
+        source.Should().NotContain("_customZoomButton.GotKeyboardFocus");
+        source.Should().Contain("_customZoomButton.Click +=");
+        source.Should().Contain("_zoomBox.SelectAll()");
+    }
+
+    [Fact]
     public void ZoomDialog_ExposesExcelPresetPercentsAndCustomPercent()
     {
         var source = ReadRemainingDialogSources();
