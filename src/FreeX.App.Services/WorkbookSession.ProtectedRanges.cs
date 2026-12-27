@@ -166,6 +166,23 @@ public sealed partial class WorkbookSession
         return AuthorizeProtectedEdit(targets, grouped: false);
     }
 
+    /// <summary>
+    /// Excel refuses to start an edit in a locked cell on a protected sheet: the warning appears on
+    /// the first keystroke (or F2), not when the entry is committed. Returns the message to show, or
+    /// null when the cell can be edited. A password-protected Allow Edit Range asks for its password
+    /// here, as Excel does when editing starts.
+    /// </summary>
+    public string? GetCellEditStartRejection(CellAddress address)
+    {
+        if (Workbook.GetSheet(address.Sheet) is not { IsProtected: true } sheet)
+            return null;
+        if (AuthorizeProtectedEdit([new GridRange(address, address)], grouped: false) is { } failure)
+            return failure.ErrorMessage;
+        return CommandGuards.CanEditCell(Workbook, sheet, address)
+            ? null
+            : CommandGuards.RejectSheetProtected().ErrorMessage;
+    }
+
     public WorkbookCellEditResult? AuthorizeHyperlinkInsertion(CellAddress address)
     {
         // A range password cannot grant the sheet's Insert Hyperlinks permission.

@@ -92,6 +92,8 @@ public sealed class AddChartCommand : IWorkbookCommand
 
         if (_lineMarkers && ChartLineSubtypeApplier.WithSeriesMarkers(_chart, showMarkers: true) is { } markerFormats)
             _chart.SeriesFormats = markerFormats;
+        if (!_added && _chart.Title == DefaultTitle)
+            ApplyExcelNewChartTitleAndLegend(sheet, _chart);
         sheet.Charts.Add(_chart);
         _added = true;
         return new CommandOutcome(true, AffectedCells: [_chart.DataRange.Start]);
@@ -109,6 +111,36 @@ public sealed class AddChartCommand : IWorkbookCommand
     private static TEnum ValidEnumOrDefault<TEnum>(TEnum value, TEnum defaultValue)
         where TEnum : struct, Enum =>
         Enum.IsDefined(value) ? value : defaultValue;
+
+    /// <summary>
+    /// The title hosts pass for a chart inserted from the ribbon or Alt+F1. On insert it is replaced
+    /// by the title Excel gives a new chart (see <see cref="ApplyExcelNewChartTitleAndLegend"/>).
+    /// </summary>
+    public const string DefaultTitle = "Chart";
+
+    /// <summary>
+    /// Excel titles a new one-series chart with the series name and shows no legend (a pie keeps
+    /// its legend, which names the slices). With several series, or no series name, the title is
+    /// "Chart Title" and the legend stays.
+    /// </summary>
+    public static void ApplyExcelNewChartTitleAndLegend(Sheet sheet, ChartModel chart)
+    {
+        ArgumentNullException.ThrowIfNull(sheet);
+        ArgumentNullException.ThrowIfNull(chart);
+        var seriesName = ChartTypeSupport.GetDataSeriesCount(chart) == 1 ? ReadSingleSeriesName(sheet, chart) : null;
+        chart.Title = seriesName ?? "Chart Title";
+        if (seriesName is not null && !ChartTypeSupport.IsPieFamily(chart.Type))
+            chart.ShowLegend = false;
+    }
+
+    private static string? ReadSingleSeriesName(Sheet sheet, ChartModel chart)
+    {
+        if (!chart.FirstRowIsHeader || chart.EmbeddedSeriesData is { Count: > 0 })
+            return null;
+        var range = chart.DataRange;
+        var (row, col) = chart.SeriesInRows ? (range.End.Row, range.Start.Col) : (range.Start.Row, range.End.Col);
+        return sheet.GetCell(row, col) is { Value: TextValue { Value: { Length: > 0 } text } } ? text : null;
+    }
 }
 
 public sealed class AddChartSheetCommand : IWorkbookCommand
