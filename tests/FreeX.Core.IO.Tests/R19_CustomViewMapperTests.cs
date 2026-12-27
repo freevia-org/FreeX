@@ -9,17 +9,7 @@ namespace FreeX.Core.IO.Tests;
 /// <summary>
 /// Regression coverage for round 19 findings in XlsxCustomViewMapper.cs:
 ///
-/// R19-custom-view-sheetview-1: a custom view's split-pane (state="split", not frozen) xSplit/
-/// ySplit must be written and read as the literal row/column index, exactly like the frozen case.
-/// WorksheetCustomViewState.SplitRow/SplitColumn already model the index (mirroring
-/// Sheet.SplitRow/SplitColumn -- see Sheet.cs -- and NativeJsonAdapter's identical treatment), and
-/// FileAdapterSmokeTests.XlsxAdapter_FreshSave_WritesModeledCustomViewsToWorkbookAndWorksheets
-/// pins this literal-index contract for a genuine (non-frozen) split pane. An earlier attempt at
-/// this finding converted split panes to twentieths-of-a-point pane-bar twips (approximated from
-/// Excel's default row/column pixel sizes, since this mapper has no access to the live sheet's
-/// actual per-row/per-column overrides the way the primary sheetView writer does) -- that
-/// approximation was reverted here because it is lossy/inexact and breaks the established
-/// index-based contract other code (and tests) already depend on.
+/// R19-custom-view-sheetview-1: split-pane positions use twips and frozen panes use counts.
 ///
 /// R19-custom-view-sheetview-2: customSheetView/@fitToPage must round-trip
 /// WorksheetCustomViewState.FitToPage (a real CT_CustomSheetView attribute, distinct from the
@@ -65,12 +55,8 @@ public sealed class R19_custom_view_Tests
     }
 
     [Fact]
-    public void ToCustomSheetViewXml_SplitPane_WritesRawRowColumnIndex()
+    public void ToCustomSheetViewXml_SplitPane_WritesTwipsFromCellBoundaries()
     {
-        // SplitRow=5/SplitColumn=3 with no frozen panes forces pane state="split". SplitRow/
-        // SplitColumn already model the literal row/column index (mirroring Sheet.SplitRow/
-        // SplitColumn), so the written xSplit/ySplit must be that same index verbatim -- matching
-        // FileAdapterSmokeTests' equivalent genuine-split-pane contract.
         var state = new WorksheetCustomViewState(
             "Data",
             WorksheetViewMode.Normal,
@@ -84,16 +70,13 @@ public sealed class R19_custom_view_Tests
         var pane = customSheetView.Element(WorksheetNs + "pane")!;
 
         pane.Attribute("state")!.Value.Should().Be("split");
-        pane.Attribute("ySplit")!.Value.Should().Be("5");
-        pane.Attribute("xSplit")!.Value.Should().Be("3");
+        pane.Attribute("ySplit")!.Value.Should().Be("1200");
+        pane.Attribute("xSplit")!.Value.Should().Be("1920");
     }
 
     [Fact]
-    public void ReadWorksheetViews_SplitPaneRawIndex_RoundTrips()
+    public void ReadWorksheetViews_SplitPane_PreservesRawTwips()
     {
-        // Simulates a pane state="split" element carrying the literal row/column index (as this
-        // mapper writes it -- see ToCustomSheetViewXml_SplitPane_WritesRawRowColumnIndex above);
-        // ReadWorksheetViews must read it back as that same index without any unit conversion.
         var worksheetXml = new XDocument(
             new XElement(
                 WorksheetNs + "worksheet",
@@ -113,8 +96,53 @@ public sealed class R19_custom_view_Tests
         var state = views.Should().ContainSingle().Subject.State;
         state.FrozenRows.Should().Be(0);
         state.FrozenCols.Should().Be(0);
-        state.SplitRow.Should().Be(5);
-        state.SplitColumn.Should().Be(3);
+        state.SplitRow.Should().BeNull();
+        state.SplitColumn.Should().BeNull();
+        state.UnalignedSplitPane.Should().Be(new WorksheetSplitPaneGeometry(3, 5, null, null));
+    }
+
+    [Fact]
+    public void CustomView_UnalignedSplit_RoundTripsThroughNativeAndXlsx()
+    {
+        var geometry = new WorksheetSplitPaneGeometry(1500.5, 901, "F12", "bottomRight");
+        var state = new WorksheetCustomViewState("Data", WorksheetViewMode.Normal, 0, 0, null, null)
+        {
+            UnalignedSplitPane = geometry
+        };
+        var workbook = CreateWorkbookWithCustomView(state);
+        using var native = new MemoryStream();
+        var nativeAdapter = new NativeJsonAdapter();
+        nativeAdapter.Save(workbook, native);
+        native.Position = 0;
+        var reloaded = nativeAdapter.Load(native);
+        reloaded.CustomViews.Single().Sheets.Single().UnalignedSplitPane.Should().Be(geometry);
+        using var xlsx = new MemoryStream();
+        var adapter = new XlsxFileAdapter();
+        adapter.Save(reloaded, xlsx);
+        xlsx.Position = 0;
+        var restored = adapter.Load(xlsx).CustomViews.Single().Sheets.Single();
+        restored.UnalignedSplitPane.Should().Be(geometry);
+    }
+
+    [Fact]
+    public void CustomView_SplitUsesActualRowHeightAndColumnWidth()
+    {
+        var state = new WorksheetCustomViewState("Data", WorksheetViewMode.Normal, 0, 0, 2, 2);
+        var workbook = CreateWorkbookWithCustomView(state);
+        var sheet = workbook.GetSheetAt(0);
+        sheet.RowHeights[1] = 30;
+        sheet.ColumnWidths[1] = 10;
+        var pane = SaveAndReadCustomSheetView(workbook).Element(WorksheetNs + "pane")!;
+        pane.Attribute("xSplit")!.Value.Should().Be("1125");
+        pane.Attribute("ySplit")!.Value.Should().Be("450");
+        using var stream = new MemoryStream();
+        var adapter = new XlsxFileAdapter();
+        adapter.Save(workbook, stream);
+        stream.Position = 0;
+        var restored = adapter.Load(stream).CustomViews.Single().Sheets.Single();
+        restored.SplitRow.Should().Be(2);
+        restored.SplitColumn.Should().Be(2);
+        restored.UnalignedSplitPane.Should().BeNull();
     }
 
     [Fact]

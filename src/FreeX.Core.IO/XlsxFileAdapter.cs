@@ -1383,6 +1383,27 @@ public sealed partial class XlsxFileAdapter : IFileAdapter, IWarningCollectingFi
     /// cumulative extent rounds to <paramref name="targetTwips"/>, or null if no boundary matches
     /// (the position is mid-row/column, or lies beyond <paramref name="maxIndex"/>).
     /// </summary>
+    private static WorksheetCustomViewState ResolveCustomViewSplitGeometry(WorksheetCustomViewState state, Sheet sheet)
+    {
+        if (state.UnalignedSplitPane is not { } geometry)
+            return state;
+
+        static uint? Invert(double? position, Func<uint, double> size, uint max) =>
+            position is >= 0 and <= uint.MaxValue && position == Math.Truncate(position.Value)
+                ? InvertSplitTwipsToIndex((uint)position.Value, size, max)
+                : null;
+
+        var row = Invert(geometry.RowTwips, index => sheet.IsRowEffectivelyHidden(index) ? 0 :
+            sheet.RowHeights.TryGetValue(index, out var height) ? height : sheet.DefaultRowHeight, CellAddress.MaxRow);
+        var column = Invert(geometry.ColumnTwips, index => sheet.IsColEffectivelyHidden(index) ? 0 :
+            ExcelColumnWidthConverter.ColumnWidthToPixels(
+                sheet.ColumnWidths.TryGetValue(index, out var width) ? width : sheet.DefaultColumnWidth), CellAddress.MaxCol);
+        if ((geometry.RowTwips is null || row is > 1) && (geometry.ColumnTwips is null || column is > 1))
+            return state with { SplitRow = row, SplitColumn = column, UnalignedSplitPane = null };
+
+        return state;
+    }
+
     private static uint? InvertSplitTwipsToIndex(uint targetTwips, Func<uint, double> sizeForIndex, uint maxIndex)
     {
         var cumulativePixels = 0.0;
