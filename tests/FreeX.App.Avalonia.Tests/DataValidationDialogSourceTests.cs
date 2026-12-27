@@ -13,7 +13,9 @@ public sealed class DataValidationDialogSourceTests
         source.Should().Contain("DataValidationDialogPlanner.DefaultOperatorForType(");
         source.Should().Contain("DataValidationDialogPlanner.CreateVisibilityPlan(");
         source.Should().Contain("DataValidationDialogPlanner.ValidateCriteria(");
-        source.Should().Contain("DataValidationDialogPlanner.CreateRule(new DataValidationRuleEditorInput");
+        source.Should().Contain("new DataValidationRuleEditorInput");
+        source.Should().Contain("DataValidationDialogPlanner.ValidateMessageLengths(input)");
+        source.Should().Contain("DataValidationDialogPlanner.CreateRule(input)");
         source.Should().Contain("new DvMessageVisibility(");
         source.Should().Contain("DataValidationDialogPlanner.GetFormula1FieldDescriptor(plan.Formula1Label)");
     }

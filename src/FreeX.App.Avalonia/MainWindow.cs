@@ -27569,6 +27569,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         var promptTitleBox = new TextBox
         {
             MinWidth = 240,
+            MaxLength = DataValidationDialogPlanner.MessageTitleMaxLength,
         };
         AutomationProperties.SetName(
             promptTitleBox,
@@ -27579,6 +27580,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         var promptMessageBox = new TextBox
         {
             AcceptsReturn = true,
+            MaxLength = DataValidationDialogPlanner.PromptMessageMaxLength,
             MinHeight = 54,
             MinWidth = 240,
             TextWrapping = TextWrapping.Wrap,
@@ -27614,6 +27616,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         var errorTitleBox = new TextBox
         {
             MinWidth = 240,
+            MaxLength = DataValidationDialogPlanner.MessageTitleMaxLength,
         };
         AutomationProperties.SetName(
             errorTitleBox,
@@ -27624,6 +27627,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         var errorMessageBox = new TextBox
         {
             AcceptsReturn = true,
+            MaxLength = DataValidationDialogPlanner.ErrorMessageMaxLength,
             MinHeight = 54,
             MinWidth = 240,
             TextWrapping = TextWrapping.Wrap,
@@ -27782,7 +27786,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 return;
             }
 
-            var rule = DataValidationDialogPlanner.CreateRule(new DataValidationRuleEditorInput
+            var input = new DataValidationRuleEditorInput
             {
                 Type = type,
                 Operator = op,
@@ -27797,12 +27801,32 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 PromptMessage = promptMessageBox.Text,
                 ErrorTitle = errorTitleBox.Text,
                 ErrorMessage = errorMessageBox.Text,
+                OriginalRule = activeRule,
                 IsX14 = existingIsX14,
                 NativeAttributes = existingNativeAttributes,
                 NativeChildXmls = existingNativeChildXmls,
                 NativeContainerAttributes = existingNativeContainerAttributes,
                 NativeContainerChildXmls = existingNativeContainerChildXmls
-            });
+            };
+
+            if (DataValidationDialogPlanner.ValidateMessageLengths(input) is { } messageError)
+            {
+                var (tabIndex, box) = messageError.Field switch
+                {
+                    DvMessageField.PromptTitle => (1, promptTitleBox),
+                    DvMessageField.PromptMessage => (1, promptMessageBox),
+                    DvMessageField.ErrorTitle => (2, errorTitleBox),
+                    _ => (2, errorMessageBox)
+                };
+                if (validationTabStrip is not null)
+                    validationTabStrip.SelectedIndex = tabIndex;
+                await AvaloniaUserMessageDialog.ShowWarningAsync(dialog, messageError.Message, dialog.Title ?? string.Empty);
+                box.Focus();
+                box.SelectAll();
+                return;
+            }
+
+            var rule = DataValidationDialogPlanner.CreateRule(input);
 
             result = new DataValidationDialogResult(DataValidationDialogAction.Apply, rule, sameSettingsBox.IsChecked == true);
             dialog.Close();
