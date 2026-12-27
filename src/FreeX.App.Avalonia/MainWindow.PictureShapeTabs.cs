@@ -225,17 +225,35 @@ public sealed partial class MainWindow
 
     private void ReorderSelectedDrawingObject(bool forward)
     {
+        if (_isOpening || _isSaving)
+            return;
         if (ResolveSelectedFormatTarget() is not { } target)
             return;
 
-        RunDrawingObjectCommand(
-            DrawingObjectCommandPlanner.BuildZOrderCommand(
-                _session.ActiveSheet.Id,
-                DrawingObjectCommandPlanner.ToSelectionPaneObjectKind(target.Kind),
-                target.Id,
-                forward),
-            FormatDrawingObjectResourceText(DrawingObjectActionPlanner.ZOrderSuccess(target.Kind, forward)),
-            forward ? UiText.Get("Drawing_BringForwardLabel") : UiText.Get("Drawing_SendBackwardLabel"));
+        var kind = DrawingObjectCommandPlanner.ToSelectionPaneObjectKind(target.Kind);
+        var result = _session.ExecuteRepeatableCommandPreservingSelection(() =>
+        {
+            var selected = DrawingTargetResolver.GetTargetDrawingObject(
+                _session.ActiveSheet, _session.SelectedRange.Start, target.Kind,
+                _selectedDrawingObjectId ?? Guid.Empty, includePictures: true);
+            var anchor = selected?.Anchor ?? _session.SelectedRange.Start;
+            var commands = _session.GetCurrentGroupedEditSheetIds().Select(sheetId =>
+            {
+                var grouped = DrawingTargetResolver.GetTargetDrawingZOrderObject(
+                    _session.Workbook.GetSheet(sheetId), anchor, kind);
+                return DrawingObjectCommandPlanner.BuildZOrderCommand(
+                    sheetId, kind, sheetId == _session.ActiveSheet.Id && selected is not null
+                        ? selected.Id : grouped?.Id ?? Guid.Empty, forward);
+            }).ToArray();
+            return commands.Length == 1 ? commands[0]
+                : new CompositeWorkbookCommand(DrawingObjectActionPlanner.ZOrderCommandTitle(forward), commands);
+        });
+        if (!result.Success)
+        {
+            ShowEditIssue(result.ErrorMessage ?? UiText.Get("Drawing_ObjectNoLongerAvailable"));
+            return;
+        }
+        RefreshShell(FormatDrawingObjectResourceText(DrawingObjectActionPlanner.ZOrderSuccess(target.Kind, forward)));
     }
 
     // -------------------------------------------------------------------------------------------------------
