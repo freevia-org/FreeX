@@ -47,14 +47,34 @@ public sealed class ProofingDiagnosticPlannerTests
     private sealed class TestSpellingProvider(bool unavailable = false) : IProofingSpellingProvider
     {
         public List<string?> Languages { get; } = [];
+        public List<string> Words { get; } = [];
 
         public ProofingSpellingResult? Check(string word, string? languageTag)
         {
             Languages.Add(languageTag);
+            Words.Add(word);
             return unavailable ? null : word == "mispellt"
                 ? new ProofingSpellingResult(false, ["misspelt"])
                 : new ProofingSpellingResult(true, []);
         }
+    }
+
+    [Fact]
+    public void Build_keeps_combining_marks_in_words_across_runs()
+    {
+        var doc = TextDocument.CreateEmpty();
+        doc.Blocks.Clear();
+        var paragraph = new Paragraph();
+        paragraph.Runs.Add(new Run("cafe"));
+        paragraph.Runs.Add(new Run("\u0301"));
+        doc.Blocks.Add(paragraph);
+        var provider = new TestSpellingProvider();
+
+        ProofingDiagnosticPlanner.Build(doc, true, null, null, provider).Should().BeEmpty();
+        provider.Words.Should().Equal("cafe\u0301");
+        ProofingDiagnosticPlanner.NormalizeWord("cafe\u0301").Should().Be("caf\u00e9");
+        ProofingDiagnosticPlanner.Build(doc, true, ["caf\u00e9"], null, provider).Should().BeEmpty();
+        provider.Words.Should().ContainSingle();
     }
 
     [Fact]
