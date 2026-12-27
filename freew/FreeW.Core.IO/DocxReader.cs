@@ -3042,6 +3042,7 @@ public static partial class DocxReader
             || paragraph.PreservedNumbering is not null
             || paragraph.BookmarkNames.Count != 0
             || paragraph.BookmarkBoundaries.Count != 0
+            || paragraph.PermissionBoundaries.Count != 0
             || paragraph.Runs.Any(run => run.FootnoteId is not null
                 || run.EndnoteId is not null
                 || run.CommentId is not null
@@ -3520,6 +3521,14 @@ public static partial class DocxReader
                 }
                 paragraph.Runs.Add(displayRun);
             }
+        }
+        else if (child.Name == W + "permStart" || child.Name == W + "permEnd")
+        {
+            var attributes = child.Attributes().Where(attribute => !attribute.IsNamespaceDeclaration)
+                .Select(attribute => new KeyValuePair<string, string>(attribute.Name.ToString(), attribute.Value)).ToArray();
+            paragraph.PermissionBoundaries.Add(new PermissionBoundary(
+                child.Name == W + "permStart" ? BookmarkBoundaryKind.Start : BookmarkBoundaryKind.End,
+                paragraph.Runs.Count, attributes, control));
         }
         else if (child.Name == W + "bookmarkStart")
         {

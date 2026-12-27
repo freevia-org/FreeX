@@ -2560,6 +2560,13 @@ public sealed record BookmarkBoundary(
     string? DisplacedByCustomXml = null,
     ContentControl? OwnerControl = null);
 
+/// <summary>One imported Word permission boundary. Attributes retain their expanded XML names and lexical values.</summary>
+public sealed record PermissionBoundary(
+    BookmarkBoundaryKind Kind,
+    int RunIndex,
+    IReadOnlyList<KeyValuePair<string, string>> Attributes,
+    ContentControl? OwnerControl = null);
+
 /// <summary>
 /// A body-level <c>w:altChunk</c> import that FreeW preserves without attempting to interpret its source
 /// payload. Word resolves the referenced HTML, RTF, or nested Word package when it opens the document.
@@ -2693,6 +2700,9 @@ public sealed class Paragraph : Block
     /// <see cref="BookmarkNames"/> are not resurrected from this retained package metadata.
     /// </summary>
     public List<BookmarkBoundary> BookmarkBoundaries { get; } = [];
+
+    /// <summary>Invisible permission-range markers in source order. These do not enforce editing permissions.</summary>
+    public List<PermissionBoundary> PermissionBoundaries { get; } = [];
 
     /// <summary>
     /// Optional section break carried by this paragraph. When non-null this paragraph is the <em>last</em>

@@ -2880,6 +2880,7 @@ public static partial class DocxWriter
         };
         copy.BookmarkNames.AddRange(paragraph.BookmarkNames);
         copy.BookmarkBoundaries.AddRange(paragraph.BookmarkBoundaries);
+        copy.PermissionBoundaries.AddRange(paragraph.PermissionBoundaries);
         foreach (var run in paragraph.Runs)
         {
             if (run.Image is not null || run.Chart is not null || run.EmbeddedObject is not null
@@ -3546,6 +3547,11 @@ public static partial class DocxWriter
             .GroupBy(boundary => boundary.RunIndex)
             .ToDictionary(group => group.Key, group => group.ToList());
 
+        var permissionBoundariesByRunIndex = paragraph.PermissionBoundaries
+            .Select(boundary => boundary with { RunIndex = Math.Clamp(boundary.RunIndex, 0, paragraph.Runs.Count) })
+            .GroupBy(boundary => boundary.RunIndex)
+            .ToDictionary(group => group.Key, group => group.ToList());
+
         // Wrap maximal spans of consecutive runs sharing the same hyperlink target in a single
         // w:hyperlink. External links reference the URL's relationship id (r:id); internal links
         // reference a bookmark name via w:anchor (no relationship).
@@ -3598,10 +3604,25 @@ public static partial class DocxWriter
 
         bool HasParagraphBookmarkBoundaryAt(int runIndex) =>
             bookmarkBoundariesByRunIndex.TryGetValue(runIndex, out var boundaries)
-            && boundaries.Any(boundary => boundary.OwnerControl is null && IsActiveBookmarkBoundary(boundary));
+            && boundaries.Any(boundary => boundary.OwnerControl is null && IsActiveBookmarkBoundary(boundary))
+            || permissionBoundariesByRunIndex.TryGetValue(runIndex, out var permissions)
+                && permissions.Any(boundary => boundary.OwnerControl is null);
 
         void EmitBookmarkBoundariesAt(int runIndex, XElement target, ContentControl? ownerControl)
         {
+            if (permissionBoundariesByRunIndex.TryGetValue(runIndex, out var permissions))
+            {
+                foreach (var boundary in permissions.Where(item => ReferenceEquals(item.OwnerControl, ownerControl)))
+                {
+                    if (ReferenceEquals(target, p))
+                        FlushRevision();
+                    var element = new XElement(W + (boundary.Kind == BookmarkBoundaryKind.Start ? "permStart" : "permEnd"));
+                    foreach (var (name, value) in boundary.Attributes)
+                        element.Add(new XAttribute(XName.Get(name), value));
+                    target.Add(element);
+                }
+            }
+
             if (!bookmarkBoundariesByRunIndex.TryGetValue(runIndex, out var boundaries))
                 return;
 
