@@ -51,8 +51,7 @@ internal static class ChartSeriesValuePreservation
                 replacements[chartPart.PartName] = literalChart;
                 continue;
             }
-            // Multi-level category workbooks may require a different column layout from the imported cache.
-            if (chartPart is not null && chart.CategoryParentLevels.Count == 0
+            if (chartPart is not null
                 && chart.Source!.SizeIndependentFingerprint != ChartSourceFingerprint.ComputeWithoutSize(chart)
                 && chart.Source.TitleIndependentFingerprint == ChartSourceFingerprint.ComputeWithoutSizeAndTitle(chart)
                 && TryUpdateTitle(chart, chartPart, out var titledChart))
@@ -60,7 +59,7 @@ internal static class ChartSeriesValuePreservation
                 replacements[chartPart.PartName] = titledChart;
                 continue;
             }
-            if (chartPart is not null && chart.CategoryParentLevels.Count == 0
+            if (chartPart is not null
                 && chart.Source!.DataIndependentFingerprint != ChartSourceFingerprint.ComputeWithoutData(chart)
                 && chart.Source.DataAndTitleIndependentFingerprint == ChartSourceFingerprint.ComputeWithoutDataAndTitle(chart)
                 && TryUpdateTitle(chart, chartPart, out var titledDataChart)
@@ -349,8 +348,6 @@ internal static class ChartSeriesValuePreservation
             }
             if (updateLabels)
             {
-                if (chart.CategoryParentLevels.Count > 0)
-                    return false;
                 var numericX = chart.Kind is ChartKind.Scatter or ChartKind.Bubble;
                 var numericCategories = !numericX && series.Any(s => s.Element(C + "cat")?.Element(C + "numRef") is not null);
                 var xValues = new List<double>();
@@ -366,9 +363,12 @@ internal static class ChartSeriesValuePreservation
                 for (var i = 0; i < series.Count; i++)
                 {
                     var categories = series[i].Element(C + (numericX ? "xVal" : "cat"));
-                    if (numericX || categories?.Element(C + "numRef") is not null
-                        ? !UpdateNumbers(categories, xValues, mapped, edits, valueFormulas)
-                        : !UpdateStrings(categories, chart.Categories, mapped, edits, valueFormulas))
+                    var categoriesUpdated = chart.CategoryParentLevels.Count > 0
+                        ? UpdateMultiLevelStrings(categories, chart, mapped, edits, valueFormulas)
+                        : numericX || categories?.Element(C + "numRef") is not null
+                            ? UpdateNumbers(categories, xValues, mapped, edits, valueFormulas)
+                            : UpdateStrings(categories, chart.Categories, mapped, edits, valueFormulas);
+                    if (!categoriesUpdated)
                         return false;
                     if (chart.Kind == ChartKind.Bubble
                         && !UpdateNumbers(series[i].Element(C + "bubbleSize"), chart.Series[i].BubbleSizes, mapped, edits, valueFormulas))
@@ -385,7 +385,7 @@ internal static class ChartSeriesValuePreservation
             }
             // A cell used by a category, label, or other chart reference needs its own cache update.
             if (xml.Descendants(C + "f").Where(f => !valueFormulas.Contains(f))
-                .Any(f => TryRange(f.Value, out var cells) && cells.Any(edits.ContainsKey)))
+                .Any(f => TryRange(f.Value, out var cells, allowRectangle: true) && cells.Any(edits.ContainsKey)))
                 return false;
             if (edits.Count == 0 || !TryUpdateWorkbook(workbook.Bytes, edits, out var bytes))
                 return false;
@@ -462,6 +462,56 @@ internal static class ChartSeriesValuePreservation
         return true;
     }
 
+    private static bool UpdateMultiLevelStrings(XElement? source, Chart chart,
+        Dictionary<(string Sheet, string Cell), CellValue> mapped, Dictionary<(string Sheet, string Cell), CellValue> edits,
+        HashSet<XElement> formulas)
+    {
+        var reference = source?.Element(C + "multiLvlStrRef");
+        var formula = reference?.Element(C + "f");
+        var levels = reference?.Element(C + "multiLvlStrCache")?.Elements(C + "lvl").ToArray() ?? [];
+        var width = chart.CategoryParentLevels.Count + 1;
+        if (formula is null || levels.Length != width || !TryRange(formula.Value, out var cells, allowRectangle: true))
+            return false;
+
+        var range = formula.Value[(formula.Value.LastIndexOf('!') + 1)..].Split(':');
+        if (!TryCell(range[0], out var first) || !TryCell(range[^1], out var last)
+            || last.Column - first.Column + 1 != width || last.Row - first.Row + 1 != chart.Categories.Count)
+            return false;
+        formulas.Add(formula);
+        for (var level = 0; level < width; level++)
+        {
+            IReadOnlyList<string?> values = level == 0
+                ? (IReadOnlyList<string?>)chart.Categories
+                : chart.CategoryParentLevels[level - 1];
+            if (values.Count != chart.Categories.Count)
+                return false;
+            var seen = new HashSet<int>();
+            foreach (var point in levels[level].Elements(C + "pt"))
+            {
+                if (!int.TryParse((string?)point.Attribute("idx"), NumberStyles.None, CultureInfo.InvariantCulture, out var index)
+                    || index < 0 || index >= values.Count || !seen.Add(index)
+                    || values[index] is not { } text || point.Element(C + "v") is not { } value)
+                    return false;
+                // Cache levels run from the leaf outward; worksheet columns run in reverse.
+                var key = cells[index * width + width - 1 - level];
+                var desired = new CellValue(null, text);
+                if (mapped.TryGetValue(key, out var existing) && existing != desired)
+                    return false;
+                mapped[key] = desired;
+                if (value.Value != text)
+                {
+                    edits[key] = desired;
+                    value.Value = text;
+                }
+            }
+            // Changing group boundaries requires changing the worksheet topology. Leave that
+            // case to the existing full-chart writer rather than guessing at merged cells.
+            if (Enumerable.Range(0, values.Count).Any(index => (values[index] is not null) != seen.Contains(index)))
+                return false;
+        }
+        return true;
+    }
+
     private readonly record struct CellValue(double? Number, string? Text);
 
     private static bool ReferencesWorkbook(PreservedPart part, string workbookPath)
@@ -484,7 +534,7 @@ internal static class ChartSeriesValuePreservation
         }
     }
 
-    private static bool TryRange(string? formula, out List<(string Sheet, string Cell)> cells)
+    private static bool TryRange(string? formula, out List<(string Sheet, string Cell)> cells, bool allowRectangle = false)
     {
         cells = [];
         if (string.IsNullOrWhiteSpace(formula) || formula.Length > 1024)
@@ -501,7 +551,7 @@ internal static class ChartSeriesValuePreservation
         var range = formula[(bang + 1)..].Split(':');
         if (range.Length is < 1 or > 2 || !TryCell(range[0], out var first) || !TryCell(range[^1], out var last)
             || last.Column < first.Column || last.Row < first.Row
-            || first.Column != last.Column && first.Row != last.Row
+            || !allowRectangle && first.Column != last.Column && first.Row != last.Row
             || (long)(last.Column - first.Column + 1) * (last.Row - first.Row + 1) > 100_000)
             return false;
         for (var row = first.Row; row <= last.Row; row++)
