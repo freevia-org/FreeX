@@ -11458,6 +11458,15 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             _ => (GridSelectionCycleKey?)null
         };
 
+        if (key == Key.Tab && IsSingleCellSelection() &&
+            _session.TryPlanTableTab(current, forward: !shiftHeld, out var tableTarget))
+        {
+            var previousTableOrigin = _session.ViewportOrigin;
+            MoveOrExtendActiveCellTo(tableTarget, extendSelection: false);
+            BroadcastIfViewportChanged(previousTableOrigin);
+            return;
+        }
+
         var move = GridSelectionNavigationPlanner.PlanEditCommitMove(
             _session.Workbook.GetSheet(current.Sheet),
             _session.SelectedRange,
@@ -11492,6 +11501,10 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         MoveOrExtendActiveCellTo(target, extendSelection: false);
         BroadcastIfViewportChanged(previousOrigin);
     }
+
+    private bool IsSingleCellSelection() =>
+        _session.SelectedRanges is not { Count: > 1 } &&
+        _session.SelectedRange.CellCount <= 1;
 
     private void CancelCellEditAndRestoreCommittedText()
     {
@@ -31617,6 +31630,20 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             e.Handled = true;
             RefreshShell(UiText.Get("MainLoc_Ready"));
             BroadcastIfViewportChanged(previousCycleOrigin);
+            return;
+        }
+
+        // Tab in a table wraps to the next row, and in the table's last cell adds a row (Excel).
+        if (navigationKey == ExcelWorksheetNavigationKey.Tab && _keyboardSelectionMode == ExcelSelectionMode.Normal &&
+            IsSingleCellSelection() &&
+            _session.TryPlanTableTab(current, forward: !navigationModifiers.HasFlag(FreeKeyModifiers.Shift), out var tableTarget))
+        {
+            var previousTableOrigin = _session.ViewportOrigin;
+            MoveOrExtendActiveCellTo(tableTarget, extendSelection: false);
+            ClearSelectedDrawingObject();
+            e.Handled = true;
+            RefreshShell(UiText.Get("MainLoc_Ready"));
+            BroadcastIfViewportChanged(previousTableOrigin);
             return;
         }
 

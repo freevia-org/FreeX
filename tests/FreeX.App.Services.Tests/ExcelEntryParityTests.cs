@@ -40,6 +40,26 @@ public sealed class ExcelEntryParityTests
         plans.Select(p => p.Formula).Should().Equal("SUM(A1:A3)", "SUM(B1:B3)");
     }
 
+    [Fact]
+    public void TypedFakeLeapDay_GetsADateFormat_LikeOtherTypedDates()
+    {
+        var workbook = new FreeX.Core.Model.Workbook("Book1");
+        var sheet = workbook.AddSheet("Sheet1");
+        workbook.ActiveSheetIndex = 0;
+        var session = new WorkbookSessionFactory().Create(
+            new StartupWorkbookLoadResult(workbook, "Book.fxl", "Opened .fxl.", IsFallback: false),
+            viewportHeight: 240,
+            viewportWidth: 320);
+        session.SelectRange(new FreeX.Core.Model.GridRange(
+            new FreeX.Core.Model.CellAddress(sheet.Id, 1, 1), new FreeX.Core.Model.CellAddress(sheet.Id, 1, 1)));
+
+        session.CommitCellText("2/29/1900");
+
+        var cell = sheet.GetCell(1, 1)!;
+        cell.Value.Should().Be(new DateTimeValue(60));
+        workbook.GetStyle(cell.StyleId).NumberFormat.Should().Be("m/d/yyyy");
+    }
+
     [Theory]
     [InlineData("#N/A", "#N/A")]
     [InlineData("#n/a", "#N/A")]

@@ -308,6 +308,9 @@ public static class CellEntryParser
         // already applied to DATEVALUE()/TIMEVALUE() in BuiltInFunctions.
         if (BuiltInFunctions.TryParseExcelFakeLeapDayText(text, out var fakeLeapDaySerial))
         {
+            // Excel shows and saves it as a date (2/29/1900). Serial 60 has no .NET DateTime, so it
+            // gets an explicit date format instead of relying on the value's date type.
+            inferredNumberFormat = "m/d/yyyy";
             return new DateTimeValue(fakeLeapDaySerial);
         }
 

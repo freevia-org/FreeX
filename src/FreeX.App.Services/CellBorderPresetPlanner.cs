@@ -37,7 +37,54 @@ public static class CellBorderPresetPlanner
     public static IReadOnlyList<(CellAddress Address, StyleDiff Diff)> PlanNoBorderNeighborClears(
         Workbook workbook,
         Sheet sheet,
-        GridRange range)
+        GridRange range) =>
+        PlanNeighborClears(workbook, sheet, range, top: true, bottom: true, left: true, right: true);
+
+    /// <summary>
+    /// Excel keeps one border on a shared gridline: giving the range a top border removes the bottom
+    /// border of the cells above it, and likewise for the other sides. Measured: a thin outline on
+    /// A2:D4, then a top border on A5:D5, leaves A4:D4 with no bottom border. Only the sides the
+    /// preset draws on the range's outer edge clear their neighbours.
+    /// </summary>
+    public static IReadOnlyList<(CellAddress Address, StyleDiff Diff)> PlanPresetNeighborClears(
+        Workbook workbook,
+        Sheet sheet,
+        GridRange range,
+        CellBorderPreset preset) =>
+        PlanNeighborClearsForDiff(workbook, sheet, range, (area, address) => Plan(preset, area, address));
+
+    /// <summary>
+    /// <see cref="PlanPresetNeighborClears"/> for a border edit given as its per-cell diff, as the
+    /// ribbon's border menu builds it.
+    /// </summary>
+    public static IReadOnlyList<(CellAddress Address, StyleDiff Diff)> PlanNeighborClearsForDiff(
+        Workbook workbook,
+        Sheet sheet,
+        GridRange range,
+        Func<GridRange, CellAddress, StyleDiff> createDiff)
+    {
+        ArgumentNullException.ThrowIfNull(createDiff);
+        static bool Draws(CellBorder? border) => border is { Style: not BorderStyle.None };
+        var topLeft = createDiff(range, range.Start);
+        var bottomRight = createDiff(range, range.End);
+        return PlanNeighborClears(
+            workbook,
+            sheet,
+            range,
+            top: Draws(topLeft.BorderTop),
+            bottom: Draws(bottomRight.BorderBottom),
+            left: Draws(topLeft.BorderLeft),
+            right: Draws(bottomRight.BorderRight));
+    }
+
+    private static IReadOnlyList<(CellAddress Address, StyleDiff Diff)> PlanNeighborClears(
+        Workbook workbook,
+        Sheet sheet,
+        GridRange range,
+        bool top,
+        bool bottom,
+        bool left,
+        bool right)
     {
         ArgumentNullException.ThrowIfNull(workbook);
         ArgumentNullException.ThrowIfNull(sheet);
@@ -53,9 +100,9 @@ public static class CellBorderPresetPlanner
         var end = range.End;
         for (var col = start.Col; col <= end.Col && col <= CellAddress.MaxCol; col++)
         {
-            if (start.Row > 1)
+            if (top && start.Row > 1)
                 Check(start.Row - 1, col, style => style.BorderBottom, new StyleDiff(BorderBottom: NoBorder));
-            if (end.Row < CellAddress.MaxRow)
+            if (bottom && end.Row < CellAddress.MaxRow)
                 Check(end.Row + 1, col, style => style.BorderTop, new StyleDiff(BorderTop: NoBorder));
         }
 
@@ -63,9 +110,9 @@ public static class CellBorderPresetPlanner
         var lastRow = Math.Min(end.Row, Math.Max(start.Row, sheet.GetUsedRange()?.End.Row ?? start.Row));
         for (var row = start.Row; row <= lastRow; row++)
         {
-            if (start.Col > 1)
+            if (left && start.Col > 1)
                 Check(row, start.Col - 1, style => style.BorderRight, new StyleDiff(BorderRight: NoBorder));
-            if (end.Col < CellAddress.MaxCol)
+            if (right && end.Col < CellAddress.MaxCol)
                 Check(row, end.Col + 1, style => style.BorderLeft, new StyleDiff(BorderLeft: NoBorder));
         }
 
