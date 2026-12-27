@@ -19,7 +19,7 @@ public sealed partial class DocumentView
         if (!new Rect(Bounds.Size).Contains(point))
             return true;
         var top = TopLevel.GetTopLevel(this);
-        return top is not null && TranslatePoint(point, top) is { } inWindow
+        return top is not null && this.TranslatePoint(point, top) is { } inWindow
             && !new Rect(top.ClientSize).Contains(inWindow);
     }
 
