@@ -313,6 +313,9 @@ public sealed record ChartLayoutOptions(
     public double? SecondaryAxisTitleFontSize { get; init; }
     public double? SecondaryAxisLabelFontSize { get; init; }
     public double? SecondaryAxisLabelAngle { get; init; }
+    public ChartAxisTickLabelPosition? XAxisTickLabelPosition { get; init; }
+    public ChartAxisTickLabelPosition? YAxisTickLabelPosition { get; init; }
+    public ChartAxisTickLabelPosition? SecondaryAxisTickLabelPosition { get; init; }
 
     /// <summary>Manual layouts to drop back to automatic placement (Excel's Reset to Match Style).</summary>
     public ChartManualLayoutTargets ClearManualLayouts { get; init; }
@@ -619,6 +622,9 @@ public sealed partial class SetChartLayoutCommand : IWorkbookCommand
             SecondaryAxisTitleFontSize = chart.SecondaryAxisTitleFontSize,
             SecondaryAxisLabelFontSize = chart.SecondaryAxisLabelFontSize,
             SecondaryAxisLabelAngle = chart.SecondaryAxisLabelAngle,
+            XAxisTickLabelPosition = chart.XAxisTickLabelPosition,
+            YAxisTickLabelPosition = chart.YAxisTickLabelPosition,
+            SecondaryAxisTickLabelPosition = chart.SecondaryAxisTickLabelPosition,
             SecondaryAxisMajorTickStyle = chart.SecondaryAxisMajorTickStyle,
             SecondaryAxisMinorTickStyle = chart.SecondaryAxisMinorTickStyle,
             SecondaryAxisMinimum = chart.SecondaryAxisMinimum,

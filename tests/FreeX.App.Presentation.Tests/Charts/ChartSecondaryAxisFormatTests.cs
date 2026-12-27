@@ -111,6 +111,40 @@ public sealed class ChartSecondaryAxisFormatTests
             .Should().Be(ChartAxisTickStyle.Cross);
     }
 
+    [Theory]
+    [InlineData(ChartElementKind.CategoryAxis)]
+    [InlineData(ChartElementKind.ValueAxis)]
+    [InlineData(ChartElementKind.SecondaryValueAxis)]
+    public void Axis_label_position_edits_save_and_undo(ChartElementKind kind)
+    {
+        var (chart, context, sheet) = AddChart();
+        chart.YAxisTickLabelPosition = ChartAxisTickLabelPosition.Low;
+        var axis = new ChartElementRef(kind);
+        var options = ChartFormatPanePlanner.Plan(chart, axis, ChartFormatPanePlanner.RowAxisLabelPosition, "High")!;
+        var command = new SetChartLayoutCommand(sheet.Id, chart.Id, options);
+        command.Apply(context).Success.Should().BeTrue();
+        ChartAxisFormatPosition().Should().Be(ChartAxisTickLabelPosition.High);
+        ChartFormatPanePlanner.Plan(chart, axis, ChartFormatPanePlanner.RowAxisLabelPosition, "99").Should().BeNull();
+        using var stream = new MemoryStream();
+        var adapter = new XlsxFileAdapter();
+        adapter.Save(context.Workbook, stream);
+        stream.Position = 0;
+        var reopened = adapter.Load(stream).Sheets.Single().Charts.Single();
+        (kind == ChartElementKind.SecondaryValueAxis ? reopened.SecondaryAxisTickLabelPosition :
+            kind == ChartElementKind.CategoryAxis ? reopened.XAxisTickLabelPosition : reopened.YAxisTickLabelPosition)
+            .Should().Be(ChartAxisTickLabelPosition.High);
+        if (kind == ChartElementKind.SecondaryValueAxis)
+            reopened.YAxisTickLabelPosition.Should().Be(ChartAxisTickLabelPosition.Low);
+        command.Revert(context);
+        chart.SecondaryAxisTickLabelPosition.Should().BeNull();
+        chart.YAxisTickLabelPosition.Should().Be(ChartAxisTickLabelPosition.Low);
+        chart.XAxisTickLabelPosition.Should().Be(ChartAxisTickLabelPosition.NextTo);
+
+        ChartAxisTickLabelPosition? ChartAxisFormatPosition() =>
+            kind == ChartElementKind.SecondaryValueAxis ? chart.SecondaryAxisTickLabelPosition :
+            kind == ChartElementKind.CategoryAxis ? chart.XAxisTickLabelPosition : chart.YAxisTickLabelPosition;
+    }
+
     [Fact]
     public void Secondary_axis_dialog_preserves_inherited_ticks_and_applies_explicit_edits()
     {
@@ -173,13 +207,14 @@ public sealed class ChartSecondaryAxisFormatTests
             ChartFormatPanePlanner.RowMajorUnit,
             ChartFormatPanePlanner.RowMinorUnit,
             ChartFormatPanePlanner.RowLabelFontSize,
+            ChartFormatPanePlanner.RowAxisLabelPosition,
             ChartFormatPanePlanner.RowLabelAngle,
             ChartFormatPanePlanner.RowMajorTickStyle,
             ChartFormatPanePlanner.RowMinorTickStyle,
             ChartFormatPanePlanner.RowLogScale,
             ChartFormatPanePlanner.RowResetBounds,
             ChartFormatPanePlanner.RowDisplayUnit);
-        pane.Rows.Select(row => row.Value).Should().Equal("AutoZero", "false", "1", "1000", "100", "10", "11", "0", "Outside", "None", "true", "", "Auto");
+        pane.Rows.Select(row => row.Value).Should().Equal("AutoZero", "false", "1", "1000", "100", "10", "11", "NextTo", "0", "Outside", "None", "true", "", "Auto");
         pane.MoreOptionsTarget.Should().Be(ChartElementFormatTarget.SecondaryAxis);
     }
 

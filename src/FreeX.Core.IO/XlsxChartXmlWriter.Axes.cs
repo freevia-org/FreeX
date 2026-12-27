@@ -327,7 +327,7 @@ internal static partial class XlsxChartXmlWriter
                 chart.YAxisLineColor,
                 chart.YAxisLineThickness,
                 chart.ShowYAxisLabels,
-                chart.YAxisTickLabelPosition,
+                chart.SecondaryAxisTickLabelPosition ?? chart.YAxisTickLabelPosition,
                 chart.SecondaryAxisLabelTextColor ?? chart.YAxisLabelTextColor,
                 chart.SecondaryAxisLabelFontSize,
                 chart.SecondaryAxisLabelAngle ?? chart.YAxisLabelAngle,
