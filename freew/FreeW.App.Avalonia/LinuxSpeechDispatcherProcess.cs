@@ -13,6 +13,7 @@ internal sealed class LinuxSpeechDispatcherProcess : ISpeechProcess
     private readonly Notification _notification;
     private nint _connection;
     private int _finished;
+    private int _cancelled;
     private bool _paused;
 
     private LinuxSpeechDispatcherProcess(IDispatcherApi api, nint connection, Action onCompleted)
@@ -20,10 +21,13 @@ internal sealed class LinuxSpeechDispatcherProcess : ISpeechProcess
         _api = api;
         _connection = connection;
         _onCompleted = onCompleted;
-        _notification = (_, _, _) =>
+        _notification = (_, _, state) =>
         {
             if (Interlocked.Exchange(ref _finished, 1) == 0)
+            {
+                if (state == 3) Volatile.Write(ref _cancelled, 1); // SPD_EVENT_CANCEL
                 _onCompleted();
+            }
         };
     }
 
@@ -68,6 +72,7 @@ internal sealed class LinuxSpeechDispatcherProcess : ISpeechProcess
     }
 
     public bool HasExited => Volatile.Read(ref _finished) != 0;
+    internal bool WasCancelled => Volatile.Read(ref _cancelled) != 0;
     public int? ProcessId => null;
     public bool SupportsPause => true;
     public bool TryPause() => SetPaused(true);

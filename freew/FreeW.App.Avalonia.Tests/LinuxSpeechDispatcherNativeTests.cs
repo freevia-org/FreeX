@@ -19,6 +19,7 @@ public sealed class LinuxSpeechDispatcherNativeTests
             speech.TryResume().Should().BeTrue();
             await completed.Task.WaitAsync(TimeSpan.FromSeconds(45));
             speech.HasExited.Should().BeTrue();
+            speech.WasCancelled.Should().BeFalse("the dispatcher must finish synthesis, not cancel it");
         }
 
         var cancelledCompletion = 0;
