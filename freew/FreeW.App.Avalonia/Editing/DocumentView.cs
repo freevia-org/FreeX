@@ -29647,7 +29647,12 @@ public sealed partial class DocumentView : Control
             return;
 
         var paragraph = GetCellParagraph(caret.TableBlock, caret.Row, caret.Col, caret.ParaIdx);
-        if (paragraph is null || !IsEditableCellParagraph(paragraph))
+        // The character-cell projection cannot preserve textless drawings. Reject this
+        // operation before creating an undo entry rather than flattening the drawing.
+        if (paragraph is null || !IsEditableCellParagraph(paragraph)
+            || paragraph.Runs.Any(run => run.Shape is not null || run.Chart is not null
+                || run.WordArt is not null || run.SmartArt is not null || run.DrawingGroup is not null
+                || run.EmbeddedObject is not null || run.Equation is not null))
             return;
 
         var witness = CaptureCellCaretWitness();

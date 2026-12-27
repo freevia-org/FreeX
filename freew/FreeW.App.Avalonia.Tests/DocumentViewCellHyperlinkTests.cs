@@ -60,6 +60,43 @@ public sealed class DocumentViewCellHyperlinkTests
         ran.Should().BeTrue();
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Inline_drawing_cell_rejects_link_without_losing_drawing_or_undo(bool selected)
+    {
+        Assert.True(await HeadlessUiThread.Run(() =>
+        {
+            var table = Table.Create(1, 1);
+            var paragraph = table.Rows[0].Cells[0].Paragraphs[0];
+            paragraph.Runs.Clear();
+            paragraph.Runs.Add(new Run("abc"));
+            var shape = new Shape(ShapeKind.Rectangle, 60, 60);
+            paragraph.Runs.Add(Run.FromShape(shape));
+            paragraph.Runs.Add(new Run("def"));
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            document.Blocks.Add(table);
+            document.Blocks.Add(new Paragraph("tail"));
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.Measure(new Size(800, 2000));
+
+            // Keep a prior edit on the undo stack to detect a spurious link command.
+            view.MoveCaretToBlockForTest(1, 4);
+            view.InsertText("X");
+            view.SetCellTextSelectionForTest(0, 0, 0, 0, 1, 0, 0, 0, selected ? 2 : 1);
+            view.InsertHyperlink("link", "https://example.test/");
+
+            Assert.Equal("abcdef", paragraph.PlainText);
+            Assert.Same(shape, Assert.Single(paragraph.Runs, run => run.Shape is not null).Shape);
+            Assert.DoesNotContain(paragraph.Runs, run => run.HyperlinkUrl is not null);
+            view.Undo();
+            Assert.Equal("tail", ((Paragraph)document.Blocks[1]).PlainText);
+            Assert.Same(shape, Assert.Single(paragraph.Runs, run => run.Shape is not null).Shape);
+        }));
+    }
+
     private static (DocumentView View, Table Table) CreateView()
     {
         var table = Table.Create(1, 2);
