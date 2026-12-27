@@ -4112,7 +4112,7 @@ public sealed partial class WorkbookSession : IDisposable
         var sheetId = ActiveSheet.Id;
         IWorkbookCommand command = range.CellCount > 1
             ? new CompositeWorkbookCommand("Array Formula",
-                [new ArrayFormulaMemberClearCommand(sheetId, range, anchor), new EditCellsCommand(sheetId, [(anchor, anchorCell)])])
+                [new ClearContentsCommand(sheetId, range, removeStoredCells: true), new EditCellsCommand(sheetId, [(anchor, anchorCell)])])
             : new EditCellsCommand(sheetId, [(anchor, anchorCell)]);
 
         var activeCell = ActiveCell;
