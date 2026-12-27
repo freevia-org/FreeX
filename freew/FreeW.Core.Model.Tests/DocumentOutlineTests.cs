@@ -115,6 +115,31 @@ public class DocumentOutlineTests
     }
 
     [Fact]
+    public void OfIncludingTableCells_UsesAuthoredNestedTableOffsetsAndStableAddresses()
+    {
+        var doc = new TextDocument();
+        var table = Table.Create(1, 1);
+        var cell = table.Rows[0].Cells[0];
+        cell.Paragraphs[0].StyleId = "Heading1";
+        cell.Paragraphs[0].Runs.Add(new Run("Before"));
+        cell.Paragraphs.Add(new Paragraph("After") { StyleId = "Heading1" });
+        var last = Table.Create(1, 1);
+        last.Rows[0].Cells[0].Paragraphs[0].StyleId = "Heading2";
+        last.Rows[0].Cells[0].Paragraphs[0].Runs.Add(new Run("Last table"));
+        var middle = Table.Create(1, 1);
+        middle.Rows[0].Cells[0].Paragraphs[0].StyleId = "Heading2";
+        middle.Rows[0].Cells[0].Paragraphs[0].Runs.Add(new Run("Middle table"));
+        cell.NestedTables.AddRange([last, middle]);
+        cell.NestedTableParagraphOffsets.AddRange([2, 1]);
+        doc.Blocks.Add(table);
+
+        var outline = DocumentOutline.OfIncludingTableCells(doc);
+        outline.Select(entry => entry.Text).Should().Equal("Before", "Middle table", "After", "Last table");
+        outline[1].TableCellAddress.Should().Be(new TableParagraphAddress(0, 0, -1, 1, new TableParagraphAddress(0, 0, 0)));
+        outline[3].TableCellAddress.Should().Be(new TableParagraphAddress(0, 0, -1, 0, new TableParagraphAddress(0, 0, 0)));
+    }
+
+    [Fact]
     public void OfIncludingTableCells_HeadingStyledInsideTableCell_IsIncluded()
     {
         var doc = new TextDocument();
