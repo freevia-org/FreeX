@@ -56,6 +56,7 @@ public static class TextBodyModelCloner
 
         var copy = new Paragraph
         {
+            EndParagraphProperties = source.EndParagraphProperties is null ? null : CloneRun(source.EndParagraphProperties),
             Align = source.Align,
             RightToLeft = source.RightToLeft,
             Level = source.Level,

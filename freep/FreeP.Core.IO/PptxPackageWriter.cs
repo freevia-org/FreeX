@@ -4971,7 +4971,7 @@ public static class PptxPackageWriter
             new XElement(A + "graphic",
                 new XElement(A + "graphicData",
                     new XAttribute("uri", DrawingTableUri),
-                    BuildTableEl(table, scheme, bulletImageRelIds))));
+                    BuildTableEl(table, scheme, bulletImageRelIds, hlinkRelIds, allSlides))));
     }
 
     // ── Chart / graphicFrame elements ─────────────────────────────────────────────
@@ -5093,7 +5093,8 @@ public static class PptxPackageWriter
     private static XElement BuildTableEl(
         TableShape table,
         PresentationColorScheme scheme,
-        Dictionary<Paragraph, string>? bulletImageRelIds = null)
+        Dictionary<Paragraph, string>? bulletImageRelIds = null,
+        Dictionary<string, string>? hlinkRelIds = null, List<Slide>? allSlides = null)
     {
         // tblPr
         var tblPr = new XElement(A + "tblPr");
@@ -5112,7 +5113,7 @@ public static class PptxPackageWriter
                 new XElement(A + "gridCol", new XAttribute("w", w))));
 
         // rows
-        var rowEls = table.Rows.Select(row => BuildTableRowEl(row, scheme, bulletImageRelIds));
+        var rowEls = table.Rows.Select(row => BuildTableRowEl(row, scheme, bulletImageRelIds, hlinkRelIds, allSlides));
 
         return new XElement(A + "tbl", tblPr, tblGrid, rowEls);
     }
@@ -5120,15 +5121,17 @@ public static class PptxPackageWriter
     private static XElement BuildTableRowEl(
         TableRow row,
         PresentationColorScheme scheme,
-        Dictionary<Paragraph, string>? bulletImageRelIds = null) =>
+        Dictionary<Paragraph, string>? bulletImageRelIds = null,
+        Dictionary<string, string>? hlinkRelIds = null, List<Slide>? allSlides = null) =>
         new XElement(A + "tr",
             new XAttribute("h", row.HeightEmu),
-            row.Cells.Select(cell => BuildTableCellEl(cell, scheme, bulletImageRelIds)));
+            row.Cells.Select(cell => BuildTableCellEl(cell, scheme, bulletImageRelIds, hlinkRelIds, allSlides)));
 
     private static XElement BuildTableCellEl(
         TableCell cell,
         PresentationColorScheme scheme,
-        Dictionary<Paragraph, string>? bulletImageRelIds = null)
+        Dictionary<Paragraph, string>? bulletImageRelIds = null,
+        Dictionary<string, string>? hlinkRelIds = null, List<Slide>? allSlides = null)
     {
         // txBody (a:txBody inside a cell uses A namespace directly)
         XElement? txBody = null;
@@ -5148,7 +5151,7 @@ public static class PptxPackageWriter
             // body exists and has no paragraphs took this path and wrote a txBody with no a:p, which
             // is the r334 defect at a second site: the shape writer was fixed, this one was not.
             var cellParagraphs = cell.TextBody.Paragraphs.Count > 0
-                ? cell.TextBody.Paragraphs.Select(p => BuildParaEl(p, bulletImageRelIds: bulletImageRelIds))
+                ? cell.TextBody.Paragraphs.Select(p => BuildParaEl(p, hlinkRelIds, allSlides, bulletImageRelIds))
                 : [new XElement(A + "p")];
 
             txBody = new XElement(A + "txBody",
@@ -5813,17 +5816,21 @@ public static class PptxPackageWriter
 
         return new XElement(A + "p",
             hasPPr ? pPr : null,
-            para.Runs.Select(r => BuildRunEl(r, hlinkRelIds, allSlides)));
+            para.Runs.Select(r => BuildRunEl(r, hlinkRelIds, allSlides)),
+            para.EndParagraphProperties is { } endProperties
+                ? BuildRunEl(endProperties, hlinkRelIds, allSlides, paragraphEnd: true)
+                : null);
     }
 
     private static XElement BuildRunEl(Run run,
         Dictionary<string, string>? hlinkRelIds = null,
-        List<Slide>? allSlides = null)
+        List<Slide>? allSlides = null,
+        bool paragraphEnd = false)
     {
         // Theme 21: math run — re-emit the preserved OMML XML verbatim.
         // The raw XML is the entire element (a14:m or mc:AlternateContent); parse it back
         // to an XElement so it slots cleanly into the parent a:p's element list.
-        if (run.Math is { RawXml: { Length: > 0 } rawXml })
+        if (!paragraphEnd && run.Math is { RawXml: { Length: > 0 } rawXml })
         {
             try
             {
@@ -5836,7 +5843,7 @@ public static class PptxPackageWriter
         }
 
         // Field run: emit a:fld instead of a:r
-        if (run.Field is not null)
+        if (!paragraphEnd && run.Field is not null)
         {
             var fld = run.Field;
             var fldId = string.IsNullOrWhiteSpace(fld.Id)
@@ -5985,6 +5992,12 @@ public static class PptxPackageWriter
             if (hlinkEl is not null) rPr.Add(hlinkEl);
         }
 
+        if (paragraphEnd)
+        {
+            rPr.Name = A + "endParaRPr";
+            return rPr;
+        }
+
         if (run.Text == "\n")
             return new XElement(A + "br", rPr.HasAttributes || rPr.HasElements ? rPr : null);
 
@@ -6100,13 +6113,13 @@ public static class PptxPackageWriter
             if (shape.Hyperlink is not null)
                 EnsureHlinkRel(shape.Hyperlink, allSlides, slideIndex, hlinkRelIds, entries, ref counter);
 
-            if (shape.TextBody is not null)
-            {
-                foreach (var para in shape.TextBody.Paragraphs)
-                    foreach (var run in para.Runs)
-                        if (run.Hyperlink is not null)
-                            EnsureHlinkRel(run.Hyperlink, allSlides, slideIndex, hlinkRelIds, entries, ref counter);
-            }
+        }
+
+        foreach (var para in EnumerateSlideParagraphs(slide))
+        {
+            foreach (var run in para.Runs.Append(para.EndParagraphProperties))
+                if (run?.Hyperlink is { } hyperlink)
+                    EnsureHlinkRel(hyperlink, allSlides, slideIndex, hlinkRelIds, entries, ref counter);
         }
     }
 

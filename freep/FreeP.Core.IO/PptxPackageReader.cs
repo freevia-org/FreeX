@@ -2221,7 +2221,7 @@ public static class PptxPackageReader
             var tblEl = graphicData.Element(A + "tbl");
             if (tblEl is null) return null;
 
-            var tableShape = ReadTable(tblEl, scheme, tableStyles);
+            var tableShape = ReadTable(tblEl, scheme, tableStyles, partRels, allSlides, slideDir, slidePartPathToId);
 
             return new SlideShape
             {
@@ -5317,7 +5317,9 @@ public static class PptxPackageReader
 
     private static TableShape ReadTable(
         XElement tblEl, PresentationColorScheme scheme,
-        Dictionary<string, TableStyleData>? tableStyles)
+        Dictionary<string, TableStyleData>? tableStyles,
+        IReadOnlyList<OpcRelationshipTarget> partRels, List<Slide>? allSlides, string? slideDir,
+        IReadOnlyDictionary<string, string>? slidePartPathToId)
     {
         var table = new TableShape();
 
@@ -5358,7 +5360,7 @@ public static class PptxPackageReader
             var row = new TableRow { HeightEmu = rowH };
 
             foreach (var tcEl in trEl.Elements(A + "tc"))
-                row.Cells.Add(ReadTableCell(tcEl, scheme));
+                row.Cells.Add(ReadTableCell(tcEl, scheme, partRels, allSlides, slideDir, slidePartPathToId));
 
             table.Rows.Add(row);
         }
@@ -5366,7 +5368,9 @@ public static class PptxPackageReader
         return table;
     }
 
-    private static TableCell ReadTableCell(XElement tcEl, PresentationColorScheme scheme)
+    private static TableCell ReadTableCell(XElement tcEl, PresentationColorScheme scheme,
+        IReadOnlyList<OpcRelationshipTarget> partRels, List<Slide>? allSlides, string? slideDir,
+        IReadOnlyDictionary<string, string>? slidePartPathToId)
     {
         var cell = new TableCell();
 
@@ -5381,7 +5385,7 @@ public static class PptxPackageReader
         // txBody
         var txBody = tcEl.Element(A + "txBody");
         if (txBody is not null)
-            cell.TextBody = ReadTxBodyFromA(txBody, scheme);
+            cell.TextBody = ReadTxBody(txBody, scheme, partRels, allSlides, slideDir, slidePartPathToId);
 
         // tcPr
         var tcPr = tcEl.Element(A + "tcPr");
@@ -5425,13 +5429,6 @@ public static class PptxPackageReader
         }
 
         return cell;
-    }
-
-    // Reads a:txBody (used inside table cells — same element structure as p:txBody but already in A: namespace).
-    private static TextBody ReadTxBodyFromA(XElement txBody, PresentationColorScheme scheme)
-    {
-        // Reuse the existing ReadTxBody but it expects the inner A: elements which is exactly what a:txBody has.
-        return ReadTxBody(txBody, scheme);
     }
 
     // ── p:sp ─────────────────────────────────────────────────────────────────────
@@ -6868,6 +6865,12 @@ public static class PptxPackageReader
                 allSlides,
                 slideDir,
                 slidePartPathToId);
+
+        if (pEl.Element(A + "endParaRPr") is { } endProperties)
+        {
+            var run = new XElement(A + "r", new XElement(A + "rPr", endProperties.Attributes(), endProperties.Elements()));
+            para.EndParagraphProperties = ReadRun(run, scheme, slideRels, allSlides, slideDir, slidePartPathToId);
+        }
 
         return para;
     }

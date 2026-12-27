@@ -612,6 +612,13 @@ public sealed class Run
 /// </summary>
 public sealed class Paragraph
 {
+    /// <summary>
+    /// Character formatting on the paragraph terminator (<c>a:endParaRPr</c>).
+    /// Only formatting and hyperlink properties are used; the run text is ignored.
+    /// Null means the element was omitted.
+    /// </summary>
+    public Run? EndParagraphProperties { get; set; }
+
     /// <summary>Horizontal alignment. Null means inherit from layout/master defaults.</summary>
     public TextAlign? Align { get; set; }
 
