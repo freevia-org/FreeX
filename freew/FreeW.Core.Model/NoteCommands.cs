@@ -142,50 +142,40 @@ public sealed class InsertTableCellNoteCommand(
 public sealed class ReplaceNoteContentCommand(
     int id,
     bool footnote,
-    IReadOnlyList<Paragraph> replacement) : IDocumentCommand
+    IReadOnlyList<Block> replacement) : IDocumentCommand
 {
-    private Paragraph[]? _previous;
+    private Block[]? _previous;
 
     public string Label => footnote ? "Edit Footnote" : "Edit Endnote";
 
-    public bool HasEffect(IDocumentCommandContext context) => FindContent(context.Document) is not null;
+    public bool HasEffect(IDocumentCommandContext context) => FindStory(context.Document) is not null;
 
     public void Apply(IDocumentCommandContext context)
     {
-        var content = FindContent(context.Document);
-        if (content is null)
+        if (FindStory(context.Document) is not { } story)
             return;
 
-        _previous = content.Select(CloneParagraph).ToArray();
-        content.Clear();
-        if (replacement.Count == 0)
-        {
-            content.Add(new Paragraph());
-            return;
-        }
-
-        content.AddRange(replacement.Select(CloneParagraph));
+        _previous = NoteStory.GetBlocks(story.Content, story.Blocks).ToArray();
+        var blocks = replacement.Count == 0
+            ? new Block[] { new Paragraph() }
+            : replacement.Select(block => DocumentModelCloner.CloneBlock(block, RevisionClonePolicy.Preserve)).ToArray();
+        NoteStory.SetBlocks(story.Content, story.Blocks, blocks);
     }
 
     public void Revert(IDocumentCommandContext context)
     {
-        if (_previous is null || FindContent(context.Document) is not { } content)
+        if (_previous is null || FindStory(context.Document) is not { } story)
             return;
-
-        content.Clear();
-        content.AddRange(_previous.Select(CloneParagraph));
+        NoteStory.SetBlocks(story.Content, story.Blocks, _previous);
         _previous = null;
     }
 
-    private List<Paragraph>? FindContent(TextDocument document)
+    private (List<Paragraph> Content, List<Block> Blocks)? FindStory(TextDocument document)
     {
         if (footnote)
-            return document.Footnotes.TryGetValue(id, out var footnoteValue) ? footnoteValue.Content : null;
-        return document.Endnotes.TryGetValue(id, out var endnoteValue) ? endnoteValue.Content : null;
+            return document.Footnotes.TryGetValue(id, out var note) ? (note.Content, note.StoryBlocks) : null;
+        return document.Endnotes.TryGetValue(id, out var endnote) ? (endnote.Content, endnote.StoryBlocks) : null;
     }
-
-    private static Paragraph CloneParagraph(Paragraph paragraph) =>
-        (Paragraph)DocumentMerge.CloneBlock(paragraph);
 }
 
 /// <summary>

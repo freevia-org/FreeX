@@ -18490,11 +18490,11 @@ public sealed partial class DocumentView : RichTextBox
     }
 
     /// <summary>Replaces a note's rich content as one undoable edit.</summary>
-    public void ReplaceNoteContent(int id, bool footnote, IReadOnlyList<ModelParagraph> paragraphs)
+    public void ReplaceNoteContent(int id, bool footnote, IReadOnlyList<ModelBlock> blocks)
     {
-        ArgumentNullException.ThrowIfNull(paragraphs);
+        ArgumentNullException.ThrowIfNull(blocks);
         CommitToModel();
-        ReferenceEdits.ReplaceNoteContent(id, footnote, paragraphs);
+        ReferenceEdits.ReplaceNoteContent(id, footnote, blocks);
     }
 
     public void ApplyFootnoteEndnoteOptions(FootnoteEndnoteOptionsDialogResult result)

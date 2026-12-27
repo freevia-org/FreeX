@@ -1,3 +1,4 @@
+using FreeW.Core.Model;
 using System.IO;
 using System.IO.Compression;
 
@@ -123,6 +124,67 @@ public class NoteStoryTraversalTests
         input.Position = 0;
         var read = () => DocxReader.Read(input);
         read.Should().Throw<NotSupportedException>();
+    }
+
+    private sealed class NoteCommandContext(TextDocument document) : IDocumentCommandContext
+    {
+        public TextDocument Document => document;
+    }
+
+    [Fact]
+    public void NoteTableCloneAndEdit_UndoRedoSaveKeepSharedCellParagraphs()
+    {
+        using var input = BuildPackage();
+        var document = DocxReader.Read(input);
+        var original = document.Footnotes[1];
+        var clone = DocumentModelCloner.CloneFootnote(original, RevisionClonePolicy.Preserve);
+        clone.Content[1].Should().NotBeSameAs(original.Content[1]);
+        var cloneTable = clone.StoryBlocks.OfType<Table>().Single();
+        cloneTable.Rows[0].Cells[0].Paragraphs[0].Should().BeSameAs(clone.Content[1]);
+        clone.Content[1].Runs[0].Text = "Edited table";
+        original.Content[1].PlainText.Should().Be("Footnote table");
+
+        var bus = new DocumentCommandBus(new NoteCommandContext(document));
+        bus.Execute(new ReplaceNoteContentCommand(1, true, NoteStory.GetBlocks(clone.Content, clone.StoryBlocks)));
+
+        void AssertSaved(string expected)
+        {
+            using var output = new MemoryStream();
+            DocxWriter.Write(document, output);
+            output.Position = 0;
+            var reread = DocxReader.Read(output).Footnotes[1];
+            reread.Content[1].PlainText.Should().Be(expected);
+            reread.StoryBlocks.OfType<Table>().Single().Rows[0].Cells[0].Paragraphs[0]
+                .Should().BeSameAs(reread.Content[1]);
+        }
+
+        AssertSaved("Edited table");
+        bus.Undo().Should().BeTrue();
+        AssertSaved("Footnote table");
+        bus.Redo().Should().BeTrue();
+        AssertSaved("Edited table");
+    }
+
+    [Fact]
+    public void EndnoteClone_PreservesTableAndIndependentParagraphOwnership()
+    {
+        using var input = BuildPackage();
+        var document = DocxReader.Read(input);
+        var source = document.Footnotes[1];
+        var endnote = new Endnote(2);
+        NoteStory.Copy(source.Content, source.StoryBlocks, endnote.Content, endnote.StoryBlocks,
+            block => DocumentModelCloner.CloneBlock(block, RevisionClonePolicy.Preserve));
+        var clone = DocumentModelCloner.CloneEndnote(endnote, RevisionClonePolicy.Strip);
+        clone.StoryBlocks.OfType<Table>().Single().Rows[0].Cells[0].Paragraphs[0]
+            .Should().BeSameAs(clone.Content[1]);
+        clone.Content[1].Should().NotBeSameAs(endnote.Content[1]);
+        document.Endnotes[2] = clone;
+        using var output = new MemoryStream();
+        DocxWriter.Write(document, output);
+        output.Position = 0;
+        var reread = DocxReader.Read(output).Endnotes[2];
+        reread.StoryBlocks.OfType<Table>().Should().ContainSingle();
+        reread.Content[1].PlainText.Should().Be("Footnote table");
     }
 
     private static MemoryStream BuildPackage()

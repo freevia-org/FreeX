@@ -2382,39 +2382,13 @@ public static partial class DocxWriter
         PreservedNumberingPlan? preservedNumbering,
         RestartNumbering restartOverrides)
     {
-        var paragraphs = new List<XElement>();
-        var tablesByParagraph = new Dictionary<Paragraph, (Table Table, Paragraph[] Paragraphs)>(ReferenceEqualityComparer.Instance);
-        foreach (var table in storyBlocks.OfType<Table>())
+        var paragraphs = NoteStory.GetBlocks(content, storyBlocks).Select(block => block switch
         {
-            var members = TextDocumentStoryTraversal.EnumerateBlockParagraphs(
-                [table], TextDocumentStoryTraversalOptions.IncludeNestedTables).ToArray();
-            if (members.Length == 0)
-                throw new InvalidOperationException("A note table must contain at least one paragraph.");
-            foreach (var member in members)
-                if (!tablesByParagraph.TryAdd(member, (table, members)))
-                    throw new InvalidOperationException("A note paragraph belongs to multiple tables.");
-        }
-
-        // Content remains the editable paragraph API. Emit each table once at its paragraph position.
-        // Reject inconsistent structural edits rather than silently dropping or duplicating cells.
-        var emittedTables = new HashSet<Table>(ReferenceEqualityComparer.Instance);
-        for (var i = 0; i < content.Count; i++)
-        {
-            if (!tablesByParagraph.TryGetValue(content[i], out var group))
-            {
-                paragraphs.Add(BuildParagraph(content[i], drawings, hyperlinks,
-                    preservedNumbering: preservedNumbering, restartOverrides: restartOverrides));
-                continue;
-            }
-
-            if (!emittedTables.Add(group.Table) || i + group.Paragraphs.Length > content.Count
-                || !group.Paragraphs.SequenceEqual(content.Skip(i).Take(group.Paragraphs.Length), ReferenceEqualityComparer.Instance))
-                throw new InvalidOperationException("Note table paragraphs must remain in their cell order in Content.");
-            paragraphs.Add(BuildTable(group.Table, drawings, hyperlinks, preservedNumbering, restartOverrides));
-            i += group.Paragraphs.Length - 1;
-        }
-        if (emittedTables.Count != storyBlocks.OfType<Table>().Count())
-            throw new InvalidOperationException("A note table is missing from Content.");
+            Paragraph paragraph => BuildParagraph(paragraph, drawings, hyperlinks,
+                preservedNumbering: preservedNumbering, restartOverrides: restartOverrides),
+            Table table => BuildTable(table, drawings, hyperlinks, preservedNumbering, restartOverrides),
+            _ => throw new NotSupportedException("Unsupported note block.")
+        }).ToList();
         if (paragraphs.Count == 0 || (includeReferenceMark && paragraphs[0].Name != W + "p"))
             paragraphs.Insert(0, new XElement(W + "p"));
 
