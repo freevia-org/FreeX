@@ -369,6 +369,17 @@ public sealed class GoToDialogsTests
     }
 
     [Fact]
+    public void GoToSpecialDialog_DoesNotSelectChoicesOnAltHeldFocusChanges()
+    {
+        var source = DialogSourceTestSupport.ReadHostSources("GoToSpecialDialog.cs");
+
+        // RadioButton handles unique access keys through its native click path.
+        // Focus can also arrive during Alt+Tab or focus restoration.
+        source.Should().NotContain("GotKeyboardFocus");
+        source.Should().Contain("button.Checked += (_, _) => RefreshValueTypeOptions()");
+    }
+
+    [Fact]
     public void GoToSpecialDialog_ExposesExcelConstantsAndFormulasSuboptions()
     {
         var source = DialogSourceTestSupport.ReadHostSources("GoToSpecialDialog.cs");
