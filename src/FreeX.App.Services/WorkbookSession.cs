@@ -3648,7 +3648,8 @@ public sealed partial class WorkbookSession : IDisposable
         IReadOnlyList<RowMetric>? viewportRows = null,
         IReadOnlyList<ColMetric>? viewportColumns = null)
     {
-        var wasSplit = GetEffectiveSplitRow() is not null || GetEffectiveSplitCol() is not null;
+        var wasSplit = GetEffectiveSplitRow() is not null || GetEffectiveSplitCol() is not null ||
+            ActiveSheet.UnalignedSplitPane is not null;
         var rows = viewportRows ?? Viewport.RowMetrics;
         var columns = viewportColumns ?? Viewport.ColMetrics;
         var (splitRow, splitColumn) = WorksheetStructureCommandPlanner.ResolveSplitTarget(

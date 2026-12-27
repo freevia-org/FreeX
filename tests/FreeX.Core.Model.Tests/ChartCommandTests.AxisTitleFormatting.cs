@@ -70,4 +70,39 @@ public sealed partial class ChartCommandTests
         command.Apply(ctx).Success.Should().BeTrue();
         chart.AxisTitleFontSize.Should().Be(16);
     }
+
+    [Fact]
+    public void ChartTitleFormatting_UpdatesRunsAndRestoresOnUndo()
+    {
+        const string xml = """
+            <c:title xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart"
+                     xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">
+              <c:tx><c:rich><a:p><a:r><a:rPr i="1" sz="1200"/><a:t>Sales</a:t></a:r></a:p></c:rich></c:tx>
+            </c:title>
+            """;
+        var workbook = new Workbook("test");
+        var sheet = workbook.AddSheet("Sheet1");
+        var ctx = new TestCommandContext(workbook);
+        var chart = new ChartModel
+        {
+            Type = ChartType.Column, DataRange = GridRange.Parse("A1:B3", sheet.Id),
+            Title = "Sales", TitleVerbatimXml = xml
+        };
+        sheet.Charts.Add(chart);
+        var format = new SetChartLayoutCommand(sheet.Id, chart.Id,
+            new ChartLayoutOptions(ChartTitleTextColor: new CellColor(12, 34, 56), ChartTitleFontSize: 20));
+        format.Apply(ctx).Success.Should().BeTrue();
+        XNamespace drawing = "http://schemas.openxmlformats.org/drawingml/2006/main";
+        var properties = XElement.Parse(chart.TitleVerbatimXml!).Descendants(drawing + "rPr").Single();
+        ((string?)properties.Attribute("sz")).Should().Be("2000");
+        ((string?)properties.Attribute("i")).Should().Be("1");
+        ((string?)properties.Descendants(drawing + "srgbClr").Single().Attribute("val")).Should().Be("0C2238");
+        format.Revert(ctx);
+        chart.TitleVerbatimXml.Should().Be(xml);
+        var rename = new SetChartLayoutCommand(sheet.Id, chart.Id, new ChartLayoutOptions(Title: "Revenue"));
+        rename.Apply(ctx).Success.Should().BeTrue();
+        chart.TitleVerbatimXml.Should().BeNull();
+        rename.Revert(ctx);
+        chart.TitleVerbatimXml.Should().Be(xml);
+    }
 }

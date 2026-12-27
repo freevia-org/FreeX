@@ -6,6 +6,26 @@ namespace FreeX.Core.Model.Tests;
 
 public class FreezePanesCommandTests
 {
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ReplacingUnalignedSplit_ClearsGeometryAndUndoRestoresIt(bool freeze)
+    {
+        var (_, sheet, ctx) = Setup();
+        var geometry = new WorksheetSplitPaneGeometry(1500.5, 901, "F12", "bottomRight");
+        sheet.UnalignedSplitPane = geometry;
+        IWorkbookCommand command = freeze
+            ? new SetFreezePanesCommand(sheet.Id, 1, 0)
+            : new SetSplitPanesCommand(sheet.Id, null, null);
+
+        var result = command.Apply(ctx);
+        result.Success.Should().BeTrue();
+        result.IsNoOp.Should().BeFalse();
+        sheet.UnalignedSplitPane.Should().BeNull();
+        command.Revert(ctx);
+        sheet.UnalignedSplitPane.Should().Be(geometry);
+    }
+
     private static (Workbook wb, Sheet sheet, ICommandContext ctx) Setup()
     {
         var wb = new Workbook("test");

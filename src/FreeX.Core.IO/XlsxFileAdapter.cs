@@ -1071,8 +1071,7 @@ public sealed partial class XlsxFileAdapter : IFileAdapter, IWarningCollectingFi
                     : null;
 
                 // ClosedXML never populates SplitRow/SplitColumn for state="split" (only for its
-                // own freeze-pane API), so the above is always null here. A split divider always
-                // sits exactly on a row/column boundary -- that's how Excel positions it -- so the
+                // own freeze-pane API). When the divider falls on a cell boundary, the
                 // persisted xSplit/ySplit twips position can be inverted back to the row/column
                 // index it was computed from, mirroring XlsxWorksheetViewWriter's
                 // SplitRowToTwips/SplitColumnToTwips in reverse. Only trust the reconstruction when
@@ -1080,7 +1079,7 @@ public sealed partial class XlsxFileAdapter : IFileAdapter, IWarningCollectingFi
                 // axis doesn't (e.g. the row heights/column widths on reload no longer match what
                 // produced the original pixel position), the whole reconstruction is unreliable and
                 // both axes are left null rather than guessed at.
-                if ((splitRow is null || splitColumn is null) && xmlLayout?.PaneState is "split")
+                if ((splitRow is null || splitColumn is null) && xmlLayout?.SplitGeometry is { } geometry)
                 {
                     var invertedRow = xmlLayout.PaneRowSplit is { } ySplitTwips
                         ? InvertSplitTwipsToIndex(
@@ -1096,12 +1095,16 @@ public sealed partial class XlsxFileAdapter : IFileAdapter, IWarningCollectingFi
                             CellAddress.MaxCol)
                         : null;
 
-                    var rowAxisOk = xmlLayout.PaneRowSplit is null || invertedRow is not null;
-                    var columnAxisOk = xmlLayout.PaneColumnSplit is null || invertedColumn is not null;
+                    var rowAxisOk = geometry.RowTwips is null || invertedRow is not null;
+                    var columnAxisOk = geometry.ColumnTwips is null || invertedColumn is not null;
                     if (rowAxisOk && columnAxisOk)
                     {
                         splitRow ??= invertedRow;
                         splitColumn ??= invertedColumn;
+                    }
+                    else
+                    {
+                        sheet.UnalignedSplitPane = geometry;
                     }
                 }
 

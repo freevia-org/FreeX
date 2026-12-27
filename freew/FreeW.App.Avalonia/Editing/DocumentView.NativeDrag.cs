@@ -66,7 +66,7 @@ public sealed partial class DocumentView
     {
         try
         {
-            using var transfer = AvaloniaPlatformClipboard.BuildDataTransfer(content, out var bitmap);
+            var transfer = AvaloniaPlatformClipboard.BuildDataTransfer(content, out var bitmap);
             using (bitmap)
             {
                 var allowed = DragDropEffects.Copy | (canMove ? DragDropEffects.Move : DragDropEffects.None);
