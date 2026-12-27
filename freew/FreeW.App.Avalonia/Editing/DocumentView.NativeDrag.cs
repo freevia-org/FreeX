@@ -60,9 +60,9 @@ public sealed partial class DocumentView
     private async void RunX11BodyDrag(X11TextDragSource transport, IPointer? pointer,
         (DocPosition Start, DocPosition End) source, TextDocument document, long version, bool canMove)
     {
-        using (transport)
+        try
         {
-            try
+            using (transport)
             {
                 var effect = await transport.RunAsync(canMove, (x, y) =>
                 {
@@ -82,12 +82,16 @@ public sealed partial class DocumentView
                     && version == _nativeDragDocumentVersion && NormalizedSelection() == source && !IsEditingLocked)
                     DeleteSelection();
             }
-            finally
-            {
-                _nativeBodyDragSource = null;
-                _nativeBodyDropHandled = false;
-                InvalidateVisual();
-            }
+        }
+        catch (Exception)
+        {
+            // A failed native drag leaves the source selection intact.
+        }
+        finally
+        {
+            _nativeBodyDragSource = null;
+            _nativeBodyDropHandled = false;
+            InvalidateVisual();
         }
     }
 
