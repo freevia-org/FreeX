@@ -179,8 +179,6 @@ jobs:
           echo "native_atspi_smoke_status=passed" >> "$evidence_path"
           bash freew/tests/run-linux-editing-smoke.sh "$published/FreeW"
           echo "native_editing_smoke_status=passed" >> "$evidence_path"
-          bash freew/tests/run-linux-drag-smoke.sh "$published/FreeW"
-          echo "native_drag_smoke_status=passed" >> "$evidence_path"
 
           # Validate desktop integration assets.
           packaging_dir="freew/FreeW.App.Avalonia/Packaging/linux"

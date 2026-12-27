@@ -14,12 +14,6 @@ public sealed partial class DocumentView
     private long _nativeDragDocumentVersion;
     private bool _nativeBodyDropHandled;
 
-    private static void TraceNativeDrag(string message)
-    {
-        if (Environment.GetEnvironmentVariable("FREEW_NATIVE_DRAG_TRACE") == "1")
-            Console.Error.WriteLine("freew_native_drag: " + message);
-    }
-
     private bool IsOutsideNativeDragSurface(Point point)
     {
         if (!new Rect(Bounds.Size).Contains(point))
@@ -31,7 +25,6 @@ public sealed partial class DocumentView
 
     private void StartNativeBodyDrag()
     {
-        TraceNativeDrag("start requested");
         if (_bodyDragPress is not { } press || _bodyDragSourceSelection is not { } source
             || _nativeBodyDragSource is not null)
             return;
@@ -46,7 +39,6 @@ public sealed partial class DocumentView
         var canMove = CanMoveNativeSelection();
         var version = _nativeDragDocumentVersion;
         var originalDocument = _doc;
-        var clickPosition = _bodyDragPressPos;
         _nativeBodyDragSource = source;
         _nativeBodyDropHandled = false;
         var pointer = _bodyDragPointer;
@@ -56,7 +48,7 @@ public sealed partial class DocumentView
         _bodyDragPress = null;
         Cursor = Cursor.Default;
         pointer?.Capture(null);
-        RunNativeBodyDrag(press, content, source, originalDocument, version, canMove, clickPosition);
+        RunNativeBodyDrag(press, content, source, originalDocument, version, canMove);
     }
 
     internal bool CanMoveNativeSelection()
@@ -70,8 +62,7 @@ public sealed partial class DocumentView
 
     private async void RunNativeBodyDrag(
         PointerPressedEventArgs press, Free.Shared.AppServices.PlatformClipboardContent content,
-        (DocPosition Start, DocPosition End) source, TextDocument document, long version, bool canMove,
-        DocPosition clickPosition)
+        (DocPosition Start, DocPosition End) source, TextDocument document, long version, bool canMove)
     {
         try
         {
@@ -80,25 +71,15 @@ public sealed partial class DocumentView
             {
                 var allowed = DragDropEffects.Copy | (canMove ? DragDropEffects.Move : DragDropEffects.None);
                 var effect = await DragDrop.DoDragDropAsync(press, transfer, allowed);
-                TraceNativeDrag("completed " + effect);
                 // Never delete after a cancelled/copy drop, a local drop, or an intervening edit.
                 if (effect == DragDropEffects.Move && canMove && !_nativeBodyDropHandled
                     && ReferenceEquals(document, _doc) && version == _nativeDragDocumentVersion
                     && NormalizedSelection() == source && !IsEditingLocked)
                     DeleteSelection();
-                else if (effect == DragDropEffects.None && !_nativeBodyDropHandled
-                    && ReferenceEquals(document, _doc) && version == _nativeDragDocumentVersion
-                    && NormalizedSelection() == source)
-                {
-                    // A press on selected text without a completed drag is a normal caret click.
-                    _selectionAnchor = _caret = clickPosition;
-                    CaretMoved?.Invoke();
-                }
             }
         }
-        catch (Exception ex)
+        catch (Exception)
         {
-            TraceNativeDrag("failed " + ex);
             // Some backends do not support native drag sessions. The source remains intact.
         }
         finally

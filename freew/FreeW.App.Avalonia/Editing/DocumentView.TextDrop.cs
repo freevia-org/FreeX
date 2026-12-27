@@ -19,7 +19,6 @@ public sealed partial class DocumentView
 
     private void OnTextDragOver(object? sender, DragEventArgs e)
     {
-        TraceNativeDrag("drag over " + e.DragEffects);
         if (!CanAcceptContent(e.DataTransfer))
             return;
 
@@ -31,7 +30,6 @@ public sealed partial class DocumentView
 
     private void OnTextDrop(object? sender, DragEventArgs e)
     {
-        TraceNativeDrag("drop " + e.DragEffects);
         if (!CanAcceptContent(e.DataTransfer))
             return;
 

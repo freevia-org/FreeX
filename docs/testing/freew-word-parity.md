@@ -19,6 +19,13 @@ The pending commits below are not ancestors of this baseline.
 
 ## Remaining work on main
 
+Linux X11 cross-application drag-and-drop remains unverified and unsupported by the
+Avalonia 12 X11 native drag backend. An isolated two-process Xvfb smoke
+([run 52065086106](https://github.com/freevia-org/FreeX/actions/runs/52065086106))
+failed to transfer text; Avalonia returned `None`. Linux keeps its captured
+in-editor move/copy gesture instead of handing it to that unavailable backend.
+An Xdnd-capable backend and a passing cross-process test are still required.
+
 | Area | Gap / boundary | Next verification |
 | --- | --- | --- |
 | Mirrored indents | Model/OOXML, physical-page planner, both hosts and compatibility-value swapping are implemented. WPF falls back with a warning for uncertain list mapping or a list item spanning pages; overlapping columns remain a limitation. | Compare odd/even sheets and [compatibility setting](https://learn.microsoft.com/en-us/openspecs/office_standards/ms-docx/cffc483c-9a5f-4e50-9729-d7d4b8a103b7) against Word. Focused WPF tests passed 28/28 and [Linux gate](https://github.com/freevia-org/FreeX/actions/runs/50619833453) passed both architectures; Word visual equivalence remains unverified. |
