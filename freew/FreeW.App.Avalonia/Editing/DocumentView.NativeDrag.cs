@@ -60,6 +60,19 @@ public sealed partial class DocumentView
     private async void RunX11BodyDrag(X11TextDragSource transport, IPointer? pointer,
         (DocPosition Start, DocPosition End) source, TextDocument document, long version, bool canMove)
     {
+        try
+        {
+            await RunX11BodyDragAsync(transport, pointer, source, document, version, canMove);
+        }
+        catch (Exception)
+        {
+            // A failed native drag must not escape the UI event boundary.
+        }
+    }
+
+    private async Task RunX11BodyDragAsync(X11TextDragSource transport, IPointer? pointer,
+        (DocPosition Start, DocPosition End) source, TextDocument document, long version, bool canMove)
+    {
         using (transport)
         {
             try
