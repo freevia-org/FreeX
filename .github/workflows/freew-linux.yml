@@ -115,6 +115,15 @@ jobs:
             --logger "trx;LogFileName=freew-${{ matrix.runtime }}-avalonia-tests.trx" \
             --results-directory artifacts
 
+      - name: Verify native X11 screen capture
+        shell: bash
+        run: |
+          set -euo pipefail
+          FREEW_TEST_X11_CAPTURE=1 xvfb-run -a dotnet test \
+            freew/FreeW.App.Avalonia.Tests/FreeW.App.Avalonia.Tests.csproj \
+            --configuration Release --no-build \
+            --filter FullyQualifiedName~X11ScreenCaptureTests
+
       - name: Build FreeW Avalonia app
         shell: bash
         run: dotnet build freew/FreeW.App.Avalonia/FreeW.App.Avalonia.csproj --configuration Release
