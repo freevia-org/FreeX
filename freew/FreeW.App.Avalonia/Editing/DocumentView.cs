@@ -23443,6 +23443,7 @@ public sealed partial class DocumentView : Control
         if (updateKind == PointerUpdateKind.LeftButtonPressed && !shift && !ctrlOrMeta
             && (TryArmNestedTextDrag(point, e.Pointer) || TryArmCellTextDrag(point, e.Pointer)))
         {
+            _selectionDragPress = e;
             e.Handled = true;
             return;
         }

@@ -10,6 +10,7 @@ namespace FreeW.App.Avalonia.Editing;
 public sealed partial class DocumentView
 {
     private PointerPressedEventArgs? _bodyDragPress;
+    private PointerPressedEventArgs? _selectionDragPress;
     private (DocPosition Start, DocPosition End)? _nativeBodyDragSource;
     private long _nativeDragDocumentVersion;
     private bool _nativeBodyDropHandled;
@@ -32,8 +33,24 @@ public sealed partial class DocumentView
         var rich = FreeWClipboardApplicationWorkflow.BuildSelectionRichDocument(document, ranges);
         var native = FreeWClipboardApplicationWorkflow.BuildSelectionNativeDocument(document, ranges);
         var content = FreeWClipboardApplicationWorkflow.CreateWriteContent(SelectedText, rich, native);
-        if (content is null || X11TextDragSource.TryCreate(content) is not { } transport)
+        if (content is null)
             return false;
+        var transport = X11TextDragSource.TryCreate(content);
+        if (transport is null)
+        {
+            if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("WAYLAND_DISPLAY"))
+                || _selectionDragPress is not { } press)
+                return false;
+            var nativeVersion = _nativeDragDocumentVersion;
+            bool NativeCurrent() => ReferenceEquals(document, _doc)
+                && nativeVersion == _nativeDragDocumentVersion && selectionCurrent();
+            _selectionDragPress = null;
+            suspend();
+            pointer?.Capture(null);
+            Cursor = Cursor.Default;
+            _ = RunNativeSelectionDrag(press, content, canMove, NativeCurrent, delete);
+            return true;
+        }
         var version = _nativeDragDocumentVersion;
         bool Current() => ReferenceEquals(document, _doc) && version == _nativeDragDocumentVersion && selectionCurrent();
         suspend();
@@ -41,6 +58,31 @@ public sealed partial class DocumentView
         Cursor = Cursor.Default;
         _ = RunX11SelectionDrag(transport, canMove, Current, resume, delete, pointer);
         return true;
+    }
+
+    private async Task RunNativeSelectionDrag(PointerPressedEventArgs press,
+        Free.Shared.AppServices.PlatformClipboardContent content, bool canMove, Func<bool> current, Action delete)
+    {
+        try
+        {
+            var transfer = AvaloniaPlatformClipboard.BuildDataTransfer(content, out var bitmap);
+            using (bitmap)
+            {
+                var allowed = DragDropEffects.Copy | (canMove ? DragDropEffects.Move : DragDropEffects.None);
+                var effect = await DragDrop.DoDragDropAsync(press, transfer, allowed);
+                // Local non-body drops negotiate copy; only an accepted external move may delete.
+                if (effect == DragDropEffects.Move && canMove && current() && !IsEditingLocked && !TrackChangesEnabled)
+                    delete();
+            }
+        }
+        catch (Exception)
+        {
+            // A rejected native session must not change the source selection.
+        }
+        finally
+        {
+            InvalidateVisual();
+        }
     }
 
     private async Task RunX11SelectionDrag(X11TextDragSource transport, bool canMove, Func<bool> current,
