@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text;
 using Free.Shared.TextSearch;
 
 namespace FreeW.Core.Model;
@@ -159,7 +160,7 @@ public static class ProofingDiagnosticPlanner
         if (normalized.Any(char.IsWhiteSpace))
             return null;
 
-        return normalized.ToLower(CultureInfo.InvariantCulture);
+        return normalized.Normalize(NormalizationForm.FormC).ToLower(CultureInfo.InvariantCulture);
     }
 
     private static void AddParagraphDiagnostics(
@@ -450,7 +451,9 @@ public static class ProofingDiagnosticPlanner
         string.IsNullOrWhiteSpace(tag) ? null : tag.Trim();
 
     private static bool IsWordChar(char ch) =>
-        char.IsLetter(ch) || ch is '\'' or '-' or '\u2019';
+        char.IsLetter(ch) || ch is '\'' or '-' or '\u2019'
+        || char.GetUnicodeCategory(ch) is UnicodeCategory.NonSpacingMark
+            or UnicodeCategory.SpacingCombiningMark or UnicodeCategory.EnclosingMark;
 
     private static bool LooksLikeEmailOrUrlToken(string text, int start, int length)
     {

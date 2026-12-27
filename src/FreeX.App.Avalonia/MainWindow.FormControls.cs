@@ -167,7 +167,7 @@ internal sealed class FormControlVisual : Control, IWorksheetWheelScrollOwner
     {
         if (_listItems is null || oneBasedIndex < 1 || oneBasedIndex > _listItems.Count)
             return;
-        var visible = Math.Max(1, (int)Math.Floor(Bounds.Height / (FormControlRenderPlanner.ListItemRowHeight * _zoom)));
+        var visible = VisibleListRows;
         var maximumFirst = Math.Max(0, _listItems.Count - visible);
         if (!_listInitialized)
         {
@@ -181,6 +181,9 @@ internal sealed class FormControlVisual : Control, IWorksheetWheelScrollOwner
         else if (index >= _listFirstIndex + visible)
             _listFirstIndex = index - visible + 1;
     }
+
+    private int VisibleListRows =>
+        Math.Max(1, (int)Math.Floor(Bounds.Height / (FormControlRenderPlanner.ListItemRowHeight * _zoom)));
 
     public FormControlVisual(
         FormControlModel control,
@@ -274,6 +277,29 @@ internal sealed class FormControlVisual : Control, IWorksheetWheelScrollOwner
             return;
         }
 
+        if (_control.Kind == FormControlKind.ListBox && _listItems is { Count: > 0 } &&
+            e.Key is Key.Up or Key.Down or Key.PageUp or Key.PageDown or Key.Home or Key.End)
+        {
+            var current = _control.SelectedIndex ?? 0;
+            var target = e.Key switch
+            {
+                Key.Home => 1,
+                Key.End => _listItems.Count,
+                _ => (int)Math.Clamp((long)current + (e.Key switch
+                {
+                    Key.Up => -1,
+                    Key.Down => 1,
+                    Key.PageUp => -VisibleListRows,
+                    _ => VisibleListRows
+                }), 1, _listItems.Count)
+            };
+            e.Handled = true;
+            EnsureListItemVisible(target);
+            _clickCallback(_control, new(FormControlGesture.Body, target));
+            InvalidateVisual();
+            return;
+        }
+
         FormControlInteractionPlan? interaction = _control.Kind switch
         {
             FormControlKind.CheckBox or FormControlKind.OptionButton when e.Key is Key.Space or Key.Enter =>
@@ -282,9 +308,6 @@ internal sealed class FormControlVisual : Control, IWorksheetWheelScrollOwner
             FormControlKind.Spinner when e.Key == Key.Down => new(FormControlGesture.StepDown, 0),
             FormControlKind.ScrollBar when e.Key is Key.Up or Key.Left => new(FormControlGesture.StepUp, 0),
             FormControlKind.ScrollBar when e.Key is Key.Down or Key.Right => new(FormControlGesture.StepDown, 0),
-            FormControlKind.ListBox when _listItems is { Count: > 0 } && e.Key is Key.Up or Key.Down =>
-                new(FormControlGesture.Body, Math.Clamp((_control.SelectedIndex ?? 0) +
-                    (e.Key == Key.Up ? -1 : 1), 1, _listItems.Count)),
             _ => null
         };
         if (interaction is not { } plan)
