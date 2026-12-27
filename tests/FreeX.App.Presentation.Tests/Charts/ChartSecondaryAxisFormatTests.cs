@@ -9,6 +9,50 @@ namespace FreeX.App.Presentation.Tests.Charts;
 
 public sealed class ChartSecondaryAxisFormatTests
 {
+    [Theory]
+    [InlineData(ChartType.Column, false)]
+    [InlineData(ChartType.Bar, true)]
+    public void Gridline_colors_and_width_edit_clear_save_and_undo(ChartType type, bool horizontal)
+    {
+        var (chart, context, sheet) = AddChart();
+        chart.Type = type;
+        var axis = new ChartElementRef(ChartElementKind.ValueMinorGridlines);
+        SetChartLayoutCommand Apply(string row, string value)
+        {
+            var options = ChartFormatPanePlanner.Plan(chart, axis, row, value)!;
+            var command = new SetChartLayoutCommand(sheet.Id, chart.Id, options);
+            command.Apply(context).Success.Should().BeTrue();
+            return command;
+        }
+
+        Apply(ChartFormatPanePlanner.RowGridlines, "true");
+        Apply(ChartFormatPanePlanner.RowMinorGridlines, "true");
+        Apply(ChartFormatPanePlanner.RowMajorGridlineColor, "#123456");
+        Apply(ChartFormatPanePlanner.RowMinorGridlineColor, "#ABCDEF");
+        Apply(ChartFormatPanePlanner.RowGridlineWidth, "2");
+        var major = new CellColor(0x12, 0x34, 0x56);
+        var minor = new CellColor(0xAB, 0xCD, 0xEF);
+        (horizontal ? chart.XAxisMajorGridlineColor : chart.YAxisMajorGridlineColor).Should().Be(major);
+        (horizontal ? chart.XAxisMinorGridlineColor : chart.YAxisMinorGridlineColor).Should().Be(minor);
+        (horizontal ? chart.XAxisGridlineThickness : chart.YAxisGridlineThickness).Should().Be(2);
+        ChartFormatPanePlanner.Plan(chart, axis, ChartFormatPanePlanner.RowMajorGridlineColor, "invalid").Should().BeNull();
+        ChartFormatPanePlanner.Plan(chart, axis, ChartFormatPanePlanner.RowGridlineWidth, "NaN").Should().BeNull();
+
+        using var stream = new MemoryStream();
+        var adapter = new XlsxFileAdapter();
+        adapter.Save(context.Workbook, stream);
+        stream.Position = 0;
+        var reopened = adapter.Load(stream).Sheets.Single().Charts.Single();
+        (horizontal ? reopened.XAxisMajorGridlineColor : reopened.YAxisMajorGridlineColor).Should().Be(major);
+        (horizontal ? reopened.XAxisMinorGridlineColor : reopened.YAxisMinorGridlineColor).Should().Be(minor);
+
+        var clear = Apply(ChartFormatPanePlanner.RowMinorGridlineColor, "");
+        (horizontal ? chart.XAxisMinorGridlineColor : chart.YAxisMinorGridlineColor).Should().BeNull();
+        (horizontal ? chart.XAxisMajorGridlineColor : chart.YAxisMajorGridlineColor).Should().Be(major);
+        clear.Revert(context);
+        (horizontal ? chart.XAxisMinorGridlineColor : chart.YAxisMinorGridlineColor).Should().Be(minor);
+    }
+
     [Fact]
     public void SingleSeriesSecondaryAxisSurvivesXlsxRoundTrip()
     {
