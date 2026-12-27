@@ -54,7 +54,7 @@ public sealed class FindReplaceBookmarkNavigationTests
                 var refreshedCombo = Descendants(refreshed).OfType<ComboBox>().Single(control =>
                     AutomationProperties.GetAutomationId(control) == "FindReplaceGoToTargetComboBox");
                 refreshedCombo.ItemsSource!.Cast<FindReplaceGoToTarget>()
-                    .Should().Contain(item => item.Bookmark != null && item.Bookmark.BlockIndex == 2);
+                    .Should().Contain(item => item.Bookmark.HasValue && item.Bookmark.Value.BlockIndex == 2);
             }
             finally
             {
