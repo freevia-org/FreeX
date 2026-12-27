@@ -43,6 +43,50 @@ public sealed class DocumentViewTypingUndoTests
         }, CancellationToken.None);
     }
 
+    [Fact]
+    public async Task Cell_typing_groups_without_crossing_cells()
+    {
+        await Session.Dispatch(() =>
+        {
+            var table = Table.Create(1, 2);
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            document.Blocks.Add(table);
+            var view = new DocumentView { AutoCorrectEnabled = false };
+            view.LoadDocument(document);
+            view.PlaceCaretInCell(0, 0, 0, 0, 0);
+            Type(view, "a", "b");
+            view.PlaceCaretInCell(0, 0, 1, 0, 0);
+            Type(view, "c", "d");
+            view.Undo();
+            Assert.Equal("ab", table.Rows[0].Cells[0].Paragraphs[0].PlainText);
+            Assert.Equal("", table.Rows[0].Cells[1].Paragraphs[0].PlainText);
+            view.Undo();
+            Assert.Equal("", table.Rows[0].Cells[0].Paragraphs[0].PlainText);
+            view.Redo();
+            Assert.Equal("ab", table.Rows[0].Cells[0].Paragraphs[0].PlainText);
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task Header_typing_is_one_undo_without_changing_body()
+    {
+        await Session.Dispatch(() =>
+        {
+            var view = NewView("body");
+            var header = new HeaderFooter("header");
+            view.Document.FinalSectionHeadersFooters.Header = header;
+            view.PlaceCaretInHeaderFooter(false, 0, 6);
+            Type(view, "a", "b", "c");
+            Assert.Equal("headerabc", header.Paragraphs[0].PlainText);
+            view.Undo();
+            Assert.Equal("header", header.Paragraphs[0].PlainText);
+            Assert.Equal("body", view.Document.PlainText);
+            view.Redo();
+            Assert.Equal("headerabc", header.Paragraphs[0].PlainText);
+        }, CancellationToken.None);
+    }
+
     private static DocumentView NewView(string text)
     {
         var document = TextDocument.CreateEmpty();
