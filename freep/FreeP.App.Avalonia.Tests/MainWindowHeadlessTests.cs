@@ -7492,6 +7492,43 @@ public sealed class MainWindowHeadlessTests : IDisposable
     }
 
     [Fact]
+    public async Task SmartArt_basic_chevron_process_fixture_uses_process_family_and_shared_geometry()
+    {
+        SmartArtShape? smartArt = null;
+        IReadOnlyList<DrawOp.Shape> liveShapes = [];
+
+        var ran = await OnUiThread(() =>
+        {
+            var window = new MainWindow(Array.Empty<string>());
+            var shape = MakeSmartArtShape(
+                SmartArtFamily.Process,
+                "urn:microsoft.com/office/officeart/2005/8/layout/basicChevronProcess",
+                ["Plan", "Build", "Ship"]);
+            smartArt = shape.SmartArt;
+            window.Editor.CurrentSlide!.Shapes.Clear();
+            window.Editor.CurrentSlide.Shapes.Add(shape);
+
+            liveShapes = SlideCompositor.Compose(window.Editor.Presentation, window.Editor.CurrentSlide)
+                .OfType<DrawOp.Shape>()
+                .ToList();
+        });
+
+        if (!ran) return;
+        smartArt.Should().NotBeNull();
+        smartArt!.Data!.Family.Should().Be(SmartArtFamily.Process,
+            "Basic Chevron Process is a process diagram, not a list fixture");
+        liveShapes.Should().HaveCount(3);
+        liveShapes.Select(op => op.Text?.Paragraphs.FirstOrDefault()?.Runs.FirstOrDefault()?.Text)
+            .Should().Equal("Plan", "Build", "Ship");
+        liveShapes.Select(op => op.BoundsDip.X).Should().BeInAscendingOrder();
+        for (var index = 0; index < liveShapes.Count - 1; index++)
+        {
+            liveShapes[index].BoundsDip.Right.Should().BeGreaterThan(liveShapes[index + 1].BoundsDip.X,
+                "Avalonia consumes the shared overlapping chevron geometry");
+        }
+    }
+
+    [Fact]
     public async Task SmartArt_segmented_process_shape_composes_shared_vertical_live_draw_ops()
     {
         IReadOnlyList<DrawOp.Shape> liveShapes = [];

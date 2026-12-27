@@ -2250,6 +2250,46 @@ public sealed class SmartArtLayoutTests
             .Should().OnlyContain(value => value > 0);
     }
 
+    [Theory]
+    [InlineData(7_315_200L, 3_657_600L, 2)]
+    [InlineData(7_315_200L, 3_657_600L, 3)]
+    [InlineData(3_657_600L, 7_315_200L, 3)]
+    public void BasicChevronProcess_AlignsEachTipWithTheFollowingNotch(
+        long frameWidth,
+        long frameHeight,
+        int nodeCount)
+    {
+        var data = MakeChevronData(
+            "basicChevronProcess",
+            Enumerable.Range(1, nodeCount).Select(index => $"Stage {index}").ToArray());
+
+        var boxes = SmartArtLayoutEngine.Layout(
+                data,
+                FrameX,
+                FrameY,
+                frameWidth,
+                frameHeight,
+                DefaultTheme())!
+            .Where(shape => shape.AutoShapeKind == DrawingShapeKind.Chevron)
+            .ToList();
+
+        for (var index = 0; index < boxes.Count - 1; index++)
+        {
+            var current = boxes[index];
+            var next = boxes[index + 1];
+            var outline = ShapeGeometryBuilder.Build(
+                DrawingShapeKind.Chevron,
+                new LayoutRect(0, 0, current.ExtentCxEmu, current.ExtentCyEmu),
+                current.PresetGeometryAdjustments);
+            var notchX = outline.Contours.Single().Segments[^1].End.X;
+            var currentTipX = current.OffsetXEmu + current.ExtentCxEmu;
+            var nextNotchX = next.OffsetXEmu + notchX;
+
+            nextNotchX.Should().BeApproximately(currentTipX, 1,
+                "the next chevron's notch must receive the preceding stage's tip");
+        }
+    }
+
     [Fact]
     public void ClosedChevronProcess_UsesTheSameEvidenceBackedChevronGeometry()
     {
