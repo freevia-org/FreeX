@@ -118,6 +118,7 @@ public sealed partial class MainWindow
 
             // --- Table Design (table.active) — real handlers via the structured-table Core commands
             // (MainWindow.TableDesignTab). ---
+            ["Header Row"] = ToggleActiveTableHeaderRow,
             ["Total Row"] = ToggleActiveTableTotalRow,
             ["First Column"] = ToggleActiveTableFirstColumn,
             ["Last Column"] = ToggleActiveTableLastColumn,

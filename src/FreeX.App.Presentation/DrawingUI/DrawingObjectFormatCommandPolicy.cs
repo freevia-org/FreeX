@@ -47,9 +47,6 @@ public static class DrawingObjectFormatCommandPolicy
         };
     }
 
-    public static IWorkbookCommand ComposeFormatCommand(IReadOnlyList<IWorkbookCommand> commands) =>
-        new CompositeWorkbookCommand("Format Object", commands);
-
     public static bool SupportsFillAndOutline(DrawingObjectTargetKind kind) =>
         kind is DrawingObjectTargetKind.Shape or DrawingObjectTargetKind.TextBox;
 
@@ -117,6 +114,32 @@ public static class DrawingObjectFormatCommandPolicy
         }
 
         return commands;
+    }
+
+    /// <summary>
+    /// Builds one sheet's grouped Format Object edit. Crop applies only when both the dialog's source
+    /// and the destination are image pictures; a repeated format can target a cell-range picture.
+    /// </summary>
+    public static IWorkbookCommand BuildRepeatedFormatCommand(
+        SheetId sheetId,
+        DrawingObjectTargetKind kind,
+        Guid objectId,
+        PictureKind? sourcePictureKind,
+        PictureKind? destinationPictureKind,
+        FormatPicturePlanner.PictureFormatResult result,
+        string commandTitle)
+    {
+        ArgumentNullException.ThrowIfNull(result);
+        ArgumentException.ThrowIfNullOrWhiteSpace(commandTitle);
+
+        var commands = sourcePictureKind is { } source
+            ? BuildPictureFormatCommands(sheetId, objectId,
+                source == PictureKind.Image && destinationPictureKind == PictureKind.Image
+                    ? PictureKind.Image
+                    : PictureKind.CellRangeSnapshot,
+                result)
+            : BuildFormatCommands(sheetId, kind, objectId, result.Format);
+        return new CompositeWorkbookCommand(commandTitle, commands);
     }
 
     public static IWorkbookCommand BuildPictureFormatCommand(

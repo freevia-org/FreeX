@@ -2327,17 +2327,26 @@ public sealed class AvaloniaChartRenderer
             : AxisLabelBrush;
         var authoredRotation = ChartAxisTitleStyle.Rotation(_chart, horizontal, isSecondary);
         var rotation = authoredRotation ?? (horizontal ? 0 : axis.Side == AxisSide.Right ? 90 : -90);
-        TextBlock CreateTitle(double size) => new()
+        var titleXml = isSecondary ? _chart.SecondaryAxisTitleVerbatimXml
+            : horizontal ? _chart.XAxisTitleVerbatimXml : _chart.YAxisTitleVerbatimXml;
+        var runs = ChartAxisTitleRuns.Read(titleXml, axis.Title, _theme);
+        TextBlock CreateTitle(double size)
         {
-            Text = axis.Title,
-            FontFamily = ChartUiFontFamily,
-            FontSize = size,
-            FontWeight = FontWeight.SemiBold,
-            Foreground = foreground,
-            TextAlignment = TextAlignment.Center,
-            RenderTransformOrigin = RelativePoint.Center,
-            RenderTransform = authoredRotation is not null || !horizontal ? new RotateTransform(rotation) : null,
-        };
+            var block = new TextBlock
+            {
+                Text = runs is null ? axis.Title : null,
+                FontFamily = ChartUiFontFamily,
+                FontSize = size,
+                FontWeight = FontWeight.Normal,
+                Foreground = foreground,
+                TextAlignment = TextAlignment.Center,
+                RenderTransformOrigin = RelativePoint.Center,
+                RenderTransform = authoredRotation is not null || !horizontal ? new RotateTransform(rotation) : null,
+            };
+            if (runs is not null)
+                ChartAxisTitleRuns.Apply(block, runs, size / fontSize);
+            return block;
+        }
         var title = CreateTitle(fontSize);
         title.Measure(Size.Infinity);
         var gap = positionOverride.HasValue ? 0 : ChartAxisTitleStyle.OutwardGap(_chart, axis, new AvaloniaTextMeasurer(), isSecondary, categoryAxis);

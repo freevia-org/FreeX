@@ -121,13 +121,21 @@ public static class TableDesignCommandPlanner
         bool? showRowStripes = null,
         bool? showColumnStripes = null,
         bool? hasAutoFilter = null,
-        bool? totalsRowShown = null)
+        bool? totalsRowShown = null,
+        bool? headerRowShown = null)
     {
         ArgumentNullException.ThrowIfNull(table);
         ArgumentNullException.ThrowIfNull(theme);
 
         var commands = new List<IWorkbookCommand>();
         var totalsRowChanged = false;
+        if (headerRowShown is { } showHeader && showHeader != SetStructuredTableHeaderRowCommand.HasHeaderRow(table))
+        {
+            // The header row moves the table's start, so the banding is re-laid like a totals change.
+            totalsRowChanged = true;
+            commands.Add(new SetStructuredTableHeaderRowCommand(sheetId, table.Id, showHeader));
+        }
+
         if (totalsRowShown is { } showTotals && showTotals != table.TotalsRowShown)
         {
             totalsRowChanged = true;

@@ -22,9 +22,9 @@ public sealed partial class TextToColumnsDialog : Window
 
     private readonly RadioButton _delimitedButton = new() { Content = UiText.Get("TextToColumns_Delimited"), IsChecked = true };
     private readonly RadioButton _fixedWidthButton = new() { Content = UiText.Get("TextToColumns_FixedWidth") };
-    private readonly CheckBox _tabBox = new() { Content = UiText.Get("TextToColumns_Tab") };
+    private readonly CheckBox _tabBox = new() { Content = UiText.Get("TextToColumns_Tab"), IsChecked = true };
     private readonly CheckBox _semicolonBox = new() { Content = UiText.Get("TextToColumns_Semicolon") };
-    private readonly CheckBox _commaBox = new() { Content = UiText.Get("TextToColumns_Comma"), IsChecked = true };
+    private readonly CheckBox _commaBox = new() { Content = UiText.Get("TextToColumns_Comma") };
     private readonly CheckBox _spaceBox = new() { Content = UiText.Get("TextToColumns_Space") };
     private readonly CheckBox _otherBox = new() { Content = UiText.Get("TextToColumns_Other") };
     private readonly TextBox _customBox = new() { Width = 48, Margin = new Thickness(6, 0, 0, 0) };

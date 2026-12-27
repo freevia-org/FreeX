@@ -60,6 +60,7 @@ public partial class FormatCellsDialog : Window
             (int?)initialTab,
             (int)_lastSelectedTab);
         InitializeComponent();
+        DlgFontStyleList.GotKeyboardFocus += FontStyleList_GotKeyboardFocus;
         Loaded += (_, _) =>
         {
             Populate(_current);

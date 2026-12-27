@@ -466,6 +466,8 @@ internal sealed class Runner(RunOptions options)
                     continue;
 
                 var key = accessKey.Split('+', ',', ' ').Last(part => part.Length > 0).Trim().ToUpperInvariant();
+                if (key.Length == 0)
+                    key = "raw:" + string.Join(" ", accessKey.Select(c => ((int)c).ToString("X4", System.Globalization.CultureInfo.InvariantCulture)));
                 keys.TryAdd(name, key);
             }
         }
