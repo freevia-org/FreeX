@@ -18,6 +18,65 @@ namespace FreeX.App.Host.Tests;
 public sealed partial class MainWindowFormulaBarSyncTests
 {
     [Fact]
+    public void InlineEditorEscape_PreservesMultipleSelectedAreasAndActiveCell()
+    {
+        StaTestRunner.Run(() =>
+        {
+            using var harness = MainWindowHarness.Create();
+            var sheet = harness.CurrentSheetId;
+            var first = new GridRange(new CellAddress(sheet, 1, 1), new CellAddress(sheet, 3, 1));
+            var active = new CellAddress(sheet, 4, 2);
+            harness.Window.SetSelectionRange(first, first.Start);
+            harness.Window.AddOrMoveAdditionalSelection(active, extendSelection: false);
+            var grid = (SheetGridView)harness.Window.FindName("SheetGrid");
+            var areas = grid.SelectedRanges!.ToArray();
+            var primary = harness.SelectedRange;
+            var anchor = harness.SelectionAnchor;
+            var cursor = harness.SelectionCursor;
+
+            harness.SetCellText(4, 2, "original");
+            harness.ShowInlineEditor(4, 2);
+            harness.SetInlineEditorText("draft");
+            harness.PressInlineEditorKey(Key.Escape).Should().BeTrue();
+
+            harness.SelectedRange.Should().Be(primary);
+            grid.SelectedRanges.Should().Equal(areas);
+            harness.SelectionAnchor.Should().Be(anchor);
+            harness.SelectionCursor.Should().Be(cursor);
+            harness.CellText(4, 2).Should().Be("original");
+            harness.FormulaEditCell.Should().BeNull();
+        });
+    }
+
+    [Fact]
+    public void FormulaBarEscape_AfterCrossSheetPointing_RestoresOriginalRangeAndDirection()
+    {
+        StaTestRunner.Run(() =>
+        {
+            using var harness = MainWindowHarness.Create();
+            var sourceSheet = harness.CurrentSheetId;
+            var other = harness.AddSheet("Other");
+            var range = new GridRange(new CellAddress(sourceSheet, 1, 1), new CellAddress(sourceSheet, 3, 1));
+            var anchor = new CellAddress(sourceSheet, 3, 1);
+            harness.Window.SetSelectionRange(range, anchor);
+            var cursor = harness.SelectionCursor;
+            harness.FocusFormulaBar();
+            harness.SetFormulaBarText("=SUM(");
+            harness.SetFormulaBarCaretIndex("=SUM(".Length);
+            harness.PressFormulaBarKey(Key.F2).Should().BeTrue();
+            harness.SelectFormulaSheetTab(other.Id, ModifierKeys.None);
+            harness.ApplyFormulaRangeSelection(other.Id, 2, 2, extend: false).Should().BeTrue();
+            harness.PressFormulaBarKey(Key.Escape).Should().BeTrue();
+
+            harness.CurrentSheetId.Should().Be(sourceSheet);
+            harness.SelectedRange.Should().Be(range);
+            harness.SelectionAnchor.Should().Be(anchor);
+            harness.SelectionCursor.Should().Be(cursor);
+            harness.FormulaEditCell.Should().BeNull();
+        });
+    }
+
+    [Fact]
     public void FormulaBarDown_WithFormulaReferenceDraft_InsertsReferenceWithoutCommitting()
     {
         StaTestRunner.Run(() =>

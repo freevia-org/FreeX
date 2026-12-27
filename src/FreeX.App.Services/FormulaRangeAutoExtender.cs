@@ -46,9 +46,9 @@ public static partial class FormulaRangeAutoExtender
 
         var changed = false;
         var result = new StringBuilder(text.Length + 2);
-        foreach (var segment in SplitOutsideStrings(text))
+        foreach (var segment in SplitProtectedReferences(text))
         {
-            if (segment.IsString)
+            if (segment.IsProtected)
             {
                 result.Append(text, segment.Start, segment.Length);
                 continue;
@@ -114,15 +114,18 @@ public static partial class FormulaRangeAutoExtender
         return name.ToString();
     }
 
-    private readonly record struct Segment(int Start, int Length, bool IsString);
+    private readonly record struct Segment(int Start, int Length, bool IsProtected);
 
-    private static IEnumerable<Segment> SplitOutsideStrings(string text)
+    // Formula strings, quoted sheet names and structured references can contain text that looks
+    // like an A1 range. Leave their contents untouched, including escaped quotes and brackets.
+    private static IEnumerable<Segment> SplitProtectedReferences(string text)
     {
         var start = 0;
         var i = 0;
         while (i < text.Length)
         {
-            if (text[i] != '"')
+            var delimiter = text[i];
+            if (delimiter is not ('"' or '\'' or '['))
             {
                 i++;
                 continue;
@@ -130,18 +133,42 @@ public static partial class FormulaRangeAutoExtender
 
             if (i > start)
                 yield return new Segment(start, i - start, false);
-            var stringStart = i++;
-            while (i < text.Length)
+            var protectedStart = i++;
+            if (delimiter == '[')
             {
-                if (text[i] == '"')
+                var depth = 1;
+                while (i < text.Length && depth > 0)
                 {
-                    if (i + 1 < text.Length && text[i + 1] == '"') { i += 2; continue; }
+                    if (text[i] == '\'' && i + 1 < text.Length && "[]#'@".Contains(text[i + 1]))
+                    {
+                        i += 2;
+                        continue;
+                    }
+                    if (text[i] == '[') depth++;
+                    if (text[i] == ']') depth--;
+                    i++;
+                }
+            }
+            else
+            {
+                while (i < text.Length)
+                {
+                    if (text[i] != delimiter)
+                    {
+                        i++;
+                        continue;
+                    }
+                    if (i + 1 < text.Length && text[i + 1] == delimiter)
+                    {
+                        i += 2;
+                        continue;
+                    }
                     i++;
                     break;
                 }
-                i++;
             }
-            yield return new Segment(stringStart, i - stringStart, true);
+
+            yield return new Segment(protectedStart, i - protectedStart, true);
             start = i;
         }
 
