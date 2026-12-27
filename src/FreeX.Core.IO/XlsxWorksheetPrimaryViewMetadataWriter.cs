@@ -231,6 +231,20 @@ internal static class XlsxWorksheetPrimaryViewMetadataWriter
         try
         {
             var nativeChild = XElement.Parse(childXml);
+            if (nativeChild.Name == WorksheetNs + "pane")
+            {
+                // Preserve the scroll origin only while the live pane still has the same geometry.
+                // A removed or resized freeze must retain the writer's newly computed pane.
+                var pane = sheetView.Element(WorksheetNs + "pane");
+                if (pane is not null && nativeChild.Attribute("topLeftCell") is not null &&
+                    SamePanePosition(pane, nativeChild, "xSplit") &&
+                    SamePanePosition(pane, nativeChild, "ySplit") && SamePaneState(pane, nativeChild))
+                {
+                    pane.SetAttributeValue("topLeftCell", (string?)nativeChild.Attribute("topLeftCell"));
+                    pane.SetAttributeValue("state", (string?)nativeChild.Attribute("state"));
+                }
+                return;
+            }
             if (nativeChild.Name == WorksheetNs + "selection")
             {
                 MergeMatchingSelectionNativeAttributes(sheetView, nativeChild, activePaneName);
@@ -243,6 +257,21 @@ internal static class XlsxWorksheetPrimaryViewMetadataWriter
         {
             // Skip malformed native payloads in authored native JSON files.
         }
+    }
+
+    private static bool SamePanePosition(XElement first, XElement second, string attribute)
+    {
+        static double? ReadPosition(XElement element, string name) =>
+            double.TryParse((string?)element.Attribute(name), NumberStyles.Float, CultureInfo.InvariantCulture, out var value)
+                ? value : null;
+        return ReadPosition(first, attribute) == ReadPosition(second, attribute);
+    }
+
+    private static bool SamePaneState(XElement first, XElement second)
+    {
+        static string State(XElement pane) => (string?)pane.Attribute("state") ?? "split";
+        static bool IsFrozen(string state) => state is "frozen" or "frozenSplit";
+        return State(first) == State(second) || (IsFrozen(State(first)) && IsFrozen(State(second)));
     }
 
     // A frozen/split sheetView can carry one <selection> per pane (topLeft/topRight/bottomLeft/
