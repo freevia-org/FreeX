@@ -14,18 +14,20 @@ public static class FreeWFixedLayoutPdfPlanner
         if (document.Pages.Count == 0)
             throw new InvalidOperationException("Print export requires at least one rendered page.");
 
-        var pages = SelectPages(document.Pages, selection.EffectivePageRange)
+        var (first, last) = FreeWPrintRequestPlanner.ResolvePageRange(selection.EffectivePageRange, document.Pages.Count);
+        var pages = document.Pages.Skip(first - 1).Take(last - first + 1)
             .Select(page => ApplyOrientation(page, selection.Orientation))
             .ToArray();
-        return new PdfContentDocument(pages, document.Properties);
-    }
-
-    private static IEnumerable<PdfContentPage> SelectPages(
-        IReadOnlyList<PdfContentPage> pages,
-        PrintPageRange range)
-    {
-        var (first, last) = FreeWPrintRequestPlanner.ResolvePageRange(range, pages.Count);
-        return pages.Skip(first - 1).Take(last - first + 1);
+        var properties = document.Properties;
+        if (properties is { Outlines.Count: > 0 } && (first != 1 || last != document.Pages.Count))
+            properties = properties with
+            {
+                Outlines = properties.Outlines
+                    .Where(outline => outline.PageIndex >= first - 1 && outline.PageIndex < last)
+                    .Select(outline => outline with { PageIndex = outline.PageIndex - first + 1 })
+                    .ToArray()
+            };
+        return new PdfContentDocument(pages, properties);
     }
 
     private static PdfContentPage ApplyOrientation(PdfContentPage page, PrintOrientation orientation)

@@ -5628,8 +5628,41 @@ public sealed partial class DocumentView : Control
         var properties = new Free.Shared.Pdf.PdfDocumentProperties(
             Title: string.IsNullOrWhiteSpace(_doc.Properties.Title) ? null : _doc.Properties.Title,
             Author: string.IsNullOrWhiteSpace(_doc.Properties.Author) ? null : _doc.Properties.Author,
-            Creator: "FreeW");
+            Subject: string.IsNullOrWhiteSpace(_doc.Properties.Subject) ? null : _doc.Properties.Subject,
+            Keywords: string.IsNullOrWhiteSpace(_doc.Properties.Keywords) ? null : _doc.Properties.Keywords,
+            Creator: "FreeW")
+        {
+            Language = string.IsNullOrWhiteSpace(_doc.Properties.Language) ? null : _doc.Properties.Language,
+            Outlines = BuildPdfHeadingOutlines(reviewPolicy, pages.Count)
+        };
         return new Free.Shared.Pdf.PdfContentDocument(pages, properties);
+    }
+
+    private IReadOnlyList<PdfOutlineEntry> BuildPdfHeadingOutlines(ReviewDisplayPolicy reviewPolicy, int pageCount)
+    {
+        var headings = DocumentOutline.Of(_doc);
+        if (headings.Count == 0)
+            return [];
+
+        var headingBlocks = headings.Select(heading => heading.BlockIndex).ToHashSet();
+        var firstPages = _placed
+            .Where(item => headingBlocks.Contains(item.Block) && !item.Sentinel && !item.Fmt.Hidden
+                && reviewPolicy.RevisionDecision(item.Revision).IsTextVisible)
+            .GroupBy(item => item.Block)
+            .ToDictionary(group => group.Key, group => group.Min(item => RenderedPageIndexForPoint(item.X, item.Y)));
+        var outlines = new List<PdfOutlineEntry>();
+        foreach (var heading in headings)
+        {
+            if (!firstPages.TryGetValue(heading.BlockIndex, out var page) || page < 0 || page >= pageCount
+                || _doc.Blocks[heading.BlockIndex] is not Paragraph paragraph)
+                continue;
+
+            var title = string.Concat(paragraph.Runs.Where(run => !run.Formatting.Hidden
+                && reviewPolicy.RevisionDecision(run.Revision).IsTextVisible).Select(run => run.Text)).Trim();
+            if (title.Length > 0)
+                outlines.Add(new PdfOutlineEntry(title, page));
+        }
+        return outlines;
     }
 
     /// <summary>Width, in PDF points, reserved for the Review &gt; Show Markup &gt; Balloons strip.</summary>
