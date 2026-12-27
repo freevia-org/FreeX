@@ -6,7 +6,8 @@ namespace FreeX.App.Presentation.Drawing;
 
 public readonly record struct FormControlInteractionPlan(
     FormControlGesture Gesture,
-    int ListItemIndex);
+    int ListItemIndex,
+    int? TargetValue = null);
 
 public enum FormControlTriangleDirection
 {
@@ -21,6 +22,23 @@ public readonly record struct FormControlButtonPairLayout(
     LayoutRect SecondButton,
     FormControlTriangleDirection FirstDirection,
     FormControlTriangleDirection SecondDirection);
+
+public readonly record struct FormControlScrollBarLayout(
+    LayoutRect Track, LayoutRect Thumb, bool Horizontal, int Minimum, int Maximum)
+{
+    public double Position(LayoutPoint point) => Horizontal ? point.X : point.Y;
+    public double ThumbStart => Horizontal ? Thumb.Left : Thumb.Top;
+    public double ThumbLength => Horizontal ? Thumb.Width : Thumb.Height;
+    public double TrackStart => Horizontal ? Track.Left : Track.Top;
+    public double Travel => Math.Max(0, (Horizontal ? Track.Width : Track.Height) - ThumbLength);
+
+    public int ValueAt(double thumbStart)
+    {
+        if (Travel <= 0 || Maximum <= Minimum || !double.IsFinite(thumbStart)) return Minimum;
+        var fraction = Math.Clamp((thumbStart - TrackStart) / Travel, 0, 1);
+        return (int)Math.Clamp(Math.Round(Minimum + fraction * ((double)Maximum - Minimum)), Minimum, Maximum);
+    }
+}
 
 public readonly record struct FormControlGroupBoxLayout(
     LayoutRect Frame,
@@ -183,6 +201,29 @@ public static class FormControlRenderPlanner
             new LayoutRect(rect.Left, rect.Bottom - verticalSize, rect.Width, verticalSize),
             FormControlTriangleDirection.Up,
             FormControlTriangleDirection.Down);
+    }
+
+    /// <summary>Computes the track and draggable thumb in either orientation.</summary>
+    public static FormControlScrollBarLayout GetScrollBarLayout(LayoutRect rect, FormControlModel control, int? previewValue = null)
+    {
+        var horizontal = rect.Width >= rect.Height;
+        var buttons = GetScrollBarButtonLayout(rect);
+        var track = horizontal
+            ? new LayoutRect(buttons.FirstButton.Right, rect.Top,
+                Math.Max(0, buttons.SecondButton.Left - buttons.FirstButton.Right), rect.Height)
+            : new LayoutRect(rect.Left, buttons.FirstButton.Bottom, rect.Width,
+                Math.Max(0, buttons.SecondButton.Top - buttons.FirstButton.Bottom));
+        var min = control.Min ?? 0;
+        var max = Math.Max(min, control.Max ?? 30000);
+        var length = horizontal ? track.Width : track.Height;
+        var cross = horizontal ? track.Height : track.Width;
+        var thumbLength = Math.Min(length, Math.Max(8, cross));
+        var fraction = max == min ? 0 : Math.Clamp(((double)(previewValue ?? control.Value ?? min) - min) / ((double)max - min), 0, 1);
+        var offset = (length - thumbLength) * fraction;
+        var thumb = horizontal
+            ? new LayoutRect(track.Left + offset, track.Top, thumbLength, track.Height)
+            : new LayoutRect(track.Left, track.Top + offset, track.Width, thumbLength);
+        return new(track, thumb, horizontal, min, max);
     }
 
     public static FormControlGroupBoxLayout GetGroupBoxLayout(LayoutRect rect, double captionHeight) =>

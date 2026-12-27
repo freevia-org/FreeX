@@ -104,6 +104,12 @@ public partial class MainWindow
         if (!HideTextBoxInlineEditor(commit: true))
             return;
 
+        if (_session.GetCellEditStartRejection(addr) is { } protectionMessage)
+        {
+            ShowCommandError(new CommandOutcome(false, protectionMessage), "Edit");
+            return;
+        }
+
         HideValidationDropdown();
         var vp = SheetGrid.Viewport;
         if (vp == null) { FormulaBar.Focus(); return; }

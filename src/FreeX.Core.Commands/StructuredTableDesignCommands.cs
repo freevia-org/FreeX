@@ -276,6 +276,7 @@ public sealed class ResizeStructuredTableCommand : IWorkbookCommand
     private HashSet<uint>? _previousValueFilterHiddenRows;
     private Dictionary<uint, IReadOnlyList<string>>? _previousActiveValueFilterColumns;
     private Dictionary<uint, HashSet<uint>>? _previousColumnFilterOwnedRows;
+    private List<(ChartModel Chart, GridRange Range)>? _previousChartRanges;
 
     public string Label => "Resize Table";
 
@@ -295,6 +296,7 @@ public sealed class ResizeStructuredTableCommand : IWorkbookCommand
         _previousValueFilterHiddenRows = null;
         _previousActiveValueFilterColumns = null;
         _previousColumnFilterOwnedRows = null;
+        _previousChartRanges = null;
         var sheet = ctx.GetSheet(_sheetId);
         if (CommandGuards.RejectIfProtected(sheet) is { } protectedOutcome)
             return protectedOutcome;
@@ -361,6 +363,7 @@ public sealed class ResizeStructuredTableCommand : IWorkbookCommand
         // a plain calculated-column data cell.
         var relocatedTotalsRowCells = RelocateTotalsRowIfNeeded(sheet, table, resizedTable);
         FillGrownCalculatedColumns(sheet, table, resizedTable);
+        GrowChartsDrawnFromTable(sheet, table, resizedTable);
 
         var affectedCells = new List<CellAddress> { _newRange.Start };
         affectedCells.AddRange(relocatedTotalsRowCells);
@@ -439,6 +442,8 @@ public sealed class ResizeStructuredTableCommand : IWorkbookCommand
                 return false;
         }
 
+        if (_previousChartRanges is { Count: > 0 })
+            return false;
         if (_previousFilterHiddenRows is not null && !_previousFilterHiddenRows.SetEquals(sheet.FilterHiddenRows))
             return false;
         if (_previousValueFilterHiddenRows is not null && !_previousValueFilterHiddenRows.SetEquals(sheet.ValueFilterHiddenRows))
@@ -533,9 +538,50 @@ public sealed class ResizeStructuredTableCommand : IWorkbookCommand
             _previousColumnFilterOwnedRows = null;
         }
 
+        if (_previousChartRanges is not null)
+        {
+            foreach (var (chart, range) in _previousChartRanges)
+                chart.DataRange = range;
+            _previousChartRanges = null;
+        }
+
         if (CommandGuards.TryFindStructuredTableIndex(sheet, _tableId, out var tableIndex))
             sheet.StructuredTables[tableIndex] = _previousTable;
         _previousTable = null;
+    }
+
+    /// <summary>
+    /// Excel ties a chart drawn from a table's rows to the table: when the table gains rows, the
+    /// chart's series take them in. A chart whose data range sits inside the table's columns and
+    /// ends on the table's last data row is extended to the new last data row.
+    /// </summary>
+    private void GrowChartsDrawnFromTable(Sheet sheet, StructuredTableModel before, StructuredTableModel after)
+    {
+        var oldLastDataRow = LastDataRow(before);
+        var newLastDataRow = LastDataRow(after);
+        if (newLastDataRow <= oldLastDataRow)
+            return;
+
+        foreach (var chart in sheet.Charts)
+        {
+            var range = chart.DataRange;
+            if (range.Start.Sheet != sheet.Id ||
+                chart.VerbatimSeriesFormulas is { Count: > 0 } ||
+                chart.EmbeddedSeriesData is { Count: > 0 } ||
+                range.End.Row != oldLastDataRow ||
+                range.Start.Row < before.Range.Start.Row ||
+                range.Start.Col < before.Range.Start.Col ||
+                range.End.Col > before.Range.End.Col)
+            {
+                continue;
+            }
+
+            (_previousChartRanges ??= []).Add((chart, range));
+            chart.DataRange = new GridRange(range.Start, new CellAddress(range.End.Sheet, newLastDataRow, range.End.Col));
+        }
+
+        static uint LastDataRow(StructuredTableModel table) =>
+            table.TotalsRowShown && table.Range.End.Row > table.Range.Start.Row ? table.Range.End.Row - 1 : table.Range.End.Row;
     }
 
     /// <summary>
