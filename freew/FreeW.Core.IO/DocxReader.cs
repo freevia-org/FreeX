@@ -3479,15 +3479,39 @@ public static partial class DocxReader
         }
         else if (child.Name == W + "dir" || child.Name == W + "bdo")
         {
-            // Inline bidirectional containers wrap ordinary paragraph content. FreeW's run-level RTL property
-            // is the closest editable equivalent, so retain every child run and apply it to an RTL scope.
-            // LTR is already the model default and needs no synthetic run property.
+            var direction = child.Attribute(W + "val")?.Value;
+            // Keep a single outer directional scope. Crossing boundaries and nested directional
+            // scopes cannot be reconstructed from flat runs and must not silently lose semantics.
+            if (direction is not ("ltr" or "rtl") || control is not null || revision.Kind != RevisionKind.None
+                || hyperlinkUrl is not null || hyperlinkAnchor is not null
+                || child.Ancestors().Any(element => element.Name == W + "dir" || element.Name == W + "bdo"
+                    || element.Name == W + "customXml" || element.Name == W + "smartTag")
+                || child.Elements().Any(element => element.Name != W + "r" && element.Name != W + "hyperlink")
+                || child.Descendants().Any(element => element.Name == W + "dir" || element.Name == W + "bdo"
+                    || element.Name == W + "sdt" || element.Name == W + "ins" || element.Name == W + "del"
+                    || element.Name == W + "moveTo" || element.Name == W + "moveFrom" || element.Name == W + "fldChar"
+                    || element.Name == W + "fldSimple" || element.Name == W + "instrText"
+                    || element.Name == W + "customXml" || element.Name == W + "smartTag"
+                    || element.Name == W + "bookmarkStart" || element.Name == W + "bookmarkEnd"
+                    || element.Name == W + "permStart" || element.Name == W + "permEnd"
+                    || element.Name == W + "commentRangeStart" || element.Name == W + "commentRangeEnd")
+                || child.Attributes().Any(attribute => !attribute.IsNamespaceDeclaration && attribute.Name != W + "val"))
+                throw new NotSupportedException("An inline bidi scope has unsupported nesting, direction or attributes.");
+
+            var scope = new InlineBidiScope(child.Name == W + "dir" ? InlineBidiKind.Direction : InlineBidiKind.Override, direction);
             var firstRun = paragraph.Runs.Count;
             AddParagraphRuns(paragraph, child, archive, imageRelationships, hyperlinkRelationships, numbering, commentId, revision, control, hyperlinkUrl, hyperlinkAnchor, hyperlinkTooltip, preservedDrawingTarget, preservedDrawingRelationshipTargets, subDocumentRelationships);
-            if (string.Equals(child.Attribute(W + "val")?.Value, "rtl", StringComparison.OrdinalIgnoreCase))
+            if (firstRun == paragraph.Runs.Count)
+                throw new NotSupportedException("An empty inline bidi scope cannot be preserved.");
+            for (var index = firstRun; index < paragraph.Runs.Count; index++)
             {
-                for (var index = firstRun; index < paragraph.Runs.Count; index++)
-                    paragraph.Runs[index].Formatting = paragraph.Runs[index].Formatting with { Rtl = true };
+                var run = paragraph.Runs[index];
+                run.BidiScope = scope;
+                if (direction == "rtl")
+                {
+                    run.BidiOriginalRtl = run.Formatting.Rtl;
+                    run.Formatting = run.Formatting with { Rtl = true };
+                }
             }
         }
         else if (child.Name == W + "ruby")

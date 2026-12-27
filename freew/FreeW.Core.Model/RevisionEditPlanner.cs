@@ -313,6 +313,8 @@ public static class RevisionEditPlanner
         Control = source.Control,
         InlineCustomXml = source.InlineCustomXml,
         SmartTag = source.SmartTag,
+        BidiScope = source.BidiScope,
+        BidiOriginalRtl = source.BidiOriginalRtl,
         RevisionAuthor = source.RevisionAuthor,
         RevisionDateXml = source.RevisionDateXml,
         FormatRevision = source.FormatRevision,

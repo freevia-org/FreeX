@@ -1061,6 +1061,12 @@ public sealed class Run(string text, RunFormatting? formatting = null)
     /// <summary>Legacy inline smart-tag metadata shared by runs from the same wrapper.</summary>
     public InlineSmartTag? SmartTag { get; set; }
 
+    /// <summary>Inline directional scope, shared by all runs belonging to one Word wrapper.</summary>
+    public InlineBidiScope? BidiScope { get; set; }
+
+    /// <summary>Original run RTL value before applying the scope's visual fallback.</summary>
+    public bool? BidiOriginalRtl { get; set; }
+
     /// <summary>The revision author (w:author on w:ins/w:del). Null when the run carries no revision.</summary>
     public string? RevisionAuthor { get; set; }
 
@@ -2513,6 +2519,12 @@ public sealed record BlockContentControl(
             Parent: parent);
     }
 }
+
+/// <summary>Word inline direction embedding or bidirectional override.</summary>
+public enum InlineBidiKind { Direction, Override }
+
+/// <summary>Preserved inline Word direction scope with an explicit ltr or rtl value.</summary>
+public sealed record InlineBidiScope(InlineBidiKind Kind, string Direction);
 
 /// <summary>Preserved Word smart-tag identity and optional w:smartTagPr XML.</summary>
 public sealed record InlineSmartTag(string? Element, string? Uri, string? PropertiesXml = null);

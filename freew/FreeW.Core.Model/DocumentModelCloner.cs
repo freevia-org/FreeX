@@ -318,6 +318,8 @@ public static class DocumentModelCloner
         Control = source.Control,
         InlineCustomXml = source.InlineCustomXml,
         SmartTag = source.SmartTag,
+        BidiScope = source.BidiScope,
+        BidiOriginalRtl = source.BidiOriginalRtl,
         Citation = source.Citation,
         CrossReference = source.CrossReference,
         ComplexField = source.ComplexField,
