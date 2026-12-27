@@ -27,7 +27,9 @@ public sealed class WorkbookSessionMultiRangeCopyTests
     }
 
     [Fact]
-    public void MultiAreaPastePreservesFormulasStylesAndUnselectedGaps()
+    // Excel joins the areas of a multiple selection into one block and pastes their formulas as
+    // values (formatting is kept).
+    public void MultiAreaPaste_JoinsTheAreas_PastesFormulasAsValues_AndKeepsStyles()
     {
         var (session, sheet) = CreateSeededSession();
         using (session)
@@ -50,10 +52,10 @@ public sealed class WorkbookSessionMultiRangeCopyTests
             var paste = session.PasteClipboardTextAtActiveCell(copy.Text, clipboardMarker: copy.ClipboardMarker);
 
             paste.Success.Should().BeTrue();
-            sheet.GetCell(destination)!.FormulaText.Should().Be("F5+1");
+            sheet.GetCell(destination)!.HasFormula.Should().BeFalse();
             sheet.GetCell(destination)!.StyleId.Should().Be(style);
-            sheet.GetValue(gap.Row, gap.Col).Should().Be(new TextValue("keep"));
-            sheet.GetValue(last.Row, last.Col).Should().Be(new TextValue("c1"));
+            sheet.GetValue(gap.Row, gap.Col).Should().Be(new TextValue("c1"));
+            sheet.GetValue(last.Row, last.Col).Should().Be(BlankValue.Instance);
         }
     }
 
@@ -75,7 +77,7 @@ public sealed class WorkbookSessionMultiRangeCopyTests
     }
 
     [Fact]
-    public void CopyMultipleAreas_InternalPastePreservesValuesAndLeavesGapUntouched()
+    public void CopyMultipleAreas_InternalPaste_JoinsTheAreasIntoOneBlock()
     {
         var (session, sheet) = CreateSeededSession();
         var a = new GridRange(Cell(sheet, 1, 1), Cell(sheet, 2, 1));
@@ -92,9 +94,9 @@ public sealed class WorkbookSessionMultiRangeCopyTests
 
         result.Success.Should().BeTrue();
         sheet.GetValue(destination).Should().Be(new TextValue("a1"));
-        sheet.GetValue(gap).Should().Be(new TextValue("keep"));
-        sheet.GetValue(Cell(sheet, 5, 3)).Should().Be(new TextValue("c1"));
-        sheet.GetValue(Cell(sheet, 6, 3)).Should().Be(new TextValue("c2"));
+        sheet.GetValue(gap).Should().Be(new TextValue("c1"));
+        sheet.GetValue(Cell(sheet, 6, 2)).Should().Be(new TextValue("c2"));
+        sheet.GetCell(Cell(sheet, 5, 3)).Should().BeNull();
     }
 
     [Fact]
