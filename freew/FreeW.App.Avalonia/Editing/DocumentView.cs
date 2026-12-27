@@ -23718,6 +23718,8 @@ public sealed partial class DocumentView : Control
         if (_nestedTextDrag is not null)
         {
             UpdateNestedTextDrag(point, (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta)) != 0);
+            if (IsOutsideNativeDragSurface(point))
+                TryStartNativeNestedTextDrag();
             e.Handled = true;
             return;
         }
@@ -23736,6 +23738,8 @@ public sealed partial class DocumentView : Control
         if (_cellTextDrag is not null)
         {
             UpdateCellTextDrag(point, (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta)) != 0);
+            if (IsOutsideNativeDragSurface(point))
+                TryStartNativeCellTextDrag();
             e.Handled = true;
             return;
         }
