@@ -410,6 +410,7 @@ internal abstract class DocumentVirtualAutomationPeer(
             or DocumentAccessibilityNodeKind.TextRun
             or DocumentAccessibilityNodeKind.TableCell
             or DocumentAccessibilityNodeKind.Hyperlink
+            or DocumentAccessibilityNodeKind.ContentControl
             or DocumentAccessibilityNodeKind.Image
             or DocumentAccessibilityNodeKind.Shape
             or DocumentAccessibilityNodeKind.Chart
