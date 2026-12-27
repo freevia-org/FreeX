@@ -3,6 +3,23 @@ namespace FreeW.Core.Model.Tests;
 public class DropCapTests
 {
     [Fact]
+    public void ClearFormatting_RestoresOriginalCapEvenWhenFollowingRunDiffers()
+    {
+        var first = RunFormatting.Default with { Bold = true, FontSizePt = 16, FontFamily = "Arial" };
+        var second = RunFormatting.Default with { Italic = true, FontSizePt = 11 };
+        var paragraph = new Paragraph();
+        paragraph.Runs.Add(new Run("H", first));
+        paragraph.Runs.Add(new Run("ello", second));
+
+        DropCap.ApplyDropCap(paragraph, fontFamily: "Georgia");
+        DropCap.ApplyDropCap(paragraph, sizePt: 48);
+        DropCap.ClearFormatting(paragraph);
+
+        paragraph.Runs[0].Formatting.Should().Be(first);
+        paragraph.Runs[1].Formatting.Should().Be(second);
+    }
+
+    [Fact]
     public void ApplyDropCap_ChangesOnlyTheCapFont()
     {
         var original = RunFormatting.Default with { FontFamily = "Arial", Italic = true };
@@ -37,7 +54,7 @@ public class DropCapTests
             DropCapPosition.Dropped,
             DropCap.DefaultLineSpan,
             DropCap.DefaultSizePt,
-            DropCap.DefaultDistanceFromTextPt));
+            DropCap.DefaultDistanceFromTextPt) { OriginalFormatting = RunFormatting.Default });
 
         var rest = paragraph.Runs[1];
         rest.Text.Should().Be("ello world");
@@ -124,7 +141,7 @@ public class DropCapTests
             DropCapPosition.InMargin,
             4,
             48,
-            9));
+            9) { OriginalFormatting = RunFormatting.Default });
     }
 
     [Fact]
