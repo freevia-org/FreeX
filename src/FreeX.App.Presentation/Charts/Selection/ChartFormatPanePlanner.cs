@@ -366,7 +366,7 @@ public static class ChartFormatPanePlanner
                     : new ChartLayoutOptions { YAxisGridlineColors = colors };
             }
             case RowGridlineWidth:
-                return TryNumber(value, 0.5, 10, out var gridlineWidth)
+                return TryNumber(value, ChartAxisPlanner.MinGridlineThickness, ChartAxisPlanner.MaxGridlineThickness, out var gridlineWidth)
                     ? horizontal ? new ChartLayoutOptions(XAxisGridlineThickness: gridlineWidth)
                         : new ChartLayoutOptions(YAxisGridlineThickness: gridlineWidth)
                     : null;

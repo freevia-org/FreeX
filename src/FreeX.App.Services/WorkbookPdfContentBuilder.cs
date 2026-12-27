@@ -2472,7 +2472,7 @@ public static partial class WorkbookPdfContentBuilder
             if (showMajor)
             {
                 foreach (var tick in axis.Ticks)
-                    AddGridLine(tick.Position, majorStroke, Math.Max(0.5, thickness));
+                    AddGridLine(tick.Position, majorStroke, Math.Max(0.25, thickness));
             }
 
             void AddGridLine(double position, PdfColor color, double width, bool dotted = false)

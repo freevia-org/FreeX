@@ -5,6 +5,32 @@ namespace FreeX.App.Services.Tests;
 
 public sealed class PdfChartMultilineAxisTitleTests
 {
+    [Fact]
+    public void PdfDrawsMajorGridlinesAtAuthoredWidth()
+    {
+        double Width(double thickness)
+        {
+            var workbook = new Workbook("Gridlines");
+            var sheet = workbook.AddSheet("Data");
+            sheet.PrintArea = GridRange.Parse("A1:H20", sheet.Id);
+            sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new NumberValue(10));
+            sheet.Charts.Add(new ChartModel
+            {
+                Type = ChartType.Column, DataRange = GridRange.Parse("A1:A1", sheet.Id),
+                FirstRowIsHeader = false, FirstColIsCategories = false, Width = 400, Height = 240,
+                ShowYAxisMajorGridlines = true, YAxisGridlineThickness = thickness,
+                YAxisMajorGridlineColor = new CellColor(210, 0, 210),
+            });
+            var print = WorkbookExportPrintPlanner.CreatePlanFromPageSetup(workbook,
+                new WorkbookExportPrintIntent(WorkbookExportPrintScope.ActiveSheet, WorkbookExportPrintOutputKind.Pdf, 0));
+            var ops = WorkbookPdfContentBuilder.BuildWithPageSetup(workbook, PortablePdfExportPlanner.CreatePlan(print, workbook))
+                .Pages.SelectMany(page => page.Ops).ToArray();
+            return Flatten(ops).OfType<PdfLine>().First(line => line.Color == new PdfColor(210, 0, 210)).LineWidth;
+        }
+
+        Assert.Equal(8, Width(2) / Width(0.25), 6);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
