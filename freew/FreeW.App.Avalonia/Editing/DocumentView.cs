@@ -2011,10 +2011,13 @@ public sealed partial class DocumentView : Control
         // filling one in — it is what a sighted user reads off the shaded region — so it leads the status
         // rather than trailing the caret/paragraph/line counters.
         var status = AutomationSnapshot().Status;
-        return ContentControlAtCaret() is { } control
-            ? $"{DocumentAccessibilityNodePlanner.ContentControlAccessibleName(control)}, "
-                + $"{DocumentAccessibilityNodePlanner.ContentControlAccessibleHelpText(_doc, control)}; {status}"
-            : status;
+        if (ContentControlAtCaret() is { } control)
+            return $"{DocumentAccessibilityNodePlanner.ContentControlAccessibleName(control)}, "
+                + $"{DocumentAccessibilityNodePlanner.ContentControlAccessibleHelpText(_doc, control)}; {status}";
+        if (TryGetLegacyField(out var span, out _, out _) && span.Run.ComplexField?.FormField is { } legacy)
+            return $"{DocumentAccessibilityNodePlanner.LegacyFormFieldAccessibleName(legacy)}, "
+                + $"{DocumentAccessibilityNodePlanner.LegacyFormFieldAccessibleHelpText(_doc, legacy)}; {status}";
+        return status;
     }
 
     /// <summary>
