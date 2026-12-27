@@ -90,6 +90,21 @@ public sealed partial class DocumentView
         if (drag.Active) Cursor = new Cursor(copy ? StandardCursorType.Hand : StandardCursorType.SizeAll);
     }
 
+    private void TryStartNativeNestedTextDrag()
+    {
+        if (_nestedTextDrag is not { Active: true } drag) return;
+        var canMove = !IsEditingLocked && !TrackChangesEnabled && NestedSelectionRanges() is { Count: > 0 } ranges
+            && ranges.All(r => IsEditableCellParagraph(r.Paragraph)
+                && r.Paragraph.Runs.All(run => run.Control is null));
+        TryStartX11SelectionDrag(drag.Pointer, canMove,
+            () => ReferenceEquals(_doc, drag.Document) && ReferenceEquals(_bus, drag.Bus)
+                && _nestedCaret == drag.Caret && _nestedAnchor == drag.Anchor
+                && _nestedAnchorParagraph == drag.AnchorParagraph,
+            () => _nestedTextDrag = null,
+            () => _nestedTextDrag = drag,
+            () => EditNestedText(string.Empty, delete: true));
+    }
+
     private void CancelNestedTextDrag()
     {
         if (_nestedTextDrag is null) return;
