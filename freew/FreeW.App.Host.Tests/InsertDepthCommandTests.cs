@@ -263,7 +263,8 @@ public sealed class InsertDepthCommandTests
         paragraph.Runs[0].Text.Should().Be("H");
         paragraph.Runs[0].Formatting.FontSizePt.Should().Be(48);
         paragraph.Runs[1].Text.Should().Be("ello world");
-        paragraph.DropCap.Should().Be(new DropCapLayoutIntent(DropCapPosition.InMargin, 4, 48, 9));
+        paragraph.DropCap.Should().Be(new DropCapLayoutIntent(DropCapPosition.InMargin, 4, 48, 9)
+            { OriginalFormatting = RunFormatting.Default });
     }
 
     // ── Parity: new command ids are registered ───────────────────────────────────────────────

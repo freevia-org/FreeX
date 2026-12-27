@@ -15,7 +15,11 @@ public sealed record DropCapLayoutIntent(
     DropCapPosition Position,
     int LineSpan,
     double SizePt,
-    double DistanceFromTextPt);
+    double DistanceFromTextPt)
+{
+    /// <summary>Original leading-run formatting when the cap was applied in this editor.</summary>
+    public RunFormatting? OriginalFormatting { get; init; }
+}
 
 /// <summary>
 /// Pure, view-independent paragraph run operations for the Home/Insert ribbon: applying a drop cap
@@ -64,6 +68,7 @@ public static class DropCap
             return; // nothing to enlarge (empty paragraph, or only image/marker runs)
 
         var first = paragraph.Runs[firstTextIndex];
+        var originalFormatting = paragraph.DropCap?.OriginalFormatting ?? first.Formatting;
         var capFormatting = first.Formatting with
         {
             Bold = true,
@@ -85,7 +90,10 @@ public static class DropCap
         if (first.Text.Length == capLength)
         {
             first.Formatting = capFormatting;
-            paragraph.DropCap = BuildIntent(position, sizePt, lineSpan, distanceFromTextPt);
+            paragraph.DropCap = BuildIntent(position, sizePt, lineSpan, distanceFromTextPt) with
+            {
+                OriginalFormatting = originalFormatting
+            };
             return;
         }
 
@@ -101,7 +109,10 @@ public static class DropCap
         };
         first.Text = first.Text[capLength..];
         paragraph.Runs.Insert(firstTextIndex, capRun);
-        paragraph.DropCap = BuildIntent(position, sizePt, lineSpan, distanceFromTextPt);
+        paragraph.DropCap = BuildIntent(position, sizePt, lineSpan, distanceFromTextPt) with
+        {
+            OriginalFormatting = originalFormatting
+        };
     }
 
     /// <summary>
@@ -120,12 +131,12 @@ public static class DropCap
             var cap = paragraph.Runs[index];
             var following = paragraph.Runs.Skip(index + 1).FirstOrDefault(run => run.Text.Length > 0);
             var original = following?.Formatting ?? RunFormatting.Default;
-            cap.Formatting = cap.Formatting with
+            cap.Formatting = paragraph.DropCap.OriginalFormatting ?? (cap.Formatting with
             {
                 Bold = original.Bold,
                 FontSizePt = original.FontSizePt,
                 FontFamily = original.FontFamily,
-            };
+            });
         }
         paragraph.DropCap = null;
     }
