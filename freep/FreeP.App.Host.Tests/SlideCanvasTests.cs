@@ -92,6 +92,9 @@ public sealed class SlideCanvasTests
         series.Trendline!.Intercept = 4;
         var after = RenderPixels(canvas, 960, 540);
         CountPixelDifferences(before, after, 0, 0, 960, 540).Should().BeGreaterThan(0);
+        series.Trendline.LineStyle = new ChartLineStyle { WidthPt = 5, Dash = OutlineDash.Solid };
+        var styled = RenderPixels(canvas, 960, 540);
+        CountPixelDifferences(after, styled, 0, 0, 960, 540).Should().BeGreaterThan(0);
     }
 
     [StaFact]

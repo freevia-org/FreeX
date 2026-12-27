@@ -202,6 +202,7 @@ public sealed class ChartSeriesOptionsPlanner
     private ChartTrendlineType _trendlineType;
     private int? _trendlineOrder;
     private double? _trendlineIntercept;
+    private ChartLineStyle? _trendlineLineStyle;
     private int? _trendlinePeriod;
     private double? _trendlineForward;
     private double? _trendlineBackward;
@@ -319,6 +320,9 @@ public sealed class ChartSeriesOptionsPlanner
     public double? TrendlineForward => _trendlineForward;
     public double? TrendlineBackward => _trendlineBackward;
     public double? TrendlineIntercept => _trendlineIntercept;
+    public double? TrendlineWidth => _trendlineLineStyle?.WidthPt;
+    public string TrendlineColor => FormatColor(_trendlineLineStyle?.Color);
+    public OutlineDash TrendlineDash => _trendlineLineStyle?.Dash ?? OutlineDash.Dash;
     public bool TrendlineEquation => _trendlineEquation;
     public bool TrendlineRSquared => _trendlineRSquared;
     public DataLabelPosition LabelPosition => _labelPosition;
@@ -416,6 +420,7 @@ public sealed class ChartSeriesOptionsPlanner
         _trendlineType = trendline?.Type ?? ChartTrendlineType.Linear;
         _trendlineOrder = trendline?.PolynomialOrder;
         _trendlineIntercept = trendline?.Intercept;
+        _trendlineLineStyle = trendline?.LineStyle?.Clone();
         _trendlinePeriod = trendline?.MovingAveragePeriod;
         _trendlineForward = trendline?.Forward;
         _trendlineBackward = trendline?.Backward;
@@ -479,6 +484,16 @@ public sealed class ChartSeriesOptionsPlanner
     public void SetTrendlineForward(double? value) => _trendlineForward = NormalizeForecast(value);
     public void SetTrendlineBackward(double? value) => _trendlineBackward = NormalizeForecast(value);
     public void SetTrendlineIntercept(double? value) => _trendlineIntercept = value;
+    public void SetTrendlineStyle(string? color, double? width, OutlineDash dash)
+    {
+        var parsed = string.IsNullOrWhiteSpace(color) ? null : ChartPointOptionsPlanner.ParseColor(color, "Trendline color");
+        if (color == TrendlineColor && width == TrendlineWidth && dash == TrendlineDash)
+            return;
+        _trendlineLineStyle ??= new ChartLineStyle();
+        _trendlineLineStyle.Color = parsed;
+        _trendlineLineStyle.WidthPt = width;
+        _trendlineLineStyle.Dash = dash;
+    }
     public void SetTrendlineEquation(bool value) => _trendlineEquation = value;
     public void SetTrendlineRSquared(bool value) => _trendlineRSquared = value;
     public void SetLabelPosition(DataLabelPosition value) => _labelPosition = value;
@@ -540,6 +555,7 @@ public sealed class ChartSeriesOptionsPlanner
             ? new ChartTrendline
             {
                 Type = _trendlineType,
+                LineStyle = _trendlineLineStyle?.Clone(),
                 PolynomialOrder = _trendlineType == ChartTrendlineType.Polynomial ? _trendlineOrder : null,
                 Intercept = _trendlineType is ChartTrendlineType.Linear or ChartTrendlineType.Polynomial or ChartTrendlineType.Exponential
                     ? _trendlineIntercept : null,

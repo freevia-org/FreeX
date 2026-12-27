@@ -3380,6 +3380,9 @@ public sealed class SlideCanvasAvaloniaTests
             series.Trendline!.Intercept = 4;
             var after = RenderPixels(canvas, 960, 540);
             changedPixels = CountPixelDifferences(before, after, 960, 0, 0, 960, 540);
+            series.Trendline.LineStyle = new ChartLineStyle { WidthPt = 5, Dash = OutlineDash.Solid };
+            var styled = RenderPixels(canvas, 960, 540);
+            CountPixelDifferences(after, styled, 960, 0, 0, 960, 540).Should().BeGreaterThan(0);
         });
         changedPixels.Should().BeGreaterThan(0);
     }
