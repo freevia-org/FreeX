@@ -19,6 +19,8 @@
   <ItemGroup>
     <ProjectReference Include="../FreeX.ToolsShared.Wpf/FreeX.ToolsShared.Wpf.csproj" />
     <ProjectReference Include="../FreeX.ParityCompare.Core/FreeX.ParityCompare.Core.csproj" />
+    <!-- Reopen check: Excel's saved file is loaded and saved again through FreeX's own xlsx IO. -->
+    <ProjectReference Include="../../src/FreeX.Core.IO/FreeX.Core.IO.csproj" />
   </ItemGroup>
 
   <ItemGroup>

@@ -26,6 +26,7 @@ internal sealed class WorkbookSnapshot
         {
             using var wb = new XLWorkbook(path);
             snap.Capture(wb);
+            snap.CaptureCharts(path);
         }
         catch (Exception ex)
         {
@@ -40,6 +41,76 @@ internal sealed class WorkbookSnapshot
     private static string? NormalizeNoteAuthor(string? text) =>
         text is null ? null : System.Text.RegularExpressions.Regex.Replace(
             text.Replace("\r\n", "\n"), @"^[^\n:]{1,80}:\n", "<author>:\n");
+
+    // ClosedXML does not read charts, so take them from the package: for each chart, the ranges
+    // its series point at. Inserting or deleting rows under a chart has to move them the way Excel
+    // does. Where a new chart is placed is a layout choice and is not compared.
+    private void CaptureCharts(string path)
+    {
+        using var zip = System.IO.Compression.ZipFile.OpenRead(path);
+        System.Xml.Linq.XDocument? Doc(string name) =>
+            zip.GetEntry(name) is { } e ? System.Xml.Linq.XDocument.Load(e.Open()) : null;
+        static string Resolve(string baseDir, string target)
+        {
+            if (target.StartsWith('/'))
+                return target[1..];
+            var parts = new List<string>();
+            foreach (var part in (baseDir + "/" + target).Split('/'))
+            {
+                if (part == "..")
+                {
+                    if (parts.Count > 0)
+                        parts.RemoveAt(parts.Count - 1);
+                }
+                else if (part is not ("." or ""))
+                {
+                    parts.Add(part);
+                }
+            }
+
+            return string.Join('/', parts);
+        }
+
+        System.Xml.Linq.XNamespace main = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+        System.Xml.Linq.XNamespace rel = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+        System.Xml.Linq.XNamespace pkg = "http://schemas.openxmlformats.org/package/2006/relationships";
+        System.Xml.Linq.XNamespace xdr = "http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing";
+        System.Xml.Linq.XNamespace c = "http://schemas.openxmlformats.org/drawingml/2006/chart";
+        var workbook = Doc("xl/workbook.xml");
+        var workbookRels = Doc("xl/_rels/workbook.xml.rels");
+        if (workbook is null || workbookRels is null)
+            return;
+        var chartIndex = 0;
+        foreach (var sheetEl in workbook.Descendants(main + "sheet"))
+        {
+            var rid = (string?)sheetEl.Attribute(rel + "id");
+            var target = workbookRels.Descendants(pkg + "Relationship").FirstOrDefault(r => (string?)r.Attribute("Id") == rid)?.Attribute("Target")?.Value;
+            if (target is null)
+                continue;
+            var sheetPath = Resolve("xl", target);
+            var sheetDir = System.IO.Path.GetDirectoryName(sheetPath)!.Replace('\\', '/');
+            var sheetRels = Doc($"{sheetDir}/_rels/{System.IO.Path.GetFileName(sheetPath)}.rels");
+            foreach (var drawingRel in sheetRels?.Descendants(pkg + "Relationship").Where(r => ((string?)r.Attribute("Type"))?.EndsWith("/drawing", StringComparison.Ordinal) == true) ?? [])
+            {
+                var drawingPath = Resolve(sheetDir, drawingRel.Attribute("Target")!.Value);
+                var drawingDir = System.IO.Path.GetDirectoryName(drawingPath)!.Replace('\\', '/');
+                var drawing = Doc(drawingPath);
+                var drawingRels = Doc($"{drawingDir}/_rels/{System.IO.Path.GetFileName(drawingPath)}.rels");
+                if (drawing is null)
+                    continue;
+                foreach (var anchor in drawing.Root!.Elements())
+                {
+                    var chartRid = anchor.Descendants(c + "chart").FirstOrDefault()?.Attribute(rel + "id")?.Value;
+                    if (chartRid is null)
+                        continue;
+                    var chartTarget = drawingRels?.Descendants(pkg + "Relationship").FirstOrDefault(r => (string?)r.Attribute("Id") == chartRid)?.Attribute("Target")?.Value;
+                    var chart = chartTarget is null ? null : Doc(Resolve(drawingDir, chartTarget));
+                    var refs = chart?.Descendants(c + "f").Select(f => NormalizeFormula(f.Value)).ToList() ?? [];
+                    Add("chart", sheetEl.Attribute("name")!.Value, $"#{chartIndex++}", string.Join(";", refs));
+                }
+            }
+        }
+    }
 
     private void Add(string kind, string sheet, string where, string? value)
     {

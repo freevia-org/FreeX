@@ -1,6 +1,10 @@
 using Avalonia;
 using Avalonia.Input;
+using Free.Shared.AppServices;
+using Free.Shared.Shell.Avalonia;
+using FreeW.App.Presentation.Dialogs;
 using FreeW.App.Presentation.DocumentView;
+using FreeW.App.Presentation.Editing;
 
 namespace FreeW.App.Avalonia.Editing;
 
@@ -15,7 +19,7 @@ public sealed partial class DocumentView
 
     private void OnTextDragOver(object? sender, DragEventArgs e)
     {
-        if (e.DataTransfer.TryGetFiles() is not null || e.DataTransfer.TryGetText() is not { Length: > 0 })
+        if (!CanAcceptContent(e.DataTransfer))
             return;
 
         e.DragEffects = IsEditingLocked ? DragDropEffects.None : DragDropEffects.Copy;
@@ -24,18 +28,96 @@ public sealed partial class DocumentView
 
     private void OnTextDrop(object? sender, DragEventArgs e)
     {
-        if (e.DataTransfer.TryGetFiles() is not null || e.DataTransfer.TryGetText() is not { Length: > 0 } text)
+        if (!CanAcceptContent(e.DataTransfer))
             return;
 
-        e.DragEffects = TryDropText(e.GetPosition(this), text) ? DragDropEffects.Copy : DragDropEffects.None;
+        var content = CaptureDropContent(e.DataTransfer);
+        e.DragEffects = TryDropContent(e.GetPosition(this), content) ? DragDropEffects.Copy : DragDropEffects.None;
         e.Handled = true;
     }
 
-    internal bool TryDropText(Point point, string text)
-    {
-        if (IsEditingLocked || string.IsNullOrEmpty(text))
-            return false;
+    private static bool CanAcceptContent(IDataTransfer transfer) =>
+        !transfer.Formats.Contains(DataFormat.File)
+        && (transfer.Formats.Contains(DataFormat.Text) || transfer.Formats.Contains(DataFormat.Bitmap)
+            || transfer.Formats.Contains(AvaloniaPlatformClipboard.OriginalPngFormat)
+            || FreeWClipboardApplicationWorkflow.PasteSpecialReadRequest.CustomFormats.Any(format =>
+                transfer.Formats.Contains(format.Kind == PlatformClipboardDataKind.Text
+                    ? (DataFormat)AvaloniaPlatformClipboard.CreateStringFormat(format)
+                    : AvaloniaPlatformClipboard.CreateBytesFormat(format))));
 
+    internal static PlatformClipboardContent CaptureDropContent(IDataTransfer transfer)
+    {
+        var custom = new List<PlatformClipboardData>();
+        foreach (var format in FreeWClipboardApplicationWorkflow.PasteSpecialReadRequest.CustomFormats)
+        {
+            try
+            {
+                if (format.Kind == PlatformClipboardDataKind.Text)
+                {
+                    if (transfer.TryGetValue(AvaloniaPlatformClipboard.CreateStringFormat(format)) is { } text)
+                        custom.Add(PlatformClipboardData.FromText(format.Name, text, format.Scope));
+                }
+                else if (transfer.TryGetValue(AvaloniaPlatformClipboard.CreateBytesFormat(format)) is { } bytes)
+                    custom.Add(PlatformClipboardData.FromBytes(format.Name, bytes, format.Scope));
+            }
+            catch (Exception)
+            {
+                // A source may advertise a format it cannot deliver; retain the other formats.
+            }
+        }
+
+        PlatformClipboardImage? image = null;
+        try
+        {
+            // FreeW and other shared-shell sources carry the original encoded PNG alongside
+            // the platform bitmap. Prefer it so a drop does not re-encode or lose metadata.
+            if (transfer.TryGetValue(AvaloniaPlatformClipboard.OriginalPngFormat) is { } png
+                && AvaloniaPlatformClipboard.HasPngSignature(png))
+            {
+                image = new PlatformClipboardImage(png);
+            }
+            else
+            {
+                using var bitmap = transfer.TryGetBitmap();
+                if (bitmap is not null)
+                {
+                    using var stream = new System.IO.MemoryStream();
+                    bitmap.Save(stream);
+                    if (stream.Length > 0)
+                        image = new PlatformClipboardImage(stream.ToArray(), bitmap.PixelSize.Width, bitmap.PixelSize.Height);
+                }
+            }
+        }
+        catch (Exception)
+        {
+            // Text and rich formats can still be used if the bitmap cannot be read.
+        }
+
+        return new PlatformClipboardContent(transfer.TryGetText(), Image: image, CustomData: custom);
+    }
+
+    internal bool TryDropText(Point point, string text) => TryDropContent(point, new PlatformClipboardContent(text));
+
+    internal bool TryDropContent(Point point, PlatformClipboardContent content)
+    {
+        var transfer = FreeWClipboardApplicationWorkflow.DecodeContent(content);
+        if (IsEditingLocked || transfer.Payload is not { } payload)
+            return false;
+        var plan = FreeWClipboardApplicationWorkflow.PlanPaste(payload, PasteSpecialOption.KeepSourceFormatting);
+        if (!PlaceDropCaret(point))
+            return false;
+        Focus();
+        if (plan.RichDocument is not { } rich)
+            return PasteMergeFormatting(plan.Text);
+        if (!PasteKeepSourceFormatting(rich, plan.MergeRichFormatting))
+            return PasteMergeFormatting(plan.Text);
+        if (plan.RichDocumentIsSynthesizedImage)
+            PasteMergeFormatting(plan.Text);
+        return true;
+    }
+
+    private bool PlaceDropCaret(Point point)
+    {
         if (_shapeCaret is { } shape && TryResolveShapeTextCaret(point, shape, out var resolved))
         {
             SetShapeTextCaretPosition(resolved, false);
@@ -68,7 +150,6 @@ public sealed partial class DocumentView
             CaretMoved?.Invoke();
         }
 
-        Focus();
-        return PasteMergeFormatting(text);
+        return true;
     }
 }
