@@ -356,7 +356,9 @@ public static class WorksheetContextMenuPlanner
         WorksheetContextMenuCommand.Separator,
         Submenu(
             "Sort and Filter",
-            "Sort and _Filter",
+            // E, Excel's key for its Filter submenu; F belongs to Format Cells, and two items on one
+            // key only move the highlight instead of opening either.
+            "Sort and Filt_er",
             new WorksheetContextMenuCommand("Sort A to Z", WorksheetContextMenuAction.SortAscending, AccessHeader: "Sort _A to Z"),
             new WorksheetContextMenuCommand("Sort Z to A", WorksheetContextMenuAction.SortDescending, AccessHeader: "Sort _Z to A"),
             new WorksheetContextMenuCommand("Custom Sort...", WorksheetContextMenuAction.CustomSort, AccessHeader: "C_ustom Sort..."),

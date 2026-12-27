@@ -12,7 +12,7 @@ public partial class MainWindow
             return;
 
         var sheet = _session.ActiveSheet;
-        if (FilterBySelectedCellValuePlanner.NeedsAutoFilter(sheet))
+        if (FilterBySelectedCellValuePlanner.NeedsAutoFilter(sheet, _session.ActiveCell))
         {
             var result = _session.EnableAutoFilterAroundActiveCell();
             if (!result.Success)

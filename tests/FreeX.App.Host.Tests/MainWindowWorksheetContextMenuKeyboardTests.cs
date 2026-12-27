@@ -32,7 +32,7 @@ public sealed class MainWindowWorksheetContextMenuKeyboardTests
             harness.OpenMenuHeaders.Should().ContainInOrder([
                 "_Paste Options",
                 "_Insert and Delete",
-                "Sort and _Filter",
+                "Sort and Filt_er",
                 "Data _Tools",
                 "_Rows and Columns",
                 "Co_mments and Notes",
