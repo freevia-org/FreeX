@@ -86,10 +86,16 @@ public sealed partial class AvaloniaSpeechEngine : ISpeechEngine, IDisposable
 
         try
         {
-            var process = _processRunner.Start(
-                backend,
-                text,
-                () => PostCompletion(generation, cancellationToken));
+            Action completed = () => PostCompletion(generation, cancellationToken);
+            ISpeechProcess process;
+            if (backend.NativeDispatcher)
+            {
+                process = LinuxSpeechDispatcherProcess.TryStart(text, completed)
+                    ?? _processRunner.Start(CreateUnixBackend(FindExecutable, true)
+                        ?? throw new InvalidOperationException("Speech Dispatcher is unavailable."), text, completed);
+            }
+            else
+                process = _processRunner.Start(backend, text, completed);
 
             lock (_gate)
             {
@@ -273,6 +279,9 @@ public sealed partial class AvaloniaSpeechEngine : ISpeechEngine, IDisposable
                     SupportsPause: true);
         }
 
+        if (RuntimeInformation.IsOSPlatform(OSPlatform.Linux) && LinuxSpeechDispatcherProcess.CanConnect())
+            return new SpeechBackend("", [], SupportsPause: true, NativeDispatcher: true);
+
         return CreateUnixBackend(FindExecutable, RuntimeInformation.IsOSPlatform(OSPlatform.Linux));
     }
 
@@ -316,7 +325,8 @@ public sealed partial class AvaloniaSpeechEngine : ISpeechEngine, IDisposable
         bool WriteTextToStandardInput = false,
         bool SupportsPause = false,
         bool DiscardStandardOutput = false,
-        bool DispatcherPipe = false);
+        bool DispatcherPipe = false,
+        bool NativeDispatcher = false);
 
     internal static string FormatDispatcherPipeInput(string text)
     {
