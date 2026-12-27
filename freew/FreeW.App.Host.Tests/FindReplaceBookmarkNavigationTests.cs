@@ -38,9 +38,28 @@ public sealed class FindReplaceBookmarkNavigationTests
             var expected = new DocumentTextRange(new DocumentTextPosition(1, 6), new DocumentTextPosition(1, 6));
             editor.BodyTextRangeForTest().Should().Be(expected);
 
-            Bookmarks.RemoveBookmarkAt(editor.Model, target.Bookmark!.Value);
+            // The native FlowDocument changes before the model is committed.
+            var first = editor.Document.Blocks.FirstBlock!;
+            editor.Document.Blocks.InsertBefore(first, new System.Windows.Documents.Paragraph(
+                new System.Windows.Documents.Run("Inserted")));
+            var caretBefore = editor.CaretPosition;
             go.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            editor.BodyTextRangeForTest().Should().Be(expected);
+            editor.CaretPosition.CompareTo(caretBefore).Should().Be(0);
+            editor.Model.Blocks.Count.Should().Be(3);
+
+            // A newly opened dialog should list the current native document.
+            var refreshed = new FindReplaceDialog(null!, editor);
+            try
+            {
+                var refreshedCombo = Descendants(refreshed).OfType<ComboBox>().Single(control =>
+                    AutomationProperties.GetAutomationId(control) == "FindReplaceGoToTargetComboBox");
+                refreshedCombo.ItemsSource!.Cast<FindReplaceGoToTarget>()
+                    .Should().Contain(item => item.Bookmark is { BlockIndex: 2 });
+            }
+            finally
+            {
+                refreshed.Close();
+            }
         }
         finally
         {

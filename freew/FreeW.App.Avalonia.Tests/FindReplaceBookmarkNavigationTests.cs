@@ -55,6 +55,7 @@ public sealed class FindReplaceBookmarkNavigationTests
                 go.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 view.NestedCaretOffsetForTest.Should().Be(6);
                 view.NestedCaretTextForTest.Should().Be("PrefixTarget");
+                dialog.StatusForTest.Should().Be("Bookmark is no longer available.");
             }
             finally
             {
