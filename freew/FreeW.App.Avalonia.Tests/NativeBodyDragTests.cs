@@ -1,4 +1,5 @@
 using Avalonia;
+using Avalonia.Input;
 using FreeW.App.Avalonia.Editing;
 using FreeW.Core.Model;
 
@@ -6,6 +7,16 @@ namespace FreeW.App.Avalonia.Tests;
 
 public sealed class NativeBodyDragTests
 {
+    [Theory]
+    [InlineData(KeyModifiers.None, DragDropEffects.Copy | DragDropEffects.Move, false)]
+    [InlineData(KeyModifiers.Control, DragDropEffects.Copy | DragDropEffects.Move, true)]
+    [InlineData(KeyModifiers.Meta, DragDropEffects.Copy | DragDropEffects.Move, true)]
+    [InlineData(KeyModifiers.None, DragDropEffects.Copy, true)]
+    public void Native_local_drop_honors_copy_modifiers(KeyModifiers modifiers, DragDropEffects effects, bool copy)
+    {
+        DocumentView.ShouldCopyNativeDrop(modifiers, effects).Should().Be(copy);
+    }
+
     [Fact]
     public async Task Native_move_requires_an_editable_selection_without_tracking()
     {
