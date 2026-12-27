@@ -79,13 +79,58 @@ public sealed class DocumentViewHeaderFooterNavigationTests
     }
 
     [Fact]
+    public async Task Navigation_to_missing_slot_does_not_materialize_or_break_later_inheritance()
+    {
+        Assert.True(await HeadlessUiThread.Run(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            var first = new Section(new PageSettings(), SectionBreakKind.NextPage);
+            var second = new Section(new PageSettings(), SectionBreakKind.NextPage);
+            doc.Blocks.Add(new Paragraph("First") { SectionBreak = first });
+            doc.Blocks.Add(new Paragraph("Second") { SectionBreak = second });
+            doc.Blocks.Add(new Paragraph("Third"));
+            doc.FinalSectionHeadersFooters.Header = new HeaderFooter("Final");
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(900, 3000));
+            view.EditHeaderFooterSlot(HeaderFooterSlotKind.Header);
+            var changes = 0;
+            view.DocumentChanged += () => changes++;
+            Assert.False(view.CanUndo);
+
+            view.MoveHeaderFooterSection(-1);
+
+            Assert.Null(first.HeadersFooters.Header);
+            Assert.Null(second.HeadersFooters.Header);
+            Assert.False(view.CanUndo);
+            Assert.Equal(0, changes);
+            Assert.Equal(2, view.ActiveHeaderFooterSectionSlot.SectionIndex);
+
+            // A subsequently authored earlier header must still flow through the untouched section.
+            var inherited = new HeaderFooter("New ancestor");
+            first.HeadersFooters.Header = inherited;
+            view.MoveHeaderFooterSection(-1);
+            Assert.Equal(1, view.ActiveHeaderFooterSectionSlot.SectionIndex);
+            Assert.True(view.ActiveHeaderFooterSectionSlot.IsLinkedToPrevious);
+            Assert.Null(second.HeadersFooters.Header);
+            view.InsertText("X");
+            Assert.StartsWith("X", inherited.Paragraphs[0].PlainText);
+            Assert.Null(second.HeadersFooters.Header);
+        }));
+    }
+
+    [Fact]
     public async Task Navigation_keeps_section_when_destination_contains_only_a_table()
     {
         Assert.True(await HeadlessUiThread.Run(() =>
         {
             var doc = TextDocument.CreateEmpty();
             doc.Blocks.Clear();
-            doc.Blocks.Add(new Paragraph("First") { SectionBreak = new Section(new PageSettings(), SectionBreakKind.NextPage) });
+            var first = new Section(new PageSettings(), SectionBreakKind.NextPage);
+            first.HeadersFooters.Header = new HeaderFooter("First header");
+            doc.FinalSectionHeadersFooters.Header = new HeaderFooter("Final header");
+            doc.Blocks.Add(new Paragraph("First") { SectionBreak = first });
             doc.Blocks.Add(Table.Create(1, 1));
             var view = new DocumentView();
             view.LoadDocument(doc);

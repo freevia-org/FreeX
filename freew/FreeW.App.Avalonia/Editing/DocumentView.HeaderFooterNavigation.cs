@@ -18,15 +18,13 @@ public sealed partial class DocumentView
 
         var slot = HeaderFooterSectionLinkPlanner.ResolveSlotForSection(_doc.Sections[next], current.Slot);
         var target = MakeHfTarget(next, slot, 0);
-        var store = ResolveHfStore(target)!;
-        var story = HeaderFooterDialogPlanner.GetSlot(store, slot);
-        if (story is null)
-        {
-            story = new HeaderFooter();
-            HeaderFooterDialogPlanner.SetSlot(store, slot, story);
-        }
-        if (story.Paragraphs.Count == 0)
-            story.Paragraphs.Add(new Paragraph());
+        // Navigation must not establish a new section owner. An absent slot may later inherit
+        // a header/footer added to an earlier section. Until an editable empty-story target is
+        // supported, leave the current caret unchanged when there is no persisted paragraph.
+        var store = ResolveHfStore(target);
+        var story = store is null ? null : HeaderFooterDialogPlanner.GetSlot(store, slot);
+        if (story is null || story.Paragraphs.Count == 0)
+            return;
 
         // Section-scoped commands use the body caret's block. Keep it in the section being viewed
         // while the actual editing caret addresses the persisted owner of the linked slot.
