@@ -24,7 +24,7 @@ public sealed partial class DocumentView
 
         e.DragEffects = IsEditingLocked ? DragDropEffects.None
             : _nativeBodyDragSource is not null || _nativeSelectionDrop is not null
-                ? e.DragEffects & (DragDropEffects.Copy | DragDropEffects.Move)
+                ? ChooseNativeDragEffect(e.KeyModifiers, e.DragEffects)
             : e.DragEffects & DragDropEffects.Copy;
         e.Handled = true;
     }
@@ -46,7 +46,7 @@ public sealed partial class DocumentView
 
         if (_nativeBodyDragSource is not null)
         {
-            TryHandleNativeBodyDrop(e.GetPosition(this), e.DragEffects);
+            TryHandleNativeBodyDrop(e.GetPosition(this), ShouldCopyNativeDrop(e.KeyModifiers, e.DragEffects));
             // The local move is already committed; do not ask the source to delete again.
             e.DragEffects = DragDropEffects.Copy;
             e.Handled = true;
@@ -61,6 +61,14 @@ public sealed partial class DocumentView
     internal static bool ShouldCopyNativeDrop(KeyModifiers modifiers, DragDropEffects effects) =>
         (modifiers & (KeyModifiers.Control | KeyModifiers.Meta)) != 0
         || (effects & DragDropEffects.Move) == 0;
+
+    internal static DragDropEffects ChooseNativeDragEffect(KeyModifiers modifiers, DragDropEffects effects)
+    {
+        var copyRequested = (modifiers & (KeyModifiers.Control | KeyModifiers.Meta)) != 0;
+        if (!copyRequested && (effects & DragDropEffects.Move) != 0)
+            return DragDropEffects.Move;
+        return effects & DragDropEffects.Copy;
+    }
 
     private static bool CanAcceptContent(IDataTransfer transfer) =>
         !transfer.Formats.Contains(DataFormat.File)

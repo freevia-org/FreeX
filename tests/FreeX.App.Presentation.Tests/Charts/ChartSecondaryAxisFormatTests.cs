@@ -46,6 +46,9 @@ public sealed class ChartSecondaryAxisFormatTests
         (horizontal ? reopened.XAxisMajorGridlineColor : reopened.YAxisMajorGridlineColor).Should().Be(major);
         (horizontal ? reopened.XAxisMinorGridlineColor : reopened.YAxisMinorGridlineColor).Should().Be(minor);
 
+        var thin = Apply(ChartFormatPanePlanner.RowGridlineWidth, "0.25");
+        (horizontal ? chart.XAxisGridlineThickness : chart.YAxisGridlineThickness).Should().Be(0.25);
+        thin.Revert(context);
         var clear = Apply(ChartFormatPanePlanner.RowMinorGridlineColor, "");
         (horizontal ? chart.XAxisMinorGridlineColor : chart.YAxisMinorGridlineColor).Should().BeNull();
         (horizontal ? chart.XAxisMajorGridlineColor : chart.YAxisMajorGridlineColor).Should().Be(major);

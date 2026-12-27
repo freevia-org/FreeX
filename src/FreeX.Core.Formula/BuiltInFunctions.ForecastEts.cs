@@ -22,6 +22,7 @@ public static partial class BuiltInFunctions
         public required double Step { get; init; }
         public required bool Monthly { get; init; }
         public required int StartMonthIndex { get; init; }
+        public required bool Uses1904DateSystem { get; init; }
     }
 
     private sealed class EtsFit
@@ -40,7 +41,7 @@ public static partial class BuiltInFunctions
     private static ScalarValue ForecastEts(IReadOnlyList<ScalarValue> args, IEvalContext ctx) =>
         EtsGuard(() =>
         {
-            var series = EtsReadSeries(args[1], args[2], EtsOptional(args, 4), EtsOptional(args, 5));
+            var series = EtsReadSeries(args[1], args[2], EtsOptional(args, 4), EtsOptional(args, 5), ctx.Uses1904DateSystem);
             double horizon = EtsHorizon(series, args[0]);
             var fit = EtsFitModel(series.Values, EtsSeasonalityArgument(EtsOptional(args, 3), series.Values));
             return NumberResult(EtsForecastAt(fit, series.Values.Length, horizon));
@@ -56,7 +57,7 @@ public static partial class BuiltInFunctions
                 confidence = EtsScalarNumber(confidenceArg);
                 if (!(confidence > 0 && confidence < 1)) return ErrorValue.Num;
             }
-            var series = EtsReadSeries(args[1], args[2], EtsOptional(args, 5), EtsOptional(args, 6));
+            var series = EtsReadSeries(args[1], args[2], EtsOptional(args, 5), EtsOptional(args, 6), ctx.Uses1904DateSystem);
             double horizon = EtsHorizon(series, args[0]);
             var fit = EtsFitModel(series.Values, EtsSeasonalityArgument(EtsOptional(args, 4), series.Values));
             double z = NormSInv(0.5 + confidence / 2);
@@ -67,7 +68,7 @@ public static partial class BuiltInFunctions
     private static ScalarValue ForecastEtsSeasonality(IReadOnlyList<ScalarValue> args, IEvalContext ctx) =>
         EtsGuard(() =>
         {
-            var series = EtsReadSeries(args[0], args[1], EtsOptional(args, 2), EtsOptional(args, 3));
+            var series = EtsReadSeries(args[0], args[1], EtsOptional(args, 2), EtsOptional(args, 3), ctx.Uses1904DateSystem);
             int period = EtsDetectPeriod(series.Values);
             return new NumberValue(period > 1 ? period : 0);
         });
@@ -80,7 +81,7 @@ public static partial class BuiltInFunctions
             if (rawType != Math.Truncate(rawType)) return ErrorValue.Num;
             int statistic = (int)Math.Truncate(rawType);
             if (statistic is < 1 or > 8) return ErrorValue.Num;
-            var series = EtsReadSeries(args[0], args[1], EtsOptional(args, 4), EtsOptional(args, 5));
+            var series = EtsReadSeries(args[0], args[1], EtsOptional(args, 4), EtsOptional(args, 5), ctx.Uses1904DateSystem);
             if (statistic == 8)
             {
                 _ = EtsValidateSeasonalityArgument(EtsOptional(args, 3));
@@ -134,7 +135,7 @@ public static partial class BuiltInFunctions
         _ => [value],
     };
 
-    private static EtsSeries EtsReadSeries(ScalarValue valuesArg, ScalarValue timelineArg, ScalarValue? completionArg, ScalarValue? aggregationArg)
+    private static EtsSeries EtsReadSeries(ScalarValue valuesArg, ScalarValue timelineArg, ScalarValue? completionArg, ScalarValue? aggregationArg, bool uses1904DateSystem)
     {
         int completion = 1;
         if (completionArg is not null)
@@ -188,7 +189,7 @@ public static partial class BuiltInFunctions
         var aggregated = byTime.Values.Select(bucket => EtsAggregate(bucket, aggregation)).ToArray();
 
         // Place each time on a constant-step grid: a numeric step first, then calendar months.
-        var positions = EtsGridPositions(times, out double step, out bool monthly, out int startMonthIndex);
+        var positions = EtsGridPositions(times, uses1904DateSystem, out double step, out bool monthly, out int startMonthIndex);
         int length = positions[^1] + 1;
         // A timestamp whose values are all blank is missing data too. COUNT/COUNTA
         // aggregations return zero for an empty bucket, which is an observed value;
@@ -214,6 +215,7 @@ public static partial class BuiltInFunctions
             Step = step,
             Monthly = monthly,
             StartMonthIndex = startMonthIndex,
+            Uses1904DateSystem = uses1904DateSystem,
         };
     }
 
@@ -239,7 +241,7 @@ public static partial class BuiltInFunctions
         }
     }
 
-    private static int[] EtsGridPositions(double[] times, out double step, out bool monthly, out int startMonthIndex)
+    private static int[] EtsGridPositions(double[] times, bool uses1904DateSystem, out double step, out bool monthly, out int startMonthIndex)
     {
         monthly = false;
         startMonthIndex = 0;
@@ -249,9 +251,10 @@ public static partial class BuiltInFunctions
         if (step > 0 && EtsTryMultiples(diffs, step, out var positions)) return positions;
 
         // Calendar months: every date on the same day of the month (or every one on a month end), whole days.
-        if (times.All(t => t == Math.Floor(t) && t >= 1))
+        if (times.All(t => t == Math.Floor(t) && t >= (uses1904DateSystem ? 0 : 1)
+            && ExcelDateSystem.TrySerialToDate(t, uses1904DateSystem, out _)))
         {
-            var dates = times.Select(t => ExcelDateSystem.SerialToDate(t)).ToArray();
+            var dates = times.Select(t => ExcelDateSystem.SerialToDate(t, uses1904DateSystem)).ToArray();
             bool sameDay = dates.All(d => d.Day == dates[0].Day);
             bool monthEnds = dates.All(d => d.Day == DateTime.DaysInMonth(d.Year, d.Month));
             if (sameDay || monthEnds)
@@ -317,11 +320,12 @@ public static partial class BuiltInFunctions
         double position;
         if (series.Monthly)
         {
-            if (target < 1) throw new FormulaEvalException("#NUM!", "target");
-            var date = ExcelDateSystem.SerialToDate(Math.Floor(target));
+            if (target < (series.Uses1904DateSystem ? 0 : 1) ||
+                !ExcelDateSystem.TrySerialToDate(Math.Floor(target), series.Uses1904DateSystem, out var date))
+                throw new FormulaEvalException("#NUM!", "target");
             double monthIndex = date.Year * 12 + date.Month - 1 +
                 (date.Day - 1 + (target - Math.Floor(target))) / DateTime.DaysInMonth(date.Year, date.Month);
-            var start = ExcelDateSystem.SerialToDate(series.StartTime);
+            var start = ExcelDateSystem.SerialToDate(series.StartTime, series.Uses1904DateSystem);
             double startIndex = series.StartMonthIndex + (start.Day - 1.0) / DateTime.DaysInMonth(start.Year, start.Month);
             position = (monthIndex - startIndex) / series.Step;
         }
