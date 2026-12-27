@@ -116,6 +116,24 @@ public sealed class ProofingReviewSessionTests
     }
 
     [Fact]
+    public void Shared_pronoun_agreement_diagnostic_flows_through_review_and_changes_only_the_verb()
+    {
+        var host = new FakeHost("I is ready.");
+        var session = new ProofingReviewSession(host);
+
+        session.Start();
+
+        session.Current.Should().NotBeNull();
+        session.Current!.Kind.Should().Be(ProofingReviewIssueKind.Grammar);
+        session.Current.RuleId.Should().Be(GrammarRuleIds.PronounVerbAgreement);
+        session.Current.Text.Should().Be("I is");
+        session.Current.Suggestions.Should().ContainSingle().Which.Should()
+            .Be(new ProofingReviewSuggestion("am", 2, 2));
+        session.Change(0).Should().BeTrue();
+        host.Paragraphs.Should().Equal("I am ready.");
+    }
+
+    [Fact]
     public void IgnoreAll_skips_every_occurrence_of_the_word_and_tells_the_host()
     {
         var host = new FakeHost("teh one", "wierd", "teh two");

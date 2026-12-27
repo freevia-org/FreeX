@@ -41,6 +41,25 @@ public sealed class ExcelEntryParityTests
     }
 
     [Theory]
+    [InlineData("#N/A", "#N/A")]
+    [InlineData("#n/a", "#N/A")]
+    [InlineData("#DIV/0!", "#DIV/0!")]
+    [InlineData("#VALUE!", "#VALUE!")]
+    public void TypedErrorLiteral_IsStoredAsTheError_AsInExcel(string typed, string code)
+    {
+        CellEntryParser.ParseScalarValue(typed).Should().Be(new ErrorValue(code));
+    }
+
+    [Theory]
+    [InlineData("#N/A text")]
+    [InlineData("#hashtag")]
+    [InlineData("#")]
+    public void HashText_ThatIsNotAnError_StaysText(string typed)
+    {
+        CellEntryParser.ParseScalarValue(typed).Should().Be(new TextValue(typed));
+    }
+
+    [Theory]
     [InlineData("=DATE(2026,1,1)+1", "m/d/yyyy")]
     [InlineData("=NOW()", "m/d/yyyy h:mm")]
     [InlineData("=TIME(10,30,0)", "h:mm AM/PM")]

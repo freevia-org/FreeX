@@ -34,6 +34,37 @@ public sealed class DocumentViewBodyEditingSessionTests
     }
 
     [StaFact]
+    public void CrossParagraphReplacement_PreservesCommentOwnershipOnReplacementAndUnselectedFragments()
+    {
+        var first = new Paragraph();
+        first.Runs.Add(new Run("before "));
+        first.Runs.Add(new Run("left reviewed") { CommentId = 7 });
+        var second = new Paragraph();
+        second.Runs.Add(new Run("also reviewed") { CommentId = 7 });
+        second.Runs.Add(new Run(" after"));
+        var document = new TextDocument();
+        document.Blocks.Add(first);
+        document.Blocks.Add(second);
+        var reference = new Paragraph();
+        reference.Runs.Add(Run.CommentReference(7));
+        document.Blocks.Add(reference);
+        document.Comments[7] = new Comment(7, "Review", "Reviewer", "R");
+        var view = new DocumentView();
+        view.LoadModel(document);
+
+        view.SetSelectionRangeForTest(0, 12, 1, 4);
+        view.InsertText("replacement");
+
+        var result = view.Model.Blocks.Cast<Paragraph>().First();
+        result.PlainText.Should().Be("before left replacement reviewed after");
+        result.Runs.Should().Contain(run => run.Text.Contains("left ", StringComparison.Ordinal) && run.CommentId == 7);
+        result.Runs.Should().Contain(run => run.Text.Contains("replacement", StringComparison.Ordinal) && run.CommentId == 7);
+        result.Runs.Should().Contain(run => run.Text.Contains("reviewed", StringComparison.Ordinal) && run.CommentId == 7);
+        view.Model.Blocks.Cast<Paragraph>().Last().Runs.Should().Contain(run => run.IsCommentReference && run.CommentId == 7);
+        view.Model.Comments.Should().ContainKey(7);
+    }
+
+    [StaFact]
     public void CharacterBackspaceAndDelete_UsePortableUndoHistory()
     {
         var backward = BuildView("abc");

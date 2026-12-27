@@ -1125,10 +1125,11 @@ public partial class MainWindow
             return;
         }
 
-        if (intent.Action == ExcelEditKeyAction.CommitSelection)
+        if (intent.Action is ExcelEditKeyAction.CommitSelection or ExcelEditKeyAction.CommitArray)
         {
             FormulaBar.Text = _inlineEditor!.Text;
-            if (CommitEditAcrossSelection(fillFormulaEditCellOnly: formulaRangeEntryActive))
+            if (CommitEditAcrossSelection(fillFormulaEditCellOnly: formulaRangeEntryActive,
+                    asArray: intent.Action == ExcelEditKeyAction.CommitArray))
             {
                 HideInlineEditor(commit: false);
                 ClearFormulaRangeEntryState();
@@ -1475,9 +1476,10 @@ public partial class MainWindow
                 InsertLineBreak(FormulaBar);
                 e.Handled = true;
             }
-            else if (intent.Action == ExcelEditKeyAction.CommitSelection)
+            else if (intent.Action is ExcelEditKeyAction.CommitSelection or ExcelEditKeyAction.CommitArray)
             {
-                if (CommitEditAcrossSelection(fillFormulaEditCellOnly: formulaRangeEntryActive))
+                if (CommitEditAcrossSelection(fillFormulaEditCellOnly: formulaRangeEntryActive,
+                        asArray: intent.Action == ExcelEditKeyAction.CommitArray))
                 {
                     HideInlineEditor(commit: false);
                     ClearFormulaRangeEntryState();
@@ -1774,10 +1776,29 @@ public partial class MainWindow
         return committed;
     }
 
-    private bool CommitEditAcrossSelection(bool fillFormulaEditCellOnly = false)
+    private bool CommitEditAcrossSelection(bool fillFormulaEditCellOnly = false, bool asArray = false)
     {
         if (SheetGrid.SelectedRange is not { } range) return false;
         SynchronizeWorkbookSessionSelection();
+        if (asArray)
+        {
+            // Pointing may have moved the selection to a referenced range: the array then goes
+            // into the edited cell alone.
+            if (fillFormulaEditCellOnly && _formulaEditCell is { } arrayCell && !range.Contains(arrayCell))
+            {
+                _session.SelectCell(arrayCell);
+                range = new GridRange(arrayCell, arrayCell);
+            }
+
+            var arrayCommitted = CompleteWorkbookSessionCellCommit(
+                _session.CommitArrayFormulaAcrossSelection(FormulaBar.Text, _options.UseR1C1ReferenceStyle),
+                range.Start,
+                "Array Formula");
+            if (arrayCommitted)
+                ClearFormulaRangeEntryState();
+            return arrayCommitted;
+        }
+
         // A formula typed into a selected range still fills that range, as in Excel: only when
         // pointing at a reference has moved the grid selection away from the edited cell does
         // Ctrl+Enter commit the formula to that one cell.
