@@ -1423,9 +1423,10 @@ public sealed class DocumentReferenceEditingCoordinator
                 refreshedCount++;
         }
 
+        var bibliographyCount = BibliographyRegionPlanner.BuildNativeRefreshPlans(document).Count;
         if ((HasNativeBibliography(document) || document.Blocks.Any(Citations.IsBibliographyParagraph))
             && RefreshBibliography(new DocumentTextPosition(-1, 0)).Applied)
-            refreshedCount++;
+            refreshedCount += Math.Max(1, bibliographyCount);
 
         if (document.Blocks.Any(TableOfFigures.IsTableOfFiguresParagraph))
         {
