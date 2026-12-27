@@ -187,6 +187,57 @@ public class NoteStoryTraversalTests
         reread.Content[1].PlainText.Should().Be("Footnote table");
     }
 
+    [Fact]
+    public void CompareNoteTables_SaveReopenPreservesCellOwnershipAndRevisions()
+    {
+        TextDocument MakeDocument(string text)
+        {
+            using var input = BuildPackage();
+            var doc = DocxReader.Read(input);
+            doc.Blocks.Clear();
+            var body = new Paragraph();
+            body.Runs.Add(Run.FootnoteReference(1));
+            body.Runs.Add(Run.EndnoteReference(1));
+            doc.Blocks.Add(body);
+            var foot = doc.Footnotes[1];
+            foot.Content[1].Runs[0].Text = text;
+            var end = new Endnote(1);
+            NoteStory.Copy(foot.Content, foot.StoryBlocks, end.Content, end.StoryBlocks,
+                block => DocumentModelCloner.CloneBlock(block, RevisionClonePolicy.Preserve));
+            doc.Endnotes[1] = end;
+            return doc;
+        }
+
+        var original = MakeDocument("old cell");
+        var revised = MakeDocument("new cell");
+        var compared = DocumentCompare.Compare(original, revised, "Reviewer", "2026-01-16T00:00:00Z");
+        foreach (var (content, blocks) in new[]
+        {
+            (compared.Footnotes[1].Content, compared.Footnotes[1].StoryBlocks),
+            (compared.Endnotes[1].Content, compared.Endnotes[1].StoryBlocks)
+        })
+        {
+            var cell = blocks.OfType<Table>().Single().Rows[0].Cells[0];
+            cell.Paragraphs[0].Should().BeSameAs(content[1]);
+            cell.Paragraphs[0].Runs.Should().Contain(run => run.Revision != RevisionKind.None);
+        }
+
+        using var output = new MemoryStream();
+        DocxWriter.Write(compared, output);
+        output.Position = 0;
+        var reread = DocxReader.Read(output);
+        foreach (var (content, blocks) in new[]
+        {
+            (reread.Footnotes[1].Content, reread.Footnotes[1].StoryBlocks),
+            (reread.Endnotes[1].Content, reread.Endnotes[1].StoryBlocks)
+        })
+        {
+            var cell = blocks.OfType<Table>().Single().Rows[0].Cells[0];
+            cell.Paragraphs[0].Should().BeSameAs(content[1]);
+            cell.Paragraphs[0].Runs.Should().Contain(run => run.Revision != RevisionKind.None);
+        }
+    }
+
     private static MemoryStream BuildPackage()
     {
         var stream = new MemoryStream();
