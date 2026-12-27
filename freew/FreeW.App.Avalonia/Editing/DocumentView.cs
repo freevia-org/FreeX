@@ -2292,6 +2292,9 @@ public sealed partial class DocumentView : Control
         && left.DisplaySectionIndex == right.DisplaySectionIndex
         && left.Slot == right.Slot;
 
+    private static bool SameHfTarget(HfTarget left, HfTarget right) =>
+        SameHfStory(left, right) && left.ParaIdx == right.ParaIdx;
+
     private HeaderFooterTextRange? NormalizedHfSelection()
     {
         if (_hfCaret is not { } caret
@@ -3068,7 +3071,7 @@ public sealed partial class DocumentView : Control
 
         var page = RenderedPageIndexForPoint(rect.X, rect.Y);
         var candidates = _headerFooterItems.Where(item => item.Target is { } target
-            && target.Equals(caret.Target)
+            && SameHfTarget(target, caret.Target)
             && RenderedPageIndexForPoint(item.X, item.Y) == page
             && (item.Y - rect.Y) * direction > 1).ToArray();
         if (candidates.Length == 0)
@@ -3094,7 +3097,7 @@ public sealed partial class DocumentView : Control
 
         var page = RenderedPageIndexForPoint(rect.X, rect.Y);
         var line = _headerFooterItems.Where(item => item.Target is { } target
-            && target.Equals(caret.Target) && Math.Abs(item.Y - rect.Y) < 1
+            && SameHfTarget(target, caret.Target) && Math.Abs(item.Y - rect.Y) < 1
             && RenderedPageIndexForPoint(item.X, item.Y) == page).ToArray();
         if (line.Length == 0)
             return false;
@@ -17970,7 +17973,7 @@ public sealed partial class DocumentView : Control
         var found = false;
         foreach (var item in _headerFooterItems)
         {
-            if (item.Target is not { } t || !t.Equals(hc.Target))
+            if (item.Target is not { } t || !SameHfTarget(t, hc.Target))
                 continue;
             found = true;
             top = Math.Min(top, item.Y);
@@ -17982,7 +17985,7 @@ public sealed partial class DocumentView : Control
             return;
 
         var pad = 3.0;
-        var regionItem = _headerFooterItems.First(item => item.Target is { } t && t.Equals(hc.Target));
+        var regionItem = _headerFooterItems.First(item => item.Target is { } t && SameHfTarget(t, hc.Target));
         var pageIndex = RenderedPageIndexForPoint(regionItem.X, regionItem.Y);
         var pageLeft = _surfacePlan.RenderedPageLeftDip(pageIndex);
         var contentLeft = pageLeft + (_contentLeft - _pageLeft);
@@ -18075,7 +18078,7 @@ public sealed partial class DocumentView : Control
         HfRenderItem? firstForTarget = null;
         foreach (var item in _headerFooterItems)
         {
-            if (item.Target is not { } t || !t.Equals(hc.Target))
+            if (item.Target is not { } t || !SameHfTarget(t, hc.Target))
                 continue;
             firstForTarget ??= item;
             var start = item.ModelStartOffset;

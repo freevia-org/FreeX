@@ -47,12 +47,14 @@ public sealed class DocumentViewHeaderFooterNavigationTests
             view.Measure(new Size(900, 5000));
             view.EditHeaderFooterSlot(slot);
             Assert.Equal(2, view.ActiveHeaderFooterSectionSlot.SectionIndex);
+            Assert.NotNull(view.HfCaretRectForTest);
             view.MoveHeaderFooterSection(-1);
             Assert.Equal(1, view.ActiveHeaderFooterSectionSlot.SectionIndex);
             Assert.Equal(slot, view.ActiveHeaderFooterSectionSlot.Slot);
             Assert.True(view.ActiveHeaderFooterSectionSlot.IsLinkedToPrevious);
             Assert.Null(HeaderFooterDialogPlanner.GetSlot(second.HeadersFooters, slot));
             Assert.Equal(1, view.HeaderFooterCaretInfo!.Value.SectionIndex);
+            Assert.NotNull(view.HfCaretRectForTest);
 
             // A pointer hit on the second section must retain its logical identity even
             // though the displayed slot is stored in the first section.
