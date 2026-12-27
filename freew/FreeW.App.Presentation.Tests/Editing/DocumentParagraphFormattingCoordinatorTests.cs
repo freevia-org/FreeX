@@ -202,8 +202,10 @@ public sealed class DocumentParagraphFormattingCoordinatorTests
 
         foreach (var paragraph in document.Blocks.Cast<Paragraph>())
         {
-            paragraph.Formatting.IndentLeftPt.Should().Be(0);
-            paragraph.Formatting.IndentRightPt.Should().Be(0);
+            paragraph.Formatting.IndentLeftPt.Should().Be(-4);
+            paragraph.Formatting.IndentRightPt.Should().Be(-5);
+            paragraph.Formatting.IndentLeftIsSet.Should().BeTrue();
+            paragraph.Formatting.IndentRightIsSet.Should().BeTrue();
             paragraph.Formatting.FirstLineIndentPt.Should().Be(-6);
             paragraph.Formatting.SpaceBeforePt.Should().Be(0);
             paragraph.Formatting.SpaceAfterPt.Should().Be(0);
@@ -221,6 +223,27 @@ public sealed class DocumentParagraphFormattingCoordinatorTests
         session.Commands.Undo().Should().BeTrue();
         document.Blocks.Cast<Paragraph>()
             .Should().OnlyContain(paragraph => paragraph.Formatting == ParagraphFormatting.Default);
+        session.Commands.Redo().Should().BeTrue();
+        document.Blocks.Cast<Paragraph>().Should().OnlyContain(paragraph =>
+            paragraph.Formatting.IndentLeftPt == -4 && paragraph.Formatting.IndentRightPt == -5);
+    }
+
+    [Fact]
+    public void AlignedParagraphDialogPreservesOutdentsThroughUndoAndRedo()
+    {
+        var document = Document("alpha", "bravo");
+        var session = Session(document);
+
+        session.Paragraphs.ApplyDialogFormatting([0, 1], TextAlignment.Center,
+            -18, 12, -6, -2, 8, LineSpacingRule.Exact, 14).Should().BeTrue();
+        var authored = document.Blocks.Cast<Paragraph>().Select(p => p.Formatting).ToArray();
+        authored.Should().OnlyContain(f => f.IndentLeftPt == -18 && f.IndentRightPt == 12
+            && f.FirstLineIndentPt == -6 && f.IndentLeftIsSet && f.IndentRightIsSet && f.SpaceBeforePt == 0);
+
+        session.Commands.Undo().Should().BeTrue();
+        document.Blocks.Cast<Paragraph>().Should().OnlyContain(p => p.Formatting == ParagraphFormatting.Default);
+        session.Commands.Redo().Should().BeTrue();
+        document.Blocks.Cast<Paragraph>().Select(p => p.Formatting).Should().Equal(authored);
     }
 
     [Fact]

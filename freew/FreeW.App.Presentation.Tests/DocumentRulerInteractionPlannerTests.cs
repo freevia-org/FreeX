@@ -83,13 +83,82 @@ public sealed class DocumentRulerInteractionPlannerTests
         };
 
         DocumentRulerInteractionPlanner.BuildIndentFormatting(start, DocumentRulerDragKind.LeftIndent, 73)
-            .Should().Be(start with { IndentLeftPt = 72 });
+            .Should().Be(start with { IndentLeftPt = 72, IndentLeftIsSet = true });
         DocumentRulerInteractionPlanner.BuildIndentFormatting(start, DocumentRulerDragKind.FirstLineIndent, 58)
-            .Should().Be(start with { FirstLineIndentPt = 42 });
+            .Should().Be(start with { FirstLineIndentPt = 42, FirstLineIndentIsSet = true });
         DocumentRulerInteractionPlanner.BuildIndentFormatting(start, DocumentRulerDragKind.FirstLineIndent, 6)
-            .Should().Be(start with { FirstLineIndentPt = -12 }, "the first-line marker must support hanging indents");
+            .Should().Be(start with { FirstLineIndentPt = -12, FirstLineIndentIsSet = true }, "the first-line marker must support hanging indents");
         DocumentRulerInteractionPlanner.BuildIndentFormatting(start, DocumentRulerDragKind.RightIndent, 31)
-            .Should().Be(start with { IndentRightPt = 30 });
+            .Should().Be(start with { IndentRightPt = 30, IndentRightIsSet = true });
+    }
+
+    [Fact]
+    public void SignedIndentDrags_ChangeOnlyTheirOwnExplicitField()
+    {
+        var start = ParagraphFormatting.Default with
+        {
+            IndentLeftPt = -18, IndentRightPt = 12, FirstLineIndentPt = -6,
+            IndentLeftIsSet = false, IndentRightIsSet = false, FirstLineIndentIsSet = false
+        };
+        DocumentRulerInteractionPlanner.BuildIndentFormatting(start, DocumentRulerDragKind.LeftIndent, -21)
+            .Should().Be(start with { IndentLeftPt = -24, IndentLeftIsSet = true });
+        DocumentRulerInteractionPlanner.BuildIndentFormatting(start, DocumentRulerDragKind.RightIndent, -15)
+            .Should().Be(start with { IndentRightPt = -18, IndentRightIsSet = true });
+        DocumentRulerInteractionPlanner.BuildIndentFormatting(start, DocumentRulerDragKind.FirstLineIndent, -30)
+            .Should().Be(start with { FirstLineIndentPt = -12, FirstLineIndentIsSet = true });
+        DocumentRulerInteractionPlanner.BuildIndentFormatting(start, DocumentRulerDragKind.FirstLineIndent, -12)
+            .Should().Be(start with { FirstLineIndentPt = 6, FirstLineIndentIsSet = true });
+    }
+
+    [Theory]
+    [InlineData(DocumentRulerDragKind.LeftIndent)]
+    [InlineData(DocumentRulerDragKind.RightIndent)]
+    [InlineData(DocumentRulerDragKind.FirstLineIndent)]
+    public void ApplyingDragToSelection_PreservesOtherParagraphEdges(DocumentRulerDragKind kind)
+    {
+        var start = ParagraphFormatting.Default with { IndentLeftPt = 18, IndentRightPt = 24, FirstLineIndentPt = 6 };
+        var target = ParagraphFormatting.Default with
+        {
+            IndentLeftPt = 30, IndentRightPt = 42, FirstLineIndentPt = -12,
+            IndentLeftIsSet = false, IndentRightIsSet = false, FirstLineIndentIsSet = false
+        };
+        var planned = DocumentRulerInteractionPlanner.BuildIndentFormatting(start, kind, -24);
+        var expected = kind switch
+        {
+            DocumentRulerDragKind.LeftIndent => target with { IndentLeftPt = -24, IndentLeftIsSet = true },
+            DocumentRulerDragKind.RightIndent => target with { IndentRightPt = -24, IndentRightIsSet = true },
+            _ => target with { FirstLineIndentPt = -42, FirstLineIndentIsSet = true }
+        };
+        DocumentRulerInteractionPlanner.ApplyDraggedIndent(target, planned, kind).Should().Be(expected);
+    }
+
+    [Fact]
+    public void HorizontalMetrics_AllowOutdentHandlesInPageMarginsButNotTabsOrOffPage()
+    {
+        var page = new PageSettings { WidthPt = 612, MarginLeftPt = 72, MarginRightPt = 72 };
+        var metrics = DocumentRulerInteractionPlanner.TryBuildCenteredHorizontalMetrics(1000, page, 1)!;
+        var formatting = ParagraphFormatting.Default with
+        {
+            IndentLeftPt = -30, IndentRightPt = -24, FirstLineIndentPt = -12,
+            TabStops = [new TabStop(12, TabStopAlignment.Left)]
+        };
+        var first = metrics.ContentPointToX(-42);
+        metrics.XToContentPoint(first).Should().BeApproximately(-42, 0.001);
+        metrics.XToContentPoint(-10000).Should().BeApproximately(
+            -page.MarginLeftPt, 0.001);
+        metrics.XToContentPoint(10000).Should().BeApproximately(
+            page.WidthPt - page.MarginLeftPt, 0.001);
+        Hit(first, 2).Should().Be(DocumentRulerDragKind.FirstLineIndent);
+        Hit(metrics.ContentPointToX(-30), 14).Should().Be(DocumentRulerDragKind.LeftIndent);
+        Hit(metrics.ContentEnd + PageLayout.PointsToDip(24), 14).Should().Be(DocumentRulerDragKind.RightIndent);
+        Hit(metrics.PageStartDip - 1, 14).Should().Be(DocumentRulerDragKind.None);
+        Hit(metrics.ContentPointToX(-60), 8).Should().Be(DocumentRulerDragKind.None);
+        Hit(metrics.ContentPointToX(12), 8).Should().Be(DocumentRulerDragKind.TabStop);
+        DocumentRulerInteractionPlanner.MoveOrAddTabStop([], -1, -30, TabStopAlignment.Left)
+            .Should().ContainSingle().Which.PositionPt.Should().Be(0);
+
+        DocumentRulerDragKind Hit(double x, double y) => DocumentRulerInteractionPlanner.HitTestHorizontal(
+            new DocumentRulerPoint(x, y), 16, metrics, formatting, out _);
     }
 
     [Fact]

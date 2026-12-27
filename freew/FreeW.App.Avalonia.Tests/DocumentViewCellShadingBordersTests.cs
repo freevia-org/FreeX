@@ -93,7 +93,7 @@ public sealed class DocumentViewCellShadingBordersTests
 
         foreach (var rect in rects)
         {
-            var fill = rect?.GetType().GetField("Item2")?.GetValue(rect) as ISolidColorBrush;
+            var fill = rect?.GetType().GetProperty("Fill")?.GetValue(rect) as ISolidColorBrush;
             if (fill is not null)
                 return fill.Color;
         }

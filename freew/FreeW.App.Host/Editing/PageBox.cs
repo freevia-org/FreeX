@@ -332,6 +332,7 @@ internal sealed class PageBox : Border
         var (pageWidth, _) = PageLayout.PageSizeDip(page);
         var (marginLeft, marginTop, marginRight, marginBottom) = PageLayout.MarginsDip(page);
         var (contentWidth, contentHeight) = PageLayout.ContentAreaDip(page);
+        var mirrorExpansion = DocumentView.GetMirrorScreenExpansion(pageBlocks, marginLeft, marginRight);
 
         // ── page-chrome border (the white page "sheet") ───────────────────────────────────────────
         Background = Brushes.White;
@@ -342,8 +343,6 @@ internal sealed class PageBox : Border
 
         // ── body RichTextBox ──────────────────────────────────────────────────────────────────────
         var bodyFlow = new FlowDocument { PagePadding = new Thickness(0) };
-        if (contentWidth > 0)
-            bodyFlow.PageWidth = contentWidth;
         // The document's default font, as the continuous editor's flow and the paginator's flows carry it:
         // text that inherits it (empty paragraphs, list markers, line heights) lays out as it is paginated.
         if (sourceModel is not null)
@@ -359,10 +358,24 @@ internal sealed class PageBox : Border
         // column spacing — the same calculation used by the continuous editor.
         // Single-column pages (the default) are a no-op (ColumnWidth stays +Infinity).
         DocumentView.ApplyColumnLayout(bodyFlow, page);
+        if (page.ColumnCount > 1)
+        {
+            // Each column grows into its adjacent gaps. Keep column origins and authored
+            // widths fixed after paragraph/table compensation; WPF cannot use negative gaps.
+            mirrorExpansion = Math.Min(mirrorExpansion, Math.Max(0, bodyFlow.ColumnGap / 2));
+            if (mirrorExpansion > 0)
+            {
+                bodyFlow.ColumnWidth += 2 * mirrorExpansion;
+                bodyFlow.ColumnGap -= 2 * mirrorExpansion;
+                bodyFlow.IsColumnWidthFlexible = false;
+            }
+        }
+        if (contentWidth > 0)
+            bodyFlow.PageWidth = contentWidth + 2 * mirrorExpansion;
 
         // pageNumber is the physical ordinal, not the section's displayed PAGE field.
         // The panel has already cut spanning paragraphs into page-owned pieces.
-        DocumentView.ProjectMirrorIndentsForPhysicalPage(pageBlocks, pageNumber);
+        DocumentView.ProjectMirrorIndentsForPhysicalPage(pageBlocks, pageNumber, mirrorExpansion);
 
         DocumentView.ResolvePageSectionFields(pageBlocks, sectionOrdinal, sectionPageCount);
 
@@ -387,7 +400,7 @@ internal sealed class PageBox : Border
             AcceptsTab = true,
             Background = Brushes.Transparent,
             BorderThickness = new Thickness(0),
-            Padding = new Thickness(marginLeft, marginTop, marginRight, marginBottom),
+            Padding = new Thickness(marginLeft - mirrorExpansion, marginTop, marginRight - mirrorExpansion, marginBottom),
             VerticalContentAlignment = page.VerticalAlignment switch
             {
                 PageVerticalAlignment.Center => VerticalAlignment.Center,

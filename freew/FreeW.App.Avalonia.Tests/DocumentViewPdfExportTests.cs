@@ -483,7 +483,7 @@ public sealed class DocumentViewPdfExportTests
             view.LoadDocument(document);
             var pdf = view.BuildPdfContent();
             pdf.Pages.Count.Should().BeGreaterThan(1);
-            var ops = pdf.Pages.SelectMany(page => page.Ops).ToArray();
+            var ops = FlattenPdfOps(pdf.Pages.SelectMany(page => page.Ops)).ToArray();
             var text = ops.OfType<PdfText>().Select(op => op.Text).ToArray();
             foreach (var part in new[] { "a", "b", "c", "d" })
                 text.Should().Contain(part);
@@ -574,7 +574,7 @@ public sealed class DocumentViewPdfExportTests
             var view = new DocumentView();
             view.LoadDocument(document);
             var pdf = view.BuildPdfContent();
-            var ops = pdf.Pages.SelectMany(page => page.Ops).ToArray();
+            var ops = FlattenPdfOps(pdf.Pages.SelectMany(page => page.Ops)).ToArray();
             var text = ops.OfType<PdfText>().Select(op => op.Text).ToArray();
             foreach (var part in new[] { "a", "b", "c", "d" })
                 text.Should().Contain(part);
@@ -583,6 +583,32 @@ public sealed class DocumentViewPdfExportTests
             text.Should().NotContain(part => part.Contains('\uFFFC'));
             ops.OfType<PdfLine>().Should().HaveCountGreaterThanOrEqualTo(2);
             PortablePdfWriter.WriteToBytes(pdf).Should().StartWith(Encoding.ASCII.GetBytes("%PDF-"));
+        }, CancellationToken.None);
+
+    [Fact]
+    public Task BuildPdfContent_ClipsNestedAndDirectEquationsToExactRows() =>
+        Session.Dispatch(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            var outer = Table.Create(1, 1);
+            outer.Rows[0].HeightPt = 8;
+            outer.Rows[0].HeightRule = TableRowHeightRule.Exact;
+            var direct = outer.Rows[0].Cells[0].Paragraphs[0];
+            direct.Runs.Clear();
+            direct.Runs.Add(Run.FromEquation(new Equation([MathRun.Fraction("direct", "denominator")])));
+            var inner = Table.Create(1, 1);
+            var nested = inner.Rows[0].Cells[0].Paragraphs[0];
+            nested.Runs.Clear();
+            nested.Runs.Add(Run.FromEquation(new Equation([MathRun.Fraction("nested", "denominator")])));
+            outer.Rows[0].Cells[0].NestedTables.Add(inner);
+            doc.Blocks.Add(outer);
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            var ops = FlattenPdfOps(view.BuildPdfContent().Pages.SelectMany(page => page.Ops)).ToArray();
+            var clips = ops.OfType<PdfClipGroup>().ToArray();
+            clips.Should().Contain(clip => clip.Height <= 8 && FlattenPdfOps(clip.Ops).OfType<PdfText>().Any(t => t.Text == "direct"));
+            clips.Should().Contain(clip => clip.Height <= 8 && FlattenPdfOps(clip.Ops).OfType<PdfText>().Any(t => t.Text == "nested"));
         }, CancellationToken.None);
 
     [Fact]
@@ -1043,6 +1069,33 @@ public sealed class DocumentViewPdfExportTests
             var result = FreeWAvaloniaPdfExport.Save(view, stream);
 
             result.ImageDiagnostics.Should().BeEmpty();
+        }, CancellationToken.None);
+
+    [Fact]
+    public Task BuildPdfContent_ClipsNestedBidiTextToExactRow() =>
+        Session.Dispatch(() =>
+        {
+            const string text = "\u05E9\u05DC\u05D5\u05DD";
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            var outer = Table.Create(1, 1);
+            outer.Rows[0].HeightPt = 8;
+            outer.Rows[0].HeightRule = TableRowHeightRule.Exact;
+            var inner = Table.Create(1, 1);
+            var paragraph = inner.Rows[0].Cells[0].Paragraphs[0];
+            paragraph.Runs.Clear();
+            paragraph.Runs.Add(new Run(text));
+            outer.Rows[0].Cells[0].NestedTables.Add(inner);
+            doc.Blocks.Add(outer);
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            var ops = FlattenPdfOps(view.BuildPdfContent().Pages.SelectMany(page => page.Ops)).ToArray();
+            var screenClips = view.NestedBidiClipsForTest;
+            screenClips.Should().NotBeEmpty();
+            screenClips.Should().OnlyContain(c => c.ClipTop.HasValue && c.ClipBottom.HasValue
+                && c.ClipBottom.Value - c.ClipTop.Value <= 8 * 96.0 / 72.0);
+            ops.OfType<PdfClipGroup>().Should().Contain(clip => clip.Height <= 8
+                && FlattenPdfOps(clip.Ops).OfType<PdfText>().Any(t => t.Text.Contains(text)));
         }, CancellationToken.None);
 
     [Fact]
