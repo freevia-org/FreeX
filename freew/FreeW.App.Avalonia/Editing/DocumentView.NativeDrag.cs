@@ -91,8 +91,11 @@ public sealed partial class DocumentView
 
         var canMove = CanMoveNativeSelection();
         var x11 = OperatingSystem.IsLinux() ? X11TextDragSource.TryCreate(content) : null;
-        if (OperatingSystem.IsLinux() && x11 is null)
-            return; // No X11 display: retain the captured in-editor gesture.
+        if (OperatingSystem.IsLinux() && x11 is null
+            && string.IsNullOrEmpty(Environment.GetEnvironmentVariable("WAYLAND_DISPLAY")))
+            return; // Retain the captured in-editor gesture when no native display is available.
+        // Let Avalonia negotiate a drag on backends without our X11 transport.
+        // RunNativeBodyDrag preserves the source if the backend rejects the drag.
         var version = _nativeDragDocumentVersion;
         var originalDocument = _doc;
         _nativeBodyDragSource = source;
