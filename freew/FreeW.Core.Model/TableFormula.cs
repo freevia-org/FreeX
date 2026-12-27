@@ -21,10 +21,8 @@ public sealed record TableFormulaField(string Expression, string? NumberFormat =
 }
 
 /// <summary>
-/// Pure evaluator for Word table-cell formulas. Supports the common Word aggregate functions over a
-/// directional cell range — <c>SUM</c>, <c>AVERAGE</c>, <c>COUNT</c>, <c>PRODUCT</c>, <c>MIN</c>,
-/// <c>MAX</c> with the <c>ABOVE</c>/<c>LEFT</c>/<c>RIGHT</c>/<c>BELOW</c> directions — plus a plain numeric
-/// arithmetic expression (<c>+ - * / ( )</c>). The result is formatted with an optional number-format
+/// Pure evaluator for Word table-cell formulas. Supports aggregates over directional or A1 ranges,
+/// A1 cell references, and arithmetic (<c>+ - * / ( )</c>). The result is formatted with an optional number-format
 /// picture. Numbers are parsed leniently out of cell text (stripping currency/thousands separators), so a
 /// cell containing <c>$1,200.50</c> contributes <c>1200.50</c>, matching Word.
 /// </summary>
@@ -69,30 +67,14 @@ public static class TableFormulaEvaluator
 
     /// <summary>
     /// Evaluate the bare formula expression (no leading <c>=</c>) to a numeric value. Recognises a single
-    /// directional aggregate function call (e.g. <c>SUM(ABOVE)</c>) or a plain arithmetic expression.
+    /// aggregate function calls, A1 references and arithmetic. Referenced formula cells are evaluated
+    /// recursively rather than relying on their cached display text.
     /// Throws <see cref="FormatException"/> on a syntax error.
     /// </summary>
     public static double EvaluateValue(Table table, int rowIndex, int columnIndex, string expression)
     {
-        var expr = expression.Trim();
-        if (expr.Length == 0)
-            throw new FormatException("Empty formula.");
-
-        // A directional aggregate function: NAME( DIRECTION ). The argument is one of the four directions.
-        var open = expr.IndexOf('(');
-        if (open > 0 && expr.EndsWith(')'))
-        {
-            var name = expr[..open].Trim().ToUpperInvariant();
-            var arg = expr[(open + 1)..^1].Trim().ToUpperInvariant();
-            if (TryDirection(arg, out var direction))
-            {
-                var cells = Collect(table, rowIndex, columnIndex, direction);
-                return Aggregate(name, cells);
-            }
-        }
-
-        // Otherwise evaluate as a plain arithmetic expression over literal numbers.
-        return ArithmeticParser.Evaluate(expr);
+        var context = new TableEvaluation(table);
+        return context.EvaluateFormula(rowIndex, columnIndex, expression.Trim());
     }
 
     private static bool TryDirection(string arg, out Direction direction)
@@ -109,57 +91,87 @@ public static class TableFormulaEvaluator
 
     private enum Direction { Above, Below, Left, Right }
 
-    // Collect the numeric cell values in the requested direction from the formula cell (exclusive of it).
-    // Matching Word, the run stops at the first non-numeric / empty cell so a header label terminates the
-    // range. Numbers that fail to parse contribute nothing (and stop an ABOVE/BELOW/LEFT/RIGHT walk).
-    private static List<double> Collect(Table table, int rowIndex, int columnIndex, Direction direction)
+    private sealed class TableEvaluation(Table table)
     {
-        var values = new List<double>();
+        private readonly HashSet<(int Row, int Column)> _active = [];
+        private readonly Dictionary<(int Row, int Column), double?> _cache = [];
+        internal readonly ParseBudget Budget = new();
 
-        void Walk(IEnumerable<(int r, int c)> coords)
+        internal double EvaluateFormula(int row, int column, string expression)
         {
-            foreach (var (r, c) in coords)
+            var key = (row, column);
+            if (!_active.Add(key))
+                throw new FormatException("Circular table formula.");
+            try
             {
-                if (r < 0 || r >= table.Rows.Count)
-                    break;
-                var cells = table.Rows[r].Cells;
-                if (c < 0 || c >= cells.Count)
-                    break;
-                if (!TryParseCellNumber(cells[c].PlainText, out var n))
-                    break; // a non-numeric cell terminates the range (e.g. a header label)
-                values.Add(n);
+                return ArithmeticParser.Evaluate(expression, this, row, column, Budget);
+            }
+            finally
+            {
+                _active.Remove(key);
             }
         }
 
-        switch (direction)
+        internal double? ReadCell(int row, int column)
         {
-            case Direction.Above:
-                Walk(Descending(rowIndex - 1).Select(r => (r, columnIndex)));
-                break;
-            case Direction.Below:
-                Walk(Ascending(rowIndex + 1, table.Rows.Count).Select(r => (r, columnIndex)));
-                break;
-            case Direction.Left:
-                Walk(Descending(columnIndex - 1).Select(c => (rowIndex, c)));
-                break;
-            case Direction.Right:
-                var width = rowIndex >= 0 && rowIndex < table.Rows.Count ? table.Rows[rowIndex].Cells.Count : 0;
-                Walk(Ascending(columnIndex + 1, width).Select(c => (rowIndex, c)));
-                break;
+            if (row < 0 || row >= table.Rows.Count || column < 0 || column >= table.Rows[row].Cells.Count)
+                throw new FormatException("Cell reference outside table.");
+            var key = (row, column);
+            if (_active.Contains(key))
+                throw new FormatException("Circular table formula.");
+            if (_cache.TryGetValue(key, out var cached))
+                return cached;
+            var cell = table.Rows[row].Cells[column];
+            var formulas = cell.Paragraphs.SelectMany(p => p.Runs)
+                .Where(r => r.TableFormula is not null).Select(r => r.TableFormula!).ToList();
+            if (formulas.Count > 1)
+                throw new FormatException("Ambiguous formula cell.");
+            double? value;
+            if (formulas.Count == 1)
+                value = EvaluateFormula(row, column, formulas[0].BareExpression);
+            else
+                value = TryParseCellNumber(cell.PlainText, out var number) ? number : null;
+            _cache[key] = value;
+            return value;
         }
-        return values;
+
+        internal IEnumerable<double> ReadRange(int firstRow, int firstColumn, int lastRow, int lastColumn)
+        {
+            for (var row = Math.Min(firstRow, lastRow); row <= Math.Max(firstRow, lastRow); row++)
+            {
+                for (var column = Math.Min(firstColumn, lastColumn); column <= Math.Max(firstColumn, lastColumn); column++)
+                {
+                    var value = ReadCell(row, column);
+                    if (value.HasValue)
+                        yield return value.Value;
+                }
+            }
+        }
+
+        internal IEnumerable<double> ReadDirection(int row, int column, Direction direction)
+        {
+            var (dr, dc) = direction switch
+            {
+                Direction.Above => (-1, 0), Direction.Below => (1, 0),
+                Direction.Left => (0, -1), _ => (0, 1)
+            };
+            row += dr;
+            column += dc;
+            while (row >= 0 && row < table.Rows.Count && column >= 0 && column < table.Rows[row].Cells.Count)
+            {
+                var value = ReadCell(row, column);
+                if (!value.HasValue)
+                    yield break;
+                yield return value.Value;
+                row += dr;
+                column += dc;
+            }
+        }
     }
 
-    private static IEnumerable<int> Descending(int from)
+    private sealed class ParseBudget
     {
-        for (var i = from; i >= 0; i--)
-            yield return i;
-    }
-
-    private static IEnumerable<int> Ascending(int from, int exclusiveEnd)
-    {
-        for (var i = from; i < exclusiveEnd; i++)
-            yield return i;
+        internal int Depth;
     }
 
     private static double Aggregate(string name, IReadOnlyList<double> values) => name switch
@@ -243,16 +255,27 @@ public static class TableFormulaEvaluator
 
         private readonly string _text;
         private int _pos;
-        private int _depth;
+        private readonly TableEvaluation? _table;
+        private readonly int _row;
+        private readonly int _column;
+        private readonly ParseBudget _budget;
 
-        private ArithmeticParser(string text) => _text = text;
-
-        public static double Evaluate(string text)
+        private ArithmeticParser(string text, TableEvaluation? table, int row, int column, ParseBudget budget)
         {
-            var parser = new ArithmeticParser(text);
+            _text = text;
+            _table = table;
+            _row = row;
+            _column = column;
+            _budget = budget;
+        }
+
+        public static double Evaluate(string text, TableEvaluation? table = null, int row = 0, int column = 0,
+            ParseBudget? budget = null)
+        {
+            var parser = new ArithmeticParser(text, table, row, column, budget ?? new ParseBudget());
             var value = parser.ParseExpression();
             parser.SkipWhitespace();
-            if (parser._pos != parser._text.Length)
+            if (parser._pos != parser._text.Length || !double.IsFinite(value))
                 throw new FormatException("Unexpected trailing characters.");
             return value;
         }
@@ -289,7 +312,7 @@ public static class TableFormulaEvaluator
 
         private double ParseFactor()
         {
-            if (++_depth > MaxParseDepth)
+            if (++_budget.Depth > MaxParseDepth)
                 throw new FormatException("Expression nesting is too deep.");
             try
             {
@@ -306,12 +329,95 @@ public static class TableFormulaEvaluator
                     return -ParseFactor();
                 if (Match('+'))
                     return ParseFactor();
+                if (_table is not null && _pos < _text.Length && IsLetter(_text[_pos]))
+                {
+                    var start = _pos;
+                    while (_pos < _text.Length && IsLetter(_text[_pos]))
+                        _pos++;
+                    var name = _text[start.._pos];
+                    if (Match('('))
+                        return ParseAggregate(name.ToUpperInvariant());
+                    _pos = start;
+                    var (row, column) = ReadAddress();
+                    return _table.ReadCell(row, column) ?? 0;
+                }
                 return ParseNumber();
             }
             finally
             {
-                _depth--;
+                _budget.Depth--;
             }
+        }
+
+        private double ParseAggregate(string name)
+        {
+            if (_table is null)
+                throw new FormatException("No table context.");
+
+            var values = new List<double>();
+            SkipWhitespace();
+            var start = _pos;
+            while (_pos < _text.Length && IsLetter(_text[_pos]))
+                _pos++;
+            var directionName = _text[start.._pos].ToUpperInvariant();
+            if (TryDirection(directionName, out var direction) && Match(')'))
+                return Aggregate(name, _table.ReadDirection(_row, _column, direction).ToList());
+            _pos = start;
+
+            while (true)
+            {
+                var argumentStart = _pos;
+                var isRange = TryReadAddress(out var first) && Match(':');
+                if (!isRange)
+                    _pos = argumentStart;
+
+                if (isRange)
+                {
+                    var last = ReadAddress();
+                    values.AddRange(_table.ReadRange(first.Row, first.Column, last.Row, last.Column));
+                }
+                else
+                    values.Add(ParseExpression());
+
+                if (Match(')'))
+                    return Aggregate(name, values);
+                if (!Match(','))
+                    throw new FormatException("Expected ',' or ')'.");
+            }
+        }
+
+        private static bool IsLetter(char ch) => ch is >= 'A' and <= 'Z' or >= 'a' and <= 'z';
+
+        private (int Row, int Column) ReadAddress() => TryReadAddress(out var address)
+            ? address : throw new FormatException("Expected an A1 cell reference.");
+
+        private bool TryReadAddress(out (int Row, int Column) address)
+        {
+            SkipWhitespace();
+            address = default;
+            var start = _pos;
+            long column = 0;
+            while (_pos < _text.Length && IsLetter(_text[_pos]))
+            {
+                column = column * 26 + char.ToUpperInvariant(_text[_pos++]) - 'A' + 1;
+                if (column > int.MaxValue)
+                    throw new FormatException("Column reference is too large.");
+            }
+            var digits = _pos;
+            long row = 0;
+            while (_pos < _text.Length && _text[_pos] is >= '0' and <= '9')
+            {
+                row = row * 10 + _text[_pos++] - '0';
+                if (row > int.MaxValue)
+                    throw new FormatException("Row reference is too large.");
+            }
+            if (digits == start || _pos == digits || row == 0)
+            {
+                _pos = start;
+                return false;
+            }
+            address = ((int)row - 1, (int)column - 1);
+            return true;
         }
 
         private double ParseNumber()
