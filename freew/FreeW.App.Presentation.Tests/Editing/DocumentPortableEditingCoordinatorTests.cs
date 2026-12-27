@@ -1447,6 +1447,50 @@ public sealed class DocumentReferenceEditingCoordinatorTests
     }
 
     [Fact]
+    public void RefreshBibliography_PreservesIndependentSourceSelectionsAndUndo()
+    {
+        var document = TextDocument.CreateEmpty();
+        document.Blocks.Clear();
+        document.Sources.Add(new Source { Tag = "A", Author = "Adams", Title = "Alpha" });
+        document.Sources.Add(new Source { Tag = "B", Author = "Brown", Title = "Beta" });
+        var first = new ComplexField(@" BIBLIOGRAPHY \m A ");
+        var second = new ComplexField(@" BIBLIOGRAPHY \m B ");
+        void AddRegion(ComplexField owner)
+        {
+            Citations.TryBuildBibliographyField(document, owner, out var paragraphs).Should().BeTrue();
+            var control = BlockContentControl.BibliographyRegion();
+            foreach (var paragraph in paragraphs)
+            {
+                paragraph.BlockContentControl = control;
+                if (paragraph.SpanningFieldOwner is not null) paragraph.SpanningFieldOwner = owner;
+                if (paragraph.SpanningFieldStart is not null) paragraph.SpanningFieldStart = owner;
+                document.Blocks.Add(paragraph);
+            }
+        }
+        AddRegion(first);
+        var separator = new Paragraph("Unrelated");
+        document.Blocks.Add(separator);
+        AddRegion(second);
+        var original = document.Blocks.ToArray();
+        document.Sources[0].Title = "Updated Alpha";
+        document.Sources[1].Title = "Updated Beta";
+        var session = new DocumentEditingSession();
+        session.LoadDocument(document);
+
+        session.References.RefreshBibliography(new DocumentTextPosition(2, 0)).Applied.Should().BeTrue();
+        var entries = document.Blocks.OfType<Paragraph>().Where(p => p.SpanningFieldOwner is not null).ToArray();
+        entries.Should().HaveCount(2);
+        entries[0].SpanningFieldOwner.Should().BeSameAs(first);
+        entries[0].PlainText.Should().Contain("Updated Alpha").And.NotContain("Beta");
+        entries[1].SpanningFieldOwner.Should().BeSameAs(second);
+        entries[1].PlainText.Should().Contain("Updated Beta").And.NotContain("Alpha");
+        document.Blocks.Should().Contain(separator);
+        session.Commands.Undo().Should().BeTrue();
+        document.Blocks.Should().Equal(original);
+        session.Commands.Redo().Should().BeTrue();
+    }
+
+    [Fact]
     public void IndexInsertAndRefreshOwnSelectiveRegionLookupAndCaretTransition()
     {
         var marked = new Paragraph

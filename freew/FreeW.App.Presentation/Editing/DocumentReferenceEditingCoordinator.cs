@@ -503,14 +503,43 @@ public sealed class DocumentReferenceEditingCoordinator
 
     public DocumentGeneratedReferenceEditResult RefreshBibliography(DocumentTextPosition caret)
     {
-        if (!_session.Document.Blocks.Any(Citations.IsBibliographyParagraph)
-            && BibliographyRegionPlanner.BuildNativeRefreshPlans(_session.Document).FirstOrDefault() is { } native)
-            return ApplyGeneratedReferenceRegion(caret, native.DeleteIndicesDescending,
-                native.InsertIndex, native.Paragraphs, UpdateBibliographyUndoLabel);
+        var document = _session.Document;
+        var owners = BibliographyRegionPlanner.BuildNativeRefreshPlans(document).Select(plan => plan.Owner!).ToArray();
+        if (owners.Length > 0)
+        {
+            var ownsGroup = !_session.Commands.IsUndoGroupOpen;
+            if (ownsGroup) _session.Commands.BeginUndoGroup();
+            var deleted = 0;
+            var inserted = 0;
+            var first = document.Blocks.Count;
+            try
+            {
+                foreach (var owner in owners)
+                {
+                    var plan = BibliographyRegionPlanner.BuildNativeRefreshPlans(document)
+                        .First(item => ReferenceEquals(item.Owner, owner));
+                    var result = ApplyGeneratedReferenceRegion(caret, plan.DeleteIndicesDescending,
+                        plan.InsertIndex, plan.Paragraphs, UpdateBibliographyUndoLabel);
+                    if (!result.Applied) continue;
+                    caret = result.Caret;
+                    deleted += result.Region.DeletedCount;
+                    inserted += result.Region.InsertedCount;
+                    first = Math.Min(first, result.Region.InsertIndex);
+                }
+                if (ownsGroup) _session.Commands.CommitUndoGroup("Update Bibliographies");
+            }
+            catch
+            {
+                if (ownsGroup && _session.Commands.IsUndoGroupOpen) _session.Commands.RollbackUndoGroup();
+                throw;
+            }
+            return new(new(deleted > 0 || inserted > 0, first, deleted, inserted), caret);
+        }
+        if (HasNativeBibliography(document))
+            return new(new(false, -1, 0, 0), caret);
 
         var plan = BibliographyRegionPlanner.BuildRefreshPlan(
-            _session.Document,
-            _session.Document.BibliographyStyle);
+            document, document.BibliographyStyle);
         return ApplyGeneratedReferenceRegion(
             caret,
             plan.DeleteIndicesDescending,
@@ -518,6 +547,10 @@ public sealed class DocumentReferenceEditingCoordinator
             plan.Paragraphs,
             UpdateBibliographyUndoLabel);
     }
+
+    private static bool HasNativeBibliography(TextDocument document) => document.Blocks.OfType<Paragraph>()
+        .Any(paragraph => paragraph.SpanningFieldOwner?.Keyword == "BIBLIOGRAPHY"
+            || paragraph.Runs.Any(run => run.ComplexField?.Keyword == "BIBLIOGRAPHY"));
 
     public DocumentGeneratedReferenceEditResult InsertIndex(
         DocumentTextPosition caret,
@@ -1390,46 +1423,9 @@ public sealed class DocumentReferenceEditingCoordinator
                 refreshedCount++;
         }
 
-        var nativeOwners = BibliographyRegionPlanner.BuildNativeRefreshPlans(document)
-            .Select(plan => plan.Paragraphs[0].SpanningFieldOwner).ToArray();
-        var ownsNativeGroup = nativeOwners.Length > 0 && !_session.Commands.IsUndoGroupOpen;
-        if (ownsNativeGroup)
-            _session.Commands.BeginUndoGroup();
-        try
-        {
-            foreach (var owner in nativeOwners)
-            {
-                // Earlier replacements can move a sparse field's remaining paragraphs.
-                var native = BibliographyRegionPlanner.BuildNativeRefreshPlans(document)
-                    .First(plan => ReferenceEquals(plan.Paragraphs[0].SpanningFieldOwner, owner));
-                if (ApplyGeneratedRegion(native.DeleteIndicesDescending, native.InsertIndex,
-                        native.Paragraphs, "Update Bibliography").Applied)
-                    refreshedCount++;
-            }
-            if (ownsNativeGroup)
-                _session.Commands.CommitUndoGroup("Update Bibliographies");
-        }
-        catch
-        {
-            if (ownsNativeGroup && _session.Commands.IsUndoGroupOpen)
-                _session.Commands.RollbackUndoGroup();
-            throw;
-        }
-
-        if (document.Blocks.Any(Citations.IsBibliographyParagraph))
-        {
-            var plan = BibliographyRegionPlanner.BuildRefreshPlan(
-                document,
-                document.BibliographyStyle);
-            if (ApplyGeneratedRegion(
-                    plan.DeleteIndicesDescending,
-                    plan.InsertIndex,
-                    plan.Paragraphs,
-                    "Update Bibliography").Applied)
-            {
-                refreshedCount++;
-            }
-        }
+        if ((HasNativeBibliography(document) || document.Blocks.Any(Citations.IsBibliographyParagraph))
+            && RefreshBibliography(new DocumentTextPosition(-1, 0)).Applied)
+            refreshedCount++;
 
         if (document.Blocks.Any(TableOfFigures.IsTableOfFiguresParagraph))
         {
