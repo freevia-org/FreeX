@@ -58,6 +58,20 @@ public sealed partial class DocumentView
                 $"Section {sectionNumber} {StoryName(headerFooterCaret.Target.Slot)}");
         }
 
+        // A table-to-document-edge selection uses projected text offsets. The body
+        // caret and anchor are synthetic table boundaries and cannot describe it.
+        if (ActiveTableDocumentEdgeSelection is { } edge
+            && edge.ParagraphStarts.TryGetValue(edge.Paragraph, out var paragraphStart))
+        {
+            var paragraphs = edge.ParagraphStarts
+                .OrderBy(pair => pair.Value)
+                .Select(pair => new AccessibleTextRange(pair.Value, pair.Key.PlainText.Length))
+                .ToArray();
+            var projectedAnchor = paragraphStart + edge.Offset;
+            var focus = edge.FocusIndex ?? (edge.ToEnd ? edge.End : edge.Start);
+            return AccessibleDocumentSnapshotPlanner.BuildProjected(edge.Text, paragraphs, focus, projectedAnchor);
+        }
+
         // Nested cells have their own caret and selection addresses. The outer body/cell
         // caret can remain at the insertion point that originally contained the table.
         if (_nestedCaret is { } nested && ResolveNestedTable(nested) is { } nestedTable)
