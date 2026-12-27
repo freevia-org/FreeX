@@ -1252,8 +1252,22 @@ public static partial class WorkbookPdfContentBuilder
                     AddStrokeRect(chartOps, chart.Bounds, chart.Outline, chart.OutlineThickness, pageHeightPoints, scaleX, scaleY);
                     var renderedWithChartLayout = AddChartPlotOps(workbook, sheet, chart, seriesPalette!, chartOps, pageHeightPoints, scaleX, scaleY, textMeasurer);
                     var chartModel = sheet.Charts.FirstOrDefault(candidate => candidate.Id == chart.Id);
+                    var titleRuns = chartModel is null ? null :
+                        ChartAxisTitleRuns.Read(chartModel.TitleVerbatimXml, chartModel.Title ?? "", workbook.Theme);
+                    var titleLines = titleRuns is null ? null : SplitChartTitleRuns(titleRuns);
+                    var titleLineIndex = 0;
                     foreach (var overlay in chart.TextOverlays)
                     {
+                        if (overlay.Role == PrintChartTextOverlayRole.ChartTitle && titleLines is not null &&
+                            titleLineIndex < titleLines.Count)
+                        {
+                            var line = titleLines[titleLineIndex++];
+                            if (string.Concat(line.Select(run => run.Text)) == overlay.Text)
+                            {
+                                AddRichChartTitleOverlay(chartOps, overlay, line, textMeasurer, pageHeightPoints, scaleX, scaleY);
+                                continue;
+                            }
+                        }
                         var isLayoutText = overlay.Role is
                             PrintChartTextOverlayRole.LegendEntry or
                             PrintChartTextOverlayRole.CategoryTickLabel or
@@ -2924,14 +2938,17 @@ public static partial class WorkbookPdfContentBuilder
                 var px = ToPdfX(chartBounds.Left + x, scaleX);
                 var py = pageHeightPoints - (chartBounds.Top + y - baseline) * scaleY;
                 var color = run.Color is { } c ? ToPdfColor(c) : defaultColor;
-                titleOps.Add(new PdfText(px, py, size * scaleY, ToPdfFontFace(run.Bold == true, run.Italic == true),
+                var runOps = new List<PdfDrawOp>();
+                runOps.Add(new PdfText(px, py, size * scaleY, ToPdfFontFace(run.Bold == true, run.Italic == true),
                     color, run.Text, run.FontFamily ?? PrintChartTextOverlayPlanner.FontFamily));
                 if (run.Underline == true)
-                    titleOps.Add(new PdfLine(px, py - size * scaleY * .12, px + runWidth * scaleX,
+                    runOps.Add(new PdfLine(px, py - size * scaleY * .12, px + runWidth * scaleX,
                         py - size * scaleY * .12, color, Math.Max(.5, size * scaleY / 16)));
                 if (run.Strike)
-                    titleOps.Add(new PdfLine(px, py + size * scaleY * .3, px + runWidth * scaleX,
+                    runOps.Add(new PdfLine(px, py + size * scaleY * .3, px + runWidth * scaleX,
                         py + size * scaleY * .3, color, Math.Max(.5, size * scaleY / 16)));
+                if (run.Opacity >= 1) titleOps.AddRange(runOps);
+                else if (run.Opacity > 0) titleOps.Add(new PdfOpacityGroup(run.Opacity, runOps));
                 x += runWidth;
             }
         }
@@ -5372,6 +5389,56 @@ public static partial class WorkbookPdfContentBuilder
         if (lines.Count > 0)
             ops.Add(new PdfClipGroup(x, y, width, height, lines));
 
+    }
+
+    private static IReadOnlyList<IReadOnlyList<ChartAxisTitleRuns.TitleRun>> SplitChartTitleRuns(
+        IReadOnlyList<ChartAxisTitleRuns.TitleRun> runs)
+    {
+        var lines = new List<List<ChartAxisTitleRuns.TitleRun>> { new() };
+        foreach (var run in runs)
+        {
+            var parts = run.Text.Split('\n');
+            for (var index = 0; index < parts.Length; index++)
+            {
+                if (index > 0) lines.Add(new());
+                if (parts[index].Length > 0) lines[^1].Add(run with { Text = parts[index] });
+            }
+        }
+        return lines.Where(line => line.Count > 0).ToArray();
+    }
+
+    private static void AddRichChartTitleOverlay(List<PdfDrawOp> ops, PrintChartTextOverlayPlan overlay,
+        IReadOnlyList<ChartAxisTitleRuns.TitleRun> runs, ITextMeasurer measurer,
+        double pageHeightPoints, double scaleX, double scaleY)
+    {
+        double Size(ChartAxisTitleRuns.TitleRun run) => run.FontSize ?? overlay.FontSize;
+        double Width(ChartAxisTitleRuns.TitleRun run) => measurer.Measure(run.Text,
+            run.FontFamily ?? PrintChartTextOverlayPlanner.FontFamily, Size(run), run.Bold ?? overlay.Bold, run.Italic == true).Width;
+        var originalWidth = measurer.Measure(overlay.Text, PrintChartTextOverlayPlanner.FontFamily,
+            overlay.FontSize, overlay.Bold, overlay.Italic).Width;
+        var width = runs.Sum(Width);
+        var x = overlay.X + (originalWidth - width) / 2;
+        foreach (var run in runs)
+        {
+            var size = Size(run);
+            var baseline = run.Baseline / 100000d * size;
+            var px = x * scaleX;
+            var py = pageHeightPoints - (overlay.Y + overlay.FontSize - baseline) * scaleY;
+            var color = run.Color is { } c ? ToPdfColor(c) : ToPdfColor(overlay.Color);
+            var runOps = new List<PdfDrawOp>();
+            var runWidth = Width(run);
+            runOps.Add(new PdfText(px, py, size * scaleY, ToPdfFontFace(run.Bold ?? overlay.Bold, run.Italic ?? overlay.Italic),
+                color, run.Text, run.FontFamily ?? PrintChartTextOverlayPlanner.FontFamily));
+            if (run.Underline == true)
+                runOps.Add(new PdfLine(px, py - size * scaleY * .12, px + runWidth * scaleX,
+                    py - size * scaleY * .12, color, Math.Max(.5, size * scaleY / 16)));
+            if (run.Strike)
+                runOps.Add(new PdfLine(px, py + size * scaleY * .3, px + runWidth * scaleX,
+                    py + size * scaleY * .3, color, Math.Max(.5, size * scaleY / 16)));
+            if (run.Opacity >= 1) ops.AddRange(runOps);
+            else if (run.Opacity > 0) ops.Add(new PdfOpacityGroup(run.Opacity, runOps));
+            x += runWidth;
+        }
     }
 
     private static void AddTextOverlay(

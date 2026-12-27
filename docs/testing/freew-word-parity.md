@@ -19,6 +19,12 @@ The pending commits below are not ancestors of this baseline.
 
 ## Remaining work on main
 
+Avalonia 12 does not provide an X11 native drag source. FreeW supplies Xdnd
+source and proxy target support for body content, with copy/move negotiation
+and selection transfer. The Linux gate exercises outgoing copy/move and incoming
+rich text against an independent GTK process. Wayland-native drag transport
+remains a separate gap; X11 support does not establish Wayland parity.
+
 | Area | Gap / boundary | Next verification |
 | --- | --- | --- |
 | Mirrored indents | Model/OOXML, physical-page planner, both hosts and compatibility-value swapping are implemented. WPF falls back with a warning for uncertain list mapping or a list item spanning pages; overlapping columns remain a limitation. | Compare odd/even sheets and [compatibility setting](https://learn.microsoft.com/en-us/openspecs/office_standards/ms-docx/cffc483c-9a5f-4e50-9729-d7d4b8a103b7) against Word. Focused WPF tests passed 28/28 and [Linux gate](https://github.com/freevia-org/FreeX/actions/runs/50619833453) passed both architectures; Word visual equivalence remains unverified. |
@@ -28,6 +34,11 @@ The pending commits below are not ancestors of this baseline.
 | Platform interaction | WPF and Avalonia have separate editing and rendering surfaces; dialog/source tests do not establish native accessibility, IME or print fidelity. | Exercise keyboard, selection, screen reader and clipboard on each OS; compare rendered pages with the same fonts and page settings. |
 
 ## Validation History
+
+- [Linux workflow 52070871683](https://github.com/freevia-org/FreeX/actions/runs/52070871683)
+  passed x64 and arm64 for the incoming Xdnd candidate `9aea5bba01` (PR #1354).
+  ARM64 passed on retry after an IBus input smoke failure; the first attempt
+  did not demonstrate a packaging defect. This is X11 evidence only.
 
 - Historical failed candidate `f88ac99fd3` (`codex/freew-nested-note-anchor-20261220`): five-slice integration
   candidate spanning nested note ownership/activation, exact table-row clipping,

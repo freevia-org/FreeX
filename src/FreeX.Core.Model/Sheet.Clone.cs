@@ -26,6 +26,7 @@ public sealed partial class Sheet
             FrozenCols                    = FrozenCols,
             SplitRow                      = SplitRow,
             SplitColumn                   = SplitColumn,
+            UnalignedSplitPane            = UnalignedSplitPane,
             ViewTopRow                    = ViewTopRow,
             ViewLeftCol                   = ViewLeftCol,
             ActiveRow                     = ActiveRow,

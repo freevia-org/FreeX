@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Input;
+using Free.Shared.Shell.Avalonia;
 using FreeW.App.Avalonia.Editing;
 using FreeW.Core.Model;
 
@@ -7,6 +8,25 @@ namespace FreeW.App.Avalonia.Tests;
 
 public sealed class ExternalTextDropTests
 {
+    [Fact]
+    public async Task Drop_capture_preserves_original_png_bytes_without_a_platform_bitmap()
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var png = Convert.FromBase64String(
+                "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l2cAAAAASUVORK5CYII=");
+            using var transfer = new DataTransfer();
+            var item = new DataTransferItem();
+            item.Set(AvaloniaPlatformClipboard.OriginalPngFormat, png);
+            transfer.Add(item);
+            var content = DocumentView.CaptureDropContent(transfer);
+            content.Image.Should().NotBeNull();
+            content.Image!.PngBytes.Should().Equal(png);
+            content.Image.PngBytes.Should().NotBeSameAs(png);
+        });
+        ran.Should().BeTrue();
+    }
+
     [Fact]
     public async Task Html_drop_preserves_formatting_and_undoes()
     {
