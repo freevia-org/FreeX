@@ -4593,7 +4593,8 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         var slicerFocus = CaptureSlicerFocus();
         var timelineFocus = CaptureTimelineFocus();
         var textBoxEditorHadFocus = _textBoxInlineEditor?.IsFocused == true;
-        var focusedFormControl = (TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() as FormControlVisual)?.Model;
+        var focusedFormVisual = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() as FormControlVisual;
+        var focusedFormControl = focusedFormVisual?.Model;
 
         _sheetGridHost.Content = BuildSheetGrid();
         if (slicerFocus is not null)
@@ -4605,7 +4606,10 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         else if (focusedFormControl is not null &&
                  _sheetGridHost.GetVisualDescendants().OfType<FormControlVisual>()
                      .FirstOrDefault(control => ReferenceEquals(control.Model, focusedFormControl)) is { } replacement)
+        {
+            replacement.RestoreListViewport(focusedFormVisual!);
             replacement.Focus();
+        }
         else if (gridHadFocus)
             MoveFocusToActiveCellBorder();
         _sheetTabsHost.Content = BuildSheetTabs();

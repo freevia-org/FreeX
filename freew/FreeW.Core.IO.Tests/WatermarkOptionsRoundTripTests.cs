@@ -866,6 +866,39 @@ public class WatermarkOptionsRoundTripTests
     }
 
     [Fact]
+    public void NativeWatermark_MixedRunPreservesTextAndRemovesSuffixedDrawing()
+    {
+        var doc = new TextDocument();
+        doc.Page.WatermarkOptions = new WatermarkOptions("DRAFT");
+        using var stream = new MemoryStream();
+        DocxWriter.Write(doc, stream);
+        stream.Position = 0;
+        using (var zip = new ZipArchive(stream, ZipArchiveMode.Update, leaveOpen: true))
+        {
+            var entry = zip.GetEntry("word/header1.xml")!;
+            XDocument xml;
+            using (var reader = entry.Open()) xml = XDocument.Load(reader);
+            XNamespace w = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+            XNamespace v = "urn:schemas-microsoft-com:vml";
+            var shape = xml.Descendants(v + "shape").Single();
+            shape.SetAttributeValue("id", "PowerPlusWaterMarkObject357476642");
+            var run = shape.Ancestors(w + "r").First();
+            run.AddFirst(new XElement(w + "t", "Visible header"));
+            entry.Delete();
+            var replacement = zip.CreateEntry("word/header1.xml");
+            using var output = replacement.Open();
+            xml.Save(output);
+            zip.GetEntry("docProps/custom.xml")?.Delete();
+        }
+        stream.Position = 0;
+        var loaded = DocxReader.Read(stream);
+        loaded.Page.WatermarkOptions!.Text.Should().Be("DRAFT");
+        loaded.Header!.PlainText.Should().Be("Visible header");
+        loaded.Header.Paragraphs.SelectMany(p => p.Runs).Should().NotContain(r => r.Shape != null);
+        RoundTrip(loaded).Header!.PlainText.Should().Be("Visible header");
+    }
+
+    [Fact]
     public void PictureWatermark_EmitsHeaderRelationshipAndMedia()
     {
         var doc = new TextDocument();

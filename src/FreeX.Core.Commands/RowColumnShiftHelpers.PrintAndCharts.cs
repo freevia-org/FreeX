@@ -137,6 +137,74 @@ internal static partial class RowColumnShiftHelpers
                 }
     }
 
+    /// <summary>
+    /// Excel does not drop a chart series whose value column is deleted: the series stays, with its
+    /// name and values turned into <c>#REF!</c> (and Excel warns about the broken reference). This
+    /// gives each affected column-oriented chart an explicit column mapping for every series (so the
+    /// mapping shift drops just the deleted ones and the survivors keep their identities) and a
+    /// verbatim <c>#REF!</c> series for each deleted one -- the same shape FreeX loads from an Excel
+    /// file saved after such a delete. Charts whose category column is deleted, that lose every
+    /// series, or that already carry column mappings or verbatim/embedded series data keep the old
+    /// behavior.
+    /// </summary>
+    internal static List<ChartSeriesBeforeReferenceErrors>? KeepDeletedChartSeriesAsReferenceErrors(Workbook workbook, Sheet dataSheet, uint start, uint count)
+    {
+        List<ChartSeriesBeforeReferenceErrors>? previous = null;
+        var end = start + count - 1;
+        var sheetReference = SheetNameFormatter.QuoteIfNeeded(dataSheet.Name);
+        foreach (var hostSheet in workbook.Sheets)
+        foreach (var chart in hostSheet.Charts)
+        {
+            var range = chart.DataRange;
+            if (range.Start.Sheet != dataSheet.Id || chart.SeriesInRows || chart.IsPivotChart ||
+                chart.Type is ChartType.Scatter or ChartType.Bubble or ChartType.Stock ||
+                chart.SeriesColumnMappings.Count > 0 ||
+                chart.VerbatimSeriesFormulas is { Count: > 0 } || chart.EmbeddedSeriesData is { Count: > 0 })
+            {
+                continue;
+            }
+
+            var hasCategoryColumn = chart.FirstColIsCategories && range.End.Col > range.Start.Col;
+            if (hasCategoryColumn && range.Start.Col >= start && range.Start.Col <= end)
+                continue;
+
+            var dataStart = hasCategoryColumn ? range.Start.Col + 1 : range.Start.Col;
+            var series = ChartSeriesColumnPolicy.GetCurrentSeriesColumns(chart, dataStart, range.End.Col);
+            var deleted = series.Where(item => item.Column >= start && item.Column <= end).ToList();
+            if (deleted.Count == 0 || deleted.Count == series.Count)
+                continue;
+
+            (previous ??= []).Add(new(chart, chart.SeriesColumnMappings, chart.VerbatimSeriesFormulas));
+            chart.SeriesColumnMappings = series
+                .Select(item => new ChartSeriesColumnMapping(item.SeriesIndex, item.Column))
+                .ToList();
+            chart.VerbatimSeriesFormulas = deleted
+                .Select(item => new ChartSeriesVerbatimFormulas(
+                    item.SeriesIndex,
+                    ValFormula: sheetReference + "!#REF!",
+                    CatFormula: null,
+                    TxFormula: chart.FirstRowIsHeader ? sheetReference + "!#REF!" : null))
+                .ToList();
+        }
+
+        return previous;
+    }
+
+    internal sealed record ChartSeriesBeforeReferenceErrors(
+        ChartModel Chart,
+        List<ChartSeriesColumnMapping> SeriesColumnMappings,
+        List<ChartSeriesVerbatimFormulas>? VerbatimSeriesFormulas);
+
+    /// <summary>Undo for <see cref="KeepDeletedChartSeriesAsReferenceErrors"/>.</summary>
+    internal static void RestoreChartSeriesBeforeReferenceErrors(List<ChartSeriesBeforeReferenceErrors>? previous)
+    {
+        foreach (var entry in previous ?? [])
+        {
+            entry.Chart.SeriesColumnMappings = entry.SeriesColumnMappings;
+            entry.Chart.VerbatimSeriesFormulas = entry.VerbatimSeriesFormulas;
+        }
+    }
+
     /// <summary>Column analogue of <see cref="CollapseDeletedChartRowRange"/>.</summary>
     private static GridRange CollapseDeletedChartColumnRange(GridRange original, uint start)
     {
