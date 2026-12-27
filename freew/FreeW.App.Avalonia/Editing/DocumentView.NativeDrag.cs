@@ -46,6 +46,7 @@ public sealed partial class DocumentView
         var canMove = CanMoveNativeSelection();
         var version = _nativeDragDocumentVersion;
         var originalDocument = _doc;
+        var clickPosition = _bodyDragPressPos;
         _nativeBodyDragSource = source;
         _nativeBodyDropHandled = false;
         var pointer = _bodyDragPointer;
@@ -55,7 +56,7 @@ public sealed partial class DocumentView
         _bodyDragPress = null;
         Cursor = Cursor.Default;
         pointer?.Capture(null);
-        RunNativeBodyDrag(press, content, source, originalDocument, version, canMove);
+        RunNativeBodyDrag(press, content, source, originalDocument, version, canMove, clickPosition);
     }
 
     internal bool CanMoveNativeSelection()
@@ -69,11 +70,12 @@ public sealed partial class DocumentView
 
     private async void RunNativeBodyDrag(
         PointerPressedEventArgs press, Free.Shared.AppServices.PlatformClipboardContent content,
-        (DocPosition Start, DocPosition End) source, TextDocument document, long version, bool canMove)
+        (DocPosition Start, DocPosition End) source, TextDocument document, long version, bool canMove,
+        DocPosition clickPosition)
     {
         try
         {
-            using var transfer = AvaloniaPlatformClipboard.BuildDataTransfer(content, out var bitmap);
+            var transfer = AvaloniaPlatformClipboard.BuildDataTransfer(content, out var bitmap);
             using (bitmap)
             {
                 var allowed = DragDropEffects.Copy | (canMove ? DragDropEffects.Move : DragDropEffects.None);
@@ -84,6 +86,14 @@ public sealed partial class DocumentView
                     && ReferenceEquals(document, _doc) && version == _nativeDragDocumentVersion
                     && NormalizedSelection() == source && !IsEditingLocked)
                     DeleteSelection();
+                else if (effect == DragDropEffects.None && !_nativeBodyDropHandled
+                    && ReferenceEquals(document, _doc) && version == _nativeDragDocumentVersion
+                    && NormalizedSelection() == source)
+                {
+                    // A press on selected text without a completed drag is a normal caret click.
+                    _selectionAnchor = _caret = clickPosition;
+                    CaretMoved?.Invoke();
+                }
             }
         }
         catch (Exception ex)

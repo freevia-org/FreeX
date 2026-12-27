@@ -23640,6 +23640,7 @@ public sealed partial class DocumentView : Control
             {
                 _bodyDragPress = e;
                 e.Handled = true;
+                StartNativeBodyDrag();
                 return;
             }
             _bodyDragPending = false;
