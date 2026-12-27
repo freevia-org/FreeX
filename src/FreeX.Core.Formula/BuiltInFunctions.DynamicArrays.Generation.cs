@@ -61,13 +61,21 @@ public static partial class BuiltInFunctions
         return new RangeValue(cells);
     }
 
+    private static bool TryGetRandArrayControl(ScalarValue value, out ScalarValue scalar, out ScalarValue error)
+    {
+        if (!TryGetScalarControlArgument(value, out scalar, out error)) return false;
+        // A blank cell in a supplied reference is zero, unlike an omitted argument.
+        if (value is RangeValue && scalar is BlankValue) scalar = new NumberValue(0);
+        return true;
+    }
+
     private static ScalarValue RandArray(IReadOnlyList<ScalarValue> args, IEvalContext ctx)
     {
-        if (!TryGetScalarControlArgument(args.Count > 0 ? args[0] : BlankValue.Instance, out var rowsArg, out var rowsError)) return rowsError;
-        if (!TryGetScalarControlArgument(args.Count > 1 ? args[1] : BlankValue.Instance, out var colsArg, out var colsError)) return colsError;
-        if (!TryGetScalarControlArgument(args.Count > 2 ? args[2] : BlankValue.Instance, out var minArg, out var minError)) return minError;
-        if (!TryGetScalarControlArgument(args.Count > 3 ? args[3] : BlankValue.Instance, out var maxArg, out var maxError)) return maxError;
-        if (!TryGetScalarControlArgument(args.Count > 4 ? args[4] : BlankValue.Instance, out var wholeNumberArg, out var wholeNumberError)) return wholeNumberError;
+        if (!TryGetRandArrayControl(args.Count > 0 ? args[0] : BlankValue.Instance, out var rowsArg, out var rowsError)) return rowsError;
+        if (!TryGetRandArrayControl(args.Count > 1 ? args[1] : BlankValue.Instance, out var colsArg, out var colsError)) return colsError;
+        if (!TryGetRandArrayControl(args.Count > 2 ? args[2] : BlankValue.Instance, out var minArg, out var minError)) return minError;
+        if (!TryGetRandArrayControl(args.Count > 3 ? args[3] : BlankValue.Instance, out var maxArg, out var maxError)) return maxError;
+        if (!TryGetRandArrayControl(args.Count > 4 ? args[4] : BlankValue.Instance, out var wholeNumberArg, out var wholeNumberError)) return wholeNumberError;
 
         double rowsD = rowsArg is not BlankValue ? ToNumber(rowsArg) : 1;
         double colsD = colsArg is not BlankValue ? ToNumber(colsArg) : 1;

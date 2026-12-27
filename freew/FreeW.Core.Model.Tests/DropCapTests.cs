@@ -157,7 +157,7 @@ public class DropCapTests
     }
 
     [Fact]
-    public void ClearFormatting_ResetsEveryRunToDefault_PreservingText()
+    public void ClearFormatting_PreservesUnrelatedRunFormatting()
     {
         var doc = new TextDocument();
         var paragraph = new Paragraph();
@@ -169,7 +169,9 @@ public class DropCapTests
         DropCap.ClearFormatting(paragraph);
 
         paragraph.PlainText.Should().Be("Bold and italic");
-        paragraph.Runs.Should().OnlyContain(r => r.Formatting == RunFormatting.Default);
+        paragraph.Runs[0].Formatting.Bold.Should().BeFalse();
+        paragraph.Runs[1].Formatting.Italic.Should().BeTrue();
+        paragraph.Runs[1].Formatting.ColorHex.Should().Be("#FF0000");
         paragraph.DropCap.Should().BeNull();
     }
 
@@ -187,6 +189,8 @@ public class DropCapTests
 
         paragraph.Runs.Should().HaveCount(3);
         paragraph.Runs.Select(r => r.Text).Should().Equal("one", "two", "three");
-        paragraph.Runs.Should().OnlyContain(r => r.Formatting == RunFormatting.Default);
+        paragraph.Runs[0].Formatting.Underline.Should().BeTrue();
+        paragraph.Runs[1].Formatting.Strikethrough.Should().BeTrue();
+        paragraph.Runs[2].Formatting.AllCaps.Should().BeTrue();
     }
 }

@@ -19,8 +19,8 @@ public sealed record DropCapLayoutIntent(
 
 /// <summary>
 /// Pure, view-independent paragraph run operations for the Home/Insert ribbon: applying a drop cap
-/// (an enlarged, bold leading letter), retaining shared layout intent, and clearing all run formatting
-/// back to the document default. Both operate on a model <see cref="Paragraph"/> in place so they are
+/// (an enlarged, bold leading letter), retaining shared layout intent, and removing the cap
+/// without clearing unrelated formatting. Both operate on a model <see cref="Paragraph"/> in place so they are
 /// testable without WPF; the editor wires them through its undo/redo bus and re-renders.
 /// </summary>
 public static class DropCap
@@ -105,16 +105,28 @@ public static class DropCap
     }
 
     /// <summary>
-    /// Clears all character formatting in <paramref name="paragraph"/> and removes any retained
-    /// drop-cap layout intent: every run's <see cref="Run.Formatting"/> is reset to
-    /// <see cref="RunFormatting.Default"/> while its text (and any run-level marks such as hyperlinks)
-    /// is preserved. Mutates the paragraph in place.
+    /// Removes the drop-cap layout and restores the cap's overridden properties from the adjacent
+    /// text run. Other runs and their formatting are left untouched.
     /// </summary>
     public static void ClearFormatting(Paragraph paragraph)
     {
         ArgumentNullException.ThrowIfNull(paragraph);
-        foreach (var run in paragraph.Runs)
-            run.Formatting = RunFormatting.Default;
+        if (paragraph.DropCap is null)
+            return;
+
+        var index = paragraph.Runs.FindIndex(run => run.Text.Length > 0);
+        if (index >= 0)
+        {
+            var cap = paragraph.Runs[index];
+            var following = paragraph.Runs.Skip(index + 1).FirstOrDefault(run => run.Text.Length > 0);
+            var original = following?.Formatting ?? RunFormatting.Default;
+            cap.Formatting = cap.Formatting with
+            {
+                Bold = original.Bold,
+                FontSizePt = original.FontSizePt,
+                FontFamily = original.FontFamily,
+            };
+        }
         paragraph.DropCap = null;
     }
 
