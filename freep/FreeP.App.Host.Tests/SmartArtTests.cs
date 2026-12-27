@@ -6319,6 +6319,20 @@ public sealed class SmartArtTests : IDisposable
             .Should().Equal("Group", "First", "Second");
     }
 
+    [Fact]
+    public void ThemePictureGrid_OutlineEditRemainsLiveInCompositor()
+    {
+        var path = MakeSmartArtPptxWithNodeTree(
+            layoutUniqueId: "urn:microsoft.com/office/officeart/2011/layout/ThemePictureGrid",
+            nodes: [("a", "Feature"), ("b", "Second")], parOfConnections: []);
+        var pres = PptxPackageReader.Read(path);
+        var data = pres.Slides[0].Shapes.First(s => s.Kind == SlideShapeKind.SmartArt).SmartArt!.Data!;
+        SmartArtEditingPlanner.Apply(data, SmartArtNodeEditIntent.AddSiblingAfter("b", "Third")).Applied.Should().BeTrue();
+        var shapes = SlideCompositor.Compose(pres, pres.Slides[0]).OfType<DrawOp.Shape>();
+        shapes.Select(s => s.Text?.Paragraphs.FirstOrDefault()?.Runs.FirstOrDefault()?.Text)
+            .Should().Contain("Third");
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
