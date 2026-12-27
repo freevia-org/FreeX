@@ -23973,7 +23973,26 @@ public sealed partial class DocumentView : Control
             e.Handled = true;
     }
 
-    public void EndTypingUndoGroup() => _bus.EndTypingGroup();
+    private long _typingVersion;
+    private long _typingTime;
+    private object? _typingCaret;
+
+    public void EndTypingUndoGroup()
+    {
+        _typingVersion = 0;
+        _bus.EndTypingGroup();
+    }
+
+    private object? CaptureTypingCaret()
+    {
+        if (_nestedCaret is not null || _shapeCaret is not null || SelectedCellRange is not null)
+            return null;
+        if (_cellCaret is { } cell)
+            return HasCellTextSelection() ? null : (object)("cell", cell);
+        if (_hfCaret is { } hf)
+            return _hfSelectionAnchor is { } anchor && !anchor.Equals(hf) ? null : ("header-footer", hf);
+        return NormalizedSelection() is null ? (object)("body", _caret) : null;
+    }
 
     protected override void OnTextInput(TextInputEventArgs e)
     {
@@ -23993,6 +24012,7 @@ public sealed partial class DocumentView : Control
 
         if (_shapeCaret is not null)
         {
+            EndTypingUndoGroup();
             if (!string.IsNullOrEmpty(e.Text) && e.Text != "\r" && e.Text != "\n")
                 InsertText(e.Text);
             e.Handled = true;
@@ -24015,7 +24035,34 @@ public sealed partial class DocumentView : Control
             return;
         }
 
-        InsertUserText(e.Text);
+        if (_cellCaret is not null || _hfCaret is not null)
+        {
+            _bus.EndTypingGroup();
+            var singleCharacter = e.Text.Length == 1 && !char.IsControl(e.Text[0]);
+            var location = CaptureTypingCaret();
+            var before = _bus.HistoryVersion;
+            var now = Environment.TickCount64;
+            var adjacent = singleCharacter && location is not null && _typingVersion != 0 && before == _typingVersion
+                && location.Equals(_typingCaret) && now - _typingTime <= 1500;
+            InsertText(e.Text);
+            var after = _bus.HistoryVersion;
+            var end = CaptureTypingCaret();
+            if (singleCharacter && end is not null && after != before && !_bus.IsUndoGroupOpen)
+            {
+                if (adjacent)
+                    _bus.TryCoalesceTyping(before, after);
+                _typingVersion = _bus.HistoryVersion;
+                _typingCaret = end;
+                _typingTime = now;
+            }
+            else
+                EndTypingUndoGroup();
+        }
+        else
+        {
+            _typingVersion = 0;
+            InsertUserText(e.Text);
+        }
         e.Handled = true;
     }
 
