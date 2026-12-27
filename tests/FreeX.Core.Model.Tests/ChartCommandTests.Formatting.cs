@@ -622,6 +622,7 @@ public sealed partial class ChartCommandTests
             new CellAddress(sheet.Id, 1, 1),
             new CellAddress(sheet.Id, 3, 3));
         new AddChartCommand(sheet.Id, range, ChartType.Column, "Sales").Apply(ctx);
+        var originalTitleFontSize = sheet.Charts[0].ChartTitleFontSize;
 
         var command = new SetChartLayoutCommand(
             sheet.Id,
@@ -646,7 +647,7 @@ public sealed partial class ChartCommandTests
         command.Apply(ctx).Success.Should().BeTrue();
 
         var chart = sheet.Charts[0];
-        chart.ChartTitleFontSize.Should().Be(6);
+        chart.ChartTitleFontSize.Should().Be(originalTitleFontSize);
         chart.XAxisMinimum.Should().BeNull();
         chart.XAxisMaximum.Should().BeNull();
         chart.XAxisMajorUnit.Should().BeNull();
