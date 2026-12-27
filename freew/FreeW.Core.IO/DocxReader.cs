@@ -1191,6 +1191,7 @@ public static partial class DocxReader
                 if (p.Attribute(W14 + "paraId")?.Value is { Length: > 0 } pid)
                     paraId = pid;
             }
+            comment.ParagraphId = paraId;
             if (comment.Content.Count == 0)
                 comment.Content.Add(new Paragraph());
             flat.Add((comment, paraId));
@@ -1201,7 +1202,7 @@ public static partial class DocxReader
         // top-level comment keyed in document.Comments. A top-level comment is resolved when its own
         // commentEx is marked done. Comments whose parent cannot be resolved fall back to top-level so
         // nothing is lost.
-        var byParaId = new Dictionary<string, Comment>(StringComparer.Ordinal);
+        var byParaId = new Dictionary<string, Comment>(StringComparer.OrdinalIgnoreCase);
         foreach (var (comment, paraId) in flat)
             if (paraId is { Length: > 0 })
                 byParaId[paraId] = comment;
@@ -1230,7 +1231,7 @@ public static partial class DocxReader
     /// </summary>
     private static Dictionary<string, (string? ParentParaId, bool Done)> ReadCommentsExtended(ZipArchive archive)
     {
-        var map = new Dictionary<string, (string?, bool)>(StringComparer.Ordinal);
+        var map = new Dictionary<string, (string?, bool)>(StringComparer.OrdinalIgnoreCase);
         var root = LoadPart(archive, "word/commentsExtended.xml")?.Root;
         if (root is null)
             return map;

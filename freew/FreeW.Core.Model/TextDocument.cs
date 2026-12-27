@@ -1679,6 +1679,9 @@ public sealed class Comment(int id)
 {
     public int Id { get; } = id;
 
+    /// <summary>Original w14:paraId of the final comment paragraph, used by modern Word comment metadata.</summary>
+    public string? ParagraphId { get; set; }
+
     /// <summary>The comment author's display name (w:author). Empty when unknown.</summary>
     public string Author { get; set; } = string.Empty;
 

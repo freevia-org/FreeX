@@ -3298,6 +3298,7 @@ public static class MailMerge
     {
         var clone = new Comment(source.Id)
         {
+            ParagraphId = source.ParagraphId,
             Author = source.Author,
             Initials = source.Initials,
             DateXml = source.DateXml,

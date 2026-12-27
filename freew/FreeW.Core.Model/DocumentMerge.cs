@@ -746,6 +746,7 @@ public static class DocumentMerge
     {
         var clone = new Comment(mapId(source.Id))
         {
+            ParagraphId = source.ParagraphId,
             Author = source.Author,
             Initials = source.Initials,
             DateXml = source.DateXml,
