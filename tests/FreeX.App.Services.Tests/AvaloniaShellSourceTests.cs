@@ -2440,7 +2440,9 @@ public sealed class AvaloniaShellSourceTests
         source.Should().Contain("DataValidationDialogPlanner.DefaultOperatorForType(SelectedType())");
         source.Should().Contain("DataValidationDialogPlanner.CreateVisibilityPlan(");
         source.Should().Contain("DataValidationDialogPlanner.ValidateCriteria(");
-        source.Should().Contain("DataValidationDialogPlanner.CreateRule(new DataValidationRuleEditorInput");
+        source.Should().Contain("var input = new DataValidationRuleEditorInput");
+        source.Should().Contain("DataValidationDialogPlanner.ValidateMessageLengths(input)");
+        source.Should().Contain("DataValidationDialogPlanner.CreateRule(input)");
         source.Should().Contain("DataValidationDisplayTextPlanner.GetAlertStyleMetadata()");
         source.Should().NotContain("CreateDefaultDataValidationRule");
         source.Should().NotContain("GetDefaultDataValidationOperator");
