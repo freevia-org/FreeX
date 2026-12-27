@@ -238,8 +238,8 @@ public sealed class DocumentTableEditingCoordinator
 
     /// <summary>
     /// Expands renderer-native selection endpoints into canonical row-major model cell addresses.
-    /// Grid-spanned cells are emitted once, reversed endpoints are normalized, and cross-table or
-    /// invalid endpoint ranges are rejected.
+    /// The rectangle is closed over horizontal and vertical merged cells, reversed endpoints are
+    /// normalized, and cross-table or invalid endpoint ranges are rejected.
     /// </summary>
     public IReadOnlyList<DocumentTableCellAddress> AddressesInRange(
         DocumentTableCellAddress anchor,
@@ -247,26 +247,77 @@ public sealed class DocumentTableEditingCoordinator
     {
         if (anchor.BlockIndex != active.BlockIndex
             || !TryResolveCell(anchor, out var table, out _)
-            || !TryResolveCell(active, out _, out _))
+            || !TryResolveCell(active, out _, out _)
+            || TableGridProjection.At(table, anchor.RowIndex, anchor.GridColumn) is not { } anchorCell
+            || TableGridProjection.At(table, active.RowIndex, active.GridColumn) is not { } activeCell)
         {
             return Array.Empty<DocumentTableCellAddress>();
         }
 
         var minRow = Math.Min(anchor.RowIndex, active.RowIndex);
         var maxRow = Math.Max(anchor.RowIndex, active.RowIndex);
-        var minColumn = Math.Min(anchor.GridColumn, active.GridColumn);
-        var maxColumn = Math.Max(anchor.GridColumn, active.GridColumn);
+        var minColumn = Math.Min(anchorCell.StartColumn, activeCell.StartColumn);
+        var maxColumn = Math.Max(anchorCell.EndColumnExclusive, activeCell.EndColumnExclusive) - 1;
+        var projectedRows = new Dictionary<int, IReadOnlyList<TableGridCellProjection>>();
+        IReadOnlyList<TableGridCellProjection> ProjectedRow(int rowIndex)
+        {
+            if (!projectedRows.TryGetValue(rowIndex, out var projected))
+            {
+                projected = TableGridProjection.ProjectRow(table.Rows[rowIndex]);
+                projectedRows.Add(rowIndex, projected);
+            }
+
+            return projected;
+        }
+
+        // A merge can pull another merge into the rectangle, so expand until every boundary stops
+        // moving. This is shared model-coordinate normalization; hosts retain their own selection
+        // gestures and painting.
+        var changed = true;
+        while (changed)
+        {
+            changed = false;
+            for (var rowIndex = minRow; rowIndex <= maxRow; rowIndex++)
+            {
+                foreach (var projected in ProjectedRow(rowIndex))
+                {
+                    if (!Intersects(projected, minColumn, maxColumn))
+                        continue;
+
+                    changed |= ExpandColumns(projected, ref minColumn, ref maxColumn);
+                    if (projected.Cell.VerticalMerge == VerticalMergeState.None)
+                        continue;
+
+                    foreach (var merged in VerticalMergeComponent(
+                        ProjectedRow,
+                        table.Rows.Count,
+                        rowIndex,
+                        projected))
+                    {
+                        if (merged.RowIndex < minRow)
+                        {
+                            minRow = merged.RowIndex;
+                            changed = true;
+                        }
+                        if (merged.RowIndex > maxRow)
+                        {
+                            maxRow = merged.RowIndex;
+                            changed = true;
+                        }
+                        changed |= ExpandColumns(merged.Cell, ref minColumn, ref maxColumn);
+                    }
+                }
+            }
+        }
+
         var addresses = new List<DocumentTableCellAddress>();
 
         for (var rowIndex = minRow; rowIndex <= maxRow; rowIndex++)
         {
-            foreach (var projected in TableGridProjection.ProjectRow(table.Rows[rowIndex]))
+            foreach (var projected in ProjectedRow(rowIndex))
             {
-                if (projected.EndColumnExclusive <= minColumn
-                    || projected.StartColumn > maxColumn)
-                {
+                if (!Intersects(projected, minColumn, maxColumn))
                     continue;
-                }
 
                 addresses.Add(new DocumentTableCellAddress(
                     anchor.BlockIndex,
@@ -277,6 +328,76 @@ public sealed class DocumentTableEditingCoordinator
 
         return addresses;
     }
+
+    private static bool Intersects(TableGridCellProjection projected, int minColumn, int maxColumn) =>
+        projected.EndColumnExclusive > minColumn && projected.StartColumn <= maxColumn;
+
+    private static bool ExpandColumns(
+        TableGridCellProjection projected,
+        ref int minColumn,
+        ref int maxColumn)
+    {
+        var previousMin = minColumn;
+        var previousMax = maxColumn;
+        minColumn = Math.Min(minColumn, projected.StartColumn);
+        maxColumn = Math.Max(maxColumn, projected.EndColumnExclusive - 1);
+        return minColumn != previousMin || maxColumn != previousMax;
+    }
+
+    private static IReadOnlyList<(int RowIndex, TableGridCellProjection Cell)> VerticalMergeComponent(
+        Func<int, IReadOnlyList<TableGridCellProjection>> projectRow,
+        int rowCount,
+        int rowIndex,
+        TableGridCellProjection seed)
+    {
+        var component = new List<(int RowIndex, TableGridCellProjection Cell)>();
+        var pending = new Queue<(int RowIndex, TableGridCellProjection Cell)>();
+        var visited = new HashSet<(int RowIndex, int CellIndex)>();
+        pending.Enqueue((rowIndex, seed));
+
+        while (pending.TryDequeue(out var current))
+        {
+            if (!visited.Add((current.RowIndex, current.Cell.CellIndex)))
+                continue;
+            component.Add(current);
+
+            if (current.Cell.Cell.VerticalMerge == VerticalMergeState.Continue
+                && current.RowIndex > 0)
+            {
+                foreach (var above in projectRow(current.RowIndex - 1))
+                {
+                    if (above.Cell.VerticalMerge != VerticalMergeState.None
+                        && HasSameGridInterval(above, current.Cell))
+                    {
+                        pending.Enqueue((current.RowIndex - 1, above));
+                    }
+                }
+            }
+
+            if (current.Cell.Cell.VerticalMerge != VerticalMergeState.None
+                && current.RowIndex + 1 < rowCount)
+            {
+                foreach (var below in projectRow(current.RowIndex + 1))
+                {
+                    if (below.Cell.VerticalMerge == VerticalMergeState.Continue
+                        && HasSameGridInterval(current.Cell, below))
+                    {
+                        pending.Enqueue((current.RowIndex + 1, below));
+                    }
+                }
+            }
+        }
+
+        return component;
+    }
+
+    // OOXML vertical-merge members must occupy the same logical grid columns. Compare normalized
+    // projections, not raw cell indices, so GridBefore is still honored.
+    private static bool HasSameGridInterval(
+        TableGridCellProjection first,
+        TableGridCellProjection second) =>
+        first.StartColumn == second.StartColumn
+        && first.EndColumnExclusive == second.EndColumnExclusive;
 
     /// <summary>
     /// Expands a semantic border preset over a renderer-native table selection. Selection endpoints
