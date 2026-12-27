@@ -14377,7 +14377,7 @@ public sealed partial class DocumentView : Control
         if (table.TextWrapping || table.Rows.Count == 0)
             return 0;
 
-        var widths = ComputeColumnWidths(table, Math.Max(1, table.ColumnCount), textWidth);
+        var widths = ComputeColumnWidths(table, Math.Max(1, TableColumnLayoutPlanner.ResolveGridColumnCount(table)), textWidth);
         var plan = DocumentViewLayoutPlanner.BuildTableLayoutPlan(
             table, page: _doc.Page,
             firstPageLeadingContentHeightDip: DocumentViewLayoutPlanner.EstimateLeadingContentHeightDip(_doc, blockIndex));
@@ -14436,7 +14436,7 @@ public sealed partial class DocumentView : Control
 
     private void LayoutTablePaged(int blockIndex, Table table, double textWidth)
     {
-        var cols = Math.Max(1, table.ColumnCount);
+        var cols = Math.Max(1, TableColumnLayoutPlanner.ResolveGridColumnCount(table));
         var colWidths = ComputeColumnWidths(table, cols, textWidth);
         // AV-COL-NONTXT AG1: build columnLeft[] as offsets from _contentLeft (column-0 base).
         // Each row re-applies the per-row column shift after reserving its Y slot.

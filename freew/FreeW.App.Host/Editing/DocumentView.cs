@@ -11589,11 +11589,7 @@ public sealed partial class DocumentView : RichTextBox
         // share ResolveRenderedTableColumnWidths already carves out of the grid for the two edges.
         if (flowCellSpacingDip > 0)
             wpf.Padding = new Thickness(flowCellSpacingDip / 2);
-        var columns = table.ColumnCount;
-        // A row that skips leading grid columns (w:gridBefore) pushes its cells right, so the grid is wider
-        // than the widest cell count.
-        if (table.Rows.Any(row => row.GridBefore > 0))
-            columns = Math.Max(columns, TableGridProjection.TableWidth(table));
+        var columns = TableColumnLayoutPlanner.ResolveGridColumnCount(table);
         var columnWidthsDip = ResolveRenderedTableColumnWidths(
             table, document, columns, autoFitColumnWidthsDip, flowCellSpacingDip);
         for (var c = 0; c < columns; c++)
