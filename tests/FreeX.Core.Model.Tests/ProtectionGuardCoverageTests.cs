@@ -456,6 +456,10 @@ public class ProtectionGuardCoverageTests
     private static readonly Dictionary<string, Func<Workbook, Sheet, IWorkbookCommand>>
         SheetProtectedFactoryMap = new(StringComparer.Ordinal)
         {
+            ["AddWordArtCommand"] = (_, s) => new AddWordArtCommand(
+                s.Id, new CellAddress(s.Id, 1, 1), "WordArt",
+                new CellColor(0, 0, 0), new CellColor(0, 0, 0), new CellColor(0, 0, 0)),
+
             ["SetTimelineScrollPositionCommand"] = CreateTimelineScrollForProtectionTest,
             // Chart and sparkline edits require the Edit Objects permission.
             ["AddChartSeriesReferenceCommand"] = (wb, sheet) => new AddChartSeriesReferenceCommand(sheet.Id, AddChartForProtectionTest(sheet), "A1", "A2"),
