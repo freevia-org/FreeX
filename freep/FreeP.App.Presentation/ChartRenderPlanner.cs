@@ -2546,9 +2546,12 @@ public static partial class ChartRenderPlanner
 
         if (trendline.DisplayRSquared)
         {
-            double mean = fitSamples.Average(item => item.Y);
-            double total = fitSamples.Sum(item => Math.Pow(item.Y - mean, 2));
-            double residual = fitSamples.Sum(item => Math.Pow(item.Y - evaluator!(item.X), 2));
+            // Exponential and power fits minimize error in log(Y), not in Y.
+            bool logarithmicResponse = trendline.Type is ChartTrendlineType.Exponential or ChartTrendlineType.Power;
+            double Response(double y) => logarithmicResponse ? Math.Log(y) : y;
+            double mean = fitSamples.Average(item => Response(item.Y));
+            double total = fitSamples.Sum(item => Math.Pow(Response(item.Y) - mean, 2));
+            double residual = fitSamples.Sum(item => Math.Pow(Response(item.Y) - Response(evaluator!(item.X)), 2));
             double rSquared = total > 1e-12 ? Math.Clamp(1.0 - residual / total, 0.0, 1.0) : 1.0;
             labels.Add(new ChartTextPlan(
                 $"R^2 = {rSquared.ToString("0.###", CultureInfo.InvariantCulture)}",
