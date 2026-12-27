@@ -196,6 +196,32 @@ public sealed class ChartSecondaryAxisFormatTests
     }
 
     [Fact]
+    public void Secondary_label_color_edit_and_clear_restore_theme_on_undo()
+    {
+        var (chart, context, sheet) = AddChart();
+        var theme = new WorkbookThemeColorReference(WorkbookThemeColorSlot.Accent2);
+        chart.SecondaryAxisLabelTextThemeColor = theme;
+        var change = new SetChartLayoutCommand(sheet.Id, chart.Id, new ChartLayoutOptions
+        {
+            SecondaryAxisLabelTextColor = new CellColor(12, 34, 56)
+        });
+        change.Apply(context).Success.Should().BeTrue();
+        chart.SecondaryAxisLabelTextColor.Should().Be(new CellColor(12, 34, 56));
+        chart.SecondaryAxisLabelTextThemeColor.Should().BeNull();
+        var clear = new SetChartLayoutCommand(sheet.Id, chart.Id, new ChartLayoutOptions
+        {
+            ClearSecondaryAxisLabelTextColor = true
+        });
+        clear.Apply(context).Success.Should().BeTrue();
+        chart.SecondaryAxisLabelTextColor.Should().BeNull();
+        clear.Revert(context);
+        chart.SecondaryAxisLabelTextColor.Should().Be(new CellColor(12, 34, 56));
+        change.Revert(context);
+        chart.SecondaryAxisLabelTextThemeColor.Should().Be(theme);
+        chart.SecondaryAxisLabelTextColor.Should().BeNull();
+    }
+
+    [Fact]
     public void Secondary_axis_dialog_preserves_inherited_ticks_and_applies_explicit_edits()
     {
         var (chart, context, sheet) = AddChart();

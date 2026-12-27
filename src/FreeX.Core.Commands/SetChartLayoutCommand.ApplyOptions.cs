@@ -125,6 +125,23 @@ public sealed partial class SetChartLayoutCommand
             chart.SecondaryAxisTitleVerbatimXml = UpdateAxisTitleFormatting(
                 chart.SecondaryAxisTitleVerbatimXml, size: chart.SecondaryAxisTitleFontSize.Value);
         }
+        if (options.ClearSecondaryAxisLabelFontSize) chart.SecondaryAxisLabelFontSize = null;
+        if (options.ClearSecondaryAxisLineThickness) chart.SecondaryAxisLineThickness = null;
+        if (options.ClearSecondaryAxisLabelTextColor)
+        {
+            chart.SecondaryAxisLabelTextColor = null;
+            chart.SecondaryAxisLabelTextThemeColor = null;
+        }
+        if (options.SecondaryAxisLabelTextColor is not null)
+        {
+            chart.SecondaryAxisLabelTextColor = options.SecondaryAxisLabelTextColor;
+            chart.SecondaryAxisLabelTextThemeColor = null;
+        }
+        if (options.SecondaryAxisLabelTextThemeColor is not null)
+        {
+            chart.SecondaryAxisLabelTextThemeColor = options.SecondaryAxisLabelTextThemeColor;
+            chart.SecondaryAxisLabelTextColor = null;
+        }
         if (options.SecondaryAxisLabelFontSize is { } secondaryLabelSize && double.IsFinite(secondaryLabelSize))
             chart.SecondaryAxisLabelFontSize = Math.Clamp(secondaryLabelSize, 6, 72);
         if (options.SecondaryAxisLabelAngle is { } secondaryLabelAngle && double.IsFinite(secondaryLabelAngle))

@@ -370,6 +370,8 @@ public sealed partial class SetChartLayoutCommand
         chart.SecondaryAxisTitleVerbatimXml = snapshot.SecondaryAxisTitleVerbatimXml;
         chart.SecondaryAxisTitleFontSize = snapshot.SecondaryAxisTitleFontSize;
         chart.SecondaryAxisLabelFontSize = snapshot.SecondaryAxisLabelFontSize;
+        chart.SecondaryAxisLabelTextColor = snapshot.SecondaryAxisLabelTextColor;
+        chart.SecondaryAxisLabelTextThemeColor = snapshot.SecondaryAxisLabelTextThemeColor;
         chart.SecondaryAxisLabelAngle = snapshot.SecondaryAxisLabelAngle;
         chart.XAxisTickLabelPosition = snapshot.XAxisTickLabelPosition ?? ChartAxisTickLabelPosition.NextTo;
         chart.YAxisTickLabelPosition = snapshot.YAxisTickLabelPosition ?? ChartAxisTickLabelPosition.NextTo;

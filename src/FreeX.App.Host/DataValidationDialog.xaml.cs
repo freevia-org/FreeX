@@ -29,6 +29,7 @@ public partial class DataValidationDialog : Window
     }
     public DataValidationRangeSelectionRequest? RangeSelectionRequest { get; private set; }
     private readonly Guid _resultId = Guid.NewGuid();
+    private readonly DataValidation? _originalRule;
     private readonly Action<DataValidationRangeSelectionRequest>? _requestRangeSelection;
     private string? _selectionSource;
 
@@ -79,6 +80,7 @@ public partial class DataValidationDialog : Window
             return;
 
         _resultId = existing.Id;
+        _originalRule = existing;
         _existingIsX14 = existing.IsX14;
         _existingNativeAttributes = existing.NativeAttributes;
         _existingNativeChildXmls = existing.NativeChildXmls;
@@ -217,6 +219,20 @@ public partial class DataValidationDialog : Window
         }
 
         var input = CreateRuleEditorInput(type, op, alertStyle);
+        if (DataValidationDialogPlanner.ValidateMessageLengths(input) is { } messageError)
+        {
+            LastValidationError = messageError.Message;
+            var (tab, box) = messageError.Field switch
+            {
+                DvMessageField.PromptTitle => (InputMessageTab, PromptTitleBox),
+                DvMessageField.PromptMessage => (InputMessageTab, PromptMessageBox),
+                DvMessageField.ErrorTitle => (ErrorAlertTab, ErrorTitleBox),
+                _ => (ErrorAlertTab, ErrorMessageBox)
+            };
+            ValidationTabs.SelectedItem = tab;
+            DialogFocus.ShowWarningAndFocus(this, messageError.Message, Title, box);
+            return;
+        }
         Result = DataValidationDialogPlanner.CreateRule(input);
         ApplyToSameSettings = SameSettingsBox.IsChecked == true;
         ClearRequested = ClearRequested && DataValidationDialogPlanner.IsClearAllState(input);
@@ -246,6 +262,7 @@ public partial class DataValidationDialog : Window
             PromptTitle = PromptTitleBox.Text,
             PromptMessage = PromptMessageBox.Text,
             ErrorMessage = ErrorMessageBox.Text,
+            OriginalRule = _originalRule,
             IsX14 = _existingIsX14,
             NativeAttributes = _existingNativeAttributes,
             NativeChildXmls = _existingNativeChildXmls,
