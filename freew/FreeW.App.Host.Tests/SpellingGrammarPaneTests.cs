@@ -73,6 +73,33 @@ public sealed class SpellingGrammarPaneTests
         view.Commands.CanUndo.Should().BeFalse();
     }
 
+    [StaFact]
+    public void Replacing_the_document_while_open_clears_the_session_and_active_issue()
+    {
+        var view = LoadedView("I saw teh cat");
+        var pane = new SpellingGrammarPane(view, (_, _) => { });
+        var root = pane.Build();
+        pane.Start();
+
+        pane.IsVisible.Should().BeTrue();
+        view.Selection.Text.Should().Be("teh");
+        view.IsInactiveSelectionHighlightEnabled.Should().BeTrue();
+
+        view.LoadModel(Document("A clean replacement document"));
+
+        pane.IsVisible.Should().BeTrue();
+        view.Selection.IsEmpty.Should().BeTrue();
+        view.IsInactiveSelectionHighlightEnabled.Should().BeFalse();
+        Texts(root).Should().NotContain("teh");
+        VisibleButtons(root).Should().Equal("Close");
+
+        view.LoadModel(Document("A new teh issue"));
+        pane.Start();
+
+        view.Selection.Text.Should().Be("teh");
+        Texts(root).Should().Contain("teh");
+    }
+
     private static void Click(UIElement root, string label) =>
         Descendants(root).OfType<Button>()
             .Single(button => button.Visibility == Visibility.Visible && Equals(button.Content, label))
@@ -123,5 +150,14 @@ public sealed class SpellingGrammarPaneTests
     {
         view.CommitToModel();
         return view.Model.Blocks.OfType<Paragraph>().Select(paragraph => paragraph.PlainText).ToArray();
+    }
+
+    private static TextDocument Document(params string[] paragraphs)
+    {
+        var doc = TextDocument.CreateEmpty();
+        doc.Blocks.Clear();
+        foreach (var paragraph in paragraphs)
+            doc.Blocks.Add(new Paragraph(paragraph));
+        return doc;
     }
 }

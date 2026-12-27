@@ -1779,6 +1779,7 @@ public sealed partial class DocumentView : RichTextBox
         ResetProofingSessionState();
         Render();
         ExternalEditingSurface?.OnSourceModelReloaded();
+        ProofingDocumentReplaced?.Invoke();
     }
 
     /// <summary>
