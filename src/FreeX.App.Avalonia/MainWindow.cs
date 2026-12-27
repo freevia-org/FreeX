@@ -1670,6 +1670,10 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                     ["Keep Source Column Widths"] = () => RunGuarded(() => PasteSpecialClipboardTextAsync(PasteCellsMode.All, default, "Keep Source Column Widths", keepSourceColumnWidths: true)),
                     ["Values & Source Formatting"] = () => RunGuarded(() => PasteSpecialClipboardTextAsync(PasteCellsMode.All, new PasteSpecialOptions(ContentKind: PasteSpecialContentKind.ValuesAndSourceFormatting), "Values & Source Formatting")),
                     ["Paste Link"] = () => RunGuarded(() => PasteLinkFromClipboardAsync("Paste Link")),
+                    ["Formulas & Number Formatting"] = () => RunGuarded(() => PasteSpecialClipboardTextAsync(PasteCellsMode.All, new PasteSpecialOptions(ContentKind: PasteSpecialContentKind.FormulasAndNumberFormats), "Formulas & Number Formatting")),
+                    ["Keep Source Formatting"] = () => RunGuarded(PasteClipboardTextAsync),
+                    ["No Borders"] = () => RunGuarded(() => PasteSpecialClipboardTextAsync(PasteCellsMode.All, new PasteSpecialOptions(ContentKind: PasteSpecialContentKind.AllExceptBorders), "No Borders")),
+                    ["Values & Number Formatting"] = () => RunGuarded(() => PasteSpecialClipboardTextAsync(PasteCellsMode.All, new PasteSpecialOptions(ContentKind: PasteSpecialContentKind.ValuesAndNumberFormats), "Values & Number Formatting")),
 
                     // Home ▸ Editing ▸ Sort & Filter split-button face (the Home-tab picker id).
                     ["Sort & Filter"] = ToggleAutoFilter,
@@ -29986,7 +29990,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
     /// </summary>
     private void ApplySelectedRangeAccountingFormat(string symbol)
     {
-        var format = FormatCellsNumberFormatPlanner.BuildAccountingFormatFor(2, symbol);
+        var format = HomeNumberFormatDropdownPlanner.ResolveAccountingNumberFormatCode(symbol);
         ApplySelectedRangeNumberFormat(
             format,
             UiText.Get("NumberFormat_AccountingSuccessAction"),

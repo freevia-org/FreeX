@@ -1143,7 +1143,10 @@ private MergeCellContentChoice ShowMergeCellsContentWarningDialog(MergeCellConte
 
     private void AccountingSymbolMenuItem_Click(object sender, RoutedEventArgs e)
     {
-        var symbol = (sender as MenuItem)?.Tag?.ToString();
+        // The declarative ribbon's menu items carry their display label ("Euro (€)") in Tag, so
+        // match the command id first; otherwise the label itself became the currency symbol.
+        var symbol = (sender is MenuItem menuItem ? RibbonMetadata.GetCommandName(menuItem) : null)
+            ?? (sender as MenuItem)?.Tag?.ToString();
         var option = HomeNumberFormatDropdownPlanner.AccountingSymbolOptions.FirstOrDefault(candidate =>
             string.Equals(candidate.CommandId, symbol, StringComparison.Ordinal) ||
             string.Equals(candidate.Label, symbol, StringComparison.Ordinal));

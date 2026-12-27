@@ -90,8 +90,8 @@ public sealed partial class PasteSpecialCommandTests
             sourceAreas: sourceAreas);
 
         linkedCells.Should().HaveCount(2, "only the two actually-selected source cells should produce a link");
-        linkedCells.Should().Contain(c => c.Address == new CellAddress(sheetId, 5, 5) && c.Cell.FormulaText == "Sheet1!A1");
-        linkedCells.Should().Contain(c => c.Address == new CellAddress(sheetId, 5, 7) && c.Cell.FormulaText == "Sheet1!C1");
+        linkedCells.Should().Contain(c => c.Address == new CellAddress(sheetId, 5, 5) && c.Cell.FormulaText == "A1");
+        linkedCells.Should().Contain(c => c.Address == new CellAddress(sheetId, 5, 7) && c.Cell.FormulaText == "C1");
         linkedCells.Should().NotContain(c => c.Address == new CellAddress(sheetId, 5, 6), "F5 aligns with the never-selected gap column B and must not get a spurious link");
     }
 
@@ -114,7 +114,7 @@ public sealed partial class PasteSpecialCommandTests
             sourceAreas: null);
 
         linkedCells.Should().HaveCount(3);
-        linkedCells.Should().Contain(c => c.Address == new CellAddress(sheetId, 5, 6) && c.Cell.FormulaText == "Sheet1!B1");
+        linkedCells.Should().Contain(c => c.Address == new CellAddress(sheetId, 5, 6) && c.Cell.FormulaText == "B1");
     }
 
     [Fact]
