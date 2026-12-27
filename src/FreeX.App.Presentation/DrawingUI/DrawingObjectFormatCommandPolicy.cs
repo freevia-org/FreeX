@@ -59,18 +59,26 @@ public static class DrawingObjectFormatCommandPolicy
         FormatPicturePlanner.FormatObjectResult result)
     {
         ArgumentNullException.ThrowIfNull(target);
-        ArgumentNullException.ThrowIfNull(result);
+        return BuildFormatCommands(sheetId, target.Kind, target.Id, result);
+    }
 
+    public static IReadOnlyList<IWorkbookCommand> BuildFormatCommands(
+        SheetId sheetId,
+        DrawingObjectTargetKind kind,
+        Guid objectId,
+        FormatPicturePlanner.FormatObjectResult result)
+    {
+        ArgumentNullException.ThrowIfNull(result);
         var commands = new List<IWorkbookCommand>
         {
-            DrawingObjectCommandPlanner.BuildResizeCommand(sheetId, target.Kind, target.Id, result.Width, result.Height),
-            DrawingObjectCommandPlanner.BuildRotateCommand(sheetId, target.Kind, target.Id, result.RotationDegrees)
+            DrawingObjectCommandPlanner.BuildResizeCommand(sheetId, kind, objectId, result.Width, result.Height),
+            DrawingObjectCommandPlanner.BuildRotateCommand(sheetId, kind, objectId, result.RotationDegrees)
         };
 
-        if (target.Kind == DrawingObjectTargetKind.Picture)
-            commands.Add(new SetPictureLockAspectRatioCommand(sheetId, target.Id, result.LockAspectRatio));
+        if (kind == DrawingObjectTargetKind.Picture)
+            commands.Add(new SetPictureLockAspectRatioCommand(sheetId, objectId, result.LockAspectRatio));
 
-        commands.Add(DrawingObjectCommandPlanner.BuildAltTextCommand(sheetId, target.Kind, target.Id, result.AltText));
+        commands.Add(DrawingObjectCommandPlanner.BuildAltTextCommand(sheetId, kind, objectId, result.AltText));
         return commands;
     }
 
@@ -82,15 +90,23 @@ public static class DrawingObjectFormatCommandPolicy
         ArgumentNullException.ThrowIfNull(picture);
         ArgumentNullException.ThrowIfNull(result);
 
-        var target = new DrawingObjectFormatTarget(
-            DrawingObjectTarget.FromPicture(picture),
-            FormatPicturePlanner.Capture(picture));
-        var commands = new List<IWorkbookCommand>(BuildFormatCommands(sheetId, target, result.Format));
-        if (picture.Kind == PictureKind.Image)
+        return BuildPictureFormatCommands(sheetId, picture.Id, picture.Kind, result);
+    }
+
+    public static IReadOnlyList<IWorkbookCommand> BuildPictureFormatCommands(
+        SheetId sheetId,
+        Guid pictureId,
+        PictureKind pictureKind,
+        FormatPicturePlanner.PictureFormatResult result)
+    {
+        ArgumentNullException.ThrowIfNull(result);
+        var commands = new List<IWorkbookCommand>(
+            BuildFormatCommands(sheetId, DrawingObjectTargetKind.Picture, pictureId, result.Format));
+        if (pictureKind == PictureKind.Image)
         {
             commands.Add(new SetPictureCropCommand(
                 sheetId,
-                picture.Id,
+                pictureId,
                 result.Crop.Left,
                 result.Crop.Top,
                 result.Crop.Right,
@@ -98,6 +114,32 @@ public static class DrawingObjectFormatCommandPolicy
         }
 
         return commands;
+    }
+
+    /// <summary>
+    /// Builds one sheet's grouped Format Object edit. Crop applies only when both the dialog's source
+    /// and the destination are image pictures; a repeated format can target a cell-range picture.
+    /// </summary>
+    public static IWorkbookCommand BuildRepeatedFormatCommand(
+        SheetId sheetId,
+        DrawingObjectTargetKind kind,
+        Guid objectId,
+        PictureKind? sourcePictureKind,
+        PictureKind? destinationPictureKind,
+        FormatPicturePlanner.PictureFormatResult result,
+        string commandTitle)
+    {
+        ArgumentNullException.ThrowIfNull(result);
+        ArgumentException.ThrowIfNullOrWhiteSpace(commandTitle);
+
+        var commands = sourcePictureKind is { } source
+            ? BuildPictureFormatCommands(sheetId, objectId,
+                source == PictureKind.Image && destinationPictureKind == PictureKind.Image
+                    ? PictureKind.Image
+                    : PictureKind.CellRangeSnapshot,
+                result)
+            : BuildFormatCommands(sheetId, kind, objectId, result.Format);
+        return new CompositeWorkbookCommand(commandTitle, commands);
     }
 
     public static IWorkbookCommand BuildPictureFormatCommand(

@@ -399,28 +399,21 @@ public sealed partial class MainWindow
         if (!TryReadFormatResult(out var result, out _) || result is null)
             return;
 
-        if (picture is null)
-        {
-            ApplyFormatObjectResult(result.Format, target);
+        // Re-resolve the selection before applying the dialog's values. Each sheet receives
+        // one composite command so a failure rolls back the entire grouped edit.
+        if (ResolveSelectedFormatTarget() is not { } current || current.Kind != target.Kind)
             return;
-        }
 
-        // Same path as the WPF host: one composite (single undo step) of resize, rotation, lock
-        // aspect ratio, alternative text and, for inserted images, the crop edges. The picture is
-        // resolved again because the selection may have changed while the dialog was open.
-        var current = DrawingTargetResolver.ResolveSelectedPicture(
-            _session.ActiveSheet,
-            _selectedDrawingObjectKind,
-            _selectedDrawingObjectId).Target;
-        RunDrawingObjectCommand(
-            DrawingObjectFormatCommandPolicy.BuildPictureFormatCommand(
-                _session.ActiveSheet.Id,
-                current,
-                result,
-                "Format Picture",
-                UiText.Get("MainWindowMessage_PictureWasNotFound")),
-            UiText.Get("FormatPicture_Applied"),
-            "Format Picture");
+        var pictureKind = picture?.Kind;
+        ApplyRepeatableDrawingChange(
+            target.Kind, "Format Object",
+            (sheetId, id) =>
+            {
+                var destinationKind = _session.Workbook.GetSheet(sheetId)?.Pictures.FirstOrDefault(item => item.Id == id)?.Kind;
+                return DrawingObjectFormatCommandPolicy.BuildRepeatedFormatCommand(
+                    sheetId, target.Kind, id, pictureKind, destinationKind, result, "Format Object");
+            },
+            UiText.Get("FormatPicture_Applied"), "Format Object", requireAnchorMatch: true);
     }
 
     private static Grid CreateFormatObjectTabGrid() => new()
@@ -452,36 +445,6 @@ public sealed partial class MainWindow
         Grid.SetRow(box, row);
         Grid.SetColumn(box, 1);
         grid.Children.Add(box);
-    }
-
-    /// <summary>
-    /// Applies the validated Format dialog result as a small batch of existing Core commands: resize, then
-    /// rotation, then (pictures only) lock-aspect-ratio, then alt text. The first failure stops and surfaces
-    /// its message.
-    /// </summary>
-    private void ApplyFormatObjectResult(FormatPicturePlanner.FormatObjectResult result, DrawingObjectFormatTarget target)
-    {
-        var sheetId = _session.ActiveSheet.Id;
-        foreach (var command in DrawingObjectFormatCommandPolicy.BuildFormatCommands(sheetId, target, result))
-        {
-            if (!RunFormatStep(command))
-                return;
-        }
-
-        RefreshShell(UiText.Get("FormatPicture_Applied"));
-    }
-
-    /// <summary>Runs one Format-dialog command, surfacing the error and returning false on failure.</summary>
-    private bool RunFormatStep(IWorkbookCommand command)
-    {
-        var outcome = _session.ExecuteReviewCommand(command);
-        if (!outcome.Success)
-        {
-            ShowEditIssue(outcome.ErrorMessage ?? UiText.Get("FormatPicture_Applied"));
-            return false;
-        }
-
-        return true;
     }
 
     // -------------------------------------------------------------------------------------------------------

@@ -292,6 +292,14 @@ public sealed record ChartLayoutOptions(
     internal string? TitleFormula { get; init; }
     internal string? XAxisTitleVerbatimXml { get; init; }
     internal string? YAxisTitleVerbatimXml { get; init; }
+    internal double? XAxisTitleFontSize { get; init; }
+    internal double? YAxisTitleFontSize { get; init; }
+    internal CellColor? XAxisTitleTextColor { get; init; }
+    internal CellColor? YAxisTitleTextColor { get; init; }
+    internal CellColor? SecondaryAxisTitleTextColor { get; init; }
+    internal WorkbookThemeColorReference? XAxisTitleTextThemeColor { get; init; }
+    internal WorkbookThemeColorReference? YAxisTitleTextThemeColor { get; init; }
+    internal WorkbookThemeColorReference? SecondaryAxisTitleTextThemeColor { get; init; }
     public double? SecondaryAxisTitleFontSize { get; init; }
     public double? SecondaryAxisLabelFontSize { get; init; }
     public double? SecondaryAxisLabelAngle { get; init; }
@@ -589,6 +597,14 @@ public sealed partial class SetChartLayoutCommand : IWorkbookCommand
             TitleFormula = chart.TitleFormula,
             XAxisTitleVerbatimXml = chart.XAxisTitleVerbatimXml,
             YAxisTitleVerbatimXml = chart.YAxisTitleVerbatimXml,
+            XAxisTitleFontSize = chart.XAxisTitleFontSize,
+            YAxisTitleFontSize = chart.YAxisTitleFontSize,
+            XAxisTitleTextColor = chart.XAxisTitleTextColor,
+            YAxisTitleTextColor = chart.YAxisTitleTextColor,
+            SecondaryAxisTitleTextColor = chart.SecondaryAxisTitleTextColor,
+            XAxisTitleTextThemeColor = chart.XAxisTitleTextThemeColor,
+            YAxisTitleTextThemeColor = chart.YAxisTitleTextThemeColor,
+            SecondaryAxisTitleTextThemeColor = chart.SecondaryAxisTitleTextThemeColor,
             SecondaryAxisTitleFontSize = chart.SecondaryAxisTitleFontSize,
             SecondaryAxisLabelFontSize = chart.SecondaryAxisLabelFontSize,
             SecondaryAxisLabelAngle = chart.SecondaryAxisLabelAngle,

@@ -78,6 +78,45 @@ public sealed class EditCellsCommand : IWorkbookCommand, IAffectedCellsCommand, 
     {
     }
 
+    /// <summary>
+    /// Edits Excel does not let grow a table, judged on the sheet as it was before the edit: one that
+    /// replaces content already in the cell, and one in the row just below a table when that row
+    /// already holds something within the table's columns (a hand-made "Total" row, say). Excel
+    /// only adds a row for an entry into an empty row.
+    /// </summary>
+    private HashSet<CellAddress>? FindEditsThatDoNotGrowTables(Sheet sheet)
+    {
+        HashSet<CellAddress>? result = null;
+        foreach (var (addr, _) in _edits)
+        {
+            if (HasContent(sheet, addr.Row, addr.Col))
+            {
+                (result ??= []).Add(addr);
+                continue;
+            }
+
+            foreach (var table in sheet.StructuredTables)
+            {
+                var range = table.Range;
+                if (addr.Row != range.End.Row + 1 || addr.Col < range.Start.Col || addr.Col > range.End.Col)
+                    continue;
+                for (var col = range.Start.Col; col <= range.End.Col; col++)
+                {
+                    if (HasContent(sheet, addr.Row, col))
+                    {
+                        (result ??= []).Add(addr);
+                        break;
+                    }
+                }
+            }
+        }
+
+        return result;
+
+        static bool HasContent(Sheet sheet, uint row, uint col) =>
+            sheet.GetCell(row, col) is { } cell && (cell.HasFormula || cell.Value is not BlankValue);
+    }
+
     /// <summary>Convenience factory for editing a single cell value.</summary>
     public static EditCellsCommand ForValue(SheetId sheetId, CellAddress address, ScalarValue value)
         => new(sheetId, address, value);
@@ -106,6 +145,7 @@ public sealed class EditCellsCommand : IWorkbookCommand, IAffectedCellsCommand, 
         _affectedCells = _directlyEditedCells;
         _headerRename = TableHeaderRenameTransaction.Capture(ctx, _affectedCells);
         _snapshot = [];
+        var noAutoExpand = _applyStructuredTableEffects ? FindEditsThatDoNotGrowTables(sheet) : null;
 
         foreach (var (addr, newCell) in _edits)
         {
@@ -173,7 +213,9 @@ public sealed class EditCellsCommand : IWorkbookCommand, IAffectedCellsCommand, 
 
         var extraAffectedCells = new List<CellAddress>(_headerRename.Affected);
         if (_applyStructuredTableEffects)
-            extraAffectedCells.AddRange(StructuredTableEditEffects.Apply(ctx, _edits, _appliedTableEffects));
+        {
+            extraAffectedCells.AddRange(StructuredTableEditEffects.Apply(ctx, _edits, _appliedTableEffects, noAutoExpand));
+        }
         // R115-data-table-master-formula-refresh: a Data Table's body is a one-time text-baked
         // substitution of its master formula, so re-derive it here whenever this edit lands on that
         // master/header formula cell -- see DataTableAutoRefreshEffects for the full rationale.
@@ -240,7 +282,8 @@ internal static class StructuredTableEditEffects
     public static IReadOnlyList<CellAddress> Apply(
         ICommandContext ctx,
         IReadOnlyList<(CellAddress Address, Cell NewCell)> edits,
-        List<IWorkbookCommand> applied)
+        List<IWorkbookCommand> applied,
+        IReadOnlySet<CellAddress>? cellsThatDoNotGrowTables = null)
     {
         List<CellAddress>? extraAffectedCells = null;
 
@@ -262,6 +305,7 @@ internal static class StructuredTableEditEffects
 
             var tableId = table.Id;
             if (isRealContentEdit &&
+                cellsThatDoNotGrowTables?.Contains(address) != true &&
                 StructuredTableDesignCommandHelpers.TryGetAutoExpandRange(sheet, table, address) is { } expandRange)
             {
                 var previousRange = table.Range;

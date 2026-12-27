@@ -10,6 +10,31 @@ namespace FreeP.App.Compositor.Tests;
 /// </summary>
 public sealed class MathLayoutEngineTests
 {
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void OmmlDelimiter_SeparatorsFollowGrowSetting(bool grow)
+    {
+        var node = ParseOmml("<m:d><m:dPr><m:sepChr m:val=\"|\"/><m:grow m:val=\"" +
+            (grow ? "1" : "0") + "\"/></m:dPr><m:e><m:f><m:num><m:r><m:t>a</m:t></m:r></m:num>" +
+            "<m:den><m:r><m:t>b</m:t></m:r></m:den></m:f></m:e>" +
+            "<m:e><m:r><m:t>x</m:t></m:r></m:e></m:d>");
+        var layout = MathLayoutEngine.Layout(node, "Cambria Math", FontSizePt);
+        var brackets = AllBrackets(layout).ToList();
+        if (grow)
+        {
+            var separator = brackets.Single(b => b.Character == "|");
+            separator.ScaledHeight.Should().BeApproximately(brackets.First().ScaledHeight, 0.01);
+            separator.Y.Should().BeApproximately(brackets.First().Y, 0.01);
+        }
+        else
+        {
+            brackets.Should().NotContain(b => b.Character == "|");
+            MathBoxRenderPlanner.Plan(layout, 0, 0, SrgbColor.Black, "Cambria Math")
+                .OfType<MathDrawOp.DrawGlyph>().Should().ContainSingle(g => g.Text == "|");
+        }
+    }
+
     private const double FontSizePt = 18.0;
     private const string M = "http://schemas.openxmlformats.org/officeDocument/2006/math";
 

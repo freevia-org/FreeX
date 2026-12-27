@@ -17,15 +17,19 @@ public sealed partial class MainWindowRibbonKeyTipTests
             harness.SelectedRibbonTabHeader.Should().Be("Home");
             harness.KeyTipScope.Should().Be("Menu");
             harness.ActiveMenuItemGestureText("Paste").Should().Be("P");
-            harness.ActiveMenuItemGestureText("Values").Should().Be("V");
             harness.ActiveMenuItemGestureText("Formulas").Should().Be("F");
-            harness.ActiveMenuItemGestureText("Formatting").Should().Be("R");
+            harness.ActiveMenuItemGestureText("Formulas & Number Formatting").Should().Be("O");
+            harness.ActiveMenuItemGestureText("Keep Source Formatting").Should().Be("K");
+            harness.ActiveMenuItemGestureText("No Borders").Should().Be("B");
             harness.ActiveMenuItemGestureText("Keep Source Column Widths").Should().Be("W");
-            harness.ActiveMenuItemGestureText("Values & Source Formatting").Should().Be("A");
             harness.ActiveMenuItemGestureText("Transpose").Should().Be("T");
-            harness.ActiveMenuItemGestureText("Paste Link").Should().Be("L");
-            harness.ActiveMenuItemGestureText("Picture").Should().Be("I");
-            harness.ActiveMenuItemGestureText("Linked Picture").Should().Be("K");
+            harness.ActiveMenuItemGestureText("Values").Should().Be("V");
+            harness.ActiveMenuItemGestureText("Values & Number Formatting").Should().Be("A");
+            harness.ActiveMenuItemGestureText("Values & Source Formatting").Should().Be("E");
+            harness.ActiveMenuItemGestureText("Formatting").Should().Be("R");
+            harness.ActiveMenuItemGestureText("Paste Link").Should().Be("N");
+            harness.ActiveMenuItemGestureText("Picture").Should().Be("U");
+            harness.ActiveMenuItemGestureText("Linked Picture").Should().Be("I");
             harness.ActiveMenuItemGestureText("Paste Special...").Should().Be("S");
         });
     }

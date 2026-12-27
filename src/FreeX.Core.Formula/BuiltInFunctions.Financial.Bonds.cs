@@ -78,7 +78,7 @@ public static partial class BuiltInFunctions
         if (FirstError(args) is { } e) return e;
         var basisArg = args.Count > 6 ? args[6] : BlankValue.Instance;
         return MapScalarArgs([args[0], args[1], args[2], args[3], args[4], args[5], basisArg],
-            values => PriceScalar(values[0], values[1], values[2], values[3], values[4], values[5], values[6], ctx.Uses1904DateSystem));
+            values => values.Any(v => v is BoolValue) ? ErrorValue.Value : PriceScalar(values[0], values[1], values[2], values[3], values[4], values[5], values[6], ctx.Uses1904DateSystem));
     }
 
     private static ScalarValue PriceScalar(ScalarValue settlementValue, ScalarValue maturityValue, ScalarValue rateValue, ScalarValue yieldValue, ScalarValue redemptionValue, ScalarValue frequencyValue, ScalarValue basisValue, bool uses1904DateSystem)
@@ -112,7 +112,7 @@ public static partial class BuiltInFunctions
         if (FirstError(args) is { } e) return e;
         var basisArg = args.Count > 6 ? args[6] : BlankValue.Instance;
         return MapScalarArgs([args[0], args[1], args[2], args[3], args[4], args[5], basisArg],
-            values => YieldScalar(values[0], values[1], values[2], values[3], values[4], values[5], values[6], ctx.Uses1904DateSystem));
+            values => values.Any(v => v is BoolValue) ? ErrorValue.Value : YieldScalar(values[0], values[1], values[2], values[3], values[4], values[5], values[6], ctx.Uses1904DateSystem));
     }
 
     private static ScalarValue YieldScalar(ScalarValue settlementValue, ScalarValue maturityValue, ScalarValue rateValue, ScalarValue priceValue, ScalarValue redemptionValue, ScalarValue frequencyValue, ScalarValue basisValue, bool uses1904DateSystem)

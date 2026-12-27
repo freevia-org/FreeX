@@ -15,7 +15,7 @@ public partial class MainWindow
         }
 
         SynchronizeWorkbookSessionSelection();
-        if (FilterBySelectedCellValuePlanner.NeedsAutoFilter(sheet))
+        if (FilterBySelectedCellValuePlanner.NeedsAutoFilter(sheet, activeCell))
         {
             if (!TryExecuteWorksheetFilterCommand(_session.EnableAutoFilterAroundActiveCell, "Filter"))
                 return;

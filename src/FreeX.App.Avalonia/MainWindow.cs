@@ -1670,6 +1670,10 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                     ["Keep Source Column Widths"] = () => RunGuarded(() => PasteSpecialClipboardTextAsync(PasteCellsMode.All, default, "Keep Source Column Widths", keepSourceColumnWidths: true)),
                     ["Values & Source Formatting"] = () => RunGuarded(() => PasteSpecialClipboardTextAsync(PasteCellsMode.All, new PasteSpecialOptions(ContentKind: PasteSpecialContentKind.ValuesAndSourceFormatting), "Values & Source Formatting")),
                     ["Paste Link"] = () => RunGuarded(() => PasteLinkFromClipboardAsync("Paste Link")),
+                    ["Formulas & Number Formatting"] = () => RunGuarded(() => PasteSpecialClipboardTextAsync(PasteCellsMode.All, new PasteSpecialOptions(ContentKind: PasteSpecialContentKind.FormulasAndNumberFormats), "Formulas & Number Formatting")),
+                    ["Keep Source Formatting"] = () => RunGuarded(PasteClipboardTextAsync),
+                    ["No Borders"] = () => RunGuarded(() => PasteSpecialClipboardTextAsync(PasteCellsMode.All, new PasteSpecialOptions(ContentKind: PasteSpecialContentKind.AllExceptBorders), "No Borders")),
+                    ["Values & Number Formatting"] = () => RunGuarded(() => PasteSpecialClipboardTextAsync(PasteCellsMode.All, new PasteSpecialOptions(ContentKind: PasteSpecialContentKind.ValuesAndNumberFormats), "Values & Number Formatting")),
 
                     // Home ▸ Editing ▸ Sort & Filter split-button face (the Home-tab picker id).
                     ["Sort & Filter"] = ToggleAutoFilter,
@@ -1752,6 +1756,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                     // Table Design ▸ Style Options toggle checked-state (mirrors the WPF host's
                     // _ribbonState.SetChecked calls in RefreshTableContextualTab): each toggle reports
                     // whether the active cell's table currently has that flag on.
+                    ["Header Row"] = () => GetTableStyleOptionRibbonState(SetStructuredTableHeaderRowCommand.HasHeaderRow),
                     ["Total Row"] = () => GetTableStyleOptionRibbonState(t => t.TotalsRowShown),
                     ["First Column"] = () => GetTableStyleOptionRibbonState(t => t.ShowFirstColumn),
                     ["Last Column"] = () => GetTableStyleOptionRibbonState(t => t.ShowLastColumn),
@@ -29985,7 +29990,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
     /// </summary>
     private void ApplySelectedRangeAccountingFormat(string symbol)
     {
-        var format = FormatCellsNumberFormatPlanner.BuildAccountingFormatFor(2, symbol);
+        var format = HomeNumberFormatDropdownPlanner.ResolveAccountingNumberFormatCode(symbol);
         ApplySelectedRangeNumberFormat(
             format,
             UiText.Get("NumberFormat_AccountingSuccessAction"),

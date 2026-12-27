@@ -91,6 +91,44 @@ public sealed partial class MainWindow
     private void ToggleActiveTableTotalRow()
         => ToggleActiveTableTotalsRow(table => !table.TotalsRowShown);
 
+    /// <summary>
+    /// Toggles the Header Row on the active cell's table: hiding it clears the header cells and starts the
+    /// table on its first data row; showing it writes the column names back (see
+    /// <see cref="SetStructuredTableHeaderRowCommand"/>), then the banding is re-laid.
+    /// </summary>
+    private void ToggleActiveTableHeaderRow()
+    {
+        const string label = "Header Row";
+        if (!TryGetActiveStructuredTable(out var table))
+        {
+            RefreshShell(UiText.Format("TableLoc_StyleOptionNotInTable", label));
+            return;
+        }
+
+        var show = !SetStructuredTableHeaderRowCommand.HasHeaderRow(table);
+        var command = TableDesignCommandPlanner.BuildStyleOptionsCommand(
+            _session.ActiveSheet.Id,
+            table,
+            _session.Workbook.Theme,
+            headerRowShown: show);
+        if (command is null)
+            return;
+
+        var result = _session.ExecuteReviewCommand(command);
+        if (result.Success)
+        {
+            RefreshTableContextualTab();
+            RefreshShell(UiText.Format(
+                show ? "TableLoc_StyleOptionOnForTable" : "TableLoc_StyleOptionOffForTable",
+                label,
+                TableDisplayName(table)));
+        }
+        else
+        {
+            RefreshShell(result.ErrorMessage ?? UiText.Format("TableLoc_StyleOptionFailed", label));
+        }
+    }
+
     private void ToggleActiveTableFirstColumn()
         => ApplyActiveTableStyleOption(UiText.Get("TableLoc_StyleOptionFirstColumn"), t => !t.ShowFirstColumn, showFirstColumn: true);
 

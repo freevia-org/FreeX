@@ -855,7 +855,7 @@ public sealed class AvaloniaMainWindowChromeSourceTests
         contextualTabsSource.Should().Contain("DrawingTargetResolver.ResolveSelectedPicture(");
         contextualTabsSource.Should().Contain("DrawingTargetResolver.ResolveSelectedDrawingShape(");
         contextualTabsSource.Should().Contain("DrawingObjectContextualCommandAction.ShapeGradient => () => RunGuarded(OpenShapeGradientDialogAsync),");
-        formatDialogSource.Should().Contain("DrawingObjectFormatCommandPolicy.BuildFormatCommands(");
+        formatDialogSource.Should().Contain("DrawingObjectFormatCommandPolicy.BuildRepeatedFormatCommand(");
         formatDialogSource.Should().Contain("ShapeGradientPlanner.Capture(shape)");
         formatDialogSource.Should().Contain("ShapeGradientPlanner.CreateDirectionOptions()");
         formatDialogSource.Should().Contain("ShapeGradientPlanner.PreviewVector(");

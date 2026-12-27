@@ -210,13 +210,29 @@ public partial class MainWindow
             return;
 
         SynchronizeWorkbookSessionSelection();
-        _session.SelectSheetFromTab(draggedId, selectRange: false, toggle: false);
-        if (!CompleteWorksheetSessionCommand(
-                _session.MoveActiveSheetTo(toIndex),
-                "Move Sheet"))
-            return;
+        if (_groupedSheetIds.Count > 1 && _groupedSheetIds.Contains(draggedId))
+        {
+            // The pointer planner returns the final index for one sheet. The grouped
+            // command instead expects an insertion boundary in the original order.
+            var insertBeforeIndex = toIndex > fromIndex ? toIndex + 1 : toIndex;
+            if (!CompleteWorksheetSessionCommand(
+                    _session.MoveOrCopySelectedSheets(draggedId, insertBeforeIndex, createCopy: false),
+                    "Move Sheets"))
+                return;
+        }
+        else
+        {
+            _session.SelectSheetFromTab(draggedId, selectRange: false, toggle: false);
+            if (!CompleteWorksheetSessionCommand(
+                    _session.MoveActiveSheetTo(toIndex),
+                    "Move Sheet"))
+                return;
+        }
 
         _currentSheetId = _session.ActiveSheet.Id;
+        _groupedSheetIds.Clear();
+        _groupedSheetIds.Add(_currentSheetId);
+        _sheetGroupAnchor = _currentSheetId;
         UpdateViewport();
         RefreshSheetTabs();
     }

@@ -513,6 +513,7 @@ public sealed partial class MainWindow : Window
             LoadDocumentAsSaved(SampleDocument.Create(), path: null);
         else
             ApplyOpenResult(startupDocument);
+        ConfigureDocumentDropTarget();
         AddHandler(
             InputElement.KeyDownEvent,
             OnSplitHistoryKeyDown,
@@ -4666,8 +4667,12 @@ public sealed partial class MainWindow : Window
         RefreshRibbonCommandStates();
     }
 
-    private void MarkDocumentSavedWithPath(string path) =>
+    private void MarkDocumentSavedWithPath(string path)
+    {
+        _editor.EndTypingUndoGroup();
+        _splitEditor?.EndTypingUndoGroup();
         _fileWorkflow.MarkSavedWithPath(path, suppressRecentFiles: false);
+    }
 
     private void OnFileWorkflowChanged()
     {

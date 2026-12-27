@@ -83,4 +83,42 @@ xdotool key --clearmodifiers ctrl+Home shift+End
 xdotool type --clearmodifiers --delay 80 Gamma
 xdotool key --clearmodifiers ctrl+s
 wait_document Gamma Beta
+xdotool key --clearmodifiers ctrl+z
+xdotool key --clearmodifiers ctrl+s
+wait_document Alpha Beta
+xdotool key --clearmodifiers ctrl+y
+xdotool key --clearmodifiers ctrl+s
+wait_document Gamma Beta
+xdotool key --clearmodifiers ctrl+Home shift+End ctrl+b
+xdotool key --clearmodifiers ctrl+c
+sleep 1
+xdotool key --clearmodifiers ctrl+End Return
+xdotool key --clearmodifiers ctrl+v
+sleep 1
+xdotool key --clearmodifiers ctrl+s
+wait_document Gamma Beta Gamma
+
+# Cut and paste must use the native clipboard without losing source formatting.
+xdotool key --clearmodifiers shift+Home ctrl+x
+sleep 1
+xdotool key --clearmodifiers ctrl+s
+wait_document Gamma Beta ''
+xdotool key --clearmodifiers ctrl+v
+sleep 1
+xdotool key --clearmodifiers ctrl+s
+wait_document Gamma Beta Gamma
+python3 -c '
+import sys, zipfile, xml.etree.ElementTree as ET
+with zipfile.ZipFile(sys.argv[1]) as package:
+    root = ET.fromstring(package.read("word/document.xml"))
+ns = {"w": "http://schemas.openxmlformats.org/wordprocessingml/2006/main"}
+paragraphs = root.findall("./w:body/w:p", ns)
+for index in (0, 2):
+    runs = paragraphs[index].findall("w:r", ns)
+    if not any("".join(t.text or "" for t in run.findall("w:t", ns)) == "Gamma"
+               and run.find("w:rPr/w:b", ns) is not None
+               and run.find("w:rPr/w:b", ns).get("{http://schemas.openxmlformats.org/wordprocessingml/2006/main}val") not in ("0", "false", "off")
+               for run in runs):
+        raise SystemExit(f"Pasted bold text missing in paragraph {index}: {ET.tostring(paragraphs[index])!r}")
+' "$FREEW_EDIT_STATE/probe.docx"
 echo 'freew_native_editing_smoke=passed'

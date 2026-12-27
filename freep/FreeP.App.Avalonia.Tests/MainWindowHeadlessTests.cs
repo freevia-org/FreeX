@@ -7718,6 +7718,28 @@ public sealed class MainWindowHeadlessTests : IDisposable
     }
 
     [Fact]
+    public async Task ThemePictureGrid_outline_edit_composes_new_card()
+    {
+        IReadOnlyList<DrawOp.Shape> liveShapes = [];
+        var ran = await OnUiThread(() =>
+        {
+            var window = new MainWindow(Array.Empty<string>());
+            var shape = MakeSmartArtShape(SmartArtFamily.List,
+                "urn:microsoft.com/office/officeart/2011/layout/ThemePictureGrid", ["Feature", "Second"]);
+            var data = shape.SmartArt!.Data!;
+            SmartArtEditingPlanner.ApplyTextPaneOutline(data,
+                [new("Feature", 0, ModelId: data.Nodes[0].ModelId),
+                 new("Second", 0, ModelId: data.Nodes[1].ModelId), new("Third", 0)]).Applied.Should().BeTrue();
+            window.Editor.CurrentSlide!.Shapes.Add(shape);
+            liveShapes = SlideCompositor.Compose(window.Editor.Presentation, window.Editor.CurrentSlide)
+                .OfType<DrawOp.Shape>().Where(op => op.ShapeId is >= 2400 and < 2409).ToList();
+        });
+        if (!ran) return;
+        liveShapes.Select(op => op.Text?.Paragraphs.FirstOrDefault()?.Runs.FirstOrDefault()?.Text)
+            .Should().Contain(new[] { "Feature", "Second", "Third", "Add picture" });
+    }
+
+    [Fact]
     public async Task ThemePictureGrid_shape_composes_shared_feature_and_supporting_cards()
     {
         IReadOnlyList<DrawOp.Shape> liveShapes = [];

@@ -2981,7 +2981,8 @@ public sealed class AvaloniaShellSourceTests
         drawingFormatSource.Should().Contain("AutomationProperties.SetAutomationId(effectBox, \"ShapeEffectsPresetBox\");");
         drawingFormatSource.Should().Contain("AutomationProperties.SetAutomationId(descriptionText, \"ShapeEffectsDescriptionText\");");
         drawingFormatSource.Should().Contain("UiText.Get(\"ShapeEffects_EffectLabel\")");
-        drawingFormatSource.Should().Contain("ShapeEffectsPlanner.BuildCommand(_session.ActiveSheet.Id, current.Id, normalized)");
+        drawingFormatSource.Should().Contain("ApplyRepeatableDrawingChange(");
+        drawingFormatSource.Should().Contain("(sheetId, id) => ShapeEffectsPlanner.BuildCommand(sheetId, id, normalized)");
         drawingFormatSource.Should().Contain("UiText.Get(\"ShapeGradient_GradientStopsGroup\")");
         drawingFormatSource.Should().Contain("UiText.Get(\"ShapeGradient_Stop1ColorLabel\")");
         drawingFormatSource.Should().Contain("UiText.Get(\"ShapeGradient_Stop2ColorLabel\")");
