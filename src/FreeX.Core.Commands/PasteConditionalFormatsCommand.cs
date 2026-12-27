@@ -89,13 +89,22 @@ public sealed class PasteConditionalFormatsCommand : IWorkbookCommand
             .Where(item => item.Ranges.Length > 0).ToArray();
         if (sourceRules.Length > 0)
         {
+            var tileCopies = new Dictionary<(ConditionalFormat Rule, GridRange Fragment), List<ConditionalFormat>>();
             foreach (var (anchor, sourceClip) in EnumerateTiles())
             foreach (var (rule, ranges) in sourceRules)
             foreach (var range in ranges)
             {
-                if (GridRange.TryIntersect(range, sourceClip, out var clipped))
-                    pastedRules.Add(CloneRuleForDestination(rule, clipped, targetSheet.Name, anchor));
+                if (!GridRange.TryIntersect(range, sourceClip, out var clipped))
+                    continue;
+
+                var clone = CloneRuleForDestination(rule, clipped, targetSheet.Name, anchor);
+                pastedRules.Add(clone);
+                if (!tileCopies.TryGetValue((rule, range), out var copies))
+                    tileCopies[(rule, range)] = copies = [];
+                copies.Add(clone);
             }
+
+            CombineTileCopies(pastedRules, tileCopies.Values);
         }
 
         _previousRules = [.. targetSheet.ConditionalFormats];
@@ -152,6 +161,74 @@ public sealed class PasteConditionalFormatsCommand : IWorkbookCommand
         targetSheet.ConditionalFormats.AddRange(pastedRules);
 
         return new CommandOutcome(true, AffectedCells: pastedRules.SelectMany(rule => rule.AppliesTo.AllCells()).Distinct().ToList());
+    }
+
+    /// <summary>
+    /// Excel pastes a rule onto a multi-cell destination as ONE rule covering every tile (copy B2,
+    /// paste onto C2:C4 gives a single rule on C2:C4), not one rule per tile. The copies of one
+    /// source fragment differ only by the tile offset their formulas were shifted by, which is the
+    /// same shift a single rule anchored at the top-left copy applies to every other cell, so they
+    /// fold into that top-left copy with their ranges merged.
+    /// </summary>
+    private static void CombineTileCopies(
+        List<ConditionalFormat> pastedRules,
+        IEnumerable<List<ConditionalFormat>> tileCopyGroups)
+    {
+        foreach (var copies in tileCopyGroups)
+        {
+            if (copies.Count < 2)
+                continue;
+
+            var ordered = copies
+                .OrderBy(copy => copy.AppliesTo.Start.Row)
+                .ThenBy(copy => copy.AppliesTo.Start.Col)
+                .ToList();
+            var anchor = ordered[0];
+            var ranges = MergeAdjacentRanges(ordered.Select(copy => copy.AppliesTo).ToList());
+            var anchorIndex = ranges.FindIndex(range => range.Start == anchor.AppliesTo.Start);
+            if (anchorIndex < 0)
+                continue;
+
+            var first = ranges[anchorIndex];
+            ranges.RemoveAt(anchorIndex);
+            anchor.AppliesTo = first;
+            anchor.AdditionalRanges = ranges.Count > 0 ? ranges : null;
+            foreach (var copy in ordered.Skip(1))
+                pastedRules.Remove(copy);
+        }
+    }
+
+    private static List<GridRange> MergeAdjacentRanges(List<GridRange> ranges)
+    {
+        var merged = new List<GridRange>(ranges);
+        bool changed;
+        do
+        {
+            changed = false;
+            for (var i = 0; i < merged.Count && !changed; i++)
+            for (var j = 0; j < merged.Count && !changed; j++)
+            {
+                if (i == j)
+                    continue;
+
+                var a = merged[i];
+                var b = merged[j];
+                var stacked = a.Start.Col == b.Start.Col && a.End.Col == b.End.Col && a.End.Row + 1 == b.Start.Row;
+                var sideBySide = a.Start.Row == b.Start.Row && a.End.Row == b.End.Row && a.End.Col + 1 == b.Start.Col;
+                if (!stacked && !sideBySide)
+                    continue;
+
+                merged[i] = new GridRange(a.Start, b.End);
+                merged.RemoveAt(j);
+                changed = true;
+            }
+        }
+        while (changed);
+
+        return merged
+            .OrderBy(range => range.Start.Row)
+            .ThenBy(range => range.Start.Col)
+            .ToList();
     }
 
     public void Revert(ICommandContext ctx)

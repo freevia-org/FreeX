@@ -51,10 +51,10 @@ public sealed class CrossWorkbookConditionalFormatPasteTests
 
         command.Apply(ctx).Success.Should().BeTrue();
         var pasted = target.ConditionalFormats.Where(r => r.FormulaText != "1>0").ToArray();
-        pasted.Should().HaveCount(2);
-        pasted[0].AppliesTo.Should().Be(transpose
-            ? new GridRange(T(4, 4), T(5, 4))
-            : new GridRange(T(4, 4), T(4, 5)));
+        // The two tiles of the destination share one pasted rule, as in Excel.
+        pasted.Should().HaveCount(1);
+        pasted[0].AppliesTo.Should().Be(destination);
+        pasted[0].AdditionalRanges.Should().BeNull();
         pasted[0].FormulaText.Should().Be(transpose ? "E4>0" : "D5>0");
         target.ConditionalFormats.Contains(old).Should().Be(merge);
         collision.ConditionalFormats.Should().ContainSingle().Which.FormulaText.Should().Be("A1<0");
@@ -62,7 +62,7 @@ public sealed class CrossWorkbookConditionalFormatPasteTests
         command.Revert(ctx);
         target.ConditionalFormats.Should().ContainSingle().Which.Should().BeSameAs(old);
         command.Apply(ctx).Success.Should().BeTrue();
-        target.ConditionalFormats.Count.Should().Be(merge ? 3 : 2);
+        target.ConditionalFormats.Count.Should().Be(merge ? 2 : 1);
     }
 
     [Fact]
