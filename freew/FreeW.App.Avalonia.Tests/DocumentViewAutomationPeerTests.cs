@@ -61,6 +61,55 @@ public sealed class DocumentViewAutomationPeerTests
         ran.Should().BeTrue();
     }
 
+    [Fact]
+    public async Task Nested_inline_picture_focus_uses_its_own_run_boundary()
+    {
+        var ran = await OnUiThread(() =>
+        {
+            var outer = Table.Create(1, 1);
+            var inner = Table.Create(1, 1);
+            var paragraph = inner.Rows[0].Cells[0].Paragraphs[0];
+            paragraph.Runs.Clear();
+            paragraph.Runs.Add(new Run("prefix"));
+            paragraph.Runs.Add(Run.FromImage(new InlineImage([1], 12, 12) { AltText = "First picture" }));
+            paragraph.Runs.Add(new Run("between"));
+            paragraph.Runs.Add(Run.FromImage(new InlineImage([1], 12, 12) { AltText = "Second picture" }));
+            paragraph.Runs.Add(new Run("tail"));
+            outer.Rows[0].Cells[0].NestedTables.Add(inner);
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            document.Blocks.Add(outer);
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            var window = new global::Avalonia.Controls.Window { Content = view, Width = 900, Height = 800 };
+            window.Show();
+            try
+            {
+                view.Measure(new Size(900, 2000));
+                var images = view.AutomationSemanticTree().ById.Values
+                    .Where(node => node.Kind == DocumentAccessibilityNodeKind.Image)
+                    .OrderBy(node => node.RunIndex).ToArray();
+                Assert.Equal(2, images.Length);
+
+                view.AutomationFocusNode(images[0]);
+                Assert.Equal(6, view.NestedCaretOffsetForTest);
+                Assert.True(view.AutomationNodeHasKeyboardFocus(images[0]));
+                Assert.False(view.AutomationNodeHasKeyboardFocus(images[1]));
+
+                view.AutomationFocusNode(images[1]);
+                // Inline pictures occupy no authored text, including the preceding picture.
+                Assert.Equal(13, view.NestedCaretOffsetForTest);
+                Assert.True(view.AutomationNodeHasKeyboardFocus(images[1]));
+                Assert.False(view.AutomationNodeHasKeyboardFocus(images[0]));
+            }
+            finally
+            {
+                window.Close();
+            }
+        });
+        Assert.True(ran);
+    }
+
     private static readonly HeadlessUnitTestSession Session =
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(FreeWHeadlessApp).Assembly);
 

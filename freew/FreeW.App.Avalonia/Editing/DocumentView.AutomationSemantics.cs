@@ -167,7 +167,11 @@ public sealed partial class DocumentView
             var target = AutomationNestedParagraphNode(node);
             if (target is not null && AutomationNestedParagraph(target) is { } paragraph)
             {
-                var offset = Math.Max(0, target.TextStart);
+                // Drawing nodes carry a run index rather than a text start. Nested
+                // caret stops use authored text offsets (inline images have no text).
+                var offset = IsAutomationDrawingNode(target.Kind) && !target.IsFloatingObject
+                    ? NestedAutomationRunOffset(paragraph, target.RunIndex)
+                    : Math.Max(0, target.TextStart);
                 var stop = _nestedCaretStops.Where(item => item.Block == target.BlockIndex
                         && ReferenceEquals(item.Paragraph, paragraph))
                     .OrderBy(item => Math.Abs(item.Offset - offset)).FirstOrDefault();
@@ -276,8 +280,10 @@ public sealed partial class DocumentView
                 return false;
             if (AutomationNestedParagraph(node) is { } paragraph)
                 return ReferenceEquals(caret.Paragraph, paragraph)
-                    && (!IsAutomationTextRangeNode(node.Kind)
-                        || AutomationCaretWithinTextRange(node, caret.Offset));
+                    && (IsAutomationDrawingNode(node.Kind) && !node.IsFloatingObject
+                        ? caret.Offset == NestedAutomationRunOffset(paragraph, node.RunIndex)
+                        : !IsAutomationTextRangeNode(node.Kind)
+                            || AutomationCaretWithinTextRange(node, caret.Offset));
             return node.SemanticChildren.Any(child => AutomationNodeHasKeyboardFocus(child));
         }
         if (_nestedCaret is not null && node.Kind is DocumentAccessibilityNodeKind.Table
@@ -475,6 +481,16 @@ public sealed partial class DocumentView
     {
         if (AutomationNodeIsSelected(node))
             SelectFloating(node.BlockIndex, node.RunIndex, addToMultiSelect: true);
+    }
+
+    private static int NestedAutomationRunOffset(Paragraph paragraph, int runIndex)
+    {
+        if (runIndex < 0 || runIndex >= paragraph.Runs.Count)
+            return -1;
+        var offset = 0;
+        for (var index = 0; index < runIndex; index++)
+            offset += paragraph.Runs[index].Text.Length;
+        return offset;
     }
 
     private int AutomationRunStartOffset(DocumentAccessibilityNode node)
