@@ -39,6 +39,92 @@ public class NoteStoryTraversalTests
         ReadText(zip, "word/comments.xml").Should().Contain("Comment table");
     }
 
+    [Fact]
+    public void NoteTables_PreserveBlockCellOrderAndPartLocalLinksAcrossSaves()
+    {
+        using var input = BuildPackage();
+        using (var zip = new ZipArchive(input, ZipArchiveMode.Update, leaveOpen: true))
+        {
+            foreach (var (part, kind) in new[] { ("footnotes", "footnote"), ("endnotes", "endnote") })
+            {
+                var old = zip.GetEntry($"word/{part}.xml")!;
+                old.Delete();
+                Add(zip, $"word/{part}.xml", $"""
+                    <w:{part} xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+                      xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+                      <w:{kind} w:id="1">
+                        <w:p><w:r><w:{kind}Ref/><w:t>Before</w:t></w:r></w:p>
+                        <w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="2000"/><w:gridCol w:w="2000"/></w:tblGrid>
+                          <w:tr>
+                            <w:tc><w:tcPr/><w:p><w:hyperlink r:id="rIdLink"><w:r><w:t>Link</w:t></w:r></w:hyperlink></w:p>
+                              <w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="1000"/></w:tblGrid><w:tr><w:tc><w:p><w:r><w:t>Nested</w:t></w:r></w:p></w:tc></w:tr></w:tbl>
+                              <w:p><w:r><w:t>Cell tail</w:t></w:r></w:p></w:tc>
+                            <w:tc><w:p><w:r><w:t>Right</w:t></w:r></w:p></w:tc>
+                          </w:tr>
+                        </w:tbl>
+                        <w:p><w:r><w:t>After</w:t></w:r></w:p>
+                      </w:{kind}>
+                    </w:{part}>
+                    """);
+                Add(zip, $"word/_rels/{part}.xml.rels", """
+                    <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+                      <Relationship Id="rIdLink" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="https://example.com/note" TargetMode="External"/>
+                    </Relationships>
+                    """);
+            }
+        }
+        input.Position = 0;
+        var document = DocxReader.Read(input);
+        document.Footnotes[1].Content.Select(p => p.PlainText).Should().Equal("Before", "Link", "Nested", "Cell tail", "Right", "After");
+        document.Endnotes[1].Content.Select(p => p.PlainText).Should().Equal("Before", "Link", "Nested", "Cell tail", "Right", "After");
+        document.Footnotes[1].Content[1].Runs.Single().HyperlinkUrl.Should().Be("https://example.com/note");
+        document.Endnotes[1].Content[1].Runs.Single().HyperlinkUrl.Should().Be("https://example.com/note");
+        document.Footnotes[1].Content[3].Runs[0].Text = "Edited tail";
+
+        for (var pass = 0; pass < 2; pass++)
+        {
+            using var output = new MemoryStream();
+            DocxWriter.Write(document, output);
+            output.Position = 0;
+            using (var zip = new ZipArchive(output, ZipArchiveMode.Read, leaveOpen: true))
+            {
+                System.Xml.Linq.XNamespace w = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+                foreach (var part in new[] { "footnotes", "endnotes" })
+                {
+                    var root = System.Xml.Linq.XDocument.Parse(ReadText(zip, $"word/{part}.xml")).Root!;
+                    var note = root.Elements().Single(e => (string?)e.Attribute(w + "id") == "1");
+                    note.Elements().Select(e => e.Name.LocalName).Should().Equal("p", "tbl", "p");
+                    var cells = note.Element(w + "tbl")!.Element(w + "tr")!.Elements(w + "tc").ToArray();
+                    cells.Should().HaveCount(2);
+                    cells[0].Elements().Where(e => e.Name != w + "tcPr").Select(e => e.Name.LocalName)
+                        .Should().Equal("p", "tbl", "p");
+                    ReadText(zip, $"word/_rels/{part}.xml.rels").Should().Contain("https://example.com/note");
+                }
+            }
+            output.Position = 0;
+            document = DocxReader.Read(output);
+            document.Footnotes[1].Content[3].PlainText.Should().Be("Edited tail");
+        }
+    }
+
+    [Fact]
+    public void WrappedNoteTable_IsRejectedRatherThanFlattened()
+    {
+        using var input = BuildPackage();
+        using (var zip = new ZipArchive(input, ZipArchiveMode.Update, leaveOpen: true))
+        {
+            zip.GetEntry("word/footnotes.xml")!.Delete();
+            Add(zip, "word/footnotes.xml", """
+                <w:footnotes xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+                  <w:footnote w:id="1"><w:sdt><w:sdtContent><w:tbl><w:tr><w:tc><w:p/></w:tc></w:tr></w:tbl></w:sdtContent></w:sdt></w:footnote>
+                </w:footnotes>
+                """);
+        }
+        input.Position = 0;
+        var read = () => DocxReader.Read(input);
+        read.Should().Throw<NotSupportedException>();
+    }
+
     private static MemoryStream BuildPackage()
     {
         var stream = new MemoryStream();
