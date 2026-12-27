@@ -1752,6 +1752,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                     // Table Design ▸ Style Options toggle checked-state (mirrors the WPF host's
                     // _ribbonState.SetChecked calls in RefreshTableContextualTab): each toggle reports
                     // whether the active cell's table currently has that flag on.
+                    ["Header Row"] = () => GetTableStyleOptionRibbonState(SetStructuredTableHeaderRowCommand.HasHeaderRow),
                     ["Total Row"] = () => GetTableStyleOptionRibbonState(t => t.TotalsRowShown),
                     ["First Column"] = () => GetTableStyleOptionRibbonState(t => t.ShowFirstColumn),
                     ["Last Column"] = () => GetTableStyleOptionRibbonState(t => t.ShowLastColumn),
