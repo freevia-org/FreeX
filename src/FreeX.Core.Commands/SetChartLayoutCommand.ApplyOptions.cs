@@ -129,6 +129,13 @@ public sealed partial class SetChartLayoutCommand
             chart.SecondaryAxisLabelFontSize = Math.Clamp(secondaryLabelSize, 6, 72);
         if (options.SecondaryAxisLabelAngle is { } secondaryLabelAngle && double.IsFinite(secondaryLabelAngle))
             chart.SecondaryAxisLabelAngle = Math.Clamp(secondaryLabelAngle, -90, 90);
+        if (options.SecondaryAxisMajorTickStyle is { } secondaryMajorTick)
+            chart.SecondaryAxisMajorTickStyle = ValidEnumOrDefault(secondaryMajorTick, ChartAxisTickStyle.Outside);
+        if (options.SecondaryAxisMinorTickStyle is { } secondaryMinorTick)
+            chart.SecondaryAxisMinorTickStyle = ValidEnumOrDefault(secondaryMinorTick, ChartAxisTickStyle.None);
+        if (options.ClearXAxisMinorUnit) chart.XAxisMinorUnit = null;
+        if (options.ClearYAxisMinorUnit) chart.YAxisMinorUnit = null;
+        if (options.ClearSecondaryAxisMinorUnit) chart.SecondaryAxisMinorUnit = null;
         ApplyManualLayouts(chart, options);
         ApplyThreeDViewOptions(chart, options);
         if (options.LegendEntries is not null)

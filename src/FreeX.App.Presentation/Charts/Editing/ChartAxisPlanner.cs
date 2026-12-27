@@ -275,6 +275,9 @@ public static class ChartAxisPlanner
             ShowMajorGridlines: false,
             ShowMinorGridlines: false,
             MinorUnit: chart.SecondaryAxisMinorUnit,
+            MajorTickStyle: chart.SecondaryAxisMajorTickStyle ?? chart.YAxisMajorTickStyle,
+            MinorTickStyle: chart.SecondaryAxisMinorTickStyle ?? chart.YAxisMinorTickStyle,
+            LabelAngle: chart.SecondaryAxisLabelAngle ?? chart.YAxisLabelAngle,
             UseSecondaryAxis: true,
             DisplayUnits: ChartAxisDisplayUnitSettings.Read(chart, false, true),
             Position: ChartAxisPositionSettings.Read(chart, false, true))
@@ -413,7 +416,15 @@ public static class ChartAxisPlanner
         // Leaving the size out of the command preserves any inherited size.
         if (original.LabelFontSize == edited.LabelFontSize)
             edited = edited with { LabelFontSize = null };
-        return Plan(edited);
+        var options = Plan(edited);
+        if (edited.UseSecondaryAxis)
+            options = options with
+            {
+                SecondaryAxisMajorTickStyle = original.MajorTickStyle == edited.MajorTickStyle ? null : options.SecondaryAxisMajorTickStyle,
+                SecondaryAxisMinorTickStyle = original.MinorTickStyle == edited.MinorTickStyle ? null : options.SecondaryAxisMinorTickStyle,
+                SecondaryAxisLabelAngle = original.LabelAngle == edited.LabelAngle ? null : options.SecondaryAxisLabelAngle,
+            };
+        return options;
     }
 
     public static ChartLayoutOptions Plan(ChartAxisInput input)
@@ -428,6 +439,9 @@ public static class ChartAxisPlanner
                 SecondaryAxisMaximum = normalized.Maximum,
                 SecondaryAxisMajorUnit = normalized.MajorUnit,
                 SecondaryAxisMinorUnit = normalized.MinorUnit,
+                SecondaryAxisMajorTickStyle = normalized.MajorTickStyle,
+                SecondaryAxisMinorTickStyle = normalized.MinorTickStyle,
+                SecondaryAxisLabelAngle = normalized.LabelAngle,
                 SecondaryAxisLogScale = normalized.LogScale,
                 SecondaryAxisNumberFormat = normalized.NumberFormat,
                 ClearSecondaryAxisBounds = clearBounds,
