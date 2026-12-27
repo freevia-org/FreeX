@@ -39,11 +39,11 @@ public sealed partial class DocumentView
         suspend();
         pointer?.Capture(null);
         Cursor = Cursor.Default;
-        RunX11SelectionDrag(transport, canMove, Current, resume, delete, pointer);
+        _ = RunX11SelectionDrag(transport, canMove, Current, resume, delete, pointer);
         return true;
     }
 
-    private async void RunX11SelectionDrag(X11TextDragSource transport, bool canMove, Func<bool> current,
+    private async Task RunX11SelectionDrag(X11TextDragSource transport, bool canMove, Func<bool> current,
         Action resume, Action delete, IPointer? pointer)
     {
         using (transport)
@@ -64,6 +64,10 @@ public sealed partial class DocumentView
                 }
                 else if (effect == DragDropEffects.Move && canMove && !IsEditingLocked && !TrackChangesEnabled)
                     delete();
+            }
+            catch (Exception)
+            {
+                // A failed native drag leaves the source selection intact.
             }
             finally
             {
