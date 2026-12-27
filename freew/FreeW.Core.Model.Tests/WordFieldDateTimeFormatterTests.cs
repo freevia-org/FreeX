@@ -21,6 +21,28 @@ public sealed class WordFieldDateTimeFormatterTests
         result.Should().Be(expected);
     }
 
+    [Theory]
+    [InlineData(0, "h:mm A/P", "12:05 A")]
+    [InlineData(12, "h:mm A/P", "12:05 P")]
+    [InlineData(14, "h:mm A/P", "2:05 P")]
+    [InlineData(0, "h:mm a/p", "12:05 a")]
+    [InlineData(12, "h:mm a/p", "12:05 p")]
+    [InlineData(14, "h:mm a/p", "2:05 p")]
+    [InlineData(14, "h:mm 'A/P' a/p", "2:05 A/P p")]
+    [InlineData(14, "h:mm 'a/p' AM/PM", "2:05 a/p PM")]
+    [InlineData(0, "h:mm AM/PM", "12:05 AM")]
+    [InlineData(14, "h:mm AM/PM", "2:05 PM")]
+    public void TryFormat_AppliesMeridiemPicturesWithoutChangingQuotedLiterals(int hour, string picture, string expected)
+    {
+        WordFieldDateTimeFormatter.TryFormat(
+                new DateTime(2026, 8, 6, hour, 5, 0),
+                $" TIME \\@ \"{picture}\" ",
+                CultureInfo.GetCultureInfo("en-US"),
+                out var result)
+            .Should().BeTrue();
+        result.Should().Be(expected);
+    }
+
     [Fact]
     public void TryParseAndFormat_UsesRequestedCultureForParsingAndNames()
     {
