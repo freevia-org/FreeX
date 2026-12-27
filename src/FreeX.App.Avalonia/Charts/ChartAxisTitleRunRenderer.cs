@@ -27,8 +27,15 @@ internal static class ChartAxisTitleRunRenderer
                 run.BaselineAlignment = item.Baseline > 0 ? BaselineAlignment.Superscript : BaselineAlignment.Subscript;
             if (item.FontSize is { } size) run.FontSize = size * scale;
             if (item.FontFamily is { } family) run.FontFamily = new FontFamily(family);
+            var alpha = (byte)Math.Round(Math.Clamp(item.Opacity, 0, 1) * 255);
             if (item.Color is { } color)
-                run.Foreground = new SolidColorBrush(global::Avalonia.Media.Color.FromRgb(color.R, color.G, color.B));
+                run.Foreground = new SolidColorBrush(global::Avalonia.Media.Color.FromArgb(alpha, color.R, color.G, color.B));
+            else if (alpha < 255)
+            {
+                var inherited = (block.Foreground as ISolidColorBrush)?.Color ?? Colors.Black;
+                run.Foreground = new SolidColorBrush(global::Avalonia.Media.Color.FromArgb(
+                    (byte)Math.Round(inherited.A * alpha / 255d), inherited.R, inherited.G, inherited.B));
+            }
             block.Inlines!.Add(run);
         }
     }

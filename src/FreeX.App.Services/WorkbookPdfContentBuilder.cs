@@ -2938,14 +2938,17 @@ public static partial class WorkbookPdfContentBuilder
                 var px = ToPdfX(chartBounds.Left + x, scaleX);
                 var py = pageHeightPoints - (chartBounds.Top + y - baseline) * scaleY;
                 var color = run.Color is { } c ? ToPdfColor(c) : defaultColor;
-                titleOps.Add(new PdfText(px, py, size * scaleY, ToPdfFontFace(run.Bold == true, run.Italic == true),
+                var runOps = new List<PdfDrawOp>();
+                runOps.Add(new PdfText(px, py, size * scaleY, ToPdfFontFace(run.Bold == true, run.Italic == true),
                     color, run.Text, run.FontFamily ?? PrintChartTextOverlayPlanner.FontFamily));
                 if (run.Underline == true)
-                    titleOps.Add(new PdfLine(px, py - size * scaleY * .12, px + runWidth * scaleX,
+                    runOps.Add(new PdfLine(px, py - size * scaleY * .12, px + runWidth * scaleX,
                         py - size * scaleY * .12, color, Math.Max(.5, size * scaleY / 16)));
                 if (run.Strike)
-                    titleOps.Add(new PdfLine(px, py + size * scaleY * .3, px + runWidth * scaleX,
+                    runOps.Add(new PdfLine(px, py + size * scaleY * .3, px + runWidth * scaleX,
                         py + size * scaleY * .3, color, Math.Max(.5, size * scaleY / 16)));
+                if (run.Opacity >= 1) titleOps.AddRange(runOps);
+                else if (run.Opacity > 0) titleOps.Add(new PdfOpacityGroup(run.Opacity, runOps));
                 x += runWidth;
             }
         }
@@ -5422,15 +5425,18 @@ public static partial class WorkbookPdfContentBuilder
             var px = x * scaleX;
             var py = pageHeightPoints - (overlay.Y + overlay.FontSize - baseline) * scaleY;
             var color = run.Color is { } c ? ToPdfColor(c) : ToPdfColor(overlay.Color);
+            var runOps = new List<PdfDrawOp>();
             var runWidth = Width(run);
-            ops.Add(new PdfText(px, py, size * scaleY, ToPdfFontFace(run.Bold ?? overlay.Bold, run.Italic ?? overlay.Italic),
+            runOps.Add(new PdfText(px, py, size * scaleY, ToPdfFontFace(run.Bold ?? overlay.Bold, run.Italic ?? overlay.Italic),
                 color, run.Text, run.FontFamily ?? PrintChartTextOverlayPlanner.FontFamily));
             if (run.Underline == true)
-                ops.Add(new PdfLine(px, py - size * scaleY * .12, px + runWidth * scaleX,
+                runOps.Add(new PdfLine(px, py - size * scaleY * .12, px + runWidth * scaleX,
                     py - size * scaleY * .12, color, Math.Max(.5, size * scaleY / 16)));
             if (run.Strike)
-                ops.Add(new PdfLine(px, py + size * scaleY * .3, px + runWidth * scaleX,
+                runOps.Add(new PdfLine(px, py + size * scaleY * .3, px + runWidth * scaleX,
                     py + size * scaleY * .3, color, Math.Max(.5, size * scaleY / 16)));
+            if (run.Opacity >= 1) ops.AddRange(runOps);
+            else if (run.Opacity > 0) ops.Add(new PdfOpacityGroup(run.Opacity, runOps));
             x += runWidth;
         }
     }
