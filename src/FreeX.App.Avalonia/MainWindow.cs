@@ -11495,10 +11495,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
 
     private void CancelCellEditAndRestoreCommittedText()
     {
-        var formulaEditAddress = _session.FormulaEditAddress;
         _session.CancelFormulaEdit();
-        if (formulaEditAddress is { } address)
-            _session.SelectCell(address);
         _formulaBoxEditOriginalText = null;
         ClearFormulaRangeEntryState();
         ClearInlineCellEditorState();
