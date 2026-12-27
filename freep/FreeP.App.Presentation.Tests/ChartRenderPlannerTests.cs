@@ -526,8 +526,10 @@ public sealed class ChartRenderPlannerTests
         });
     }
 
-    [Fact]
-    public void BuildScenePlan_ProjectsRadarValueErrorBarsAlongTheSpoke()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void BuildScenePlan_ProjectsRadarValueErrorBarsAlongTheSpoke(bool reversed)
     {
         var chart = new ChartShape
         {
@@ -535,6 +537,7 @@ public sealed class ChartRenderPlannerTests
             Categories = { "A", "B", "C", "D" },
             RadarStyle = RadarStyle.Marker,
         };
+        chart.ValueAxis.ReverseOrder = reversed;
         var series = new ChartSeries
         {
             Name = "Actual",
@@ -556,7 +559,12 @@ public sealed class ChartRenderPlannerTests
         var plus = new ChartPlanPoint(
             first.PlusEnd!.Value.X - first.Center.X,
             first.PlusEnd.Value.Y - first.Center.Y);
-        (radial.X * plus.X + radial.Y * plus.Y).Should().BeLessThan(0);
+        var minus = new ChartPlanPoint(
+            first.MinusEnd!.Value.X - first.Center.X,
+            first.MinusEnd.Value.Y - first.Center.Y);
+        double direction = reversed ? -1 : 1;
+        (direction * (radial.X * plus.X + radial.Y * plus.Y)).Should().BeGreaterThan(0);
+        (direction * (radial.X * minus.X + radial.Y * minus.Y)).Should().BeLessThan(0);
     }
 
     [Theory]

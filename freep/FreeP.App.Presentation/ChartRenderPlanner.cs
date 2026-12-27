@@ -2802,22 +2802,27 @@ public static partial class ChartRenderPlanner
                     bars.Direction == ChartErrorDirection.Y && radar is { Radius: > 0 };
                 if (radarValueAxis)
                 {
+                    if (pointIndex >= radar!.Value.Spokes.Count)
+                        continue;
+
+                    var spoke = radar.Value.Spokes[pointIndex];
                     var radial = new ChartPlanPoint(
-                        point.X - radar!.Value.Center.X,
-                        point.Y - radar.Value.Center.Y);
+                        spoke.End.X - spoke.Start.X,
+                        spoke.End.Y - spoke.Start.Y);
                     double length = Math.Sqrt(radial.X * radial.X + radial.Y * radial.Y);
                     if (length < 1e-9)
                         continue;
 
                     var unit = new ChartPlanPoint(radial.X / length, radial.Y / length);
+                    double sign = IsValueAxisReversed(chart, series.OnSecondaryAxis) ? -1 : 1;
                     if (bars.BarType != ChartErrorBarType.Plus && minusPixels is { } minusDistance)
                         minus = new ChartPlanPoint(
-                            point.X + unit.X * minusDistance,
-                            point.Y + unit.Y * minusDistance);
+                            point.X - sign * unit.X * minusDistance,
+                            point.Y - sign * unit.Y * minusDistance);
                     if (bars.BarType != ChartErrorBarType.Minus && plusPixels is { } plusDistance)
                         plus = new ChartPlanPoint(
-                            point.X - unit.X * plusDistance,
-                            point.Y - unit.Y * plusDistance);
+                            point.X + sign * unit.X * plusDistance,
+                            point.Y + sign * unit.Y * plusDistance);
                 }
                 else
                 {
