@@ -71,6 +71,8 @@ public sealed class CompositeDocumentCommand : IDocumentCommand
 
     public string Label => _label;
 
+    internal IReadOnlyList<IDocumentCommand> Commands => _commands;
+
     public DocumentCommandMutationKind MutationKind => Classify(_commands);
 
     public int EstimatedBytes =>
@@ -180,6 +182,7 @@ public sealed class DocumentCommandBus(IDocumentCommandContext context)
     // Batch / undo-group support: when non-null, Execute() collects into this list
     // instead of pushing directly onto the undo stack.
     private List<IDocumentCommand>? _batch;
+    private CompositeDocumentCommand? _typingComposite;
 
     private List<IDocumentCommand>? _typingCommands;
     private long _typingVersion;
@@ -258,6 +261,34 @@ public sealed class DocumentCommandBus(IDocumentCommandContext context)
 
     public bool CanUndo => _stack.CanUndo;
     public bool CanRedo => _stack.CanRedo;
+    public long HistoryVersion => _stack.Version;
+
+    /// <summary>Combines two already applied typing edits without applying them again.</summary>
+    public bool TryCoalesceTyping(long previousVersion, long currentVersion)
+    {
+        if (_batch is not null || _stack.CanRedo || previousVersion == 0 || _stack.Version != currentVersion)
+            return false;
+
+        var latest = _stack.PopUndo();
+        if (_stack.Version != previousVersion
+            || (_stack.TryPeekUndo(out var prior) && ReferenceEquals(prior.Command, _typingComposite)
+                && _typingComposite!.Commands.Count >= 64))
+        {
+            _stack.RollbackPopUndo(latest);
+            return false;
+        }
+
+        var previous = _stack.PopUndo();
+        _stack.PopRedo();
+        _stack.PopRedo();
+        var commands = ReferenceEquals(previous.Command, _typingComposite)
+            ? new List<IDocumentCommand>(_typingComposite!.Commands)
+            : new List<IDocumentCommand> { previous.Command };
+        commands.Add(latest.Command);
+        _typingComposite = new CompositeDocumentCommand("Typing", commands);
+        _stack.Push(_typingComposite, _typingComposite.EstimatedBytes, null, _typingComposite.Label);
+        return true;
+    }
 
     /// <summary>True while an outer caller is collecting commands into one undoable edit.</summary>
     public bool IsUndoGroupOpen => _batch is not null;

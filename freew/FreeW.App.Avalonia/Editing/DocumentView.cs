@@ -858,6 +858,7 @@ public sealed partial class DocumentView : Control
 
     public void Undo()
     {
+        EndTypingUndoGroup();
         if (!AllowsRestrictEditingHistoryOperation(
                 RestrictEditingOperationKind.HistoryUndo,
                 _bus.NextUndoMutationKind))
@@ -876,6 +877,7 @@ public sealed partial class DocumentView : Control
 
     public void Redo()
     {
+        EndTypingUndoGroup();
         if (!AllowsRestrictEditingHistoryOperation(
                 RestrictEditingOperationKind.HistoryRedo,
                 _bus.NextRedoMutationKind))
@@ -23376,7 +23378,7 @@ public sealed partial class DocumentView : Control
 
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
-        _bus.EndTypingGroup();
+        EndTypingUndoGroup();
         if (ActiveTableDocumentEdgeSelection is not null)
             CollapseTableDocumentEdgeSelection(_tableDocumentEdgeSelection!.ToEnd);
         base.OnPointerPressed(e);
@@ -23971,6 +23973,8 @@ public sealed partial class DocumentView : Control
             e.Handled = true;
     }
 
+    public void EndTypingUndoGroup() => _bus.EndTypingGroup();
+
     protected override void OnTextInput(TextInputEventArgs e)
     {
         base.OnTextInput(e);
@@ -24005,6 +24009,8 @@ public sealed partial class DocumentView : Control
             // Sentence capitalization of the first character belongs to the typing sequence.
             if (initialBodyCharacter && _caret.Block == inputBlock && _caret.Offset == 1)
                 _bus.AdoptInitialTypingEdit(inputBlock, 1);
+            else
+                EndTypingUndoGroup();
             e.Handled = true;
             return;
         }
@@ -24163,7 +24169,7 @@ public sealed partial class DocumentView : Control
         if ((e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta | KeyModifiers.Alt)) != 0
             || e.Key is Key.Left or Key.Right or Key.Up or Key.Down or Key.Home or Key.End
                 or Key.PageUp or Key.PageDown or Key.Tab or Key.Enter or Key.Back or Key.Delete or Key.Escape)
-            _bus.EndTypingGroup();
+            EndTypingUndoGroup();
         base.OnKeyDown(e);
         if ((e.Key == Key.F4 && e.KeyModifiers == KeyModifiers.None
                 || e.Key == Key.Down && e.KeyModifiers == KeyModifiers.Alt)

@@ -6,6 +6,25 @@ public sealed partial class DocumentView
     // stories retain their own undo boundaries.
     private void InsertUserText(string text)
     {
+        // Replacing a body selection starts a new typing sequence. Subsequent
+        // characters can join that replacement without merging with earlier edits.
+        if (text.Length == 1 && !char.IsControl(text[0]) && !char.IsSurrogate(text[0])
+            && _nestedCaret is null && _shapeCaret is null && _hfCaret is null
+            && _cellCaret is null && CurrentShapeTextSelection is null
+            && !IsWholeBodyTableSelection && !IsTableBoundaryBodySelection
+            && !CanEditContentControlTextAtCaret() && !_bus.IsUndoGroupOpen
+            && NormalizedSelection() is { } selection
+            && selection.Start.Block == selection.End.Block)
+        {
+            _bus.EndTypingGroup();
+            var version = _bus.HistoryVersion;
+            InsertText(text);
+            if (_bus.HistoryVersion != version && _caret.Block == selection.Start.Block
+                && _caret.Offset == selection.Start.Offset + 1)
+                _bus.AdoptInitialTypingEdit(_caret.Block, _caret.Offset);
+            return;
+        }
+
         if (text.Length != 1 || char.IsControl(text[0]) || char.IsSurrogate(text[0])
             || _nestedCaret is not null || _shapeCaret is not null || _hfCaret is not null
             || _cellCaret is not null || CurrentShapeTextSelection is not null
