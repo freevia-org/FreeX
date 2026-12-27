@@ -2560,10 +2560,10 @@ public static partial class WorkbookPdfContentBuilder
                 return;
 
             var horizontal = axis.Side is AxisSide.Bottom or AxisSide.Top;
-            var authoredLine = horizontal ? chart.XAxisLineColor : chart.YAxisLineColor;
+            var authoredLine = ChartAxisLabelPlacement.LineColor(chart, horizontal, secondary);
             var drawLine = authoredLine is not null || (!isValueAxis && chart.Type is not (ChartType.Scatter or ChartType.Bubble));
             var color = ToPdfColor(authoredLine ?? new CellColor(0xD9, 0xD9, 0xD9));
-            var lineWidth = Math.Max(0.5, horizontal ? chart.XAxisLineThickness : chart.YAxisLineThickness) * Math.Min(scaleX, scaleY);
+            var lineWidth = Math.Max(0.5, ChartAxisLabelPlacement.LineThickness(chart, horizontal, secondary)) * Math.Min(scaleX, scaleY);
             if (drawLine)
             {
                 if (horizontal)

@@ -91,6 +91,7 @@ public sealed partial class NativeJsonAdapter
         chart.SecondaryAxisLabelFontSize = ClampNullableDouble(chart.SecondaryAxisLabelFontSize, 6, 72);
         chart.SecondaryAxisLabelAngle = ClampNullableDouble(chart.SecondaryAxisLabelAngle, -90, 90);
         chart.SecondaryAxisTickLabelPosition = NativeJsonValueSanitizer.ValidNullableEnumOrNull(chart.SecondaryAxisTickLabelPosition);
+        chart.SecondaryAxisLineThickness = ClampNullableDouble(chart.SecondaryAxisLineThickness, 0.5, 10);
         chart.SecondaryAxisCustomDisplayUnit = PositiveFiniteOrNull(chart.SecondaryAxisCustomDisplayUnit);
         chart.SecondaryAxisMajorUnit = PositiveFiniteOrNull(chart.SecondaryAxisMajorUnit);
         chart.SecondaryAxisMinorUnit = PositiveFiniteOrNull(chart.SecondaryAxisMinorUnit);

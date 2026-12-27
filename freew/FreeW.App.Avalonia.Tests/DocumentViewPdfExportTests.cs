@@ -43,14 +43,14 @@ public sealed class DocumentViewPdfExportTests
             nestedHeading.Runs.Clear();
             nestedHeading.Runs.Add(new Run("Nested heading"));
             table.Rows[0].Cells[0].NestedTables.Add(nested);
-            table.Rows[0].Cells[0].NestedTableParagraphOffsets.Add(0);
+            table.Rows[0].Cells[0].NestedTableParagraphOffsets.Add(1);
             document.Blocks.Add(table);
 
             var view = new DocumentView();
             view.LoadDocument(document);
             var outlines = view.BuildPdfContent().Properties!.Outlines;
             outlines.Select(item => (item.Title, item.Level, item.PageIndex))
-                .Should().Equal(("Body heading", 1, 0), ("Nested heading", 3, 1), ("Cell heading", 2, 1));
+                .Should().Equal(("Body heading", 1, 0), ("Cell heading", 2, 1), ("Nested heading", 3, 1));
             outlines.Should().OnlyContain(item => item.X >= 0 && item.Y >= 0);
         }, CancellationToken.None);
     }

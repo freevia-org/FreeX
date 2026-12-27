@@ -197,6 +197,9 @@ internal static class XlsxChartAxisReader
         if (int.TryParse(labelProperties?.Element(DrawingNs + "bodyPr")?.Attribute("rot")?.Value,
                 NumberStyles.Integer, CultureInfo.InvariantCulture, out var labelRotation) && Math.Abs((long)labelRotation) <= 5400000)
             chart.SecondaryAxisLabelAngle = labelRotation / 60000.0;
+        var secondaryLine = ReadAxisLine(axisElement.Element(ChartNs + "spPr"));
+        chart.SecondaryAxisLineColor = secondaryLine.Color;
+        chart.SecondaryAxisLineThickness = secondaryLine.Thickness;
         var scaling = axisElement.Element(ChartNs + "scaling");
         chart.SecondaryAxisMinimum = ReadDouble(scaling?.Element(ChartNs + "min")?.Attribute("val")?.Value);
         chart.SecondaryAxisMaximum = ReadDouble(scaling?.Element(ChartNs + "max")?.Attribute("val")?.Value);

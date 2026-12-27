@@ -145,6 +145,38 @@ public sealed class ChartSecondaryAxisFormatTests
             kind == ChartElementKind.CategoryAxis ? chart.XAxisTickLabelPosition : chart.YAxisTickLabelPosition;
     }
 
+    [Theory]
+    [InlineData(ChartElementKind.CategoryAxis)]
+    [InlineData(ChartElementKind.ValueAxis)]
+    [InlineData(ChartElementKind.SecondaryValueAxis)]
+    public void Axis_line_style_edits_clear_and_undo(ChartElementKind kind)
+    {
+        var (chart, context, sheet) = AddChart();
+        chart.YAxisLineColor = new CellColor(1, 2, 3);
+        var axis = new ChartElementRef(kind);
+        SetChartLayoutCommand Apply(string row, string value)
+        {
+            var options = ChartFormatPanePlanner.Plan(chart, axis, row, value)!;
+            var command = new SetChartLayoutCommand(sheet.Id, chart.Id, options);
+            command.Apply(context).Success.Should().BeTrue();
+            return command;
+        }
+        Apply(ChartFormatPanePlanner.RowAxisLineColor, "#123456");
+        Apply(ChartFormatPanePlanner.RowAxisLineWidth, "3.5");
+        var secondary = kind == ChartElementKind.SecondaryValueAxis;
+        var horizontal = kind == ChartElementKind.CategoryAxis;
+        (secondary ? chart.SecondaryAxisLineColor : horizontal ? chart.XAxisLineColor : chart.YAxisLineColor)
+            .Should().Be(new CellColor(0x12, 0x34, 0x56));
+        (secondary ? chart.SecondaryAxisLineThickness : horizontal ? chart.XAxisLineThickness : chart.YAxisLineThickness)
+            .Should().Be(3.5);
+        ChartFormatPanePlanner.Plan(chart, axis, ChartFormatPanePlanner.RowAxisLineWidth, "NaN").Should().BeNull();
+        var clear = Apply(ChartFormatPanePlanner.RowAxisLineColor, "");
+        (secondary ? chart.SecondaryAxisLineColor : horizontal ? chart.XAxisLineColor : chart.YAxisLineColor).Should().BeNull();
+        clear.Revert(context);
+        (secondary ? chart.SecondaryAxisLineColor : horizontal ? chart.XAxisLineColor : chart.YAxisLineColor)
+            .Should().Be(new CellColor(0x12, 0x34, 0x56));
+    }
+
     [Fact]
     public void Secondary_label_visibility_edits_independently_and_undoes_inheritance()
     {
@@ -225,6 +257,8 @@ public sealed class ChartSecondaryAxisFormatTests
             ChartFormatPanePlanner.RowMajorUnit,
             ChartFormatPanePlanner.RowMinorUnit,
             ChartFormatPanePlanner.RowLabelFontSize,
+            ChartFormatPanePlanner.RowAxisLineColor,
+            ChartFormatPanePlanner.RowAxisLineWidth,
             ChartFormatPanePlanner.RowShowLabels,
             ChartFormatPanePlanner.RowAxisLabelPosition,
             ChartFormatPanePlanner.RowLabelAngle,
@@ -233,7 +267,7 @@ public sealed class ChartSecondaryAxisFormatTests
             ChartFormatPanePlanner.RowLogScale,
             ChartFormatPanePlanner.RowResetBounds,
             ChartFormatPanePlanner.RowDisplayUnit);
-        pane.Rows.Select(row => row.Value).Should().Equal("AutoZero", "false", "1", "1000", "100", "10", "11", "true", "NextTo", "0", "Outside", "None", "true", "", "Auto");
+        pane.Rows.Select(row => row.Value).Should().Equal("AutoZero", "false", "1", "1000", "100", "10", "11", "", "1", "true", "NextTo", "0", "Outside", "None", "true", "", "Auto");
         pane.MoreOptionsTarget.Should().Be(ChartElementFormatTarget.SecondaryAxis);
     }
 

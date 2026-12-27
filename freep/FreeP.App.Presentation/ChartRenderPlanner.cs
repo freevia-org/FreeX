@@ -2429,8 +2429,13 @@ public static partial class ChartRenderPlanner
         IReadOnlyList<(double X, double Y)> samples,
         int? authoredPeriod)
     {
-        int period = Math.Clamp(authoredPeriod ?? 2, 2, samples.Count);
-        var values = new (double X, double Y)[samples.Count];
+        if (samples.Count < 2)
+            return Array.Empty<(double X, double Y)>();
+
+        int period = Math.Max(authoredPeriod ?? 2, 2);
+        if (period > samples.Count)
+            return Array.Empty<(double X, double Y)>();
+        var values = new (double X, double Y)[samples.Count - period + 1];
         double rollingSum = 0;
 
         for (int index = 0; index < samples.Count; index++)
@@ -2439,8 +2444,8 @@ public static partial class ChartRenderPlanner
             if (index >= period)
                 rollingSum -= samples[index - period].Y;
 
-            int windowCount = Math.Min(index + 1, period);
-            values[index] = (samples[index].X, rollingSum / windowCount);
+            if (index >= period - 1)
+                values[index - period + 1] = (samples[index].X, rollingSum / period);
         }
 
         return values;

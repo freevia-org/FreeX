@@ -1,9 +1,8 @@
 namespace FreeW.Core.Model;
 
 /// <summary>
-/// Enumerates paragraphs in the serialized main-document story. Nested tables precede a cell's own
-/// paragraphs because <c>DocxWriter</c> emits them in that order to preserve Word's required trailing
-/// cell paragraph.
+/// Enumerates paragraphs in authored main-document order, including nested tables at their
+/// cell paragraph offsets, as emitted by <see cref="TextDocumentStoryTraversal.EnumerateCellBlocks"/>.
 /// </summary>
 internal static class DocumentBodyParagraphs
 {
@@ -84,26 +83,21 @@ internal static class DocumentBodyParagraphs
             for (var cellIndex = 0; cellIndex < row.Cells.Count; cellIndex++)
             {
                 var cell = row.Cells[cellIndex];
-                for (var nestedTableIndex = 0; nestedTableIndex < cell.NestedTables.Count; nestedTableIndex++)
+                var tablesByOffset = Enumerable.Range(0, cell.NestedTables.Count).ToLookup(index =>
+                    index < cell.NestedTableParagraphOffsets.Count
+                        ? Math.Clamp(cell.NestedTableParagraphOffsets[index], 0, cell.Paragraphs.Count) : 0);
+                for (var paragraphIndex = 0; paragraphIndex <= cell.Paragraphs.Count; paragraphIndex++)
                 {
-                    foreach (var nested in EnumerateTableLocations(cell.NestedTables[nestedTableIndex]))
+                    foreach (var nestedTableIndex in tablesByOffset[paragraphIndex])
                     {
-                        yield return (
-                            nested.Paragraph,
-                            new TableParagraphAddress(
-                                rowIndex,
-                                cellIndex,
-                                ParagraphIndex: -1,
-                                nestedTableIndex,
-                                nested.Address));
+                        foreach (var nested in EnumerateTableLocations(cell.NestedTables[nestedTableIndex]))
+                        {
+                            yield return (nested.Paragraph, new TableParagraphAddress(
+                                rowIndex, cellIndex, ParagraphIndex: -1, nestedTableIndex, nested.Address));
+                        }
                     }
-                }
-
-                for (var paragraphIndex = 0; paragraphIndex < cell.Paragraphs.Count; paragraphIndex++)
-                {
-                    yield return (
-                        cell.Paragraphs[paragraphIndex],
-                        new TableParagraphAddress(rowIndex, cellIndex, paragraphIndex));
+                    if (paragraphIndex < cell.Paragraphs.Count)
+                        yield return (cell.Paragraphs[paragraphIndex], new TableParagraphAddress(rowIndex, cellIndex, paragraphIndex));
                 }
             }
         }

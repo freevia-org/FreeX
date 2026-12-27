@@ -48,6 +48,14 @@ public static class ChartAxisLabelPlacement
     public static double AlignedLeft(double anchor, double width, ChartAxisLabelAlignment alignment) =>
         anchor - width * AlignmentFraction(alignment);
 
+    public static CellColor? LineColor(ChartModel chart, bool horizontal, bool secondary = false) =>
+        secondary ? chart.SecondaryAxisLineColor ?? chart.YAxisLineColor :
+        horizontal ? chart.XAxisLineColor : chart.YAxisLineColor;
+
+    public static double LineThickness(ChartModel chart, bool horizontal, bool secondary = false) =>
+        secondary ? chart.SecondaryAxisLineThickness ?? chart.YAxisLineThickness :
+        horizontal ? chart.XAxisLineThickness : chart.YAxisLineThickness;
+
     public static bool ShowLabels(ChartModel chart, bool horizontal, bool secondary = false) =>
         secondary ? chart.SecondaryAxisShowLabels ?? chart.ShowYAxisLabels :
         horizontal ? chart.ShowXAxisLabels : chart.ShowYAxisLabels;
