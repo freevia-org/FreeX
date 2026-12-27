@@ -200,6 +200,44 @@ public sealed class FormControlListPickerTests
     }, CancellationToken.None);
 
     [Fact]
+    public Task ListBoxPageAndBoundaryKeysUseVisibleRowsAtCurrentZoom() => Session.Dispatch(() =>
+    {
+        var control = new FormControlModel { Kind = FormControlKind.ListBox, SelectedIndex = 5 };
+        var items = new FormControlListItems(12, index => index.ToString());
+        var visual = new FormControlVisual(control, 2, (model, plan) => model.SelectedIndex = plan.ListItemIndex, items)
+        {
+            Width = 100, Height = 90
+        };
+        var canvas = new Canvas();
+        canvas.Children.Add(visual);
+        var window = new Window { Width = 120, Height = 110, Content = canvas };
+        window.Show();
+        try
+        {
+            void Press(Key key, int expected)
+            {
+                var args = new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = key };
+                visual.RaiseEvent(args);
+                Assert.True(args.Handled);
+                Assert.Equal(expected, control.SelectedIndex);
+            }
+
+            Press(Key.PageDown, 8);
+            Press(Key.PageUp, 5);
+            Press(Key.End, 12);
+            window.MouseDown(new Point(10, 5), MouseButton.Left);
+            window.MouseUp(new Point(10, 5), MouseButton.Left);
+            Assert.Equal(10, control.SelectedIndex);
+            Press(Key.Home, 1);
+            window.MouseDown(new Point(10, 5), MouseButton.Left);
+            window.MouseUp(new Point(10, 5), MouseButton.Left);
+            Assert.Equal(1, control.SelectedIndex);
+        }
+        finally { window.Close(); }
+        return true;
+    }, CancellationToken.None);
+
+    [Fact]
     public Task ListBoxKeyboardSelectionScrollsAndViewportSurvivesRebuild() => Session.Dispatch(() =>
     {
         var control = new FormControlModel { Kind = FormControlKind.ListBox, SelectedIndex = 3 };
