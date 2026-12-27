@@ -144,19 +144,29 @@ public static class ProofingDiagnosticPlanner
         if (string.IsNullOrWhiteSpace(word))
             return null;
 
-        var trimmed = word.Trim();
-        var start = 0;
-        while (start < trimmed.Length && !IsWordChar(trimmed[start]))
-            start++;
-        var end = trimmed.Length - 1;
-        while (end >= start && !IsWordChar(trimmed[end]))
-            end--;
-        if (end < start)
+        var start = -1;
+        var end = 0;
+        var hasLetter = false;
+        for (var index = 0; index < word.Length;)
+        {
+            if (Rune.TryGetRuneAt(word, index, out var rune))
+            {
+                if (IsWordRune(rune))
+                {
+                    if (start < 0)
+                        start = index;
+                    end = index + rune.Utf16SequenceLength;
+                    hasLetter |= Rune.IsLetter(rune);
+                }
+                index += rune.Utf16SequenceLength;
+            }
+            else
+                index++;
+        }
+        if (start < 0 || !hasLetter)
             return null;
 
-        var normalized = trimmed[start..(end + 1)];
-        if (!normalized.Any(char.IsLetter))
-            return null;
+        var normalized = word[start..end];
         if (normalized.Any(char.IsWhiteSpace))
             return null;
 
@@ -182,14 +192,14 @@ public static class ProofingDiagnosticPlanner
         ProofingToken? previousToken = null;
         while (i < text.Length)
         {
-            while (i < text.Length && !IsWordChar(text[i]))
+            while (i < text.Length && WordRuneLength(text, i) == 0)
                 i++;
             if (i >= text.Length)
                 break;
 
             var start = i;
-            while (i < text.Length && IsWordChar(text[i]))
-                i++;
+            while (i < text.Length && WordRuneLength(text, i) is var lengthInChars && lengthInChars > 0)
+                i += lengthInChars;
             var length = i - start;
             var word = text.Substring(start, length);
 
@@ -212,8 +222,9 @@ public static class ProofingDiagnosticPlanner
             if (!token.IsEmailOrUrlLike && !customWords.Contains(normalized))
             {
                 var language = spellingProvider is null ? null : LocateRun(paragraph, token.Start, spellingLanguage).LanguageTag;
-                var result = spellingProvider?.Check(token.Word, language);
-                var fallback = result is null ? ProofingCorrectionCatalog.SuggestionsFor(token.Word) : null;
+                var dictionaryWord = token.Word.Normalize(NormalizationForm.FormC);
+                var result = spellingProvider?.Check(dictionaryWord, language);
+                var fallback = result is null ? ProofingCorrectionCatalog.SuggestionsFor(dictionaryWord) : null;
                 if (result is { IsCorrect: false } || fallback is { Count: > 0 })
                 {
                     var suggestions = result?.Suggestions ?? fallback!;
@@ -450,9 +461,12 @@ public static class ProofingDiagnosticPlanner
     private static string? NormalizeLanguageTag(string? tag) =>
         string.IsNullOrWhiteSpace(tag) ? null : tag.Trim();
 
-    private static bool IsWordChar(char ch) =>
-        char.IsLetter(ch) || ch is '\'' or '-' or '\u2019'
-        || char.GetUnicodeCategory(ch) is UnicodeCategory.NonSpacingMark
+    private static int WordRuneLength(string text, int index) =>
+        Rune.TryGetRuneAt(text, index, out var rune) && IsWordRune(rune) ? rune.Utf16SequenceLength : 0;
+
+    private static bool IsWordRune(Rune rune) =>
+        Rune.IsLetter(rune) || rune.Value is '\'' or '-' or '\u2019'
+        || Rune.GetUnicodeCategory(rune) is UnicodeCategory.NonSpacingMark
             or UnicodeCategory.SpacingCombiningMark or UnicodeCategory.EnclosingMark;
 
     private static bool LooksLikeEmailOrUrlToken(string text, int start, int length)
