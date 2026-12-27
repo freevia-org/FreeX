@@ -94,6 +94,26 @@ public sealed class PermissionRangeEditPlannerTests
         PermissionRangeEditPlanner.Build([p]).IsValid.Should().BeFalse();
     }
 
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void ControlOwnedEndpointsFailClosed(bool startOwned, bool endOwned)
+    {
+        var p = ParagraphWith("a", "bc", "d");
+        Mark(p, BookmarkBoundaryKind.Start, 1, "1", ("edGrp", "everyone"));
+        Mark(p, BookmarkBoundaryKind.End, 2, "1");
+        var control = new ContentControl(ContentControlKind.RichText);
+        if (startOwned)
+            p.PermissionBoundaries[0] = p.PermissionBoundaries[0] with { OwnerControl = control };
+        if (endOwned)
+            p.PermissionBoundaries[1] = p.PermissionBoundaries[1] with { OwnerControl = control };
+
+        var planner = PermissionRangeEditPlanner.Build([p]);
+        planner.IsValid.Should().BeFalse();
+        planner.ContainsMutation(new(0, 1), new(0, 3)).Should().BeFalse();
+    }
+
     [Fact]
     public void ExceptionsDoNotOverrideFinalOrOtherProtectionModesOrHistory()
     {

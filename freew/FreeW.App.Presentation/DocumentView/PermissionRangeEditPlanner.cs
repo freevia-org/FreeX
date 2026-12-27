@@ -54,6 +54,11 @@ public sealed class PermissionRangeEditPlanner
             var previousIndex = -1;
             foreach (var boundary in paragraph.PermissionBoundaries)
             {
+                // A control-owned marker cannot safely delimit an unrestricted story span:
+                // the other endpoint may belong to a different wrapper. Deny this story until
+                // control-scoped permission ranges can be resolved explicitly.
+                if (boundary.OwnerControl is not null)
+                    return Invalid();
                 if (boundary.RunIndex < previousIndex || boundary.RunIndex < 0 || boundary.RunIndex >= offsets.Length)
                     return Invalid();
                 previousIndex = boundary.RunIndex;
