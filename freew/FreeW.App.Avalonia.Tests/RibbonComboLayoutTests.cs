@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.LogicalTree;
+using Avalonia.VisualTree;
 using Free.Shared.Ribbon;
 using Free.Shared.Ribbon.Avalonia;
 
@@ -32,7 +33,8 @@ public sealed class RibbonComboLayoutTests
             try
             {
                 var combo = content.GetLogicalDescendants().OfType<ComboBox>().Single();
-                var editor = Assert.IsType<TextBox>(combo.Template!.FindName("PART_EditableTextBox", combo));
+                var editor = combo.GetVisualDescendants().OfType<TextBox>()
+                    .Single(box => box.Name == "PART_EditableTextBox");
                 Assert.Equal(0d, editor.MinHeight);
                 Assert.Equal(combo.FontSize, editor.FontSize);
                 Assert.True(editor.Bounds.Height <= combo.Bounds.Height);
