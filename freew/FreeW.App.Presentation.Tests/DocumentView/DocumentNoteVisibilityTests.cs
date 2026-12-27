@@ -11,11 +11,11 @@ public sealed class DocumentNoteVisibilityTests
         var document = TextDocument.CreateEmpty();
         document.Styles["HiddenBase"] = new DocumentStyle
         {
-            Id = "HiddenBase", Type = StyleType.Character, Run = new RunFormatting { Hidden = true }
+            Id = "HiddenBase", Name = "Hidden Base", Type = StyleType.Character, Run = new RunFormatting { Hidden = true }
         };
         document.Styles["HiddenChild"] = new DocumentStyle
         {
-            Id = "HiddenChild", Type = StyleType.Character, BasedOnStyleId = "HiddenBase"
+            Id = "HiddenChild", Name = "Hidden Child", Type = StyleType.Character, BasedOnStyleId = "HiddenBase"
         };
         var paragraph = new Paragraph();
         paragraph.Runs.Add(new Run("visible "));
@@ -31,7 +31,7 @@ public sealed class DocumentNoteVisibilityTests
         document.Styles.Clear();
         document.Styles["DefaultHidden"] = new DocumentStyle
         {
-            Id = "DefaultHidden", Type = StyleType.Paragraph, IsDefault = true,
+            Id = "DefaultHidden", Name = "Default Hidden", Type = StyleType.Paragraph, IsDefault = true,
             Run = new RunFormatting { Hidden = true }
         };
         var paragraph = new Paragraph("secret");
