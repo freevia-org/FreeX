@@ -92,7 +92,7 @@ jobs:
             libenchant-2-2 \
             hunspell-en-us
           sudo apt-get install -y --no-install-recommends \
-            speech-dispatcher speech-dispatcher-espeak-ng pulseaudio
+            speech-dispatcher speech-dispatcher-espeak-ng pulseaudio pulseaudio-utils
 
       - name: Test FreeW core (portable) on Linux
         shell: bash
