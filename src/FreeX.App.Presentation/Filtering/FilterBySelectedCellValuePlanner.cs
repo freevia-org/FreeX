@@ -10,9 +10,14 @@ namespace FreeX.App.Presentation.Filtering;
 /// </summary>
 public static class FilterBySelectedCellValuePlanner
 {
-    /// <summary>True when the sheet has no AutoFilter yet, so one must be turned on around the active cell.</summary>
-    public static bool NeedsAutoFilter(Sheet sheet) =>
+    /// <summary>True when the sheet has no AutoFilter yet, so one must be turned on around the active cell.
+    /// A cell inside a table with its own filter needs none: Excel filters the table.</summary>
+    public static bool NeedsAutoFilter(Sheet sheet, CellAddress? activeCell = null) =>
+        !(activeCell is { } cell && FilteredTableRange(sheet, cell) is not null) &&
         !AutoFilterRangeResolver.TryGetWorksheetAutoFilterRange(sheet, out _);
+
+    private static GridRange? FilteredTableRange(Sheet sheet, CellAddress cell) =>
+        sheet.StructuredTables.FirstOrDefault(table => table.HasAutoFilter && table.Range.Contains(cell))?.Range;
 
     /// <summary>
     /// The AutoFilter range, the active cell's column within it and the value to keep, or false when
@@ -28,7 +33,11 @@ public static class FilterBySelectedCellValuePlanner
         ArgumentNullException.ThrowIfNull(sheet);
         columnOffset = 0;
         allowedValues = [];
-        if (!AutoFilterRangeResolver.TryGetWorksheetAutoFilterRange(sheet, out filterRange) ||
+        if (FilteredTableRange(sheet, activeCell) is { } tableRange)
+        {
+            filterRange = tableRange;
+        }
+        else if (!AutoFilterRangeResolver.TryGetWorksheetAutoFilterRange(sheet, out filterRange) ||
             !filterRange.Contains(activeCell))
         {
             return false;

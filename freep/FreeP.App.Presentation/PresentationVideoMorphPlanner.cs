@@ -26,7 +26,16 @@ public sealed class PresentationVideoMorphPlan
     public bool UsesSourceSceneAt(double progress) => IsMixed ? !double.IsFinite(progress) || progress < 0.5 : UsesSourceScene;
 
     public IReadOnlyList<PresentationVideoShapeAnimationState> SampleOutgoingHandoff() =>
-        _outgoing?.Sample(0) ?? throw new InvalidOperationException("Not a mixed Morph.");
+        _outgoing is not null ? SampleMixedScene(_outgoing, 0.5, 0) : throw new InvalidOperationException("Not a mixed Morph.");
+
+    private static IReadOnlyList<PresentationVideoShapeAnimationState> SampleMixedScene(
+        PresentationVideoMorphPlan scene, double progress, double opacity)
+    {
+        double remaining = 1 - progress;
+        return scene._objects.Select(o => new PresentationVideoShapeAnimationState(o.Id, o.FadeIn ? opacity : 1,
+            o.X * remaining, o.Y * remaining, Math.Pow(o.ScaleX, remaining), Math.Pow(o.ScaleY, remaining))
+            { RotationDegrees = o.Rotation * remaining }).ToArray();
+    }
 
     internal PresentationVideoMorphPlan(IReadOnlyList<ObjectTransform> objects, bool usesSourceScene = false)
     {
@@ -39,9 +48,8 @@ public sealed class PresentationVideoMorphPlan
         progress = double.IsFinite(progress) ? Math.Clamp(progress, 0, 1) : 0;
         if (_outgoing is not null)
         {
-            if (progress < 0.5) return _outgoing.Sample(1 - 2 * progress);
-            return _objects.Select(o => new PresentationVideoShapeAnimationState(o.Id, o.FadeIn ? 2 * progress - 1 : 1,
-                0, 0, 1, 1)).ToArray();
+            if (progress < 0.5) return SampleMixedScene(_outgoing, 1 - progress, 1 - 2 * progress);
+            return SampleMixedScene(this, progress, 2 * progress - 1);
         }
         if (UsesSourceScene)
             progress = 1 - (double.IsFinite(progress) ? Math.Clamp(progress, 0, 1) : 0);
@@ -76,6 +84,9 @@ public static class PresentationVideoMorphPlanner
             if (reverse is null) return null;
             if (matches.Matches.Count == target.Shapes.Count)
                 return new PresentationVideoMorphPlan(reverse._objects, true);
+            // Opposite shortest-arc choices at exactly 180 degrees would disagree at the handoff.
+            if (matches.Matches.Any(m => Math.Abs(Math.IEEERemainder(m.Source.RotationDeg - m.Target.RotationDeg, 360)) == 180))
+                return null;
             var forward = Build(transition, source, target, true);
             return forward is null ? null : new PresentationVideoMorphPlan(reverse, forward);
         }
