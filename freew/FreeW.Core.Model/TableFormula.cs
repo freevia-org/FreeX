@@ -95,10 +95,32 @@ public static class TableFormulaEvaluator
     {
         private readonly HashSet<(int Row, int Column)> _active = [];
         private readonly Dictionary<(int Row, int Column), double?> _cache = [];
+        private readonly Dictionary<int, IReadOnlyList<TableGridCellProjection>> _rows = [];
         internal readonly ParseBudget Budget = new();
+
+        private TableGridCellProjection? FindCell(int row, int column)
+        {
+            if (row < 0 || row >= table.Rows.Count || column < 0)
+                return null;
+            if (!_rows.TryGetValue(row, out var cells))
+                _rows[row] = cells = TableGridProjection.ProjectRow(table.Rows[row]);
+            var low = 0;
+            var high = cells.Count - 1;
+            while (low <= high)
+            {
+                var middle = low + (high - low) / 2;
+                var cell = cells[middle];
+                if (column < cell.StartColumn) high = middle - 1;
+                else if (column >= cell.EndColumnExclusive) low = middle + 1;
+                else return cell;
+            }
+            return null;
+        }
 
         internal double EvaluateFormula(int row, int column, string expression)
         {
+            if (FindCell(row, column) is { } origin)
+                column = origin.StartColumn;
             var key = (row, column);
             if (!_active.Add(key))
                 throw new FormatException("Circular table formula.");
@@ -114,21 +136,21 @@ public static class TableFormulaEvaluator
 
         internal double? ReadCell(int row, int column)
         {
-            if (row < 0 || row >= table.Rows.Count || column < 0 || column >= table.Rows[row].Cells.Count)
+            if (FindCell(row, column) is not { } projected)
                 throw new FormatException("Cell reference outside table.");
-            var key = (row, column);
+            var key = (row, projected.StartColumn);
             if (_active.Contains(key))
                 throw new FormatException("Circular table formula.");
             if (_cache.TryGetValue(key, out var cached))
                 return cached;
-            var cell = table.Rows[row].Cells[column];
+            var cell = projected.Cell;
             var formulas = cell.Paragraphs.SelectMany(p => p.Runs)
                 .Where(r => r.TableFormula is not null).Select(r => r.TableFormula!).ToList();
             if (formulas.Count > 1)
                 throw new FormatException("Ambiguous formula cell.");
             double? value;
             if (formulas.Count == 1)
-                value = EvaluateFormula(row, column, formulas[0].BareExpression);
+                value = EvaluateFormula(row, projected.StartColumn, formulas[0].BareExpression);
             else
                 value = TryParseCellNumber(cell.PlainText, out var number) ? number : null;
             _cache[key] = value;
@@ -137,10 +159,14 @@ public static class TableFormulaEvaluator
 
         internal IEnumerable<double> ReadRange(int firstRow, int firstColumn, int lastRow, int lastColumn)
         {
+            var visited = new HashSet<(int Row, int Column)>();
             for (var row = Math.Min(firstRow, lastRow); row <= Math.Max(firstRow, lastRow); row++)
             {
                 for (var column = Math.Min(firstColumn, lastColumn); column <= Math.Max(firstColumn, lastColumn); column++)
                 {
+                    if (FindCell(row, column) is { } cell
+                        && !visited.Add((row, cell.StartColumn)))
+                        continue;
                     var value = ReadCell(row, column);
                     if (value.HasValue)
                         yield return value.Value;
@@ -155,16 +181,18 @@ public static class TableFormulaEvaluator
                 Direction.Above => (-1, 0), Direction.Below => (1, 0),
                 Direction.Left => (0, -1), _ => (0, 1)
             };
+            var origin = FindCell(row, column);
             row += dr;
-            column += dc;
-            while (row >= 0 && row < table.Rows.Count && column >= 0 && column < table.Rows[row].Cells.Count)
+            column += dc > 0 ? origin?.Span ?? 1 : dc;
+            while (row >= 0 && row < table.Rows.Count && column >= 0
+                && FindCell(row, column) is { } cell)
             {
                 var value = ReadCell(row, column);
                 if (!value.HasValue)
                     yield break;
                 yield return value.Value;
                 row += dr;
-                column += dc;
+                column = dc < 0 ? cell.StartColumn - 1 : column + (dc > 0 ? cell.Span : 0);
             }
         }
     }
