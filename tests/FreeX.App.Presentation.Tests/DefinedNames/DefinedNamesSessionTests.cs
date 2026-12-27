@@ -189,6 +189,29 @@ public sealed class DefinedNamesSessionTests
     }
 
     [Fact]
+    public void PlanSave_RenamingARecursiveLambdaUpdatesItsOwnCallsAndUndoRestoresThem()
+    {
+        const string body = "LAMBDA(n,IF(n<=1,1,n*Fact2(n-1)))";
+        var workbook = new Workbook("Book");
+        var sheet = workbook.AddSheet("Sheet1");
+        workbook.NamedFormulas["Fact2"] = body;
+        sheet.SetFormula(new CellAddress(sheet.Id, 1, 1), "Fact2(4)");
+        var session = new DefinedNamesSession(workbook, sheet.Id);
+        var original = session.BuildRows().Single(row => row.Name == "Fact2").Identity;
+
+        var plan = session.PlanSave(new DefinedNameDraft("Factorial2", DefinedNameScope.Workbook, "=" + body), original);
+        Run(workbook, plan.Command!).Success.Should().BeTrue();
+
+        workbook.NamedFormulas.Should().NotContainKey("Fact2");
+        workbook.NamedFormulas["Factorial2"].Should().Contain("Factorial2(").And.NotContainEquivalentOf("Fact2(");
+        sheet.GetCell(1, 1)!.FormulaText.Should().Be("Factorial2(4)");
+
+        plan.Command!.Revert(new TestContext(workbook));
+        workbook.NamedFormulas["Fact2"].Should().Be(body);
+        sheet.GetCell(1, 1)!.FormulaText.Should().Be("Fact2(4)");
+    }
+
+    [Fact]
     public void PlanSave_RenamingWorkbookNamePreservesSheetScopedShadowReferences()
     {
         var workbook = new Workbook("Book");

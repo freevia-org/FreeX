@@ -208,13 +208,8 @@ public static class FormulaRewriter
                 if (!string.Equals(named.Name, op.OldName, StringComparison.OrdinalIgnoreCase))
                     return named;
 
-                var referenceSheet = named.SheetQualifier ?? hostSheetName;
-                if (op.ScopeSheetName is { } localScope
-                    ? !string.Equals(referenceSheet, localScope, StringComparison.OrdinalIgnoreCase)
-                    : op.ShadowedSheetNames?.Any(sheet => string.Equals(sheet, referenceSheet, StringComparison.OrdinalIgnoreCase)) == true)
-                {
+                if (!ResolvesToRenamedScope(named.SheetQualifier ?? hostSheetName, op))
                     return named;
-                }
 
                 changed = true;
                 return named with { Name = op.NewName };
@@ -231,6 +226,11 @@ public static class FormulaRewriter
                 };
             case UnaryOpNode unary:
                 return unary with { Operand = RewriteDefinedNameReferences(unary.Operand, op, hostSheetName, boundNames, ref changed) };
+            case FunctionCallNode function when IsRenamedLambdaCall(function.FunctionName, op, hostSheetName, boundNames):
+                changed = true;
+                return new FunctionCallNode(
+                    op.NewName,
+                    RewriteDefinedNameArguments(function.Arguments, op, hostSheetName, boundNames, ref changed));
             case FunctionCallNode function:
                 return function with { Arguments = RewriteDefinedNameArguments(function.Arguments, op, hostSheetName, boundNames, ref changed) };
             case IntersectionNode intersection:
@@ -256,6 +256,21 @@ public static class FormulaRewriter
                 return node;
         }
     }
+
+    private static bool ResolvesToRenamedScope(string referenceSheet, RenameDefinedNameOp op) =>
+        op.ScopeSheetName is { } localScope
+            ? string.Equals(referenceSheet, localScope, StringComparison.OrdinalIgnoreCase)
+            : op.ShadowedSheetNames?.Any(sheet => string.Equals(sheet, referenceSheet, StringComparison.OrdinalIgnoreCase)) != true;
+
+    // A name holding a LAMBDA is called like a function. The evaluator tries LET/LAMBDA bindings and
+    // then built-ins before defined names, so a call that resolves to either of those stays as it is.
+    private static bool IsRenamedLambdaCall(
+        string functionName, RenameDefinedNameOp op, string hostSheetName, HashSet<string> boundNames) =>
+        string.Equals(functionName, op.OldName, StringComparison.OrdinalIgnoreCase)
+        && !boundNames.Contains(functionName)
+        && functionName.ToUpperInvariant() is not ("SINGLE" or "ANCHORARRAY")
+        && !BuiltInFunctions.TryGet(functionName.ToUpperInvariant(), out _)
+        && ResolvesToRenamedScope(hostSheetName, op);
 
     private static IReadOnlyList<FormulaNode> RewriteDefinedNameArguments(
         IReadOnlyList<FormulaNode> arguments,

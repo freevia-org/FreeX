@@ -57,7 +57,7 @@ public sealed class RenameDefinedNameCommand : IWorkbookCommand, IAffectedCellsC
             return new CommandOutcome(false, $"The defined name '{_oldName}' no longer exists.");
 
         ResetSnapshots();
-        var op = BuildOperation(ctx.Workbook);
+        var op = BuildOperation(ctx.Workbook, _oldName, _newName, _scopeSheetId);
 
         try
         {
@@ -114,16 +114,30 @@ public sealed class RenameDefinedNameCommand : IWorkbookCommand, IAffectedCellsC
         RestoreFormulaReferences(ctx.Workbook);
     }
 
-    private RenameDefinedNameOp BuildOperation(Workbook workbook)
+    /// <summary>
+    /// Points a name's own references to itself (a recursive LAMBDA) at its new name. The definition
+    /// text comes from the caller, so rewriting the workbook's stored formulas does not cover it.
+    /// </summary>
+    public static string RewriteOwnDefinition(
+        Workbook workbook, string oldName, string newName, SheetId? scopeSheetId, string formulaText)
     {
-        if (_scopeSheetId is { } localSheetId)
-            return new RenameDefinedNameOp(_oldName, _newName, workbook.GetSheet(localSheetId)?.Name);
+        ArgumentNullException.ThrowIfNull(workbook);
+        var op = BuildOperation(workbook, oldName, newName, scopeSheetId);
+        // An empty host sheet keeps an unqualified self-reference from matching a sheet-level shadow.
+        return FormulaRewriter.Rewrite(formulaText, op, op.ScopeSheetName ?? string.Empty) ?? formulaText;
+    }
+
+    private static RenameDefinedNameOp BuildOperation(
+        Workbook workbook, string oldName, string newName, SheetId? scopeSheetId)
+    {
+        if (scopeSheetId is { } localSheetId)
+            return new RenameDefinedNameOp(oldName, newName, workbook.GetSheet(localSheetId)?.Name);
 
         var shadowedSheetIds = workbook.ScopedNamedRanges.Keys
-            .Where(key => string.Equals(key.Name, _oldName, StringComparison.OrdinalIgnoreCase))
+            .Where(key => string.Equals(key.Name, oldName, StringComparison.OrdinalIgnoreCase))
             .Select(key => key.Sheet)
             .Concat(workbook.ScopedNamedFormulas.Keys
-                .Where(key => string.Equals(key.Name, _oldName, StringComparison.OrdinalIgnoreCase))
+                .Where(key => string.Equals(key.Name, oldName, StringComparison.OrdinalIgnoreCase))
                 .Select(key => key.Sheet))
             .Distinct()
             .ToHashSet();
@@ -131,7 +145,7 @@ public sealed class RenameDefinedNameCommand : IWorkbookCommand, IAffectedCellsC
             .Where(sheet => shadowedSheetIds.Contains(sheet.Id))
             .Select(sheet => sheet.Name)
             .ToArray();
-        return new RenameDefinedNameOp(_oldName, _newName, ShadowedSheetNames: shadowedSheetNames);
+        return new RenameDefinedNameOp(oldName, newName, ShadowedSheetNames: shadowedSheetNames);
     }
 
     private void RestoreFormulaReferences(Workbook workbook)

@@ -210,7 +210,12 @@ public sealed class DefinedNamesSession
         }
         else
         {
-            var define = BuildFormulaCommand(normalized);
+            var define = BuildFormulaCommand(
+                normalized,
+                isRename
+                    ? text => RenameDefinedNameCommand.RewriteOwnDefinition(
+                        _workbook, original!.Value.Name, normalized.Name, original.Value.Scope.SheetId, text)
+                    : null);
             command = isSameEntry && currentlyRange
                 ? BuildKindChangeCommand(normalized.Name, normalized.Scope, define)
                 : define;
@@ -358,14 +363,15 @@ public sealed class DefinedNamesSession
             draft.Scope.SheetId,
             allowRedefine);
 
-    private static DefineNamedFormulaCommand BuildFormulaCommand(DefinedNameDraft draft)
+    private static DefineNamedFormulaCommand BuildFormulaCommand(
+        DefinedNameDraft draft, Func<string, string>? rewriteText = null)
     {
         var formulaText = draft.RefersTo.StartsWith('=')
             ? draft.RefersTo[1..].Trim()
             : draft.RefersTo;
         return new DefineNamedFormulaCommand(
             draft.Name,
-            formulaText,
+            rewriteText?.Invoke(formulaText) ?? formulaText,
             draft.Scope.SheetId,
             new NamedRangeMetadata(draft.Scope.Label, draft.Comment));
     }

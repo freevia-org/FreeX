@@ -34,6 +34,39 @@ public sealed class RenameDefinedNameRewriterTests
     }
 
     [Theory]
+    [InlineData("MyFn(2)+1", "Better(2)+1")]
+    [InlineData("myfn(MyFn(2))", "Better(Better(2))")]
+    [InlineData("SUM(MyFn(A1),MyFn)", "SUM(Better(A1),Better)")]
+    [InlineData("LET(MyFn,MyFn(2),MyFn)", "LET(MYFN,Better(2),MYFN)")]
+    public void RenamesCallsToANamedLambda(string formula, string expected)
+    {
+        FormulaRewriter.Rewrite(formula, new RenameDefinedNameOp("MyFn", "Better"), "Sheet1")
+            .Should().Be(expected);
+    }
+
+    [Theory]
+    [InlineData("LET(MyFn,LAMBDA(x,x),MyFn(1))", "MyFn")]
+    [InlineData("LAMBDA(MyFn,MyFn(1))", "MyFn")]
+    [InlineData("SUM(1,2)", "Sum")]
+    public void LeavesCallsBoundLocallyOrToABuiltInFunction(string formula, string oldName)
+    {
+        FormulaRewriter.Rewrite(formula, new RenameDefinedNameOp(oldName, "Better"), "Sheet1")
+            .Should().BeNull();
+    }
+
+    [Fact]
+    public void LambdaCallsHonorTheRenamedScope()
+    {
+        var local = new RenameDefinedNameOp("MyFn", "Better", ScopeSheetName: "Data");
+        FormulaRewriter.Rewrite("MyFn(2)", local, "Data").Should().Be("Better(2)");
+        FormulaRewriter.Rewrite("MyFn(2)", local, "Report").Should().BeNull();
+
+        var shadowed = new RenameDefinedNameOp("MyFn", "Better", ShadowedSheetNames: ["Data"]);
+        FormulaRewriter.Rewrite("MyFn(2)", shadowed, "Data").Should().BeNull();
+        FormulaRewriter.Rewrite("MyFn(2)", shadowed, "Report").Should().Be("Better(2)");
+    }
+
+    [Theory]
     [InlineData("LET(Revenue,1,Revenue+Tax)", "LET(REVENUE,1,REVENUE+Rate)")]
     [InlineData("LAMBDA(Revenue,Revenue+Tax)", "LAMBDA(REVENUE,REVENUE+Rate)")]
     public void DoesNotRenameLetOrLambdaBoundNames(string formula, string expected)
