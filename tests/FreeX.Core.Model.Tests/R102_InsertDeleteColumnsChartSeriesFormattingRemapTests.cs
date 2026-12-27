@@ -104,7 +104,7 @@ public sealed class R102_InsertDeleteColumnsChartSeriesFormattingRemapTests
     }
 
     [Fact]
-    public void DeleteColumn_StrictlyInsideChartRange_DropsRemovedSeriesFormatAndShiftsSurvivors()
+    public void DeleteColumn_StrictlyInsideChartRange_KeepsRemovedSeriesAsRefErrorWithEveryFormat()
     {
         var (sheet, ctx, chart) = CreateThreeSeriesChart();
         chart.SeriesFormats.Add(new ChartSeriesFormat(0, FillColor: CellColor.FromArgb(255, 0, 0))); // B — red
@@ -119,12 +119,19 @@ public sealed class R102_InsertDeleteColumnsChartSeriesFormattingRemapTests
             new CellAddress(sheet.Id, 1, 1), new CellAddress(sheet.Id, 10, 3)),
             because: "DataRange shrinks from A1:D10 to A1:C10");
 
+        // Excel keeps the deleted column's series as a #REF! series, so every series keeps its own
+        // identity and format: the survivors are pinned to their (shifted) columns.
+        chart.SeriesColumnMappings.Should().Equal(
+            new ChartSeriesColumnMapping(0, 2),
+            new ChartSeriesColumnMapping(2, 3));
+        chart.VerbatimSeriesFormulas.Should().ContainSingle()
+            .Which.Should().Be(new ChartSeriesVerbatimFormulas(1, "Sheet1!#REF!", null, "Sheet1!#REF!"));
         chart.SeriesFormats.Should().BeEquivalentTo(
         [
             new ChartSeriesFormat(0, FillColor: CellColor.FromArgb(255, 0, 0)),
-            new ChartSeriesFormat(1, FillColor: CellColor.FromArgb(0, 0, 255)) // old D, was SeriesIndex 2
-        ], because: "the removed column's own (green) format must be dropped, and the surviving " +
-                    "(blue) series that slid left from D to C must keep ITS OWN format at its new position");
+            new ChartSeriesFormat(1, FillColor: CellColor.FromArgb(0, 255, 0)),
+            new ChartSeriesFormat(2, FillColor: CellColor.FromArgb(0, 0, 255))
+        ]);
     }
 
     [Fact]
@@ -137,7 +144,7 @@ public sealed class R102_InsertDeleteColumnsChartSeriesFormattingRemapTests
         var cmd = new DeleteColumnsCommand(sheet.Id, startCol: 3, count: 1);
 
         cmd.Apply(ctx).Success.Should().BeTrue();
-        chart.SeriesFormats.Should().HaveCount(2);
+        chart.SeriesFormats.Should().HaveCount(3);
 
         cmd.Revert(ctx);
 
@@ -297,7 +304,7 @@ public sealed class R102_InsertDeleteColumnsChartSeriesFormattingRemapTests
     }
 
     [Fact]
-    public void DeleteColumn_StrictlyInsideChartRange_ExtendedCollections_DropsRemovedAndShiftsSurvivor()
+    public void DeleteColumn_StrictlyInsideChartRange_ExtendedCollections_StayWithTheirSeries()
     {
         var (sheet, ctx, chart) = CreateThreeSeriesChart();
         // Entry on the series being deleted (SeriesIndex 1, column C) must be dropped; entry on the
@@ -314,12 +321,14 @@ public sealed class R102_InsertDeleteColumnsChartSeriesFormattingRemapTests
         var cmd = new DeleteColumnsCommand(sheet.Id, startCol: 3, count: 1);
         cmd.Apply(ctx).Success.Should().BeTrue();
 
-        chart.MultiLevelCategoryXml.Should().BeEmpty(because: "its own (deleted, green) column is gone");
-        chart.ExplodedSlices.Should().BeEmpty(because: "its own (deleted, green) column is gone");
-        chart.RangeDataLabels.Should().ContainSingle().Which.SeriesIndex.Should().Be(1, because: "old D (blue) slid left to C");
-        chart.SeriesRangeDataLabels.Should().ContainSingle().Which.SeriesIndex.Should().Be(1);
-        chart.AdditionalSeriesErrorBarsXml.Should().ContainSingle().Which.SeriesIndex.Should().Be(1);
-        chart.AdditionalSeriesTrendlinesXml.Should().ContainSingle().Which.SeriesIndex.Should().Be(1);
+        // The deleted column's series survives as a #REF! series (as in Excel) and the series that
+        // slid left keeps its identity through its column mapping, so nothing is re-keyed.
+        chart.MultiLevelCategoryXml.Should().ContainSingle().Which.SeriesIndex.Should().Be(1);
+        chart.ExplodedSlices.Should().ContainSingle().Which.SeriesIndex.Should().Be(1);
+        chart.RangeDataLabels.Should().ContainSingle().Which.SeriesIndex.Should().Be(2);
+        chart.SeriesRangeDataLabels.Should().ContainSingle().Which.SeriesIndex.Should().Be(2);
+        chart.AdditionalSeriesErrorBarsXml.Should().ContainSingle().Which.SeriesIndex.Should().Be(2);
+        chart.AdditionalSeriesTrendlinesXml.Should().ContainSingle().Which.SeriesIndex.Should().Be(2);
     }
 
     [Fact]
@@ -331,8 +340,8 @@ public sealed class R102_InsertDeleteColumnsChartSeriesFormattingRemapTests
         var cmd = new DeleteColumnsCommand(sheet.Id, startCol: 3, count: 1);
 
         cmd.Apply(ctx).Success.Should().BeTrue();
-        chart.MultiLevelCategoryXml.Should().BeEmpty();
-        chart.RangeDataLabels.Should().ContainSingle().Which.SeriesIndex.Should().Be(1);
+        chart.MultiLevelCategoryXml.Should().ContainSingle().Which.SeriesIndex.Should().Be(1);
+        chart.RangeDataLabels.Should().ContainSingle().Which.SeriesIndex.Should().Be(2);
 
         cmd.Revert(ctx);
 

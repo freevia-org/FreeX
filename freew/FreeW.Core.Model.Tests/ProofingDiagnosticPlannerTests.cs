@@ -47,14 +47,52 @@ public sealed class ProofingDiagnosticPlannerTests
     private sealed class TestSpellingProvider(bool unavailable = false) : IProofingSpellingProvider
     {
         public List<string?> Languages { get; } = [];
+        public List<string> Words { get; } = [];
 
         public ProofingSpellingResult? Check(string word, string? languageTag)
         {
             Languages.Add(languageTag);
+            Words.Add(word);
             return unavailable ? null : word == "mispellt"
                 ? new ProofingSpellingResult(false, ["misspelt"])
                 : new ProofingSpellingResult(true, []);
         }
+    }
+
+    [Fact]
+    public void Build_keeps_combining_marks_in_words_across_runs()
+    {
+        var doc = TextDocument.CreateEmpty();
+        doc.Blocks.Clear();
+        var paragraph = new Paragraph();
+        paragraph.Runs.Add(new Run("cafe"));
+        paragraph.Runs.Add(new Run("\u0301"));
+        doc.Blocks.Add(paragraph);
+        var provider = new TestSpellingProvider();
+
+        ProofingDiagnosticPlanner.Build(doc, true, null, null, provider).Should().BeEmpty();
+        provider.Words.Should().Equal("caf\u00e9");
+        ProofingDiagnosticPlanner.NormalizeWord("cafe\u0301").Should().Be("caf\u00e9");
+        ProofingDiagnosticPlanner.Build(doc, true, ["caf\u00e9"], null, provider).Should().BeEmpty();
+        provider.Words.Should().ContainSingle();
+    }
+
+    [Fact]
+    public void Build_preserves_supplementary_letters_and_utf16_offsets_across_runs()
+    {
+        var doc = TextDocument.CreateEmpty();
+        doc.Blocks.Clear();
+        var paragraph = new Paragraph();
+        paragraph.Runs.Add(new Run("! \ud801"));
+        paragraph.Runs.Add(new Run("\udc00x"));
+        doc.Blocks.Add(paragraph);
+        var provider = new TestSpellingProvider();
+
+        ProofingDiagnosticPlanner.Build(doc, true, null, null, provider).Should().BeEmpty();
+        provider.Words.Should().Equal("\U00010400x");
+        ProofingDiagnosticPlanner.NormalizeWord("!\U00010400x!").Should().Be("\U00010428x");
+        ProofingDiagnosticPlanner.Build(doc, true, ["\U00010400x"], null, provider).Should().BeEmpty();
+        provider.Words.Should().ContainSingle();
     }
 
     [Fact]
