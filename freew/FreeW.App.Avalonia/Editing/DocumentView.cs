@@ -9291,6 +9291,23 @@ public sealed partial class DocumentView : Control
                     hasInlineSmArt |= run.SmartArt is { IsFloating: false };
                     hasEmbeddedObject |= run.EmbeddedObject is not null;
                 }
+                var imageOnlyFlow = hasInlineImage && !hasInlineShape && !hasInlineChart && !hasInlineWordArt
+                    && !hasInlineSmArt && !hasEmbeddedObject && !hasInlineDrawingPreview;
+                if ((imageOnlyFlow || hasInlineShape || hasInlineChart || hasInlineWordArt || hasInlineSmArt
+                        || hasEmbeddedObject || hasInlineDrawingPreview)
+                    && (ResolveParagraphFmt(paragraph).KeepWithNext
+                        || DocumentParagraphPaginationPlanner.ShouldKeepParagraphTogether(ResolveParagraphFmt(paragraph))))
+                {
+                    var format = ResolveParagraphFmt(paragraph);
+                    var height = MeasureInlineFlowParagraphHeight(paragraph, textWidth, imageOnlyFlow);
+                    if (format.KeepWithNext && paragraph.SectionBreak is null
+                        && blockIndex + 1 < _doc.Blocks.Count
+                        && _doc.Blocks[blockIndex + 1] is not Paragraph { Formatting.PageBreakBefore: true })
+                    {
+                        height += MeasureKeepWithNextFollowOnHeight(blockIndex, textWidth);
+                    }
+                    ReserveCompleteParagraph(height);
+                }
                 if (hasAnyImage && !hasInlineShape && !hasInlineChart && !hasInlineWordArt && !hasInlineSmArt
                     && !hasEmbeddedObject && !hasInlineDrawingPreview)
                 {
@@ -12431,6 +12448,23 @@ public sealed partial class DocumentView : Control
         }
         else return null;
         return width > textWidth ? height * textWidth / width : height;
+    }
+
+    private double MeasureInlineFlowParagraphHeight(Paragraph paragraph, double textWidth, bool imageOnlyFlow)
+    {
+        var height = 0d;
+        foreach (var run in paragraph.Runs)
+        {
+            if (imageOnlyFlow && run.Image is not { IsFloating: false }) continue;
+            if (TryMeasureInlineFlowObject(run, textWidth) is { } objectHeight)
+                height += objectHeight + 6;
+            else if (!imageOnlyFlow && !string.IsNullOrEmpty(run.Text))
+            {
+                var format = ResolveRunFmt(run, paragraph);
+                if (!IsTextHiddenInCurrentView(format)) height += Build("Ag", format).Height;
+            }
+        }
+        return height;
     }
 
     private double MeasurePlainParagraphHeight(
