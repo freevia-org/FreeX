@@ -43,6 +43,7 @@ public sealed class DocumentViewPdfExportTests
             nestedHeading.Runs.Clear();
             nestedHeading.Runs.Add(new Run("Nested heading"));
             table.Rows[0].Cells[0].NestedTables.Add(nested);
+            table.Rows[0].Cells[0].NestedTableParagraphOffsets.Add(1);
             document.Blocks.Add(table);
 
             var view = new DocumentView();
