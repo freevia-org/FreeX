@@ -79,6 +79,7 @@ public sealed class CreateStructuredTableCommand : IWorkbookCommand
 
         foreach (var column in BuildColumns(sheet, _range, _firstRowHasHeaders))
             table.Columns.Add(column);
+        InferCalculatedColumns(sheet, table, _firstRowHasHeaders);
 
         // r586: a worksheet AutoFilter overlapping the new table makes the SAVED file unloadable --
         // ClosedXML refuses the combination on read ("The range ... overlaps with the worksheet's
@@ -208,6 +209,42 @@ public sealed class CreateStructuredTableCommand : IWorkbookCommand
         }
 
         return $"Table{Guid.NewGuid():N}"[..31];
+    }
+
+    // Excel turns a column into a calculated column when a table is created over it and every
+    // data-body cell holds the same relative formula (D2:D4 = B2*C2, B3*C3, B4*C4), so rows inserted
+    // into the table later get the formula too.
+    private static void InferCalculatedColumns(Sheet sheet, StructuredTableModel table, bool firstRowHasHeaders)
+    {
+        var firstDataRow = table.Range.Start.Row + (firstRowHasHeaders ? 1u : 0u);
+        var lastDataRow = table.Range.End.Row;
+        if (lastDataRow < firstDataRow)
+            return;
+
+        for (var index = 0; index < table.Columns.Count; index++)
+        {
+            var col = table.Range.Start.Col + (uint)index;
+            var anchor = sheet.GetCell(firstDataRow, col);
+            if (anchor?.FormulaText is not { Length: > 0 } formula ||
+                anchor.LegacyArrayRows > 0)
+            {
+                continue;
+            }
+
+            var consistent = true;
+            for (var row = firstDataRow + 1; row <= lastDataRow && consistent; row++)
+            {
+                var cell = sheet.GetCell(row, col);
+                consistent = cell?.FormulaText is { } text &&
+                    string.Equals(
+                        text,
+                        StructuredTableEditEffects.ShiftFormulaRows(formula, firstDataRow, row, sheet.Name),
+                        StringComparison.OrdinalIgnoreCase);
+            }
+
+            if (consistent)
+                table.Columns[index] = table.Columns[index] with { CalculatedColumnFormula = formula };
+        }
     }
 
     private static IEnumerable<StructuredTableColumnModel> BuildColumns(Sheet sheet, GridRange range, bool firstRowHasHeaders)

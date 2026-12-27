@@ -45,10 +45,15 @@ public static class HomeNumberFormatDropdownPlanner
 
     public static IReadOnlyList<HomeAccountingSymbolDropdownOption> AccountingSymbolOptions { get; } =
     [
+        // Excel's Accounting menu order ($ English (United States), £ English (United Kingdom),
+        // € Euro (€ 123), ¥ Chinese) and the exact codes it writes for each, locale tags included.
         AccountingSymbol("Accounting Number Format US Dollar", "US Dollar ($)", "$"),
-        AccountingSymbol("Accounting Number Format Euro", "Euro (EUR)", "\u20AC"),
-        AccountingSymbol("Accounting Number Format British Pound", "British Pound (GBP)", "\u00A3"),
-        AccountingSymbol("Accounting Number Format Japanese Yen", "Japanese Yen (JPY)", "\u00A5"),
+        AccountingSymbol("Accounting Number Format British Pound", "British Pound (GBP)", "\u00A3",
+            "_-[$\u00A3-809]* #,##0.00_-;\\-[$\u00A3-809]* #,##0.00_-;_-[$\u00A3-809]* \"-\"??_-;_-@_-"),
+        AccountingSymbol("Accounting Number Format Euro", "Euro (EUR)", "\u20AC",
+            "_([$\u20AC-2] * #,##0.00_);_([$\u20AC-2] * \\(#,##0.00\\);_([$\u20AC-2] * \"-\"??_);_(@_)"),
+        AccountingSymbol("Accounting Number Format Japanese Yen", "Japanese Yen (JPY)", "\u00A5",
+            "_ [$\u00A5-804]* #,##0.00_ ;_ [$\u00A5-804]* \\-#,##0.00_ ;_ [$\u00A5-804]* \"-\"??_ ;_ @_ "),
     ];
 
     public static int DefaultSelectionIndex => 0;
@@ -67,6 +72,7 @@ public static class HomeNumberFormatDropdownPlanner
     private static HomeAccountingSymbolDropdownOption AccountingSymbol(
         string commandId,
         string label,
-        string symbol) =>
-        new(commandId, label, symbol, FormatCellsNumberFormatPlanner.BuildAccountingFormatFor(2, symbol));
+        string symbol,
+        string? numberFormatCode = null) =>
+        new(commandId, label, symbol, numberFormatCode ?? FormatCellsNumberFormatPlanner.BuildAccountingFormatFor(2, symbol));
 }
