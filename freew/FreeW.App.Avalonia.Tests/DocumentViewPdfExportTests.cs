@@ -46,7 +46,9 @@ public sealed class DocumentViewPdfExportTests
             pdf.Properties.Subject.Should().Be("Planning");
             pdf.Properties.Keywords.Should().Be("alpha; beta");
             pdf.Properties.Language.Should().Be("en-GB");
-            pdf.Properties.Outlines.Should().Equal(new PdfOutlineEntry("Opening", 0), new PdfOutlineEntry("Next", 1));
+            pdf.Properties.Outlines.Select(item => (item.Title, item.PageIndex, item.Level))
+                .Should().Equal(("Opening", 0, 1), ("Next", 1, 2));
+            pdf.Properties.Outlines.Should().OnlyContain(item => item.X >= 0 && item.Y >= 0);
         }, CancellationToken.None);
     }
 

@@ -178,7 +178,7 @@ public static class SkiaPdfWriter
         if (stream.CanRead && stream.CanSeek)
         {
             var pageCount = WriteDocument(document, stream, rasterization, imageDiagnostics);
-            SkiaPdfCatalog.AppendUpdate(stream, properties, pageCount);
+            SkiaPdfCatalog.AppendUpdate(stream, properties, document.Pages.Select(page => page.HeightPoints).ToArray());
             return pageCount;
         }
 
@@ -186,7 +186,7 @@ public static class SkiaPdfWriter
         // cannot be read and repositioned, such as write-only and non-seekable output streams.
         using var buffer = new MemoryStream();
         var bufferedPageCount = WriteDocument(document, buffer, rasterization, imageDiagnostics);
-        SkiaPdfCatalog.AppendUpdate(buffer, properties, bufferedPageCount);
+        SkiaPdfCatalog.AppendUpdate(buffer, properties, document.Pages.Select(page => page.HeightPoints).ToArray());
         buffer.Position = 0;
         buffer.CopyTo(stream);
         return bufferedPageCount;
