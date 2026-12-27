@@ -631,6 +631,15 @@ public partial class MainWindow
 
         if (_selectionAnchor.HasValue)
         {
+            if (_session.GetCellEditStartRejection(_selectionAnchor.Value) is { } protectionMessage)
+            {
+                // Excel warns on the first keystroke into a locked cell of a protected sheet and
+                // starts no edit, so the typed character is dropped.
+                ShowCommandError(new CommandOutcome(false, protectionMessage), "Edit");
+                e.Handled = true;
+                return;
+            }
+
             ShowInlineEditor(_selectionAnchor.Value);
             // R78-render-inplace-editor-5-1: ShowInlineEditor defaults every session to Edit mode
             // (F2/double-click's semantics); a typed character overtypes the selection instead, so
