@@ -1089,8 +1089,11 @@ public sealed partial class MainWindow : Window
     /// AV-REVIEW: Opens the Word Count dialog (modal), showing words/characters/paragraphs/lines computed
     /// from the document model. Wired to <c>freew.word-count</c> ribbon command (Review → Proofing group).
     /// </summary>
-    private Task OpenWordCountDialogAsync() =>
-        new WordCountDialog(_editor.Document).ShowDialog(this);
+    private Task OpenWordCountDialogAsync()
+    {
+        CommitPendingNotesForSnapshot();
+        return new WordCountDialog(_editor.Document).ShowDialog(this);
+    }
 
     private Task OpenLegacyFormFieldOptionsAsync() =>
         OpenLegacyFormFieldOptionsAsync(field => LegacyFormFieldOptionsDialog.ShowAsync(this, field));
