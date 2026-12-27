@@ -82,6 +82,10 @@ public sealed partial class DocumentView
                     && version == _nativeDragDocumentVersion && NormalizedSelection() == source && !IsEditingLocked)
                     DeleteSelection();
             }
+            catch (Exception)
+            {
+                // A failed native drag leaves the source selection intact.
+            }
             finally
             {
                 _nativeBodyDragSource = null;
