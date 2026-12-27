@@ -513,6 +513,7 @@ public sealed partial class MainWindow : Window
             LoadDocumentAsSaved(SampleDocument.Create(), path: null);
         else
             ApplyOpenResult(startupDocument);
+        ConfigureDocumentDropTarget();
         AddHandler(
             InputElement.KeyDownEvent,
             OnSplitHistoryKeyDown,
