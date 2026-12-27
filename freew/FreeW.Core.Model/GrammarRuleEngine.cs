@@ -602,6 +602,11 @@ public static partial class GrammarRuleEngine
             var verb = match.Groups["verb"];
             var lowerVerb = verb.Value.ToLowerInvariant();
 
+            // Mid-clause pronouns may follow an auxiliary ("does he have"), sit in a compound subject
+            // ("you and I are") or be an object ("helping you is"), so only a clause opener is judged.
+            if (!OpensClause(scan.Text, match.Index))
+                continue;
+
             // "Were" is valid in subjunctive clauses; this narrow rule does not infer clause mood.
             if (lowerVerb == "were")
                 continue;
@@ -632,6 +637,13 @@ public static partial class GrammarRuleEngine
                 match.Index + match.Length,
                 new ProofingSuggestion(MatchCase(verb.Value, replacement), verb.Index, verb.Length));
         }
+    }
+
+    private static bool OpensClause(string text, int index)
+    {
+        while (index > 0 && char.IsWhiteSpace(text[index - 1]))
+            index--;
+        return index == 0 || ".!?;:\"\u201C([".Contains(text[index - 1]);
     }
 
     private static void AddConfusion(Scan scan, Match match, int editStart, int editLength, string replacement)

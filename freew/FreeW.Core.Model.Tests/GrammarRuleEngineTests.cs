@@ -75,9 +75,24 @@ public sealed class GrammarRuleEngineTests
     [InlineData("The student said they are ready and they have finished.")]
     [InlineData("If I were ready, I would begin.")]
     [InlineData("If he were ready, he would begin.")]
+    [InlineData("Does he have a car?")]
+    [InlineData("Did she do the work?")]
+    [InlineData("I know you and I are ready.")]
+    [InlineData("The person helping you is here.")]
+    [InlineData("Let it do the work.")]
     public void PronounVerbAgreement_ignores_correct_agreement_singular_they_and_subjunctive_were(string text)
     {
         Issues(text, GrammarRuleIds.PronounVerbAgreement).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void PronounVerbAgreement_flags_a_mismatch_that_opens_a_later_sentence()
+    {
+        const string text = "Stop. He have arrived.";
+
+        var issue = Single(text, GrammarRuleIds.PronounVerbAgreement);
+
+        issue.Suggestions.Should().Equal(new ProofingSuggestion("has", 9, 4));
     }
 
     // ── Multiple spaces ──────────────────────────────────────────────────────────────────────────
