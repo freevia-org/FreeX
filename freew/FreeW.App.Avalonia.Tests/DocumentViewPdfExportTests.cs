@@ -47,7 +47,7 @@ public sealed class DocumentViewPdfExportTests
             pdf.Properties.Keywords.Should().Be("alpha; beta");
             pdf.Properties.Language.Should().Be("en-GB");
             pdf.Properties.Outlines.Should().Equal(new PdfOutlineEntry("Opening", 0), new PdfOutlineEntry("Next", 1));
-        });
+        }, CancellationToken.None);
     }
 
     [Fact]
