@@ -364,6 +364,43 @@ public partial class MainWindow
 
     private void PivotInsertSlicerBtn_Click(object sender, RoutedEventArgs e)
     {
+        // Excel exposes Insert Slicer for both structured tables and PivotTables. Keep the WPF
+        // handler aligned with Avalonia so the shared Insert ribbon command works when the active
+        // cell belongs to a table, while preserving the existing PivotTable route everywhere else.
+        if (TryGetActiveStructuredTable(out _, out var table))
+        {
+            var columns = table.Columns
+                .Where(column => !string.IsNullOrWhiteSpace(column.Name))
+                .ToList();
+            var tableHeaders = columns.Select(column => column.Name).ToList();
+            if (columns.Count == 0)
+                return;
+
+            var selectedColumnIndex = SheetGrid.SelectedRange?.Start is { } selectedCell
+                ? (int)selectedCell.Col - (int)table.Range.Start.Col
+                : 0;
+            selectedColumnIndex = Math.Clamp(selectedColumnIndex, 0, columns.Count - 1);
+
+            var tableDialog = new InsertSlicerDialog(tableHeaders, tableHeaders[selectedColumnIndex]) { Owner = this };
+            if (tableDialog.ShowDialog() != true ||
+                string.IsNullOrWhiteSpace(tableDialog.Result.FieldName) ||
+                string.IsNullOrWhiteSpace(tableDialog.Result.SlicerName))
+            {
+                return;
+            }
+
+            var sourceColumn = columns.FirstOrDefault(column =>
+                string.Equals(column.Name, tableDialog.Result.FieldName, StringComparison.OrdinalIgnoreCase));
+            if (sourceColumn is null)
+                return;
+
+            _slicerTimelinePaneDismissed = false;
+            ApplyPivotApplicationPlan(
+                PivotApplication.PlanInsertTableSlicer(table, sourceColumn.Id, tableDialog.Result.SlicerName),
+                "Insert Slicer");
+            return;
+        }
+
         if (!TryGetActivePivotTable(out var sheet, out var pivotTable))
             return;
 

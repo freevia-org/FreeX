@@ -180,4 +180,22 @@ public sealed class SymbolPickerCatalogPlannerTests
             .Should()
             .Be(new SymbolPickerSelectionPlan(symbol, selectedChar, codeText));
     }
+
+    [Fact]
+    public void RecentSymbols_AreRememberedForTheSession()
+    {
+        var original = SymbolPickerCatalogPlanner.GetRecentSymbols();
+        try
+        {
+            original.Should().Equal(SymbolPickerCatalogPlanner.DefaultRecentSymbols);
+
+            SymbolPickerCatalogPlanner.SetRecentSymbols(["\u03c0", "", "\u20ac", "\u03c0"]);
+
+            SymbolPickerCatalogPlanner.GetRecentSymbols().Should().Equal("\u03c0", "\u20ac");
+        }
+        finally
+        {
+            SymbolPickerCatalogPlanner.SetRecentSymbols(original);
+        }
+    }
 }

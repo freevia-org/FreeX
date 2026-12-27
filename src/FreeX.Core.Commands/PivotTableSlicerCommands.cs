@@ -561,7 +561,7 @@ public sealed class AddSlicerCommand : IWorkbookCommand
             return new CommandOutcome(false, "Slicer name, PivotTable, and field are required.");
         }
 
-        if (PivotTableSlicerCommandLookups.FindSlicer(ctx.Workbook, _slicerName) is not null)
+        if (PivotTableSlicerCommandLookups.FindSlicer(ctx.Workbook, _slicerName.Trim()) is not null)
             return new CommandOutcome(false, "A slicer with that name already exists.");
 
         var target = PivotTableSlicerTimelineCommandHelpers.FindConnectedPivotTable(ctx.Workbook, _pivotTableName);
@@ -635,15 +635,88 @@ public sealed class AddSlicerCommand : IWorkbookCommand
     }
 }
 
+/// <summary>Creates a workbook table slicer bound to a structured-table column.</summary>
+public sealed class AddTableSlicerCommand : IWorkbookCommand
+{
+    private readonly string _slicerName;
+    private readonly int _tableId;
+    private readonly int _columnId;
+    private SlicerModel? _addedSlicer;
+
+    public AddTableSlicerCommand(string slicerName, int tableId, int columnId)
+    {
+        _slicerName = slicerName;
+        _tableId = tableId;
+        _columnId = columnId;
+    }
+
+    public string Label => "Insert Slicer";
+
+    public CommandOutcome Apply(ICommandContext ctx)
+    {
+        if (string.IsNullOrWhiteSpace(_slicerName))
+            return new CommandOutcome(false, "Slicer name is required.");
+
+        if (PivotTableSlicerCommandLookups.FindSlicer(ctx.Workbook, _slicerName.Trim()) is not null)
+            return new CommandOutcome(false, "A slicer with that name already exists.");
+
+        var source = PivotTableSlicerCommandLookups.FindSourceTable(ctx.Workbook, _tableId);
+        if (source is null)
+            return CommandGuards.RejectStructuredTableNotFound();
+
+        var (sheet, table) = source.Value;
+        if (CommandGuards.RejectIfProtectedWithoutPermission(sheet, SheetProtectionPermission.UseAutoFilter) is { } protectedOutcome)
+            return protectedOutcome;
+        if (PivotTableSlicerTimelineCommandGuards.RejectIfEditObjectsBlocked(sheet) is { } objectProtectedOutcome)
+            return objectProtectedOutcome;
+
+        var columnOffset = PivotTableSlicerCommandLookups.FindTableColumnOffset(table, _columnId);
+        if (columnOffset < 0)
+            return PivotTableSlicerTimelineCommandGuards.ConnectedPivotTableFieldNotFound();
+
+        var column = table.Columns[columnOffset];
+        var slicer = new SlicerModel
+        {
+            Name = _slicerName.Trim(),
+            CacheName = $"Slicer_{PivotTableSlicerTimelineCommandHelpers.SanitizeCacheName(_slicerName, "Slicer")}",
+            SourceFieldName = column.Name,
+            SourceSheetName = sheet.Name,
+            SourceTableId = table.Id,
+            SourceTableColumnId = column.Id,
+            DrawingAnchor = PivotTableFloatingControlAnchor.CreateDefault(table.Range),
+        };
+        // A column that is already filtered by value opens the slicer with those items selected.
+        if (table.FilterColumns.FirstOrDefault(column => column.ColumnId == columnOffset) is { Values.Count: > 0 } filter)
+        {
+            slicer.SelectedItems.AddRange(filter.Values);
+            slicer.SelectionCaptured = true;
+        }
+
+        ctx.Workbook.Slicers.Add(slicer);
+        _addedSlicer = slicer;
+        return new CommandOutcome(true, AffectedCells: [table.Range.Start]);
+    }
+
+    public void Revert(ICommandContext ctx)
+    {
+        if (_addedSlicer is not null)
+            ctx.Workbook.Slicers.Remove(_addedSlicer);
+        _addedSlicer = null;
+    }
+}
+
 internal static class PivotTableFloatingControlAnchor
 {
     private const uint DefaultWidthColumns = 3;
     private const uint DefaultHeightRows = 8;
 
-    public static DrawingAnchorRange CreateDefault(PivotTableModel pivotTable)
+    public static DrawingAnchorRange CreateDefault(PivotTableModel pivotTable) =>
+        CreateDefault(pivotTable.TargetRange);
+
+    public static DrawingAnchorRange CreateDefault(GridRange hostRange)
     {
-        var fromColumn = pivotTable.TargetRange.End.Col;
-        var fromRow = pivotTable.TargetRange.Start.Row > 0 ? pivotTable.TargetRange.Start.Row - 1 : 0;
+        var fromColumn = hostRange.End.Col;
+        var fromRow = hostRange.Start.Row > 0 ? hostRange.Start.Row - 1 : 0;
 
         return new DrawingAnchorRange(
             new DrawingAnchorPoint(fromColumn, 0, fromRow, 0),

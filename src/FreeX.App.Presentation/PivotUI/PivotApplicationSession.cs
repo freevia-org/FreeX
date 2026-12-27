@@ -571,7 +571,7 @@ public sealed partial class PivotApplicationSession
             ConfigurePivotTableFieldFiltersCommand => PivotApplicationAction.ConfigureFilters,
             ConfigurePivotTableCalculatedItemsCommand => PivotApplicationAction.ConfigureCalculations,
             ConfigurePivotTableOptionsCommand => PivotApplicationAction.ConfigureOptions,
-            AddSlicerCommand => PivotApplicationAction.InsertSlicer,
+            AddSlicerCommand or AddTableSlicerCommand => PivotApplicationAction.InsertSlicer,
             AddTimelineCommand => PivotApplicationAction.InsertTimeline,
             SetSlicerSelectionCommand => PivotApplicationAction.ConfigureSlicer,
             SetTimelineRangeCommand or SetTimelineGranularityCommand or SetTimelineScrollPositionCommand => PivotApplicationAction.ConfigureTimeline,

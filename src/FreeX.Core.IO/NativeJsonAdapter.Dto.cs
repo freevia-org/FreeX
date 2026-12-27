@@ -675,6 +675,8 @@ public sealed partial class NativeJsonAdapter
         public uint? ViewLeftCol { get; set; }
         public uint? ActiveRow { get; set; }
         public uint? ActiveCol { get; set; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? SavedSelectionRanges { get; set; }
         public uint? SplitRow { get; set; }
         public uint? SplitColumn { get; set; }
         public WorksheetSplitPaneGeometry? UnalignedSplitPane { get; set; }
