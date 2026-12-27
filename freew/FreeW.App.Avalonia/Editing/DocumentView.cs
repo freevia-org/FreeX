@@ -24945,7 +24945,7 @@ public sealed partial class DocumentView : Control
                     replacementCaret.TableBlock, replacementCaret.Row, replacementCaret.Col,
                     replacementCaret.ParaIdx, p =>
                     {
-                        nextOffset = RevisionEditPlanner.InsertText(
+                        nextOffset = InsertTextWithInlineScope(
                             p,
                             offset,
                             text,
@@ -24994,7 +24994,7 @@ public sealed partial class DocumentView : Control
             var fmt = ActiveFormatting(para, offset);
             _bus.Execute(new ReplaceCellParagraphRunsCommand(cc.TableBlock, cc.Row, cc.Col, cc.ParaIdx, p =>
             {
-                nextOffset = RevisionEditPlanner.InsertText(
+                nextOffset = InsertTextWithInlineScope(
                     p,
                     offset,
                     text,
@@ -25060,6 +25060,22 @@ public sealed partial class DocumentView : Control
         var bodyLink = insLink is { } activeLink
             ? new DocumentTextHyperlink(activeLink.Url, activeLink.Anchor, activeLink.Tooltip)
             : (DocumentTextHyperlink?)null;
+        if (bodyRange.Normalize().IsCollapsed && paragraph.Runs.Any(run =>
+                run.InlineCustomXml is not null || run.SmartTag is not null || run.BidiScope is not null))
+        {
+            var nextOffset = bodyStart.Offset;
+            var options = new RevisionEditPlanner.InsertOptions(
+                TrackChangesEnabled ? RevisionKind.Inserted : RevisionKind.None,
+                TrackChangesEnabled ? RevisionAuthor : null,
+                TrackChangesEnabled ? _editingSession.RevisionDateXmlForEdit() : null,
+                insLink?.Url, insLink?.Anchor, insLink?.Tooltip);
+            _bus.Execute(new ReplaceParagraphRunsCommand(block, p =>
+                nextOffset = InsertTextWithInlineScope(p, bodyStart.Offset, text, bodyFmt, options)));
+            _caret = new DocPosition(block, nextOffset);
+            _selectionAnchor = _caret;
+            return;
+        }
+
         if (_editingSession.Body.TryApplyTextInput(
                 bodyRange,
                 new DocumentBodyTextInput(
@@ -25447,6 +25463,66 @@ public sealed partial class DocumentView : Control
         }
     }
 
+    // Inline XML wrappers belong to a continuous span. Inherit only when both sides of
+    // the insertion point belong to the same authored wrapper, never at its edges.
+    private static Run? InlineScopeAtInterior(Paragraph paragraph, int offset)
+    {
+        if (offset <= 0 || offset >= paragraph.PlainText.Length)
+            return null;
+
+        Run? left = null;
+        Run? right = null;
+        var position = 0;
+        foreach (var run in paragraph.Runs)
+        {
+            var end = position + run.Text.Length;
+            if (position < offset && offset <= end)
+                left = run;
+            if (position <= offset && offset < end)
+            {
+                right = run;
+                break;
+            }
+            position = end;
+        }
+
+        if (left is null || right is null || left.Control is not null || right.Control is not null
+            || left.Ruby is not null || right.Ruby is not null
+            || left.ComplexField is not null || right.ComplexField is not null)
+            return null;
+        if (!ReferenceEquals(left.InlineCustomXml, right.InlineCustomXml)
+            || !ReferenceEquals(left.SmartTag, right.SmartTag)
+            || !ReferenceEquals(left.BidiScope, right.BidiScope)
+            || left.BidiOriginalRtl != right.BidiOriginalRtl)
+            return null;
+        return left.InlineCustomXml is not null || left.SmartTag is not null || left.BidiScope is not null
+            ? left : null;
+    }
+
+    private static int InsertTextWithInlineScope(
+        Paragraph paragraph, int offset, string text, RunFormatting formatting,
+        RevisionEditPlanner.InsertOptions options = default)
+    {
+        var scope = InlineScopeAtInterior(paragraph, offset);
+        if (scope is null || text.Length == 0)
+            return RevisionEditPlanner.InsertText(paragraph, offset, text, formatting, options);
+
+        var inserted = new Run(text, formatting)
+        {
+            Revision = options.Revision,
+            RevisionAuthor = options.RevisionAuthor,
+            RevisionDateXml = options.RevisionDateXml,
+            HyperlinkUrl = options.HyperlinkUrl,
+            HyperlinkAnchor = options.HyperlinkAnchor,
+            HyperlinkTooltip = options.HyperlinkTooltip,
+            InlineCustomXml = scope.InlineCustomXml,
+            SmartTag = scope.SmartTag,
+            BidiScope = scope.BidiScope,
+            BidiOriginalRtl = scope.BidiOriginalRtl,
+        };
+        return RevisionEditPlanner.InsertRunAtOffset(paragraph, offset, inserted) + text.Length;
+    }
+
     private static int InsertTextAfterFlowBoundary(
         Paragraph paragraph, int offset, string text, RunFormatting formatting,
         RevisionEditPlanner.InsertOptions options)
@@ -25499,6 +25575,9 @@ public sealed partial class DocumentView : Control
         && !run.IsColumnBreak
         && run.Revision == RevisionKind.None
         && run.Control is null
+        && run.InlineCustomXml is null
+        && run.SmartTag is null
+        && run.BidiScope is null
         && run.FormatRevision is null;
 
     /// <summary>
@@ -25531,6 +25610,9 @@ public sealed partial class DocumentView : Control
         && string.Equals(left.HyperlinkAnchor, right.HyperlinkAnchor, StringComparison.Ordinal)
         && string.Equals(left.HyperlinkTooltip, right.HyperlinkTooltip, StringComparison.Ordinal)
         && left.Formatting.Equals(right.Formatting)
+        && left.InlineCustomXml is null && right.InlineCustomXml is null
+        && left.SmartTag is null && right.SmartTag is null
+        && left.BidiScope is null && right.BidiScope is null
         && left.Image is null && right.Image is null
         && left.Equation is null && right.Equation is null
         && left.Shape is null && right.Shape is null
@@ -34556,7 +34638,11 @@ public sealed partial class DocumentView : Control
                     IsLegacyFormField: run.ComplexField?.FormField is not null,
                     Equation: run.Equation, EquationRun: run.Equation is null ? null : run,
                     RubyRun: run.Ruby is null ? null : run,
-                    SourceRun: run.Ruby is null && run.PositionalTab is null ? null : run));
+                    SourceRun: run.Ruby is null && run.PositionalTab is null ? null : run,
+                    InlineCustomXml: run.InlineCustomXml,
+                    SmartTag: run.SmartTag,
+                    BidiScope: run.BidiScope,
+                    BidiOriginalRtl: run.BidiOriginalRtl));
         }
         return cells;
     }
@@ -34801,7 +34887,10 @@ public sealed partial class DocumentView : Control
             .Where(item => item.Run.Citation is not null
                 || item.Run.IsPageBreak
                 || item.Run.IsColumnBreak
-                || item.Run.Control is not null)
+                || item.Run.Control is not null
+                || item.Run.InlineCustomXml is not null
+                || item.Run.SmartTag is not null
+                || item.Run.BidiScope is not null)
             .ToList();
 
         // AV-COMMENT: preserve which comment ids had a textless reference run (they carry no cells, so the
@@ -34914,6 +35003,10 @@ public sealed partial class DocumentView : Control
             // w:sdt keeps its exact character extent across an edit to the text around it instead of
             // being flattened away (or swallowing its neighbours).
             var control = cells[i].Control;
+            var customXml = cells[i].InlineCustomXml;
+            var smartTag = cells[i].SmartTag;
+            var bidiScope = cells[i].BidiScope;
+            var bidiOriginalRtl = cells[i].BidiOriginalRtl;
             var start = i;
             while (i < cells.Count
                    && cells[i].Fmt.Equals(fmt)
@@ -34927,7 +35020,11 @@ public sealed partial class DocumentView : Control
                    && cells[i].FootnoteId == footnoteId
                    && cells[i].EndnoteId == endnoteId
                    && cells[i].CustomNoteMarkFollows == customNoteMarkFollows
-                   && SameContentControl(cells[i].Control, control))
+                   && SameContentControl(cells[i].Control, control)
+                   && ReferenceEquals(cells[i].InlineCustomXml, customXml)
+                   && ReferenceEquals(cells[i].SmartTag, smartTag)
+                   && ReferenceEquals(cells[i].BidiScope, bidiScope)
+                   && cells[i].BidiOriginalRtl == bidiOriginalRtl)
                 i++;
             var text = new string(cells.Skip(start).Take(i - start).Select(c => c.Ch).ToArray());
             paragraph.Runs.Add(new Run(text, fmt)
@@ -34944,6 +35041,10 @@ public sealed partial class DocumentView : Control
                 EndnoteId = endnoteId,
                 CustomNoteMarkFollows = customNoteMarkFollows,
                 Control = control,
+                InlineCustomXml = customXml,
+                SmartTag = smartTag,
+                BidiScope = bidiScope,
+                BidiOriginalRtl = bidiOriginalRtl,
             });
             if (commentId is { } cid)
                 lastAnchorIndexFor[cid] = paragraph.Runs.Count - 1;
@@ -35741,7 +35842,11 @@ public sealed partial class DocumentView : Control
         Run? SourceRun = null,
         Run? RubyRun = null,
         double RubyLeading = 0,
-        double RubyTrailing = 0);
+        double RubyTrailing = 0,
+        BlockCustomXml? InlineCustomXml = null,
+        InlineSmartTag? SmartTag = null,
+        InlineBidiScope? BidiScope = null,
+        bool? BidiOriginalRtl = null);
 
     /// <summary>
     /// Whether two cells belong to the same content control instance. Reference identity, not record
