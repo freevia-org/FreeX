@@ -247,8 +247,8 @@ public static class DocumentCombine
             var mappedId = footnoteIds.ReservePreferredOrNext(id);
             footnoteIdMapA[id] = mappedId;
             var clone = new Footnote(mappedId) { HasAutomaticReferenceMark = footnote.HasAutomaticReferenceMark };
-            foreach (var paragraph in footnote.Content)
-                clone.Content.Add(DocumentModelCloner.CloneParagraph(paragraph, RevisionClonePolicy.Strip));
+            NoteStory.Copy(footnote.Content, footnote.StoryBlocks, clone.Content, clone.StoryBlocks,
+                block => DocumentModelCloner.CloneBlock(block, RevisionClonePolicy.Strip));
             result.Footnotes[mappedId] = clone;
         }
 
@@ -260,8 +260,8 @@ public static class DocumentCombine
             var mappedId = endnoteIds.ReservePreferredOrNext(id);
             endnoteIdMapA[id] = mappedId;
             var clone = new Endnote(mappedId) { HasAutomaticReferenceMark = endnote.HasAutomaticReferenceMark };
-            foreach (var paragraph in endnote.Content)
-                clone.Content.Add(DocumentModelCloner.CloneParagraph(paragraph, RevisionClonePolicy.Strip));
+            NoteStory.Copy(endnote.Content, endnote.StoryBlocks, clone.Content, clone.StoryBlocks,
+                block => DocumentModelCloner.CloneBlock(block, RevisionClonePolicy.Strip));
             result.Endnotes[mappedId] = clone;
         }
 

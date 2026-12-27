@@ -29223,9 +29223,9 @@ public sealed partial class DocumentView : Control
     /// </summary>
     public void InsertEndnote(string text = "") => InsertNote(text, footnote: false);
 
-    public void ReplaceNoteContent(int id, bool footnote, IReadOnlyList<Paragraph> paragraphs)
+    public void ReplaceNoteContent(int id, bool footnote, IReadOnlyList<Block> blocks)
     {
-        ReferenceEdits.ReplaceNoteContent(id, footnote, paragraphs);
+        ReferenceEdits.ReplaceNoteContent(id, footnote, blocks);
     }
 
     public void DeleteNote(int id, bool footnote) =>

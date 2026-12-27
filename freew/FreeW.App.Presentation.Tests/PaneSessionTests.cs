@@ -361,7 +361,7 @@ public sealed class DocumentNotesPaneSessionTests
             new DocumentNotesPaneMutationActions(
                 (_, _, paragraphs) =>
                 {
-                    written = paragraphs;
+                    written = paragraphs.Cast<Paragraph>().ToArray();
                     return true;
                 },
                 (_, _) => true));
@@ -379,19 +379,14 @@ public sealed class DocumentNotesPaneSessionTests
     }
 
     private static bool Replace(
-        TextDocument document,
-        int id,
-        bool footnote,
-        IReadOnlyList<Paragraph> paragraphs)
+        TextDocument document, int id, bool footnote, IReadOnlyList<Block> blocks)
     {
-        var content = footnote
-            ? document.Footnotes.GetValueOrDefault(id)?.Content
-            : document.Endnotes.GetValueOrDefault(id)?.Content;
-        if (content is null)
+        if (footnote && document.Footnotes.TryGetValue(id, out var foot))
+            NoteStory.SetBlocks(foot.Content, foot.StoryBlocks, blocks.Select(DocumentMerge.CloneBlock));
+        else if (!footnote && document.Endnotes.TryGetValue(id, out var end))
+            NoteStory.SetBlocks(end.Content, end.StoryBlocks, blocks.Select(DocumentMerge.CloneBlock));
+        else
             return false;
-        content.Clear();
-        foreach (var paragraph in paragraphs)
-            content.Add((Paragraph)DocumentMerge.CloneBlock(paragraph));
         return true;
     }
 }
