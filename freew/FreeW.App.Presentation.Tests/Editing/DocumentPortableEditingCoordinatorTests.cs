@@ -210,6 +210,59 @@ public sealed class DocumentTableEditingCoordinatorTests
     }
 
     [Fact]
+    public void NavigateTableVerticalMovesBetweenOrdinarySiblingCellsAndPreservesCaretPosition()
+    {
+        var table = Table.Create(3, 2);
+        table.Rows[0].Cells[1].Paragraphs.Add(new Paragraph("second paragraph"));
+        table.Rows[0].Cells[1].Paragraphs[0].Runs.Add(new Run("source"));
+        table.Rows[1].Cells[1].Paragraphs[0].Runs.Add(new Run("target"));
+        var session = SessionWith(table);
+        var caret = new DocumentTableCaretPosition(0, 0, 1, 1, 7);
+
+        session.Tables.NavigateVertically(caret, 1).Should().Be(
+            new DocumentCaretNavigationResult(
+                new DocumentTextPosition(0, 0),
+                new DocumentTableCaretPosition(0, 1, 1, 0, 6)));
+        session.Tables.NavigateVertically(
+                new DocumentTableCaretPosition(0, 1, 1, 0, 3),
+                -1)
+            .TableCaret.Should().Be(new DocumentTableCaretPosition(0, 0, 1, 0, 3));
+    }
+
+    [Fact]
+    public void NavigateTableVerticalDeclinesMergedSpanningAndOutOfBoundsCells()
+    {
+        var horizontalMerge = Table.Create(2, 2);
+        horizontalMerge.Rows[0].Cells[0].GridSpan = 2;
+        horizontalMerge.Rows[0].Cells.RemoveAt(1);
+        var spanningTarget = Table.Create(2, 2);
+        spanningTarget.Rows[1].Cells[0].GridSpan = 2;
+        spanningTarget.Rows[1].Cells.RemoveAt(1);
+        var verticalMerge = Table.Create(2, 1);
+        verticalMerge.Rows[0].Cells[0].VerticalMerge = VerticalMergeState.Restart;
+        verticalMerge.Rows[1].Cells[0].VerticalMerge = VerticalMergeState.Continue;
+        var document = new TextDocument { Blocks = { horizontalMerge, spanningTarget, verticalMerge } };
+        var session = new DocumentEditingSession();
+        session.LoadDocument(document);
+
+        session.Tables.NavigateVertically(
+                new DocumentTableCaretPosition(0, 0, 0, 0, 0), 1)
+            .Handled.Should().BeFalse();
+        session.Tables.NavigateVertically(
+                new DocumentTableCaretPosition(1, 0, 0, 0, 0), 1)
+            .Handled.Should().BeFalse();
+        session.Tables.NavigateVertically(
+                new DocumentTableCaretPosition(2, 0, 0, 0, 0), 1)
+            .Handled.Should().BeFalse();
+        session.Tables.NavigateVertically(
+                new DocumentTableCaretPosition(2, 1, 0, 0, 0), -1)
+            .Handled.Should().BeFalse();
+        session.Tables.NavigateVertically(
+                new DocumentTableCaretPosition(0, 0, 0, 0, 0), -1)
+            .Handled.Should().BeFalse();
+    }
+
+    [Fact]
     public void BorderEditsInRangeDistinguishesAllOutsideAndInsidePresets()
     {
         var session = SessionWith(Table.Create(2, 2));

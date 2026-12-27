@@ -236,6 +236,45 @@ public sealed class DocumentTableEditingCoordinator
             ? new DocumentTableCellAddress(blockIndex, rowIndex, gridColumn)
             : null;
 
+    public DocumentCaretNavigationResult NavigateVertically(
+        DocumentTableCaretPosition caret,
+        int delta)
+    {
+        if (delta is not (-1 or 1)
+            || !TryGetTable(caret.TableBlockIndex, out var table))
+        {
+            return default;
+        }
+
+        var targetRowIndex = caret.RowIndex + delta;
+        if (targetRowIndex < 0 || targetRowIndex >= table.Rows.Count
+            || TableGridProjection.At(table, caret.RowIndex, caret.GridColumnIndex) is not { } source
+            || TableGridProjection.At(table, targetRowIndex, caret.GridColumnIndex) is not { } target
+            || !IsOrdinaryNavigationCell(source.Cell, source.StartColumn, source.EndColumnExclusive)
+            || !IsOrdinaryNavigationCell(target.Cell, target.StartColumn, target.EndColumnExclusive))
+        {
+            return default;
+        }
+
+        var paragraphIndex = Math.Clamp(caret.ParagraphIndex, 0, target.Cell.Paragraphs.Count - 1);
+        var paragraph = target.Cell.Paragraphs[paragraphIndex];
+        var targetCaret = new DocumentTableCaretPosition(
+            caret.TableBlockIndex,
+            targetRowIndex,
+            target.StartColumn,
+            paragraphIndex,
+            Math.Clamp(caret.Offset, 0, paragraph.PlainText.Length));
+        return new DocumentCaretNavigationResult(
+            new DocumentTextPosition(caret.TableBlockIndex, 0),
+            targetCaret);
+    }
+
+    private static bool IsOrdinaryNavigationCell(TableCell cell, int startColumn, int endColumnExclusive) =>
+        endColumnExclusive - startColumn == 1
+        && TableGridProjection.NormalizeSpan(cell.GridSpan) == 1
+        && cell.VerticalMerge == VerticalMergeState.None
+        && cell.Paragraphs.Count > 0;
+
     /// <summary>
     /// Expands renderer-native selection endpoints into canonical row-major model cell addresses.
     /// The rectangle is closed over horizontal and vertical merged cells, reversed endpoints are

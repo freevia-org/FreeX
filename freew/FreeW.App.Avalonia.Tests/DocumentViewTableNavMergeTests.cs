@@ -188,6 +188,51 @@ public sealed class DocumentViewTableNavMergeTests
         info.Value.Col.Should().Be(2, "Shift+Tab at R1C0 lands in last col (col 2) of row 0");
     }
 
+    [Fact]
+    public async Task Vertical_arrow_crosses_to_the_sibling_cell_in_the_adjacent_row()
+    {
+        (int TableBlock, int Row, int Col, int ParaIdx, int Offset)? info = null;
+        var tableBlockIndex = -1;
+        var ran = await OnUiThread(() =>
+        {
+            var (view, idx, _) = MakeTable2x3();
+            tableBlockIndex = idx;
+            view.PlaceCaretInCell(idx, row: 0, col: 1, paraIdx: 0, offset: 0);
+            view.TestMoveCaretVertical(+1);
+            view.CellCaretInfo.Should().Be((idx, 1, 1, 0, 0));
+            view.TestMoveCaretVertical(-1);
+            info = view.CellCaretInfo;
+        });
+
+        if (!ran) return;
+        info.Should().Be((tableBlockIndex, 0, 1, 0, 0), "Up returns to the same logical column and caret offset");
+    }
+
+    [Fact]
+    public async Task Vertical_arrow_keeps_host_fallback_for_a_vertical_merge()
+    {
+        (int TableBlock, int Row, int Col, int ParaIdx, int Offset)? info = null;
+        var ran = await OnUiThread(() =>
+        {
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            var table = Table.Create(2, 2);
+            table.Rows[0].Cells[0].VerticalMerge = VerticalMergeState.Restart;
+            table.Rows[1].Cells[0].VerticalMerge = VerticalMergeState.Continue;
+            document.Blocks.Add(table);
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.Measure(new Size(900, 6000));
+            view.PlaceCaretInCell(0, row: 0, col: 0, paraIdx: 0, offset: 0);
+            view.TestMoveCaretVertical(+1);
+            info = view.CellCaretInfo;
+        });
+
+        if (!ran) return;
+        info.Should().NotBeNull("the renderer's geometry hit-test remains the fallback for merged cells");
+        info!.Value.Row.Should().BeGreaterThanOrEqualTo(0);
+    }
+
     // ── Tab outside table — regression guard ─────────────────────────────────────────────────────
 
     [Fact]
