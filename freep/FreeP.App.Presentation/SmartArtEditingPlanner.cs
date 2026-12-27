@@ -153,6 +153,16 @@ public static partial class SmartArtEditingPlanner
     private static readonly XNamespace PackageRelationships = "http://schemas.openxmlformats.org/package/2006/relationships";
     private const string DiagramDrawingRelationshipType = "http://schemas.microsoft.com/office/2007/relationships/diagramDrawing";
 
+    private static (int Min, int Max)? PictureOutlineLimits(SmartArtData data)
+    {
+        var layout = data.LayoutUniqueId.Replace('\\', '/').Trim().Split('/').Last();
+        if (layout.Equals("ThemePictureGrid", StringComparison.OrdinalIgnoreCase))
+            return (1, 5);
+        if (layout.Equals("AlternatingPictureCircles", StringComparison.OrdinalIgnoreCase))
+            return (2, 6);
+        return null;
+    }
+
     public static SmartArtTextPaneKeyboardRoute? PlanTextPaneKeyboardRoute(
         SmartArtTextPaneShortcutKey key,
         FreeKeyModifiers modifiers,
@@ -249,6 +259,24 @@ public static partial class SmartArtEditingPlanner
                 BuildOutline(data));
         }
 
+        var limits = PictureOutlineLimits(data);
+        if (limits is { } bounds)
+        {
+            var invalid = intent.Kind switch
+            {
+                SmartArtNodeEditKind.AddSiblingAfter => data.Nodes.Count >= bounds.Max,
+                SmartArtNodeEditKind.Remove => data.Nodes.Count <= bounds.Min,
+                SmartArtNodeEditKind.AddChild or SmartArtNodeEditKind.Demote or
+                SmartArtNodeEditKind.Promote or SmartArtNodeEditKind.AddAssistant or
+                SmartArtNodeEditKind.ToggleAssistant => true,
+                SmartArtNodeEditKind.ChangeText => string.IsNullOrWhiteSpace(intent.Text),
+                _ => false
+            };
+            if (invalid)
+                return SmartArtNodeEditResult.NotApplied(intent.Kind, targetId,
+                    "This picture layout requires a bounded, flat outline with nonempty labels.", BuildOutline(data));
+        }
+
         return intent.Kind switch
         {
             SmartArtNodeEditKind.ChangeText => ChangeText(data, location.Node, targetId, intent.Text),
@@ -301,6 +329,12 @@ public static partial class SmartArtEditingPlanner
                 0,
                 BuildOutline(data));
         }
+
+        if (PictureOutlineLimits(data) is { } bounds &&
+            (rows.Count < bounds.Min || rows.Count > bounds.Max ||
+             rows.Any(row => row.Level != 0 || row.IsAssistant || string.IsNullOrWhiteSpace(row.Text))))
+            return new SmartArtTextPaneApplyResult(false,
+                "This picture layout requires a bounded, flat outline with nonempty labels.", 0, BuildOutline(data));
 
         var existingNodes = EnumerateNodes(data).ToList();
         var existingById = existingNodes

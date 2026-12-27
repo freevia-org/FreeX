@@ -1384,6 +1384,43 @@ public sealed class SmartArtEditingPlannerTests
     }
 
     [Fact]
+    public void PictureGridOutline_RejectsInvalidEditsAndPreservesPictures()
+    {
+        var data = MakeFlatData(SmartArtFamily.List, ("a", "Alpha"), ("b", "Beta"));
+        data.LayoutUniqueId = "urn:microsoft.com/office/officeart/2011/layout/ThemePictureGrid";
+        var picture = new ImagePart { Bytes = [1, 2, 3], ContentType = "image/png" };
+        data.Nodes[0].Picture = picture;
+
+        SmartArtEditingPlanner.Apply(data, SmartArtNodeEditIntent.AddChild("a")).Applied.Should().BeFalse();
+        SmartArtEditingPlanner.ApplyTextPaneOutline(data, [new("Alpha", 0), new("Beta", 1)])
+            .Applied.Should().BeFalse();
+        SmartArtEditingPlanner.ApplyTextPaneOutline(data,
+            Enumerable.Range(0, 6).Select(i => new SmartArtTextPaneOutlineRow($"Label {i}", 0)).ToArray())
+            .Applied.Should().BeFalse();
+        data.Nodes.Select(n => n.ModelId).Should().Equal("a", "b");
+        data.Nodes[0].Picture.Should().BeSameAs(picture);
+
+        SmartArtEditingPlanner.ApplyTextPaneOutline(data,
+            [new("Beta", 0, ModelId: "b"), new("Alpha", 0, ModelId: "a")]).Applied.Should().BeTrue();
+        data.Nodes[1].Picture.Should().BeSameAs(picture);
+    }
+
+    [Theory]
+    [InlineData("ThemePictureGrid", 1, 5)]
+    [InlineData("AlternatingPictureCircles", 2, 6)]
+    public void PictureLayout_NodeEditsRespectBounds(string layout, int min, int max)
+    {
+        var data = MakeFlatData(SmartArtFamily.List,
+            Enumerable.Range(0, max).Select(i => ($"n{i}", $"Label {i}")).ToArray());
+        data.LayoutUniqueId = $"urn:layout/{layout}";
+        SmartArtEditingPlanner.Apply(data, SmartArtNodeEditIntent.AddSiblingAfter("n0")).Applied.Should().BeFalse();
+        while (data.Nodes.Count > min)
+            SmartArtEditingPlanner.Apply(data, SmartArtNodeEditIntent.Remove(data.Nodes[^1].ModelId)).Applied.Should().BeTrue();
+        SmartArtEditingPlanner.Apply(data, SmartArtNodeEditIntent.Remove("n0")).Applied.Should().BeFalse();
+        SmartArtEditingPlanner.Apply(data, SmartArtNodeEditIntent.AddSiblingAfter("n0", "New")).Applied.Should().BeTrue();
+    }
+
+    [Fact]
     public void ApplyTextPaneOutline_PreservesPicturePayloadsByStableNodeId()
     {
         var picture = new ImagePart { Bytes = [0x89, 0x50, 0x4E, 0x47], ContentType = "image/png" };

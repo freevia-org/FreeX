@@ -1369,8 +1369,20 @@ public static class MathLayoutEngine
                 x += sepGap;
                 if (hasSeparator)
                 {
-                    var sep = MakeGlyph(delim.SepChar, fontFamily, fontSizePt, isItalic: false);
-                    sep.X = x; sep.Y = innerTop + (innerAscent - sep.Metrics.Ascent);
+                    MathBox sep;
+                    if (delim.Grow && innerH > sepSample!.Metrics.Height * 1.15)
+                    {
+                        sep = new MathBox.Bracket(delim.SepChar) { ScaledHeight = bracketH };
+                        sep.Metrics.Width = sepSample!.Metrics.Width;
+                        sep.Metrics.Height = bracketH;
+                        sep.Y = bracketTop - contentTop;
+                    }
+                    else
+                    {
+                        sep = MakeSep()!;
+                        sep.Y = innerTop + (innerAscent - sep.Metrics.Ascent);
+                    }
+                    sep.X = x;
                     c.Children.Add(sep);
                     x += sep.Metrics.Width + sepGap;
                 }
