@@ -450,6 +450,7 @@ public sealed class ChartModel
     public double? SecondaryAxisTitleRotation { get; set; }
     public double? SecondaryAxisLabelFontSize { get; set; }
     public double? SecondaryAxisLabelAngle { get; set; }
+    public ChartAxisTickLabelPosition? SecondaryAxisTickLabelPosition { get; set; }
     public CellColor? SecondaryAxisLabelTextColor { get; set; }
     public WorkbookThemeColorReference? SecondaryAxisLabelTextThemeColor { get; set; }
     public double? SecondaryAxisMinimum { get; set; }

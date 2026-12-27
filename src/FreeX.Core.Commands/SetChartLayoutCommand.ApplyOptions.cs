@@ -136,6 +136,12 @@ public sealed partial class SetChartLayoutCommand
         if (options.ClearXAxisMinorUnit) chart.XAxisMinorUnit = null;
         if (options.ClearYAxisMinorUnit) chart.YAxisMinorUnit = null;
         if (options.ClearSecondaryAxisMinorUnit) chart.SecondaryAxisMinorUnit = null;
+        if (options.XAxisTickLabelPosition is { } xLabelPosition)
+            chart.XAxisTickLabelPosition = ValidEnumOrDefault(xLabelPosition, ChartAxisTickLabelPosition.NextTo);
+        if (options.YAxisTickLabelPosition is { } yLabelPosition)
+            chart.YAxisTickLabelPosition = ValidEnumOrDefault(yLabelPosition, ChartAxisTickLabelPosition.NextTo);
+        if (options.SecondaryAxisTickLabelPosition is { } secondaryLabelPosition)
+            chart.SecondaryAxisTickLabelPosition = ValidEnumOrDefault(secondaryLabelPosition, ChartAxisTickLabelPosition.NextTo);
         ApplyManualLayouts(chart, options);
         ApplyThreeDViewOptions(chart, options);
         if (options.LegendEntries is not null)

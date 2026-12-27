@@ -84,6 +84,39 @@ public sealed class AvaloniaChartAxisLabelPlacementTests
         }, CancellationToken.None);
     }
 
+    [Fact]
+    public async Task SecondaryLabelsUseTheirOwnPosition()
+    {
+        await Session.Dispatch(() =>
+        {
+            var chart = new ChartModel
+            {
+                Type = ChartType.Column, ShowLegend = false, ShowSecondaryAxis = true,
+                SecondaryAxisSeriesIndexes = [1], YAxisTickLabelPosition = ChartAxisTickLabelPosition.NextTo,
+                SecondaryAxisTickLabelPosition = ChartAxisTickLabelPosition.Low
+            };
+            var layout = ChartLayoutEngine.Layout(new ChartLayoutRequest
+            {
+                Chart = chart, Categories = ["North", "South"],
+                Series = [new ChartSeriesData { SeriesIndex = 0, Values = [1, 2] },
+                    new ChartSeriesData { SeriesIndex = 1, Values = [1000, 2000] }],
+                PlotArea = new PlotRect(40, 35, 240, 150), TextMeasurer = new AvaloniaTextMeasurer(),
+                ChartWidth = 340, ChartHeight = 250
+            });
+            var primary = layout.ValueAxis!.Ticks.Select(tick => tick.Label).ToHashSet();
+            var secondaryLabel = layout.SecondaryValueAxis!.Ticks.First(tick =>
+                tick.Label.Length > 0 && !primary.Contains(tick.Label)).Label;
+            double LabelLeft()
+            {
+                var canvas = new AvaloniaChartRenderer(chart, WorkbookTheme.Office).Render(layout, 340, 250);
+                return Canvas.GetLeft(canvas.Children.OfType<TextBlock>().Single(label => label.Text == secondaryLabel));
+            }
+            LabelLeft().Should().BeLessThan(layout.PlotArea.Left);
+            chart.SecondaryAxisTickLabelPosition = null;
+            LabelLeft().Should().BeGreaterThan(layout.PlotArea.Right);
+        }, CancellationToken.None);
+    }
+
     [Theory]
     [InlineData(ChartAxisLabelAlignment.Left)]
     [InlineData(ChartAxisLabelAlignment.Center)]

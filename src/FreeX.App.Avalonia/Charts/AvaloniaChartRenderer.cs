@@ -2184,7 +2184,7 @@ public sealed class AvaloniaChartRenderer
                 return probe.DesiredSize.Width;
             }).DefaultIfEmpty(0).Max()
             : 0;
-        var labelPosition = ChartAxisLabelPlacement.GetPosition(_chart, axis.Side);
+        var labelPosition = ChartAxisLabelPlacement.GetPosition(_chart, axis.Side, isSecondary);
         var labelSide = ChartAxisLabelPlacement.ResolveSide(axis.Side, labelPosition);
         var labelLine = labelPosition == ChartAxisTickLabelPosition.NextTo ? axis.LinePosition : labelSide switch
         {

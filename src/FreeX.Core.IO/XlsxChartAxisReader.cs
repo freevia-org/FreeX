@@ -233,6 +233,7 @@ internal static class XlsxChartAxisReader
         chart.SecondaryAxisLogBase = ReadDouble(logBaseElement?.Attribute("val")?.Value);
         chart.SecondaryAxisMajorTickStyle = FromXlsxTickMark(axisElement.Element(ChartNs + "majorTickMark")?.Attribute("val")?.Value, ChartAxisTickStyle.Outside);
         chart.SecondaryAxisMinorTickStyle = FromXlsxTickMark(axisElement.Element(ChartNs + "minorTickMark")?.Attribute("val")?.Value, ChartAxisTickStyle.None);
+        chart.SecondaryAxisTickLabelPosition = FromXlsxTickLabelPosition(axisElement.Element(ChartNs + "tickLblPos")?.Attribute("val")?.Value);
         var secondaryCrossing = ReadAxisCrossing(axisElement);
         chart.SecondaryAxisCrosses = secondaryCrossing.Crosses;
         chart.SecondaryAxisCrossesAt = secondaryCrossing.CrossesAt;
