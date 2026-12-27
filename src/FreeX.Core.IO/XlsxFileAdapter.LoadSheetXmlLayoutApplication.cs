@@ -528,7 +528,7 @@ public sealed partial class XlsxFileAdapter
                 customViewStatesById[customView.Id] = states;
             }
 
-            states.Add(customView.State with { SheetName = sheet.Name });
+            states.Add(ResolveCustomViewSplitGeometry(customView.State, sheet) with { SheetName = sheet.Name });
         }
         sheet.TextImportSources.AddRange(layout.TextImportSources);
         foreach (var property in layout.CustomProperties)

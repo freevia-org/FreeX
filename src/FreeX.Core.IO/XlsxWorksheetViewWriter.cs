@@ -325,7 +325,7 @@ internal static class XlsxWorksheetViewWriter
     // pixels<->points conversion XlsxFileAdapter already uses for row heights) = 15.
     private const double TwipsPerPixel = 15.0;
 
-    private static string SplitRowToTwips(Sheet sheet, uint splitRow)
+    internal static string SplitRowToTwips(Sheet sheet, uint splitRow)
     {
         double heightPixels = 0;
         for (var row = 1u; row < splitRow; row++)
@@ -339,7 +339,7 @@ internal static class XlsxWorksheetViewWriter
         return FormatTwips(heightPixels);
     }
 
-    private static string SplitColumnToTwips(Sheet sheet, uint splitColumn)
+    internal static string SplitColumnToTwips(Sheet sheet, uint splitColumn)
     {
         double widthPixels = 0;
         for (var col = 1u; col < splitColumn; col++)

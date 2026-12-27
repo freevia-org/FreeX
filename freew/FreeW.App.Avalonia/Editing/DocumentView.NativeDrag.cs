@@ -66,7 +66,7 @@ public sealed partial class DocumentView
         }
         catch (Exception)
         {
-            // A failed native drag must not escape the UI event boundary.
+            // Native drag cleanup must not escape the input event boundary.
         }
     }
 

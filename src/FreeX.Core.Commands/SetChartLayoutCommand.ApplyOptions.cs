@@ -140,7 +140,7 @@ public sealed partial class SetChartLayoutCommand
             chart.TitleVerbatimXml = UpdateAxisTitleFormatting(chart.TitleVerbatimXml,
                 color: chart.ChartTitleTextColor, theme: chart.ChartTitleTextThemeColor);
         }
-        if (options.ChartTitleFontSize is { } titleSize && double.IsFinite(titleSize))
+        if (options.ChartTitleFontSize is { } titleSize)
         {
             chart.ChartTitleFontSize = ClampFinite(titleSize, 6, 72);
             chart.TitleVerbatimXml = UpdateAxisTitleFormatting(chart.TitleVerbatimXml, size: chart.ChartTitleFontSize);
