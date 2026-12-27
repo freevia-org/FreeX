@@ -22,6 +22,8 @@ public sealed partial class MainWindow
 
     private void OnDocumentDragOver(object? sender, DragEventArgs e)
     {
+        if (e.DataTransfer.TryGetFiles() is null)
+            return;
         // Hover must not prompt to save or otherwise alter the current document.
         e.DragEffects = ResolveDroppedDocument(e) is null ? DragDropEffects.None : DragDropEffects.Copy;
         e.Handled = true;
@@ -29,6 +31,8 @@ public sealed partial class MainWindow
 
     private void OnDocumentDrop(object? sender, DragEventArgs e)
     {
+        if (e.DataTransfer.TryGetFiles() is null)
+            return;
         var path = ResolveDroppedDocument(e);
         e.DragEffects = path is null ? DragDropEffects.None : DragDropEffects.Copy;
         e.Handled = true;
