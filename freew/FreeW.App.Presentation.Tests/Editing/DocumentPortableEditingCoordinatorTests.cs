@@ -1512,6 +1512,32 @@ public sealed class DocumentReferenceEditingCoordinatorTests
     }
 
     [Fact]
+    public void UpdateFields_RecalculatesNestedTableFormulasButPreservesLockedResults()
+    {
+        var outer = Table.Create(1, 1);
+        var nested = Table.Create(3, 1);
+        nested.Rows[0].Cells[0].Paragraphs[0].Runs.Clear();
+        nested.Rows[0].Cells[0].Paragraphs[0].Runs.Add(new Run("12"));
+        var formula = Run.TableFormulaFieldRun(new("=SUM(ABOVE)"), "1");
+        var locked = Run.TableFormulaFieldRun(new("=SUM(ABOVE)"), "old");
+        locked.FieldLocked = true;
+        nested.Rows[1].Cells[0].Paragraphs[0].Runs.Clear();
+        nested.Rows[1].Cells[0].Paragraphs[0].Runs.Add(formula);
+        nested.Rows[2].Cells[0].Paragraphs[0].Runs.Clear();
+        nested.Rows[2].Cells[0].Paragraphs[0].Runs.Add(locked);
+        outer.Rows[0].Cells[0].NestedTables.Add(nested);
+        var document = new TextDocument { Blocks = { outer } };
+        var session = new DocumentEditingSession();
+        session.LoadDocument(document);
+
+        var result = session.References.UpdateFields();
+
+        result.UpdatedFieldCount.Should().Be(1);
+        formula.Text.Should().Be("12");
+        locked.Text.Should().Be("old");
+    }
+
+    [Fact]
     public void UpdateFields_RefreshesIndependentImportedBibliographiesWithoutDeletingProse()
     {
         var first = new ComplexField(@" BIBLIOGRAPHY \l 2057 ");
