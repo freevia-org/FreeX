@@ -3519,8 +3519,10 @@ public static partial class ChartRenderPlanner
         var lines = new List<ChartGridLinePlan>(Math.Max(0, tickCount - 1));
         for (int index = 1; index < tickCount; index++)
         {
-            double fraction = index / (double)tickCount;
-            double value = InterpolateFiniteRange(minValue, maxValue, fraction);
+            // Preserve authored unit positions when the final interval is partial.
+            double fraction = double.IsFinite(steps) && steps <= MaximumRenderedValueIntervals
+                ? index / steps
+                : index / (double)tickCount;
             double majorPosition = fraction * ResolveFiniteAxisStepCount(minValue, maxValue, majorUnit);
             if (Math.Abs(majorPosition - Math.Round(majorPosition)) < 0.0001)
                 continue;

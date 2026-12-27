@@ -2556,6 +2556,35 @@ public sealed class ChartRenderPlannerTests
             Thickness: 0.75));
     }
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void BuildMinorGridLinePrimitivePlan_UsesAuthoredUnitsForPartialIntervals(bool bar, bool reversed)
+    {
+        var chart = MakeTwoSeriesChart(bar ? ChartType.BarClustered : ChartType.ColumnClustered);
+        chart.ValueAxis.Min = 0;
+        chart.ValueAxis.Max = 11;
+        chart.ValueAxis.MajorUnit = 5;
+        chart.ValueAxis.MinorUnit = 3;
+        chart.ValueAxis.ReverseOrder = reversed;
+        chart.ValueAxis.HasMinorGridlines = true;
+        var frame = ChartRenderPlanner.BuildFramePlan(chart, new ChartPlanRect(0, 0, 400, 300));
+
+        var lines = ChartRenderPlanner.BuildMinorGridLinePrimitivePlan(chart, frame).GridLines;
+
+        lines.Should().HaveCount(3);
+        for (int i = 0; i < lines.Count; i++)
+        {
+            double fraction = (i + 1) * 3.0 / 11;
+            double expected = bar
+                ? frame.Plot.X + (reversed ? 1 - fraction : fraction) * frame.Plot.Width
+                : frame.Plot.Bottom - (reversed ? 1 - fraction : fraction) * frame.Plot.Height;
+            (bar ? lines[i].Start.X : lines[i].Start.Y).Should().BeApproximately(expected, 0.001);
+        }
+    }
+
     [Fact]
     public void BuildMajorAxisTickPrimitivePlan_ColumnChart_PlansCategoryAndValueTicks()
     {
