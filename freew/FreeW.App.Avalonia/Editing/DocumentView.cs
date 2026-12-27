@@ -12233,6 +12233,56 @@ public sealed partial class DocumentView : Control
             return MeasureKeepWithNextTableHeight(blockIndex + 1, table, textWidth);
         if (_doc.Blocks[blockIndex + 1] is not Paragraph nextParagraph)
             return 0.0;
+        if (nextParagraph.Runs.Any(r => r.Shape is { IsFloating: false } || r.Chart is { IsFloating: false }
+                || r.WordArt is { IsFloating: false } || r.SmartArt is { IsFloating: false }
+                || r.EmbeddedObject is not null || r.PreservedDrawingPreview is { IsFloating: false }))
+        {
+            var format = ResolveParagraphFmt(nextParagraph);
+            continues = format.KeepWithNext && blockIndex + 2 < _doc.Blocks.Count
+                && _doc.Blocks[blockIndex + 2] is (Paragraph or Table);
+            var all = continues || DocumentParagraphPaginationPlanner.ShouldKeepParagraphTogether(format);
+            var height = 0d;
+            foreach (var run in nextParagraph.Runs)
+            {
+                if (TryMeasureInlineFlowObject(run, textWidth) is { } objectHeight)
+                {
+                    height += objectHeight;
+                    if (all) height += 6;
+                }
+                else if (!string.IsNullOrEmpty(run.Text))
+                {
+                    var fmt = ResolveRunFmt(run, nextParagraph);
+                    if (IsTextHiddenInCurrentView(fmt)) continue;
+                    height += Build("Ag", fmt).Height;
+                }
+                else continue;
+                if (!all) break;
+            }
+            return format.SpaceBeforePt * PxPerPoint + height;
+        }
+        // Inline image paragraphs use their own atomic image flow, not text line measurement.
+        // Reserve the first image, or the whole image sequence when it must stay together.
+        var imageRuns = nextParagraph.Runs.Where(r => r.Image is { IsFloating: false }).ToArray();
+        if (imageRuns.Length > 0 && nextParagraph.Runs.All(r =>
+                r.Shape is null && r.Chart is null && r.WordArt is null && r.SmartArt is null
+                && r.EmbeddedObject is null && r.PreservedDrawing is null))
+        {
+            var format = ResolveParagraphFmt(nextParagraph);
+            continues = format.KeepWithNext && blockIndex + 2 < _doc.Blocks.Count
+                && _doc.Blocks[blockIndex + 2] is (Paragraph or Table);
+            var all = continues || DocumentParagraphPaginationPlanner.ShouldKeepParagraphTogether(format);
+            var height = 0d;
+            foreach (var run in all ? imageRuns : imageRuns.Take(1))
+            {
+                var image = run.Image!;
+                var width = image.WidthPt > 0 ? image.WidthPt * PxPerPoint : 120;
+                var imageHeight = image.HeightPt > 0 ? image.HeightPt * PxPerPoint : 80;
+                if (width > textWidth) imageHeight *= textWidth / width;
+                height += imageHeight;
+                if (all) height += ReflectionExtraHeight(image, imageHeight) + 6;
+            }
+            return format.SpaceBeforePt * PxPerPoint + height;
+        }
         if (nextParagraph.Runs.Any(r =>
                 r.Image is not null || r.Shape is not null || r.Chart is not null
                 || r.WordArt is not null || r.SmartArt is not null || r.EmbeddedObject is not null))
@@ -12327,6 +12377,46 @@ public sealed partial class DocumentView : Control
 
         var firstLineHeight = ApplyLineSpacing(firstLineNaturalH, nextPf);
         return nextPf.SpaceBeforePt * PxPerPoint + firstLineHeight;
+    }
+
+    private double? TryMeasureInlineFlowObject(Run run, double textWidth)
+    {
+        double width, height;
+        if (InlineDisplayImage(run) is { IsFloating: false } image)
+        {
+            width = image.WidthPt > 0 ? image.WidthPt * PxPerPoint : 120;
+            height = image.HeightPt > 0 ? image.HeightPt * PxPerPoint : 80;
+            if (width > textWidth) height *= textWidth / width;
+            return height + ReflectionExtraHeight(image, height);
+        }
+        if (run.Shape is { IsFloating: false } shape)
+        {
+            width = shape.WidthPt > 0 ? shape.WidthPt * PxPerPoint : 120;
+            height = shape.HeightPt > 0 ? shape.HeightPt * PxPerPoint : 80;
+        }
+        else if (run.Chart is { IsFloating: false } chart)
+        {
+            width = chart.WidthPt > 0 ? chart.WidthPt * PxPerPoint : 360 * PxPerPoint;
+            height = chart.HeightPt > 0 ? chart.HeightPt * PxPerPoint : 216 * PxPerPoint;
+        }
+        else if (run.WordArt is { IsFloating: false } wordArt)
+        {
+            width = WordArtWidthPt(wordArt) * PxPerPoint;
+            height = WordArtHeightPt(wordArt) * PxPerPoint;
+        }
+        else if (run.SmartArt is { IsFloating: false } smartArt)
+        {
+            width = smartArt.WidthPt > 0 ? smartArt.WidthPt * PxPerPoint : 468 * PxPerPoint;
+            height = smartArt.HeightPt > 0 ? smartArt.HeightPt * PxPerPoint : 216 * PxPerPoint;
+        }
+        else if (run.EmbeddedObject is { } embedded)
+        {
+            var plan = EmbeddedObjectVisualPlanner.Build(embedded);
+            width = plan.WidthPt * PxPerPoint;
+            height = plan.HeightPt * PxPerPoint;
+        }
+        else return null;
+        return width > textWidth ? height * textWidth / width : height;
     }
 
     private double MeasurePlainParagraphHeight(
@@ -32892,6 +32982,7 @@ public sealed partial class DocumentView : Control
 
     private bool TryCollapseHorizontalSelection(int delta)
     {
+        if (TryCollapseBidiSelection(delta)) return true;
         if (_cellCaret is { } cell && _cellAnchor is { } anchor
             && cell.TableBlock == anchor.TableBlock && cell.Row == anchor.Row && cell.Col == anchor.Col
             && cell.ParaIdx == anchor.ParaIdx && cell.Offset != anchor.Offset
@@ -32911,6 +33002,46 @@ public sealed partial class DocumentView : Control
             return true;
         }
         return false;
+    }
+
+    private bool TryCollapseBidiSelection(int delta)
+    {
+        // Only compare endpoints on the same visual line. Wrapped selections need
+        // a separate line-order policy, and rotated cells use their own navigation.
+        if (_cellCaret is { } cell && _cellAnchor is { } anchor
+            && cell.TableBlock == anchor.TableBlock && cell.Row == anchor.Row && cell.Col == anchor.Col
+            && cell.ParaIdx == anchor.ParaIdx && cell.Offset != anchor.Offset)
+        {
+            var line = _placed.Where(p => p.IsCell && p.Block == cell.TableBlock && p.CellRow == cell.Row
+                && p.CellCol == cell.Col && p.CellParaIdx == cell.ParaIdx).ToArray();
+            var a = Array.FindIndex(line, p => p.CellParaOffset == cell.Offset);
+            var b = Array.FindIndex(line, p => p.CellParaOffset == anchor.Offset);
+            if (a < 0 || b < 0 || !line[a].IsBidiGlyph || !line[b].IsBidiGlyph
+                || line[a].CellTextRotationCenter is not null || line[b].CellTextRotationCenter is not null
+                || Math.Abs(line[a].Y - line[b].Y) >= 0.5) return false;
+            var target = (delta < 0 ? line[a].CaretX <= line[b].CaretX : line[a].CaretX >= line[b].CaretX)
+                ? cell : anchor;
+            ApplyCaretNavigation(new DocumentCaretNavigationResult(default,
+                new DocumentTableCaretPosition(target.TableBlock, target.Row, target.Col, target.ParaIdx, target.Offset)), false);
+            return true;
+        }
+        if (_cellCaret is not null || NormalizedSelection() is not { } selection
+            || selection.Start.Block != selection.End.Block) return false;
+        var start = selection.Start;
+        var end = selection.End;
+        PlacedChar? first = null, last = null;
+        for (var i = _placed.Count - 1; i >= 0 && (first is null || last is null); i--)
+        {
+            var p = _placed[i];
+            if (p.IsCell || p.Block != start.Block) continue;
+            if (p.Offset == start.Offset && first is null) first = p;
+            if (p.Offset == end.Offset && last is null) last = p;
+        }
+        if (first is not { } s || last is not { } e || !s.IsBidiGlyph || !e.IsBidiGlyph
+            || Math.Abs(s.Y - e.Y) >= 0.5) return false;
+        var edge = (delta < 0 ? s.CaretX <= e.CaretX : s.CaretX >= e.CaretX) ? start : end;
+        ApplyCaretNavigation(new DocumentCaretNavigationResult(new DocumentTextPosition(edge.Block, edge.Offset)), false);
+        return true;
     }
 
     private bool TryGetRotatedCellPlacement(out PlacedChar placement)

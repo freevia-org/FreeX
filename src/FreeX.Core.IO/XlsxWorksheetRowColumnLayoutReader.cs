@@ -155,6 +155,7 @@ internal static class XlsxWorksheetRowColumnLayoutReader
         var styledColumns = new HashSet<uint>();
         var explicitStyleOnlyCells = new List<(uint Row, uint Col, int StyleIndex)>();
         var explicitPopulatedCellStyles = new List<(uint Row, uint Col, int StyleIndex)>();
+        List<XlsxDataTableFormula>? dataTableFormulas = null;
         var cachedFormulaErrors = new Dictionary<(uint Row, uint Col), ErrorValue>();
         var plainExtendedErrors = new Dictionary<(uint Row, uint Col), ErrorValue>();
         var serial60BandValues = new Dictionary<(uint Row, uint Col), double>();
@@ -315,6 +316,11 @@ internal static class XlsxWorksheetRowColumnLayoutReader
                         break;
                     case "f":
                         currentHasFormula = true;
+                        if (string.Equals(reader.GetAttribute("t"), "dataTable", StringComparison.Ordinal) &&
+                            XlsxDataTableFormula.FromAttributes(reader.GetAttribute) is { } dataTable)
+                        {
+                            (dataTableFormulas ??= []).Add(dataTable);
+                        }
                         if (detectPreservableSourceSheetDataMetadata &&
                             HasAnyNonNamespaceAttribute(reader))
                         {
@@ -387,7 +393,10 @@ internal static class XlsxWorksheetRowColumnLayoutReader
                     hasDuplicateStyleOnlyCellStyleIndexes,
                     populatedCellCount,
                     sharedStringValueCells) { PlainExtendedErrors = plainExtendedErrors },
-                hasPreservableSourceSheetDataMetadata);
+                hasPreservableSourceSheetDataMetadata)
+            {
+                DataTableFormulas = dataTableFormulas ?? (IReadOnlyList<XlsxDataTableFormula>)[],
+            };
 
         void BeginCurrentCell(XmlReader cell)
         {
@@ -824,7 +833,11 @@ internal static class XlsxWorksheetRowColumnLayoutReader
 internal sealed record XlsxWorksheetSheetDataLayout(
     XlsxWorksheetRowColumnLayout RowColumnLayout,
     XlsxWorksheetCellLayout CellLayout,
-    bool HasPreservableSourceSheetDataMetadata = false);
+    bool HasPreservableSourceSheetDataMetadata = false)
+{
+    /// <summary>What-If Data Tables (<c>&lt;f t="dataTable"&gt;</c>) seen while streaming sheetData.</summary>
+    public IReadOnlyList<XlsxDataTableFormula> DataTableFormulas { get; init; } = [];
+}
 
 internal sealed record XlsxWorksheetRowColumnLayout(
     HashSet<uint> HiddenRows,

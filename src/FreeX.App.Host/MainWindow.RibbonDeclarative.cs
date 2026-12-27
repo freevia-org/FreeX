@@ -107,7 +107,6 @@ public partial class MainWindow
                     WireDeclarativeDropdownZones(tabContent);
             }
             RepointBackplaneNamesToRenderedControls(renderedByName);
-            WireRenderedMenuOpenedHandlers(renderedByName);
             WireRenderedFormatPainterDoubleClick(renderedByName);
             PopulateAndWireRenderedHomeCombos(renderedByName);
             PopulateAndWireRenderedPageLayoutCombos(renderedByName);
@@ -345,20 +344,6 @@ public partial class MainWindow
             {
                 targetButton.ContextMenu = sourceMenu;
             }
-        }
-    }
-
-    /// <summary>
-    /// Wires the on-open refresh for rendered dropdowns whose menu reflects live state (e.g. Arrange
-    /// All check-marks the current window arrangement). The declarative menu model is static, so the
-    /// host attaches the same Opened handler the original XAML used.
-    /// </summary>
-    private void WireRenderedMenuOpenedHandlers(IReadOnlyDictionary<string, Control> rendered)
-    {
-        if (rendered.TryGetValue("Arrange All", out var arrangeAll) &&
-            arrangeAll is ButtonBase { ContextMenu: { } arrangeMenu })
-        {
-            arrangeMenu.Opened += ArrangeAllContextMenu_Opened;
         }
     }
 
@@ -641,7 +626,6 @@ public partial class MainWindow
         }
 
         WireDeclarativeDropdownZones(presentation);
-        WireRenderedMenuOpenedHandlers(rendered);
         WireRenderedFormatPainterDoubleClick(rendered);
         PopulateAndWireRenderedHomeCombos(rendered);
         PopulateAndWireRenderedPageLayoutCombos(rendered);
