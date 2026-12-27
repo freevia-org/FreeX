@@ -9,7 +9,7 @@ internal static partial class XlsxChartXmlWriter
     private static XElement ToChartTitleXml(ChartModel chart, XNamespace chartNs, XNamespace drawingNs)
     {
         var fontSize = ToEffectiveChartTitleFontSize(chart);
-        return new XElement(chartNs + "title",
+        var title = new XElement(chartNs + "title",
             // R42-io-chart-plotarea-legend-3-4: only emit <c:tx> when there is literal title
             // text. An auto-linked/blank title (no <c:tx> in the source file) can still carry an
             // explicit manual layout/overlay below -- omitting <c:tx> here keeps that case
@@ -33,6 +33,21 @@ internal static partial class XlsxChartXmlWriter
             chart.TitleOverlay
                 ? new XElement(chartNs + "overlay", new XAttribute("val", "1"))
                 : null);
+
+        var original = TryParseVerbatimAxisTitleXml(chart.TitleVerbatimXml);
+        if (string.IsNullOrEmpty(chart.TitleFormula) && original?.Element(chartNs + "tx")?.Element(chartNs + "rich") is not null &&
+            XlsxChartTitleText.Read(original) == chart.Title)
+        {
+            var richText = new XElement(original.Element(chartNs + "tx")!);
+            // Relationship IDs belong to the source package. The chart hyperlink writer
+            // restores the first title hyperlink using the destination relationship.
+            richText.Descendants(drawingNs + "hlinkClick").Remove();
+            richText.Descendants(drawingNs + "hlinkMouseOver").Remove();
+            title.Element(chartNs + "tx")?.ReplaceWith(richText);
+            if (original.Element(chartNs + "txPr") is { } textProperties)
+                title.Add(new XElement(textProperties));
+        }
+        return title;
     }
 
     /// <summary>

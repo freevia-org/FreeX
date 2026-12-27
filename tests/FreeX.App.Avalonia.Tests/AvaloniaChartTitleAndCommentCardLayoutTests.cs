@@ -677,4 +677,40 @@ public sealed class AvaloniaChartTitleAndCommentCardLayoutTests
             canvas.Children.OfType<TextBlock>().Should().ContainSingle(item => item.Text == "Updated");
         }, CancellationToken.None);
     }
+
+    [Fact]
+    public async Task ChartTitle_RendersIndividualDrawingMlRuns()
+    {
+        await Session.Dispatch(() =>
+        {
+            var chart = new ChartModel
+            {
+                Type = ChartType.Column, ShowLegend = false, Title = "Net revenue",
+                TitleVerbatimXml = """
+                    <c:title xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart"
+                             xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">
+                      <c:tx><c:rich><a:p>
+                        <a:r><a:rPr b="1" sz="1200"><a:solidFill><a:srgbClr val="D21428"/></a:solidFill></a:rPr><a:t>Net </a:t></a:r>
+                        <a:r><a:rPr b="0" i="1" sz="1600"/><a:t>revenue</a:t></a:r>
+                      </a:p></c:rich></c:tx>
+                    </c:title>
+                    """
+            };
+            var request = new ChartLayoutRequest
+            {
+                Chart = chart, Categories = ["A"],
+                Series = [new ChartSeriesData { SeriesIndex = 0, Name = "S", Values = [1] }],
+                PlotArea = new PlotRect(40, 35, 240, 150), TextMeasurer = new AvaloniaTextMeasurer()
+            };
+            var canvas = new AvaloniaChartRenderer(chart, WorkbookTheme.Office)
+                .Render(ChartLayoutEngine.Layout(request), 320, 220);
+            var title = canvas.Children.OfType<TextBlock>().Single(item =>
+                item.Inlines?.OfType<global::Avalonia.Controls.Documents.Run>().Any(run => run.Text == "Net ") == true);
+            var runs = title.Inlines!.OfType<global::Avalonia.Controls.Documents.Run>().ToArray();
+            runs[0].FontWeight.Should().Be(FontWeight.Bold);
+            ((ISolidColorBrush)runs[0].Foreground!).Color.Should().Be(Color.FromRgb(210, 20, 40));
+            runs[1].FontWeight.Should().Be(FontWeight.Normal);
+            runs[1].FontStyle.Should().Be(FontStyle.Italic);
+        }, CancellationToken.None);
+    }
 }
