@@ -38,11 +38,7 @@ public sealed partial class XlsxFileAdapter
         sheet.ZoomPercent = layout.ZoomPercent;
         sheet.ShowFormulas = layout.ShowFormulas;
         sheet.IsRightToLeft = layout.IsRightToLeft;
-        sheet.SavedSelectionRanges = layout.SelectionReference?
-            .Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)
-            .Select(token => XlsxSqrefParser.TryParseRangeToken(token, sheet.Id, out var range) ? range : (GridRange?)null)
-            .OfType<GridRange>()
-            .ToArray();
+        sheet.SavedSelectionRanges = XlsxSqrefParser.ParseSelection(layout.SelectionReference, sheet.Id);
         if (layout.DefaultColumnWidth is { } defaultColumnWidth)
             sheet.DefaultColumnWidth = defaultColumnWidth;
         if (layout.DefaultRowHeight is { } defaultRowHeight)

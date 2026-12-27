@@ -224,7 +224,7 @@ internal static class XlsxWorksheetViewWriter
 
             var savedReference = activeArea < 0
                 ? null
-                : string.Join(' ', sheet.SavedSelectionRanges!.Select(ToSelectionReference));
+                : XlsxSqrefParser.FormatSelection(sheet.SavedSelectionRanges!);
             if (!string.Equals(activeSelection.Attribute("activeCell")?.Value, activeCell, StringComparison.Ordinal) ||
                 savedReference is not null &&
                 !string.Equals(activeSelection.Attribute("sqref")?.Value, savedReference, StringComparison.Ordinal))
@@ -284,18 +284,6 @@ internal static class XlsxWorksheetViewWriter
         }
 
         return changed;
-    }
-
-    private static string ToSelectionReference(GridRange range)
-    {
-        var allColumns = range.Start.Col == 1 && range.End.Col == CellAddress.MaxCol;
-        var allRows = range.Start.Row == 1 && range.End.Row == CellAddress.MaxRow;
-        if (allColumns && !allRows)
-            return string.Create(CultureInfo.InvariantCulture, $"{range.Start.Row}:{range.End.Row}");
-        if (allRows && !allColumns)
-            return $"{CellAddress.NumberToColumnName(range.Start.Col)}:{CellAddress.NumberToColumnName(range.End.Col)}";
-
-        return range.Start == range.End ? range.Start.ToA1() : $"{range.Start.ToA1()}:{range.End.ToA1()}";
     }
 
     // Determines which pane quadrant (topLeft/topRight/bottomLeft/bottomRight) a given active

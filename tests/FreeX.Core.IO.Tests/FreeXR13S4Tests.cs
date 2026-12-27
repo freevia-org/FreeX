@@ -227,13 +227,22 @@ public sealed class FreeXR13S4Tests
         selection.Attribute("activeCellId")?.Value.Should().Be(activeCellId);
 
         saved.Position = 0;
-        var reloaded = new XlsxFileAdapter().Load(saved).GetSheetAt(0);
-        reloaded.ActiveRow.Should().Be(active.Row);
-        reloaded.ActiveCol.Should().Be(active.Col);
-        reloaded.SavedSelectionRanges!
-            .Select(range => (range.Start.Row, range.Start.Col, range.End.Row, range.End.Col))
-            .Should().Equal(sheet.SavedSelectionRanges
-                .Select(range => (range.Start.Row, range.Start.Col, range.End.Row, range.End.Col)));
+        AssertSameSelection(new XlsxFileAdapter().Load(saved).GetSheetAt(0));
+
+        using var native = new MemoryStream();
+        new NativeJsonAdapter().Save(workbook, native);
+        native.Position = 0;
+        AssertSameSelection(new NativeJsonAdapter().Load(native).GetSheetAt(0));
+
+        void AssertSameSelection(Sheet reloaded)
+        {
+            reloaded.ActiveRow.Should().Be(active.Row);
+            reloaded.ActiveCol.Should().Be(active.Col);
+            reloaded.SavedSelectionRanges!
+                .Select(range => (range.Start.Row, range.Start.Col, range.End.Row, range.End.Col))
+                .Should().Equal(sheet.SavedSelectionRanges
+                    .Select(range => (range.Start.Row, range.Start.Col, range.End.Row, range.End.Col)));
+        }
     }
 
     [Fact]
