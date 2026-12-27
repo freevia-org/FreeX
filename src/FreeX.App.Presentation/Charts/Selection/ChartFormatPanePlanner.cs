@@ -84,6 +84,8 @@ public static class ChartFormatPanePlanner
     public const string RowMinorGridlines = "minorGridlines";
     public const string RowMajorGridlineColor = "majorGridlineColor";
     public const string RowMinorGridlineColor = "minorGridlineColor";
+    public const string RowAxisLineColor = "axisLineColor";
+    public const string RowAxisLineWidth = "axisLineWidth";
     public const string RowGridlineWidth = "gridlineWidth";
     public const string RowMinimum = "minimum";
     public const string RowMaximum = "maximum";
@@ -387,6 +389,24 @@ public static class ChartFormatPanePlanner
                         ? new ChartLayoutOptions { SecondaryAxisLabelFontSize = labelSize }
                         : horizontal ? new ChartLayoutOptions(XAxisLabelFontSize: labelSize) : new ChartLayoutOptions(YAxisLabelFontSize: labelSize)
                     : null;
+            case RowAxisLineColor:
+            {
+                CellColor? color = null;
+                if (value.Length > 0 && !ColorInputParser.TryParseOptionalHexColor(value, out color))
+                    return null;
+                if (element.Kind == ChartElementKind.SecondaryValueAxis)
+                    return new ChartLayoutOptions { SecondaryAxisLineColor = color, ClearSecondaryAxisLineColor = color is null };
+                return horizontal
+                    ? new ChartLayoutOptions { XAxisLineColor = color, ClearXAxisLineColor = color is null }
+                    : new ChartLayoutOptions { YAxisLineColor = color, ClearYAxisLineColor = color is null };
+            }
+            case RowAxisLineWidth:
+                if (!TryNumber(value, 0.5, 10, out var axisLineWidth))
+                    return null;
+                return element.Kind == ChartElementKind.SecondaryValueAxis
+                    ? new ChartLayoutOptions { SecondaryAxisLineThickness = axisLineWidth }
+                    : horizontal ? new ChartLayoutOptions { XAxisLineThickness = axisLineWidth }
+                    : new ChartLayoutOptions { YAxisLineThickness = axisLineWidth };
             case RowGridlines:
                 return horizontal ? new ChartLayoutOptions(ShowXAxisMajorGridlines: on) : new ChartLayoutOptions(ShowYAxisMajorGridlines: on);
             case RowMinorGridlines:
@@ -860,6 +880,8 @@ public static class ChartFormatPanePlanner
             rows.Add(Number(RowCategoryLabelInterval, "ChartFormatPane_CategoryLabelInterval", chart.XAxisLabelSkip));
             rows.Add(Number(RowCategoryTickInterval, "ChartFormatPane_CategoryTickInterval", chart.XAxisTickMarkSkip));
         }
+        AddAxisLineRows(rows, horizontal ? chart.XAxisLineColor : chart.YAxisLineColor,
+            horizontal ? chart.XAxisLineThickness : chart.YAxisLineThickness);
         rows.Add(Toggle(RowGridlines, "ChartFormatPane_MajorGridlines", horizontal ? chart.ShowXAxisMajorGridlines : chart.ShowYAxisMajorGridlines));
         rows.Add(Toggle(RowMinorGridlines, "ChartFormatPane_MinorGridlines", horizontal ? chart.ShowXAxisMinorGridlines : chart.ShowYAxisMinorGridlines));
         rows.Add(Text(RowMajorGridlineColor, "ChartFormatPane_MajorGridlineColor", FormatHex(horizontal ? chart.XAxisMajorGridlineColor : chart.YAxisMajorGridlineColor)));
@@ -895,6 +917,8 @@ public static class ChartFormatPanePlanner
         rows.Add(PreciseNumber(RowMinorUnit, "ChartFormatPane_AxisMinorUnit", chart.SecondaryAxisMinorUnit));
         rows.Add(Number(RowLabelFontSize, "ChartFormatPane_LabelFontSize",
             ChartAxisLabelStyle.FontSize(chart, horizontal: false, secondary: true)));
+        AddAxisLineRows(rows, chart.SecondaryAxisLineColor ?? chart.YAxisLineColor,
+            chart.SecondaryAxisLineThickness ?? chart.YAxisLineThickness);
         rows.Add(Toggle(RowShowLabels, "ChartFormatPane_ShowAxisLabels", chart.SecondaryAxisShowLabels ?? chart.ShowYAxisLabels));
         AddAxisLabelPositionRow(rows, chart.SecondaryAxisTickLabelPosition ?? chart.YAxisTickLabelPosition);
         AddAxisTextAndTickRows(rows, chart.SecondaryAxisLabelAngle ?? chart.YAxisLabelAngle,
@@ -903,6 +927,12 @@ public static class ChartFormatPanePlanner
         rows.Add(Toggle(RowLogScale, "ChartFormatPane_LogScale", chart.SecondaryAxisLogScale == true));
         rows.Add(Button(RowResetBounds, "ChartFormatPane_ResetBounds"));
         AddDisplayUnitRows(rows, ChartAxisDisplayUnitSettings.Read(chart, false, true));
+    }
+
+    private static void AddAxisLineRows(List<ChartFormatPaneRow> rows, CellColor? color, double width)
+    {
+        rows.Add(Text(RowAxisLineColor, "ChartAxisFormat_AxisLineColorLabel", FormatHex(color)));
+        rows.Add(Number(RowAxisLineWidth, "ChartAxisFormat_AxisLineWidthLabel", width));
     }
 
     private static readonly IReadOnlyList<ChartFormatPaneChoice> AxisLabelPositionChoices =
