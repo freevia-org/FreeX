@@ -5212,6 +5212,37 @@ public sealed class MainWindowHeadlessTests : IDisposable
     }
 
     [Fact]
+    public async Task ProofingPane_ignored_issues_survive_slide_change_but_not_replacement()
+    {
+        PresentationProofingPanePlan? afterSlideChange = null;
+        PresentationProofingPanePlan? afterReplacement = null;
+
+        var ran = await OnUiThread(() =>
+        {
+            var window = new MainWindow(
+                Array.Empty<string>(),
+                loadRecentFilesStore: null,
+                proofingDictionaryStore: new PresentationCustomDictionaryStore(storePath: null));
+            window.Editor.CurrentSlide!.Title = "Title eror";
+            window.ShowProofingPane();
+            window.IgnoreSelectedProofingIssue();
+            window.Editor.InsertSlide();
+            window.Editor.SelectSlide(0);
+            afterSlideChange = window.ShowProofingPane();
+
+            var replacement = Presentation.CreateEmpty();
+            replacement.Slides[0].Title = "Title eror";
+            window.LoadPresentationContent(replacement);
+            afterReplacement = window.ShowProofingPane();
+        });
+
+        if (!ran) return;
+        afterSlideChange!.IssueCount.Should().Be(0);
+        afterReplacement!.Rows.Should().ContainSingle(row => row.Text == "eror");
+        afterReplacement.SelectedRowIndex.Should().Be(0);
+    }
+
+    [Fact]
     public async Task ProofingPane_add_to_dictionary_uses_shared_session_state()
     {
         PresentationProofingPanePlan? opened = null;

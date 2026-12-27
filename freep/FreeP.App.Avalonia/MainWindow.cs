@@ -6188,7 +6188,7 @@ public sealed partial class MainWindow : Window,
             _fileWorkflow.MarkSavedWithPath(path, suppressRecentFiles);
     }
 
-    private void LoadPresentationContent(Presentation presentation)
+    internal void LoadPresentationContent(Presentation presentation)
     {
         _workareaSession.ReplacePresentation(presentation);
     }

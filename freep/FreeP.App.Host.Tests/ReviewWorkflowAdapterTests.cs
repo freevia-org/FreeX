@@ -304,6 +304,27 @@ public sealed class ReviewWorkflowAdapterTests
     }
 
     [StaFact]
+    public void MainWindow_SlideChange_KeepsIgnoredProofingIssues()
+    {
+        var window = new MainWindow(new FreePOptions(), messageService: TestUserMessageService.DiscardUnsavedChanges);
+        try
+        {
+            window.Editor.CurrentSlide!.Title = "Title eror";
+            window.ShowProofingPane();
+            window.IgnoreSelectedProofingIssue().IssueCount.Should().Be(0);
+
+            window.Editor.InsertSlide();
+            window.Editor.SelectSlide(0);
+
+            window.ShowProofingPane().IssueCount.Should().Be(0);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [StaFact]
     public void MainWindow_LoadModel_ResetsVisibleProofingPaneReviewState()
     {
         var window = new MainWindow(
@@ -323,10 +344,10 @@ public sealed class ReviewWorkflowAdapterTests
 
             window.IsProofingPaneVisible.Should().BeTrue();
             window.LastProofingPanePlan!.Rows.Should().ContainSingle(row => row.Text == "eror");
-            window.ProofingPaneSelectedIssueCount.Should().Be(0);
+            window.ProofingPaneSelectedIssueCount.Should().Be(1);
 
             window.RefreshReviewWorkflowPlans();
-            window.ProofingPaneSelectedIssueCount.Should().Be(0);
+            window.ProofingPaneSelectedIssueCount.Should().Be(1);
         }
         finally
         {

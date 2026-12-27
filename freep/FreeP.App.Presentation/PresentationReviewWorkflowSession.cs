@@ -623,9 +623,11 @@ public sealed class PresentationReviewWorkflowSession
         return LastProofingPanePlan;
     }
 
-    public void ResetProofingReviewState()
+    /// <summary>Drops review choices that belong to the presentation being replaced.</summary>
+    public void ResetForReplacedPresentation()
     {
-        SelectedProofingIssueRowIndex = -1;
+        SelectedCommentIndex = null;
+        SelectedProofingIssueRowIndex = null;
         ProofingIgnoreState = PresentationProofingIgnoreState.Empty;
     }
 

@@ -9,13 +9,10 @@ public sealed partial class MainWindow
         {
             Operations = new PresentationWorkareaOperationEndpoints
             {
-                BeforePresentationReplaced = () =>
-                {
-                    _findReplaceDialog?.Close();
-                    ClearReviewSelection();
-                },
+                BeforePresentationReplaced = () => _findReplaceDialog?.Close(),
                 BindEditor = BindWorkareaEditor,
                 ResetAnimationSession = () => _animationPaneSession.Reset(),
+                ResetReviewSession = () => _reviewWorkflowSession.ResetForReplacedPresentation(),
                 HideTransientPickers = HideTransientPickers,
                 MarkDirty = () => _fileSession.MarkDirty(),
                 RefreshCommandStates = SyncRibbonCommandStates,
@@ -35,7 +32,7 @@ public sealed partial class MainWindow
                 RefreshAccessibilityMetadata = RefreshPaneAccessibilityMetadata,
                 RefreshDocumentStatusAfterReview = transition =>
                     ApplyStatusRefreshPlan(PresentationWorkareaStatusRefreshPlanner.BuildAfterReview(transition)),
-                ClearReviewSelection = ClearReviewSelection,
+                ClearReviewSelection = () => _reviewWorkflowSession.SelectedCommentIndex = null,
                 ResetAnimationSelection = () => _animationPaneSession.ResetSelection(),
                 ClearMediaSelection = () => _mediaPaneHostCoordinator.SelectCaptionTrack(null),
                 SyncSlidePaneSelection = SyncSlidePaneSelection,
@@ -74,12 +71,6 @@ public sealed partial class MainWindow
                 Replace = OpenFindReplaceDialog,
             },
         });
-
-    private void ClearReviewSelection()
-    {
-        _reviewWorkflowSession.SelectedCommentIndex = null;
-        _reviewWorkflowSession.ResetProofingReviewState();
-    }
 
     private void BindWorkareaEditor(EditingSession editor)
     {
