@@ -1,7 +1,9 @@
+using System.Globalization;
 using Avalonia;
 using Avalonia.Input;
 using Avalonia.Input.TextInput;
 using Avalonia.Media;
+using Avalonia.Media.TextFormatting;
 using FreeW.Core.Model;
 
 namespace FreeW.App.Avalonia.Editing;
@@ -351,9 +353,8 @@ public sealed partial class DocumentView
             return default;
         if (_imePreedit is not null)
         {
-            var prefix = _imePreedit[..(_imeCursor ?? _imePreedit.Length)];
-            var width = Build(prefix, RunFormatting.Default).WidthIncludingTrailingWhitespace;
-            rect = new Rect(rect.X + width, rect.Y, rect.Width, rect.Height);
+            var composition = LayoutImePreedit();
+            rect = new Rect(rect.X + composition.CaretX - composition.StartX, rect.Y, rect.Width, rect.Height);
         }
         if (_shapeCaret is { } caret)
         {
@@ -392,14 +393,52 @@ public sealed partial class DocumentView
     {
         if (_imePreedit is null)
             return;
-        var text = Build(_imePreedit, RunFormatting.Default);
-        var width = Math.Max(1, text.WidthIncludingTrailingWhitespace);
-        context.FillRectangle(Brushes.White, new Rect(rect.X, rect.Y, width, Math.Max(rect.Height, text.Height)));
-        context.DrawText(text, new Point(rect.X, rect.Y));
-        context.DrawLine(new Pen(Brushes.Black, 1), new Point(rect.X, rect.Y + text.Height),
-            new Point(rect.X + width, rect.Y + text.Height));
-        var prefix = Build(_imePreedit[..(_imeCursor ?? _imePreedit.Length)], RunFormatting.Default);
-        context.FillRectangle(Brushes.Black, new Rect(rect.X + prefix.WidthIncludingTrailingWhitespace, rect.Y, 1, text.Height));
+        var composition = LayoutImePreedit();
+        var origin = new Point(rect.X - composition.StartX, rect.Y);
+        var bounds = composition.Layout.TextLines[0].GetTextBounds(0, _imePreedit.Length);
+        foreach (var bound in bounds)
+        {
+            var box = bound.Rectangle;
+            context.FillRectangle(Brushes.White, new Rect(origin.X + box.X, origin.Y + box.Y,
+                box.Width, Math.Max(rect.Height, box.Height)));
+        }
+        composition.Layout.Draw(context, origin);
+        foreach (var bound in bounds)
+        {
+            var box = bound.Rectangle;
+            context.DrawLine(new Pen(Brushes.Black, 1), new Point(origin.X + box.X, origin.Y + box.Bottom),
+                new Point(origin.X + box.Right, origin.Y + box.Bottom));
+        }
+        context.FillRectangle(Brushes.Black, new Rect(origin.X + composition.CaretX, rect.Y, 1,
+            composition.Layout.TextLines[0].Height));
+    }
+
+    private (TextLayout Layout, double StartX, double CaretX) LayoutImePreedit()
+    {
+        var text = _imePreedit!;
+        var (run, paragraph) = GetCaretFormatting();
+        var format = LayoutMetricFormatting(run);
+        var face = new Typeface(format.FontFamily is { Length: > 0 } family ? new FontFamily(family) : FontFamily.Default,
+            format.Italic ? FontStyle.Italic : FontStyle.Normal, format.Bold ? FontWeight.Bold : FontWeight.Normal);
+        var layout = new TextLayout(text, face, FontSizePx(format), BrushFor(format.ColorHex),
+            global::Avalonia.Media.TextAlignment.Left, TextWrapping.NoWrap, TextTrimming.None, null,
+            paragraph.Rtl ? FlowDirection.RightToLeft : FlowDirection.LeftToRight);
+        var starts = StringInfo.ParseCombiningCharacters(text);
+        double Edge(int offset)
+        {
+            var index = Array.BinarySearch(starts, offset);
+            var trailing = offset >= text.Length;
+            if (trailing) index = starts.Length - 1;
+            else if (index < 0) index = Math.Max(0, ~index - 1);
+            var start = starts[index];
+            var length = (index + 1 < starts.Length ? starts[index + 1] : text.Length) - start;
+            var bounds = layout.TextLines[0].GetTextBounds(start, length);
+            if (bounds.Count == 0) return 0;
+            var bound = bounds[0];
+            var rtl = bound.FlowDirection == FlowDirection.RightToLeft;
+            return trailing != rtl ? bound.Rectangle.Right : bound.Rectangle.Left;
+        }
+        return (layout, Edge(0), Edge(_imeCursor ?? text.Length));
     }
 
     private sealed class DocumentTextInputClient(DocumentView owner) : TextInputMethodClient

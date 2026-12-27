@@ -13,6 +13,45 @@ public sealed class DocumentViewTextInputMethodTests
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(FreeWHeadlessApp).Assembly);
 
     [Fact]
+    public async Task Rtl_composition_cursor_follows_shaped_text_and_caret_formatting()
+    {
+        await Session.Dispatch(() =>
+        {
+            var view = NewView("\u05d0\u05d1\u05d2");
+            var paragraph = (Paragraph)view.Document.Blocks[0];
+            paragraph.Formatting = ParagraphFormatting.Default with { Rtl = true };
+            paragraph.Runs[0].Formatting = RunFormatting.Default with { FontSizePt = 30 };
+            view.Measure(new global::Avalonia.Size(816, 2000));
+            view.SetBodySelectionForTest(0, 0, 0, 0);
+            var client = RequestClient(view);
+            client.SetPreeditText("\u05d0\u05d1", 0);
+            var start = client.CursorRectangle;
+            client.SetPreeditText("\u05d0\u05d1", 2);
+            var end = client.CursorRectangle;
+            Assert.True(end.X < start.X);
+            Assert.True(start.X - end.X > 20, "Composition should use the 30pt caret font.");
+            Assert.Equal("\u05d0\u05d1\u05d2", view.Document.PlainText);
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task Composition_cursor_does_not_split_a_grapheme()
+    {
+        await Session.Dispatch(() =>
+        {
+            var view = NewView("abc");
+            view.Measure(new global::Avalonia.Size(816, 2000));
+            var client = RequestClient(view);
+            client.SetPreeditText("a\u0301b", 0);
+            var start = client.CursorRectangle;
+            client.SetPreeditText("a\u0301b", 1);
+            Assert.Equal(start.X, client.CursorRectangle.X, 3);
+            client.SetPreeditText("a\u0301b", 2);
+            Assert.True(client.CursorRectangle.X > start.X);
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task Composition_does_not_change_document_until_committed()
     {
         await Session.Dispatch(() =>
