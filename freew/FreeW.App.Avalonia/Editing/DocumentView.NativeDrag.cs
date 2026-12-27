@@ -37,6 +37,9 @@ public sealed partial class DocumentView
             return;
 
         var canMove = CanMoveNativeSelection();
+        var x11 = OperatingSystem.IsLinux() ? X11TextDragSource.TryCreate(content) : null;
+        if (OperatingSystem.IsLinux() && x11 is null)
+            return; // No X11 display: retain the captured in-editor gesture.
         var version = _nativeDragDocumentVersion;
         var originalDocument = _doc;
         _nativeBodyDragSource = source;
@@ -48,7 +51,44 @@ public sealed partial class DocumentView
         _bodyDragPress = null;
         Cursor = Cursor.Default;
         pointer?.Capture(null);
-        RunNativeBodyDrag(press, content, source, originalDocument, version, canMove);
+        if (x11 is not null)
+            RunX11BodyDrag(x11, pointer, source, originalDocument, version, canMove);
+        else
+            RunNativeBodyDrag(press, content, source, originalDocument, version, canMove);
+    }
+
+    private async void RunX11BodyDrag(X11TextDragSource transport, IPointer? pointer,
+        (DocPosition Start, DocPosition End) source, TextDocument document, long version, bool canMove)
+    {
+        using (transport)
+        {
+            try
+            {
+                var effect = await transport.RunAsync(canMove, (x, y) =>
+                {
+                    var top = TopLevel.GetTopLevel(this);
+                    return top is not null && top.TranslatePoint(top.PointToClient(new PixelPoint(x, y)), this) is { } p
+                        && new Rect(Bounds.Size).Contains(p);
+                });
+                if (effect == DragDropEffects.Link && ReferenceEquals(document, _doc)
+                    && version == _nativeDragDocumentVersion && NormalizedSelection() == source)
+                {
+                    _bodyDragPending = _bodyDragActive = true;
+                    _bodyDragSourceSelection = source;
+                    _bodyDragPointer = pointer;
+                    pointer?.Capture(this);
+                }
+                if (effect == DragDropEffects.Move && canMove && ReferenceEquals(document, _doc)
+                    && version == _nativeDragDocumentVersion && NormalizedSelection() == source && !IsEditingLocked)
+                    DeleteSelection();
+            }
+            finally
+            {
+                _nativeBodyDragSource = null;
+                _nativeBodyDropHandled = false;
+                InvalidateVisual();
+            }
+        }
     }
 
     internal bool CanMoveNativeSelection()

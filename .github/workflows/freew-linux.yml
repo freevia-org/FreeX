@@ -67,6 +67,8 @@ jobs:
             dbus-x11 \
             at-spi2-core \
             python3-pyatspi \
+            python3-gi \
+            gir1.2-gtk-3.0 \
             libglib2.0-bin \
             dconf-gsettings-backend \
             ibus-m17n \
@@ -179,6 +181,8 @@ jobs:
           echo "native_atspi_smoke_status=passed" >> "$evidence_path"
           bash freew/tests/run-linux-editing-smoke.sh "$published/FreeW"
           echo "native_editing_smoke_status=passed" >> "$evidence_path"
+          bash freew/tests/run-linux-xdnd-smoke.sh "$published/FreeW"
+          echo "native_xdnd_smoke_status=passed" >> "$evidence_path"
 
           # Validate desktop integration assets.
           packaging_dir="freew/FreeW.App.Avalonia/Packaging/linux"
