@@ -274,6 +274,28 @@ public sealed class DocumentViewBodyTextDragMoveCaptureTests
     // ==== No-regression: the ordinary in-bounds gesture still moves the text ========================
 
     [Fact]
+    public async Task DragOutsideAndBackOnLinux_PreservesTheInternalMove()
+    {
+        if (!OperatingSystem.IsLinux())
+            return;
+
+        await OnHostedView((window, view) =>
+        {
+            var dropPoint = EndOfParagraphPoint(view, 0, Text.Length);
+            var pressPoint = SelectBbbbAndGetInsidePoint(view);
+            var pointer = NewPointer();
+            Press(window, view, pointer, pressPoint);
+            Move(window, view, pointer, OutsidePoint);
+            view.BodyTextDragActiveForTest.Should().BeTrue();
+            pointer.Captured.Should().BeSameAs(view);
+            Move(window, view, pointer, dropPoint);
+            Release(window, view, pointer, dropPoint);
+            SoleParagraphText(view).Should().Be("AAAA  CCCCBBBB");
+            pointer.Captured.Should().BeNull();
+        });
+    }
+
+    [Fact]
     public async Task OrdinaryInBoundsDragMove_StillMovesTheTextAndReleasesCapture()
     {
         string? text = null;
