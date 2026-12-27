@@ -2295,6 +2295,7 @@ public static partial class DocxWriter
             var element = new XElement(W + "footnote", new XAttribute(W + "id", footnote.Id));
             foreach (var paragraph in BuildNoteContent(
                 footnote.Content,
+                footnote.StoryBlocks,
                 noteDrawings,
                 hyperlinks,
                 "footnoteRef",
@@ -2357,6 +2358,7 @@ public static partial class DocxWriter
             var element = new XElement(W + "endnote", new XAttribute(W + "id", endnote.Id));
             foreach (var paragraph in BuildNoteContent(
                 endnote.Content,
+                endnote.StoryBlocks,
                 noteDrawings,
                 hyperlinks,
                 "endnoteRef",
@@ -2372,6 +2374,7 @@ public static partial class DocxWriter
 
     private static IReadOnlyList<XElement> BuildNoteContent(
         IReadOnlyList<Paragraph> content,
+        IReadOnlyList<Block> storyBlocks,
         RunDrawings drawings,
         IReadOnlyDictionary<string, string> hyperlinks,
         string referenceElementName,
@@ -2379,9 +2382,15 @@ public static partial class DocxWriter
         PreservedNumberingPlan? preservedNumbering,
         RestartNumbering restartOverrides)
     {
-        var paragraphs = content.Count == 0
-            ? new List<XElement> { new XElement(W + "p") }
-            : content.Select(paragraph => BuildParagraph(paragraph, drawings, hyperlinks, preservedNumbering: preservedNumbering, restartOverrides: restartOverrides)).ToList();
+        var paragraphs = NoteStory.GetBlocks(content, storyBlocks).Select(block => block switch
+        {
+            Paragraph paragraph => BuildParagraph(paragraph, drawings, hyperlinks,
+                preservedNumbering: preservedNumbering, restartOverrides: restartOverrides),
+            Table table => BuildTable(table, drawings, hyperlinks, preservedNumbering, restartOverrides),
+            _ => throw new NotSupportedException("Unsupported note block.")
+        }).ToList();
+        if (paragraphs.Count == 0 || (includeReferenceMark && paragraphs[0].Name != W + "p"))
+            paragraphs.Insert(0, new XElement(W + "p"));
 
         if (includeReferenceMark)
         {

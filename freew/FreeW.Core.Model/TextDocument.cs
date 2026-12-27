@@ -1570,6 +1570,12 @@ public sealed class Footnote(int id)
     public bool HasAutomaticReferenceMark { get; set; } = true;
     public List<Paragraph> Content { get; } = [];
 
+    /// <summary>
+    /// Ordered note blocks when the imported story contains tables. Table cell paragraphs are also
+    /// present in Content by reference, so paragraph-based editing and discovery continue to work.
+    /// </summary>
+    public List<Block> StoryBlocks { get; } = [];
+
     public Footnote(int id, string text) : this(id) => Content.Add(new Paragraph(text));
 
     public string PlainText => string.Join("\n", Content.Select(p => p.PlainText));
@@ -1586,6 +1592,12 @@ public sealed class Endnote(int id)
     /// <summary>Whether the note body contains Word's automatic w:endnoteRef marker.</summary>
     public bool HasAutomaticReferenceMark { get; set; } = true;
     public List<Paragraph> Content { get; } = [];
+
+    /// <summary>
+    /// Ordered note blocks when the imported story contains tables. Table cell paragraphs are also
+    /// present in Content by reference, so paragraph-based editing and discovery continue to work.
+    /// </summary>
+    public List<Block> StoryBlocks { get; } = [];
 
     public Endnote(int id, string text) : this(id) => Content.Add(new Paragraph(text));
 

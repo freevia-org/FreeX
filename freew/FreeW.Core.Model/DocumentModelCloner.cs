@@ -199,8 +199,8 @@ public static class DocumentModelCloner
         ArgumentNullException.ThrowIfNull(source);
         var preserveRevisions = ShouldPreserveRevisions(revisionPolicy);
         var clone = new Footnote(source.Id) { HasAutomaticReferenceMark = source.HasAutomaticReferenceMark };
-        foreach (var paragraph in source.Content)
-            clone.Content.Add(CloneParagraphCore(paragraph, preserveRevisions));
+        NoteStory.Copy(source.Content, source.StoryBlocks, clone.Content, clone.StoryBlocks,
+            block => CloneBlockCore(block, preserveRevisions));
         return clone;
     }
 
@@ -210,8 +210,8 @@ public static class DocumentModelCloner
         ArgumentNullException.ThrowIfNull(source);
         var preserveRevisions = ShouldPreserveRevisions(revisionPolicy);
         var clone = new Endnote(source.Id) { HasAutomaticReferenceMark = source.HasAutomaticReferenceMark };
-        foreach (var paragraph in source.Content)
-            clone.Content.Add(CloneParagraphCore(paragraph, preserveRevisions));
+        NoteStory.Copy(source.Content, source.StoryBlocks, clone.Content, clone.StoryBlocks,
+            block => CloneBlockCore(block, preserveRevisions));
         return clone;
     }
 

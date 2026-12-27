@@ -1090,7 +1090,7 @@ public sealed partial class MainWindow : Window
     /// from the document model. Wired to <c>freew.word-count</c> ribbon command (Review → Proofing group).
     /// </summary>
     private Task OpenWordCountDialogAsync() =>
-        new WordCountDialog(_editor.ComputeStatistics()).ShowDialog(this);
+        new WordCountDialog(_editor.Document).ShowDialog(this);
 
     private Task OpenLegacyFormFieldOptionsAsync() =>
         OpenLegacyFormFieldOptionsAsync(field => LegacyFormFieldOptionsDialog.ShowAsync(this, field));
