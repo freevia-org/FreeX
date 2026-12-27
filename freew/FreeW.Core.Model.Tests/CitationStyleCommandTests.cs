@@ -2,6 +2,44 @@ namespace FreeW.Core.Model.Tests;
 
 public sealed class CitationStyleCommandTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ApplyCitationStyle_PreservesGeneratedBibliographyFieldSelectionAndLock(bool locked)
+    {
+        var document = TextDocument.CreateEmpty();
+        document.Blocks.Clear();
+        document.Sources.Add(new Source { Tag = "A", Author = "Adams", Title = "First" });
+        document.Sources.Add(new Source { Tag = "B", Author = "Brown", Title = "Second" });
+        var field = new ComplexField(@" BIBLIOGRAPHY \m B ").WithLock(locked);
+        var heading = new Paragraph("Bibliography") { StyleId = Citations.HeadingStyleId };
+        var entry = new Paragraph("old entry")
+        {
+            StyleId = Citations.EntryStyleId, SpanningFieldOwner = field,
+            SpanningFieldStart = field, EndsSpanningField = true
+        };
+        document.Blocks.Add(heading);
+        document.Blocks.Add(entry);
+        var bus = new DocumentCommandBus(new TestContext(document));
+
+        bus.Execute(new ApplyCitationStyleCommand(CitationStyle.Ieee));
+        var current = document.Blocks.OfType<Paragraph>().Single(p => p.StyleId == Citations.EntryStyleId);
+        if (locked)
+            current.Should().BeSameAs(entry);
+        else
+        {
+            current.PlainText.Should().Contain("[2]").And.Contain("Brown").And.NotContain("Adams");
+            current.SpanningFieldOwner.Should().BeSameAs(field);
+            current.SpanningFieldStart.Should().BeSameAs(field);
+        }
+
+        bus.Undo().Should().BeTrue();
+        document.Blocks.Should().Equal(heading, entry);
+        bus.Redo().Should().BeTrue();
+        document.Blocks.OfType<Paragraph>().Single(p => p.StyleId == Citations.EntryStyleId)
+            .SpanningFieldOwner.Should().BeSameAs(field);
+    }
+
     [Fact]
     public void ApplyCitationStyle_RefreshesNativeBibliographyFieldsAndRestoresThemOnUndo()
     {
