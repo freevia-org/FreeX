@@ -22,6 +22,7 @@ public sealed class ClearContentsCommand : IWorkbookCommand, IEstimatesMemory
     // -- only a genuine Cut needs the source's merge removed, matching Excel's "cut unmerges the
     // vacated source, paste re-merges at the destination" move semantics.
     private readonly bool _isCutSource;
+    private readonly bool _removeStoredCells;
     private List<(CellAddress Address, Cell? OldCell, StyleId? OldStyleOnly)>? _snapshot;
     private TableHeaderRenameTransaction? _headerRename;
     private Dictionary<CellAddress, string>? _hyperlinkSnapshot;
@@ -35,16 +36,29 @@ public sealed class ClearContentsCommand : IWorkbookCommand, IEstimatesMemory
     /// <inheritdoc/>
     public int EstimatedBytes => (int)Math.Min(_range.CellCount * BytesPerCell + (_headerRename?.EstimatedBytes ?? 0), int.MaxValue);
 
-    public ClearContentsCommand(SheetId sheetId, GridRange range, bool isCutSource = false)
+    public ClearContentsCommand(SheetId sheetId, GridRange range, bool isCutSource = false, bool removeStoredCells = false)
     {
         _sheetId = sheetId;
         _range = range;
         _isCutSource = isCutSource;
+        _removeStoredCells = removeStoredCells;
     }
 
     public CommandOutcome Apply(ICommandContext ctx)
     {
         var sheet = ctx.GetSheet(_sheetId);
+
+        // Array entry needs the entire selection checked even when it contains only spill
+        // members. Those members may lie outside the populated cell bounds.
+        if (_removeStoredCells)
+        {
+            if (sheet.IsProtected)
+                foreach (var address in _range.AllCells())
+                    if (!CommandGuards.CanEditCell(ctx.Workbook, sheet, address))
+                        return CommandGuards.RejectSheetProtected();
+            if (CommandGuards.RejectIfSplitsArray(sheet, _range.AllCells(), allowDynamicSpillMemberWrite: true) is { } rejection)
+                return rejection;
+        }
 
         // r164 remediation, dense whole-sheet enumeration: every loop below walked _range.AllCells(),
         // so Ctrl+A followed by the Delete key asked for 17,179,869,184 iterations on the
@@ -78,7 +92,7 @@ public sealed class ClearContentsCommand : IWorkbookCommand, IEstimatesMemory
         // anchor alone, which removes the formula and its entire spill along with it. That
         // anchor-alone carve-out (and its narrower legacy-CSE exclusion) now lives centrally in
         // CommandGuards.RejectIfSplitsArray, so the full range can be passed through unfiltered here.
-        if (CommandGuards.RejectIfSplitsArray(sheet, effectiveRange.AllCells(), allowDynamicSpillMemberWrite: true) is { } splitsArrayRejection)
+        if (!_removeStoredCells && CommandGuards.RejectIfSplitsArray(sheet, effectiveRange.AllCells(), allowDynamicSpillMemberWrite: true) is { } splitsArrayRejection)
             return splitsArrayRejection;
 
         _headerRename = TableHeaderRenameTransaction.CaptureRange(ctx, sheet, effectiveRange);
@@ -161,7 +175,13 @@ public sealed class ClearContentsCommand : IWorkbookCommand, IEstimatesMemory
             var isSpillMember = oldCell is null &&
                 sheet.TryGetArrayExtent(address, out var spillAnchor, out _, out _) &&
                 !address.Equals(spillAnchor);
-            if (!isSpillMember)
+            if (_removeStoredCells)
+            {
+                sheet.ClearCell(address);
+                if (oldCell is not null && oldCell.StyleId != StyleId.Default)
+                    sheet.SetStyleOnly(address.Row, address.Col, oldCell.StyleId);
+            }
+            else if (!isSpillMember)
                 sheet.SetCell(address, cleared);
             // Excel (verified via COM and the saved <hyperlinks> part): Clear Contents / the Delete key
             // removes the cell's hyperlink together with its value, but the Hyperlink cell style it
