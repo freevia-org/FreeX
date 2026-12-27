@@ -5685,7 +5685,7 @@ public sealed partial class DocumentView : Control
             if (page < 0 || page >= pageCount)
                 continue;
 
-            var title = string.Concat(paragraph.Runs.Where(run => !run.Formatting.Hidden
+            var title = string.Concat(paragraph.Runs.Where(run => !DocumentRunFormattingResolver.Resolve(_doc, paragraph, run).Hidden
                 && reviewPolicy.RevisionDecision(run.Revision).IsTextVisible).Select(run => run.Text)).Trim();
             if (title.Length > 0)
                 outlines.Add(new PdfOutlineEntry(title, page)
