@@ -2506,7 +2506,8 @@ public static partial class DocxWriter
             try
             {
                 using var stream = new MemoryStream(part.Bytes, writable: false);
-                var xml = XDocument.Load(stream);
+                using var reader = XmlReader.Create(stream, SecureXmlReaderSettings.Create());
+                var xml = XDocument.Load(reader);
                 XNamespace cid = "http://schemas.microsoft.com/office/word/2016/wordml/cid";
                 foreach (var item in xml.Descendants(cid + "commentId"))
                     if (item.Attribute(cid + "paraId")?.Value is { } id && IsParagraphId(id))
