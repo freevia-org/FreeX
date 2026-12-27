@@ -284,6 +284,17 @@ public sealed class DocumentReferenceEditingCoordinator
             fileName, evaluatedAt: null, evaluationDocument: null) > 0;
     }
 
+    public bool UpdateSelectedTableFormulas(IReadOnlyCollection<TableFormulaField> fields,
+        Func<DocumentReferenceBlockPageResolution>? blockPageResolutionFactory = null)
+    {
+        ArgumentNullException.ThrowIfNull(fields);
+        var selected = new HashSet<TableFormulaField>(fields, ReferenceEqualityComparer.Instance);
+        if (selected.Count == 0) return false;
+        var stories = DocumentFieldStories.Enumerate(_session.Document).ToArray();
+        return UpdateFieldRuns(stories, run => run.TableFormula is { } formula && selected.Contains(formula),
+            blockPageResolutionFactory, fileName: null, evaluatedAt: null, evaluationDocument: null) > 0;
+    }
+
     public int RefreshGeneratedReferences(
         Func<DocumentReferenceBlockPageResolution>? blockPageResolutionFactory,
         Func<Func<int, TableParagraphAddress?, string?>?>? figurePageTextResolverFactory,

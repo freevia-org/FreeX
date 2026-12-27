@@ -128,6 +128,26 @@ public static class CellEntryParser
                 formulaCell.StyleId = workbook.RegisterStyle(formulaStyle);
             }
 
+            // Excel gives a cell whose formula is a HYPERLINK call the Hyperlink look (underlined,
+            // in the theme's hyperlink colour), unless the cell already has its own font colour or
+            // underline.
+            if (workbook is not null &&
+                parsedFormula is FreeX.Core.Formula.FunctionCallNode { FunctionName: var functionName } &&
+                functionName.Equals("HYPERLINK", StringComparison.OrdinalIgnoreCase))
+            {
+                var linkStyle = workbook.GetStyle(formulaCell.StyleId != StyleId.Default
+                    ? formulaCell.StyleId
+                    : GetTargetStyleId(workbook, address));
+                if (!linkStyle.Underline && !linkStyle.DoubleUnderline && !linkStyle.AccountingUnderline &&
+                    linkStyle.FontColor == CellStyle.Default.FontColor && linkStyle.FontThemeColor is null)
+                {
+                    linkStyle = linkStyle.Clone();
+                    linkStyle.Underline = true;
+                    linkStyle.FontColor = workbook.Theme.ResolveColor(WorkbookThemeColorSlot.Hyperlink);
+                    formulaCell.StyleId = workbook.RegisterStyle(linkStyle);
+                }
+            }
+
             return formulaCell;
         }
 
