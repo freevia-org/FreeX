@@ -46,7 +46,7 @@ def wait(predicate, description):
             value = predicate()
             if value:
                 return value
-        except (OSError, ValueError, zipfile.BadZipFile):
+        except (OSError, ValueError, zipfile.BadZipFile, subprocess.CalledProcessError):
             pass
         time.sleep(0.25)
     raise RuntimeError("Timed out: " + description)
