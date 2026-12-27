@@ -218,7 +218,10 @@ try {
     [System.IO.File]::WriteAllText($innerScriptPath, $innerScript.Replace("`r`n", "`n"), [System.Text.UTF8Encoding]::new($false))
 
     $runStopwatch = [System.Diagnostics.Stopwatch]::StartNew()
+    # FluentAssertions installs an agent skill during build and needs git metadata to find the repository
+    # root. A normal clone has none here because the sync excludes .git/, so the build would fail.
     & docker run --rm `
+        -e FluentAssertionsSkill=false `
         -v "${repoRoot}:/repo-src:ro" `
         -v "${repoVolume}:/repo" `
         -v "${nugetVolume}:/nuget-cache" `

@@ -133,7 +133,7 @@ public sealed class ReferencesTabTests
             Heading("Chapter One", 1),
             new Paragraph("Some body"),
             Heading("Section A", 2));
-        var before = view.Document.Blocks.Count;
+        var originalBlocks = view.Document.Blocks.ToArray();
 
         view.InsertTableOfContents();
 
@@ -143,8 +143,10 @@ public sealed class ReferencesTabTests
         tocParas.Select(b => ((Paragraph)b).PlainText).Should()
             .Contain(new[] { TableOfContents.HeadingText, "Chapter One\t1", "Section A\t1" });
 
+        view.CanUndo.Should().BeTrue();
         view.Undo();
-        view.Document.Blocks.Count.Should().Be(before, "undo removes the whole generated TOC");
+        view.CanUndo.Should().BeFalse("the complete generated TOC is one undo step");
+        view.Document.Blocks.Should().BeEquivalentTo(originalBlocks, options => options.WithStrictOrdering());
     }
 
     [Fact]
@@ -231,6 +233,7 @@ public sealed class ReferencesTabTests
                 new Paragraph(TableOfContents.HeadingText) { StyleId = TableOfContents.HeadingStyleId },
                 new Paragraph("Existing Chapter\t9") { StyleId = TableOfContents.EntryStyleId(1) },
                 Heading("New Chapter", 1));
+            var originalBlocks = view.Document.Blocks.ToArray();
             view.MoveCaretToBlockForTest(2, 0);
 
             view.InsertTableOfContents();
@@ -241,11 +244,14 @@ public sealed class ReferencesTabTests
                 .Should().Contain("Existing Chapter\t9").And.Contain("New Chapter\t1");
             view.Document.Blocks.Count(TableOfContents.IsTocParagraph).Should().Be(4);
 
+            view.CanUndo.Should().BeTrue();
             view.Undo();
+            view.CanUndo.Should().BeFalse("replacing the complete TOC is one undo step");
             view.Document.Blocks.Where(TableOfContents.IsTocParagraph)
                 .Cast<Paragraph>()
                 .Select(paragraph => paragraph.PlainText)
                 .Should().Equal(TableOfContents.HeadingText, "Existing Chapter\t9");
+            view.Document.Blocks.Should().BeEquivalentTo(originalBlocks, options => options.WithStrictOrdering());
         });
 
     [Fact]
@@ -724,6 +730,8 @@ public sealed class ReferencesTabTests
     {
         var view = ViewWith();
         view.Document.Sources.Add(new Source { Tag = "Sm24", Author = "Smith", Title = "A Work", Year = "2024" });
+        var originalBlocks = view.Document.Blocks.ToArray();
+        var originalSources = view.Document.Sources.ToArray();
         var before = view.Document.Blocks.Count;
 
         view.InsertBibliography();
@@ -739,8 +747,11 @@ public sealed class ReferencesTabTests
         bibliography[1].SpanningFieldStart!.Instruction.Should().Be(Citations.NativeFieldInstruction);
         bibliography[1].EndsSpanningField.Should().BeTrue();
 
+        view.CanUndo.Should().BeTrue();
         view.Undo();
-        view.Document.Blocks.Count.Should().Be(before, "undo removes the whole bibliography block");
+        view.CanUndo.Should().BeFalse("the complete bibliography insertion is one undo step");
+        view.Document.Blocks.Should().BeEquivalentTo(originalBlocks, options => options.WithStrictOrdering());
+        view.Document.Sources.Should().BeEquivalentTo(originalSources, options => options.WithStrictOrdering());
     }
 
     [Fact]

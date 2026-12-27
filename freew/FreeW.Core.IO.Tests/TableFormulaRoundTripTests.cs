@@ -52,6 +52,28 @@ public class TableFormulaRoundTripTests
     }
 
     [Fact]
+    public void ExplicitRangeFormula_RoundTripsAndRecalculatesFromCells()
+    {
+        var doc = TextDocument.CreateEmpty();
+        doc.Blocks.Clear();
+        var table = new Table();
+        table.Rows.Add(SingleCellRow(new Paragraph("10")));
+        table.Rows.Add(SingleCellRow(new Paragraph("20")));
+        var formula = new TableFormulaField("=SUM(A1:A2)+5", "0.00");
+        var paragraph = new Paragraph();
+        paragraph.Runs.Add(Run.TableFormulaFieldRun(formula, cachedResult: "35.00"));
+        table.Rows.Add(SingleCellRow(paragraph));
+        doc.Blocks.Add(table);
+
+        var reopened = RoundTrip(doc).Blocks.OfType<Table>().Single();
+        var run = reopened.Rows[2].Cells[0].Paragraphs[0].Runs.Single();
+        run.TableFormula.Should().NotBeNull();
+        run.TableFormula!.Expression.Should().Be(formula.Expression);
+        run.Text.Should().Be("35.00");
+        TableFormulaEvaluator.Evaluate(reopened, 2, 0, run.TableFormula).Should().Be("35.00");
+    }
+
+    [Fact]
     public void FormulaField_SurvivesRoundTrip()
     {
         var result = RoundTrip(FormulaDocument());

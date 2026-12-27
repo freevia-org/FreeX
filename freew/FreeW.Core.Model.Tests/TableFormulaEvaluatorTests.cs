@@ -2,6 +2,72 @@ namespace FreeW.Core.Model.Tests;
 
 public class TableFormulaEvaluatorTests
 {
+    [Fact]
+    public void ExplicitRangesAndReferences_EvaluateWithArithmeticAndFormatting()
+    {
+        var table = Grid(["10", "20"], ["30", "40"], ["", ""]);
+
+        TableFormulaEvaluator.Evaluate(table, 2, 0, new TableFormulaField("=SUM(a1:b2)", "0.00"))
+            .Should().Be("100.00");
+        TableFormulaEvaluator.Evaluate(table, 2, 0, new TableFormulaField("=(A1+B1)*2-B2/2"))
+            .Should().Be("40");
+        TableFormulaEvaluator.Evaluate(table, 2, 0, new TableFormulaField("=MAX(B2:A1)+MIN(A1,B1)"))
+            .Should().Be("50");
+    }
+
+    [Fact]
+    public void Aggregates_HandleMultipleRangesAndMultiLetterColumns()
+    {
+        var cells = Enumerable.Repeat("", 27).ToArray();
+        cells[0] = "2";
+        cells[25] = "4";
+        cells[26] = "6";
+        var table = Grid(cells, Enumerable.Repeat("", 27).ToArray());
+
+        TableFormulaEvaluator.Evaluate(table, 1, 0, new TableFormulaField("=AVERAGE(A1, Z1:AA1)"))
+            .Should().Be("4");
+        TableFormulaEvaluator.Evaluate(table, 1, 0, new TableFormulaField("=COUNT(Z1:AA1)"))
+            .Should().Be("2");
+        TableFormulaEvaluator.Evaluate(table, 1, 0, new TableFormulaField("=PRODUCT(Z1:AA1)"))
+            .Should().Be("24");
+    }
+
+    [Theory]
+    [InlineData("=A0")]
+    [InlineData("=A3")]
+    [InlineData("=SUM(A1:C2)")]
+    [InlineData("=SUM(A1:)")]
+    [InlineData("=ZZZZZZZZZZZZZZZZ1")]
+    [InlineData("=A99999999999999999999")]
+    [InlineData("=UNKNOWN(A1)")]
+    [InlineData("=1/0")]
+    public void InvalidReferencesAndExpressions_ReturnSyntaxError(string expression)
+    {
+        var table = Grid(["10", "20"], ["30", ""]);
+        TableFormulaEvaluator.Evaluate(table, 1, 1, new TableFormulaField(expression))
+            .Should().Be("!Syntax Error");
+    }
+
+    [Fact]
+    public void ReferencedFormula_RecalculatesAndRejectsCircularDependencies()
+    {
+        var table = Grid(["", "", ""]);
+        table.Rows[0].Cells[0].Paragraphs[0].Runs.Clear();
+        table.Rows[0].Cells[0].Paragraphs[0].Runs.Add(Run.TableFormulaFieldRun(new("=B1+1"), "999"));
+        table.Rows[0].Cells[1].Paragraphs[0].Runs.Clear();
+        table.Rows[0].Cells[1].Paragraphs[0].Runs.Add(Run.TableFormulaFieldRun(new("=2*3"), "999"));
+
+        TableFormulaEvaluator.Evaluate(table, 0, 2, new TableFormulaField("=A1+1"))
+            .Should().Be("8");
+
+        table.Rows[0].Cells[1].Paragraphs[0].Runs.Clear();
+        table.Rows[0].Cells[1].Paragraphs[0].Runs.Add(Run.TableFormulaFieldRun(new("=A1")));
+        TableFormulaEvaluator.Evaluate(table, 0, 2, new TableFormulaField("=A1"))
+            .Should().Be("!Syntax Error");
+        TableFormulaEvaluator.Evaluate(table, 0, 2, new TableFormulaField("=C1"))
+            .Should().Be("!Syntax Error");
+    }
+
     // Build a table whose cell texts are taken row-major from the given grid.
     private static Table Grid(params string[][] rows)
     {

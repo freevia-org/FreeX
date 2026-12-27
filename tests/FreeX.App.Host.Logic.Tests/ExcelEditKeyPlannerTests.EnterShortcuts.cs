@@ -54,8 +54,21 @@ public sealed partial class ExcelEditKeyPlannerTests
         intent.Target.Should().BeNull();
     }
 
+    [Fact]
+    public void GetIntent_CtrlShiftEnter_CommitsAnArrayFormula()
+    {
+        var intent = ExcelEditKeyPlanner.GetIntent(
+            FormulaEditorKey.Enter,
+            FreeKeyModifiers.Control | FreeKeyModifiers.Shift,
+            Current,
+            pageSize: 20,
+            allowFormulaBarNavigationKeys: false);
+
+        intent.Action.Should().Be(ExcelEditKeyAction.CommitArray);
+        intent.Target.Should().BeNull();
+    }
+
     [Theory]
-    [InlineData(FreeKeyModifiers.Control | FreeKeyModifiers.Shift)]
     [InlineData(FreeKeyModifiers.Control | FreeKeyModifiers.Alt)]
     [InlineData(FreeKeyModifiers.Control | FreeKeyModifiers.Shift | FreeKeyModifiers.Alt)]
     public void GetIntent_DoesNotTreatExtraModifiedEnterAsCommitSelection(FreeKeyModifiers modifiers)

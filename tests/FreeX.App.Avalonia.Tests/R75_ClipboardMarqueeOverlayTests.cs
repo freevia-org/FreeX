@@ -334,9 +334,11 @@ public sealed class R75_ClipboardMarqueeOverlayTests
             "source range the user has since overwritten");
 
         var commitAcrossSelectionBody = ExtractMethodBody(
-            source, "private bool CommitEditAcrossSelection(string text, bool formulaRangeEntryActive)");
+            source, "private bool CommitEditAcrossSelection(string text, bool formulaRangeEntryActive, bool asArray = false)");
         commitAcrossSelectionBody.Should().Contain("SetClipboardMarquee(null, isCut: false);",
             "the Ctrl+Enter fill-selection commit path must cancel the marquee identically to the single-cell commit");
+        CountOccurrences(commitAcrossSelectionBody, "SetClipboardMarquee(null, isCut: false);").Should().Be(2,
+            "the Ctrl+Shift+Enter array commit path must cancel the marquee too");
     }
 
     // ── Helpers ──────────────────────────────────────────────────────────────────────────────────

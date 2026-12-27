@@ -5802,7 +5802,7 @@ public sealed partial class DocumentView : Control
             if (page < 0 || page >= pageCount)
                 continue;
 
-            var title = string.Concat(paragraph.Runs.Where(run => !run.Formatting.Hidden
+            var title = string.Concat(paragraph.Runs.Where(run => !DocumentRunFormattingResolver.Resolve(_doc, paragraph, run).Hidden
                 && reviewPolicy.RevisionDecision(run.Revision).IsTextVisible).Select(run => run.Text)).Trim();
             if (title.Length > 0)
                 outlines.Add(new PdfOutlineEntry(title, page)
@@ -34166,9 +34166,28 @@ public sealed partial class DocumentView : Control
         }
         if (!TryGetCaretRect(out var rect))
             return;
+        var sourceCaret = _caret;
+        var sourceCellCaret = _cellCaret;
         var targetY = rect.Y + (direction > 0 ? rect.Height * 1.5 : -rect.Height * 0.5);
         if (TryHitTest(new Point(rect.X, targetY), out var pos))
         {
+            if (_cellCaret is { } targetCell
+                && sourceCellCaret is { } sourceCell
+                && targetCell.TableBlock == sourceCell.TableBlock
+                && targetCell.Row != sourceCell.Row)
+            {
+                var navigation = TableEdits.NavigateVertically(
+                    ToPortableCaret(sourceCell),
+                    Math.Sign(direction));
+                if (navigation.Handled)
+                {
+                    _cellCaret = sourceCell;
+                    _caret = sourceCaret;
+                    ApplyCaretNavigation(navigation, extend);
+                    return;
+                }
+            }
+
             _caret = pos;
             if (!extend)
             {

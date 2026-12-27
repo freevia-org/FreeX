@@ -1940,6 +1940,9 @@ public sealed class DocumentEditingSession
 
         var author = ResolveRevisionAuthor();
         var dateXml = _revisionDateXml();
+        var commentId = CommentReplacementOwnership(new DocumentTextRange(
+            new DocumentTextPosition(blockIndex, startOffset),
+            new DocumentTextPosition(blockIndex, endOffset)));
         var keptDeletedText = false;
         var caretOffset = startOffset;
         _commands.Execute(new ReplaceParagraphRunsCommand(blockIndex, paragraph =>
@@ -1973,7 +1976,8 @@ public sealed class DocumentEditingSession
                     dateXml,
                     hyperlink.HyperlinkUrl,
                     hyperlink.HyperlinkAnchor,
-                    hyperlink.HyperlinkTooltip));
+                    hyperlink.HyperlinkTooltip,
+                    commentId));
         }));
 
         result = new DocumentTextEditResult(
@@ -2016,7 +2020,8 @@ public sealed class DocumentEditingSession
             dateXml,
             hyperlink.HyperlinkUrl,
             hyperlink.HyperlinkAnchor,
-            hyperlink.HyperlinkTooltip);
+            hyperlink.HyperlinkTooltip,
+            CommentReplacementOwnership(span));
         var keptDeletedText = false;
         var ownsUndoGroup = !_commands.IsUndoGroupOpen;
         if (ownsUndoGroup)
@@ -2123,7 +2128,8 @@ public sealed class DocumentEditingSession
         var options = new RevisionEditPlanner.InsertOptions(
             HyperlinkUrl: hyperlink.HyperlinkUrl,
             HyperlinkAnchor: hyperlink.HyperlinkAnchor,
-            HyperlinkTooltip: hyperlink.HyperlinkTooltip);
+            HyperlinkTooltip: hyperlink.HyperlinkTooltip,
+            CommentId: CommentReplacementOwnership(span));
 
         if (span.Start.BlockIndex == span.End.BlockIndex)
         {
@@ -2237,6 +2243,7 @@ public sealed class DocumentEditingSession
                 HyperlinkUrl = options.HyperlinkUrl,
                 HyperlinkAnchor = options.HyperlinkAnchor,
                 HyperlinkTooltip = options.HyperlinkTooltip,
+                CommentId = options.CommentId,
             });
         }
         AppendClonedRuns(replacement, endParagraph, span.End.Offset, endParagraph.PlainText.Length);
@@ -2248,6 +2255,86 @@ public sealed class DocumentEditingSession
         replacement.SectionBreak = endParagraph.SectionBreak;
         CoalesceEditableRuns(replacement);
         return replacement;
+    }
+
+    private int? CommentReplacementOwnership(DocumentTextRange span)
+    {
+        if (span.IsCollapsed)
+            return null;
+
+        var paragraph = (Paragraph)Document.Blocks[span.Start.BlockIndex];
+        var commentId = CommentIdAtInsertionOffset(paragraph, span.Start.Offset);
+        if (commentId is not { } id || !Document.Comments.ContainsKey(id))
+            return null;
+
+        var bodyParagraphIndices = new Dictionary<Paragraph, int>(ReferenceEqualityComparer.Instance);
+        for (var index = 0; index < Document.Blocks.Count; index++)
+            if (Document.Blocks[index] is Paragraph bodyParagraph)
+                bodyParagraphIndices[bodyParagraph] = index;
+
+        foreach (var candidate in TextDocumentStoryTraversal.EnumerateParagraphs(
+                     Document,
+                     TextDocumentStorySubset.All,
+                     TextDocumentStoryTraversalOptions.IncludeTextBoxes
+                     | TextDocumentStoryTraversalOptions.IncludeShapeTextBoxes
+                     | TextDocumentStoryTraversalOptions.IncludeNestedTables))
+        {
+            if (!bodyParagraphIndices.TryGetValue(candidate, out var blockIndex))
+            {
+                if (candidate.Runs.Any(run => run.IsCommentReference && run.CommentId == id))
+                    return id;
+                continue;
+            }
+
+            var offset = 0;
+            foreach (var run in candidate.Runs)
+            {
+                if (run.IsCommentReference && run.CommentId == id
+                    && CommentReferenceSurvivesReplacement(blockIndex, offset, span))
+                {
+                    return id;
+                }
+                offset += run.Text.Length;
+            }
+        }
+
+        return null;
+    }
+
+    private static int? CommentIdAtInsertionOffset(Paragraph paragraph, int offset)
+    {
+        var target = Math.Clamp(offset, 0, paragraph.PlainText.Length);
+        var position = 0;
+        Run? lastTextRun = null;
+        foreach (var run in paragraph.Runs)
+        {
+            if (run.Text.Length == 0)
+                continue;
+            lastTextRun = run;
+            if (target < position + run.Text.Length)
+                return run.CommentId;
+            position += run.Text.Length;
+        }
+
+        return target == position ? lastTextRun?.CommentId : null;
+    }
+
+    private static bool CommentReferenceSurvivesReplacement(
+        int blockIndex,
+        int referenceOffset,
+        DocumentTextRange span)
+    {
+        if (blockIndex < span.Start.BlockIndex || blockIndex > span.End.BlockIndex)
+            return true;
+
+        if (span.Start.BlockIndex == span.End.BlockIndex)
+            return referenceOffset < span.Start.Offset || referenceOffset >= span.End.Offset;
+
+        if (blockIndex == span.Start.BlockIndex)
+            return referenceOffset < span.Start.Offset;
+        if (blockIndex == span.End.BlockIndex)
+            return referenceOffset >= span.End.Offset;
+        return false;
     }
 
     private static void ReplaceTextRange(

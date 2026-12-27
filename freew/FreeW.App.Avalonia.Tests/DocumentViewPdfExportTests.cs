@@ -21,6 +21,30 @@ namespace FreeW.App.Avalonia.Tests;
 public sealed class DocumentViewPdfExportTests
 {
     [Fact]
+    public async Task PdfHeadingNavigation_ExcludesInheritedHiddenCharacterText()
+    {
+        await Session.Dispatch(() =>
+        {
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            document.Styles["HiddenHeadingText"] = new DocumentStyle
+            {
+                Id = "HiddenHeadingText", Name = "Hidden Heading Text", Type = StyleType.Character,
+                Run = new RunFormatting { Hidden = true }
+            };
+            var heading = new Paragraph { StyleId = "Heading1" };
+            heading.Runs.Add(new Run("Public heading"));
+            heading.Runs.Add(new Run(" secret") { StyleId = "HiddenHeadingText" });
+            document.Blocks.Add(heading);
+
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.BuildPdfContent().Properties!.Outlines.Select(item => item.Title)
+                .Should().Equal("Public heading");
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task PdfHeadingNavigationIncludesTableAndNestedTableParagraphs()
     {
         await Session.Dispatch(() =>

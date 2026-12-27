@@ -15,7 +15,8 @@ public static class RevisionEditPlanner
         string? RevisionDateXml = null,
         string? HyperlinkUrl = null,
         string? HyperlinkAnchor = null,
-        string? HyperlinkTooltip = null);
+        string? HyperlinkTooltip = null,
+        int? CommentId = null);
 
     public static RunFormatting FormattingAtOffset(Paragraph paragraph, int offset)
         => RunAtOffset(paragraph, offset)?.Formatting ?? RunFormatting.Default;
@@ -50,6 +51,7 @@ public static class RevisionEditPlanner
             HyperlinkUrl = options.HyperlinkUrl,
             HyperlinkAnchor = options.HyperlinkAnchor,
             HyperlinkTooltip = options.HyperlinkTooltip,
+            CommentId = options.CommentId,
         };
 
         var insertionOffset = InsertRunAtOffset(paragraph, target, insertion);
