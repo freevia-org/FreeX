@@ -17,7 +17,7 @@ namespace FreeW.App.Host;
 internal sealed class SpellingGrammarPane
 {
     private readonly DocumentView _editor;
-    private readonly ProofingReviewSession _session;
+    private ProofingReviewSession _session;
     private readonly Action<string, string> _showMessage;
 
     private Border _pane = null!;
@@ -39,7 +39,8 @@ internal sealed class SpellingGrammarPane
     {
         _editor = editor ?? throw new ArgumentNullException(nameof(editor));
         _showMessage = showMessage ?? throw new ArgumentNullException(nameof(showMessage));
-        _session = new ProofingReviewSession(editor.CreateProofingReviewHost());
+        _session = CreateSession();
+        _editor.ProofingDocumentReplaced += OnProofingDocumentReplaced;
     }
 
     public bool IsVisible => _pane.Visibility == Visibility.Visible;
@@ -138,6 +139,19 @@ internal sealed class SpellingGrammarPane
         Render(lastChangeFailed: false);
         _editor.Focus();
     }
+
+    private void OnProofingDocumentReplaced()
+    {
+        _session.Close();
+        _session = CreateSession();
+        _editor.SetProofingReviewActive(false);
+        _editor.ClearProofingReviewSelection();
+        if (_pane is not null)
+            Render(lastChangeFailed: false);
+    }
+
+    private ProofingReviewSession CreateSession() =>
+        new(_editor.CreateProofingReviewHost());
 
     private void Run(Func<bool> action, bool isEdit = true)
     {

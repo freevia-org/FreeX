@@ -39,7 +39,7 @@ public sealed class R49_MultiAreaCtrlEnterFillTests
 
                 window.FormulaBar.Text = "5";
 
-                R49MainWindowTestHarness.Invoke(window, "CommitEditAcrossSelection", false);
+                R49MainWindowTestHarness.Invoke(window, "CommitEditAcrossSelection", false, false);
 
                 // The active area (C1:C2) was always filled, even before the fix.
                 sheet.GetCell(1, 3)!.Value.Should().Be(new NumberValue(5));
@@ -76,7 +76,7 @@ public sealed class R49_MultiAreaCtrlEnterFillTests
 
                 window.FormulaBar.Text = "9";
 
-                R49MainWindowTestHarness.Invoke(window, "CommitEditAcrossSelection", false);
+                R49MainWindowTestHarness.Invoke(window, "CommitEditAcrossSelection", false, false);
 
                 sheet.GetCell(1, 2)!.Value.Should().Be(new NumberValue(9));
                 sheet.GetCell(2, 2)!.Value.Should().Be(new NumberValue(9));

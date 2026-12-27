@@ -64,6 +64,7 @@ public static partial class GrammarRuleEngine
         new(GrammarRuleIds.UnpairedBracket, "This bracket has no matching partner in the paragraph."),
         new(GrammarRuleIds.UnpairedQuote, "This quotation mark has no matching partner in the paragraph."),
         new(GrammarRuleIds.CommonConfusion, "This phrase is a common mistake."),
+        new(GrammarRuleIds.PronounVerbAgreement, "The verb does not agree with this pronoun."),
     ];
 
     private static readonly HashSet<string> SentenceAbbreviations = new(StringComparer.OrdinalIgnoreCase)
@@ -119,6 +120,11 @@ public static partial class GrammarRuleEngine
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex YourWelcomeRegex();
 
+    [GeneratedRegex(
+        @"\b(?<pronoun>I|you|we|they|he|she|it)(?<space>\s+)(?<verb>am|is|are|has|have|does|do|was|were)\b",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex PronounVerbAgreementRegex();
+
     public static GrammarRule? FindRule(string? ruleId) =>
         Rules.FirstOrDefault(rule => string.Equals(rule.Id, ruleId, StringComparison.Ordinal));
 
@@ -170,6 +176,8 @@ public static partial class GrammarRuleEngine
             CheckUnpairedQuotes(scan);
         if (options.IsEnabled(GrammarRuleIds.CommonConfusion))
             CheckCommonConfusions(scan);
+        if (options.IsEnabled(GrammarRuleIds.PronounVerbAgreement))
+            CheckPronounVerbAgreement(scan);
 
         return scan.Issues
             .OrderBy(issue => issue.Start)
@@ -584,6 +592,58 @@ public static partial class GrammarRuleEngine
                 AddConfusion(scan, match, your.Index, your.Length, MatchCase(your.Value, "you're"));
             }
         }
+    }
+
+    private static void CheckPronounVerbAgreement(Scan scan)
+    {
+        foreach (Match match in PronounVerbAgreementRegex().Matches(scan.Text))
+        {
+            var pronoun = match.Groups["pronoun"].Value.ToLowerInvariant();
+            var verb = match.Groups["verb"];
+            var lowerVerb = verb.Value.ToLowerInvariant();
+
+            // Mid-clause pronouns may follow an auxiliary ("does he have"), sit in a compound subject
+            // ("you and I are") or be an object ("helping you is"), so only a clause opener is judged.
+            if (!OpensClause(scan.Text, match.Index))
+                continue;
+
+            // "Were" is valid in subjunctive clauses; this narrow rule does not infer clause mood.
+            if (lowerVerb == "were")
+                continue;
+
+            var replacement = (pronoun, lowerVerb) switch
+            {
+                ("i", "is" or "are") => "am",
+                ("i", "has") => "have",
+                ("i", "does") => "do",
+                ("you" or "we" or "they", "am" or "is") => "are",
+                ("you" or "we" or "they", "was") => "were",
+                ("you" or "we" or "they", "has") => "have",
+                ("you" or "we" or "they", "does") => "do",
+                ("he" or "she" or "it", "am" or "are") => "is",
+                ("he" or "she" or "it", "have") => "has",
+                ("he" or "she" or "it", "do") => "does",
+                _ => null,
+            };
+
+            if (replacement is null)
+                continue;
+
+            scan.Add(
+                GrammarRuleIds.PronounVerbAgreement,
+                match.Index,
+                match.Length,
+                match.Index,
+                match.Index + match.Length,
+                new ProofingSuggestion(MatchCase(verb.Value, replacement), verb.Index, verb.Length));
+        }
+    }
+
+    private static bool OpensClause(string text, int index)
+    {
+        while (index > 0 && char.IsWhiteSpace(text[index - 1]))
+            index--;
+        return index == 0 || ".!?;:\"\u201C([".Contains(text[index - 1]);
     }
 
     private static void AddConfusion(Scan scan, Match match, int editStart, int editLength, string replacement)

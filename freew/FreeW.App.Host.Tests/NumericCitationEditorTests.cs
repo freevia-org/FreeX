@@ -174,6 +174,7 @@ public sealed class NumericCitationEditorTests
         var view = new DocumentView();
         view.LoadModel(model);
         view.MoveCaretToBlockForTest(2, 0);
+        var originalBlocks = view.Model.Blocks.ToArray();
 
         view.InsertTableOfContents();
         view.CommitToModel();
@@ -183,12 +184,15 @@ public sealed class NumericCitationEditorTests
             .Select(paragraph => paragraph.PlainText)
             .Should().Contain("Existing Chapter\t9").And.Contain("New Chapter\t1");
         view.Model.Blocks.Count(TableOfContents.IsTocParagraph).Should().Be(4);
+        view.Commands.CanUndo.Should().BeTrue();
 
         view.Undo();
+        view.Commands.CanUndo.Should().BeFalse("the complete TOC replacement is one undo step");
         view.Model.Blocks.Where(TableOfContents.IsTocParagraph)
             .Cast<Paragraph>()
             .Select(paragraph => paragraph.PlainText)
             .Should().Equal(TableOfContents.HeadingText, "Existing Chapter\t9");
+        view.Model.Blocks.Should().BeEquivalentTo(originalBlocks, options => options.WithStrictOrdering());
     }
 
     [StaFact]

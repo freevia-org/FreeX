@@ -990,6 +990,15 @@ public sealed partial class DocumentView : RichTextBox
             return;
         }
 
+        if (input.Intent is DocumentEditorInputIntent.MoveLineUp or DocumentEditorInputIntent.MoveLineDown
+            && TryNavigateTableVertically(
+                input.Intent == DocumentEditorInputIntent.MoveLineUp ? -1 : 1,
+                input.ExtendSelection))
+        {
+            e.Handled = true;
+            return;
+        }
+
         if (input.Intent == DocumentEditorInputIntent.Undo && !AllowsCurrentUndoHistory())
         {
             e.Handled = true;
@@ -1779,6 +1788,7 @@ public sealed partial class DocumentView : RichTextBox
         ResetProofingSessionState();
         Render();
         ExternalEditingSurface?.OnSourceModelReloaded();
+        ProofingDocumentReplaced?.Invoke();
     }
 
     /// <summary>
@@ -18462,6 +18472,82 @@ public sealed partial class DocumentView : RichTextBox
         cellIndex = location.ColumnIndex;
         paragraphIndex = mappedParagraphIndex;
         textOffset = OffsetInParagraph(paragraph, CaretPosition);
+        return true;
+    }
+
+    private bool TryNavigateTableVertically(int direction, bool extendSelection)
+    {
+        if (CaretPosition is null
+            || !TryGetCurrentTableCellCaretTarget(
+                out var tableBlockIndex,
+                out var rowIndex,
+                out var cellIndex,
+                out var paragraphIndex,
+                out var textOffset))
+        {
+            return false;
+        }
+
+        var sourceAddress = TableEdits.AddressFromCellIndex(tableBlockIndex, rowIndex, cellIndex);
+        var caretRect = CaretPosition.GetCharacterRect(LogicalDirection.Forward);
+        if (sourceAddress is not { } address
+            || caretRect.IsEmpty
+            || double.IsNaN(caretRect.Y)
+            || double.IsNaN(caretRect.Height))
+        {
+            return false;
+        }
+
+        var targetPoint = new Point(
+            caretRect.X,
+            caretRect.Y + (direction > 0 ? caretRect.Height * 1.5 : -caretRect.Height * 0.5));
+        var visualTarget = GetPositionFromPoint(targetPoint, snapToText: true);
+        var targetLocation = TableLocationOf(visualTarget?.Paragraph);
+        if (visualTarget is null
+            || targetLocation.BlockIndex != tableBlockIndex
+            || targetLocation.RowIndex == rowIndex
+            || tableBlockIndex < 0
+            || tableBlockIndex >= Model.Blocks.Count
+            || Model.Blocks[tableBlockIndex] is not ModelTable table)
+        {
+            return false;
+        }
+
+        var navigation = TableEdits.NavigateVertically(
+            new DocumentTableCaretPosition(
+                tableBlockIndex,
+                rowIndex,
+                address.GridColumn,
+                paragraphIndex,
+                textOffset),
+            Math.Sign(direction));
+        if (!navigation.Handled || navigation.TableCaret is not { } target)
+            return false;
+
+        var targetCellIndex = TableGridProjection.At(
+            table.Rows[target.RowIndex], target.GridColumnIndex)?.CellIndex ?? -1;
+        if (targetCellIndex < 0)
+            return false;
+
+        var selectionAnchor = extendSelection
+            ? Selection.IsEmpty
+                ? CaretPosition
+                : CaretPosition.CompareTo(Selection.Start) == 0 ? Selection.End : Selection.Start
+            : null;
+        if (!PlaceCaretAtTableCellTextOffset(
+                target.TableBlockIndex,
+                target.RowIndex,
+                targetCellIndex,
+                target.ParagraphIndex,
+                target.Offset))
+        {
+            return false;
+        }
+
+        if (selectionAnchor is not null)
+            Selection.Select(selectionAnchor, CaretPosition);
+        else
+            Selection.Select(CaretPosition, CaretPosition);
         return true;
     }
 
