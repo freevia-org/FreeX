@@ -210,7 +210,7 @@ public sealed class ChartSeriesOptionsPlanner
     private bool _trendlineRSquared;
     private DataLabelPosition _labelPosition = DataLabelPosition.OutsideEnd;
     private string _labelNumberFormat = string.Empty;
-    private string _labelSeparator = string.Empty;
+    private string? _labelSeparator;
     private string _labelFontFamily = string.Empty;
     private double? _labelFontSizePt;
     private bool? _labelBold;
@@ -327,7 +327,7 @@ public sealed class ChartSeriesOptionsPlanner
     public bool TrendlineRSquared => _trendlineRSquared;
     public DataLabelPosition LabelPosition => _labelPosition;
     public string LabelNumberFormat => _labelNumberFormat;
-    public string LabelSeparator => _labelSeparator;
+    public string LabelSeparator => _labelSeparator ?? string.Empty;
     public string LabelFontFamily => _labelFontFamily;
     public double? LabelFontSizePt => _labelFontSizePt;
     public bool? LabelBold => _labelBold;
@@ -375,7 +375,7 @@ public sealed class ChartSeriesOptionsPlanner
             _trendlineRSquared = false;
             _labelPosition = DataLabelPosition.OutsideEnd;
             _labelNumberFormat = string.Empty;
-            _labelSeparator = string.Empty;
+            _labelSeparator = null;
             _labelFontFamily = string.Empty;
             _labelFontSizePt = null;
             _labelBold = null;
@@ -428,7 +428,7 @@ public sealed class ChartSeriesOptionsPlanner
         _trendlineRSquared = trendline?.DisplayRSquared == true;
         _labelPosition = labels?.Position ?? DataLabelPosition.OutsideEnd;
         _labelNumberFormat = labels?.NumberFormat ?? string.Empty;
-        _labelSeparator = labels?.Separator ?? string.Empty;
+        _labelSeparator = labels?.Separator;
         _labelFontFamily = labels?.TextStyle?.FontFamily ?? string.Empty;
         _labelFontSizePt = labels?.TextStyle?.FontSizePt;
         _labelBold = labels?.TextStyle?.Bold;
@@ -498,7 +498,11 @@ public sealed class ChartSeriesOptionsPlanner
     public void SetTrendlineRSquared(bool value) => _trendlineRSquared = value;
     public void SetLabelPosition(DataLabelPosition value) => _labelPosition = value;
     public void SetLabelNumberFormat(string? value) => _labelNumberFormat = value ?? string.Empty;
-    public void SetLabelSeparator(string? value) => _labelSeparator = value ?? string.Empty;
+    public void SetLabelSeparator(string? value)
+    {
+        if (value != LabelSeparator)
+            _labelSeparator = value;
+    }
     public void SetLabelFontFamily(string? value) => _labelFontFamily = value?.Trim() ?? string.Empty;
     public void SetLabelFontSize(double? value) => _labelFontSizePt = value;
     public void SetLabelBold(bool? value) => _labelBold = value;
@@ -533,7 +537,7 @@ public sealed class ChartSeriesOptionsPlanner
                 ShowLeaderLines = _showLeaderLines,
                 Position = _labelPosition,
                 NumberFormat = string.IsNullOrWhiteSpace(_labelNumberFormat) ? null : _labelNumberFormat,
-                Separator = string.IsNullOrEmpty(_labelSeparator) ? null : _labelSeparator,
+                Separator = _labelSeparator,
                 TextStyle = BuildLabelTextStyle(),
             }
             : null,
