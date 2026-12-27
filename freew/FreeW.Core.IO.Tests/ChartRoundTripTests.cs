@@ -288,6 +288,40 @@ public class ChartRoundTripTests
     }
 
     [Fact]
+    public void ImportedMultiLevelChart_GroupBoundaryMovesPreserveWorkbook()
+    {
+        var source = SingleColumnChartDocument();
+        source.Paragraphs.Single().Runs.Single(run => run.Chart is not null).Chart!
+            .CategoryParentLevels.Add(["2024", null, "2025"]);
+        using var input = new MemoryStream(WriteBytes(source));
+        var document = DocxReader.Read(input);
+        var chart = document.Paragraphs.Single().Runs.Single(run => run.Chart is not null).Chart!;
+        chart.CategoryParentLevels[0][1] = "2025";
+        chart.CategoryParentLevels[0][2] = null;
+        var saved = WriteBytes(document);
+        const string chartPath = "word/charts/chart1.xml";
+        var xml = EntryXml(saved, chartPath);
+        var parent = xml.Descendants(C + "multiLvlStrCache").Single().Elements(C + "lvl").Last();
+        parent.Elements(C + "pt").Select(p => (string?)p.Attribute("idx")).Should().Equal("0", "1");
+        using var zip = new ZipArchive(new MemoryStream(saved), ZipArchiveMode.Read);
+        var entry = zip.Entries.Single(e => e.FullName.StartsWith("word/embeddings/", StringComparison.Ordinal)
+            && e.FullName.EndsWith(".xlsx", StringComparison.Ordinal));
+        using var stream = entry.Open();
+        using var buffer = new MemoryStream();
+        stream.CopyTo(buffer);
+        XNamespace s = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+        var sheet = EntryXml(buffer.ToArray(), "xl/worksheets/sheet1.xml");
+        string? Cell(string address) => sheet.Descendants(s + "c")
+            .SingleOrDefault(c => (string?)c.Attribute("r") == address)?.Value;
+        Cell("A3").Should().Be("2025");
+        Cell("A4").Should().BeNullOrEmpty();
+        xml.Descendants(C + "multiLvlStrCache").Remove();
+        using var reopened = new MemoryStream(ReplaceEntryXml(saved, chartPath, xml));
+        DocxReader.Read(reopened).Paragraphs.Single().Runs.Single(run => run.Chart is not null).Chart!
+            .CategoryParentLevels.Single().Should().Equal("2024", "2025", null);
+    }
+
+    [Fact]
     public void ImportedChart_MultiLevelCategoriesSurviveEditsAndWorkbookRefresh()
     {
         var source = SingleColumnChartDocument();
