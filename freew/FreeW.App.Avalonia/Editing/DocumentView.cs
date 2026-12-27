@@ -24303,6 +24303,13 @@ public sealed partial class DocumentView : Control
             e.Handled = true;
             return;
         }
+        // A permission-range insertion must not run AutoCorrect, which can edit text
+        // before the authorized caret position.
+        if (IsEditingLocked && TryInsertPermissionRangeText(e.Text))
+        {
+            e.Handled = true;
+            return;
+        }
         // AV-CCEDIT: a locked body still lets the caret's form field take typed text.
         if (IsEditingLocked && !CanEditContentControlTextAtCaret() && !CanFillLegacyFieldAtCaret())
         {
@@ -25000,6 +25007,8 @@ public sealed partial class DocumentView : Control
 
     public void InsertText(string text)
     {
+        if (IsEditingLocked && TryInsertPermissionRangeText(text))
+            return;
         if (IsWholeBodyTableSelection || IsTableBoundaryBodySelection)
         {
             ReplaceWholeBodyTableSelection(() => { InsertText(text); return true; }, "Replace selection");
