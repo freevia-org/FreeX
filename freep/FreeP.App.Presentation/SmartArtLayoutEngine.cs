@@ -4790,9 +4790,6 @@ public static class SmartArtLayoutEngine
         long padY = (long)(fcy * OuterPaddingFrac);
         long availW = Math.Max(fcx - 2 * padX, 1L);
         long availH = Math.Max(fcy - 2 * padY, 1L);
-        long gapX = (long)(fcx * GapFrac);
-        long gapY = (long)(fcy * GapFrac);
-
         var sections = visibleRoots
             .Select(root => new TableHierarchySection(root, root.Children
                 .Select(FlattenGroupNodes)
@@ -4802,6 +4799,8 @@ public static class SmartArtLayoutEngine
         int totalRows = sections.Sum(section =>
             1 + (section.Groups.Count == 0 ? 0 : section.Groups.Max(group => group.Count)));
         totalRows = Math.Max(totalRows, 1);
+        // Reserve at least half the available space for cells in dense tables.
+        long gapY = Math.Min((long)(fcy * GapFrac), availH / (2 * Math.Max(totalRows - 1, 1)));
         long rowH = Math.Max((availH - Math.Max(totalRows - 1, 0) * gapY) / totalRows, 1L);
 
         var shapes = new List<SlideShape>();
@@ -4826,6 +4825,7 @@ public static class SmartArtLayoutEngine
             }
 
             currentY += gapY;
+            long gapX = Math.Min((long)(fcx * GapFrac), availW / (2 * Math.Max(section.Groups.Count - 1, 1)));
             long groupW = Math.Max(
                 (availW - (section.Groups.Count - 1) * gapX) / section.Groups.Count,
                 1L);

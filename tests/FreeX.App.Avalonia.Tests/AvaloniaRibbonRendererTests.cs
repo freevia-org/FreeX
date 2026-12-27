@@ -419,6 +419,40 @@ public sealed class AvaloniaRibbonRendererTests
     });
 
     [Fact]
+    public Task FreeXRibbonTabs_ShowEveryControlOfAnExpandedGroupInFull() => RunOnUiThread(() =>
+    {
+        var clipped = new List<string>();
+        foreach (var width in new double[] { 1700, 1120 })
+        foreach (var tab in FreeXRibbon.Build().Tabs.Where(tab => tab.Id != "FileTab"))
+        {
+            var content = AvaloniaRibbonRenderer.BuildTabContent(
+                tab,
+                registry: null,
+                options: new AvaloniaRibbonRendererOptions(EnableIntermediateGroupPresentations: true));
+            var window = new Window { Width = width, Height = 200, Content = content };
+            window.Show();
+            try
+            {
+                Layout(window, width);
+                foreach (var host in FindAdaptivePanel(content).Children.OfType<Control>().Where(IsAdaptiveGroupHost))
+                {
+                    var planned = host.Width;
+                    host.Width = double.NaN;
+                    host.Measure(new Size(double.PositiveInfinity, 200));
+                    if (host.DesiredSize.Width > planned + 0.5)
+                        clipped.Add($"{tab.Header}/{GetHostGroup(host).Header} at {width:0}px has {planned:0}px but needs {host.DesiredSize.Width:0}px");
+                }
+            }
+            finally
+            {
+                window.Close();
+            }
+        }
+
+        Assert.True(clipped.Count == 0, $"Ribbon groups cut off their controls: {string.Join(", ", clipped)}");
+    });
+
+    [Fact]
     public Task Dropdown_ButtonHasFlyout_BuiltFromMenu() => RunOnUiThread(() =>
     {
         var tab = BuildHomeTab();
