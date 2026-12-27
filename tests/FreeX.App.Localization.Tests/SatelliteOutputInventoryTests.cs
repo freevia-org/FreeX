@@ -25,7 +25,7 @@ public sealed class SatelliteOutputInventoryTests
             SupportedCultures);
 
     [Fact]
-    public void EnglishOnlyBuild_ContainsNoAppOrSharedSatelliteAssemblies()
+    public async Task EnglishOnlyBuild_ContainsNoAppOrSharedSatelliteAssemblies()
     {
         var projectPath = TestWorkspaceFileLocator.Find(
             "src", "FreeX.App.Localization", "FreeX.App.Localization.csproj");
@@ -49,8 +49,15 @@ public sealed class SatelliteOutputInventoryTests
 
             using var process = Process.Start(startInfo);
             process.Should().NotBeNull();
-            process!.WaitForExit(120_000).Should().BeTrue();
-            process.ExitCode.Should().Be(0, because: process.StandardError.ReadToEnd());
+            var standardOutput = process!.StandardOutput.ReadToEndAsync();
+            var standardError = process.StandardError.ReadToEndAsync();
+            var exited = process.WaitForExit(120_000);
+            if (!exited)
+                process.Kill(entireProcessTree: true);
+            exited.Should().BeTrue();
+            var output = await standardOutput;
+            var error = await standardError;
+            process.ExitCode.Should().Be(0, because: error + output);
 
             Directory.Exists(outputDirectory).Should().BeTrue();
             Directory.EnumerateFiles(outputDirectory, "*.resources.dll", SearchOption.AllDirectories)

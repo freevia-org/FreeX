@@ -39,11 +39,11 @@ public sealed partial class DocumentView
         suspend();
         pointer?.Capture(null);
         Cursor = Cursor.Default;
-        RunX11SelectionDrag(transport, canMove, Current, resume, delete, pointer);
+        _ = RunX11SelectionDrag(transport, canMove, Current, resume, delete, pointer);
         return true;
     }
 
-    private async void RunX11SelectionDrag(X11TextDragSource transport, bool canMove, Func<bool> current,
+    private async Task RunX11SelectionDrag(X11TextDragSource transport, bool canMove, Func<bool> current,
         Action resume, Action delete, IPointer? pointer)
     {
         using (transport)
@@ -64,6 +64,10 @@ public sealed partial class DocumentView
                 }
                 else if (effect == DragDropEffects.Move && canMove && !IsEditingLocked && !TrackChangesEnabled)
                     delete();
+            }
+            catch (Exception)
+            {
+                // A failed native drag leaves the source selection intact.
             }
             finally
             {
@@ -101,12 +105,12 @@ public sealed partial class DocumentView
         Cursor = Cursor.Default;
         pointer?.Capture(null);
         if (x11 is not null)
-            RunX11BodyDrag(x11, pointer, source, originalDocument, version, canMove);
+            _ = RunX11BodyDrag(x11, pointer, source, originalDocument, version, canMove);
         else
             RunNativeBodyDrag(press, content, source, originalDocument, version, canMove);
     }
 
-    private async void RunX11BodyDrag(X11TextDragSource transport, IPointer? pointer,
+    private async Task RunX11BodyDrag(X11TextDragSource transport, IPointer? pointer,
         (DocPosition Start, DocPosition End) source, TextDocument document, long version, bool canMove)
     {
         try
@@ -143,6 +147,10 @@ public sealed partial class DocumentView
                 if (effect == DragDropEffects.Move && canMove && ReferenceEquals(document, _doc)
                     && version == _nativeDragDocumentVersion && NormalizedSelection() == source && !IsEditingLocked)
                     DeleteSelection();
+            }
+            catch (Exception)
+            {
+                // A failed native drag leaves the source selection intact.
             }
             finally
             {
