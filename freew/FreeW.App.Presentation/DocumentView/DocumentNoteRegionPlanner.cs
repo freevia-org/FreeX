@@ -1,5 +1,6 @@
 using FreeW.Core.Model;
 using System.Globalization;
+using System.Text;
 
 namespace FreeW.App.Presentation.DocumentView;
 
@@ -1230,10 +1231,11 @@ public static class DocumentNoteRegionPlanner
                     return (cursor, cursor + 1);
 
                 var whitespace = IsBreakableSpace(_text[cursor]);
-                var end = cursor + 1;
+                var end = cursor + StringInfo.GetNextTextElementLength(_text, cursor);
                 while (end < _text.Length && _text[end] != '\n'
-                    && IsBreakableSpace(_text[end]) == whitespace)
-                    end++;
+                    && IsBreakableSpace(_text[end]) == whitespace
+                    && !CanBreakBetween(_text, end))
+                    end += StringInfo.GetNextTextElementLength(_text, end);
 
                 var tokenWidth = measure(_text[cursor..end]);
                 if (lineWidth + tokenWidth <= width)
@@ -1243,6 +1245,10 @@ public static class DocumentNoteRegionPlanner
                     {
                         breakEnd = end - 1;
                         breakNext = end;
+                    }
+                    else if (end < _text.Length && CanBreakBetween(_text, end))
+                    {
+                        breakEnd = breakNext = end;
                     }
                     cursor = end;
                     continue;
@@ -1271,6 +1277,34 @@ public static class DocumentNoteRegionPlanner
 
         private static bool IsBreakableSpace(char value) =>
             char.IsWhiteSpace(value) && value is not ('\u00A0' or '\u2007' or '\u202F');
+
+        private static bool CanBreakBetween(string text, int offset)
+        {
+            // Callers advance by text elements; look back through combining marks for the base rune.
+            var start = offset;
+            Rune left;
+            do
+            {
+                if (Rune.DecodeLastFromUtf16(text.AsSpan(0, start), out left, out var consumed)
+                    != System.Buffers.OperationStatus.Done)
+                    return false;
+                start -= consumed;
+            } while (start > 0 && Rune.GetUnicodeCategory(left) is UnicodeCategory.NonSpacingMark
+                or UnicodeCategory.SpacingCombiningMark or UnicodeCategory.EnclosingMark);
+            if (!Rune.TryGetRuneAt(text, offset, out var right))
+                return false;
+
+            // Do not strand opening punctuation or start a line with closing punctuation.
+            if (left.Value is 0x3008 or 0x300A or 0x300C or 0x300E or 0x3010 or 0xFF08
+                || right.Value is 0x3001 or 0x3002 or 0x3009 or 0x300B or 0x300D or 0x300F
+                    or 0x3011 or 0xFF01 or 0xFF09 or 0xFF0C or 0xFF0E or 0xFF1A or 0xFF1B or 0xFF1F)
+                return false;
+
+            return IsCjk(left.Value) || IsCjk(right.Value);
+        }
+
+        private static bool IsCjk(int value) => value is >= 0x3040 and <= 0x30FF
+            or >= 0x3400 and <= 0x9FFF or >= 0xAC00 and <= 0xD7AF or >= 0x20000 and <= 0x3134F;
     }
 
 }

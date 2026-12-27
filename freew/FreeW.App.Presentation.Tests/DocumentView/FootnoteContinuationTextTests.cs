@@ -78,6 +78,22 @@ public sealed class FootnoteContinuationTextTests
         fragments.Select(f => f.Text).Should().Equal("a\u0301", "b\u0301", "c\u0301");
     }
 
+    [Theory]
+    [InlineData("AB\u6F22\u5B57\u8A9E", 3, "AB\u6F22|\u5B57\u8A9E")]
+    [InlineData("\u6F22\u5B57\u3001\u8A9E", 2, "\u6F22|\u5B57\u3001|\u8A9E")]
+    public void MeasuredBands_WrapCjkWithoutStrandingClosingPunctuation(
+        string source, double width, string expected)
+    {
+        var document = new TextDocument();
+        document.Footnotes[1] = new Footnote(1, source);
+        var plan = DocumentNoteRegionPlanner.BuildFootnoteContinuation(
+            document, [1], 1, width, 23, 23, measureText: (_, text) => text.Length);
+        var fragments = plan.Pages.SelectMany(page => page.Fragments).ToArray();
+
+        fragments.Select(fragment => fragment.Text).Should().Equal(expected.Split('|'));
+        string.Concat(fragments.Select(fragment => fragment.Text + fragment.BoundarySeparator)).Should().Be(source);
+    }
+
     [Fact]
     public void Continuations_PreserveParagraphsWhitespaceAndSourceOffsets()
     {
