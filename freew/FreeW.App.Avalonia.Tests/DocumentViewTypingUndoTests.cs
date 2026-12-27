@@ -1,4 +1,5 @@
 using System.Threading;
+using Avalonia;
 using Avalonia.Headless;
 using Avalonia.Input;
 using FreeW.App.Avalonia.Editing;
@@ -84,6 +85,57 @@ public sealed class DocumentViewTypingUndoTests
             Assert.Equal("body", view.Document.PlainText);
             view.Redo();
             Assert.Equal("headerabc", header.Paragraphs[0].PlainText);
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task Text_box_typing_is_one_undo()
+    {
+        await Session.Dispatch(() =>
+        {
+            var view = NewView("body");
+            var paragraph = (Paragraph)view.Document.Blocks[0];
+            var shape = new Shape(ShapeKind.TextBox, 144, 108, "#FFFFFF")
+            {
+                Placement = new FloatingPlacement { Wrapping = ImageWrapping.InFront }
+            };
+            shape.TextParagraphs.Add(new Paragraph("box"));
+            paragraph.Runs.Add(new Run(string.Empty, RunFormatting.Default) { Shape = shape });
+            view.Measure(new Size(816, 2000));
+            view.SelectFloating(0, 1);
+            Assert.True(view.EnterSelectedShapeTextEditing());
+            Type(view, "a", "b", "c");
+            Assert.Equal("boxabc", shape.TextParagraphs[0].PlainText);
+            view.Undo();
+            Assert.Equal("box", shape.TextParagraphs[0].PlainText);
+            view.Redo();
+            Assert.Equal("boxabc", shape.TextParagraphs[0].PlainText);
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task Nested_cell_typing_is_one_undo()
+    {
+        await Session.Dispatch(() =>
+        {
+            var nested = Table.Create(1, 1);
+            nested.Rows[0].Cells[0] = new TableCell("nested");
+            var outer = Table.Create(1, 1);
+            outer.Rows[0].Cells[0].NestedTables.Add(nested);
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            doc.Blocks.Add(outer);
+            var view = new DocumentView { AutoCorrectEnabled = false };
+            view.LoadDocument(doc);
+            view.Measure(new Size(900, 4000));
+            var stop = view.NestedCaretStopsForTest.First(s => s.Text == "nested" && s.Offset == 6);
+            Assert.True(view.PlaceNestedCaretForTest(stop.Point));
+            Type(view, "a", "b", "c");
+            Assert.Equal("nestedabc", nested.Rows[0].Cells[0].Paragraphs[0].PlainText);
+            view.Undo();
+            Assert.Equal("nested", nested.Rows[0].Cells[0].Paragraphs[0].PlainText);
+            view.Redo();
+            Assert.Equal("nestedabc", nested.Rows[0].Cells[0].Paragraphs[0].PlainText);
         }, CancellationToken.None);
     }
 
