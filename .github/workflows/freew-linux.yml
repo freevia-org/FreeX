@@ -91,6 +91,8 @@ jobs:
             librsvg2-bin \
             libenchant-2-2 \
             hunspell-en-us
+          sudo apt-get install -y --no-install-recommends \
+            speech-dispatcher speech-dispatcher-espeak-ng pulseaudio pulseaudio-utils
 
       - name: Test FreeW core (portable) on Linux
         shell: bash
@@ -125,6 +127,10 @@ jobs:
             freew/FreeW.App.Avalonia.Tests/FreeW.App.Avalonia.Tests.csproj \
             --configuration Release --no-build \
             --filter FullyQualifiedName~X11ScreenCaptureTests
+
+      - name: Verify native Speech Dispatcher controls
+        shell: bash
+        run: bash freew/tests/run-linux-speech-dispatcher-test.sh
 
       - name: Build FreeW Avalonia app
         shell: bash
