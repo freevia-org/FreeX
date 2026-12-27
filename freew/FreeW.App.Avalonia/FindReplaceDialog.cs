@@ -203,20 +203,23 @@ public sealed partial class FindReplaceDialog : FreeWDialogWindow
 
         Content = outer;
 
-        // Keyboard: Enter = Find Next in find box, Escape = close dialog.
+        // Enter remains specific to Find. Escape closes the modeless dialog from
+        // any focused control, after an open Go To dropdown has had its own Escape.
         _findBox.KeyDown += (_, e) =>
         {
-            if (e.Key == Key.Enter)
+            if (e.Key == Key.Enter && e.KeyModifiers == KeyModifiers.None)
             {
                 Execute(FindReplaceDialogActionKind.FindNext);
                 e.Handled = true;
             }
-            else if (e.Key == Key.Escape) { Close(); e.Handled = true; }
         };
-        _replaceBox.KeyDown += (_, e) =>
+        AddHandler(KeyDownEvent, (_, e) =>
         {
-            if (e.Key == Key.Escape) { Close(); e.Handled = true; }
-        };
+            if (e.Key != Key.Escape || _goToTarget.IsDropDownOpen)
+                return;
+            Close();
+            e.Handled = true;
+        }, RoutingStrategies.Tunnel);
 
         Opened += (_, _) => ActivateFor(_session.State.OpenMode);
     }

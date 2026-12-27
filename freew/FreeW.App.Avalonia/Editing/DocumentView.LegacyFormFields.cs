@@ -8,6 +8,12 @@ public sealed partial class DocumentView
     /// <summary>Word's default on-screen legacy form-field shading preference.</summary>
     public static bool LegacyFormFieldShadingVisible { get; private set; } = true;
 
+    /// <summary>Print previews omit screen-only form-field shading independently of the global preference.</summary>
+    internal bool SuppressLegacyFormFieldShading { get; set; }
+
+    internal bool ShouldDrawLegacyFormFieldShading(bool isLegacyFormField) =>
+        isLegacyFormField && LegacyFormFieldShadingVisible && !SuppressLegacyFormFieldShading;
+
     /// <summary>Developer &gt; Legacy Tools &gt; Form Field Shading. This is view chrome, not document formatting.</summary>
     public void ToggleLegacyFormFieldShading()
     {

@@ -24,6 +24,54 @@ public sealed class EquationEditorTests
     }
 
     [Fact]
+    public async Task Equation_replaces_body_selection_in_one_undo()
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            doc.Blocks.Add(new Paragraph("selected text"));
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(800, 2000));
+            view.SelectAllText();
+            var equation = EquationLinearFormat.Parse("x^2");
+            view.InsertEquation(equation);
+            EquationLocator.Find(doc, equation).Should().NotBeNull();
+            ((Paragraph)doc.Blocks[0]).PlainText.Should().NotContain("selected text");
+            view.Undo();
+            ((Paragraph)doc.Blocks[0]).PlainText.Should().Be("selected text");
+            EquationLocator.Find(doc, equation).Should().BeNull();
+        });
+        ran.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Equation_does_not_replace_a_locked_selection()
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            doc.Blocks.Add(new Paragraph("locked")
+            {
+                BlockContentControl = new BlockContentControl(BlockContentControlKind.RichText,
+                    LockMode: ContentControlLockMode.ContentLocked)
+            });
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(800, 2000));
+            view.SelectAllText();
+            var equation = EquationLinearFormat.Parse("x");
+            view.InsertEquation(equation);
+            ((Paragraph)doc.Blocks[0]).PlainText.Should().Be("locked");
+            EquationLocator.Find(doc, equation).Should().BeNull();
+            view.CanUndo.Should().BeFalse();
+        });
+        ran.Should().BeTrue();
+    }
+
+    [Fact]
     public async Task Display_equation_inserts_at_caret_and_undoes_as_one_edit()
     {
         var ran = await HeadlessUiThread.Run(() =>
@@ -74,6 +122,49 @@ public sealed class EquationEditorTests
             view.Undo();
             EquationLocator.Find(doc, equation).Should().NotBeNull();
             view.SelectedEquation().Should().BeNull();
+        });
+        ran.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Replacement_respects_locked_equation_content(bool blockLock)
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var equation = EquationLinearFormat.Parse("x");
+            var run = Run.FromEquation(equation);
+            var paragraph = new Paragraph();
+            paragraph.Runs.Add(run);
+            if (blockLock)
+                paragraph.BlockContentControl = new BlockContentControl(BlockContentControlKind.RichText,
+                    LockMode: ContentControlLockMode.ContentLocked);
+            else
+                run.Control = new ContentControl(ContentControlKind.RichText, LockMode: ContentControlLockMode.ContentLocked);
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            doc.Blocks.Add(paragraph);
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.ReplaceEquation(equation, EquationLinearFormat.Parse("y"));
+            EquationLocator.Find(doc, equation).Should().NotBeNull();
+        });
+        ran.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Accept_uses_current_text_before_text_changed_is_dispatched()
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var window = new EquationEditorWindow(EquationEditorSession.ForNew(), _ => new global::Avalonia.Controls.TextBlock());
+            EquationEditorCommit? commit = null;
+            window.Committed += value => commit = value;
+            window.LinearTextBox.Text = "x+1";
+            window.Accept();
+            commit.Should().NotBeNull();
+            commit!.Equation.LinearText.Should().Be("x+1");
         });
         ran.Should().BeTrue();
     }

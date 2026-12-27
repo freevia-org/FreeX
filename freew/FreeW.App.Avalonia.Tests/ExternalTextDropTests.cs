@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Input;
+using Free.Shared.AppServices;
 using Free.Shared.Shell.Avalonia;
 using FreeW.App.Avalonia.Editing;
 using FreeW.Core.Model;
@@ -35,7 +36,8 @@ public sealed class ExternalTextDropTests
             using var transfer = new DataTransfer();
             var item = new DataTransferItem();
             item.SetText("Bold");
-            item.Set(DataFormat.CreateStringPlatformFormat("text/html"), "<p><b>Bold</b></p>");
+            item.Set(AvaloniaPlatformClipboard.CreateStringFormat(
+                new PlatformClipboardFormat("text/html", PlatformClipboardDataKind.Text)), "<p><b>Bold</b></p>");
             transfer.Add(item);
             var content = DocumentView.CaptureDropContent(transfer);
             var document = TextDocument.CreateEmpty();

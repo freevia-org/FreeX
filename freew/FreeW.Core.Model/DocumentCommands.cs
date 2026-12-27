@@ -1,4 +1,5 @@
 using Free.Shared.Commands;
+using System.Diagnostics;
 
 namespace FreeW.Core.Model;
 
@@ -183,6 +184,69 @@ public sealed class DocumentCommandBus(IDocumentCommandContext context)
     private List<IDocumentCommand>? _batch;
     private CompositeDocumentCommand? _typingComposite;
 
+    private List<IDocumentCommand>? _typingCommands;
+    private long _typingVersion;
+    private long _typingTimestamp;
+    private int _typingBlock;
+    private int _typingEnd;
+
+    /// <summary>Ends the current typing sequence after navigation, a selection change, or a shortcut.</summary>
+    public void EndTypingGroup() => _typingCommands = null;
+
+    /// <summary>Includes a just-applied initial capitalization in the following typing sequence.</summary>
+    public void AdoptInitialTypingEdit(int block, int endOffset)
+    {
+        if (_batch is not null || !_stack.TryPeekUndo(out var entry))
+            return;
+        _typingCommands = [entry.Command];
+        _typingVersion = _stack.Version;
+        _typingTimestamp = Stopwatch.GetTimestamp();
+        _typingBlock = block;
+        _typingEnd = endOffset;
+    }
+
+    /// <summary>
+    /// Commits an input event, joining consecutive collapsed-caret typing in the same paragraph.
+    /// Each event remains immediately applied. A new history stamp is minted even when joining,
+    /// so save-point identity continues to track the actual document state.
+    /// </summary>
+    public void CommitTypingUndoGroup(int block, int startOffset, int endOffset)
+    {
+        var batch = _batch ?? throw new InvalidOperationException("No undo group is open.");
+        _batch = null;
+        if (batch.Count == 0)
+        {
+            EndTypingGroup();
+            return;
+        }
+
+        var now = Stopwatch.GetTimestamp();
+        var join = _typingCommands is { Count: < 128 }
+            && _typingCommands.Count + batch.Count <= 128
+            && _typingVersion == _stack.Version
+            && _typingBlock == block && _typingEnd == startOffset
+            && Stopwatch.GetElapsedTime(_typingTimestamp, now) <= TimeSpan.FromSeconds(1);
+        List<IDocumentCommand> commands;
+        if (join)
+        {
+            _stack.PopUndo();
+            commands = [.. _typingCommands!, .. batch];
+        }
+        else
+        {
+            commands = [.. batch];
+        }
+
+        var composite = new CompositeDocumentCommand("Typing", commands);
+        _stack.Push(composite, composite.EstimatedBytes, null, composite.Label);
+        _typingCommands = commands;
+        _typingVersion = _stack.Version;
+        _typingTimestamp = now;
+        _typingBlock = block;
+        _typingEnd = endOffset;
+        Changed?.Invoke();
+    }
+
     // Set by BeginUndoGroup(notifyOnEachExecute: true). Most callers batch several commands that were
     // each computed against the model directly (e.g. DocumentEditingSession.ApplyMultilevelListDefinition),
     // so they neither need nor want a redraw between commands. Find & Replace's Replace All is different: each replacement
@@ -237,6 +301,8 @@ public sealed class DocumentCommandBus(IDocumentCommandContext context)
 
     public void Execute(IDocumentCommand command)
     {
+        if (_batch is null)
+            EndTypingGroup();
         // Skip no-op commands entirely so they don't create an empty undo entry or clear
         // a pending redo (Push() below always invalidates redo — see UndoRedoStack.Push).
         if (!command.HasEffect(_context))
@@ -358,6 +424,7 @@ public sealed class DocumentCommandBus(IDocumentCommandContext context)
 
     public bool Undo()
     {
+        EndTypingGroup();
         if (!_stack.CanUndo)
             return false;
         var entry = _stack.PopUndo();
@@ -384,6 +451,7 @@ public sealed class DocumentCommandBus(IDocumentCommandContext context)
 
     public bool Redo()
     {
+        EndTypingGroup();
         if (!_stack.CanRedo)
             return false;
         var entry = _stack.PopRedo();

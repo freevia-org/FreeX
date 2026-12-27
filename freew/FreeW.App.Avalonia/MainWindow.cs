@@ -213,6 +213,8 @@ public sealed partial class MainWindow : Window
             throw new ArgumentOutOfRangeException(nameof(documentWindowNumber));
 
         _optionsStore = optionsStore;
+        if (OperatingSystem.IsMacOS())
+            NativeMenu.SetMenu(this, CreateMacOsFileMenu());
         _documentWindowPlanner = documentWindowPlanner ?? new FreeWDocumentWindowPlanner();
         _documentWindowNumber = documentWindowNumber;
         _documentPersistence = documentPersistence ?? new DocumentPersistenceWorkflow();
@@ -501,7 +503,7 @@ public sealed partial class MainWindow : Window
             .Where(entry => entry.OpenInNewWindow)
             .ToArray();
         // r148-startup-fileopen: TryOpenStartupDocument returns null both when nothing was asked for
-        // (no startup arguments -- silently show the blank sample document, unchanged) and when a
+        // (no startup arguments -- silently show a blank document) and when a
         // requested file could not be opened (missing/locked/corrupt/unsupported -- WPF's equivalent
         // OpenPath already pops ShowError for this; Avalonia previously showed nothing at all). Only
         // the second case should alert, so gate on there having been an actual argument to try (NOT on
@@ -510,7 +512,7 @@ public sealed partial class MainWindow : Window
         _startupOpenFailed = startupDocument is null && deferredProtectedPath is null && startupArguments.Count > 0;
         _startupOpenFailurePath = startupArguments.Count > 0 ? startupArguments[0] : null;
         if (startupDocument is null)
-            LoadDocumentAsSaved(SampleDocument.Create(), path: null);
+            LoadDocumentAsSaved(TextDocument.CreateEmpty(), path: null);
         else
             ApplyOpenResult(startupDocument);
         ConfigureDocumentDropTarget();
@@ -1088,7 +1090,7 @@ public sealed partial class MainWindow : Window
     /// from the document model. Wired to <c>freew.word-count</c> ribbon command (Review → Proofing group).
     /// </summary>
     private Task OpenWordCountDialogAsync() =>
-        new WordCountDialog(_editor.ComputeStatistics()).ShowDialog(this);
+        new WordCountDialog(_editor.Document).ShowDialog(this);
 
     private Task OpenLegacyFormFieldOptionsAsync() =>
         OpenLegacyFormFieldOptionsAsync(field => LegacyFormFieldOptionsDialog.ShowAsync(this, field));
@@ -1575,6 +1577,7 @@ public sealed partial class MainWindow : Window
                 documentWindowNumber: plan.WindowNumber);
             second.LoadDocumentContent(plan.Document);
             second._fileWorkflow.Workflow.ApplyDocumentState(plan.CurrentPath, plan.IsDirty);
+            second._documentFileWorkflow.ApplyWindowState(plan.CurrentPath);
             second.Show();
         }
         catch (Exception ex)
@@ -2956,6 +2959,7 @@ public sealed partial class MainWindow : Window
 
         _dataFolderItemControl = new StackPanel
         {
+            IsVisible = !OperatingSystem.IsMacOS(),
             Orientation = Orientation.Horizontal,
             VerticalAlignment = VerticalAlignment.Center,
             Children =
@@ -3309,7 +3313,7 @@ public sealed partial class MainWindow : Window
         if (_ribbonHost is not null)
             _ribbonHost.IsVisible = IsChromeVisible(plan.Chrome.Ribbon);
         if (_dataFolderItemControl is not null)
-            _dataFolderItemControl.IsVisible = IsChromeVisible(plan.Chrome.DataFolder);
+            _dataFolderItemControl.IsVisible = !OperatingSystem.IsMacOS() && IsChromeVisible(plan.Chrome.DataFolder);
         if (_statusViewSwitchControl is not null)
             _statusViewSwitchControl.IsVisible = IsChromeVisible(plan.Chrome.ViewSwitch);
         if (_statusZoomControl is not null)
@@ -3950,6 +3954,7 @@ public sealed partial class MainWindow : Window
     /// </summary>
     private async Task ExportPdfAsync()
     {
+        CommitPendingNotesForSnapshot();
         var plan = FreeWExportWorkflow.CreatePlan(
             FreeWExportFormat.Pdf,
             _fileWorkflow.CurrentFileNameWithoutExtensionOr(FileText.FallbackDisplayName));
@@ -3969,7 +3974,7 @@ public sealed partial class MainWindow : Window
             path,
             (stream, _) =>
             {
-                var result = FreeWAvaloniaPdfExport.Save(_editor, stream);
+                var result = FreeWAvaloniaPdfExport.Save(_editor, stream, _fileWorkflow.DisplayName);
                 return ValueTask.FromResult(new FreeWExportArtifact(
                     result.PageCount,
                     result.Backend.ToString(),
@@ -3982,6 +3987,7 @@ public sealed partial class MainWindow : Window
 
     internal async Task PrintAsync(TextDocument? document)
     {
+        CommitPendingNotesForSnapshot();
         var priorFocus = FocusManager?.GetFocusedElement();
         using var cancellation = new CancellationTokenSource();
         _printCancellation = cancellation;
@@ -4025,6 +4031,7 @@ public sealed partial class MainWindow : Window
     /// </summary>
     private async Task ExportXpsAsync()
     {
+        CommitPendingNotesForSnapshot();
         var plan = FreeWExportWorkflow.CreatePlan(
             FreeWExportFormat.Xps,
             _fileWorkflow.CurrentFileNameWithoutExtensionOr(FileText.FallbackDisplayName));

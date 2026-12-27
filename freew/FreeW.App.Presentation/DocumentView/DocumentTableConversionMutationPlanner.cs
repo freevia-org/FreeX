@@ -20,17 +20,20 @@ public static class DocumentTableConversionMutationPlanner
 
         var first = selectedParagraphIndices[0];
         var last = selectedParagraphIndices[^1];
-        if (first < 0 || last < first || last >= document.Blocks.Count)
+        if (first < 0 || last < first || last >= document.Blocks.Count
+            || selectedParagraphIndices.Count != last - first + 1
+            || selectedParagraphIndices.Where((index, offset) => index != first + offset).Any())
             return null;
 
         var paragraphs = new List<Paragraph>();
         for (var index = first; index <= last; index++)
         {
-            if (document.Blocks[index] is Paragraph paragraph)
-                paragraphs.Add(paragraph);
+            // The replacement removes the entire range. A table or other block inside it
+            // cannot be converted as text without losing its structure.
+            if (document.Blocks[index] is not Paragraph paragraph)
+                return null;
+            paragraphs.Add(paragraph);
         }
-        if (paragraphs.Count == 0)
-            return null;
 
         var table = TextTableConvert.TextToTable(paragraphs, delimiter);
         return new DocumentBlockReplacementPlan(first, last - first + 1, [table]);

@@ -136,6 +136,7 @@ public sealed partial class MainWindow
     internal string PrintStatusForTests => _status.Text ?? string.Empty;
     internal MailMergeEngine MailMergeForTests => _mailMerge!;
     internal Task ExecuteFinishMergePlanForTests(MailMergeFinishPlan plan) => ExecuteFinishMergePlanAsync(plan);
+    internal bool DataFolderStatusVisibleForTests => _dataFolderItemControl?.IsVisible == true;
     internal string DataFolderStatusForTests => _dataFolderStatus.Text ?? string.Empty;
     internal Slider ZoomSliderForTests => _zoomSlider;
     internal string ZoomLabelForTests => _zoomLabel.Text ?? string.Empty;
