@@ -431,8 +431,12 @@ public static class FreeXRibbonDefinition
                 g => g
                 .Medium("Table Name", "Table Name", Ico.Table, "A")
                 .Medium("Resize Table", "Resize Table", Ico.Scale, "I"))
+            // The hint keeps the last button visible: Avalonia measures a group before its buttons are styled.
             .Group("TableDesignToolsGroup", "Tools", null, priority: 170,
                 g => g
+                .Sizing(new RibbonGroupSizing(
+                    RibbonGroupSizing.Default.SupportedVariants,
+                    Hints: new RibbonWidthHints(470, 470, 470, 64)))
                 .Medium("Summarize with PivotTable", "Summarize with PivotTable", Ico.PivotTable, "V")
                 .Large(FreeXRibbonCommandIds.TableRemoveDuplicates, "Remove Duplicates", Ico.Delete, "M")
                 .Medium("Convert to Range", "Convert to Range", Ico.Refresh, "G")
