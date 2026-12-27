@@ -23,7 +23,8 @@ public sealed partial class DocumentView
             return;
 
         e.DragEffects = IsEditingLocked ? DragDropEffects.None
-            : _nativeBodyDragSource is not null ? e.DragEffects & (DragDropEffects.Copy | DragDropEffects.Move)
+            : _nativeBodyDragSource is not null || _nativeSelectionDrop is not null
+                ? e.DragEffects & (DragDropEffects.Copy | DragDropEffects.Move)
             : e.DragEffects & DragDropEffects.Copy;
         e.Handled = true;
     }
@@ -32,6 +33,15 @@ public sealed partial class DocumentView
     {
         if (!CanAcceptContent(e.DataTransfer))
             return;
+
+        if (_nativeSelectionDrop is { } drop)
+        {
+            drop(e.GetPosition(this), (e.DragEffects & DragDropEffects.Move) == 0);
+            // The local commit owns both edits; the source must not delete again.
+            e.DragEffects = DragDropEffects.Copy;
+            e.Handled = true;
+            return;
+        }
 
         if (_nativeBodyDragSource is not null)
         {

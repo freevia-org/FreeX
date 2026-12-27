@@ -81,7 +81,8 @@ public sealed partial class DocumentView
             () => IsCellTextDragCurrent(drag) && _cellCaret == drag.Caret && _cellAnchor == drag.Anchor,
             () => _cellTextDrag = null,
             () => _cellTextDrag = drag,
-            () => DeleteCellSelection(drag.Caret));
+            () => DeleteCellSelection(drag.Caret),
+            CommitCellTextDrag);
     }
 
     private void CancelCellTextDrag()
