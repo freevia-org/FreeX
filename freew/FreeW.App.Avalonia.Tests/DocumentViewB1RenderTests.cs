@@ -493,6 +493,49 @@ public sealed class DocumentViewB1RenderTests
     // ── Paragraph indents ────────────────────────────────────────────────────────
 
     [Fact]
+    public async Task SetIndents_preserves_negative_outdents_and_undo()
+    {
+        var ran = await OnUiThread(() =>
+        {
+            var view = new DocumentView();
+            view.LoadDocument(DocWithParagraphFmt("Hello", ParagraphFormatting.Default));
+            view.Measure(new Size(800, 2000));
+            view.SetIndents(leftPt: -18, rightPt: -12, firstLinePt: -6);
+            var formatting = ((Paragraph)view.Document.Blocks[0]).Formatting;
+            formatting.IndentLeftPt.Should().Be(-18);
+            formatting.IndentRightPt.Should().Be(-12);
+            formatting.FirstLineIndentPt.Should().Be(-6);
+            formatting.IndentLeftIsSet.Should().BeTrue();
+            formatting.IndentRightIsSet.Should().BeTrue();
+            view.SetIndents(rightPt: -24);
+            ((Paragraph)view.Document.Blocks[0]).Formatting.IndentLeftPt.Should().Be(-18);
+            view.Undo();
+            ((Paragraph)view.Document.Blocks[0]).Formatting.IndentRightPt.Should().Be(-12);
+            view.Undo();
+            ((Paragraph)view.Document.Blocks[0]).Formatting.IndentLeftPt.Should()
+                .Be(ParagraphFormatting.Default.IndentLeftPt);
+        });
+        Assert.True(ran);
+    }
+
+    [Fact]
+    public async Task ParagraphDialog_preserves_negative_outdents()
+    {
+        var ran = await OnUiThread(() =>
+        {
+            var view = new DocumentView();
+            view.LoadDocument(DocWithParagraphFmt("Hello", ParagraphFormatting.Default));
+            view.Measure(new Size(800, 2000));
+            view.ApplyParagraphDialogFormatting(-18, -12, -6, 0, 0, 1, false, false, true, false, false, false, false);
+            var formatting = ((Paragraph)view.Document.Blocks[0]).Formatting;
+            formatting.IndentLeftPt.Should().Be(-18);
+            formatting.IndentRightPt.Should().Be(-12);
+            formatting.FirstLineIndentPt.Should().Be(-6);
+        });
+        Assert.True(ran);
+    }
+
+    [Fact]
     public async Task SetIndents_left_persists_in_model()
     {
         double? indentLeft = null;

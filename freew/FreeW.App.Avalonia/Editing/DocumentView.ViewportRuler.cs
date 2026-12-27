@@ -49,8 +49,7 @@ public sealed partial class DocumentView
     internal void ApplyViewportRulerIndent(ParagraphFormatting start, DocumentRulerDragKind kind, double points)
     {
         var next = DocumentRulerInteractionPlanner.BuildIndentFormatting(start, kind, points);
-        FormatSelectedParagraphs(formatting => Indentation.SetIndents(
-            formatting, next.IndentLeftPt, next.IndentRightPt, next.FirstLineIndentPt));
+        FormatSelectedParagraphs(formatting => DocumentRulerInteractionPlanner.ApplyDraggedIndent(formatting, next, kind));
     }
 
     internal void ApplyViewportRulerMargin(DocumentRulerDragKind kind, double margin)

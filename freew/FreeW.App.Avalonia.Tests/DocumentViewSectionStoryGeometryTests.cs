@@ -37,7 +37,7 @@ public sealed class DocumentViewSectionStoryGeometryTests
             view.LoadDocument(doc);
             var pages = view.BuildPdfContent().Pages;
             pages.Should().HaveCount(1);
-            var text = pages[0].Ops.OfType<PdfText>().ToArray();
+            var text = pages[0].Ops.FlattenClips().OfType<PdfText>().ToArray();
             var first = text.Where(item => item.Text.StartsWith("S0Line", StringComparison.Ordinal)).ToArray();
             var middle = text.Where(item => item.Text.StartsWith("S1Line", StringComparison.Ordinal)).ToArray();
             var last = text.Where(item => item.Text.StartsWith("S2Line", StringComparison.Ordinal)).ToArray();
@@ -47,7 +47,7 @@ public sealed class DocumentViewSectionStoryGeometryTests
             middle.Select(item => Math.Round(item.X)).Distinct().Should().HaveCount(2);
             middle.Max(item => item.Y).Should().BeLessThan(first.Min(item => item.Y));
             last.Max(item => item.Y).Should().BeLessThan(middle.Min(item => item.Y));
-            pages[0].Ops.OfType<PdfLine>().Should().HaveCount(1);
+            pages[0].Ops.FlattenClips().OfType<PdfLine>().Should().HaveCount(1);
         });
         ran.Should().BeTrue();
     }
@@ -81,7 +81,7 @@ public sealed class DocumentViewSectionStoryGeometryTests
             view.Measure(new Size(1000, 5000));
             var pages = view.BuildPdfContent().Pages;
             pages.Should().HaveCount(2);
-            var facing = pages[1].Ops.OfType<PdfText>().ToArray();
+            var facing = pages[1].Ops.FlattenClips().OfType<PdfText>().ToArray();
             facing.Single(t => t.Text == "Before").X.Should().BeApproximately(45, 0.1);
             facing.Single(t => t.Text == "After").X.Should().BeApproximately(60, 0.1);
         });
@@ -116,16 +116,16 @@ public sealed class DocumentViewSectionStoryGeometryTests
             var view = new DocumentView();
             view.LoadDocument(doc);
             var pages = view.BuildPdfContent().Pages;
-            var firstPage = pages[0].Ops.OfType<PdfText>().ToArray();
+            var firstPage = pages[0].Ops.FlattenClips().OfType<PdfText>().ToArray();
             var first = firstPage.Where(text => text.Text.StartsWith("First", StringComparison.Ordinal)).ToArray();
             var final = firstPage.Where(text => text.Text.StartsWith("Final", StringComparison.Ordinal)).ToArray();
             first.Should().HaveCount(12);
             final.Should().NotBeEmpty();
             first.Select(text => Math.Round(text.X)).Distinct().Should().HaveCount(firstColumns);
             final.Max(text => text.Y).Should().BeLessThan(first.Min(text => text.Y));
-            pages.SelectMany(page => page.Ops.OfType<PdfText>())
+            pages.SelectMany(page => page.Ops.FlattenClips().OfType<PdfText>())
                 .Count(text => text.Text.StartsWith("Final", StringComparison.Ordinal)).Should().Be(65);
-            pages[0].Ops.OfType<PdfLine>().Should().HaveCount(1);
+            pages[0].Ops.FlattenClips().OfType<PdfLine>().Should().HaveCount(1);
         });
         ran.Should().BeTrue();
     }
@@ -163,12 +163,12 @@ public sealed class DocumentViewSectionStoryGeometryTests
             var firstPages = pages.Where(page => page.WidthPoints == 612).ToArray();
             firstPages.Length.Should().BeGreaterThan(1);
             pages.Last().WidthPoints.Should().Be(792);
-            var words = firstPages.SelectMany(page => page.Ops.OfType<PdfText>())
+            var words = firstPages.SelectMany(page => page.Ops.FlattenClips().OfType<PdfText>())
                 .SelectMany(item => item.Text.Split(' ', StringSplitOptions.RemoveEmptyEntries))
                 .Where(text => text.StartsWith("fn", StringComparison.Ordinal)).ToArray();
             words.Should().HaveCount(800);
             words.Distinct().Should().HaveCount(800);
-            pages.Last().Ops.OfType<PdfText>().Select(item => item.Text).Should().Contain("FinalBody");
+            pages.Last().Ops.FlattenClips().OfType<PdfText>().Select(item => item.Text).Should().Contain("FinalBody");
         });
         ran.Should().BeTrue();
     }
@@ -208,16 +208,16 @@ public sealed class DocumentViewSectionStoryGeometryTests
             foreach (var (prefix, count, width, height) in new[]
                 { ("First", firstColumns, firstWidth, firstHeight), ("Final", finalColumns, finalWidth, finalHeight) })
             {
-                var sectionPages = pages.Where(page => page.Ops.OfType<PdfText>()
+                var sectionPages = pages.Where(page => page.Ops.FlattenClips().OfType<PdfText>()
                     .Any(text => text.Text.StartsWith(prefix, StringComparison.Ordinal))).ToArray();
                 sectionPages.Should().NotBeEmpty();
                 sectionPages.Should().OnlyContain(page => page.WidthPoints == width && page.HeightPoints == height);
-                var text = sectionPages.SelectMany(page => page.Ops.OfType<PdfText>())
+                var text = sectionPages.SelectMany(page => page.Ops.FlattenClips().OfType<PdfText>())
                     .Where(item => item.Text.StartsWith(prefix, StringComparison.Ordinal)).ToArray();
                 text.Should().HaveCount(85);
                 text.Select(item => Math.Round(item.X)).Distinct().Should().HaveCount(count);
                 foreach (var page in sectionPages)
-                    page.Ops.OfType<PdfLine>().Should().HaveCount(count - 1);
+                    page.Ops.FlattenClips().OfType<PdfLine>().Should().HaveCount(count - 1);
             }
         });
         ran.Should().BeTrue();
@@ -303,14 +303,14 @@ public sealed class DocumentViewSectionStoryGeometryTests
             finalPages.Length.Should().BeGreaterThan(0);
             firstPages.Should().OnlyContain(page => page.HeightPoints == firstHeight);
             finalPages.Should().OnlyContain(page => page.HeightPoints == finalHeight);
-            var firstWords = firstPages.SelectMany(page => page.Ops.OfType<PdfText>())
+            var firstWords = firstPages.SelectMany(page => page.Ops.FlattenClips().OfType<PdfText>())
                 .SelectMany(item => item.Text.Split(' ', StringSplitOptions.RemoveEmptyEntries))
                 .Where(text => text.StartsWith("fn", StringComparison.Ordinal)).ToArray();
             firstWords.Should().HaveCount(800);
             firstWords.Distinct().Should().HaveCount(800);
-            finalPages.SelectMany(page => page.Ops.OfType<PdfText>())
+            finalPages.SelectMany(page => page.Ops.FlattenClips().OfType<PdfText>())
                 .Select(item => item.Text).Should().Contain("FinalFootnote");
-            finalPages.SelectMany(page => page.Ops.OfType<PdfText>())
+            finalPages.SelectMany(page => page.Ops.FlattenClips().OfType<PdfText>())
                 .Select(item => item.Text).Should().NotContain(text => text.StartsWith("fn", StringComparison.Ordinal));
         });
         ran.Should().BeTrue();
@@ -351,16 +351,16 @@ public sealed class DocumentViewSectionStoryGeometryTests
             {
                 page.WidthPoints.Should().Be(finalWidth);
                 page.HeightPoints.Should().Be(finalHeight);
-                page.Ops.OfType<PdfText>().Select(item => item.Text).Should().Contain("Final footer");
+                page.Ops.FlattenClips().OfType<PdfText>().Select(item => item.Text).Should().Contain("Final footer");
             }
-            var words = pages.SelectMany(page => page.Ops.OfType<PdfText>())
+            var words = pages.SelectMany(page => page.Ops.FlattenClips().OfType<PdfText>())
                 .SelectMany(item => item.Text.Split(' ', StringSplitOptions.RemoveEmptyEntries))
                 .Where(text => text.StartsWith("fn", StringComparison.Ordinal)).ToArray();
             words.Should().HaveCount(800);
             words.Distinct().Should().HaveCount(800);
-            pages.Count(page => page.Ops.OfType<PdfText>()
+            pages.Count(page => page.Ops.FlattenClips().OfType<PdfText>()
                 .Any(item => item.Text.StartsWith("fn", StringComparison.Ordinal))).Should().BeGreaterThan(1);
-            pages.SelectMany(page => page.Ops.OfType<PdfText>())
+            pages.SelectMany(page => page.Ops.FlattenClips().OfType<PdfText>())
                 .Count(item => item.Text.StartsWith("Body", StringComparison.Ordinal)).Should().Be(85);
         });
         ran.Should().BeTrue();
@@ -400,8 +400,8 @@ public sealed class DocumentViewSectionStoryGeometryTests
             pages[0].HeightPoints.Should().Be(firstHeight);
             pages[1].WidthPoints.Should().Be(finalWidth);
             pages[1].HeightPoints.Should().Be(finalHeight);
-            var firstNote = pages[0].Ops.OfType<PdfText>().Single(item => item.Text == "FirstFootnote");
-            var finalNote = pages[1].Ops.OfType<PdfText>().Single(item => item.Text == "FinalFootnote");
+            var firstNote = pages[0].Ops.FlattenClips().OfType<PdfText>().Single(item => item.Text == "FirstFootnote");
+            var finalNote = pages[1].Ops.FlattenClips().OfType<PdfText>().Single(item => item.Text == "FinalFootnote");
             firstNote.X.Should().BeInRange(120, 150);
             finalNote.X.Should().BeInRange(90, 120);
             firstNote.Y.Should().BeInRange(110, 150);
@@ -448,13 +448,13 @@ public sealed class DocumentViewSectionStoryGeometryTests
             {
                 page.WidthPoints.Should().Be(finalWidth);
                 page.HeightPoints.Should().Be(finalHeight);
-                var text = page.Ops.OfType<PdfText>().ToArray();
+                var text = page.Ops.FlattenClips().OfType<PdfText>().ToArray();
                 text.Should().Contain(item => item.Text == "Final footer");
                 text.Where(item => item.Text.StartsWith("Endnote", StringComparison.Ordinal))
                     .Should().OnlyContain(item => item.X >= 99 && item.X < finalWidth - 80
                         && item.Y >= 72 && item.Y <= finalHeight - 72);
             }
-            pages.SelectMany(page => page.Ops.OfType<PdfText>())
+            pages.SelectMany(page => page.Ops.FlattenClips().OfType<PdfText>())
                 .Count(item => item.Text.StartsWith("Endnote", StringComparison.Ordinal)).Should().Be(100);
         });
         ran.Should().BeTrue();
@@ -483,12 +483,12 @@ public sealed class DocumentViewSectionStoryGeometryTests
             view.LoadDocument(doc);
             var pages = view.BuildPdfContent().Pages;
             pages.Should().HaveCountGreaterThan(3);
-            var all = pages.SelectMany(page => page.Ops.OfType<PdfText>()).ToArray();
+            var all = pages.SelectMany(page => page.Ops.FlattenClips().OfType<PdfText>()).ToArray();
             all.Where(text => text.Text.StartsWith("A", StringComparison.Ordinal)).Should().HaveCount(70);
             all.Where(text => text.Text.StartsWith("B", StringComparison.Ordinal)).Should().HaveCount(70);
             foreach (var page in pages)
             {
-                var text = page.Ops.OfType<PdfText>().ToArray();
+                var text = page.Ops.FlattenClips().OfType<PdfText>().ToArray();
                 var isLandscape = text.Any(item => item.Text.StartsWith("A", StringComparison.Ordinal));
                 page.WidthPoints.Should().Be(isLandscape ? 792 : 612);
                 page.HeightPoints.Should().Be(isLandscape ? 612 : 792);
@@ -542,15 +542,15 @@ public sealed class DocumentViewSectionStoryGeometryTests
             pages[1].HeightPoints.Should().Be(finalHeight);
             pages[2].WidthPoints.Should().Be(finalWidth);
             pages[2].HeightPoints.Should().Be(finalHeight);
-            var firstText = pages[0].Ops.OfType<PdfText>().ToArray();
-            var finalText = pages[1].Ops.OfType<PdfText>().ToArray();
+            var firstText = pages[0].Ops.FlattenClips().OfType<PdfText>().ToArray();
+            var finalText = pages[1].Ops.FlattenClips().OfType<PdfText>().ToArray();
             finalText.Select(text => text.Text).Should().Contain("Final page");
             firstText.Single(text => text.Text == "First page").Y.Should().BeGreaterThan(firstHeight - 110);
             finalText.Single(text => text.Text == "Final page").Y.Should().BeGreaterThan(finalHeight - 110);
             firstText.Single(text => text.Text == "First footer").Y.Should().BeLessThan(72);
             finalText.Single(text => text.Text == "Final footer").Y.Should().BeLessThan(72);
-            pages[0].Ops.OfType<PdfStrokeRect>().Single().Color.Should().Be(new PdfColor(255, 0, 0));
-            var border = pages[1].Ops.OfType<PdfStrokeRect>().Single();
+            pages[0].Ops.FlattenClips().OfType<PdfStrokeRect>().Single().Color.Should().Be(new PdfColor(255, 0, 0));
+            var border = pages[1].Ops.FlattenClips().OfType<PdfStrokeRect>().Single();
             border.Color.Should().Be(new PdfColor(0, 0, 255));
             (border.Y + border.Height).Should().BeLessThan(finalHeight);
         });
@@ -589,7 +589,7 @@ public sealed class DocumentViewSectionStoryGeometryTests
             view.LoadDocument(doc);
             var pages = view.BuildPdfContent().Pages;
             pages.Should().HaveCount(3);
-            var borders = pages.Select(page => page.Ops.OfType<PdfStrokeRect>().ToArray()).ToArray();
+            var borders = pages.Select(page => page.Ops.FlattenClips().OfType<PdfStrokeRect>().ToArray()).ToArray();
             borders[0].Should().ContainSingle().Which.Color.Should().Be(new PdfColor(255, 0, 0));
             borders[1].Should().HaveCount(secondPageBorder ? 1 : 0);
             borders[2].Should().HaveCount(thirdPageBorder ? 1 : 0);
@@ -629,7 +629,7 @@ public sealed class DocumentViewSectionStoryGeometryTests
                 view.Measure(new Size(816, 4000));
                 var pages = view.BuildPdfContent().Pages;
                 pages.Should().HaveCount(2);
-                return pages.SelectMany(page => page.Ops.OfType<PdfText>())
+                return pages.SelectMany(page => page.Ops.FlattenClips().OfType<PdfText>())
                     .OrderBy(item => item.Text, StringComparer.Ordinal).Select(item => item.Y).ToArray();
             }
 
@@ -695,7 +695,7 @@ public sealed class DocumentViewSectionStoryGeometryTests
             view.Measure(new Size(816, 5000));
             var pages = view.BuildPdfContent().Pages;
             pages.Count.Should().BeGreaterThan(2);
-            var text = pages.SelectMany(page => page.Ops.OfType<PdfText>()).ToArray();
+            var text = pages.SelectMany(page => page.Ops.FlattenClips().OfType<PdfText>()).ToArray();
             text.Where(item => item.Text.StartsWith("A", StringComparison.Ordinal))
                 .Should().HaveCount(45).And.OnlyContain(item => item.Y >= firstBottom - 1 && item.Y <= 792 - firstTop);
             text.Where(item => item.Text.StartsWith("B", StringComparison.Ordinal))
@@ -740,7 +740,7 @@ public sealed class DocumentViewSectionStoryGeometryTests
             view.Measure(new Size(1000, 5000));
             var pages = view.BuildPdfContent().Pages;
             pages.Should().HaveCount(3);
-            double X(int page, string text) => pages[page].Ops.OfType<PdfText>().Single(t => t.Text == text).X;
+            double X(int page, string text) => pages[page].Ops.FlattenClips().OfType<PdfText>().Single(t => t.Text == text).X;
             X(0, "First").Should().BeApproximately(120, 0.1);
             X(1, "Facing").Should().BeApproximately(45, 0.1);
             X(2, "Final").Should().BeApproximately(80, 0.1);
@@ -779,7 +779,7 @@ public sealed class DocumentViewSectionStoryGeometryTests
             var expected = new[] { 110.0, 60.0, 80.0 };
             for (var index = 0; index < pages.Count; index++)
             {
-                var text = pages[index].Ops.OfType<PdfText>().ToArray();
+                var text = pages[index].Ops.FlattenClips().OfType<PdfText>().ToArray();
                 text.Single(item => item.Text == labels[index]).X.Should().BeApproximately(expected[index], 0.1);
                 text.Single(item => item.Text == (index == 0 ? "First header" : "Final header"))
                     .X.Should().BeApproximately(expected[index], 0.1);
@@ -821,7 +821,7 @@ public sealed class DocumentViewSectionStoryGeometryTests
             var view = new DocumentView();
             view.LoadDocument(doc);
             view.Measure(new Size(816, 4000));
-            var images = view.BuildPdfContent().Pages[1].Ops.OfType<PdfImage>().OrderBy(image => image.X).ToArray();
+            var images = view.BuildPdfContent().Pages[1].Ops.FlattenClips().OfType<PdfImage>().OrderBy(image => image.X).ToArray();
             images.Should().HaveCount(2);
             images[0].X.Should().BeApproximately(24, 0.1);
             images[1].X.Should().BeApproximately(78, 0.1);
@@ -860,7 +860,7 @@ public sealed class DocumentViewSectionStoryGeometryTests
             var expected = new[] { 102.0, 54.0, 102.0 };
             for (var index = 0; index < pages.Count; index++)
             {
-                var text = pages[index].Ops.OfType<PdfText>().ToArray();
+                var text = pages[index].Ops.FlattenClips().OfType<PdfText>().ToArray();
                 text.Single(item => item.Text == labels[index]).X.Should().BeApproximately(expected[index], 0.1);
                 text.Single(item => item.Text == "Header").X.Should().BeApproximately(expected[index], 0.1);
             }
@@ -889,8 +889,8 @@ public sealed class DocumentViewSectionStoryGeometryTests
             view.LoadDocument(doc);
             view.Measure(new Size(816, 4000));
             var pages = view.BuildPdfContent().Pages;
-            var first = pages[0].Ops.OfType<PdfText>().ToArray();
-            var second = pages[1].Ops.OfType<PdfText>().ToArray();
+            var first = pages[0].Ops.FlattenClips().OfType<PdfText>().ToArray();
+            var second = pages[1].Ops.FlattenClips().OfType<PdfText>().ToArray();
             first.Single(text => text.Text.Contains("FirstStart")).X.Should().BeApproximately(120, 0.1);
             second.Single(text => text.Text.Contains("SecondStart")).X.Should().BeApproximately(72, 0.1);
             first.Select(text => text.Y).Distinct().Count()
@@ -940,8 +940,8 @@ public sealed class DocumentViewSectionStoryGeometryTests
             view.Measure(new Size(816, 4000));
             var pages = view.BuildPdfContent().Pages;
             pages.Should().HaveCountGreaterThanOrEqualTo(2);
-            var first = pages[0].Ops.OfType<PdfText>().ToArray();
-            var second = pages[1].Ops.OfType<PdfText>().ToArray();
+            var first = pages[0].Ops.FlattenClips().OfType<PdfText>().ToArray();
+            var second = pages[1].Ops.FlattenClips().OfType<PdfText>().ToArray();
             first.Single(text => text.Text == "First header").X.Should().BeApproximately(36, 0.1);
             second.Single(text => text.Text == "Second header").X.Should().BeApproximately(100, 0.1);
             var firstRight = first.Single(text => text.Text == "Right footer").X;

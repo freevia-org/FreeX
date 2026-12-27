@@ -24,6 +24,158 @@ public sealed class DocumentViewColumnLayoutTests
     // so every "if (!ran) return;" below turned a failing assertion into a silently passing test.
     private static Task<bool> OnUiThread(Action action) => HeadlessUiThread.Run(action);
 
+    [Fact]
+    public async Task Ruler_UsesEffectiveStyleAndNumberingIndents()
+    {
+        var ran = await OnUiThread(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            doc.Styles["Inset"] = new DocumentStyle
+            {
+                Id = "Inset", Name = "Inset",
+                Paragraph = ParagraphFormatting.Default with
+                { IndentLeftPt = 24, IndentLeftIsSet = true, IndentRightPt = 12, IndentRightIsSet = true }
+            };
+            doc.Blocks.Add(new Paragraph("List")
+            {
+                StyleId = "Inset",
+                Formatting = ParagraphFormatting.Default with
+                { ListKind = ListKind.Number, ListLevelIndentLeftPt = 48, ListLevelFirstLineIndentPt = -18 }
+            });
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            var formatting = view.RulerFormattingForTest;
+            Assert.Equal(48, formatting.IndentLeftPt);
+            Assert.Equal(12, formatting.IndentRightPt);
+            Assert.Equal(-18, formatting.FirstLineIndentPt);
+        });
+        Assert.True(ran);
+    }
+
+    [Fact]
+    public async Task ColumnInk_IncludesEveryRubyBaseGlyph()
+    {
+        var ran = await OnUiThread(() =>
+        {
+            var ruby = new RubyAnnotation { Alignment = RubyAlignment.Left, PhoneticSizeHalfPoints = 8 };
+            ruby.BaseFragments.Add(new RubyTextFragment("WIDEBASE", RunFormatting.Default));
+            ruby.PhoneticFragments.Add(new RubyTextFragment("x", RunFormatting.Default));
+            var doc = DocWith(new PageSettings { ColumnCount = 2 }, 0);
+            var paragraph = new Paragraph { Formatting = ParagraphFormatting.Default with { IndentLeftPt = -30 } };
+            paragraph.Runs.Add(Run.FromRuby(ruby));
+            doc.Blocks.Add(paragraph);
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(900, 4000));
+            var glyphs = view.BodyPaintClipsForTest.Where(g => g.Block == 0).ToArray();
+            Assert.True(glyphs.Length > 1);
+            Assert.True(view.ColumnInkDipForTest().Right >= glyphs.Max(g => g.X + g.Width));
+        });
+        Assert.True(ran);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ColumnInk_ExcludesInvisibleTrailingText(bool deleted)
+    {
+        var ran = await OnUiThread(() =>
+        {
+            var doc = DocWith(new PageSettings { ColumnCount = 2 }, 0);
+            var paragraph = new Paragraph("Visible");
+            var invisible = new Run(" LONGHIDDENTEXT");
+            if (deleted) invisible.Revision = RevisionKind.Deleted;
+            else invisible.Formatting = invisible.Formatting with { Hidden = true };
+            paragraph.Runs.Add(invisible);
+            doc.Blocks.Add(paragraph);
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.ApplyDisplayForReview(ReviewDisplayMode.NoMarkup);
+            view.Measure(new Size(900, 4000));
+            var visibleDoc = DocWith(new PageSettings { ColumnCount = 2 }, 0);
+            visibleDoc.Blocks.Add(new Paragraph("Visible"));
+            var visibleView = new DocumentView();
+            visibleView.LoadDocument(visibleDoc);
+            visibleView.ApplyDisplayForReview(ReviewDisplayMode.NoMarkup);
+            visibleView.Measure(new Size(900, 4000));
+            var actual = view.ColumnInkDipForTest();
+            var expected = visibleView.ColumnInkDipForTest();
+            Assert.Equal(expected.Left, actual.Left, 3);
+            Assert.Equal(expected.Right, actual.Right, 3);
+        });
+        Assert.True(ran);
+    }
+
+    [Fact]
+    public async Task Outdent_ClipsPaintAndLinksToPhysicalPageWithoutChangingWrapWidth()
+    {
+        var ran = await OnUiThread(() =>
+        {
+            var doc = DocWith(new PageSettings { ColumnCount = 2, ColumnSpacingPt = 36 }, 0);
+            var paragraph = new Paragraph
+            {
+                Formatting = ParagraphFormatting.Default with { IndentLeftPt = -120, IndentRightPt = 120 }
+            };
+            paragraph.Runs.Add(new Run(string.Join(" ", Enumerable.Repeat("sample", 60)))
+            { HyperlinkUrl = "https://example.test/" });
+            doc.Blocks.Add(paragraph);
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(900, 4000));
+            var glyphs = view.BodyPaintClipsForTest.Where(g => g.Block == 0).ToArray();
+            Assert.NotEmpty(glyphs);
+            var clipped = glyphs.First(g => g.Clip.HasValue && g.X + g.Width < g.Clip.Value.Left);
+            Assert.False(view.HitHyperlinkForTest(new Point(clipped.X + clipped.Width / 2, clipped.Y + 1)));
+            Assert.True(glyphs.Select(g => g.Y).Distinct().Count() > 1);
+
+            // Moving the same total indent from one edge to the other must not
+            // shrink the line budget to the physical page's paint clip.
+            var control = DocWith(new PageSettings { ColumnCount = 2, ColumnSpacingPt = 36 }, 0);
+            var controlParagraph = new Paragraph
+            {
+                Formatting = ParagraphFormatting.Default with { IndentLeftPt = 0, IndentRightPt = 0 }
+            };
+            controlParagraph.Runs.Add(new Run(paragraph.PlainText) { HyperlinkUrl = "https://example.test/" });
+            control.Blocks.Add(controlParagraph);
+            var controlView = new DocumentView();
+            controlView.LoadDocument(control);
+            controlView.Measure(new Size(900, 4000));
+            var counts = glyphs.GroupBy(g => g.Y).Select(g => g.Count()).ToArray();
+            var controlCounts = controlView.BodyPaintClipsForTest.Where(g => g.Block == 0)
+                .GroupBy(g => g.Y).Select(g => g.Count()).ToArray();
+            Assert.Equal(controlCounts, counts);
+        });
+        Assert.True(ran);
+    }
+
+    [Fact]
+    public async Task AdjacentShortOutdents_DoNotClipInkToNominalEdgesOrGutter()
+    {
+        var ran = await OnUiThread(() =>
+        {
+            var doc = DocWith(new PageSettings { ColumnCount = 2, ColumnSpacingPt = 24 }, 0);
+            var paragraph = new Paragraph
+            {
+                Formatting = ParagraphFormatting.Default with { IndentLeftPt = -30, IndentRightPt = -30 }
+            };
+            paragraph.Runs.Add(new Run("Left", RunFormatting.Default with { Italic = true }));
+            paragraph.Runs.Add(Run.ColumnBreak());
+            paragraph.Runs.Add(new Run("Right"));
+            doc.Blocks.Add(paragraph);
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(900, 4000));
+            var glyphs = view.BodyPaintClipsForTest.Where(g => g.Block == 0 && g.Clip.HasValue).ToArray();
+            var left = glyphs.First(g => g.X < view.LayoutColumnBand(1).Left);
+            var right = glyphs.First(g => g.X >= view.LayoutColumnBand(1).Left - 40);
+            Assert.Equal(left.Clip!.Value, right.Clip!.Value);
+            Assert.True(left.Clip.Value.Left < view.LayoutColumnBand(0).Left);
+            Assert.True(right.Clip.Value.Right > view.LayoutColumnBand(1).Left + view.LayoutColumnBand(1).Width);
+        });
+        Assert.True(ran);
+    }
+
     // ── Helpers ──────────────────────────────────────────────────────────────────────────────────────
 
     /// <summary>

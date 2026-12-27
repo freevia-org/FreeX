@@ -52,11 +52,36 @@ public sealed partial class DocumentView
     internal IReadOnlyList<(Point Point, string Text, int Offset)> NestedCaretStopsForTest =>
         _nestedCaretStops.Select(stop => (new Point(stop.Caret.X, stop.Caret.Y + stop.Caret.Height / 2),
             stop.Paragraph.PlainText, stop.Offset)).ToArray();
+    internal IReadOnlyList<(int Block, double X, double Y, double Width, Rect? Clip)> BodyPaintClipsForTest =>
+        _placed.Where(p => !p.Sentinel && !p.IsCell)
+            .Select(p => (p.Block, p.X, p.Y, p.W, p.CellTextClip)).ToArray();
+    internal (double Left, double Right) ColumnInkDipForTest()
+    {
+        var span = ColumnLineInkSpan(0, _placed.Count, LayoutPaperSizeAt(0).Width / PxPerPoint);
+        return (_pageLeft + span.LeftPt * PxPerPoint, _pageLeft + span.RightPt * PxPerPoint);
+    }
+    internal ParagraphFormatting RulerFormattingForTest => RulerParagraphFormatting();
+    internal bool HitHyperlinkForTest(Point point) => TryHitTestHyperlink(point, out _);
+    internal IReadOnlyList<(Rect Bounds, Rect? Clip)> RubyGuideBoundsForTest => RubyGuideSpans()
+        .Select(guide => (new Rect(guide.X, guide.Y, BuildForLayout(guide.Text, guide.Format).WidthIncludingTrailingWhitespace,
+            BuildForLayout(guide.Text, guide.Format).Height), guide.Clip)).ToArray();
+    internal bool HitRubyGuideForTest(Point point) => FindRubyGuideHit(point) is not null;
+    internal IReadOnlyList<(string Text, int Start, int Length, Rect Bounds)> NestedAutomationTextForTest =>
+        _nestedAutomationText.Select(text => (text.Paragraph.PlainText, text.Start, text.Length, text.Bounds)).ToArray();
+    internal IReadOnlyList<Rect> NestedLinkBoundsForTest => _nestedLinks.Select(link => link.Bounds).ToArray();
+    internal IReadOnlyList<(double Y, double? ClipTop, double? ClipBottom)> NestedBidiClipsForTest =>
+        _nestedBidiVisuals.Select(visual => (visual.Y, visual.Clip is { } clip ? visual.Y + clip.Top : (double?)null,
+            visual.Clip is { } bounds ? visual.Y + bounds.Bottom : (double?)null)).ToArray();
     internal int? NestedCaretOffsetForTest => _nestedCaret?.Offset;
     internal string? NestedCaretTextForTest => _nestedCaret?.Paragraph.PlainText;
     internal bool PlaceNestedCaretForTest(Point point, bool extend = false) => TryPlaceNestedCaret(point, extend);
     internal void PositionCaretForContextMenuForTest(Point point) => PositionCaretForContextMenu(point);
-    internal IReadOnlyList<(double X, double Y, string Text, RunFormatting Fmt)> LayoutMarkersForTest => _markers;
+    internal IReadOnlyList<(double X, double Y, string Text, RunFormatting Fmt)> LayoutMarkersForTest =>
+        _markers.Select(marker => (marker.X, marker.Y, marker.Text, marker.Fmt)).ToArray();
+    internal IReadOnlyList<(Rect Rect, double? ClipTop, double? ClipBottom, int Diagonals)> TableSurfacesForTest =>
+        _rects.Select(surface => (surface.Rect, surface.Clip is { } clip ? surface.Rect.Top + clip.Top : (double?)null,
+            surface.Clip is { } bounds ? surface.Rect.Top + bounds.Bottom : (double?)null,
+            surface.CellBorderPlan?.Diagonals.Count ?? 0)).ToArray();
     internal IReadOnlyList<(char Glyph, Rect Bounds)> FormattingMarksForTest =>
         VisibleFormattingMarks().Select(mark =>
             (mark.Glyph, new Rect(mark.Char.X, mark.Char.Y, mark.Char.W, mark.Char.LineHeight))).ToArray();
