@@ -177,9 +177,23 @@ internal sealed class X11TextDragSource : IDisposable
             if (XQueryPointer(_display, current, out _, out var child, out _, out _, out _, out _, out _) == 0
                 || child == 0 || child == current) break;
             current = child;
-            if (GetProperty(current, Atom("XdndAware")) != 0) found = current;
+            if (GetProperty(ProxyFor(current), Atom("XdndAware")) != 0) found = current;
         }
         return found;
+    }
+
+    private nint ProxyFor(nint window)
+    {
+        nint Value(nint w)
+        {
+            XGetWindowProperty(_display, w, Atom("XdndProxy"), 0, 1, 0, 0,
+                out _, out var format, out var count, out _, out var data);
+            var value = data != 0 && format == 32 && count == 1 ? Marshal.ReadIntPtr(data) : 0;
+            if (data != 0) XFree(data);
+            return value;
+        }
+        var proxy = Value(window);
+        return proxy != 0 && Value(proxy) == proxy ? proxy : window;
     }
 
     private nint GetProperty(nint window, nint property)
@@ -204,7 +218,7 @@ internal sealed class X11TextDragSource : IDisposable
     {
         var ev = new XEvent { Type = ClientMessage, Display = _display, Window = target,
             MessageType = Atom(message), Format = 32, Data0 = a, Data1 = b, Data2 = c, Data3 = d, Data4 = e };
-        XSendEvent(_display, target, 0, 0, ref ev);
+        XSendEvent(_display, ProxyFor(target), 0, 0, ref ev);
         XFlush(_display);
     }
 
@@ -259,7 +273,7 @@ internal sealed class X11TextDragSource : IDisposable
 
     // XEvent is a native union of 24 longs on the supported 64-bit Linux targets.
     [StructLayout(LayoutKind.Explicit, Size = 192)]
-    private struct XEvent
+    internal struct XEvent
     {
         [FieldOffset(0)] public int Type;
         [FieldOffset(24)] public nint Display;
@@ -288,25 +302,25 @@ internal sealed class X11TextDragSource : IDisposable
     }
 
     private const string X11 = "libX11.so.6";
-    [DllImport(X11)] private static extern nint XOpenDisplay(string? name);
-    [DllImport(X11)] private static extern int XCloseDisplay(nint display);
-    [DllImport(X11)] private static extern nint XDefaultRootWindow(nint display);
-    [DllImport(X11)] private static extern nint XCreateSimpleWindow(nint d, nint parent, int x, int y, uint w, uint h, uint border, nuint borderPixel, nuint background);
-    [DllImport(X11)] private static extern int XDestroyWindow(nint d, nint window);
-    [DllImport(X11)] private static extern nint XInternAtom(nint d, string name, int onlyIfExists);
+    [DllImport(X11)] internal static extern nint XOpenDisplay(string? name);
+    [DllImport(X11)] internal static extern int XCloseDisplay(nint display);
+    [DllImport(X11)] internal static extern nint XDefaultRootWindow(nint display);
+    [DllImport(X11)] internal static extern nint XCreateSimpleWindow(nint d, nint parent, int x, int y, uint w, uint h, uint border, nuint borderPixel, nuint background);
+    [DllImport(X11)] internal static extern int XDestroyWindow(nint d, nint window);
+    [DllImport(X11)] internal static extern nint XInternAtom(nint d, string name, int onlyIfExists);
     [DllImport(X11)] private static extern int XSetSelectionOwner(nint d, nint selection, nint owner, nint time);
     [DllImport(X11)] private static extern nint XGetSelectionOwner(nint d, nint selection);
-    [DllImport(X11)] private static extern int XSelectInput(nint d, nint window, long mask);
-    [DllImport(X11)] private static extern int XFlush(nint d);
-    [DllImport(X11)] private static extern int XPending(nint d);
+    [DllImport(X11)] internal static extern int XSelectInput(nint d, nint window, long mask);
+    [DllImport(X11)] internal static extern int XFlush(nint d);
+    [DllImport(X11)] internal static extern int XPending(nint d);
     [DllImport(X11)] private static extern int XQueryKeymap(nint d, byte[] keys);
     [DllImport(X11)] private static extern byte XKeysymToKeycode(nint d, nuint keysym);
-    [DllImport(X11)] private static extern int XNextEvent(nint d, out XEvent ev);
+    [DllImport(X11)] internal static extern int XNextEvent(nint d, out XEvent ev);
     [DllImport(X11)] private static extern int XWindowEvent(nint d, nint window, long mask, out XEvent ev);
-    [DllImport(X11)] private static extern int XSendEvent(nint d, nint window, int propagate, long mask, ref XEvent ev);
+    [DllImport(X11)] internal static extern int XSendEvent(nint d, nint window, int propagate, long mask, ref XEvent ev);
     [DllImport(X11)] private static extern int XQueryPointer(nint d, nint window, out nint root, out nint child, out int rootX, out int rootY, out int winX, out int winY, out uint mask);
-    [DllImport(X11)] private static extern int XGetWindowProperty(nint d, nint window, nint property, nint offset, nint length, int delete, nint requestedType, out nint type, out int format, out nuint count, out nuint after, out nint data);
-    [DllImport(X11)] private static extern int XFree(nint data);
-    [DllImport(X11, EntryPoint = "XChangeProperty")] private static extern int XChangePropertyAtoms(nint d, nint window, nint property, nint type, int format, int mode, nint[] data, int count);
+    [DllImport(X11)] internal static extern int XGetWindowProperty(nint d, nint window, nint property, nint offset, nint length, int delete, nint requestedType, out nint type, out int format, out nuint count, out nuint after, out nint data);
+    [DllImport(X11)] internal static extern int XFree(nint data);
+    [DllImport(X11, EntryPoint = "XChangeProperty")] internal static extern int XChangePropertyAtoms(nint d, nint window, nint property, nint type, int format, int mode, nint[] data, int count);
     [DllImport(X11, EntryPoint = "XChangeProperty")] private static extern int XChangePropertyBytes(nint d, nint window, nint property, nint type, int format, int mode, byte[] data, int count);
 }

@@ -1,15 +1,54 @@
+using System.Text;
+using Avalonia;
 using Avalonia.Input;
 using Avalonia.Platform.Storage;
+using Free.Shared.AppServices;
+using FreeW.App.Avalonia.Editing;
 
 namespace FreeW.App.Avalonia;
 
 public sealed partial class MainWindow
 {
+    private X11TextDropTarget? _x11DropTarget;
+
     private void ConfigureDocumentDropTarget()
     {
         DragDrop.SetAllowDrop(this, true);
         DragDrop.AddDragOverHandler(this, OnDocumentDragOver);
         DragDrop.AddDropHandler(this, OnDocumentDrop);
+        Opened += (_, _) => _x11DropTarget = X11TextDropTarget.TryCreate(this, CanAcceptX11Drop, DropX11Content);
+        Closed += (_, _) => { _x11DropTarget?.Dispose(); _x11DropTarget = null; };
+    }
+
+    private bool CanAcceptX11Drop(Point point, bool file) =>
+        file || (this.TranslatePoint(point, _editor) is { } local
+            && new Rect(_editor.Bounds.Size).Contains(local) && !_editor.IsEditingLocked);
+
+    private bool DropX11Content(Point point, string format, byte[] bytes)
+    {
+        if (format == "text/uri-list")
+        {
+            var paths = Encoding.UTF8.GetString(bytes).Split('\n', StringSplitOptions.RemoveEmptyEntries)
+                .Select(line => Uri.TryCreate(line.Trim(), UriKind.Absolute, out var uri)
+                    && uri.IsFile && uri.IsLoopback ? uri.LocalPath : null);
+            var path = SelectDroppedDocumentPath(paths, _documentPersistence.CanOpenPath);
+            if (path is null) return false;
+            RunUiTask(async () => { await OpenRecentPathAsync(path); });
+            return true;
+        }
+
+        if (this.TranslatePoint(point, _editor) is not { } local)
+            return false;
+        PlatformClipboardContent content = format switch
+        {
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document" =>
+                new(CustomData: [PlatformClipboardData.FromBytes("FreeW.Document", bytes, PlatformClipboardFormatScope.Application)]),
+            "text/html" or "text/rtf" or "application/rtf" =>
+                new(CustomData: [PlatformClipboardData.FromText(format == "application/rtf" ? "text/rtf" : format, Encoding.UTF8.GetString(bytes))]),
+            "image/png" => new(Image: new PlatformClipboardImage(bytes)),
+            _ => new(Text: (format == "STRING" ? Encoding.Latin1 : Encoding.UTF8).GetString(bytes))
+        };
+        return _editor.TryDropContent(local, content);
     }
 
     private string? ResolveDroppedDocument(DragEventArgs e) =>

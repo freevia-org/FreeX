@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Xml;
 using System.Xml.Linq;
 using FreeX.Core.Model;
+using Free.Shared.Drawing;
 
 namespace FreeX.App.Presentation.Charts;
 
@@ -80,29 +81,52 @@ public static class ChartAxisTitleRuns
 
     private static CellColor? ReadColor(XElement? fill, WorkbookTheme theme)
     {
-        if (fill?.Element(Drawing + "srgbClr") is { } rgb &&
-            uint.TryParse((string?)rgb.Attribute("val"), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var value) &&
-            ((string?)rgb.Attribute("val"))?.Length == 6 && !rgb.HasElements)
-            return new CellColor((byte)(value >> 16), (byte)(value >> 8), (byte)value);
-
-        var scheme = fill?.Element(Drawing + "schemeClr");
-        var slot = (string?)scheme?.Attribute("val") switch
+        var color = fill?.Element(Drawing + "srgbClr");
+        DrawingMlRgbColor rgb;
+        if (color is not null)
         {
-            "dk1" or "tx1" => WorkbookThemeColorSlot.Dark1,
-            "lt1" or "bg1" => WorkbookThemeColorSlot.Light1,
-            "dk2" or "tx2" => WorkbookThemeColorSlot.Dark2,
-            "lt2" or "bg2" => WorkbookThemeColorSlot.Light2,
-            "accent1" => WorkbookThemeColorSlot.Accent1,
-            "accent2" => WorkbookThemeColorSlot.Accent2,
-            "accent3" => WorkbookThemeColorSlot.Accent3,
-            "accent4" => WorkbookThemeColorSlot.Accent4,
-            "accent5" => WorkbookThemeColorSlot.Accent5,
-            "accent6" => WorkbookThemeColorSlot.Accent6,
-            "hlink" => WorkbookThemeColorSlot.Hyperlink,
-            "folHlink" => WorkbookThemeColorSlot.FollowedHyperlink,
-            _ => (WorkbookThemeColorSlot?)null
-        };
-        return slot is { } resolved && scheme is { HasElements: false } ? theme.ResolveColor(resolved) : null;
+            if (!DrawingMlRgbColor.TryParseHexRgb((string?)color.Attribute("val"), out rgb))
+                return null;
+        }
+        else
+        {
+            color = fill?.Element(Drawing + "schemeClr");
+            var slot = (string?)color?.Attribute("val") switch
+            {
+                "dk1" or "tx1" => WorkbookThemeColorSlot.Dark1,
+                "lt1" or "bg1" => WorkbookThemeColorSlot.Light1,
+                "dk2" or "tx2" => WorkbookThemeColorSlot.Dark2,
+                "lt2" or "bg2" => WorkbookThemeColorSlot.Light2,
+                "accent1" => WorkbookThemeColorSlot.Accent1,
+                "accent2" => WorkbookThemeColorSlot.Accent2,
+                "accent3" => WorkbookThemeColorSlot.Accent3,
+                "accent4" => WorkbookThemeColorSlot.Accent4,
+                "accent5" => WorkbookThemeColorSlot.Accent5,
+                "accent6" => WorkbookThemeColorSlot.Accent6,
+                "hlink" => WorkbookThemeColorSlot.Hyperlink,
+                "folHlink" => WorkbookThemeColorSlot.FollowedHyperlink,
+                _ => (WorkbookThemeColorSlot?)null
+            };
+            if (slot is not { } resolved)
+                return null;
+            var baseColor = theme.ResolveColor(resolved);
+            rgb = new DrawingMlRgbColor(baseColor.R, baseColor.G, baseColor.B);
+        }
+
+        // Excel commonly writes a separate luminance transform for each run. Resolve it
+        // against the workbook theme before passing the color to the screen and PDF painters.
+        double Percentage(string name, double fallback)
+        {
+            var value = (string?)color!.Element(Drawing + name)?.Attribute("val");
+            return int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var raw)
+                ? Math.Clamp(raw / 100000d, -10, 10)
+                : fallback;
+        }
+        rgb = DrawingMlColorTransform.Apply(rgb,
+            lumMod: Percentage("lumMod", 1), lumOff: Percentage("lumOff", 0),
+            tint: Percentage("tint", 1), shade: Percentage("shade", 1),
+            satMod: Percentage("satMod", 1), hueMod: Percentage("hueMod", 1));
+        return new CellColor(rgb.R, rgb.G, rgb.B);
     }
 
 }
