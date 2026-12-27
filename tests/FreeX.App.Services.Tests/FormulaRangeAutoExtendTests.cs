@@ -45,6 +45,41 @@ public sealed class FormulaRangeAutoExtendTests
     }
 
     [Theory]
+    [InlineData("SUM(Table1[B2:B4])+SUM(B2:B4)", "SUM(Table1[B2:B4])+SUM(B2:B5)")]
+    [InlineData("SUM(Table1[[#All],[B2:B4]])+SUM($B$2:$B$4)", "SUM(Table1[[#All],[B2:B4]])+SUM($B$2:$B$5)")]
+    [InlineData("SUM('Name B2:B4'!A1)+SUM(B2:B4)", "SUM('Name B2:B4'!A1)+SUM(B2:B5)")]
+    [InlineData("SUM('O''Brien B2:B4'!A1)+SUM(B2:B4)", "SUM('O''Brien B2:B4'!A1)+SUM(B2:B5)")]
+    [InlineData("SUM(B2:B4)&\"B2:B4 \"\"B2:B4\"\"\"", "SUM(B2:B5)&\"B2:B4 \"\"B2:B4\"\"\"")]
+    [InlineData("SUM(Other!B2:B4)+SUM(B2:B4)", "SUM(Other!B2:B4)+SUM(B2:B5)")]
+    public void Extension_OnlyRewritesLocalRangesOutsideQuotedAndStructuredReferences(string formula, string expected)
+    {
+        var (_, sheet) = CreateSession();
+        sheet.SetCell(new CellAddress(sheet.Id, 6, 2), Cell.FromFormula(formula));
+
+        var plan = FormulaRangeAutoExtender.TryPlan(
+            sheet, new CellAddress(sheet.Id, 5, 2), Cell.FromValue(new NumberValue(4)), previousCell: null);
+
+        plan.Should().NotBeNull();
+        plan!.Value.Address.Should().Be(new CellAddress(sheet.Id, 6, 2));
+        plan.Value.NewCell.FormulaText.Should().Be(expected);
+    }
+
+    [Theory]
+    [InlineData("SUM(Table1[B2:B4])")]
+    [InlineData("SUM(Table1[[#All],[B2:B4]])")]
+    [InlineData("SUM('Name B2:B4'!A1)")]
+    [InlineData("SUM(Other!B2:B4)")]
+    public void Extension_DoesNotPlanWhenOnlyNonLocalOrQuotedReferencesMatch(string formula)
+    {
+        var (_, sheet) = CreateSession();
+        sheet.SetCell(new CellAddress(sheet.Id, 6, 2), Cell.FromFormula(formula));
+
+        FormulaRangeAutoExtender.TryPlan(
+            sheet, new CellAddress(sheet.Id, 5, 2), Cell.FromValue(new NumberValue(4)), previousCell: null)
+            .Should().BeNull();
+    }
+
+    [Theory]
     [InlineData("text")]
     [InlineData("=1+1")]
     public void NonNumberEntries_DoNotExtend(string typed)
