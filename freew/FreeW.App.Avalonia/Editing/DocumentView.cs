@@ -2128,7 +2128,7 @@ public sealed partial class DocumentView : Control
     /// </summary>
     public (int SectionIndex, bool IsFooter, HeaderFooterSlotKind Slot, int ParaIdx, int Offset)? HeaderFooterCaretInfo =>
         _hfCaret is { } hc
-            ? (hc.Target.SectionIndex,
+            ? (hc.Target.DisplaySectionIndex,
                 HeaderFooterDialogPlanner.IsFooterSlot(hc.Target.Slot),
                 hc.Target.Slot,
                 hc.Target.ParaIdx,
@@ -2289,6 +2289,7 @@ public sealed partial class DocumentView : Control
     private static bool SameHfStory(HfTarget left, HfTarget right) =>
         left.SectionIndex == right.SectionIndex
         && left.UseFinalSectionStore == right.UseFinalSectionStore
+        && left.DisplaySectionIndex == right.DisplaySectionIndex
         && left.Slot == right.Slot;
 
     private HeaderFooterTextRange? NormalizedHfSelection()
@@ -9891,10 +9892,14 @@ public sealed partial class DocumentView : Control
     /// store either as the document-level final-section store (which the document-level Header/Footer views
     /// alias) or by reference-equality with a section's own store.
     /// </summary>
-    private HfTarget MakeHfTarget(
-        SectionHeadersFooters sectionHf,
-        HeaderFooterSlotKind slot,
-        int paraIdx)
+    private HfTarget MakeHfTarget(int logicalSection, HeaderFooterSlotKind slot, int paraIdx)
+    {
+        var owner = HeaderFooterPagePlanner.ResolveSlotOwner(_doc.Sections, logicalSection, slot);
+        var target = MakeHfTarget(owner, slot, paraIdx);
+        return target with { LogicalSectionIndex = logicalSection };
+    }
+
+    private HfTarget MakeHfTarget(SectionHeadersFooters sectionHf, HeaderFooterSlotKind slot, int paraIdx)
     {
         if (ReferenceEquals(sectionHf, _doc.FinalSectionHeadersFooters))
             return new HfTarget(_doc.Sections.Count - 1, UseFinalSectionStore: true, slot, paraIdx);
@@ -9903,21 +9908,17 @@ public sealed partial class DocumentView : Control
             if (ReferenceEquals(_doc.Sections[i].HeadersFooters, sectionHf))
                 return new HfTarget(i, UseFinalSectionStore: false, slot, paraIdx);
         }
-        // Defensive fallback: treat as the final-section store.
-        return new HfTarget(_doc.Sections.Count - 1, UseFinalSectionStore: true, slot, paraIdx);
+        throw new InvalidOperationException("Header/footer store is not owned by a document section.");
     }
 
     /// <summary>
     /// AV-HFEDIT: true when the active header/footer caret targets the given resolved store + slot. Used so
     /// the layout still emits an (empty) editable band for a freshly-clicked or just-emptied slot.
     /// </summary>
-    private bool HfCaretTargets(SectionHeadersFooters sectionHf, HeaderFooterSlotKind slot)
-    {
-        if (_hfCaret is not { } hc || hc.Target.Slot != slot)
-            return false;
-        var caretStore = ResolveHfStore(hc.Target);
-        return ReferenceEquals(caretStore, sectionHf);
-    }
+    private bool HfCaretTargets(int logicalSection, HeaderFooterSlotKind slot) =>
+        _hfCaret is { } caret
+        && caret.Target.Slot == slot
+        && caret.Target.DisplaySectionIndex == logicalSection;
 
     /// <summary>
     /// Pre-computes the header/footer render items for each page in PrintLayout mode.
@@ -9991,15 +9992,15 @@ public sealed partial class DocumentView : Control
 
             // AV-HFEDIT: emit an empty (but editable) band when the H/F caret is active in this slot even if
             // the slot has no visible content yet — so a freshly-clicked/empty header still renders + edits.
-            var headerActive = header is not null && (!header.IsEmpty || HfCaretTargets(sectionHf, headerSlot));
-            var footerActive = footer is not null && (!footer.IsEmpty || HfCaretTargets(sectionHf, footerSlot));
+            var headerActive = header is not null && (!header.IsEmpty || HfCaretTargets(pageSection.SectionIndex, headerSlot));
+            var footerActive = footer is not null && (!footer.IsEmpty || HfCaretTargets(pageSection.SectionIndex, footerSlot));
 
             // Emit header.
             if (headerActive)
             {
                 var hfY = pageTop + headerDistDip;
                 EmitHfParagraphs(header!, hfY, hfWidth, pageNumberText, _pageCount,
-                    pi => MakeHfTarget(sectionHf, headerSlot, pi),
+                    pi => MakeHfTarget(pageSection.SectionIndex, headerSlot, pi),
                     slots.HeaderSlot,
                     pi + 1,
                     pageSection.SectionIndex + 1,
@@ -10021,7 +10022,7 @@ public sealed partial class DocumentView : Control
                 var footerStartLeader = _tabLeaderSpans.Count;
                 var footerBottomEdge = pageBottom - footerDistDip;
                 var footerEndY = EmitHfParagraphs(footer!, footerBottomEdge, hfWidth, pageNumberText, _pageCount,
-                    pi => MakeHfTarget(sectionHf, footerSlot, pi),
+                    pi => MakeHfTarget(pageSection.SectionIndex, footerSlot, pi),
                     slots.FooterSlot,
                     pi + 1,
                     pageSection.SectionIndex + 1,
@@ -28916,7 +28917,7 @@ public sealed partial class DocumentView : Control
         }
 
         PlaceCaretInHeaderFooter(new HfTarget(
-            SectionIndex: -1,
+            SectionIndex: _doc.Sections.Count - 1,
             UseFinalSectionStore: true,
             Slot: slot,
             ParaIdx: 0), 0);
@@ -35790,7 +35791,11 @@ public sealed partial class DocumentView : Control
         int SectionIndex,
         bool UseFinalSectionStore,
         HeaderFooterSlotKind Slot,
-        int ParaIdx);
+        int ParaIdx,
+        int LogicalSectionIndex = -1)
+    {
+        public int DisplaySectionIndex => LogicalSectionIndex >= 0 ? LogicalSectionIndex : SectionIndex;
+    }
 
     /// <summary>
     /// Resolves an <see cref="HfTarget"/> to the live <see cref="SectionHeadersFooters"/> store it addresses,

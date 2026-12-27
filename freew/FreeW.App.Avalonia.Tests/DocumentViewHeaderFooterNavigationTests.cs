@@ -1,0 +1,101 @@
+using Avalonia;
+using FreeW.App.Avalonia.Editing;
+using FreeW.App.Presentation.Ribbon;
+using FreeW.Core.Model;
+
+namespace FreeW.App.Avalonia.Tests;
+
+public sealed class DocumentViewHeaderFooterNavigationTests
+{
+    [Theory]
+    [InlineData(HeaderFooterSlotKind.Header)]
+    [InlineData(HeaderFooterSlotKind.Footer)]
+    [InlineData(HeaderFooterSlotKind.FirstHeader)]
+    [InlineData(HeaderFooterSlotKind.FirstFooter)]
+    [InlineData(HeaderFooterSlotKind.EvenHeader)]
+    [InlineData(HeaderFooterSlotKind.EvenFooter)]
+    public async Task Navigation_keeps_logical_section_and_edits_the_linked_owner(HeaderFooterSlotKind slot)
+    {
+        Assert.True(await HeadlessUiThread.Run(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            doc.Page.DifferentFirstPage = true;
+            doc.Page.DifferentOddEvenPages = true;
+            var first = new Section(new PageSettings { DifferentFirstPage = true, DifferentOddEvenPages = true }, SectionBreakKind.NextPage);
+            var second = new Section(new PageSettings { DifferentFirstPage = true, DifferentOddEvenPages = true }, SectionBreakKind.NextPage);
+            var inherited = new HeaderFooter("Inherited");
+            HeaderFooterDialogPlanner.SetSlot(first.HeadersFooters, slot, inherited);
+            HeaderFooterDialogPlanner.SetSlot(doc.FinalSectionHeadersFooters, slot, new HeaderFooter("Final"));
+            static Paragraph Page(string text, Section? section = null) => new(text)
+            {
+                Formatting = ParagraphFormatting.Default with { PageBreakBefore = true },
+                SectionBreak = section
+            };
+            doc.Blocks.Add(new Paragraph("First body"));
+            doc.Blocks.Add(Page("First page two"));
+            doc.Blocks.Add(Page("First page three", first));
+            doc.Blocks.Add(new Paragraph("Second body"));
+            doc.Blocks.Add(Page("Second page two"));
+            doc.Blocks.Add(Page("Second page three", second));
+            doc.Blocks.Add(new Paragraph("Third body"));
+            doc.Blocks.Add(Page("Third page two"));
+            doc.Blocks.Add(Page("Third page three"));
+
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(900, 5000));
+            view.EditHeaderFooterSlot(slot);
+            Assert.Equal(2, view.ActiveHeaderFooterSectionSlot.SectionIndex);
+            view.MoveHeaderFooterSection(-1);
+            Assert.Equal(1, view.ActiveHeaderFooterSectionSlot.SectionIndex);
+            Assert.Equal(slot, view.ActiveHeaderFooterSectionSlot.Slot);
+            Assert.True(view.ActiveHeaderFooterSectionSlot.IsLinkedToPrevious);
+            Assert.Null(HeaderFooterDialogPlanner.GetSlot(second.HeadersFooters, slot));
+            Assert.Equal(1, view.HeaderFooterCaretInfo!.Value.SectionIndex);
+
+            // A pointer hit on the second section must retain its logical identity even
+            // though the displayed slot is stored in the first section.
+            var lines = view.HeaderFooterItemsFull.Where(item => item.Text == "Inherited").OrderBy(item => item.Y).ToArray();
+            Assert.True(lines.Length >= 2);
+            Assert.True(view.HitTestHeaderFooterForTest(new Point(lines[1].X + 5, lines[1].Y + 4)));
+            Assert.Equal(1, view.ActiveHeaderFooterSectionSlot.SectionIndex);
+            view.InsertText("X");
+            Assert.StartsWith("X", inherited.Paragraphs[0].PlainText);
+            Assert.Null(HeaderFooterDialogPlanner.GetSlot(second.HeadersFooters, slot));
+            view.MoveHeaderFooterSection(-1);
+            Assert.Equal(0, view.ActiveHeaderFooterSectionSlot.SectionIndex);
+            view.MoveHeaderFooterSection(-1);
+            Assert.Equal(0, view.ActiveHeaderFooterSectionSlot.SectionIndex);
+            view.MoveHeaderFooterSection(1);
+            Assert.Equal(1, view.ActiveHeaderFooterSectionSlot.SectionIndex);
+            view.MoveHeaderFooterSection(1);
+            Assert.Equal(2, view.ActiveHeaderFooterSectionSlot.SectionIndex);
+            view.MoveHeaderFooterSection(1);
+            Assert.Equal(2, view.ActiveHeaderFooterSectionSlot.SectionIndex);
+        }));
+    }
+
+    [Fact]
+    public async Task Navigation_falls_back_to_default_slot_when_destination_does_not_use_variants()
+    {
+        Assert.True(await HeadlessUiThread.Run(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            var first = new Section(new PageSettings(), SectionBreakKind.NextPage);
+            doc.Page.DifferentFirstPage = true;
+            doc.FirstFooter = new HeaderFooter("First footer");
+            first.HeadersFooters.Footer = new HeaderFooter("Default footer");
+            doc.Blocks.Add(new Paragraph("First") { SectionBreak = first });
+            doc.Blocks.Add(new Paragraph("Last"));
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(900, 3000));
+            view.EditHeaderFooterSlot(HeaderFooterSlotKind.FirstFooter);
+            view.MoveHeaderFooterSection(-1);
+            Assert.Equal(0, view.ActiveHeaderFooterSectionSlot.SectionIndex);
+            Assert.Equal(HeaderFooterSlotKind.Footer, view.ActiveHeaderFooterSectionSlot.Slot);
+        }));
+    }
+}
