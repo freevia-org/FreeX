@@ -103,6 +103,7 @@ public sealed class R208_WorkbookCommandDeclaresNoOpContractTests
         ["AddThreadedCommentReplyCommand"] =
             "returns ThreadedCommentNotFound when there is no thread, and otherwise always appends "
             + "the reply -- an empty reply is still a reply",
+        ["AddTableSlicerCommand"] = "Workbook.Slicers.Add is unconditional once the guards pass",
         ["AddTimelineCommand"] = "Workbook.Timelines.Add is unconditional",
         ["AddWordArtCommand"] = "sheet.DrawingShapes.Add is unconditional once the guards pass",
         ["CreateStructuredTableCommand"] = "always constructs and inserts a StructuredTableModel",

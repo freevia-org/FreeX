@@ -197,4 +197,67 @@ public sealed class FreeXR13S4Tests
         ySplit.Should().Be(expectedYSplitTwips);
         xSplit.Should().Be(expectedXSplitTwips);
     }
+
+    [Theory]
+    [InlineData("D4", "A1:B2 D4:E5", "1")]
+    [InlineData("A1", "A1:B2 D4", null)]
+    [InlineData("C1", "A1 C:D", "1")]
+    [InlineData("A3", "3:4", null)]
+    [InlineData("A1", "A1:XFD1048576", null)]
+    public void SavedSelection_RoundTripsThroughLoadAndSave(string activeCell, string sqref, string? activeCellId)
+    {
+        var workbook = new Workbook("Selection");
+        var sheet = workbook.AddSheet("Data");
+        var active = CellAddress.Parse(activeCell, sheet.Id);
+        sheet.SetCell(active, new TextValue("value"));
+        sheet.ActiveRow = active.Row;
+        sheet.ActiveCol = active.Col;
+        sheet.SavedSelectionRanges = sqref.Split(' ')
+            .Select(token => XlsxSqrefParser.TryParseRangeToken(token, sheet.Id, out var range)
+                ? range
+                : throw new InvalidOperationException(token))
+            .ToArray();
+
+        using var saved = new MemoryStream();
+        new XlsxFileAdapter().Save(workbook, saved);
+
+        var selection = ReadPrimarySelection(saved.ToArray(), "xl/worksheets/sheet1.xml")!;
+        selection.Attribute("activeCell")!.Value.Should().Be(activeCell);
+        selection.Attribute("sqref")!.Value.Should().Be(sqref);
+        selection.Attribute("activeCellId")?.Value.Should().Be(activeCellId);
+
+        saved.Position = 0;
+        var reloaded = new XlsxFileAdapter().Load(saved).GetSheetAt(0);
+        reloaded.ActiveRow.Should().Be(active.Row);
+        reloaded.ActiveCol.Should().Be(active.Col);
+        reloaded.SavedSelectionRanges!
+            .Select(range => (range.Start.Row, range.Start.Col, range.End.Row, range.End.Col))
+            .Should().Equal(sheet.SavedSelectionRanges
+                .Select(range => (range.Start.Row, range.Start.Col, range.End.Row, range.End.Col)));
+    }
+
+    [Fact]
+    public void SavedSelection_WithoutTheActiveCell_IsNotWritten()
+    {
+        var sourceBytes = SetMultiAreaSelection(CreateSourcePackage(), activeCell: "D4", sqref: "A1:B2 D4:E5", activeCellId: "1");
+        var adapter = new XlsxFileAdapter();
+        Workbook workbook;
+        using (var source = new MemoryStream(sourceBytes, writable: false))
+            workbook = adapter.Load(source);
+        PrepareLoadedWorkbookForEdit(workbook);
+
+        // The active cell moved, but the saved areas were never updated with it.
+        var sheet = workbook.GetSheetAt(0);
+        sheet.ActiveRow = 9;
+        sheet.ActiveCol = 9;
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new TextValue("patched value"));
+
+        using var saved = new MemoryStream();
+        adapter.Save(workbook, saved);
+
+        var selection = ReadPrimarySelection(saved.ToArray(), "xl/worksheets/sheet1.xml")!;
+        selection.Attribute("activeCell")!.Value.Should().Be("I9");
+        selection.Attribute("sqref")!.Value.Should().Be("I9");
+        selection.Attribute("activeCellId").Should().BeNull();
+    }
 }

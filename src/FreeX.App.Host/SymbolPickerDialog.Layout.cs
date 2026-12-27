@@ -18,7 +18,7 @@ public sealed partial class SymbolPickerDialog
 
     private UIElement CreateDialogContent()
     {
-        var recentSymbols = SymbolPickerCatalogPlanner.DefaultRecentSymbols.ToList();
+        var recentSymbols = SymbolPickerCatalogPlanner.GetRecentSymbols().ToList();
         var symbolItems = new ObservableCollection<SymbolPickerCatalogEntry>();
         var recentItems = new ObservableCollection<SymbolPickerCatalogEntry>();
         var selectedCode = new TextBox { Width = 96, Text = SymbolPickerCatalogPlanner.FormatCodeText(SelectedSymbol) };
@@ -102,6 +102,7 @@ public sealed partial class SymbolPickerDialog
                 recentSymbols,
                 SelectedSymbol,
                 12).ToList();
+            SymbolPickerCatalogPlanner.SetRecentSymbols(recentSymbols);
             PopulateRecent();
             DialogResult = true;
         }
