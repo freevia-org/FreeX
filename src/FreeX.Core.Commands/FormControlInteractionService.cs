@@ -328,44 +328,41 @@ public static class FormControlInteractionService
         SheetId sheetId,
         Workbook workbook)
     {
+        var current = ResolveCurrentValue(control, sheetId, workbook);
         var increment = Math.Max(1, control.Increment ?? 1);
+        var target = Math.Clamp((long)current + (long)delta * increment, int.MinValue, int.MaxValue);
+        return CreateSetValueCommand(control, (int)target, sheetId, workbook);
+    }
+
+    /// <summary>Resolves the current linked value before falling back to the control's cached value.</summary>
+    public static int ResolveCurrentValue(FormControlModel control, SheetId sheetId, Workbook workbook)
+    {
+        if (TryResolveLinkedCell(control.LinkedCell, sheetId, workbook, out var address) &&
+            workbook.GetSheet(address.Sheet)?.GetValue(address) is NumberValue number &&
+            double.IsFinite(number.Value))
+            return (int)Math.Clamp(Math.Round(number.Value), int.MinValue, int.MaxValue);
+        return control.Value ?? control.Min ?? 0;
+    }
+
+    /// <summary>Sets a spinner or scrollbar value and writes the linked cell as one undoable edit.</summary>
+    public static IWorkbookCommand? CreateSetValueCommand(
+        FormControlModel control, int value, SheetId sheetId, Workbook workbook)
+    {
         var min = control.Min ?? 0;
         var max = control.Max ?? 30000;
-
-        // NN4: prefer the linked cell's current numeric value as the step base so that
-        // externally-set cell values (via formula or direct edit) are honoured, matching Excel.
-        // Fall back to control.Value only when the linked cell is absent or non-numeric.
-        var current = control.Value ?? 0;
-        if (TryResolveLinkedCell(control.LinkedCell, sheetId, workbook, out var address))
-        {
-            var sheet = workbook.GetSheet(address.Sheet);
-            var cell = sheet?.GetCell(address);
-            if (cell?.Value is NumberValue nv)
-                current = (int)Math.Round(nv.Value);
-        }
-
-        var hasLinkedCell = TryResolveLinkedCell(control.LinkedCell, sheetId, workbook, out address);
-
-        // Verify the write is actually allowed BEFORE mutating control.Value — otherwise a
-        // protection rejection would leave the spinner/scroll-bar showing the stepped value with
-        // no repair path even though the linked cell never changed. A control with NO linked cell
-        // has nothing to protect (nothing is written), so it must still step below — only an
-        // actually-BLOCKED write to a resolvable linked cell skips the mutation entirely.
+        var hasLinkedCell = TryResolveLinkedCell(control.LinkedCell, sheetId, workbook, out var address);
         if (hasLinkedCell && !CanWriteLinkedCell(workbook, address))
             return null;
 
         var priorValue = control.Value;
-        var newValue = ClampToRange(current + delta * increment, min, max);
+        var newValue = ClampToRange(value, min, max);
         control.Value = newValue;
-
-        // No linked cell → nothing to write; the model step above is the whole of Excel's
-        // behaviour here, so no undoable command is produced.
         if (!hasLinkedCell)
             return null;
 
         var cellEdit = EditCellsCommand.ForValue(address.Sheet, address, new NumberValue(newValue));
         return FormControlInteractionCommand.Wrap(
-            control, cellEdit, "Step Spinner",
+            control, cellEdit, control.Kind == FormControlKind.ScrollBar ? "Set Scroll Bar" : "Step Spinner",
             control.IsChecked, priorValue, control.SelectedIndex);
     }
 

@@ -98,9 +98,9 @@ def nodes():
             pass
 
 
-def source_position():
+def source_position(text="NativeDragSource"):
     for node in nodes():
-        if (node.name or "").startswith("Paragraph ") and "NativeDragSource" in node.name:
+        if (node.name or "").startswith("Paragraph ") and text in node.name:
             rect = node.queryComponent().getExtents(pyatspi.DESKTOP_COORDS)
             if rect.width > 0 and rect.height > 0:
                 return rect.x + min(25, rect.width // 2), rect.y + rect.height // 2
@@ -116,6 +116,24 @@ def fixture(path, text="NativeDragSource"):
         z.writestr("_rels/.rels", '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
                    '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>')
         z.writestr("word/document.xml", f'<w:document xmlns:w="{ns}"><w:body><w:p><w:r><w:t>{text}</w:t></w:r></w:p><w:sectPr/></w:body></w:document>')
+
+
+def table_fixture(path):
+    fixture(path, "TableDragPlaceholder")
+    with zipfile.ZipFile(path) as source:
+        entries = [(entry, source.read(entry)) for entry in source.namelist()]
+    def paragraph(text):
+        return f"<w:p><w:r><w:t>{text}</w:t></w:r></w:p>"
+    def table(content):
+        return ('<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="6000"/></w:tblGrid>'
+                '<w:tr><w:tc><w:tcPr/>' + content + '</w:tc></w:tr></w:tbl>')
+    body = table(paragraph("CellDragSource")) + table(table(paragraph("NestedDragSource")) + paragraph(""))
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as output:
+        for name, data in entries:
+            if name == "word/document.xml":
+                data = ('<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+                        '<w:body>' + body + '<w:sectPr/></w:body></w:document>').encode()
+            output.writestr(name, data)
 
 
 def drops():
@@ -228,6 +246,38 @@ try:
         return False
 
     wait(file_opened, "incoming document URI GTK drop")
+
+    table_path = os.path.join(state, "tables.docx")
+    table_fixture(table_path)
+    processes.append(subprocess.Popen([app, table_path]))
+    table_window = wait(lambda: cmd("xdotool", "search", "--onlyvisible", "--pid",
+                                    str(processes[-1].pid)).splitlines(), "table window")[0]
+    cmd("xdotool", "windowsize", table_window, "820", "850", "windowmove", table_window, "0", "0")
+    for index, word in enumerate(("CellDragSource", "NestedDragSource"), 2):
+        tx, ty = wait(lambda: source_position(word), word + " paragraph")
+        cmd("xdotool", "windowfocus", table_window, "mousemove", "--sync", str(tx), str(ty),
+            "click", "1", "key", "Home", "shift+End")
+        time.sleep(0.4)
+        cmd("xdotool", "mousedown", "1")
+        try:
+            for step in range(1, 17):
+                cmd("xdotool", "mousemove", "--sync", str(tx + (1200 - tx) * step // 16),
+                    str(ty + (400 - ty) * step // 16))
+                time.sleep(0.1)
+            time.sleep(0.7)
+        finally:
+            cmd("xdotool", "mouseup", "1")
+        result = wait(lambda: drops()[index] if len(drops()) > index else None, word + " move")
+        if result != {"text": word, "move": True}:
+            raise RuntimeError(f"Unexpected table move: {result}")
+        time.sleep(1)
+        cmd("xdotool", "windowfocus", table_window, "key", "ctrl+s")
+        def removed():
+            with zipfile.ZipFile(table_path) as z:
+                root = ET.fromstring(z.read("word/document.xml"))
+            return word not in "".join(t.text or "" for t in root.iter(
+                "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}t"))
+        wait(removed, word + " source deletion")
     print("freew_native_xdnd_smoke=passed")
 finally:
     subprocess.run(["xdotool", "mouseup", "1"], check=False)

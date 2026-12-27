@@ -43,8 +43,9 @@ internal sealed class WorkbookSnapshot
             text.Replace("\r\n", "\n"), @"^[^\n:]{1,80}:\n", "<author>:\n");
 
     // ClosedXML does not read charts, so take them from the package: for each chart, the ranges
-    // its series point at. Inserting or deleting rows under a chart has to move them the way Excel
-    // does. Where a new chart is placed is a layout choice and is not compared.
+    // its series point at, its plot types and whether it has a legend. Inserting or deleting rows
+    // under a chart has to move the ranges the way Excel does. Where a new chart is placed is a
+    // layout choice and is not compared.
     private void CaptureCharts(string path)
     {
         using var zip = System.IO.Compression.ZipFile.OpenRead(path);
@@ -105,8 +106,11 @@ internal sealed class WorkbookSnapshot
                         continue;
                     var chartTarget = drawingRels?.Descendants(pkg + "Relationship").FirstOrDefault(r => (string?)r.Attribute("Id") == chartRid)?.Attribute("Target")?.Value;
                     var chart = chartTarget is null ? null : Doc(Resolve(drawingDir, chartTarget));
-                    var refs = chart?.Descendants(c + "f").Select(f => NormalizeFormula(f.Value)).ToList() ?? [];
-                    Add("chart", sheetEl.Attribute("name")!.Value, $"#{chartIndex++}", string.Join(";", refs));
+                    var refs = chart?.Descendants(c + "ser").SelectMany(ser => ser.Descendants(c + "f")).Select(f => NormalizeFormula(f.Value)).ToList() ?? [];
+                    var plot = chart?.Descendants(c + "plotArea").FirstOrDefault();
+                    var types = plot?.Elements().Where(e => e.Name.LocalName.EndsWith("Chart", StringComparison.Ordinal)).Select(e => e.Name.LocalName).ToList() ?? [];
+                    var legend = chart?.Descendants(c + "legend").Any() == true ? "legend" : "no legend";
+                    Add("chart", sheetEl.Attribute("name")!.Value, $"#{chartIndex++}", $"{string.Join("+", types)} {legend} {string.Join(";", refs)}");
                 }
             }
         }
