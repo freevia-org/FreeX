@@ -66,8 +66,7 @@ public sealed partial class DocumentView
         }
         catch (Exception)
         {
-            // An X11 drag session that fails (lost selection owner, closed display) leaves the source
-            // intact; nothing awaits this boundary, so the failure must stop here.
+            // Native drag cleanup must not escape the input event boundary.
         }
     }
 

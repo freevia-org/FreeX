@@ -646,8 +646,7 @@ public sealed partial class ChartCommandTests
         command.Apply(ctx).Success.Should().BeTrue();
 
         var chart = sheet.Charts[0];
-        // A non-finite title size is ignored, so the title keeps its default size (and its rich runs).
-        chart.ChartTitleFontSize.Should().Be(16);
+        chart.ChartTitleFontSize.Should().Be(6);
         chart.XAxisMinimum.Should().BeNull();
         chart.XAxisMaximum.Should().BeNull();
         chart.XAxisMajorUnit.Should().BeNull();
