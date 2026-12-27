@@ -392,6 +392,7 @@ public class ProtectionGuardCoverageTests
         ["ReapplyStructuredTableStyleCommand"] = "Table style reapply; audit pending.",
         ["RefreshStructuredTableTotalsCommand"] = "Table totals refresh; audit pending.",
         ["SetStructuredTableTotalsRowCommand"] = "Table totals row; audit pending.",
+        ["SetStructuredTableHeaderRowCommand"] = "Table header row; audit pending.",
 
         // Outline / group commands — require group state; audit pending
         ["GroupRowsCommand"] = "Row group; requires ungrouped rows; audit pending.",

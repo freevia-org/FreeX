@@ -41,6 +41,14 @@ internal static class Input
 
     public static void EnsureForeground(IAppDriver app)
     {
+        EnsureForegroundWindow(app);
+        // Keytips, Ctrl+Shift+# and typed text are read through the input language. Someone typing
+        // Cyrillic elsewhere switches it for every window, and then Excel misses the keystrokes.
+        KeyInjector.EnsureUsInputLanguage();
+    }
+
+    private static void EnsureForegroundWindow(IAppDriver app)
+    {
         // A dialog owned by the app may legitimately be in front; only refocus when another process is.
         if (Win32.IsForegroundProcess(app.ProcessId))
         {

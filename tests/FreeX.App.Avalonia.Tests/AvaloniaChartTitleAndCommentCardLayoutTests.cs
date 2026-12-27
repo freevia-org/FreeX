@@ -232,6 +232,8 @@ public sealed class AvaloniaChartTitleAndCommentCardLayoutTests
             var y = canvas.Children.OfType<TextBlock>().Single(item => item.Text == "Revenue");
             x.FontSize.Should().Be(18);
             y.FontSize.Should().Be(9);
+            x.FontWeight.Should().Be(FontWeight.Normal);
+            y.FontWeight.Should().Be(FontWeight.Normal);
             ((ISolidColorBrush)x.Foreground!).Color.Should().Be(Color.FromRgb(210, 20, 40));
             ((ISolidColorBrush)y.Foreground!).Color.Should().Be(Color.FromRgb(20, 80, 210));
             ((RotateTransform)x.RenderTransform!).Angle.Should().Be(45);
@@ -607,4 +609,72 @@ public sealed class AvaloniaChartTitleAndCommentCardLayoutTests
         }, CancellationToken.None);
     }
 
+
+    [Fact]
+    public async Task AxisTitle_RendersIndividualDrawingMlRuns()
+    {
+        await Session.Dispatch(() =>
+        {
+            var chart = new ChartModel
+            {
+                Type = ChartType.Column,
+                ShowLegend = false,
+                XAxisTitle = "Net revenue",
+                XAxisTitleVerbatimXml = """
+                    <c:title xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart"
+                             xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">
+                      <c:tx><c:rich><a:p>
+                        <a:r><a:rPr b="1" sz="1100"><a:solidFill><a:srgbClr val="D21428"/></a:solidFill></a:rPr><a:t>Net </a:t></a:r>
+                        <a:r><a:rPr i="1" u="sng" strike="sngStrike" baseline="30000" sz="1400"/><a:t>revenue</a:t></a:r>
+                      </a:p></c:rich></c:tx>
+                    </c:title>
+                    """
+            };
+            var request = new ChartLayoutRequest
+            {
+                Chart = chart, Categories = ["A", "B"],
+                Series = [new ChartSeriesData { SeriesIndex = 0, Name = "S", Values = [1, 2] }],
+                PlotArea = new PlotRect(40, 20, 240, 150), TextMeasurer = new AvaloniaTextMeasurer()
+            };
+            var canvas = new AvaloniaChartRenderer(chart, WorkbookTheme.Office)
+                .Render(ChartLayoutEngine.Layout(request), 320, 220);
+            var title = canvas.Children.OfType<TextBlock>().Single(item =>
+                item.Inlines?.OfType<global::Avalonia.Controls.Documents.Run>().Any(run => run.Text == "Net ") == true);
+            var runs = title.Inlines!.OfType<global::Avalonia.Controls.Documents.Run>().ToArray();
+            runs.Should().HaveCount(2);
+            runs[0].FontWeight.Should().Be(FontWeight.Bold);
+            ((ISolidColorBrush)runs[0].Foreground!).Color.Should().Be(Color.FromRgb(210, 20, 40));
+            runs[1].FontStyle.Should().Be(FontStyle.Italic);
+            runs[1].TextDecorations.Should().HaveCount(2);
+            runs[1].BaselineAlignment.Should().Be(BaselineAlignment.Superscript);
+            runs[1].FontSize.Should().Be(14);
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task AxisTitle_UsesCurrentTextWhenRichXmlIsStale()
+    {
+        await Session.Dispatch(() =>
+        {
+            var chart = new ChartModel
+            {
+                Type = ChartType.Column, ShowLegend = false, XAxisTitle = "Updated",
+                XAxisTitleVerbatimXml = """
+                    <c:title xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart"
+                             xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">
+                      <c:tx><c:rich><a:p><a:r><a:t>Old</a:t></a:r></a:p></c:rich></c:tx>
+                    </c:title>
+                    """
+            };
+            var request = new ChartLayoutRequest
+            {
+                Chart = chart, Categories = ["A"],
+                Series = [new ChartSeriesData { SeriesIndex = 0, Name = "S", Values = [1] }],
+                PlotArea = new PlotRect(40, 20, 240, 150), TextMeasurer = new AvaloniaTextMeasurer()
+            };
+            var canvas = new AvaloniaChartRenderer(chart, WorkbookTheme.Office)
+                .Render(ChartLayoutEngine.Layout(request), 320, 220);
+            canvas.Children.OfType<TextBlock>().Should().ContainSingle(item => item.Text == "Updated");
+        }, CancellationToken.None);
+    }
 }

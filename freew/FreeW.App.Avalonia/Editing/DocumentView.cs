@@ -23934,9 +23934,26 @@ public sealed partial class DocumentView : Control
 
     private long _typingVersion;
     private long _typingTime;
-    private DocPosition _typingCaret;
+    private object? _typingCaret;
 
     public void EndTypingUndoGroup() => _typingVersion = 0;
+
+    private object? CaptureTypingCaret()
+    {
+        if (SelectedCellRange is not null)
+            return null;
+        if (_shapeCaret is { } shape)
+            return CurrentShapeTextSelection is null
+                ? ("shape", (shape, string.Join(",", _activeShapeTextChildPath ?? []))) : null;
+        if (_nestedCaret is { } nested)
+            return _nestedBlockAnchor is null && !HasNestedSelection()
+                ? ("nested", (nested.Block, nested.Paragraph, nested.Offset)) : null;
+        if (_cellCaret is { } cell)
+            return HasCellTextSelection() ? null : (object)("cell", cell);
+        if (_hfCaret is { } hf)
+            return _hfSelectionAnchor is { } anchor && !anchor.Equals(hf) ? null : ("header-footer", hf);
+        return NormalizedSelection() is null ? (object)("body", _caret) : null;
+    }
 
     protected override void OnTextInput(TextInputEventArgs e)
     {
@@ -23954,38 +23971,31 @@ public sealed partial class DocumentView : Control
             return;
         }
 
-        if (_shapeCaret is not null)
-        {
-            if (!string.IsNullOrEmpty(e.Text) && e.Text != "\r" && e.Text != "\n")
-                InsertText(e.Text);
-            e.Handled = true;
-            return;
-        }
-
         if (string.IsNullOrEmpty(e.Text) || e.Text == "\r" || e.Text == "\n")
             return;
 
-        if (e.Text.Length == 1 && !CanFillLegacyFieldAtCaret() && TryAutoCorrect(e.Text[0]))
+        if (_shapeCaret is null && e.Text.Length == 1 && !CanFillLegacyFieldAtCaret() && TryAutoCorrect(e.Text[0]))
         {
             EndTypingUndoGroup();
             e.Handled = true;
             return;
         }
 
-        var bodyTyping = _cellCaret is null && _nestedCaret is null && _hfCaret is null
-            && e.Text.Length == 1 && !char.IsControl(e.Text[0]);
+        var singleCharacter = e.Text.Length == 1 && !char.IsControl(e.Text[0]);
+        var location = CaptureTypingCaret();
         var before = _bus.HistoryVersion;
         var now = Environment.TickCount64;
-        var adjacent = bodyTyping && _typingVersion != 0 && before == _typingVersion
-            && _caret.Equals(_typingCaret) && NormalizedSelection() is null && now - _typingTime <= 1500;
+        var adjacent = singleCharacter && location is not null && _typingVersion != 0 && before == _typingVersion
+            && location.Equals(_typingCaret) && now - _typingTime <= 1500;
         InsertText(e.Text);
         var after = _bus.HistoryVersion;
-        if (bodyTyping && after != before && !_bus.IsUndoGroupOpen)
+        var end = CaptureTypingCaret();
+        if (singleCharacter && end is not null && after != before && !_bus.IsUndoGroupOpen)
         {
             if (adjacent)
                 _bus.TryCoalesceTyping(before, after);
             _typingVersion = _bus.HistoryVersion;
-            _typingCaret = _caret;
+            _typingCaret = end;
             _typingTime = now;
         }
         else

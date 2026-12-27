@@ -437,6 +437,7 @@ public static class FreeXRibbonDefinition
                 .Medium("Convert to Range", "Convert to Range", Ico.Refresh, "G"))
             .Group("TableDesignStyleOptionsGroup", "Style Options", null, priority: 160,
                 g => g
+                .CheckBox("Header Row", "Header Row", b => b with { Icon = new RibbonCommandIcon(RibbonCommandIconKind.Table), KeyTip = "O" })
                 .CheckBox("Total Row", "Total Row", b => b with { Icon = new RibbonCommandIcon(RibbonCommandIconKind.Sum), KeyTip = "T" })
                 .CheckBox("First Column", "First Column", b => b with { Icon = new RibbonCommandIcon(RibbonCommandIconKind.Table), KeyTip = "C" })
                 .CheckBox("Last Column", "Last Column", b => b with { Icon = new RibbonCommandIcon(RibbonCommandIconKind.Table), KeyTip = "N" })

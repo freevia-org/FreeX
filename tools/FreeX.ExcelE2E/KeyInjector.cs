@@ -130,6 +130,18 @@ internal static class KeyInjector
 
     private static readonly IntPtr UsLayout = LoadKeyboardLayout("00000409", KlfNoTellShell);
 
+    /// <summary>Switches the foreground window to the US input language when another one is active.</summary>
+    public static void EnsureUsInputLanguage()
+    {
+        if (IsUsLayout(Win32.ForegroundKeyboardLayout()))
+            return;
+
+        Win32.RequestForegroundKeyboardLayout(UsLayout);
+        Win32.WaitUntil(() => IsUsLayout(Win32.ForegroundKeyboardLayout()), TimeSpan.FromSeconds(2), 50);
+    }
+
+    private static bool IsUsLayout(IntPtr layout) => ((long)layout & 0xFFFF) == 0x0409;
+
     private static void Char(char c)
     {
         var scan = _modifiersDown > 0 || _charsAsKeys ? VkKeyScanEx(c, UsLayout) : (short)-1;
