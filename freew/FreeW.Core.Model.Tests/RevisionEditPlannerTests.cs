@@ -205,6 +205,53 @@ public sealed class RevisionEditPlannerTests
         paragraph.Runs[1].RevisionAuthor.Should().Be("Alice");
     }
 
+    [Theory]
+    [InlineData(1, "", "Start:1,End:5", false)]
+    [InlineData(2, "Start:2", "End:4", true)]
+    [InlineData(4, "Start:2", "End:2", true)]
+    [InlineData(6, "Start:2,End:6", "", true)]
+    [InlineData(7, "Start:2,End:6", "", true)]
+    public void SplitParagraph_PartitionsBookmarkBoundariesAtTheirTextOffsets(
+        int split, string headBoundaries, string tailBoundaries, bool startInHead)
+    {
+        var paragraph = new Paragraph();
+        foreach (var text in new[] { "ab", "cd", "ef", "gh" })
+            paragraph.Runs.Add(new Run(text));
+        paragraph.BookmarkNames.Add("Range");
+        paragraph.BookmarkBoundaries.Add(new BookmarkBoundary("5", BookmarkBoundaryKind.Start, 1, "Range"));
+        paragraph.BookmarkBoundaries.Add(new BookmarkBoundary("5", BookmarkBoundaryKind.End, 3));
+
+        var tail = RevisionEditPlanner.SplitParagraph(paragraph, split);
+
+        paragraph.PlainText.Should().Be("abcdefgh"[..split]);
+        tail.PlainText.Should().Be("abcdefgh"[split..]);
+        Boundaries(paragraph).Should().Be(headBoundaries);
+        Boundaries(tail).Should().Be(tailBoundaries);
+        paragraph.BookmarkNames.Should().Equal(startInHead ? new[] { "Range" } : Array.Empty<string>());
+        tail.BookmarkNames.Should().Equal(startInHead ? Array.Empty<string>() : new[] { "Range" });
+
+        static string Boundaries(Paragraph p) => string.Join(",", p.BookmarkBoundaries.Select(b =>
+            $"{b.Kind}:{p.Runs.Take(b.RunIndex).Sum(r => r.Text.Length)}"));
+    }
+
+    [Fact]
+    public void SplitParagraph_PreservesZeroWidthBoundaryOrderingInTail()
+    {
+        var paragraph = new Paragraph();
+        foreach (var text in new[] { "ab", "cd", "", "ef" })
+            paragraph.Runs.Add(new Run(text));
+        paragraph.BookmarkNames.Add("Range");
+        paragraph.BookmarkBoundaries.Add(new BookmarkBoundary("5", BookmarkBoundaryKind.Start, 2, "Range"));
+        paragraph.BookmarkBoundaries.Add(new BookmarkBoundary("5", BookmarkBoundaryKind.End, 3));
+
+        var tail = RevisionEditPlanner.SplitParagraph(paragraph, 1);
+
+        paragraph.BookmarkBoundaries.Should().BeEmpty();
+        tail.Runs.Select(r => r.Text).Should().Equal("b", "cd", "", "ef");
+        tail.BookmarkBoundaries.Select(b => b.RunIndex).Should().Equal(2, 3);
+        tail.BookmarkBoundaries.Select(b => b.Kind).Should().Equal(BookmarkBoundaryKind.Start, BookmarkBoundaryKind.End);
+    }
+
     [Fact]
     public void MarkRevisionRange_RemapsBookmarkAfterSplitRuns()
     {

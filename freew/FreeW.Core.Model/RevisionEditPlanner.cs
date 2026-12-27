@@ -544,7 +544,8 @@ public static class RevisionEditPlanner
     /// Splits <paramref name="paragraph"/> at a plain-text offset: the runs after the offset move to
     /// a new paragraph, which is returned (the caller inserts it after the original). Both halves
     /// share the style and formatting; the section break stays with the half that keeps the original
-    /// paragraph mark, and bookmark boundaries stay with the first half.
+    /// paragraph mark. Bookmark boundaries after the split move to the second half;
+    /// boundaries exactly at the split remain with the first half.
     /// </summary>
     public static Paragraph SplitParagraph(Paragraph paragraph, int offset)
     {
@@ -560,6 +561,7 @@ public static class RevisionEditPlanner
         };
         paragraph.SectionBreak = null;
 
+        offset = Math.Clamp(offset, 0, paragraph.PlainText.Length);
         var bookmarks = BookmarkBoundaryMapper.Capture(paragraph);
         var consumed = 0;
         var keep = new List<Run>();
@@ -581,7 +583,14 @@ public static class RevisionEditPlanner
 
         paragraph.Runs.Clear();
         paragraph.Runs.AddRange(keep);
-        BookmarkBoundaryMapper.Restore(paragraph, bookmarks);
+        paragraph.BookmarkBoundaries.Clear();
+        BookmarkBoundaryMapper.Restore(paragraph, bookmarks.Where(p => p.TextOffset <= offset).ToArray());
+        BookmarkBoundaryMapper.Restore(tail, bookmarks.Where(p => p.TextOffset > offset).ToArray(), n => n - offset);
+        var movedNames = tail.BookmarkBoundaries
+            .Where(b => b.Kind == BookmarkBoundaryKind.Start && b.Name is not null)
+            .Select(b => b.Name!).ToHashSet(StringComparer.Ordinal);
+        tail.BookmarkNames.AddRange(paragraph.BookmarkNames.Where(movedNames.Contains));
+        paragraph.BookmarkNames.RemoveAll(movedNames.Contains);
         return tail;
     }
 }
