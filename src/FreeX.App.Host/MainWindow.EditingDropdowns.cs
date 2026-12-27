@@ -142,8 +142,8 @@ public partial class MainWindow
 
         EnsureDvInputMessageBorder();
         BuildDvInputMessageContent(prompt.Value);
-        PositionDvInputMessage(cellRect);
         _dvInputMessageBorder!.Visibility = Visibility.Visible;
+        PositionDvInputMessage(cellRect);
     }
 
     private void HideDvInputMessage()
@@ -179,7 +179,7 @@ public partial class MainWindow
 
     private void BuildDvInputMessageContent(DataValidationService.InputPrompt prompt)
     {
-        var panel = new StackPanel { MaxWidth = 200 };
+        var panel = new StackPanel();
 
         if (prompt.Title.Length > 0)
         {
@@ -205,7 +205,13 @@ public partial class MainWindow
             });
         }
 
-        _dvInputMessageBorder!.Child = panel;
+        _dvInputMessageBorder!.Child = new ScrollViewer
+        {
+            Content = panel,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            IsTabStop = false
+        };
     }
 
     private void PositionDvInputMessage(Rect cellRect)
@@ -213,22 +219,26 @@ public partial class MainWindow
         if (_dvInputMessageBorder is null)
             return;
 
-        var zoom = _zoomLevel;
-        var scaledBottom = (cellRect.Top + cellRect.Height) * zoom;
-        var scaledLeft = cellRect.Left * zoom;
-        const double boxWidth = 160;
-        const double maxBoxHeight = 120;
+        var viewport = new Size(CommentOverlay.ActualWidth, CommentOverlay.ActualHeight);
+        var width = Math.Min(160, viewport.Width);
+        var maxHeight = Math.Min(240, viewport.Height);
+        _dvInputMessageBorder.Width = width;
+        _dvInputMessageBorder.MaxHeight = maxHeight;
+        _dvInputMessageBorder.Measure(new Size(width, maxHeight));
+        var bounds = GetDvInputMessageBounds(cellRect, _zoomLevel, viewport, _dvInputMessageBorder.DesiredSize.Height);
+        System.Windows.Controls.Canvas.SetLeft(_dvInputMessageBorder, bounds.Left);
+        System.Windows.Controls.Canvas.SetTop(_dvInputMessageBorder, bounds.Top);
+    }
 
-        // Prefer below-left of cell; shift up if it would go off-screen bottom.
-        var left = Math.Max(0, Math.Min(scaledLeft, Math.Max(0, CommentOverlay.ActualWidth - boxWidth)));
-        var top = scaledBottom + 2;
-        if (top + maxBoxHeight > CommentOverlay.ActualHeight)
-            top = Math.Max(0, (cellRect.Top * zoom) - maxBoxHeight - 2);
-
-        _dvInputMessageBorder.Width = boxWidth;
-        _dvInputMessageBorder.MaxHeight = maxBoxHeight;
-        System.Windows.Controls.Canvas.SetLeft(_dvInputMessageBorder, left);
-        System.Windows.Controls.Canvas.SetTop(_dvInputMessageBorder, top);
+    internal static Rect GetDvInputMessageBounds(Rect cellRect, double zoom, Size viewport, double desiredHeight)
+    {
+        var width = Math.Min(160, viewport.Width);
+        var height = Math.Min(Math.Min(240, viewport.Height), Math.Max(0, desiredHeight));
+        var left = Math.Clamp(cellRect.Left * zoom, 0, viewport.Width - width);
+        var below = (cellRect.Bottom * zoom) + 2;
+        var above = (cellRect.Top * zoom) - height - 2;
+        var top = below + height <= viewport.Height ? below : above >= 0 ? above : below;
+        return new Rect(left, Math.Clamp(top, 0, viewport.Height - height), width, height);
     }
 
     private void OpenActiveDropdown()

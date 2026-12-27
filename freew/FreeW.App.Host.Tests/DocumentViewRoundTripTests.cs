@@ -351,9 +351,19 @@ public sealed class DocumentViewRoundTripTests
         view.LoadModel(document);
         var cell = view.Document.Blocks.OfType<System.Windows.Documents.Table>().Single()
             .RowGroups.Single().Rows.Single().Cells.Single();
-        var paragraphs = RenderedCellParagraphs(cell).ToList();
+        var contentHost = cell.Blocks.OfType<BlockUIContainer>().Single().Child;
+        contentHost.Should().NotBeNull();
+        var rotatedStack = contentHost.Should().BeOfType<System.Windows.Controls.StackPanel>().Subject;
+        var paragraphs = rotatedStack.Children
+            .OfType<System.Windows.Controls.RichTextBox>()
+            .SelectMany(textBox => textBox.Document.Blocks.OfType<System.Windows.Documents.Paragraph>())
+            .ToList();
 
         paragraphs.Should().HaveCount(2);
+        paragraphs[0].Inlines.OfType<System.Windows.Documents.Run>()
+            .Select(run => run.Text).Should().ContainSingle().Which.Should().Be("first");
+        paragraphs[1].Inlines.OfType<System.Windows.Documents.Run>()
+            .Select(run => run.Text).Should().ContainSingle().Which.Should().Be("second");
         paragraphs[0].Margin.Bottom.Should().Be(0);
         paragraphs[1].Margin.Top.Should().Be(0);
     }

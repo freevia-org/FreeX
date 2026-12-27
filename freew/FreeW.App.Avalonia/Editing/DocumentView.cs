@@ -5685,7 +5685,7 @@ public sealed partial class DocumentView : Control
             if (page < 0 || page >= pageCount)
                 continue;
 
-            var title = string.Concat(paragraph.Runs.Where(run => !run.Formatting.Hidden
+            var title = string.Concat(paragraph.Runs.Where(run => !DocumentRunFormattingResolver.Resolve(_doc, paragraph, run).Hidden
                 && reviewPolicy.RevisionDecision(run.Revision).IsTextVisible).Select(run => run.Text)).Trim();
             if (title.Length > 0)
                 outlines.Add(new PdfOutlineEntry(title, page)
@@ -14377,7 +14377,7 @@ public sealed partial class DocumentView : Control
         if (table.TextWrapping || table.Rows.Count == 0)
             return 0;
 
-        var widths = ComputeColumnWidths(table, Math.Max(1, table.ColumnCount), textWidth);
+        var widths = ComputeColumnWidths(table, Math.Max(1, TableColumnLayoutPlanner.ResolveGridColumnCount(table)), textWidth);
         var plan = DocumentViewLayoutPlanner.BuildTableLayoutPlan(
             table, page: _doc.Page,
             firstPageLeadingContentHeightDip: DocumentViewLayoutPlanner.EstimateLeadingContentHeightDip(_doc, blockIndex));
@@ -14436,7 +14436,7 @@ public sealed partial class DocumentView : Control
 
     private void LayoutTablePaged(int blockIndex, Table table, double textWidth)
     {
-        var cols = Math.Max(1, table.ColumnCount);
+        var cols = Math.Max(1, TableColumnLayoutPlanner.ResolveGridColumnCount(table));
         var colWidths = ComputeColumnWidths(table, cols, textWidth);
         // AV-COL-NONTXT AG1: build columnLeft[] as offsets from _contentLeft (column-0 base).
         // Each row re-applies the per-row column shift after reserving its Y slot.
@@ -33694,9 +33694,28 @@ public sealed partial class DocumentView : Control
         }
         if (!TryGetCaretRect(out var rect))
             return;
+        var sourceCaret = _caret;
+        var sourceCellCaret = _cellCaret;
         var targetY = rect.Y + (direction > 0 ? rect.Height * 1.5 : -rect.Height * 0.5);
         if (TryHitTest(new Point(rect.X, targetY), out var pos))
         {
+            if (_cellCaret is { } targetCell
+                && sourceCellCaret is { } sourceCell
+                && targetCell.TableBlock == sourceCell.TableBlock
+                && targetCell.Row != sourceCell.Row)
+            {
+                var navigation = TableEdits.NavigateVertically(
+                    ToPortableCaret(sourceCell),
+                    Math.Sign(direction));
+                if (navigation.Handled)
+                {
+                    _cellCaret = sourceCell;
+                    _caret = sourceCaret;
+                    ApplyCaretNavigation(navigation, extend);
+                    return;
+                }
+            }
+
             _caret = pos;
             if (!extend)
             {

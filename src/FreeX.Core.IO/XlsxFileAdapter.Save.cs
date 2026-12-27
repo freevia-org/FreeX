@@ -165,6 +165,9 @@ public sealed partial class XlsxFileAdapter
         // marker (see the per-cell loop below), and marking it would wrongly turn a genuine
         // single-cell CSE formula into a free-spilling one on the next reload.
         Dictionary<string, List<(uint Row, uint Col)>>? dynamicArrayCollapsedCellsBySheet = null;
+        // Formulas ClosedXML's parser cannot read (such as LAMBDA(x,x*2)(5), a LAMBDA called in
+        // place) are written as a placeholder and their real text is put back in the saved XML.
+        Dictionary<string, List<(uint Row, uint Col, string Formula)>>? unparsedFormulasBySheet = null;
         // Anchors of dynamic-array formulas that spill over several cells. Excel marks these with
         // the same XLDAPR metadata (not collapsed); without it Excel and FreeX's own loader read the
         // range as a legacy Ctrl+Shift+Enter array that never resizes.
@@ -319,8 +322,8 @@ public sealed partial class XlsxFileAdapter
                         // an array formula over its full extent, so it reloads as Dynamic (spilling) —
                         // or, for CSE arrays, at least keeps every member cell tied to the shared formula
                         // — instead of being mis-detected as a legacy implicit-intersection (plain) formula.
-                        xlSheet.Range((int)row, (int)col, (int)(row + spillRows - 1), (int)(col + spillCols - 1))
-                            .FormulaArrayA1 = formula;
+                        var arrayRange = xlSheet.Range((int)row, (int)col, (int)(row + spillRows - 1), (int)(col + spillCols - 1));
+                        AssignFormula(text => arrayRange.FormulaArrayA1 = text, formula, sheet.Name, row, col, ref unparsedFormulasBySheet);
 
                         if (cell.ArrayMode == FormulaArrayMode.Dynamic && cell.LegacyArrayRows == 0)
                         {
@@ -372,7 +375,8 @@ public sealed partial class XlsxFileAdapter
                         // ref, so the outer per-cell loop still visits it as an ordinary occupied cell —
                         // it round-trips as independent content, not an anchor-owned provisional spill
                         // cell that a later recalculation could mistake for overwriteable spill output.
-                        xlSheet.Range((int)row, (int)col, (int)row, (int)col).FormulaArrayA1 = formula;
+                        var singleCellRange = xlSheet.Range((int)row, (int)col, (int)row, (int)col);
+                        AssignFormula(text => singleCellRange.FormulaArrayA1 = text, formula, sheet.Name, row, col, ref unparsedFormulasBySheet);
 
                         // R174-formula-array-cse-1: only a formula that is genuinely still dynamic
                         // (never confined to a declared legacy-CSE extent) needs the post-hoc `cm`
@@ -395,7 +399,7 @@ public sealed partial class XlsxFileAdapter
                     }
                     else
                     {
-                        xlCell.FormulaA1 = formula;
+                        AssignFormula(text => xlCell.FormulaA1 = text, formula, sheet.Name, row, col, ref unparsedFormulasBySheet);
                     }
                 }
                 else if (cell.Value is TextValue &&
@@ -814,6 +818,7 @@ public sealed partial class XlsxFileAdapter
                 removeSourceCalcChain: patchDiagnostics.InvalidatesCalcChain,
                 preserveVbaProject: preserveVbaProject);
             ApplyDynamicArrayCollapsedMetadataMarkers(stream, dynamicArrayCollapsedCellsBySheet, dynamicArraySpilledCellsBySheet);
+            RestoreUnparsedFormulaText(stream, unparsedFormulasBySheet);
             sourcePackage?.RestoreWorkbookDefinedNames(stream, workbook);
             stream.Position = stream.Length;
             return;
@@ -828,6 +833,7 @@ public sealed partial class XlsxFileAdapter
             removeSourceCalcChain: patchDiagnostics.InvalidatesCalcChain,
             preserveVbaProject: preserveVbaProject);
         ApplyDynamicArrayCollapsedMetadataMarkers(packageStream, dynamicArrayCollapsedCellsBySheet, dynamicArraySpilledCellsBySheet);
+        RestoreUnparsedFormulaText(packageStream, unparsedFormulasBySheet);
         sourcePackage?.RestoreWorkbookDefinedNames(packageStream, workbook);
         packageStream.Position = 0;
         packageStream.CopyTo(stream);
@@ -865,6 +871,74 @@ public sealed partial class XlsxFileAdapter
     /// <paramref name="cellsBySheetName"/> is null/empty -- the overwhelming majority of saves.
     /// </para>
     /// </summary>
+    private const string UnparsedFormulaPlaceholder = "0";
+
+    private static void AssignFormula(
+        Action<string> assign,
+        string formula,
+        string sheetName,
+        uint row,
+        uint col,
+        ref Dictionary<string, List<(uint Row, uint Col, string Formula)>>? unparsedFormulasBySheet)
+    {
+        try
+        {
+            assign(formula);
+        }
+        catch (ClosedXML.Parser.ParsingException)
+        {
+            assign(UnparsedFormulaPlaceholder);
+            unparsedFormulasBySheet ??= new(StringComparer.OrdinalIgnoreCase);
+            if (!unparsedFormulasBySheet.TryGetValue(sheetName, out var cells))
+            {
+                cells = [];
+                unparsedFormulasBySheet[sheetName] = cells;
+            }
+            cells.Add((row, col, XlsxFutureFunctionPrefixer.AddPrefixesForDirectWrite(formula)));
+        }
+    }
+
+    private static void RestoreUnparsedFormulaText(
+        Stream packageStream,
+        Dictionary<string, List<(uint Row, uint Col, string Formula)>>? unparsedFormulasBySheet)
+    {
+        if (unparsedFormulasBySheet is not { Count: > 0 })
+            return;
+
+        packageStream.Position = 0;
+        using var archive = new ZipArchive(packageStream, ZipArchiveMode.Update, leaveOpen: true);
+        var worksheetPathMap = XlsxWorkbookWorksheetPathMap.TryCreate(archive);
+        if (worksheetPathMap is null)
+            return;
+
+        XNamespace ns = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+        foreach (var (sheetName, cells) in unparsedFormulasBySheet)
+        {
+            if (!worksheetPathMap.SheetPathsByName.TryGetValue(sheetName, out var worksheetPath) ||
+                archive.GetEntry(worksheetPath) is not { } worksheetEntry)
+                continue;
+
+            var worksheetXml = XlsxPackageXmlEditor.LoadXml(worksheetEntry);
+            var wanted = cells.ToDictionary(
+                cell => CellAddress.NumberToColumnName(cell.Col) + cell.Row.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                cell => cell.Formula,
+                StringComparer.OrdinalIgnoreCase);
+            var changed = false;
+            foreach (var cellElement in worksheetXml.Descendants(ns + "c"))
+            {
+                if ((string?)cellElement.Attribute("r") is { } reference &&
+                    wanted.TryGetValue(reference, out var formula) &&
+                    cellElement.Element(ns + "f") is { } formulaElement)
+                {
+                    formulaElement.Value = formula;
+                    changed = true;
+                }
+            }
+            if (changed)
+                XlsxPackageXmlEditor.ReplaceXml(archive, worksheetPath, worksheetXml);
+        }
+    }
+
     private static void ApplyDynamicArrayCollapsedMetadataMarkers(
         Stream packageStream,
         Dictionary<string, List<(uint Row, uint Col)>>? cellsBySheetName,
