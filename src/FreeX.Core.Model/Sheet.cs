@@ -307,6 +307,9 @@ public sealed partial class Sheet
     /// <summary>First column to the right of a split pane, or null when no vertical split is active.</summary>
     public uint? SplitColumn { get; set; }
 
+    /// <summary>Imported split geometry that does not fall on cell boundaries.</summary>
+    public WorksheetSplitPaneGeometry? UnalignedSplitPane { get; set; }
+
     /// <summary>Saved top visible row from the worksheet view, when present.</summary>
     public uint? ViewTopRow { get; set; }
 

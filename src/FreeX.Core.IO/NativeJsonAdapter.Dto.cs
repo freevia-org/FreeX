@@ -676,6 +676,7 @@ public sealed partial class NativeJsonAdapter
         public uint? ActiveCol { get; set; }
         public uint? SplitRow { get; set; }
         public uint? SplitColumn { get; set; }
+        public WorksheetSplitPaneGeometry? UnalignedSplitPane { get; set; }
         public WorksheetAutoFilterDto? AutoFilter { get; set; }
         public WorksheetSmartTagsDto? SmartTags { get; set; }
         public WorksheetDataConsolidationDto? DataConsolidation { get; set; }

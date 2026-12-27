@@ -12,6 +12,7 @@ public sealed class SetFreezePanesCommand : IWorkbookCommand
     private uint _previousFrozenCols;
     private uint? _previousSplitRow;
     private uint? _previousSplitColumn;
+    private WorksheetSplitPaneGeometry? _previousUnalignedSplit;
 
     public string Label => "Freeze Panes";
 
@@ -38,7 +39,7 @@ public sealed class SetFreezePanesCommand : IWorkbookCommand
         // split-clearing side effect too: if a freeze is actually requested (frozenRows/Cols > 0)
         // and it would still clear a lingering split, that is a real mutation, not a no-op.
         var wouldClearSplit = (_frozenRows > 0 || _frozenCols > 0) &&
-            (sheet.SplitRow is not null || sheet.SplitColumn is not null);
+            (sheet.SplitRow is not null || sheet.SplitColumn is not null || sheet.UnalignedSplitPane is not null);
         if (sheet.FrozenRows == _frozenRows && sheet.FrozenCols == _frozenCols && !wouldClearSplit)
             return new CommandOutcome(true, IsNoOp: true);
 
@@ -46,12 +47,14 @@ public sealed class SetFreezePanesCommand : IWorkbookCommand
         _previousFrozenCols = sheet.FrozenCols;
         _previousSplitRow = sheet.SplitRow;
         _previousSplitColumn = sheet.SplitColumn;
+        _previousUnalignedSplit = sheet.UnalignedSplitPane;
         sheet.FrozenRows = _frozenRows;
         sheet.FrozenCols = _frozenCols;
         if (_frozenRows > 0 || _frozenCols > 0)
         {
             sheet.SplitRow = null;
             sheet.SplitColumn = null;
+            sheet.UnalignedSplitPane = null;
         }
         return new CommandOutcome(true);
     }
@@ -63,6 +66,7 @@ public sealed class SetFreezePanesCommand : IWorkbookCommand
         sheet.FrozenCols = _previousFrozenCols;
         sheet.SplitRow = _previousSplitRow;
         sheet.SplitColumn = _previousSplitColumn;
+        sheet.UnalignedSplitPane = _previousUnalignedSplit;
     }
 }
 
@@ -74,6 +78,7 @@ public sealed class SetSplitPanesCommand : IWorkbookCommand
     private readonly uint? _splitColumn;
     private uint? _previousSplitRow;
     private uint? _previousSplitColumn;
+    private WorksheetSplitPaneGeometry? _previousUnalignedSplit;
     private uint _previousFrozenRows;
     private uint _previousFrozenCols;
 
@@ -97,7 +102,7 @@ public sealed class SetSplitPanesCommand : IWorkbookCommand
         // also clears any freeze below, so matching split positions alone is not "no change" when a
         // freeze is still in place and a real split is being asked for. Reporting a no-op there
         // would SUPPRESS the freeze clear -- the dangerous direction r204 recorded.
-        if (sheet.SplitRow == _splitRow
+        if (sheet.UnalignedSplitPane is null && sheet.SplitRow == _splitRow
             && sheet.SplitColumn == _splitColumn
             && ((_splitRow is null && _splitColumn is null)
                 || (sheet.FrozenRows == 0 && sheet.FrozenCols == 0)))
@@ -107,11 +112,13 @@ public sealed class SetSplitPanesCommand : IWorkbookCommand
 
         _previousSplitRow = sheet.SplitRow;
         _previousSplitColumn = sheet.SplitColumn;
+        _previousUnalignedSplit = sheet.UnalignedSplitPane;
         _previousFrozenRows = sheet.FrozenRows;
         _previousFrozenCols = sheet.FrozenCols;
 
         sheet.SplitRow = _splitRow;
         sheet.SplitColumn = _splitColumn;
+        sheet.UnalignedSplitPane = null;
         // R51-commands-freeze-split-view-3-3: only clear an existing freeze when a real split is
         // actually being established (a non-null split row/column). A fully-null invocation (e.g.
         // the toggle-off path, or a Split click whose active cell was A1 so no split position was
@@ -130,6 +137,7 @@ public sealed class SetSplitPanesCommand : IWorkbookCommand
         var sheet = ctx.GetSheet(_sheetId);
         sheet.SplitRow = _previousSplitRow;
         sheet.SplitColumn = _previousSplitColumn;
+        sheet.UnalignedSplitPane = _previousUnalignedSplit;
         sheet.FrozenRows = _previousFrozenRows;
         sheet.FrozenCols = _previousFrozenCols;
     }

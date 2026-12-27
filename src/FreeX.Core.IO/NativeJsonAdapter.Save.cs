@@ -259,6 +259,7 @@ public sealed partial class NativeJsonAdapter
                 SplitColumn = NativeJsonValueSanitizer.ValidFrozenRowsOrZero(s.FrozenRows) > 0 || NativeJsonValueSanitizer.ValidFrozenColumnsOrZero(s.FrozenCols) > 0
                     ? null
                     : NativeJsonValueSanitizer.ValidColumnPaneOrNull(s.SplitColumn),
+                UnalignedSplitPane = s.FrozenRows == 0 && s.FrozenCols == 0 ? s.UnalignedSplitPane : null,
                 AutoFilter = includeWorksheetFilterState
                     ? ToWorksheetAutoFilterDto(s.AutoFilter, s.Id)
                     : null,
