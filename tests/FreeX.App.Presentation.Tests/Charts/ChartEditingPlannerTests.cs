@@ -1519,6 +1519,38 @@ public sealed class ChartEditingPlannerTests
     }
 
     [Fact]
+    public void SeriesFormat_PlanEdits_PreservesUntouchedThemesAndCombinesSeriesChanges()
+    {
+        var chart = MultiSeriesChart();
+        var fillTheme = new WorkbookThemeColorReference(WorkbookThemeColorSlot.Accent2);
+        var strokeTheme = new WorkbookThemeColorReference(WorkbookThemeColorSlot.Accent3);
+        chart.SeriesFormats.Add(new ChartSeriesFormat(0, FillColor: new CellColor(1, 2, 3),
+            StrokeColor: new CellColor(4, 5, 6), FillThemeColor: fillTheme, StrokeThemeColor: strokeTheme));
+        chart.SeriesFormats.Add(new ChartSeriesFormat(1, FillColor: new CellColor(7, 8, 9),
+            FillThemeColor: fillTheme, StrokeThemeColor: strokeTheme));
+        var first = ChartSeriesFormatPlanner.Read(chart, 0);
+        var second = ChartSeriesFormatPlanner.Read(chart, 1);
+
+        var options = ChartSeriesFormatPlanner.PlanEdits(chart,
+        [
+            new(first, first with { StrokeThickness = 2.5 }),
+            new(second, second with { FillColor = new CellColor(10, 11, 12) })
+        ]);
+
+        var formats = options.SeriesFormats!;
+        formats.Should().HaveCount(2);
+        var firstFormat = formats.Single(f => f.SeriesIndex == 0);
+        firstFormat.StrokeThickness.Should().Be(2.5);
+        firstFormat.FillThemeColor.Should().Be(fillTheme);
+        firstFormat.StrokeThemeColor.Should().Be(strokeTheme);
+        var secondFormat = formats.Single(f => f.SeriesIndex == 1);
+        secondFormat.FillColor.Should().Be(new CellColor(10, 11, 12));
+        secondFormat.FillThemeColor.Should().BeNull();
+        secondFormat.StrokeThemeColor.Should().Be(strokeTheme);
+        chart.SeriesFormats[0].StrokeThickness.Should().BeNull();
+    }
+
+    [Fact]
     public void SeriesFormat_Plan_ReplacesMatchingSeries_AndPreservesOthers()
     {
         var chart = new ChartModel { Type = ChartType.Line };
