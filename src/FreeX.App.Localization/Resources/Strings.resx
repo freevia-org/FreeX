@@ -1411,6 +1411,30 @@
   <data name="DrawingInteract_ChartSizeAndProperties" xml:space="preserve">
     <value>Chart Size and Properties</value>
   </data>
+  <data name="DrawingInteract_InsertWordArt" xml:space="preserve">
+    <value>Insert WordArt</value>
+  </data>
+  <data name="DrawingInteract_WordArtText" xml:space="preserve">
+    <value>Text</value>
+  </data>
+  <data name="DrawingInteract_WordArtStyle" xml:space="preserve">
+    <value>Style</value>
+  </data>
+  <data name="DrawingInteract_WordArtDefaultText" xml:space="preserve">
+    <value>Your text here</value>
+  </data>
+  <data name="DrawingInteract_WordArtStyleOcean" xml:space="preserve">
+    <value>Ocean</value>
+  </data>
+  <data name="DrawingInteract_WordArtStyleSunset" xml:space="preserve">
+    <value>Sunset</value>
+  </data>
+  <data name="DrawingInteract_WordArtStyleViolet" xml:space="preserve">
+    <value>Violet</value>
+  </data>
+  <data name="DrawingInteract_WordArtStyleGold" xml:space="preserve">
+    <value>Gold</value>
+  </data>
   <data name="DrawingInteract_Moved" xml:space="preserve">
     <value>Moved drawing object.</value>
   </data>
@@ -3462,6 +3486,24 @@
   </data>
   <data name="InsertLoc_PictureUnavailable" xml:space="preserve">
     <value>Insert Picture is unavailable on this platform.</value>
+  </data>
+  <data name="InsertLoc_IconsUnavailable" xml:space="preserve">
+    <value>The bundled icon library is unavailable.</value>
+  </data>
+  <data name="InsertLoc_InsertIconsTitle" xml:space="preserve">
+    <value>Insert Icons</value>
+  </data>
+  <data name="InsertLoc_SearchIcons" xml:space="preserve">
+    <value>Search icons</value>
+  </data>
+  <data name="InsertLoc_SelectAnIcon" xml:space="preserve">
+    <value>Select an icon</value>
+  </data>
+  <data name="InsertLoc_NoMatchingIcons" xml:space="preserve">
+    <value>No matching icons</value>
+  </data>
+  <data name="InsertLoc_IconPreviewFailed" xml:space="preserve">
+    <value>This icon could not be previewed.</value>
   </data>
   <data name="InsertLoc_InsertPictureTitle" xml:space="preserve">
     <value>Insert Picture</value>

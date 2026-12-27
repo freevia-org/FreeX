@@ -23,7 +23,8 @@ public sealed class InsertPictureCommand : IWorkbookCommand
         string? altText = null,
         DrawingObjectHyperlink? hyperlink = null,
         PictureEmbeddedFile? embeddedFile = null,
-        string? linkedImageTarget = null)
+        string? linkedImageTarget = null,
+        byte[]? svgImageBytes = null)
     {
         _sheetId = sheetId;
         _picture = new PictureModel
@@ -40,7 +41,8 @@ public sealed class InsertPictureCommand : IWorkbookCommand
             Title = title,
             AltText = altText,
             Hyperlink = hyperlink,
-            EmbeddedFile = embeddedFile
+            EmbeddedFile = embeddedFile,
+            SvgImageBytes = svgImageBytes?.ToArray()
         };
     }
 

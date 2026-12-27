@@ -124,6 +124,7 @@ public sealed class ScenarioManagerDialogVisualParitySourceTests
             "ConditionalDataBarCellPixelTests",
             "FormulaTraceMarkerPixelTests",
             "WorksheetBackgroundPixelTests",
+            "SvgPictureInsertPixelTests",
         }).ToHashSet(StringComparer.Ordinal);
         var captureProjectDirectory = Path.GetDirectoryName(RepoFile(
             "tests", "FreeX.App.Avalonia.CaptureTests", "CaptureTests.Shared.props"))!;
