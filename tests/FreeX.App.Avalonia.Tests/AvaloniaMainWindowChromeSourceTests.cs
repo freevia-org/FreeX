@@ -961,7 +961,7 @@ public sealed class AvaloniaMainWindowChromeSourceTests
         source.Should().Contain("PageSetupDialogPlanner.PrintErrorValueChoices");
         source.Should().Contain("PageSetupDialogPlanner.PrintCommentChoices");
         source.Should().Contain("PageSetupDialogPlanner.ResolveChoiceLabels(");
-        source.Should().Contain("PageSetupDialogPlanner.PlanSurface(sheet)");
+        source.Should().Contain("PageSetupDialogPlanner.PlanSurface(sheet, UseR1C1ReferenceStyle)");
         source.Should().Contain("PageSetupDialogSurfacePlan surface");
         source.Should().Contain("surface.ChoiceIndexes.Orientation");
         source.Should().Contain("PageSetupDialogPlanner.BuildFields(initial, new PageSetupDialogSurfaceInput");
