@@ -5,6 +5,16 @@ namespace FreeW.App.Presentation.Tests;
 public sealed class TableFormulaDialogPlannerTests
 {
     [Fact]
+    public void BuildInitialState_UsesLogicalColumnAboveMergedCells()
+    {
+        var table = Grid(["", "7"], ["3", "", ""]);
+        table.Rows[0].Cells[0].GridSpan = 2;
+
+        TableFormulaDialogPlanner.BuildInitialState(table, rowIndex: 1, columnIndex: 2)
+            .FormulaText.Should().Be(TableFormulaDialogPlanner.SumAboveFormula);
+    }
+
+    [Fact]
     public void Catalogs_ExposeWordFormulaDialogChoicesInDisplayOrder()
     {
         TableFormulaDialogPlanner.Functions.Should()
