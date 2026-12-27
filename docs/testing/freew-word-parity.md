@@ -19,12 +19,10 @@ The pending commits below are not ancestors of this baseline.
 
 ## Remaining work on main
 
-Linux X11 cross-application drag-and-drop remains unverified and unsupported by the
-Avalonia 12 X11 native drag backend. An isolated two-process Xvfb smoke
-([run 52065086106](https://github.com/freevia-org/FreeX/actions/runs/52065086106))
-failed to transfer text; Avalonia returned `None`. Linux keeps its captured
-in-editor move/copy gesture instead of handing it to that unavailable backend.
-An Xdnd-capable backend and a passing cross-process test are still required.
+Avalonia 12 does not provide an X11 native drag source. FreeW supplies an Xdnd
+source for outgoing body-text drags, with copy/move negotiation and selection
+transfer. Incoming cross-application Xdnd and Wayland-native drag transport
+remain separate gaps. The Linux gate exercises outgoing Xdnd against a GTK target.
 
 | Area | Gap / boundary | Next verification |
 | --- | --- | --- |
