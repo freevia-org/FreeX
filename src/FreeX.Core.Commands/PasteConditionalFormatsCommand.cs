@@ -15,6 +15,7 @@ public sealed class PasteConditionalFormatsCommand : IWorkbookCommand
     private IReadOnlyList<GridRange>? _includedSourceRanges;
     private readonly GridRange? _destinationRange;
     private List<ConditionalFormat>? _previousRules;
+    private List<(ConditionalFormat Rule, int Priority)>? _previousPriorities;
 
     public string Label => "Paste Conditional Formats";
 
@@ -137,11 +138,20 @@ public sealed class PasteConditionalFormatsCommand : IWorkbookCommand
         // targetSheet, so it cannot affect ManageConditionalFormatsPlanner.ApplyRuleRange/MoveRule/
         // Reprioritize (the Manage Rules dialog always replaces the whole rule list itself via
         // ReplaceAllConditionalFormatsCommand).
-        var nextPriority = targetSheet.ConditionalFormats.Count > 0
-            ? targetSheet.ConditionalFormats.Max(f => f.Priority) + 1
-            : 1;
+        //
+        // Excel puts the pasted rules first: they take priorities 1..n and the rules already on the
+        // sheet move down by n (measured: copying a range with a rule onto another range gives the
+        // pasted copy priority 1 and the original priority 2). The existing rules' priorities are
+        // recorded so undo restores them.
+        var nextPriority = 1;
         foreach (var pasted in pastedRules)
             pasted.Priority = nextPriority++;
+        if (pastedRules.Count > 0)
+        {
+            _previousPriorities = targetSheet.ConditionalFormats.Select(rule => (rule, rule.Priority)).ToList();
+            foreach (var existing in targetSheet.ConditionalFormats)
+                existing.Priority += pastedRules.Count;
+        }
 
         // r221: pastedRules is the exact record of what this paste produces -- Paste Special > Formats
         // from a source range carrying no conditional-format rule yields none.
@@ -237,6 +247,9 @@ public sealed class PasteConditionalFormatsCommand : IWorkbookCommand
             return;
 
         var targetSheet = ctx.GetSheet(_sheetId);
+        foreach (var (rule, priority) in _previousPriorities ?? [])
+            rule.Priority = priority;
+        _previousPriorities = null;
         targetSheet.ConditionalFormats.Clear();
         targetSheet.ConditionalFormats.AddRange(_previousRules);
         _previousRules = null;

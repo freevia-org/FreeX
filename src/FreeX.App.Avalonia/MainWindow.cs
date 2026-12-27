@@ -11310,11 +11310,11 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             CommitInlineCellEdit(address, adjustedTarget, args.Key, args.KeyModifiers.HasFlag(KeyModifiers.Shift));
             args.Handled = true;
         }
-        else if (intent.Action == ExcelEditKeyAction.CommitSelection)
+        else if (intent.Action is ExcelEditKeyAction.CommitSelection or ExcelEditKeyAction.CommitArray)
         {
             var text = editor.Text ?? _inlineCellEditText ?? "";
             _formulaBox.Text = text;
-            if (CommitEditAcrossSelection(text, formulaRangeEntryActive))
+            if (CommitEditAcrossSelection(text, formulaRangeEntryActive, intent.Action == ExcelEditKeyAction.CommitArray))
             {
                 ClearInlineCellEditorState();
                 ClearFormulaRangeEntryState();
@@ -22305,13 +22305,14 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
 
             e.Handled = true;
         }
-        else if (intent.Action == ExcelEditKeyAction.CommitSelection)
+        else if (intent.Action is ExcelEditKeyAction.CommitSelection or ExcelEditKeyAction.CommitArray)
         {
             if (_isOpening || _isSaving)
             {
                 ShowSaveIssue(UiText.Get("File_FinishSavingBeforeEditing"));
             }
-            else if (CommitEditAcrossSelection(_formulaBox.Text ?? "", formulaRangeEntryActive))
+            else if (CommitEditAcrossSelection(_formulaBox.Text ?? "", formulaRangeEntryActive,
+                         intent.Action == ExcelEditKeyAction.CommitArray))
             {
                 ClearFormulaRangeEntryState();
                 RefreshShell(UiText.Get("MainLoc_Ready"));
@@ -22857,12 +22858,33 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
     // cell of the current selection as a single undoable command, mirroring the WPF host's
     // CommitEditAcrossSelection (MainWindow.Editing.cs). Unlike CommitAndMove, the selection is
     // not collapsed to one cell -- Excel keeps the whole range selected after a Ctrl+Enter fill.
-    private bool CommitEditAcrossSelection(string text, bool formulaRangeEntryActive)
+    private bool CommitEditAcrossSelection(string text, bool formulaRangeEntryActive, bool asArray = false)
     {
         if (_isOpening || _isSaving)
         {
             ShowSaveIssue(UiText.Get("File_FinishSavingBeforeEditing"));
             return false;
+        }
+
+        if (asArray)
+        {
+            // Pointing may have moved the selection to a referenced range: the array then goes
+            // into the edited cell alone.
+            if (formulaRangeEntryActive && _session.FormulaEditAddress is { } arrayCell &&
+                !_session.SelectedRange.Contains(arrayCell))
+                _session.SelectCell(arrayCell);
+
+            var arrayResult = _session.CommitArrayFormulaAcrossSelection(text, UseR1C1ReferenceStyle);
+            if (!arrayResult.Success)
+            {
+                ShowEditIssue(arrayResult.ErrorMessage ?? UiText.Get("MainLoc_EditFailed"));
+                return false;
+            }
+
+            _formulaBoxEditOriginalText = null;
+            ClearFormulaRangeEntryState();
+            SetClipboardMarquee(null, isCut: false);
+            return true;
         }
 
         // Pointing moves the grid selection to the referenced cells while the edit remains

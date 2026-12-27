@@ -35,6 +35,10 @@ public static class ExcelEditKeyPlanner
         if (effectiveKey == FormulaEditorKey.Enter && modifiers == FreeKeyModifiers.Control)
             return new ExcelEditKeyIntent(ExcelEditKeyAction.CommitSelection, null);
 
+        // Ctrl+Shift+Enter enters the formula as an array formula over the selection.
+        if (effectiveKey == FormulaEditorKey.Enter && modifiers == (FreeKeyModifiers.Control | FreeKeyModifiers.Shift))
+            return new ExcelEditKeyIntent(ExcelEditKeyAction.CommitArray, null);
+
         if (modifiers is not FreeKeyModifiers.None and not FreeKeyModifiers.Shift)
             return ExcelEditKeyIntent.None;
 
@@ -138,5 +142,6 @@ public enum ExcelEditKeyAction
     CommitAndMove,
     InsertLineBreak,
     CommitSelection,
-    SelectFormulaReference
+    SelectFormulaReference,
+    CommitArray
 }

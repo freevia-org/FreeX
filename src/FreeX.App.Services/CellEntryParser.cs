@@ -219,6 +219,12 @@ public static class CellEntryParser
     private static bool IsTargetFormatGeneral(Workbook workbook, CellAddress address) =>
         workbook.GetStyle(GetTargetStyleId(workbook, address)).NumberFormat == "General";
 
+    private static readonly ErrorValue[] TypedErrorLiterals =
+    [
+        ErrorValue.NA, ErrorValue.DivByZero, ErrorValue.Value, ErrorValue.Ref,
+        ErrorValue.Name, ErrorValue.Null, ErrorValue.Num,
+    ];
+
     public static ScalarValue ParseScalarValue(string text) => ParseScalarValue(text, out _);
 
     private static ScalarValue ParseScalarValue(string text, out string? inferredNumberFormat)
@@ -244,6 +250,11 @@ public static class CellEntryParser
             inferredNumberFormat = InferPlainNumberFormat(text);
             return new NumberValue(number);
         }
+
+        // A typed error literal (#N/A, #DIV/0! ...) is stored as that error, as in Excel.
+        if (text.Length > 1 && text[0] == '#' && TypedErrorLiterals.FirstOrDefault(error =>
+                text.Equals(error.Code, StringComparison.OrdinalIgnoreCase)) is { } typedError)
+            return typedError;
 
         if (text.Equals("TRUE", StringComparison.OrdinalIgnoreCase) ||
             text.Equals("FALSE", StringComparison.OrdinalIgnoreCase))

@@ -183,6 +183,7 @@ internal static class XlsxClosedXmlCellMapper
                     {
                         var prefixLength = formula.AsSpan(start, i - start).StartsWith("_xlfn.", StringComparison.OrdinalIgnoreCase) ? 6
                             : formula.AsSpan(start, i - start).StartsWith("_xlws.", StringComparison.OrdinalIgnoreCase) ? 6
+                            : formula.AsSpan(start, i - start).StartsWith("_xlpm.", StringComparison.OrdinalIgnoreCase) ? 6
                             : formula.AsSpan(start, i - start).StartsWith("_xleta.", StringComparison.OrdinalIgnoreCase) ? 7 : 0;
                         if (prefixLength == 0 || start + prefixLength >= i)
                             break;
