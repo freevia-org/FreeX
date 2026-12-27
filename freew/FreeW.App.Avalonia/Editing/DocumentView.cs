@@ -23743,7 +23743,9 @@ public sealed partial class DocumentView : Control
         if (_bodyDragPending || _bodyDragActive)
         {
             UpdateBodyTextDrag(point, (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta)) != 0);
-            if (_bodyDragActive && IsOutsideNativeDragSurface(point))
+            // Avalonia 12's X11 backend has no native drag source. Keep capture and the
+            // internal gesture alive when the pointer leaves the window on Linux.
+            if (_bodyDragActive && !OperatingSystem.IsLinux() && IsOutsideNativeDragSurface(point))
                 StartNativeBodyDrag();
             e.Handled = true;
             return;
