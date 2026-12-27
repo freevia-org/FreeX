@@ -70,7 +70,9 @@ public sealed class FillCellsCommand : IWorkbookCommand, IEstimatesMemory
                 $"Fill range is too large ({_range.RowCount:N0} x {_range.ColCount:N0} = {_range.CellCount:N0} cells; the limit is {PasteCommandFactory.MaxTiledPasteCellCount:N0}). Select a smaller range and fill again.");
         }
 
-        var targets = GetTargetAddresses().ToList();
+        // Excel fills only the visible cells of a filtered range: rows the filter hides keep their
+        // contents (a manually hidden row is still filled, as in Excel).
+        var targets = GetTargetAddresses().Where(address => !sheet.IsRowFilterHidden(address.Row)).ToList();
         if (targets.Count == 0)
             return new CommandOutcome(false, "The fill range must include at least one target cell.");
         if (targets.Any(address => !CommandGuards.CanEditCell(ctx.Workbook, sheet, address)))
