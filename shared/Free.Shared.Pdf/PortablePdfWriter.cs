@@ -411,7 +411,7 @@ public static class PortablePdfWriter
         var infoObjectId = TryBuildInfoObject(properties) is { } infoObject
             ? AppendObject(objects, infoObject)
             : (int?)null;
-        var outlineRootId = AppendOutlines(objects, properties?.Outlines, pageObjectIds);
+        var outlineRootId = AppendOutlines(objects, properties?.Outlines, pageObjectIds, pages.Select(page => page.Height).ToArray());
         var outlineEntry = outlineRootId is { } outlineId ? $" /Outlines {outlineId} 0 R" : string.Empty;
         var viewerEntries = PdfCatalogViewerEntries.Build(properties?.ViewerSettings, outlineRootId.HasValue);
         var language = properties?.Language;
@@ -448,37 +448,18 @@ public static class PortablePdfWriter
     private static int? AppendOutlines(
         List<PdfObject> objects,
         IReadOnlyList<PdfOutlineEntry>? outlines,
-        IReadOnlyList<int> pageObjectIds)
+        IReadOnlyList<int> pageObjectIds,
+        IReadOnlyList<double> heights)
     {
         if (outlines is not { Count: > 0 })
             return null;
 
-        var entries = outlines
-            .Where(entry => entry is { PageIndex: >= 0 } &&
-                entry.PageIndex < pageObjectIds.Count &&
-                !string.IsNullOrWhiteSpace(entry.Title))
-            .ToArray();
-        if (entries.Length == 0)
-            return null;
-
         var rootId = objects.Count + 1;
-        var firstId = rootId + 1;
-        var lastId = rootId + entries.Length;
-        objects.Add(PdfObject.Ascii(
-            $"<< /Type /Outlines /First {firstId} 0 R /Last {lastId} 0 R /Count {entries.Length} >>"));
-        for (var index = 0; index < entries.Length; index++)
-        {
-            var entry = entries[index];
-            var objectId = firstId + index;
-            var previous = objectId == firstId ? string.Empty : $" /Prev {objectId - 1} 0 R";
-            var next = objectId == lastId ? string.Empty : $" /Next {objectId + 1} 0 R";
-            // Outline titles are PDF text strings, so UTF-16BE can represent any worksheet name.
-            var title = $"<FEFF{Convert.ToHexString(Encoding.BigEndianUnicode.GetBytes(entry.Title))}>";
-            objects.Add(PdfObject.Ascii(
-                $"<< /Title {title} /Parent {rootId} 0 R{previous}{next} " +
-                $"/Dest [{pageObjectIds[entry.PageIndex]} 0 R /XYZ null null null] >>"));
-        }
-
+        var dictionaries = PdfOutlineObjects.Build(rootId, outlines, pageObjectIds.Select(id => (long)id).ToArray(), heights);
+        if (dictionaries.Count == 0)
+            return null;
+        foreach (var dictionary in dictionaries)
+            objects.Add(PdfObject.Ascii(dictionary));
         return rootId;
     }
 

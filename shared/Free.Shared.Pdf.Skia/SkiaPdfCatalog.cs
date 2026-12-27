@@ -15,8 +15,9 @@ internal static partial class SkiaPdfCatalog
     private const int GeneratedCatalogReadLimit = 4096;
     private const int GeneratedPageTreeReadLimit = 1024;
 
-    public static void AppendUpdate(Stream stream, PdfDocumentProperties properties, int pageCount)
+    public static void AppendUpdate(Stream stream, PdfDocumentProperties properties, IReadOnlyList<double> heights)
     {
+        var pageCount = heights.Count;
         var outlines = properties.Outlines.Where(outline =>
             (uint)outline.PageIndex < (uint)pageCount && !string.IsNullOrWhiteSpace(outline.Title)).ToArray();
         var hasOutlines = outlines.Length > 0;
@@ -76,7 +77,7 @@ internal static partial class SkiaPdfCatalog
 
         stream.Position = stream.Length;
         var catalogRevisionOffset = WriteObject(stream, catalogNumber, dictionary);
-        var outlineOffsets = hasOutlines ? WriteOutlines(stream, objectCount, outlines, pageReferences) : [];
+        var outlineOffsets = hasOutlines ? WriteOutlines(stream, objectCount, outlines, pageReferences, heights) : [];
         var xrefRevisionOffset = stream.Position;
         WriteAscii(stream, FormattableString.Invariant($"xref\n{catalogNumber} 1\n"));
         WriteCrossReferenceEntry(stream, catalogRevisionOffset);
@@ -180,21 +181,13 @@ internal static partial class SkiaPdfCatalog
     }
 
     private static long[] WriteOutlines(
-        Stream stream, long root, IReadOnlyList<PdfOutlineEntry> outlines, IReadOnlyList<long> pages)
+        Stream stream, long root, IReadOnlyList<PdfOutlineEntry> outlines, IReadOnlyList<long> pages,
+        IReadOnlyList<double> heights)
     {
-        var offsets = new long[outlines.Count + 1];
-        offsets[0] = WriteObject(stream, root, FormattableString.Invariant(
-            $"<< /Type /Outlines /First {root + 1} 0 R /Last {root + outlines.Count} 0 R /Count {outlines.Count} >>"));
-        for (var index = 0; index < outlines.Count; index++)
-        {
-            var item = outlines[index];
-            var number = root + 1 + index;
-            var previous = index > 0 ? FormattableString.Invariant($" /Prev {number - 1} 0 R") : string.Empty;
-            var next = index + 1 < outlines.Count ? FormattableString.Invariant($" /Next {number + 1} 0 R") : string.Empty;
-            offsets[index + 1] = WriteObject(stream, number, FormattableString.Invariant(
-                $"<< /Title {EncodeText(item.Title.Trim())} /Parent {root} 0 R{previous}{next} /Dest [{pages[item.PageIndex]} 0 R /XYZ null null null] >>"));
-        }
-
+        var dictionaries = PdfOutlineObjects.Build(root, outlines, pages, heights);
+        var offsets = new long[dictionaries.Count];
+        for (var index = 0; index < dictionaries.Count; index++)
+            offsets[index] = WriteObject(stream, root + index, dictionaries[index]);
         return offsets;
     }
 
