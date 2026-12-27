@@ -2579,6 +2579,16 @@ public sealed partial class DocumentView : Control
     /// <summary>Runs an undoable edit on the H/F caret's paragraph, then refreshes layout + caret.</summary>
     private void HfEditParagraph(HfTarget target, Action<List<HfAtom>> mutate, int newOffset)
     {
+        var needsStory = GetHfParagraph(target) is null;
+        var ownsGroup = needsStory && !_bus.IsUndoGroupOpen;
+        if (ownsGroup)
+            _bus.BeginUndoGroup();
+        if (needsStory && !EnsureHfParagraphForEdit(target))
+        {
+            if (ownsGroup)
+                _bus.RollbackUndoGroup();
+            return;
+        }
         var slot = HeaderFooterDialogPlanner.CommandSlotIndexFor(target.Slot);
         _bus.Execute(new FreeW.Core.Model.EditHeaderFooterParagraphCommand(
             target.SectionIndex, target.UseFinalSectionStore, slot, target.ParaIdx, p =>
@@ -2587,6 +2597,8 @@ public sealed partial class DocumentView : Control
                 mutate(atoms);
                 HfSetAtoms(p, atoms);
             }));
+        if (ownsGroup)
+            _bus.CommitUndoGroup("Edit header/footer");
         var len = HfParaLength(target);
         _hfCaret = (target, Math.Clamp(newOffset, 0, len));
         _hfSelectionAnchor = null;
@@ -2600,7 +2612,7 @@ public sealed partial class DocumentView : Control
     /// <summary>Insert literal text at the H/F caret (field runs are never split).</summary>
     private void HfInsertText(string text)
     {
-        if (_hfCaret is not { } hc)
+        if (string.IsNullOrEmpty(text) || _hfCaret is not { } hc)
             return;
         var ownsUndoGroup = NormalizedHfSelection() is not null && !_bus.IsUndoGroupOpen;
         if (ownsUndoGroup)
@@ -2817,9 +2829,16 @@ public sealed partial class DocumentView : Control
     {
         if (_hfCaret is not { } hc)
             return;
-        var ownsUndoGroup = NormalizedHfSelection() is not null && !_bus.IsUndoGroupOpen;
+        var ownsUndoGroup = (NormalizedHfSelection() is not null || GetHfParagraph(hc.Target) is null)
+            && !_bus.IsUndoGroupOpen;
         if (ownsUndoGroup)
             _bus.BeginUndoGroup();
+        if (GetHfParagraph(hc.Target) is null && !EnsureHfParagraphForEdit(hc.Target))
+        {
+            if (ownsUndoGroup)
+                _bus.RollbackUndoGroup();
+            return;
+        }
         if (NormalizedHfSelection() is not null && !TryDeleteHfSelection())
         {
             if (ownsUndoGroup)
@@ -9971,6 +9990,10 @@ public sealed partial class DocumentView : Control
     private HfTarget MakeHfTarget(int logicalSection, HeaderFooterSlotKind slot, int paraIdx)
     {
         var owner = HeaderFooterPagePlanner.ResolveSlotOwner(_doc.Sections, logicalSection, slot);
+        // With no definition anywhere in the link chain, a future edit belongs to its first
+        // section. Use that same address for the virtual caret and its eventual persisted story.
+        if (HeaderFooterDialogPlanner.GetSlot(owner, slot) is null)
+            owner = _doc.Sections[0].HeadersFooters;
         var target = MakeHfTarget(owner, slot, paraIdx);
         return target with { LogicalSectionIndex = logicalSection };
     }
@@ -10068,6 +10091,10 @@ public sealed partial class DocumentView : Control
 
             // AV-HFEDIT: emit an empty (but editable) band when the H/F caret is active in this slot even if
             // the slot has no visible content yet — so a freshly-clicked/empty header still renders + edits.
+            if ((header is null || header.Paragraphs.Count == 0) && HfCaretTargets(pageSection.SectionIndex, headerSlot))
+                header = new HeaderFooter("");
+            if ((footer is null || footer.Paragraphs.Count == 0) && HfCaretTargets(pageSection.SectionIndex, footerSlot))
+                footer = new HeaderFooter("");
             var headerActive = header is not null && (!header.IsEmpty || HfCaretTargets(pageSection.SectionIndex, headerSlot));
             var footerActive = footer is not null && (!footer.IsEmpty || HfCaretTargets(pageSection.SectionIndex, footerSlot));
 

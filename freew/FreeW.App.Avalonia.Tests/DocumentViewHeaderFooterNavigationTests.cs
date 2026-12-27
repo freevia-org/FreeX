@@ -79,7 +79,7 @@ public sealed class DocumentViewHeaderFooterNavigationTests
     }
 
     [Fact]
-    public async Task Navigation_to_missing_slot_does_not_materialize_or_break_later_inheritance()
+    public async Task Navigation_to_missing_slot_is_virtual_until_typing_and_undo_restores_linkage()
     {
         Assert.True(await HeadlessUiThread.Run(() =>
         {
@@ -97,7 +97,6 @@ public sealed class DocumentViewHeaderFooterNavigationTests
             view.EditHeaderFooterSlot(HeaderFooterSlotKind.Header);
             var changes = 0;
             view.DocumentChanged += () => changes++;
-            Assert.False(view.CanUndo);
 
             view.MoveHeaderFooterSection(-1);
 
@@ -105,18 +104,57 @@ public sealed class DocumentViewHeaderFooterNavigationTests
             Assert.Null(second.HeadersFooters.Header);
             Assert.False(view.CanUndo);
             Assert.Equal(0, changes);
-            Assert.Equal(2, view.ActiveHeaderFooterSectionSlot.SectionIndex);
-
-            // A subsequently authored earlier header must still flow through the untouched section.
-            var inherited = new HeaderFooter("New ancestor");
-            first.HeadersFooters.Header = inherited;
-            view.MoveHeaderFooterSection(-1);
             Assert.Equal(1, view.ActiveHeaderFooterSectionSlot.SectionIndex);
             Assert.True(view.ActiveHeaderFooterSectionSlot.IsLinkedToPrevious);
+            Assert.True(view.ActiveHeaderFooterSectionSlot.CanLinkToPrevious);
+            Assert.Null(view.ActiveHeaderFooterSectionSlot.Content);
+            Assert.NotNull(view.HfCaretRectForTest);
+
+            view.InsertText("Typed");
+            Assert.Equal("Typed", first.HeadersFooters.Header!.PlainText);
             Assert.Null(second.HeadersFooters.Header);
-            view.InsertText("X");
-            Assert.StartsWith("X", inherited.Paragraphs[0].PlainText);
+            Assert.True(view.ActiveHeaderFooterSectionSlot.IsLinkedToPrevious);
+            Assert.True(view.CanUndo);
+
+            view.Undo();
+            Assert.Null(first.HeadersFooters.Header);
             Assert.Null(second.HeadersFooters.Header);
+            Assert.False(view.CanUndo);
+            Assert.True(view.CanRedo);
+            view.Redo();
+            Assert.Equal("Typed", first.HeadersFooters.Header!.PlainText);
+            Assert.Null(second.HeadersFooters.Header);
+
+            // The linked section continues to use the first section's definition.
+            view.MoveHeaderFooterSection(-1);
+            Assert.Equal(0, view.ActiveHeaderFooterSectionSlot.SectionIndex);
+            view.MoveHeaderFooterSection(1);
+            Assert.Equal(1, view.ActiveHeaderFooterSectionSlot.SectionIndex);
+            Assert.Same(first.HeadersFooters.Header, view.ActiveHeaderFooterSectionSlot.Content);
+        }));
+    }
+
+    [Fact]
+    public async Task Virtual_header_enter_is_one_undoable_edit()
+    {
+        Assert.True(await HeadlessUiThread.Run(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            var first = new Section(new PageSettings(), SectionBreakKind.NextPage);
+            doc.Blocks.Add(new Paragraph("First") { SectionBreak = first });
+            doc.Blocks.Add(new Paragraph("Second"));
+            doc.FinalSectionHeadersFooters.Footer = new HeaderFooter("Final");
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(900, 3000));
+            view.EditHeaderFooterSlot(HeaderFooterSlotKind.Footer);
+            view.MoveHeaderFooterSection(-1);
+            view.InsertParagraphBreakForTest();
+            Assert.Equal(2, first.HeadersFooters.Footer!.Paragraphs.Count);
+            view.Undo();
+            Assert.Null(first.HeadersFooters.Footer);
+            Assert.False(view.CanUndo);
         }));
     }
 
