@@ -90,6 +90,38 @@ public sealed partial class PivotTableRefreshServiceTests
     }
 
     [Theory]
+    [InlineData(PivotValueFilterKind.Equals, "Middle", 0.00000001)]
+    [InlineData(PivotValueFilterKind.DoesNotEqual, "Grand Total", 0.00000002)]
+    public void Refresh_ValueEqualityDistinguishesSmallMeasures(
+        PivotValueFilterKind kind, string expectedSecondRow, double expectedTotal)
+    {
+        var workbook = new Workbook("Small measures");
+        var sheet = workbook.AddSheet("Data");
+        sheet.SetCell(Addr(sheet, "A1"), new TextValue("Region"));
+        sheet.SetCell(Addr(sheet, "B1"), new TextValue("Amount"));
+        string[] names = ["Zero", "Middle", "High"];
+        for (var index = 0; index < names.Length; index++)
+        {
+            sheet.SetCell(new CellAddress(sheet.Id, (uint)index + 2, 1), new TextValue(names[index]));
+            sheet.SetCell(new CellAddress(sheet.Id, (uint)index + 2, 2), new NumberValue(index * 0.00000001));
+        }
+        var pivot = new PivotTableModel
+        {
+            Name = "PivotTable1", CacheId = 1,
+            SourceRange = Range(sheet, "A1", "B4"), TargetRange = Range(sheet, "D2", "G9")
+        };
+        pivot.RowFields.Add(new PivotFieldModel(0));
+        pivot.DataFields.Add(new PivotDataFieldModel(1, "Sum of Amount", "sum"));
+        pivot.ValueFilters.Add(new PivotValueFilterModel(0, kind, ComparisonValue: 0.00000001, SourceFieldIndex: 0));
+
+        PivotTableRefreshService.Refresh(workbook, sheet, pivot);
+
+        Text(sheet, kind == PivotValueFilterKind.Equals ? "D3" : "D5").Should().Be(expectedSecondRow);
+        var totalRow = Enumerable.Range(3, 7).Single(row => Text(sheet, $"D{row}") == "Grand Total");
+        Number(sheet, $"E{totalRow}").Should().Be(expectedTotal);
+    }
+
+    [Theory]
     [InlineData(PivotValueFilterKind.Top)]
     [InlineData(PivotValueFilterKind.Bottom)]
     public void Refresh_RankedValueFiltersIncludeItemsTiedAtTheCutoff(PivotValueFilterKind kind)
