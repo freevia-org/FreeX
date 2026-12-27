@@ -128,7 +128,15 @@ public sealed class ChartSecondaryAxisFormatTests
     {
         var (chart, context, sheet) = AddChart();
         chart.SecondaryAxisTitle = "Growth";
-        chart.SecondaryAxisTitleVerbatimXml = "<title>original</title>";
+        const string originalTitleXml = """
+            <c:title xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart"
+                     xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">
+              <c:tx><c:rich><a:bodyPr/><a:lstStyle/><a:p>
+                <a:r><a:rPr sz="1100"/><a:t>Growth</a:t></a:r>
+              </a:p></c:rich></c:tx>
+            </c:title>
+            """;
+        chart.SecondaryAxisTitleVerbatimXml = originalTitleXml;
         var title = new ChartElementRef(ChartElementKind.SecondaryAxisTitle);
         var axis = new ChartElementRef(ChartElementKind.SecondaryValueAxis);
         var titleOptions = ChartFormatPanePlanner.Plan(chart, title, ChartFormatPanePlanner.RowFontSize, "24")!;
@@ -139,13 +147,13 @@ public sealed class ChartSecondaryAxisFormatTests
         labelCommand.Apply(context).Success.Should().BeTrue();
         chart.SecondaryAxisTitleFontSize.Should().Be(24);
         chart.SecondaryAxisLabelFontSize.Should().Be(17);
-        chart.SecondaryAxisTitleVerbatimXml.Should().BeNull();
+        chart.SecondaryAxisTitleVerbatimXml.Should().Contain("sz=\"2400\"").And.Contain(">Growth<");
         chart.YAxisLabelFontSize.Should().Be(11);
         labelCommand.Revert(context);
         titleCommand.Revert(context);
         chart.SecondaryAxisTitleFontSize.Should().BeNull();
         chart.SecondaryAxisLabelFontSize.Should().BeNull();
-        chart.SecondaryAxisTitleVerbatimXml.Should().Be("<title>original</title>");
+        chart.SecondaryAxisTitleVerbatimXml.Should().Be(originalTitleXml);
     }
 
     [Fact]
