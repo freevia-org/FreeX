@@ -3126,6 +3126,10 @@ public sealed partial class SlideCanvas : FrameworkElement
                 return;
 
             var focusChange = _coordinator.GetFocusChange(delta);
+            focusChange.PreviousPeer?.RaisePropertyChangedEvent(
+                AutomationElementIdentifiers.ItemStatusProperty, "Active", string.Empty);
+            focusChange.CurrentPeer?.RaisePropertyChangedEvent(
+                AutomationElementIdentifiers.ItemStatusProperty, string.Empty, "Active");
             focusChange.PreviousPeer?.RaiseAutomationEvent(AutomationEvents.AutomationFocusChanged);
             focusChange.CurrentPeer?.RaiseAutomationEvent(AutomationEvents.AutomationFocusChanged);
         }
@@ -3188,7 +3192,7 @@ public sealed partial class SlideCanvas : FrameworkElement
 
         protected override string GetHelpTextCore() => _adapter.HelpText;
 
-        protected override string GetItemStatusCore() => string.Empty;
+        protected override string GetItemStatusCore() => _adapter.ItemStatus;
 
         protected override string GetItemTypeCore() => string.Empty;
 

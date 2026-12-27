@@ -2923,6 +2923,11 @@ public sealed partial class SlideCanvas : Control
         /// </summary>
         internal void NotifySelectionChanged(PresentationCanvasAutomationSelectionDelta delta)
         {
+            var focusChange = _coordinator.GetFocusChange(delta);
+            focusChange.PreviousPeer?.RaisePropertyChangedEvent(
+                AutomationElementIdentifiers.ItemStatusProperty, "Active", string.Empty);
+            focusChange.CurrentPeer?.RaisePropertyChangedEvent(
+                AutomationElementIdentifiers.ItemStatusProperty, string.Empty, "Active");
             foreach (var change in _coordinator.GetSelectionChanges(delta))
             {
                 change.Peer.RaisePropertyChangedEvent(
@@ -2947,7 +2952,7 @@ public sealed partial class SlideCanvas : Control
             // Pane or any other EditingSession.Select caller -- since AvaloniaCanvasGestureHandler only
             // focuses the canvas on PointerPressed, leaving keyboard/Selection-Pane-driven selection
             // with no focus signal at all before this fix.
-            if (_coordinator.GetFocusChange(delta).CurrentPeer is not null)
+            if (focusChange.CurrentPeer is not null)
                 OwnerCanvas.Focus();
         }
     }
@@ -3011,7 +3016,7 @@ public sealed partial class SlideCanvas : Control
 
         protected override string GetHelpTextCore() => _adapter.HelpText;
 
-        protected override string GetItemStatusCore() => string.Empty;
+        protected override string GetItemStatusCore() => _adapter.ItemStatus;
 
         protected override string GetItemTypeCore() => string.Empty;
 

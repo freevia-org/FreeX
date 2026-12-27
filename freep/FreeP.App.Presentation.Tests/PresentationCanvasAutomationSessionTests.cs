@@ -42,9 +42,13 @@ public sealed class PresentationCanvasAutomationSessionTests
             descriptor => descriptor.HelpText == "A product photograph" &&
                           descriptor.Bounds == new PresentationCanvasAutomationBounds(10, 20, 30, 40) &&
                           descriptor.IsSelected &&
-                          descriptor.HasKeyboardFocus);
+                          descriptor.HasKeyboardFocus &&
+                          descriptor.ShapeStatus == PresentationCanvasAutomationShapeStatus.Active &&
+                          descriptor.ItemStatus == "Active");
         shapes.Single(shape => shape.ShapeId == 2).Should().Match<PresentationCanvasAutomationDescriptor>(
-            descriptor => descriptor.IsSelected && !descriptor.HasKeyboardFocus);
+            descriptor => descriptor.IsSelected && !descriptor.HasKeyboardFocus &&
+                          descriptor.ShapeStatus == PresentationCanvasAutomationShapeStatus.None &&
+                          descriptor.ItemStatus == string.Empty);
         selection.Select(shape => shape.ShapeId).Should().Equal(2u, 1u);
         session.TryProjectShape(slide, 4, selectedShapeIds, out _).Should().BeFalse();
         session.TryProjectShape(slide, 99, selectedShapeIds, out _).Should().BeFalse();

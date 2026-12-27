@@ -25,6 +25,12 @@ public enum PresentationCanvasAutomationFocusIntent
     ClearShapeFocus,
 }
 
+public enum PresentationCanvasAutomationShapeStatus
+{
+    None,
+    Active,
+}
+
 /// <summary>
 /// Selection-provider operations requested by an automation client.
 /// </summary>
@@ -57,7 +63,17 @@ public sealed record PresentationCanvasAutomationDescriptor(
     PresentationCanvasAutomationRole Role,
     PresentationCanvasAutomationBounds? Bounds,
     bool IsSelected,
-    bool HasKeyboardFocus);
+    bool HasKeyboardFocus)
+{
+    public PresentationCanvasAutomationShapeStatus ShapeStatus =>
+        HasKeyboardFocus ? PresentationCanvasAutomationShapeStatus.Active : PresentationCanvasAutomationShapeStatus.None;
+
+    public string ItemStatus => ShapeStatus switch
+    {
+        PresentationCanvasAutomationShapeStatus.Active => "Active",
+        _ => string.Empty,
+    };
+}
 
 /// <summary>
 /// Detached, immutable selection state used as the basis for automation notifications.
