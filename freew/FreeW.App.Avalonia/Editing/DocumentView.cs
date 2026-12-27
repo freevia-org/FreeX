@@ -33257,25 +33257,53 @@ public sealed partial class DocumentView : Control
     private bool PasteHeaderFooterDocument(TextDocument source)
     {
         if (IsEditingLocked || source is null || source.Blocks.Count == 0
-            || source.Blocks.Any(block => block is not Paragraph)
+            || source.Blocks.Any(block => block is not Paragraph paragraph || HasUnspliceableHfMetadata(paragraph))
             || _hfCaret is not { } original
-            || ResolveHfStore(original.Target) is not { } store
-            || HeaderFooterDialogPlanner.GetSlot(store, original.Target.Slot) is not { } story)
+            || ResolveHfStore(original.Target) is not { } store)
+            return false;
+
+        // A missing linked story has a virtual caret. Materialize it only inside the
+        // paste undo group, so cancelling or undoing paste restores the original link.
+        var story = HeaderFooterDialogPlanner.GetSlot(store, original.Target.Slot);
+        var needsStory = GetHfParagraph(original.Target) is null;
+        if (needsStory && (original.Target.ParaIdx != 0 || story?.Table is not null
+            || story?.Paragraphs.Count > 0))
             return false;
 
         var selection = NormalizedHfSelection();
         var startIndex = selection?.Start.ParagraphIndex ?? original.Target.ParaIdx;
         var startOffset = selection?.Start.Offset ?? original.Offset;
-        if (startIndex < 0 || startIndex >= story.Paragraphs.Count
-            || !HeaderFooterTableParagraphMap.CanSplice(story, startIndex, 1)
+        if (startIndex < 0 || (needsStory ? selection is not null :
+                story is null || startIndex >= story.Paragraphs.Count
+                || !HeaderFooterTableParagraphMap.CanSplice(story, startIndex,
+                    (selection?.End.ParagraphIndex ?? startIndex) - startIndex + 1))
             || !HfTypingIsAllowed(original.Target with { ParaIdx = startIndex }, startOffset))
             return false;
+
+        // Splitting a paragraph with story-level boundaries or a content control
+        // would duplicate or discard its ownership metadata. Leave it untouched.
+        var endIndex = selection?.End.ParagraphIndex ?? startIndex;
+        if (!needsStory && story is not null)
+        {
+            for (var index = startIndex; index <= endIndex && index < story.Paragraphs.Count; index++)
+            {
+                var paragraph = story.Paragraphs[index];
+                if (HasUnspliceableHfMetadata(paragraph) || paragraph.Runs.Any(run =>
+                    run.Control is not null || run.Text.Length == 0 && HeaderFooterTextEditPlanner.IsAtomicRun(run)))
+                    return false;
+            }
+        }
 
         var ownsGroup = !_bus.IsUndoGroupOpen;
         var anchor = _hfSelectionAnchor;
         if (ownsGroup) _bus.BeginUndoGroup();
         try
         {
+            if (needsStory && !EnsureHfParagraphForEdit(original.Target))
+            {
+                if (ownsGroup) _bus.RollbackUndoGroup();
+                return false;
+            }
             if (selection is not null && !TryDeleteHfSelection())
             {
                 if (ownsGroup) _bus.RollbackUndoGroup();
@@ -33299,8 +33327,12 @@ public sealed partial class DocumentView : Control
                 destination, 0, caret.Offset, RevisionClonePolicy.Preserve);
             var suffix = DocumentModelCloner.CloneParagraphTextRange(
                 destination, caret.Offset, destination.PlainText.Length, RevisionClonePolicy.Preserve);
-            prefix.Runs.AddRange(inserted[0].Runs);
-            inserted[0] = prefix;
+            // An empty story adopts the source paragraph's formatting and style.
+            if (destination.PlainText.Length != 0 || caret.Offset != 0)
+            {
+                prefix.Runs.AddRange(inserted[0].Runs);
+                inserted[0] = prefix;
+            }
             var last = inserted[^1];
             var nextOffset = last.PlainText.Length;
             last.Runs.AddRange(suffix.Runs);
@@ -33324,6 +33356,12 @@ public sealed partial class DocumentView : Control
         Focus();
         return true;
     }
+
+    private static bool HasUnspliceableHfMetadata(Paragraph paragraph) =>
+        paragraph.SectionBreak is not null || paragraph.BlockContentControl is not null
+        || paragraph.SpanningFieldStart is not null || paragraph.SpanningFieldOwner is not null
+        || paragraph.EndsSpanningField || paragraph.BookmarkBoundaries.Count != 0
+        || paragraph.PermissionBoundaries.Count != 0;
 
     private bool PasteShapeTextDocument(TextDocument source)
     {
