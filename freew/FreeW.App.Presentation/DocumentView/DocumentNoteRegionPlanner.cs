@@ -421,9 +421,10 @@ public static class DocumentNoteRegionPlanner
                 // Only an authored note size (direct or through the note's style chain) replaces the
                 // estimate; the document-wide default body size is not the footnote size.
                 var run = DocumentRunFormattingResolver.Resolve(document, paragraph, textRun);
-                if (run.FontSizePt is not { } sizePt || sizePt <= 0
-                    || !DocumentRunFormattingResolver.HasAuthoredFontSize(document, paragraph, textRun))
-                    return NoteTextMetrics.Default;
+                var authoredSize = run.FontSizePt is > 0
+                    && DocumentRunFormattingResolver.HasAuthoredFontSize(document, paragraph, textRun);
+                var sizePt = authoredSize ? run.FontSizePt!.Value : NoteTextFontSizePt;
+                var fontFamily = authoredSize ? run.FontFamily : null;
 
                 var paragraphFormatting = DocumentParagraphFormattingResolver.Resolve(document, paragraph);
                 var multiple = paragraphFormatting.LineRule == LineSpacingRule.Multiple
@@ -439,7 +440,7 @@ public static class DocumentNoteRegionPlanner
                     : 0;
                 var lineHeightDip = exactLine
                     ? paragraphFormatting.LineHeightPt * PxPerPoint
-                    : sizePt * PxPerPoint * NaturalLineRatio(run.FontFamily) * multiple;
+                    : sizePt * PxPerPoint * NaturalLineRatio(fontFamily) * multiple;
                 var rowGapDip = paragraphFormatting.SpaceAfterIsSet
                     ? Math.Max(0, paragraphFormatting.SpaceAfterPt) * PxPerPoint
                     : DefaultRowGapDip;
@@ -447,13 +448,15 @@ public static class DocumentNoteRegionPlanner
                 // Word's separator is its own paragraph in the Normal style's font.
                 var normal = DocumentRunFormattingResolver.Resolve(document, new Paragraph(), RunFormatting.Default);
                 var separatorSizePt = normal.FontSizePt is > 0 and var normalSize ? normalSize : sizePt;
-                var separatorHeightDip = separatorSizePt * PxPerPoint * NaturalLineRatio(normal.FontFamily);
+                var separatorHeightDip = authoredSize
+                    ? separatorSizePt * PxPerPoint * NaturalLineRatio(normal.FontFamily)
+                    : DefaultSeparatorHeightDip;
 
                 return new NoteTextMetrics(
                     sizePt,
-                    run.FontFamily,
+                    fontFamily,
                     lineHeightDip,
-                    sizePt * PxPerPoint * AverageCharacterEm(run.FontFamily),
+                    authoredSize ? sizePt * PxPerPoint * AverageCharacterEm(fontFamily) : NoteAverageCharacterWidthDip,
                     rowGapDip,
                     separatorHeightDip,
                     exactLine ? lineHeightDip : 0,
