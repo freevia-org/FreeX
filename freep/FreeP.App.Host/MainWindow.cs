@@ -3500,7 +3500,16 @@ public sealed partial class MainWindow : Window,
         {
             CommandBindings.Add(new CommandBinding(
                 routedCommand,
-                (_, _) => _workareaSession.ExecuteCommand(command)));
+                (_, _) => _workareaSession.ExecuteCommand(command),
+                (_, e) =>
+                {
+                    var deferToTextControl = FreePKeyboardShortcutFocusPolicy.ShouldDeferToEditableText(
+                        command,
+                        IsEditableTextControlFocused(Keyboard.FocusedElement as DependencyObject));
+                    e.CanExecute = !deferToTextControl;
+                    if (!deferToTextControl)
+                        e.Handled = true;
+                }));
         }
 
         foreach (var shortcut in FreePKeyboardShortcutCatalog.All)
@@ -3513,6 +3522,26 @@ public sealed partial class MainWindow : Window,
 
     private static Key ToWpfKey(FreePKeyboardKey key) =>
         Enum.Parse<Key>(key.ToString());
+
+    private static bool IsEditableTextControlFocused(DependencyObject? focused)
+    {
+        for (var current = focused; current is not null; current = GetKeyboardFocusParent(current))
+        {
+            if (current is TextBoxBase { IsReadOnly: false } or PasswordBox)
+                return true;
+        }
+
+        return false;
+    }
+
+    private static DependencyObject? GetKeyboardFocusParent(DependencyObject current)
+    {
+        if (current is System.Windows.Media.Visual or System.Windows.Media.Media3D.Visual3D)
+            return System.Windows.Media.VisualTreeHelper.GetParent(current);
+        if (current is ContentElement contentElement)
+            return ContentOperations.GetParent(contentElement) ?? LogicalTreeHelper.GetParent(current);
+        return LogicalTreeHelper.GetParent(current);
+    }
 
 
 

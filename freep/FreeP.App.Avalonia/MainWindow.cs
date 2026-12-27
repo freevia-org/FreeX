@@ -7398,12 +7398,16 @@ public sealed partial class MainWindow : Window,
             return;
         }
 
-        if (TryMapKeyboardKey(e.Key, out var key) &&
-            FreePKeyboardShortcutCatalog.TryDispatch(
-                key,
-                ToKeyboardModifiers(e.KeyModifiers),
-                _workareaSession.ExecuteCommand))
+        var focusedControl = FocusManager?.GetFocusedElement() as Control ?? e.Source as Control;
+        var command = TryMapKeyboardKey(e.Key, out var key)
+            ? FreePKeyboardShortcutCatalog.Resolve(key, ToKeyboardModifiers(e.KeyModifiers))
+            : null;
+        if (command is { } resolvedCommand &&
+            !FreePKeyboardShortcutFocusPolicy.ShouldDeferToEditableText(
+                resolvedCommand,
+                IsEditableTextControlFocused(focusedControl)))
         {
+            _workareaSession.ExecuteCommand(resolvedCommand);
             e.Handled = true;
             return;
         }
@@ -7442,6 +7446,17 @@ public sealed partial class MainWindow : Window,
             if (current is TextBox)
                 return false;
             if (ReferenceEquals(current, _ribbonControl))
+                return true;
+        }
+
+        return false;
+    }
+
+    private static bool IsEditableTextControlFocused(Control? focused)
+    {
+        for (var current = focused; current is not null; current = current.Parent as Control)
+        {
+            if (current is TextBox { IsReadOnly: false })
                 return true;
         }
 

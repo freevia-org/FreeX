@@ -86,6 +86,52 @@ public sealed class KeyboardContextParityTests
     }
 
     [Fact]
+    public async Task AvaloniaEditableTextKeepsTextShortcutsAndWorkspaceKeepsDocumentSelectAll()
+    {
+        await Session.Dispatch(() =>
+        {
+            var window = new MainWindow([]);
+            try
+            {
+                window.Show();
+                var notes = window.NotesPaneForAccessibilityTests;
+                notes.Text = "notes text";
+                notes.Focus().Should().BeTrue();
+                notes.IsFocused.Should().BeTrue();
+
+                var shape = new SlideShape { Id = 911, Name = "Workspace selection" };
+                window.Editor.CurrentSlide!.Shapes.Add(shape);
+                window.Editor.Select(shape.Id);
+                var clipboardOperation = window.ClipboardOperationForTests;
+
+                foreach (var key in new[] { Key.A, Key.C, Key.X, Key.V })
+                {
+                    var args = RoutedKey(key, KeyModifiers.Control, notes);
+                    notes.RaiseEvent(args);
+                    if (key == Key.A)
+                        notes.SelectedText.Should().Be(notes.Text);
+                    if (key is Key.C or Key.X or Key.V)
+                        window.ClipboardOperationForTests.Should().BeSameAs(clipboardOperation);
+                    window.Editor.SelectedShapeIds.Should().Equal(shape.Id);
+                }
+
+                window.SlideCanvasForTests.Focus().Should().BeTrue();
+                window.SlideCanvasFocusedForTests.Should().BeTrue();
+                var selectAll = RoutedKey(Key.A, KeyModifiers.Control, window.SlideCanvasForTests);
+                window.SlideCanvasForTests.RaiseEvent(selectAll);
+                selectAll.Handled.Should().BeTrue();
+                window.Editor.SelectedShapeIds.Should().Contain(shape.Id);
+            }
+            finally
+            {
+                window.Close();
+            }
+
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task AvaloniaAltKeyTipsActivateTabsAndEscapeDismisses()
     {
         await Session.Dispatch(() =>
