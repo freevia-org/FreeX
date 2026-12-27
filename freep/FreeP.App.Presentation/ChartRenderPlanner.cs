@@ -2546,9 +2546,12 @@ public static partial class ChartRenderPlanner
 
         if (trendline.DisplayRSquared)
         {
-            double mean = fitSamples.Average(item => item.Y);
-            double total = fitSamples.Sum(item => Math.Pow(item.Y - mean, 2));
-            double residual = fitSamples.Sum(item => Math.Pow(item.Y - evaluator!(item.X), 2));
+            // Exponential and power fits minimize error in log(Y), not in Y.
+            bool logarithmicResponse = trendline.Type is ChartTrendlineType.Exponential or ChartTrendlineType.Power;
+            double Response(double y) => logarithmicResponse ? Math.Log(y) : y;
+            double mean = fitSamples.Average(item => Response(item.Y));
+            double total = fitSamples.Sum(item => Math.Pow(Response(item.Y) - mean, 2));
+            double residual = fitSamples.Sum(item => Math.Pow(Response(item.Y) - Response(evaluator!(item.X)), 2));
             double rSquared = total > 1e-12 ? Math.Clamp(1.0 - residual / total, 0.0, 1.0) : 1.0;
             labels.Add(new ChartTextPlan(
                 $"R^2 = {rSquared.ToString("0.###", CultureInfo.InvariantCulture)}",
@@ -2802,22 +2805,27 @@ public static partial class ChartRenderPlanner
                     bars.Direction == ChartErrorDirection.Y && radar is { Radius: > 0 };
                 if (radarValueAxis)
                 {
+                    if (pointIndex >= radar!.Value.Spokes.Count)
+                        continue;
+
+                    var spoke = radar.Value.Spokes[pointIndex];
                     var radial = new ChartPlanPoint(
-                        point.X - radar!.Value.Center.X,
-                        point.Y - radar.Value.Center.Y);
+                        spoke.End.X - spoke.Start.X,
+                        spoke.End.Y - spoke.Start.Y);
                     double length = Math.Sqrt(radial.X * radial.X + radial.Y * radial.Y);
                     if (length < 1e-9)
                         continue;
 
                     var unit = new ChartPlanPoint(radial.X / length, radial.Y / length);
+                    double sign = IsValueAxisReversed(chart, series.OnSecondaryAxis) ? -1 : 1;
                     if (bars.BarType != ChartErrorBarType.Plus && minusPixels is { } minusDistance)
                         minus = new ChartPlanPoint(
-                            point.X + unit.X * minusDistance,
-                            point.Y + unit.Y * minusDistance);
+                            point.X - sign * unit.X * minusDistance,
+                            point.Y - sign * unit.Y * minusDistance);
                     if (bars.BarType != ChartErrorBarType.Minus && plusPixels is { } plusDistance)
                         plus = new ChartPlanPoint(
-                            point.X - unit.X * plusDistance,
-                            point.Y - unit.Y * plusDistance);
+                            point.X + sign * unit.X * plusDistance,
+                            point.Y + sign * unit.Y * plusDistance);
                 }
                 else
                 {
@@ -3511,8 +3519,10 @@ public static partial class ChartRenderPlanner
         var lines = new List<ChartGridLinePlan>(Math.Max(0, tickCount - 1));
         for (int index = 1; index < tickCount; index++)
         {
-            double fraction = index / (double)tickCount;
-            double value = InterpolateFiniteRange(minValue, maxValue, fraction);
+            // Preserve authored unit positions when the final interval is partial.
+            double fraction = double.IsFinite(steps) && steps <= MaximumRenderedValueIntervals
+                ? index / steps
+                : index / (double)tickCount;
             double majorPosition = fraction * ResolveFiniteAxisStepCount(minValue, maxValue, majorUnit);
             if (Math.Abs(majorPosition - Math.Round(majorPosition)) < 0.0001)
                 continue;
