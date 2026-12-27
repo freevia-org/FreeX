@@ -21,6 +21,40 @@ namespace FreeW.App.Avalonia.Tests;
 public sealed class DocumentViewPdfExportTests
 {
     [Fact]
+    public async Task PdfHeadingNavigationIncludesTableAndNestedTableParagraphs()
+    {
+        await Session.Dispatch(() =>
+        {
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            document.Blocks.Add(new Paragraph("Body heading") { StyleId = "Heading1" });
+            document.Blocks.Add(new Paragraph("Next page")
+            {
+                Formatting = ParagraphFormatting.Default with { PageBreakBefore = true }
+            });
+            var table = Table.Create(1, 2);
+            var cellHeading = table.Rows[0].Cells[0].Paragraphs[0];
+            cellHeading.StyleId = "Heading2";
+            cellHeading.Runs.Clear();
+            cellHeading.Runs.Add(new Run("Cell heading"));
+            var nested = Table.Create(1, 1);
+            var nestedHeading = nested.Rows[0].Cells[0].Paragraphs[0];
+            nestedHeading.StyleId = "Heading3";
+            nestedHeading.Runs.Clear();
+            nestedHeading.Runs.Add(new Run("Nested heading"));
+            table.Rows[0].Cells[0].NestedTables.Add(nested);
+            document.Blocks.Add(table);
+
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            var outlines = view.BuildPdfContent().Properties!.Outlines;
+            outlines.Select(item => (item.Title, item.Level, item.PageIndex))
+                .Should().Equal(("Body heading", 1, 0), ("Cell heading", 2, 1), ("Nested heading", 3, 1));
+            outlines.Should().OnlyContain(item => item.X >= 0 && item.Y >= 0);
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task PdfExportsDocumentMetadataAndHeadingNavigation()
     {
         await Session.Dispatch(() =>
