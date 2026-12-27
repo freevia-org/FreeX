@@ -67,4 +67,26 @@ public sealed class StructuredTableWorkflowParityTests
 
         sheet.StructuredTables.Single().Range.End.Row.Should().Be(4u);
     }
+
+    [Fact]
+    public void ChartDrawnFromTable_GrowsWhenTheTableGainsARow_AndUndoShrinksIt()
+    {
+        var (_, sheet, ctx) = SeedTable();
+        sheet.SetCell(new CellAddress(sheet.Id, 4, 1), Cell.FromValue(BlankValue.Instance));
+        var chart = new ChartModel
+        {
+            Type = ChartType.Column,
+            DataRange = new GridRange(new CellAddress(sheet.Id, 1, 1), new CellAddress(sheet.Id, 3, 2)),
+        };
+        sheet.Charts.Add(chart);
+
+        var edit = new EditCellsCommand(sheet.Id, new CellAddress(sheet.Id, 4, 1), new TextValue("Kiwi"));
+        edit.Apply(ctx).Success.Should().BeTrue();
+
+        sheet.StructuredTables.Single().Range.End.Row.Should().Be(4u);
+        chart.DataRange.End.Row.Should().Be(4u);
+
+        edit.Revert(ctx);
+        chart.DataRange.End.Row.Should().Be(3u);
+    }
 }

@@ -27,6 +27,23 @@ public sealed partial class DocumentView
     internal void SetImeSelectionForTest(int start, int end) =>
         SetImeSelection(new global::Avalonia.Input.TextInput.TextSelection(start, end));
 
+    internal void SetHeaderSelectionForTest(int anchorParagraph, int anchorOffset, int caretParagraph, int caretOffset)
+    {
+        PlaceCaretInHeaderFooter(false, anchorParagraph, anchorOffset);
+        if (_hfCaret is not { } current) return;
+        _hfSelectionAnchor = current;
+        _hfCaret = (current.Target with { ParaIdx = caretParagraph }, caretOffset);
+    }
+
+    internal void SetShapeParagraphSelectionForTest(int anchorParagraph, int anchorOffset, int caretParagraph, int caretOffset)
+    {
+        if (_shapeCaret is not { } current
+            || !TryGetShapeTextTarget(current.BlockIndex, current.RunIndex, _activeShapeTextChildPath, out _, out var shape))
+            return;
+        _shapeSelectionAnchor = ShapeTextPositionAtOffset(shape, current.BlockIndex, current.RunIndex, anchorParagraph, anchorOffset);
+        _shapeCaret = ShapeTextPositionAtOffset(shape, current.BlockIndex, current.RunIndex, caretParagraph, caretOffset);
+    }
+
     internal void DrawFloatingGroupsForTest(global::Avalonia.Media.DrawingContext context)
     {
         foreach (var group in _floatingGroups)

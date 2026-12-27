@@ -1,10 +1,27 @@
 using FluentAssertions;
 using FreeX.App.Presentation.Drawing;
+using FreeX.Core.Model;
 
 namespace FreeX.App.Presentation.Tests.DrawingUI;
 
 public sealed class FormControlRenderGeometryPlannerTests
 {
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ScrollBarThumb_MapsBothOrientationsToTheValueRange(bool horizontal)
+    {
+        var rect = horizontal ? new LayoutRect(0, 0, 200, 20) : new LayoutRect(0, 0, 20, 200);
+        var control = new FormControlModel { Kind = FormControlKind.ScrollBar, Min = -20, Max = 80, Value = 30 };
+        var layout = FormControlRenderPlanner.GetScrollBarLayout(rect, control);
+        layout.Horizontal.Should().Be(horizontal);
+        layout.ValueAt(layout.ThumbStart).Should().Be(30);
+        layout.ValueAt(layout.TrackStart - 100).Should().Be(-20);
+        layout.ValueAt(layout.TrackStart + layout.Travel + 100).Should().Be(80);
+        var end = FormControlRenderPlanner.GetScrollBarLayout(rect, control, 80);
+        (end.ThumbStart - layout.ThumbStart).Should().BeApproximately(layout.Travel / 2, 0.001);
+    }
+
     [Fact]
     public void GetGlyphRect_ClampsAndVerticallyCentersGlyph()
     {
