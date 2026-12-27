@@ -1261,8 +1261,8 @@ public static partial class WorkbookPdfContentBuilder
                         if (overlay.Role == PrintChartTextOverlayRole.ChartTitle && titleLines is not null &&
                             titleLineIndex < titleLines.Count)
                         {
-                            var line = titleLines[titleLineIndex++];
-                            if (string.Concat(line.Select(run => run.Text)) == overlay.Text)
+                            var line = FitRichChartTitleLine(titleLines[titleLineIndex++], overlay.Text);
+                            if (line is not null)
                             {
                                 AddRichChartTitleOverlay(chartOps, overlay, line, textMeasurer, pageHeightPoints, scaleX, scaleY);
                                 continue;
@@ -5397,14 +5397,60 @@ public static partial class WorkbookPdfContentBuilder
         var lines = new List<List<ChartAxisTitleRuns.TitleRun>> { new() };
         foreach (var run in runs)
         {
-            var parts = run.Text.Split('\n');
+            var parts = ChartDataLabelTextPlanner.SplitLines(run.Text);
             for (var index = 0; index < parts.Length; index++)
             {
                 if (index > 0) lines.Add(new());
                 if (parts[index].Length > 0) lines[^1].Add(run with { Text = parts[index] });
             }
         }
-        return lines.Where(line => line.Count > 0).ToArray();
+
+        // The overlay planner trims each line and omits blank lines while retaining their
+        // vertical space. Trim across run boundaries so its text still matches the source.
+        var result = new List<IReadOnlyList<ChartAxisTitleRuns.TitleRun>>();
+        foreach (var line in lines)
+        {
+            while (line.Count > 0)
+            {
+                var text = line[0].Text.TrimStart();
+                if (text.Length == 0) { line.RemoveAt(0); continue; }
+                line[0] = line[0] with { Text = text };
+                break;
+            }
+            while (line.Count > 0)
+            {
+                var last = line.Count - 1;
+                var text = line[last].Text.TrimEnd();
+                if (text.Length == 0) { line.RemoveAt(last); continue; }
+                line[last] = line[last] with { Text = text };
+                break;
+            }
+            if (line.Count > 0) result.Add(line);
+        }
+        return result;
+    }
+
+    private static IReadOnlyList<ChartAxisTitleRuns.TitleRun>? FitRichChartTitleLine(
+        IReadOnlyList<ChartAxisTitleRuns.TitleRun> runs, string displayed)
+    {
+        var source = string.Concat(runs.Select(run => run.Text));
+        if (source == displayed) return runs;
+        if (!displayed.EndsWith(PrintChartTextOverlayPlanner.Ellipsis, StringComparison.Ordinal)) return null;
+
+        var prefix = displayed[..^PrintChartTextOverlayPlanner.Ellipsis.Length];
+        if (!source.StartsWith(prefix, StringComparison.Ordinal)) return null;
+        var result = new List<ChartAxisTitleRuns.TitleRun>();
+        var remaining = prefix.Length;
+        foreach (var run in runs)
+        {
+            if (remaining == 0) break;
+            var count = Math.Min(remaining, run.Text.Length);
+            result.Add(run with { Text = run.Text[..count] });
+            remaining -= count;
+        }
+        var style = result.Count > 0 ? result[^1] : runs[0];
+        result.Add(style with { Text = PrintChartTextOverlayPlanner.Ellipsis });
+        return result;
     }
 
     private static void AddRichChartTitleOverlay(List<PdfDrawOp> ops, PrintChartTextOverlayPlan overlay,
