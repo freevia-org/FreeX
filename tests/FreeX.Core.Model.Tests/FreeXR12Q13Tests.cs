@@ -64,7 +64,6 @@ public class FreeXR12Q13Tests
         // Type a value into A5, directly below the table -- N33 auto-expands Table1 to A1:C5 and
         // fills the grown calculated column. Excel writes "=A5*B5" here (row-shifted from the
         // anchor row), never the frozen source-row text "=A2*B2".
-        sheet.SetCell(new CellAddress(sheet.Id, 5, 1), new NumberValue(8));
         var typeA5 = EditCellsCommand.ForValue(sheet.Id, new CellAddress(sheet.Id, 5, 1), new NumberValue(8));
         var outcome = typeA5.Apply(ctx);
 

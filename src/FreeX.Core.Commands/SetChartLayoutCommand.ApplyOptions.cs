@@ -100,6 +100,7 @@ public sealed partial class SetChartLayoutCommand
         {
             chart.Title = options.Title;
             chart.TitleFormula = null;
+            chart.TitleVerbatimXml = null;
         }
         if (options.TitleOverlay is { } titleOverlay)
             chart.TitleOverlay = titleOverlay;
@@ -121,8 +122,8 @@ public sealed partial class SetChartLayoutCommand
         if (options.SecondaryAxisTitleFontSize is { } secondaryTitleSize && double.IsFinite(secondaryTitleSize))
         {
             chart.SecondaryAxisTitleFontSize = Math.Clamp(secondaryTitleSize, 6, 72);
-            chart.SecondaryAxisTitleVerbatimXml = UpdateLinkedAxisTitleFontSize(
-                chart.SecondaryAxisTitleVerbatimXml, chart.SecondaryAxisTitleFontSize.Value);
+            chart.SecondaryAxisTitleVerbatimXml = UpdateAxisTitleFormatting(
+                chart.SecondaryAxisTitleVerbatimXml, size: chart.SecondaryAxisTitleFontSize.Value);
         }
         if (options.SecondaryAxisLabelFontSize is { } secondaryLabelSize && double.IsFinite(secondaryLabelSize))
             chart.SecondaryAxisLabelFontSize = Math.Clamp(secondaryLabelSize, 6, 72);
@@ -132,30 +133,39 @@ public sealed partial class SetChartLayoutCommand
         ApplyThreeDViewOptions(chart, options);
         if (options.LegendEntries is not null)
             chart.LegendEntries = options.LegendEntries.ToList();
-        if (options.ChartTitleTextColor is not null)
-        {
-            chart.ChartTitleTextColor = options.ChartTitleTextColor;
-            chart.ChartTitleTextThemeColor = null;
-        }
-        if (options.ChartTitleTextThemeColor is not null)
+        if (options.ChartTitleTextColor is not null || options.ChartTitleTextThemeColor is not null)
         {
             chart.ChartTitleTextThemeColor = options.ChartTitleTextThemeColor;
-            chart.ChartTitleTextColor = null;
+            chart.ChartTitleTextColor = options.ChartTitleTextThemeColor is null ? options.ChartTitleTextColor : null;
+            chart.TitleVerbatimXml = UpdateAxisTitleFormatting(chart.TitleVerbatimXml,
+                color: chart.ChartTitleTextColor, theme: chart.ChartTitleTextThemeColor);
         }
-        if (options.ChartTitleFontSize is not null)
-            chart.ChartTitleFontSize = ClampFinite(options.ChartTitleFontSize.Value, 6, 72);
-        if (options.AxisTitleTextColor is not null)
+        if (options.ChartTitleFontSize is { } titleSize && double.IsFinite(titleSize))
         {
-            chart.AxisTitleTextColor = options.AxisTitleTextColor;
-            chart.AxisTitleTextThemeColor = null;
+            chart.ChartTitleFontSize = ClampFinite(titleSize, 6, 72);
+            chart.TitleVerbatimXml = UpdateAxisTitleFormatting(chart.TitleVerbatimXml, size: chart.ChartTitleFontSize);
         }
-        if (options.AxisTitleTextThemeColor is not null)
+        if (options.AxisTitleTextColor is not null || options.AxisTitleTextThemeColor is not null)
         {
             chart.AxisTitleTextThemeColor = options.AxisTitleTextThemeColor;
-            chart.AxisTitleTextColor = null;
+            chart.AxisTitleTextColor = options.AxisTitleTextThemeColor is null ? options.AxisTitleTextColor : null;
+            chart.XAxisTitleTextColor = chart.YAxisTitleTextColor = chart.SecondaryAxisTitleTextColor = null;
+            chart.XAxisTitleTextThemeColor = chart.YAxisTitleTextThemeColor = chart.SecondaryAxisTitleTextThemeColor = null;
+            chart.XAxisTitleVerbatimXml = UpdateAxisTitleFormatting(chart.XAxisTitleVerbatimXml,
+                color: chart.AxisTitleTextColor, theme: chart.AxisTitleTextThemeColor);
+            chart.YAxisTitleVerbatimXml = UpdateAxisTitleFormatting(chart.YAxisTitleVerbatimXml,
+                color: chart.AxisTitleTextColor, theme: chart.AxisTitleTextThemeColor);
+            chart.SecondaryAxisTitleVerbatimXml = UpdateAxisTitleFormatting(chart.SecondaryAxisTitleVerbatimXml,
+                color: chart.AxisTitleTextColor, theme: chart.AxisTitleTextThemeColor);
         }
-        if (options.AxisTitleFontSize is not null)
-            chart.AxisTitleFontSize = ClampFinite(options.AxisTitleFontSize.Value, 6, 72);
+        if (options.AxisTitleFontSize is { } axisSize && double.IsFinite(axisSize))
+        {
+            chart.AxisTitleFontSize = ClampFinite(axisSize, 6, 72);
+            chart.XAxisTitleFontSize = chart.YAxisTitleFontSize = chart.SecondaryAxisTitleFontSize = null;
+            chart.XAxisTitleVerbatimXml = UpdateAxisTitleFormatting(chart.XAxisTitleVerbatimXml, size: chart.AxisTitleFontSize);
+            chart.YAxisTitleVerbatimXml = UpdateAxisTitleFormatting(chart.YAxisTitleVerbatimXml, size: chart.AxisTitleFontSize);
+            chart.SecondaryAxisTitleVerbatimXml = UpdateAxisTitleFormatting(chart.SecondaryAxisTitleVerbatimXml, size: chart.AxisTitleFontSize);
+        }
         if (options.ChartAreaFillColor is not null)
         {
             chart.ChartAreaFillColor = options.ChartAreaFillColor;

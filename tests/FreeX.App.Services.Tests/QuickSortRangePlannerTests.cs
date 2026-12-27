@@ -261,6 +261,40 @@ public sealed class QuickSortRangePlannerTests
         return sheet;
     }
 
+    [Fact]
+    public void Create_SingleCellInTable_SortsTableBodyOnly_NotRowsBelowIt()
+    {
+        var workbook = new Workbook("Book1");
+        var sheet = workbook.AddSheet("Sheet1");
+        sheet.SetCell(Address(sheet, 1, 1), new TextValue("Item"));
+        sheet.SetCell(Address(sheet, 1, 2), new TextValue("Qty"));
+        sheet.SetCell(Address(sheet, 2, 1), new TextValue("Pear"));
+        sheet.SetCell(Address(sheet, 2, 2), new NumberValue(3));
+        sheet.SetCell(Address(sheet, 3, 1), new TextValue("Fig"));
+        sheet.SetCell(Address(sheet, 3, 2), new NumberValue(7));
+        sheet.SetCell(Address(sheet, 4, 1), new TextValue("Total"));
+        sheet.SetCell(Address(sheet, 4, 2), Cell.FromFormula("SUM(B2:B3)"));
+        sheet.StructuredTables.Add(new StructuredTableModel
+        {
+            Id = 1,
+            Name = "Table1",
+            DisplayName = "Table1",
+            Range = new GridRange(Address(sheet, 1, 1), Address(sheet, 3, 2)),
+            Columns = { new StructuredTableColumnModel(1, "Item"), new StructuredTableColumnModel(2, "Qty") },
+        });
+
+        var plan = QuickSortRangePlanner.Create(sheet, new GridRange(Address(sheet, 2, 2), Address(sheet, 2, 2)), Address(sheet, 2, 2));
+
+        plan.Range.Should().Be(new GridRange(Address(sheet, 2, 1), Address(sheet, 3, 2)));
+        plan.SortByColOffset.Should().Be(1u);
+
+        // The session first widens a single cell to its candidate range; that has to stay inside the table too.
+        var candidate = QuickSortRangePlanner.ResolveCandidateRange(sheet, new GridRange(Address(sheet, 2, 2), Address(sheet, 2, 2)), Address(sheet, 2, 2));
+        candidate.Should().Be(new GridRange(Address(sheet, 1, 1), Address(sheet, 3, 2)));
+        QuickSortRangePlanner.Create(sheet, candidate, Address(sheet, 2, 2)).Range
+            .Should().Be(new GridRange(Address(sheet, 2, 1), Address(sheet, 3, 2)));
+    }
+
     private static CellAddress Address(Sheet sheet, uint row, uint col) =>
         new(sheet.Id, row, col);
 }

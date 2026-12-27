@@ -217,6 +217,13 @@ public sealed partial class NativeJsonAdapter : IFileAdapter
             sheet.SplitColumn = sheet.FrozenRows > 0 || sheet.FrozenCols > 0
                 ? null
                 : NativeJsonValueSanitizer.ValidColumnPaneOrNull(sDto.SplitColumn);
+            if (sheet.FrozenRows == 0 && sheet.FrozenCols == 0 &&
+                sheet.SplitRow is null && sheet.SplitColumn is null &&
+                sDto.UnalignedSplitPane is { } geometry &&
+                (geometry.ColumnTwips.HasValue || geometry.RowTwips.HasValue) &&
+                (geometry.ColumnTwips is null || double.IsFinite(geometry.ColumnTwips.Value) && geometry.ColumnTwips >= 0) &&
+                (geometry.RowTwips is null || double.IsFinite(geometry.RowTwips.Value) && geometry.RowTwips >= 0))
+                sheet.UnalignedSplitPane = geometry;
             sheet.AutoFilter = ToWorksheetAutoFilter(sDto.AutoFilter, sheet.Id);
             sheet.SmartTags = ToWorksheetSmartTags(sDto.SmartTags);
             sheet.DataConsolidation = ToWorksheetDataConsolidation(sDto.DataConsolidation);

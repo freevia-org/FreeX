@@ -7,52 +7,109 @@ namespace FreeX.Core.Commands;
 
 public sealed partial class SetChartLayoutCommand
 {
-    private static string? UpdateLinkedAxisTitleFontSize(string? xml, double size)
+    private static string? UpdateAxisTitleFormatting(string? xml, double? size = null,
+        CellColor? color = null, WorkbookThemeColorReference? theme = null)
     {
-        if (string.IsNullOrEmpty(xml) || !xml.Contains("strRef", StringComparison.Ordinal))
-            return null;
+        if (string.IsNullOrEmpty(xml))
+            return xml;
         try
         {
             XNamespace chart = "http://schemas.openxmlformats.org/drawingml/2006/chart";
             XNamespace drawing = "http://schemas.openxmlformats.org/drawingml/2006/main";
             var title = XElement.Parse(xml, LoadOptions.PreserveWhitespace);
-            if (title.Element(chart + "tx")?.Element(chart + "strRef") is null)
-                return null;
-            var properties = title.Element(chart + "txPr");
-            if (properties is null)
+            var tx = title.Element(chart + "tx");
+            var rich = tx?.Element(chart + "rich");
+            if (rich is not null)
             {
-                properties = new XElement(chart + "txPr", new XElement(drawing + "bodyPr"),
-                    new XElement(drawing + "lstStyle"));
-                var extension = title.Element(chart + "extLst");
-                if (extension is null)
-                    title.Add(properties);
+                foreach (var run in rich.Descendants(drawing + "r").Concat(rich.Descendants(drawing + "fld")))
+                    if (run.Element(drawing + "rPr") is null)
+                        run.AddFirst(new XElement(drawing + "rPr"));
+                foreach (var paragraph in rich.Elements(drawing + "p"))
+                {
+                    var paragraphProperties = paragraph.Element(drawing + "pPr");
+                    if (paragraphProperties is not null && paragraphProperties.Element(drawing + "defRPr") is null)
+                        paragraphProperties.Add(new XElement(drawing + "defRPr"));
+                }
+            }
+            else if (tx?.Element(chart + "strRef") is not null)
+            {
+                var properties = title.Element(chart + "txPr");
+                if (properties is null)
+                {
+                    properties = new XElement(chart + "txPr", new XElement(drawing + "bodyPr"),
+                        new XElement(drawing + "lstStyle"));
+                    var extension = title.Element(chart + "extLst");
+                    if (extension is null) title.Add(properties);
+                    else extension.AddBeforeSelf(properties);
+                }
+                var paragraph = properties.Element(drawing + "p");
+                if (paragraph is null)
+                {
+                    paragraph = new XElement(drawing + "p");
+                    properties.Add(paragraph);
+                }
+                var paragraphProperties = paragraph.Element(drawing + "pPr");
+                if (paragraphProperties is null)
+                {
+                    paragraphProperties = new XElement(drawing + "pPr");
+                    paragraph.AddFirst(paragraphProperties);
+                }
+                if (paragraphProperties.Element(drawing + "defRPr") is null)
+                    paragraphProperties.Add(new XElement(drawing + "defRPr"));
+            }
+            else
+                return xml;
+
+            var formatting = rich ?? title.Element(chart + "txPr")!;
+            foreach (var properties in formatting.Descendants().Where(element =>
+                         element.Name == drawing + "rPr" || element.Name == drawing + "defRPr" ||
+                         element.Name == drawing + "endParaRPr"))
+            {
+                if (size is { } fontSize)
+                    properties.SetAttributeValue("sz", ((int)Math.Round(fontSize * 100)).ToString(CultureInfo.InvariantCulture));
+                if (color is null && theme is null)
+                    continue;
+
+                properties.Elements().Where(element => element.Name.Namespace == drawing &&
+                    element.Name.LocalName is "noFill" or "solidFill" or "gradFill" or "blipFill" or "pattFill" or "grpFill").Remove();
+                XElement value;
+                if (theme is { } reference)
+                {
+                    var slot = reference.Slot switch
+                    {
+                        WorkbookThemeColorSlot.Dark1 => "dk1", WorkbookThemeColorSlot.Light1 => "lt1",
+                        WorkbookThemeColorSlot.Dark2 => "dk2", WorkbookThemeColorSlot.Light2 => "lt2",
+                        WorkbookThemeColorSlot.Accent1 => "accent1", WorkbookThemeColorSlot.Accent2 => "accent2",
+                        WorkbookThemeColorSlot.Accent3 => "accent3", WorkbookThemeColorSlot.Accent4 => "accent4",
+                        WorkbookThemeColorSlot.Accent5 => "accent5", WorkbookThemeColorSlot.Accent6 => "accent6",
+                        WorkbookThemeColorSlot.Hyperlink => "hlink", _ => "folHlink"
+                    };
+                    value = new XElement(drawing + "schemeClr", new XAttribute("val", slot));
+                    var tint = Math.Clamp(reference.Tint, -1, 1);
+                    if (tint != 0)
+                    {
+                        value.Add(new XElement(drawing + "lumMod", new XAttribute("val",
+                            ((int)Math.Round((1 - Math.Abs(tint)) * 100000)).ToString(CultureInfo.InvariantCulture))));
+                        if (tint > 0)
+                            value.Add(new XElement(drawing + "lumOff", new XAttribute("val",
+                                ((int)Math.Round(tint * 100000)).ToString(CultureInfo.InvariantCulture))));
+                    }
+                }
                 else
-                    extension.AddBeforeSelf(properties);
+                {
+                    var rgb = color!.Value;
+                    value = new XElement(drawing + "srgbClr", new XAttribute("val", $"{rgb.R:X2}{rgb.G:X2}{rgb.B:X2}"));
+                }
+                var fill = new XElement(drawing + "solidFill", value);
+                var line = properties.Element(drawing + "ln");
+                if (line is null) properties.AddFirst(fill);
+                else line.AddAfterSelf(fill);
             }
-            var paragraph = properties.Element(drawing + "p");
-            if (paragraph is null)
-            {
-                paragraph = new XElement(drawing + "p");
-                properties.Add(paragraph);
-            }
-            var paragraphProperties = paragraph.Element(drawing + "pPr");
-            if (paragraphProperties is null)
-            {
-                paragraphProperties = new XElement(drawing + "pPr");
-                paragraph.AddFirst(paragraphProperties);
-            }
-            var run = paragraphProperties.Element(drawing + "defRPr");
-            if (run is null)
-            {
-                run = new XElement(drawing + "defRPr");
-                paragraphProperties.Add(run);
-            }
-            run.SetAttributeValue("sz", ((int)Math.Round(size * 100)).ToString(CultureInfo.InvariantCulture));
             return title.ToString(SaveOptions.DisableFormatting);
         }
         catch (XmlException)
         {
-            return null;
+            return xml;
         }
     }
 
@@ -295,10 +352,19 @@ public sealed partial class SetChartLayoutCommand
         snapshot.SecondaryAxisDisplayUnits?.Apply(chart, false, true);
         chart.Title = snapshot.Title;
         chart.TitleFormula = snapshot.TitleFormula;
+        chart.TitleVerbatimXml = snapshot.TitleVerbatimXml;
         chart.XAxisTitle = snapshot.XAxisTitle;
         chart.YAxisTitle = snapshot.YAxisTitle;
         chart.XAxisTitleVerbatimXml = snapshot.XAxisTitleVerbatimXml;
         chart.YAxisTitleVerbatimXml = snapshot.YAxisTitleVerbatimXml;
+        chart.XAxisTitleFontSize = snapshot.XAxisTitleFontSize;
+        chart.YAxisTitleFontSize = snapshot.YAxisTitleFontSize;
+        chart.XAxisTitleTextColor = snapshot.XAxisTitleTextColor;
+        chart.YAxisTitleTextColor = snapshot.YAxisTitleTextColor;
+        chart.SecondaryAxisTitleTextColor = snapshot.SecondaryAxisTitleTextColor;
+        chart.XAxisTitleTextThemeColor = snapshot.XAxisTitleTextThemeColor;
+        chart.YAxisTitleTextThemeColor = snapshot.YAxisTitleTextThemeColor;
+        chart.SecondaryAxisTitleTextThemeColor = snapshot.SecondaryAxisTitleTextThemeColor;
         chart.SecondaryAxisTitle = snapshot.SecondaryAxisTitle;
         chart.SecondaryAxisTitleLayout = snapshot.SecondaryAxisTitleLayout;
         chart.SecondaryAxisTitleVerbatimXml = snapshot.SecondaryAxisTitleVerbatimXml;

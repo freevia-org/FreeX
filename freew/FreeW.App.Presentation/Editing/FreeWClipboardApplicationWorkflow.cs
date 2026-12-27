@@ -761,6 +761,13 @@ public static class FreeWClipboardApplicationWorkflow
             };
         }
 
+        return DecodeContent(result.Value, includeRichDocument);
+    }
+
+    public static FreeWClipboardTransferResult DecodeContent(
+        PlatformClipboardContent content, bool includeRichDocument = true)
+    {
+        ArgumentNullException.ThrowIfNull(content);
         TextDocument? richDocument = null;
         var richDocumentIsSynthesizedImage = false;
         if (includeRichDocument)
@@ -769,10 +776,10 @@ public static class FreeWClipboardApplicationWorkflow
             // identity, comment anchors and style links, so a FreeW-to-FreeW paste never has to settle
             // for what RTF or HTML could express.
             richDocument = TryReadNativeDocument(
-                result.Value.GetBytes(NativeDocumentFormat, PlatformClipboardFormatScope.Application));
+                content.GetBytes(NativeDocumentFormat, PlatformClipboardFormatScope.Application));
 
             var rtf = richDocument is null
-                ? result.Value.GetText(RichTextFormat) ?? result.Value.GetText(RtfMimeFormat)
+                ? content.GetText(RichTextFormat) ?? content.GetText(RtfMimeFormat)
                 : null;
             if (rtf is not null && RtfClipboardDocumentParser.TryParse(rtf, out var parsed))
                 richDocument = parsed;
@@ -781,21 +788,21 @@ public static class FreeWClipboardApplicationWorkflow
             // it) -- fall back to whichever HTML format is present.
             if (richDocument is null)
             {
-                var html = result.Value.GetText(HtmlFormat) ?? result.Value.GetText(HtmlWindowsFormat);
+                var html = content.GetText(HtmlFormat) ?? content.GetText(HtmlWindowsFormat);
                 if (TryParseHtmlDocument(html, out var parsedHtml))
                     richDocument = parsedHtml;
             }
 
             // freew-paste-formats F1: nothing text-shaped was on the clipboard at all -- if there is a
             // bitmap, wrap it as an inline picture rather than reporting "no text".
-            if (richDocument is null && result.Value.Image is { } clipboardImage)
+            if (richDocument is null && content.Image is { } clipboardImage)
             {
                 richDocument = TryBuildImageDocument(clipboardImage);
                 richDocumentIsSynthesizedImage = richDocument is not null;
             }
         }
 
-        var payload = new FreeWClipboardPayload(result.Value.Text, richDocument, richDocumentIsSynthesizedImage);
+        var payload = new FreeWClipboardPayload(content.Text, richDocument, richDocumentIsSynthesizedImage);
         return payload.HasContent ? Succeeded(payload) : Empty();
     }
 

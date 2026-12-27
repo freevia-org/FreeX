@@ -33,6 +33,10 @@ internal sealed class Scenario
     /// <summary>Known, accepted gaps: listed so a run reports them as "known" instead of new.</summary>
     public List<string>? KnownGaps { get; set; }
 
+    /// <summary>Also load Excel's saved file through FreeX's xlsx IO, save it again and compare that
+    /// with Excel's file ("save in Excel, reopen in FreeX"). Differences are reported as "reopen ..." file diffs.</summary>
+    public bool ReopenInFreeX { get; set; }
+
     [JsonIgnore] public string SourcePath { get; set; } = "";
 
     public static readonly JsonSerializerOptions JsonOptions = new()

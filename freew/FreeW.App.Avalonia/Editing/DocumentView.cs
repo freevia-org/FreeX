@@ -585,6 +585,7 @@ public sealed partial class DocumentView : Control
         FloatingSelectionChanged += RaiseAutomationSelectionChanged;
         DocumentChanged += RaiseAutomationValueChanged;
         InitializeTextInputMethod();
+        ConfigureTextDropTarget();
     }
 
     internal Func<bool>? CanPasteProvider { get; set; }
@@ -23637,6 +23638,7 @@ public sealed partial class DocumentView : Control
             // gesture.
             if (!shift && !ctrlOrMeta && TryArmBodyTextDrag(point, pos, e.Pointer))
             {
+                _bodyDragPress = e;
                 e.Handled = true;
                 return;
             }
@@ -23741,6 +23743,8 @@ public sealed partial class DocumentView : Control
         if (_bodyDragPending || _bodyDragActive)
         {
             UpdateBodyTextDrag(point, (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta)) != 0);
+            if (_bodyDragActive && IsOutsideNativeDragSurface(point))
+                StartNativeBodyDrag();
             e.Handled = true;
             return;
         }
@@ -23940,8 +23944,14 @@ public sealed partial class DocumentView : Control
 
     private object? CaptureTypingCaret()
     {
-        if (_nestedCaret is not null || _shapeCaret is not null || SelectedCellRange is not null)
+        if (SelectedCellRange is not null)
             return null;
+        if (_shapeCaret is { } shape)
+            return CurrentShapeTextSelection is null
+                ? ("shape", (shape, string.Join(",", _activeShapeTextChildPath ?? []))) : null;
+        if (_nestedCaret is { } nested)
+            return _nestedBlockAnchor is null && !HasNestedSelection()
+                ? ("nested", (nested.Block, nested.Paragraph, nested.Offset)) : null;
         if (_cellCaret is { } cell)
             return HasCellTextSelection() ? null : (object)("cell", cell);
         if (_hfCaret is { } hf)
@@ -23965,19 +23975,10 @@ public sealed partial class DocumentView : Control
             return;
         }
 
-        if (_shapeCaret is not null)
-        {
-            EndTypingUndoGroup();
-            if (!string.IsNullOrEmpty(e.Text) && e.Text != "\r" && e.Text != "\n")
-                InsertText(e.Text);
-            e.Handled = true;
-            return;
-        }
-
         if (string.IsNullOrEmpty(e.Text) || e.Text == "\r" || e.Text == "\n")
             return;
 
-        if (e.Text.Length == 1 && !CanFillLegacyFieldAtCaret() && TryAutoCorrect(e.Text[0]))
+        if (_shapeCaret is null && e.Text.Length == 1 && !CanFillLegacyFieldAtCaret() && TryAutoCorrect(e.Text[0]))
         {
             EndTypingUndoGroup();
             e.Handled = true;
@@ -33915,6 +33916,7 @@ public sealed partial class DocumentView : Control
 
     private void OnModelChanged()
     {
+        _nativeDragDocumentVersion++;
         // An edit ends the nested-table cue (and the walk Find Next had on it).
         _findNested = null;
         ClearBitmapCache();

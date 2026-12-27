@@ -135,6 +135,8 @@ public sealed class ChartModel
     public string? Title { get; set; }
     /// <summary>Worksheet reference for a linked chart title, when supplied by the source workbook.</summary>
     public string? TitleFormula { get; set; }
+    /// <summary>Retained DrawingML for a literal chart title with authored run formatting.</summary>
+    public string? TitleVerbatimXml { get; set; }
     public ChartManualLayoutModel? TitleLayout { get; set; }
     public bool TitleOverlay { get; set; }
     public string? XAxisTitle { get; set; }

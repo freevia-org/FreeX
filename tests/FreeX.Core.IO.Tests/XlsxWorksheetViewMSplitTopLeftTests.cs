@@ -187,6 +187,96 @@ public sealed class XlsxWorksheetViewMSplitTopLeftTests
         sheet.SplitColumn.Should().BeNull();
     }
 
+    [Theory]
+    [InlineData("1500", "900", true)]
+    [InlineData("1500.5", "900.25", false)]
+    [InlineData("1500", null, false)]
+    [InlineData(null, "901", true)]
+    public void Save_FullRebuild_PreservesUnalignedSplitPositions(string? x, string? y, bool scrolled)
+    {
+        using var source = new MemoryStream();
+        source.Write(CreateSourcePackage());
+        using (var archive = new ZipArchive(source, ZipArchiveMode.Update, leaveOpen: true))
+        {
+            const string path = "xl/worksheets/sheet1.xml";
+            var xml = LoadPackageXml(archive, path);
+            var ns = xml.Root!.Name.Namespace;
+            var view = xml.Root.Element(ns + "sheetViews")!.Element(ns + "sheetView")!;
+            view.Elements(ns + "pane").Remove();
+            view.AddFirst(new XElement(ns + "pane",
+                x is null ? null : new XAttribute("xSplit", x),
+                y is null ? null : new XAttribute("ySplit", y),
+                new XAttribute("state", "split"),
+                scrolled ? new XAttribute("topLeftCell", "F12") : null,
+                new XAttribute("activePane", x is null ? "bottomLeft" : y is null ? "topRight" : "bottomRight")));
+            ReplacePackageXml(archive, path, xml);
+        }
+
+        source.Position = 0;
+        var adapter = new XlsxFileAdapter();
+        var workbook = adapter.Load(source);
+        var sheet = workbook.GetSheetAt(0);
+        sheet.UnalignedSplitPane.Should().NotBeNull();
+        sheet.SplitRow.Should().BeNull();
+        sheet.SplitColumn.Should().BeNull();
+        sheet.SetCell(new CellAddress(sheet.Id, 2, 1), new TextValue("edited"));
+        using var saved = new MemoryStream();
+        adapter.Save(workbook, saved);
+        adapter.LastSaveDiagnostics.Path.Should().Be(XlsxSavePath.FullSave);
+        saved.Position = 0;
+        using var result = new ZipArchive(saved, ZipArchiveMode.Read);
+        var savedXml = LoadPackageXml(result, "xl/worksheets/sheet1.xml");
+        var savedNs = savedXml.Root!.Name.Namespace;
+        var pane = savedXml.Root.Element(savedNs + "sheetViews")!.Element(savedNs + "sheetView")!.Element(savedNs + "pane")!;
+        ((string?)pane.Attribute("xSplit")).Should().Be(x);
+        ((string?)pane.Attribute("ySplit")).Should().Be(y);
+        ((string?)pane.Attribute("topLeftCell")).Should().Be(scrolled ? "F12" : null);
+        ((string?)pane.Attribute("activePane")).Should().Be(x is null ? "bottomLeft" : y is null ? "topRight" : "bottomRight");
+    }
+
+    [Fact]
+    public void Save_RemovedUnalignedSplit_DoesNotResurrectSourcePane()
+    {
+        using var source = new MemoryStream(SetGenuineSplitPane(CreateSourcePackage(), "1500", "901"));
+        var adapter = new XlsxFileAdapter();
+        var workbook = adapter.Load(source);
+        PrepareLoadedWorkbookForEdit(workbook);
+        var sheet = workbook.GetSheetAt(0);
+        sheet.UnalignedSplitPane.Should().NotBeNull();
+        sheet.UnalignedSplitPane = null;
+        using var saved = new MemoryStream();
+        adapter.Save(workbook, saved);
+        saved.Position = 0;
+        using var result = new ZipArchive(saved, ZipArchiveMode.Read);
+        var xml = LoadPackageXml(result, "xl/worksheets/sheet1.xml");
+        var ns = xml.Root!.Name.Namespace;
+        xml.Root.Element(ns + "sheetViews")!.Element(ns + "sheetView")!
+            .Element(ns + "pane").Should().BeNull();
+    }
+
+    [Fact]
+    public void NativeSave_RetainsUnalignedSplitForSubsequentXlsxExport()
+    {
+        using var source = new MemoryStream(SetGenuineSplitPane(CreateSourcePackage(), "1500.5", "901"));
+        var adapter = new XlsxFileAdapter();
+        var workbook = adapter.Load(source);
+        using var native = new MemoryStream();
+        var nativeAdapter = new NativeJsonAdapter();
+        nativeAdapter.Save(workbook, native);
+        native.Position = 0;
+        var reloaded = nativeAdapter.Load(native);
+        reloaded.GetSheetAt(0).UnalignedSplitPane.Should().Be(workbook.GetSheetAt(0).UnalignedSplitPane);
+        using var saved = new MemoryStream();
+        adapter.Save(reloaded, saved);
+        saved.Position = 0;
+        using var result = new ZipArchive(saved, ZipArchiveMode.Read);
+        var xml = LoadPackageXml(result, "xl/worksheets/sheet1.xml");
+        var ns = xml.Root!.Name.Namespace;
+        var pane = xml.Root.Element(ns + "sheetViews")!.Element(ns + "sheetView")!.Element(ns + "pane")!;
+        ((string?)pane.Attribute("xSplit")).Should().Be("1500.5");
+        ((string?)pane.Attribute("ySplit")).Should().Be("901");
+    }
+
     [Fact]
     public void Save_LoadedWorkbookWithZoomEdit_PreservesExistingTopLeftCell()
     {

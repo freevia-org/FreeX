@@ -146,6 +146,10 @@ internal sealed class Runner(RunOptions options)
             File.WriteAllText(Path.Combine(dir, "excel-facts.json"), JsonSerializer.Serialize(es.Facts, Scenario.JsonOptions));
             File.WriteAllText(Path.Combine(dir, "freex-facts.json"), JsonSerializer.Serialize(fs.Facts, Scenario.JsonOptions));
             result.FileDiffs.AddRange(WorkbookSnapshot.Diff(es, fs, ignore));
+            if (scenario.ReopenInFreeX)
+            {
+                CompareReopenedInFreeX(result, dir, excelFile, es, ignore);
+            }
             if (!options.SkipExcelView)
             {
                 CompareExcelView(result, dir, excelFile, freexFile, es, fs, bounds);
@@ -595,6 +599,30 @@ internal sealed class Runner(RunOptions options)
         }
 
         return (Math.Min(rows, 200), Math.Min(cols, 40));
+    }
+
+    // "Save in Excel, reopen in FreeX": load Excel's file through FreeX's xlsx IO, save it again and
+    // compare with what Excel wrote. FreeX's own file is already reopened by Excel in CompareExcelView.
+    private static void CompareReopenedInFreeX(ScenarioResult result, string dir, string excelFile, WorkbookSnapshot es, ISet<string> ignore)
+    {
+        var reopened = Path.Combine(dir, "excel-reopened-by-freex.xlsx");
+        try
+        {
+            var adapter = new FreeX.Core.IO.XlsxFileAdapter();
+            FreeX.Core.Model.Workbook workbook;
+            using (var input = File.OpenRead(excelFile))
+                workbook = adapter.Load(input);
+            using (var output = File.Create(reopened))
+                adapter.Save(workbook, output);
+            var rs = WorkbookSnapshot.Read(reopened);
+            File.WriteAllText(Path.Combine(dir, "reopened-facts.json"), JsonSerializer.Serialize(rs.Facts, Scenario.JsonOptions));
+            foreach (var d in WorkbookSnapshot.Diff(es, rs, ignore))
+                result.FileDiffs.Add(d with { Kind = "reopen " + d.Kind });
+        }
+        catch (Exception ex)
+        {
+            result.FileDiffs.Add(new Discrepancy("reopen", "(file)", "load/save", "ok", ex.GetType().Name + ": " + ex.Message));
+        }
     }
 
     private static void CompareLive(ScenarioResult result, string dir)

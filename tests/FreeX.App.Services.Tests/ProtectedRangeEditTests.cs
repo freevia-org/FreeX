@@ -931,8 +931,8 @@ public sealed class ProtectedRangeEditTests
         };
         var result = session.PasteLinkFromClipboardAtActiveCell(clipboard, transpose: true);
         result.Success.Should().BeTrue(result.ErrorMessage);
-        first.GetCell(firstTarget.Start)!.FormulaText.Should().Be("Sheet1!A1");
-        first.GetCell(firstTarget.End)!.FormulaText.Should().Be("Sheet1!B1");
+        first.GetCell(firstTarget.Start)!.FormulaText.Should().Be("A1");
+        first.GetCell(firstTarget.End)!.FormulaText.Should().Be("B1");
         second.GetCell(secondTarget.End)!.FormulaText.Should().Be("Sheet1!B1");
         session.UndoLastEdit().Success.Should().BeTrue();
         first.GetCell(firstTarget.Start).Should().BeNull();
@@ -965,9 +965,9 @@ public sealed class ProtectedRangeEditTests
         var result = session.PasteLinkFromClipboardAtActiveCell(clipboard);
         result.Success.Should().BeTrue(result.ErrorMessage);
         prompts.Should().Equal(d1, f1);
-        sheet.GetCell(d1.Start)!.FormulaText.Should().Be("Sheet1!A1");
+        sheet.GetCell(d1.Start)!.FormulaText.Should().Be("A1");
         sheet.GetValue(e1.Start).Should().Be(new TextValue("keep"));
-        sheet.GetCell(f1.Start)!.FormulaText.Should().Be("Sheet1!C1");
+        sheet.GetCell(f1.Start)!.FormulaText.Should().Be("C1");
         session.UndoLastEdit().Success.Should().BeTrue();
         sheet.GetValue(e1.Start).Should().Be(new TextValue("keep"));
     }

@@ -67,6 +67,8 @@ jobs:
             dbus-x11 \
             at-spi2-core \
             python3-pyatspi \
+            python3-gi \
+            gir1.2-gtk-3.0 \
             libglib2.0-bin \
             dconf-gsettings-backend \
             ibus-m17n \
@@ -89,6 +91,8 @@ jobs:
             librsvg2-bin \
             libenchant-2-2 \
             hunspell-en-us
+          sudo apt-get install -y --no-install-recommends \
+            speech-dispatcher speech-dispatcher-espeak-ng pulseaudio pulseaudio-utils
 
       - name: Test FreeW core (portable) on Linux
         shell: bash
@@ -114,6 +118,19 @@ jobs:
             --configuration Release \
             --logger "trx;LogFileName=freew-${{ matrix.runtime }}-avalonia-tests.trx" \
             --results-directory artifacts
+
+      - name: Verify native X11 screen capture
+        shell: bash
+        run: |
+          set -euo pipefail
+          FREEW_TEST_X11_CAPTURE=1 xvfb-run -a dotnet test \
+            freew/FreeW.App.Avalonia.Tests/FreeW.App.Avalonia.Tests.csproj \
+            --configuration Release --no-build \
+            --filter FullyQualifiedName~X11ScreenCaptureTests
+
+      - name: Verify native Speech Dispatcher controls
+        shell: bash
+        run: bash freew/tests/run-linux-speech-dispatcher-test.sh
 
       - name: Build FreeW Avalonia app
         shell: bash
@@ -170,6 +187,8 @@ jobs:
           echo "native_atspi_smoke_status=passed" >> "$evidence_path"
           bash freew/tests/run-linux-editing-smoke.sh "$published/FreeW"
           echo "native_editing_smoke_status=passed" >> "$evidence_path"
+          bash freew/tests/run-linux-xdnd-smoke.sh "$published/FreeW"
+          echo "native_xdnd_smoke_status=passed" >> "$evidence_path"
 
           # Validate desktop integration assets.
           packaging_dir="freew/FreeW.App.Avalonia/Packaging/linux"

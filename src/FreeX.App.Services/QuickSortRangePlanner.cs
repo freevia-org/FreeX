@@ -11,6 +11,16 @@ public static class QuickSortRangePlanner
     public static QuickSortRangePlan Create(Sheet sheet, GridRange selectedRange, CellAddress? activeCell)
     {
         var sortCell = ResolveActiveCell(selectedRange, activeCell);
+
+        // Excel sorts a table's data body when the active cell is in the table and the selection
+        // stays inside it: the header and totals rows stay put, and rows just below the table (a
+        // hand-made "Total" row, say) are not part of the current region it sorts.
+        if (TryGetTableDataBody(sheet, selectedRange, sortCell) is { } tableBody)
+        {
+            var tableOffset = ResolveSortByColumnOffset(tableBody, sortCell);
+            return new QuickSortRangePlan(tableBody, tableOffset < tableBody.ColCount ? tableOffset : 0);
+        }
+
         var candidateRange = ResolveCandidateRange(sheet, selectedRange, sortCell);
         var sortByColOffset = ResolveSortByColumnOffset(candidateRange, sortCell);
         var sortRange = SortDialogPlanner.ExcludeHeaderRow(candidateRange, HasLikelyHeaderRow(sheet, candidateRange));
@@ -192,8 +202,55 @@ public static class QuickSortRangePlanner
         return selectedRange.Start;
     }
 
+    private static GridRange? TryGetTableDataBody(Sheet sheet, GridRange selectedRange, CellAddress sortCell)
+    {
+        if (TryGetTable(sheet, sortCell) is not { } table ||
+            TableBody(sheet, table) is not { } body)
+        {
+            return null;
+        }
+
+        // A single cell, or the table's own rows (as a single cell resolves to them below), sorts
+        // the data body. Any other multi-cell selection inside the table sorts just that selection.
+        var isSingleCell = selectedRange.RowCount == 1 && selectedRange.ColCount == 1;
+        return isSingleCell || selectedRange == body || selectedRange == TableRowsWithoutTotals(sheet, table)
+            ? body
+            : null;
+    }
+
+    private static StructuredTableModel? TryGetTable(Sheet sheet, CellAddress cell) =>
+        sheet.StructuredTables.FirstOrDefault(table => table.Range.Contains(cell));
+
+    private static GridRange TableRowsWithoutTotals(Sheet sheet, StructuredTableModel table)
+    {
+        var lastRow = table.TotalsRowShown && table.Range.End.Row > table.Range.Start.Row
+            ? table.Range.End.Row - 1
+            : table.Range.End.Row;
+        return new GridRange(table.Range.Start, new CellAddress(sheet.Id, lastRow, table.Range.End.Col));
+    }
+
+    private static GridRange? TableBody(Sheet sheet, StructuredTableModel table)
+    {
+        var rows = TableRowsWithoutTotals(sheet, table);
+        var firstData = rows.Start.Row + (table.HeaderRowCount is 0 ? 0u : 1u);
+        if (rows.End.Row < firstData)
+            return null;
+        return new GridRange(
+            new CellAddress(sheet.Id, firstData, rows.Start.Col),
+            rows.End);
+    }
+
     private static GridRange ResolveCandidateRange(Sheet sheet, GridRange selectedRange, CellAddress sortCell)
     {
+        // Inside a table a single cell resolves to the table's rows, not the current region, which
+        // can run on into rows just below the table.
+        if (selectedRange.RowCount == 1 &&
+            selectedRange.ColCount == 1 &&
+            TryGetTable(sheet, sortCell) is { } table)
+        {
+            return TableRowsWithoutTotals(sheet, table);
+        }
+
         if (selectedRange.RowCount == 1 &&
             selectedRange.ColCount == 1 &&
             SelectionRangeService.GetCurrentRegion(sheet, sortCell) is { } currentRegion &&

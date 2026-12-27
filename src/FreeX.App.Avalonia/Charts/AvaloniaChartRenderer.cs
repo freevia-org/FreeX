@@ -350,17 +350,25 @@ public sealed class AvaloniaChartRenderer
 
         const double topMargin = 4;
 
-        var tb = new TextBlock
+        var runs = ChartAxisTitleRuns.Read(_chart.TitleVerbatimXml, title, _theme);
+        TextBlock CreateTitle(double size)
         {
-            Text = title,
-            FontFamily = ChartUiFontFamily,
-            FontSize = fontSize,
-            FontWeight = _chart.ChartTitleBold == false ? FontWeight.Normal : FontWeight.Bold,
-            Foreground = foreground,
-            TextAlignment = TextAlignment.Center,
-            HorizontalAlignment = global::Avalonia.Layout.HorizontalAlignment.Center,
-            TextWrapping = TextWrapping.NoWrap,
-        };
+            var block = new TextBlock
+            {
+                Text = runs is null ? title : null,
+                FontFamily = ChartUiFontFamily,
+                FontSize = size,
+                FontWeight = _chart.ChartTitleBold == false ? FontWeight.Normal : FontWeight.Bold,
+                Foreground = foreground,
+                TextAlignment = TextAlignment.Center,
+                HorizontalAlignment = global::Avalonia.Layout.HorizontalAlignment.Center,
+                TextWrapping = TextWrapping.NoWrap,
+            };
+            if (runs is not null)
+                ChartAxisTitleRunRenderer.Apply(block, runs, size / fontSize);
+            return block;
+        }
+        var tb = CreateTitle(fontSize);
 
         // Measure so we can center it properly even without layout pass.
         // Measure the natural no-wrap width as well as height. Measuring against the canvas width
@@ -389,17 +397,7 @@ public sealed class AvaloniaChartRenderer
             // This TextBlock is measured while detached; changing FontSize can leave Avalonia's
             // detached measure cache at the original size. Create the fitted block afresh so its
             // DesiredSize and the position used below reflect the smaller font.
-            tb = new TextBlock
-            {
-                Text = title,
-                FontFamily = ChartUiFontFamily,
-                FontSize = fittedFontSize,
-                FontWeight = _chart.ChartTitleBold == false ? FontWeight.Normal : FontWeight.Bold,
-                Foreground = foreground,
-                TextAlignment = TextAlignment.Center,
-                HorizontalAlignment = global::Avalonia.Layout.HorizontalAlignment.Center,
-                TextWrapping = TextWrapping.NoWrap,
-            };
+            tb = CreateTitle(fittedFontSize);
             tb.Measure(Size.Infinity);
         }
 
@@ -2344,7 +2342,7 @@ public sealed class AvaloniaChartRenderer
                 RenderTransform = authoredRotation is not null || !horizontal ? new RotateTransform(rotation) : null,
             };
             if (runs is not null)
-                ChartAxisTitleRuns.Apply(block, runs, size / fontSize);
+                ChartAxisTitleRunRenderer.Apply(block, runs, size / fontSize);
             return block;
         }
         var title = CreateTitle(fontSize);

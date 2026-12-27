@@ -21,7 +21,7 @@ internal static class XlsxWorksheetViewWriter
         sheet.ActiveRow.HasValue ||
         sheet.ActiveCol.HasValue ||
         (sheet.FrozenRows == 0 && sheet.FrozenCols == 0 &&
-         (sheet.SplitRow.HasValue || sheet.SplitColumn.HasValue));
+         (sheet.SplitRow.HasValue || sheet.SplitColumn.HasValue || sheet.UnalignedSplitPane is not null));
 
     public static void Save(Stream xlsxStream, Workbook workbook)
     {
@@ -124,6 +124,23 @@ internal static class XlsxWorksheetViewWriter
         // correct activePane, since there is no existing pane to read one from.
         string? activePaneNameForNewSplitPane = null;
 
+        if (sheet.FrozenRows == 0 && sheet.FrozenCols == 0 && sheet.UnalignedSplitPane is { } geometry)
+        {
+            var pane = new XElement(worksheetNs + "pane",
+                geometry.ColumnTwips is { } x ? new XAttribute("xSplit", x.ToString("R", CultureInfo.InvariantCulture)) : null,
+                geometry.RowTwips is { } y ? new XAttribute("ySplit", y.ToString("R", CultureInfo.InvariantCulture)) : null,
+                new XAttribute("state", "split"),
+                geometry.TopLeftCell is { } origin ? new XAttribute("topLeftCell", origin) : null,
+                geometry.ActivePane is { } active ? new XAttribute("activePane", active) : null);
+            var existing = sheetView.Elements(worksheetNs + "pane").ToList();
+            if (existing.Count != 1 || !XNode.DeepEquals(existing[0], pane))
+            {
+                existing.Remove();
+                sheetView.AddFirst(pane);
+                changed = true;
+            }
+        }
+
         if (ToOptionalA1(sheet.ActiveRow, sheet.ActiveCol) is { } activeCell)
         {
             // A frozen/split sheetView can carry one <selection> per pane (topLeft/topRight/
@@ -143,11 +160,16 @@ internal static class XlsxWorksheetViewWriter
                 // self-contradictory pane/selection pair: a stale activePane (say "bottomLeft")
                 // paired with a selection whose activeCell can only ever be rendered in a
                 // different pane ("topLeft").
-                activePaneName = ComputeActivePaneName(sheet, sheet.ActiveRow!.Value, sheet.ActiveCol!.Value);
-                changed |= XlsxXmlNormalizationHelpers.SetOrRemoveAttributeIfChanged(
-                    paneElement,
-                    "activePane",
-                    string.Equals(activePaneName, "topLeft", StringComparison.Ordinal) ? null : activePaneName);
+                if (sheet.UnalignedSplitPane is { } unaligned && sheet.FrozenRows == 0 && sheet.FrozenCols == 0)
+                    activePaneName = unaligned.ActivePane ?? "topLeft";
+                else
+                {
+                    activePaneName = ComputeActivePaneName(sheet, sheet.ActiveRow!.Value, sheet.ActiveCol!.Value);
+                    changed |= XlsxXmlNormalizationHelpers.SetOrRemoveAttributeIfChanged(
+                        paneElement,
+                        "activePane",
+                        string.Equals(activePaneName, "topLeft", StringComparison.Ordinal) ? null : activePaneName);
+                }
             }
             else if (sheet.FrozenRows == 0 && sheet.FrozenCols == 0 &&
                      (sheet.SplitRow.HasValue || sheet.SplitColumn.HasValue))

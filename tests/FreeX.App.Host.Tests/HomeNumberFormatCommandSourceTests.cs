@@ -56,13 +56,18 @@ public sealed class HomeNumberFormatCommandSourceTests
             .Should()
             .Equal(
                 ("Accounting Number Format US Dollar", "US Dollar ($)", "$"),
-                ("Accounting Number Format Euro", "Euro (EUR)", "\u20AC"),
                 ("Accounting Number Format British Pound", "British Pound (GBP)", "\u00A3"),
+                ("Accounting Number Format Euro", "Euro (EUR)", "\u20AC"),
                 ("Accounting Number Format Japanese Yen", "Japanese Yen (JPY)", "\u00A5"));
 
-        HomeNumberFormatDropdownPlanner.AccountingSymbolOptions
+        // Excel's menu writes these exact codes (checked side by side with Excel 365).
+        HomeNumberFormatDropdownPlanner.AccountingSymbolOptions.Select(option => option.NumberFormatCode)
             .Should()
-            .OnlyContain(option => option.NumberFormatCode == FormatCellsNumberFormatPlanner.BuildAccountingFormatFor(2, option.Symbol));
+            .Equal(
+                FormatCellsNumberFormatPlanner.BuildAccountingFormatFor(2, "$"),
+                "_-[$\u00A3-809]* #,##0.00_-;\\-[$\u00A3-809]* #,##0.00_-;_-[$\u00A3-809]* \"-\"??_-;_-@_-",
+                "_([$\u20AC-2] * #,##0.00_);_([$\u20AC-2] * \\(#,##0.00\\);_([$\u20AC-2] * \"-\"??_);_(@_)",
+                "_ [$\u00A5-804]* #,##0.00_ ;_ [$\u00A5-804]* \\-#,##0.00_ ;_ [$\u00A5-804]* \"-\"??_ ;_ @_ ");
 
         HomeNumberFormatDropdownPlanner.ResolveAccountingNumberFormatCode(null)
             .Should()
@@ -77,9 +82,9 @@ public sealed class HomeNumberFormatCommandSourceTests
     {
         var format = HomeNumberFormatDropdownPlanner.ResolveAccountingNumberFormatCode("\u20AC");
 
-        NumberFormatter.Format(new NumberValue(82809), format)
-            .Should()
-            .Be("\u20AC 82,809.00");
+        // Excel's Euro code is "[$€-2] * #,##0.00": the symbol, a literal space, then the fill.
+        var text = NumberFormatter.Format(new NumberValue(82809), format);
+        text.Should().StartWith("\u20AC ").And.EndWith("82,809.00").And.NotContain("\\");
     }
 
     [Fact]

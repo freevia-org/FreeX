@@ -132,14 +132,14 @@ public sealed class R36_PasteSpecialTileWiringTests
         result.Success.Should().BeTrue(result.ErrorMessage);
         // Real Excel repeats the linked formulas to fill the whole 4x4 selection: each tile's
         // cells link back to the SAME corresponding source cell (A1/A2/B1/B2), not new ones.
-        sheet.GetCell(new CellAddress(sheet.Id, 1, 4))!.FormulaText.Should().Be("Sheet1!A1"); // D1
-        sheet.GetCell(new CellAddress(sheet.Id, 2, 4))!.FormulaText.Should().Be("Sheet1!A2"); // D2
-        sheet.GetCell(new CellAddress(sheet.Id, 1, 5))!.FormulaText.Should().Be("Sheet1!B1"); // E1
-        sheet.GetCell(new CellAddress(sheet.Id, 2, 5))!.FormulaText.Should().Be("Sheet1!B2"); // E2
-        sheet.GetCell(new CellAddress(sheet.Id, 1, 6))!.FormulaText.Should().Be("Sheet1!A1"); // F1 (tile 0,1)
-        sheet.GetCell(new CellAddress(sheet.Id, 3, 4))!.FormulaText.Should().Be("Sheet1!A1"); // D3 (tile 1,0)
-        sheet.GetCell(new CellAddress(sheet.Id, 3, 6))!.FormulaText.Should().Be("Sheet1!A1"); // F3 (tile 1,1)
-        sheet.GetCell(new CellAddress(sheet.Id, 4, 7))!.FormulaText.Should().Be("Sheet1!B2"); // G4 (tile 1,1)
+        sheet.GetCell(new CellAddress(sheet.Id, 1, 4))!.FormulaText.Should().Be("A1"); // D1
+        sheet.GetCell(new CellAddress(sheet.Id, 2, 4))!.FormulaText.Should().Be("A2"); // D2
+        sheet.GetCell(new CellAddress(sheet.Id, 1, 5))!.FormulaText.Should().Be("B1"); // E1
+        sheet.GetCell(new CellAddress(sheet.Id, 2, 5))!.FormulaText.Should().Be("B2"); // E2
+        sheet.GetCell(new CellAddress(sheet.Id, 1, 6))!.FormulaText.Should().Be("A1"); // F1 (tile 0,1)
+        sheet.GetCell(new CellAddress(sheet.Id, 3, 4))!.FormulaText.Should().Be("A1"); // D3 (tile 1,0)
+        sheet.GetCell(new CellAddress(sheet.Id, 3, 6))!.FormulaText.Should().Be("A1"); // F3 (tile 1,1)
+        sheet.GetCell(new CellAddress(sheet.Id, 4, 7))!.FormulaText.Should().Be("B2"); // G4 (tile 1,1)
 
         var undo = session.UndoLastEdit();
         undo.Success.Should().BeTrue();
@@ -160,10 +160,10 @@ public sealed class R36_PasteSpecialTileWiringTests
         var result = session.PasteLinkFromClipboardAtActiveCell(_lastClipboardText!);
 
         result.Success.Should().BeTrue(result.ErrorMessage);
-        sheet.GetCell(new CellAddress(sheet.Id, 1, 4))!.FormulaText.Should().Be("Sheet1!A1"); // D1
-        sheet.GetCell(new CellAddress(sheet.Id, 2, 4))!.FormulaText.Should().Be("Sheet1!A2"); // D2
-        sheet.GetCell(new CellAddress(sheet.Id, 1, 5))!.FormulaText.Should().Be("Sheet1!B1"); // E1
-        sheet.GetCell(new CellAddress(sheet.Id, 2, 5))!.FormulaText.Should().Be("Sheet1!B2"); // E2
+        sheet.GetCell(new CellAddress(sheet.Id, 1, 4))!.FormulaText.Should().Be("A1"); // D1
+        sheet.GetCell(new CellAddress(sheet.Id, 2, 4))!.FormulaText.Should().Be("A2"); // D2
+        sheet.GetCell(new CellAddress(sheet.Id, 1, 5))!.FormulaText.Should().Be("B1"); // E1
+        sheet.GetCell(new CellAddress(sheet.Id, 2, 5))!.FormulaText.Should().Be("B2"); // E2
         sheet.GetCell(new CellAddress(sheet.Id, 1, 6)).Should().BeNull(); // F1 untouched
         sheet.GetCell(new CellAddress(sheet.Id, 3, 4)).Should().BeNull(); // D3 untouched
     }

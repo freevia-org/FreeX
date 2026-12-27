@@ -136,6 +136,29 @@ public sealed class PresentationVideoMorphTests
         Assert.Null(PresentationVideoMorphPlanner.Plan(target.Transition!, source, target));
     }
 
+    [Fact]
+    public void MixedMorphMovesMatchedGeometryAcrossBothScenes()
+    {
+        var deck = Deck();
+        var source = deck.Slides[0];
+        var target = deck.Slides[1];
+        source.Shapes[0].ExtentCxEmu /= 4;
+        source.Shapes[0].ExtentCyEmu /= 4;
+        source.Shapes.Add(new SlideShape { Id = 8, ExtentCxEmu = 100, ExtentCyEmu = 100 });
+        target.Shapes.Add(new SlideShape { Id = 9, ExtentCxEmu = 100, ExtentCyEmu = 100 });
+        var plan = Assert.IsType<PresentationVideoMorphPlan>(PresentationVideoMorphPlanner.Plan(target.Transition!, source, target));
+        var early = plan.Sample(0.25).Single(s => s.ShapeId == 7);
+        var late = plan.Sample(0.75).Single(s => s.ShapeId == 7);
+        var outgoing = plan.SampleOutgoingHandoff().Single(s => s.ShapeId == 7);
+        var incoming = plan.Sample(0.5).Single(s => s.ShapeId == 7);
+        Assert.NotEqual(early.TranslateXDip, outgoing.TranslateXDip);
+        Assert.NotEqual(late.TranslateXDip, incoming.TranslateXDip);
+        Assert.Equal(2, outgoing.ScaleX, 10);
+        Assert.Equal(0.5, incoming.ScaleX, 10);
+        Assert.Equal(0, plan.SampleOutgoingHandoff().Single(s => s.ShapeId == 8).Opacity);
+        Assert.Equal(0, plan.Sample(0.5).Single(s => s.ShapeId == 9).Opacity);
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
