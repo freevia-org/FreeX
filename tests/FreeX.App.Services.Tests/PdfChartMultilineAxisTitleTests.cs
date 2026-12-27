@@ -117,6 +117,40 @@ public sealed class PdfChartMultilineAxisTitleTests
         Assert.True(second.FontSize > first.FontSize);
     }
 
+    [Fact]
+    public void PdfPreservesRichTitleStylesAcrossBlankAndWhitespaceLines()
+    {
+        var workbook = new Workbook("Rich title lines");
+        var sheet = workbook.AddSheet("Data");
+        sheet.PrintArea = GridRange.Parse("A1:H20", sheet.Id);
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new NumberValue(10));
+        sheet.Charts.Add(new ChartModel
+        {
+            Type = ChartType.Column, DataRange = GridRange.Parse("A1:A1", sheet.Id),
+            FirstRowIsHeader = false, FirstColIsCategories = false, Width = 400, Height = 240,
+            Title = "  First  \n  \n  Last  ", TitleVerbatimXml = """
+                <c:title xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart"
+                         xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">
+                  <c:tx><c:rich><a:p>
+                    <a:r><a:rPr b="1"/><a:t>  First  </a:t></a:r><a:br/>
+                    <a:r><a:t>  </a:t></a:r><a:br/>
+                    <a:r><a:rPr b="0" i="1"/><a:t>  Last  </a:t></a:r>
+                  </a:p></c:rich></c:tx>
+                </c:title>
+                """
+        });
+        var print = WorkbookExportPrintPlanner.CreatePlanFromPageSetup(workbook,
+            new WorkbookExportPrintIntent(WorkbookExportPrintScope.ActiveSheet, WorkbookExportPrintOutputKind.Pdf, 0));
+        var ops = WorkbookPdfContentBuilder.BuildWithPageSetup(workbook, PortablePdfExportPlanner.CreatePlan(print, workbook))
+            .Pages.SelectMany(page => page.Ops).ToArray();
+        var texts = Flatten(ops).OfType<PdfText>().ToArray();
+        var first = Assert.Single(texts, text => text.Text == "First");
+        var last = Assert.Single(texts, text => text.Text == "Last");
+        Assert.Equal(PdfFontFace.Bold, first.Face);
+        Assert.Equal(PdfFontFace.Italic, last.Face);
+        Assert.True(first.Y - last.Y > first.FontSize);
+    }
+
     private static IEnumerable<PdfDrawOp> Flatten(IEnumerable<PdfDrawOp> ops)
     {
         foreach (var op in ops)

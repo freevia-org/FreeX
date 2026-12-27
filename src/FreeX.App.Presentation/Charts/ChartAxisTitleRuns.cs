@@ -23,7 +23,7 @@ public static class ChartAxisTitleRuns
 
         try
         {
-            var root = XElement.Parse(xml);
+            var root = XElement.Parse(xml, LoadOptions.PreserveWhitespace);
             var tx = root.Element(Chart + "tx");
             // Linked titles can change after the cached XML was read.
             if (tx?.Element(Chart + "strRef") is not null || tx?.Element(Chart + "rich") is not { } rich)
