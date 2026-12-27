@@ -20,7 +20,8 @@ internal sealed class X11TextDropTarget : IDisposable
     private readonly Dictionary<string, nint> _atoms = new();
     private readonly DispatcherTimer _timer;
     private readonly MemoryStream _buffer = new();
-    private nint _source, _selectedType, _action;
+    private nint _source, _selectedType, _action, _dropTime;
+    private nint[] _offeredTypes = [];
     private Point _point;
     private bool _accepted, _incremental, _receiving;
     private DateTime _deadline;
@@ -99,6 +100,7 @@ internal sealed class X11TextDropTarget : IDisposable
                     _source = ev.Data0;
                     var types = ((long)ev.Data1 & 1) != 0
                         ? ReadAtoms(_source, Atom("XdndTypeList")) : [ev.Data2, ev.Data3, ev.Data4];
+                    _offeredTypes = types;
                     _selectedType = PreferredType(types);
                 }
                 else if (ev.MessageType == Atom("XdndPosition") && ev.Data0 == _source)
@@ -119,9 +121,8 @@ internal sealed class X11TextDropTarget : IDisposable
                     _receiving = true;
                     _deadline = DateTime.UtcNow.AddSeconds(15);
                     _buffer.SetLength(0);
-                    XConvertSelection(_display, Atom("XdndSelection"), _selectedType, Atom("_FREEW_XDND_DATA"),
-                        _proxy, ev.Data2);
-                    XFlush(_display);
+                    _dropTime = ev.Data2;
+                    RequestSelection();
                 }
             }
             else if (ev.Type == SelectionNotify && _receiving)
@@ -143,6 +144,13 @@ internal sealed class X11TextDropTarget : IDisposable
         return 0;
     }
 
+    private void RequestSelection()
+    {
+        XConvertSelection(_display, Atom("XdndSelection"), _selectedType, Atom("_FREEW_XDND_DATA"),
+            _proxy, _dropTime);
+        XFlush(_display);
+    }
+
     private void ReadData(nint property)
     {
         XGetWindowProperty(_display, _proxy, property, 0, MaxBytes / 4, 1, 0,
@@ -162,6 +170,20 @@ internal sealed class X11TextDropTarget : IDisposable
             var ok = false;
             try { ok = _buffer.Length > 0 && _drop(_point, NameOf(_selectedType), _buffer.ToArray()); }
             catch (Exception) { /* Reject malformed external payloads. */ }
+            // Browsers often offer a URL list alongside HTML. A non-file URL is not a
+            // document to open, so ask the source for its richest remaining format.
+            if (!ok && _selectedType == Atom("text/uri-list"))
+            {
+                var fallback = PreferredType(_offeredTypes.Where(type => type != _selectedType).ToArray());
+                if (fallback != 0)
+                {
+                    _selectedType = fallback;
+                    _incremental = false;
+                    _buffer.SetLength(0);
+                    RequestSelection();
+                    return;
+                }
+            }
             Finish(ok);
         }
         finally { if (data != 0) XFree(data); }
@@ -186,7 +208,8 @@ internal sealed class X11TextDropTarget : IDisposable
 
     private void Reset()
     {
-        _source = _selectedType = _action = 0;
+        _source = _selectedType = _action = _dropTime = 0;
+        _offeredTypes = [];
         _accepted = _incremental = _receiving = false;
         _buffer.SetLength(0);
     }
