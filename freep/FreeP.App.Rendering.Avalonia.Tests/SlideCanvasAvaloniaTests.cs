@@ -440,6 +440,58 @@ public sealed class SlideCanvasAvaloniaTests
         });
     }
 
+    [Fact]
+    public async Task SlideCanvas_PictureReflection_UsesAuthoredCropAndMaskInCanvasCoordinates()
+    {
+        await Run(() =>
+        {
+            const int width = 120;
+            const int height = 100;
+            var presentation = MakePresentation();
+            presentation.SlideSizeCxEmu = width * 9525L;
+            presentation.SlideSizeCyEmu = height * 9525L;
+            var slide = presentation.Slides[0];
+            slide.Background = new ShapeFill.Solid(SrgbColor.White);
+            slide.Shapes.Clear();
+            slide.Shapes.Add(new SlideShape
+            {
+                Id = 1, Kind = SlideShapeKind.Picture,
+                OffsetXEmu = 20 * 9525L, OffsetYEmu = 10 * 9525L,
+                ExtentCxEmu = 80 * 9525L, ExtentCyEmu = 30 * 9525L,
+                Picture = new ImagePart { Bytes = ThreeBandPng(), ContentType = "image/png" },
+                PictureFormat = new PictureFormat { CropTop = 1d / 3, CropBottom = 1d / 3 },
+                Effects = new ShapeEffects { Reflection = new ReflectionInfo
+                    { BlurRadEmu = 0, DistEmu = 0, StartAlpha = 100000, EndPos = 100000, ScaleYPercent = -100 } },
+                Outline = ShapeOutline.None.Instance,
+            });
+
+            var pixels = RenderPixels(new SlideCanvas { Presentation = presentation, Slide = slide }, width, height);
+            static (byte B, byte G, byte R) At(byte[] p, int x, int y)
+            { var i = (y * 120 + x) * 4; return (p[i], p[i + 1], p[i + 2]); }
+
+            At(pixels, 60, 20).G.Should().BeGreaterThan(100, "the visible body is the authored green middle band");
+            var reflected = Enumerable.Range(41, 20).Select(y => At(pixels, 60, y)).ToArray();
+            reflected.Should().Contain(p => p.G > 35 && p.G > p.R * 1.4 && p.G > p.B * 1.4,
+                "the mask must allow the cropped green source to appear in its mirrored region");
+            reflected.Should().NotContain(p => p.R > 35 && p.R > p.G * 1.4,
+                "the cropped-out red source band must not leak into the reflection");
+            reflected.Should().NotContain(p => p.B > 35 && p.B > p.G * 1.4,
+                "the cropped-out blue source band must not leak into the reflection");
+        });
+    }
+
+    private static byte[] ThreeBandPng()
+    {
+        using var bitmap = new RenderTargetBitmap(new PixelSize(12, 12));
+        using (var context = bitmap.CreateDrawingContext())
+        {
+            context.FillRectangle(Brushes.Red, new Rect(0, 0, 12, 4));
+            context.FillRectangle(Brushes.Green, new Rect(0, 4, 12, 4));
+            context.FillRectangle(Brushes.Blue, new Rect(0, 8, 12, 4));
+        }
+        using var stream = new MemoryStream(); bitmap.Save(stream); return stream.ToArray();
+    }
+
     /// <summary>Encodes a small opaque single-colour PNG for picture-render tests.</summary>
     private static byte[] SolidPng(Color color, int size = 8)
     {

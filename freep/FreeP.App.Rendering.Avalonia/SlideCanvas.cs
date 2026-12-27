@@ -1262,10 +1262,12 @@ public sealed partial class SlideCanvas : Control
                     * Matrix.CreateTranslation(dest.Left + dest.Width / 2, plan.ReflectionPivotY));
                 using var maskScope = dc.PushOpacityMask(
                     reflectionMask,
-                    new Rect(reflectionDest.Left, reflectionDest.Bottom + plan.ReflectionDistDip,
-                        reflectionDest.Width, reflectionDest.Height * Math.Abs(plan.ReflectionScaleY)));
+                    new Rect(imageDest.X, imageDest.Y, imageDest.Width, imageDest.Height));
                 using var opacityScope = dc.PushOpacity(blurPass.Opacity);
-                dc.DrawImage(renderBitmap, reflectionDest);
+                var reflectionSource = plan.ReflectionSourceRectPixels;
+                dc.DrawImage(renderBitmap,
+                    new Rect(reflectionSource.X, reflectionSource.Y, reflectionSource.Width, reflectionSource.Height),
+                    reflectionDest);
             }
         }
 

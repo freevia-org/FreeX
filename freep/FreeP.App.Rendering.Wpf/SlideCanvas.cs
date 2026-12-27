@@ -1096,7 +1096,7 @@ public sealed partial class SlideCanvas : FrameworkElement
         // 18A: apply crop via CroppedBitmap (source sub-rect)
         if (plan.HasSourceCrop)
         {
-            var source = plan.SourceRectPixels;
+            var source = plan.HasReflection ? plan.ReflectionSourceRectPixels : plan.SourceRectPixels;
             var cropped = new CroppedBitmap(
                 bitmap,
                 new Int32Rect(source.X, source.Y, source.Width, source.Height));
