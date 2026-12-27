@@ -154,6 +154,34 @@ internal sealed class FormControlVisual : Control, IWorksheetWheelScrollOwner
     private int? _scrollPreviewValue;
     internal FormControlModel Model => _control;
 
+    internal void RestoreListViewport(FormControlVisual previous)
+    {
+        if (_control.Kind != FormControlKind.ListBox || !previous._listInitialized)
+            return;
+        _listFirstIndex = previous._listFirstIndex;
+        _listInitialized = true;
+        InvalidateVisual();
+    }
+
+    private void EnsureListItemVisible(int oneBasedIndex)
+    {
+        if (_listItems is null || oneBasedIndex < 1 || oneBasedIndex > _listItems.Count)
+            return;
+        var visible = Math.Max(1, (int)Math.Floor(Bounds.Height / (FormControlRenderPlanner.ListItemRowHeight * _zoom)));
+        var maximumFirst = Math.Max(0, _listItems.Count - visible);
+        if (!_listInitialized)
+        {
+            _listFirstIndex = Math.Clamp((_control.SelectedIndex ?? 1) - visible, 0, maximumFirst);
+            _listInitialized = true;
+        }
+        _listFirstIndex = Math.Clamp(_listFirstIndex, 0, maximumFirst);
+        var index = oneBasedIndex - 1;
+        if (index < _listFirstIndex)
+            _listFirstIndex = index;
+        else if (index >= _listFirstIndex + visible)
+            _listFirstIndex = index - visible + 1;
+    }
+
     public FormControlVisual(
         FormControlModel control,
         double zoom,
@@ -262,6 +290,8 @@ internal sealed class FormControlVisual : Control, IWorksheetWheelScrollOwner
         if (interaction is not { } plan)
             return;
         e.Handled = true;
+        if (_control.Kind == FormControlKind.ListBox)
+            EnsureListItemVisible(plan.ListItemIndex);
         _clickCallback(_control, plan);
         InvalidateVisual();
     }
@@ -546,6 +576,7 @@ internal sealed class FormControlVisual : Control, IWorksheetWheelScrollOwner
             _listFirstIndex = Math.Clamp((_control.SelectedIndex ?? 1) - visible, 0, Math.Max(0, _listItems.Count - visible));
             _listInitialized = true;
         }
+        _listFirstIndex = Math.Clamp(_listFirstIndex, 0, Math.Max(0, _listItems.Count - visible));
         using var clip = context.PushClip(rect.Deflate(1));
         for (var index = _listFirstIndex; index < _listItems.Count && (index - _listFirstIndex) * rowHeight < rect.Height - 1; index++)
         {
