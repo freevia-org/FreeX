@@ -417,7 +417,7 @@ public sealed partial class MainWindow
                         kind == PictureKind.Image && destinationKind == PictureKind.Image ? PictureKind.Image : PictureKind.CellRangeSnapshot,
                         result)
                     : DrawingObjectFormatCommandPolicy.BuildFormatCommands(sheetId, target.Kind, id, result.Format);
-                return new CompositeWorkbookCommand("Format Object", commands);
+                return DrawingObjectFormatCommandPolicy.ComposeFormatCommand(commands);
             },
             UiText.Get("FormatPicture_Applied"), "Format Object", requireAnchorMatch: true);
     }

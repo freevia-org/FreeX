@@ -47,6 +47,9 @@ public static class DrawingObjectFormatCommandPolicy
         };
     }
 
+    public static IWorkbookCommand ComposeFormatCommand(IReadOnlyList<IWorkbookCommand> commands) =>
+        new CompositeWorkbookCommand("Format Object", commands);
+
     public static bool SupportsFillAndOutline(DrawingObjectTargetKind kind) =>
         kind is DrawingObjectTargetKind.Shape or DrawingObjectTargetKind.TextBox;
 
