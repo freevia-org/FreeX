@@ -77,7 +77,9 @@ public sealed class R95_AutoFilterLoadDoubleHiddenClassificationTests
     }
 
     [Fact]
-    public void WorksheetAutoFilter_Save_DoesNotSerializeFilterOwnedRowsAsRawHidden()
+    // Excel saves a filtered-out row with hidden="1" and does not re-evaluate the filter on open,
+    // so FreeX must write the bit too (the reload tests above check it comes back filter-owned).
+    public void WorksheetAutoFilter_Save_WritesFilterOwnedRowsHidden_AsExcelDoes()
     {
         var wb = BuildFilteredWorksheetWorkbook(out _);
 
@@ -95,7 +97,7 @@ public sealed class R95_AutoFilterLoadDoubleHiddenClassificationTests
             .Descendants(main + "row")
             .Single(row => (string?)row.Attribute("r") == "3");
 
-        filteredRow.Attribute("hidden").Should().BeNull();
+        ((string?)filteredRow.Attribute("hidden")).Should().BeOneOf("1", "true");
     }
 
     [Fact]

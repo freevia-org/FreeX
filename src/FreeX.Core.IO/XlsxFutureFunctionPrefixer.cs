@@ -38,6 +38,7 @@ internal static class XlsxFutureFunctionPrefixer
     public static string AddPrefixes(string formula)
     {
         if (string.IsNullOrEmpty(formula)) return formula;
+        formula = WrapSpillReferences(formula);
 
         var output = new StringBuilder(formula.Length + 16);
         // For each open parenthesis: does it belong to (or sit inside) a lambda-taking call?
@@ -121,6 +122,94 @@ internal static class XlsxFutureFunctionPrefixer
             output.Append(name);
         }
         return output.ToString();
+    }
+
+    /// <summary>
+    /// The spill operator has no file syntax: Excel stores <c>F1#</c> as <c>_xlfn.ANCHORARRAY(F1)</c>
+    /// (and <c>F1#:G5</c> as <c>_xlfn.ANCHORARRAY(F1):G5</c>). Writing the bare <c>#</c> makes the
+    /// whole file unreadable to Excel.
+    /// </summary>
+    internal static string WrapSpillReferences(string formula)
+    {
+        if (formula.IndexOf('#') < 0) return formula;
+
+        var output = new StringBuilder(formula.Length + 24);
+        int i = 0;
+        while (i < formula.Length)
+        {
+            char ch = formula[i];
+            if (ch == '"')
+            {
+                int end = SkipQuoted(formula, i);
+                output.Append(formula, i, end - i);
+                i = end;
+                continue;
+            }
+            if (ch == '\'')
+            {
+                // A quoted sheet name; it stays in the output so a following reference can include it.
+                int end = SkipQuoted(formula, i);
+                output.Append(formula, i, end - i);
+                i = end;
+                continue;
+            }
+            if (ch == '[')
+            {
+                int depth = 0, end = i;
+                for (; end < formula.Length; end++)
+                {
+                    if (formula[end] == '[') depth++;
+                    else if (formula[end] == ']' && --depth == 0) break;
+                }
+                end = Math.Min(end + 1, formula.Length);
+                output.Append(formula, i, end - i);
+                i = end;
+                continue;
+            }
+            if (ch == '#' && output.Length > 0 && IsIdentifierPart(output[^1]))
+            {
+                int refStart = FindReferenceStart(output);
+                var reference = output.ToString(refStart, output.Length - refStart);
+                output.Length = refStart;
+                output.Append(FuturePrefix).Append("ANCHORARRAY(").Append(reference).Append(')');
+                i++;
+                continue;
+            }
+            output.Append(ch);
+            i++;
+        }
+        return output.ToString();
+    }
+
+    private static int FindReferenceStart(StringBuilder text)
+    {
+        int start = text.Length;
+        while (start > 0 && IsIdentifierPart(text[start - 1])) start--;
+        if (start > 1 && text[start - 1] == '!')
+        {
+            int sheetEnd = start - 1;
+            if (text[sheetEnd - 1] == '\'')
+            {
+                // Back over a quoted sheet name, where '' is an escaped quote.
+                int j = sheetEnd - 2;
+                while (j >= 0)
+                {
+                    if (text[j] == '\'')
+                    {
+                        if (j > 0 && text[j - 1] == '\'') { j -= 2; continue; }
+                        break;
+                    }
+                    j--;
+                }
+                start = Math.Max(j, 0);
+            }
+            else
+            {
+                start = sheetEnd;
+                while (start > 0 && IsIdentifierPart(text[start - 1])) start--;
+            }
+        }
+        return start;
     }
 
     private static string StripPrefixes(string name, out bool hadFuturePrefix, out bool hadEtaPrefix)

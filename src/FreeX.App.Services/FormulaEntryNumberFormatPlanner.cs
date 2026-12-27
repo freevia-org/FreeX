@@ -37,13 +37,20 @@ public static class FormulaEntryNumberFormatPlanner
                 return FromReference(FormatOf(workbook, sheetId, range.SheetName ?? range.Start.SheetName, range.Start.ColumnNumber, range.Start.Row));
             case UnaryOpNode { Operator: UnaryOperator.Negate } unary:
                 return InferCore(unary.Operand, workbook, sheetId, depth + 1);
+            case UnaryOpNode { Operator: UnaryOperator.Percent }:
+                return new InferredFormat("0%", false);
             case BinaryOpNode { Operator: BinaryOperator.Add or BinaryOperator.Subtract } binary:
             {
                 var left = InferCore(binary.Left, workbook, sheetId, depth + 1);
                 var right = InferCore(binary.Right, workbook, sheetId, depth + 1);
                 if (left is { IsDate: true } l && right is { IsDate: true } r && l.FromReference == r.FromReference)
                     return null;
-                return left ?? right;
+                var sum = left ?? right;
+                // A percent plus or minus a fraction (=C2+1%, =C2-0.5, =1%+1) shows two decimals in
+                // Excel; a whole number (=C2+1) keeps the percent's own format.
+                if (sum is { IsPercent: true } && (HasFractionalLiteral(binary.Left) || HasFractionalLiteral(binary.Right)))
+                    return new InferredFormat("0.00%", sum.Value.FromReference);
+                return sum;
             }
             case BinaryOpNode { Operator: BinaryOperator.Multiply or BinaryOperator.Divide or BinaryOperator.Power } binary:
             {
@@ -59,6 +66,16 @@ public static class FormulaEntryNumberFormatPlanner
                 return null;
         }
     }
+
+    private static bool HasFractionalLiteral(FormulaNode node) => node switch
+    {
+        NumberNode number => number.Value % 1 != 0,
+        UnaryOpNode { Operator: UnaryOperator.Percent, Operand: NumberNode percent } => percent.Value / 100 % 1 != 0,
+        UnaryOpNode { Operator: UnaryOperator.Negate } negate => HasFractionalLiteral(negate.Operand),
+        BinaryOpNode { Operator: BinaryOperator.Add or BinaryOperator.Subtract } binary =>
+            HasFractionalLiteral(binary.Left) || HasFractionalLiteral(binary.Right),
+        _ => false,
+    };
 
     private static InferredFormat? FromReference(string? format) =>
         format is null ? null : new InferredFormat(format, FromReference: true);
@@ -95,6 +112,10 @@ public static class FormulaEntryNumberFormatPlanner
             case "ROUNDUP":
             case "ROUNDDOWN":
             {
+                // Excel leaves =SUM(C2,1%) General.
+                if (call.Arguments.Any(argument => argument is UnaryOpNode { Operator: UnaryOperator.Percent }))
+                    return null;
+
                 var formats = call.Arguments
                     .Select(argument => InferCore(argument, workbook, sheetId, depth + 1))
                     .Where(format => format is not null)
@@ -188,11 +209,17 @@ public static class FormulaEntryNumberFormatPlanner
         if (sheet is null || column == 0 || row == 0)
             return null;
 
-        var styleId = sheet.GetCell(row, column)?.StyleId ?? sheet.GetStyleOnly(row, column);
-        if (styleId is not { } id)
-            return null;
+        var cell = sheet.GetCell(row, column);
+        var styleId = cell?.StyleId ?? sheet.GetStyleOnly(row, column);
+        var format = styleId is { } id ? workbook.GetStyle(id).NumberFormat : null;
+        if (!string.IsNullOrEmpty(format) && format != "General" && format != "@")
+            return format;
 
-        var format = workbook.GetStyle(id).NumberFormat;
-        return string.IsNullOrEmpty(format) || format == "General" || format == "@" ? null : format;
+        // A typed date keeps its date-ness in the value, with no explicit format; Excel shows it
+        // with the default short date and carries that into formulas that use it.
+        if (cell is not null && !cell.HasFormula && cell.Value is DateTimeValue date && format != "@")
+            return date.Value < 1 ? "h:mm" : date.Value % 1 != 0 ? "m/d/yyyy h:mm" : ShortDate;
+
+        return null;
     }
 }

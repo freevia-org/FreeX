@@ -91,6 +91,8 @@ def nodes():
         if not pending:
             break
         node = pending.pop()
+        if node is None:
+            continue
         try:
             yield node
             pending.extend(node.getChildAtIndex(i) for i in range(node.childCount))

@@ -235,6 +235,57 @@ public sealed class CitationStyleCommandTests
     }
 
     [Fact]
+    public void ApplyCitationStyle_RefreshesIndependentBibliographyFieldsWithoutChangingLockedOrInterveningBlocks()
+    {
+        var document = TextDocument.CreateEmpty();
+        document.Blocks.Clear();
+        document.Sources.Add(new Source { Tag = "A", Author = "Smith", Title = "Alpha", Year = "2024" });
+        document.Sources.Add(new Source { Tag = "B", Author = "Jones", Title = "Beta", Year = "2023" });
+
+        void AddField(ComplexField owner)
+        {
+            Citations.TryBuildBibliographyField(document, owner, out var paragraphs, CitationStyle.Apa)
+                .Should().BeTrue();
+            var control = BlockContentControl.BibliographyRegion();
+            foreach (var paragraph in paragraphs)
+            {
+                if (paragraph.SpanningFieldOwner is not null)
+                    paragraph.SpanningFieldOwner = owner;
+                if (paragraph.SpanningFieldStart is not null)
+                    paragraph.SpanningFieldStart = owner;
+                paragraph.BlockContentControl = control;
+                document.Blocks.Add(paragraph);
+            }
+        }
+
+        var first = new ComplexField(@" BIBLIOGRAPHY \m A ");
+        var second = new ComplexField(@" BIBLIOGRAPHY \m B ");
+        AddField(first);
+        var separator = new Paragraph("Unrelated text");
+        document.Blocks.Add(separator);
+        AddField(second);
+        var locked = new ComplexField(@" BIBLIOGRAPHY \m A ").WithLock(true);
+        var lockedParagraph = new Paragraph("Frozen") { SpanningFieldOwner = locked };
+        document.Blocks.Add(lockedParagraph);
+        var original = document.Blocks.ToArray();
+        var bus = new DocumentCommandBus(new TestContext(document));
+
+        bus.Execute(new ApplyCitationStyleCommand(CitationStyle.Ieee));
+
+        var firstEntry = document.Blocks.OfType<Paragraph>().Single(p => ReferenceEquals(p.SpanningFieldOwner, first));
+        var secondEntry = document.Blocks.OfType<Paragraph>().Single(p => ReferenceEquals(p.SpanningFieldOwner, second));
+        firstEntry.PlainText.Should().Contain("[1]").And.Contain("Alpha").And.NotContain("Beta");
+        secondEntry.PlainText.Should().Contain("[2]").And.Contain("Beta").And.NotContain("Alpha");
+        document.Blocks.Should().Contain(separator).And.Contain(lockedParagraph);
+        lockedParagraph.PlainText.Should().Be("Frozen");
+        bus.Undo().Should().BeTrue();
+        document.Blocks.Should().Equal(original);
+        bus.Redo().Should().BeTrue();
+        document.Blocks.OfType<Paragraph>().Single(p => ReferenceEquals(p.SpanningFieldOwner, second))
+            .PlainText.Should().Contain("[2]");
+    }
+
+    [Fact]
     public void ApplyCitationStyle_DoesNotInsertMissingBibliography()
     {
         var document = TextDocument.CreateEmpty();
