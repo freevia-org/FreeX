@@ -1303,6 +1303,7 @@ public sealed class DocumentReferenceEditingCoordinator
         var fieldPageText = BuildPageTextResolver(fieldPages);
         var now = evaluatedAt ?? DateTime.Now;
         var updatedFieldCount = 0;
+        Dictionary<Run, (Table Table, int Row, int Column)>? formulaLocations = null;
 
         foreach (var storyParagraph in fieldParagraphs)
         {
@@ -1316,7 +1317,17 @@ public sealed class DocumentReferenceEditingCoordinator
 
                 string resolved;
                 var allowEmptyResult = false;
-                if (run.CrossReference is { } crossReference)
+                if (run.TableFormula is { } formula)
+                {
+                    if (run.FieldLocked)
+                        continue;
+                    formulaLocations ??= TableFormulaStories.Enumerate(document).ToDictionary(
+                        item => item.Run, item => (item.Table, item.Row, item.Column));
+                    if (!formulaLocations.TryGetValue(run, out var location))
+                        continue;
+                    resolved = TableFormulaEvaluator.Evaluate(location.Table, location.Row, location.Column, formula);
+                }
+                else if (run.CrossReference is { } crossReference)
                 {
                     if (run.FieldLocked)
                         continue;
