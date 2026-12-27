@@ -18,10 +18,7 @@ public readonly record struct ChartComboInput(IReadOnlyList<ChartComboSeriesInpu
 /// the classic Excel combo dialog enforces and projects an edited <see cref="ChartComboInput"/> onto the
 /// <see cref="ChartLayoutOptions"/> the shell hands to the Core <see cref="SetChartLayoutCommand"/>:
 /// <list type="bullet">
-///   <item>The first series (index 0) is always the base plot type and can never be a line overlay or
-///   moved to the secondary axis — Excel keeps it anchored, and Core's
-///   <see cref="ChartLayoutOptions.ComboLineSeriesIndexes"/> / <c>SecondaryAxisSeriesIndexes</c> filters
-///   discard index 0 anyway.</item>
+///   <item>Any series, including the first, can use the line overlay or secondary axis.</item>
 ///   <item>"Plot as line" maps to <see cref="ChartModel.ComboLineSeriesIndexes"/> +
 ///   <see cref="ChartModel.UseComboLineForSecondarySeries"/>; "secondary axis" maps to
 ///   <see cref="ChartModel.SecondaryAxisSeriesIndexes"/> + <see cref="ChartModel.ShowSecondaryAxis"/>.</item>
@@ -43,7 +40,7 @@ public static class ChartComboPlanner
 
     /// <summary>
     /// Reads the chart's current per-series combo treatment into the dialog input shape, one row per
-    /// series in index order. Series 0 always reads as the base type (never line/secondary).
+    /// series in index order.
     /// </summary>
     public static ChartComboInput Read(ChartModel chart)
     {
@@ -54,8 +51,8 @@ public static class ChartComboPlanner
         var rows = new List<ChartComboSeriesInput>(count);
         for (var index = 0; index < count; index++)
         {
-            var asLine = index > 0 && lineSet.Contains(index);
-            var onSecondary = index > 0 && secondarySet.Contains(index);
+            var asLine = lineSet.Contains(index);
+            var onSecondary = secondarySet.Contains(index);
             rows.Add(new ChartComboSeriesInput(index, asLine, onSecondary));
         }
 
@@ -63,8 +60,7 @@ public static class ChartComboPlanner
     }
 
     /// <summary>
-    /// Builds the <see cref="ChartLayoutOptions"/> delta for the edited combo grid. Series 0 is always
-    /// dropped from the line/secondary sets (it is the base plot); the remaining selected indexes are
+    /// Builds the <see cref="ChartLayoutOptions"/> delta for the edited combo grid. Selected indexes are
     /// projected as the line-overlay set and the secondary-axis set. When no series is marked as a line the
     /// overlay flag is cleared so the chart reverts to a plain single-type plot.
     /// </summary>
@@ -72,13 +68,13 @@ public static class ChartComboPlanner
     {
         var series = input.Series ?? [];
         var lineIndexes = series
-            .Where(row => row.SeriesIndex > 0 && row.AsLine)
+            .Where(row => row.SeriesIndex >= 0 && row.AsLine)
             .Select(row => row.SeriesIndex)
             .Distinct()
             .Order()
             .ToList();
         var secondaryIndexes = series
-            .Where(row => row.SeriesIndex > 0 && row.OnSecondaryAxis)
+            .Where(row => row.SeriesIndex >= 0 && row.OnSecondaryAxis)
             .Select(row => row.SeriesIndex)
             .Distinct()
             .Order()

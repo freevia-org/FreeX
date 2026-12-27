@@ -80,9 +80,11 @@ public sealed class ChartEditingPlannerTests
         var last = ChartQuickCommandPlanner.PlanComboSeriesForSeries(chart, 1);
         last.UseComboLineForSecondarySeries.Should().BeFalse();
         last.ComboLineSeriesIndexes.Should().BeEmpty();
-        Action baseSeries = () => ChartQuickCommandPlanner.PlanComboSeriesForSeries(chart, 0);
+        var first = ChartQuickCommandPlanner.PlanComboSeriesForSeries(chart, 0);
+        first.ComboLineSeriesIndexes.Should().Equal(0, 1);
+        Action negative = () => ChartQuickCommandPlanner.PlanComboSeriesForSeries(chart, -1);
         Action outside = () => ChartQuickCommandPlanner.PlanComboSeriesForSeries(chart, 3);
-        baseSeries.Should().Throw<ArgumentOutOfRangeException>();
+        negative.Should().Throw<ArgumentOutOfRangeException>();
         outside.Should().Throw<ArgumentOutOfRangeException>();
     }
 
@@ -2017,16 +2019,16 @@ public sealed class ChartEditingPlannerTests
     }
 
     [Fact]
-    public void Combo_Read_AnchorsBaseSeries_AndReflectsStoredTreatment()
+    public void Combo_Read_ReflectsStoredTreatmentIncludingFirstSeries()
     {
         var chart = MakeChartWithSeries(ChartType.Column, columns: 4); // 3 series: 0,1,2
-        chart.ComboLineSeriesIndexes = [2];
-        chart.SecondaryAxisSeriesIndexes = [1];
+        chart.ComboLineSeriesIndexes = [0, 2];
+        chart.SecondaryAxisSeriesIndexes = [0, 1];
 
         var input = ChartComboPlanner.Read(chart);
 
         input.Series.Should().HaveCount(3);
-        input.Series[0].Should().Be(new ChartComboSeriesInput(0, AsLine: false, OnSecondaryAxis: false));
+        input.Series[0].Should().Be(new ChartComboSeriesInput(0, AsLine: true, OnSecondaryAxis: true));
         input.Series[1].AsLine.Should().BeFalse();
         input.Series[1].OnSecondaryAxis.Should().BeTrue();
         input.Series[2].AsLine.Should().BeTrue();
@@ -2034,20 +2036,20 @@ public sealed class ChartEditingPlannerTests
     }
 
     [Fact]
-    public void Combo_Plan_ProjectsLineAndSecondarySets_DroppingBaseSeries()
+    public void Combo_Plan_ProjectsLineAndSecondarySets_IncludingFirstSeries()
     {
         var input = new ChartComboInput(new[]
         {
-            new ChartComboSeriesInput(0, AsLine: true, OnSecondaryAxis: true), // base must be ignored
+            new ChartComboSeriesInput(0, AsLine: true, OnSecondaryAxis: true),
             new ChartComboSeriesInput(1, AsLine: true, OnSecondaryAxis: false),
             new ChartComboSeriesInput(2, AsLine: false, OnSecondaryAxis: true),
         });
 
         var options = ChartComboPlanner.Plan(input);
 
-        options.ComboLineSeriesIndexes.Should().Equal(1);
+        options.ComboLineSeriesIndexes.Should().Equal(0, 1);
         options.UseComboLineForSecondarySeries.Should().BeTrue();
-        options.SecondaryAxisSeriesIndexes.Should().Equal(2);
+        options.SecondaryAxisSeriesIndexes.Should().Equal(0, 2);
         options.ShowSecondaryAxis.Should().BeTrue();
     }
 
@@ -2082,6 +2084,28 @@ public sealed class ChartEditingPlannerTests
 
         chart.ComboLineSeriesIndexes.Should().Contain(1);
         chart.UseComboLineForSecondarySeries.Should().BeTrue();
+    }
+
+    [Fact]
+    public void Combo_FirstSeriesAssignments_SurviveLayoutAndDialogRoundTrip()
+    {
+        var chart = MakeChartWithSeries(ChartType.Column, columns: 4);
+        chart.UseComboLineForSecondarySeries = true;
+        chart.ComboLineSeriesIndexes = [0, 1];
+        chart.ShowSecondaryAxis = true;
+        chart.SecondaryAxisSeriesIndexes = [0, 1];
+
+        var input = ChartComboPlanner.Read(chart);
+        ApplyLayout(chart, ChartComboPlanner.Plan(input));
+
+        chart.UseComboLineForSecondarySeries.Should().BeTrue();
+        chart.ComboLineSeriesIndexes.Should().Equal(0, 1);
+        chart.ShowSecondaryAxis.Should().BeTrue();
+        chart.SecondaryAxisSeriesIndexes.Should().Equal(0, 1);
+
+        ApplyLayout(chart, ChartQuickCommandPlanner.PlanSecondaryAxisForSeries(chart, 0));
+        chart.SecondaryAxisSeriesIndexes.Should().Equal(1);
+        chart.ComboLineSeriesIndexes.Should().Equal(0, 1);
     }
 
     // ---- ChartMovePlanner ----------------------------------------------------------------------------
