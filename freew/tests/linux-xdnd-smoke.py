@@ -40,6 +40,13 @@ if len(sys.argv) > 1 and sys.argv[1] == "--target":
     source_box("Rich text", ["text/html", "UTF8_STRING"], provide)
     source_box("PNG image", ["image/png"],
                lambda widget, context, selection, info, timestamp: selection.set(selection.get_target(), 8, png))
+    def provide_link(widget, context, selection, info, timestamp):
+        if info == 0:
+            selection.set(selection.get_target(), 8, b"https://example.org/" + bytes([13, 10]))
+        else:
+            selection.set(selection.get_target(), 8, b'<p><b><a href="https://example.org/">IncomingLink</a></b></p>')
+
+    source_box("Web link", ["text/uri-list", "text/html"], provide_link)
     uri = Path(state, "incoming.docx").resolve().as_uri() + "\r\n"
     source_box("Document file", ["text/uri-list"],
                lambda widget, context, selection, info, timestamp: selection.set(selection.get_target(), 8, uri.encode()))
@@ -177,7 +184,7 @@ try:
             root = ET.fromstring(z.read("word/document.xml"))
         return not any(t.text for t in root.iter("{http://schemas.openxmlformats.org/wordprocessingml/2006/main}t"))
     wait(source_empty, "source deletion after accepted move")
-    incoming_drag(125, sx, sy)
+    incoming_drag(94, sx, sy)
     time.sleep(1)
     cmd("xdotool", "windowfocus", source, "key", "ctrl+s")
 
@@ -191,7 +198,18 @@ try:
 
     wait(incoming_rich, "incoming rich GTK drop")
 
-    incoming_drag(375, sx, sy)
+    incoming_drag(469, sx, sy)
+    time.sleep(1)
+    cmd("xdotool", "windowfocus", source, "key", "ctrl+s")
+
+    def incoming_link():
+        with zipfile.ZipFile(path) as z:
+            root = ET.fromstring(z.read("word/document.xml"))
+        ns = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+        return any("IncomingLink" in (t.text or "") for t in root.iter(ns + "t"))
+
+    wait(incoming_link, "incoming web link HTML fallback")
+    incoming_drag(281, sx, sy)
     time.sleep(1)
     cmd("xdotool", "windowfocus", source, "key", "ctrl+s")
 
@@ -201,7 +219,7 @@ try:
         return root.find(".//{http://schemas.openxmlformats.org/wordprocessingml/2006/main}drawing") is not None
 
     wait(incoming_image, "incoming PNG GTK drop")
-    incoming_drag(625, sx, sy)
+    incoming_drag(656, sx, sy)
 
     def file_opened():
         for node in nodes():
