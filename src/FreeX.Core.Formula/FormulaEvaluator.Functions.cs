@@ -562,6 +562,10 @@ public sealed partial class FormulaEvaluator
                          arg is not OmittedArgumentNode && value is BlankValue)
                     // A referenced blank is zero; an omitted slot defaults to one.
                     expandedArgs.Add(new NumberValue(0));
+                else if (functionName == "RANDARRAY" && argIndex < 5 &&
+                         arg is not OmittedArgumentNode && value is BlankValue)
+                    // A referenced blank is zero; an omitted slot keeps the RANDARRAY default.
+                    expandedArgs.Add(new NumberValue(0));
                 else
                     expandedArgs.Add(value);
             }
