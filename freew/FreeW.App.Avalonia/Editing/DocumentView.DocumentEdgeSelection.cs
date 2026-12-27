@@ -13,7 +13,7 @@ public sealed partial class DocumentView
     private sealed record TableDocumentEdgeSelection(
         int Block, Paragraph Paragraph, int Offset, bool ToEnd, DocPosition Anchor,
         string Text, IReadOnlyDictionary<Paragraph, int> ParagraphStarts, int Start, int End,
-        int? FocusIndex = null);
+        int? FocusIndex = null, double? PreferredX = null);
 
     private TableDocumentEdgeSelection? _tableDocumentEdgeSelection;
 
@@ -43,49 +43,90 @@ public sealed partial class DocumentView
             : forward ? DocumentTextElements.Next(edge.Text, focus)
                 : DocumentTextElements.Previous(edge.Text, focus);
         next = Math.Clamp(next, 0, edge.Text.Length);
+        SetProjectedEdgeFocus(edge, anchor, next);
+        return true;
+    }
+
+    private void SetProjectedEdgeFocus(TableDocumentEdgeSelection edge, int anchor, int next, double? preferredX = null)
+    {
         if (next == anchor)
         {
             CollapseTableDocumentEdgeSelection(anchor == edge.End);
-            return true;
+            return;
         }
 
         _tableDocumentEdgeSelection = edge with
         {
             Start = Math.Min(anchor, next),
             End = Math.Max(anchor, next),
-            FocusIndex = next
+            FocusIndex = next,
+            PreferredX = preferredX
         };
         InvalidateVisual();
         CaretMoved?.Invoke();
         ScrollToCaretRequested?.Invoke();
+    }
+
+    // Use the rendered caret stops for vertical movement, retaining the original
+    // horizontal coordinate across short lines. Do not treat a table block as
+    // a single caret position.
+    private bool ExtendTableDocumentEdgeVertically(bool down)
+    {
+        if (ActiveTableDocumentEdgeSelection is not { } edge
+            || !edge.ParagraphStarts.TryGetValue(edge.Paragraph, out var anchorStart)
+            || !TryProjectedEdgeCaretRect(edge, out var current))
+            return false;
+
+        var x = edge.PreferredX ?? current.X;
+        var center = current.Y + current.Height / 2;
+        var candidates = ProjectedEdgeCaretStops(edge)
+            .Where(stop => down
+                ? stop.Rect.Y + stop.Rect.Height / 2 > center + Math.Max(2, Math.Min(current.Height, stop.Rect.Height) * 0.45)
+                : stop.Rect.Y + stop.Rect.Height / 2 < center - Math.Max(2, Math.Min(current.Height, stop.Rect.Height) * 0.45))
+            .ToArray();
+        if (candidates.Length == 0) return true;
+        var nearestY = candidates.Min(stop => Math.Abs(stop.Rect.Y + stop.Rect.Height / 2 - center));
+        var target = candidates
+            .Where(stop => Math.Abs(stop.Rect.Y + stop.Rect.Height / 2 - center) <= nearestY + 1)
+            .OrderBy(stop => Math.Abs(stop.Rect.X - x)).First();
+        SetProjectedEdgeFocus(edge, anchorStart + edge.Offset, target.Index, x);
         return true;
+    }
+
+    private IEnumerable<(int Index, Rect Rect)> ProjectedEdgeCaretStops(TableDocumentEdgeSelection edge)
+    {
+        var lengths = new Dictionary<Paragraph, int>(ReferenceEqualityComparer.Instance);
+        foreach (var stop in _nestedCaretStops)
+            if (edge.ParagraphStarts.TryGetValue(stop.Paragraph, out var start)
+                && stop.Offset >= 0 && stop.Offset <= stop.Paragraph.PlainText.Length)
+                yield return (start + stop.Offset, stop.Caret);
+
+        foreach (var glyph in _placed)
+        {
+            if (glyph.IsTextElementContinuation) continue;
+            var paragraph = glyph.IsCell
+                ? GetCellParagraph(glyph.Block, glyph.CellRow, glyph.CellCol, glyph.CellParaIdx)
+                : glyph.Block >= 0 && glyph.Block < _doc.Blocks.Count ? _doc.Blocks[glyph.Block] as Paragraph : null;
+            if (paragraph is null || !edge.ParagraphStarts.TryGetValue(paragraph, out var start)) continue;
+            var offset = glyph.IsCell ? glyph.CellParaOffset : glyph.Offset;
+            if (!lengths.TryGetValue(paragraph, out var length))
+                lengths[paragraph] = length = paragraph.PlainText.Length;
+            // Layout already marks continuation code units within a text element.
+            if (offset < 0 || offset > length) continue;
+            var rect = new Rect(glyph.CaretX, glyph.Y, 1.5, glyph.LineHeight);
+            if (glyph.IsCell) rect = RotateCellTextRect(rect, glyph);
+            if (rect.Height > 0) yield return (start + offset, rect);
+        }
     }
 
     private bool TryProjectedEdgeCaretRect(TableDocumentEdgeSelection edge, out Rect rect)
     {
         var focus = edge.FocusIndex ?? (edge.ToEnd ? edge.End : edge.Start);
-        foreach (var (paragraph, start) in edge.ParagraphStarts)
+        foreach (var stop in ProjectedEdgeCaretStops(edge))
         {
-            var offset = focus - start;
-            if (offset < 0 || offset > paragraph.PlainText.Length) continue;
-            foreach (var stop in _nestedCaretStops)
+            if (stop.Index == focus)
             {
-                if (ReferenceEquals(stop.Paragraph, paragraph) && stop.Offset == offset)
-                {
-                    rect = stop.Caret;
-                    return true;
-                }
-            }
-            foreach (var glyph in _placed)
-            {
-                var match = glyph.IsCell
-                    ? glyph.CellParaOffset == offset && ReferenceEquals(
-                        GetCellParagraph(glyph.Block, glyph.CellRow, glyph.CellCol, glyph.CellParaIdx), paragraph)
-                    : glyph.Offset == offset && glyph.Block >= 0 && glyph.Block < _doc.Blocks.Count
-                        && ReferenceEquals(_doc.Blocks[glyph.Block], paragraph);
-                if (!match || glyph.IsTextElementContinuation) continue;
-                rect = new Rect(glyph.CaretX, glyph.Y, 1.5, glyph.LineHeight);
-                if (glyph.IsCell) rect = RotateCellTextRect(rect, glyph);
+                rect = stop.Rect;
                 return true;
             }
         }
