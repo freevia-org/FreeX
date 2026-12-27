@@ -3,6 +3,34 @@ namespace FreeW.Core.Model.Tests;
 public class TableFormulaEvaluatorTests
 {
     [Fact]
+    public void MergedCells_ResolveLogicalReferencesAndCountEachCellOnce()
+    {
+        var table = Grid(["10", "20"], ["", "", ""]);
+        table.Rows[0].Cells[0].GridSpan = 2;
+
+        TableFormulaEvaluator.Evaluate(table, 1, 0, new("=SUM(A1:C1)"))
+            .Should().Be("30");
+        TableFormulaEvaluator.Evaluate(table, 1, 0, new("=C1+B1"))
+            .Should().Be("30");
+        TableFormulaEvaluator.Evaluate(table, 0, 0, new("=SUM(RIGHT)"))
+            .Should().Be("20");
+        TableLayoutOperations.BuildFormulaRun(table, 0, 1, new("=SUM(LEFT)"))
+            .Text.Should().Be("10");
+    }
+
+    [Fact]
+    public void SkippedLeadingColumns_ShiftFormulaReferences()
+    {
+        var table = Grid(["12", "8"], ["", "", ""]);
+        table.Rows[0].GridBefore = 1;
+
+        TableFormulaEvaluator.Evaluate(table, 1, 0, new("=B1+C1"))
+            .Should().Be("20");
+        TableFormulaEvaluator.Evaluate(table, 1, 2, new("=SUM(ABOVE)"))
+            .Should().Be("8");
+    }
+
+    [Fact]
     public void ExplicitRangesAndReferences_EvaluateWithArithmeticAndFormatting()
     {
         var table = Grid(["10", "20"], ["30", "40"], ["", ""]);
