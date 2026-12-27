@@ -23679,6 +23679,7 @@ public sealed partial class DocumentView : Control
             // gesture.
             if (!shift && !ctrlOrMeta && TryArmBodyTextDrag(point, pos, e.Pointer))
             {
+                _bodyDragPress = e;
                 e.Handled = true;
                 return;
             }
@@ -23783,6 +23784,8 @@ public sealed partial class DocumentView : Control
         if (_bodyDragPending || _bodyDragActive)
         {
             UpdateBodyTextDrag(point, (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta)) != 0);
+            if (_bodyDragActive && IsOutsideNativeDragSurface(point))
+                StartNativeBodyDrag();
             e.Handled = true;
             return;
         }
@@ -34055,6 +34058,7 @@ public sealed partial class DocumentView : Control
 
     private void OnModelChanged()
     {
+        _nativeDragDocumentVersion++;
         // An edit ends the nested-table cue (and the walk Find Next had on it).
         _findNested = null;
         ClearBitmapCache();
