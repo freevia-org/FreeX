@@ -282,6 +282,11 @@ public sealed partial class SetChartLayoutCommand
             chart.XAxisMajorGridlineColor = options.XAxisMajorGridlineColor;
         if (options.XAxisMinorGridlineColor is not null)
             chart.XAxisMinorGridlineColor = options.XAxisMinorGridlineColor;
+        if (options.XAxisGridlineColors is { } xGridlines)
+        {
+            chart.XAxisMajorGridlineColor = xGridlines.Major;
+            chart.XAxisMinorGridlineColor = xGridlines.Minor;
+        }
         if (options.XAxisGridlineThickness is not null)
             chart.XAxisGridlineThickness = ClampFinite(options.XAxisGridlineThickness.Value, 0.25, 10);
         if (options.XAxisMajorTickStyle is not null)
@@ -344,6 +349,11 @@ public sealed partial class SetChartLayoutCommand
             chart.YAxisMajorGridlineColor = options.YAxisMajorGridlineColor;
         if (options.YAxisMinorGridlineColor is not null)
             chart.YAxisMinorGridlineColor = options.YAxisMinorGridlineColor;
+        if (options.YAxisGridlineColors is { } yGridlines)
+        {
+            chart.YAxisMajorGridlineColor = yGridlines.Major;
+            chart.YAxisMinorGridlineColor = yGridlines.Minor;
+        }
         if (options.YAxisGridlineThickness is not null)
             chart.YAxisGridlineThickness = ClampFinite(options.YAxisGridlineThickness.Value, 0.25, 10);
         if (options.YAxisMajorTickStyle is not null)

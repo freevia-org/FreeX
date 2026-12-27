@@ -3298,6 +3298,15 @@
   <data name="ChartFormatPane_MinorGridlines" xml:space="preserve">
     <value>Minor gridlines</value>
   </data>
+  <data name="ChartFormatPane_MajorGridlineColor" xml:space="preserve">
+    <value>Major gridline color</value>
+  </data>
+  <data name="ChartFormatPane_MinorGridlineColor" xml:space="preserve">
+    <value>Minor gridline color</value>
+  </data>
+  <data name="ChartFormatPane_GridlineWidth" xml:space="preserve">
+    <value>Gridline width</value>
+  </data>
   <data name="ChartFormatPane_AxisMinimum" xml:space="preserve">
     <value>Minimum</value>
   </data>
