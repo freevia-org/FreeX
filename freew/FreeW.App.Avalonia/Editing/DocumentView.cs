@@ -23985,8 +23985,14 @@ public sealed partial class DocumentView : Control
 
     private object? CaptureTypingCaret()
     {
-        if (_nestedCaret is not null || _shapeCaret is not null || SelectedCellRange is not null)
+        if (SelectedCellRange is not null)
             return null;
+        if (_shapeCaret is { } shape)
+            return CurrentShapeTextSelection is null
+                ? ("shape", (shape, string.Join(",", _activeShapeTextChildPath ?? []))) : null;
+        if (_nestedCaret is { } nested)
+            return _nestedBlockAnchor is null && !HasNestedSelection()
+                ? ("nested", (nested.Block, nested.Paragraph, nested.Offset)) : null;
         if (_cellCaret is { } cell)
             return HasCellTextSelection() ? null : (object)("cell", cell);
         if (_hfCaret is { } hf)
@@ -24010,21 +24016,12 @@ public sealed partial class DocumentView : Control
             return;
         }
 
-        if (_shapeCaret is not null)
-        {
-            EndTypingUndoGroup();
-            if (!string.IsNullOrEmpty(e.Text) && e.Text != "\r" && e.Text != "\n")
-                InsertText(e.Text);
-            e.Handled = true;
-            return;
-        }
-
         if (string.IsNullOrEmpty(e.Text) || e.Text == "\r" || e.Text == "\n")
             return;
 
         var initialBodyCharacter = _caret.Offset == 0 && NormalizedSelection() is null;
         var inputBlock = _caret.Block;
-        if (e.Text.Length == 1 && !CanFillLegacyFieldAtCaret() && TryAutoCorrect(e.Text[0]))
+        if (_shapeCaret is null && e.Text.Length == 1 && !CanFillLegacyFieldAtCaret() && TryAutoCorrect(e.Text[0]))
         {
             // Sentence capitalization of the first character belongs to the typing sequence.
             if (initialBodyCharacter && _caret.Block == inputBlock && _caret.Offset == 1)
@@ -24035,7 +24032,7 @@ public sealed partial class DocumentView : Control
             return;
         }
 
-        if (_cellCaret is not null || _hfCaret is not null)
+        if (_cellCaret is not null || _hfCaret is not null || _shapeCaret is not null || _nestedCaret is not null)
         {
             _bus.EndTypingGroup();
             var singleCharacter = e.Text.Length == 1 && !char.IsControl(e.Text[0]);
