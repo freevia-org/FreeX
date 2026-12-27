@@ -29512,6 +29512,16 @@ public sealed partial class DocumentView : Control
 
         var link = new LinkInfo(parsedTarget.Url, parsedTarget.Anchor, null);
 
+        // A table selection has its own coordinates. Never fall through to the body caret
+        // or insert plain text when the selection crosses a cell or paragraph boundary.
+        if (SelectedCellRange is not null || _nestedCaret is not null)
+            return;
+        if (_cellCaret is { } cell)
+        {
+            InsertCellHyperlink(cell, displayText, parsedTarget.DisplayFallback, link);
+            return;
+        }
+
         var sel = NormalizedSelection();
         // Only a same-paragraph selection can be wrapped in place; a cross-paragraph (or no) selection
         // inserts fresh hyperlinked text at the caret instead.
@@ -29554,10 +29564,9 @@ public sealed partial class DocumentView : Control
 
         // No usable selection → insert the display text (or the target itself) as a new hyperlinked run.
         var text = string.IsNullOrEmpty(displayText) ? parsedTarget.DisplayFallback : displayText;
-        if (_hfCaret is not null || _cellCaret is not null)
+        if (_hfCaret is not null)
         {
-            // Header/footer and table-cell carets do not carry the body-paragraph hyperlink round-trip;
-            // fall back to inserting plain display text there (still better than dropping the call).
+            // Header/footer hyperlink editing remains outside the body-paragraph path.
             InsertText(text);
             return;
         }
@@ -29576,6 +29585,61 @@ public sealed partial class DocumentView : Control
             SetRuns(p, cells);
         }));
         _caret = new DocPosition(atBlock, atOffset + text.Length);
+        _selectionAnchor = _caret;
+        Focus();
+    }
+
+    private void InsertCellHyperlink(
+        (int TableBlock, int Row, int Col, int ParaIdx, int Offset) caret,
+        string displayText,
+        string fallbackText,
+        LinkInfo link)
+    {
+        if (_cellAnchor is { } anchor
+            && (anchor.TableBlock != caret.TableBlock || anchor.Row != caret.Row
+                || anchor.Col != caret.Col || anchor.ParaIdx != caret.ParaIdx))
+            return;
+
+        var paragraph = GetCellParagraph(caret.TableBlock, caret.Row, caret.Col, caret.ParaIdx);
+        if (paragraph is null || !IsEditableCellParagraph(paragraph))
+            return;
+
+        var witness = CaptureCellCaretWitness();
+        var anchorOffset = _cellAnchor?.Offset ?? caret.Offset;
+        var count = ParaCells(paragraph).Count;
+        var start = Math.Clamp(Math.Min(anchorOffset, caret.Offset), 0, count);
+        var end = Math.Clamp(Math.Max(anchorOffset, caret.Offset), start, count);
+        var nextOffset = end;
+        _bus.Execute(new ReplaceCellParagraphRunsCommand(caret.TableBlock, caret.Row, caret.Col, caret.ParaIdx, p =>
+        {
+            var cells = ParaCells(p);
+            var lo = Math.Clamp(start, 0, cells.Count);
+            var hi = Math.Clamp(end, lo, cells.Count);
+            var selectedText = string.Concat(cells.Skip(lo).Take(hi - lo).Select(c => c.Ch));
+            var text = string.IsNullOrEmpty(displayText) ? fallbackText : displayText;
+            if (lo == hi || !string.IsNullOrEmpty(displayText) && displayText != selectedText)
+            {
+                var format = lo < cells.Count ? cells[lo].Fmt : ActiveFormatting(p, lo);
+                var replacement = text.Select(ch => new Cell(ch, format, Link: link)).ToList();
+                cells.RemoveRange(lo, hi - lo);
+                cells.InsertRange(lo, replacement);
+                nextOffset = lo + replacement.Count;
+            }
+            else
+            {
+                for (var i = lo; i < hi; i++)
+                    cells[i] = cells[i] with { Link = link };
+                nextOffset = hi;
+            }
+            SetRuns(p, cells);
+        }));
+        if (!IsCellCaretWitnessCurrent(witness))
+            return;
+
+        _cellCaret = caret with { Offset = nextOffset };
+        _cellAnchor = _cellCaret;
+        _caret = new DocPosition(caret.TableBlock, FindCellGlyphOffset(
+            caret.TableBlock, caret.Row, caret.Col, caret.ParaIdx, nextOffset));
         _selectionAnchor = _caret;
         Focus();
     }
