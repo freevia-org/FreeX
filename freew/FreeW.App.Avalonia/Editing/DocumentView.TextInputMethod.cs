@@ -115,6 +115,12 @@ public sealed partial class DocumentView
         }
         else if (_nestedCaret is { } nested)
         {
+            if (TryGetTableImeParagraphs(out var parts, out var first, out var last))
+            {
+                text = string.Join("\n", parts.Select(part => part.Text));
+                selection = new TextSelection(BodyImeOffset(parts, first), BodyImeOffset(parts, last));
+                return true;
+            }
             if (_nestedBlockAnchor is not null
                 || (_nestedAnchorParagraph is { } index && index != NestedLeaf(nested.Address).ParagraphIndex))
                 return false;
@@ -140,6 +146,12 @@ public sealed partial class DocumentView
         }
         else if (_cellCaret is { } cell)
         {
+            if (TryGetTableImeParagraphs(out var parts, out var first, out var last))
+            {
+                text = string.Join("\n", parts.Select(part => part.Text));
+                selection = new TextSelection(BodyImeOffset(parts, first), BodyImeOffset(parts, last));
+                return true;
+            }
             paragraph = _cellCaretParagraph;
             var start = _cellAnchor ?? cell;
             if (start.TableBlock != cell.TableBlock || start.Row != cell.Row || start.Col != cell.Col
@@ -169,6 +181,50 @@ public sealed partial class DocumentView
             return false;
         text = new string(ParaCells(paragraph).Select(c => c.Ch).ToArray());
         selection = new TextSelection(Math.Clamp(anchor, 0, text.Length), Math.Clamp(caret, 0, text.Length));
+        return true;
+    }
+
+    private bool TryGetTableImeParagraphs(out List<(int Block, string Text)> parts,
+        out DocPosition anchor, out DocPosition caret)
+    {
+        parts = [];
+        anchor = caret = default;
+        TableCell? cell;
+        if (_nestedCaret is { } nested && _nestedBlockAnchor is null
+            && ResolveNestedTable(nested) is { } table)
+        {
+            var leaf = NestedLeaf(nested.Address);
+            var index = _nestedAnchorParagraph ?? leaf.ParagraphIndex;
+            cell = table.Rows[leaf.RowIndex].Cells[leaf.CellIndex];
+            if (index == leaf.ParagraphIndex || index < 0 || index >= cell.Paragraphs.Count) return false;
+            var start = nested with { Address = WithNestedParagraph(nested.Address, index),
+                Paragraph = cell.Paragraphs[index], Offset = _nestedAnchor };
+            if (!CanSelectNestedParagraphs(start, nested)) return false;
+            anchor = new DocPosition(index, _nestedAnchor);
+            caret = new DocPosition(leaf.ParagraphIndex, nested.Offset);
+        }
+        else if (_cellCaret is { } current && _cellAnchor is { } start
+            && start.TableBlock == current.TableBlock && start.Row == current.Row && start.Col == current.Col
+            && start.ParaIdx != current.ParaIdx)
+        {
+            cell = GetCellModel(current.TableBlock, current.Row, current.Col);
+            anchor = new DocPosition(start.ParaIdx, start.Offset);
+            caret = new DocPosition(current.ParaIdx, current.Offset);
+        }
+        else return false;
+
+        var lo = Math.Min(anchor.Block, caret.Block);
+        var hi = Math.Max(anchor.Block, caret.Block);
+        if (cell is null || lo < 0 || hi >= cell.Paragraphs.Count
+            || cell.NestedTableParagraphOffsets.Any(offset => offset > lo && offset <= hi))
+            return false;
+        for (var i = lo; i <= hi; i++)
+        {
+            var paragraph = cell.Paragraphs[i];
+            if (!IsEditableCellParagraph(paragraph) || HasLockedContentControl(paragraph))
+                return false;
+            parts.Add((i, new string(ParaCells(paragraph).Select(c => c.Ch).ToArray())));
+        }
         return true;
     }
 
@@ -251,7 +307,29 @@ public sealed partial class DocumentView
         _settingImeSelection = true;
         try
         {
-            if (_hfCaret is { } hf)
+            if (TryGetTableImeParagraphs(out var parts, out _, out _))
+            {
+                var start = BodyImePosition(parts, anchor);
+                var end = BodyImePosition(parts, caret);
+                if (_nestedCaret is { } nested)
+                {
+                    var leaf = NestedLeaf(nested.Address);
+                    var table = ResolveNestedTable(nested)!;
+                    var paragraph = table.Rows[leaf.RowIndex].Cells[leaf.CellIndex].Paragraphs[end.Block];
+                    var next = nested with { Address = WithNestedParagraph(nested.Address, end.Block),
+                        Paragraph = paragraph, Offset = end.Offset };
+                    _nestedCaret = FindNestedCaretStop(next) ?? next;
+                    _nestedAnchorParagraph = start.Block;
+                    _nestedAnchor = start.Offset;
+                    _nestedPreferredX = null;
+                }
+                else if (_cellCaret is { } cell)
+                {
+                    _cellCaret = cell with { ParaIdx = end.Block, Offset = end.Offset };
+                    _cellAnchor = cell with { ParaIdx = start.Block, Offset = start.Offset };
+                }
+            }
+            else if (_hfCaret is { } hf)
             {
                 _hfSelectionAnchor = (hf.Target, anchor);
                 _hfCaret = (hf.Target, caret);
@@ -279,10 +357,10 @@ public sealed partial class DocumentView
             else
             {
                 var previousAnchor = _selectionAnchor ?? _caret;
-                if (previousAnchor.Block != _caret.Block && TryGetBodyImeParagraphs(previousAnchor, _caret, out var parts))
+                if (previousAnchor.Block != _caret.Block && TryGetBodyImeParagraphs(previousAnchor, _caret, out var bodyParts))
                 {
-                    _caret = BodyImePosition(parts, caret);
-                    _selectionAnchor = BodyImePosition(parts, anchor);
+                    _caret = BodyImePosition(bodyParts, caret);
+                    _selectionAnchor = BodyImePosition(bodyParts, anchor);
                 }
                 else
                 {
