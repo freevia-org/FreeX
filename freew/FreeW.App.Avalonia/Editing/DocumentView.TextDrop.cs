@@ -39,6 +39,7 @@ public sealed partial class DocumentView
     private static bool CanAcceptContent(IDataTransfer transfer) =>
         !transfer.Formats.Contains(DataFormat.File)
         && (transfer.Formats.Contains(DataFormat.Text) || transfer.Formats.Contains(DataFormat.Bitmap)
+            || transfer.Formats.Contains(AvaloniaPlatformClipboard.OriginalPngFormat)
             || FreeWClipboardApplicationWorkflow.PasteSpecialReadRequest.CustomFormats.Any(format =>
                 transfer.Formats.Contains(format.Kind == PlatformClipboardDataKind.Text
                     ? (DataFormat)AvaloniaPlatformClipboard.CreateStringFormat(format)
@@ -68,12 +69,23 @@ public sealed partial class DocumentView
         PlatformClipboardImage? image = null;
         try
         {
-            using var bitmap = transfer.TryGetBitmap();
-            if (bitmap is not null)
+            // FreeW and other shared-shell sources carry the original encoded PNG alongside
+            // the platform bitmap. Prefer it so a drop does not re-encode or lose metadata.
+            if (transfer.TryGetValue(AvaloniaPlatformClipboard.OriginalPngFormat) is { } png
+                && AvaloniaPlatformClipboard.HasPngSignature(png))
             {
-                using var stream = new System.IO.MemoryStream();
-                bitmap.Save(stream);
-                image = new PlatformClipboardImage(stream.ToArray(), bitmap.PixelSize.Width, bitmap.PixelSize.Height);
+                image = new PlatformClipboardImage(png);
+            }
+            else
+            {
+                using var bitmap = transfer.TryGetBitmap();
+                if (bitmap is not null)
+                {
+                    using var stream = new System.IO.MemoryStream();
+                    bitmap.Save(stream);
+                    if (stream.Length > 0)
+                        image = new PlatformClipboardImage(stream.ToArray(), bitmap.PixelSize.Width, bitmap.PixelSize.Height);
+                }
             }
         }
         catch (Exception)

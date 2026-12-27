@@ -328,7 +328,7 @@ public sealed class AvaloniaPlatformClipboard : IPlatformClipboard
     /// App-scoped flavor carrying the exact PNG bytes that were written, so reading an image back
     /// does not depend on re-encoding a decoded bitmap.
     /// </summary>
-    private static readonly DataFormat<byte[]> OriginalPngFormat =
+    public static readonly DataFormat<byte[]> OriginalPngFormat =
         DataFormat.CreateBytesApplicationFormat("Free.Shared.Clipboard.OriginalPng");
 
     /// <summary>
@@ -340,7 +340,7 @@ public sealed class AvaloniaPlatformClipboard : IPlatformClipboard
     /// arbitrary bytes into a 1x1 bitmap. Without this, malformed image data reaches the clipboard
     /// as a bogus one-pixel image instead of being skipped.
     /// </remarks>
-    private static bool HasPngSignature(ReadOnlySpan<byte> bytes) =>
+    public static bool HasPngSignature(ReadOnlySpan<byte> bytes) =>
         bytes.Length >= 8
         && bytes[0] == 0x89 && bytes[1] == 0x50 && bytes[2] == 0x4E && bytes[3] == 0x47
         && bytes[4] == 0x0D && bytes[5] == 0x0A && bytes[6] == 0x1A && bytes[7] == 0x0A;
