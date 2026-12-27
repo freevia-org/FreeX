@@ -5940,6 +5940,45 @@ public sealed class SmartArtLayoutTests
     }
 
     [Fact]
+    public void TableHierarchy_DenseSectionsStayInsideFrame()
+    {
+        var data = new SmartArtData
+        {
+            Family = SmartArtFamily.Hierarchy,
+            LayoutUniqueId = "urn:microsoft.com/office/officeart/2005/8/layout/tableHierarchy"
+        };
+        for (int section = 0; section < 4; section++)
+        {
+            var root = new SmartArtNode { Text = $"Section {section}", Level = 0 };
+            data.Nodes.Add(root);
+            for (int column = 0; column < 24; column++)
+            {
+                var node = new SmartArtNode { Text = $"Group {column}", Level = 1 };
+                root.Children.Add(node);
+                for (int depth = 2; depth <= 8; depth++)
+                {
+                    var child = new SmartArtNode { Text = $"Detail {depth}", Level = depth };
+                    node.Children.Add(child);
+                    node = child;
+                }
+            }
+        }
+
+        var shapes = SmartArtLayoutEngine.Layout(data, FrameX, FrameY, FrameCx, FrameCy, DefaultTheme());
+        shapes.Should().NotBeNull();
+        shapes!.Should().HaveCount(4 * (1 + 24 * 8));
+        foreach (var cell in shapes)
+        {
+            cell.ExtentCxEmu.Should().BeGreaterThan(0);
+            cell.ExtentCyEmu.Should().BeGreaterThan(0);
+            cell.OffsetXEmu.Should().BeGreaterThanOrEqualTo(FrameX);
+            cell.OffsetYEmu.Should().BeGreaterThanOrEqualTo(FrameY);
+            (cell.OffsetXEmu + cell.ExtentCxEmu).Should().BeLessThanOrEqualTo(FrameX + FrameCx);
+            (cell.OffsetYEmu + cell.ExtentCyEmu).Should().BeLessThanOrEqualTo(FrameY + FrameCy);
+        }
+    }
+
+    [Fact]
     public void Compositor_OrgChart_UsesLiveLayoutOverCachedDrawing()
     {
         var data = MakeHierarchyData("CEO", "Sales", "Engineering");
