@@ -136,8 +136,8 @@ internal static class PrintPlainText
             });
         }
 
-        var textLeft = x + (hanging ? indentDip : 0);
-        bodyBlock.Measure(new Size(Math.Max(1, widthDip - (hanging ? indentDip : 0)), double.PositiveInfinity));
+        var textLeft = x + indentDip;
+        bodyBlock.Measure(new Size(Math.Max(1, widthDip - indentDip), double.PositiveInfinity));
         var height = Place(parent, bodyBlock, textLeft, y);
         if (hanging && !string.IsNullOrEmpty(label))
         {

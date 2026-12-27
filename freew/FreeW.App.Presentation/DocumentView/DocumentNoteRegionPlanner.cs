@@ -38,6 +38,7 @@ public readonly record struct NoteRowLayout(
     double HangingDip,
     bool Justified)
 {
+    public double RightIndentDip { get; init; }
     public static NoteRowLayout Unspecified { get; } = new(0, null, 0, 0, double.NaN, 0, 0, 0, false);
 
     public bool IsSpecified => FontSizePt > 0;
@@ -78,6 +79,7 @@ public sealed record DocumentNoteRegionPlan(
 
     /// <summary>Left indent of the note paragraph's text column (where wrapped lines start).</summary>
     public double TextIndentDip { get; init; }
+    public double RightIndentDip { get; init; }
 
     /// <summary>
     /// How far the first line's reference mark hangs left of <see cref="TextIndentDip"/>; the note text starts
@@ -211,6 +213,7 @@ public static class DocumentNoteRegionPlanner
             RowGapDip = metrics.RowGapDip,
             ExactLineHeightDip = metrics.ExactLineDip,
             TextIndentDip = metrics.IndentLeftDip,
+            RightIndentDip = metrics.IndentRightDip,
             HangingDip = metrics.HangingDip,
             Justified = metrics.Justified,
         };
@@ -276,7 +279,7 @@ public static class DocumentNoteRegionPlanner
                 var noteMetrics = MetricsOf(state.Row.Layout, metrics);
                 var maxLines = Math.Max(1, (int)Math.Floor((remaining + 0.5) / noteMetrics.LineHeightDip));
                 var (text, offset, lines, endsNote, separatorAfter) = state.Take(
-                    maxLines, contentWidthDip - noteMetrics.IndentLeftDip, noteMetrics, measureText);
+                    maxLines, contentWidthDip - noteMetrics.IndentLeftDip - noteMetrics.IndentRightDip, noteMetrics, measureText);
                 var height = lines * noteMetrics.LineHeightDip;
                 fragments.Add(new DocumentFootnoteContinuationFragment(
                     state.Row.NoteId,
@@ -331,7 +334,8 @@ public static class DocumentNoteRegionPlanner
         double ExactLineDip = 0,
         double IndentLeftDip = 0,
         double HangingDip = 0,
-        bool Justified = false)
+        bool Justified = false,
+        double IndentRightDip = 0)
     {
         public static NoteTextMetrics Default { get; } = new(
             NoteTextFontSizePt,
@@ -351,7 +355,7 @@ public static class DocumentNoteRegionPlanner
         metrics.ExactLineDip,
         metrics.IndentLeftDip,
         metrics.HangingDip,
-        metrics.Justified);
+        metrics.Justified) { RightIndentDip = metrics.IndentRightDip };
 
     /// <summary>The metrics a row was laid out with: its own when it carries them, else the region's.</summary>
     private static NoteTextMetrics MetricsOf(NoteRowLayout layout, NoteTextMetrics fallback) =>
@@ -367,7 +371,8 @@ public static class DocumentNoteRegionPlanner
                 layout.ExactLineHeightDip,
                 layout.IndentDip,
                 layout.HangingDip,
-                layout.Justified);
+                layout.Justified,
+                layout.RightIndentDip);
 
     private static NoteTextMetrics ResolveFootnoteTextMetrics(TextDocument document, IReadOnlyList<int> footnoteIds)
     {
@@ -462,7 +467,8 @@ public static class DocumentNoteRegionPlanner
                     exactLine ? lineHeightDip : 0,
                     indentLeftDip,
                     hangingDip,
-                    paragraphFormatting.Alignment == TextAlignment.Justify);
+                    paragraphFormatting.Alignment == TextAlignment.Justify,
+                    paragraphFormatting.IndentRightPt * PxPerPoint);
             }
         }
 
@@ -545,7 +551,7 @@ public static class DocumentNoteRegionPlanner
                 {
                     state.Restore(start);
                     var (text, offset, count, endsNote, separatorAfter) = state.Take(
-                        lines, contentWidthDip - noteMetrics.IndentLeftDip, noteMetrics, measureText);
+                        lines, contentWidthDip - noteMetrics.IndentLeftDip - noteMetrics.IndentRightDip, noteMetrics, measureText);
                     var fragment = new DocumentFootnoteContinuationFragment(
                         state.Row.NoteId, state.Row.SequenceIndex, state.StartsNote ? state.Row.Label : null,
                         text, state.StartsNote, endsNote, Math.Ceiling(count * lineHeight))
@@ -643,6 +649,7 @@ public static class DocumentNoteRegionPlanner
             TextFontFamily = layout.FontFamily,
             ExactLineHeightDip = layout.ExactLineHeightDip,
             TextIndentDip = layout.IndentDip,
+            RightIndentDip = layout.RightIndentDip,
             HangingDip = layout.HangingDip,
             Justified = layout.Justified,
         };
@@ -737,6 +744,7 @@ public static class DocumentNoteRegionPlanner
             RowGapDip = metrics.RowGapDip,
             ExactLineHeightDip = metrics.ExactLineDip,
             TextIndentDip = metrics.IndentLeftDip,
+            RightIndentDip = metrics.IndentRightDip,
             HangingDip = metrics.HangingDip,
             Justified = metrics.Justified,
         };
@@ -1135,7 +1143,7 @@ public static class DocumentNoteRegionPlanner
         Func<NoteRowLayout, string, double>? measureText)
     {
         var state = new FootnoteFragmentState(new DocumentNoteRegionRow(0, 0, "", text, 0));
-        var (_, _, lines, _, _) = state.Take(int.MaxValue, contentWidthDip - metrics.IndentLeftDip, metrics, measureText);
+        var (_, _, lines, _, _) = state.Take(int.MaxValue, contentWidthDip - metrics.IndentLeftDip - metrics.IndentRightDip, metrics, measureText);
         return metrics.FontFamily is null
             ? Math.Ceiling(lines * metrics.LineHeightDip)
             : lines * metrics.LineHeightDip;
