@@ -17102,6 +17102,8 @@ public sealed partial class DocumentView : Control
 
         var selection = NormalizedSelection();
         DrawNestedSelection(context);
+        if (ActiveTableDocumentEdgeSelection is { } edgeSelection)
+            DrawDocumentEdgeNestedSelection(context, edgeSelection);
         var visibleProofing = BuildVisibleProofingDiagnostics();
         var proofingOffsets = BuildProofingOffsetSet(visibleProofing);
         var cellProofingOffsets = BuildCellProofingOffsetSet(visibleProofing);
@@ -17137,7 +17139,10 @@ public sealed partial class DocumentView : Control
                     ContentControlShadeBrush,
                     new Rect(pc.X, pc.Y, Math.Max(1, pc.W), pc.LineHeight));
 
-            if ((selection is { } sel && IsWithin(sel, pc.Block, pc.Offset)) || IsCellGlyphSelected(pc))
+            var glyphSelected = pc.IsCell && ActiveTableDocumentEdgeSelection is { } edge && pc.Block == edge.Block
+                ? IsDocumentEdgeTableGlyphSelected(pc, edge)
+                : (selection is { } sel && IsWithin(sel, pc.Block, pc.Offset)) || IsCellGlyphSelected(pc);
+            if (glyphSelected)
                 context.FillRectangle(SelectionBrush, new Rect(pc.X, pc.Y, Math.Max(2, pc.W), pc.LineHeight));
             if (pc.Equation is not null && _caret == _equationSelectionCaret && ReferenceEquals(pc.Equation, _selectedEquation))
                 context.FillRectangle(SelectionBrush, new Rect(pc.X, pc.Y, Math.Max(2, pc.W), pc.LineHeight));
@@ -23367,6 +23372,8 @@ public sealed partial class DocumentView : Control
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
         _bus.EndTypingGroup();
+        if (ActiveTableDocumentEdgeSelection is not null)
+            CollapseTableDocumentEdgeSelection(_tableDocumentEdgeSelection!.ToEnd);
         base.OnPointerPressed(e);
         _lineEdgeCaret = null;
 
@@ -24169,6 +24176,26 @@ public sealed partial class DocumentView : Control
         { BeginEditEquation(); e.Handled = true; return; }
         var shift = (e.KeyModifiers & KeyModifiers.Shift) != 0;
         var ctrl = (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta)) != 0;
+        if (ctrl && shift && (e.KeyModifiers & KeyModifiers.Alt) == 0
+            && e.Key is Key.Home or Key.End && _hfCaret is null && _shapeCaret is null
+            && SelectTableCaretToDocumentEdge(e.Key == Key.End))
+        {
+            e.Handled = true;
+            return;
+        }
+        if (ActiveTableDocumentEdgeSelection is { } edgeSelection
+            && e.Key is Key.Left or Key.Right or Key.Up or Key.Down or Key.Home or Key.End or Key.PageUp or Key.PageDown)
+        {
+            // Left/right collapse to the corresponding endpoint. Other navigation starts at
+            // the active document edge so it cannot interpret the virtual table anchor as a whole table.
+            if (!shift && e.Key is Key.Left or Key.Right && !ctrl)
+            {
+                CollapseTableDocumentEdgeSelection(e.Key == Key.Right);
+                e.Handled = true;
+                return;
+            }
+            CollapseTableDocumentEdgeSelection(edgeSelection.ToEnd);
+        }
         if (ctrl && (e.Key is Key.Up or Key.Down)
             && (e.KeyModifiers & KeyModifiers.Alt) == 0
             && _hfCaret is null && _shapeCaret is null
@@ -27085,6 +27112,13 @@ public sealed partial class DocumentView : Control
 
         if (NormalizedSelection() is not { } sel)
             return;
+
+        if (ActiveTableDocumentEdgeSelection is { } edge)
+        {
+            if (DeleteTableDocumentEdgeSelection(edge) && pruneAnchors)
+                PruneOrphanedCommentAndNoteAnchorsIfAny();
+            return;
+        }
 
         if (IsTableBoundaryBodySelection && !IsWholeBodyTableSelection)
         {
@@ -31973,6 +32007,9 @@ public sealed partial class DocumentView : Control
 
     private IReadOnlyList<DocumentFormattingTextRange> SelectionFormattingRanges()
     {
+        if (ActiveTableDocumentEdgeSelection is { } edge)
+            return DocumentEdgeFormattingRanges(edge);
+
         var ranges = new List<DocumentFormattingTextRange>();
 
         if (IsWholeBodyTableSelection)
@@ -32171,6 +32208,8 @@ public sealed partial class DocumentView : Control
     {
         get
         {
+            if (ActiveTableDocumentEdgeSelection is { } edge)
+                return edge.Text[edge.Start..edge.End];
             if (_shapeCaret is not null)
                 return ShapeSelectedText();
             if (_nestedCaret is not null)
@@ -32283,6 +32322,7 @@ public sealed partial class DocumentView : Control
     {
         get
         {
+            if (ActiveTableDocumentEdgeSelection is not null) return false;
             if (_cellCaret is not null || _nestedCaret is not null || _hfCaret is not null
                 || _shapeCaret is not null || _doc.Blocks.Count == 0
                 || NormalizedSelection() is not { } selection
@@ -32354,6 +32394,7 @@ public sealed partial class DocumentView : Control
 
     private bool IsSelectedWholeTableBlock(int blockIndex)
     {
+        if (ActiveTableDocumentEdgeSelection is { } edge && edge.Block == blockIndex) return false;
         if (_cellCaret is not null || _nestedCaret is not null || _hfCaret is not null || _shapeCaret is not null
             || blockIndex < 0 || blockIndex >= _doc.Blocks.Count || _doc.Blocks[blockIndex] is not Table
             || NormalizedSelection() is not { } selection)
@@ -32390,6 +32431,7 @@ public sealed partial class DocumentView : Control
         var ownsGroup = !_bus.IsUndoGroupOpen;
         var caret = _caret;
         var anchor = _selectionAnchor;
+        var edgeSelection = _tableDocumentEdgeSelection;
         if (ownsGroup) _bus.BeginUndoGroup();
         var completed = false;
         try
@@ -32409,6 +32451,7 @@ public sealed partial class DocumentView : Control
                     _bus.RollbackUndoGroup();
                     _caret = caret;
                     _selectionAnchor = anchor;
+                    _tableDocumentEdgeSelection = edgeSelection;
                     InvalidateLayoutAndVisual();
                 }
             }
@@ -32417,6 +32460,7 @@ public sealed partial class DocumentView : Control
 
     public void SelectAllText()
     {
+        _tableDocumentEdgeSelection = null;
         if (_shapeCaret is not null)
         {
             SelectAllShapeText();
