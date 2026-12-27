@@ -28,10 +28,23 @@ public sealed class ShippingTextToColumnsBehaviorTests
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(RibbonHeadlessApp).Assembly);
 
     [Fact]
+    public Task NewWizard_DefaultsToTabAndSplitsTabSeparatedValues() => Run(async f =>
+    {
+        f.SetSource("North\t42");
+        var before = f.Capture();
+        var dialog = await f.OpenAsync();
+        Find<CheckBox>(dialog, "TextToColumnsTabBox").IsChecked.Should().BeTrue();
+        Find<CheckBox>(dialog, "TextToColumnsCommaBox").IsChecked.Should().BeFalse();
+        Click(dialog, "TextToColumnsApplyButton");
+        await f.AwaitClosedAsync();
+        await f.AssertHistoryAndXlsxAsync(before, workbook => AssertSplit(workbook, "North", 42));
+    });
+
+    [Fact]
     public Task Finish_RejectsOutputBeyondLastColumn_AndAllowsCorrectingDestination() => Run(async f =>
     {
         var before = f.Capture();
-        var dialog = await f.OpenAsync();
+        var dialog = await f.OpenCommaAsync();
         Find<TextBox>(dialog, "TextToColumnsDestinationBox").Text = "XFD3";
         Click(dialog, "TextToColumnsApplyButton");
         await DrainAsync();
@@ -57,7 +70,7 @@ public sealed class ShippingTextToColumnsBehaviorTests
     public Task InvalidFinish_KeepsTheWorkbookUnchanged_AndTheSameWizardCanBeCorrected(
         string issue, string messageKey, string targetId) => Run(async f =>
     {
-        var dialog = await f.OpenAsync();
+        var dialog = await f.OpenCommaAsync();
         switch (issue)
         {
             case "destination": Find<TextBox>(dialog, "TextToColumnsDestinationBox").Text = "not a cell"; break;
@@ -118,7 +131,7 @@ public sealed class ShippingTextToColumnsBehaviorTests
     public Task Cancel_DiscardsEditedOptionsDestinationAndFormats() => Run(async f =>
     {
         var before = f.Capture();
-        var dialog = await f.OpenAsync();
+        var dialog = await f.OpenCommaAsync();
         Find<TextBox>(dialog, "TextToColumnsDestinationBox").Text = "F4";
         Find<CheckBox>(dialog, "TextToColumnsSpaceBox").IsChecked = true;
         await SetFormatAsync(dialog, 0, "Text");
@@ -132,7 +145,7 @@ public sealed class ShippingTextToColumnsBehaviorTests
     {
         f.Sheet.SetCell(Address(f.Sheet, "C3"), new TextValue("keep existing destination"));
         var before = f.Capture();
-        var dialog = await f.OpenAsync();
+        var dialog = await f.OpenCommaAsync();
         Click(dialog, "TextToColumnsApplyButton");
         await DrainAsync();
         var question = AssertOverwrite(dialog);
@@ -147,7 +160,7 @@ public sealed class ShippingTextToColumnsBehaviorTests
     {
         f.SetSource("\"North, East\",,42");
         var before = f.Capture();
-        var dialog = await f.OpenAsync();
+        var dialog = await f.OpenCommaAsync();
         Find<CheckBox>(dialog, "TextToColumnsTreatConsecutiveBox").IsChecked = true;
         Click(dialog, "TextToColumnsApplyButton");
         await f.AwaitClosedAsync();
@@ -159,7 +172,7 @@ public sealed class ShippingTextToColumnsBehaviorTests
     {
         f.SetSource("0012;1.234,5-;03/04/2026;ignored;=1+2");
         var before = f.Capture();
-        var dialog = await f.OpenAsync();
+        var dialog = await f.OpenCommaAsync();
         Find<CheckBox>(dialog, "TextToColumnsCommaBox").IsChecked = false;
         Find<CheckBox>(dialog, "TextToColumnsSemicolonBox").IsChecked = true;
         await DrainAsync();
@@ -188,7 +201,7 @@ public sealed class ShippingTextToColumnsBehaviorTests
     {
         f.SetSource("  cat    dog  ");
         var before = f.Capture();
-        var dialog = await f.OpenAsync();
+        var dialog = await f.OpenCommaAsync();
         Find<RadioButton>(dialog, "TextToColumnsFixedWidthButton").IsChecked = true;
         await ShowStepTwoAsync(dialog);
         Find<TextBox>(dialog, "TextToColumnsBreaksBox").Text = "7";
@@ -211,7 +224,7 @@ public sealed class ShippingTextToColumnsBehaviorTests
         f.SetSource("East,42", null, "West,7");
         f.Sheet.SetCell(Address(f.Sheet, "C4"), new TextValue("preserve blank source row"));
         var before = f.Capture();
-        var dialog = await f.OpenAsync();
+        var dialog = await f.OpenCommaAsync();
         Click(dialog, "TextToColumnsApplyButton");
         await DrainAsync();
         // The WPF path skips a blank source row, so this sentinel is not an overwrite target.
@@ -235,7 +248,7 @@ public sealed class ShippingTextToColumnsBehaviorTests
         f.GroupSourceAndPeer();
         f.Peer.SetCell(Address(f.Peer, "C3"), new TextValue("peer-only overwrite"));
         var before = f.Capture();
-        var dialog = await f.OpenAsync();
+        var dialog = await f.OpenCommaAsync();
         Click(dialog, "TextToColumnsApplyButton");
         await DrainAsync();
         var question = AssertOverwrite(dialog);
@@ -261,7 +274,7 @@ public sealed class ShippingTextToColumnsBehaviorTests
         f.Session.ExecuteRepeatableCommandPreservingSelection(() => new EditCellsCommand(f.Sheet.Id,
             [(Address(f.Sheet, "G1"), Cell.FromValue(new TextValue("prior repeat action")))])).Success.Should().BeTrue();
         var before = f.Capture();
-        var dialog = await f.OpenAsync();
+        var dialog = await f.OpenCommaAsync();
         Click(dialog, "TextToColumnsApplyButton");
         await f.AwaitClosedAsync();
         AssertSplit(f.Session.Workbook, "East", 42);
@@ -436,6 +449,15 @@ public sealed class ShippingTextToColumnsBehaviorTests
             Session.SelectSheetPreservingGroup(Sheet.Id);
             Session.GetCurrentGroupedEditSheetIds().Should().BeEquivalentTo(new[] { Sheet.Id, Peer.Id });
         }
+        public async Task<Window> OpenCommaAsync()
+        {
+            var dialog = await OpenAsync();
+            Find<CheckBox>(dialog, "TextToColumnsTabBox").IsChecked = false;
+            Find<CheckBox>(dialog, "TextToColumnsCommaBox").IsChecked = true;
+            await DrainAsync();
+            return dialog;
+        }
+
         public async Task<Window> OpenAsync()
         {
             PendingOpener = (Task)typeof(ShippingMainWindow).GetMethod("ShowTextToColumnsDialogAsync", BindingFlags.Instance | BindingFlags.NonPublic)!

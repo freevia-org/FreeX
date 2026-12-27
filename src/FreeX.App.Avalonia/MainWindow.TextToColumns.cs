@@ -127,13 +127,13 @@ public sealed partial class MainWindow
         fixedWidthButton.MaxHeight = 16;
         AutomationProperties.SetAutomationId(fixedWidthButton, "TextToColumnsFixedWidthButton");
 
-        var tabBox = new CheckBox { Content = UiText.Get("TableLoc_TtcDelimTab") };
+        var tabBox = new CheckBox { Content = UiText.Get("TableLoc_TtcDelimTab"), IsChecked = true };
         ApplyDataOpsCheckBoxChrome(tabBox);
         AutomationProperties.SetAutomationId(tabBox, "TextToColumnsTabBox");
         var semicolonBox = new CheckBox { Content = UiText.Get("TableLoc_TtcDelimSemicolon") };
         ApplyDataOpsCheckBoxChrome(semicolonBox);
         AutomationProperties.SetAutomationId(semicolonBox, "TextToColumnsSemicolonBox");
-        var commaBox = new CheckBox { Content = UiText.Get("TableLoc_TtcDelimComma"), IsChecked = true };
+        var commaBox = new CheckBox { Content = UiText.Get("TableLoc_TtcDelimComma") };
         ApplyDataOpsCheckBoxChrome(commaBox);
         AutomationProperties.SetAutomationId(commaBox, "TextToColumnsCommaBox");
         var spaceBox = new CheckBox { Content = UiText.Get("TableLoc_TtcDelimSpace") };
