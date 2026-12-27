@@ -529,6 +529,7 @@ public sealed partial class DocumentView : Control
     // is collapsed (no selection). Set by the Font dialog on a collapsed-caret apply; consumed
     // and cleared by the next InsertText call.
     private RunFormatting? _pendingRunFmt;
+    private RunFormatting? _pendingHfRunFmt;
     // GB2: backed by a persisted .lex store (mirrors the WPF host's CustomDictionaryStore — same file
     // location/format, so words added in either shell are available in the other) rather than a plain
     // in-memory CustomDictionary, so Add-to-Dictionary survives a restart. Loaded once at construction;
@@ -2196,6 +2197,7 @@ public sealed partial class DocumentView : Control
     /// </summary>
     private void PlaceCaretInHeaderFooter(HfTarget target, int offset, bool extendSelection = false)
     {
+        _pendingHfRunFmt = null;
         var len = HfParaLength(target);
         offset = Math.Clamp(offset, 0, len);
         var previousCaret = _hfCaret;
@@ -2232,6 +2234,7 @@ public sealed partial class DocumentView : Control
     /// </summary>
     public void ExitHeaderFooterCaret()
     {
+        _pendingHfRunFmt = null;
         if (_hfCaret is null)
             return;
         _hfCaret = null;
@@ -2577,7 +2580,16 @@ public sealed partial class DocumentView : Control
     }
 
     /// <summary>Runs an undoable edit on the H/F caret's paragraph, then refreshes layout + caret.</summary>
-    private void HfEditParagraph(HfTarget target, Action<List<HfAtom>> mutate, int newOffset)
+    private void HfEditParagraph(HfTarget target, Action<List<HfAtom>> mutate, int newOffset) =>
+        HfEditParagraphModel(target, paragraph =>
+        {
+            var atoms = HfAtoms(paragraph);
+            mutate(atoms);
+            HfSetAtoms(paragraph, atoms);
+        }, newOffset);
+
+    // All header edits share the same undoable materialization path, including paragraph formatting.
+    private void HfEditParagraphModel(HfTarget target, Action<Paragraph> edit, int newOffset)
     {
         var needsStory = GetHfParagraph(target) is null;
         var ownsGroup = needsStory && !_bus.IsUndoGroupOpen;
@@ -2589,24 +2601,137 @@ public sealed partial class DocumentView : Control
                 _bus.RollbackUndoGroup();
             return;
         }
-        var slot = HeaderFooterDialogPlanner.CommandSlotIndexFor(target.Slot);
-        _bus.Execute(new FreeW.Core.Model.EditHeaderFooterParagraphCommand(
-            target.SectionIndex, target.UseFinalSectionStore, slot, target.ParaIdx, p =>
-            {
-                var atoms = HfAtoms(p);
-                mutate(atoms);
-                HfSetAtoms(p, atoms);
-            }));
-        if (ownsGroup)
-            _bus.CommitUndoGroup("Edit header/footer");
+        var store = ResolveHfStore(target);
+        if (store is null)
+        {
+            if (ownsGroup) _bus.RollbackUndoGroup();
+            return;
+        }
+        try
+        {
+            _bus.Execute(new EditHeaderFooterModelParagraphCommand(store, target.Slot, target.ParaIdx, edit));
+            if (ownsGroup) _bus.CommitUndoGroup("Edit header/footer");
+        }
+        catch
+        {
+            if (ownsGroup) _bus.RollbackUndoGroup();
+            throw;
+        }
         var len = HfParaLength(target);
         _hfCaret = (target, Math.Clamp(newOffset, 0, len));
         _hfSelectionAnchor = null;
-        // Re-layout at the current width so the H/F band + caret reflect the edit immediately.
-        var width = _laidOutWidth > 0 ? _laidOutWidth : FallbackWidth;
-        Relayout(width);
+        Relayout(_laidOutWidth > 0 ? _laidOutWidth : FallbackWidth);
         InvalidateVisual();
         CaretMoved?.Invoke();
+    }
+
+    private sealed class EditHeaderFooterModelParagraphCommand(
+        SectionHeadersFooters store, HeaderFooterSlotKind slot, int index, Action<Paragraph> edit) : IDocumentCommand
+    {
+        private List<Run>? _runs;
+        private ParagraphFormatting? _formatting;
+        private string? _style;
+        private List<BookmarkBoundary>? _bookmarks;
+        private List<PermissionBoundary>? _permissions;
+        public string Label => "Edit header/footer";
+        public void Apply(IDocumentCommandContext context)
+        {
+            if (HeaderFooterDialogPlanner.GetSlot(store, slot) is not { } story || index < 0 || index >= story.Paragraphs.Count)
+                return;
+            var paragraph = story.Paragraphs[index];
+            _runs = [.. paragraph.Runs];
+            _formatting = paragraph.Formatting;
+            _style = paragraph.StyleId;
+            _bookmarks = [.. paragraph.BookmarkBoundaries];
+            _permissions = [.. paragraph.PermissionBoundaries];
+            edit(paragraph);
+        }
+        public void Revert(IDocumentCommandContext context)
+        {
+            if (_runs is null || HeaderFooterDialogPlanner.GetSlot(store, slot) is not { } story
+                || index < 0 || index >= story.Paragraphs.Count)
+                return;
+            var paragraph = story.Paragraphs[index];
+            paragraph.Runs.Clear();
+            paragraph.Runs.AddRange(_runs);
+            paragraph.Formatting = _formatting!;
+            paragraph.StyleId = _style;
+            paragraph.BookmarkBoundaries.Clear();
+            if (_bookmarks is not null) paragraph.BookmarkBoundaries.AddRange(_bookmarks);
+            paragraph.PermissionBoundaries.Clear();
+            if (_permissions is not null) paragraph.PermissionBoundaries.AddRange(_permissions);
+        }
+    }
+
+    private void FormatHfParagraphs(Action<Paragraph> edit)
+    {
+        if (IsEditingLocked || _hfCaret is not { } caret)
+            return;
+        var anchor = _hfSelectionAnchor;
+        var selection = NormalizedHfSelection();
+        var first = selection?.Start.ParagraphIndex ?? caret.Target.ParaIdx;
+        var last = selection?.End.ParagraphIndex ?? first;
+        var ownsGroup = !_bus.IsUndoGroupOpen;
+        if (ownsGroup) _bus.BeginUndoGroup();
+        try
+        {
+            for (var index = first; index <= last; index++)
+            {
+                var target = caret.Target with { ParaIdx = index };
+                if (GetHfParagraph(target) is { } paragraph
+                    && (ContentControlInteractionPlanner.IsBlockContentControlLocked(paragraph.BlockContentControl)
+                        || HasLockedContentControl(paragraph)))
+                    continue;
+                HfEditParagraphModel(target, edit, 0);
+            }
+            if (ownsGroup) _bus.CommitUndoGroup("Format header/footer");
+        }
+        catch
+        {
+            if (ownsGroup) _bus.RollbackUndoGroup();
+            throw;
+        }
+        finally
+        {
+            _hfCaret = caret;
+            _hfSelectionAnchor = anchor;
+            InvalidateVisual();
+        }
+    }
+
+    private void FormatHfRuns(Func<RunFormatting, RunFormatting> transform)
+    {
+        if (IsEditingLocked || _hfCaret is not { } caret)
+            return;
+        if (NormalizedHfSelection() is not { } selection)
+        {
+            var atoms = GetHfParagraph(caret.Target) is { } paragraph ? HfAtoms(paragraph) : [];
+            _pendingHfRunFmt = transform(_pendingHfRunFmt ?? HfActiveFormatting(atoms, caret.Offset));
+            return;
+        }
+        var first = selection.Start.ParagraphIndex;
+        var last = selection.End.ParagraphIndex;
+        var ranges = new Dictionary<int, (int Start, int End)>();
+        for (var i = first; i <= last; i++)
+        {
+            var target = caret.Target with { ParaIdx = i };
+            var end = GetHfParagraph(target)?.PlainText.Length ?? 0;
+            var lo = i == first ? selection.Start.Offset : 0;
+            var hi = i == last ? selection.End.Offset : end;
+            if (hi > lo && HfEditIsAllowed(target, lo, hi))
+                ranges[i] = (lo, hi);
+        }
+        if (ranges.Count == 0) return;
+        FormatHfParagraphs(paragraph =>
+        {
+            // The callback is applied in paragraph order; identify the paragraph by reference below.
+            var index = -1;
+            var store = ResolveHfStore(caret.Target);
+            var story = store is null ? null : HeaderFooterDialogPlanner.GetSlot(store, caret.Target.Slot);
+            if (story is not null) index = story.Paragraphs.IndexOf(paragraph);
+            if (ranges.TryGetValue(index, out var range))
+                RevisionEditPlanner.ApplyFormattingRange(paragraph, range.Start, range.End, transform);
+        });
     }
 
     /// <summary>Insert literal text at the H/F caret (field runs are never split).</summary>
@@ -2641,7 +2766,7 @@ public sealed partial class DocumentView : Control
         HfEditParagraph(target, atoms =>
         {
             var (idx, _) = HfAtomIndexForOffset(atoms, offset);
-            var fmt = HfActiveFormatting(atoms, offset);
+            var fmt = _pendingHfRunFmt ?? HfActiveFormatting(atoms, offset);
             // AV-CCEDIT: like body typing, the new characters inherit the field they are typed into (the
             // atom before the caret, else the one after), so they extend that w:sdt instead of splitting
             // it into "field / plain text / field" on save.
@@ -2996,6 +3121,7 @@ public sealed partial class DocumentView : Control
     /// <summary>Move the H/F caret through the shared story model, crossing paragraph boundaries.</summary>
     private void HfMoveCaret(int delta, bool extendSelection)
     {
+        _pendingHfRunFmt = null;
         if (_hfCaret is not { } hc)
             return;
         if (ResolveHfStore(hc.Target) is not { } store
@@ -3028,6 +3154,7 @@ public sealed partial class DocumentView : Control
 
     private void HfMoveToStoryEdge(bool toStart, bool extendSelection)
     {
+        _pendingHfRunFmt = null;
         if (_hfCaret is not { } caret
             || ResolveHfStore(caret.Target) is not { } store
             || HeaderFooterDialogPlanner.GetSlot(store, caret.Target.Slot) is not { Paragraphs.Count: > 0 } story)
@@ -3045,6 +3172,7 @@ public sealed partial class DocumentView : Control
 
     private void HfMoveToParagraphEdge(bool toStart, bool extendSelection)
     {
+        _pendingHfRunFmt = null;
         if (_hfCaret is not { } hc
             || ResolveHfStore(hc.Target) is not { } store
             || HeaderFooterDialogPlanner.GetSlot(store, hc.Target.Slot) is not { } story)
@@ -3065,6 +3193,7 @@ public sealed partial class DocumentView : Control
 
     private void HfMoveCaretVertical(int paragraphDelta, bool extendSelection)
     {
+        _pendingHfRunFmt = null;
         if (_hfCaret is not { } hc
             || ResolveHfStore(hc.Target) is not { } store
             || HeaderFooterDialogPlanner.GetSlot(store, hc.Target.Slot) is not { } story)
@@ -27654,6 +27783,7 @@ public sealed partial class DocumentView : Control
     /// </summary>
     public void ToggleSuperscript()
     {
+        if (_hfCaret is not null) { ToggleRunFlag(f => f.VerticalAlign == VerticalAlign.Superscript, (f, v) => f with { VerticalAlign = v ? VerticalAlign.Superscript : VerticalAlign.Baseline }); return; }
         var cells = SelectionOrParagraphCells();
         var allSuper = cells.Count > 0 && cells.All(c => c.Fmt.VerticalAlign == VerticalAlign.Superscript);
         ApplyRunFormatting(f => f with { VerticalAlign = allSuper ? VerticalAlign.Baseline : VerticalAlign.Superscript });
@@ -27664,6 +27794,7 @@ public sealed partial class DocumentView : Control
     /// </summary>
     public void ToggleSubscript()
     {
+        if (_hfCaret is not null) { ToggleRunFlag(f => f.VerticalAlign == VerticalAlign.Subscript, (f, v) => f with { VerticalAlign = v ? VerticalAlign.Subscript : VerticalAlign.Baseline }); return; }
         var cells = SelectionOrParagraphCells();
         var allSub = cells.Count > 0 && cells.All(c => c.Fmt.VerticalAlign == VerticalAlign.Subscript);
         ApplyRunFormatting(f => f with { VerticalAlign = allSub ? VerticalAlign.Baseline : VerticalAlign.Subscript });
@@ -27691,6 +27822,7 @@ public sealed partial class DocumentView : Control
     /// </summary>
     public void SetProofingLanguage(string? languageTag)
     {
+        if (_hfCaret is not null) return;
         if (IsEditingLocked)
             return;
 
@@ -28461,6 +28593,7 @@ public sealed partial class DocumentView : Control
     /// </summary>
     public void SetSpaceBefore(double pt)
     {
+        if (_hfCaret is not null) { FormatSelectedParagraphs(f => f with { SpaceBeforePt = Math.Max(0, pt), SpaceBeforeIsSet = true, BeforeAutoSpacing = false }); return; }
         if (CurrentParagraph() is not { } paragraph || !IsEditable(paragraph))
             return;
         _editingSession.FormatParagraphs(
@@ -28478,6 +28611,7 @@ public sealed partial class DocumentView : Control
     /// </summary>
     public void SetSpaceAfter(double pt)
     {
+        if (_hfCaret is not null) { FormatSelectedParagraphs(f => f with { SpaceAfterPt = Math.Max(0, pt), SpaceAfterIsSet = true, AfterAutoSpacing = false }); return; }
         if (CurrentParagraph() is not { } paragraph || !IsEditable(paragraph))
             return;
         _editingSession.FormatParagraphs(
@@ -28498,6 +28632,13 @@ public sealed partial class DocumentView : Control
     /// </summary>
     public void SetLineSpacing(LineSpacingRule rule, double value)
     {
+        if (_hfCaret is not null)
+        {
+            FormatSelectedParagraphs(f => rule == LineSpacingRule.Multiple
+                ? f with { LineRule = rule, LineSpacing = Math.Max(0.5, value), LineSpacingIsSet = true }
+                : f with { LineRule = rule, LineHeightPt = Math.Max(1, value), LineSpacingIsSet = true });
+            return;
+        }
         if (CurrentParagraph() is not { } paragraph || !IsEditable(paragraph))
             return;
         ParagraphEdits.SetLineSpacing([_caret.Block], rule, value);
@@ -28509,6 +28650,19 @@ public sealed partial class DocumentView : Control
     /// </summary>
     public void SetIndents(double? leftPt = null, double? rightPt = null, double? firstLinePt = null)
     {
+        if (_hfCaret is not null)
+        {
+            FormatSelectedParagraphs(f => f with
+            {
+                IndentLeftPt = leftPt ?? f.IndentLeftPt,
+                IndentRightPt = rightPt ?? f.IndentRightPt,
+                FirstLineIndentPt = firstLinePt ?? f.FirstLineIndentPt,
+                IndentLeftIsSet = leftPt.HasValue || f.IndentLeftIsSet,
+                IndentRightIsSet = rightPt.HasValue || f.IndentRightIsSet,
+                FirstLineIndentIsSet = firstLinePt.HasValue || f.FirstLineIndentIsSet
+            });
+            return;
+        }
         if (CurrentParagraph() is not { } paragraph || !IsEditable(paragraph))
             return;
         var fmt = paragraph.Formatting;
@@ -28573,7 +28727,7 @@ public sealed partial class DocumentView : Control
     /// </summary>
     public void ChangeSelectionCase(CaseKind kind)
     {
-        if (NormalizedSelection() is null)
+        if (_hfCaret is not null || NormalizedSelection() is null)
             return;
 
         ApplyRunFormattingToText(text => ChangeCase.Apply(text, kind));
@@ -28585,6 +28739,12 @@ public sealed partial class DocumentView : Control
     /// </summary>
     public void IncreaseIndent()
     {
+        if (_hfCaret is not null)
+        {
+            FormatSelectedParagraphs(f => f.ListKind != ListKind.None
+                ? f with { ListLevel = Math.Min(f.ListLevel + 1, 8) } : Indentation.IncreaseIndent(f));
+            return;
+        }
         if (CurrentParagraph() is not { } paragraph || !IsEditable(paragraph))
             return;
         var fmt = paragraph.Formatting;
@@ -28604,6 +28764,12 @@ public sealed partial class DocumentView : Control
     /// </summary>
     public void DecreaseIndent()
     {
+        if (_hfCaret is not null)
+        {
+            FormatSelectedParagraphs(f => f.ListKind != ListKind.None
+                ? f with { ListLevel = Math.Max(f.ListLevel - 1, 0) } : Indentation.DecreaseIndent(f));
+            return;
+        }
         if (CurrentParagraph() is not { } paragraph || !IsEditable(paragraph))
             return;
         var fmt = paragraph.Formatting;
@@ -28716,6 +28882,11 @@ public sealed partial class DocumentView : Control
 
     public void SetAlignment(TextAlignment alignment)
     {
+        if (_hfCaret is not null)
+        {
+            FormatHfParagraphs(p => p.Formatting = p.Formatting with { Alignment = alignment, AlignmentIsSet = true });
+            return;
+        }
         if (TryFormatShapeParagraphs(f => f with { Alignment = alignment, AlignmentIsSet = true }))
             return;
         if (CurrentParagraph() is not { } paragraph || !IsEditable(paragraph))
@@ -28775,6 +28946,8 @@ public sealed partial class DocumentView : Control
     /// </summary>
     private IReadOnlyList<int> SelectedParagraphIndices()
     {
+        // Body block indices cannot address a header/footer story.
+        if (_hfCaret is not null) return [];
         var sel = NormalizedSelection();
         int startBlock, endBlock;
         if (sel is { } s)
@@ -28831,6 +29004,7 @@ public sealed partial class DocumentView : Control
     /// </summary>
     private void ApplySelectedParagraphFormatting(Func<IReadOnlyList<int>, bool> apply)
     {
+        if (_hfCaret is not null) return;
         ArgumentNullException.ThrowIfNull(apply);
         if (IsEditingLocked)
             return;
@@ -28840,6 +29014,11 @@ public sealed partial class DocumentView : Control
 
     private void FormatSelectedParagraphs(Func<ParagraphFormatting, ParagraphFormatting> transform)
     {
+        if (_hfCaret is not null)
+        {
+            FormatHfParagraphs(p => p.Formatting = transform(p.Formatting));
+            return;
+        }
         if (TryFormatShapeParagraphs(transform))
             return;
         var indices = SelectedParagraphIndices();
@@ -28849,20 +29028,37 @@ public sealed partial class DocumentView : Control
         _editingSession.FormatParagraphs(indices, transform);
     }
 
+    private void ToggleHfParagraphFlag(Func<ParagraphFormatting, bool> get,
+        Func<ParagraphFormatting, bool, ParagraphFormatting> set)
+    {
+        if (_hfCaret is not { } caret) return;
+        var selection = NormalizedHfSelection();
+        var first = selection?.Start.ParagraphIndex ?? caret.Target.ParaIdx;
+        var last = selection?.End.ParagraphIndex ?? first;
+        var formats = new List<ParagraphFormatting>();
+        for (var i = first; i <= last; i++)
+            if (GetHfParagraph(caret.Target with { ParaIdx = i }) is { } p) formats.Add(p.Formatting);
+        var value = !(formats.Count > 0 && formats.All(get));
+        FormatSelectedParagraphs(f => set(f, value));
+    }
+
     public void ToggleKeepWithNext()
     {
+        if (_hfCaret is not null) { ToggleHfParagraphFlag(f => f.KeepWithNext, (f, v) => f with { KeepWithNext = v }); return; }
         if (!TryToggleShapeParagraphFlag(f => f.KeepWithNext, (f, v) => f with { KeepWithNext = v }))
             ApplySelectedParagraphFormatting(ParagraphEdits.ToggleKeepWithNext);
     }
 
     public void ToggleKeepLinesTogether()
     {
+        if (_hfCaret is not null) { ToggleHfParagraphFlag(f => f.KeepLinesTogether, (f, v) => f with { KeepLinesTogether = v }); return; }
         if (!TryToggleShapeParagraphFlag(f => f.KeepLinesTogether, (f, v) => f with { KeepLinesTogether = v }))
             ApplySelectedParagraphFormatting(ParagraphEdits.ToggleKeepLinesTogether);
     }
 
     public void ToggleWidowControl()
     {
+        if (_hfCaret is not null) { ToggleHfParagraphFlag(f => f.WidowControl, (f, v) => f with { WidowControl = v, WidowControlIsSet = true }); return; }
         if (!TryToggleShapeParagraphFlag(f => f.WidowControl,
                 (f, v) => f with { WidowControl = v, WidowControlIsSet = true }))
             ApplySelectedParagraphFormatting(ParagraphEdits.ToggleWidowControl);
@@ -28870,6 +29066,7 @@ public sealed partial class DocumentView : Control
 
     public void SetParagraphBorder(ParagraphBorder? border)
     {
+        if (_hfCaret is not null) { FormatSelectedParagraphs(f => f with { Border = border }); return; }
         if (!TryFormatShapeParagraphs(f => f with { Border = border }))
             ApplySelectedParagraphFormatting(indices => ParagraphEdits.SetBorder(indices, border));
     }
@@ -28884,6 +29081,11 @@ public sealed partial class DocumentView : Control
     public void SetParagraphShading(string? colorHex, ShadingPattern pattern = ShadingPattern.Clear)
     {
         var color = string.IsNullOrWhiteSpace(colorHex) ? null : colorHex;
+        if (_hfCaret is not null)
+        {
+            FormatSelectedParagraphs(f => f with { ShadingColorHex = color, ShadingPattern = color is null ? ShadingPattern.Clear : pattern });
+            return;
+        }
         if (!TryFormatShapeParagraphs(f => f with
             { ShadingColorHex = color, ShadingPattern = color is null ? ShadingPattern.Clear : pattern }))
             ApplySelectedParagraphFormatting(indices => ParagraphEdits.SetShading(indices, colorHex, pattern));
@@ -28905,6 +29107,7 @@ public sealed partial class DocumentView : Control
     public void SetParagraphTabStops(IReadOnlyList<TabStop> tabStops)
     {
         ArgumentNullException.ThrowIfNull(tabStops);
+        if (_hfCaret is not null) { FormatSelectedParagraphs(f => f with { TabStops = tabStops.ToArray() }); return; }
         if (!TryFormatShapeParagraphs(f => f with { TabStops = tabStops.ToArray() }))
             ApplySelectedParagraphFormatting(indices => ParagraphEdits.SetTabStops(indices, tabStops));
     }
@@ -28980,7 +29183,7 @@ public sealed partial class DocumentView : Control
         bool suppressLineNumbers,
         bool contextualSpacing)
     {
-        if (TryFormatShapeParagraphs(f => f with
+        ParagraphFormatting Transform(ParagraphFormatting f) => f with
             {
                 IndentLeftPt = indentLeftPt,
                 IndentRightPt = indentRightPt,
@@ -29005,8 +29208,9 @@ public sealed partial class DocumentView : Control
                 SuppressLineNumbers = suppressLineNumbers,
                 SuppressLineNumbersIsSet = true,
                 ContextualSpacing = contextualSpacing
-            }))
-            return;
+            };
+        if (_hfCaret is not null) { FormatSelectedParagraphs(Transform); return; }
+        if (TryFormatShapeParagraphs(Transform)) return;
         ApplySelectedParagraphFormatting(indices => ParagraphEdits.ApplyDialogFormatting(
             indices,
             indentLeftPt,
@@ -29132,6 +29336,8 @@ public sealed partial class DocumentView : Control
 
     private void MutateDefaultHeaderFooterSlot(bool footer, Func<HeaderFooter?, HeaderFooter> mutate)
     {
+        // These legacy commands address the final default slot, never the active story.
+        if (IsEditingLocked || _hfCaret is not null) return;
         var store = _doc.FinalSectionHeadersFooters;
         var slot = footer ? HeaderFooterSlotKind.Footer : HeaderFooterSlotKind.Header;
         var next = mutate(HeaderFooterDialogPlanner.GetSlot(store, slot));
@@ -29143,7 +29349,7 @@ public sealed partial class DocumentView : Control
     /// <summary>Insert a bordered table (with a header row) after the current block. Cells edit on double-click.</summary>
     public void InsertTable(int rows, int columns)
     {
-        if (IsEditingLocked)
+        if (IsEditingLocked || _hfCaret is not null)
             return;
 
         var table = Table.Create(Math.Max(1, rows), Math.Max(1, columns));
@@ -29278,7 +29484,7 @@ public sealed partial class DocumentView : Control
     /// </summary>
     public void InsertHorizontalRule()
     {
-        if (IsEditingLocked)
+        if (IsEditingLocked || _hfCaret is not null)
             return;
 
         _editingSession.InsertBlockAfter(_caret.Block, DocumentOps.CreateHorizontalRule());
@@ -29460,6 +29666,7 @@ public sealed partial class DocumentView : Control
     /// </summary>
     public void ApplyHeaderFooterText(bool footer, string text)
     {
+        if (_hfCaret is not null) return;
         var slot = footer ? HeaderFooterSlotKind.Footer : HeaderFooterSlotKind.Header;
         var store = _doc.FinalSectionHeadersFooters;
         var current = HeaderFooterDialogPlanner.GetSlot(store, slot);
@@ -29474,13 +29681,13 @@ public sealed partial class DocumentView : Control
     /// Enable (create) the document header region if missing/empty so it renders in the top page-margin
     /// region (AV-INSERT). Undoable. Used as the headless fallback for the prompt-backed command.
     /// </summary>
-    public void EnsureHeader() => _bus.Execute(new EnsureHeaderFooterCommand(isFooter: false));
+    public void EnsureHeader() { if (_hfCaret is null && !IsEditingLocked) _bus.Execute(new EnsureHeaderFooterCommand(isFooter: false)); }
 
     /// <summary>
     /// Enable (create) the document footer region if missing/empty so it renders in the bottom
     /// page-margin region (AV-INSERT). Undoable. Used as the headless fallback for the prompt-backed command.
     /// </summary>
-    public void EnsureFooter() => _bus.Execute(new EnsureHeaderFooterCommand(isFooter: true));
+    public void EnsureFooter() { if (_hfCaret is null && !IsEditingLocked) _bus.Execute(new EnsureHeaderFooterCommand(isFooter: true)); }
 
     // ── AV-REF: References-tab inserts (footnote / endnote / TOC / caption / cross-reference / citation) ──
 
@@ -29592,6 +29799,7 @@ public sealed partial class DocumentView : Control
     /// </summary>
     public void InsertTableOfContents()
     {
+        if (_hfCaret is not null) return;
         // r471: reference fields are body content; Word blocks inserting and refreshing them
         // under Restrict Editing, exactly as it blocks InsertPageBreak just above.
         if (IsEditingLocked)
@@ -29640,6 +29848,7 @@ public sealed partial class DocumentView : Control
 
     public void InsertCaption(string labelText, string text = "")
     {
+        if (_hfCaret is not null) return;
         var result = ReferenceEdits.InsertCaption(_caret.Block, labelText, text);
         var index = result.InsertedBlockIndex;
         _caret = new DocPosition(index, BlockLength(index));
@@ -29686,6 +29895,7 @@ public sealed partial class DocumentView : Control
     /// </summary>
     public void InsertHyperlink(string displayText, string target)
     {
+        if (_hfCaret is not null) return;
         if (string.IsNullOrWhiteSpace(target))
             return;
 
@@ -31885,7 +32095,7 @@ public sealed partial class DocumentView : Control
     /// </summary>
     private void InsertObjectRun(Run run)
     {
-        if (IsEditingLocked)
+        if (IsEditingLocked || _hfCaret is not null)
             return;
 
         // Resolve a body paragraph to host the object. Prefer the caret's block; otherwise the first
@@ -31912,6 +32122,11 @@ public sealed partial class DocumentView : Control
     /// <summary>Toggle bullet/number formatting over every paragraph spanned by the selection.</summary>
     public void ToggleList(ListKind kind)
     {
+        if (_hfCaret is not null)
+        {
+            FormatSelectedParagraphs(f => f with { ListKind = f.ListKind == kind ? ListKind.None : kind });
+            return;
+        }
         if (!TryToggleShapeList(kind))
             ApplySelectedParagraphFormatting(indices => ParagraphEdits.ToggleListKind(indices, kind));
     }
@@ -31988,6 +32203,11 @@ public sealed partial class DocumentView : Control
     /// <summary>Apply a quick paragraph style (font size + weight) to the whole current paragraph.</summary>
     public void ApplyQuickStyle(double fontSizePoints, bool bold)
     {
+        if (_hfCaret is not null)
+        {
+            FormatHfRuns(f => f with { FontSizePt = fontSizePoints, Bold = bold });
+            return;
+        }
         if (CurrentParagraph() is not { } paragraph || !IsEditable(paragraph))
             return;
         _editingSession.FormatParagraphRuns(
@@ -32016,7 +32236,7 @@ public sealed partial class DocumentView : Control
     /// </summary>
     public string? ApplyNamedStyle(string styleId)
     {
-        if (string.IsNullOrEmpty(styleId))
+        if (string.IsNullOrEmpty(styleId) || _hfCaret is not null)
             return null;
 
         var selection = NormalizedSelection();
@@ -32038,6 +32258,7 @@ public sealed partial class DocumentView : Control
     /// <summary>Previews a Home &gt; Styles gallery choice through the shared transient transaction.</summary>
     public void PreviewParagraphStyle(string styleId)
     {
+        if (_hfCaret is not null) return;
         var target = ParagraphStylePreviews.ActiveTarget ?? CurrentNamedStyleApplicationTarget();
         if (!ParagraphStylePreviews.Preview(styleId, target))
             return;
@@ -32059,6 +32280,7 @@ public sealed partial class DocumentView : Control
     /// <summary>Commits a Styles gallery choice to the target captured by the first hover.</summary>
     public void CommitParagraphStylePreview(string styleId)
     {
+        if (_hfCaret is not null) { CancelParagraphStylePreview(); return; }
         var hadActivePreview = ParagraphStylePreviews.HasActivePreview;
         var committed = ParagraphStylePreviews.Commit(styleId);
         if (committed is null)
@@ -32315,6 +32537,9 @@ public sealed partial class DocumentView : Control
     /// </summary>
     public (RunFormatting Run, ParagraphFormatting Paragraph) GetCaretFormatting()
     {
+        if (_hfCaret is not null && _pendingHfRunFmt is { } pending)
+            return (pending, PrimaryFormattingProbeTarget() is { } hfTarget
+                ? hfTarget.Paragraph.Formatting : ParagraphFormatting.Default);
         if (PrimaryFormattingProbeTarget() is not { } target)
             return (RunFormatting.Default, ParagraphFormatting.Default);
 
@@ -33385,6 +33610,11 @@ public sealed partial class DocumentView : Control
 
     private void ApplyRunFormatting(Func<RunFormatting, RunFormatting> transform)
     {
+        if (_hfCaret is not null)
+        {
+            FormatHfRuns(transform);
+            return;
+        }
         if (ApplyNestedFormatting(transform))
             return;
         if (CurrentShapeTextSelection is not null)
@@ -33411,6 +33641,34 @@ public sealed partial class DocumentView : Control
 
     private void ToggleRunFlag(Func<RunFormatting, bool> get, Func<RunFormatting, bool, RunFormatting> set)
     {
+        if (_hfCaret is { } caret)
+        {
+            var fmt = _pendingHfRunFmt ?? (GetHfParagraph(caret.Target) is { } paragraph
+                ? HfActiveFormatting(HfAtoms(paragraph), caret.Offset) : RunFormatting.Default);
+            var hfAllSet = get(fmt);
+            if (NormalizedHfSelection() is { } hfSelection)
+            {
+                var store = ResolveHfStore(caret.Target);
+                var story = store is null ? null : HeaderFooterDialogPlanner.GetSlot(store, caret.Target.Slot);
+                var formats = new List<RunFormatting>();
+                if (story is not null)
+                    for (var i = hfSelection.Start.ParagraphIndex; i <= hfSelection.End.ParagraphIndex && i < story.Paragraphs.Count; i++)
+                    {
+                        var lo = i == hfSelection.Start.ParagraphIndex ? hfSelection.Start.Offset : 0;
+                        var hi = i == hfSelection.End.ParagraphIndex ? hfSelection.End.Offset : story.Paragraphs[i].PlainText.Length;
+                        var offset = 0;
+                        foreach (var run in story.Paragraphs[i].Runs)
+                        {
+                            var end = offset + run.Text.Length;
+                            if (end > lo && offset < hi) formats.Add(run.Formatting);
+                            offset = end;
+                        }
+                    }
+                hfAllSet = formats.Count > 0 && formats.All(get);
+            }
+            FormatHfRuns(f => set(f, !hfAllSet));
+            return;
+        }
         if (ToggleNestedFormatting(get, set))
             return;
         if (CurrentShapeTextSelection is { } shapeSelection)

@@ -135,6 +135,122 @@ public sealed class DocumentViewHeaderFooterNavigationTests
     }
 
     [Fact]
+    public async Task Formatting_virtual_header_is_undoable_and_never_targets_body()
+    {
+        Assert.True(await HeadlessUiThread.Run(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            var first = new Section(new PageSettings(), SectionBreakKind.NextPage);
+            var second = new Section(new PageSettings(), SectionBreakKind.NextPage);
+            var body = new Paragraph("First body") { SectionBreak = first };
+            doc.Blocks.Add(body);
+            doc.Blocks.Add(new Paragraph("Second body") { SectionBreak = second });
+            doc.Blocks.Add(new Paragraph("Final body"));
+            doc.FinalSectionHeadersFooters.Header = new HeaderFooter("Final header");
+            var originalFormat = body.Formatting;
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(900, 3000));
+            view.EditHeaderFooterSlot(HeaderFooterSlotKind.Header);
+            view.MoveHeaderFooterSection(-1);
+
+            view.SetAlignment(TextAlignment.Center);
+            Assert.Equal(TextAlignment.Center, first.HeadersFooters.Header!.Paragraphs[0].Formatting.Alignment);
+            Assert.Null(second.HeadersFooters.Header);
+            Assert.Equal(originalFormat, body.Formatting);
+            Assert.True(view.CanUndo);
+            view.Undo();
+            Assert.Null(first.HeadersFooters.Header);
+            Assert.Equal(originalFormat, body.Formatting);
+            Assert.False(view.CanUndo);
+            view.Redo();
+            Assert.Equal(TextAlignment.Center, first.HeadersFooters.Header!.Paragraphs[0].Formatting.Alignment);
+            view.Undo();
+
+            view.ToggleBold();
+            Assert.Null(first.HeadersFooters.Header);
+            view.InsertText("Bold");
+            Assert.True(first.HeadersFooters.Header!.Paragraphs[0].Runs[0].Formatting.Bold);
+            Assert.Equal("First body", body.PlainText);
+            view.Undo();
+            Assert.Null(first.HeadersFooters.Header);
+            Assert.Null(second.HeadersFooters.Header);
+        }));
+    }
+
+    [Fact]
+    public async Task Selected_header_runs_and_paragraph_spacing_format_without_touching_body()
+    {
+        Assert.True(await HeadlessUiThread.Run(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            var body = new Paragraph("Body");
+            doc.Blocks.Add(body);
+            var header = new HeaderFooter("Header");
+            doc.FinalSectionHeadersFooters.Header = header;
+            var bodyFormat = body.Formatting;
+            var bodyRunFormat = body.Runs[0].Formatting;
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(900, 2000));
+            view.EditHeaderFooterSlot(HeaderFooterSlotKind.Header);
+            view.SelectAllText();
+
+            view.ToggleBold();
+            Assert.True(header.Paragraphs[0].Runs[0].Formatting.Bold);
+            Assert.Equal(bodyRunFormat, body.Runs[0].Formatting);
+            view.Undo();
+            Assert.False(header.Paragraphs[0].Runs[0].Formatting.Bold);
+            view.SetSpaceBefore(12);
+            Assert.Equal(12, header.Paragraphs[0].Formatting.SpaceBeforePt);
+            Assert.Equal(bodyFormat, body.Formatting);
+            view.Undo();
+            Assert.NotEqual(12, header.Paragraphs[0].Formatting.SpaceBeforePt);
+            Assert.Equal(bodyFormat, body.Formatting);
+        }));
+    }
+
+    [Fact]
+    public async Task Unsupported_header_commands_do_not_mutate_body_or_final_slot()
+    {
+        Assert.True(await HeadlessUiThread.Run(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            var first = new Section(new PageSettings(), SectionBreakKind.NextPage);
+            var body = new Paragraph("First body") { SectionBreak = first };
+            doc.Blocks.Add(body);
+            doc.Blocks.Add(new Paragraph("Final body"));
+            var final = new HeaderFooter("Final header");
+            doc.FinalSectionHeadersFooters.Header = final;
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(900, 3000));
+            view.EditHeaderFooterSlot(HeaderFooterSlotKind.Header);
+            view.MoveHeaderFooterSection(-1);
+
+            view.InsertTable(2, 2);
+            view.InsertHorizontalRule();
+            view.InsertShape();
+            view.InsertHyperlink("Link", "https://example.org");
+            view.ApplyHeaderFooterText(false, "Wrong");
+            view.SetProofingLanguage("fr-FR");
+            view.InsertHeaderFooterPageNumber(false);
+            view.InsertHeaderFooterDateTime();
+            view.InsertHeaderFooterDocumentInfo();
+            view.ApplyNamedStyle("Heading1");
+            Assert.Equal(2, doc.Blocks.Count);
+            Assert.Equal("First body", body.PlainText);
+            Assert.Null(first.HeadersFooters.Header);
+            Assert.Same(final, doc.FinalSectionHeadersFooters.Header);
+            Assert.Equal("Final header", final.PlainText);
+            Assert.False(view.CanUndo);
+        }));
+    }
+
+    [Fact]
     public async Task Virtual_header_enter_is_one_undoable_edit()
     {
         Assert.True(await HeadlessUiThread.Run(() =>
