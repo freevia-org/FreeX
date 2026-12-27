@@ -11442,7 +11442,7 @@ public sealed partial class DocumentView : Control
             var availBandHeight = Math.Max(6, footnoteBottom - bandTop);
 
             // Separator rule: a short line (~1.5") at the left of the content column.
-            var sepWidth = Math.Min(2 * 72 * PxPerPoint, geometry.Width * 0.4);
+            var sepWidth = Math.Min(DocumentNoteRegionPlanner.FootnoteSeparatorWidthDip, geometry.Width);
             _noteSeparators.Add((geometry.Left, geometry.Left + sepWidth, bandTop));
 
             var y = bandTop + FootnoteTopPadding;
