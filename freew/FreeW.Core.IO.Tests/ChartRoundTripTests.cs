@@ -226,21 +226,109 @@ public class ChartRoundTripTests
     }
 
     [Fact]
+    public void ImportedMultiLevelChart_LabelEditsPreserveWorkbookAndChartDetails()
+    {
+        var source = SingleColumnChartDocument();
+        var originalChart = source.Paragraphs.Single().Runs.Single(run => run.Chart is not null).Chart!;
+        originalChart.CategoryParentLevels.Add(["2024", null, "2025"]);
+        var original = WriteBytes(source);
+        const string chartPath = "word/charts/chart1.xml";
+        string workbookPath;
+        byte[] workbook;
+        using (var zip = new ZipArchive(new MemoryStream(original), ZipArchiveMode.Read))
+        {
+            workbookPath = zip.Entries.Single(entry => entry.FullName.StartsWith("word/embeddings/", StringComparison.Ordinal)
+                && entry.FullName.EndsWith(".xlsx", StringComparison.Ordinal)).FullName;
+            using var stream = zip.GetEntry(workbookPath)!.Open();
+            using var buffer = new MemoryStream();
+            stream.CopyTo(buffer);
+            workbook = buffer.ToArray();
+        }
+
+        XNamespace s = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+        var bookXml = EntryXml(workbook, "xl/workbook.xml");
+        bookXml.Descendants(s + "sheet").Single().SetAttributeValue("name", "Sales Data");
+        bookXml.Root!.Add(new XElement(s + "definedNames",
+            new XElement(s + "definedName", new XAttribute("name", "KeepMe"), "'Sales Data'!$C$2")));
+        workbook = ReplaceEntryXml(workbook, "xl/workbook.xml", bookXml);
+        var chartXml = EntryXml(original, chartPath);
+        chartXml.Root!.AddFirst(new XComment("original chart detail"));
+        foreach (var formula in chartXml.Descendants(C + "f"))
+            formula.Value = formula.Value.Replace("Sheet1!", "'Sales Data'!", StringComparison.Ordinal);
+        original = ReplaceEntryBytes(ReplaceEntryXml(original, chartPath, chartXml), workbookPath, workbook);
+
+        using var input = new MemoryStream(original);
+        var document = DocxReader.Read(input);
+        var chart = document.Paragraphs.Single().Runs.Single(run => run.Chart is not null).Chart!;
+        chart.Title = "Updated";
+        chart.Categories[1] = "Spring";
+        chart.CategoryParentLevels[0][0] = "FY 2024";
+        chart.Series[0].Values[1] = 50;
+        var saved = WriteBytes(document);
+        var written = EntryXml(saved, chartPath);
+        written.DescendantNodes().OfType<XComment>().Should().ContainSingle(c => c.Value == "original chart detail");
+        written.Descendants(C + "multiLvlStrRef").Single().Element(C + "f")!.Value.Should().Contain("'Sales Data'!");
+        using var savedZip = new ZipArchive(new MemoryStream(saved), ZipArchiveMode.Read);
+        using var savedStream = savedZip.GetEntry(workbookPath)!.Open();
+        using var savedBuffer = new MemoryStream();
+        savedStream.CopyTo(savedBuffer);
+        var savedBook = EntryXml(savedBuffer.ToArray(), "xl/workbook.xml");
+        savedBook.Descendants(s + "definedName").Single().Attribute("name")!.Value.Should().Be("KeepMe");
+        var sheet = EntryXml(savedBuffer.ToArray(), "xl/worksheets/sheet1.xml");
+        string Cell(string address) => sheet.Descendants(s + "c").Single(c => (string?)c.Attribute("r") == address).Value;
+        Cell("A2").Should().Be("FY 2024");
+        Cell("B3").Should().Be("Spring");
+        Cell("C3").Should().Be("50");
+        written.Descendants(C + "multiLvlStrCache").Remove();
+        using var reopened = new MemoryStream(ReplaceEntryXml(saved, chartPath, written));
+        var restored = DocxReader.Read(reopened).Paragraphs.Single().Runs.Single(run => run.Chart is not null).Chart!;
+        restored.Categories.Should().Equal("Q1", "Spring", "Q3");
+        restored.CategoryParentLevels.Single().Should().Equal("FY 2024", null, "2025");
+        restored.Series.Single().Values[1].Should().Be(50);
+    }
+
+    [Fact]
+    public void ImportedMultiLevelChart_GroupBoundaryMovesPreserveWorkbook()
+    {
+        var source = SingleColumnChartDocument();
+        source.Paragraphs.Single().Runs.Single(run => run.Chart is not null).Chart!
+            .CategoryParentLevels.Add(["2024", null, "2025"]);
+        using var input = new MemoryStream(WriteBytes(source));
+        var document = DocxReader.Read(input);
+        var chart = document.Paragraphs.Single().Runs.Single(run => run.Chart is not null).Chart!;
+        chart.CategoryParentLevels[0][1] = "2025";
+        chart.CategoryParentLevels[0][2] = null;
+        var saved = WriteBytes(document);
+        const string chartPath = "word/charts/chart1.xml";
+        var xml = EntryXml(saved, chartPath);
+        var parent = xml.Descendants(C + "multiLvlStrCache").Single().Elements(C + "lvl").Last();
+        parent.Elements(C + "pt").Select(p => (string?)p.Attribute("idx")).Should().Equal("0", "1");
+        using var zip = new ZipArchive(new MemoryStream(saved), ZipArchiveMode.Read);
+        var entry = zip.Entries.Single(e => e.FullName.StartsWith("word/embeddings/", StringComparison.Ordinal)
+            && e.FullName.EndsWith(".xlsx", StringComparison.Ordinal));
+        using var stream = entry.Open();
+        using var buffer = new MemoryStream();
+        stream.CopyTo(buffer);
+        XNamespace s = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+        var sheet = EntryXml(buffer.ToArray(), "xl/worksheets/sheet1.xml");
+        string? Cell(string address) => sheet.Descendants(s + "c")
+            .SingleOrDefault(c => (string?)c.Attribute("r") == address)?.Value;
+        Cell("A3").Should().Be("2025");
+        Cell("A4").Should().BeNullOrEmpty();
+        xml.Descendants(C + "multiLvlStrCache").Remove();
+        using var reopened = new MemoryStream(ReplaceEntryXml(saved, chartPath, xml));
+        DocxReader.Read(reopened).Paragraphs.Single().Runs.Single(run => run.Chart is not null).Chart!
+            .CategoryParentLevels.Single().Should().Equal("2024", "2025", null);
+    }
+
+    [Fact]
     public void ImportedChart_MultiLevelCategoriesSurviveEditsAndWorkbookRefresh()
     {
-        var original = WriteBytes(SingleColumnChartDocument());
-        using var zip = new ZipArchive(new MemoryStream(original), ZipArchiveMode.Read);
-        var path = zip.Entries.Single(entry => entry.FullName.StartsWith("word/charts/chart", StringComparison.Ordinal)
-            && entry.FullName.EndsWith(".xml", StringComparison.Ordinal)).FullName;
-        XElement Point(int index, string value) =>
-            new(C + "pt", new XAttribute("idx", index), new XElement(C + "v", value));
-        var xml = EntryXml(original, path);
-        xml.Descendants(C + "cat").Single().ReplaceNodes(new XElement(C + "multiLvlStrRef",
-            new XElement(C + "f", "Sheet1!A2:B4"),
-            new XElement(C + "multiLvlStrCache", new XElement(C + "ptCount", new XAttribute("val", 3)),
-                new XElement(C + "lvl", Point(0, "Q1"), Point(1, "Q2"), Point(2, "Q3")),
-                new XElement(C + "lvl", Point(0, "2024"), Point(2, "2025")))));
-        using var input = new MemoryStream(ReplaceEntryXml(original, path, xml));
+        var source = SingleColumnChartDocument();
+        source.Paragraphs.Single().Runs.Single(run => run.Chart is not null).Chart!.CategoryParentLevels
+            .Add(["2024", null, "2025"]);
+        var original = WriteBytes(source);
+        using var input = new MemoryStream(original);
         var document = DocxReader.Read(input);
         var chart = document.Paragraphs.Single().Runs.Single(run => run.Chart is not null).Chart!;
         chart.Categories.Should().Equal("Q1", "Q2", "Q3");

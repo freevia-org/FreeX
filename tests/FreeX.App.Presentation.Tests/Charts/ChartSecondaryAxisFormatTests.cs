@@ -128,7 +128,12 @@ public sealed class ChartSecondaryAxisFormatTests
     {
         var (chart, context, sheet) = AddChart();
         chart.SecondaryAxisTitle = "Growth";
-        chart.SecondaryAxisTitleVerbatimXml = "<title>original</title>";
+        const string originalTitleXml = """
+            <c:title xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart">
+              <c:tx><c:strRef><c:f>Sheet1!$A$1</c:f></c:strRef></c:tx>
+            </c:title>
+            """;
+        chart.SecondaryAxisTitleVerbatimXml = originalTitleXml;
         var title = new ChartElementRef(ChartElementKind.SecondaryAxisTitle);
         var axis = new ChartElementRef(ChartElementKind.SecondaryValueAxis);
         var titleOptions = ChartFormatPanePlanner.Plan(chart, title, ChartFormatPanePlanner.RowFontSize, "24")!;
@@ -139,13 +144,17 @@ public sealed class ChartSecondaryAxisFormatTests
         labelCommand.Apply(context).Success.Should().BeTrue();
         chart.SecondaryAxisTitleFontSize.Should().Be(24);
         chart.SecondaryAxisLabelFontSize.Should().Be(17);
-        chart.SecondaryAxisTitleVerbatimXml.Should().BeNull();
+        var titleXml = System.Xml.Linq.XElement.Parse(chart.SecondaryAxisTitleVerbatimXml!);
+        System.Xml.Linq.XNamespace chartNs = "http://schemas.openxmlformats.org/drawingml/2006/chart";
+        System.Xml.Linq.XNamespace drawing = "http://schemas.openxmlformats.org/drawingml/2006/main";
+        titleXml.Descendants(chartNs + "f").Single().Value.Should().Be("Sheet1!$A$1");
+        ((string?)titleXml.Descendants(drawing + "defRPr").Single().Attribute("sz")).Should().Be("2400");
         chart.YAxisLabelFontSize.Should().Be(11);
         labelCommand.Revert(context);
         titleCommand.Revert(context);
         chart.SecondaryAxisTitleFontSize.Should().BeNull();
         chart.SecondaryAxisLabelFontSize.Should().BeNull();
-        chart.SecondaryAxisTitleVerbatimXml.Should().Be("<title>original</title>");
+        chart.SecondaryAxisTitleVerbatimXml.Should().Be(originalTitleXml);
     }
 
     [Fact]

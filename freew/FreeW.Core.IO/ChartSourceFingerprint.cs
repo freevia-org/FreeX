@@ -52,6 +52,8 @@ internal static class ChartSourceFingerprint
         copy.Source = null;
         copy.WidthPt = copy.HeightPt = 0;
         copy.Categories.Clear();
+        foreach (var level in copy.CategoryParentLevels)
+            level.Clear();
         foreach (var series in copy.Series)
         {
             series.Name = null;
