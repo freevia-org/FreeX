@@ -83,4 +83,10 @@ xdotool key --clearmodifiers ctrl+Home shift+End
 xdotool type --clearmodifiers --delay 80 Gamma
 xdotool key --clearmodifiers ctrl+s
 wait_document Gamma Beta
+xdotool key --clearmodifiers ctrl+z
+xdotool key --clearmodifiers ctrl+s
+wait_document Alpha Beta
+xdotool key --clearmodifiers ctrl+y
+xdotool key --clearmodifiers ctrl+s
+wait_document Gamma Beta
 echo 'freew_native_editing_smoke=passed'
