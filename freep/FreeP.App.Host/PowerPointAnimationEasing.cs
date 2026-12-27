@@ -25,9 +25,10 @@ internal sealed class PowerPointAnimationEasing : EasingFunctionBase
 
     private PowerPointAnimationEasing()
     {
+        EasingMode = EasingMode.EaseIn;
     }
 
-    public PowerPointAnimationEasing(int? acceleration, int? deceleration)
+    public PowerPointAnimationEasing(int? acceleration, int? deceleration) : this()
     {
         Acceleration = acceleration;
         Deceleration = deceleration;
