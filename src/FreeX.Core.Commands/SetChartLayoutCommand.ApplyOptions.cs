@@ -100,6 +100,7 @@ public sealed partial class SetChartLayoutCommand
         {
             chart.Title = options.Title;
             chart.TitleFormula = null;
+            chart.TitleVerbatimXml = null;
         }
         if (options.TitleOverlay is { } titleOverlay)
             chart.TitleOverlay = titleOverlay;
@@ -132,18 +133,18 @@ public sealed partial class SetChartLayoutCommand
         ApplyThreeDViewOptions(chart, options);
         if (options.LegendEntries is not null)
             chart.LegendEntries = options.LegendEntries.ToList();
-        if (options.ChartTitleTextColor is not null)
-        {
-            chart.ChartTitleTextColor = options.ChartTitleTextColor;
-            chart.ChartTitleTextThemeColor = null;
-        }
-        if (options.ChartTitleTextThemeColor is not null)
+        if (options.ChartTitleTextColor is not null || options.ChartTitleTextThemeColor is not null)
         {
             chart.ChartTitleTextThemeColor = options.ChartTitleTextThemeColor;
-            chart.ChartTitleTextColor = null;
+            chart.ChartTitleTextColor = options.ChartTitleTextThemeColor is null ? options.ChartTitleTextColor : null;
+            chart.TitleVerbatimXml = UpdateAxisTitleFormatting(chart.TitleVerbatimXml,
+                color: chart.ChartTitleTextColor, theme: chart.ChartTitleTextThemeColor);
         }
-        if (options.ChartTitleFontSize is not null)
-            chart.ChartTitleFontSize = ClampFinite(options.ChartTitleFontSize.Value, 6, 72);
+        if (options.ChartTitleFontSize is { } titleSize && double.IsFinite(titleSize))
+        {
+            chart.ChartTitleFontSize = ClampFinite(titleSize, 6, 72);
+            chart.TitleVerbatimXml = UpdateAxisTitleFormatting(chart.TitleVerbatimXml, size: chart.ChartTitleFontSize);
+        }
         if (options.AxisTitleTextColor is not null || options.AxisTitleTextThemeColor is not null)
         {
             chart.AxisTitleTextThemeColor = options.AxisTitleTextThemeColor;
