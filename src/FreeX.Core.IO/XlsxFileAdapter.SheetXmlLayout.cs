@@ -729,7 +729,7 @@ public sealed partial class XlsxFileAdapter
          root.Element(worksheetNs + "hyperlinks") is not null ||
          root.Element(worksheetNs + "extLst") is not null);
 
-    private static WorksheetSplitPaneGeometry? ReadSplitGeometry(XElement? pane)
+    internal static WorksheetSplitPaneGeometry? ReadSplitGeometry(XElement? pane)
     {
         if (pane is null || ((string?)pane.Attribute("state") ?? "split") != "split")
             return null;

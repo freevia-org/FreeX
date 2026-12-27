@@ -28,6 +28,7 @@ internal static class WorksheetCustomViewStateComparer
         && left.FrozenCols == right.FrozenCols
         && left.SplitRow == right.SplitRow
         && left.SplitColumn == right.SplitColumn
+        && left.UnalignedSplitPane == right.UnalignedSplitPane
         && left.ShowGridlines == right.ShowGridlines
         && left.ShowHeadings == right.ShowHeadings
         && left.ShowRulers == right.ShowRulers
