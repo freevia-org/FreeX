@@ -50,6 +50,12 @@ public sealed class DocumentViewportRulerTests
                 var initialPage = vertical.VisiblePageRects().First();
                 var metrics = horizontal.HorizontalMetrics(horizontal.VisiblePageRects().First())!;
                 metrics.Zoom.Should().BeApproximately(1.25, 0.02);
+                var rulerPage = horizontal.VisiblePageRects().First();
+                metrics.PageStartDip.Should().BeApproximately(rulerPage.Left, 0.001);
+                metrics.PageEndDip.Should().BeApproximately(rulerPage.Right, 0.001);
+                metrics.XToContentPoint(rulerPage.Left).Should().BeLessThan(0);
+                metrics.XToContentPoint(rulerPage.Left - 100).Should().BeApproximately(
+                    metrics.XToContentPoint(rulerPage.Left), 0.001);
                 scroller.Offset = new Vector(0, 1700);
                 Dispatcher.UIThread.RunJobs(DispatcherPriority.Render);
 
@@ -71,5 +77,39 @@ public sealed class DocumentViewportRulerTests
             {
                 window.Close();
             }
+        }, CancellationToken.None);
+
+    [Fact]
+    public async Task Indent_drag_changes_only_the_dragged_edge_in_each_selected_paragraph() =>
+        await Session.Dispatch(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            var first = ParagraphFormatting.Default with
+            {
+                IndentLeftPt = 12, IndentRightPt = 18, FirstLineIndentPt = 6,
+                IndentRightIsSet = false, FirstLineIndentIsSet = false
+            };
+            var second = first with { IndentLeftPt = 30, IndentRightPt = 42, FirstLineIndentPt = -12 };
+            doc.Blocks.Add(new Paragraph("First") { Formatting = first });
+            doc.Blocks.Add(new Paragraph("Second") { Formatting = second });
+            var editor = new DocumentView();
+            editor.LoadDocument(doc);
+            editor.SetBodySelectionForTest(0, 0, 1, 6);
+            editor.ApplyViewportRulerIndent(first, DocumentRulerDragKind.LeftIndent, -24);
+            var a = ((Paragraph)editor.Document.Blocks[0]).Formatting;
+            var b = ((Paragraph)editor.Document.Blocks[1]).Formatting;
+            a.IndentLeftPt.Should().Be(-24);
+            b.IndentLeftPt.Should().Be(-24);
+            a.IndentLeftIsSet.Should().BeTrue();
+            b.IndentLeftIsSet.Should().BeTrue();
+            a.IndentRightPt.Should().Be(18);
+            b.IndentRightPt.Should().Be(42);
+            a.FirstLineIndentPt.Should().Be(6);
+            b.FirstLineIndentPt.Should().Be(-12);
+            b.IndentRightIsSet.Should().BeFalse();
+            b.FirstLineIndentIsSet.Should().BeFalse();
+            editor.Undo();
+            ((Paragraph)editor.Document.Blocks[1]).Formatting.Should().Be(second);
         }, CancellationToken.None);
 }

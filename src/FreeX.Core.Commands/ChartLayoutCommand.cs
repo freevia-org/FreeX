@@ -249,6 +249,11 @@ public sealed record ChartLayoutOptions(
     public double? SecondaryAxisMaximum { get; init; }
     public double? SecondaryAxisMajorUnit { get; init; }
     public double? SecondaryAxisMinorUnit { get; init; }
+    public ChartAxisTickStyle? SecondaryAxisMajorTickStyle { get; init; }
+    public ChartAxisTickStyle? SecondaryAxisMinorTickStyle { get; init; }
+    public bool ClearXAxisMinorUnit { get; init; }
+    public bool ClearYAxisMinorUnit { get; init; }
+    public bool ClearSecondaryAxisMinorUnit { get; init; }
     public bool? SecondaryAxisLogScale { get; init; }
     public ChartDataLabelNumberFormat? SecondaryAxisNumberFormat { get; init; }
     public string? XAxisNumberFormatCode { get; init; }
@@ -614,6 +619,8 @@ public sealed partial class SetChartLayoutCommand : IWorkbookCommand
             SecondaryAxisTitleFontSize = chart.SecondaryAxisTitleFontSize,
             SecondaryAxisLabelFontSize = chart.SecondaryAxisLabelFontSize,
             SecondaryAxisLabelAngle = chart.SecondaryAxisLabelAngle,
+            SecondaryAxisMajorTickStyle = chart.SecondaryAxisMajorTickStyle,
+            SecondaryAxisMinorTickStyle = chart.SecondaryAxisMinorTickStyle,
             SecondaryAxisMinimum = chart.SecondaryAxisMinimum,
             SecondaryAxisMaximum = chart.SecondaryAxisMaximum,
             SecondaryAxisMajorUnit = chart.SecondaryAxisMajorUnit,

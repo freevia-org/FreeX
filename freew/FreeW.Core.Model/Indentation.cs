@@ -30,18 +30,19 @@ public static class Indentation
     }
 
     /// <summary>
-    /// Decrease the left indent by <paramref name="stepPt"/> points (default 36pt = 0.5in), clamped at
-    /// zero so the indent never goes negative. Other indents are unchanged. The input is not mutated.
+    /// Decrease a positive left indent by one step, stopping at zero. An already authored
+    /// negative outdent is left alone rather than being moved back to zero.
     /// </summary>
     public static ParagraphFormatting DecreaseIndent(ParagraphFormatting f, double stepPt = DefaultStepPt)
     {
         ArgumentNullException.ThrowIfNull(f);
-        return f with { IndentLeftPt = Math.Max(0, f.IndentLeftPt - stepPt) };
+        return f with { IndentLeftPt = f.IndentLeftPt < 0 && stepPt >= 0
+            ? f.IndentLeftPt : Math.Max(0, f.IndentLeftPt - stepPt) };
     }
 
     /// <summary>
-    /// Set the left, right, and first-line indents explicitly (points). Left and right are clamped at
-    /// zero; <paramref name="firstLinePt"/> is taken as-is so a negative value models a hanging indent
+    /// Set the left, right, and first-line indents explicitly (points). Negative left and right
+    /// values are outdents; a negative <paramref name="firstLinePt"/> models a hanging indent
     /// (see the first-line convention on <see cref="Indentation"/>). The input is not mutated.
     /// </summary>
     public static ParagraphFormatting SetIndents(
@@ -50,9 +51,12 @@ public static class Indentation
         ArgumentNullException.ThrowIfNull(f);
         return f with
         {
-            IndentLeftPt = Math.Max(0, leftPt),
-            IndentRightPt = Math.Max(0, rightPt),
-            FirstLineIndentPt = firstLinePt
+            IndentLeftPt = leftPt,
+            IndentRightPt = rightPt,
+            FirstLineIndentPt = firstLinePt,
+            IndentLeftIsSet = true,
+            IndentRightIsSet = true,
+            FirstLineIndentIsSet = true
         };
     }
 }

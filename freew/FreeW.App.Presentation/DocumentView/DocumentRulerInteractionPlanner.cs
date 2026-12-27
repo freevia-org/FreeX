@@ -25,16 +25,17 @@ public static class DocumentRulerInteractionPlanner
         return TryBuildHorizontalMetrics(
             pageLeft + PageLayout.PointsToDip(page.MarginLeftPt) * zoom,
             pageLeft + pageWidth - PageLayout.PointsToDip(page.MarginRightPt) * zoom,
-            zoom);
+            zoom, pageLeft, pageLeft + pageWidth);
     }
 
     public static DocumentRulerHorizontalMetrics? TryBuildHorizontalMetrics(
         double contentStartDip,
         double contentEndDip,
-        double zoom) =>
+        double zoom, double pageStartDip = double.NegativeInfinity, double pageEndDip = double.PositiveInfinity) =>
         zoom <= 0 || contentEndDip <= contentStartDip
+            || pageStartDip > contentStartDip || pageEndDip < contentEndDip
             ? null
-            : new DocumentRulerHorizontalMetrics(contentStartDip, contentEndDip, zoom);
+            : new DocumentRulerHorizontalMetrics(contentStartDip, contentEndDip, zoom, pageStartDip, pageEndDip);
 
     public static DocumentRulerVerticalMetrics? TryBuildVerticalMetrics(
         PageSettings page,
@@ -64,7 +65,7 @@ public static class DocumentRulerInteractionPlanner
         ArgumentNullException.ThrowIfNull(metrics);
         ArgumentNullException.ThrowIfNull(formatting);
         tabIndex = -1;
-        if (point.X < metrics.ContentStart || point.X > metrics.ContentEnd)
+        if (point.X < metrics.PageStartDip || point.X > metrics.PageEndDip)
             return DocumentRulerDragKind.None;
 
         var leftX = metrics.ContentPointToX(formatting.IndentLeftPt);
@@ -77,6 +78,10 @@ public static class DocumentRulerInteractionPlanner
             return DocumentRulerDragKind.LeftIndent;
         if (Math.Abs(point.X - rightX) <= HitRadiusDip && point.Y >= rulerThicknessDip * 0.45)
             return DocumentRulerDragKind.RightIndent;
+
+        // Margins can contain signed indent handles, but are not tab-stop space.
+        if (point.X < metrics.ContentStart || point.X > metrics.ContentEnd)
+            return DocumentRulerDragKind.None;
 
         for (var i = 0; i < formatting.TabStops.Count; i++)
         {
@@ -105,17 +110,26 @@ public static class DocumentRulerInteractionPlanner
         DocumentRulerDragKind kind,
         double pointPt) => kind switch
     {
-        DocumentRulerDragKind.LeftIndent =>
-            Indentation.SetIndents(start, SnapPoint(pointPt), start.IndentRightPt, start.FirstLineIndentPt),
-        DocumentRulerDragKind.FirstLineIndent =>
-            Indentation.SetIndents(
-                start,
-                start.IndentLeftPt,
-                start.IndentRightPt,
-                Math.Max(-start.IndentLeftPt, SnapSignedPoint(pointPt - start.IndentLeftPt))),
-        DocumentRulerDragKind.RightIndent =>
-            Indentation.SetIndents(start, start.IndentLeftPt, SnapPoint(pointPt), start.FirstLineIndentPt),
+        DocumentRulerDragKind.LeftIndent => start with
+            { IndentLeftPt = SnapSignedPoint(pointPt), IndentLeftIsSet = true },
+        DocumentRulerDragKind.FirstLineIndent => start with
+            { FirstLineIndentPt = SnapSignedPoint(pointPt - start.IndentLeftPt), FirstLineIndentIsSet = true },
+        DocumentRulerDragKind.RightIndent => start with
+            { IndentRightPt = SnapSignedPoint(pointPt), IndentRightIsSet = true },
         _ => start
+    };
+
+    /// <summary>Apply a planned drag to each selected paragraph without replacing its other edges.</summary>
+    public static ParagraphFormatting ApplyDraggedIndent(
+        ParagraphFormatting target, ParagraphFormatting planned, DocumentRulerDragKind kind) => kind switch
+    {
+        DocumentRulerDragKind.LeftIndent => target with
+        { IndentLeftPt = planned.IndentLeftPt, IndentLeftIsSet = true },
+        DocumentRulerDragKind.RightIndent => target with
+        { IndentRightPt = planned.IndentRightPt, IndentRightIsSet = true },
+        DocumentRulerDragKind.FirstLineIndent => target with
+        { FirstLineIndentPt = planned.FirstLineIndentPt, FirstLineIndentIsSet = true },
+        _ => target
     };
 
     public static IReadOnlyList<TabStop> MoveOrAddTabStop(
@@ -206,13 +220,14 @@ public enum DocumentRulerDragKind
 
 public readonly record struct DocumentRulerPoint(double X, double Y);
 
-public sealed record DocumentRulerHorizontalMetrics(double ContentStart, double ContentEnd, double Zoom)
+public sealed record DocumentRulerHorizontalMetrics(double ContentStart, double ContentEnd, double Zoom,
+    double PageStartDip = double.NegativeInfinity, double PageEndDip = double.PositiveInfinity)
 {
     public double XToContentPoint(double x) =>
         Math.Clamp(
             (x - ContentStart) / (PageLayout.DipPerPoint * Zoom),
-            0,
-            Math.Max(0, (ContentEnd - ContentStart) / (PageLayout.DipPerPoint * Zoom)));
+            (PageStartDip - ContentStart) / (PageLayout.DipPerPoint * Zoom),
+            (PageEndDip - ContentStart) / (PageLayout.DipPerPoint * Zoom));
 
     public double ContentPointToX(double pointPt) =>
         ContentStart + PageLayout.PointsToDip(pointPt) * Zoom;

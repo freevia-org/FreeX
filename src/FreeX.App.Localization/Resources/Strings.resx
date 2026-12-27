@@ -22271,4 +22271,25 @@ and {0} more.</value>
   <data name="QuickAnalysis_PivotPreviewTruncated" xml:space="preserve">
     <value>Additional rows or columns</value>
   </data>
+  <data name="ChartFormatPane_TickInside" xml:space="preserve">
+    <value>Inside</value>
+  </data>
+  <data name="ChartFormatPane_TickOutside" xml:space="preserve">
+    <value>Outside</value>
+  </data>
+  <data name="ChartFormatPane_TickCross" xml:space="preserve">
+    <value>Cross</value>
+  </data>
+  <data name="ChartFormatPane_AxisLabelAngle" xml:space="preserve">
+    <value>Label _angle</value>
+  </data>
+  <data name="ChartFormatPane_MajorTickMarks" xml:space="preserve">
+    <value>_Major tick marks</value>
+  </data>
+  <data name="ChartFormatPane_MinorTickMarks" xml:space="preserve">
+    <value>M_inor tick marks</value>
+  </data>
+  <data name="ChartFormatPane_AxisMinorUnit" xml:space="preserve">
+    <value>Minor u_nit</value>
+  </data>
 </root>

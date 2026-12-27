@@ -2529,7 +2529,7 @@ public static partial class AvaloniaRibbonRenderer
         };
         box.TemplateApplied += (_, args) =>
         {
-            if (MacOsChromeParity)
+            if (MacOsChromeParity || OperatingSystem.IsLinux())
                 CompactEditableComboParts(box, args.NameScope);
             if (args.NameScope.Find<TextBox>("PART_EditableTextBox") is { } editor)
             {

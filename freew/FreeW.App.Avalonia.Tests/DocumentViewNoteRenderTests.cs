@@ -829,6 +829,191 @@ public sealed class DocumentViewNoteRenderTests
     }
 
     [Fact]
+    public async Task NestedDiagonalSurface_RetainsOriginalGeometryAndInheritsExactRowClip()
+    {
+        var ran = await OnUiThread(() =>
+        {
+            var inner = Table.Create(1, 1);
+            inner.Rows[0].Cells[0].Borders = new CellBorders
+            {
+                TopLeftToBottomRight = new CellBorderEdge(BorderLineStyle.Single, "#123456", 1)
+            };
+            inner.Rows[0].Cells[0].Paragraphs[0].Runs.Add(new Run(string.Join("\n", Enumerable.Repeat("overflow", 12))));
+            var outer = Table.Create(1, 1);
+            outer.Rows[0].HeightRule = TableRowHeightRule.Exact;
+            outer.Rows[0].HeightPt = 24;
+            outer.Rows[0].Cells[0].NestedTables.Add(inner);
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            doc.Blocks.Add(outer);
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 1200));
+            var surface = view.TableSurfacesForTest.Single(s => s.Diagonals == 1);
+            surface.ClipTop.Should().NotBeNull();
+            surface.ClipBottom.Should().NotBeNull();
+            surface.Rect.Bottom.Should().BeGreaterThan(surface.ClipBottom!.Value);
+            var stops = view.NestedCaretStopsForTest.Where(s => s.Text.Contains("overflow")).ToArray();
+            stops.Should().NotBeEmpty();
+            stops.Should().OnlyContain(s => s.Point.Y < surface.ClipBottom.Value);
+        });
+        ran.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task NestedWrappedField_ExposesOnlyAuthoredOffsetsOnEveryVisibleLine()
+    {
+        var ran = await OnUiThread(() =>
+        {
+            var field = Run.ComplexFieldRun(" MERGEFIELD Example ", string.Join(" ", Enumerable.Repeat("field", 100)));
+            field.ComplexField = field.ComplexField!.WithLock(true);
+            var paragraph = new Paragraph { Runs = { new Run("prefix "), field, new Run(" suffix") } };
+            var inner = Table.Create(1, 1);
+            inner.Rows[0].Cells[0].Paragraphs.Clear();
+            inner.Rows[0].Cells[0].Paragraphs.Add(paragraph);
+            var outer = Table.Create(1, 1);
+            outer.Rows[0].Cells[0].NestedTables.Add(inner);
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            doc.Blocks.Add(outer);
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 1200));
+            var stops = view.NestedCaretStopsForTest.Where(s => s.Text == paragraph.PlainText).ToArray();
+            var start = "prefix ".Length;
+            var end = start + field.Text.Length;
+            stops.Select(s => s.Point.Y).Distinct().Count().Should().BeGreaterThan(2);
+            stops.Should().NotContain(s => s.Offset > start && s.Offset < end);
+            stops.Where(s => s.Offset == start).Select(s => s.Point.Y).Distinct().Count().Should().BeGreaterThan(1);
+            stops.Should().Contain(s => s.Offset == end);
+        });
+        ran.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task NestedBidiLinksAndAutomation_RespectExactRowClip()
+    {
+        var ran = await OnUiThread(() =>
+        {
+            var inner = Table.Create(1, 1);
+            var paragraph = inner.Rows[0].Cells[0].Paragraphs[0];
+            paragraph.Runs.Clear();
+            paragraph.Runs.Add(new Run(string.Join("\n", Enumerable.Repeat("\u05E9\u05DC\u05D5\u05DD", 12)))
+            { HyperlinkUrl = "https://example.test/" });
+            var outer = Table.Create(1, 1);
+            outer.Rows[0].HeightRule = TableRowHeightRule.Exact;
+            outer.Rows[0].HeightPt = 24;
+            outer.Rows[0].Cells[0].NestedTables.Add(inner);
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            doc.Blocks.Add(outer);
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 1200));
+            var clips = view.NestedBidiClipsForTest;
+            clips.Should().NotBeEmpty();
+            var top = clips.First(c => c.ClipTop.HasValue).ClipTop!.Value;
+            var bottom = clips.First(c => c.ClipBottom.HasValue).ClipBottom!.Value;
+            var text = view.NestedAutomationTextForTest.Where(t => t.Text == paragraph.PlainText).ToArray();
+            text.Should().NotBeEmpty();
+            view.NestedLinkBoundsForTest.Should().NotBeEmpty();
+            foreach (var rect in text.Select(t => t.Bounds).Concat(view.NestedLinkBoundsForTest))
+            {
+                rect.Top.Should().BeGreaterThanOrEqualTo(top);
+                rect.Bottom.Should().BeLessThanOrEqualTo(bottom);
+            }
+        });
+        ran.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task NestedWrappedFieldAutomation_MapsEveryFragmentToAuthoredRange()
+    {
+        var ran = await OnUiThread(() =>
+        {
+            var field = Run.ComplexFieldRun(" MERGEFIELD Example ", string.Join(" ", Enumerable.Repeat("field", 100)));
+            field.ComplexField = field.ComplexField!.WithLock(true);
+            var paragraph = new Paragraph { Runs = { new Run("prefix "), field, new Run(" suffix") } };
+            var inner = Table.Create(1, 1);
+            inner.Rows[0].Cells[0].Paragraphs.Clear();
+            inner.Rows[0].Cells[0].Paragraphs.Add(paragraph);
+            var outer = Table.Create(1, 1);
+            outer.Rows[0].Cells[0].NestedTables.Add(inner);
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            doc.Blocks.Add(outer);
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 1200));
+            var fragments = view.NestedAutomationTextForTest.Where(t => t.Text == paragraph.PlainText
+                && t.Start == "prefix ".Length && t.Length == field.Text.Length).ToArray();
+            fragments.Select(t => t.Bounds.Y).Distinct().Count().Should().BeGreaterThan(2);
+            view.NestedAutomationTextForTest.Where(t => t.Text == paragraph.PlainText)
+                .Should().OnlyContain(t => t.Start >= 0 && t.Start + t.Length <= paragraph.PlainText.Length);
+        });
+        ran.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task NestedConsecutiveHardBreaks_KeepBlankLineAtAuthoredOffset()
+    {
+        var ran = await OnUiThread(() =>
+        {
+            var paragraph = new Paragraph { Runs = { new Run("a\n\nb") } };
+            var inner = Table.Create(1, 1);
+            inner.Rows[0].Cells[0].Paragraphs.Clear();
+            inner.Rows[0].Cells[0].Paragraphs.Add(paragraph);
+            var outer = Table.Create(1, 1);
+            outer.Rows[0].Cells[0].NestedTables.Add(inner);
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            doc.Blocks.Add(outer);
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 1200));
+            var stops = view.NestedCaretStopsForTest.Where(s => s.Text == paragraph.PlainText).ToArray();
+            var first = stops.First(s => s.Offset == 0).Point;
+            var blank = stops.First(s => s.Offset == 2).Point;
+            var last = stops.First(s => s.Offset == 3).Point;
+            blank.Y.Should().BeGreaterThan(first.Y);
+            last.Y.Should().BeGreaterThan(blank.Y);
+            stops.Where(s => s.Point.Y == blank.Y).Select(s => s.Offset).Should().OnlyContain(offset => offset == 2);
+        });
+        ran.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task NestedEmptyHardBreakLine_UsesItsOwnAuthoredBoundary()
+    {
+        var ran = await OnUiThread(() =>
+        {
+            var paragraph = new Paragraph { Runs = { new Run("a\n"), new Run("") { FootnoteId = 1 }, new Run("\nb") } };
+            var inner = Table.Create(1, 1);
+            inner.Rows[0].Cells[0].Paragraphs.Clear();
+            inner.Rows[0].Cells[0].Paragraphs.Add(paragraph);
+            var outer = Table.Create(1, 1);
+            outer.Rows[0].Cells[0].NestedTables.Add(inner);
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            doc.Blocks.Add(outer);
+            doc.Footnotes[1] = new Footnote(1, "blank line note");
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 1200));
+            var stops = view.NestedCaretStopsForTest.Where(stop => stop.Text == paragraph.PlainText).ToArray();
+            var first = stops.First(stop => stop.Offset == 0).Point;
+            var blank = stops.First(stop => stop.Offset == 2).Point;
+            var last = stops.First(stop => stop.Offset == 3).Point;
+            blank.Y.Should().BeGreaterThan(first.Y);
+            last.Y.Should().BeGreaterThan(blank.Y);
+            var lines = view.NoteRenderItems.GroupBy(item => item.Y)
+                .Select(line => string.Concat(line.OrderBy(item => item.X).Select(item => item.Text)));
+            lines.Should().Contain(line => line.Contains("blank line note"));
+        });
+        ran.Should().BeTrue();
+    }
+
+    [Fact]
     public async Task Nested_cell_note_reference_is_hit_testable()
     {
         var ran = await OnUiThread(() =>
