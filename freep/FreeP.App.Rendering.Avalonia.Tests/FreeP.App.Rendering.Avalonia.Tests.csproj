@@ -9,6 +9,8 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <Compile Include="../TestSupport/PictureColorEffectParityFixture.cs"
+             Link="TestSupport/PictureColorEffectParityFixture.cs" />
     <PackageReference Include="Avalonia.Headless" />
     <PackageReference Include="Avalonia.Skia" />
     <PackageReference Include="coverlet.collector" />

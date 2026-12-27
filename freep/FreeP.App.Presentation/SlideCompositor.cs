@@ -3167,6 +3167,7 @@ public static class SlideCompositor
             // Wave 22B: text columns
             ColumnCount = Math.Max(1, body.ColumnCount),
             ColumnSpacingDip = body.ColumnSpacingEmu > 0 ? body.ColumnSpacingEmu / EmuPerDip : 0.0,
+            RightToLeftColumns = body.RightToLeftColumns == true,
         };
     }
 

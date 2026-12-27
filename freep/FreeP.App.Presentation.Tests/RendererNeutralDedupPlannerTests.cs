@@ -835,6 +835,30 @@ public sealed class RendererNeutralDedupPlannerTests
 
         plan.SourceRectPixels.Should().Be(new PictureSourceRectPixels(500, 0, 600, 900));
         plan.HasCrop.Should().BeTrue();
+        plan.ReflectionSourceRectPixels.Should().Be(plan.SourceRectPixels);
+    }
+
+    [Fact]
+    public void PictureRenderPlanner_ReflectionUsesVisibleSourceRectangleForAuthoredCropAndNoCrop()
+    {
+        var cropped = PictureRenderPlanner.Plan(new DrawOp.Picture { CropTop = 0.5 }, 4, 4);
+        cropped.ReflectionSourceRectPixels.Should().Be(new PictureSourceRectPixels(0, 2, 4, 2));
+
+        var full = PictureRenderPlanner.Plan(new DrawOp.Picture(), 4, 4);
+        full.ReflectionSourceRectPixels.Should().Be(new PictureSourceRectPixels(0, 0, 4, 4));
+    }
+
+    [Fact]
+    public void PictureRenderPlanner_ReflectionUsesDerivedCoverCrop()
+    {
+        var plan = PictureRenderPlanner.Plan(new DrawOp.Picture
+        {
+            IsCover = true,
+            DestDip = new LayoutRect(0, 0, 2, 4),
+        }, 4, 4);
+
+        plan.ReflectionSourceRectPixels.Should().Be(plan.SourceRectPixels);
+        plan.ReflectionSourceRectPixels.Should().Be(new PictureSourceRectPixels(1, 0, 2, 4));
     }
 
     [Fact]

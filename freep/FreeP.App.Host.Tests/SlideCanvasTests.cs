@@ -1610,6 +1610,57 @@ public sealed class SlideCanvasTests
                 "shape, not just round-trip through the model/render-plan");
     }
 
+    [StaFact]
+    public void SlideCanvas_PictureReflection_UsesAuthoredCropWithoutLeakingCroppedColors()
+    {
+        const int width = 120, height = 100;
+        var presentation = Presentation.CreateEmpty();
+        presentation.SlideSizeCxEmu = width * 9525L;
+        presentation.SlideSizeCyEmu = height * 9525L;
+        var slide = presentation.Slides[0];
+        slide.Background = new ShapeFill.Solid(SrgbColor.White);
+        slide.Shapes.Clear();
+        slide.Shapes.Add(new SlideShape
+        {
+            Id = 1, Kind = SlideShapeKind.Picture,
+            OffsetXEmu = 20 * 9525L, OffsetYEmu = 10 * 9525L,
+            ExtentCxEmu = 80 * 9525L, ExtentCyEmu = 30 * 9525L,
+            Picture = new ImagePart { Bytes = ThreeBandPng(), ContentType = "image/png" },
+            PictureFormat = new PictureFormat { CropTop = 1d / 3, CropBottom = 1d / 3 },
+            Effects = new ShapeEffects { Reflection = new ReflectionInfo
+                { BlurRadEmu = 0, DistEmu = 0, StartAlpha = 100000, EndPos = 100000, ScaleYPercent = -100 } },
+            Outline = ShapeOutline.None.Instance,
+        });
+        var canvas = new SlideCanvas { Presentation = presentation, Slide = slide };
+        canvas.Measure(new Size(width, height)); canvas.Arrange(new Rect(0, 0, width, height)); canvas.UpdateLayout();
+        var bitmap = new RenderTargetBitmap(width, height, 96, 96, PixelFormats.Pbgra32);
+        bitmap.Render(canvas);
+        var pixels = new byte[width * height * 4]; bitmap.CopyPixels(pixels, width * 4, 0);
+        static (byte B, byte G, byte R) At(byte[] p, int x, int y)
+        { var i = (y * width + x) * 4; return (p[i], p[i + 1], p[i + 2]); }
+
+        At(pixels, 60, 20).G.Should().BeGreaterThan(100);
+        var reflected = Enumerable.Range(41, 20).Select(y => At(pixels, 60, y)).ToArray();
+        reflected.Should().Contain(p => p.G > 35 && p.G > p.R * 1.4 && p.G > p.B * 1.4);
+        reflected.Should().NotContain(p => p.R > 35 && p.R > p.G * 1.4);
+        reflected.Should().NotContain(p => p.B > 35 && p.B > p.G * 1.4);
+    }
+
+    private static byte[] ThreeBandPng()
+    {
+        var visual = new DrawingVisual();
+        using (var context = visual.RenderOpen())
+        {
+            context.DrawRectangle(Brushes.Red, null, new Rect(0, 0, 12, 4));
+            context.DrawRectangle(Brushes.Green, null, new Rect(0, 4, 12, 4));
+            context.DrawRectangle(Brushes.Blue, null, new Rect(0, 8, 12, 4));
+        }
+        var bitmap = new RenderTargetBitmap(12, 12, 96, 96, PixelFormats.Pbgra32);
+        bitmap.Render(visual);
+        var encoder = new PngBitmapEncoder(); encoder.Frames.Add(BitmapFrame.Create(bitmap));
+        using var stream = new MemoryStream(); encoder.Save(stream); return stream.ToArray();
+    }
+
     /// <summary>
     /// Renders a plain white-background canvas with a single opaque-red 200x100 dip rectangle
     /// at the origin, optionally carrying a strong, unblurred, undistanced reflection

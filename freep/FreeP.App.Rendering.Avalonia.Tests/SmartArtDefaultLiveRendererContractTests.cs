@@ -5,6 +5,23 @@ namespace FreeP.App.Rendering.Avalonia.Tests;
 public sealed class SmartArtDefaultLiveRendererContractTests
 {
     [Fact]
+    public void WpfAndAvaloniaOrgChartRendering_ConsumeTheSameSharedShapePlan()
+    {
+        var root = TestWorkspaceFileLocator.FindDirectoryContainingFileFromBaseDirectory("FreeP.slnx");
+        var wpfSource = File.ReadAllText(Path.Combine(root, "freep", "FreeP.App.Rendering.Wpf", "SlideCanvas.cs"));
+        var avaloniaSource = File.ReadAllText(Path.Combine(root, "freep", "FreeP.App.Rendering.Avalonia", "SlideCanvas.cs"));
+
+        foreach (var source in new[] { wpfSource, avaloniaSource })
+        {
+            source.Should().Contain("SlideCompositor.Compose(");
+            source.Should().Contain("case DrawOp.Shape shape:");
+            source.Should().Contain("RenderShape(");
+            source.Should().NotContain("SmartArtLayoutEngine.Layout(",
+                "org-chart geometry is produced once by the shared compositor, not by either renderer");
+        }
+    }
+
+    [Fact]
     public void AvaloniaSlideCanvas_ConsumesSharedCompositorForSmartArtDrawOps()
     {
         var root = TestWorkspaceFileLocator.FindDirectoryContainingFileFromBaseDirectory("FreeP.slnx");

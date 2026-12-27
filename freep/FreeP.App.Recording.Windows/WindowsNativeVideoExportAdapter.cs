@@ -192,18 +192,32 @@ public sealed class WindowsNativeVideoExportAdapter : ILinuxVideoExportAdapter
                 .AsTask(cancellationToken)
                 .ConfigureAwait(false);
             stage.Set("rendering MediaComposition to MP4");
-            var encodingQuality = workspace.Package.Frames[0].HeightPx >= 1080
-                ? VideoEncodingQuality.HD1080p
-                : VideoEncodingQuality.HD720p;
             await composition.RenderToFileAsync(
                     outputFile,
                     MediaTrimmingPreference.Precise,
-                    MediaEncodingProfile.CreateMp4(encodingQuality))
+                    CreateEncodingProfile(workspace.Package.Plan.ExportPlan.Quality))
                 .AsTask(cancellationToken)
                 .ConfigureAwait(false);
 
             return PresentationVideoExportBackendResult.Encoded(
                 capability.EncoderName ?? ExecutablePath);
         }
+    }
+
+    internal static MediaEncodingProfile CreateEncodingProfile(PresentationVideoQualityDescriptor quality)
+    {
+        ArgumentNullException.ThrowIfNull(quality);
+        var encodingQuality = quality.Quality switch
+        {
+            PresentationVideoQualityKind.UltraHd => VideoEncodingQuality.Uhd2160p,
+            PresentationVideoQualityKind.FullHd => VideoEncodingQuality.HD1080p,
+            PresentationVideoQualityKind.Hd => VideoEncodingQuality.HD720p,
+            PresentationVideoQualityKind.Standard => VideoEncodingQuality.Wvga,
+            _ => throw new ArgumentOutOfRangeException(nameof(quality), quality.Quality, "Unsupported video quality."),
+        };
+        var profile = MediaEncodingProfile.CreateMp4(encodingQuality);
+        profile.Video.Width = checked((uint)quality.WidthPx);
+        profile.Video.Height = checked((uint)quality.HeightPx);
+        return profile;
     }
 }

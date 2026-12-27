@@ -1146,14 +1146,17 @@ public static class SmartArtLayoutEngine
         if (height <= 0 || availableWidth <= 0)
             return null;
 
-        // ShapeGeometryBuilder's Chevron preset uses a 24% notch. Advancing by the
-        // remaining 76% makes the next notch receive the preceding tip, which gives
-        // every admitted variant the same evidence-backed interlocking geometry.
+        // ShapeGeometryBuilder's Chevron preset measures notch depth against the
+        // smaller shape dimension, so the horizontal notch fraction changes when
+        // stages are wider than they are tall.
         const double ChevronOverlap = 0.24;
-        double overlap = ChevronOverlap;
-        double denominator = nodes.Count - ((nodes.Count - 1) * overlap);
-        long stageWidth = (long)(availableWidth / denominator);
-        long step = (long)(stageWidth * (1.0 - overlap));
+        double widthAtHeightLimit = availableWidth /
+            (nodes.Count - ((nodes.Count - 1) * ChevronOverlap));
+        long stageWidth = widthAtHeightLimit <= height
+            ? (long)widthAtHeightLimit
+            : (long)((availableWidth + (nodes.Count - 1) * height * ChevronOverlap) / nodes.Count);
+        long notchDepth = (long)Math.Round(Math.Min(stageWidth, height) * ChevronOverlap);
+        long step = stageWidth - notchDepth;
         if (stageWidth <= 0 || step <= 0 || stageWidth < 6_000L || step < 4_000L)
             return null;
 

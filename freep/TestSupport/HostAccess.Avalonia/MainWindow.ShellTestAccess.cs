@@ -51,6 +51,8 @@ public sealed partial class MainWindow
 
     internal bool SlideCanvasFocusedForTests => _slideCanvas.IsFocused;
 
+    internal Control SlideCanvasForTests => _slideCanvas;
+
     internal IReadOnlyList<MenuItem> RibbonKeyTipRenderedMenuItemsForTests =>
         _ribbonKeyTipRenderedMenuItems ?? Array.Empty<MenuItem>();
 

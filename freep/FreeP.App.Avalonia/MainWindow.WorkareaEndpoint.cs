@@ -12,6 +12,7 @@ public sealed partial class MainWindow
                 BeforePresentationReplaced = () => _findReplaceDialog?.Close(),
                 BindEditor = BindWorkareaEditor,
                 ResetAnimationSession = () => _animationPaneSession.Reset(),
+                ResetReviewSession = () => _reviewWorkflowSession.ResetForReplacedPresentation(),
                 HideTransientPickers = HideTransientPickers,
                 BeforeEditorChanged = () =>
                     RecordStartupObservation("editor-changed-before-mark"),

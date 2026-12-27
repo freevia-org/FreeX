@@ -629,7 +629,8 @@ public static class TextLayoutPlanner
             // GetLineSpacingScale's storedScale term.
             LnSpcReduction = 0.0,
             ColumnCount = text.ColumnCount,
-            ColumnSpacingDip = text.ColumnSpacingDip
+            ColumnSpacingDip = text.ColumnSpacingDip,
+            RightToLeftColumns = text.RightToLeftColumns
         };
     }
 
@@ -1262,7 +1263,7 @@ public static class TextLayoutPlanner
     {
         int column = 0;
         double currentY = layout.Area.Y;
-        double columnX = layout.Area.X;
+        double columnX = GetColumnX(text, layout, 0);
         double columnBottom = layout.Area.Y + layout.Area.Height;
 
         var placements = new List<TextParagraphPlacement>(paragraphs.Count);
@@ -1275,7 +1276,7 @@ public static class TextLayoutPlanner
                 column < layout.ColumnCount - 1)
             {
                 column++;
-                columnX = layout.Area.X + column * (layout.ColumnWidthDip + layout.ColumnSpacingDip);
+                columnX = GetColumnX(text, layout, column);
                 currentY = layout.Area.Y;
             }
 
@@ -1284,7 +1285,7 @@ public static class TextLayoutPlanner
             double paragraphX = columnX + resolvedParagraph.IndentDip;
             placements.Add(new TextParagraphPlacement(
                 paragraph.ParagraphIndex,
-                column,
+                GetPhysicalColumnIndex(text, layout, column),
                 paragraphX,
                 currentY,
                 Math.Max(1, layout.ColumnWidthDip - resolvedParagraph.IndentDip),
@@ -1442,7 +1443,7 @@ public static class TextLayoutPlanner
     {
         int column = 0;
         double currentY = layout.Area.Y;
-        double columnX = layout.Area.X;
+        double columnX = GetColumnX(text, layout, 0);
         double columnBottom = layout.Area.Y + layout.Area.Height;
 
         var placements = new List<TextColumnLinePlacement>(lines.Count);
@@ -1455,7 +1456,7 @@ public static class TextLayoutPlanner
                 column < layout.ColumnCount - 1)
             {
                 column++;
-                columnX = layout.Area.X + column * (layout.ColumnWidthDip + layout.ColumnSpacingDip);
+                columnX = GetColumnX(text, layout, column);
                 currentY = layout.Area.Y;
             }
 
@@ -1465,7 +1466,7 @@ public static class TextLayoutPlanner
             placements.Add(new TextColumnLinePlacement(
                 line.ParagraphIndex,
                 line.LineIndex,
-                column,
+                GetPhysicalColumnIndex(text, layout, column),
                 paragraphX,
                 currentY,
                 Math.Max(1, layout.ColumnWidthDip - paragraph.IndentDip),
@@ -1475,6 +1476,19 @@ public static class TextLayoutPlanner
 
         return placements;
     }
+
+    private static int GetPhysicalColumnIndex(
+        ResolvedTextLayout text,
+        TextColumnLayout layout,
+        int flowColumn) =>
+        text.RightToLeftColumns ? layout.ColumnCount - 1 - flowColumn : flowColumn;
+
+    private static double GetColumnX(
+        ResolvedTextLayout text,
+        TextColumnLayout layout,
+        int flowColumn) =>
+        layout.Area.X + GetPhysicalColumnIndex(text, layout, flowColumn)
+        * (layout.ColumnWidthDip + layout.ColumnSpacingDip);
 
     private static (
         List<TextParagraphMeasure> Measures,

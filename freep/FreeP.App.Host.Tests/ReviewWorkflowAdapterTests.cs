@@ -277,6 +277,85 @@ public sealed class ReviewWorkflowAdapterTests
     }
 
     [StaFact]
+    public void MainWindow_ProofingSelection_ClearsWhenRequestedRowNoLongerExists()
+    {
+        var window = new MainWindow(new FreePOptions(), messageService: TestUserMessageService.DiscardUnsavedChanges);
+        try
+        {
+            window.Editor.CurrentSlide!.Title = "Title eror";
+            window.Editor.CurrentSlide.Shapes.Add(new SlideShape { Id = 724, Name = "Body", Text = "Body teh" });
+            window.ShowProofingPane();
+            window.SelectProofingIssueRow(1).SelectedRow!.Text.Should().Be("teh");
+
+            window.Editor.CurrentSlide.Shapes.Clear();
+            var unresolved = window.SelectProofingIssueRow(1);
+
+            unresolved.SelectedRow.Should().BeNull();
+            unresolved.SelectedRowIndex.Should().Be(-1);
+            window.ProofingPaneSelectedIssueCount.Should().Be(0);
+
+            window.RefreshReviewWorkflowPlans();
+            window.ProofingPaneSelectedIssueCount.Should().Be(0);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [StaFact]
+    public void MainWindow_SlideChange_KeepsIgnoredProofingIssues()
+    {
+        var window = new MainWindow(new FreePOptions(), messageService: TestUserMessageService.DiscardUnsavedChanges);
+        try
+        {
+            window.Editor.CurrentSlide!.Title = "Title eror";
+            window.ShowProofingPane();
+            window.IgnoreSelectedProofingIssue().IssueCount.Should().Be(0);
+
+            window.Editor.InsertSlide();
+            window.Editor.SelectSlide(0);
+
+            window.ShowProofingPane().IssueCount.Should().Be(0);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [StaFact]
+    public void MainWindow_LoadModel_ResetsVisibleProofingPaneReviewState()
+    {
+        var window = new MainWindow(
+            new FreePOptions(),
+            messageService: TestUserMessageService.DiscardUnsavedChanges,
+            proofingDictionaryStore: new PresentationCustomDictionaryStore(storePath: null));
+        try
+        {
+            window.Editor.CurrentSlide!.Title = "Title eror";
+            window.ShowProofingPane();
+            window.IgnoreSelectedProofingIssue();
+            window.LastProofingPanePlan!.IssueCount.Should().Be(0);
+
+            var replacement = Presentation.CreateEmpty();
+            replacement.Slides[0].Title = "Title eror";
+            window.LoadModel(replacement);
+
+            window.IsProofingPaneVisible.Should().BeTrue();
+            window.LastProofingPanePlan!.Rows.Should().ContainSingle(row => row.Text == "eror");
+            window.ProofingPaneSelectedIssueCount.Should().Be(1);
+
+            window.RefreshReviewWorkflowPlans();
+            window.ProofingPaneSelectedIssueCount.Should().Be(1);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [StaFact]
     public void MainWindow_ProofingAddToDictionary_UsesSharedSessionState()
     {
         // An in-memory (null-path) dictionary store keeps this test deterministic across runs -- the
