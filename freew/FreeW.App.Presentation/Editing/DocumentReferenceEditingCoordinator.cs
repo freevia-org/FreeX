@@ -516,10 +516,10 @@ public sealed class DocumentReferenceEditingCoordinator
             {
                 foreach (var owner in owners)
                 {
-                    var plan = BibliographyRegionPlanner.BuildNativeRefreshPlans(document)
+                    var nativePlan = BibliographyRegionPlanner.BuildNativeRefreshPlans(document)
                         .First(item => ReferenceEquals(item.Owner, owner));
-                    var result = ApplyGeneratedReferenceRegion(caret, plan.DeleteIndicesDescending,
-                        plan.InsertIndex, plan.Paragraphs, UpdateBibliographyUndoLabel);
+                    var result = ApplyGeneratedReferenceRegion(caret, nativePlan.DeleteIndicesDescending,
+                        nativePlan.InsertIndex, nativePlan.Paragraphs, UpdateBibliographyUndoLabel);
                     if (!result.Applied) continue;
                     caret = result.Caret;
                     deleted += result.Region.DeletedCount;
