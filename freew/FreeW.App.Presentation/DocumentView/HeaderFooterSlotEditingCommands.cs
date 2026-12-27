@@ -1,0 +1,58 @@
+using FreeW.App.Presentation.Ribbon;
+using FreeW.Core.Model;
+
+namespace FreeW.App.Presentation.DocumentView;
+
+/// <summary>Materializes a virtual header or footer slot as an undoable edit.</summary>
+public sealed class SetHeaderFooterSlotCommand(
+    SectionHeadersFooters store, HeaderFooterSlotKind slot, HeaderFooter value) : IDocumentCommand
+{
+    private HeaderFooter? _previous;
+    public string Label => "Create header/footer";
+    public void Apply(IDocumentCommandContext context)
+    {
+        _previous = HeaderFooterDialogPlanner.GetSlot(store, slot);
+        HeaderFooterDialogPlanner.SetSlot(store, slot, value);
+    }
+    public void Revert(IDocumentCommandContext context) =>
+        HeaderFooterDialogPlanner.SetSlot(store, slot, _previous);
+}
+
+/// <summary>Edits one header/footer paragraph while retaining its prior formatting and boundaries for undo.</summary>
+public sealed class EditHeaderFooterModelParagraphCommand(
+    SectionHeadersFooters store, HeaderFooterSlotKind slot, int index, Action<Paragraph> edit) : IDocumentCommand
+{
+    private List<Run>? _runs;
+    private ParagraphFormatting? _formatting;
+    private string? _style;
+    private List<BookmarkBoundary>? _bookmarks;
+    private List<PermissionBoundary>? _permissions;
+    public string Label => "Edit header/footer";
+    public void Apply(IDocumentCommandContext context)
+    {
+        if (HeaderFooterDialogPlanner.GetSlot(store, slot) is not { } story || index < 0 || index >= story.Paragraphs.Count)
+            return;
+        var paragraph = story.Paragraphs[index];
+        _runs = [.. paragraph.Runs];
+        _formatting = paragraph.Formatting;
+        _style = paragraph.StyleId;
+        _bookmarks = [.. paragraph.BookmarkBoundaries];
+        _permissions = [.. paragraph.PermissionBoundaries];
+        edit(paragraph);
+    }
+    public void Revert(IDocumentCommandContext context)
+    {
+        if (_runs is null || HeaderFooterDialogPlanner.GetSlot(store, slot) is not { } story
+            || index < 0 || index >= story.Paragraphs.Count)
+            return;
+        var paragraph = story.Paragraphs[index];
+        paragraph.Runs.Clear();
+        paragraph.Runs.AddRange(_runs);
+        paragraph.Formatting = _formatting!;
+        paragraph.StyleId = _style;
+        paragraph.BookmarkBoundaries.Clear();
+        if (_bookmarks is not null) paragraph.BookmarkBoundaries.AddRange(_bookmarks);
+        paragraph.PermissionBoundaries.Clear();
+        if (_permissions is not null) paragraph.PermissionBoundaries.AddRange(_permissions);
+    }
+}

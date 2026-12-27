@@ -2625,44 +2625,6 @@ public sealed partial class DocumentView : Control
         CaretMoved?.Invoke();
     }
 
-    private sealed class EditHeaderFooterModelParagraphCommand(
-        SectionHeadersFooters store, HeaderFooterSlotKind slot, int index, Action<Paragraph> edit) : IDocumentCommand
-    {
-        private List<Run>? _runs;
-        private ParagraphFormatting? _formatting;
-        private string? _style;
-        private List<BookmarkBoundary>? _bookmarks;
-        private List<PermissionBoundary>? _permissions;
-        public string Label => "Edit header/footer";
-        public void Apply(IDocumentCommandContext context)
-        {
-            if (HeaderFooterDialogPlanner.GetSlot(store, slot) is not { } story || index < 0 || index >= story.Paragraphs.Count)
-                return;
-            var paragraph = story.Paragraphs[index];
-            _runs = [.. paragraph.Runs];
-            _formatting = paragraph.Formatting;
-            _style = paragraph.StyleId;
-            _bookmarks = [.. paragraph.BookmarkBoundaries];
-            _permissions = [.. paragraph.PermissionBoundaries];
-            edit(paragraph);
-        }
-        public void Revert(IDocumentCommandContext context)
-        {
-            if (_runs is null || HeaderFooterDialogPlanner.GetSlot(store, slot) is not { } story
-                || index < 0 || index >= story.Paragraphs.Count)
-                return;
-            var paragraph = story.Paragraphs[index];
-            paragraph.Runs.Clear();
-            paragraph.Runs.AddRange(_runs);
-            paragraph.Formatting = _formatting!;
-            paragraph.StyleId = _style;
-            paragraph.BookmarkBoundaries.Clear();
-            if (_bookmarks is not null) paragraph.BookmarkBoundaries.AddRange(_bookmarks);
-            paragraph.PermissionBoundaries.Clear();
-            if (_permissions is not null) paragraph.PermissionBoundaries.AddRange(_permissions);
-        }
-    }
-
     private void FormatHfParagraphs(Action<Paragraph> edit)
     {
         if (IsEditingLocked || _hfCaret is not { } caret)
@@ -29348,7 +29310,7 @@ public sealed partial class DocumentView : Control
         // absent linked definition. The source story remains untouched until Apply.
         var copy = DocumentModelCloner.CloneHeaderFooter(current, RevisionClonePolicy.Preserve);
         var replacement = HeaderFooterDialogPlanner.AddPageNumberToSlot(copy);
-        _bus.Execute(new SetVirtualHeaderFooterCommand(store, slot, replacement));
+        _bus.Execute(new SetHeaderFooterSlotCommand(store, slot, replacement));
         InvalidateLayoutAndVisual();
         Focus();
     }

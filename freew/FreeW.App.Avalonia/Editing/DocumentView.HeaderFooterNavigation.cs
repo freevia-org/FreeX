@@ -1,4 +1,5 @@
 using FreeW.App.Presentation.Ribbon;
+using FreeW.App.Presentation.DocumentView;
 using FreeW.Core.Model;
 
 namespace FreeW.App.Avalonia.Editing;
@@ -19,22 +20,8 @@ public sealed partial class DocumentView
         var replacement = DocumentModelCloner.CloneHeaderFooter(previous, RevisionClonePolicy.Preserve)
             ?? new HeaderFooter();
         replacement.Paragraphs.Add(new Paragraph());
-        _bus.Execute(new SetVirtualHeaderFooterCommand(store, target.Slot, replacement));
+        _bus.Execute(new SetHeaderFooterSlotCommand(store, target.Slot, replacement));
         return true;
-    }
-
-    private sealed class SetVirtualHeaderFooterCommand(
-        SectionHeadersFooters store, HeaderFooterSlotKind slot, HeaderFooter value) : IDocumentCommand
-    {
-        private HeaderFooter? _previous;
-        public string Label => "Create header/footer";
-        public void Apply(IDocumentCommandContext context)
-        {
-            _previous = HeaderFooterDialogPlanner.GetSlot(store, slot);
-            HeaderFooterDialogPlanner.SetSlot(store, slot, value);
-        }
-        public void Revert(IDocumentCommandContext context) =>
-            HeaderFooterDialogPlanner.SetSlot(store, slot, _previous);
     }
 
     /// <summary>Moves the in-place header/footer caret to the adjacent logical section.</summary>
