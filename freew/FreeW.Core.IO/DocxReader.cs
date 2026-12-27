@@ -1650,15 +1650,21 @@ public static partial class DocxReader
             // commonly appends it to a real header paragraph, so dropping the whole paragraph loses
             // visible header text.
             var preservedParagraph = new XElement(p);
-            var watermarkRuns = preservedParagraph.Descendants(W + "r")
-                .Where(run => run.Descendants(V + "shape")
-                    .Any(shape => shape.Attribute("id")?.Value is
-                        "PowerPlusWaterMarkObject" or "PowerPlusPictureWaterMarkObject")
-                    || run.Descendants(A + "blip")
-                        .Any(blip => blip.Attribute(R + "embed")?.Value == "rIdWatermarkImage"))
-                .ToList();
-            foreach (var run in watermarkRuns)
-                run.Remove();
+            foreach (var run in preservedParagraph.Descendants(W + "r").ToList())
+            {
+                var watermarkDrawings = run.Elements()
+                    .Where(child => child.DescendantsAndSelf(V + "shape").Any(shape =>
+                            shape.Attribute("id")?.Value is { } id
+                            && (id.StartsWith("PowerPlusWaterMarkObject", StringComparison.Ordinal)
+                                || id.StartsWith("PowerPlusPictureWaterMarkObject", StringComparison.Ordinal)))
+                        || child.DescendantsAndSelf(A + "blip")
+                            .Any(blip => blip.Attribute(R + "embed")?.Value == "rIdWatermarkImage"))
+                    .ToList();
+                foreach (var drawing in watermarkDrawings)
+                    drawing.Remove();
+                if (watermarkDrawings.Count > 0 && run.Elements().All(child => child.Name == W + "rPr"))
+                    run.Remove();
+            }
             var authoredEmpty = !p.Descendants(W + "r").Any();
             if (!preservedParagraph.Descendants(W + "r").Any() && !authoredEmpty)
                 continue;
