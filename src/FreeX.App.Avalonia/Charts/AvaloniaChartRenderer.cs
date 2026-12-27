@@ -2332,7 +2332,7 @@ public sealed class AvaloniaChartRenderer
             Text = axis.Title,
             FontFamily = ChartUiFontFamily,
             FontSize = size,
-            FontWeight = FontWeight.SemiBold,
+            FontWeight = FontWeight.Normal,
             Foreground = foreground,
             TextAlignment = TextAlignment.Center,
             RenderTransformOrigin = RelativePoint.Center,
