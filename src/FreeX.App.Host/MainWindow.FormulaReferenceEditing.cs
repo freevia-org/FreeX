@@ -1,17 +1,43 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using FreeX.App.Presentation;
 using FreeX.App.Presentation.FormulaBar;
+using FreeX.Core.Commands;
 using FreeX.Core.Model;
 
 namespace FreeX.App.Host;
 
 public partial class MainWindow
 {
+    private WorksheetSelectionSnapshot? _pendingFormulaEditSelection;
+
+    private void CaptureFormulaEditSelection(CellAddress address)
+    {
+        if (_formulaEditCell == address && _pendingFormulaEditSelection is not null)
+            return;
+
+        var range = SheetGrid.SelectedRange;
+        var areas = SheetGrid.SelectedRanges;
+        if (range is not { } primary || primary.Start.Sheet != address.Sheet ||
+            !(primary.Contains(address) || areas?.Any(area => area.Contains(address)) == true))
+        {
+            _pendingFormulaEditSelection = new WorksheetSelectionSnapshot(
+                address, address, new GridRange(address, address), null);
+            return;
+        }
+
+        var anchor = GetActiveSelectionCell() ?? address;
+        var cursor = _selectionCursor is { } currentCursor && currentCursor.Sheet == address.Sheet
+            ? currentCursor
+            : primary.End;
+        _pendingFormulaEditSelection = new WorksheetSelectionSnapshot(anchor, cursor, primary, areas?.ToArray());
+    }
+
     private void RestoreFormulaEditCellSelection(CellAddress address)
     {
         if (_currentSheetId != address.Sheet)
@@ -22,13 +48,23 @@ public partial class MainWindow
             RefreshSheetTabs();
         }
 
-        SetSelectionRange(new GridRange(address, address), address);
+        if (_pendingFormulaEditSelection is { } selection && selection.Anchor.Sheet == address.Sheet)
+        {
+            ApplyWorksheetSelectionSnapshot(selection);
+            UpdateViewport();
+            FocusSheetGridIfNeeded();
+        }
+        else
+        {
+            SetSelectionRange(new GridRange(address, address), address);
+        }
     }
 
     private void CaptureFormulaEditCell()
     {
         if (_formulaEditCell is null && GetActiveSelectionCell() is { } activeCell)
         {
+            CaptureFormulaEditSelection(activeCell);
             _formulaEditCell = activeCell;
             // freex-cell-editing-modes-F2: mirrors the baseline capture in ShowInlineEditor
             // (MainWindow.Editing.cs) for the other way an edit can start -- clicking straight
@@ -43,6 +79,7 @@ public partial class MainWindow
     private void ClearFormulaRangeEntryState()
     {
         _formulaEditCell = null;
+        _pendingFormulaEditSelection = null;
         _pendingEditBaselineText = null;
         FormulaReferenceEditingController.Reset(
             _formulaRangeEditingSession,
