@@ -30,6 +30,28 @@ namespace FreeX.App.Avalonia.Tests;
 [Collection("AvaloniaHeadless")]
 public sealed class ShippingChartDialogBehaviorTests
 {
+    [Fact]
+    public Task ComboDialog_ChangesFirstSeriesAndPreservesAssignmentsThroughHistoryAndXlsx() => Run(async f =>
+    {
+        var before = f.Capture();
+        var dialog = await f.OpenNamedAsync("ShowChartComboDialog", "ChartComboDialog");
+        var line = Find<CheckBox>(dialog, "ChartComboLineCheck0");
+        var secondary = Find<CheckBox>(dialog, "ChartComboSecondaryCheck0");
+        line.IsEnabled.Should().BeTrue();
+        secondary.IsEnabled.Should().BeTrue();
+        line.IsChecked = true;
+        secondary.IsChecked = true;
+        Click(dialog, "ChartComboOkButton");
+        await f.AwaitClosedAsync();
+        await f.AssertHistoryAndRoundTripAsync(before, 1, chart =>
+        {
+            chart.UseComboLineForSecondarySeries.Should().BeTrue();
+            chart.ComboLineSeriesIndexes.Should().Equal(0);
+            chart.ShowSecondaryAxis.Should().BeTrue();
+            chart.SecondaryAxisSeriesIndexes.Should().Equal(0);
+        });
+    });
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
