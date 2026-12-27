@@ -254,13 +254,13 @@ public sealed partial class DocumentView
         }
     }
 
-    private bool TryHandleNativeBodyDrop(Point point, DragDropEffects effects)
+    private bool TryHandleNativeBodyDrop(Point point, bool copy)
     {
         if (_nativeBodyDragSource is not { } source)
             return false;
         _nativeBodyDropHandled = true;
         if (NormalizedSelection() == source)
-            TryCommitBodyTextDragMove(source, point, (effects & DragDropEffects.Move) == 0);
+            TryCommitBodyTextDragMove(source, point, copy);
         return true;
     }
 }
