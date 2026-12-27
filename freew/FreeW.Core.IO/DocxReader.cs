@@ -3455,7 +3455,27 @@ public static partial class DocxReader
         }
         else if (child.Name == W + "smartTag")
         {
+            // Smart tags are supported as one outer inline wrapper. Reject crossing or nested
+            // ownership shapes rather than silently dropping their annotations.
+            if (control is not null || revision.Kind != RevisionKind.None || hyperlinkUrl is not null
+                || hyperlinkAnchor is not null || child.Ancestors().Any(element => element.Name == W + "smartTag"
+                    || element.Name == W + "customXml")
+                || child.Descendants().Any(element => element.Name == W + "smartTag" || element.Name == W + "customXml"
+                    || element.Name == W + "bookmarkStart" || element.Name == W + "bookmarkEnd"
+                    || element.Name == W + "permStart" || element.Name == W + "permEnd"
+                    || element.Name == W + "commentRangeStart" || element.Name == W + "commentRangeEnd")
+                || child.Attributes().Any(attribute => !attribute.IsNamespaceDeclaration
+                    && attribute.Name != W + "element" && attribute.Name != W + "uri"))
+                throw new NotSupportedException("An inline smart tag has unsupported nesting or attributes.");
+
+            var tag = new InlineSmartTag(child.Attribute(W + "element")?.Value, child.Attribute(W + "uri")?.Value,
+                child.Element(W + "smartTagPr")?.ToString(SaveOptions.DisableFormatting));
+            var first = paragraph.Runs.Count;
             AddParagraphRuns(paragraph, child, archive, imageRelationships, hyperlinkRelationships, numbering, commentId, revision, control, hyperlinkUrl, hyperlinkAnchor, hyperlinkTooltip, preservedDrawingTarget, preservedDrawingRelationshipTargets, subDocumentRelationships);
+            if (first == paragraph.Runs.Count)
+                throw new NotSupportedException("An empty inline smart tag cannot be preserved.");
+            for (var index = first; index < paragraph.Runs.Count; index++)
+                paragraph.Runs[index].SmartTag = tag;
         }
         else if (child.Name == W + "dir" || child.Name == W + "bdo")
         {

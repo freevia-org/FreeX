@@ -317,6 +317,7 @@ public static class DocumentModelCloner
         Revision = preserveRevisions ? source.Revision : RevisionKind.None,
         Control = source.Control,
         InlineCustomXml = source.InlineCustomXml,
+        SmartTag = source.SmartTag,
         Citation = source.Citation,
         CrossReference = source.CrossReference,
         ComplexField = source.ComplexField,

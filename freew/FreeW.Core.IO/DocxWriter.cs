@@ -3587,11 +3587,14 @@ public static partial class DocxWriter
         XElement? revisionWrapper = null;
         Run? revisionKey = null;
         BlockCustomXml? activeInlineCustomXml = null;
+        InlineSmartTag? activeSmartTag = null;
 
         void AddInline(XElement element)
         {
             if (activeInlineCustomXml is not null)
                 element.AddAnnotation(activeInlineCustomXml);
+            if (activeSmartTag is not null)
+                element.AddAnnotation(activeSmartTag);
             p.Add(element);
         }
 
@@ -3693,10 +3696,14 @@ public static partial class DocxWriter
 
         while (i < runs.Count)
         {
-            if (!ReferenceEquals(activeInlineCustomXml, runs[i].InlineCustomXml))
+            if (runs[i].InlineCustomXml is not null && runs[i].SmartTag is not null)
+                throw new NotSupportedException("Overlapping inline custom XML and smart tags cannot be serialized.");
+            if (!ReferenceEquals(activeInlineCustomXml, runs[i].InlineCustomXml)
+                || !ReferenceEquals(activeSmartTag, runs[i].SmartTag))
             {
                 FlushRevision();
                 activeInlineCustomXml = runs[i].InlineCustomXml;
+                activeSmartTag = runs[i].SmartTag;
             }
             EmitBookmarkBoundariesAt(i, p, ownerControl: null);
 
@@ -3753,6 +3760,7 @@ public static partial class DocxWriter
                 Run? controlRevisionKey = null;
                 while (i < runs.Count && ReferenceEquals(runs[i].Control, control)
                     && ReferenceEquals(runs[i].InlineCustomXml, activeInlineCustomXml)
+                    && ReferenceEquals(runs[i].SmartTag, activeSmartTag)
                     && EffectiveCommentId(runs[i]) == openCommentId)
                 {
                     EmitBookmarkBoundariesAt(i, content, control);
@@ -3916,6 +3924,7 @@ public static partial class DocxWriter
                 var head = runs[i];
                 var firstHyperlinkRun = i;
                 while (i < runs.Count && ReferenceEquals(runs[i].InlineCustomXml, activeInlineCustomXml)
+                    && ReferenceEquals(runs[i].SmartTag, activeSmartTag)
                     && runs[i].HyperlinkUrl == url && runs[i].HyperlinkTooltip == tooltip && EffectiveCommentId(runs[i]) == openCommentId && SameRevision(head, runs[i])
                     && (i == firstHyperlinkRun || !HasParagraphBookmarkBoundaryAt(i)))
                     hyperlink.Add(BuildRun(runs[i++], drawings, hyperlinks, preservedNumbering, restartOverrides));
@@ -3929,6 +3938,7 @@ public static partial class DocxWriter
                 var head = runs[i];
                 var firstHyperlinkRun = i;
                 while (i < runs.Count && ReferenceEquals(runs[i].InlineCustomXml, activeInlineCustomXml)
+                    && ReferenceEquals(runs[i].SmartTag, activeSmartTag)
                     && runs[i].HyperlinkAnchor == anchor && runs[i].HyperlinkTooltip == tooltip && EffectiveCommentId(runs[i]) == openCommentId && SameRevision(head, runs[i])
                     && (i == firstHyperlinkRun || !HasParagraphBookmarkBoundaryAt(i)))
                     hyperlink.Add(BuildRun(runs[i++], drawings, hyperlinks, preservedNumbering, restartOverrides));
@@ -3957,10 +3967,12 @@ public static partial class DocxWriter
 
         // Recreate each authored wrapper once, including adjacent wrappers with identical metadata.
         // Annotations are transient writer bookkeeping and never enter the package.
+        static object? WrapperOf(XElement element) =>
+            (object?)element.Annotation<BlockCustomXml>() ?? element.Annotation<InlineSmartTag>();
         var children = p.Elements().ToArray();
         for (var index = 0; index < children.Length;)
         {
-            var metadata = children[index].Annotation<BlockCustomXml>();
+            var metadata = WrapperOf(children[index]);
             if (metadata is null)
             {
                 index++;
@@ -3968,12 +3980,18 @@ public static partial class DocxWriter
             }
 
             var end = index + 1;
-            while (end < children.Length && ReferenceEquals(children[end].Annotation<BlockCustomXml>(), metadata))
+            while (end < children.Length && ReferenceEquals(WrapperOf(children[end]), metadata))
                 end++;
-            var wrapper = new XElement(W + "customXml",
-                metadata.Element is null ? null : new XAttribute(W + "element", metadata.Element),
-                metadata.Uri is null ? null : new XAttribute(W + "uri", metadata.Uri),
-                string.IsNullOrEmpty(metadata.PropertiesXml) ? null : XElement.Parse(metadata.PropertiesXml, LoadOptions.PreserveWhitespace));
+            var (name, element, uri, properties) = metadata switch
+            {
+                BlockCustomXml custom => ("customXml", custom.Element, custom.Uri, custom.PropertiesXml),
+                InlineSmartTag tag => ("smartTag", tag.Element, tag.Uri, tag.PropertiesXml),
+                _ => throw new InvalidOperationException("Unknown inline wrapper.")
+            };
+            var wrapper = new XElement(W + name,
+                element is null ? null : new XAttribute(W + "element", element),
+                uri is null ? null : new XAttribute(W + "uri", uri),
+                string.IsNullOrEmpty(properties) ? null : XElement.Parse(properties, LoadOptions.PreserveWhitespace));
             children[index].AddBeforeSelf(wrapper);
             for (var child = index; child < end; child++)
             {

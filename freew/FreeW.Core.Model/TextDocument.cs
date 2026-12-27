@@ -1058,6 +1058,9 @@ public sealed class Run(string text, RunFormatting? formatting = null)
     /// <summary>Inline legacy Word custom-XML wrapper shared by consecutive runs from the same wrapper.</summary>
     public BlockCustomXml? InlineCustomXml { get; set; }
 
+    /// <summary>Legacy inline smart-tag metadata shared by runs from the same wrapper.</summary>
+    public InlineSmartTag? SmartTag { get; set; }
+
     /// <summary>The revision author (w:author on w:ins/w:del). Null when the run carries no revision.</summary>
     public string? RevisionAuthor { get; set; }
 
@@ -2511,10 +2514,10 @@ public sealed record BlockContentControl(
     }
 }
 
-/// <summary>
-/// Metadata for a body-level w:customXml wrapper. Consecutive blocks sharing the same instance
-/// serialize back into one wrapper while inline custom XML continues to flatten into ordinary runs.
-/// </summary>
+/// <summary>Preserved Word smart-tag identity and optional w:smartTagPr XML.</summary>
+public sealed record InlineSmartTag(string? Element, string? Uri, string? PropertiesXml = null);
+
+/// <summary>Metadata for a Word custom XML wrapper, shared by its blocks or inline runs.</summary>
 public sealed record BlockCustomXml(
     string? Element,
     string? Uri,
