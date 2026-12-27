@@ -1,24 +1,21 @@
 using System.Globalization;
 using System.Xml;
 using System.Xml.Linq;
-using Avalonia.Controls;
-using Avalonia.Controls.Documents;
-using Avalonia.Media;
 using FreeX.Core.Model;
 
-namespace FreeX.App.Avalonia.Charts;
+namespace FreeX.App.Presentation.Charts;
 
 /// <summary>Reads the rich text retained for an axis title when it still matches the displayed title.</summary>
-internal static class ChartAxisTitleRuns
+public static class ChartAxisTitleRuns
 {
     private static readonly XNamespace Chart = "http://schemas.openxmlformats.org/drawingml/2006/chart";
     private static readonly XNamespace Drawing = "http://schemas.openxmlformats.org/drawingml/2006/main";
 
-    internal sealed record TitleRun(string Text, bool? Bold = null, bool? Italic = null,
+    public sealed record TitleRun(string Text, bool? Bold = null, bool? Italic = null,
         bool? Underline = null, double? FontSize = null, string? FontFamily = null, CellColor? Color = null,
         bool Strike = false, int Baseline = 0);
 
-    internal static IReadOnlyList<TitleRun>? Read(string? xml, string title, WorkbookTheme theme)
+    public static IReadOnlyList<TitleRun>? Read(string? xml, string title, WorkbookTheme theme)
     {
         if (string.IsNullOrWhiteSpace(xml))
             return null;
@@ -108,29 +105,4 @@ internal static class ChartAxisTitleRuns
         return slot is { } resolved && scheme is { HasElements: false } ? theme.ResolveColor(resolved) : null;
     }
 
-    internal static void Apply(TextBlock block, IReadOnlyList<TitleRun> runs, double scale)
-    {
-        foreach (var item in runs)
-        {
-            var run = new Run(item.Text);
-            if (item.Bold is { } bold) run.FontWeight = bold ? FontWeight.Bold : FontWeight.Normal;
-            if (item.Italic is { } italic) run.FontStyle = italic ? FontStyle.Italic : FontStyle.Normal;
-            if (item.Underline == true && item.Strike)
-            {
-                var decorations = new TextDecorationCollection();
-                foreach (var decoration in TextDecorations.Underline) decorations.Add(decoration);
-                foreach (var decoration in TextDecorations.Strikethrough) decorations.Add(decoration);
-                run.TextDecorations = decorations;
-            }
-            else if (item.Underline == true) run.TextDecorations = TextDecorations.Underline;
-            else if (item.Strike) run.TextDecorations = TextDecorations.Strikethrough;
-            if (item.Baseline != 0)
-                run.BaselineAlignment = item.Baseline > 0 ? BaselineAlignment.Superscript : BaselineAlignment.Subscript;
-            if (item.FontSize is { } size) run.FontSize = size * scale;
-            if (item.FontFamily is { } family) run.FontFamily = new FontFamily(family);
-            if (item.Color is { } color)
-                run.Foreground = new SolidColorBrush(global::Avalonia.Media.Color.FromRgb(color.R, color.G, color.B));
-            block.Inlines!.Add(run);
-        }
-    }
 }

@@ -1261,7 +1261,11 @@ public static partial class WorkbookPdfContentBuilder
                             PrintChartTextOverlayRole.SecondaryAxisTitle or
                             PrintChartTextOverlayRole.DataLabel ||
                             overlay.Role == PrintChartTextOverlayRole.CategoryAxisTitle && chartModel?.XAxisTitleLayout is null ||
-                            overlay.Role == PrintChartTextOverlayRole.ValueAxisTitle && chartModel?.YAxisTitleLayout is null;
+                            overlay.Role == PrintChartTextOverlayRole.ValueAxisTitle && chartModel?.YAxisTitleLayout is null ||
+                            overlay.Role == PrintChartTextOverlayRole.CategoryAxisTitle && chartModel is not null &&
+                                ChartAxisTitleRuns.Read(chartModel.XAxisTitleVerbatimXml, chartModel.XAxisTitle ?? "", workbook.Theme) is not null ||
+                            overlay.Role == PrintChartTextOverlayRole.ValueAxisTitle && chartModel is not null &&
+                                ChartAxisTitleRuns.Read(chartModel.YAxisTitleVerbatimXml, chartModel.YAxisTitle ?? "", workbook.Theme) is not null;
                         if (!renderedWithChartLayout || !isLayoutText)
                             AddTextOverlay(chartOps, overlay, pageHeightPoints, scaleX, scaleY);
                     }
@@ -2763,13 +2767,16 @@ public static partial class WorkbookPdfContentBuilder
             var categoryGapExtra = categoryAxis && chart.Type is not (ChartType.Scatter or ChartType.Bubble)
                 ? Math.Max(0, ChartAxisLabelPlacement.CategoryGap(ChartAxisLabelStyle.FontSize(chart, horizontal), chart.XAxisLabelOffset) - 5)
                 : 0;
-            if (!isSecondary && horizontal && chart.XAxisTitleLayout is not null)
-                return;
-            if (!isSecondary && !horizontal && chart.YAxisTitleLayout is not null)
+            var titleXml = isSecondary ? chart.SecondaryAxisTitleVerbatimXml
+                : horizontal ? chart.XAxisTitleVerbatimXml : chart.YAxisTitleVerbatimXml;
+            var runs = ChartAxisTitleRuns.Read(titleXml, axis.Title, workbook.Theme);
+            var manualTitle = isSecondary ? chart.SecondaryAxisTitleLayout
+                : horizontal ? chart.XAxisTitleLayout : chart.YAxisTitleLayout;
+            if (!isSecondary && manualTitle is not null && runs is null)
                 return;
 
             var fontSize = ChartAxisTitleStyle.FontSize(chart, horizontal, isSecondary);
-            var textSize = textMeasurer.Measure(axis.Title, PrintChartTextOverlayPlanner.FontFamily, fontSize, true, false);
+            var textSize = textMeasurer.Measure(axis.Title, PrintChartTextOverlayPlanner.FontFamily, fontSize, false, false);
             var width = textSize.Width > 0 ? textSize.Width : 60;
             var height = textSize.Height > 0 ? textSize.Height : fontSize + 4;
             var labelOutwardExtent = horizontal
@@ -2778,6 +2785,13 @@ public static partial class WorkbookPdfContentBuilder
             var titleGap = Math.Max(5 + categoryGapExtra + labelOutwardExtent + 2, groupExtent + 2);
             var color = ToPdfColor(ChartAxisTitleStyle.Color(chart, workbook.Theme, horizontal, isSecondary) ?? new CellColor(0x40, 0x40, 0x40));
             var titleRotation = ChartAxisTitleStyle.Rotation(chart, horizontal, isSecondary);
+            if (runs is not null)
+            {
+                AddRichAxisTitle(runs, axis, fontSize, titleRotation ?? (horizontal ? 0 : axis.Side == AxisSide.Right ? 90 : -90),
+                    titleGap, manualTitle, color, layout, chartBounds, textMeasurer, ops, pageHeightPoints, scaleX, scaleY);
+                return;
+            }
+
             var titleLines = ChartDataLabelTextPlanner.SplitLines(axis.Title);
             if (titleRotation is not null || isSecondary && chart.SecondaryAxisTitleLayout is not null || titleLines.Length > 1)
             {
@@ -2789,7 +2803,7 @@ public static partial class WorkbookPdfContentBuilder
                 if (fitted < fontSize)
                 {
                     fontSize = fitted;
-                    textSize = textMeasurer.Measure(axis.Title, PrintChartTextOverlayPlanner.FontFamily, fontSize, true, false);
+                    textSize = textMeasurer.Measure(axis.Title, PrintChartTextOverlayPlanner.FontFamily, fontSize, false, false);
                     width = textSize.Width > 0 ? textSize.Width : width * fitted / Math.Max(1, ChartAxisTitleStyle.FontSize(chart, horizontal, isSecondary));
                     height = textSize.Height > 0 ? textSize.Height : fontSize + 4;
                 }
@@ -2803,11 +2817,11 @@ public static partial class WorkbookPdfContentBuilder
                     if (titleLines[index].Length == 0)
                         continue;
                     var lineWidth = titleLines.Length == 1 ? bounds.Width : textMeasurer.Measure(
-                        titleLines[index], PrintChartTextOverlayPlanner.FontFamily, fontSize, true, false).Width;
+                        titleLines[index], PrintChartTextOverlayPlanner.FontFamily, fontSize, false, false).Width;
                     titleOps.Add(new PdfText(
                         ToPdfX(chartBounds.Left + bounds.Left + Math.Max(0, (bounds.Width - lineWidth) / 2), scaleX),
                         pageHeightPoints - ((chartBounds.Top + bounds.Top + lineHeight * (index + 1)) * scaleY),
-                        fontSize * scaleY, PdfFontFace.Bold, color,
+                        fontSize * scaleY, PdfFontFace.Regular, color,
                         PdfWinAnsiTextCapability.Truncate(titleLines[index], 128), PrintChartTextOverlayPlanner.FontFamily));
                 }
                 ops.Add(new PdfRotationGroup(
@@ -2849,7 +2863,7 @@ public static partial class WorkbookPdfContentBuilder
                 ToPdfX(chartBounds.Left + left, scaleX),
                 pageHeightPoints - ((chartBounds.Top + top + height) * scaleY),
                 fontSize * scaleY,
-                PdfFontFace.Bold,
+                PdfFontFace.Regular,
                 color,
                 PdfWinAnsiTextCapability.Truncate(axis.Title, 128),
                 PrintChartTextOverlayPlanner.FontFamily);
@@ -2865,6 +2879,64 @@ public static partial class WorkbookPdfContentBuilder
                 rotation,
                 [pdfText]));
         }
+    }
+
+    private static void AddRichAxisTitle(
+        IReadOnlyList<ChartAxisTitleRuns.TitleRun> runs, AxisLayout axis, double defaultSize,
+        double rotation, double gap, ChartManualLayoutModel? manual, PdfColor defaultColor,
+        ChartLayout layout, LayoutRect chartBounds, ITextMeasurer textMeasurer, List<PdfDrawOp> ops,
+        double pageHeightPoints, double scaleX, double scaleY)
+    {
+        var lines = new List<List<ChartAxisTitleRuns.TitleRun>> { new() };
+        foreach (var run in runs)
+        {
+            var parts = run.Text.Split('\n');
+            for (var index = 0; index < parts.Length; index++)
+            {
+                if (index > 0) lines.Add(new());
+                if (parts[index].Length > 0) lines[^1].Add(run with { Text = parts[index] });
+            }
+        }
+
+        double Size(ChartAxisTitleRuns.TitleRun run) => run.FontSize ?? defaultSize;
+        double Width(ChartAxisTitleRuns.TitleRun run) => textMeasurer.Measure(run.Text,
+            run.FontFamily ?? PrintChartTextOverlayPlanner.FontFamily, Size(run), run.Bold == true, run.Italic == true).Width;
+        var widths = lines.Select(line => line.Sum(Width)).ToArray();
+        var heights = lines.Select(line => line.Select(Size).DefaultIfEmpty(defaultSize).Max() * 1.2).ToArray();
+        var width = widths.Max();
+        var height = heights.Sum();
+        var fitted = ChartAxisTitleStyle.FitFontSize(axis.Side, layout.PlotArea, axis.LinePosition,
+            defaultSize, width, height, rotation, gap, manual, chartBounds.Width, chartBounds.Height);
+        var factor = fitted / defaultSize;
+        var bounds = ChartAxisTitleStyle.Place(axis.Side, layout.PlotArea, axis.LinePosition,
+            width * factor, height * factor, rotation, gap, manual, chartBounds.Width, chartBounds.Height);
+        var titleOps = new List<PdfDrawOp>();
+        var y = bounds.Top;
+        for (var index = 0; index < lines.Count; index++)
+        {
+            var x = bounds.Left + Math.Max(0, (bounds.Width - widths[index] * factor) / 2);
+            y += heights[index] * factor;
+            foreach (var run in lines[index])
+            {
+                var size = Size(run) * factor;
+                var runWidth = Width(run) * factor;
+                var baseline = run.Baseline / 100000d * size;
+                var px = ToPdfX(chartBounds.Left + x, scaleX);
+                var py = pageHeightPoints - (chartBounds.Top + y - baseline) * scaleY;
+                var color = run.Color is { } c ? ToPdfColor(c) : defaultColor;
+                titleOps.Add(new PdfText(px, py, size * scaleY, ToPdfFontFace(run.Bold == true, run.Italic == true),
+                    color, run.Text, run.FontFamily ?? PrintChartTextOverlayPlanner.FontFamily));
+                if (run.Underline == true)
+                    titleOps.Add(new PdfLine(px, py - size * scaleY * .12, px + runWidth * scaleX,
+                        py - size * scaleY * .12, color, Math.Max(.5, size * scaleY / 16)));
+                if (run.Strike)
+                    titleOps.Add(new PdfLine(px, py + size * scaleY * .3, px + runWidth * scaleX,
+                        py + size * scaleY * .3, color, Math.Max(.5, size * scaleY / 16)));
+                x += runWidth;
+            }
+        }
+        ops.Add(new PdfRotationGroup(ToPdfX(chartBounds.Left + bounds.Center.X, scaleX),
+            pageHeightPoints - (chartBounds.Top + bounds.Center.Y) * scaleY, rotation, titleOps));
     }
 
     private static double MeasureHorizontalAxisLabelOutwardExtent(

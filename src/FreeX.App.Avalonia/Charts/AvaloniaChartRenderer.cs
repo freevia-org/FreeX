@@ -2344,7 +2344,7 @@ public sealed class AvaloniaChartRenderer
                 RenderTransform = authoredRotation is not null || !horizontal ? new RotateTransform(rotation) : null,
             };
             if (runs is not null)
-                ChartAxisTitleRuns.Apply(block, runs, size / fontSize);
+                ChartAxisTitleRunRenderer.Apply(block, runs, size / fontSize);
             return block;
         }
         var title = CreateTitle(fontSize);
