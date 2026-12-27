@@ -485,34 +485,53 @@ internal static class ChartSeriesValuePreservation
                 : chart.CategoryParentLevels[level - 1];
             if (values.Count != chart.Categories.Count)
                 return false;
-            var seen = new HashSet<int>();
+            var points = new Dictionary<int, XElement>();
             foreach (var point in levels[level].Elements(C + "pt"))
             {
                 if (!int.TryParse((string?)point.Attribute("idx"), NumberStyles.None, CultureInfo.InvariantCulture, out var index)
-                    || index < 0 || index >= values.Count || !seen.Add(index)
-                    || values[index] is not { } text || point.Element(C + "v") is not { } value)
+                    || index < 0 || index >= values.Count || !points.TryAdd(index, point)
+                    || point.Element(C + "v") is null)
                     return false;
+            }
+            var next = levels[level].Element(C + "extLst");
+            for (var index = values.Count - 1; index >= 0; index--)
+            {
+                var text = values[index];
+                points.TryGetValue(index, out var point);
+                if (point is null && text is null)
+                    continue;
                 // Cache levels run from the leaf outward; worksheet columns run in reverse.
                 var key = cells[index * width + width - 1 - level];
-                var desired = new CellValue(null, text);
+                var desired = new CellValue(null, text, RequireMissing: point is null);
                 if (mapped.TryGetValue(key, out var existing) && existing != desired)
                     return false;
                 mapped[key] = desired;
-                if (value.Value != text)
+                if (point?.Element(C + "v")?.Value == text)
                 {
-                    edits[key] = desired;
-                    value.Value = text;
+                    if (point is not null) next = point;
+                    continue;
+                }
+                edits[key] = desired;
+                if (text is null)
+                    point!.Remove();
+                else if (point is not null)
+                {
+                    point.Element(C + "v")!.Value = text;
+                    next = point;
+                }
+                else
+                {
+                    var added = new XElement(C + "pt", new XAttribute("idx", index), new XElement(C + "v", text));
+                    if (next is null) levels[level].Add(added);
+                    else next.AddBeforeSelf(added);
+                    next = added;
                 }
             }
-            // Changing group boundaries requires changing the worksheet topology. Leave that
-            // case to the existing full-chart writer rather than guessing at merged cells.
-            if (Enumerable.Range(0, values.Count).Any(index => (values[index] is not null) != seen.Contains(index)))
-                return false;
         }
         return true;
     }
 
-    private readonly record struct CellValue(double? Number, string? Text);
+    private readonly record struct CellValue(double? Number, string? Text, bool RequireMissing = false);
 
     private static bool ReferencesWorkbook(PreservedPart part, string workbookPath)
     {
@@ -620,9 +639,32 @@ internal static class ChartSeriesValuePreservation
                 .ToDictionary(e => (string)e.Attribute("r")!, StringComparer.OrdinalIgnoreCase);
             if (cells is null)
                 return false;
+            // Changing a merged category region requires rewriting its merge geometry.
+            foreach (var merge in sheetXml!.Root!.Element(S + "mergeCells")?.Elements(S + "mergeCell") ?? [])
+            {
+                var range = (string?)merge.Attribute("ref");
+                if (!TryRange(group.Key + "!" + range, out var mergedCells, allowRectangle: true)
+                    || mergedCells.Any(cell => edits.ContainsKey(cell)))
+                    return false;
+            }
             foreach (var edit in group)
             {
                 if (!cells.TryGetValue(edit.Key.Cell, out var cell))
+                {
+                    if (!edit.Value.RequireMissing || !TryCell(edit.Key.Cell, out var address))
+                        return false;
+                    var row = sheetXml!.Root!.Element(S + "sheetData")!.Elements(S + "row")
+                        .SingleOrDefault(r => (string?)r.Attribute("r") == address.Row.ToString(CultureInfo.InvariantCulture));
+                    if (row is null)
+                        return false;
+                    cell = new XElement(S + "c", new XAttribute("r", edit.Key.Cell));
+                    var next = row.Elements(S + "c").FirstOrDefault(c =>
+                        TryCell((string?)c.Attribute("r") ?? "", out var other) && other.Column > address.Column);
+                    if (next is null) row.Add(cell);
+                    else next.AddBeforeSelf(cell);
+                    cells.Add(edit.Key.Cell, cell);
+                }
+                else if (edit.Value.RequireMissing)
                     return false;
                 if (edit.Value.Number is { } number)
                 {
@@ -638,6 +680,11 @@ internal static class ChartSeriesValuePreservation
                     return false;
                 cell.Element(S + "f")?.Remove();
                 cell.Elements().Where(e => e.Name == S + "v" || e.Name == S + "is").Remove();
+                if (edit.Value.Text is null)
+                {
+                    cell.SetAttributeValue("t", null);
+                    continue;
+                }
                 cell.SetAttributeValue("t", "inlineStr");
                 cell.Add(new XElement(S + "is", new XElement(S + "t",
                     new XAttribute(XNamespace.Xml + "space", "preserve"), edit.Value.Text ?? string.Empty)));
