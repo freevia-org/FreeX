@@ -79,6 +79,37 @@ public sealed class ApplyCitationStyleCommand(CitationStyle style) : IDocumentCo
         if (_previousBibliography is not { Count: > 0 })
             return;
 
+        var owners = _previousBibliography
+            .SelectMany(item => item.Block is Paragraph paragraph
+                ? paragraph.Runs.Select(run => run.ComplexField).Append(paragraph.SpanningFieldOwner)
+                : Enumerable.Empty<ComplexField?>())
+            .Where(field => field?.Keyword == "BIBLIOGRAPHY")
+            .OfType<ComplexField>()
+            .Distinct<ComplexField>(ReferenceEqualityComparer.Instance)
+            .ToArray();
+        // A single replacement cannot safely represent multiple independently owned fields.
+        if (owners.Length > 1)
+            return;
+
+        IReadOnlyList<Paragraph> paragraphs;
+        if (owners.Length == 1)
+        {
+            if (!Citations.TryBuildBibliographyField(document, owners[0], out paragraphs, style))
+                return;
+            foreach (var paragraph in paragraphs)
+            {
+                if (paragraph.SpanningFieldOwner is not null)
+                    paragraph.SpanningFieldOwner = owners[0];
+                if (paragraph.SpanningFieldStart is not null)
+                    paragraph.SpanningFieldStart = owners[0];
+                foreach (var run in paragraph.Runs)
+                    if (run.ComplexField?.Keyword == "BIBLIOGRAPHY")
+                        run.ComplexField = owners[0];
+            }
+        }
+        else
+            paragraphs = Citations.BuildBibliography(document, style);
+
         var insertAt = document.Blocks
             .Select((block, index) => (block, index))
             .Where(item => Citations.IsBibliographyParagraph(item.block))
@@ -89,7 +120,7 @@ public sealed class ApplyCitationStyleCommand(CitationStyle style) : IDocumentCo
         RemoveBibliography(document);
         Citations.EnsureStyles(document);
         var control = BlockContentControl.BibliographyRegion();
-        foreach (var paragraph in Citations.BuildBibliography(document, style))
+        foreach (var paragraph in paragraphs)
         {
             paragraph.BlockContentControl = control;
             document.Blocks.Insert(Math.Clamp(insertAt++, 0, document.Blocks.Count), paragraph);
