@@ -102,6 +102,8 @@ public sealed class CitationEditorTests
         var view = new DocumentView();
         view.LoadModel(model);
         var before = view.Model.Blocks.Count;
+        var originalBlocks = view.Model.Blocks.ToArray();
+        var originalSources = view.Model.Sources.ToArray();
 
         view.InsertBibliography();
         view.CommitToModel();
@@ -117,12 +119,12 @@ public sealed class CitationEditorTests
         bibliography[0].SpanningFieldOwner.Should().BeNull();
         bibliography[1].SpanningFieldStart!.Instruction.Should().Be(Citations.NativeFieldInstruction);
         bibliography[1].EndsSpanningField.Should().BeTrue();
+        view.Commands.CanUndo.Should().BeTrue();
 
         view.Commands.Undo().Should().BeTrue();
-        view.Model.Blocks.OfType<Paragraph>()
-            .Where(Citations.IsBibliographyParagraph)
-            .Select(paragraph => paragraph.PlainText)
-            .Should().NotContain("Smith. (2024). A Work.");
+        view.Commands.CanUndo.Should().BeFalse("the full bibliography insertion is one undo step");
+        view.Model.Blocks.Should().BeEquivalentTo(originalBlocks, options => options.WithStrictOrdering());
+        view.Model.Sources.Should().BeEquivalentTo(originalSources, options => options.WithStrictOrdering());
     }
 
     [StaFact]

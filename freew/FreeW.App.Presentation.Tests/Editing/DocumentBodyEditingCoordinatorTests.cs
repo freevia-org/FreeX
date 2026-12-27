@@ -36,6 +36,90 @@ public sealed class DocumentBodyEditingCoordinatorTests
     }
 
     [Fact]
+    public void CrossParagraphReplacement_InheritsSelectedCommentOnlyWhileItsReferenceSurvives()
+    {
+        var first = new Paragraph();
+        first.Runs.Add(new Run("before "));
+        first.Runs.Add(new Run("left reviewed") { CommentId = 7 });
+        var second = new Paragraph();
+        second.Runs.Add(new Run("also reviewed") { CommentId = 7 });
+        second.Runs.Add(new Run(" after"));
+        var reference = new Paragraph();
+        reference.Runs.Add(Run.CommentReference(7));
+        var document = new TextDocument();
+        document.Blocks.Add(first);
+        document.Blocks.Add(second);
+        document.Blocks.Add(reference);
+        document.Comments[7] = new Comment(7, "Review", "Reviewer", "R");
+        var session = SessionWith(document);
+
+        session.Body.TryApplyTextInput(
+                Range(0, 12, 1, 4),
+                new DocumentBodyTextInput("replacement", TrackChanges: false),
+                out _)
+            .Should().BeTrue();
+
+        var edited = ParagraphAt(session, 0);
+        edited.PlainText.Should().Be("before left replacement reviewed after");
+        edited.Runs.Should().Contain(run => run.Text.Contains("replacement", StringComparison.Ordinal) && run.CommentId == 7);
+        ParagraphAt(session, 1).Runs.Should().Contain(run => run.IsCommentReference && run.CommentId == 7);
+    }
+
+    [Fact]
+    public void CrossParagraphReplacement_DoesNotTransferCommentWhenNoReferenceSurvives()
+    {
+        var first = new Paragraph();
+        first.Runs.Add(new Run("before "));
+        first.Runs.Add(new Run("left reviewed") { CommentId = 7 });
+        var second = new Paragraph();
+        second.Runs.Add(new Run("also reviewed") { CommentId = 7 });
+        second.Runs.Add(new Run(" after"));
+        var document = new TextDocument();
+        document.Blocks.Add(first);
+        document.Blocks.Add(second);
+        document.Comments[7] = new Comment(7, "Review", "Reviewer", "R");
+        var session = SessionWith(document);
+
+        session.Body.TryApplyTextInput(
+                Range(0, 12, 1, 4),
+                new DocumentBodyTextInput("replacement", TrackChanges: false),
+                out _)
+            .Should().BeTrue();
+
+        ParagraphAt(session, 0).Runs.Should().Contain(run => run.Text.Contains("replacement", StringComparison.Ordinal) && run.CommentId == null);
+    }
+
+    [Fact]
+    public void TrackedCrossParagraphReplacement_UsesTheSameCommentOwnershipPolicy()
+    {
+        var first = new Paragraph();
+        first.Runs.Add(new Run("before "));
+        first.Runs.Add(new Run("left reviewed") { CommentId = 7 });
+        var second = new Paragraph();
+        second.Runs.Add(new Run("also reviewed") { CommentId = 7 });
+        second.Runs.Add(new Run(" after"));
+        var reference = new Paragraph();
+        reference.Runs.Add(Run.CommentReference(7));
+        var document = new TextDocument();
+        document.Blocks.Add(first);
+        document.Blocks.Add(second);
+        document.Blocks.Add(reference);
+        document.Comments[7] = new Comment(7, "Review", "Reviewer", "R");
+        var session = SessionWith(document);
+
+        session.Body.TryApplyTextInput(
+                Range(0, 12, 1, 4),
+                new DocumentBodyTextInput("replacement", TrackChanges: true),
+                out _)
+            .Should().BeTrue();
+
+        ParagraphAt(session, 0).Runs.Should().Contain(run =>
+            run.Text.Contains("replacement", StringComparison.Ordinal)
+            && run.CommentId == 7
+            && run.Revision == RevisionKind.Inserted);
+    }
+
+    [Fact]
     public void TextInput_RespectsAnExplicitRendererHyperlinkBoundaryDecision()
     {
         var paragraph = new Paragraph();
