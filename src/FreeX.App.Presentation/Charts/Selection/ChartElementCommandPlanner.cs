@@ -65,8 +65,8 @@ public static class ChartElementCommandPlanner
         var barFamily = ChartElementMapPlanner.IsBarFamily(chart.Type);
         return kind switch
         {
-            ChartElementKind.CategoryAxis or ChartElementKind.CategoryAxisTitle or ChartElementKind.CategoryGridlines => !barFamily,
-            ChartElementKind.ValueAxis or ChartElementKind.ValueAxisTitle or ChartElementKind.ValueGridlines => barFamily,
+            ChartElementKind.CategoryAxis or ChartElementKind.CategoryAxisTitle or ChartElementKind.CategoryGridlines or ChartElementKind.CategoryMinorGridlines => !barFamily,
+            ChartElementKind.ValueAxis or ChartElementKind.ValueAxisTitle or ChartElementKind.ValueGridlines or ChartElementKind.ValueMinorGridlines => barFamily,
             _ => false,
         };
     }
@@ -84,7 +84,9 @@ public static class ChartElementCommandPlanner
             ChartElementKind.CategoryAxis
                 or ChartElementKind.ValueAxis
                 or ChartElementKind.CategoryGridlines
-                or ChartElementKind.ValueGridlines => IsHorizontalAxis(chart, element.Kind)
+                or ChartElementKind.ValueGridlines
+                or ChartElementKind.CategoryMinorGridlines
+                or ChartElementKind.ValueMinorGridlines => IsHorizontalAxis(chart, element.Kind)
                     ? ChartElementFormatTarget.XAxis
                     : ChartElementFormatTarget.YAxis,
             ChartElementKind.SecondaryValueAxis => ChartElementFormatTarget.SecondaryAxis,
@@ -162,6 +164,11 @@ public static class ChartElementCommandPlanner
                 return horizontal
                     ? Layout(new ChartLayoutOptions(ShowXAxisMajorGridlines: false))
                     : Layout(new ChartLayoutOptions(ShowYAxisMajorGridlines: false));
+            case ChartElementKind.CategoryMinorGridlines:
+            case ChartElementKind.ValueMinorGridlines:
+                return horizontal
+                    ? Layout(new ChartLayoutOptions(ShowXAxisMinorGridlines: false))
+                    : Layout(new ChartLayoutOptions(ShowYAxisMinorGridlines: false));
             case ChartElementKind.DataLabels:
                 if (element.PointIndex >= 0 && element.SeriesIndex >= 0 &&
                     element.SeriesIndex < ChartTypeSupport.GetDataSeriesCount(chart) &&
@@ -284,6 +291,8 @@ public static class ChartElementCommandPlanner
             ChartElementKind.SecondaryAxisTitle => "ChartElement_SecondaryAxisTitle",
             ChartElementKind.CategoryGridlines => "ChartElement_CategoryGridlines",
             ChartElementKind.ValueGridlines => "ChartElement_ValueGridlines",
+            ChartElementKind.CategoryMinorGridlines => "ChartElement_CategoryMinorGridlines",
+            ChartElementKind.ValueMinorGridlines => "ChartElement_ValueMinorGridlines",
             ChartElementKind.DataLabels => "ChartElement_DataLabels",
             _ => "ChartElement_ChartArea",
         });
