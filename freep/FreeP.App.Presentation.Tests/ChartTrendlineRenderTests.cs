@@ -6,6 +6,32 @@ namespace FreeP.App.Compositor.Tests;
 public sealed class ChartTrendlineRenderTests
 {
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Trendline_ForecastSegmentsMeetHorizontalPlotBounds(bool reversed)
+    {
+        var chart = new ChartShape { ChartType = ChartType.Scatter };
+        chart.CategoryAxis.ReverseOrder = reversed;
+        var series = new ChartSeries
+        {
+            Trendline = new ChartTrendline { Backward = 10, Forward = 10 }
+        };
+        series.XValues.AddRange([1, 2, 3]);
+        series.Values.AddRange([2, 4, 6]);
+        chart.Series.Add(series);
+        var plot = new ChartPlanRect(20, 30, 400, 200);
+
+        var segments = ChartRenderPlanner.BuildTrendlinePrimitives(
+            chart, plot, ChartSceneGeometryKind.Scatter).Single().Segments;
+
+        segments[0].Start.X.Should().BeApproximately(reversed ? plot.Right : plot.X, 0.001);
+        segments[^1].End.X.Should().BeApproximately(reversed ? plot.X : plot.Right, 0.001);
+        segments.Should().OnlyContain(segment =>
+            segment.Start.X >= plot.X && segment.Start.X <= plot.Right &&
+            segment.End.X >= plot.X && segment.End.X <= plot.Right);
+    }
+
+    [Theory]
     [InlineData(ChartTrendlineType.Exponential)]
     [InlineData(ChartTrendlineType.Power)]
     public void ScenePlan_LogResponseTrendlinesDisplayRSquaredInFitSpace(ChartTrendlineType type)

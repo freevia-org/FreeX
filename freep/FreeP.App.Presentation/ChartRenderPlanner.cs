@@ -2342,7 +2342,7 @@ public static partial class ChartRenderPlanner
                 stroke);
 
             var segments = new List<ChartLineSegmentPrimitive>();
-            ChartPlanPoint? previous = null;
+            (double X, double Y)? previous = null;
             int segmentIndex = 0;
             foreach (var value in values)
             {
@@ -2352,36 +2352,30 @@ public static partial class ChartRenderPlanner
                         ? (value.X - 1) / Math.Max(1, categoryCount - 1)
                         : (value.X - 0.5) / categoryCount;
                 double yFraction = (value.Y - yMin) / yRange;
-                if (!double.IsFinite(xFraction) || !double.IsFinite(yFraction) ||
-                    xFraction < 0 || xFraction > 1)
+                if (!double.IsFinite(xFraction) || !double.IsFinite(yFraction))
                 {
                     previous = null;
                     continue;
                 }
 
-                // Trendlines must use the same horizontal axis direction as
-                // the series they overlay, including scatter and bubble charts.
-                if (chart.CategoryAxis.ReverseOrder)
-                    xFraction = 1 - xFraction;
-
-                var current = new ChartPlanPoint(
-                    plot.X + xFraction * plot.Width,
-                    MapCartesianFractionToY(
-                        yFraction,
-                        plot,
-                        IsValueAxisReversed(chart, series.OnSecondaryAxis)));
-                if (previous is { } start)
+                // Forecast samples can lie outside the plot. Intersect each
+                // segment with the horizontal extent instead of dropping it.
+                if (previous is { } prior &&
+                    TryClipTrendlineSegment(prior, (xFraction, yFraction), out var start, out var end))
                 {
+                    ChartPlanPoint Project((double X, double Y) point) => new(
+                        plot.X + (chart.CategoryAxis.ReverseOrder ? 1 - point.X : point.X) * plot.Width,
+                        MapCartesianFractionToY(point.Y, plot, IsValueAxisReversed(chart, series.OnSecondaryAxis)));
                     segments.Add(new ChartLineSegmentPrimitive(
                         seriesIndex,
                         segmentIndex++,
                         segmentIndex,
-                        start,
-                        current,
+                        Project(start),
+                        Project(end),
                         stroke));
                 }
 
-                previous = current;
+                previous = (xFraction, yFraction);
             }
 
             if (segments.Count > 0)
@@ -2398,6 +2392,29 @@ public static partial class ChartRenderPlanner
         }
 
         return result;
+    }
+
+    private static bool TryClipTrendlineSegment(
+        (double X, double Y) start, (double X, double Y) end,
+        out (double X, double Y) clippedStart, out (double X, double Y) clippedEnd)
+    {
+        clippedStart = start;
+        clippedEnd = end;
+        double dx = end.X - start.X;
+        if (dx == 0)
+            return start.X is >= 0 and <= 1;
+
+        double atLeft = -start.X / dx;
+        double atRight = (1 - start.X) / dx;
+        double first = Math.Max(0, Math.Min(atLeft, atRight));
+        double last = Math.Min(1, Math.Max(atLeft, atRight));
+        if (first >= last) return false;
+
+        (double X, double Y) Interpolate(double t) =>
+            (Math.Clamp(start.X + dx * t, 0, 1), start.Y + (end.Y - start.Y) * t);
+        clippedStart = Interpolate(first);
+        clippedEnd = Interpolate(last);
+        return true;
     }
 
     private static IReadOnlyList<(double X, double Y)> BuildTrendlineValues(
