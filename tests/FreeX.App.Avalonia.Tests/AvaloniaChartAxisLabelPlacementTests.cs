@@ -118,6 +118,36 @@ public sealed class AvaloniaChartAxisLabelPlacementTests
     }
 
     [Fact]
+    public async Task SecondaryAxisLineUsesIndependentStroke()
+    {
+        await Session.Dispatch(() =>
+        {
+            var chart = new ChartModel
+            {
+                Type = ChartType.Column, ShowLegend = false, ShowSecondaryAxis = true,
+                SecondaryAxisSeriesIndexes = [1], YAxisLineColor = new CellColor(10, 20, 30),
+                YAxisLineThickness = 1, SecondaryAxisLineColor = new CellColor(40, 50, 60),
+                SecondaryAxisLineThickness = 3.5
+            };
+            var layout = ChartLayoutEngine.Layout(new ChartLayoutRequest
+            {
+                Chart = chart, Categories = ["North", "South"],
+                Series = [new ChartSeriesData { SeriesIndex = 0, Values = [1, 2] },
+                    new ChartSeriesData { SeriesIndex = 1, Values = [1000, 2000] }],
+                PlotArea = new PlotRect(40, 35, 240, 150), TextMeasurer = new AvaloniaTextMeasurer(),
+                ChartWidth = 340, ChartHeight = 250
+            });
+            var canvas = new AvaloniaChartRenderer(chart, WorkbookTheme.Office).Render(layout, 340, 250);
+            var axisLine = canvas.Children.OfType<global::Avalonia.Controls.Shapes.Line>().Single(line =>
+                line.StartPoint.X == layout.SecondaryValueAxis!.LinePosition &&
+                line.EndPoint.X == layout.SecondaryValueAxis.LinePosition &&
+                line.StartPoint.Y != line.EndPoint.Y && line.StrokeThickness == 3.5);
+            var brush = Assert.IsAssignableFrom<global::Avalonia.Media.ISolidColorBrush>(axisLine.Stroke);
+            brush.Color.Should().Be(global::Avalonia.Media.Color.FromRgb(40, 50, 60));
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task SecondaryLabelVisibilityIsIndependentOfPrimary()
     {
         await Session.Dispatch(() =>

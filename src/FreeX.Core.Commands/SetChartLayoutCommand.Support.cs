@@ -375,6 +375,8 @@ public sealed partial class SetChartLayoutCommand
         chart.YAxisTickLabelPosition = snapshot.YAxisTickLabelPosition ?? ChartAxisTickLabelPosition.NextTo;
         chart.SecondaryAxisTickLabelPosition = snapshot.SecondaryAxisTickLabelPosition;
         chart.SecondaryAxisShowLabels = snapshot.SecondaryAxisShowLabels;
+        chart.SecondaryAxisLineColor = snapshot.SecondaryAxisLineColor;
+        chart.SecondaryAxisLineThickness = snapshot.SecondaryAxisLineThickness;
         chart.SecondaryAxisMajorTickStyle = snapshot.SecondaryAxisMajorTickStyle;
         chart.SecondaryAxisMinorTickStyle = snapshot.SecondaryAxisMinorTickStyle;
         chart.TitleOverlay = snapshot.TitleOverlay ?? false;

@@ -2149,12 +2149,10 @@ public sealed class AvaloniaChartRenderer
         var horizontal = axis.Side is AxisSide.Bottom or AxisSide.Top;
         // Excel's default axis lines: the category axis a light grey rule, the value axis none (XY charts have
         // two value axes). Ticks keep the grey so a chart that asks for tick marks still gets them.
-        var authoredLine = horizontal ? _chart.XAxisLineColor : _chart.YAxisLineColor;
+        var authoredLine = ChartAxisLabelPlacement.LineColor(_chart, horizontal, isSecondary);
         var drawsAxisLine = authoredLine is not null || (!isValueAxis && _chart.Type is not (ChartType.Scatter or ChartType.Bubble));
         var axisLineBrush = authoredLine is { } lineColor ? SolidBrush(lineColor) : DefaultAxisLineBrush;
-        var axisLineThickness = horizontal
-            ? PositiveOrDefault(_chart.XAxisLineThickness, 1)
-            : PositiveOrDefault(_chart.YAxisLineThickness, 1);
+        var axisLineThickness = PositiveOrDefault(ChartAxisLabelPlacement.LineThickness(_chart, horizontal, isSecondary), 1);
         var labelBrush = ChartAxisLabelStyle.Color(_chart, _theme, horizontal, isSecondary) is { } labelColor
             ? SolidBrush(labelColor) : AxisLabelBrush;
         var labelFontSize = ChartAxisLabelStyle.FontSize(_chart, horizontal, isSecondary);

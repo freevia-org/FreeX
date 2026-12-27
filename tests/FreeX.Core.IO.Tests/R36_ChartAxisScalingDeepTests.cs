@@ -65,6 +65,39 @@ public sealed class R36_ChartAxisScalingDeepTests
         reloaded.SecondaryAxisCrosses.Should().Be(ChartAxisCrosses.Maximum);
     }
 
+    [Fact]
+    public void ComboChart_SecondaryAxisLineFormattingRoundTripsIndependently()
+    {
+        var workbook = CreateColumnLineComboWorkbook();
+        var chart = workbook.GetSheetAt(0).Charts.Single();
+        chart.YAxisLineColor = new CellColor(11, 22, 33);
+        chart.YAxisLineThickness = 1.25;
+        chart.SecondaryAxisLineColor = new CellColor(44, 55, 66);
+        chart.SecondaryAxisLineThickness = 3.5;
+
+        var saved = XlsxPackageTestHelper.SaveToBytes(workbook);
+        var reloaded = ReloadSingleChart(saved);
+        reloaded.YAxisLineColor.Should().Be(new CellColor(11, 22, 33));
+        reloaded.YAxisLineThickness.Should().Be(1.25);
+        reloaded.SecondaryAxisLineColor.Should().Be(new CellColor(44, 55, 66));
+        reloaded.SecondaryAxisLineThickness.Should().Be(3.5);
+    }
+
+    [Fact]
+    public void ComboChart_SecondaryAxisLineWithoutOverridesInheritsPrimary()
+    {
+        var workbook = CreateColumnLineComboWorkbook();
+        var chart = workbook.GetSheetAt(0).Charts.Single();
+        chart.YAxisLineColor = new CellColor(11, 22, 33);
+        chart.YAxisLineThickness = 2.5;
+        chart.SecondaryAxisLineColor.Should().BeNull();
+        chart.SecondaryAxisLineThickness.Should().BeNull();
+
+        var reloaded = ReloadSingleChart(XlsxPackageTestHelper.SaveToBytes(workbook));
+        reloaded.SecondaryAxisLineColor.Should().Be(new CellColor(11, 22, 33));
+        reloaded.SecondaryAxisLineThickness.Should().Be(2.5);
+    }
+
     [Theory]
     [InlineData(true, false)]
     [InlineData(false, true)]

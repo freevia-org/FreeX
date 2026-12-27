@@ -140,6 +140,12 @@ public sealed partial class SetChartLayoutCommand
             chart.XAxisTickLabelPosition = ValidEnumOrDefault(xLabelPosition, ChartAxisTickLabelPosition.NextTo);
         if (options.YAxisTickLabelPosition is { } yLabelPosition)
             chart.YAxisTickLabelPosition = ValidEnumOrDefault(yLabelPosition, ChartAxisTickLabelPosition.NextTo);
+        if (options.ClearXAxisLineColor) chart.XAxisLineColor = null;
+        if (options.ClearYAxisLineColor) chart.YAxisLineColor = null;
+        if (options.ClearSecondaryAxisLineColor) chart.SecondaryAxisLineColor = null;
+        if (options.SecondaryAxisLineColor is not null) chart.SecondaryAxisLineColor = options.SecondaryAxisLineColor;
+        if (options.SecondaryAxisLineThickness is { } secondaryLineWidth)
+            chart.SecondaryAxisLineThickness = ClampFinite(secondaryLineWidth, 0.5, 10);
         if (options.SecondaryAxisShowLabels is { } secondaryShowLabels)
             chart.SecondaryAxisShowLabels = secondaryShowLabels;
         if (options.SecondaryAxisTickLabelPosition is { } secondaryLabelPosition)
