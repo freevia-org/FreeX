@@ -1034,17 +1034,12 @@ public sealed partial class MainWindow
 
     private bool ApplyPictureCrop(Guid pictureId, PictureCropRatios crop)
     {
-        var result = _session.ExecuteReviewCommand(PictureCropDialogPlanner.BuildCommand(
-            _session.ActiveSheet.Id,
-            pictureId,
-            crop.Left,
-            crop.Top,
-            crop.Right,
-            crop.Bottom));
-        RefreshShell(result.Success
-            ? UiText.Get("PictureCrop_Applied")
-            : result.ErrorMessage ?? UiText.Get("PictureCrop_Applied"));
-        return result.Success;
+        return ApplyRepeatableDrawingChange(
+            DrawingObjectTargetKind.Picture, "Crop Picture",
+            (sheetId, id) => PictureCropDialogPlanner.BuildCommand(
+                sheetId, id, crop.Left, crop.Top, crop.Right, crop.Bottom),
+            UiText.Get("PictureCrop_Applied"), "Crop Picture",
+            requireAnchorMatch: true, initialObjectId: pictureId);
     }
 
     private void CancelPictureCropDrag(Control container)
