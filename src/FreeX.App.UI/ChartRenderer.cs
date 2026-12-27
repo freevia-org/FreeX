@@ -36,7 +36,7 @@ public static partial class ChartRenderer
         ApplyManualLayouts(model, chart, 1.0);
         var exporter = CreateExporter(chart, renderScale);
 
-        BitmapSource bitmap;
+        BitmapSource? bitmap;
         try
         {
             bitmap = ExportPlotModelBitmap(model, exporter);
@@ -50,6 +50,10 @@ public static partial class ChartRenderer
             GridRenderFaultReporter.Report(ex, "chart_render");
             return null;
         }
+        // The export worker did not finish in time (see ExportPlotModelBitmap): draw the direct
+        // fallback rather than leave the chart blank.
+        if (bitmap is null)
+            return RenderDirectFallback(chart, viewport, resolvedTheme, renderScale);
         if (IsVisiblyBlank(bitmap) &&
             RenderDirectFallback(chart, viewport, resolvedTheme, renderScale) is { } fallback)
         {
@@ -59,6 +63,8 @@ public static partial class ChartRenderer
         return bitmap;
     }
 
+    internal static readonly TimeSpan ExportTimeout = TimeSpan.FromSeconds(3);
+
     /// <summary>
     /// Exports the plot through OxyPlot's <see cref="PngExporter"/> on a short-lived STA worker thread.
     /// <see cref="PngExporter"/> lays out and rasterizes a throw-away WPF <c>Canvas</c>; when it runs
@@ -67,8 +73,13 @@ public static partial class ChartRenderer
     /// used to push every grid chart onto the simplified direct fallback (no trendlines, error
     /// bars or bubbles). A thread with its own dispatcher is never inside a render pass. The returned
     /// bitmap is frozen, so it is safe to hand back to the caller's thread.
+    /// <para>The wait is bounded. An unbounded Join here hung the app ("Not Responding") during an
+    /// Excel side-by-side run: the UI thread sat in this Join inside OnRender while a SharpVectors
+    /// cache-cleanup timer thread waited in Dispatcher.Invoke for the same UI thread, and the export
+    /// never completed. Since the UI thread cannot service anything while it waits here, after <see cref="ExportTimeout"/> this returns null and the caller draws the direct
+    /// fallback. The abandoned background worker finishes once the UI thread is free again.</para>
     /// </summary>
-    internal static BitmapSource ExportPlotModelBitmap(PlotModel model, PngExporter exporter)
+    internal static BitmapSource? ExportPlotModelBitmap(PlotModel model, PngExporter exporter)
     {
         BitmapSource? result = null;
         Exception? failure = null;
@@ -99,7 +110,8 @@ public static partial class ChartRenderer
         };
         worker.SetApartmentState(System.Threading.ApartmentState.STA);
         worker.Start();
-        worker.Join();
+        if (!worker.Join(ExportTimeout))
+            return null;
         if (failure is not null)
             System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure).Throw();
         return result!;
