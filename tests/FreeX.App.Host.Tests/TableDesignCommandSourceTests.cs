@@ -7,15 +7,17 @@ public sealed class TableDesignCommandSourceTests
 {
 
     [Fact]
-    public void TableDesignHeaderRow_IsHiddenUntilARealHeaderRowCommandExists()
+    public void TableDesignHeaderRow_TogglesThroughTheSharedPlanner()
     {
         var tab = FreeXRibbon.Build().FindTab(FreeXRibbonTabIds.TableDesign);
         var source = ReadHostSourceFile("MainWindow.TableDesignCommands.cs");
 
         tab.Should().NotBeNull("the declarative Table Design contextual tab should be present");
         tab!.Groups.SelectMany(group => group.Controls).Select(control => control.Label)
-            .Should().NotContain("Header Row");
-        source.Should().NotContain("TableDesignHeaderRowBtn");
+            .Should().Contain("Header Row");
+        source.Should().Contain("private void TableDesignHeaderRowBtn_Click(");
+        source.Should().Contain("headerRowShown: !SetStructuredTableHeaderRowCommand.HasHeaderRow(table)");
+        source.Should().Contain("_ribbonState.SetChecked(\"Header Row\", SetStructuredTableHeaderRowCommand.HasHeaderRow(table));");
     }
 
     [Fact]
