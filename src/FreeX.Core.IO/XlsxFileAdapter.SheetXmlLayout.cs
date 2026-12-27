@@ -38,6 +38,7 @@ public sealed partial class XlsxFileAdapter
         string? PaneState,
         uint? PaneRowSplit,
         uint? PaneColumnSplit,
+        WorksheetSplitPaneGeometry? SplitGeometry,
         uint? ViewTopRow,
         uint? ViewLeftCol,
         uint? ActiveRow,
@@ -442,6 +443,7 @@ public sealed partial class XlsxFileAdapter
             pane?.Attribute("state")?.Value,
             ParsePaneSplit(pane?.Attribute("ySplit")?.Value),
             ParsePaneSplit(pane?.Attribute("xSplit")?.Value),
+            ReadSplitGeometry(pane),
             viewTopLeft?.Row,
             viewTopLeft?.Col,
             activeCell?.Row,
@@ -726,6 +728,21 @@ public sealed partial class XlsxFileAdapter
          root.Element(worksheetNs + "sheetProtection") is not null ||
          root.Element(worksheetNs + "hyperlinks") is not null ||
          root.Element(worksheetNs + "extLst") is not null);
+
+    private static WorksheetSplitPaneGeometry? ReadSplitGeometry(XElement? pane)
+    {
+        if (pane is null || ((string?)pane.Attribute("state") ?? "split") != "split")
+            return null;
+
+        static double? Position(XAttribute? attribute) =>
+            double.TryParse(attribute?.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var value) &&
+            double.IsFinite(value) && value >= 0 ? value : null;
+
+        var column = Position(pane.Attribute("xSplit"));
+        var row = Position(pane.Attribute("ySplit"));
+        return column is null && row is null ? null : new WorksheetSplitPaneGeometry(
+            column, row, (string?)pane.Attribute("topLeftCell"), (string?)pane.Attribute("activePane"));
+    }
 
     private static uint? ParsePaneSplit(string? value)
         => XlsxWorksheetXmlValueParser.ParsePaneSplit(value);
