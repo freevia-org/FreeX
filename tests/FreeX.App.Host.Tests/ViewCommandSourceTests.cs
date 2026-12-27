@@ -47,8 +47,7 @@ public sealed class ViewCommandSourceTests
         var source = ReadHostSourceFile("MainWindow.ViewCommands.cs");
         var sessionSource = WorkspaceFileLocator.ReadAllText("src", "FreeX.App.Services", "WorkbookSession.cs");
 
-        source.Should().Contain("ArrangeAllMenuPlanner.IsChecked(item.Tag, _workbook.WindowArrangement)");
-        source.Should().Contain("ArrangeAllMenuPlanner.TryParseArrangement(");
+        source.Should().Contain("new ArrangeWindowsDialog(_workbook.WindowArrangement)");
         source.Should().Contain("new SetWorkbookWindowArrangementCommand(arrangement)");
         source.Should().Contain("_windowRegistry?.ArrangeVisibleWindows(arrangement, workArea.Width, workArea.Height)");
         source.Should().Contain("RefreshViewWindowCommandState()");

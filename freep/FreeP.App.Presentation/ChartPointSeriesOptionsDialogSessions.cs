@@ -288,7 +288,10 @@ public sealed record ChartSeriesOptionsDialogState(
     string MarkerSizeText,
     string ErrorPlusText = "",
     string ErrorMinusText = "",
-    string TrendlineInterceptText = "");
+    string TrendlineInterceptText = "",
+    string TrendlineColorText = "",
+    string TrendlineWidthText = "",
+    int TrendlineDashIndex = 0);
 
 public sealed record ChartSeriesOptionsDialogInput(
     int SeriesIndex,
@@ -335,7 +338,10 @@ public sealed record ChartSeriesOptionsDialogInput(
     string? MarkerSizeText,
     string? ErrorPlusText = null,
     string? ErrorMinusText = null,
-    string? TrendlineInterceptText = null);
+    string? TrendlineInterceptText = null,
+    string? TrendlineColorText = null,
+    string? TrendlineWidthText = null,
+    int? TrendlineDashIndex = null);
 
 public sealed class ChartSeriesOptionsDialogSession
 {
@@ -522,6 +528,14 @@ public sealed class ChartSeriesOptionsDialogSession
                 input.TrendlineInterceptText, _culture, double.IsFinite,
                 "Intercept must be a finite number or blank."));
         _planner.SetTrendlineEquation(input.TrendlineEquation);
+        if (input.TrendlineColorText is not null && input.TrendlineWidthText is not null && input.TrendlineDashIndex is { } dashIndex)
+        {
+            double? width = ChartDialogOptionProjection.ParseOptionalDouble(
+                input.TrendlineWidthText, _culture, value => double.IsFinite(value) && value >= 0,
+                "Trendline width must be a non-negative finite number or blank.");
+            _planner.SetTrendlineStyle(input.TrendlineColorText, width,
+                ChartDialogOptionProjection.ValueAtOrDefault(DashOptions, dashIndex, option => option.Value, _planner.TrendlineDash));
+        }
         _planner.SetTrendlineRSquared(input.TrendlineRSquared);
         _planner.SetLabelPosition(ChartDialogOptionProjection.ValueAtOrDefault(
             LabelPositionOptions,
@@ -612,7 +626,10 @@ public sealed class ChartSeriesOptionsDialogSession
             Format(_planner.MarkerSizePt),
             FormatCustomValues(_planner.ErrorPlusValues),
             FormatCustomValues(_planner.ErrorMinusValues),
-            Format(_planner.TrendlineIntercept));
+            Format(_planner.TrendlineIntercept),
+            _planner.TrendlineColor,
+            Format(_planner.TrendlineWidth),
+            FindDashIndex(_planner.TrendlineDash));
     }
 
     private static string FormatCustomValues(IReadOnlyList<double?> values) =>

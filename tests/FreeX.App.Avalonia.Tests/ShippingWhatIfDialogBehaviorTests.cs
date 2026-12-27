@@ -149,17 +149,24 @@ public sealed class ShippingWhatIfDialogBehaviorTests
         Click(dialog, cancel ? "DataTableCancelButton" : "DataTableOkButton");
         await fixture.AwaitClosedAsync();
         if (cancel) { fixture.AssertUnchanged(before); return; }
-        static void AssertOutput(Sheet sheet)
+        // In memory the body holds substituted formulas. Saved to .xlsx it becomes Excel's
+        // {=TABLE(,G1)} form, so on reload the body holds cached values and the registered table
+        // re-derives it when a driver changes.
+        static void AssertOutput(Sheet sheet, bool reloaded)
         {
-            sheet.GetCell(CellAddress.Parse("C3", sheet.Id))!.FormulaText.Should().Be("B3*2");
-            sheet.GetCell(CellAddress.Parse("C4", sheet.Id))!.FormulaText.Should().Be("B4*2");
+            (sheet.GetCell(CellAddress.Parse("C3", sheet.Id))?.FormulaText).Should().Be(reloaded ? null : "B3*2");
+            (sheet.GetCell(CellAddress.Parse("C4", sheet.Id))?.FormulaText).Should().Be(reloaded ? null : "B4*2");
             Number(sheet, "C3").Should().Be(4);
             Number(sheet, "C4").Should().Be(6);
             Number(sheet, "G1").Should().Be(1);
             (sheet.GetCell(CellAddress.Parse("D3", sheet.Id))?.FormulaText).Should().BeNull();
+            sheet.DataTableRegistrations.Should().ContainSingle(registration =>
+                registration.BodyRange.Start == CellAddress.Parse("C3", sheet.Id) &&
+                registration.InputCell == CellAddress.Parse("G1", sheet.Id) &&
+                registration.SecondInputCell == null);
         }
-        await fixture.AssertUndoRedoAsync(before, () => AssertOutput(fixture.Sheet),
-            workbook => AssertOutput(workbook.Sheets.Single(sheet => sheet.Name == "WhatIfSynthetic")));
+        await fixture.AssertUndoRedoAsync(before, () => AssertOutput(fixture.Sheet, reloaded: false),
+            workbook => AssertOutput(workbook.Sheets.Single(sheet => sheet.Name == "WhatIfSynthetic"), reloaded: true));
     });
 
     public static IEnumerable<object[]> ScenarioErrors()
@@ -340,17 +347,24 @@ public sealed class ShippingWhatIfDialogBehaviorTests
         column.Text = "G1";
         Click(editor, "DataTableOkButton");
         await fixture.AwaitClosedAsync();
-        static void AssertOutput(Sheet sheet)
+        // In memory the body holds substituted formulas. Saved to .xlsx it becomes Excel's
+        // {=TABLE(,G1)} form, so on reload the body holds cached values and the registered table
+        // re-derives it when a driver changes.
+        static void AssertOutput(Sheet sheet, bool reloaded)
         {
-            sheet.GetCell(CellAddress.Parse("C3", sheet.Id))!.FormulaText.Should().Be("B3*2");
-            sheet.GetCell(CellAddress.Parse("C4", sheet.Id))!.FormulaText.Should().Be("B4*2");
+            (sheet.GetCell(CellAddress.Parse("C3", sheet.Id))?.FormulaText).Should().Be(reloaded ? null : "B3*2");
+            (sheet.GetCell(CellAddress.Parse("C4", sheet.Id))?.FormulaText).Should().Be(reloaded ? null : "B4*2");
             Number(sheet, "C3").Should().Be(4);
             Number(sheet, "C4").Should().Be(6);
             Number(sheet, "G1").Should().Be(1);
             (sheet.GetCell(CellAddress.Parse("D3", sheet.Id))?.FormulaText).Should().BeNull();
+            sheet.DataTableRegistrations.Should().ContainSingle(registration =>
+                registration.BodyRange.Start == CellAddress.Parse("C3", sheet.Id) &&
+                registration.InputCell == CellAddress.Parse("G1", sheet.Id) &&
+                registration.SecondInputCell == null);
         }
-        await fixture.AssertUndoRedoAsync(before, () => AssertOutput(fixture.Sheet),
-            workbook => AssertOutput(workbook.Sheets.Single(sheet => sheet.Name == "WhatIfSynthetic")));
+        await fixture.AssertUndoRedoAsync(before, () => AssertOutput(fixture.Sheet, reloaded: false),
+            workbook => AssertOutput(workbook.Sheets.Single(sheet => sheet.Name == "WhatIfSynthetic"), reloaded: true));
     }, culture);
 
     [Theory]

@@ -2720,6 +2720,8 @@ internal static class PptxChartWriter
         {
             new XElement(C + "trendlineType", new XAttribute("val", type)),
         };
+        if (BuildLineStyleEl(trendline.LineStyle) is { } line)
+            children.Insert(0, new XElement(C + "spPr", line));
         if (trendline.PolynomialOrder is { } order)
             children.Add(new XElement(C + "order", new XAttribute("val", order)));
         if (trendline.MovingAveragePeriod is { } period)

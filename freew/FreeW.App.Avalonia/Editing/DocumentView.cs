@@ -2678,6 +2678,7 @@ public sealed partial class DocumentView : Control
             TryDeleteHfSelection();
             return;
         }
+        if (TryDeleteHfTextElement(hc, backward: true)) return;
         var target = hc.Target;
         var offset = hc.Offset;
         if (offset <= 0)
@@ -2718,6 +2719,23 @@ public sealed partial class DocumentView : Control
         }, offset - removedModelLen);
     }
 
+    private bool TryDeleteHfTextElement((HfTarget Target, int Offset) caret, bool backward)
+    {
+        if (GetHfParagraph(caret.Target) is not { } paragraph) return false;
+        var text = paragraph.PlainText;
+        var start = backward ? DocumentTextElements.Previous(text, caret.Offset) : caret.Offset;
+        var end = backward ? caret.Offset : DocumentTextElements.Next(text, caret.Offset);
+        if (end - start <= 1) return false;
+        var atoms = HfAtoms(paragraph);
+        var (first, insideFirst) = HfAtomIndexForOffset(atoms, start);
+        var (last, insideLast) = HfAtomIndexForOffset(atoms, end);
+        if (insideFirst || insideLast || last > atoms.Count || atoms.Skip(first).Take(last - first).Any(a => a.IsAtomic))
+            return false;
+        if (HfEditIsAllowed(caret.Target, start, end))
+            HfEditParagraph(caret.Target, live => live.RemoveRange(first, last - first), start);
+        return true;
+    }
+
     /// <summary>Forward-delete at the H/F caret: delete the atom at the caret (a whole field atom when on one).</summary>
     private void HfDeleteForward()
     {
@@ -2728,6 +2746,7 @@ public sealed partial class DocumentView : Control
             TryDeleteHfSelection();
             return;
         }
+        if (TryDeleteHfTextElement(hc, backward: false)) return;
         var target = hc.Target;
         var offset = hc.Offset;
         var atoms0 = GetHfParagraph(target) is { } p0 ? HfAtoms(p0) : new List<HfAtom>();
@@ -2887,6 +2906,43 @@ public sealed partial class DocumentView : Control
         InvalidateVisual();
         CaretMoved?.Invoke();
         return true;
+    }
+
+    private void HfWordGesture(Key key, bool extend)
+    {
+        if (_hfCaret is not { } caret || GetHfParagraph(caret.Target) is not { } paragraph)
+            return;
+        var backward = key is Key.Left or Key.Back;
+        var deleting = key is Key.Back or Key.Delete;
+        if (deleting && NormalizedHfSelection() is not null)
+        {
+            if (backward) HfBackspace(); else HfDeleteForward();
+            return;
+        }
+        var target = DocumentTextElements.WordBoundary(paragraph.PlainText, caret.Offset, !backward);
+        if (target == caret.Offset)
+        {
+            if (deleting)
+            {
+                if (backward) HfBackspace(); else HfDeleteForward();
+            }
+            else HfMoveCaret(backward ? -1 : 1, extend);
+            return;
+        }
+        if (deleting && !HfEditIsAllowed(caret.Target, Math.Min(target, caret.Offset), Math.Max(target, caret.Offset)))
+            return;
+        _hfSelectionAnchor = deleting || !extend ? null : _hfSelectionAnchor;
+        if (deleting || extend) _hfSelectionAnchor ??= caret;
+        _hfCaret = (caret.Target, target);
+        if (deleting)
+        {
+            if (backward) HfBackspace(); else HfDeleteForward();
+        }
+        else
+        {
+            InvalidateVisual();
+            CaretMoved?.Invoke();
+        }
     }
 
     /// <summary>Move the H/F caret through the shared story model, crossing paragraph boundaries.</summary>
@@ -9230,6 +9286,23 @@ public sealed partial class DocumentView : Control
                     hasInlineSmArt |= run.SmartArt is { IsFloating: false };
                     hasEmbeddedObject |= run.EmbeddedObject is not null;
                 }
+                var imageOnlyFlow = hasInlineImage && !hasInlineShape && !hasInlineChart && !hasInlineWordArt
+                    && !hasInlineSmArt && !hasEmbeddedObject && !hasInlineDrawingPreview;
+                if ((imageOnlyFlow || hasInlineShape || hasInlineChart || hasInlineWordArt || hasInlineSmArt
+                        || hasEmbeddedObject || hasInlineDrawingPreview)
+                    && (ResolveParagraphFmt(paragraph).KeepWithNext
+                        || DocumentParagraphPaginationPlanner.ShouldKeepParagraphTogether(ResolveParagraphFmt(paragraph))))
+                {
+                    var format = ResolveParagraphFmt(paragraph);
+                    var height = MeasureInlineFlowParagraphHeight(paragraph, textWidth, imageOnlyFlow);
+                    if (format.KeepWithNext && paragraph.SectionBreak is null
+                        && blockIndex + 1 < _doc.Blocks.Count
+                        && _doc.Blocks[blockIndex + 1] is not Paragraph { Formatting.PageBreakBefore: true })
+                    {
+                        height += MeasureKeepWithNextFollowOnHeight(blockIndex, textWidth);
+                    }
+                    ReserveCompleteParagraph(height);
+                }
                 if (hasAnyImage && !hasInlineShape && !hasInlineChart && !hasInlineWordArt && !hasInlineSmArt
                     && !hasEmbeddedObject && !hasInlineDrawingPreview)
                 {
@@ -12177,6 +12250,56 @@ public sealed partial class DocumentView : Control
             return MeasureKeepWithNextTableHeight(blockIndex + 1, table, textWidth);
         if (_doc.Blocks[blockIndex + 1] is not Paragraph nextParagraph)
             return 0.0;
+        if (nextParagraph.Runs.Any(r => r.Shape is { IsFloating: false } || r.Chart is { IsFloating: false }
+                || r.WordArt is { IsFloating: false } || r.SmartArt is { IsFloating: false }
+                || r.EmbeddedObject is not null || r.PreservedDrawingPreview is { IsFloating: false }))
+        {
+            var format = ResolveParagraphFmt(nextParagraph);
+            continues = format.KeepWithNext && blockIndex + 2 < _doc.Blocks.Count
+                && _doc.Blocks[blockIndex + 2] is (Paragraph or Table);
+            var all = continues || DocumentParagraphPaginationPlanner.ShouldKeepParagraphTogether(format);
+            var height = 0d;
+            foreach (var run in nextParagraph.Runs)
+            {
+                if (TryMeasureInlineFlowObject(run, textWidth) is { } objectHeight)
+                {
+                    height += objectHeight;
+                    if (all) height += 6;
+                }
+                else if (!string.IsNullOrEmpty(run.Text))
+                {
+                    var fmt = ResolveRunFmt(run, nextParagraph);
+                    if (IsTextHiddenInCurrentView(fmt)) continue;
+                    height += Build("Ag", fmt).Height;
+                }
+                else continue;
+                if (!all) break;
+            }
+            return format.SpaceBeforePt * PxPerPoint + height;
+        }
+        // Inline image paragraphs use their own atomic image flow, not text line measurement.
+        // Reserve the first image, or the whole image sequence when it must stay together.
+        var imageRuns = nextParagraph.Runs.Where(r => r.Image is { IsFloating: false }).ToArray();
+        if (imageRuns.Length > 0 && nextParagraph.Runs.All(r =>
+                r.Shape is null && r.Chart is null && r.WordArt is null && r.SmartArt is null
+                && r.EmbeddedObject is null && r.PreservedDrawing is null))
+        {
+            var format = ResolveParagraphFmt(nextParagraph);
+            continues = format.KeepWithNext && blockIndex + 2 < _doc.Blocks.Count
+                && _doc.Blocks[blockIndex + 2] is (Paragraph or Table);
+            var all = continues || DocumentParagraphPaginationPlanner.ShouldKeepParagraphTogether(format);
+            var height = 0d;
+            foreach (var run in all ? imageRuns : imageRuns.Take(1))
+            {
+                var image = run.Image!;
+                var width = image.WidthPt > 0 ? image.WidthPt * PxPerPoint : 120;
+                var imageHeight = image.HeightPt > 0 ? image.HeightPt * PxPerPoint : 80;
+                if (width > textWidth) imageHeight *= textWidth / width;
+                height += imageHeight;
+                if (all) height += ReflectionExtraHeight(image, imageHeight) + 6;
+            }
+            return format.SpaceBeforePt * PxPerPoint + height;
+        }
         if (nextParagraph.Runs.Any(r =>
                 r.Image is not null || r.Shape is not null || r.Chart is not null
                 || r.WordArt is not null || r.SmartArt is not null || r.EmbeddedObject is not null))
@@ -12271,6 +12394,63 @@ public sealed partial class DocumentView : Control
 
         var firstLineHeight = ApplyLineSpacing(firstLineNaturalH, nextPf);
         return nextPf.SpaceBeforePt * PxPerPoint + firstLineHeight;
+    }
+
+    private double? TryMeasureInlineFlowObject(Run run, double textWidth)
+    {
+        double width, height;
+        if (InlineDisplayImage(run) is { IsFloating: false } image)
+        {
+            width = image.WidthPt > 0 ? image.WidthPt * PxPerPoint : 120;
+            height = image.HeightPt > 0 ? image.HeightPt * PxPerPoint : 80;
+            if (width > textWidth) height *= textWidth / width;
+            return height + ReflectionExtraHeight(image, height);
+        }
+        if (run.Shape is { IsFloating: false } shape)
+        {
+            width = shape.WidthPt > 0 ? shape.WidthPt * PxPerPoint : 120;
+            height = shape.HeightPt > 0 ? shape.HeightPt * PxPerPoint : 80;
+        }
+        else if (run.Chart is { IsFloating: false } chart)
+        {
+            width = chart.WidthPt > 0 ? chart.WidthPt * PxPerPoint : 360 * PxPerPoint;
+            height = chart.HeightPt > 0 ? chart.HeightPt * PxPerPoint : 216 * PxPerPoint;
+        }
+        else if (run.WordArt is { IsFloating: false } wordArt)
+        {
+            width = WordArtWidthPt(wordArt) * PxPerPoint;
+            height = WordArtHeightPt(wordArt) * PxPerPoint;
+        }
+        else if (run.SmartArt is { IsFloating: false } smartArt)
+        {
+            width = smartArt.WidthPt > 0 ? smartArt.WidthPt * PxPerPoint : 468 * PxPerPoint;
+            height = smartArt.HeightPt > 0 ? smartArt.HeightPt * PxPerPoint : 216 * PxPerPoint;
+        }
+        else if (run.EmbeddedObject is { } embedded)
+        {
+            var plan = EmbeddedObjectVisualPlanner.Build(embedded);
+            width = plan.WidthPt * PxPerPoint;
+            height = plan.HeightPt * PxPerPoint;
+        }
+        else return null;
+        return width > textWidth ? height * textWidth / width : height;
+    }
+
+    private double MeasureInlineFlowParagraphHeight(Paragraph paragraph, double textWidth, bool imageOnlyFlow)
+    {
+        var height = 0d;
+        foreach (var run in paragraph.Runs)
+        {
+            if (imageOnlyFlow && run.Image is not { IsFloating: false }) continue;
+            if (TryMeasureInlineFlowObject(run, textWidth) is { } objectHeight)
+                height += objectHeight + 6;
+            else if (!imageOnlyFlow && !string.IsNullOrEmpty(run.Text))
+            {
+                var format = ResolveRunFmt(run, paragraph);
+                if (!IsTextHiddenInCurrentView(format)) height += Build("Ag", format).Height;
+            }
+        }
+        return height;
     }
 
     private double MeasurePlainParagraphHeight(
@@ -24227,6 +24407,12 @@ public sealed partial class DocumentView : Control
         // Editing keys (Back/Delete/Enter) route through the shared methods which already check _hfCaret.
         if (_hfCaret is not null)
         {
+            if (ctrl && e.Key is Key.Left or Key.Right or Key.Back or Key.Delete)
+            {
+                HfWordGesture(e.Key, shift);
+                e.Handled = true;
+                return;
+            }
             switch (e.Key)
             {
                 case Key.Escape:
@@ -24266,6 +24452,13 @@ public sealed partial class DocumentView : Control
                     HfMoveCaretVertical(1, shift); e.Handled = true; return;
             }
             // All other keys fall through to default handling below.
+        }
+
+        if (ctrl && e.Key is Key.Left or Key.Right or Key.Back or Key.Delete
+            && TryHandleBodyWordGesture(e.Key, shift))
+        {
+            e.Handled = true;
+            return;
         }
 
         switch (input.Intent)
@@ -32751,6 +32944,56 @@ public sealed partial class DocumentView : Control
 
     // ---- Caret movement -------------------------------------------------------------------------
 
+    private bool TryHandleBodyWordGesture(Key key, bool extend)
+    {
+        if (_hfCaret is not null || _shapeCaret is not null || _nestedCaret is not null)
+            return false;
+        var cell = _cellCaret;
+        var paragraph = cell is { } cc
+            ? GetCellParagraph(cc.TableBlock, cc.Row, cc.Col, cc.ParaIdx) : CurrentParagraph();
+        if (paragraph is null)
+            return false;
+
+        var backward = key is Key.Left or Key.Back;
+        var deleting = key is Key.Back or Key.Delete;
+        var hasSelection = cell is { } current ? _cellAnchor != current || SelectedCellRange is not null
+            : NormalizedSelection() is not null;
+        if (deleting && hasSelection)
+        {
+            if (backward) Backspace(); else DeleteForward();
+            return true;
+        }
+
+        var offset = cell?.Offset ?? _caret.Offset;
+        var text = paragraph.PlainText;
+        var target = DocumentTextElements.WordBoundary(text, offset, !backward);
+        if (target == offset)
+        {
+            if (deleting)
+            {
+                if (backward) Backspace(); else DeleteForward();
+            }
+            else MoveCaret(backward ? -1 : 1, extend);
+            return true;
+        }
+
+        var navigation = cell is { } c
+            ? new DocumentCaretNavigationResult(default,
+                new DocumentTableCaretPosition(c.TableBlock, c.Row, c.Col, c.ParaIdx, target))
+            : new DocumentCaretNavigationResult(new DocumentTextPosition(_caret.Block, target));
+        if (deleting || extend)
+        {
+            if (deleting || _selectionAnchor is null) _selectionAnchor = _caret;
+            if (deleting || _cellAnchor is null) _cellAnchor = cell;
+        }
+        ApplyCaretNavigation(navigation, deleting || extend);
+        if (deleting)
+        {
+            if (backward) Backspace(); else DeleteForward();
+        }
+        return true;
+    }
+
     internal void MoveCaret(int delta, bool extend)
     {
         if (delta is -1 or 1 && TryGetRotatedCellPlacement(out var placement))
@@ -32761,7 +33004,78 @@ public sealed partial class DocumentView : Control
                 delta > 0, placement, extend);
             return;
         }
+        if (extend)
+        {
+            _selectionAnchor ??= _caret;
+            _cellAnchor ??= _cellCaret;
+        }
+        else if (delta is -1 or 1 && TryCollapseHorizontalSelection(delta))
+            return;
         MoveCaretAlongText(delta, extend);
+    }
+
+    private bool TryCollapseHorizontalSelection(int delta)
+    {
+        if (TryCollapseBidiSelection(delta)) return true;
+        if (_cellCaret is { } cell && _cellAnchor is { } anchor
+            && cell.TableBlock == anchor.TableBlock && cell.Row == anchor.Row && cell.Col == anchor.Col
+            && cell.ParaIdx == anchor.ParaIdx && cell.Offset != anchor.Offset
+            && !_placed.Any(p => p.Block == cell.TableBlock && p.IsCell && p.CellRow == cell.Row
+                && p.CellCol == cell.Col && p.CellParaIdx == cell.ParaIdx && p.IsBidiGlyph))
+        {
+            var offset = delta < 0 ? Math.Min(cell.Offset, anchor.Offset) : Math.Max(cell.Offset, anchor.Offset);
+            ApplyCaretNavigation(new DocumentCaretNavigationResult(default,
+                new DocumentTableCaretPosition(cell.TableBlock, cell.Row, cell.Col, cell.ParaIdx, offset)), false);
+            return true;
+        }
+        if (_cellCaret is null && NormalizedSelection() is { } selection
+            && !_placed.Any(p => p.IsBidiGlyph && p.Block >= selection.Start.Block && p.Block <= selection.End.Block))
+        {
+            var edge = delta < 0 ? selection.Start : selection.End;
+            ApplyCaretNavigation(new DocumentCaretNavigationResult(new DocumentTextPosition(edge.Block, edge.Offset)), false);
+            return true;
+        }
+        return false;
+    }
+
+    private bool TryCollapseBidiSelection(int delta)
+    {
+        // Only compare endpoints on the same visual line. Wrapped selections need
+        // a separate line-order policy, and rotated cells use their own navigation.
+        if (_cellCaret is { } cell && _cellAnchor is { } anchor
+            && cell.TableBlock == anchor.TableBlock && cell.Row == anchor.Row && cell.Col == anchor.Col
+            && cell.ParaIdx == anchor.ParaIdx && cell.Offset != anchor.Offset)
+        {
+            var line = _placed.Where(p => p.IsCell && p.Block == cell.TableBlock && p.CellRow == cell.Row
+                && p.CellCol == cell.Col && p.CellParaIdx == cell.ParaIdx).ToArray();
+            var a = Array.FindIndex(line, p => p.CellParaOffset == cell.Offset);
+            var b = Array.FindIndex(line, p => p.CellParaOffset == anchor.Offset);
+            if (a < 0 || b < 0 || !line[a].IsBidiGlyph || !line[b].IsBidiGlyph
+                || line[a].CellTextRotationCenter is not null || line[b].CellTextRotationCenter is not null
+                || Math.Abs(line[a].Y - line[b].Y) >= 0.5) return false;
+            var target = (delta < 0 ? line[a].CaretX <= line[b].CaretX : line[a].CaretX >= line[b].CaretX)
+                ? cell : anchor;
+            ApplyCaretNavigation(new DocumentCaretNavigationResult(default,
+                new DocumentTableCaretPosition(target.TableBlock, target.Row, target.Col, target.ParaIdx, target.Offset)), false);
+            return true;
+        }
+        if (_cellCaret is not null || NormalizedSelection() is not { } selection
+            || selection.Start.Block != selection.End.Block) return false;
+        var start = selection.Start;
+        var end = selection.End;
+        PlacedChar? first = null, last = null;
+        for (var i = _placed.Count - 1; i >= 0 && (first is null || last is null); i--)
+        {
+            var p = _placed[i];
+            if (p.IsCell || p.Block != start.Block) continue;
+            if (p.Offset == start.Offset && first is null) first = p;
+            if (p.Offset == end.Offset && last is null) last = p;
+        }
+        if (first is not { } s || last is not { } e || !s.IsBidiGlyph || !e.IsBidiGlyph
+            || Math.Abs(s.Y - e.Y) >= 0.5) return false;
+        var edge = (delta < 0 ? s.CaretX <= e.CaretX : s.CaretX >= e.CaretX) ? start : end;
+        ApplyCaretNavigation(new DocumentCaretNavigationResult(new DocumentTextPosition(edge.Block, edge.Offset)), false);
+        return true;
     }
 
     private bool TryGetRotatedCellPlacement(out PlacedChar placement)

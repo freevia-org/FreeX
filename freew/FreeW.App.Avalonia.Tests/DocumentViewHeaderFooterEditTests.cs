@@ -21,6 +21,55 @@ namespace FreeW.App.Avalonia.Tests;
 public sealed class DocumentViewHeaderFooterEditTests
 {
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Delete_removes_a_complete_header_text_element(bool backward)
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var (doc, view) = MakeViewWithHeader("A\u0301B");
+            view.PlaceCaretInHeaderFooter(false, 0, backward ? 2 : 0);
+            view.SimulateKeyForTest(backward ? Key.Back : Key.Delete);
+            Assert.Equal("B", HeaderText(doc));
+            view.Undo();
+            Assert.Equal("A\u0301B", HeaderText(doc));
+        });
+        Assert.True(ran);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Word_gestures_edit_only_the_active_story(bool footer)
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            var story = new HeaderFooter("alpha beta");
+            if (footer) doc.FinalSectionHeadersFooters.Footer = story;
+            else doc.FinalSectionHeadersFooters.Header = story;
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 4000));
+            view.PlaceCaretInHeaderFooter(footer, 0, 0);
+            view.SimulateKeyForTest(Key.Right, control: true, shift: true);
+            Assert.Equal("alpha ", view.SelectedText);
+            view.SimulateKeyForTest(Key.Delete, control: true);
+            Assert.Equal("beta", (footer ? doc.FinalSectionHeadersFooters.Footer : doc.FinalSectionHeadersFooters.Header)!.PlainText);
+            view.Undo();
+            Assert.Equal("alpha beta", (footer ? doc.FinalSectionHeadersFooters.Footer : doc.FinalSectionHeadersFooters.Header)!.PlainText);
+            view.PlaceCaretInHeaderFooter(footer, 0, 0);
+            view.SimulateKeyForTest(Key.Delete, control: true);
+            Assert.Equal("beta", (footer ? doc.FinalSectionHeadersFooters.Footer : doc.FinalSectionHeadersFooters.Header)!.PlainText);
+            view.Undo();
+            view.PlaceCaretInHeaderFooter(footer, 0, 10);
+            view.SimulateKeyForTest(Key.Back, control: true);
+            Assert.Equal("alpha ", (footer ? doc.FinalSectionHeadersFooters.Footer : doc.FinalSectionHeadersFooters.Header)!.PlainText);
+        });
+        Assert.True(ran);
+    }
+
+    [Theory]
     [InlineData(false, false)]
     [InlineData(false, true)]
     [InlineData(true, false)]

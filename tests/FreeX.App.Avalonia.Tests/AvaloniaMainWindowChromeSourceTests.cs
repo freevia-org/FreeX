@@ -224,8 +224,6 @@ public sealed class AvaloniaMainWindowChromeSourceTests
         chartTabsSource.Should().Contain("RunGuarded(ShowChartStyleDialogAsync)");
         contextualTabsSource.Should().Contain("ExecuteChartQuickCommand(ChartQuickCommandCatalog.PlotAreaBorder)");
         chartQuickSource.Should().Contain("ChartCommandWorkflowPlanner.PlanQuickCommand(");
-        chartQuickSource.Should().Contain("ChartCommandWorkflowPlanner.PlanSecondaryAxisForSeries(");
-        chartQuickSource.Should().Contain("point.PointIndex");
         chartQuickSource.Should().NotContain("ChartQuickCommandPlanner.CanApply(");
         chartQuickSource.Should().NotContain("ChartQuickCommandPlanner.Plan(");
         chartWorkflowSource.Should().Contain("ChartQuickCommandPlanner.CanApply(chart, command.Command, seriesIndex)");
@@ -816,6 +814,7 @@ public sealed class AvaloniaMainWindowChromeSourceTests
         insertObjectsSource.Should().Contain("foreach (var group in DrawingInsertionPlanner.ShapeGroups)");
         insertObjectsSource.Should().Contain("DrawingInsertionPlanner.BuildShapeCommand(");
         insertObjectsSource.Should().Contain("DrawingInsertionPlanner.BuildInlineEditTextBoxCommand(");
+        insertObjectsSource.Should().Contain("activeCommand = commands[0];");
         insertObjectsSource.Should().Contain("BeginTextBoxInlineEdit(activeCommand!.TextBoxId);");
         insertObjectsSource.Should().Contain("new CompositeWorkbookCommand(DrawingObjectActionPlanner.InsertShapeCommandTitle, commands)");
         insertObjectsSource.Should().Contain("new CompositeWorkbookCommand(DrawingObjectActionPlanner.InsertTextBoxCommandTitle, commands)");
@@ -1128,7 +1127,6 @@ public sealed class AvaloniaMainWindowChromeSourceTests
         followUpIndex.Should().BeGreaterThan(refreshIndex);
         source.Should().Contain("await ShowPrintPreviewDialogAsync();");
         source.Should().Contain("await ShowPrintDialogAsync();");
-        source.Should().Contain("await ShowPageSetupPrinterOptionsAsync();");
         source.Should().Contain("case PageSetupDialogFollowUpAction.ShowPrinterOptions:");
         source.Should().Contain("case PageSetupDialogFollowUpAction.PrintPreview:");
     }

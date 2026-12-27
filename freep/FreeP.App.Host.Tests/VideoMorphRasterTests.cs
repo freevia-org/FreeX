@@ -55,5 +55,13 @@ public sealed class VideoMorphRasterTests
         var departureMid = WpfPresentationSlideImageRenderer.RenderOnSta(deck, 0, 960, 540, false, departure.Sample(0.5));
         Assert.Equal(outgoing, departureStart);
         Assert.NotEqual(departureStart, departureMid);
+        target.Shapes.Add(entrant);
+        var mixed = Assert.IsType<PresentationVideoMorphPlan>(PresentationVideoMorphPlanner.Plan(target.Transition!, source, target));
+        Assert.True(mixed.IsMixed);
+        Assert.Equal(outgoing, WpfPresentationSlideImageRenderer.RenderOnSta(deck, 0, 960, 540, false, mixed.Sample(0)));
+        var arrivalMid = WpfPresentationSlideImageRenderer.RenderOnSta(deck, 1, 960, 540, false, mixed.Sample(0.75));
+        var arrivalEnd = WpfPresentationSlideImageRenderer.RenderOnSta(deck, 1, 960, 540, false, mixed.Sample(1));
+        Assert.NotEqual(arrivalMid, arrivalEnd);
+        Assert.Equal(WpfPresentationSlideImageRenderer.RenderOnSta(deck, 1, 960, 540, false, []), arrivalEnd);
     }
 }

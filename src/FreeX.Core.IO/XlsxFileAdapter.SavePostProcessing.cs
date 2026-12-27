@@ -263,6 +263,14 @@ public sealed partial class XlsxFileAdapter
             XlsxWorksheetFormulaCachedValueWriter.Save(packageStream, workbook, GetWorksheetPathMap());
         }
 
+        // Excel stores a What-If Data Table as one <f t="dataTable"> plus cached values. A table
+        // opened from a file holds only values, so this runs whether or not any formula exists.
+        if (featurePlan.HasDataTables)
+        {
+            packageStream.Position = 0;
+            XlsxWorksheetDataTableWriter.Save(packageStream, workbook, GetWorksheetPathMap());
+        }
+
         if (workbook.WatchedCells.Count > 0)
         {
             packageStream.Position = 0;
@@ -534,6 +542,14 @@ public sealed partial class XlsxFileAdapter
         {
             packageStream.Position = 0;
             XlsxWorksheetFormulaCachedValueWriter.Save(packageStream, workbook, GetWorksheetPathMap());
+        }
+
+        // Excel stores a What-If Data Table as one <f t="dataTable"> plus cached values. A table
+        // opened from a file holds only values, so this runs whether or not any formula exists.
+        if (featurePlan.HasDataTables)
+        {
+            packageStream.Position = 0;
+            XlsxWorksheetDataTableWriter.Save(packageStream, workbook, GetWorksheetPathMap());
         }
 
         // F15: source-loaded drawing objects (pictures/shapes/text boxes originally loaded from the
@@ -2381,6 +2397,8 @@ public sealed partial class XlsxFileAdapter
         public bool HasStyleOnlyCells;
         public bool HasCustomViews;
         public bool HasCellFormulas;
+        /// <summary>Any sheet holds a What-If Data Table (see <see cref="XlsxWorksheetDataTableWriter"/>).</summary>
+        public bool HasDataTables;
         public bool HasPlainExtendedErrors;
         public bool HasLegacyNotes;
         public bool HasFormControls;
@@ -2428,6 +2446,7 @@ public sealed partial class XlsxFileAdapter
 
         private void Include(Sheet sheet)
         {
+            HasDataTables |= sheet.HasDataTableRanges;
             HasNonDefaultDimensions |= XlsxWorksheetDimensionDefaultsWriter.HasNonDefaultDimensions(sheet);
             HasColumnWidths |= sheet.ColumnWidths.Count > 0 || sheet.ColOutlineLevels.Count > 0 || sheet.HiddenCols.Count > 0;
             HasFullCalculationOnLoad |= sheet.FullCalculationOnLoad;

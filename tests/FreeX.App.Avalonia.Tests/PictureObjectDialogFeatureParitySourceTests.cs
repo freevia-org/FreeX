@@ -53,8 +53,10 @@ public sealed class PictureObjectDialogFeatureParitySourceTests
         var source = ReadDrawingFormatDialogs();
 
         source.Should().Contain("FormatPicturePlanner.TryCreatePictureResult(");
-        source.Should().Contain("DrawingObjectFormatCommandPolicy.BuildPictureFormatCommand(");
-        source.Should().Contain("UiText.Get(\"MainWindowMessage_PictureWasNotFound\")");
+        source.Should().Contain("DrawingObjectFormatCommandPolicy.BuildPictureFormatCommands(");
+        source.Should().Contain("ApplyRepeatableDrawingChange(");
+        source.Should().Contain("requireAnchorMatch: true");
+        source.Should().Contain("new CompositeWorkbookCommand(\"Format Object\", commands)");
         source.Should().Contain("UiText.Get(\"FormatPicture_InvalidCropPercentagesMessage\")");
         source.Should().Contain("UiText.Get(\"FormatPicture_InvalidRotationMessage\")");
         source.Should().Contain("UiText.Get(\"FormatPicture_InvalidSizeMessage\")");

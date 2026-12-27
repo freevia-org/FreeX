@@ -2284,6 +2284,27 @@
   <data name="RibbonWire_WatchWindowRefresh" xml:space="preserve">
     <value>Refresh</value>
   </data>
+  <data name="ArrangeWindows_Title" xml:space="preserve">
+    <value>Arrange Windows</value>
+  </data>
+  <data name="ArrangeWindows_ArrangeGroup" xml:space="preserve">
+    <value>Arrange</value>
+  </data>
+  <data name="ArrangeWindows_Tiled" xml:space="preserve">
+    <value>_Tiled</value>
+  </data>
+  <data name="ArrangeWindows_Horizontal" xml:space="preserve">
+    <value>H_orizontal</value>
+  </data>
+  <data name="ArrangeWindows_Vertical" xml:space="preserve">
+    <value>_Vertical</value>
+  </data>
+  <data name="ArrangeWindows_Cascade" xml:space="preserve">
+    <value>_Cascade</value>
+  </data>
+  <data name="ArrangeWindows_ActiveWorkbookOnly" xml:space="preserve">
+    <value>_Windows of active workbook</value>
+  </data>
   <data name="WTA_ArrangeAll_NoWindows" xml:space="preserve">
     <value>No windows to arrange.</value>
   </data>

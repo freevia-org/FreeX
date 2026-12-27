@@ -246,6 +246,7 @@ public sealed class SetChartSeriesOptionsCommand : IPresentationCommand
         : new ChartTrendline
         {
             Type = source.Type,
+            LineStyle = source.LineStyle?.Clone(),
             PolynomialOrder = source.PolynomialOrder,
             Intercept = source.Intercept,
             MovingAveragePeriod = source.MovingAveragePeriod,

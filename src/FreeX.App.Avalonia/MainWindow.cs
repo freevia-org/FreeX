@@ -1256,13 +1256,8 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                     // Insert ▸ PivotChart (charts the active pivot's result range).
                     // View ▸ Window group (multi-window).
                     ["New Window"] = NewWindow,
-                    ["Arrange All"] = ArrangeAllWindows,
-                    // View ▸ Window ▸ Arrange All submenu (canonical menu ids from the shared ribbon
-                    // definition). Each positions every visible window via the shared layout planner.
-                    [FreeXRibbonCommandIds.ViewArrangeTiled] = () => ArrangeAllWindows(WorkbookWindowArrangement.Tiled),
-                    [FreeXRibbonCommandIds.ViewArrangeHorizontal] = () => ArrangeAllWindows(WorkbookWindowArrangement.Horizontal),
-                    [FreeXRibbonCommandIds.ViewArrangeVertical] = () => ArrangeAllWindows(WorkbookWindowArrangement.Vertical),
-                    [FreeXRibbonCommandIds.ViewArrangeCascade] = () => ArrangeAllWindows(WorkbookWindowArrangement.Cascade),
+                    // View ▸ Window ▸ Arrange All opens the Arrange Windows dialog (WPF parity).
+                    ["Arrange All"] = ShowArrangeWindowsDialog,
                     ["Hide"] = HideActiveWindow,
                     // View ▸ Window ▸ Side by Side + Synchronous Scrolling.
                     ["View Side by Side"] = ToggleViewSideBySide,
@@ -1701,10 +1696,6 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                         IsEnabled: PivotSourceContext.FindActivePivot(_session.ActiveSheet, _session.ActiveCell) is not null),
                     ["Switch Windows"] = () => new RibbonCommandState(IsEnabled: WindowRegistry.VisibleCount > 1),
                     // WPF ArrangeAllContextMenu_Opened: the stored arrangement is shown checked.
-                    [FreeXRibbonCommandIds.ViewArrangeTiled] = () => GetArrangeAllRibbonState(WorkbookWindowArrangement.Tiled),
-                    [FreeXRibbonCommandIds.ViewArrangeHorizontal] = () => GetArrangeAllRibbonState(WorkbookWindowArrangement.Horizontal),
-                    [FreeXRibbonCommandIds.ViewArrangeVertical] = () => GetArrangeAllRibbonState(WorkbookWindowArrangement.Vertical),
-                    [FreeXRibbonCommandIds.ViewArrangeCascade] = () => GetArrangeAllRibbonState(WorkbookWindowArrangement.Cascade),
                     ["Hide"] = () => new RibbonCommandState(IsEnabled: WindowRegistry.CanHide(this)),
                     ["Unhide"] = () => new RibbonCommandState(IsEnabled: WindowRegistry.HiddenWindows.Count > 0),
                     ["Gridlines"] = () => GetWorkbookViewRibbonState().GetCommandState("Gridlines"),
@@ -7960,7 +7951,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             // Ordinary and merged cells lay text out over the whole cell but draw it inside a
             // gridline inset (offset by one stroke, clipped one stroke short of each edge).
             // Apply the same inset so clipped (e.g. rotated) text matches a merged cell.
-            var inset = Math.Max(1, zoom);
+            var inset = _session.IsShowingGridlines ? Math.Max(1, zoom) : 0;
             var shift = (after - before) / 2 * (sheet.IsRightToLeft ? -1 : 1) + inset;
             content.RenderTransform = new TranslateTransform(shift, 0);
             var clip = new Border
