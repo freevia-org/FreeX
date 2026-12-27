@@ -40,6 +40,19 @@ public enum DvRuleEditorFocusTarget
     Formula2
 }
 
+public enum DvMessageField
+{
+    PromptTitle,
+    PromptMessage,
+    ErrorTitle,
+    ErrorMessage
+}
+
+public sealed record DvMessageLengthError(DvMessageField Field, int Limit)
+{
+    public string Message => $"This message field must contain no more than {Limit} characters.";
+}
+
 public sealed record DataValidationRuleEditorVisibilityPlan(
     bool ShowOperator,
     DvFormula1Label Formula1Label,
@@ -68,6 +81,7 @@ public sealed record DataValidationRuleEditorInput
     public string? PromptTitle { get; init; }
     public string? PromptMessage { get; init; }
     public string? ErrorMessage { get; init; }
+    public DataValidation? OriginalRule { get; init; }
 
     /// <summary>
     /// True when the rule being edited originated from (or must continue to be written to) the
@@ -83,6 +97,37 @@ public sealed record DataValidationRuleEditorInput
 
 public static class DataValidationDialogPlanner
 {
+    // Office limits for the data-validation prompt and error attributes.
+    public const int MessageTitleMaxLength = 32;
+    public const int PromptMessageMaxLength = 255;
+    public const int ErrorMessageMaxLength = 224;
+
+    public static DvMessageLengthError? ValidateMessageLengths(DataValidationRuleEditorInput input)
+    {
+        ArgumentNullException.ThrowIfNull(input);
+        var original = input.OriginalRule;
+        var fields = new (DvMessageField Field, string? Value, string? Original, int Limit)[]
+        {
+            (DvMessageField.PromptTitle, input.PromptTitle, original?.PromptTitle, MessageTitleMaxLength),
+            (DvMessageField.PromptMessage, input.PromptMessage, original?.PromptMessage, PromptMessageMaxLength),
+            (DvMessageField.ErrorTitle, input.ErrorTitle, original?.ErrorTitle, MessageTitleMaxLength),
+            (DvMessageField.ErrorMessage, input.ErrorMessage, original?.ErrorMessage, ErrorMessageMaxLength)
+        };
+        foreach (var (field, value, previous, limit) in fields)
+        {
+            // Imported values can exceed Office's limits. Leave them intact until that field is edited.
+            if (original is not null && string.Equals(value ?? "", previous ?? "", StringComparison.Ordinal))
+                continue;
+            if ((value?.Length ?? 0) > limit)
+                return new DvMessageLengthError(field, limit);
+        }
+        return null;
+    }
+
+    private static string? NormalizeMessage(string? value, string? original) =>
+        original is not null && string.Equals(value, original, StringComparison.Ordinal)
+            ? original
+            : value?.Trim() ?? "";
     private static readonly (DvType Type, string ResourceKey)[] TypeChoiceDescriptors =
     [
         (DvType.Any, "DataValidation_AnyValue"),
@@ -338,10 +383,10 @@ public static class DataValidationDialogPlanner
             AlertStyle = input.AlertStyle,
             ShowInputMessage = input.ShowInputMessage,
             ShowErrorMessage = input.ShowErrorMessage,
-            ErrorTitle = input.ErrorTitle?.Trim() ?? "",
-            PromptTitle = input.PromptTitle?.Trim() ?? "",
-            PromptMessage = input.PromptMessage?.Trim() ?? "",
-            ErrorMessage = input.ErrorMessage?.Trim() ?? "",
+            ErrorTitle = NormalizeMessage(input.ErrorTitle, input.OriginalRule?.ErrorTitle),
+            PromptTitle = NormalizeMessage(input.PromptTitle, input.OriginalRule?.PromptTitle),
+            PromptMessage = NormalizeMessage(input.PromptMessage, input.OriginalRule?.PromptMessage),
+            ErrorMessage = NormalizeMessage(input.ErrorMessage, input.OriginalRule?.ErrorMessage),
             // Carried over verbatim if already true (never silently downgraded), and additionally
             // auto-promoted for a freshly authored List source that Excel cannot evaluate from the
             // legacy <dataValidation><formula1> slot: a formula-based source referencing another
