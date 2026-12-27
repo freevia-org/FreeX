@@ -37,8 +37,12 @@ public static partial class FormulaRangeAutoExtender
 
     private static (CellAddress, Cell)? TryExtend(Sheet sheet, CellAddress formulaAddress, CellAddress entered, bool vertical)
     {
-        if (sheet.GetCell(formulaAddress) is not { HasFormula: true } formulaCell || formulaCell.FormulaText is not { } text)
+        // A legacy (Ctrl+Shift+Enter) array formula has a fixed extent that a plain rewrite would lose.
+        if (sheet.GetCell(formulaAddress) is not { HasFormula: true } formulaCell || formulaCell.FormulaText is not { } text ||
+            formulaCell.LegacyArrayRows > 0 || formulaCell.LegacyArrayCols > 0)
+        {
             return null;
+        }
 
         var changed = false;
         var result = new StringBuilder(text.Length + 2);
@@ -74,8 +78,8 @@ public static partial class FormulaRangeAutoExtender
         if (!changed)
             return null;
 
-        var extended = formulaCell.Clone();
-        extended.FormulaText = result.ToString();
+        var extended = Cell.FromFormula(result.ToString());
+        extended.StyleId = formulaCell.StyleId;
         extended.ArrayMode = formulaCell.ArrayMode;
         return (formulaAddress, extended);
     }

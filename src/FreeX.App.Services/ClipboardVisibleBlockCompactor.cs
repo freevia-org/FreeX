@@ -86,10 +86,16 @@ public static class ClipboardVisibleBlockCompactor
                 }
                 else if (target != source)
                 {
+                    // Keep the array identity across the rewrite (as
+                    // RowColumnShiftHelpers.SetFormulaTextPreservingArrayIdentity does).
+                    var (arrayMode, legacyRows, legacyCols) = (copy.ArrayMode, copy.LegacyArrayRows, copy.LegacyArrayCols);
                     copy.FormulaText = FormulaRewriter.Rewrite(
                         formula,
                         new PasteOffsetOp((int)target.Row - (int)source.Row, (int)target.Col - (int)source.Col),
                         hostSheetName) ?? formula;
+                    copy.ArrayMode = arrayMode;
+                    copy.LegacyArrayRows = legacyRows;
+                    copy.LegacyArrayCols = legacyCols;
                 }
             }
 
