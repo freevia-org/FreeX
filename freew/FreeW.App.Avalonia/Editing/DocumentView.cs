@@ -5648,22 +5648,32 @@ public sealed partial class DocumentView : Control
             return [];
 
         var headingBlocks = headings.Select(heading => heading.BlockIndex).ToHashSet();
-        var firstPages = _placed
+        var firstGlyphs = _placed
             .Where(item => headingBlocks.Contains(item.Block) && !item.Sentinel && !item.Fmt.Hidden
                 && reviewPolicy.RevisionDecision(item.Revision).IsTextVisible)
             .GroupBy(item => item.Block)
-            .ToDictionary(group => group.Key, group => group.Min(item => RenderedPageIndexForPoint(item.X, item.Y)));
+            .ToDictionary(group => group.Key, group => group
+                .OrderBy(item => RenderedPageIndexForPoint(item.X, item.Y)).ThenBy(item => item.Y).ThenBy(item => item.X).First());
         var outlines = new List<PdfOutlineEntry>();
         foreach (var heading in headings)
         {
-            if (!firstPages.TryGetValue(heading.BlockIndex, out var page) || page < 0 || page >= pageCount
+            if (!firstGlyphs.TryGetValue(heading.BlockIndex, out var glyph)
                 || _doc.Blocks[heading.BlockIndex] is not Paragraph paragraph)
+                continue;
+
+            var page = RenderedPageIndexForPoint(glyph.X, glyph.Y);
+            if (page < 0 || page >= pageCount)
                 continue;
 
             var title = string.Concat(paragraph.Runs.Where(run => !run.Formatting.Hidden
                 && reviewPolicy.RevisionDecision(run.Revision).IsTextVisible).Select(run => run.Text)).Trim();
             if (title.Length > 0)
-                outlines.Add(new PdfOutlineEntry(title, page));
+                outlines.Add(new PdfOutlineEntry(title, page)
+                {
+                    Level = heading.Level,
+                    X = Math.Max(0, PdfPageX(glyph.X)),
+                    Y = Math.Max(0, (glyph.Y - _surfacePlan.PageTopDip(page)) / PxPerPoint)
+                });
         }
         return outlines;
     }

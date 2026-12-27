@@ -11,7 +11,7 @@ public sealed class FreeWFixedLayoutPdfPlannerTests
     {
         var properties = new PdfDocumentProperties(Title: "Report")
         {
-            Outlines = [new("First", 0), new("Second", 1), new("Third", 2), new("Fourth", 3)]
+            Outlines = [new("First", 0), new("Second", 1) { X = 10, Y = 20, Level = 2 }, new("Third", 2), new("Fourth", 3)]
         };
         var document = new PdfContentDocument(
             Enumerable.Range(0, 4).Select(_ => new PdfContentPage(600, 800, [])).ToArray(), properties);
@@ -20,8 +20,17 @@ public sealed class FreeWFixedLayoutPdfPlannerTests
             new PrintSelection(PageRange: PrintPageRange.Between(2, 3)));
 
         result.Properties!.Title.Should().Be("Report");
-        result.Properties.Outlines.Should().Equal(new PdfOutlineEntry("Second", 0), new PdfOutlineEntry("Third", 1));
+        result.Properties.Outlines.Should().Equal(new PdfOutlineEntry("Second", 0) { X = 10, Y = 20, Level = 2 }, new PdfOutlineEntry("Third", 1));
         properties.Outlines.Should().HaveCount(4);
+    }
+
+    [Fact]
+    public void Apply_RotatesOutlineDestinationsWithThePage()
+    {
+        var document = new PdfContentDocument([new PdfContentPage(600, 800, [])],
+            new PdfDocumentProperties { Outlines = [new("Heading", 0) { Level = 1, X = 10, Y = 20 }] });
+        var result = FreeWFixedLayoutPdfPlanner.Apply(document, new PrintSelection(Orientation: PrintOrientation.Landscape));
+        result.Properties!.Outlines.Should().Equal(new PdfOutlineEntry("Heading", 0) { Level = 1, X = 780, Y = 10 });
     }
 
     [Fact]
