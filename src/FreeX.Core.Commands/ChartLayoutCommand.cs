@@ -37,6 +37,7 @@ public sealed record ChartAxisPositionSettings(
 public sealed record ChartTrendlineLabelFormat(string? Code, bool? SourceLinked);
 public sealed record ChartDataLabelFormatEdit(string? Code);
 public sealed record ChartAxisFormatEdit(bool UseXAxis, bool UseSecondaryAxis, string? Code);
+public sealed record ChartAxisGridlineColors(CellColor? Major, CellColor? Minor);
 public sealed record ChartTrendlineDetails(string? Name, double? Forward, double? Backward, double? Intercept)
 {
     public ChartTrendlineLabelFormat? LabelFormat { get; init; }
@@ -261,6 +262,9 @@ public sealed record ChartLayoutOptions(
     public bool? YAxisNumberFormatSourceLinked { get; init; }
     public bool? SecondaryAxisNumberFormatSourceLinked { get; init; }
     public bool ClearSecondaryAxisBounds { get; init; }
+    // A settings value can clear either color to restore the automatic gridline color.
+    public ChartAxisGridlineColors? XAxisGridlineColors { get; init; }
+    public ChartAxisGridlineColors? YAxisGridlineColors { get; init; }
 
     // A settings value can explicitly clear the unit and custom divisor.
     public ChartAxisDisplayUnitSettings? XAxisDisplayUnits { get; init; }

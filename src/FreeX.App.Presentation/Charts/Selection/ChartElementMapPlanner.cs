@@ -374,6 +374,8 @@ public static class ChartElementMapPlanner
     {
         AddGridlines(regions, chart, layout.CategoryAxis, ChartElementKind.CategoryGridlines, layout.PlotArea);
         AddGridlines(regions, chart, layout.ValueAxis, ChartElementKind.ValueGridlines, layout.PlotArea);
+        AddGridlines(regions, chart, layout.CategoryAxis, ChartElementKind.CategoryMinorGridlines, layout.PlotArea, minor: true);
+        AddGridlines(regions, chart, layout.ValueAxis, ChartElementKind.ValueMinorGridlines, layout.PlotArea, minor: true);
     }
 
     private static void AddGridlines(
@@ -381,17 +383,22 @@ public static class ChartElementMapPlanner
         ChartModel chart,
         AxisLayout? axis,
         ChartElementKind kind,
-        LayoutRect plot)
+        LayoutRect plot,
+        bool minor = false)
     {
         if (axis is null || plot.Width <= 0 || plot.Height <= 0)
             return;
 
         var horizontal = axis.Side is AxisSide.Bottom or AxisSide.Top;
-        if (!(horizontal ? chart.ShowXAxisMajorGridlines : chart.ShowYAxisMajorGridlines))
+        var visible = minor
+            ? horizontal ? chart.ShowXAxisMinorGridlines : chart.ShowYAxisMinorGridlines
+            : horizontal ? chart.ShowXAxisMajorGridlines : chart.ShowYAxisMajorGridlines;
+        if (!visible)
             return;
 
-        var segments = new List<(LayoutPoint, LayoutPoint)>(axis.Ticks.Count);
-        foreach (var tick in axis.Ticks)
+        var ticks = minor ? axis.MinorTicks ?? [] : axis.Ticks;
+        var segments = new List<(LayoutPoint, LayoutPoint)>(ticks.Count);
+        foreach (var tick in ticks)
         {
             if (!double.IsFinite(tick.Position))
                 continue;
