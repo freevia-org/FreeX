@@ -52,12 +52,12 @@ public sealed partial class DocumentView
         Cursor = Cursor.Default;
         pointer?.Capture(null);
         if (x11 is not null)
-            RunX11BodyDrag(x11, pointer, source, originalDocument, version, canMove);
+            _ = RunX11BodyDragAsync(x11, pointer, source, originalDocument, version, canMove);
         else
             RunNativeBodyDrag(press, content, source, originalDocument, version, canMove);
     }
 
-    private async void RunX11BodyDrag(X11TextDragSource transport, IPointer? pointer,
+    private async Task RunX11BodyDragAsync(X11TextDragSource transport, IPointer? pointer,
         (DocPosition Start, DocPosition End) source, TextDocument document, long version, bool canMove)
     {
         try
