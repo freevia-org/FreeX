@@ -1514,8 +1514,10 @@ public sealed class DocumentReferenceEditingCoordinatorTests
         inserted.Region.InsertedCount.Should().BeGreaterThan(0);
         inserted.Caret.Should().Be(new DocumentTextPosition(1 + inserted.Region.InsertedCount, 3));
         document.Blocks[inserted.Caret.BlockIndex].Should().BeSameAs(caretParagraph);
+        session.Commands.CanUndo.Should().BeTrue();
         session.Commands.Undo().Should().BeTrue();
         document.Blocks.Should().Equal(lead, caretParagraph);
+        session.Commands.CanUndo.Should().BeFalse("the full bibliography insertion is one undo step");
 
         inserted = session.References.InsertBibliography(new DocumentTextPosition(1, 3));
         var oldRegionText = document.Blocks
@@ -2204,8 +2206,10 @@ public sealed class DocumentReferenceEditingCoordinatorTests
 
         session.References.InsertTableOfContents(0, pageTextResolver: null).Applied.Should().BeTrue();
         document.Blocks.Any(TableOfContents.IsTocParagraph).Should().BeTrue();
+        session.Commands.CanUndo.Should().BeTrue();
         session.Commands.Undo().Should().BeTrue();
         document.Blocks.Should().ContainSingle().Which.Should().BeSameAs(heading);
+        session.Commands.CanUndo.Should().BeFalse("the complete TOC insertion is one undo step");
 
         session.References.InsertTableOfContents(0, pageTextResolver: null);
         heading.Runs.Clear();
