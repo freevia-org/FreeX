@@ -213,6 +213,56 @@ public sealed class DocumentViewHeaderFooterNavigationTests
     }
 
     [Fact]
+    public async Task Page_number_targets_requested_story_in_viewed_section_and_undo_restores_link()
+    {
+        Assert.True(await HeadlessUiThread.Run(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            var first = new Section(new PageSettings(), SectionBreakKind.NextPage);
+            var second = new Section(new PageSettings(), SectionBreakKind.NextPage);
+            first.HeadersFooters.Header = new HeaderFooter("First header");
+            first.HeadersFooters.Footer = new HeaderFooter("First footer");
+            second.HeadersFooters.Header = new HeaderFooter("Second header");
+            second.HeadersFooters.Footer = new HeaderFooter("Second footer");
+            var finalFooter = new HeaderFooter("Final footer");
+            doc.FinalSectionHeadersFooters.Footer = finalFooter;
+            var body = new Paragraph("First body") { SectionBreak = first };
+            doc.Blocks.Add(body);
+            doc.Blocks.Add(new Paragraph("Second body") { SectionBreak = second });
+            doc.Blocks.Add(new Paragraph("Final body"));
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(900, 3000));
+            view.EditHeaderFooterSlot(HeaderFooterSlotKind.Header);
+            view.MoveHeaderFooterSection(-1);
+            Assert.Equal(1, view.ActiveHeaderFooterSectionSlot.SectionIndex);
+            var oldFooter = second.HeadersFooters.Footer;
+
+            view.InsertHeaderFooterPageNumber(true);
+            Assert.True(HeaderFooterDialogPlanner.HasPageNumber(second.HeadersFooters.Footer));
+            Assert.False(HeaderFooterDialogPlanner.HasPageNumber(first.HeadersFooters.Footer));
+            Assert.Same(finalFooter, doc.FinalSectionHeadersFooters.Footer);
+            Assert.Equal("First body", body.PlainText);
+            view.Undo();
+            Assert.Same(oldFooter, second.HeadersFooters.Footer);
+            view.Redo();
+            Assert.True(HeaderFooterDialogPlanner.HasPageNumber(second.HeadersFooters.Footer));
+
+            // A linked footer is edited at its existing owner, preserving the link.
+            view.Undo();
+            second.HeadersFooters.Footer = null;
+            var firstFooter = first.HeadersFooters.Footer;
+            view.InsertHeaderFooterPageNumber(true);
+            Assert.Null(second.HeadersFooters.Footer);
+            Assert.True(HeaderFooterDialogPlanner.HasPageNumber(first.HeadersFooters.Footer));
+            view.Undo();
+            Assert.Same(firstFooter, first.HeadersFooters.Footer);
+            Assert.Null(second.HeadersFooters.Footer);
+        }));
+    }
+
+    [Fact]
     public async Task Unsupported_header_commands_do_not_mutate_body_or_final_slot()
     {
         Assert.True(await HeadlessUiThread.Run(() =>
@@ -237,7 +287,6 @@ public sealed class DocumentViewHeaderFooterNavigationTests
             view.InsertHyperlink("Link", "https://example.org");
             view.ApplyHeaderFooterText(false, "Wrong");
             view.SetProofingLanguage("fr-FR");
-            view.InsertHeaderFooterPageNumber(false);
             view.InsertHeaderFooterDateTime();
             view.InsertHeaderFooterDocumentInfo();
             view.ApplyNamedStyle("Heading1");

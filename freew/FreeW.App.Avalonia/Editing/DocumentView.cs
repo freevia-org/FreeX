@@ -29319,10 +29319,39 @@ public sealed partial class DocumentView : Control
         Focus();
     }
 
-    public void InsertHeaderFooterPageNumber(bool footer) =>
-        MutateDefaultHeaderFooterSlot(
-            footer,
-            current => HeaderFooterDialogPlanner.AddPageNumberToSlot(current));
+    public void InsertHeaderFooterPageNumber(bool footer)
+    {
+        if (IsEditingLocked)
+            return;
+
+        if (_hfCaret is not { } caret)
+        {
+            MutateDefaultHeaderFooterSlot(
+                footer, current => HeaderFooterDialogPlanner.AddPageNumberToSlot(current));
+            return;
+        }
+
+        // The ribbon explicitly names the default header or footer, even when the caret
+        // is in a different story. Resolve it from the viewed section and its link chain.
+        var slot = footer ? HeaderFooterSlotKind.Footer : HeaderFooterSlotKind.Header;
+        var logicalSection = caret.Target.DisplaySectionIndex;
+        if (logicalSection < 0 || logicalSection >= _doc.Sections.Count)
+            return;
+        var target = MakeHfTarget(logicalSection, slot, 0);
+        if (ResolveHfStore(target) is not { } store)
+            return;
+        var current = HeaderFooterDialogPlanner.GetSlot(store, slot);
+        if (HeaderFooterDialogPlanner.HasPageNumber(current))
+            return;
+
+        // Work on a copy so undo restores the exact previous slot, including an
+        // absent linked definition. The source story remains untouched until Apply.
+        var copy = DocumentModelCloner.CloneHeaderFooter(current, RevisionClonePolicy.Preserve);
+        var replacement = HeaderFooterDialogPlanner.AddPageNumberToSlot(copy);
+        _bus.Execute(new SetVirtualHeaderFooterCommand(store, slot, replacement));
+        InvalidateLayoutAndVisual();
+        Focus();
+    }
 
     public void InsertHeaderFooterDateTime() =>
         MutateDefaultHeaderFooterSlot(
