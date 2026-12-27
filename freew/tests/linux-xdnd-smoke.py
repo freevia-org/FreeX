@@ -16,7 +16,20 @@ if len(sys.argv) > 1 and sys.argv[1] == "--target":
 
     window = Gtk.Window(title="FreeW Xdnd Target")
     window.set_default_size(700, 750)
-    window.add(Gtk.Label(label="External drop target"))
+    box = Gtk.EventBox()
+    box.add(Gtk.Label(label="External drag source and drop target"))
+    window.add(box)
+    box.drag_source_set(Gdk.ModifierType.BUTTON1_MASK,
+                        [Gtk.TargetEntry.new(name, 0, i) for i, name in enumerate(["text/html", "UTF8_STRING"])],
+                        Gdk.DragAction.COPY)
+
+    def provide(widget, context, selection, info, timestamp):
+        if info == 0:
+            selection.set(selection.get_target(), 8, b"<p><b>IncomingRich</b></p>")
+        else:
+            selection.set_text("IncomingRich", -1)
+
+    box.connect("drag-data-get", provide)
     targets = [Gtk.TargetEntry.new(name, 0, i) for i, name in enumerate(
         ["UTF8_STRING", "text/plain;charset=utf-8", "text/plain"])]
     window.drag_dest_set(Gtk.DestDefaults.ALL, targets, Gdk.DragAction.COPY | Gdk.DragAction.MOVE)
@@ -138,6 +151,27 @@ try:
             root = ET.fromstring(z.read("word/document.xml"))
         return not any(t.text for t in root.iter("{http://schemas.openxmlformats.org/wordprocessingml/2006/main}t"))
     wait(source_empty, "source deletion after accepted move")
+    cmd("xdotool", "mousemove", "--sync", "1200", "400", "mousedown", "1")
+    try:
+        for i in range(1, 17):
+            cmd("xdotool", "mousemove", "--sync", str(1200 + (sx - 1200) * i // 16),
+                str(400 + (sy - 400) * i // 16))
+            time.sleep(0.1)
+        time.sleep(0.7)
+    finally:
+        cmd("xdotool", "mouseup", "1")
+    time.sleep(1)
+    cmd("xdotool", "windowfocus", source, "key", "ctrl+s")
+
+    def incoming_rich():
+        with zipfile.ZipFile(path) as z:
+            root = ET.fromstring(z.read("word/document.xml"))
+        ns = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+        return any(run.find("./" + ns + "rPr/" + ns + "b") is not None
+                   and any("IncomingRich" in (t.text or "") for t in run.iter(ns + "t"))
+                   for run in root.iter(ns + "r"))
+
+    wait(incoming_rich, "incoming rich GTK drop")
     print("freew_native_xdnd_smoke=passed")
 finally:
     subprocess.run(["xdotool", "mouseup", "1"], check=False)
