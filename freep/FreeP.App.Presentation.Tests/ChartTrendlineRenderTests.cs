@@ -162,27 +162,25 @@ public sealed class ChartTrendlineRenderTests
     }
 
     [Fact]
-    public void MovingAverage_PeriodThree_PreservesPartialWarmUpWindowsAndSampleOrder()
+    public void MovingAverage_PeriodThree_StartsAtFirstCompleteWindow()
     {
         (double X, double Y)[] samples = [(4, 2), (7, 4), (11, 8), (18, 16)];
 
         var values = ChartRenderPlanner.BuildMovingAverageTrendlineValues(samples, authoredPeriod: 3);
 
-        values.Select(value => value.X).Should().Equal(4, 7, 11, 18);
-        values[0].Y.Should().BeApproximately(2, 1e-12);
-        values[1].Y.Should().BeApproximately(3, 1e-12);
-        values[2].Y.Should().BeApproximately(14.0 / 3.0, 1e-12);
-        values[3].Y.Should().BeApproximately(28.0 / 3.0, 1e-12);
+        values.Select(value => value.X).Should().Equal(11, 18);
+        values[0].Y.Should().BeApproximately(14.0 / 3.0, 1e-12);
+        values[1].Y.Should().BeApproximately(28.0 / 3.0, 1e-12);
     }
 
     [Fact]
-    public void MovingAverage_PeriodOverSampleCount_ClampsToSampleCount()
+    public void MovingAverage_PeriodOverSampleCount_HasNoCompleteWindow()
     {
         (double X, double Y)[] samples = [(1, 2), (2, 4), (3, 8), (4, 16)];
 
         var values = ChartRenderPlanner.BuildMovingAverageTrendlineValues(samples, authoredPeriod: 100);
 
-        values.Select(value => value.Y).Should().Equal(2, 3, 14.0 / 3.0, 7.5);
+        values.Should().BeEmpty();
     }
 
     [Fact]
@@ -192,7 +190,7 @@ public sealed class ChartTrendlineRenderTests
 
         var values = ChartRenderPlanner.BuildMovingAverageTrendlineValues(samples, authoredPeriod: null);
 
-        values.Select(value => value.Y).Should().Equal(2, 3, 6, 12);
+        values.Select(value => value.Y).Should().Equal(3, 6, 12);
     }
 
     [Fact]
@@ -208,8 +206,8 @@ public sealed class ChartTrendlineRenderTests
         end.Should().BeGreaterThan(start);
         var method = source[start..end];
         source.Should().Contain("return BuildMovingAverageTrendlineValues(samples, trendline.MovingAveragePeriod);");
-        method.Should().Contain("Math.Clamp(authoredPeriod ?? 2, 2, samples.Count)")
-            .And.Contain("new (double X, double Y)[samples.Count]")
+        method.Should().Contain("if (period > samples.Count)")
+            .And.Contain("new (double X, double Y)[samples.Count - period + 1]")
             .And.Contain("rollingSum += samples[index].Y")
             .And.Contain("rollingSum -= samples[index - period].Y")
             .And.NotContain(".Skip(")
