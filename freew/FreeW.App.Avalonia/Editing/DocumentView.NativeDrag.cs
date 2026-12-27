@@ -60,6 +60,20 @@ public sealed partial class DocumentView
     private async void RunX11BodyDrag(X11TextDragSource transport, IPointer? pointer,
         (DocPosition Start, DocPosition End) source, TextDocument document, long version, bool canMove)
     {
+        try
+        {
+            await RunX11BodyDragAsync(transport, pointer, source, document, version, canMove);
+        }
+        catch (Exception)
+        {
+            // An X11 drag session that fails (lost selection owner, closed display) leaves the source
+            // intact; nothing awaits this boundary, so the failure must stop here.
+        }
+    }
+
+    private async Task RunX11BodyDragAsync(X11TextDragSource transport, IPointer? pointer,
+        (DocPosition Start, DocPosition End) source, TextDocument document, long version, bool canMove)
+    {
         using (transport)
         {
             try

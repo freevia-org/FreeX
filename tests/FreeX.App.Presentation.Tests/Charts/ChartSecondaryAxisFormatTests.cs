@@ -139,7 +139,8 @@ public sealed class ChartSecondaryAxisFormatTests
         labelCommand.Apply(context).Success.Should().BeTrue();
         chart.SecondaryAxisTitleFontSize.Should().Be(24);
         chart.SecondaryAxisLabelFontSize.Should().Be(17);
-        chart.SecondaryAxisTitleVerbatimXml.Should().BeNull();
+        // The imported title XML is kept and reformatted in place rather than dropped.
+        chart.SecondaryAxisTitleVerbatimXml.Should().NotBeNull();
         chart.YAxisLabelFontSize.Should().Be(11);
         labelCommand.Revert(context);
         titleCommand.Revert(context);
