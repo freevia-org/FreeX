@@ -4063,6 +4063,68 @@ public sealed partial class WorkbookSession : IDisposable
         return result;
     }
 
+    /// <summary>
+    /// Ctrl+Shift+Enter: enters the typed formula as a legacy array formula over the selected
+    /// range, as Excel does. The top-left cell holds the formula with the range's fixed extent, and
+    /// the rest of the range is cleared for the array's results. Text that is not a formula is
+    /// committed to the active cell.
+    /// </summary>
+    public WorkbookCellEditResult CommitArrayFormulaAcrossSelection(
+        string text,
+        bool useR1C1ReferenceStyle = false)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        if (!text.TrimStart().StartsWith('='))
+            return CommitCellText(text, useR1C1ReferenceStyle);
+
+        var range = SelectedRange;
+        ValidateSelectionRange(range, nameof(SelectedRange));
+        if (range.CellCount > PasteCommandFactory.MaxTiledPasteCellCount)
+        {
+            return new WorkbookCellEditResult(
+                false,
+                $"Selection is too large for an array formula ({range.CellCount:N0} cells; the limit is {PasteCommandFactory.MaxTiledPasteCellCount:N0}). Select a smaller range and try again.",
+                [],
+                RecalcReport: null);
+        }
+
+        var anchor = range.Start;
+        var failure = TryBuildValidatedCellEntryEdits(
+            text,
+            [anchor],
+            useR1C1ReferenceStyle,
+            out var anchorEdits,
+            formulaAnchor: anchor);
+        if (failure is not null)
+            return failure;
+        if (AuthorizeProtectedEdit([range]) is { } protectionFailure)
+            return protectionFailure;
+
+        var anchorCell = anchorEdits[0].NewCell;
+        if (!anchorCell.HasFormula)
+            return CommitCellText(text, useR1C1ReferenceStyle);
+        anchorCell.ArrayMode = FormulaArrayMode.Dynamic;
+        anchorCell.LegacyArrayRows = range.End.Row - range.Start.Row + 1;
+        anchorCell.LegacyArrayCols = range.End.Col - range.Start.Col + 1;
+
+        // Clear the range (keeping its formatting) so the array's results can fill it, then enter
+        // the formula in its top-left cell, as one undo step.
+        var sheetId = ActiveSheet.Id;
+        IWorkbookCommand command = range.CellCount > 1
+            ? new CompositeWorkbookCommand("Array Formula",
+                [new ArrayFormulaMemberClearCommand(sheetId, range, anchor), new EditCellsCommand(sheetId, [(anchor, anchorCell)])])
+            : new EditCellsCommand(sheetId, [(anchor, anchorCell)]);
+
+        var activeCell = ActiveCell;
+        var result = _cellEditService.ExecuteEditCommand(Workbook, command);
+        if (!result.Success)
+            return result;
+
+        ApplySuccessfulSelectionEditResult(result, range, [range], activeCell);
+        CancelPendingCutAfterMutatingEdit();
+        return result;
+    }
+
     private WorkbookCellEditResult? TryBuildValidatedCellEntryEdits(
         string text,
         IReadOnlyList<CellAddress> addresses,

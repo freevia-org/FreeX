@@ -13,4 +13,5 @@ public static class GrammarRuleIds
     public const string UnpairedBracket = "unpaired-bracket";
     public const string UnpairedQuote = "unpaired-quote";
     public const string CommonConfusion = "common-confusion";
+    public const string PronounVerbAgreement = "pronoun-verb-agreement";
 }

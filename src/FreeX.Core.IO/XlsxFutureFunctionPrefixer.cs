@@ -35,10 +35,41 @@ internal static class XlsxFutureFunctionPrefixer
         "HSTACK", "VSTACK",
     };
 
-    public static string AddPrefixes(string formula)
+    // Newer functions ClosedXML prefixes itself when it writes a formula. A formula ClosedXML
+    // cannot parse is written directly instead, so these need their prefixes added here.
+    private static readonly Dictionary<string, string> DirectWriteFunctionPrefixes = BuildDirectWritePrefixes();
+
+    private static Dictionary<string, string> BuildDirectWritePrefixes()
+    {
+        var prefixes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var name in new[]
+        {
+            "LAMBDA", "LET", "MAP", "REDUCE", "SCAN", "BYROW", "BYCOL", "MAKEARRAY", "ISOMITTED",
+            "SEQUENCE", "RANDARRAY", "UNIQUE", "XLOOKUP", "XMATCH", "TEXTSPLIT", "TEXTBEFORE", "TEXTAFTER",
+            "VSTACK", "HSTACK", "TOCOL", "TOROW", "WRAPROWS", "WRAPCOLS", "TAKE", "DROP", "CHOOSEROWS",
+            "CHOOSECOLS", "EXPAND", "ARRAYTOTEXT", "VALUETOTEXT", "IFS", "SWITCH", "MAXIFS", "MINIFS",
+            "CONCAT", "TEXTJOIN", "XOR", "IFNA", "ANCHORARRAY", "SINGLE", "REGEXTEST", "REGEXEXTRACT",
+            "REGEXREPLACE", "TRIMRANGE",
+        })
+            prefixes[name] = FuturePrefix;
+        foreach (var name in new[] { "FILTER", "SORT", "SORTBY" })
+            prefixes[name] = FuturePrefix + "_xlws.";
+        return prefixes;
+    }
+
+    /// <summary>
+    /// <see cref="AddPrefixes(string)"/> plus the prefixes ClosedXML would otherwise add, for a formula
+    /// written straight into the file.
+    /// </summary>
+    public static string AddPrefixesForDirectWrite(string formula) => AddPrefixes(formula, directWrite: true);
+
+    public static string AddPrefixes(string formula) => AddPrefixes(formula, directWrite: false);
+
+    private static string AddPrefixes(string formula, bool directWrite)
     {
         if (string.IsNullOrEmpty(formula)) return formula;
         formula = WrapSpillReferences(formula);
+        formula = AddParameterPrefixes(formula);
 
         var output = new StringBuilder(formula.Length + 16);
         // For each open parenthesis: does it belong to (or sit inside) a lambda-taking call?
@@ -94,7 +125,10 @@ internal static class XlsxFutureFunctionPrefixer
 
             if (isCall)
             {
-                output.Append(!hadFuturePrefix && FutureFunctions.Contains(bareName) ? FuturePrefix + name : name);
+                output.Append(hadFuturePrefix ? name
+                    : FutureFunctions.Contains(bareName) ? FuturePrefix + name
+                    : directWrite && DirectWriteFunctionPrefixes.TryGetValue(bareName, out var prefix) ? prefix + name
+                    : name);
                 output.Append(formula, i, next - i);
                 output.Append('(');
                 // Only the call's own arguments, and function vectors built with HSTACK/VSTACK in
@@ -122,6 +156,138 @@ internal static class XlsxFutureFunctionPrefixer
             output.Append(name);
         }
         return output.ToString();
+    }
+
+    private const string ParameterPrefix = "_xlpm.";
+
+    private readonly record struct FormulaToken(int Start, int End, char Kind, string Text);
+
+    /// <summary>
+    /// Excel stores every LET and LAMBDA parameter, where it is declared and where it is used, as
+    /// <c>_xlpm.name</c>: <c>LET(q,B2,q*2)</c> is saved as <c>_xlfn.LET(_xlpm.q,B2,_xlpm.q*2)</c>.
+    /// Excel refuses to open a workbook whose LET or LAMBDA parameters are bare names.
+    /// </summary>
+    internal static string AddParameterPrefixes(string formula)
+    {
+        if (formula.IndexOf("LET", StringComparison.OrdinalIgnoreCase) < 0 &&
+            formula.IndexOf("LAMBDA", StringComparison.OrdinalIgnoreCase) < 0)
+            return formula;
+
+        var tokens = TokenizeForParameters(formula);
+        // Each declared parameter: its name and the token span where it is visible.
+        var scopes = new List<(string Name, int From, int To)>();
+        var declarations = new HashSet<int>();
+        for (int t = 0; t + 1 < tokens.Count; t++)
+        {
+            if (tokens[t].Kind != 'n' || tokens[t + 1].Kind != '(')
+                continue;
+            var bare = StripPrefixes(tokens[t].Text, out _, out _);
+            bool isLet = bare.Equals("LET", StringComparison.OrdinalIgnoreCase);
+            if (!isLet && !bare.Equals("LAMBDA", StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            // Split the call's arguments at its own top-level commas.
+            var arguments = new List<(int From, int To)>();
+            int depth = 0, argumentStart = t + 2, close = -1;
+            for (int u = t + 2; u < tokens.Count; u++)
+            {
+                var kind = tokens[u].Kind;
+                if (kind == '(') depth++;
+                else if (kind == ')' && depth-- == 0) { arguments.Add((argumentStart, u)); close = u; break; }
+                else if (kind == ',' && depth == 0) { arguments.Add((argumentStart, u)); argumentStart = u + 1; }
+            }
+            if (close < 0)
+                continue;
+
+            for (int a = 0; a < arguments.Count - 1; a++)
+            {
+                if (isLet && a % 2 == 1)
+                    continue;
+                var (from, to) = arguments[a];
+                if (to - from != 1 || tokens[from].Kind != 'n')
+                    continue;
+                var declared = StripParameterPrefix(tokens[from].Text);
+                declarations.Add(from);
+                scopes.Add((declared, isLet ? to : t + 1, close));
+            }
+        }
+        if (declarations.Count == 0)
+            return formula;
+
+        var output = new StringBuilder(formula.Length + 16 * declarations.Count);
+        int written = 0;
+        for (int t = 0; t < tokens.Count; t++)
+        {
+            var token = tokens[t];
+            if (token.Kind != 'n' || token.Text.StartsWith(ParameterPrefix, StringComparison.OrdinalIgnoreCase))
+                continue;
+            bool isCall = t + 1 < tokens.Count && tokens[t + 1].Kind == '(';
+            bool isParameter = declarations.Contains(t) ||
+                (!isCall && scopes.Any(scope => t > scope.From && t < scope.To &&
+                    scope.Name.Equals(token.Text, StringComparison.OrdinalIgnoreCase)));
+            if (!isParameter)
+                continue;
+            output.Append(formula, written, token.Start - written).Append(ParameterPrefix);
+            written = token.Start;
+        }
+        output.Append(formula, written, formula.Length - written);
+        return output.ToString();
+    }
+
+    private static string StripParameterPrefix(string name) =>
+        name.StartsWith(ParameterPrefix, StringComparison.OrdinalIgnoreCase) ? name[ParameterPrefix.Length..] : name;
+
+    /// <summary>Names ('n'), parentheses and commas; quoted text, sheet names and brackets are skipped.</summary>
+    private static List<FormulaToken> TokenizeForParameters(string formula)
+    {
+        var tokens = new List<FormulaToken>();
+        int i = 0;
+        while (i < formula.Length)
+        {
+            char ch = formula[i];
+            if (ch is '"' or '\'')
+            {
+                i = SkipQuoted(formula, i);
+                continue;
+            }
+            if (ch == '[')
+            {
+                int depth = 0;
+                for (; i < formula.Length; i++)
+                {
+                    if (formula[i] == '[') depth++;
+                    else if (formula[i] == ']' && --depth == 0) { i++; break; }
+                }
+                continue;
+            }
+            if (ch is '(' or ')' or ',')
+            {
+                tokens.Add(new FormulaToken(i, i + 1, ch, ch.ToString()));
+                i++;
+                continue;
+            }
+            if (IsIdentifierStart(ch) && (i == 0 || !IsIdentifierPart(formula[i - 1])))
+            {
+                int start = i;
+                while (i < formula.Length && IsIdentifierPart(formula[i])) i++;
+                int next = i;
+                while (next < formula.Length && char.IsWhiteSpace(formula[next])) next++;
+                // A sheet qualifier (Sheet1!A1) or a cell reference is never a parameter.
+                var text = formula[start..i];
+                bool isSheet = next < formula.Length && formula[next] == '!';
+                bool afterSheet = start > 0 && formula[start - 1] == '!';
+                tokens.Add(new FormulaToken(start, i, isSheet || afterSheet || LooksLikeCellReference(text) ? 'x' : 'n', text));
+                continue;
+            }
+            if (char.IsDigit(ch))
+            {
+                // A number (or a row range such as 1:3) is not a name.
+                while (i < formula.Length && (IsIdentifierPart(formula[i]))) i++;
+                continue;
+            }
+            i++;
+        }
+        return tokens;
     }
 
     /// <summary>

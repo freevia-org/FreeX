@@ -56,6 +56,51 @@ public sealed class DocumentViewBodyEditingSessionTests
     }
 
     [Fact]
+    public async Task CrossParagraphReplacement_PreservesCommentOwnershipOnReplacementAndUnselectedFragments()
+    {
+        IReadOnlyList<string> runs = [];
+        IReadOnlyList<string> edited = [];
+        var commentsAfter = -1;
+        var referenceAfter = false;
+
+        await Session.Dispatch(() =>
+        {
+            var first = new Paragraph();
+            first.Runs.Add(new Run("before "));
+            first.Runs.Add(new Run("left reviewed") { CommentId = 7 });
+            var second = new Paragraph();
+            second.Runs.Add(new Run("also reviewed") { CommentId = 7 });
+            second.Runs.Add(new Run(" after"));
+            var document = new TextDocument();
+            document.Blocks.Add(first);
+            document.Blocks.Add(second);
+            var reference = new Paragraph();
+            reference.Runs.Add(Run.CommentReference(7));
+            document.Blocks.Add(reference);
+            document.Comments[7] = new Comment(7, "Review", "Reviewer", "R");
+            var view = new DocumentView();
+            view.LoadDocument(document);
+
+            view.SetSelectionRangePublic(0, 12, 1, 4);
+            view.InsertText("replacement");
+
+            var result = view.Document.Blocks.Cast<Paragraph>().First();
+            edited = [result.PlainText];
+            runs = result.Runs.Select(run => $"{run.Text}[{run.CommentId}]").ToList();
+            commentsAfter = view.Document.Comments.Count;
+            referenceAfter = view.Document.Blocks.Cast<Paragraph>().Last()
+                .Runs.Any(run => run.IsCommentReference && run.CommentId == 7);
+        }, CancellationToken.None);
+
+        edited.Should().Equal("before left replacement reviewed after");
+        string.Concat(runs.Where(run => run.EndsWith("[7]", StringComparison.Ordinal)).Select(run => run[..^3]))
+            .Should().Contain("left ").And.Contain("reviewed");
+        runs.Should().Contain(run => run.Contains("replacement", StringComparison.Ordinal) && run.EndsWith("[7]", StringComparison.Ordinal));
+        commentsAfter.Should().Be(1);
+        referenceAfter.Should().BeTrue();
+    }
+
+    [Fact]
     public async Task CharacterBackspaceAndDelete_UsePortableUndoHistory()
     {
         IReadOnlyList<string> backwardEdited = [];
