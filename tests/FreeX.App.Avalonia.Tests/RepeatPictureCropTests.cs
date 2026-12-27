@@ -7,6 +7,7 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using FluentAssertions;
 using FreeX.Core.Model;
+using FreeX.App.Presentation.DrawingInteraction;
 
 namespace FreeX.App.Avalonia.Tests;
 
@@ -105,4 +106,68 @@ public sealed class RepeatPictureCropTests
         }
         return true;
     }, CancellationToken.None);
+
+    [Fact]
+    public Task LiveCropUsesDraggedPictureThenRepeatsOnCurrentSelection() => Session.Dispatch(() =>
+    {
+        var window = new MainWindow([]);
+        window.Show();
+        try
+        {
+            var first = window.Session.ActiveSheet;
+            var second = window.Session.Workbook.AddSheet("Second");
+            PictureModel AddPicture(Sheet sheet, uint row, uint col)
+            {
+                var picture = new PictureModel
+                {
+                    Anchor = new CellAddress(sheet.Id, row, col),
+                    Kind = PictureKind.Image,
+                    Width = 200,
+                    Height = 100
+                };
+                sheet.Pictures.Add(picture);
+                return picture;
+            }
+
+            var dragged = AddPicture(first, 5, 6);
+            var grouped = AddPicture(second, 5, 6);
+            var next = AddPicture(first, 2, 2);
+            var nextGrouped = AddPicture(second, 2, 2);
+            window.Session.SelectAllVisibleSheets();
+            void Select(PictureModel picture)
+            {
+                window.Session.SelectCell(picture.Anchor);
+                typeof(MainWindow).GetField("_selectedDrawingObjectKind", BindingFlags.Instance | BindingFlags.NonPublic)!
+                    .SetValue(window, SelectionPaneObjectKind.Picture);
+                typeof(MainWindow).GetField("_selectedDrawingObjectId", BindingFlags.Instance | BindingFlags.NonPublic)!
+                    .SetValue(window, picture.Id);
+            }
+
+            // The pointer's picture ID is authoritative even if the previous selection differs.
+            Select(next);
+            var apply = typeof(MainWindow).GetMethod("ApplyPictureCrop", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            ((bool)apply.Invoke(window, [dragged.Id, new PictureCropRatios(0.2, 0.1, 0, 0)])!).Should().BeTrue();
+            dragged.CropLeft.Should().Be(0.2);
+            grouped.CropTop.Should().Be(0.1);
+            next.CropLeft.Should().Be(0);
+
+            Select(next);
+            window.Session.RepeatLastAction().Success.Should().BeTrue();
+            next.CropLeft.Should().Be(0.2);
+            nextGrouped.CropTop.Should().Be(0.1);
+            window.Session.UndoLastEdit().Success.Should().BeTrue();
+            next.CropLeft.Should().Be(0);
+            nextGrouped.CropTop.Should().Be(0);
+            window.Session.RedoLastEdit().Success.Should().BeTrue();
+            next.CropLeft.Should().Be(0.2);
+            nextGrouped.CropTop.Should().Be(0.1);
+        }
+        finally
+        {
+            window.AllowCloseWithoutDirtyPromptForParityCapture();
+            window.Close();
+        }
+        return true;
+    }, CancellationToken.None);
+
 }
