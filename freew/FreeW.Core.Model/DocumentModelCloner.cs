@@ -316,6 +316,7 @@ public static class DocumentModelCloner
         IsColumnBreak = source.IsColumnBreak,
         Revision = preserveRevisions ? source.Revision : RevisionKind.None,
         Control = source.Control,
+        InlineCustomXml = source.InlineCustomXml,
         Citation = source.Citation,
         CrossReference = source.CrossReference,
         ComplexField = source.ComplexField,

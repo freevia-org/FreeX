@@ -1055,6 +1055,9 @@ public sealed class Run(string text, RunFormatting? formatting = null)
     /// </summary>
     public ContentControl? Control { get; set; }
 
+    /// <summary>Inline legacy Word custom-XML wrapper shared by consecutive runs from the same wrapper.</summary>
+    public BlockCustomXml? InlineCustomXml { get; set; }
+
     /// <summary>The revision author (w:author on w:ins/w:del). Null when the run carries no revision.</summary>
     public string? RevisionAuthor { get; set; }
 

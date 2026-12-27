@@ -311,6 +311,7 @@ public static class RevisionEditPlanner
         IsColumnBreak = source.IsColumnBreak,
         Revision = source.Revision,
         Control = source.Control,
+        InlineCustomXml = source.InlineCustomXml,
         RevisionAuthor = source.RevisionAuthor,
         RevisionDateXml = source.RevisionDateXml,
         FormatRevision = source.FormatRevision,

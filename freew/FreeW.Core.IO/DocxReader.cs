@@ -3429,10 +3429,32 @@ public static partial class DocxReader
         {
             AddContentControlRuns(paragraph, child, archive, imageRelationships, hyperlinkRelationships, numbering, commentId, revision, preservedDrawingTarget, preservedDrawingRelationshipTargets, control, hyperlinkUrl, hyperlinkAnchor, hyperlinkTooltip, subDocumentRelationships);
         }
-        else if (child.Name == W + "smartTag" || child.Name == W + "customXml")
+        else if (child.Name == W + "customXml")
         {
-            // Legacy Word smart tags and custom-XML ranges annotate inline content. The model preserves the
-            // package custom-XML parts but not inline wrapper metadata, so retain the visible child runs.
+            // The editable run model supports one inline wrapper outside hyperlinks, revisions and
+            // content controls. Reject other ownership shapes rather than discard their metadata.
+            if (control is not null || revision.Kind != RevisionKind.None || hyperlinkUrl is not null
+                || hyperlinkAnchor is not null || child.Ancestors(W + "smartTag").Any()
+                || child.Ancestors(W + "customXml").Any() || child.Descendants(W + "customXml").Any()
+                || child.Descendants().Any(element => element.Name == W + "bookmarkStart"
+                    || element.Name == W + "bookmarkEnd" || element.Name == W + "permStart"
+                    || element.Name == W + "permEnd" || element.Name == W + "commentRangeStart"
+                    || element.Name == W + "commentRangeEnd")
+                || child.Attributes().Any(attribute => !attribute.IsNamespaceDeclaration
+                    && attribute.Name != W + "element" && attribute.Name != W + "uri"))
+                throw new NotSupportedException("An inline custom XML wrapper has unsupported nesting or attributes.");
+
+            var wrapper = new BlockCustomXml(child.Attribute(W + "element")?.Value, child.Attribute(W + "uri")?.Value,
+                child.Element(W + "customXmlPr")?.ToString(SaveOptions.DisableFormatting));
+            var first = paragraph.Runs.Count;
+            AddParagraphRuns(paragraph, child, archive, imageRelationships, hyperlinkRelationships, numbering, commentId, revision, control, hyperlinkUrl, hyperlinkAnchor, hyperlinkTooltip, preservedDrawingTarget, preservedDrawingRelationshipTargets, subDocumentRelationships);
+            if (first == paragraph.Runs.Count)
+                throw new NotSupportedException("An empty inline custom XML wrapper cannot be preserved.");
+            for (var index = first; index < paragraph.Runs.Count; index++)
+                paragraph.Runs[index].InlineCustomXml = wrapper;
+        }
+        else if (child.Name == W + "smartTag")
+        {
             AddParagraphRuns(paragraph, child, archive, imageRelationships, hyperlinkRelationships, numbering, commentId, revision, control, hyperlinkUrl, hyperlinkAnchor, hyperlinkTooltip, preservedDrawingTarget, preservedDrawingRelationshipTargets, subDocumentRelationships);
         }
         else if (child.Name == W + "dir" || child.Name == W + "bdo")

@@ -3586,12 +3586,20 @@ public static partial class DocxWriter
         // elements are added through Content(...) so they land inside the wrapper when one is open.
         XElement? revisionWrapper = null;
         Run? revisionKey = null;
+        BlockCustomXml? activeInlineCustomXml = null;
+
+        void AddInline(XElement element)
+        {
+            if (activeInlineCustomXml is not null)
+                element.AddAnnotation(activeInlineCustomXml);
+            p.Add(element);
+        }
 
         void FlushRevision()
         {
             if (revisionWrapper is not null)
             {
-                p.Add(revisionWrapper);
+                AddInline(revisionWrapper);
                 revisionWrapper = null;
                 revisionKey = null;
             }
@@ -3671,7 +3679,7 @@ public static partial class DocxWriter
             if (run.Revision == RevisionKind.None)
             {
                 FlushRevision();
-                p.Add(element);
+                AddInline(element);
                 return;
             }
             if (revisionKey is null || !SameRevision(revisionKey, run))
@@ -3685,6 +3693,11 @@ public static partial class DocxWriter
 
         while (i < runs.Count)
         {
+            if (!ReferenceEquals(activeInlineCustomXml, runs[i].InlineCustomXml))
+            {
+                FlushRevision();
+                activeInlineCustomXml = runs[i].InlineCustomXml;
+            }
             EmitBookmarkBoundariesAt(i, p, ownerControl: null);
 
             // Update the open comment range to match this run before emitting it. The textless
@@ -3739,6 +3752,7 @@ public static partial class DocxWriter
                 XElement? controlRevisionWrapper = null;
                 Run? controlRevisionKey = null;
                 while (i < runs.Count && ReferenceEquals(runs[i].Control, control)
+                    && ReferenceEquals(runs[i].InlineCustomXml, activeInlineCustomXml)
                     && EffectiveCommentId(runs[i]) == openCommentId)
                 {
                     EmitBookmarkBoundariesAt(i, content, control);
@@ -3764,7 +3778,7 @@ public static partial class DocxWriter
                 }
                 EmitBookmarkBoundariesAt(i, content, control);
                 FlushRevision();
-                p.Add(new XElement(W + "sdt", BuildSdtProperties(control), content));
+                AddInline(new XElement(W + "sdt", BuildSdtProperties(control), content));
                 continue;
             }
 
@@ -3901,7 +3915,8 @@ public static partial class DocxWriter
                     hyperlink.Add(new XAttribute(W + "tooltip", tooltip));
                 var head = runs[i];
                 var firstHyperlinkRun = i;
-                while (i < runs.Count && runs[i].HyperlinkUrl == url && runs[i].HyperlinkTooltip == tooltip && EffectiveCommentId(runs[i]) == openCommentId && SameRevision(head, runs[i])
+                while (i < runs.Count && ReferenceEquals(runs[i].InlineCustomXml, activeInlineCustomXml)
+                    && runs[i].HyperlinkUrl == url && runs[i].HyperlinkTooltip == tooltip && EffectiveCommentId(runs[i]) == openCommentId && SameRevision(head, runs[i])
                     && (i == firstHyperlinkRun || !HasParagraphBookmarkBoundaryAt(i)))
                     hyperlink.Add(BuildRun(runs[i++], drawings, hyperlinks, preservedNumbering, restartOverrides));
                 Content(head, hyperlink);
@@ -3913,7 +3928,8 @@ public static partial class DocxWriter
                     hyperlink.Add(new XAttribute(W + "tooltip", tooltip));
                 var head = runs[i];
                 var firstHyperlinkRun = i;
-                while (i < runs.Count && runs[i].HyperlinkAnchor == anchor && runs[i].HyperlinkTooltip == tooltip && EffectiveCommentId(runs[i]) == openCommentId && SameRevision(head, runs[i])
+                while (i < runs.Count && ReferenceEquals(runs[i].InlineCustomXml, activeInlineCustomXml)
+                    && runs[i].HyperlinkAnchor == anchor && runs[i].HyperlinkTooltip == tooltip && EffectiveCommentId(runs[i]) == openCommentId && SameRevision(head, runs[i])
                     && (i == firstHyperlinkRun || !HasParagraphBookmarkBoundaryAt(i)))
                     hyperlink.Add(BuildRun(runs[i++], drawings, hyperlinks, preservedNumbering, restartOverrides));
                 Content(head, hyperlink);
@@ -3938,6 +3954,34 @@ public static partial class DocxWriter
 
         foreach (var bId in wholeParagraphBookmarkIds)
             p.Add(new XElement(W + "bookmarkEnd", new XAttribute(W + "id", bId)));
+
+        // Recreate each authored wrapper once, including adjacent wrappers with identical metadata.
+        // Annotations are transient writer bookkeeping and never enter the package.
+        var children = p.Elements().ToArray();
+        for (var index = 0; index < children.Length;)
+        {
+            var metadata = children[index].Annotation<BlockCustomXml>();
+            if (metadata is null)
+            {
+                index++;
+                continue;
+            }
+
+            var end = index + 1;
+            while (end < children.Length && ReferenceEquals(children[end].Annotation<BlockCustomXml>(), metadata))
+                end++;
+            var wrapper = new XElement(W + "customXml",
+                metadata.Element is null ? null : new XAttribute(W + "element", metadata.Element),
+                metadata.Uri is null ? null : new XAttribute(W + "uri", metadata.Uri),
+                string.IsNullOrEmpty(metadata.PropertiesXml) ? null : XElement.Parse(metadata.PropertiesXml, LoadOptions.PreserveWhitespace));
+            children[index].AddBeforeSelf(wrapper);
+            for (var child = index; child < end; child++)
+            {
+                children[child].Remove();
+                wrapper.Add(children[child]);
+            }
+            index = end;
+        }
 
         return p;
     }
