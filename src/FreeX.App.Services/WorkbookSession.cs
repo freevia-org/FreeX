@@ -4472,8 +4472,9 @@ public sealed partial class WorkbookSession : IDisposable
                 .Select(area => (Range: area, Viewport: BuildFullRangeViewportForClipboard(area)))
                 .ToArray();
             var blockText = SerializeMultiRangeCopy(layout with { OrderedAreas = boundedAreas }, areaViewports);
-            // Keep original addresses for formula rebasing and preserve the gaps between areas
-            // during in-app paste, as the Windows host does. The text flavor remains compact.
+            // Keep original addresses (marquee, Paste Link, comments and validation). The cell paste
+            // joins the areas into one block, as Excel does (ClipboardVisibleBlockCompactor); the
+            // text flavor is compact too.
             var boundingRange = new GridRange(
                 new CellAddress(boundedAreas[0].Start.Sheet,
                     boundedAreas.Min(a => a.Start.Row), boundedAreas.Min(a => a.Start.Col)),
@@ -7753,6 +7754,8 @@ public sealed partial class WorkbookSession : IDisposable
         PasteSpecialOptions options,
         bool keepSourceColumnWidths)
     {
+        var sourceColumns = clipboard;
+        clipboard = ClipboardVisibleBlockCompactor.Compact(clipboard, clipboard.SourceSheet?.Name ?? ActiveSheet.Name);
         var targetSheetIds = CurrentGroupedEditSheetIds();
         var commands = new List<IWorkbookCommand>(targetSheetIds.Count);
         foreach (var sheetId in targetSheetIds)
@@ -7777,8 +7780,8 @@ public sealed partial class WorkbookSession : IDisposable
                     "Paste Special",
                     [
                         command,
-                        new PasteColumnWidthsCommand(sheetId, clipboard.SourceRange, sheetDestination.Start.Col,
-                            sheetDestination.ColCount, clipboard.SourceAreas)
+                        new PasteColumnWidthsCommand(sheetId, sourceColumns.SourceRange, sheetDestination.Start.Col,
+                            sheetDestination.ColCount, sourceColumns.SourceAreas)
                     ]);
             }
 
