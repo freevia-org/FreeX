@@ -445,7 +445,7 @@ public sealed class AvaloniaPdfChartAxisGeometryTests
             .Should().Contain(text => text.Text.StartsWith("y =", StringComparison.Ordinal),
                 "trendline equation annotations should be exported from shared layout");
         var categoryTitle = page.Ops.OfType<PdfText>().Single(text =>
-            text.Text == "Period" && text.FontFamily == chartFontFamily && text.Face == PdfFontFace.Bold);
+            text.Text == "Period" && text.FontFamily == chartFontFamily && text.Face == PdfFontFace.Regular);
         if (axesCrossAtMaximum)
             categoryTitle.Y.Should().BeGreaterThan(xAxisRule.Y1,
                 "a top category-axis title should remain outside the plot, above its axis");

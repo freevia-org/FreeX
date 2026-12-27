@@ -157,9 +157,14 @@ public partial class MainWindow
 
     internal void ReapplyAutoFilter()
     {
-        if (_workbook.GetSheet(_currentSheetId) is not { } sheet ||
-            _filterWorkflowSession.CreateReapplyPlan(sheet) is not { } plan)
+        var sheet = _workbook.GetSheet(_currentSheetId);
+        if (sheet is null || _filterWorkflowSession.CreateReapplyPlan(sheet) is not { } plan)
         {
+            // Excel greys Reapply out while the filter buttons have no criteria, so Alt, A, Y does
+            // nothing there; only explain when the sheet has no filter at all.
+            if (sheet is not null && AutoFilterRangeResolver.TryGetEffectiveAutoFilterRange(sheet, out _))
+                return;
+
             _messageService.ShowInfo(
                 UiText.Get("MainWindowMessage_ReapplyFilterNoFilter"),
                 UiText.Get("MainWindowMessage_ReapplyFilterTitle"));

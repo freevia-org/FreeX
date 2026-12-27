@@ -634,13 +634,13 @@ public partial class MainWindow
         return true;
     }
 
-    // Excel opens its Data Bars and Color Scales galleries with the first swatch selected, so
+    // Excel opens its Data Bars, Color Scales and Icon Sets galleries with the first swatch selected, so
     // Enter right after Alt H L D applies the blue data bar.
     private void HighlightFirstGalleryItem(ItemsControl submenu)
     {
         if (submenu is not MenuItem owner ||
-            (RibbonMetadata.GetCommandName(owner) is not ("Data Bars" or "Color Scales") &&
-             owner.Header?.ToString() is not ("Data Bars" or "Color Scales")))
+            (RibbonMetadata.GetCommandName(owner) is not ("Data Bars" or "Color Scales" or "Icon Sets") &&
+             owner.Header?.ToString() is not ("Data Bars" or "Color Scales" or "Icon Sets")))
         {
             return;
         }

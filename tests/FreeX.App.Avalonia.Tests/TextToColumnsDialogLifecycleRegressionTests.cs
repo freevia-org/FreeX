@@ -132,6 +132,9 @@ public sealed class TextToColumnsDialogLifecycleRegressionTests
 
                 var otherBox = Find<CheckBox>(dialog, "TextToColumnsOtherBox");
                 var otherCharBox = Find<TextBox>(dialog, "TextToColumnsOtherCharBox");
+                // The parity capture sample is comma-separated. Select its delimiter explicitly.
+                Find<CheckBox>(dialog, "TextToColumnsTabBox").IsChecked = false;
+                Find<CheckBox>(dialog, "TextToColumnsCommaBox").IsChecked = true;
                 otherCharBox.IsEnabled.Should().BeFalse("the custom delimiter box is disabled until its check box is ticked");
                 otherBox.IsChecked = true;
                 otherCharBox.IsEnabled.Should().BeTrue();

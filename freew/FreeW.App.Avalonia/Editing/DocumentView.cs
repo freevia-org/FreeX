@@ -585,6 +585,7 @@ public sealed partial class DocumentView : Control
         FloatingSelectionChanged += RaiseAutomationSelectionChanged;
         DocumentChanged += RaiseAutomationValueChanged;
         InitializeTextInputMethod();
+        ConfigureTextDropTarget();
     }
 
     internal Func<bool>? CanPasteProvider { get; set; }
