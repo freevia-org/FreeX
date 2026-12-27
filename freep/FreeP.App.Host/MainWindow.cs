@@ -870,7 +870,7 @@ public sealed partial class MainWindow : Window,
         SlideCanvas?.ApplyViewColorModeState(state);
     }
 
-    private void LoadModel(Presentation presentation)
+    internal void LoadModel(Presentation presentation)
     {
         _workareaSession.ReplacePresentation(presentation);
     }

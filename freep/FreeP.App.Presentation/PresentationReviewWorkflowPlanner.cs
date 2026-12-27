@@ -2932,9 +2932,10 @@ public static class PresentationReviewWorkflowPlanner
         if (issueCount <= 0)
             return -1;
 
-        return selectedRowIndex is { } index && index >= 0 && index < issueCount
-            ? index
-            : 0;
+        if (selectedRowIndex is not { } index)
+            return 0;
+
+        return index >= 0 && index < issueCount ? index : -1;
     }
 
     private static bool IsProofingIssueIgnored(
