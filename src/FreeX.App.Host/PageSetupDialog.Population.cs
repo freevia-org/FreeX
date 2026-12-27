@@ -8,7 +8,7 @@ public partial class PageSetupDialog
 {
     private void PopulateFields()
     {
-        var surface = PageSetupDialogPlanner.PlanSurface(_sourceSheet, Fields);
+        var surface = PageSetupDialogPlanner.PlanSurface(_sourceSheet, Fields, _useR1C1ReferenceStyle);
         var fields = surface.Fields;
 
         PopulateChoiceBoxes();

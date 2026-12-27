@@ -92,7 +92,8 @@ public sealed class PageSetupDialogXamlTests
         handlerSource.Should().Contain("OpenPageSetupFromRibbon(PageLayoutPageSetupOpenSource.PrintTitles);");
         handlerSource.Should().Contain("OpenPageSetupFromRibbon(PageLayoutPageSetupOpenSource.DialogButton);");
         handlerSource.Should().Contain("PageSetupDialogPlanner.PlanOpen(source)");
-        handlerSource.Should().Contain("openPlan.InitialFocusTarget) { Owner = this }");
+        handlerSource.Should().Contain("openPlan.InitialFocusTarget,")
+            .And.Contain("_options.UseR1C1ReferenceStyle) { Owner = this }");
     }
 
     [Fact]
@@ -174,7 +175,7 @@ public sealed class PageSetupDialogXamlTests
         var source = ReadPageSetupDialogSource();
 
         source.Should().Contain("SetChoiceRadios(surface.ChoiceIndexes.Orientation, PortraitRadioButton, LandscapeRadioButton)");
-        source.Should().Contain("PageSetupDialogPlanner.PlanSurface(_sourceSheet, Fields)");
+        source.Should().Contain("PageSetupDialogPlanner.PlanSurface(_sourceSheet, Fields, _useR1C1ReferenceStyle)");
         source.Should().Contain("surface.ChoiceIndexes.Orientation");
         source.Should().Contain("PageSetupDialogPlanner.BuildFields(Fields, new PageSetupDialogSurfaceInput");
         source.Should().Contain("PageSetupDialogPlanner.PlanValidationFocus(");
