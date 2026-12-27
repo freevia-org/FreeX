@@ -131,6 +131,31 @@ public sealed class DocumentNoteRegionPlannerWordMetricsTests
     }
 
     [Fact]
+    public void FootnoteBands_ReserveTheParagraphsRightIndent()
+    {
+        var document = TextDocument.CreateEmpty();
+        document.Styles["IndentedNote"] = new DocumentStyle
+        {
+            Id = "IndentedNote", Name = "Indented note",
+            Paragraph = ParagraphFormatting.Default with { IndentRightPt = 15 },
+        };
+        var note = new Footnote(1);
+        note.Content.Add(new Paragraph("aaaa bbbb") { StyleId = "IndentedNote" });
+        document.Footnotes[1] = note;
+
+        var region = DocumentNoteRegionPlanner.BuildFootnoteRegion(document, [1], 1, 60,
+            (_, text) => text.Length * 6);
+        region.RightIndentDip.Should().BeApproximately(20, 0.01);
+        region.Rows.Single().Layout.RightIndentDip.Should().BeApproximately(20, 0.01);
+        region.Rows.Single().EstimatedHeightDip.Should().BeApproximately(30, 0.01);
+
+        var continuation = DocumentNoteRegionPlanner.BuildFootnoteContinuation(
+            document, [1], 1, 60, 23, 23, measureText: (_, text) => text.Length * 6);
+        continuation.Pages.SelectMany(page => page.Fragments).Select(fragment => fragment.Text)
+            .Should().Equal("aaaa", "bbbb");
+    }
+
+    [Fact]
     public void SequentialBands_ContinueALongNote_OnTheNextPage_InWordOrder()
     {
         var longNote = string.Join(" ", Enumerable.Range(1, 400).Select(i => $"w{i:000}"));
