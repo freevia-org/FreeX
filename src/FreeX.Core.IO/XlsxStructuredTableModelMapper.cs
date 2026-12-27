@@ -358,6 +358,22 @@ internal static class XlsxStructuredTableModelMapper
                 continue;
             }
 
+            if (filterColumn.CustomFilters.Count > 0 &&
+                filterColumn.NativeCustomFiltersAttributes?.Count is not > 0 &&
+                filterColumn.DynamicFilter is null && filterColumn.ColorFilter is null &&
+                filterColumn.IconFilter is null && filterColumn.NativeFilterXmls.Count == 0 &&
+                XlsxWorksheetAutoFilterCustomFilterMatcher.TryCreate(filterColumn, out var matcher))
+            {
+                var kept = new HashSet<uint>();
+                for (var row = firstDataRow; row <= lastDataRow; row++)
+                {
+                    if (matcher!(sheet.GetValue(row, column)))
+                        kept.Add(row);
+                }
+                filters.Add(new StructuredTableFilterState(column, null, false, kept));
+                continue;
+            }
+
             if (filterColumn.DynamicFilter is { } dynamicFilter &&
                 DynamicDateFilterRange.TryGetRange(dynamicFilter.Type, DateOnly.FromDateTime(DateTime.Today), out var start, out var end) &&
                 filterColumn.CustomFilters.Count == 0 && filterColumn.CustomFiltersAndRaw is null &&
