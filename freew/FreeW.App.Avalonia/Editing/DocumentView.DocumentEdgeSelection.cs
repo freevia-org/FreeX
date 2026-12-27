@@ -1,5 +1,6 @@
 using System.Text;
 using Avalonia;
+using Avalonia.Input;
 using Avalonia.Media;
 using FreeW.App.Presentation.DocumentView;
 using FreeW.App.Presentation.Editing;
@@ -11,7 +12,8 @@ public sealed partial class DocumentView
 {
     private sealed record TableDocumentEdgeSelection(
         int Block, Paragraph Paragraph, int Offset, bool ToEnd, DocPosition Anchor,
-        string Text, IReadOnlyDictionary<Paragraph, int> ParagraphStarts, int Start, int End);
+        string Text, IReadOnlyDictionary<Paragraph, int> ParagraphStarts, int Start, int End,
+        int? FocusIndex = null);
 
     private TableDocumentEdgeSelection? _tableDocumentEdgeSelection;
 
@@ -23,6 +25,73 @@ public sealed partial class DocumentView
                 ? new DocPosition(_doc.Blocks.Count - 1, _doc.Blocks[^1] is Table ? 1 : BlockLength(_doc.Blocks.Count - 1))
                 : new DocPosition(0, 0))
             && NormalizedSelection() is not null ? selection : null;
+
+    // The body editor represents a table as a single block. Keep the actual
+    // text endpoint while extending back from the document edge into that block.
+    private bool ExtendTableDocumentEdgeHorizontally(Key key, bool byWord)
+    {
+        if (ActiveTableDocumentEdgeSelection is not { } edge
+            || key is not (Key.Left or Key.Right)
+            || !edge.ParagraphStarts.TryGetValue(edge.Paragraph, out var start))
+            return false;
+
+        var anchor = start + edge.Offset;
+        var focus = edge.FocusIndex ?? (edge.ToEnd ? edge.End : edge.Start);
+        var forward = key == Key.Right;
+        var next = byWord
+            ? DocumentTextElements.WordBoundary(edge.Text, focus, forward)
+            : forward ? DocumentTextElements.Next(edge.Text, focus)
+                : DocumentTextElements.Previous(edge.Text, focus);
+        next = Math.Clamp(next, 0, edge.Text.Length);
+        if (next == anchor)
+        {
+            CollapseTableDocumentEdgeSelection(anchor == edge.End);
+            return true;
+        }
+
+        _tableDocumentEdgeSelection = edge with
+        {
+            Start = Math.Min(anchor, next),
+            End = Math.Max(anchor, next),
+            FocusIndex = next
+        };
+        InvalidateVisual();
+        CaretMoved?.Invoke();
+        ScrollToCaretRequested?.Invoke();
+        return true;
+    }
+
+    private bool TryProjectedEdgeCaretRect(TableDocumentEdgeSelection edge, out Rect rect)
+    {
+        var focus = edge.FocusIndex ?? (edge.ToEnd ? edge.End : edge.Start);
+        foreach (var (paragraph, start) in edge.ParagraphStarts)
+        {
+            var offset = focus - start;
+            if (offset < 0 || offset > paragraph.PlainText.Length) continue;
+            foreach (var stop in _nestedCaretStops)
+            {
+                if (ReferenceEquals(stop.Paragraph, paragraph) && stop.Offset == offset)
+                {
+                    rect = stop.Caret;
+                    return true;
+                }
+            }
+            foreach (var glyph in _placed)
+            {
+                var match = glyph.IsCell
+                    ? glyph.CellParaOffset == offset && ReferenceEquals(
+                        GetCellParagraph(glyph.Block, glyph.CellRow, glyph.CellCol, glyph.CellParaIdx), paragraph)
+                    : glyph.Offset == offset && glyph.Block >= 0 && glyph.Block < _doc.Blocks.Count
+                        && ReferenceEquals(_doc.Blocks[glyph.Block], paragraph);
+                if (!match || glyph.IsTextElementContinuation) continue;
+                rect = new Rect(glyph.CaretX, glyph.Y, 1.5, glyph.LineHeight);
+                if (glyph.IsCell) rect = RotateCellTextRect(rect, glyph);
+                return true;
+            }
+        }
+        rect = default;
+        return false;
+    }
 
     private bool SelectTableCaretToDocumentEdge(bool toEnd)
     {
@@ -64,6 +133,10 @@ public sealed partial class DocumentView
     {
         if (ActiveTableDocumentEdgeSelection is not { } edge) return;
         _tableDocumentEdgeSelection = null;
+        var anchorIndex = edge.ParagraphStarts[edge.Paragraph] + edge.Offset;
+        var destination = toEnd ? edge.End : edge.Start;
+        if (destination != anchorIndex && PlaceProjectedTableEdgeCaret(edge, destination))
+            return;
         if (toEnd == edge.ToEnd)
         {
             _selectionAnchor = _caret;
@@ -95,6 +168,43 @@ public sealed partial class DocumentView
         }
         CaretMoved?.Invoke();
         InvalidateVisual();
+    }
+
+    private bool PlaceProjectedTableEdgeCaret(TableDocumentEdgeSelection edge, int position)
+    {
+        foreach (var (paragraph, start) in edge.ParagraphStarts)
+        {
+            var offset = position - start;
+            if (offset < 0 || offset > paragraph.PlainText.Length) continue;
+            for (var block = 0; block < _doc.Blocks.Count; block++)
+            {
+                if (ReferenceEquals(_doc.Blocks[block], paragraph))
+                {
+                    PlacePageNavigationBodyCaret(new DocPosition(block, offset));
+                    return true;
+                }
+                if (_doc.Blocks[block] is not Table table
+                    || !TableContentProjection.Paragraphs(table).Any(p => ReferenceEquals(p, paragraph))) continue;
+                if (FindNestedParagraph(paragraph, offset) is { } nested)
+                {
+                    PlacePageNavigationBodyCaret(new DocPosition(block, 0));
+                    _nestedCaret = nested;
+                    _nestedAnchor = offset;
+                    _nestedAnchorParagraph = null;
+                    _nestedBlockAnchor = null;
+                    return true;
+                }
+                for (var row = 0; row < table.Rows.Count; row++)
+                foreach (var cell in TableGridProjection.ProjectRow(table.Rows[row]))
+                {
+                    var index = cell.Cell.Paragraphs.FindIndex(p => ReferenceEquals(p, paragraph));
+                    if (index < 0) continue;
+                    PlaceCaretInCell(block, row, cell.StartColumn, index, offset);
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     private (string Text, IReadOnlyDictionary<Paragraph, int> Starts) ProjectDocumentEdgeText()
@@ -216,7 +326,12 @@ public sealed partial class DocumentView
     {
         // A structural replacement cannot represent a tracked deletion. Keep the selection intact
         // when the edit cannot be made without losing revision or protection information.
-        if (IsEditingLocked || TrackChangesEnabled || !HasVerbatimRunText(selection.Paragraph))
+        // A selection whose active end has moved away from the document edge
+        // needs a general multi-block replacement. Preserve it until that
+        // operation can be represented without dropping unselected content.
+        if ((selection.FocusIndex is { } focus && focus != (selection.ToEnd ? selection.Text.Length : 0))
+            || (selection.ToEnd ? selection.End != selection.Text.Length : selection.Start != 0)
+            || IsEditingLocked || TrackChangesEnabled || !HasVerbatimRunText(selection.Paragraph))
             return false;
         var first = selection.ToEnd ? selection.Block : 0;
         var last = selection.ToEnd ? _doc.Blocks.Count - 1 : selection.Block;

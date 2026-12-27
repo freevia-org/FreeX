@@ -17139,8 +17139,10 @@ public sealed partial class DocumentView : Control
                     ContentControlShadeBrush,
                     new Rect(pc.X, pc.Y, Math.Max(1, pc.W), pc.LineHeight));
 
-            var glyphSelected = pc.IsCell && ActiveTableDocumentEdgeSelection is { } edge && pc.Block == edge.Block
-                ? IsDocumentEdgeTableGlyphSelected(pc, edge)
+            var glyphSelected = ActiveTableDocumentEdgeSelection is { } edge
+                ? pc.IsCell ? IsDocumentEdgeTableGlyphSelected(pc, edge)
+                    : pc.Block >= 0 && pc.Block < _doc.Blocks.Count && _doc.Blocks[pc.Block] is Paragraph paragraph
+                        && EdgeParagraphCharacterSelected(edge, paragraph, pc.Offset)
                 : (selection is { } sel && IsWithin(sel, pc.Block, pc.Offset)) || IsCellGlyphSelected(pc);
             if (glyphSelected)
                 context.FillRectangle(SelectionBrush, new Rect(pc.X, pc.Y, Math.Max(2, pc.W), pc.LineHeight));
@@ -22381,6 +22383,9 @@ public sealed partial class DocumentView : Control
 
     private bool TryGetCaretRect(out Rect rect)
     {
+        if (ActiveTableDocumentEdgeSelection is { FocusIndex: not null } projectedSelection
+            && TryProjectedEdgeCaretRect(projectedSelection, out rect))
+            return true;
         if (_nestedCaret is not null)
         {
             rect = NestedCaretRect() ?? default;
@@ -24186,6 +24191,12 @@ public sealed partial class DocumentView : Control
         if (ActiveTableDocumentEdgeSelection is { } edgeSelection
             && e.Key is Key.Left or Key.Right or Key.Up or Key.Down or Key.Home or Key.End or Key.PageUp or Key.PageDown)
         {
+            if (shift && (e.KeyModifiers & KeyModifiers.Alt) == 0
+                && ExtendTableDocumentEdgeHorizontally(e.Key, ctrl))
+            {
+                e.Handled = true;
+                return;
+            }
             // Left/right collapse to the corresponding endpoint. Other navigation starts at
             // the active document edge so it cannot interpret the virtual table anchor as a whole table.
             if (!shift && e.Key is Key.Left or Key.Right && !ctrl)
