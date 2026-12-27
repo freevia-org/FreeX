@@ -3955,9 +3955,17 @@ public sealed partial class WorkbookSession : IDisposable
         // belongs to the original source sheet. Build the command against the source sheet in that
         // case; using the visible ActiveSheet here would write the source address into the pointed
         // sheet and leave the real edit cell untouched.
+        var commandEdits = edits;
+        if (edits.Count == 1 && Workbook.GetSheet(address.Sheet) is { } entrySheet &&
+            FormulaRangeAutoExtender.TryPlan(entrySheet, address, edits[0].NewCell, entrySheet.GetCell(address)) is { } extension &&
+            CommandGuards.CanEditCell(Workbook, entrySheet, extension.Address))
+        {
+            commandEdits = [edits[0], extension];
+        }
+
         var editCommand = address.Sheet.Equals(ActiveSheet.Id)
-            ? CreateEditCellsCommand(edits)
-            : new EditCellsCommand(address.Sheet, edits);
+            ? CreateEditCellsCommand(commandEdits)
+            : new EditCellsCommand(address.Sheet, commandEdits);
         if (WorkbookCellEditService.PlanEntryColumnWiden(Workbook, address, edits) is { } widen)
             editCommand = new CompositeWorkbookCommand(editCommand.Label, [editCommand, widen]);
         var result = _cellEditService.ExecuteEditCommand(Workbook, editCommand);
