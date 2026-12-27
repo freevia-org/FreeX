@@ -690,7 +690,7 @@ public sealed class AvaloniaChartTitleAndCommentCardLayoutTests
                     <c:title xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart"
                              xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">
                       <c:tx><c:rich><a:p>
-                        <a:r><a:rPr b="1" sz="1200"><a:solidFill><a:srgbClr val="D21428"/></a:solidFill></a:rPr><a:t>Net </a:t></a:r>
+                        <a:r><a:rPr b="1" sz="1200"><a:solidFill><a:srgbClr val="D21428"><a:alpha val="50000"/></a:srgbClr></a:solidFill></a:rPr><a:t>Net </a:t></a:r>
                         <a:r><a:rPr b="0" i="1" sz="1600"/><a:t>revenue</a:t></a:r>
                       </a:p></c:rich></c:tx>
                     </c:title>
@@ -708,7 +708,7 @@ public sealed class AvaloniaChartTitleAndCommentCardLayoutTests
                 item.Inlines?.OfType<global::Avalonia.Controls.Documents.Run>().Any(run => run.Text == "Net ") == true);
             var runs = title.Inlines!.OfType<global::Avalonia.Controls.Documents.Run>().ToArray();
             runs[0].FontWeight.Should().Be(FontWeight.Bold);
-            ((ISolidColorBrush)runs[0].Foreground!).Color.Should().Be(Color.FromRgb(210, 20, 40));
+            ((ISolidColorBrush)runs[0].Foreground!).Color.Should().Be(Color.FromArgb(128, 210, 20, 40));
             runs[1].FontWeight.Should().Be(FontWeight.Normal);
             runs[1].FontStyle.Should().Be(FontStyle.Italic);
         }, CancellationToken.None);

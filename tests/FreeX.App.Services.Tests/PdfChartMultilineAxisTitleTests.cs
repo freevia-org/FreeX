@@ -44,7 +44,7 @@ public sealed class PdfChartMultilineAxisTitleTests
             <c:title xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart"
                      xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">
               <c:tx><c:rich><a:p>
-                <a:r><a:rPr b="1" sz="1200"><a:solidFill><a:srgbClr val="D21428"/></a:solidFill></a:rPr><a:t>Net </a:t></a:r>
+                <a:r><a:rPr b="1" sz="1200"><a:solidFill><a:srgbClr val="D21428"><a:alpha val="25000"/></a:srgbClr></a:solidFill></a:rPr><a:t>Net </a:t></a:r>
                 <a:r><a:rPr i="1" u="sng" sz="1400"/><a:t>revenue</a:t></a:r>
               </a:p></c:rich></c:tx>
             </c:title>
@@ -65,11 +65,13 @@ public sealed class PdfChartMultilineAxisTitleTests
         var ops = WorkbookPdfContentBuilder.BuildWithPageSetup(workbook, PortablePdfExportPlanner.CreatePlan(print, workbook))
             .Pages.SelectMany(page => page.Ops).ToArray();
         var group = Assert.Single(Flatten(ops).OfType<PdfRotationGroup>(),
-            rotation => rotation.Ops.OfType<PdfText>().Any(text => text.Text == "Net "));
-        var first = Assert.Single(group.Ops.OfType<PdfText>(), text => text.Text == "Net ");
-        var second = Assert.Single(group.Ops.OfType<PdfText>(), text => text.Text == "revenue");
+            rotation => Flatten(rotation.Ops).OfType<PdfText>().Any(text => text.Text == "Net "));
+        var first = Assert.Single(Flatten(group.Ops).OfType<PdfText>(), text => text.Text == "Net ");
+        var second = Assert.Single(Flatten(group.Ops).OfType<PdfText>(), text => text.Text == "revenue");
         Assert.Equal(PdfFontFace.Bold, first.Face);
         Assert.Equal(new PdfColor(210, 20, 40), first.Color);
+        Assert.Contains(Flatten(group.Ops).OfType<PdfOpacityGroup>(), opacity =>
+            opacity.Opacity == .25 && opacity.Ops.Contains(first));
         Assert.Equal(PdfFontFace.Italic, second.Face);
         Assert.True(second.X > first.X);
         Assert.True(second.FontSize > first.FontSize);
@@ -93,7 +95,7 @@ public sealed class PdfChartMultilineAxisTitleTests
                 <c:title xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart"
                          xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">
                   <c:tx><c:rich><a:p>
-                    <a:r><a:rPr b="1" sz="1200"><a:solidFill><a:srgbClr val="D21428"/></a:solidFill></a:rPr><a:t>Net </a:t></a:r>
+                    <a:r><a:rPr b="1" sz="1200"><a:solidFill><a:srgbClr val="D21428"><a:alpha val="50000"/></a:srgbClr></a:solidFill></a:rPr><a:t>Net </a:t></a:r>
                     <a:r><a:rPr b="0" i="1" sz="1600"/><a:t>revenue</a:t></a:r>
                   </a:p></c:rich></c:tx>
                 </c:title>
@@ -108,6 +110,8 @@ public sealed class PdfChartMultilineAxisTitleTests
         var second = Assert.Single(texts, text => text.Text == "revenue");
         Assert.Equal(PdfFontFace.Bold, first.Face);
         Assert.Equal(new PdfColor(210, 20, 40), first.Color);
+        Assert.Contains(Flatten(ops).OfType<PdfOpacityGroup>(), group =>
+            group.Opacity == .5 && group.Ops.Contains(first));
         Assert.Equal(PdfFontFace.Italic, second.Face);
         Assert.True(second.X > first.X);
         Assert.True(second.FontSize > first.FontSize);

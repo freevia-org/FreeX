@@ -14,7 +14,7 @@ public static class ChartAxisTitleRuns
 
     public sealed record TitleRun(string Text, bool? Bold = null, bool? Italic = null,
         bool? Underline = null, double? FontSize = null, string? FontFamily = null, CellColor? Color = null,
-        bool Strike = false, int Baseline = 0);
+        bool Strike = false, int Baseline = 0, double Opacity = 1);
 
     public static IReadOnlyList<TitleRun>? Read(string? xml, string title, WorkbookTheme theme)
     {
@@ -54,13 +54,16 @@ public static class ChartAxisTitleRuns
                     var size = double.TryParse(Attribute("sz"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var rawSize)
                         && rawSize >= 100 && rawSize <= 400000 ? rawSize / 100 : (double?)null;
                     var family = (string?)(properties?.Element(Drawing + "latin") ?? defaults?.Element(Drawing + "latin"))?.Attribute("typeface");
-                    var fill = properties?.Element(Drawing + "solidFill") ?? defaults?.Element(Drawing + "solidFill");
+                    XElement? Fill(XElement? source) => source?.Elements().FirstOrDefault(element =>
+                        element.Name == Drawing + "solidFill" || element.Name == Drawing + "noFill");
+                    var fill = Fill(properties) ?? Fill(defaults);
                     result.Add(new TitleRun(text, Boolean(Attribute("b")), Boolean(Attribute("i")),
                         Attribute("u") is { } underline ? underline != "none" : null,
                         size, string.IsNullOrWhiteSpace(family) || family.StartsWith('+') ? null : family,
                         ReadColor(fill, theme),
                         Attribute("strike") is "sngStrike" or "dblStrike",
-                        int.TryParse(Attribute("baseline"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var baseline) ? baseline : 0));
+                        int.TryParse(Attribute("baseline"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var baseline) ? baseline : 0,
+                        ReadOpacity(fill)));
                 }
             }
 
@@ -78,6 +81,30 @@ public static class ChartAxisTitleRuns
         "0" or "false" or "off" => false,
         _ => null
     };
+
+    private static double ReadOpacity(XElement? fill)
+    {
+        if (fill?.Name == Drawing + "noFill")
+            return 0;
+
+        var color = fill?.Elements().FirstOrDefault();
+        var opacity = 1d;
+        if (color is null)
+            return opacity;
+
+        foreach (var transform in color.Elements())
+        {
+            if (!int.TryParse((string?)transform.Attribute("val"), NumberStyles.Integer,
+                    CultureInfo.InvariantCulture, out var raw))
+                continue;
+            var value = raw / 100000d;
+            if (transform.Name == Drawing + "alpha") opacity = value;
+            else if (transform.Name == Drawing + "alphaMod") opacity *= value;
+            else if (transform.Name == Drawing + "alphaOff") opacity += value;
+            opacity = Math.Clamp(opacity, 0, 1);
+        }
+        return opacity;
+    }
 
     private static CellColor? ReadColor(XElement? fill, WorkbookTheme theme)
     {
