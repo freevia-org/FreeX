@@ -211,6 +211,7 @@ public sealed partial class NativeJsonAdapter : IFileAdapter
             sheet.ViewLeftCol = NativeJsonValueSanitizer.ValidColumnPaneOrNull(sDto.ViewLeftCol);
             sheet.ActiveRow = NativeJsonValueSanitizer.ValidRowPaneOrNull(sDto.ActiveRow);
             sheet.ActiveCol = NativeJsonValueSanitizer.ValidColumnPaneOrNull(sDto.ActiveCol);
+            sheet.SavedSelectionRanges = XlsxSqrefParser.ParseSelection(sDto.SavedSelectionRanges, sheet.Id);
             sheet.SplitRow = sheet.FrozenRows > 0 || sheet.FrozenCols > 0
                 ? null
                 : NativeJsonValueSanitizer.ValidRowPaneOrNull(sDto.SplitRow);

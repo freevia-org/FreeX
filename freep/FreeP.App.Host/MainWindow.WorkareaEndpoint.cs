@@ -12,6 +12,7 @@ public sealed partial class MainWindow
                 BeforePresentationReplaced = () => _findReplaceDialog?.Close(),
                 BindEditor = BindWorkareaEditor,
                 ResetAnimationSession = () => _animationPaneSession.Reset(),
+                ResetReviewSession = () => _reviewWorkflowSession.ResetForReplacedPresentation(),
                 HideTransientPickers = HideTransientPickers,
                 MarkDirty = () => _fileSession.MarkDirty(),
                 RefreshCommandStates = SyncRibbonCommandStates,

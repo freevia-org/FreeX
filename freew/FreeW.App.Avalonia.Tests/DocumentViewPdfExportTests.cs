@@ -21,6 +21,97 @@ namespace FreeW.App.Avalonia.Tests;
 public sealed class DocumentViewPdfExportTests
 {
     [Fact]
+    public async Task PdfHeadingNavigation_ExcludesInheritedHiddenCharacterText()
+    {
+        await Session.Dispatch(() =>
+        {
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            document.Styles["HiddenHeadingText"] = new DocumentStyle
+            {
+                Id = "HiddenHeadingText", Name = "Hidden Heading Text", Type = StyleType.Character,
+                Run = new RunFormatting { Hidden = true }
+            };
+            var heading = new Paragraph { StyleId = "Heading1" };
+            heading.Runs.Add(new Run("Public heading"));
+            heading.Runs.Add(new Run(" secret") { StyleId = "HiddenHeadingText" });
+            document.Blocks.Add(heading);
+
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.BuildPdfContent().Properties!.Outlines.Select(item => item.Title)
+                .Should().Equal("Public heading");
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task PdfHeadingNavigationIncludesTableAndNestedTableParagraphs()
+    {
+        await Session.Dispatch(() =>
+        {
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            document.Blocks.Add(new Paragraph("Body heading") { StyleId = "Heading1" });
+            document.Blocks.Add(new Paragraph("Next page")
+            {
+                Formatting = ParagraphFormatting.Default with { PageBreakBefore = true }
+            });
+            var table = Table.Create(1, 2);
+            var cellHeading = table.Rows[0].Cells[0].Paragraphs[0];
+            cellHeading.StyleId = "Heading2";
+            cellHeading.Runs.Clear();
+            cellHeading.Runs.Add(new Run("Cell heading"));
+            var nested = Table.Create(1, 1);
+            var nestedHeading = nested.Rows[0].Cells[0].Paragraphs[0];
+            nestedHeading.StyleId = "Heading3";
+            nestedHeading.Runs.Clear();
+            nestedHeading.Runs.Add(new Run("Nested heading"));
+            table.Rows[0].Cells[0].NestedTables.Add(nested);
+            table.Rows[0].Cells[0].NestedTableParagraphOffsets.Add(1);
+            document.Blocks.Add(table);
+
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            var outlines = view.BuildPdfContent().Properties!.Outlines;
+            outlines.Select(item => (item.Title, item.Level, item.PageIndex))
+                .Should().Equal(("Body heading", 1, 0), ("Cell heading", 2, 1), ("Nested heading", 3, 1));
+            outlines.Should().OnlyContain(item => item.X >= 0 && item.Y >= 0);
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task PdfExportsDocumentMetadataAndHeadingNavigation()
+    {
+        await Session.Dispatch(() =>
+        {
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            document.Properties.Title = "Report";
+            document.Properties.Subject = "Planning";
+            document.Properties.Keywords = "alpha; beta";
+            document.Properties.Language = "en-GB";
+            document.Blocks.Add(new Paragraph("Opening") { StyleId = "Heading1" });
+            document.Blocks.Add(new Paragraph("Body"));
+            document.Blocks.Add(new Paragraph("Next")
+            {
+                StyleId = "Heading2",
+                Formatting = ParagraphFormatting.Default with { PageBreakBefore = true }
+            });
+            var view = new DocumentView();
+            view.LoadDocument(document);
+
+            var pdf = view.BuildPdfContent();
+            pdf.Properties!.Title.Should().Be("Report");
+            pdf.Properties.Subject.Should().Be("Planning");
+            pdf.Properties.Keywords.Should().Be("alpha; beta");
+            pdf.Properties.Language.Should().Be("en-GB");
+            pdf.Properties.Outlines.Select(item => (item.Title, item.PageIndex, item.Level))
+                .Should().Equal(("Opening", 0, 1), ("Next", 1, 2));
+            pdf.Properties.Outlines.Should().OnlyContain(item => item.X >= 0 && item.Y >= 0);
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task InternalLinksResolveToTableAndNestedTableBookmarkDestinations()
     {
         await Session.Dispatch(() =>

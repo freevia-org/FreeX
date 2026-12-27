@@ -464,7 +464,7 @@ public sealed partial class SlideCanvas : Control
         bitmap.Render(source);
         var plan = PresentationViewColorModePlanner.BuildColorEffectPlan(_viewColorModeState.Mode);
         using var processed = ApplyColorEffectsAvalonia(bitmap, plan);
-        destination.DrawImage((IImage?)processed ?? bitmap, new Rect(0, 0, width, height));
+        destination.DrawImage(processed, new Rect(0, 0, width, height));
     }
 
     private sealed class RasterSurface(Action<DrawingContext, double, double> render) : Control
@@ -1192,12 +1192,10 @@ public sealed partial class SlideCanvas : Control
             imageDestination.Height);
 
         // 18A: colour effects — produce a modified bitmap via pixel manipulation.
-        // BN1: ApplyColorEffectsAvalonia returns null when GDI+/libgdiplus is unavailable;
-        //      in that case we keep the original uneffected bitmap so the picture isn't blank.
         IImage renderBitmap = bitmap;
         var effectPlan = plan.ColorEffects;
         if (effectPlan.HasPixelEffects)
-            renderBitmap = ApplyColorEffectsAvalonia(bitmap, effectPlan) ?? (IImage)bitmap;
+            renderBitmap = ApplyColorEffectsAvalonia(bitmap, effectPlan);
 
         IDisposable? pictureTransformScope = null;
         IDisposable? alphaScope = null;
@@ -1264,10 +1262,12 @@ public sealed partial class SlideCanvas : Control
                     * Matrix.CreateTranslation(dest.Left + dest.Width / 2, plan.ReflectionPivotY));
                 using var maskScope = dc.PushOpacityMask(
                     reflectionMask,
-                    new Rect(reflectionDest.Left, reflectionDest.Bottom + plan.ReflectionDistDip,
-                        reflectionDest.Width, reflectionDest.Height * Math.Abs(plan.ReflectionScaleY)));
+                    new Rect(imageDest.X, imageDest.Y, imageDest.Width, imageDest.Height));
                 using var opacityScope = dc.PushOpacity(blurPass.Opacity);
-                dc.DrawImage(renderBitmap, reflectionDest);
+                var reflectionSource = plan.ReflectionSourceRectPixels;
+                dc.DrawImage(renderBitmap,
+                    new Rect(reflectionSource.X, reflectionSource.Y, reflectionSource.Width, reflectionSource.Height),
+                    reflectionDest);
             }
         }
 
@@ -1353,12 +1353,10 @@ public sealed partial class SlideCanvas : Control
     }
 
     /// <summary>
-    /// 18A: Applies grayscale, biLevel, brightness/contrast effects to an Avalonia Bitmap.
-    /// Decodes pixels via System.Drawing (GDI+, available on .NET 10 Windows / Linux with libgdiplus).
-    /// Falls back to returning a blank WriteableBitmap when GDI+ is unavailable so crop still works.
-    /// Alpha opacity is handled via dc.PushOpacity upstream and is NOT applied here.
+    /// Applies pixel effects after Avalonia converts the source into a straight-alpha BGRA buffer.
+    /// Alpha opacity is handled via dc.PushOpacity upstream and is not applied here.
     /// </summary>
-    private static WriteableBitmap? ApplyColorEffectsAvalonia(Bitmap src, PictureColorEffectPlan effectPlan)
+    internal static WriteableBitmap ApplyColorEffectsAvalonia(Bitmap src, PictureColorEffectPlan effectPlan)
     {
         int pw = src.PixelSize.Width;
         int ph = src.PixelSize.Height;
@@ -1368,56 +1366,25 @@ public sealed partial class SlideCanvas : Control
             new PixelSize(pw, ph),
             new Vector(96, 96),
             PixelFormat.Bgra8888,
-            AlphaFormat.Unpremul); // BN2: pixels from System.Drawing Format32bppArgb are straight (non-premultiplied)
-
-        // ── Decode source pixels via System.Drawing ──────────────────────────────────
+            AlphaFormat.Unpremul);
         var pixels = new byte[ph * stride];
-        bool pixelsLoaded = false;
-        try
+        using (var framebuffer = wb.Lock())
         {
-            // Save src as PNG to memory, then load with System.Drawing to get ARGB pixels.
-            byte[] rawPng;
-            using (var pngMs = new MemoryStream())
+            src.CopyPixels(framebuffer);
+            for (int row = 0; row < ph; row++)
             {
-                src.Save(pngMs);
-                rawPng = pngMs.ToArray();
+                Marshal.Copy(framebuffer.Address + row * framebuffer.RowBytes, pixels, row * stride, stride);
             }
-
-#pragma warning disable CA1416 // Windows-only GDI+ — entire block is in try/catch for graceful fallback
-            using var sysBmp = (System.Drawing.Bitmap)System.Drawing.Image.FromStream(new MemoryStream(rawPng));
-            var bmpData = sysBmp.LockBits(
-                new System.Drawing.Rectangle(0, 0, pw, ph),
-                System.Drawing.Imaging.ImageLockMode.ReadOnly,
-                System.Drawing.Imaging.PixelFormat.Format32bppArgb);
-            try
-            {
-                // System.Drawing Format32bppArgb on little-endian = B,G,R,A in memory (same as BGRA).
-                for (int row = 0; row < ph; row++)
-                {
-                    int srcOff = (bmpData.Stride >= 0 ? row : ph - 1 - row) * Math.Abs(bmpData.Stride);
-                    Marshal.Copy(bmpData.Scan0 + srcOff, pixels, row * stride,
-                        Math.Min(stride, Math.Abs(bmpData.Stride)));
-                }
-                pixelsLoaded = true;
-            }
-            finally { sysBmp.UnlockBits(bmpData); }
-#pragma warning restore CA1416
         }
-        catch
-        {
-            // BN1: GDI+ unavailable (e.g. Linux without libgdiplus) — return the original uneffected
-            // source bitmap so the picture still renders rather than a blank/transparent rectangle.
-            // Crop continues to work in RenderPicture because it uses the returned bitmap's bounds.
-            return null; // null signals RenderPicture to draw src directly
-        }
-
-        if (!pixelsLoaded) return null; // BN1: same fallback — draw src uneffected
 
         PictureColorEffectPlanner.ApplyToBgra32(pixels, effectPlan);
 
         // ── Write processed pixels into WriteableBitmap ───────────────────────────────
-        using (var buf = wb.Lock())
-            Marshal.Copy(pixels, 0, buf.Address, Math.Min(pixels.Length, ph * buf.RowBytes));
+        using (var framebuffer = wb.Lock())
+        {
+            for (int row = 0; row < ph; row++)
+                Marshal.Copy(pixels, row * stride, framebuffer.Address + row * framebuffer.RowBytes, stride);
+        }
 
         return wb;
     }
@@ -2923,6 +2890,11 @@ public sealed partial class SlideCanvas : Control
         /// </summary>
         internal void NotifySelectionChanged(PresentationCanvasAutomationSelectionDelta delta)
         {
+            var focusChange = _coordinator.GetFocusChange(delta);
+            focusChange.PreviousPeer?.RaisePropertyChangedEvent(
+                AutomationElementIdentifiers.ItemStatusProperty, "Active", string.Empty);
+            focusChange.CurrentPeer?.RaisePropertyChangedEvent(
+                AutomationElementIdentifiers.ItemStatusProperty, string.Empty, "Active");
             foreach (var change in _coordinator.GetSelectionChanges(delta))
             {
                 change.Peer.RaisePropertyChangedEvent(
@@ -2947,7 +2919,7 @@ public sealed partial class SlideCanvas : Control
             // Pane or any other EditingSession.Select caller -- since AvaloniaCanvasGestureHandler only
             // focuses the canvas on PointerPressed, leaving keyboard/Selection-Pane-driven selection
             // with no focus signal at all before this fix.
-            if (_coordinator.GetFocusChange(delta).CurrentPeer is not null)
+            if (focusChange.CurrentPeer is not null)
                 OwnerCanvas.Focus();
         }
     }
@@ -3011,7 +2983,7 @@ public sealed partial class SlideCanvas : Control
 
         protected override string GetHelpTextCore() => _adapter.HelpText;
 
-        protected override string GetItemStatusCore() => string.Empty;
+        protected override string GetItemStatusCore() => _adapter.ItemStatus;
 
         protected override string GetItemTypeCore() => string.Empty;
 

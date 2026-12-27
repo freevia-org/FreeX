@@ -66,6 +66,6 @@ public class R83_AutoFitSizingServiceFontSizeAndClampTests
         var height = AutoFitSizingService.EstimateRowHeight([wrapped], defaultHeight: 20);
 
         height.Should().BeLessThan(AutoFitSizingService.MaximumRowHeight);
-        height.Should().Be(200); // 10 wrapped lines * 20px line height, unclamped
+        height.Should().Be(140); // 60 Calibri x's fit 9 to a line in an 8.43 column: 7 lines * 20px, unclamped
     }
 }

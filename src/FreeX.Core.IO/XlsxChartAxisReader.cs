@@ -197,6 +197,9 @@ internal static class XlsxChartAxisReader
         if (int.TryParse(labelProperties?.Element(DrawingNs + "bodyPr")?.Attribute("rot")?.Value,
                 NumberStyles.Integer, CultureInfo.InvariantCulture, out var labelRotation) && Math.Abs((long)labelRotation) <= 5400000)
             chart.SecondaryAxisLabelAngle = labelRotation / 60000.0;
+        var secondaryLine = ReadAxisLine(axisElement.Element(ChartNs + "spPr"));
+        chart.SecondaryAxisLineColor = secondaryLine.Color;
+        chart.SecondaryAxisLineThickness = secondaryLine.Thickness;
         var scaling = axisElement.Element(ChartNs + "scaling");
         chart.SecondaryAxisMinimum = ReadDouble(scaling?.Element(ChartNs + "min")?.Attribute("val")?.Value);
         chart.SecondaryAxisMaximum = ReadDouble(scaling?.Element(ChartNs + "max")?.Attribute("val")?.Value);
@@ -233,7 +236,9 @@ internal static class XlsxChartAxisReader
         chart.SecondaryAxisLogBase = ReadDouble(logBaseElement?.Attribute("val")?.Value);
         chart.SecondaryAxisMajorTickStyle = FromXlsxTickMark(axisElement.Element(ChartNs + "majorTickMark")?.Attribute("val")?.Value, ChartAxisTickStyle.Outside);
         chart.SecondaryAxisMinorTickStyle = FromXlsxTickMark(axisElement.Element(ChartNs + "minorTickMark")?.Attribute("val")?.Value, ChartAxisTickStyle.None);
-        chart.SecondaryAxisTickLabelPosition = FromXlsxTickLabelPosition(axisElement.Element(ChartNs + "tickLblPos")?.Attribute("val")?.Value);
+        var secondaryTickLabelPosition = axisElement.Element(ChartNs + "tickLblPos")?.Attribute("val")?.Value;
+        chart.SecondaryAxisShowLabels = secondaryTickLabelPosition is null ? null : secondaryTickLabelPosition != "none";
+        chart.SecondaryAxisTickLabelPosition = FromXlsxTickLabelPosition(secondaryTickLabelPosition);
         var secondaryCrossing = ReadAxisCrossing(axisElement);
         chart.SecondaryAxisCrosses = secondaryCrossing.Crosses;
         chart.SecondaryAxisCrossesAt = secondaryCrossing.CrossesAt;

@@ -43,6 +43,9 @@ public sealed record PictureRenderPlan(
     /// <summary>True when the source rectangle is a strict sub-rectangle of the decoded bitmap.</summary>
     public bool HasSourceCrop { get; init; }
 
+    /// <summary>Visible source pixels to use when reflecting the cropped image body.</summary>
+    public PictureSourceRectPixels ReflectionSourceRectPixels { get; init; }
+
     /// <summary>True when the image body is padded inside its frame (negative insets).</summary>
     public bool HasDestinationInset => ImageDestinationDip != DestinationDip;
 
@@ -109,6 +112,7 @@ public static class PictureRenderPlanner
             DefaultPhaseOrder)
         {
             HasSourceCrop = crop.HasSourceCrop,
+            ReflectionSourceRectPixels = sourceRect,
             ImageDestinationDip = ApplyDestinationInset(picture.DestDip, crop),
             HasReflection = picture.Effects?.HasReflection == true,
             ReflectionAlpha = picture.Effects?.ReflectionAlpha ?? 0,

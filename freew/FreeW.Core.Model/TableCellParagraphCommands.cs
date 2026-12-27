@@ -30,7 +30,6 @@ public sealed class PasteTableCellBlocksCommand(int blockIndex, TableParagraphAd
             return true;
         var head = DocumentModelCloner.CloneParagraph(source, RevisionClonePolicy.Preserve);
         var split = Math.Clamp(offset, 0, head.PlainText.Length);
-        var bookmarks = BookmarkBoundaryMapper.Capture(head);
         var tail = RevisionEditPlanner.SplitParagraph(head, split);
         tail.MarkRevision = head.MarkRevision;
         tail.MarkRevisionAuthor = head.MarkRevisionAuthor;
@@ -38,13 +37,6 @@ public sealed class PasteTableCellBlocksCommand(int blockIndex, TableParagraphAd
         head.MarkRevision = RevisionKind.None;
         head.MarkRevisionAuthor = null;
         head.MarkRevisionDateXml = null;
-        head.BookmarkBoundaries.Clear();
-        BookmarkBoundaryMapper.Restore(head, bookmarks.Where(p => p.TextOffset <= split).ToArray());
-        BookmarkBoundaryMapper.Restore(tail, bookmarks.Where(p => p.TextOffset > split).ToArray(), n => n - split);
-        var movedNames = tail.BookmarkBoundaries.Where(b => b.Kind == BookmarkBoundaryKind.Start && b.Name is not null)
-            .Select(b => b.Name!).ToHashSet(StringComparer.Ordinal);
-        tail.BookmarkNames.AddRange(head.BookmarkNames.Where(movedNames.Contains));
-        head.BookmarkNames.RemoveAll(movedNames.Contains);
 
         var paragraphs = new List<Paragraph> { head };
         var tables = new List<(int Offset, Table Table)>();
@@ -216,7 +208,6 @@ public sealed class SplitTableCellParagraphCommand(
                 return;
         }
 
-        var bookmarks = BookmarkBoundaryMapper.Capture(first);
         var second = RevisionEditPlanner.SplitParagraph(first, start);
         second.MarkRevision = first.MarkRevision;
         second.MarkRevisionAuthor = first.MarkRevisionAuthor;
@@ -224,14 +215,6 @@ public sealed class SplitTableCellParagraphCommand(
         first.MarkRevision = revisionAuthor is null ? RevisionKind.None : RevisionKind.Inserted;
         first.MarkRevisionAuthor = revisionAuthor;
         first.MarkRevisionDateXml = revisionDateXml;
-        first.BookmarkBoundaries.Clear();
-        BookmarkBoundaryMapper.Restore(first, bookmarks.Where(p => p.TextOffset <= start).ToArray());
-        BookmarkBoundaryMapper.Restore(second, bookmarks.Where(p => p.TextOffset > start).ToArray(),
-            offset => offset - start);
-        var movedNames = second.BookmarkBoundaries.Where(b => b.Kind == BookmarkBoundaryKind.Start && b.Name is not null)
-            .Select(b => b.Name!).ToHashSet(StringComparer.Ordinal);
-        second.BookmarkNames.AddRange(first.BookmarkNames.Where(movedNames.Contains));
-        first.BookmarkNames.RemoveAll(movedNames.Contains);
 
         _previous = source;
         _previousTableOffsets = [.. cell.NestedTableParagraphOffsets];

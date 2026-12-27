@@ -2787,11 +2787,11 @@ public sealed class WorkbookSessionTests
 
         result.Success.Should().BeTrue();
         sheet.GetCell(c1)!.Value.Should().Be(new NumberValue(1));
-        // The filter-hidden source row's value must never land at the paste destination -- the
-        // destination cell for that relative offset must stay untouched (a "gap", exactly like the
-        // gap between disjoint multi-area copy areas), not silently become 2.
-        sheet.GetCell(c2).Should().BeNull();
-        sheet.GetCell(c3)!.Value.Should().Be(new NumberValue(3));
+        // The filter-hidden source row's value never reaches the destination, and, as in Excel, the
+        // visible rows paste as one solid block: 3 lands right below 1 (in C2, even though row 2 is
+        // hidden), leaving no gap.
+        sheet.GetCell(c2)!.Value.Should().Be(new NumberValue(3));
+        sheet.GetCell(c3).Should().BeNull();
     }
 
     [Fact]

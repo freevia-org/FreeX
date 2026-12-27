@@ -6,6 +6,7 @@ public sealed class PresentationWorkareaOperationEndpoints
     public Action? BeforePresentationReplaced { get; init; }
     public Action<EditingSession>? BindEditor { get; init; }
     public Action? ResetAnimationSession { get; init; }
+    public Action? ResetReviewSession { get; init; }
     public Action? HideTransientPickers { get; init; }
     public Action? BeforeEditorChanged { get; init; }
     public Action? MarkDirty { get; init; }
@@ -108,6 +109,7 @@ public static class PresentationWorkareaEndpointDispatcher
             PresentationWorkareaOperation.BeforePresentationReplaced => Invoke(endpoints.BeforePresentationReplaced),
             PresentationWorkareaOperation.BindEditor => Invoke(endpoints.BindEditor, context.Snapshot.Editor),
             PresentationWorkareaOperation.ResetAnimationSession => Invoke(endpoints.ResetAnimationSession),
+            PresentationWorkareaOperation.ResetReviewSession => Invoke(endpoints.ResetReviewSession),
             PresentationWorkareaOperation.HideTransientPickers => Invoke(endpoints.HideTransientPickers),
             PresentationWorkareaOperation.BeforeEditorChanged => Invoke(endpoints.BeforeEditorChanged),
             PresentationWorkareaOperation.MarkDirty => Invoke(endpoints.MarkDirty),

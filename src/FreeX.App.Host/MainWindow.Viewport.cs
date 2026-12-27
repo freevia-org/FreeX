@@ -491,6 +491,12 @@ public partial class MainWindow
         {
             currentSheet.ActiveRow = activeCell.Row;
             currentSheet.ActiveCol = activeCell.Col;
+            if (SheetGrid?.SelectedRange is { } selectedRange && selectedRange.Start.Sheet == _currentSheetId)
+            {
+                currentSheet.SavedSelectionRanges = SheetGrid.SelectedRanges is { Count: > 0 } selectedRanges
+                    ? selectedRanges.ToArray()
+                    : [selectedRange];
+            }
         }
 
         if (_workbook.GetSheet(_currentSheetId) is { } currentSheetForScroll && SheetGrid is not null)
@@ -535,6 +541,7 @@ public partial class MainWindow
 
             otherSheet.ActiveRow = snapshot.Anchor.Row;
             otherSheet.ActiveCol = snapshot.Anchor.Col;
+            otherSheet.SavedSelectionRanges = snapshot.SelectionRanges;
         }
     }
 

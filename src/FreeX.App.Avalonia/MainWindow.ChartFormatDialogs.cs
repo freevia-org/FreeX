@@ -678,10 +678,8 @@ public sealed partial class MainWindow
         }
 
         if (!state.UseSecondaryAxis)
-        {
             body.Children.Add(MakeAxisDescriptorGroup(gridlinesSection, gridlinePanel));
-            body.Children.Add(MakeAxisDescriptorGroup(tickMarksSection, tickMarksPanel));
-        }
+        body.Children.Add(MakeAxisDescriptorGroup(tickMarksSection, tickMarksPanel));
 
         // The three WPF groups are taller than the 660px window, so the body scrolls in the space above
         // the button row instead of being clipped.

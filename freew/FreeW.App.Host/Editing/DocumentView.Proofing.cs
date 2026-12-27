@@ -84,6 +84,10 @@ public sealed partial class DocumentView
     /// </summary>
     internal void SetProofingReviewActive(bool active) => IsInactiveSelectionHighlightEnabled = active;
 
+    internal event Action? ProofingDocumentReplaced;
+
+    internal void ClearProofingReviewSelection() => Selection.Select(Selection.End, Selection.End);
+
     /// <summary>The caret (or selection start) in model coordinates; the document start when unresolved.</summary>
     internal ProofingReviewPosition ProofingCaretPosition
     {
@@ -223,8 +227,14 @@ public sealed partial class DocumentView
         ArgumentNullException.ThrowIfNull(issue);
         var start = TextPointerAtModelTextOffset(issue.BlockIndex, issue.Offset);
         var end = TextPointerAtModelTextOffset(issue.BlockIndex, issue.Offset + issue.Length);
-        if (start is null || end is null)
+        if (start is null
+            || end is null
+            || issue.Length <= 0
+            || !string.Equals(new TextRange(start, end).Text, issue.Text, StringComparison.Ordinal))
+        {
+            ClearProofingReviewSelection();
             return false;
+        }
 
         Selection.Select(start, end);
         start.Paragraph?.BringIntoView();

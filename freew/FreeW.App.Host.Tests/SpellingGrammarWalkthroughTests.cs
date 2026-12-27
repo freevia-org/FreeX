@@ -156,6 +156,23 @@ public sealed class SpellingGrammarWalkthroughTests
     }
 
     [StaFact]
+    public void Selecting_an_unresolved_issue_clears_the_previous_proofing_selection()
+    {
+        var view = LoadedView("I saw teh cat");
+        var current = view.CollectProofingReviewIssues().Single();
+        view.SelectProofingIssue(current).Should().BeTrue();
+        view.Selection.Text.Should().Be("teh");
+
+        view.SelectProofingIssue(current with { BlockIndex = 99 }).Should().BeFalse();
+
+        view.Selection.IsEmpty.Should().BeTrue();
+
+        view.SelectProofingIssue(current).Should().BeTrue();
+        view.SelectProofingIssue(current with { Text = "stale" }).Should().BeFalse();
+        view.Selection.IsEmpty.Should().BeTrue();
+    }
+
+    [StaFact]
     public void Review_proofing_ribbon_binds_spelling_and_grammar_and_shares_the_dictionary()
     {
         var editor = new DocumentView();

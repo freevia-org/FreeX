@@ -115,4 +115,29 @@ public sealed class PresentationVideoMediaMuxPlannerTests
         ValueAfter(arguments, "-enc_time_base").Should().Be("1:1000");
         arguments.Should().Contain("-an");
     }
+
+    [Fact]
+    public void Caption_only_export_maps_timed_text_and_clamps_to_video_duration()
+    {
+        var mediaPlan = new PresentationVideoMediaMuxPlan(
+            NarrationTracks: [],
+            CameraTracks: [],
+            CaptionTracks:
+            [
+                new PresentationVideoMediaCaptionTrack(
+                    PresentationRecordingMediaArtifactKind.NarrationCaption,
+                    "caption-0000.vtt",
+                    TimeSpan.FromSeconds(3),
+                    TimeSpan.FromSeconds(5)),
+            ],
+            VideoDuration: TimeSpan.FromSeconds(20));
+
+        var arguments = PresentationVideoMediaMuxPlanner.BuildFfmpegArguments(
+            ConcatPath, OutputPath, Encoder, mediaPlan);
+
+        arguments.Should().ContainInOrder("-itsoffset", "3", "-i", "caption-0000.vtt");
+        arguments.Should().ContainInOrder("-map", "1:0", "-c:s", "mov_text");
+        arguments.Should().ContainInOrder("-t", "20", "-c:v", Encoder);
+        arguments.Should().NotContain("-shortest");
+    }
 }

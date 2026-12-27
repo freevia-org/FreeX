@@ -221,7 +221,10 @@ public static class TableLayoutOperations
         ArgumentNullException.ThrowIfNull(table);
         ArgumentNullException.ThrowIfNull(formula);
 
-        var result = TableFormulaEvaluator.Evaluate(table, rowIndex, columnIndex, formula);
+        // Editing addresses use physical cell indices; formulas use Word's logical grid coordinates.
+        var gridColumn = rowIndex >= 0 && rowIndex < table.Rows.Count
+            ? TableGridProjection.StartColumn(table.Rows[rowIndex], columnIndex) : -1;
+        var result = TableFormulaEvaluator.Evaluate(table, rowIndex, gridColumn, formula);
         return Run.TableFormulaFieldRun(formula, result);
     }
 

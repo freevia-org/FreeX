@@ -33,6 +33,8 @@ public sealed class PresentationCanvasAutomationShapePeerAdapter<TPeer, TNativeR
 
     public bool HasKeyboardFocus => _coordinator.HasShapeKeyboardFocus(_shapeId);
 
+    public string ItemStatus => TryGetDescriptor(out var descriptor) ? descriptor.ItemStatus : string.Empty;
+
     public string Name => TryGetDescriptor(out var descriptor) ? descriptor.Name : string.Empty;
 
     public string ClassName => TryGetDescriptor(out var descriptor)

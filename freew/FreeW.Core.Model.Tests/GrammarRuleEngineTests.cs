@@ -19,6 +19,7 @@ public sealed class GrammarRuleEngineTests
             GrammarRuleIds.UnpairedBracket,
             GrammarRuleIds.UnpairedQuote,
             GrammarRuleIds.CommonConfusion,
+            GrammarRuleIds.PronounVerbAgreement,
         ]);
         GrammarRuleEngine.FindRule(GrammarRuleIds.MultipleSpaces)!.Message.Should().Contain("space");
         GrammarRuleEngine.FindRule("nope").Should().BeNull();
@@ -39,6 +40,59 @@ public sealed class GrammarRuleEngineTests
     public void Check_is_silent_for_correct_text_and_protected_tokens(string text)
     {
         GrammarRuleEngine.Check(text).Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("I is ready.", "am", 2, 2)]
+    [InlineData("You am ready.", "are", 4, 2)]
+    [InlineData("You was waiting.", "were", 4, 3)]
+    [InlineData("We has finished.", "have", 3, 3)]
+    [InlineData("They is ready.", "are", 5, 2)]
+    [InlineData("They was waiting.", "were", 5, 3)]
+    [InlineData("She do work.", "does", 4, 2)]
+    [InlineData("It are blue.", "is", 3, 3)]
+    [InlineData("HE HAVE ARRIVED.", "HAS", 3, 4)]
+    public void PronounVerbAgreement_flags_explicit_mismatches_with_a_verb_only_edit(
+        string text,
+        string replacement,
+        int editOffset,
+        int editLength)
+    {
+        var issue = Single(text, GrammarRuleIds.PronounVerbAgreement);
+
+        issue.Text.Should().Be(text[..(editOffset + editLength)]);
+        issue.Suggestions.Should().Equal(new ProofingSuggestion(replacement, editOffset, editLength));
+        Apply(text, issue).Should().Be(text[..editOffset] + replacement + text[(editOffset + editLength)..]);
+    }
+
+    [Theory]
+    [InlineData("I am ready.")]
+    [InlineData("You are ready and you were there.")]
+    [InlineData("We have finished and we do agree.")]
+    [InlineData("He is ready and she has finished.")]
+    [InlineData("It does work.")]
+    [InlineData("They are ready and they have finished.")]
+    [InlineData("The student said they are ready and they have finished.")]
+    [InlineData("If I were ready, I would begin.")]
+    [InlineData("If he were ready, he would begin.")]
+    [InlineData("Does he have a car?")]
+    [InlineData("Did she do the work?")]
+    [InlineData("I know you and I are ready.")]
+    [InlineData("The person helping you is here.")]
+    [InlineData("Let it do the work.")]
+    public void PronounVerbAgreement_ignores_correct_agreement_singular_they_and_subjunctive_were(string text)
+    {
+        Issues(text, GrammarRuleIds.PronounVerbAgreement).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void PronounVerbAgreement_flags_a_mismatch_that_opens_a_later_sentence()
+    {
+        const string text = "Stop. He have arrived.";
+
+        var issue = Single(text, GrammarRuleIds.PronounVerbAgreement);
+
+        issue.Suggestions.Should().Equal(new ProofingSuggestion("has", 9, 4));
     }
 
     // ── Multiple spaces ──────────────────────────────────────────────────────────────────────────

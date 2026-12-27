@@ -105,6 +105,22 @@ public static class FreePKeyboardShortcutCatalog
         Resolver.TryDispatch(key, modifiers, dispatch);
 }
 
+/// <summary>
+/// Resolves which host owns the common text-editing shortcuts when an editable text control has focus.
+/// Keep this policy shared so WPF and Avalonia route the same subset back to their native controls.
+/// </summary>
+public static class FreePKeyboardShortcutFocusPolicy
+{
+    public static bool ShouldDeferToEditableText(
+        FreePKeyboardCommand command,
+        bool editableTextControlFocused) =>
+        editableTextControlFocused && command is
+            FreePKeyboardCommand.SelectAll or
+            FreePKeyboardCommand.Copy or
+            FreePKeyboardCommand.Cut or
+            FreePKeyboardCommand.Paste;
+}
+
 public enum FreePContextMenuCommand
 {
     AddSection,

@@ -28,7 +28,7 @@ public sealed partial class MainWindow
     private async Task ShowSymbolPickerAsync()
     {
         var selectedSymbol = SymbolPickerCatalogPlanner.CreateDefaultSelection().Symbol;
-        var recentSymbols = SymbolPickerCatalogPlanner.DefaultRecentSymbols.ToList();
+        var recentSymbols = SymbolPickerCatalogPlanner.GetRecentSymbols().ToList();
         var selectedName = new TextBlock
         {
             FontWeight = FontWeight.SemiBold,
@@ -77,6 +77,7 @@ public sealed partial class MainWindow
                     selectedSymbol,
                     SymbolPickerCatalogPlanner.DefaultRecentSymbolCapacity)
                 .ToList();
+            SymbolPickerCatalogPlanner.SetRecentSymbols(recentSymbols);
             accepted = true;
             dialog.Close();
         }

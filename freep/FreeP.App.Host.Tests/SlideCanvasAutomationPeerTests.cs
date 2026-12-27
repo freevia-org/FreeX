@@ -134,6 +134,7 @@ public sealed class SlideCanvasAutomationPeerTests
         editor.SelectedShapeIds.Should().BeSameAs(liveSelection);
         shapeAItem.IsSelected.Should().BeTrue();
         shapeAPeer.HasKeyboardFocus().Should().BeTrue();
+        shapeAPeer.GetItemStatus().Should().Be("Active");
 
         var selectionProvider = (ISelectionProvider)peer.GetPattern(PatternInterface.Selection)!;
         selectionProvider.GetSelection().Should().ContainSingle();
@@ -146,8 +147,10 @@ public sealed class SlideCanvasAutomationPeerTests
         editor.SelectedShapeIds.Should().BeSameAs(liveSelection);
         shapeAItem.IsSelected.Should().BeTrue();
         shapeAPeer.HasKeyboardFocus().Should().BeFalse();
+        shapeAPeer.GetItemStatus().Should().BeEmpty();
         shapeBItem.IsSelected.Should().BeTrue();
         shapeBPeer.HasKeyboardFocus().Should().BeTrue();
+        shapeBPeer.GetItemStatus().Should().Be("Active");
         selectionProvider.GetSelection().Should().HaveCount(2);
 
         editor.ClearSelection();
@@ -156,6 +159,7 @@ public sealed class SlideCanvasAutomationPeerTests
         shapeAPeer.HasKeyboardFocus().Should().BeFalse();
         shapeBItem.IsSelected.Should().BeFalse();
         shapeBPeer.HasKeyboardFocus().Should().BeFalse();
+        shapeBPeer.GetItemStatus().Should().BeEmpty();
         selectionProvider.GetSelection().Should().BeEmpty();
     }
 }

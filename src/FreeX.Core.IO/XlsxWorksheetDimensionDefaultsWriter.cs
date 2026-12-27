@@ -10,7 +10,9 @@ internal static class XlsxWorksheetDimensionDefaultsWriter
     public static bool HasNonDefaultDimensions(Sheet sheet) =>
         IsNonDefaultColumnWidth(sheet.DefaultColumnWidth) ||
         IsNonDefaultRowHeight(sheet.DefaultRowHeight) ||
-        sheet.SheetFormatMetadata is not null;
+        sheet.SheetFormatMetadata is not null ||
+        sheet.RowOutlineLevels.Count > 0 ||
+        sheet.ColOutlineLevels.Count > 0;
 
     public static void Save(Stream packageStream, Workbook workbook)
     {
@@ -89,6 +91,19 @@ internal static class XlsxWorksheetDimensionDefaultsWriter
             }
 
             changed |= ApplyNativeSheetFormatMetadata(sheetFormat, sheet.SheetFormatMetadata, isNonDefaultRowHeight);
+
+            // Excel records the deepest row and column outline levels here and sizes the outline
+            // gutter from them; ClosedXML writes the column level but not the row level.
+            if (sheet.RowOutlineLevels.Count > 0)
+                changed |= XlsxXmlNormalizationHelpers.SetAttributeIfChanged(
+                    sheetFormat,
+                    "outlineLevelRow",
+                    sheet.RowOutlineLevels.Values.Max().ToString(CultureInfo.InvariantCulture));
+            if (sheet.ColOutlineLevels.Count > 0)
+                changed |= XlsxXmlNormalizationHelpers.SetAttributeIfChanged(
+                    sheetFormat,
+                    "outlineLevelCol",
+                    sheet.ColOutlineLevels.Values.Max().ToString(CultureInfo.InvariantCulture));
 
             if (changed)
                 XlsxPackageXmlEditor.ReplaceXml(archive, worksheetPath, worksheetXml);

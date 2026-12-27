@@ -1102,23 +1102,7 @@ public static class DocumentNoteRegionPlanner
             : run.Text;
 
     public static bool IsRunHidden(TextDocument document, Paragraph paragraph, Run run)
-    {
-        if (run.Formatting.Hidden || document.DefaultRun.Hidden)
-            return true;
-
-        var styleId = paragraph.StyleId;
-        var seen = new HashSet<string>(StringComparer.Ordinal);
-        while (!string.IsNullOrWhiteSpace(styleId)
-            && seen.Add(styleId)
-            && document.Styles.TryGetValue(styleId, out var style))
-        {
-            if (style.Run.Hidden)
-                return true;
-            styleId = style.BasedOnStyleId;
-        }
-
-        return false;
-    }
+        => DocumentRunFormattingResolver.Resolve(document, paragraph, run).Hidden;
 
     private static double EstimateRegionHeight(
         IReadOnlyList<DocumentNoteRegionRow> rows,

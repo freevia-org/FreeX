@@ -2,6 +2,69 @@ namespace FreeW.Core.Model.Tests;
 
 public sealed class CitationStyleCommandTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ApplyCitationStyle_PreservesGeneratedBibliographyFieldSelectionAndLock(bool locked)
+    {
+        var document = TextDocument.CreateEmpty();
+        document.Blocks.Clear();
+        document.Sources.Add(new Source { Tag = "A", Author = "Adams", Title = "First" });
+        document.Sources.Add(new Source { Tag = "B", Author = "Brown", Title = "Second" });
+        var field = new ComplexField(@" BIBLIOGRAPHY \m B ").WithLock(locked);
+        var heading = new Paragraph("Bibliography") { StyleId = Citations.HeadingStyleId };
+        var entry = new Paragraph("old entry")
+        {
+            StyleId = Citations.EntryStyleId, SpanningFieldOwner = field,
+            SpanningFieldStart = field, EndsSpanningField = true
+        };
+        document.Blocks.Add(heading);
+        document.Blocks.Add(entry);
+        var bus = new DocumentCommandBus(new TestContext(document));
+
+        bus.Execute(new ApplyCitationStyleCommand(CitationStyle.Ieee));
+        var current = document.Blocks.OfType<Paragraph>().Single(p => p.StyleId == Citations.EntryStyleId);
+        if (locked)
+            current.Should().BeSameAs(entry);
+        else
+        {
+            current.PlainText.Should().Contain("[2]").And.Contain("Brown").And.NotContain("Adams");
+            current.SpanningFieldOwner.Should().BeSameAs(field);
+            current.SpanningFieldStart.Should().BeSameAs(field);
+        }
+
+        bus.Undo().Should().BeTrue();
+        document.Blocks.Should().Equal(heading, entry);
+        bus.Redo().Should().BeTrue();
+        document.Blocks.OfType<Paragraph>().Single(p => p.StyleId == Citations.EntryStyleId)
+            .SpanningFieldOwner.Should().BeSameAs(field);
+    }
+
+    [Fact]
+    public void ApplyCitationStyle_RefreshesNativeBibliographyFieldsAndRestoresThemOnUndo()
+    {
+        var document = TextDocument.CreateEmpty();
+        document.Sources.Add(new Source { Tag = "A", Author = "Adams", Title = "First", Year = "2020" });
+        document.Sources.Add(new Source { Tag = "B", Author = "Brown", Title = "Second", Year = "2024" });
+        var bibliography = Run.ComplexFieldRun(@" BIBLIOGRAPHY \m B ", "old bibliography");
+        var locked = Run.ComplexFieldRun(" BIBLIOGRAPHY ", "locked bibliography");
+        locked.ComplexField = locked.ComplexField!.WithLock(true);
+        var unsupported = Run.ComplexFieldRun(@" BIBLIOGRAPHY \m Missing ", "cached bibliography");
+        document.Blocks.Add(new Paragraph { Runs = { bibliography, locked, unsupported } });
+        var bus = new DocumentCommandBus(new TestContext(document));
+
+        bus.Execute(new ApplyCitationStyleCommand(CitationStyle.Ieee));
+        bibliography.Text.Should().Contain("[2]").And.Contain("Brown").And.NotContain("Adams");
+        locked.Text.Should().Be("locked bibliography");
+        unsupported.Text.Should().Be("cached bibliography");
+        var updated = bibliography.Text;
+
+        bus.Undo().Should().BeTrue();
+        bibliography.Text.Should().Be("old bibliography");
+        bus.Redo().Should().BeTrue();
+        bibliography.Text.Should().Be(updated);
+    }
+
     [Fact]
     public void ApplyCitationStyle_RefreshesNotesAndCommentRepliesWithoutUnlockingFields()
     {
@@ -169,6 +232,57 @@ public sealed class CitationStyleCommandTests
         document.BibliographyStyle.Should().Be(CitationStyle.Ieee);
         bodyCitation.Text.Should().Be("[1]");
         headerCitation.Text.Should().Be("[1]");
+    }
+
+    [Fact]
+    public void ApplyCitationStyle_RefreshesIndependentBibliographyFieldsWithoutChangingLockedOrInterveningBlocks()
+    {
+        var document = TextDocument.CreateEmpty();
+        document.Blocks.Clear();
+        document.Sources.Add(new Source { Tag = "A", Author = "Smith", Title = "Alpha", Year = "2024" });
+        document.Sources.Add(new Source { Tag = "B", Author = "Jones", Title = "Beta", Year = "2023" });
+
+        void AddField(ComplexField owner)
+        {
+            Citations.TryBuildBibliographyField(document, owner, out var paragraphs, CitationStyle.Apa)
+                .Should().BeTrue();
+            var control = BlockContentControl.BibliographyRegion();
+            foreach (var paragraph in paragraphs)
+            {
+                if (paragraph.SpanningFieldOwner is not null)
+                    paragraph.SpanningFieldOwner = owner;
+                if (paragraph.SpanningFieldStart is not null)
+                    paragraph.SpanningFieldStart = owner;
+                paragraph.BlockContentControl = control;
+                document.Blocks.Add(paragraph);
+            }
+        }
+
+        var first = new ComplexField(@" BIBLIOGRAPHY \m A ");
+        var second = new ComplexField(@" BIBLIOGRAPHY \m B ");
+        AddField(first);
+        var separator = new Paragraph("Unrelated text");
+        document.Blocks.Add(separator);
+        AddField(second);
+        var locked = new ComplexField(@" BIBLIOGRAPHY \m A ").WithLock(true);
+        var lockedParagraph = new Paragraph("Frozen") { SpanningFieldOwner = locked };
+        document.Blocks.Add(lockedParagraph);
+        var original = document.Blocks.ToArray();
+        var bus = new DocumentCommandBus(new TestContext(document));
+
+        bus.Execute(new ApplyCitationStyleCommand(CitationStyle.Ieee));
+
+        var firstEntry = document.Blocks.OfType<Paragraph>().Single(p => ReferenceEquals(p.SpanningFieldOwner, first));
+        var secondEntry = document.Blocks.OfType<Paragraph>().Single(p => ReferenceEquals(p.SpanningFieldOwner, second));
+        firstEntry.PlainText.Should().Contain("[1]").And.Contain("Alpha").And.NotContain("Beta");
+        secondEntry.PlainText.Should().Contain("[2]").And.Contain("Beta").And.NotContain("Alpha");
+        document.Blocks.Should().Contain(separator).And.Contain(lockedParagraph);
+        lockedParagraph.PlainText.Should().Be("Frozen");
+        bus.Undo().Should().BeTrue();
+        document.Blocks.Should().Equal(original);
+        bus.Redo().Should().BeTrue();
+        document.Blocks.OfType<Paragraph>().Single(p => ReferenceEquals(p.SpanningFieldOwner, second))
+            .PlainText.Should().Contain("[2]");
     }
 
     [Fact]

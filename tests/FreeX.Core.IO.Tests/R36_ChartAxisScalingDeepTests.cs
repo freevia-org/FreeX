@@ -66,6 +66,58 @@ public sealed class R36_ChartAxisScalingDeepTests
     }
 
     [Fact]
+    public void ComboChart_SecondaryAxisLineFormattingRoundTripsIndependently()
+    {
+        var workbook = CreateColumnLineComboWorkbook();
+        var chart = workbook.GetSheetAt(0).Charts.Single();
+        chart.YAxisLineColor = new CellColor(11, 22, 33);
+        chart.YAxisLineThickness = 1.25;
+        chart.SecondaryAxisLineColor = new CellColor(44, 55, 66);
+        chart.SecondaryAxisLineThickness = 3.5;
+
+        var saved = XlsxPackageTestHelper.SaveToBytes(workbook);
+        var reloaded = ReloadSingleChart(saved);
+        reloaded.YAxisLineColor.Should().Be(new CellColor(11, 22, 33));
+        reloaded.YAxisLineThickness.Should().Be(1.25);
+        reloaded.SecondaryAxisLineColor.Should().Be(new CellColor(44, 55, 66));
+        reloaded.SecondaryAxisLineThickness.Should().Be(3.5);
+    }
+
+    [Fact]
+    public void ComboChart_SecondaryAxisLineWithoutOverridesInheritsPrimary()
+    {
+        var workbook = CreateColumnLineComboWorkbook();
+        var chart = workbook.GetSheetAt(0).Charts.Single();
+        chart.YAxisLineColor = new CellColor(11, 22, 33);
+        chart.YAxisLineThickness = 2.5;
+        chart.SecondaryAxisLineColor.Should().BeNull();
+        chart.SecondaryAxisLineThickness.Should().BeNull();
+
+        var reloaded = ReloadSingleChart(XlsxPackageTestHelper.SaveToBytes(workbook));
+        reloaded.SecondaryAxisLineColor.Should().Be(new CellColor(11, 22, 33));
+        reloaded.SecondaryAxisLineThickness.Should().Be(2.5);
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void ComboChart_SecondaryLabelVisibilityRoundTripsIndependently(bool primaryVisible, bool secondaryVisible)
+    {
+        var workbook = CreateColumnLineComboWorkbook();
+        var chart = workbook.GetSheetAt(0).Charts.Single();
+        chart.ShowYAxisLabels = primaryVisible;
+        chart.SecondaryAxisShowLabels = secondaryVisible;
+        var saved = XlsxPackageTestHelper.SaveToBytes(workbook);
+        var axes = LoadChartXml(saved).Descendants(ChartNs + "valAx").ToList();
+        axes.Should().HaveCount(2);
+        axes[0].Element(ChartNs + "tickLblPos")!.Attribute("val")!.Value.Should().Be(primaryVisible ? "nextTo" : "none");
+        axes[1].Element(ChartNs + "tickLblPos")!.Attribute("val")!.Value.Should().Be(secondaryVisible ? "nextTo" : "none");
+        var reloaded = ReloadSingleChart(saved);
+        reloaded.ShowYAxisLabels.Should().Be(primaryVisible);
+        reloaded.SecondaryAxisShowLabels.Should().Be(secondaryVisible);
+    }
+
+    [Fact]
     public void ComboChart_SecondaryAxisWithoutOwnScaling_StillClonesPrimaryAsBefore()
     {
         // Already-working sibling: a secondary axis with no explicit scaling of its own (the only

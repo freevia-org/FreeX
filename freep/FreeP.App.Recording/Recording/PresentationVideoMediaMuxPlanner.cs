@@ -270,6 +270,15 @@ public static class PresentationVideoMediaMuxPlanner
             arguments.Add("mov_text");
         }
 
+        // Timed media must not extend the slide-authoritative video timeline. In particular,
+        // WebVTT cues may end after the final slide once their per-slide offset is applied.
+        if (mediaPlan.VideoDuration > TimeSpan.Zero &&
+            (mediaPlan.NarrationTracks.Count > 0 || mediaPlan.CaptionTracks.Count > 0))
+        {
+            arguments.Add("-t");
+            arguments.Add(Seconds(mediaPlan.VideoDuration));
+        }
+
         arguments.Add("-c:v");
         arguments.Add(encoderName);
         arguments.Add("-fps_mode");

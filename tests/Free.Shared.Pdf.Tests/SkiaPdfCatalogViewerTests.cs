@@ -23,7 +23,7 @@ public sealed class SkiaPdfCatalogViewerTests
         var infoStart = originalText.IndexOf("/Info ", StringComparison.Ordinal);
         var infoReference = originalText[infoStart..originalText.IndexOf(" >>", infoStart, StringComparison.Ordinal)];
 
-        SkiaPdfCatalog.AppendUpdate(stream, new PdfDocumentProperties { Language = "fr-CA" }, pageCount: 1);
+        SkiaPdfCatalog.AppendUpdate(stream, new PdfDocumentProperties { Language = "fr-CA" }, [100]);
 
         var updated = stream.ToArray();
         updated[..original.Length].Should().Equal(original);
@@ -129,7 +129,7 @@ public sealed class SkiaPdfCatalogViewerTests
         SkiaPdfCatalog.AppendUpdate(stream, new PdfDocumentProperties
         {
             ViewerSettings = new(PdfViewerPageLayout.TwoColumnLeft, PdfViewerOpenMode.FullScreen),
-        }, pageCount: 1);
+        }, [80]);
 
         var pdf = Encoding.Latin1.GetString(stream.ToArray());
         var catalog = ReadLatestObject(pdf, ReadReference(ReadLatestTrailer(pdf), "/Root"));

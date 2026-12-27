@@ -85,6 +85,107 @@ public sealed class DocumentTableEditingCoordinatorTests
     }
 
     [Fact]
+    public void AddressesInRangeExpandsSelectionToHorizontalMergeBoundaries()
+    {
+        var table = Table.Create(1, 3);
+        table.Rows[0].Cells[0].GridSpan = 2;
+        table.Rows[0].Cells.RemoveAt(1);
+        var session = SessionWith(table);
+
+        session.Tables.AddressesInRange(
+                new DocumentTableCellAddress(0, 0, 1),
+                new DocumentTableCellAddress(0, 0, 1))
+            .Should().Equal(new DocumentTableCellAddress(0, 0, 0));
+    }
+
+    [Fact]
+    public void AddressesInRangeExpandsFromVerticalContinuationToRestartAndContinuationChain()
+    {
+        var table = Table.Create(3, 2);
+        table.Rows[0].Cells[0].VerticalMerge = VerticalMergeState.Restart;
+        table.Rows[1].Cells[0].VerticalMerge = VerticalMergeState.Continue;
+        table.Rows[2].Cells[0].VerticalMerge = VerticalMergeState.Continue;
+        var session = SessionWith(table);
+
+        session.Tables.AddressesInRange(
+                new DocumentTableCellAddress(0, 1, 0),
+                new DocumentTableCellAddress(0, 1, 0))
+            .Should().Equal(
+                new DocumentTableCellAddress(0, 0, 0),
+                new DocumentTableCellAddress(0, 1, 0),
+                new DocumentTableCellAddress(0, 2, 0));
+    }
+
+    [Fact]
+    public void AddressesInRangeDoesNotLinkVerticalCellsWithMismatchedGridIntervals()
+    {
+        var table = Table.Create(2, 1);
+        table.Rows[0].GridBefore = 2;
+        table.Rows[0].Cells[0].VerticalMerge = VerticalMergeState.Restart;
+        table.Rows[1].GridBefore = 1;
+        table.Rows[1].Cells[0].GridSpan = 2;
+        table.Rows[1].Cells[0].VerticalMerge = VerticalMergeState.Continue;
+        var session = SessionWith(table);
+
+        session.Tables.AddressesInRange(
+                new DocumentTableCellAddress(0, 0, 2),
+                new DocumentTableCellAddress(0, 0, 2))
+            .Should().Equal(new DocumentTableCellAddress(0, 0, 2));
+    }
+
+    [Fact]
+    public void AddressesInRangeClosesRectanglesOverCascadedHorizontalAndVerticalMerges()
+    {
+        var table = Table.Create(3, 3);
+        table.Rows[0].Cells[0].GridSpan = 2;
+        table.Rows[0].Cells.RemoveAt(1);
+        table.Rows[1].Cells[1].VerticalMerge = VerticalMergeState.Restart;
+        table.Rows[2].Cells[1].VerticalMerge = VerticalMergeState.Continue;
+        var session = SessionWith(table);
+
+        session.Tables.AddressesInRange(
+                new DocumentTableCellAddress(0, 0, 0),
+                new DocumentTableCellAddress(0, 1, 0))
+            .Should().Equal(
+                new DocumentTableCellAddress(0, 0, 0),
+                new DocumentTableCellAddress(0, 1, 0),
+                new DocumentTableCellAddress(0, 1, 1),
+                new DocumentTableCellAddress(0, 2, 0),
+                new DocumentTableCellAddress(0, 2, 1));
+    }
+
+    [Fact]
+    public void AddressesInRangeIncludesEmptyCellsAndHonorsGridBeforeProjection()
+    {
+        var table = Table.Create(2, 2);
+        table.Rows[0].GridBefore = 2;
+        table.Rows[1].GridBefore = 1;
+        var session = SessionWith(table);
+
+        session.Tables.AddressesInRange(
+                new DocumentTableCellAddress(0, 0, 2),
+                new DocumentTableCellAddress(0, 1, 1))
+            .Should().Equal(
+                new DocumentTableCellAddress(0, 0, 2),
+                new DocumentTableCellAddress(0, 1, 1),
+                new DocumentTableCellAddress(0, 1, 2));
+        session.Tables.AddressesInRange(
+                new DocumentTableCellAddress(0, 0, 0),
+                new DocumentTableCellAddress(0, 1, 1))
+            .Should().BeEmpty("GridBefore columns without cells are not valid endpoints");
+
+        var emptyCells = SessionWith(Table.Create(2, 2));
+        emptyCells.Tables.AddressesInRange(
+                new DocumentTableCellAddress(0, 0, 0),
+                new DocumentTableCellAddress(0, 1, 1))
+            .Should().Equal(
+                new DocumentTableCellAddress(0, 0, 0),
+                new DocumentTableCellAddress(0, 0, 1),
+                new DocumentTableCellAddress(0, 1, 0),
+                new DocumentTableCellAddress(0, 1, 1));
+    }
+
+    [Fact]
     public void AddressesInRangeRejectsCrossTableAndInvalidEndpoints()
     {
         var document = new TextDocument
@@ -106,6 +207,59 @@ public sealed class DocumentTableEditingCoordinatorTests
                 new DocumentTableCellAddress(0, 0, 0),
                 new DocumentTableCellAddress(0, 9, 0))
             .Should().BeEmpty();
+    }
+
+    [Fact]
+    public void NavigateTableVerticalMovesBetweenOrdinarySiblingCellsAndPreservesCaretPosition()
+    {
+        var table = Table.Create(3, 2);
+        table.Rows[0].Cells[1].Paragraphs.Add(new Paragraph("second paragraph"));
+        table.Rows[0].Cells[1].Paragraphs[0].Runs.Add(new Run("source"));
+        table.Rows[1].Cells[1].Paragraphs[0].Runs.Add(new Run("target"));
+        var session = SessionWith(table);
+        var caret = new DocumentTableCaretPosition(0, 0, 1, 1, 7);
+
+        session.Tables.NavigateVertically(caret, 1).Should().Be(
+            new DocumentCaretNavigationResult(
+                new DocumentTextPosition(0, 0),
+                new DocumentTableCaretPosition(0, 1, 1, 0, 6)));
+        session.Tables.NavigateVertically(
+                new DocumentTableCaretPosition(0, 1, 1, 0, 3),
+                -1)
+            .TableCaret.Should().Be(new DocumentTableCaretPosition(0, 0, 1, 0, 3));
+    }
+
+    [Fact]
+    public void NavigateTableVerticalDeclinesMergedSpanningAndOutOfBoundsCells()
+    {
+        var horizontalMerge = Table.Create(2, 2);
+        horizontalMerge.Rows[0].Cells[0].GridSpan = 2;
+        horizontalMerge.Rows[0].Cells.RemoveAt(1);
+        var spanningTarget = Table.Create(2, 2);
+        spanningTarget.Rows[1].Cells[0].GridSpan = 2;
+        spanningTarget.Rows[1].Cells.RemoveAt(1);
+        var verticalMerge = Table.Create(2, 1);
+        verticalMerge.Rows[0].Cells[0].VerticalMerge = VerticalMergeState.Restart;
+        verticalMerge.Rows[1].Cells[0].VerticalMerge = VerticalMergeState.Continue;
+        var document = new TextDocument { Blocks = { horizontalMerge, spanningTarget, verticalMerge } };
+        var session = new DocumentEditingSession();
+        session.LoadDocument(document);
+
+        session.Tables.NavigateVertically(
+                new DocumentTableCaretPosition(0, 0, 0, 0, 0), 1)
+            .Handled.Should().BeFalse();
+        session.Tables.NavigateVertically(
+                new DocumentTableCaretPosition(1, 0, 0, 0, 0), 1)
+            .Handled.Should().BeFalse();
+        session.Tables.NavigateVertically(
+                new DocumentTableCaretPosition(2, 0, 0, 0, 0), 1)
+            .Handled.Should().BeFalse();
+        session.Tables.NavigateVertically(
+                new DocumentTableCaretPosition(2, 1, 0, 0, 0), -1)
+            .Handled.Should().BeFalse();
+        session.Tables.NavigateVertically(
+                new DocumentTableCaretPosition(0, 0, 0, 0, 0), -1)
+            .Handled.Should().BeFalse();
     }
 
     [Fact]
@@ -1358,6 +1512,32 @@ public sealed class DocumentReferenceEditingCoordinatorTests
     }
 
     [Fact]
+    public void UpdateFields_RecalculatesNestedTableFormulasButPreservesLockedResults()
+    {
+        var outer = Table.Create(1, 1);
+        var nested = Table.Create(3, 1);
+        nested.Rows[0].Cells[0].Paragraphs[0].Runs.Clear();
+        nested.Rows[0].Cells[0].Paragraphs[0].Runs.Add(new Run("12"));
+        var formula = Run.TableFormulaFieldRun(new("=SUM(ABOVE)"), "1");
+        var locked = Run.TableFormulaFieldRun(new("=SUM(ABOVE)"), "old");
+        locked.FieldLocked = true;
+        nested.Rows[1].Cells[0].Paragraphs[0].Runs.Clear();
+        nested.Rows[1].Cells[0].Paragraphs[0].Runs.Add(formula);
+        nested.Rows[2].Cells[0].Paragraphs[0].Runs.Clear();
+        nested.Rows[2].Cells[0].Paragraphs[0].Runs.Add(locked);
+        outer.Rows[0].Cells[0].NestedTables.Add(nested);
+        var document = new TextDocument { Blocks = { outer } };
+        var session = new DocumentEditingSession();
+        session.LoadDocument(document);
+
+        var result = session.References.UpdateFields();
+
+        result.UpdatedFieldCount.Should().Be(1);
+        formula.Text.Should().Be("12");
+        locked.Text.Should().Be("old");
+    }
+
+    [Fact]
     public void UpdateFields_RefreshesIndependentImportedBibliographiesWithoutDeletingProse()
     {
         var first = new ComplexField(@" BIBLIOGRAPHY \l 2057 ");
@@ -1413,8 +1593,10 @@ public sealed class DocumentReferenceEditingCoordinatorTests
         inserted.Region.InsertedCount.Should().BeGreaterThan(0);
         inserted.Caret.Should().Be(new DocumentTextPosition(1 + inserted.Region.InsertedCount, 3));
         document.Blocks[inserted.Caret.BlockIndex].Should().BeSameAs(caretParagraph);
+        session.Commands.CanUndo.Should().BeTrue();
         session.Commands.Undo().Should().BeTrue();
         document.Blocks.Should().Equal(lead, caretParagraph);
+        session.Commands.CanUndo.Should().BeFalse("the full bibliography insertion is one undo step");
 
         inserted = session.References.InsertBibliography(new DocumentTextPosition(1, 3));
         var oldRegionText = document.Blocks
@@ -1444,6 +1626,50 @@ public sealed class DocumentReferenceEditingCoordinatorTests
             .Cast<Paragraph>()
             .Select(paragraph => paragraph.PlainText)
             .Should().Equal(oldRegionText);
+    }
+
+    [Fact]
+    public void RefreshBibliography_PreservesIndependentSourceSelectionsAndUndo()
+    {
+        var document = TextDocument.CreateEmpty();
+        document.Blocks.Clear();
+        document.Sources.Add(new Source { Tag = "A", Author = "Adams", Title = "Alpha" });
+        document.Sources.Add(new Source { Tag = "B", Author = "Brown", Title = "Beta" });
+        var first = new ComplexField(@" BIBLIOGRAPHY \m A ");
+        var second = new ComplexField(@" BIBLIOGRAPHY \m B ");
+        void AddRegion(ComplexField owner)
+        {
+            Citations.TryBuildBibliographyField(document, owner, out var paragraphs).Should().BeTrue();
+            var control = BlockContentControl.BibliographyRegion();
+            foreach (var paragraph in paragraphs)
+            {
+                paragraph.BlockContentControl = control;
+                if (paragraph.SpanningFieldOwner is not null) paragraph.SpanningFieldOwner = owner;
+                if (paragraph.SpanningFieldStart is not null) paragraph.SpanningFieldStart = owner;
+                document.Blocks.Add(paragraph);
+            }
+        }
+        AddRegion(first);
+        var separator = new Paragraph("Unrelated");
+        document.Blocks.Add(separator);
+        AddRegion(second);
+        var original = document.Blocks.ToArray();
+        document.Sources[0] = new Source { Tag = "A", Author = "Adams", Title = "Updated Alpha" };
+        document.Sources[1] = new Source { Tag = "B", Author = "Brown", Title = "Updated Beta" };
+        var session = new DocumentEditingSession();
+        session.LoadDocument(document);
+
+        session.References.RefreshBibliography(new DocumentTextPosition(2, 0)).Applied.Should().BeTrue();
+        var entries = document.Blocks.OfType<Paragraph>().Where(p => p.SpanningFieldOwner is not null).ToArray();
+        entries.Should().HaveCount(2);
+        entries[0].SpanningFieldOwner.Should().BeSameAs(first);
+        entries[0].PlainText.Should().Contain("Updated Alpha").And.NotContain("Beta");
+        entries[1].SpanningFieldOwner.Should().BeSameAs(second);
+        entries[1].PlainText.Should().Contain("Updated Beta").And.NotContain("Alpha");
+        document.Blocks.Should().Contain(separator);
+        session.Commands.Undo().Should().BeTrue();
+        document.Blocks.Should().Equal(original);
+        session.Commands.Redo().Should().BeTrue();
     }
 
     [Fact]
@@ -2103,8 +2329,10 @@ public sealed class DocumentReferenceEditingCoordinatorTests
 
         session.References.InsertTableOfContents(0, pageTextResolver: null).Applied.Should().BeTrue();
         document.Blocks.Any(TableOfContents.IsTocParagraph).Should().BeTrue();
+        session.Commands.CanUndo.Should().BeTrue();
         session.Commands.Undo().Should().BeTrue();
         document.Blocks.Should().ContainSingle().Which.Should().BeSameAs(heading);
+        session.Commands.CanUndo.Should().BeFalse("the complete TOC insertion is one undo step");
 
         session.References.InsertTableOfContents(0, pageTextResolver: null);
         heading.Runs.Clear();

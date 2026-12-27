@@ -38,4 +38,12 @@ public sealed record PdfDocumentViewerSettings(
     bool DisplayDocumentTitle = false);
 
 /// <summary>A document bookmark targeting a zero-based page index in the exported PDF.</summary>
-public sealed record PdfOutlineEntry(string Title, int PageIndex);
+public sealed record PdfOutlineEntry(string Title, int PageIndex)
+{
+    /// <summary>Hierarchy depth; a lower level starts a new ancestor chain.</summary>
+    public int Level { get; init; }
+
+    /// <summary>Optional destination in points from the page's top-left corner.</summary>
+    public double? X { get; init; }
+    public double? Y { get; init; }
+}

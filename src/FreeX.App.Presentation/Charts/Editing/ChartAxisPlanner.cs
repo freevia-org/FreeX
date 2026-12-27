@@ -277,7 +277,13 @@ public static class ChartAxisPlanner
             MinorUnit: chart.SecondaryAxisMinorUnit,
             MajorTickStyle: chart.SecondaryAxisMajorTickStyle ?? chart.YAxisMajorTickStyle,
             MinorTickStyle: chart.SecondaryAxisMinorTickStyle ?? chart.YAxisMinorTickStyle,
+            ShowLabels: chart.SecondaryAxisShowLabels ?? chart.ShowYAxisLabels,
+            LabelTextColor: chart.SecondaryAxisLabelTextColor ??
+                (chart.SecondaryAxisLabelTextThemeColor is null ? chart.YAxisLabelTextColor : null),
+            LabelFontSize: ChartAxisLabelStyle.FontSize(chart, horizontal: false, secondary: true),
             LabelAngle: chart.SecondaryAxisLabelAngle ?? chart.YAxisLabelAngle,
+            LineColor: chart.SecondaryAxisLineColor ?? chart.YAxisLineColor,
+            LineThickness: chart.SecondaryAxisLineThickness ?? chart.YAxisLineThickness,
             UseSecondaryAxis: true,
             DisplayUnits: ChartAxisDisplayUnitSettings.Read(chart, false, true),
             Position: ChartAxisPositionSettings.Read(chart, false, true))
@@ -414,7 +420,8 @@ public static class ChartAxisPlanner
     {
         // A dialog can change other axis properties without authoring a font size.
         // Leaving the size out of the command preserves any inherited size.
-        if (original.LabelFontSize == edited.LabelFontSize)
+        var labelFontSizeChanged = original.LabelFontSize != edited.LabelFontSize;
+        if (!labelFontSizeChanged)
             edited = edited with { LabelFontSize = null };
         var options = Plan(edited);
         if (edited.UseSecondaryAxis)
@@ -422,6 +429,14 @@ public static class ChartAxisPlanner
             {
                 SecondaryAxisMajorTickStyle = original.MajorTickStyle == edited.MajorTickStyle ? null : options.SecondaryAxisMajorTickStyle,
                 SecondaryAxisMinorTickStyle = original.MinorTickStyle == edited.MinorTickStyle ? null : options.SecondaryAxisMinorTickStyle,
+                SecondaryAxisShowLabels = original.ShowLabels == edited.ShowLabels ? null : options.SecondaryAxisShowLabels,
+                ClearSecondaryAxisLabelFontSize = labelFontSizeChanged && edited.LabelFontSize is null,
+                ClearSecondaryAxisLineThickness = original.LineThickness != edited.LineThickness && edited.LineThickness is null,
+                SecondaryAxisLabelTextColor = original.LabelTextColor == edited.LabelTextColor ? null : options.SecondaryAxisLabelTextColor,
+                ClearSecondaryAxisLabelTextColor = original.LabelTextColor != edited.LabelTextColor && edited.LabelTextColor is null,
+                SecondaryAxisLineColor = original.LineColor == edited.LineColor ? null : options.SecondaryAxisLineColor,
+                ClearSecondaryAxisLineColor = original.LineColor != edited.LineColor && edited.LineColor is null,
+                SecondaryAxisLineThickness = original.LineThickness == edited.LineThickness ? null : options.SecondaryAxisLineThickness,
                 SecondaryAxisLabelAngle = original.LabelAngle == edited.LabelAngle ? null : options.SecondaryAxisLabelAngle,
             };
         return options;
@@ -441,6 +456,11 @@ public static class ChartAxisPlanner
                 SecondaryAxisMinorUnit = normalized.MinorUnit,
                 SecondaryAxisMajorTickStyle = normalized.MajorTickStyle,
                 SecondaryAxisMinorTickStyle = normalized.MinorTickStyle,
+                SecondaryAxisShowLabels = normalized.ShowLabels,
+                SecondaryAxisLabelTextColor = normalized.LabelTextColor,
+                SecondaryAxisLabelFontSize = normalized.LabelFontSize,
+                SecondaryAxisLineColor = normalized.LineColor,
+                SecondaryAxisLineThickness = normalized.LineThickness,
                 SecondaryAxisLabelAngle = normalized.LabelAngle,
                 SecondaryAxisLogScale = normalized.LogScale,
                 SecondaryAxisNumberFormat = normalized.NumberFormat,

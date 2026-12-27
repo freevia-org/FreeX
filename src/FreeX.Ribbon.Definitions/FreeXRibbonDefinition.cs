@@ -43,6 +43,7 @@ public static class FreeXRibbonDefinition
                 .Medium("Win/Loss Sparkline", "Win/Loss Sparkline", Ico.Sparkline, "SW"))
             .Group("InsertFiltersGroup", "Filters", null, priority: 110,
                 g => g
+                .Large("Insert Slicer", "Insert Slicer", Ico.Filter, "IS")
                 .Large("Insert Timeline", "Insert Timeline", Ico.Date, "IT"))
             .Group("InsertControlsGroup", "Controls", null, priority: 105,
                 g => g
@@ -430,11 +431,16 @@ public static class FreeXRibbonDefinition
                 g => g
                 .Medium("Table Name", "Table Name", Ico.Table, "A")
                 .Medium("Resize Table", "Resize Table", Ico.Scale, "I"))
+            // The hint keeps the last button visible: Avalonia measures a group before its buttons are styled.
             .Group("TableDesignToolsGroup", "Tools", null, priority: 170,
                 g => g
+                .Sizing(new RibbonGroupSizing(
+                    RibbonGroupSizing.Default.SupportedVariants,
+                    Hints: new RibbonWidthHints(470, 470, 470, 64)))
                 .Medium("Summarize with PivotTable", "Summarize with PivotTable", Ico.PivotTable, "V")
                 .Large(FreeXRibbonCommandIds.TableRemoveDuplicates, "Remove Duplicates", Ico.Delete, "M")
-                .Medium("Convert to Range", "Convert to Range", Ico.Refresh, "G"))
+                .Medium("Convert to Range", "Convert to Range", Ico.Refresh, "G")
+                .Large("Insert Slicer", "Insert Slicer", Ico.Filter, "F"))
             .Group("TableDesignStyleOptionsGroup", "Style Options", null, priority: 160,
                 g => g
                 .CheckBox("Header Row", "Header Row", b => b with { Icon = new RibbonCommandIcon(RibbonCommandIconKind.Table), KeyTip = "O" })

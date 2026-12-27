@@ -41,6 +41,25 @@ public sealed class ExcelEntryParityTests
     }
 
     [Theory]
+    [InlineData("#N/A", "#N/A")]
+    [InlineData("#n/a", "#N/A")]
+    [InlineData("#DIV/0!", "#DIV/0!")]
+    [InlineData("#VALUE!", "#VALUE!")]
+    public void TypedErrorLiteral_IsStoredAsTheError_AsInExcel(string typed, string code)
+    {
+        CellEntryParser.ParseScalarValue(typed).Should().Be(new ErrorValue(code));
+    }
+
+    [Theory]
+    [InlineData("#N/A text")]
+    [InlineData("#hashtag")]
+    [InlineData("#")]
+    public void HashText_ThatIsNotAnError_StaysText(string typed)
+    {
+        CellEntryParser.ParseScalarValue(typed).Should().Be(new TextValue(typed));
+    }
+
+    [Theory]
     [InlineData("=DATE(2026,1,1)+1", "m/d/yyyy")]
     [InlineData("=NOW()", "m/d/yyyy h:mm")]
     [InlineData("=TIME(10,30,0)", "h:mm AM/PM")]
@@ -66,6 +85,52 @@ public sealed class ExcelEntryParityTests
         sheet.GetCell(1, 1)!.StyleId = workbook.RegisterStyle(currency);
 
         var cell = CellEntryParser.CreateCell(formula, new CellAddress(sheet.Id, 2, 3), useR1C1ReferenceStyle: false, workbook);
+
+        workbook.GetStyle(cell.StyleId).NumberFormat.Should().Be(expected);
+    }
+
+    [Theory]
+    [InlineData("=A1+1%", "0.00%")]
+    [InlineData("=1%+A1", "0.00%")]
+    [InlineData("=A1-0.5", "0.00%")]
+    [InlineData("=1%+1", "0.00%")]
+    [InlineData("=A1+1", "0%")]
+    [InlineData("=A1+A1", "0%")]
+    [InlineData("=A1*2", "General")]
+    [InlineData("=SUM(A1,1%)", "General")]
+    public void TypedFormula_OverAPercent_TakesExcelsFormat(string formula, string expected)
+    {
+        // Measured in Excel 365: A1 typed as 12%.
+        using var cultureScope = TestCultureScope.CurrentCulture("en-US");
+        var workbook = new Workbook("Book");
+        var sheet = workbook.AddSheet("Sheet1");
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 1),
+            CellEntryParser.CreateCell("12%", new CellAddress(sheet.Id, 1, 1), useR1C1ReferenceStyle: false, workbook));
+
+        var cell = CellEntryParser.CreateCell(formula, new CellAddress(sheet.Id, 3, 1), useR1C1ReferenceStyle: false, workbook);
+
+        workbook.GetStyle(cell.StyleId).NumberFormat.Should().Be(expected);
+    }
+
+    [Theory]
+    [InlineData("=A1+30", "m/d/yyyy")]
+    [InlineData("=A1-1", "m/d/yyyy")]
+    [InlineData("=A1*2", "m/d/yyyy")]
+    [InlineData("=30+A1", "m/d/yyyy")]
+    [InlineData("=A1", "m/d/yyyy")]
+    [InlineData("=A1+B1", "m/d/yyyy")]
+    public void TypedFormula_OverATypedDate_ShowsADate_AsInExcel(string formula, string expected)
+    {
+        // Measured in Excel 365: A1 typed as 2026-01-31, B1 typed as $1,250.50.
+        using var cultureScope = TestCultureScope.CurrentCulture("en-US");
+        var workbook = new Workbook("Book");
+        var sheet = workbook.AddSheet("Sheet1");
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 1),
+            CellEntryParser.CreateCell("2026-01-31", new CellAddress(sheet.Id, 1, 1), useR1C1ReferenceStyle: false, workbook));
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 2),
+            CellEntryParser.CreateCell("$1,250.50", new CellAddress(sheet.Id, 1, 2), useR1C1ReferenceStyle: false, workbook));
+
+        var cell = CellEntryParser.CreateCell(formula, new CellAddress(sheet.Id, 3, 1), useR1C1ReferenceStyle: false, workbook);
 
         workbook.GetStyle(cell.StyleId).NumberFormat.Should().Be(expected);
     }

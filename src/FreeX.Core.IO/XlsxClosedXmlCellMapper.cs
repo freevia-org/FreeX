@@ -98,6 +98,7 @@ internal static class XlsxClosedXmlCellMapper
             : formulaText;
 
         normalized = RemoveFormulaPrefixes(normalized);
+        normalized = UnwrapSpillReferences(normalized);
 
         var dataTableMatch = DataTableFormulaTextPattern.Match(normalized);
         if (dataTableMatch.Success)
@@ -106,6 +107,23 @@ internal static class XlsxClosedXmlCellMapper
         }
 
         return normalized;
+    }
+
+    // Excel stores the spill operator F1# as ANCHORARRAY(F1); show it the way Excel's formula bar does.
+    private static readonly System.Text.RegularExpressions.Regex AnchorArrayPattern = new(
+        @"(?<![\w.])ANCHORARRAY\(((?:'(?:[^']|'')+'!|[A-Za-z_][\w.]*!)?\$?[A-Za-z_][\w.]*\$?\d*)\)",
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Compiled);
+
+    private static string UnwrapSpillReferences(string formula)
+    {
+        if (formula.IndexOf("ANCHORARRAY(", StringComparison.OrdinalIgnoreCase) < 0)
+            return formula;
+
+        // Leave string literals alone: only the parts outside double quotes are rewritten.
+        var parts = formula.Split('"');
+        for (var index = 0; index < parts.Length; index += 2)
+            parts[index] = AnchorArrayPattern.Replace(parts[index], "$1#");
+        return string.Join('"', parts);
     }
 
     // OOXML prefixes belong to formula identifiers. Quoted strings, sheet names and
@@ -165,6 +183,7 @@ internal static class XlsxClosedXmlCellMapper
                     {
                         var prefixLength = formula.AsSpan(start, i - start).StartsWith("_xlfn.", StringComparison.OrdinalIgnoreCase) ? 6
                             : formula.AsSpan(start, i - start).StartsWith("_xlws.", StringComparison.OrdinalIgnoreCase) ? 6
+                            : formula.AsSpan(start, i - start).StartsWith("_xlpm.", StringComparison.OrdinalIgnoreCase) ? 6
                             : formula.AsSpan(start, i - start).StartsWith("_xleta.", StringComparison.OrdinalIgnoreCase) ? 7 : 0;
                         if (prefixLength == 0 || start + prefixLength >= i)
                             break;

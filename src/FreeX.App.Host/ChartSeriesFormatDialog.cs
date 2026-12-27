@@ -18,12 +18,19 @@ public sealed class ChartSeriesFormatDialog : Window
     private readonly TextBox _strokeBox = new();
     private readonly TextBox _strokeThicknessBox = new();
     private readonly TextBox _markerSizeBox = new();
+    private readonly ChartModel _chart;
+    private readonly Dictionary<int, SeriesDraft> _drafts = [];
+    private readonly Dictionary<int, SeriesDraft> _originalDrafts = [];
+    private int _activeSeriesIndex;
 
-    public ChartSeriesFormatInput Result { get; private set; }
+    public IReadOnlyList<ChartSeriesFormatEdit> Edits { get; private set; } = [];
 
-    public ChartSeriesFormatDialog(ChartModel chart, int seriesCount)
+    public ChartSeriesFormatDialog(ChartModel chart, int seriesCount, int? seriesIndex = null)
     {
-        Result = ChartSeriesFormatPlanner.ReadDefault(chart);
+        _chart = chart;
+        var initial = seriesIndex is { } index
+            ? ChartSeriesFormatPlanner.Read(chart, index)
+            : ChartSeriesFormatPlanner.ReadDefault(chart);
         Title = UiText.Get("ChartSeriesFormat_Title");
         Width = 380;
         Height = 390;
@@ -32,7 +39,11 @@ public sealed class ChartSeriesFormatDialog : Window
         ShowInTaskbar = false;
         ApplyAutomationIds();
         Content = CreateContent(seriesCount);
-        Load(Result);
+        _activeSeriesIndex = initial.SeriesIndex;
+        _seriesBox.SelectedIndex = _activeSeriesIndex;
+        LoadSeries(initial);
+        _originalDrafts[_activeSeriesIndex] = CaptureDraft();
+        _seriesBox.SelectionChanged += (_, _) => SelectSeries(_seriesBox.SelectedIndex);
         Loaded += (_, _) => FocusInitialKeyboardTarget();
     }
 
@@ -62,9 +73,8 @@ public sealed class ChartSeriesFormatDialog : Window
         return root;
     }
 
-    private void Load(ChartSeriesFormatInput result)
+    private void LoadSeries(ChartSeriesFormatInput result)
     {
-        _seriesBox.SelectedIndex = Math.Min(result.SeriesIndex, Math.Max(0, _seriesBox.Items.Count - 1));
         _fillBox.Text = ChartDialogHelpers.FormatColor(result.FillColor);
         _strokeBox.Text = ChartDialogHelpers.FormatColor(result.StrokeColor);
         _strokeThicknessBox.Text = ChartDialogHelpers.FormatNullable(result.StrokeThickness);
@@ -72,6 +82,40 @@ public sealed class ChartSeriesFormatDialog : Window
         _markerBox.SelectedItem = result.MarkerStyle is null ? UiText.Get("Common_NoneParenthetical") : result.MarkerStyle.Value;
         _markerSizeBox.Text = ChartDialogHelpers.FormatNullable(result.MarkerSize);
     }
+
+    private void SelectSeries(int index)
+    {
+        if (index < 0 || index == _activeSeriesIndex)
+            return;
+
+        _drafts[_activeSeriesIndex] = CaptureDraft();
+        _activeSeriesIndex = index;
+        if (_drafts.TryGetValue(index, out var draft))
+        {
+            LoadDraft(draft);
+            return;
+        }
+
+        LoadSeries(ChartSeriesFormatPlanner.Read(_chart, index));
+        _originalDrafts[index] = CaptureDraft();
+    }
+
+    private SeriesDraft CaptureDraft() => new(
+        _fillBox.Text, _strokeBox.Text, _strokeThicknessBox.Text,
+        SelectedDashStyle(), SelectedMarkerStyle(), _markerSizeBox.Text);
+
+    private void LoadDraft(SeriesDraft draft)
+    {
+        _fillBox.Text = draft.Fill;
+        _strokeBox.Text = draft.Stroke;
+        _strokeThicknessBox.Text = draft.StrokeThickness;
+        _dashBox.SelectedItem = draft.DashStyle is null ? UiText.Get("Common_NoneParenthetical") : draft.DashStyle.Value;
+        _markerBox.SelectedItem = draft.MarkerStyle is null ? UiText.Get("Common_NoneParenthetical") : draft.MarkerStyle.Value;
+        _markerSizeBox.Text = draft.MarkerSize;
+    }
+
+    private sealed record SeriesDraft(string Fill, string Stroke, string StrokeThickness,
+        ChartLineDashStyle? DashStyle, ChartMarkerStyle? MarkerStyle, string MarkerSize);
 
     private void FocusInitialKeyboardTarget()
     {
@@ -81,22 +125,28 @@ public sealed class ChartSeriesFormatDialog : Window
 
     private void Accept()
     {
-        if (!ChartSeriesFormatPlanner.TryParseDialogInput(
-                _seriesBox.SelectedIndex < 0 ? 0 : _seriesBox.SelectedIndex,
-                _fillBox.Text,
-                _strokeBox.Text,
-                _strokeThicknessBox.Text,
-                SelectedDashStyle(),
-                SelectedMarkerStyle(),
-                _markerSizeBox.Text,
-                out var input,
-                out var issue))
+        _drafts[_activeSeriesIndex] = CaptureDraft();
+        var edits = new List<ChartSeriesFormatEdit>();
+        foreach (var (index, draft) in _drafts)
         {
-            ShowPlannerParseWarning(issue);
-            return;
+            if (draft == _originalDrafts[index])
+                continue;
+
+            if (!ChartSeriesFormatPlanner.TryParseDialogInput(
+                    index, draft.Fill, draft.Stroke, draft.StrokeThickness,
+                    draft.DashStyle, draft.MarkerStyle, draft.MarkerSize, out var input, out var issue))
+            {
+                _seriesBox.SelectedIndex = index;
+                ShowPlannerParseWarning(issue);
+                return;
+            }
+
+            var original = ChartSeriesFormatPlanner.Read(_chart, index);
+            if (input != original)
+                edits.Add(new ChartSeriesFormatEdit(original, input));
         }
 
-        Result = input;
+        Edits = edits;
         DialogResult = true;
     }
 

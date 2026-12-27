@@ -1181,6 +1181,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 InsertPivotTable = () => RunGuarded(ShowInsertPivotTableDialogAsync),
                 InsertRecommendedPivotTables = () => RunGuarded(ShowRecommendedPivotTablesAsync),
                 InsertPicture = () => RunGuarded(InsertPictureFromFileAsync),
+                ChartInserted = SelectRibbonInsertedChart,
                 InsertObject = () => RunGuarded(InsertEmbeddedObjectAsync),
                 InsertIcons = () => RunGuarded(InsertIconGalleryAsync),
                 InsertWordArt = () => RunGuarded(InsertWordArtAsync),
@@ -11311,11 +11312,11 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             CommitInlineCellEdit(address, adjustedTarget, args.Key, args.KeyModifiers.HasFlag(KeyModifiers.Shift));
             args.Handled = true;
         }
-        else if (intent.Action == ExcelEditKeyAction.CommitSelection)
+        else if (intent.Action is ExcelEditKeyAction.CommitSelection or ExcelEditKeyAction.CommitArray)
         {
             var text = editor.Text ?? _inlineCellEditText ?? "";
             _formulaBox.Text = text;
-            if (CommitEditAcrossSelection(text, formulaRangeEntryActive))
+            if (CommitEditAcrossSelection(text, formulaRangeEntryActive, intent.Action == ExcelEditKeyAction.CommitArray))
             {
                 ClearInlineCellEditorState();
                 ClearFormulaRangeEntryState();
@@ -21970,6 +21971,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         Grid.SetColumn(searchBox, 3);
         Grid.SetRow(lookInLabel, 1);
         Grid.SetRow(lookInBox, 1);
+        Grid.SetColumn(lookInBox, 1);
         Grid.SetRow(matchRow, 2);
         Grid.SetColumnSpan(matchRow, 4);
         panel.Children.Add(withinLabel);
@@ -22305,13 +22307,14 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
 
             e.Handled = true;
         }
-        else if (intent.Action == ExcelEditKeyAction.CommitSelection)
+        else if (intent.Action is ExcelEditKeyAction.CommitSelection or ExcelEditKeyAction.CommitArray)
         {
             if (_isOpening || _isSaving)
             {
                 ShowSaveIssue(UiText.Get("File_FinishSavingBeforeEditing"));
             }
-            else if (CommitEditAcrossSelection(_formulaBox.Text ?? "", formulaRangeEntryActive))
+            else if (CommitEditAcrossSelection(_formulaBox.Text ?? "", formulaRangeEntryActive,
+                         intent.Action == ExcelEditKeyAction.CommitArray))
             {
                 ClearFormulaRangeEntryState();
                 RefreshShell(UiText.Get("MainLoc_Ready"));
@@ -22857,12 +22860,33 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
     // cell of the current selection as a single undoable command, mirroring the WPF host's
     // CommitEditAcrossSelection (MainWindow.Editing.cs). Unlike CommitAndMove, the selection is
     // not collapsed to one cell -- Excel keeps the whole range selected after a Ctrl+Enter fill.
-    private bool CommitEditAcrossSelection(string text, bool formulaRangeEntryActive)
+    private bool CommitEditAcrossSelection(string text, bool formulaRangeEntryActive, bool asArray = false)
     {
         if (_isOpening || _isSaving)
         {
             ShowSaveIssue(UiText.Get("File_FinishSavingBeforeEditing"));
             return false;
+        }
+
+        if (asArray)
+        {
+            // Pointing may have moved the selection to a referenced range: the array then goes
+            // into the edited cell alone.
+            if (formulaRangeEntryActive && _session.FormulaEditAddress is { } arrayCell &&
+                !_session.SelectedRange.Contains(arrayCell))
+                _session.SelectCell(arrayCell);
+
+            var arrayResult = _session.CommitArrayFormulaAcrossSelection(text, UseR1C1ReferenceStyle);
+            if (!arrayResult.Success)
+            {
+                ShowEditIssue(arrayResult.ErrorMessage ?? UiText.Get("MainLoc_EditFailed"));
+                return false;
+            }
+
+            _formulaBoxEditOriginalText = null;
+            ClearFormulaRangeEntryState();
+            SetClipboardMarquee(null, isCut: false);
+            return true;
         }
 
         // Pointing moves the grid selection to the referenced cells while the edit remains
@@ -27595,6 +27619,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         var promptTitleBox = new TextBox
         {
             MinWidth = 240,
+            MaxLength = DataValidationDialogPlanner.MessageTitleMaxLength,
         };
         AutomationProperties.SetName(
             promptTitleBox,
@@ -27605,6 +27630,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         var promptMessageBox = new TextBox
         {
             AcceptsReturn = true,
+            MaxLength = DataValidationDialogPlanner.PromptMessageMaxLength,
             MinHeight = 54,
             MinWidth = 240,
             TextWrapping = TextWrapping.Wrap,
@@ -27640,6 +27666,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         var errorTitleBox = new TextBox
         {
             MinWidth = 240,
+            MaxLength = DataValidationDialogPlanner.MessageTitleMaxLength,
         };
         AutomationProperties.SetName(
             errorTitleBox,
@@ -27650,6 +27677,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         var errorMessageBox = new TextBox
         {
             AcceptsReturn = true,
+            MaxLength = DataValidationDialogPlanner.ErrorMessageMaxLength,
             MinHeight = 54,
             MinWidth = 240,
             TextWrapping = TextWrapping.Wrap,
@@ -27808,7 +27836,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 return;
             }
 
-            var rule = DataValidationDialogPlanner.CreateRule(new DataValidationRuleEditorInput
+            var input = new DataValidationRuleEditorInput
             {
                 Type = type,
                 Operator = op,
@@ -27823,12 +27851,32 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 PromptMessage = promptMessageBox.Text,
                 ErrorTitle = errorTitleBox.Text,
                 ErrorMessage = errorMessageBox.Text,
+                OriginalRule = activeRule,
                 IsX14 = existingIsX14,
                 NativeAttributes = existingNativeAttributes,
                 NativeChildXmls = existingNativeChildXmls,
                 NativeContainerAttributes = existingNativeContainerAttributes,
                 NativeContainerChildXmls = existingNativeContainerChildXmls
-            });
+            };
+
+            if (DataValidationDialogPlanner.ValidateMessageLengths(input) is { } messageError)
+            {
+                var (tabIndex, box) = messageError.Field switch
+                {
+                    DvMessageField.PromptTitle => (1, promptTitleBox),
+                    DvMessageField.PromptMessage => (1, promptMessageBox),
+                    DvMessageField.ErrorTitle => (2, errorTitleBox),
+                    _ => (2, errorMessageBox)
+                };
+                if (validationTabStrip is not null)
+                    validationTabStrip.SelectedIndex = tabIndex;
+                await AvaloniaUserMessageDialog.ShowWarningAsync(dialog, messageError.Message, dialog.Title ?? string.Empty);
+                box.Focus();
+                box.SelectAll();
+                return;
+            }
+
+            var rule = DataValidationDialogPlanner.CreateRule(input);
 
             result = new DataValidationDialogResult(DataValidationDialogAction.Apply, rule, sameSettingsBox.IsChecked == true);
             dialog.Close();

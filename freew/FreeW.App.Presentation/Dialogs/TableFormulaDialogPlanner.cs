@@ -137,15 +137,18 @@ public static class TableFormulaDialogPlanner
 
     private static bool HasNumberAbove(Table table, int rowIndex, int columnIndex)
     {
-        if (columnIndex < 0)
+        if (rowIndex < 0 || rowIndex >= table.Rows.Count)
+            return false;
+
+        var gridColumn = TableGridProjection.StartColumn(table.Rows[rowIndex], columnIndex);
+        if (gridColumn < 0)
             return false;
 
         var startRow = Math.Min(rowIndex - 1, table.Rows.Count - 1);
         for (var r = startRow; r >= 0; r--)
         {
-            var cells = table.Rows[r].Cells;
-            if (columnIndex < cells.Count &&
-                TableFormulaEvaluator.TryParseCellNumber(cells[columnIndex].PlainText, out _))
+            if (TableGridProjection.At(table.Rows[r], gridColumn) is { } cell &&
+                TableFormulaEvaluator.TryParseCellNumber(cell.Cell.PlainText, out _))
             {
                 return true;
             }

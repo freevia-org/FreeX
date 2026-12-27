@@ -125,6 +125,25 @@ public sealed class WpfPresentationFileCommandPortsSourceTests
     }
 
     [Fact]
+    public void WpfAndAvaloniaWindowsVideoRoutes_UseTheSharedNativeAdapter()
+    {
+        var root = TestWorkspaceFileLocator.FindDirectoryContainingFileFromBaseDirectory("FreeP.slnx");
+        var wpf = File.ReadAllText(Path.Combine(
+            root,
+            "freep",
+            "FreeP.App.Host",
+            "WpfPresentationFileCommandPorts.cs"));
+        var avalonia = File.ReadAllText(Path.Combine(
+            root,
+            "freep",
+            "FreeP.App.Avalonia",
+            "MainWindow.cs"));
+
+        wpf.Should().Contain("WindowsNativePrintOutput.CreateVideoAdapter(resolvedVideoCapability)");
+        avalonia.Should().Contain("WindowsNativePrintOutput.CreateVideoAdapter(capability)");
+    }
+
+    [Fact]
     public void MainWindow_UsesSharedTransitionSoundAudioFilter()
     {
         var root = TestWorkspaceFileLocator.FindDirectoryContainingFileFromBaseDirectory("FreeP.slnx");

@@ -8,6 +8,7 @@ public sealed record BibliographyRegionPlan(
     IReadOnlyList<Paragraph> Paragraphs) : IGeneratedReferenceRegionPlan
 {
     public BlockContentControl? BlockContentControl { get; init; }
+    public ComplexField? Owner { get; init; }
 }
 
 public static class BibliographyRegionPlanner
@@ -21,36 +22,51 @@ public static class BibliographyRegionPlanner
         ArgumentNullException.ThrowIfNull(document);
         var groups = document.Blocks
             .Select((block, index) => (Paragraph: block as Paragraph, Index: index))
-            .Where(item => item.Paragraph?.SpanningFieldOwner is { Keyword: "BIBLIOGRAPHY" })
-            .GroupBy(item => item.Paragraph!.SpanningFieldOwner!,
+            .Select(item => (item.Paragraph, item.Index, Owner: item.Paragraph?.SpanningFieldOwner
+                ?? (item.Paragraph is { Runs.Count: 1 } p
+                    ? p.Runs[0].ComplexField : null)))
+            .Where(item => item.Owner is { Keyword: "BIBLIOGRAPHY" })
+            .GroupBy(item => item.Owner!,
                 (IEqualityComparer<ComplexField>)ReferenceEqualityComparer.Instance);
         var plans = new List<BibliographyRegionPlan>();
         foreach (var group in groups)
         {
             var owner = group.Key;
             var members = group.ToArray();
-            if (members.Any(item => Citations.IsBibliographyStyleId(item.Paragraph!.StyleId))
-                || !Citations.TryBuildBibliographyField(document, owner, out var fieldParagraphs))
+            if (!Citations.TryBuildBibliographyField(document, owner, out var fieldParagraphs))
                 continue;
 
             var original = members[0].Paragraph!;
-            var entries = fieldParagraphs.Skip(1).ToArray();
+            var start = members.Min(item => item.Index);
+            var hasHeading = start > 0 && document.Blocks[start - 1] is Paragraph heading
+                && heading.StyleId == Citations.HeadingStyleId
+                && ReferenceEquals(heading.BlockContentControl, original.BlockContentControl);
+            var entries = fieldParagraphs.Skip(hasHeading ? 0 : 1).ToArray();
             for (var index = 0; index < entries.Length; index++)
             {
                 var entry = entries[index];
-                var text = entry.PlainText;
-                entry.Runs.Clear();
-                entry.Runs.Add(new Run(text));
-                entry.StyleId = original.StyleId;
-                entry.Formatting = original.Formatting;
+                if (!hasHeading)
+                {
+                    var text = entry.PlainText;
+                    entry.Runs.Clear();
+                    entry.Runs.Add(new Run(text));
+                    entry.StyleId = original.StyleId;
+                    entry.Formatting = original.Formatting;
+                }
                 entry.BlockContentControl = original.BlockContentControl;
-                entry.SpanningFieldOwner = owner;
-                entry.SpanningFieldStart = index == 0 ? owner : null;
-                entry.EndsSpanningField = index == entries.Length - 1;
+                if (entry.SpanningFieldOwner is not null)
+                    entry.SpanningFieldOwner = owner;
+                if (entry.SpanningFieldStart is not null)
+                    entry.SpanningFieldStart = owner;
+                foreach (var run in entry.Runs)
+                    if (run.ComplexField?.Keyword == "BIBLIOGRAPHY")
+                        run.ComplexField = owner;
             }
+            var indices = members.Select(item => item.Index).ToList();
+            if (hasHeading)
+                indices.Add(--start);
             plans.Add(new BibliographyRegionPlan(
-                members.Select(item => item.Index).OrderDescending().ToArray(),
-                members[0].Index, entries));
+                indices.OrderDescending().ToArray(), start, entries) { Owner = owner });
         }
         return plans.OrderByDescending(plan => plan.InsertIndex).ToArray();
     }

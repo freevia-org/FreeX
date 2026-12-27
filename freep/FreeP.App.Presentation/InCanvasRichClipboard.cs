@@ -528,6 +528,7 @@ public static class InCanvasRichClipboardPlanner
         VerticalType = body.VerticalType,
         ColumnCount = body.ColumnCount,
         ColumnSpacingEmu = body.ColumnSpacingEmu,
+        RightToLeftColumns = body.RightToLeftColumns,
         Paragraphs = body.Paragraphs.Select(ToDto).ToList(),
     };
 
@@ -857,6 +858,7 @@ public static class InCanvasRichClipboardPlanner
             VerticalType = dto.VerticalType,
             ColumnCount = dto.ColumnCount,
             ColumnSpacingEmu = dto.ColumnSpacingEmu,
+            RightToLeftColumns = dto.RightToLeftColumns,
         };
         foreach (var paragraph in dto.Paragraphs ?? [])
             body.Paragraphs.Add(FromDto(paragraph));
@@ -1223,6 +1225,7 @@ public static class InCanvasRichClipboardPlanner
         public TextVerticalType VerticalType { get; set; }
         public int ColumnCount { get; set; }
         public long ColumnSpacingEmu { get; set; }
+        public bool? RightToLeftColumns { get; set; }
         public List<ClipboardParagraphDto>? Paragraphs { get; set; }
     }
 

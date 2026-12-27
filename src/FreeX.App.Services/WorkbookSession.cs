@@ -350,8 +350,7 @@ public sealed partial class WorkbookSession : IDisposable
         SheetTabs = selection.Tabs;
         SelectSingleSheetGroup(ActiveSheet.Id);
         RefreshSheetTabsForActiveSheet();
-        ActiveCell = GetInitialActiveCell(ActiveSheet);
-        SetSingleSelectedRange(new GridRange(ActiveCell, ActiveCell));
+        SelectInitialRanges();
         SeedViewSplitAndFrozenOverrides();
         Viewport = BuildViewport();
         _findReplaceWorkflow = new FindReplaceWorkflowSession(
@@ -605,6 +604,7 @@ public sealed partial class WorkbookSession : IDisposable
 
             selectionSheet.ActiveRow = snapshot.Anchor.Row;
             selectionSheet.ActiveCol = snapshot.Anchor.Col;
+            selectionSheet.SavedSelectionRanges = snapshot.SelectionRanges;
         }
 
         var sheetIds = new HashSet<SheetId>();
@@ -1341,13 +1341,10 @@ public sealed partial class WorkbookSession : IDisposable
             return false;
         }
 
-        IReadOnlyList<GridRange> ranges = snapshot.AdditionalRanges is { Count: > 0 }
-            ? snapshot.AdditionalRanges
-            : new[] { snapshot.PrimaryRange };
         ActiveCell = snapshot.Anchor;
         ActiveSheet.ActiveRow = ActiveCell.Row;
         ActiveSheet.ActiveCol = ActiveCell.Col;
-        SetSelectedRanges(snapshot.PrimaryRange, ranges);
+        SetSelectedRanges(snapshot.PrimaryRange, snapshot.SelectionRanges);
         return true;
     }
 
@@ -1843,8 +1840,7 @@ public sealed partial class WorkbookSession : IDisposable
 
         if ((sheetChanged || restoredSheetIds.Contains(ActiveSheet.Id)) && !TryRestoreActiveWorksheetSelection())
         {
-            ActiveCell = GetInitialActiveCell(ActiveSheet);
-            SetSingleSelectedRange(new GridRange(ActiveCell, ActiveCell));
+            SelectInitialRanges();
         }
 
         FormulaEditAddress = null;
@@ -2922,8 +2918,7 @@ public sealed partial class WorkbookSession : IDisposable
         {
             if (!TryRestoreActiveWorksheetSelection())
             {
-                ActiveCell = GetInitialActiveCell(ActiveSheet);
-                SetSingleSelectedRange(new GridRange(ActiveCell, ActiveCell));
+                SelectInitialRanges();
             }
 
             RefreshViewport();
@@ -2959,8 +2954,7 @@ public sealed partial class WorkbookSession : IDisposable
         {
             if (!TryRestoreActiveWorksheetSelection())
             {
-                ActiveCell = GetInitialActiveCell(ActiveSheet);
-                SetSingleSelectedRange(new GridRange(ActiveCell, ActiveCell));
+                SelectInitialRanges();
             }
 
             RefreshViewport();
@@ -3955,9 +3949,17 @@ public sealed partial class WorkbookSession : IDisposable
         // belongs to the original source sheet. Build the command against the source sheet in that
         // case; using the visible ActiveSheet here would write the source address into the pointed
         // sheet and leave the real edit cell untouched.
+        var commandEdits = edits;
+        if (edits.Count == 1 && Workbook.GetSheet(address.Sheet) is { } entrySheet &&
+            FormulaRangeAutoExtender.TryPlan(entrySheet, address, edits[0].NewCell, entrySheet.GetCell(address)) is { } extension &&
+            CommandGuards.CanEditCell(Workbook, entrySheet, extension.Address))
+        {
+            commandEdits = [edits[0], extension];
+        }
+
         var editCommand = address.Sheet.Equals(ActiveSheet.Id)
-            ? CreateEditCellsCommand(edits)
-            : new EditCellsCommand(address.Sheet, edits);
+            ? CreateEditCellsCommand(commandEdits)
+            : new EditCellsCommand(address.Sheet, commandEdits);
         if (WorkbookCellEditService.PlanEntryColumnWiden(Workbook, address, edits) is { } widen)
             editCommand = new CompositeWorkbookCommand(editCommand.Label, [editCommand, widen]);
         var result = _cellEditService.ExecuteEditCommand(Workbook, editCommand);
@@ -4057,6 +4059,68 @@ public sealed partial class WorkbookSession : IDisposable
         ApplySuccessfulSelectionEditResult(result, primaryRange, selectedRanges, activeCell);
         foreach (var address in addresses)
             GrowRowHeightForAlreadyWrappedCellIfNeeded(address);
+        CancelPendingCutAfterMutatingEdit();
+        return result;
+    }
+
+    /// <summary>
+    /// Ctrl+Shift+Enter: enters the typed formula as a legacy array formula over the selected
+    /// range, as Excel does. The top-left cell holds the formula with the range's fixed extent, and
+    /// the rest of the range is cleared for the array's results. Text that is not a formula is
+    /// committed to the active cell.
+    /// </summary>
+    public WorkbookCellEditResult CommitArrayFormulaAcrossSelection(
+        string text,
+        bool useR1C1ReferenceStyle = false)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        if (!text.TrimStart().StartsWith('='))
+            return CommitCellText(text, useR1C1ReferenceStyle);
+
+        var range = SelectedRange;
+        ValidateSelectionRange(range, nameof(SelectedRange));
+        if (range.CellCount > PasteCommandFactory.MaxTiledPasteCellCount)
+        {
+            return new WorkbookCellEditResult(
+                false,
+                $"Selection is too large for an array formula ({range.CellCount:N0} cells; the limit is {PasteCommandFactory.MaxTiledPasteCellCount:N0}). Select a smaller range and try again.",
+                [],
+                RecalcReport: null);
+        }
+
+        var anchor = range.Start;
+        var failure = TryBuildValidatedCellEntryEdits(
+            text,
+            [anchor],
+            useR1C1ReferenceStyle,
+            out var anchorEdits,
+            formulaAnchor: anchor);
+        if (failure is not null)
+            return failure;
+        if (AuthorizeProtectedEdit([range]) is { } protectionFailure)
+            return protectionFailure;
+
+        var anchorCell = anchorEdits[0].NewCell;
+        if (!anchorCell.HasFormula)
+            return CommitCellText(text, useR1C1ReferenceStyle);
+        anchorCell.ArrayMode = FormulaArrayMode.Dynamic;
+        anchorCell.LegacyArrayRows = range.End.Row - range.Start.Row + 1;
+        anchorCell.LegacyArrayCols = range.End.Col - range.Start.Col + 1;
+
+        // Clear the range (keeping its formatting) so the array's results can fill it, then enter
+        // the formula in its top-left cell, as one undo step.
+        var sheetId = ActiveSheet.Id;
+        IWorkbookCommand command = range.CellCount > 1
+            ? new CompositeWorkbookCommand("Array Formula",
+                [new ClearContentsCommand(sheetId, range, removeStoredCells: true), new EditCellsCommand(sheetId, [(anchor, anchorCell)])])
+            : new EditCellsCommand(sheetId, [(anchor, anchorCell)]);
+
+        var activeCell = ActiveCell;
+        var result = _cellEditService.ExecuteEditCommand(Workbook, command);
+        if (!result.Success)
+            return result;
+
+        ApplySuccessfulSelectionEditResult(result, range, [range], activeCell);
         CancelPendingCutAfterMutatingEdit();
         return result;
     }
@@ -4464,8 +4528,9 @@ public sealed partial class WorkbookSession : IDisposable
                 .Select(area => (Range: area, Viewport: BuildFullRangeViewportForClipboard(area)))
                 .ToArray();
             var blockText = SerializeMultiRangeCopy(layout with { OrderedAreas = boundedAreas }, areaViewports);
-            // Keep original addresses for formula rebasing and preserve the gaps between areas
-            // during in-app paste, as the Windows host does. The text flavor remains compact.
+            // Keep original addresses (marquee, Paste Link, comments and validation). The cell paste
+            // joins the areas into one block, as Excel does (ClipboardVisibleBlockCompactor); the
+            // text flavor is compact too.
             var boundingRange = new GridRange(
                 new CellAddress(boundedAreas[0].Start.Sheet,
                     boundedAreas.Min(a => a.Start.Row), boundedAreas.Min(a => a.Start.Col)),
@@ -7745,6 +7810,8 @@ public sealed partial class WorkbookSession : IDisposable
         PasteSpecialOptions options,
         bool keepSourceColumnWidths)
     {
+        var sourceColumns = clipboard;
+        clipboard = ClipboardVisibleBlockCompactor.Compact(clipboard, clipboard.SourceSheet?.Name ?? ActiveSheet.Name);
         var targetSheetIds = CurrentGroupedEditSheetIds();
         var commands = new List<IWorkbookCommand>(targetSheetIds.Count);
         foreach (var sheetId in targetSheetIds)
@@ -7769,8 +7836,8 @@ public sealed partial class WorkbookSession : IDisposable
                     "Paste Special",
                     [
                         command,
-                        new PasteColumnWidthsCommand(sheetId, clipboard.SourceRange, sheetDestination.Start.Col,
-                            sheetDestination.ColCount, clipboard.SourceAreas)
+                        new PasteColumnWidthsCommand(sheetId, sourceColumns.SourceRange, sheetDestination.Start.Col,
+                            sheetDestination.ColCount, sourceColumns.SourceAreas)
                     ]);
             }
 
@@ -8132,10 +8199,9 @@ public sealed partial class WorkbookSession : IDisposable
         }
         else if (!TryRestoreActiveWorksheetSelection())
         {
-            ActiveCell = GetInitialActiveCell(ActiveSheet);
+            SelectInitialRanges();
             ActiveSheet.ActiveRow = ActiveCell.Row;
             ActiveSheet.ActiveCol = ActiveCell.Col;
-            SetSingleSelectedRange(new GridRange(ActiveCell, ActiveCell));
         }
 
         FormulaEditAddress = null;
@@ -9708,6 +9774,20 @@ public sealed partial class WorkbookSession : IDisposable
 
     private static bool IsXlsxPath(string path) =>
         string.Equals(Path.GetExtension(path), ".xlsx", StringComparison.OrdinalIgnoreCase);
+
+    // A sheet that this view has not selected in yet opens with the selection saved in its file.
+    private void SelectInitialRanges()
+    {
+        ActiveCell = GetInitialActiveCell(ActiveSheet);
+        if (ActiveSheet.SavedSelectionRanges is { Count: > 0 } saved &&
+            saved.FirstOrDefault(range => range.Contains(ActiveCell)) is { } primary && primary.Contains(ActiveCell))
+        {
+            SetSelectedRanges(primary, saved);
+            return;
+        }
+
+        SetSingleSelectedRange(new GridRange(ActiveCell, ActiveCell));
+    }
 
     private static CellAddress GetInitialActiveCell(Sheet sheet) =>
         new(sheet.Id, Math.Max(1, sheet.ActiveRow ?? 1), Math.Max(1, sheet.ActiveCol ?? 1));

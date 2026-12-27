@@ -5624,8 +5624,78 @@ public sealed partial class DocumentView : Control
         var properties = new Free.Shared.Pdf.PdfDocumentProperties(
             Title: string.IsNullOrWhiteSpace(_doc.Properties.Title) ? null : _doc.Properties.Title,
             Author: string.IsNullOrWhiteSpace(_doc.Properties.Author) ? null : _doc.Properties.Author,
-            Creator: "FreeW");
+            Subject: string.IsNullOrWhiteSpace(_doc.Properties.Subject) ? null : _doc.Properties.Subject,
+            Keywords: string.IsNullOrWhiteSpace(_doc.Properties.Keywords) ? null : _doc.Properties.Keywords,
+            Creator: "FreeW")
+        {
+            Language = string.IsNullOrWhiteSpace(_doc.Properties.Language) ? null : _doc.Properties.Language,
+            Outlines = BuildPdfHeadingOutlines(reviewPolicy, pages.Count)
+        };
         return new Free.Shared.Pdf.PdfContentDocument(pages, properties);
+    }
+
+    private IReadOnlyList<PdfOutlineEntry> BuildPdfHeadingOutlines(ReviewDisplayPolicy reviewPolicy, int pageCount)
+    {
+        var headings = DocumentOutline.OfIncludingTableCells(_doc);
+        if (headings.Count == 0)
+            return [];
+
+        var firstGlyphs = _placed
+            .Where(item => !item.Sentinel && !item.Fmt.Hidden
+                && reviewPolicy.RevisionDecision(item.Revision).IsTextVisible)
+            .GroupBy(item => (item.Block, item.CellRow, item.CellCol, item.CellParaIdx))
+            .ToDictionary(group => group.Key, group => group
+                .OrderBy(item => RenderedPageIndexForPoint(item.X, item.Y)).ThenBy(item => item.Y).ThenBy(item => item.X).First());
+        var outlines = new List<PdfOutlineEntry>();
+        foreach (var heading in headings)
+        {
+            if (!TryResolveProofingParagraph(heading.BlockIndex, heading.TableCellAddress, out var paragraph))
+                continue;
+
+            double x, y;
+            if (heading.TableCellAddress is { NestedTableIndex: not null } nested)
+            {
+                var stop = _nestedCaretStops.Where(item => item.Block == heading.BlockIndex
+                        && NormalizeProofingAddress(item.Address) == nested && ReferenceEquals(item.Paragraph, paragraph))
+                    .OrderBy(item => RenderedPageIndexForPoint(item.Caret.X, item.Caret.Y))
+                    .ThenBy(item => item.Caret.Y).ThenBy(item => item.Offset).FirstOrDefault();
+                if (stop is null)
+                    continue;
+                x = stop.Caret.X;
+                y = stop.Caret.Y;
+            }
+            else
+            {
+                var row = -1;
+                var column = -1;
+                var para = -1;
+                if (heading.TableCellAddress is { } cell && _doc.Blocks[heading.BlockIndex] is Table table)
+                {
+                    row = cell.RowIndex;
+                    column = TableGridProjection.StartColumn(table.Rows[row], cell.CellIndex);
+                    para = cell.ParagraphIndex;
+                }
+                if (!firstGlyphs.TryGetValue((heading.BlockIndex, row, column, para), out var glyph))
+                    continue;
+                x = glyph.X;
+                y = glyph.Y;
+            }
+
+            var page = RenderedPageIndexForPoint(x, y);
+            if (page < 0 || page >= pageCount)
+                continue;
+
+            var title = string.Concat(paragraph.Runs.Where(run => !DocumentRunFormattingResolver.Resolve(_doc, paragraph, run).Hidden
+                && reviewPolicy.RevisionDecision(run.Revision).IsTextVisible).Select(run => run.Text)).Trim();
+            if (title.Length > 0)
+                outlines.Add(new PdfOutlineEntry(title, page)
+                {
+                    Level = heading.Level,
+                    X = Math.Max(0, PdfPageX(x)),
+                    Y = Math.Max(0, (y - _surfacePlan.PageTopDip(page)) / PxPerPoint)
+                });
+        }
+        return outlines;
     }
 
     /// <summary>Width, in PDF points, reserved for the Review &gt; Show Markup &gt; Balloons strip.</summary>
@@ -14307,7 +14377,7 @@ public sealed partial class DocumentView : Control
         if (table.TextWrapping || table.Rows.Count == 0)
             return 0;
 
-        var widths = ComputeColumnWidths(table, Math.Max(1, table.ColumnCount), textWidth);
+        var widths = ComputeColumnWidths(table, Math.Max(1, TableColumnLayoutPlanner.ResolveGridColumnCount(table)), textWidth);
         var plan = DocumentViewLayoutPlanner.BuildTableLayoutPlan(
             table, page: _doc.Page,
             firstPageLeadingContentHeightDip: DocumentViewLayoutPlanner.EstimateLeadingContentHeightDip(_doc, blockIndex));
@@ -14366,7 +14436,7 @@ public sealed partial class DocumentView : Control
 
     private void LayoutTablePaged(int blockIndex, Table table, double textWidth)
     {
-        var cols = Math.Max(1, table.ColumnCount);
+        var cols = Math.Max(1, TableColumnLayoutPlanner.ResolveGridColumnCount(table));
         var colWidths = ComputeColumnWidths(table, cols, textWidth);
         // AV-COL-NONTXT AG1: build columnLeft[] as offsets from _contentLeft (column-0 base).
         // Each row re-applies the per-row column shift after reserving its Y slot.
@@ -33624,9 +33694,28 @@ public sealed partial class DocumentView : Control
         }
         if (!TryGetCaretRect(out var rect))
             return;
+        var sourceCaret = _caret;
+        var sourceCellCaret = _cellCaret;
         var targetY = rect.Y + (direction > 0 ? rect.Height * 1.5 : -rect.Height * 0.5);
         if (TryHitTest(new Point(rect.X, targetY), out var pos))
         {
+            if (_cellCaret is { } targetCell
+                && sourceCellCaret is { } sourceCell
+                && targetCell.TableBlock == sourceCell.TableBlock
+                && targetCell.Row != sourceCell.Row)
+            {
+                var navigation = TableEdits.NavigateVertically(
+                    ToPortableCaret(sourceCell),
+                    Math.Sign(direction));
+                if (navigation.Handled)
+                {
+                    _cellCaret = sourceCell;
+                    _caret = sourceCaret;
+                    ApplyCaretNavigation(navigation, extend);
+                    return;
+                }
+            }
+
             _caret = pos;
             if (!extend)
             {
