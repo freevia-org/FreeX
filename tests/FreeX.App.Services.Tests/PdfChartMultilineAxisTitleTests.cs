@@ -34,6 +34,49 @@ public sealed class PdfChartMultilineAxisTitleTests
         Assert.Equal(vertical ? -90 : 0, group.RotationDegrees);
     }
 
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void PdfDrawsRichAxisTitleRunsWithFormattingAndRotation(bool vertical)
+    {
+        const string xml = """
+            <c:title xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart"
+                     xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">
+              <c:tx><c:rich><a:p>
+                <a:r><a:rPr b="1" sz="1200"><a:solidFill><a:srgbClr val="D21428"/></a:solidFill></a:rPr><a:t>Net </a:t></a:r>
+                <a:r><a:rPr i="1" u="sng" sz="1400"/><a:t>revenue</a:t></a:r>
+              </a:p></c:rich></c:tx>
+            </c:title>
+            """;
+        var workbook = new Workbook("Axis titles");
+        var sheet = workbook.AddSheet("Data");
+        sheet.PrintArea = GridRange.Parse("A1:H20", sheet.Id);
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new NumberValue(10));
+        sheet.Charts.Add(new ChartModel
+        {
+            Type = ChartType.Column, DataRange = GridRange.Parse("A1:A1", sheet.Id),
+            FirstRowIsHeader = false, FirstColIsCategories = false, Width = 400, Height = 240,
+            XAxisTitle = vertical ? null : "Net revenue", XAxisTitleVerbatimXml = vertical ? null : xml,
+            YAxisTitle = vertical ? "Net revenue" : null, YAxisTitleVerbatimXml = vertical ? xml : null
+        });
+        var print = WorkbookExportPrintPlanner.CreatePlanFromPageSetup(workbook,
+            new WorkbookExportPrintIntent(WorkbookExportPrintScope.ActiveSheet, WorkbookExportPrintOutputKind.Pdf, 0));
+        var ops = WorkbookPdfContentBuilder.BuildWithPageSetup(workbook, PortablePdfExportPlanner.CreatePlan(print, workbook))
+            .Pages.SelectMany(page => page.Ops).ToArray();
+        var group = Assert.Single(Flatten(ops).OfType<PdfRotationGroup>(),
+            rotation => rotation.Ops.OfType<PdfText>().Any(text => text.Text == "Net "));
+        var first = Assert.Single(group.Ops.OfType<PdfText>(), text => text.Text == "Net ");
+        var second = Assert.Single(group.Ops.OfType<PdfText>(), text => text.Text == "revenue");
+        Assert.Equal(PdfFontFace.Bold, first.Face);
+        Assert.Equal(new PdfColor(210, 20, 40), first.Color);
+        Assert.Equal(PdfFontFace.Italic, second.Face);
+        Assert.True(second.X > first.X);
+        Assert.True(second.FontSize > first.FontSize);
+        Assert.Contains(group.Ops, op => op is PdfLine);
+        Assert.Equal(vertical ? -90 : 0, group.RotationDegrees);
+    }
+
     private static IEnumerable<PdfDrawOp> Flatten(IEnumerable<PdfDrawOp> ops)
     {
         foreach (var op in ops)
