@@ -1370,7 +1370,7 @@ public static class MathLayoutEngine
                 if (hasSeparator)
                 {
                     MathBox sep;
-                    if (delim.Grow)
+                    if (delim.Grow && innerH > sepSample!.Metrics.Height * 1.15)
                     {
                         sep = new MathBox.Bracket(delim.SepChar) { ScaledHeight = bracketH };
                         sep.Metrics.Width = sepSample!.Metrics.Width;
@@ -1379,7 +1379,7 @@ public static class MathLayoutEngine
                     }
                     else
                     {
-                        sep = MakeGlyph(delim.SepChar, fontFamily, fontSizePt, isItalic: false);
+                        sep = MakeSep()!;
                         sep.Y = innerTop + (innerAscent - sep.Metrics.Ascent);
                     }
                     sep.X = x;
