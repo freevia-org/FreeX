@@ -316,6 +316,7 @@ public sealed record ChartLayoutOptions(
     public ChartAxisTickLabelPosition? XAxisTickLabelPosition { get; init; }
     public ChartAxisTickLabelPosition? YAxisTickLabelPosition { get; init; }
     public ChartAxisTickLabelPosition? SecondaryAxisTickLabelPosition { get; init; }
+    public bool? SecondaryAxisShowLabels { get; init; }
 
     /// <summary>Manual layouts to drop back to automatic placement (Excel's Reset to Match Style).</summary>
     public ChartManualLayoutTargets ClearManualLayouts { get; init; }
@@ -625,6 +626,7 @@ public sealed partial class SetChartLayoutCommand : IWorkbookCommand
             XAxisTickLabelPosition = chart.XAxisTickLabelPosition,
             YAxisTickLabelPosition = chart.YAxisTickLabelPosition,
             SecondaryAxisTickLabelPosition = chart.SecondaryAxisTickLabelPosition,
+            SecondaryAxisShowLabels = chart.SecondaryAxisShowLabels,
             SecondaryAxisMajorTickStyle = chart.SecondaryAxisMajorTickStyle,
             SecondaryAxisMinorTickStyle = chart.SecondaryAxisMinorTickStyle,
             SecondaryAxisMinimum = chart.SecondaryAxisMinimum,

@@ -48,6 +48,10 @@ public static class ChartAxisLabelPlacement
     public static double AlignedLeft(double anchor, double width, ChartAxisLabelAlignment alignment) =>
         anchor - width * AlignmentFraction(alignment);
 
+    public static bool ShowLabels(ChartModel chart, bool horizontal, bool secondary = false) =>
+        secondary ? chart.SecondaryAxisShowLabels ?? chart.ShowYAxisLabels :
+        horizontal ? chart.ShowXAxisLabels : chart.ShowYAxisLabels;
+
     public static ChartAxisTickLabelPosition GetPosition(ChartModel chart, AxisSide side, bool secondary = false) =>
         secondary ? chart.SecondaryAxisTickLabelPosition ?? chart.YAxisTickLabelPosition :
         side is AxisSide.Bottom or AxisSide.Top ? chart.XAxisTickLabelPosition : chart.YAxisTickLabelPosition;

@@ -1150,6 +1150,7 @@ internal static class DuplicateSheetDrawingCloner
             SecondaryAxisLabelFontSize = chart.SecondaryAxisLabelFontSize,
             SecondaryAxisLabelAngle = chart.SecondaryAxisLabelAngle,
             SecondaryAxisTickLabelPosition = chart.SecondaryAxisTickLabelPosition,
+            SecondaryAxisShowLabels = chart.SecondaryAxisShowLabels,
             SecondaryAxisLabelTextColor = chart.SecondaryAxisLabelTextColor,
             SecondaryAxisLabelTextThemeColor = chart.SecondaryAxisLabelTextThemeColor,
             SecondaryAxisMinimum = chart.SecondaryAxisMinimum,

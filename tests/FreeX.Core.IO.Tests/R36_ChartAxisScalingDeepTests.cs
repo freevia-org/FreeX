@@ -65,6 +65,25 @@ public sealed class R36_ChartAxisScalingDeepTests
         reloaded.SecondaryAxisCrosses.Should().Be(ChartAxisCrosses.Maximum);
     }
 
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void ComboChart_SecondaryLabelVisibilityRoundTripsIndependently(bool primaryVisible, bool secondaryVisible)
+    {
+        var workbook = CreateColumnLineComboWorkbook();
+        var chart = workbook.GetSheetAt(0).Charts.Single();
+        chart.ShowYAxisLabels = primaryVisible;
+        chart.SecondaryAxisShowLabels = secondaryVisible;
+        var saved = XlsxPackageTestHelper.SaveToBytes(workbook);
+        var axes = LoadChartXml(saved).Descendants(ChartNs + "valAx").ToList();
+        axes.Should().HaveCount(2);
+        axes[0].Element(ChartNs + "tickLblPos")!.Attribute("val")!.Value.Should().Be(primaryVisible ? "nextTo" : "none");
+        axes[1].Element(ChartNs + "tickLblPos")!.Attribute("val")!.Value.Should().Be(secondaryVisible ? "nextTo" : "none");
+        var reloaded = ReloadSingleChart(saved);
+        reloaded.ShowYAxisLabels.Should().Be(primaryVisible);
+        reloaded.SecondaryAxisShowLabels.Should().Be(secondaryVisible);
+    }
+
     [Fact]
     public void ComboChart_SecondaryAxisWithoutOwnScaling_StillClonesPrimaryAsBefore()
     {
