@@ -107,12 +107,14 @@ try:
     for path in (source, target):
         log = open(path + ".log", "w", encoding="utf-8")
         logs.append(log)
-        processes.append(subprocess.Popen([app, path], stdout=log, stderr=subprocess.STDOUT))
+        processes.append(subprocess.Popen([app, path], stdout=log, stderr=subprocess.STDOUT,
+                                          env={**os.environ, "FREEW_NATIVE_DRAG_TRACE": "1"}))
         window_for(processes[-1].pid, 0 if len(processes) == 1 else 900)
     source_window = command("xdotool", "search", "--onlyvisible", "--pid", str(processes[0].pid)).splitlines()[0]
     target_window = command("xdotool", "search", "--onlyvisible", "--pid", str(processes[1].pid)).splitlines()[0]
     sx, sy = location("NativeDragSource")
     tx, ty = location("TargetDocument")
+    print(f"drag coordinates: source=({sx},{sy}) target=({tx},{ty})", flush=True)
     command("xdotool", "windowfocus", "--sync", source_window)
     move(sx, sy)
     command("xdotool", "click", "1", "key", "--clearmodifiers", "ctrl+a")

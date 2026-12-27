@@ -14,6 +14,12 @@ public sealed partial class DocumentView
     private long _nativeDragDocumentVersion;
     private bool _nativeBodyDropHandled;
 
+    private static void TraceNativeDrag(string message)
+    {
+        if (Environment.GetEnvironmentVariable("FREEW_NATIVE_DRAG_TRACE") == "1")
+            Console.Error.WriteLine("freew_native_drag: " + message);
+    }
+
     private bool IsOutsideNativeDragSurface(Point point)
     {
         if (!new Rect(Bounds.Size).Contains(point))
@@ -25,6 +31,7 @@ public sealed partial class DocumentView
 
     private void StartNativeBodyDrag()
     {
+        TraceNativeDrag("start requested");
         if (_bodyDragPress is not { } press || _bodyDragSourceSelection is not { } source
             || _nativeBodyDragSource is not null)
             return;
@@ -71,6 +78,7 @@ public sealed partial class DocumentView
             {
                 var allowed = DragDropEffects.Copy | (canMove ? DragDropEffects.Move : DragDropEffects.None);
                 var effect = await DragDrop.DoDragDropAsync(press, transfer, allowed);
+                TraceNativeDrag("completed " + effect);
                 // Never delete after a cancelled/copy drop, a local drop, or an intervening edit.
                 if (effect == DragDropEffects.Move && canMove && !_nativeBodyDropHandled
                     && ReferenceEquals(document, _doc) && version == _nativeDragDocumentVersion
@@ -78,8 +86,9 @@ public sealed partial class DocumentView
                     DeleteSelection();
             }
         }
-        catch (Exception)
+        catch (Exception ex)
         {
+            TraceNativeDrag("failed " + ex);
             // Some backends do not support native drag sessions. The source remains intact.
         }
         finally
