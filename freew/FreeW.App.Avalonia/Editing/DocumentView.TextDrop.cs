@@ -46,7 +46,7 @@ public sealed partial class DocumentView
 
         if (_nativeBodyDragSource is not null)
         {
-            TryHandleNativeBodyDrop(e.GetPosition(this), e.DragEffects);
+            TryHandleNativeBodyDrop(e.GetPosition(this), ShouldCopyNativeDrop(e.KeyModifiers, e.DragEffects));
             // The local move is already committed; do not ask the source to delete again.
             e.DragEffects = DragDropEffects.Copy;
             e.Handled = true;
