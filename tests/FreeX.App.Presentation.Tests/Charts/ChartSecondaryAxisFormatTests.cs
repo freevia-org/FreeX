@@ -127,10 +127,12 @@ public sealed class ChartSecondaryAxisFormatTests
     public void Secondary_title_and_label_font_edits_are_independent_and_undoable()
     {
         var (chart, context, sheet) = AddChart();
-        const string originalTitleXml = "<c:title xmlns:c=\"http://schemas.openxmlformats.org/drawingml/2006/chart\" "
-            + "xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\"><c:tx><c:rich>"
-            + "<a:p><a:r><a:t>Growth</a:t></a:r></a:p></c:rich></c:tx></c:title>";
         chart.SecondaryAxisTitle = "Growth";
+        const string originalTitleXml = """
+            <c:title xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart">
+              <c:tx><c:strRef><c:f>Sheet1!$A$1</c:f></c:strRef></c:tx>
+            </c:title>
+            """;
         chart.SecondaryAxisTitleVerbatimXml = originalTitleXml;
         var title = new ChartElementRef(ChartElementKind.SecondaryAxisTitle);
         var axis = new ChartElementRef(ChartElementKind.SecondaryValueAxis);
@@ -142,7 +144,11 @@ public sealed class ChartSecondaryAxisFormatTests
         labelCommand.Apply(context).Success.Should().BeTrue();
         chart.SecondaryAxisTitleFontSize.Should().Be(24);
         chart.SecondaryAxisLabelFontSize.Should().Be(17);
-        chart.SecondaryAxisTitleVerbatimXml.Should().Contain("sz=\"2400\"");
+        var titleXml = System.Xml.Linq.XElement.Parse(chart.SecondaryAxisTitleVerbatimXml!);
+        System.Xml.Linq.XNamespace chartNs = "http://schemas.openxmlformats.org/drawingml/2006/chart";
+        System.Xml.Linq.XNamespace drawing = "http://schemas.openxmlformats.org/drawingml/2006/main";
+        titleXml.Descendants(chartNs + "f").Single().Value.Should().Be("Sheet1!$A$1");
+        ((string?)titleXml.Descendants(drawing + "defRPr").Single().Attribute("sz")).Should().Be("2400");
         chart.YAxisLabelFontSize.Should().Be(11);
         labelCommand.Revert(context);
         titleCommand.Revert(context);

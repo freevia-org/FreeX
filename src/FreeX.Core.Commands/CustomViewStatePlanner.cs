@@ -65,7 +65,10 @@ public static class CustomViewStatePlanner
             ActiveRow: SanitizeRow(sheet.ActiveRow) ?? 1,
             ActiveCol: SanitizeColumn(sheet.ActiveCol) ?? 1,
             ViewTopRow: SanitizeRow(sheet.ViewTopRow) ?? 1,
-            ViewLeftCol: SanitizeColumn(sheet.ViewLeftCol) ?? 1));
+            ViewLeftCol: SanitizeColumn(sheet.ViewLeftCol) ?? 1)
+        {
+            UnalignedSplitPane = sheet.UnalignedSplitPane
+        });
 
     public static WorksheetCustomViewState SanitizePaneState(WorksheetCustomViewState state)
     {
@@ -83,7 +86,8 @@ public static class CustomViewStatePlanner
         return sanitized with
         {
             SplitRow = null,
-            SplitColumn = null
+            SplitColumn = null,
+            UnalignedSplitPane = null
         };
     }
 
@@ -95,6 +99,7 @@ public static class CustomViewStatePlanner
         sheet.FrozenCols = state.FrozenCols;
         sheet.SplitRow = state.SplitRow;
         sheet.SplitColumn = state.SplitColumn;
+        sheet.UnalignedSplitPane = state.UnalignedSplitPane;
         sheet.ShowGridlines = state.ShowGridlines;
         sheet.ShowHeadings = state.ShowHeadings;
         sheet.ShowRulers = state.ShowRulers;

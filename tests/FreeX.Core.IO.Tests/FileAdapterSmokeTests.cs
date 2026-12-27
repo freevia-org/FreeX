@@ -15223,8 +15223,9 @@ public partial class FileAdapterSmokeTests
         state.ZoomPercent.Should().Be(120);
         state.ShowGridlines.Should().BeFalse();
         state.ShowHeadings.Should().BeFalse();
-        state.SplitRow.Should().Be(1);
-        state.SplitColumn.Should().Be(1);
+        state.SplitRow.Should().BeNull();
+        state.SplitColumn.Should().BeNull();
+        state.UnalignedSplitPane.Should().Be(new WorksheetSplitPaneGeometry(1, 1, "B2", "bottomRight"));
     }
 
     [Fact]
@@ -15283,8 +15284,8 @@ public partial class FileAdapterSmokeTests
         customSheetView.Attribute("showRowCol")!.Value.Should().Be("0");
         customSheetView.Attribute("showRuler")!.Value.Should().Be("0");
         customSheetView.Attribute("showFormulas")!.Value.Should().Be("1");
-        customSheetView.Element(workbookNs + "pane")!.Attribute("xSplit")!.Value.Should().Be("3");
-        customSheetView.Element(workbookNs + "pane")!.Attribute("ySplit")!.Value.Should().Be("2");
+        customSheetView.Element(workbookNs + "pane")!.Attribute("xSplit")!.Value.Should().Be("1920");
+        customSheetView.Element(workbookNs + "pane")!.Attribute("ySplit")!.Value.Should().Be("300");
         worksheetXml.Root!.Elements().Select(element => element.Name.LocalName)
             .Should().ContainInOrder("customSheetViews", "pageMargins");
     }

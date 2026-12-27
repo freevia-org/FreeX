@@ -4,6 +4,13 @@ namespace FreeX.Core.IO;
 
 public sealed partial class NativeJsonAdapter
 {
+    private static WorksheetSplitPaneGeometry? ValidSplitGeometryOrNull(WorksheetSplitPaneGeometry? geometry) =>
+        geometry is not null &&
+        (geometry.ColumnTwips.HasValue || geometry.RowTwips.HasValue) &&
+        (geometry.ColumnTwips is null || double.IsFinite(geometry.ColumnTwips.Value) && geometry.ColumnTwips >= 0) &&
+        (geometry.RowTwips is null || double.IsFinite(geometry.RowTwips.Value) && geometry.RowTwips >= 0)
+            ? geometry : null;
+
     private static WorksheetCustomViewState ToWorksheetCustomViewState(CustomViewSheetDto sheetDto, SheetId sheetId)
     {
         var frozenRows = NativeJsonValueSanitizer.ValidFrozenRowsOrZero(sheetDto.FrozenRows);
@@ -50,6 +57,8 @@ public sealed partial class NativeJsonAdapter
             scaleToFit,
             sheetDto.FitToPage)
         {
+            UnalignedSplitPane = !hasFrozenPanes && sheetDto.SplitRow is null && sheetDto.SplitColumn is null
+                ? ValidSplitGeometryOrNull(sheetDto.UnalignedSplitPane) : null,
             FilterState = ReadCustomViewFilterState(sheetDto),
             GroupHiddenRows = SanitizeRows(sheetDto.GroupHiddenRows),
             GroupHiddenCols = SanitizeColumns(sheetDto.GroupHiddenCols),
@@ -106,6 +115,7 @@ public sealed partial class NativeJsonAdapter
             ViewMode = NativeJsonValueSanitizer.ValidEnumOrDefault(state.ViewMode, WorksheetViewMode.Normal),
             FrozenRows = frozenRows,
             FrozenCols = frozenCols,
+            UnalignedSplitPane = hasFrozenPanes ? null : state.UnalignedSplitPane,
             SplitRow = hasFrozenPanes ? null : NativeJsonValueSanitizer.ValidRowPaneOrNull(state.SplitRow),
             SplitColumn = hasFrozenPanes ? null : NativeJsonValueSanitizer.ValidColumnPaneOrNull(state.SplitColumn),
             ShowGridlines = state.ShowGridlines,

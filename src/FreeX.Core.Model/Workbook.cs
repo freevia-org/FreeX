@@ -1134,6 +1134,7 @@ public sealed record WorksheetCustomViewState(
     /// <summary>Fit-to-page flag (Sheet.FitToPage) at capture time. See <see cref="PrintAreas"/>.</summary>
     bool? FitToPage = null)
 {
+    public WorksheetSplitPaneGeometry? UnalignedSplitPane { get; init; }
     public WorksheetCustomViewFilterState? FilterState { get; init; }
     public IReadOnlyList<uint>? GroupHiddenRows { get; init; }
     public IReadOnlyList<uint>? GroupHiddenCols { get; init; }

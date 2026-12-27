@@ -23,6 +23,55 @@ public sealed partial class DocumentView
             && !new Rect(top.ClientSize).Contains(inWindow);
     }
 
+    private bool TryStartX11SelectionDrag(IPointer? pointer, bool canMove, Func<bool> selectionCurrent,
+        Action suspend, Action resume, Action delete)
+    {
+        if (!OperatingSystem.IsLinux())
+            return false;
+        var (document, ranges) = GetSelectionRichSnapshot();
+        var rich = FreeWClipboardApplicationWorkflow.BuildSelectionRichDocument(document, ranges);
+        var native = FreeWClipboardApplicationWorkflow.BuildSelectionNativeDocument(document, ranges);
+        var content = FreeWClipboardApplicationWorkflow.CreateWriteContent(SelectedText, rich, native);
+        if (content is null || X11TextDragSource.TryCreate(content) is not { } transport)
+            return false;
+        var version = _nativeDragDocumentVersion;
+        bool Current() => ReferenceEquals(document, _doc) && version == _nativeDragDocumentVersion && selectionCurrent();
+        suspend();
+        pointer?.Capture(null);
+        Cursor = Cursor.Default;
+        RunX11SelectionDrag(transport, canMove, Current, resume, delete, pointer);
+        return true;
+    }
+
+    private async void RunX11SelectionDrag(X11TextDragSource transport, bool canMove, Func<bool> current,
+        Action resume, Action delete, IPointer? pointer)
+    {
+        using (transport)
+        {
+            try
+            {
+                var effect = await transport.RunAsync(canMove, (x, y) =>
+                {
+                    var top = TopLevel.GetTopLevel(this);
+                    return top is not null && top.TranslatePoint(top.PointToClient(new PixelPoint(x, y)), this) is { } p
+                        && new Rect(Bounds.Size).Contains(p);
+                });
+                if (!current()) return;
+                if (effect == DragDropEffects.Link)
+                {
+                    resume();
+                    pointer?.Capture(this);
+                }
+                else if (effect == DragDropEffects.Move && canMove && !IsEditingLocked && !TrackChangesEnabled)
+                    delete();
+            }
+            finally
+            {
+                InvalidateVisual();
+            }
+        }
+    }
+
     private void StartNativeBodyDrag()
     {
         if (_bodyDragPress is not { } press || _bodyDragSourceSelection is not { } source
@@ -58,6 +107,19 @@ public sealed partial class DocumentView
     }
 
     private async Task RunX11BodyDrag(X11TextDragSource transport, IPointer? pointer,
+        (DocPosition Start, DocPosition End) source, TextDocument document, long version, bool canMove)
+    {
+        try
+        {
+            await RunX11BodyDragAsync(transport, pointer, source, document, version, canMove);
+        }
+        catch (Exception)
+        {
+            // Native drag cleanup must not escape the input event boundary.
+        }
+    }
+
+    private async Task RunX11BodyDragAsync(X11TextDragSource transport, IPointer? pointer,
         (DocPosition Start, DocPosition End) source, TextDocument document, long version, bool canMove)
     {
         using (transport)
