@@ -4237,6 +4237,10 @@ public sealed partial class WorkbookSession : IDisposable
     /// <c>Allowed</c> when no rule is violated, or the violated rule has <c>ShowErrorMessage</c>
     /// off (Excel treats that as unrestricted).
     /// </summary>
+    internal const string DefaultDataValidationAlertTitle = "FreeX";
+    internal const string DefaultDataValidationAlertMessage =
+        "This value doesn't match the data validation restrictions defined for this cell.";
+
     private DataValidationEntryCheck EvaluateDataValidationForEntry(Cell cell, CellAddress address)
     {
         var sheet = Workbook.GetSheet(address.Sheet);
@@ -4254,7 +4258,13 @@ public sealed partial class WorkbookSession : IDisposable
                 continue;
 
             var action = DataValidationService.GetInvalidEntryAction(dv);
-            var title = dv.ErrorTitle ?? "Validation Error";
+            // Excel treats a blank error title or message (the Data Validation dialog saves empty
+            // strings when those boxes are left empty) as unset: the alert is titled with the app
+            // name and says "This value doesn't match...". Passing the empty strings through gave
+            // FreeX a blank, untitled alert.
+            var title = string.IsNullOrEmpty(dv.ErrorTitle) ? DefaultDataValidationAlertTitle : dv.ErrorTitle;
+            if (string.IsNullOrEmpty(dv.ErrorMessage))
+                msg = DefaultDataValidationAlertMessage;
             if (action == DataValidationInvalidEntryAction.Block)
                 return new DataValidationEntryCheck(DataValidationEntryOutcome.Blocked, msg, title, dv.AlertStyle);
 
