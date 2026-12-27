@@ -19,15 +19,15 @@ public sealed class MAutoFitFixesTests
     public void EstimateRowHeight_WrapTextEnabled_WrapsAtColumnWidth_AndGrowsRowHeight()
     {
         // 60-char single logical line (no '\n'), WrapText on, narrow column (width 8.43 like Excel's
-        // default). Usable width per line = floor(8.43 - 2.0) = 6 chars, so 60 chars wrap onto
-        // ceil(60/6) = 10 visual lines.
+        // default). The cell is 64px wide with 3px kept clear on each side, and a Calibri 11 'x' is
+        // about 6.3px, so 9 fit on a line and 60 wrap onto 7 visual lines.
         var longSentence = new string('x', 60);
         var wrapped = new AutoFitCellText(longSentence, WrapText: true, ColumnWidth: 8.43);
 
         var height = AutoFitSizingService.EstimateRowHeight([wrapped], defaultHeight: 20);
 
         var lineHeight = Math.Max(20, AutoFitSizingService.MinimumRowHeight);
-        var expectedUnclamped = 10 * lineHeight;
+        var expectedUnclamped = 7 * lineHeight;
         height.Should().Be(Math.Clamp(expectedUnclamped, AutoFitSizingService.MinimumRowHeight, AutoFitSizingService.MaximumRowHeight));
         height.Should().BeGreaterThan(20); // must have grown past the single-line default
     }
@@ -54,9 +54,9 @@ public sealed class MAutoFitFixesTests
 
         var height = AutoFitSizingService.EstimateRowHeight([cellText], defaultHeight: 20);
 
-        // "short" -> 1 visual line; 30 chars at usable width 6 -> ceil(30/6) = 5 visual lines. Total 6.
+        // "short" -> 1 visual line; 30 Calibri 'y's (8 to a 58px line) -> 4 visual lines. Total 5.
         var lineHeight = Math.Max(20, AutoFitSizingService.MinimumRowHeight);
-        var expected = Math.Clamp(6 * lineHeight, AutoFitSizingService.MinimumRowHeight, AutoFitSizingService.MaximumRowHeight);
+        var expected = Math.Clamp(5 * lineHeight, AutoFitSizingService.MinimumRowHeight, AutoFitSizingService.MaximumRowHeight);
         height.Should().Be(expected);
     }
 

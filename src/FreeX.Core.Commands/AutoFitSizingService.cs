@@ -174,7 +174,7 @@ public static class AutoFitSizingService
         foreach (var cellText in displayTexts)
         {
             var heightUnits = cellText.TextRotation == 0
-                ? EstimateLineCount(cellText.Text, cellText.WrapText, cellText.ColumnWidth)
+                ? EstimateLineCount(cellText.Text, cellText.WrapText, cellText.ColumnWidth, cellText.FontSize)
                 : EstimateRotatedHeightUnits(cellText.Text, cellText.TextRotation);
 
             if (heightUnits <= 0)
@@ -201,33 +201,72 @@ public static class AutoFitSizingService
     public static double EstimateRowHeight(IEnumerable<string> displayTexts, double defaultHeight) =>
         EstimateRowHeight(displayTexts.Select(text => new AutoFitCellText(text)), defaultHeight);
 
-    private static int EstimateLineCount(string text, bool wrapText, double columnWidth)
+    private static int EstimateLineCount(string text, bool wrapText, double columnWidth, double fontSize = 0)
     {
         if (string.IsNullOrEmpty(text))
             return 1;
 
         var lineCount = 0;
         foreach (var line in EnumerateLines(text))
-            lineCount += wrapText ? EstimateWrappedLineCount(line, columnWidth) : 1;
+            lineCount += wrapText ? CountWordWrappedLines(line, columnWidth, fontSize) : 1;
 
         return lineCount;
     }
 
+    /// <summary>Pixels Excel keeps clear inside a cell's left and right edges when it wraps text.</summary>
+    private const double WrapHorizontalMarginPixels = 3.0;
+
     /// <summary>
-    /// Estimates how many visual lines a single logical line wraps onto at the given column width,
-    /// using the same character-count metric as <see cref="EstimateColumnWidth"/> (usable width is
-    /// the column width less the same padding subtracted there).
+    /// Counts the lines a logical line wraps onto, breaking at spaces the way Excel does and measuring
+    /// each line in Calibri advance widths (a word wider than the cell breaks between characters).
     /// </summary>
-    private static int EstimateWrappedLineCount(string line, double columnWidth)
+    internal static int CountWordWrappedLines(string line, double columnWidth, double fontSize = 0)
     {
         if (line.Length == 0)
             return 1;
 
-        var usableChars = (int)Math.Floor(columnWidth - ColumnWidthPadding);
-        if (usableChars < 1)
+        var points = fontSize > 0 ? fontSize : DefaultFontSizePoints;
+        var columnPixels = Math.Truncate(columnWidth * 7.0 + 5.0);
+        var available = columnPixels - 2 * WrapHorizontalMarginPixels;
+        if (available <= 0)
             return 1;
 
-        return Math.Max(1, (int)Math.Ceiling(line.Length / (double)usableChars));
+        double Width(string text) => MeasureCalibriEm(text) * points * 96.0 / 72.0;
+
+        var lines = 1;
+        var current = string.Empty;
+        foreach (var word in line.Split(' '))
+        {
+            var candidate = current.Length == 0 ? word : current + " " + word;
+            if (Width(candidate) <= available)
+            {
+                current = candidate;
+                continue;
+            }
+
+            if (current.Length > 0)
+            {
+                lines++;
+                current = string.Empty;
+            }
+
+            // A word wider than the cell breaks between characters.
+            foreach (var ch in word)
+            {
+                var next = current + ch;
+                if (current.Length > 0 && Width(next) > available)
+                {
+                    lines++;
+                    current = ch.ToString();
+                }
+                else
+                {
+                    current = next;
+                }
+            }
+        }
+
+        return lines;
     }
 
     /// <summary>
