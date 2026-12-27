@@ -7577,7 +7577,8 @@ public sealed partial class XlsxFileAdapter
             var (existingFrozenRows, existingFrozenCols, _, _) =
                 ReadExistingPaneState(worksheetXml);
             if (patch.Original.FrozenRows != patch.Current.FrozenRows ||
-                patch.Original.FrozenCols != patch.Current.FrozenCols)
+                patch.Original.FrozenCols != patch.Current.FrozenCols ||
+                patch.Original.UnalignedSplitPane != patch.Current.UnalignedSplitPane)
             {
                 return false;
             }
@@ -9963,6 +9964,7 @@ public sealed partial class XlsxFileAdapter
         uint FrozenCols,
         uint? SplitRow,
         uint? SplitColumn,
+        WorksheetSplitPaneGeometry? UnalignedSplitPane,
         uint? ActiveRow,
         uint? ActiveCol,
         uint? ViewTopRow,
@@ -9982,6 +9984,7 @@ public sealed partial class XlsxFileAdapter
                 sheet.FrozenCols,
                 sheet.SplitRow,
                 sheet.SplitColumn,
+                sheet.UnalignedSplitPane,
                 sheet.ActiveRow,
                 sheet.ActiveCol,
                 sheet.ViewTopRow,
@@ -10014,6 +10017,8 @@ public sealed partial class XlsxFileAdapter
                 count++;
             if (SplitColumn != other.SplitColumn)
                 count++;
+            if (UnalignedSplitPane != other.UnalignedSplitPane)
+                count++;
             if (ActiveRow != other.ActiveRow)
                 count++;
             if (ActiveCol != other.ActiveCol)
@@ -10040,6 +10045,7 @@ public sealed partial class XlsxFileAdapter
             sheet.FrozenCols = FrozenCols;
             sheet.SplitRow = SplitRow;
             sheet.SplitColumn = SplitColumn;
+            sheet.UnalignedSplitPane = UnalignedSplitPane;
             sheet.ActiveRow = ActiveRow;
             sheet.ActiveCol = ActiveCol;
             sheet.ViewTopRow = ViewTopRow;
