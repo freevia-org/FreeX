@@ -65,6 +65,10 @@ public sealed partial class DocumentView
                 else if (effect == DragDropEffects.Move && canMove && !IsEditingLocked && !TrackChangesEnabled)
                     delete();
             }
+            catch (Exception)
+            {
+                // A failed native drag must leave the source selection intact.
+            }
             finally
             {
                 InvalidateVisual();
