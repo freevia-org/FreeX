@@ -41,11 +41,14 @@ public sealed partial class DocumentView
             if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("WAYLAND_DISPLAY"))
                 || _selectionDragPress is not { } press)
                 return false;
+            var nativeVersion = _nativeDragDocumentVersion;
+            bool NativeCurrent() => ReferenceEquals(document, _doc)
+                && nativeVersion == _nativeDragDocumentVersion && selectionCurrent();
             _selectionDragPress = null;
             suspend();
             pointer?.Capture(null);
             Cursor = Cursor.Default;
-            _ = RunNativeSelectionCopy(press, content);
+            _ = RunNativeSelectionDrag(press, content, canMove, NativeCurrent, delete);
             return true;
         }
         var version = _nativeDragDocumentVersion;
@@ -57,14 +60,20 @@ public sealed partial class DocumentView
         return true;
     }
 
-    private async Task RunNativeSelectionCopy(PointerPressedEventArgs press,
-        Free.Shared.AppServices.PlatformClipboardContent content)
+    private async Task RunNativeSelectionDrag(PointerPressedEventArgs press,
+        Free.Shared.AppServices.PlatformClipboardContent content, bool canMove, Func<bool> current, Action delete)
     {
         try
         {
             var transfer = AvaloniaPlatformClipboard.BuildDataTransfer(content, out var bitmap);
             using (bitmap)
-                await DragDrop.DoDragDropAsync(press, transfer, DragDropEffects.Copy);
+            {
+                var allowed = DragDropEffects.Copy | (canMove ? DragDropEffects.Move : DragDropEffects.None);
+                var effect = await DragDrop.DoDragDropAsync(press, transfer, allowed);
+                // Local non-body drops negotiate copy; only an accepted external move may delete.
+                if (effect == DragDropEffects.Move && canMove && current() && !IsEditingLocked && !TrackChangesEnabled)
+                    delete();
+            }
         }
         catch (Exception)
         {
