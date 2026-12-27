@@ -858,6 +858,7 @@ public sealed partial class DocumentView : Control
 
     public void Undo()
     {
+        EndTypingUndoGroup();
         if (!AllowsRestrictEditingHistoryOperation(
                 RestrictEditingOperationKind.HistoryUndo,
                 _bus.NextUndoMutationKind))
@@ -876,6 +877,7 @@ public sealed partial class DocumentView : Control
 
     public void Redo()
     {
+        EndTypingUndoGroup();
         if (!AllowsRestrictEditingHistoryOperation(
                 RestrictEditingOperationKind.HistoryRedo,
                 _bus.NextRedoMutationKind))
@@ -23337,6 +23339,7 @@ public sealed partial class DocumentView : Control
 
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
+        EndTypingUndoGroup();
         base.OnPointerPressed(e);
         _lineEdgeCaret = null;
 
@@ -23929,6 +23932,12 @@ public sealed partial class DocumentView : Control
             e.Handled = true;
     }
 
+    private long _typingVersion;
+    private long _typingTime;
+    private DocPosition _typingCaret;
+
+    public void EndTypingUndoGroup() => _typingVersion = 0;
+
     protected override void OnTextInput(TextInputEventArgs e)
     {
         base.OnTextInput(e);
@@ -23958,11 +23967,29 @@ public sealed partial class DocumentView : Control
 
         if (e.Text.Length == 1 && !CanFillLegacyFieldAtCaret() && TryAutoCorrect(e.Text[0]))
         {
+            EndTypingUndoGroup();
             e.Handled = true;
             return;
         }
 
+        var bodyTyping = _cellCaret is null && _nestedCaret is null && _hfCaret is null
+            && e.Text.Length == 1 && !char.IsControl(e.Text[0]);
+        var before = _bus.HistoryVersion;
+        var now = Environment.TickCount64;
+        var adjacent = bodyTyping && _typingVersion != 0 && before == _typingVersion
+            && _caret.Equals(_typingCaret) && NormalizedSelection() is null && now - _typingTime <= 1500;
         InsertText(e.Text);
+        var after = _bus.HistoryVersion;
+        if (bodyTyping && after != before && !_bus.IsUndoGroupOpen)
+        {
+            if (adjacent)
+                _bus.TryCoalesceTyping(before, after);
+            _typingVersion = _bus.HistoryVersion;
+            _typingCaret = _caret;
+            _typingTime = now;
+        }
+        else
+            EndTypingUndoGroup();
         e.Handled = true;
     }
 
@@ -24113,6 +24140,10 @@ public sealed partial class DocumentView : Control
 
     protected override void OnKeyDown(KeyEventArgs e)
     {
+        if ((e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta | KeyModifiers.Alt)) != 0
+            || e.Key is Key.Left or Key.Right or Key.Up or Key.Down or Key.Home or Key.End
+                or Key.PageUp or Key.PageDown or Key.Tab or Key.Enter or Key.Back or Key.Delete or Key.Escape)
+            EndTypingUndoGroup();
         base.OnKeyDown(e);
         if ((e.Key == Key.F4 && e.KeyModifiers == KeyModifiers.None
                 || e.Key == Key.Down && e.KeyModifiers == KeyModifiers.Alt)

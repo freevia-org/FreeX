@@ -94,7 +94,10 @@ public sealed class AutoCorrectAsYouTypeTests
             view.SimulateTextInputForTest("item");
             view.Undo();
             paragraph.Formatting.ListKind.Should().Be(ListKind.Bullet);
-            paragraph.PlainText.Should().Be("ite");
+            paragraph.PlainText.Should().BeEmpty();
+            view.Undo();
+            paragraph.Formatting.ListKind.Should().Be(ListKind.None);
+            paragraph.PlainText.Should().Be("*");
         }, CancellationToken.None);
 
         result.Should().Be((ListKind.Bullet, string.Empty));
