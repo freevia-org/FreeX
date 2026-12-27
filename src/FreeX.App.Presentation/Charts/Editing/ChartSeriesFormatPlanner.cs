@@ -15,6 +15,9 @@ public readonly record struct ChartSeriesFormatInput(
     double? MarkerSize,
     ChartLineDashStyle? DashStyle = null);
 
+/// <summary>One series' original and edited dialog values.</summary>
+public readonly record struct ChartSeriesFormatEdit(ChartSeriesFormatInput Original, ChartSeriesFormatInput Updated);
+
 public enum ChartSeriesFormatDialogControlKind
 {
     ComboBox,
@@ -251,6 +254,37 @@ public static class ChartSeriesFormatPlanner
             formats[existingIndex] = updated;
         else
             formats.Add(updated);
+
+        return new ChartLayoutOptions(SeriesFormats: formats);
+    }
+
+    /// <summary>Applies only edited fields, retaining theme references and untouched series.</summary>
+    public static ChartLayoutOptions PlanEdits(ChartModel chart, IEnumerable<ChartSeriesFormatEdit> edits)
+    {
+        var formats = new List<ChartSeriesFormat>(chart.SeriesFormats);
+        foreach (var (original, updated) in edits)
+        {
+            if (original.SeriesIndex != updated.SeriesIndex)
+                throw new ArgumentException("A series edit cannot change its target index.", nameof(edits));
+
+            var index = IndexOfSeriesFormat(formats, updated.SeriesIndex);
+            var current = index >= 0 ? formats[index] : new ChartSeriesFormat(updated.SeriesIndex);
+            var result = current with
+            {
+                FillColor = updated.FillColor,
+                FillThemeColor = updated.FillColor != original.FillColor && updated.FillColor is not null ? null : current.FillThemeColor,
+                StrokeColor = updated.StrokeColor,
+                StrokeThemeColor = updated.StrokeColor != original.StrokeColor && updated.StrokeColor is not null ? null : current.StrokeThemeColor,
+                StrokeThickness = updated.StrokeThickness,
+                DashStyle = updated.DashStyle,
+                MarkerStyle = updated.MarkerStyle,
+                MarkerSize = updated.MarkerSize,
+            };
+            if (index >= 0)
+                formats[index] = result;
+            else
+                formats.Add(result);
+        }
 
         return new ChartLayoutOptions(SeriesFormats: formats);
     }

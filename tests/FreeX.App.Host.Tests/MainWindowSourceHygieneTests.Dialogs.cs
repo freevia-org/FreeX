@@ -464,7 +464,7 @@ public sealed partial class MainWindowSourceHygieneTests
         source.Should().Contain("new ChartTrendlineOptionsDialog(chart, seriesIndex)");
         source.Should().Contain("new ChartAxisFormatDialog(chart, useXAxis, useSecondaryAxis)");
         source.Should().Contain("var seriesCount = ChartSeriesFormatPlanner.GetSeriesCount(chart);");
-        source.Should().Contain("new ChartSeriesFormatDialog(chart, seriesCount)");
+        source.Should().Contain("new ChartSeriesFormatDialog(chart, seriesCount, targetIndex)");
         source.Should().Contain("var command = ChartWorkflowCommandCatalog.FormatDataLabels;");
         source.Should().Contain("var command = ChartWorkflowCommandCatalog.FormatTrendline;");
         source.Should().Contain("var command = ChartWorkflowCommandCatalog.FormatDataSeries;");
@@ -475,7 +475,7 @@ public sealed partial class MainWindowSourceHygieneTests
         source.Should().Contain("ChartAxisPlanner.PlanEdit(current, dialog.Result)");
         source.Should().Contain("UiText.Get(\"ChartAxisFormat_XAxisTitle\")");
         source.Should().Contain("UiText.Get(\"ChartAxisFormat_YAxisTitle\")");
-        source.Should().Contain("ChartSeriesFormatPlanner.Plan(chart, dialog.Result)");
+        source.Should().Contain("ChartSeriesFormatPlanner.PlanEdits(chart, dialog.Edits)");
     }
 
     [Fact]
