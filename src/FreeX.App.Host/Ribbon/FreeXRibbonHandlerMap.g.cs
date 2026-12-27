@@ -333,6 +333,7 @@ public partial class MainWindow
             ["Group Field"] = new(static (owner, sender, eventArgs) => owner.PivotGroupFieldBtn_Click(sender, eventArgs), nameof(PivotGroupFieldBtn_Click)),
             [FreeXRibbonCommandIds.DataOutlineGroup] = new(static (owner, sender, eventArgs) => owner.GroupRowsBtn_Click(sender, eventArgs), nameof(GroupRowsBtn_Click)),
             [FreeXRibbonCommandIds.DataOutlineGroupRows] = new(static (owner, sender, eventArgs) => owner.GroupRowsMenuItem_Click(sender, eventArgs), nameof(GroupRowsMenuItem_Click)),
+            ["Header Row"] = new(static (owner, sender, eventArgs) => owner.TableDesignHeaderRowBtn_Click(sender, eventArgs), nameof(TableDesignHeaderRowBtn_Click)),
             ["Header & Footer"] = new(static (owner, sender, eventArgs) => owner.HeaderFooterBtn_Click(sender, eventArgs), nameof(HeaderFooterBtn_Click)),
             ["Heading 1"] = new(static (owner, sender, eventArgs) => owner.CellStyleH1MenuItem_Click(sender, eventArgs), nameof(CellStyleH1MenuItem_Click)),
             ["Heading 2"] = new(static (owner, sender, eventArgs) => owner.CellStyleH2MenuItem_Click(sender, eventArgs), nameof(CellStyleH2MenuItem_Click)),

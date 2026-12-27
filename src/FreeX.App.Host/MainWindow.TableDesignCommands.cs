@@ -17,6 +17,7 @@ public partial class MainWindow
         {
             // Checked state flows through the neutral RibbonStateStore to the rendered Table Design
             // checkboxes (keyed by CommandName); no hidden backplane control is needed.
+            _ribbonState.SetChecked("Header Row", SetStructuredTableHeaderRowCommand.HasHeaderRow(table));
             _ribbonState.SetChecked("Total Row", table.TotalsRowShown);
             _ribbonState.SetChecked("Filter Button", table.HasAutoFilter);
             _ribbonState.SetChecked("First Column", table.ShowFirstColumn);
@@ -243,6 +244,12 @@ public partial class MainWindow
             ApplyStructuredTableOptions(table, hasAutoFilter: !table.HasAutoFilter);
     }
 
+    private void TableDesignHeaderRowBtn_Click(object sender, RoutedEventArgs e)
+    {
+        if (TryGetActiveStructuredTable(out _, out var table))
+            ApplyStructuredTableOptions(table, headerRowShown: !SetStructuredTableHeaderRowCommand.HasHeaderRow(table));
+    }
+
     private void TableDesignTotalRowBtn_Click(object sender, RoutedEventArgs e)
     {
         if (TryGetActiveStructuredTable(out _, out var table))
@@ -346,7 +353,8 @@ public partial class MainWindow
         bool? showRowStripes = null,
         bool? showColumnStripes = null,
         bool? hasAutoFilter = null,
-        bool? totalsRowShown = null)
+        bool? totalsRowShown = null,
+        bool? headerRowShown = null)
     {
         var command = TableDesignCommandPlanner.BuildStyleOptionsCommand(
             _currentSheetId,
@@ -357,7 +365,8 @@ public partial class MainWindow
             showRowStripes,
             showColumnStripes,
             hasAutoFilter,
-            totalsRowShown);
+            totalsRowShown,
+            headerRowShown);
         if (command is null)
             return;
 
