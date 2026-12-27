@@ -931,8 +931,8 @@ public static class ChartFormatPanePlanner
 
     private static void AddAxisLineRows(List<ChartFormatPaneRow> rows, CellColor? color, double width)
     {
-        rows.Add(Text(RowAxisLineColor, "ChartAxisFormat_AxisLineColorLabel", FormatHex(color)));
-        rows.Add(Number(RowAxisLineWidth, "ChartAxisFormat_AxisLineWidthLabel", width));
+        rows.Add(Text(RowAxisLineColor, "ChartFormatPane_AxisLineColor", FormatHex(color)));
+        rows.Add(Number(RowAxisLineWidth, "ChartFormatPane_AxisLineWidth", width));
     }
 
     private static readonly IReadOnlyList<ChartFormatPaneChoice> AxisLabelPositionChoices =
