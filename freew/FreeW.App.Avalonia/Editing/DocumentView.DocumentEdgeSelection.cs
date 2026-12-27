@@ -1,7 +1,9 @@
 using System.Text;
 using Avalonia;
+using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
+using Avalonia.VisualTree;
 using FreeW.App.Presentation.DocumentView;
 using FreeW.App.Presentation.Editing;
 using FreeW.Core.Model;
@@ -13,7 +15,7 @@ public sealed partial class DocumentView
     private sealed record TableDocumentEdgeSelection(
         int Block, Paragraph Paragraph, int Offset, bool ToEnd, DocPosition Anchor,
         string Text, IReadOnlyDictionary<Paragraph, int> ParagraphStarts, int Start, int End,
-        int? FocusIndex = null, double? PreferredX = null);
+        int? FocusIndex = null, double? PreferredX = null, Rect? VisualCaret = null);
 
     private TableDocumentEdgeSelection? _tableDocumentEdgeSelection;
 
@@ -47,7 +49,8 @@ public sealed partial class DocumentView
         return true;
     }
 
-    private void SetProjectedEdgeFocus(TableDocumentEdgeSelection edge, int anchor, int next, double? preferredX = null)
+    private void SetProjectedEdgeFocus(TableDocumentEdgeSelection edge, int anchor, int next,
+        double? preferredX = null, Rect? visualCaret = null)
     {
         if (next == anchor)
         {
@@ -60,7 +63,8 @@ public sealed partial class DocumentView
             Start = Math.Min(anchor, next),
             End = Math.Max(anchor, next),
             FocusIndex = next,
-            PreferredX = preferredX
+            PreferredX = preferredX,
+            VisualCaret = visualCaret
         };
         InvalidateVisual();
         CaretMoved?.Invoke();
@@ -89,7 +93,73 @@ public sealed partial class DocumentView
         var target = candidates
             .Where(stop => Math.Abs(stop.Rect.Y + stop.Rect.Height / 2 - center) <= nearestY + 1)
             .OrderBy(stop => Math.Abs(stop.Rect.X - x)).First();
-        SetProjectedEdgeFocus(edge, anchorStart + edge.Offset, target.Index, x);
+        SetProjectedEdgeFocus(edge, anchorStart + edge.Offset, target.Index, x, target.Rect);
+        return true;
+    }
+
+    private bool ExtendTableDocumentEdgeToLineEdge(bool toEnd)
+    {
+        if (ActiveTableDocumentEdgeSelection is not { } edge
+            || !edge.ParagraphStarts.TryGetValue(edge.Paragraph, out var anchorStart)
+            || !TryProjectedEdgeCaretRect(edge, out var current)) return false;
+        var focus = edge.FocusIndex ?? (edge.ToEnd ? edge.End : edge.Start);
+        var owner = edge.ParagraphStarts.FirstOrDefault(pair =>
+            focus >= pair.Value && focus <= pair.Value + pair.Key.PlainText.Length);
+        if (owner.Key is null) return true;
+        var end = owner.Value + owner.Key.PlainText.Length;
+        var stops = ProjectedEdgeCaretStops(edge)
+            .Where(stop => stop.Index >= owner.Value && stop.Index <= end
+                && Math.Abs(stop.Rect.Center.Y - current.Center.Y) < Math.Max(2, Math.Min(stop.Rect.Height, current.Height) * 0.4))
+            .ToArray();
+        if (stops.Length == 0) return true;
+        var target = toEnd ? stops.MaxBy(stop => stop.Index) : stops.MinBy(stop => stop.Index);
+        SetProjectedEdgeFocus(edge, anchorStart + edge.Offset, target.Index, visualCaret: target.Rect);
+        return true;
+    }
+
+    private bool ExtendTableDocumentEdgeByPage(bool forward)
+    {
+        if (ActiveTableDocumentEdgeSelection is not { } edge
+            || !edge.ParagraphStarts.TryGetValue(edge.Paragraph, out var anchorStart)
+            || !TryProjectedEdgeCaretRect(edge, out var current)) return false;
+        var stops = ProjectedEdgeCaretStops(edge).ToArray();
+        (int Index, Rect Rect) target;
+        if (_viewMode == DocumentViewMode.PrintLayout)
+        {
+            var page = RenderedPageIndexForPoint(current.X, current.Y);
+            var step = forward ? 1 : -1;
+            var nextPage = page + step;
+            while (nextPage >= 0 && nextPage < _pageCount
+                && !stops.Any(stop => RenderedPageIndexForPoint(stop.Rect.X, stop.Rect.Y) == nextPage))
+                nextPage += step;
+            var pageStops = stops.Where(stop => RenderedPageIndexForPoint(stop.Rect.X, stop.Rect.Y) == nextPage).ToArray();
+            if (nextPage < 0 || nextPage >= _pageCount || pageStops.Length == 0)
+            {
+                SetProjectedEdgeFocus(edge, anchorStart + edge.Offset, forward ? edge.Text.Length : 0);
+                return true;
+            }
+            target = pageStops.MinBy(stop => stop.Index);
+        }
+        else
+        {
+            var scroller = this.GetVisualAncestors().OfType<ScrollViewer>().FirstOrDefault();
+            var distance = PageLayout.PageSizeDip(_doc.Page).Height;
+            if (scroller is not null && scroller.Viewport.Height > 0
+                && scroller.TranslatePoint(new Point(0, 0), this) is { } top
+                && scroller.TranslatePoint(new Point(0, scroller.Viewport.Height), this) is { } bottom)
+                distance = Math.Abs(bottom.Y - top.Y);
+            var y = current.Center.Y + (forward ? distance : -distance);
+            var candidates = stops.Where(stop => forward
+                ? stop.Rect.Center.Y > current.Center.Y + 2
+                : stop.Rect.Center.Y < current.Center.Y - 2).ToArray();
+            if (candidates.Length == 0) return true;
+            var nearest = candidates.Min(stop => Math.Abs(stop.Rect.Center.Y - y));
+            target = candidates.Where(stop => Math.Abs(stop.Rect.Center.Y - y) <= nearest + 1)
+                .MinBy(stop => Math.Abs(stop.Rect.X - (edge.PreferredX ?? current.X)));
+            if (scroller is not null)
+                scroller.Offset += new Vector(0, forward ? scroller.Viewport.Height : -scroller.Viewport.Height);
+        }
+        SetProjectedEdgeFocus(edge, anchorStart + edge.Offset, target.Index, edge.PreferredX ?? current.X, target.Rect);
         return true;
     }
 
@@ -116,11 +186,27 @@ public sealed partial class DocumentView
             var rect = new Rect(glyph.CaretX, glyph.Y, 1.5, glyph.LineHeight);
             if (glyph.IsCell) rect = RotateCellTextRect(rect, glyph);
             if (rect.Height > 0) yield return (start + offset, rect);
+            if (!glyph.Sentinel && !glyph.ManualBreak)
+            {
+                var next = offset + (glyph.TextElement?.Length ?? 1);
+                if (next <= length)
+                {
+                    var trailing = new Rect(glyph.IsRightToLeft ? glyph.X : glyph.X + glyph.W,
+                        glyph.Y, 1.5, glyph.LineHeight);
+                    if (glyph.IsCell) trailing = RotateCellTextRect(trailing, glyph);
+                    if (trailing.Height > 0) yield return (start + next, trailing);
+                }
+            }
         }
     }
 
     private bool TryProjectedEdgeCaretRect(TableDocumentEdgeSelection edge, out Rect rect)
     {
+        if (edge.VisualCaret is { } visual)
+        {
+            rect = visual;
+            return true;
+        }
         var focus = edge.FocusIndex ?? (edge.ToEnd ? edge.End : edge.Start);
         foreach (var stop in ProjectedEdgeCaretStops(edge))
         {

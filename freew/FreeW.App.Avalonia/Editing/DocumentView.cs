@@ -24256,6 +24256,18 @@ public sealed partial class DocumentView : Control
                 e.Handled = true;
                 return;
             }
+            if (shift && !ctrl && (e.KeyModifiers & KeyModifiers.Alt) == 0
+                && e.Key is Key.Home or Key.End && ExtendTableDocumentEdgeToLineEdge(e.Key == Key.End))
+            {
+                e.Handled = true;
+                return;
+            }
+            if (shift && !ctrl && (e.KeyModifiers & KeyModifiers.Alt) == 0
+                && e.Key is Key.PageUp or Key.PageDown && ExtendTableDocumentEdgeByPage(e.Key == Key.PageDown))
+            {
+                e.Handled = true;
+                return;
+            }
             // Left/right collapse to the corresponding endpoint. Other navigation starts at
             // the active document edge so it cannot interpret the virtual table anchor as a whole table.
             if (!shift && e.Key is Key.Left or Key.Right && !ctrl)
