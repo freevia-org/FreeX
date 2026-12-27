@@ -249,6 +249,11 @@ public sealed class OutlineViewParityTests
         await OnUiThread(() =>
         {
             var window = new MainWindow(Array.Empty<string>());
+            // A new document starts blank. Load a saved sample with headings through the window's
+            // document lifecycle so the outline commands begin with a clean file state.
+            typeof(MainWindow).GetMethod("LoadDocumentAsSaved",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+                .Invoke(window, [Sample(), null]);
             var callbacks = window.BuildBackstageCallbacks();
             var heading = OutlineViewModel.Build(
                     window.Editor.Document,

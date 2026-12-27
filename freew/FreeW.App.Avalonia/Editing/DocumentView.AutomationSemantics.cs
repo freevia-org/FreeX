@@ -58,6 +58,45 @@ public sealed partial class DocumentView
                 $"Section {sectionNumber} {StoryName(headerFooterCaret.Target.Slot)}");
         }
 
+        // Nested cells have their own caret and selection addresses. The outer body/cell
+        // caret can remain at the insertion point that originally contained the table.
+        if (_nestedCaret is { } nested && ResolveNestedTable(nested) is { } nestedTable)
+        {
+            var leaf = NestedLeaf(nested.Address);
+            var row = nestedTable.Rows[leaf.RowIndex];
+            var column = TableGridProjection.StartColumn(row, leaf.CellIndex);
+            var caretLocation = AccessibleDocumentLocation.TableCell(
+                0, leaf.RowIndex, column, leaf.ParagraphIndex, nested.Offset);
+            AccessibleDocumentLocation? anchorLocation = null;
+            if (_nestedBlockAnchor is { } blockAnchor && SameNestedTable(blockAnchor, nested))
+            {
+                var anchorLeaf = NestedLeaf(blockAnchor.Address);
+                var anchorColumn = TableGridProjection.StartColumn(
+                    nestedTable.Rows[anchorLeaf.RowIndex], anchorLeaf.CellIndex);
+                anchorLocation = AccessibleDocumentLocation.TableCell(
+                    0, anchorLeaf.RowIndex, anchorColumn, anchorLeaf.ParagraphIndex, blockAnchor.Offset);
+            }
+            else if (_nestedBlockAnchor is null)
+            {
+                anchorLocation = AccessibleDocumentLocation.TableCell(
+                    0, leaf.RowIndex, column, _nestedAnchorParagraph ?? leaf.ParagraphIndex, _nestedAnchor);
+            }
+
+            var tableDocument = new TextDocument();
+            tableDocument.Blocks.Add(nestedTable);
+            var snapshot = AccessibleDocumentSnapshotPlanner.Build(tableDocument, caretLocation, anchorLocation);
+            if (_nestedBlockAnchor is { } selectionAnchor && SameNestedTable(selectionAnchor, nested))
+            {
+                var anchorLeaf = NestedLeaf(selectionAnchor.Address);
+                var anchorColumn = TableGridProjection.StartColumn(
+                    nestedTable.Rows[anchorLeaf.RowIndex], anchorLeaf.CellIndex);
+                var selectionStatus = AccessibleDocumentSnapshotPlanner.BuildTableSelectionStatus(
+                    tableDocument, 0, anchorLeaf.RowIndex, anchorColumn, leaf.RowIndex, column);
+                return snapshot with { Status = $"Nested table; {selectionStatus}" };
+            }
+            return snapshot with { Status = $"Nested table; {snapshot.Status}" };
+        }
+
         var caret = _cellCaret is { } cell
             ? AccessibleDocumentLocation.TableCell(cell.TableBlock, cell.Row, cell.Col, cell.ParaIdx, cell.Offset)
             : AccessibleDocumentLocation.Body(_caret.Block, _caret.Offset);
@@ -196,13 +235,15 @@ public sealed partial class DocumentView
                 node.RowIndex,
                 node.ColumnIndex,
                 Math.Max(0, node.ParagraphIndex),
-                Math.Max(0, node.TextStart));
+                node.Kind == DocumentAccessibilityNodeKind.ContentControl
+                    ? AutomationTextLayoutRange(node).Start : Math.Max(0, node.TextStart));
         }
         else if (node.BlockIndex >= 0 && node.BlockIndex < _doc.Blocks.Count)
         {
             _cellCaret = null;
             _cellAnchor = null;
-            _caret = new DocPosition(node.BlockIndex, Math.Max(0, node.TextStart));
+            _caret = new DocPosition(node.BlockIndex, node.Kind == DocumentAccessibilityNodeKind.ContentControl
+                ? AutomationTextLayoutRange(node).Start : Math.Max(0, node.TextStart));
             _selectionAnchor = _caret;
             Focus();
             InvalidateVisual();
@@ -222,7 +263,7 @@ public sealed partial class DocumentView
             if (AutomationNestedParagraph(node) is { } paragraph)
                 return ReferenceEquals(caret.Paragraph, paragraph)
                     && (!IsAutomationTextRangeNode(node.Kind)
-                        || caret.Offset >= node.TextStart && caret.Offset < node.TextStart + node.TextLength);
+                        || AutomationCaretWithinTextRange(node, caret.Offset));
             return node.SemanticChildren.Any(child => AutomationNodeHasKeyboardFocus(child));
         }
         if (_nestedCaret is not null && node.Kind is DocumentAccessibilityNodeKind.Table
@@ -447,6 +488,31 @@ public sealed partial class DocumentView
             return AutomationNestedBounds(node);
         var rectangles = new List<Rect>();
         if (node.StoryKind != DocumentAccessibilityStoryKind.Body
+            && node.Kind == DocumentAccessibilityNodeKind.ContentControl
+            && AutomationHeaderFooterContext(node) is { Paragraph: not null } controlContext
+            && node.RunIndex >= 0 && node.RunIndex < controlContext.Paragraph.Runs.Count)
+        {
+            var run = controlContext.Paragraph.Runs[node.RunIndex];
+            var paragraphIndex = controlContext.Story.Paragraphs.IndexOf(controlContext.Paragraph);
+            foreach (var item in _headerFooterItems.Where(item => item.OwnerTarget is { } target
+                         && target.Slot == controlContext.Slot && target.ParaIdx == paragraphIndex
+                         && ReferenceEquals(ResolveHfStore(target), controlContext.Store)
+                         && item.ModelStartOffset >= node.TextStart
+                         && item.ModelStartOffset < node.TextStart + Math.Max(1, node.TextLength)
+                         && (run.Control is not null && ReferenceEquals(item.Control, run.Control)
+                             || run.ComplexField is not null && ReferenceEquals(item.LegacyField, run.ComplexField))))
+            {
+                var width = string.IsNullOrEmpty(item.Text) ? 0
+                    : BuildForLayout(item.Text, item.Fmt).WidthIncludingTrailingWhitespace;
+                if (width > 0)
+                    rectangles.Add(new Rect(item.X + AlignmentOffset(item.Alignment, item.AvailableWidth, width, isLast: true),
+                        item.Y, width, Math.Max(1, item.LineHeight)));
+            }
+            // Header text-run children currently cover their entire paragraph. The rendered
+            // control segments give this field's own bounds without that wider union.
+            if (rectangles.Count > 0) return UnionRectangles(rectangles);
+        }
+        if (node.StoryKind != DocumentAccessibilityStoryKind.Body
             && node.Kind is DocumentAccessibilityNodeKind.Paragraph
                 or DocumentAccessibilityNodeKind.Heading
                 or DocumentAccessibilityNodeKind.TextRun
@@ -568,6 +634,7 @@ public sealed partial class DocumentView
             case DocumentAccessibilityNodeKind.Heading:
             case DocumentAccessibilityNodeKind.TextRun:
             case DocumentAccessibilityNodeKind.Hyperlink:
+            case DocumentAccessibilityNodeKind.ContentControl:
                 if (node.StoryKind == DocumentAccessibilityStoryKind.Body)
                 {
                     rectangles.AddRange(_placed
@@ -729,11 +796,15 @@ public sealed partial class DocumentView
             : null;
 
     private static bool IsAutomationTextRangeNode(DocumentAccessibilityNodeKind kind) =>
-        kind is DocumentAccessibilityNodeKind.TextRun or DocumentAccessibilityNodeKind.Hyperlink;
+        kind is DocumentAccessibilityNodeKind.TextRun or DocumentAccessibilityNodeKind.Hyperlink
+            or DocumentAccessibilityNodeKind.ContentControl;
 
     private bool AutomationCaretWithinTextRange(DocumentAccessibilityNode node, int offset)
     {
-        var (start, length) = AutomationTextLayoutRange(node);
+        var (start, length) = node.StoryKind != DocumentAccessibilityStoryKind.Body
+            && node.Kind == DocumentAccessibilityNodeKind.ContentControl
+            ? (Math.Max(0, node.TextStart), Math.Max(0, node.TextLength))
+            : AutomationTextLayoutRange(node);
         return length == 0
             ? offset == start
             : offset >= start && offset < start + length;
@@ -743,12 +814,24 @@ public sealed partial class DocumentView
     {
         if (node.Kind == DocumentAccessibilityNodeKind.TextRun)
             return (Math.Max(0, node.TextStart), Math.Max(0, node.TextLength));
-        if (AutomationNodeParagraph(node) is not { } paragraph)
+        if (AutomationValueParagraph(node) is not { } paragraph)
             return (Math.Max(0, node.TextStart), Math.Max(0, node.TextLength));
         var start = 0;
         for (var index = 0; index < Math.Min(node.RunIndex, paragraph.Runs.Count); index++)
             start += AutomationRunLayoutLength(paragraph.Runs[index]);
         var length = 0;
+        if (node.Kind == DocumentAccessibilityNodeKind.ContentControl)
+        {
+            if (node.RunIndex < 0 || node.RunIndex >= paragraph.Runs.Count)
+                return (start, 0);
+            var first = paragraph.Runs[node.RunIndex];
+            if (first.Control is null)
+                return (start, AutomationRunLayoutLength(first)); // legacy form field
+            for (var index = node.RunIndex; index < paragraph.Runs.Count
+                 && ReferenceEquals(paragraph.Runs[index].Control, first.Control); index++)
+                length += AutomationRunLayoutLength(paragraph.Runs[index]);
+            return (start, length);
+        }
         for (var index = Math.Max(0, node.RunIndex); index < paragraph.Runs.Count; index++)
         {
             var run = paragraph.Runs[index];

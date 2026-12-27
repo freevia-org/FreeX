@@ -29,6 +29,18 @@ public enum TabStopAlignment { Left, Center, Right, Decimal, Bar }
 /// </summary>
 public enum TabLeader { None, Dots, Dashes, Underline, Heavy, MiddleDot }
 
+/// <summary>Alignment of a Word positional tab relative to a page margin or paragraph indent.</summary>
+public enum PositionalTabAlignment { Left, Center, Right }
+
+/// <summary>The reference edge used by a Word positional tab.</summary>
+public enum PositionalTabRelativeTo { Margin, Indent }
+
+/// <summary>A positional tab (w:ptab), whose destination is independent of ordinary tab stops.</summary>
+public sealed record PositionalTab(
+    PositionalTabAlignment Alignment,
+    PositionalTabRelativeTo RelativeTo,
+    TabLeader Leader = TabLeader.None);
+
 /// <summary>
 /// Immutable paragraph tab stop (pPr/w:tabs/w:tab). Round-trips to docx as a single
 /// <c>w:tab</c> with <c>w:pos</c> in dxa (twentieths of a point), <c>w:val</c> giving the

@@ -298,12 +298,14 @@ public sealed class FreeWKeyboardAndKeyTipParityTests
             var window = new MainWindow([]);
             try
             {
+                const string text = "Select this document text";
+                window.Editor.InsertText(text);
                 window.Editor.SelectedText.Should().BeEmpty();
 
                 var shortcut = Press(window, Key.A, modifier);
 
                 shortcut.Handled.Should().BeTrue();
-                window.Editor.SelectedText.Should().NotBeEmpty();
+                window.Editor.SelectedText.Should().Be(text);
             }
             finally
             {

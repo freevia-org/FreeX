@@ -581,12 +581,8 @@ public static class DocumentMerge
                     {
                         HasAutomaticReferenceMark = footnote.HasAutomaticReferenceMark
                     };
-                    foreach (var content in footnote.Content)
-                    {
-                        var paragraph = CloneParagraph(content);
-                        clone.Content.Add(paragraph);
-                        paragraphs.Add(paragraph);
-                    }
+                    NoteStory.Copy(footnote.Content, footnote.StoryBlocks, clone.Content, clone.StoryBlocks, CloneBlock);
+                    paragraphs.AddRange(clone.Content);
                     target.Footnotes[mappedId] = clone;
                 }
 
@@ -600,12 +596,8 @@ public static class DocumentMerge
                     {
                         HasAutomaticReferenceMark = endnote.HasAutomaticReferenceMark
                     };
-                    foreach (var content in endnote.Content)
-                    {
-                        var paragraph = CloneParagraph(content);
-                        clone.Content.Add(paragraph);
-                        paragraphs.Add(paragraph);
-                    }
+                    NoteStory.Copy(endnote.Content, endnote.StoryBlocks, clone.Content, clone.StoryBlocks, CloneBlock);
+                    paragraphs.AddRange(clone.Content);
                     target.Endnotes[mappedId] = clone;
                 }
 
@@ -746,6 +738,7 @@ public static class DocumentMerge
     {
         var clone = new Comment(mapId(source.Id))
         {
+            ParagraphId = source.ParagraphId,
             Author = source.Author,
             Initials = source.Initials,
             DateXml = source.DateXml,

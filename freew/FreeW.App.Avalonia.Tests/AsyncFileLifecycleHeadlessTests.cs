@@ -117,6 +117,23 @@ public sealed class AsyncFileLifecycleHeadlessTests : IDisposable
     }
 
     [Fact]
+    public async Task StartupWithoutArguments_OpensCleanBlankDocument()
+    {
+        await RunOnUiThread(() =>
+        {
+            var window = new MainWindow(
+                [], new FreeWOptions(),
+                ApplicationOptionsStore<FreeWOptions>.ForPath(Path.Combine(TempDirectory, "blank-settings.json")));
+            var callbacks = window.BuildBackstageCallbacks();
+            window.Editor.PlainText.Should().BeEmpty();
+            window.Editor.Document.Blocks.Should().ContainSingle().Which.Should().BeOfType<Paragraph>();
+            callbacks.CurrentPath.Should().BeNull();
+            callbacks.GetIsDirty().Should().BeFalse();
+            return Task.CompletedTask;
+        });
+    }
+
+    [Fact]
     public async Task StartupDocument_RetainsPathTitleAndDirectSaveRouting()
     {
         var documentPath = Path.Combine(TempDirectory, "Field Shortcut Fixture.docx");

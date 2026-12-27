@@ -767,10 +767,10 @@ public sealed class DocumentReferenceEditingCoordinator
     public void ReplaceNoteContent(
         int id,
         bool footnote,
-        IReadOnlyList<Paragraph> paragraphs)
+        IReadOnlyList<Block> blocks)
     {
-        ArgumentNullException.ThrowIfNull(paragraphs);
-        _session.Commands.Execute(new ReplaceNoteContentCommand(id, footnote, paragraphs));
+        ArgumentNullException.ThrowIfNull(blocks);
+        _session.Commands.Execute(new ReplaceNoteContentCommand(id, footnote, blocks));
     }
 
     public void ApplyNoteNumberingOptions(FootnoteEndnoteOptionsDialogResult result)

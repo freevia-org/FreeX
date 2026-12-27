@@ -2026,6 +2026,11 @@ public sealed partial class DocumentView : Control
         if (_shapeCaret is not null || _hfCaret is not null || SelectedCellRange is not null)
             return null;
 
+        // The outer caret can remain in a different control while a nested cell is active.
+        // Use the same span and selection boundaries as nested-field editing, including locks.
+        if (_nestedCaret is not null)
+            return NestedControlAtCaret()?.Source.Control;
+
         var paragraph = _cellCaret is { } cell
             ? GetCellParagraph(cell.TableBlock, cell.Row, cell.Col, cell.ParaIdx)
             : _caret.Block >= 0 && _caret.Block < _doc.Blocks.Count
@@ -10129,9 +10134,9 @@ public sealed partial class DocumentView : Control
             // begins, so a click X maps to a model offset for the editing caret. Model offset advances
             // by run.Text.Length for each run (field runs are atomic — their resolved text may differ in
             // length, but the model span is run.Text.Length, including a single tab char per model tab).
-            var lines = new List<(List<HfSegment> Segments, Dictionary<int, RunFormatting> TabFormats)>();
+            var lines = new List<(List<HfSegment> Segments, Dictionary<int, (RunFormatting Format, PositionalTab? Tab)> TabFormats)>();
             var segments = new List<HfSegment>();
-            var tabFormats = new Dictionary<int, RunFormatting>();
+            var tabFormats = new Dictionary<int, (RunFormatting Format, PositionalTab? Tab)>();
             var sb = new System.Text.StringBuilder();
             RunFormatting segFmt = para.Runs.Count > 0 ? para.Runs[0].Formatting : RunFormatting.Default;
             // AV-CCEDIT: the content control the buffered text belongs to, so a field in a header renders
@@ -10307,12 +10312,12 @@ public sealed partial class DocumentView : Control
                     modelOffset += index - start;
                     FlushText(includeEmpty: segments.Count == 0);
                     if (ch == '\t')
-                        tabFormats[++stopIndex] = effectiveFormatting;
+                        tabFormats[++stopIndex] = (effectiveFormatting, run.PositionalTab);
                     else
                     {
                         lines.Add((segments, tabFormats));
                         segments = new List<HfSegment>();
-                        tabFormats = new Dictionary<int, RunFormatting>();
+                        tabFormats = new Dictionary<int, (RunFormatting Format, PositionalTab? Tab)>();
                         stopIndex = 0;
                         if (ch == '\r' && index + 1 < text.Length && text[index + 1] == '\n')
                         {
@@ -10478,7 +10483,8 @@ public sealed partial class DocumentView : Control
                 {
                     // Resolve from the measured pen, not the ordinal: a long prefix can pass a stop,
                     // and consecutive tabs must each advance even when their segment is empty.
-                    var cursor = 0.0;
+                    var hasPositionalTabs = lineTabFormats.Values.Any(t => t.Tab is not null);
+                    var cursor = hasPositionalTabs ? pf.IndentLeftPt * PxPerPoint : 0.0;
                     var groups = segments.GroupBy(s => s.StopIndex).ToDictionary(g => g.Key, g => g.ToArray());
                     var lastStopIndex = lineTabFormats.Keys.Max();
                     for (var index = 0; index <= lastStopIndex; index++)
@@ -10487,12 +10493,17 @@ public sealed partial class DocumentView : Control
                         var width = visible.Sum(SegmentWidth);
                         if (index > 0)
                         {
-                            var plan = ParagraphTabStopLayoutPlanner.BuildPlacementPlan(
-                                cursor, width, pf.TabStops, _doc.Page.DefaultTabStopPt, PxPerPoint,
-                                DecimalPrefixWidth(visible, width));
+                            var tab = lineTabFormats.GetValueOrDefault(index).Tab;
+                            if (PositionalPlacement(tab, cursor, width, availWidth, pf) is { RequiresNextLine: true })
+                            {
+                                y += lineH;
+                                cursor = pf.IndentLeftPt * PxPerPoint;
+                            }
+                            var plan = BuildTabPlacement(tab, cursor, width, availWidth, pf,
+                                _doc.Page.DefaultTabStopPt, DecimalPrefixWidth(visible, width));
                             if (plan.HasLeader && lineTabFormats.TryGetValue(index, out var tabFormat))
                                 _tabLeaderSpans.Add((_contentLeft + cursor, _contentLeft + plan.SegmentStartDip,
-                                    y, lineH, plan.Leader, tabFormat));
+                                    y, lineH, plan.Leader, tabFormat.Format));
                             cursor = plan.SegmentStartDip;
                         }
 
@@ -11147,9 +11158,12 @@ public sealed partial class DocumentView : Control
                     var decimalIndex = ParagraphTabStopLayoutPlanner.FindDecimalSeparator(following);
                     var width = MeasureRange(wordStart + 1, following.Length);
                     double? decimalOffset = decimalIndex < 0 ? null : MeasureRange(wordStart + 1, decimalIndex);
-                    var plan = ParagraphTabStopLayoutPlanner.BuildPlacementPlan(
-                        penX - x, width, pf.TabStops, _doc.Page.DefaultTabStopPt, PxPerPoint, decimalOffset);
-                    plan = ParagraphTabStopLayoutPlanner.ConstrainToLine(plan, penX - x, width, right - x);
+                    var tab = SliceNoteSpans(spans, wordStart, 1).FirstOrDefault().Source?.PositionalTab;
+                    if (lineHasContent && PositionalPlacement(tab, penX - x, width, availWidth, pf) is { RequiresNextLine: true })
+                        NextLine();
+                    var plan = BuildTabPlacement(tab, penX - x, width, availWidth, pf,
+                        _doc.Page.DefaultTabStopPt, decimalOffset);
+                    plan = ConstrainTabPlacement(plan, tab, penX - x, width, right - x);
                     var nextX = x + plan.SegmentStartDip;
                     if (emitItems && plan.HasLeader && nextX > penX)
                     {
@@ -12576,11 +12590,11 @@ public sealed partial class DocumentView : Control
                 index + 1, cells.Count, k => cells[k].Ch, k => advances[k],
                 k => cells[k].IsPageBreak || cells[k].IsColumnBreak);
             var absolutePen = pen + paragraphLeftInset + inset;
-            var plan = ParagraphTabStopLayoutPlanner.BuildPlacementPlan(
-                absolutePen, following.WidthDip, pf.TabStops, Math.Max(1, page.DefaultTabStopPt),
-                PxPerPoint, following.DecimalOffsetDip);
-            return ParagraphTabStopLayoutPlanner.ConstrainToLine(
-                plan, absolutePen, following.WidthDip, availableWidth + paragraphLeftInset).AdvanceDip;
+            var plan = BuildTabPlacement(cells[index].SourceRun?.PositionalTab, absolutePen,
+                following.WidthDip, availableWidth + paragraphLeftInset + pf.IndentRightPt * PxPerPoint,
+                pf, Math.Max(1, page.DefaultTabStopPt), following.DecimalOffsetDip);
+            return ConstrainTabPlacement(plan, cells[index].SourceRun?.PositionalTab,
+                absolutePen, following.WidthDip, availableWidth + paragraphLeftInset).AdvanceDip;
         }
 
         void AddLine(int from, int to)
@@ -12627,6 +12641,9 @@ public sealed partial class DocumentView : Control
                     textLeftInsetDip: paragraphLeftInset + inset);
             var lineAvailable = wrapPlan?.EffectiveTextWidthDip ?? lineAlignWidth;
             advances[index] = Advance(index, lineWidth, inset);
+            var positionalBreak = cells[index].Ch == '\t' && PositionalPlacement(cells[index].SourceRun?.PositionalTab,
+                lineWidth + paragraphLeftInset + inset, 0,
+                availableWidth + paragraphLeftInset + pf.IndentRightPt * PxPerPoint, pf) is { RequiresNextLine: true };
             var throughFit = supportsThroughFragments
                 && wrapPlan?.TextFragments is { Count: > 0 } fragments
                 ? bidiThrough
@@ -12637,12 +12654,14 @@ public sealed partial class DocumentView : Control
                 : null;
             if (index > lineStart
                 && !cells[index].IsTextElementContinuation
-                && (throughFit is { } fit ? fit.End < index + 1 : lineWidth + advances[index] > lineAvailable))
+                && (positionalBreak || (throughFit is { } fit ? fit.End < index + 1 : lineWidth + advances[index] > lineAvailable + 0.01 +
+                    (lineWidth + advances[index] > lineAvailable + 0.01 && HasMarginRightPositionalTab(cells, lineStart, index)
+                        ? Math.Max(0, pf.IndentRightPt * PxPerPoint) : 0))))
             {
                 var spaceBreakAt = lastBreak >= lineStart ? lastBreak + 1 : -1;
                 var automaticBreak = FindLatestAutomaticHyphenBreak(
                     lineStart, index, lineAvailable, advances, automaticHyphenWidths);
-                var useAutomaticHyphen = throughFit is null && ShouldUseAutomaticHyphenBreak(
+                var useAutomaticHyphen = !positionalBreak && throughFit is null && ShouldUseAutomaticHyphenBreak(
                     page,
                     consecutiveAutomaticHyphenLines,
                     automaticHyphenationText,
@@ -12651,7 +12670,7 @@ public sealed partial class DocumentView : Control
                     spaceBreakAt,
                     automaticBreak.BreakAt,
                     lineAvailable);
-                var breakAt = throughFit is { } fragmentFit
+                var breakAt = positionalBreak ? index : throughFit is { } fragmentFit
                     ? Math.Max(lineStart + 1, fragmentFit.End)
                     : useAutomaticHyphen
                     ? automaticBreak.BreakAt
@@ -13260,10 +13279,9 @@ public sealed partial class DocumentView : Control
             var following = ParagraphTabStopLayoutPlanner.MeasureFollowingSegment(
                 index + 1, cells.Count, k => cells[k].Ch, k => measured[k],
                 k => cells[k].IsPageBreak || cells[k].IsColumnBreak);
-            var plan = ParagraphTabStopLayoutPlanner.BuildPlacementPlan(
-                pen, following.WidthDip, pf.TabStops, defaultTabStopPt, PxPerPoint,
-                following.DecimalOffsetDip);
-            return ParagraphTabStopLayoutPlanner.ConstrainToLine(plan, pen, following.WidthDip, lineEnd).AdvanceDip;
+            var plan = BuildTabPlacement(cells[index].SourceRun?.PositionalTab, pen, following.WidthDip,
+                lineEnd + pf.IndentRightPt * PxPerPoint, pf, defaultTabStopPt, following.DecimalOffsetDip);
+            return ConstrainTabPlacement(plan, cells[index].SourceRun?.PositionalTab, pen, following.WidthDip, lineEnd).AdvanceDip;
         }
 
         while (i < cells.Count)
@@ -13366,6 +13384,8 @@ public sealed partial class DocumentView : Control
                                  (lineIndex  > 0 && indentFirst < 0) ? -indentFirst : 0.0;
             lineExtraInset += DropCapLineInset(lineIndex);
 
+            var positionalBreak = false;
+
             // AV-TAB: resolve tab advance lazily at the wrapping loop so measured[] reflects the
             // actual pen position at the time each tab is encountered on its line.
             // BP1 fix: pass pen position from the MARGIN (lineWidth + full indent) so tab stops
@@ -13373,6 +13393,9 @@ public sealed partial class DocumentView : Control
             if (cells[i].Ch == '\t' && reviewPolicy.IsRevisionTextVisible(cells[i].Revision))
             {
                 var delta = MirrorInsetDelta(PeekFirstLineContentY(firstLineHeight));
+                positionalBreak = PositionalPlacement(cells[i].SourceRun?.PositionalTab,
+                    lineWidth + paraLeftInset + delta + lineExtraInset, 0,
+                    availableWidth + paraLeftInset + delta + pf.IndentRightPt * PxPerPoint, pf) is { RequiresNextLine: true };
                 measured[i] = MeasureAlignedTabAdvance(i, lineWidth + paraLeftInset + delta + lineExtraInset,
                     availableWidth + paraLeftInset + delta);
             }
@@ -13399,12 +13422,14 @@ public sealed partial class DocumentView : Control
 
             if (!cells[i].IsTextElementContinuation && i > lineStart
                 && !(cells[i].SourceRun?.Ruby is not null && ReferenceEquals(cells[i].SourceRun, cells[i - 1].SourceRun))
-                && (throughFit is { } fit ? fit.End < i + 1 : lineWidth + measured[i] > lineAvail))
+                && (positionalBreak || (throughFit is { } fit ? fit.End < i + 1 : lineWidth + measured[i] > lineAvail + 0.01 +
+                    (lineWidth + measured[i] > lineAvail + 0.01 && HasMarginRightPositionalTab(cells, lineStart, i)
+                        ? Math.Max(0, pf.IndentRightPt * PxPerPoint) : 0))))
             {
                 var spaceBreakAt = lastBreak >= lineStart ? lastBreak + 1 : -1;
                 var automaticBreak = FindLatestAutomaticHyphenBreak(
                     lineStart, i, lineAvail, measured, automaticHyphenWidths);
-                var useAutomaticHyphen = throughFit is null && ShouldUseAutomaticHyphenBreak(
+                var useAutomaticHyphen = !positionalBreak && throughFit is null && ShouldUseAutomaticHyphenBreak(
                     _doc.Page,
                     consecutiveAutomaticHyphenLines,
                     automaticHyphenationText,
@@ -13413,7 +13438,7 @@ public sealed partial class DocumentView : Control
                     spaceBreakAt,
                     automaticBreak.BreakAt,
                     lineAvail);
-                var breakAt = throughFit is { } fragmentFit
+                var breakAt = positionalBreak ? i : throughFit is { } fragmentFit
                     ? Math.Max(lineStart + 1, fragmentFit.End)
                     : useAutomaticHyphen
                     ? automaticBreak.BreakAt
@@ -13457,6 +13482,10 @@ public sealed partial class DocumentView : Control
                         lastBreak = k;
                     lineWidth += measured[k];
                 }
+                if (positionalBreak && cells[i].Ch == '\t')
+                    measured[i] = MeasureAlignedTabAdvance(i, paraLeftInset + newLineExtraInset
+                        + MirrorInsetDelta(PeekFirstLineContentY(firstLineHeight)),
+                        availableWidth + paraLeftInset + MirrorInsetDelta(PeekFirstLineContentY(firstLineHeight)));
             }
 
             lineWidth += measured[i];
@@ -13605,11 +13634,15 @@ public sealed partial class DocumentView : Control
                     index + 1, cells.Count, k => cells[k].Ch, k => widths[k],
                     k => cells[k].IsPageBreak || cells[k].IsColumnBreak);
                 var pen = x - tabOrigin;
-                var plan = ParagraphTabStopLayoutPlanner.BuildPlacementPlan(
-                    pen, following.WidthDip, formatting.TabStops, defaultTabStopPt, PxPerPoint,
-                    following.DecimalOffsetDip);
-                plan = ParagraphTabStopLayoutPlanner.ConstrainToLine(
-                    plan, pen, following.WidthDip, fragments[^1].RightDip - tabOrigin);
+                if (index > from && PositionalPlacement(cells[index].SourceRun?.PositionalTab, pen,
+                    following.WidthDip, fragments[^1].RightDip - tabOrigin + formatting.IndentRightPt * PxPerPoint,
+                    formatting) is { RequiresNextLine: true })
+                    return Result(index);
+                var plan = BuildTabPlacement(cells[index].SourceRun?.PositionalTab, pen, following.WidthDip,
+                    fragments[^1].RightDip - tabOrigin + formatting.IndentRightPt * PxPerPoint,
+                    formatting, defaultTabStopPt, following.DecimalOffsetDip);
+                plan = ConstrainTabPlacement(plan, cells[index].SourceRun?.PositionalTab,
+                    pen, following.WidthDip, fragments[^1].RightDip - tabOrigin);
                 var target = tabOrigin + plan.SegmentStartDip;
                 var next = fragment;
                 while (next < fragments.Count && target >= fragments[next].RightDip)
@@ -14003,15 +14036,11 @@ public sealed partial class DocumentView : Control
 
                 // Target X in page space where the segment should land.
                 // BP1 fix: use tabOriginX (margin-relative) not contentOriginX (indent-relative).
-                var plan = ParagraphTabStopLayoutPlanner.BuildPlacementPlan(
-                    penPosInLine,
-                    following.WidthDip,
-                    pf.TabStops,
-                    lineDefaultTabStopPt,
-                    PxPerPoint,
-                    following.DecimalOffsetDip);
-                plan = ParagraphTabStopLayoutPlanner.ConstrainToLine(
-                    plan, penPosInLine, following.WidthDip, leftInset + effectiveWidth);
+                var plan = BuildTabPlacement(cells[c].SourceRun?.PositionalTab, penPosInLine,
+                    following.WidthDip, leftInset + availableWidth + pf.IndentRightPt * PxPerPoint,
+                    pf, lineDefaultTabStopPt, following.DecimalOffsetDip);
+                plan = ConstrainTabPlacement(plan, cells[c].SourceRun?.PositionalTab,
+                    penPosInLine, following.WidthDip, leftInset + effectiveWidth);
                 var segmentStartX = tabOriginX + plan.SegmentStartDip;
                 var leaderEnd = segmentStartX;
                 var leader = plan.Leader;
@@ -17165,6 +17194,8 @@ public sealed partial class DocumentView : Control
 
         var selection = NormalizedSelection();
         DrawNestedSelection(context);
+        if (ActiveTableDocumentEdgeSelection is { } edgeSelection)
+            DrawDocumentEdgeNestedSelection(context, edgeSelection);
         var visibleProofing = BuildVisibleProofingDiagnostics();
         var proofingOffsets = BuildProofingOffsetSet(visibleProofing);
         var cellProofingOffsets = BuildCellProofingOffsetSet(visibleProofing);
@@ -17200,7 +17231,12 @@ public sealed partial class DocumentView : Control
                     ContentControlShadeBrush,
                     new Rect(pc.X, pc.Y, Math.Max(1, pc.W), pc.LineHeight));
 
-            if ((selection is { } sel && IsWithin(sel, pc.Block, pc.Offset)) || IsCellGlyphSelected(pc))
+            var glyphSelected = ActiveTableDocumentEdgeSelection is { } edge
+                ? pc.IsCell ? IsDocumentEdgeTableGlyphSelected(pc, edge)
+                    : pc.Block >= 0 && pc.Block < _doc.Blocks.Count && _doc.Blocks[pc.Block] is Paragraph paragraph
+                        && EdgeParagraphCharacterSelected(edge, paragraph, pc.Offset)
+                : (selection is { } sel && IsWithin(sel, pc.Block, pc.Offset)) || IsCellGlyphSelected(pc);
+            if (glyphSelected)
                 context.FillRectangle(SelectionBrush, new Rect(pc.X, pc.Y, Math.Max(2, pc.W), pc.LineHeight));
             if (pc.Equation is not null && _caret == _equationSelectionCaret && ReferenceEquals(pc.Equation, _selectedEquation))
                 context.FillRectangle(SelectionBrush, new Rect(pc.X, pc.Y, Math.Max(2, pc.W), pc.LineHeight));
@@ -17307,7 +17343,7 @@ public sealed partial class DocumentView : Control
             }
 
             drawY += baselineOffsetDip;
-            if (pc.IsLegacyFormField && LegacyFormFieldShadingVisible)
+            if (ShouldDrawLegacyFormFieldShading(pc.IsLegacyFormField))
                 context.FillRectangle(LegacyFormFieldShadeBrush, new Rect(pc.X, pc.Y, Math.Max(1, pc.W), pc.LineHeight));
             if (!pc.IsBidiGlyph)
             {
@@ -22448,6 +22484,9 @@ public sealed partial class DocumentView : Control
 
     private bool TryGetCaretRect(out Rect rect)
     {
+        if (ActiveTableDocumentEdgeSelection is { FocusIndex: not null } projectedSelection
+            && TryProjectedEdgeCaretRect(projectedSelection, out rect))
+            return true;
         if (_nestedCaret is not null)
         {
             rect = NestedCaretRect() ?? default;
@@ -23431,6 +23470,8 @@ public sealed partial class DocumentView : Control
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
         EndTypingUndoGroup();
+        if (ActiveTableDocumentEdgeSelection is not null)
+            CollapseTableDocumentEdgeSelection(_tableDocumentEdgeSelection!.ToEnd);
         base.OnPointerPressed(e);
         _lineEdgeCaret = null;
 
@@ -24035,7 +24076,11 @@ public sealed partial class DocumentView : Control
     private long _typingTime;
     private object? _typingCaret;
 
-    public void EndTypingUndoGroup() => _typingVersion = 0;
+    public void EndTypingUndoGroup()
+    {
+        _typingVersion = 0;
+        _bus.EndTypingGroup();
+    }
 
     private object? CaptureTypingCaret()
     {
@@ -24073,32 +24118,47 @@ public sealed partial class DocumentView : Control
         if (string.IsNullOrEmpty(e.Text) || e.Text == "\r" || e.Text == "\n")
             return;
 
+        var initialBodyCharacter = _caret.Offset == 0 && NormalizedSelection() is null;
+        var inputBlock = _caret.Block;
         if (_shapeCaret is null && e.Text.Length == 1 && !CanFillLegacyFieldAtCaret() && TryAutoCorrect(e.Text[0]))
         {
-            EndTypingUndoGroup();
+            // Sentence capitalization of the first character belongs to the typing sequence.
+            if (initialBodyCharacter && _caret.Block == inputBlock && _caret.Offset == 1)
+                _bus.AdoptInitialTypingEdit(inputBlock, 1);
+            else
+                EndTypingUndoGroup();
             e.Handled = true;
             return;
         }
 
-        var singleCharacter = e.Text.Length == 1 && !char.IsControl(e.Text[0]);
-        var location = CaptureTypingCaret();
-        var before = _bus.HistoryVersion;
-        var now = Environment.TickCount64;
-        var adjacent = singleCharacter && location is not null && _typingVersion != 0 && before == _typingVersion
-            && location.Equals(_typingCaret) && now - _typingTime <= 1500;
-        InsertText(e.Text);
-        var after = _bus.HistoryVersion;
-        var end = CaptureTypingCaret();
-        if (singleCharacter && end is not null && after != before && !_bus.IsUndoGroupOpen)
+        if (_cellCaret is not null || _hfCaret is not null || _shapeCaret is not null || _nestedCaret is not null)
         {
-            if (adjacent)
-                _bus.TryCoalesceTyping(before, after);
-            _typingVersion = _bus.HistoryVersion;
-            _typingCaret = end;
-            _typingTime = now;
+            _bus.EndTypingGroup();
+            var singleCharacter = e.Text.Length == 1 && !char.IsControl(e.Text[0]);
+            var location = CaptureTypingCaret();
+            var before = _bus.HistoryVersion;
+            var now = Environment.TickCount64;
+            var adjacent = singleCharacter && location is not null && _typingVersion != 0 && before == _typingVersion
+                && location.Equals(_typingCaret) && now - _typingTime <= 1500;
+            InsertText(e.Text);
+            var after = _bus.HistoryVersion;
+            var end = CaptureTypingCaret();
+            if (singleCharacter && end is not null && after != before && !_bus.IsUndoGroupOpen)
+            {
+                if (adjacent)
+                    _bus.TryCoalesceTyping(before, after);
+                _typingVersion = _bus.HistoryVersion;
+                _typingCaret = end;
+                _typingTime = now;
+            }
+            else
+                EndTypingUndoGroup();
         }
         else
-            EndTypingUndoGroup();
+        {
+            _typingVersion = 0;
+            InsertUserText(e.Text);
+        }
         e.Handled = true;
     }
 
@@ -24270,6 +24330,71 @@ public sealed partial class DocumentView : Control
         { BeginEditEquation(); e.Handled = true; return; }
         var shift = (e.KeyModifiers & KeyModifiers.Shift) != 0;
         var ctrl = (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta)) != 0;
+        if (ctrl && shift && (e.KeyModifiers & KeyModifiers.Alt) == 0
+            && e.Key is Key.Home or Key.End && _hfCaret is null && _shapeCaret is null
+            && SelectTableCaretToDocumentEdge(e.Key == Key.End))
+        {
+            e.Handled = true;
+            return;
+        }
+        if (ActiveTableDocumentEdgeSelection is { } edgeSelection
+            && e.Key is Key.Left or Key.Right or Key.Up or Key.Down or Key.Home or Key.End or Key.PageUp or Key.PageDown)
+        {
+            if (shift && (e.KeyModifiers & KeyModifiers.Alt) == 0
+                && ExtendTableDocumentEdgeHorizontally(e.Key, ctrl))
+            {
+                e.Handled = true;
+                return;
+            }
+            if (shift && ctrl && (e.KeyModifiers & KeyModifiers.Alt) == 0
+                && e.Key is Key.Up or Key.Down && ExtendTableDocumentEdgeByParagraph(e.Key == Key.Down))
+            {
+                e.Handled = true;
+                return;
+            }
+            if (shift && !ctrl && (e.KeyModifiers & KeyModifiers.Alt) == 0
+                && e.Key is Key.Up or Key.Down && ExtendTableDocumentEdgeVertically(e.Key == Key.Down))
+            {
+                e.Handled = true;
+                return;
+            }
+            if (shift && !ctrl && (e.KeyModifiers & KeyModifiers.Alt) == 0
+                && e.Key is Key.Home or Key.End && ExtendTableDocumentEdgeToLineEdge(e.Key == Key.End))
+            {
+                e.Handled = true;
+                return;
+            }
+            if (shift && !ctrl && (e.KeyModifiers & KeyModifiers.Alt) == 0
+                && e.Key is Key.PageUp or Key.PageDown && ExtendTableDocumentEdgeByPage(e.Key == Key.PageDown))
+            {
+                e.Handled = true;
+                return;
+            }
+            // Left/right collapse to the corresponding endpoint. Other navigation starts at
+            // the active document edge so it cannot interpret the virtual table anchor as a whole table.
+            if (!shift && e.Key is Key.Left or Key.Right && !ctrl)
+            {
+                CollapseTableDocumentEdgeSelection(e.Key == Key.Right);
+                e.Handled = true;
+                return;
+            }
+            CollapseTableDocumentEdgeSelection(edgeSelection.ToEnd);
+        }
+        if (ctrl && (e.Key is Key.Up or Key.Down)
+            && (e.KeyModifiers & KeyModifiers.Alt) == 0
+            && _hfCaret is null && _shapeCaret is null
+            && MoveCaretByParagraph(e.Key == Key.Down, shift))
+        {
+            e.Handled = true;
+            return;
+        }
+        if (e.Key is Key.PageUp or Key.PageDown && !ctrl
+            && (e.KeyModifiers & KeyModifiers.Alt) == 0 && _hfCaret is null && _shapeCaret is null
+            && MoveCaretByPage(e.Key == Key.PageDown, shift))
+        {
+            e.Handled = true;
+            return;
+        }
         if (ctrl && !shift && e.Key is Key.Home or Key.End
             && _hfCaret is null && _shapeCaret is null)
         {
@@ -27172,6 +27297,13 @@ public sealed partial class DocumentView : Control
         if (NormalizedSelection() is not { } sel)
             return;
 
+        if (ActiveTableDocumentEdgeSelection is { } edge)
+        {
+            if (DeleteTableDocumentEdgeSelection(edge) && pruneAnchors)
+                PruneOrphanedCommentAndNoteAnchorsIfAny();
+            return;
+        }
+
         if (IsTableBoundaryBodySelection && !IsWholeBodyTableSelection)
         {
             if (SelectionReachesLockedContentControl(sel)) return;
@@ -27358,10 +27490,10 @@ public sealed partial class DocumentView : Control
         ApplyRunFormatting(f => f with { HighlightColorHex = string.IsNullOrWhiteSpace(colorHex) ? null : colorHex });
 
     public void SetCharacterBorder(ParagraphBorder? border) =>
-        ApplyCharacterFormattingToParagraphs(f => f with { CharacterBorder = border });
+        ApplyCharacterDecoration(f => f with { CharacterBorder = border });
 
     public void SetCharacterShading(string? colorHex, ShadingPattern pattern = ShadingPattern.Clear) =>
-        ApplyCharacterFormattingToParagraphs(f => f with
+        ApplyCharacterDecoration(f => f with
         {
             CharacterShadingHex = string.IsNullOrWhiteSpace(colorHex) ? null : colorHex,
             CharacterShadingPattern = string.IsNullOrWhiteSpace(colorHex) ? ShadingPattern.Clear : pattern,
@@ -29182,9 +29314,9 @@ public sealed partial class DocumentView : Control
     /// </summary>
     public void InsertEndnote(string text = "") => InsertNote(text, footnote: false);
 
-    public void ReplaceNoteContent(int id, bool footnote, IReadOnlyList<Paragraph> paragraphs)
+    public void ReplaceNoteContent(int id, bool footnote, IReadOnlyList<Block> blocks)
     {
-        ReferenceEdits.ReplaceNoteContent(id, footnote, paragraphs);
+        ReferenceEdits.ReplaceNoteContent(id, footnote, blocks);
     }
 
     public void DeleteNote(int id, bool footnote) =>
@@ -32063,6 +32195,9 @@ public sealed partial class DocumentView : Control
 
     private IReadOnlyList<DocumentFormattingTextRange> SelectionFormattingRanges()
     {
+        if (ActiveTableDocumentEdgeSelection is { } edge)
+            return DocumentEdgeFormattingRanges(edge);
+
         var ranges = new List<DocumentFormattingTextRange>();
 
         if (IsWholeBodyTableSelection)
@@ -32261,6 +32396,8 @@ public sealed partial class DocumentView : Control
     {
         get
         {
+            if (ActiveTableDocumentEdgeSelection is { } edge)
+                return edge.Text[edge.Start..edge.End];
             if (_shapeCaret is not null)
                 return ShapeSelectedText();
             if (_nestedCaret is not null)
@@ -32373,6 +32510,7 @@ public sealed partial class DocumentView : Control
     {
         get
         {
+            if (ActiveTableDocumentEdgeSelection is not null) return false;
             if (_cellCaret is not null || _nestedCaret is not null || _hfCaret is not null
                 || _shapeCaret is not null || _doc.Blocks.Count == 0
                 || NormalizedSelection() is not { } selection
@@ -32444,6 +32582,7 @@ public sealed partial class DocumentView : Control
 
     private bool IsSelectedWholeTableBlock(int blockIndex)
     {
+        if (ActiveTableDocumentEdgeSelection is { } edge && edge.Block == blockIndex) return false;
         if (_cellCaret is not null || _nestedCaret is not null || _hfCaret is not null || _shapeCaret is not null
             || blockIndex < 0 || blockIndex >= _doc.Blocks.Count || _doc.Blocks[blockIndex] is not Table
             || NormalizedSelection() is not { } selection)
@@ -32480,6 +32619,7 @@ public sealed partial class DocumentView : Control
         var ownsGroup = !_bus.IsUndoGroupOpen;
         var caret = _caret;
         var anchor = _selectionAnchor;
+        var edgeSelection = _tableDocumentEdgeSelection;
         if (ownsGroup) _bus.BeginUndoGroup();
         var completed = false;
         try
@@ -32499,6 +32639,7 @@ public sealed partial class DocumentView : Control
                     _bus.RollbackUndoGroup();
                     _caret = caret;
                     _selectionAnchor = anchor;
+                    _tableDocumentEdgeSelection = edgeSelection;
                     InvalidateLayoutAndVisual();
                 }
             }
@@ -32507,6 +32648,7 @@ public sealed partial class DocumentView : Control
 
     public void SelectAllText()
     {
+        _tableDocumentEdgeSelection = null;
         if (_shapeCaret is not null)
         {
             SelectAllShapeText();
@@ -34294,7 +34436,8 @@ public sealed partial class DocumentView : Control
                     Control: run.Control,
                     IsLegacyFormField: run.ComplexField?.FormField is not null,
                     Equation: run.Equation, EquationRun: run.Equation is null ? null : run,
-                    RubyRun: run.Ruby is null ? null : run, SourceRun: run.Ruby is null ? null : run));
+                    RubyRun: run.Ruby is null ? null : run,
+                    SourceRun: run.Ruby is null && run.PositionalTab is null ? null : run));
         }
         return cells;
     }
@@ -34555,6 +34698,17 @@ public sealed partial class DocumentView : Control
         var i = 0;
         while (i < cells.Count)
         {
+            if (cells[i] is { Ch: '\t', SourceRun.PositionalTab: not null } tabCell)
+            {
+                var tabRun = DocumentModelCloner.CloneRun(tabCell.SourceRun!, RevisionClonePolicy.Preserve);
+                tabRun.Formatting = tabCell.Fmt;
+                tabRun.Revision = tabCell.Revision;
+                tabRun.RevisionAuthor = tabCell.RevisionAuthor;
+                tabRun.RevisionDateXml = tabCell.RevisionDateXml;
+                paragraph.Runs.Add(tabRun);
+                i++;
+                continue;
+            }
             if (cells[i].RubyRun is { } rubyRun)
             {
                 var cell = cells[i];

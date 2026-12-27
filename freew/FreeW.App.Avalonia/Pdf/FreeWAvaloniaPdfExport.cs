@@ -22,7 +22,7 @@ public sealed record FreeWAvaloniaPdfExportResult(
 /// </summary>
 public static class FreeWAvaloniaPdfExport
 {
-    public static FreeWAvaloniaPdfExportResult Save(DocumentView view, Stream stream)
+    public static FreeWAvaloniaPdfExportResult Save(DocumentView view, Stream stream, string? documentTitle = null)
     {
         ArgumentNullException.ThrowIfNull(view);
         ArgumentNullException.ThrowIfNull(stream);
@@ -30,6 +30,10 @@ public static class FreeWAvaloniaPdfExport
             throw new ArgumentException("PDF export requires a writable stream.", nameof(stream));
 
         var document = view.BuildPdfContent();
+        // The desktop exporter uses the current document display name for the PDF title.
+        // Keep the document's own properties when a caller has no display name.
+        if (!string.IsNullOrWhiteSpace(documentTitle))
+            document = document with { Properties = (document.Properties ?? new PdfDocumentProperties()) with { Title = documentTitle } };
         return Write(document, stream);
     }
 

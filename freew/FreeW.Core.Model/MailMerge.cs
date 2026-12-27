@@ -3264,8 +3264,7 @@ public static class MailMerge
             {
                 HasAutomaticReferenceMark = footnote.HasAutomaticReferenceMark
             };
-            foreach (var paragraph in footnote.Content)
-                clone.Content.Add((Paragraph)cloneBlock(paragraph));
+            NoteStory.Copy(footnote.Content, footnote.StoryBlocks, clone.Content, clone.StoryBlocks, cloneBlock);
             target.Footnotes[id] = clone;
         }
 
@@ -3275,8 +3274,7 @@ public static class MailMerge
             {
                 HasAutomaticReferenceMark = endnote.HasAutomaticReferenceMark
             };
-            foreach (var paragraph in endnote.Content)
-                clone.Content.Add((Paragraph)cloneBlock(paragraph));
+            NoteStory.Copy(endnote.Content, endnote.StoryBlocks, clone.Content, clone.StoryBlocks, cloneBlock);
             target.Endnotes[id] = clone;
         }
 
@@ -3299,6 +3297,7 @@ public static class MailMerge
     {
         var clone = new Comment(source.Id)
         {
+            ParagraphId = source.ParagraphId,
             Author = source.Author,
             Initials = source.Initials,
             DateXml = source.DateXml,

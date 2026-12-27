@@ -182,6 +182,7 @@ public sealed class MainWindowShellFrameTests
             section = window.SectionStatusForTests;
             counts = window.CountsStatusForTests;
             dataFolder = window.DataFolderStatusForTests;
+            Assert.Equal(!OperatingSystem.IsMacOS(), window.DataFolderStatusVisibleForTests);
             controlNames = window.StatusViewControlsForTests
                 .Select(control => global::Avalonia.Automation.AutomationProperties.GetName(control) ?? string.Empty)
                 .ToArray();
