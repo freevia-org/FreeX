@@ -16,6 +16,37 @@ public static class SvgIconRasterizer
             ?? throw new InvalidDataException($"The selected SVG cannot be rendered: {path}");
     }
 
+    /// <summary>Loads SVG bytes as a native Avalonia drawing for vector UI presentation.</summary>
+    public static DrawingImage LoadBytes(byte[] svgBytes)
+    {
+        ArgumentNullException.ThrowIfNull(svgBytes);
+        return SvgIconParser.TryParseBytes(svgBytes)
+            ?? throw new InvalidDataException("The selected SVG cannot be rendered.");
+    }
+
+    /// <summary>Rasterizes SVG bytes to a centered PNG fallback while retaining the source bytes separately.</summary>
+    public static byte[] RasterizeBytesToPng(byte[] svgBytes, int pixelSize = 256)
+    {
+        ArgumentNullException.ThrowIfNull(svgBytes);
+        if (pixelSize is < 16 or > 4096)
+            throw new ArgumentOutOfRangeException(nameof(pixelSize));
+
+        var drawing = LoadBytes(svgBytes);
+        var logicalSize = GetLogicalSize(svgBytes);
+        var scale = pixelSize / Math.Max(logicalSize.Width, logicalSize.Height);
+        var pixelWidth = Math.Clamp((int)Math.Round(logicalSize.Width * scale), 1, pixelSize);
+        var pixelHeight = Math.Clamp((int)Math.Round(logicalSize.Height * scale), 1, pixelSize);
+        return RasterizeToPngCore(drawing, pixelWidth, pixelHeight, Stretch.Fill);
+    }
+
+    /// <summary>Returns the authored size used as the inserted picture's logical size.</summary>
+    public static Size GetLogicalSize(byte[] svgBytes)
+    {
+        ArgumentNullException.ThrowIfNull(svgBytes);
+        return SvgIconParser.TryGetLogicalSize(svgBytes)
+            ?? throw new InvalidDataException("The selected SVG has no usable dimensions.");
+    }
+
     /// <summary>
     /// Loads an SVG using only its painted bounds. WPF's thumbnail rasterizer draws a
     /// <c>DrawingImage</c> into the requested bitmap rectangle, so narrow artwork is

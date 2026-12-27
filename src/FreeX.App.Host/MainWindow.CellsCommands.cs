@@ -514,6 +514,9 @@ public partial class MainWindow
 
     private void CopyFromAbove(CopyFromAboveMode mode)
     {
+        if (!TryCommitPendingSpellCheckEdit())
+            return;
+
         if (SheetGrid.SelectedRange?.Start is not { } selectionStart)
             return;
 
@@ -521,15 +524,10 @@ public partial class MainWindow
 
         var sheet = _workbook.GetSheet(_currentSheetId);
         if (sheet is null ||
-            CopyFromAbovePlanner.CreateEdit(sheet, target, mode) is not { } edit)
+            CopyFromAboveEditPlanner.CreateText(sheet, target, mode, _options.UseR1C1ReferenceStyle) is not { } text)
             return;
 
-        if (!TryExecuteEditCells([edit], mode == CopyFromAboveMode.Value ? "Copy Value from Above" : "Copy Formula from Above"))
-            return;
-
-        FormulaBar.Text = FormatFormulaBarText(_workbook.GetSheet(_currentSheetId)?.GetCell(target), target);
-        UpdateViewport();
-        RefreshStatusBar();
+        BeginFormulaBarFormulaEdit(text);
     }
 
     private void ApplyFontToggleShortcut(FontToggleShortcut shortcut)

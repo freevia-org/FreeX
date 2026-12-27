@@ -26,6 +26,21 @@ namespace FreeW.App.Avalonia.Tests;
 /// </summary>
 public sealed class DocumentViewNoteRenderTests
 {
+    [Fact]
+    public async Task FootnoteSeparator_UsesSharedTwoInchWidth()
+    {
+        var ran = await OnUiThread(() =>
+        {
+            var view = new DocumentView();
+            view.LoadDocument(DocWithFootnote(1, "Footnote text."));
+            view.Measure(new Size(816, 1200));
+            var separator = view.NoteSeparators.Single();
+            (separator.X2 - separator.X1).Should().BeApproximately(
+                DocumentNoteRegionPlanner.FootnoteSeparatorWidthDip, 0.01);
+        });
+        Assert.True(ran);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

@@ -12,6 +12,10 @@ public sealed partial class MainWindow
 
     internal Task InsertPictureFromFileForTestAsync() => InsertPictureFromFileAsync();
 
+    internal Task InsertIconGalleryForTestAsync() => InsertIconGalleryAsync();
+
+    internal Task InsertWordArtForTestAsync() => InsertWordArtAsync();
+
     internal Task ChooseSheetBackgroundForTestAsync() => ChooseSheetBackgroundAsync();
 
     internal Task ShowInsertObjectForTestAsync() => ShowInsertObjectDialogAsync();

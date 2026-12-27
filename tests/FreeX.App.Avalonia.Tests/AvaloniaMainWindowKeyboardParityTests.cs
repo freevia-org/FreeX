@@ -214,6 +214,9 @@ public sealed class AvaloniaMainWindowKeyboardParityTests
             if (grouped)
                 session.SelectAllVisibleSheets();
             await Press(window, Key.OemQuotes, KeyModifiers.Control | (valueOnly ? KeyModifiers.Shift : KeyModifiers.None));
+            session.FormulaEditAddress.Should().Be(target);
+            sheet.GetValue(target).Should().Be(BlankValue.Instance);
+            window.RaiseFormulaBoxKeyDownForTest(new KeyEventArgs { Key = Key.Enter, KeyModifiers = KeyModifiers.None });
             sheet.GetValue(target).Should().Be(new NumberValue(2));
             sheet.GetCell(target)!.FormulaText.Should().Be(valueOnly ? null : "1+1");
             other.GetValue(otherTarget).Should().Be(grouped ? new NumberValue(2) : new TextValue("original"));
@@ -237,11 +240,17 @@ public sealed class AvaloniaMainWindowKeyboardParityTests
             var formulaTarget = new CellAddress(sheet.Id, 2, 1);
             window.Session.SelectCell(formulaTarget);
             await Press(window, Key.OemQuotes, KeyModifiers.Control);
+            window.Session.FormulaEditAddress.Should().Be(formulaTarget);
+            sheet.GetCell(formulaTarget).Should().BeNull();
+            window.RaiseFormulaBoxKeyDownForTest(new KeyEventArgs { Key = Key.Enter, KeyModifiers = KeyModifiers.None });
             sheet.GetCell(formulaTarget)!.FormulaText.Should().Be("1+1");
 
             var valueTarget = new CellAddress(sheet.Id, 3, 1);
             window.Session.SelectCell(valueTarget);
             await Press(window, Key.OemQuotes, KeyModifiers.Control | KeyModifiers.Shift);
+            window.Session.FormulaEditAddress.Should().Be(valueTarget);
+            sheet.GetValue(valueTarget).Should().Be(BlankValue.Instance);
+            window.RaiseFormulaBoxKeyDownForTest(new KeyEventArgs { Key = Key.Enter, KeyModifiers = KeyModifiers.None });
             sheet.GetCell(valueTarget)!.FormulaText.Should().BeNull();
             sheet.GetValue(valueTarget).Should().Be(new NumberValue(2));
 

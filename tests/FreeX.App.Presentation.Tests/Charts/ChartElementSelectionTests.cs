@@ -146,6 +146,43 @@ public sealed class ChartElementSelectionTests
     }
 
     [Fact]
+    public void Minor_gridlines_are_selectable_and_deleted_without_removing_major_gridlines()
+    {
+        var (chart, layout, map) = Build(ChartType.Column, c =>
+        {
+            c.ShowYAxisMinorGridlines = true;
+            c.YAxisMinorUnit = 1;
+        });
+        var major = layout.ValueAxis!.Ticks;
+        var minor = layout.ValueAxis.MinorTicks!.First(t =>
+            t.Position > layout.PlotArea.Top + 4 && t.Position < layout.PlotArea.Bottom - 4 &&
+            major.All(m => Math.Abs(m.Position - t.Position) > 3));
+        var element = new ChartElementRef(ChartElementKind.ValueMinorGridlines);
+        map.HitTest(new LayoutPoint(layout.PlotArea.Left + 8, minor.Position)).Should().Be(element);
+        var deletion = ChartElementCommandPlanner.PlanDelete(chart, element).Options!;
+        deletion.ShowYAxisMinorGridlines.Should().BeFalse();
+        deletion.ShowYAxisMajorGridlines.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(ChartType.Column, ChartElementKind.CategoryMinorGridlines, true)]
+    [InlineData(ChartType.Column, ChartElementKind.ValueMinorGridlines, false)]
+    [InlineData(ChartType.Bar, ChartElementKind.CategoryMinorGridlines, false)]
+    [InlineData(ChartType.Bar, ChartElementKind.ValueMinorGridlines, true)]
+    public void Minor_gridline_pane_and_delete_target_the_correct_axis(ChartType type, ChartElementKind kind, bool horizontal)
+    {
+        var chart = Chart(type);
+        var element = new ChartElementRef(kind);
+        var pane = ChartFormatPanePlanner.Build(chart, element);
+        pane.Rows.Should().Contain(r => r.Id == ChartFormatPanePlanner.RowMinorGridlines);
+        var enable = ChartFormatPanePlanner.Plan(chart, element, ChartFormatPanePlanner.RowMinorGridlines, "true")!;
+        var disable = ChartElementCommandPlanner.PlanDelete(chart, element).Options!;
+        (horizontal ? enable.ShowXAxisMinorGridlines : enable.ShowYAxisMinorGridlines).Should().BeTrue();
+        (horizontal ? disable.ShowXAxisMinorGridlines : disable.ShowYAxisMinorGridlines).Should().BeFalse();
+        (horizontal ? enable.ShowYAxisMinorGridlines : enable.ShowXAxisMinorGridlines).Should().BeNull();
+    }
+
+    [Fact]
     public void Click_on_axis_label_gutters_selects_the_axis()
     {
         var (_, layout, map) = Build(ChartType.Column);

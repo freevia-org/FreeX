@@ -603,7 +603,8 @@ public partial class MainWindow
             sheet,
             SheetGrid.SelectedRange,
             request => ApplyPageSetupRangeSelection(dialog, request),
-            openPlan.InitialFocusTarget) { Owner = this };
+            openPlan.InitialFocusTarget,
+            _options.UseR1C1ReferenceStyle) { Owner = this };
         if (dialog.ShowDialog() != true)
             return;
 

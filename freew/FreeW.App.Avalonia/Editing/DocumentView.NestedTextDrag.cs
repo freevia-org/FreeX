@@ -102,7 +102,8 @@ public sealed partial class DocumentView
                 && _nestedAnchorParagraph == drag.AnchorParagraph,
             () => _nestedTextDrag = null,
             () => _nestedTextDrag = drag,
-            () => EditNestedText(string.Empty, delete: true));
+            () => EditNestedText(string.Empty, delete: true),
+            CommitNestedTextDrag);
     }
 
     private void CancelNestedTextDrag()

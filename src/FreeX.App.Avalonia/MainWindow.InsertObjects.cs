@@ -10,6 +10,7 @@ using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using Avalonia.Platform.Storage;
 
+using Free.Shared.Ribbon.Avalonia;
 using Free.Shared.Shell.Avalonia;
 using FreeX.App.Presentation.DrawingUI;
 using FreeX.App.Presentation.Dialogs;
@@ -82,7 +83,7 @@ public sealed partial class MainWindow
     private static readonly FilePickerFileType PictureFileType =
         AvaloniaFilePickerTypeAdapter.CreateFileType(
             "Images",
-            ["*.png", "*.jpg", "*.jpeg", "*.gif", "*.bmp", "*.webp", "*.tif", "*.tiff"],
+            ["*.png", "*.jpg", "*.jpeg", "*.gif", "*.bmp", "*.webp", "*.tif", "*.tiff", "*.svg"],
             ["image/*"]);
 
     // Keep the native item alive through its read without implementing Avalonia's non-client interfaces.
@@ -179,7 +180,8 @@ public sealed partial class MainWindow
         if (file is null || !IsPicturePickerTargetCurrent(target))
             return;
 
-        var contentType = InsertPictureCommandFactory.ContentTypeForPath(file.Name);
+        var isSvg = string.Equals(Path.GetExtension(file.Name), ".svg", StringComparison.OrdinalIgnoreCase);
+        var contentType = isSvg ? "image/png" : InsertPictureCommandFactory.ContentTypeForPath(file.Name);
         if (contentType is null)
         {
             ShowEditIssue(UiText.Get("InsertLoc_UnsupportedImageFormat"));
@@ -203,13 +205,50 @@ public sealed partial class MainWindow
             return;
         }
 
-        var imageBytes = readResult.Bytes;
-        var size = DecodePictureSize(imageBytes);
+        if (isSvg)
+            InsertSvgPicture(target, readResult.Bytes);
+        else
+            InsertPictureBytes(target, readResult.Bytes, contentType, DecodePictureSize(readResult.Bytes));
+    }
+
+    /// <summary>
+    /// Inserts an SVG the way Excel stores one: a PNG rasterization for display, with the vector original
+    /// beside it. <paramref name="maximumDimension"/> scales the longer side (icons); null keeps the SVG's
+    /// own size (pictures).
+    /// </summary>
+    private void InsertSvgPicture(PicturePickerTarget target, byte[] svgBytes, double? maximumDimension = null)
+    {
+        byte[] png;
+        PictureInsertionSize? size;
+        try
+        {
+            png = SvgIconRasterizer.RasterizeBytesToPng(svgBytes);
+            var logical = SvgIconRasterizer.GetLogicalSize(svgBytes);
+            var scale = maximumDimension is { } maximum ? maximum / Math.Max(logical.Width, logical.Height) : 1d;
+            size = PictureInsertionPlacementPlanner.NormalizeSize(logical.Width * scale, logical.Height * scale);
+        }
+        catch (InvalidDataException ex)
+        {
+            ShowEditIssue(UiText.Format("InsertLoc_CouldNotReadImage", ex.Message));
+            return;
+        }
+
+        InsertPictureBytes(target, png, "image/png", size, svgBytes);
+    }
+
+    private void InsertPictureBytes(
+        PicturePickerTarget target,
+        byte[] imageBytes,
+        string contentType,
+        PictureInsertionSize? size,
+        byte[]? svgImageBytes = null)
+    {
+        var session = target.Session;
         var anchor = target.Address;
         // Keep the active sheet first for the grouped command and its selection.
         var commands = target.SheetIds.OrderBy(id => id == anchor.Sheet ? 0 : 1)
             .Select(sheetId => PictureInsertionPlacementPlanner.CreateInsertPictureCommand(
-                sheetId, new CellAddress(sheetId, anchor.Row, anchor.Col), imageBytes, contentType, size))
+                sheetId, new CellAddress(sheetId, anchor.Row, anchor.Col), imageBytes, contentType, size, svgImageBytes))
             .ToArray();
         IWorkbookCommand command = commands.Length == 1
             ? commands[0]
