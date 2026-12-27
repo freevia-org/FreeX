@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
 using System.Xml.Linq;
 using Avalonia;
 using Avalonia.Media;
@@ -70,39 +71,93 @@ internal static class SvgIconParser
     {
         try
         {
-            var doc = XDocument.Load(filePath);
-            var root = doc.Root;
-            if (root is null)
-                return null;
-
-            var viewBox = ReadViewBox(root);
-
-            var group = new DrawingGroup();
-            var inherited = SvgPaint.CreateRoot(monochromeBrush);
-            foreach (var child in root.Elements())
-                ParseElement(child, group, inherited);
-
-            if (group.Children.Count == 0)
-                return null;
-
-            // A transparent backing rect over the full viewBox pins the drawing's bounds to the design
-            // square so Uniform stretch scales consistently regardless of the painted content extent.
-            if (includeViewBoxBounds && viewBox is { } box)
-            {
-                var backing = new GeometryDrawing
-                {
-                    Brush = Brushes.Transparent,
-                    Geometry = new RectangleGeometry(box),
-                };
-                group.Children.Insert(0, backing);
-            }
-
-            return new DrawingImage { Drawing = group };
+            return TryParseDocument(XDocument.Load(filePath), monochromeBrush, includeViewBoxBounds);
         }
         catch
         {
             return null;
         }
+    }
+
+    internal static DrawingImage? TryParseBytes(byte[] svgBytes)
+    {
+        ArgumentNullException.ThrowIfNull(svgBytes);
+        try
+        {
+            using var stream = new MemoryStream(svgBytes, writable: false);
+            return TryParseDocument(XDocument.Load(stream), monochromeBrush: null, includeViewBoxBounds: true);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// The drawing's intended size: its viewBox proportions, scaled to an authored width or height
+    /// (a plain or px length) when there is one.
+    /// </summary>
+    internal static Size? TryGetLogicalSize(byte[] svgBytes)
+    {
+        ArgumentNullException.ThrowIfNull(svgBytes);
+        try
+        {
+            using var stream = new MemoryStream(svgBytes, writable: false);
+            var root = XDocument.Load(stream).Root;
+            var viewBox = root is null ? null : ReadViewBox(root);
+            if (viewBox is not { Width: > 0, Height: > 0 } bounds)
+                return null;
+
+            var scale = ReadPixelLength(root!, "width") is { } width ? width / bounds.Width
+                : ReadPixelLength(root!, "height") is { } height ? height / bounds.Height
+                : 1d;
+            var size = new Size(bounds.Width * scale, bounds.Height * scale);
+            return double.IsFinite(size.Width) && double.IsFinite(size.Height) ? size : null;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static double? ReadPixelLength(XElement root, string attribute)
+    {
+        var text = root.Attribute(attribute)?.Value.Trim() ?? string.Empty;
+        if (text.EndsWith("px", StringComparison.OrdinalIgnoreCase))
+            text = text[..^2];
+        return double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var value) &&
+            double.IsFinite(value) && value > 0 ? value : null;
+    }
+
+    private static DrawingImage? TryParseDocument(XDocument doc, IBrush? monochromeBrush, bool includeViewBoxBounds)
+    {
+        var root = doc.Root;
+        if (root is null)
+            return null;
+
+        var viewBox = ReadViewBox(root);
+
+        var group = new DrawingGroup();
+        var inherited = SvgPaint.CreateRoot(monochromeBrush);
+        foreach (var child in root.Elements())
+            ParseElement(child, group, inherited);
+
+        if (group.Children.Count == 0)
+            return null;
+
+        // A transparent backing rect over the full viewBox pins the drawing's bounds to the design
+        // square so Uniform stretch scales consistently regardless of the painted content extent.
+        if (includeViewBoxBounds && viewBox is { } box)
+        {
+            var backing = new GeometryDrawing
+            {
+                Brush = Brushes.Transparent,
+                Geometry = new RectangleGeometry(box),
+            };
+            group.Children.Insert(0, backing);
+        }
+
+        return new DrawingImage { Drawing = group };
     }
 
     private static void ParseElement(XElement element, DrawingGroup parent, SvgPaint inherited)
