@@ -29,7 +29,7 @@ public sealed class ApplyCitationStyleCommand(CitationStyle style) : IDocumentCo
         {
             _previousStyle = document.BibliographyStyle;
             _previousCitationResults = EnumerateRuns(document)
-                .Where(run => run.ComplexField is { Keyword: "CITATION", IsLocked: false })
+                .Where(run => run.ComplexField is { Keyword: "CITATION" or "BIBLIOGRAPHY", IsLocked: false })
                 .Select(run => (run, run.Text))
                 .ToList();
             _previousBibliography = document.Blocks
@@ -43,8 +43,14 @@ public sealed class ApplyCitationStyleCommand(CitationStyle style) : IDocumentCo
         document.BibliographyStyle = style;
         foreach (var run in EnumerateRuns(document))
         {
-            if (run.ComplexField is { Keyword: "CITATION", IsLocked: false } field)
-                run.Text = Citations.ResolveCitationField(document, field, run.Text);
+            if (run.ComplexField is not { Keyword: "CITATION" or "BIBLIOGRAPHY", IsLocked: false } field)
+                continue;
+            run.Text = field.Keyword switch
+            {
+                "CITATION" => Citations.ResolveCitationField(document, field, run.Text),
+                "BIBLIOGRAPHY" => Citations.ResolveBibliographyField(document, field, run.Text),
+                _ => run.Text
+            };
         }
 
         RefreshExistingBibliography(document);
