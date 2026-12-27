@@ -31,13 +31,21 @@ public sealed partial class DocumentView
         // Section-scoped commands use the body caret's block. Keep it in the section being viewed
         // while the actual editing caret addresses the persisted owner of the linked slot.
         var blockSections = HeaderFooterPagePlanner.MapBlocksToSections(_doc.Blocks, _doc.Sections.Count);
+        var fallbackBlock = -1;
         for (var block = 0; block < blockSections.Length; block++)
         {
-            if (blockSections[block] != next || _doc.Blocks[block] is not Paragraph)
+            if (blockSections[block] != next)
+                continue;
+            if (fallbackBlock < 0)
+                fallbackBlock = block;
+            if (_doc.Blocks[block] is not Paragraph)
                 continue;
             MoveCaretToBlock(block, 0);
+            fallbackBlock = -1;
             break;
         }
+        if (fallbackBlock >= 0)
+            MoveCaretToBlock(fallbackBlock, 0);
 
         PlaceCaretInHeaderFooter(target, 0);
         Relayout(_laidOutWidth > 0 ? _laidOutWidth : FallbackWidth);

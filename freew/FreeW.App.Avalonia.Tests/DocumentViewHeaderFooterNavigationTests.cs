@@ -79,6 +79,26 @@ public sealed class DocumentViewHeaderFooterNavigationTests
     }
 
     [Fact]
+    public async Task Navigation_keeps_section_when_destination_contains_only_a_table()
+    {
+        Assert.True(await HeadlessUiThread.Run(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            doc.Blocks.Add(new Paragraph("First") { SectionBreak = new Section(new PageSettings(), SectionBreakKind.NextPage) });
+            doc.Blocks.Add(Table.Create(1, 1));
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(900, 3000));
+            view.EditHeaderFooterSlot(HeaderFooterSlotKind.Header);
+            view.MoveHeaderFooterSection(-1);
+            view.MoveHeaderFooterSection(1);
+            view.CloseHeaderFooterEditing();
+            Assert.Equal(1, view.ActiveHeaderFooterSectionSlot.SectionIndex);
+        }));
+    }
+
+    [Fact]
     public async Task Navigation_falls_back_to_default_slot_when_destination_does_not_use_variants()
     {
         Assert.True(await HeadlessUiThread.Run(() =>
