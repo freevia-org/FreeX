@@ -491,6 +491,7 @@ public sealed partial class NativeJsonAdapter
         public uint FrozenCols { get; set; }
         public uint? SplitRow { get; set; }
         public uint? SplitColumn { get; set; }
+        public WorksheetSplitPaneGeometry? UnalignedSplitPane { get; set; }
         public bool? ShowGridlines { get; set; }
         public bool? ShowHeadings { get; set; }
         public bool? ShowRulers { get; set; }

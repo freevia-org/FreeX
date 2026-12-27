@@ -7,6 +7,27 @@ namespace FreeX.Core.Model.Tests;
 public sealed class CustomViewCommandTests
 {
     [Fact]
+    public void CustomView_CapturesAndRestoresUnalignedSplitWithoutLeakingIntoFrozenViews()
+    {
+        var workbook = new Workbook("Custom split");
+        var sheet = workbook.AddSheet("Data");
+        var geometry = new WorksheetSplitPaneGeometry(1500.5, 901, "F12", "bottomRight");
+        sheet.UnalignedSplitPane = geometry;
+        var captured = CustomViewStatePlanner.CaptureSheetState(sheet);
+        captured.UnalignedSplitPane.Should().Be(geometry);
+        WorksheetCustomViewStateComparer.Same(captured, captured with { UnalignedSplitPane = null }).Should().BeFalse();
+        sheet.UnalignedSplitPane = null;
+        sheet.FrozenRows = 1;
+        CustomViewStatePlanner.ApplyState(sheet, captured);
+        sheet.UnalignedSplitPane.Should().Be(geometry);
+        sheet.FrozenRows.Should().Be(0);
+        var frozen = CustomViewStatePlanner.SanitizePaneState(captured with { FrozenRows = 1 });
+        frozen.UnalignedSplitPane.Should().BeNull();
+        CustomViewStatePlanner.ApplyState(sheet, frozen);
+        sheet.UnalignedSplitPane.Should().BeNull();
+    }
+
+    [Fact]
     public void CustomView_RestoresCollapsedOutlineAndUndoPreservesCurrentOutline()
     {
         var workbook = new Workbook("test");

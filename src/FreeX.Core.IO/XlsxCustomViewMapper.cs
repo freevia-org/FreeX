@@ -24,17 +24,13 @@ internal static class XlsxCustomViewMapper
 
             var pane = customSheetView.Element(worksheetNs + "pane");
             var paneState = pane?.Attribute("state")?.Value;
-            // CT_Pane's xSplit/ySplit are the row/column index under state="frozen"/"frozenSplit";
-            // WorksheetCustomViewState.SplitRow/SplitColumn (the non-frozen "split" case) mirror
-            // Sheet.SplitRow/SplitColumn, which are themselves row/column indexes (see Sheet.cs) --
-            // this mapper reads/writes both cases as the literal index, matching FileAdapterSmoke's
-            // and NativeJsonAdapter's established modeling of split panes.
+            // Frozen positions are counts. Non-frozen positions are twips and can fall
+            // between cell boundaries, so retain their geometry without treating them as indices.
             var rawYSplit = XlsxWorksheetXmlValueParser.ParsePaneSplit(pane?.Attribute("ySplit")?.Value);
             var rawXSplit = XlsxWorksheetXmlValueParser.ParsePaneSplit(pane?.Attribute("xSplit")?.Value);
             var frozenRows = paneState is "frozen" or "frozenSplit" ? rawYSplit ?? 0 : 0;
             var frozenCols = paneState is "frozen" or "frozenSplit" ? rawXSplit ?? 0 : 0;
-            var splitRow = frozenRows == 0 && frozenCols == 0 ? rawYSplit : null;
-            var splitColumn = frozenRows == 0 && frozenCols == 0 ? rawXSplit : null;
+            var splitGeometry = XlsxFileAdapter.ReadSplitGeometry(pane);
             var topLeftCell = customSheetView.Attribute("topLeftCell")?.Value;
             var activeCell = ReadActiveSelectionCellReference(customSheetView, pane, worksheetNs);
 
@@ -52,8 +48,8 @@ internal static class XlsxCustomViewMapper
                     XlsxWorksheetXmlValueParser.ParseWorksheetViewMode(customSheetView.Attribute("view")?.Value),
                     frozenRows,
                     frozenCols,
-                    splitRow,
-                    splitColumn,
+                    null,
+                    null,
                     ShowGridlines: !XlsxWorksheetXmlValueParser.IsFalse(customSheetView.Attribute("showGridLines")?.Value),
                     ShowHeadings: !XlsxWorksheetXmlValueParser.IsFalse(customSheetView.Attribute("showRowCol")?.Value),
                     ShowRulers: !XlsxWorksheetXmlValueParser.IsFalse(customSheetView.Attribute("showRuler")?.Value),
@@ -89,7 +85,8 @@ internal static class XlsxCustomViewMapper
                     GroupHiddenCols = ReadVisibilityList(customSheetView, worksheetNs, "groupHiddenCols", CellAddress.MaxCol),
                     CollapsedAnchorRows = ReadVisibilityList(customSheetView, worksheetNs, "collapsedAnchorRows", CellAddress.MaxRow),
                     CollapsedAnchorCols = ReadVisibilityList(customSheetView, worksheetNs, "collapsedAnchorCols", CellAddress.MaxCol),
-                    PrintSettings = ReadPrintSettings(customSheetView, worksheetNs, fitToPage)
+                    PrintSettings = ReadPrintSettings(customSheetView, worksheetNs, fitToPage),
+                    UnalignedSplitPane = splitGeometry
                 }));
         }
 
@@ -512,7 +509,9 @@ internal static class XlsxCustomViewMapper
                     customViewsBySheet[state.SheetName] = elements;
                 }
 
-                elements.Add(ToCustomSheetViewXml(workbookNs, item.Id, state));
+                var sheet = workbook.Sheets.FirstOrDefault(candidate =>
+                    string.Equals(candidate.Name, state.SheetName, StringComparison.OrdinalIgnoreCase));
+                elements.Add(ToCustomSheetViewXml(workbookNs, item.Id, state, sheet));
             }
         }
 
@@ -563,7 +562,8 @@ internal static class XlsxCustomViewMapper
         return $"{{{new Guid(bytes):D}}}".ToUpperInvariant();
     }
 
-    private static XElement ToCustomSheetViewXml(XNamespace workbookNs, string id, WorksheetCustomViewState state)
+    private static XElement ToCustomSheetViewXml(
+        XNamespace workbookNs, string id, WorksheetCustomViewState state, Sheet? sheet)
     {
         var frozenRows = XlsxWorksheetXmlValueParser.ValidFrozenRowsOrZero(state.FrozenRows);
         var frozenCols = XlsxWorksheetXmlValueParser.ValidFrozenColumnsOrZero(state.FrozenCols);
@@ -596,7 +596,8 @@ internal static class XlsxCustomViewMapper
             autoFilterXml is not null ? new XAttribute("showAutoFilter", "1") : null,
             new XAttribute("state", "visible"));
 
-        var hasPanes = hasFrozenPanes || splitRow.HasValue || splitColumn.HasValue;
+        var geometry = hasFrozenPanes ? null : state.UnalignedSplitPane;
+        var hasPanes = hasFrozenPanes || splitRow.HasValue || splitColumn.HasValue || geometry is not null;
         var activeCell = ToCellReference(state.ActiveRow, state.ActiveCol);
 
         // Matches XlsxWorksheetViewWriter.UpdateSheetView's treatment of the primary sheetView:
@@ -609,22 +610,24 @@ internal static class XlsxCustomViewMapper
         // sitting in the topLeft pane. Only computed when activeCell itself is valid (matches
         // ToCellReference's own row/col range check), so an out-of-range ActiveRow/ActiveCol never
         // tags the <pane> with an activePane whose corresponding <selection> was never written.
-        string? activePaneName = hasPanes && activeCell is not null
+        string? activePaneName = geometry is not null ? geometry.ActivePane ?? "topLeft" : hasPanes && activeCell is not null
             ? XlsxWorksheetViewWriter.ComputeActivePaneName(frozenRows, frozenCols, splitRow, splitColumn, state.ActiveRow!.Value, state.ActiveCol!.Value)
             : null;
 
         if (hasPanes)
         {
-            // Mirrors ReadWorksheetViews above: both state="frozen" and state="split" are written
-            // as the literal row/column index here (SplitRow/SplitColumn already model the index,
-            // matching Sheet.SplitRow/SplitColumn), not a pane-bar pixel offset.
+            // Split positions are twips; frozen positions are literal row/column counts.
+            sheet ??= new Sheet(SheetId.New(), state.SheetName);
             customSheetView.Add(new XElement(
                 workbookNs + "pane",
-                !hasFrozenPanes && splitColumn is { } splitColumnValue ? new XAttribute("xSplit", splitColumnValue) : null,
-                !hasFrozenPanes && splitRow is { } splitRowValue ? new XAttribute("ySplit", splitRowValue) : null,
+                geometry?.ColumnTwips is { } x ? new XAttribute("xSplit", x.ToString("R", System.Globalization.CultureInfo.InvariantCulture)) :
+                    !hasFrozenPanes && splitColumn is { } splitColumnValue ? new XAttribute("xSplit", XlsxWorksheetViewWriter.SplitColumnToTwips(sheet, splitColumnValue)) : null,
+                geometry?.RowTwips is { } y ? new XAttribute("ySplit", y.ToString("R", System.Globalization.CultureInfo.InvariantCulture)) :
+                    !hasFrozenPanes && splitRow is { } splitRowValue ? new XAttribute("ySplit", XlsxWorksheetViewWriter.SplitRowToTwips(sheet, splitRowValue)) : null,
                 frozenCols > 0 ? new XAttribute("xSplit", frozenCols) : null,
                 frozenRows > 0 ? new XAttribute("ySplit", frozenRows) : null,
                 new XAttribute("state", hasFrozenPanes ? "frozen" : "split"),
+                geometry?.TopLeftCell is { } origin ? new XAttribute("topLeftCell", origin) : null,
                 activePaneName is not null && !string.Equals(activePaneName, "topLeft", StringComparison.Ordinal)
                     ? new XAttribute("activePane", activePaneName)
                     : null));

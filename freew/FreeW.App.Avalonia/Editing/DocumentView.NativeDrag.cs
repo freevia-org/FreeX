@@ -52,17 +52,30 @@ public sealed partial class DocumentView
         Cursor = Cursor.Default;
         pointer?.Capture(null);
         if (x11 is not null)
-            _ = RunX11BodyDragAsync(x11, pointer, source, originalDocument, version, canMove);
+            RunX11BodyDrag(x11, pointer, source, originalDocument, version, canMove);
         else
             RunNativeBodyDrag(press, content, source, originalDocument, version, canMove);
+    }
+
+    private async void RunX11BodyDrag(X11TextDragSource transport, IPointer? pointer,
+        (DocPosition Start, DocPosition End) source, TextDocument document, long version, bool canMove)
+    {
+        try
+        {
+            await RunX11BodyDragAsync(transport, pointer, source, document, version, canMove);
+        }
+        catch (Exception)
+        {
+            // Native drag cleanup must not escape the input event boundary.
+        }
     }
 
     private async Task RunX11BodyDragAsync(X11TextDragSource transport, IPointer? pointer,
         (DocPosition Start, DocPosition End) source, TextDocument document, long version, bool canMove)
     {
-        try
+        using (transport)
         {
-            using (transport)
+            try
             {
                 var effect = await transport.RunAsync(canMove, (x, y) =>
                 {
@@ -82,16 +95,12 @@ public sealed partial class DocumentView
                     && version == _nativeDragDocumentVersion && NormalizedSelection() == source && !IsEditingLocked)
                     DeleteSelection();
             }
-        }
-        catch (Exception)
-        {
-            // A failed native drag leaves the source selection intact.
-        }
-        finally
-        {
-            _nativeBodyDragSource = null;
-            _nativeBodyDropHandled = false;
-            InvalidateVisual();
+            finally
+            {
+                _nativeBodyDragSource = null;
+                _nativeBodyDropHandled = false;
+                InvalidateVisual();
+            }
         }
     }
 
