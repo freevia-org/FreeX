@@ -119,6 +119,28 @@ public sealed class RepeatFormatObjectTests
 
                 Check(first, 5, 6);
                 Check(second, 5, 6);
+                if (kind == SelectionPaneObjectKind.Picture)
+                {
+                    var snapshot = new PictureModel
+                    {
+                        Anchor = new CellAddress(first.Id, 8, 8), Kind = PictureKind.CellRangeSnapshot,
+                        Width = 200, Height = 100
+                    };
+                    var groupedSnapshot = new PictureModel
+                    {
+                        Anchor = new CellAddress(second.Id, 8, 8), Kind = PictureKind.CellRangeSnapshot,
+                        Width = 200, Height = 100
+                    };
+                    first.Pictures.Add(snapshot);
+                    second.Pictures.Add(groupedSnapshot);
+                    Select(snapshot.Id, 8, 8);
+                    window.Session.RepeatLastAction().Success.Should().BeTrue();
+                    snapshot.Width.Should().Be(180);
+                    groupedSnapshot.Width.Should().Be(180);
+                    snapshot.AltText.Should().Be("Formatted object");
+                    snapshot.CropLeft.Should().Be(0);
+                    groupedSnapshot.CropLeft.Should().Be(0);
+                }
                 Select(firstRepeat, 2, 2);
                 window.Session.RepeatLastAction().Success.Should().BeTrue();
                 Check(first, 2, 2);
@@ -130,6 +152,7 @@ public sealed class RepeatFormatObjectTests
                 window.Session.RedoLastEdit().Success.Should().BeTrue();
                 Check(first, 2, 2);
                 Check(second, 2, 2);
+
             }
             finally
             {

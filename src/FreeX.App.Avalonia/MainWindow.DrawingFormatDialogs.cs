@@ -409,8 +409,13 @@ public sealed partial class MainWindow
             target.Kind, "Format Object",
             (sheetId, id) =>
             {
+                // Crop is meaningful only when both the dialog's source and the destination
+                // are image pictures. A repeated format can target a cell-range picture.
+                var destinationKind = _session.Workbook.GetSheet(sheetId)?.Pictures.FirstOrDefault(item => item.Id == id)?.Kind;
                 var commands = pictureKind is { } kind
-                    ? DrawingObjectFormatCommandPolicy.BuildPictureFormatCommands(sheetId, id, kind, result)
+                    ? DrawingObjectFormatCommandPolicy.BuildPictureFormatCommands(sheetId, id,
+                        kind == PictureKind.Image && destinationKind == PictureKind.Image ? PictureKind.Image : PictureKind.CellRangeSnapshot,
+                        result)
                     : DrawingObjectFormatCommandPolicy.BuildFormatCommands(sheetId, target.Kind, id, result.Format);
                 return new CompositeWorkbookCommand("Format Object", commands);
             },
