@@ -5533,6 +5533,8 @@ public static class PptxPackageWriter
             if (body.ColumnSpacingEmu > 0)
                 bodyPr.Add(new XAttribute("spcCol", body.ColumnSpacingEmu));
         }
+        if (body.RightToLeftColumns is { } rightToLeftColumns)
+            bodyPr.Add(new XAttribute("rtlCol", rightToLeftColumns ? "1" : "0"));
 
         // In PresentationML, the text body inside p:sp is p:txBody (not a:txBody).
         // Body-level elements use a: namespace, paragraphs/runs use a: namespace.

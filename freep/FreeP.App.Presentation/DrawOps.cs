@@ -332,6 +332,9 @@ public sealed class ResolvedTextLayout
     /// Column spacing in DIP. 0 means use default (457200 EMU = ~48.5 DIP at 96 DPI).
     /// </summary>
     public double ColumnSpacingDip { get; init; } = 0.0;
+
+    /// <summary>Whether overflow advances through columns from right to left.</summary>
+    public bool RightToLeftColumns { get; init; }
 }
 
 // ─── Resolved fill/outline ────────────────────────────────────────────────────────────────────────────────────────

@@ -901,6 +901,13 @@ public sealed class TextBody
     /// Corresponds to <c>a:bodyPr spcCol=</c>.
     /// </summary>
     public long ColumnSpacingEmu { get; set; } = 0;
+
+    /// <summary>
+    /// Whether text overflow advances through columns from right to left, corresponding
+    /// to <c>a:bodyPr rtlCol=</c>. Null preserves an omitted attribute; omission behaves
+    /// as false. This does not control paragraph or glyph direction.
+    /// </summary>
+    public bool? RightToLeftColumns { get; set; }
 }
 
 /// <summary>Vertical anchor (alignment) of a text body within its bounding box.</summary>

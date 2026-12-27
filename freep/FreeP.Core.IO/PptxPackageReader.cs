@@ -6696,6 +6696,7 @@ public static class PptxPackageReader
                 body.ColumnCount = numCol;
             if (ParseLongNullable(bodyPr.Attribute("spcCol")?.Value) is { } spcColEmu)
                 body.ColumnSpacingEmu = spcColEmu;
+            body.RightToLeftColumns = ParseNullableBoolean(bodyPr.Attribute("rtlCol")?.Value);
         }
 
         // Parse a:lstStyle — full per-level paragraph/run defaults.

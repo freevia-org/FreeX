@@ -45,6 +45,8 @@ public sealed class TextColumnsGradOutlineTests
         var tb = new TextBody();
         tb.ColumnCount.Should().Be(1);
         tb.ColumnSpacingEmu.Should().Be(0);
+        tb.RightToLeftColumns.Should().BeNull();
+        (tb.RightToLeftColumns ?? false).Should().BeFalse();
     }
 
     [Fact]
@@ -105,6 +107,57 @@ public sealed class TextColumnsGradOutlineTests
         xml.Should().NotContain("numCol=");
     }
 
+    [Theory]
+    [InlineData(false, "rtlCol=\"0\"")]
+    [InlineData(true, "rtlCol=\"1\"")]
+    public void RoundTrip_RtlCol_PreservesAuthoredValue(bool rightToLeftColumns, string expectedAttribute)
+    {
+        var p = MakePresentation();
+        p.Slides[0].Shapes.Clear();
+        var tb = new TextBody { ColumnCount = 2, RightToLeftColumns = rightToLeftColumns };
+        tb.Paragraphs.Add(new Paragraph { Runs = { new Run { Text = "Column text" } } });
+        p.Slides[0].Shapes.Add(MakeTextShape(tb));
+
+        using var ms = new MemoryStream();
+        PptxPackageWriter.Write(p, ms);
+        ms.Position = 0;
+        using (var zip = new ZipArchive(ms, ZipArchiveMode.Read, leaveOpen: true))
+        {
+            var slideEntry = zip.Entries.First(e => e.FullName.StartsWith("ppt/slides/slide") && e.FullName.EndsWith(".xml"));
+            using var sr = new StreamReader(slideEntry.Open());
+            sr.ReadToEnd().Should().Contain(expectedAttribute);
+        }
+
+        ms.Position = 0;
+        var imported = PptxPackageReader.Read(ms).Slides[0].Shapes.First(s => s.TextBody is not null).TextBody!;
+        imported.RightToLeftColumns.Should().Be(rightToLeftColumns);
+    }
+
+    [Fact]
+    public void RoundTrip_OmittedRtlCol_DefaultsFalseAndRemainsOmitted()
+    {
+        var p = MakePresentation();
+        p.Slides[0].Shapes.Clear();
+        var tb = new TextBody { ColumnCount = 2 };
+        tb.Paragraphs.Add(new Paragraph { Runs = { new Run { Text = "Column text" } } });
+        p.Slides[0].Shapes.Add(MakeTextShape(tb));
+
+        using var ms = new MemoryStream();
+        PptxPackageWriter.Write(p, ms);
+        ms.Position = 0;
+        using (var zip = new ZipArchive(ms, ZipArchiveMode.Read, leaveOpen: true))
+        {
+            var slideEntry = zip.Entries.First(e => e.FullName.StartsWith("ppt/slides/slide") && e.FullName.EndsWith(".xml"));
+            using var sr = new StreamReader(slideEntry.Open());
+            sr.ReadToEnd().Should().NotContain("rtlCol=");
+        }
+
+        ms.Position = 0;
+        var imported = PptxPackageReader.Read(ms).Slides[0].Shapes.First(s => s.TextBody is not null).TextBody!;
+        imported.RightToLeftColumns.Should().BeNull();
+        (imported.RightToLeftColumns ?? false).Should().BeFalse();
+    }
+
     [Fact]
     public void RoundTrip_NumColSpcCol_Preserved()
     {
@@ -161,6 +214,26 @@ public sealed class TextColumnsGradOutlineTests
         shapeOp.Text.Should().NotBeNull();
         shapeOp.Text!.ColumnCount.Should().Be(2);
         shapeOp.Text.ColumnSpacingDip.Should().BeApproximately(457200 / 9525.0, 0.01);
+    }
+
+    [Fact]
+    public void Compositor_RtlColumns_DoesNotChangeParagraphDirection()
+    {
+        var p = MakePresentation();
+        p.Slides[0].Shapes.Clear();
+        var tb = new TextBody { ColumnCount = 2, RightToLeftColumns = true, DefaultParaRightToLeft = false };
+        tb.Paragraphs.Add(new Paragraph
+        {
+            RightToLeft = false,
+            Runs = { new Run { Text = "LTR paragraph", RightToLeft = false } }
+        });
+        p.Slides[0].Shapes.Add(MakeTextShape(tb));
+
+        var shapeOp = SlideCompositor.Compose(p, p.Slides[0]).OfType<DrawOp.Shape>().First();
+
+        shapeOp.Text!.RightToLeftColumns.Should().BeTrue();
+        shapeOp.Text.Paragraphs[0].RightToLeft.Should().BeFalse();
+        shapeOp.Text.Paragraphs[0].Runs[0].RightToLeft.Should().BeFalse();
     }
 
     // ── Part 4: ShapeOutline.GradientVisible model ────────────────────────────────
@@ -307,6 +380,7 @@ public sealed class TextColumnsGradOutlineTests
         {
             ColumnCount = 3,
             ColumnSpacingEmu = 914400,
+            RightToLeftColumns = true,
         };
         tb.Paragraphs.Add(new Paragraph { Runs = { new Run { Text = "A" } } });
 
@@ -323,5 +397,6 @@ public sealed class TextColumnsGradOutlineTests
         cloned.TextBody.Should().NotBeNull();
         cloned.TextBody!.ColumnCount.Should().Be(3);
         cloned.TextBody.ColumnSpacingEmu.Should().Be(914400);
+        cloned.TextBody.RightToLeftColumns.Should().BeTrue();
     }
 }
