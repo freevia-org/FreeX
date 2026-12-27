@@ -11,6 +11,7 @@ public sealed partial class DocumentView
 {
     private PointerPressedEventArgs? _bodyDragPress;
     private PointerPressedEventArgs? _selectionDragPress;
+    private Action<Point, bool>? _nativeSelectionDrop;
     private (DocPosition Start, DocPosition End)? _nativeBodyDragSource;
     private long _nativeDragDocumentVersion;
     private bool _nativeBodyDropHandled;
@@ -25,7 +26,7 @@ public sealed partial class DocumentView
     }
 
     private bool TryStartX11SelectionDrag(IPointer? pointer, bool canMove, Func<bool> selectionCurrent,
-        Action suspend, Action resume, Action delete)
+        Action suspend, Action resume, Action delete, Action<Point, bool> localDrop)
     {
         if (!OperatingSystem.IsLinux())
             return false;
@@ -38,7 +39,8 @@ public sealed partial class DocumentView
         var transport = X11TextDragSource.TryCreate(content);
         if (transport is null)
         {
-            if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("WAYLAND_DISPLAY"))
+            if (_nativeSelectionDrop is not null
+                || string.IsNullOrEmpty(Environment.GetEnvironmentVariable("WAYLAND_DISPLAY"))
                 || _selectionDragPress is not { } press)
                 return false;
             var nativeVersion = _nativeDragDocumentVersion;
@@ -48,6 +50,12 @@ public sealed partial class DocumentView
             suspend();
             pointer?.Capture(null);
             Cursor = Cursor.Default;
+            _nativeSelectionDrop = (point, copy) =>
+            {
+                if (!NativeCurrent()) return;
+                resume();
+                localDrop(point, copy || !canMove);
+            };
             _ = RunNativeSelectionDrag(press, content, canMove, NativeCurrent, delete);
             return true;
         }
@@ -81,6 +89,7 @@ public sealed partial class DocumentView
         }
         finally
         {
+            _nativeSelectionDrop = null;
             InvalidateVisual();
         }
     }

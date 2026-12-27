@@ -23,7 +23,8 @@ public sealed partial class DocumentView
             return;
 
         e.DragEffects = IsEditingLocked ? DragDropEffects.None
-            : _nativeBodyDragSource is not null ? e.DragEffects & (DragDropEffects.Copy | DragDropEffects.Move)
+            : _nativeBodyDragSource is not null || _nativeSelectionDrop is not null
+                ? e.DragEffects & (DragDropEffects.Copy | DragDropEffects.Move)
             : e.DragEffects & DragDropEffects.Copy;
         e.Handled = true;
     }
@@ -32,6 +33,16 @@ public sealed partial class DocumentView
     {
         if (!CanAcceptContent(e.DataTransfer))
             return;
+
+        if (_nativeSelectionDrop is { } drop)
+        {
+            var copy = ShouldCopyNativeDrop(e.KeyModifiers, e.DragEffects);
+            drop(e.GetPosition(this), copy);
+            // The local commit owns both edits; the source must not delete again.
+            e.DragEffects = DragDropEffects.Copy;
+            e.Handled = true;
+            return;
+        }
 
         if (_nativeBodyDragSource is not null)
         {
@@ -46,6 +57,10 @@ public sealed partial class DocumentView
         e.DragEffects = TryDropContent(e.GetPosition(this), content) ? DragDropEffects.Copy : DragDropEffects.None;
         e.Handled = true;
     }
+
+    internal static bool ShouldCopyNativeDrop(KeyModifiers modifiers, DragDropEffects effects) =>
+        (modifiers & (KeyModifiers.Control | KeyModifiers.Meta)) != 0
+        || (effects & DragDropEffects.Move) == 0;
 
     private static bool CanAcceptContent(IDataTransfer transfer) =>
         !transfer.Formats.Contains(DataFormat.File)
