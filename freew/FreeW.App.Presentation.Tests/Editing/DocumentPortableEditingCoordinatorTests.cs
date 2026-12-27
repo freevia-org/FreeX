@@ -1472,8 +1472,8 @@ public sealed class DocumentReferenceEditingCoordinatorTests
         document.Blocks.Add(separator);
         AddRegion(second);
         var original = document.Blocks.ToArray();
-        document.Sources[0].Title = "Updated Alpha";
-        document.Sources[1].Title = "Updated Beta";
+        document.Sources[0] = new Source { Tag = "A", Author = "Adams", Title = "Updated Alpha" };
+        document.Sources[1] = new Source { Tag = "B", Author = "Brown", Title = "Updated Beta" };
         var session = new DocumentEditingSession();
         session.LoadDocument(document);
 
