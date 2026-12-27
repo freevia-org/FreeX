@@ -4,6 +4,7 @@ using Avalonia.Input;
 using Avalonia.Input.TextInput;
 using Avalonia.Media;
 using Avalonia.Media.TextFormatting;
+using FreeW.App.Presentation.Ribbon;
 using FreeW.Core.Model;
 
 namespace FreeW.App.Avalonia.Editing;
@@ -105,6 +106,12 @@ public sealed partial class DocumentView
         int anchor, caret;
         if (_hfCaret is { } hf)
         {
+            if (TryGetStoryImeParagraphs(out var parts, out var first, out var last))
+            {
+                text = string.Join("\n", parts.Select(part => part.Text));
+                selection = new TextSelection(BodyImeOffset(parts, first), BodyImeOffset(parts, last));
+                return true;
+            }
             var start = _hfSelectionAnchor ?? hf;
             if (!SameHfStory(start.Target, hf.Target) || start.Target.ParaIdx != hf.Target.ParaIdx
                 || !HfTypingIsAllowed(hf.Target, hf.Offset))
@@ -132,6 +139,12 @@ public sealed partial class DocumentView
         }
         else if (_shapeCaret is { } shape)
         {
+            if (TryGetStoryImeParagraphs(out var parts, out var first, out var last))
+            {
+                text = string.Join("\n", parts.Select(part => part.Text));
+                selection = new TextSelection(BodyImeOffset(parts, first), BodyImeOffset(parts, last));
+                return true;
+            }
             var start = _shapeSelectionAnchor ?? shape;
             if (start.BlockIndex != shape.BlockIndex || start.RunIndex != shape.RunIndex
                 || start.TextParagraphIndex != shape.TextParagraphIndex
@@ -181,6 +194,56 @@ public sealed partial class DocumentView
             return false;
         text = new string(ParaCells(paragraph).Select(c => c.Ch).ToArray());
         selection = new TextSelection(Math.Clamp(anchor, 0, text.Length), Math.Clamp(caret, 0, text.Length));
+        return true;
+    }
+
+    private bool TryGetStoryImeParagraphs(out List<(int Block, string Text)> parts,
+        out DocPosition anchor, out DocPosition caret)
+    {
+        parts = [];
+        anchor = caret = default;
+        if (IsEditingLocked) return false;
+        if (_hfCaret is { } hf && _hfSelectionAnchor is { } hfAnchor
+            && SameHfStory(hfAnchor.Target, hf.Target) && hfAnchor.Target.ParaIdx != hf.Target.ParaIdx
+            && ResolveHfStore(hf.Target) is { } store
+            && HeaderFooterDialogPlanner.GetSlot(store, hf.Target.Slot) is { } story)
+        {
+            anchor = new DocPosition(hfAnchor.Target.ParaIdx, hfAnchor.Offset);
+            caret = new DocPosition(hf.Target.ParaIdx, hf.Offset);
+            var lo = Math.Min(anchor.Block, caret.Block);
+            var hi = Math.Max(anchor.Block, caret.Block);
+            if (lo < 0 || hi >= story.Paragraphs.Count) return false;
+            for (var i = lo; i <= hi; i++)
+            {
+                var paragraph = story.Paragraphs[i];
+                var target = hf.Target with { ParaIdx = i };
+                if (HasLockedContentControl(paragraph) || !HfEditIsAllowed(target, 0, HfParaLength(target)))
+                    return false;
+                parts.Add((i, new string(ParaCells(paragraph).Select(c => c.Ch).ToArray())));
+            }
+            return true;
+        }
+        if (_shapeCaret is not { } shape || _shapeSelectionAnchor is not { } shapeAnchor
+            || shape.BlockIndex != shapeAnchor.BlockIndex || shape.RunIndex != shapeAnchor.RunIndex
+            || shape.TextParagraphIndex == shapeAnchor.TextParagraphIndex
+            || !TryGetShapeTextTarget(shape.BlockIndex, shape.RunIndex, _activeShapeTextChildPath, out _, out var targetShape))
+            return false;
+        var firstIndex = Math.Min(shape.TextParagraphIndex, shapeAnchor.TextParagraphIndex);
+        var lastIndex = Math.Max(shape.TextParagraphIndex, shapeAnchor.TextParagraphIndex);
+        if (firstIndex < 0 || lastIndex >= targetShape.TextParagraphs.Count) return false;
+        for (var i = firstIndex; i <= lastIndex; i++)
+        {
+            var position = ShapeTextPositionAtOffset(targetShape, shape.BlockIndex, shape.RunIndex, i, 0);
+            if (!TryGetShapeImeParagraph(position, out _, out var paragraph)) return false;
+            parts.Add((i, paragraph.PlainText));
+        }
+        var anchorParagraph = targetShape.TextParagraphs[shapeAnchor.TextParagraphIndex];
+        var caretParagraph = targetShape.TextParagraphs[shape.TextParagraphIndex];
+        if (shapeAnchor.TextRunIndex < 0 || shapeAnchor.TextRunIndex >= anchorParagraph.Runs.Count
+            || shape.TextRunIndex < 0 || shape.TextRunIndex >= caretParagraph.Runs.Count) return false;
+        anchor = new DocPosition(shapeAnchor.TextParagraphIndex,
+            ShapeImeOffset(anchorParagraph, shapeAnchor.TextRunIndex, shapeAnchor.Offset));
+        caret = new DocPosition(shape.TextParagraphIndex, ShapeImeOffset(caretParagraph, shape.TextRunIndex, shape.Offset));
         return true;
     }
 
@@ -307,7 +370,23 @@ public sealed partial class DocumentView
         _settingImeSelection = true;
         try
         {
-            if (TryGetTableImeParagraphs(out var parts, out _, out _))
+            if (TryGetStoryImeParagraphs(out var storyParts, out _, out _))
+            {
+                var start = BodyImePosition(storyParts, anchor);
+                var end = BodyImePosition(storyParts, caret);
+                if (_hfCaret is { } storyHf)
+                {
+                    _hfSelectionAnchor = (storyHf.Target with { ParaIdx = start.Block }, start.Offset);
+                    _hfCaret = (storyHf.Target with { ParaIdx = end.Block }, end.Offset);
+                }
+                else if (_shapeCaret is { } storyShape
+                    && TryGetShapeTextTarget(storyShape.BlockIndex, storyShape.RunIndex, _activeShapeTextChildPath, out _, out var target))
+                {
+                    _shapeSelectionAnchor = ShapeTextPositionAtOffset(target, storyShape.BlockIndex, storyShape.RunIndex, start.Block, start.Offset);
+                    _shapeCaret = ShapeTextPositionAtOffset(target, storyShape.BlockIndex, storyShape.RunIndex, end.Block, end.Offset);
+                }
+            }
+            else if (TryGetTableImeParagraphs(out var parts, out _, out _))
             {
                 var start = BodyImePosition(parts, anchor);
                 var end = BodyImePosition(parts, caret);
