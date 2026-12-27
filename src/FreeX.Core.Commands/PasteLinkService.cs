@@ -64,6 +64,12 @@ public static class PasteLinkService
             return [];
 
         var multiAreaSources = sourceAreas is { Count: > 1 } areas ? areas : null;
+        // As in Excel: a link to the same sheet carries no sheet name, and a link to one copied cell
+        // is absolute (=$A$2) while a copied range links cell by cell with relative references.
+        var sheetPrefix = destination.Sheet == sourceRange.Start.Sheet
+            ? string.Empty
+            : SheetNameFormatter.QuoteIfNeeded(sourceSheetName) + "!";
+        var singleCellSource = multiAreaSources is null && sourceRange.RowCount == 1 && sourceRange.ColCount == 1;
         var linkedCells = new List<(CellAddress Address, Cell Cell)>();
         for (var rowOffset = 0U; rowOffset < targetRowCount; rowOffset++)
         {
@@ -93,10 +99,21 @@ public static class PasteLinkService
                     destination.Sheet,
                     destination.Row + rowOffset,
                     destination.Col + colOffset);
-                linkedCells.Add((target, Cell.FromFormula($"{SheetNameFormatter.QuoteIfNeeded(sourceSheetName)}!{sourceAddress.ToA1()}")));
+                linkedCells.Add((target, Cell.FromFormula(sheetPrefix + (singleCellSource
+                    ? ToAbsoluteA1(sourceAddress)
+                    : sourceAddress.ToA1()))));
             }
         }
 
         return linkedCells;
+    }
+
+    private static string ToAbsoluteA1(CellAddress address)
+    {
+        var a1 = address.ToA1();
+        var digit = 0;
+        while (digit < a1.Length && !char.IsDigit(a1[digit]))
+            digit++;
+        return $"${a1[..digit]}${a1[digit..]}";
     }
 }

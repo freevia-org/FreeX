@@ -48,11 +48,11 @@ public sealed class R37_PasteLinkTilingWraparoundTests
         Assert.Equal(3, linkedCells.Count);
 
         var byAddress = linkedCells.ToDictionary(c => c.Address, c => c.Cell);
-        Assert.Equal("Sheet1!A1", byAddress[new CellAddress(sheetId, 1, 4)].FormulaText); // D1
-        Assert.Equal("Sheet1!B1", byAddress[new CellAddress(sheetId, 1, 5)].FormulaText); // E1
+        Assert.Equal("A1", byAddress[new CellAddress(sheetId, 1, 4)].FormulaText); // D1
+        Assert.Equal("B1", byAddress[new CellAddress(sheetId, 1, 5)].FormulaText); // E1
         // The trailing partial tile (F1, the 3rd column) wraps back to the start of the source
         // range instead of being left untouched.
-        Assert.Equal("Sheet1!A1", byAddress[new CellAddress(sheetId, 1, 6)].FormulaText); // F1
+        Assert.Equal("A1", byAddress[new CellAddress(sheetId, 1, 6)].FormulaText); // F1
     }
 
     /// <summary>
@@ -83,14 +83,14 @@ public sealed class R37_PasteLinkTilingWraparoundTests
         Assert.Equal(16, linkedCells.Count);
 
         var byAddress = linkedCells.ToDictionary(c => c.Address, c => c.Cell);
-        Assert.Equal("Sheet1!A1", byAddress[new CellAddress(sheetId, 1, 4)].FormulaText); // D1
-        Assert.Equal("Sheet1!B2", byAddress[new CellAddress(sheetId, 2, 5)].FormulaText); // E2
+        Assert.Equal("A1", byAddress[new CellAddress(sheetId, 1, 4)].FormulaText); // D1
+        Assert.Equal("B2", byAddress[new CellAddress(sheetId, 2, 5)].FormulaText); // E2
         // Tile (0,1): F1:G2 wraps back to A1:B2.
-        Assert.Equal("Sheet1!A1", byAddress[new CellAddress(sheetId, 1, 6)].FormulaText); // F1
+        Assert.Equal("A1", byAddress[new CellAddress(sheetId, 1, 6)].FormulaText); // F1
         // Tile (1,0): D3:E4 wraps back to A1:B2.
-        Assert.Equal("Sheet1!A1", byAddress[new CellAddress(sheetId, 3, 4)].FormulaText); // D3
+        Assert.Equal("A1", byAddress[new CellAddress(sheetId, 3, 4)].FormulaText); // D3
         // Tile (1,1): F3:G4 wraps back to A1:B2.
-        Assert.Equal("Sheet1!B2", byAddress[new CellAddress(sheetId, 4, 7)].FormulaText); // G4
+        Assert.Equal("B2", byAddress[new CellAddress(sheetId, 4, 7)].FormulaText); // G4
     }
 
     /// <summary>
@@ -121,9 +121,9 @@ public sealed class R37_PasteLinkTilingWraparoundTests
         Assert.Equal(3, linkedCells.Count);
 
         var byAddress = linkedCells.ToDictionary(c => c.Address, c => c.Cell);
-        Assert.Equal("Sheet1!A1", byAddress[new CellAddress(sheetId, 1, 4)].FormulaText); // D1
-        Assert.Equal("Sheet1!B1", byAddress[new CellAddress(sheetId, 2, 4)].FormulaText); // D2
+        Assert.Equal("A1", byAddress[new CellAddress(sheetId, 1, 4)].FormulaText); // D1
+        Assert.Equal("B1", byAddress[new CellAddress(sheetId, 2, 4)].FormulaText); // D2
         // The trailing partial row (D3) wraps back to the start of the source range.
-        Assert.Equal("Sheet1!A1", byAddress[new CellAddress(sheetId, 3, 4)].FormulaText); // D3
+        Assert.Equal("A1", byAddress[new CellAddress(sheetId, 3, 4)].FormulaText); // D3
     }
 }

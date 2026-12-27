@@ -197,7 +197,6 @@ public sealed class R64_PasteCommentsValidationLinkTileTests
             {
                 var sheet = workbook.GetSheetAt(0);
                 var sheetId = sheet.Id;
-                var sheetName = sheet.Name;
                 sheet.SetCell(new CellAddress(sheetId, 1, 1), new NumberValue(1)); // A1
                 sheet.SetCell(new CellAddress(sheetId, 2, 1), new NumberValue(2)); // A2
                 sheet.SetCell(new CellAddress(sheetId, 1, 2), new NumberValue(3)); // B1
@@ -212,13 +211,13 @@ public sealed class R64_PasteCommentsValidationLinkTileTests
                 // Real Excel repeats the linked formulas to fill the whole 4x4 selection: each
                 // tile's cells link back to the SAME corresponding source cell (A1/A2/B1/B2), not
                 // new ones.
-                sheet.GetCell(new CellAddress(sheetId, 4, 4))!.FormulaText.Should().Be($"{sheetName}!A1"); // D4
-                sheet.GetCell(new CellAddress(sheetId, 5, 4))!.FormulaText.Should().Be($"{sheetName}!A2"); // D5
-                sheet.GetCell(new CellAddress(sheetId, 4, 5))!.FormulaText.Should().Be($"{sheetName}!B1"); // E4
-                sheet.GetCell(new CellAddress(sheetId, 5, 5))!.FormulaText.Should().Be($"{sheetName}!B2"); // E5
-                sheet.GetCell(new CellAddress(sheetId, 4, 6))!.FormulaText.Should().Be($"{sheetName}!A1"); // F4 (tile 0,1)
-                sheet.GetCell(new CellAddress(sheetId, 6, 4))!.FormulaText.Should().Be($"{sheetName}!A1"); // D6 (tile 1,0)
-                sheet.GetCell(new CellAddress(sheetId, 7, 7))!.FormulaText.Should().Be($"{sheetName}!B2"); // G7 (tile 1,1)
+                sheet.GetCell(new CellAddress(sheetId, 4, 4))!.FormulaText.Should().Be("A1"); // D4
+                sheet.GetCell(new CellAddress(sheetId, 5, 4))!.FormulaText.Should().Be("A2"); // D5
+                sheet.GetCell(new CellAddress(sheetId, 4, 5))!.FormulaText.Should().Be("B1"); // E4
+                sheet.GetCell(new CellAddress(sheetId, 5, 5))!.FormulaText.Should().Be("B2"); // E5
+                sheet.GetCell(new CellAddress(sheetId, 4, 6))!.FormulaText.Should().Be("A1"); // F4 (tile 0,1)
+                sheet.GetCell(new CellAddress(sheetId, 6, 4))!.FormulaText.Should().Be("A1"); // D6 (tile 1,0)
+                sheet.GetCell(new CellAddress(sheetId, 7, 7))!.FormulaText.Should().Be("B2"); // G7 (tile 1,1)
             }
             finally
             {
@@ -241,7 +240,6 @@ public sealed class R64_PasteCommentsValidationLinkTileTests
             {
                 var sheet = workbook.GetSheetAt(0);
                 var sheetId = sheet.Id;
-                var sheetName = sheet.Name;
                 sheet.SetCell(new CellAddress(sheetId, 1, 1), new NumberValue(1));
                 sheet.SetCell(new CellAddress(sheetId, 2, 1), new NumberValue(2));
                 sheet.SetCell(new CellAddress(sheetId, 1, 2), new NumberValue(3));
@@ -253,10 +251,10 @@ public sealed class R64_PasteCommentsValidationLinkTileTests
                 Select(window, sheetId, 4, 4, 5, 5); // same size as source, no tiling
                 R49MainWindowTestHarness.Invoke(window, "ExecutePasteLink", false, false);
 
-                sheet.GetCell(new CellAddress(sheetId, 4, 4))!.FormulaText.Should().Be($"{sheetName}!A1");
-                sheet.GetCell(new CellAddress(sheetId, 5, 4))!.FormulaText.Should().Be($"{sheetName}!A2");
-                sheet.GetCell(new CellAddress(sheetId, 4, 5))!.FormulaText.Should().Be($"{sheetName}!B1");
-                sheet.GetCell(new CellAddress(sheetId, 5, 5))!.FormulaText.Should().Be($"{sheetName}!B2");
+                sheet.GetCell(new CellAddress(sheetId, 4, 4))!.FormulaText.Should().Be("A1");
+                sheet.GetCell(new CellAddress(sheetId, 5, 4))!.FormulaText.Should().Be("A2");
+                sheet.GetCell(new CellAddress(sheetId, 4, 5))!.FormulaText.Should().Be("B1");
+                sheet.GetCell(new CellAddress(sheetId, 5, 5))!.FormulaText.Should().Be("B2");
                 sheet.GetCell(new CellAddress(sheetId, 4, 6)).Should().BeNull(); // F4 untouched
                 sheet.GetCell(new CellAddress(sheetId, 6, 4)).Should().BeNull(); // D6 untouched
             }
