@@ -1245,7 +1245,7 @@ public sealed partial class SlideCanvas : FrameworkElement
     /// Returns a new (frozen) <see cref="WriteableBitmap"/> with effects applied.
     /// Alpha is handled separately via PushOpacity — only pixel-level effects are done here.
     /// </summary>
-    private static BitmapSource ApplyColorEffectsWpf(BitmapSource src, PictureColorEffectPlan effectPlan)
+    internal static BitmapSource ApplyColorEffectsWpf(BitmapSource src, PictureColorEffectPlan effectPlan)
     {
         // Convert to Bgra32 for direct pixel access
         var bgra = new FormatConvertedBitmap(src, PixelFormats.Bgra32, null, 0);
