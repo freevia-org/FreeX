@@ -371,6 +371,8 @@ public sealed partial class SetChartLayoutCommand
         chart.SecondaryAxisTitleFontSize = snapshot.SecondaryAxisTitleFontSize;
         chart.SecondaryAxisLabelFontSize = snapshot.SecondaryAxisLabelFontSize;
         chart.SecondaryAxisLabelAngle = snapshot.SecondaryAxisLabelAngle;
+        chart.SecondaryAxisMajorTickStyle = snapshot.SecondaryAxisMajorTickStyle;
+        chart.SecondaryAxisMinorTickStyle = snapshot.SecondaryAxisMinorTickStyle;
         chart.TitleOverlay = snapshot.TitleOverlay ?? false;
         chart.TitleLayout = snapshot.TitleLayout;
         chart.LegendLayout = snapshot.LegendLayout;

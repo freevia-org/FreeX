@@ -12,6 +12,38 @@ namespace FreeW.App.Host.Tests;
 public sealed class MirrorIndentPaginationTests
 {
     [StaFact]
+    public void OrdinarySignedIndentsUseAuthoredEdgesInPrintAndScreenPagination()
+    {
+        var doc = TextDocument.CreateEmpty();
+        doc.DoNotFlipMirrorIndents = true;
+        doc.Blocks.Clear();
+        doc.Blocks.Add(new FreeW.Core.Model.Paragraph("Body")
+        {
+            Formatting = ParagraphFormatting.Default with
+            {
+                MirrorIndents = false, IndentLeftPt = -18, IndentRightPt = 9,
+                IndentLeftIsSet = true, IndentRightIsSet = true
+            }
+        });
+        var editor = new DocumentView();
+        editor.LoadModel(doc);
+        var segments = new System.Collections.Generic.List<PaginationEngine.SegmentPagination>();
+        PaginationEngine.ComputeBlockPageAssignment(editor, out _, segments);
+        var flow = Assert.IsType<FlowDocument>(Assert.Single(segments).Paginator.Source);
+        var paragraph = Assert.IsType<System.Windows.Documents.Paragraph>(flow.Blocks.FirstBlock);
+        var (left, _, right, _) = PageLayout.MarginsDip(doc.Page);
+        Assert.Equal(left - 24, flow.PagePadding.Left + paragraph.Margin.Left, 5);
+        Assert.Equal(right + 12, flow.PagePadding.Right + paragraph.Margin.Right, 5);
+        Assert.IsType<SectionAwareDocumentPaginator>(PrintLayout.BuildPaginator(editor));
+        var printSegments = new System.Collections.Generic.List<PaginationEngine.SegmentPagination>();
+        _ = PaginatedEditorPanel.Build(editor, includeParityBlankPages: true, segmentPaginations: printSegments);
+        var printFlow = Assert.IsType<FlowDocument>(Assert.Single(printSegments).Paginator.Source);
+        var printParagraph = Assert.IsType<System.Windows.Documents.Paragraph>(printFlow.Blocks.FirstBlock);
+        Assert.Equal(left - 24, printFlow.PagePadding.Left + printParagraph.Margin.Left, 5);
+        Assert.Equal(right + 12, printFlow.PagePadding.Right + printParagraph.Margin.Right, 5);
+    }
+
+    [StaFact]
     public void CompatibilitySettingProjectsPrintEdgesOnEachPhysicalPage()
     {
         var doc = TextDocument.CreateEmpty();

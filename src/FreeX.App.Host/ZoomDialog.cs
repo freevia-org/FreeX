@@ -162,18 +162,7 @@ public sealed class ZoomDialog : Window
         customChoices.Children.Add(_fitSelectionButton);
         var customRow = new StackPanel { Orientation = Orientation.Horizontal };
         customRow.Children.Add(_customZoomButton);
-        // As in Excel, Alt+C moves into the percent box with its text selected, ready to type over.
-        _customZoomButton.GotKeyboardFocus += (_, _) =>
-        {
-            if ((Keyboard.Modifiers & ModifierKeys.Alt) == 0)
-                return;
-            _customZoomButton.IsChecked = true;
-            Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Input, new Action(() =>
-            {
-                _zoomBox.Focus();
-                _zoomBox.SelectAll();
-            }));
-        };
+        // Access keys invoke Click. Focus can also arrive during Alt+Tab or keyboard navigation.
         _customZoomButton.Click += (_, _) => Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Input, new Action(() =>
         {
             _zoomBox.Focus();

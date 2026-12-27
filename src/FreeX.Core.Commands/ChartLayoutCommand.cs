@@ -37,6 +37,7 @@ public sealed record ChartAxisPositionSettings(
 public sealed record ChartTrendlineLabelFormat(string? Code, bool? SourceLinked);
 public sealed record ChartDataLabelFormatEdit(string? Code);
 public sealed record ChartAxisFormatEdit(bool UseXAxis, bool UseSecondaryAxis, string? Code);
+public sealed record ChartAxisGridlineColors(CellColor? Major, CellColor? Minor);
 public sealed record ChartTrendlineDetails(string? Name, double? Forward, double? Backward, double? Intercept)
 {
     public ChartTrendlineLabelFormat? LabelFormat { get; init; }
@@ -248,6 +249,11 @@ public sealed record ChartLayoutOptions(
     public double? SecondaryAxisMaximum { get; init; }
     public double? SecondaryAxisMajorUnit { get; init; }
     public double? SecondaryAxisMinorUnit { get; init; }
+    public ChartAxisTickStyle? SecondaryAxisMajorTickStyle { get; init; }
+    public ChartAxisTickStyle? SecondaryAxisMinorTickStyle { get; init; }
+    public bool ClearXAxisMinorUnit { get; init; }
+    public bool ClearYAxisMinorUnit { get; init; }
+    public bool ClearSecondaryAxisMinorUnit { get; init; }
     public bool? SecondaryAxisLogScale { get; init; }
     public ChartDataLabelNumberFormat? SecondaryAxisNumberFormat { get; init; }
     public string? XAxisNumberFormatCode { get; init; }
@@ -261,6 +267,9 @@ public sealed record ChartLayoutOptions(
     public bool? YAxisNumberFormatSourceLinked { get; init; }
     public bool? SecondaryAxisNumberFormatSourceLinked { get; init; }
     public bool ClearSecondaryAxisBounds { get; init; }
+    // A settings value can clear either color to restore the automatic gridline color.
+    public ChartAxisGridlineColors? XAxisGridlineColors { get; init; }
+    public ChartAxisGridlineColors? YAxisGridlineColors { get; init; }
 
     // A settings value can explicitly clear the unit and custom divisor.
     public ChartAxisDisplayUnitSettings? XAxisDisplayUnits { get; init; }
@@ -610,6 +619,8 @@ public sealed partial class SetChartLayoutCommand : IWorkbookCommand
             SecondaryAxisTitleFontSize = chart.SecondaryAxisTitleFontSize,
             SecondaryAxisLabelFontSize = chart.SecondaryAxisLabelFontSize,
             SecondaryAxisLabelAngle = chart.SecondaryAxisLabelAngle,
+            SecondaryAxisMajorTickStyle = chart.SecondaryAxisMajorTickStyle,
+            SecondaryAxisMinorTickStyle = chart.SecondaryAxisMinorTickStyle,
             SecondaryAxisMinimum = chart.SecondaryAxisMinimum,
             SecondaryAxisMaximum = chart.SecondaryAxisMaximum,
             SecondaryAxisMajorUnit = chart.SecondaryAxisMajorUnit,

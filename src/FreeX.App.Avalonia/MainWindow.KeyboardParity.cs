@@ -700,15 +700,13 @@ public sealed partial class MainWindow
 
     private void CopyFromAbove(CopyFromAboveMode mode)
     {
-        if (_session.CopyFromAbove(mode) is not { } result)
+        if (HasSelectedDrawingObject() || !TryCommitPendingFormulaEdit())
             return;
-        if (result.Success && !result.IsNoOp && !_session.HasPendingClipboardMarquee)
-            SetClipboardMarquee(null, isCut: false);
-        RefreshShell(result.Success
-            ? UiText.Get(mode == CopyFromAboveMode.Value
-                ? "KeyboardLoc_CopiedValueFromAbove"
-                : "KeyboardLoc_CopiedFormulaFromAbove")
-            : result.ErrorMessage ?? UiText.Get("KeyboardLoc_CopyFromAboveFailed"));
+
+        var target = _session.ActiveCell;
+        if (CopyFromAboveEditPlanner.CreateText(
+                _session.ActiveSheet, target, mode, UseR1C1ReferenceStyle) is { } text)
+            BeginFormulaEdit(target, text);
     }
 
     private void InsertChartSheetFromSelection()

@@ -17,6 +17,7 @@ public partial class PageSetupDialog : Window
     private readonly GridRange? _currentSelection;
     private readonly Action<PageSetupRangeSelectionRequest>? _requestRangeSelection;
     private readonly PageSetupInitialFocusTarget _initialFocusTarget;
+    private readonly bool _useR1C1ReferenceStyle;
 
     public PageSetupDialogFields Fields { get; private set; }
     public WorksheetHeaderFooter Header { get; private set; }
@@ -42,19 +43,21 @@ public partial class PageSetupDialog : Window
         Sheet sheet,
         GridRange? currentSelection = null,
         Action<PageSetupRangeSelectionRequest>? requestRangeSelection = null,
-        PageSetupInitialFocusTarget initialFocusTarget = PageSetupInitialFocusTarget.PageOrientation)
+        PageSetupInitialFocusTarget initialFocusTarget = PageSetupInitialFocusTarget.PageOrientation,
+        bool useR1C1ReferenceStyle = false)
     {
         InitializeComponent();
         _sourceSheet = sheet;
         _requestRangeSelection = requestRangeSelection;
         _initialFocusTarget = initialFocusTarget;
+        _useR1C1ReferenceStyle = useR1C1ReferenceStyle;
         _sheetId = sheet.Id;
         _currentSelection = currentSelection is { } selection &&
                             selection.Start.Sheet == sheet.Id &&
                             selection.End.Sheet == sheet.Id
             ? selection
             : null;
-        Fields = PageSetupDialogPlanner.PlanSurface(sheet).Fields;
+        Fields = PageSetupDialogPlanner.PlanSurface(sheet, useR1C1ReferenceStyle).Fields;
         var headerFooter = Fields.HeaderFooter.DeepClone();
         Header = headerFooter.Header;
         Footer = headerFooter.Footer;

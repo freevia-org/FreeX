@@ -759,7 +759,8 @@ internal static class PrintLayout
             || editor.Model.Sections.Any(section =>
                 section.Page.VerticalAlignment is PageVerticalAlignment.Center or PageVerticalAlignment.Bottom))
             return SectionAwareDocumentPaginator.Build(editor);
-        if (PaginationEngine.UsesPagewiseMirrorIndents(editor.Model))
+        if (PaginationEngine.UsesPagewiseMirrorIndents(editor.Model)
+            || PaginationEngine.UsesBodyOutdentProjection(editor.Model))
             return SectionAwareDocumentPaginator.Build(editor);
         if (editor.Model.Sections.Count > 1
             && (NeedsSectionAwareRendering(editor.Model) || HasParitySectionStarts(editor.Model)))

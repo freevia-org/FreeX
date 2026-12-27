@@ -37,6 +37,7 @@ public static class InsertPictureCommandFactory
     /// <summary>
     /// Builds the <see cref="InsertPictureCommand"/> anchoring the image at <paramref name="anchor"/>.
     /// Non-positive widths/heights (e.g. when native decoding failed) fall back to the defaults.
+    /// <paramref name="svgImageBytes"/> keeps the vector original beside its PNG fallback, as Excel does.
     /// </summary>
     public static InsertPictureCommand Build(
         SheetId sheetId,
@@ -44,13 +45,15 @@ public static class InsertPictureCommandFactory
         byte[] imageBytes,
         string contentType,
         double width,
-        double height) =>
+        double height,
+        byte[]? svgImageBytes = null) =>
         new(sheetId,
             anchor,
             imageBytes,
             contentType,
             ClampPositive(width, DefaultWidth),
-            ClampPositive(height, DefaultHeight));
+            ClampPositive(height, DefaultHeight),
+            svgImageBytes: svgImageBytes);
 
     private static double ClampPositive(double value, double fallback) =>
         double.IsFinite(value) && value > 0 ? value : fallback;

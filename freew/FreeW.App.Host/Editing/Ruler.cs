@@ -109,9 +109,10 @@ public sealed class Ruler : FrameworkElement
 
     private sealed record DragOperation(DragKind Kind, int TabIndex, ParagraphFormatting StartFormatting, Point Start, double StartMarginPt = 0);
 
-    internal sealed record HorizontalMetrics(double ContentStart, double ContentEnd, double Zoom)
+    internal sealed record HorizontalMetrics(double ContentStart, double ContentEnd, double Zoom,
+        double PageStart = double.NegativeInfinity, double PageEnd = double.PositiveInfinity)
     {
-        private DocumentRulerHorizontalMetrics Shared => new(ContentStart, ContentEnd, Zoom);
+        internal DocumentRulerHorizontalMetrics Shared => new(ContentStart, ContentEnd, Zoom, PageStart, PageEnd);
 
         public double PointToContentPt(double x) => Shared.XToContentPoint(x);
 
@@ -215,13 +216,12 @@ public sealed class Ruler : FrameworkElement
 
     private void RenderHorizontal(DrawingContext dc, Size size, PageSettings page, double zoom)
     {
-        var pageWidth = PageLayout.PointsToDip(page.WidthPt) * zoom;
-        var left = PageLayout.PointsToDip(page.MarginLeftPt) * zoom;
-        var right = PageLayout.PointsToDip(page.MarginRightPt) * zoom;
-
-        // The page is centred over the workspace (DocumentView centres its surface), so the ruler's page
-        // band starts at the same centred offset and the ticks line up with the text column below.
-        var pageX = Math.Max(0, (size.Width - pageWidth) / 2);
+        if (TryCurrentMetrics() is not { } metrics)
+            return;
+        var pageX = metrics.PageStart;
+        var pageWidth = metrics.PageEnd - pageX;
+        var left = metrics.ContentStart - pageX;
+        var right = metrics.PageEnd - metrics.ContentEnd;
         var bottom = size.Height;
 
         // Page band (white) with the two margin zones shaded.
@@ -231,12 +231,12 @@ public sealed class Ruler : FrameworkElement
         dc.DrawLine(PageEdgePen, new Point(pageX, bottom), new Point(pageX + pageWidth, bottom));
 
         // Inch tick scale across the printable content area, numbered every inch (0 at the left margin).
-        var contentStart = pageX + left;
-        var contentEnd = pageX + pageWidth - right;
-        var step = DipPerInch * zoom;
+        var contentStart = metrics.ContentStart;
+        var contentEnd = metrics.ContentEnd;
+        var step = DipPerInch * metrics.Zoom;
         DrawTicks(dc, contentStart, contentEnd, step, bottom, horizontal: true);
 
-        DrawHorizontalIndentMarkers(dc, contentStart, contentEnd, zoom, bottom);
+        DrawHorizontalIndentMarkers(dc, contentStart, contentEnd, metrics.Zoom, bottom);
     }
 
     protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e)
@@ -247,11 +247,11 @@ public sealed class Ruler : FrameworkElement
 
         if (_orientation == Orientation.Horizontal)
         {
-            if (TryMetrics(RenderSize, _editor.Model.Page, _editor.ZoomLevel) is not { } metrics)
+            if (TryCurrentMetrics() is not { } metrics)
                 return;
             Focus();
             var point = e.GetPosition(this);
-            var formatting = _editor.CurrentParagraphFormatting;
+            var formatting = _editor.CurrentRulerParagraphFormatting;
             _drag = HitTest(point, metrics, formatting);
             CaptureMouse();
             e.Handled = true;
@@ -268,7 +268,7 @@ public sealed class Ruler : FrameworkElement
                 return;
             var startMargin = kind == DragKind.TopMargin ? page.MarginTopPt : page.MarginBottomPt;
             Focus();
-            _drag = new DragOperation(kind, -1, _editor.CurrentParagraphFormatting, point, startMargin);
+            _drag = new DragOperation(kind, -1, _editor.CurrentRulerParagraphFormatting, point, startMargin);
             CaptureMouse();
             e.Handled = true;
         }
@@ -310,10 +310,10 @@ public sealed class Ruler : FrameworkElement
 
         if (_orientation == Orientation.Horizontal)
         {
-            if (TryMetrics(RenderSize, _editor.Model.Page, _editor.ZoomLevel) is not { } metrics)
+            if (TryCurrentMetrics() is not { } metrics)
                 return;
             var point = e.GetPosition(this);
-            Cursor = HitTest(point, metrics, _editor.CurrentParagraphFormatting).Kind switch
+            Cursor = HitTest(point, metrics, _editor.CurrentRulerParagraphFormatting).Kind switch
             {
                 DragKind.LeftIndent or DragKind.FirstLineIndent or DragKind.RightIndent or DragKind.TabStop => Cursors.SizeWE,
                 _ => Cursors.Arrow
@@ -402,7 +402,7 @@ public sealed class Ruler : FrameworkElement
             return;
         }
 
-        if (_drag is not { } drag || TryMetrics(RenderSize, _editor.Model.Page, _editor.ZoomLevel) is not { } metrics)
+        if (_drag is not { } drag || TryCurrentMetrics() is not { } metrics)
         {
             ReleaseMouseCapture();
             _drag = null;
@@ -418,11 +418,11 @@ public sealed class Ruler : FrameworkElement
             case DragKind.LeftIndent:
             case DragKind.FirstLineIndent:
                 var next = IndentsForDrag(drag.StartFormatting, drag.Kind, pointPt);
-                _editor.SetParagraphIndents(next.IndentLeftPt, next.IndentRightPt, next.FirstLineIndentPt);
+                _editor.ApplyRulerIndent(next, (DocumentRulerDragKind)drag.Kind);
                 break;
             case DragKind.RightIndent:
                 var right = IndentsForDrag(drag.StartFormatting, drag.Kind, metrics.PointToContentPt(metrics.ContentEnd) - pointPt);
-                _editor.SetParagraphIndents(right.IndentLeftPt, right.IndentRightPt, right.FirstLineIndentPt);
+                _editor.ApplyRulerIndent(right, DocumentRulerDragKind.RightIndent);
                 break;
             case DragKind.TabStop:
             {
@@ -450,7 +450,7 @@ public sealed class Ruler : FrameworkElement
 
     private DragOperation HitTest(Point point, HorizontalMetrics metrics, ParagraphFormatting f)
     {
-        var shared = new DocumentRulerHorizontalMetrics(metrics.ContentStart, metrics.ContentEnd, metrics.Zoom);
+        var shared = metrics.Shared;
         var kind = DocumentRulerInteractionPlanner.HitTestHorizontal(
             new DocumentRulerPoint(point.X, point.Y),
             Thickness,
@@ -472,7 +472,34 @@ public sealed class Ruler : FrameworkElement
     internal static HorizontalMetrics? TryMetrics(Size size, PageSettings page, double zoom)
     {
         var shared = DocumentRulerInteractionPlanner.TryBuildCenteredHorizontalMetrics(size.Width, page, zoom);
-        return shared is null ? null : new HorizontalMetrics(shared.ContentStart, shared.ContentEnd, shared.Zoom);
+        return shared is null ? null : new HorizontalMetrics(shared.ContentStart, shared.ContentEnd, shared.Zoom,
+            shared.PageStartDip, shared.PageEndDip);
+    }
+
+    internal static HorizontalMetrics? TryMetricsForPageBounds(PageSettings page, double pageStart, double pageEnd)
+    {
+        var nominalWidth = PageLayout.PointsToDip(page.WidthPt);
+        if (!double.IsFinite(pageStart) || !double.IsFinite(pageEnd) || nominalWidth <= 0 || pageEnd <= pageStart)
+            return null;
+        var zoom = (pageEnd - pageStart) / nominalWidth;
+        var shared = DocumentRulerInteractionPlanner.TryBuildHorizontalMetrics(
+            pageStart + PageLayout.PointsToDip(page.MarginLeftPt) * zoom,
+            pageEnd - PageLayout.PointsToDip(page.MarginRightPt) * zoom, zoom, pageStart, pageEnd);
+        return shared is null ? null : new(shared.ContentStart, shared.ContentEnd, shared.Zoom,
+            shared.PageStartDip, shared.PageEndDip);
+    }
+
+    private HorizontalMetrics? TryCurrentMetrics()
+    {
+        if (_editor.ExternalEditingSurface is PaginatedEditorPanel panel
+            && (panel.ActiveBox ?? panel.PageBoxes.FirstOrDefault()) is { ActualWidth: > 0 } box
+            && PresentationSource.FromVisual(box) is { } source && source == PresentationSource.FromVisual(this))
+        {
+            var start = box.TranslatePoint(new Point(0, 0), this).X;
+            var end = box.TranslatePoint(new Point(box.ActualWidth, 0), this).X;
+            return TryMetricsForPageBounds(box.PageGeometry, start, end);
+        }
+        return TryMetrics(RenderSize, _editor.Model.Page, _editor.ZoomLevel);
     }
 
     // Dashed pen for the live-drag preview line: a thin blue rule that previews the margin boundary
@@ -573,7 +600,7 @@ public sealed class Ruler : FrameworkElement
     // content edges, scaled by zoom — matching how the editor lays the text column out.
     private void DrawHorizontalIndentMarkers(DrawingContext dc, double contentStart, double contentEnd, double zoom, double bottom)
     {
-        var f = _editor.CurrentParagraphFormatting;
+        var f = _editor.CurrentRulerParagraphFormatting;
 
         var leftX = contentStart + PageLayout.PointsToDip(f.IndentLeftPt) * zoom;
         var rightX = contentEnd - PageLayout.PointsToDip(f.IndentRightPt) * zoom;

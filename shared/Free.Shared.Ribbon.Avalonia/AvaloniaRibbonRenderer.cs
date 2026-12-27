@@ -2529,7 +2529,7 @@ public static partial class AvaloniaRibbonRenderer
         };
         box.TemplateApplied += (_, args) =>
         {
-            if (MacOsChromeParity)
+            if (MacOsChromeParity || OperatingSystem.IsLinux())
                 CompactEditableComboParts(box, args.NameScope);
             if (args.NameScope.Find<TextBox>("PART_EditableTextBox") is { } editor)
             {
@@ -3513,6 +3513,7 @@ public static partial class AvaloniaRibbonRenderer
         private readonly AvaloniaRibbonPalette _palette;
         private readonly string _collapsedKeyTip;
         private readonly bool _enableIntermediatePresentations;
+        private readonly Dictionary<RibbonAdaptiveGroupState, double> _styledWidths = [];
         private Control? _collapsedButton;
         private RibbonAdaptiveGroupState _layoutState;
 
@@ -3611,10 +3612,31 @@ public static partial class AvaloniaRibbonRenderer
 
             var presentation = GetPresentation(state);
             presentation.Measure(availableSize);
-            return Math.Max(presentation.DesiredSize.Width, WidthHintFor(state));
+            return Math.Max(
+                Math.Max(presentation.DesiredSize.Width, WidthHintFor(state)),
+                _styledWidths.GetValueOrDefault(state));
         }
 
         public void SetAdaptiveWidth(double width) => Width = Math.Max(0, width);
+
+        /// <summary>
+        /// <see cref="MeasureWidth"/> sees a detached presentation, whose controls have no template or font yet
+        /// and so come out too narrow. Measures the shown one instead, and returns true when it needs more than
+        /// <paramref name="plannedWidth"/>; later plans then use the real width.
+        /// </summary>
+        public bool NeedsMoreThan(double plannedWidth, Size availableSize)
+        {
+            if (Collapsed)
+                return false;
+
+            Width = double.NaN;
+            Measure(availableSize);
+            if (DesiredSize.Width <= plannedWidth + 0.5)
+                return false;
+
+            _styledWidths[LayoutState] = DesiredSize.Width;
+            return true;
+        }
 
         private bool Supports(RibbonAdaptiveGroupState state, double adaptiveAvailableWidth) =>
             state is RibbonAdaptiveGroupState.Full or RibbonAdaptiveGroupState.Collapsed ||
@@ -4063,9 +4085,6 @@ public static partial class AvaloniaRibbonRenderer
             IReadOnlyList<RibbonScalingStep>? scalingPolicy)
         {
             var available = double.IsInfinity(availableSize.Width) ? double.MaxValue : availableSize.Width;
-            foreach (var host in hosts)
-                host.FullWidth = host.MeasureWidth(RibbonAdaptiveGroupState.Full, infinite, available);
-
             var nonHostWidth = children
                 .Where(child => child is not AvaloniaRibbonGroupHost)
                 .Sum(child =>
@@ -4077,33 +4096,15 @@ public static partial class AvaloniaRibbonRenderer
                 .Select((host, index) => new { Host = host, Index = index })
                 .OrderByDescending(entry => entry.Host.Priority)
                 .ThenBy(entry => entry.Index)
+                .Select(entry => entry.Host)
                 .ToList();
-            var groups = orderedHosts
-                .Select(entry => new RibbonAdaptiveGroup(
-                        entry.Host.GroupId,
-                        entry.Host.FullWidth,
-                        entry.Host.MeasureWidth(RibbonAdaptiveGroupState.SmallWithLabels, infinite, available),
-                        entry.Host.MeasureWidth(RibbonAdaptiveGroupState.IconOnly, infinite, available),
-                        AvaloniaRibbonGroupHost.CollapsedWidth,
-                        entry.Host.GroupId))
-                .ToList();
-            var states = RibbonAdaptiveLayoutPlanner.Plan(
-                available,
-                groups,
-                fixedChromeWidth: nonHostWidth + spacing,
-                scalingPolicy: scalingPolicy);
-            for (var index = 0; index < orderedHosts.Count; index++)
+
+            // Each retry records a real width for at least one group form, so this settles quickly; a group
+            // has at most three forms with contents.
+            for (var attempt = 0; attempt <= hosts.Count * 3; attempt++)
             {
-                orderedHosts[index].Host.LayoutState = states[index];
-                var hostWidth = states[index] switch
-                {
-                    RibbonAdaptiveGroupState.Full => groups[index].FullWidth,
-                    RibbonAdaptiveGroupState.SmallWithLabels => groups[index].SmallWithLabelsWidth,
-                    RibbonAdaptiveGroupState.IconOnly => groups[index].IconOnlyWidth,
-                    RibbonAdaptiveGroupState.Collapsed => groups[index].CollapsedWidth,
-                    _ => groups[index].FullWidth,
-                };
-                orderedHosts[index].Host.SetAdaptiveWidth(hostWidth);
+                if (PlanGroups(orderedHosts, infinite, available, nonHostWidth + spacing, scalingPolicy))
+                    break;
             }
 
             foreach (var child in children)
@@ -4112,6 +4113,50 @@ public static partial class AvaloniaRibbonRenderer
             var width = children.Sum(child => child.DesiredSize.Width) + spacing;
             var height = children.Count > 0 ? children.Max(child => child.DesiredSize.Height) : 0;
             return new Size(double.IsInfinity(availableSize.Width) ? width : Math.Min(width, available), height);
+        }
+
+        /// <summary>Lays the groups out once; returns false when a shown group turned out wider than planned.</summary>
+        private static bool PlanGroups(
+            IReadOnlyList<AvaloniaRibbonGroupHost> orderedHosts,
+            Size infinite,
+            double available,
+            double fixedChromeWidth,
+            IReadOnlyList<RibbonScalingStep>? scalingPolicy)
+        {
+            foreach (var host in orderedHosts)
+                host.FullWidth = host.MeasureWidth(RibbonAdaptiveGroupState.Full, infinite, available);
+
+            var groups = orderedHosts
+                .Select(host => new RibbonAdaptiveGroup(
+                    host.GroupId,
+                    host.FullWidth,
+                    host.MeasureWidth(RibbonAdaptiveGroupState.SmallWithLabels, infinite, available),
+                    host.MeasureWidth(RibbonAdaptiveGroupState.IconOnly, infinite, available),
+                    AvaloniaRibbonGroupHost.CollapsedWidth,
+                    host.GroupId))
+                .ToList();
+            var states = RibbonAdaptiveLayoutPlanner.Plan(
+                available,
+                groups,
+                fixedChromeWidth: fixedChromeWidth,
+                scalingPolicy: scalingPolicy);
+            var fits = true;
+            for (var index = 0; index < orderedHosts.Count; index++)
+            {
+                orderedHosts[index].LayoutState = states[index];
+                var hostWidth = states[index] switch
+                {
+                    RibbonAdaptiveGroupState.SmallWithLabels => groups[index].SmallWithLabelsWidth,
+                    RibbonAdaptiveGroupState.IconOnly => groups[index].IconOnlyWidth,
+                    RibbonAdaptiveGroupState.Collapsed => groups[index].CollapsedWidth,
+                    _ => groups[index].FullWidth,
+                };
+                if (orderedHosts[index].NeedsMoreThan(hostWidth, infinite))
+                    fits = false;
+                orderedHosts[index].SetAdaptiveWidth(hostWidth);
+            }
+
+            return fits;
         }
 
         protected override Size ArrangeOverride(Size finalSize)

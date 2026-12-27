@@ -136,7 +136,7 @@ internal sealed class DocumentViewportRuler : Control
         var zoom = Zoom(page);
         return DocumentRulerInteractionPlanner.TryBuildHorizontalMetrics(
             page.Left + PageLayout.PointsToDip(settings.MarginLeftPt) * zoom,
-            page.Right - PageLayout.PointsToDip(settings.MarginRightPt) * zoom, zoom);
+            page.Right - PageLayout.PointsToDip(settings.MarginRightPt) * zoom, zoom, page.Left, page.Right);
     }
 
     public override void Render(DrawingContext context)

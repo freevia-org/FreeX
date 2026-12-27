@@ -1,5 +1,6 @@
 using System.Windows;
 using FreeW.App.Host.Editing;
+using FreeW.App.Presentation.DocumentView;
 using FreeW.Core.Model;
 
 namespace FreeW.App.Host.Tests;
@@ -23,6 +24,20 @@ public sealed class RulerInteractionTests
         metrics.ContentEnd.Should().BeApproximately(812, 0.1);
         metrics.ContentPtToX(72).Should().BeApproximately(284, 0.1);
         metrics.PointToContentPt(metrics.ContentPtToX(144)).Should().BeApproximately(144, 0.1);
+    }
+
+    [Fact]
+    public void PhysicalPageBounds_KeepSignedHandlesAlignedWhenScrolledAndZoomed()
+    {
+        var page = new PageSettings { WidthPt = 612, MarginLeftPt = 72, MarginRightPt = 36 };
+        var metrics = Ruler.TryMetricsForPageBounds(page, -120, 1104)!;
+        metrics.Zoom.Should().Be(1.5);
+        metrics.ContentStart.Should().Be(24);
+        metrics.ContentEnd.Should().Be(1032);
+        metrics.PointToContentPt(-120).Should().Be(-72);
+        metrics.PointToContentPt(2000).Should().Be(540);
+        metrics.ContentPtToX(-18).Should().Be(-12);
+        Ruler.TryMetricsForPageBounds(page, 100, 100).Should().BeNull();
     }
 
     [Fact]
@@ -131,13 +146,64 @@ public sealed class RulerInteractionTests
         };
 
         Ruler.IndentsForDrag(start, Ruler.DragKind.LeftIndent, 74).Should().Be(
-            start with { IndentLeftPt = 72 });
+            start with { IndentLeftPt = 72, IndentLeftIsSet = true });
 
         Ruler.IndentsForDrag(start, Ruler.DragKind.FirstLineIndent, 60).Should().Be(
-            start with { FirstLineIndentPt = 24 });
+            start with { FirstLineIndentPt = 24, FirstLineIndentIsSet = true });
 
         Ruler.IndentsForDrag(start, Ruler.DragKind.RightIndent, 30).Should().Be(
-            start with { IndentRightPt = 30 });
+            start with { IndentRightPt = 30, IndentRightIsSet = true });
+    }
+
+    [Theory]
+    [InlineData(DocumentRulerDragKind.LeftIndent)]
+    [InlineData(DocumentRulerDragKind.RightIndent)]
+    [InlineData(DocumentRulerDragKind.FirstLineIndent)]
+    public void DragAppliesOnlyTheRequestedFieldToEachParagraph(DocumentRulerDragKind kind)
+    {
+        var start = ParagraphFormatting.Default with { IndentLeftPt = 36, IndentRightPt = 12, FirstLineIndentPt = 6 };
+        var other = ParagraphFormatting.Default with { IndentLeftPt = 18, IndentRightPt = -6, FirstLineIndentPt = -12 };
+        var planned = DocumentRulerInteractionPlanner.BuildIndentFormatting(start, kind, -12);
+        var result = DocumentView.ApplyRulerIndentToParagraph(other, planned, kind);
+        var expected = kind switch
+        {
+            DocumentRulerDragKind.LeftIndent => other with { IndentLeftPt = -12, IndentLeftIsSet = true },
+            DocumentRulerDragKind.RightIndent => other with { IndentRightPt = -12, IndentRightIsSet = true },
+            _ => other with { FirstLineIndentPt = -48, FirstLineIndentIsSet = true }
+        };
+        result.Should().Be(expected);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void FirstLineDragUsesEffectiveIndentButPreservesRawInheritance(bool numbered)
+    {
+        var document = TextDocument.CreateEmpty();
+        document.Styles["Indented"] = new DocumentStyle
+        {
+            Id = "Indented", Name = "Indented",
+            Paragraph = ParagraphFormatting.Default with { IndentLeftPt = 36 }
+        };
+        var paragraph = new Paragraph
+        {
+            StyleId = "Indented",
+            Formatting = numbered
+                ? ParagraphFormatting.Default with
+                {
+                    ListKind = ListKind.Number, ListLevelIndentLeftPt = 36, ListLevelFirstLineIndentPt = -18
+                }
+                : ParagraphFormatting.Default
+        };
+
+        var effective = DocumentView.ResolveRulerParagraphFormatting(document, paragraph);
+        effective.IndentLeftPt.Should().Be(36);
+        effective.FirstLineIndentPt.Should().Be(numbered ? -18 : 0);
+        var planned = Ruler.IndentsForDrag(effective, Ruler.DragKind.FirstLineIndent, 48);
+        var applied = DocumentView.ApplyRulerIndentToParagraph(
+            paragraph.Formatting, planned, DocumentRulerDragKind.FirstLineIndent);
+        applied.Should().Be(paragraph.Formatting with { FirstLineIndentPt = 12, FirstLineIndentIsSet = true });
+        applied.IndentLeftIsSet.Should().BeFalse();
     }
 
     // ── Vertical ruler metrics ────────────────────────────────────────────────────────────────────

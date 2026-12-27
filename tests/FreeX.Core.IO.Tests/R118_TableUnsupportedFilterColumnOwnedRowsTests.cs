@@ -202,12 +202,12 @@ public sealed class R118_TableUnsupportedFilterColumnOwnedRowsTests
         table.FilterColumns.Add(new StructuredTableFilterColumnModel(
             ColumnId: 0, Values: [], IncludeBlank: false,
             NativeFilterXml: "<iconFilter iconSet=\"3TrafficLights1\" iconId=\"1\"/>"));
-        // Column 2 (Amount, absolute col 2): unsupported custom filter.
+        // Column 2 (Amount, absolute col 2): unrecognized custom operator.
         table.FilterColumns.Add(new StructuredTableFilterColumnModel(
             ColumnId: 1,
             Values: [],
             IncludeBlank: false,
-            CustomFilters: [new StructuredTableCustomFilterModel("greaterThan", "100")],
+            CustomFilters: [new StructuredTableCustomFilterModel("unknownOperator", "100")],
             CustomFiltersAnd: false,
             NativeCustomFiltersAttributes: null,
             NativeFilterXmls: []));

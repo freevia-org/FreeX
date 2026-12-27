@@ -23,7 +23,8 @@ public sealed partial class DocumentView
             return;
 
         e.DragEffects = IsEditingLocked ? DragDropEffects.None
-            : _nativeBodyDragSource is not null ? e.DragEffects & (DragDropEffects.Copy | DragDropEffects.Move)
+            : _nativeBodyDragSource is not null || _nativeSelectionDrop is not null
+                ? ChooseNativeDragEffect(e.KeyModifiers, e.DragEffects)
             : e.DragEffects & DragDropEffects.Copy;
         e.Handled = true;
     }
@@ -33,9 +34,19 @@ public sealed partial class DocumentView
         if (!CanAcceptContent(e.DataTransfer))
             return;
 
+        if (_nativeSelectionDrop is { } drop)
+        {
+            var copy = ShouldCopyNativeDrop(e.KeyModifiers, e.DragEffects);
+            drop(e.GetPosition(this), copy);
+            // The local commit owns both edits; the source must not delete again.
+            e.DragEffects = DragDropEffects.Copy;
+            e.Handled = true;
+            return;
+        }
+
         if (_nativeBodyDragSource is not null)
         {
-            TryHandleNativeBodyDrop(e.GetPosition(this), e.DragEffects);
+            TryHandleNativeBodyDrop(e.GetPosition(this), ShouldCopyNativeDrop(e.KeyModifiers, e.DragEffects));
             // The local move is already committed; do not ask the source to delete again.
             e.DragEffects = DragDropEffects.Copy;
             e.Handled = true;
@@ -45,6 +56,18 @@ public sealed partial class DocumentView
         var content = CaptureDropContent(e.DataTransfer);
         e.DragEffects = TryDropContent(e.GetPosition(this), content) ? DragDropEffects.Copy : DragDropEffects.None;
         e.Handled = true;
+    }
+
+    internal static bool ShouldCopyNativeDrop(KeyModifiers modifiers, DragDropEffects effects) =>
+        (modifiers & (KeyModifiers.Control | KeyModifiers.Meta)) != 0
+        || (effects & DragDropEffects.Move) == 0;
+
+    internal static DragDropEffects ChooseNativeDragEffect(KeyModifiers modifiers, DragDropEffects effects)
+    {
+        var copyRequested = (modifiers & (KeyModifiers.Control | KeyModifiers.Meta)) != 0;
+        if (!copyRequested && (effects & DragDropEffects.Move) != 0)
+            return DragDropEffects.Move;
+        return effects & DragDropEffects.Copy;
     }
 
     private static bool CanAcceptContent(IDataTransfer transfer) =>

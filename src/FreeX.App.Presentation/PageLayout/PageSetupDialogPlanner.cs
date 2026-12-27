@@ -199,13 +199,14 @@ public static class PageSetupDialogPlanner
     public static PageSetupDialogOpenPlan PlanOpen(PageSetupInitialFocusTarget initialFocusTarget) =>
         new(initialFocusTarget, ResolveInitialFocusRoute(initialFocusTarget));
 
-    public static PageSetupDialogSurfacePlan PlanSurface(Sheet sheet)
+    public static PageSetupDialogSurfacePlan PlanSurface(Sheet sheet, bool useR1C1ReferenceStyle = false)
     {
         ArgumentNullException.ThrowIfNull(sheet);
-        return PlanSurface(sheet, PageSetupDialogModel.FromSheet(sheet));
+        return PlanSurface(sheet, PageSetupDialogModel.FromSheet(sheet), useR1C1ReferenceStyle);
     }
 
-    public static PageSetupDialogSurfacePlan PlanSurface(Sheet sheet, PageSetupDialogFields fields)
+    public static PageSetupDialogSurfacePlan PlanSurface(
+        Sheet sheet, PageSetupDialogFields fields, bool useR1C1ReferenceStyle = false)
     {
         ArgumentNullException.ThrowIfNull(sheet);
         ArgumentNullException.ThrowIfNull(fields);
@@ -240,13 +241,13 @@ public static class PageSetupDialogPlanner
                         PageSetupRangeSelectionFormatter.Format(
                             PageSetupRangeSelectionTarget.PrintArea,
                             printArea,
-                            useR1C1ReferenceStyle: false)))
+                            useR1C1ReferenceStyle)))
                 : fields.PrintAreaText,
             RepeatRowsText = sheet.PrintTitleRows is { } repeatRows
-                ? PageSetupRangeSelectionFormatter.FormatRepeatRows(repeatRows, useR1C1ReferenceStyle: false)
+                ? PageSetupRangeSelectionFormatter.FormatRepeatRows(repeatRows, useR1C1ReferenceStyle)
                 : fields.RepeatRowsText,
             RepeatColumnsText = sheet.PrintTitleColumns is { } repeatColumns
-                ? PageSetupRangeSelectionFormatter.FormatRepeatColumns(repeatColumns, useR1C1ReferenceStyle: false)
+                ? PageSetupRangeSelectionFormatter.FormatRepeatColumns(repeatColumns, useR1C1ReferenceStyle)
                 : fields.RepeatColumnsText,
         };
     }

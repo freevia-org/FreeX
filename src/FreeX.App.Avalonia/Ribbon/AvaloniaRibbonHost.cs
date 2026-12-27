@@ -169,6 +169,12 @@ internal sealed record AvaloniaRibbonHostCallbacks
     public Action? InsertPicture { get; init; }
     public Action? InsertObject { get; init; }
 
+    /// <summary>Insert ▸ Icons — choose a bundled SVG icon and place it on the sheet.</summary>
+    public Action? InsertIcons { get; init; }
+
+    /// <summary>Insert ▸ WordArt — create editable gradient text on the sheet.</summary>
+    public Action? InsertWordArt { get; init; }
+
     /// <summary>Insert ▸ Shapes — insert the selected gallery shape at the active cell.</summary>
     public Action<DrawingShapeKind>? InsertShape { get; init; }
 
@@ -356,7 +362,7 @@ internal static class AvaloniaRibbonComposition
     /// <summary>The canonical, single-source ribbon definition shared with the WPF app.</summary>
     public static RibbonDefinition BuildDefinition()
     {
-        var definition = FreeXRibbonCompositionPlanner.Compose(FreeXRibbon.Build(), UiText.Get, EnglishUiTextLocalizer.Localize);
+        var definition = FreeXRibbonCompositionPlanner.Compose(AddInsertExtensions(FreeXRibbon.Build()), UiText.Get, EnglishUiTextLocalizer.Localize);
         var tabs = definition.Tabs.Select(tab => tab with
         {
             Groups = tab.Groups.Select(group => group with
@@ -378,6 +384,52 @@ internal static class AvaloniaRibbonComposition
             Tabs = tabs,
         };
     }
+
+    private const string IconsCommandId = "Icons";
+    private const string WordArtCommandId = "WordArt";
+
+    /// <summary>
+    /// Adds Insert ▸ Illustrations (Pictures, Shapes, Icons) and Insert ▸ Text ▸ WordArt, where Excel has them.
+    /// Icons and WordArt have no WPF handler yet, so they stay out of the shared definition: there they would
+    /// show on Windows as permanently disabled buttons. Move them there once the WPF host implements both.
+    /// </summary>
+    private static RibbonDefinition AddInsertExtensions(RibbonDefinition definition)
+    {
+        var draw = definition.Tabs.Single(tab => tab.Id == "DrawTab").Groups
+            .Single(group => group.Id == "DrawIllustrationsGroup");
+        var illustrations = draw with
+        {
+            Id = "InsertIllustrationsGroup",
+            Priority = 150,
+            Controls = [.. draw.Controls, LargeButton(IconsCommandId, "Icons", RibbonCommandIconKind.Picture, "IC")],
+        };
+
+        return definition with
+        {
+            Tabs = definition.Tabs.Select(tab => tab.Id != "InsertTab" ? tab : tab with
+            {
+                Groups = tab.Groups.SelectMany(group => group.Id switch
+                {
+                    "InsertTablesGroup" => new[] { group, illustrations },
+                    "InsertTextGroup" => [group with
+                    {
+                        Controls = group.Controls.SelectMany(control => control.CommandId.Value == "Text Box"
+                            ? new[] { control, LargeButton(WordArtCommandId, "WordArt", RibbonCommandIconKind.TextBox, "W") }
+                            : [control]).ToArray(),
+                    }],
+                    _ => [group],
+                }).ToArray(),
+            }).ToArray(),
+        };
+    }
+
+    private static RibbonButton LargeButton(string id, string label, RibbonCommandIconKind icon, string keyTip) =>
+        new(id, label)
+        {
+            PreferredLayout = RibbonCommandLayoutKind.Large,
+            Icon = new RibbonCommandIcon(icon),
+            KeyTip = keyTip,
+        };
 
     // WPF sets a description on the Protect Sheet/Workbook ribbon buttons from the protection chrome plan
     // (MainWindow.WorkbookUiState); the declarative definition carries none, so supply the same resources.
@@ -462,6 +514,11 @@ internal static class AvaloniaRibbonComposition
         Bind(FreeXRibbonCommandIds.InsertRecommendedPivotTables, callbacks.InsertRecommendedPivotTables);
         Bind("Pictures", callbacks.InsertPicture);
         Bind("Object", callbacks.InsertObject);
+        // Avalonia-only ids (see AddInsertExtensions), so they are not in the shared command catalog.
+        if (callbacks.InsertIcons is { } insertIcons)
+            registry.Register(new RibbonCommandId(IconsCommandId), CreateRelayCommand(IconsCommandId, insertIcons));
+        if (callbacks.InsertWordArt is { } insertWordArt)
+            registry.Register(new RibbonCommandId(WordArtCommandId), CreateRelayCommand(WordArtCommandId, insertWordArt));
         if (callbacks.InsertShape is { } insertShape)
         {
             Bind("Shapes", () => insertShape(DrawingInsertionPlanner.DefaultShape));

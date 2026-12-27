@@ -56,7 +56,8 @@ public static class PictureInsertionPlacementPlanner
         CellAddress anchor,
         byte[] imageBytes,
         string contentType,
-        PictureInsertionSize? nativeSize = null)
+        PictureInsertionSize? nativeSize = null,
+        byte[]? svgImageBytes = null)
     {
         var size = nativeSize is { } decoded
             ? NormalizeSize(decoded.Width, decoded.Height) ?? DefaultSize
@@ -68,6 +69,7 @@ public static class PictureInsertionPlacementPlanner
             imageBytes,
             contentType,
             size.Width,
-            size.Height);
+            size.Height,
+            svgImageBytes);
     }
 }
