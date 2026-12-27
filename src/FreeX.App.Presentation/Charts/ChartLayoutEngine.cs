@@ -351,7 +351,7 @@ public static class ChartLayoutEngine
             if (axis is null || axis.Ticks.Count == 0)
                 continue;
             var horizontal = axis.Side is AxisSide.Bottom or AxisSide.Top;
-            var position = ChartAxisLabelPlacement.GetPosition(request.Chart, axis.Side);
+            var position = ChartAxisLabelPlacement.GetPosition(request.Chart, axis.Side, ReferenceEquals(axis, layout.SecondaryValueAxis));
             var categorySpacing = ReferenceEquals(axis, layout.CategoryAxis) &&
                 request.Chart.Type is not (ChartType.Scatter or ChartType.Bubble);
             if (!(horizontal ? request.Chart.ShowXAxisLabels : request.Chart.ShowYAxisLabels))

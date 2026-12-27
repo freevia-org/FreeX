@@ -32,7 +32,26 @@ internal static class XlsxWorksheetAutoFilterCustomFilterMatcher
         return true;
     }
 
-    private static bool IsSupportedOperator(string? op) => op is null or "" or "notEqual" or
+    public static bool TryCreate(
+        StructuredTableFilterColumnModel column,
+        out Func<ScalarValue, bool>? matcher)
+    {
+        matcher = null;
+        if (column.CustomFilters.Any(filter => filter.NativeAttributes?.Count > 0) ||
+            column.CustomFiltersAndRaw is not (null or "0" or "1" or "true" or "false"))
+            return false;
+
+        var worksheetColumn = new WorksheetAutoFilterColumnModel(0, [])
+        {
+            CustomFilters = column.CustomFilters
+                .Select(filter => new WorksheetAutoFilterCustomFilterModel(filter.Operator, filter.Value))
+                .ToArray(),
+            CustomFiltersAnd = column.CustomFiltersAnd
+        };
+        return TryCreate(worksheetColumn, out matcher);
+    }
+
+    private static bool IsSupportedOperator(string? op) => op is null or "" or "equal" or "notEqual" or
         "greaterThan" or "greaterThanOrEqual" or "lessThan" or "lessThanOrEqual";
 
     private static bool TryCreateSingle(
@@ -41,6 +60,8 @@ internal static class XlsxWorksheetAutoFilterCustomFilterMatcher
         out Func<ScalarValue, bool> predicate)
     {
         predicate = null!;
+        if (op == "equal")
+            op = null;
         var isNotEqual = string.Equals(op, "notEqual", StringComparison.OrdinalIgnoreCase);
         if (op is not null and not "" and not "notEqual" &&
             op is not ("greaterThan" or "greaterThanOrEqual" or "lessThan" or "lessThanOrEqual"))

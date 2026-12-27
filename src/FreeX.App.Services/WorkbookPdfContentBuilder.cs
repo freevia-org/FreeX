@@ -2472,7 +2472,7 @@ public static partial class WorkbookPdfContentBuilder
             if (showMajor)
             {
                 foreach (var tick in axis.Ticks)
-                    AddGridLine(tick.Position, majorStroke, Math.Max(0.5, thickness));
+                    AddGridLine(tick.Position, majorStroke, Math.Max(0.25, thickness));
             }
 
             void AddGridLine(double position, PdfColor color, double width, bool dotted = false)
@@ -2644,7 +2644,7 @@ public static partial class WorkbookPdfContentBuilder
 
             var alignment = !valueAxis && chart.Type is not (ChartType.Scatter or ChartType.Bubble) && !chart.XAxisIsDateAxis
                 ? chart.XAxisLabelAlignment : ChartAxisLabelAlignment.Center;
-            var position = ChartAxisLabelPlacement.GetPosition(chart, axis.Side);
+            var position = ChartAxisLabelPlacement.GetPosition(chart, axis.Side, secondary);
             var gap = valueAxis || chart.Type is ChartType.Scatter or ChartType.Bubble ? 5 : ChartAxisLabelPlacement.CategoryGap(fontSize, chart.XAxisLabelOffset);
             var labelSide = ChartAxisLabelPlacement.ResolveSide(axis.Side, position);
             var labelLine = position == ChartAxisTickLabelPosition.NextTo ? axis.LinePosition : labelSide switch
@@ -2776,7 +2776,7 @@ public static partial class WorkbookPdfContentBuilder
 
             var horizontal = axis.Side is AxisSide.Bottom or AxisSide.Top;
             var groupExtent = axis.GroupLabels.Select(label => label.OutwardOffset + label.Extent).DefaultIfEmpty(0).Max();
-            if (ChartAxisLabelPlacement.ResolveSide(axis.Side, ChartAxisLabelPlacement.GetPosition(chart, axis.Side)) != axis.Side)
+            if (ChartAxisLabelPlacement.ResolveSide(axis.Side, ChartAxisLabelPlacement.GetPosition(chart, axis.Side, isSecondary)) != axis.Side)
                 groupExtent = 0;
             var categoryGapExtra = categoryAxis && chart.Type is not (ChartType.Scatter or ChartType.Bubble)
                 ? Math.Max(0, ChartAxisLabelPlacement.CategoryGap(ChartAxisLabelStyle.FontSize(chart, horizontal), chart.XAxisLabelOffset) - 5)

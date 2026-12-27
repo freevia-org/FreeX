@@ -94,7 +94,7 @@ public sealed partial class DocumentView
                 emit(page, visual.X + left, visual.Y, right - left, visual.Height,
                     visual.Y + visual.Line.Layout.TextLines[0].Baseline,
                     format with { FontFamily = typeface.FamilyName }, text,
-                    glyphs.Count > 0 ? glyphs : null, null, cell.Link, CellTextDirection.Horizontal, null, null);
+                    glyphs.Count > 0 ? glyphs : null, visual.Clip, cell.Link, CellTextDirection.Horizontal, null, null);
                 first = last;
             }
         }

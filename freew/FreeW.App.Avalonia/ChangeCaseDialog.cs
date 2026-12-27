@@ -37,6 +37,30 @@ internal sealed class ChangeCaseDialog : FreeWDialogWindow
             panel.Children.Add(button);
         }
 
+        // The choices form a vertical picker. Arrow keys move focus without
+        // applying a case until the user activates the focused choice.
+        panel.KeyDown += (_, e) =>
+        {
+            if (e.KeyModifiers != KeyModifiers.None)
+                return;
+            var current = Enumerable.Range(0, panel.Children.Count)
+                .FirstOrDefault(index => panel.Children[index].IsFocused, -1);
+            if (current < 0)
+                return;
+            var next = e.Key switch
+            {
+                Key.Up => Math.Max(0, current - 1),
+                Key.Down => Math.Min(panel.Children.Count - 1, current + 1),
+                Key.Home => 0,
+                Key.End => panel.Children.Count - 1,
+                _ => -1,
+            };
+            if (next < 0)
+                return;
+            panel.Children[next].Focus(NavigationMethod.Directional);
+            e.Handled = true;
+        };
+
         Content = panel;
         Opened += (_, _) => panel.Children[0].Focus();
         KeyDown += (_, e) =>

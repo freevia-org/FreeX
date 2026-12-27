@@ -702,6 +702,12 @@ public sealed class Run(string text, RunFormatting? formatting = null)
     }
     public RunFormatting Formatting { get; set; } = formatting ?? RunFormatting.Default;
 
+    /// <summary>
+    /// Optional Word positional tab. Its text fallback is a tab character so text-only consumers
+    /// retain the boundary. Unlike an ordinary tab, its destination is relative to the margin or indent.
+    /// </summary>
+    public PositionalTab? PositionalTab { get; set; }
+
     /// <summary>Optional inline image. When non-null this run renders/serialises as a picture.</summary>
     public InlineImage? Image { get; set; }
 
@@ -1564,6 +1570,12 @@ public sealed class Footnote(int id)
     public bool HasAutomaticReferenceMark { get; set; } = true;
     public List<Paragraph> Content { get; } = [];
 
+    /// <summary>
+    /// Ordered note blocks when the imported story contains tables. Table cell paragraphs are also
+    /// present in Content by reference, so paragraph-based editing and discovery continue to work.
+    /// </summary>
+    public List<Block> StoryBlocks { get; } = [];
+
     public Footnote(int id, string text) : this(id) => Content.Add(new Paragraph(text));
 
     public string PlainText => string.Join("\n", Content.Select(p => p.PlainText));
@@ -1580,6 +1592,12 @@ public sealed class Endnote(int id)
     /// <summary>Whether the note body contains Word's automatic w:endnoteRef marker.</summary>
     public bool HasAutomaticReferenceMark { get; set; } = true;
     public List<Paragraph> Content { get; } = [];
+
+    /// <summary>
+    /// Ordered note blocks when the imported story contains tables. Table cell paragraphs are also
+    /// present in Content by reference, so paragraph-based editing and discovery continue to work.
+    /// </summary>
+    public List<Block> StoryBlocks { get; } = [];
 
     public Endnote(int id, string text) : this(id) => Content.Add(new Paragraph(text));
 
@@ -1672,6 +1690,9 @@ public sealed class NoteNumberingOptions
 public sealed class Comment(int id)
 {
     public int Id { get; } = id;
+
+    /// <summary>Original w14:paraId of the final comment paragraph, used by modern Word comment metadata.</summary>
+    public string? ParagraphId { get; set; }
 
     /// <summary>The comment author's display name (w:author). Empty when unknown.</summary>
     public string Author { get; set; } = string.Empty;
@@ -4334,6 +4355,9 @@ public sealed class TextDocument
     /// in document order, so the renderer can honour legacy layout flags. Authored documents write them back verbatim.
     /// </summary>
     public List<string> CompatibilityFlags { get; } = [];
+
+    /// <summary>Named compatibility settings other than the separately modeled compatibility mode.</summary>
+    public List<WordCompatibilitySetting> CompatibilitySettings { get; } = [];
 
     /// <summary>
     /// Whether common system fonts should be included when fonts are embedded for this document.

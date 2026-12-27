@@ -185,6 +185,7 @@ public static partial class DocxWriter
 
         // A comments part is emitted only when the document actually carries review comments.
         var hasComments = document.Comments.Count > 0;
+        var commentParagraphIds = hasComments ? BuildCommentParagraphIds(document) : new Dictionary<Comment, string>();
 
         // Inline images carried by comment paragraphs (e.g. a pasted picture in a comment). Each becomes a
         // part-local media file + a relationship in word/_rels/comments.xml.rels, so comment-part images
@@ -272,7 +273,7 @@ public static partial class DocxWriter
             || hasBackground
             || hasEmbeddedFonts
             || hasPreservedSettings
-            || BuildCompat(document.CompatibilityMode, document.CompatibilityFlags, document.DoNotFlipMirrorIndents) is not null
+            || BuildCompat(document.CompatibilityMode, document.CompatibilityFlags, document.CompatibilitySettings, document.DoNotFlipMirrorIndents) is not null
             || !document.FootnoteNumbering.IsDefault
             || !document.EndnoteNumbering.IsDefault;
 
@@ -346,7 +347,7 @@ public static partial class DocxWriter
         WritePart(archive, "word/styles.xml", BuildStyles(document, preservedNumbering));
         WritePart(archive, ThemePartName.TrimStart('/'), BuildTheme(document.Theme));
         if (hasSettings)
-            WritePart(archive, SettingsPartName.TrimStart('/'), BuildSettings(document.Protection, document.DoNotDisplayPageBoundaries, document.RemovePersonalInformation, document.HideSpellingErrors, document.HideGrammaticalErrors, document.AutomaticallyUpdateStylesFromTemplate, document.UpdateFieldsOnOpen, document.TrackRevisions, document.DoNotTrackMoves, document.DoNotTrackFormatting, document.DoNotAutoCompressPictures, document.EmbedSystemFonts, document.SaveSubsetFonts, document.PageBordersDoNotSurroundHeader, document.PageBordersDoNotSurroundFooter, document.Page, hasBackground, hasEmbeddedFonts, document.FootnoteNumbering, document.EndnoteNumbering, document.Preserved.OriginalSettings, anyDifferentOddEvenPages, document.CompatibilityMode, document.CompatibilityFlags, document.DoNotFlipMirrorIndents));
+            WritePart(archive, SettingsPartName.TrimStart('/'), BuildSettings(document.Protection, document.DoNotDisplayPageBoundaries, document.RemovePersonalInformation, document.HideSpellingErrors, document.HideGrammaticalErrors, document.AutomaticallyUpdateStylesFromTemplate, document.UpdateFieldsOnOpen, document.TrackRevisions, document.DoNotTrackMoves, document.DoNotTrackFormatting, document.DoNotAutoCompressPictures, document.EmbedSystemFonts, document.SaveSubsetFonts, document.PageBordersDoNotSurroundHeader, document.PageBordersDoNotSurroundFooter, document.Page, hasBackground, hasEmbeddedFonts, document.FootnoteNumbering, document.EndnoteNumbering, document.Preserved.OriginalSettings, anyDifferentOddEvenPages, document.CompatibilityMode, document.CompatibilityFlags, document.CompatibilitySettings, document.DoNotFlipMirrorIndents));
         if (hasBibliography)
             WritePart(archive, BibliographyPartName.TrimStart('/'), BuildBibliographySources(document));
         // Embedded fonts: word/fontTable.xml + its rels + one obfuscated .odttf per embedded style.
@@ -401,11 +402,11 @@ public static partial class DocxWriter
         }
         if (hasComments)
         {
-            WritePersonalInformationPart(CommentsPartName.TrimStart('/'), BuildComments(document, commentImages, commentPreservedDrawings, commentHyperlinks, preservedNumbering, restartOverrides));
+            WritePersonalInformationPart(CommentsPartName.TrimStart('/'), BuildComments(document, commentParagraphIds, commentImages, commentPreservedDrawings, commentHyperlinks, preservedNumbering, restartOverrides));
             // word/commentsExtended.xml threads replies + carries resolved state. Always emitted alongside the
             // comments part (it has an entry per comment even for a flat, single-comment document) so modern
             // Word treats every comment as a thread root and the reply/resolve plumbing round-trips.
-            WritePart(archive, CommentsExtendedPartName.TrimStart('/'), BuildCommentsExtended(document));
+            WritePart(archive, CommentsExtendedPartName.TrimStart('/'), BuildCommentsExtended(document, commentParagraphIds));
             // Comment media and preserved charts resolve through comments.xml.rels.
             if (commentImages.Count > 0 || commentPreservedDrawings.Count > 0 || commentHyperlinks.Count > 0)
             {
@@ -2294,6 +2295,7 @@ public static partial class DocxWriter
             var element = new XElement(W + "footnote", new XAttribute(W + "id", footnote.Id));
             foreach (var paragraph in BuildNoteContent(
                 footnote.Content,
+                footnote.StoryBlocks,
                 noteDrawings,
                 hyperlinks,
                 "footnoteRef",
@@ -2356,6 +2358,7 @@ public static partial class DocxWriter
             var element = new XElement(W + "endnote", new XAttribute(W + "id", endnote.Id));
             foreach (var paragraph in BuildNoteContent(
                 endnote.Content,
+                endnote.StoryBlocks,
                 noteDrawings,
                 hyperlinks,
                 "endnoteRef",
@@ -2371,6 +2374,7 @@ public static partial class DocxWriter
 
     private static IReadOnlyList<XElement> BuildNoteContent(
         IReadOnlyList<Paragraph> content,
+        IReadOnlyList<Block> storyBlocks,
         RunDrawings drawings,
         IReadOnlyDictionary<string, string> hyperlinks,
         string referenceElementName,
@@ -2378,9 +2382,15 @@ public static partial class DocxWriter
         PreservedNumberingPlan? preservedNumbering,
         RestartNumbering restartOverrides)
     {
-        var paragraphs = content.Count == 0
-            ? new List<XElement> { new XElement(W + "p") }
-            : content.Select(paragraph => BuildParagraph(paragraph, drawings, hyperlinks, preservedNumbering: preservedNumbering, restartOverrides: restartOverrides)).ToList();
+        var paragraphs = NoteStory.GetBlocks(content, storyBlocks).Select(block => block switch
+        {
+            Paragraph paragraph => BuildParagraph(paragraph, drawings, hyperlinks,
+                preservedNumbering: preservedNumbering, restartOverrides: restartOverrides),
+            Table table => BuildTable(table, drawings, hyperlinks, preservedNumbering, restartOverrides),
+            _ => throw new NotSupportedException("Unsupported note block.")
+        }).ToList();
+        if (paragraphs.Count == 0 || (includeReferenceMark && paragraphs[0].Name != W + "p"))
+            paragraphs.Insert(0, new XElement(W + "p"));
 
         if (includeReferenceMark)
         {
@@ -2483,13 +2493,59 @@ public static partial class DocxWriter
     private static IEnumerable<Comment> FlattenComments(TextDocument document) =>
         document.Comments.Values.OrderBy(c => c.Id).SelectMany(c => c.ThreadInOrder());
 
-    /// <summary>
-    /// A stable 8-hex-digit w14:paraId for a comment's last paragraph, derived deterministically from the
-    /// comment id (so the writer never stamps random ids). Comment paraIds live in their own high range
-    /// (0x10000000+) clear of any body paraId, and are the values commentsExtended.xml threads on.
-    /// </summary>
-    private static string CommentParaId(int commentId) =>
-        (0x10000000 + commentId).ToString("X8", System.Globalization.CultureInfo.InvariantCulture);
+    // Word's commentsIds part maps the last paragraph's paraId to a durable ID. Keep imported
+    // IDs stable, and reserve even orphaned metadata IDs so a new comment cannot inherit them.
+    private static Dictionary<Comment, string> BuildCommentParagraphIds(TextDocument document)
+    {
+        static bool IsParagraphId(string? value) => value is { Length: 8 }
+            && uint.TryParse(value, NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out var id)
+            && id != 0;
+
+        var comments = FlattenComments(document).ToArray();
+        var result = new Dictionary<Comment, string>();
+        var assigned = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var reserved = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var comment in comments)
+        {
+            if (IsParagraphId(comment.ParagraphId) && assigned.Add(comment.ParagraphId!))
+                result[comment] = comment.ParagraphId!;
+        }
+        foreach (var part in document.Preserved.Parts.Where(p => p.RelationshipType == CommentsIdsRelType))
+        {
+            try
+            {
+                using var stream = new MemoryStream(part.Bytes, writable: false);
+                using var reader = XmlReader.Create(stream, SecureXmlReaderSettings.Create());
+                var xml = XDocument.Load(reader);
+                XNamespace cid = "http://schemas.microsoft.com/office/word/2016/wordml/cid";
+                foreach (var item in xml.Descendants(cid + "commentId"))
+                    if (item.Attribute(cid + "paraId")?.Value is { } id && IsParagraphId(id))
+                        reserved.Add(id);
+            }
+            catch (XmlException)
+            {
+                // Preserve malformed opaque parts as received; they cannot supply usable IDs.
+            }
+        }
+        foreach (var comment in comments)
+        {
+            if (result.ContainsKey(comment))
+                continue;
+            var candidate = (0x10000000u + unchecked((uint)comment.Id)) & 0x7fffffffu;
+            if (candidate == 0)
+                candidate = 1;
+            string id;
+            while (true)
+            {
+                id = candidate.ToString("X8", CultureInfo.InvariantCulture);
+                if (!reserved.Contains(id) && assigned.Add(id))
+                    break;
+                candidate = candidate == 0x7fffffffu ? 1 : candidate + 1;
+            }
+            result[comment] = id;
+        }
+        return result;
+    }
 
     /// <summary>
     /// Builds word/comments.xml (w:comments): one w:comment w:id="N" per modelled comment (ascending
@@ -2501,6 +2557,7 @@ public static partial class DocxWriter
     /// </summary>
     private static XDocument BuildComments(
         TextDocument document,
+        IReadOnlyDictionary<Comment, string> commentParagraphIds,
         IReadOnlyList<ImagePart> commentImages,
         IReadOnlyList<PartLocalPreservedDrawingPart> preservedDrawings,
         IReadOnlyDictionary<string, string> hyperlinks,
@@ -2548,7 +2605,7 @@ public static partial class DocxWriter
             if (comment.DateXml is { Length: > 0 } date)
                 element.Add(new XAttribute(W + "date", date));
 
-            var paraId = CommentParaId(comment.Id);
+            var paraId = commentParagraphIds[comment];
             if (comment.Content.Count == 0)
                 element.Add(new XElement(W + "p", new XAttribute(W14 + "paraId", paraId)));
             else
@@ -2572,14 +2629,14 @@ public static partial class DocxWriter
     /// w15:paraIdParent (its parent comment's paraId), threading it under the parent; a resolved top-level
     /// comment carries w15:done="1". This is the part Word reads to reconstruct reply threads + resolved state.
     /// </summary>
-    private static XDocument BuildCommentsExtended(TextDocument document)
+    private static XDocument BuildCommentsExtended(TextDocument document, IReadOnlyDictionary<Comment, string> commentParagraphIds)
     {
         var root = new XElement(W15 + "commentsEx",
             new XAttribute(XNamespace.Xmlns + "w15", W15.NamespaceName));
 
         foreach (var parent in document.Comments.Values.OrderBy(c => c.Id))
         {
-            var parentParaId = CommentParaId(parent.Id);
+            var parentParaId = commentParagraphIds[parent];
             var parentEx = new XElement(W15 + "commentEx",
                 new XAttribute(W15 + "paraId", parentParaId));
             if (parent.Resolved)
@@ -2589,7 +2646,7 @@ public static partial class DocxWriter
             foreach (var reply in parent.Replies)
             {
                 var replyEx = new XElement(W15 + "commentEx",
-                    new XAttribute(W15 + "paraId", CommentParaId(reply.Id)),
+                    new XAttribute(W15 + "paraId", commentParagraphIds[reply]),
                     new XAttribute(W15 + "paraIdParent", parentParaId));
                 // A resolved thread marks done on every entry in the thread (Word's behaviour).
                 if (parent.Resolved)
@@ -4516,6 +4573,8 @@ public static partial class DocxWriter
             r.Add(BuildEmbeddedObject(embeddedPart));
         else if (run.SmartArt is not null && drawings.SmartArts.TryGetValue(run, out var smartArtPart))
             r.Add(BuildSmartArtDrawing(smartArtPart));
+        else if (run.PositionalTab is { } tab && run.Text == "\t")
+            r.Add(BuildPositionalTab(tab));
         else
         {
             // A tracked deletion stores its text in w:delText (so Word renders it as deleted content);
@@ -4539,6 +4598,23 @@ public static partial class DocxWriter
         return r;
     }
 
+    private static XElement BuildPositionalTab(PositionalTab tab) => new(W + "ptab",
+        new XAttribute(W + "alignment", tab.Alignment switch
+        {
+            PositionalTabAlignment.Center => "center",
+            PositionalTabAlignment.Right => "right",
+            _ => "left",
+        }),
+        new XAttribute(W + "relativeTo", tab.RelativeTo == PositionalTabRelativeTo.Indent ? "indent" : "margin"),
+        new XAttribute(W + "leader", tab.Leader switch
+        {
+            TabLeader.Dots => "dot",
+            TabLeader.Dashes => "hyphen",
+            TabLeader.Underline => "underscore",
+            TabLeader.MiddleDot => "middleDot",
+            _ => "none",
+        }));
+
     private static IEnumerable<XElement> BuildRunTextContent(string text, string textElement)
     {
         if (text.Length == 0)
@@ -4556,6 +4632,7 @@ public static partial class DocxWriter
             if (index < text.Length
                 && text[index] != Hyphenator.SoftHyphen
                 && text[index] != Hyphenator.NoBreakHyphen
+                && text[index] != '\t'
                 && text[index] != '\n')
                 continue;
 
@@ -4570,6 +4647,7 @@ public static partial class DocxWriter
                 {
                     Hyphenator.SoftHyphen => new XElement(W + "softHyphen"),
                     Hyphenator.NoBreakHyphen => new XElement(W + "noBreakHyphen"),
+                    '\t' => new XElement(W + "tab"),
                     _ => new XElement(W + "br"),
                 };
             start = index + 1;
@@ -7687,7 +7765,8 @@ public static partial class DocxWriter
         var resourceName = "FreeW.Core.IO.SmartArtLayoutTemplates." + fileName;
         using var stream = typeof(DocxWriter).Assembly.GetManifestResourceStream(resourceName)
             ?? throw new InvalidOperationException("Embedded SmartArt layout template not found: " + resourceName);
-        var layout = XDocument.Load(stream);
+        using var reader = XmlReader.Create(stream, SecureXmlReaderSettings.Create());
+        var layout = XDocument.Load(reader);
         var root = layout.Root ?? throw new InvalidOperationException("SmartArt layout template has no root: " + resourceName);
         root.SetAttributeValue("uniqueId", layoutUrn);
 
@@ -9648,7 +9727,7 @@ public static partial class DocxWriter
     /// FreeW's features still apply.
     /// </para>
     /// </summary>
-    private static XDocument BuildSettings(ProtectionSettings protection, bool doNotDisplayPageBoundaries, bool removePersonalInformation, bool hideSpellingErrors, bool hideGrammaticalErrors, bool automaticallyUpdateStylesFromTemplate, bool updateFieldsOnOpen, bool trackRevisions, bool doNotTrackMoves, bool doNotTrackFormatting, bool doNotAutoCompressPictures, bool embedSystemFonts, bool saveSubsetFonts, bool pageBordersDoNotSurroundHeader, bool pageBordersDoNotSurroundFooter, PageSettings page, bool displayBackground, bool embedTrueTypeFonts, NoteNumberingOptions footnoteNumbering, NoteNumberingOptions endnoteNumbering, XElement? original, bool anyDifferentOddEvenPages = false, int compatibilityMode = TextDocument.CurrentCompatibilityMode, IReadOnlyList<string>? compatibilityFlags = null, bool? doNotFlipMirrorIndents = null)
+    private static XDocument BuildSettings(ProtectionSettings protection, bool doNotDisplayPageBoundaries, bool removePersonalInformation, bool hideSpellingErrors, bool hideGrammaticalErrors, bool automaticallyUpdateStylesFromTemplate, bool updateFieldsOnOpen, bool trackRevisions, bool doNotTrackMoves, bool doNotTrackFormatting, bool doNotAutoCompressPictures, bool embedSystemFonts, bool saveSubsetFonts, bool pageBordersDoNotSurroundHeader, bool pageBordersDoNotSurroundFooter, PageSettings page, bool displayBackground, bool embedTrueTypeFonts, NoteNumberingOptions footnoteNumbering, NoteNumberingOptions endnoteNumbering, XElement? original, bool anyDifferentOddEvenPages = false, int compatibilityMode = TextDocument.CurrentCompatibilityMode, IReadOnlyList<string>? compatibilityFlags = null, IReadOnlyList<WordCompatibilitySetting>? compatibilitySettings = null, bool? doNotFlipMirrorIndents = null)
     {
         var autoHyphenation = page.AutoHyphenation;
         // Use the caller-supplied flag (any-section OR) instead of just the final section's flag, so a
@@ -9739,7 +9818,7 @@ public static partial class DocxWriter
                 fresh.Add(freshEndnotePr);
             // Layout compatibility (w:compat) follows endnotePr in CT_Settings order; only a non-default mode or
             // explicit legacy flags are written, so a plain authored document stays minimal.
-            if (BuildCompat(compatibilityMode, compatibilityFlags, doNotFlipMirrorIndents) is { } freshCompat)
+            if (BuildCompat(compatibilityMode, compatibilityFlags, compatibilitySettings, doNotFlipMirrorIndents) is { } freshCompat)
                 fresh.Add(freshCompat);
             if (doNotAutoCompressPictures)
                 fresh.Add(new XElement(W + "doNotAutoCompressPictures"));
@@ -9751,6 +9830,7 @@ public static partial class DocxWriter
         // position; an element whose feature is off is simply removed, since the modelled value — not the
         // preserved one — is authoritative for these. Unmodelled settings keep their place.
         var settings = new XElement(original);
+        OverlayNamedCompatibilitySettings(settings, compatibilitySettings, doNotFlipMirrorIndents is not null);
         OverlaySetting(settings, "removePersonalInformation", removePersonalInformation ? new XElement(W + "removePersonalInformation") : null);
         OverlaySetting(settings, "doNotDisplayPageBoundaries", doNotDisplayPageBoundaries ? new XElement(W + "doNotDisplayPageBoundaries") : null);
         OverlaySetting(settings, "embedTrueTypeFonts", embedTrueTypeFonts ? new XElement(W + "embedTrueTypeFonts") : null);
@@ -9784,11 +9864,45 @@ public static partial class DocxWriter
         // w:endnotePr from the preserved settings; default values remove the element (FreeW owns it now).
         OverlaySetting(settings, "footnotePr", BuildNotePr(footnoteNumbering, "footnotePr"));
         OverlaySetting(settings, "endnotePr", BuildNotePr(endnoteNumbering, "endnotePr"));
-        OverlayMirrorIndentCompatibility(settings, doNotFlipMirrorIndents);
+        if (doNotFlipMirrorIndents is not null || compatibilitySettings is null
+            || !compatibilitySettings.Any(setting => setting.IsWordSetting("doNotFlipMirrorIndents")))
+            OverlayMirrorIndentCompatibility(settings, doNotFlipMirrorIndents);
         OverlaySetting(settings, "doNotAutoCompressPictures", doNotAutoCompressPictures
             ? new XElement(W + "doNotAutoCompressPictures")
             : null);
         return new XDocument(settings);
+    }
+
+    private static WordCompatibilitySetting ReadNamedCompatibilitySetting(XElement element) =>
+        new(element.Attribute(W + "name")?.Value, element.Attribute(W + "uri")?.Value, element.Attribute(W + "val")?.Value);
+
+    private static XElement BuildNamedCompatibilitySetting(WordCompatibilitySetting setting)
+    {
+        var element = new XElement(W + "compatSetting");
+        if (setting.Name is not null) element.Add(new XAttribute(W + "name", setting.Name));
+        if (setting.Uri is not null) element.Add(new XAttribute(W + "uri", setting.Uri));
+        if (setting.Value is not null) element.Add(new XAttribute(W + "val", setting.Value));
+        return element;
+    }
+
+    private static void OverlayNamedCompatibilitySettings(XElement settings, IReadOnlyList<WordCompatibilitySetting>? named, bool hasTypedMirrorSetting)
+    {
+        if (named is null) return;
+        // Compatibility mode is owned by the typed document property, not the generic list.
+        named = named.Where(setting => !setting.IsCompatibilityMode
+            && !(hasTypedMirrorSetting && setting.IsWordSetting("doNotFlipMirrorIndents"))).ToArray();
+        var compat = settings.Element(W + "compat");
+        var existing = compat?.Elements(W + "compatSetting")
+            .Where(element => !ReadNamedCompatibilitySetting(element).IsCompatibilityMode
+                && !(hasTypedMirrorSetting && ReadNamedCompatibilitySetting(element).IsWordSetting("doNotFlipMirrorIndents"))).ToList() ?? [];
+        if (existing.Select(ReadNamedCompatibilitySetting).SequenceEqual(named)) return;
+        if (compat is null)
+        {
+            compat = new XElement(W + "compat");
+            OverlaySetting(settings, "compat", compat);
+        }
+        foreach (var element in existing) element.Remove();
+        foreach (var setting in named) compat.Add(BuildNamedCompatibilitySetting(setting));
     }
 
     /// <summary>
@@ -9796,12 +9910,13 @@ public static partial class DocxWriter
     /// the mode is not the current default, the compatibilityMode compatSetting. Null when nothing needs writing.
     /// Mode 12 is the reader's default for a package without the setting, so it is emitted as flags only.
     /// </summary>
-    private static XElement? BuildCompat(int mode, IReadOnlyList<string>? flags, bool? doNotFlipMirrorIndents = null)
+    private static XElement? BuildCompat(int mode, IReadOnlyList<string>? flags,
+        IReadOnlyList<WordCompatibilitySetting>? settings = null, bool? doNotFlipMirrorIndents = null)
     {
         var hasFlags = flags is { Count: > 0 };
         // A package without the setting reads back as 12 (Word's own rule), so 12 needs no element of its own and
         // an authored current-mode document without flags stays minimal; every other mode is explicit.
-        if ((mode == TextDocument.CurrentCompatibilityMode || mode == 12) && !hasFlags && doNotFlipMirrorIndents is null)
+        if ((mode == TextDocument.CurrentCompatibilityMode || mode == 12) && !hasFlags && settings is not { Count: > 0 } && doNotFlipMirrorIndents is null)
             return null;
 
         var writeMode = mode != 12;
@@ -9812,6 +9927,11 @@ public static partial class DocxWriter
             foreach (var flag in flags)
                 compat.Add(new XElement(W + flag));
         }
+
+        if (settings is not null)
+            foreach (var setting in settings)
+                if (!setting.IsCompatibilityMode && (doNotFlipMirrorIndents is null || !setting.IsWordSetting("doNotFlipMirrorIndents")))
+                    compat.Add(BuildNamedCompatibilitySetting(setting));
 
         if (writeMode)
         {
@@ -9842,9 +9962,18 @@ public static partial class DocxWriter
             return;
         }
 
-        compat.Elements(W + "compatSetting").Where(element =>
+        var existing = compat.Elements(W + "compatSetting").Where(element =>
             element.Attribute(W + "name")?.Value == "doNotFlipMirrorIndents"
-            && element.Attribute(W + "uri")?.Value == "http://schemas.microsoft.com/office/word").Remove();
+            && element.Attribute(W + "uri")?.Value == WordCompatibilitySetting.WordUri).ToList();
+        if (existing.Count == 1 && value is { } unchanged
+            && (existing[0].Attribute(W + "val")?.Value switch
+            {
+                null or "1" or "true" or "on" => (bool?)true,
+                "0" or "false" or "off" => false,
+                _ => null
+            }) == unchanged)
+            return;
+        foreach (var element in existing) element.Remove();
         if (value is { } mirror)
             compat.Add(MirrorIndentCompatSetting(mirror));
     }

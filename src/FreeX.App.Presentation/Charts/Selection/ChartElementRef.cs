@@ -33,6 +33,8 @@ public enum ChartElementKind
     SecondaryAxisTitle,
     /// <summary>A value interval in a surface chart, addressed by its band index.</summary>
     SurfaceBand,
+    CategoryMinorGridlines,
+    ValueMinorGridlines,
 }
 
 /// <summary>A selected chart element: its kind plus the series it belongs to (-1 when not series-scoped).</summary>

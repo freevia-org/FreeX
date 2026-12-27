@@ -136,6 +136,39 @@ public sealed class DocumentViewContentControlAccessibilityTests
             },
             CancellationToken.None);
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Check_box_changes_notify_toggle_state_on_toggle_undo_and_redo(bool legacy) =>
+        await Session.Dispatch(
+            () =>
+            {
+                var run = legacy
+                    ? new Run("☐") { ComplexField = new ComplexField("FORMCHECKBOX",
+                        FormField: LegacyFormField.CreateDefault(LegacyFormFieldKind.CheckBox, "Reviewed")) }
+                    : Run.CheckBoxControl(@checked: false, alias: "Reviewed");
+                var view = LoadFieldDocument(run);
+                var field = FindContentControlPeer(view)!;
+                var toggle = field.GetProvider<IToggleProvider>()!;
+                var changes = new List<(ToggleState Old, ToggleState New)>();
+                field.PropertyChanged += (_, args) =>
+                {
+                    if (args.Property == global::Avalonia.Automation.TogglePatternIdentifiers.ToggleStateProperty)
+                        changes.Add(((ToggleState)args.OldValue!, (ToggleState)args.NewValue!));
+                };
+
+                toggle.Toggle();
+                view.Undo();
+                view.Redo();
+
+                FindContentControlPeer(view)!.GetProvider<IToggleProvider>()!.ToggleState.Should().Be(ToggleState.On);
+                changes.Should().Equal(
+                    (ToggleState.Off, ToggleState.On),
+                    (ToggleState.On, ToggleState.Off),
+                    (ToggleState.Off, ToggleState.On));
+            },
+            CancellationToken.None);
+
     [Fact]
     public async Task Legacy_fields_expose_editable_values_and_toggle_in_nested_tables_and_headers() =>
         await Session.Dispatch(

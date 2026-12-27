@@ -4,9 +4,8 @@ using FreeW.Core.Model;
 namespace FreeW.App.Avalonia.Tests;
 
 /// <summary>
-/// WPF-authority coverage for the character border and shading commands. WPF applies these
-/// model-only character effects to every run in each paragraph touched by the selection, rather
-/// than only to the selected character span.
+/// Character decoration follows the selected character span. At a collapsed body caret,
+/// the model-only WPF fallback decorates the current paragraph.
 /// </summary>
 public sealed class CharacterFormattingParityTests
 {
@@ -28,7 +27,7 @@ public sealed class CharacterFormattingParityTests
     }
 
     [Fact]
-    public void Character_border_formats_all_runs_in_each_touched_paragraph()
+    public void Character_border_formats_only_the_selected_text_across_mixed_runs()
     {
         var view = new DocumentView();
         view.LoadDocument(DocumentWithRuns());
@@ -36,10 +35,21 @@ public sealed class CharacterFormattingParityTests
 
         view.SetCharacterBorder(new ParagraphBorder("#0070C0", 1.5));
 
-        view.Document.Blocks.OfType<Paragraph>()
-            .SelectMany(paragraph => paragraph.Runs)
-            .All(run => run.Formatting.CharacterBorder?.ColorHex == "#0070C0")
-            .Should().BeTrue();
+        var paragraphs = view.Document.Blocks.OfType<Paragraph>().ToArray();
+        Assert.Equal("fi", paragraphs[0].Runs.First().Text);
+        Assert.Null(paragraphs[0].Runs.First().Formatting.CharacterBorder);
+        Assert.All(paragraphs[0].Runs.Skip(1), run => Assert.Equal("#0070C0", run.Formatting.CharacterBorder?.ColorHex));
+        Assert.Equal("sec", paragraphs[1].Runs.First().Text);
+        Assert.Equal("#0070C0", paragraphs[1].Runs.First().Formatting.CharacterBorder?.ColorHex);
+        Assert.All(paragraphs[1].Runs.Skip(1), run => Assert.Null(run.Formatting.CharacterBorder));
+        Assert.True(paragraphs[0].Runs.Last().Formatting.Bold);
+        Assert.True(paragraphs[1].Runs.Last().Formatting.Italic);
+        view.Undo();
+        Assert.All(view.Document.Blocks.OfType<Paragraph>().SelectMany(p => p.Runs),
+            run => Assert.Null(run.Formatting.CharacterBorder));
+        Assert.False(view.CanUndo);
+        view.Redo();
+        Assert.Equal("#0070C0", paragraphs[0].Runs.Last().Formatting.CharacterBorder?.ColorHex);
     }
 
     [Fact]

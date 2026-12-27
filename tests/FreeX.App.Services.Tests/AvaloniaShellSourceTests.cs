@@ -3057,7 +3057,7 @@ public sealed class AvaloniaShellSourceTests
         source.Should().Contain("Title = UiText.Get(PageSetupDialogPlanner.TitleResourceKey)");
         source.Should().Contain("Width = PageSetupDialogPlanner.WindowWidth");
         source.Should().Contain("AutomationProperties.SetAutomationId(dialog, PageSetupDialogPlanner.DialogAutomationId)");
-        source.Should().Contain("PageSetupDialogPlanner.PlanSurface(sheet)");
+        source.Should().Contain("PageSetupDialogPlanner.PlanSurface(sheet, UseR1C1ReferenceStyle)");
         source.Should().Contain("private async Task<(PageSetupDialogFields Fields, PageSetupDialogAction RequestedAction)?> ShowPageSetupDialogCoreAsync(");
         source.Should().Contain("dialogResult.Value.Fields,");
         source.Should().Contain("dialogResult.Value.RequestedAction);");

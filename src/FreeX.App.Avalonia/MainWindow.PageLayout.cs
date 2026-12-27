@@ -72,7 +72,7 @@ public sealed partial class MainWindow
 
         var sheet = _session.ActiveSheet;
         var dialogResult = await ShowPageSetupDialogCoreAsync(
-            PageSetupDialogPlanner.PlanSurface(sheet),
+            PageSetupDialogPlanner.PlanSurface(sheet, UseR1C1ReferenceStyle),
             PageSetupDialogPlanner.PlanOpen(source),
             openHeaderFooterTab);
         if (dialogResult is null)

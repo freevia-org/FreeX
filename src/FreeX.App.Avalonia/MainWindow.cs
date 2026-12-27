@@ -1182,6 +1182,8 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 InsertRecommendedPivotTables = () => RunGuarded(ShowRecommendedPivotTablesAsync),
                 InsertPicture = () => RunGuarded(InsertPictureFromFileAsync),
                 InsertObject = () => RunGuarded(InsertEmbeddedObjectAsync),
+                InsertIcons = () => RunGuarded(InsertIconGalleryAsync),
+                InsertWordArt = () => RunGuarded(InsertWordArtAsync),
                 InsertShape = InsertShapeAtActiveCell,
                 InsertTextBox = InsertTextBoxAtActiveCell,
                 InsertFormControl = InsertFormControlAtActiveCell,

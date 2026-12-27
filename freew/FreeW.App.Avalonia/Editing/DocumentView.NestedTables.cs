@@ -23,7 +23,8 @@ public sealed partial class DocumentView
         int Offset, Rect Bounds, Rect Cell, Equation Equation, EquationVisualPlan Plan, RunFormatting Format);
     private readonly List<NestedEquationVisual> _nestedEquationVisuals = new();
     private sealed record NestedBidiVisual(double X, double Y, BidiLine Line, string Text,
-        IReadOnlyList<Cell> Cells, Paragraph Paragraph, int StartOffset, double Height);
+        IReadOnlyList<Cell> Cells, Paragraph Paragraph, int StartOffset, double Height,
+        (double Top, double Bottom)? Clip);
     private readonly List<NestedBidiVisual> _nestedBidiVisuals = new();
     private sealed record NestedBidiShape(BidiLine Line, string Text, IReadOnlyList<Cell> Cells, int StartOffset);
     private NestedCaretStop? _nestedCaret;
@@ -133,8 +134,8 @@ public sealed partial class DocumentView
     }
 
     private double LayoutNestedTable(Table table, int blockIndex, double left, double top, double width, bool paint, int depth,
-        IReadOnlyList<NestedCellStep>? path = null, List<double>? measuredRowHeights = null,
-        IReadOnlyList<(double XShift, double Y)>? rowPositions = null)
+        IReadOnlyList<NestedCellStep>? path = null, (double Top, double Bottom)? clip = null,
+        List<double>? measuredRowHeights = null, IReadOnlyList<(double XShift, double Y)>? rowPositions = null)
     {
         // Bound recursion even for malformed or cyclic in-memory documents.
         if (depth >= 32)
@@ -224,14 +225,29 @@ public sealed partial class DocumentView
                         _nestedAutomationCells.Add(new(blockIndex, path, rowIndex, cell.Column, rect));
                     var fill = DocumentViewLayoutPlanner.BuildTableCellEffectiveFillPlan(table, rowIndex, cell.Index,
                         TableGridProjection.StartColumn(row, cell.Index), cell.Cell.GridSpan, columns);
-                    _rects.Add((rect, ParseSolidBrush(fill.EffectiveFillHex),
-                        table.Formatting.Borders || _showTableGridlines, border.HasVisibleEdges ? border : null));
+                    _rects.Add(new TableSurface(rect, ParseSolidBrush(fill.EffectiveFillHex),
+                        table.Formatting.Borders || _showTableGridlines,
+                        border.HasVisibleEdges || border.HasVisibleDiagonals ? border : null,
+                        clip is { } inherited ? (inherited.Top - rect.Top, inherited.Bottom - rect.Top) : null));
                     var margins = cell.Cell.Margins ?? table.DefaultCellMargins ?? TableCellMargins.Default;
                     var offset = TableCellVerticalLayoutPlanner.ResolveContentOffset(cell.Cell.VerticalAlignment,
                         regionHeight, cell.RequiredHeight - (margins.TopPt + margins.BottomPt) * PxPerPoint,
                         (margins.TopPt + margins.BottomPt) * PxPerPoint / 2);
+                    var cellClip = clip;
+                    if (row.HeightRule == TableRowHeightRule.Exact && row.HeightPt is > 0)
+                    {
+                        var topBound = paintY + cell.TopPad;
+                        var bottomBound = Math.Max(topBound, paintY + regionHeight - margins.BottomPt * PxPerPoint);
+                        cellClip = cellClip is { } outer
+                            ? (Math.Max(topBound, outer.Top), Math.Min(bottomBound, outer.Bottom))
+                            : (topBound, bottomBound);
+                    }
+                    var hitRect = cellClip is { } bounds
+                        ? new Rect(rect.X, Math.Max(rect.Top, bounds.Top), rect.Width,
+                            Math.Max(0, Math.Min(rect.Bottom, bounds.Bottom) - Math.Max(rect.Top, bounds.Top)))
+                        : rect;
                     LayoutNestedCell(cell.Cell, blockIndex, cell.X + xShift + cell.LeftPad, paintY + cell.TopPad + offset,
-                        cell.InnerWidth, true, depth, path, rowIndex, cell.Index, rect);
+                        cell.InnerWidth, true, depth, path, rowIndex, cell.Index, hitRect, cellClip);
                 }
             }
             y += rowHeights[rowIndex];
@@ -240,7 +256,8 @@ public sealed partial class DocumentView
     }
 
     private double LayoutNestedCell(TableCell cell, int blockIndex, double left, double top, double width, bool paint, int depth,
-        IReadOnlyList<NestedCellStep>? path = null, int row = 0, int cellIndex = 0, Rect cellRect = default)
+        IReadOnlyList<NestedCellStep>? path = null, int row = 0, int cellIndex = 0, Rect cellRect = default,
+        (double Top, double Bottom)? clip = null)
     {
         var tables = OrderedCellTables(cell);
         var nestedIndex = 0;
@@ -251,7 +268,7 @@ public sealed partial class DocumentView
             {
                 var nested = tables[nestedIndex++];
                 var childPath = path?.Append(new NestedCellStep(row, cellIndex, nested.Index)).ToArray();
-                y += LayoutNestedTable(nested.Table, blockIndex, left, y, width, paint, depth + 1, childPath);
+                y += LayoutNestedTable(nested.Table, blockIndex, left, y, width, paint, depth + 1, childPath, clip);
             }
             if (paragraphIndex == cell.Paragraphs.Count)
                 break;
@@ -265,6 +282,11 @@ public sealed partial class DocumentView
             var caretBoundaries = address is null ? null
                 : System.Globalization.StringInfo.ParseCombiningCharacters(text).ToHashSet();
             caretBoundaries?.Add(text.Length);
+            var formOffsets = new Dictionary<int, int>();
+            var runStarts = new int[paragraph.Runs.Count];
+            for (var i = 1; i < runStarts.Length; i++)
+                runStarts[i] = runStarts[i - 1] + paragraph.Runs[i - 1].Text.Length;
+            bool IsCaretBoundary(int position) => caretBoundaries?.Contains(position) == true;
             var offset = 0;
             if (spacing.SpaceBeforeIsSet)
                 y += Math.Max(0, spacing.SpaceBeforePt) * PxPerPoint;
@@ -272,6 +294,12 @@ public sealed partial class DocumentView
             for (var lineIndex = 0; lineIndex < lines.Count; lineIndex++)
             {
                 var line = lines[lineIndex];
+                if (line.Items.Count == 0 && line.SourceStart >= 0)
+                    offset = line.SourceStart;
+                var caretTop = clip is { } caretBounds ? Math.Max(y, caretBounds.Top) : y;
+                var caretBottom = clip is { } limit ? Math.Min(y + line.Height, limit.Bottom) : y + line.Height;
+                var visibleCaretHeight = Math.Max(0, caretBottom - caretTop);
+                Rect VisibleBounds(double x, double width) => new(x, caretTop, width, visibleCaretHeight);
                 var bidi = address is null ? null : ShapeNestedBidiLine(paragraph, line.Items, spacing.Rtl);
                 var lineWidth = bidi?.Line.Layout.WidthIncludingTrailingWhitespace ?? line.Items.Sum(item => item.Width);
                 var remaining = Math.Max(0, width - lineWidth);
@@ -284,31 +312,51 @@ public sealed partial class DocumentView
                     if (paint)
                     {
                         _nestedBidiVisuals.Add(new(x, y, bidi.Line, bidi.Text, bidi.Cells,
-                            paragraph, bidi.StartOffset, line.Height));
+                            paragraph, bidi.StartOffset, line.Height,
+                            clip is { } visualClip ? (visualClip.Top - y, visualClip.Bottom - y) : null));
                         foreach (var element in bidi.Line.Elements)
                         {
-                            if (element.Width > 0)
+                            if (element.Width > 0 && visibleCaretHeight > 0)
                                 _nestedAutomationText.Add(new(paragraph, bidi.StartOffset + element.Start, element.Length,
-                                    new Rect(x + element.X, y, element.Width, line.Height)));
-                            if (element.Width > 0 && bidi.Cells[element.Start].Link is { HasTarget: true } link)
-                                _nestedLinks.Add(new(new Rect(x + element.X, y, element.Width, line.Height), link));
+                                    VisibleBounds(x + element.X, element.Width)));
+                            if (element.Width > 0 && visibleCaretHeight > 0 && bidi.Cells[element.Start].Link is { HasTarget: true } link)
+                                _nestedLinks.Add(new(VisibleBounds(x + element.X, element.Width), link));
                             var caretX = x + element.X + (element.Rtl ? element.Width : 0);
-                            _nestedCaretStops.Add(new(blockIndex, address, paragraph,
-                                bidi.StartOffset + element.Start, new Rect(caretX, y, 0, line.Height), cellRect, true));
+                            if (visibleCaretHeight > 0 && IsCaretBoundary(bidi.StartOffset + element.Start))
+                                _nestedCaretStops.Add(new(blockIndex, address, paragraph,
+                                    bidi.StartOffset + element.Start, new Rect(caretX, caretTop, 0, visibleCaretHeight), cellRect, true));
                         }
                         var last = bidi.Line.Elements[^1];
                         var endX = x + last.X + (last.Rtl ? 0 : last.Width);
-                        _nestedCaretStops.Add(new(blockIndex, address, paragraph, bidi.StartOffset + bidi.Text.Length,
-                            new Rect(endX, y, 0, line.Height), cellRect, true));
+                        if (visibleCaretHeight > 0 && IsCaretBoundary(bidi.StartOffset + bidi.Text.Length))
+                            _nestedCaretStops.Add(new(blockIndex, address, paragraph, bidi.StartOffset + bidi.Text.Length,
+                                new Rect(endX, caretTop, 0, visibleCaretHeight), cellRect, true));
                     }
                     y += line.Height;
                     continue;
                 }
                 foreach (var item in line.Items)
                 {
-                    offset = item.SourceStart;
-                    if (address is not null && caretBoundaries!.Contains(offset))
-                        _nestedCaretStops.Add(new(blockIndex, address, paragraph, offset, new Rect(x, y, 0, line.Height), cellRect));
+                    var run = paragraph.Runs[item.RunIndex];
+                    var editableForm = run.ComplexField?.FormField is not null;
+                    var owner = !editableForm && (run.ComplexField is not null || run.FieldKind != RunFieldKind.None)
+                        ? runStarts[item.RunIndex] : -1;
+                    var caret = CellTextSourceBoundary.ForCaret(item.SourceStart, item.SourceEnd, owner);
+                    if (editableForm)
+                    {
+                        // Wrapped field display boundaries are atomic; legacy form results remain editable.
+                        var index = formOffsets.GetValueOrDefault(item.RunIndex);
+                        while (index < run.Text.Length && run.Text[index] is '\r' or '\n')
+                            index++;
+                        var start = runStarts[item.RunIndex] + Math.Min(index, run.Text.Length);
+                        var end = runStarts[item.RunIndex] + Math.Min(index + 1, run.Text.Length);
+                        caret = (start, end);
+                        formOffsets[item.RunIndex] = index + 1;
+                    }
+                    if (caret.Start >= 0)
+                        offset = caret.Start;
+                    if (address is not null && IsCaretBoundary(offset) && visibleCaretHeight > 0)
+                        _nestedCaretStops.Add(new(blockIndex, address, paragraph, offset, new Rect(x, caretTop, 0, visibleCaretHeight), cellRect));
                     if (paint && address is not null && item.Equation is { } equation && item.EquationPlan is { } plan)
                         _nestedEquationVisuals.Add(new(blockIndex, address, paragraph, offset,
                             new Rect(x, y, item.Width, line.Height), cellRect, equation, plan,
@@ -316,10 +364,12 @@ public sealed partial class DocumentView
                     else if (paint && !item.Hidden && item.EmbeddedObject is null && !item.IsHardBreak
                         && !item.IsTextElementContinuation)
                     {
-                        if (item.Width > 0)
-                            _nestedAutomationText.Add(new(paragraph, item.SourceStart,
-                                item.TextElement?.Length ?? item.SourceLength, new Rect(x, y, item.Width, line.Height)));
-                        var run = paragraph.Runs[item.RunIndex];
+                        // Field display fragments share the authored run's range, even when
+                        // their displayed characters have no interior editable boundary.
+                        var textStart = editableForm ? caret.Start : owner >= 0 ? owner : item.SourceStart;
+                        var textLength = owner >= 0 ? run.Text.Length : item.TextElement?.Length ?? item.SourceLength;
+                        if (item.Width > 0 && visibleCaretHeight > 0 && textStart >= 0 && textLength > 0)
+                            _nestedAutomationText.Add(new(paragraph, textStart, textLength, VisibleBounds(x, item.Width)));
                         var format = ResolveRunFmt(run, paragraph);
                         if (HfRunLink(run) is { } link)
                         {
@@ -328,31 +378,32 @@ public sealed partial class DocumentView
                                 ColorHex = string.IsNullOrWhiteSpace(format.ColorHex) ? HyperlinkColorHex : format.ColorHex,
                                 Underline = true
                             };
-                            if (item.Width > 0)
+                            if (item.Width > 0 && visibleCaretHeight > 0)
                             {
-                                var bounds = new Rect(x, y, item.Width, line.Height);
+                                var bounds = VisibleBounds(x, item.Width);
                                 if (_nestedLinks.Count > 0 && _nestedLinks[^1] is { } previous
-                                    && previous.Link == link && previous.Bounds.Y == y
-                                    && previous.Bounds.Height == line.Height && Math.Abs(previous.Bounds.Right - x) < 0.01)
+                                    && previous.Link == link && previous.Bounds.Y == bounds.Y
+                                    && previous.Bounds.Height == bounds.Height && Math.Abs(previous.Bounds.Right - x) < 0.01)
                                     _nestedLinks[^1] = previous with
                                     {
-                                        Bounds = new Rect(previous.Bounds.X, y, previous.Bounds.Width + item.Width, line.Height)
+                                        Bounds = new Rect(previous.Bounds.X, bounds.Y, previous.Bounds.Width + item.Width, bounds.Height)
                                     };
                                 else
                                     _nestedLinks.Add(new(bounds, link));
                             }
                         }
-                        _markers.Add((x, y, item.TextElement ?? item.Ch.ToString(), format));
+                        _markers.Add(new TextMarker(x, y, item.TextElement ?? item.Ch.ToString(), format,
+                            clip is { } markerClip ? (markerClip.Top - y, markerClip.Bottom - y) : null));
                     }
-                    offset = item.SourceEnd;
+                    offset = caret.End;
                     x += item.Width;
                 }
                 // Hard breaks are not returned as painted items, and fields can display text
                 // of a different length than their cached source. Keep stops in model offsets.
                 if (lineIndex == lines.Count - 1)
                     offset = paragraph.Runs.Sum(run => run.Text.Length);
-                if (address is not null && caretBoundaries!.Contains(offset))
-                    _nestedCaretStops.Add(new(blockIndex, address, paragraph, offset, new Rect(x, y, 0, line.Height), cellRect));
+                if (address is not null && IsCaretBoundary(offset) && visibleCaretHeight > 0)
+                    _nestedCaretStops.Add(new(blockIndex, address, paragraph, offset, new Rect(x, caretTop, 0, visibleCaretHeight), cellRect));
                 y += line.Height;
             }
             if (spacing.SpaceAfterIsSet)

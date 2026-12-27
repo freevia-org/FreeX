@@ -26,6 +26,8 @@ public sealed partial class MainWindow
         {
             ArgumentNullException.ThrowIfNull(options);
             ArgumentNullException.ThrowIfNull(capture);
+            // The normal startup document is blank; the launch probe needs visible ink.
+            _owner._editor.InsertText("FreeW launch validation");
             SisterAppLaunchSmokeCoordinator.Start(
                 _owner,
                 options,

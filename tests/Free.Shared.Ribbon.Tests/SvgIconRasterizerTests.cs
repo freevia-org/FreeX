@@ -38,4 +38,27 @@ public sealed class SvgIconRasterizerTests
             paintedLine.Geometry.Should().BeOfType<LineGeometry>();
         }
     }
+
+    [Theory]
+    [InlineData("viewBox=\"0 0 32 16\"", 32, 16)]
+    [InlineData("viewBox=\"0 0 32 16\" width=\"64\" height=\"32\"", 64, 32)]
+    [InlineData("viewBox=\"0 0 32 16\" width=\"64px\" height=\"32px\"", 64, 32)]
+    [InlineData("viewBox=\"0 0 32 16\" width=\"100%\" height=\"100%\"", 32, 16)]
+    public void Logical_size_uses_authored_size_and_falls_back_to_viewbox(string attributes, double width, double height)
+    {
+        var svg = System.Text.Encoding.UTF8.GetBytes(
+            $"<svg xmlns=\"http://www.w3.org/2000/svg\" {attributes}><rect width=\"32\" height=\"16\" fill=\"#ff0000\" /></svg>");
+
+        SvgIconRasterizer.GetLogicalSize(svg).Should().Be(new Size(width, height));
+    }
+
+    [Theory]
+    [InlineData("not xml")]
+    [InlineData("<html />")]
+    public void Unusable_bytes_are_reported_as_invalid_data(string content)
+    {
+        var act = () => SvgIconRasterizer.LoadBytes(System.Text.Encoding.UTF8.GetBytes(content));
+
+        act.Should().Throw<InvalidDataException>();
+    }
 }

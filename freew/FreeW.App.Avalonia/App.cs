@@ -1,5 +1,6 @@
 using System.Globalization;
 using Avalonia;
+using Avalonia.Controls;
 using Free.Shared.AppServices;
 using Free.Shared.Theme;
 using Free.Shared.Theme.Avalonia;
@@ -12,6 +13,13 @@ namespace FreeW.App.Avalonia;
 
 public sealed partial class App : Application
 {
+    public App()
+    {
+        Name = "FreeW";
+        if (OperatingSystem.IsMacOS())
+            NativeMenu.SetMenu(this, CreateMacOsApplicationMenu());
+    }
+
     internal static Theme ActiveTheme { get; private set; } = FreeWApplicationStartup.Theme.DefaultTheme;
 
     internal static SisterAvaloniaStandardDesktopProfile<App, MainWindow, FreeWOptions> DesktopProfile { get; } =
@@ -69,6 +77,8 @@ public sealed partial class App : Application
     public override void OnFrameworkInitializationCompleted()
     {
         SisterAvaloniaStandardDesktopFactory.Initialize(this, DesktopProfile);
+        if (this.TryGetFeature<global::Avalonia.Controls.ApplicationLifetimes.IActivatableLifetime>() is { } lifetime)
+            lifetime.Activated += (_, args) => AvaloniaUiTaskGuard.Run(() => HandleNativeActivationAsync(args));
 
         base.OnFrameworkInitializationCompleted();
     }

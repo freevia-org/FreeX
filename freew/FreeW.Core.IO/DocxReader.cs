@@ -459,8 +459,13 @@ public static partial class DocxReader
                     if (child.Attribute(W + "name")?.Value == "doNotFlipMirrorIndents"
                         && child.Attribute(W + "uri")?.Value == "http://schemas.microsoft.com/office/word")
                         document.DoNotFlipMirrorIndents = ReadOnOffValue(child.Attribute(W + "val")?.Value, defaultValue: true);
-                    if (child.Attribute(W + "name")?.Value == "compatibilityMode"
-                        && int.TryParse(child.Attribute(W + "val")?.Value,
+                    var setting = new WordCompatibilitySetting(child.Attribute(W + "name")?.Value,
+                        child.Attribute(W + "uri")?.Value, child.Attribute(W + "val")?.Value);
+                    if (setting.IsWordSetting("doNotFlipMirrorIndents"))
+                        continue;
+                    if (!setting.IsCompatibilityMode)
+                        document.CompatibilitySettings.Add(setting);
+                    else if (int.TryParse(child.Attribute(W + "val")?.Value,
                             System.Globalization.NumberStyles.Integer,
                             System.Globalization.CultureInfo.InvariantCulture, out var parsedMode)
                         && parsedMode > 0)
@@ -1191,6 +1196,7 @@ public static partial class DocxReader
                 if (p.Attribute(W14 + "paraId")?.Value is { Length: > 0 } pid)
                     paraId = pid;
             }
+            comment.ParagraphId = paraId;
             if (comment.Content.Count == 0)
                 comment.Content.Add(new Paragraph());
             flat.Add((comment, paraId));
@@ -1201,7 +1207,7 @@ public static partial class DocxReader
         // top-level comment keyed in document.Comments. A top-level comment is resolved when its own
         // commentEx is marked done. Comments whose parent cannot be resolved fall back to top-level so
         // nothing is lost.
-        var byParaId = new Dictionary<string, Comment>(StringComparer.Ordinal);
+        var byParaId = new Dictionary<string, Comment>(StringComparer.OrdinalIgnoreCase);
         foreach (var (comment, paraId) in flat)
             if (paraId is { Length: > 0 })
                 byParaId[paraId] = comment;
@@ -1230,7 +1236,7 @@ public static partial class DocxReader
     /// </summary>
     private static Dictionary<string, (string? ParentParaId, bool Done)> ReadCommentsExtended(ZipArchive archive)
     {
-        var map = new Dictionary<string, (string?, bool)>(StringComparer.Ordinal);
+        var map = new Dictionary<string, (string?, bool)>(StringComparer.OrdinalIgnoreCase);
         var root = LoadPart(archive, "word/commentsExtended.xml")?.Root;
         if (root is null)
             return map;
@@ -1277,16 +1283,7 @@ public static partial class DocxReader
             {
                 HasAutomaticReferenceMark = element.Descendants(W + "footnoteRef").Any()
             };
-            foreach (var p in ReadStoryParagraphs(element))
-                footnote.Content.Add(ReadParagraph(
-                    p,
-                    archive,
-                    noteRelationships,
-                    noteHyperlinks,
-                    numbering,
-                    capturePreservedNumbering: true,
-                    preservedDrawingTarget: document,
-                    preservedDrawingRelationshipTargets: noteRelationships));
+            ReadNoteStory(element, footnote.Content, footnote.StoryBlocks, archive, noteRelationships, noteHyperlinks, numbering, document);
             if (footnote.Content.Count == 0)
                 footnote.Content.Add(new Paragraph());
             document.Footnotes[id] = footnote;
@@ -1325,20 +1322,65 @@ public static partial class DocxReader
             {
                 HasAutomaticReferenceMark = element.Descendants(W + "endnoteRef").Any()
             };
-            foreach (var p in ReadStoryParagraphs(element))
-                endnote.Content.Add(ReadParagraph(
-                    p,
-                    archive,
-                    noteRelationships,
-                    noteHyperlinks,
-                    numbering,
-                    capturePreservedNumbering: true,
-                    preservedDrawingTarget: document,
-                    preservedDrawingRelationshipTargets: noteRelationships));
+            ReadNoteStory(element, endnote.Content, endnote.StoryBlocks, archive, noteRelationships, noteHyperlinks, numbering, document);
             if (endnote.Content.Count == 0)
                 endnote.Content.Add(new Paragraph());
             document.Endnotes[id] = endnote;
         }
+    }
+
+    private static void ReadNoteStory(
+        XElement element, List<Paragraph> content, List<Block> blocks, ZipArchive archive,
+        IReadOnlyDictionary<string, string> relationships, IReadOnlyDictionary<string, string> hyperlinks,
+        IReadOnlyDictionary<int, ListKind> numbering, TextDocument document)
+    {
+        // Preserve the legacy paragraph-only path, including paragraphs inside content controls.
+        if (!element.Elements(W + "tbl").Any())
+        {
+            if (element.Descendants(W + "tbl").Any())
+                throw new NotSupportedException("A note table inside an unsupported block wrapper cannot be preserved.");
+            foreach (var p in ReadStoryParagraphs(element))
+                content.Add(ReadParagraph(p, archive, relationships, hyperlinks, numbering,
+                    capturePreservedNumbering: true, preservedDrawingTarget: document,
+                    preservedDrawingRelationshipTargets: relationships));
+            return;
+        }
+
+        // A wrapper around a table needs its own block-level ownership. Reject it instead of
+        // flattening it and silently discarding the authored structure.
+        if (element.Elements().Any(child => child.Name != W + "tbl" && child.Descendants(W + "tbl").Any()))
+            throw new NotSupportedException("A note table inside an unsupported block wrapper cannot be preserved.");
+
+        foreach (var table in element.Descendants(W + "tbl"))
+        {
+            if (table.Ancestors(W + "tbl").Count() > MaxTableNestingDepth)
+                throw new NotSupportedException("A note table exceeds the supported nesting depth.");
+            if (table.Elements().Any(child => child.Name != W + "tblPr" && child.Name != W + "tblGrid"
+                && child.Name != W + "tr" && child.Descendants(W + "tr").Any()))
+                throw new NotSupportedException("A note table contains an unsupported row wrapper.");
+            if (table.Parent != element && table.Parent?.Name != W + "tc")
+                throw new NotSupportedException("A nested note table inside a block wrapper cannot be preserved.");
+            foreach (var cell in table.Elements(W + "tr").Elements(W + "tc"))
+                if (cell.Elements().Any(child => child.Name != W + "tcPr" && child.Name != W + "p"
+                    && child.Name != W + "tbl" && (child.Name != W + "sdt"
+                        || child.Element(W + "sdtContent")?.Elements().Any(item => item.Name != W + "p") == true)))
+                    throw new NotSupportedException("A note table cell contains an unsupported block wrapper.");
+        }
+
+        var numberingState = new NumberingRestartState(EmptyStartOverrides, EmptyDefaultStarts);
+        foreach (var child in element.Elements())
+        {
+            if (child.Name == W + "p")
+                blocks.Add(ReadParagraph(child, archive, relationships, hyperlinks, numbering,
+                    capturePreservedNumbering: true, preservedDrawingTarget: document,
+                    preservedDrawingRelationshipTargets: relationships));
+            else if (child.Name == W + "tbl")
+                blocks.Add(ReadTable(child, archive, relationships, hyperlinks, numbering, numberingState, document, preservedDrawingRelationshipTargets: relationships));
+            else if (child.Name == W + "sdt" || child.Name == W + "customXml")
+                throw new NotSupportedException("A note containing tables and block wrappers cannot be preserved.");
+        }
+        content.AddRange(TextDocumentStoryTraversal.EnumerateBlockParagraphs(
+            blocks, TextDocumentStoryTraversalOptions.IncludeNestedTables));
     }
 
     /// <summary>
@@ -4977,10 +5019,25 @@ public static partial class DocxReader
                 text.Append(Hyphenator.SoftHyphen);
             else if (child.Name == W + "noBreakHyphen")
                 text.Append(Hyphenator.NoBreakHyphen);
-            else if (child.Name == W + "tab" || child.Name == W + "ptab")
-                // w:ptab (an absolute position tab, e.g. the centre/right alignment tabs Word's header
-                // and footer building blocks use) advances like a tab to the paragraph's next stop.
+            else if (child.Name == W + "tab")
                 text.Append('\t');
+            else if (child.Name == W + "ptab")
+            {
+                AddTextFragment();
+                var tabRun = new Run("\t", formatting)
+                {
+                    PositionalTab = ReadPositionalTab(child),
+                    HyperlinkUrl = hyperlinkUrl,
+                    HyperlinkAnchor = hyperlinkAnchor,
+                    HyperlinkTooltip = hyperlinkTooltip,
+                    CommentId = commentId,
+                    Control = control,
+                    StyleId = runStyleId,
+                };
+                ApplyRevision(tabRun);
+                ApplyFormatRevision(tabRun, rPr);
+                paragraph.Runs.Add(tabRun);
+            }
             else if (child.Name == W + "cr")
                 text.Append('\n');
             else if (child.Name == W + "sym" && ReadSymbolCharacter(child) is { } symbol)
@@ -5014,6 +5071,24 @@ public static partial class DocxReader
 
         AddTextFragment();
     }
+
+    private static PositionalTab ReadPositionalTab(XElement tab) => new(
+        tab.Attribute(W + "alignment")?.Value switch
+        {
+            "center" => PositionalTabAlignment.Center,
+            "right" => PositionalTabAlignment.Right,
+            _ => PositionalTabAlignment.Left,
+        },
+        tab.Attribute(W + "relativeTo")?.Value == "indent"
+            ? PositionalTabRelativeTo.Indent : PositionalTabRelativeTo.Margin,
+        tab.Attribute(W + "leader")?.Value switch
+        {
+            "dot" => TabLeader.Dots,
+            "hyphen" => TabLeader.Dashes,
+            "underscore" => TabLeader.Underline,
+            "middleDot" => TabLeader.MiddleDot,
+            _ => TabLeader.None,
+        });
 
     /// <summary>
     /// Reads <c>w:sym</c> (<c>w:font</c>, hex <c>w:char</c>). Word addresses symbol-font glyphs in the
@@ -5075,7 +5150,8 @@ public static partial class DocxReader
         TextDocument? preservedDrawingTarget = null,
         ContentControl? inheritedControl = null,
         IReadOnlyDictionary<string, string>? subDocumentRelationships = null,
-        int tableDepth = 0)
+        int tableDepth = 0,
+        IReadOnlyDictionary<string, string>? preservedDrawingRelationshipTargets = null)
     {
         // w:tbl can nest arbitrarily through table-cell content. A crafted document can therefore
         // exhaust the process stack before the normal malformed-document handling runs.
@@ -5394,6 +5470,7 @@ public static partial class DocxReader
                             numbering,
                             capturePreservedNumbering: true,
                             preservedDrawingTarget: preservedDrawingTarget,
+                            preservedDrawingRelationshipTargets: preservedDrawingRelationshipTargets,
                             inheritedControl: inheritedControl,
                             startOverrides: startOverrides,
                             subDocumentRelationships: subDocumentRelationships));
@@ -5411,6 +5488,7 @@ public static partial class DocxReader
                                 numbering,
                                 capturePreservedNumbering: true,
                                 preservedDrawingTarget: preservedDrawingTarget,
+                                preservedDrawingRelationshipTargets: preservedDrawingRelationshipTargets,
                                 inheritedControl: control,
                                 startOverrides: startOverrides,
                                 subDocumentRelationships: subDocumentRelationships));
@@ -5432,7 +5510,8 @@ public static partial class DocxReader
                              preservedDrawingTarget: preservedDrawingTarget,
                              inheritedControl: inheritedControl,
                             subDocumentRelationships: subDocumentRelationships,
-                            tableDepth: tableDepth + 1));
+                            tableDepth: tableDepth + 1,
+                            preservedDrawingRelationshipTargets: preservedDrawingRelationshipTargets));
                     }
                 }
                 if (cell.Paragraphs.Count == 0)

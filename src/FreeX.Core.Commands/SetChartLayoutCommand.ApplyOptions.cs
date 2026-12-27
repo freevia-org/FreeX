@@ -129,6 +129,19 @@ public sealed partial class SetChartLayoutCommand
             chart.SecondaryAxisLabelFontSize = Math.Clamp(secondaryLabelSize, 6, 72);
         if (options.SecondaryAxisLabelAngle is { } secondaryLabelAngle && double.IsFinite(secondaryLabelAngle))
             chart.SecondaryAxisLabelAngle = Math.Clamp(secondaryLabelAngle, -90, 90);
+        if (options.SecondaryAxisMajorTickStyle is { } secondaryMajorTick)
+            chart.SecondaryAxisMajorTickStyle = ValidEnumOrDefault(secondaryMajorTick, ChartAxisTickStyle.Outside);
+        if (options.SecondaryAxisMinorTickStyle is { } secondaryMinorTick)
+            chart.SecondaryAxisMinorTickStyle = ValidEnumOrDefault(secondaryMinorTick, ChartAxisTickStyle.None);
+        if (options.ClearXAxisMinorUnit) chart.XAxisMinorUnit = null;
+        if (options.ClearYAxisMinorUnit) chart.YAxisMinorUnit = null;
+        if (options.ClearSecondaryAxisMinorUnit) chart.SecondaryAxisMinorUnit = null;
+        if (options.XAxisTickLabelPosition is { } xLabelPosition)
+            chart.XAxisTickLabelPosition = ValidEnumOrDefault(xLabelPosition, ChartAxisTickLabelPosition.NextTo);
+        if (options.YAxisTickLabelPosition is { } yLabelPosition)
+            chart.YAxisTickLabelPosition = ValidEnumOrDefault(yLabelPosition, ChartAxisTickLabelPosition.NextTo);
+        if (options.SecondaryAxisTickLabelPosition is { } secondaryLabelPosition)
+            chart.SecondaryAxisTickLabelPosition = ValidEnumOrDefault(secondaryLabelPosition, ChartAxisTickLabelPosition.NextTo);
         ApplyManualLayouts(chart, options);
         ApplyThreeDViewOptions(chart, options);
         if (options.LegendEntries is not null)
@@ -282,6 +295,11 @@ public sealed partial class SetChartLayoutCommand
             chart.XAxisMajorGridlineColor = options.XAxisMajorGridlineColor;
         if (options.XAxisMinorGridlineColor is not null)
             chart.XAxisMinorGridlineColor = options.XAxisMinorGridlineColor;
+        if (options.XAxisGridlineColors is { } xGridlines)
+        {
+            chart.XAxisMajorGridlineColor = xGridlines.Major;
+            chart.XAxisMinorGridlineColor = xGridlines.Minor;
+        }
         if (options.XAxisGridlineThickness is not null)
             chart.XAxisGridlineThickness = ClampFinite(options.XAxisGridlineThickness.Value, 0.25, 10);
         if (options.XAxisMajorTickStyle is not null)
@@ -344,6 +362,11 @@ public sealed partial class SetChartLayoutCommand
             chart.YAxisMajorGridlineColor = options.YAxisMajorGridlineColor;
         if (options.YAxisMinorGridlineColor is not null)
             chart.YAxisMinorGridlineColor = options.YAxisMinorGridlineColor;
+        if (options.YAxisGridlineColors is { } yGridlines)
+        {
+            chart.YAxisMajorGridlineColor = yGridlines.Major;
+            chart.YAxisMinorGridlineColor = yGridlines.Minor;
+        }
         if (options.YAxisGridlineThickness is not null)
             chart.YAxisGridlineThickness = ClampFinite(options.YAxisGridlineThickness.Value, 0.25, 10);
         if (options.YAxisMajorTickStyle is not null)

@@ -149,6 +149,40 @@ public sealed class PrintLifecycleTests : IDisposable
     }
 
     [Fact]
+    public async Task Print_commits_pending_note_before_rendering_without_focus_loss()
+    {
+        string? printedNote = null;
+        var printService = new FakePrintService(isSupported: true);
+
+        await Session.Dispatch(async () =>
+        {
+            var window = CreateWindow(
+                printService,
+                showPrintSelectionDialog: (_, _, _) =>
+                    Task.FromResult<PrintSelection?>(new PrintSelection("Office")),
+                savePrintPdf: (view, stream) =>
+                {
+                    printedNote = view.Document.Footnotes[1].PlainText;
+                    stream.Write(System.Text.Encoding.ASCII.GetBytes("%PDF-1.4 test"));
+                });
+            window.Editor.Document.Footnotes[1] = new Footnote(1, "original");
+            var notes = (NotesPane)typeof(MainWindow)
+                .GetField("_notesPane", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+                .GetValue(window)!;
+            notes.ShowAndSelect(true, 1);
+            var editor = notes.SubEditorForTest;
+            editor.SetSelectionRangePublic(0, 0, 0, 8);
+            editor.InsertText("updated");
+            window.Editor.Document.Footnotes[1].PlainText.Should().Be("original");
+            await window.PrintAsync();
+            return true;
+        }, CancellationToken.None);
+
+        printedNote.Should().Be("updated");
+        printService.SubmitCalls.Should().Be(1);
+    }
+
+    [Fact]
     public async Task PrintDocument_preserves_editor_review_display_in_the_printed_content()
     {
         string? printedText = null;

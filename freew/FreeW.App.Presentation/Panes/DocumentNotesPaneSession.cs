@@ -32,7 +32,7 @@ public sealed record DocumentNoteProjection(
 }
 
 public sealed record DocumentNotesPaneMutationActions(
-    Func<int, bool, IReadOnlyList<Paragraph>, bool> ReplaceContent,
+    Func<int, bool, IReadOnlyList<Block>, bool> ReplaceContent,
     Func<int, bool, bool> Delete);
 
 public sealed record DocumentNotesPaneViewState(
@@ -164,14 +164,11 @@ public sealed class DocumentNotesPaneSession
         if (!CanEdit || State.SelectedNote is not { } selected)
             return new DocumentNotesPaneOutcome(State);
 
-        var paragraphs = editedBlocks
-            .OfType<Paragraph>()
-            .Select(paragraph => (Paragraph)DocumentMerge.CloneBlock(paragraph))
-            .ToArray();
+        var blocks = editedBlocks.Select(DocumentMerge.CloneBlock).ToArray();
         if (!_mutations.ReplaceContent(
                 selected.Key.Id,
                 selected.Key.IsFootnote,
-                paragraphs))
+                blocks))
         {
             return new DocumentNotesPaneOutcome(State);
         }
@@ -257,11 +254,11 @@ public sealed class DocumentNotesPaneSession
             wrapper.Preserved.Parts.Add(part with { Bytes = (byte[])part.Bytes.Clone() });
         wrapper.Blocks.Clear();
 
-        var content = key.IsFootnote
-            ? document.Footnotes.GetValueOrDefault(key.Id)?.Content
-            : document.Endnotes.GetValueOrDefault(key.Id)?.Content;
-        if (content is not null)
-            wrapper.Blocks.AddRange(content.Select(DocumentMerge.CloneBlock));
+        var story = key.IsFootnote
+            ? document.Footnotes.TryGetValue(key.Id, out var footnote) ? (footnote.Content, footnote.StoryBlocks) : default
+            : document.Endnotes.TryGetValue(key.Id, out var endnote) ? (endnote.Content, endnote.StoryBlocks) : default;
+        if (story.Content is not null)
+            wrapper.Blocks.AddRange(NoteStory.GetBlocks(story.Content, story.StoryBlocks).Select(DocumentMerge.CloneBlock));
         if (wrapper.Blocks.Count == 0)
             wrapper.Blocks.Add(new Paragraph());
         return wrapper;

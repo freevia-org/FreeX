@@ -410,6 +410,7 @@ internal abstract class DocumentVirtualAutomationPeer(
             or DocumentAccessibilityNodeKind.TextRun
             or DocumentAccessibilityNodeKind.TableCell
             or DocumentAccessibilityNodeKind.Hyperlink
+            or DocumentAccessibilityNodeKind.ContentControl
             or DocumentAccessibilityNodeKind.Image
             or DocumentAccessibilityNodeKind.Shape
             or DocumentAccessibilityNodeKind.Chart
@@ -512,6 +513,19 @@ internal sealed class DocumentContentControlAutomationPeer : DocumentValueAutoma
     // own metadata; the peer must not re-derive it.
     public ToggleState ToggleState =>
         IsCheckBox && Node.IsCheckBoxChecked ? ToggleState.On : ToggleState.Off;
+
+    internal override void NotifyNodeChanged(DocumentAccessibilityNode oldNode, DocumentAccessibilityNode newNode)
+    {
+        base.NotifyNodeChanged(oldNode, newNode);
+        if (oldNode.ContentControlKind == FreeW.Core.Model.ContentControlKind.CheckBox
+            && newNode.ContentControlKind == FreeW.Core.Model.ContentControlKind.CheckBox
+            && oldNode.IsCheckBoxChecked != newNode.IsCheckBoxChecked)
+        {
+            RaisePropertyChangedEvent(TogglePatternIdentifiers.ToggleStateProperty,
+                oldNode.IsCheckBoxChecked ? ToggleState.On : ToggleState.Off,
+                newNode.IsCheckBoxChecked ? ToggleState.On : ToggleState.Off);
+        }
+    }
 
     /// <summary>
     /// Ticking the box is the whole interaction of a check-box field, so automation performs it for real

@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Free.Shared.Shell.Avalonia;
@@ -56,6 +57,34 @@ internal sealed class CellShadingDialog : FreeWDialogWindow
             swatch.Click += (_, _) => Close(CellShadingDialogPlanner.SelectPaletteColor(selectedIndex));
             palette.Children.Add(swatch);
         }
+
+        // The palette is a two-dimensional grid. Keep arrow navigation within its rows
+        // and columns, while Tab can still reach the separate No Color action.
+        palette.AddHandler(InputElement.KeyDownEvent, (_, e) =>
+        {
+            if (e.KeyModifiers != KeyModifiers.None)
+                return;
+            var current = Enumerable.Range(0, palette.Children.Count).FirstOrDefault(index => palette.Children[index].IsFocused, -1);
+            if (current < 0)
+                return;
+            var columns = Math.Max(1, (int)(layout.PaletteWidth / (layout.SwatchSize + 2 * layout.SwatchMargin)));
+            var next = e.Key switch
+            {
+                Key.Left when current % columns > 0 => current - 1,
+                Key.Right when current % columns < columns - 1 && current + 1 < palette.Children.Count => current + 1,
+                Key.Up when current >= columns => current - columns,
+                Key.Down when current + columns < palette.Children.Count => current + columns,
+                Key.Home => 0,
+                Key.End => palette.Children.Count - 1,
+                _ => -1,
+            };
+            if (e.Key is Key.Left or Key.Right or Key.Up or Key.Down or Key.Home or Key.End)
+            {
+                if (next >= 0)
+                    palette.Children[next].Focus(NavigationMethod.Directional);
+                e.Handled = true;
+            }
+        }, RoutingStrategies.Bubble);
 
         panel.Children.Add(palette);
         var clear = new Button

@@ -5,6 +5,24 @@ namespace FreeP.App.Compositor.Tests;
 
 public sealed class ChartTrendlineRenderTests
 {
+    [Theory]
+    [InlineData(ChartTrendlineType.Exponential)]
+    [InlineData(ChartTrendlineType.Power)]
+    public void ScenePlan_LogResponseTrendlinesDisplayRSquaredInFitSpace(ChartTrendlineType type)
+    {
+        var chart = new ChartShape { ChartType = ChartType.Scatter };
+        var series = new ChartSeries
+        {
+            Trendline = new ChartTrendline { Type = type, DisplayRSquared = true }
+        };
+        series.XValues.AddRange(type == ChartTrendlineType.Power ? [1, 2, 4] : [1, 2, 3]);
+        series.Values.AddRange([1, 2, 8]);
+        chart.Series.Add(series);
+
+        var trend = ChartRenderPlanner.BuildScenePlan(chart, new ChartPlanRect(0, 0, 400, 300)).Trendlines.Single();
+        trend.Labels.Single().Text.Should().Be("R^2 = 0.964");
+    }
+
     [Fact]
     public void ScenePlan_ExponentialUsesPositiveAuthoredIntercept()
     {

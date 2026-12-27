@@ -2053,14 +2053,14 @@ public sealed class AvaloniaChartRenderer
         {
             showMajor = _chart.ShowXAxisMajorGridlines;
             majorColor = _chart.XAxisMajorGridlineColor;
-            thickness = Math.Max(0.5, _chart.XAxisGridlineThickness);
+            thickness = Math.Max(0.25, _chart.XAxisGridlineThickness);
             minorColor = _chart.XAxisMinorGridlineColor;
         }
         else
         {
             showMajor = _chart.ShowYAxisMajorGridlines;
             majorColor = _chart.YAxisMajorGridlineColor;
-            thickness = Math.Max(0.5, _chart.YAxisGridlineThickness);
+            thickness = Math.Max(0.25, _chart.YAxisGridlineThickness);
             minorColor = _chart.YAxisMinorGridlineColor;
         }
 
@@ -2184,7 +2184,7 @@ public sealed class AvaloniaChartRenderer
                 return probe.DesiredSize.Width;
             }).DefaultIfEmpty(0).Max()
             : 0;
-        var labelPosition = ChartAxisLabelPlacement.GetPosition(_chart, axis.Side);
+        var labelPosition = ChartAxisLabelPlacement.GetPosition(_chart, axis.Side, isSecondary);
         var labelSide = ChartAxisLabelPlacement.ResolveSide(axis.Side, labelPosition);
         var labelLine = labelPosition == ChartAxisTickLabelPosition.NextTo ? axis.LinePosition : labelSide switch
         {

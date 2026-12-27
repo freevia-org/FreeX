@@ -456,6 +456,10 @@ public class ProtectionGuardCoverageTests
     private static readonly Dictionary<string, Func<Workbook, Sheet, IWorkbookCommand>>
         SheetProtectedFactoryMap = new(StringComparer.Ordinal)
         {
+            ["AddWordArtCommand"] = (_, s) => new AddWordArtCommand(
+                s.Id, new CellAddress(s.Id, 1, 1), "WordArt",
+                new CellColor(0, 0, 0), new CellColor(0, 0, 0), new CellColor(0, 0, 0)),
+
             ["SetTimelineScrollPositionCommand"] = CreateTimelineScrollForProtectionTest,
             // Chart and sparkline edits require the Edit Objects permission.
             ["AddChartSeriesReferenceCommand"] = (wb, sheet) => new AddChartSeriesReferenceCommand(sheet.Id, AddChartForProtectionTest(sheet), "A1", "A2"),
@@ -1136,6 +1140,21 @@ public class ProtectionGuardCoverageTests
                     new GridRange(
                         new CellAddress(sheet.Id, 1, 1),
                         new CellAddress(sheet.Id, 1, 1))),
+
+            ["RenameDefinedNameCommand"] = (wb, sheet) =>
+            {
+                var range = new GridRange(
+                    new CellAddress(sheet.Id, 1, 1),
+                    new CellAddress(sheet.Id, 1, 1));
+                wb.IsStructureProtected = false;
+                wb.DefineNamedRange("ToRename", range);
+                wb.IsStructureProtected = true;
+                return new RenameDefinedNameCommand(
+                    "ToRename",
+                    "Renamed",
+                    scopeSheetId: null,
+                    new DefineNamedRangeCommand("Renamed", range));
+            },
 
             ["RemoveNamedRangeCommand"] = (wb, sheet) =>
             {

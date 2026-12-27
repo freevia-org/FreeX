@@ -350,7 +350,11 @@ public sealed record DataValidationDialogModel(
         // Excel places no upper bound on the size of a range referenced as a List validation
         // source (a full-column reference is a legal source), so any well-formed formula
         // reference is accepted regardless of how many cells it spans.
-        return IsFormulaCriteria(text) || HasInlineListItem(text);
+        // A source beginning with '=' is a formula, even when it is malformed.
+        // Do not let an invalid formula fall back to the inline-list path.
+        return text.TrimStart().StartsWith('=')
+            ? IsFormulaCriteria(text)
+            : HasInlineListItem(text);
     }
 
     private static bool IsCustomCriteria(string text) =>

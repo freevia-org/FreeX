@@ -81,6 +81,7 @@ public sealed class InsertDepthModelTests
         var capFormatting = new RunFormatting { Bold = true, FontSizePt = 42 };
         paragraph.Runs.Add(new Run("H", capFormatting));
         paragraph.Runs.Add(new Run("ello world"));
+        paragraph.DropCap = new DropCapLayoutIntent(DropCapPosition.Dropped, 3, 42, 6);
 
         DropCap.ClearFormatting(paragraph);
 

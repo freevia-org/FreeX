@@ -21,7 +21,8 @@ public sealed class NumberFormatRibbonSelectionTests
     {
         await Session.Dispatch(() =>
         {
-            var window = new MainWindow([]);
+            // Wide enough to keep Number expanded in the headless font, which is wider than the real one.
+            var window = new MainWindow([]) { Width = 1700 };
             window.Show();
             try
             {

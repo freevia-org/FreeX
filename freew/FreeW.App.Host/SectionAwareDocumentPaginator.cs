@@ -373,7 +373,7 @@ internal sealed class SectionAwareDocumentPaginator : DocumentPaginator
                     Brushes.Black,
                     marginLeft,
                     y,
-                    contentWidth,
+                    Math.Max(1, contentWidth - layout.RightIndentDip),
                     layout.ExactLineHeightDip,
                     layout.IndentDip,
                     layout.HangingDip,
@@ -403,7 +403,7 @@ internal sealed class SectionAwareDocumentPaginator : DocumentPaginator
         plan.ExactLineHeightDip,
         plan.TextIndentDip,
         plan.HangingDip,
-        plan.Justified);
+        plan.Justified) { RightIndentDip = plan.RightIndentDip };
 
     /// <summary>
     /// Paints one page's footnote band, bottom-aligned in the space its pagination reserved: Word's
@@ -452,7 +452,7 @@ internal sealed class SectionAwareDocumentPaginator : DocumentPaginator
                 Brushes.Black,
                 marginLeft,
                 y,
-                contentWidth,
+                Math.Max(1, contentWidth - layout.RightIndentDip),
                 layout.ExactLineHeightDip,
                 layout.IndentDip,
                 layout.HangingDip,

@@ -9,6 +9,173 @@ namespace FreeX.App.Presentation.Tests.Charts;
 
 public sealed class ChartSecondaryAxisFormatTests
 {
+    [Theory]
+    [InlineData(ChartType.Column, false)]
+    [InlineData(ChartType.Bar, true)]
+    public void Gridline_colors_and_width_edit_clear_save_and_undo(ChartType type, bool horizontal)
+    {
+        var (chart, context, sheet) = AddChart();
+        chart.Type = type;
+        var axis = new ChartElementRef(ChartElementKind.ValueMinorGridlines);
+        SetChartLayoutCommand Apply(string row, string value)
+        {
+            var options = ChartFormatPanePlanner.Plan(chart, axis, row, value)!;
+            var command = new SetChartLayoutCommand(sheet.Id, chart.Id, options);
+            command.Apply(context).Success.Should().BeTrue();
+            return command;
+        }
+
+        Apply(ChartFormatPanePlanner.RowGridlines, "true");
+        Apply(ChartFormatPanePlanner.RowMinorGridlines, "true");
+        Apply(ChartFormatPanePlanner.RowMajorGridlineColor, "#123456");
+        Apply(ChartFormatPanePlanner.RowMinorGridlineColor, "#ABCDEF");
+        Apply(ChartFormatPanePlanner.RowGridlineWidth, "2");
+        var major = new CellColor(0x12, 0x34, 0x56);
+        var minor = new CellColor(0xAB, 0xCD, 0xEF);
+        (horizontal ? chart.XAxisMajorGridlineColor : chart.YAxisMajorGridlineColor).Should().Be(major);
+        (horizontal ? chart.XAxisMinorGridlineColor : chart.YAxisMinorGridlineColor).Should().Be(minor);
+        (horizontal ? chart.XAxisGridlineThickness : chart.YAxisGridlineThickness).Should().Be(2);
+        ChartFormatPanePlanner.Plan(chart, axis, ChartFormatPanePlanner.RowMajorGridlineColor, "invalid").Should().BeNull();
+        ChartFormatPanePlanner.Plan(chart, axis, ChartFormatPanePlanner.RowGridlineWidth, "NaN").Should().BeNull();
+
+        using var stream = new MemoryStream();
+        var adapter = new XlsxFileAdapter();
+        adapter.Save(context.Workbook, stream);
+        stream.Position = 0;
+        var reopened = adapter.Load(stream).Sheets.Single().Charts.Single();
+        (horizontal ? reopened.XAxisMajorGridlineColor : reopened.YAxisMajorGridlineColor).Should().Be(major);
+        (horizontal ? reopened.XAxisMinorGridlineColor : reopened.YAxisMinorGridlineColor).Should().Be(minor);
+
+        var thin = Apply(ChartFormatPanePlanner.RowGridlineWidth, "0.25");
+        (horizontal ? chart.XAxisGridlineThickness : chart.YAxisGridlineThickness).Should().Be(0.25);
+        thin.Revert(context);
+        var clear = Apply(ChartFormatPanePlanner.RowMinorGridlineColor, "");
+        (horizontal ? chart.XAxisMinorGridlineColor : chart.YAxisMinorGridlineColor).Should().BeNull();
+        (horizontal ? chart.XAxisMajorGridlineColor : chart.YAxisMajorGridlineColor).Should().Be(major);
+        clear.Revert(context);
+        (horizontal ? chart.XAxisMinorGridlineColor : chart.YAxisMinorGridlineColor).Should().Be(minor);
+    }
+
+    [Theory]
+    [InlineData(ChartElementKind.CategoryAxis)]
+    [InlineData(ChartElementKind.ValueAxis)]
+    [InlineData(ChartElementKind.SecondaryValueAxis)]
+    public void Axis_text_and_ticks_edit_save_and_undo(ChartElementKind kind)
+    {
+        var (chart, context, sheet) = AddChart();
+        var axis = new ChartElementRef(kind);
+        SetChartLayoutCommand Apply(string row, string value)
+        {
+            var options = ChartFormatPanePlanner.Plan(chart, axis, row, value)!;
+            var command = new SetChartLayoutCommand(sheet.Id, chart.Id, options);
+            command.Apply(context).Success.Should().BeTrue();
+            return command;
+        }
+
+        Apply(ChartFormatPanePlanner.RowLabelAngle, "-45");
+        Apply(ChartFormatPanePlanner.RowMajorTickStyle, "Inside");
+        Apply(ChartFormatPanePlanner.RowMinorTickStyle, "Cross");
+        var secondary = kind == ChartElementKind.SecondaryValueAxis;
+        var horizontal = kind == ChartElementKind.CategoryAxis;
+        (secondary ? chart.SecondaryAxisLabelAngle : horizontal ? chart.XAxisLabelAngle : chart.YAxisLabelAngle).Should().Be(-45);
+        (secondary ? chart.SecondaryAxisMajorTickStyle : horizontal ? chart.XAxisMajorTickStyle : chart.YAxisMajorTickStyle)
+            .Should().Be(ChartAxisTickStyle.Inside);
+        (secondary ? chart.SecondaryAxisMinorTickStyle : horizontal ? chart.XAxisMinorTickStyle : chart.YAxisMinorTickStyle)
+            .Should().Be(ChartAxisTickStyle.Cross);
+        if (!horizontal)
+        {
+            Apply(ChartFormatPanePlanner.RowMinorUnit, "0.00000001");
+            var clear = Apply(ChartFormatPanePlanner.RowMinorUnit, "");
+            (secondary ? chart.SecondaryAxisMinorUnit : chart.YAxisMinorUnit).Should().BeNull();
+            clear.Revert(context);
+            (secondary ? chart.SecondaryAxisMinorUnit : chart.YAxisMinorUnit).Should().Be(0.00000001);
+        }
+        ChartFormatPanePlanner.Plan(chart, axis, ChartFormatPanePlanner.RowLabelAngle, "91").Should().BeNull();
+        ChartFormatPanePlanner.Plan(chart, axis, ChartFormatPanePlanner.RowMajorTickStyle, "99").Should().BeNull();
+        ChartFormatPanePlanner.Plan(chart, axis, ChartFormatPanePlanner.RowMinorUnit, "-1").Should().BeNull();
+
+        using var stream = new MemoryStream();
+        var adapter = new XlsxFileAdapter();
+        adapter.Save(context.Workbook, stream);
+        stream.Position = 0;
+        var reopened = adapter.Load(stream).Sheets.Single().Charts.Single();
+        (secondary ? reopened.SecondaryAxisLabelAngle : horizontal ? reopened.XAxisLabelAngle : reopened.YAxisLabelAngle).Should().Be(-45);
+        (secondary ? reopened.SecondaryAxisMajorTickStyle : horizontal ? reopened.XAxisMajorTickStyle : reopened.YAxisMajorTickStyle)
+            .Should().Be(ChartAxisTickStyle.Inside);
+        (secondary ? reopened.SecondaryAxisMinorTickStyle : horizontal ? reopened.XAxisMinorTickStyle : reopened.YAxisMinorTickStyle)
+            .Should().Be(ChartAxisTickStyle.Cross);
+
+        var change = Apply(ChartFormatPanePlanner.RowMinorTickStyle, "None");
+        change.Revert(context);
+        (secondary ? chart.SecondaryAxisMinorTickStyle : horizontal ? chart.XAxisMinorTickStyle : chart.YAxisMinorTickStyle)
+            .Should().Be(ChartAxisTickStyle.Cross);
+    }
+
+    [Theory]
+    [InlineData(ChartElementKind.CategoryAxis)]
+    [InlineData(ChartElementKind.ValueAxis)]
+    [InlineData(ChartElementKind.SecondaryValueAxis)]
+    public void Axis_label_position_edits_save_and_undo(ChartElementKind kind)
+    {
+        var (chart, context, sheet) = AddChart();
+        chart.YAxisTickLabelPosition = ChartAxisTickLabelPosition.Low;
+        var axis = new ChartElementRef(kind);
+        var options = ChartFormatPanePlanner.Plan(chart, axis, ChartFormatPanePlanner.RowAxisLabelPosition, "High")!;
+        var command = new SetChartLayoutCommand(sheet.Id, chart.Id, options);
+        command.Apply(context).Success.Should().BeTrue();
+        ChartAxisFormatPosition().Should().Be(ChartAxisTickLabelPosition.High);
+        ChartFormatPanePlanner.Plan(chart, axis, ChartFormatPanePlanner.RowAxisLabelPosition, "99").Should().BeNull();
+        using var stream = new MemoryStream();
+        var adapter = new XlsxFileAdapter();
+        adapter.Save(context.Workbook, stream);
+        stream.Position = 0;
+        var reopened = adapter.Load(stream).Sheets.Single().Charts.Single();
+        (kind == ChartElementKind.SecondaryValueAxis ? reopened.SecondaryAxisTickLabelPosition :
+            kind == ChartElementKind.CategoryAxis ? reopened.XAxisTickLabelPosition : reopened.YAxisTickLabelPosition)
+            .Should().Be(ChartAxisTickLabelPosition.High);
+        if (kind == ChartElementKind.SecondaryValueAxis)
+            reopened.YAxisTickLabelPosition.Should().Be(ChartAxisTickLabelPosition.Low);
+        command.Revert(context);
+        chart.SecondaryAxisTickLabelPosition.Should().BeNull();
+        chart.YAxisTickLabelPosition.Should().Be(ChartAxisTickLabelPosition.Low);
+        chart.XAxisTickLabelPosition.Should().Be(ChartAxisTickLabelPosition.NextTo);
+
+        ChartAxisTickLabelPosition? ChartAxisFormatPosition() =>
+            kind == ChartElementKind.SecondaryValueAxis ? chart.SecondaryAxisTickLabelPosition :
+            kind == ChartElementKind.CategoryAxis ? chart.XAxisTickLabelPosition : chart.YAxisTickLabelPosition;
+    }
+
+    [Fact]
+    public void Secondary_axis_dialog_preserves_inherited_ticks_and_applies_explicit_edits()
+    {
+        var (chart, context, sheet) = AddChart();
+        chart.YAxisMajorTickStyle = ChartAxisTickStyle.Inside;
+        chart.YAxisLabelAngle = 30;
+        var original = ChartAxisPlanner.Read(chart, useXAxis: false, useSecondaryAxis: true);
+        original.MajorTickStyle.Should().Be(ChartAxisTickStyle.Inside);
+        original.LabelAngle.Should().Be(30);
+        var unchanged = ChartAxisPlanner.PlanEdit(original, original with { Maximum = 2000 });
+        unchanged.SecondaryAxisMajorTickStyle.Should().BeNull();
+        unchanged.SecondaryAxisMinorTickStyle.Should().BeNull();
+        unchanged.SecondaryAxisLabelAngle.Should().BeNull();
+
+        var edited = ChartAxisPlanner.PlanEdit(original, original with
+        {
+            MajorTickStyle = ChartAxisTickStyle.Cross,
+            MinorTickStyle = ChartAxisTickStyle.Outside,
+            LabelAngle = -30,
+        });
+        var command = new SetChartLayoutCommand(sheet.Id, chart.Id, edited);
+        command.Apply(context).Success.Should().BeTrue();
+        chart.SecondaryAxisMajorTickStyle.Should().Be(ChartAxisTickStyle.Cross);
+        chart.SecondaryAxisMinorTickStyle.Should().Be(ChartAxisTickStyle.Outside);
+        chart.SecondaryAxisLabelAngle.Should().Be(-30);
+        command.Revert(context);
+        chart.SecondaryAxisMajorTickStyle.Should().BeNull();
+        chart.SecondaryAxisMinorTickStyle.Should().BeNull();
+        chart.SecondaryAxisLabelAngle.Should().BeNull();
+    }
+
     [Fact]
     public void SingleSeriesSecondaryAxisSurvivesXlsxRoundTrip()
     {
@@ -38,11 +205,16 @@ public sealed class ChartSecondaryAxisFormatTests
             ChartFormatPanePlanner.RowMinimum,
             ChartFormatPanePlanner.RowMaximum,
             ChartFormatPanePlanner.RowMajorUnit,
+            ChartFormatPanePlanner.RowMinorUnit,
             ChartFormatPanePlanner.RowLabelFontSize,
+            ChartFormatPanePlanner.RowAxisLabelPosition,
+            ChartFormatPanePlanner.RowLabelAngle,
+            ChartFormatPanePlanner.RowMajorTickStyle,
+            ChartFormatPanePlanner.RowMinorTickStyle,
             ChartFormatPanePlanner.RowLogScale,
             ChartFormatPanePlanner.RowResetBounds,
             ChartFormatPanePlanner.RowDisplayUnit);
-        pane.Rows.Select(row => row.Value).Should().Equal("AutoZero", "false", "1", "1000", "100", "11", "true", "", "Auto");
+        pane.Rows.Select(row => row.Value).Should().Equal("AutoZero", "false", "1", "1000", "100", "10", "11", "NextTo", "0", "Outside", "None", "true", "", "Auto");
         pane.MoreOptionsTarget.Should().Be(ChartElementFormatTarget.SecondaryAxis);
     }
 

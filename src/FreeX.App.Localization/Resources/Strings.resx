@@ -1411,6 +1411,30 @@
   <data name="DrawingInteract_ChartSizeAndProperties" xml:space="preserve">
     <value>Chart Size and Properties</value>
   </data>
+  <data name="DrawingInteract_InsertWordArt" xml:space="preserve">
+    <value>Insert WordArt</value>
+  </data>
+  <data name="DrawingInteract_WordArtText" xml:space="preserve">
+    <value>Text</value>
+  </data>
+  <data name="DrawingInteract_WordArtStyle" xml:space="preserve">
+    <value>Style</value>
+  </data>
+  <data name="DrawingInteract_WordArtDefaultText" xml:space="preserve">
+    <value>Your text here</value>
+  </data>
+  <data name="DrawingInteract_WordArtStyleOcean" xml:space="preserve">
+    <value>Ocean</value>
+  </data>
+  <data name="DrawingInteract_WordArtStyleSunset" xml:space="preserve">
+    <value>Sunset</value>
+  </data>
+  <data name="DrawingInteract_WordArtStyleViolet" xml:space="preserve">
+    <value>Violet</value>
+  </data>
+  <data name="DrawingInteract_WordArtStyleGold" xml:space="preserve">
+    <value>Gold</value>
+  </data>
   <data name="DrawingInteract_Moved" xml:space="preserve">
     <value>Moved drawing object.</value>
   </data>
@@ -3172,6 +3196,12 @@
   <data name="ChartElement_ValueAxisTitle" xml:space="preserve">
     <value>Value Axis Title</value>
   </data>
+  <data name="ChartElement_CategoryMinorGridlines" xml:space="preserve">
+    <value>Category minor gridlines</value>
+  </data>
+  <data name="ChartElement_ValueMinorGridlines" xml:space="preserve">
+    <value>Value minor gridlines</value>
+  </data>
   <data name="ChartElement_CategoryGridlines" xml:space="preserve">
     <value>Category Axis Major Gridlines</value>
   </data>
@@ -3288,6 +3318,18 @@
   </data>
   <data name="ChartFormatPane_MajorGridlines" xml:space="preserve">
     <value>Major gridlines</value>
+  </data>
+  <data name="ChartFormatPane_MinorGridlines" xml:space="preserve">
+    <value>Minor gridlines</value>
+  </data>
+  <data name="ChartFormatPane_MajorGridlineColor" xml:space="preserve">
+    <value>Major gridline color</value>
+  </data>
+  <data name="ChartFormatPane_MinorGridlineColor" xml:space="preserve">
+    <value>Minor gridline color</value>
+  </data>
+  <data name="ChartFormatPane_GridlineWidth" xml:space="preserve">
+    <value>Gridline width</value>
   </data>
   <data name="ChartFormatPane_AxisMinimum" xml:space="preserve">
     <value>Minimum</value>
@@ -3444,6 +3486,24 @@
   </data>
   <data name="InsertLoc_PictureUnavailable" xml:space="preserve">
     <value>Insert Picture is unavailable on this platform.</value>
+  </data>
+  <data name="InsertLoc_IconsUnavailable" xml:space="preserve">
+    <value>The bundled icon library is unavailable.</value>
+  </data>
+  <data name="InsertLoc_InsertIconsTitle" xml:space="preserve">
+    <value>Insert Icons</value>
+  </data>
+  <data name="InsertLoc_SearchIcons" xml:space="preserve">
+    <value>Search icons</value>
+  </data>
+  <data name="InsertLoc_SelectAnIcon" xml:space="preserve">
+    <value>Select an icon</value>
+  </data>
+  <data name="InsertLoc_NoMatchingIcons" xml:space="preserve">
+    <value>No matching icons</value>
+  </data>
+  <data name="InsertLoc_IconPreviewFailed" xml:space="preserve">
+    <value>This icon could not be previewed.</value>
   </data>
   <data name="InsertLoc_InsertPictureTitle" xml:space="preserve">
     <value>Insert Picture</value>
@@ -22210,5 +22270,38 @@ and {0} more.</value>
   </data>
   <data name="QuickAnalysis_PivotPreviewTruncated" xml:space="preserve">
     <value>Additional rows or columns</value>
+  </data>
+  <data name="ChartFormatPane_TickInside" xml:space="preserve">
+    <value>Inside</value>
+  </data>
+  <data name="ChartFormatPane_TickOutside" xml:space="preserve">
+    <value>Outside</value>
+  </data>
+  <data name="ChartFormatPane_TickCross" xml:space="preserve">
+    <value>Cross</value>
+  </data>
+  <data name="ChartFormatPane_AxisLabelAngle" xml:space="preserve">
+    <value>Label _angle</value>
+  </data>
+  <data name="ChartFormatPane_MajorTickMarks" xml:space="preserve">
+    <value>_Major tick marks</value>
+  </data>
+  <data name="ChartFormatPane_MinorTickMarks" xml:space="preserve">
+    <value>M_inor tick marks</value>
+  </data>
+  <data name="ChartFormatPane_AxisMinorUnit" xml:space="preserve">
+    <value>Minor u_nit</value>
+  </data>
+  <data name="ChartFormatPane_AxisLabelPosition" xml:space="preserve">
+    <value>Label position</value>
+  </data>
+  <data name="ChartFormatPane_AxisLabelNextTo" xml:space="preserve">
+    <value>Next to axis</value>
+  </data>
+  <data name="ChartFormatPane_AxisLabelLow" xml:space="preserve">
+    <value>Low</value>
+  </data>
+  <data name="ChartFormatPane_AxisLabelHigh" xml:space="preserve">
+    <value>High</value>
   </data>
 </root>

@@ -372,7 +372,7 @@ public sealed class InsertDepth2Tests
             DropCapPosition.Dropped,
             DropCap.DefaultLineSpan,
             DropCap.DefaultSizePt,
-            DropCap.DefaultDistanceFromTextPt));
+            DropCap.DefaultDistanceFromTextPt) { OriginalFormatting = RunFormatting.Default });
         para.PlainText.Should().Be("Hello", "the visible text is unchanged");
     }
 
@@ -384,7 +384,8 @@ public sealed class InsertDepth2Tests
         view.ApplyDropCap(DropCapPosition.InMargin, 72, 5, 7.5, "Custom Serif");
 
         var options = view.GetDropCapOptions();
-        options.Intent.Should().Be(new DropCapLayoutIntent(DropCapPosition.InMargin, 5, 72, 7.5));
+        options.Intent.Should().Be(new DropCapLayoutIntent(DropCapPosition.InMargin, 5, 72, 7.5)
+            { OriginalFormatting = RunFormatting.Default });
         options.FontFamily.Should().Be("Custom Serif");
     }
 

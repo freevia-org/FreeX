@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Media;
 using FreeW.App.Presentation.Dialogs;
 using FreeW.App.Presentation.DocumentView;
+using FreeW.App.Presentation.Editing;
 using FreeW.Core.Model;
 
 namespace FreeW.App.Avalonia.Editing;
@@ -113,14 +114,84 @@ public sealed partial class DocumentView
 
     public void ReplaceEquation(Equation original, Equation replacement)
     {
-        if (IsEditingLocked || EquationLocator.Find(_doc, original) is null) return;
+        if (ReferenceEquals(original, replacement) || !CanEditEquation(original)) return;
         _bus.Execute(new ReplaceEquationCommand(original, replacement));
         SelectEquation(replacement);
     }
 
+    private bool CanEditEquation(Equation equation)
+    {
+        var permission = GetRestrictEditingDecision(RestrictEditingOperationKind.BodyTextEdit);
+        return !IsEditingLocked && permission.IsAllowed && !permission.RequiresTrackedChanges
+            && EquationLocator.Find(_doc, equation) is { } location
+            && !ContentControlInteractionPlanner.IsBlockContentControlLocked(location.Paragraph.BlockContentControl)
+            && !_doc.Blocks.OfType<Table>().Any(table => IsEquationInLockedTable(table, location.Paragraph))
+            && location.Paragraph.Runs[location.RunIndex].Control is not
+                { LockMode: ContentControlLockMode.ContentLocked or ContentControlLockMode.ControlAndContentLocked };
+    }
+
+    private static bool IsEquationInLockedTable(Table table, Paragraph paragraph, bool locked = false, int depth = 0)
+    {
+        if (depth > 64) return true;
+        locked |= ContentControlInteractionPlanner.IsBlockContentControlLocked(table.BlockContentControl);
+        foreach (var row in table.Rows)
+            foreach (var cell in row.Cells)
+            {
+                if (locked && cell.Paragraphs.Any(candidate => ReferenceEquals(candidate, paragraph)))
+                    return true;
+                if (cell.NestedTables.Any(nested => IsEquationInLockedTable(nested, paragraph, locked, depth + 1)))
+                    return true;
+            }
+        return false;
+    }
+
     private void InsertEquationAtCaret(Equation equation)
     {
-        if (IsEditingLocked) return;
+        var permission = GetRestrictEditingDecision(RestrictEditingOperationKind.BodyTextEdit);
+        if (IsEditingLocked || !permission.IsAllowed || permission.RequiresTrackedChanges) return;
+        if (_nestedCaret is null && _cellCaret is null && _hfCaret is null && _shapeCaret is null
+            && NormalizedSelection() is { } selection)
+        {
+            if (SelectionReachesLockedContentControl(selection)
+                || selection.Start.Block < 0 || selection.End.Block >= _doc.Blocks.Count
+                || _doc.Blocks[selection.Start.Block] is not Paragraph destination || !IsTextReplaceable(destination)
+                || _doc.Blocks.Skip(selection.Start.Block).Take(selection.End.Block - selection.Start.Block + 1)
+                    .Any(block => block is not Paragraph))
+                return;
+
+            var caret = _caret;
+            var anchor = _selectionAnchor;
+            if (_bus.IsUndoGroupOpen) return;
+            _bus.BeginUndoGroup();
+            try
+            {
+                DeleteSelection();
+                if (NormalizedSelection() is not null || CurrentParagraph() is not { } target || !IsTextReplaceable(target))
+                {
+                    _bus.RollbackUndoGroup();
+                    _caret = caret;
+                    _selectionAnchor = anchor;
+                    return;
+                }
+                InsertEquationAtCaret(equation);
+                if (EquationLocator.Find(_doc, equation) is null)
+                {
+                    _bus.RollbackUndoGroup();
+                    _caret = caret;
+                    _selectionAnchor = anchor;
+                    return;
+                }
+                _bus.CommitUndoGroup("Insert Equation");
+            }
+            catch
+            {
+                if (_bus.IsUndoGroupOpen) _bus.RollbackUndoGroup();
+                _caret = caret;
+                _selectionAnchor = anchor;
+                throw;
+            }
+            return;
+        }
         if (_nestedCaret is { } nested && ResolveNestedParagraph(nested) is { } nestedParagraph
             && IsEditableCellParagraph(nestedParagraph) && IsNestedTextParagraph(nestedParagraph))
         {
@@ -169,14 +240,20 @@ public sealed partial class DocumentView
 
         var offset = SnapEquationInsertionOffset(paragraph, _caret.Offset);
 
-        _bus.BeginUndoGroup();
+        var ownsGroup = !_bus.IsUndoGroupOpen;
+        if (ownsGroup) _bus.BeginUndoGroup();
         try
         {
             _bus.Execute(new ReplaceParagraphRunsCommand(index, target =>
                 RevisionEditPlanner.InsertRunAtOffset(target, offset, Run.FromEquation(equation))));
             if (equation.IsDisplayMath) _bus.Execute(new ReplaceEquationCommand(equation, equation));
+            if (ownsGroup) _bus.CommitUndoGroup("Insert Equation");
         }
-        finally { _bus.CommitUndoGroup("Insert Equation"); }
+        catch
+        {
+            if (ownsGroup && _bus.IsUndoGroupOpen) _bus.RollbackUndoGroup();
+            throw;
+        }
         SelectEquation(equation);
     }
 
@@ -199,7 +276,7 @@ public sealed partial class DocumentView
 
     private void OpenEquationEditor(EquationEditorSession session)
     {
-        if (IsEditingLocked) return;
+        if (IsEditingLocked || (session.Original is { } original && !CanEditEquation(original))) return;
         _equationWindow?.Close();
         var window = new EquationEditorWindow(session, CreateEquationPreview);
         _equationWindow = window;

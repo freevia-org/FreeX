@@ -935,6 +935,7 @@ public static class DocumentCompare
     {
         var clone = new Comment(mapId(source.Id))
         {
+            ParagraphId = source.ParagraphId,
             Author = source.Author,
             Initials = source.Initials,
             DateXml = source.DateXml,
@@ -1107,9 +1108,9 @@ public static class DocumentCompare
             if (!original.Footnotes.TryGetValue(id, out var originalFootnote)
                 || !result.Footnotes.TryGetValue(id, out var resultFootnote))
                 continue;
-            var diffedContent = DiffParagraphList(originalFootnote.Content, resultFootnote.Content, author, dateXml, settings);
-            resultFootnote.Content.Clear();
-            resultFootnote.Content.AddRange(diffedContent);
+            var blocks = DiffNoteStory(originalFootnote.Content, originalFootnote.StoryBlocks,
+                resultFootnote.Content, resultFootnote.StoryBlocks, author, dateXml, settings);
+            NoteStory.SetBlocks(resultFootnote.Content, resultFootnote.StoryBlocks, blocks);
         }
 
         foreach (var id in confirmedEndnoteIds)
@@ -1117,10 +1118,55 @@ public static class DocumentCompare
             if (!original.Endnotes.TryGetValue(id, out var originalEndnote)
                 || !result.Endnotes.TryGetValue(id, out var resultEndnote))
                 continue;
-            var diffedContent = DiffParagraphList(originalEndnote.Content, resultEndnote.Content, author, dateXml, settings);
-            resultEndnote.Content.Clear();
-            resultEndnote.Content.AddRange(diffedContent);
+            var blocks = DiffNoteStory(originalEndnote.Content, originalEndnote.StoryBlocks,
+                resultEndnote.Content, resultEndnote.StoryBlocks, author, dateXml, settings);
+            NoteStory.SetBlocks(resultEndnote.Content, resultEndnote.StoryBlocks, blocks);
         }
+    }
+
+    // Keep table boundaries while tracking edits in corresponding paragraph runs. When table
+    // positions cannot be aligned, retain the revised structure without guessing at moves.
+    private static IReadOnlyList<Block> DiffNoteStory(
+        IReadOnlyList<Paragraph> originalContent, IReadOnlyList<Block> originalStory,
+        IReadOnlyList<Paragraph> revisedContent, IReadOnlyList<Block> revisedStory,
+        string author, string? dateXml, CompareSettings settings)
+    {
+        var original = NoteStory.GetBlocks(originalContent, originalStory);
+        var revised = NoteStory.GetBlocks(revisedContent, revisedStory);
+        var originalTables = original.OfType<Table>().ToArray();
+        var revisedTables = revised.OfType<Table>().ToArray();
+        if (originalTables.Length != revisedTables.Length)
+            return revised.Select(CloneBlock).ToArray();
+
+        var result = new List<Block>();
+        var oldParagraphs = new List<Paragraph>();
+        var newParagraphs = new List<Paragraph>();
+        var tableIndex = 0;
+        var oldIndex = 0;
+        var newIndex = 0;
+        while (true)
+        {
+            while (oldIndex < original.Count && original[oldIndex] is Paragraph oldParagraph)
+            {
+                oldParagraphs.Add(oldParagraph);
+                oldIndex++;
+            }
+            while (newIndex < revised.Count && revised[newIndex] is Paragraph newParagraph)
+            {
+                newParagraphs.Add(newParagraph);
+                newIndex++;
+            }
+            result.AddRange(DiffParagraphList(oldParagraphs, newParagraphs, author, dateXml, settings));
+            oldParagraphs.Clear();
+            newParagraphs.Clear();
+            if (tableIndex == revisedTables.Length)
+                break;
+            result.Add(DiffTableIfMatched(originalTables[tableIndex], revisedTables[tableIndex], author, dateXml, settings));
+            tableIndex++;
+            oldIndex++;
+            newIndex++;
+        }
+        return result;
     }
 
     // Diffs two flat paragraph lists that have no interleaved non-paragraph content and no whole-list move
@@ -1272,10 +1318,35 @@ public static class DocumentCompare
             WrapText = revised.WrapText,
             FitText = revised.FitText
         };
-        clone.Paragraphs.AddRange(DiffParagraphList(original.Paragraphs, revised.Paragraphs, author, dateXml, settings));
-        // Nested tables are out of scope for this fix (see DiffTableIfMatched); carried through unmarked.
-        foreach (var nestedTable in revised.NestedTables)
-            clone.NestedTables.Add((Table)CloneBlock(nestedTable));
+        // Preserve the revised nested-table boundaries while diffing the paragraph segments
+        // on either side. Nested tables themselves are carried through unmarked.
+        var oldOffsets = Enumerable.Range(0, original.NestedTables.Count).Select(i =>
+            i < original.NestedTableParagraphOffsets.Count
+                ? Math.Clamp(original.NestedTableParagraphOffsets[i], 0, original.Paragraphs.Count) : 0).ToArray();
+        var newOffsets = Enumerable.Range(0, revised.NestedTables.Count).Select(i =>
+            i < revised.NestedTableParagraphOffsets.Count
+                ? Math.Clamp(revised.NestedTableParagraphOffsets[i], 0, revised.Paragraphs.Count) : 0).ToArray();
+        if (oldOffsets.Length != newOffsets.Length || !oldOffsets.SequenceEqual(oldOffsets.Order())
+            || !newOffsets.SequenceEqual(newOffsets.Order()))
+            return DocumentModelCloner.CloneTableCell(revised, RevisionClonePolicy.Preserve);
+
+        var oldStart = 0;
+        var newStart = 0;
+        for (var i = 0; i <= newOffsets.Length; i++)
+        {
+            var oldEnd = i < oldOffsets.Length ? oldOffsets[i] : original.Paragraphs.Count;
+            var newEnd = i < newOffsets.Length ? newOffsets[i] : revised.Paragraphs.Count;
+            clone.Paragraphs.AddRange(DiffParagraphList(
+                original.Paragraphs.GetRange(oldStart, oldEnd - oldStart),
+                revised.Paragraphs.GetRange(newStart, newEnd - newStart), author, dateXml, settings));
+            if (i < newOffsets.Length)
+            {
+                clone.NestedTableParagraphOffsets.Add(clone.Paragraphs.Count);
+                clone.NestedTables.Add((Table)CloneBlock(revised.NestedTables[i]));
+            }
+            oldStart = oldEnd;
+            newStart = newEnd;
+        }
         return clone;
     }
 

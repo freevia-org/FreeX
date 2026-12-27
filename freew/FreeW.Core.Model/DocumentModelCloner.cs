@@ -26,6 +26,8 @@ public static class DocumentModelCloner
         target.DoNotFlipMirrorIndents = source.DoNotFlipMirrorIndents;
         target.CompatibilityFlags.Clear();
         target.CompatibilityFlags.AddRange(source.CompatibilityFlags);
+        target.CompatibilitySettings.Clear();
+        target.CompatibilitySettings.AddRange(source.CompatibilitySettings);
         target.EmbedSystemFonts = source.EmbedSystemFonts;
         target.SaveSubsetFonts = source.SaveSubsetFonts;
         target.PageBordersDoNotSurroundHeader = source.PageBordersDoNotSurroundHeader;
@@ -199,8 +201,8 @@ public static class DocumentModelCloner
         ArgumentNullException.ThrowIfNull(source);
         var preserveRevisions = ShouldPreserveRevisions(revisionPolicy);
         var clone = new Footnote(source.Id) { HasAutomaticReferenceMark = source.HasAutomaticReferenceMark };
-        foreach (var paragraph in source.Content)
-            clone.Content.Add(CloneParagraphCore(paragraph, preserveRevisions));
+        NoteStory.Copy(source.Content, source.StoryBlocks, clone.Content, clone.StoryBlocks,
+            block => CloneBlockCore(block, preserveRevisions));
         return clone;
     }
 
@@ -210,8 +212,8 @@ public static class DocumentModelCloner
         ArgumentNullException.ThrowIfNull(source);
         var preserveRevisions = ShouldPreserveRevisions(revisionPolicy);
         var clone = new Endnote(source.Id) { HasAutomaticReferenceMark = source.HasAutomaticReferenceMark };
-        foreach (var paragraph in source.Content)
-            clone.Content.Add(CloneParagraphCore(paragraph, preserveRevisions));
+        NoteStory.Copy(source.Content, source.StoryBlocks, clone.Content, clone.StoryBlocks,
+            block => CloneBlockCore(block, preserveRevisions));
         return clone;
     }
 
@@ -289,6 +291,7 @@ public static class DocumentModelCloner
         Chart = source.Chart?.Clone(),
         EmbeddedObject = source.EmbeddedObject?.Clone(),
         Ruby = source.Ruby?.Clone(),
+        PositionalTab = source.PositionalTab,
         PreservedDrawing = source.PreservedDrawing?.Duplicate(),
         PreservedDrawingPreview = source.PreservedDrawingPreview,
         DrawingGroup = source.DrawingGroup is { } drawingGroup
@@ -326,7 +329,10 @@ public static class DocumentModelCloner
         var clone = CloneRunCore(source, preserveRevisions);
         clone.Text = text;
         if (!string.Equals(text, source.Text, StringComparison.Ordinal))
+        {
             clone.Ruby = null;
+            clone.PositionalTab = null;
+        }
         return clone;
     }
 

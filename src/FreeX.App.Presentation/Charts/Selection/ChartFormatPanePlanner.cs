@@ -71,11 +71,20 @@ public static class ChartFormatPanePlanner
     public const string RowLabelPosition = "labelPosition";
     public const string RowShowLabels = "showLabels";
     public const string RowLabelFontSize = "labelFontSize";
+    public const string RowLabelAngle = "labelAngle";
+    public const string RowAxisLabelPosition = "axisLabelPosition";
+    public const string RowMajorTickStyle = "majorTickStyle";
+    public const string RowMinorTickStyle = "minorTickStyle";
+    public const string RowMinorUnit = "minorUnit";
     public const string RowCategoryLabelAlignment = "categoryLabelAlignment";
     public const string RowCategoryLabelOffset = "categoryLabelOffset";
     public const string RowCategoryLabelInterval = "categoryLabelInterval";
     public const string RowCategoryTickInterval = "categoryTickInterval";
     public const string RowGridlines = "gridlines";
+    public const string RowMinorGridlines = "minorGridlines";
+    public const string RowMajorGridlineColor = "majorGridlineColor";
+    public const string RowMinorGridlineColor = "minorGridlineColor";
+    public const string RowGridlineWidth = "gridlineWidth";
     public const string RowMinimum = "minimum";
     public const string RowMaximum = "maximum";
     public const string RowMajorUnit = "majorUnit";
@@ -181,6 +190,8 @@ public static class ChartFormatPanePlanner
             case ChartElementKind.ValueAxis:
             case ChartElementKind.CategoryGridlines:
             case ChartElementKind.ValueGridlines:
+            case ChartElementKind.CategoryMinorGridlines:
+            case ChartElementKind.ValueMinorGridlines:
                 AddAxisRows(rows, chart, element);
                 break;
             case ChartElementKind.SecondaryValueAxis:
@@ -336,6 +347,38 @@ public static class ChartFormatPanePlanner
                 return TryInteger(value, 0, int.MaxValue, out var tickInterval) ? new ChartLayoutOptions(XAxisTickMarkSkip: tickInterval) : null;
             case RowCategoryLabelOffset:
                 return TryInteger(value, 0, 1000, out var offset) ? new ChartLayoutOptions(XAxisLabelOffset: offset) : null;
+            case RowAxisLabelPosition:
+                if (!Enum.TryParse<ChartAxisTickLabelPosition>(value, out var axisLabelPosition) ||
+                    !Enum.IsDefined(axisLabelPosition) || value != axisLabelPosition.ToString())
+                    return null;
+                return element.Kind == ChartElementKind.SecondaryValueAxis
+                    ? new ChartLayoutOptions { SecondaryAxisTickLabelPosition = axisLabelPosition }
+                    : horizontal ? new ChartLayoutOptions { XAxisTickLabelPosition = axisLabelPosition }
+                    : new ChartLayoutOptions { YAxisTickLabelPosition = axisLabelPosition };
+            case RowLabelAngle:
+                return TryNumber(value, ChartAxisPlanner.MinLabelAngle, ChartAxisPlanner.MaxLabelAngle, out var angle)
+                    ? element.Kind == ChartElementKind.SecondaryValueAxis
+                        ? new ChartLayoutOptions { SecondaryAxisLabelAngle = angle }
+                        : horizontal ? new ChartLayoutOptions(XAxisLabelAngle: angle) : new ChartLayoutOptions(YAxisLabelAngle: angle)
+                    : null;
+            case RowMajorTickStyle:
+            case RowMinorTickStyle:
+                if (!Enum.TryParse<ChartAxisTickStyle>(value, out var tick) || !Enum.IsDefined(tick) || value != tick.ToString())
+                    return null;
+                if (element.Kind == ChartElementKind.SecondaryValueAxis)
+                    return rowId == RowMajorTickStyle ? new ChartLayoutOptions { SecondaryAxisMajorTickStyle = tick }
+                        : new ChartLayoutOptions { SecondaryAxisMinorTickStyle = tick };
+                return horizontal
+                    ? rowId == RowMajorTickStyle ? new ChartLayoutOptions(XAxisMajorTickStyle: tick) : new ChartLayoutOptions(XAxisMinorTickStyle: tick)
+                    : rowId == RowMajorTickStyle ? new ChartLayoutOptions(YAxisMajorTickStyle: tick) : new ChartLayoutOptions(YAxisMinorTickStyle: tick);
+            case RowMinorUnit:
+                if (value.Length == 0)
+                    return element.Kind == ChartElementKind.SecondaryValueAxis ? new ChartLayoutOptions { ClearSecondaryAxisMinorUnit = true }
+                        : horizontal ? new ChartLayoutOptions { ClearXAxisMinorUnit = true } : new ChartLayoutOptions { ClearYAxisMinorUnit = true };
+                return TryNumber(value, double.Epsilon, double.MaxValue, out var minorUnit)
+                    ? element.Kind == ChartElementKind.SecondaryValueAxis ? new ChartLayoutOptions { SecondaryAxisMinorUnit = minorUnit }
+                        : horizontal ? new ChartLayoutOptions(XAxisMinorUnit: minorUnit) : new ChartLayoutOptions(YAxisMinorUnit: minorUnit)
+                    : null;
             case RowLabelFontSize:
                 return TryNumber(value, 6, 72, out var labelSize)
                     ? element.Kind == ChartElementKind.SecondaryValueAxis
@@ -344,6 +387,26 @@ public static class ChartFormatPanePlanner
                     : null;
             case RowGridlines:
                 return horizontal ? new ChartLayoutOptions(ShowXAxisMajorGridlines: on) : new ChartLayoutOptions(ShowYAxisMajorGridlines: on);
+            case RowMinorGridlines:
+                return horizontal ? new ChartLayoutOptions(ShowXAxisMinorGridlines: on) : new ChartLayoutOptions(ShowYAxisMinorGridlines: on);
+            case RowMajorGridlineColor:
+            case RowMinorGridlineColor:
+            {
+                CellColor? color = null;
+                if (value.Length > 0 && !ColorInputParser.TryParseOptionalHexColor(value, out color))
+                    return null;
+                var colors = horizontal
+                    ? new ChartAxisGridlineColors(chart.XAxisMajorGridlineColor, chart.XAxisMinorGridlineColor)
+                    : new ChartAxisGridlineColors(chart.YAxisMajorGridlineColor, chart.YAxisMinorGridlineColor);
+                colors = rowId == RowMajorGridlineColor ? colors with { Major = color } : colors with { Minor = color };
+                return horizontal ? new ChartLayoutOptions { XAxisGridlineColors = colors }
+                    : new ChartLayoutOptions { YAxisGridlineColors = colors };
+            }
+            case RowGridlineWidth:
+                return TryNumber(value, ChartAxisPlanner.MinGridlineThickness, ChartAxisPlanner.MaxGridlineThickness, out var gridlineWidth)
+                    ? horizontal ? new ChartLayoutOptions(XAxisGridlineThickness: gridlineWidth)
+                        : new ChartLayoutOptions(YAxisGridlineThickness: gridlineWidth)
+                    : null;
             case RowMinimum:
                 return TryNumber(value, double.MinValue, double.MaxValue, out var min)
                     ? element.Kind == ChartElementKind.SecondaryValueAxis
@@ -371,7 +434,8 @@ public static class ChartFormatPanePlanner
             case RowAxisReverseOrder:
             {
                 if (element.Kind is not (ChartElementKind.CategoryAxis or ChartElementKind.ValueAxis or
-                    ChartElementKind.SecondaryValueAxis or ChartElementKind.CategoryGridlines or ChartElementKind.ValueGridlines))
+                    ChartElementKind.SecondaryValueAxis or ChartElementKind.CategoryGridlines or ChartElementKind.ValueGridlines or
+                    ChartElementKind.CategoryMinorGridlines or ChartElementKind.ValueMinorGridlines))
                     return null;
                 var secondary = element.Kind == ChartElementKind.SecondaryValueAxis;
                 var current = ChartAxisPositionSettings.Read(chart, horizontal, secondary);
@@ -385,7 +449,7 @@ public static class ChartFormatPanePlanner
                         Crosses = crosses,
                         CrossesAt = crosses == ChartAxisCrosses.Custom
                             ? current.CrossesAt ?? (secondary ? chart.YAxisCrossesAt : null) ??
-                              ((element.Kind is ChartElementKind.CategoryAxis or ChartElementKind.CategoryGridlines) && !chart.XAxisIsDateAxis ? 1 : 0)
+                              ((element.Kind is ChartElementKind.CategoryAxis or ChartElementKind.CategoryGridlines or ChartElementKind.CategoryMinorGridlines) && !chart.XAxisIsDateAxis ? 1 : 0)
                             : null,
                     };
                 }
@@ -407,7 +471,8 @@ public static class ChartFormatPanePlanner
             case RowShowDisplayUnitLabel:
             {
                 if (element.Kind is not (ChartElementKind.CategoryAxis or ChartElementKind.ValueAxis or
-                    ChartElementKind.SecondaryValueAxis or ChartElementKind.CategoryGridlines or ChartElementKind.ValueGridlines))
+                    ChartElementKind.SecondaryValueAxis or ChartElementKind.CategoryGridlines or ChartElementKind.ValueGridlines or
+                    ChartElementKind.CategoryMinorGridlines or ChartElementKind.ValueMinorGridlines))
                     return null;
                 var secondary = element.Kind == ChartElementKind.SecondaryValueAxis;
                 var current = ChartAxisDisplayUnitSettings.Read(chart, horizontal, secondary);
@@ -780,6 +845,11 @@ public static class ChartFormatPanePlanner
         var horizontal = ChartElementCommandPlanner.IsHorizontalAxis(chart, element.Kind);
         rows.Add(Toggle(RowShowLabels, "ChartFormatPane_ShowAxisLabels", horizontal ? chart.ShowXAxisLabels : chart.ShowYAxisLabels));
         rows.Add(Number(RowLabelFontSize, "ChartFormatPane_LabelFontSize", horizontal ? chart.XAxisLabelFontSize : chart.YAxisLabelFontSize));
+        AddAxisLabelPositionRow(rows, horizontal ? chart.XAxisTickLabelPosition : chart.YAxisTickLabelPosition);
+        AddAxisTextAndTickRows(rows,
+            horizontal ? chart.XAxisLabelAngle : chart.YAxisLabelAngle,
+            horizontal ? chart.XAxisMajorTickStyle : chart.YAxisMajorTickStyle,
+            horizontal ? chart.XAxisMinorTickStyle : chart.YAxisMinorTickStyle);
         if (element.Kind == ChartElementKind.CategoryAxis && chart.Type is not (ChartType.Scatter or ChartType.Bubble) && !chart.XAxisIsDateAxis)
         {
             rows.Add(new ChartFormatPaneRow(RowCategoryLabelAlignment, "ChartFormatPane_CategoryLabelAlignment",
@@ -789,6 +859,10 @@ public static class ChartFormatPanePlanner
             rows.Add(Number(RowCategoryTickInterval, "ChartFormatPane_CategoryTickInterval", chart.XAxisTickMarkSkip));
         }
         rows.Add(Toggle(RowGridlines, "ChartFormatPane_MajorGridlines", horizontal ? chart.ShowXAxisMajorGridlines : chart.ShowYAxisMajorGridlines));
+        rows.Add(Toggle(RowMinorGridlines, "ChartFormatPane_MinorGridlines", horizontal ? chart.ShowXAxisMinorGridlines : chart.ShowYAxisMinorGridlines));
+        rows.Add(Text(RowMajorGridlineColor, "ChartFormatPane_MajorGridlineColor", FormatHex(horizontal ? chart.XAxisMajorGridlineColor : chart.YAxisMajorGridlineColor)));
+        rows.Add(Text(RowMinorGridlineColor, "ChartFormatPane_MinorGridlineColor", FormatHex(horizontal ? chart.XAxisMinorGridlineColor : chart.YAxisMinorGridlineColor)));
+        rows.Add(Number(RowGridlineWidth, "ChartFormatPane_GridlineWidth", horizontal ? chart.XAxisGridlineThickness : chart.YAxisGridlineThickness));
         AddPositionRows(rows, ChartAxisPositionSettings.Read(chart, horizontal), horizontal ? chart.XAxisReverseOrder : chart.YAxisReverseOrder);
 
         var supportsBounds = horizontal
@@ -800,6 +874,7 @@ public static class ChartFormatPanePlanner
         rows.Add(Number(RowMinimum, "ChartFormatPane_AxisMinimum", horizontal ? chart.XAxisMinimum : chart.YAxisMinimum));
         rows.Add(Number(RowMaximum, "ChartFormatPane_AxisMaximum", horizontal ? chart.XAxisMaximum : chart.YAxisMaximum));
         rows.Add(Number(RowMajorUnit, "ChartFormatPane_AxisMajorUnit", horizontal ? chart.XAxisMajorUnit : chart.YAxisMajorUnit));
+        rows.Add(PreciseNumber(RowMinorUnit, "ChartFormatPane_AxisMinorUnit", horizontal ? chart.XAxisMinorUnit : chart.YAxisMinorUnit));
         rows.Add(Toggle(RowLogScale, "ChartFormatPane_LogScale", horizontal ? chart.XAxisLogScale : chart.YAxisLogScale));
         rows.Add(Button(RowResetBounds, "ChartFormatPane_ResetBounds"));
         AddDisplayUnitRows(rows, ChartAxisDisplayUnitSettings.Read(chart, horizontal));
@@ -815,11 +890,45 @@ public static class ChartFormatPanePlanner
         rows.Add(Number(RowMinimum, "ChartFormatPane_AxisMinimum", chart.SecondaryAxisMinimum));
         rows.Add(Number(RowMaximum, "ChartFormatPane_AxisMaximum", chart.SecondaryAxisMaximum));
         rows.Add(Number(RowMajorUnit, "ChartFormatPane_AxisMajorUnit", chart.SecondaryAxisMajorUnit));
+        rows.Add(PreciseNumber(RowMinorUnit, "ChartFormatPane_AxisMinorUnit", chart.SecondaryAxisMinorUnit));
         rows.Add(Number(RowLabelFontSize, "ChartFormatPane_LabelFontSize",
             ChartAxisLabelStyle.FontSize(chart, horizontal: false, secondary: true)));
+        AddAxisLabelPositionRow(rows, chart.SecondaryAxisTickLabelPosition ?? chart.YAxisTickLabelPosition);
+        AddAxisTextAndTickRows(rows, chart.SecondaryAxisLabelAngle ?? chart.YAxisLabelAngle,
+            chart.SecondaryAxisMajorTickStyle ?? chart.YAxisMajorTickStyle,
+            chart.SecondaryAxisMinorTickStyle ?? chart.YAxisMinorTickStyle);
         rows.Add(Toggle(RowLogScale, "ChartFormatPane_LogScale", chart.SecondaryAxisLogScale == true));
         rows.Add(Button(RowResetBounds, "ChartFormatPane_ResetBounds"));
         AddDisplayUnitRows(rows, ChartAxisDisplayUnitSettings.Read(chart, false, true));
+    }
+
+    private static readonly IReadOnlyList<ChartFormatPaneChoice> AxisLabelPositionChoices =
+    [
+        new(nameof(ChartAxisTickLabelPosition.NextTo), "ChartFormatPane_AxisLabelNextTo"),
+        new(nameof(ChartAxisTickLabelPosition.Low), "ChartFormatPane_AxisLabelLow"),
+        new(nameof(ChartAxisTickLabelPosition.High), "ChartFormatPane_AxisLabelHigh"),
+    ];
+
+    private static void AddAxisLabelPositionRow(List<ChartFormatPaneRow> rows, ChartAxisTickLabelPosition position) =>
+        rows.Add(new(RowAxisLabelPosition, "ChartFormatPane_AxisLabelPosition", ChartFormatRowKind.Choice,
+            position.ToString(), AxisLabelPositionChoices));
+
+    private static readonly IReadOnlyList<ChartFormatPaneChoice> TickStyleChoices =
+    [
+        new(nameof(ChartAxisTickStyle.None), "Common_None"),
+        new(nameof(ChartAxisTickStyle.Inside), "ChartFormatPane_TickInside"),
+        new(nameof(ChartAxisTickStyle.Outside), "ChartFormatPane_TickOutside"),
+        new(nameof(ChartAxisTickStyle.Cross), "ChartFormatPane_TickCross"),
+    ];
+
+    private static void AddAxisTextAndTickRows(List<ChartFormatPaneRow> rows, double? angle,
+        ChartAxisTickStyle major, ChartAxisTickStyle minor)
+    {
+        rows.Add(PreciseNumber(RowLabelAngle, "ChartFormatPane_AxisLabelAngle", angle ?? 0));
+        rows.Add(new(RowMajorTickStyle, "ChartFormatPane_MajorTickMarks", ChartFormatRowKind.Choice,
+            major.ToString(), TickStyleChoices));
+        rows.Add(new(RowMinorTickStyle, "ChartFormatPane_MinorTickMarks", ChartFormatRowKind.Choice,
+            minor.ToString(), TickStyleChoices));
     }
 
     public static readonly IReadOnlyList<ChartFormatPaneChoice> AxisCrossesChoices =
@@ -1075,6 +1184,9 @@ public static class ChartFormatPanePlanner
 
     private static double? ToTransparency(double? opacity) =>
         opacity is { } value && double.IsFinite(value) ? (1 - Math.Clamp(value, 0, 1)) * 100 : null;
+
+    private static ChartFormatPaneRow PreciseNumber(string id, string key, double? value) =>
+        new(id, key, ChartFormatRowKind.Number, value?.ToString("R", CultureInfo.InvariantCulture) ?? string.Empty);
 
     private static ChartFormatPaneRow Number(string id, string key, double? value) =>
         new(id, key, ChartFormatRowKind.Number, value is { } v ? v.ToString("0.##", CultureInfo.InvariantCulture) : string.Empty);
