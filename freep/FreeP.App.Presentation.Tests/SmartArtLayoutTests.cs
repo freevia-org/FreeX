@@ -1757,6 +1757,139 @@ public sealed class SmartArtLayoutTests
     }
 
     [Fact]
+    public void OrgChart_MultipleAssistantsAndNestedManager_HaveDeterministicNonOverlappingGeometry()
+    {
+        var root = new SmartArtNode { Text = "CEO", Level = 0 };
+        root.Children.Add(new SmartArtNode { Text = "Executive Assistant A", Level = 1, IsAssistant = true });
+        root.Children.Add(new SmartArtNode { Text = "Executive Assistant B", Level = 1, IsAssistant = true });
+        var nestedManager = new SmartArtNode { Text = "Operations", Level = 1 };
+        nestedManager.Children.Add(new SmartArtNode { Text = "Operations Assistant", Level = 2, IsAssistant = true });
+        nestedManager.Children.Add(new SmartArtNode { Text = "Facilities", Level = 2 });
+        nestedManager.Children.Add(new SmartArtNode { Text = "Logistics", Level = 2 });
+        root.Children.Add(nestedManager);
+        root.Children.Add(new SmartArtNode { Text = "Finance", Level = 1 });
+
+        var data = new SmartArtData
+        {
+            Family = SmartArtFamily.Hierarchy,
+            LayoutUniqueId = "urn:microsoft.com/office/officeart/2005/8/layout/orgChart",
+        };
+        data.Nodes.Add(root);
+
+        var shapes = SmartArtLayoutEngine.Layout(data, FrameX, FrameY, FrameCx, FrameCy, DefaultTheme())!;
+        var repeated = SmartArtLayoutEngine.Layout(data, FrameX, FrameY, FrameCx, FrameCy, DefaultTheme())!;
+        var boxes = shapes.Where(shape => shape.TextBody is not null).ToDictionary(shape => shape.PlainText, StringComparer.Ordinal);
+        var repeatedBoxes = repeated.Where(shape => shape.TextBody is not null).ToDictionary(shape => shape.PlainText, StringComparer.Ordinal);
+        var assistantConnectors = shapes.Where(shape =>
+            shape.Name.StartsWith("SmartArt_OrgChartAssistantConnector_", StringComparison.Ordinal)).ToArray();
+        var directConnectors = shapes.Where(shape =>
+            shape.AutoShapeKind == DrawingShapeKind.Line
+            && !shape.Name.StartsWith("SmartArt_OrgChartAssistantConnector_", StringComparison.Ordinal)).ToArray();
+
+        boxes.Keys.Should().BeEquivalentTo(repeatedBoxes.Keys);
+        foreach (var (text, box) in boxes)
+        {
+            var second = repeatedBoxes[text];
+            (box.OffsetXEmu, box.OffsetYEmu, box.ExtentCxEmu, box.ExtentCyEmu)
+                .Should().Be((second.OffsetXEmu, second.OffsetYEmu, second.ExtentCxEmu, second.ExtentCyEmu));
+            box.OffsetXEmu.Should().BeGreaterThanOrEqualTo(FrameX);
+            box.OffsetYEmu.Should().BeGreaterThanOrEqualTo(FrameY);
+            (box.OffsetXEmu + box.ExtentCxEmu).Should().BeLessThanOrEqualTo(FrameX + FrameCx);
+            (box.OffsetYEmu + box.ExtentCyEmu).Should().BeLessThanOrEqualTo(FrameY + FrameCy);
+        }
+
+        foreach (var first in boxes.Values)
+        foreach (var second in boxes.Values.Where(candidate => candidate.Id > first.Id))
+        {
+            var overlaps = first.OffsetXEmu < second.OffsetXEmu + second.ExtentCxEmu
+                && second.OffsetXEmu < first.OffsetXEmu + first.ExtentCxEmu
+                && first.OffsetYEmu < second.OffsetYEmu + second.ExtentCyEmu
+                && second.OffsetYEmu < first.OffsetYEmu + first.ExtentCyEmu;
+            overlaps.Should().BeFalse($"{first.PlainText} and {second.PlainText} have distinct node bounds");
+        }
+
+        boxes["Executive Assistant A"].OffsetYEmu.Should().BeLessThan(boxes["Executive Assistant B"].OffsetYEmu);
+        boxes["Executive Assistant B"].OffsetYEmu.Should().BeLessThan(boxes["Operations"].OffsetYEmu);
+        boxes["Operations Assistant"].OffsetYEmu.Should().BeGreaterThan(boxes["Operations"].OffsetYEmu);
+        boxes["Facilities"].OffsetYEmu.Should().BeGreaterThan(
+            boxes["Operations Assistant"].OffsetYEmu + boxes["Operations Assistant"].ExtentCyEmu,
+            "regular reports begin after the nested manager's full assistant band");
+        boxes["Logistics"].OffsetYEmu.Should().Be(boxes["Facilities"].OffsetYEmu);
+
+        AssertAssistantConnectorTouches(assistantConnectors, boxes["CEO"], boxes["Executive Assistant A"],
+            parentRight: true, childLeft: true);
+        AssertAssistantConnectorTouches(assistantConnectors, boxes["CEO"], boxes["Executive Assistant B"],
+            parentRight: true, childLeft: true);
+        AssertAssistantConnectorTouches(assistantConnectors, boxes["Operations"], boxes["Operations Assistant"],
+            parentRight: true, childLeft: true);
+        AssertDirectConnectorTouches(directConnectors, boxes["Operations"], boxes["Facilities"]);
+        AssertDirectConnectorTouches(directConnectors, boxes["Operations"], boxes["Logistics"]);
+        AssertDirectConnectorTouches(directConnectors, boxes["CEO"], boxes["Operations"]);
+        AssertDirectConnectorTouches(directConnectors, boxes["CEO"], boxes["Finance"]);
+    }
+
+    private static (long X, long Y)[] GetConnectorEndpoints(SlideShape connector)
+    {
+        var left = connector.OffsetXEmu;
+        var right = left + connector.ExtentCxEmu;
+        var top = connector.OffsetYEmu;
+        var bottom = top + connector.ExtentCyEmu;
+        return
+        [
+            (connector.FlipH ? right : left, connector.FlipV ? bottom : top),
+            (connector.FlipH ? left : right, connector.FlipV ? top : bottom),
+        ];
+    }
+
+    private static void AssertAssistantConnectorTouches(
+        SlideShape[] connectors,
+        SlideShape parent,
+        SlideShape child,
+        bool parentRight = false,
+        bool parentBottom = false,
+        bool childLeft = false,
+        bool childTop = false)
+    {
+        bool OnParentEdge((long X, long Y) point) => parentRight
+            ? point.X == parent.OffsetXEmu + parent.ExtentCxEmu
+            : parentBottom && point.Y == parent.OffsetYEmu + parent.ExtentCyEmu;
+        bool OnChildEdge((long X, long Y) point) => childLeft
+            ? point.X == child.OffsetXEmu
+            : childTop && point.Y == child.OffsetYEmu;
+
+        var endpoints = connectors.SelectMany(GetConnectorEndpoints).ToArray();
+        Assert.True(endpoints.Any(point => OnParentEdge(point)
+            && point.X >= parent.OffsetXEmu
+            && point.X <= parent.OffsetXEmu + parent.ExtentCxEmu
+            && point.Y >= parent.OffsetYEmu
+            && point.Y <= parent.OffsetYEmu + parent.ExtentCyEmu),
+            $"A planned connector reaches the parent edge for {parent.PlainText} -> {child.PlainText}.");
+        Assert.True(endpoints.Any(point => OnChildEdge(point)
+            && point.X >= child.OffsetXEmu
+            && point.X <= child.OffsetXEmu + child.ExtentCxEmu
+            && point.Y >= child.OffsetYEmu
+            && point.Y <= child.OffsetYEmu + child.ExtentCyEmu),
+            $"A planned connector reaches the child edge for {parent.PlainText} -> {child.PlainText}.");
+    }
+
+    private static void AssertDirectConnectorTouches(SlideShape[] connectors, SlideShape parent, SlideShape child)
+    {
+        const long endpointToleranceEmu = 914;
+        Assert.True(connectors.Any(connector =>
+        {
+            var endpoints = GetConnectorEndpoints(connector);
+            return endpoints.Any(point =>
+                    Math.Abs(point.Y - (parent.OffsetYEmu + parent.ExtentCyEmu)) <= endpointToleranceEmu
+                    && point.X >= parent.OffsetXEmu - endpointToleranceEmu
+                    && point.X <= parent.OffsetXEmu + parent.ExtentCxEmu + endpointToleranceEmu)
+                && endpoints.Any(point =>
+                    Math.Abs(point.Y - child.OffsetYEmu) <= endpointToleranceEmu
+                    && point.X >= child.OffsetXEmu - endpointToleranceEmu
+                    && point.X <= child.OffsetXEmu + child.ExtentCxEmu + endpointToleranceEmu);
+        }), $"A direct planned connector reaches both {parent.PlainText} and {child.PlainText} bounds.");
+    }
+
+    [Fact]
     public void OrgChart_UsesDedicatedAssistantAwareBoxPlan()
     {
         var root = new SmartArtNode { Text = "CEO", Level = 0 };
