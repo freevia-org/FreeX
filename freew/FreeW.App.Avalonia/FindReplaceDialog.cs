@@ -356,7 +356,7 @@ public sealed partial class FindReplaceDialog : FreeWDialogWindow
     {
         var plan = _session.PlanGoTo(
             _goToTarget.SelectedItem as FindReplaceGoToTarget,
-            _editor.Document.Blocks.Count);
+            _editor.Document);
         if (plan is null)
             return;
 
@@ -365,6 +365,10 @@ public sealed partial class FindReplaceDialog : FreeWDialogWindow
         {
             if (!_editor.MoveCaretToDocumentEdge(plan.Kind == FindReplaceGoToTargetKind.DocumentEnd))
                 ScrollEditorToBlock(plan.BlockIndex);
+        }
+        else if (plan.Kind == FindReplaceGoToTargetKind.Bookmark && plan.Bookmark is { } bookmark)
+        {
+            _editor.GoToBookmark(bookmark);
         }
         else
         {

@@ -253,7 +253,7 @@ internal sealed partial class FindReplaceDialog : Free.Shared.Ribbon.Wpf.DialogW
     {
         var plan = _session.PlanGoTo(
             _goToTarget.SelectedItem as FindReplaceGoToTarget,
-            _editor.Model.Blocks.Count);
+            _editor.Model);
         if (plan is null)
             return;
 
@@ -268,6 +268,9 @@ internal sealed partial class FindReplaceDialog : Free.Shared.Ribbon.Wpf.DialogW
                 _editor.CaretPosition = _editor.Document.ContentEnd;
                 _editor.Document.ContentEnd.Paragraph?.BringIntoView();
                 _editor.Focus();
+                break;
+            case FindReplaceGoToTargetKind.Bookmark when plan.Bookmark is { } bookmark:
+                _editor.GoToBookmark(bookmark);
                 break;
             default:
                 _editor.BringBlockIntoView(plan.BlockIndex);
