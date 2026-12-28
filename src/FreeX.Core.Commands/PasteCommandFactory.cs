@@ -2068,6 +2068,8 @@ internal sealed class ExternalTextPasteSpecialCommand : IWorkbookCommand, IAffec
 
         if (CommandGuards.RejectIfSplitsArray(sheet, _edits.Select(e => e.Address), allowDynamicSpillMemberWrite: true) is { } splitsArrayRejection)
             return splitsArrayRejection;
+        if (CommandGuards.RejectIfWritesIntoPivot(sheet, _edits.Select(e => e.Address)) is { } pivotRejection)
+            return pivotRejection;
 
         _snapshot = [];
         foreach (var (address, text) in _edits)

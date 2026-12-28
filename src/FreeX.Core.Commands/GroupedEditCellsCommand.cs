@@ -49,6 +49,15 @@ public sealed class GroupedEditCellsCommand : IWorkbookCommand, IEstimatesMemory
         foreach (var sheetId in _sheetIds)
         {
             var sheet = ctx.GetSheet(sheetId);
+            if (sheet.PivotTables.Count > 0 &&
+                CommandGuards.RejectIfWritesIntoPivot(
+                    sheet,
+                    _sourceEdits.Select(edit => RemapAddress(edit.Address, sheetId)),
+                    typing: true) is { } pivotRejection)
+            {
+                return pivotRejection;
+            }
+
             var requiresProtectionValidation = sheet.IsProtected;
             var requiresArraySplitValidation = CommandGuards.RequiresArraySplitValidation(sheet);
             if (!requiresProtectionValidation && !requiresArraySplitValidation)

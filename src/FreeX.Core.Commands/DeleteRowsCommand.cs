@@ -91,6 +91,9 @@ public sealed class DeleteRowsCommand : IWorkbookCommand, IAffectedCellsCommand,
         var deletedRowsShiftRegion = new CellShiftRegion(_startRow, endRow, 1u, CellAddress.MaxCol);
         if (CommandGuards.RejectIfSplitsArray(sheet, InsertCellsCommand.ArrayMembersWithinShiftRegion(sheet, deletedRowsShiftRegion, includeDynamicSpills: false)) is { } deleteSplitsArrayRejection)
             return deleteSplitsArrayRejection;
+        // Excel moves or deletes a pivot report as a whole, and refuses to split one.
+        if (CommandGuards.RejectIfSplitsPivot(sheet, new GridRange(new CellAddress(sheet.Id, deletedRowsShiftRegion.StartRow, deletedRowsShiftRegion.StartCol), new CellAddress(sheet.Id, deletedRowsShiftRegion.EndRow, deletedRowsShiftRegion.EndCol))) is { } pivotRejection)
+            return pivotRejection;
         if (CommandGuards.RejectIfStructuralEditSplitsDataTable(sheet, true, _startRow, endRow, isInsert: false) is { } dataTableRejection)
             return dataTableRejection;
 

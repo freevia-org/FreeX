@@ -141,6 +141,8 @@ public sealed class EditCellsCommand : IWorkbookCommand, IAffectedCellsCommand, 
 
         if (CommandGuards.RejectIfSplitsArray(sheet, _directlyEditedCells, allowDynamicSpillMemberWrite: true) is { } splitsArrayRejection)
             return splitsArrayRejection;
+        if (CommandGuards.RejectIfWritesIntoPivot(sheet, _directlyEditedCells, typing: true) is { } pivotRejection)
+            return pivotRejection;
 
         _affectedCells = _directlyEditedCells;
         _headerRename = TableHeaderRenameTransaction.Capture(ctx, _affectedCells);

@@ -16,6 +16,11 @@ public static class CommandGuards
     private const string PivotTableSourceRangeRequiresHeadersMessage = "PivotTable source range must include headers and data.";
     private const string PivotTableFieldIndexOutsideSourceRangeMessage = "PivotTable field index is outside the source range.";
     private const string PivotTableRequiresDataFieldMessage = "PivotTable requires at least one data field.";
+    private const string PivotChangeMessage =
+        "We can't make this change for the selected cells because it will affect a PivotTable. " +
+        "Use the field list to change the report. If you are trying to insert or delete cells, " +
+        "move the PivotTable and try again.";
+    private const string PivotPartMessage = "We can't change this part of the PivotTable.";
     private const string PivotSortCellMessage =
         "Select a label or value in the PivotTable to sort it.";
     private const string PivotRefreshWouldOverwriteDataMessage =
@@ -259,6 +264,63 @@ public static class CommandGuards
     /// </summary>
     public static CommandOutcome RejectPivotRefreshWouldOverwriteData() =>
         new(false, PivotRefreshWouldOverwriteDataMessage);
+
+    /// <summary>
+    /// The cells a pivot report covers, Filters area included: what Excel calls TableRange2. An empty
+    /// report (after Clear All) covers Excel's three-by-eighteen placeholder.
+    /// </summary>
+    public static GridRange PivotReportRange(PivotTableModel pivotTable) =>
+        PivotHeaderLayout.IsEmptyReport(pivotTable)
+            ? PivotHeaderLayout.EmptyReportRange(pivotTable)
+            : pivotTable.LastRenderedRange ?? pivotTable.TargetRange;
+
+    /// <summary>
+    /// Excel refuses to type, paste, fill, cut or split text into a pivot report's cells, since the
+    /// report owns them ("We can't change this part of the PivotTable." when typing). Rejects when
+    /// any of <paramref name="cells"/> lies in a pivot report on <paramref name="sheet"/>.
+    /// </summary>
+    public static CommandOutcome? RejectIfWritesIntoPivot(Sheet sheet, IEnumerable<CellAddress> cells, bool typing = false)
+    {
+        if (sheet.PivotTables.Count == 0)
+            return null;
+
+        var reports = sheet.PivotTables.Select(PivotReportRange).ToList();
+        foreach (var cell in cells)
+        {
+            if (cell.Sheet == sheet.Id && reports.Any(report => report.Contains(cell)))
+                return new CommandOutcome(false, typing ? PivotPartMessage : PivotChangeMessage);
+        }
+
+        return null;
+    }
+
+    /// <summary>Rejects when <paramref name="range"/> overlaps any pivot report on the sheet.</summary>
+    public static CommandOutcome? RejectIfOverlapsPivot(Sheet sheet, GridRange range) =>
+        sheet.PivotTables.Any(pivot => PivotReportRange(pivot).Overlaps(range))
+            ? new CommandOutcome(false, PivotChangeMessage)
+            : null;
+
+    /// <summary>
+    /// Excel clears a pivot only as a whole: clearing every cell of the report (Filters area
+    /// included) removes the pivot, and clearing part of it is refused.
+    /// </summary>
+    public static CommandOutcome? RejectIfClearsPartOfPivot(Sheet sheet, GridRange range) =>
+        sheet.PivotTables.Any(pivot =>
+            PivotReportRange(pivot) is var report && report.Overlaps(range) && !range.Contains(report))
+            ? new CommandOutcome(false, PivotChangeMessage)
+            : null;
+
+    /// <summary>
+    /// Whole-row or whole-column insert and delete: a pivot report may move or be deleted as a
+    /// whole, but Excel refuses one that would split it, with some rows or columns of the report
+    /// shifted (or deleted) and the rest left in place. <paramref name="region"/> is the shifted
+    /// region for an insert, or the deleted band for a delete.
+    /// </summary>
+    public static CommandOutcome? RejectIfSplitsPivot(Sheet sheet, GridRange region) =>
+        sheet.PivotTables.Any(pivot =>
+            PivotReportRange(pivot) is var report && report.Overlaps(region) && !region.Contains(report))
+            ? new CommandOutcome(false, PivotChangeMessage)
+            : null;
 
     /// <summary>Data &gt; Sort on a pivot caption or filter cell, which Excel can't sort from.</summary>
     public static CommandOutcome RejectPivotSortCell() =>
