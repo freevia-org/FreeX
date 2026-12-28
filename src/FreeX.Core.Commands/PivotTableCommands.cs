@@ -136,12 +136,18 @@ public sealed class AddPivotTableCommand : IWorkbookCommand
             return failure;
         }
 
+        // Excel fits a new report's columns to its content when it is created.
+        _autofit.Apply(ctx.Workbook, sheet, pivotTable);
+
         return new CommandOutcome(true, AffectedCells: [_targetRange.Start]);
     }
+
+    private readonly PivotColumnAutofitUndo _autofit = new();
 
     public void Revert(ICommandContext ctx)
     {
         var sheet = ctx.GetSheet(_sheetId);
+        _autofit.Revert(sheet);
         if (_addedPivotTable is not null)
         {
             PivotTableRefreshService.ClearRenderedRange(sheet, _addedPivotTable.LastRenderedRange);
@@ -435,11 +441,16 @@ public sealed class RefreshPivotTableCommand : IWorkbookCommand, IEstimatesMemor
             return failure;
         }
 
+        // Excel fits the report's columns to the refreshed content ("Autofit column widths on update").
+        _autofit.Apply(ctx.Workbook, sheet, pivotTable);
+
         return new CommandOutcome(
             true,
             AffectedCells: [pivotTable.TargetRange.Start],
             IsNoOp: NothingChanged(ctx, sheet, pivotTable, oldFootprint));
     }
+
+    private readonly PivotColumnAutofitUndo _autofit = new();
 
     /// <summary>
     /// r262: refreshing a pivot whose source has not changed writes back the same render, the same
@@ -462,7 +473,8 @@ public sealed class RefreshPivotTableCommand : IWorkbookCommand, IEstimatesMemor
         && (_fieldSnapshot is null
             || _fieldSnapshot.Matches(ctx.Workbook, pivotTable, CommandGuards.FindPivotCache(ctx.Workbook, pivotTable)))
         && PivotSnapshotComparison.MergedRegionsUnchanged(
-            sheet, _oldMergedRegions, region => region.Overlaps(oldFootprint));
+            sheet, _oldMergedRegions, region => region.Overlaps(oldFootprint))
+        && _autofit.Unchanged(sheet);
 
     public void Revert(ICommandContext ctx)
     {
@@ -470,6 +482,7 @@ public sealed class RefreshPivotTableCommand : IWorkbookCommand, IEstimatesMemor
             return;
 
         var sheet = ctx.GetSheet(_sheetId);
+        _autofit.Revert(sheet);
         if (CommandGuards.TryFindPivotTable(sheet, _pivotTableName, out var pivotTable))
         {
             PivotTableRefreshService.ClearRenderedRange(sheet, pivotTable.LastRenderedRange);

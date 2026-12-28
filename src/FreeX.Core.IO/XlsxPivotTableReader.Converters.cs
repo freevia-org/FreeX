@@ -151,11 +151,15 @@ internal static partial class XlsxPivotTableReader
     // Derives the report layout from the OOXML CT_pivotTableDefinition layout flags (compact / outline /
     // outlineData / gridDropZones). Falls back to the legacy FreeX 'reportLayout' attribute when present
     // (older saves), and finally to the text-based mapping.
+    // A definition with none of these attributes takes the schema defaults (compact="1"), which is
+    // Compact form: Excel writes pivots that way and draws them with "Row Labels" / "Column Labels".
+    // Reading that as Tabular redrew such a pivot in Tabular form and saved it back as compact="0".
     private static PivotReportLayout ReadPivotReportLayout(XElement root)
     {
         if (root.Attribute("compact") is not null ||
             root.Attribute("outline") is not null ||
-            root.Attribute("gridDropZones") is not null)
+            root.Attribute("gridDropZones") is not null ||
+            root.Attribute("reportLayout") is null)
         {
             var compact = XlsxXmlAttributeReader.ReadBoolAttribute(root, "compact", defaultValue: true);
             var outline = XlsxXmlAttributeReader.ReadBoolAttribute(root, "outline");

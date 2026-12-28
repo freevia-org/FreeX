@@ -183,8 +183,9 @@ public sealed class R131_PivotShowNoDataGroupedFieldTests
 
         PivotTableRefreshService.Refresh(workbook, sheet, pivot);
 
+        // Row 2 is Excel's caption row ("Column Labels"); the column items sit on row 3.
         var labels = "DEFGHIJKLM"
-            .Select(col => Text(sheet, $"{col}2"))
+            .Select(col => Text(sheet, $"{col}3"))
             .Where(text => !string.IsNullOrEmpty(text))
             .ToList();
         labels.Should().BeEquivalentTo(["Jan", "Feb", "Mar", "Grand Total"]);
