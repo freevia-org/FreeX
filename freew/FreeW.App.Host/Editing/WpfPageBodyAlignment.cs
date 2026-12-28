@@ -7,22 +7,73 @@ using System.Windows.Media;
 using FreeW.App.Presentation.DocumentView;
 using FreeW.Core.Model;
 using WpfParagraph = System.Windows.Documents.Paragraph;
+using WpfBlock = System.Windows.Documents.Block;
 using WpfRun = System.Windows.Documents.Run;
 
 namespace FreeW.App.Host.Editing;
 
 internal static class WpfPageBodyAlignment
 {
+    private static readonly DependencyProperty JustificationActiveProperty = DependencyProperty.RegisterAttached(
+        "JustificationActive", typeof(bool), typeof(WpfPageBodyAlignment), new FrameworkPropertyMetadata(false));
+    private static readonly DependencyProperty JustificationPaddingProperty = DependencyProperty.RegisterAttached(
+        "JustificationPadding", typeof(Thickness), typeof(WpfPageBodyAlignment), new FrameworkPropertyMetadata(new Thickness(0)));
+
+    // Implicit styles avoid setting a local Style on a live TextElement: Style has
+    // AffectsMeasure metadata and its local changes participate in WPF text undo.
+    internal static IDisposable? InstallJustificationStyles(FlowDocument flow)
+    {
+        var types = new[] { typeof(WpfParagraph), typeof(System.Windows.Documents.Table) };
+        // Never shadow an existing implicit style or overwrite a resource owned by the caller.
+        if (types.Any(type => flow.Resources.Contains(type)
+            || System.Windows.Application.Current?.Resources.Contains(type) == true))
+            return null;
+
+        var styles = new Dictionary<Type, Style>();
+        foreach (var type in types)
+        {
+            var style = new Style(type, flow.TryFindResource(type) as Style);
+            var trigger = new Trigger { Property = JustificationActiveProperty, Value = true };
+            trigger.Setters.Add(new Setter(WpfBlock.PaddingProperty, new System.Windows.Data.Binding
+            {
+                RelativeSource = System.Windows.Data.RelativeSource.Self,
+                Path = new PropertyPath(JustificationPaddingProperty)
+            }));
+            style.Triggers.Add(trigger);
+            styles.Add(type, style);
+        }
+        foreach (var (type, style) in styles)
+            flow.Resources.Add(type, style);
+        return new JustificationStyles(flow, styles);
+    }
+
+    private sealed class JustificationStyles(FlowDocument flow, Dictionary<Type, Style> styles) : IDisposable
+    {
+        public void Dispose()
+        {
+            foreach (var (type, style) in styles)
+                if (ReferenceEquals(flow.Resources[type], style))
+                    flow.Resources.Remove(type);
+            styles.Clear();
+        }
+    }
+
     internal static void ApplyJustificationStyle(WpfParagraph paragraph, double gap) =>
         ApplyJustificationStyle(paragraph, new Thickness(0, gap, 0, 0));
 
     internal static void ApplyJustificationStyle(WpfParagraph paragraph, Thickness padding)
+        => ApplyJustificationStyle((WpfBlock)paragraph, padding);
+
+    internal static void ApplyJustificationStyle(WpfBlock block, Thickness padding)
     {
-        // Local layout-property changes on live TextElements can clear WPF's undo
-        // stack. Change the effective padding through a style, not a local Padding.
-        var style = new Style(typeof(WpfParagraph), paragraph.Style);
-        style.Setters.Add(new Setter(System.Windows.Documents.Block.PaddingProperty, padding));
-        paragraph.Style = style;
+        block.SetValue(JustificationPaddingProperty, padding);
+        block.SetValue(JustificationActiveProperty, true);
+    }
+
+    internal static void ClearJustificationStyle(WpfBlock block)
+    {
+        block.ClearValue(JustificationActiveProperty);
+        block.ClearValue(JustificationPaddingProperty);
     }
 
     internal static bool IsJustifiablePage(PageBox page)
@@ -40,11 +91,11 @@ internal static class WpfPageBodyAlignment
     }
 
     // Padding is presentation-only; authored paragraph spacing remains in Margin.
-    internal static IReadOnlyDictionary<WpfParagraph, Thickness> ResolveJustification(
+    internal static IReadOnlyDictionary<WpfBlock, Thickness> ResolveJustification(
         FlowDocument flow, double contentHeight, IReadOnlyList<int> pageSections,
         IReadOnlyList<int> nextPageSections)
     {
-        var result = new Dictionary<WpfParagraph, Thickness>();
+        var result = new Dictionary<WpfBlock, Thickness>();
         if (!PageVerticalAlignmentPlanner.IsJustifiablePage(pageSections, nextPageSections)
             || !double.IsFinite(contentHeight) || contentHeight <= 0
             || !double.IsPositiveInfinity(flow.ColumnWidth))
@@ -55,14 +106,13 @@ internal static class WpfPageBodyAlignment
             || blocks.OfType<WpfParagraph>().Any(p => !IsTextOnly(p.Inlines) || p.Padding != new Thickness(0)
                 || p.Background is not null
                 || p.ReadLocalValue(FrameworkContentElement.StyleProperty) != DependencyProperty.UnsetValue
-                || p.BorderThickness != new Thickness(0)))
+                || p.BorderThickness != new Thickness(0))
+            || blocks.OfType<System.Windows.Documents.Table>().Any(t => t.Padding != new Thickness(0)
+                || t.ReadLocalValue(FrameworkContentElement.StyleProperty) != DependencyProperty.UnsetValue))
             return result;
 
-        // Never split a table or add padding inside its cells. A boundary must have
-        // an adjacent paragraph on which presentation-only space can be placed.
-        for (var i = 1; i < blocks.Length; i++)
-            if (blocks[i - 1] is not WpfParagraph && blocks[i] is not WpfParagraph)
-                return result;
+        // Tables remain atomic. Padding on the table itself creates a boundary
+        // without changing cell formatting or adding document blocks.
 
         var starts = new List<PageVerticalAlignmentPlanner.BodyFlowStart>();
         var lastBottom = 0d;
@@ -98,13 +148,14 @@ internal static class WpfPageBodyAlignment
         return ResolveBoundaryPadding(blocks, boundaries, gap);
     }
 
-    internal static IReadOnlyDictionary<WpfParagraph, Thickness> ResolveBoundaryPadding(
+    internal static IReadOnlyDictionary<WpfBlock, Thickness> ResolveBoundaryPadding(
         IReadOnlyList<System.Windows.Documents.Block> blocks, IReadOnlyList<PageVerticalAlignmentPlanner.BodyFlowStart> boundaries, double gap)
     {
-        var result = new Dictionary<WpfParagraph, Thickness>();
+        var result = new Dictionary<WpfBlock, Thickness>();
         if (!double.IsFinite(gap) || gap <= 0
             || boundaries.Any(b => b.BlockIndex <= 0 || b.BlockIndex >= blocks.Count
-                || blocks[b.BlockIndex] is not WpfParagraph && blocks[b.BlockIndex - 1] is not WpfParagraph))
+                || blocks[b.BlockIndex] is not (WpfParagraph or System.Windows.Documents.Table)
+                || blocks[b.BlockIndex - 1] is not (WpfParagraph or System.Windows.Documents.Table)))
             return result;
         foreach (var boundary in boundaries)
         {
@@ -116,9 +167,10 @@ internal static class WpfPageBodyAlignment
                 continue;
             var gapAtBoundary = offset - previous;
             var index = boundary.BlockIndex;
-            var paragraph = blocks[index] as WpfParagraph ?? (WpfParagraph)blocks[index - 1];
-            result.TryGetValue(paragraph, out var padding);
-            result[paragraph] = blocks[index] is WpfParagraph
+            var target = blocks[index] is WpfParagraph || blocks[index - 1] is not WpfParagraph
+                ? blocks[index] : blocks[index - 1];
+            result.TryGetValue(target, out var padding);
+            result[target] = ReferenceEquals(target, blocks[index])
                 ? new Thickness(0, padding.Top + gapAtBoundary, 0, padding.Bottom)
                 : new Thickness(0, padding.Top, 0, padding.Bottom + gapAtBoundary);
         }
