@@ -46,6 +46,48 @@ public class SmartArtRoundTripTests
     }
 
     [Fact]
+    public void ImportedDrawingAndDataSurviveUntilTheDiagramChanges()
+    {
+        var original = WriteBytes(SingleDiagramDocument(SmartArt.Create(SmartArtKind.Process, ["One", "Two"])));
+        using var source = new ZipArchive(new MemoryStream(original), ZipArchiveMode.Read);
+        using var modified = new MemoryStream();
+        using (var destination = new ZipArchive(modified, ZipArchiveMode.Create, leaveOpen: true))
+        {
+            foreach (var entry in source.Entries)
+            {
+                using var output = destination.CreateEntry(entry.FullName).Open();
+                using var input = entry.Open();
+                if (entry.FullName is "word/diagrams/data1.xml" or "word/diagrams/drawing1.xml")
+                {
+                    var xml = XDocument.Load(input);
+                    xml.Root!.SetAttributeValue("importedGeometry", "original");
+                    xml.Save(output);
+                }
+                else input.CopyTo(output);
+            }
+        }
+
+        modified.Position = 0;
+        var document = DocxReader.Read(modified);
+        var diagram = document.Paragraphs.Single().Runs.Single(run => run.SmartArt is not null).SmartArt!;
+        diagram.ImportedDrawing.Should().NotBeNull();
+        var saved = WriteBytes(document);
+        EntryXml(saved, "word/diagrams/data1.xml").Root!.Attribute("importedGeometry")!.Value.Should().Be("original");
+        EntryXml(saved, "word/diagrams/drawing1.xml").Root!.Attribute("importedGeometry")!.Value.Should().Be("original");
+        var drawingId = EntryXml(saved, "word/diagrams/data1.xml").Descendants(Dsp + "dataModelExt").Single().Attribute("relId")!.Value;
+        EntryXml(saved, "word/_rels/document.xml.rels").Root!.Elements(Rel + "Relationship")
+            .Should().ContainSingle(rel => (string?)rel.Attribute("Id") == drawingId && (string?)rel.Attribute("Type") == DrawingRelType);
+
+        diagram.Nodes[0].Text = "Changed";
+        var edited = WriteBytes(document);
+        EntryXml(edited, "word/diagrams/data1.xml").Root!.Attribute("importedGeometry").Should().BeNull();
+        EntryXml(edited, "word/diagrams/drawing1.xml").Root!.Attribute("importedGeometry").Should().BeNull();
+        using var editedStream = new MemoryStream(edited);
+        DocxReader.Read(editedStream).Paragraphs.Single().Runs.Single(run => run.SmartArt is not null)
+            .SmartArt!.Nodes[0].Text.Should().Be("Changed");
+    }
+
+    [Fact]
     public void ImportedDefinitions_SurviveTextEditsAndAreReplacedPerChangedGallerySetting()
     {
         var bytes = WriteBytes(SingleDiagramDocument(SmartArt.Create(SmartArtKind.List, ["One", "Two"])));
