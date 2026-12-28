@@ -36,17 +36,44 @@ public sealed partial class DocumentView
 
     private bool TryHandleMacBodyNavigation(KeyEventArgs e)
     {
-        if (e.Handled || _hfCaret is not null || _shapeCaret is not null
-            || _cellCaret is not null || _nestedCaret is not null
-            || ActiveTableDocumentEdgeSelection is not null || CurrentParagraph() is null)
+        if (e.Handled || _shapeCaret is not null || _nestedCaret is not null
+            || ActiveTableDocumentEdgeSelection is not null)
             return false;
 
         var intent = PlanMacBodyNavigation(OperatingSystem.IsMacOS(), e.Key, e.KeyModifiers);
+        if (intent == MacBodyNavigationIntent.None)
+            return false;
+
         var extend = (e.KeyModifiers & KeyModifiers.Shift) != 0;
+        var deleting = e.Key is Key.Back or Key.Delete;
+        if (_hfCaret is not null)
+        {
+            if (intent == MacBodyNavigationIntent.Word)
+            {
+                if (!deleting || !IsEditingLocked)
+                    HfWordGesture(e.Key, extend);
+            }
+            else
+            {
+                var toStart = intent == MacBodyNavigationIntent.LineStart;
+                if (!TryMoveHfVisualEdge(toStart, extend))
+                    HfMoveToParagraphEdge(toStart, extend);
+            }
+            return true;
+        }
+
+        if (_cellCaret is { } cell)
+        {
+            if (GetCellParagraph(cell.TableBlock, cell.Row, cell.Col, cell.ParaIdx) is null)
+                return false;
+        }
+        else if (CurrentParagraph() is null)
+            return false;
+
         switch (intent)
         {
             case MacBodyNavigationIntent.Word:
-                if (IsEditingLocked && e.Key is Key.Back or Key.Delete)
+                if (IsEditingLocked && deleting)
                     return true;
                 return TryHandleBodyWordGesture(e.Key, extend);
             case MacBodyNavigationIntent.LineStart:
