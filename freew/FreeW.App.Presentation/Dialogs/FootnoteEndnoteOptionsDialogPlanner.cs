@@ -177,6 +177,10 @@ public static class FootnoteEndnoteOptionsDialogPlanner
         new("1st, 2nd, 3rd, ...", NoteNumberFormat.Ordinal),
         new("-1-, -2-, -3-, ...", NoteNumberFormat.NumberInDash),
         new("None", NoteNumberFormat.None),
+        new("Full-width digits", NoteNumberFormat.DecimalFullWidth),
+        new("Devanagari digits", NoteNumberFormat.HindiNumbers),
+        new("Thai digits", NoteNumberFormat.ThaiNumbers),
+        new("Imported format", NoteNumberFormat.Unrecognized),
     ];
 
     public static readonly IReadOnlyList<FootnoteEndnoteOptionsChoice<NoteNumberRestart>> FootnoteRestartItems =
