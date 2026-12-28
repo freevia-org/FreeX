@@ -490,7 +490,9 @@ public sealed class ChartSecondaryAxisFormatTests
 
         var pane = ChartFormatPanePlanner.Build(chart, element, theme: context.Workbook.Theme);
         pane.MoreOptionsTarget.Should().Be(ChartElementFormatTarget.DataPoint);
-        pane.Rows.Select(row => row.Id).Should().Equal(ChartPointFormatPanePlanner.Fill, ChartPointFormatPanePlanner.FillTransparency);
+        pane.Rows.Select(row => row.Id).Should().Equal(ChartPointFormatPanePlanner.Fill, ChartPointFormatPanePlanner.FillTransparency,
+            ChartPointFormatPanePlanner.Border, ChartPointFormatPanePlanner.BorderWidth,
+            ChartPointFormatPanePlanner.BorderTransparency, ChartPointFormatPanePlanner.NoBorder);
         pane.Rows[0].Value.Should().Be("#28323C");
         ChartFormatPanePlanner.Plan(chart, element, ChartFormatPanePlanner.RowShowDataLabels, "true").Should().BeNull();
         var command = ChartPointFormatPanePlanner.Plan(sheet.Id, chart, 1, 2, context.Workbook.Theme,
@@ -508,6 +510,72 @@ public sealed class ChartSecondaryAxisFormatTests
         var labels = ChartFormatPanePlanner.Build(chart, ChartElementRef.ForDataLabel(1, 2));
         labels.MoreOptionsTarget.Should().Be(ChartElementFormatTarget.DataLabels);
         labels.Rows.Should().Contain(row => row.Id == ChartFormatPanePlanner.RowShowDataLabels);
+    }
+
+    [Theory]
+    [InlineData(ChartType.Column)]
+    [InlineData(ChartType.Pie)]
+    public void Point_border_edits_round_trip_and_undo_without_affecting_other_points(ChartType type)
+    {
+        var (chart, context, sheet) = AddChart();
+        chart.Type = type;
+        var other = new ChartPointFillFormat(0, 0, FillColor: new CellColor(1, 2, 3));
+        var selected = new ChartPointFillFormat(0, 1, FillColor: new CellColor(4, 5, 6),
+            StrokeThemeColor: new WorkbookThemeColorReference(WorkbookThemeColorSlot.Accent2), StrokeThickness: 1);
+        chart.PointFillColors = [other, selected];
+        var theme = context.Workbook.Theme;
+        var commands = new List<SetChartPointFormatCommand>();
+        void Edit(string row, string value)
+        {
+            var command = ChartPointFormatPanePlanner.Plan(sheet.Id, chart, 0, 1, theme, row, value)!;
+            command.Apply(context).Success.Should().BeTrue();
+            commands.Add(command);
+        }
+        ChartPointFillFormat Selected() => chart.PointFillColors.Single(p => p.SeriesIndex == 0 && p.PointIndex == 1);
+
+        Edit(ChartPointFormatPanePlanner.BorderTransparency, "60");
+        Selected().StrokeThemeColor.Should().Be(selected.StrokeThemeColor);
+        Selected().StrokeAlpha.Should().BeApproximately(0.4, 0.00001);
+        Edit(ChartPointFormatPanePlanner.BorderWidth, "2");
+        Selected().StrokeThickness.Should().Be(2);
+        Edit(ChartPointFormatPanePlanner.Border, "#D21E28");
+        Selected().StrokeColor.Should().Be(new CellColor(210, 30, 40));
+        Selected().StrokeThemeColor.Should().BeNull();
+        Edit(ChartPointFormatPanePlanner.NoBorder, "true");
+        Selected().NoLine.Should().BeTrue();
+        Edit(ChartPointFormatPanePlanner.NoBorder, "false");
+        Selected().NoLine.Should().BeFalse();
+        Selected().StrokeColor.Should().Be(new CellColor(210, 30, 40));
+        chart.PointFillColors.Should().Contain(other);
+
+        using var stream = new MemoryStream();
+        var adapter = new XlsxFileAdapter();
+        adapter.Save(context.Workbook, stream);
+        stream.Position = 0;
+        var reopened = adapter.Load(stream).Sheets.Single().Charts.Single().PointFillColors.Single(p => p.PointIndex == 1);
+        reopened.StrokeColor.Should().Be(new CellColor(210, 30, 40));
+        reopened.StrokeThickness.Should().Be(2);
+        reopened.StrokeAlpha.Should().BeApproximately(0.4, 0.00001);
+        for (var i = commands.Count - 1; i >= 0; i--)
+            commands[i].Revert(context);
+        chart.PointFillColors.Should().Equal(other, selected);
+    }
+
+    [Fact]
+    public void Point_border_transparency_only_resolves_inherited_series_stroke()
+    {
+        var (chart, context, sheet) = AddChart();
+        chart.Type = ChartType.Column;
+        var stroke = new WorkbookThemeColorReference(WorkbookThemeColorSlot.Accent3);
+        chart.SeriesFormats = [new ChartSeriesFormat(0, StrokeThemeColor: stroke)];
+        var command = ChartPointFormatPanePlanner.Plan(sheet.Id, chart, 0, 1, context.Workbook.Theme,
+            ChartPointFormatPanePlanner.BorderTransparency, "75")!;
+        command.Apply(context).Success.Should().BeTrue();
+        var point = chart.PointFillColors.Single();
+        point.StrokeThemeColor.Should().Be(stroke);
+        point.StrokeAlpha.Should().BeApproximately(0.25, 0.00001);
+        command.Revert(context);
+        chart.PointFillColors.Should().BeEmpty();
     }
 
     [Fact]
