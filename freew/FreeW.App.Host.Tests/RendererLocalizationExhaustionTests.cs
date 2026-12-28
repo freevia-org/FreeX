@@ -78,6 +78,14 @@ public sealed class RendererLocalizationExhaustionTests
     }
 
     [Fact]
+    public void ChartSeriesActions_ResolveFromTheSharedCatalog()
+    {
+        var available = UiText.GetNeutralResourceKeys();
+        string[] keys = ["Chart_RemoveSeries", "Chart_MoveSeriesLeft", "Chart_MoveSeriesRight"];
+        keys.Should().OnlyContain(key => available.Contains(key));
+    }
+
+    [Fact]
     public void CitationOptions_ResourcesResolve()
     {
         var available = UiText.GetNeutralResourceKeys();
