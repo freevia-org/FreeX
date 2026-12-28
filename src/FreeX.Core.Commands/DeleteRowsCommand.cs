@@ -96,6 +96,8 @@ public sealed class DeleteRowsCommand : IWorkbookCommand, IAffectedCellsCommand,
             return pivotRejection;
         if (CommandGuards.RejectIfStructuralEditSplitsDataTable(sheet, true, _startRow, endRow, isInsert: false) is { } dataTableRejection)
             return dataTableRejection;
+        if (CommandGuards.RejectIfDeletesTableHeaderRow(sheet, _startRow, endRow) is { } tableHeaderRejection)
+            return tableHeaderRejection;
 
         // R110-formula-structuredref-rowcoldelete-ref: computed over the live (not-yet-mutated)
         // sheet.StructuredTables before anything below touches it, so every DeleteRowsOp built for
