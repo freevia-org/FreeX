@@ -5,6 +5,37 @@ namespace FreeX.App.Services.Tests;
 
 public sealed class R53_CrossSheetFormulaPointModeTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CancelAfterPointing_RestoresOriginalMultiAreaSelectionAndActiveCell(bool crossSheet)
+    {
+        var session = new WorkbookSessionFactory().CreateNew(viewportHeight: 240, viewportWidth: 320);
+        var sourceSheet = session.ActiveSheet;
+        var targetSheet = session.Workbook.AddSheet("Revenue Data");
+        var primary = new GridRange(new CellAddress(sourceSheet.Id, 3, 3), new CellAddress(sourceSheet.Id, 5, 5));
+        var secondary = new GridRange(new CellAddress(sourceSheet.Id, 7, 7), new CellAddress(sourceSheet.Id, 8, 8));
+        var source = new CellAddress(sourceSheet.Id, 4, 4);
+        sourceSheet.SetCell(source, new TextValue("original"));
+
+        session.SelectRanges(primary, [primary, secondary], source);
+        session.BeginFormulaEdit(source);
+        if (crossSheet)
+            session.SelectSheetForFormulaEdit(targetSheet.Id).Should().BeTrue();
+
+        var pointedSheet = crossSheet ? targetSheet : sourceSheet;
+        var pointed = new GridRange(new CellAddress(pointedSheet.Id, 10, 2), new CellAddress(pointedSheet.Id, 12, 3));
+        session.SelectRangeForFormulaEdit(pointed, source);
+        session.CancelFormulaEdit();
+
+        session.ActiveSheet.Should().BeSameAs(sourceSheet);
+        session.ActiveCell.Should().Be(source);
+        session.SelectedRange.Should().Be(primary);
+        session.SelectedRanges.Should().Equal(primary, secondary);
+        session.FormulaEditAddress.Should().BeNull();
+        sourceSheet.GetValue(source).Should().Be(new TextValue("original"));
+    }
+
     [Fact]
     public void CrossSheetPointing_PreservesSourceForSelectionCommitAndCancel()
     {

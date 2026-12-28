@@ -4386,30 +4386,7 @@ public static partial class DocxWriter
     /// </summary>
     private static string CrossReferenceInstruction(CrossReferenceField field)
     {
-        var keyword = field.Kind switch
-        {
-            CrossRefFieldKind.PageRef => "PAGEREF",
-            CrossRefFieldKind.NoteRef => "NOTEREF",
-            _ => "REF"
-        };
-        var builder = new System.Text.StringBuilder(" ");
-        builder.Append(keyword).Append(' ').Append(field.Target);
-        switch (field.InsertAs)
-        {
-            case CrossRefInsertAs.HeadingNumber:
-                builder.Append(" \\w");
-                break;
-            case CrossRefInsertAs.ParagraphNumber:
-                builder.Append(" \\n");
-                break;
-            case CrossRefInsertAs.AboveBelow:
-                builder.Append(" \\p");
-                break;
-        }
-        if (field.Hyperlink)
-            builder.Append(" \\h");
-        builder.Append(' ');
-        return SanitizeXmlText(builder.ToString());
+        return SanitizeXmlText(" " + field.Instruction + " ");
     }
 
     private static XElement BuildGenericSimpleField(

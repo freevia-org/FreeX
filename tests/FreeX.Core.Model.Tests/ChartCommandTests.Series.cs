@@ -170,7 +170,7 @@ public sealed partial class ChartCommandTests
 
         command.Apply(ctx).Success.Should().BeTrue();
 
-        sheet.Charts[0].SecondaryAxisSeriesIndexes.Should().Equal(1);
+        sheet.Charts[0].SecondaryAxisSeriesIndexes.Should().Equal(0, 1);
     }
 
     [Fact]
@@ -189,7 +189,7 @@ public sealed partial class ChartCommandTests
             sheet.Charts[0].Id,
             new ChartLayoutOptions(
                 ShowSecondaryAxis: true,
-                SecondaryAxisSeriesIndexes: [-1, 0, 2]));
+                SecondaryAxisSeriesIndexes: [-1, 2]));
 
         command.Apply(ctx).Success.Should().BeTrue();
 
@@ -300,7 +300,7 @@ public sealed partial class ChartCommandTests
             sheet.Charts[0].Id,
             new ChartLayoutOptions(
                 UseComboLineForSecondarySeries: true,
-                ComboLineSeriesIndexes: [-1, 0, 2]));
+                ComboLineSeriesIndexes: [-1, 2]));
 
         command.Apply(ctx).Success.Should().BeTrue();
 

@@ -616,12 +616,12 @@ public sealed partial class SetChartLayoutCommand
         if (options.SecondaryAxisSeriesIndexes is not null)
         {
             var seriesCount = ChartTypeSupport.GetDataSeriesCount(chart);
-            chart.SecondaryAxisSeriesIndexes = options.SecondaryAxisSeriesIndexes.Where(index => index > 0 && index < seriesCount).Distinct().Order().ToList();
+            chart.SecondaryAxisSeriesIndexes = options.SecondaryAxisSeriesIndexes.Where(index => index >= 0 && index < seriesCount).Distinct().Order().ToList();
         }
         if (options.ComboLineSeriesIndexes is not null)
         {
             var seriesCount = ChartTypeSupport.GetDataSeriesCount(chart);
-            chart.ComboLineSeriesIndexes = options.ComboLineSeriesIndexes.Where(index => index > 0 && index < seriesCount).Distinct().Order().ToList();
+            chart.ComboLineSeriesIndexes = options.ComboLineSeriesIndexes.Where(index => index >= 0 && index < seriesCount).Distinct().Order().ToList();
         }
         if (options.SeriesFormats is not null)
         {

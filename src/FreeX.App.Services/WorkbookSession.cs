@@ -728,6 +728,9 @@ public sealed partial class WorkbookSession : IDisposable
     public IReadOnlyList<GridRange> SelectedRanges { get; private set; } = [];
 
     public CellAddress? FormulaEditAddress { get; private set; }
+    private WorksheetSelectionSnapshot? _formulaEditSelection;
+    private SheetId[]? _formulaEditGroupedSheets;
+    private SheetId? _formulaEditGroupAnchor;
 
     /// <summary>
     /// Optional host hook that resolves a Warning/Information ("AskToContinue") data-validation
@@ -3854,6 +3857,7 @@ public sealed partial class WorkbookSession : IDisposable
 
     public void BeginFormulaEdit(CellAddress address)
     {
+        var captureSelection = FormulaEditAddress != address;
         ActiveCell = address;
         ActiveSheet.ActiveRow = address.Row;
         ActiveSheet.ActiveCol = address.Col;
@@ -3869,6 +3873,15 @@ public sealed partial class WorkbookSession : IDisposable
         if (!CurrentSelectionContains(address))
             SetSingleSelectedRange(new GridRange(address, address));
 
+        // Point mode can replace the visible selection or switch sheets. Keep the
+        // original areas and active cell until this edit ends.
+        if (captureSelection)
+        {
+            _formulaEditSelection = new WorksheetSelectionSnapshot(
+                address, SelectedRange.End, SelectedRange, SelectedRanges.ToArray());
+            _formulaEditGroupedSheets = _groupedSheetIds.ToArray();
+            _formulaEditGroupAnchor = _sheetGroupAnchor;
+        }
         FormulaEditAddress = address;
     }
 
@@ -3892,22 +3905,45 @@ public sealed partial class WorkbookSession : IDisposable
 
     public void CancelFormulaEdit()
     {
-        if (FormulaEditAddress is { } formulaEditAddress &&
-            !ActiveSheet.Id.Equals(formulaEditAddress.Sheet))
+        if (FormulaEditAddress is { } formulaEditAddress)
         {
-            RememberActiveWorksheetSelection();
-            var selection = _sheetSelectionService.SelectSheet(Workbook, formulaEditAddress.Sheet);
-            ActiveSheet = selection.Sheet;
+            var sheetChanged = ActiveSheet.Id != formulaEditAddress.Sheet;
+            if (sheetChanged)
+            {
+                RememberActiveWorksheetSelection();
+                var selection = _sheetSelectionService.SelectSheet(Workbook, formulaEditAddress.Sheet);
+                ActiveSheet = selection.Sheet;
+            }
+
+            var original = _formulaEditSelection?.Anchor == formulaEditAddress ? _formulaEditSelection : null;
+            if (original is not null && _formulaEditGroupedSheets is { } groupedSheets)
+            {
+                SetGroupedSheetIds(groupedSheets, ActiveSheet.Id);
+                _sheetGroupAnchor = _formulaEditGroupAnchor is { } anchor && _groupedSheetIds.Contains(anchor)
+                    ? anchor : ActiveSheet.Id;
+            }
             RefreshSheetTabsForActiveSheet();
-            ActiveCell = formulaEditAddress;
-            ActiveSheet.ActiveRow = formulaEditAddress.Row;
-            ActiveSheet.ActiveCol = formulaEditAddress.Col;
-            SetSingleSelectedRange(new GridRange(formulaEditAddress, formulaEditAddress));
-            RefreshViewport();
+            if (original is not null && original.Anchor.Sheet == ActiveSheet.Id)
+            {
+                ActiveCell = original.Anchor;
+                SetSelectedRanges(original.PrimaryRange, original.SelectionRanges);
+            }
+            else
+            {
+                ActiveCell = formulaEditAddress;
+                SetSingleSelectedRange(new GridRange(formulaEditAddress, formulaEditAddress));
+            }
+            ActiveSheet.ActiveRow = ActiveCell.Row;
+            ActiveSheet.ActiveCol = ActiveCell.Col;
+            if (sheetChanged)
+                RefreshViewport();
             EnsureActiveCellVisible();
         }
 
         FormulaEditAddress = null;
+        _formulaEditSelection = null;
+        _formulaEditGroupedSheets = null;
+        _formulaEditGroupAnchor = null;
     }
 
     /// <summary>

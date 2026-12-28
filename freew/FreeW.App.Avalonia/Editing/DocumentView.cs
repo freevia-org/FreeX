@@ -16323,7 +16323,7 @@ public sealed partial class DocumentView : Control
                     ? ResolveNoteBodyMarkDisplayNumber(_doc, endnoteId, isFootnote: false)
                 : run.ComplexField is not null
                 ? BuildBodyComplexFieldDisplayPlan(blockIndex, run).Text
-                : run.FieldKind != RunFieldKind.None
+                : run.FieldKind != RunFieldKind.None || run.TableFormula is not null || run.CrossReference is not null
                     ? ResolveSimpleFieldDisplayText(run)
                     : run.Text;
             var elementStarts = CellTextSourceBoundary.GraphemeStarts(text);
@@ -31209,7 +31209,7 @@ public sealed partial class DocumentView : Control
         var fields = SelectedOrCurrentFieldRuns();
         var complex = fields.Where(run => run.ComplexField is not null).Select(run => run.ComplexField!).ToArray();
         var changed = complex.Length > 0 && ReferenceEdits.ToggleComplexFieldCodes(complex).Applied;
-        foreach (var run in fields.Where(run => run.ComplexField is null && run.FieldKind != RunFieldKind.None))
+        foreach (var run in fields.Where(run => run.ComplexField is null && (run.FieldKind != RunFieldKind.None || run.TableFormula is not null || run.CrossReference is not null)))
         {
             run.FieldCodeVisible = !run.FieldCodeVisible;
             changed = true;
@@ -31312,7 +31312,7 @@ public sealed partial class DocumentView : Control
             if (shapeCaret.TextRunIndex >= 0 && shapeCaret.TextRunIndex < paragraph.Runs.Count)
             {
                 var run = paragraph.Runs[shapeCaret.TextRunIndex];
-                return run.FieldKind != RunFieldKind.None || (includeCrossReference && (run.CrossReference is not null || run.TableFormula is not null)) ? run : null;
+                return run.FieldKind != RunFieldKind.None || run.TableFormula is not null || (includeCrossReference && run.CrossReference is not null) ? run : null;
             }
         }
 
@@ -31351,7 +31351,7 @@ public sealed partial class DocumentView : Control
         foreach (var run in paragraph.Runs)
         {
             var modelLength = run.Text.Length;
-            if ((run.FieldKind != RunFieldKind.None || (includeCrossReference && (run.CrossReference is not null || run.TableFormula is not null)))
+            if ((run.FieldKind != RunFieldKind.None || run.TableFormula is not null || (includeCrossReference && run.CrossReference is not null))
                 && offset >= modelOffset
                 && offset <= modelOffset + modelLength)
                 return run;
@@ -31379,10 +31379,10 @@ public sealed partial class DocumentView : Control
 
             var displayLength = run.ComplexField is not null
                 ? BuildBodyComplexFieldDisplayPlan(blockIndex, run).Text.Length
-                : run.FieldKind != RunFieldKind.None
+                : run.FieldKind != RunFieldKind.None || run.TableFormula is not null || run.CrossReference is not null
                     ? ResolveSimpleFieldDisplayText(run).Length
                     : run.Text.Length;
-            if ((run.FieldKind != RunFieldKind.None || (includeCrossReference && (run.CrossReference is not null || run.TableFormula is not null)))
+            if ((run.FieldKind != RunFieldKind.None || run.TableFormula is not null || (includeCrossReference && run.CrossReference is not null))
                 && offset >= displayOffset
                 && offset <= displayOffset + displayLength)
                 return run;
@@ -31677,7 +31677,7 @@ public sealed partial class DocumentView : Control
 
             var displayLength = run.ComplexField is not null
                 ? BuildBodyComplexFieldDisplayPlan(blockIndex, run).Text.Length
-                : run.FieldKind != RunFieldKind.None ? ResolveSimpleFieldDisplayText(run).Length : run.Text.Length;
+                : run.FieldKind != RunFieldKind.None || run.TableFormula is not null || run.CrossReference is not null ? ResolveSimpleFieldDisplayText(run).Length : run.Text.Length;
             if (IsTargetField(run, includeSimple)
                 && displayOffset < rangeEnd
                 && displayOffset + displayLength > rangeStart)
@@ -32027,8 +32027,12 @@ public sealed partial class DocumentView : Control
     /// </summary>
     private string ResolveSimpleFieldDisplayText(Run run) =>
         run.FieldCodeVisible
-            ? DocumentFieldDisplayPlanner.ResolveCode(run.FieldKind)
-            : ResolveSimpleField(run);
+            ? run.TableFormula is { } formula
+                ? DocumentFieldDisplayPlanner.ResolveFormulaCode(formula)
+                : run.CrossReference is { } reference
+                    ? DocumentFieldDisplayPlanner.ResolveCrossReferenceCode(reference)
+                    : DocumentFieldDisplayPlanner.ResolveCode(run.FieldKind)
+            : run.TableFormula is not null || run.CrossReference is not null ? run.Text : ResolveSimpleField(run);
 
     /// <summary>
     /// AV-INSERT2: Insert an inline equation at the caret (Word's Insert &gt; Equation). The equation is
@@ -34809,7 +34813,7 @@ public sealed partial class DocumentView : Control
     private bool IsEditableCellParagraph(Paragraph paragraph) => !IsEditingLocked
         && !ContentControlInteractionPlanner.IsBlockContentControlLocked(paragraph.BlockContentControl)
         && !HasLockedContentControl(paragraph)
-        && paragraph.Runs.All(r => r.Image is null && r.FieldKind == RunFieldKind.None
+        && paragraph.Runs.All(r => r.Image is null && r.FieldKind == RunFieldKind.None && !r.FieldCodeVisible
             && r.ComplexField is null && r.FootnoteId is null && r.EndnoteId is null && !IsFloatingDrawingRun(r));
 
     // AV-CCEDIT: a content control no longer blocks field insertion — InsertRunAtOffset places the new
@@ -34833,7 +34837,7 @@ public sealed partial class DocumentView : Control
         // locked field's characters is exactly what its lock forbids — so such a paragraph stays on the
         // read-only path it was on before, while its unlocked neighbours became editable.
         !HasLockedContentControl(paragraph)
-        && paragraph.Runs.All(r => r.Image is null && r.Equation is null && r.FieldKind == RunFieldKind.None
+        && paragraph.Runs.All(r => r.Image is null && r.Equation is null && r.FieldKind == RunFieldKind.None && !r.FieldCodeVisible
             && r.ComplexField is null && r.FootnoteId is null && r.EndnoteId is null
             && !IsFloatingDrawingRun(r));
 
@@ -35051,7 +35055,7 @@ public sealed partial class DocumentView : Control
                 if (displayPlan.IsFieldCode)
                     displayFormatting = displayFormatting with { ColorHex = ComplexFieldDisplayPlanner.FieldCodeColorHex };
             }
-            else if (run.FieldKind != RunFieldKind.None)
+            else if (run.FieldKind != RunFieldKind.None || run.TableFormula is not null || run.CrossReference is not null)
             {
                 // A simple DATE/TIME/PAGE/AUTHOR/FILENAME/NUMPAGES/... field (Insert > Header & Footer >
                 // Page Number, Insert > Quick Parts > Date, Quick Parts > Document Property). Unlike

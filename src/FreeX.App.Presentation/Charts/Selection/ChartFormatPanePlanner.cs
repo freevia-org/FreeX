@@ -124,7 +124,8 @@ public static class ChartFormatPanePlanner
     public const string RowSurfaceBandBorderWidth = "surfaceBandBorderWidth";
 
     /// <summary>The pane's content for <paramref name="element"/> of <paramref name="chart"/>.</summary>
-    public static ChartFormatPaneModel Build(ChartModel chart, ChartElementRef element, string? seriesName = null)
+    public static ChartFormatPaneModel Build(ChartModel chart, ChartElementRef element, string? seriesName = null,
+        WorkbookTheme? theme = null)
     {
         ArgumentNullException.ThrowIfNull(chart);
 
@@ -208,7 +209,8 @@ public static class ChartFormatPanePlanner
                     AddDataLabelRows(rows, chart);
                 break;
             case ChartElementKind.DataPoint when IsValidDataPoint(chart, element):
-                AddPointDataLabelRows(rows, chart, element);
+                rows.AddRange(ChartPointFormatPanePlanner.Build(chart, element.SeriesIndex, element.PointIndex,
+                    theme ?? WorkbookTheme.Office));
                 break;
             case ChartElementKind.Series:
                 AddSeriesRows(rows, chart, element);
@@ -261,7 +263,7 @@ public static class ChartFormatPanePlanner
         var horizontal = ChartElementCommandPlanner.IsHorizontalAxis(chart, element.Kind);
 
         if (element.Kind == ChartElementKind.DataPoint)
-            return IsValidDataPoint(chart, element) ? PlanPointDataLabel(chart, element, rowId, value) : null;
+            return null; // Point appearance is edited through ChartPointFormatPanePlanner, not layout options.
         if (element.Kind == ChartElementKind.DataLabels && IsValidDataPoint(chart, element))
             return PlanPointDataLabel(chart, element, rowId, value);
         if (element.Kind == ChartElementKind.DataLabels && IsValidLabelSeries(chart, element.SeriesIndex))

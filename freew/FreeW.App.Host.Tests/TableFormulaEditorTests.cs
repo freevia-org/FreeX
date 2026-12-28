@@ -17,6 +17,60 @@ namespace FreeW.App.Host.Tests;
 /// </summary>
 public sealed class TableFormulaEditorTests
 {
+    [StaFact]
+    public void FormulaCodeTogglesWithoutReplacingTheCachedResult()
+    {
+        var document = TableModel();
+        var paragraph = ((Table)document.Blocks[0]).Rows[2].Cells[0].Paragraphs[0];
+        paragraph.Runs.Clear();
+        var formula = FreeW.Core.Model.Run.TableFormulaFieldRun(new("=SUM(ABOVE)", "0.00"), "30.00");
+        formula.FieldLocked = true;
+        paragraph.Runs.Add(formula);
+        var view = new DocumentView();
+        view.LoadModel(document);
+        PlaceCaretInCell(view, 2, 0, 1);
+        view.ToggleFieldCodeAtCaret();
+        view.CommitToModel();
+        FormulaParagraph(view).Runs.Single(r => r.TableFormula is not null).FieldCodeVisible.Should().BeTrue();
+        PlaceCaretInCell(view, 2, 0, 1);
+        view.ToggleFieldCodeAtCaret();
+        view.CommitToModel();
+        var result = FormulaParagraph(view).Runs.Single(r => r.TableFormula is not null);
+        result.FieldCodeVisible.Should().BeFalse();
+        result.FieldLocked.Should().BeTrue();
+        result.Text.Should().Be("30.00");
+        view.ToggleFieldCodes();
+        view.CommitToModel();
+        FormulaParagraph(view).Runs.Single(r => r.TableFormula is not null).FieldCodeVisible.Should().BeTrue();
+    }
+
+    [StaFact]
+    public void UpdateFieldAtCaret_RecalculatesOnlyTheSelectedFormulaAndPreservesLocks()
+    {
+        var document = TableModel();
+        var table = (Table)document.Blocks[0];
+        var first = FreeW.Core.Model.Run.TableFormulaFieldRun(new("=10+2"), "1");
+        var locked = FreeW.Core.Model.Run.TableFormulaFieldRun(new("=SUM(ABOVE)"), "2");
+        locked.FieldLocked = true;
+        table.Rows[1].Cells[0].Paragraphs[0].Runs.Clear();
+        table.Rows[1].Cells[0].Paragraphs[0].Runs.Add(first);
+        table.Rows[2].Cells[0].Paragraphs[0].Runs.Clear();
+        table.Rows[2].Cells[0].Paragraphs[0].Runs.Add(locked);
+        var view = new DocumentView();
+        view.LoadModel(document);
+        PlaceCaretInCell(view, 1, 0);
+
+        view.UpdateFieldAtCaret();
+        view.CommitToModel();
+
+        var updated = (Table)view.Model.Blocks[0];
+        var updatedFirst = updated.Rows[1].Cells[0].Paragraphs[0].Runs.Single(run => run.TableFormula is not null);
+        var updatedLocked = updated.Rows[2].Cells[0].Paragraphs[0].Runs.Single(run => run.TableFormula is not null);
+        updatedFirst.Text.Should().Be("12");
+        updatedLocked.Text.Should().Be("2");
+        updatedLocked.FieldLocked.Should().BeTrue();
+    }
+
     // A model with a single 3x1 table: "10", "20", and an empty cell to receive the formula.
     private static TextDocument TableModel()
     {
