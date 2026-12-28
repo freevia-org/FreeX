@@ -1024,6 +1024,15 @@ public partial class MainWindow
             return;
         }
 
+        // Tab in a table wraps to the next row, and in the table's last cell adds a row (Excel).
+        if (moveOnly && e.Key == Key.Tab && _selectionMode == ExcelSelectionMode.Normal &&
+            TryMoveWithinTableOnTab(current, forward: !shiftHeld) is { } tableTarget)
+        {
+            EnsureCellVisible(tableTarget);
+            e.Handled = true;
+            return;
+        }
+
         // Arrow/Tab/Enter navigation on a protected sheet must SKIP a locked cell it would
         // otherwise land the active cell on (when "Select locked cells" is unchecked), stepping
         // further in the same direction of travel until a selectable cell is found -- matching
@@ -1207,6 +1216,7 @@ public partial class MainWindow
         FocusSheetGridIfNeeded();
         RefreshToolbarAfterSelectionChange();
         RefreshStatusBar();
+        RefreshValidationDropdown();
         RefreshDvInputMessage();
     }
 
@@ -1871,9 +1881,20 @@ public partial class MainWindow
         if (!selectedRanges.Contains(primaryRange))
             selectedRanges.Add(primaryRange);
 
-        var activeCell = _selectionAnchor is { } anchor && primaryRange.Contains(anchor)
-            ? anchor
-            : primaryRange.Start;
+        var activeCell = GetActiveSelectionCell() ?? primaryRange.Start;
+        if (!primaryRange.Contains(activeCell))
+        {
+            // The session requires the active cell to be in its primary area. Keep all
+            // selected areas, and make the area containing the active cell primary.
+            foreach (var range in selectedRanges)
+            {
+                if (range.Contains(activeCell))
+                {
+                    primaryRange = range;
+                    break;
+                }
+            }
+        }
         _session.SynchronizeSelectionState(
             _currentSheetId,
             primaryRange,

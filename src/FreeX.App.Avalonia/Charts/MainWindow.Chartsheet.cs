@@ -95,7 +95,7 @@ public sealed partial class MainWindow
         {
             var rendered = AvaloniaChartVisualFactory.Render(chart, request, _session.Workbook.Theme, width, height);
             return CreateSelectableChartContainerCore(chart, rendered.Layout, rendered.Canvas, width, height,
-                request.SourcePointIndexes, isChartsheet: true);
+                request.SourcePointIndexes, isChartsheet: true, displayChart: request.Chart);
         }
         catch (NotSupportedException)
         {

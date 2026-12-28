@@ -304,7 +304,7 @@ internal static partial class XlsxChartXmlWriter
                 chart.SecondaryAxisTitle,
                 chart.SecondaryAxisTitleLayout,
                 SecondaryValueAxisId,
-                CategoryAxisId,
+                SecondaryCategoryAxisId,
                 "r",
                 chart.HideYAxis,
                 secondaryAxisMinimum,
@@ -345,6 +345,10 @@ internal static partial class XlsxChartXmlWriter
                 verbatimTitle: TryParseVerbatimAxisTitleXml(chart.SecondaryAxisTitleVerbatimXml),
                 showDisplayUnitLabel: secondaryAxisShowDisplayUnitLabel,
                 axisTitleRotation: chart.SecondaryAxisTitleRotation);
+
+            // Excel gives the secondary group its own (hidden) category axis; a secondary value
+            // axis crossing the primary category axis is read back as part of the primary group.
+            yield return ToHiddenSecondaryCategoryAxisXml(chart, chartNs);
         }
 
         if (UsesSeriesAxis(chart.Type))
@@ -627,6 +631,22 @@ internal static partial class XlsxChartXmlWriter
     // vertical everywhere except horizontal Bar charts and Scatter/Bubble's X axis).
     private static bool IsVerticalAxisPosition(string axisPosition) =>
         axisPosition is "l" or "r";
+
+    private static XElement ToHiddenSecondaryCategoryAxisXml(ChartModel chart, XNamespace chartNs) =>
+        new(chartNs + "catAx",
+            new XElement(chartNs + "axId", new XAttribute("val", SecondaryCategoryAxisId)),
+            new XElement(chartNs + "scaling", new XElement(chartNs + "orientation", new XAttribute("val", "minMax"))),
+            new XElement(chartNs + "delete", new XAttribute("val", "1")),
+            new XElement(chartNs + "axPos", new XAttribute("val", IsHorizontalBarChart(chart.Type) ? "l" : "b")),
+            new XElement(chartNs + "majorTickMark", new XAttribute("val", "out")),
+            new XElement(chartNs + "minorTickMark", new XAttribute("val", "none")),
+            new XElement(chartNs + "tickLblPos", new XAttribute("val", "nextTo")),
+            new XElement(chartNs + "crossAx", new XAttribute("val", SecondaryValueAxisId)),
+            new XElement(chartNs + "crosses", new XAttribute("val", "autoZero")),
+            new XElement(chartNs + "auto", new XAttribute("val", "1")),
+            new XElement(chartNs + "lblAlgn", new XAttribute("val", "ctr")),
+            new XElement(chartNs + "lblOffset", new XAttribute("val", "100")),
+            new XElement(chartNs + "noMultiLvlLbl", new XAttribute("val", "0")));
 
     private static bool IsHorizontalBarChart(ChartType chartType) =>
         chartType is ChartType.Bar

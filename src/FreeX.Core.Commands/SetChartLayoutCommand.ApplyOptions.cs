@@ -99,6 +99,8 @@ public sealed partial class SetChartLayoutCommand
         if (options.Title is not null && (options.Title != chart.Title || options.ReplaceLinkedTitle))
         {
             chart.Title = options.Title;
+            chart.AutoTitleKept = false;
+            chart.AutoTitleDeleted = string.IsNullOrWhiteSpace(options.Title);
             chart.TitleFormula = null;
             chart.TitleVerbatimXml = null;
         }

@@ -206,8 +206,8 @@ public sealed class HeaderFooterContextualTabTests
         State(registry, "freew.hf-link-to-previous").IsChecked.Should().BeTrue();
         view.Document.Sections[1].HeadersFooters.Header.Should().BeNull();
 
-        // Avalonia edits headers in place, so there is no editing surface to move between sections.
-        State(registry, "freew.hf-previous-section").IsEnabled.Should().BeFalse();
+        // The second section can navigate back to the first, but has no following section.
+        State(registry, "freew.hf-previous-section").IsEnabled.Should().BeTrue();
         State(registry, "freew.hf-next-section").IsEnabled.Should().BeFalse();
     }
 

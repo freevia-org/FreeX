@@ -529,6 +529,36 @@ public partial class MainWindow
         ApplyChartLayoutDialogResult(caption, chart, ChartDataLabelsPlanner.Plan(dialog.Result));
     }
 
+    private void ShowChartDataLabelsDialogForSelection(ChartModel chart, ChartElementRef element)
+    {
+        if (GetSelectedChartOnCurrentSheet()?.Id != chart.Id)
+            return;
+
+        var series = element.SeriesIndex;
+        var point = element.PointIndex;
+        if (series < 0)
+        {
+            ShowChartDataLabelsDialog();
+            return;
+        }
+        if (series >= ChartTypeSupport.GetDataSeriesCount(chart))
+            return;
+        if (point >= ChartTypeSupport.GetDataPointCount(chart))
+            return;
+
+        var initial = point >= 0
+            ? ChartPointDataLabelsPlanner.Read(chart, series, point)
+            : ChartSeriesDataLabelsPlanner.Read(chart, series);
+        var dialog = new ChartDataLabelsDialog(initial) { Owner = this };
+        if (dialog.ShowDialog() != true)
+            return;
+
+        var options = point >= 0
+            ? ChartPointDataLabelsPlanner.Plan(chart, series, point, dialog.Result)
+            : ChartSeriesDataLabelsPlanner.Plan(chart, series, dialog.Result);
+        ApplyChartLayoutDialogResult(ChartWorkflowCaption(ChartWorkflowCommandCatalog.FormatDataLabels), chart, options);
+    }
+
     private void ChartDataLabelPositionBtn_Click(object sender, RoutedEventArgs e)
     {
         ShowChartDataLabelsDialog();
@@ -673,7 +703,7 @@ public partial class MainWindow
         ShowChartTrendlineDialog();
     }
 
-    private void ShowChartTrendlineDialog(int? seriesIndex = null)
+    private void ShowChartTrendlineDialog(int? seriesIndex = null, int trendlineIndex = 0)
     {
         var command = ChartWorkflowCommandCatalog.FormatTrendline;
         var caption = ChartWorkflowCaption(command);
@@ -686,11 +716,33 @@ public partial class MainWindow
             return;
         }
 
-        var dialog = new ChartTrendlineOptionsDialog(chart, seriesIndex) { Owner = this };
+        ChartTrendlineOptionsDialog dialog;
+        if (trendlineIndex > 0)
+        {
+            if (seriesIndex is not { } target || ChartTrendlinePlanner.ReadAdditional(chart, target, trendlineIndex) is not { } additional)
+                return;
+            dialog = new ChartTrendlineOptionsDialog(additional with
+            {
+                Thickness = additional.Thickness ?? chart.TrendlineThickness,
+                DashStyle = additional.DashStyle ?? chart.TrendlineDashStyle
+            });
+        }
+        else
+            dialog = new ChartTrendlineOptionsDialog(chart, seriesIndex);
+        dialog.Owner = this;
         if (dialog.ShowDialog() != true)
             return;
 
-        ApplyChartLayoutDialogResult(caption, chart, ChartTrendlinePlanner.Plan(dialog.Result, seriesIndex));
+        if (seriesIndex is { } selected && trendlineIndex > 0)
+        {
+            if (ChartTrendlinePlanner.PlanAdditional(chart, selected, trendlineIndex, dialog.Result) is { } additionalOptions)
+                ApplyChartLayoutDialogResult(caption, chart, additionalOptions);
+        }
+        else if (!dialog.Result.ShowTrendline && seriesIndex is { } primary &&
+                 ChartTrendlinePlanner.PlanRemovePrimaryWithAdditional(chart, primary) is { } promotion)
+            ApplyChartLayoutDialogResult(caption, chart, promotion);
+        else
+            ApplyChartLayoutDialogResult(caption, chart, ChartTrendlinePlanner.Plan(dialog.Result, seriesIndex));
     }
 
     private void ChartTrendlineTypeBtn_Click(object sender, RoutedEventArgs e)

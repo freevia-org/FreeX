@@ -2447,7 +2447,13 @@ public sealed class DocumentEditingSession
         && left.Formatting.Equals(right.Formatting)
         && string.Equals(left.HyperlinkUrl, right.HyperlinkUrl, StringComparison.Ordinal)
         && string.Equals(left.HyperlinkAnchor, right.HyperlinkAnchor, StringComparison.Ordinal)
-        && string.Equals(left.HyperlinkTooltip, right.HyperlinkTooltip, StringComparison.Ordinal);
+        && string.Equals(left.HyperlinkTooltip, right.HyperlinkTooltip, StringComparison.Ordinal)
+        // Inline wrappers are grouped by authored identity when written to DOCX. Equal
+        // metadata on adjacent wrappers does not make them the same wrapper.
+        && ReferenceEquals(left.InlineCustomXml, right.InlineCustomXml)
+        && ReferenceEquals(left.SmartTag, right.SmartTag)
+        && ReferenceEquals(left.BidiScope, right.BidiScope)
+        && left.BidiOriginalRtl == right.BidiOriginalRtl;
 
     private static bool IsMergeableTextRun(Run run) =>
         run.Text.Length > 0

@@ -10,6 +10,10 @@ public static class ChartPointFormatPanePlanner
 {
     public const string Fill = "pointFill";
     public const string FillTransparency = "pointFillTransparency";
+    public const string Border = "pointBorder";
+    public const string BorderWidth = "pointBorderWidth";
+    public const string BorderTransparency = "pointBorderTransparency";
+    public const string NoBorder = "pointNoBorder";
     public const string MarkerFill = "pointMarkerFill";
     public const string MarkerFillTransparency = "pointMarkerFillTransparency";
     public const string MarkerBorder = "pointMarkerBorder";
@@ -28,7 +32,11 @@ public static class ChartPointFormatPanePlanner
 
         if (!ChartRenderPolicyPlanner.SupportsSeriesMarkers(chart, series))
             return [Text(Fill, "ChartPointFormat_Fill", input.FillColor),
-                Number(FillTransparency, "ChartFormatPane_SeriesFillTransparency", input.FillTransparency)];
+                Number(FillTransparency, "ChartFormatPane_SeriesFillTransparency", input.FillTransparency),
+                Text(Border, "ChartFormatPane_SeriesLineColor", input.BorderColor),
+                Number(BorderWidth, "ChartSeriesFormat_LineWidthLabel", input.BorderThickness),
+                Number(BorderTransparency, "ChartFormatPane_SeriesLineTransparency", input.BorderTransparency),
+                new(NoBorder, "MainWindow_Header_NoBorder", ChartFormatRowKind.Toggle, input.NoBorder ? "true" : "false")];
 
         return [
             new(MarkerStyle, "ChartSeriesFormat_MarkerLabel", ChartFormatRowKind.Choice,
@@ -57,7 +65,7 @@ public static class ChartPointFormatPanePlanner
     {
         edited = input;
         value = value.Trim();
-        if (row is Fill or MarkerFill or MarkerBorder)
+        if (row is Fill or Border or MarkerFill or MarkerBorder)
         {
             CellColor? color = null;
             if (value.Length > 0 && !ColorInputParser.TryParseOptionalHexColor(value, out color))
@@ -65,9 +73,16 @@ public static class ChartPointFormatPanePlanner
             input = row switch
             {
                 Fill => input with { FillColor = color },
+                Border => input with { BorderColor = color, NoBorder = color is null && input.NoBorder },
                 MarkerFill => input with { MarkerFillColor = color },
                 _ => input with { MarkerBorderColor = color }
             };
+        }
+        else if (row == NoBorder)
+        {
+            if (!bool.TryParse(value, out var noBorder))
+                return false;
+            input = input with { NoBorder = noBorder };
         }
         else if (row == MarkerStyle)
         {
@@ -82,17 +97,19 @@ public static class ChartPointFormatPanePlanner
         {
             if (!ChartDialogValueParser.TryParseNullableDouble(value, out var number))
                 return false;
-            if (row is FillTransparency or MarkerFillTransparency or MarkerBorderTransparency)
+            if (row is FillTransparency or BorderTransparency or MarkerFillTransparency or MarkerBorderTransparency)
             {
                 if (!ChartPointFormatPlanner.IsValidTransparency(number))
                     return false;
             }
-            else if (row == MarkerWidth && number is < 0 || row == MarkerSize && number is <= 0)
+            else if (row is MarkerWidth or BorderWidth && number is < 0 || row == MarkerSize && number is <= 0)
                 return false;
 
             ChartPointFormatInput? updated = row switch
             {
                 FillTransparency => input with { FillTransparency = number },
+                BorderWidth => input with { BorderThickness = number },
+                BorderTransparency => input with { BorderTransparency = number },
                 MarkerFillTransparency => input with { MarkerFillTransparency = number },
                 MarkerBorderTransparency => input with { MarkerBorderTransparency = number },
                 MarkerWidth => input with { MarkerBorderThickness = number },

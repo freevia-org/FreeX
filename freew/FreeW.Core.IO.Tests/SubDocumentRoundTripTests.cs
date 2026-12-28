@@ -83,21 +83,25 @@ public class SubDocumentRoundTripTests
             .Where(element => element.Name != W + "pPr")
             .Select(element => element.Name == W + "r"
                 ? "text:" + element.Value
-                : element.Name == W + "subDoc"
-                    ? "subDoc"
+                : element.Name == W + "customXml"
+                    ? "customXml"
                     : element.Name == W + "sdt"
                         ? "sdt"
                         : element.Name.LocalName)
             .ToList();
-        orderedContent.Should().Equal("text:Edited before ", "subDoc", "text: between ", "sdt", "text: after");
+        orderedContent.Should().Equal("text:Edited before ", "customXml", "text: between ", "sdt", "text: after");
 
-        var directAnchor = paragraph.Elements(W + "subDoc").Single();
+        // The first reference is authored inside a legacy custom XML wrapper; preserving
+        // that wrapper is part of the round trip, just as preserving the second reference's SDT is.
+        var customXml = paragraph.Elements(W + "customXml").Single();
+        customXml.Attribute(W + "element")!.Value.Should().Be("chapter");
+        var customAnchor = customXml.Elements(W + "subDoc").Single();
         var controlledAnchor = paragraph.Element(W + "sdt")!
             .Element(W + "sdtContent")!
             .Element(W + "subDoc")!;
         var relationshipIds = new[]
         {
-            directAnchor.Attribute(R + "id")!.Value,
+            customAnchor.Attribute(R + "id")!.Value,
             controlledAnchor.Attribute(R + "id")!.Value
         };
 

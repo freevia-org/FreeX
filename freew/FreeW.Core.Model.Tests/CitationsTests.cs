@@ -593,7 +593,7 @@ public class CitationsTests
 
         Citations.TryCreateCitationFieldRun(doc, source, doc.BibliographyStyle, out var run).Should().BeTrue();
 
-        run.Text.Should().Be("[2]");
+        run.Text.Should().Be("[1]");
         run.ComplexField.Should().NotBeNull();
         run.ComplexField!.Instruction.Should().Be(" CITATION Tur1936 ");
         run.ComplexField.Keyword.Should().Be("CITATION");
@@ -615,10 +615,32 @@ public class CitationsTests
 
         Citations.TryCreateCitationFieldRun(doc, source, doc.BibliographyStyle, out var run).Should().BeTrue();
 
-        run.Text.Should().Be("[2]");
+        run.Text.Should().Be("[1]");
         run.ComplexField.Should().NotBeNull();
         run.ComplexField!.Instruction.Should().Be(" CITATION \"Tur \\\"AI\\\" 1936\" ");
         Citations.ResolveCitationField(doc, run.ComplexField, cached: "stale").Should().Be("[2]");
+    }
+
+    [Fact]
+    public void NumericCitationsAndBibliography_FollowFirstCitationOrderIncludingMultipleTags()
+    {
+        var doc = new TextDocument { BibliographyStyle = CitationStyle.Ieee };
+        doc.Blocks.Clear();
+        var a = new Source { Tag = "A", Author = "Adams", Title = "Alpha", Year = "2001" };
+        var b = new Source { Tag = "B", Author = "Brown", Title = "Beta", Year = "2002" };
+        var c = new Source { Tag = "C", Author = "Clark", Title = "Gamma", Year = "2003" };
+        doc.Sources.AddRange([a, b, c]);
+        var first = Run.ComplexFieldRun(@" CITATION B \m A ", "old");
+        doc.Blocks.Add(new Paragraph { Runs = { first } });
+        doc.Blocks.Add(new Paragraph { Runs = { Run.ComplexFieldRun(" CITATION B ", "old") } });
+
+        Citations.FormatInText(doc, b, CitationStyle.Ieee).Should().Be("[1]");
+        Citations.FormatInText(doc, a, CitationStyle.Ieee).Should().Be("[2]");
+        Citations.ResolveCitationField(doc, first.ComplexField!, "old").Should().Be("[1]; [2]");
+        Citations.BuildBibliography(doc, CitationStyle.Ieee).Skip(1).Select(p => p.PlainText)
+            .Should().Equal("[1] Brown, \"Beta,\" 2002.", "[2] Adams, \"Alpha,\" 2001.", "[3] Clark, \"Gamma,\" 2003.");
+        Citations.TryCreateCitationFieldRun(doc, c, CitationStyle.Ieee, out var next).Should().BeTrue();
+        next.Text.Should().Be("[3]");
     }
 
     [Fact]

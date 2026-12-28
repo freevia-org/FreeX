@@ -26,12 +26,18 @@ public sealed class ChartDataLabelsDialog : Window
     private readonly TextBox _borderThicknessBox = new();
     private readonly TextBox _fontSizeBox = new();
     private readonly TextBox _angleBox = new();
+    private readonly bool _scoped;
 
     public ChartDataLabelsInput Result { get; private set; }
 
-    public ChartDataLabelsDialog(ChartModel chart)
+    public ChartDataLabelsDialog(ChartModel chart) : this(ChartDataLabelsPlanner.Read(chart), false) { }
+
+    public ChartDataLabelsDialog(ChartDataLabelsInput initial) : this(initial, true) { }
+
+    private ChartDataLabelsDialog(ChartDataLabelsInput initial, bool scoped)
     {
-        Result = ChartDataLabelsPlanner.Read(chart);
+        _scoped = scoped;
+        Result = initial;
         Title = UiText.Get("ChartDataLabels_Title");
         Width = 420;
         Height = 560;
@@ -59,7 +65,8 @@ public sealed class ChartDataLabelsDialog : Window
             ChartDialogHelpers.AddCheck(stack, _percentageBox);
             ChartDialogHelpers.AddCombo(stack, LabelText(ChartDataLabelsDialogFieldId.Separator), _separatorBox, ChartDataLabelsPlanner.GetSeparatorChoices());
             ChartDialogHelpers.AddCombo(stack, LabelText(ChartDataLabelsDialogFieldId.NumberFormat), _numberFormatBox, ChartDataLabelsPlanner.GetNumberFormatChoices());
-            ChartDialogHelpers.AddCheck(stack, _calloutsBox);
+            if (!_scoped)
+                ChartDialogHelpers.AddCheck(stack, _calloutsBox);
             root.Children.Add(CreateGroupBox(UiText.Get(section.HeaderResourceKey), stack));
         }
         {
@@ -70,7 +77,8 @@ public sealed class ChartDataLabelsDialog : Window
             ChartDialogHelpers.AddColorText(stack, LabelText(ChartDataLabelsDialogFieldId.TextColor), _textBox);
             ChartDialogHelpers.AddNumericText(stack, LabelText(ChartDataLabelsDialogFieldId.BorderThickness), _borderThicknessBox, HelpText(ChartDataLabelsDialogFieldId.BorderThickness));
             ChartDialogHelpers.AddNumericText(stack, LabelText(ChartDataLabelsDialogFieldId.FontSize), _fontSizeBox, HelpText(ChartDataLabelsDialogFieldId.FontSize));
-            ChartDialogHelpers.AddNumericText(stack, LabelText(ChartDataLabelsDialogFieldId.TextAngle), _angleBox, HelpText(ChartDataLabelsDialogFieldId.TextAngle));
+            if (!_scoped)
+                ChartDialogHelpers.AddNumericText(stack, LabelText(ChartDataLabelsDialogFieldId.TextAngle), _angleBox, HelpText(ChartDataLabelsDialogFieldId.TextAngle));
             root.Children.Add(CreateGroupBox(UiText.Get(section.HeaderResourceKey), stack));
         }
         root.Children.Add(InsertChartDialog.CreateButtonRow(Accept));

@@ -299,6 +299,8 @@ public sealed record ChartLayoutOptions(
     public ChartManualLayoutModel? SecondaryAxisTitleLayout { get; init; }
     internal string? SecondaryAxisTitleVerbatimXml { get; init; }
     internal string? TitleFormula { get; init; }
+    internal bool AutoTitleDeleted { get; init; }
+    internal bool AutoTitleKept { get; init; }
     internal string? TitleVerbatimXml { get; init; }
     internal string? XAxisTitleVerbatimXml { get; init; }
     internal string? YAxisTitleVerbatimXml { get; init; }
@@ -619,6 +621,8 @@ public sealed partial class SetChartLayoutCommand : IWorkbookCommand
             SecondaryAxisTitleLayout = chart.SecondaryAxisTitleLayout,
             SecondaryAxisTitleVerbatimXml = chart.SecondaryAxisTitleVerbatimXml,
             TitleFormula = chart.TitleFormula,
+            AutoTitleDeleted = chart.AutoTitleDeleted,
+            AutoTitleKept = chart.AutoTitleKept,
             TitleVerbatimXml = chart.TitleVerbatimXml,
             XAxisTitleVerbatimXml = chart.XAxisTitleVerbatimXml,
             YAxisTitleVerbatimXml = chart.YAxisTitleVerbatimXml,

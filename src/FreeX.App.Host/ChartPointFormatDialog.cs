@@ -38,10 +38,17 @@ public sealed class ChartPointFormatDialog : Window
                 AutomationProperties.SetName(box, label);
                 _fields.Add((row, () => (box.SelectedItem as Choice)?.Id ?? ""));
             }
+            else if (row.Kind == ChartFormatRowKind.Toggle)
+            {
+                var box = new CheckBox { Content = label, IsChecked = row.Value == "true" };
+                ChartDialogHelpers.AddCheck(fields, box);
+                AutomationProperties.SetName(box, label);
+                _fields.Add((row, () => box.IsChecked == true ? "true" : "false"));
+            }
             else
             {
                 var box = new TextBox { Text = row.Value };
-                if (row.Id is ChartPointFormatPanePlanner.Fill or ChartPointFormatPanePlanner.MarkerFill or ChartPointFormatPanePlanner.MarkerBorder)
+                if (row.Id is ChartPointFormatPanePlanner.Fill or ChartPointFormatPanePlanner.Border or ChartPointFormatPanePlanner.MarkerFill or ChartPointFormatPanePlanner.MarkerBorder)
                     ChartDialogHelpers.AddColorText(fields, label, box);
                 else
                     ChartDialogHelpers.AddText(fields, label, box);
@@ -64,7 +71,7 @@ public sealed class ChartPointFormatDialog : Window
                 continue;
             if (!ChartPointFormatPanePlanner.TryEdit(input, row.Id, value, out var edited))
             {
-                MessageBox.Show(this, UiText.Get("ChartDialog_InvalidOptionalColorMessage"), Title, MessageBoxButton.OK, MessageBoxImage.Warning);
+                DialogMessageHelper.ShowWarning(this, UiText.Get("ChartDialog_InvalidOptionalColorMessage"), Title);
                 return;
             }
             input = edited;
