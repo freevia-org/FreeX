@@ -28709,17 +28709,11 @@ public sealed partial class DocumentView : Control
     /// </summary>
     public void SetSpaceBefore(double pt)
     {
-        if (_hfCaret is not null) { FormatSelectedParagraphs(f => f with { SpaceBeforePt = Math.Max(0, pt), SpaceBeforeIsSet = true, BeforeAutoSpacing = false }); return; }
-        if (CurrentParagraph() is not { } paragraph || !IsEditable(paragraph))
-            return;
-        _editingSession.FormatParagraphs(
-            [_caret.Block],
-            formatting => formatting with
-            {
-                SpaceBeforePt = Math.Max(0, pt),
-                SpaceBeforeIsSet = true,
-                BeforeAutoSpacing = false,
-            });
+        if (IsEditingLocked) return;
+        FormatSelectedParagraphs(f => f with
+        {
+            SpaceBeforePt = Math.Max(0, pt), SpaceBeforeIsSet = true, BeforeAutoSpacing = false
+        });
     }
 
     /// <summary>
@@ -28727,17 +28721,11 @@ public sealed partial class DocumentView : Control
     /// </summary>
     public void SetSpaceAfter(double pt)
     {
-        if (_hfCaret is not null) { FormatSelectedParagraphs(f => f with { SpaceAfterPt = Math.Max(0, pt), SpaceAfterIsSet = true, AfterAutoSpacing = false }); return; }
-        if (CurrentParagraph() is not { } paragraph || !IsEditable(paragraph))
-            return;
-        _editingSession.FormatParagraphs(
-            [_caret.Block],
-            formatting => formatting with
-            {
-                SpaceAfterPt = Math.Max(0, pt),
-                SpaceAfterIsSet = true,
-                AfterAutoSpacing = false,
-            });
+        if (IsEditingLocked) return;
+        FormatSelectedParagraphs(f => f with
+        {
+            SpaceAfterPt = Math.Max(0, pt), SpaceAfterIsSet = true, AfterAutoSpacing = false
+        });
     }
 
     /// <summary>
@@ -28748,16 +28736,10 @@ public sealed partial class DocumentView : Control
     /// </summary>
     public void SetLineSpacing(LineSpacingRule rule, double value)
     {
-        if (_hfCaret is not null)
-        {
-            FormatSelectedParagraphs(f => rule == LineSpacingRule.Multiple
-                ? f with { LineRule = rule, LineSpacing = Math.Max(0.5, value), LineSpacingIsSet = true }
-                : f with { LineRule = rule, LineHeightPt = Math.Max(1, value), LineSpacingIsSet = true });
-            return;
-        }
-        if (CurrentParagraph() is not { } paragraph || !IsEditable(paragraph))
-            return;
-        ParagraphEdits.SetLineSpacing([_caret.Block], rule, value);
+        if (IsEditingLocked) return;
+        FormatSelectedParagraphs(f => rule == LineSpacingRule.Multiple
+            ? f with { LineRule = rule, LineSpacing = Math.Max(0.5, value), LineSpacingIsSet = true }
+            : f with { LineRule = rule, LineHeightPt = Math.Max(1, value), LineSpacingIsSet = true });
     }
 
     /// <summary>
@@ -28766,26 +28748,16 @@ public sealed partial class DocumentView : Control
     /// </summary>
     public void SetIndents(double? leftPt = null, double? rightPt = null, double? firstLinePt = null)
     {
-        if (_hfCaret is not null)
+        if (IsEditingLocked) return;
+        FormatSelectedParagraphs(f => f with
         {
-            FormatSelectedParagraphs(f => f with
-            {
-                IndentLeftPt = leftPt ?? f.IndentLeftPt,
-                IndentRightPt = rightPt ?? f.IndentRightPt,
-                FirstLineIndentPt = firstLinePt ?? f.FirstLineIndentPt,
-                IndentLeftIsSet = leftPt.HasValue || f.IndentLeftIsSet,
-                IndentRightIsSet = rightPt.HasValue || f.IndentRightIsSet,
-                FirstLineIndentIsSet = firstLinePt.HasValue || f.FirstLineIndentIsSet
-            });
-            return;
-        }
-        if (CurrentParagraph() is not { } paragraph || !IsEditable(paragraph))
-            return;
-        var fmt = paragraph.Formatting;
-        if (leftPt.HasValue)      fmt = fmt with { IndentLeftPt = leftPt.Value, IndentLeftIsSet = true };
-        if (rightPt.HasValue)     fmt = fmt with { IndentRightPt = rightPt.Value, IndentRightIsSet = true };
-        if (firstLinePt.HasValue) fmt = fmt with { FirstLineIndentPt = firstLinePt.Value, FirstLineIndentIsSet = true };
-        _editingSession.FormatParagraphs([_caret.Block], _ => fmt);
+            IndentLeftPt = leftPt ?? f.IndentLeftPt,
+            IndentRightPt = rightPt ?? f.IndentRightPt,
+            FirstLineIndentPt = firstLinePt ?? f.FirstLineIndentPt,
+            IndentLeftIsSet = leftPt.HasValue || f.IndentLeftIsSet,
+            IndentRightIsSet = rightPt.HasValue || f.IndentRightIsSet,
+            FirstLineIndentIsSet = firstLinePt.HasValue || f.FirstLineIndentIsSet
+        });
     }
 
     /// <summary>
