@@ -926,6 +926,13 @@ public partial class MainWindow
             return;
         }
 
+        if (e.Key is Key.Up or Key.Down or Key.Left or Key.Right &&
+            TryScrollWorksheetWithScrollLock(e.Key, Keyboard.Modifiers, Keyboard.IsKeyToggled(Key.Scroll)))
+        {
+            e.Handled = true;
+            return;
+        }
+
         if (SheetGrid.SelectedRange == null) return;
 
         bool shiftHeld = (Keyboard.Modifiers & ModifierKeys.Shift) != 0;
