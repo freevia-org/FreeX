@@ -119,14 +119,14 @@ public sealed class ChartErrorBarsDialog : Window
             var results = new Dictionary<ChartErrorBarAxisDirection, ChartErrorBarsInput>();
             foreach (var (axis, draft) in _drafts)
             {
-                if (!TryReadDraft(draft, axis, out var input, out var issue))
+                if (!TryReadDraft(draft, axis, out var axisInput, out var axisIssue))
                 {
                     _axisBox.SelectedItem = axis;
-                    ShowPlannerParseWarning(issue);
+                    ShowPlannerParseWarning(axisIssue);
                     return;
                 }
-                if (input != ChartErrorBarsPlanner.ReadAxis(_chart, _seriesIndex, axis))
-                    results[axis] = input;
+                if (axisInput != ChartErrorBarsPlanner.ReadAxis(_chart, _seriesIndex, axis))
+                    results[axis] = axisInput;
             }
             AxisResults = results;
             if (results.TryGetValue(_axis, out var current))
