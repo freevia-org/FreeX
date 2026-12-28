@@ -80,7 +80,9 @@ public static class CellStyleDiffPlanner
             BorderDiagonalDown: new CellBorder(BorderStyle.None),
             BorderDiagonalUp: new CellBorder(BorderStyle.None),
             Locked: true,
-            Hidden: false);
+            Hidden: false,
+            // Excel's Clear Formats and the Normal style also make the cell based on Normal again.
+            ClearParentStyle: true);
 
     public static StyleDiff UnderlineDiff(bool enabled) =>
         new(Underline: enabled, Strikethrough: enabled ? false : null);
@@ -178,7 +180,19 @@ public static class CellStyleDiffPlanner
             _ => throw new ArgumentOutOfRangeException(nameof(preset), preset, null),
         };
 
+    /// <summary>
+    /// The name Excel gives the built-in style in the workbook (Range.Style.Name, and the
+    /// <c>cellStyle</c> it adds on save): "20% - Accent1", unlike the gallery label "20% - Accent 1".
+    /// </summary>
+    public static string GetCellStylePresetExcelName(CellStylePreset preset) =>
+        GetCellStylePresetDisplayName(preset).Replace("Accent ", "Accent", StringComparison.Ordinal);
+
     public static StyleDiff GetCellStylePresetDiff(CellStylePreset preset, WorkbookTheme theme) =>
+        preset == CellStylePreset.Normal
+            ? ClearFormatsDiff()
+            : GetCellStylePresetFormatDiff(preset, theme) with { ParentStyleName = GetCellStylePresetExcelName(preset) };
+
+    private static StyleDiff GetCellStylePresetFormatDiff(CellStylePreset preset, WorkbookTheme theme) =>
         preset switch
         {
             CellStylePreset.Normal => ClearFormatsDiff(),

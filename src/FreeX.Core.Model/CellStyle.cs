@@ -714,7 +714,11 @@ public record StyleDiff(
     CellGradientFill? GradientFill = null,
     bool? AccountingUnderline = null,
     // Excel's Font Color "Automatic": drop any explicit or theme font color.
-    bool? ClearFontColor = null
+    bool? ClearFontColor = null,
+    // The named cell style the cell becomes based on (a Cell Styles gallery pick), or, with
+    // ClearParentStyle, back to Normal (Clear Formats, the Normal style). Null leaves it as it is.
+    string? ParentStyleName = null,
+    bool? ClearParentStyle = null
 )
 {
     /// <summary>Create a StyleDiff that captures all properties of <paramref name="style"/> as explicit overrides.</summary>
@@ -822,6 +826,10 @@ public record StyleDiff(
             s.FontColor = CellColor.Black;
             s.FontThemeColor = null;
         }
+        if (ClearParentStyle == true)
+            s.ParentStyleName = null;
+        if (ParentStyleName is not null)
+            s.ParentStyleName = string.Equals(ParentStyleName, "Normal", StringComparison.OrdinalIgnoreCase) ? null : ParentStyleName;
         if (FillColor      is not null)
         {
             s.FillColor = FillColor.Value;
