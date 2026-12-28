@@ -89,6 +89,8 @@ public sealed class PasteCellsCommand : IWorkbookCommand, IEstimatesMemory
 
         if (CommandGuards.RejectIfSplitsArray(sheet, _cells.Select(c => c.Address), allowDynamicSpillMemberWrite: true) is { } splitsArrayRejection)
             return splitsArrayRejection;
+        if (CommandGuards.RejectIfWritesIntoPivot(sheet, _cells.Select(c => c.Address)) is { } pivotRejection)
+            return pivotRejection;
 
         _headerRename = TableHeaderRenameTransaction.Capture(ctx, _cells.Select(c => c.Address));
         _snapshot = [];

@@ -104,6 +104,8 @@ public sealed class RemoveDuplicateRowsCommand : IWorkbookCommand, IEstimatesMem
         var removeDuplicatesShiftRegion = new CellShiftRegion(_range.Start.Row, _range.End.Row, _range.Start.Col, _range.End.Col);
         if (CommandGuards.RejectIfSplitsArray(sheet, InsertCellsCommand.ArrayMembersWithinShiftRegion(sheet, removeDuplicatesShiftRegion)) is { } splitsArrayRejection)
             return splitsArrayRejection;
+        if (CommandGuards.RejectIfOverlapsPivot(sheet, _range) is { } pivotRejection)
+            return pivotRejection;
 
         // R146-merged-structural-F1: a merge that only PARTIALLY overlaps the operated range (some
         // of the rows it covers fall inside the range, others outside) cannot be handled safely by
@@ -234,7 +236,7 @@ public sealed class RemoveDuplicateRowsCommand : IWorkbookCommand, IEstimatesMem
                                 clone,
                                 FormulaRewriter.Rewrite(
                                     formula,
-                                    new PasteOffsetOp(rowDelta, 0),
+                                    new PasteOffsetOp(rowDelta, 0, KeepSheetQualifiedReferences: true),
                                     sheet.Name) ?? formula);
                         }
 

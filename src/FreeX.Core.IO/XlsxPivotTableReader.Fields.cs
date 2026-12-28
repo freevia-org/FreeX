@@ -253,13 +253,17 @@ internal static partial class XlsxPivotTableReader
 
             var expanded = ReadOptionalBoolAttribute(item, "d");
             var hideDetails = ReadOptionalBoolAttribute(item, "sd");
-            if (expanded is null && hideDetails is null)
+            var caption = item.Attribute("n")?.Value;
+            if (string.IsNullOrEmpty(caption))
+                caption = null;
+            if (expanded is null && hideDetails is null && caption is null)
                 continue;
 
             result.Add(new PivotFieldItemState(
                 index.Value,
                 expanded,
-                hideDetails));
+                hideDetails,
+                caption));
         }
 
         return result.Count == 0 ? null : result;

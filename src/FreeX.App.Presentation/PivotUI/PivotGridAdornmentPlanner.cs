@@ -409,6 +409,8 @@ public static class PivotGridAdornmentPlanner
         int fieldLevel,
         string label)
     {
+        // A renamed item shows its new name; find the item by its own label.
+        label = PivotTableRefreshService.ItemKeyForDisplayedText(workbook, pivotTable, label);
         if (fieldLevel < 0 || fieldLevel >= pivotTable.ColumnFields.Count)
             return (-1, [], false);
 
@@ -592,6 +594,8 @@ public static class PivotGridAdornmentPlanner
         int fieldLevel,
         string label)
     {
+        // A renamed item shows its new name; find the item by its own label.
+        label = PivotTableRefreshService.ItemKeyForDisplayedText(workbook, pivotTable, label);
         if (fieldLevel < 0 || fieldLevel >= pivotTable.RowFields.Count)
             return (-1, [], false);
 

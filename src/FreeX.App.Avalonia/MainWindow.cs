@@ -2903,10 +2903,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 : WindowState.Maximized;
 
         _bringAllToFrontMenuItem.Click += (_, _) =>
-        {
-            Show();
-            Activate();
-        };
+            WindowRegistry.BringVisibleToFront(this, static window => window.Activate());
 
         var fileMenu = CreateNativeFileMenu();
 
@@ -2921,6 +2918,8 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         var viewMenu = CreateNativeMenu(NativeMenuTopLevelId.View);
         var sheetMenu = CreateNativeMenu(NativeMenuTopLevelId.Sheet);
         var windowMenu = CreateNativeMenu(NativeMenuTopLevelId.Window);
+        var windowMenuCommandCount = windowMenu.Items.Count;
+        windowMenu.NeedsUpdate += (_, _) => RefreshNativeWorkbookWindowList(windowMenu, windowMenuCommandCount);
         var helpMenu = CreateNativeMenu(NativeMenuTopLevelId.Help);
 
         _nativeMenu = new NativeMenu();

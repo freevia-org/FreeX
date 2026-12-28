@@ -667,6 +667,8 @@ public static class FreePRibbonCommandWorkflow
             ("freep.arrange.align-bottom-to-slide", editor.AlignBottomToSlide),
             ("freep.arrange.distribute-h", editor.DistributeHorizontally),
             ("freep.arrange.distribute-v", editor.DistributeVertically),
+            ("freep.arrange.distribute-h-to-slide", editor.DistributeHorizontallyToSlide),
+            ("freep.arrange.distribute-v-to-slide", editor.DistributeVerticallyToSlide),
         };
         foreach (var (commandId, execute) in routes)
             commands.Action(FreePRibbonCommandGroup.Arrange, commandId, execute);

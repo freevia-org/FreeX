@@ -153,6 +153,19 @@ internal sealed class AvaloniaWorkbookWindowRegistry
             static window => window.ApplyQuickAccessToolbarChanged());
     }
 
+    // Keep minimized and hidden windows in their existing state. The invoking window
+    // is activated last so keyboard focus remains there.
+    internal void BringVisibleToFront(MainWindow currentWindow, Action<MainWindow> activate)
+    {
+        ArgumentNullException.ThrowIfNull(currentWindow);
+        ArgumentNullException.ThrowIfNull(activate);
+        var visible = VisibleWindows.Where(window => window.WindowState != global::Avalonia.Controls.WindowState.Minimized).ToArray();
+        foreach (var window in visible.Where(window => !ReferenceEquals(window, currentWindow)))
+            activate(window);
+        if (visible.Contains(currentWindow))
+            activate(currentWindow);
+    }
+
     internal MainWindow? NextWindowTarget(MainWindow currentWindow, bool forward)
     {
         ArgumentNullException.ThrowIfNull(currentWindow);

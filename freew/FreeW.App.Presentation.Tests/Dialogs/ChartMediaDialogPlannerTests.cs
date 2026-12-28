@@ -6,6 +6,66 @@ namespace FreeW.App.Presentation.Tests;
 
 public sealed class ChartMediaDialogPlannerTests
 {
+    [Theory]
+    [InlineData(2)]
+    [InlineData(4)]
+    public void StockSeriesCountIsValidatedBeforeNormalization(int count)
+    {
+        var names = Enumerable.Range(0, count).Select(i => $"Series {i}").ToArray();
+        var options = names.Select(_ => new ChartSeriesDialogOptions(false, false)).ToArray();
+        InsertChartDialogPlanner.TryBuildResult(ChartKind.Stock, ChartGrouping.Standard, null,
+            names, [new InsertChartDialogRow("A", names.Select(_ => "1").ToArray())], CultureInfo.InvariantCulture,
+            null, null, out _, out var error, null, options).Should().BeFalse();
+        error.Should().Be(InsertChartDialogPlanner.InvalidStockMessage);
+    }
+
+    [Fact]
+    public void ComboSeriesOptionsApplyToEditedDataAndRequireBothPlotKinds()
+    {
+        var rows = new[] { new InsertChartDialogRow("A", ["2", "3"]) };
+        var names = new[] { "Columns", "Trend" };
+        InsertChartDialogPlanner.TryBuildResult(ChartKind.Combo, ChartGrouping.Standard, null,
+            names, rows, CultureInfo.InvariantCulture, null, null, out var chart, out _, null,
+            [new(false, false), new(true, true)]).Should().BeTrue();
+        chart!.Series[1].PlotAsLine.Should().BeTrue();
+        chart.Series[1].UseSecondaryAxis.Should().BeTrue();
+
+        InsertChartDialogPlanner.TryBuildResult(ChartKind.Combo, ChartGrouping.Standard, null,
+            names, rows, CultureInfo.InvariantCulture, null, null, out _, out var error, null,
+            [new(false, false), new(false, false)]).Should().BeFalse();
+        error.Should().Be(InsertChartDialogPlanner.InvalidComboMessage);
+    }
+
+    [Fact]
+    public void EditingSeriesPreservesSettingsByOriginalIndexAfterRemovalAndInsertion()
+    {
+        var seed = Chart.Create(ChartKind.Combo, ["A"], [1]);
+        seed.Series.Add(new ChartSeries("Removed", [2]));
+        seed.Series.Add(new ChartSeries("Line", [3]) { PlotAsLine = true, UseSecondaryAxis = true });
+        seed.Title = null;
+        InsertChartDialogPlanner.BuildInitialState(seed, CultureInfo.InvariantCulture).Title.Should().BeEmpty();
+        InsertChartDialogPlanner.TryBuildResult(ChartKind.Combo, ChartGrouping.Standard, null,
+            ["First", "Line", "New"], [new InsertChartDialogRow("A", ["1", "3", "4"])],
+            CultureInfo.InvariantCulture, null, seed, out var result, out _, [0, 2, null]).Should().BeTrue();
+        result!.Series[1].PlotAsLine.Should().BeTrue();
+        result.Series[1].UseSecondaryAxis.Should().BeTrue();
+        result.Series[2].UseSecondaryAxis.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData("oops")]
+    [InlineData("NaN")]
+    [InlineData("Infinity")]
+    [InlineData("1e999")]
+    public void ChartDataRejectsInvalidValuesInsteadOfReplacingThemWithZero(string value)
+    {
+        InsertChartDialogPlanner.TryBuildResult(ChartKind.Column, ChartGrouping.Standard, null,
+            ["Sales"], [new InsertChartDialogRow("A", [value])], CultureInfo.InvariantCulture,
+            null, null, out var result, out var error).Should().BeFalse();
+        result.Should().BeNull();
+        error.Should().Be(InsertChartDialogPlanner.InvalidValueMessage);
+    }
+
     [Fact]
     public void EditingChartRows_PreservesParentGroupsAcrossRenamesDeletionAndSorting()
     {
@@ -82,7 +142,7 @@ public sealed class ChartMediaDialogPlannerTests
                 ["Sales"],
                 [
                     new InsertChartDialogRow(" Jan ", ["1.5"]),
-                    new InsertChartDialogRow("Feb", ["bad"]),
+                    new InsertChartDialogRow("Feb", [""]),
                 ],
                 CultureInfo.InvariantCulture,
                 out var result,
