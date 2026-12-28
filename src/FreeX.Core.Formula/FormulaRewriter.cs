@@ -72,7 +72,25 @@ public sealed record MoveRangeOp(
     uint SourceEndRow,
     uint SourceEndCol,
     int RowDelta,
-    int ColDelta)                                                               : RewriteOperation;
+    int ColDelta)                                                               : RewriteOperation
+{
+    /// <summary>
+    /// Cut and paste: the destination cells that are not part of the moved block are written over,
+    /// so references to them follow <see cref="OverwriteRangeOp"/>'s rules in the same pass.
+    /// </summary>
+    public bool OverwritesDestination { get; init; }
+
+    internal OverwriteRangeOp ToOverwriteRangeOp() =>
+        new(SheetName,
+            (uint)(SourceStartRow + RowDelta), (uint)(SourceStartCol + ColDelta),
+            (uint)(SourceEndRow + RowDelta), (uint)(SourceEndCol + ColDelta))
+        {
+            KeepStartRow = SourceStartRow,
+            KeepStartCol = SourceStartCol,
+            KeepEndRow = SourceEndRow,
+            KeepEndCol = SourceEndCol,
+        };
+}
 public sealed record RenameSheetOp(string OldSheetName, string NewSheetName)    : RewriteOperation;
 /// <summary>
 /// Cut and paste writes over the destination block (StartRow..EndCol on SheetName). Excel
@@ -1486,7 +1504,7 @@ public static class FormulaRewriter
         CellRefNode cr, MoveRangeOp op, ref bool changed)
     {
         if (!IsInMoveSource(cr, op))
-            return cr;
+            return op.OverwritesDestination ? RewriteCellRefOverwrite(cr, op.ToOverwriteRangeOp(), ref changed) : cr;
 
         long row = (long)cr.Row + op.RowDelta;
         long col = (long)cr.ColumnNumber + op.ColDelta;
@@ -1593,6 +1611,16 @@ public static class FormulaRewriter
 
         var startInSource = IsInMoveSource(rr.Start, op);
         var endInSource = IsInMoveSource(endRef, op);
+        if (startInSource != endInSource && TryRewriteRangeAlongMoveAxis(rr, endRef, op) is { } alongAxis)
+        {
+            if (!ReferenceEquals(alongAxis, rr))
+                changed = true;
+            return alongAxis;
+        }
+
+        if (!startInSource && !endInSource && op.OverwritesDestination)
+            return RewriteRangeOverwrite(rr, endRef, op.ToOverwriteRangeOp(), ref changed);
+
         if (!startInSource || !endInSource)
         {
             if (!IsSingleCellMove(op) || startInSource == endInSource)
@@ -1624,6 +1652,83 @@ public static class FormulaRewriter
         }
 
         return rr with { Start = (CellRefNode)start, End = (CellRefNode)end };
+    }
+
+    /// <summary>
+    /// A range with one corner in a block that moves straight along one axis (cut and paste up, down,
+    /// left or right), where the range is no wider than the block across that axis. Excel
+    /// (COM-verified on every such range for 28 moves, overlapping ones included) does not simply move
+    /// the corner: see <see cref="MoveSpanDown"/>. Returns null when the range is not of this kind.
+    /// </summary>
+    private static RangeRefNode? TryRewriteRangeAlongMoveAxis(RangeRefNode rr, CellRefNode endRef, MoveRangeOp op)
+    {
+        uint minRow = Math.Min(rr.Start.Row, endRef.Row), maxRow = Math.Max(rr.Start.Row, endRef.Row);
+        uint minCol = Math.Min(rr.Start.ColumnNumber, endRef.ColumnNumber), maxCol = Math.Max(rr.Start.ColumnNumber, endRef.ColumnNumber);
+        if (op.ColDelta == 0 && op.RowDelta != 0 &&
+            minCol >= op.SourceStartCol && maxCol <= op.SourceEndCol)
+        {
+            var (first, last) = MoveSpan(op.SourceStartRow, op.SourceEndRow, op.RowDelta, minRow, maxRow);
+            if (first == minRow && last == maxRow)
+                return rr;
+            var startIsFirst = rr.Start.Row <= endRef.Row;
+            return rr with
+            {
+                Start = rr.Start with { Row = startIsFirst ? first : last },
+                End = rr.End with { Row = startIsFirst ? last : first }
+            };
+        }
+
+        if (op.RowDelta == 0 && op.ColDelta != 0 &&
+            minRow >= op.SourceStartRow && maxRow <= op.SourceEndRow)
+        {
+            var (first, last) = MoveSpan(op.SourceStartCol, op.SourceEndCol, op.ColDelta, minCol, maxCol);
+            if (first == minCol && last == maxCol)
+                return rr;
+            var startIsFirst = rr.Start.ColumnNumber <= endRef.ColumnNumber;
+            return rr with
+            {
+                Start = rr.Start with { ColumnName = CellAddress.NumberToColumnName(startIsFirst ? first : last) },
+                End = rr.End with { ColumnName = CellAddress.NumberToColumnName(startIsFirst ? last : first) }
+            };
+        }
+
+        return null;
+    }
+
+    private static (uint First, uint Last) MoveSpan(uint blockStart, uint blockEnd, int delta, uint first, uint last)
+    {
+        if (delta > 0)
+        {
+            var (f, l) = MoveSpanDown(blockStart, blockEnd, delta, first, last);
+            return ((uint)f, (uint)l);
+        }
+
+        // An upward (or leftward) move is the mirror image of a downward one.
+        const long mirror = (long)uint.MaxValue + 1;
+        var (mf, ml) = MoveSpanDown(mirror - blockEnd, mirror - blockStart, -delta, mirror - last, mirror - first);
+        return ((uint)(mirror - ml), (uint)(mirror - mf));
+    }
+
+    /// <summary>
+    /// The span first..last after the block a..b moves down by d onto a+d..b+d, for a span with
+    /// exactly one end inside the block. Excel's rule (COM-verified): a span that ends inside the
+    /// block stretches to follow it. A span that starts inside the block is left alone if it ends
+    /// before the destination, ends at the destination's far edge if it ends inside the
+    /// destination, and otherwise keeps its end while its start follows the block. The exception is
+    /// that a span holding the whole block starts just after the block's old place when that comes
+    /// first.
+    /// </summary>
+    private static (long First, long Last) MoveSpanDown(long a, long b, long d, long first, long last)
+    {
+        if (last >= a && last <= b)
+            return (first, last + d);
+
+        long destinationStart = a + d, destinationEnd = b + d;
+        if (last < destinationStart)
+            return (first, last);
+        if (last <= destinationEnd)
+            return (Math.Min(first + d, b + 1), destinationEnd);
+        return first == a ? (Math.Min(a + d, b + 1), last) : (first + d, last);
     }
 
     private static FormulaNode RewriteCellRefRenameSheet(
