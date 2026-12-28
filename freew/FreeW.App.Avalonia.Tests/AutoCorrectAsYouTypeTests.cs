@@ -7,6 +7,31 @@ namespace FreeW.App.Avalonia.Tests;
 
 public sealed class AutoCorrectAsYouTypeTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AutoCorrect_and_undo_work_in_header_and_footer(bool footer)
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            var story = new HeaderFooter("I teh");
+            if (footer) doc.FinalSectionHeadersFooters.Footer = story;
+            else doc.FinalSectionHeadersFooters.Header = story;
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Avalonia.Size(816, 4000));
+            view.PlaceCaretInHeaderFooter(footer, 0, 5);
+            view.SimulateTextInputForTest(" ");
+            string Text() => (footer ? doc.FinalSectionHeadersFooters.Footer : doc.FinalSectionHeadersFooters.Header)!.PlainText;
+            Assert.Equal("I the ", Text());
+            Assert.Equal(6, view.HeaderFooterCaretInfo!.Value.Offset);
+            view.Undo();
+            Assert.Equal("I teh", Text());
+        });
+        Assert.True(ran);
+    }
+
     private static readonly HeadlessUnitTestSession Session =
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(FreeWHeadlessApp).Assembly);
 
