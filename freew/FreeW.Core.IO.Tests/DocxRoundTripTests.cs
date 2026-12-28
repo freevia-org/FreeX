@@ -6,6 +6,36 @@ namespace FreeW.Core.IO.Tests;
 
 public class DocxRoundTripTests
 {
+    [Fact]
+    public void SectionNoteNumbering_RoundTripsPartialAndExplicitDefaultOverrides()
+    {
+        var document = TextDocument.CreateEmpty();
+        document.Blocks.Clear();
+        document.FootnoteNumbering.NumberFormat = NoteNumberFormat.LowerRoman;
+        var paragraph = new Paragraph("section one")
+        {
+            SectionBreak = new Section(new PageSettings
+            {
+                FootnoteNumbering = new SectionNoteNumbering(NumberFormat: NoteNumberFormat.Decimal),
+                EndnoteNumbering = new SectionNoteNumbering(StartAt: 5)
+            })
+        };
+        document.Blocks.Add(paragraph);
+        document.Page.FootnoteNumbering = new SectionNoteNumbering(NumberRestart: NoteNumberRestart.Continuous);
+
+        var copy = RoundTrip(document);
+        copy.Sections[0].Page.FootnoteNumbering.Should().Be(new SectionNoteNumbering(NumberFormat: NoteNumberFormat.Decimal));
+        copy.Sections[0].Page.EndnoteNumbering.Should().Be(new SectionNoteNumbering(StartAt: 5));
+        copy.Page.FootnoteNumbering.Should().Be(new SectionNoteNumbering(NumberRestart: NoteNumberRestart.Continuous));
+        copy.FootnoteNumbering.NumberFormat.Should().Be(NoteNumberFormat.LowerRoman);
+
+        var xml = WriteDocumentXml(document);
+        XNamespace w = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+        var section = xml.Descendants(w + "sectPr").First();
+        section.Element(w + "footnotePr")!.Element(w + "numFmt")!.Attribute(w + "val")!.Value.Should().Be("decimal");
+        section.Element(w + "footnotePr")!.Element(w + "numStart").Should().BeNull();
+    }
+
     private sealed class CommandContext(TextDocument document) : IDocumentCommandContext
     {
         public TextDocument Document => document;

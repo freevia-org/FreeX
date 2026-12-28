@@ -15310,7 +15310,7 @@ public sealed partial class DocumentView : RichTextBox
         bool isFootnote,
         IReadOnlyList<int>? pageGroupIds = null)
     {
-        var options = isFootnote ? document.FootnoteNumbering : document.EndnoteNumbering;
+        var options = DocumentNoteRegionPlanner.ResolveNoteNumbering(document, isFootnote, noteId);
         var sequenceById = DocumentNoteRegionPlanner.ComputeSequenceById(document, isFootnote, pageGroupIds);
         var sequence = sequenceById.TryGetValue(noteId, out var resolvedSequence)
             ? resolvedSequence
@@ -15391,7 +15391,8 @@ public sealed partial class DocumentView : RichTextBox
     /// </summary>
     internal static void RenumberFootnoteMarksByPage(FlowDocument flow, DynamicDocumentPaginator paginator, TextDocument document)
     {
-        if (document.FootnoteNumbering.NumberRestart != NoteNumberRestart.EachPage)
+        if (document.FootnoteNumbering.NumberRestart != NoteNumberRestart.EachPage
+            && !document.Sections.Any(section => section.Page.FootnoteNumbering?.NumberRestart == NoteNumberRestart.EachPage))
             return;
         var marks = new List<(WpfRun Run, int FootnoteId, int Page)>();
         try

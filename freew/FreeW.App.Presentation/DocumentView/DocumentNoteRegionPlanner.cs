@@ -932,6 +932,38 @@ public static class DocumentNoteRegionPlanner
         var startAt = Math.Max(1, options.StartAt);
         IEnumerable<int> documentIds = isFootnote ? document.Footnotes.Keys : document.Endnotes.Keys;
         var locationById = ResolveReferenceLocationsById(document, isFootnote, documentIds.ToList());
+        var sections = document.Sections;
+        if (sections.Any(section => (isFootnote ? section.Page.FootnoteNumbering : section.Page.EndnoteNumbering) is not null))
+        {
+            var groupIds = pageGroupIds?.ToHashSet();
+            var ids = documentIds.OrderBy(id => locationById.TryGetValue(id, out var loc) ? loc.Order : int.MaxValue)
+                .ThenBy(id => id).ToList();
+            var result = new Dictionary<int, int>();
+            var next = startAt;
+            var previousSection = -1;
+            var enteredPageGroup = false;
+            foreach (var id in ids)
+            {
+                var located = locationById.TryGetValue(id, out var location);
+                var sectionIndex = located ? location.SectionIndex : sections.Count - 1;
+                var page = sections[Math.Clamp(sectionIndex, 0, sections.Count - 1)].Page;
+                var effective = (isFootnote ? page.FootnoteNumbering : page.EndnoteNumbering)?.Resolve(options) ?? options;
+                if (located && location.CustomMarkFollows)
+                {
+                    result[id] = 0;
+                    continue;
+                }
+                var inPage = groupIds?.Contains(id) == true;
+                if (previousSection < 0 || (previousSection != sectionIndex && effective.NumberRestart == NoteNumberRestart.EachSection)
+                    || (inPage && effective.NumberRestart == NoteNumberRestart.EachPage
+                        && (!enteredPageGroup || previousSection != sectionIndex)))
+                    next = Math.Max(1, effective.StartAt);
+                result[id] = next++;
+                enteredPageGroup |= inPage;
+                previousSection = sectionIndex;
+            }
+            return result;
+        }
         // Order by where each note's reference mark actually sits in reading order, not by the
         // internal id (ids are allocated by insertion order via NextFootnoteId()/NextEndnoteId(), which
         // drifts from reading order as soon as a note is inserted earlier in the text after a later one).
@@ -971,6 +1003,18 @@ public static class DocumentNoteRegionPlanner
             }
             return result;
         }
+    }
+
+    public static NoteNumberingOptions ResolveNoteNumbering(TextDocument document, bool isFootnote, int id)
+    {
+        var defaults = isFootnote ? document.FootnoteNumbering : document.EndnoteNumbering;
+        var sections = document.Sections;
+        if (!sections.Any(section => (isFootnote ? section.Page.FootnoteNumbering : section.Page.EndnoteNumbering) is not null))
+            return defaults;
+        var locations = ResolveReferenceLocationsById(document, isFootnote, [id]);
+        var index = locations.TryGetValue(id, out var location) ? location.SectionIndex : sections.Count - 1;
+        var page = sections[Math.Clamp(index, 0, sections.Count - 1)].Page;
+        return (isFootnote ? page.FootnoteNumbering : page.EndnoteNumbering)?.Resolve(defaults) ?? defaults;
     }
 
     /// <summary>Where one note's reference run was found: which section it lives in, plus its
@@ -1125,7 +1169,7 @@ public static class DocumentNoteRegionPlanner
                 ? resolvedSequence
                 : Math.Max(1, options.StartAt);
             var label = HasAutomaticReferenceMark(document, id, isFootnote)
-                ? ComputeDisplayNumber(sequence, options)
+                ? ComputeDisplayNumber(sequence, ResolveNoteNumbering(document, isFootnote, id))
                 : string.Empty;
             // Each note uses its own paragraph style when region metrics were requested.
             var perNote = metrics is not null;
