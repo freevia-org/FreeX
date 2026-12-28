@@ -27950,6 +27950,39 @@ public sealed partial class DocumentView : Control
         if (IsEditingLocked)
             return;
 
+        if (_shapeCaret is { } shapeCaret)
+        {
+            var tag = ProofingLanguageCatalog.NormalizeTag(languageTag);
+            if (CurrentShapeTextSelection is { } selected)
+            {
+                if (TryGetShapeTextTarget(shapeCaret.BlockIndex, shapeCaret.RunIndex, _activeShapeTextChildPath, out _, out var selectedShape)
+                    && IsValidShapeTextSelection(selectedShape, selected, shapeCaret.BlockIndex, shapeCaret.RunIndex)
+                    && CanEditShapeTextSelection(selectedShape, selected))
+                    ApplyShapeTextFormatting(f => f with { LanguageTag = tag });
+            }
+            else if (TryGetShapeTextTarget(shapeCaret.BlockIndex, shapeCaret.RunIndex, _activeShapeTextChildPath, out _, out var shape)
+                && shapeCaret.TextParagraphIndex >= 0 && shapeCaret.TextParagraphIndex < shape.TextParagraphs.Count)
+            {
+                var paragraph = shape.TextParagraphs[shapeCaret.TextParagraphIndex];
+                var offset = ShapeTextOffset(shape, shapeCaret);
+                var wordPlan = ProofingLanguageApplyPlanner.BuildForCaretWord(languageTag,
+                    shapeCaret.TextParagraphIndex, offset, paragraph.PlainText);
+                if (wordPlan.Ranges.Count > 0)
+                {
+                    var word = wordPlan.Ranges[0];
+                    SetShapeTextParagraphOffset(shapeCaret.TextParagraphIndex, word.StartOffset, false);
+                    SetShapeTextParagraphOffset(shapeCaret.TextParagraphIndex, word.EndOffset, true);
+                    try
+                    {
+                        if (CurrentShapeTextSelection is { } range && CanEditShapeTextSelection(shape, range))
+                            ApplyShapeTextFormatting(f => f with { LanguageTag = wordPlan.LanguageTag });
+                    }
+                    finally { SetShapeTextParagraphOffset(shapeCaret.TextParagraphIndex, offset, false); }
+                }
+            }
+            return;
+        }
+
         if ((_cellCaret is not null || SelectedCellRange is not null) && _nestedCaret is null)
         {
             var tag = ProofingLanguageCatalog.NormalizeTag(languageTag);
