@@ -1475,4 +1475,10 @@
   <data name="PrintSides_OneSided" xml:space="preserve"><value>One side</value></data>
   <data name="PrintSides_LongEdge" xml:space="preserve"><value>Both sides, long edge</value></data>
   <data name="PrintSides_ShortEdge" xml:space="preserve"><value>Both sides, short edge</value></data>
+  <data name="PrintProperties_Button" xml:space="preserve"><value>Printer properties</value></data>
+  <data name="PrintProperties_Loading" xml:space="preserve"><value>Loading properties...</value></data>
+  <data name="PrintProperties_Default" xml:space="preserve"><value>Use printer default</value></data>
+  <data name="PrintProperties_DefaultWithValue" xml:space="preserve"><value>Printer default ({0})</value></data>
+  <data name="PrintProperties_Empty" xml:space="preserve"><value>No additional printer options are available.</value></data>
+  <data name="PrintProperties_Unavailable" xml:space="preserve"><value>Printer properties could not be retrieved.</value></data>
 </root>

@@ -234,7 +234,8 @@ public sealed partial class MainWindow : Window
         _portablePrintWorkflow = new PortablePrintSubmissionWorkflow(_printService);
         _showPrintSelectionDialog = showPrintSelectionDialog ??
             ((owner, discovery, cancellationToken) =>
-                CupsPrintDialog.ShowAsync(owner, discovery, cancellationToken: cancellationToken));
+                CupsPrintDialog.ShowAsync(owner, discovery, printerOptions: _printService as IPlatformPrinterOptionsService,
+                    cancellationToken: cancellationToken));
         _restorePrintOwnerFocus = restorePrintOwnerFocus ?? RestorePrintOwnerFocus;
         _options = options ?? _optionsStore.Load();
         _savePrintPdf = saveSelectedPrintPdf is not null

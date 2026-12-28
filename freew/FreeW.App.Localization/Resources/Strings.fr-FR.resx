@@ -848,4 +848,10 @@
   <data name="PrintSides_OneSided" xml:space="preserve"><value>Recto</value></data>
   <data name="PrintSides_LongEdge" xml:space="preserve"><value>Recto verso, bord long</value></data>
   <data name="PrintSides_ShortEdge" xml:space="preserve"><value>Recto verso, bord court</value></data>
+  <data name="PrintProperties_Button" xml:space="preserve"><value>Propri&#233;t&#233;s de l'imprimante</value></data>
+  <data name="PrintProperties_Loading" xml:space="preserve"><value>Chargement des propri&#233;t&#233;s...</value></data>
+  <data name="PrintProperties_Default" xml:space="preserve"><value>Utiliser le r&#233;glage par d&#233;faut</value></data>
+  <data name="PrintProperties_DefaultWithValue" xml:space="preserve"><value>Valeur par d&#233;faut ({0})</value></data>
+  <data name="PrintProperties_Empty" xml:space="preserve"><value>Aucune option suppl&#233;mentaire n'est disponible.</value></data>
+  <data name="PrintProperties_Unavailable" xml:space="preserve"><value>Impossible de r&#233;cup&#233;rer les propri&#233;t&#233;s de l'imprimante.</value></data>
 </root>
