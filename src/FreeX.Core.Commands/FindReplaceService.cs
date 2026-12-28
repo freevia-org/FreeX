@@ -480,9 +480,27 @@ public static class FindReplaceService
         {
             newValue = BlankValue.Instance;
         }
-        else if (isDestinationTextFormatted)
+        else if (isDestinationTextFormatted || (cell.QuotePrefix && !cell.HasFormula))
         {
+            // A cell typed with a leading apostrophe stays text, as in Excel.
             newValue = new TextValue(newText);
+        }
+        else if (newText.Length > 1 && newText[0] == '=' && TryParseReplacementFormula(newText[1..]))
+        {
+            // Excel re-enters the replaced text, so "=..." becomes a formula.
+            newCell = cell.Clone();
+            newCell.FormulaText = newText[1..];
+            newCell.Value = BlankValue.Instance;
+            newCell.QuotePrefix = false;
+            return true;
+        }
+        else if (ReplacementErrorLiterals.FirstOrDefault(error => newText.Equals(error.Code, StringComparison.OrdinalIgnoreCase)) is { } typedError)
+        {
+            newValue = typedError;
+        }
+        else if (newText.Equals("TRUE", StringComparison.OrdinalIgnoreCase) || newText.Equals("FALSE", StringComparison.OrdinalIgnoreCase))
+        {
+            newValue = new BoolValue(newText.Equals("TRUE", StringComparison.OrdinalIgnoreCase));
         }
         else if (ExcelTextNumberParser.TryParse(newText, out var number, workbook?.Uses1904DateSystem ?? false))
         {
@@ -511,6 +529,25 @@ public static class FindReplaceService
         newCell.Value = newValue;
         newCell.FormulaText = null;
         return true;
+    }
+
+    private static readonly ErrorValue[] ReplacementErrorLiterals =
+    [
+        ErrorValue.NA, ErrorValue.DivByZero, ErrorValue.Value, ErrorValue.Ref,
+        ErrorValue.Name, ErrorValue.Null, ErrorValue.Num,
+    ];
+
+    private static bool TryParseReplacementFormula(string formula)
+    {
+        try
+        {
+            FreeX.Core.Formula.FormulaEvaluator.ParseFormula(formula);
+            return true;
+        }
+        catch (FreeX.Core.Formula.FormulaParseException)
+        {
+            return false;
+        }
     }
 
     private static bool TryCreateReplacementCommentCommand(
