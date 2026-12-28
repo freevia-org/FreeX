@@ -1524,6 +1524,44 @@ Normal {\highlight1 Yellow}\highlight0 Plain {\chcbpat2 Cyan}\chcbpat0 Clear}";
         restored.Body.Paragraphs[5].BulletKind.Should().Be(BulletKind.None);
     }
 
+    [Fact]
+    public void SerializeXamlPackage_PreservesMultiParagraphListItemsAcrossNestedLists()
+    {
+        static Paragraph Continuation(string text, int level) => new()
+        {
+            Level = level,
+            BulletSuppressed = true,
+            Runs = { new Run { Text = text } },
+        };
+
+        var body = new TextBody
+        {
+            Paragraphs =
+            {
+                Numbered("Parent", AutoNumType.ArabicPeriod, startAt: 3),
+                Continuation("Parent detail", 0),
+                Numbered("Child", AutoNumType.AlphaLcPeriod, level: 1),
+                Continuation("Child detail", 1),
+                Continuation("More parent detail", 0),
+                Numbered("Next", AutoNumType.ArabicPeriod),
+            },
+        };
+        var bytes = ExternalXamlClipboardPlanner.SerializeXamlPackage(
+            new InCanvasRichClipboardPayload(body, InCanvasTextEditPlanner.ExtractPlainText(body)));
+        var restored = ExternalXamlClipboardPlanner.TryParseXamlPackage(bytes);
+
+        restored.Should().NotBeNull();
+        var paragraphs = restored!.Body.Paragraphs;
+        paragraphs.Should().HaveCount(6);
+        foreach (var index in new[] { 1, 3, 4 })
+            paragraphs[index].BulletSuppressed.Should().BeTrue();
+        paragraphs[3].Level.Should().Be(1);
+        paragraphs[4].Level.Should().Be(0);
+        paragraphs[5].BulletKind.Should().Be(BulletKind.Auto);
+        paragraphs.Select(p => string.Concat(p.Runs.Select(r => r.Text))).Should().Equal(
+            "Parent", "Parent detail", "Child", "Child detail", "More parent detail", "Next");
+    }
+
     private static Paragraph Numbered(
         string text,
         AutoNumType type,
