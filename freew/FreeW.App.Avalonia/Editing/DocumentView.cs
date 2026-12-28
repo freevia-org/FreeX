@@ -11961,7 +11961,7 @@ public sealed partial class DocumentView : Control
             return (pageY, xOffset);
         }
 
-        foreach (var id in ids)
+        foreach (var (id, index) in ids.Select((id, index) => (id, index)))
         {
             var note = _doc.Endnotes[id];
             var blocks = NoteStory.GetBlocks(note.Content, note.StoryBlocks);
@@ -11969,9 +11969,36 @@ public sealed partial class DocumentView : Control
             var options = DocumentNoteRegionPlanner.ResolveNoteNumbering(_doc, false, id);
             var number = note.HasAutomaticReferenceMark
                 ? ComputeNoteDisplayNumber(sequences.GetValueOrDefault(id, Math.Max(1, options.StartAt)), options) : string.Empty;
-            var end = LayoutNoteStory(number, blocks, left, previousEnd, width, true, PlaceLine);
+            double end;
+            if (blocks.Any(block => block is Table))
+            {
+                var project = CreateNoteFragmentProjector(isFootnote: false);
+                var measure = CreateNoteFragmentProjector(trackSources: false, isFootnote: false);
+                var remaining = Math.Max(1, CurrentSectionTextHeight - _layoutContentY % _layoutTextAreaHeight
+                    - (firstLine ? EndnoteAfterBodyGap + EndnoteSeparatorToTextGap : 0));
+                var plan = DocumentNoteRegionPlanner.BuildFootnoteContinuation(_doc, [id], 1, width,
+                    remaining, Math.Max(1, CurrentSectionTextHeight - EndnoteSeparatorToTextGap),
+                    atomicEquations: true, preserveTables: true, isFootnote: false,
+                    includeRun: run => CurrentReviewDisplayPolicy.RevisionDecision(run.Revision).IsTextVisible,
+                    displayText: ResolveNoteRunDisplayText,
+                    measureFragment: fragment => fragment.TableSlice is { } slice
+                        ? LayoutNoteStory(fragment.Label ?? string.Empty, [CreateContinuationTable(fragment, slice, measure)], 0, 0, width, false)
+                        : LayoutNoteContentCore(fragment.Label ?? string.Empty, measure(fragment), 0, 0, width, false));
+                end = previousEnd;
+                foreach (var fragment in plan.Pages.SelectMany(page => page.Fragments))
+                {
+                    var placement = PlaceLine(end, fragment.EstimatedHeightDip);
+                    var label = fragment.StartsNote ? number : string.Empty;
+                    end = fragment.TableSlice is { } slice
+                        ? LayoutNoteStory(label, [CreateContinuationTable(fragment, slice, project)], left + placement.XOffset, placement.Y, width, true)
+                        : LayoutNoteContentCore(label, project(fragment), left + placement.XOffset, placement.Y, width, true);
+                }
+            }
+            else
+                end = LayoutNoteStory(number, blocks, left, previousEnd, width, true, PlaceLine);
             _layoutContentY += Math.Max(0, end - previousEnd);
             previousEnd = end;
+            if (index < ids.Count - 1) _layoutContentY += EndnoteInterNoteSpacing;
         }
     }
 
