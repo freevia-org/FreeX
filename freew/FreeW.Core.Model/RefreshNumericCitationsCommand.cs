@@ -8,11 +8,11 @@ public sealed class RefreshNumericCitationsCommand : IDocumentCommand
     public string Label => "Renumber Citations";
     public int EstimatedBytes => 128 + (_changes?.Count ?? 0) * 96;
 
-    public void Apply(IDocumentCommandContext context)
+    public bool HasEffect(IDocumentCommandContext context)
     {
         var document = context.Document;
         if (document.BibliographyStyle is not (CitationStyle.Ieee or CitationStyle.Vancouver))
-            return;
+            return false;
         _changes ??= DocumentFieldStories.Enumerate(document)
             .SelectMany(story => story.Paragraph.Runs)
             .Where(run => run.ComplexField is { Keyword: "CITATION", IsLocked: false })
@@ -21,7 +21,13 @@ public sealed class RefreshNumericCitationsCommand : IDocumentCommand
                 After: Citations.ResolveCitationField(document, run.ComplexField!, run.Text)))
             .Where(change => change.Before != change.After)
             .ToList();
-        foreach (var (run, _, after) in _changes)
+        return _changes.Count > 0;
+    }
+
+    public void Apply(IDocumentCommandContext context)
+    {
+        if (!HasEffect(context)) return;
+        foreach (var (run, _, after) in _changes!)
             run.Text = after;
     }
 
