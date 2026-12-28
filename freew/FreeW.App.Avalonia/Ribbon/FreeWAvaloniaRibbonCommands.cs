@@ -509,8 +509,6 @@ internal static class FreeWAvaloniaRibbonCommands
         return FreeWRibbonExecutionProfile.Build(r).Registry;
     }
 
-    private const double ParagraphSpacingTogglePoints = 12.0;
-
     private static void ChangeListLevel(DocumentView editor, bool demote)
     {
         if (editor.GetCaretFormatting().Paragraph.ListKind == ListKind.None)
@@ -520,18 +518,6 @@ internal static class FreeWAvaloniaRibbonCommands
             editor.IncreaseIndent();
         else
             editor.DecreaseIndent();
-    }
-
-    private static void ToggleSpaceBefore(DocumentView editor)
-    {
-        var paragraph = editor.GetCaretFormatting().Paragraph;
-        editor.SetSpaceBefore(paragraph.SpaceBeforePt > 0 ? 0 : ParagraphSpacingTogglePoints);
-    }
-
-    private static void ToggleSpaceAfter(DocumentView editor)
-    {
-        var paragraph = editor.GetCaretFormatting().Paragraph;
-        editor.SetSpaceAfter(paragraph.SpaceAfterPt > 0 ? 0 : ParagraphSpacingTogglePoints);
     }
 
     private static IRibbonCommand HeaderFooterSlotCommand(
@@ -1347,8 +1333,8 @@ internal static class FreeWAvaloniaRibbonCommands
             AlignJustify: new ActionRibbonCommand(() => editor.SetAlignment(TextAlignment.Justify)),
             IncreaseIndent: editor.IncreaseIndent,
             DecreaseIndent: editor.DecreaseIndent,
-            ToggleSpaceBefore: () => ToggleSpaceBefore(editor),
-            ToggleSpaceAfter: () => ToggleSpaceAfter(editor),
+            ToggleSpaceBefore: () => editor.ToggleSpaceBefore(),
+            ToggleSpaceAfter: () => editor.ToggleSpaceAfter(),
             ToggleKeepWithNext: editor.ToggleKeepWithNext,
             ToggleKeepLinesTogether: editor.ToggleKeepLinesTogether,
             ToggleWidowControl: editor.ToggleWidowControl,
