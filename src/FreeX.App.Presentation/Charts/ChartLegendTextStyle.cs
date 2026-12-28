@@ -23,6 +23,11 @@ public static class ChartLegendTextStyle
         return null;
     }
 
+    public static ChartLegendEntryModel? Entry(ChartModel chart, LegendEntry entry) =>
+        entry.TrendlineLegendIndex is { } index
+            ? chart.LegendEntries.FirstOrDefault(e => e.Index == index)
+            : Entry(chart, entry.SeriesIndex, entry.IsTrendline);
+
     public static double FontSize(ChartModel chart, ChartLegendEntryModel? entry)
     {
         if (entry?.TextFontSize is { } size && double.IsFinite(size) && size > 0)
@@ -59,6 +64,18 @@ public static class ChartLegendTextStyle
         }
         var length = low == starts.Length ? label.Length : starts[low];
         return label[..length] + ellipsis;
+    }
+
+    public static string? FontFamily(ChartModel chart, ChartLegendEntryModel? entry, WorkbookTheme theme)
+    {
+        var family = entry?.TextFontFamily ?? chart.LegendFontFamily;
+        return family switch
+        {
+            "+mj-lt" => theme.MajorFontName,
+            "+mn-lt" => theme.MinorFontName,
+            _ when string.IsNullOrWhiteSpace(family) || family.StartsWith("+", StringComparison.Ordinal) => null,
+            _ => family
+        };
     }
 
     public static bool Bold(ChartModel chart, ChartLegendEntryModel? entry) => entry?.TextBold ?? chart.LegendBold ?? false;

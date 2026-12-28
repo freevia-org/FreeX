@@ -341,14 +341,6 @@ public sealed class PasteSpecialCellsCommand : IWorkbookCommand, IEstimatesMemor
         // clobbering an existing cell's own explicit formatting with an unrelated row/column default.
         if (existingCell is null)
             existing.StyleId = sheet.GetStyleOnly(destination.Row, destination.Col) ?? existing.StyleId;
-        var result = ApplyOperation(existing.Value, sourceCell.Value, _options.Operation, workbook.Uses1904DateSystem);
-        if (result is null)
-        {
-            cell = existing;
-            return false;
-        }
-
-        existing.Value = result;
         var formulaSource = sourceCell;
         if (_tiledDestinations is not null && _options.CombineSourceFormulas &&
             sourceCell.FormulaText is { } sourceFormula)
@@ -378,9 +370,23 @@ public sealed class PasteSpecialCellsCommand : IWorkbookCommand, IEstimatesMemor
                 ?? sourceFormula;
         }
 
-        existing.FormulaText = _options.CombineFormulas
-            ? BuildCombinedFormula(existingCell?.FormulaText, existingCell?.Value, formulaSource, _options.Operation, _options.CombineSourceFormulas)
-            : null;
+        if (!PasteArithmetic.TryCombine(
+                _options.CombineFormulas ? existingCell?.FormulaText : null,
+                existing.Value,
+                _options.CombineFormulas && _options.CombineSourceFormulas ? formulaSource.FormulaText : null,
+                sourceCell.Value,
+                sourceValueIsFormulaResult: sourceCell.FormulaText is not null,
+                _options.Operation,
+                workbook.Uses1904DateSystem,
+                out var result,
+                out var combinedFormula))
+        {
+            cell = existing;
+            return false;
+        }
+
+        existing.Value = result;
+        existing.FormulaText = combinedFormula;
         if (_options.ContentKind == PasteSpecialContentKind.ValuesAndNumberFormats)
             existing.StyleId = MergeNumberFormat(workbook, existing.StyleId, sourceCell.StyleId);
 
@@ -404,10 +410,10 @@ public sealed class PasteSpecialCellsCommand : IWorkbookCommand, IEstimatesMemor
 
         string? left = destinationFormula is not null
             ? "(" + destinationFormula + ")"
-            : LiteralOperand(destinationConstant);
+            : LiteralOperand(destinationConstant, valueIsFormulaResult: false);
         string? right = sourceFormula is not null
             ? "(" + sourceFormula + ")"
-            : LiteralOperand(sourceCell.Value);
+            : LiteralOperand(sourceCell.Value, valueIsFormulaResult: sourceCell.FormulaText is not null);
         if (left is null || right is null)
             return null;
 
@@ -422,13 +428,13 @@ public sealed class PasteSpecialCellsCommand : IWorkbookCommand, IEstimatesMemor
         return op == '\0' ? null : left + op + right;
     }
 
-    private static string? LiteralOperand(ScalarValue? value) => value switch
-    {
-        null or BlankValue => "0",
-        NumberValue number when double.IsFinite(number.Value) => number.Value.ToString("R", System.Globalization.CultureInfo.InvariantCulture),
-        DateTimeValue date => date.Value.ToString("R", System.Globalization.CultureInfo.InvariantCulture),
-        _ => null
-    };
+    private static string? LiteralOperand(ScalarValue? value, bool valueIsFormulaResult) =>
+        PasteArithmetic.Classify(value ?? BlankValue.Instance, valueIsFormulaResult, uses1904DateSystem: false, out var number) switch
+        {
+            PasteArithmetic.OperandKind.Blank => "0",
+            PasteArithmetic.OperandKind.Number when double.IsFinite(number) => number.ToString("R", System.Globalization.CultureInfo.InvariantCulture),
+            _ => null
+        };
 
     private static StyleId MergeNumberFormat(Workbook workbook, StyleId destinationStyleId, StyleId sourceStyleId)
     {
@@ -440,8 +446,6 @@ public sealed class PasteSpecialCellsCommand : IWorkbookCommand, IEstimatesMemor
     private static bool IsBlank(Cell cell) =>
         cell.FormulaText is null && cell.Value is BlankValue;
 
-    private static ScalarValue? ApplyOperation(ScalarValue destination, ScalarValue source, PasteSpecialOperation operation, bool uses1904DateSystem) =>
-        PasteArithmetic.ApplyOperation(destination, source, operation, uses1904DateSystem);
 }
 
 /// <summary>
@@ -452,15 +456,94 @@ public sealed class PasteSpecialCellsCommand : IWorkbookCommand, IEstimatesMemor
 /// </summary>
 internal static class PasteArithmetic
 {
+    internal enum OperandKind { Blank, Number, Other }
+
     /// <summary>
-    /// Applies the Paste Special arithmetic operation, matching Excel: a non-numeric, non-blank,
-    /// non-error operand (text) leaves the destination cell entirely unchanged rather than producing
-    /// a #VALUE! error, and a blank source combined with a blank destination stays blank rather than
-    /// materializing a literal 0. Errors, unlike text, are "poison" values that propagate through
-    /// arithmetic everywhere else in Excel, so either operand being an error makes the result that
-    /// same error (destination/left operand checked first, matching Excel's left-to-right evaluation
-    /// order) rather than being treated as a no-op. Returns null to signal "leave the destination
-    /// cell unchanged".
+    /// How Excel (COM-verified) treats one side of a Paste Special operation that is not a live
+    /// formula: blank counts as 0, a number, date or numeric text is a number, and anything else
+    /// (non-numeric text, TRUE/FALSE, an error) makes the whole cell a no-op. The one exception is a
+    /// Values paste of a formula that returned TRUE/FALSE, which Excel counts as 1/0.
+    /// </summary>
+    internal static OperandKind Classify(ScalarValue value, bool valueIsFormulaResult, bool uses1904DateSystem, out double number)
+    {
+        number = 0;
+        switch (value)
+        {
+            case BlankValue:
+                return OperandKind.Blank;
+            case NumberValue n:
+                number = n.Value;
+                return OperandKind.Number;
+            case DateTimeValue d:
+                number = d.Value;
+                return OperandKind.Number;
+            case BoolValue b when valueIsFormulaResult:
+                number = b.Value ? 1 : 0;
+                return OperandKind.Number;
+            case TextValue t when ExcelTextNumberParser.TryParse(t.Value, out var parsed, uses1904DateSystem):
+                number = parsed;
+                return OperandKind.Number;
+            default:
+                return OperandKind.Other;
+        }
+    }
+
+    /// <summary>
+    /// Excel's Paste Special operation for one destination cell (COM-verified across every pairing of
+    /// number, numeric text, text, blank, TRUE, error and formula on either side). A live formula on
+    /// either side is always combined as text (<c>=(dest)+(source)</c>), whatever it evaluates to;
+    /// otherwise a non-numeric constant on either side, or blank on both, leaves the cell untouched.
+    /// Returns false for "leave the destination unchanged".
+    /// </summary>
+    internal static bool TryCombine(
+        string? destinationFormula,
+        ScalarValue destinationValue,
+        string? sourceFormula,
+        ScalarValue sourceValue,
+        bool sourceValueIsFormulaResult,
+        PasteSpecialOperation operation,
+        bool uses1904DateSystem,
+        out ScalarValue result,
+        out string? formula)
+    {
+        result = destinationValue;
+        formula = null;
+        var destinationKind = destinationFormula is null
+            ? Classify(destinationValue, valueIsFormulaResult: false, uses1904DateSystem, out _)
+            : OperandKind.Number;
+        var sourceKind = sourceFormula is null
+            ? Classify(sourceValue, sourceValueIsFormulaResult, uses1904DateSystem, out _)
+            : OperandKind.Number;
+        if (destinationKind == OperandKind.Other || sourceKind == OperandKind.Other)
+            return false;
+        if (destinationFormula is null && sourceFormula is null &&
+            destinationKind == OperandKind.Blank && sourceKind == OperandKind.Blank)
+            return false;
+
+        var computed = ApplyOperation(destinationValue, sourceValue, operation, uses1904DateSystem);
+        if (destinationFormula is null && sourceFormula is null)
+        {
+            if (computed is null)
+                return false;
+            result = computed;
+            return true;
+        }
+
+        var sourceCell = Cell.FromValue(sourceValue);
+        sourceCell.FormulaText = sourceFormula ?? (sourceValueIsFormulaResult ? string.Empty : null);
+        formula = PasteSpecialCellsCommand.BuildCombinedFormula(
+            destinationFormula, destinationValue, sourceCell, operation, useSourceFormula: sourceFormula is not null);
+        if (formula is null)
+            return false;
+        // The workbook recalculates the combined formula; this is only the best immediate guess.
+        result = computed ?? ErrorValue.Value;
+        return true;
+    }
+
+    /// <summary>
+    /// The numeric result of a Paste Special operation on two values. <see cref="TryCombine"/> decides
+    /// first whether Excel changes the cell at all; this only computes the value, with an error
+    /// operand (a formula's result) carried through. Returns null when there is no numeric result.
     /// </summary>
     public static ScalarValue? ApplyOperation(ScalarValue destination, ScalarValue source, PasteSpecialOperation operation, bool uses1904DateSystem)
     {

@@ -23,6 +23,16 @@ public readonly record struct LinearGradientEndpointPlan(
 /// <summary>Expands DrawingML gradients into renderer-neutral stops and endpoints.</summary>
 public static class GradientFillRenderPlanner
 {
+    public static GradientRenderPoint RadialCenter(ResolvedFill.Gradient gradient)
+    {
+        if (gradient.FocusRect is not { } rect)
+            return new GradientRenderPoint(0.5, 0.5);
+
+        return new GradientRenderPoint(
+            Math.Clamp((rect.Left + 1 - rect.Right) / 2, 0, 1),
+            Math.Clamp((rect.Top + 1 - rect.Bottom) / 2, 0, 1));
+    }
+
     public static GradientRenderPoint InShapeBounds(GradientRenderPoint point, LayoutRect bounds) =>
         new(bounds.X + point.X * Math.Max(bounds.Width, 1),
             bounds.Y + point.Y * Math.Max(bounds.Height, 1));

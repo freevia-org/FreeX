@@ -146,7 +146,7 @@ public sealed class R32_MoveCopyRangeMergedCellTests
     }
 
     [Fact]
-    public void Copy_ContainedSourceMergeThatAlsoOverlapsDestination_RemainsExempt()
+    public void Copy_ContainedSourceMergeThatAlsoOverlapsDestination_IsRejectedWithoutMutation()
     {
         var workbook = new Workbook("test");
         var sheet = workbook.AddSheet("Sheet1");
@@ -165,16 +165,55 @@ public sealed class R32_MoveCopyRangeMergedCellTests
 
         var outcome = command.Apply(ctx);
 
-        outcome.Success.Should().BeTrue(outcome.ErrorMessage);
-        var translated = new GridRange(
-            new CellAddress(sheet.Id, 1, 3),
-            new CellAddress(sheet.Id, 1, 6));
-        sheet.MergedRegions.Should().Equal(source, translated);
-
-        command.Revert(ctx);
-
+        outcome.Success.Should().BeFalse();
+        outcome.ErrorMessage.Should().Be("Cannot copy a range that intersects merged cells.");
         sheet.MergedRegions.Should().Equal(source);
         sheet.GetCell(source.Start)!.Value.Should().Be(new TextValue("overlap"));
+        sheet.GetCell(new CellAddress(sheet.Id, 1, 5)).Should().BeNull();
+    }
+
+    [Fact]
+    public void Copy_OverlappingDestinationThatContainsSourceMerge_IsRejectedBeforeWriting()
+    {
+        var workbook = new Workbook("test");
+        var sheet = workbook.AddSheet("Sheet1");
+        var ctx = new TestCommandContext(workbook);
+        var a1 = new CellAddress(sheet.Id, 1, 1);
+        var b1 = new CellAddress(sheet.Id, 1, 2);
+        var c1 = new CellAddress(sheet.Id, 1, 3);
+        var merge = new GridRange(a1, b1);
+        sheet.AddMergedRegion(merge);
+        sheet.SetCell(a1, Cell.FromValue(new TextValue("source")));
+        sheet.SetCell(c1, Cell.FromValue(new TextValue("destination")));
+
+        var command = new CopyRangeCommand(sheet.Id, merge, b1);
+        var outcome = command.Apply(ctx);
+
+        outcome.Success.Should().BeFalse();
+        sheet.MergedRegions.Should().Equal(merge);
+        sheet.GetCell(a1)!.Value.Should().Be(new TextValue("source"));
+        sheet.GetCell(b1).Should().BeNull();
+        sheet.GetCell(c1)!.Value.Should().Be(new TextValue("destination"));
+    }
+
+    [Fact]
+    public void Copy_SameRangeWithMerge_RemainsNoOp()
+    {
+        var workbook = new Workbook("test");
+        var sheet = workbook.AddSheet("Sheet1");
+        var ctx = new TestCommandContext(workbook);
+        var a1 = new CellAddress(sheet.Id, 1, 1);
+        var merge = new GridRange(a1, new CellAddress(sheet.Id, 1, 2));
+        sheet.AddMergedRegion(merge);
+        sheet.SetCell(a1, Cell.FromValue(new TextValue("source")));
+
+        var command = new CopyRangeCommand(sheet.Id, merge, a1);
+        var outcome = command.Apply(ctx);
+
+        outcome.Success.Should().BeTrue(outcome.ErrorMessage);
+        command.Revert(ctx);
+        sheet.MergedRegions.Should().Equal(merge);
+        sheet.GetCell(a1)!.Value.Should().Be(new TextValue("source"));
     }
 
     [Fact]

@@ -65,6 +65,36 @@ public sealed class ChartLegendFormatPaneTests
         chart.LegendEntries.Single().TextBold.Should().BeFalse();
     }
 
+    [Fact]
+    public void Clearing_font_family_restores_inheritance_and_undo_restores_overrides()
+    {
+        var workbook = new Workbook("test");
+        var sheet = workbook.AddSheet("Sheet1");
+        var chart = new ChartModel
+        {
+            Type = ChartType.Column,
+            LegendFontFamily = "Arial",
+            LegendEntries = [new ChartLegendEntryModel(0, null, TextFontFamily: "Courier New")]
+        };
+        sheet.Charts.Add(chart);
+        var context = new CommandContext(workbook);
+        var legend = new ChartElementRef(ChartElementKind.Legend);
+        var entry = ChartElementRef.ForLegendEntry(0);
+        var clearEntry = new SetChartLayoutCommand(sheet.Id, chart.Id,
+            ChartFormatPanePlanner.Plan(chart, entry, ChartFormatPanePlanner.RowLegendFontFamily, "")!);
+        clearEntry.Apply(context).Success.Should().BeTrue();
+        chart.LegendEntries.Single().TextFontFamily.Should().BeNull();
+        chart.LegendFontFamily.Should().Be("Arial");
+        var clearLegend = new SetChartLayoutCommand(sheet.Id, chart.Id,
+            ChartFormatPanePlanner.Plan(chart, legend, ChartFormatPanePlanner.RowLegendFontFamily, "")!);
+        clearLegend.Apply(context).Success.Should().BeTrue();
+        chart.LegendFontFamily.Should().BeNull();
+        clearLegend.Revert(context);
+        clearEntry.Revert(context);
+        chart.LegendFontFamily.Should().Be("Arial");
+        chart.LegendEntries.Single().TextFontFamily.Should().Be("Courier New");
+    }
+
     private sealed class CommandContext(Workbook workbook) : ICommandContext
     {
         public Workbook Workbook { get; } = workbook;

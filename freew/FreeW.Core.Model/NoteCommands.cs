@@ -256,8 +256,8 @@ public sealed class SetNoteNumberingOptionsCommand(
     int endnoteStartAt,
     NoteNumberRestart endnoteRestart) : IDocumentCommand
 {
-    private (NoteNumberFormat Format, int StartAt, NoteNumberRestart Restart) _previousFootnote;
-    private (NoteNumberFormat Format, int StartAt, NoteNumberRestart Restart) _previousEndnote;
+    private (NoteNumberFormat Format, int StartAt, NoteNumberRestart Restart, NoteNumberFormatSource? Source) _previousFootnote;
+    private (NoteNumberFormat Format, int StartAt, NoteNumberRestart Restart, NoteNumberFormatSource? Source) _previousEndnote;
     private bool _applied;
 
     public string Label => "Footnote and Endnote Options";
@@ -286,11 +286,13 @@ public sealed class SetNoteNumberingOptionsCommand(
             _previousEndnote.Format,
             _previousEndnote.StartAt,
             _previousEndnote.Restart);
+        if (_previousFootnote.Source is { } footSource) context.Document.FootnoteNumbering.SetFormatSource(footSource);
+        if (_previousEndnote.Source is { } endSource) context.Document.EndnoteNumbering.SetFormatSource(endSource);
         _applied = false;
     }
 
-    private static (NoteNumberFormat, int, NoteNumberRestart) Snapshot(NoteNumberingOptions options) =>
-        (options.NumberFormat, options.StartAt, options.NumberRestart);
+    private static (NoteNumberFormat, int, NoteNumberRestart, NoteNumberFormatSource?) Snapshot(NoteNumberingOptions options) =>
+        (options.NumberFormat, options.StartAt, options.NumberRestart, options.FormatSource);
 
     private static void Apply(
         NoteNumberingOptions options,

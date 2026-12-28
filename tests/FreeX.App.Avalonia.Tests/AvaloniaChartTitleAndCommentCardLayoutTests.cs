@@ -208,7 +208,8 @@ public sealed class AvaloniaChartTitleAndCommentCardLayoutTests
                 Type = ChartType.Column,
                 ShowLegend = true,
                 LegendBold = true,
-                LegendEntries = [new ChartLegendEntryModel(1, null, false, true, 17, new CellColor(210, 20, 40))],
+                LegendFontFamily = "+mn-lt",
+                LegendEntries = [new ChartLegendEntryModel(1, null, false, true, 17, new CellColor(210, 20, 40), TextFontFamily: "Courier New")],
             };
             var request = new ChartLayoutRequest
             {
@@ -226,11 +227,47 @@ public sealed class AvaloniaChartTitleAndCommentCardLayoutTests
                 .Render(ChartLayoutEngine.Layout(request), 380, 240);
             var first = canvas.Children.OfType<TextBlock>().Single(item => item.Text == "First");
             var second = canvas.Children.OfType<TextBlock>().Single(item => item.Text == "Second");
+            first.FontFamily.Name.Should().Be(WorkbookTheme.Office.MinorFontName);
+            second.FontFamily.Name.Should().Be("Courier New");
             first.FontWeight.Should().Be(FontWeight.Bold);
             second.FontWeight.Should().Be(FontWeight.Normal);
             second.FontStyle.Should().Be(FontStyle.Italic);
             second.FontSize.Should().Be(17);
             ((ISolidColorBrush)second.Foreground!).Color.Should().Be(Color.FromRgb(210, 20, 40));
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task TrendlineLegend_UsesItsOwnTextFormatting()
+    {
+        await Session.Dispatch(() =>
+        {
+            var chart = new ChartModel
+            {
+                Type = ChartType.Line,
+                ShowLegend = true,
+                ShowLinearTrendline = true,
+                LegendEntries = [new ChartLegendEntryModel(2, null, TextBold: true, TextFontFamily: "Courier New")]
+            };
+            var request = new ChartLayoutRequest
+            {
+                Chart = chart,
+                Categories = ["A", "B"],
+                Series =
+                [
+                    new ChartSeriesData { SeriesIndex = 0, Name = "First", Values = [1, 2] },
+                    new ChartSeriesData { SeriesIndex = 1, Name = "Second", Values = [2, 3] }
+                ],
+                PlotArea = new PlotRect(30, 20, 300, 180),
+                TextMeasurer = new AvaloniaTextMeasurer()
+            };
+            var canvas = new AvaloniaChartRenderer(chart, WorkbookTheme.Office)
+                .Render(ChartLayoutEngine.Layout(request), 380, 240);
+            var firstTrend = canvas.Children.OfType<TextBlock>().Single(item => item.Text == "Linear (First)");
+            var secondTrend = canvas.Children.OfType<TextBlock>().Single(item => item.Text == "Linear (Second)");
+            firstTrend.FontFamily.Name.Should().Be("Courier New");
+            firstTrend.FontWeight.Should().Be(FontWeight.Bold);
+            secondTrend.FontWeight.Should().Be(FontWeight.Normal);
         }, CancellationToken.None);
     }
 

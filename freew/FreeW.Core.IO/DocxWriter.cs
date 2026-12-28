@@ -10095,8 +10095,10 @@ public static partial class DocxWriter
     {
         if (options is null) return null;
         var pr = new XElement(W + localName);
+        if (options.Placement is { } placement)
+            pr.Add(BuildFootnotePosition(placement));
         if (options.NumberFormat is { } format)
-            pr.Add(new XElement(W + "numFmt", new XAttribute(W + "val", NoteNumberFormatToOoxml(format))));
+            pr.Add(BuildNoteNumberFormat(format, options.FormatSource));
         if (options.StartAt is { } start)
             pr.Add(new XElement(W + "numStart", new XAttribute(W + "val", start)));
         if (options.NumberRestart is { } restart)
@@ -10110,13 +10112,28 @@ public static partial class DocxWriter
             return null;
 
         var pr = new XElement(W + localName);
+        if (localName == "endnotePr" && options.EndnotePlacement is { } endnotePlacement)
+            pr.Add(new XElement(W + "pos", new XAttribute(W + "val",
+                endnotePlacement == EndnotePlacement.SectionEnd ? "sectEnd" : "docEnd")));
+        else if (localName == "footnotePr" && options.Placement is { } placement)
+            pr.Add(BuildFootnotePosition(placement));
         if (options.NumberFormat != NoteNumberFormat.Decimal)
-            pr.Add(new XElement(W + "numFmt", new XAttribute(W + "val", NoteNumberFormatToOoxml(options.NumberFormat))));
+            pr.Add(BuildNoteNumberFormat(options.NumberFormat, options.FormatSource));
         if (options.StartAt != 1)
             pr.Add(new XElement(W + "numStart", new XAttribute(W + "val", options.StartAt)));
         if (options.NumberRestart != NoteNumberRestart.Continuous)
             pr.Add(new XElement(W + "numRestart", new XAttribute(W + "val", NoteNumberRestartToOoxml(options.NumberRestart))));
         return pr;
+    }
+
+    private static XElement BuildFootnotePosition(FootnotePlacement placement) =>
+        new(W + "pos", new XAttribute(W + "val", placement == FootnotePlacement.BeneathText ? "beneathText" : "pageBottom"));
+
+    private static XElement BuildNoteNumberFormat(NoteNumberFormat format, NoteNumberFormatSource? source)
+    {
+        var element = new XElement(W + "numFmt", new XAttribute(W + "val", source?.Value ?? NoteNumberFormatToOoxml(format)));
+        if (source?.Format is { } pattern) element.Add(new XAttribute(W + "format", pattern));
+        return element;
     }
 
     private static string NoteNumberFormatToOoxml(NoteNumberFormat fmt) => fmt switch
@@ -10126,6 +10143,14 @@ public static partial class DocxWriter
         NoteNumberFormat.LowerLetter => "lowerLetter",
         NoteNumberFormat.UpperLetter => "upperLetter",
         NoteNumberFormat.Chicago => "chicago",
+        NoteNumberFormat.DecimalZero => "decimalZero",
+        NoteNumberFormat.Hex => "hex",
+        NoteNumberFormat.Ordinal => "ordinal",
+        NoteNumberFormat.NumberInDash => "numberInDash",
+        NoteNumberFormat.None => "none",
+        NoteNumberFormat.DecimalFullWidth => "decimalFullWidth",
+        NoteNumberFormat.HindiNumbers => "hindiNumbers",
+        NoteNumberFormat.ThaiNumbers => "thaiNumbers",
         _ => "decimal"
     };
 
@@ -10449,6 +10474,23 @@ public static partial class DocxWriter
                     continue;
                 }
 
+                // A single structured contributor can be edited without discarding Word's
+                // unmodeled person metadata (for example Suffix or an extension attribute).
+                // Do not match people by position when the list shape changes.
+                if (existing.Count == 1 && before.Count == 1 && after.Count == 1
+                    && ((original.Name == B + "Author"
+                            && IsSinglePersonRole(existing[0]) && IsSinglePersonRole(before[0])
+                            && IsSinglePersonRole(after[0]))
+                        || (name == B + "NameList" && existing[0].Elements(B + "Person").Count() == 1
+                            && before[0].Elements(B + "Person").Count() == 1
+                            && after[0].Elements(B + "Person").Count() == 1)
+                        || (original.Name == B + "NameList" && name == B + "Person"
+                            && existing[0].HasElements && before[0].HasElements && after[0].HasElements)))
+                {
+                    OverlayChanges(existing[0], before[0], after[0]);
+                    continue;
+                }
+
                 if (existing.Count > 0)
                 {
                     existing[0].AddBeforeSelf(after.Select(element => new XElement(element)));
@@ -10466,6 +10508,10 @@ public static partial class DocxWriter
                 }
             }
         }
+
+        static bool IsSinglePersonRole(XElement role) =>
+            role.Elements(B + "NameList").Count() == 1
+            && role.Element(B + "NameList")!.Elements(B + "Person").Count() == 1;
 
         static void AddBibliographyField(XElement parent, string localName, string? value)
         {

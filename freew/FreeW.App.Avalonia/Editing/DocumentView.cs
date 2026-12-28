@@ -8557,7 +8557,8 @@ public sealed partial class DocumentView : Control
         {
             BuildFootnoteItems();
             var pagesBeforeEndnotes = _pageCount;
-            BuildEndnoteItems();
+            if (_doc.EndnoteNumbering.EndnotePlacement != EndnotePlacement.SectionEnd)
+                BuildEndnoteItems();
             // Endnotes can create additional physical pages after body/footnote pagination.
             // Feed that count back through layout because NUMPAGES itself can change wrapping.
             var extraPages = _pageCount - pagesBeforeEndnotes;
@@ -9444,10 +9445,21 @@ public sealed partial class DocumentView : Control
         _flowBalanceRequests.Clear();
         _flowMinimumHeights.Clear();
         _surfacePlan.PageStack?.Reset();
+        var sectionEndnotes = _surfacePlan.IsPrintLayout && _doc.EndnoteNumbering.EndnotePlacement == EndnotePlacement.SectionEnd
+            ? DocumentNoteRegionPlanner.EndnotesBySection(_doc) : null;
+        var endnoteSequences = sectionEndnotes is null ? null : DocumentNoteRegionPlanner.ComputeSequenceById(_doc, false);
+        var finishedEndnoteSections = new HashSet<int>();
+        void FinishSectionEndnotes()
+        {
+            if (sectionEndnotes is not null && finishedEndnoteSections.Add(_layoutSectionIndex)
+                && sectionEndnotes.TryGetValue(_layoutSectionIndex, out var ids))
+                LayoutSectionEndnotes(ids, endnoteSequences!);
+        }
         void FinishParagraph(Paragraph paragraph)
         {
             if (paragraph.SectionBreak is { } sectionBreak)
             {
+                FinishSectionEndnotes();
                 var sizeChanged = _layoutSectionIndex + 1 < _layoutSections.Count
                     && !SamePaperSize(sectionBreak.Page, _layoutSections[_layoutSectionIndex + 1].Page);
                 if (_continuousColumnFlow && _layoutSectionIndex + 1 < _layoutSections.Count)
@@ -9667,6 +9679,7 @@ public sealed partial class DocumentView : Control
                 LayoutReadOnlyBlockPaged(blockIndex, block, textWidth);
             }
         }
+        FinishSectionEndnotes();
     }
 
     private int CalculateBodyPageCount()
@@ -9999,6 +10012,9 @@ public sealed partial class DocumentView : Control
 
     private void ResetBodyLayoutArtifacts()
     {
+        _noteItems.Clear();
+        _noteSeparators.Clear();
+        _noteTableEdges.Clear();
         _placed.Clear();
         _columnPaintLines.Clear();
         _cellBreakMarks.Clear();
@@ -10224,7 +10240,7 @@ public sealed partial class DocumentView : Control
                     pageSection.SectionIndex + 1,
                     pageSection.SectionRelativePageNumber,
                     pageSection.SectionPageCount,
-                    pageNumberDisplay);
+                    pageNumberDisplay, blockPageAssignments);
             }
 
             // Emit footer.
@@ -10246,7 +10262,7 @@ public sealed partial class DocumentView : Control
                     pageSection.SectionIndex + 1,
                     pageSection.SectionRelativePageNumber,
                     pageSection.SectionPageCount,
-                    pageNumberDisplay);
+                    pageNumberDisplay, blockPageAssignments);
                 var footerStoryHeight = Math.Max(0, footerEndY - footerBottomEdge);
                 var footerShift = -(footerStoryHeight + FooterStoryLeadingDip);
                 for (var itemIndex = footerStartIndex; itemIndex < _headerFooterItems.Count; itemIndex++)
@@ -10321,7 +10337,8 @@ public sealed partial class DocumentView : Control
         int sectionOrdinal,
         int sectionRelativePageNumber,
         int sectionPageCount,
-        IReadOnlyList<PageNumberDisplayPlan> pageNumberDisplay)
+        IReadOnlyList<PageNumberDisplayPlan> pageNumberDisplay,
+        IReadOnlyList<int> blockPageAssignments)
     {
         var slotName = HeaderFooterDialogPlanner.SlotNameFor(slot);
         // Preserved side-by-side layout table (e.g. Word's classic Left/Center/Right header/footer
@@ -10332,7 +10349,8 @@ public sealed partial class DocumentView : Control
         {
             return EmitHfTable(
                 hf, table, startY, availWidth, pageNumberText, pageCount, targetFactory,
-                slot, pageNumber, sectionOrdinal, sectionRelativePageNumber, sectionPageCount, pageNumberDisplay);
+                slot, pageNumber, sectionOrdinal, sectionRelativePageNumber, sectionPageCount,
+                pageNumberDisplay, blockPageAssignments);
         }
 
         var y = startY;
@@ -10375,7 +10393,9 @@ public sealed partial class DocumentView : Control
                 FileName: CurrentFileName,
                 Culture: CultureInfo.CurrentCulture,
                 LogicalPageNumber: pageNumberDisplay[pageNumber - 1].LogicalPageNumber,
-                ResolvePageReference: field => ResolveHeaderPageReference(field, pageNumber - 1, slot, pageNumberDisplay));
+                ResolvePageReference: field => ResolveHeaderPageReference(field, pageNumber - 1, slot, pageNumberDisplay),
+                ResolveStyleReference: field => StyleReferencePageResolver.Resolve(
+                    _doc, field, pageNumber - 1, blockPageAssignments, string.Empty));
 
             void FlushText(bool includeEmpty = false)
             {
@@ -10767,7 +10787,8 @@ public sealed partial class DocumentView : Control
         int sectionOrdinal,
         int sectionRelativePageNumber,
         int sectionPageCount,
-        IReadOnlyList<PageNumberDisplayPlan> pageNumberDisplay)
+        IReadOnlyList<PageNumberDisplayPlan> pageNumberDisplay,
+        IReadOnlyList<int> blockPageAssignments)
     {
         var savedContentLeft = _contentLeft;
         var y = startY;
@@ -10801,7 +10822,7 @@ public sealed partial class DocumentView : Control
                     var cellEndY = EmitHfParagraphs(
                         cellHf, y, cellWidth, pageNumberText, pageCount,
                         ResolveCellTarget, slot, pageNumber, sectionOrdinal, sectionRelativePageNumber,
-                        sectionPageCount, pageNumberDisplay);
+                        sectionPageCount, pageNumberDisplay, blockPageAssignments);
                     rowEndY = Math.Max(rowEndY, cellEndY);
                     cellX += cellWidth;
                 }
@@ -11759,6 +11780,44 @@ public sealed partial class DocumentView : Control
         BuildFootnoteItemsLegacy(excludedNoteIds: null);
     }
 
+    private FootnotePlacement? FootnotePlacementForPage(int logicalPage)
+    {
+        var section = _slotBodySections.TryGetValue(logicalPage, out var index)
+            ? _layoutSections[index].Page : _doc.Page;
+        return section.FootnoteNumbering?.Placement ?? _doc.Page.FootnoteNumbering?.Placement
+            ?? _doc.FootnoteNumbering.Placement;
+    }
+
+    private double? BodyBottomForFootnotes(int logicalPage, int physicalPage)
+    {
+        double? bottom = null;
+        void Include(double y, double height)
+        {
+            if (PageIndexFromPageSpaceY(y) != logicalPage) return;
+            var translated = y + Math.Max(0, height) - _surfacePlan.PageTopDip(logicalPage)
+                + _surfacePlan.PageTopDip(physicalPage);
+            bottom = bottom is { } previous ? Math.Max(previous, translated) : translated;
+        }
+
+        foreach (var item in _placed.Where(item => !item.Sentinel))
+            Include(item.Y, item.LineHeight);
+        foreach (var cell in _cellHits)
+            Include(cell.Rect.Y, cell.Rect.Height);
+        foreach (var image in _images)
+            Include(image.Rect.Y, image.Rect.Height);
+        foreach (var shape in _inlineShapes)
+            Include(shape.Rect.Y, shape.Rect.Height);
+        foreach (var chart in _inlineCharts)
+            Include(chart.Rect.Y, chart.Rect.Height);
+        foreach (var wordArt in _inlineWordArts)
+            Include(wordArt.Rect.Y, wordArt.Rect.Height);
+        foreach (var smartArt in _inlineSmartArts)
+            Include(smartArt.Rect.Y, smartArt.Rect.Height);
+        foreach (var obj in _inlineEmbeddedObjects)
+            Include(obj.Rect.Y, obj.Rect.Height);
+        return bottom;
+    }
+
     private void BuildFootnoteItemsLegacy(IReadOnlySet<int>? excludedNoteIds)
     {
         // Group footnote ids by the page hosting their reference, preserving id order.
@@ -11817,7 +11876,10 @@ public sealed partial class DocumentView : Control
 
             // DB2: anchor the band to the usable bottom-margin edge. The band top is
             // (footnoteBottom - trueHeight), but must stay at/below the body bottom.
-            var bandTop = Math.Max(bodyBottom + 2, footnoteBottom - trueHeight);
+            var bandTop = FootnotePlacementForPage(pg) == FootnotePlacement.BeneathText
+                ? FootnotePlacementPlanner.BandTop(FootnotePlacement.BeneathText, pageTop + geometry.Top,
+                    footnoteBottom, trueHeight, BodyBottomForFootnotes(pg, PhysicalPageForBodyPage(pg)))
+                : Math.Max(bodyBottom + 2, footnoteBottom - trueHeight);
             // Also clamp: band must not start above the mid-margin (guard for very tall bands on short pages).
             bandTop = Math.Min(bandTop, footnoteBottom - 6);
             // DB2: available height within the band = from bandTop to the usable margin edge. If overflow,
@@ -11865,6 +11927,54 @@ public sealed partial class DocumentView : Control
     /// <see cref="TextDocument.EndnoteNumbering"/> options (Word defaults to LowerRoman for endnotes).
     /// </para>
     /// </summary>
+    private void LayoutSectionEndnotes(IReadOnlyList<int> ids, IReadOnlyDictionary<int, int> sequences)
+    {
+        if (ids.Count == 0) return;
+        var left = ColumnLeftFor(_layoutContentY);
+        var width = ColumnWidthFor(_layoutContentY);
+        var previousEnd = 0.0;
+        var firstLine = true;
+        int? lastSlot = null;
+        (double Y, double XOffset) PlaceLine(double y, double height)
+        {
+            var spacing = Math.Max(0, y - previousEnd);
+            var gap = firstLine ? EndnoteAfterBodyGap + EndnoteSeparatorToTextGap : 0;
+            _layoutContentY += spacing;
+            var contentY = ReserveContentY(height + (firstLine ? gap : 0));
+            var slot = (int)(contentY / _layoutTextAreaHeight);
+            if (firstLine || slot != lastSlot)
+            {
+                contentY = ReserveContentY(height + (firstLine ? gap : EndnoteSeparatorToTextGap));
+                slot = (int)(contentY / _layoutTextAreaHeight);
+                var separatorGap = firstLine && contentY % _layoutTextAreaHeight > 0 ? EndnoteAfterBodyGap : 0;
+                var separatorY = ContentYToPageSpaceY(contentY + separatorGap);
+                var separatorLeft = ColumnLeftFor(contentY);
+                _noteSeparators.Add((separatorLeft, separatorLeft + Math.Min(DocumentNoteRegionPlanner.FootnoteSeparatorWidthDip, width), separatorY));
+                contentY += separatorGap + EndnoteSeparatorToTextGap;
+            }
+            firstLine = false;
+            lastSlot = slot;
+            var pageY = ContentYToPageSpaceY(contentY);
+            var xOffset = ColumnLeftFor(contentY) - left;
+            _layoutContentY = contentY + height;
+            previousEnd = pageY + height;
+            return (pageY, xOffset);
+        }
+
+        foreach (var id in ids)
+        {
+            var note = _doc.Endnotes[id];
+            var blocks = NoteStory.GetBlocks(note.Content, note.StoryBlocks);
+            if (blocks.Count == 0) blocks = [new Paragraph(string.Empty)];
+            var options = DocumentNoteRegionPlanner.ResolveNoteNumbering(_doc, false, id);
+            var number = note.HasAutomaticReferenceMark
+                ? ComputeNoteDisplayNumber(sequences.GetValueOrDefault(id, Math.Max(1, options.StartAt)), options) : string.Empty;
+            var end = LayoutNoteStory(number, blocks, left, previousEnd, width, true, PlaceLine);
+            _layoutContentY += Math.Max(0, end - previousEnd);
+            previousEnd = end;
+        }
+    }
+
     private void BuildEndnoteItems()
     {
         if (_doc.Endnotes.Count == 0) return;
@@ -12374,7 +12484,13 @@ public sealed partial class DocumentView : Control
                 var pageBottom = pageTop + geometry.Height;
                 var footnoteBottom = Math.Min(pageBottom - geometry.Bottom, pageBottom - geometry.FooterDistance);
                 var bandHeight = Math.Min(page.AvailableHeightDip, footnoteBottom - (pageTop + geometry.Top));
-                var bandTop = Math.Max(pageTop + geometry.Top, footnoteBottom - bandHeight);
+                var bodyPage = fragmentPageIndex == 0 ? logicalBodyPage
+                    : _footnotePhysicalPagePlan.Pages.FirstOrDefault(p => p.PhysicalPageIndex == physicalPage)?.LogicalBodyPageIndex;
+                var bandTop = FootnotePlacementForPage(logicalBodyPage) == FootnotePlacement.BeneathText
+                    ? FootnotePlacementPlanner.BandTop(FootnotePlacement.BeneathText, pageTop + geometry.Top,
+                        footnoteBottom, Math.Min(bandHeight, page.EstimatedHeightDip + FootnoteTopPadding),
+                        bodyPage is { } logical ? BodyBottomForFootnotes(logical, physicalPage) : pageTop + geometry.Top - 2)
+                    : Math.Max(pageTop + geometry.Top, footnoteBottom - bandHeight);
 
                 if (page.SeparatorKind != DocumentFootnoteSeparatorKind.None)
                     _noteSeparators.Add((geometry.Left, geometry.Left + separatorWidth, bandTop));
@@ -13042,52 +13158,6 @@ public sealed partial class DocumentView : Control
 
         AddLine(lineStart, cells.Count);
         return lineHeights;
-    }
-
-    /// <summary>
-    /// Applies Word's widow/orphan rule to an ordinary paragraph about to be laid out line by line.
-    /// Counts how many of its <paramref name="lineHeights"/> fit in the current page/column slot and asks
-    /// the shared <see cref="DocumentParagraphPaginationPlanner.PlanLinesOnCurrentPage"/> how many to keep
-    /// there. Moves the whole paragraph to the next slot when the planner keeps none, and returns the line
-    /// index before which the line loop must break to the next slot (-1 when no forced break applies).
-    /// </summary>
-    private int PlanWidowOrphanBreak(IReadOnlyList<double> lineHeights, int startLine = 0)
-    {
-        var remaining = lineHeights.Count - startLine;
-        if (remaining < 2 || _layoutTextAreaHeight <= 0)
-            return -1;
-
-        var posInPage = _layoutContentY % _layoutTextAreaHeight;
-        var slot = (int)(_layoutContentY / _layoutTextAreaHeight);
-        var pageIndex = slot / _layoutSlotsPerPage;
-        var bandReservation = _footnoteBandHeightByPage.TryGetValue(pageIndex, out var bh) ? bh : 0.0;
-        var effectiveHeight = Math.Max(1, CurrentSectionTextHeight - bandReservation);
-
-        var linesThatFit = 0;
-        var used = posInPage;
-        for (var index = startLine; index < lineHeights.Count; index++)
-        {
-            var lineHeight = lineHeights[index];
-            if (used + lineHeight > effectiveHeight)
-                break;
-            used += lineHeight;
-            linesThatFit++;
-        }
-
-        var keep = DocumentParagraphPaginationPlanner.PlanLinesOnCurrentPage(
-            remaining, linesThatFit, widowControl: true);
-        if (keep == 0 && posInPage <= 0)
-            keep = DocumentParagraphPaginationPlanner.PlanLinesOnCurrentPage(
-                remaining, linesThatFit, widowControl: true, atPageTop: true);
-        if (keep >= remaining)
-            return -1;
-        if (keep == 0)
-        {
-            _layoutContentY = NextColumnContentY(_layoutContentY);
-            return PlanWidowOrphanBreak(lineHeights, startLine);
-        }
-
-        return startLine + keep;
     }
 
     internal static bool ShouldUseAutomaticHyphenBreak(

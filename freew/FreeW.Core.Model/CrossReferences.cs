@@ -1108,7 +1108,7 @@ public static class CrossReferences
                 }
                 if (previousSection < 0 || (previousSection != sectionIndex && effective.NumberRestart == NoteNumberRestart.EachSection))
                     next = Math.Max(1, effective.StartAt);
-                if (id == targetId) return NoteNumberFormatter.Format(next, effective.NumberFormat);
+                if (id == targetId) return NoteNumberFormatter.Format(next, effective);
                 next++;
                 previousSection = sectionIndex;
             }
@@ -1126,14 +1126,14 @@ public static class CrossReferences
                 var sequence = nextInSection.TryGetValue(section, out var next) ? next : startAt;
                 nextInSection[section] = sequence + 1;
                 if (id == targetId)
-                    return NoteNumberFormatter.Format(sequence, options.NumberFormat);
+                    return NoteNumberFormatter.Format(sequence, options);
             }
 
             return cached;
         }
 
         var index = orderedIds.IndexOf(targetId);
-        return index < 0 ? cached : NoteNumberFormatter.Format(startAt + index, options.NumberFormat);
+        return index < 0 ? cached : NoteNumberFormatter.Format(startAt + index, options);
     }
 
     private readonly record struct NoteReferenceLocation(int SectionIndex, int Order, bool CustomMarkFollows);

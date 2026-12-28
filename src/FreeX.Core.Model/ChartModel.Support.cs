@@ -110,12 +110,13 @@ public sealed record ChartLegendEntryModel(
     bool? TextItalic = null,
     double? TextFontSize = null,
     CellColor? TextColor = null,
-    WorkbookThemeColorReference? TextThemeColor = null)
+    WorkbookThemeColorReference? TextThemeColor = null,
+    string? TextFontFamily = null)
 {
     /// <summary>Whether this entry carries any per-entry text-formatting override.</summary>
     public bool HasTextFormatting =>
         TextBold is not null || TextItalic is not null || TextFontSize is not null ||
-        TextColor is not null || TextThemeColor is not null;
+        TextColor is not null || TextThemeColor is not null || !string.IsNullOrWhiteSpace(TextFontFamily);
 }
 
 /// <summary>

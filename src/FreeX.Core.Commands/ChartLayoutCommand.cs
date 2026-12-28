@@ -286,6 +286,8 @@ public sealed record ChartLayoutOptions(
     public bool ClearLegendTextColor { get; init; }
     public bool? ChartTitleBold { get; init; }
     public bool ClearChartTitleTextColor { get; init; }
+    public string? LegendFontFamily { get; init; }
+    public bool ClearLegendFontFamily { get; init; }
     public bool? LegendBold { get; init; }
     public bool? LegendItalic { get; init; }
     public bool ClearLegendFillColor { get; init; }
@@ -686,6 +688,7 @@ public sealed partial class SetChartLayoutCommand : IWorkbookCommand
             },
             AdditionalSeriesTrendlinesXml = chart.AdditionalSeriesTrendlinesXml.ToArray(),
             ChartTitleBold = chart.ChartTitleBold,
+            LegendFontFamily = chart.LegendFontFamily,
             LegendBold = chart.LegendBold,
             LegendItalic = chart.LegendItalic,
             SeriesErrorBars = chart.SeriesErrorBars.ToArray(),

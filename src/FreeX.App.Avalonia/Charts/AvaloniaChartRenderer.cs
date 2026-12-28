@@ -2650,11 +2650,12 @@ public sealed class AvaloniaChartRenderer
         if (string.IsNullOrEmpty(entry.Label))
             return;
 
-        var format = ChartLegendTextStyle.Entry(_chart, entry.SeriesIndex, entry.IsTrendline);
+        var format = ChartLegendTextStyle.Entry(_chart, entry);
         var label = new TextBlock
         {
             Text = entry.Label,
-            FontFamily = ChartUiFontFamily,
+            FontFamily = ChartLegendTextStyle.FontFamily(_chart, format, _theme) is { } family
+                ? new FontFamily(family) : ChartUiFontFamily,
             FontSize = ChartLegendTextStyle.FontSize(_chart, format),
             FontWeight = ChartLegendTextStyle.Bold(_chart, format) ? FontWeight.Bold : FontWeight.Normal,
             FontStyle = ChartLegendTextStyle.Italic(_chart, format) ? FontStyle.Italic : FontStyle.Normal,

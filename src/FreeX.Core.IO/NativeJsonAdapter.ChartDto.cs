@@ -123,6 +123,7 @@ public sealed partial class NativeJsonAdapter
         public ThemeColorReferenceDto? LegendBorderThemeColor { get; set; }
         public double LegendBorderThickness { get; set; }
         public double LegendFontSize { get; set; } = 12;
+        public string? LegendFontFamily { get; set; }
 
         /// <summary>R80-app-accessibility-a11y-5-1: see <see cref="ChartModel.LegendBold"/>.</summary>
         public bool? LegendBold { get; set; }

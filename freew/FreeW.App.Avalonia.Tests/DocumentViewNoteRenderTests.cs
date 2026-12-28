@@ -27,6 +27,79 @@ namespace FreeW.App.Avalonia.Tests;
 public sealed class DocumentViewNoteRenderTests
 {
     [Fact]
+    public async Task SectionEndnoteTable_PreservesColumnsBeforeNextSection()
+    {
+        var ran = await OnUiThread(() =>
+        {
+            var doc = DocWithEndnote(1, "");
+            ((Paragraph)doc.Blocks[0]).SectionBreak = new Section(new PageSettings());
+            doc.Blocks.Add(new Paragraph("Next section"));
+            var table = Table.Create(1, 2);
+            table.ColumnWidthsPt.AddRange([140, 140]);
+            table.Rows[0].Cells[0].Paragraphs[0].Runs.Add(new Run("Leftcell"));
+            table.Rows[0].Cells[1].Paragraphs[0].Runs.Add(new Run("Rightcell"));
+            NoteStory.SetBlocks(doc.Endnotes[1].Content, doc.Endnotes[1].StoryBlocks, [table]);
+            doc.EndnoteNumbering.EndnotePlacement = EndnotePlacement.SectionEnd;
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 8000));
+            var left = view.NoteRenderItems.Single(item => item.Text == "Leftcell");
+            var right = view.NoteRenderItems.Single(item => item.Text == "Rightcell");
+            right.Y.Should().BeApproximately(left.Y, 1);
+            right.X.Should().BeGreaterThan(left.X + 30);
+            view.GetPlacedForBlock(1)!.Min(item => item.Y).Should().BeGreaterThan(left.Y);
+        });
+        Assert.True(ran);
+    }
+
+    [Fact]
+    public async Task SectionEndnotes_AppearBeforeTheNextSection()
+    {
+        var ran = await OnUiThread(() =>
+        {
+            var doc = DocWithEndnote(1, "Firstnote");
+            ((Paragraph)doc.Blocks[0]).SectionBreak = new Section(new PageSettings());
+            var second = new Paragraph();
+            second.Runs.Add(new Run("Second body"));
+            second.Runs.Add(Run.EndnoteReference(2));
+            doc.Blocks.Add(second);
+            doc.Endnotes[2] = new Endnote(2, "Secondnote");
+            doc.EndnoteNumbering.EndnotePlacement = EndnotePlacement.SectionEnd;
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 8000));
+            var firstNote = view.NoteRenderItems.Single(item => item.Text == "Firstnote");
+            var secondNote = view.NoteRenderItems.Single(item => item.Text == "Secondnote");
+            var secondBody = view.GetPlacedForBlock(1);
+            secondBody.Should().NotBeNullOrEmpty();
+            firstNote.Y.Should().BeLessThan(secondBody!.Min(item => item.Y));
+            secondNote.Y.Should().BeGreaterThan(secondBody.Max(item => item.Y));
+        });
+        Assert.True(ran);
+    }
+
+    [Fact]
+    public async Task BeneathTextFootnotes_FollowBodyRatherThanPageBottom()
+    {
+        var ran = await OnUiThread(() =>
+        {
+            var doc = DocWithFootnote(1, "Footnote text");
+            var bottomView = new DocumentView();
+            bottomView.LoadDocument(doc);
+            bottomView.Measure(new Size(816, 8000));
+            var bottomY = bottomView.NoteRenderItems.Min(item => item.Y);
+
+            doc.FootnoteNumbering.Placement = FootnotePlacement.BeneathText;
+            var beneathView = new DocumentView();
+            beneathView.LoadDocument(doc);
+            beneathView.Measure(new Size(816, 8000));
+            var beneathY = beneathView.NoteRenderItems.Min(item => item.Y);
+            beneathY.Should().BeLessThan(bottomY - 100);
+        });
+        Assert.True(ran);
+    }
+
+    [Fact]
     public async Task OversizeEndnoteTable_ContinuesOnPhysicalPages()
     {
         var ran = await OnUiThread(() =>

@@ -226,6 +226,9 @@ public static class Citations
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(field);
 
+        if (field.Keyword != "CITATION" || field.IsLocked || field.NestedFields is { Count: > 0 })
+            return cached;
+
         var tokens = ComplexFieldEngine.FieldTokens(field.Instruction);
         var entries = new List<CitationFieldEntry>();
         string? fieldLocale = null;

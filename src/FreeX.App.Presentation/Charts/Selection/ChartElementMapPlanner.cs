@@ -77,7 +77,8 @@ public static class ChartElementMapPlanner
         var nested = new List<ChartElementRegion>();
         var legendLabels = new Dictionary<int, string?>();
         var surfaceBandLabels = new Dictionary<int, string?>();
-        AddNestedLegendEntries(nested, legendLabels, surfaceBandLabels, chart, layout, width, height, frame);
+        var trendlineLegendLabels = new Dictionary<int, string?>();
+        AddNestedLegendEntries(nested, legendLabels, trendlineLegendLabels, surfaceBandLabels, chart, layout, width, height, frame);
         AddNestedDataPoints(nested, layout);
         if (individualDataLabels && layout is not null)
             foreach (var label in layout.DataLabels)
@@ -89,6 +90,7 @@ public static class ChartElementMapPlanner
             SeriesNames = CollectSeriesNames(layout),
             NestedRegions = nested,
             LegendEntryLabels = legendLabels,
+            TrendlineLegendLabels = trendlineLegendLabels,
             SurfaceBandLabels = surfaceBandLabels,
             DataLabelBoxes = layout?.DataLabels ?? [],
         };
@@ -483,6 +485,7 @@ public static class ChartElementMapPlanner
     private static void AddNestedLegendEntries(
         List<ChartElementRegion> nested,
         Dictionary<int, string?> labels,
+        Dictionary<int, string?> trendlineLegendLabels,
         Dictionary<int, string?> surfaceBandLabels,
         ChartModel chart,
         ChartLayout? layout,
@@ -538,8 +541,13 @@ public static class ChartElementMapPlanner
         for (var i = 0; i < legend.Entries.Count; i++)
         {
             var entry = legend.Entries[i];
-            if (entry.IsTrendline)
+            if (entry.TrendlineLegendIndex is { } trendIndex)
+            {
+                trendlineLegendLabels[trendIndex] = entry.Label;
+                nested.Add(new ChartElementRegion(ChartElementRef.ForTrendlineLegend(trendIndex),
+                    [new RectHitShape(rects[i], 1)]));
                 continue;
+            }
             if (entry.IsSurfaceBand)
             {
                 surfaceBandLabels[entry.SeriesIndex] = entry.Label;
