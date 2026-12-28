@@ -615,6 +615,31 @@ public sealed class SetCellParagraphFormattingCommand(
     }
 }
 
+/// <summary>Changes paragraph formatting at a recursive table address.</summary>
+public sealed class SetTableParagraphFormattingCommand(
+    int blockIndex, TableParagraphAddress address, ParagraphFormatting formatting) : IDocumentCommand
+{
+    private ParagraphFormatting? _previous;
+    public string Label => "Format table paragraph";
+
+    public bool HasEffect(IDocumentCommandContext context) =>
+        TableCellCommandAddress.TryGetParagraph(context.Document, blockIndex, address, out var paragraph)
+        && paragraph.Formatting != formatting;
+
+    public void Apply(IDocumentCommandContext context)
+    {
+        if (!TableCellCommandAddress.TryGetParagraph(context.Document, blockIndex, address, out var paragraph)) return;
+        _previous = paragraph.Formatting;
+        paragraph.Formatting = formatting;
+    }
+
+    public void Revert(IDocumentCommandContext context)
+    {
+        if (_previous is not null && TableCellCommandAddress.TryGetParagraph(context.Document, blockIndex, address, out var paragraph))
+            paragraph.Formatting = _previous;
+    }
+}
+
 internal static class TableCellCommandAddress
 {
     public static bool TryGetParagraph(TextDocument document, int blockIndex,
