@@ -15365,6 +15365,11 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         AutomationProperties.SetName(customBox, UiText.Get("Zoom_CustomZoomPercent"));
 
         customBox.GotFocus += (_, _) => customButton.IsChecked = true;
+        customButton.Click += (_, _) => Dispatcher.UIThread.Post(() =>
+        {
+            customBox.Focus();
+            customBox.SelectAll();
+        }, DispatcherPriority.Input);
 
         InstallDialogMnemonics(dialog,
         [
