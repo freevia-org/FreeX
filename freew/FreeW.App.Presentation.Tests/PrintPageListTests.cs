@@ -7,6 +7,19 @@ namespace FreeW.App.Presentation.Tests;
 public sealed class PrintPageListTests
 {
     [Fact]
+    public void Current_page_uses_the_caret_page_without_a_page_number_field()
+    {
+        var session = PrintDialogSession.Start(
+            new PrinterDiscoveryResult(PrinterDiscoveryStatus.Available, [new("office")], "office"));
+        var current = (int)PrintPageRangeKind.Current;
+        PrintDialogSession.RangeVisibility(current).Should().Be(new PrintDialogRangeVisibility(false, false));
+        session.Submit("office", "1", current, null, null, 0, true, 4)
+            .Selection!.EffectivePageRange.Should().Be(PrintPageRange.Single(4));
+        session.Submit("office", "1", current, null, null, 0, true, null)
+            .ValidationIssue.Should().Be(PrintDialogValidationIssue.FirstPageInvalid);
+    }
+
+    [Fact]
     public void List_is_normalized_without_expanding_large_ranges()
     {
         PrintPageRange.TryParseList("8, 3-5,1,4-7,2147483647", out var range).Should().BeTrue();

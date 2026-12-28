@@ -876,4 +876,5 @@
   <data name="PrintDialog_List" xml:space="preserve"><value>Pages sp&#233;cifiques</value></data>
   <data name="PrintDialog_ListLabel" xml:space="preserve"><value>Pages :</value></data>
   <data name="PrintDialog_ListInvalid" xml:space="preserve"><value>Saisissez des pages et des plages, par exemple 1,3,5-8.</value></data>
+  <data name="PrintDialog_CurrentFormat" xml:space="preserve"><value>Page actuelle ({0})</value></data>
 </root>
