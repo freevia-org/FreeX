@@ -6,6 +6,67 @@ namespace FreeW.App.Avalonia.Editing;
 
 public sealed partial class DocumentView
 {
+    private sealed record CellParagraphTarget(int Block, int Row, int Col, int Index, Paragraph Paragraph);
+
+    private bool HasCellParagraphTarget => _nestedCaret is null && (_cellCaret is not null || SelectedCellRange is not null);
+
+    private List<CellParagraphTarget> CellParagraphTargets()
+    {
+        var targets = new List<CellParagraphTarget>();
+        if (SelectedCellRange is { } rect && rect.TableBlock >= 0 && rect.TableBlock < _doc.Blocks.Count
+            && _doc.Blocks[rect.TableBlock] is Table table)
+        {
+            foreach (var cell in EnumerateLogicalCells(table, rect.TableBlock))
+            {
+                if (cell.Row < rect.MinRow || cell.Row > rect.MaxRow || cell.Col < rect.MinCol || cell.Col > rect.MaxCol) continue;
+                for (var i = 0; i < cell.Cell.Paragraphs.Count; i++)
+                    targets.Add(new(rect.TableBlock, cell.Row, cell.Col, i, cell.Cell.Paragraphs[i]));
+            }
+        }
+        else if (_cellCaret is { } caret)
+        {
+            if (HasCellTextSelection())
+                targets.AddRange(CellFormattingRanges().Select(r => new CellParagraphTarget(r.Block, r.Row, r.Col, r.ParagraphIndex, r.Paragraph)));
+            if (targets.Count == 0 && GetCellParagraph(caret.TableBlock, caret.Row, caret.Col, caret.ParaIdx) is { } p)
+                targets.Add(new(caret.TableBlock, caret.Row, caret.Col, caret.ParaIdx, p));
+        }
+        return targets;
+    }
+
+    private void FormatCellParagraphs(Func<ParagraphFormatting, ParagraphFormatting> transform)
+    {
+        if (IsEditingLocked) return;
+        var targets = CellParagraphTargets();
+        if (targets.Any(t => !IsEditableCellParagraph(t.Paragraph))) return;
+        var commands = targets.Select(t => (Target: t, Format: transform(t.Paragraph.Formatting)))
+            .Where(x => x.Format != x.Target.Paragraph.Formatting).ToArray();
+        if (commands.Length == 0) return;
+        var ownsGroup = !_bus.IsUndoGroupOpen;
+        if (ownsGroup) _bus.BeginUndoGroup();
+        try
+        {
+            foreach (var (target, format) in commands)
+                _bus.Execute(new SetCellParagraphFormattingCommand(target.Block, target.Row, target.Col, target.Index, format));
+            if (ownsGroup) _bus.CommitUndoGroup("Format table paragraphs");
+        }
+        catch
+        {
+            if (ownsGroup) _bus.RollbackUndoGroup();
+            throw;
+        }
+        InvalidateLayoutAndVisual();
+    }
+
+    private bool TryToggleCellParagraphFlag(Func<ParagraphFormatting, bool> get,
+        Func<ParagraphFormatting, bool, ParagraphFormatting> set)
+    {
+        if (!HasCellParagraphTarget) return false;
+        var targets = CellParagraphTargets();
+        var value = !(targets.Count > 0 && targets.All(t => get(t.Paragraph.Formatting)));
+        FormatCellParagraphs(f => set(f, value));
+        return true;
+    }
+
     private sealed record CellFormatRange(
         int Block, int Row, int Col, int ParagraphIndex, Paragraph Paragraph, int Start, int End);
 
