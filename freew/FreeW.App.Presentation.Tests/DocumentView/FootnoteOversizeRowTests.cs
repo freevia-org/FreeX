@@ -6,6 +6,29 @@ namespace FreeW.App.Presentation.Tests.DocumentView;
 public sealed class FootnoteOversizeRowTests
 {
     [Fact]
+    public void EndnoteContinuation_UsesEndnoteContentAndNumberingWhenIdsOverlap()
+    {
+        var document = TextDocument.CreateEmpty();
+        document.Footnotes[1] = new Footnote(1, "wrong story");
+        var note = new Endnote(1);
+        var table = Table.Create(1, 2);
+        table.Rows[0].Cells[0].Paragraphs[0].Runs.Add(new Run(new string('e', 65)));
+        table.Rows[0].Cells[1].Paragraphs[0].Runs.Add(new Run(new string('f', 35)));
+        NoteStory.SetBlocks(note.Content, note.StoryBlocks, [table]);
+        document.Endnotes[1] = note;
+
+        var plan = DocumentNoteRegionPlanner.BuildFootnoteContinuation(document, [1], 1, 600, 28, 28,
+            atomicEquations: true, preserveTables: true, isFootnote: false, measureFragment: fragment =>
+                fragment.TableSlice is { IsPartial: true, CellRanges: { } ranges }
+                    ? 5 + ranges.Max(range => range.End - range.Start) : 100);
+        var parts = plan.Pages.SelectMany(page => page.Fragments).ToArray();
+        parts.Length.Should().BeGreaterThan(1);
+        parts[0].Label.Should().NotBeNullOrEmpty();
+        parts.Skip(1).Should().OnlyContain(part => part.Label == null);
+        string.Concat(parts.Select(part => part.TableSlice!.CellRanges![0].Text)).Should().Be(new string('e', 65));
+    }
+
+    [Fact]
     public void OversizeNestedTable_PreservesNestedBlocksAndSourceText()
     {
         var document = TextDocument.CreateEmpty();
