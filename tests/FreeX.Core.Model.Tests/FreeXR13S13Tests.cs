@@ -18,7 +18,7 @@ namespace FreeX.Core.Model.Tests;
 public sealed class FreeXR13S13Tests
 {
     [Fact]
-    public void InsertRows_ShiftsRawHyperlinkTarget_WhenBookmarkEmpty_AndUndoRestores()
+    public void InsertRows_LeavesRawHyperlinkTarget_AsExcelDoes()
     {
         // A1 has a PlaceInThisDocument hyperlink to Sheet1!A10, stored the way FreeX's own Insert
         // Hyperlink dialog stores a typed-in ref: sheet.Hyperlinks[A1] = "Sheet1!A10" with
@@ -35,9 +35,8 @@ public sealed class FreeXR13S13Tests
         var cmd = new InsertRowsCommand(sheet.Id, beforeRow: 10, count: 5);
         cmd.Apply(ctx);
 
-        sheet.Hyperlinks[sourceAddr].Should().Be("Sheet1!A15",
-            because: "the raw hyperlink target is the string HyperlinkNavigationPlanner/CreateXlsxHyperlink " +
-                     "actually read when Bookmark is empty, so it must shift just like a populated Bookmark would");
+        sheet.Hyperlinks[sourceAddr].Should().Be("Sheet1!A10",
+            because: "Excel keeps the link's cell reference when rows are inserted (checked against its saved file)");
 
         cmd.Revert(ctx);
 

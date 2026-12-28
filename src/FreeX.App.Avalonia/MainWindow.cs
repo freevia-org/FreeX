@@ -17245,7 +17245,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         GoToDialogPlanner.BuildReferenceChoices(
             defaultReference,
             recentReferences: null,
-            definedNames: GoToDialogPlanner.BuildDefinedNamesForSheet(_session.Workbook, _session.ActiveSheet.Id).Keys);
+            definedNames: GoToDialogPlanner.BuildListedDefinedNamesForSheet(_session.Workbook, _session.ActiveSheet.Id));
 
     private async Task<GoToDialogResult?> ShowGoToInputDialogAsync()
     {
