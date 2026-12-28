@@ -6,6 +6,17 @@ namespace FreeX.App.Host.Tests;
 public sealed class ChartCommandSourceTests
 {
     [Fact]
+    public void SecondaryAxisTitleMoreOptions_OpensTheSelectedTitleEditor()
+    {
+        var selection = ReadHostSourceFile("MainWindow.ChartElementSelection.cs");
+        var commands = ReadHostSourceFile("MainWindow.ChartCommands.cs");
+        selection.Should().Contain("element.Kind == ChartElementKind.SecondaryAxisTitle");
+        selection.Should().Contain("ShowChartSecondaryAxisTitleDialog(chart, element)");
+        commands.Should().Contain("new TextEntryDialog(title, title, chart.SecondaryAxisTitle, \"ChartSecondaryAxisTitleTextBox\")");
+        commands.Should().Contain("ChartFormatPanePlanner.Plan(chart, element, ChartFormatPanePlanner.RowText, dialog.Result.Text)");
+    }
+
+    [Fact]
     public void WpfErrorBarsDialog_StagesAndAppliesIndependentAxes()
     {
         var dialog = ReadHostSourceFile("ChartErrorBarsDialog.cs");
