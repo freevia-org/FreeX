@@ -6,6 +6,22 @@ namespace FreeW.App.Presentation.Tests;
 
 public sealed class PrintPageListTests
 {
+    [Theory]
+    [InlineData(PrintRangeAndOrientationHandling.PreparedPdf)]
+    [InlineData(PrintRangeAndOrientationHandling.PrinterSubmission)]
+    public void Selection_is_rendered_locally_and_never_sent_to_the_printer(PrintRangeAndOrientationHandling handling)
+    {
+        var session = PrintDialogSession.Start(
+            new PrinterDiscoveryResult(PrinterDiscoveryStatus.Available, [new("office")], "office"));
+        var selection = session.Submit("office", "1", (int)PrintPageRangeKind.Selection, null, null, 0, true).Selection!;
+        selection.SelectionOnly.Should().BeTrue();
+        selection.EffectivePageRange.Should().Be(PrintPageRange.All);
+        PrintDialogSession.RangeVisibility((int)PrintPageRangeKind.Selection).Should().Be(new PrintDialogRangeVisibility(false, false));
+        var handoff = PortablePrintSelectionHandoffPlanner.Build(selection, handling);
+        handoff.PdfSelection.SelectionOnly.Should().BeTrue();
+        handoff.SubmissionSelection.SelectionOnly.Should().BeFalse();
+    }
+
     [Fact]
     public void Current_page_uses_the_caret_page_without_a_page_number_field()
     {

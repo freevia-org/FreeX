@@ -1214,13 +1214,20 @@ public partial class MainWindow
         if (SheetGrid.SelectedRange is not { } range)
             return;
 
-        var currentCorner = _selectionCursor ?? _selectionAnchor ?? range.Start;
+        // The cursor is the moving end of an extended selection, which can differ from
+        // the active cell. Ctrl+Period must advance from the active cell itself.
+        var currentCorner = GetActiveSelectionCell() ?? range.Start;
         var nextCorner = SelectionCornerNavigator.GetNextCorner(range, currentCorner);
         _selectionAnchor = nextCorner;
         _selectionCursor = nextCorner;
+        var cycleCornerSheet = _workbook.GetSheet(_currentSheetId);
+        if (cycleCornerSheet is not null)
+        {
+            cycleCornerSheet.ActiveRow = nextCorner.Row;
+            cycleCornerSheet.ActiveCol = nextCorner.Col;
+        }
         SheetGrid.SelectedRange = range;
         CellAddressBox.Text = FormatRangeReference(range.Start, range.End);
-        var cycleCornerSheet = _workbook.GetSheet(_currentSheetId);
         SetFormulaBarSelectionText(FormatFormulaBarText(
             SpreadsheetDisplayFormatter.ResolveFormulaBarDisplayCell(cycleCornerSheet, cycleCornerSheet?.GetCell(nextCorner), nextCorner),
             nextCorner));

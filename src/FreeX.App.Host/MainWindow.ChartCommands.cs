@@ -634,6 +634,20 @@ public partial class MainWindow
         ExecuteChartQuickCommand(ChartQuickCommandCatalog.ChartTitleColor);
     }
 
+    private void ShowChartSecondaryAxisTitleDialog(ChartModel chart, ChartElementRef element)
+    {
+        if (GetSelectedChartOnCurrentSheet()?.Id != chart.Id || element.Kind != ChartElementKind.SecondaryAxisTitle)
+            return;
+
+        var title = UiText.Get("ChartAxisFormat_SecondaryYAxisTitle");
+        var dialog = new TextEntryDialog(title, title, chart.SecondaryAxisTitle, "ChartSecondaryAxisTitleTextBox") { Owner = this };
+        if (dialog.ShowDialog() != true)
+            return;
+
+        if (ChartFormatPanePlanner.Plan(chart, element, ChartFormatPanePlanner.RowText, dialog.Result.Text) is { } options)
+            ApplyChartLayoutDialogResult(title, chart, options);
+    }
+
     private void ChartTitlesBtn_Click(object sender, RoutedEventArgs e)
     {
         var command = ChartWorkflowCommandCatalog.ChartTitles;

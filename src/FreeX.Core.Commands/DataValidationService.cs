@@ -60,6 +60,40 @@ public static partial class DataValidationService
               DataValidationBoundsParser.IsBlankBoundReference(dv.Formula2, sheet, address, dv.AppliesTo.Start, workbook))))
             return null;
 
+        // A bound formula can refer to the cell being edited. Evaluate it against the
+        // proposed value, not the cell's previous value. Literal bounds need no staging.
+        if (dv.Type is DvType.WholeNumber or DvType.Decimal or DvType.Date or DvType.Time or DvType.TextLength &&
+            (IsFormulaBound(dv.Formula1) ||
+             (dv.Operator is DvOperator.Between or DvOperator.NotBetween && IsFormulaBound(dv.Formula2))) &&
+            !Equals(sheet.GetValue(address), value))
+        {
+            var original = sheet.GetCell(address)?.Clone();
+            var spill = sheet.CaptureSpillForRelocate(address);
+            try
+            {
+                sheet.SetCell(address, value);
+                return ValidateValue(dv, value, sheet, address, workbook);
+            }
+            finally
+            {
+                if (original is null)
+                    sheet.ClearCell(address);
+                else
+                    sheet.SetCell(address, original);
+                if (spill is not null)
+                    sheet.SetSpillRange(address, spill);
+            }
+        }
+
+        return ValidateValue(dv, value, sheet, address, workbook);
+    }
+
+    private static bool IsFormulaBound(string? bound) =>
+        !string.IsNullOrWhiteSpace(bound) && !DataValidationBoundsParser.TryParseNumberBound(bound, out _);
+
+    private static string? ValidateValue(DataValidation dv, ScalarValue value, Sheet sheet, CellAddress address, Workbook? workbook)
+    {
+
         if (value is BlankValue)
             return dv.AllowBlank ? null : ValidateBlankNotIgnored(dv, sheet, address, workbook);
 

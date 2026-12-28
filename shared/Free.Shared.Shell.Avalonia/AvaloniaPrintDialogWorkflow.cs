@@ -90,6 +90,8 @@ public sealed record AvaloniaPrintDialogOptions
     /// <summary>One-based document page at the caret, when the caller can offer Current page.</summary>
     public int? CurrentPage { get; init; }
 
+    public bool CanPrintSelection { get; init; }
+
     /// <summary>Creates optional product-owned content, such as FreeX workbook scope selection.</summary>
     public Func<Control?>? CreateAdditionalContent { get; init; }
 
@@ -391,6 +393,10 @@ public static class AvaloniaPrintDialogWorkflow
     private static PrintPageRangeChoiceMap ValidatePageRangeChoices(AvaloniaPrintDialogOptions options)
     {
         var map = new PrintPageRangeChoiceMap(options.PageRangeKinds);
+        if (map.Kinds.Contains(PrintPageRangeKind.Selection) && !options.CanPrintSelection)
+            throw new ArgumentException("Selection printing requires a captured selection.", nameof(options));
+        if (map.Kinds.Contains(PrintPageRangeKind.Current) && options.CurrentPage is not > 0)
+            throw new ArgumentException("Current page printing requires a document page.", nameof(options));
         if (map.Kinds.Count != options.Text.PageRangeChoices.Count)
         {
             throw new ArgumentException(

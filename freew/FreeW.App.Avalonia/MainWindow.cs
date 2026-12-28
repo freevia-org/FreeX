@@ -57,6 +57,7 @@ public sealed partial class MainWindow : Window
     private readonly IPlatformPrintService _printService;
     private readonly PortablePrintSubmissionWorkflow _portablePrintWorkflow;
     private int? _printCurrentPage;
+    private bool _canPrintSelection;
     private readonly Func<Window, PrinterDiscoveryResult, CancellationToken, Task<PrintSelection?>> _showPrintSelectionDialog;
     private readonly Action<IInputElement?> _restorePrintOwnerFocus;
     private readonly Func<DocumentView, Stream, PrintSelection, FreeWAvaloniaPdfExportResult> _savePrintPdf;
@@ -237,6 +238,7 @@ public sealed partial class MainWindow : Window
             ((owner, discovery, cancellationToken) =>
                 CupsPrintDialog.ShowAsync(owner, discovery, printerOptions: _printService as IPlatformPrinterOptionsService,
                     currentPage: _printCurrentPage,
+                    canPrintSelection: _canPrintSelection,
                     cancellationToken: cancellationToken));
         _restorePrintOwnerFocus = restorePrintOwnerFocus ?? RestorePrintOwnerFocus;
         _options = options ?? _optionsStore.Load();
@@ -4016,7 +4018,10 @@ public sealed partial class MainWindow : Window
         using var cancellation = new CancellationTokenSource();
         _printCancellation = cancellation;
         var previousPrintPage = _printCurrentPage;
+        var previousSelectionAvailability = _canPrintSelection;
+        var selectionDocument = document is null ? _editor.CreateSelectionPrintDocument() : null;
         _printCurrentPage = document is null ? _editor.CaretPageIndex + 1 : null;
+        _canPrintSelection = selectionDocument is not null;
         try
         {
             FreeWAvaloniaPdfExportResult? printPdfResult = null;
@@ -4025,7 +4030,10 @@ public sealed partial class MainWindow : Window
                 (stream, selection, _) =>
                 {
                     var printView = _editor;
-                    if (document is not null)
+                    if (selection.SelectionOnly)
+                        printView = _editor.CreatePrintView(selectionDocument ??
+                            throw new InvalidOperationException("The document selection is unavailable."));
+                    else if (document is not null)
                         printView = _editor.CreatePrintView(document);
 
                     printPdfResult = _savePrintPdf(printView, stream, selection);
@@ -4045,6 +4053,7 @@ public sealed partial class MainWindow : Window
         finally
         {
             _printCurrentPage = previousPrintPage;
+            _canPrintSelection = previousSelectionAvailability;
             if (ReferenceEquals(_printCancellation, cancellation))
                 _printCancellation = null;
             _restorePrintOwnerFocus(priorFocus);

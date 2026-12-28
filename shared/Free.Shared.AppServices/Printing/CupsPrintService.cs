@@ -34,6 +34,8 @@ public static class CupsPrintCommandPlanner
         ArgumentException.ThrowIfNullOrWhiteSpace(printerName);
         ArgumentNullException.ThrowIfNull(selection);
         selection.Validate();
+        if (selection.SelectionOnly)
+            throw new ArgumentException("Render the selected content before submitting it to a printer.", nameof(selection));
 
         var arguments = new List<string> { "-d", printerName };
         if (selection.Copies > 1)

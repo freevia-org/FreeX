@@ -69,9 +69,10 @@ public sealed class CupsPrintDialogTests
         appSource.Should().Contain("AvaloniaPrintDialogWorkflow.ShowAsync");
         appSource.Should().Contain("Collation = AvaloniaPrintDialogCollation.Selectable");
         appSource.Should().Contain("CreateAdditionalContent");
-        appSource.Should().Contain("Text = CreateText(currentPage)");
+        appSource.Should().Contain("Text = CreateText(currentPage, canPrintSelection)");
         appSource.Should().Contain("CurrentPage = currentPage");
         appSource.Should().Contain("PrintPageRangeKind.Current");
+        appSource.Should().Contain("PrintPageRangeKind.Selection");
         appSource.Should().Contain("new PrintDialogText(");
         appSource.Should().Contain("CreatePrinterAccessory");
         appSource.Should().Contain("overrides.GetValueOrDefault(name)");

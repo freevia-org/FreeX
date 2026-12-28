@@ -229,6 +229,30 @@ public sealed class AvaloniaMainWindowKeyboardParityTests
     }
 
     [Fact]
+    public async Task ShiftBackspace_CollapsesSelectionWithoutEditingCells()
+    {
+        await Run(async (window, sheet) =>
+        {
+            var start = new CellAddress(sheet.Id, 2, 2);
+            var active = new CellAddress(sheet.Id, 3, 3);
+            var end = new CellAddress(sheet.Id, 4, 3);
+            sheet.SetCell(start, new TextValue("first"));
+            sheet.SetCell(active, new TextValue("active"));
+            var range = new GridRange(start, end);
+            window.Session.SelectRanges(range, [range], active);
+
+            await Press(window, Key.Back, KeyModifiers.Shift);
+
+            window.Session.ActiveCell.Should().Be(active);
+            window.Session.SelectedRange.Should().Be(new GridRange(active, active));
+            window.Session.SelectedRanges.Should().ContainSingle();
+            window.Session.FormulaEditAddress.Should().BeNull();
+            sheet.GetValue(start).Should().Be(new TextValue("first"));
+            sheet.GetValue(active).Should().Be(new TextValue("active"));
+        });
+    }
+
+    [Fact]
     public async Task CopyAboveBackspaceAndScrollShortcuts_PreserveExcelIntent()
     {
         await Run(async (window, sheet) =>
