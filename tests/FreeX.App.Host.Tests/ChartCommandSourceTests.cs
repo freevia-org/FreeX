@@ -6,6 +6,18 @@ namespace FreeX.App.Host.Tests;
 public sealed class ChartCommandSourceTests
 {
     [Fact]
+    public void WpfErrorBarsDialog_StagesAndAppliesIndependentAxes()
+    {
+        var dialog = ReadHostSourceFile("ChartErrorBarsDialog.cs");
+        var commands = ReadHostSourceFile("MainWindow.ChartCommands.cs");
+        dialog.Should().Contain("ChartErrorBarsPlanner.ReadAxis(chart, seriesIndex, _axis)");
+        dialog.Should().Contain("_drafts[_axis] = CaptureDraft()");
+        dialog.Should().Contain("ChartErrorBarsPlanner.ReadAxis(_chart, _seriesIndex, next)");
+        commands.Should().Contain("foreach (var (axis, input) in dialog.AxisResults)");
+        commands.Should().Contain("ChartErrorBarsPlanner.PlanAxis(projection, input, seriesIndex, axis)");
+    }
+
+    [Fact]
     public void WpfTrendlineMoreOptions_RoutesTheSelectedOrdinal()
     {
         var selection = ReadHostSourceFile("MainWindow.ChartElementSelection.cs");

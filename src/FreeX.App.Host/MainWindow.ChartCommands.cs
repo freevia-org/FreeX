@@ -807,7 +807,23 @@ public partial class MainWindow
         if (dialog.ShowDialog() != true)
             return;
 
-        if (!ApplyChartLayoutDialogResult(caption, chart, ChartErrorBarsPlanner.Plan(dialog.Result, seriesIndex)))
+        ChartLayoutOptions? options;
+        if (dialog.HasAxisChoice)
+        {
+            var projection = chart.ShallowClone();
+            options = null;
+            foreach (var (axis, input) in dialog.AxisResults)
+            {
+                options = ChartErrorBarsPlanner.PlanAxis(projection, input, seriesIndex, axis);
+                projection.SeriesErrorBars = options.SeriesErrorBars!.ToList();
+                projection.AdditionalSeriesErrorBarsXml = options.AdditionalSeriesErrorBarsXml!.ToList();
+                projection.ShowErrorBars = options.ShowErrorBars == true;
+            }
+        }
+        else
+            options = ChartErrorBarsPlanner.Plan(dialog.Result, seriesIndex);
+
+        if (options is null || !ApplyChartLayoutDialogResult(caption, chart, options))
             return;
 
         UpdateViewport();
