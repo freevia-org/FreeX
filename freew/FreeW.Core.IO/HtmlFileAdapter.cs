@@ -1613,7 +1613,7 @@ td, th { border: 1px solid #777; padding: 3pt 5pt; vertical-align: top; }
                             {
                                 labels[key] = FormatNoteMarker(
                                     footnoteSequence++,
-                                    document.FootnoteNumbering.NumberFormat);
+                                    document.FootnoteNumbering);
                             }
                         }
                     }
@@ -1637,7 +1637,7 @@ td, th { border: 1px solid #777; padding: 3pt 5pt; vertical-align: top; }
                             {
                                 labels[key] = FormatNoteMarker(
                                     endnoteSequence++,
-                                    document.EndnoteNumbering.NumberFormat);
+                                    document.EndnoteNumbering);
                             }
                         }
                     }
