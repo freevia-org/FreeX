@@ -34,19 +34,48 @@ public sealed class CutPasteOverwriteExcelParityTests
     {
         using var session = new WorkbookSessionFactory().CreateNew(240, 320);
         var sheet = session.ActiveSheet;
-        for (uint row = 1; row <= 10; row++)
-        {
-            sheet.SetCell(new CellAddress(sheet.Id, row, 1), new NumberValue(row));
-            sheet.SetCell(new CellAddress(sheet.Id, row, 3), new NumberValue(row * 100));
-        }
+        for (uint row = 1; row <= 12; row++)
+            for (uint col = 1; col <= 10; col++)
+                sheet.SetCell(new CellAddress(sheet.Id, row, col), new NumberValue(row * 100 + col));
 
-        Type(session, sheet, "K1", "=" + formula);
+        Type(session, sheet, "L1", "=" + formula);
         CutPaste(session, sheet, cut, sheet, paste);
 
-        sheet.GetCell(CellAddress.Parse("K1", sheet.Id))!.FormulaText.Should().Be(expected);
+        sheet.GetCell(CellAddress.Parse("L1", sheet.Id))!.FormulaText.Should().Be(expected);
         session.UndoLastEdit().Success.Should().BeTrue();
-        sheet.GetCell(CellAddress.Parse("K1", sheet.Id))!.FormulaText.Should().Be(formula);
+        sheet.GetCell(CellAddress.Parse("L1", sheet.Id))!.FormulaText.Should().Be(formula);
     }
+
+    /// <summary>
+    /// A range with one corner in a block that moves straight along one axis, where the range is no
+    /// wider than the block across that axis. All results are Excel's (COM).
+    /// </summary>
+    [Theory]
+    [InlineData("A2:A3", "A5", "SUM(A2:A7)", "SUM(A4:A7)")]
+    [InlineData("A2:A3", "A5", "SUM(A3:A7)", "SUM(A6:A7)")]
+    [InlineData("A2:A3", "A5", "SUM(A2:A5)", "SUM(A4:A6)")]
+    [InlineData("A2:A3", "A5", "SUM(A3:A4)", "SUM(A3:A4)")]
+    [InlineData("A2:A3", "A5", "SUM(A1:A2)", "SUM(A1:A5)")]
+    [InlineData("A2:A3", "A3", "SUM(A2:A4)", "SUM(A3:A4)")]
+    [InlineData("A2:A3", "A4", "SUM(A3:A5)", "SUM(A4:A5)")]
+    [InlineData("A2:A3", "A1", "SUM(A1:A3)", "SUM(A1:A2)")]
+    [InlineData("A3:A5", "A1", "SUM(A2:A6)", "SUM(A4:A6)")]
+    [InlineData("A1:A2", "A7", "SUM(A1:A7)", "SUM(A3:A8)")]
+    [InlineData("A4:A5", "A2", "SUM(A3:A6)", "SUM(A4:A6)")]
+    [InlineData("A4:A5", "A6", "SUM(A1:A6)", "SUM(A1:A5)")]
+    [InlineData("A2", "A6", "SUM(A2:A7)", "SUM(A3:A7)")]
+    [InlineData("B4:C5", "B7", "SUM(B4:C9)", "SUM(B6:C9)")]
+    [InlineData("B4:C5", "B7", "SUM(B4:B9)", "SUM(B6:B9)")]
+    [InlineData("B4:C5", "B7", "SUM(A4:C9)", "SUM(A4:C9)")]
+    [InlineData("B4:C5", "B7", "SUM(B1:C4)", "SUM(B1:C7)")]
+    [InlineData("B4:C5", "B6", "SUM(B4:C7)", "SUM(B6:C7)")]
+    [InlineData("B4", "B7", "SUM(B4:C9)", "SUM(B4:C9)")]
+    [InlineData("D2:E2", "G2", "SUM(D2:J2)", "SUM(F2:J2)")]
+    [InlineData("D2:E2", "G2", "SUM(E2:G2)", "SUM(F2:H2)")]
+    [InlineData("D2:E2", "G2", "SUM(A2:D2)", "SUM(A2:G2)")]
+    [InlineData("D2:E3", "G2", "SUM(D2:J2)", "SUM(F2:J2)")]
+    public void RangesPartlyInABlockMovedAlongItsOwnColumnOrRowMatchExcel(string cut, string paste, string formula, string expected) =>
+        FormulasThatPointedAtTheDestinationMatchExcel(cut, paste, formula, expected);
 
     [Fact]
     public void CutToAnotherSheetMakesReferencesToTheOverwrittenCellsRef()
