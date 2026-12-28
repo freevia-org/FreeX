@@ -152,7 +152,8 @@ public sealed class PrintDialogSession
     }
 
     public static PrintDialogRangeVisibility RangeVisibility(int pageRangeIndex) =>
-        new(pageRangeIndex != (int)PrintPageRangeKind.All, pageRangeIndex == (int)PrintPageRangeKind.Range);
+        new(pageRangeIndex != (int)PrintPageRangeKind.All && pageRangeIndex != (int)PrintPageRangeKind.Current,
+            pageRangeIndex == (int)PrintPageRangeKind.Range);
 
     public PrintDialogSubmission Submit(
         string? printerName,
@@ -161,7 +162,12 @@ public sealed class PrintDialogSession
         string? firstPageText,
         string? lastPageText,
         int orientationIndex,
-        bool collate)
+        bool collate) =>
+        Submit(printerName, copiesText, pageRangeIndex, firstPageText, lastPageText, orientationIndex, collate, null);
+
+    public PrintDialogSubmission Submit(
+        string? printerName, string? copiesText, int pageRangeIndex, string? firstPageText,
+        string? lastPageText, int orientationIndex, bool collate, int? currentPage)
     {
         if (!int.TryParse(copiesText, out var copies) || copies is < 1 or > 999)
             return Invalid(PrintDialogValidationIssue.CopiesOutOfRange);
@@ -170,6 +176,12 @@ public sealed class PrintDialogSession
         if (pageRangeIndex == (int)PrintPageRangeKind.All)
         {
             pageRange = PrintPageRange.All;
+        }
+        else if (pageRangeIndex == (int)PrintPageRangeKind.Current)
+        {
+            if (currentPage is not > 0)
+                return Invalid(PrintDialogValidationIssue.FirstPageInvalid);
+            pageRange = PrintPageRange.Single(currentPage.Value);
         }
         else if (pageRangeIndex == (int)PrintPageRangeKind.List)
         {

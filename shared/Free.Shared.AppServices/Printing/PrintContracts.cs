@@ -24,6 +24,7 @@ public enum PrintPageRangeKind
     Single,
     Range,
     List,
+    Current,
 }
 
 public sealed record PrintPageRange(PrintPageRangeKind Kind, int? FirstPage = null, int? LastPage = null)

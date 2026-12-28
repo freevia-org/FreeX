@@ -59,6 +59,61 @@ public sealed class SectionAwareDocumentPaginatorTests
     }
 
     [StaFact]
+    public void PrintedColumns_AlignIndependentlyWithoutRepaginatingOrDuplicatingText()
+    {
+        foreach (var alignment in new[] { PageVerticalAlignment.Center, PageVerticalAlignment.Bottom, PageVerticalAlignment.Justified })
+        {
+            var flow = new FlowDocument
+            {
+                PagePadding = new Thickness(20), ColumnWidth = 160, ColumnGap = 20,
+                IsColumnWidthFlexible = true
+            };
+            void Add(string text, bool columnBreak = false, bool pageBreak = false) =>
+                flow.Blocks.Add(new WpfParagraph(new WpfRun(text))
+                {
+                    Margin = new Thickness(0), BreakColumnBefore = columnBreak, BreakPageBefore = pageBreak
+                });
+            Add("Left first");
+            Add("Left second");
+            Add("Right first", columnBreak: true);
+            Add("Right second");
+            Add("Right third");
+            Add("Next page", pageBreak: true);
+            var paginator = ((IDocumentPaginatorSource)flow).DocumentPaginator;
+            paginator.PageSize = new Size(400, 500);
+            paginator.ComputePageCount();
+            Assert.Equal(2, paginator.PageCount);
+            var page = paginator.GetPage(0);
+            var settings = TextDocument.CreateEmpty().Page;
+            settings.ColumnCount = 2;
+            settings.VerticalAlignment = alignment;
+            var segment = new PaginationEngine.SegmentPagination(0, paginator.PageCount, settings, paginator, 0, 0, 0);
+            var visual = new ContainerVisual();
+            Assert.True(SectionAwareDocumentPaginator.TryAddAlignedColumnsVisual(visual, segment, page));
+            var original = Free.Shared.Pdf.Wpf.WpfVisualTextOverlayExtractor.Extract(page.Visual!, 1);
+            var aligned = Free.Shared.Pdf.Wpf.WpfVisualTextOverlayExtractor.Extract(visual, 1);
+            Assert.Equal(5, original.Count);
+            Assert.Equal(original.Select(t => t.Text).Order(), aligned.Select(t => t.Text).Order());
+            double Shift(string text) => aligned.Single(t => t.Text.Contains(text)).Y
+                - original.Single(t => t.Text.Contains(text)).Y;
+            if (alignment == PageVerticalAlignment.Justified)
+            {
+                Assert.Equal(0, Shift("Left first"), 2);
+                Assert.Equal(0, Shift("Right first"), 2);
+                Assert.True(Shift("Left second") > Shift("Right second") + 20);
+                Assert.Equal(2 * Shift("Right second"), Shift("Right third"), 2);
+            }
+            else
+            {
+                Assert.True(Shift("Left first") > Shift("Right first") + 5);
+                Assert.Equal(Shift("Left first"), Shift("Left second"), 2);
+                Assert.Equal(Shift("Right first"), Shift("Right third"), 2);
+            }
+            Assert.Equal(2, paginator.PageCount);
+        }
+    }
+
+    [StaFact]
     public void Justification_TreatsTableAndInlineDrawingAsAtomicFlow()
     {
         var flow = new FlowDocument { PagePadding = new Thickness(20) };
