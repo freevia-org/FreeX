@@ -28816,8 +28816,14 @@ public sealed partial class DocumentView : Control
     /// </summary>
     public void ChangeSelectionCase(CaseKind kind)
     {
-        if (_hfCaret is not null || NormalizedSelection() is null)
+        if (_hfCaret is not null || NormalizedSelection() is not { } selection || IsEditingLocked)
             return;
+
+        if (TrackChangesEnabled || RestrictEditingPolicy.ShouldForceTrackChanges)
+        {
+            ApplyTrackedChangeCase(selection.Start, selection.End, kind);
+            return;
+        }
 
         ApplyRunFormattingToText(text => ChangeCase.Apply(text, kind));
     }
