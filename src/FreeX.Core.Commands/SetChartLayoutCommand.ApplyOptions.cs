@@ -807,9 +807,9 @@ public sealed partial class SetChartLayoutCommand
             target.ShowTrendlineEquation = options.ShowTrendlineEquation.Value;
         if (options.ShowTrendlineRSquared is not null)
             target.ShowTrendlineRSquared = options.ShowTrendlineRSquared.Value;
-        if (options.TrendlineColor is not null)
+        if (options.ClearTrendlineColor || options.TrendlineColor is not null)
         {
-            target.TrendlineColor = options.TrendlineColor;
+            target.TrendlineColor = options.ClearTrendlineColor ? null : options.TrendlineColor;
             target.TrendlineThemeColor = null;
         }
         if (options.TrendlineThickness is not null)

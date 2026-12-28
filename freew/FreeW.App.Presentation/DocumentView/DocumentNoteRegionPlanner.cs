@@ -115,6 +115,8 @@ public sealed record DocumentFootnoteContinuationFragment(
     /// <summary>The single source separator consumed at a page boundary, if any.</summary>
     public string BoundarySeparator { get; init; } = string.Empty;
 
+    public NoteTableRowSlice? TableSlice { get; init; }
+
     /// <summary>The layout of the note this fragment belongs to (unspecified: the region's).</summary>
     public NoteRowLayout Layout { get; init; } = NoteRowLayout.Unspecified;
 }
@@ -506,7 +508,8 @@ public static class DocumentNoteRegionPlanner
         Func<DocumentFootnoteContinuationFragment, double>? measureFragment = null,
         Func<Run, bool>? includeRun = null,
         Func<Run, string>? displayText = null,
-        double interNoteSpacingDip = 0)
+        double interNoteSpacingDip = 0,
+        bool preserveTables = false)
     {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(footnoteIds);
@@ -516,7 +519,9 @@ public static class DocumentNoteRegionPlanner
         if (rows.Count == 0)
             return new DocumentFootnoteContinuationPlan([]);
 
-        var states = rows.Select(row => new FootnoteFragmentState(row)).ToList();
+        var states = rows.Select(row => new FootnoteFragmentState(row,
+            preserveTables && atomicEquations && document.Footnotes.TryGetValue(row.NoteId, out var note)
+                ? TableSlices(document, note, includeRun, displayText) : new Dictionary<int, NoteTableRowSlice>())).ToList();
         var pages = new List<DocumentFootnoteContinuationPagePlan>();
         var stateIndex = 0;
         var pageNumber = Math.Max(1, firstPageNumber);
@@ -547,15 +552,15 @@ public static class DocumentNoteRegionPlanner
                     break;
                 var maxLines = Math.Max(1, (int)Math.Floor(fragmentSpace / lineHeight));
                 var start = state.Offset;
-                DocumentFootnoteContinuationFragment TakeFragment(int lines)
+                DocumentFootnoteContinuationFragment TakeFragment(int lines, bool allowTable = true)
                 {
                     state.Restore(start);
                     var (text, offset, count, endsNote, separatorAfter) = state.Take(
-                        lines, contentWidthDip - noteMetrics.IndentLeftDip - noteMetrics.IndentRightDip, noteMetrics, measureText);
+                        lines, contentWidthDip - noteMetrics.IndentLeftDip - noteMetrics.IndentRightDip, noteMetrics, measureText, allowTable);
                     var fragment = new DocumentFootnoteContinuationFragment(
                         state.Row.NoteId, state.Row.SequenceIndex, state.StartsNote ? state.Row.Label : null,
                         text, state.StartsNote, endsNote, Math.Ceiling(count * lineHeight))
-                    { Layout = state.Row.Layout, SourceOffset = offset, BoundarySeparator = separatorAfter };
+                    { Layout = state.Row.Layout, SourceOffset = offset, BoundarySeparator = separatorAfter, TableSlice = state.TableSlice };
                     return measureFragment is null ? fragment : fragment with
                     {
                         EstimatedHeightDip = Math.Ceiling(Math.Max(1, measureFragment(fragment)))
@@ -563,27 +568,77 @@ public static class DocumentNoteRegionPlanner
                 }
 
                 var fragment = TakeFragment(maxLines);
-                if (measureFragment is not null && fragment.EstimatedHeightDip > fragmentSpace)
+                if (measureFragment is not null && fragment.TableSlice is { CellRanges: not null } splitSlice
+                    && (state.TableProgress is not null || fragment.EstimatedHeightDip > fragmentSpace && fragments.Count == 0))
                 {
+                    state.Restore(start);
+                    var positions = state.TableProgress ?? splitSlice.CellRanges!.Select(range => range.Start).ToArray();
+                    var ranges = splitSlice.CellRanges!;
+                    var maxBudget = ranges.Select((range, i) => range.End - positions[i]).Max();
+                    DocumentFootnoteContinuationFragment Part(int budget)
+                    {
+                        var parts = state.PartRanges(ranges, positions, budget);
+                        return fragment with { Text = string.Empty, BoundarySeparator = string.Empty, EndsNote = false,
+                            TableSlice = splitSlice with { IsPartial = true, CellRanges = parts } };
+                    }
                     var low = 1;
-                    var high = maxLines - 1;
+                    var high = Math.Max(1, maxBudget);
                     var fitting = 0;
                     while (low <= high)
                     {
                         var middle = low + (high - low) / 2;
-                        if (TakeFragment(middle).EstimatedHeightDip <= fragmentSpace)
+                        if (measureFragment(Part(middle)) <= fragmentSpace)
                         {
                             fitting = middle;
                             low = middle + 1;
                         }
                         else high = middle - 1;
                     }
-                    if (fitting == 0 && fragments.Count > 0)
+                    fragment = Part(Math.Max(1, fitting));
+                    var partRanges = fragment.TableSlice!.CellRanges!;
+                    var complete = partRanges.Select((range, i) => range.End >= ranges[i].End).All(done => done);
+                    if (complete)
                     {
-                        state.Restore(start);
-                        break;
+                        var (_, _, _, ends, boundary) = state.Take(1, contentWidthDip, noteMetrics, measureText, true);
+                        fragment = fragment with { EndsNote = ends, BoundarySeparator = boundary };
+                        state.TableProgress = null;
                     }
-                    fragment = TakeFragment(Math.Max(1, fitting));
+                    else state.TableProgress = partRanges.Select(range => range.End).ToArray();
+                    fragment = fragment with { EstimatedHeightDip = Math.Ceiling(Math.Max(1, measureFragment(fragment))) };
+                }
+                else if (measureFragment is not null && fragment.EstimatedHeightDip > fragmentSpace)
+                {
+                    if (fragment.TableSlice is not null)
+                    {
+                        if (fragments.Count > 0)
+                        {
+                            state.Restore(start);
+                            break;
+                        }
+                        fragment = TakeFragment(1, allowTable: false);
+                    }
+                    else
+                    {
+                        var low = 1;
+                        var high = maxLines - 1;
+                        var fitting = 0;
+                        while (low <= high)
+                        {
+                            var middle = low + (high - low) / 2;
+                            if (TakeFragment(middle).EstimatedHeightDip <= fragmentSpace)
+                            {
+                                fitting = middle;
+                                low = middle + 1;
+                            }
+                            else high = middle - 1;
+                        }
+                        if (fitting == 0 && fragments.Count > 0)
+                        {
+                            state.Restore(start);
+                            break;
+                        }
+                        fragment = TakeFragment(Math.Max(1, fitting));
+                    }
                 }
                 fragments.Add(fragment);
                 state.StartsNote = false;
@@ -1145,8 +1200,57 @@ public static class DocumentNoteRegionPlanner
         _ => 0.5,
     };
 
-    private sealed class FootnoteFragmentState(DocumentNoteRegionRow row)
+    private static IReadOnlyDictionary<int, NoteTableRowSlice> TableSlices(TextDocument document,
+        Footnote note, Func<Run, bool>? includeRun, Func<Run, string>? displayText)
     {
+        var offsets = new Dictionary<Paragraph, (int Start, int End)>(ReferenceEqualityComparer.Instance);
+        var offset = 0;
+        foreach (var paragraph in note.Content)
+        {
+            var text = string.Concat(paragraph.Runs
+                .Where(run => !IsRunHidden(document, paragraph, run) && (includeRun?.Invoke(run) ?? true))
+                .Select(run => run.Equation is not null ? "\uFFFC" : (displayText ?? ResolveRunDisplayText)(run)))
+                .ReplaceLineEndings("\n");
+            offsets.Add(paragraph, (offset, offset + text.Length));
+            offset += text.Length + 1;
+        }
+
+        var slices = new Dictionary<int, NoteTableRowSlice>();
+        foreach (var table in NoteStory.GetBlocks(note.Content, note.StoryBlocks).OfType<Table>())
+        {
+            for (var first = 0; first < table.Rows.Count;)
+            {
+                var end = first + 1;
+                // Keep rows participating in a vertical merge in the same page group.
+                while (end < table.Rows.Count && table.Rows[end].Cells.Any(c => c.VerticalMerge == VerticalMergeState.Continue))
+                    end++;
+                var slice = new NoteTableRowSlice(table, first, end - first);
+                var paragraphs = TextDocumentStoryTraversal.EnumerateBlockParagraphs(
+                    [slice.CreateTable()], TextDocumentStoryTraversalOptions.IncludeNestedTables).ToArray();
+                if (paragraphs.Length > 0)
+                {
+                    var startOffset = offsets[paragraphs[0]].Start;
+                    var cells = table.Rows[first].Cells;
+                    var canSplit = end == first + 1 && table.Rows[first].AllowBreakAcrossPages
+                        && cells.All(cell => cell.NestedTables.Count == 0 && cell.Paragraphs.Count > 0
+                            && cell.VerticalMerge == VerticalMergeState.None);
+                    slices.Add(startOffset, slice with
+                    {
+                        SourceEnd = offsets[paragraphs[^1]].End,
+                        CellRanges = canSplit ? cells.Select(cell => new NoteTableCellRange(
+                            offsets[cell.Paragraphs[0]].Start, offsets[cell.Paragraphs[^1]].End)).ToArray() : null
+                    });
+                }
+                first = end;
+            }
+        }
+        return slices;
+    }
+
+    private sealed class FootnoteFragmentState(DocumentNoteRegionRow row, IReadOnlyDictionary<int, NoteTableRowSlice> slices)
+    {
+        public FootnoteFragmentState(DocumentNoteRegionRow row) : this(row, new Dictionary<int, NoteTableRowSlice>()) { }
+
         public DocumentNoteRegionRow Row { get; } = row;
         public bool StartsNote { get; set; } = true;
         public bool Finished { get; private set; }
@@ -1154,18 +1258,49 @@ public static class DocumentNoteRegionPlanner
         private int _offset;
         private bool _pendingTrailingLine;
         public int Offset => _offset;
+        public NoteTableRowSlice? TableSlice { get; private set; }
+        public int[]? TableProgress { get; set; }
+
+        public IReadOnlyList<NoteTableCellRange> PartRanges(IReadOnlyList<NoteTableCellRange> ranges, int[] positions, int budget)
+        {
+            var result = new NoteTableCellRange[ranges.Count];
+            for (var i = 0; i < ranges.Count; i++)
+            {
+                var start = positions[i];
+                var end = start;
+                while (end < ranges[i].End && end - start < budget)
+                    end += StringInfo.GetNextTextElementLength(_text, end);
+                foreach (var ruby in Row.AtomicRubyRanges)
+                    if (end > ruby.Start && end < ruby.End)
+                        end = ruby.Start > start ? ruby.Start : Math.Min(ranges[i].End, ruby.End);
+                end = Math.Min(end, ranges[i].End);
+                result[i] = new(start, end) { Text = _text[start..end] };
+            }
+            return result;
+        }
 
         public void Restore(int offset)
         {
             _offset = offset;
             _pendingTrailingLine = offset == _text.Length && _text.EndsWith('\n');
             Finished = false;
+            TableSlice = null;
         }
 
         public (string Text, int Offset, int Lines, bool EndsNote, string SeparatorAfter) Take(
-            int maxLines, double width, NoteTextMetrics metrics, Func<NoteRowLayout, string, double>? measureText)
+            int maxLines, double width, NoteTextMetrics metrics, Func<NoteRowLayout, string, double>? measureText, bool allowTable = false)
         {
             var start = _offset;
+            if (allowTable && slices.TryGetValue(start, out var slice))
+            {
+                TableSlice = slice;
+                var endOffset = slice.SourceEnd;
+                var tableSeparator = endOffset < _text.Length && _text[endOffset] == '\n' ? "\n" : string.Empty;
+                _offset = endOffset + tableSeparator.Length;
+                _pendingTrailingLine = _offset == _text.Length && tableSeparator.Length > 0 && !slices.ContainsKey(_offset);
+                Finished = _offset >= _text.Length && !_pendingTrailingLine && (tableSeparator.Length == 0 || !slices.ContainsKey(_offset));
+                return (_text[start..endOffset], start, 1, Finished, tableSeparator);
+            }
             if (_pendingTrailingLine)
             {
                 _pendingTrailingLine = false;
@@ -1189,6 +1324,7 @@ public static class DocumentNoteRegionPlanner
 
             while (next < _text.Length && lines < maxLines)
             {
+                if (lines > 0 && slices.ContainsKey(next)) break;
                 var lineStart = next;
                 (end, next) = FindLineEnd(next, available, Measure);
                 foreach (var range in Row.AtomicRubyRanges)
@@ -1200,7 +1336,7 @@ public static class DocumentNoteRegionPlanner
                 lines++;
             }
 
-            if (next == _text.Length && end < next && _text[end] == '\n')
+            if (next == _text.Length && end < next && _text[end] == '\n' && !slices.ContainsKey(next))
             {
                 // A terminal break owns an empty line, even when it falls on the page boundary.
                 if (lines < maxLines)
@@ -1214,7 +1350,7 @@ public static class DocumentNoteRegionPlanner
 
             var separator = next > end ? _text[end..next] : string.Empty;
             _offset = next;
-            Finished = _offset >= _text.Length && !_pendingTrailingLine;
+            Finished = _offset >= _text.Length && !_pendingTrailingLine && !slices.ContainsKey(_offset);
             return (_text[start..end], start, Math.Max(1, lines), Finished, separator);
         }
 

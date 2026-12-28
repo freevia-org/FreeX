@@ -26,6 +26,32 @@ namespace FreeW.App.Avalonia.Tests;
 /// </summary>
 public sealed class DocumentViewNoteRenderTests
 {
+    [Fact]
+    public async Task OversizeFootnoteRow_ContinuesBothCellsOnTheGrid()
+    {
+        var ran = await OnUiThread(() =>
+        {
+            var doc = DocWithFootnote(1, "");
+            var table = Table.Create(1, 2);
+            table.ColumnWidthsPt.AddRange([140, 140]);
+            table.Rows[0].Cells[0].Paragraphs[0].Runs.Add(new Run(string.Join(" ", Enumerable.Repeat("Leftword", 700))));
+            table.Rows[0].Cells[1].Paragraphs[0].Runs.Add(new Run(string.Join(" ", Enumerable.Repeat("Rightword", 700))));
+            NoteStory.SetBlocks(doc.Footnotes[1].Content, doc.Footnotes[1].StoryBlocks, [table]);
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 8000));
+            var left = view.NoteRenderItems.Where(item => item.Text.Contains("Leftword")).ToArray();
+            var right = view.NoteRenderItems.Where(item => item.Text.Contains("Rightword")).ToArray();
+            left.Should().NotBeEmpty();
+            right.Should().NotBeEmpty();
+            right[0].Y.Should().BeApproximately(left[0].Y, 1);
+            right[0].X.Should().BeGreaterThan(left[0].X + 50);
+            left.Select(item => Math.Floor(item.Y / 1076)).Distinct().Should().HaveCountGreaterThan(1);
+            right.Select(item => Math.Floor(item.Y / 1076)).Distinct().Should().HaveCountGreaterThan(1);
+        });
+        Assert.True(ran);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
