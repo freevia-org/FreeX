@@ -28,6 +28,9 @@ public sealed class DelimitedTextFileAdapter(
     public Workbook Load(Stream stream) =>
         DelimitedTextWorkbookReader.Load(stream, delimiter, allowSeparatorDirective, collapseConsecutiveDelimiters);
 
+    public XlsxLoadResult LoadWithWarnings(Stream stream) =>
+        DelimitedTextWorkbookReader.LoadWithWarnings(stream, delimiter, allowSeparatorDirective, collapseConsecutiveDelimiters);
+
     public void Save(Workbook workbook, Stream stream) =>
         DelimitedTextWorkbookWriter.Save(workbook, stream, delimiter);
 

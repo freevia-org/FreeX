@@ -10,9 +10,10 @@ public static class TextToColumnsCommandPlanner
         IReadOnlyList<SheetId> targetSheetIds,
         SheetId currentSheetId,
         GridRange sourceRange,
-        TextToColumnsDialogResult result)
+        TextToColumnsDialogResult result,
+        TextToColumnsTypedEntryParser? typedEntryParser = null)
     {
-        var plans = TextToColumnsApplyPlanner.BuildSheetPlans(workbook, targetSheetIds, sourceRange, result);
+        var plans = TextToColumnsApplyPlanner.BuildSheetPlans(workbook, targetSheetIds, sourceRange, result, typedEntryParser);
         if (plans.Any(plan => plan.ExceedsWorksheetBounds))
             return new OutsideBoundsCommand();
 

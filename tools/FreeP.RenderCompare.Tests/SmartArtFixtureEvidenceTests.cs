@@ -73,6 +73,23 @@ public sealed class SmartArtFixtureEvidenceTests
     }
 
     [Fact]
+    public void GroupedListSlideSixKeepsHeadingTextInItsAuthoredSubframe()
+    {
+        var presentation = FreeP.Core.IO.PptxPackageReader.Read(Path.Combine(
+            RepositoryRoot, "tools", "FreeP.RenderCompare", "corpus",
+            "15-smartart-grouped-list.pptx"));
+        var smartArt = presentation.Slides[5].Shapes.Single(shape => shape.SmartArt is not null).SmartArt!;
+
+        foreach (var heading in new[] { "Plan", "Build" })
+        {
+            var shape = smartArt.FallbackShapes.Single(candidate => candidate.PlainText == heading);
+            shape.TextBody.Should().NotBeNull();
+            shape.TextBody!.InsetBottomPt.Should().BeGreaterThan(250);
+            shape.TextBody.InsetTopPt.Should().BeLessThan(25);
+        }
+    }
+
+    [Fact]
     public void GroupedListOutlierSlidesKeepTheirAuthoritativeSmartArtRoutes()
     {
         var presentation = FreeP.Core.IO.PptxPackageReader.Read(Path.Combine(

@@ -5592,24 +5592,26 @@ public sealed class WorkbookSessionTests
             "Opened .fxl.",
             IsFallback: false));
 
+        // A1 has no row above or column to its left to copy from, so Down/Right have no source
+        // (Excel refuses them); Up/Left copy from A2/B1, as Excel does for a single cell.
         session.SelectCell(a1);
 
         session.CanFillSelectedRange(FillCellsDirection.Down).Should().BeFalse();
         session.CanFillSelectedRange(FillCellsDirection.Right).Should().BeFalse();
-        session.CanFillSelectedRange(FillCellsDirection.Up).Should().BeFalse();
-        session.CanFillSelectedRange(FillCellsDirection.Left).Should().BeFalse();
+        session.CanFillSelectedRange(FillCellsDirection.Up).Should().BeTrue();
+        session.CanFillSelectedRange(FillCellsDirection.Left).Should().BeTrue();
 
         session.SelectRange(new GridRange(a1, a2));
 
         session.CanFillSelectedRange(FillCellsDirection.Down).Should().BeTrue();
         session.CanFillSelectedRange(FillCellsDirection.Up).Should().BeTrue();
         session.CanFillSelectedRange(FillCellsDirection.Right).Should().BeFalse();
-        session.CanFillSelectedRange(FillCellsDirection.Left).Should().BeFalse();
+        session.CanFillSelectedRange(FillCellsDirection.Left).Should().BeTrue();
 
         session.SelectRange(new GridRange(a1, b1));
 
         session.CanFillSelectedRange(FillCellsDirection.Down).Should().BeFalse();
-        session.CanFillSelectedRange(FillCellsDirection.Up).Should().BeFalse();
+        session.CanFillSelectedRange(FillCellsDirection.Up).Should().BeTrue();
         session.CanFillSelectedRange(FillCellsDirection.Right).Should().BeTrue();
         session.CanFillSelectedRange(FillCellsDirection.Left).Should().BeTrue();
 

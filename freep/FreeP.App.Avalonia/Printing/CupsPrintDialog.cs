@@ -40,12 +40,27 @@ internal sealed class CupsPrintDialog : FreePDialogWindow
                 ChoiceMinWidth = 240,
                 LayoutSummary = layoutSummary,
                 AutomationIds = AutomationIds,
+                PageRangeKinds = [PrintPageRangeKind.All],
+                ShowOrientation = false,
                 Collation = AvaloniaPrintDialogCollation.Selectable,
                 ApplyCompactActionButtonChrome = true,
                 Text = BuildText(),
             },
             requested,
             cancellationToken);
+
+    internal static void ValidatePreparedSelection(PrintSelection selection)
+    {
+        ArgumentNullException.ThrowIfNull(selection);
+        selection.Validate();
+        if (selection.SelectionOnly ||
+            selection.EffectivePageRange.Kind != PrintPageRangeKind.All ||
+            selection.Orientation != PrintOrientation.Document)
+        {
+            throw new NotSupportedException(
+                "FreeP prints the pages and orientation configured in the presentation print settings.");
+        }
+    }
 
     private static AvaloniaPrintDialogText BuildText()
     {
@@ -60,7 +75,7 @@ internal sealed class CupsPrintDialog : FreePDialogWindow
             Text("LastPageLabel"),
             Text("OrientationLabel"),
             Text("LayoutLabel"),
-            [Text("AllPages"), Text("SinglePage"), Text("PageRange")],
+            [Text("AllPages")],
             [Text("DocumentOrientation"), Text("PortraitOrientation"), Text("LandscapeOrientation")],
             Text("CollateCopies"),
             Text("Submit"),

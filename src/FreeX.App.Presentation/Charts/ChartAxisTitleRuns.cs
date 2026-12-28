@@ -16,6 +16,16 @@ public static class ChartAxisTitleRuns
         bool? Underline = null, double? FontSize = null, string? FontFamily = null, CellColor? Color = null,
         bool Strike = false, int Baseline = 0, double Opacity = 1);
 
+    /// <summary>Reads authored label runs when they contain formatting beyond plain text.</summary>
+    public static IReadOnlyList<TitleRun>? ReadStyledDataLabel(string? xml, string text, WorkbookTheme theme)
+    {
+        var runs = Read(xml, text, theme);
+        return runs is not null && runs.Any(run => run.Bold.HasValue || run.Italic.HasValue ||
+            run.Underline.HasValue || run.FontSize.HasValue || run.FontFamily is not null ||
+            run.Color.HasValue || run.Strike || run.Baseline != 0 || run.Opacity != 1)
+            ? runs : null;
+    }
+
     public static IReadOnlyList<TitleRun>? Read(string? xml, string title, WorkbookTheme theme)
     {
         if (string.IsNullOrWhiteSpace(xml))
@@ -24,7 +34,7 @@ public static class ChartAxisTitleRuns
         try
         {
             var root = XElement.Parse(xml, LoadOptions.PreserveWhitespace);
-            var tx = root.Element(Chart + "tx");
+            var tx = root.Name == Chart + "tx" ? root : root.Element(Chart + "tx");
             // A linked title's displayed text can change independently of its cached string.
             // Its text properties still apply to the current value.
             var textProperties = root.Element(Chart + "txPr")?.Element(Drawing + "p");

@@ -63,6 +63,11 @@ public sealed class WorkbookSessionQuickAnalysisOwnershipTests
 
         result.Success.Should().BeTrue(result.ErrorMessage);
         result.AppliedItemCount.Should().Be(count);
+        var expectedSelection = itemId.EndsWith(".row", StringComparison.Ordinal)
+            ? new CellAddress(sheet.Id, targetRow, 2)
+            : new CellAddress(sheet.Id, 4, targetCol);
+        result.SelectedCell.Should().Be(expectedSelection);
+        session.ActiveCell.Should().Be(expectedSelection);
         sheet.GetCell(new CellAddress(sheet.Id, targetRow, targetCol))!.FormulaText.Should().Be(formula);
         sheet.GetCell(new CellAddress(sheet.Id, 1, 3)).Should().BeNull();
         sheet.GetCell(new CellAddress(sheet.Id, 5, 3)).Should().BeNull();

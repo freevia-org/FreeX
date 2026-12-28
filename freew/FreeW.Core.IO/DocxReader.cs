@@ -1513,6 +1513,7 @@ public static partial class DocxReader
     /// </summary>
     private static void ReadPageSettings(XElement sectPr, PageSettings page)
     {
+        page.SuppressEndnotes = ReadOnOffElement(sectPr.Element(W + "noEndnote"));
         // Page size + orientation (w:pgSz). w:orient="landscape" sets the flag; width/height carry the
         // already-oriented dimensions Word writes.
         var pgSz = sectPr.Element(W + "pgSz");

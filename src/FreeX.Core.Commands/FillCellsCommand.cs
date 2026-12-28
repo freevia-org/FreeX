@@ -29,6 +29,7 @@ public sealed class FillCellsCommand : IWorkbookCommand, IEstimatesMemory
     private List<(CellAddress Address, bool HadTarget, string? Target, bool HadMetadata, HyperlinkMetadata? Metadata)>? _hyperlinkSnapshot;
     private List<(CellAddress Address, bool HadRuns, IReadOnlyList<CellTextRun>? Runs)>? _richTextRunsSnapshot;
     private List<(CellAddress Address, bool HadPhoneticGuide, CellPhoneticGuide? PhoneticGuide)>? _phoneticGuideSnapshot;
+    private List<GridRange>? _addedMerges;
     private List<DataValidation>? _validationSnapshot;
 
     public string Label => _direction switch
@@ -136,10 +137,19 @@ public sealed class FillCellsCommand : IWorkbookCommand, IEstimatesMemory
         if (overlappingMerges.Count > 0)
         {
             var tileSpan = TryGetUniformMergeTileSpan(overlappingMerges);
-            if (tileSpan is null)
+            if (tileSpan is not null)
+                return FinishHeaderRename(ctx, ApplyMergeTiledFill(ctx, sheet, overlappingMerges, tileSpan.Value));
+
+            // Excel (COM-verified): merges that sit wholly inside the source edge (e.g. A1:B1 when
+            // filling A1:C4 down) are copied to every filled row or column along with the content.
+            // Any other merge in the way refuses the fill.
+            if (!overlappingMerges.All(IsInsideSourceEdge))
                 return new CommandOutcome(false, "Cannot fill a range that intersects merged cells.");
 
-            return FinishHeaderRename(ctx, ApplyMergeTiledFill(ctx, sheet, overlappingMerges, tileSpan.Value));
+            var targetLines = targets.Select(target => IsVertical ? target.Row : target.Col).Distinct().ToList();
+            _addedMerges = [.. overlappingMerges.SelectMany(merge => targetLines.Select(line => IsVertical
+                ? new GridRange(new CellAddress(_sheetId, line, merge.Start.Col), new CellAddress(_sheetId, line, merge.End.Col))
+                : new GridRange(new CellAddress(_sheetId, merge.Start.Row, line), new CellAddress(_sheetId, merge.End.Row, line))))];
         }
 
         _snapshot = [];
@@ -204,6 +214,9 @@ public sealed class FillCellsCommand : IWorkbookCommand, IEstimatesMemory
             // Excel Fill Cells leaves the destination's notes and threaded comments in place.
         }
 
+        foreach (var merge in _addedMerges ?? [])
+            sheet.AddMergedRegion(merge);
+
         // r237: complete because it walks EVERY snapshot this command keeps. That is not a
         // coincidence of care -- the undo snapshots ARE, by construction, the full record of
         // what the command writes, so undo-completeness and no-op-completeness are the same
@@ -237,6 +250,8 @@ public sealed class FillCellsCommand : IWorkbookCommand, IEstimatesMemory
 
         _headerRename?.Revert();
         var sheet = ctx.GetSheet(_sheetId);
+        foreach (var merge in _addedMerges ?? [])
+            sheet.RemoveMergedRegion(merge);
         foreach (var (address, oldCell, oldStyleOnly) in _snapshot)
         {
             if (oldCell is null)
@@ -582,7 +597,20 @@ public sealed class FillCellsCommand : IWorkbookCommand, IEstimatesMemory
     /// writes -- a comparison that skipped one would report "nothing changed" for a fill that
     /// altered only, say, a hyperlink.
     /// </summary>
+    private bool IsVertical => _direction is FillCellsDirection.Down or FillCellsDirection.Up;
+
+    private bool IsInsideSourceEdge(GridRange merge) =>
+        _range.Contains(merge) && _direction switch
+        {
+            FillCellsDirection.Down => merge.Start.Row == _range.Start.Row && merge.End.Row == _range.Start.Row,
+            FillCellsDirection.Up => merge.Start.Row == _range.End.Row && merge.End.Row == _range.End.Row,
+            FillCellsDirection.Right => merge.Start.Col == _range.Start.Col && merge.End.Col == _range.Start.Col,
+            FillCellsDirection.Left => merge.Start.Col == _range.End.Col && merge.End.Col == _range.End.Col,
+            _ => false
+        };
+
     private bool NothingChanged(Sheet sheet) =>
+        (_addedMerges is null || _addedMerges.Count == 0) &&
         CellWriteSnapshots.NothingChanged(
             sheet,
             _snapshot,
