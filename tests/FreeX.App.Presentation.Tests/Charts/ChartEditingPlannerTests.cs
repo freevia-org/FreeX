@@ -2323,6 +2323,42 @@ public sealed class ChartEditingPlannerTests
     }
 
     [Fact]
+    public void SelectedLegend_PlanChangesOnlyLegendAndPreservesUntouchedThemeColors()
+    {
+        var theme = new WorkbookThemeColorReference(WorkbookThemeColorSlot.Accent2);
+        var chart = new ChartModel
+        {
+            Type = ChartType.Column,
+            ChartAreaFillColor = new CellColor(1, 2, 3),
+            PlotAreaBorderColor = new CellColor(4, 5, 6),
+            LegendTextColor = new CellColor(7, 8, 9),
+            LegendTextThemeColor = theme,
+            LegendFillColor = new CellColor(10, 11, 12),
+            LegendFillThemeColor = theme,
+        };
+        var original = ChartAreaFormatPlanner.Read(chart);
+        var options = ChartAreaFormatPlanner.PlanLegend(chart, original with
+        {
+            ChartAreaFillColor = new CellColor(20, 21, 22),
+            LegendFillColor = null,
+            LegendFontSize = 14,
+        });
+
+        options.ChartAreaFillColor.Should().BeNull();
+        options.PlotAreaBorderColor.Should().BeNull();
+        options.LegendTextColor.Should().BeNull();
+        options.ClearLegendTextColor.Should().BeFalse();
+        options.ClearLegendFillColor.Should().BeTrue();
+        options.LegendFontSize.Should().Be(14);
+        ApplyLayout(chart, options);
+        chart.LegendTextThemeColor.Should().Be(theme);
+        chart.LegendFillColor.Should().BeNull();
+        chart.LegendFillThemeColor.Should().BeNull();
+        chart.ChartAreaFillColor.Should().Be(new CellColor(1, 2, 3));
+        chart.PlotAreaBorderColor.Should().Be(new CellColor(4, 5, 6));
+    }
+
+    [Fact]
     public void ChartArea_Plan_AppliesFillAndBorder_ViaSetChartLayoutCommand()
     {
         var chart = new ChartModel { Type = ChartType.Column };
