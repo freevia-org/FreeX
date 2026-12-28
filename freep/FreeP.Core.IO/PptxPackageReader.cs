@@ -5101,52 +5101,37 @@ public static class PptxPackageReader
             var aTxBody = new XElement(A + "txBody", txBodyEl.Attributes(), txBodyEl.Elements());
             shape.TextBody = ReadTxBody(aTxBody, scheme);
 
-            // SmartArt follow-node caches keep the text frame transform beside txBody
-            // rather than expressing its offset through bodyPr insets. Fold that authored
-            // frame into the neutral text body for this semantic right-arrow/bullet role;
-            // unrelated cached SmartArt shapes retain their existing reader geometry.
-            if (shape.AutoShapeKind == DrawingShapeKind.RightArrow
-                && shape.TextBody.Paragraphs.Any(paragraph => paragraph.BulletKind != BulletKind.None))
+            // Cached drawings can place text in a subframe of a larger shape (notably
+            // lProcess2 group headings). Preserve that frame in the neutral text body
+            // rather than centering the text over the entire container.
+            var textFrame = sp.Elements().FirstOrDefault(element => element.Name.LocalName == "txXfrm");
+            var frameExtent = textFrame?.Elements().FirstOrDefault(element => element.Name.LocalName == "ext");
+            var frameHeight = ParseLongNullable(frameExtent?.Attribute("cy")?.Value);
+            if (textFrame is not null &&
+                ((shape.AutoShapeKind == DrawingShapeKind.RightArrow &&
+                  shape.TextBody.Paragraphs.Any(paragraph => paragraph.BulletKind != BulletKind.None)) ||
+                 (frameHeight is > 0 && frameHeight.Value < shape.ExtentCyEmu / 2)))
             {
-                var txXfrm = sp.Elements().FirstOrDefault(e => e.Name.LocalName == "txXfrm");
-                var txOff = txXfrm?.Elements().FirstOrDefault(e => e.Name.LocalName == "off");
-                var txExt = txXfrm?.Elements().FirstOrDefault(e => e.Name.LocalName == "ext");
+                var txOff = textFrame.Elements().FirstOrDefault(e => e.Name.LocalName == "off");
+                var txExt = frameExtent;
                 var txX = ParseLongNullable(txOff?.Attribute("x")?.Value);
                 var txY = ParseLongNullable(txOff?.Attribute("y")?.Value);
                 var txCx = ParseLongNullable(txExt?.Attribute("cx")?.Value);
                 var txCy = ParseLongNullable(txExt?.Attribute("cy")?.Value);
-                if (txX is { } textX
-                    && shape.OffsetXEmu >= 0
-                    && textX >= shape.OffsetXEmu)
+                if (txX is { } frameX && txY is { } frameY &&
+                    txCx is > 0 && txCy is > 0 &&
+                    frameX >= shape.OffsetXEmu && frameY >= shape.OffsetYEmu &&
+                    frameX + txCx.Value <= shape.OffsetXEmu + shape.ExtentCxEmu &&
+                    frameY + txCy.Value <= shape.OffsetYEmu + shape.ExtentCyEmu)
                 {
-                    var leftDeltaPt = DrawingMlCoordinateUnits.EmuToPoints(textX - shape.OffsetXEmu);
-                    shape.TextBody.InsetLeftPt = (shape.TextBody.InsetLeftPt ?? 0) + leftDeltaPt;
-                }
-
-                if (txY is { } textY
-                    && shape.OffsetYEmu >= 0
-                    && textY >= shape.OffsetYEmu)
-                {
-                    var topDeltaPt = DrawingMlCoordinateUnits.EmuToPoints(textY - shape.OffsetYEmu);
-                    shape.TextBody.InsetTopPt = (shape.TextBody.InsetTopPt ?? 0) + topDeltaPt;
-                }
-
-                if (txCx is { } textWidth
-                    && txX is { } textXForWidth
-                    && shape.OffsetXEmu + shape.ExtentCxEmu >= textXForWidth + textWidth)
-                {
-                    var rightDeltaPt = DrawingMlCoordinateUnits.EmuToPoints(
-                        shape.OffsetXEmu + shape.ExtentCxEmu - (textXForWidth + textWidth));
-                    shape.TextBody.InsetRightPt = (shape.TextBody.InsetRightPt ?? 0) + rightDeltaPt;
-                }
-
-                if (txCy is { } textHeight
-                    && txY is { } textYForHeight
-                    && shape.OffsetYEmu + shape.ExtentCyEmu >= textYForHeight + textHeight)
-                {
-                    var bottomDeltaPt = DrawingMlCoordinateUnits.EmuToPoints(
-                        shape.OffsetYEmu + shape.ExtentCyEmu - (textYForHeight + textHeight));
-                    shape.TextBody.InsetBottomPt = (shape.TextBody.InsetBottomPt ?? 0) + bottomDeltaPt;
+                    shape.TextBody.InsetLeftPt = (shape.TextBody.InsetLeftPt ?? 0) +
+                        DrawingMlCoordinateUnits.EmuToPoints(frameX - shape.OffsetXEmu);
+                    shape.TextBody.InsetTopPt = (shape.TextBody.InsetTopPt ?? 0) +
+                        DrawingMlCoordinateUnits.EmuToPoints(frameY - shape.OffsetYEmu);
+                    shape.TextBody.InsetRightPt = (shape.TextBody.InsetRightPt ?? 0) +
+                        DrawingMlCoordinateUnits.EmuToPoints(shape.OffsetXEmu + shape.ExtentCxEmu - frameX - txCx.Value);
+                    shape.TextBody.InsetBottomPt = (shape.TextBody.InsetBottomPt ?? 0) +
+                        DrawingMlCoordinateUnits.EmuToPoints(shape.OffsetYEmu + shape.ExtentCyEmu - frameY - txCy.Value);
                 }
             }
 

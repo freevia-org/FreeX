@@ -82,6 +82,29 @@ public sealed class RecordingVideoExportAdapterTests : IDisposable
     }
 
     [Fact]
+    public async Task WindowsNativeExport_ProducesPlayableVideoAtRequestedSize()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+
+        var output = Path.Combine(_tempDirectory, "native.mp4");
+        var adapter = new WindowsNativeVideoExportAdapter(
+            new LinuxVideoEncoderCapability(
+                true, WindowsNativeVideoExportAdapter.ExecutablePath,
+                "Windows MediaComposition", false, "test"));
+
+        var result = await adapter.ExportAsync(BuildPackage(), output);
+
+        result.Succeeded.Should().BeTrue(result.FailureReason);
+        var file = await Windows.Storage.StorageFile.GetFileFromPathAsync(output);
+        var clip = await Windows.Media.Editing.MediaClip.CreateFromFileAsync(file);
+        var video = clip.GetVideoEncodingProperties();
+        video.Width.Should().Be(852);
+        video.Height.Should().Be(480);
+        clip.OriginalDuration.Should().BeGreaterThan(TimeSpan.Zero);
+    }
+
+    [Fact]
     public async Task Export_ExtractsFramesAndAcceptsValidMp4Output()
     {
         var output = Path.Combine(_tempDirectory, "deck.mp4");
