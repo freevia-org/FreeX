@@ -96,6 +96,7 @@ public sealed class ChartLayoutRequest
     public IReadOnlyList<IReadOnlyList<string>>? DataTableRows { get; init; }
     public required PlotRect PlotArea { get; init; }
     public required ITextMeasurer TextMeasurer { get; init; }
+    public WorkbookTheme Theme { get; init; } = WorkbookTheme.Office;
 
     /// <summary>
     /// When true (the default) the legend gutter is carved out of <see cref="PlotArea"/>. Hosts that
@@ -146,6 +147,7 @@ public sealed class ChartLayoutRequest
             DataTableRows = DataTableRows,
             PlotArea = PlotArea,
             TextMeasurer = TextMeasurer,
+            Theme = Theme,
             ReserveLegendGutter = ReserveLegendGutter,
             ChartWidth = ChartWidth,
             ChartHeight = ChartHeight,
@@ -168,6 +170,7 @@ public sealed class ChartLayoutRequest
             DataTableRows = DataTableRows,
             PlotArea = plotArea,
             TextMeasurer = TextMeasurer,
+            Theme = Theme,
             ReserveLegendGutter = ReserveLegendGutter,
             ChartWidth = ChartWidth,
             ChartHeight = ChartHeight,
@@ -176,6 +179,10 @@ public sealed class ChartLayoutRequest
             AxisTitleGutterBottom = AxisTitleGutterBottom,
             AxisTitleGutterTop = AxisTitleGutterTop,
         };
+
+    public ChartLayoutRequest WithTheme(WorkbookTheme theme) =>
+        Clone(ChartWidth, ChartHeight, AxisTitleGutterLeft, AxisTitleGutterRight,
+            AxisTitleGutterBottom, AxisTitleGutterTop, theme: theme);
 
     public ChartLayoutRequest WithDataTableRows(IReadOnlyList<IReadOnlyList<string>> rows) =>
         Clone(ChartWidth, ChartHeight, AxisTitleGutterLeft, AxisTitleGutterRight,
@@ -199,7 +206,8 @@ public sealed class ChartLayoutRequest
         double gutterTop,
         IReadOnlyList<ChartSeriesData>? series = null,
         bool? suppressCategoryTickLabels = null,
-        IReadOnlyList<IReadOnlyList<string>>? dataTableRows = null) =>
+        IReadOnlyList<IReadOnlyList<string>>? dataTableRows = null,
+        WorkbookTheme? theme = null) =>
         new()
         {
             Chart = Chart,
@@ -211,6 +219,7 @@ public sealed class ChartLayoutRequest
             DataTableRows = dataTableRows ?? DataTableRows,
             PlotArea = PlotArea,
             TextMeasurer = TextMeasurer,
+            Theme = theme ?? Theme,
             ReserveLegendGutter = ReserveLegendGutter,
             ChartWidth = chartWidth,
             ChartHeight = chartHeight,
