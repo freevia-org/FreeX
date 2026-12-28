@@ -19720,10 +19720,34 @@ public sealed partial class DocumentView : RichTextBox
         if (!AllowsRestrictEditingOperation(RestrictEditingOperationKind.BodyTextEdit))
             return;
 
-        if (Citations.TryCreateCitationFieldRun(_model, source, ActiveCitationStyle, out var run))
-            InsertInlineAtCaret(BuildComplexFieldRun(run, _model));
-        else
+        if (!Citations.TryCreateCitationFieldRun(_model, source, ActiveCitationStyle, out var run))
+        {
             InsertText(Citations.FormatInText(_model, source, ActiveCitationStyle));
+            return;
+        }
+
+        var ownsGroup = !_commands.IsUndoGroupOpen;
+        if (ownsGroup) _commands.BeginUndoGroup();
+        try
+        {
+            InsertInlineAtCaret(BuildComplexFieldRun(run, _model));
+            var hasCaret = TryGetModelTextOffset(CaretPosition, out var position);
+            var paragraph = hasCaret && position.BlockIndex >= 0 && position.BlockIndex < _model.Blocks.Count
+                ? _model.Blocks[position.BlockIndex] as ModelParagraph : null;
+            var refresh = ReferenceEdits.RefreshNumericCitations();
+            if (refresh is not null)
+            {
+                var offset = paragraph is null ? position.Offset : refresh.MapOffset(paragraph, position.Offset);
+                Render();
+                if (hasCaret) PlaceCaretAtModelTextOffset(position.BlockIndex, offset);
+            }
+            if (ownsGroup) _commands.CommitUndoGroup("Insert Citation");
+        }
+        catch
+        {
+            if (ownsGroup && _commands.IsUndoGroupOpen) _commands.RollbackUndoGroup();
+            throw;
+        }
     }
 
     /// <summary>
