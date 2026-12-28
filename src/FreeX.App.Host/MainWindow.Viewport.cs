@@ -15,6 +15,25 @@ namespace FreeX.App.Host;
 
 public partial class MainWindow
 {
+    // Scroll Lock moves the worksheet viewport without moving the active cell or selection.
+    internal bool TryScrollWorksheetWithScrollLock(Key key, ModifierKeys modifiers, bool scrollLockOn)
+    {
+        if (!scrollLockOn || modifiers != ModifierKeys.None ||
+            key is not (Key.Up or Key.Down or Key.Left or Key.Right))
+            return false;
+
+        var horizontal = key is Key.Left or Key.Right;
+        var direction = key is Key.Up or Key.Left ? -1 : 1;
+        var scrollBar = horizontal ? HorizontalScroll : VerticalScroll;
+        var sheet = _workbook.GetSheet(_currentSheetId);
+        var limit = horizontal ? GetScrollableColumnLimit(sheet) : GetScrollableRowLimit(sheet);
+        var (maximum, value) = WorkbookViewportScrollPlanner.CalculateDragAutoScroll(
+            scrollBar.Value, scrollBar.Maximum, direction, 1, scrollBar.ViewportSize, limit);
+        scrollBar.Maximum = maximum;
+        scrollBar.Value = value;
+        return true;
+    }
+
     private void Scroll_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
         // Scrolling the grid moves the column header the AutoFilter flyout is anchored to without
