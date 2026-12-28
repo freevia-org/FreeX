@@ -6,5 +6,6 @@ internal static class LinuxDragTransportPolicy
         handle != 0 && descriptor == "XID";
 
     public static bool CanUseNativeFallback(string? descriptor, nint handle, bool hasWaylandDisplay) =>
-        hasWaylandDisplay || (handle != 0 && !IsX11Surface(descriptor, handle));
+        // XWayland can expose both an XID and WAYLAND_DISPLAY. The window still uses X11.
+        descriptor != "XID" && (hasWaylandDisplay || handle != 0);
 }
