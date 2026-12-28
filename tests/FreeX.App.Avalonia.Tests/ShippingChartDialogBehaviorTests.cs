@@ -362,7 +362,7 @@ public sealed class ShippingChartDialogBehaviorTests
         type.GetMethod("ShowChartFormatPane", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(f.Window, [f.Chart, element]);
         await DrainAsync();
         var body = (StackPanel)type.GetField("_chartFormatPaneBody", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(f.Window)!;
-        var editor = body.GetVisualDescendants().OfType<TextBox>().Last();
+        var editor = body.GetVisualDescendants().OfType<TextBox>().ElementAt(1);
         editor.Focus().Should().BeTrue();
         editor.Text = "24";
         editor.SelectionStart = 0;
@@ -370,7 +370,7 @@ public sealed class ShippingChartDialogBehaviorTests
         var before = f.Capture();
         type.GetMethod("RefreshChartFormatPane", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(f.Window, null);
         await DrainAsync();
-        var restored = body.GetVisualDescendants().OfType<TextBox>().Last();
+        var restored = body.GetVisualDescendants().OfType<TextBox>().ElementAt(1);
         restored.Text.Should().Be("24");
         restored.IsFocused.Should().BeTrue();
         restored.SelectionStart.Should().Be(0);
