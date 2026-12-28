@@ -1611,6 +1611,60 @@ internal static partial class RowColumnShiftHelpers
 
             sheet.Sparklines.Add(entry.Sparkline);
         }
+
+        AddSparklinesForInsertedBand(sheet, snapshot, shift);
+    }
+
+    /// <summary>
+    /// Excel formats inserted rows like the row above (inserted columns like the column to the
+    /// left), and a sparkline counts as part of that format: inserting a row under a row of
+    /// sparklines gives the new row its own sparkline in the same group, its data range moved down
+    /// one row per inserted row (D4:E4 above gives D5:E5). Undo needs nothing extra: it restores
+    /// the sheet's sparkline list from the snapshot.
+    /// </summary>
+    private static void AddSparklinesForInsertedBand(Sheet sheet, AddressBearingStateSnapshot snapshot, AddressShift shift)
+    {
+        if (shift.Kind != AddressShiftKind.Insert || shift.Start <= 1)
+            return;
+
+        var rows = shift.Axis == AddressShiftAxis.Rows;
+        var templates = snapshot.Sparklines
+            .Where(entry => entry.Location.Sheet == sheet.Id &&
+                            (rows ? entry.Location.Row : entry.Location.Col) == shift.Start - 1)
+            .Select(entry => entry.Sparkline)
+            .Where(sheet.Sparklines.Contains)
+            .ToList();
+
+        foreach (var template in templates)
+        {
+            for (uint k = 1; k <= shift.Count; k++)
+            {
+                var location = Offset(template.Location, rows, k);
+                var dataRange = OffsetRange(template.DataRange, rows, k);
+                if (location is null || dataRange is null ||
+                    sheet.Sparklines.Any(existing => existing.Location == location.Value))
+                {
+                    continue;
+                }
+
+                var clone = MoveRangeCommand.CloneSparklineAt(template, location.Value, dataRange.Value, Guid.NewGuid());
+                sheet.Sparklines.Add(clone);
+            }
+        }
+
+        static CellAddress? Offset(CellAddress address, bool rows, uint by)
+        {
+            var row = rows ? (ulong)address.Row + by : address.Row;
+            var col = rows ? address.Col : (ulong)address.Col + by;
+            return row > CellAddress.MaxRow || col > CellAddress.MaxCol
+                ? null
+                : new CellAddress(address.Sheet, (uint)row, (uint)col);
+        }
+
+        static GridRange? OffsetRange(GridRange range, bool rows, uint by) =>
+            Offset(range.Start, rows, by) is { } start && Offset(range.End, rows, by) is { } end
+                ? new GridRange(start, end)
+                : null;
     }
 
     // N33: workbook-wide (see CapturePivotTables) so a pivot table's SourceRange is corrected even
@@ -1910,6 +1964,7 @@ internal static partial class RowColumnShiftHelpers
             : new DeleteColsOp(shift.SheetName, shift.Start, shift.Count);
 
         var reconciled = new List<StructuredTableColumnModel>((int)newRange.ColCount);
+        var nextColumnNumber = 1;
         for (var col = newRange.Start.Col; col <= newRange.End.Col; col++)
         {
             // Map this new physical column back to where it lived before the shift.
@@ -1928,12 +1983,15 @@ internal static partial class RowColumnShiftHelpers
                 }
             }
 
-            // Newly-inserted column: Excel auto-names it "ColumnN" (N = 1-based physical position
-            // within the table, de-duplicated against every surviving name) and assigns it a fresh id.
-            var baseName = $"Column{reconciled.Count + 1}";
-            var name = baseName;
-            for (var suffix = 2; usedNames.Contains(name); suffix++)
-                name = $"{baseName}{suffix.ToString(CultureInfo.InvariantCulture)}";
+            // Newly-inserted column: Excel names it with the first unused "ColumnN", counting from 1
+            // (inserting one sheet column inside a table gives "Column1" wherever it lands), and
+            // assigns it a fresh id.
+            string name;
+            do
+            {
+                name = $"Column{nextColumnNumber++.ToString(CultureInfo.InvariantCulture)}";
+            }
+            while (usedNames.Contains(name));
             usedNames.Add(name);
             reconciled.Add(new StructuredTableColumnModel(nextId++, name));
         }

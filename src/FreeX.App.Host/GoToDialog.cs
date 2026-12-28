@@ -11,6 +11,8 @@ public sealed partial class GoToDialog : Window
 {
     private readonly SheetId _sheetId;
     private readonly IReadOnlyDictionary<string, GridRange> _definedNames;
+    // The names shown in the list (hidden names left out); null lists every resolvable name.
+    private readonly IReadOnlyList<string>? _listedDefinedNames;
     private readonly Func<string, SheetId?> _resolveSheetId;
     private readonly Func<string, SheetId, GridRange?>? _resolveScopedName;
     private readonly TextBox _addressBox = new();
@@ -27,9 +29,11 @@ public sealed partial class GoToDialog : Window
         IReadOnlyDictionary<string, GridRange>? definedNames = null,
         IEnumerable<string>? recentReferences = null,
         Func<string, SheetId?>? resolveSheetId = null,
-        Func<string, SheetId, GridRange?>? resolveScopedName = null)
+        Func<string, SheetId, GridRange?>? resolveScopedName = null,
+        IEnumerable<string>? listedDefinedNames = null)
     {
         _sheetId = sheetId;
+        _listedDefinedNames = listedDefinedNames?.ToList();
         _definedNames = definedNames is null
             ? new Dictionary<string, GridRange>(StringComparer.OrdinalIgnoreCase)
             : new Dictionary<string, GridRange>(definedNames, StringComparer.OrdinalIgnoreCase);
@@ -63,7 +67,7 @@ public sealed partial class GoToDialog : Window
         Grid.SetColumnSpan(historyLabel, 2);
         root.Children.Add(historyLabel);
 
-        foreach (var reference in BuildReferenceChoices(defaultAddress, recentReferences, _definedNames.Keys))
+        foreach (var reference in BuildReferenceChoices(defaultAddress, recentReferences, _listedDefinedNames ?? _definedNames.Keys))
             _historyList.Items.Add(reference);
 
         _historyList.ToolTip = UiText.Get("GoTo_RecentReferencesAndDefinedNames");

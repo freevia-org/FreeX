@@ -242,4 +242,19 @@ public sealed class GoToDialogPlannerTests
         GoToDialogPlanner.ResolveAgainstLiveWorkbook(range, dialogSheet, liveSheet, id => id.Equals(liveSheet))
             .Should().BeNull();
     }
+
+    [Fact]
+    public void ListedDefinedNames_LeaveOutHiddenNames_ButTheyStillResolve()
+    {
+        var workbook = new Workbook("Book");
+        var sheet = workbook.AddSheet("Data");
+        var range = new GridRange(new CellAddress(sheet.Id, 1, 1), new CellAddress(sheet.Id, 2, 1));
+        workbook.DefineNamedRange("Shown", range);
+        workbook.DefineNamedRange("HiddenName", range, NamedRangeMetadata.WorkbookScope with { Hidden = true });
+        workbook.DefineNamedRange("LocalHidden", range, new NamedRangeMetadata("Data", "", Hidden: true), sheet.Id);
+
+        GoToDialogPlanner.BuildListedDefinedNamesForSheet(workbook, sheet.Id).Should().Equal("Shown");
+        GoToDialogPlanner.BuildDefinedNamesForSheet(workbook, sheet.Id).Keys
+            .Should().Contain(["Shown", "HiddenName", "LocalHidden"]);
+    }
 }

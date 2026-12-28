@@ -18,6 +18,15 @@ internal static class ExcelAuthoredSeeds
         {
             try
             {
+                // A builder that leaves a slicer or chart selected (or another sheet active) makes
+                // the next builder's Range calls fail, so each starts from Data!A1.
+                At("activate");
+                if (wb.Worksheets.Count >= 1 && name != "sales")
+                {
+                    ((dynamic)wb.Worksheets[1]).Activate();
+                    ((dynamic)wb.Worksheets[1]).Range("A1").Select();
+                }
+
                 Run(wb, name);
             }
             catch (Exception ex)
@@ -52,6 +61,8 @@ internal static class ExcelAuthoredSeeds
                 case "shapes": Shapes(wb); break;
                 case "outline": Outline(wb); break;
                 case "protect": Protect(wb); break;
+                case "big": Big(wb); break;
+                case "summary": Summary(wb); break;
                 default: throw new InvalidOperationException($"Unknown Excel seed builder '{name}'.");
             }
         }
@@ -88,6 +99,55 @@ internal static class ExcelAuthoredSeeds
         lo.Name = "Sales";
         lo.TableStyle = "TableStyleMedium9";
         ws.Range("E2:E13").NumberFormat = "#,##0.00";
+    }
+
+    /// <summary>Grows the Sales table to 2,000 data rows (A1:E2001).</summary>
+    private static void Big(dynamic wb)
+    {
+        var ws = Data(wb);
+        const int rows = 2000;
+        string[] regions = ["East", "West", "North", "South"];
+        string[] products = ["Apples", "Pears", "Plums"];
+        string[] months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun"];
+        At("values");
+        var values = new object[rows - 12, 5];
+        for (var i = 0; i < rows - 12; i++)
+        {
+            var r = i + 13;
+            values[i, 0] = regions[r % regions.Length];
+            values[i, 1] = products[r / 4 % products.Length];
+            values[i, 2] = months[r / 12 % months.Length];
+            values[i, 3] = (double)(r * 7 % 23 + 3);
+            values[i, 4] = (double)(r * 7 % 23 + 3) * (r % 3 + 2.5);
+        }
+
+        ws.Range($"A14:E{rows + 1}").Value2 = values;
+        At("resize");
+        ws.ListObjects["Sales"].Resize(ws.Range($"A1:E{rows + 1}"));
+        ws.Range($"E2:E{rows + 1}").NumberFormat = "#,##0.00";
+    }
+
+    /// <summary>A "Summary" sheet whose formulas read the Sales table and the Data sheet.</summary>
+    private static void Summary(dynamic wb)
+    {
+        var ws = wb.Worksheets.Add(Type.Missing, wb.Worksheets[wb.Worksheets.Count]);
+        ws.Name = "Summary";
+        At("formulas");
+        ws.Range("A1").Value2 = "Total revenue";
+        ws.Range("B1").Formula = "=SUM(Sales[Revenue])";
+        ws.Range("A2").Value2 = "East units";
+        ws.Range("B2").Formula = "=SUMIFS(Sales[Units],Sales[Region],\"East\")";
+        ws.Range("A3").Value2 = "Row 5 units";
+        ws.Range("B3").Formula = "=Data!D5";
+        ws.Range("A4").Value2 = "Rows";
+        ws.Range("B4").Formula = "=ROWS(Sales)";
+        ws.Range("A5").Value2 = "Units D2:D13";
+        ws.Range("B5").Formula = "=SUM(Data!D2:D13)";
+        ws.Range("A6").Value2 = "Last revenue";
+        ws.Range("B6").Formula = "=INDEX(Sales[Revenue],ROWS(Sales))";
+        ws.Range("B1:B6").NumberFormat = "#,##0.00";
+        ws.Columns("A").ColumnWidth = 16;
+        Data(wb).Activate();
     }
 
     private static void Pivot(dynamic wb)
