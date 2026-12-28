@@ -50,6 +50,8 @@ public static class TextTableConvert
                     var end = parts[c].End;
                     offset = parts[c].Start;
                     var fragment = DocumentModelCloner.CloneParagraphTextRange(source, offset, end, RevisionClonePolicy.Preserve);
+                    // Section properties belong to the body boundary, never to a table cell.
+                    fragment.SectionBreak = null;
                     if (end < source.PlainText.Length)
                     {
                         var runOffset = 0;
@@ -85,7 +87,10 @@ public static class TextTableConvert
             // A field or drawing is one object even when its displayed text contains the delimiter.
             var atomic = run.FieldKind != RunFieldKind.None || run.ComplexField is not null || run.TableFormula is not null
                 || run.Image is not null || run.Equation is not null || run.Shape is not null || run.WordArt is not null
-                || run.Ruby is not null || run.Chart is not null || run.EmbeddedObject is not null || run.SmartArt is not null;
+                || run.Ruby is not null || run.Chart is not null || run.EmbeddedObject is not null || run.SmartArt is not null
+                || run.PreservedDrawing is not null || run.DrawingGroup is not null || run.SubDocument is not null
+                || run.PositionalTab is not null || run.FootnoteId is not null || run.EndnoteId is not null
+                || run.IsCommentReference || run.CrossReference is not null || run.Citation is not null;
             if (!atomic)
             {
                 for (var i = 0; i < run.Text.Length; i++)

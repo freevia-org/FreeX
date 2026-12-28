@@ -5,6 +5,32 @@ namespace FreeW.App.Presentation.Tests;
 public sealed class DocumentTableConversionMutationPlannerTests
 {
     [Fact]
+    public void Text_to_table_keeps_section_boundaries_in_the_body()
+    {
+        var document = new TextDocument();
+        var end = new Paragraph("A;B")
+        {
+            SectionBreak = new Section(new PageSettings { WidthPt = 500 }, SectionBreakKind.Continuous)
+        };
+        document.Blocks.Add(end);
+        document.Blocks.Add(new Paragraph("C;D"));
+
+        var plan = DocumentTableConversionMutationPlanner.PlanTextToTable(document, [0, 1], ';');
+
+        plan.Should().NotBeNull();
+        plan!.Replacement.Should().HaveCount(3);
+        var first = plan.Replacement[0].Should().BeOfType<Table>().Which;
+        first.Rows[0].Cells.SelectMany(cell => cell.Paragraphs)
+            .Should().OnlyContain(paragraph => paragraph.SectionBreak == null);
+        var boundary = plan.Replacement[1].Should().BeOfType<Paragraph>().Which;
+        boundary.PlainText.Should().BeEmpty();
+        boundary.SectionBreak!.Page.WidthPt.Should().Be(500);
+        boundary.SectionBreak.BreakKind.Should().Be(SectionBreakKind.Continuous);
+        boundary.SectionBreak.Should().NotBeSameAs(end.SectionBreak);
+        plan.Replacement[2].Should().BeOfType<Table>();
+    }
+
+    [Fact]
     public void Text_to_table_converts_contiguous_paragraphs()
     {
         var document = new TextDocument();
