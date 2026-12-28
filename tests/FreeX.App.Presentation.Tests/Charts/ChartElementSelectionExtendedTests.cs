@@ -123,7 +123,7 @@ public sealed class ChartElementSelectionExtendedTests
         bounds.Left.Should().BeLessThanOrEqualTo(point.Position.X);
         bounds.Right.Should().BeGreaterThanOrEqualTo(point.Position.X);
         ChartElementCommandPlanner.GetFormatTarget(Chart(ChartType.Line), selected)
-            .Should().Be(ChartElementFormatTarget.DataSeries);
+            .Should().Be(ChartElementFormatTarget.DataPoint);
         // Excel: Delete on a selected point removes the point's whole series.
         var delete = ChartElementCommandPlanner.PlanDelete(Chart(ChartType.Line), selected);
         delete.Action.Should().Be(ChartElementDeleteAction.RemoveSeries);

@@ -46,6 +46,19 @@ public partial class MainWindow
             case ChartElementFormatTarget.DataSeries:
                 ShowChartSeriesFormatDialog(element.SeriesIndex >= 0 ? element.SeriesIndex : null);
                 break;
+            case ChartElementFormatTarget.DataPoint:
+                if (element.SeriesIndex >= 0 && element.PointIndex >= 0)
+                {
+                    var dialog = new ChartPointFormatDialog(chart, element.SeriesIndex, element.PointIndex, _workbook.Theme) { Owner = this };
+                    if (dialog.ShowDialog() == true && dialog.Result is { } result)
+                    {
+                        var command = ChartPointFormatPlanner.Plan(_currentSheetId, chart, element.SeriesIndex,
+                            element.PointIndex, _workbook.Theme, result);
+                        if (TryExecuteCommand(command, UiText.Get("ChartPointFormat_Title"), out _))
+                            UpdateViewport();
+                    }
+                }
+                break;
             case ChartElementFormatTarget.DataLabels:
                 ChartDataLabelsBtn_Click(this, new RoutedEventArgs());
                 break;

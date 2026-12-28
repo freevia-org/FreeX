@@ -19,6 +19,7 @@ public enum ChartElementFormatTarget
     /// <summary>Format Axis dialog for the secondary value axis (scale only).</summary>
     SecondaryAxis,
     DataSeries,
+    DataPoint,
     SurfaceBand,
     DataLabels,
     /// <summary>Format Trendline dialog.</summary>
@@ -90,7 +91,8 @@ public static class ChartElementCommandPlanner
                     ? ChartElementFormatTarget.XAxis
                     : ChartElementFormatTarget.YAxis,
             ChartElementKind.SecondaryValueAxis => ChartElementFormatTarget.SecondaryAxis,
-            ChartElementKind.Series or ChartElementKind.DataPoint => ChartElementFormatTarget.DataSeries,
+            ChartElementKind.Series => ChartElementFormatTarget.DataSeries,
+            ChartElementKind.DataPoint => ChartElementFormatTarget.DataPoint,
             ChartElementKind.SurfaceBand => ChartElementFormatTarget.SurfaceBand,
             ChartElementKind.Trendline => ChartElementFormatTarget.Trendline,
             ChartElementKind.ErrorBars => ChartElementFormatTarget.ErrorBars,

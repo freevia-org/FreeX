@@ -48,12 +48,20 @@ public static class ChartPointFormatPanePlanner
         WorkbookTheme theme, string row, string value)
     {
         var input = ChartPointFormatPlanner.Read(chart, series, point, theme);
+        return TryEdit(input, row, value, out var edited)
+            ? ChartPointFormatPlanner.Plan(sheet, chart, series, point, theme, edited)
+            : null;
+    }
+
+    public static bool TryEdit(ChartPointFormatInput input, string row, string value, out ChartPointFormatInput edited)
+    {
+        edited = input;
         value = value.Trim();
         if (row is Fill or MarkerFill or MarkerBorder)
         {
             CellColor? color = null;
             if (value.Length > 0 && !ColorInputParser.TryParseOptionalHexColor(value, out color))
-                return null;
+                return false;
             input = row switch
             {
                 Fill => input with { FillColor = color },
@@ -65,7 +73,7 @@ public static class ChartPointFormatPanePlanner
         {
             ChartMarkerStyle? style = null;
             if (value.Length > 0 && (!Enum.TryParse<ChartMarkerStyle>(value, out var parsed) || !Enum.IsDefined(parsed)))
-                return null;
+                return false;
             else if (value.Length > 0)
                 style = Enum.Parse<ChartMarkerStyle>(value);
             input = input with { MarkerStyle = style };
@@ -73,16 +81,16 @@ public static class ChartPointFormatPanePlanner
         else
         {
             if (!ChartDialogValueParser.TryParseNullableDouble(value, out var number))
-                return null;
+                return false;
             if (row is FillTransparency or MarkerFillTransparency or MarkerBorderTransparency)
             {
                 if (!ChartPointFormatPlanner.IsValidTransparency(number))
-                    return null;
+                    return false;
             }
             else if (row == MarkerWidth && number is < 0 || row == MarkerSize && number is <= 0)
-                return null;
+                return false;
 
-            input = row switch
+            ChartPointFormatInput? updated = row switch
             {
                 FillTransparency => input with { FillTransparency = number },
                 MarkerFillTransparency => input with { MarkerFillTransparency = number },
@@ -91,9 +99,11 @@ public static class ChartPointFormatPanePlanner
                 MarkerSize => input with { MarkerSize = number },
                 _ => null
             };
-            if (input is null)
-                return null;
+            if (updated is null)
+                return false;
+            input = updated;
         }
-        return ChartPointFormatPlanner.Plan(sheet, chart, series, point, theme, input);
+        edited = input;
+        return true;
     }
 }

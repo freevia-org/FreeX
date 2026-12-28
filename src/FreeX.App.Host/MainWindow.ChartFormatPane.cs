@@ -84,7 +84,7 @@ public partial class MainWindow
 
     private void RebuildChartFormatPane(ChartModel chart)
     {
-        var model = ChartFormatPanePlanner.Build(chart, _chartFormatPaneElement, SheetGrid.SelectedChartElementSeriesName);
+        var model = ChartFormatPanePlanner.Build(chart, _chartFormatPaneElement, SheetGrid.SelectedChartElementSeriesName, _workbook.Theme);
         var name = model.ElementName.Resolve(UiText.Get, UiText.Format);
         ChartFormatPaneTitle.Text = UiText.Format(ChartFormatPanePlanner.TitleResourceKey, name);
 
@@ -111,6 +111,17 @@ public partial class MainWindow
         var label = UiText.Get(row.LabelKey);
         void Apply(string value)
         {
+            if (model.Element.Kind == ChartElementKind.DataPoint)
+            {
+                var command = ChartPointFormatPanePlanner.Plan(_currentSheetId, chart, model.Element.SeriesIndex,
+                    model.Element.PointIndex, _workbook.Theme, row.Id, value);
+                if (command is not null && TryExecuteCommand(command, label, out _))
+                    UpdateViewport();
+                if (IsChartFormatPaneOpen)
+                    RebuildChartFormatPane(chart);
+                return;
+            }
+
             if (ChartFormatPanePlanner.Plan(chart, model.Element, row.Id, value) is not { } options)
             {
                 RebuildChartFormatPane(chart);
