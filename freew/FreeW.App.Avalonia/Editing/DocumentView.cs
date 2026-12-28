@@ -10069,17 +10069,36 @@ public sealed partial class DocumentView : Control
             if (b < 0 || b >= blocks.Count) continue;
             if (blockPageAssignments[b] >= 0) continue;
 
-            var logicalPage = Math.Clamp(
-                PageIndexFromPageSpaceY(pc.Y),
-                0,
-                Math.Max(0, (_surfacePlan.PageStack is null ? _bodyPageCount : pageCount) - 1));
-            var pg = _surfacePlan.PageStack is null && _footnotePhysicalPagePlan.PhysicalPageCount > 0
-                ? PhysicalPageForBodyPage(logicalPage)
-                : logicalPage;
-            blockPageAssignments[b] = Math.Clamp(pg, 0, pageCount - 1);
+            blockPageAssignments[b] = PhysicalPageForPlacedY(pc.Y, pageCount);
         }
 
         return blockPageAssignments;
+    }
+
+    private int PhysicalPageForPlacedY(double y, int pageCount)
+    {
+        var logicalPage = Math.Clamp(PageIndexFromPageSpaceY(y), 0,
+            Math.Max(0, (_surfacePlan.PageStack is null ? _bodyPageCount : pageCount) - 1));
+        var page = _surfacePlan.PageStack is null && _footnotePhysicalPagePlan.PhysicalPageCount > 0
+            ? PhysicalPageForBodyPage(logicalPage)
+            : logicalPage;
+        return Math.Clamp(page, 0, pageCount - 1);
+    }
+
+    private StyleReferencePageSpan[] ComputeStyleReferencePageSpans(int[] assignments, int pageCount)
+    {
+        var spans = assignments.Select(page => new StyleReferencePageSpan(page, page)).ToArray();
+        foreach (var glyph in _placed)
+        {
+            if (glyph.IsCell || glyph.Block < 0 || glyph.Block >= spans.Length
+                || _doc.Blocks[glyph.Block] is not Paragraph || spans[glyph.Block].FirstPage < 0)
+                continue;
+
+            var page = PhysicalPageForPlacedY(glyph.Y, pageCount);
+            var span = spans[glyph.Block];
+            spans[glyph.Block] = new(Math.Min(span.FirstPage, page), Math.Max(span.LastPage, page));
+        }
+        return spans;
     }
 
     private int[] ComputeBlockSectionAssignments()
@@ -10152,6 +10171,7 @@ public sealed partial class DocumentView : Control
 
         // Build a true page-to-section map from Avalonia's placed block positions.
         var blockPageAssignments = ComputeBlockPageAssignments(_pageCount);
+        var styleReferencePageSpans = ComputeStyleReferencePageSpans(blockPageAssignments, _pageCount);
         var pageToSection = HeaderFooterPagePlanner.MapPagesToSections(_doc, blockPageAssignments, _pageCount);
         var pageNumberDisplay = PageNumberFormatDialogPlanner.BuildDisplayPlans(
             pageToSection,
@@ -10224,7 +10244,7 @@ public sealed partial class DocumentView : Control
                     pageSection.SectionIndex + 1,
                     pageSection.SectionRelativePageNumber,
                     pageSection.SectionPageCount,
-                    pageNumberDisplay, blockPageAssignments);
+                    pageNumberDisplay, styleReferencePageSpans);
             }
 
             // Emit footer.
@@ -10246,7 +10266,7 @@ public sealed partial class DocumentView : Control
                     pageSection.SectionIndex + 1,
                     pageSection.SectionRelativePageNumber,
                     pageSection.SectionPageCount,
-                    pageNumberDisplay, blockPageAssignments);
+                    pageNumberDisplay, styleReferencePageSpans);
                 var footerStoryHeight = Math.Max(0, footerEndY - footerBottomEdge);
                 var footerShift = -(footerStoryHeight + FooterStoryLeadingDip);
                 for (var itemIndex = footerStartIndex; itemIndex < _headerFooterItems.Count; itemIndex++)
@@ -10322,7 +10342,7 @@ public sealed partial class DocumentView : Control
         int sectionRelativePageNumber,
         int sectionPageCount,
         IReadOnlyList<PageNumberDisplayPlan> pageNumberDisplay,
-        IReadOnlyList<int> blockPageAssignments)
+        IReadOnlyList<StyleReferencePageSpan> styleReferencePageSpans)
     {
         var slotName = HeaderFooterDialogPlanner.SlotNameFor(slot);
         // Preserved side-by-side layout table (e.g. Word's classic Left/Center/Right header/footer
@@ -10334,7 +10354,7 @@ public sealed partial class DocumentView : Control
             return EmitHfTable(
                 hf, table, startY, availWidth, pageNumberText, pageCount, targetFactory,
                 slot, pageNumber, sectionOrdinal, sectionRelativePageNumber, sectionPageCount,
-                pageNumberDisplay, blockPageAssignments);
+                pageNumberDisplay, styleReferencePageSpans);
         }
 
         var y = startY;
@@ -10379,7 +10399,7 @@ public sealed partial class DocumentView : Control
                 LogicalPageNumber: pageNumberDisplay[pageNumber - 1].LogicalPageNumber,
                 ResolvePageReference: field => ResolveHeaderPageReference(field, pageNumber - 1, slot, pageNumberDisplay),
                 ResolveStyleReference: field => StyleReferencePageResolver.Resolve(
-                    _doc, field, pageNumber - 1, blockPageAssignments, string.Empty));
+                    _doc, field, pageNumber - 1, styleReferencePageSpans, string.Empty));
 
             void FlushText(bool includeEmpty = false)
             {
@@ -10772,7 +10792,7 @@ public sealed partial class DocumentView : Control
         int sectionRelativePageNumber,
         int sectionPageCount,
         IReadOnlyList<PageNumberDisplayPlan> pageNumberDisplay,
-        IReadOnlyList<int> blockPageAssignments)
+        IReadOnlyList<StyleReferencePageSpan> styleReferencePageSpans)
     {
         var savedContentLeft = _contentLeft;
         var y = startY;
@@ -10806,7 +10826,7 @@ public sealed partial class DocumentView : Control
                     var cellEndY = EmitHfParagraphs(
                         cellHf, y, cellWidth, pageNumberText, pageCount,
                         ResolveCellTarget, slot, pageNumber, sectionOrdinal, sectionRelativePageNumber,
-                        sectionPageCount, pageNumberDisplay, blockPageAssignments);
+                        sectionPageCount, pageNumberDisplay, styleReferencePageSpans);
                     rowEndY = Math.Max(rowEndY, cellEndY);
                     cellX += cellWidth;
                 }
