@@ -48,6 +48,47 @@ public sealed class NativeFileActivationTests
     }
 
     [Fact]
+    public async Task Opens_template_as_untitled_without_claiming_the_template_path()
+    {
+        using var temp = new TestTemporaryDirectory("FreeW.NativeTemplate-");
+        var path = Path.Combine(temp.Path, "Letterhead.dotx");
+        var document = TextDocument.CreateEmpty();
+        document.Blocks.Clear();
+        document.Blocks.Add(new Paragraph("Template from Finder"));
+        using (var stream = File.Create(path))
+            DocxFileAdapter.Dotx().Save(document, stream);
+        var original = File.ReadAllBytes(path);
+        var item = DispatchProxy.Create<IStorageFile, TestStorageFile>();
+        var access = (TestStorageFile)(object)item;
+        access.FilePath = path;
+
+        var ran = await HeadlessUiThread.RunAsync(async () =>
+        {
+            var window = new MainWindow([], new FreeWOptions(),
+                ApplicationOptionsStore<FreeWOptions>.ForPath(Path.Combine(temp.Path, "settings.json")),
+                suppressStartupRecoveryOffer: true);
+            window.Show();
+            try
+            {
+                await window.OpenNativeFileAsync(item);
+                Assert.Contains(window.BodyEditorForNotesTest.Document.Blocks.OfType<Paragraph>(),
+                    paragraph => paragraph.PlainText == "Template from Finder");
+                Assert.Null(MainWindow.FindNativeFileWindow([window], path));
+                Assert.Equal(original, File.ReadAllBytes(path));
+            }
+            finally
+            {
+                var closed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                window.Closed += (_, _) => closed.TrySetResult();
+                window.Close();
+                await closed.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            }
+            Assert.True(access.Disposed);
+        });
+        Assert.True(ran);
+    }
+
+    [Fact]
     public async Task Finds_document_in_another_window_through_a_symbolic_link()
     {
         using var temp = new TestTemporaryDirectory("FreeW.NativeIdentity-");

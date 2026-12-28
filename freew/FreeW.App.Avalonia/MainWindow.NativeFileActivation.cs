@@ -35,7 +35,7 @@ public sealed partial class MainWindow
         }
 
         Activate();
-        if (await _fileCommands.OpenSelectedPathAsync(path))
+        if (await _fileCommands.OpenNativePathAsync(path))
         {
             _nativeFileAccess.Add(item);
             Closed += ReleaseNativeFileAccess;

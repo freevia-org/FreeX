@@ -70,6 +70,16 @@ public sealed class FreeWDocumentFileCommandSession
             selectedPath => OpenPathAsync(selectedPath, templateMode: DocumentTemplateOpenMode.EditTemplate));
 
     /// <summary>
+    /// Opens a file supplied by the operating system. A template creates an untitled document,
+    /// while an ordinary document retains its source path. Keep the same dirty gate as Open.
+    /// </summary>
+    public Task<bool> OpenNativePathAsync(string path) =>
+        _lifecycle.OpenAsync(
+            _text.OpenAction,
+            () => Task.FromResult<string?>(path),
+            selectedPath => OpenPathAsync(selectedPath, templateMode: DocumentTemplateOpenMode.NewDocument));
+
+    /// <summary>
     /// File &gt; New from an in-memory (built-in) template: dirty-gates, then loads
     /// <paramref name="createDocument"/>'s result as a new untitled document with no save path.
     /// </summary>
