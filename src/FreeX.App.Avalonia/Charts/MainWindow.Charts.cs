@@ -100,7 +100,9 @@ public sealed partial class MainWindow
                     break;
                 }
 
-                var container = CreateSelectableChartContainer(chart, layout, visual, width, height, request.SourcePointIndexes);
+                var container = ReferenceEquals(chart, request.Chart)
+                    ? CreateSelectableChartContainer(chart, layout, visual, width, height, request.SourcePointIndexes)
+                    : CreateSelectableChartContainerCore(chart, layout, visual, width, height, request.SourcePointIndexes, false, request.Chart);
                 Canvas.SetLeft(container, headerLeft + left * zoomFactor);
                 Canvas.SetTop(container, headerTop + top * zoomFactor);
                 var clip = scrollLeft.PinnedBand > 0 || scrollTop.PinnedBand > 0
@@ -211,7 +213,7 @@ public sealed partial class MainWindow
     private Control CreateSelectableChartContainer(
         ChartModel chart, ChartLayout layout, Control visual, double width, double height,
         IReadOnlyList<int>? sourcePointIndexes) =>
-        CreateSelectableChartContainerCore(chart, layout, visual, width, height, sourcePointIndexes, false);
+        CreateSelectableChartContainerCore(chart, layout, visual, width, height, sourcePointIndexes, false, chart);
 
     private Control CreateSelectableChartContainerCore(
         ChartModel chart,
@@ -220,14 +222,15 @@ public sealed partial class MainWindow
         double width,
         double height,
         IReadOnlyList<int>? sourcePointIndexes,
-        bool isChartsheet)
+        bool isChartsheet,
+        ChartModel displayChart)
     {
         var selected = IsSelectedChart(chart);
         var pointLegend = ChartTypeSupport.IsPieFamily(chart.Type);
         var chartWidth = Math.Max(1, isChartsheet ? width : chart.Width);
         var chartHeight = Math.Max(1, isChartsheet ? height : chart.Height);
         var scale = width / chartWidth;
-        var elementMap = ChartElementMapPlanner.Plan(chart, layout, chartWidth, chartHeight, ChartTextMeasurer, individualDataLabels: true, individualTrendlines: true)
+        var elementMap = ChartElementMapPlanner.Plan(displayChart, layout, chartWidth, chartHeight, ChartTextMeasurer, individualDataLabels: true, individualTrendlines: true)
             .WithSourcePointIndexes(sourcePointIndexes, pointLegend);
         var selectedElement = GetSelectedChartElement(chart);
         _lastChartElementMaps[chart.Id] = elementMap;
