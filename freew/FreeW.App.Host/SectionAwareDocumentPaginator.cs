@@ -860,18 +860,27 @@ internal sealed class SectionAwareDocumentPaginator : DocumentPaginator
             return;
 
         var maxHeight = HeaderFooterBandRenderer.MaxBandHeightDip(page);
-        if (!_bandMetrics.TryGetValue((slot, contentWidth), out var metrics))
-        {
-            _bandMetrics[(slot, contentWidth)] = metrics =
-                HeaderFooterBandRenderer.Measure(_model, slot, isHeader, contentWidth, maxHeight);
-        }
-
         var context = new HeaderFooterBandContext(
             box.PageNumber,
             box.PageNumberText,
             Math.Max(1, box.FieldPageCount),
             Math.Max(1, box.SectionOrdinal),
-            Math.Max(1, box.SectionPageCount));
+            Math.Max(1, box.SectionPageCount),
+            box.PageNumber - 1,
+            box.BlockPageIndices);
+        HeaderFooterBandMetrics metrics;
+        if (box.BlockPageIndices is not null && slot.Paragraphs.Any(p =>
+                p.Runs.Any(r => r.ComplexField?.Keyword == "STYLEREF")))
+        {
+            metrics = HeaderFooterBandRenderer.Measure(_model, slot, isHeader, contentWidth, maxHeight,
+                fieldContext: context);
+        }
+        else if (!_bandMetrics.TryGetValue((slot, contentWidth), out metrics))
+        {
+            _bandMetrics[(slot, contentWidth)] = metrics =
+                HeaderFooterBandRenderer.Measure(_model, slot, isHeader, contentWidth, maxHeight);
+        }
+
         var top = isHeader
             ? HeaderFooterBandRenderer.HeaderDistanceDip(page)
             : Math.Max(0, pageHeight - HeaderFooterBandRenderer.FooterDistanceDip(page) - metrics.HeightDip);
