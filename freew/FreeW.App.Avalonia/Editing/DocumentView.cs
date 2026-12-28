@@ -10014,6 +10014,7 @@ public sealed partial class DocumentView : Control
     {
         _noteItems.Clear();
         _noteSeparators.Clear();
+        _noteTableEdges.Clear();
         _placed.Clear();
         _columnPaintLines.Clear();
         _cellBreakMarks.Clear();
@@ -11963,11 +11964,12 @@ public sealed partial class DocumentView : Control
         foreach (var id in ids)
         {
             var note = _doc.Endnotes[id];
-            var content = note.Content.Count > 0 ? note.Content : [new Paragraph(string.Empty)];
+            var blocks = NoteStory.GetBlocks(note.Content, note.StoryBlocks);
+            if (blocks.Count == 0) blocks = [new Paragraph(string.Empty)];
             var options = DocumentNoteRegionPlanner.ResolveNoteNumbering(_doc, false, id);
             var number = note.HasAutomaticReferenceMark
                 ? ComputeNoteDisplayNumber(sequences.GetValueOrDefault(id, Math.Max(1, options.StartAt)), options) : string.Empty;
-            var end = LayoutNoteContentCore(number, content, left, previousEnd, width, true, PlaceLine);
+            var end = LayoutNoteStory(number, blocks, left, previousEnd, width, true, PlaceLine);
             _layoutContentY += Math.Max(0, end - previousEnd);
             previousEnd = end;
         }
