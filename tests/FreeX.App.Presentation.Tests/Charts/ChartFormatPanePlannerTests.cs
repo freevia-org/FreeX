@@ -147,12 +147,13 @@ public sealed class ChartFormatPanePlannerTests
     }
 
     [Fact]
-    public void Title_pane_offers_text_font_size_and_reset_position()
+    public void Title_pane_offers_text_formatting_and_reset_position()
     {
         var pane = ChartFormatPanePlanner.Build(Column(), new ChartElementRef(ChartElementKind.ChartTitle));
 
         pane.Rows.Select(r => r.Id).Should().Equal(
-            ChartFormatPanePlanner.RowText, ChartFormatPanePlanner.RowFontSize, ChartFormatPanePlanner.RowResetPosition);
+            ChartFormatPanePlanner.RowText, ChartFormatPanePlanner.RowFontSize, ChartFormatPanePlanner.RowTitleBold,
+            ChartFormatPanePlanner.RowTitleColor, ChartFormatPanePlanner.RowResetPosition);
         pane.Rows[0].Value.Should().Be("Sales");
         pane.MoreOptionsTarget.Should().Be(ChartElementFormatTarget.ChartTitles);
     }

@@ -12,7 +12,8 @@ public sealed class HomeNumberFormatCommandSourceTests
     {
         var source = DialogSourceTestSupport.ReadHostSources("MainWindow.HomeFormatting.cs");
 
-        source.Should().Contain("private void CurrencyBtn_Click(object sender, RoutedEventArgs e)    => ApplyStyleDiff(new StyleDiff(NumberFormat: HomeNumberFormatDropdownPlanner.AccountingNumberFormatCode));");
+        source.Should().Contain("ApplyStyleDiff(new StyleDiff(NumberFormat: DefaultCurrencyFormats.Accounting()));");
+        source.Should().Contain("HomeNumberFormatDropdownPlanner.ResolveDefaultOptionCode(option)");
         source.Should().Contain("private void PercentBtn_Click(object sender, RoutedEventArgs e)     => ApplyStyleDiff(new StyleDiff(NumberFormat: \"0%\"));");
         source.Should().Contain("private void CommaStyleBtn_Click(object sender, RoutedEventArgs e)  => ApplyStyleDiff(new StyleDiff(NumberFormat: HomeNumberFormatDropdownPlanner.CommaStyleNumberFormatCode));");
         source.Should().Contain("HomeNumberFormatDropdownPlanner.ResolveAccountingNumberFormatCode(symbol)");

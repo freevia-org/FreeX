@@ -114,6 +114,10 @@ jobs:
             --configuration Release \
             --logger "trx;LogFileName=freew-${{ matrix.runtime }}-presentation-tests.trx" \
             --results-directory artifacts
+          dotnet test tests/Free.Shared.Shell.Avalonia.Tests/Free.Shared.Shell.Avalonia.Tests.csproj \
+            --configuration Release \
+            --logger "trx;LogFileName=freew-${{ matrix.runtime }}-shell-tests.trx" \
+            --results-directory artifacts
           dotnet test tests/Free.Shared.Pdf.Tests/Free.Shared.Pdf.Tests.csproj \
             --configuration Release \
             --filter "FullyQualifiedName~PdfOutlineObjectsTests|FullyQualifiedName~SkiaPdfCatalogViewerTests" \

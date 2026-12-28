@@ -173,6 +173,17 @@ public sealed partial class SetChartLayoutCommand
         ApplyThreeDViewOptions(chart, options);
         if (options.LegendEntries is not null)
             chart.LegendEntries = options.LegendEntries.ToList();
+        if (options.ClearChartTitleTextColor)
+        {
+            chart.ChartTitleTextColor = null;
+            chart.ChartTitleTextThemeColor = null;
+            chart.TitleVerbatimXml = UpdateAxisTitleFormatting(chart.TitleVerbatimXml, clearColor: true);
+        }
+        if (options.ChartTitleBold is { } titleBold)
+        {
+            chart.ChartTitleBold = titleBold;
+            chart.TitleVerbatimXml = UpdateAxisTitleFormatting(chart.TitleVerbatimXml, bold: titleBold);
+        }
         if (options.ChartTitleTextColor is not null || options.ChartTitleTextThemeColor is not null)
         {
             chart.ChartTitleTextThemeColor = options.ChartTitleTextThemeColor;
@@ -205,6 +216,45 @@ public sealed partial class SetChartLayoutCommand
             chart.XAxisTitleVerbatimXml = UpdateAxisTitleFormatting(chart.XAxisTitleVerbatimXml, size: chart.AxisTitleFontSize);
             chart.YAxisTitleVerbatimXml = UpdateAxisTitleFormatting(chart.YAxisTitleVerbatimXml, size: chart.AxisTitleFontSize);
             chart.SecondaryAxisTitleVerbatimXml = UpdateAxisTitleFormatting(chart.SecondaryAxisTitleVerbatimXml, size: chart.AxisTitleFontSize);
+        }
+        if (options.AxisTitleFormatEdit is { } axisTitle)
+        {
+            var size = axisTitle.FontSize is { } requestedSize && double.IsFinite(requestedSize)
+                ? ClampFinite(requestedSize, 6, 72) : (double?)null;
+            var color = axisTitle.TextColor;
+            if (axisTitle.UseSecondaryAxis)
+            {
+                if (size is not null) chart.SecondaryAxisTitleFontSize = size;
+                if (axisTitle.EditColor)
+                {
+                    chart.SecondaryAxisTitleTextColor = color;
+                    chart.SecondaryAxisTitleTextThemeColor = null;
+                }
+                chart.SecondaryAxisTitleVerbatimXml = UpdateAxisTitleFormatting(chart.SecondaryAxisTitleVerbatimXml,
+                    size: size, color: axisTitle.EditColor ? color : null, clearColor: axisTitle.EditColor && color is null);
+            }
+            else if (axisTitle.UseXAxis)
+            {
+                if (size is not null) chart.XAxisTitleFontSize = size;
+                if (axisTitle.EditColor)
+                {
+                    chart.XAxisTitleTextColor = color;
+                    chart.XAxisTitleTextThemeColor = null;
+                }
+                chart.XAxisTitleVerbatimXml = UpdateAxisTitleFormatting(chart.XAxisTitleVerbatimXml,
+                    size: size, color: axisTitle.EditColor ? color : null, clearColor: axisTitle.EditColor && color is null);
+            }
+            else
+            {
+                if (size is not null) chart.YAxisTitleFontSize = size;
+                if (axisTitle.EditColor)
+                {
+                    chart.YAxisTitleTextColor = color;
+                    chart.YAxisTitleTextThemeColor = null;
+                }
+                chart.YAxisTitleVerbatimXml = UpdateAxisTitleFormatting(chart.YAxisTitleVerbatimXml,
+                    size: size, color: axisTitle.EditColor ? color : null, clearColor: axisTitle.EditColor && color is null);
+            }
         }
         if (options.ChartAreaFillColor is not null)
         {
@@ -257,6 +307,10 @@ public sealed partial class SetChartLayoutCommand
             chart.LegendBorderThickness = ClampFinite(options.LegendBorderThickness.Value, 0, 10);
         if (options.LegendFontSize is not null)
             chart.LegendFontSize = ClampFinite(options.LegendFontSize.Value, 6, 72);
+        if (options.LegendBold is { } legendBold)
+            chart.LegendBold = legendBold;
+        if (options.LegendItalic is { } legendItalic)
+            chart.LegendItalic = legendItalic;
         if (options.DoughnutHoleSize is not null)
             chart.DoughnutHoleSize = ClampFinite(options.DoughnutHoleSize.Value, 0.1, 0.9);
         if (options.FirstSliceAngle is not null)

@@ -8,7 +8,7 @@ namespace FreeX.Core.Commands;
 public sealed partial class SetChartLayoutCommand
 {
     private static string? UpdateAxisTitleFormatting(string? xml, double? size = null,
-        CellColor? color = null, WorkbookThemeColorReference? theme = null)
+        CellColor? color = null, WorkbookThemeColorReference? theme = null, bool? bold = null, bool clearColor = false)
     {
         if (string.IsNullOrEmpty(xml))
             return xml;
@@ -67,11 +67,15 @@ public sealed partial class SetChartLayoutCommand
             {
                 if (size is { } fontSize)
                     properties.SetAttributeValue("sz", ((int)Math.Round(fontSize * 100)).ToString(CultureInfo.InvariantCulture));
-                if (color is null && theme is null)
+                if (bold is { } weight)
+                    properties.SetAttributeValue("b", weight ? "1" : "0");
+                if (color is null && theme is null && !clearColor)
                     continue;
 
                 properties.Elements().Where(element => element.Name.Namespace == drawing &&
                     element.Name.LocalName is "noFill" or "solidFill" or "gradFill" or "blipFill" or "pattFill" or "grpFill").Remove();
+                if (clearColor)
+                    continue;
                 XElement value;
                 if (theme is { } reference)
                 {
@@ -392,6 +396,7 @@ public sealed partial class SetChartLayoutCommand
         chart.ChartTitleTextColor = snapshot.ChartTitleTextColor;
         chart.ChartTitleTextThemeColor = snapshot.ChartTitleTextThemeColor;
         chart.ChartTitleFontSize = snapshot.ChartTitleFontSize ?? 16;
+        chart.ChartTitleBold = snapshot.ChartTitleBold;
         chart.AxisTitleTextColor = snapshot.AxisTitleTextColor;
         chart.AxisTitleTextThemeColor = snapshot.AxisTitleTextThemeColor;
         chart.AxisTitleFontSize = snapshot.AxisTitleFontSize ?? 12;
@@ -410,6 +415,8 @@ public sealed partial class SetChartLayoutCommand
         chart.LegendBorderThemeColor = snapshot.LegendBorderThemeColor;
         chart.LegendBorderThickness = snapshot.LegendBorderThickness ?? 0;
         chart.LegendFontSize = snapshot.LegendFontSize ?? 12;
+        chart.LegendBold = snapshot.LegendBold;
+        chart.LegendItalic = snapshot.LegendItalic;
         chart.LegendEntries = snapshot.LegendEntries?.ToList() ?? [];
         chart.DoughnutHoleSize = snapshot.DoughnutHoleSize ?? 0.55;
         chart.FirstSliceAngle = snapshot.FirstSliceAngle ?? 0;

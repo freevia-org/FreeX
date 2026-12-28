@@ -35,11 +35,17 @@ public sealed partial class App
         }
     }
 
-    internal async Task OpenNativeFilesAsync(IReadOnlyList<IStorageItem> files)
+    internal async Task OpenNativeFilesAsync(IReadOnlyList<IStorageItem> files, MainWindow? dialogOwner = null)
     {
         if (ApplicationLifetime is not IClassicDesktopStyleApplicationLifetime desktop)
         {
             foreach (var file in files) file.Dispose();
+            return;
+        }
+
+        if (dialogOwner is not null)
+        {
+            await dialogOwner.OpenDialogFilesAsync(files, () => desktop.Windows.OfType<MainWindow>());
             return;
         }
 

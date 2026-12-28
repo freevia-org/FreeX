@@ -126,6 +126,10 @@ internal static class XlsxChartDataLabelReader
             ApplyDataLabelLeaderLineProperties(dataLabels.Element(ChartNs + "leaderLines")?.Element(ChartNs + "spPr"), chart);
         }
 
+        // Keep the actual series-level overrides before promotion adds synthetic deletions.
+        var seriesOverrides = chart.SeriesDataLabelFormats
+            .GroupBy(format => format.SeriesIndex)
+            .ToDictionary(group => group.Key, group => group.Last());
         PromoteSeriesOnlyDataLabels(groups, chart);
 
         // Combo charts (bar+line, etc.) write one native plot-chart-type group per series subset.
@@ -136,13 +140,67 @@ internal static class XlsxChartDataLabelReader
         for (var groupIndex = 1; groupIndex < groups.Count; groupIndex++)
         {
             var groupDataLabels = groups[groupIndex].Element(ChartNs + "dLbls");
-            if (groupDataLabels is null)
+            if (groupDataLabels is null && groups[0].Element(ChartNs + "dLbls") is null)
                 continue;
 
-            chart.AdditionalPlotGroupDataLabels.Add(
-                new ChartPlotGroupDataLabelsXml(groupIndex, groupDataLabels.ToString(SaveOptions.DisableFormatting)));
+            if (groupDataLabels is not null)
+                chart.AdditionalPlotGroupDataLabels.Add(
+                    new ChartPlotGroupDataLabelsXml(groupIndex, groupDataLabels.ToString(SaveOptions.DisableFormatting)));
+
+            // A plot-group default applies only to that group's series. Project its supported
+            // properties into the existing per-series model, keeping explicit series settings
+            // ahead of the group defaults. The original XML remains available for round-trip.
+            var fallbackIndex = 0;
+            foreach (var series in groups[groupIndex].Elements(ChartNs + "ser"))
+            {
+                var seriesIndex = XlsxChartSeriesRangeReader.ReadSeriesIndex(series, fallbackIndex++);
+                var defaults = groupDataLabels is null
+                    ? new ChartSeriesDataLabelFormat(seriesIndex)
+                    : ReadSeriesDataLabelFormat(groupDataLabels, seriesIndex);
+                // Missing group flags mean off, not the first group's chart-wide flags.
+                defaults = defaults with
+                {
+                    ShowValue = defaults.ShowValue ?? false,
+                    ShowCategoryName = defaults.ShowCategoryName ?? false,
+                    ShowSeriesName = defaults.ShowSeriesName ?? false,
+                    ShowLegendKey = defaults.ShowLegendKey ?? false,
+                    ShowPercentage = defaults.ShowPercentage ?? false,
+                    ShowBubbleSize = defaults.ShowBubbleSize ?? false
+                };
+                var effective = seriesOverrides.TryGetValue(seriesIndex, out var own)
+                    ? MergeSeriesDataLabelDefaults(own, defaults)
+                    : defaults;
+                chart.SeriesDataLabelFormats.RemoveAll(format => format.SeriesIndex == seriesIndex);
+                chart.SeriesDataLabelFormats.Add(effective);
+            }
         }
     }
+
+    private static ChartSeriesDataLabelFormat MergeSeriesDataLabelDefaults(
+        ChartSeriesDataLabelFormat own, ChartSeriesDataLabelFormat group) => own with
+    {
+        FillColor = own.FillColor ?? (own.FillThemeColor is null ? group.FillColor : null),
+        FillThemeColor = own.FillThemeColor ?? (own.FillColor is null ? group.FillThemeColor : null),
+        BorderColor = own.BorderColor ?? (own.BorderThemeColor is null ? group.BorderColor : null),
+        BorderThemeColor = own.BorderThemeColor ?? (own.BorderColor is null ? group.BorderThemeColor : null),
+        BorderThickness = own.BorderThickness ?? group.BorderThickness,
+        TextColor = own.TextColor ?? (own.TextThemeColor is null ? group.TextColor : null),
+        TextThemeColor = own.TextThemeColor ?? (own.TextColor is null ? group.TextThemeColor : null),
+        FontSize = own.FontSize ?? group.FontSize,
+        IsDeleted = own.IsDeleted ?? (own.ShowValue == true || own.ShowCategoryName == true ||
+            own.ShowSeriesName == true || own.ShowLegendKey == true || own.ShowPercentage == true ||
+            own.ShowBubbleSize == true ? null : group.IsDeleted),
+        Position = own.Position ?? group.Position,
+        ShowValue = own.ShowValue ?? group.ShowValue,
+        ShowCategoryName = own.ShowCategoryName ?? group.ShowCategoryName,
+        ShowSeriesName = own.ShowSeriesName ?? group.ShowSeriesName,
+        ShowLegendKey = own.ShowLegendKey ?? group.ShowLegendKey,
+        ShowPercentage = own.ShowPercentage ?? group.ShowPercentage,
+        ShowBubbleSize = own.ShowBubbleSize ?? group.ShowBubbleSize,
+        NumberFormatCode = own.NumberFormatCode ?? group.NumberFormatCode,
+        NumberFormatSourceLinked = own.NumberFormatSourceLinked ?? group.NumberFormatSourceLinked,
+        SeparatorText = own.SeparatorText ?? group.SeparatorText
+    };
 
     /// <summary>
     /// Excel's "Add Data Labels" writes each series' own <c>&lt;c:dLbls&gt;</c> (showVal=1) while the

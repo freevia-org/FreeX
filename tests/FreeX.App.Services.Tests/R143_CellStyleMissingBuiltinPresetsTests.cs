@@ -127,7 +127,7 @@ public sealed class R143_CellStyleMissingBuiltinPresetsTests
 
         var result = CellStyleDiffPlanner.GetCellStylePresetDiff(CellStylePreset.Currency).ApplyTo(preStyled);
 
-        result.NumberFormat.Should().Be(HomeNumberFormatDropdownPlanner.AccountingNumberFormatCode);
+        result.NumberFormat.Should().Be(DefaultCurrencyFormats.Accounting());
         // Everything else must survive untouched - Currency is a Number-only style.
         result.Bold.Should().BeTrue();
         result.FillColor.Should().Be(new CellColor(10, 20, 30));

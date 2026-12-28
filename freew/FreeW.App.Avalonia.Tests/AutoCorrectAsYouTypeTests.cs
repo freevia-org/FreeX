@@ -7,8 +7,104 @@ namespace FreeW.App.Avalonia.Tests;
 
 public sealed class AutoCorrectAsYouTypeTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AutoCorrect_and_undo_work_in_header_and_footer(bool footer)
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            var story = new HeaderFooter("I teh");
+            if (footer) doc.FinalSectionHeadersFooters.Footer = story;
+            else doc.FinalSectionHeadersFooters.Header = story;
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new global::Avalonia.Size(816, 4000));
+            view.PlaceCaretInHeaderFooter(footer, 0, 5);
+            view.SimulateTextInputForTest(" ");
+            string Text() => (footer ? doc.FinalSectionHeadersFooters.Footer : doc.FinalSectionHeadersFooters.Header)!.PlainText;
+            Assert.Equal("I the ", Text());
+            Assert.Equal(6, view.HeaderFooterCaretInfo!.Value.Offset);
+            view.Undo();
+            Assert.Equal("I teh", Text());
+        });
+        Assert.True(ran);
+    }
+
     private static readonly HeadlessUnitTestSession Session =
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(FreeWHeadlessApp).Assembly);
+
+    [Fact]
+    public async Task AutoCorrect_and_undo_work_inside_a_table_cell()
+    {
+        await Session.Dispatch(() =>
+        {
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            var table = Table.Create(1, 2);
+            document.Blocks.Add(table);
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.PlaceCaretInCell(0, 0, 0, 0, 0);
+            view.SimulateTextInputForTest("I teh ");
+            table.Rows[0].Cells[0].PlainText.Should().Be("I the ");
+            table.Rows[0].Cells[1].PlainText.Should().BeEmpty();
+            view.Undo();
+            table.Rows[0].Cells[0].PlainText.Should().Be("I teh");
+            view.Redo();
+            table.Rows[0].Cells[0].PlainText.Should().Be("I the ");
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task AutoFormat_list_and_link_are_applied_to_the_target_cell()
+    {
+        await Session.Dispatch(() =>
+        {
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            var table = Table.Create(1, 2);
+            document.Blocks.Add(table);
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.AutoCorrectOptions = AutoCorrectOptions.AllOff;
+            view.PlaceCaretInCell(0, 0, 0, 0, 0);
+            view.SimulateTextInputForTest("* ");
+            table.Rows[0].Cells[0].Paragraphs[0].Formatting.ListKind.Should().Be(ListKind.Bullet);
+            view.Undo();
+            table.Rows[0].Cells[0].Paragraphs[0].Formatting.ListKind.Should().Be(ListKind.None);
+            table.Rows[0].Cells[0].PlainText.Should().Be("*");
+            view.PlaceCaretInCell(0, 0, 1, 0, 0);
+            view.SimulateTextInputForTest("see http://example.com ");
+            table.Rows[0].Cells[1].Paragraphs[0].Runs
+                .Should().Contain(r => r.HyperlinkUrl != null && r.Text == "http://example.com");
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task Cell_autocorrection_tracks_only_the_new_text()
+    {
+        await Session.Dispatch(() =>
+        {
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            var table = Table.Create(1, 1);
+            table.Rows[0].Cells[0] = new TableCell("Hello ");
+            document.Blocks.Add(table);
+            var view = new DocumentView { RevisionAuthor = "Reviewer" };
+            view.LoadDocument(document);
+            view.PlaceCaretInCell(0, 0, 0, 0, 6);
+            view.ToggleTrackChanges();
+            view.SimulateTextInputForTest("\"");
+            var paragraph = table.Rows[0].Cells[0].Paragraphs[0];
+            paragraph.PlainText.Should().Be("Hello “");
+            paragraph.Runs.Where(r => r.Revision == RevisionKind.Inserted)
+                .Select(r => r.Text).Should().Equal("“");
+            view.RejectAllRevisions();
+            paragraph.PlainText.Should().Be("Hello ");
+        }, CancellationToken.None);
+    }
 
     [Fact]
     public async Task AutoCorrect_replaces_typo_through_live_text_input()

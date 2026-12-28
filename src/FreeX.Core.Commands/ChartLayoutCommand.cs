@@ -37,6 +37,7 @@ public sealed record ChartAxisPositionSettings(
 public sealed record ChartTrendlineLabelFormat(string? Code, bool? SourceLinked);
 public sealed record ChartDataLabelFormatEdit(string? Code);
 public sealed record ChartAxisFormatEdit(bool UseXAxis, bool UseSecondaryAxis, string? Code);
+public sealed record ChartAxisTitleFormatEdit(bool UseXAxis, bool UseSecondaryAxis, double? FontSize = null, CellColor? TextColor = null, bool EditColor = false);
 public sealed record ChartAxisGridlineColors(CellColor? Major, CellColor? Minor);
 public sealed record ChartTrendlineDetails(string? Name, double? Forward, double? Backward, double? Intercept)
 {
@@ -263,6 +264,7 @@ public sealed record ChartLayoutOptions(
     public bool? DataLabelNumberFormatSourceLinked { get; init; }
     public ChartDataLabelFormatEdit? DataLabelFormatEdit { get; init; }
     public ChartAxisFormatEdit? AxisFormatEdit { get; init; }
+    public ChartAxisTitleFormatEdit? AxisTitleFormatEdit { get; init; }
     public bool? XAxisNumberFormatSourceLinked { get; init; }
     public bool? YAxisNumberFormatSourceLinked { get; init; }
     public bool? SecondaryAxisNumberFormatSourceLinked { get; init; }
@@ -282,6 +284,10 @@ public sealed record ChartLayoutOptions(
     /// <summary>Whether the chart title may overlap the plot; null leaves it unchanged.</summary>
     public bool? TitleOverlay { get; init; }
     public bool ClearLegendTextColor { get; init; }
+    public bool? ChartTitleBold { get; init; }
+    public bool ClearChartTitleTextColor { get; init; }
+    public bool? LegendBold { get; init; }
+    public bool? LegendItalic { get; init; }
     public bool ClearLegendFillColor { get; init; }
     public bool ClearLegendBorderColor { get; init; }
     public bool ClearTrendlineColor { get; init; }
@@ -677,6 +683,9 @@ public sealed partial class SetChartLayoutCommand : IWorkbookCommand
                 LabelFormat = new(chart.TrendlineLabelNumberFormatCode, chart.TrendlineLabelNumberFormatSourceLinked)
             },
             AdditionalSeriesTrendlinesXml = chart.AdditionalSeriesTrendlinesXml.ToArray(),
+            ChartTitleBold = chart.ChartTitleBold,
+            LegendBold = chart.LegendBold,
+            LegendItalic = chart.LegendItalic,
             SeriesErrorBars = chart.SeriesErrorBars.ToArray(),
             AdditionalSeriesErrorBarsXml = chart.AdditionalSeriesErrorBarsXml.ToArray(),
             ErrorBarRanges = new(chart.ErrorBarPlusRangeFormula, chart.ErrorBarMinusRangeFormula,

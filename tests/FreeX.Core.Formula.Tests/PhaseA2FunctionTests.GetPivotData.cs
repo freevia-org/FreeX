@@ -49,31 +49,34 @@ public partial class PhaseA2FunctionTests
     public void GetPivotData_RowAndColumnFieldItems_ReturnsMatrixValue()
     {
         var (wb, sheet) = MakeWb(
+            // Excel's caption row: the value name, then "Column Labels" over the column items.
+            (2, 5, new TextValue("Sum of Amount")),
+            (2, 6, new TextValue("Column Labels")),
             (1, 1, new TextValue("Region")),
             (1, 2, new TextValue("Quarter")),
             (1, 3, new TextValue("Amount")),
-            (2, 5, new TextValue("Region")),
-            (2, 6, new TextValue("Q1")),
-            (2, 7, new TextValue("Q2")),
-            (2, 8, new TextValue("Grand Total")),
-            (3, 5, new TextValue("East")),
-            (3, 6, new NumberValue(10)),
-            (3, 7, new NumberValue(15)),
-            (3, 8, new NumberValue(25)),
-            (4, 5, new TextValue("West")),
-            (4, 6, new NumberValue(20)),
-            (4, 7, new NumberValue(25)),
-            (4, 8, new NumberValue(45)),
-            (5, 5, new TextValue("Grand Total")),
-            (5, 6, new NumberValue(30)),
-            (5, 7, new NumberValue(40)),
-            (5, 8, new NumberValue(70)));
+            (3, 5, new TextValue("Region")),
+            (3, 6, new TextValue("Q1")),
+            (3, 7, new TextValue("Q2")),
+            (3, 8, new TextValue("Grand Total")),
+            (4, 5, new TextValue("East")),
+            (4, 6, new NumberValue(10)),
+            (4, 7, new NumberValue(15)),
+            (4, 8, new NumberValue(25)),
+            (5, 5, new TextValue("West")),
+            (5, 6, new NumberValue(20)),
+            (5, 7, new NumberValue(25)),
+            (5, 8, new NumberValue(45)),
+            (6, 5, new TextValue("Grand Total")),
+            (6, 6, new NumberValue(30)),
+            (6, 7, new NumberValue(40)),
+            (6, 8, new NumberValue(70)));
         var pivot = new PivotTableModel
         {
             Name = "PivotTable1",
             CacheId = 1,
             SourceRange = new GridRange(new CellAddress(sheet.Id, 1, 1), new CellAddress(sheet.Id, 5, 3)),
-            TargetRange = new GridRange(new CellAddress(sheet.Id, 2, 5), new CellAddress(sheet.Id, 5, 8))
+            TargetRange = new GridRange(new CellAddress(sheet.Id, 2, 5), new CellAddress(sheet.Id, 6, 8))
         };
         pivot.RowFields.Add(new PivotFieldModel(0));
         pivot.ColumnFields.Add(new PivotFieldModel(1));
@@ -89,31 +92,34 @@ public partial class PhaseA2FunctionTests
     public void GetPivotData_RowFieldOnlyInMatrix_ReturnsRowGrandTotal()
     {
         var (wb, sheet) = MakeWb(
+            // Excel's caption row: the value name, then "Column Labels" over the column items.
+            (2, 5, new TextValue("Sum of Amount")),
+            (2, 6, new TextValue("Column Labels")),
             (1, 1, new TextValue("Region")),
             (1, 2, new TextValue("Quarter")),
             (1, 3, new TextValue("Amount")),
-            (2, 5, new TextValue("Region")),
-            (2, 6, new TextValue("Q1")),
-            (2, 7, new TextValue("Q2")),
-            (2, 8, new TextValue("Grand Total")),
-            (3, 5, new TextValue("East")),
-            (3, 6, new NumberValue(10)),
-            (3, 7, new NumberValue(15)),
-            (3, 8, new NumberValue(25)),
-            (4, 5, new TextValue("West")),
-            (4, 6, new NumberValue(20)),
-            (4, 7, new NumberValue(25)),
-            (4, 8, new NumberValue(45)),
-            (5, 5, new TextValue("Grand Total")),
-            (5, 6, new NumberValue(30)),
-            (5, 7, new NumberValue(40)),
-            (5, 8, new NumberValue(70)));
+            (3, 5, new TextValue("Region")),
+            (3, 6, new TextValue("Q1")),
+            (3, 7, new TextValue("Q2")),
+            (3, 8, new TextValue("Grand Total")),
+            (4, 5, new TextValue("East")),
+            (4, 6, new NumberValue(10)),
+            (4, 7, new NumberValue(15)),
+            (4, 8, new NumberValue(25)),
+            (5, 5, new TextValue("West")),
+            (5, 6, new NumberValue(20)),
+            (5, 7, new NumberValue(25)),
+            (5, 8, new NumberValue(45)),
+            (6, 5, new TextValue("Grand Total")),
+            (6, 6, new NumberValue(30)),
+            (6, 7, new NumberValue(40)),
+            (6, 8, new NumberValue(70)));
         var pivot = new PivotTableModel
         {
             Name = "PivotTable1",
             CacheId = 1,
             SourceRange = new GridRange(new CellAddress(sheet.Id, 1, 1), new CellAddress(sheet.Id, 5, 3)),
-            TargetRange = new GridRange(new CellAddress(sheet.Id, 2, 5), new CellAddress(sheet.Id, 5, 8))
+            TargetRange = new GridRange(new CellAddress(sheet.Id, 2, 5), new CellAddress(sheet.Id, 6, 8))
         };
         pivot.RowFields.Add(new PivotFieldModel(0));
         pivot.ColumnFields.Add(new PivotFieldModel(1));
@@ -268,23 +274,26 @@ public partial class PhaseA2FunctionTests
     public void GetPivotData_PageFieldItem_MustMatchSelectedPageFilter()
     {
         var (wb, sheet) = MakeWb(
+            // The Filters area (one page field) and the blank row after it sit above the body.
+            (2, 5, new TextValue("Year")),
+            (2, 6, new TextValue("2026")),
             (1, 1, new TextValue("Region")),
             (1, 2, new TextValue("Year")),
             (1, 3, new TextValue("Amount")),
-            (2, 5, new TextValue("Region")),
-            (2, 6, new TextValue("Sum of Amount")),
-            (3, 5, new TextValue("East")),
-            (3, 6, new NumberValue(25)),
-            (4, 5, new TextValue("West")),
-            (4, 6, new NumberValue(45)),
-            (5, 5, new TextValue("Grand Total")),
-            (5, 6, new NumberValue(70)));
+            (4, 5, new TextValue("Region")),
+            (4, 6, new TextValue("Sum of Amount")),
+            (5, 5, new TextValue("East")),
+            (5, 6, new NumberValue(25)),
+            (6, 5, new TextValue("West")),
+            (6, 6, new NumberValue(45)),
+            (7, 5, new TextValue("Grand Total")),
+            (7, 6, new NumberValue(70)));
         var pivot = new PivotTableModel
         {
             Name = "PivotTable1",
             CacheId = 1,
             SourceRange = new GridRange(new CellAddress(sheet.Id, 1, 1), new CellAddress(sheet.Id, 5, 3)),
-            TargetRange = new GridRange(new CellAddress(sheet.Id, 2, 5), new CellAddress(sheet.Id, 5, 6))
+            TargetRange = new GridRange(new CellAddress(sheet.Id, 2, 5), new CellAddress(sheet.Id, 7, 6))
         };
         pivot.RowFields.Add(new PivotFieldModel(0));
         pivot.PageFields.Add(new PivotFieldModel(1, SelectedItem: "2026"));
@@ -402,33 +411,38 @@ public partial class PhaseA2FunctionTests
             (1, 1, new TextValue("Region")),
             (1, 2, new TextValue("Quarter")),
             (1, 3, new TextValue("Amount")),
-            (2, 5, new TextValue("Region")),
-            (2, 6, new TextValue("Q1")),
-            (2, 7, new TextValue("Q1 Count of Amount")),
-            (2, 8, new TextValue("Q2")),
-            (2, 9, new TextValue("Q2 Count of Amount")),
-            (2, 10, new TextValue("Grand Total")),
-            (2, 11, new TextValue("Grand Total Count of Amount")),
-            (3, 5, new TextValue("East")),
-            (3, 6, new NumberValue(10)),
-            (3, 7, new NumberValue(1)),
-            (3, 8, new NumberValue(15)),
-            (3, 9, new NumberValue(1)),
-            (3, 10, new NumberValue(25)),
-            (3, 11, new NumberValue(2)),
-            (4, 5, new TextValue("Grand Total")),
-            (4, 6, new NumberValue(10)),
-            (4, 7, new NumberValue(1)),
-            (4, 8, new NumberValue(15)),
-            (4, 9, new NumberValue(1)),
-            (4, 10, new NumberValue(25)),
-            (4, 11, new NumberValue(2)));
+            // Excel's header rows for two values: the caption row, the column items (each written once
+            // over its value columns, totals captioned "Total <value>"), then the Values row.
+            (2, 6, new TextValue("Column Labels")),
+            (3, 6, new TextValue("Q1")),
+            (3, 8, new TextValue("Q2")),
+            (3, 10, new TextValue("Total Sum of Amount")),
+            (3, 11, new TextValue("Total Count of Amount")),
+            (4, 5, new TextValue("Row Labels")),
+            (4, 6, new TextValue("Sum of Amount")),
+            (4, 7, new TextValue("Count of Amount")),
+            (4, 8, new TextValue("Sum of Amount")),
+            (4, 9, new TextValue("Count of Amount")),
+            (5, 5, new TextValue("East")),
+            (5, 6, new NumberValue(10)),
+            (5, 7, new NumberValue(1)),
+            (5, 8, new NumberValue(15)),
+            (5, 9, new NumberValue(1)),
+            (5, 10, new NumberValue(25)),
+            (5, 11, new NumberValue(2)),
+            (6, 5, new TextValue("Grand Total")),
+            (6, 6, new NumberValue(10)),
+            (6, 7, new NumberValue(1)),
+            (6, 8, new NumberValue(15)),
+            (6, 9, new NumberValue(1)),
+            (6, 10, new NumberValue(25)),
+            (6, 11, new NumberValue(2)));
         var pivot = new PivotTableModel
         {
             Name = "PivotTable1",
             CacheId = 1,
             SourceRange = new GridRange(new CellAddress(sheet.Id, 1, 1), new CellAddress(sheet.Id, 4, 3)),
-            TargetRange = new GridRange(new CellAddress(sheet.Id, 2, 5), new CellAddress(sheet.Id, 4, 11))
+            TargetRange = new GridRange(new CellAddress(sheet.Id, 2, 5), new CellAddress(sheet.Id, 6, 11))
         };
         pivot.RowFields.Add(new PivotFieldModel(0));
         pivot.ColumnFields.Add(new PivotFieldModel(1));

@@ -30,7 +30,9 @@ public static partial class PivotTableRefreshService
         var compactGroupHeaderStyle = workbook.RegisterStyle(new CellStyle
         {
             Bold = true,
-            FontColor = palette.HeaderFont,
+            // A style with its own subheading fill keeps the header font on it; otherwise the row
+            // takes the subtotal fill with dark text, as Excel draws "East" in PivotStyleMedium9.
+            FontColor = palette.CompactGroupHeaderFill is not null ? palette.HeaderFont : CellColor.Black,
             FillColor = palette.CompactGroupHeaderFill ?? palette.SubtotalFill,
             BorderTop = new CellBorder(BorderStyle.Thin, palette.Border),
             BorderBottom = new CellBorder(BorderStyle.Thin, palette.Border)
@@ -375,6 +377,11 @@ public static partial class PivotTableRefreshService
 
     private static int GetLoadedRowLabelIndent(Workbook workbook, Sheet sheet, uint row, uint col)
     {
+        // A render in progress has recorded each row's level but not yet indented the cells
+        // (ApplyCompactRowLabelIndent runs last), so read the recorded level when there is one.
+        if (CurrentRenderFootprint.Value?.CompactRowIndentLevels is { } recorded)
+            return recorded.TryGetValue(row, out var level) ? Math.Clamp(level, 0, 15) : 0;
+
         var cell = sheet.GetCell(row, col);
         return cell is null
             ? 0
@@ -436,9 +443,6 @@ public static partial class PivotTableRefreshService
         for (var row = bodyStart.Row; row <= headerEndRow; row++)
         for (var col = materialized.Start.Col; col <= materialized.End.Col; col++)
         {
-            if (IsDeferredCompactRowLabelHeaderCell(pivotTable, bodyStart, headerEndRow, row, col))
-                continue;
-
             MaterializePivotBlankCell(sheet, pivotTable, row, col);
         }
 
@@ -469,20 +473,6 @@ public static partial class PivotTableRefreshService
         for (var col = startCol; col <= endCol; col++)
             MaterializePivotBlankCell(sheet, pivotTable, row, col);
     }
-
-    private static bool IsDeferredCompactRowLabelHeaderCell(
-        PivotTableModel pivotTable,
-        CellAddress bodyStart,
-        uint headerEndRow,
-        uint row,
-        uint col) =>
-        pivotTable.MergeAndCenterLabels &&
-        pivotTable.ReportLayout == PivotReportLayout.Compact &&
-        pivotTable.RowFields.Count > 1 &&
-        pivotTable.ColumnFields.Count > 1 &&
-        col == bodyStart.Col &&
-        row > bodyStart.Row &&
-        row <= headerEndRow;
 
     private static void MaterializePivotBlankColumnCells(
         Sheet sheet,
@@ -621,11 +611,9 @@ public static partial class PivotTableRefreshService
             return bodyStart.Row + checked((uint)pivotTable.FirstDataRow) - 1;
         }
 
-        var headerRowCount = Math.Max(1, pivotTable.ColumnFields.Count);
-        if (HasLoadedNativeMatrixHeaderPreamble(sheet, pivotTable, bodyStart))
-            headerRowCount++;
-
-        return bodyStart.Row + (uint)headerRowCount - 1;
+        // FreeX renders the header rows as Excel does, so the count is the same for a report FreeX
+        // drew and one read from an Excel file.
+        return bodyStart.Row + (uint)PivotHeaderLayout.HeaderRowCount(pivotTable) - 1;
     }
 
     private static bool ShouldUseLoadedNativeFirstDataRowForHeaders(PivotTableModel pivotTable) =>
@@ -665,30 +653,6 @@ public static partial class PivotTableRefreshService
 
     private static bool HasLoadedNativePivotLocation(PivotTableModel pivotTable) =>
         pivotTable.LastRenderedRange is not null;
-
-    private static bool HasLoadedNativeMatrixHeaderPreamble(
-        Sheet sheet,
-        PivotTableModel pivotTable,
-        CellAddress bodyStart)
-    {
-        if (pivotTable.RowFields.Count == 0 || pivotTable.ColumnFields.Count == 0)
-            return false;
-
-        if (HasLoadedNativePageFieldCaptionLayout(pivotTable))
-            return false;
-
-        if (sheet.GetCell(bodyStart.Row, bodyStart.Col)?.Value is not TextValue firstCell ||
-            !pivotTable.DataFields.Any(field => string.Equals(field.Name, firstCell.Value, StringComparison.OrdinalIgnoreCase)))
-        {
-            return false;
-        }
-
-        var nextHeaderRow = bodyStart.Row + 1;
-        if (sheet.GetCell(nextHeaderRow, bodyStart.Col)?.Value is not TextValue rowHeader)
-            return false;
-
-        return string.Equals(rowHeader.Value, "Row Labels", StringComparison.OrdinalIgnoreCase);
-    }
 
     /// <summary>
     /// Excel gives the Filters area no fill under PivotStyleLight1-14, Light22-28 and Medium1-7

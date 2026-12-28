@@ -210,10 +210,19 @@ public static class PivotGridAdornmentPlanner
         if (pivotTable.ColumnFields.Count == 0)
             return;
 
+        // Excel's caption row holds one "Column Labels" button in compact form, and each column
+        // field's name side by side in outline and tabular form.
         var valueStartCol = bodyStart.Col + (uint)RowFieldOutputColumnCount(pivotTable);
+        if (pivotTable.ReportLayout == PivotReportLayout.Compact)
+        {
+            AddHeaderTarget(sheet, pivotTable, headers, pivotTable.ColumnFields[0], PivotHeaderArea.Column,
+                new CellAddress(sheet.Id, bodyStart.Row, valueStartCol), targets);
+            return;
+        }
+
         for (var index = 0; index < pivotTable.ColumnFields.Count; index++)
         {
-            var address = new CellAddress(sheet.Id, bodyStart.Row + (uint)index, valueStartCol);
+            var address = new CellAddress(sheet.Id, bodyStart.Row, valueStartCol + (uint)index);
             AddHeaderTarget(sheet, pivotTable, headers, pivotTable.ColumnFields[index], PivotHeaderArea.Column, address, targets);
         }
     }
@@ -357,7 +366,8 @@ public static class PivotGridAdornmentPlanner
 
         var headers = ReadHeaders(workbook, pivotTable);
         var bodyStart = GetPivotBodyStart(sheet, pivotTable, headers);
-        var headerStartRow = bodyStart.Row + (uint)Math.Max(0, pivotTable.FirstHeaderRow - 1);
+        // firstHeaderRow is Excel's offset of the first column-item row (below the caption row).
+        var headerStartRow = bodyStart.Row + (uint)Math.Max(0, pivotTable.FirstHeaderRow);
         var labelStartCol = bodyStart.Col + (uint)RowFieldOutputColumnCount(pivotTable);
         if (labelStartCol > visibleRange.End.Col)
             return;
@@ -728,9 +738,7 @@ public static class PivotGridAdornmentPlanner
             StringComparison.CurrentCultureIgnoreCase);
 
     private static int RowFieldOutputColumnCount(PivotTableModel pivotTable) =>
-        pivotTable.ReportLayout == PivotReportLayout.Compact && pivotTable.RowFields.Count > 1
-            ? 1
-            : pivotTable.RowFields.Count;
+        PivotHeaderLayout.LabelColumnCount(pivotTable);
 
     // -----------------------------------------------------------------------
     // Row-label adornment helpers

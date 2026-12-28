@@ -3440,6 +3440,9 @@ public sealed partial class MainWindow : Window
 
     private void MainWindow_KeyDown(object? sender, KeyEventArgs e)
     {
+        if (TryCycleWindowFocus(e))
+            return;
+
         if (_focusModeActive && e.Key == Key.Escape)
         {
             ToggleFocusMode();
@@ -3872,7 +3875,21 @@ public sealed partial class MainWindow : Window
             _status.Text = result.FeedbackMessage;
     }
 
-    private async Task OpenAsync() => await _fileCommands.OpenAsync();
+    internal static AvaloniaFilePickerOpenRequest CreateDocumentOpenRequest(IEnumerable<FilePickerFileType> fileTypes) =>
+        AvaloniaFilePickerOpenRequest.FromFileTypes(FileText.OpenPickerTitle, fileTypes, allowMultiple: true);
+
+    private async Task OpenAsync()
+    {
+        var request = CreateDocumentOpenRequest(AvaloniaFilePickerTypeAdapter.ToFileTypes(
+            DocumentFileDialogRequestPlanner.BuildOpenPickerPlan(_documentPersistence.Adapters).FileTypes));
+        var files = await AvaloniaFilePickerService.PickOpenFilesAsync(StorageProvider, request);
+        if (files.Count == 0) return;
+
+        if (Application.Current is App app)
+            await app.OpenNativeFilesAsync(files, this);
+        else
+            foreach (var file in files) file.Dispose();
+    }
 
     /// <summary>
     /// Backstage "Open Recent". Must run the dirty-gate through the async workflow: the shared

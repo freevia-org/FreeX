@@ -52,13 +52,13 @@ public sealed partial class PivotTableRefreshServiceTests
 
         PivotTableRefreshService.Refresh(workbook, sheet, pivot);
 
-        Text(sheet, "F2").Should().Be("Q1");
-        Text(sheet, "G2").Should().Be("Q2");
-        sheet.GetCell(Addr(sheet, "H2")).Should().BeNull();
-        Text(sheet, "E5").Should().Be("Grand Total");
-        Number(sheet, "F5").Should().Be(30);
-        Number(sheet, "G5").Should().Be(40);
-        sheet.GetCell(Addr(sheet, "H5")).Should().BeNull();
+        Text(sheet, "F3").Should().Be("Q1");
+        Text(sheet, "G3").Should().Be("Q2");
+        sheet.GetCell(Addr(sheet, "H3")).Should().BeNull();
+        Text(sheet, "E6").Should().Be("Grand Total");
+        Number(sheet, "F6").Should().Be(30);
+        Number(sheet, "G6").Should().Be(40);
+        sheet.GetCell(Addr(sheet, "H6")).Should().BeNull();
     }
 
     [Fact]
@@ -82,11 +82,11 @@ public sealed partial class PivotTableRefreshServiceTests
 
         PivotTableRefreshService.Refresh(workbook, sheet, pivot);
 
-        Text(sheet, "H2").Should().Be("Grand Total");
-        Number(sheet, "H3").Should().Be(25);
-        Number(sheet, "H4").Should().Be(45);
-        sheet.GetCell(Addr(sheet, "E5")).Should().BeNull();
-        sheet.GetCell(Addr(sheet, "F5")).Should().BeNull();
+        Text(sheet, "H3").Should().Be("Grand Total");
+        Number(sheet, "H4").Should().Be(25);
+        Number(sheet, "H5").Should().Be(45);
+        sheet.GetCell(Addr(sheet, "E6")).Should().BeNull();
+        sheet.GetCell(Addr(sheet, "F6")).Should().BeNull();
     }
 
 }

@@ -1,4 +1,5 @@
 using FreeW.App.Presentation.Editing;
+using FreeW.App.Presentation.DocumentView;
 using FreeW.App.Presentation.Ribbon;
 using FreeW.Core.Model;
 
@@ -101,6 +102,38 @@ public sealed partial class DocumentView
 
     private sealed record CellFormatRange(
         int Block, int Row, int Col, int ParagraphIndex, Paragraph Paragraph, int Start, int End);
+
+    private ImportedTableStyleCellFormat? CellRunStyle(int block, int row, int column)
+    {
+        if (block < 0 || block >= _doc.Blocks.Count || _doc.Blocks[block] is not Table table
+            || row < 0 || row >= table.Rows.Count || TableGridProjection.At(table.Rows[row], column) is not { } cell)
+            return null;
+        return ResolveImportedCellStyle(ResolveImportedTableStyle(table), table, row, cell.StartColumn,
+            TableGridProjection.NormalizeSpan(cell.Cell.GridSpan), Math.Max(1, TableColumnLayoutPlanner.ResolveGridColumnCount(table)));
+    }
+
+    private bool CellRangeAllSet(CellFormatRange range, Func<RunFormatting, bool> get)
+    {
+        var style = CellRunStyle(range.Block, range.Row, range.Col);
+        var cells = ParaCells(range.Paragraph);
+        var end = Math.Min(range.End, cells.Count);
+        if (end <= range.Start) return false;
+        for (var index = Math.Max(0, range.Start); index < end; index++)
+        {
+            var cell = cells[index];
+            if (!get(DocumentRunFormattingResolver.Resolve(_doc, range.Paragraph, cell.Fmt, cell.StyleId, style)))
+                return false;
+        }
+        return true;
+    }
+
+    private RunFormatting EffectiveCellCaretFormatting(int block, int row, int col, Paragraph paragraph, int offset)
+    {
+        var cells = ParaCells(paragraph);
+        var cell = cells.Count > 0 ? cells[Math.Clamp(offset - 1, 0, cells.Count - 1)] : default;
+        var direct = _pendingRunFmt ?? (cells.Count > 0 ? cell.Fmt : ActiveFormatting(paragraph, offset));
+        return DocumentRunFormattingResolver.Resolve(_doc, paragraph, direct, cell.StyleId, CellRunStyle(block, row, col));
+    }
 
     private List<CellFormatRange> CellFormattingRanges()
     {

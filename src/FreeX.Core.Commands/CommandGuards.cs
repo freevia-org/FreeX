@@ -16,6 +16,8 @@ public static class CommandGuards
     private const string PivotTableSourceRangeRequiresHeadersMessage = "PivotTable source range must include headers and data.";
     private const string PivotTableFieldIndexOutsideSourceRangeMessage = "PivotTable field index is outside the source range.";
     private const string PivotTableRequiresDataFieldMessage = "PivotTable requires at least one data field.";
+    private const string PivotSortCellMessage =
+        "Select a label or value in the PivotTable to sort it.";
     private const string PivotRefreshWouldOverwriteDataMessage =
         "Cannot overwrite data. Existing data will be lost when you refresh the report. To refresh, move or delete the data next to the PivotTable, then refresh again.";
     private const string RowRangeOutsideWorksheetBoundsMessage = "Row range is outside the worksheet bounds.";
@@ -257,6 +259,10 @@ public static class CommandGuards
     /// </summary>
     public static CommandOutcome RejectPivotRefreshWouldOverwriteData() =>
         new(false, PivotRefreshWouldOverwriteDataMessage);
+
+    /// <summary>Data &gt; Sort on a pivot caption or filter cell, which Excel can't sort from.</summary>
+    public static CommandOutcome RejectPivotSortCell() =>
+        new(false, PivotSortCellMessage);
 
     public static CommandOutcome RejectRowRangeOutsideWorksheetBounds() =>
         new(false, RowRangeOutsideWorksheetBoundsMessage);

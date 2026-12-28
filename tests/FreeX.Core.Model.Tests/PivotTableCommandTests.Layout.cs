@@ -95,7 +95,7 @@ public sealed partial class PivotTableCommandTests
         sheet.PivotTables.Add(pivot);
         PivotTableRefreshService.Refresh(workbook, sheet, pivot);
         var originalRenderedRange = pivot.LastRenderedRange;
-        sheet.SetCell(Addr(sheet, "I7"), new TextValue("Outside pivot"));
+        sheet.SetCell(Addr(sheet, "I8"), new TextValue("Outside pivot"));
 
         var command = new ConfigurePivotTableLayoutCommand(
             sheet.Id,
@@ -110,19 +110,20 @@ public sealed partial class PivotTableCommandTests
         sheet.GetCell(Addr(sheet, "E2"))!.Value.Should().Be(new TextValue("Region"));
         sheet.GetCell(Addr(sheet, "F2"))!.Value.Should().Be(new TextValue("Sum of Amount"));
         sheet.GetCell(Addr(sheet, "G2")).Should().BeNull();
-        sheet.GetCell(Addr(sheet, "H2")).Should().BeNull();
-        sheet.GetCell(Addr(sheet, "G5")).Should().BeNull();
-        sheet.GetCell(Addr(sheet, "H5")).Should().BeNull();
-        sheet.GetCell(Addr(sheet, "I7"))!.Value.Should().Be(new TextValue("Outside pivot"));
+        sheet.GetCell(Addr(sheet, "G3")).Should().BeNull();
+        sheet.GetCell(Addr(sheet, "H3")).Should().BeNull();
+        sheet.GetCell(Addr(sheet, "E6")).Should().BeNull();
+        sheet.GetCell(Addr(sheet, "H6")).Should().BeNull();
+        sheet.GetCell(Addr(sheet, "I8"))!.Value.Should().Be(new TextValue("Outside pivot"));
         pivot.LastRenderedRange.Should().Be(Range(sheet, "E2", "F5"));
 
         command.Revert(ctx);
 
         pivot.ColumnFields.Should().ContainSingle().Which.SourceFieldIndex.Should().Be(1);
         pivot.LastRenderedRange.Should().Be(originalRenderedRange);
-        sheet.GetCell(Addr(sheet, "H2"))!.Value.Should().Be(new TextValue("Grand Total"));
-        sheet.GetCell(Addr(sheet, "H5"))!.Value.Should().Be(new NumberValue(70));
-        sheet.GetCell(Addr(sheet, "I7"))!.Value.Should().Be(new TextValue("Outside pivot"));
+        sheet.GetCell(Addr(sheet, "H3"))!.Value.Should().Be(new TextValue("Grand Total"));
+        sheet.GetCell(Addr(sheet, "H6"))!.Value.Should().Be(new NumberValue(70));
+        sheet.GetCell(Addr(sheet, "I8"))!.Value.Should().Be(new TextValue("Outside pivot"));
     }
 
     [Fact]

@@ -79,6 +79,10 @@ public sealed class ConfigurePivotTableLayoutCommand : IWorkbookCommand
             _oldMergedRegions = null;
             return failure;
         }
+
+        // Excel fits the report's columns to the re-rendered content ("Autofit column widths on update").
+        _autofit.Apply(ctx.Workbook, sheet, pivotTable);
+
         return new CommandOutcome(
             true,
             AffectedCells: [pivotTable.TargetRange.Start],
@@ -102,11 +106,15 @@ public sealed class ConfigurePivotTableLayoutCommand : IWorkbookCommand
         _snapshot is not null
         && _snapshot.Matches(pivotTable)
         && PivotSnapshotComparison.RenderedCellsUnchanged(sheet, _targetSnapshot)
-        && PivotSnapshotComparison.MergedRegionsUnchanged(sheet, _oldMergedRegions, region => region.Overlaps(oldFootprint));
+        && PivotSnapshotComparison.MergedRegionsUnchanged(sheet, _oldMergedRegions, region => region.Overlaps(oldFootprint))
+        && _autofit.Unchanged(sheet);
+
+    private readonly PivotColumnAutofitUndo _autofit = new();
 
     public void Revert(ICommandContext ctx)
     {
         var sheet = ctx.GetSheet(_sheetId);
+        _autofit.Revert(sheet);
         CommandGuards.TryFindPivotTable(sheet, _pivotTableName, out var pivotTable);
         PivotTableCommandRefreshTransaction.Revert(
             ctx.Workbook,
