@@ -31203,6 +31203,11 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
     private async Task<bool> TryHandleWorkbookShortcutRouteAsync(KeyEventArgs e)
     {
         var effectiveShortcut = GetEffectiveWorkbookShortcut(e);
+        // The worksheet handles Shift+Backspace as selection collapse. The shared
+        // catalog otherwise routes it to the destructive clear-and-edit command.
+        if (effectiveShortcut.Key == Key.Back && effectiveShortcut.Modifiers == KeyModifiers.Shift)
+            return false;
+
         var commandArgs = e;
         if (effectiveShortcut.Key != e.Key || effectiveShortcut.Modifiers != e.KeyModifiers)
         {
