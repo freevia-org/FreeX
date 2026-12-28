@@ -101,10 +101,10 @@ internal static class LegendLayoutBuilder
         var chart = request.Chart;
         var measured = original.Entries.Select(e =>
         {
-            var style = ChartLegendTextStyle.Entry(chart, e.SeriesIndex, e.IsTrendline);
+            var style = ChartLegendTextStyle.Entry(chart, e);
             var size = request.TextMeasurer.Measure(e.Label, ChartLegendTextStyle.FontFamily(chart, style, request.Theme), ChartLegendTextStyle.FontSize(chart, style),
                 ChartLegendTextStyle.Bold(chart, style), ChartLegendTextStyle.Italic(chart, style));
-            return (e.SeriesIndex, e.Label, size.Width, size.Height, e.TrendlineStyle);
+            return (e.SeriesIndex, e.Label, size.Width, size.Height, e.TrendlineStyle, e.TrendlineLegendIndex);
         }).ToArray();
         var entryHeight = Math.Max(SwatchSize, measured.Max(e => e.Height));
 
@@ -144,14 +144,16 @@ internal static class LegendLayoutBuilder
             return LegendLayout.None;
 
         // Measure each label to size the legend.
-        var measured = new (int SeriesIndex, string Label, double Width, double Height, ChartModel? Trend)[labels.Count];
+        var measured = new (int SeriesIndex, string Label, double Width, double Height, ChartModel? Trend, int? TrendIndex)[labels.Count];
         var maxLabelHeight = 0.0;
         for (var i = 0; i < labels.Count; i++)
         {
-            var entry = ChartLegendTextStyle.Entry(chart, labels[i].SeriesIndex, labels[i].Trend is not null);
+            var entry = labels[i].TrendIndex is { } trendIndex
+                ? chart.LegendEntries.FirstOrDefault(e => e.Index == trendIndex)
+                : ChartLegendTextStyle.Entry(chart, labels[i].SeriesIndex);
             var size = request.TextMeasurer.Measure(labels[i].Label, ChartLegendTextStyle.FontFamily(chart, entry, request.Theme), ChartLegendTextStyle.FontSize(chart, entry),
                 ChartLegendTextStyle.Bold(chart, entry), ChartLegendTextStyle.Italic(chart, entry));
-            measured[i] = (labels[i].SeriesIndex, labels[i].Label, size.Width, size.Height, labels[i].Trend);
+            measured[i] = (labels[i].SeriesIndex, labels[i].Label, size.Width, size.Height, labels[i].Trend, labels[i].TrendIndex);
             maxLabelHeight = Math.Max(maxLabelHeight, size.Height);
         }
 
@@ -250,7 +252,7 @@ internal static class LegendLayoutBuilder
     }
 
     private static IReadOnlyList<LegendEntry> BuildEntries(
-        (int SeriesIndex, string Label, double Width, double Height, ChartModel? Trend)[] measured,
+        (int SeriesIndex, string Label, double Width, double Height, ChartModel? Trend, int? TrendIndex)[] measured,
         LayoutRect bounds,
         bool isVertical,
         double entryHeight)
@@ -279,7 +281,7 @@ internal static class LegendLayoutBuilder
                     var labelWidth = Math.Min(m.Width, Math.Max(0, width - swatchWidth - SwatchLabelGap));
                     var label = new LayoutRect(swatch.Right + Math.Min(SwatchLabelGap, Math.Max(0, width - swatchWidth)),
                         y + (entryHeight - m.Height) / 2, labelWidth, m.Height);
-                    entries.Add(new LegendEntry(m.SeriesIndex, m.Label, swatch, label) { IsTrendline = m.Trend is not null, TrendlineStyle = m.Trend });
+                    entries.Add(new LegendEntry(m.SeriesIndex, m.Label, swatch, label) { IsTrendline = m.Trend is not null, TrendlineStyle = m.Trend, TrendlineLegendIndex = m.TrendIndex });
                 }
                 x += width + columnGap;
             }
@@ -304,7 +306,7 @@ internal static class LegendLayoutBuilder
                 var labelWidth = Math.Min(m.Width, Math.Max(0, availableWidth - (x - bounds.X - LegendPadding) - SwatchSize - SwatchLabelGap));
                 var swatch = new LayoutRect(x, y + (entryHeight - SwatchSize) / 2, SwatchSize, SwatchSize);
                 var label = new LayoutRect(swatch.Right + SwatchLabelGap, y + (entryHeight - m.Height) / 2, labelWidth, m.Height);
-                entries.Add(new LegendEntry(m.SeriesIndex, m.Label, swatch, label) { IsTrendline = m.Trend is not null, TrendlineStyle = m.Trend });
+                entries.Add(new LegendEntry(m.SeriesIndex, m.Label, swatch, label) { IsTrendline = m.Trend is not null, TrendlineStyle = m.Trend, TrendlineLegendIndex = m.TrendIndex });
                 x = label.Right;
             }
         }
@@ -316,7 +318,7 @@ internal static class LegendLayoutBuilder
         Math.Max(1, (int)Math.Floor(Math.Max(0, height - 2 * LegendPadding + EntrySpacing) / (entryHeight + EntrySpacing)));
 
     private static double[] MeasureVerticalColumns(
-        (int SeriesIndex, string Label, double Width, double Height, ChartModel? Trend)[] measured, int rows)
+        (int SeriesIndex, string Label, double Width, double Height, ChartModel? Trend, int? TrendIndex)[] measured, int rows)
     {
         var widths = new double[(measured.Length + rows - 1) / rows];
         for (var i = 0; i < measured.Length; i++)
@@ -325,7 +327,7 @@ internal static class LegendLayoutBuilder
     }
 
     private static (double Width, int RowCount) MeasureHorizontalLegend(
-        (int SeriesIndex, string Label, double Width, double Height, ChartModel? Trend)[] measured,
+        (int SeriesIndex, string Label, double Width, double Height, ChartModel? Trend, int? TrendIndex)[] measured,
         double plotWidth)
     {
         var availableWidth = Math.Max(0, plotWidth - (LegendPadding * 2));
@@ -352,18 +354,18 @@ internal static class LegendLayoutBuilder
         return (Math.Min(plotWidth, maxRowWidth + (LegendPadding * 2)), rowCount);
     }
 
-    private static IReadOnlyList<(int SeriesIndex, string Label, ChartModel? Trend)> CollectLabels(ChartLayoutRequest request)
+    private static IReadOnlyList<(int SeriesIndex, string Label, ChartModel? Trend, int? TrendIndex)> CollectLabels(ChartLayoutRequest request)
     {
         var chart = request.Chart;
         // Pie/doughnut legends list categories, not series.
         if (ChartTypeSupport.IsPieFamily(chart.Type))
         {
-            var labels = new List<(int, string, ChartModel?)>();
+            var labels = new List<(int, string, ChartModel?, int?)>();
             for (var i = 0; i < request.Categories.Count; i++)
             {
                 if (ChartRenderPolicyPlanner.IsPieLegendEntryDeleted(chart, i))
                     continue;
-                labels.Add((i, request.Categories[i], null));
+                labels.Add((i, request.Categories[i], null, null));
             }
             return labels;
         }
@@ -372,15 +374,15 @@ internal static class LegendLayoutBuilder
         if (SurfaceChartPlanner.IsSurface(chart.Type))
         {
             var bands = SurfaceChartPlanner.BuildBands(chart, request.Series);
-            var bandLabels = new List<(int, string, ChartModel?)>(bands.Count);
+            var bandLabels = new List<(int, string, ChartModel?, int?)>(bands.Count);
             for (var i = 0; i < bands.Count; i++)
-                bandLabels.Add((i, bands[i].Label, null));
+                bandLabels.Add((i, bands[i].Label, null, null));
             return bandLabels;
         }
 
         // A waterfall legend lists the column roles, not the series (Excel: Increase, Decrease, Total).
         if (chart.Type == ChartType.Waterfall)
-            return [(0, "Increase", null), (1, "Decrease", null), (2, "Total", null)];
+            return [(0, "Increase", null, null), (1, "Decrease", null, null), (2, "Total", null, null)];
 
         // A stock legend lists the High / Low / Close (and Open) columns by name, without swatches.
         if (chart.Type == ChartType.Stock && request.Series.Count > 0)
@@ -388,15 +390,15 @@ internal static class LegendLayoutBuilder
             var stock = request.Series[0];
             IReadOnlyList<string> names = stock.StockLegendNames
                 ?? (stock.OpenValues is null ? new[] { "High", "Low", "Close" } : new[] { "Open", "High", "Low", "Close" });
-            var stockLabels = new List<(int, string, ChartModel?)>(names.Count);
+            var stockLabels = new List<(int, string, ChartModel?, int?)>(names.Count);
             if (stock.VolumeValues is not null)
-                stockLabels.Add((-1, string.IsNullOrWhiteSpace(stock.StockVolumeName) ? "Volume" : stock.StockVolumeName, null));
+                stockLabels.Add((-1, string.IsNullOrWhiteSpace(stock.StockVolumeName) ? "Volume" : stock.StockVolumeName, null, null));
             for (var i = 0; i < names.Count; i++)
-                stockLabels.Add((i, names[i], null));
+                stockLabels.Add((i, names[i], null, null));
             return stockLabels;
         }
 
-        var entries = new List<(int, string, ChartModel?)>(request.Series.Count);
+        var entries = new List<(int, string, ChartModel?, int?)>(request.Series.Count);
         // A column + area combo lists the area group first (Excel declares <c:areaChart> before <c:barChart>).
         IEnumerable<ChartSeriesData> orderedSeries = chart.SeriesOrderOverrides.Count == 0 &&
             chart.ComboAreaSeriesIndexes.Count > 0 && chart.SeriesPlotOrder.Count > 0
@@ -406,7 +408,7 @@ internal static class LegendLayoutBuilder
         {
             if (ChartRenderPolicyPlanner.IsLegendEntryDeleted(chart, series.SeriesIndex))
                 continue;
-            entries.Add((series.SeriesIndex, series.Name ?? $"Series {series.SeriesIndex + 1}", null));
+            entries.Add((series.SeriesIndex, series.Name ?? $"Series {series.SeriesIndex + 1}", null, null));
         }
 
         // Excel lists the series of a stacked column/area top-down in stacking order when the legend is
@@ -420,15 +422,21 @@ internal static class LegendLayoutBuilder
         // Excel lists every trendline after the series ("Linear (Sales)", "Expon. (Sales)", ...).
         if (ChartTypeSupport.SupportsTrendlines(chart.Type))
         {
+            var trendLegendIndex = chart.SeriesPlotOrder.Count > 0 ? chart.SeriesPlotOrder.Count : request.Series.Count;
             foreach (var series in request.Series)
             {
                 if (CountPlottedValues(series) < 2)
                     continue;
                 foreach (var trend in ChartTrendlineRenderPlanner.Resolve(chart, series.SeriesIndex))
+                {
+                    var index = trendLegendIndex++;
+                    if (chart.LegendEntries.Any(e => e.Index == index && e.IsDeleted == true))
+                        continue;
                     entries.Add((
                         series.SeriesIndex,
                         TrendlineAnnotationFormatter.GetLegendName(trend, series.Name ?? $"Series {series.SeriesIndex + 1}"),
-                        trend));
+                        trend, index));
+                }
             }
         }
 

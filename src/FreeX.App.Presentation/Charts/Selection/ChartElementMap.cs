@@ -74,6 +74,8 @@ public sealed class ChartElementMap
     /// <summary>Legend entry labels keyed by entry index (series index; point index for pie charts).</summary>
     public IReadOnlyDictionary<int, string?> LegendEntryLabels { get; init; } = new Dictionary<int, string?>();
 
+    public IReadOnlyDictionary<int, string?> TrendlineLegendLabels { get; init; } = new Dictionary<int, string?>();
+
     /// <summary>Surface value-band labels keyed by band index.</summary>
     public IReadOnlyDictionary<int, string?> SurfaceBandLabels { get; init; } = new Dictionary<int, string?>();
 
@@ -117,6 +119,7 @@ public sealed class ChartElementMap
             LegendEntryLabels = pointLegend
                 ? LegendEntryLabels.ToDictionary(pair => SourceIndex(pair.Key), pair => pair.Value)
                 : LegendEntryLabels,
+            TrendlineLegendLabels = TrendlineLegendLabels,
             SurfaceBandLabels = SurfaceBandLabels,
             DataLabelBoxes = DataLabelBoxes.Select(box => box with { PointIndex = SourceIndex(box.PointIndex) }).ToArray(),
         };
@@ -158,6 +161,8 @@ public sealed class ChartElementMap
         string? name = null;
         if (element.Kind == ChartElementKind.SurfaceBand)
             SurfaceBandLabels.TryGetValue(element.BandIndex, out name);
+        else if (element.Kind == ChartElementKind.LegendEntry && element.LegendXmlIndex is { } xmlIndex)
+            TrendlineLegendLabels.TryGetValue(xmlIndex, out name);
         else if (element.Kind == ChartElementKind.LegendEntry)
             LegendEntryLabels.TryGetValue(element.SeriesIndex, out name);
         else if (element.SeriesIndex >= 0)

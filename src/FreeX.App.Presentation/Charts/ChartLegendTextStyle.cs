@@ -23,6 +23,11 @@ public static class ChartLegendTextStyle
         return null;
     }
 
+    public static ChartLegendEntryModel? Entry(ChartModel chart, LegendEntry entry) =>
+        entry.TrendlineLegendIndex is { } index
+            ? chart.LegendEntries.FirstOrDefault(e => e.Index == index)
+            : Entry(chart, entry.SeriesIndex, entry.IsTrendline);
+
     public static double FontSize(ChartModel chart, ChartLegendEntryModel? entry)
     {
         if (entry?.TextFontSize is { } size && double.IsFinite(size) && size > 0)

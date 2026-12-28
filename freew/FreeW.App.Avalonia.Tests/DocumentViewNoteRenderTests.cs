@@ -27,6 +27,32 @@ namespace FreeW.App.Avalonia.Tests;
 public sealed class DocumentViewNoteRenderTests
 {
     [Fact]
+    public async Task SectionEndnotes_AppearBeforeTheNextSection()
+    {
+        var ran = await OnUiThread(() =>
+        {
+            var doc = DocWithEndnote(1, "Firstnote");
+            ((Paragraph)doc.Blocks[0]).SectionBreak = new Section(new PageSettings());
+            var second = new Paragraph();
+            second.Runs.Add(new Run("Second body"));
+            second.Runs.Add(Run.EndnoteReference(2));
+            doc.Blocks.Add(second);
+            doc.Endnotes[2] = new Endnote(2, "Secondnote");
+            doc.EndnoteNumbering.EndnotePlacement = EndnotePlacement.SectionEnd;
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 8000));
+            var firstNote = view.NoteRenderItems.Single(item => item.Text == "Firstnote");
+            var secondNote = view.NoteRenderItems.Single(item => item.Text == "Secondnote");
+            var secondBody = view.GetPlacedForBlock(1);
+            secondBody.Should().NotBeNullOrEmpty();
+            firstNote.Y.Should().BeLessThan(secondBody!.Min(item => item.Y));
+            secondNote.Y.Should().BeGreaterThan(secondBody.Max(item => item.Y));
+        });
+        Assert.True(ran);
+    }
+
+    [Fact]
     public async Task BeneathTextFootnotes_FollowBodyRatherThanPageBottom()
     {
         var ran = await OnUiThread(() =>

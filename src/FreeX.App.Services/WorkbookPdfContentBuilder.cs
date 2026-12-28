@@ -3202,7 +3202,7 @@ public static partial class WorkbookPdfContentBuilder
         {
             if (!string.IsNullOrWhiteSpace(entry.Label))
             {
-                var format = ChartLegendTextStyle.Entry(chart, entry.SeriesIndex, entry.IsTrendline);
+                var format = ChartLegendTextStyle.Entry(chart, entry);
                 var fontSize = ChartLegendTextStyle.FontSize(chart, format);
                 var bold = ChartLegendTextStyle.Bold(chart, format);
                 var italic = ChartLegendTextStyle.Italic(chart, format);
