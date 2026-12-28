@@ -257,40 +257,40 @@ public sealed partial class PivotTableRefreshServiceTests
         // Row fields [Region, Product, Quarter]: innermost (Quarter) has no subtotal;
         // subtotals fire for Product-level ([Region,Product] prefix) and Region-level ([Region] prefix).
         // Row 3: East Widget Q1 (Retail=10, Wholesale=15, GT=25)
-        Text(sheet, "G3").Should().Be("East Widget Q1");
-        Number(sheet, "H3").Should().Be(10);
-        Number(sheet, "I3").Should().Be(15);
-        Number(sheet, "J3").Should().Be(25);
-        // Widget Total (Product-level subtotal: innermost subtotaled level, key=[East,Widget])
-        Text(sheet, "G4").Should().Be("Widget Total");
+        Text(sheet, "G4").Should().Be("East Widget Q1");
         Number(sheet, "H4").Should().Be(10);
         Number(sheet, "I4").Should().Be(15);
         Number(sheet, "J4").Should().Be(25);
-        // East Total (Region-level subtotal: outermost level, key=[East])
-        Text(sheet, "G5").Should().Be("East Total");
+        // Widget Total (Product-level subtotal: innermost subtotaled level, key=[East,Widget])
+        Text(sheet, "G5").Should().Be("Widget Total");
         Number(sheet, "H5").Should().Be(10);
         Number(sheet, "I5").Should().Be(15);
         Number(sheet, "J5").Should().Be(25);
+        // East Total (Region-level subtotal: outermost level, key=[East])
+        Text(sheet, "G6").Should().Be("East Total");
+        Number(sheet, "H6").Should().Be(10);
+        Number(sheet, "I6").Should().Be(15);
+        Number(sheet, "J6").Should().Be(25);
         // West Gadget Q2
-        Text(sheet, "G6").Should().Be("West Gadget Q2");
-        Number(sheet, "H6").Should().Be(20);
-        Number(sheet, "I6").Should().Be(25);
-        Number(sheet, "J6").Should().Be(45);
-        // Gadget Total (Product-level subtotal for [West,Gadget])
-        Text(sheet, "G7").Should().Be("Gadget Total");
+        Text(sheet, "G7").Should().Be("West Gadget Q2");
         Number(sheet, "H7").Should().Be(20);
         Number(sheet, "I7").Should().Be(25);
         Number(sheet, "J7").Should().Be(45);
-        // West Total (Region-level subtotal for [West])
-        Text(sheet, "G8").Should().Be("West Total");
+        // Gadget Total (Product-level subtotal for [West,Gadget])
+        Text(sheet, "G8").Should().Be("Gadget Total");
         Number(sheet, "H8").Should().Be(20);
         Number(sheet, "I8").Should().Be(25);
         Number(sheet, "J8").Should().Be(45);
+        // West Total (Region-level subtotal for [West])
+        Text(sheet, "G9").Should().Be("West Total");
+        Number(sheet, "H9").Should().Be(20);
+        Number(sheet, "I9").Should().Be(25);
+        Number(sheet, "J9").Should().Be(45);
         // Grand Total
-        Text(sheet, "G9").Should().Be("Grand Total");
-        Number(sheet, "H9").Should().Be(30);
-        Number(sheet, "I9").Should().Be(40);
-        Number(sheet, "J9").Should().Be(70);
+        Text(sheet, "G10").Should().Be("Grand Total");
+        Number(sheet, "H10").Should().Be(30);
+        Number(sheet, "I10").Should().Be(40);
+        Number(sheet, "J10").Should().Be(70);
     }
 
 }

@@ -145,17 +145,19 @@ public sealed class R57_GetPivotDataGrandTotalTests
         sheet.SetCell(new CellAddress(sheet.Id, 3, 1), new TextValue("West"));
         sheet.SetCell(new CellAddress(sheet.Id, 3, 2), new NumberValue(200));
 
-        // Materialized pivot output: just a "Sum of Sales" header + the combined total (300),
-        // reflecting whichever region(s) are currently selected in the page filter.
-        sheet.SetCell(new CellAddress(sheet.Id, 2, 5), new TextValue("Sum of Sales"));
-        sheet.SetCell(new CellAddress(sheet.Id, 3, 5), new NumberValue(300));
+        // Materialized pivot output: the one-row Filters area and the blank row after it, then just
+        // a "Sum of Sales" header + the combined total (300), reflecting whichever region(s) are
+        // currently selected in the page filter.
+        sheet.SetCell(new CellAddress(sheet.Id, 2, 5), new TextValue("Region"));
+        sheet.SetCell(new CellAddress(sheet.Id, 4, 5), new TextValue("Sum of Sales"));
+        sheet.SetCell(new CellAddress(sheet.Id, 5, 5), new NumberValue(300));
 
         var pivot = new PivotTableModel
         {
             Name = "PivotTable1",
             CacheId = 1,
             SourceRange = new GridRange(new CellAddress(sheet.Id, 1, 1), new CellAddress(sheet.Id, 3, 2)),
-            TargetRange = new GridRange(new CellAddress(sheet.Id, 2, 5), new CellAddress(sheet.Id, 3, 5))
+            TargetRange = new GridRange(new CellAddress(sheet.Id, 2, 5), new CellAddress(sheet.Id, 5, 6))
         };
         pivot.PageFields.Add(new PivotFieldModel(0, SelectedItems: selectedItems));
         pivot.DataFields.Add(new PivotDataFieldModel(1, "Sum of Sales", "sum"));

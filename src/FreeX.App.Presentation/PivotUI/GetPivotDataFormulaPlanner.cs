@@ -46,8 +46,7 @@ public static class GetPivotDataFormulaPlanner
             return null;
 
         var materialized = GetPivotMaterializedRange(pivotSheet, pivotTable);
-        var headerRows = (uint)Math.Max(1, pivotTable.ColumnFields.Count);
-        var firstDataRow = pivotTable.TargetRange.Start.Row + headerRows;
+        var firstDataRow = PivotHeaderLayout.BodyStartRow(pivotTable) + (uint)PivotHeaderLayout.HeaderRowCount(pivotTable);
         var rowFieldColumns = PivotRowFieldOutputColumnCount(pivotTable);
         var firstValueColumn = pivotTable.TargetRange.Start.Col + (uint)rowFieldColumns;
         if (selectedCell.Row < firstDataRow ||
@@ -70,7 +69,7 @@ public static class GetPivotDataFormulaPlanner
         };
 
         AddRowFilters(arguments, pivotSheet, pivotTable, headers, selectedCell.Row, firstDataRow);
-        AddColumnFilters(arguments, pivotSheet, pivotTable, headers, selectedCell.Col, dataField.Name);
+        AddColumnFilters(arguments, pivotSheet, pivotTable, headers, selectedCell.Col, firstValueColumn);
         AddPageFilters(arguments, pivotTable, headers);
 
         var functionCall = $"GETPIVOTDATA({string.Join(",", arguments)})";
@@ -126,20 +125,70 @@ public static class GetPivotDataFormulaPlanner
         PivotTableModel pivotTable,
         IReadOnlyList<string> headers,
         uint selectedColumn,
-        string dataFieldName)
+        uint firstValueColumn)
     {
-        for (var level = 0; level < pivotTable.ColumnFields.Count; level++)
-        {
-            var item = PivotText(sheet.GetValue(pivotTable.TargetRange.Start.Row + (uint)level, selectedColumn));
-            if (pivotTable.DataFields.Count > 1 && level == pivotTable.ColumnFields.Count - 1)
-                item = TrimDataFieldSuffix(item, dataFieldName);
+        var levelCount = pivotTable.ColumnFields.Count;
+        if (levelCount == 0)
+            return;
 
-            if (IsGrandTotal(item))
-                continue;
+        // Header rows follow Excel's layout (PivotHeaderLayout): grand-total captions on the first
+        // item row, each item written once at the first column of its group, a subtotal caption on
+        // the row of the level it totals, and value names on the Values row.
+        var itemTop = PivotHeaderLayout.BodyStartRow(pivotTable) + (uint)PivotHeaderLayout.FirstColumnItemRowOffset(pivotTable);
+        if (IsGrandTotal(pivotTable, PivotText(sheet.GetValue(itemTop, selectedColumn))))
+            return;
+
+        var leafRow = PivotHeaderLayout.HasValuesColumnLevel(pivotTable)
+            ? itemTop + (uint)levelCount
+            : itemTop + (uint)levelCount - 1;
+        var depth = levelCount;
+        string? subtotalItem = null;
+        if (string.IsNullOrEmpty(PivotText(sheet.GetValue(leafRow, selectedColumn))))
+        {
+            depth = 0;
+            for (var level = levelCount - 1; level >= 0; level--)
+            {
+                var caption = PivotText(sheet.GetValue(itemTop + (uint)level, selectedColumn));
+                if (caption.Length == 0)
+                    continue;
+                subtotalItem = TryReadSubtotalCaption(caption, out var item) ? item : TrimAnyDataFieldSuffix(caption, pivotTable);
+                depth = level + 1;
+                break;
+            }
+        }
+
+        for (var level = 0; level < depth; level++)
+        {
+            string item;
+            if (subtotalItem is not null && level == depth - 1)
+            {
+                item = subtotalItem;
+            }
+            else
+            {
+                item = "";
+                for (var col = selectedColumn; col >= firstValueColumn; col--)
+                {
+                    item = PivotText(sheet.GetValue(itemTop + (uint)level, col));
+                    if (item.Length > 0 || col == 0)
+                        break;
+                }
+            }
 
             var header = PivotHeader(headers, pivotTable.ColumnFields[level].SourceFieldIndex);
             AddFieldItem(arguments, header, item);
         }
+    }
+
+    private static string TrimAnyDataFieldSuffix(string caption, PivotTableModel pivotTable)
+    {
+        foreach (var dataField in pivotTable.DataFields)
+        {
+            if (caption.EndsWith(" " + dataField.Name, StringComparison.OrdinalIgnoreCase))
+                return caption[..^(dataField.Name.Length + 1)];
+        }
+
+        return caption;
     }
 
     private static void AddPageFilters(
@@ -234,9 +283,7 @@ public static class GetPivotDataFormulaPlanner
         index >= 0 && index < headers.Count ? headers[index] : "";
 
     private static int PivotRowFieldOutputColumnCount(PivotTableModel pivotTable) =>
-        pivotTable.ReportLayout == PivotReportLayout.Compact && pivotTable.RowFields.Count > 1
-            ? 1
-            : pivotTable.RowFields.Count;
+        PivotHeaderLayout.LabelColumnCount(pivotTable);
 
     private static string PivotText(ScalarValue? value) => value switch
     {
@@ -252,6 +299,11 @@ public static class GetPivotDataFormulaPlanner
     private static bool IsGrandTotal(string value) =>
         value.StartsWith("Grand Total", StringComparison.OrdinalIgnoreCase);
 
+    private static bool IsGrandTotal(PivotTableModel pivotTable, string value) =>
+        IsGrandTotal(value) ||
+        (pivotTable.DataFields.Count > 1 &&
+         pivotTable.DataFields.Any(field => string.Equals(value, "Total " + field.Name, StringComparison.OrdinalIgnoreCase)));
+
     private static bool TryReadSubtotalCaption(string value, out string item)
     {
         item = "";
@@ -264,9 +316,4 @@ public static class GetPivotDataFormulaPlanner
         item = value[..^" Total".Length];
         return item.Length > 0;
     }
-
-    private static string TrimDataFieldSuffix(string item, string dataFieldName) =>
-        item.EndsWith(dataFieldName, StringComparison.OrdinalIgnoreCase)
-            ? item[..^dataFieldName.Length].TrimEnd()
-            : item;
 }

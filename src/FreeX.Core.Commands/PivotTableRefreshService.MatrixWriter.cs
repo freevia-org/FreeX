@@ -41,6 +41,97 @@ public static partial class PivotTableRefreshService
         }
     }
 
+    /// <summary>
+    /// Writes the column-axis header rows the way Excel does: the caption row ("Column Labels" in
+    /// compact form, the column field names and "Values" otherwise, plus the value's name over the
+    /// row labels when there is only one value), one row per column field with each item written once
+    /// at its first column, subtotal and grand total captions on the row of the level they total, and a
+    /// Values row naming each value when there are several.
+    /// </summary>
+    private static void WriteColumnAxisHeaders(
+        Sheet sheet,
+        PivotTableModel pivotTable,
+        IReadOnlyList<string> headers,
+        IReadOnlyList<PivotFieldModel> columnFields,
+        IReadOnlyList<ColumnSlot> columnSlots,
+        CellAddress start,
+        uint valueStartCol,
+        bool singleDataField)
+    {
+        var captionRow = start.Row;
+        var itemTop = start.Row + (uint)PivotHeaderLayout.FirstColumnItemRowOffset(pivotTable);
+        var valuesRow = itemTop + (uint)columnFields.Count;
+        var dataFields = pivotTable.DataFields;
+
+        if (singleDataField && pivotTable.RowFields.Count > 0 && dataFields.Count == 1)
+            SetPivotCell(sheet, new CellAddress(sheet.Id, captionRow, start.Col), new TextValue(dataFields[0].Name));
+        if (pivotTable.ReportLayout == PivotReportLayout.Compact)
+        {
+            SetPivotCell(sheet, new CellAddress(sheet.Id, captionRow, valueStartCol), new TextValue("Column Labels"));
+        }
+        else
+        {
+            for (var index = 0; index < columnFields.Count; index++)
+                SetPivotCell(sheet, new CellAddress(sheet.Id, captionRow, valueStartCol + (uint)index), new TextValue(headers[columnFields[index].SourceFieldIndex]));
+            if (!singleDataField)
+                SetPivotCell(sheet, new CellAddress(sheet.Id, captionRow, valueStartCol + (uint)columnFields.Count), new TextValue("Values"));
+        }
+
+        var repeatLabels = pivotTable.RepeatItemLabels && pivotTable.ReportLayout != PivotReportLayout.Compact;
+        IReadOnlyList<string>? previousKey = null;
+        var outputColumn = valueStartCol;
+        foreach (var slot in columnSlots)
+        {
+            IReadOnlyList<string>? key = slot switch
+            {
+                ColumnSlot.Leaf leaf => leaf.Key.Values,
+                ColumnSlot.CalculatedItem calculated => calculated.Key.Values,
+                _ => null
+            };
+
+            for (var dataIndex = 0; dataIndex < dataFields.Count; dataIndex++)
+            {
+                var dataField = dataFields[dataIndex];
+                if (key is not null)
+                {
+                    for (var level = 0; level < key.Count; level++)
+                    {
+                        var samePrefix = previousKey is not null &&
+                            previousKey.Count > level &&
+                            Enumerable.Range(0, level + 1).All(i => string.Equals(previousKey[i], key[i], StringComparison.Ordinal));
+                        if (dataIndex == 0 ? !samePrefix || repeatLabels : repeatLabels)
+                            SetPivotCell(sheet, new CellAddress(sheet.Id, itemTop + (uint)level, outputColumn), new TextValue(key[level]));
+                    }
+                    if (!singleDataField)
+                        SetPivotCell(sheet, new CellAddress(sheet.Id, valuesRow, outputColumn), new TextValue(dataField.Name));
+                }
+                else if (slot is ColumnSlot.Subtotal sub)
+                {
+                    var prefixLen = sub.PrefixKey.Values.Count;
+                    var outer = sub.PrefixKey.Values[prefixLen - 1];
+                    var caption = singleDataField ? $"{outer} Total" : $"{outer} {dataField.Name}";
+                    SetPivotCell(sheet, new CellAddress(sheet.Id, itemTop + (uint)(prefixLen - 1), outputColumn), new TextValue(caption));
+                }
+
+                outputColumn++;
+            }
+
+            previousKey = key ?? (slot is ColumnSlot.Subtotal subtotal ? subtotal.PrefixKey.Values : previousKey);
+        }
+
+        if (pivotTable.ShowRowGrandTotals)
+        {
+            foreach (var dataField in dataFields)
+            {
+                SetPivotCell(
+                    sheet,
+                    new CellAddress(sheet.Id, itemTop, outputColumn),
+                    new TextValue(ColumnGrandTotalCaption(pivotTable, dataField, singleDataField)));
+                outputColumn++;
+            }
+        }
+    }
+
     // Builds the ordered list of column slots from the sorted leaf column keys.
     // When subtotals are suppressed (single field or ShowSubtotals=false) this returns
     // exactly one Leaf slot per key — identical to the prior raw-columnKeys loop.
@@ -294,64 +385,24 @@ public static partial class PivotTableRefreshService
         var emitColumnSubtotals = pivotTable.ShowSubtotals && columnFields.Count > 1;
         var columnSlots = BuildColumnSlots(columnKeys, columnFields, emitColumnSubtotals, columnCalculatedItems);
 
-        // Excel's Compact form always shows the fixed "Row Labels" caption above the row-label
-        // column, whether there is one row field or several — it is not conditioned on field count.
+        // Header rows follow Excel's layout (see PivotHeaderLayout): a caption row, one row per
+        // column field, a Values row when there are several values, and the row captions on the
+        // last header row.
+        var headerRowCount = (uint)PivotHeaderLayout.HeaderRowCount(pivotTable);
+        var lastHeaderRow = start.Row + headerRowCount - 1;
         if (pivotTable.ReportLayout == PivotReportLayout.Compact && rowFields.Count > 0)
-            SetPivotCell(sheet, new CellAddress(sheet.Id, start.Row, start.Col), new TextValue("Row Labels"));
+            SetPivotCell(sheet, new CellAddress(sheet.Id, lastHeaderRow, start.Col), new TextValue("Row Labels"));
         else
         {
             for (var index = 0; index < rowFields.Count; index++)
-                SetPivotCell(sheet, new CellAddress(sheet.Id, start.Row, start.Col + (uint)index), new TextValue(headers[rowFields[index].SourceFieldIndex]));
+                SetPivotCell(sheet, new CellAddress(sheet.Id, lastHeaderRow, start.Col + (uint)index), new TextValue(headers[rowFields[index].SourceFieldIndex]));
         }
 
-        // Site 1: header row loop — route through slot list.
         var valueStartCol = start.Col + (uint)rowFieldOutputColumns;
+        WriteColumnAxisHeaders(sheet, pivotTable, headers, columnFields, columnSlots, start, valueStartCol, singleDataField);
         var outputColumn = valueStartCol;
-        foreach (var slot in columnSlots)
-        {
-            foreach (var dataField in pivotTable.DataFields)
-            {
-                if (slot is ColumnSlot.Leaf leaf)
-                {
-                    WriteColumnHeader(sheet, start.Row, outputColumn, leaf.Key, dataField, singleDataField);
-                }
-                else if (slot is ColumnSlot.Subtotal sub)
-                {
-                    // Write the subtotal column header: emit the outer item text on the outer
-                    // level row and "{outer} Total" on the innermost header row.
-                    var prefixLen = sub.PrefixKey.Values.Count;
-                    for (var level = 0; level < columnFields.Count; level++)
-                    {
-                        if (level < prefixLen)
-                        {
-                            var caption = sub.PrefixKey.Values[level];
-                            if (level == prefixLen - 1)
-                                caption = $"{caption} Total";
-                            SetPivotCell(sheet, new CellAddress(sheet.Id, start.Row + (uint)level, outputColumn), new TextValue(caption));
-                        }
-                        // Rows below the prefix level are left blank in a subtotal column header.
-                    }
-                }
-                else if (slot is ColumnSlot.CalculatedItem calculated)
-                {
-                    WriteColumnHeader(sheet, start.Row, outputColumn, calculated.Key, dataField, singleDataField);
-                }
-                outputColumn++;
-            }
-        }
-        if (pivotTable.ShowRowGrandTotals)
-        {
-            foreach (var dataField in pivotTable.DataFields)
-            {
-                SetPivotCell(
-                    sheet,
-                    new CellAddress(sheet.Id, start.Row, outputColumn),
-                    new TextValue(GrandTotalCaption(pivotTable, dataField, singleDataField)));
-                outputColumn++;
-            }
-        }
 
-        var outputRow = start.Row + (uint)columnFields.Count;
+        var outputRow = start.Row + headerRowCount;
         PivotKey? previousRowKey = null;
         var writeSubtotals = pivotTable.ShowSubtotals && rowFields.Count > 1;
         var writeBottomSubtotals = writeSubtotals && EffectiveSubtotalPlacement(pivotTable) == PivotSubtotalPlacement.Bottom;

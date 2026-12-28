@@ -692,7 +692,7 @@ internal static partial class XlsxPivotTableWriter
     /// FreeX's TargetRange starts at the Filters area, so that part is taken off the ref here; the
     /// reader adds it back (see XlsxPivotTableReader.IncludeReportFilterArea).
     /// </summary>
-    private static XElement ToPivotLocationXml(PivotTableModel pivot, XNamespace workbookNs)
+    internal static XElement ToPivotLocationXml(PivotTableModel pivot, XNamespace workbookNs)
     {
         var rendered = pivot.LastRenderedRange ?? pivot.TargetRange;
         var (pageRows, pageColumns) = ReportFilterAreaSize(pivot);

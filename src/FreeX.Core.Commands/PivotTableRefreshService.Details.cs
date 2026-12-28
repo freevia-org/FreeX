@@ -27,7 +27,7 @@ public static partial class PivotTableRefreshService
             .ToList();
         var outputRow = pivotCell.Row;
         var columnFields = pivotTable.ColumnFields.ToList();
-        var firstDataRow = pivotTable.TargetRange.Start.Row + (uint)Math.Max(1, columnFields.Count);
+        var firstDataRow = GetPivotBodyStart(pivotTable).Row + (uint)PivotHeaderLayout.HeaderRowCount(pivotTable);
         if (outputRow < firstDataRow)
             return new PivotDetailRows(headers, []);
 
@@ -389,10 +389,39 @@ public static partial class PivotTableRefreshService
                 return [];
         }
 
+        // Header rows are laid out as Excel lays them out (PivotHeaderLayout): an item caption sits
+        // only at the first column of its group, so outer levels are read from the nearest caption to
+        // the left. A leaf column has its own caption on the innermost row (or, with several values,
+        // its value name on the Values row); subtotal and grand-total columns don't.
+        var itemTop = GetPivotBodyStart(pivotTable).Row + (uint)PivotHeaderLayout.FirstColumnItemRowOffset(pivotTable);
+        if (sheet.GetCell(itemTop, pivotCell.Col)?.Value is { } topValue and not BlankValue &&
+            IsPivotGrandTotalCaption(pivotTable, KeyText(topValue)))
+        {
+            return [];
+        }
+
+        var leafRow = PivotHeaderLayout.HasValuesColumnLevel(pivotTable)
+            ? itemTop + (uint)columnFields.Count
+            : itemTop + (uint)columnFields.Count - 1;
+        if (sheet.GetCell(leafRow, pivotCell.Col)?.Value is null or BlankValue)
+            return null;
+
         var keys = new List<string>();
         for (var level = 0; level < columnFields.Count; level++)
         {
-            var value = sheet.GetCell(pivotTable.TargetRange.Start.Row + (uint)level, pivotCell.Col)?.Value;
+            ScalarValue? value = null;
+            for (var col = pivotCell.Col; col >= firstValueColumn; col--)
+            {
+                if (sheet.GetCell(itemTop + (uint)level, col)?.Value is { } candidate and not BlankValue)
+                {
+                    value = candidate;
+                    break;
+                }
+
+                if (col == 0)
+                    break;
+            }
+
             if (value is null)
                 return null;
             var key = KeyText(value);

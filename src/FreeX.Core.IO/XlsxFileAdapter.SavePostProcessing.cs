@@ -852,6 +852,7 @@ public sealed partial class XlsxFileAdapter
                 changed |= RewritePreservedPivotValueAndLabelFilters(root, pivot, workbookNs);
                 changed |= RewritePreservedPivotGrandTotals(root, pivot);
                 changed |= RewritePreservedPivotReportLayout(root, pivot, workbookNs);
+                changed |= RewritePreservedPivotLocation(root, pivot, workbookNs);
                 changed |= RewritePreservedPivotDataFieldSummaries(
                     root,
                     pivot,
@@ -862,6 +863,30 @@ public sealed partial class XlsxFileAdapter
                     XlsxPackageXmlEditor.ReplaceXml(archive, pivotPath, pivotXml);
             }
         }
+    }
+
+    /// <summary>
+    /// A report FreeX redrew (after a refresh that added a row, or a layout change) covers a different
+    /// range than the file's own &lt;location&gt;. Write the drawn range and its header/data offsets so
+    /// Excel places the report where its cells are.
+    /// </summary>
+    private static bool RewritePreservedPivotLocation(XElement root, PivotTableModel pivot, XNamespace workbookNs)
+    {
+        if (pivot.LastRenderedRange is null || root.Element(workbookNs + "location") is not { } location)
+            return false;
+
+        var desired = XlsxPivotTableWriter.ToPivotLocationXml(pivot, workbookNs);
+        var changed = false;
+        foreach (var name in new[] { "ref", "firstHeaderRow", "firstDataRow", "firstDataCol" })
+        {
+            var value = desired.Attribute(name)?.Value;
+            if (value is null || string.Equals(location.Attribute(name)?.Value, value, StringComparison.Ordinal))
+                continue;
+            location.SetAttributeValue(name, value);
+            changed = true;
+        }
+
+        return changed;
     }
 
     // The preserved-part rewrites below all need the same field membership/lookup facts. Build them

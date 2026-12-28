@@ -31,7 +31,7 @@ public sealed partial class PivotTableRefreshServiceTests
 
         PivotTableRefreshService.Refresh(workbook, sheet, pivot);
 
-        Number(sheet, "F3").Should().BeApproximately(expected, 1e-12);
+        Number(sheet, "F4").Should().BeApproximately(expected, 1e-12);
     }
 
     [Fact]
@@ -99,12 +99,12 @@ public sealed partial class PivotTableRefreshServiceTests
 
         PivotTableRefreshService.Refresh(workbook, sheet, pivot);
 
-        Number(sheet, "F3").Should().BeApproximately(10d / 70d, 0.0000001);
-        Number(sheet, "G3").Should().BeApproximately(15d / 70d, 0.0000001);
-        Number(sheet, "H3").Should().BeApproximately(25d / 70d, 0.0000001);
-        Number(sheet, "F5").Should().BeApproximately(30d / 70d, 0.0000001);
-        Number(sheet, "G5").Should().BeApproximately(40d / 70d, 0.0000001);
-        Number(sheet, "H5").Should().Be(1);
+        Number(sheet, "F4").Should().BeApproximately(10d / 70d, 0.0000001);
+        Number(sheet, "G4").Should().BeApproximately(15d / 70d, 0.0000001);
+        Number(sheet, "H4").Should().BeApproximately(25d / 70d, 0.0000001);
+        Number(sheet, "F6").Should().BeApproximately(30d / 70d, 0.0000001);
+        Number(sheet, "G6").Should().BeApproximately(40d / 70d, 0.0000001);
+        Number(sheet, "H6").Should().Be(1);
     }
 
     [Fact]
@@ -126,15 +126,15 @@ public sealed partial class PivotTableRefreshServiceTests
 
         PivotTableRefreshService.Refresh(workbook, sheet, pivot);
 
-        Number(sheet, "F3").Should().BeApproximately(10d / 25d, 0.0000001);
-        Number(sheet, "G3").Should().BeApproximately(15d / 25d, 0.0000001);
-        Number(sheet, "H3").Should().Be(1);
-        Number(sheet, "F4").Should().BeApproximately(20d / 45d, 0.0000001);
-        Number(sheet, "G4").Should().BeApproximately(25d / 45d, 0.0000001);
+        Number(sheet, "F4").Should().BeApproximately(10d / 25d, 0.0000001);
+        Number(sheet, "G4").Should().BeApproximately(15d / 25d, 0.0000001);
         Number(sheet, "H4").Should().Be(1);
-        Number(sheet, "F5").Should().BeApproximately(30d / 70d, 0.0000001);
-        Number(sheet, "G5").Should().BeApproximately(40d / 70d, 0.0000001);
+        Number(sheet, "F5").Should().BeApproximately(20d / 45d, 0.0000001);
+        Number(sheet, "G5").Should().BeApproximately(25d / 45d, 0.0000001);
         Number(sheet, "H5").Should().Be(1);
+        Number(sheet, "F6").Should().BeApproximately(30d / 70d, 0.0000001);
+        Number(sheet, "G6").Should().BeApproximately(40d / 70d, 0.0000001);
+        Number(sheet, "H6").Should().Be(1);
     }
 
     [Fact]
@@ -156,15 +156,15 @@ public sealed partial class PivotTableRefreshServiceTests
 
         PivotTableRefreshService.Refresh(workbook, sheet, pivot);
 
-        Number(sheet, "F3").Should().BeApproximately(10d / 30d, 0.0000001);
-        Number(sheet, "G3").Should().BeApproximately(15d / 40d, 0.0000001);
-        Number(sheet, "H3").Should().BeApproximately(25d / 70d, 0.0000001);
-        Number(sheet, "F4").Should().BeApproximately(20d / 30d, 0.0000001);
-        Number(sheet, "G4").Should().BeApproximately(25d / 40d, 0.0000001);
-        Number(sheet, "H4").Should().BeApproximately(45d / 70d, 0.0000001);
-        Number(sheet, "F5").Should().Be(1);
-        Number(sheet, "G5").Should().Be(1);
-        Number(sheet, "H5").Should().Be(1);
+        Number(sheet, "F4").Should().BeApproximately(10d / 30d, 0.0000001);
+        Number(sheet, "G4").Should().BeApproximately(15d / 40d, 0.0000001);
+        Number(sheet, "H4").Should().BeApproximately(25d / 70d, 0.0000001);
+        Number(sheet, "F5").Should().BeApproximately(20d / 30d, 0.0000001);
+        Number(sheet, "G5").Should().BeApproximately(25d / 40d, 0.0000001);
+        Number(sheet, "H5").Should().BeApproximately(45d / 70d, 0.0000001);
+        Number(sheet, "F6").Should().Be(1);
+        Number(sheet, "G6").Should().Be(1);
+        Number(sheet, "H6").Should().Be(1);
     }
 
     [Fact]
@@ -185,9 +185,9 @@ public sealed partial class PivotTableRefreshServiceTests
 
         PivotTableRefreshService.Refresh(workbook, sheet, pivot);
 
-        Number(sheet, "E3").Should().BeApproximately(30d / 70d, 0.0000001);
-        Number(sheet, "F3").Should().BeApproximately(40d / 70d, 0.0000001);
-        Number(sheet, "G3").Should().Be(1);
+        Number(sheet, "F4").Should().BeApproximately(30d / 70d, 0.0000001);
+        Number(sheet, "G4").Should().BeApproximately(40d / 70d, 0.0000001);
+        Number(sheet, "H4").Should().Be(1);
     }
 
     [Fact]
@@ -386,13 +386,13 @@ public sealed partial class PivotTableRefreshServiceTests
 
         PivotTableRefreshService.Refresh(workbook, sheet, pivot);
 
-        Number(sheet, "F3").Should().BeApproximately(10d * 70d / (25d * 30d), 0.0000001);
-        Number(sheet, "G3").Should().BeApproximately(15d * 70d / (25d * 40d), 0.0000001);
-        Number(sheet, "F4").Should().BeApproximately(20d * 70d / (45d * 30d), 0.0000001);
-        Number(sheet, "G4").Should().BeApproximately(25d * 70d / (45d * 40d), 0.0000001);
-        Number(sheet, "H3").Should().Be(1);
-        Number(sheet, "F5").Should().Be(1);
-        Number(sheet, "H5").Should().Be(1);
+        Number(sheet, "F4").Should().BeApproximately(10d * 70d / (25d * 30d), 0.0000001);
+        Number(sheet, "G4").Should().BeApproximately(15d * 70d / (25d * 40d), 0.0000001);
+        Number(sheet, "F5").Should().BeApproximately(20d * 70d / (45d * 30d), 0.0000001);
+        Number(sheet, "G5").Should().BeApproximately(25d * 70d / (45d * 40d), 0.0000001);
+        Number(sheet, "H4").Should().Be(1);
+        Number(sheet, "F6").Should().Be(1);
+        Number(sheet, "H6").Should().Be(1);
     }
 
     [Fact]
@@ -421,9 +421,9 @@ public sealed partial class PivotTableRefreshServiceTests
         //   % of Parent Row Total    = 10 / (grand total at the Q1 column = 30)
         //   % of Parent Column Total = 10 / (grand total at the East row  = 25)
         //   % of Parent Total        = 10 / grand total (70), base-field selection not modeled
-        Number(sheet, "F3").Should().BeApproximately(10d / 30d, 0.0000001);
-        Number(sheet, "G3").Should().BeApproximately(10d / 25d, 0.0000001);
-        Number(sheet, "H3").Should().BeApproximately(10d / 70d, 0.0000001);
+        Number(sheet, "F5").Should().BeApproximately(10d / 30d, 0.0000001);
+        Number(sheet, "G5").Should().BeApproximately(10d / 25d, 0.0000001);
+        Number(sheet, "H5").Should().BeApproximately(10d / 70d, 0.0000001);
     }
 
     [Fact]
@@ -456,12 +456,12 @@ public sealed partial class PivotTableRefreshServiceTests
 
         PivotTableRefreshService.Refresh(workbook, sheet, pivot);
 
-        Number(sheet, "H3").Should().BeApproximately(10d / 30d, 0.0000001);
-        Number(sheet, "I3").Should().BeApproximately(15d / 40d, 0.0000001);
-        Number(sheet, "J3").Should().BeApproximately(25d / 70d, 0.0000001);
-        Number(sheet, "H4").Should().BeApproximately(20d / 30d, 0.0000001);
-        Number(sheet, "I4").Should().BeApproximately(25d / 40d, 0.0000001);
-        Number(sheet, "J4").Should().BeApproximately(45d / 70d, 0.0000001);
+        Number(sheet, "H4").Should().BeApproximately(10d / 30d, 0.0000001);
+        Number(sheet, "I4").Should().BeApproximately(15d / 40d, 0.0000001);
+        Number(sheet, "J4").Should().BeApproximately(25d / 70d, 0.0000001);
+        Number(sheet, "H5").Should().BeApproximately(20d / 30d, 0.0000001);
+        Number(sheet, "I5").Should().BeApproximately(25d / 40d, 0.0000001);
+        Number(sheet, "J5").Should().BeApproximately(45d / 70d, 0.0000001);
     }
 
     [Fact]
@@ -494,10 +494,10 @@ public sealed partial class PivotTableRefreshServiceTests
 
         PivotTableRefreshService.Refresh(workbook, sheet, pivot);
 
-        Number(sheet, "G4").Should().BeApproximately(10d / 25d, 0.0000001);
-        Number(sheet, "H4").Should().BeApproximately(15d / 25d, 0.0000001);
-        Number(sheet, "I4").Should().BeApproximately(20d / 45d, 0.0000001);
-        Number(sheet, "J4").Should().BeApproximately(25d / 45d, 0.0000001);
+        Number(sheet, "G5").Should().BeApproximately(10d / 25d, 0.0000001);
+        Number(sheet, "H5").Should().BeApproximately(15d / 25d, 0.0000001);
+        Number(sheet, "I5").Should().BeApproximately(20d / 45d, 0.0000001);
+        Number(sheet, "J5").Should().BeApproximately(25d / 45d, 0.0000001);
     }
 
     [Fact]
