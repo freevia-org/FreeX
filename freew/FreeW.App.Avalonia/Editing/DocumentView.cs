@@ -27950,6 +27950,39 @@ public sealed partial class DocumentView : Control
         if (IsEditingLocked)
             return;
 
+        if (_shapeCaret is { } shapeCaret)
+        {
+            var tag = ProofingLanguageCatalog.NormalizeTag(languageTag);
+            if (CurrentShapeTextSelection is { } selected)
+            {
+                if (TryGetShapeTextTarget(shapeCaret.BlockIndex, shapeCaret.RunIndex, _activeShapeTextChildPath, out _, out var selectedShape)
+                    && IsValidShapeTextSelection(selectedShape, selected, shapeCaret.BlockIndex, shapeCaret.RunIndex)
+                    && CanEditShapeTextSelection(selectedShape, selected))
+                    ApplyShapeTextFormatting(f => f with { LanguageTag = tag });
+            }
+            else if (TryGetShapeTextTarget(shapeCaret.BlockIndex, shapeCaret.RunIndex, _activeShapeTextChildPath, out _, out var shape)
+                && shapeCaret.TextParagraphIndex >= 0 && shapeCaret.TextParagraphIndex < shape.TextParagraphs.Count)
+            {
+                var paragraph = shape.TextParagraphs[shapeCaret.TextParagraphIndex];
+                var offset = ShapeTextOffset(shape, shapeCaret);
+                var wordPlan = ProofingLanguageApplyPlanner.BuildForCaretWord(languageTag,
+                    shapeCaret.TextParagraphIndex, offset, paragraph.PlainText);
+                if (wordPlan.Ranges.Count > 0)
+                {
+                    var word = wordPlan.Ranges[0];
+                    SetShapeTextParagraphOffset(shapeCaret.TextParagraphIndex, word.StartOffset, false);
+                    SetShapeTextParagraphOffset(shapeCaret.TextParagraphIndex, word.EndOffset, true);
+                    try
+                    {
+                        if (CurrentShapeTextSelection is { } range && CanEditShapeTextSelection(shape, range))
+                            ApplyShapeTextFormatting(f => f with { LanguageTag = wordPlan.LanguageTag });
+                    }
+                    finally { SetShapeTextParagraphOffset(shapeCaret.TextParagraphIndex, offset, false); }
+                }
+            }
+            return;
+        }
+
         if ((_cellCaret is not null || SelectedCellRange is not null) && _nestedCaret is null)
         {
             var tag = ProofingLanguageCatalog.NormalizeTag(languageTag);
@@ -29113,6 +29146,11 @@ public sealed partial class DocumentView : Control
     private void FormatSelectedParagraphs(Func<ParagraphFormatting, ParagraphFormatting> transform)
     {
         if (IsEditingLocked) return;
+        if (_nestedCaret is not null)
+        {
+            FormatNestedParagraphs(transform);
+            return;
+        }
         if (HasCellParagraphTarget)
         {
             FormatCellParagraphs(transform);
@@ -29173,7 +29211,7 @@ public sealed partial class DocumentView : Control
 
     public void SetParagraphBorder(ParagraphBorder? border)
     {
-        if (HasCellParagraphTarget) { FormatSelectedParagraphs(f => f with { Border = border }); return; }
+        if (HasTableParagraphTarget) { FormatSelectedParagraphs(f => f with { Border = border }); return; }
         if (_hfCaret is not null) { FormatSelectedParagraphs(f => f with { Border = border }); return; }
         if (!TryFormatShapeParagraphs(f => f with { Border = border }))
             ApplySelectedParagraphFormatting(indices => ParagraphEdits.SetBorder(indices, border));
@@ -29191,7 +29229,7 @@ public sealed partial class DocumentView : Control
     public void SetParagraphShading(string? colorHex, ShadingPattern pattern = ShadingPattern.Clear)
     {
         var color = string.IsNullOrWhiteSpace(colorHex) ? null : colorHex;
-        if (HasCellParagraphTarget)
+        if (HasTableParagraphTarget)
         {
             FormatSelectedParagraphs(f => f with { ShadingColorHex = color, ShadingPattern = color is null ? ShadingPattern.Clear : pattern });
             return;
@@ -29224,7 +29262,7 @@ public sealed partial class DocumentView : Control
     public void SetParagraphTabStops(IReadOnlyList<TabStop> tabStops)
     {
         ArgumentNullException.ThrowIfNull(tabStops);
-        if (HasCellParagraphTarget) { FormatSelectedParagraphs(f => f with { TabStops = tabStops.ToArray() }); return; }
+        if (HasTableParagraphTarget) { FormatSelectedParagraphs(f => f with { TabStops = tabStops.ToArray() }); return; }
         if (_hfCaret is not null) { FormatSelectedParagraphs(f => f with { TabStops = tabStops.ToArray() }); return; }
         if (!TryFormatShapeParagraphs(f => f with { TabStops = tabStops.ToArray() }))
             ApplySelectedParagraphFormatting(indices => ParagraphEdits.SetTabStops(indices, tabStops));
@@ -29327,7 +29365,7 @@ public sealed partial class DocumentView : Control
                 SuppressLineNumbersIsSet = true,
                 ContextualSpacing = contextualSpacing
             };
-        if (HasCellParagraphTarget || _hfCaret is not null) { FormatSelectedParagraphs(Transform); return; }
+        if (HasTableParagraphTarget || _hfCaret is not null) { FormatSelectedParagraphs(Transform); return; }
         if (TryFormatShapeParagraphs(Transform)) return;
         ApplySelectedParagraphFormatting(indices => ParagraphEdits.ApplyDialogFormatting(
             indices,
