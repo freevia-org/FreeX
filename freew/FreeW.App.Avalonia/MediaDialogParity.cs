@@ -495,6 +495,8 @@ internal sealed class InsertChartDialog : FreeWDialogWindow
     private readonly List<string> _seriesNames;
     private readonly List<TextBox> _seriesNameBoxes = [];
     private readonly List<int?> _originalSeriesIndices;
+    private readonly List<ChartSeriesDialogOptions> _seriesOptions;
+    private readonly List<(MenuItem Line, MenuItem Axis)> _seriesMenus = [];
     private readonly Button _removeSeries;
     private readonly TextBlock _status = new();
     private readonly InsertChartDialogText _text;
@@ -515,6 +517,10 @@ internal sealed class InsertChartDialog : FreeWDialogWindow
         _seriesNames = state.SeriesNames.ToList();
         _originalSeriesIndices = Enumerable.Range(0, _seriesNames.Count)
             .Select(index => seed is not null && index < seed.Series.Count ? (int?)index : null).ToList();
+        _seriesOptions = Enumerable.Range(0, _seriesNames.Count)
+            .Select(index => seed is not null && index < seed.Series.Count
+                ? new ChartSeriesDialogOptions(seed.Series[index].PlotAsLine, seed.Series[index].UseSecondaryAxis)
+                : new ChartSeriesDialogOptions(false, false)).ToList();
         _kind = new ComboBox
         {
             // Kinds plus their stacked / 100% stacked variants, from the shared planner.
@@ -588,6 +594,7 @@ internal sealed class InsertChartDialog : FreeWDialogWindow
     private void BuildTableHeader()
     {
         _seriesNameBoxes.Clear();
+        _seriesMenus.Clear();
         var header = new Grid
         {
             Background = Brushes.White,
@@ -609,6 +616,23 @@ internal sealed class InsertChartDialog : FreeWDialogWindow
             var remove = new MenuItem { Header = "Remove series", IsEnabled = _seriesNames.Count > 1 };
             remove.Click += (_, _) => ChangeSeries(index);
             menu.Items.Add(remove);
+            var line = new MenuItem();
+            var axis = new MenuItem();
+            line.Click += (_, _) =>
+            {
+                var options = _seriesOptions[index];
+                _seriesOptions[index] = new ChartSeriesDialogOptions(!options.PlotAsLine, false);
+                UpdateSeriesMenus();
+            };
+            axis.Click += (_, _) =>
+            {
+                var options = _seriesOptions[index];
+                _seriesOptions[index] = new ChartSeriesDialogOptions(true, !options.UseSecondaryAxis);
+                UpdateSeriesMenus();
+            };
+            menu.Items.Add(line);
+            menu.Items.Add(axis);
+            _seriesMenus.Add((line, axis));
             name.ContextMenu = menu;
             AvaloniaLabeledFormRow.Place(header, name, 0, i + 1);
         }
@@ -632,11 +656,13 @@ internal sealed class InsertChartDialog : FreeWDialogWindow
         {
             _seriesNames.RemoveAt(index);
             _originalSeriesIndices.RemoveAt(index);
+            _seriesOptions.RemoveAt(index);
         }
         else
         {
             _seriesNames.Add($"Series {_seriesNames.Count + 1}");
             _originalSeriesIndices.Add(null);
+            _seriesOptions.Add(new ChartSeriesDialogOptions(false, false));
         }
         _removeSeries.IsEnabled = _seriesNames.Count > 1;
         _rows.Clear();
@@ -722,6 +748,7 @@ internal sealed class InsertChartDialog : FreeWDialogWindow
 
     private void UpdateBubbleColumns()
     {
+        UpdateSeriesMenus();
         var bubble = InsertChartDialogPlanner.ChartTypeChoiceAt(_kind.SelectedIndex).Kind == ChartKind.Bubble;
         var count = _seriesNames.Count;
         foreach (var grid in _rowsPanel.Children.OfType<Grid>())
@@ -737,6 +764,20 @@ internal sealed class InsertChartDialog : FreeWDialogWindow
                 var column = Grid.GetColumn(child);
                 if (column > count && column <= 2 * count) child.IsVisible = bubble;
             }
+        }
+    }
+
+    private void UpdateSeriesMenus()
+    {
+        var combo = InsertChartDialogPlanner.ChartTypeChoiceAt(_kind.SelectedIndex).Kind == ChartKind.Combo;
+        for (var index = 0; index < _seriesMenus.Count; index++)
+        {
+            var (line, axis) = _seriesMenus[index];
+            var options = _seriesOptions[index];
+            line.IsVisible = axis.IsVisible = combo;
+            line.Header = options.PlotAsLine ? "Plot as columns" : "Plot as line";
+            axis.Header = options.UseSecondaryAxis ? "Use primary axis" : "Use secondary axis";
+            axis.IsEnabled = options.PlotAsLine;
         }
     }
 
@@ -780,7 +821,8 @@ internal sealed class InsertChartDialog : FreeWDialogWindow
                 _seed,
                 out var result,
                 out var errorMessage,
-                _originalSeriesIndices))
+                _originalSeriesIndices,
+                _seriesOptions))
         {
             Close(result);
             return;

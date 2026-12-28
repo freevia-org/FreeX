@@ -7,6 +7,23 @@ namespace FreeW.App.Presentation.Tests;
 public sealed class ChartMediaDialogPlannerTests
 {
     [Fact]
+    public void ComboSeriesOptionsApplyToEditedDataAndRequireBothPlotKinds()
+    {
+        var rows = new[] { new InsertChartDialogRow("A", ["2", "3"]) };
+        var names = new[] { "Columns", "Trend" };
+        InsertChartDialogPlanner.TryBuildResult(ChartKind.Combo, ChartGrouping.Standard, null,
+            names, rows, CultureInfo.InvariantCulture, null, null, out var chart, out _, null,
+            [new(false, false), new(true, true)]).Should().BeTrue();
+        chart!.Series[1].PlotAsLine.Should().BeTrue();
+        chart.Series[1].UseSecondaryAxis.Should().BeTrue();
+
+        InsertChartDialogPlanner.TryBuildResult(ChartKind.Combo, ChartGrouping.Standard, null,
+            names, rows, CultureInfo.InvariantCulture, null, null, out _, out var error, null,
+            [new(false, false), new(false, false)]).Should().BeFalse();
+        error.Should().Be(InsertChartDialogPlanner.InvalidComboMessage);
+    }
+
+    [Fact]
     public void EditingSeriesPreservesSettingsByOriginalIndexAfterRemovalAndInsertion()
     {
         var seed = Chart.Create(ChartKind.Combo, ["A"], [1]);
