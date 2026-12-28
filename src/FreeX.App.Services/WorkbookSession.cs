@@ -1396,6 +1396,29 @@ public sealed partial class WorkbookSession : IDisposable
     public WorkbookNavigationResult GoToRange(GridRange range) =>
         NavigateToRange(range);
 
+    /// <summary>Navigates to disjoint areas on one visible sheet, expanding each around merged cells.</summary>
+    public WorkbookNavigationResult GoToRanges(IReadOnlyList<GridRange> ranges)
+    {
+        ArgumentNullException.ThrowIfNull(ranges);
+        if (ranges.Count == 0)
+            return WorkbookNavigationResult.Failed("At least one reference is required.");
+
+        var sheetId = ranges[0].Start.Sheet;
+        if (ranges.Any(range => range.Start.Sheet != sheetId || range.End.Sheet != sheetId))
+            return WorkbookNavigationResult.Failed("References must be on one sheet.");
+
+        var navigation = NavigateToRange(ranges[0]);
+        if (!navigation.Success)
+            return navigation;
+
+        var expanded = ranges
+            .Select(range => MergedSelectionRangePlanner.ExpandToFullyContainMerges(ActiveSheet, range))
+            .Distinct()
+            .ToArray();
+        SelectRanges(expanded[0], expanded);
+        return WorkbookNavigationResult.Selected(expanded[0]);
+    }
+
     public WorkbookNavigationResult GoToReference(string reference)
     {
         if (string.IsNullOrWhiteSpace(reference))
