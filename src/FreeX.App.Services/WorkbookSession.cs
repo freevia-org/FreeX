@@ -2131,11 +2131,31 @@ public sealed partial class WorkbookSession : IDisposable
                 sheetId));
     }
 
-    private static IWorkbookCommand CreateWorksheetStructureCommand(
+    // Insert/Delete Cells inside a table insert or delete table rows and columns, as Excel does.
+    private IWorkbookCommand? CreateTableCellShiftCommand(
+        WorkbookWorksheetStructureOperation operation,
+        GridRange range,
+        SheetId sheetId)
+    {
+        if (Workbook.GetSheet(sheetId) is not { StructuredTables.Count: > 0 } sheet)
+            return null;
+
+        StructuredTableCellShiftPlanner.Shift? shift = operation switch
+        {
+            WorkbookWorksheetStructureOperation.InsertCellsShiftDown => StructuredTableCellShiftPlanner.Shift.InsertDown,
+            WorkbookWorksheetStructureOperation.InsertCellsShiftRight => StructuredTableCellShiftPlanner.Shift.InsertRight,
+            WorkbookWorksheetStructureOperation.DeleteCellsShiftUp => StructuredTableCellShiftPlanner.Shift.DeleteUp,
+            WorkbookWorksheetStructureOperation.DeleteCellsShiftLeft => StructuredTableCellShiftPlanner.Shift.DeleteLeft,
+            _ => null,
+        };
+        return shift is { } tableShift ? StructuredTableCellShiftPlanner.TryPlan(sheet, range, tableShift) : null;
+    }
+
+    private IWorkbookCommand CreateWorksheetStructureCommand(
         WorkbookWorksheetStructureOperation operation,
         GridRange range,
         SheetId sheetId) =>
-        operation switch
+        CreateTableCellShiftCommand(operation, range, sheetId) ?? operation switch
         {
             WorkbookWorksheetStructureOperation.InsertCellsShiftRight =>
                 new InsertCellsCommand(sheetId, range, InsertCellsShiftDirection.Right),

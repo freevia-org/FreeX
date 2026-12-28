@@ -8,6 +8,8 @@ public static class CommandGuards
     private const string SheetProtectedMessage = "The sheet is protected.";
     private const string PivotTableNotFoundMessage = "PivotTable was not found.";
     private const string StructuredTableNotFoundMessage = "Table was not found.";
+    internal const string MovesTableCellsMessage = "This won't work because it would move cells in a table on your worksheet.";
+    internal const string ArrayFormulaInTableMessage = "Multi-cell array formulas aren't allowed in tables.";
     private const string StructuredTableHasNoColumnsMessage = "Table has no columns.";
     private const string SourceSheetNotFoundMessage = "Source sheet was not found.";
     private const string TargetSheetNotFoundMessage = "Target sheet was not found.";
@@ -31,6 +33,24 @@ public static class CommandGuards
     /// result body ("Can't change part of a data table"). An insert is rejected when it lands on a
     /// body row/column; a delete is rejected when it overlaps the body without covering all of it.
     /// </summary>
+    /// <summary>
+    /// Excel won't delete sheet rows that take a table's header row unless they take the whole
+    /// table: the first data row would otherwise become the header and its values the column names.
+    /// </summary>
+    internal static CommandOutcome? RejectIfDeletesTableHeaderRow(Sheet sheet, uint startRow, uint endRow)
+    {
+        foreach (var table in sheet.StructuredTables)
+        {
+            var headerRow = table.Range.Start.Row;
+            var hasHeaderRow = table.HeaderRowCount is null or > 0;
+            var takesWholeTable = startRow <= table.Range.Start.Row && endRow >= table.Range.End.Row;
+            if (hasHeaderRow && headerRow >= startRow && headerRow <= endRow && !takesWholeTable)
+                return new CommandOutcome(false, MovesTableCellsMessage);
+        }
+
+        return null;
+    }
+
     internal static CommandOutcome? RejectIfStructuralEditSplitsDataTable(
         Sheet sheet, bool isRowAxis, uint start, uint end, bool isInsert)
     {
