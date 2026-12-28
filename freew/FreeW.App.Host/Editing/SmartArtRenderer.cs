@@ -29,6 +29,9 @@ internal static class SmartArtRenderer
         var targetWidth = Math.Max(1, smartArt.WidthPt * pixelsPerPoint);
         var targetHeight = Math.Max(1, smartArt.HeightPt * pixelsPerPoint);
 
+        if (plan.UsesImportedDrawing)
+            return BuildPlannedLayout(plan, 0, targetWidth, targetHeight);
+
         if (WordColorfulProcessGeometry.Matches(smartArt, plan))
             return BuildWordSimpleColorfulProcessLayout(plan, targetWidth, targetHeight);
 
@@ -338,7 +341,7 @@ internal static class SmartArtRenderer
             Height = Math.Max(1, geometry.NaturalHeight),
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center,
-            Margin = plan.LayoutId is "orgchart1" or "pyramid1"
+            Margin = plan.UsesImportedDrawing || plan.LayoutId is "orgchart1" or "pyramid1"
                 ? new Thickness(0)
                 : new Thickness(6)
         };
