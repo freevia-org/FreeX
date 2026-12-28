@@ -14,6 +14,28 @@ namespace FreeW.App.Host.Tests;
 /// </summary>
 public sealed class CrossReferenceEditorTests
 {
+    [StaFact]
+    public void CrossReferenceCodeTogglePreservesTargetAndCachedResult()
+    {
+        var doc = TextDocument.CreateEmpty();
+        doc.Blocks.Clear();
+        var reference = Run.CrossReferenceFieldRun(
+            new(CrossRefFieldKind.PageRef, "_Ref2", CrossRefInsertAs.PageNumber, true), "9");
+        doc.Blocks.Add(new Paragraph { Runs = { new Run("See "), reference } });
+        var view = new DocumentView();
+        view.LoadModel(doc);
+        view.ToggleFieldCodes();
+        view.CommitToModel();
+        var shown = view.Model.Blocks.OfType<Paragraph>().Single().Runs.Single(r => r.CrossReference is not null);
+        shown.FieldCodeVisible.Should().BeTrue();
+        shown.Text.Should().Be("9");
+        shown.CrossReference!.Instruction.Should().Be("PAGEREF _Ref2 \\h");
+        view.ToggleFieldCodes();
+        view.CommitToModel();
+        view.Model.Blocks.OfType<Paragraph>().Single().Runs.Single(r => r.CrossReference is not null)
+            .FieldCodeVisible.Should().BeFalse();
+    }
+
     private static TextDocument HeadingModel()
     {
         var doc = TextDocument.CreateEmpty();
