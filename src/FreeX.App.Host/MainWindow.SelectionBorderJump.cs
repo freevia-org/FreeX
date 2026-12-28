@@ -1,4 +1,4 @@
-using FreeX.App.Presentation;
+using System.Windows.Input;
 using FreeX.App.Presentation.GridInteraction;
 
 namespace FreeX.App.Host;
@@ -19,11 +19,11 @@ public partial class MainWindow
         var target = GridSelectionMovePlanner.FindBorderJumpTarget(sheet, current, edge);
         var direction = edge switch
         {
-            GridSelectionBorderEdge.Top => ExcelWorksheetNavigationKey.Up,
-            GridSelectionBorderEdge.Bottom => ExcelWorksheetNavigationKey.Down,
-            GridSelectionBorderEdge.Left => ExcelWorksheetNavigationKey.Left,
-            GridSelectionBorderEdge.Right => ExcelWorksheetNavigationKey.Right,
-            _ => ExcelWorksheetNavigationKey.None
+            GridSelectionBorderEdge.Top => Key.Up,
+            GridSelectionBorderEdge.Bottom => Key.Down,
+            GridSelectionBorderEdge.Left => Key.Left,
+            GridSelectionBorderEdge.Right => Key.Right,
+            _ => Key.None
         };
         // Border double-click is Ctrl+Arrow navigation, including the sheet's selection permissions.
         if (sheet is { IsProtected: true })
