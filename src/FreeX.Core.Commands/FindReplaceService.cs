@@ -547,9 +547,21 @@ public static class FindReplaceService
         ErrorValue.Name, ErrorValue.Null, ErrorValue.Num,
     ];
 
-    private static bool LooksLikeDateOrTime(string text) =>
-        text.Contains('/') || text.Contains('-') || text.Contains(':') ||
-        text.Contains("AM", StringComparison.OrdinalIgnoreCase) || text.Contains("PM", StringComparison.OrdinalIgnoreCase);
+    /// <summary>
+    /// Whether replaced text reads as a date or time in the current regional settings: it holds
+    /// the culture's date or time separator (e.g. "." in de-DE), one of the usual "/", "-", ":"
+    /// separators, or the culture's AM/PM designator.
+    /// </summary>
+    private static bool LooksLikeDateOrTime(string text)
+    {
+        var format = System.Globalization.CultureInfo.CurrentCulture.DateTimeFormat;
+        return text.Contains('/') || text.Contains('-') || text.Contains(':') ||
+            (format.DateSeparator.Length > 0 && text.Contains(format.DateSeparator, StringComparison.Ordinal)) ||
+            (format.TimeSeparator.Length > 0 && text.Contains(format.TimeSeparator, StringComparison.Ordinal)) ||
+            text.Contains("AM", StringComparison.OrdinalIgnoreCase) || text.Contains("PM", StringComparison.OrdinalIgnoreCase) ||
+            (format.AMDesignator.Length > 0 && text.Contains(format.AMDesignator, StringComparison.OrdinalIgnoreCase)) ||
+            (format.PMDesignator.Length > 0 && text.Contains(format.PMDesignator, StringComparison.OrdinalIgnoreCase));
+    }
 
     private static bool TryParseReplacementFormula(string formula)
     {
