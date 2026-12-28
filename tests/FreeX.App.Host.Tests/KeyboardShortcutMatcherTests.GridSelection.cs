@@ -7,7 +7,6 @@ namespace FreeX.App.Host.Tests;
 public sealed partial class KeyboardShortcutMatcherTests
 {
     [Theory]
-    [InlineData(Key.Back, ModifierKeys.Shift, KeyboardSelectionShortcut.SelectActiveCell)]
     [InlineData(Key.D9, ModifierKeys.Control, KeyboardGridShortcut.HideRows)]
     [InlineData(Key.NumPad9, ModifierKeys.Control, KeyboardGridShortcut.HideRows)]
     [InlineData(Key.D9, ModifierKeys.Control | ModifierKeys.Shift, KeyboardGridShortcut.UnhideRows)]
@@ -38,6 +37,7 @@ public sealed partial class KeyboardShortcutMatcherTests
     }
 
     [Theory]
+    [InlineData(Key.Back, ModifierKeys.Shift, KeyboardSelectionShortcut.SelectActiveCell)]
     [InlineData(Key.Space, ModifierKeys.Control | ModifierKeys.Shift, KeyboardSelectionShortcut.SelectCurrentRegionOrAll)]
     [InlineData(Key.Space, ModifierKeys.Control, KeyboardSelectionShortcut.SelectWholeColumns)]
     [InlineData(Key.Space, ModifierKeys.Shift, KeyboardSelectionShortcut.SelectWholeRows)]
