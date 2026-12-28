@@ -36,7 +36,12 @@ public sealed class ParagraphNoteDialogPlannerTests
                 "I, II, III, \u2026",
                 "a, b, c, \u2026",
                 "A, B, C, \u2026",
-                "*, \u2020, \u2021, \u2026");
+                "*, \u2020, \u2021, \u2026",
+                "01, 02, 03, ...",
+                "1, 2, 3, ... (hexadecimal)",
+                "1st, 2nd, 3rd, ...",
+                "-1-, -2-, -3-, ...",
+                "None");
         FootnoteEndnoteOptionsDialogPlanner.FootnoteRestartItems.Select(item => item.Value)
             .Should().Equal(NoteNumberRestart.Continuous, NoteNumberRestart.EachSection, NoteNumberRestart.EachPage);
         FootnoteEndnoteOptionsDialogPlanner.EndnoteRestartItems.Select(item => item.Value)

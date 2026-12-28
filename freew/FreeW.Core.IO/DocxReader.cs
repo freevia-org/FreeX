@@ -564,6 +564,11 @@ public static partial class DocxReader
         "lowerLetter" => NoteNumberFormat.LowerLetter,
         "upperLetter" => NoteNumberFormat.UpperLetter,
         "chicago" => NoteNumberFormat.Chicago,
+        "decimalZero" => NoteNumberFormat.DecimalZero,
+        "hex" => NoteNumberFormat.Hex,
+        "ordinal" => NoteNumberFormat.Ordinal,
+        "numberInDash" => NoteNumberFormat.NumberInDash,
+        "none" => NoteNumberFormat.None,
         _ => NoteNumberFormat.Decimal   // "decimal" and anything unrecognised → default
     };
 

@@ -10126,6 +10126,11 @@ public static partial class DocxWriter
         NoteNumberFormat.LowerLetter => "lowerLetter",
         NoteNumberFormat.UpperLetter => "upperLetter",
         NoteNumberFormat.Chicago => "chicago",
+        NoteNumberFormat.DecimalZero => "decimalZero",
+        NoteNumberFormat.Hex => "hex",
+        NoteNumberFormat.Ordinal => "ordinal",
+        NoteNumberFormat.NumberInDash => "numberInDash",
+        NoteNumberFormat.None => "none",
         _ => "decimal"
     };
 
