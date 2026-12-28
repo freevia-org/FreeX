@@ -13624,8 +13624,10 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         // and is skipped for Fill alignment, which resolves sizing independently.
         if (style?.ShrinkToFit == true && effectiveTextWrapping != TextWrapping.Wrap && !isFillAlign)
         {
-            // WPF: Math.Max(1, rect.Width - 4 - indentPx).
-            var availableWidth = Math.Max(1, cellWidth - (scaledCellEdgePadding * 2) - scaledIndentPadding);
+            // The icon occupies space inside the cell before the value is painted. Include
+            // that space in both plain and rich-text shrink measurements.
+            var iconGutter = conditionalIcon is { ShowValue: true } icon ? icon.TextGutter * zoomFactor : 0;
+            var availableWidth = Math.Max(1, cellWidth - (scaledCellEdgePadding * 2) - scaledIndentPadding - iconGutter);
             if (textMaterialization.HasRichText && adjustedFontSize > 0)
             {
                 var width = textMaterialization.RunSegments.Sum(segment => MeasureInlineCellTextWidth(
