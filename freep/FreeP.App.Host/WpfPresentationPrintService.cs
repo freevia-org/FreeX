@@ -64,6 +64,9 @@ internal static class WpfPresentationPrintService
                     PresentationPrintColorMode.PureBlackAndWhite => OutputColor.Monochrome,
                     _ => OutputColor.Color,
                 }),
+            PageRange: new WpfPaginatorPageRangeOptions(
+                source.Pages.Count,
+                (first, last) => new WpfPaginatorPageRange(first, last)),
             Owner: owner));
     }
 
