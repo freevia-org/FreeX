@@ -369,7 +369,11 @@ internal static partial class XlsxWorksheetMetadataPreserver
         }
     }
 
-    internal static bool MergeWorksheetRowAttributes(XElement? sourceSheetData, XElement targetRoot, XNamespace workbookNs)
+    internal static bool MergeWorksheetRowAttributes(
+        XElement? sourceSheetData,
+        XElement targetRoot,
+        XNamespace workbookNs,
+        bool restoreAutoFitRowHeights = false)
     {
         if (sourceSheetData is null)
             return false;
@@ -396,7 +400,7 @@ internal static partial class XlsxWorksheetMetadataPreserver
                 continue;
             }
 
-            if (RestoreUnchangedAutoFitRowHeight(sourceRow, targetRow))
+            if (restoreAutoFitRowHeights && RestoreUnchangedAutoFitRowHeight(sourceRow, targetRow))
                 changed = true;
 
             foreach (var attribute in sourceRow.Attributes())
@@ -434,6 +438,9 @@ internal static partial class XlsxWorksheetMetadataPreserver
     // customHeight="1" row at FreeX's normalized height -- a row Excel fitted to 58pt reopened at a
     // fixed 42pt and clipped its text. When the model still holds exactly the height the loader
     // derived from the source (the row was not resized), the source's auto-fit state is restored.
+    // The caller only asks for this while the sheet's loaded heights are all still on their rows
+    // (XlsxLoadedRowHeights), so a row moved by an insert, delete or sort is never matched up with
+    // the wrong source row.
     private static bool RestoreUnchangedAutoFitRowHeight(XElement sourceRow, XElement targetRow)
     {
         var sourceHeight = sourceRow.Attribute("ht")?.Value;
