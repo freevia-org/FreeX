@@ -624,7 +624,7 @@ private MergeCellContentChoice ShowMergeCellsContentWarningDialog(MergeCellConte
             return;
         }
 
-        if (option.Code is { } code)
+        if (HomeNumberFormatDropdownPlanner.ResolveDefaultOptionCode(option) is { } code)
             ApplyStyleDiff(new StyleDiff(NumberFormat: code));
     }
 
@@ -1152,7 +1152,8 @@ private MergeCellContentChoice ShowMergeCellsContentWarningDialog(MergeCellConte
 
     // ── Number group additions ───────────────────────────────────────────────
 
-    private void CurrencyBtn_Click(object sender, RoutedEventArgs e)    => ApplyStyleDiff(new StyleDiff(NumberFormat: HomeNumberFormatDropdownPlanner.AccountingNumberFormatCode));
+    private void CurrencyBtn_Click(object sender, RoutedEventArgs e) =>
+        ApplyStyleDiff(new StyleDiff(NumberFormat: DefaultCurrencyFormats.Accounting()));
     private void PercentBtn_Click(object sender, RoutedEventArgs e)     => ApplyStyleDiff(new StyleDiff(NumberFormat: "0%"));
     private void CommaStyleBtn_Click(object sender, RoutedEventArgs e)  => ApplyStyleDiff(new StyleDiff(NumberFormat: HomeNumberFormatDropdownPlanner.CommaStyleNumberFormatCode));
 

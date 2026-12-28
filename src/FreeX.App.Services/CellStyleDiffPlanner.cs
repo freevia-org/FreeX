@@ -297,9 +297,9 @@ public static class CellStyleDiffPlanner
             // matching the built-in number format codes 44/42 (Currency/Currency[0], $ + accounting
             // layout) and 43/41 (Comma/Comma[0], the same accounting layout without the $ symbol).
             CellStylePreset.Currency => new StyleDiff(
-                NumberFormat: HomeNumberFormatDropdownPlanner.AccountingNumberFormatCode),
+                NumberFormat: DefaultCurrencyFormats.Accounting()),
             CellStylePreset.Currency0 => new StyleDiff(
-                NumberFormat: "_($* #,##0_);_($* (#,##0);_($* \"-\"_);_(@_)"),
+                NumberFormat: DefaultCurrencyFormats.Accounting(0)),
             CellStylePreset.Comma => new StyleDiff(
                 NumberFormat: HomeNumberFormatDropdownPlanner.CommaStyleNumberFormatCode),
             CellStylePreset.Comma0 => new StyleDiff(

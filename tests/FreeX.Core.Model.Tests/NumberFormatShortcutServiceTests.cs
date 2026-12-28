@@ -1,3 +1,4 @@
+using System.Globalization;
 using FreeX.Core.Commands;
 using FluentAssertions;
 
@@ -15,6 +16,13 @@ public sealed class NumberFormatShortcutServiceTests
     [InlineData(NumberFormatShortcut.Scientific, "0.00E+00")]
     public void GetFormat_ReturnsExcelCompatibleFormatCode(NumberFormatShortcut shortcut, string expected)
     {
-        NumberFormatShortcutService.GetFormat(shortcut).Should().Be(expected);
+        NumberFormatShortcutService.GetFormat(shortcut, CultureInfo.GetCultureInfo("en-US")).Should().Be(expected);
+    }
+
+    [Fact]
+    public void CurrencyShortcut_UsesTheSelectedCultureSymbol()
+    {
+        NumberFormatShortcutService.GetFormat(NumberFormatShortcut.Currency, CultureInfo.GetCultureInfo("en-GB"))
+            .Should().Be("£#,##0.00_);[Red](£#,##0.00)");
     }
 }
