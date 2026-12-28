@@ -10,6 +10,19 @@ public sealed class CupsPrintDialogTests
         collation.Resolve(selectedValue: false).Should().BeTrue();
     }
 
+    [Theory]
+    [InlineData(true, "collate=true")]
+    [InlineData(false, "collate=false")]
+    public void Selected_collation_reaches_cups_job(bool selected, string option)
+    {
+        var collate = Free.Shared.Shell.Avalonia.AvaloniaPrintDialogCollation.Selectable.Resolve(selected);
+        var selection = new Free.Shared.AppServices.Printing.PrintSelection("printer", Copies: 3, Collate: collate);
+        var job = Free.Shared.AppServices.Printing.CupsPrintCommandPlanner.Submit("document.pdf", selection, "printer");
+
+        job.Arguments.Should().Contain(option);
+        job.Arguments.Should().ContainInOrder("-n", "3");
+    }
+
     [Fact]
     public void Dialog_delegates_chrome_submission_and_lifecycle_to_shared_workflow()
     {
@@ -28,7 +41,7 @@ public sealed class CupsPrintDialogTests
 
         appSource.Should().Contain("CupsPrintDialog : FreeWDialogWindow");
         appSource.Should().Contain("AvaloniaPrintDialogWorkflow.ShowAsync");
-        appSource.Should().Contain("Collation = AvaloniaPrintDialogCollation.Fixed(true)");
+        appSource.Should().Contain("Collation = AvaloniaPrintDialogCollation.Selectable");
         appSource.Should().Contain("ApplyCompactActionButtonChrome = true");
         appSource.Should().NotContain("PrintDialogSession");
         appSource.Should().NotContain("new ComboBox");
