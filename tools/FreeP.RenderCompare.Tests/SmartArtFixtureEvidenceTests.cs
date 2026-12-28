@@ -158,7 +158,10 @@ public sealed class SmartArtFixtureEvidenceTests
             .SmartArt!;
         process.Data!.LayoutUniqueId.Should().EndWith("/lProcess2");
         process.Data.IsLiveLayoutSupported.Should().BeFalse();
-        process.FallbackShapes[0].TextBody!.InsetBottomPt.Should().BeLessThan(20);
+        // The lProcess2 heading keeps its text in the authored txXfrm subframe at the top of the
+        // tall group shape (see GroupedListSlideSixKeepsHeadingTextInItsAuthoredSubframe), so the
+        // bounded correction is its top inset; the bottom inset is the rest of the container.
+        process.FallbackShapes[0].TextBody!.InsetTopPt.Should().BeLessThan(25);
         process.FallbackShapes[1].TextBody!.InsetTopPt.Should().BeLessThan(20);
 
         var matrix = presentation.Slides[7].Shapes
