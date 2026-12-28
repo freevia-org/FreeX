@@ -6,6 +6,20 @@ namespace FreeW.Core.IO.Tests;
 
 public class DocxRoundTripTests
 {
+    [Fact]
+    public void FootnotePlacement_RoundTripsDocumentAndSectionOverrides()
+    {
+        var document = TextDocument.CreateEmpty();
+        document.FootnoteNumbering.Placement = FootnotePlacement.BeneathText;
+        ((Paragraph)document.Blocks[0]).SectionBreak = new Section(new PageSettings
+        {
+            FootnoteNumbering = new SectionNoteNumbering { Placement = FootnotePlacement.PageBottom }
+        });
+        var copy = RoundTrip(document);
+        copy.FootnoteNumbering.Placement.Should().Be(FootnotePlacement.BeneathText);
+        copy.Sections[0].Page.FootnoteNumbering!.Placement.Should().Be(FootnotePlacement.PageBottom);
+    }
+
     [Theory]
     [InlineData("arabicAbjad", null)]
     [InlineData("custom", "000")]
