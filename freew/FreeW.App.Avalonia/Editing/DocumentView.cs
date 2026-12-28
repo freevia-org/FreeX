@@ -24463,7 +24463,7 @@ public sealed partial class DocumentView : Control
         if (string.IsNullOrEmpty(e.Text) || e.Text == "\r" || e.Text == "\n")
             return;
 
-        var initialBodyCharacter = _caret.Offset == 0 && NormalizedSelection() is null;
+        var initialBodyCharacter = _cellCaret is null && _caret.Offset == 0 && NormalizedSelection() is null;
         var inputBlock = _caret.Block;
         if (_shapeCaret is null && e.Text.Length == 1 && !CanFillLegacyFieldAtCaret() && TryAutoCorrect(e.Text[0]))
         {
@@ -24519,10 +24519,9 @@ public sealed partial class DocumentView : Control
             || _nestedCaret is not null
             || _shapeCaret is not null
             || _hfCaret is not null
-            || _cellCaret is not null
             || NormalizedSelection() is not null
-            || CurrentParagraph() is not { } paragraph
-            || !IsEditable(paragraph)
+            || SelectedCellRange is not null
+            || HasCellTextSelection()
             // AV-CCEDIT: the replacement cells below are built from the caret's formatting alone and carry
             // no content control, so autocorrecting a word that lies inside a field would strip that part
             // of the field's text out of the w:sdt. Typing there stays on the field's own edit path.
@@ -24532,11 +24531,39 @@ public sealed partial class DocumentView : Control
             // otherwise invisible to it. Ordinary typing is protected against this via
             // DocumentEditingSession.IsPortableBodyTextParagraph, which consults the same planner
             // check; AutoCorrect mutates the paragraph directly below, so it must consult it too.
-            || ContentControlInteractionPlanner.IsBlockContentControlLocked(paragraph.BlockContentControl))
+            )
             return false;
 
+        var cell = _cellCaret;
+        var paragraph = cell is { } cc
+            ? GetCellParagraph(cc.TableBlock, cc.Row, cc.Col, cc.ParaIdx)
+            : CurrentParagraph();
+        if (paragraph is null || (cell is not null ? !IsEditableCellParagraph(paragraph) || !IsPlainTextEditable(paragraph) : !IsEditable(paragraph)))
+            return false;
+        var witness = cell is not null ? CaptureCellCaretWitness() : default;
+        void Replace(Action<Paragraph> edit)
+        {
+            if (cell is { } target)
+                _bus.Execute(new ReplaceCellParagraphRunsCommand(target.TableBlock, target.Row, target.Col, target.ParaIdx, edit));
+            else
+                _bus.Execute(new ReplaceParagraphRunsCommand(_caret.Block, edit));
+        }
+        void MoveCaret(int offset)
+        {
+            if (cell is { } target)
+            {
+                if (!IsCellCaretWitnessCurrent(witness)) return;
+                _cellCaret = target with { Offset = offset };
+                _cellAnchor = _cellCaret;
+                _caret = new DocPosition(target.TableBlock, FindCellGlyphOffset(target.TableBlock, target.Row, target.Col, target.ParaIdx, offset));
+            }
+            else
+                _caret = new DocPosition(_caret.Block, offset);
+            _selectionAnchor = _caret;
+        }
+
         var cells = ParaCells(paragraph);
-        var bodyOffset = Math.Clamp(_caret.Offset, 0, cells.Count);
+        var bodyOffset = Math.Clamp(cell?.Offset ?? _caret.Offset, 0, cells.Count);
         var textBefore = new string(cells.Take(bodyOffset).Select(cell => cell.Ch).ToArray());
         // WPF's native list marker supplies sentence context that is absent from Avalonia's model cells.
         var formatOptions = paragraph.Formatting.ListKind != ListKind.None && bodyOffset == 0
@@ -24563,18 +24590,20 @@ public sealed partial class DocumentView : Control
             _bus.BeginUndoGroup();
             try
             {
-                _bus.Execute(new ReplaceParagraphRunsCommand(_caret.Block, p =>
+                Replace(p =>
                 {
                     var live = ParaCells(p);
                     live.RemoveRange(deleteStart, Math.Min(result.DeleteBefore, live.Count - deleteStart));
                     SetRuns(p, live);
-                }));
+                });
                 var listKind = result.Outcome == AutoFormatOutcomeKind.BulletList
                     ? ListKind.Bullet
                     : ListKind.Number;
-                _editingSession.FormatParagraphs(
-                    [_caret.Block],
-                    formatting => formatting with { ListKind = listKind, ListLevel = 0 });
+                if (cell is { } target)
+                    _bus.Execute(new SetCellParagraphFormattingCommand(target.TableBlock, target.Row, target.Col,
+                        target.ParaIdx, paragraph.Formatting with { ListKind = listKind, ListLevel = 0 }));
+                else
+                    _editingSession.FormatParagraphs([_caret.Block], formatting => formatting with { ListKind = listKind, ListLevel = 0 });
                 _bus.CommitUndoGroup("AutoFormat list");
             }
             catch
@@ -24583,8 +24612,7 @@ public sealed partial class DocumentView : Control
                 throw;
             }
 
-            _caret = new DocPosition(_caret.Block, deleteStart);
-            _selectionAnchor = _caret;
+            MoveCaret(deleteStart);
             return true;
         }
 
@@ -24620,17 +24648,15 @@ public sealed partial class DocumentView : Control
                 RevisionDateXml: TrackChangesEnabled ? _editingSession.RevisionDateXmlForEdit() : null));
         }
 
-        var block = _caret.Block;
-        _bus.Execute(new ReplaceParagraphRunsCommand(block, p =>
+        Replace(p =>
         {
             var live = ParaCells(p);
             live.RemoveRange(deleteStart, Math.Min(result.DeleteBefore, live.Count - deleteStart));
             live.InsertRange(deleteStart, replacement);
             SetRuns(p, live);
-        }));
+        });
 
-        _caret = new DocPosition(block, deleteStart + result.Insert.Length);
-        _selectionAnchor = _caret;
+        MoveCaret(deleteStart + result.Insert.Length);
 
         if (result.Outcome == AutoFormatOutcomeKind.Hyperlink
             && result.LinkTarget is { Length: > 0 } linkTarget)
@@ -24638,7 +24664,7 @@ public sealed partial class DocumentView : Control
             var link = new LinkInfo(linkTarget, null, null);
             var linkStart = deleteStart;
             var linkEnd = deleteStart + result.Insert.Length - 1; // exclude the trailing space
-            _bus.Execute(new ReplaceParagraphRunsCommand(block, p =>
+            Replace(p =>
             {
                 var live = ParaCells(p);
                 var lo = Math.Clamp(linkStart, 0, live.Count);
@@ -24646,7 +24672,7 @@ public sealed partial class DocumentView : Control
                 for (var i = lo; i < hi; i++)
                     live[i] = live[i] with { Link = link };
                 SetRuns(p, live);
-            }));
+            });
         }
 
         return true;
