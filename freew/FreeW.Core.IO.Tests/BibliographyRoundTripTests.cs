@@ -79,6 +79,49 @@ public class BibliographyRoundTripTests
         RoundTrip(doc).Sources.Single().Title.Should().Be("Title");
     }
 
+    [Fact]
+    public void EditedStructuredAuthor_PreservesWordMetadataAndRefreshesLiveCitationAfterReload()
+    {
+        var doc = ReadDocxWithSourcesXml(
+            """
+            <b:Sources xmlns:b="http://schemas.openxmlformats.org/officeDocument/2006/bibliography">
+              <b:Source>
+                <b:Tag>Example</b:Tag><b:SourceType>Book</b:SourceType>
+                <b:Author><b:Author><b:NameList><b:Person>
+                  <b:Last>Doe</b:Last><b:First>Jane</b:First><b:Suffix>Jr.</b:Suffix>
+                </b:Person></b:NameList></b:Author></b:Author>
+                <b:Title>Guide</b:Title><b:Year>2024</b:Year>
+              </b:Source>
+            </b:Sources>
+            """);
+        var original = doc.Sources.Single();
+        doc.Sources[0] = new Source
+        {
+            BibliographyXml = original.BibliographyXml,
+            Tag = original.Tag,
+            Type = original.Type,
+            Author = "Jane Smith",
+            PersonalAuthors = [SourceAuthorPerson.Create("Jane", "", "Smith")],
+            Title = original.Title,
+            Year = original.Year
+        };
+        doc.Blocks.Clear();
+        doc.Blocks.Add(new Paragraph
+        {
+            Runs = { Run.ComplexFieldRun(@" CITATION Example \p ""12"" ", "stale") }
+        });
+
+        var reopened = RoundTrip(doc);
+        var source = reopened.Sources.Single();
+        source.PersonalAuthors.Single().Last.Should().Be("Smith");
+        XElement.Parse(source.BibliographyXml!).Descendants(B + "Suffix").Single().Value.Should().Be("Jr.");
+        var field = ((Paragraph)reopened.Blocks[0]).Runs.Single().ComplexField!;
+        field.Instruction.Should().Be(@" CITATION Example \p ""12"" ");
+        Citations.ResolveCitationField(reopened, field, "stale").Should().Be("(Smith, 2024, p. 12)");
+        Citations.ResolveBibliographyField(reopened, new ComplexField(" BIBLIOGRAPHY "), "stale")
+            .Should().Contain("Jane Smith").And.Contain("Guide");
+    }
+
     private static TextDocument RoundTrip(TextDocument document)
     {
         using var stream = new MemoryStream();
