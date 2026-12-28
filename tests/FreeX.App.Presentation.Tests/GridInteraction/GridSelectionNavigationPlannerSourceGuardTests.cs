@@ -39,7 +39,10 @@ public sealed class GridSelectionNavigationPlannerSourceGuardTests
             "FreeX.App.Avalonia",
             "MainWindow.cs"));
         avaloniaMain.Should().Contain("GridSelectionNavigationPlanner.PlanSelectableCycle(");
-        avaloniaMain.Should().Contain("GridSelectionNavigationPlanner.AppendDisjointSelectionArea(");
+        avaloniaMain.Should().Contain("AddOrExtendDisjointSelection(");
+        var avaloniaKeyboard = File.ReadAllText(Path.Combine(
+            repoRoot, "src", "FreeX.App.Avalonia", "MainWindow.KeyboardParity.cs"));
+        avaloniaKeyboard.Should().Contain("GridSelectionNavigationPlanner.UpdateDisjointSelectionAreas(");
         avaloniaMain.Should().Contain("GridSelectionNavigationPlanner.FormatDragDimensionText(");
         avaloniaMain.Should().Contain("StructuredTableSelectionPlanner.PlanWholeColumns(");
         avaloniaMain.Should().Contain("StructuredTableSelectionPlanner.PlanWholeRows(");

@@ -174,10 +174,10 @@ public static class ChartFormatPanePlanner
             {
                 var entry = GetLegendEntry(chart, element.SeriesIndex);
                 rows.Add(Number(RowFontSize, "ChartFormatPane_FontSize", ChartLegendTextStyle.FontSize(chart, entry)));
-                rows.Add(Toggle(RowLegendTextBold, "FormatCells_Bold", ChartLegendTextStyle.Bold(chart, entry)));
-                rows.Add(Toggle(RowLegendTextItalic, "FormatCells_Italic", ChartLegendTextStyle.Italic(chart, entry)));
+                rows.Add(Toggle(RowLegendTextBold, "ChartFormatPane_LegendTextBold", ChartLegendTextStyle.Bold(chart, entry)));
+                rows.Add(Toggle(RowLegendTextItalic, "ChartFormatPane_LegendTextItalic", ChartLegendTextStyle.Italic(chart, entry)));
                 var color = theme is not null ? entry?.TextThemeColor?.Resolve(theme) ?? entry?.TextColor : entry?.TextColor;
-                rows.Add(Text(RowLegendTextColor, "MainWindow_TooltipTitle_FontColor", FormatHex(color)));
+                rows.Add(Text(RowLegendTextColor, "ChartFormatPane_LegendTextColor", FormatHex(color)));
                 break;
             }
             case ChartElementKind.Legend:
@@ -972,8 +972,10 @@ public static class ChartFormatPanePlanner
                 return null;
             updated = current with { TextColor = color, TextThemeColor = null };
         }
-        if (updated is null || updated == current)
+        if (updated is null)
             return null;
+        if (updated == current)
+            return new ChartLayoutOptions(LegendEntries: entries);
 
         if (existing >= 0)
             entries[existing] = updated;
