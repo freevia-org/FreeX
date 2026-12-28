@@ -27942,9 +27942,30 @@ public sealed partial class DocumentView : Control
     /// </summary>
     public void SetProofingLanguage(string? languageTag)
     {
-        if (_hfCaret is not null) return;
         if (IsEditingLocked)
             return;
+
+        if (_hfCaret is { } hfCaret)
+        {
+            if (NormalizedHfSelection() is not null)
+            {
+                var tag = ProofingLanguageCatalog.NormalizeTag(languageTag);
+                FormatHfRuns(f => f with { LanguageTag = tag });
+            }
+            else if (GetHfParagraph(hfCaret.Target) is { } paragraph)
+            {
+                var wordPlan = ProofingLanguageApplyPlanner.BuildForCaretWord(
+                    languageTag, hfCaret.Target.ParaIdx, hfCaret.Offset, paragraph.PlainText);
+                if (wordPlan.Ranges.Count > 0)
+                {
+                    var range = wordPlan.Ranges[0];
+                    if (HfEditIsAllowed(hfCaret.Target, range.StartOffset, range.EndOffset))
+                        FormatHfParagraphs(p => RevisionEditPlanner.ApplyFormattingRange(
+                            p, range.StartOffset, range.EndOffset, f => f with { LanguageTag = wordPlan.LanguageTag }));
+                }
+            }
+            return;
+        }
 
         var sel = NormalizedSelection();
         int[] selectedBlocks;
