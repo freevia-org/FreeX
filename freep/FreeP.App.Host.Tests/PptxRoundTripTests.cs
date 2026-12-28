@@ -19,6 +19,87 @@ public sealed class PptxRoundTripTests : IDisposable
 
     public void Dispose() => _temporaryDirectory.Dispose();
 
+    [Theory]
+    [InlineData(TextVerticalType.Horizontal, "horz")]
+    [InlineData(TextVerticalType.Vertical, "vert")]
+    [InlineData(TextVerticalType.Vertical270, "vert270")]
+    [InlineData(TextVerticalType.EastAsianVertical, "eaVert")]
+    [InlineData(TextVerticalType.WordArtVertical, "wordArtVert")]
+    [InlineData(TextVerticalType.WordArtVerticalRtl, "wordArtVertRtl")]
+    public void TableCellDirection_RoundTripsThroughCellProperties(TextVerticalType direction, string token)
+    {
+        var pres = Presentation.CreateEmpty();
+        var table = new TableShape();
+        table.ColumnWidthsEmu.Add(2743200);
+        var row = new TableRow { HeightEmu = 685800 };
+        row.Cells.Add(new TableCell
+        {
+            TextBody = new TextBody
+            {
+                VerticalType = direction,
+                Paragraphs = { new Paragraph { Runs = { new Run { Text = "Cell" } } } }
+            }
+        });
+        table.Rows.Add(row);
+        pres.Slides[0].Shapes.Add(new SlideShape
+        {
+            Id = 42, Kind = SlideShapeKind.Table, Table = table,
+            ExtentCxEmu = 2743200, ExtentCyEmu = 685800
+        });
+
+        var path = WriteToPptx(pres);
+        using (var zip = ZipFile.OpenRead(path))
+        using (var slide = zip.GetEntry("ppt/slides/slide1.xml")!.Open())
+        {
+            XNamespace a = "http://schemas.openxmlformats.org/drawingml/2006/main";
+            var xml = XDocument.Load(slide);
+            var vert = xml.Descendants(a + "tcPr").Single().Attribute("vert")?.Value;
+            (vert ?? "horz").Should().Be(token);
+        }
+
+        var loaded = PptxPackageReader.Read(path);
+        loaded.Slides[0].Shapes.Single(s => s.Id == 42)
+            .Table!.Rows[0].Cells[0].TextBody!.VerticalType.Should().Be(direction);
+
+        // Native cell properties take precedence over a legacy bodyPr direction.
+        using var native = RewriteSlideXml(path, xml =>
+        {
+            XNamespace a = "http://schemas.openxmlformats.org/drawingml/2006/main";
+            xml.Descendants(a + "tcPr").Single().SetAttributeValue("vert", token);
+            xml.Descendants(a + "tc").Single().Descendants(a + "bodyPr").Single()
+                .SetAttributeValue("vert", "vert270");
+            return xml;
+        });
+        PptxPackageReader.Read(native).Slides[0].Shapes.Single(s => s.Id == 42)
+            .Table!.Rows[0].Cells[0].TextBody!.VerticalType.Should().Be(direction);
+    }
+
+    [Fact]
+    public void TableCellDirection_LegacyBodyPropertiesRemainReadable()
+    {
+        var pres = Presentation.CreateEmpty();
+        var table = new TableShape();
+        table.ColumnWidthsEmu.Add(2743200);
+        var row = new TableRow { HeightEmu = 685800 };
+        row.Cells.Add(new TableCell { TextBody = new TextBody() });
+        table.Rows.Add(row);
+        pres.Slides[0].Shapes.Add(new SlideShape
+        {
+            Id = 42, Kind = SlideShapeKind.Table, Table = table,
+            ExtentCxEmu = 2743200, ExtentCyEmu = 685800
+        });
+        using var legacy = RewriteSlideXml(WriteToPptx(pres), xml =>
+        {
+            XNamespace a = "http://schemas.openxmlformats.org/drawingml/2006/main";
+            xml.Descendants(a + "tcPr").Single().SetAttributeValue("vert", null);
+            xml.Descendants(a + "tc").Single().Descendants(a + "bodyPr").Single()
+                .SetAttributeValue("vert", "vert270");
+            return xml;
+        });
+        PptxPackageReader.Read(legacy).Slides[0].Shapes.Single(s => s.Id == 42)
+            .Table!.Rows[0].Cells[0].TextBody!.VerticalType.Should().Be(TextVerticalType.Vertical270);
+    }
+
     // ─────────────────────────────────────────────────────────────────────────────
     // 1. Slide count and size
     // ─────────────────────────────────────────────────────────────────────────────

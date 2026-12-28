@@ -5172,6 +5172,8 @@ public static class PptxPackageWriter
 
         // tcPr
         var tcPr = new XElement(A + "tcPr");
+        if (cell.TextBody is { VerticalType: not TextVerticalType.Horizontal } cellBody)
+            tcPr.Add(new XAttribute("vert", PptxTextVerticalTypeCodec.Write(cellBody.VerticalType)));
         if (cell.InsetLeftPt.HasValue)   tcPr.Add(new XAttribute("marL", DrawingMlCoordinateUnits.PointsToEmu(cell.InsetLeftPt.Value)));
         if (cell.InsetRightPt.HasValue)  tcPr.Add(new XAttribute("marR", DrawingMlCoordinateUnits.PointsToEmu(cell.InsetRightPt.Value)));
         if (cell.InsetTopPt.HasValue)    tcPr.Add(new XAttribute("marT", DrawingMlCoordinateUnits.PointsToEmu(cell.InsetTopPt.Value)));
@@ -5465,15 +5467,7 @@ public static class PptxPackageWriter
         // Wave 18B: text vertical orientation (a:bodyPr vert=)
         if (body.VerticalType != TextVerticalType.Horizontal)
         {
-            var vertStr = body.VerticalType switch
-            {
-                TextVerticalType.Vertical           => "vert",
-                TextVerticalType.Vertical270        => "vert270",
-                TextVerticalType.EastAsianVertical  => "eaVert",
-                TextVerticalType.WordArtVertical    => "wordArtVert",
-                TextVerticalType.WordArtVerticalRtl => "wordArtVertRtl",
-                _                                   => "horz"
-            };
+            var vertStr = PptxTextVerticalTypeCodec.Write(body.VerticalType);
             bodyPr.Add(new XAttribute("vert", vertStr));
         }
 
