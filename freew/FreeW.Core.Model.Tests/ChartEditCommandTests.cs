@@ -196,6 +196,9 @@ public sealed class ChartEditCommandTests
         chart.Title = "Old";
         chart.WidthPt = 420;
         chart.HeightPt = 260;
+        chart.ShowLegend = false;
+        chart.CategoryAxisTitle = "Month";
+        chart.ValueAxisTitle = "Revenue";
         chart.RotationAngle = 25;
         chart.FlipH = true;
         chart.StyleId = 7;
@@ -215,8 +218,8 @@ public sealed class ChartEditCommandTests
             [5.0, 6.0, 7.0],
             seriesName: "Revenue",
             title: "Monthly Revenue");
-        replacement.WidthPt = 0;
-        replacement.HeightPt = 0;
+        replacement.WidthPt = 300;
+        replacement.HeightPt = 180;
         replacement.RotationAngle = 90;
         replacement.StyleId = 2;
         replacement.ColorSchemeId = "colorful-2";
@@ -233,6 +236,9 @@ public sealed class ChartEditCommandTests
         chart.Series[0].Values.Should().Equal(5.0, 6.0, 7.0);
         chart.WidthPt.Should().Be(420);
         chart.HeightPt.Should().Be(260);
+        chart.ShowLegend.Should().BeFalse();
+        chart.CategoryAxisTitle.Should().Be("Month");
+        chart.ValueAxisTitle.Should().Be("Revenue");
         chart.RotationAngle.Should().Be(25);
         chart.FlipH.Should().BeTrue();
         chart.StyleId.Should().Be(7);
@@ -248,6 +254,11 @@ public sealed class ChartEditCommandTests
         chart.Series[0].Values.Should().Equal(1.0, 2.0);
         chart.StyleId.Should().Be(7);
         chart.Placement.Should().BeSameAs(placement);
+        chart.WidthPt.Should().Be(420);
+        chart.HeightPt.Should().Be(260);
+        chart.ShowLegend.Should().BeFalse();
+        chart.CategoryAxisTitle.Should().Be("Month");
+        chart.ValueAxisTitle.Should().Be("Revenue");
 
         bus.Redo().Should().BeTrue();
         chart.Kind.Should().Be(ChartKind.Line);

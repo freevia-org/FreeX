@@ -1253,7 +1253,8 @@ public static partial class WorkbookPdfContentBuilder
                     var renderedWithChartLayout = AddChartPlotOps(workbook, sheet, chart, seriesPalette!, chartOps, pageHeightPoints, scaleX, scaleY, textMeasurer);
                     var chartModel = sheet.Charts.FirstOrDefault(candidate => candidate.Id == chart.Id);
                     var titleRuns = chartModel is null ? null :
-                        ChartAxisTitleRuns.Read(chartModel.TitleVerbatimXml, chartModel.Title ?? "", workbook.Theme);
+                        ChartAxisTitleRuns.Read(chartModel.TitleVerbatimXml,
+                            LiveChartTitleResolver.Apply(workbook, chartModel, sheet.Id).Title ?? "", workbook.Theme);
                     var titleLines = titleRuns is null ? null : SplitChartTitleRuns(titleRuns);
                     var titleLineIndex = 0;
                     foreach (var overlay in chart.TextOverlays)
