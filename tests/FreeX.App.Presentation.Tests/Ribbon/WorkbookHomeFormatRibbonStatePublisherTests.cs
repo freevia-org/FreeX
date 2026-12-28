@@ -1,4 +1,6 @@
 using FluentAssertions;
+using System.Globalization;
+using FreeX.App.Services;
 using Free.Shared.Ribbon;
 using FreeX.App.Presentation.Ribbon;
 using FreeX.Core.Model;
@@ -104,6 +106,33 @@ public sealed class WorkbookHomeFormatRibbonStatePublisherTests
         WorkbookHomeFormatRibbonStatePublisher
             .NormalizeNumberFormatForDisplay("_(\"$\"* #,##0.00_);_(\"$\"* \\(#,##0.00\\);_(\"$\"* \"-\"??_);_(@_)")
             .Should().Be(FreeX.App.Services.HomeNumberFormatDropdownPlanner.AccountingNumberFormatCode);
+    }
+
+    [Theory]
+    [InlineData("en-US")]
+    [InlineData("en-GB")]
+    [InlineData("de-DE")]
+    public void NormalizeNumberFormatForDisplay_MapsLocalizedDefaultsToStableGalleryKeys(string cultureName)
+    {
+        var culture = CultureInfo.GetCultureInfo(cultureName);
+
+        WorkbookHomeFormatRibbonStatePublisher.NormalizeNumberFormatForDisplay(DefaultCurrencyFormats.Currency(culture), culture)
+            .Should().Be("$#,##0.00");
+        WorkbookHomeFormatRibbonStatePublisher.NormalizeNumberFormatForDisplay(DefaultCurrencyFormats.Accounting(culture: culture), culture)
+            .Should().Be(HomeNumberFormatDropdownPlanner.AccountingNumberFormatCode);
+    }
+
+    [Fact]
+    public void NormalizeNumberFormatForDisplay_DoesNotMapOtherFormatsToTheLocalizedDefault()
+    {
+        var culture = CultureInfo.GetCultureInfo("en-GB");
+
+        WorkbookHomeFormatRibbonStatePublisher.NormalizeNumberFormatForDisplay("€#,##0.00", culture)
+            .Should().Be("€#,##0.00");
+        WorkbookHomeFormatRibbonStatePublisher.NormalizeNumberFormatForDisplay("0.00%", culture)
+            .Should().Be("0%");
+        WorkbookHomeFormatRibbonStatePublisher.NormalizeNumberFormatForDisplay("0.000\" kg\"", culture)
+            .Should().Be("0.000\" kg\"");
     }
 
     private static bool Checked(IRibbonStateStore store, string id) =>
