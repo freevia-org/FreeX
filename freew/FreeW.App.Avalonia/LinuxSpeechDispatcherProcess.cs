@@ -15,6 +15,12 @@ internal sealed class LinuxSpeechDispatcherProcess : ISpeechProcess
     private int _finished;
     private int _cancelled;
     private bool _paused;
+    private readonly TaskCompletionSource _started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly TaskCompletionSource _pauseEvent = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly TaskCompletionSource _resumeEvent = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    internal Task Started => _started.Task;
+    internal Task Paused => _pauseEvent.Task;
+    internal Task Resumed => _resumeEvent.Task;
 
     private LinuxSpeechDispatcherProcess(IDispatcherApi api, nint connection, Action onCompleted)
     {
@@ -23,9 +29,14 @@ internal sealed class LinuxSpeechDispatcherProcess : ISpeechProcess
         _onCompleted = onCompleted;
         _notification = (_, _, state) =>
         {
+            // SPDNotificationType is an ordinal enum, unlike the notification subscription flags.
+            if (state == 0) { _started.TrySetResult(); return; }
+            if (state == 3) { _pauseEvent.TrySetResult(); return; }
+            if (state == 4) { _resumeEvent.TrySetResult(); return; }
+            if (state is not (1 or 2)) return;
             if (Interlocked.Exchange(ref _finished, 1) == 0)
             {
-                if (state == 3) Volatile.Write(ref _cancelled, 1); // SPD_EVENT_CANCEL
+                if (state == 2) Volatile.Write(ref _cancelled, 1); // SPD_EVENT_CANCEL
                 _onCompleted();
             }
         };
@@ -141,9 +152,14 @@ internal sealed class LinuxSpeechDispatcherProcess : ISpeechProcess
         {
             // SPDConnection's public prefix contains begin, end and cancel callbacks.
             var pointer = Marshal.GetFunctionPointerForDelegate(callback);
+            Marshal.WriteIntPtr(connection, 0, pointer);
             Marshal.WriteIntPtr(connection, IntPtr.Size, pointer);
             Marshal.WriteIntPtr(connection, 2 * IntPtr.Size, pointer);
-            return spd_set_notification_on(connection, 2) >= 0 && spd_set_notification_on(connection, 8) >= 0;
+            Marshal.WriteIntPtr(connection, 3 * IntPtr.Size, pointer);
+            Marshal.WriteIntPtr(connection, 4 * IntPtr.Size, pointer);
+            return spd_set_notification_on(connection, 1) >= 0 && spd_set_notification_on(connection, 2) >= 0
+                && spd_set_notification_on(connection, 8) >= 0 && spd_set_notification_on(connection, 16) >= 0
+                && spd_set_notification_on(connection, 32) >= 0;
         }
         public int Say(nint connection, string text) => spd_say(connection, 3, text);
         public int Pause(nint connection) => spd_pause(connection);

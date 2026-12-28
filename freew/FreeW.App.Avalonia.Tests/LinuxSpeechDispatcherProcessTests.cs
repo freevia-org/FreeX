@@ -6,6 +6,24 @@ namespace FreeW.App.Avalonia.Tests;
 public sealed class LinuxSpeechDispatcherProcessTests
 {
     [Fact]
+    public async Task ControlEventsDoNotCompleteAndCancelUsesNativeOrdinal()
+    {
+        var api = new FakeDispatcher();
+        var completions = 0;
+        using var speech = LinuxSpeechDispatcherProcess.TryStart("Hello", () => completions++, api);
+        api.Notify!(1, 2, 0);
+        await speech!.Started;
+        api.Notify!(1, 2, 3);
+        await speech.Paused;
+        api.Notify!(1, 2, 4);
+        await speech.Resumed;
+        completions.Should().Be(0);
+        api.Notify!(1, 2, 2);
+        speech.WasCancelled.Should().BeTrue();
+        completions.Should().Be(1);
+    }
+
+    [Fact]
     public void OwnsConnectionAndCompletesOnlyOnce()
     {
         var api = new FakeDispatcher();
