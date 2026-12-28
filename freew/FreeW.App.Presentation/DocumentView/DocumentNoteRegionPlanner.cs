@@ -1100,7 +1100,9 @@ public static class DocumentNoteRegionPlanner
         run.FieldCodeVisible
             ? run.TableFormula is { } formula
                 ? DocumentFieldDisplayPlanner.ResolveFormulaCode(formula)
-                : DocumentFieldDisplayPlanner.ResolveCode(run.FieldKind)
+                : run.CrossReference is { } reference
+                    ? DocumentFieldDisplayPlanner.ResolveCrossReferenceCode(reference)
+                    : DocumentFieldDisplayPlanner.ResolveCode(run.FieldKind)
             : run.Text;
 
     public static bool IsRunHidden(TextDocument document, Paragraph paragraph, Run run)

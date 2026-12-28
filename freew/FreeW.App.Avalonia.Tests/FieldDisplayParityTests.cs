@@ -7,6 +7,25 @@ namespace FreeW.App.Avalonia.Tests;
 public sealed class FieldDisplayParityTests
 {
     [Fact]
+    public void CrossReferenceCodeTogglePreservesTargetAndCachedResult()
+    {
+        var reference = Run.CrossReferenceFieldRun(
+            new(CrossRefFieldKind.PageRef, "_Ref2", CrossRefInsertAs.PageNumber, true), "9");
+        var document = TextDocument.CreateEmpty();
+        document.Blocks.Clear();
+        document.Blocks.Add(new Paragraph { Runs = { new Run("See "), reference } });
+        var view = new DocumentView();
+        view.LoadDocument(document);
+        view.MoveCaretToBlockForTest(0, 5);
+        view.ToggleFieldCodeAtCaret();
+        reference.FieldCodeVisible.Should().BeTrue();
+        DocumentFieldDisplayPlanner.ResolveCrossReferenceCode(reference.CrossReference!).Should().Be("{ PAGEREF _Ref2 \\h }");
+        view.ToggleFieldCodes();
+        reference.FieldCodeVisible.Should().BeFalse();
+        reference.Text.Should().Be("9");
+    }
+
+    [Fact]
     public void UpdateFieldAtCaret_RecalculatesOnlyTheSelectedTableFormula()
     {
         var table = Table.Create(2, 2);
