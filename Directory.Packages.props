@@ -8,7 +8,7 @@
     <!-- HTML/MHTML reading (FreeW.Core.IO HtmlFileAdapter/MhtmlFileAdapter): AngleSharp = HTML5 DOM
          parser/tree-construction; MimeKit = multipart/related MIME (MHTML) wrapper. Both MIT. -->
     <PackageVersion Include="AngleSharp" Version="1.11.2" />
-    <PackageVersion Include="MimeKit" Version="4.17.0" />
+    <PackageVersion Include="MimeKit" Version="5.2.0" />
     <!-- Legacy binary Word (.doc/.dot) read-only import via transcode to in-memory .docx (MIT). -->
     <PackageVersion Include="DocSharp.Binary.Doc" Version="0.21.0" />
     <PackageVersion Include="DocSharp.Binary.Common" Version="0.21.0" />
