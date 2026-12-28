@@ -11,6 +11,8 @@ This log tracks focused functionality and rendering checks of the Avalonia FreeX
 
 ## Executed checks
 
+- 2026-12-28: Chart layout measures custom label runs with their authored font sizes and emphasis before positioning labels. Focused layout and Avalonia rendering checks cover mixed-size multiline labels. Native Windows comparison remains open. No WPF tests ran.
+
 - 2026-12-28: Custom chart data labels retain DrawingML run fonts, emphasis, colors and decorations in Avalonia and PDF. Focused rendering checks cover mixed styles and line breaks. Native Windows comparison remains open. No WPF tests ran.
 
 - 2026-12-28: Quick Analysis totals select the last formula destination in the active area when table headers or totals rows are excluded. Focused session checks cover selection and undo. No WPF tests ran.
