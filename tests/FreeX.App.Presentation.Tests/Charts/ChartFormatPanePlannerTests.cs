@@ -361,6 +361,40 @@ public sealed class ChartFormatPanePlannerTests
     }
 
     [Fact]
+    public void Surface_band_dialog_stages_all_edits_without_mutating_other_bands_or_theme_colors()
+    {
+        var chart = Column();
+        chart.Type = ChartType.ThreeDSurface;
+        var theme = new WorkbookThemeColorReference(WorkbookThemeColorSlot.Accent2);
+        var original = new ChartSurfaceFormatModel { BorderThemeColor = theme, BorderThickness = 1 };
+        chart.SurfaceBandFormats =
+        [
+            new ChartSurfaceBandFormatModel(1, original),
+            new ChartSurfaceBandFormatModel(3, new ChartSurfaceFormatModel { NoFill = true }),
+        ];
+        var element = ChartElementRef.ForSurfaceBand(1);
+
+        ChartFormatPanePlanner.TryPlanSurfaceBandEdits(chart, element,
+            [(ChartFormatPanePlanner.RowSurfaceBandFillColor, "#123456"),
+             (ChartFormatPanePlanner.RowSurfaceBandBorderWidth, "2.5")], out var options).Should().BeTrue();
+        var formats = options!.SurfaceBandFormats!;
+        var edited = formats.Single(band => band.Index == 1).Format;
+        edited.FillColor.Should().Be(new CellColor(0x12, 0x34, 0x56));
+        edited.BorderThemeColor.Should().Be(theme);
+        edited.BorderThickness.Should().Be(2.5);
+        formats.Should().Contain(band => band.Index == 3 && band.Format.NoFill);
+        original.FillColor.Should().BeNull();
+        original.BorderThickness.Should().Be(1);
+
+        ChartFormatPanePlanner.TryPlanSurfaceBandEdits(chart, element,
+            [(ChartFormatPanePlanner.RowSurfaceBandFillColor, "#123456"),
+             (ChartFormatPanePlanner.RowSurfaceBandBorderWidth, "invalid")], out var invalid).Should().BeFalse();
+        invalid.Should().BeNull();
+        ChartFormatPanePlanner.TryPlanSurfaceBandEdits(chart, element, [], out var unchanged).Should().BeTrue();
+        unchanged.Should().BeNull();
+    }
+
+    [Fact]
     public void Surface_band_no_fill_clears_only_the_fill_and_invalid_colors_are_rejected()
     {
         var chart = Column();
