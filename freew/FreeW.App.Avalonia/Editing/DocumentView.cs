@@ -16198,7 +16198,7 @@ public sealed partial class DocumentView : Control
                     ? ResolveNoteBodyMarkDisplayNumber(_doc, endnoteId, isFootnote: false)
                 : run.ComplexField is not null
                 ? BuildBodyComplexFieldDisplayPlan(blockIndex, run).Text
-                : run.FieldKind != RunFieldKind.None || run.TableFormula is not null
+                : run.FieldKind != RunFieldKind.None || run.TableFormula is not null || run.CrossReference is not null
                     ? ResolveSimpleFieldDisplayText(run)
                     : run.Text;
             var elementStarts = CellTextSourceBoundary.GraphemeStarts(text);
@@ -30814,7 +30814,7 @@ public sealed partial class DocumentView : Control
         var fields = SelectedOrCurrentFieldRuns();
         var complex = fields.Where(run => run.ComplexField is not null).Select(run => run.ComplexField!).ToArray();
         var changed = complex.Length > 0 && ReferenceEdits.ToggleComplexFieldCodes(complex).Applied;
-        foreach (var run in fields.Where(run => run.ComplexField is null && (run.FieldKind != RunFieldKind.None || run.TableFormula is not null)))
+        foreach (var run in fields.Where(run => run.ComplexField is null && (run.FieldKind != RunFieldKind.None || run.TableFormula is not null || run.CrossReference is not null)))
         {
             run.FieldCodeVisible = !run.FieldCodeVisible;
             changed = true;
@@ -30984,7 +30984,7 @@ public sealed partial class DocumentView : Control
 
             var displayLength = run.ComplexField is not null
                 ? BuildBodyComplexFieldDisplayPlan(blockIndex, run).Text.Length
-                : run.FieldKind != RunFieldKind.None || run.TableFormula is not null
+                : run.FieldKind != RunFieldKind.None || run.TableFormula is not null || run.CrossReference is not null
                     ? ResolveSimpleFieldDisplayText(run).Length
                     : run.Text.Length;
             if ((run.FieldKind != RunFieldKind.None || run.TableFormula is not null || (includeCrossReference && run.CrossReference is not null))
@@ -31282,7 +31282,7 @@ public sealed partial class DocumentView : Control
 
             var displayLength = run.ComplexField is not null
                 ? BuildBodyComplexFieldDisplayPlan(blockIndex, run).Text.Length
-                : run.FieldKind != RunFieldKind.None || run.TableFormula is not null ? ResolveSimpleFieldDisplayText(run).Length : run.Text.Length;
+                : run.FieldKind != RunFieldKind.None || run.TableFormula is not null || run.CrossReference is not null ? ResolveSimpleFieldDisplayText(run).Length : run.Text.Length;
             if (IsTargetField(run, includeSimple)
                 && displayOffset < rangeEnd
                 && displayOffset + displayLength > rangeStart)
@@ -31634,8 +31634,10 @@ public sealed partial class DocumentView : Control
         run.FieldCodeVisible
             ? run.TableFormula is { } formula
                 ? DocumentFieldDisplayPlanner.ResolveFormulaCode(formula)
-                : DocumentFieldDisplayPlanner.ResolveCode(run.FieldKind)
-            : run.TableFormula is not null ? run.Text : ResolveSimpleField(run);
+                : run.CrossReference is { } reference
+                    ? DocumentFieldDisplayPlanner.ResolveCrossReferenceCode(reference)
+                    : DocumentFieldDisplayPlanner.ResolveCode(run.FieldKind)
+            : run.TableFormula is not null || run.CrossReference is not null ? run.Text : ResolveSimpleField(run);
 
     /// <summary>
     /// AV-INSERT2: Insert an inline equation at the caret (Word's Insert &gt; Equation). The equation is
@@ -34568,7 +34570,7 @@ public sealed partial class DocumentView : Control
                 if (displayPlan.IsFieldCode)
                     displayFormatting = displayFormatting with { ColorHex = ComplexFieldDisplayPlanner.FieldCodeColorHex };
             }
-            else if (run.FieldKind != RunFieldKind.None || run.TableFormula is not null)
+            else if (run.FieldKind != RunFieldKind.None || run.TableFormula is not null || run.CrossReference is not null)
             {
                 // A simple DATE/TIME/PAGE/AUTHOR/FILENAME/NUMPAGES/... field (Insert > Header & Footer >
                 // Page Number, Insert > Quick Parts > Date, Quick Parts > Document Property). Unlike
