@@ -33,6 +33,16 @@ public partial class MainWindow
                 });
     }
 
+    /// <summary>Design ▸ Grand Totals / Subtotals / Report Layout / Blank Rows menu items, as in Excel.</summary>
+    private void PivotDesignMenuItem_Click(string commandId)
+    {
+        if (TryGetActivePivotTable(out var sheet, out var pivotTable) &&
+            PivotDesignMenuPlanner.Apply(commandId, PivotOptionsPlanner.CaptureDesignValues(pivotTable)) is { } values)
+        {
+            ApplyPivotDesignOptions(sheet, pivotTable, values);
+        }
+    }
+
     private void PivotStyleGalleryBtn_Click(object sender, RoutedEventArgs e)
     {
         ShowPivotStyleGalleryDialog();
