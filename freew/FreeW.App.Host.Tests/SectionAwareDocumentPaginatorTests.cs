@@ -31,8 +31,8 @@ public sealed class SectionAwareDocumentPaginatorTests
         var flow = new FlowDocument { PagePadding = new Thickness(20) };
         if (table)
         {
-            var cell = new TableCell(new WpfParagraph(new WpfRun("Cell"))) { Padding = new Thickness(20) };
-            var row = new TableRow();
+            var cell = new System.Windows.Documents.TableCell(new WpfParagraph(new WpfRun("Cell"))) { Padding = new Thickness(20) };
+            var row = new System.Windows.Documents.TableRow();
             row.Cells.Add(cell);
             var group = new TableRowGroup();
             group.Rows.Add(row);
