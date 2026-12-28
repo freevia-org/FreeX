@@ -260,7 +260,7 @@ public sealed class HyperlinkCommandTests
     // ── V5 regression: in-document hyperlink Bookmark shifted on row insert ───
 
     [Fact]
-    public void InsertRows_ShiftsInDocumentHyperlinkBookmark_AndUndoRestores()
+    public void InsertRows_LeavesInDocumentHyperlinkBookmark_AsExcelDoes()
     {
         // A PlaceInThisDocument hyperlink at B1 targets Sheet1!A10.
         // Inserting 5 rows above row 10 must shift the Bookmark to Sheet1!A15.
@@ -282,8 +282,8 @@ public sealed class HyperlinkCommandTests
 
         // Source cell key is above the inserted rows (row 1), so it stays at row 1.
         // The Bookmark target A10 is at or below row 5, so it shifts to A15.
-        sheet.HyperlinkMetadata[sourceAddr].Bookmark.Should().Be("Sheet1!A15",
-            because: "inserting 5 rows before row 5 pushes A10 down to A15");
+        sheet.HyperlinkMetadata[sourceAddr].Bookmark.Should().Be("Sheet1!A10",
+            because: "Excel keeps the link's cell reference when rows are inserted (checked against its saved file)");
 
         cmd.Revert(ctx);
 

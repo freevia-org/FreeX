@@ -72,9 +72,14 @@ internal static partial class XlsxAdvancedConditionalFormatWriter
             HasDifferentialFont(style)
                 ? new XElement(
                     workbookNs + "font",
-                    style.Bold != def.Bold ? new XElement(workbookNs + "b") : null,
-                    style.Italic != def.Italic ? new XElement(workbookNs + "i") : null,
-                    style.Strikethrough != def.Strikethrough ? new XElement(workbookNs + "strike") : null,
+                    // An explicit off toggle (<b val="0"/>) turns bold off on a bold cell, so it is
+                    // written back rather than dropped.
+                    style.Bold != def.Bold ? new XElement(workbookNs + "b")
+                        : style.DxfBold == false ? new XElement(workbookNs + "b", new XAttribute("val", "0")) : null,
+                    style.Italic != def.Italic ? new XElement(workbookNs + "i")
+                        : style.DxfItalic == false ? new XElement(workbookNs + "i", new XAttribute("val", "0")) : null,
+                    style.Strikethrough != def.Strikethrough ? new XElement(workbookNs + "strike")
+                        : style.DxfStrikethrough == false ? new XElement(workbookNs + "strike", new XAttribute("val", "0")) : null,
                     style.Underline != def.Underline || style.DoubleUnderline != def.DoubleUnderline
                         ? style.DoubleUnderline
                             ? new XElement(workbookNs + "u", new XAttribute("val", "double"))
@@ -333,6 +338,9 @@ internal static partial class XlsxAdvancedConditionalFormatWriter
         var def = CellStyle.Default;
         return style.Bold != def.Bold ||
             style.Italic != def.Italic ||
+            style.DxfBold == false ||
+            style.DxfItalic == false ||
+            style.DxfStrikethrough == false ||
             style.Underline != def.Underline ||
             style.DoubleUnderline != def.DoubleUnderline ||
             style.Strikethrough != def.Strikethrough ||
