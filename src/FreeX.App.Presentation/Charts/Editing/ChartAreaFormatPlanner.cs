@@ -364,6 +364,27 @@ public static class ChartAreaFormatPlanner
     private static double ClampFiniteOrDefault(double value, double fallback, double min, double max) =>
         Math.Clamp(double.IsFinite(value) ? value : fallback, min, max);
 
+    /// <summary>Projects only changed legend fields, preserving other areas and untouched theme references.</summary>
+    public static ChartLayoutOptions PlanLegend(ChartModel chart, ChartAreaFormatInput input)
+    {
+        var original = Read(chart);
+        var edited = Normalize(input);
+        return new ChartLayoutOptions
+        {
+            ShowLegend = edited.ShowLegend != original.ShowLegend ? edited.ShowLegend : null,
+            LegendPosition = edited.LegendPosition != original.LegendPosition ? edited.LegendPosition : null,
+            LegendOverlay = edited.LegendOverlay != original.LegendOverlay ? edited.LegendOverlay : null,
+            LegendTextColor = edited.LegendTextColor != original.LegendTextColor ? edited.LegendTextColor : null,
+            LegendFillColor = edited.LegendFillColor != original.LegendFillColor ? edited.LegendFillColor : null,
+            LegendBorderColor = edited.LegendBorderColor != original.LegendBorderColor ? edited.LegendBorderColor : null,
+            ClearLegendTextColor = edited.LegendTextColor is null && original.LegendTextColor is not null,
+            ClearLegendFillColor = edited.LegendFillColor is null && original.LegendFillColor is not null,
+            ClearLegendBorderColor = edited.LegendBorderColor is null && original.LegendBorderColor is not null,
+            LegendBorderThickness = edited.LegendBorderThickness != original.LegendBorderThickness ? edited.LegendBorderThickness : null,
+            LegendFontSize = edited.LegendFontSize != original.LegendFontSize ? edited.LegendFontSize : null,
+        };
+    }
+
     /// <summary>
     /// Builds the <see cref="ChartLayoutOptions"/> delta for the edited chart-area / plot-area format and
     /// legend. Fill colors are passed through (null leaves the existing fill untouched in Core); the

@@ -12,6 +12,7 @@ namespace FreeX.App.Host;
 
 public sealed class ChartAreaLegendDialog : Window
 {
+    private readonly bool _legendOnly;
     private readonly TextBox _chartAreaFillBox = new();
     private readonly TextBox _plotAreaFillBox = new();
     private readonly TextBox _plotAreaBorderBox = new();
@@ -27,12 +28,13 @@ public sealed class ChartAreaLegendDialog : Window
 
     public ChartAreaFormatInput Result { get; private set; }
 
-    public ChartAreaLegendDialog(ChartModel chart)
+    public ChartAreaLegendDialog(ChartModel chart, bool legendOnly = false)
     {
+        _legendOnly = legendOnly;
         Result = ChartAreaFormatPlanner.Read(chart);
-        Title = UiText.Get("ChartAreaLegend_Title");
+        Title = UiText.Get(legendOnly ? "ChartAreaLegend_LegendGroup" : "ChartAreaLegend_Title");
         Width = ChartAreaFormatPlanner.DialogWidth;
-        Height = ChartAreaFormatPlanner.DialogHeight;
+        Height = legendOnly ? 420 : ChartAreaFormatPlanner.DialogHeight;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         ResizeMode = ResizeMode.NoResize;
         ShowInTaskbar = false;
@@ -45,6 +47,7 @@ public sealed class ChartAreaLegendDialog : Window
     private StackPanel CreateContent()
     {
         var root = ChartDialogHelpers.DialogStack();
+        if (!_legendOnly)
         {
             var section = ChartAreaFormatPlanner.GetFillLineSection();
             var stack = new StackPanel();
@@ -91,6 +94,12 @@ public sealed class ChartAreaLegendDialog : Window
 
     private void FocusInitialKeyboardTarget()
     {
+        if (_legendOnly)
+        {
+            _legendPositionBox.Focus();
+            Keyboard.Focus(_legendPositionBox);
+            return;
+        }
         _chartAreaFillBox.Focus();
         _chartAreaFillBox.SelectAll();
         Keyboard.Focus(_chartAreaFillBox);
