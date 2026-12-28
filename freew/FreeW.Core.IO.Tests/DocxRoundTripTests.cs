@@ -6,6 +6,19 @@ namespace FreeW.Core.IO.Tests;
 
 public class DocxRoundTripTests
 {
+    [Theory]
+    [InlineData(EndnotePlacement.SectionEnd)]
+    [InlineData(EndnotePlacement.DocumentEnd)]
+    public void EndnotePlacement_RoundTripsWithoutBecomingFootnotePlacement(EndnotePlacement placement)
+    {
+        var document = TextDocument.CreateEmpty();
+        document.EndnoteNumbering.EndnotePlacement = placement;
+        var copy = RoundTrip(document);
+        copy.EndnoteNumbering.EndnotePlacement.Should().Be(placement);
+        copy.EndnoteNumbering.Placement.Should().BeNull();
+        copy.FootnoteNumbering.Placement.Should().BeNull();
+    }
+
     [Fact]
     public void FootnotePlacement_RoundTripsDocumentAndSectionOverrides()
     {

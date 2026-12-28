@@ -525,12 +525,21 @@ public static partial class DocxReader
     /// </summary>
     private static void ReadNoteNumberingOptions(XElement pr, NoteNumberingOptions options)
     {
-        options.Placement = pr.Element(W + "pos")?.Attribute(W + "val")?.Value switch
-        {
-            "beneathText" => FootnotePlacement.BeneathText,
-            "pageBottom" => FootnotePlacement.PageBottom,
-            _ => null
-        };
+        var position = pr.Element(W + "pos")?.Attribute(W + "val")?.Value;
+        if (pr.Name == W + "endnotePr")
+            options.EndnotePlacement = position switch
+            {
+                "sectEnd" => EndnotePlacement.SectionEnd,
+                "docEnd" => EndnotePlacement.DocumentEnd,
+                _ => null
+            };
+        else
+            options.Placement = position switch
+            {
+                "beneathText" => FootnotePlacement.BeneathText,
+                "pageBottom" => FootnotePlacement.PageBottom,
+                _ => null
+            };
         if (pr.Element(W + "numFmt") is { } numFmt && numFmt.Attribute(W + "val")?.Value is { } token)
         {
             var format = NoteNumberFormatFromOoxml(token);

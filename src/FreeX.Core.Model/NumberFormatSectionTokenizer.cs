@@ -44,7 +44,8 @@ public static class NumberFormatSectionTokenizer
             {
                 inQuote = !inQuote;
             }
-            else if (character == '\\' && !inQuote && index + 1 < format.Length)
+            // Escape, spacing and fill directives each consume the next character.
+            else if (character is '\\' or '_' or '*' && !inQuote && !inBracket && index + 1 < format.Length)
             {
                 index++;
             }
