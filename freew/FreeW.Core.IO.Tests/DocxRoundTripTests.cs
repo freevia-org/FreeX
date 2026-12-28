@@ -19,6 +19,27 @@ public class DocxRoundTripTests
     }
 
     [Theory]
+    [InlineData(EndnotePlacement.SectionEnd, "sectEnd")]
+    [InlineData(EndnotePlacement.DocumentEnd, "docEnd")]
+    public void SectionEndnotePlacement_RoundTripsWithoutBecomingFootnotePlacement(EndnotePlacement placement, string token)
+    {
+        var document = TextDocument.CreateEmpty();
+        document.EndnoteNumbering.EndnotePlacement = EndnotePlacement.DocumentEnd;
+        ((Paragraph)document.Blocks[0]).SectionBreak = new Section(new PageSettings
+        {
+            EndnoteNumbering = new SectionNoteNumbering { EndnotePlacement = placement }
+        });
+        var copy = RoundTrip(document);
+        var section = copy.Sections[0].Page.EndnoteNumbering!;
+        section.EndnotePlacement.Should().Be(placement);
+        section.Placement.Should().BeNull();
+        section.Resolve(copy.EndnoteNumbering).EndnotePlacement.Should().Be(placement);
+        XNamespace w = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+        WriteDocumentXml(document).Descendants(w + "sectPr").First().Element(w + "endnotePr")!
+            .Element(w + "pos")!.Attribute(w + "val")!.Value.Should().Be(token);
+    }
+
+    [Theory]
     [InlineData(EndnotePlacement.SectionEnd)]
     [InlineData(EndnotePlacement.DocumentEnd)]
     public void EndnotePlacement_RoundTripsWithoutBecomingFootnotePlacement(EndnotePlacement placement)

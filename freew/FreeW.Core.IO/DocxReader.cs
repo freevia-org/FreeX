@@ -574,9 +574,9 @@ public static partial class DocxReader
                 ? (int?)value : null;
             var restart = pr.Element(W + "numRestart")?.Attribute(W + "val") is not null
                 ? (NoteNumberRestart?)options.NumberRestart : null;
-            return format is null && start is null && restart is null && options.Placement is null ? null
+            return format is null && start is null && restart is null && options.Placement is null && options.EndnotePlacement is null ? null
                 : new SectionNoteNumbering(format, start, restart)
-                { FormatSource = options.FormatSource, Placement = options.Placement };
+                { FormatSource = options.FormatSource, Placement = options.Placement, EndnotePlacement = options.EndnotePlacement };
         }
     }
 

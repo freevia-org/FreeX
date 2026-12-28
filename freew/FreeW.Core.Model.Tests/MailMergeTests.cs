@@ -4,6 +4,16 @@ namespace FreeW.Core.Model.Tests;
 
 public class MailMergeTests
 {
+    [Fact]
+    public void SnapshotTemplate_PreservesEndnotePlacement()
+    {
+        var document = TextDocument.CreateEmpty();
+        document.EndnoteNumbering.EndnotePlacement = EndnotePlacement.SectionEnd;
+        var copy = MailMerge.SnapshotTemplate(document);
+        copy.EndnoteNumbering.EndnotePlacement.Should().Be(EndnotePlacement.SectionEnd);
+        copy.EndnoteNumbering.Should().NotBeSameAs(document.EndnoteNumbering);
+    }
+
     [Theory]
     [InlineData("FirstName", " MERGEFIELD FirstName \\* MERGEFORMAT ")]
     [InlineData("Postal Code", " MERGEFIELD \"Postal Code\" \\* MERGEFORMAT ")]
