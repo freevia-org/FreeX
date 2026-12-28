@@ -419,7 +419,11 @@ public sealed class MoveRangeCommand : IWorkbookCommand, IAffectedCellsCommand, 
         if (!isCrossSheet)
         {
             var moveOp = CreateMoveRangeOp(sourceSheet, _sourceRange, _destination);
-            RowColumnShiftHelpers.RewriteAllFormulas(ctx.Workbook, moveOp, _formulaSnapshot);
+            RowColumnShiftHelpers.RewriteAllFormulas(ctx.Workbook, CreateOverwriteRangeOp(destSheet, targetRange, _sourceRange), _formulaSnapshot);
+            var movedFormulaSnapshot = new Dictionary<CellAddress, string>();
+            RowColumnShiftHelpers.RewriteAllFormulas(ctx.Workbook, moveOp, movedFormulaSnapshot);
+            foreach (var (address, formula) in movedFormulaSnapshot)
+                _formulaSnapshot.TryAdd(address, formula);
             _namedFormulaSnapshot = [];
             _scopedNamedFormulaSnapshot = [];
             RowColumnShiftHelpers.RewriteNamedFormulas(ctx.Workbook, moveOp, _namedFormulaSnapshot, _scopedNamedFormulaSnapshot);
@@ -452,7 +456,11 @@ public sealed class MoveRangeCommand : IWorkbookCommand, IAffectedCellsCommand, 
                 _sourceRange.End.Col,
                 rowDelta,
                 colDelta);
-            RewriteAllFormulasCrossSheet(ctx.Workbook, crossOp, _formulaSnapshot);
+            RowColumnShiftHelpers.RewriteAllFormulas(ctx.Workbook, CreateOverwriteRangeOp(destSheet, targetRange, keep: null), _formulaSnapshot);
+            var movedFormulaSnapshot = new Dictionary<CellAddress, string>();
+            RewriteAllFormulasCrossSheet(ctx.Workbook, crossOp, movedFormulaSnapshot);
+            foreach (var (address, formula) in movedFormulaSnapshot)
+                _formulaSnapshot.TryAdd(address, formula);
             _chartVerbatimSnapshot = RowColumnShiftHelpers.CaptureChartVerbatimFormulas(ctx.Workbook);
             RewriteChartFormulasCrossSheet(ctx.Workbook, crossOp);
             _namedFormulaSnapshot = [];
@@ -995,6 +1003,19 @@ public sealed class MoveRangeCommand : IWorkbookCommand, IAffectedCellsCommand, 
 
         return result ?? [];
     }
+
+    /// <summary>
+    /// Excel (COM-verified): formulas that pointed at the cells a cut-and-paste writes over get #REF!
+    /// (or lose that edge of a range) before the moved cells' own references follow them.
+    /// </summary>
+    private static OverwriteRangeOp CreateOverwriteRangeOp(Sheet destinationSheet, GridRange target, GridRange? keep) =>
+        new(destinationSheet.Name, target.Start.Row, target.Start.Col, target.End.Row, target.End.Col)
+        {
+            KeepStartRow = keep?.Start.Row ?? 0,
+            KeepStartCol = keep?.Start.Col ?? 0,
+            KeepEndRow = keep?.End.Row ?? 0,
+            KeepEndCol = keep?.End.Col ?? 0,
+        };
 
     private static MoveRangeOp CreateMoveRangeOp(Sheet sheet, GridRange sourceRange, CellAddress destination)
     {
