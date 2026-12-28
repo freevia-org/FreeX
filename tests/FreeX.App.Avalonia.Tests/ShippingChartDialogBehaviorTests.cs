@@ -368,6 +368,26 @@ public sealed class ShippingChartDialogBehaviorTests
     }, ChartType.Line);
 
     [Fact]
+    public Task LegendPane_FormatsDefaultsWithoutChangingEntryOverrides() => Run(async f =>
+    {
+        f.Chart.LegendEntries = [new ChartLegendEntryModel(0, null, TextBold: false)];
+        var type = typeof(ShippingMainWindow);
+        var legend = new ChartElementRef(ChartElementKind.Legend);
+        type.GetField("_selectedChartElement", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(f.Window, legend);
+        type.GetField("_selectedChartElementChartId", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(f.Window, f.Chart.Id);
+        type.GetMethod("ShowChartFormatPane", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(f.Window, [f.Chart, legend]);
+        var body = (StackPanel)type.GetField("_chartFormatPaneBody", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(f.Window)!;
+        var before = f.Capture();
+        body.Children.OfType<CheckBox>().ElementAt(2).IsChecked = true;
+        await f.AssertHistoryAndRoundTripAsync(before, 1, chart =>
+        {
+            chart.LegendBold.Should().BeTrue();
+            ChartLegendTextStyle.Bold(chart, ChartLegendTextStyle.Entry(chart, 0)).Should().BeFalse();
+            ChartLegendTextStyle.Bold(chart, ChartLegendTextStyle.Entry(chart, 1)).Should().BeTrue();
+        });
+    }, ChartType.Line);
+
+    [Fact]
     public Task LegendEntryPane_FormatsOnlyTheSelectedEntry() => Run(async f =>
     {
         f.Chart.LegendEntries = [new ChartLegendEntryModel(0, null, TextItalic: true)];
