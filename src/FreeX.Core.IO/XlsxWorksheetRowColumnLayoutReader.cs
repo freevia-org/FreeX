@@ -257,8 +257,12 @@ internal static class XlsxWorksheetRowColumnLayoutReader
                     continue;
                 }
 
+                // A row Excel auto-fitted (ht without customHeight) also needs the source row merged
+                // back on save, or it is rebuilt as a fixed-height row.
                 if (detectPreservableSourceSheetDataMetadata &&
-                    HasNativeOnlyLocalAttributes(reader, ModeledRowAttributes))
+                    (HasNativeOnlyLocalAttributes(reader, ModeledRowAttributes) ||
+                     reader.GetAttribute("ht") is not null &&
+                     !XlsxWorksheetXmlValueParser.IsTruthy(reader.GetAttribute("customHeight"))))
                 {
                     hasPreservableSourceSheetDataMetadata = true;
                 }
@@ -737,7 +741,7 @@ internal static class XlsxWorksheetRowColumnLayoutReader
             _ => true
         };
 
-    private static bool TryReadRowHeight(string? rawHeight, string? rawCustomHeight, out double height)
+    internal static bool TryReadRowHeight(string? rawHeight, string? rawCustomHeight, out double height)
     {
         height = 0;
         if (XlsxWorksheetXmlValueParser.ParsePositiveFiniteDouble(rawHeight) is not { } xlsxHeight || xlsxHeight <= 0)
