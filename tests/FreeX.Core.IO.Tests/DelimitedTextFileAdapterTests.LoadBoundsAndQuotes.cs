@@ -17,9 +17,11 @@ public sealed partial class DelimitedTextFileAdapterTests
         fields[CellAddress.MaxCol] = "overflow";
         using var stream = new MemoryStream(Encoding.UTF8.GetBytes(string.Join('\t', fields)));
 
-        var workbook = adapter.Load(stream);
+        var result = adapter.LoadWithWarnings(stream);
+        var workbook = result.Workbook;
         var sheet = workbook.Sheets.Single();
 
+        result.Warnings.Should().ContainSingle().Which.Should().Contain("Columns beyond");
         sheet.GetValue(new CellAddress(sheet.Id, 1, CellAddress.MaxCol)).Should().Be(new TextValue("last"));
         sheet.GetCell(new CellAddress(sheet.Id, 1, CellAddress.MaxCol + 1)).Should().BeNull();
     }
@@ -35,11 +37,26 @@ public sealed partial class DelimitedTextFileAdapterTests
         builder.AppendLine("overflow");
         using var stream = new MemoryStream(Encoding.UTF8.GetBytes(builder.ToString()));
 
-        var workbook = adapter.Load(stream);
+        var result = adapter.LoadWithWarnings(stream);
+        var workbook = result.Workbook;
         var sheet = workbook.Sheets.Single();
 
+        result.Warnings.Should().ContainSingle().Which.Should().Contain("Rows beyond");
         sheet.GetValue(new CellAddress(sheet.Id, CellAddress.MaxRow, 1)).Should().Be(new TextValue("last"));
         sheet.GetCell(new CellAddress(sheet.Id, CellAddress.MaxRow + 1, 1)).Should().BeNull();
+    }
+
+    [Fact]
+    public void LoadWithWarnings_ExactColumnLimitDoesNotReportTruncation()
+    {
+        var adapter = new DelimitedTextFileAdapter(".tsv", "Tab-separated values", '\t');
+        using var stream = new MemoryStream(Encoding.UTF8.GetBytes(new string('\t', (int)CellAddress.MaxCol - 1) + "last"));
+
+        var result = adapter.LoadWithWarnings(stream);
+
+        result.Warnings.Should().BeEmpty();
+        var sheet = result.Workbook.Sheets.Single();
+        sheet.GetValue(new CellAddress(sheet.Id, 1, CellAddress.MaxCol)).Should().Be(new TextValue("last"));
     }
 
     [Fact]
