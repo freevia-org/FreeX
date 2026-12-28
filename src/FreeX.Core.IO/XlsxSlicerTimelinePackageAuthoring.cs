@@ -143,6 +143,79 @@ internal static class XlsxSlicerTimelinePackageAuthoring
             relationshipId);
     }
 
+    private const string TableSlicerCachesWorkbookExtensionUri = "{46BE6895-7355-4a93-B00E-2C351335B9C9}";
+    private static readonly XNamespace X15Ns = "http://schemas.microsoft.com/office/spreadsheetml/2010/11/main";
+
+    /// <summary>
+    /// Lists a slicer cache in workbook.xml. A PivotTable slicer cache belongs in the x14
+    /// slicerCaches extension; a table slicer cache (one holding x15:tableSlicerCache) belongs only
+    /// in the x15 slicerCaches extension. Excel discards a table slicer cache it finds in the x14
+    /// list, repairing the file on open.
+    /// </summary>
+    public static void EnsureSlicerCacheWorkbookRef(
+        ZipArchive archive,
+        XDocument workbookXml,
+        XNamespace x14Ns,
+        string x14ExtensionUri,
+        string cachePath,
+        string relationshipId)
+    {
+        if (!IsTableSlicerCache(archive, cachePath))
+        {
+            EnsureWorkbookExtensionRef(workbookXml, x14Ns, "x14", x14ExtensionUri, "slicerCaches", "slicerCache", relationshipId);
+            return;
+        }
+
+        var root = workbookXml.Root;
+        if (root is null)
+            return;
+
+        // Take it out of the PivotTable list if an earlier save put it there.
+        foreach (var extension in root.Element(WorkbookNs + "extLst")?.Elements(WorkbookNs + "ext").ToList() ?? [])
+        {
+            if (!string.Equals(extension.Attribute("uri")?.Value, x14ExtensionUri, StringComparison.OrdinalIgnoreCase))
+                continue;
+            extension.Descendants(x14Ns + "slicerCache")
+                .Where(element => string.Equals(element.Attribute(RelNs + "id")?.Value, relationshipId, StringComparison.OrdinalIgnoreCase))
+                .Remove();
+            if (!extension.Descendants(x14Ns + "slicerCache").Any())
+                extension.Remove();
+        }
+
+        EnsureNamespace(root, "r", RelNs);
+        EnsureNamespace(root, "x15", X15Ns);
+        AddIgnorablePrefix(root, "x15");
+        var tableExtension = EnsureExtension(root, X15Ns, "x15", TableSlicerCachesWorkbookExtensionUri);
+        var container = tableExtension.Element(X15Ns + "slicerCaches");
+        if (container is null)
+        {
+            container = new XElement(X15Ns + "slicerCaches", new XAttribute(XNamespace.Xmlns + "x14", x14Ns.NamespaceName));
+            tableExtension.Add(container);
+        }
+
+        if (!container.Elements(x14Ns + "slicerCache").Any(element =>
+                string.Equals(element.Attribute(RelNs + "id")?.Value, relationshipId, StringComparison.OrdinalIgnoreCase)))
+        {
+            container.Add(new XElement(x14Ns + "slicerCache", new XAttribute(RelNs + "id", relationshipId)));
+        }
+    }
+
+    private static bool IsTableSlicerCache(ZipArchive archive, string cachePath)
+    {
+        try
+        {
+            var entry = archive.GetEntry(cachePath);
+            if (entry is null)
+                return false;
+            var xml = XlsxPackageXmlEditor.LoadXml(entry);
+            return xml.Descendants(X15Ns + "tableSlicerCache").Any();
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
     public static void EnsureWorksheetExtensionRef(
         ZipArchive archive,
         string worksheetPath,

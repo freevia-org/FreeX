@@ -36,6 +36,7 @@ internal static class XlsxStructuredTableMetadataReader
                 pair => pair.Key,
                 StringComparer.OrdinalIgnoreCase);
             var tablesBySheetName = LoadTablesBySheetName(archive, sheetsByPath, workbookNs, relNs, packageRelNs);
+            XlsxStructuredTableDxfCarrier.Attach(archive, tablesBySheetName);
             return new StructuredTablePackageMetadata(tablesBySheetName);
         }
         catch
@@ -63,6 +64,7 @@ internal static class XlsxStructuredTableMetadataReader
                 worksheetPathsBySheetName,
                 tableRelationshipIdsBySheetName,
                 packageRelNs);
+            XlsxStructuredTableDxfCarrier.Attach(archive, tablesBySheetName);
             return new StructuredTablePackageMetadata(tablesBySheetName);
         }
         catch

@@ -37,6 +37,11 @@ internal sealed class Scenario
     /// with Excel's file ("save in Excel, reopen in FreeX"). Differences are reported as "reopen ..." file diffs.</summary>
     public bool ReopenInFreeX { get; set; }
 
+    /// <summary>Excel-authored seed: builders from <see cref="ExcelAuthoredSeeds"/> joined by '+'
+    /// (for example "sales+pivot"), run through Excel on the seed before either app opens it. Both
+    /// saved files are then also read back through Excel and compared ("excel reopen" diffs).</summary>
+    public string? ExcelBuild { get; set; }
+
     [JsonIgnore] public string SourcePath { get; set; } = "";
 
     public static readonly JsonSerializerOptions JsonOptions = new()

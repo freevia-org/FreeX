@@ -103,6 +103,12 @@ public sealed class ChartModel
     public ChartBlankDisplayMode BlankDisplayMode { get; set; } = ChartBlankDisplayMode.Gap;
     public bool ShowDataLabelsOverMaximum { get; set; }
     public bool AutoTitleDeleted { get; set; }
+
+    /// <summary>
+    /// The file said autoTitleDeleted="0": Excel then shows a single-series chart's series name as
+    /// its title. Without the element Excel shows no automatic title, so it is written back as read.
+    /// </summary>
+    public bool AutoTitleKept { get; set; }
     public bool ShowDataInHiddenRowsAndColumns { get; set; }
     public ChartProtectionModel? Protection { get; set; }
     public ChartPrintSettingsModel? PrintSettings { get; set; }

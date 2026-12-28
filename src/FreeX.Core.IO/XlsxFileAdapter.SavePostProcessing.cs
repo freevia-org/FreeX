@@ -72,6 +72,12 @@ public sealed partial class XlsxFileAdapter
             XlsxNamedRangeMapper.SaveToPackage(workbook, packageStream);
         }
 
+        if (XlsxPrintTitlesAbsoluteWriter.HasPrintTitles(workbook))
+        {
+            packageStream.Position = 0;
+            XlsxPrintTitlesAbsoluteWriter.Save(packageStream);
+        }
+
         if (featurePlan.HasNonDefaultDimensions)
         {
             packageStream.Position = 0;

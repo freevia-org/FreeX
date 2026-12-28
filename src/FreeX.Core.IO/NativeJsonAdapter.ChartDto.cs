@@ -47,6 +47,7 @@ public sealed partial class NativeJsonAdapter
         public ChartBlankDisplayMode BlankDisplayMode { get; set; } = ChartBlankDisplayMode.Gap;
         public bool ShowDataLabelsOverMaximum { get; set; }
         public bool AutoTitleDeleted { get; set; }
+        public bool AutoTitleKept { get; set; }
         public bool ShowDataInHiddenRowsAndColumns { get; set; }
         public ChartProtectionModel? Protection { get; set; }
         public ChartPrintSettingsModel? PrintSettings { get; set; }

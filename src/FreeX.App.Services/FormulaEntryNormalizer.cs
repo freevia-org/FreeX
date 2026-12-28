@@ -6,7 +6,8 @@ namespace FreeX.App.Services;
 /// The small corrections Excel applies to a formula as it is committed, before the formula is parsed:
 /// function names and A1 cell references are upper-cased (<c>=sum(a1:b2)</c> becomes
 /// <c>=SUM(A1:B2)</c>) and closing parentheses that are only missing at the end are added
-/// (<c>=SUM(A1:A3</c> becomes <c>=SUM(A1:A3)</c>). Text in string literals, quoted sheet names and
+/// (<c>=SUM(A1:A3</c> becomes <c>=SUM(A1:A3)</c>). Numbers take Excel's form (<c>2E3</c> becomes
+/// <c>2000</c>). Text in string literals, quoted sheet names and
 /// structured-reference brackets is left exactly as typed, as is spacing.
 /// </summary>
 public static class FormulaEntryNormalizer
@@ -52,11 +53,56 @@ public static class FormulaEntryNormalizer
                 continue;
             }
 
+            if ((char.IsAsciiDigit(c) || c == '.' && index + 1 < formula.Length && char.IsAsciiDigit(formula[index + 1])) &&
+                (index == 0 || !IsIdentifierPart(formula[index - 1]) && formula[index - 1] != '.'))
+            {
+                var end = ScanNumber(formula, index);
+                result.Append(CanonicalNumber(formula[index..end]));
+                index = end;
+                continue;
+            }
+
             result.Append(c);
             index++;
         }
 
         return result.ToString();
+    }
+
+    private static int ScanNumber(string text, int start)
+    {
+        var end = start;
+        while (end < text.Length && char.IsAsciiDigit(text[end])) end++;
+        if (end < text.Length && text[end] == '.')
+        {
+            end++;
+            while (end < text.Length && char.IsAsciiDigit(text[end])) end++;
+        }
+        if (end + 1 < text.Length && text[end] is 'e' or 'E')
+        {
+            var exponent = end + 1;
+            if (exponent < text.Length && text[exponent] is '+' or '-') exponent++;
+            if (exponent < text.Length && char.IsAsciiDigit(text[exponent]))
+            {
+                end = exponent;
+                while (end < text.Length && char.IsAsciiDigit(text[end])) end++;
+            }
+        }
+        return end;
+    }
+
+    /// <summary>
+    /// Excel stores a typed number in its own form: <c>2E3</c> becomes <c>2000</c>, <c>1.50</c>
+    /// <c>1.5</c> and <c>.5</c> <c>0.5</c>. A number whose plain form would need an exponent is
+    /// left as typed.
+    /// </summary>
+    private static string CanonicalNumber(string token)
+    {
+        if (!double.TryParse(token, System.Globalization.NumberStyles.Float,
+                System.Globalization.CultureInfo.InvariantCulture, out var value) || !double.IsFinite(value))
+            return token;
+        var plain = value.ToString("G15", System.Globalization.CultureInfo.InvariantCulture);
+        return plain.Contains('E') ? token : plain;
     }
 
     /// <summary>

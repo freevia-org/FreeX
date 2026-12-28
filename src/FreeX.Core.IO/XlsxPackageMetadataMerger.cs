@@ -1326,18 +1326,42 @@ internal static class XlsxPackageMetadataMerger
         XNamespace x14Ns = "http://schemas.microsoft.com/office/spreadsheetml/2009/9/main";
         XNamespace x15Ns = "http://schemas.microsoft.com/office/spreadsheetml/2010/11/main";
 
+        // A table slicer cache (x15:tableSlicerCache) is listed only in the x15 extension; Excel
+        // discards one it finds in the x14 (PivotTable) list and repairs the file.
+        bool IsTableSlicerCachePart(string targetPart)
+        {
+            try
+            {
+                var entry = targetIndex.Get(targetPart);
+                return entry is not null &&
+                    XlsxPackageXmlEditor.LoadXml(entry).Descendants(x15Ns + "tableSlicerCache").Any();
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
         var slicerCacheRelationshipIds = FindWorkbookRelationshipIds(
             relationshipsRoot,
             packageRelNs,
             SlicerCacheRelationshipType,
-            targetPart => targetPart.StartsWith("xl/slicerCaches/", StringComparison.OrdinalIgnoreCase));
+            targetPart => targetPart.StartsWith("xl/slicerCaches/", StringComparison.OrdinalIgnoreCase) &&
+                !IsTableSlicerCachePart(targetPart));
+        var tableSlicerCacheRelationshipIds = FindWorkbookRelationshipIds(
+            relationshipsRoot,
+            packageRelNs,
+            SlicerCacheRelationshipType,
+            targetPart => targetPart.StartsWith("xl/slicerCaches/", StringComparison.OrdinalIgnoreCase) &&
+                IsTableSlicerCachePart(targetPart));
         var timelineCacheRelationshipIds = FindWorkbookRelationshipIds(
             relationshipsRoot,
             packageRelNs,
             relationshipType => IsTimelineCache(relationshipType),
             targetPart => targetPart.StartsWith("xl/timelineCaches/", StringComparison.OrdinalIgnoreCase));
 
-        if (slicerCacheRelationshipIds.Count == 0 && timelineCacheRelationshipIds.Count == 0)
+        if (slicerCacheRelationshipIds.Count == 0 && timelineCacheRelationshipIds.Count == 0 &&
+            tableSlicerCacheRelationshipIds.Count == 0)
             return;
 
         var changed = false;
@@ -1358,6 +1382,35 @@ internal static class XlsxPackageMetadataMerger
             x14Ns + "slicerCaches",
             x14Ns + "slicerCache",
             slicerCacheRelationshipIds);
+        if (tableSlicerCacheRelationshipIds.Count > 0)
+        {
+            var tableIds = tableSlicerCacheRelationshipIds.ToHashSet(StringComparer.OrdinalIgnoreCase);
+            foreach (var pivotList in extensionList.Elements(workbookNs + "ext")
+                         .Where(element => string.Equals(element.Attribute("uri")?.Value, SlicerCachesWorkbookExtensionUri, StringComparison.OrdinalIgnoreCase))
+                         .ToList())
+            {
+                var stale = pivotList.Descendants(x14Ns + "slicerCache")
+                    .Where(element => tableIds.Contains(element.Attribute(relNs + "id")?.Value ?? ""))
+                    .ToList();
+                if (stale.Count == 0)
+                    continue;
+                stale.Remove();
+                if (!pivotList.Descendants(x14Ns + "slicerCache").Any())
+                    pivotList.Remove();
+                changed = true;
+            }
+
+            changed |= EnsureWorkbookRelationshipExtensionReferences(
+                extensionList,
+                workbookNs,
+                x15Ns,
+                relNs,
+                "{46BE6895-7355-4a93-B00E-2C351335B9C9}",
+                x15Ns + "slicerCaches",
+                x14Ns + "slicerCache",
+                tableSlicerCacheRelationshipIds);
+        }
+
         changed |= EnsureWorkbookRelationshipExtensionReferences(
             extensionList,
             workbookNs,
