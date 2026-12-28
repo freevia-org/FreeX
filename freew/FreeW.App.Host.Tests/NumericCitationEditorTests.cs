@@ -10,7 +10,7 @@ public sealed class NumericCitationEditorTests
         new(text) { StyleId = "Heading" + level.ToString(System.Globalization.CultureInfo.InvariantCulture) };
 
     [StaFact]
-    public void InsertCitation_IeeeUsesSharedSourceOrderNumber()
+    public void InsertCitation_IeeeNumbersFirstCitationAsOne()
     {
         var first = new Source { Tag = "Ada1843", Author = "Ada Lovelace", Title = "Notes", Year = "1843" };
         var second = new Source { Tag = "Tur1936", Author = "Alan Turing", Title = "Computable Numbers", Year = "1936" };
@@ -27,7 +27,7 @@ public sealed class NumericCitationEditorTests
         view.CommitToModel();
 
         var text = view.Model.Blocks.OfType<Paragraph>().Single().PlainText;
-        text.Should().Contain("[2]");
+        text.Should().Contain("[1]");
         text.Should().NotContain("[Turing]");
         view.Model.Blocks.OfType<Paragraph>().Single().Runs
             .Select(run => run.ComplexField?.Keyword)

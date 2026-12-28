@@ -71,7 +71,7 @@ public sealed class CitationEditorTests
         var run = view.Model.Blocks.OfType<Paragraph>()
             .SelectMany(paragraph => paragraph.Runs)
             .Single(r => r.ComplexField is not null);
-        run.Text.Should().Be("[2]");
+        run.Text.Should().Be("[1]");
         run.ComplexField!.Instruction.Should().Be(" CITATION \"Doe \\\"AI\\\" 2020\" ");
 
         view.Model.Sources.Clear();

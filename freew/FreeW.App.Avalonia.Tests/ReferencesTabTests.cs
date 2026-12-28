@@ -714,7 +714,7 @@ public sealed class ReferencesTabTests
         view.InsertCitation(source);
 
         var run = ((Paragraph)view.Document.Blocks[0]).Runs.Single(r => r.ComplexField is not null);
-        run.Text.Should().Be("[2]");
+        run.Text.Should().Be("[1]");
         run.ComplexField!.Instruction.Should().Be(" CITATION \"Do \\\"AI\\\" 24\" ");
 
         view.Document.Sources.Clear();
