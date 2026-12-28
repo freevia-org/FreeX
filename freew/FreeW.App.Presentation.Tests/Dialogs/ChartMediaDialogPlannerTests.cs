@@ -6,6 +6,22 @@ namespace FreeW.App.Presentation.Tests;
 
 public sealed class ChartMediaDialogPlannerTests
 {
+    [Fact]
+    public void EditingSeriesPreservesSettingsByOriginalIndexAfterRemovalAndInsertion()
+    {
+        var seed = Chart.Create(ChartKind.Combo, ["A"], [1]);
+        seed.Series.Add(new ChartSeries("Removed", [2]));
+        seed.Series.Add(new ChartSeries("Line", [3]) { PlotAsLine = true, UseSecondaryAxis = true });
+        seed.Title = null;
+        InsertChartDialogPlanner.BuildInitialState(seed, CultureInfo.InvariantCulture).Title.Should().BeEmpty();
+        InsertChartDialogPlanner.TryBuildResult(ChartKind.Combo, ChartGrouping.Standard, null,
+            ["First", "Line", "New"], [new InsertChartDialogRow("A", ["1", "3", "4"])],
+            CultureInfo.InvariantCulture, null, seed, out var result, out _, [0, 2, null]).Should().BeTrue();
+        result!.Series[1].PlotAsLine.Should().BeTrue();
+        result.Series[1].UseSecondaryAxis.Should().BeTrue();
+        result.Series[2].UseSecondaryAxis.Should().BeFalse();
+    }
+
     [Theory]
     [InlineData("oops")]
     [InlineData("NaN")]

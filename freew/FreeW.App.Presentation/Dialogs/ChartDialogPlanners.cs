@@ -267,11 +267,11 @@ public static class InsertChartDialogPlanner
 
         var source = seed ?? ChartDataPresetCatalog.CreateDefaultInsertion();
         var kind = source.Kind;
-        var title = source.Title ?? DefaultTitle;
+        var title = source.Title ?? string.Empty;
         var seriesCount = source.Series.Count > 0 ? source.Series.Count : 1;
         var seriesNames = Enumerable.Range(0, seriesCount)
-            .Select(index => source.Series.Count > index && !string.IsNullOrWhiteSpace(source.Series[index].Name)
-                ? source.Series[index].Name!
+            .Select(index => source.Series.Count > index
+                ? source.Series[index].Name ?? string.Empty
                 : index == 0 ? DefaultSeriesName : $"Series {index + 1}")
             .ToArray();
 
@@ -362,7 +362,8 @@ public static class InsertChartDialogPlanner
         Func<string, string?>? getText,
         Chart? seed,
         out Chart? result,
-        out string? errorMessage)
+        out string? errorMessage,
+        IReadOnlyList<int?>? originalSeriesIndices = null)
     {
         ArgumentNullException.ThrowIfNull(seriesNames);
         ArgumentNullException.ThrowIfNull(inputRows);
@@ -423,9 +424,13 @@ public static class InsertChartDialogPlanner
         {
             chart.RadarFilled = seed.RadarFilled;
             CopyCategoryParents(seed, chart, rows);
-            for (var seriesIndex = 0; seriesIndex < Math.Min(chart.Series.Count, seed.Series.Count); seriesIndex++)
+            for (var seriesIndex = 0; seriesIndex < chart.Series.Count; seriesIndex++)
             {
-                var source = seed.Series[seriesIndex];
+                var originalIndex = originalSeriesIndices is null ? seriesIndex
+                    : seriesIndex < originalSeriesIndices.Count ? originalSeriesIndices[seriesIndex] : null;
+                if (originalIndex is not { } index || index < 0 || index >= seed.Series.Count)
+                    continue;
+                var source = seed.Series[index];
                 var target = chart.Series[seriesIndex];
                 target.PlotAsLine = source.PlotAsLine;
                 target.UseSecondaryAxis = source.UseSecondaryAxis;
