@@ -8,6 +8,42 @@ namespace FreeW.App.Avalonia.Tests;
 public sealed class FindReplaceSectionHeaderTests
 {
     [Fact]
+    public async Task FindAndReplaceAcrossNonFinalDefaultSlotsAndFinalSection()
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            var first = new Section(new PageSettings(), SectionBreakKind.NextPage);
+            first.HeadersFooters.Header = new HeaderFooter("draft first header");
+            first.HeadersFooters.Footer = new HeaderFooter("draft first footer");
+            doc.Blocks.Add(new Paragraph("First body") { SectionBreak = first });
+            doc.Blocks.Add(new Paragraph("Final body"));
+            doc.Header = new HeaderFooter("draft final header");
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(900, 4000));
+
+            // The existing default-final slot is visited first, then the additional section slots.
+            Assert.True(view.FindNext("draft"));
+            Assert.Equal(HeaderFooterSlotKind.Header, view.HeaderFooterCaretInfo?.Slot);
+            Assert.True(view.FindNext("draft"));
+            Assert.Equal(0, view.HeaderFooterCaretInfo?.SectionIndex);
+            Assert.Equal(HeaderFooterSlotKind.Header, view.HeaderFooterCaretInfo?.Slot);
+            Assert.True(view.FindNext("draft"));
+            Assert.Equal(0, view.HeaderFooterCaretInfo?.SectionIndex);
+            Assert.Equal(HeaderFooterSlotKind.Footer, view.HeaderFooterCaretInfo?.Slot);
+            Assert.True(view.ReplaceNext("draft", "final"));
+            Assert.Equal("final first footer", first.HeadersFooters.Footer!.PlainText);
+            Assert.Equal("draft final header", doc.Header!.PlainText);
+            view.Undo();
+            Assert.Equal("draft first footer", first.HeadersFooters.Footer!.PlainText);
+            Assert.True(view.FindNext("draft"));
+        });
+        Assert.True(ran);
+    }
+
+    [Fact]
     public async Task ReplacingAfterCaretMovesDoesNotRewriteTheOldStory()
     {
         var ran = await HeadlessUiThread.Run(() =>
