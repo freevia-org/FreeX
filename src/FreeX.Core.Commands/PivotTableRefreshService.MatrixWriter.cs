@@ -67,7 +67,7 @@ public static partial class PivotTableRefreshService
             SetPivotCell(sheet, new CellAddress(sheet.Id, captionRow, start.Col), new TextValue(dataFields[0].Name));
         if (pivotTable.ReportLayout == PivotReportLayout.Compact)
         {
-            SetPivotCell(sheet, new CellAddress(sheet.Id, captionRow, valueStartCol), new TextValue("Column Labels"));
+            SetPivotCell(sheet, new CellAddress(sheet.Id, captionRow, valueStartCol), new TextValue(ColumnHeaderCaption(pivotTable)));
         }
         else
         {
@@ -391,7 +391,7 @@ public static partial class PivotTableRefreshService
         var headerRowCount = (uint)PivotHeaderLayout.HeaderRowCount(pivotTable);
         var lastHeaderRow = start.Row + headerRowCount - 1;
         if (pivotTable.ReportLayout == PivotReportLayout.Compact && rowFields.Count > 0)
-            SetPivotCell(sheet, new CellAddress(sheet.Id, lastHeaderRow, start.Col), new TextValue("Row Labels"));
+            SetPivotCell(sheet, new CellAddress(sheet.Id, lastHeaderRow, start.Col), new TextValue(RowHeaderCaption(pivotTable)));
         else
         {
             for (var index = 0; index < rowFields.Count; index++)

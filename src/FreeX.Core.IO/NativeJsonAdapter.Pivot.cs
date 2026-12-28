@@ -202,6 +202,8 @@ public sealed partial class NativeJsonAdapter
                 AltTextDescription = TrimToNull(dto.AltTextDescription),
                 DataCaption = TrimToNull(dto.DataCaption),
                 GrandTotalCaption = TrimToNull(dto.GrandTotalCaption),
+                RowHeaderCaption = TrimToNull(dto.RowHeaderCaption),
+                ColumnHeaderCaption = TrimToNull(dto.ColumnHeaderCaption),
                 MissingCaption = TrimToNull(dto.MissingCaption),
                 ErrorCaption = TrimToNull(dto.ErrorCaption)
             };
@@ -443,6 +445,8 @@ public sealed partial class NativeJsonAdapter
             AltTextDescription = pivot.AltTextDescription,
             DataCaption = pivot.DataCaption,
             GrandTotalCaption = pivot.GrandTotalCaption,
+            RowHeaderCaption = pivot.RowHeaderCaption,
+            ColumnHeaderCaption = pivot.ColumnHeaderCaption,
             MissingCaption = pivot.MissingCaption,
             ErrorCaption = pivot.ErrorCaption,
             RowFields = pivot.RowFields.OfType<PivotFieldModel>().Select(FromPivotField).ToList(),
