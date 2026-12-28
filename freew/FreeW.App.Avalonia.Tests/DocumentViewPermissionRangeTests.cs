@@ -1,0 +1,166 @@
+using Avalonia.Input;
+using FreeW.App.Avalonia.Editing;
+using FreeW.App.Presentation.DocumentView;
+using FreeW.Core.Model;
+
+namespace FreeW.App.Avalonia.Tests;
+
+public sealed class DocumentViewPermissionRangeTests
+{
+    private const string W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}";
+
+    private static TextDocument Document(string group = "everyone", bool malformed = false)
+    {
+        var document = TextDocument.CreateEmpty();
+        document.Blocks.Clear();
+        var paragraph = new Paragraph();
+        paragraph.Runs.AddRange([new Run("locked "), new Run("editable"), new Run(" tail")]);
+        paragraph.PermissionBoundaries.Add(new PermissionBoundary(BookmarkBoundaryKind.Start, 1,
+            [new(W + "id", "7"), new(W + "edGrp", group)]));
+        paragraph.PermissionBoundaries.Add(new PermissionBoundary(BookmarkBoundaryKind.End, 2,
+            [new(W + "id", malformed ? "8" : "7")]));
+        document.Blocks.Add(paragraph);
+        document.Protection = new ProtectionSettings(ProtectionMode.ReadOnly);
+        return document;
+    }
+
+    [Fact]
+    public async Task Interior_typing_preserves_markers_and_does_not_apply_to_locked_text_or_edges()
+    {
+        Assert.True(await HeadlessUiThread.Run(() =>
+        {
+            var document = Document();
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            var paragraph = (Paragraph)document.Blocks[0];
+            var markers = paragraph.PermissionBoundaries.ToArray();
+
+            view.MoveCaretToBlock(0, 7); // start of grant
+            view.InsertText("X");
+            view.MoveCaretToBlock(0, 15); // end of grant
+            view.InsertText("X");
+            view.MoveCaretToBlock(0, 2); // outside grant
+            view.InsertText("X");
+            Assert.Equal("locked editable tail", paragraph.PlainText);
+
+            view.MoveCaretToBlock(0, 10);
+            view.RaiseEvent(new TextInputEventArgs { RoutedEvent = InputElement.TextInputEvent, Text = "X" });
+            view.InsertText("Y");
+            Assert.Equal("locked ediXYtable tail", paragraph.PlainText);
+            Assert.Equal(markers, paragraph.PermissionBoundaries);
+            var planner = PermissionRangeEditPlanner.Build([paragraph]);
+            Assert.True(planner.IsValid);
+            Assert.True(planner.ContainsMutation(new(0, 10), new(0, 10)));
+            Assert.False(planner.ContainsMutation(new(0, 17), new(0, 17)));
+        }));
+    }
+
+    [Theory]
+    [InlineData("administrators", false, false)]
+    [InlineData("everyone", true, false)]
+    [InlineData("everyone", false, true)]
+    public async Task Unsupported_or_final_grants_do_not_allow_typing(string group, bool malformed, bool final)
+    {
+        Assert.True(await HeadlessUiThread.Run(() =>
+        {
+            var document = Document(group, malformed);
+            document.MarkedAsFinal = final;
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.MoveCaretToBlock(0, 10);
+            view.InsertText("X");
+            view.RaiseEvent(new TextInputEventArgs { RoutedEvent = InputElement.TextInputEvent, Text = "X" });
+            Assert.Equal("locked editable tail", ((Paragraph)document.Blocks[0]).PlainText);
+        }));
+    }
+
+    [Fact]
+    public async Task Nonparagraph_story_and_structural_text_fail_closed()
+    {
+        Assert.True(await HeadlessUiThread.Run(() =>
+        {
+            var document = Document();
+            document.Blocks.Add(new Table());
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.MoveCaretToBlock(0, 10);
+            view.InsertText("X");
+            Assert.Equal("locked editable tail", ((Paragraph)document.Blocks[0]).PlainText);
+
+            document.Blocks.RemoveAt(1);
+            view.InsertText("\n");
+            Assert.Equal("locked editable tail", ((Paragraph)document.Blocks[0]).PlainText);
+        }));
+    }
+
+    [Fact]
+    public async Task Multi_paragraph_grant_is_revalidated_after_each_edit()
+    {
+        Assert.True(await HeadlessUiThread.Run(() =>
+        {
+            var document = Document();
+            var first = (Paragraph)document.Blocks[0];
+            first.PermissionBoundaries.RemoveAt(1);
+            var second = new Paragraph("second paragraph");
+            second.PermissionBoundaries.Add(new PermissionBoundary(BookmarkBoundaryKind.End, 1,
+                [new(W + "id", "7")]));
+            document.Blocks.Add(second);
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.MoveCaretToBlock(1, 6);
+            view.InsertText("X");
+            view.InsertText("Y");
+            Assert.Equal("secondXY paragraph", second.PlainText);
+            view.MoveCaretToBlock(1, second.PlainText.Length);
+            view.InsertText("Z");
+            Assert.Equal("secondXY paragraph", second.PlainText);
+            Assert.True(PermissionRangeEditPlanner.Build([first, second]).IsValid);
+        }));
+    }
+
+    [Fact]
+    public async Task Unicode_elements_and_nonordinary_runs_are_not_split()
+    {
+        Assert.True(await HeadlessUiThread.Run(() =>
+        {
+            var document = Document();
+            var paragraph = (Paragraph)document.Blocks[0];
+            paragraph.Runs[1].Text = "a\u0301bc";
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.MoveCaretToBlock(0, 8); // between base and combining mark
+            view.InsertText("X");
+            Assert.Equal("locked a\u0301bc tail", paragraph.PlainText);
+            view.MoveCaretToBlock(0, 9);
+            view.InsertText("X");
+            Assert.Equal("locked a\u0301Xbc tail", paragraph.PlainText);
+            paragraph.Runs[1].Control = new ContentControl(ContentControlKind.PlainText);
+            view.InsertText("Y");
+            Assert.Equal("locked a\u0301Xbc tail", paragraph.PlainText);
+        }));
+    }
+
+    [Fact]
+    public async Task Named_grants_and_other_protection_modes_are_not_permission_exceptions()
+    {
+        Assert.True(await HeadlessUiThread.Run(() =>
+        {
+            var document = Document();
+            var paragraph = (Paragraph)document.Blocks[0];
+            paragraph.PermissionBoundaries[0] = new PermissionBoundary(BookmarkBoundaryKind.Start, 1,
+                [new(W + "id", "7"), new(W + "ed", "editor@example.invalid")]);
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.MoveCaretToBlock(0, 10);
+            view.InsertText("X");
+            Assert.Equal("locked editable tail", paragraph.PlainText);
+            paragraph.PermissionBoundaries[0] = new PermissionBoundary(BookmarkBoundaryKind.Start, 1,
+                [new(W + "id", "7"), new(W + "edGrp", "everyone")]);
+            view.SetProtection(ProtectionMode.CommentsOnly);
+            view.InsertText("X");
+            view.SetProtection(ProtectionMode.FillingForms);
+            view.InsertText("X");
+            Assert.Equal("locked editable tail", paragraph.PlainText);
+        }));
+    }
+}

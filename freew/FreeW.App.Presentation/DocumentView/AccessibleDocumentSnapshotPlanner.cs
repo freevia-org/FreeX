@@ -229,36 +229,47 @@ public static class AccessibleDocumentSnapshotPlanner
 
         var flattened = Flatten(document);
         var caretOffset = ResolveOffset(flattened, caret);
-        AccessibleTextRange? selection = null;
-        if (selectionAnchor is not null)
-        {
-            var anchorOffset = ResolveOffset(flattened, selectionAnchor);
-            if (anchorOffset != caretOffset)
-                selection = new AccessibleTextRange(Math.Min(anchorOffset, caretOffset), Math.Abs(anchorOffset - caretOffset));
-        }
+        var anchorOffset = selectionAnchor is null ? (int?)null : ResolveOffset(flattened, selectionAnchor);
+        return BuildProjected(flattened.Text, flattened.Paragraphs, caretOffset, anchorOffset);
+    }
 
-        var paragraphIndex = FindContainingRange(flattened.Paragraphs, caretOffset);
-        var paragraph = flattened.Paragraphs[paragraphIndex];
-        var lines = BuildLineRanges(flattened.Text);
+    /// <summary>Build a snapshot for a renderer's text projection, including nested table text.</summary>
+    public static AccessibleDocumentSnapshot BuildProjected(
+        string text, IReadOnlyList<AccessibleTextRange> paragraphs, int caretOffset, int? anchorOffset = null)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        ArgumentNullException.ThrowIfNull(paragraphs);
+        if (paragraphs.Count == 0)
+            paragraphs = [new AccessibleTextRange(0, 0)];
+        caretOffset = Math.Clamp(caretOffset, 0, text.Length);
+        if (anchorOffset is { } anchor)
+            anchorOffset = Math.Clamp(anchor, 0, text.Length);
+        AccessibleTextRange? selection = anchorOffset is { } offset && offset != caretOffset
+            ? new AccessibleTextRange(Math.Min(offset, caretOffset), Math.Abs(offset - caretOffset))
+            : null;
+
+        var paragraphIndex = FindContainingRange(paragraphs, caretOffset);
+        var paragraph = paragraphs[paragraphIndex];
+        var lines = BuildLineRanges(text);
         var lineIndex = FindContainingRange(lines, caretOffset);
         var line = lines[lineIndex];
-        var word = FindWordRange(flattened.Text, caretOffset);
-        var status = BuildStatus(flattened.Text, caretOffset, selection, paragraphIndex, flattened.Paragraphs.Count, lineIndex, lines.Count, word);
+        var word = FindWordRange(text, caretOffset);
+        var status = BuildStatus(text, caretOffset, selection, paragraphIndex, paragraphs.Count, lineIndex, lines.Count, word);
 
         return new AccessibleDocumentSnapshot(
-            flattened.Text,
+            text,
             caretOffset,
             selection,
             paragraph,
             paragraphIndex + 1,
-            flattened.Paragraphs.Count,
+            paragraphs.Count,
             line,
             lineIndex + 1,
             lines.Count,
             word,
             status)
         {
-            ParagraphRanges = flattened.Paragraphs
+            ParagraphRanges = paragraphs
         };
     }
 

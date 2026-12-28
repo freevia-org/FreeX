@@ -3,25 +3,30 @@ namespace FreeW.Core.Model;
 /// <summary>Maps run-relative bookmark boundaries through operations that rebuild paragraph runs.</summary>
 internal static class BookmarkBoundaryMapper
 {
-    internal sealed record Position(BookmarkBoundary Boundary, int TextOffset, int ZeroWidthOrdinal);
+    internal sealed record Position(BookmarkBoundary? Boundary, int TextOffset, int ZeroWidthOrdinal,
+        PermissionBoundary? Permission = null);
 
     public static IReadOnlyList<Position> Capture(Paragraph paragraph)
     {
-        if (paragraph.BookmarkBoundaries.Count == 0)
+        if (paragraph.BookmarkBoundaries.Count == 0 && paragraph.PermissionBoundaries.Count == 0)
             return [];
 
         var offsets = new int[paragraph.Runs.Count + 1];
         for (var index = 0; index < paragraph.Runs.Count; index++)
             offsets[index + 1] = offsets[index] + paragraph.Runs[index].Text.Length;
 
-        return paragraph.BookmarkBoundaries.Select(boundary =>
+        Position At(int index, BookmarkBoundary? bookmark, PermissionBoundary? permission)
         {
-            var runIndex = Math.Clamp(boundary.RunIndex, 0, paragraph.Runs.Count);
+            var runIndex = Math.Clamp(index, 0, paragraph.Runs.Count);
             var zeroWidthOrdinal = 0;
-            for (var index = runIndex - 1; index >= 0 && paragraph.Runs[index].Text.Length == 0; index--)
+            for (var i = runIndex - 1; i >= 0 && paragraph.Runs[i].Text.Length == 0; i--)
                 zeroWidthOrdinal++;
-            return new Position(boundary, offsets[runIndex], zeroWidthOrdinal);
-        }).ToList();
+            return new Position(bookmark, offsets[runIndex], zeroWidthOrdinal, permission);
+        }
+
+        return paragraph.BookmarkBoundaries.Select(boundary => At(boundary.RunIndex, boundary, null))
+            .Concat(paragraph.PermissionBoundaries.Select(boundary => At(boundary.RunIndex, null, boundary)))
+            .OrderBy(position => position.TextOffset).ToArray();
     }
 
     public static void Restore(
@@ -35,6 +40,7 @@ internal static class BookmarkBoundaryMapper
 
         advancesOffset ??= static _ => true;
         paragraph.BookmarkBoundaries.Clear();
+        paragraph.PermissionBoundaries.Clear();
         foreach (var position in positions)
         {
             var offset = Math.Max(0, mapOffset?.Invoke(position.TextOffset) ?? position.TextOffset);
@@ -47,7 +53,10 @@ internal static class BookmarkBoundaryMapper
                 runIndex++;
                 remainingZeroWidthRuns--;
             }
-            paragraph.BookmarkBoundaries.Add(position.Boundary with { RunIndex = runIndex });
+            if (position.Boundary is { } bookmark)
+                paragraph.BookmarkBoundaries.Add(bookmark with { RunIndex = runIndex });
+            if (position.Permission is { } permission)
+                paragraph.PermissionBoundaries.Add(permission with { RunIndex = runIndex });
         }
     }
 
