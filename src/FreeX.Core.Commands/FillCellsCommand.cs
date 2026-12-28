@@ -29,6 +29,7 @@ public sealed class FillCellsCommand : IWorkbookCommand, IEstimatesMemory
     private List<(CellAddress Address, bool HadTarget, string? Target, bool HadMetadata, HyperlinkMetadata? Metadata)>? _hyperlinkSnapshot;
     private List<(CellAddress Address, bool HadRuns, IReadOnlyList<CellTextRun>? Runs)>? _richTextRunsSnapshot;
     private List<(CellAddress Address, bool HadPhoneticGuide, CellPhoneticGuide? PhoneticGuide)>? _phoneticGuideSnapshot;
+    private List<DataValidation>? _validationSnapshot;
 
     public string Label => _direction switch
     {
@@ -50,6 +51,46 @@ public sealed class FillCellsCommand : IWorkbookCommand, IEstimatesMemory
     }
 
     public CommandOutcome Apply(ICommandContext ctx)
+    {
+        _validationSnapshot = null;
+        var outcome = ApplyCells(ctx);
+        if (!outcome.Success)
+            return outcome;
+
+        // Fill copies validation along with the source cells. Restrict each transfer to a
+        // contiguous run of visible rows, so filtered-out rows keep their own validation.
+        var sheet = ctx.GetSheet(_sheetId);
+        if (sheet.DataValidations.Count == 0)
+            return outcome;
+
+        // Keep one undo snapshot for the entire fill, even for alternating filtered rows.
+        var originals = sheet.DataValidations.ToList();
+        _validationSnapshot = DataValidationListSnapshot.Capture(sheet);
+        foreach (var (source, destination) in ValidationTransferRanges(sheet))
+        {
+            var command = new PasteDataValidationCommand(_sheetId, source, destination, transpose: false);
+            var result = command.ApplyWithoutUndo(ctx, _validationSnapshot);
+            if (!result.Success)
+            {
+                Revert(ctx);
+                return result;
+            }
+
+        }
+
+        var validationChanged = !DataValidationListSnapshot.Unchanged(_validationSnapshot, sheet.DataValidations);
+        if (!validationChanged)
+        {
+            DataValidationListSnapshot.Restore(sheet, originals);
+            _validationSnapshot = null;
+        }
+
+        return outcome.IsNoOp && validationChanged
+            ? new CommandOutcome(true, AffectedCells: GetTargetAddresses().Where(a => !sheet.IsRowFilterHidden(a.Row)).ToArray())
+            : outcome;
+    }
+
+    private CommandOutcome ApplyCells(ICommandContext ctx)
     {
         var sheet = ctx.GetSheet(_sheetId);
 
@@ -183,6 +224,12 @@ public sealed class FillCellsCommand : IWorkbookCommand, IEstimatesMemory
 
     public void Revert(ICommandContext ctx)
     {
+        if (_validationSnapshot is not null)
+        {
+            DataValidationListSnapshot.Restore(ctx.GetSheet(_sheetId), _validationSnapshot);
+            _validationSnapshot = null;
+        }
+
         if (_snapshot is null)
             return;
 
@@ -240,6 +287,68 @@ public sealed class FillCellsCommand : IWorkbookCommand, IEstimatesMemory
         }
 
 
+    }
+
+    private IEnumerable<(GridRange Source, GridRange Destination)> ValidationTransferRanges(Sheet sheet)
+    {
+        // The merged-cell path copies whole tiles from the source edge, not individual rows
+        // or columns. Map each destination tile to its corresponding source tile.
+        var merge = sheet.MergedRegions.FirstOrDefault(region => _range.Overlaps(region));
+        if (merge != default)
+        {
+            var rows = _range.RowCount / merge.RowCount;
+            var cols = _range.ColCount / merge.ColCount;
+            GridRange Tile(uint row, uint col)
+            {
+                var start = new CellAddress(_sheetId, _range.Start.Row + row * merge.RowCount, _range.Start.Col + col * merge.ColCount);
+                return new GridRange(start, new CellAddress(_sheetId, start.Row + merge.RowCount - 1, start.Col + merge.ColCount - 1));
+            }
+
+            for (uint row = 0; row < rows; row++)
+            for (uint col = 0; col < cols; col++)
+            {
+                if ((_direction == FillCellsDirection.Down && row == 0) ||
+                    (_direction == FillCellsDirection.Up && row == rows - 1) ||
+                    (_direction == FillCellsDirection.Right && col == 0) ||
+                    (_direction == FillCellsDirection.Left && col == cols - 1))
+                    continue;
+
+                var sourceRow = _direction == FillCellsDirection.Down ? 0u : _direction == FillCellsDirection.Up ? rows - 1 : row;
+                var sourceCol = _direction == FillCellsDirection.Right ? 0u : _direction == FillCellsDirection.Left ? cols - 1 : col;
+                yield return (Tile(sourceRow, sourceCol), Tile(row, col));
+            }
+            yield break;
+        }
+
+        var vertical = _direction is FillCellsDirection.Down or FillCellsDirection.Up;
+        var firstRow = _range.Start.Row + (_direction == FillCellsDirection.Down ? 1u : 0u);
+        var lastRow = _range.End.Row - (_direction == FillCellsDirection.Up ? 1u : 0u);
+        var firstCol = _range.Start.Col + (_direction == FillCellsDirection.Right ? 1u : 0u);
+        var lastCol = _range.End.Col - (_direction == FillCellsDirection.Left ? 1u : 0u);
+        if (firstRow > lastRow || firstCol > lastCol)
+            yield break;
+
+        for (var row = firstRow; row <= lastRow;)
+        {
+            if (sheet.IsRowFilterHidden(row))
+            {
+                row++;
+                continue;
+            }
+
+            var start = row++;
+            while (row <= lastRow && !sheet.IsRowFilterHidden(row))
+                row++;
+            var end = row - 1;
+            var source = vertical
+                ? new GridRange(
+                    new CellAddress(_sheetId, _direction == FillCellsDirection.Down ? _range.Start.Row : _range.End.Row, firstCol),
+                    new CellAddress(_sheetId, _direction == FillCellsDirection.Down ? _range.Start.Row : _range.End.Row, lastCol))
+                : new GridRange(
+                    new CellAddress(_sheetId, start, _direction == FillCellsDirection.Right ? _range.Start.Col : _range.End.Col),
+                    new CellAddress(_sheetId, end, _direction == FillCellsDirection.Right ? _range.Start.Col : _range.End.Col));
+            yield return (source, new GridRange(new CellAddress(_sheetId, start, firstCol), new CellAddress(_sheetId, end, lastCol)));
+        }
     }
 
     private IEnumerable<CellAddress> GetTargetAddresses()
