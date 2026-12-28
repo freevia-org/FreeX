@@ -2070,13 +2070,41 @@ public sealed partial class WorkbookSession : IDisposable
         var title = WorkbookWorksheetStructureResult.GetCommandTitle(operation);
         var originBeforeEdit = ViewportOrigin;
         var result = ExecuteRepeatableCommandPreservingSelection(
-            () => CreateGroupedSelectionRangeCommand(
-                title,
-                OrderStructuralRanges(operation, GetSelectionSizingRanges()),
-                (sheetId, range) => CreateWorksheetStructureCommand(operation, range, sheetId)),
+            () =>
+            {
+                // Re-read on each run, so Repeat acts on the then-current selection.
+                var (effectiveOperation, ranges) = ResolveFilteredStructureOperation(operation, GetSelectionSizingRanges());
+                return CreateGroupedSelectionRangeCommand(
+                    title,
+                    OrderStructuralRanges(effectiveOperation, ranges),
+                    (sheetId, range) => CreateWorksheetStructureCommand(effectiveOperation, range, sheetId));
+            },
             OperationCanShiftFreezeAndSplitBoundaries(operation));
         RestoreViewportOriginAfterStructuralEdit(originBeforeEdit);
         return new WorkbookWorksheetStructureResult(result, operation, targetRange);
+    }
+
+    // While a filter is applied, Excel deletes only the visible rows, and turns a Delete Cells >
+    // Shift Up that spans filtered-out rows into deleting its visible rows, instead of shifting
+    // cells up through the hidden ones and misaligning the list's columns.
+    private (WorkbookWorksheetStructureOperation Operation, IReadOnlyList<GridRange> Ranges) ResolveFilteredStructureOperation(
+        WorkbookWorksheetStructureOperation operation,
+        IReadOnlyList<GridRange> ranges)
+    {
+        if (operation == WorkbookWorksheetStructureOperation.DeleteCellsShiftUp &&
+            ranges.Any(range => VisibleRowBands(range) is not null))
+        {
+            operation = WorkbookWorksheetStructureOperation.DeleteRows;
+            ranges = ranges
+                .Select(range => new GridRange(
+                    new CellAddress(range.Start.Sheet, range.Start.Row, 1),
+                    new CellAddress(range.Start.Sheet, range.End.Row, CellAddress.MaxCol)))
+                .ToArray();
+        }
+
+        return operation == WorkbookWorksheetStructureOperation.DeleteRows
+            ? (operation, VisibleRowBandsInFilterMode(ranges))
+            : (operation, ranges);
     }
 
     private static IReadOnlyList<GridRange> OrderStructuralRanges(
@@ -4068,9 +4096,10 @@ public sealed partial class WorkbookSession : IDisposable
         ArgumentNullException.ThrowIfNull(text);
 
         var primaryRange = SelectedRange;
-        var selectedRanges = SelectedRanges.Count > 0
+        // While a filter is applied, Ctrl+Enter fills only the visible rows, as in Excel.
+        var selectedRanges = VisibleRowBandsInFilterMode(SelectedRanges.Count > 0
             ? SelectedRanges.ToArray()
-            : [primaryRange];
+            : [primaryRange]).ToArray();
         // r164 remediation, dense whole-sheet enumeration: Ctrl+Enter writes the typed text into
         // EVERY selected cell, so unlike Clear or Copy there is no populated-cells shortcut -- the
         // empty cells are precisely the ones being filled. Ctrl+A followed by Ctrl+Enter therefore
@@ -5578,7 +5607,7 @@ public sealed partial class WorkbookSession : IDisposable
         var preservedActiveCell = ActiveCell;
         IWorkbookCommand CreateCommand()
         {
-            var ranges = GetSelectionSizingRanges();
+            var ranges = GetEditSelectionRanges();
             if (AuthorizeProtectedEdit(ranges) is { } failure)
                 return new FailedWorkbookCommand(failure.ErrorMessage ?? "Clear Contents was canceled.");
             return SelectionStyleCommandPlanner.CreateRangeCommand(
@@ -5647,7 +5676,7 @@ public sealed partial class WorkbookSession : IDisposable
     {
         IWorkbookCommand CreateCommand()
         {
-            var ranges = GetSelectionSizingRanges();
+            var ranges = GetEditSelectionRanges();
             // Avoid prompting when another part of Clear All is forbidden on any grouped sheet.
             var canUnlock = CurrentGroupedEditSheetIds().Select(Workbook.GetSheet)
                 .Where(sheet => sheet is not null && sheet.IsProtected)
@@ -5713,7 +5742,7 @@ public sealed partial class WorkbookSession : IDisposable
         var preservedActiveCell = ActiveCell;
         var result = _cellEditService.ExecuteRepeatableEditCommand(
             Workbook,
-            () => CreateClearFormatsCommand(GetSelectionSizingRanges()));
+            () => CreateClearFormatsCommand(GetEditSelectionRanges()));
         if (!result.Success)
             return result;
 
@@ -5734,7 +5763,7 @@ public sealed partial class WorkbookSession : IDisposable
             Workbook,
             SelectionStyleCommandPlanner.CreateRangeCommand(
                 CurrentGroupedEditSheetIds(),
-                GetSelectionSizingRanges(),
+                GetEditSelectionRanges(),
                 static (sheetId, sheetRange) => new ClearCommentsCommand(sheetId, sheetRange),
                 "Clear Comments and Notes"));
         if (!result.Success)
@@ -5829,7 +5858,7 @@ public sealed partial class WorkbookSession : IDisposable
             Workbook,
             SelectionStyleCommandPlanner.CreateRangeCommand(
                 CurrentGroupedEditSheetIds(),
-                GetSelectionSizingRanges(),
+                GetEditSelectionRanges(),
                 static (sheetId, sheetRange) => new ClearHyperlinksCommand(sheetId, sheetRange),
                 "Clear Hyperlinks"));
         if (!result.Success)
@@ -5862,7 +5891,7 @@ public sealed partial class WorkbookSession : IDisposable
             Workbook,
             SelectionStyleCommandPlanner.CreateRangeCommand(
                 CurrentGroupedEditSheetIds(),
-                GetSelectionSizingRanges(),
+                GetEditSelectionRanges(),
                 static (sheetId, sheetRange) => new RemoveHyperlinksCommand(sheetId, sheetRange),
                 "Remove Hyperlinks"));
         if (!result.Success)
@@ -6488,7 +6517,7 @@ public sealed partial class WorkbookSession : IDisposable
     /// </summary>
     private IWorkbookCommand CreateWrapTextCommand(bool enabled)
     {
-        var ranges = GetSelectionSizingRanges();
+        var ranges = GetEditSelectionRanges();
         var commands = new List<IWorkbookCommand>
         {
             SelectionStyleCommandPlanner.CreateApplyStyleCommand(
@@ -6543,7 +6572,7 @@ public sealed partial class WorkbookSession : IDisposable
             Workbook,
             () =>
             {
-                var ranges = GetSelectionSizingRanges();
+                var ranges = GetEditSelectionRanges();
                 var commands = new List<IWorkbookCommand>
                 {
                     SelectionStyleCommandPlanner.CreateApplyStyleCommand(
@@ -6655,7 +6684,7 @@ public sealed partial class WorkbookSession : IDisposable
         var range = SelectedRange;
         var preservedRanges = SelectedRanges;
         var preservedActiveCell = ActiveCell;
-        var areas = GetSelectionSizingRanges();
+        var areas = GetEditSelectionRanges();
         var commands = new List<IWorkbookCommand>();
         var remainingDiff = diff.FontSize is null ? diff : diff with { FontSize = null };
         var rangeBorders = borderSelection is { HasRangeOperations: true } ? borderSelection : null;
@@ -6727,7 +6756,7 @@ public sealed partial class WorkbookSession : IDisposable
     public WorkbookCellEditResult SetSelectedRangeBorderPreset(CellBorderPreset preset)
     {
         var range = SelectedRange;
-        var areas = GetSelectionSizingRanges().ToArray();
+        var areas = GetEditSelectionRanges().ToArray();
         var activeCell = ActiveCell;
         var commands = areas.Where(area => HasBorderPresetChanges(area, preset))
             .Select(area => CreateBorderPresetCommand(area, preset)).ToList();
@@ -6766,7 +6795,7 @@ public sealed partial class WorkbookSession : IDisposable
 
         var label = BorderDrawPlanner.CommandTitle(mode);
         var range = SelectedRange;
-        var areas = GetSelectionSizingRanges().ToArray();
+        var areas = GetEditSelectionRanges().ToArray();
         var activeCell = ActiveCell;
         var color = borderColor ?? CellColor.Black;
         var targetSheetIds = CurrentGroupedEditSheetIds();
@@ -6928,7 +6957,7 @@ public sealed partial class WorkbookSession : IDisposable
     public WorkbookCellEditResult SetSelectedRangeFontSize(double fontSize)
     {
         var range = SelectedRange;
-        var areas = GetSelectionSizingRanges().ToArray();
+        var areas = GetEditSelectionRanges().ToArray();
         var activeCell = ActiveCell;
         var rowHeight = GetFittingRowHeight(fontSize);
         var result = _cellEditService.ExecuteEditCommand(
@@ -8148,7 +8177,7 @@ public sealed partial class WorkbookSession : IDisposable
             () =>
             {
                 var sheetIds = CurrentGroupedEditSheetIds();
-                var ranges = GetSelectionSizingRanges();
+                var ranges = GetEditSelectionRanges();
                 var apply = SelectionStyleCommandPlanner.CreateApplyStyleCommand(sheetIds, ranges, diff, "Apply Style");
                 var widen = SelectionStyleCommandPlanner.CreateNumberFormatColumnWidenCommands(Workbook, sheetIds, ranges, diff);
                 return widen.Count == 0 ? apply : new CompositeWorkbookCommand("Apply Style", [apply, .. widen]);
@@ -9029,12 +9058,20 @@ public sealed partial class WorkbookSession : IDisposable
         }
         else
         {
-            command = CreateInternalPasteCommand(
-                clipboard,
-                destinationRange,
-                mode,
-                options,
-                keepSourceColumnWidths);
+            command = expandPasteToSelectedRange && !clipboard.IsCut &&
+                pasteDimensions is { RowCount: 1, ColCount: 1 } &&
+                VisibleRowBands(destinationRange) is { Count: > 0 } visibleBands
+                // While a filter is applied, one copied cell pasted over a selection fills only
+                // its visible rows, as in Excel.
+                ? new CompositeWorkbookCommand(
+                    "Paste",
+                    visibleBands.Select(band => CreateInternalPasteCommand(clipboard, band, mode, options, keepSourceColumnWidths)).ToArray())
+                : CreateInternalPasteCommand(
+                    clipboard,
+                    destinationRange,
+                    mode,
+                    options,
+                    keepSourceColumnWidths);
 
             if (ShouldClearCutSourceAfterPaste(clipboard, destination, mode, options, keepSourceColumnWidths))
             {
