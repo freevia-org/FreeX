@@ -645,7 +645,7 @@ public sealed partial class MainWindow
         RefreshShell(UiText.Get(ExcelSelectionModePlanner.StatusBarModeResourceKey(next)));
     }
 
-    private void AddOrExtendKeyboardSelection(CellAddress target, bool extendSelection)
+    private void AddOrExtendDisjointSelection(CellAddress target, bool extendSelection)
     {
         var sheet = _session.ActiveSheet;
         var primaryRange = _session.SelectedRange;

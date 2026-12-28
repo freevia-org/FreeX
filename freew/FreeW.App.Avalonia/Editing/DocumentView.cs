@@ -29113,6 +29113,12 @@ public sealed partial class DocumentView : Control
 
     private void FormatSelectedParagraphs(Func<ParagraphFormatting, ParagraphFormatting> transform)
     {
+        if (IsEditingLocked) return;
+        if (HasCellParagraphTarget)
+        {
+            FormatCellParagraphs(transform);
+            return;
+        }
         if (_hfCaret is not null)
         {
             FormatHfParagraphs(p => p.Formatting = transform(p.Formatting));
@@ -29143,6 +29149,7 @@ public sealed partial class DocumentView : Control
 
     public void ToggleKeepWithNext()
     {
+        if (TryToggleCellParagraphFlag(f => f.KeepWithNext, (f, v) => f with { KeepWithNext = v })) return;
         if (_hfCaret is not null) { ToggleHfParagraphFlag(f => f.KeepWithNext, (f, v) => f with { KeepWithNext = v }); return; }
         if (!TryToggleShapeParagraphFlag(f => f.KeepWithNext, (f, v) => f with { KeepWithNext = v }))
             ApplySelectedParagraphFormatting(ParagraphEdits.ToggleKeepWithNext);
@@ -29150,6 +29157,7 @@ public sealed partial class DocumentView : Control
 
     public void ToggleKeepLinesTogether()
     {
+        if (TryToggleCellParagraphFlag(f => f.KeepLinesTogether, (f, v) => f with { KeepLinesTogether = v })) return;
         if (_hfCaret is not null) { ToggleHfParagraphFlag(f => f.KeepLinesTogether, (f, v) => f with { KeepLinesTogether = v }); return; }
         if (!TryToggleShapeParagraphFlag(f => f.KeepLinesTogether, (f, v) => f with { KeepLinesTogether = v }))
             ApplySelectedParagraphFormatting(ParagraphEdits.ToggleKeepLinesTogether);
@@ -29157,6 +29165,7 @@ public sealed partial class DocumentView : Control
 
     public void ToggleWidowControl()
     {
+        if (TryToggleCellParagraphFlag(f => f.WidowControl, (f, v) => f with { WidowControl = v, WidowControlIsSet = true })) return;
         if (_hfCaret is not null) { ToggleHfParagraphFlag(f => f.WidowControl, (f, v) => f with { WidowControl = v, WidowControlIsSet = true }); return; }
         if (!TryToggleShapeParagraphFlag(f => f.WidowControl,
                 (f, v) => f with { WidowControl = v, WidowControlIsSet = true }))
@@ -29165,6 +29174,7 @@ public sealed partial class DocumentView : Control
 
     public void SetParagraphBorder(ParagraphBorder? border)
     {
+        if (HasCellParagraphTarget) { FormatSelectedParagraphs(f => f with { Border = border }); return; }
         if (_hfCaret is not null) { FormatSelectedParagraphs(f => f with { Border = border }); return; }
         if (!TryFormatShapeParagraphs(f => f with { Border = border }))
             ApplySelectedParagraphFormatting(indices => ParagraphEdits.SetBorder(indices, border));
@@ -29172,6 +29182,8 @@ public sealed partial class DocumentView : Control
 
     public void ToggleParagraphBorder(string colorHex = "#000000", double widthPt = 0.5)
     {
+        if (TryToggleCellParagraphFlag(f => f.Border is not null,
+                (f, v) => f with { Border = v ? new ParagraphBorder(colorHex, widthPt) : null })) return;
         if (!TryToggleShapeParagraphFlag(f => f.Border is not null,
                 (f, v) => f with { Border = v ? new ParagraphBorder(colorHex, widthPt) : null }))
             ApplySelectedParagraphFormatting(indices => ParagraphEdits.ToggleBorder(indices, colorHex, widthPt));
@@ -29180,6 +29192,11 @@ public sealed partial class DocumentView : Control
     public void SetParagraphShading(string? colorHex, ShadingPattern pattern = ShadingPattern.Clear)
     {
         var color = string.IsNullOrWhiteSpace(colorHex) ? null : colorHex;
+        if (HasCellParagraphTarget)
+        {
+            FormatSelectedParagraphs(f => f with { ShadingColorHex = color, ShadingPattern = color is null ? ShadingPattern.Clear : pattern });
+            return;
+        }
         if (_hfCaret is not null)
         {
             FormatSelectedParagraphs(f => f with { ShadingColorHex = color, ShadingPattern = color is null ? ShadingPattern.Clear : pattern });
@@ -29193,6 +29210,8 @@ public sealed partial class DocumentView : Control
     public void ToggleParagraphShading(string? colorHex = "#FFF2CC")
     {
         var color = string.IsNullOrWhiteSpace(colorHex) ? null : colorHex;
+        if (TryToggleCellParagraphFlag(f => string.Equals(f.ShadingColorHex, color, StringComparison.OrdinalIgnoreCase),
+                (f, v) => f with { ShadingColorHex = v ? color : null, ShadingPattern = ShadingPattern.Clear })) return;
         if (!TryToggleShapeParagraphFlag(
                 f => string.Equals(f.ShadingColorHex, color, StringComparison.OrdinalIgnoreCase),
                 (f, v) => f with
@@ -29206,6 +29225,7 @@ public sealed partial class DocumentView : Control
     public void SetParagraphTabStops(IReadOnlyList<TabStop> tabStops)
     {
         ArgumentNullException.ThrowIfNull(tabStops);
+        if (HasCellParagraphTarget) { FormatSelectedParagraphs(f => f with { TabStops = tabStops.ToArray() }); return; }
         if (_hfCaret is not null) { FormatSelectedParagraphs(f => f with { TabStops = tabStops.ToArray() }); return; }
         if (!TryFormatShapeParagraphs(f => f with { TabStops = tabStops.ToArray() }))
             ApplySelectedParagraphFormatting(indices => ParagraphEdits.SetTabStops(indices, tabStops));
@@ -29308,7 +29328,7 @@ public sealed partial class DocumentView : Control
                 SuppressLineNumbersIsSet = true,
                 ContextualSpacing = contextualSpacing
             };
-        if (_hfCaret is not null) { FormatSelectedParagraphs(Transform); return; }
+        if (HasCellParagraphTarget || _hfCaret is not null) { FormatSelectedParagraphs(Transform); return; }
         if (TryFormatShapeParagraphs(Transform)) return;
         ApplySelectedParagraphFormatting(indices => ParagraphEdits.ApplyDialogFormatting(
             indices,

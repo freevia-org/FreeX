@@ -587,6 +587,34 @@ public sealed class SetCellParagraphMarkRevisionCommand(
     }
 }
 
+/// <summary>Changes one cell paragraph's formatting without replacing its runs.</summary>
+public sealed class SetCellParagraphFormattingCommand(
+    int blockIndex, int rowIndex, int cellStartColumn, int paragraphIndex,
+    ParagraphFormatting formatting) : IDocumentCommand
+{
+    private ParagraphFormatting? _previous;
+    public string Label => "Format cell paragraph";
+
+    public bool HasEffect(IDocumentCommandContext context) =>
+        TableCellCommandAddress.TryGetParagraph(context.Document, blockIndex, rowIndex, cellStartColumn,
+            paragraphIndex, out var paragraph) && paragraph.Formatting != formatting;
+
+    public void Apply(IDocumentCommandContext context)
+    {
+        if (!TableCellCommandAddress.TryGetParagraph(context.Document, blockIndex, rowIndex, cellStartColumn,
+                paragraphIndex, out var paragraph)) return;
+        _previous = paragraph.Formatting;
+        paragraph.Formatting = formatting;
+    }
+
+    public void Revert(IDocumentCommandContext context)
+    {
+        if (_previous is not null && TableCellCommandAddress.TryGetParagraph(context.Document, blockIndex, rowIndex,
+                cellStartColumn, paragraphIndex, out var paragraph))
+            paragraph.Formatting = _previous;
+    }
+}
+
 internal static class TableCellCommandAddress
 {
     public static bool TryGetParagraph(TextDocument document, int blockIndex,
