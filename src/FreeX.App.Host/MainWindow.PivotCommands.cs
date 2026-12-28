@@ -158,6 +158,15 @@ public partial class MainWindow
         ApplyPivotApplicationPlan(PivotApplication.PlanClear(target), title);
     }
 
+    private void PivotTableClearAllBtn_Click(object sender, RoutedEventArgs e)
+    {
+        var title = UiText.Get("MainWindowMessage_PivotTableClearTitle");
+        if (!TryResolvePivotTarget(title, out var target))
+            return;
+
+        ApplyPivotApplicationPlan(PivotApplication.PlanClearAll(target), title);
+    }
+
     private void PivotTableSelectBtn_Click(object sender, RoutedEventArgs e)
     {
         var title = UiText.Get("MainWindowMessage_PivotTableSelectCommandTitle");

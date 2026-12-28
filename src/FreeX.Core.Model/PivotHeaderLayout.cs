@@ -53,4 +53,21 @@ public static class PivotHeaderLayout
     /// <summary>Offset of the first column-item row from the top of the report body.</summary>
     public static int FirstColumnItemRowOffset(PivotTableModel pivotTable) =>
         pivotTable.ColumnFields.Count == 0 ? 0 : 1;
+
+    /// <summary>True for a report with no fields on any area, as Clear All leaves it.</summary>
+    public static bool IsEmptyReport(PivotTableModel pivotTable) =>
+        pivotTable.DataFields.Count == 0 &&
+        pivotTable.RowFields.Count == 0 &&
+        pivotTable.ColumnFields.Count == 0 &&
+        pivotTable.PageFields.Count == 0;
+
+    /// <summary>
+    /// The area an empty report holds: Excel keeps three columns by eighteen rows from the report's
+    /// top-left cell and saves that as the report's location.
+    /// </summary>
+    public static GridRange EmptyReportRange(PivotTableModel pivotTable)
+    {
+        var start = pivotTable.TargetRange.Start;
+        return new GridRange(start, new CellAddress(start.Sheet, start.Row + 17, start.Col + 2));
+    }
 }

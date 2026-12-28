@@ -694,6 +694,16 @@ internal static partial class XlsxPivotTableWriter
     /// </summary>
     internal static XElement ToPivotLocationXml(PivotTableModel pivot, XNamespace workbookNs)
     {
+        if (PivotHeaderLayout.IsEmptyReport(pivot))
+        {
+            return new XElement(
+                workbookNs + "location",
+                new XAttribute("ref", PivotHeaderLayout.EmptyReportRange(pivot).ToString()),
+                new XAttribute("firstHeaderRow", "1"),
+                new XAttribute("firstDataRow", "1"),
+                new XAttribute("firstDataCol", "0"));
+        }
+
         var rendered = pivot.LastRenderedRange ?? pivot.TargetRange;
         var (pageRows, pageColumns) = ReportFilterAreaSize(pivot);
         var bodyStartRow = pivot.TargetRange.Start.Row + pageRows + 1;

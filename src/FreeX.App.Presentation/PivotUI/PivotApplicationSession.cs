@@ -25,6 +25,7 @@ public enum PivotApplicationAction
     Move,
     ChangeDataSource,
     Clear,
+    ClearAll,
     Select,
     ShowDetails,
     ConfigureLayout,
@@ -94,6 +95,7 @@ public static class PivotApplicationMessagePlanner
             PivotApplicationAction.Move => WithStatus("MovePivot_Moved", outcome),
             PivotApplicationAction.ChangeDataSource => WithStatus("PivotDataSource_Changed", outcome),
             PivotApplicationAction.Clear => WithStatus("PivotAnalyze_Cleared", outcome),
+            PivotApplicationAction.ClearAll => WithStatus("PivotAnalyze_Cleared", outcome),
             PivotApplicationAction.Select => WithStatus("PivotAnalyze_Selected", outcome),
             PivotApplicationAction.ShowDetails => WithStatus("PivotAnalyze_ShowDetailsDone", outcome),
             _ => LocalizedTextDescriptor.Literal(outcome.StatusArgument ?? string.Empty)
@@ -494,6 +496,17 @@ public sealed partial class PivotApplicationSession
             PivotApplicationAction.Clear,
             "Clear PivotTable",
             new ClearPivotTableViewCommand(target.Sheet.Id, target.PivotTable.Name),
+            target,
+            new PivotDisplayTransition(
+                RefreshFieldList: true,
+                RefreshViewport: true),
+            target.PivotTable.Name);
+
+    public PivotApplicationPlan PlanClearAll(PivotApplicationTarget target) =>
+        Ready(
+            PivotApplicationAction.ClearAll,
+            "Clear All",
+            new ClearAllPivotTableCommand(target.Sheet.Id, target.PivotTable.Name),
             target,
             new PivotDisplayTransition(
                 RefreshFieldList: true,

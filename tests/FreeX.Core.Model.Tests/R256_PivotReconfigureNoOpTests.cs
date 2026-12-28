@@ -48,6 +48,8 @@ public sealed class R256_PivotReconfigureNoOpTests
 
         var ctx = new TestCommandContext(workbook);
         PivotTableRefreshService.Refresh(workbook, sheet, pivot);
+        // Every render a command makes also fits the columns ("Autofit column widths on update").
+        PivotTableRefreshService.AutofitColumns(workbook, sheet, pivot);
 
         return (workbook, sheet, ctx, pivot);
     }
