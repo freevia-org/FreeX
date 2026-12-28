@@ -416,6 +416,7 @@ public sealed record SmartArtVisualPlan(
     SmartArtLayoutGeometryPlan? LayoutGeometry = null)
 {
     public bool IsWordColorfulProcess { get; init; }
+    public bool UsesImportedDrawing { get; init; }
 }
 
 public static class WordColorfulProcessGeometry
@@ -1174,6 +1175,10 @@ public static partial class ChartSmartArtVisualPlanner
                 ? SmartArtStyle.FindById(smartArt.StyleId)
                 : null)
             ?? SmartArtStyle.Default;
+
+        if (ImportedSmartArtVisualPlanner.TryBuild(smartArt, documentTheme, out var importedNodes, out var importedGeometry))
+            return new SmartArtVisualPlan(layout.Kind, layoutId, layout, colorScheme, style, importedNodes,
+                LayoutGeometry: importedGeometry) { UsesImportedDrawing = true };
 
         var nodes = new List<SmartArtNodeVisualPlan>();
         var isBasicProcessLayout = string.Equals(layoutId, "process1", StringComparison.OrdinalIgnoreCase);

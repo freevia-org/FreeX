@@ -1,0 +1,161 @@
+using System.Globalization;
+using System.Xml;
+using System.Xml.Linq;
+using FreeW.Core.Model;
+
+namespace FreeW.App.Presentation.DocumentView;
+
+/// <summary>Projects self-contained, flat DrawingML shapes into the common screen/PDF layout.</summary>
+internal static class ImportedSmartArtVisualPlanner
+{
+    private static readonly XNamespace Dsp = "http://schemas.microsoft.com/office/drawing/2008/diagram";
+    private static readonly XNamespace A = "http://schemas.openxmlformats.org/drawingml/2006/main";
+
+    public static bool TryBuild(SmartArt art, DocumentTheme? theme,
+        out IReadOnlyList<SmartArtNodeVisualPlan> nodes, out SmartArtLayoutGeometryPlan? geometry)
+    {
+        nodes = [];
+        geometry = null;
+        if (art.ImportedDrawing is not { } cache || cache.Signature != art.DrawingSignature())
+            return false;
+
+        XDocument xml;
+        try
+        {
+            using var input = new StringReader(cache.DrawingXml);
+            using var reader = XmlReader.Create(input, new XmlReaderSettings
+            {
+                DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null, MaxCharactersInDocument = 8_000_000
+            });
+            xml = XDocument.Load(reader);
+        }
+        catch (XmlException) { return false; }
+
+        var tree = xml.Root?.Name == Dsp + "drawing" ? xml.Root.Element(Dsp + "spTree") : null;
+        var transform = tree?.Element(Dsp + "grpSpPr")?.Element(A + "xfrm");
+        var origin = transform?.Element(A + "chOff");
+        var extent = transform?.Element(A + "chExt");
+        if (tree is null || transform is null || !PlainTransform(transform)
+            || !Number(origin, "x", out var ox) || !Number(origin, "y", out var oy)
+            || !Number(extent, "cx", out var ew) || !Number(extent, "cy", out var eh)
+            || ew <= 0 || eh <= 0 || art.WidthPt <= 0 || art.HeightPt <= 0)
+            return false;
+
+        var width = art.WidthPt * 96 / 72;
+        var height = art.HeightPt * 96 / 72;
+        var visuals = new List<SmartArtNodeVisualPlan>();
+        var boxes = new List<SmartArtLayoutNodeGeometry>();
+        foreach (var shape in tree.Elements())
+        {
+            if (shape.Name == Dsp + "nvGrpSpPr" || shape.Name == Dsp + "grpSpPr") continue;
+            if (shape.Name != Dsp + "sp") return false;
+            var properties = shape.Element(Dsp + "spPr");
+            var xfrm = properties?.Element(A + "xfrm");
+            var off = xfrm?.Element(A + "off");
+            var size = xfrm?.Element(A + "ext");
+            var preset = properties?.Element(A + "prstGeom")?.Attribute("prst")?.Value;
+            if (properties is null || xfrm is null || !PlainTransform(xfrm)
+                || preset is not ("rect" or "roundRect")
+                || properties.Elements().Any(e => e.Name != A + "xfrm" && e.Name != A + "prstGeom"
+                    && e.Name != A + "solidFill" && e.Name != A + "ln" && e.Name != A + "effectLst")
+                || properties.Element(A + "effectLst")?.HasElements == true
+                || !Number(off, "x", out var x) || !Number(off, "y", out var y)
+                || !Number(size, "cx", out var w) || !Number(size, "cy", out var h) || w <= 0 || h <= 0
+                || !Color(properties.Element(A + "solidFill"), theme, out var fill))
+                return false;
+
+            var line = properties.Element(A + "ln");
+            var border = "#000000";
+            var thickness = 0d;
+            if (line is not null && line.Element(A + "noFill") is null)
+            {
+                if (!Color(line.Element(A + "solidFill"), theme, out border)
+                    || line.Elements().Any(e => e.Name != A + "solidFill" && e.Name != A + "prstDash")
+                    || (line.Element(A + "prstDash")?.Attribute("val")?.Value ?? "solid") != "solid")
+                    return false;
+                thickness = Number(line, "w", out var lw) ? lw / 9525 : 1;
+            }
+
+            var body = shape.Element(Dsp + "txBody");
+            if (body?.Element(A + "bodyPr")?.Attribute("anchor")?.Value is { } anchor && anchor != "ctr")
+                return false;
+            var paragraphs = body?.Elements(A + "p").ToList() ?? [];
+            if (paragraphs.Any(p => (p.Element(A + "pPr")?.Attribute("algn")?.Value ?? "ctr") != "ctr"
+                || p.Elements().Any(e => e.Name != A + "pPr" && e.Name != A + "r" && e.Name != A + "endParaRPr")))
+                return false;
+            var runs = paragraphs.SelectMany(p => p.Elements(A + "r")).ToList();
+            var formats = runs.Select(r => r.Element(A + "rPr")).ToList();
+            if (formats.Any(f => f?.Attribute("b")?.Value is "1" or "true" || f?.Attribute("i")?.Value is "1" or "true"
+                || f?.Attribute("u") is not null || f?.Attribute("strike") is not null
+                || f?.Attribute("baseline") is not null || f?.Attribute("spc") is not null
+                || f?.Attribute("cap") is not null))
+                return false;
+            var format = formats.FirstOrDefault();
+            if (formats.Skip(1).Any(f => !XNode.DeepEquals(f, format))) return false;
+            var text = string.Join("\n", paragraphs.Select(p => string.Concat(p.Elements(A + "r")
+                .Select(r => r.Element(A + "t")?.Value ?? string.Empty))));
+            var textColor = "#000000";
+            var textFill = format?.Element(A + "solidFill");
+            if (textFill is not null && !Color(textFill, theme, out textColor)) return false;
+            if (textFill is null && shape.Element(Dsp + "style")?.Element(A + "fontRef") is { } fontRef
+                && !Color(fontRef, theme, out textColor)) return false;
+            var fontSize = Number(format, "sz", out var sz) && sz > 0 ? sz * 0.01 * 96 / 72 : 11 * 96 / 72;
+            var boxWidth = w / ew * width;
+            var boxHeight = h / eh * height;
+            var adjustment = properties.Element(A + "prstGeom")?.Element(A + "avLst");
+            var radiusRatio = 1d / 6;
+            if (adjustment?.HasElements == true)
+            {
+                var guides = adjustment.Elements(A + "gd").ToList();
+                if (preset != "roundRect" || guides.Count != 1 || guides[0].Attribute("name")?.Value != "adj"
+                    || guides[0].Attribute("fmla")?.Value is not { } formula || !formula.StartsWith("val ", StringComparison.Ordinal)
+                    || !double.TryParse(formula[4..], NumberStyles.Integer, CultureInfo.InvariantCulture, out var adjustmentValue))
+                    return false;
+                radiusRatio = Math.Clamp(adjustmentValue / 100000, 0, 0.5);
+            }
+            var index = visuals.Count;
+            visuals.Add(new SmartArtNodeVisualPlan(text, 0, index, fill, textColor, border, thickness,
+                preset == "roundRect" ? Math.Min(boxWidth, boxHeight) * radiusRatio : 0, 0, 0, 0, border,
+                fontSize, format?.Element(A + "latin")?.Attribute("typeface")?.Value));
+            boxes.Add(new SmartArtLayoutNodeGeometry(index, (x - ox) / ew * width, (y - oy) / eh * height,
+                boxWidth, boxHeight));
+        }
+
+        if (boxes.Count == 0) return false;
+        nodes = visuals;
+        geometry = new SmartArtLayoutGeometryPlan(SmartArtLayoutGeometryKind.BasicList, boxes, [], width, height);
+        return true;
+    }
+
+    private static bool PlainTransform(XElement element) =>
+        element.Attribute("rot") is null && element.Attribute("flipH") is null && element.Attribute("flipV") is null;
+
+    private static bool Number(XElement? element, string name, out double value) =>
+        double.TryParse(element?.Attribute(name)?.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out value)
+        && double.IsFinite(value);
+
+    private static bool Color(XElement? fill, DocumentTheme? theme, out string hex)
+    {
+        hex = string.Empty;
+        var colors = fill?.Elements().ToList();
+        var color = colors is { Count: 1 } ? colors[0] : null;
+        if (color is null || color.HasElements) return false;
+        var value = color.Attribute("val")?.Value;
+        if (color.Name == A + "schemeClr")
+        {
+            var scheme = (theme ?? DocumentTheme.Default).ColorScheme;
+            value = value switch
+            {
+                "dk1" or "tx1" => scheme.Dark1, "lt1" or "bg1" => scheme.Light1,
+                "dk2" or "tx2" => scheme.Dark2, "lt2" or "bg2" => scheme.Light2,
+                "accent1" => scheme.Accent1, "accent2" => scheme.Accent2, "accent3" => scheme.Accent3,
+                "accent4" => scheme.Accent4, "accent5" => scheme.Accent5, "accent6" => scheme.Accent6,
+                "hlink" => scheme.Hyperlink, "folHlink" => scheme.FollowedHyperlink, _ => null
+            };
+        }
+        else if (color.Name != A + "srgbClr") return false;
+        if (value is not { Length: 6 } || !value.All(Uri.IsHexDigit)) return false;
+        hex = "#" + value;
+        return true;
+    }
+}
