@@ -215,13 +215,41 @@ public static partial class NumberFormatDecimalAdjuster
             return section.Insert(match.Index + match.Length, placeholderChar.ToString());
         }
 
-        foreach (Match match in IntegerDigitsRegex().Matches(section))
+        // Integer masks may contain only optional placeholders ("#", "#,###").
+        // Grow the first editable integer run, including its grouping commas, without
+        // consuming trailing scaling commas or escaped/literal characters.
+        for (var index = 0; index < section.Length; index++)
         {
-            if (!IsEditablePlaceholder(section, match.Index))
+            if (section[index] is not ('0' or '#' or '?') || !IsEditablePlaceholder(section, index))
                 continue;
 
-            changed = true;
-            return section.Insert(match.Index + match.Length, ".0");
+            var end = index;
+            var hasNumericDigit = false;
+            while (end < section.Length)
+            {
+                if (section[end] is '0' or '#' or '?')
+                {
+                    hasNumericDigit |= section[end] is '0' or '#';
+                    end++;
+                }
+                else if (section[end] == ',' && end + 1 < section.Length && section[end + 1] is '0' or '#' or '?')
+                {
+                    end++;
+                }
+                else
+                {
+                    break;
+                }
+            }
+
+            if (hasNumericDigit)
+            {
+                changed = true;
+                return section.Insert(end, ".0");
+            }
+
+            // Preserve the existing question-mark-only alignment behavior.
+            index = end - 1;
         }
 
         return AdjustQuestionPlaceholder(section, addPlaceholder: true, out changed);
@@ -313,9 +341,6 @@ public static partial class NumberFormatDecimalAdjuster
     // mis-shaped "0.0##" rather than Excel's "0.###").
     [GeneratedRegex(@"(\d*)(\.([0#?]*))")]
     private static partial Regex DecimalPlacesRegex();
-
-    [GeneratedRegex(@"(\d+)")]
-    private static partial Regex IntegerDigitsRegex();
 
     // Matches the whole decimal-placeholder run after the dot, not just literal digits: '#' and '?'
     // are equally valid decimal placeholders (e.g. "0.0#", "0.##", "#.##") and must be included so
