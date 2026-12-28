@@ -6,6 +6,28 @@ namespace FreeW.Core.IO.Tests;
 
 public class DocxRoundTripTests
 {
+    [Theory]
+    [InlineData(NoteNumberFormat.DecimalZero, "decimalZero")]
+    [InlineData(NoteNumberFormat.Hex, "hex")]
+    [InlineData(NoteNumberFormat.Ordinal, "ordinal")]
+    [InlineData(NoteNumberFormat.NumberInDash, "numberInDash")]
+    [InlineData(NoteNumberFormat.None, "none")]
+    public void AdditionalNoteNumberFormats_RoundTripDocumentAndSectionValues(NoteNumberFormat format, string token)
+    {
+        var document = TextDocument.CreateEmpty();
+        document.FootnoteNumbering.NumberFormat = format;
+        ((Paragraph)document.Blocks[0]).SectionBreak = new Section(new PageSettings
+        {
+            EndnoteNumbering = new SectionNoteNumbering(NumberFormat: format)
+        });
+        var copy = RoundTrip(document);
+        copy.FootnoteNumbering.NumberFormat.Should().Be(format);
+        copy.Sections[0].Page.EndnoteNumbering!.NumberFormat.Should().Be(format);
+        XNamespace w = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+        WriteDocumentXml(document).Descendants(w + "endnotePr").Single()
+            .Element(w + "numFmt")!.Attribute(w + "val")!.Value.Should().Be(token);
+    }
+
     [Fact]
     public void SectionNoteNumbering_RoundTripsPartialAndExplicitDefaultOverrides()
     {

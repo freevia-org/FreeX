@@ -172,6 +172,11 @@ public static class FootnoteEndnoteOptionsDialogPlanner
         new("a, b, c, \u2026", NoteNumberFormat.LowerLetter),
         new("A, B, C, \u2026", NoteNumberFormat.UpperLetter),
         new("*, \u2020, \u2021, \u2026", NoteNumberFormat.Chicago),
+        new("01, 02, 03, ...", NoteNumberFormat.DecimalZero),
+        new("1, 2, 3, ... (hexadecimal)", NoteNumberFormat.Hex),
+        new("1st, 2nd, 3rd, ...", NoteNumberFormat.Ordinal),
+        new("-1-, -2-, -3-, ...", NoteNumberFormat.NumberInDash),
+        new("None", NoteNumberFormat.None),
     ];
 
     public static readonly IReadOnlyList<FootnoteEndnoteOptionsChoice<NoteNumberRestart>> FootnoteRestartItems =

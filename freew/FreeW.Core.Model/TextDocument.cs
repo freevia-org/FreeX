@@ -1633,7 +1633,17 @@ public enum NoteNumberFormat
     /// <summary>Upper-case letters: A, B, C, … (w:numFmt val="upperLetter").</summary>
     UpperLetter,
     /// <summary>Symbol sequence: *, †, ‡, §, **, †† … (w:numFmt val="chicago").</summary>
-    Chicago
+    Chicago,
+    /// <summary>Decimal numbers with a leading zero for values below ten.</summary>
+    DecimalZero,
+    /// <summary>Uppercase hexadecimal numbers.</summary>
+    Hex,
+    /// <summary>Ordinal numbers in English, such as 1st and 2nd.</summary>
+    Ordinal,
+    /// <summary>Decimal numbers enclosed in dashes.</summary>
+    NumberInDash,
+    /// <summary>No automatic number is displayed.</summary>
+    None
 }
 
 /// <summary>
