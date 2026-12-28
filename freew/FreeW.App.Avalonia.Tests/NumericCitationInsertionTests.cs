@@ -17,6 +17,7 @@ public sealed class NumericCitationInsertionTests
         doc.Sources.AddRange([a, b]);
         doc.Blocks.Add(new Paragraph("See "));
         doc.Blocks.Add(new Paragraph { Runs = { Run.ComplexFieldRun(" CITATION A ", "[1]") } });
+        doc.Blocks.AddRange(Citations.BuildBibliography(doc, CitationStyle.Ieee));
         var view = new DocumentView();
         view.LoadDocument(doc);
         view.MoveCaretToBlockForTest(0, 0);
@@ -24,10 +25,16 @@ public sealed class NumericCitationInsertionTests
         string[] Results() => view.Document.Blocks.OfType<Paragraph>().SelectMany(p => p.Runs)
             .Where(r => r.ComplexField?.Keyword == "CITATION").Select(r => r.Text).ToArray();
         Results().Should().Equal("[1]", "[2]");
+        string[] Entries() => view.Document.Blocks.Where(Citations.IsBibliographyParagraph).Cast<Paragraph>()
+            .Where(p => p.StyleId == Citations.EntryStyleId).Select(p => p.PlainText).ToArray();
+        Entries()[0].Should().StartWith("[1] Brown");
+        Entries()[1].Should().StartWith("[2] Adams");
         view.Undo();
         Results().Should().Equal("[1]");
+        Entries()[0].Should().StartWith("[1] Adams");
         view.Redo();
         Results().Should().Equal("[1]", "[2]");
+        Entries()[0].Should().StartWith("[1] Brown");
     }
 
     [Fact]
