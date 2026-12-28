@@ -310,4 +310,27 @@ public sealed class ChartPerSeriesAdornmentTests
 
         ChartErrorBarsPlanner.Plan(withBars, 2).ErrorBarTargetSeriesIndex.Should().Be(2);
     }
+
+    [Fact]
+    public void ScatterErrorBarAxes_PreserveTheOtherAxisAndSeries()
+    {
+        var chart = Chart(ChartType.Scatter, c =>
+        {
+            c.ShowErrorBars = true;
+            c.SeriesErrorBars =
+            [
+                new ChartSeriesErrorBars { SeriesIndex = 0, AxisDirection = ChartErrorBarAxisDirection.Y, Value = 2 },
+                new ChartSeriesErrorBars { SeriesIndex = 1, AxisDirection = ChartErrorBarAxisDirection.Y, Value = 3 }
+            ];
+        });
+        var x = ChartErrorBarsPlanner.ReadAxis(chart, 1, ChartErrorBarAxisDirection.X);
+        x.ShowErrorBars.Should().BeFalse();
+        var options = ChartErrorBarsPlanner.PlanAxis(chart,
+            x with { ShowErrorBars = true, Kind = ChartErrorBarKind.FixedValue, Value = 7 },
+            1, ChartErrorBarAxisDirection.X);
+        options.SeriesErrorBars!.Should().ContainSingle(b => b.SeriesIndex == 1 && b.AxisDirection == ChartErrorBarAxisDirection.X && b.Value == 7);
+        options.SeriesErrorBars.Should().ContainSingle(b => b.SeriesIndex == 1 && b.AxisDirection == ChartErrorBarAxisDirection.Y && b.Value == 3);
+        options.SeriesErrorBars.Should().ContainSingle(b => b.SeriesIndex == 0 && b.AxisDirection == ChartErrorBarAxisDirection.Y && b.Value == 2);
+        chart.SeriesErrorBars.Should().HaveCount(2, "planning must not mutate the source chart");
+    }
 }
