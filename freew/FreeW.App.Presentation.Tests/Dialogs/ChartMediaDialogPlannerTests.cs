@@ -96,7 +96,7 @@ public sealed class ChartMediaDialogPlannerTests
                 ["Sales"],
                 [
                     new InsertChartDialogRow(" Jan ", ["1.5"]),
-                    new InsertChartDialogRow("Feb", ["bad"]),
+                    new InsertChartDialogRow("Feb", [""]),
                 ],
                 CultureInfo.InvariantCulture,
                 out var result,
