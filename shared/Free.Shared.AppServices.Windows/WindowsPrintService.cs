@@ -132,7 +132,7 @@ public sealed class WindowsPrintService : IPlatformPrintService
                 selection.PrinterName,
                 Message: $"The generated PDF does not exist: {pdfPath}");
         }
-        if (selection.EffectivePageRange.Kind != PrintPageRangeKind.All ||
+        if (selection.SelectionOnly || selection.EffectivePageRange.Kind != PrintPageRangeKind.All ||
             selection.Orientation != PrintOrientation.Document)
         {
             return new PrintSubmissionResult(
