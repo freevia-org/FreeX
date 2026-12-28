@@ -1636,6 +1636,7 @@ public sealed partial class WorkbookSession : IDisposable
         var areas = GetCurrentSelectedRanges().Distinct().ToArray();
         var allEdits = new List<(CellAddress Address, Cell NewCell)>();
         var destinations = new HashSet<CellAddress>();
+        CellAddress? activeDestination = null;
         foreach (var range in areas)
         {
             if (!QuickAnalysisHostOperationPlanner.TryBuildTotalFormulaEdits(operation, ActiveSheet, range, out var edits))
@@ -1656,6 +1657,8 @@ public sealed partial class WorkbookSession : IDisposable
                 }
                 allEdits.Add(edit);
             }
+            if (range == selectedRange && edits.Count > 0)
+                activeDestination = edits[^1].Address;
         }
 
         // Prompt only for the cells that receive formulas. Source cells remain read-only,
@@ -1696,9 +1699,9 @@ public sealed partial class WorkbookSession : IDisposable
                 title);
         }
 
-        var selectedCell = operation.Route.TotalOrientation == QuickAnalysisTotalOrientation.Row
-            ? new CellAddress(selectedRange.Start.Sheet, selectedRange.End.Row + 1, selectedRange.End.Col)
-            : new CellAddress(selectedRange.Start.Sheet, selectedRange.End.Row, selectedRange.End.Col + 1);
+        // The data range may exclude a table's totals row or columns outside its data body.
+        // Select an actual destination rather than a cell inferred from the original selection.
+        var selectedCell = activeDestination ?? allEdits[^1].Address;
         SelectCell(selectedCell);
         return new QuickAnalysisWorkbookOperationResult(
             result,
