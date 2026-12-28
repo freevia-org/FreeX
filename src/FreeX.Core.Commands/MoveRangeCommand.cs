@@ -52,6 +52,8 @@ public sealed class MoveRangeCommand : IWorkbookCommand, IAffectedCellsCommand, 
     private Dictionary<(Guid Id, int Slot), string?>? _cfThresholdSnapshot;
     private Dictionary<(Guid Id, int Slot), string?>? _dvFormulaSnapshot;
     private List<RowColumnShiftHelpers.ChartVerbatimWorkbookSnapshot>? _chartVerbatimSnapshot;
+    // Charts given explicit series references because a cut moved a whole series' cells.
+    private List<RowColumnShiftHelpers.ChartSeriesBeforeReferenceErrors>? _chartSeriesBeforeExplicitReferences;
     // R32-commands-clipboard-deep-1: snapshot of sheet.MergedRegions before Apply relocates any
     // merge that is fully contained in the moved _sourceRange (i.e. the merge(s) being moved along
     // with the selection), so Revert can restore the original merge geometry at the source.
@@ -356,6 +358,8 @@ public sealed class MoveRangeCommand : IWorkbookCommand, IAffectedCellsCommand, 
         if (!isCrossSheet)
         {
             (_dataValidationSnapshot, _conditionalFormatSnapshot) = RowColumnShiftHelpers.CaptureRuleRanges(sourceSheet);
+            _sourceDataValidationsSnapshot = sourceSheet.DataValidations.ToList();
+            ClearValidationWhereCellsLand(sourceSheet, _sourceRange, _destination);
             MoveOverlappingRules(sourceSheet, _sourceRange, _destination);
         }
 
@@ -418,6 +422,8 @@ public sealed class MoveRangeCommand : IWorkbookCommand, IAffectedCellsCommand, 
             _dvFormulaSnapshot = [];
             RowColumnShiftHelpers.RewriteRuleFormulas(ctx.Workbook, moveOp, _cfFormulaSnapshot, _cfThresholdSnapshot, _dvFormulaSnapshot);
             _chartVerbatimSnapshot = RowColumnShiftHelpers.CaptureChartVerbatimFormulas(ctx.Workbook);
+            _chartSeriesBeforeExplicitReferences = RowColumnShiftHelpers.GiveMovedChartSeriesExplicitReferences(
+                ctx.Workbook, sourceSheet, _sourceRange);
             RowColumnShiftHelpers.RewriteChartVerbatimFormulas(ctx.Workbook, moveOp);
         }
         else
@@ -826,6 +832,8 @@ public sealed class MoveRangeCommand : IWorkbookCommand, IAffectedCellsCommand, 
         if (_cfFormulaSnapshot is not null || _cfThresholdSnapshot is not null || _dvFormulaSnapshot is not null)
             RowColumnShiftHelpers.RestoreRuleFormulas(ctx.Workbook, _cfFormulaSnapshot ?? [], _cfThresholdSnapshot ?? [], _dvFormulaSnapshot ?? []);
         RowColumnShiftHelpers.RestoreChartVerbatimFormulas(ctx.Workbook, _chartVerbatimSnapshot);
+        RowColumnShiftHelpers.RestoreChartSeriesBeforeReferenceErrors(_chartSeriesBeforeExplicitReferences);
+        _chartSeriesBeforeExplicitReferences = null;
         RowColumnShiftHelpers.RestoreChartDataRanges(ctx.Workbook, _chartDataRangeSnapshot);
         RestoreSparklineDataRanges(_sparklineDataRangeSnapshot);
         RowColumnShiftHelpers.RestoreNamedRanges(ctx.Workbook, _namedRangeSnapshot);
@@ -1210,6 +1218,48 @@ public sealed class MoveRangeCommand : IWorkbookCommand, IAffectedCellsCommand, 
     /// Moves DV and CF coverage that overlaps <paramref name="sourceRange"/> with the cells. Any
     /// portion of a rule range outside the moved cells remains at its original address.
     /// </summary>
+    /// <summary>
+    /// Cut and paste replaces the validation of the cells it lands on, as in Excel: a list rule on
+    /// H2 is gone once D2:D4 (with or without its own rule) is pasted at H2. Takes the landing cells
+    /// outside the cut block out of every rule (a rule left with no cells is removed) before the
+    /// moved cells' own coverage is carried over by <see cref="MoveOverlappingRules"/>.
+    /// </summary>
+    private static void ClearValidationWhereCellsLand(Sheet sheet, GridRange sourceRange, CellAddress destination)
+    {
+        var landing = new GridRange(
+            destination,
+            new CellAddress(destination.Sheet, destination.Row + sourceRange.RowCount - 1, destination.Col + sourceRange.ColCount - 1));
+        var landingOutsideSource = GridRangeSubtraction.Subtract(landing, sourceRange).ToList();
+        if (landingOutsideSource.Count == 0)
+            return;
+
+        var changed = false;
+        foreach (var rule in sheet.DataValidations.ToList())
+        {
+            var ranges = new[] { rule.AppliesTo }.Concat(rule.AdditionalRanges).ToList();
+            if (!ranges.Any(range => landingOutsideSource.Any(range.Overlaps)))
+                continue;
+
+            var remaining = ranges;
+            foreach (var cut in landingOutsideSource)
+                remaining = remaining.SelectMany(range => range.Overlaps(cut) ? GridRangeSubtraction.Subtract(range, cut) : [range]).ToList();
+
+            changed = true;
+            if (remaining.Count == 0)
+            {
+                sheet.DataValidations.Remove(rule);
+                continue;
+            }
+
+            rule.AppliesTo = remaining[0];
+            rule.AdditionalRanges.Clear();
+            rule.AdditionalRanges.AddRange(remaining.Skip(1));
+        }
+
+        if (changed)
+            sheet.DataValidations.NotifyRulesChanged();
+    }
+
     private static void MoveOverlappingRules(Sheet sheet, GridRange sourceRange, CellAddress destination)
     {
         var rowDelta = (long)destination.Row - sourceRange.Start.Row;

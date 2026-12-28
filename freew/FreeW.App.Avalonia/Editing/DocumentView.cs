@@ -27958,9 +27958,61 @@ public sealed partial class DocumentView : Control
     /// </summary>
     public void SetProofingLanguage(string? languageTag)
     {
-        if (_hfCaret is not null) return;
         if (IsEditingLocked)
             return;
+
+        if (_nestedCaret is { } nestedCaret)
+        {
+            if (HasNestedSelection())
+            {
+                var tag = ProofingLanguageCatalog.NormalizeTag(languageTag);
+                ApplyNestedFormatting(f => f with { LanguageTag = tag });
+            }
+            else if (ResolveNestedParagraph(nestedCaret) is { } paragraph
+                && IsEditableCellParagraph(paragraph) && IsNestedTextParagraph(paragraph))
+            {
+                var wordPlan = ProofingLanguageApplyPlanner.BuildForCaretWord(
+                    languageTag, nestedCaret.Block, nestedCaret.Offset, paragraph.PlainText);
+                if (wordPlan.Ranges.Count > 0)
+                {
+                    var range = wordPlan.Ranges[0];
+                    _bus.Execute(new ReplaceTableCellParagraphRunsCommand(nestedCaret.Block, nestedCaret.Address, p =>
+                    {
+                        var clone = DocumentModelCloner.CloneParagraph(p, RevisionClonePolicy.Preserve);
+                        p.Runs.Clear();
+                        p.Runs.AddRange(clone.Runs);
+                        RevisionEditPlanner.ApplyFormattingRange(p, range.StartOffset, range.EndOffset,
+                            f => f with { LanguageTag = wordPlan.LanguageTag },
+                            TrackChangesEnabled ? _doc : null, TrackChangesEnabled ? RevisionAuthor : null,
+                            TrackChangesEnabled ? _editingSession.RevisionDateXmlForEdit() : null);
+                    }));
+                    InvalidateLayoutAndVisual();
+                }
+            }
+            return;
+        }
+
+        if (_hfCaret is { } hfCaret)
+        {
+            if (NormalizedHfSelection() is not null)
+            {
+                var tag = ProofingLanguageCatalog.NormalizeTag(languageTag);
+                FormatHfRuns(f => f with { LanguageTag = tag });
+            }
+            else if (GetHfParagraph(hfCaret.Target) is { } paragraph)
+            {
+                var wordPlan = ProofingLanguageApplyPlanner.BuildForCaretWord(
+                    languageTag, hfCaret.Target.ParaIdx, hfCaret.Offset, paragraph.PlainText);
+                if (wordPlan.Ranges.Count > 0)
+                {
+                    var range = wordPlan.Ranges[0];
+                    if (HfEditIsAllowed(hfCaret.Target, range.StartOffset, range.EndOffset))
+                        FormatHfParagraphs(p => RevisionEditPlanner.ApplyFormattingRange(
+                            p, range.StartOffset, range.EndOffset, f => f with { LanguageTag = wordPlan.LanguageTag }));
+                }
+            }
+            return;
+        }
 
         var sel = NormalizedSelection();
         int[] selectedBlocks;
@@ -28730,17 +28782,11 @@ public sealed partial class DocumentView : Control
     /// </summary>
     public void SetSpaceBefore(double pt)
     {
-        if (_hfCaret is not null) { FormatSelectedParagraphs(f => f with { SpaceBeforePt = Math.Max(0, pt), SpaceBeforeIsSet = true, BeforeAutoSpacing = false }); return; }
-        if (CurrentParagraph() is not { } paragraph || !IsEditable(paragraph))
-            return;
-        _editingSession.FormatParagraphs(
-            [_caret.Block],
-            formatting => formatting with
-            {
-                SpaceBeforePt = Math.Max(0, pt),
-                SpaceBeforeIsSet = true,
-                BeforeAutoSpacing = false,
-            });
+        if (IsEditingLocked) return;
+        FormatSelectedParagraphs(f => f with
+        {
+            SpaceBeforePt = Math.Max(0, pt), SpaceBeforeIsSet = true, BeforeAutoSpacing = false
+        });
     }
 
     /// <summary>
@@ -28748,17 +28794,11 @@ public sealed partial class DocumentView : Control
     /// </summary>
     public void SetSpaceAfter(double pt)
     {
-        if (_hfCaret is not null) { FormatSelectedParagraphs(f => f with { SpaceAfterPt = Math.Max(0, pt), SpaceAfterIsSet = true, AfterAutoSpacing = false }); return; }
-        if (CurrentParagraph() is not { } paragraph || !IsEditable(paragraph))
-            return;
-        _editingSession.FormatParagraphs(
-            [_caret.Block],
-            formatting => formatting with
-            {
-                SpaceAfterPt = Math.Max(0, pt),
-                SpaceAfterIsSet = true,
-                AfterAutoSpacing = false,
-            });
+        if (IsEditingLocked) return;
+        FormatSelectedParagraphs(f => f with
+        {
+            SpaceAfterPt = Math.Max(0, pt), SpaceAfterIsSet = true, AfterAutoSpacing = false
+        });
     }
 
     /// <summary>
@@ -28769,16 +28809,10 @@ public sealed partial class DocumentView : Control
     /// </summary>
     public void SetLineSpacing(LineSpacingRule rule, double value)
     {
-        if (_hfCaret is not null)
-        {
-            FormatSelectedParagraphs(f => rule == LineSpacingRule.Multiple
-                ? f with { LineRule = rule, LineSpacing = Math.Max(0.5, value), LineSpacingIsSet = true }
-                : f with { LineRule = rule, LineHeightPt = Math.Max(1, value), LineSpacingIsSet = true });
-            return;
-        }
-        if (CurrentParagraph() is not { } paragraph || !IsEditable(paragraph))
-            return;
-        ParagraphEdits.SetLineSpacing([_caret.Block], rule, value);
+        if (IsEditingLocked) return;
+        FormatSelectedParagraphs(f => rule == LineSpacingRule.Multiple
+            ? f with { LineRule = rule, LineSpacing = Math.Max(0.5, value), LineSpacingIsSet = true }
+            : f with { LineRule = rule, LineHeightPt = Math.Max(1, value), LineSpacingIsSet = true });
     }
 
     /// <summary>
@@ -28787,26 +28821,16 @@ public sealed partial class DocumentView : Control
     /// </summary>
     public void SetIndents(double? leftPt = null, double? rightPt = null, double? firstLinePt = null)
     {
-        if (_hfCaret is not null)
+        if (IsEditingLocked) return;
+        FormatSelectedParagraphs(f => f with
         {
-            FormatSelectedParagraphs(f => f with
-            {
-                IndentLeftPt = leftPt ?? f.IndentLeftPt,
-                IndentRightPt = rightPt ?? f.IndentRightPt,
-                FirstLineIndentPt = firstLinePt ?? f.FirstLineIndentPt,
-                IndentLeftIsSet = leftPt.HasValue || f.IndentLeftIsSet,
-                IndentRightIsSet = rightPt.HasValue || f.IndentRightIsSet,
-                FirstLineIndentIsSet = firstLinePt.HasValue || f.FirstLineIndentIsSet
-            });
-            return;
-        }
-        if (CurrentParagraph() is not { } paragraph || !IsEditable(paragraph))
-            return;
-        var fmt = paragraph.Formatting;
-        if (leftPt.HasValue)      fmt = fmt with { IndentLeftPt = leftPt.Value, IndentLeftIsSet = true };
-        if (rightPt.HasValue)     fmt = fmt with { IndentRightPt = rightPt.Value, IndentRightIsSet = true };
-        if (firstLinePt.HasValue) fmt = fmt with { FirstLineIndentPt = firstLinePt.Value, FirstLineIndentIsSet = true };
-        _editingSession.FormatParagraphs([_caret.Block], _ => fmt);
+            IndentLeftPt = leftPt ?? f.IndentLeftPt,
+            IndentRightPt = rightPt ?? f.IndentRightPt,
+            FirstLineIndentPt = firstLinePt ?? f.FirstLineIndentPt,
+            IndentLeftIsSet = leftPt.HasValue || f.IndentLeftIsSet,
+            IndentRightIsSet = rightPt.HasValue || f.IndentRightIsSet,
+            FirstLineIndentIsSet = firstLinePt.HasValue || f.FirstLineIndentIsSet
+        });
     }
 
     /// <summary>

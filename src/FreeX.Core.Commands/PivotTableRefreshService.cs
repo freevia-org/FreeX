@@ -74,9 +74,12 @@ public static partial class PivotTableRefreshService
     /// </param>
     public static void Refresh(Workbook workbook, Sheet targetSheet, PivotTableModel pivotTable, bool rescanCacheSharedItems = false)
     {
-        var sourceSheet = workbook.GetSheet(pivotTable.SourceRange.Start.Sheet);
-        if (sourceSheet is null || pivotTable.DataFields.Count == 0)
+        if (pivotTable.DataFields.Count == 0)
             return;
+
+        // A pivot loaded from an Excel file whose cache names a table (worksheetSource name="Sales")
+        // has no source range until the table is resolved below, so its sheet is looked up after that.
+        var sourceSheet = workbook.GetSheet(pivotTable.SourceRange.Start.Sheet);
 
         // N32: a table-backed pivot must track its source Table's current extent on every refresh,
         // not just at creation / explicit "Change Data Source" time — Excel always re-resolves a
@@ -104,7 +107,8 @@ public static partial class PivotTableRefreshService
                 sourceSheet = workbook.GetSheet(liveTable.Range.Start.Sheet) ?? sourceSheet;
                 pivotTable.SourceRange = liveTable.Range;
                 cache.SourceReference = liveTable.Range.ToString();
-                cache.SourceSheetName = sourceSheet.Name;
+                if (sourceSheet is not null)
+                    cache.SourceSheetName = sourceSheet.Name;
 
                 // R94-app-pivot-cache-5-1: the table's column count may have changed (e.g. a
                 // structured-table resize that narrows it) since the cache's cacheFields were last
@@ -119,6 +123,9 @@ public static partial class PivotTableRefreshService
                 // plain worksheet-range cache -- see R115-commands-pivot-sharedItems-refresh.)
             }
         }
+
+        if (sourceSheet is null)
+            return;
 
         var sourceHeaders = ReadHeaders(sourceSheet, pivotTable.SourceRange);
 
