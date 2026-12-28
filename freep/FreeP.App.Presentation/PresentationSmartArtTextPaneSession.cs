@@ -212,12 +212,23 @@ public sealed class PresentationSmartArtTextPaneSession
 
     public SmartArtNodeEditResult? ApplyKeyboardRoute(
         SmartArtTextPaneShortcutKey key,
-        FreeKeyModifiers modifiers)
+        FreeKeyModifiers modifiers,
+        IReadOnlyList<SmartArtTextPaneOutlineRow>? pendingRows = null)
     {
         LastKeyboardRoute = SmartArtEditingPlanner.PlanTextPaneKeyboardRoute(
             key,
             modifiers,
             SelectedModelId);
+        if (LastKeyboardRoute is not null && pendingRows is not null)
+        {
+            var outline = SmartArtEditingPlanner.BuildOutline(GetSelectedSmartArtShape()?.SmartArt?.Data);
+            var textChanged = pendingRows.Any(row => outline.Any(item =>
+                StringComparer.Ordinal.Equals(item.ModelId, row.ModelId) &&
+                !StringComparer.Ordinal.Equals(item.Text, row.Text)));
+            if (textChanged && !ApplyOutline(pendingRows).Applied)
+                return SmartArtNodeEditResult.NotApplied(
+                    LastKeyboardRoute.Intent.Kind, SelectedModelId, "Pending outline edits could not be applied.");
+        }
         return LastKeyboardRoute is null
             ? null
             : ApplyEdit(LastKeyboardRoute.Intent);

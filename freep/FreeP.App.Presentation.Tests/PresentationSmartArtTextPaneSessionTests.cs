@@ -345,6 +345,28 @@ public sealed class PresentationSmartArtTextPaneSessionTests
         shape.SmartArt.Data!.Nodes.Select(n => n.ModelId).Should().Equal(roots.Select(n => n.ModelId));
     }
 
+    [Fact]
+    public void KeyboardRoute_CommitsPendingTextBeforeRefreshingOutline()
+    {
+        var (editor, shape) = CreateEditor();
+        var session = CreateSession(editor, _ => { });
+        session.SelectModel("n1");
+
+        var result = session.ApplyKeyboardRoute(SmartArtTextPaneShortcutKey.Enter,
+            FreeKeyModifiers.None, [
+                new SmartArtTextPaneOutlineRow("Pending", 0, false, "n1"),
+                new SmartArtTextPaneOutlineRow("Build", 0, false, "n2")]);
+
+        result!.Applied.Should().BeTrue(result.Message);
+        shape.SmartArt!.Data!.Nodes.Should().Contain(n => n.Text == "Pending");
+        shape.SmartArt.Data.Nodes.Should().HaveCount(3);
+        editor.Undo();
+        shape.SmartArt.Data.Nodes.Should().HaveCount(2);
+        shape.SmartArt.Data.Nodes.Should().Contain(n => n.Text == "Pending");
+        editor.Undo();
+        shape.SmartArt.Data.Nodes.Should().Contain(n => n.Text == "Plan");
+    }
+
     [Theory]
     [InlineData(SmartArtNodeEditKind.AddSiblingAfter)]
     [InlineData(SmartArtNodeEditKind.Remove)]
@@ -769,8 +791,8 @@ public sealed class PresentationSmartArtTextPaneSessionTests
         {
             source.Should().Contain(
                 "private readonly PresentationSmartArtTextPaneSession _smartArtTextPaneSession;");
-            source.Should().Contain("_smartArtTextPaneSession.ApplyOutline(rows)");
-            source.Should().Contain("_smartArtTextPaneSession.ApplyKeyboardRoute(key, modifiers)");
+            source.Should().Contain("_smartArtTextPaneSession.ApplyOutline(ReadSmartArtTextPaneRows())");
+            source.Should().Contain("_smartArtTextPaneSession.ApplyKeyboardRoute(key, modifiers, ReadSmartArtTextPaneRows())");
             source.Should().Contain("_smartArtTextPaneSession.ApplyPicture(imageBytes, contentType)");
             source.Should().Contain("_smartArtTextPaneSession.ToggleAssistant()");
             source.Should().Contain("RenderSmartArtTextPane(PresentationSmartArtTextPanePlan plan)");
