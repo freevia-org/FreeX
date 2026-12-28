@@ -3996,6 +3996,20 @@ public sealed partial class WorkbookSession : IDisposable
         ArgumentNullException.ThrowIfNull(text);
 
         var address = FormulaEditAddress ?? ActiveCell;
+
+        // Typing over a pivot report renames the caption under the cursor, as in Excel; the rest of
+        // the report refuses the edit.
+        if (Workbook.GetSheet(address.Sheet) is { } pivotHostSheet &&
+            RenamePivotCaptionCommand.FindPivotAt(pivotHostSheet, address) is not null)
+        {
+            var renameResult = _cellEditService.ExecuteEditCommand(
+                Workbook,
+                new RenamePivotCaptionCommand(address.Sheet, address, text));
+            if (renameResult.Success)
+                ApplySuccessfulEditResult(renameResult, address);
+            return renameResult;
+        }
+
         var failure = TryBuildValidatedCellEntryEdits(
             text,
             [address],

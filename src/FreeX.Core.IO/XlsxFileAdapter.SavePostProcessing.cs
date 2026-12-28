@@ -851,6 +851,7 @@ public sealed partial class XlsxFileAdapter
                 changed |= RewritePreservedPivotPageFieldSelections(root, cache, fieldMetadata, workbookNs);
                 changed |= RewritePreservedPivotValueAndLabelFilters(root, pivot, workbookNs);
                 changed |= RewritePreservedPivotGrandTotals(root, pivot);
+                changed |= RewritePreservedPivotCaptions(root, pivot);
                 changed |= RewritePreservedPivotReportLayout(root, pivot, workbookNs);
                 changed |= RewritePreservedPivotLocation(root, pivot, workbookNs);
                 changed |= RewritePreservedPivotDataFieldSummaries(
@@ -1302,6 +1303,18 @@ public sealed partial class XlsxFileAdapter
 
     // OOXML CT_pivotTableDefinition spells grand-total visibility as rowGrandTotals/colGrandTotals, both
     // defaulting to true when omitted (mirrors XlsxPivotTableReader.cs's ReadGrandTotal).
+    // Captions renamed in FreeX (by typing over them, or in PivotTable Options) go back into a part
+    // read from a file; a caption back at its default drops the attribute, as Excel writes it.
+    private static bool RewritePreservedPivotCaptions(XElement root, PivotTableModel pivot)
+    {
+        var changed = SetPreservedOptionalAttribute(root, "grandTotalCaption", NullIfBlank(pivot.GrandTotalCaption));
+        changed |= SetPreservedOptionalAttribute(root, "rowHeaderCaption", NullIfBlank(pivot.RowHeaderCaption));
+        changed |= SetPreservedOptionalAttribute(root, "colHeaderCaption", NullIfBlank(pivot.ColumnHeaderCaption));
+        return changed;
+
+        static string? NullIfBlank(string? text) => string.IsNullOrWhiteSpace(text) ? null : text;
+    }
+
     private static bool RewritePreservedPivotGrandTotals(XElement root, PivotTableModel pivot)
     {
         // rowGrandTotals is the bottom Grand Total row, colGrandTotals the right-hand column (see XlsxPivotTableWriter).
@@ -1404,6 +1417,13 @@ public sealed partial class XlsxFileAdapter
         {
             var model = pivot.DataFields[index];
             var element = dataFieldElements[index];
+
+            if (!string.IsNullOrWhiteSpace(model.Name) &&
+                !string.Equals(element.Attribute("name")?.Value, model.Name, StringComparison.Ordinal))
+            {
+                element.SetAttributeValue("name", model.Name);
+                changed = true;
+            }
 
             var desiredSubtotal = string.IsNullOrWhiteSpace(model.SummaryFunction) ? "sum" : model.SummaryFunction;
             if (SetPreservedStringAttribute(element, "subtotal", desiredSubtotal, defaultValue: "sum"))

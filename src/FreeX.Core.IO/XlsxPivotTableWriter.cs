@@ -362,6 +362,8 @@ internal static partial class XlsxPivotTableWriter
             OptionalAttribute("grandTotalCaption", pivot.GrandTotalCaption),
             OptionalAttribute("missingCaption", pivot.MissingCaption),
             OptionalAttribute("errorCaption", pivot.ErrorCaption),
+            OptionalAttribute("rowHeaderCaption", pivot.RowHeaderCaption),
+            OptionalAttribute("colHeaderCaption", pivot.ColumnHeaderCaption),
             // OOXML has no single 'reportLayout' attribute; the compact/outline/tabular form is expressed
             // through compact / compactData / outline / outlineData on CT_pivotTableDefinition. gridDropZones
             // is a SEPARATE, orthogonal flag -- it is Excel's "Classic PivotTable Layout (enables dragging of

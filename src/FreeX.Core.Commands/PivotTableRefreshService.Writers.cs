@@ -17,7 +17,7 @@ public static partial class PivotTableRefreshService
         // Excel's Compact form always shows the fixed "Row Labels" caption above the row-label
         // column, whether there is one row field or several — it is not conditioned on field count.
         if (pivotTable.ReportLayout == PivotReportLayout.Compact && rowFields.Count > 0)
-            SetPivotCell(sheet, new CellAddress(sheet.Id, start.Row, start.Col), new TextValue("Row Labels"));
+            SetPivotCell(sheet, new CellAddress(sheet.Id, start.Row, start.Col), new TextValue(RowHeaderCaption(pivotTable)));
         else
         {
             for (var index = 0; index < rowFields.Count; index++)
