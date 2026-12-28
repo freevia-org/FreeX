@@ -28,23 +28,25 @@ public sealed record NoteTableRowSlice(Table Source, int FirstRow, int RowCount)
             table.Rows.AddRange(Source.Rows.Skip(FirstRow).Take(RowCount));
         else
         {
-            var sourceRow = Source.Rows[FirstRow];
-            var row = new TableRow { GridBefore = sourceRow.GridBefore, GridAfter = sourceRow.GridAfter };
-            for (var i = 0; i < sourceRow.Cells.Count; i++)
+            var rangeIndex = 0;
+            foreach (var sourceRow in Source.Rows.Skip(FirstRow).Take(RowCount))
             {
-                var source = sourceRow.Cells[i];
-                var cell = new TableCell
+                var row = new TableRow { GridBefore = sourceRow.GridBefore, GridAfter = sourceRow.GridAfter };
+                foreach (var source in sourceRow.Cells)
                 {
-                    ShadingColorHex = source.ShadingColorHex, WidthPt = source.WidthPt, GridSpan = source.GridSpan,
-                    VerticalMerge = source.VerticalMerge, VerticalAlignment = source.VerticalAlignment,
-                    Margins = source.Margins, Borders = source.Borders, TextDirection = source.TextDirection,
-                    WrapText = source.WrapText, FitText = source.FitText
-                };
-                cell.Paragraphs.AddRange(project(CellRanges[i]));
-                if (cell.Paragraphs.Count == 0) cell.Paragraphs.Add(new Paragraph());
-                row.Cells.Add(cell);
+                    var cell = new TableCell
+                    {
+                        ShadingColorHex = source.ShadingColorHex, WidthPt = source.WidthPt, GridSpan = source.GridSpan,
+                        VerticalMerge = source.VerticalMerge, VerticalAlignment = source.VerticalAlignment,
+                        Margins = source.Margins, Borders = source.Borders, TextDirection = source.TextDirection,
+                        WrapText = source.WrapText, FitText = source.FitText
+                    };
+                    cell.Paragraphs.AddRange(project(CellRanges[rangeIndex++]));
+                    if (cell.Paragraphs.Count == 0) cell.Paragraphs.Add(new Paragraph());
+                    row.Cells.Add(cell);
+                }
+                table.Rows.Add(row);
             }
-            table.Rows.Add(row);
         }
         return table;
     }
