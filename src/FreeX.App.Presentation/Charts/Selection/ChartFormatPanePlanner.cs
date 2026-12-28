@@ -190,6 +190,10 @@ public static class ChartFormatPanePlanner
                     LegendChoices));
                 rows.Add(Toggle(RowLegendOverlay, "ChartFormatPane_LegendOverlay", chart.LegendOverlay));
                 rows.Add(Number(RowFontSize, "ChartFormatPane_FontSize", chart.LegendFontSize));
+                rows.Add(Toggle(RowLegendTextBold, "ChartFormatPane_LegendTextBold", chart.LegendBold ?? false));
+                rows.Add(Toggle(RowLegendTextItalic, "ChartFormatPane_LegendTextItalic", chart.LegendItalic ?? false));
+                var legendColor = theme is not null ? chart.ResolveLegendTextColor(theme) : chart.LegendTextColor;
+                rows.Add(Text(RowLegendTextColor, "ChartFormatPane_LegendTextColor", FormatHex(legendColor)));
                 rows.Add(Button(RowResetPosition, "ChartFormatPane_ResetPosition"));
                 break;
             case ChartElementKind.CategoryAxisTitle:
@@ -351,6 +355,17 @@ public static class ChartFormatPanePlanner
                     : null;
             case RowLegendOverlay:
                 return new ChartLayoutOptions(LegendOverlay: on);
+            case RowLegendTextBold when element.Kind == ChartElementKind.Legend:
+                return new ChartLayoutOptions { LegendBold = on };
+            case RowLegendTextItalic when element.Kind == ChartElementKind.Legend:
+                return new ChartLayoutOptions { LegendItalic = on };
+            case RowLegendTextColor when element.Kind == ChartElementKind.Legend:
+            {
+                CellColor? color = null;
+                if (value.Length > 0 && !ColorInputParser.TryParseOptionalHexColor(value, out color))
+                    return null;
+                return new ChartLayoutOptions { LegendTextColor = color, ClearLegendTextColor = color is null };
+            }
             case RowShowDataLabels:
                 return new ChartLayoutOptions(ShowDataLabels: on);
             case RowShowValue:
