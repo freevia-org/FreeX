@@ -210,7 +210,8 @@ public sealed partial class MainWindow
             if ((_selectedDrawingObjectKind is null || _selectedDrawingObjectId is null) && TryCommitPendingFormulaEdit())
             {
                 ClearSelectionExtensionState();
-                _session.SelectCell(_session.ActiveCell);
+                var active = _session.ActiveCell;
+                _session.SelectAnchoredRange(active, active);
                 RefreshShell(UiText.Get("MainLoc_Ready"));
             }
             return true;
