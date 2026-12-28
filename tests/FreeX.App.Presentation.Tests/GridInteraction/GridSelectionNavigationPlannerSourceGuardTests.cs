@@ -40,9 +40,6 @@ public sealed class GridSelectionNavigationPlannerSourceGuardTests
             "MainWindow.cs"));
         avaloniaMain.Should().Contain("GridSelectionNavigationPlanner.PlanSelectableCycle(");
         avaloniaMain.Should().Contain("AddOrExtendDisjointSelection(");
-        var avaloniaKeyboard = File.ReadAllText(Path.Combine(
-            repoRoot, "src", "FreeX.App.Avalonia", "MainWindow.KeyboardParity.cs"));
-        avaloniaKeyboard.Should().Contain("GridSelectionNavigationPlanner.UpdateDisjointSelectionAreas(");
         avaloniaMain.Should().Contain("GridSelectionNavigationPlanner.FormatDragDimensionText(");
         avaloniaMain.Should().Contain("StructuredTableSelectionPlanner.PlanWholeColumns(");
         avaloniaMain.Should().Contain("StructuredTableSelectionPlanner.PlanWholeRows(");
@@ -75,5 +72,12 @@ public sealed class GridSelectionNavigationPlannerSourceGuardTests
         avaloniaHeaders.Should().Contain("GridSelectionNavigationPlanner.CreateWholeColumnsRange(");
         avaloniaHeaders.Should().Contain("GridSelectionNavigationPlanner.AppendDisjointSelectionArea(");
         avaloniaHeaders.Should().NotContain("new List<GridRange>(_session.SelectedRanges) { newRange }");
+
+        var avaloniaKeyboard = File.ReadAllText(Path.Combine(
+            repoRoot,
+            "src",
+            "FreeX.App.Avalonia",
+            "MainWindow.KeyboardParity.cs"));
+        avaloniaKeyboard.Should().Contain("GridSelectionNavigationPlanner.UpdateDisjointSelectionAreas(");
     }
 }
