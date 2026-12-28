@@ -525,6 +525,21 @@ public static partial class DocxReader
     /// </summary>
     private static void ReadNoteNumberingOptions(XElement pr, NoteNumberingOptions options)
     {
+        var position = pr.Element(W + "pos")?.Attribute(W + "val")?.Value;
+        if (pr.Name == W + "endnotePr")
+            options.EndnotePlacement = position switch
+            {
+                "sectEnd" => EndnotePlacement.SectionEnd,
+                "docEnd" => EndnotePlacement.DocumentEnd,
+                _ => null
+            };
+        else
+            options.Placement = position switch
+            {
+                "beneathText" => FootnotePlacement.BeneathText,
+                "pageBottom" => FootnotePlacement.PageBottom,
+                _ => null
+            };
         if (pr.Element(W + "numFmt") is { } numFmt && numFmt.Attribute(W + "val")?.Value is { } token)
         {
             var format = NoteNumberFormatFromOoxml(token);
@@ -559,8 +574,9 @@ public static partial class DocxReader
                 ? (int?)value : null;
             var restart = pr.Element(W + "numRestart")?.Attribute(W + "val") is not null
                 ? (NoteNumberRestart?)options.NumberRestart : null;
-            return format is null && start is null && restart is null ? null
-                : new SectionNoteNumbering(format, start, restart) { FormatSource = options.FormatSource };
+            return format is null && start is null && restart is null && options.Placement is null ? null
+                : new SectionNoteNumbering(format, start, restart)
+                { FormatSource = options.FormatSource, Placement = options.Placement };
         }
     }
 
