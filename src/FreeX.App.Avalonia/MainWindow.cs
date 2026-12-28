@@ -16219,64 +16219,6 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         UpdateFormatButtons(findFormat, findFormatButton, findFormatClearButton);
         UpdateFormatButtons(findFormat, replaceFindFormatButton, replaceFindFormatClearButton);
         UpdateFormatButtons(replacementFormat, replaceWithFormatButton, replaceWithFormatClearButton);
-        findFormatButton.Click += (_, _) => RunGuarded(async () =>
-        {
-            var selectedFormat = await PickFindReplaceFormatAsync(findFormat);
-            if (selectedFormat is not null)
-            {
-                findFormat = selectedFormat;
-                UpdateFormatButtons(findFormat, findFormatButton, findFormatClearButton);
-            }
-        });
-        findFormatClearButton.Click += (_, _) =>
-        {
-            findFormat = null;
-            UpdateFormatButtons(findFormat, findFormatButton, findFormatClearButton);
-        };
-        findChooseFormatButton.Click += (_, _) =>
-        {
-            findFormat = _session.CreateFormatDiffFromActiveCell();
-            UpdateFormatButtons(findFormat, findFormatButton, findFormatClearButton);
-        };
-        replaceFindFormatButton.Click += (_, _) => RunGuarded(async () =>
-        {
-            var selectedFormat = await PickFindReplaceFormatAsync(findFormat);
-            if (selectedFormat is not null)
-            {
-                findFormat = selectedFormat;
-                UpdateFormatButtons(findFormat, replaceFindFormatButton, replaceFindFormatClearButton);
-            }
-        });
-        replaceFindFormatClearButton.Click += (_, _) =>
-        {
-            findFormat = null;
-            UpdateFormatButtons(findFormat, replaceFindFormatButton, replaceFindFormatClearButton);
-        };
-        replaceFindChooseFormatButton.Click += (_, _) =>
-        {
-            findFormat = _session.CreateFormatDiffFromActiveCell();
-            UpdateFormatButtons(findFormat, replaceFindFormatButton, replaceFindFormatClearButton);
-        };
-        replaceWithFormatButton.Click += (_, _) => RunGuarded(async () =>
-        {
-            var selectedFormat = await PickFindReplaceFormatAsync(replacementFormat);
-            if (selectedFormat is not null)
-            {
-                replacementFormat = selectedFormat;
-                UpdateFormatButtons(replacementFormat, replaceWithFormatButton, replaceWithFormatClearButton);
-            }
-        });
-        replaceWithFormatClearButton.Click += (_, _) =>
-        {
-            replacementFormat = null;
-            UpdateFormatButtons(replacementFormat, replaceWithFormatButton, replaceWithFormatClearButton);
-        };
-        replaceWithChooseFormatButton.Click += (_, _) =>
-        {
-            replacementFormat = _session.CreateFormatDiffFromActiveCell();
-            UpdateFormatButtons(replacementFormat, replaceWithFormatButton, replaceWithFormatClearButton);
-        };
-
         async Task<StyleDiff?> PickFindReplaceFormatAsync(StyleDiff? existingFormat)
         {
             var selection = await ShowFormatCellsInputDialogAsync(
@@ -16355,6 +16297,114 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             BorderThickness = new Thickness(1),
             Background = Brush(242, 242, 242),
             Child = resultsPanel,
+        };
+
+        (string Text, int Within, int Search, int LookIn, bool MatchCase, bool Entire)? resultsCriteria = null;
+
+        (string, int, int, int, bool, bool) CaptureFindCriteria() =>
+            (CurrentFindText(), optionsControls.WithinBox.SelectedIndex, optionsControls.SearchBox.SelectedIndex,
+                optionsControls.LookInBox.SelectedIndex, optionsControls.MatchCaseBox.IsChecked == true,
+                optionsControls.MatchEntireCellBox.IsChecked == true);
+
+        void InvalidateFindResultsIfChanged()
+        {
+            // Avalonia can deliver TextChanged after Find All has already run for that text.
+            if (resultsCriteria != CaptureFindCriteria())
+                InvalidateFindResults();
+        }
+
+        void InvalidateFindResults()
+        {
+            if (!resultsBorder.IsVisible)
+                return;
+
+            updatingFindResults = true;
+            try
+            {
+                resultsCriteria = null;
+                resultsList.SelectedItem = null;
+                resultsList.ItemsSource = null;
+                resultsBorder.IsVisible = false;
+                statusLabel.Text = string.Empty;
+            }
+            finally
+            {
+                updatingFindResults = false;
+            }
+        }
+
+        // Results belong to the query and options that produced them. Clear them before
+        // an obsolete row can navigate the worksheet after the search changes.
+        findBox.TextChanged += (_, _) => InvalidateFindResultsIfChanged();
+        replaceFindBox.TextChanged += (_, _) => InvalidateFindResultsIfChanged();
+        optionsControls.WithinBox.SelectionChanged += (_, _) => InvalidateFindResultsIfChanged();
+        optionsControls.SearchBox.SelectionChanged += (_, _) => InvalidateFindResultsIfChanged();
+        optionsControls.LookInBox.SelectionChanged += (_, _) => InvalidateFindResultsIfChanged();
+        optionsControls.MatchCaseBox.IsCheckedChanged += (_, _) => InvalidateFindResultsIfChanged();
+        optionsControls.MatchEntireCellBox.IsCheckedChanged += (_, _) => InvalidateFindResultsIfChanged();
+
+        findFormatButton.Click += (_, _) => RunGuarded(async () =>
+        {
+            var selectedFormat = await PickFindReplaceFormatAsync(findFormat);
+            if (selectedFormat is not null)
+            {
+                findFormat = selectedFormat;
+                InvalidateFindResults();
+                UpdateFormatButtons(findFormat, findFormatButton, findFormatClearButton);
+            }
+        });
+        findFormatClearButton.Click += (_, _) =>
+        {
+            findFormat = null;
+            InvalidateFindResults();
+            UpdateFormatButtons(findFormat, findFormatButton, findFormatClearButton);
+        };
+        findChooseFormatButton.Click += (_, _) =>
+        {
+            findFormat = _session.CreateFormatDiffFromActiveCell();
+            InvalidateFindResults();
+            UpdateFormatButtons(findFormat, findFormatButton, findFormatClearButton);
+        };
+        replaceFindFormatButton.Click += (_, _) => RunGuarded(async () =>
+        {
+            var selectedFormat = await PickFindReplaceFormatAsync(findFormat);
+            if (selectedFormat is not null)
+            {
+                findFormat = selectedFormat;
+                InvalidateFindResults();
+                UpdateFormatButtons(findFormat, replaceFindFormatButton, replaceFindFormatClearButton);
+            }
+        });
+        replaceFindFormatClearButton.Click += (_, _) =>
+        {
+            findFormat = null;
+            InvalidateFindResults();
+            UpdateFormatButtons(findFormat, replaceFindFormatButton, replaceFindFormatClearButton);
+        };
+        replaceFindChooseFormatButton.Click += (_, _) =>
+        {
+            findFormat = _session.CreateFormatDiffFromActiveCell();
+            InvalidateFindResults();
+            UpdateFormatButtons(findFormat, replaceFindFormatButton, replaceFindFormatClearButton);
+        };
+        replaceWithFormatButton.Click += (_, _) => RunGuarded(async () =>
+        {
+            var selectedFormat = await PickFindReplaceFormatAsync(replacementFormat);
+            if (selectedFormat is not null)
+            {
+                replacementFormat = selectedFormat;
+                UpdateFormatButtons(replacementFormat, replaceWithFormatButton, replaceWithFormatClearButton);
+            }
+        });
+        replaceWithFormatClearButton.Click += (_, _) =>
+        {
+            replacementFormat = null;
+            UpdateFormatButtons(replacementFormat, replaceWithFormatButton, replaceWithFormatClearButton);
+        };
+        replaceWithChooseFormatButton.Click += (_, _) =>
+        {
+            replacementFormat = _session.CreateFormatDiffFromActiveCell();
+            UpdateFormatButtons(replacementFormat, replaceWithFormatButton, replaceWithFormatClearButton);
         };
 
         // ── Buttons ─────────────────────────────────────────────────────────────
@@ -16545,6 +16595,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 statusLabel.Text = result.ErrorMessage ?? Fr(FindReplaceDialogText.FindAllFailed);
                 return;
             }
+            resultsCriteria = CaptureFindCriteria();
             SetFindResults(result.Matches);
             resultsBorder.IsVisible = true;
             statusLabel.Text = result.MatchCount == 0
