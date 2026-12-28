@@ -46,6 +46,36 @@ public sealed class R147_RealPointerPressedCellSelectionTests
         OperatingSystem.IsMacOS() ? RawInputModifiers.Meta : RawInputModifiers.Control;
 
     [Fact]
+    public async Task RealPlainClick_SelectsEntireMergedCell()
+    {
+        await Session.Dispatch(async () =>
+        {
+            var window = CreateShownWindow(out var sheet);
+            try
+            {
+                var first = new CellAddress(sheet.Id, 1, 1);
+                var merged = new GridRange(new CellAddress(sheet.Id, 3, 3), new CellAddress(sheet.Id, 4, 4));
+                sheet.AddMergedRegion(merged);
+                window.Session.SelectCell(first);
+                Refresh(window);
+                await DrainInputAsync();
+                ClickCell(window, merged.Start, RawInputModifiers.None);
+                await DrainInputAsync();
+
+                window.Session.SelectedRange.Should().Be(merged);
+                window.Session.SelectedRanges.Should().Equal(merged);
+                window.Session.ActiveCell.Should().Be(merged.Start);
+            }
+            finally
+            {
+                window.AllowCloseWithoutDirtyPromptForParityCapture();
+                window.Close();
+            }
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task RealAdditiveClick_SelectsEntireMergedCell()
     {
         await Session.Dispatch(async () =>

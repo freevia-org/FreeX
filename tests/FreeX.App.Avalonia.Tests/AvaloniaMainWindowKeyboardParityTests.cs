@@ -253,6 +253,28 @@ public sealed class AvaloniaMainWindowKeyboardParityTests
     }
 
     [Fact]
+    public async Task ShiftBackspace_CollapsesToTheWholeActiveMergedCell()
+    {
+        await Run(async (window, sheet) =>
+        {
+            var start = new CellAddress(sheet.Id, 1, 1);
+            var active = new CellAddress(sheet.Id, 2, 2);
+            var merged = new GridRange(active, new CellAddress(sheet.Id, 3, 3));
+            sheet.AddMergedRegion(merged);
+            sheet.SetCell(active, new TextValue("active"));
+            var range = new GridRange(start, merged.End);
+            window.Session.SelectRanges(range, [range], active);
+
+            await Press(window, Key.Back, KeyModifiers.Shift);
+
+            window.Session.ActiveCell.Should().Be(active);
+            window.Session.SelectedRange.Should().Be(merged);
+            window.Session.SelectedRanges.Should().Equal(merged);
+            sheet.GetValue(active).Should().Be(new TextValue("active"));
+        });
+    }
+
+    [Fact]
     public async Task CopyAboveBackspaceAndScrollShortcuts_PreserveExcelIntent()
     {
         await Run(async (window, sheet) =>

@@ -14785,7 +14785,9 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
 
         ClearSelectionExtensionState();
         ClearSelectedDrawingObject();
-        _session.SelectCell(address);
+        // A merged cell is one visible selection even when its anchor is a single address.
+        // Keep the clicked address active while expanding the highlighted range around merges.
+        _session.SelectAnchoredRange(address, address);
         RefreshTableContextualTab();
         RefreshPivotContextualTab();
         ApplyFormatPainterAfterTargetSelection();
