@@ -10112,7 +10112,10 @@ public static partial class DocxWriter
             return null;
 
         var pr = new XElement(W + localName);
-        if (options.Placement is { } placement)
+        if (localName == "endnotePr" && options.EndnotePlacement is { } endnotePlacement)
+            pr.Add(new XElement(W + "pos", new XAttribute(W + "val",
+                endnotePlacement == EndnotePlacement.SectionEnd ? "sectEnd" : "docEnd")));
+        else if (localName == "footnotePr" && options.Placement is { } placement)
             pr.Add(BuildFootnotePosition(placement));
         if (options.NumberFormat != NoteNumberFormat.Decimal)
             pr.Add(BuildNoteNumberFormat(options.NumberFormat, options.FormatSource));

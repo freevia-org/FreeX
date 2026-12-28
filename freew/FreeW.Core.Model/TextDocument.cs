@@ -1705,9 +1705,16 @@ public enum FootnotePlacement
     BeneathText
 }
 
+public enum EndnotePlacement
+{
+    DocumentEnd,
+    SectionEnd
+}
+
 public sealed class NoteNumberingOptions
 {
     public FootnotePlacement? Placement { get; set; }
+    public EndnotePlacement? EndnotePlacement { get; set; }
     private NoteNumberFormat _numberFormat = NoteNumberFormat.Decimal;
     /// <summary>
     /// Number format for the reference marks. Defaults to <see cref="NoteNumberFormat.Decimal"/>
@@ -1751,7 +1758,7 @@ public sealed class NoteNumberingOptions
         NumberFormat == NoteNumberFormat.Decimal &&
         StartAt == 1 &&
         NumberRestart == NoteNumberRestart.Continuous &&
-        Placement is null;
+        Placement is null && EndnotePlacement is null;
 }
 
 /// <summary>
