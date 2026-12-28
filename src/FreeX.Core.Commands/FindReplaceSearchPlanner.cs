@@ -80,11 +80,25 @@ internal static class FindReplaceSearchPlanner
     /// </summary>
     internal static string? DateEntryText(Cell cell, Workbook workbook)
     {
-        if (cell.HasFormula || cell.Value is not NumberValue number)
+        if (cell.HasFormula)
             return null;
-        var format = workbook.GetStyle(cell.StyleId).NumberFormat;
-        if (string.IsNullOrEmpty(format) || !FreeX.Core.Formula.NumberFormatter.IsDateTimeNumberFormat(format))
-            return null;
+        NumberValue number;
+        if (cell.Value is DateTimeValue dateTime)
+        {
+            // A typed date or time (stored as a DateTimeValue) shows in the formula bar the same
+            // way, whatever its number format.
+            number = new NumberValue(dateTime.Value);
+        }
+        else
+        {
+            if (cell.Value is not NumberValue numberValue)
+                return null;
+            var format = workbook.GetStyle(cell.StyleId).NumberFormat;
+            if (string.IsNullOrEmpty(format) || !FreeX.Core.Formula.NumberFormatter.IsDateTimeNumberFormat(format))
+                return null;
+            number = numberValue;
+        }
+
         var value = number.Value;
         var hasTime = Math.Abs(value - Math.Floor(value)) > 1e-9;
         var pattern = value < 1 ? "h:mm:ss AM/PM" : hasTime ? "m/d/yyyy h:mm:ss AM/PM" : "m/d/yyyy";

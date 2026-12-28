@@ -525,8 +525,29 @@ public static partial class DocxReader
     /// </summary>
     private static void ReadNoteNumberingOptions(XElement pr, NoteNumberingOptions options)
     {
-        if (pr.Element(W + "numFmt") is { } numFmt)
-            options.NumberFormat = NoteNumberFormatFromOoxml(numFmt.Attribute(W + "val")?.Value);
+        var position = pr.Element(W + "pos")?.Attribute(W + "val")?.Value;
+        if (pr.Name == W + "endnotePr")
+            options.EndnotePlacement = position switch
+            {
+                "sectEnd" => EndnotePlacement.SectionEnd,
+                "docEnd" => EndnotePlacement.DocumentEnd,
+                _ => null
+            };
+        else
+            options.Placement = position switch
+            {
+                "beneathText" => FootnotePlacement.BeneathText,
+                "pageBottom" => FootnotePlacement.PageBottom,
+                _ => null
+            };
+        if (pr.Element(W + "numFmt") is { } numFmt && numFmt.Attribute(W + "val")?.Value is { } token)
+        {
+            var format = NoteNumberFormatFromOoxml(token);
+            if (format == NoteNumberFormat.Unrecognized || numFmt.Attribute(W + "format") is not null)
+                options.SetFormatSource(new NoteNumberFormatSource(token, numFmt.Attribute(W + "format")?.Value));
+            else
+                options.NumberFormat = format;
+        }
         if (pr.Element(W + "numStart") is { } numStart &&
             int.TryParse(numStart.Attribute(W + "val")?.Value,
                 System.Globalization.NumberStyles.Integer,
@@ -553,7 +574,9 @@ public static partial class DocxReader
                 ? (int?)value : null;
             var restart = pr.Element(W + "numRestart")?.Attribute(W + "val") is not null
                 ? (NoteNumberRestart?)options.NumberRestart : null;
-            return format is null && start is null && restart is null ? null : new(format, start, restart);
+            return format is null && start is null && restart is null && options.Placement is null ? null
+                : new SectionNoteNumbering(format, start, restart)
+                { FormatSource = options.FormatSource, Placement = options.Placement };
         }
     }
 
@@ -569,7 +592,11 @@ public static partial class DocxReader
         "ordinal" => NoteNumberFormat.Ordinal,
         "numberInDash" => NoteNumberFormat.NumberInDash,
         "none" => NoteNumberFormat.None,
-        _ => NoteNumberFormat.Decimal   // "decimal" and anything unrecognised → default
+        "decimal" => NoteNumberFormat.Decimal,
+        "decimalFullWidth" => NoteNumberFormat.DecimalFullWidth,
+        "hindiNumbers" => NoteNumberFormat.HindiNumbers,
+        "thaiNumbers" => NoteNumberFormat.ThaiNumbers,
+        _ => NoteNumberFormat.Unrecognized
     };
 
     private static NoteNumberRestart NoteNumberRestartFromOoxml(string? val) => val switch
@@ -1486,6 +1513,7 @@ public static partial class DocxReader
     /// </summary>
     private static void ReadPageSettings(XElement sectPr, PageSettings page)
     {
+        page.SuppressEndnotes = ReadOnOffElement(sectPr.Element(W + "noEndnote"));
         // Page size + orientation (w:pgSz). w:orient="landscape" sets the flag; width/height carry the
         // already-oriented dimensions Word writes.
         var pgSz = sectPr.Element(W + "pgSz");

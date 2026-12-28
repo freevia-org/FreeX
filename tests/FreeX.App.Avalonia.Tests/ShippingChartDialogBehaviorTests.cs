@@ -402,6 +402,31 @@ public sealed class ShippingChartDialogBehaviorTests
         await f.AssertHistoryAndRoundTripAsync(before, 1, chart => chart.ChartTitleFontSize.Should().Be(24));
     }, ChartType.Line);
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task LegendPane_EditsFontFamilyAtTheSelectedLevel(bool entrySelected) => Run(async f =>
+    {
+        f.Chart.LegendFontFamily = "Arial";
+        f.Chart.LegendEntries = [new ChartLegendEntryModel(0, null, TextFontFamily: "Courier New")];
+        var type = typeof(ShippingMainWindow);
+        var selected = entrySelected ? ChartElementRef.ForLegendEntry(0) : new ChartElementRef(ChartElementKind.Legend);
+        type.GetField("_selectedChartElement", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(f.Window, selected);
+        type.GetField("_selectedChartElementChartId", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(f.Window, f.Chart.Id);
+        type.GetMethod("ShowChartFormatPane", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(f.Window, [f.Chart, selected]);
+        var body = (StackPanel)type.GetField("_chartFormatPaneBody", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(f.Window)!;
+        var editor = body.Children.OfType<StackPanel>().SelectMany(panel => panel.Children.OfType<TextBox>())
+            .Single(box => box.Text == (entrySelected ? "Courier New" : "Arial"));
+        var before = f.Capture();
+        editor.Text = "Georgia";
+        editor.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
+        await f.AssertHistoryAndRoundTripAsync(before, 1, chart =>
+        {
+            chart.LegendFontFamily.Should().Be(entrySelected ? "Arial" : "Georgia");
+            chart.LegendEntries.Single().TextFontFamily.Should().Be(entrySelected ? "Georgia" : "Courier New");
+        });
+    }, ChartType.Line);
+
     [Fact]
     public Task LegendPane_FormatsDefaultsWithoutChangingEntryOverrides() => Run(async f =>
     {

@@ -3124,23 +3124,33 @@ public static partial class WorkbookPdfContentBuilder
             }
             if (!string.IsNullOrEmpty(label.Text))
             {
-                var lines = ChartDataLabelTextPlanner.SplitLines(label.Text);
-                var lineHeight = bounds.Height / lines.Length;
-                for (var index = 0; index < lines.Length; index++)
+                var runs = isFunnel ? null :
+                    ChartAxisTitleRuns.ReadStyledDataLabel(pointFormat?.CustomTextXml, label.Text, workbook.Theme);
+                if (runs is not null)
                 {
-                    if (lines[index].Length == 0)
-                        continue;
-                    var lineWidth = lines.Length == 1 ? 0 : textMeasurer.Measure(
-                        lines[index], PrintChartTextOverlayPlanner.FontFamily, fontSize, false, false).Width;
-                    var lineOffset = lines.Length == 1 ? 0 : Math.Max(0, (bounds.Width - keyGutter - lineWidth) / 2);
-                    labelOps.Add(new PdfText(
-                        pdfX + (keyGutter + lineOffset) * scaleX,
-                        pageHeightPoints - ((chartBounds.Top + bounds.Top + lineHeight * (index + 1)) * scaleY),
-                        fontSize * scaleY,
-                        PdfFontFace.Regular,
-                        textColor,
-                        PdfWinAnsiTextCapability.Truncate(lines[index], 128),
-                        PrintChartTextOverlayPlanner.FontFamily));
+                    AddRichChartDataLabel(runs, bounds, chartBounds, keyGutter, fontSize, textColor,
+                        textMeasurer, labelOps, pageHeightPoints, scaleX, scaleY);
+                }
+                else
+                {
+                    var lines = ChartDataLabelTextPlanner.SplitLines(label.Text);
+                    var lineHeight = bounds.Height / lines.Length;
+                    for (var index = 0; index < lines.Length; index++)
+                    {
+                        if (lines[index].Length == 0)
+                            continue;
+                        var lineWidth = lines.Length == 1 ? 0 : textMeasurer.Measure(
+                            lines[index], PrintChartTextOverlayPlanner.FontFamily, fontSize, false, false).Width;
+                        var lineOffset = lines.Length == 1 ? 0 : Math.Max(0, (bounds.Width - keyGutter - lineWidth) / 2);
+                        labelOps.Add(new PdfText(
+                            pdfX + (keyGutter + lineOffset) * scaleX,
+                            pageHeightPoints - ((chartBounds.Top + bounds.Top + lineHeight * (index + 1)) * scaleY),
+                            fontSize * scaleY,
+                            PdfFontFace.Regular,
+                            textColor,
+                            PdfWinAnsiTextCapability.Truncate(lines[index], 128),
+                            PrintChartTextOverlayPlanner.FontFamily));
+                    }
                 }
             }
 
@@ -3158,6 +3168,55 @@ public static partial class WorkbookPdfContentBuilder
             else
             {
                 ops.AddRange(labelOps);
+            }
+        }
+    }
+
+    private static void AddRichChartDataLabel(
+        IReadOnlyList<ChartAxisTitleRuns.TitleRun> runs, LayoutRect bounds, LayoutRect chartBounds,
+        double keyGutter, double fontSize, PdfColor defaultColor, ITextMeasurer measurer,
+        List<PdfDrawOp> ops, double pageHeightPoints, double scaleX, double scaleY)
+    {
+        var lines = new List<List<ChartAxisTitleRuns.TitleRun>> { new() };
+        foreach (var run in runs)
+        {
+            var parts = run.Text.Split('\n');
+            for (var index = 0; index < parts.Length; index++)
+            {
+                if (index > 0) lines.Add(new());
+                if (parts[index].Length > 0) lines[^1].Add(run with { Text = parts[index] });
+            }
+        }
+        double Size(ChartAxisTitleRuns.TitleRun run) => run.FontSize ?? fontSize;
+        double Width(ChartAxisTitleRuns.TitleRun run) => measurer.Measure(run.Text,
+            run.FontFamily ?? PrintChartTextOverlayPlanner.FontFamily, Size(run), run.Bold == true, run.Italic == true).Width;
+        var lineHeight = bounds.Height / lines.Count;
+        for (var index = 0; index < lines.Count; index++)
+        {
+            var line = lines[index];
+            var x = bounds.Left + keyGutter + Math.Max(0, (bounds.Width - keyGutter - line.Sum(Width)) / 2);
+            foreach (var run in line)
+            {
+                var size = Size(run);
+                var width = Width(run);
+                var px = ToPdfX(chartBounds.Left + x, scaleX);
+                var py = pageHeightPoints - (chartBounds.Top + bounds.Top + lineHeight * (index + 1)
+                    - run.Baseline / 100000d * size) * scaleY;
+                var color = run.Color is { } c ? ToPdfColor(c) : defaultColor;
+                var runOps = new List<PdfDrawOp>
+                {
+                    new PdfText(px, py, size * scaleY, ToPdfFontFace(run.Bold == true, run.Italic == true),
+                        color, run.Text, run.FontFamily ?? PrintChartTextOverlayPlanner.FontFamily)
+                };
+                if (run.Underline == true)
+                    runOps.Add(new PdfLine(px, py - size * scaleY * .12, px + width * scaleX,
+                        py - size * scaleY * .12, color, Math.Max(.5, size * scaleY / 16)));
+                if (run.Strike)
+                    runOps.Add(new PdfLine(px, py + size * scaleY * .3, px + width * scaleX,
+                        py + size * scaleY * .3, color, Math.Max(.5, size * scaleY / 16)));
+                if (run.Opacity >= 1) ops.AddRange(runOps);
+                else if (run.Opacity > 0) ops.Add(new PdfOpacityGroup(run.Opacity, runOps));
+                x += width;
             }
         }
     }
@@ -3202,7 +3261,7 @@ public static partial class WorkbookPdfContentBuilder
         {
             if (!string.IsNullOrWhiteSpace(entry.Label))
             {
-                var format = ChartLegendTextStyle.Entry(chart, entry.SeriesIndex, entry.IsTrendline);
+                var format = ChartLegendTextStyle.Entry(chart, entry);
                 var fontSize = ChartLegendTextStyle.FontSize(chart, format);
                 var bold = ChartLegendTextStyle.Bold(chart, format);
                 var italic = ChartLegendTextStyle.Italic(chart, format);

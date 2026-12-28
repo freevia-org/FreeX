@@ -238,6 +238,40 @@ public sealed class AvaloniaChartTitleAndCommentCardLayoutTests
     }
 
     [Fact]
+    public async Task TrendlineLegend_UsesItsOwnTextFormatting()
+    {
+        await Session.Dispatch(() =>
+        {
+            var chart = new ChartModel
+            {
+                Type = ChartType.Line,
+                ShowLegend = true,
+                ShowLinearTrendline = true,
+                LegendEntries = [new ChartLegendEntryModel(2, null, TextBold: true, TextFontFamily: "Courier New")]
+            };
+            var request = new ChartLayoutRequest
+            {
+                Chart = chart,
+                Categories = ["A", "B"],
+                Series =
+                [
+                    new ChartSeriesData { SeriesIndex = 0, Name = "First", Values = [1, 2] },
+                    new ChartSeriesData { SeriesIndex = 1, Name = "Second", Values = [2, 3] }
+                ],
+                PlotArea = new PlotRect(30, 20, 300, 180),
+                TextMeasurer = new AvaloniaTextMeasurer()
+            };
+            var canvas = new AvaloniaChartRenderer(chart, WorkbookTheme.Office)
+                .Render(ChartLayoutEngine.Layout(request), 380, 240);
+            var firstTrend = canvas.Children.OfType<TextBlock>().Single(item => item.Text == "Linear (First)");
+            var secondTrend = canvas.Children.OfType<TextBlock>().Single(item => item.Text == "Linear (Second)");
+            firstTrend.FontFamily.Name.Should().Be("Courier New");
+            firstTrend.FontWeight.Should().Be(FontWeight.Bold);
+            secondTrend.FontWeight.Should().Be(FontWeight.Normal);
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task LongLegendLabels_StayInsideTheirAllocatedBounds()
     {
         await Session.Dispatch(() =>

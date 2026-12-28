@@ -3785,8 +3785,9 @@ public sealed partial class MainWindow : Window,
                         : intent.RequestedSelection;
                     return selectedSelection;
                 },
-                async (output, _, token) =>
+                async (output, pdfSelection, token) =>
                 {
+                    CupsPrintDialog.ValidatePreparedSelection(pdfSelection);
                     var selection = selectedSelection ?? requestedSelection;
                     _selectedPrinterName = selection.PrinterName;
                     _lastPrintSelection = selection;

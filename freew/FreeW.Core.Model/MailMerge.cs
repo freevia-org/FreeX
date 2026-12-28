@@ -3313,6 +3313,8 @@ public static class MailMerge
     private static void CopyNoteNumbering(NoteNumberingOptions source, NoteNumberingOptions target)
     {
         target.NumberFormat = source.NumberFormat;
+        target.Placement = source.Placement;
+        if (source.FormatSource is { } formatSource) target.SetFormatSource(formatSource);
         target.StartAt = source.StartAt;
         target.NumberRestart = source.NumberRestart;
     }

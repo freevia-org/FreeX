@@ -287,6 +287,7 @@ public sealed record ChartLayoutOptions(
     public bool? ChartTitleBold { get; init; }
     public bool ClearChartTitleTextColor { get; init; }
     public string? LegendFontFamily { get; init; }
+    public bool ClearLegendFontFamily { get; init; }
     public bool? LegendBold { get; init; }
     public bool? LegendItalic { get; init; }
     public bool ClearLegendFillColor { get; init; }

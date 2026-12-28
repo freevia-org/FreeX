@@ -9045,6 +9045,7 @@ public static partial class DocxWriter
             page.VerticalAlignment != PageVerticalAlignment.Top
                 ? new XElement(W + "vAlign", new XAttribute(W + "val", VerticalAlignmentToken(page.VerticalAlignment)))
                 : null,
+            page.SuppressEndnotes ? new XElement(W + "noEndnote") : null,
             // "Different first page" (w:titlePg): a toggle emitted only when set, after w:vAlign. When set,
             // the section may also carry a distinct first-page header/footer part (w:type="first" above).
             page.DifferentFirstPage ? new XElement(W + "titlePg") : null);
@@ -10095,8 +10096,10 @@ public static partial class DocxWriter
     {
         if (options is null) return null;
         var pr = new XElement(W + localName);
+        if (options.Placement is { } placement)
+            pr.Add(BuildFootnotePosition(placement));
         if (options.NumberFormat is { } format)
-            pr.Add(new XElement(W + "numFmt", new XAttribute(W + "val", NoteNumberFormatToOoxml(format))));
+            pr.Add(BuildNoteNumberFormat(format, options.FormatSource));
         if (options.StartAt is { } start)
             pr.Add(new XElement(W + "numStart", new XAttribute(W + "val", start)));
         if (options.NumberRestart is { } restart)
@@ -10110,13 +10113,28 @@ public static partial class DocxWriter
             return null;
 
         var pr = new XElement(W + localName);
+        if (localName == "endnotePr" && options.EndnotePlacement is { } endnotePlacement)
+            pr.Add(new XElement(W + "pos", new XAttribute(W + "val",
+                endnotePlacement == EndnotePlacement.SectionEnd ? "sectEnd" : "docEnd")));
+        else if (localName == "footnotePr" && options.Placement is { } placement)
+            pr.Add(BuildFootnotePosition(placement));
         if (options.NumberFormat != NoteNumberFormat.Decimal)
-            pr.Add(new XElement(W + "numFmt", new XAttribute(W + "val", NoteNumberFormatToOoxml(options.NumberFormat))));
+            pr.Add(BuildNoteNumberFormat(options.NumberFormat, options.FormatSource));
         if (options.StartAt != 1)
             pr.Add(new XElement(W + "numStart", new XAttribute(W + "val", options.StartAt)));
         if (options.NumberRestart != NoteNumberRestart.Continuous)
             pr.Add(new XElement(W + "numRestart", new XAttribute(W + "val", NoteNumberRestartToOoxml(options.NumberRestart))));
         return pr;
+    }
+
+    private static XElement BuildFootnotePosition(FootnotePlacement placement) =>
+        new(W + "pos", new XAttribute(W + "val", placement == FootnotePlacement.BeneathText ? "beneathText" : "pageBottom"));
+
+    private static XElement BuildNoteNumberFormat(NoteNumberFormat format, NoteNumberFormatSource? source)
+    {
+        var element = new XElement(W + "numFmt", new XAttribute(W + "val", source?.Value ?? NoteNumberFormatToOoxml(format)));
+        if (source?.Format is { } pattern) element.Add(new XAttribute(W + "format", pattern));
+        return element;
     }
 
     private static string NoteNumberFormatToOoxml(NoteNumberFormat fmt) => fmt switch
@@ -10131,6 +10149,9 @@ public static partial class DocxWriter
         NoteNumberFormat.Ordinal => "ordinal",
         NoteNumberFormat.NumberInDash => "numberInDash",
         NoteNumberFormat.None => "none",
+        NoteNumberFormat.DecimalFullWidth => "decimalFullWidth",
+        NoteNumberFormat.HindiNumbers => "hindiNumbers",
+        NoteNumberFormat.ThaiNumbers => "thaiNumbers",
         _ => "decimal"
     };
 

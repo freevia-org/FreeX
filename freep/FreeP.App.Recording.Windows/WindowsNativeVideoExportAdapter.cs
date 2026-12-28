@@ -3,6 +3,7 @@ using FreeP.App.Recording;
 using FreeP.Core.Model;
 using Windows.Media.Editing;
 using Windows.Media.MediaProperties;
+using Windows.Media.Transcoding;
 using Windows.Storage;
 
 namespace FreeP.App.Recording.Windows;
@@ -192,15 +193,21 @@ public sealed class WindowsNativeVideoExportAdapter : ILinuxVideoExportAdapter
                 .AsTask(cancellationToken)
                 .ConfigureAwait(false);
             stage.Set("rendering MediaComposition to MP4");
-            await composition.RenderToFileAsync(
+            var failure = await composition.RenderToFileAsync(
                     outputFile,
                     MediaTrimmingPreference.Precise,
                     CreateEncodingProfile(workspace.Package.Plan.ExportPlan.Quality))
                 .AsTask(cancellationToken)
                 .ConfigureAwait(false);
 
+            if (failure != TranscodeFailureReason.None)
+                return PresentationVideoExportBackendResult.Failed(
+                    $"Windows MediaComposition could not encode the MP4: {failure}.");
+
             return PresentationVideoExportBackendResult.Encoded(
-                capability.EncoderName ?? ExecutablePath);
+                capability.EncoderName ?? ExecutablePath,
+                workspace.MediaPlan.NarrationTracks.Count,
+                workspace.MediaPlan.CameraTracks.Count);
         }
     }
 
