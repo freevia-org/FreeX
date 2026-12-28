@@ -71,6 +71,66 @@ public sealed class HeaderFooterStyleReferenceTests
         Assert.Equal("cached", slot.Paragraphs[0].Runs[0].Text);
     }
 
+    [StaFact]
+    public void Print_resolves_first_and_last_style_on_a_continued_paragraphs_final_page()
+    {
+        var (model, _) = CreateDocument();
+        var flow = new System.Windows.Documents.FlowDocument
+        {
+            PageWidth = 400, PageHeight = 220,
+            PagePadding = new System.Windows.Thickness(20), FontSize = 12
+        };
+        var longParagraph = new System.Windows.Documents.Paragraph
+        {
+            Margin = new System.Windows.Thickness(0)
+        };
+        for (var i = 0; i < 27; i++)
+        {
+            longParagraph.Inlines.Add(new System.Windows.Documents.Run("First chapter"));
+            longParagraph.Inlines.Add(new System.Windows.Documents.LineBreak());
+        }
+        flow.Blocks.Add(longParagraph);
+        flow.Blocks.Add(new System.Windows.Documents.Paragraph(new System.Windows.Documents.Run("Second chapter"))
+        {
+            Margin = new System.Windows.Thickness(0)
+        });
+        var inner = ((System.Windows.Documents.IDocumentPaginatorSource)flow).DocumentPaginator;
+        var paginator = new HeaderFooterPaginator(inner, model, model.Page);
+        var spans = Assert.IsAssignableFrom<IReadOnlyList<StyleReferencePageSpan>>(paginator.StyleReferenceSpans());
+        Assert.True(spans[0].LastPage > spans[0].FirstPage);
+        Assert.Equal(spans[0].LastPage, spans[1].FirstPage);
+        var first = Run.ComplexFieldRun(" STYLEREF 1 ", "cached").ComplexField!;
+        var last = Run.ComplexFieldRun(" STYLEREF 1 \\l ", "cached").ComplexField!;
+        Assert.Equal("First chapter", StyleReferencePageResolver.Resolve(model, first, spans[0].LastPage, spans, "cached"));
+        Assert.Equal("Second chapter", StyleReferencePageResolver.Resolve(model, last, spans[0].LastPage, spans, "cached"));
+    }
+
+    [StaFact]
+    public void Segment_pagination_tracks_the_continued_heading()
+    {
+        var (model, _) = CreateDocument();
+        var heading = (FreeW.Core.Model.Paragraph)model.Blocks[0];
+        heading.Runs.Clear();
+        heading.Runs.Add(new Run(string.Join(" ", Enumerable.Repeat("First chapter", 900))));
+        var editor = new DocumentView();
+        editor.LoadModel(model);
+        var spans = new StyleReferencePageSpan[model.Blocks.Count];
+        PaginationEngine.ComputeBlockPageAssignment(editor, out var pages, [], blockPageSpans: spans);
+        Assert.True(pages > 1);
+        Assert.True(spans[0].LastPage > spans[0].FirstPage);
+        var field = Run.ComplexFieldRun(" STYLEREF 1 ", "cached").ComplexField!;
+        Assert.Contains("First chapter", StyleReferencePageResolver.Resolve(model, field, spans[0].LastPage, spans, "cached"));
+
+        // A footnote forces the per-page reserve/paragraph continuation path.
+        model.Footnotes[1] = new Footnote(1, "A short note.");
+        heading.Runs.Add(Run.FootnoteReference(1));
+        editor.LoadModel(model);
+        PaginationEngine.ComputeBlockPageAssignment(editor, out pages, [], blockPageSpans: spans);
+        Assert.True(pages > 1);
+        Assert.True(spans[0].LastPage > spans[0].FirstPage);
+        Assert.Contains("First chapter", StyleReferencePageResolver.Resolve(model, field, spans[0].LastPage, spans, "cached"));
+    }
+
     private static (TextDocument Model, HeaderFooter Slot) CreateDocument()
     {
         var model = TextDocument.CreateEmpty();

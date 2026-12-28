@@ -867,7 +867,7 @@ internal sealed class SectionAwareDocumentPaginator : DocumentPaginator
             Math.Max(1, box.SectionOrdinal),
             Math.Max(1, box.SectionPageCount),
             box.PageNumber - 1,
-            box.BlockPageIndices);
+            box.BlockPageIndices, box.BlockPageSpans);
         HeaderFooterBandMetrics metrics;
         if (box.BlockPageIndices is not null && slot.Paragraphs.Any(p =>
                 p.Runs.Any(r => r.ComplexField?.Keyword == "STYLEREF")))
