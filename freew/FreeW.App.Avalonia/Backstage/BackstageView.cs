@@ -450,7 +450,7 @@ internal sealed partial class BackstageView : Window
     {
         var surface = _session.BuildSharePane();
 
-        return Panes.BuildActionPane(surface.ToPaneSpec(), "BackstageAction");
+        return FitPaneToViewport(Panes.BuildActionPane(surface.ToPaneSpec(), "BackstageAction"));
     }
 
     // ── Export pane ───────────────────────────────────────────────────────────
@@ -462,7 +462,7 @@ internal sealed partial class BackstageView : Window
             BackstageStrings.Current.Get);
         var surface = _session.BuildExportPane(exportText);
 
-        return Panes.BuildExportActionPane(surface.ToPaneSpec(), "BackstageAction");
+        return FitPaneToViewport(Panes.BuildExportActionPane(surface.ToPaneSpec(), "BackstageAction"));
 
     }
 
@@ -470,7 +470,7 @@ internal sealed partial class BackstageView : Window
 
     private Control BuildInfoPane()
     {
-        return Panes.BuildInfoPane(_session.BuildInfoPane());
+        return FitPaneToViewport(Panes.BuildInfoPane(_session.BuildInfoPane()));
     }
 
     // ── Account pane ─────────────────────────────────────────────────────────
@@ -478,13 +478,13 @@ internal sealed partial class BackstageView : Window
     private Control BuildAccountPane()
     {
         var surface = _session.BuildAccountPane(EntryAssemblyVersion.Resolve());
-        return Panes.BuildAccountPane(surface.ToPaneSpec(), surface.OptionsAction.AutomationId);
+        return FitPaneToViewport(Panes.BuildAccountPane(surface.ToPaneSpec(), surface.OptionsAction.AutomationId));
     }
 
     private Control BuildOptionsPane()
     {
         var spec = _session.BuildOptionsPaneSpec(PaneSpecs);
-        return Panes.BuildOptionsPane(spec);
+        return FitPaneToViewport(Panes.BuildOptionsPane(spec));
     }
 
     // ── Generic action-group renderer ────────────────────────────────────────
@@ -819,6 +819,21 @@ internal sealed partial class BackstageView : Window
         grid.Children.Add(valueBlock);
     }
 
+    // Keep the WPF maximum width, but measure text against the actual pane viewport on Linux.
+    private static Control FitPaneToViewport(Control pane)
+    {
+        if (pane is not ScrollViewer scroll || scroll.Content is not StackPanel panel || !double.IsFinite(panel.MaxWidth))
+            return pane;
+
+        var maximum = panel.MaxWidth;
+        scroll.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == ScrollViewer.ViewportProperty && scroll.Viewport.Width > 0)
+                panel.MaxWidth = Math.Min(maximum, scroll.Viewport.Width);
+        };
+        return pane;
+    }
+
     private static ScrollViewer CreateScroll(Control child, bool matchWpfScrollBar = false)
     {
         var scroll = new ScrollViewer { Content = child };
@@ -869,6 +884,7 @@ internal sealed partial class BackstageView : Window
                 },
             });
         }
+        FitPaneToViewport(scroll);
         return scroll;
     }
 

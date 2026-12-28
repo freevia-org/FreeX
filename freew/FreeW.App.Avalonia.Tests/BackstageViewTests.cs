@@ -455,6 +455,34 @@ public class BackstageViewTests : IDisposable
     }
 
     [Fact]
+    public async Task BackstageView_export_descriptions_fit_the_available_viewport()
+    {
+        await Session.Dispatch(() =>
+        {
+            var view = new BackstageView(BuildTestCallbacks()) { Width = 640, Height = 480 };
+            view.TryActivateEntry("Export").Should().BeTrue();
+            view.Show();
+            try
+            {
+                view.UpdateLayout();
+                var scroll = view.GetLogicalDescendants().OfType<ScrollViewer>()
+                    .Single(s => s.Content is StackPanel p && p.Children.OfType<TextBlock>().Any(t => t.Text == "Export"));
+                var panel = (StackPanel)scroll.Content!;
+                scroll.Viewport.Width.Should().BeGreaterThan(0);
+                panel.MaxWidth.Should().BeLessThan(720);
+                panel.MaxWidth.Should().BeLessThanOrEqualTo(scroll.Viewport.Width + 0.1);
+                panel.GetVisualDescendants().OfType<TextBlock>()
+                    .Where(t => t.TextWrapping == TextWrapping.Wrap)
+                    .Should().Contain(t => t.Bounds.Height > t.FontSize * 1.5);
+            }
+            finally
+            {
+                view.Close();
+            }
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task BackstageView_print_uses_the_same_WPF_parity_scroll_host()
     {
         await Session.Dispatch(() =>
