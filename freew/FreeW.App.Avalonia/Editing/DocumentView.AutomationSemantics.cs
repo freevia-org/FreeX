@@ -58,6 +58,20 @@ public sealed partial class DocumentView
                 $"Section {sectionNumber} {StoryName(headerFooterCaret.Target.Slot)}");
         }
 
+        // A table-to-document-edge selection uses projected text offsets. The body
+        // caret and anchor are synthetic table boundaries and cannot describe it.
+        if (ActiveTableDocumentEdgeSelection is { } edge
+            && edge.ParagraphStarts.TryGetValue(edge.Paragraph, out var paragraphStart))
+        {
+            var paragraphs = edge.ParagraphStarts
+                .OrderBy(pair => pair.Value)
+                .Select(pair => new AccessibleTextRange(pair.Value, pair.Key.PlainText.Length))
+                .ToArray();
+            var projectedAnchor = paragraphStart + edge.Offset;
+            var focus = edge.FocusIndex ?? (edge.ToEnd ? edge.End : edge.Start);
+            return AccessibleDocumentSnapshotPlanner.BuildProjected(edge.Text, paragraphs, focus, projectedAnchor);
+        }
+
         // Nested cells have their own caret and selection addresses. The outer body/cell
         // caret can remain at the insertion point that originally contained the table.
         if (_nestedCaret is { } nested && ResolveNestedTable(nested) is { } nestedTable)
@@ -153,7 +167,11 @@ public sealed partial class DocumentView
             var target = AutomationNestedParagraphNode(node);
             if (target is not null && AutomationNestedParagraph(target) is { } paragraph)
             {
-                var offset = Math.Max(0, target.TextStart);
+                // Drawing nodes carry a run index rather than a text start. Nested
+                // caret stops use authored text offsets (inline images have no text).
+                var offset = IsAutomationDrawingNode(target.Kind) && !target.IsFloatingObject
+                    ? NestedAutomationRunOffset(paragraph, target.RunIndex)
+                    : Math.Max(0, target.TextStart);
                 var stop = _nestedCaretStops.Where(item => item.Block == target.BlockIndex
                         && ReferenceEquals(item.Paragraph, paragraph))
                     .OrderBy(item => Math.Abs(item.Offset - offset)).FirstOrDefault();
@@ -262,8 +280,10 @@ public sealed partial class DocumentView
                 return false;
             if (AutomationNestedParagraph(node) is { } paragraph)
                 return ReferenceEquals(caret.Paragraph, paragraph)
-                    && (!IsAutomationTextRangeNode(node.Kind)
-                        || AutomationCaretWithinTextRange(node, caret.Offset));
+                    && (IsAutomationDrawingNode(node.Kind) && !node.IsFloatingObject
+                        ? caret.Offset == NestedAutomationRunOffset(paragraph, node.RunIndex)
+                        : !IsAutomationTextRangeNode(node.Kind)
+                            || AutomationCaretWithinTextRange(node, caret.Offset));
             return node.SemanticChildren.Any(child => AutomationNodeHasKeyboardFocus(child));
         }
         if (_nestedCaret is not null && node.Kind is DocumentAccessibilityNodeKind.Table
@@ -461,6 +481,16 @@ public sealed partial class DocumentView
     {
         if (AutomationNodeIsSelected(node))
             SelectFloating(node.BlockIndex, node.RunIndex, addToMultiSelect: true);
+    }
+
+    private static int NestedAutomationRunOffset(Paragraph paragraph, int runIndex)
+    {
+        if (runIndex < 0 || runIndex >= paragraph.Runs.Count)
+            return -1;
+        var offset = 0;
+        for (var index = 0; index < runIndex; index++)
+            offset += paragraph.Runs[index].Text.Length;
+        return offset;
     }
 
     private int AutomationRunStartOffset(DocumentAccessibilityNode node)

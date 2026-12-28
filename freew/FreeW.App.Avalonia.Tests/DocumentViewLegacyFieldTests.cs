@@ -12,6 +12,35 @@ public sealed class DocumentViewLegacyFieldTests
     private static readonly HeadlessUnitTestSession Session =
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(FreeWHeadlessApp).Assembly);
 
+    [Theory]
+    [InlineData(true, "Applicant, text field, Text field; ")]
+    [InlineData(false, "Applicant, text field, Text field, locked; ")]
+    public async Task Legacy_field_status_announces_name_and_lock_then_clears_on_exit(bool enabled, string expected)
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var field = LegacyFormField.CreateDefault(LegacyFormFieldKind.Text, "Applicant") with { Enabled = enabled };
+            var paragraph = new Paragraph();
+            paragraph.Runs.Add(new Run("Prefix "));
+            paragraph.Runs.Add(new Run("Bob") { ComplexField = new ComplexField("FORMTEXT", FormField: field) });
+            paragraph.Runs.Add(new Run(" suffix"));
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            document.Blocks.Add(paragraph);
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.SetProtection(ProtectionMode.FillingForms);
+            view.Measure(new Size(816, 4000));
+            view.MoveCaretToBlockForTest(0, 8);
+            Assert.StartsWith(expected, view.AutomationSelectionStatus());
+            view.MoveCaretToBlockForTest(0, 1);
+            Assert.StartsWith("Caret ", view.AutomationSelectionStatus());
+            view.MoveCaretToBlockForTest(0, 12);
+            Assert.StartsWith("Caret ", view.AutomationSelectionStatus());
+        });
+        Assert.True(ran);
+    }
+
     [Fact]
     public async Task Double_click_options_target_the_rendered_field_only_when_editable()
         => await Session.Dispatch(() =>

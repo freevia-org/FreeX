@@ -180,6 +180,7 @@ public static class DocumentModelCloner
         }
 
         clone.BookmarkBoundaries.Clear();
+        clone.PermissionBoundaries.Clear();
         BookmarkBoundaryMapper.Restore(
             clone,
             bookmarkPositions,
@@ -276,6 +277,7 @@ public static class DocumentModelCloner
         };
         clone.BookmarkNames.AddRange(source.BookmarkNames);
         clone.BookmarkBoundaries.AddRange(source.BookmarkBoundaries);
+        clone.PermissionBoundaries.AddRange(source.PermissionBoundaries);
         foreach (var run in source.Runs)
             clone.Runs.Add(CloneRunCore(run, preserveRevisions));
         return clone;
@@ -314,6 +316,10 @@ public static class DocumentModelCloner
         IsColumnBreak = source.IsColumnBreak,
         Revision = preserveRevisions ? source.Revision : RevisionKind.None,
         Control = source.Control,
+        InlineCustomXml = source.InlineCustomXml,
+        SmartTag = source.SmartTag,
+        BidiScope = source.BidiScope,
+        BidiOriginalRtl = source.BidiOriginalRtl,
         Citation = source.Citation,
         CrossReference = source.CrossReference,
         ComplexField = source.ComplexField,
