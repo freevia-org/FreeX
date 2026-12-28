@@ -224,7 +224,8 @@ public sealed partial class DocumentView
         return caretX;
     }
 
-    private BidiLine? ShapeCellBidiLine(IReadOnlyList<CellWrappedItem> items, Paragraph paragraph, bool rtl, bool forceBold)
+    private BidiLine? ShapeCellBidiLine(IReadOnlyList<CellWrappedItem> items, Paragraph paragraph, bool rtl, bool forceBold,
+        ImportedTableStyleCellFormat? tableStyle = null)
     {
         if (items.Count == 0 || items.Any(item => item.Hidden || item.EmbeddedObject is not null
                 || item.Control is not null || item.IsHardBreak || item.Equation is not null
@@ -238,7 +239,7 @@ public sealed partial class DocumentView
                 || run.FootnoteId is not null || run.EndnoteId is not null) return null;
             LinkInfo? link = !string.IsNullOrEmpty(run.HyperlinkUrl) || !string.IsNullOrEmpty(run.HyperlinkAnchor)
                 ? new LinkInfo(run.HyperlinkUrl, run.HyperlinkAnchor, run.HyperlinkTooltip) : null;
-            cells[index] = new Cell(item.Ch, ResolveCellRunFmt(run, paragraph, forceBold),
+            cells[index] = new Cell(item.Ch, ResolveCellRunFmt(run, paragraph, forceBold, tableStyle),
                 CommentId: run.CommentId, Revision: run.Revision, RevisionAuthor: run.RevisionAuthor,
                 Link: link, FormatRevision: run.FormatRevision);
         }

@@ -15,6 +15,91 @@ public sealed record ImportedTableStyleCellFormat(
     string? ColorHex)
 {
     public static readonly ImportedTableStyleCellFormat Empty = new(null, null, null, null);
+
+    /// <summary>Sparse run properties contributed by the table style, not direct cell/run formatting.</summary>
+    public ImportedTableStyleRunFormat RunProperties { get; init; } = new();
+
+    /// <summary>Applies this style contribution to inherited formatting. Apply direct formatting afterwards.</summary>
+    public RunFormatting ApplyRunFormatting(RunFormatting inherited)
+    {
+        var result = RunProperties.ApplyTo(inherited) with
+        {
+            Bold = Bold ?? inherited.Bold,
+            Italic = Italic ?? inherited.Italic,
+            ColorHex = ColorHex ?? inherited.ColorHex,
+            ThemeColor = ColorHex is null ? inherited.ThemeColor : null
+        };
+        var off = result.ExplicitlyOff;
+        if (Bold is { } bold)
+            off = bold ? off & ~RunToggleOverrides.Bold : off | RunToggleOverrides.Bold;
+        if (Italic is { } italic)
+            off = italic ? off & ~RunToggleOverrides.Italic : off | RunToggleOverrides.Italic;
+        return result with { ExplicitlyOff = off };
+    }
+}
+
+/// <summary>Nullable members distinguish an absent style property from an explicit off or zero.</summary>
+public sealed record ImportedTableStyleRunFormat
+{
+    public string? FontFamily { get; init; }
+    public string? EastAsiaFontFamily { get; init; }
+    public string? ComplexScriptFontFamily { get; init; }
+    public double? FontSizePt { get; init; }
+    public double? ComplexScriptFontSizePt { get; init; }
+    public bool? Underline { get; init; }
+    public bool? Strikethrough { get; init; }
+    public bool? AllCaps { get; init; }
+    public bool? SmallCaps { get; init; }
+    public VerticalAlign? VerticalAlign { get; init; }
+    public double? CharacterSpacingPt { get; init; }
+    public int? CharacterScalePercent { get; init; }
+
+    internal ImportedTableStyleRunFormat Overlay(ImportedTableStyleRunFormat over) => this with
+    {
+        FontFamily = over.FontFamily ?? FontFamily,
+        EastAsiaFontFamily = over.EastAsiaFontFamily ?? EastAsiaFontFamily,
+        ComplexScriptFontFamily = over.ComplexScriptFontFamily ?? ComplexScriptFontFamily,
+        FontSizePt = over.FontSizePt ?? FontSizePt,
+        ComplexScriptFontSizePt = over.ComplexScriptFontSizePt ?? ComplexScriptFontSizePt,
+        Underline = over.Underline ?? Underline,
+        Strikethrough = over.Strikethrough ?? Strikethrough,
+        AllCaps = over.AllCaps ?? AllCaps,
+        SmallCaps = over.SmallCaps ?? SmallCaps,
+        VerticalAlign = over.VerticalAlign ?? VerticalAlign,
+        CharacterSpacingPt = over.CharacterSpacingPt ?? CharacterSpacingPt,
+        CharacterScalePercent = over.CharacterScalePercent ?? CharacterScalePercent
+    };
+
+    public RunFormatting ApplyTo(RunFormatting inherited)
+    {
+        ArgumentNullException.ThrowIfNull(inherited);
+        var off = inherited.ExplicitlyOff;
+        void SetOff(bool? value, RunToggleOverrides flag)
+        {
+            if (value is false) off |= flag;
+            else if (value is true) off &= ~flag;
+        }
+        SetOff(Underline, RunToggleOverrides.Underline);
+        SetOff(Strikethrough, RunToggleOverrides.Strikethrough);
+        SetOff(AllCaps, RunToggleOverrides.AllCaps);
+        SetOff(SmallCaps, RunToggleOverrides.SmallCaps);
+        return inherited with
+        {
+            ExplicitlyOff = off,
+            FontFamily = FontFamily ?? inherited.FontFamily,
+            EastAsiaFontFamily = EastAsiaFontFamily ?? inherited.EastAsiaFontFamily,
+            ComplexScriptFontFamily = ComplexScriptFontFamily ?? inherited.ComplexScriptFontFamily,
+            FontSizePt = FontSizePt ?? inherited.FontSizePt,
+            ComplexScriptFontSizePt = ComplexScriptFontSizePt ?? inherited.ComplexScriptFontSizePt,
+            Underline = Underline ?? inherited.Underline,
+            Strikethrough = Strikethrough ?? inherited.Strikethrough,
+            AllCaps = AllCaps ?? inherited.AllCaps,
+            SmallCaps = SmallCaps ?? inherited.SmallCaps,
+            VerticalAlign = VerticalAlign ?? inherited.VerticalAlign,
+            CharacterSpacingPt = CharacterSpacingPt ?? inherited.CharacterSpacingPt,
+            CharacterScalePercent = CharacterScalePercent ?? inherited.CharacterScalePercent
+        };
+    }
 }
 
 /// <summary>
@@ -199,7 +284,10 @@ public sealed class ImportedTableStyle
             over.FillHex ?? inherited.FillHex,
             over.Bold ?? inherited.Bold,
             over.Italic ?? inherited.Italic,
-            over.ColorHex ?? inherited.ColorHex);
+            over.ColorHex ?? inherited.ColorHex)
+        {
+            RunProperties = inherited.RunProperties.Overlay(over.RunProperties)
+        };
 
     private static ParsedStyle Parse(DocumentStyle style)
     {
@@ -288,7 +376,43 @@ public sealed class ImportedTableStyle
             fill,
             ReadToggle(rPr?.Element(W + "b")),
             ReadToggle(rPr?.Element(W + "i")),
-            color);
+            color)
+        {
+            RunProperties = ReadRunProperties(rPr)
+        };
+    }
+
+    private static ImportedTableStyleRunFormat ReadRunProperties(XElement? properties)
+    {
+        if (properties is null) return new();
+        string? Value(string name) => properties.Element(W + name)?.Attribute(W + "val")?.Value;
+        double? Number(string name, double divisor) =>
+            double.TryParse(Value(name), NumberStyles.Integer, CultureInfo.InvariantCulture, out var value)
+                ? value / divisor : null;
+        var fonts = properties.Element(W + "rFonts");
+        var underline = properties.Element(W + "u");
+        var scale = Number("w", 1);
+        return new ImportedTableStyleRunFormat
+        {
+            FontFamily = fonts?.Attribute(W + "ascii")?.Value ?? fonts?.Attribute(W + "hAnsi")?.Value,
+            EastAsiaFontFamily = fonts?.Attribute(W + "eastAsia")?.Value,
+            ComplexScriptFontFamily = fonts?.Attribute(W + "cs")?.Value,
+            FontSizePt = Number("sz", 2),
+            ComplexScriptFontSizePt = Number("szCs", 2),
+            Underline = underline is null ? null : underline.Attribute(W + "val")?.Value != "none",
+            Strikethrough = ReadToggle(properties.Element(W + "strike")),
+            AllCaps = ReadToggle(properties.Element(W + "caps")),
+            SmallCaps = ReadToggle(properties.Element(W + "smallCaps")),
+            VerticalAlign = Value("vertAlign") switch
+            {
+                "baseline" => VerticalAlign.Baseline,
+                "superscript" => VerticalAlign.Superscript,
+                "subscript" => VerticalAlign.Subscript,
+                _ => null
+            },
+            CharacterSpacingPt = Number("spacing", 20),
+            CharacterScalePercent = scale is >= 1 and <= int.MaxValue ? (int)scale.Value : null
+        };
     }
 
     private static bool? ReadToggle(XElement? element)

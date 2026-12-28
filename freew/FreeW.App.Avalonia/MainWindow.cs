@@ -3440,6 +3440,9 @@ public sealed partial class MainWindow : Window
 
     private void MainWindow_KeyDown(object? sender, KeyEventArgs e)
     {
+        if (TryCycleWindowFocus(e))
+            return;
+
         if (_focusModeActive && e.Key == Key.Escape)
         {
             ToggleFocusMode();
