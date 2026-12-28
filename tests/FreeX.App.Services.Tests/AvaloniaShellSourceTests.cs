@@ -4668,7 +4668,8 @@ public sealed class AvaloniaShellSourceTests
     {
         var source = File.ReadAllText(RepositoryFileLocator.Find("src", "FreeX.App.Avalonia", "MainWindow.cs"));
 
-        source.Should().Contain("private const string CurrencyNumberFormat = \"$#,##0.00\";");
+        source.Should().Contain("DefaultCurrencyFormats.Currency()");
+        source.Should().Contain("HomeNumberFormatDropdownPlanner.ResolveDefaultOptionCode(option)");
         source.Should().Contain("private const string PercentNumberFormat = \"0%\";");
         source.Should().Contain("private const string CommaNumberFormat = \"#,##0.00\";");
         source.Should().Contain("private readonly Button _currencyFormatButton = new();");
