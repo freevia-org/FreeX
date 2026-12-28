@@ -202,6 +202,84 @@ internal static partial class RowColumnShiftHelpers
         return previous;
     }
 
+    /// <summary>
+    /// Cutting and pasting a block that holds a whole series' values (or its categories, or its
+    /// name cell) moves that series' reference with it in Excel, even when the chart's other data
+    /// stays put: cutting D2:D4 to H2:H4 turns a pie's =SERIES(...,Data!$C$2:$C$4,Data!$D$2:$D$4,1)
+    /// into =SERIES(...,Data!$C$2:$C$4,Data!$H$2:$H$4,1). A chart described only by one data range
+    /// cannot say that, so this gives each such series an explicit reference to the cells it reads
+    /// now; the move's chart-formula rewrite then carries those references to the destination.
+    /// Charts whose whole data range moves (handled by translating the range), and charts that
+    /// already carry explicit series references, are left alone. Undo with
+    /// <see cref="RestoreChartSeriesBeforeReferenceErrors"/>.
+    /// </summary>
+    internal static List<ChartSeriesBeforeReferenceErrors>? GiveMovedChartSeriesExplicitReferences(Workbook workbook, Sheet dataSheet, GridRange source)
+    {
+        List<ChartSeriesBeforeReferenceErrors>? previous = null;
+        var sheetReference = SheetNameFormatter.QuoteIfNeeded(dataSheet.Name);
+        foreach (var hostSheet in workbook.Sheets)
+        foreach (var chart in hostSheet.Charts)
+        {
+            var range = chart.DataRange;
+            if (range.Start.Sheet != dataSheet.Id || chart.SeriesInRows || chart.IsPivotChart ||
+                chart.Type is ChartType.Scatter or ChartType.Bubble or ChartType.Stock ||
+                chart.SeriesColumnMappings.Count > 0 ||
+                chart.VerbatimSeriesFormulas is { Count: > 0 } || chart.EmbeddedSeriesData is { Count: > 0 })
+            {
+                continue;
+            }
+
+            if (Covers(range.Start.Col, range.End.Col, range.Start.Row, range.End.Row))
+                continue;
+
+            var firstDataRow = range.Start.Row + (chart.FirstRowIsHeader ? 1u : 0u);
+            if (firstDataRow > range.End.Row)
+                continue;
+
+            var hasCategoryColumn = chart.FirstColIsCategories && range.End.Col > range.Start.Col;
+            var categoriesMove = hasCategoryColumn && Covers(range.Start.Col, range.Start.Col, firstDataRow, range.End.Row);
+            var dataStart = hasCategoryColumn ? range.Start.Col + 1 : range.Start.Col;
+            var series = ChartSeriesColumnPolicy.GetCurrentSeriesColumns(chart, dataStart, range.End.Col);
+            var formulas = new List<ChartSeriesVerbatimFormulas>();
+            foreach (var item in series)
+            {
+                var valuesMove = Covers(item.Column, item.Column, firstDataRow, range.End.Row);
+                var nameMoves = chart.FirstRowIsHeader && Covers(item.Column, item.Column, range.Start.Row, range.Start.Row);
+                if (!valuesMove && !nameMoves && !categoriesMove)
+                    continue;
+
+                formulas.Add(new ChartSeriesVerbatimFormulas(
+                    item.SeriesIndex,
+                    ValFormula: valuesMove ? Reference(item.Column, firstDataRow, item.Column, range.End.Row) : null,
+                    CatFormula: categoriesMove ? Reference(range.Start.Col, firstDataRow, range.Start.Col, range.End.Row) : null,
+                    TxFormula: nameMoves ? Reference(item.Column, range.Start.Row, item.Column, range.Start.Row) : null));
+            }
+
+            if (formulas.Count == 0)
+                continue;
+
+            (previous ??= []).Add(new(chart, chart.SeriesColumnMappings, chart.VerbatimSeriesFormulas));
+            chart.SeriesColumnMappings = series
+                .Select(item => new ChartSeriesColumnMapping(item.SeriesIndex, item.Column))
+                .ToList();
+            chart.VerbatimSeriesFormulas = formulas;
+        }
+
+        return previous;
+
+        bool Covers(uint firstCol, uint lastCol, uint firstRow, uint lastRow) =>
+            source.Start.Sheet == dataSheet.Id &&
+            source.Start.Col <= firstCol && lastCol <= source.End.Col &&
+            source.Start.Row <= firstRow && lastRow <= source.End.Row;
+
+        string Reference(uint firstCol, uint firstRow, uint lastCol, uint lastRow)
+        {
+            var start = $"${CellAddress.NumberToColumnName(firstCol)}${firstRow}";
+            var end = $"${CellAddress.NumberToColumnName(lastCol)}${lastRow}";
+            return sheetReference + "!" + (start == end ? start : start + ":" + end);
+        }
+    }
+
     internal sealed record ChartSeriesBeforeReferenceErrors(
         ChartModel Chart,
         List<ChartSeriesColumnMapping> SeriesColumnMappings,

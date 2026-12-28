@@ -727,11 +727,16 @@ public sealed partial class MainWindow
             return;
 
         var session = _session;
+        // Excel's Refresh All also refreshes every PivotTable, so an edit to a pivot's source
+        // shows in the report.
+        var refreshedPivots = PivotApplication.PlanRefreshAll() is { } pivotPlan
+            && ApplyPivotApplicationPlan(pivotPlan);
         SynchronizeImportSources(session.Workbook);
         var sources = EnumerateImportSources().Where(source => source.Target.CanRefresh(session.Workbook)).ToArray();
         if (sources.Length == 0)
         {
-            RefreshShell(UiText.Get("GetData_RefreshNoSource"));
+            if (!refreshedPivots)
+                RefreshShell(UiText.Get("GetData_RefreshNoSource"));
             return;
         }
 

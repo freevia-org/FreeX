@@ -1,0 +1,10 @@
+[
+{"name":"xl-wf-sort-table","area":"Excel-authored workflows","excelBuild":"sales+summary+chart+conditional+validation+names","steps":[{"select":"E3"},{"keyTips":"A S D"},{"wait":2500},{"select":"A1"}]},
+{"name":"xl-wf-sort-big","area":"Excel-authored workflows","excelBuild":"sales+big+summary","steps":[{"select":"C3"},{"keyTips":"A S A"},{"wait":4000},{"select":"A1"}]},
+{"name":"xl-wf-cut-move","area":"Excel-authored workflows","excelBuild":"sales+summary+chart+conditional+validation+names","steps":[{"select":"D2:D4"},{"keys":"^x"},{"select":"H2"},{"keys":"^v"},{"wait":2500},{"select":"A1"}]},
+{"name":"xl-wf-delete-table-rows","area":"Excel-authored workflows","excelBuild":"sales+summary+conditional+sparklines+chart","steps":[{"select":"B5:B6"},{"keyTips":"H D L"},{"wait":2500},{"select":"A1"}]},
+{"name":"xl-wf-rename-data-sheet","area":"Excel-authored workflows","excelBuild":"sales+summary+chart+validation+names+pivot","steps":[{"keyTips":"H O R"},{"wait":800},{"type":"Raw Data"},{"keys":"{ENTER}"},{"wait":1500},{"select":"A1"}]},
+{"name":"xl-wf-pivot-refresh-big","area":"Excel-authored workflows","excelBuild":"sales+big+pivot+summary","steps":[{"select":"D3"},{"type":"999"},{"keys":"{ENTER}"},{"keyTips":"A R A"},{"wait":4000},{"select":"A1"}]},
+{"name":"xl-wf-fill-down-table","area":"Excel-authored workflows","excelBuild":"sales+summary+conditional","steps":[{"select":"D2:D7"},{"keys":"^d"},{"wait":1500},{"select":"A1"}]},
+{"name":"xl-wf-clear-table-column","area":"Excel-authored workflows","excelBuild":"sales+summary+chart+sparklines","steps":[{"select":"E2:E13"},{"keys":"{DELETE}"},{"wait":1500},{"select":"A1"}]}
+]

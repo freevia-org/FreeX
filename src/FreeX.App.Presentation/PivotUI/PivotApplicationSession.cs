@@ -355,6 +355,27 @@ public sealed partial class PivotApplicationSession
             new PivotDisplayTransition(RefreshViewport: true),
             target.PivotTable.Name);
 
+    /// <summary>
+    /// Data > Refresh All: like Excel, refreshes every PivotTable in the workbook (as one undo step),
+    /// alongside any imported data the shell refreshes. Returns null when the workbook has none.
+    /// </summary>
+    public PivotApplicationPlan? PlanRefreshAll()
+    {
+        var commands = _workbook.Sheets
+            .SelectMany(sheet => sheet.PivotTables.Select(pivot => (IWorkbookCommand)new RefreshPivotTableCommand(sheet.Id, pivot.Name)))
+            .ToList();
+        if (commands.Count == 0)
+            return null;
+
+        return Ready(
+            PivotApplicationAction.Refresh,
+            "Refresh All",
+            commands.Count == 1 ? commands[0] : new CompositeWorkbookCommand("Refresh All", commands),
+            target: null,
+            new PivotDisplayTransition(RefreshViewport: true),
+            StatusArgument: null);
+    }
+
     public PivotApplicationPlan PlanRename(PivotApplicationTarget target, string? typedName)
     {
         if (!PivotNamePlanner.TryCreateResult(
