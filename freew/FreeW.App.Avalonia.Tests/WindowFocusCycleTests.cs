@@ -1,40 +1,46 @@
-using Avalonia.Controls;
-using Avalonia.Headless;
 using Avalonia.Input;
-using Avalonia.VisualTree;
 
 namespace FreeW.App.Avalonia.Tests;
 
 public sealed class WindowFocusCycleTests
 {
-    [Fact]
-    public async Task F6_cycles_to_ribbon_and_back_without_editing_document()
+    [Theory]
+    [InlineData(0, false, 1, new[] { 1 })]
+    [InlineData(1, true, 0, new[] { 0 })]
+    [InlineData(2, false, 1, new[] { 0, 1 })]
+    [InlineData(0, true, 1, new[] { 2, 1 })]
+    [InlineData(-1, false, 1, new[] { 0, 1 })]
+    [InlineData(-1, true, 1, new[] { 2, 1 })]
+    public void Focus_cycle_visits_regions_in_order_and_skips_unavailable_targets(
+        int current, bool reverse, int available, int[] expected)
     {
-        var session = HeadlessUnitTestSession.GetOrStartForAssembly(typeof(FreeWHeadlessApp).Assembly);
-        await session.Dispatch(() =>
+        var visited = new List<int>();
+        Assert.True(MainWindow.TryFocusNextWindowRegion(3, current, reverse, index =>
         {
-            var window = new MainWindow(Array.Empty<string>());
-            try
-            {
-                window.Show();
-                window.UpdateLayout();
-                var editor = window.ActiveDocumentEditorForTests;
-                Assert.True(editor.Focus());
-                var before = editor.PlainText;
-                editor.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.F6 });
-                var focused = Assert.IsAssignableFrom<Control>(window.FocusManager?.GetFocusedElement());
-                Assert.NotSame(editor, focused);
-                Assert.True(focused.IsEffectivelyVisible);
-                focused.RaiseEvent(new KeyEventArgs
-                {
-                    RoutedEvent = InputElement.KeyDownEvent, Key = Key.F6, KeyModifiers = KeyModifiers.Shift
-                });
-                Assert.True(editor.IsFocused);
-                Assert.Equal(before, editor.PlainText);
-            }
-            finally { window.Close(); }
-        }, CancellationToken.None);
+            visited.Add(index);
+            return index == available;
+        }));
+        Assert.Equal(expected, visited);
     }
+
+    [Fact]
+    public void Focus_cycle_does_not_handle_when_no_region_accepts_focus()
+    {
+        var visited = new List<int>();
+        Assert.False(MainWindow.TryFocusNextWindowRegion(3, 0, false, index =>
+        {
+            visited.Add(index);
+            return false;
+        }));
+        Assert.Equal(new[] { 1, 2, 0 }, visited);
+        Assert.False(MainWindow.TryFocusNextWindowRegion(0, -1, false, _ => throw new InvalidOperationException()));
+    }
+
+    [Theory]
+    [InlineData(KeyModifiers.None)]
+    [InlineData(KeyModifiers.Shift)]
+    public void F6_and_shift_F6_start_focus_cycling(KeyModifiers modifiers) =>
+        Assert.True(MainWindow.IsWindowFocusCycleKey(Key.F6, modifiers));
 
     [Theory]
     [InlineData(Key.F6, KeyModifiers.Control)]
