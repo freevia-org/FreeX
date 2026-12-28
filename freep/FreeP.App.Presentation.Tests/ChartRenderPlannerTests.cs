@@ -2829,6 +2829,23 @@ public sealed class ChartRenderPlannerTests
     }
 
     [Fact]
+    public void BuildDataTablePrimitivePlan_ReversedCategoryAxisAlignsHeadersAndValues()
+    {
+        var chart = MakeTwoSeriesChart(ChartType.ColumnClustered);
+        chart.CategoryAxis.ReverseOrder = true;
+        chart.DataTable = new ChartDataTableSettings();
+        var frame = ChartRenderPlanner.BuildFramePlan(chart, new ChartPlanRect(0, 0, 400, 300));
+
+        var cells = ChartRenderPlanner.BuildDataTablePrimitivePlan(chart, frame).Cells;
+
+        cells.Single(c => c.RowIndex == 0 && c.ColumnIndex == 1).Text.Should().Be("Q2");
+        cells.Single(c => c.RowIndex == 0 && c.ColumnIndex == 2).Text.Should().Be("Q1");
+        cells.Single(c => c.RowIndex == 2 && c.ColumnIndex == 1).Text.Should().Be("40");
+        cells.Single(c => c.RowIndex == 2 && c.ColumnIndex == 2).Text.Should().Be("30");
+        cells.Single(c => c.RowIndex == 0 && c.ColumnIndex == 1).CellBounds.X.Should().Be(frame.Plot.X);
+    }
+
+    [Fact]
     public void BuildDataTablePrimitivePlan_PlansHeadersSeriesRowsKeysAndBorders()
     {
         var chart = MakeTwoSeriesChart(ChartType.ColumnClustered);

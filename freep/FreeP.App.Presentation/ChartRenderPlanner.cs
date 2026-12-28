@@ -4338,7 +4338,8 @@ public static partial class ChartRenderPlanner
                 ? bounds.X
                 : bounds.X + firstColumnWidth + (columnIndex - 1) * categoryWidth;
             double width = columnIndex == 0 ? firstColumnWidth : categoryWidth;
-            string text = columnIndex == 0 ? string.Empty : chart.Categories[columnIndex - 1];
+            int categoryIndex = chart.CategoryAxis.ReverseOrder ? categoryCount - columnIndex : columnIndex - 1;
+            string text = columnIndex == 0 ? string.Empty : chart.Categories[categoryIndex];
             var cellBounds = new ChartPlanRect(x, bounds.Y, width, DataTableHeaderHeight);
             cells.Add(new ChartDataTableCellPlan(
                 RowIndex: 0,
@@ -4394,19 +4395,20 @@ public static partial class ChartRenderPlanner
                 LegendKeyFill: keyFill,
                 FontFamily: bodyTextStyle.FontFamily));
 
-            for (int categoryIndex = 0; categoryIndex < categoryCount; categoryIndex++)
+            for (int columnIndex = 0; columnIndex < categoryCount; columnIndex++)
             {
+                int categoryIndex = chart.CategoryAxis.ReverseOrder ? categoryCount - 1 - columnIndex : columnIndex;
                 string text = categoryIndex < series.Values.Count && series.Values[categoryIndex].HasValue
                     ? FormatAxisValue(series.Values[categoryIndex]!.Value)
                     : string.Empty;
                 var cellBounds = new ChartPlanRect(
-                    bounds.X + firstColumnWidth + categoryIndex * categoryWidth,
+                    bounds.X + firstColumnWidth + columnIndex * categoryWidth,
                     rowY,
                     categoryWidth,
                     DataTableRowHeight);
                 cells.Add(new ChartDataTableCellPlan(
                     RowIndex: seriesIndex + 1,
-                    ColumnIndex: categoryIndex + 1,
+                    ColumnIndex: columnIndex + 1,
                     Text: text,
                     CellBounds: cellBounds,
                     Bounds: InsetDataTableCellText(cellBounds),
