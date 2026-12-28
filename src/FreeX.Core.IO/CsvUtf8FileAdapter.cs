@@ -21,6 +21,9 @@ public sealed class CsvUtf8FileAdapter : IFileAdapter, ISingleSheetFileAdapter
 
     public Workbook Load(Stream stream) => DelimitedTextWorkbookReader.Load(stream, ',', allowSeparatorDirective: true);
 
+    public XlsxLoadResult LoadWithWarnings(Stream stream) =>
+        DelimitedTextWorkbookReader.LoadWithWarnings(stream, ',', allowSeparatorDirective: true);
+
     public void Save(Workbook workbook, Stream stream) =>
         DelimitedTextWorkbookWriter.Save(workbook, stream, ',', DelimitedTextWorkbookWriter.Utf8Bom);
 }

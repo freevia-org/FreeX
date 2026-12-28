@@ -161,6 +161,22 @@ public sealed class WorkbookOpenService
                     return nativeJsonResult.Workbook;
                 }
 
+                // Delimited readers cap their field storage at the grid boundary. Ask the
+                // reader about discarded records directly, including sparse rows/columns.
+                XlsxLoadResult? delimitedResult = adapter switch
+                {
+                    CsvFileAdapter csv => csv.LoadWithWarnings(fileStream),
+                    CsvUtf8FileAdapter csvUtf8 => csvUtf8.LoadWithWarnings(fileStream),
+                    DelimitedTextFileAdapter text => text.LoadWithWarnings(fileStream),
+                    _ => null
+                };
+                if (delimitedResult is not null)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    loadWarnings = delimitedResult.Warnings;
+                    return delimitedResult.Workbook;
+                }
+
                 var loadedWorkbook = adapter.Load(fileStream);
                 cancellationToken.ThrowIfCancellationRequested();
                 // R156-appservices-open-fallback-grid-limit: every other importable format (CSV/TSV,
