@@ -2313,13 +2313,7 @@ public sealed partial class SlideCanvas : Control
         {
             ResolvedFill.Solid s =>
                 new SolidColorBrush(Color.FromArgb(s.Alpha, s.Color.R, s.Color.G, s.Color.B)),
-            ResolvedFill.Gradient g when g.Kind == GradientKind.Radial =>
-                new RadialGradientBrush
-                {
-                    Center         = new RelativePoint(0.5, 0.5, RelativeUnit.Relative),
-                    GradientOrigin = new RelativePoint(0.5, 0.5, RelativeUnit.Relative),
-                    GradientStops  = BuildGradientStops(g),
-                },
+            ResolvedFill.Gradient g when g.Kind == GradientKind.Radial => MakeRadialGradientBrush(g),
             ResolvedFill.Gradient g => MakeLinearGradientBrushForText(g),
             _ => Brushes.Black
         };
@@ -2546,13 +2540,16 @@ public sealed partial class SlideCanvas : Control
         };
     }
 
-    private static IBrush MakeRadialGradientBrush(ResolvedFill.Gradient g) =>
-        new RadialGradientBrush
+    private static IBrush MakeRadialGradientBrush(ResolvedFill.Gradient g)
+    {
+        var center = GradientFillRenderPlanner.RadialCenter(g);
+        return new RadialGradientBrush
         {
-            Center         = new RelativePoint(0.5, 0.5, RelativeUnit.Relative),
-            GradientOrigin = new RelativePoint(0.5, 0.5, RelativeUnit.Relative),
+            Center         = new RelativePoint(center.X, center.Y, RelativeUnit.Relative),
+            GradientOrigin = new RelativePoint(center.X, center.Y, RelativeUnit.Relative),
             GradientStops  = BuildGradientStops(g)
         };
+    }
 
     /// <summary>
     /// r494: decoded picture fills, keyed by the image byte array's IDENTITY.
@@ -2663,8 +2660,8 @@ public sealed partial class SlideCanvas : Control
         if (gradient.Kind == GradientKind.Radial)
             return new RadialGradientBrush
             {
-                Center = Map(new(0.5, 0.5)),
-                GradientOrigin = Map(new(0.5, 0.5)),
+                Center = Map(GradientFillRenderPlanner.RadialCenter(gradient)),
+                GradientOrigin = Map(GradientFillRenderPlanner.RadialCenter(gradient)),
                 RadiusX = new RelativeScalar(Math.Max(bounds.Width, 1) / 2, RelativeUnit.Absolute),
                 RadiusY = new RelativeScalar(Math.Max(bounds.Height, 1) / 2, RelativeUnit.Absolute),
                 GradientStops = BuildGradientStops(gradient)

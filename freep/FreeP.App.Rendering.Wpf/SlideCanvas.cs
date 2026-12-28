@@ -2228,10 +2228,11 @@ public sealed partial class SlideCanvas : FrameworkElement
                 // Map gradient to the glyph bounding box using Absolute coordinates
                 if (g.Kind == GradientKind.Radial)
                 {
+                    var center = GradientFillRenderPlanner.RadialCenter(g);
                     var rb = new RadialGradientBrush(BuildGradientStops(g))
                     {
-                        Center         = new Point(0.5, 0.5),
-                        GradientOrigin = new Point(0.5, 0.5),
+                        Center         = new Point(center.X, center.Y),
+                        GradientOrigin = new Point(center.X, center.Y),
                         RadiusX        = 0.5,
                         RadiusY        = 0.5,
                         MappingMode    = BrushMappingMode.RelativeToBoundingBox,
@@ -2507,11 +2508,11 @@ public sealed partial class SlideCanvas : FrameworkElement
 
     private static Brush MakeRadialGradientBrush(ResolvedFill.Gradient g)
     {
-        // PowerPoint radial gradients are center-out.
+        var center = GradientFillRenderPlanner.RadialCenter(g);
         var brush = new RadialGradientBrush(BuildGradientStops(g))
         {
-            Center = new Point(0.5, 0.5),
-            GradientOrigin = new Point(0.5, 0.5),
+            Center = new Point(center.X, center.Y),
+            GradientOrigin = new Point(center.X, center.Y),
             RadiusX = 0.5,
             RadiusY = 0.5
         };
@@ -2650,8 +2651,8 @@ public sealed partial class SlideCanvas : FrameworkElement
             return new RadialGradientBrush(BuildGradientStops(gradient))
             {
                 MappingMode = BrushMappingMode.Absolute,
-                Center = Map(new(0.5, 0.5)),
-                GradientOrigin = Map(new(0.5, 0.5)),
+                Center = Map(GradientFillRenderPlanner.RadialCenter(gradient)),
+                GradientOrigin = Map(GradientFillRenderPlanner.RadialCenter(gradient)),
                 RadiusX = Math.Max(bounds.Width, 1) / 2,
                 RadiusY = Math.Max(bounds.Height, 1) / 2
             };

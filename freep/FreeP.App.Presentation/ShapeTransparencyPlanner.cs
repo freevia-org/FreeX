@@ -37,7 +37,8 @@ public static class ShapeTransparencyPlanner
             ShapeFill.Gradient gradient => new ShapeFill.Gradient(
                 gradient.Stops.Select(stop => new GradientStop(stop.Position, WithAlpha(stop.Color, alpha))).ToArray(),
                 gradient.Kind,
-                gradient.AngleDegrees),
+                gradient.AngleDegrees,
+                gradient.FocusRect),
             ShapeFill.Pattern pattern => new ShapeFill.Pattern(
                 pattern.Preset,
                 WithAlpha(pattern.ForegroundColor, alpha),
