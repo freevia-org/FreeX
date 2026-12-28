@@ -19,6 +19,8 @@ internal static class DuplicateSheetDrawingCloner
             // SOURCE sheet instead of following the copy, unlike the equivalent cell hyperlink.
             clonedChart.Hyperlink = RewriteSameSheetHyperlinkTarget(clonedChart.Hyperlink, source.Name, copy.Name);
             copy.Charts.Add(clonedChart);
+            zOrderIdMap[new DrawingObjectZOrderEntry(SelectionPaneObjectKind.Chart, chart.Id)] =
+                new DrawingObjectZOrderEntry(SelectionPaneObjectKind.Chart, clonedChart.Id);
         }
 
         // The DataRange remap above (in CloneChart) only handles the GridRange-typed series
