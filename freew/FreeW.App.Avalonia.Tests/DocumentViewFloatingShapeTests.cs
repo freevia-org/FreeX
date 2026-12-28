@@ -26,6 +26,32 @@ namespace FreeW.App.Avalonia.Tests;
 /// </summary>
 public sealed class DocumentViewFloatingShapeTests
 {
+    [Fact]
+    public async Task AutoCorrect_in_text_box_is_undoable()
+    {
+        string? corrected = null;
+        string? undone = null;
+        var ran = await OnUiThread(() =>
+        {
+            var doc = DocWithFloatingShape(ShapeKind.TextBox, ImageWrapping.InFront,
+                hOffsetPt: 0, vOffsetPt: 0, fillColorHex: "#FFFFFF", text: "I teh");
+            var shape = ((Paragraph)doc.Blocks[0]).Runs[1].Shape!;
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 2000));
+            view.SelectFloating(0, 1);
+            view.EnterSelectedShapeTextEditing().Should().BeTrue();
+            view.SimulateKeyForTest(Key.End);
+            view.SimulateTextInputForTest(" ");
+            corrected = shape.PlainText;
+            view.Undo();
+            undone = shape.PlainText;
+        });
+        if (!ran) return;
+        corrected.Should().Be("I the ");
+        undone.Should().Be("I teh");
+    }
+
     private static readonly HeadlessUnitTestSession Session =
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(FreeWHeadlessApp).Assembly);
 

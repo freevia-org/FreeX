@@ -24459,7 +24459,7 @@ public sealed partial class DocumentView : Control
         var initialBodyCharacter = _cellCaret is null && _nestedCaret is null && _hfCaret is null
             && _shapeCaret is null && _caret.Offset == 0 && NormalizedSelection() is null;
         var inputBlock = _caret.Block;
-        if (_shapeCaret is null && e.Text.Length == 1 && !CanFillLegacyFieldAtCaret() && TryAutoCorrect(e.Text[0]))
+        if (e.Text.Length == 1 && !CanFillLegacyFieldAtCaret() && TryAutoCorrect(e.Text[0]))
         {
             // Sentence capitalization of the first character belongs to the typing sequence.
             if (initialBodyCharacter && _caret.Block == inputBlock && _caret.Offset == 1)
@@ -24510,7 +24510,7 @@ public sealed partial class DocumentView : Control
     private bool TryAutoCorrect(char justTyped)
     {
         if (!AutoCorrectEnabled
-            || _shapeCaret is not null
+            || CurrentShapeTextSelection is not null
             || NormalizedHfSelection() is not null
             || NormalizedSelection() is not null
             || SelectedCellRange is not null
@@ -24531,7 +24531,14 @@ public sealed partial class DocumentView : Control
         var nested = _nestedCaret;
         var cell = _cellCaret;
         var hf = _hfCaret;
-        var paragraph = hf is { } hfCaret ? GetHfParagraph(hfCaret.Target)
+        var shapeCaret = _shapeCaret;
+        Shape? shape = null;
+        if (shapeCaret is { } sc && (!TryGetShapeTextTarget(sc.BlockIndex, sc.RunIndex,
+                _activeShapeTextChildPath, out _, out shape) || sc.TextParagraphIndex < 0
+            || sc.TextParagraphIndex >= shape.TextParagraphs.Count))
+            return false;
+        var paragraph = shapeCaret is { } shapePosition ? shape!.TextParagraphs[shapePosition.TextParagraphIndex]
+            : hf is { } hfCaret ? GetHfParagraph(hfCaret.Target)
             : nested is { } nestedCaret ? ResolveNestedParagraph(nestedCaret) : cell is { } cc
             ? GetCellParagraph(cc.TableBlock, cc.Row, cc.Col, cc.ParaIdx)
             : CurrentParagraph();
@@ -24539,12 +24546,29 @@ public sealed partial class DocumentView : Control
                 ? !IsEditableCellParagraph(paragraph) || !IsPlainTextEditable(paragraph)
                     || (nested is not null && !IsNestedTextParagraph(paragraph))
                 : !IsEditable(paragraph))
-            || (hf is not null && paragraph.Runs.Any(run => run.Control is not null)))
+            || ((hf is not null || shapeCaret is not null) && paragraph.Runs.Any(run => run.Control is not null)))
             return false;
         var witness = cell is not null ? CaptureCellCaretWitness() : default;
         void Replace(Action<Paragraph> edit)
         {
-            if (hf is { } story)
+            if (shapeCaret is { } shapePosition)
+            {
+                if (!TryGetShapeTextTarget(shapePosition.BlockIndex, shapePosition.RunIndex,
+                        _activeShapeTextChildPath, out _, out var currentShape) || _shapeCaret is not { } current)
+                    return;
+                var offset = ShapeTextOffset(currentShape, current);
+                var paragraphs = currentShape.TextParagraphs.Select(p => (Paragraph)DocumentMerge.CloneBlock(p)).ToList();
+                edit(paragraphs[shapePosition.TextParagraphIndex]);
+                var rebuilt = new Shape();
+                rebuilt.TextParagraphs.AddRange(paragraphs);
+                _bus.Execute(new ReplaceShapeTextParagraphsCommand(shapePosition.BlockIndex, shapePosition.RunIndex,
+                    paragraphs, _activeShapeTextChildPath));
+                _shapeCaret = ShapeTextPositionAtOffset(rebuilt, shapePosition.BlockIndex, shapePosition.RunIndex,
+                    shapePosition.TextParagraphIndex, offset);
+                _shapeSelectionAnchor = _shapeCaret;
+                InvalidateLayoutAndVisual();
+            }
+            else if (hf is { } story)
                 HfEditParagraphModel(story.Target, edit, story.Offset);
             else if (nested is { } deep)
                 _bus.Execute(new ReplaceTableCellParagraphRunsCommand(deep.Block, deep.Address, edit));
@@ -24555,6 +24579,19 @@ public sealed partial class DocumentView : Control
         }
         void MoveCaret(int offset)
         {
+            if (shapeCaret is { } shapePosition)
+            {
+                if (TryGetShapeTextTarget(shapePosition.BlockIndex, shapePosition.RunIndex,
+                        _activeShapeTextChildPath, out _, out var currentShape))
+                {
+                    _shapeCaret = ShapeTextPositionAtOffset(currentShape, shapePosition.BlockIndex,
+                        shapePosition.RunIndex, shapePosition.TextParagraphIndex, offset);
+                    _shapeSelectionAnchor = _shapeCaret;
+                    InvalidateLayoutAndVisual();
+                    CaretMoved?.Invoke();
+                }
+                return;
+            }
             if (hf is { } story)
             {
                 PlaceCaretInHeaderFooter(story.Target, offset);
@@ -24585,7 +24622,8 @@ public sealed partial class DocumentView : Control
         }
 
         var cells = ParaCells(paragraph);
-        var bodyOffset = Math.Clamp(hf?.Offset ?? nested?.Offset ?? cell?.Offset ?? _caret.Offset, 0, cells.Count);
+        var shapeOffset = shapeCaret is { } position ? ShapeTextOffset(shape!, position) : (int?)null;
+        var bodyOffset = Math.Clamp(shapeOffset ?? hf?.Offset ?? nested?.Offset ?? cell?.Offset ?? _caret.Offset, 0, cells.Count);
         var textBefore = new string(cells.Take(bodyOffset).Select(cell => cell.Ch).ToArray());
         // WPF's native list marker supplies sentence context that is absent from Avalonia's model cells.
         var formatOptions = paragraph.Formatting.ListKind != ListKind.None && bodyOffset == 0
@@ -24603,8 +24641,9 @@ public sealed partial class DocumentView : Control
         if (deleteStart < 0 || deleteStart > bodyOffset)
             return false;
 
-        var pendingFmt = hf is not null ? _pendingHfRunFmt : nested is not null ? _nestedPendingFormat : _pendingRunFmt;
-        if (hf is not null) _pendingHfRunFmt = null;
+        var pendingFmt = shapeCaret is not null ? _pendingShapeRunFmt : hf is not null ? _pendingHfRunFmt : nested is not null ? _nestedPendingFormat : _pendingRunFmt;
+        if (shapeCaret is not null) _pendingShapeRunFmt = null;
+        else if (hf is not null) _pendingHfRunFmt = null;
         else if (nested is not null) _nestedPendingFormat = null;
         else _pendingRunFmt = null;
         var replacementFmt = pendingFmt ?? ActiveFormatting(paragraph, bodyOffset);
@@ -24623,7 +24662,9 @@ public sealed partial class DocumentView : Control
                 var listKind = result.Outcome == AutoFormatOutcomeKind.BulletList
                     ? ListKind.Bullet
                     : ListKind.Number;
-                if (hf is { } story)
+                if (shapeCaret is not null)
+                    TryFormatShapeParagraphs(f => f with { ListKind = listKind, ListLevel = 0 });
+                else if (hf is { } story)
                     HfEditParagraphModel(story.Target, p => p.Formatting = p.Formatting with { ListKind = listKind, ListLevel = 0 }, deleteStart);
                 else if (nested is { } deep)
                     _bus.Execute(new SetTableParagraphFormattingCommand(deep.Block, deep.Address,
@@ -24702,7 +24743,7 @@ public sealed partial class DocumentView : Control
                     live[i] = live[i] with { Link = link };
                 SetRuns(p, live);
             });
-            if (hf is not null)
+            if (hf is not null || shapeCaret is not null)
                 MoveCaret(deleteStart + result.Insert.Length);
         }
 
