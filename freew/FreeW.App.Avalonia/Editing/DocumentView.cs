@@ -24497,7 +24497,8 @@ public sealed partial class DocumentView : Control
         if (string.IsNullOrEmpty(e.Text) || e.Text == "\r" || e.Text == "\n")
             return;
 
-        var initialBodyCharacter = _cellCaret is null && _nestedCaret is null && _caret.Offset == 0 && NormalizedSelection() is null;
+        var initialBodyCharacter = _cellCaret is null && _nestedCaret is null && _hfCaret is null
+            && _shapeCaret is null && _caret.Offset == 0 && NormalizedSelection() is null;
         var inputBlock = _caret.Block;
         if (_shapeCaret is null && e.Text.Length == 1 && !CanFillLegacyFieldAtCaret() && TryAutoCorrect(e.Text[0]))
         {
@@ -24551,7 +24552,7 @@ public sealed partial class DocumentView : Control
     {
         if (!AutoCorrectEnabled
             || _shapeCaret is not null
-            || _hfCaret is not null
+            || NormalizedHfSelection() is not null
             || NormalizedSelection() is not null
             || SelectedCellRange is not null
             || HasCellTextSelection()
@@ -24570,18 +24571,23 @@ public sealed partial class DocumentView : Control
 
         var nested = _nestedCaret;
         var cell = _cellCaret;
-        var paragraph = nested is { } nestedCaret ? ResolveNestedParagraph(nestedCaret) : cell is { } cc
+        var hf = _hfCaret;
+        var paragraph = hf is { } hfCaret ? GetHfParagraph(hfCaret.Target)
+            : nested is { } nestedCaret ? ResolveNestedParagraph(nestedCaret) : cell is { } cc
             ? GetCellParagraph(cc.TableBlock, cc.Row, cc.Col, cc.ParaIdx)
             : CurrentParagraph();
         if (paragraph is null || (nested is not null || cell is not null
                 ? !IsEditableCellParagraph(paragraph) || !IsPlainTextEditable(paragraph)
                     || (nested is not null && !IsNestedTextParagraph(paragraph))
-                : !IsEditable(paragraph)))
+                : !IsEditable(paragraph))
+            || (hf is not null && paragraph.Runs.Any(run => run.Control is not null)))
             return false;
         var witness = cell is not null ? CaptureCellCaretWitness() : default;
         void Replace(Action<Paragraph> edit)
         {
-            if (nested is { } deep)
+            if (hf is { } story)
+                HfEditParagraphModel(story.Target, edit, story.Offset);
+            else if (nested is { } deep)
                 _bus.Execute(new ReplaceTableCellParagraphRunsCommand(deep.Block, deep.Address, edit));
             else if (cell is { } target)
                 _bus.Execute(new ReplaceCellParagraphRunsCommand(target.TableBlock, target.Row, target.Col, target.ParaIdx, edit));
@@ -24590,6 +24596,13 @@ public sealed partial class DocumentView : Control
         }
         void MoveCaret(int offset)
         {
+            if (hf is { } story)
+            {
+                PlaceCaretInHeaderFooter(story.Target, offset);
+                InvalidateVisual();
+                CaretMoved?.Invoke();
+                return;
+            }
             if (nested is { } deep)
             {
                 if (_nestedCaret is not { } current || current.Block != deep.Block || current.Address != deep.Address) return;
@@ -24613,7 +24626,7 @@ public sealed partial class DocumentView : Control
         }
 
         var cells = ParaCells(paragraph);
-        var bodyOffset = Math.Clamp(nested?.Offset ?? cell?.Offset ?? _caret.Offset, 0, cells.Count);
+        var bodyOffset = Math.Clamp(hf?.Offset ?? nested?.Offset ?? cell?.Offset ?? _caret.Offset, 0, cells.Count);
         var textBefore = new string(cells.Take(bodyOffset).Select(cell => cell.Ch).ToArray());
         // WPF's native list marker supplies sentence context that is absent from Avalonia's model cells.
         var formatOptions = paragraph.Formatting.ListKind != ListKind.None && bodyOffset == 0
@@ -24631,8 +24644,9 @@ public sealed partial class DocumentView : Control
         if (deleteStart < 0 || deleteStart > bodyOffset)
             return false;
 
-        var pendingFmt = nested is not null ? _nestedPendingFormat : _pendingRunFmt;
-        if (nested is not null) _nestedPendingFormat = null;
+        var pendingFmt = hf is not null ? _pendingHfRunFmt : nested is not null ? _nestedPendingFormat : _pendingRunFmt;
+        if (hf is not null) _pendingHfRunFmt = null;
+        else if (nested is not null) _nestedPendingFormat = null;
         else _pendingRunFmt = null;
         var replacementFmt = pendingFmt ?? ActiveFormatting(paragraph, bodyOffset);
 
@@ -24650,7 +24664,9 @@ public sealed partial class DocumentView : Control
                 var listKind = result.Outcome == AutoFormatOutcomeKind.BulletList
                     ? ListKind.Bullet
                     : ListKind.Number;
-                if (nested is { } deep)
+                if (hf is { } story)
+                    HfEditParagraphModel(story.Target, p => p.Formatting = p.Formatting with { ListKind = listKind, ListLevel = 0 }, deleteStart);
+                else if (nested is { } deep)
                     _bus.Execute(new SetTableParagraphFormattingCommand(deep.Block, deep.Address,
                         paragraph.Formatting with { ListKind = listKind, ListLevel = 0 }));
                 else if (cell is { } target)
@@ -24727,6 +24743,8 @@ public sealed partial class DocumentView : Control
                     live[i] = live[i] with { Link = link };
                 SetRuns(p, live);
             });
+            if (hf is not null)
+                MoveCaret(deleteStart + result.Insert.Length);
         }
 
         return true;
