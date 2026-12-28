@@ -189,6 +189,26 @@ internal static class DelimitedTextWorkbookWriter
             .Where(static pair => IsValidCellAddress(pair.Address.Row, pair.Address.Col))
             .Select(static pair => (pair.Address, Cell: pair.Cell.Clone()))
             .ToArray();
+        // Dynamic-array members live in the sheet's spill overlay rather than its stored cells.
+        // CSV exports the displayed results, including those members, as ordinary fields.
+        var spills = sheet.GetLiveSpillAnchors();
+        if (spills.Count > 0)
+        {
+            var withSpills = cells.ToList();
+            foreach (var (anchor, rows, cols) in spills)
+            for (uint rowOffset = 0; rowOffset < rows; rowOffset++)
+            for (uint colOffset = 0; colOffset < cols; colOffset++)
+            {
+                var address = new CellAddress(sheet.Id, anchor.Row + rowOffset, anchor.Col + colOffset);
+                if (!IsValidCellAddress(address.Row, address.Col) || sheet.GetCell(address) is not null)
+                    continue;
+
+                var cell = Cell.FromValue(sheet.GetValue(address));
+                cell.StyleId = sheet.GetEffectiveStyleId(address.Row, address.Col);
+                withSpills.Add((address, cell));
+            }
+            cells = withSpills.ToArray();
+        }
         if (cells.Length == 0) return;
 
         var endCol = 0u;

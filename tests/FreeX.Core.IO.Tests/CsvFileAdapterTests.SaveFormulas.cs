@@ -10,6 +10,26 @@ namespace FreeX.Core.IO.Tests;
 
 public sealed partial class CsvFileAdapterTests
 {
+    [Fact]
+    public void Save_WritesAllDynamicArrayResultsIncludingSpillOnlyRowsAndColumns()
+    {
+        var workbook = new Workbook("Book1");
+        var sheet = workbook.AddSheet("Sheet1");
+        var anchor = new CellAddress(sheet.Id, 1, 1);
+        sheet.SetFormula(anchor, "SEQUENCE(2,3)");
+        sheet.GetCell(anchor)!.Value = new NumberValue(1);
+        sheet.SetSpillRange(anchor, new RangeValue(new ScalarValue[,]
+        {
+            { new NumberValue(1), new NumberValue(2), new TextValue("a,b") },
+            { new NumberValue(4), new BoolValue(true), ErrorValue.NA }
+        }, 1, 1));
+
+        using var stream = new MemoryStream();
+        new CsvFileAdapter().Save(workbook, stream);
+
+        Encoding.UTF8.GetString(stream.ToArray()).Should().Be("1,2,\"a,b\"\r\n4,TRUE,#N/A\r\n");
+    }
+
     // R23-csv-text-import-export-2: CSV has no formula syntax, so real Excel's CSV Save-As always
     // writes a formula cell's calculated Cell.Value, never its formula source text (e.g. "=A1*2").
     // This test previously asserted the wrong output "2,=A1*2\r\n" as if Excel exported the raw
