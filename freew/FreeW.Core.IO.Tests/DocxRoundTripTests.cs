@@ -22,7 +22,7 @@ public class DocxRoundTripTests
         var copy = RoundTrip(document);
         copy.FootnoteNumbering.FormatSource.Should().Be(source);
         copy.Sections[0].Page.EndnoteNumbering!.FormatSource.Should().Be(source);
-        copy.Sections[0].Page.EndnoteNumbering.Resolve(copy.EndnoteNumbering).FormatSource.Should().Be(source);
+        copy.Sections[0].Page.EndnoteNumbering!.Resolve(copy.EndnoteNumbering).FormatSource.Should().Be(source);
     }
 
     [Theory]
