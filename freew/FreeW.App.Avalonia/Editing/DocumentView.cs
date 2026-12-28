@@ -33646,71 +33646,37 @@ public sealed partial class DocumentView : Control
     /// </summary>
     private void ApplyRunFormattingToText(Func<string, string> textTransform)
     {
-        var sel = NormalizedSelection();
-        if (sel is { } s && s.Start.Block == s.End.Block)
+        if (IsEditingLocked || NormalizedSelection() is not { } selection)
+            return;
+
+        var commands = new List<IDocumentCommand>();
+        for (var index = selection.Start.Block; index <= selection.End.Block && index < _doc.Blocks.Count; index++)
         {
-            // Single-block selection: transform only the selected character range.
-            var block = s.Start.Block;
-            if (_doc.Blocks[block] is not Paragraph p0 || !IsEditable(p0))
-                return;
-            var a = s.Start.Offset;
-            var b = s.End.Offset;
-            _bus.Execute(new ReplaceParagraphRunsCommand(block, p =>
+            if (_doc.Blocks[index] is not Paragraph paragraph || !IsEditable(paragraph))
+                continue;
+
+            var cells = ParaCells(paragraph);
+            var from = index == selection.Start.Block ? Math.Clamp(selection.Start.Offset, 0, cells.Count) : 0;
+            var to = index == selection.End.Block ? Math.Clamp(selection.End.Offset, from, cells.Count) : cells.Count;
+            if (to <= from)
+                continue;
+
+            var original = new string(cells.Skip(from).Take(to - from).Select(c => c.Ch).ToArray());
+            var transformed = textTransform(original);
+            var length = Math.Min(original.Length, transformed.Length);
+            if (original.AsSpan(0, length).SequenceEqual(transformed.AsSpan(0, length)))
+                continue;
+
+            commands.Add(new ReplaceParagraphRunsCommand(index, target =>
             {
-                var live = ParaCells(p);
-                var selectedText = new string(live.Skip(a).Take(b - a).Select(c => c.Ch).ToArray());
-                var transformed = textTransform(selectedText);
-                for (var i = 0; i < b - a && i < transformed.Length; i++)
-                    live[a + i] = live[a + i] with { Ch = transformed[i] };
-                SetRuns(p, live);
+                var live = ParaCells(target);
+                for (var i = 0; i < length && from + i < live.Count; i++)
+                    live[from + i] = live[from + i] with { Ch = transformed[i] };
+                SetRuns(target, live);
             }));
         }
-        else if (sel is { } ms && ms.Start.Block != ms.End.Block)
-        {
-            // Multi-block selection: transform the selected portion of each paragraph in range.
-            // First block: from Start.Offset to end of paragraph.
-            // Interior blocks: entire paragraph.
-            // Last block: from start of paragraph to End.Offset.
-            for (var bi = ms.Start.Block; bi <= ms.End.Block && bi < _doc.Blocks.Count; bi++)
-            {
-                if (_doc.Blocks[bi] is not Paragraph para || !IsEditable(para))
-                    continue;
 
-                var blockIndex = bi; // capture for lambda
-                var isFirst = bi == ms.Start.Block;
-                var isLast  = bi == ms.End.Block;
-                var from    = isFirst ? ms.Start.Offset : 0;
-                // 'to' will be resolved inside the lambda against the live cell list length.
-                var toOffset = isLast ? ms.End.Offset : -1; // -1 = end of paragraph
-
-                _bus.Execute(new ReplaceParagraphRunsCommand(blockIndex, p =>
-                {
-                    var live = ParaCells(p);
-                    var effectiveTo = toOffset < 0 ? live.Count : Math.Min(toOffset, live.Count);
-                    var effectiveFrom = Math.Min(from, live.Count);
-                    if (effectiveTo <= effectiveFrom)
-                        return;
-                    var segText = new string(live.Skip(effectiveFrom).Take(effectiveTo - effectiveFrom).Select(c => c.Ch).ToArray());
-                    var transformed = textTransform(segText);
-                    for (var i = 0; i < effectiveTo - effectiveFrom && i < transformed.Length; i++)
-                        live[effectiveFrom + i] = live[effectiveFrom + i] with { Ch = transformed[i] };
-                    SetRuns(p, live);
-                }));
-            }
-        }
-        else if (CurrentParagraph() is { } paragraph && IsEditable(paragraph))
-        {
-            // No selection: transform the whole current paragraph.
-            _bus.Execute(new ReplaceParagraphRunsCommand(_caret.Block, p =>
-            {
-                var live = ParaCells(p);
-                var text = new string(live.Select(c => c.Ch).ToArray());
-                var transformed = textTransform(text);
-                for (var i = 0; i < live.Count && i < transformed.Length; i++)
-                    live[i] = live[i] with { Ch = transformed[i] };
-                SetRuns(p, live);
-            }));
-        }
+        DocumentUndoGroupExecutor.Execute(_bus, commands, "Change Case");
     }
 
     /// <summary>Cycles text case: lower → Title Case → UPPER → lower.</summary>
