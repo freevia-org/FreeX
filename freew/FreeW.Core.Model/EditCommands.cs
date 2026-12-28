@@ -5705,13 +5705,7 @@ public sealed class ReplaceChartDataCommand(int paragraphIndex, int runIndex, Ch
         target.Grouping = source.Grouping;
         target.RadarFilled = source.RadarFilled;
         target.Title = source.Title;
-        target.ShowLegend = source.ShowLegend;
-        target.CategoryAxisTitle = source.CategoryAxisTitle;
-        target.ValueAxisTitle = source.ValueAxisTitle;
-        if (source.WidthPt > 0)
-            target.WidthPt = source.WidthPt;
-        if (source.HeightPt > 0)
-            target.HeightPt = source.HeightPt;
+        // The data dialog does not edit layout or chart elements. Keep their authored values.
         target.Categories.Clear();
         target.Categories.AddRange(source.Categories);
         target.CategoryParentLevels.Clear();
