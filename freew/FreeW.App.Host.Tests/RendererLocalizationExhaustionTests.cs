@@ -78,7 +78,7 @@ public sealed class RendererLocalizationExhaustionTests
     }
 
     [Fact]
-    public void ChartSeriesActions_ResolveFromTheSharedCatalog()
+    public void ChartSeriesActions_ResolveFromTheFreeWCatalog()
     {
         var available = UiText.GetNeutralResourceKeys();
         string[] keys = ["Chart_RemoveSeries", "Chart_MoveSeriesLeft", "Chart_MoveSeriesRight"];

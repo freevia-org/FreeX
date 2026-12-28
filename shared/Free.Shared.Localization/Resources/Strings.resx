@@ -102,7 +102,4 @@
   <data name="Common_FindReplace_NoMatchesFound" xml:space="preserve"><value>No matches found.</value></data>
   <data name="Common_FindReplace_NotFoundFormat" xml:space="preserve"><value>"{0}" not found.</value></data>
   <data name="Common_FindReplace_MatchStatusFormat" xml:space="preserve"><value>Match {0} of {1}</value></data>
-  <data name="Chart_RemoveSeries" xml:space="preserve"><value>Remove series</value></data>
-  <data name="Chart_MoveSeriesLeft" xml:space="preserve"><value>Move series left</value></data>
-  <data name="Chart_MoveSeriesRight" xml:space="preserve"><value>Move series right</value></data>
 </root>
