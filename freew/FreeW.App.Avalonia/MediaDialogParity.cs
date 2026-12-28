@@ -613,11 +613,11 @@ internal sealed class InsertChartDialog : FreeWDialogWindow
             var name = CellBox(_seriesNames[i]);
             _seriesNameBoxes.Add(name);
             var menu = new ContextMenu();
-            var remove = new MenuItem { Header = "Remove series", IsEnabled = _seriesNames.Count > 1 };
+            var remove = new MenuItem { Header = UiText.Get("ChartLoc_RemoveSeriesButton"), IsEnabled = _seriesNames.Count > 1 };
             remove.Click += (_, _) => ChangeSeries(index);
             menu.Items.Add(remove);
-            var left = new MenuItem { Header = "Move series left", IsEnabled = index > 0 };
-            var right = new MenuItem { Header = "Move series right", IsEnabled = index + 1 < _seriesNames.Count };
+            var left = new MenuItem { Header = UiText.Get("MainWindow_Header_MoveLeft"), IsEnabled = index > 0 };
+            var right = new MenuItem { Header = UiText.Get("MainWindow_Header_MoveRight"), IsEnabled = index + 1 < _seriesNames.Count };
             left.Click += (_, _) => MoveSeries(index, index - 1);
             right.Click += (_, _) => MoveSeries(index, index + 1);
             menu.Items.Add(left);
