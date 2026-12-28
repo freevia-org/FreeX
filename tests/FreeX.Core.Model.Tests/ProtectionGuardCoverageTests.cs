@@ -808,6 +808,29 @@ public class ProtectionGuardCoverageTests
                     new CellAddress(sheet.Id, 2, 2)));
             },
 
+            ["PasteOverMergedCellsCommand"] = (wb, sheet) =>
+            {
+                var merge = new GridRange(new CellAddress(sheet.Id, 1, 1), new CellAddress(sheet.Id, 2, 2));
+                sheet.IsProtected = false;
+                sheet.AddMergedRegion(merge);
+                sheet.IsProtected = true;
+                return new PasteOverMergedCellsCommand(
+                    [new GridRange(new CellAddress(sheet.Id, 1, 1), new CellAddress(sheet.Id, 3, 3))],
+                    carriesFormatting: true,
+                    []);
+            },
+
+            ["UnmergeMoveDestinationCommand"] = (wb, sheet) =>
+            {
+                var merge = new GridRange(new CellAddress(sheet.Id, 1, 1), new CellAddress(sheet.Id, 2, 2));
+                sheet.IsProtected = false;
+                sheet.AddMergedRegion(merge);
+                sheet.IsProtected = true;
+                return new UnmergeMoveDestinationCommand(
+                    new GridRange(new CellAddress(sheet.Id, 10, 10), new CellAddress(sheet.Id, 10, 10)),
+                    new GridRange(new CellAddress(sheet.Id, 1, 1), new CellAddress(sheet.Id, 1, 1)));
+            },
+
             // ---- Row/column structural ----
             ["InsertRowsCommand"] = (wb, sheet) =>
                 new InsertRowsCommand(sheet.Id, beforeRow: 1),
