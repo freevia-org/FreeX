@@ -142,6 +142,7 @@ public sealed partial class DocumentView
             return 0;
 
         var columns = Math.Max(1, table.ColumnCount);
+        var importedStyle = ResolveImportedTableStyle(table);
         var availableWidth = Math.Max(10, width);
         var requestedWidth = table.PreferredWidthPt is > 0
             ? Math.Min(availableWidth, table.PreferredWidthPt.Value * PxPerPoint) : availableWidth;
@@ -174,7 +175,9 @@ public sealed partial class DocumentView
                 var cellWidth = offsets[projected.StartColumn + span] - offsets[projected.StartColumn];
                 var margins = projected.Cell.Margins ?? table.DefaultCellMargins ?? TableCellMargins.Default;
                 var innerWidth = Math.Max(10, cellWidth - (margins.LeftPt + margins.RightPt) * PxPerPoint);
-                var height = LayoutNestedCell(projected.Cell, blockIndex, 0, 0, innerWidth, false, depth)
+                var cellStyle = ResolveImportedCellStyle(importedStyle, table, rowIndex, projected.StartColumn, span, columns);
+                var height = LayoutNestedCell(projected.Cell, blockIndex, 0, 0, innerWidth, false, depth,
+                    tableStyle: cellStyle)
                     + (margins.TopPt + margins.BottomPt) * PxPerPoint;
                 if (projected.Cell.VerticalMerge != VerticalMergeState.Restart)
                     rowHeight = Math.Max(rowHeight, height);
@@ -247,7 +250,11 @@ public sealed partial class DocumentView
                             Math.Max(0, Math.Min(rect.Bottom, bounds.Bottom) - Math.Max(rect.Top, bounds.Top)))
                         : rect;
                     LayoutNestedCell(cell.Cell, blockIndex, cell.X + xShift + cell.LeftPad, paintY + cell.TopPad + offset,
-                        cell.InnerWidth, true, depth, path, rowIndex, cell.Index, hitRect, cellClip);
+                        cell.InnerWidth, true, depth, path, rowIndex, cell.Index, hitRect, cellClip,
+                        ResolveImportedCellStyle(importedStyle, table, rowIndex,
+                            TableGridProjection.StartColumn(row, cell.Index),
+                            Math.Min(TableGridProjection.NormalizeSpan(cell.Cell.GridSpan),
+                                columns - TableGridProjection.StartColumn(row, cell.Index)), columns));
                 }
             }
             y += rowHeights[rowIndex];
@@ -257,7 +264,7 @@ public sealed partial class DocumentView
 
     private double LayoutNestedCell(TableCell cell, int blockIndex, double left, double top, double width, bool paint, int depth,
         IReadOnlyList<NestedCellStep>? path = null, int row = 0, int cellIndex = 0, Rect cellRect = default,
-        (double Top, double Bottom)? clip = null)
+        (double Top, double Bottom)? clip = null, ImportedTableStyleCellFormat? tableStyle = null)
     {
         var tables = OrderedCellTables(cell);
         var nestedIndex = 0;
@@ -274,7 +281,8 @@ public sealed partial class DocumentView
                 break;
 
             var paragraph = cell.Paragraphs[paragraphIndex];
-            var fmt = paragraph.Runs.Count > 0 ? ResolveRunFmt(paragraph.Runs[0], paragraph) : RunFormatting.Default;
+            var fmt = paragraph.Runs.Count > 0
+                ? ResolveCellRunFmt(paragraph.Runs[0], paragraph, false, tableStyle) : RunFormatting.Default;
             var spacing = ResolveParagraphFmt(paragraph);
             var address = paint && path is not null
                 ? NestedParagraphAddress(path, row, cellIndex, paragraphIndex) : null;
@@ -290,7 +298,7 @@ public sealed partial class DocumentView
             var offset = 0;
             if (spacing.SpaceBeforeIsSet)
                 y += Math.Max(0, spacing.SpaceBeforePt) * PxPerPoint;
-            var lines = WrapCellLines(blockIndex, paragraph, fmt, width, useRunFormatting: true);
+            var lines = WrapCellLines(blockIndex, paragraph, fmt, width, useRunFormatting: true, tableStyle: tableStyle);
             for (var lineIndex = 0; lineIndex < lines.Count; lineIndex++)
             {
                 var line = lines[lineIndex];
@@ -300,7 +308,7 @@ public sealed partial class DocumentView
                 var caretBottom = clip is { } limit ? Math.Min(y + line.Height, limit.Bottom) : y + line.Height;
                 var visibleCaretHeight = Math.Max(0, caretBottom - caretTop);
                 Rect VisibleBounds(double x, double width) => new(x, caretTop, width, visibleCaretHeight);
-                var bidi = address is null ? null : ShapeNestedBidiLine(paragraph, line.Items, spacing.Rtl);
+                var bidi = address is null ? null : ShapeNestedBidiLine(paragraph, line.Items, spacing.Rtl, tableStyle);
                 var lineWidth = bidi?.Line.Layout.WidthIncludingTrailingWhitespace ?? line.Items.Sum(item => item.Width);
                 var remaining = Math.Max(0, width - lineWidth);
                 var alignment = spacing.Rtl && !spacing.AlignmentIsSet
@@ -360,7 +368,7 @@ public sealed partial class DocumentView
                     if (paint && address is not null && item.Equation is { } equation && item.EquationPlan is { } plan)
                         _nestedEquationVisuals.Add(new(blockIndex, address, paragraph, offset,
                             new Rect(x, y, item.Width, line.Height), cellRect, equation, plan,
-                            ResolveRunFmt(paragraph.Runs[item.RunIndex], paragraph)));
+                            ResolveCellRunFmt(paragraph.Runs[item.RunIndex], paragraph, false, tableStyle)));
                     else if (paint && !item.Hidden && item.EmbeddedObject is null && !item.IsHardBreak
                         && !item.IsTextElementContinuation)
                     {
@@ -370,7 +378,7 @@ public sealed partial class DocumentView
                         var textLength = owner >= 0 ? run.Text.Length : item.TextElement?.Length ?? item.SourceLength;
                         if (item.Width > 0 && visibleCaretHeight > 0 && textStart >= 0 && textLength > 0)
                             _nestedAutomationText.Add(new(paragraph, textStart, textLength, VisibleBounds(x, item.Width)));
-                        var format = ResolveRunFmt(run, paragraph);
+                        var format = ResolveCellRunFmt(run, paragraph, false, tableStyle);
                         if (HfRunLink(run) is { } link)
                         {
                             format = format with
@@ -412,7 +420,8 @@ public sealed partial class DocumentView
         return y - top;
     }
 
-    private NestedBidiShape? ShapeNestedBidiLine(Paragraph paragraph, IReadOnlyList<CellWrappedItem> items, bool rtl)
+    private NestedBidiShape? ShapeNestedBidiLine(Paragraph paragraph, IReadOnlyList<CellWrappedItem> items, bool rtl,
+        ImportedTableStyleCellFormat? tableStyle)
     {
         if (items.Count == 0 || items.Any(item => item.Hidden || item.IsHardBreak
             || item.EmbeddedObject is not null || item.Equation is not null || item.Control is not null
@@ -426,7 +435,7 @@ public sealed partial class DocumentView
             if (run.FieldKind != RunFieldKind.None
                 || run.ComplexField is not null || run.FootnoteId is not null || run.EndnoteId is not null)
                 return null;
-            var format = ResolveRunFmt(run, paragraph);
+            var format = ResolveCellRunFmt(run, paragraph, false, tableStyle);
             LinkInfo? link = !string.IsNullOrEmpty(run.HyperlinkUrl) || !string.IsNullOrEmpty(run.HyperlinkAnchor)
                 ? new LinkInfo(run.HyperlinkUrl, run.HyperlinkAnchor, run.HyperlinkTooltip) : null;
             cells[index++] = new Cell(item.Ch, format, CommentId: run.CommentId, Revision: run.Revision,
