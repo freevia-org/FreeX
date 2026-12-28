@@ -10223,7 +10223,7 @@ public sealed partial class DocumentView : Control
                     pageSection.SectionIndex + 1,
                     pageSection.SectionRelativePageNumber,
                     pageSection.SectionPageCount,
-                    pageNumberDisplay);
+                    pageNumberDisplay, blockPageAssignments);
             }
 
             // Emit footer.
@@ -10245,7 +10245,7 @@ public sealed partial class DocumentView : Control
                     pageSection.SectionIndex + 1,
                     pageSection.SectionRelativePageNumber,
                     pageSection.SectionPageCount,
-                    pageNumberDisplay);
+                    pageNumberDisplay, blockPageAssignments);
                 var footerStoryHeight = Math.Max(0, footerEndY - footerBottomEdge);
                 var footerShift = -(footerStoryHeight + FooterStoryLeadingDip);
                 for (var itemIndex = footerStartIndex; itemIndex < _headerFooterItems.Count; itemIndex++)
@@ -10320,7 +10320,8 @@ public sealed partial class DocumentView : Control
         int sectionOrdinal,
         int sectionRelativePageNumber,
         int sectionPageCount,
-        IReadOnlyList<PageNumberDisplayPlan> pageNumberDisplay)
+        IReadOnlyList<PageNumberDisplayPlan> pageNumberDisplay,
+        IReadOnlyList<int> blockPageAssignments)
     {
         var slotName = HeaderFooterDialogPlanner.SlotNameFor(slot);
         // Preserved side-by-side layout table (e.g. Word's classic Left/Center/Right header/footer
@@ -10331,7 +10332,8 @@ public sealed partial class DocumentView : Control
         {
             return EmitHfTable(
                 hf, table, startY, availWidth, pageNumberText, pageCount, targetFactory,
-                slot, pageNumber, sectionOrdinal, sectionRelativePageNumber, sectionPageCount, pageNumberDisplay);
+                slot, pageNumber, sectionOrdinal, sectionRelativePageNumber, sectionPageCount,
+                pageNumberDisplay, blockPageAssignments);
         }
 
         var y = startY;
@@ -10374,7 +10376,9 @@ public sealed partial class DocumentView : Control
                 FileName: CurrentFileName,
                 Culture: CultureInfo.CurrentCulture,
                 LogicalPageNumber: pageNumberDisplay[pageNumber - 1].LogicalPageNumber,
-                ResolvePageReference: field => ResolveHeaderPageReference(field, pageNumber - 1, slot, pageNumberDisplay));
+                ResolvePageReference: field => ResolveHeaderPageReference(field, pageNumber - 1, slot, pageNumberDisplay),
+                ResolveStyleReference: field => StyleReferencePageResolver.Resolve(
+                    _doc, field, pageNumber - 1, blockPageAssignments, string.Empty));
 
             void FlushText(bool includeEmpty = false)
             {
@@ -10766,7 +10770,8 @@ public sealed partial class DocumentView : Control
         int sectionOrdinal,
         int sectionRelativePageNumber,
         int sectionPageCount,
-        IReadOnlyList<PageNumberDisplayPlan> pageNumberDisplay)
+        IReadOnlyList<PageNumberDisplayPlan> pageNumberDisplay,
+        IReadOnlyList<int> blockPageAssignments)
     {
         var savedContentLeft = _contentLeft;
         var y = startY;
@@ -10800,7 +10805,7 @@ public sealed partial class DocumentView : Control
                     var cellEndY = EmitHfParagraphs(
                         cellHf, y, cellWidth, pageNumberText, pageCount,
                         ResolveCellTarget, slot, pageNumber, sectionOrdinal, sectionRelativePageNumber,
-                        sectionPageCount, pageNumberDisplay);
+                        sectionPageCount, pageNumberDisplay, blockPageAssignments);
                     rowEndY = Math.Max(rowEndY, cellEndY);
                     cellX += cellWidth;
                 }
