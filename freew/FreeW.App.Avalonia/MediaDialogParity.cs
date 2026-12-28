@@ -493,6 +493,7 @@ internal sealed class InsertChartDialog : FreeWDialogWindow
     private readonly StackPanel _rowsPanel = new();
     private readonly List<RowControls> _rows = [];
     private readonly List<string> _seriesNames;
+    private readonly List<TextBox> _seriesNameBoxes = [];
     private readonly List<int?> _originalSeriesIndices;
     private readonly Button _removeSeries;
     private readonly TextBlock _status = new();
@@ -586,6 +587,7 @@ internal sealed class InsertChartDialog : FreeWDialogWindow
 
     private void BuildTableHeader()
     {
+        _seriesNameBoxes.Clear();
         var header = new Grid
         {
             Background = Brushes.White,
@@ -602,7 +604,7 @@ internal sealed class InsertChartDialog : FreeWDialogWindow
         {
             var index = i;
             var name = CellBox(_seriesNames[i]);
-            name.TextChanged += (_, _) => _seriesNames[index] = name.Text ?? string.Empty;
+            _seriesNameBoxes.Add(name);
             var menu = new ContextMenu();
             var remove = new MenuItem { Header = "Remove series", IsEnabled = _seriesNames.Count > 1 };
             remove.Click += (_, _) => ChangeSeries(index);
@@ -619,6 +621,7 @@ internal sealed class InsertChartDialog : FreeWDialogWindow
     {
         if (removeIndex is not null && _seriesNames.Count <= 1)
             return;
+        ReadSeriesNames();
         var rows = _rows.Select(row => new InsertChartDialogRow(row.Category.Text ?? string.Empty,
             row.Values.Select(box => box.Text ?? string.Empty).ToList())
         {
@@ -656,6 +659,12 @@ internal sealed class InsertChartDialog : FreeWDialogWindow
             AddRow(row.Category, values, sizes, row.OriginalCategoryIndex);
         }
         UpdateBubbleColumns();
+    }
+
+    private void ReadSeriesNames()
+    {
+        for (var index = 0; index < _seriesNameBoxes.Count; index++)
+            _seriesNames[index] = _seriesNameBoxes[index].Text ?? string.Empty;
     }
 
     private void AddRow(string category, IReadOnlyList<string> values, IReadOnlyList<string>? sizes = null, int? originalCategoryIndex = null)
@@ -753,6 +762,7 @@ internal sealed class InsertChartDialog : FreeWDialogWindow
 
     private void Accept()
     {
+        ReadSeriesNames();
         var chartType = InsertChartDialogPlanner.ChartTypeChoiceAt(_kind.SelectedIndex, UiText.Get);
         var rows = _rows.Select(row => new InsertChartDialogRow(row.Category.Text ?? string.Empty, row.Values.Select(box => box.Text ?? string.Empty).ToArray())
         {
