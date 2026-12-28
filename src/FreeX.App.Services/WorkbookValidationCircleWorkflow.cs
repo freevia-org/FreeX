@@ -20,6 +20,7 @@ public sealed record WorkbookValidationCircleResult(
     int RemovedCount = 0)
 {
     public bool HasCircles => Cells.Count > 0;
+    public bool HasAdditionalInvalidCells { get; init; }
 }
 
 /// <summary>
@@ -29,18 +30,23 @@ public sealed record WorkbookValidationCircleResult(
 /// </summary>
 public static class WorkbookValidationCircleWorkflow
 {
+    public const int MaximumCircles = 255;
+
     public static WorkbookValidationCircleResult CircleInvalidData(Workbook workbook, Sheet sheet)
     {
         ArgumentNullException.ThrowIfNull(workbook);
         ArgumentNullException.ThrowIfNull(sheet);
 
-        var invalid = DataValidationCirclePlanner.FindInvalidDataCells(workbook, sheet).ToArray();
+        // Inspect one extra failure to distinguish an exact limit from truncation.
+        var found = DataValidationCirclePlanner.FindInvalidDataCells(workbook, sheet, MaximumCircles + 1);
+        var hasAdditional = found.Count > MaximumCircles;
+        var invalid = found.Take(MaximumCircles).ToArray();
         sheet.ValidationCircleCells = invalid.Length == 0 ? null : invalid;
         return Result(
             invalid.Length == 0
                 ? WorkbookValidationCircleOutcome.NoInvalidData
                 : WorkbookValidationCircleOutcome.Circled,
-            invalid);
+            invalid) with { HasAdditionalInvalidCells = hasAdditional };
     }
 
     public static WorkbookValidationCircleResult Clear(Sheet sheet)

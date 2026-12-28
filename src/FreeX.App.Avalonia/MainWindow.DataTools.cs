@@ -8,6 +8,8 @@ using FreeX.App.Presentation.PageLayout;
 using FreeX.App.Services;
 using FreeX.Core.Commands;
 using FreeX.Core.Model;
+using Free.Shared.AppServices;
+using Free.Shared.Shell.Avalonia;
 
 namespace FreeX.App.Avalonia;
 
@@ -70,6 +72,17 @@ public sealed partial class MainWindow
             : UiText.Format(
                 result.Cells.Count == 1 ? "TableLoc_CircledInvalidCellsOne" : "TableLoc_CircledInvalidCellsMany",
                 result.Cells.Count));
+        if (result.HasAdditionalInvalidCells)
+        {
+            var message = UiText.Get("MainWindowMessage_CircleInvalidDataLimit");
+            if (IsVisible)
+                AvaloniaSynchronousUserMessageDialog.ShowMessage(this,
+                    new UserMessageRequest(message, UiText.Get("MainWindowMessage_CircleInvalidDataTitle"),
+                        UserMessageButtons.Ok, UserMessageIcon.Information),
+                    UserMessageResult.Ok);
+            else
+                RefreshShell(message);
+        }
     }
 
     private void ClearValidationCircles()

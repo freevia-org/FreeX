@@ -634,6 +634,24 @@ public partial class MainWindow
         ExecuteChartQuickCommand(ChartQuickCommandCatalog.ChartTitleColor);
     }
 
+    private void ShowChartPrimaryTitleDialog(ChartModel chart, ChartElementRef element)
+    {
+        if (GetSelectedChartOnCurrentSheet()?.Id != chart.Id ||
+            element.Kind is not (ChartElementKind.ChartTitle or ChartElementKind.CategoryAxisTitle or ChartElementKind.ValueAxisTitle))
+            return;
+
+        var titleKey = element.Kind == ChartElementKind.ChartTitle ? "ChartTitles_ChartTitleLabel" :
+            ChartElementCommandPlanner.IsHorizontalAxis(chart, element.Kind) ? "ChartTitles_XAxisTitleLabel" : "ChartTitles_YAxisTitleLabel";
+        var title = UiText.Get(titleKey);
+        var current = ChartFormatPanePlanner.Build(chart, element).Rows.Single(row => row.Id == ChartFormatPanePlanner.RowText).Value;
+        var dialog = new TextEntryDialog(title, title, current, "ChartSelectedTitleTextBox") { Owner = this };
+        if (dialog.ShowDialog() != true || dialog.Result.Text == current)
+            return;
+
+        if (ChartFormatPanePlanner.Plan(chart, element, ChartFormatPanePlanner.RowText, dialog.Result.Text) is { } options)
+            ApplyChartLayoutDialogResult(title, chart, options);
+    }
+
     private void ShowChartSecondaryAxisTitleDialog(ChartModel chart, ChartElementRef element)
     {
         if (GetSelectedChartOnCurrentSheet()?.Id != chart.Id || element.Kind != ChartElementKind.SecondaryAxisTitle)

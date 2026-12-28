@@ -586,6 +586,10 @@ public partial class MainWindow
         EnsureCellVisible(result.FirstCell!.Value);
         UpdateViewport();
         RefreshStatusBar();
+        if (result.HasAdditionalInvalidCells)
+            _messageService.ShowInfo(
+                UiText.Get("MainWindowMessage_CircleInvalidDataLimit"),
+                UiText.Get("MainWindowMessage_CircleInvalidDataTitle"));
     }
 
     private void ClearValidationCirclesMenuItem_Click(object sender, RoutedEventArgs e)

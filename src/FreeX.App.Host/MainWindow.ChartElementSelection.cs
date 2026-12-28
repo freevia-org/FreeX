@@ -34,6 +34,8 @@ public partial class MainWindow
             case ChartElementFormatTarget.ChartTitles:
                 if (element.Kind == ChartElementKind.SecondaryAxisTitle)
                     ShowChartSecondaryAxisTitleDialog(chart, element);
+                else if (element.Kind is ChartElementKind.ChartTitle or ChartElementKind.CategoryAxisTitle or ChartElementKind.ValueAxisTitle)
+                    ShowChartPrimaryTitleDialog(chart, element);
                 else
                     ChartTitlesBtn_Click(this, new RoutedEventArgs());
                 break;
