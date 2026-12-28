@@ -174,9 +174,7 @@ public static class ExternalXamlClipboardPlanner
             .FirstOrDefault(element => element.Name.LocalName == "ListItem");
         var list = listItem?.Ancestors()
             .FirstOrDefault(element => element.Name.LocalName == "List");
-        if (listItem is null || list is null
-            || listItem.Descendants().FirstOrDefault(element => element.Name.LocalName == "Paragraph")
-                != paragraphElement)
+        if (listItem is null || list is null)
         {
             return;
         }
@@ -185,6 +183,18 @@ public static class ExternalXamlClipboardPlanner
             paragraphElement.Ancestors().Count(element => element.Name.LocalName == "List") - 1,
             0,
             8);
+
+        // A ListItem may contain several blocks, but only its first paragraph
+        // carries the marker. Nested list paragraphs belong to their own item.
+        var firstParagraph = listItem.Descendants()
+            .FirstOrDefault(element => element.Name.LocalName == "Paragraph"
+                && element.Ancestors().FirstOrDefault(ancestor => ancestor.Name.LocalName == "ListItem") == listItem);
+        if (firstParagraph != paragraphElement)
+        {
+            paragraph.BulletKind = BulletKind.None;
+            paragraph.BulletSuppressed = true;
+            return;
+        }
 
         switch (AttributeValue(list, "MarkerStyle")?.Trim().ToLowerInvariant())
         {

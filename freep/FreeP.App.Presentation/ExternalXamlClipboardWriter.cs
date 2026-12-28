@@ -145,11 +145,23 @@ internal static class ExternalXamlClipboardWriter
             WriteParagraphBlocks(writer, paragraph, images);
             index++;
 
-            while (index < paragraphs.Count
-                && TryGetListMarker(paragraphs[index], out _)
-                && Math.Clamp(paragraphs[index].Level, 0, 8) > level)
+            while (index < paragraphs.Count)
             {
-                WriteList(writer, paragraphs, ref index, images);
+                var continuation = paragraphs[index];
+                var continuationLevel = Math.Clamp(continuation.Level, 0, 8);
+                if (continuation.BulletSuppressed && continuationLevel == level)
+                {
+                    WriteParagraphBlocks(writer, continuation, images);
+                    index++;
+                }
+                else if (TryGetListMarker(continuation, out _) && continuationLevel > level)
+                {
+                    WriteList(writer, paragraphs, ref index, images);
+                }
+                else
+                {
+                    break;
+                }
             }
 
             writer.WriteEndElement();
