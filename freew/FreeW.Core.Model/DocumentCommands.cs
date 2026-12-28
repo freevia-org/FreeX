@@ -263,6 +263,48 @@ public sealed class DocumentCommandBus(IDocumentCommandContext context)
     public bool CanRedo => _stack.CanRedo;
     public long HistoryVersion => _stack.Version;
 
+    /// <summary>
+    /// Replaces exactly the two most recent applied entries with a validated single
+    /// command. The join callback is read-only and may decline the replacement.
+    /// </summary>
+    public bool TryJoinAppliedTyping(long previousVersion, long currentVersion,
+        Func<IDocumentCommand, IDocumentCommand, IDocumentCommand?> join)
+    {
+        if (_batch is not null || _stack.CanRedo || previousVersion == 0
+            || _stack.Version != currentVersion || !_stack.TryPeekUndo(out var top))
+            return false;
+
+        var latest = _stack.PopUndo();
+        if (_stack.Version != previousVersion || !_stack.TryPeekUndo(out var prior))
+        {
+            _stack.RollbackPopUndo(latest);
+            return false;
+        }
+
+        IDocumentCommand? joined;
+        try
+        {
+            joined = join(prior.Command, top.Command);
+        }
+        catch
+        {
+            _stack.RollbackPopUndo(latest);
+            throw;
+        }
+        if (joined is null || _batch is not null || _stack.Version != previousVersion)
+        {
+            _stack.RollbackPopUndo(latest);
+            return false;
+        }
+
+        _stack.PopUndo();
+        _stack.PopRedo();
+        _stack.PopRedo();
+        _stack.Push(joined, joined.EstimatedBytes, null, joined.Label);
+        EndTypingGroup();
+        return true;
+    }
+
     /// <summary>Combines two already applied typing edits without applying them again.</summary>
     public bool TryCoalesceTyping(long previousVersion, long currentVersion)
     {
