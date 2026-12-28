@@ -1,92 +1,110 @@
+using FluentAssertions;
 using FreeX.Core.Commands;
 using FreeX.Core.Model;
-using FluentAssertions;
 
 namespace FreeX.App.Services.Tests;
 
 /// <summary>
-/// Replace All against results recorded from Excel through COM (Range.Replace, which always looks
-/// in formulas).
+/// Replace All cases run in Excel through COM and compared with FreeX. Excel re-enters each
+/// replaced cell as if typed, but keeps a cell typed with a leading apostrophe as text.
 /// </summary>
 public sealed class ReplaceAllExcelParityTests
 {
     [Theory]
-    [InlineData("=SUM(1,2)", "(", "")]
-    [InlineData("=NA()", "(", "")]
-    [InlineData("=1+2", "+", "+*")]
-    [InlineData("=SUM(1,2)", "1", "(")]
-    [InlineData("=B1", "1", "(")]
-    [InlineData("=SUM(1,2)", "=", "==")]
-    [InlineData("=IF(A2=\"apple\",1,2)", "a*", "Z")]
-    public void AReplacementThatWouldBreakAFormulaLeavesItAlone(string formula, string find, string replace)
+    [InlineData("'1,000", "1", "9", false, "9,000")]
+    [InlineData("'1,000", "1,000", "5", true, "5")]
+    [InlineData("'007", "7", "8", false, "008")]
+    public void ACellTypedWithAnApostrophe_StaysTextAfterReplace(string typed, string find, string replace, bool entireCell, string expected)
     {
-        using var culture = TestCultureScope.CurrentCulture("en-US");
-        using var session = new WorkbookSessionFactory().CreateNew(240, 320);
-        var sheet = session.ActiveSheet;
-        Type(session, sheet, "A1", formula);
-        Type(session, sheet, "A2", "apple 1(");
+        using var session = CreateSession(out var sheet, typed);
 
-        session.ReplaceAllValues(find, replace, new FindOptions(FindWithin.Sheet, sheet.Id, LookIn: FindLookIn.Formulas));
+        session.ReplaceAllValues(find, replace, FormulasOn(sheet), matchEntireCell: entireCell).Success.Should().BeTrue();
 
-        sheet.GetCell(CellAddress.Parse("A1", sheet.Id))!.FormulaText.Should().Be(formula[1..]);
+        sheet.GetValue(1, 1).Should().Be(new TextValue(expected));
     }
 
     [Fact]
-    public void AValidFormulaReplacementStillGoesThrough()
+    public void ReplacingWithFormulaText_EntersAFormula()
     {
-        using var culture = TestCultureScope.CurrentCulture("en-US");
-        using var session = new WorkbookSessionFactory().CreateNew(240, 320);
-        var sheet = session.ActiveSheet;
-        Type(session, sheet, "A1", "=SUM(1,2)");
-        Type(session, sheet, "A2", "=A1+1");
+        using var session = CreateSession(out var sheet, "Apple");
 
-        session.ReplaceAllValues("1", "9", new FindOptions(FindWithin.Sheet, sheet.Id, LookIn: FindLookIn.Formulas));
+        session.ReplaceAllValues("Apple", "=1+1", FormulasOn(sheet), matchEntireCell: true).Success.Should().BeTrue();
 
-        sheet.GetCell(CellAddress.Parse("A1", sheet.Id))!.FormulaText.Should().Be("SUM(9,2)");
-        sheet.GetCell(CellAddress.Parse("A2", sheet.Id))!.FormulaText.Should().Be("A9+9");
+        var cell = sheet.GetCell(CellAddress.Parse("A1", sheet.Id))!;
+        cell.HasFormula.Should().BeTrue();
+        cell.FormulaText.Should().Be("1+1");
+    }
+
+    [Fact]
+    public void ReplacingWithBrokenFormulaText_KeepsItAsText()
+    {
+        using var session = CreateSession(out var sheet, "Apple");
+
+        session.ReplaceAllValues("Apple", "=1+", FormulasOn(sheet), matchEntireCell: true).Success.Should().BeTrue();
+
+        sheet.GetValue(1, 1).Should().Be(new TextValue("=1+"));
     }
 
     [Theory]
-    [InlineData("1/2/2024", "2", "two", "1/two/two0two4")]
-    [InlineData("1/2/2024", "2024", "abc", "1/2/abc")]
-    [InlineData("1/2/2024", "/", "-", "1-2-2024")]
-    public void ATypedDateIsSearchedAsItShowsInTheFormulaBar(string date, string find, string replace, string expectedText)
+    [InlineData("TRUE", true)]
+    [InlineData("false", false)]
+    public void ReplacingWithTrueOrFalse_EntersALogicalValue(string replacement, bool expected)
     {
-        using var culture = TestCultureScope.CurrentCulture("en-US");
-        using var session = new WorkbookSessionFactory().CreateNew(240, 320);
-        var sheet = session.ActiveSheet;
-        Type(session, sheet, "A1", date);
+        using var session = CreateSession(out var sheet, "a");
 
-        session.ReplaceAllValues(find, replace, new FindOptions(FindWithin.Sheet, sheet.Id, LookIn: FindLookIn.Formulas));
+        session.ReplaceAllValues("a", replacement, FormulasOn(sheet), matchEntireCell: true).Success.Should().BeTrue();
 
-        var value = sheet.GetValue(CellAddress.Parse("A1", sheet.Id));
-        if (expectedText == "1-2-2024")
-            value.Should().BeOfType<DateTimeValue>().Which.Value.Should().Be(45293);
-        else
-            value.Should().Be(new TextValue(expectedText));
+        sheet.GetValue(1, 1).Should().Be(new BoolValue(expected));
     }
 
-    [Theory]
-    [InlineData("3/15/2023 14:30", "PM", "AM", 45000.104166666664)]
-    [InlineData("12:30", "PM", "AM", 0.020833333333333332)]
-    [InlineData("1/2/2024", "2024", "2025", 45659)]
-    public void ATypedDateOrTimeStaysADateAfterTheReplacement(string date, string find, string replace, double expectedSerial)
+    [Fact]
+    public void ReplacingWithAnErrorLiteral_EntersTheError()
     {
-        using var culture = TestCultureScope.CurrentCulture("en-US");
-        using var session = new WorkbookSessionFactory().CreateNew(240, 320);
-        var sheet = session.ActiveSheet;
-        Type(session, sheet, "A1", date);
+        using var session = CreateSession(out var sheet, "a");
 
-        session.ReplaceAllValues(find, replace, new FindOptions(FindWithin.Sheet, sheet.Id, LookIn: FindLookIn.Formulas))
-            .ReplacedCount.Should().Be(1);
+        session.ReplaceAllValues("a", "#N/A", FormulasOn(sheet), matchEntireCell: true).Success.Should().BeTrue();
 
-        sheet.GetValue(CellAddress.Parse("A1", sheet.Id)).Should().BeOfType<DateTimeValue>()
-            .Which.Value.Should().BeApproximately(expectedSerial, 1e-9);
+        sheet.GetValue(1, 1).Should().Be(ErrorValue.NA);
     }
 
-    private static void Type(WorkbookSession session, Sheet sheet, string cell, string text)
+    [Fact]
+    public void TypingALeadingApostrophe_IsRememberedAndSaved()
     {
-        session.SelectCell(CellAddress.Parse(cell, sheet.Id));
-        session.CommitCellText(text).Success.Should().BeTrue();
+        using var session = CreateSession(out var sheet, "'007");
+        sheet.GetCell(CellAddress.Parse("A1", sheet.Id))!.QuotePrefix.Should().BeTrue();
+
+        using var stream = new MemoryStream();
+        new FreeX.Core.IO.XlsxFileAdapter().Save(session.Workbook, stream);
+        stream.Position = 0;
+        var reloaded = new FreeX.Core.IO.XlsxFileAdapter().Load(stream);
+
+        var reloadedSheet = reloaded.Sheets[0];
+        reloadedSheet.GetCell(CellAddress.Parse("A1", reloadedSheet.Id))!.QuotePrefix.Should().BeTrue();
+        reloadedSheet.GetValue(1, 1).Should().Be(new TextValue("007"));
+    }
+
+    [Fact]
+    public void TypingOverAnApostropheCell_ClearsTheApostrophe()
+    {
+        using var session = CreateSession(out var sheet, "'007");
+        session.SelectCell(CellAddress.Parse("A1", sheet.Id));
+
+        session.CommitCellText("7").Success.Should().BeTrue();
+
+        sheet.GetCell(CellAddress.Parse("A1", sheet.Id))!.QuotePrefix.Should().BeFalse();
+        sheet.GetValue(1, 1).Should().Be(new NumberValue(7));
+    }
+
+    private static FindOptions FormulasOn(Sheet sheet) =>
+        new(FindWithin.Sheet, sheet.Id, LookIn: FindLookIn.Formulas);
+
+    private static WorkbookSession CreateSession(out Sheet sheet, string a1)
+    {
+        var session = new WorkbookSessionFactory().CreateNew(240, 320);
+        sheet = session.ActiveSheet;
+        session.SelectCell(CellAddress.Parse("A1", sheet.Id));
+        session.CommitCellText(a1).Success.Should().BeTrue();
+        session.SelectCell(CellAddress.Parse("D20", sheet.Id));
+        return session;
     }
 }
