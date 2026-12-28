@@ -495,7 +495,8 @@ internal sealed class PageBox : Border
     private bool _justificationPending;
     private bool _updatingJustification;
     private bool _compositionActive;
-    private readonly HashSet<System.Windows.Documents.Paragraph> _justifiedPadding = new();
+    private readonly HashSet<System.Windows.Documents.Block> _justifiedPadding = new();
+    private IDisposable? _justificationStyles;
     private Grid? _chrome;
 
     private void ClearJustification()
@@ -503,9 +504,11 @@ internal sealed class PageBox : Border
         _updatingJustification = true;
         try
         {
-            foreach (var paragraph in _justifiedPadding)
-                paragraph.ClearValue(FrameworkContentElement.StyleProperty);
+            foreach (var block in _justifiedPadding)
+                WpfPageBodyAlignment.ClearJustificationStyle(block);
             _justifiedPadding.Clear();
+            _justificationStyles?.Dispose();
+            _justificationStyles = null;
         }
         finally { _updatingJustification = false; }
     }
@@ -535,13 +538,18 @@ internal sealed class PageBox : Border
                 Math.Max(0, Body.MinHeight - Body.Padding.Top - Body.Padding.Bottom));
             var gaps = WpfPageBodyAlignment.ResolveJustification(Body.Document, available,
                 [SectionOrdinal], [NextBox!.SectionOrdinal]);
+            if (gaps.Count == 0)
+                return;
             _updatingJustification = true;
             try
             {
-                foreach (var (paragraph, gap) in gaps)
+                _justificationStyles = WpfPageBodyAlignment.InstallJustificationStyles(Body.Document);
+                if (_justificationStyles is null)
+                    return;
+                foreach (var (block, gap) in gaps)
                 {
-                    _justifiedPadding.Add(paragraph);
-                    WpfPageBodyAlignment.ApplyJustificationStyle(paragraph, gap);
+                    _justifiedPadding.Add(block);
+                    WpfPageBodyAlignment.ApplyJustificationStyle(block, gap);
                 }
             }
             finally { _updatingJustification = false; }
