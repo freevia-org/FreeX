@@ -163,9 +163,11 @@ public sealed class XlsxChartSchemaOrderingTests
         lineCharts[0].Elements(ChartNs + "axId").Select(element => element.Attribute("val")!.Value)
             .Should().Equal("48650112", "48672768");
         lineCharts[1].Elements(ChartNs + "axId").Select(element => element.Attribute("val")!.Value)
-            .Should().Equal("48650112", "48672769");
+            .Should().Equal("48672771", "48672769");
 
-        chartXml.Descendants(ChartNs + "catAx").Should().ContainSingle();
+        // As in Excel, the secondary group has its own hidden category axis.
+        chartXml.Descendants(ChartNs + "catAx").Should().HaveCount(2);
+        chartXml.Descendants(ChartNs + "catAx").Last().Element(ChartNs + "delete")!.Attribute("val")!.Value.Should().Be("1");
         chartXml.Descendants(ChartNs + "valAx").Should().HaveCount(2);
     }
 

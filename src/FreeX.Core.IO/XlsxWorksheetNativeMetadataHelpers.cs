@@ -46,6 +46,8 @@ internal static class XlsxWorksheetNativeMetadataHelpers
         var changed = false;
         foreach (var (name, value) in attributes)
         {
+            if (XlsxStructuredTableDxfCarrier.IsCarriedKey(name))
+                continue;
             changed |= TrySetNativeAttributeIfMissing(element, name, value);
         }
 

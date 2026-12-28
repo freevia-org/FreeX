@@ -202,6 +202,17 @@ public static class Citations
 
         var instruction = $" CITATION {QuoteFieldArgument(tag)} ";
         var cached = FormatInText(document, source, style);
+        if (IsNumericStyle(style))
+        {
+            var cited = CitedSources(document);
+            var existing = cited.FindIndex(item => ReferenceEquals(item, source) ||
+                string.Equals(item.Tag?.Trim(), tag, StringComparison.Ordinal));
+            if (existing >= 0)
+                cached = FormatInText(existing + 1, style);
+            else if (document.Sources.Any(item => ReferenceEquals(item, source) ||
+                string.Equals(item.Tag?.Trim(), tag, StringComparison.Ordinal)))
+                cached = FormatInText(cited.Count + 1, style);
+        }
         run = Run.ComplexFieldRun(instruction, cached, showCode: false, formatting);
         return true;
     }
@@ -723,31 +734,78 @@ public static class Citations
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(source);
 
-        for (var i = 0; i < document.Sources.Count; i++)
+        var ordered = OrderedNumericSources(document);
+        for (var i = 0; i < ordered.Count; i++)
         {
-            if (ReferenceEquals(document.Sources[i], source))
+            if (ReferenceEquals(ordered[i], source))
                 return i + 1;
         }
 
         var tag = source.Tag?.Trim() ?? string.Empty;
         if (tag.Length > 0)
         {
-            for (var i = 0; i < document.Sources.Count; i++)
+            for (var i = 0; i < ordered.Count; i++)
             {
-                if (string.Equals(document.Sources[i].Tag?.Trim(), tag, StringComparison.Ordinal))
+                if (string.Equals(ordered[i].Tag?.Trim(), tag, StringComparison.Ordinal))
                     return i + 1;
             }
 
             return 0;
         }
 
-        for (var i = 0; i < document.Sources.Count; i++)
+        for (var i = 0; i < ordered.Count; i++)
         {
-            if (SameSource(document.Sources[i], source))
+            if (SameSource(ordered[i], source))
                 return i + 1;
         }
 
         return 0;
+    }
+
+    private static List<Source> CitedSources(TextDocument document)
+    {
+        var byTag = new Dictionary<string, Source>(StringComparer.Ordinal);
+        foreach (var source in document.Sources)
+            if (source.Tag?.Trim() is { Length: > 0 } tag)
+                byTag.TryAdd(tag, source);
+        var result = new List<Source>();
+        var seen = new HashSet<Source>(ReferenceEqualityComparer.Instance);
+        foreach (var story in DocumentFieldStories.Enumerate(document))
+        foreach (var run in story.Paragraph.Runs)
+        {
+            if (run.ComplexField is not { Keyword: "CITATION" } field)
+                continue;
+            var tokens = ComplexFieldEngine.FieldTokens(field.Instruction);
+            var hasFirst = false;
+            for (var index = 0; index < tokens.Count; index++)
+            {
+                var token = tokens[index];
+                string? tag = null;
+                if (!token.StartsWith('\\') && !hasFirst)
+                {
+                    tag = token;
+                    hasFirst = true;
+                }
+                else if (token.Equals(@"\m", StringComparison.OrdinalIgnoreCase) && index + 1 < tokens.Count)
+                    tag = tokens[++index];
+                else if (token.Length == 2 && token[0] == '\\' &&
+                    "lfspv*".Contains(char.ToLowerInvariant(token[1])) && index + 1 < tokens.Count)
+                    index++;
+                if (tag is not null && byTag.TryGetValue(tag.Trim(), out var source) && seen.Add(source))
+                    result.Add(source);
+            }
+        }
+        return result;
+    }
+
+    private static List<Source> OrderedNumericSources(TextDocument document)
+    {
+        var ordered = CitedSources(document);
+        var seen = new HashSet<Source>(ordered, ReferenceEqualityComparer.Instance);
+        foreach (var source in document.Sources)
+            if (seen.Add(source))
+                ordered.Add(source);
+        return ordered;
     }
 
     /// <summary>
@@ -1425,12 +1483,13 @@ public static class Citations
 
         if (IsNumericStyle(style))
         {
-            for (var i = 0; i < document.Sources.Count; i++)
+            var sources = OrderedNumericSources(document);
+            for (var i = 0; i < sources.Count; i++)
             {
-                if (selectedTags is not null && !selectedTags.Contains(document.Sources[i].Tag?.Trim() ?? string.Empty))
+                if (selectedTags is not null && !selectedTags.Contains(sources[i].Tag?.Trim() ?? string.Empty))
                     continue;
                 paragraphs.Add(
-                    new Paragraph(FormatBibliographyEntry(document.Sources[i], style, i + 1))
+                    new Paragraph(FormatBibliographyEntry(sources[i], style, i + 1))
                     {
                         StyleId = EntryStyleId
                     });

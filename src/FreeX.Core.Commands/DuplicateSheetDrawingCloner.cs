@@ -875,6 +875,7 @@ internal static class DuplicateSheetDrawingCloner
             BlankDisplayMode = chart.BlankDisplayMode,
             ShowDataLabelsOverMaximum = chart.ShowDataLabelsOverMaximum,
             AutoTitleDeleted = chart.AutoTitleDeleted,
+            AutoTitleKept = chart.AutoTitleKept,
             ShowDataInHiddenRowsAndColumns = chart.ShowDataInHiddenRowsAndColumns,
             Protection = chart.Protection,
             SeriesInRows = chart.SeriesInRows,

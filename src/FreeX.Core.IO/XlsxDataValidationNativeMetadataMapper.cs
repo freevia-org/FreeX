@@ -96,6 +96,14 @@ internal static class XlsxDataValidationNativeMetadataMapper
                     new CellAddress(sheet.Id, range.End.Row, range.End.Col)));
             }
 
+            // ClosedXML reads an absent allowBlank / showInputMessage / showErrorMessage / showDropDown
+            // as its own defaults rather than the schema's (all false), so a rule saved with "Ignore
+            // blank" cleared came back with it set. Take the flags from the XML itself.
+            validation.AllowBlank = ReadFlag(metadata.ModeledAttributes, "allowBlank");
+            validation.ShowInputMessage = ReadFlag(metadata.ModeledAttributes, "showInputMessage");
+            validation.ShowErrorMessage = ReadFlag(metadata.ModeledAttributes, "showErrorMessage");
+            validation.ShowDropdown = !ReadFlag(metadata.ModeledAttributes, "showDropDown");
+
             if (metadata.NativeAttributes.Count > 0)
                 validation.NativeAttributes = metadata.NativeAttributes;
             if (metadata.NativeChildXmls.Count > 0)
@@ -543,6 +551,10 @@ internal static class XlsxDataValidationNativeMetadataMapper
 
         return null;
     }
+
+    private static bool ReadFlag(IReadOnlyDictionary<string, string> attributes, string name) =>
+        attributes.TryGetValue(name, out var value) &&
+        (value == "1" || value.Equals("true", StringComparison.OrdinalIgnoreCase));
 
     private static bool RangesEqual(GridRange left, GridRange right) =>
         left.Start.Row == right.Start.Row &&

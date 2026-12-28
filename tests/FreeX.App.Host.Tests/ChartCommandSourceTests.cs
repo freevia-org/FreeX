@@ -6,6 +6,23 @@ namespace FreeX.App.Host.Tests;
 public sealed class ChartCommandSourceTests
 {
     [Fact]
+    public void WpfTrendlineMoreOptions_RoutesTheSelectedOrdinal()
+    {
+        var selection = ReadHostSourceFile("MainWindow.ChartElementSelection.cs");
+        var commands = ReadHostSourceFile("MainWindow.ChartCommands.cs");
+        selection.Should().Contain("ShowChartTrendlineDialog(element.SeriesIndex >= 0 ? element.SeriesIndex : null, element.TrendlineIndex)");
+        var start = commands.IndexOf("private void ShowChartTrendlineDialog(", StringComparison.Ordinal);
+        start.Should().BeGreaterThanOrEqualTo(0);
+        var end = commands.IndexOf("private void ChartTrendlineTypeBtn_Click(", start, StringComparison.Ordinal);
+        end.Should().BeGreaterThan(start);
+        var dialog = commands[start..end];
+        dialog.Should().Contain("ChartTrendlinePlanner.ReadAdditional(chart, target, trendlineIndex)");
+        dialog.Should().Contain("ChartTrendlinePlanner.PlanAdditional(chart, selected, trendlineIndex, dialog.Result)");
+        dialog.Should().Contain("ChartTrendlinePlanner.PlanRemovePrimaryWithAdditional(chart, primary)");
+        dialog.Should().Contain("ChartTrendlinePlanner.Plan(dialog.Result, seriesIndex)");
+    }
+
+    [Fact]
     public void WpfSelectedDataLabelMoreOptions_RoutesToPointOrSeriesPlanner()
     {
         var selection = ReadHostSourceFile("MainWindow.ChartElementSelection.cs");

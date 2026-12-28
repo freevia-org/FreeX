@@ -53,6 +53,19 @@ internal static class XlsxStructuredTableWriter
         if (XlsxAutoFilterColorFilterDxfWriter.HasUnallocatedStructuredTableColorFilters(workbook))
             tableColorFilterDxfIds = XlsxAutoFilterColorFilterDxfWriter.SaveForStructuredTables(archive, workbook, workbookNs);
 
+        // Table dxf ids are repointed at formats appended to the current styles.xml (see
+        // XlsxStructuredTableDxfCarrier); styles.xml is written back once after every table.
+        var stylesEntryForDxfs = archive.GetEntry("xl/styles.xml");
+        var stylesXmlForDxfs = stylesEntryForDxfs is null ? null : XlsxPackageXmlEditor.LoadXml(stylesEntryForDxfs);
+        var dxfs = stylesXmlForDxfs?.Root?.Element(workbookNs + "dxfs");
+        if (stylesXmlForDxfs?.Root is { } stylesRoot && dxfs is null)
+        {
+            dxfs = new XElement(workbookNs + "dxfs", new XAttribute("count", "0"));
+            var anchor = stylesRoot.Element(workbookNs + "tableStyles") ?? stylesRoot.Element(workbookNs + "colors") ?? stylesRoot.Element(workbookNs + "extLst");
+            if (anchor is not null) anchor.AddBeforeSelf(dxfs); else stylesRoot.Add(dxfs);
+        }
+        var dxfsChanged = false;
+
         foreach (var worksheet in worksheetPathMap.Worksheets)
         {
             var name = worksheet.SheetName;
@@ -115,7 +128,7 @@ internal static class XlsxStructuredTableWriter
                     writtenTablePaths.Add(tablePath);
                 }
 
-                XlsxPackageXmlEditor.ReplaceXml(archive, tablePath, ToXml(table, tablePath, sheet, tableColorFilterDxfIds));
+                XlsxPackageXmlEditor.ReplaceXml(archive, tablePath, ToXml(table, tablePath, sheet, tableColorFilterDxfIds, dxfs, ref dxfsChanged));
                 XlsxPackageXmlEditor.EnsureSpecificContentType(
                     archive,
                     $"/{tablePath}",
@@ -136,6 +149,12 @@ internal static class XlsxStructuredTableWriter
                 new XAttribute("count", tableParts.Count.ToString(CultureInfo.InvariantCulture)),
                 tableParts));
             XlsxPackageXmlEditor.ReplaceXml(archive, worksheetPath, worksheetXml);
+        }
+
+        if (dxfsChanged && stylesXmlForDxfs is not null && dxfs is not null)
+        {
+            dxfs.SetAttributeValue("count", dxfs.Elements(workbookNs + "dxf").Count().ToString(CultureInfo.InvariantCulture));
+            XlsxPackageXmlEditor.ReplaceXml(archive, "xl/styles.xml", stylesXmlForDxfs);
         }
     }
 
@@ -161,7 +180,9 @@ internal static class XlsxStructuredTableWriter
         StructuredTableModel table,
         string tablePath,
         Sheet sheet,
-        IReadOnlyDictionary<(SheetId SheetId, int TableId, int ColumnId), int>? colorFilterDxfIds)
+        IReadOnlyDictionary<(SheetId SheetId, int TableId, int ColumnId), int>? colorFilterDxfIds,
+        XElement? dxfs,
+        ref bool dxfsChanged)
     {
         XNamespace workbookNs = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
         var columns = table.Columns.Count > 0
@@ -205,6 +226,11 @@ internal static class XlsxStructuredTableWriter
         {
             TryAddNativeTableElement(root, nativeChildXml, workbookNs);
         }
+
+        dxfsChanged |= XlsxStructuredTableDxfCarrier.Remap(root, table.NativeAttributes, dxfs);
+        var columnElements = root.Element(workbookNs + "tableColumns")?.Elements(workbookNs + "tableColumn").ToList() ?? [];
+        for (var i = 0; i < columnElements.Count && i < columns.Count; i++)
+            dxfsChanged |= XlsxStructuredTableDxfCarrier.Remap(columnElements[i], columns[i].NativeAttributes, dxfs);
 
         XlsxStructuredTableSchemaNormalizer.NormalizeElement(root, tablePath);
         return new XDocument(root);

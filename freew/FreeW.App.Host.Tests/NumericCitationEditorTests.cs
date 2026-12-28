@@ -6,11 +6,39 @@ namespace FreeW.App.Host.Tests;
 
 public sealed class NumericCitationEditorTests
 {
+    [StaFact]
+    public void InsertCitationBeforeExisting_RenumbersAsOneUndoableEdit()
+    {
+        var a = new Source { Tag = "A", Author = "Adams" };
+        var b = new Source { Tag = "B", Author = "Brown" };
+        var doc = TextDocument.CreateEmpty();
+        doc.Blocks.Clear();
+        doc.BibliographyStyle = CitationStyle.Ieee;
+        doc.Sources.AddRange([a, b]);
+        doc.Blocks.Add(new Paragraph("See "));
+        doc.Blocks.Add(new Paragraph { Runs = { Run.ComplexFieldRun(" CITATION A ", "[1]") } });
+        var view = new DocumentView();
+        view.LoadModel(doc);
+        view.MoveCaretToBlockForTest(0, 0);
+        view.InsertCitation(b);
+        void AssertResults(params string[] expected)
+        {
+            view.CommitToModel();
+            view.Model.Blocks.OfType<Paragraph>().SelectMany(p => p.Runs)
+                .Where(r => r.ComplexField?.Keyword == "CITATION").Select(r => r.Text).Should().Equal(expected);
+        }
+        AssertResults("[1]", "[2]");
+        view.Undo();
+        AssertResults("[1]");
+        view.Redo();
+        AssertResults("[1]", "[2]");
+    }
+
     private static Paragraph Heading(string text, int level = 1) =>
         new(text) { StyleId = "Heading" + level.ToString(System.Globalization.CultureInfo.InvariantCulture) };
 
     [StaFact]
-    public void InsertCitation_IeeeUsesSharedSourceOrderNumber()
+    public void InsertCitation_IeeeNumbersFirstCitationAsOne()
     {
         var first = new Source { Tag = "Ada1843", Author = "Ada Lovelace", Title = "Notes", Year = "1843" };
         var second = new Source { Tag = "Tur1936", Author = "Alan Turing", Title = "Computable Numbers", Year = "1936" };
@@ -27,7 +55,7 @@ public sealed class NumericCitationEditorTests
         view.CommitToModel();
 
         var text = view.Model.Blocks.OfType<Paragraph>().Single().PlainText;
-        text.Should().Contain("[2]");
+        text.Should().Contain("[1]");
         text.Should().NotContain("[Turing]");
         view.Model.Blocks.OfType<Paragraph>().Single().Runs
             .Select(run => run.ComplexField?.Keyword)
