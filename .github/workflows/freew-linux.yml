@@ -98,6 +98,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          export FREEW_CHART_DIAGNOSTIC=/tmp/freew-chart-stage
+          trap 'if test -f "$FREEW_CHART_DIAGNOSTIC"; then echo "Chart stage: $(cat "$FREEW_CHART_DIAGNOSTIC")"; fi' EXIT
           dotnet test freew/FreeW.Core.Model.Tests/FreeW.Core.Model.Tests.csproj \
             --configuration Release \
             --logger "trx;LogFileName=freew-${{ matrix.runtime }}-model-tests.trx" \

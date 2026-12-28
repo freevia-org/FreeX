@@ -48,15 +48,25 @@ public sealed class InsertChartDialogVisualParityTests
     {
         await Session.Dispatch(() =>
         {
+            void Mark(string stage)
+            {
+                if (Environment.GetEnvironmentVariable("FREEW_CHART_DIAGNOSTIC") is { } path)
+                    File.WriteAllText(path, stage);
+            }
+            Mark("creating dialog");
             var dialog = CreateDialog();
+            Mark("finding grid");
             var panel = Field<StackPanel>(dialog, "_rowsPanel");
             var firstRow = panel.Children.OfType<Grid>().Skip(1).First();
             firstRow.Children.OfType<TextBox>().First().Text = "Edited category";
+            Mark("adding series");
             var change = typeof(InsertChartDialog).GetMethod("ChangeSeries", BindingFlags.Instance | BindingFlags.NonPublic)!;
             change.Invoke(dialog, [null]);
+            Mark("added series");
             Field<System.Collections.Generic.List<string>>(dialog, "_seriesNames").Count.Should().Be(2);
             panel.Children.OfType<Grid>().Skip(1).First().Children.OfType<TextBox>().First().Text.Should().Be("Edited category");
             change.Invoke(dialog, [1]);
+            Mark("removed series");
             Field<System.Collections.Generic.List<string>>(dialog, "_seriesNames").Count.Should().Be(1);
             panel.Children.OfType<Grid>().Skip(1).First().Children.OfType<TextBox>().First().Text.Should().Be("Edited category");
         }, CancellationToken.None);
