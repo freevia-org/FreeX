@@ -1202,6 +1202,8 @@ public static class DocumentNoteRegionPlanner
 
     private sealed class FootnoteFragmentState(DocumentNoteRegionRow row, IReadOnlyDictionary<int, NoteTableRowSlice> slices)
     {
+        public FootnoteFragmentState(DocumentNoteRegionRow row) : this(row, new Dictionary<int, NoteTableRowSlice>()) { }
+
         public DocumentNoteRegionRow Row { get; } = row;
         public bool StartsNote { get; set; } = true;
         public bool Finished { get; private set; }
@@ -1220,18 +1222,18 @@ public static class DocumentNoteRegionPlanner
         }
 
         public (string Text, int Offset, int Lines, bool EndsNote, string SeparatorAfter) Take(
-            int maxLines, double width, NoteTextMetrics metrics, Func<NoteRowLayout, string, double>? measureText, bool allowTable)
+            int maxLines, double width, NoteTextMetrics metrics, Func<NoteRowLayout, string, double>? measureText, bool allowTable = false)
         {
             var start = _offset;
             if (allowTable && slices.TryGetValue(start, out var slice))
             {
                 TableSlice = slice;
                 var endOffset = slice.SourceEnd;
-                var separator = endOffset < _text.Length && _text[endOffset] == '\n' ? "\n" : string.Empty;
-                _offset = endOffset + separator.Length;
-                _pendingTrailingLine = _offset == _text.Length && separator.Length > 0 && !slices.ContainsKey(_offset);
-                Finished = _offset >= _text.Length && !_pendingTrailingLine && (separator.Length == 0 || !slices.ContainsKey(_offset));
-                return (_text[start..endOffset], start, 1, Finished, separator);
+                var tableSeparator = endOffset < _text.Length && _text[endOffset] == '\n' ? "\n" : string.Empty;
+                _offset = endOffset + tableSeparator.Length;
+                _pendingTrailingLine = _offset == _text.Length && tableSeparator.Length > 0 && !slices.ContainsKey(_offset);
+                Finished = _offset >= _text.Length && !_pendingTrailingLine && (tableSeparator.Length == 0 || !slices.ContainsKey(_offset));
+                return (_text[start..endOffset], start, 1, Finished, tableSeparator);
             }
             if (_pendingTrailingLine)
             {
