@@ -8,6 +8,24 @@ namespace FreeX.App.Presentation.Charts;
 /// <summary>Projects a linked title from the current workbook without changing the saved chart.</summary>
 public static class LiveChartTitleResolver
 {
+    /// <summary>Resolve Excel's retained automatic title for display without changing the saved chart.</summary>
+    public static ChartLayoutRequest ApplyAutomatic(ChartLayoutRequest request)
+    {
+        var chart = request.Chart;
+        if (!chart.AutoTitleKept || chart.AutoTitleDeleted || chart.Title is not null ||
+            !string.IsNullOrWhiteSpace(chart.TitleFormula) || !string.IsNullOrWhiteSpace(chart.TitleVerbatimXml))
+            return request;
+
+        var count = chart.EmbeddedSeriesData is { Count: > 0 } embedded
+            ? embedded.Count : ChartTypeSupport.GetDataSeriesCount(chart);
+        var hasName = chart.FirstRowIsHeader || chart.SeriesNameOverrides.Count > 0 ||
+            chart.EmbeddedSeriesData?.Any(series => !string.IsNullOrWhiteSpace(series.SeriesName)) == true;
+        var name = count == 1 && hasName ? request.Series.FirstOrDefault()?.Name : null;
+        var projection = chart.ShallowClone();
+        projection.Title = string.IsNullOrWhiteSpace(name) ? "Chart Title" : name;
+        return request.WithChart(projection);
+    }
+
     public static ChartModel Apply(Workbook workbook, ChartModel chart, SheetId? hostSheetId = null)
     {
         ChartModel? projection = null;
