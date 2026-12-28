@@ -472,6 +472,8 @@ internal static class FreePRibbonText
     public static RibbonText ArrangeAlignMiddleToSlideCommand { get; } = new("Ribbon_Command_ArrangeAlignMiddleToSlide_Label", "Ribbon_Command_ArrangeAlignMiddleToSlide_KeyTip");
     public static RibbonText ArrangeAlignBottomToSlideCommand { get; } = new("Ribbon_Command_ArrangeAlignBottomToSlide_Label", "Ribbon_Command_ArrangeAlignBottomToSlide_KeyTip");
     public static RibbonText ArrangeDistributeHorizontalCommand { get; } = new("Ribbon_Command_ArrangeDistributeHorizontal_Label", "Ribbon_Command_ArrangeDistributeHorizontal_KeyTip");
+    public static RibbonText ArrangeDistributeHorizontalToSlideCommand { get; } = new("Ribbon_Command_ArrangeDistributeHorizontalToSlide_Label", "Ribbon_Command_ArrangeDistributeHorizontalToSlide_KeyTip");
+    public static RibbonText ArrangeDistributeVerticalToSlideCommand { get; } = new("Ribbon_Command_ArrangeDistributeVerticalToSlide_Label", "Ribbon_Command_ArrangeDistributeVerticalToSlide_KeyTip");
     public static RibbonText ArrangeDistributeVerticalCommand { get; } = new("Ribbon_Command_ArrangeDistributeVertical_Label", "Ribbon_Command_ArrangeDistributeVertical_KeyTip");
 
     public static RibbonText DesignTab { get; } = new("Ribbon_Tab_Design_Label", "Ribbon_Tab_Design_KeyTip");

@@ -1501,6 +1501,18 @@
   <data name="Ribbon_Command_ArrangeDistributeHorizontal_Label" xml:space="preserve">
     <value>Distribute Horiz.</value>
   </data>
+  <data name="Ribbon_Command_ArrangeDistributeHorizontalToSlide_Label" xml:space="preserve">
+    <value>Distribute Horizontally to Slide</value>
+  </data>
+  <data name="Ribbon_Command_ArrangeDistributeHorizontalToSlide_KeyTip" xml:space="preserve">
+    <value>SH</value>
+  </data>
+  <data name="Ribbon_Command_ArrangeDistributeVerticalToSlide_Label" xml:space="preserve">
+    <value>Distribute Vertically to Slide</value>
+  </data>
+  <data name="Ribbon_Command_ArrangeDistributeVerticalToSlide_KeyTip" xml:space="preserve">
+    <value>SV</value>
+  </data>
   <data name="Ribbon_Command_ArrangeDistributeHorizontal_KeyTip" xml:space="preserve">
     <value>D</value>
   </data>
