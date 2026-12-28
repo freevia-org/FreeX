@@ -81,11 +81,7 @@ internal static class CupsPrinterPropertiesDialog
             if (!string.IsNullOrWhiteSpace(result.Message)) ToolTip.SetTip(status, result.Message);
             content.Children.Add(status);
         }
-        content.Children.Add(new StackPanel
-        {
-            Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right,
-            Spacing = 8, Children = { ok, cancel }
-        });
+        content.Children.Add(AvaloniaCompactDialogChrome.CreateActionRow([ok, cancel]));
         dialog.Content = content;
         return await dialog.ShowDialog<PrinterOptionSelection?>(owner);
     }
