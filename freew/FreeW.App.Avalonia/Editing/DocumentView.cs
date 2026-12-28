@@ -23478,6 +23478,9 @@ public sealed partial class DocumentView : Control
 
     private void PositionCaretForContextMenu(Point point)
     {
+        var bodySelection = _cellCaret is null && _nestedCaret is null && _shapeCaret is null
+            ? NormalizedSelection()
+            : null;
         if (_hfCaret is not null || TryPlaceNestedCaret(point, extend: false) || !TryHitTest(point, out var position))
             return;
 
@@ -23489,6 +23492,12 @@ public sealed partial class DocumentView : Control
             CaretMoved?.Invoke();
             return;
         }
+
+        // A right-click in selected body text should offer commands for that selection.
+        // Hit testing returns insertion positions, including the trailing edge of the last glyph.
+        if (bodySelection is { } selection
+            && Compare(selection.Start, position) <= 0 && Compare(position, selection.End) <= 0)
+            return;
 
         _caret = position;
         _selectionAnchor = position;
