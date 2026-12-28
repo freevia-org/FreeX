@@ -3800,6 +3800,7 @@ public enum PageNumberChapterSeparator
 /// <summary>Page geometry for a section (points; US Letter with 1in margins by default).</summary>
 public sealed class PageSettings
 {
+    public bool SuppressEndnotes { get; set; }
     public SectionNoteNumbering? FootnoteNumbering { get; set; }
     public SectionNoteNumbering? EndnoteNumbering { get; set; }
     public const double WordDefaultTabStopPt = 36;
@@ -4061,6 +4062,7 @@ public sealed class PageSettings
     /// </summary>
     public PageSettings Clone() => new()
     {
+        SuppressEndnotes = SuppressEndnotes,
         FootnoteNumbering = FootnoteNumbering,
         EndnoteNumbering = EndnoteNumbering,
         WidthPt = WidthPt,

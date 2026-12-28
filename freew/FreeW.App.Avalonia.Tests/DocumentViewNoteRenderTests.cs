@@ -27,6 +27,34 @@ namespace FreeW.App.Avalonia.Tests;
 public sealed class DocumentViewNoteRenderTests
 {
     [Fact]
+    public async Task SuppressedSectionEndnotes_MoveToNextUnsuppressedSection()
+    {
+        var ran = await OnUiThread(() =>
+        {
+            var doc = DocWithEndnote(1, "Deferrednote");
+            ((Paragraph)doc.Blocks[0]).SectionBreak = new Section(new PageSettings { SuppressEndnotes = true });
+            var second = new Paragraph("Second section");
+            second.Runs.Add(Run.EndnoteReference(2));
+            second.SectionBreak = new Section(new PageSettings());
+            doc.Blocks.Add(second);
+            doc.Blocks.Add(new Paragraph("Third section"));
+            doc.Endnotes[2] = new Endnote(2, "Secondnote");
+            doc.EndnoteNumbering.EndnotePlacement = EndnotePlacement.SectionEnd;
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 8000));
+            var secondBottom = view.GetPlacedForBlock(1)!.Max(item => item.Y + item.LineHeight);
+            var thirdTop = view.GetPlacedForBlock(2)!.Min(item => item.Y);
+            var deferred = view.NoteRenderItems.Single(item => item.Text == "Deferrednote");
+            var secondNote = view.NoteRenderItems.Single(item => item.Text == "Secondnote");
+            deferred.Y.Should().BeGreaterThan(secondBottom);
+            secondNote.Y.Should().BeGreaterThan(deferred.Y);
+            thirdTop.Should().BeGreaterThan(secondNote.Y);
+        });
+        Assert.True(ran);
+    }
+
+    [Fact]
     public async Task OversizeSectionEndnoteTable_ContinuesBeforeNextSection()
     {
         var ran = await OnUiThread(() =>

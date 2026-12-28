@@ -5980,16 +5980,44 @@ public sealed partial class WorkbookSession : IDisposable
         var areas = SelectionStyleCommandPlanner.ResolveRanges(SelectedRange, SelectedRanges);
         if (areas.Count == 0)
             areas = [SelectedRange];
-        return areas.Any(area => CanFill(area, direction));
+        return areas.Any(area => ResolveFillArea(area, direction) is not null);
     }
 
-    private static bool CanFill(GridRange range, FillCellsDirection direction) =>
-        direction switch
+    /// <summary>
+    /// The range Fill Down/Right/Up/Left works on. Excel (COM-verified): a selection one row high
+    /// (Down/Up) or one column wide (Right/Left) -- a single cell included -- copies from the row
+    /// above, the row below, the column to the left or the column to the right, so the fill takes
+    /// that neighbour as its source edge. Null when there is no such neighbour, as Excel then
+    /// refuses.
+    /// </summary>
+    private static GridRange? ResolveFillArea(GridRange range, FillCellsDirection direction)
+    {
+        switch (direction)
         {
-            FillCellsDirection.Down or FillCellsDirection.Up => range.RowCount > 1,
-            FillCellsDirection.Right or FillCellsDirection.Left => range.ColCount > 1,
-            _ => false
-        };
+            case FillCellsDirection.Down:
+                if (range.RowCount > 1) return range;
+                return range.Start.Row > 1
+                    ? new GridRange(new CellAddress(range.Start.Sheet, range.Start.Row - 1, range.Start.Col), range.End)
+                    : null;
+            case FillCellsDirection.Up:
+                if (range.RowCount > 1) return range;
+                return range.End.Row < CellAddress.MaxRow
+                    ? new GridRange(range.Start, new CellAddress(range.End.Sheet, range.End.Row + 1, range.End.Col))
+                    : null;
+            case FillCellsDirection.Right:
+                if (range.ColCount > 1) return range;
+                return range.Start.Col > 1
+                    ? new GridRange(new CellAddress(range.Start.Sheet, range.Start.Row, range.Start.Col - 1), range.End)
+                    : null;
+            case FillCellsDirection.Left:
+                if (range.ColCount > 1) return range;
+                return range.End.Col < CellAddress.MaxCol
+                    ? new GridRange(range.Start, new CellAddress(range.End.Sheet, range.End.Row, range.End.Col + 1))
+                    : null;
+            default:
+                return null;
+        }
+    }
 
     public bool CanSortSelectedRange =>
         GetCurrentSelectedRanges().Count <= 1 &&
@@ -6269,7 +6297,7 @@ public sealed partial class WorkbookSession : IDisposable
         var areas = SelectionStyleCommandPlanner.ResolveRanges(SelectedRange, SelectedRanges);
         if (areas.Count == 0)
             areas = [range];
-        areas = areas.Where(area => CanFill(area, direction)).ToList();
+        areas = areas.Select(area => ResolveFillArea(area, direction)).OfType<GridRange>().ToList();
 
         if (areas.Count == 0)
             return new WorkbookCellEditResult(

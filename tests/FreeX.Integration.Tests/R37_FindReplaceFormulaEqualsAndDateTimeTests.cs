@@ -96,13 +96,15 @@ public class R37_FindReplaceFormulaEqualsAndDateTimeTests
         var count = FindReplaceService.ReplaceAll(
             wb,
             commandBus,
-            "2024-06-15",
-            "2024-06-20",
+            "6/15/2024",
+            "6/20/2024",
             new FindOptions(LookIn: FindLookIn.Formulas),
-            matchEntireCell: true);
+            matchEntireCell: false);
 
+        // Excel searches a date's formula-bar text ("6/15/2024 2:30:00 PM"), so replacing the
+        // date part leaves the time and the cell stays a date.
         count.Should().Be(1);
-        var newValue = sheet.GetCell(a1)!.Value.Should().BeOfType<NumberValue>().Subject;
+        var newValue = sheet.GetCell(a1)!.Value.Should().BeOfType<DateTimeValue>().Subject;
         var expectedSerial = new DateTime(2024, 6, 20, 14, 30, 0).ToOADate();
         newValue.Value.Should().BeApproximately(expectedSerial, 1e-9);
     }
@@ -120,13 +122,13 @@ public class R37_FindReplaceFormulaEqualsAndDateTimeTests
         var count = FindReplaceService.ReplaceAll(
             wb,
             commandBus,
-            "2024-06-15",
-            "2024-06-20 09:15:00",
+            "6/15/2024 2:30:00 PM",
+            "6/20/2024 9:15:00 AM",
             new FindOptions(LookIn: FindLookIn.Formulas),
             matchEntireCell: true);
 
         count.Should().Be(1);
-        var newValue = sheet.GetCell(a1)!.Value.Should().BeOfType<NumberValue>().Subject;
+        var newValue = sheet.GetCell(a1)!.Value.Should().BeOfType<DateTimeValue>().Subject;
         var expectedSerial = new DateTime(2024, 6, 20, 9, 15, 0).ToOADate();
         newValue.Value.Should().BeApproximately(expectedSerial, 1e-9);
     }
@@ -144,13 +146,13 @@ public class R37_FindReplaceFormulaEqualsAndDateTimeTests
         var count = FindReplaceService.ReplaceAll(
             wb,
             commandBus,
-            "2024-06-15",
-            "2024-06-20",
+            "6/15/2024",
+            "6/20/2024",
             new FindOptions(LookIn: FindLookIn.Formulas),
             matchEntireCell: true);
 
         count.Should().Be(1);
-        var newValue = sheet.GetCell(a1)!.Value.Should().BeOfType<NumberValue>().Subject;
+        var newValue = sheet.GetCell(a1)!.Value.Should().BeOfType<DateTimeValue>().Subject;
         var expectedSerial = new DateTime(2024, 6, 20).ToOADate();
         newValue.Value.Should().BeApproximately(expectedSerial, 1e-9);
     }

@@ -884,8 +884,18 @@ public static class DocumentNoteRegionPlanner
     public static IReadOnlyDictionary<int, IReadOnlyList<int>> EndnotesBySection(TextDocument document)
     {
         var locations = ResolveReferenceLocationsById(document, false, document.Endnotes.Keys.ToArray());
+        var sections = document.Sections;
+        int DisplaySection(int section)
+        {
+            // A suppressed section defers its notes to the next visible section; the final
+            // section is the terminal destination even when it also suppresses endnotes.
+            section = Math.Clamp(section, 0, sections.Count - 1);
+            while (section < sections.Count - 1 && sections[section].Page.SuppressEndnotes)
+                section++;
+            return section;
+        }
         return locations.OrderBy(pair => pair.Value.Order)
-            .GroupBy(pair => pair.Value.SectionIndex)
+            .GroupBy(pair => DisplaySection(pair.Value.SectionIndex))
             .ToDictionary(group => group.Key, group => (IReadOnlyList<int>)group.Select(pair => pair.Key).ToArray());
     }
 
