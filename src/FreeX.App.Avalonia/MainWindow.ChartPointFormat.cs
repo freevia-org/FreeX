@@ -23,6 +23,13 @@ public sealed partial class MainWindow
         var width = CreateChartTextBox(FormatNullableDouble(current.MarkerBorderThickness), 260);
         var size = CreateChartTextBox(FormatNullableDouble(current.MarkerSize), 260);
         var fillTransparency = CreateChartTextBox(FormatNullableDouble(current.FillTransparency), 260);
+        var pointBorder = CreateChartColorEditor(UiText.Get("ChartFormatPane_SeriesLineColor"), "ChartPointBorder", current.BorderColor);
+        var pointWidth = CreateChartTextBox(FormatNullableDouble(current.BorderThickness), 260);
+        var pointTransparency = CreateChartTextBox(FormatNullableDouble(current.BorderTransparency), 260);
+        var noBorder = CreateChartCheckBox(UiText.Get("MainWindow_Header_NoBorder"), current.NoBorder);
+        AutomationProperties.SetAutomationId(pointWidth, "ChartPointBorderWidth");
+        AutomationProperties.SetAutomationId(pointTransparency, "ChartPointBorderTransparency");
+        AutomationProperties.SetAutomationId(noBorder, "ChartPointNoBorder");
         var markerFillTransparency = CreateChartTextBox(FormatNullableDouble(current.MarkerFillTransparency), 260);
         var markerBorderTransparency = CreateChartTextBox(FormatNullableDouble(current.MarkerBorderTransparency), 260);
         AutomationProperties.SetAutomationId(fillTransparency, "ChartPointFillTransparency");
@@ -55,19 +62,28 @@ public sealed partial class MainWindow
         var fillLabel = Label("ChartPointFormat_Fill");
         var fillTransparencyLabel = Label("ChartFormatPane_SeriesFillTransparency");
         fillLabel.IsVisible = fill.Row.IsVisible = fillTransparencyLabel.IsVisible = fillTransparency.IsVisible = !supportsMarkers;
+        var pointBorderGroup = CreateChartDialogGroupBox(UiText.Get("ChartFormatPane_SeriesLineColor"), new StackPanel
+        {
+            Children =
+            {
+                noBorder, pointBorder.Row, Label("ChartSeriesFormat_LineWidthLabel"), pointWidth,
+                Label("ChartFormatPane_SeriesLineTransparency"), pointTransparency,
+            },
+        });
+        pointBorderGroup.IsVisible = !supportsMarkers;
         var body = ApplyWpfChartFieldMetrics(new StackPanel
         {
             Children =
             {
                 fillLabel, fill.Row, fillTransparencyLabel, fillTransparency,
-                markerGroup,
+                pointBorderGroup, markerGroup,
             },
         });
         var dialog = NewChartDialog(UiText.Get("ChartPointFormat_Title"), "ChartPointFormatDialog", supportsMarkers ? markerFill.Box : fill.Box);
         var (ok, cancel, buttons) = CreateChartDialogButtons("ChartPointFormat");
         ok.Click += (_, _) => RunGuarded(async () =>
         {
-            foreach (var editor in new[] { fill, markerFill, border })
+            foreach (var editor in supportsMarkers ? new[] { markerFill, border } : new[] { fill, pointBorder })
             {
                 if (!ColorInputParser.TryParseOptionalHexColor(editor.Text, out _))
                 {
@@ -80,6 +96,12 @@ public sealed partial class MainWindow
             {
                 await AvaloniaUserMessageDialog.ShowWarningAsync(dialog, UiText.Get("ChartPointFormat_InvalidBorderWidth"), dialog.Title ?? "");
                 AvaloniaCompactDialogChrome.FocusAndSelect(width);
+                return;
+            }
+            if (!ChartDialogValueParser.TryParseNullableDouble(pointWidth.Text ?? "", out var pointThickness) || pointThickness is < 0)
+            {
+                await AvaloniaUserMessageDialog.ShowWarningAsync(dialog, UiText.Get("ChartPointFormat_InvalidBorderWidth"), dialog.Title ?? "");
+                AvaloniaCompactDialogChrome.FocusAndSelect(pointWidth);
                 return;
             }
             if (!ChartDialogValueParser.TryParseNullablePositiveDouble(size.Text ?? "", out var markerSize))
@@ -97,16 +119,18 @@ public sealed partial class MainWindow
             var fillPercent = ParseTransparency(fillTransparency, out var fillValid);
             var markerFillPercent = ParseTransparency(markerFillTransparency, out var markerFillValid);
             var markerBorderPercent = ParseTransparency(markerBorderTransparency, out var markerBorderValid);
-            if (!fillValid || !markerFillValid || !markerBorderValid)
+            var pointPercent = ParseTransparency(pointTransparency, out var pointValid);
+            if (!fillValid || !markerFillValid || !markerBorderValid || !pointValid)
             {
-                var target = !fillValid ? fillTransparency : !markerFillValid ? markerFillTransparency : markerBorderTransparency;
+                var target = !fillValid ? fillTransparency : !markerFillValid ? markerFillTransparency : !markerBorderValid ? markerBorderTransparency : pointTransparency;
                 await AvaloniaUserMessageDialog.ShowWarningAsync(dialog, UiText.Get("ChartPointFormat_InvalidTransparency"), dialog.Title ?? "");
                 AvaloniaCompactDialogChrome.FocusAndSelect(target);
                 return;
             }
             var input = new ChartPointFormatInput(fill.Color, markerFill.Color, border.Color, thickness,
                 style.SelectedItem is ChartMarkerStyle markerStyle ? markerStyle : null, markerSize,
-                fillPercent, markerFillPercent, markerBorderPercent);
+                fillPercent, markerFillPercent, markerBorderPercent,
+                pointBorder.Color, pointThickness, pointPercent, noBorder.IsChecked == true);
             dialog.Close(input);
         });
         cancel.Click += (_, _) => dialog.Close();

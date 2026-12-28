@@ -26,6 +26,21 @@ public sealed class ChartAdditionalTrendlineEditingTests
     });
 
     [Fact]
+    public void RemovingSelectedAdditionalLeavesPrimaryAndOtherAdditionalUntouched()
+    {
+        var chart = ChartWithExtras();
+        var third = Extra.Replace("Second", "Third", StringComparison.Ordinal);
+        chart.AdditionalSeriesTrendlinesXml.Add(new ChartSeriesRawXmlEntry(0, third));
+        var selected = ChartTrendlinePlanner.ReadAdditional(chart, 0, 1)!.Value;
+        var options = ChartTrendlinePlanner.PlanAdditional(chart, 0, 1, selected with { ShowTrendline = false })!;
+
+        options.AdditionalSeriesTrendlinesXml!.Should().ContainSingle().Which.RawXml.Should().Be(third);
+        options.SeriesTrendlines.Should().BeNull();
+        chart.SeriesTrendlines.Single().Name.Should().Be("Primary");
+        chart.AdditionalSeriesTrendlinesXml.Should().HaveCount(2);
+    }
+
+    [Fact]
     public void EditingAdditionalChangesOnlyItsFieldsAndPreservesUnknownXml()
     {
         var chart = ChartWithExtras();

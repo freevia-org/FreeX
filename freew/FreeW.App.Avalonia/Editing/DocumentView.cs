@@ -30160,7 +30160,21 @@ public sealed partial class DocumentView : Control
 
         if (_shapeCaret is not null || _nestedCaret is not null || _hfCaret is not null || _cellCaret is not null)
         {
-            InsertFieldRunAtActiveCaret(citationRun);
+            var ownsGroup = !_bus.IsUndoGroupOpen;
+            if (ownsGroup) _bus.BeginUndoGroup();
+            try
+            {
+                var beforeCount = DocumentFieldStories.Enumerate(_doc).Sum(s => s.Paragraph.Runs.Count(r => r.ComplexField?.Keyword == "CITATION"));
+                InsertFieldRunAtActiveCaret(citationRun);
+                if (DocumentFieldStories.Enumerate(_doc).Sum(s => s.Paragraph.Runs.Count(r => r.ComplexField?.Keyword == "CITATION")) > beforeCount)
+                    ReferenceEdits.RefreshNumericCitations();
+                if (ownsGroup) _bus.CommitUndoGroup("Insert Citation");
+            }
+            catch
+            {
+                if (ownsGroup && _bus.IsUndoGroupOpen) _bus.RollbackUndoGroup();
+                throw;
+            }
             return;
         }
 
@@ -30194,7 +30208,9 @@ public sealed partial class DocumentView : Control
             var effectiveOffset = bodyOffset;
             _bus.Execute(new ReplaceParagraphRunsCommand(block, p =>
                 effectiveOffset = RevisionEditPlanner.InsertRunAtOffset(p, bodyOffset, formattedRun)));
-            _caret = new DocPosition(block, effectiveOffset + formattedRun.Text.Length);
+            var offsetAfterInsert = effectiveOffset + formattedRun.Text.Length;
+            var refresh = ReferenceEdits.RefreshNumericCitations();
+            _caret = new DocPosition(block, refresh?.MapOffset(paragraph, offsetAfterInsert) ?? offsetAfterInsert);
             _selectionAnchor = _caret;
             _bus.CommitUndoGroup("Insert Citation");
         }
