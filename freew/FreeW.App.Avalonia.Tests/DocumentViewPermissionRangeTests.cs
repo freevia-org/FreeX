@@ -314,7 +314,7 @@ public sealed class DocumentViewPermissionRangeTests
             Assert.Equal(text, paragraph.Runs[1].Text);
             paragraph.PermissionBoundaries[0] = marker;
             var protection = document.Protection;
-            document.Protection = ProtectionSettings.Unprotected;
+            document.Protection = protection with { SpinCount = protection.SpinCount + 1 };
             Assert.False(view.CanUndo);
             view.Undo();
             Assert.Equal(text, paragraph.Runs[1].Text);
@@ -357,6 +357,41 @@ public sealed class DocumentViewPermissionRangeTests
             view.Undo();
             Assert.Equal("locked ediXtable tail", paragraph.PlainText);
             view.SetProtection(ProtectionMode.ReadOnly);
+            Assert.True(view.CanUndo);
+            view.Undo();
+            Assert.Equal("locked editable tail", paragraph.PlainText);
+        }));
+    }
+
+    [Fact]
+    public async Task Removing_protection_allows_history_but_changed_protection_does_not()
+    {
+        Assert.True(await HeadlessUiThread.Run(() =>
+        {
+            var document = Document();
+            var paragraph = (Paragraph)document.Blocks[0];
+            var protection = document.Protection;
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.MoveCaretToBlock(0, 10);
+            view.InsertText("X");
+            view.SetProtection(ProtectionMode.None);
+            Assert.True(view.CanUndo);
+            view.Undo();
+            Assert.Equal("locked editable tail", paragraph.PlainText);
+            Assert.True(view.CanRedo);
+            view.Redo();
+            Assert.Equal("locked ediXtable tail", paragraph.PlainText);
+
+            document.Protection = protection with { SpinCount = protection.SpinCount + 1 };
+            Assert.False(view.CanUndo);
+            view.Undo();
+            Assert.Equal("locked ediXtable tail", paragraph.PlainText);
+            view.SetProtection(ProtectionMode.CommentsOnly);
+            Assert.False(view.CanUndo);
+            view.Undo();
+            Assert.Equal("locked ediXtable tail", paragraph.PlainText);
+            document.Protection = protection;
             Assert.True(view.CanUndo);
             view.Undo();
             Assert.Equal("locked editable tail", paragraph.PlainText);

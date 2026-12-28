@@ -68,8 +68,14 @@ public sealed class PermissionRangeTextCommand : IDocumentCommand
     private bool CanHistory(TextDocument document, bool undo)
     {
         if (document.MarkedAsFinal || document.TrackRevisions
-            || document.Protection.Mode != ProtectionMode.ReadOnly || document.Protection != _protection
             || !Matches(document, undo ? _after : _before))
+            return false;
+
+        // Once protection is genuinely removed, ordinary history policy permits
+        // this edit. Keep the same exact-state witnesses before touching the run.
+        if (document.Protection.Mode == ProtectionMode.None)
+            return true;
+        if (document.Protection.Mode != ProtectionMode.ReadOnly || document.Protection != _protection)
             return false;
 
         var paragraph = _story[_block];
