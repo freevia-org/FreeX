@@ -97,6 +97,14 @@ public sealed class FormatCellsNumberFormatPlannerTests
     [InlineData("#,##0;[Red](#,##0)", 0)]
     [InlineData("0.000\"; units\";[Red]-0", 3)]
     [InlineData("0.0\\;kg;[Red]-0", 1)]
+    [InlineData("\"v1.23\"#,##0.000", 3)]
+    [InlineData("0\\.\"kg\".00", 2)]
+    [InlineData("[>=1.5]0.00;0.000", 2)]
+    [InlineData("0.??", 2)]
+    [InlineData("0.0#?", 3)]
+    [InlineData("0_.00", 0)]
+    [InlineData("0*.00", 0)]
+    [InlineData("0\".00\"", 0)]
     [InlineData(null, 2)]
     public void DecimalPlacesForFormat_MatchesExcelDecimalControls(string? format, int expected)
     {
