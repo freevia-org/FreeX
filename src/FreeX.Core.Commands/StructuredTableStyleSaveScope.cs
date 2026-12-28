@@ -13,6 +13,7 @@ namespace FreeX.Core.Commands;
 public sealed class StructuredTableStyleSaveScope : IDisposable
 {
     private readonly List<(Cell Cell, StyleId Painted)> _restore = [];
+    private readonly List<(Sheet Sheet, uint Row, uint Col, StyleOnlyCellState State)> _restoreStyleOnly = [];
 
     private StructuredTableStyleSaveScope()
     {
@@ -42,6 +43,9 @@ public sealed class StructuredTableStyleSaveScope : IDisposable
         foreach (var (cell, painted) in _restore)
             cell.StyleId = painted;
         _restore.Clear();
+        foreach (var (sheet, row, col, state) in _restoreStyleOnly)
+            sheet.RestoreStyleOnlyState(row, col, state);
+        _restoreStyleOnly.Clear();
     }
 
     private void StripTable(Workbook workbook, Sheet sheet, StructuredTableModel table, Dictionary<(StyleId, int), StyleId> cache)
@@ -62,25 +66,54 @@ public sealed class StructuredTableStyleSaveScope : IDisposable
             var isTotals = hasTotalsRow && row == range.End.Row;
             for (var col = range.Start.Col; col <= range.End.Col; col++)
             {
-                if (sheet.GetCell(row, col) is not { } cell || cell.StyleId == StyleId.Default)
+                var cell = sheet.GetCell(row, col);
+                StyleId current;
+                if (cell is not null)
+                {
+                    current = cell.StyleId;
+                }
+                else
+                {
+                    // An empty table cell keeps its painted look as a style-only entry (an inserted
+                    // table column, for one); strip that too, or the save writes it as a real format.
+                    if (sheet.GetStyleOnly(row, col) is not { } styleOnly ||
+                        (sheet.CaptureStyleOnlyState(row, col).Overlay is null && IsRowOrColumnDefault(sheet, row, col, styleOnly)))
+                    {
+                        continue;
+                    }
+
+                    current = styleOnly;
+                }
+
+                if (current == StyleId.Default)
                     continue;
 
                 var emphasisColumn = (table.ShowFirstColumn && col == range.Start.Col) ||
                                      (table.ShowLastColumn && col == range.End.Col);
                 var kind = (isHeader ? 1 : 0) | (isTotals ? 2 : 0) | (emphasisColumn ? 4 : 0) | (tableIndex << 3);
-                if (!cache.TryGetValue((cell.StyleId, kind), out var plain))
+                if (!cache.TryGetValue((current, kind), out var plain))
                 {
-                    var painted = workbook.GetStyle(cell.StyleId);
+                    var painted = workbook.GetStyle(current);
                     var stripped = Strip(painted, banding, border, isHeader, isTotals, emphasisColumn);
-                    plain = stripped is null ? cell.StyleId : workbook.RegisterStyle(stripped);
-                    cache[(cell.StyleId, kind)] = plain;
+                    plain = stripped is null ? current : workbook.RegisterStyle(stripped);
+                    cache[(current, kind)] = plain;
                 }
 
-                if (plain == cell.StyleId)
+                if (plain == current)
                     continue;
 
-                _restore.Add((cell, cell.StyleId));
-                cell.StyleId = plain;
+                if (cell is not null)
+                {
+                    _restore.Add((cell, cell.StyleId));
+                    cell.StyleId = plain;
+                    continue;
+                }
+
+                _restoreStyleOnly.Add((sheet, row, col, sheet.CaptureStyleOnlyState(row, col)));
+                if (plain == StyleId.Default && !sheet.RowStyles.ContainsKey(row) && !sheet.ColumnStyles.ContainsKey(col))
+                    sheet.ClearStyleOnly(row, col);
+                else
+                    sheet.SetStyleOnly(row, col, plain);
             }
         }
     }
@@ -126,6 +159,10 @@ public sealed class StructuredTableStyleSaveScope : IDisposable
 
         return changed ? style : null;
     }
+
+    private static bool IsRowOrColumnDefault(Sheet sheet, uint row, uint col, StyleId style) =>
+        (sheet.RowStyles.TryGetValue(row, out var rowStyle) && rowStyle == style) ||
+        (!sheet.RowStyles.ContainsKey(row) && sheet.ColumnStyles.TryGetValue(col, out var columnStyle) && columnStyle == style);
 
     private static bool IsCustomTableStyle(Workbook workbook, string styleName)
     {

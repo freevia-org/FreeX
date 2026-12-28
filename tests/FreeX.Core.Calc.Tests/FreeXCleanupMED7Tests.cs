@@ -8,8 +8,8 @@ namespace FreeX.Core.Calc.Tests;
 /// <summary>
 /// Regression coverage for FreeX cleanup batch MED7 (round-10 MED/LOW findings): P54 (DateOccurring
 /// week semantics), P55 (Top/Bottom-10 tie inclusion), P107 (RelocateTotalsRowIfNeeded blanking
-/// non-table cells / losing style), and P82 (row/column shifts only rewriting hyperlink bookmarks on
-/// the edited sheet).
+/// non-table cells / losing style), and P82 (hyperlink bookmarks across sheets on row/column shifts;
+/// revised to Excel's behaviour of leaving them in place).
 /// </summary>
 public sealed class FreeXCleanupMED7Tests
 {
@@ -155,15 +155,15 @@ public sealed class FreeXCleanupMED7Tests
         sheet.GetCell(5, 2)!.FormulaText.Should().Be("SUBTOTAL(109,[Amount])");
     }
 
-    // ── P82: row/column structural edits must rewrite hyperlink bookmarks on EVERY sheet ────────
-    // ── that targets the edited sheet, not just the sheet being edited ─────────────────────────
+    // ── P82 (revised): Excel leaves "Place in This Document" link targets where they were ───────
+    // ── when rows are inserted, on the edited sheet and on every other sheet ────────────────────
 
     [Fact]
-    public void InsertRowsCommand_RewritesCrossSheetHyperlinkBookmark_AndUndoRestoresOriginal()
+    public void InsertRowsCommand_LeavesCrossSheetHyperlinkBookmark_AsExcelDoes()
     {
         // Sheet2!B2 carries a "Place in This Document" hyperlink whose Bookmark targets
-        // "Sheet1!A10". Inserting a row above row 10 on Sheet1 must correct that bookmark to
-        // "Sheet1!A11" even though the hyperlink itself lives on Sheet2, not Sheet1.
+        // "Sheet1!A10". Excel keeps such a link pointing at Sheet1!A10 after a row is inserted above
+        // row 10 (checked against Excel by the side-by-side harness), so FreeX must not move it.
         var wb = new Workbook("test");
         var sheet1 = wb.AddSheet("Sheet1");
         var sheet2 = wb.AddSheet("Sheet2");
@@ -182,8 +182,8 @@ public sealed class FreeXCleanupMED7Tests
         insertRows.Apply(ctx).Success.Should().BeTrue();
 
         sheet2.HyperlinkMetadata[linkAddress].Bookmark.Should().Be(
-            "Sheet1!A11",
-            "the cross-sheet bookmark on Sheet2 must be corrected even though the structural edit happened on Sheet1");
+            "Sheet1!A10",
+            "Excel leaves a place-in-this-document link where it was when rows are inserted");
 
         insertRows.Revert(ctx);
 

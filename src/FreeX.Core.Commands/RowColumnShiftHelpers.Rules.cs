@@ -46,7 +46,7 @@ internal static partial class RowColumnShiftHelpers
         {
             if (rule.FormulaText is { } ft)
             {
-                var rewritten = FormulaRewriter.Rewrite(ft, op, sheet.Name);
+                var rewritten = RewriteRuleFormula(ft, op, sheet.Name);
                 if (rewritten is not null && rewritten != ft)
                 {
                     cfSnapshot[rule.Id] = ft;
@@ -79,7 +79,7 @@ internal static partial class RowColumnShiftHelpers
                 var threshold = rule.IconSetThresholds[i];
                 if (threshold.Type == CfThresholdType.Formula && threshold.Value is { } tv)
                 {
-                    var rewritten = FormulaRewriter.Rewrite(tv, op, sheet.Name);
+                    var rewritten = RewriteRuleFormula(tv, op, sheet.Name);
                     if (rewritten is not null && rewritten != tv)
                     {
                         cfThresholdSnapshot[(rule.Id, SlotIconSetBase + i)] = tv;
@@ -93,7 +93,7 @@ internal static partial class RowColumnShiftHelpers
         {
             if (rule.Formula1 is { } f1)
             {
-                var rewritten = FormulaRewriter.Rewrite(f1, op, sheet.Name);
+                var rewritten = RewriteRuleFormula(f1, op, sheet.Name);
                 if (rewritten is not null && rewritten != f1)
                 {
                     dvSnapshot[(rule.Id, 1)] = f1;
@@ -102,7 +102,7 @@ internal static partial class RowColumnShiftHelpers
             }
             if (rule.Formula2 is { } f2)
             {
-                var rewritten = FormulaRewriter.Rewrite(f2, op, sheet.Name);
+                var rewritten = RewriteRuleFormula(f2, op, sheet.Name);
                 if (rewritten is not null && rewritten != f2)
                 {
                     dvSnapshot[(rule.Id, 2)] = f2;
@@ -171,6 +171,20 @@ internal static partial class RowColumnShiftHelpers
             RestoreRuleFormulas(s, cfSnapshot, cfThresholdSnapshot, dvSnapshot);
     }
 
+    /// <summary>
+    /// <see cref="FormulaRewriter.Rewrite"/> for rule text that may carry a leading '=': the rewriter
+    /// serializes without it, but a List validation's '=' is what marks "=$A$2:$A$13" as a range
+    /// source rather than one literal item, so dropping it turned the list into the quoted text
+    /// "$A$2:$A$14" after an insert. Keeps the prefix the text had.
+    /// </summary>
+    private static string? RewriteRuleFormula(string text, RewriteOperation op, string hostSheetName)
+    {
+        var rewritten = FormulaRewriter.Rewrite(text, op, hostSheetName);
+        return rewritten is not null && text.StartsWith('=') && !rewritten.StartsWith('=')
+            ? "=" + rewritten
+            : rewritten;
+    }
+
     private static void RewriteThreshold(
         ConditionalFormat rule,
         int slot,
@@ -183,7 +197,7 @@ internal static partial class RowColumnShiftHelpers
     {
         if (type != CfThresholdType.Formula || value is null)
             return;
-        var rewritten = FormulaRewriter.Rewrite(value, op, sheetName);
+        var rewritten = RewriteRuleFormula(value, op, sheetName);
         if (rewritten is not null && rewritten != value)
         {
             snapshot[(rule.Id, slot)] = value;
@@ -513,7 +527,7 @@ internal static partial class RowColumnShiftHelpers
 
         if (rule.Formula1 is { } f1)
         {
-            var rewritten = FormulaRewriter.Rewrite(f1, op, sheetName);
+            var rewritten = RewriteRuleFormula(f1, op, sheetName);
             if (rewritten is not null && rewritten != f1)
             {
                 if (!dvFormulaSnapshot.ContainsKey((rule.Id, 1)))
@@ -523,7 +537,7 @@ internal static partial class RowColumnShiftHelpers
         }
         if (rule.Formula2 is { } f2)
         {
-            var rewritten = FormulaRewriter.Rewrite(f2, op, sheetName);
+            var rewritten = RewriteRuleFormula(f2, op, sheetName);
             if (rewritten is not null && rewritten != f2)
             {
                 if (!dvFormulaSnapshot.ContainsKey((rule.Id, 2)))
@@ -599,7 +613,7 @@ internal static partial class RowColumnShiftHelpers
 
         if (rule.FormulaText is { } ft)
         {
-            var rewritten = FormulaRewriter.Rewrite(ft, op, sheetName);
+            var rewritten = RewriteRuleFormula(ft, op, sheetName);
             if (rewritten is not null && rewritten != ft)
             {
                 if (!cfFormulaSnapshot.ContainsKey(rule.Id))
@@ -624,7 +638,7 @@ internal static partial class RowColumnShiftHelpers
             var threshold = rule.IconSetThresholds[i];
             if (threshold.Type == CfThresholdType.Formula && threshold.Value is { } tv)
             {
-                var rewritten = FormulaRewriter.Rewrite(tv, op, sheetName);
+                var rewritten = RewriteRuleFormula(tv, op, sheetName);
                 if (rewritten is not null && rewritten != tv)
                 {
                     var key = (rule.Id, SlotIconSetBase + i);

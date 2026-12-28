@@ -138,6 +138,24 @@ public static class GoToDialogPlanner
 
         return combined;
     }
+
+    /// <summary>
+    /// The names the Go To list shows: <see cref="BuildDefinedNamesForSheet"/> without hidden names,
+    /// which Excel leaves out of the list (a hidden name typed into Reference still resolves).
+    /// </summary>
+    public static IReadOnlyList<string> BuildListedDefinedNamesForSheet(Workbook workbook, SheetId sheetId)
+    {
+        ArgumentNullException.ThrowIfNull(workbook);
+
+        return BuildDefinedNamesForSheet(workbook, sheetId).Keys
+            .Where(name => !IsHidden(workbook, name, sheetId))
+            .ToList();
+    }
+
+    private static bool IsHidden(Workbook workbook, string name, SheetId sheetId) =>
+        workbook.ScopedNamedRanges.ContainsKey((name, sheetId))
+            ? workbook.TryGetScopedNamedRangeMetadata(name, sheetId, out var scoped) && scoped.Hidden
+            : workbook.TryGetNamedRangeMetadata(name, out var global) && global.Hidden;
 }
 
 public static class GoToSpecialDialogPlanner

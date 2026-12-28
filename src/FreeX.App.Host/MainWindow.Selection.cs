@@ -1134,6 +1134,14 @@ public partial class MainWindow
                 case KeyboardSelectionShortcut.SelectAll:
                     SelectAll();
                     break;
+                case KeyboardSelectionShortcut.SelectCurrentRegionOrAll:
+                    // The worksheet chord expands through the same scopes as Ctrl+A.
+                    // Keep the existing whole-sheet route when a drawing object is selected.
+                    if (HasSelectedDrawingObject())
+                        SelectAll();
+                    else
+                        SelectCurrentRegionOrAll();
+                    break;
                 case KeyboardSelectionShortcut.SelectCurrentRegion:
                     SelectCurrentRegionOnly();
                     break;

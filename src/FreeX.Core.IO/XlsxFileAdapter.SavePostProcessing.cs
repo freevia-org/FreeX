@@ -163,6 +163,12 @@ public sealed partial class XlsxFileAdapter
             XlsxAdvancedConditionalFormatWriter.Save(packageStream, workbook, GetWorksheetPathMap());
         }
 
+        if (XlsxConditionalFormatExplicitOffWriter.HasExplicitOffToggles(workbook))
+        {
+            packageStream.Position = 0;
+            XlsxConditionalFormatExplicitOffWriter.Save(packageStream, workbook, GetWorksheetPathMap());
+        }
+
         if (featurePlan.HasX14DataValidations)
         {
             packageStream.Position = 0;

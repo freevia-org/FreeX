@@ -1,0 +1,10 @@
+[
+{"name":"xl-big","area":"Excel-authored","excelBuild":"sales+big+summary+pivot+chart+conditional+validation+names","steps":[{"select":"M3"},{"type":"edited"},{"keys":"{ENTER}"},{"select":"D3"},{"type":"50"},{"keys":"{ENTER}"},{"select":"A1"}]},
+{"name":"xl-multi","area":"Excel-authored","excelBuild":"sales+summary+pivot+chart+slicer+conditional+validation+print+sparklines+names+notes+shapes","steps":[{"select":"M3"},{"type":"edited"},{"keys":"{ENTER}"},{"select":"D3"},{"type":"50"},{"keys":"{ENTER}"},{"select":"A1"}],"knownGaps":["FreeX keeps the note boxes' original VML size; Excel's own save nudges them by up to 1 px."]},
+{"name":"xl-edit-insert-rows","area":"Excel-authored edits","excelBuild":"sales+summary+chart+conditional+validation+sparklines+names+notes","steps":[{"select":"B5"},{"keyTips":"H I R"},{"wait":2500},{"select":"A1"}]},
+{"name":"xl-edit-delete-rows","area":"Excel-authored edits","excelBuild":"sales+summary+chart+conditional+validation+sparklines+names+notes","steps":[{"select":"B5"},{"keyTips":"H D R"},{"wait":2500},{"select":"A1"}]},
+{"name":"xl-edit-insert-cols","area":"Excel-authored edits","excelBuild":"sales+summary+chart+conditional+validation+sparklines+names+notes","steps":[{"select":"B2"},{"keyTips":"H I C"},{"wait":2500},{"select":"A1"}]},
+{"name":"xl-edit-delete-cols","area":"Excel-authored edits","excelBuild":"sales+summary+chart+conditional+validation+sparklines+names+notes","steps":[{"select":"C2"},{"keyTips":"H D C"},{"wait":2500},{"select":"A1"}]},
+{"name":"xl-edit-pivot-source-rows","area":"Excel-authored edits","excelBuild":"sales+pivot+slicer+summary","steps":[{"select":"B5"},{"keyTips":"H I R"},{"wait":2500},{"select":"B5"},{"type":"Pears"},{"keys":"{ENTER}"},{"select":"A1"}]},
+{"name":"xl-edit-delete-above-shapes","area":"Excel-authored edits","excelBuild":"sales+chart+shapes+notes+outline","steps":[{"select":"A2"},{"keyTips":"H D R"},{"wait":2500},{"select":"A2"},{"keyTips":"H D R"},{"wait":2500},{"select":"A1"}]}
+]

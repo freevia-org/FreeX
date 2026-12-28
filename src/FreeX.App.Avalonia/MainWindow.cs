@@ -17245,7 +17245,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         GoToDialogPlanner.BuildReferenceChoices(
             defaultReference,
             recentReferences: null,
-            definedNames: GoToDialogPlanner.BuildDefinedNamesForSheet(_session.Workbook, _session.ActiveSheet.Id).Keys);
+            definedNames: GoToDialogPlanner.BuildListedDefinedNamesForSheet(_session.Workbook, _session.ActiveSheet.Id));
 
     private async Task<GoToDialogResult?> ShowGoToInputDialogAsync()
     {
@@ -22392,6 +22392,30 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
 
         _cellAddressBoxHasPendingEdit = false;
         var text = _cellAddressText.Text ?? "";
+        if (WorkbookReferenceNavigator.TryParseReferenceRanges(
+                text, _session.ActiveSheet.Id,
+                name => _session.Workbook.Sheets.FirstOrDefault(sheet =>
+                    string.Equals(sheet.Name, name, StringComparison.OrdinalIgnoreCase))?.Id,
+                _session.Workbook.NamedRanges,
+                (name, sheetId) => _session.Workbook.TryGetNamedRange(name, sheetId, out var scoped) ? scoped : null,
+                out var areas) && areas.Count > 1)
+        {
+            var result = _session.GoToRanges(areas);
+            if (result.Success)
+            {
+                RefreshShell(UiText.Format("MainLoc_SelectedX", FormatRangeReference(result.SelectedRange!.Value)));
+                FocusShellRegion(ShellFocusTarget.Worksheet);
+            }
+            else
+            {
+                ShowEditIssue(result.ErrorMessage ?? UiText.Get("MainLoc_GoToFailed"));
+                _cellAddressBoxHasPendingEdit = true;
+                _cellAddressText.Focus();
+                _cellAddressText.SelectAll();
+            }
+            e.Handled = true;
+            return;
+        }
         if (TryParseCellAddressBoxReferenceRange(text, out var selectedRange))
         {
             NavigateCellAddressBoxTo(selectedRange);
@@ -30883,7 +30907,12 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 OperatingSystem.IsMacOS() && e.KeyModifiers == (KeyModifiers.Meta | KeyModifiers.Shift))
             {
                 e.Handled = true;
-                SelectAllCells();
+                // Match Ctrl+A's progressive selection scopes. A selected drawing object
+                // retains the whole-sheet route used by the desktop host.
+                if (HasSelectedDrawingObject())
+                    SelectAllCells();
+                else
+                    SelectCurrentRegionOrAll();
                 return;
             }
 

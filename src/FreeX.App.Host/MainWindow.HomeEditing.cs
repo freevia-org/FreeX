@@ -280,7 +280,8 @@ public partial class MainWindow
             defaultAddress,
             goToDefinedNames,
             resolveSheetId: ResolveSheetIdByName,
-            resolveScopedName: (name, sheetId) => _workbook.TryGetNamedRange(name, sheetId, out var scoped) ? scoped : null)
+            resolveScopedName: (name, sheetId) => _workbook.TryGetNamedRange(name, sheetId, out var scoped) ? scoped : null,
+            listedDefinedNames: GoToDialogPlanner.BuildListedDefinedNamesForSheet(_workbook, _currentSheetId))
         { Owner = this };
         if (dialog.ShowDialog() != true) return;
 

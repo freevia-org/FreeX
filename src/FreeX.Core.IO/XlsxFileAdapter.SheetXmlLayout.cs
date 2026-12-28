@@ -132,6 +132,14 @@ public sealed partial class XlsxFileAdapter
     {
         /// <summary>What-If Data Tables (<c>&lt;f t="dataTable"&gt;</c>) declared on the worksheet.</summary>
         public IReadOnlyList<XlsxDataTableFormula> DataTableFormulas { get; init; } = [];
+
+        /// <summary>
+        /// Each classic (cellIs/expression) rule's differential style, by its file priority, read
+        /// straight from styles.xml: ClosedXML's object model drops a dxf's explicit
+        /// <c>&lt;b val="0"/&gt;</c> / <c>&lt;i val="0"/&gt;</c>, which turn bold or italic off.
+        /// </summary>
+        public IReadOnlyDictionary<int, CellStyle> ClassicConditionalFormatStylesByPriority { get; init; } =
+            new Dictionary<int, CellStyle>();
     }
 
     private static Dictionary<string, SheetXmlLayout> LoadSheetXmlLayout(
@@ -542,7 +550,31 @@ public sealed partial class XlsxFileAdapter
             DataTableFormulas = sheetDataLayout.DataTableFormulas.Count > 0
                 ? sheetDataLayout.DataTableFormulas
                 : XlsxDataTableFormula.Read(worksheetXml.Root, worksheetNs),
+            ClassicConditionalFormatStylesByPriority = ReadClassicConditionalFormatStylesByPriority(
+                worksheetXml, worksheetNs, differentialStyles),
         };
+    }
+
+    private static IReadOnlyDictionary<int, CellStyle> ReadClassicConditionalFormatStylesByPriority(
+        XDocument worksheetXml,
+        XNamespace worksheetNs,
+        IReadOnlyList<CellStyle> differentialStyles)
+    {
+        var result = new Dictionary<int, CellStyle>();
+        foreach (var rule in worksheetXml.Root?.Elements(worksheetNs + "conditionalFormatting").Elements(worksheetNs + "cfRule") ?? [])
+        {
+            if (rule.Attribute("type")?.Value is not ("cellIs" or "expression") ||
+                XlsxXmlAttributeReader.ReadIntAttribute(rule, "priority") is not { } priority ||
+                XlsxXmlAttributeReader.ReadIntAttribute(rule, "dxfId") is not { } dxfId ||
+                dxfId < 0 || dxfId >= differentialStyles.Count)
+            {
+                continue;
+            }
+
+            result.TryAdd(priority, differentialStyles[dxfId]);
+        }
+
+        return result;
     }
 
     private static IReadOnlyList<string> ReadTableRelationshipIds(

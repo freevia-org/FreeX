@@ -66,7 +66,7 @@ public static partial class KeyboardShortcutMatcher
         shortcut = default;
         if (modifiers == (ModifierKeys.Control | ModifierKeys.Shift) && key == Key.Space)
         {
-            shortcut = KeyboardSelectionShortcut.SelectAll;
+            shortcut = KeyboardSelectionShortcut.SelectCurrentRegionOrAll;
             return true;
         }
 
@@ -202,6 +202,7 @@ public enum KeyboardGridShortcut
 public enum KeyboardSelectionShortcut
 {
     SelectAll,
+    SelectCurrentRegionOrAll,
     SelectCurrentRegion,
     SelectWholeColumns,
     SelectWholeRows
