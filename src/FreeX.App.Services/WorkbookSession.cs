@@ -5992,6 +5992,10 @@ public sealed partial class WorkbookSession : IDisposable
 
     public WorkbookCellEditResult SortSelectedRange(bool ascending)
     {
+        // Excel sorts a pivot's field, not its cells, when the active cell is in a pivot report.
+        if (FreeX.App.Presentation.PivotUI.PivotCellQuickSortPlanner.FindRenderedPivot(ActiveSheet, ActiveCell) is { } pivotTable)
+            return SortPivotTableAtActiveCell(pivotTable, ascending);
+
         // Excel's Sort A to Z / Z to A on a single cell sorts the data block around it.
         if (!IsSingleCellInsideSortableBlock() && TryCreateSortRejection(out var rejection))
             return rejection;
@@ -6024,6 +6028,34 @@ public sealed partial class WorkbookSession : IDisposable
             return result;
 
         ApplySuccessfulRangeEditResult(result, initialRange);
+        return result;
+    }
+
+    private WorkbookCellEditResult SortPivotTableAtActiveCell(PivotTableModel pivotTable, bool ascending)
+    {
+        var sheet = ActiveSheet;
+        var direction = ascending ? PivotSortDirection.Ascending : PivotSortDirection.Descending;
+        if (FreeX.App.Presentation.PivotUI.PivotCellQuickSortPlanner.Plan(
+                Workbook, sheet, pivotTable, ActiveCell, direction) is not { } sorts)
+        {
+            return new WorkbookCellEditResult(
+                false,
+                CommandGuards.RejectPivotSortCell().ErrorMessage,
+                [],
+                RecalcReport: null);
+        }
+
+        var initialRange = SelectedRange;
+        var result = _cellEditService.ExecuteEditCommand(
+            Workbook,
+            new ConfigurePivotTableViewCommand(
+                sheet.Id,
+                pivotTable.Name,
+                pivotTable.LabelFilters.ToList(),
+                pivotTable.ValueFilters.ToList(),
+                sorts));
+        if (result.Success)
+            ApplySuccessfulRangeEditResult(result, initialRange);
         return result;
     }
 

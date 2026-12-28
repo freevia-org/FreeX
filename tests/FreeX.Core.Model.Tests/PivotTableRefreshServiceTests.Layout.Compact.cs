@@ -46,7 +46,8 @@ public sealed partial class PivotTableRefreshServiceTests
         Text(sheet, "F2").Should().Be("Sum of Amount");
         // East header row (level 0, no data value)
         Text(sheet, "E3").Should().Be("East");
-        sheet.GetCell(Addr(sheet, "F3")).Should().BeNull();
+        // Excel shades the group's row across the report, so its value cell is styled but blank.
+        (sheet.GetCell(Addr(sheet, "F3"))?.Value ?? BlankValue.Instance).Should().BeOfType<BlankValue>();
         // East Q1 leaf row
         Text(sheet, "E4").Should().Be("Q1");
         Number(sheet, "F4").Should().Be(10);
@@ -55,7 +56,7 @@ public sealed partial class PivotTableRefreshServiceTests
         Number(sheet, "F5").Should().Be(15);
         // West header row (level 0, no data value)
         Text(sheet, "E6").Should().Be("West");
-        sheet.GetCell(Addr(sheet, "F6")).Should().BeNull();
+        (sheet.GetCell(Addr(sheet, "F6"))?.Value ?? BlankValue.Instance).Should().BeOfType<BlankValue>();
         // West Q1 leaf row
         Text(sheet, "E7").Should().Be("Q1");
         Number(sheet, "F7").Should().Be(20);

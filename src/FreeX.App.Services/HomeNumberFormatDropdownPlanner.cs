@@ -1,3 +1,6 @@
+using System.Globalization;
+using FreeX.Core.Model;
+
 namespace FreeX.App.Services;
 
 public sealed record HomeNumberFormatDropdownOption(
@@ -57,6 +60,15 @@ public static class HomeNumberFormatDropdownPlanner
     ];
 
     public static int DefaultSelectionIndex => 0;
+
+    // Gallery values remain stable for selection and synchronization.
+    public static string? ResolveDefaultOptionCode(HomeNumberFormatDropdownOption option, CultureInfo? culture = null) =>
+        option.Label switch
+        {
+            "Currency" => DefaultCurrencyFormats.Currency(culture),
+            "Accounting" => DefaultCurrencyFormats.Accounting(culture: culture),
+            _ => option.Code
+        };
 
     public static string ResolveAccountingNumberFormatCode(string? symbol)
     {

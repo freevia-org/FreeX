@@ -6,22 +6,20 @@ public static partial class PivotTableRefreshService
 {
     private static void ApplyMergedRowLabels(Workbook workbook, Sheet sheet, PivotTableModel pivotTable)
     {
-        if (!pivotTable.MergeAndCenterLabels ||
-            pivotTable.RowFields.Count <= 1)
-        {
+        if (!pivotTable.MergeAndCenterLabels)
             return;
-        }
 
-        if (pivotTable.ReportLayout == PivotReportLayout.Compact)
-        {
-            MergeCompactRowLabelHeaderAcrossColumnHeaderRows(workbook, sheet, pivotTable);
+        MergeColumnHeaderLabels(workbook, sheet, pivotTable);
+
+        // Excel merges no row labels in compact form: every row field shares the one label column.
+        if (pivotTable.RowFields.Count <= 1 || pivotTable.ReportLayout == PivotReportLayout.Compact)
             return;
-        }
 
         var materialized = GetMaterializedOutputRange(sheet, pivotTable);
         var bodyStart = GetPivotBodyStart(pivotTable);
         var rowLabelColumnCount = RowFieldOutputColumnCount(pivotTable);
-        if (rowLabelColumnCount <= 1 || materialized.End.Row <= bodyStart.Row + 1)
+        var firstDataRow = bodyStart.Row + (uint)PivotHeaderLayout.HeaderRowCount(pivotTable);
+        if (rowLabelColumnCount <= 1 || materialized.End.Row <= firstDataRow)
             return;
 
         for (var colOffset = 0; colOffset < rowLabelColumnCount - 1; colOffset++)
@@ -30,7 +28,7 @@ public static partial class PivotTableRefreshService
                 sheet,
                 pivotTable,
                 materialized,
-                bodyStart.Row + 1,
+                firstDataRow,
                 bodyStart.Col + (uint)colOffset,
                 bodyStart.Col + (uint)rowLabelColumnCount - 1);
 
@@ -38,34 +36,58 @@ public static partial class PivotTableRefreshService
             workbook,
             sheet,
             materialized,
-            bodyStart.Row + 1,
+            firstDataRow,
             bodyStart.Col,
             bodyStart.Col + (uint)rowLabelColumnCount - 1);
     }
 
-    private static void MergeCompactRowLabelHeaderAcrossColumnHeaderRows(
-        Workbook workbook,
-        Sheet sheet,
-        PivotTableModel pivotTable)
+    /// <summary>
+    /// "Merge and center cells with labels" as Excel draws it on the column axis: each outer item
+    /// spans the columns of its group, and a subtotal or grand-total caption spans down to the last
+    /// column-item row.
+    /// </summary>
+    private static void MergeColumnHeaderLabels(Workbook workbook, Sheet sheet, PivotTableModel pivotTable)
     {
-        if (pivotTable.ColumnFields.Count <= 1)
+        if (pivotTable.ColumnFields.Count == 0)
             return;
 
+        var materialized = GetMaterializedOutputRange(sheet, pivotTable);
         var bodyStart = GetPivotBodyStart(pivotTable);
-        var endRow = bodyStart.Row + (uint)pivotTable.ColumnFields.Count - 1;
-        if (sheet.GetCell(bodyStart.Row, bodyStart.Col)?.Value is not TextValue text ||
-            !string.Equals(text.Value, "Row Labels", StringComparison.Ordinal))
-        {
+        var firstValueColumn = bodyStart.Col + (uint)RowFieldOutputColumnCount(pivotTable);
+        var itemTop = bodyStart.Row + (uint)PivotHeaderLayout.FirstColumnItemRowOffset(pivotTable);
+        var levelRows = (uint)PivotHeaderLayout.ColumnLevelCount(pivotTable);
+        var lastLevelRow = itemTop + levelRows - 1;
+        if (firstValueColumn > materialized.End.Col)
             return;
-        }
 
-        for (var row = bodyStart.Row + 1; row <= endRow; row++)
+        bool IsBlank(uint row, uint col) =>
+            sheet.GetCell(row, col)?.Value is null or BlankValue ||
+            sheet.GetCell(row, col)?.Value is TextValue { Value.Length: 0 };
+        bool IsTotalColumn(uint col) => IsBlank(lastLevelRow, col);
+
+        for (var level = 0u; level < levelRows; level++)
         {
-            if (sheet.GetCell(row, bodyStart.Col) is not null)
-                return;
-        }
+            var row = itemTop + level;
+            for (var col = firstValueColumn; col <= materialized.End.Col; col++)
+            {
+                if (IsBlank(row, col))
+                    continue;
 
-        MergeLabelRegion(workbook, sheet, bodyStart.Row, endRow, bodyStart.Col, bodyStart.Col);
+                if (IsTotalColumn(col))
+                {
+                    if (row < lastLevelRow)
+                        MergeLabelRegion(workbook, sheet, row, lastLevelRow, col, col);
+                    continue;
+                }
+
+                var end = col;
+                while (end + 1 <= materialized.End.Col && IsBlank(row, end + 1) && !IsTotalColumn(end + 1))
+                    end++;
+                if (end > col)
+                    MergeLabelRegion(workbook, sheet, row, row, col, end);
+                col = end;
+            }
+        }
     }
 
     private static void MergeRepeatedLabelsInColumn(

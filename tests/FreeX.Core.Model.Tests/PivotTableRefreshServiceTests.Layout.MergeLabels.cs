@@ -142,7 +142,7 @@ public sealed partial class PivotTableRefreshServiceTests
     }
 
     [Fact]
-    public void Refresh_CompactMergeAndCenterLabelsMergesRowLabelHeaderAcrossColumnHeaderRows()
+    public void Refresh_MergeAndCenterLabelsMergesColumnHeaderItemsAsExcelDoes()
     {
         var workbook = new Workbook("PivotCompactMatrixMergeHeaderTest");
         var sheet = workbook.AddSheet("Data");
@@ -167,11 +167,23 @@ public sealed partial class PivotTableRefreshServiceTests
 
         PivotTableRefreshService.Refresh(workbook, sheet, pivot);
 
-        sheet.MergedRegions.Should().Contain(new GridRange(Addr(sheet, "G2"), Addr(sheet, "G3")));
-        Text(sheet, "G2").Should().Be("Row Labels");
-        sheet.GetCell(Addr(sheet, "G3")).Should().BeNull();
-        Text(sheet, "G4").Should().Be("East Widget");
-        var headerStyle = workbook.GetStyle(sheet.GetCell(Addr(sheet, "G2"))!.StyleId);
+        // As Excel draws it: each outer column item spans its group, the Grand Total caption spans
+        // down to the last column-item row, and the compact "Row Labels" cell is not merged.
+        sheet.MergedRegions.Should().BeEquivalentTo(new[]
+        {
+            new GridRange(Addr(sheet, "H3"), Addr(sheet, "I3")),
+            new GridRange(Addr(sheet, "J3"), Addr(sheet, "K3")),
+            new GridRange(Addr(sheet, "L3"), Addr(sheet, "L4"))
+        });
+        Text(sheet, "G2").Should().Be("Sum of Amount");
+        Text(sheet, "H2").Should().Be("Column Labels");
+        Text(sheet, "H3").Should().Be("Q1");
+        Text(sheet, "J3").Should().Be("Q2");
+        Text(sheet, "L3").Should().Be("Grand Total");
+        Text(sheet, "G4").Should().Be("Row Labels");
+        Text(sheet, "G5").Should().Be("East");
+        Text(sheet, "G6").Should().Be("Widget");
+        var headerStyle = workbook.GetStyle(sheet.GetCell(Addr(sheet, "H3"))!.StyleId);
         headerStyle.HorizontalAlignment.Should().Be(HorizontalAlignment.Center);
         headerStyle.VerticalAlignment.Should().Be(VerticalAlignment.Center);
     }

@@ -17,6 +17,19 @@ public static partial class PivotTableRefreshService
         return singleDataField ? caption : $"{caption} {dataField.Name}";
     }
 
+    /// <summary>
+    /// The caption over a grand-total column. With several values Excel writes "Total Sum of Amt"
+    /// (not "Grand Total Sum of Amt") unless the pivot has its own grand-total caption.
+    /// </summary>
+    private static string ColumnGrandTotalCaption(PivotTableModel pivotTable, PivotDataFieldModel dataField, bool singleDataField)
+    {
+        if (singleDataField)
+            return GrandTotalCaption(pivotTable);
+        return string.IsNullOrWhiteSpace(pivotTable.GrandTotalCaption)
+            ? $"Total {dataField.Name}"
+            : $"{pivotTable.GrandTotalCaption.Trim()} {dataField.Name}";
+    }
+
     private static bool IsPivotGrandTotalCaption(PivotTableModel pivotTable, string value)
     {
         var caption = GrandTotalCaption(pivotTable);
@@ -24,6 +37,8 @@ public static partial class PivotTableRefreshService
             return true;
 
         return pivotTable.DataFields.Any(dataField =>
-            string.Equals(value, $"{caption} {dataField.Name}", StringComparison.OrdinalIgnoreCase));
+            string.Equals(value, $"{caption} {dataField.Name}", StringComparison.OrdinalIgnoreCase) ||
+            (pivotTable.DataFields.Count > 1 &&
+             string.Equals(value, $"Total {dataField.Name}", StringComparison.OrdinalIgnoreCase)));
     }
 }

@@ -267,7 +267,9 @@ internal static partial class XlsxPivotTableReader
             // OOXML flag, so read it from any field (legacy fallback to blankLineAfterItems).
             ReadX14FillDownLabels(firstPivotFieldElement, workbookNs)
                 ?? ReadFreeXTableBool(root, workbookNs, "repeatItemLabels")
-                ?? XlsxXmlAttributeReader.ReadBoolAttribute(root, "repeatItemLabels", defaultValue: true),
+                // With none of these, "Repeat All Item Labels" is off: Excel writes fillDownLabels
+                // only when it is on, and FreeX saves mark it either way.
+                ?? XlsxXmlAttributeReader.ReadBoolAttribute(root, "repeatItemLabels", defaultValue: false),
             ReadAnyPivotFieldBool(root, workbookNs, "insertBlankRow")
                 ?? XlsxXmlAttributeReader.ReadBoolAttribute(root, "blankLineAfterItems"),
             ReadPivotReportLayout(root),

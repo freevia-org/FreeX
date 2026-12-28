@@ -108,12 +108,12 @@ public sealed partial class PivotTableRefreshServiceTests
         PivotTableRefreshService.Refresh(workbook, sheet, pivot);
 
         // Row3 = Q1 (first item): running total = the value itself for each column.
-        Number(sheet, "F3").Should().Be(10);  // East/Q1
-        Number(sheet, "G3").Should().Be(100); // West/Q1
+        Number(sheet, "F4").Should().Be(10);  // East/Q1
+        Number(sheet, "G4").Should().Be(100); // West/Q1
 
         // Row4 = Q2 (second item): per-column cumulative sums, NOT the grid-wide 330.
-        Number(sheet, "F4").Should().Be(30);   // East: 10 + 20
-        Number(sheet, "G4").Should().Be(300);  // West: 100 + 200
-        Number(sheet, "F4").Should().NotBe(Number(sheet, "G4"));
+        Number(sheet, "F5").Should().Be(30);   // East: 10 + 20
+        Number(sheet, "G5").Should().Be(300);  // West: 100 + 200
+        Number(sheet, "F5").Should().NotBe(Number(sheet, "G5"));
     }
 }

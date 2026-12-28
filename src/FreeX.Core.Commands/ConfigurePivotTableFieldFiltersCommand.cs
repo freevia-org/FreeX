@@ -67,6 +67,9 @@ public sealed class ConfigurePivotTableFieldFiltersCommand : IWorkbookCommand
             return failure;
         }
 
+        // Excel fits the report's columns to the re-rendered content ("Autofit column widths on update").
+        _autofit.Apply(ctx.Workbook, sheet, pivotTable);
+
         return new CommandOutcome(true, AffectedCells: [pivotTable.TargetRange.Start], IsNoOp: NothingChanged(sheet, pivotTable));
     }
 
@@ -87,11 +90,15 @@ public sealed class ConfigurePivotTableFieldFiltersCommand : IWorkbookCommand
     private bool NothingChanged(Sheet sheet, PivotTableModel pivotTable) =>
         _snapshot is not null
         && _snapshot.Matches(pivotTable)
-        && PivotSnapshotComparison.RenderedCellsUnchanged(sheet, _targetSnapshot);
+        && PivotSnapshotComparison.RenderedCellsUnchanged(sheet, _targetSnapshot)
+        && _autofit.Unchanged(sheet);
+
+    private readonly PivotColumnAutofitUndo _autofit = new();
 
     public void Revert(ICommandContext ctx)
     {
         var sheet = ctx.GetSheet(_sheetId);
+        _autofit.Revert(sheet);
         CommandGuards.TryFindPivotTable(sheet, _pivotTableName, out var pivotTable);
         PivotTableCommandRefreshTransaction.Revert(
             ctx.Workbook,
