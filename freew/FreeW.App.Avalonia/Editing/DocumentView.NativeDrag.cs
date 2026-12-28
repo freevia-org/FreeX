@@ -16,6 +16,20 @@ public sealed partial class DocumentView
     private long _nativeDragDocumentVersion;
     private bool _nativeBodyDropHandled;
 
+    private X11TextDragSource? TryCreateX11DragSource(Free.Shared.AppServices.PlatformClipboardContent content)
+    {
+        var handle = TopLevel.GetTopLevel(this)?.TryGetPlatformHandle();
+        return OperatingSystem.IsLinux() && LinuxDragTransportPolicy.IsX11Surface(handle?.HandleDescriptor, handle?.Handle ?? 0)
+            ? X11TextDragSource.TryCreate(content) : null;
+    }
+
+    private bool CanUseNativeDragFallback()
+    {
+        var handle = TopLevel.GetTopLevel(this)?.TryGetPlatformHandle();
+        return LinuxDragTransportPolicy.CanUseNativeFallback(handle?.HandleDescriptor, handle?.Handle ?? 0,
+            !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("WAYLAND_DISPLAY")));
+    }
+
     private bool IsOutsideNativeDragSurface(Point point)
     {
         if (!new Rect(Bounds.Size).Contains(point))
@@ -36,11 +50,11 @@ public sealed partial class DocumentView
         var content = FreeWClipboardApplicationWorkflow.CreateWriteContent(SelectedText, rich, native);
         if (content is null)
             return false;
-        var transport = X11TextDragSource.TryCreate(content);
+        var transport = TryCreateX11DragSource(content);
         if (transport is null)
         {
             if (_nativeSelectionDrop is not null
-                || string.IsNullOrEmpty(Environment.GetEnvironmentVariable("WAYLAND_DISPLAY"))
+                || !CanUseNativeDragFallback()
                 || _selectionDragPress is not { } press)
                 return false;
             var nativeVersion = _nativeDragDocumentVersion;
@@ -141,9 +155,9 @@ public sealed partial class DocumentView
             return;
 
         var canMove = CanMoveNativeSelection();
-        var x11 = OperatingSystem.IsLinux() ? X11TextDragSource.TryCreate(content) : null;
+        var x11 = TryCreateX11DragSource(content);
         if (OperatingSystem.IsLinux() && x11 is null
-            && string.IsNullOrEmpty(Environment.GetEnvironmentVariable("WAYLAND_DISPLAY")))
+            && !CanUseNativeDragFallback())
             return; // Retain the captured in-editor gesture when no native display is available.
         // Let Avalonia negotiate a drag on backends without our X11 transport.
         // RunNativeBodyDrag preserves the source if the backend rejects the drag.

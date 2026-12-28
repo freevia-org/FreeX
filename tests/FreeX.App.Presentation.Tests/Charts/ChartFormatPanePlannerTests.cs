@@ -9,6 +9,21 @@ namespace FreeX.App.Presentation.Tests.Charts;
 
 public sealed class ChartFormatPanePlannerTests
 {
+    [Fact]
+    public void SecondaryAxisTitleEdit_DoesNotChangeOtherTitles()
+    {
+        var chart = Column();
+        chart.SecondaryAxisTitle = "Rate";
+        var element = new ChartElementRef(ChartElementKind.SecondaryAxisTitle);
+        ChartFormatPanePlanner.Build(chart, element).Rows.Single(row => row.Id == ChartFormatPanePlanner.RowText)
+            .Value.Should().Be("Rate");
+        var options = ChartFormatPanePlanner.Plan(chart, element, ChartFormatPanePlanner.RowText, "Margin")!;
+        options.SecondaryAxisTitle.Should().Be("Margin");
+        options.Title.Should().BeNull();
+        options.XAxisTitle.Should().BeNull();
+        options.YAxisTitle.Should().BeNull();
+    }
+
     [Theory]
     [InlineData("line")]
     [InlineData("scatter")]
