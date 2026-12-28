@@ -2650,7 +2650,7 @@ public sealed class AvaloniaChartRenderer
         if (string.IsNullOrEmpty(entry.Label))
             return;
 
-        var format = ChartLegendTextStyle.Entry(_chart, entry.SeriesIndex, entry.IsTrendline);
+        var format = ChartLegendTextStyle.Entry(_chart, entry);
         var label = new TextBlock
         {
             Text = entry.Label,
