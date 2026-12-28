@@ -201,13 +201,12 @@ internal static class XlsxSlicerTimelineWriter
                 resolvedCachePath,
                 SlicerCacheRelationshipType);
             XlsxSlicerTimelinePackageAuthoring.EnsurePartRelationship(archive, slicerPath, resolvedCachePath, SlicerCacheRelationshipType);
-            XlsxSlicerTimelinePackageAuthoring.EnsureWorkbookExtensionRef(
+            XlsxSlicerTimelinePackageAuthoring.EnsureSlicerCacheWorkbookRef(
+                archive,
                 workbookXml,
                 SlicerNs,
-                "x14",
                 SlicerWorkbookExtensionUri,
-                "slicerCaches",
-                "slicerCache",
+                resolvedCachePath,
                 cacheRelationshipId);
 
             var worksheetPath = ResolveWorksheetPath(workbook, slicer.SourceSheetName, slicer.SourcePivotTableName);

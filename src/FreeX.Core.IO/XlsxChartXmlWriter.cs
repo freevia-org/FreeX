@@ -10,6 +10,7 @@ internal static partial class XlsxChartXmlWriter
     private const int ValueAxisId = 48672768;
     private const int SecondaryValueAxisId = 48672769;
     private const int SeriesAxisId = 48672770;
+    private const int SecondaryCategoryAxisId = 48672771;
 
     public static XDocument ToChartXml(ChartModel chart, Workbook workbook, Sheet sheet)
     {
@@ -46,7 +47,9 @@ internal static partial class XlsxChartXmlWriter
                         ShouldWriteChartTitle(chart, chartNs)
                             ? ToChartTitleXml(chart, chartNs, drawingNs)
                             : null,
-                        chart.AutoTitleDeleted ? new XElement(chartNs + "autoTitleDeleted", new XAttribute("val", "1")) : null,
+                        chart.AutoTitleDeleted ? new XElement(chartNs + "autoTitleDeleted", new XAttribute("val", "1"))
+                            : chart.AutoTitleKept ? new XElement(chartNs + "autoTitleDeleted", new XAttribute("val", "0"))
+                            : null,
                         ToPivotFormatsXml(chart, chartNs),
                         ToChart3DViewXml(chart, chartNs),
                         ToChartSurfaceFormatXml(chart, chartNs, drawingNs, "floor", chart.FloorFormat),
@@ -678,7 +681,7 @@ internal static partial class XlsxChartXmlWriter
             return;
 
         plotChart.Add(
-            new XElement(chartNs + "axId", new XAttribute("val", CategoryAxisId)),
+            new XElement(chartNs + "axId", new XAttribute("val", usesSecondaryAxis && chart.Type != ChartType.Scatter ? SecondaryCategoryAxisId : CategoryAxisId)),
             new XElement(chartNs + "axId", new XAttribute("val", usesSecondaryAxis ? SecondaryValueAxisId : ValueAxisId)),
             AdditionalPlotAxisId(chart.Type) is { } additionalAxisId
                 ? new XElement(chartNs + "axId", new XAttribute("val", additionalAxisId))

@@ -1205,6 +1205,10 @@ public partial class MainWindow
             _ => (GridSelectionCycleKey?)null
         };
 
+        if (key == Key.Tab &&
+            TryMoveWithinTableOnTab(current, forward: (modifiers & ModifierKeys.Shift) == 0) is { } tableTarget)
+            return tableTarget;
+
         var move = GridSelectionNavigationPlanner.PlanEditCommitMove(
             _workbook.GetSheet(_currentSheetId),
             SheetGrid.SelectedRange,
@@ -1221,6 +1225,23 @@ public partial class MainWindow
             SetActiveCell(move.Target);
 
         return move.Target;
+    }
+
+    /// <summary>
+    /// Tab in a table with one cell selected wraps to the next table row, and in the table's last
+    /// cell adds a row first, as in Excel. Returns the new active cell, or null where Tab moves as
+    /// it does outside a table.
+    /// </summary>
+    private CellAddress? TryMoveWithinTableOnTab(CellAddress current, bool forward)
+    {
+        var singleCell = SheetGrid.SelectedRanges is not { Count: > 1 } &&
+            (SheetGrid.SelectedRange is not { } selected || selected.CellCount <= 1);
+        if (!singleCell || !_session.TryPlanTableTab(current, forward, out var target))
+            return null;
+
+        SetActiveCell(target);
+        UpdateViewport();
+        return target;
     }
 
     internal static void InsertLineBreak(System.Windows.Controls.TextBox editor)

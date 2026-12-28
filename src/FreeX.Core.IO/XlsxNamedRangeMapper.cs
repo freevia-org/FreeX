@@ -88,6 +88,7 @@ internal static class XlsxNamedRangeMapper
                 var refersToBody = definedName.Value.Trim();
                 if (refersToBody.StartsWith('='))
                     refersToBody = refersToBody[1..].Trim();
+                refersToBody = RemoveStoragePrefixes(refersToBody);
                 if (string.IsNullOrWhiteSpace(refersToBody) ||
                     !(IsFormulaExpression(refersToBody) || IsSheetSpanRefersTo(refersToBody) ||
                       IsBareDefinedNameAliasRefersTo(workbook, refersToBody) ||
@@ -139,7 +140,7 @@ internal static class XlsxNamedRangeMapper
                     continue;
 
                 // Strip the leading '=' if present.
-                var refersToBody = refersTo.StartsWith('=') ? refersTo[1..].Trim() : refersTo;
+                var refersToBody = RemoveStoragePrefixes(refersTo.StartsWith('=') ? refersTo[1..].Trim() : refersTo);
 
                 // A name whose target was deleted (Sheet1!#REF!) still exists in Excel and
                 // evaluates to #REF!; keep it as an opaque formula instead of dropping it (#NAME?).
@@ -967,8 +968,21 @@ internal static class XlsxNamedRangeMapper
     private static string FormatDefinedNameFormulaForXml(string formulaText)
     {
         var trimmed = formulaText.Trim();
-        return trimmed.StartsWith('=') ? trimmed[1..].Trim() : trimmed;
+        var body = trimmed.StartsWith('=') ? trimmed[1..].Trim() : trimmed;
+        // Excel needs its storage prefixes here as in a cell: _xlfn. before a newer function and
+        // _xlpm. before a LAMBDA or LET parameter. Without them it cannot read the name (a LAMBDA
+        // name makes the workbook fail to open) or shows #NAME? where the name is used.
+        return XlsxFutureFunctionPrefixer.AddPrefixesForDirectWrite(body);
     }
+
+    /// <summary>
+    /// The model keeps a name's formula as typed; the file's _xlfn./_xlws./_xlpm. storage prefixes
+    /// come off on load, as they do for cell formulas.
+    /// </summary>
+    private static string RemoveStoragePrefixes(string refersToBody) =>
+        refersToBody.Contains("_xl", StringComparison.OrdinalIgnoreCase)
+            ? XlsxClosedXmlCellMapper.NormalizeFormulaText(refersToBody)
+            : refersToBody;
 
     private sealed record DefinedNameEntry(string Name, int? LocalSheetId, string Text, bool Hidden = false, string? Comment = null);
 
