@@ -11,6 +11,59 @@ namespace FreeW.App.Avalonia.Tests;
 public sealed class NestedTableEditingTests
 {
     [Fact]
+    public async Task AutoCorrect_and_undo_target_the_nested_cell()
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var inner = Table.Create(1, 1);
+            inner.Rows[0].Cells[0] = new TableCell("I teh");
+            var outer = Table.Create(1, 1);
+            outer.Rows[0].Cells[0].NestedTables.Add(inner);
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            document.Blocks.Add(outer);
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.Measure(new global::Avalonia.Size(816, 2000));
+            var end = view.NestedCaretStopsForTest.Single(s => s.Text == "I teh" && s.Offset == 5).Point;
+            view.PlaceNestedCaretForTest(end).Should().BeTrue();
+            view.SimulateTextInputForTest(" ");
+            inner.Rows[0].Cells[0].PlainText.Should().Be("I the ");
+            view.Undo();
+            inner.Rows[0].Cells[0].PlainText.Should().Be("I teh");
+            view.Redo();
+            inner.Rows[0].Cells[0].PlainText.Should().Be("I the ");
+        });
+        ran.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task AutoFormat_list_targets_the_nested_paragraph()
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var inner = Table.Create(1, 1);
+            inner.Rows[0].Cells[0] = new TableCell("*");
+            var outer = Table.Create(1, 1);
+            outer.Rows[0].Cells[0].NestedTables.Add(inner);
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            document.Blocks.Add(outer);
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.Measure(new global::Avalonia.Size(816, 2000));
+            var end = view.NestedCaretStopsForTest.Single(s => s.Text == "*" && s.Offset == 1).Point;
+            view.PlaceNestedCaretForTest(end).Should().BeTrue();
+            view.SimulateTextInputForTest(" ");
+            inner.Rows[0].Cells[0].Paragraphs[0].Formatting.ListKind.Should().Be(ListKind.Bullet);
+            outer.Rows[0].Cells[0].Paragraphs[0].Formatting.ListKind.Should().Be(ListKind.None);
+            view.Undo();
+            inner.Rows[0].Cells[0].PlainText.Should().Be("*");
+        });
+        ran.Should().BeTrue();
+    }
+
+    [Fact]
     public async Task Top_level_cell_range_can_be_copied_and_cut()
     {
         var ran = await HeadlessUiThread.Run(() =>

@@ -24463,7 +24463,7 @@ public sealed partial class DocumentView : Control
         if (string.IsNullOrEmpty(e.Text) || e.Text == "\r" || e.Text == "\n")
             return;
 
-        var initialBodyCharacter = _cellCaret is null && _caret.Offset == 0 && NormalizedSelection() is null;
+        var initialBodyCharacter = _cellCaret is null && _nestedCaret is null && _caret.Offset == 0 && NormalizedSelection() is null;
         var inputBlock = _caret.Block;
         if (_shapeCaret is null && e.Text.Length == 1 && !CanFillLegacyFieldAtCaret() && TryAutoCorrect(e.Text[0]))
         {
@@ -24516,12 +24516,12 @@ public sealed partial class DocumentView : Control
     private bool TryAutoCorrect(char justTyped)
     {
         if (!AutoCorrectEnabled
-            || _nestedCaret is not null
             || _shapeCaret is not null
             || _hfCaret is not null
             || NormalizedSelection() is not null
             || SelectedCellRange is not null
             || HasCellTextSelection()
+            || _nestedBlockAnchor is not null || HasNestedSelection()
             // AV-CCEDIT: the replacement cells below are built from the caret's formatting alone and carry
             // no content control, so autocorrecting a word that lies inside a field would strip that part
             // of the field's text out of the w:sdt. Typing there stays on the field's own edit path.
@@ -24534,22 +24534,38 @@ public sealed partial class DocumentView : Control
             )
             return false;
 
+        var nested = _nestedCaret;
         var cell = _cellCaret;
-        var paragraph = cell is { } cc
+        var paragraph = nested is { } nestedCaret ? ResolveNestedParagraph(nestedCaret) : cell is { } cc
             ? GetCellParagraph(cc.TableBlock, cc.Row, cc.Col, cc.ParaIdx)
             : CurrentParagraph();
-        if (paragraph is null || (cell is not null ? !IsEditableCellParagraph(paragraph) || !IsPlainTextEditable(paragraph) : !IsEditable(paragraph)))
+        if (paragraph is null || (nested is not null || cell is not null
+                ? !IsEditableCellParagraph(paragraph) || !IsPlainTextEditable(paragraph)
+                    || (nested is not null && !IsNestedTextParagraph(paragraph))
+                : !IsEditable(paragraph)))
             return false;
         var witness = cell is not null ? CaptureCellCaretWitness() : default;
         void Replace(Action<Paragraph> edit)
         {
-            if (cell is { } target)
+            if (nested is { } deep)
+                _bus.Execute(new ReplaceTableCellParagraphRunsCommand(deep.Block, deep.Address, edit));
+            else if (cell is { } target)
                 _bus.Execute(new ReplaceCellParagraphRunsCommand(target.TableBlock, target.Row, target.Col, target.ParaIdx, edit));
             else
                 _bus.Execute(new ReplaceParagraphRunsCommand(_caret.Block, edit));
         }
         void MoveCaret(int offset)
         {
+            if (nested is { } deep)
+            {
+                if (_nestedCaret is not { } current || current.Block != deep.Block || current.Address != deep.Address) return;
+                _nestedCaret = deep with { Offset = offset };
+                _nestedAnchor = offset;
+                _nestedAnchorParagraph = null;
+                InvalidateLayoutAndVisual();
+                CaretMoved?.Invoke();
+                return;
+            }
             if (cell is { } target)
             {
                 if (!IsCellCaretWitnessCurrent(witness)) return;
@@ -24563,7 +24579,7 @@ public sealed partial class DocumentView : Control
         }
 
         var cells = ParaCells(paragraph);
-        var bodyOffset = Math.Clamp(cell?.Offset ?? _caret.Offset, 0, cells.Count);
+        var bodyOffset = Math.Clamp(nested?.Offset ?? cell?.Offset ?? _caret.Offset, 0, cells.Count);
         var textBefore = new string(cells.Take(bodyOffset).Select(cell => cell.Ch).ToArray());
         // WPF's native list marker supplies sentence context that is absent from Avalonia's model cells.
         var formatOptions = paragraph.Formatting.ListKind != ListKind.None && bodyOffset == 0
@@ -24581,8 +24597,9 @@ public sealed partial class DocumentView : Control
         if (deleteStart < 0 || deleteStart > bodyOffset)
             return false;
 
-        var pendingFmt = _pendingRunFmt;
-        _pendingRunFmt = null;
+        var pendingFmt = nested is not null ? _nestedPendingFormat : _pendingRunFmt;
+        if (nested is not null) _nestedPendingFormat = null;
+        else _pendingRunFmt = null;
         var replacementFmt = pendingFmt ?? ActiveFormatting(paragraph, bodyOffset);
 
         if (result.Outcome is AutoFormatOutcomeKind.BulletList or AutoFormatOutcomeKind.NumberList)
@@ -24599,7 +24616,10 @@ public sealed partial class DocumentView : Control
                 var listKind = result.Outcome == AutoFormatOutcomeKind.BulletList
                     ? ListKind.Bullet
                     : ListKind.Number;
-                if (cell is { } target)
+                if (nested is { } deep)
+                    _bus.Execute(new SetTableParagraphFormattingCommand(deep.Block, deep.Address,
+                        paragraph.Formatting with { ListKind = listKind, ListLevel = 0 }));
+                else if (cell is { } target)
                     _bus.Execute(new SetCellParagraphFormattingCommand(target.TableBlock, target.Row, target.Col,
                         target.ParaIdx, paragraph.Formatting with { ListKind = listKind, ListLevel = 0 }));
                 else
