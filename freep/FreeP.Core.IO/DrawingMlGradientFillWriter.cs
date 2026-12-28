@@ -45,10 +45,10 @@ internal static class DrawingMlGradientFillWriter
                 new XAttribute("path", "circle"),
                 new XElement(
                     A + "fillToRect",
-                    new XAttribute("l", "50000"),
-                    new XAttribute("t", "50000"),
-                    new XAttribute("r", "50000"),
-                    new XAttribute("b", "50000")))
+                    new XAttribute("l", Scale(gradient.FocusRect?.Left ?? 0.5)),
+                    new XAttribute("t", Scale(gradient.FocusRect?.Top ?? 0.5)),
+                    new XAttribute("r", Scale(gradient.FocusRect?.Right ?? 0.5)),
+                    new XAttribute("b", Scale(gradient.FocusRect?.Bottom ?? 0.5))))
             : new XElement(
                 A + "lin",
                 new XAttribute("ang", (long)Math.Round(gradient.AngleDegrees * 60000)),
@@ -56,4 +56,6 @@ internal static class DrawingMlGradientFillWriter
 
         return new XElement(A + "gradFill", stopListElement, kindElement);
     }
+
+    private static long Scale(double value) => (long)Math.Round(value * 100000);
 }

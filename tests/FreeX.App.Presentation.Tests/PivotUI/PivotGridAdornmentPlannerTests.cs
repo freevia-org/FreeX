@@ -66,13 +66,13 @@ public sealed class PivotGridAdornmentPlannerTests
         var targets = PivotGridAdornmentPlanner.BuildHeaderTargets(workbook, sheet);
 
         targets.Should().HaveCount(2);
-        // Row header coordinates.
+        // Row header coordinates: "Row Labels" sits on the last header row, below Excel's caption row.
         targets.Should().Contain(t =>
-            t.HeaderCell == new CellAddress(sheet.Id, 2, 5) &&
+            t.HeaderCell == new CellAddress(sheet.Id, 3, 5) &&
             t.IsActive &&
             t.MenuTarget.Area == PivotHeaderArea.Row &&
             t.MenuTarget.FieldCaption == "Region");
-        // Column header.
+        // Column header: the "Column Labels" button on the caption row.
         targets.Should().Contain(t =>
             t.HeaderCell == new CellAddress(sheet.Id, 2, 6) &&
             t.IsActive &&

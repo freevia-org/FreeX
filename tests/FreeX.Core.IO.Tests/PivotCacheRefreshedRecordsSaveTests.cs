@@ -40,6 +40,13 @@ public sealed class PivotCacheRefreshedRecordsSaveTests
         var records = XlsxPackageTestHelper.ReadPackageXml(saved, "xl/pivotCache/pivotCacheRecords1.xml").Root!;
         records.Elements(WorkbookNs + "r").Should().HaveCount(3);
         records.Attribute("count")!.Value.Should().Be("3");
+
+        // The report grew by a row, so the saved location must cover it for Excel to place it.
+        var location = XlsxPackageTestHelper.ReadPackageXml(saved, "xl/pivotTables/pivotTable1.xml").Root!
+            .Element(WorkbookNs + "location")!;
+        location.Attribute("ref")!.Value.Should().Be("A1:B5");
+        location.Attribute("firstDataRow")!.Value.Should().Be("1");
+        location.Attribute("firstDataCol")!.Value.Should().Be("1");
     }
 
     [Fact]

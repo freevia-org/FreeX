@@ -96,6 +96,11 @@ public sealed class CopyRangeCommand : IWorkbookCommand, IAffectedCellsCommand, 
         {
             if (_sourceRange.Contains(range))
             {
+                // A copy retains the source merge. Writing into any part of it would overwrite
+                // its cells and may leave two overlapping merged regions on the sheet.
+                if (targetRange.Overlaps(range))
+                    return new CommandOutcome(false, "Cannot copy a range that intersects merged cells.");
+
                 (copiedMerges ??= []).Add(range);
                 continue;
             }
@@ -125,6 +130,8 @@ public sealed class CopyRangeCommand : IWorkbookCommand, IAffectedCellsCommand, 
 
         if (CommandGuards.RejectIfSplitsArray(sheet, destinationCells, allowDynamicSpillMemberWrite: true) is { } splitsArrayRejection)
             return splitsArrayRejection;
+        if (CommandGuards.RejectIfWritesIntoPivot(sheet, destinationCells) is { } pivotRejection)
+            return pivotRejection;
 
         _headerRename = TableHeaderRenameTransaction.Capture(ctx, destinationCells);
         _snapshot = CaptureCellSnapshots(sheet, destinationCells);

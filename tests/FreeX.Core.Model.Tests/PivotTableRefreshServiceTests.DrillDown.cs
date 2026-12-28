@@ -77,7 +77,7 @@ public sealed partial class PivotTableRefreshServiceTests
         pivot.DataFields.Add(new PivotDataFieldModel(2, "Sum of Amount", "sum"));
         PivotTableRefreshService.Refresh(workbook, sheet, pivot);
 
-        var detail = PivotTableRefreshService.ExtractDetailRows(workbook, sheet, pivot, Addr(sheet, "F3"));
+        var detail = PivotTableRefreshService.ExtractDetailRows(workbook, sheet, pivot, Addr(sheet, "F4"));
 
         detail.Headers.Should().Equal("Region", "Quarter", "Amount");
         detail.Rows.Should().ContainSingle();
@@ -218,7 +218,7 @@ public sealed partial class PivotTableRefreshServiceTests
         pivot.DataFields.Add(new PivotDataFieldModel(2, "Sum of Amount", "sum"));
         PivotTableRefreshService.Refresh(workbook, sheet, pivot);
 
-        var detail = PivotTableRefreshService.ExtractDetailRows(workbook, sheet, pivot, Addr(sheet, "F3"));
+        var detail = PivotTableRefreshService.ExtractDetailRows(workbook, sheet, pivot, Addr(sheet, "G4"));
 
         detail.Headers.Should().Equal("Region", "Quarter", "Amount");
         detail.Rows.Should().HaveCount(2);

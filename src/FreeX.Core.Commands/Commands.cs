@@ -141,11 +141,32 @@ public sealed class EditCellsCommand : IWorkbookCommand, IAffectedCellsCommand, 
 
         if (CommandGuards.RejectIfSplitsArray(sheet, _directlyEditedCells, allowDynamicSpillMemberWrite: true) is { } splitsArrayRejection)
             return splitsArrayRejection;
+        if (CommandGuards.RejectIfWritesIntoPivot(sheet, _directlyEditedCells, typing: true) is { } pivotRejection)
+            return pivotRejection;
+
+        // Excel refuses a multi-cell array formula in a table, and one entered beside a table
+        // doesn't grow the table into it.
+        HashSet<CellAddress>? multiCellArrays = null;
+        foreach (var (addr, newCell) in _edits)
+        {
+            if (newCell.LegacyArrayRows * newCell.LegacyArrayCols <= 1)
+                continue;
+            var arrayRange = new GridRange(
+                addr,
+                new CellAddress(addr.Sheet, addr.Row + newCell.LegacyArrayRows - 1, addr.Col + newCell.LegacyArrayCols - 1));
+            if (sheet.StructuredTables.Any(table => table.Range.Overlaps(arrayRange)))
+                return new CommandOutcome(false, CommandGuards.ArrayFormulaInTableMessage);
+            (multiCellArrays ??= []).Add(addr);
+        }
 
         _affectedCells = _directlyEditedCells;
         _headerRename = TableHeaderRenameTransaction.Capture(ctx, _affectedCells);
         _snapshot = [];
         var noAutoExpand = _applyStructuredTableEffects ? FindEditsThatDoNotGrowTables(sheet) : null;
+        if (noAutoExpand is not null && multiCellArrays is not null)
+            noAutoExpand.UnionWith(multiCellArrays);
+        else if (multiCellArrays is not null && _applyStructuredTableEffects)
+            noAutoExpand = multiCellArrays;
 
         foreach (var (addr, newCell) in _edits)
         {

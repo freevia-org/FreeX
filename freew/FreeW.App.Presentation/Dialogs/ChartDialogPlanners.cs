@@ -102,6 +102,8 @@ public sealed record InsertChartDialogInitialState(
     IReadOnlyList<InsertChartDialogRow> Rows,
     ChartGrouping Grouping = ChartGrouping.Standard);
 
+public sealed record ChartSeriesDialogOptions(bool PlotAsLine, bool UseSecondaryAxis);
+
 /// <summary>
 /// One entry of the Insert Chart / Edit Data chart-type picker: a chart kind plus, for column, bar, line
 /// and area, its grouping (clustered, stacked, 100% stacked).
@@ -138,6 +140,9 @@ public static class InsertChartDialogPlanner
     public const string EmptyRowsValidationMessage = "Enter at least one data row.";
     public const string CategoryColumnHeader = "Category";
     public const string InvalidBubbleSizeMessage = "Enter a finite, non-negative bubble size no greater than 1e15.";
+    public const string InvalidValueMessage = "Enter a finite number for each chart value.";
+    public const string InvalidComboMessage = "A combo chart needs at least one column series and one line series.";
+    public const string InvalidStockMessage = "A stock chart requires exactly three series: high, low, and close.";
 
     public static string BubbleSizeHeader(string seriesName, Func<string, string?>? getText = null) =>
         $"{seriesName} ({new ResourceTextDescriptor("InsertChart_BubbleSize_Header", "Bubble size").Resolve(getText)})";
@@ -266,11 +271,11 @@ public static class InsertChartDialogPlanner
 
         var source = seed ?? ChartDataPresetCatalog.CreateDefaultInsertion();
         var kind = source.Kind;
-        var title = source.Title ?? DefaultTitle;
+        var title = source.Title ?? string.Empty;
         var seriesCount = source.Series.Count > 0 ? source.Series.Count : 1;
         var seriesNames = Enumerable.Range(0, seriesCount)
-            .Select(index => source.Series.Count > index && !string.IsNullOrWhiteSpace(source.Series[index].Name)
-                ? source.Series[index].Name!
+            .Select(index => source.Series.Count > index
+                ? source.Series[index].Name ?? string.Empty
                 : index == 0 ? DefaultSeriesName : $"Series {index + 1}")
             .ToArray();
 
@@ -361,7 +366,9 @@ public static class InsertChartDialogPlanner
         Func<string, string?>? getText,
         Chart? seed,
         out Chart? result,
-        out string? errorMessage)
+        out string? errorMessage,
+        IReadOnlyList<int?>? originalSeriesIndices = null,
+        IReadOnlyList<ChartSeriesDialogOptions>? seriesOptions = null)
     {
         ArgumentNullException.ThrowIfNull(seriesNames);
         ArgumentNullException.ThrowIfNull(inputRows);
@@ -369,6 +376,11 @@ public static class InsertChartDialogPlanner
 
         result = null;
         errorMessage = null;
+        if (kind == ChartKind.Stock && seriesOptions is not null && seriesNames.Count != 3)
+        {
+            errorMessage = new ResourceTextDescriptor("InsertChart_StockSeries_Validation", InvalidStockMessage).Resolve(getText);
+            return false;
+        }
         var rows = inputRows
             .Where(row => !string.IsNullOrWhiteSpace(row.Category)
                 || row.SeriesValues.Any(value => !string.IsNullOrWhiteSpace(value))
@@ -402,11 +414,17 @@ public static class InsertChartDialogPlanner
                 var valueText = seriesIndex < row.SeriesValues.Count
                     ? row.SeriesValues[seriesIndex]
                     : null;
-                series.Values.Add(double.TryParse(
-                    valueText,
-                    NumberStyles.Float,
-                    culture,
-                    out var value) ? value : 0.0);
+                if (string.IsNullOrWhiteSpace(valueText))
+                {
+                    series.Values.Add(0);
+                    continue;
+                }
+                if (!double.TryParse(valueText, NumberStyles.Float, culture, out var value) || !double.IsFinite(value))
+                {
+                    errorMessage = new ResourceTextDescriptor("InsertChart_Value_Validation", InvalidValueMessage).Resolve(getText);
+                    return false;
+                }
+                series.Values.Add(value);
             }
             chart.Series.Add(series);
         }
@@ -416,9 +434,13 @@ public static class InsertChartDialogPlanner
         {
             chart.RadarFilled = seed.RadarFilled;
             CopyCategoryParents(seed, chart, rows);
-            for (var seriesIndex = 0; seriesIndex < Math.Min(chart.Series.Count, seed.Series.Count); seriesIndex++)
+            for (var seriesIndex = 0; seriesIndex < chart.Series.Count; seriesIndex++)
             {
-                var source = seed.Series[seriesIndex];
+                var originalIndex = originalSeriesIndices is null ? seriesIndex
+                    : seriesIndex < originalSeriesIndices.Count ? originalSeriesIndices[seriesIndex] : null;
+                if (originalIndex is not { } index || index < 0 || index >= seed.Series.Count)
+                    continue;
+                var source = seed.Series[index];
                 var target = chart.Series[seriesIndex];
                 target.PlotAsLine = source.PlotAsLine;
                 target.UseSecondaryAxis = source.UseSecondaryAxis;
@@ -449,6 +471,20 @@ public static class InsertChartDialogPlanner
                     }
                     series.BubbleSizes.Add(size);
                 }
+            }
+        }
+
+        if (kind == ChartKind.Combo && seriesOptions is not null)
+        {
+            if (!seriesOptions.Any(option => option.PlotAsLine) || !seriesOptions.Any(option => !option.PlotAsLine))
+            {
+                errorMessage = new ResourceTextDescriptor("InsertChart_ComboSeries_Validation", InvalidComboMessage).Resolve(getText);
+                return false;
+            }
+            for (var index = 0; index < Math.Min(chart.Series.Count, seriesOptions.Count); index++)
+            {
+                chart.Series[index].PlotAsLine = seriesOptions[index].PlotAsLine;
+                chart.Series[index].UseSecondaryAxis = seriesOptions[index].PlotAsLine && seriesOptions[index].UseSecondaryAxis;
             }
         }
 

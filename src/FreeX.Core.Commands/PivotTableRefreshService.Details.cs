@@ -17,6 +17,48 @@ public static partial class PivotTableRefreshService
         if (sourceSheet is null || !pivotTable.TargetRange.Contains(pivotCell))
             return new PivotDetailRows([], []);
 
+        // Renamed items show their new name in the report; read them back as the item they are.
+        var previousItemKey = s_detailItemKey;
+        s_detailItemKey = HasItemCaptions(pivotTable)
+            ? text => ItemKeyForDisplayedText(workbook, pivotTable, text)
+            : null;
+        try
+        {
+            return ExtractDetailRowsCore(workbook, sourceSheet, targetSheet, pivotTable, pivotCell);
+        }
+        finally
+        {
+            s_detailItemKey = previousItemKey;
+        }
+    }
+
+    [ThreadStatic]
+    private static Func<string, string>? s_detailItemKey;
+
+    private static string CellKeyText(ScalarValue value)
+    {
+        var text = KeyText(value);
+        if (s_detailItemKey is not { } itemKey)
+            return text;
+
+        var key = itemKey(text);
+        if (!ReferenceEquals(key, text) || !text.EndsWith(" Total", StringComparison.Ordinal))
+            return key;
+
+        // A renamed item's subtotal row reads "<new name> Total".
+        var item = text[..^" Total".Length];
+        var itemKeyText = itemKey(item);
+        return ReferenceEquals(itemKeyText, item) ? text : itemKeyText + " Total";
+    }
+
+    private static PivotDetailRows ExtractDetailRowsCore(
+        Workbook workbook,
+        Sheet sourceSheet,
+        Sheet targetSheet,
+        PivotTableModel pivotTable,
+        CellAddress pivotCell)
+    {
+
         var headers = ReadHeaders(sourceSheet, pivotTable.SourceRange);
         var sourceFieldCount = headers.Count;
         // Grouping fields past the source columns (see PivotGroupFieldExpander) must resolve while matching
@@ -27,7 +69,7 @@ public static partial class PivotTableRefreshService
             .ToList();
         var outputRow = pivotCell.Row;
         var columnFields = pivotTable.ColumnFields.ToList();
-        var firstDataRow = pivotTable.TargetRange.Start.Row + (uint)Math.Max(1, columnFields.Count);
+        var firstDataRow = GetPivotBodyStart(pivotTable).Row + (uint)PivotHeaderLayout.HeaderRowCount(pivotTable);
         if (outputRow < firstDataRow)
             return new PivotDetailRows(headers, []);
 
@@ -79,7 +121,7 @@ public static partial class PivotTableRefreshService
                 if (sheet.GetCell(outputRow, pivotTable.TargetRange.Start.Col + (uint)index)?.Value is { } cellValue and not BlankValue)
                 {
                     outlineLevel = index;
-                    if (IsPivotGrandTotalCaption(pivotTable, KeyText(cellValue)))
+                    if (IsPivotGrandTotalCaption(pivotTable, CellKeyText(cellValue)))
                         return new DetailRowSelection([], IsRowGrandTotal: true, IsSubtotal: false);
                     break;
                 }
@@ -157,7 +199,7 @@ public static partial class PivotTableRefreshService
         if (labelValue is null)
             return null;
 
-        var label = KeyText(labelValue);
+        var label = CellKeyText(labelValue);
         if (IsPivotGrandTotalCaption(pivotTable, label))
             return new DetailRowSelection([], IsRowGrandTotal: true, IsSubtotal: false);
 
@@ -175,7 +217,7 @@ public static partial class PivotTableRefreshService
             if (candidateValue is not null &&
                 sheet.GetCell(row, firstValueColumn)?.Value is null)
             {
-                keys.Insert(0, KeyText(candidateValue));
+                keys.Insert(0, CellKeyText(candidateValue));
             }
 
             if (row == firstDataRow)
@@ -246,7 +288,7 @@ public static partial class PivotTableRefreshService
                     scanRow--;
                     if (sheet.GetCell(scanRow, labelColumn)?.Value is not { } candidateValue)
                         continue;
-                    var candidate = KeyText(candidateValue);
+                    var candidate = CellKeyText(candidateValue);
                     var withCandidate = new List<string> { candidate };
                     withCandidate.AddRange(keys);
                     if (sourceKeyRows.Any(sourceKeys => Matches(sourceKeys, ancestor, withCandidate)))
@@ -310,7 +352,7 @@ public static partial class PivotTableRefreshService
         for (var row = outputRow; row >= firstDataRow; row--)
         {
             if (sheet.GetCell(row, column)?.Value is { } value and not BlankValue)
-                return KeyText(value);
+                return CellKeyText(value);
             if (row == firstDataRow)
                 break;
         }
@@ -329,7 +371,7 @@ public static partial class PivotTableRefreshService
         var column = pivotTable.TargetRange.Start.Col + (uint)fieldIndex;
         var value = sheet.GetCell(outputRow, column)?.Value;
         if (value is not null)
-            return KeyText(value);
+            return CellKeyText(value);
 
         if (pivotTable.RepeatItemLabels || fieldIndex >= rowFieldCount - 1)
             return null;
@@ -338,7 +380,7 @@ public static partial class PivotTableRefreshService
         {
             value = sheet.GetCell(row, column)?.Value;
             if (value is not null)
-                return KeyText(value);
+                return CellKeyText(value);
             if (row == firstDataRow)
                 break;
         }
@@ -389,13 +431,42 @@ public static partial class PivotTableRefreshService
                 return [];
         }
 
+        // Header rows are laid out as Excel lays them out (PivotHeaderLayout): an item caption sits
+        // only at the first column of its group, so outer levels are read from the nearest caption to
+        // the left. A leaf column has its own caption on the innermost row (or, with several values,
+        // its value name on the Values row); subtotal and grand-total columns don't.
+        var itemTop = GetPivotBodyStart(pivotTable).Row + (uint)PivotHeaderLayout.FirstColumnItemRowOffset(pivotTable);
+        if (sheet.GetCell(itemTop, pivotCell.Col)?.Value is { } topValue and not BlankValue &&
+            IsPivotGrandTotalCaption(pivotTable, CellKeyText(topValue)))
+        {
+            return [];
+        }
+
+        var leafRow = PivotHeaderLayout.HasValuesColumnLevel(pivotTable)
+            ? itemTop + (uint)columnFields.Count
+            : itemTop + (uint)columnFields.Count - 1;
+        if (sheet.GetCell(leafRow, pivotCell.Col)?.Value is null or BlankValue)
+            return null;
+
         var keys = new List<string>();
         for (var level = 0; level < columnFields.Count; level++)
         {
-            var value = sheet.GetCell(pivotTable.TargetRange.Start.Row + (uint)level, pivotCell.Col)?.Value;
+            ScalarValue? value = null;
+            for (var col = pivotCell.Col; col >= firstValueColumn; col--)
+            {
+                if (sheet.GetCell(itemTop + (uint)level, col)?.Value is { } candidate and not BlankValue)
+                {
+                    value = candidate;
+                    break;
+                }
+
+                if (col == 0)
+                    break;
+            }
+
             if (value is null)
                 return null;
-            var key = KeyText(value);
+            var key = CellKeyText(value);
             if (IsPivotGrandTotalCaption(pivotTable, key))
             {
                 return [];

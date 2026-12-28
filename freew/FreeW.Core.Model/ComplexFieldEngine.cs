@@ -1417,7 +1417,7 @@ public static class ComplexFieldEngine
     // The STYLEREF result for a matched paragraph: its outline number when \n was requested and the
     // paragraph carries one (reusing CrossReferences' heading-number computation, the same one that
     // backs REF's \n/\w "Insert as Heading number" switch), otherwise falling back to its plain text.
-    private static string StyleRefResult(
+    internal static string StyleRefResult(
         TextDocument document, Paragraph paragraph, int blockIndex, bool wantsNumber, string cached)
     {
         if (wantsNumber)
@@ -1431,7 +1431,7 @@ public static class ComplexFieldEngine
         return text.Length > 0 ? text : cached;
     }
 
-    private static bool StyleRefMatches(
+    internal static bool StyleRefMatches(
         TextDocument document, Paragraph paragraph, string argument, string? headingStyleId)
     {
         if (paragraph.StyleId is not { Length: > 0 } styleId)

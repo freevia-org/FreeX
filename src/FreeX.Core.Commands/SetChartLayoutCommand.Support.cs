@@ -415,6 +415,7 @@ public sealed partial class SetChartLayoutCommand
         chart.LegendBorderThemeColor = snapshot.LegendBorderThemeColor;
         chart.LegendBorderThickness = snapshot.LegendBorderThickness ?? 0;
         chart.LegendFontSize = snapshot.LegendFontSize ?? 12;
+        chart.LegendFontFamily = snapshot.LegendFontFamily;
         chart.LegendBold = snapshot.LegendBold;
         chart.LegendItalic = snapshot.LegendItalic;
         chart.LegendEntries = snapshot.LegendEntries?.ToList() ?? [];

@@ -66,6 +66,8 @@ internal static partial class XlsxPivotTableReader
             AltTextDescription = string.IsNullOrWhiteSpace(pending.AltTextDescription) ? null : pending.AltTextDescription,
             DataCaption = string.IsNullOrWhiteSpace(pending.DataCaption) ? null : pending.DataCaption,
             GrandTotalCaption = string.IsNullOrWhiteSpace(pending.GrandTotalCaption) ? null : pending.GrandTotalCaption,
+            RowHeaderCaption = string.IsNullOrWhiteSpace(pending.RowHeaderCaption) ? null : pending.RowHeaderCaption,
+            ColumnHeaderCaption = string.IsNullOrWhiteSpace(pending.ColumnHeaderCaption) ? null : pending.ColumnHeaderCaption,
             MissingCaption = string.IsNullOrWhiteSpace(pending.MissingCaption) ? null : pending.MissingCaption,
             ErrorCaption = string.IsNullOrWhiteSpace(pending.ErrorCaption) ? null : pending.ErrorCaption,
             FieldListSortAscending = pending.FieldListSortAscending
@@ -174,6 +176,8 @@ internal static partial class XlsxPivotTableReader
         string? AltTextDescription,
         string? DataCaption,
         string? GrandTotalCaption,
+        string? RowHeaderCaption,
+        string? ColumnHeaderCaption,
         string? MissingCaption,
         string? ErrorCaption,
         bool FieldListSortAscending,

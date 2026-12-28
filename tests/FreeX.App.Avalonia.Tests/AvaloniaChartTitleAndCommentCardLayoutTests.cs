@@ -58,6 +58,46 @@ public sealed class AvaloniaChartTitleAndCommentCardLayoutTests
     }
 
     [Fact]
+    public async Task LinkedAxisTitle_RendersCurrentTextWithAuthoredStyle()
+    {
+        await Session.Dispatch(() =>
+        {
+            var workbook = new Workbook("Linked axis style");
+            var sheet = workbook.AddSheet("Data");
+            sheet.SetCell(new CellAddress(sheet.Id, 1, 2), new TextValue("Current axis"));
+            var chart = new ChartModel
+            {
+                Type = ChartType.Column, DataRange = GridRange.Parse("A1:A2", sheet.Id),
+                XAxisTitle = "Cached axis", XAxisTitleVerbatimXml = """
+                    <c:title xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart"
+                             xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">
+                      <c:tx><c:strRef><c:f>Data!$B$1</c:f></c:strRef></c:tx>
+                      <c:txPr><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr b="1" i="1">
+                        <a:solidFill><a:srgbClr val="D21428"/></a:solidFill>
+                      </a:defRPr></a:pPr><a:endParaRPr/></a:p></c:txPr>
+                    </c:title>
+                    """
+            };
+            var request = new ChartLayoutRequest
+            {
+                Chart = chart, Categories = ["A", "B"],
+                Series = [new ChartSeriesData { SeriesIndex = 0, Values = [10, 20] }],
+                PlotArea = new PlotRect(40, 20, 240, 150), TextMeasurer = new AvaloniaTextMeasurer()
+            };
+            request = LiveChartRangeDataLabelResolver.Apply(workbook, request, sheet.Id);
+            var visual = AvaloniaChartVisualFactory.Render(chart, request, WorkbookTheme.Office, 360, 240);
+            var title = visual.Canvas.Children.OfType<TextBlock>().Single(block =>
+                block.Inlines?.OfType<global::Avalonia.Controls.Documents.Run>().Any(run => run.Text == "Current axis") == true);
+            var run = title.Inlines!.OfType<global::Avalonia.Controls.Documents.Run>().Single();
+            Assert.Equal(FontWeight.Bold, run.FontWeight);
+            Assert.Equal(FontStyle.Italic, run.FontStyle);
+            Assert.Equal(Color.FromRgb(210, 20, 40), ((ISolidColorBrush)run.Foreground!).Color);
+            Assert.Equal("Cached axis", chart.XAxisTitle);
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task LinkedChartTitle_RendersCurrentWorksheetText()
     {
         await Session.Dispatch(() =>
@@ -168,7 +208,8 @@ public sealed class AvaloniaChartTitleAndCommentCardLayoutTests
                 Type = ChartType.Column,
                 ShowLegend = true,
                 LegendBold = true,
-                LegendEntries = [new ChartLegendEntryModel(1, null, false, true, 17, new CellColor(210, 20, 40))],
+                LegendFontFamily = "+mn-lt",
+                LegendEntries = [new ChartLegendEntryModel(1, null, false, true, 17, new CellColor(210, 20, 40), TextFontFamily: "Courier New")],
             };
             var request = new ChartLayoutRequest
             {
@@ -186,6 +227,8 @@ public sealed class AvaloniaChartTitleAndCommentCardLayoutTests
                 .Render(ChartLayoutEngine.Layout(request), 380, 240);
             var first = canvas.Children.OfType<TextBlock>().Single(item => item.Text == "First");
             var second = canvas.Children.OfType<TextBlock>().Single(item => item.Text == "Second");
+            first.FontFamily.Name.Should().Be(WorkbookTheme.Office.MinorFontName);
+            second.FontFamily.Name.Should().Be("Courier New");
             first.FontWeight.Should().Be(FontWeight.Bold);
             second.FontWeight.Should().Be(FontWeight.Normal);
             second.FontStyle.Should().Be(FontStyle.Italic);

@@ -173,15 +173,47 @@ public static class FormatCellsNumberFormatPlanner
             return 2;
 
         var firstSection = NumberFormatSectionTokenizer.Split(format)[0];
-        var dotIndex = firstSection.IndexOf('.');
-        if (dotIndex < 0)
-            return 0;
+        var quoted = false;
+        var bracketed = false;
+        for (var i = 0; i < firstSection.Length; i++)
+        {
+            var ch = firstSection[i];
+            if (ch == '"')
+            {
+                quoted = !quoted;
+                continue;
+            }
+            if (quoted)
+                continue;
+            if (ch == '[')
+            {
+                bracketed = true;
+                continue;
+            }
+            if (ch == ']')
+            {
+                bracketed = false;
+                continue;
+            }
+            if (bracketed)
+                continue;
+            // Escapes, spacing and fill consume the following character as a literal.
+            if (ch is '\\' or '_' or '*')
+            {
+                i++;
+                continue;
+            }
+            if (ch != '.')
+                continue;
 
-        var count = 0;
-        for (var i = dotIndex + 1; i < firstSection.Length && firstSection[i] is '0' or '#'; i++)
-            count++;
+            var count = 0;
+            for (var j = i + 1; j < firstSection.Length && firstSection[j] is '0' or '#' or '?'; j++)
+                count++;
+            if (count > 0)
+                return Math.Clamp(count, 0, 30);
+        }
 
-        return Math.Clamp(count, 0, 30);
+        return 0;
     }
 
     public static string PreviewForFormat(string? text)

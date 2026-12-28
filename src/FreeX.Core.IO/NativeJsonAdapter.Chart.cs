@@ -121,6 +121,7 @@ public sealed partial class NativeJsonAdapter
                 LegendBorderThemeColor = ToThemeColorReference(chartDto.LegendBorderThemeColor),
                 LegendBorderThickness = chartDto.LegendBorderThickness,
                 LegendFontSize = chartDto.LegendFontSize,
+                LegendFontFamily = chartDto.LegendFontFamily,
                 LegendBold = chartDto.LegendBold,
                 LegendItalic = chartDto.LegendItalic,
                 LegendPositionExplicit = chartDto.LegendPositionExplicit,

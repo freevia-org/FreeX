@@ -56,14 +56,14 @@ public sealed partial class PivotTableCommandTests
         command.Apply(ctx).Success.Should().BeTrue();
 
         pivot.EmptyValueText.Should().Be("N/A");
-        sheet.GetCell(Addr(sheet, "G3"))!.Value.Should().Be(new TextValue("N/A"));
-        sheet.GetCell(Addr(sheet, "F4"))!.Value.Should().Be(new TextValue("N/A"));
+        sheet.GetCell(Addr(sheet, "G4"))!.Value.Should().Be(new TextValue("N/A"));
+        sheet.GetCell(Addr(sheet, "F5"))!.Value.Should().Be(new TextValue("N/A"));
 
         command.Revert(ctx);
 
         pivot.EmptyValueText.Should().BeNull();
-        sheet.GetValue(Addr(sheet, "G3")).Should().BeOfType<BlankValue>();
-        sheet.GetValue(Addr(sheet, "F4")).Should().BeOfType<BlankValue>();
+        sheet.GetValue(Addr(sheet, "G4")).Should().BeOfType<BlankValue>();
+        sheet.GetValue(Addr(sheet, "F5")).Should().BeOfType<BlankValue>();
     }
 
     [Fact]
@@ -109,7 +109,7 @@ public sealed partial class PivotTableCommandTests
         command.Apply(ctx).Success.Should().BeTrue();
 
         pivot.EmptyValueText.Should().Be("-");
-        sheet.GetCell(Addr(sheet, "G3"))!.Value.Should().Be(new TextValue("-"));
+        sheet.GetCell(Addr(sheet, "G4"))!.Value.Should().Be(new TextValue("-"));
     }
 
     [Fact]

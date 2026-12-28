@@ -988,6 +988,15 @@ public sealed partial class DocumentView : Control
     {
         ArgumentNullException.ThrowIfNull(request);
 
+        if (_hfCaret is { } extraCaret && IsExtraFindHeader(extraCaret.Target))
+        {
+            if (TryFindExtraHeader(request, resume: true)) return true;
+            // The extra story walk has finished. Wrap through the body and default slots.
+            ExitHeaderFooterCaret();
+            _caret = new DocPosition(FirstEditableBlock(), 0);
+            _selectionAnchor = null;
+        }
+
         // The caret may be parked on a graphic or comment mark a previous Find Next selected: it has no
         // text extent, so the search resumes after that object, not after the offset it sits at.
         var resumeAfterMarkRun = CurrentFindMarkMatch() is { } onMark
@@ -1022,8 +1031,9 @@ public sealed partial class DocumentView : Control
         }
         else if (headerFooterPosition is not null)
         {
-            hit = Stage(FindReplaceWalkStage.HeaderFooter, _caret.Block, _caret.Offset, null, headerFooterPosition, resumeAfterMarkRun)
-                ?? Stage(FindReplaceWalkStage.Body, 0, 0, null, null, -1);
+            hit = Stage(FindReplaceWalkStage.HeaderFooter, _caret.Block, _caret.Offset, null, headerFooterPosition, resumeAfterMarkRun);
+            if (hit is null && TryFindExtraHeader(request, resume: false)) return true;
+            hit ??= Stage(FindReplaceWalkStage.Body, 0, 0, null, null, -1);
             nested = hit is null ? FindReplaceBodyPlanner.FindNextNested(_doc, request) : null;
             hit ??= nested is null ? Stage(FindReplaceWalkStage.HeaderFooter, 0, 0, null, null, -1) : null;
         }
@@ -1032,10 +1042,12 @@ public sealed partial class DocumentView : Control
             var cell = CurrentFindReplaceTableCellPosition();
             hit = Stage(FindReplaceWalkStage.Body, _caret.Block, _caret.Offset, cell, null, resumeAfterMarkRun);
             nested = hit is null ? FindReplaceBodyPlanner.FindNextNested(_doc, request) : null;
-            hit ??= nested is null
-                ? Stage(FindReplaceWalkStage.HeaderFooter, 0, 0, null, null, -1)
-                    ?? Stage(FindReplaceWalkStage.WrappedBody, _caret.Block, _caret.Offset, cell, null, resumeAfterMarkRun)
-                : null;
+            if (hit is null && nested is null)
+            {
+                hit = Stage(FindReplaceWalkStage.HeaderFooter, 0, 0, null, null, -1);
+                if (hit is null && TryFindExtraHeader(request, resume: false)) return true;
+                hit ??= Stage(FindReplaceWalkStage.WrappedBody, _caret.Block, _caret.Offset, cell, null, resumeAfterMarkRun);
+            }
         }
 
         if (nested is { } reached)
@@ -1460,7 +1472,8 @@ public sealed partial class DocumentView : Control
         if (search.ToCriteria().IsEmpty)
             return false;
 
-        if (!IsEditingLocked && CurrentFindNested(search) is { } nested)
+        if (!IsEditingLocked && TryReplaceExtraHeader(request, search)) { }
+        else if (!IsEditingLocked && CurrentFindNested(search) is { } nested)
             ReplaceNestedFindMatch(request, nested);
         else if (!IsEditingLocked && SelectionIsFindMatch(search))
             ReplaceSelectedFindMatch(request);
@@ -8524,7 +8537,8 @@ public sealed partial class DocumentView : Control
             }
         }
         if (_viewMode == DocumentViewMode.PrintLayout && _doc.Footnotes.Count > 0
-            && _doc.FootnoteNumbering.NumberRestart == NoteNumberRestart.EachPage)
+            && (_doc.FootnoteNumbering.NumberRestart == NoteNumberRestart.EachPage
+                || _doc.Sections.Any(section => section.Page.FootnoteNumbering?.NumberRestart == NoteNumberRestart.EachPage)))
             StabilizePageRestartFootnoteMarks(textWidth);
         _verticalWrapOffsetForLine = null;
         _pageSectionPlans = _viewMode == DocumentViewMode.PrintLayout
@@ -10210,7 +10224,7 @@ public sealed partial class DocumentView : Control
                     pageSection.SectionIndex + 1,
                     pageSection.SectionRelativePageNumber,
                     pageSection.SectionPageCount,
-                    pageNumberDisplay);
+                    pageNumberDisplay, blockPageAssignments);
             }
 
             // Emit footer.
@@ -10232,7 +10246,7 @@ public sealed partial class DocumentView : Control
                     pageSection.SectionIndex + 1,
                     pageSection.SectionRelativePageNumber,
                     pageSection.SectionPageCount,
-                    pageNumberDisplay);
+                    pageNumberDisplay, blockPageAssignments);
                 var footerStoryHeight = Math.Max(0, footerEndY - footerBottomEdge);
                 var footerShift = -(footerStoryHeight + FooterStoryLeadingDip);
                 for (var itemIndex = footerStartIndex; itemIndex < _headerFooterItems.Count; itemIndex++)
@@ -10307,7 +10321,8 @@ public sealed partial class DocumentView : Control
         int sectionOrdinal,
         int sectionRelativePageNumber,
         int sectionPageCount,
-        IReadOnlyList<PageNumberDisplayPlan> pageNumberDisplay)
+        IReadOnlyList<PageNumberDisplayPlan> pageNumberDisplay,
+        IReadOnlyList<int> blockPageAssignments)
     {
         var slotName = HeaderFooterDialogPlanner.SlotNameFor(slot);
         // Preserved side-by-side layout table (e.g. Word's classic Left/Center/Right header/footer
@@ -10318,7 +10333,8 @@ public sealed partial class DocumentView : Control
         {
             return EmitHfTable(
                 hf, table, startY, availWidth, pageNumberText, pageCount, targetFactory,
-                slot, pageNumber, sectionOrdinal, sectionRelativePageNumber, sectionPageCount, pageNumberDisplay);
+                slot, pageNumber, sectionOrdinal, sectionRelativePageNumber, sectionPageCount,
+                pageNumberDisplay, blockPageAssignments);
         }
 
         var y = startY;
@@ -10361,7 +10377,9 @@ public sealed partial class DocumentView : Control
                 FileName: CurrentFileName,
                 Culture: CultureInfo.CurrentCulture,
                 LogicalPageNumber: pageNumberDisplay[pageNumber - 1].LogicalPageNumber,
-                ResolvePageReference: field => ResolveHeaderPageReference(field, pageNumber - 1, slot, pageNumberDisplay));
+                ResolvePageReference: field => ResolveHeaderPageReference(field, pageNumber - 1, slot, pageNumberDisplay),
+                ResolveStyleReference: field => StyleReferencePageResolver.Resolve(
+                    _doc, field, pageNumber - 1, blockPageAssignments, string.Empty));
 
             void FlushText(bool includeEmpty = false)
             {
@@ -10753,7 +10771,8 @@ public sealed partial class DocumentView : Control
         int sectionOrdinal,
         int sectionRelativePageNumber,
         int sectionPageCount,
-        IReadOnlyList<PageNumberDisplayPlan> pageNumberDisplay)
+        IReadOnlyList<PageNumberDisplayPlan> pageNumberDisplay,
+        IReadOnlyList<int> blockPageAssignments)
     {
         var savedContentLeft = _contentLeft;
         var y = startY;
@@ -10787,7 +10806,7 @@ public sealed partial class DocumentView : Control
                     var cellEndY = EmitHfParagraphs(
                         cellHf, y, cellWidth, pageNumberText, pageCount,
                         ResolveCellTarget, slot, pageNumber, sectionOrdinal, sectionRelativePageNumber,
-                        sectionPageCount, pageNumberDisplay);
+                        sectionPageCount, pageNumberDisplay, blockPageAssignments);
                     rowEndY = Math.Max(rowEndY, cellEndY);
                     cellX += cellWidth;
                 }
@@ -10876,7 +10895,7 @@ public sealed partial class DocumentView : Control
     {
         if (isFootnote && _footnoteMarkTextById.TryGetValue(noteId, out var pageText))
             return pageText;
-        var options = isFootnote ? document.FootnoteNumbering : document.EndnoteNumbering;
+        var options = DocumentNoteRegionPlanner.ResolveNoteNumbering(document, isFootnote, noteId);
         var sequenceById = DocumentNoteRegionPlanner.ComputeSequenceById(document, isFootnote);
         var sequence = sequenceById.TryGetValue(noteId, out var resolvedSequence)
             ? resolvedSequence
@@ -11759,9 +11778,6 @@ public sealed partial class DocumentView : Control
             list.Add(id);
         }
 
-        // DB3: footnote numbering options — format (Decimal/LowerRoman/…) + StartAt offset.
-        var opts = _doc.FootnoteNumbering;
-
         foreach (var (pg, ids) in byPage.OrderBy(kv => kv.Key))
         {
             var orderedIds = DocumentNoteRegionPlanner.OrderNoteIdsByReference(_doc, isFootnote: true, ids);
@@ -11791,7 +11807,7 @@ public sealed partial class DocumentView : Control
                 var id = orderedIds[index];
                 var note2 = _doc.Footnotes[id];
                 var dn = note2.HasAutomaticReferenceMark
-                    ? ComputeNoteDisplayNumber(sequenceById[id], opts)
+                    ? ComputeNoteDisplayNumber(sequenceById[id], DocumentNoteRegionPlanner.ResolveNoteNumbering(_doc, true, id))
                     : string.Empty;
                 var content2 = note2.Content.Count > 0
                     ? note2.Content
@@ -11824,7 +11840,7 @@ public sealed partial class DocumentView : Control
                 var note = _doc.Footnotes[id];
                 // DB3: compute display number from NoteNumberingOptions.
                 var displayNum = note.HasAutomaticReferenceMark
-                    ? ComputeNoteDisplayNumber(sequenceById[id], opts)
+                    ? ComputeNoteDisplayNumber(sequenceById[id], DocumentNoteRegionPlanner.ResolveNoteNumbering(_doc, true, id))
                     : string.Empty;
 
                 var content = note.Content.Count > 0
@@ -11965,7 +11981,7 @@ public sealed partial class DocumentView : Control
                 ? resolvedSequence
                 : Math.Max(1, options.StartAt);
             var displayNumber = note.HasAutomaticReferenceMark
-                ? ComputeNoteDisplayNumber(sequence, options)
+                ? ComputeNoteDisplayNumber(sequence, DocumentNoteRegionPlanner.ResolveNoteNumbering(_doc, false, ids[index]))
                 : string.Empty;
             if (note.StoryBlocks.Any(block => block is Table))
             {
@@ -13031,52 +13047,6 @@ public sealed partial class DocumentView : Control
 
         AddLine(lineStart, cells.Count);
         return lineHeights;
-    }
-
-    /// <summary>
-    /// Applies Word's widow/orphan rule to an ordinary paragraph about to be laid out line by line.
-    /// Counts how many of its <paramref name="lineHeights"/> fit in the current page/column slot and asks
-    /// the shared <see cref="DocumentParagraphPaginationPlanner.PlanLinesOnCurrentPage"/> how many to keep
-    /// there. Moves the whole paragraph to the next slot when the planner keeps none, and returns the line
-    /// index before which the line loop must break to the next slot (-1 when no forced break applies).
-    /// </summary>
-    private int PlanWidowOrphanBreak(IReadOnlyList<double> lineHeights, int startLine = 0)
-    {
-        var remaining = lineHeights.Count - startLine;
-        if (remaining < 2 || _layoutTextAreaHeight <= 0)
-            return -1;
-
-        var posInPage = _layoutContentY % _layoutTextAreaHeight;
-        var slot = (int)(_layoutContentY / _layoutTextAreaHeight);
-        var pageIndex = slot / _layoutSlotsPerPage;
-        var bandReservation = _footnoteBandHeightByPage.TryGetValue(pageIndex, out var bh) ? bh : 0.0;
-        var effectiveHeight = Math.Max(1, CurrentSectionTextHeight - bandReservation);
-
-        var linesThatFit = 0;
-        var used = posInPage;
-        for (var index = startLine; index < lineHeights.Count; index++)
-        {
-            var lineHeight = lineHeights[index];
-            if (used + lineHeight > effectiveHeight)
-                break;
-            used += lineHeight;
-            linesThatFit++;
-        }
-
-        var keep = DocumentParagraphPaginationPlanner.PlanLinesOnCurrentPage(
-            remaining, linesThatFit, widowControl: true);
-        if (keep == 0 && posInPage <= 0)
-            keep = DocumentParagraphPaginationPlanner.PlanLinesOnCurrentPage(
-                remaining, linesThatFit, widowControl: true, atPageTop: true);
-        if (keep >= remaining)
-            return -1;
-        if (keep == 0)
-        {
-            _layoutContentY = NextColumnContentY(_layoutContentY);
-            return PlanWidowOrphanBreak(lineHeights, startLine);
-        }
-
-        return startLine + keep;
     }
 
     internal static bool ShouldUseAutomaticHyphenBreak(
@@ -23477,6 +23447,9 @@ public sealed partial class DocumentView : Control
 
     private void PositionCaretForContextMenu(Point point)
     {
+        var bodySelection = _cellCaret is null && _nestedCaret is null && _shapeCaret is null
+            ? NormalizedSelection()
+            : null;
         if (_hfCaret is not null || TryPlaceNestedCaret(point, extend: false) || !TryHitTest(point, out var position))
             return;
 
@@ -23488,6 +23461,12 @@ public sealed partial class DocumentView : Control
             CaretMoved?.Invoke();
             return;
         }
+
+        // A right-click in selected body text should offer commands for that selection.
+        // Hit testing returns insertion positions, including the trailing edge of the last glyph.
+        if (bodySelection is { } selection
+            && Compare(selection.Start, position) <= 0 && Compare(position, selection.End) <= 0)
+            return;
 
         _caret = position;
         _selectionAnchor = position;
@@ -24475,9 +24454,10 @@ public sealed partial class DocumentView : Control
         if (string.IsNullOrEmpty(e.Text) || e.Text == "\r" || e.Text == "\n")
             return;
 
-        var initialBodyCharacter = _cellCaret is null && _nestedCaret is null && _caret.Offset == 0 && NormalizedSelection() is null;
+        var initialBodyCharacter = _cellCaret is null && _nestedCaret is null && _hfCaret is null
+            && _shapeCaret is null && _caret.Offset == 0 && NormalizedSelection() is null;
         var inputBlock = _caret.Block;
-        if (_shapeCaret is null && e.Text.Length == 1 && !CanFillLegacyFieldAtCaret() && TryAutoCorrect(e.Text[0]))
+        if (e.Text.Length == 1 && !CanFillLegacyFieldAtCaret() && TryAutoCorrect(e.Text[0]))
         {
             // Sentence capitalization of the first character belongs to the typing sequence.
             if (initialBodyCharacter && _caret.Block == inputBlock && _caret.Offset == 1)
@@ -24528,8 +24508,8 @@ public sealed partial class DocumentView : Control
     private bool TryAutoCorrect(char justTyped)
     {
         if (!AutoCorrectEnabled
-            || _shapeCaret is not null
-            || _hfCaret is not null
+            || CurrentShapeTextSelection is not null
+            || NormalizedHfSelection() is not null
             || NormalizedSelection() is not null
             || SelectedCellRange is not null
             || HasCellTextSelection()
@@ -24548,18 +24528,47 @@ public sealed partial class DocumentView : Control
 
         var nested = _nestedCaret;
         var cell = _cellCaret;
-        var paragraph = nested is { } nestedCaret ? ResolveNestedParagraph(nestedCaret) : cell is { } cc
+        var hf = _hfCaret;
+        var shapeCaret = _shapeCaret;
+        Shape? shape = null;
+        if (shapeCaret is { } sc && (!TryGetShapeTextTarget(sc.BlockIndex, sc.RunIndex,
+                _activeShapeTextChildPath, out _, out shape) || sc.TextParagraphIndex < 0
+            || sc.TextParagraphIndex >= shape.TextParagraphs.Count))
+            return false;
+        var paragraph = shapeCaret is { } shapePosition ? shape!.TextParagraphs[shapePosition.TextParagraphIndex]
+            : hf is { } hfCaret ? GetHfParagraph(hfCaret.Target)
+            : nested is { } nestedCaret ? ResolveNestedParagraph(nestedCaret) : cell is { } cc
             ? GetCellParagraph(cc.TableBlock, cc.Row, cc.Col, cc.ParaIdx)
             : CurrentParagraph();
         if (paragraph is null || (nested is not null || cell is not null
                 ? !IsEditableCellParagraph(paragraph) || !IsPlainTextEditable(paragraph)
                     || (nested is not null && !IsNestedTextParagraph(paragraph))
-                : !IsEditable(paragraph)))
+                : !IsEditable(paragraph))
+            || ((hf is not null || shapeCaret is not null) && paragraph.Runs.Any(run => run.Control is not null)))
             return false;
         var witness = cell is not null ? CaptureCellCaretWitness() : default;
         void Replace(Action<Paragraph> edit)
         {
-            if (nested is { } deep)
+            if (shapeCaret is { } shapePosition)
+            {
+                if (!TryGetShapeTextTarget(shapePosition.BlockIndex, shapePosition.RunIndex,
+                        _activeShapeTextChildPath, out _, out var currentShape) || _shapeCaret is not { } current)
+                    return;
+                var offset = ShapeTextOffset(currentShape, current);
+                var paragraphs = currentShape.TextParagraphs.Select(p => (Paragraph)DocumentMerge.CloneBlock(p)).ToList();
+                edit(paragraphs[shapePosition.TextParagraphIndex]);
+                var rebuilt = new Shape();
+                rebuilt.TextParagraphs.AddRange(paragraphs);
+                _bus.Execute(new ReplaceShapeTextParagraphsCommand(shapePosition.BlockIndex, shapePosition.RunIndex,
+                    paragraphs, _activeShapeTextChildPath));
+                _shapeCaret = ShapeTextPositionAtOffset(rebuilt, shapePosition.BlockIndex, shapePosition.RunIndex,
+                    shapePosition.TextParagraphIndex, offset);
+                _shapeSelectionAnchor = _shapeCaret;
+                InvalidateLayoutAndVisual();
+            }
+            else if (hf is { } story)
+                HfEditParagraphModel(story.Target, edit, story.Offset);
+            else if (nested is { } deep)
                 _bus.Execute(new ReplaceTableCellParagraphRunsCommand(deep.Block, deep.Address, edit));
             else if (cell is { } target)
                 _bus.Execute(new ReplaceCellParagraphRunsCommand(target.TableBlock, target.Row, target.Col, target.ParaIdx, edit));
@@ -24568,6 +24577,26 @@ public sealed partial class DocumentView : Control
         }
         void MoveCaret(int offset)
         {
+            if (shapeCaret is { } shapePosition)
+            {
+                if (TryGetShapeTextTarget(shapePosition.BlockIndex, shapePosition.RunIndex,
+                        _activeShapeTextChildPath, out _, out var currentShape))
+                {
+                    _shapeCaret = ShapeTextPositionAtOffset(currentShape, shapePosition.BlockIndex,
+                        shapePosition.RunIndex, shapePosition.TextParagraphIndex, offset);
+                    _shapeSelectionAnchor = _shapeCaret;
+                    InvalidateLayoutAndVisual();
+                    CaretMoved?.Invoke();
+                }
+                return;
+            }
+            if (hf is { } story)
+            {
+                PlaceCaretInHeaderFooter(story.Target, offset);
+                InvalidateVisual();
+                CaretMoved?.Invoke();
+                return;
+            }
             if (nested is { } deep)
             {
                 if (_nestedCaret is not { } current || current.Block != deep.Block || current.Address != deep.Address) return;
@@ -24591,7 +24620,8 @@ public sealed partial class DocumentView : Control
         }
 
         var cells = ParaCells(paragraph);
-        var bodyOffset = Math.Clamp(nested?.Offset ?? cell?.Offset ?? _caret.Offset, 0, cells.Count);
+        var shapeOffset = shapeCaret is { } position ? ShapeTextOffset(shape!, position) : (int?)null;
+        var bodyOffset = Math.Clamp(shapeOffset ?? hf?.Offset ?? nested?.Offset ?? cell?.Offset ?? _caret.Offset, 0, cells.Count);
         var textBefore = new string(cells.Take(bodyOffset).Select(cell => cell.Ch).ToArray());
         // WPF's native list marker supplies sentence context that is absent from Avalonia's model cells.
         var formatOptions = paragraph.Formatting.ListKind != ListKind.None && bodyOffset == 0
@@ -24609,8 +24639,10 @@ public sealed partial class DocumentView : Control
         if (deleteStart < 0 || deleteStart > bodyOffset)
             return false;
 
-        var pendingFmt = nested is not null ? _nestedPendingFormat : _pendingRunFmt;
-        if (nested is not null) _nestedPendingFormat = null;
+        var pendingFmt = shapeCaret is not null ? _pendingShapeRunFmt : hf is not null ? _pendingHfRunFmt : nested is not null ? _nestedPendingFormat : _pendingRunFmt;
+        if (shapeCaret is not null) _pendingShapeRunFmt = null;
+        else if (hf is not null) _pendingHfRunFmt = null;
+        else if (nested is not null) _nestedPendingFormat = null;
         else _pendingRunFmt = null;
         var replacementFmt = pendingFmt ?? ActiveFormatting(paragraph, bodyOffset);
 
@@ -24628,7 +24660,11 @@ public sealed partial class DocumentView : Control
                 var listKind = result.Outcome == AutoFormatOutcomeKind.BulletList
                     ? ListKind.Bullet
                     : ListKind.Number;
-                if (nested is { } deep)
+                if (shapeCaret is not null)
+                    TryFormatShapeParagraphs(f => f with { ListKind = listKind, ListLevel = 0 });
+                else if (hf is { } story)
+                    HfEditParagraphModel(story.Target, p => p.Formatting = p.Formatting with { ListKind = listKind, ListLevel = 0 }, deleteStart);
+                else if (nested is { } deep)
                     _bus.Execute(new SetTableParagraphFormattingCommand(deep.Block, deep.Address,
                         paragraph.Formatting with { ListKind = listKind, ListLevel = 0 }));
                 else if (cell is { } target)
@@ -24705,6 +24741,8 @@ public sealed partial class DocumentView : Control
                     live[i] = live[i] with { Link = link };
                 SetRuns(p, live);
             });
+            if (hf is not null || shapeCaret is not null)
+                MoveCaret(deleteStart + result.Insert.Length);
         }
 
         return true;

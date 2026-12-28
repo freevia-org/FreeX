@@ -30,6 +30,7 @@ public sealed class ClearContentsCommand : IWorkbookCommand, IEstimatesMemory
     private Dictionary<CellAddress, IReadOnlyList<CellTextRun>>? _richTextRunsSnapshot;
     private Dictionary<CellAddress, CellPhoneticGuide>? _phoneticGuideSnapshot;
     private List<GridRange>? _mergedRegionsSnapshot;
+    private List<(int Index, PivotTableModel PivotTable)>? _removedPivotTables;
 
     public string Label => "Clear Contents";
 
@@ -59,6 +60,11 @@ public sealed class ClearContentsCommand : IWorkbookCommand, IEstimatesMemory
             if (CommandGuards.RejectIfSplitsArray(sheet, _range.AllCells(), allowDynamicSpillMemberWrite: true) is { } rejection)
                 return rejection;
         }
+
+        // Excel clears a pivot report only as a whole, and clearing all of it removes the pivot.
+        if (CommandGuards.RejectIfClearsPartOfPivot(sheet, _range) is { } pivotRejection)
+            return pivotRejection;
+        _removedPivotTables = null;
 
         // r164 remediation, dense whole-sheet enumeration: every loop below walked _range.AllCells(),
         // so Ctrl+A followed by the Delete key asked for 17,179,869,184 iterations on the
@@ -198,6 +204,7 @@ public sealed class ClearContentsCommand : IWorkbookCommand, IEstimatesMemory
             affected.Add(address);
         }
 
+        RemoveClearedPivotTables(sheet);
         try { _headerRename?.Apply(ctx); }
         catch (InvalidOperationException ex) { Revert(ctx); return new CommandOutcome(false, ex.Message); }
         if (_headerRename is not null) affected.AddRange(_headerRename.Affected);
@@ -211,6 +218,12 @@ public sealed class ClearContentsCommand : IWorkbookCommand, IEstimatesMemory
 
         _headerRename?.Revert();
         var sheet = ctx.GetSheet(_sheetId);
+        if (_removedPivotTables is not null)
+        {
+            foreach (var (index, pivotTable) in _removedPivotTables)
+                sheet.PivotTables.Insert(Math.Min(index, sheet.PivotTables.Count), pivotTable);
+            _removedPivotTables = null;
+        }
         if (_mergedRegionsSnapshot is not null)
             sheet.ReplaceMergedRegions(_mergedRegionsSnapshot);
 
@@ -253,6 +266,31 @@ public sealed class ClearContentsCommand : IWorkbookCommand, IEstimatesMemory
         {
             foreach (var (address, guide) in _phoneticGuideSnapshot)
                 sheet.CellPhoneticGuides[address] = guide;
+        }
+    }
+
+    // A pivot whose whole report was cleared goes with it, as in Excel, along with the report's
+    // formatting, which FreeX keeps on the cells while Excel draws it from the pivot style.
+    private void RemoveClearedPivotTables(Sheet sheet)
+    {
+        for (var index = sheet.PivotTables.Count - 1; index >= 0; index--)
+        {
+            var pivotTable = sheet.PivotTables[index];
+            var report = CommandGuards.PivotReportRange(pivotTable);
+            if (!_range.Contains(report))
+                continue;
+
+            (_removedPivotTables ??= []).Insert(0, (index, pivotTable));
+            sheet.PivotTables.RemoveAt(index);
+            foreach (var (address, _, _) in _snapshot!)
+            {
+                if (!report.Contains(address))
+                    continue;
+                if (sheet.GetCell(address) is { } cell)
+                    cell.StyleId = StyleId.Default;
+                else
+                    sheet.ClearStyleOnly(address.Row, address.Col);
+            }
         }
     }
 

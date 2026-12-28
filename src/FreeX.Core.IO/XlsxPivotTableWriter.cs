@@ -362,6 +362,8 @@ internal static partial class XlsxPivotTableWriter
             OptionalAttribute("grandTotalCaption", pivot.GrandTotalCaption),
             OptionalAttribute("missingCaption", pivot.MissingCaption),
             OptionalAttribute("errorCaption", pivot.ErrorCaption),
+            OptionalAttribute("rowHeaderCaption", pivot.RowHeaderCaption),
+            OptionalAttribute("colHeaderCaption", pivot.ColumnHeaderCaption),
             // OOXML has no single 'reportLayout' attribute; the compact/outline/tabular form is expressed
             // through compact / compactData / outline / outlineData on CT_pivotTableDefinition. gridDropZones
             // is a SEPARATE, orthogonal flag -- it is Excel's "Classic PivotTable Layout (enables dragging of
@@ -692,8 +694,18 @@ internal static partial class XlsxPivotTableWriter
     /// FreeX's TargetRange starts at the Filters area, so that part is taken off the ref here; the
     /// reader adds it back (see XlsxPivotTableReader.IncludeReportFilterArea).
     /// </summary>
-    private static XElement ToPivotLocationXml(PivotTableModel pivot, XNamespace workbookNs)
+    internal static XElement ToPivotLocationXml(PivotTableModel pivot, XNamespace workbookNs)
     {
+        if (PivotHeaderLayout.IsEmptyReport(pivot))
+        {
+            return new XElement(
+                workbookNs + "location",
+                new XAttribute("ref", PivotHeaderLayout.EmptyReportRange(pivot).ToString()),
+                new XAttribute("firstHeaderRow", "1"),
+                new XAttribute("firstDataRow", "1"),
+                new XAttribute("firstDataCol", "0"));
+        }
+
         var rendered = pivot.LastRenderedRange ?? pivot.TargetRange;
         var (pageRows, pageColumns) = ReportFilterAreaSize(pivot);
         var bodyStartRow = pivot.TargetRange.Start.Row + pageRows + 1;
@@ -781,6 +793,7 @@ internal static partial class XlsxPivotTableWriter
                     workbookNs + "item",
                     new XAttribute("x", rawIndex.ToString(CultureInfo.InvariantCulture)),
                     isHidden ? new XAttribute("h", "1") : null,
+                    string.IsNullOrEmpty(itemState?.Caption) ? null : new XAttribute("n", itemState.Caption),
                     ToOptionalBoolAttribute("d", itemState?.Expanded),
                     ToOptionalBoolAttribute("sd", itemState?.HideDetails)));
             }
@@ -811,6 +824,7 @@ internal static partial class XlsxPivotTableWriter
                 items.Add(new XElement(
                     workbookNs + "item",
                     new XAttribute("x", itemIndex.ToString(CultureInfo.InvariantCulture)),
+                    string.IsNullOrEmpty(itemState?.Caption) ? null : new XAttribute("n", itemState.Caption),
                     ToOptionalBoolAttribute("d", itemState?.Expanded),
                     ToOptionalBoolAttribute("sd", itemState?.HideDetails)));
             }

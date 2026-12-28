@@ -85,10 +85,10 @@ public sealed partial class PivotTableRefreshServiceTests
 
         PivotTableRefreshService.Refresh(workbook, sheet, pivot);
 
-        Text(sheet, "H2").Should().Be("Grand Total");
-        workbook.GetStyle(sheet.GetCell(Addr(sheet, "H3"))!.StyleId)
-            .FillColor.Should().BeNull();
+        Text(sheet, "H3").Should().Be("Grand Total");
         workbook.GetStyle(sheet.GetCell(Addr(sheet, "H4"))!.StyleId)
+            .FillColor.Should().BeNull();
+        workbook.GetStyle(sheet.GetCell(Addr(sheet, "H5"))!.StyleId)
             .FillColor.Should().BeNull();
     }
 
@@ -284,9 +284,9 @@ public sealed partial class PivotTableRefreshServiceTests
 
         PivotTableRefreshService.Refresh(workbook, sheet, pivot);
 
-        Text(sheet, "J2").Should().Be("Grand Total");
-        sheet.GetCell(Addr(sheet, "J3"))!.Value.Should().Be(BlankValue.Instance);
-        var headerStyle = workbook.GetStyle(sheet.GetCell(Addr(sheet, "J3"))!.StyleId);
+        Text(sheet, "J3").Should().Be("Grand Total");
+        sheet.GetCell(Addr(sheet, "J4"))!.Value.Should().Be(BlankValue.Instance);
+        var headerStyle = workbook.GetStyle(sheet.GetCell(Addr(sheet, "J4"))!.StyleId);
         headerStyle.Bold.Should().BeTrue();
         headerStyle.FillColor.Should().Be(new CellColor(21, 96, 130));
         headerStyle.FontColor.Should().Be(CellColor.White);

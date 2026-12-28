@@ -330,6 +330,12 @@ public sealed class MoveRangeCommand : IWorkbookCommand, IAffectedCellsCommand, 
                 return destSplitRejection;
         }
 
+        // Excel refuses to cut cells out of, or into, a pivot report.
+        if (CommandGuards.RejectIfWritesIntoPivot(sourceSheet, sourceCells) is { } sourcePivotRejection)
+            return sourcePivotRejection;
+        if (CommandGuards.RejectIfWritesIntoPivot(destSheet, targetCells) is { } targetPivotRejection)
+            return targetPivotRejection;
+
         _headerRename = partialTables.Length > 0 || destinationTables.Length > 0
             ? TableHeaderRenameTransaction.Capture(ctx, sourceCells.Concat(targetCells)) : null;
         _snapshot = CaptureCellSnapshots(ResolveSheet, affected);

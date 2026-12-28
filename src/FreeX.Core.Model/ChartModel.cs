@@ -293,6 +293,7 @@ public sealed class ChartModel
     public WorkbookThemeColorReference? LegendBorderThemeColor { get; set; }
     public double LegendBorderThickness { get; set; }
     public double LegendFontSize { get; set; } = 12;
+    public string? LegendFontFamily { get; set; }
 
     /// <summary>
     /// R45-io-chart-datatable-legend-3-3: legend-wide Bold/Italic, read from the &lt;c:legend&gt;'s

@@ -32,13 +32,13 @@ public sealed class PivotCollapsedRowProjectionTests
 
         PivotTableRefreshService.Refresh(workbook, sheet, pivot);
 
-        Value(sheet, "E3").Should().Be(new TextValue("East"));
-        sheet.GetCell(CellAddress.Parse("F3", sheet.Id)).Should().BeNull();
-        Value(sheet, "G3").Should().Be(new NumberValue(10));
-        Value(sheet, "H3").Should().Be(new NumberValue(15));
-        Value(sheet, "I3").Should().Be(new NumberValue(25));
-        Value(sheet, "G6").Should().Be(new NumberValue(30));
-        Value(sheet, "H6").Should().Be(new NumberValue(40));
+        Value(sheet, "E4").Should().Be(new TextValue("East"));
+        sheet.GetCell(CellAddress.Parse("F4", sheet.Id)).Should().BeNull();
+        Value(sheet, "G4").Should().Be(new NumberValue(10));
+        Value(sheet, "H4").Should().Be(new NumberValue(15));
+        Value(sheet, "I4").Should().Be(new NumberValue(25));
+        Value(sheet, "G7").Should().Be(new NumberValue(30));
+        Value(sheet, "H7").Should().Be(new NumberValue(40));
     }
 
     [Fact]
@@ -49,19 +49,19 @@ public sealed class PivotCollapsedRowProjectionTests
         PivotTableRefreshService.Refresh(workbook, sheet, pivot);
         var command = CollapseFirstColumnItem(workbook, sheet, pivot);
 
-        Value(sheet, "E2").Should().Be(new TextValue("East"));
-        sheet.GetCell(CellAddress.Parse("E3", sheet.Id))?.Value.Should().BeNull();
-        Value(sheet, "F2").Should().Be(new TextValue("West"));
-        Value(sheet, "F3").Should().Be(new TextValue("Q1"));
-        Value(sheet, "G3").Should().Be(new TextValue("Q2"));
-        Value(sheet, "E4").Should().Be(new NumberValue(25));
-        Value(sheet, "F4").Should().Be(new NumberValue(20));
-        Value(sheet, "G4").Should().Be(new NumberValue(25));
-        Value(sheet, "H4").Should().Be(new NumberValue(70));
+        Value(sheet, "F3").Should().Be(new TextValue("East"));
+        (sheet.GetCell(CellAddress.Parse("F4", sheet.Id))?.Value ?? BlankValue.Instance).Should().BeOfType<BlankValue>();
+        Value(sheet, "G3").Should().Be(new TextValue("West"));
+        Value(sheet, "G4").Should().Be(new TextValue("Q1"));
+        Value(sheet, "H4").Should().Be(new TextValue("Q2"));
+        Value(sheet, "F5").Should().Be(new NumberValue(25));
+        Value(sheet, "G5").Should().Be(new NumberValue(20));
+        Value(sheet, "H5").Should().Be(new NumberValue(25));
+        Value(sheet, "I5").Should().Be(new NumberValue(70));
 
         command.Revert(new TestCommandContext(workbook));
-        Value(sheet, "F2").Should().Be(new TextValue("East"));
-        Value(sheet, "F3").Should().Be(new TextValue("Q2"));
+        Value(sheet, "G3").Should().Be(new TextValue("East"));
+        Value(sheet, "G4").Should().Be(new TextValue("Q2"));
     }
 
     [Fact]
@@ -72,16 +72,16 @@ public sealed class PivotCollapsedRowProjectionTests
         PivotTableRefreshService.Refresh(workbook, sheet, pivot);
         CollapseFirstColumnItem(workbook, sheet, pivot);
 
-        Value(sheet, "F2").Should().Be(new TextValue("East"));
-        sheet.GetCell(CellAddress.Parse("F3", sheet.Id))?.Value.Should().BeNull();
-        Value(sheet, "G2").Should().Be(new TextValue("West"));
-        Value(sheet, "G3").Should().Be(new TextValue("Q1"));
-        Value(sheet, "H3").Should().Be(new TextValue("Q2"));
-        Value(sheet, "I2").Should().Be(new TextValue("West Total"));
-        Value(sheet, "F4").Should().Be(new NumberValue(25));
-        Value(sheet, "F5").Should().Be(new NumberValue(4));
-        Value(sheet, "I4").Should().Be(new NumberValue(20));
-        Value(sheet, "I5").Should().Be(new NumberValue(5));
+        Value(sheet, "F3").Should().Be(new TextValue("East"));
+        (sheet.GetCell(CellAddress.Parse("F4", sheet.Id))?.Value ?? BlankValue.Instance).Should().BeOfType<BlankValue>();
+        Value(sheet, "G3").Should().Be(new TextValue("West"));
+        Value(sheet, "G4").Should().Be(new TextValue("Q1"));
+        Value(sheet, "H4").Should().Be(new TextValue("Q2"));
+        Value(sheet, "I3").Should().Be(new TextValue("West Total"));
+        Value(sheet, "F5").Should().Be(new NumberValue(25));
+        Value(sheet, "F6").Should().Be(new NumberValue(4));
+        Value(sheet, "I5").Should().Be(new NumberValue(20));
+        Value(sheet, "I6").Should().Be(new NumberValue(5));
     }
 
     [Fact]
@@ -105,16 +105,16 @@ public sealed class PivotCollapsedRowProjectionTests
             state.ItemIndex == 0 && state.Expanded == false && state.HideDetails == true);
         pivot.ColumnFields[0].ItemStates.Should().Contain(state =>
             state.ItemIndex == 1 && state.Expanded == false);
-        Value(sheet, "F2").Should().Be(new TextValue("East"));
-        Value(sheet, "G2").Should().Be(new TextValue("West"));
-        sheet.GetCell(CellAddress.Parse("F3", sheet.Id))?.Value.Should().BeNull();
-        sheet.GetCell(CellAddress.Parse("G3", sheet.Id))?.Value.Should().BeNull();
-        Value(sheet, "F4").Should().Be(new NumberValue(25));
-        Value(sheet, "F5").Should().Be(new NumberValue(4));
-        Value(sheet, "G4").Should().Be(new NumberValue(20));
-        Value(sheet, "G5").Should().Be(new NumberValue(5));
-        Value(sheet, "H4").Should().Be(new NumberValue(45));
-        Value(sheet, "H5").Should().Be(new NumberValue(9));
+        Value(sheet, "F3").Should().Be(new TextValue("East"));
+        Value(sheet, "G3").Should().Be(new TextValue("West"));
+        (sheet.GetCell(CellAddress.Parse("F4", sheet.Id))?.Value ?? BlankValue.Instance).Should().BeOfType<BlankValue>();
+        (sheet.GetCell(CellAddress.Parse("G4", sheet.Id))?.Value ?? BlankValue.Instance).Should().BeOfType<BlankValue>();
+        Value(sheet, "F5").Should().Be(new NumberValue(25));
+        Value(sheet, "F6").Should().Be(new NumberValue(4));
+        Value(sheet, "G5").Should().Be(new NumberValue(20));
+        Value(sheet, "G6").Should().Be(new NumberValue(5));
+        Value(sheet, "H5").Should().Be(new NumberValue(45));
+        Value(sheet, "H6").Should().Be(new NumberValue(9));
 
         collapse.Revert(new TestCommandContext(workbook));
         pivot.ColumnFields[0].ItemStates.Should().Equal(new PivotFieldItemState(0, Expanded: false, HideDetails: true));
@@ -129,9 +129,9 @@ public sealed class PivotCollapsedRowProjectionTests
             state.ItemIndex == 0 && state.Expanded == true && state.HideDetails == true);
         pivot.ColumnFields[0].ItemStates.Should().Contain(state =>
             state.ItemIndex == 1 && state.Expanded == true);
-        Value(sheet, "F2").Should().Be(new TextValue("East"));
-        Value(sheet, "F3").Should().Be(new TextValue("Q1"));
-        Value(sheet, "G3").Should().Be(new TextValue("Q2"));
+        Value(sheet, "F3").Should().Be(new TextValue("East"));
+        Value(sheet, "F4").Should().Be(new TextValue("Q1"));
+        Value(sheet, "G4").Should().Be(new TextValue("Q2"));
 
         expand.Revert(new TestCommandContext(workbook));
         pivot.ColumnFields[0].ItemStates.Should().Equal(new PivotFieldItemState(0, Expanded: false, HideDetails: true));
@@ -212,7 +212,7 @@ public sealed class PivotCollapsedRowProjectionTests
 
         outcome.Success.Should().BeTrue();
         Value(sheet, "D4").Should().Be(new TextValue("10-19"));
-        sheet.GetCell(CellAddress.Parse("E4", sheet.Id))?.Value.Should().BeNull();
+        (sheet.GetCell(CellAddress.Parse("E4", sheet.Id))?.Value ?? BlankValue.Instance).Should().BeOfType<BlankValue>();
         Value(sheet, "F4").Should().Be(new NumberValue(32));
         pivot.RowFields[0].ItemStates.Should().Contain(state => state.ItemIndex == 1 && state.Expanded == false);
         pivot.RowFields[0].ItemStates.Should().Contain(state => state.ItemIndex == 2 && state.Expanded == false);
