@@ -396,7 +396,8 @@ internal static partial class XlsxChartXmlWriter
                             : new XAttribute("sz", Math.Clamp((int)Math.Round(fontSize * 100), 600, 7200)),
                         entry.TextBold is { } bold ? new XAttribute("b", bold ? "1" : "0") : null,
                         entry.TextItalic is { } italic ? new XAttribute("i", italic ? "1" : "0") : null,
-                        ToTextRunPropertiesContent(entry.TextThemeColor, entry.TextColor, fontSize, drawingNs)))));
+                        ToTextRunPropertiesContent(entry.TextThemeColor, entry.TextColor, fontSize, drawingNs),
+                        ToLatinTypeface(entry.TextFontFamily, drawingNs)))));
     }
 
     private static XElement? ToManualLayoutXml(ChartManualLayoutModel? layout, XNamespace chartNs)
@@ -431,10 +432,13 @@ internal static partial class XlsxChartXmlWriter
     private static string ToChartLayoutDecimal(double value) =>
         value.ToString("0.###############", CultureInfo.InvariantCulture);
 
+    private static XElement? ToLatinTypeface(string? family, XNamespace drawingNs) =>
+        string.IsNullOrWhiteSpace(family) ? null : new XElement(drawingNs + "latin", new XAttribute("typeface", family));
+
     private static XElement? ToLegendTextProperties(ChartModel chart, XNamespace chartNs, XNamespace drawingNs)
     {
         if (chart.LegendTextColor is null && chart.LegendTextThemeColor is null && chart.LegendFontSize == 12
-            && chart.LegendBold is null && chart.LegendItalic is null)
+            && chart.LegendBold is null && chart.LegendItalic is null && string.IsNullOrWhiteSpace(chart.LegendFontFamily))
             return null;
 
         return new XElement(chartNs + "txPr",
@@ -446,7 +450,8 @@ internal static partial class XlsxChartXmlWriter
                         // R45-io-chart-datatable-legend-3-3: legend-wide Bold/Italic.
                         chart.LegendBold is { } bold ? new XAttribute("b", bold ? "1" : "0") : null,
                         chart.LegendItalic is { } italic ? new XAttribute("i", italic ? "1" : "0") : null,
-                        ToTextRunPropertiesContent(chart.LegendTextThemeColor, chart.LegendTextColor, chart.LegendFontSize, drawingNs)))));
+                        ToTextRunPropertiesContent(chart.LegendTextThemeColor, chart.LegendTextColor, chart.LegendFontSize, drawingNs),
+                        ToLatinTypeface(chart.LegendFontFamily, drawingNs)))));
     }
 
     private static XElement? ToDataLabelsXml(ChartModel chart, XNamespace chartNs, XNamespace drawingNs)

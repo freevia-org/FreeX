@@ -18,7 +18,7 @@ internal static class AvaloniaChartVisualFactory
         double width,
         double height)
     {
-        request = ChartDataTableLayoutPlanner.PrepareCategoryLabels(request);
+        request = ChartDataTableLayoutPlanner.PrepareCategoryLabels(request).WithTheme(theme);
         chart = request.Chart;
         var layout = ChartLayoutEngine.Layout(request.WithChartSize(width, height));
         var dataTable = AvaloniaChartDataTablePlan.TryCreate(chart, request, theme);

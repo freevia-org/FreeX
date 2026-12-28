@@ -11,6 +11,8 @@ This log tracks focused functionality and rendering checks of the Avalonia FreeX
 
 ## Executed checks
 
+- 2026-12-28: Avalonia chart legends honor authored Latin typefaces and workbook theme fonts, including individual-entry overrides. Legend measurement and PDF output use the resolved typeface. Focused Avalonia and workbook round-trip checks passed. Native Windows comparison remains open. No WPF tests ran.
+
 - 2026-12-28: The macOS Window menu lists visible workbook windows and restores a minimized window when selected. Bring All to Front raises visible, non-minimized workbooks and leaves the invoking window active. Focused Avalonia checks cover menu refresh, selection and hidden-window exclusion. Native menu presentation remains unverified.
 
 - 2026-12-28: Linked chart and axis titles render the current worksheet value with the authored text properties in Avalonia and PDF. Focused checks cover bold, italic, color, size, and rich-run overrides of title defaults. Native Windows comparison remains open. No WPF tests ran.

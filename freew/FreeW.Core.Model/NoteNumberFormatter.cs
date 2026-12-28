@@ -23,8 +23,25 @@ public static class NoteNumberFormatter
             NoteNumberFormat.LowerLetter => ToLetter(normalized, lower: true),
             NoteNumberFormat.UpperLetter => ToLetter(normalized, lower: false),
             NoteNumberFormat.Chicago => ToChicago(normalized),
+            NoteNumberFormat.DecimalZero => normalized.ToString("D2", CultureInfo.InvariantCulture),
+            NoteNumberFormat.Hex => normalized.ToString("X", CultureInfo.InvariantCulture),
+            NoteNumberFormat.Ordinal => ToOrdinal(normalized),
+            NoteNumberFormat.NumberInDash => "-" + normalized.ToString(CultureInfo.InvariantCulture) + "-",
+            NoteNumberFormat.None => string.Empty,
             _ => normalized.ToString(CultureInfo.InvariantCulture)
         };
+    }
+
+    private static string ToOrdinal(int value)
+    {
+        var suffix = value % 100 is 11 or 12 or 13 ? "th" : (value % 10) switch
+        {
+            1 => "st",
+            2 => "nd",
+            3 => "rd",
+            _ => "th"
+        };
+        return value.ToString(CultureInfo.InvariantCulture) + suffix;
     }
 
     /// <summary>

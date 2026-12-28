@@ -1678,6 +1678,12 @@ internal static class PaginationEngine
         if (remainder is null || ReferenceEquals(remainder, paragraph))
             return null;
 
+        // A footnote-reserve pass can split a paragraph outside the native paginator.
+        // Keep its line-break policy on both fragments for subsequent page passes.
+        remainder.MinOrphanLines = paragraph.MinOrphanLines;
+        remainder.MinWidowLines = paragraph.MinWidowLines;
+        remainder.KeepTogether = paragraph.KeepTogether;
+        remainder.KeepWithNext = paragraph.KeepWithNext;
         remainder.TextIndent = 0;
         remainder.BreakPageBefore = false;
         remainder.Margin = new Thickness(remainder.Margin.Left, 0, remainder.Margin.Right, remainder.Margin.Bottom);

@@ -5,6 +5,20 @@ namespace FreeW.App.Presentation.Tests;
 public sealed class HeaderFooterSemanticResolutionTests
 {
     [Fact]
+    public void StyleReferenceUsesPageResolverWithoutChangingLockedOrUnresolvedFields()
+    {
+        var context = new HeaderFooterFieldResolutionContext(
+            TextDocument.CreateEmpty(), "1", 2, 1, 2, ResolveStyleReference: _ => "Current heading");
+        var run = Run.ComplexFieldRun(" STYLEREF 1 ", "cached");
+        HeaderFooterVisualPlanner.ResolveFieldText(run, context).Should().Be("Current heading");
+        run.Text.Should().Be("cached");
+        HeaderFooterVisualPlanner.ResolveFieldText(run, context with { ResolveStyleReference = null })
+            .Should().Be("cached");
+        var locked = new Run("locked") { ComplexField = new ComplexField(" STYLEREF 1 ").WithLock(true) };
+        HeaderFooterVisualPlanner.ResolveFieldText(locked, context).Should().Be("locked");
+    }
+
+    [Fact]
     public void PagePicturesAndReferencesUseThePageContextWithoutChangingLockedFields()
     {
         var context = new HeaderFooterFieldResolutionContext(

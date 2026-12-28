@@ -1,10 +1,25 @@
 using FluentAssertions;
 using FreeX.App.Presentation.Charts;
+using FreeX.Core.Model;
 
 namespace FreeX.App.Presentation.Tests.Charts;
 
 public sealed class ChartLegendTextStyleTests
 {
+    [Fact]
+    public void FontFamily_ResolvesThemeAndEntryOverrides()
+    {
+        var theme = WorkbookTheme.Office.WithFonts("Major Face", "Minor Face");
+        var chart = new ChartModel { LegendFontFamily = "+mn-lt" };
+        ChartLegendTextStyle.FontFamily(chart, null, theme).Should().Be("Minor Face");
+        ChartLegendTextStyle.FontFamily(chart, new ChartLegendEntryModel(0, null, TextFontFamily: "+mj-lt"), theme)
+            .Should().Be("Major Face");
+        ChartLegendTextStyle.FontFamily(chart, new ChartLegendEntryModel(0, null, TextFontFamily: "Courier New"), theme)
+            .Should().Be("Courier New");
+        chart.LegendFontFamily = null;
+        ChartLegendTextStyle.FontFamily(chart, null, theme).Should().BeNull();
+    }
+
     [Fact]
     public void FitLabel_PreservesAnExactFitDespiteCoordinateRounding()
     {

@@ -19,7 +19,9 @@ internal readonly record struct HeaderFooterBandContext(
     string? PageNumberText,
     int PageCount,
     int SectionOrdinal = 1,
-    int SectionPageCount = 0);
+    int SectionPageCount = 0,
+    int PhysicalPageIndex = -1,
+    IReadOnlyList<int>? BlockPageIndices = null);
 
 /// <summary>
 /// Layout of one header/footer slot at a given width: the height its in-flow paragraphs occupy and
@@ -140,7 +142,8 @@ internal static class HeaderFooterBandRenderer
         bool isHeader,
         double widthDip,
         double maxHeightDip,
-        bool includeEmptyParagraphs = false)
+        bool includeEmptyParagraphs = false,
+        HeaderFooterBandContext? fieldContext = null)
     {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(slot);
@@ -148,7 +151,7 @@ internal static class HeaderFooterBandRenderer
             || (slot.IsEmpty && !(includeEmptyParagraphs && HasLayoutContent(slot))))
             return new HeaderFooterBandMetrics(0, []);
 
-        var context = new HeaderFooterBandContext(1, null, 1);
+        var context = fieldContext ?? new HeaderFooterBandContext(1, null, 1);
         var (inFlow, framed) = Partition(slot);
         var flowHeight = inFlow.Count == 0 && slot.Table is null
             ? 0
@@ -589,7 +592,7 @@ internal static class HeaderFooterBandRenderer
         return (inFlow, framed);
     }
 
-    private static FlowDocument BuildFlow(
+    internal static FlowDocument BuildFlow(
         TextDocument model,
         IReadOnlyList<ModelParagraph> paragraphs,
         FreeW.Core.Model.Table? table,
@@ -628,7 +631,9 @@ internal static class HeaderFooterBandRenderer
             hfSectionOrdinal: Math.Max(1, context.SectionOrdinal),
             hfSectionPageCount: context.SectionPageCount > 0 ? context.SectionPageCount : Math.Max(1, context.PageCount),
             inheritSourceStyles: true,
-            blocksOverride: blocks);
+            blocksOverride: blocks,
+            physicalPageIndex: context.PhysicalPageIndex,
+            blockPageIndices: context.BlockPageIndices);
 
         // Take the rendered document away from the (never shown) editor so it can be paginated.
         var flow = sub.Document;

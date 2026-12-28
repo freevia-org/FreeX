@@ -10126,6 +10126,11 @@ public static partial class DocxWriter
         NoteNumberFormat.LowerLetter => "lowerLetter",
         NoteNumberFormat.UpperLetter => "upperLetter",
         NoteNumberFormat.Chicago => "chicago",
+        NoteNumberFormat.DecimalZero => "decimalZero",
+        NoteNumberFormat.Hex => "hex",
+        NoteNumberFormat.Ordinal => "ordinal",
+        NoteNumberFormat.NumberInDash => "numberInDash",
+        NoteNumberFormat.None => "none",
         _ => "decimal"
     };
 
@@ -10449,6 +10454,23 @@ public static partial class DocxWriter
                     continue;
                 }
 
+                // A single structured contributor can be edited without discarding Word's
+                // unmodeled person metadata (for example Suffix or an extension attribute).
+                // Do not match people by position when the list shape changes.
+                if (existing.Count == 1 && before.Count == 1 && after.Count == 1
+                    && ((original.Name == B + "Author"
+                            && IsSinglePersonRole(existing[0]) && IsSinglePersonRole(before[0])
+                            && IsSinglePersonRole(after[0]))
+                        || (name == B + "NameList" && existing[0].Elements(B + "Person").Count() == 1
+                            && before[0].Elements(B + "Person").Count() == 1
+                            && after[0].Elements(B + "Person").Count() == 1)
+                        || (original.Name == B + "NameList" && name == B + "Person"
+                            && existing[0].HasElements && before[0].HasElements && after[0].HasElements)))
+                {
+                    OverlayChanges(existing[0], before[0], after[0]);
+                    continue;
+                }
+
                 if (existing.Count > 0)
                 {
                     existing[0].AddBeforeSelf(after.Select(element => new XElement(element)));
@@ -10466,6 +10488,10 @@ public static partial class DocxWriter
                 }
             }
         }
+
+        static bool IsSinglePersonRole(XElement role) =>
+            role.Elements(B + "NameList").Count() == 1
+            && role.Element(B + "NameList")!.Elements(B + "Person").Count() == 1;
 
         static void AddBibliographyField(XElement parent, string localName, string? value)
         {

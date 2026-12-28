@@ -57,7 +57,14 @@ public sealed class PasteDataValidationCommand : IWorkbookCommand
         _includedSourceRanges = includedSourceRanges;
     }
 
-    public CommandOutcome Apply(ICommandContext ctx)
+    public CommandOutcome Apply(ICommandContext ctx) => ApplyCore(ctx, captureUndo: true, sourceRulesOverride: null);
+
+    // A caller owning a single sheet-wide snapshot can batch several transfers without
+    // retaining a separate copy of the complete validation list for each transfer.
+    internal CommandOutcome ApplyWithoutUndo(ICommandContext ctx, IReadOnlyList<DataValidation> sourceRules) =>
+        ApplyCore(ctx, captureUndo: false, sourceRules);
+
+    private CommandOutcome ApplyCore(ICommandContext ctx, bool captureUndo, IReadOnlyList<DataValidation>? sourceRulesOverride)
     {
         if (_sourceRange.Start.Sheet != _sourceRange.End.Sheet || _destination.Sheet != _sheetId)
             return new CommandOutcome(false, "Paste validation source range or destination is invalid.");
@@ -74,9 +81,10 @@ public sealed class PasteDataValidationCommand : IWorkbookCommand
         if (CommandGuards.RejectIfProtected(targetSheet) is { } protectedOutcome)
             return protectedOutcome;
 
-        var sourceRules = _sourceValidations ?? sourceSheet!.DataValidations.Select(DataValidationCopySupport.CloneValidation).ToList();
-        var originals = targetSheet.DataValidations.ToList();
-        _previous = DataValidationListSnapshot.Capture(targetSheet);
+        var sourceRules = sourceRulesOverride ?? _sourceValidations ?? sourceSheet!.DataValidations
+            .Select(DataValidationCopySupport.CloneValidation).ToList();
+        var originals = captureUndo ? targetSheet.DataValidations.ToList() : null;
+        _previous = captureUndo ? DataValidationListSnapshot.Capture(targetSheet) : null;
         // When a full destination selection was supplied, clear overlapping rules across the
         // whole selection (matching the tiled-paste footprint below); otherwise fall back to the
         // single-anchor footprint sized to the copied source range, as before.
@@ -148,9 +156,9 @@ public sealed class PasteDataValidationCommand : IWorkbookCommand
         // it -- so the whole-list comparison decides the no-op completely, which is what r221 said
         // was missing for want of an `_added` list. It ignores Id because every clone above is
         // minted with a fresh one by design (DataValidation.CloneWithNewIdentity).
-        if (DataValidationListSnapshot.Unchanged(originals, targetSheet.DataValidations))
+        if (captureUndo && DataValidationListSnapshot.Unchanged(originals!, targetSheet.DataValidations))
         {
-            DataValidationListSnapshot.Restore(targetSheet, originals);
+            DataValidationListSnapshot.Restore(targetSheet, originals!);
             _previous = null;
             return new CommandOutcome(true, IsNoOp: true);
         }

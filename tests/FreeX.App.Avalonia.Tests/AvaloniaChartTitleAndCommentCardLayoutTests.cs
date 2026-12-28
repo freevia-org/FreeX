@@ -208,7 +208,8 @@ public sealed class AvaloniaChartTitleAndCommentCardLayoutTests
                 Type = ChartType.Column,
                 ShowLegend = true,
                 LegendBold = true,
-                LegendEntries = [new ChartLegendEntryModel(1, null, false, true, 17, new CellColor(210, 20, 40))],
+                LegendFontFamily = "+mn-lt",
+                LegendEntries = [new ChartLegendEntryModel(1, null, false, true, 17, new CellColor(210, 20, 40), TextFontFamily: "Courier New")],
             };
             var request = new ChartLayoutRequest
             {
@@ -226,6 +227,8 @@ public sealed class AvaloniaChartTitleAndCommentCardLayoutTests
                 .Render(ChartLayoutEngine.Layout(request), 380, 240);
             var first = canvas.Children.OfType<TextBlock>().Single(item => item.Text == "First");
             var second = canvas.Children.OfType<TextBlock>().Single(item => item.Text == "Second");
+            first.FontFamily.Name.Should().Be(WorkbookTheme.Office.MinorFontName);
+            second.FontFamily.Name.Should().Be("Courier New");
             first.FontWeight.Should().Be(FontWeight.Bold);
             second.FontWeight.Should().Be(FontWeight.Normal);
             second.FontStyle.Should().Be(FontStyle.Italic);
