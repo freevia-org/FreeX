@@ -39,7 +39,7 @@ $allowedActionPins = @{
     "actions/download-artifact" = "3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c"
     "actions/setup-dotnet" = "0f4a354dd5547a28c70b7853dbd95d5b67886e73"
     "actions/upload-artifact" = "cf430e030ddbb5b0abf93d22962f4752f3646cd9"
-    "azure/login" = "a641126d1b8aa4d1fa005f4f92df94a3a4c4c906"
+    "azure/login" = "dd104cccd42cbd608de2c6d3d0c5822097a29b4e"
     "github/codeql-action/init" = "536ab0cf61cdc964bbc218ac93b5274e7c297b2c"
     "github/codeql-action/analyze" = "536ab0cf61cdc964bbc218ac93b5274e7c297b2c"
 }
