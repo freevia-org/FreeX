@@ -5,6 +5,23 @@ namespace FreeW.Core.Model.Tests;
 public sealed class RichTableConversionTests
 {
     [Fact]
+    public void DelimitersInsideFieldResultsDoNotSplitTheField()
+    {
+        var paragraph = new Paragraph();
+        var field = new ComplexField(" CITATION Smith ");
+        paragraph.Runs.Add(new Run("Smith, Jones") { ComplexField = field });
+        paragraph.Runs.Add(new Run(",next"));
+
+        var table = TextTableConvert.TextToTable([paragraph], ',');
+
+        Assert.Equal(2, table.Rows[0].Cells.Count);
+        var first = table.Rows[0].Cells[0].Paragraphs[0];
+        Assert.Equal("Smith, Jones", first.PlainText);
+        Assert.Equal(field, Assert.Single(first.Runs).ComplexField);
+        Assert.Equal("next", table.Rows[0].Cells[1].PlainText);
+    }
+
+    [Fact]
     public void TextTableRoundTripPreservesRunFormattingAndParagraphStyle()
     {
         var paragraph = new Paragraph { StyleId = "Heading1" };
