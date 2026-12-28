@@ -244,6 +244,57 @@ public sealed class LegacyXlsSaveRoundTripTests
         result.Warnings.Should().ContainSingle(warning => warning.StartsWith("[xls-save]", StringComparison.Ordinal));
     }
 
+    [Theory]
+    [InlineData("conditional format")]
+    [InlineData("data validation")]
+    [InlineData("drawing")]
+    public void Save_WarnsWhenAnExistingUnsupportedFeatureChangesWithoutChangingTheCount(string feature)
+    {
+        var adapter = new LegacyXlsFileAdapter();
+        var workbook = adapter.Load(new MemoryStream(BuildXlsWithRulesAndShape()));
+        var sheet = workbook.Sheets[0];
+        sheet.ConditionalFormats.Should().ContainSingle();
+        sheet.DataValidations.Should().ContainSingle();
+        sheet.DrawingShapes.Should().ContainSingle();
+
+        switch (feature)
+        {
+            case "conditional format":
+                sheet.ConditionalFormats[0].Value1 = "20";
+                break;
+            case "data validation":
+                sheet.DataValidations[0].Formula1 = "Other,Closed";
+                break;
+            case "drawing":
+                sheet.DrawingShapes[0].Width += 10;
+                break;
+        }
+
+        SaveToBytes(adapter, workbook, out var result);
+
+        result.Warnings.Should().ContainSingle(warning => warning.StartsWith("[xls-save]", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Save_CellEditWithUnchangedUnsupportedFeatures_DoesNotWarn()
+    {
+        var adapter = new LegacyXlsFileAdapter();
+        var workbook = adapter.Load(new MemoryStream(BuildXlsWithRulesAndShape()));
+        var sheet = workbook.Sheets[0];
+        sheet.ConditionalFormats.Should().ContainSingle();
+        sheet.DataValidations.Should().ContainSingle();
+        sheet.DrawingShapes.Should().ContainSingle();
+        sheet.SetCell(new ModelCellAddress(sheet.Id, 1, 1), new TextValue("changed"));
+
+        var saved = SaveToBytes(adapter, workbook, out var result);
+
+        result.Warnings.Should().BeEmpty();
+        var reloaded = adapter.Load(new MemoryStream(saved)).Sheets[0];
+        reloaded.ConditionalFormats.Should().ContainSingle();
+        reloaded.DataValidations.Should().ContainSingle();
+        reloaded.DrawingShapes.Should().ContainSingle();
+    }
+
     [Fact]
     public void Save_FormulaBiffCannotStore_KeepsValueAndWarns()
     {
@@ -408,6 +459,25 @@ public sealed class LegacyXlsSaveRoundTripTests
         one.CreateRow(0).CreateCell(0).SetCellValue("first sheet");
         hssf.CreateSheet("Two").CreateRow(0).CreateCell(0).SetCellValue("second sheet");
         hssf.CreateSheet("Three").CreateRow(0).CreateCell(0).SetCellValue("third sheet");
+        return WriteHssf(hssf);
+    }
+
+    private static byte[] BuildXlsWithRulesAndShape()
+    {
+        using var hssf = new HSSFWorkbook();
+        var sheet = (HSSFSheet)hssf.CreateSheet("Sheet1");
+        sheet.CreateRow(0).CreateCell(0).SetCellValue("original");
+        var helper = sheet.GetDataValidationHelper();
+        var validation = helper.CreateValidation(
+            helper.CreateExplicitListConstraint(["Open", "Closed"]),
+            new CellRangeAddressList(1, 2, 0, 0));
+        sheet.AddValidationData(validation);
+        var formats = sheet.SheetConditionalFormatting;
+        var rule = formats.CreateConditionalFormattingRule(ComparisonOperator.GreaterThan, "10");
+        formats.AddConditionalFormatting([new CellRangeAddress(1, 2, 1, 1)], rule);
+        var shape = ((HSSFPatriarch)sheet.CreateDrawingPatriarch())
+            .CreateSimpleShape(new HSSFClientAnchor(32, 64, 800, 220, 1, 3, 4, 6));
+        shape.ShapeType = HSSFSimpleShape.OBJECT_TYPE_OVAL;
         return WriteHssf(hssf);
     }
 
