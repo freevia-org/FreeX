@@ -27,6 +27,9 @@ public enum GradientKind
     Radial = 1
 }
 
+/// <summary>DrawingML fill-to-rectangle in normalized shape coordinates.</summary>
+public readonly record struct GradientFocusRect(double Left, double Top, double Right, double Bottom);
+
 /// <summary>
 /// Discriminated fill type for a <see cref="SlideShape"/>.
 /// </summary>
@@ -59,6 +62,7 @@ public abstract class ShapeFill
         /// <summary>Gradient angle in degrees for linear gradients (0 = left→right, 90 = top→bottom).
         /// Stored as the OOXML ang value / 60000. Ignored for radial gradients.</summary>
         public double AngleDegrees { get; }
+        public GradientFocusRect? FocusRect { get; }
 
         // ── Back-compat convenience accessors ──────────────────────────────────────
 
@@ -70,11 +74,13 @@ public abstract class ShapeFill
 
         // ── Multi-stop constructor (primary) ───────────────────────────────────────
 
-        public Gradient(IReadOnlyList<GradientStop> stops, GradientKind kind = GradientKind.Linear, double angleDegrees = 90)
+        public Gradient(IReadOnlyList<GradientStop> stops, GradientKind kind = GradientKind.Linear, double angleDegrees = 90,
+            GradientFocusRect? focusRect = null)
         {
             Stops = stops ?? throw new ArgumentNullException(nameof(stops));
             Kind = kind;
             AngleDegrees = angleDegrees;
+            FocusRect = focusRect;
         }
 
         // ── Back-compat 2-stop constructor ─────────────────────────────────────────
