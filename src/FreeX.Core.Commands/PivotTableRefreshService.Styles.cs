@@ -95,9 +95,9 @@ public static partial class PivotTableRefreshService
             })
             : null;
 
-        var bodyStart = HasLoadedNativePivotLocation(pivotTable)
-            ? pivotTable.TargetRange.Start
-            : GetPivotBodyStart(pivotTable);
+        // TargetRange starts at the Filters area for every pivot (a loaded Excel pivot's location is
+        // widened to include it on read), so the body always starts below that area.
+        var bodyStart = GetPivotBodyStart(pivotTable);
         var pageFieldRows = GetPageFieldRowSpan(pivotTable);
         var pageFieldEndRow = pageFieldRows == 0 ? 0 : pivotTable.TargetRange.Start.Row + pageFieldRows - 1;
         var headerEndRow = GetStyledPivotHeaderEndRow(sheet, pivotTable, bodyStart);
@@ -153,7 +153,9 @@ public static partial class PivotTableRefreshService
 
             if (row < bodyStart.Row)
             {
-                if (pageFieldRows > 0 && row <= pageFieldEndRow)
+                // A workbook opened from Excel keeps its own Filters-area formatting: painting the
+                // header fill there on load would be saved into a file Excel wrote without it.
+                if (pageFieldRows > 0 && row <= pageFieldEndRow && !preserveExistingVisualStyles)
                     ApplyPivotVisualStyle(workbook, cell, headerStyle, preserveExistingVisualStyles);
                 continue;
             }

@@ -365,12 +365,7 @@ internal static partial class XlsxPivotTableWriter
             // purely by ShowClassicLayout, not hardcoded per layout.
             PivotReportLayoutAttributes(pivot.ReportLayout).Where(a => a.Name.LocalName != "gridDropZones"),
             new XAttribute("gridDropZones", pivot.ShowClassicLayout ? "1" : "0"),
-            new XElement(
-                workbookNs + "location",
-                new XAttribute("ref", (pivot.LastRenderedRange ?? pivot.TargetRange).ToString()),
-                new XAttribute("firstDataCol", Math.Max(0, pivot.FirstDataColumn).ToString(CultureInfo.InvariantCulture)),
-                new XAttribute("firstDataRow", Math.Max(0, pivot.FirstDataRow).ToString(CultureInfo.InvariantCulture)),
-                new XAttribute("firstHeaderRow", Math.Max(0, pivot.FirstHeaderRow).ToString(CultureInfo.InvariantCulture))),
+            ToPivotLocationXml(pivot, workbookNs),
             ToPivotFieldsXml(pivot, pivotCache, calculatedFieldIndexes, workbookNs),
             ToPivotFieldCollectionXml("rowFields", pivot.RowFields, workbookNs),
             ToPivotFieldCollectionXml("colFields", pivot.ColumnFields, workbookNs),
@@ -687,6 +682,46 @@ internal static partial class XlsxPivotTableWriter
     // Excel's report filter: "Select Multiple Items" (multipleItemSelectionAllowed) hides the unchecked
     // items (h="1") and leaves pageField@item off; a single pick lists every item unhidden and points
     // pageField@item at it.
+    /// <summary>
+    /// Writes the location the way Excel does: ref covers the report body only, and a Filters area
+    /// above it is described by rowPageCount / colPageCount (it sits one blank row above the body).
+    /// FreeX's TargetRange starts at the Filters area, so that part is taken off the ref here; the
+    /// reader adds it back (see XlsxPivotTableReader.IncludeReportFilterArea).
+    /// </summary>
+    private static XElement ToPivotLocationXml(PivotTableModel pivot, XNamespace workbookNs)
+    {
+        var rendered = pivot.LastRenderedRange ?? pivot.TargetRange;
+        var (pageRows, pageColumns) = ReportFilterAreaSize(pivot);
+        var bodyStartRow = pivot.TargetRange.Start.Row + pageRows + 1;
+        var hasFilterArea = pageRows > 0 && rendered.End.Row >= bodyStartRow && rendered.Start.Row < bodyStartRow;
+        var locationRange = hasFilterArea
+            ? new GridRange(new CellAddress(rendered.Start.Sheet, bodyStartRow, rendered.Start.Col), rendered.End)
+            : rendered;
+        return new XElement(
+            workbookNs + "location",
+            new XAttribute("ref", locationRange.ToString()),
+            new XAttribute("firstDataCol", Math.Max(0, pivot.FirstDataColumn).ToString(CultureInfo.InvariantCulture)),
+            new XAttribute("firstDataRow", Math.Max(0, pivot.FirstDataRow).ToString(CultureInfo.InvariantCulture)),
+            new XAttribute("firstHeaderRow", Math.Max(0, pivot.FirstHeaderRow).ToString(CultureInfo.InvariantCulture)),
+            hasFilterArea ? new XAttribute("rowPageCount", pageRows.ToString(CultureInfo.InvariantCulture)) : null,
+            hasFilterArea ? new XAttribute("colPageCount", pageColumns.ToString(CultureInfo.InvariantCulture)) : null);
+    }
+
+    // Mirrors PivotTableRefreshService's Filters-area layout (page wrap, over-then-down order).
+    private static (uint Rows, uint Columns) ReportFilterAreaSize(PivotTableModel pivot)
+    {
+        var count = pivot.PageFields.Count(field => !field.IsUnplacedFilterField);
+        if (count == 0)
+            return (0, 0);
+
+        var wrap = Math.Max(0, pivot.PageWrap);
+        var perLine = wrap <= 0 ? count : Math.Min(count, wrap);
+        var lines = (int)Math.Ceiling(count / (double)perLine);
+        return pivot.PageOverThenDown
+            ? ((uint)lines, (uint)perLine)
+            : ((uint)perLine, (uint)lines);
+    }
+
     internal static bool IsMultiItemPageField(PivotFieldModel field) =>
         field.MultipleItemSelectionAllowed == true || field.SelectedItems is { Count: > 1 };
 

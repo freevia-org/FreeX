@@ -83,6 +83,12 @@ public static class StructuredTableStyleBandingResolver
         if (ResolveThemeBanding(styleName, theme) is { } themed)
             return themed;
 
+        // Excel's Medium 9-14 (Medium 9 is the blue one many workbooks use): accent header with
+        // white bold text, rows banded in the accent at tint 0.6 and 0.8, and thin white lines
+        // between cells -- always drawn from the workbook's own theme accents.
+        if (TryResolveSequentialAccentStyle(styleName, "TableStyleMedium", firstThemedIndex: 9, out var bandedSlot))
+            return CreateThemedBandedMediumBanding(theme, bandedSlot);
+
         if (TryResolveFamily(styleName, out var family, out var index))
             return ResolveFromAccentPalette(family, index);
 
@@ -217,6 +223,59 @@ public static class StructuredTableStyleBandingResolver
             // Excel's Medium 2-7: thin horizontal lines and table edges in the accent at tint 0.4.
             Border: theme.ResolveColor(slot, 0.4),
             HorizontalBorders: true);
+
+    private static StructuredTableStyleBanding CreateThemedBandedMediumBanding(
+        WorkbookTheme theme,
+        WorkbookThemeColorSlot slot) =>
+        new(
+            HeaderFill: theme.ResolveColor(slot),
+            OddRowFill: TableStyleTint(theme.GetColor(slot), 0.6),
+            EvenRowFill: TableStyleTint(theme.GetColor(slot), 0.8),
+            HeaderFontColor: CellColor.White,
+            BodyFill: TableStyleTint(theme.GetColor(slot), 0.8),
+            Border: CellColor.White);
+
+    /// <summary>
+    /// Excel tints table-style colours in floating-point HSL and rounds, unlike cell fills (which use
+    /// the integer 0..240 HLS scale): accent 4F81BD at tint 0.6 paints B9CDE5 in a table band, as
+    /// Excel writes it when such cells are pasted outside the table.
+    /// </summary>
+    private static CellColor TableStyleTint(CellColor color, double tint)
+    {
+        double r = color.R / 255.0, g = color.G / 255.0, b = color.B / 255.0;
+        var max = Math.Max(r, Math.Max(g, b));
+        var min = Math.Min(r, Math.Min(g, b));
+        var lightness = (max + min) / 2;
+        var delta = max - min;
+        var saturation = delta == 0 ? 0 : delta / (1 - Math.Abs(2 * lightness - 1));
+        double hue = 0;
+        if (delta != 0)
+        {
+            hue = max == r ? ((g - b) / delta) % 6
+                : max == g ? (b - r) / delta + 2
+                : (r - g) / delta + 4;
+            hue *= 60;
+            if (hue < 0)
+                hue += 360;
+        }
+
+        lightness = tint < 0 ? lightness * (1 + tint) : lightness * (1 - tint) + tint;
+        var chroma = (1 - Math.Abs(2 * lightness - 1)) * saturation;
+        var x = chroma * (1 - Math.Abs(hue / 60 % 2 - 1));
+        var m = lightness - chroma / 2;
+        var (r1, g1, b1) = hue switch
+        {
+            < 60 => (chroma, x, 0.0),
+            < 120 => (x, chroma, 0.0),
+            < 180 => (0.0, chroma, x),
+            < 240 => (0.0, x, chroma),
+            < 300 => (x, 0.0, chroma),
+            _ => (chroma, 0.0, x),
+        };
+        return new CellColor(ToByte(r1 + m), ToByte(g1 + m), ToByte(b1 + m));
+
+        static byte ToByte(double value) => (byte)Math.Clamp(Math.Round(value * 255, MidpointRounding.AwayFromZero), 0, 255);
+    }
 
     private static StructuredTableStyleBanding CreateThemedLightBanding(
         WorkbookTheme theme,
