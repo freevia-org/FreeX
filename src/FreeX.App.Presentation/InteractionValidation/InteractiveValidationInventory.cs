@@ -525,7 +525,7 @@ public static class InteractiveValidationInventory
     [
         .. new[] { "H", "N", "O", "S", "A", "P", "E", "I", "R", "C", "D", "T", "Z" }
             .Select(command => new[] { "F", command }),
-        ["J", "A"], ["J", "D"], ["J", "C"], ["J", "F"], ["J", "S"], ["J", "P"],
+        ["J", "T"], ["J", "Y"], ["J", "C"], ["J", "F"], ["J", "S"], ["J", "P"],
         ["N", "SH", "R"], ["N", "CH"],
         ["M", "U"], ["M", "O"],
         ["P", "M"], ["P", "O"], ["P", "SZ"], ["P", "R"],

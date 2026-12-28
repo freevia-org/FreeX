@@ -129,6 +129,18 @@ public sealed partial class MainWindow
             UiText.Format("PivotLoc_ReportLayoutStatus", PivotOptionsPlanner.GetReportLayoutLabel(next)));
     }
 
+    /// <summary>Design ▸ Grand Totals / Subtotals / Report Layout / Blank Rows menu items, as in Excel.</summary>
+    private void ApplyPivotDesignMenuItem(string commandId)
+    {
+        if (!TryBeginPivotOption(out var pivot) ||
+            PivotDesignMenuPlanner.Apply(commandId, PivotOptionsPlanner.CaptureDesignValues(pivot!)) is not { } options)
+        {
+            return;
+        }
+
+        ApplyPivotApplicationPlan(PlanPivotDesignOptions(pivot!, options));
+    }
+
     // ── Design ▸ Style Options ──────────────────────────────────────────────────
 
     /// <summary>Banded Rows — toggles <see cref="PivotTableModel.ShowRowStripes"/> on the active pivot.</summary>
