@@ -88,6 +88,10 @@ public partial class MainWindow
 
     internal void SetFormulaEditCellForTest(CellAddress address) => _formulaEditCell = address;
 
+    /// <summary>Runs what the Formula Bar's GotKeyboardFocus handler runs. A test window on a
+    /// non-interactive desktop (CI) may never receive keyboard focus, so the event doesn't fire.</summary>
+    internal void BeginFormulaBarEditForTest() => CaptureFormulaEditCell();
+
     internal void SetCurrentSheetForFormulaPointForTest(SheetId sheetId) => _currentSheetId = sheetId;
 
     internal FormulaRangeEditingSession FormulaRangeEditingSessionForTest => _formulaRangeEditingSession;
