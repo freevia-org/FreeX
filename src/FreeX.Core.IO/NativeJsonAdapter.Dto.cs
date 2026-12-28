@@ -1056,6 +1056,9 @@ public sealed partial class NativeJsonAdapter
         public double FontSize { get; set; } = 11;
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
         public CellFontScheme FontScheme { get; set; } = CellFontScheme.None;
+        /// <summary>The named cell style the cell is based on (see CellStyle.ParentStyleName).</summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? ParentStyleName { get; set; }
         // Not JsonIgnore(WhenWritingDefault): the business default is 1 (not the CLR default of 0
         // that attribute checks against), so that condition would never actually suppress anything.
         public int Charset { get; set; } = 1;
