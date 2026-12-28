@@ -1225,9 +1225,22 @@ public partial class MainWindow
         // the active cell. Ctrl+Period must advance from the active cell itself.
         var currentCorner = GetActiveSelectionCell() ?? range.Start;
         var nextCorner = SelectionCornerNavigator.GetNextCorner(range, currentCorner);
+        var cycleCornerSheet = _workbook.GetSheet(_currentSheetId);
+        if (cycleCornerSheet is { IsProtected: true })
+        {
+            // Ctrl+Period must not move the active cell onto a locked corner when
+            // the sheet only permits selecting unlocked cells. Try each corner once.
+            var candidate = nextCorner;
+            while (!CommandGuards.CanSelectCell(_workbook, cycleCornerSheet, candidate))
+            {
+                candidate = SelectionCornerNavigator.GetNextCorner(range, candidate);
+                if (candidate == nextCorner)
+                    return;
+            }
+            nextCorner = candidate;
+        }
         _selectionAnchor = nextCorner;
         _selectionCursor = nextCorner;
-        var cycleCornerSheet = _workbook.GetSheet(_currentSheetId);
         if (cycleCornerSheet is not null)
         {
             cycleCornerSheet.ActiveRow = nextCorner.Row;
