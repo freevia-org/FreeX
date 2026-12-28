@@ -5,6 +5,31 @@ namespace FreeW.Core.Model.Tests;
 public sealed class RichTableConversionTests
 {
     [Fact]
+    public void TableToTextIncludesNestedTablesInReadingOrder()
+    {
+        var outer = Table.Create(1, 2);
+        var cell = outer.Rows[0].Cells[0];
+        cell.Paragraphs.Clear();
+        cell.Paragraphs.Add(new Paragraph("before"));
+        cell.Paragraphs.Add(new Paragraph("after"));
+        var nested = Table.Create(2, 2);
+        nested.Rows[0].Cells[0] = new TableCell("a");
+        nested.Rows[0].Cells[1] = new TableCell("b");
+        nested.Rows[1].Cells[0] = new TableCell("c");
+        nested.Rows[1].Cells[1] = new TableCell("d");
+        var deep = Table.Create(1, 1);
+        deep.Rows[0].Cells[0] = new TableCell("deep");
+        nested.Rows[0].Cells[0].NestedTables.Add(deep);
+        nested.Rows[0].Cells[0].NestedTableParagraphOffsets.Add(1);
+        cell.NestedTables.Add(nested);
+        cell.NestedTableParagraphOffsets.Add(1);
+        outer.Rows[0].Cells[1] = new TableCell("right");
+
+        var line = Assert.Single(TextTableConvert.TableToText(outer, ';'));
+        Assert.Equal("before\na\ndeep;b\nc;d\nafter;right", line.PlainText);
+    }
+
+    [Fact]
     public void DelimitersInsideFieldResultsDoNotSplitTheField()
     {
         var paragraph = new Paragraph();
