@@ -175,7 +175,7 @@ internal static partial class XlsxPivotTableReader
         IReadOnlyDictionary<int, string> numberFormatCatalog,
         out PendingPivotTableModel pivotTable)
     {
-        pivotTable = new PendingPivotTableModel("", 0, "", "", "", pivotPath, null, null, null, true, 1, 1, 1, false, PivotSubtotalPlacement.Bottom, true, true, true, true, false, PivotReportLayout.Tabular, 1, "PivotStyleLight16", true, true, false, false, true, true, true, false, false, false, false, false, 0, true, true, false, true, true, true, false, true, true, true, true, true, true, false, false, null, null, null, null, null, null, false, [], [], [], [], [], [], [], [], []);
+        pivotTable = new PendingPivotTableModel("", 0, "", "", "", pivotPath, null, null, null, true, 1, 1, 1, false, PivotSubtotalPlacement.Bottom, true, true, true, true, false, PivotReportLayout.Tabular, 1, "PivotStyleLight16", true, true, false, false, true, true, true, false, false, false, false, false, 0, true, true, false, true, true, true, false, true, true, true, true, true, true, false, false, null, null, null, null, null, null, null, null, false, [], [], [], [], [], [], [], [], []);
         var root = pivotXml.Root;
         if (root is null)
             return false;
@@ -267,7 +267,9 @@ internal static partial class XlsxPivotTableReader
             // OOXML flag, so read it from any field (legacy fallback to blankLineAfterItems).
             ReadX14FillDownLabels(firstPivotFieldElement, workbookNs)
                 ?? ReadFreeXTableBool(root, workbookNs, "repeatItemLabels")
-                ?? XlsxXmlAttributeReader.ReadBoolAttribute(root, "repeatItemLabels", defaultValue: true),
+                // With none of these, "Repeat All Item Labels" is off: Excel writes fillDownLabels
+                // only when it is on, and FreeX saves mark it either way.
+                ?? XlsxXmlAttributeReader.ReadBoolAttribute(root, "repeatItemLabels", defaultValue: false),
             ReadAnyPivotFieldBool(root, workbookNs, "insertBlankRow")
                 ?? XlsxXmlAttributeReader.ReadBoolAttribute(root, "blankLineAfterItems"),
             ReadPivotReportLayout(root),
@@ -314,6 +316,8 @@ internal static partial class XlsxPivotTableReader
             ReadFreeXTableText(root, workbookNs, "altTextDescription") ?? root.Attribute("altTextSummary")?.Value,
             root.Attribute("dataCaption")?.Value,
             root.Attribute("grandTotalCaption")?.Value,
+            root.Attribute("rowHeaderCaption")?.Value,
+            root.Attribute("colHeaderCaption")?.Value,
             root.Attribute("missingCaption")?.Value,
             root.Attribute("errorCaption")?.Value,
             XlsxXmlAttributeReader.ReadBoolAttribute(root, "fieldListSortAscending"),

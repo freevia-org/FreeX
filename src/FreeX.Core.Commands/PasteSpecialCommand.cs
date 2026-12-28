@@ -70,6 +70,10 @@ public sealed class PasteSpecialCellsCommand : IWorkbookCommand, IEstimatesMemor
 
     public string Label => "Paste Special";
 
+    // A repeated source cell has a different formula offset in each destination tile.
+    internal GridRange TiledFormulaSourceRange { get; init; }
+    internal string? TiledFormulaSheetName { get; init; }
+
     /// <summary>Full-format paste requires permission even when the styles happen to match.</summary>
     internal bool RequiresFormatCellsPermission { get; init; }
 
@@ -177,6 +181,8 @@ public sealed class PasteSpecialCellsCommand : IWorkbookCommand, IEstimatesMemor
 
         if (CommandGuards.RejectIfSplitsArray(sheet, cells.Select(c => c.Address), allowDynamicSpillMemberWrite: true) is { } splitsArrayRejection)
             return splitsArrayRejection;
+        if (CommandGuards.RejectIfWritesIntoPivot(sheet, cells.Select(c => c.Address)) is { } pivotRejection)
+            return pivotRejection;
 
         _headerRename = TableHeaderRenameTransaction.Capture(ctx, cells.Select(c => c.Address));
         _snapshot = [];
@@ -279,7 +285,7 @@ public sealed class PasteSpecialCellsCommand : IWorkbookCommand, IEstimatesMemor
                     continue;
                 }
 
-                if (TryBuildCell(workbook, sheet, destination, sourceCell, out var cell))
+                if (TryBuildCell(workbook, sheet, destination, sourceAddress, sourceCell, out var cell))
                     yield return (destination, cell, sourceAddress);
                 else if (OperationHyperlinks is not null)
                     yield return (destination, null, sourceAddress);
@@ -301,7 +307,7 @@ public sealed class PasteSpecialCellsCommand : IWorkbookCommand, IEstimatesMemor
                     (int)_destination.Row - (int)_sourceRange.Start.Row,
                     (int)_destination.Col - (int)_sourceRange.Start.Col);
 
-            if (TryBuildCell(workbook, sheet, destination, sourceCell, out var cell))
+            if (TryBuildCell(workbook, sheet, destination, sourceAddress, sourceCell, out var cell))
                 yield return (destination, cell, sourceAddress);
             else if (OperationHyperlinks is not null)
                 yield return (destination, null, sourceAddress);
@@ -317,7 +323,7 @@ public sealed class PasteSpecialCellsCommand : IWorkbookCommand, IEstimatesMemor
     /// is an error value, the destination is instead updated to that error (errors propagate through
     /// arithmetic, unlike text).
     /// </summary>
-    private bool TryBuildCell(Workbook workbook, Sheet sheet, CellAddress destination, Cell sourceCell, out Cell cell)
+    private bool TryBuildCell(Workbook workbook, Sheet sheet, CellAddress destination, CellAddress sourceAddress, Cell sourceCell, out Cell cell)
     {
         if (_options.Operation == PasteSpecialOperation.None)
         {
@@ -343,8 +349,37 @@ public sealed class PasteSpecialCellsCommand : IWorkbookCommand, IEstimatesMemor
         }
 
         existing.Value = result;
+        var formulaSource = sourceCell;
+        if (_tiledDestinations is not null && _options.CombineSourceFormulas &&
+            sourceCell.FormulaText is { } sourceFormula)
+        {
+            // Each tile has its own origin, including when the copied block is transposed.
+            RewriteOperation offset;
+            if (_options.Transpose)
+            {
+                var range = TiledFormulaSourceRange;
+                var tileRow = destination.Row - (sourceAddress.Col - range.Start.Col);
+                var tileCol = destination.Col - (sourceAddress.Row - range.Start.Row);
+                offset = new PasteTransposeOp(range.Start.Row, range.Start.Col, tileRow, tileCol)
+                {
+                    SourceEndRow = range.End.Row,
+                    SourceEndCol = range.End.Col
+                };
+            }
+            else
+            {
+                offset = new PasteOffsetOp(
+                    (int)destination.Row - (int)sourceAddress.Row,
+                    (int)destination.Col - (int)sourceAddress.Col);
+            }
+
+            formulaSource = sourceCell.Clone();
+            formulaSource.FormulaText = FormulaRewriter.Rewrite(sourceFormula, offset, TiledFormulaSheetName ?? sheet.Name)
+                ?? sourceFormula;
+        }
+
         existing.FormulaText = _options.CombineFormulas
-            ? BuildCombinedFormula(existingCell?.FormulaText, existingCell?.Value, sourceCell, _options.Operation, _options.CombineSourceFormulas)
+            ? BuildCombinedFormula(existingCell?.FormulaText, existingCell?.Value, formulaSource, _options.Operation, _options.CombineSourceFormulas)
             : null;
         if (_options.ContentKind == PasteSpecialContentKind.ValuesAndNumberFormats)
             existing.StyleId = MergeNumberFormat(workbook, existing.StyleId, sourceCell.StyleId);

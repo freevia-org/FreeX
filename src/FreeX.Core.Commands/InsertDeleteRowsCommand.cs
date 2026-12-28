@@ -80,6 +80,9 @@ public sealed class InsertRowsCommand : IWorkbookCommand, IAffectedCellsCommand,
         var shiftRegion = new CellShiftRegion(_beforeRow, Model.CellAddress.MaxRow, 1u, Model.CellAddress.MaxCol);
         if (CommandGuards.RejectIfSplitsArray(sheet, InsertCellsCommand.ArrayMembersWithinShiftRegion(sheet, shiftRegion, includeDynamicSpills: false)) is { } splitsArrayRejection)
             return splitsArrayRejection;
+        // Excel moves or deletes a pivot report as a whole, and refuses to split one.
+        if (CommandGuards.RejectIfSplitsPivot(sheet, new GridRange(new CellAddress(sheet.Id, shiftRegion.StartRow, shiftRegion.StartCol), new CellAddress(sheet.Id, shiftRegion.EndRow, shiftRegion.EndCol))) is { } pivotRejection)
+            return pivotRejection;
         if (CommandGuards.RejectIfStructuralEditSplitsDataTable(sheet, true, _beforeRow, _beforeRow, isInsert: true) is { } dataTableRejection)
             return dataTableRejection;
 

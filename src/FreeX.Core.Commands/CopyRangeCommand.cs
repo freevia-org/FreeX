@@ -125,6 +125,8 @@ public sealed class CopyRangeCommand : IWorkbookCommand, IAffectedCellsCommand, 
 
         if (CommandGuards.RejectIfSplitsArray(sheet, destinationCells, allowDynamicSpillMemberWrite: true) is { } splitsArrayRejection)
             return splitsArrayRejection;
+        if (CommandGuards.RejectIfWritesIntoPivot(sheet, destinationCells) is { } pivotRejection)
+            return pivotRejection;
 
         _headerRename = TableHeaderRenameTransaction.Capture(ctx, destinationCells);
         _snapshot = CaptureCellSnapshots(sheet, destinationCells);

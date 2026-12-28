@@ -1118,8 +1118,11 @@ public static class PasteCommandFactory
             }
 
             var tiledCarriesOperationCompanions = mode == PasteCellsMode.All && ContentKindCarriesRichTextRuns(options.ContentKind);
-            var specialCommand = new PasteSpecialCellsCommand(targetSheetId, sourceCells, tiledPairs, options)
+            var specialCommand = new PasteSpecialCellsCommand(targetSheetId, sourceCells, tiledPairs,
+                options with { CombineFormulas = true, CombineSourceFormulas = mode != PasteCellsMode.Values })
             {
+                TiledFormulaSourceRange = sourceRange,
+                TiledFormulaSheetName = activeSheetName,
                 OperationHyperlinks = tiledCarriesOperationCompanions ? richContentSourceSheet?.Hyperlinks : null,
                 OperationHyperlinkMetadata = tiledCarriesOperationCompanions ? richContentSourceSheet?.HyperlinkMetadata : null,
             };
@@ -2068,6 +2071,8 @@ internal sealed class ExternalTextPasteSpecialCommand : IWorkbookCommand, IAffec
 
         if (CommandGuards.RejectIfSplitsArray(sheet, _edits.Select(e => e.Address), allowDynamicSpillMemberWrite: true) is { } splitsArrayRejection)
             return splitsArrayRejection;
+        if (CommandGuards.RejectIfWritesIntoPivot(sheet, _edits.Select(e => e.Address)) is { } pivotRejection)
+            return pivotRejection;
 
         _snapshot = [];
         foreach (var (address, text) in _edits)

@@ -286,10 +286,12 @@ public class ProtectionGuardCoverageTests
         ["ConfigurePivotTableLayoutCommand"] = "Pivot layout config; requires pivot model.",
         ["ConfigurePivotTableOptionsCommand"] = "Pivot options config; requires pivot model.",
         ["ConfigurePivotTableViewCommand"] = "Pivot view config; requires pivot model.",
+        ["RenamePivotCaptionCommand"] = "Pivot caption rename; requires pivot model. Guards UsePivotTableReports itself.",
         ["ConfigurePivotTableCalculatedItemsCommand"] = "Pivot calc items; requires pivot model.",
         ["RefreshPivotTableCommand"] = "Pivot refresh; requires pivot model.",
         ["MovePivotTableCommand"] = "Pivot move; requires pivot model.",
         ["ClearPivotTableViewCommand"] = "Pivot view clear; requires pivot model.",
+        ["ClearAllPivotTableCommand"] = "Pivot Clear All; requires pivot model.",
         ["SetPivotFieldItemExpandedCommand"] = "Changes PivotTable item visibility and enforces UsePivotTableReports; requires pivot/cache model.",
         ["ChangePivotTableSourceCommand"] = "Pivot source change; requires pivot model.",
         ["RenamePivotTableCommand"] = "Pivot rename; requires pivot model.",
@@ -806,6 +808,29 @@ public class ProtectionGuardCoverageTests
                 return new UnmergeCellsCommand(sheet.Id, new GridRange(
                     new CellAddress(sheet.Id, 1, 1),
                     new CellAddress(sheet.Id, 2, 2)));
+            },
+
+            ["PasteOverMergedCellsCommand"] = (wb, sheet) =>
+            {
+                var merge = new GridRange(new CellAddress(sheet.Id, 1, 1), new CellAddress(sheet.Id, 2, 2));
+                sheet.IsProtected = false;
+                sheet.AddMergedRegion(merge);
+                sheet.IsProtected = true;
+                return new PasteOverMergedCellsCommand(
+                    [new GridRange(new CellAddress(sheet.Id, 1, 1), new CellAddress(sheet.Id, 3, 3))],
+                    carriesFormatting: true,
+                    []);
+            },
+
+            ["UnmergeMoveDestinationCommand"] = (wb, sheet) =>
+            {
+                var merge = new GridRange(new CellAddress(sheet.Id, 1, 1), new CellAddress(sheet.Id, 2, 2));
+                sheet.IsProtected = false;
+                sheet.AddMergedRegion(merge);
+                sheet.IsProtected = true;
+                return new UnmergeMoveDestinationCommand(
+                    new GridRange(new CellAddress(sheet.Id, 10, 10), new CellAddress(sheet.Id, 10, 10)),
+                    new GridRange(new CellAddress(sheet.Id, 1, 1), new CellAddress(sheet.Id, 1, 1)));
             },
 
             // ---- Row/column structural ----

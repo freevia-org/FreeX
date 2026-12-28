@@ -77,6 +77,15 @@ public sealed partial class MainWindow
         ApplyPivotApplicationPlan(PivotApplication.PlanClear(target));
     }
 
+    /// <summary>Clear All — takes every field off the active pivot, leaving the empty report.</summary>
+    private void ClearAllActivePivotTable()
+    {
+        if (!TryResolvePivotApplicationTarget(out var target))
+            return;
+
+        ApplyPivotApplicationPlan(PivotApplication.PlanClearAll(target));
+    }
+
     /// <summary>Select — moves the selection onto the active pivot's full target range.</summary>
     private void SelectActivePivotTable()
     {

@@ -339,6 +339,27 @@ public sealed class ShippingChartDialogBehaviorTests
     }, ChartType.Line);
 
     [Fact]
+    public Task AxisPane_ChangesLabelColorAndPersistsIt() => Run(async f =>
+    {
+        var type = typeof(ShippingMainWindow);
+        var axis = new ChartElementRef(ChartElementKind.ValueAxis);
+        type.GetField("_selectedChartElement", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(f.Window, axis);
+        type.GetField("_selectedChartElementChartId", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(f.Window, f.Chart.Id);
+        type.GetMethod("ShowChartFormatPane", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(f.Window, [f.Chart, axis]);
+        await DrainAsync();
+        var body = (StackPanel)type.GetField("_chartFormatPaneBody", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(f.Window)!;
+        var editor = body.GetVisualDescendants().OfType<TextBox>().Single(box =>
+            global::Avalonia.Automation.AutomationProperties.GetName(box) == "Label text color");
+        var before = f.Capture();
+        editor.Focus().Should().BeTrue();
+        editor.Text = "#123456";
+        body.GetVisualDescendants().OfType<TextBox>().First().Focus().Should().BeTrue();
+        await DrainAsync();
+        await f.AssertHistoryAndRoundTripAsync(before, 1, chart =>
+            chart.YAxisLabelTextColor.Should().Be(new CellColor(0x12, 0x34, 0x56)));
+    }, ChartType.Line);
+
+    [Fact]
     public Task ChartTitlePane_ChangesWeightAndPersistsIt() => Run(async f =>
     {
         var type = typeof(ShippingMainWindow);

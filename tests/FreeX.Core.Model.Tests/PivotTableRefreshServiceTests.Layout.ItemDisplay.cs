@@ -61,12 +61,12 @@ public sealed partial class PivotTableRefreshServiceTests
 
         PivotTableRefreshService.Refresh(workbook, sheet, pivot);
 
-        Text(sheet, "E3").Should().Be("East");
-        Text(sheet, "F3").Should().Be("Q1");
-        Text(sheet, "E4").Should().Be("");
-        Text(sheet, "F4").Should().Be("Q2");
-        Text(sheet, "E5").Should().Be("West");
-        Text(sheet, "E6").Should().Be("");
+        Text(sheet, "E4").Should().Be("East");
+        Text(sheet, "F4").Should().Be("Q1");
+        Text(sheet, "E5").Should().Be("");
+        Text(sheet, "F5").Should().Be("Q2");
+        Text(sheet, "E6").Should().Be("West");
+        Text(sheet, "E7").Should().Be("");
     }
 
     [Fact]
@@ -121,11 +121,11 @@ public sealed partial class PivotTableRefreshServiceTests
 
         PivotTableRefreshService.Refresh(workbook, sheet, pivot);
 
-        Text(sheet, "E3").Should().Be("East");
-        Text(sheet, "F4").Should().Be("Q2");
-        sheet.GetCell(Addr(sheet, "E5")).Should().BeNull();
-        sheet.GetCell(Addr(sheet, "G5")).Should().BeNull();
-        Text(sheet, "E6").Should().Be("West");
+        Text(sheet, "E4").Should().Be("East");
+        Text(sheet, "F5").Should().Be("Q2");
+        sheet.GetCell(Addr(sheet, "E6")).Should().BeNull();
+        sheet.GetCell(Addr(sheet, "G6")).Should().BeNull();
+        Text(sheet, "E7").Should().Be("West");
     }
 
 }

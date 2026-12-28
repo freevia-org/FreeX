@@ -3328,6 +3328,9 @@
   <data name="ChartFormatPane_CategoryLabelOffset" xml:space="preserve">
     <value>Category label offset (%)</value>
   </data>
+  <data name="ChartFormatPane_LabelTextColor" xml:space="preserve">
+    <value>Label text color</value>
+  </data>
   <data name="ChartFormatPane_LabelFontSize" xml:space="preserve">
     <value>Label font size</value>
   </data>

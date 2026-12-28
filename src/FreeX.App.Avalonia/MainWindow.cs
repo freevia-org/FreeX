@@ -195,7 +195,6 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
     // margin, overflow overlay origin, shrink-to-fit width, in-cell editor padding) routes through this.
     private const double CellTextHorizontalPadding = 2;
     private const string CommaNumberFormat = "#,##0.00";
-    private const string CurrencyNumberFormat = "$#,##0.00";
     private const double DoubleUnderlineSecondStrokeOffset = 2;
     private const string GeneralNumberFormat = "General";
     private const string PercentNumberFormat = "0%";
@@ -30162,7 +30161,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
     private void ApplySelectedRangeCurrencyFormat()
     {
         ApplySelectedRangeNumberFormat(
-            CurrencyNumberFormat,
+            DefaultCurrencyFormats.Currency(),
             UiText.Get("NumberFormat_CurrencySuccessAction"),
             UiText.Get("NumberFormat_CurrencyFailed"));
     }
@@ -30230,7 +30229,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             return;
         }
 
-        if (option.Code is { } numberFormat)
+        if (HomeNumberFormatDropdownPlanner.ResolveDefaultOptionCode(option) is { } numberFormat)
             ApplySelectedRangeNumberFormat(
                 numberFormat,
                 UiText.Format("NumberFormat_AppliedNamedFormatSuccessAction", option.Label),

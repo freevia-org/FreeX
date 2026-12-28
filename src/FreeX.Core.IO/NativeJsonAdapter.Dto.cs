@@ -1494,6 +1494,8 @@ public sealed partial class NativeJsonAdapter
         public string? AltTextDescription { get; set; }
         public string? DataCaption { get; set; }
         public string? GrandTotalCaption { get; set; }
+        public string? RowHeaderCaption { get; set; }
+        public string? ColumnHeaderCaption { get; set; }
         public string? MissingCaption { get; set; }
         public string? ErrorCaption { get; set; }
         public List<PivotFieldDto> RowFields { get; set; } = [];
@@ -1532,6 +1534,7 @@ public sealed partial class NativeJsonAdapter
         public int ItemIndex { get; set; }
         public bool? Expanded { get; set; }
         public bool? HideDetails { get; set; }
+        public string? Caption { get; set; }
     }
 
     private class PivotDataFieldDto

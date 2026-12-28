@@ -88,14 +88,14 @@ public sealed partial class PivotTableRefreshServiceTests
 
         PivotTableRefreshService.Refresh(workbook, sheet, pivot);
 
-        Text(sheet, "E2").Should().Be("Q1");
-        Number(sheet, "E3").Should().Be(30);
-        Text(sheet, "F2").Should().Be("Q2");
-        Number(sheet, "F3").Should().Be(40);
-        Text(sheet, "G2").Should().Be("Q1 + Q2");
-        Number(sheet, "G3").Should().Be(70);
-        Text(sheet, "H2").Should().Be("Grand Total");
-        Number(sheet, "H3").Should().Be(140);
+        Text(sheet, "F3").Should().Be("Q1");
+        Number(sheet, "F4").Should().Be(30);
+        Text(sheet, "G3").Should().Be("Q2");
+        Number(sheet, "G4").Should().Be(40);
+        Text(sheet, "H3").Should().Be("Q1 + Q2");
+        Number(sheet, "H4").Should().Be(70);
+        Text(sheet, "I3").Should().Be("Grand Total");
+        Number(sheet, "I4").Should().Be(140);
     }
 
     [Fact]
@@ -118,25 +118,25 @@ public sealed partial class PivotTableRefreshServiceTests
 
         PivotTableRefreshService.Refresh(workbook, sheet, pivot);
 
-        Text(sheet, "F2").Should().Be("Q1");
-        Text(sheet, "G2").Should().Be("Q2");
-        Text(sheet, "H2").Should().Be("Q1 + Q2");
-        Text(sheet, "I2").Should().Be("Grand Total");
-        Text(sheet, "E3").Should().Be("East");
-        Number(sheet, "F3").Should().Be(10);
-        Number(sheet, "G3").Should().Be(15);
-        Number(sheet, "H3").Should().Be(25);
-        Number(sheet, "I3").Should().Be(50);
-        Text(sheet, "E4").Should().Be("West");
-        Number(sheet, "F4").Should().Be(20);
-        Number(sheet, "G4").Should().Be(25);
-        Number(sheet, "H4").Should().Be(45);
-        Number(sheet, "I4").Should().Be(90);
-        Text(sheet, "E5").Should().Be("Grand Total");
-        Number(sheet, "F5").Should().Be(30);
-        Number(sheet, "G5").Should().Be(40);
-        Number(sheet, "H5").Should().Be(70);
-        Number(sheet, "I5").Should().Be(140);
+        Text(sheet, "F3").Should().Be("Q1");
+        Text(sheet, "G3").Should().Be("Q2");
+        Text(sheet, "H3").Should().Be("Q1 + Q2");
+        Text(sheet, "I3").Should().Be("Grand Total");
+        Text(sheet, "E4").Should().Be("East");
+        Number(sheet, "F4").Should().Be(10);
+        Number(sheet, "G4").Should().Be(15);
+        Number(sheet, "H4").Should().Be(25);
+        Number(sheet, "I4").Should().Be(50);
+        Text(sheet, "E5").Should().Be("West");
+        Number(sheet, "F5").Should().Be(20);
+        Number(sheet, "G5").Should().Be(25);
+        Number(sheet, "H5").Should().Be(45);
+        Number(sheet, "I5").Should().Be(90);
+        Text(sheet, "E6").Should().Be("Grand Total");
+        Number(sheet, "F6").Should().Be(30);
+        Number(sheet, "G6").Should().Be(40);
+        Number(sheet, "H6").Should().Be(70);
+        Number(sheet, "I6").Should().Be(140);
     }
 
     [Fact]
@@ -161,46 +161,47 @@ public sealed partial class PivotTableRefreshServiceTests
 
         PivotTableRefreshService.Refresh(workbook, sheet, pivot);
 
-        Text(sheet, "G2").Should().Be("Q1");
-        Text(sheet, "G3").Should().Be("Retail");
-        Text(sheet, "H2").Should().Be("Q1");
-        Text(sheet, "H3").Should().Be("Wholesale");
-        Text(sheet, "I2").Should().Be("Q1");
-        Text(sheet, "I3").Should().Be("Retail + Wholesale");
-        Text(sheet, "J2").Should().Be("Q2");
-        Text(sheet, "J3").Should().Be("Retail");
-        Text(sheet, "K2").Should().Be("Q2");
-        Text(sheet, "K3").Should().Be("Wholesale");
-        Text(sheet, "L2").Should().Be("Q2");
-        Text(sheet, "L3").Should().Be("Retail + Wholesale");
-        Text(sheet, "M2").Should().Be("Grand Total");
+        Text(sheet, "G3").Should().Be("Q1");
+        Text(sheet, "G4").Should().Be("Retail");
+        // Compact form writes each outer item once, over the first column of its group.
+        Text(sheet, "H3").Should().Be("");
+        Text(sheet, "H4").Should().Be("Wholesale");
+        Text(sheet, "I3").Should().Be("");
+        Text(sheet, "I4").Should().Be("Retail + Wholesale");
+        Text(sheet, "J3").Should().Be("Q2");
+        Text(sheet, "J4").Should().Be("Retail");
+        Text(sheet, "K3").Should().Be("");
+        Text(sheet, "K4").Should().Be("Wholesale");
+        Text(sheet, "L3").Should().Be("");
+        Text(sheet, "L4").Should().Be("Retail + Wholesale");
+        Text(sheet, "M3").Should().Be("Grand Total");
 
-        Text(sheet, "F4").Should().Be("East");
-        Number(sheet, "G4").Should().Be(10);
-        Number(sheet, "H4").Should().Be(15);
-        Number(sheet, "I4").Should().Be(25);
-        Number(sheet, "J4").Should().Be(20);
-        Number(sheet, "K4").Should().Be(25);
-        Number(sheet, "L4").Should().Be(45);
-        Number(sheet, "M4").Should().Be(140);
+        Text(sheet, "F5").Should().Be("East");
+        Number(sheet, "G5").Should().Be(10);
+        Number(sheet, "H5").Should().Be(15);
+        Number(sheet, "I5").Should().Be(25);
+        Number(sheet, "J5").Should().Be(20);
+        Number(sheet, "K5").Should().Be(25);
+        Number(sheet, "L5").Should().Be(45);
+        Number(sheet, "M5").Should().Be(140);
 
-        Text(sheet, "F5").Should().Be("West");
-        Number(sheet, "G5").Should().Be(30);
-        Number(sheet, "H5").Should().Be(35);
-        Number(sheet, "I5").Should().Be(65);
-        Number(sheet, "J5").Should().Be(40);
-        Number(sheet, "K5").Should().Be(45);
-        Number(sheet, "L5").Should().Be(85);
-        Number(sheet, "M5").Should().Be(300);
+        Text(sheet, "F6").Should().Be("West");
+        Number(sheet, "G6").Should().Be(30);
+        Number(sheet, "H6").Should().Be(35);
+        Number(sheet, "I6").Should().Be(65);
+        Number(sheet, "J6").Should().Be(40);
+        Number(sheet, "K6").Should().Be(45);
+        Number(sheet, "L6").Should().Be(85);
+        Number(sheet, "M6").Should().Be(300);
 
-        Text(sheet, "F6").Should().Be("Grand Total");
-        Number(sheet, "G6").Should().Be(40);
-        Number(sheet, "H6").Should().Be(50);
-        Number(sheet, "I6").Should().Be(90);
-        Number(sheet, "J6").Should().Be(60);
-        Number(sheet, "K6").Should().Be(70);
-        Number(sheet, "L6").Should().Be(130);
-        Number(sheet, "M6").Should().Be(440);
+        Text(sheet, "F7").Should().Be("Grand Total");
+        Number(sheet, "G7").Should().Be(40);
+        Number(sheet, "H7").Should().Be(50);
+        Number(sheet, "I7").Should().Be(90);
+        Number(sheet, "J7").Should().Be(60);
+        Number(sheet, "K7").Should().Be(70);
+        Number(sheet, "L7").Should().Be(130);
+        Number(sheet, "M7").Should().Be(440);
     }
 
     [Fact]
@@ -225,46 +226,47 @@ public sealed partial class PivotTableRefreshServiceTests
 
         PivotTableRefreshService.Refresh(workbook, sheet, pivot);
 
-        Text(sheet, "G2").Should().Be("Q1");
-        Text(sheet, "G3").Should().Be("Retail");
-        Text(sheet, "H2").Should().Be("Q1");
-        Text(sheet, "H3").Should().Be("Wholesale");
-        Text(sheet, "I2").Should().Be("Q2");
-        Text(sheet, "I3").Should().Be("Retail");
-        Text(sheet, "J2").Should().Be("Q2");
-        Text(sheet, "J3").Should().Be("Wholesale");
-        Text(sheet, "K2").Should().Be("Q1 + Q2");
-        Text(sheet, "K3").Should().Be("Retail");
-        Text(sheet, "L2").Should().Be("Q1 + Q2");
-        Text(sheet, "L3").Should().Be("Wholesale");
-        Text(sheet, "M2").Should().Be("Grand Total");
+        Text(sheet, "G3").Should().Be("Q1");
+        Text(sheet, "G4").Should().Be("Retail");
+        // Compact form writes each outer item once, over the first column of its group.
+        Text(sheet, "H3").Should().Be("");
+        Text(sheet, "H4").Should().Be("Wholesale");
+        Text(sheet, "I3").Should().Be("Q2");
+        Text(sheet, "I4").Should().Be("Retail");
+        Text(sheet, "J3").Should().Be("");
+        Text(sheet, "J4").Should().Be("Wholesale");
+        Text(sheet, "K3").Should().Be("Q1 + Q2");
+        Text(sheet, "K4").Should().Be("Retail");
+        Text(sheet, "L3").Should().Be("");
+        Text(sheet, "L4").Should().Be("Wholesale");
+        Text(sheet, "M3").Should().Be("Grand Total");
 
-        Text(sheet, "F4").Should().Be("East");
-        Number(sheet, "G4").Should().Be(10);
-        Number(sheet, "H4").Should().Be(15);
-        Number(sheet, "I4").Should().Be(20);
-        Number(sheet, "J4").Should().Be(25);
-        Number(sheet, "K4").Should().Be(30);
-        Number(sheet, "L4").Should().Be(40);
-        Number(sheet, "M4").Should().Be(140);
+        Text(sheet, "F5").Should().Be("East");
+        Number(sheet, "G5").Should().Be(10);
+        Number(sheet, "H5").Should().Be(15);
+        Number(sheet, "I5").Should().Be(20);
+        Number(sheet, "J5").Should().Be(25);
+        Number(sheet, "K5").Should().Be(30);
+        Number(sheet, "L5").Should().Be(40);
+        Number(sheet, "M5").Should().Be(140);
 
-        Text(sheet, "F5").Should().Be("West");
-        Number(sheet, "G5").Should().Be(30);
-        Number(sheet, "H5").Should().Be(35);
-        Number(sheet, "I5").Should().Be(40);
-        Number(sheet, "J5").Should().Be(45);
-        Number(sheet, "K5").Should().Be(70);
-        Number(sheet, "L5").Should().Be(80);
-        Number(sheet, "M5").Should().Be(300);
+        Text(sheet, "F6").Should().Be("West");
+        Number(sheet, "G6").Should().Be(30);
+        Number(sheet, "H6").Should().Be(35);
+        Number(sheet, "I6").Should().Be(40);
+        Number(sheet, "J6").Should().Be(45);
+        Number(sheet, "K6").Should().Be(70);
+        Number(sheet, "L6").Should().Be(80);
+        Number(sheet, "M6").Should().Be(300);
 
-        Text(sheet, "F6").Should().Be("Grand Total");
-        Number(sheet, "G6").Should().Be(40);
-        Number(sheet, "H6").Should().Be(50);
-        Number(sheet, "I6").Should().Be(60);
-        Number(sheet, "J6").Should().Be(70);
-        Number(sheet, "K6").Should().Be(100);
-        Number(sheet, "L6").Should().Be(120);
-        Number(sheet, "M6").Should().Be(440);
+        Text(sheet, "F7").Should().Be("Grand Total");
+        Number(sheet, "G7").Should().Be(40);
+        Number(sheet, "H7").Should().Be(50);
+        Number(sheet, "I7").Should().Be(60);
+        Number(sheet, "J7").Should().Be(70);
+        Number(sheet, "K7").Should().Be(100);
+        Number(sheet, "L7").Should().Be(120);
+        Number(sheet, "M7").Should().Be(440);
     }
 
     [Fact]

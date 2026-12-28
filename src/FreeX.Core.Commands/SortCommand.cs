@@ -306,6 +306,11 @@ public sealed class SortCommand : IWorkbookCommand, IAffectedCellsCommand, IEsti
         var sortShiftRegion = new CellShiftRegion(startRow, endRow, startCol, endCol);
         if (CommandGuards.RejectIfSplitsArray(sheet, InsertCellsCommand.ArrayMembersWithinShiftRegion(sheet, sortShiftRegion)) is { } splitsArrayRejection)
             return splitsArrayRejection;
+        // Sorting a pivot's cells as plain rows breaks the report; the pivot sorts its own fields.
+        if (CommandGuards.RejectIfOverlapsPivot(sheet, new GridRange(
+                new CellAddress(sheet.Id, sortShiftRegion.StartRow, sortShiftRegion.StartCol),
+                new CellAddress(sheet.Id, sortShiftRegion.EndRow, sortShiftRegion.EndCol))) is { } pivotRejection)
+            return pivotRejection;
 
         uint colCount32 = endCol - startCol + 1;
         var keyLimit = _options.LeftToRight ? endRow - startRow + 1 : colCount32;

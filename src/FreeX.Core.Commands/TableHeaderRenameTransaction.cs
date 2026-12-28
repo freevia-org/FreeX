@@ -113,9 +113,11 @@ internal sealed class TableHeaderRenameTransaction
 
             var names = new string[table.Columns.Count];
             var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            // Explicitly edited names take priority over existing names; process a batch at once
-            // so a swap never temporarily collides with the other original header.
-            foreach (var i in Enumerable.Range(0, names.Length).OrderBy(i => candidate.Edited.Contains(i) ? 0 : 1))
+            var blanks = new List<int>();
+            // Excel names headers left to right: of two equal names the one further right gets the
+            // number ("Region2"), whichever was typed. A whole batch is read before naming, so a swap
+            // never collides with the other original header. Blank headers are named last.
+            foreach (var i in Enumerable.Range(0, names.Length))
             {
                 var cell = sheet.GetCell(table.Range.Start.Row, table.Range.Start.Col + (uint)i);
                 if (cell?.HasFormula == true)
@@ -129,9 +131,24 @@ internal sealed class TableHeaderRenameTransaction
                     ErrorValue error => error.Code,
                     _ => ""
                 };
-                var basis = string.IsNullOrWhiteSpace(raw) ? $"Column{i + 1}" : raw;
-                var name = basis;
-                for (var suffix = 2; !used.Add(name); suffix++) name = basis + suffix.ToString(CultureInfo.InvariantCulture);
+                if (string.IsNullOrWhiteSpace(raw))
+                {
+                    blanks.Add(i);
+                    continue;
+                }
+
+                var name = raw;
+                for (var suffix = 2; !used.Add(name); suffix++) name = raw + suffix.ToString(CultureInfo.InvariantCulture);
+                names[i] = name;
+            }
+
+            // A blank header takes the lowest "ColumnN" no other header has, as Excel names it.
+            var nextColumnNumber = 1;
+            foreach (var i in blanks)
+            {
+                string name;
+                do name = "Column" + (nextColumnNumber++).ToString(CultureInfo.InvariantCulture);
+                while (!used.Add(name));
                 names[i] = name;
             }
 
