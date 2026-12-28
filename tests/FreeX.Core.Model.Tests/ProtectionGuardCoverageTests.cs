@@ -286,6 +286,7 @@ public class ProtectionGuardCoverageTests
         ["ConfigurePivotTableLayoutCommand"] = "Pivot layout config; requires pivot model.",
         ["ConfigurePivotTableOptionsCommand"] = "Pivot options config; requires pivot model.",
         ["ConfigurePivotTableViewCommand"] = "Pivot view config; requires pivot model.",
+        ["RenamePivotCaptionCommand"] = "Pivot caption rename; requires pivot model. Guards UsePivotTableReports itself.",
         ["ConfigurePivotTableCalculatedItemsCommand"] = "Pivot calc items; requires pivot model.",
         ["RefreshPivotTableCommand"] = "Pivot refresh; requires pivot model.",
         ["MovePivotTableCommand"] = "Pivot move; requires pivot model.",
