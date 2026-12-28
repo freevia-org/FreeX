@@ -7,9 +7,12 @@ namespace FreeW.App.Avalonia;
 
 public sealed partial class MainWindow
 {
+    internal static bool IsWindowFocusCycleKey(Key key, KeyModifiers modifiers) =>
+        key == Key.F6 && modifiers is KeyModifiers.None or KeyModifiers.Shift;
+
     private bool TryCycleWindowFocus(KeyEventArgs e)
     {
-        if (e.Key != Key.F6 || e.KeyModifiers is not (KeyModifiers.None or KeyModifiers.Shift)
+        if (!IsWindowFocusCycleKey(e.Key, e.KeyModifiers)
             || FocusManager?.GetFocusedElement() is not Visual focused
             || TopLevel.GetTopLevel(focused) != this)
             return false;
