@@ -662,9 +662,12 @@ public static partial class PivotTableRefreshService
             }
             previousRowKey = rowGroup.Key;
             outputRow++;
+            // Excel inserts the blank line after each item of an outer row field only: with a single
+            // row field (the innermost one) Blank Rows > Insert adds nothing, as in the tabular writer.
             if (pivotTable.BlankLineAfterItems &&
                 !writeBottomSubtotals &&
-                (rowFields.Count == 1 || IsEndOfOuterItem(displayRowGroups, rowGroup, rowFields.Count)))
+                rowFields.Count > 1 &&
+                IsEndOfOuterItem(displayRowGroups, rowGroup, rowFields.Count))
             {
                 outputRow++;
             }

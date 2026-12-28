@@ -29,6 +29,15 @@ public partial class MainWindow
 
     private void OpenChartElementFormatDialog(ChartModel chart, ChartElementRef element)
     {
+        if (element.Kind == ChartElementKind.Legend)
+        {
+            var dialog = new ChartAreaLegendDialog(chart, legendOnly: true) { Owner = this };
+            if (dialog.ShowDialog() == true)
+                ApplyChartLayoutDialogResult(ChartElementCommandPlanner.Describe(element)
+                    .Resolve(UiText.Get, UiText.Format), chart, ChartAreaFormatPlanner.PlanLegend(chart, dialog.Result));
+            return;
+        }
+
         switch (ChartElementCommandPlanner.GetFormatTarget(chart, element))
         {
             case ChartElementFormatTarget.ChartTitles:

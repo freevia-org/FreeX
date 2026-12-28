@@ -24,7 +24,7 @@ public sealed partial class MainWindowRibbonKeyTipTests
 
             harness.EnterKeyTipScope("TopLevel");
             harness.HandleKeyTip(Key.J);
-            harness.HandleKeyTip(Key.A);
+            harness.HandleKeyTip(Key.T);
             harness.SelectedRibbonTabHeader.Should().Be("PivotTable Analyze");
 
             harness.SelectRange(20, 1, 20, 1);

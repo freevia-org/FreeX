@@ -1058,6 +1058,64 @@ public sealed class DocumentViewFloatingShapeTests
     }
 
     [Fact]
+    public async Task Shape_caret_formatting_applies_to_typing_without_changing_body()
+    {
+        var ran = await OnUiThread(() =>
+        {
+            var doc = DocWithFloatingShape(ShapeKind.TextBox, ImageWrapping.InFront,
+                hOffsetPt: 0, vOffsetPt: 0, text: "ab");
+            var body = (Paragraph)doc.Blocks[0];
+            var bodyText = body.Runs[0].Text;
+            var shape = body.Runs[1].Shape!;
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 2000));
+            view.SelectFloating(0, 1);
+            Assert.True(view.EnterSelectedShapeTextEditing());
+            view.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Home });
+            view.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Right });
+            view.ToggleBold();
+            view.InsertText("X");
+            view.InsertText("Y");
+            Assert.Equal("aXYb", shape.PlainText);
+            Assert.Contains(shape.TextParagraphs[0].Runs, r => r.Text.Contains('X') && r.Formatting.Bold);
+            Assert.Contains(shape.TextParagraphs[0].Runs, r => r.Text.Contains('Y') && r.Formatting.Bold);
+            Assert.Equal(bodyText, body.Runs[0].Text);
+        });
+        Assert.True(ran);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Proofing_language_targets_shape_text(bool select)
+    {
+        var ran = await OnUiThread(() =>
+        {
+            var doc = DocWithFloatingShape(ShapeKind.TextBox, ImageWrapping.InFront,
+                hOffsetPt: 0, vOffsetPt: 0, text: "alpha beta");
+            var shape = ((Paragraph)doc.Blocks[0]).Runs[1].Shape!;
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 2000));
+            view.SelectFloating(0, 1);
+            Assert.True(view.EnterSelectedShapeTextEditing());
+            view.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Home });
+            if (select)
+                for (var i = 0; i < 5; i++) view.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent,
+                    Key = Key.Right, KeyModifiers = KeyModifiers.Shift });
+            else view.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Right });
+            view.SetProofingLanguage("fr-FR");
+            var formats = shape.TextParagraphs[0].Runs.SelectMany(r => r.Text.Select(_ => r.Formatting.LanguageTag)).ToArray();
+            Assert.All(formats.Take(5), tag => Assert.Equal("fr-FR", tag));
+            Assert.All(formats.Skip(5), tag => Assert.Null(tag));
+            view.Undo();
+            Assert.All(shape.TextParagraphs[0].Runs, r => Assert.Null(r.Formatting.LanguageTag));
+        });
+        Assert.True(ran);
+    }
+
+    [Fact]
     public async Task Rich_paste_replaces_shape_selection_without_editing_body()
     {
         string? text = null;

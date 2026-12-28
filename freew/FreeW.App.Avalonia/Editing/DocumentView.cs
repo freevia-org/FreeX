@@ -531,6 +531,7 @@ public sealed partial class DocumentView : Control
     // and cleared by the next InsertText call.
     private RunFormatting? _pendingRunFmt;
     private RunFormatting? _pendingHfRunFmt;
+    private RunFormatting? _pendingShapeRunFmt;
     // GB2: backed by a persisted .lex store (mirrors the WPF host's CustomDictionaryStore — same file
     // location/format, so words added in either shell are available in the other) rather than a plain
     // in-memory CustomDictionary, so Add-to-Dictionary survives a restart. Loaded once at construction;
@@ -879,6 +880,7 @@ public sealed partial class DocumentView : Control
 
     public void Undo()
     {
+        _pendingShapeRunFmt = null;
         EndTypingUndoGroup();
         var selectedChild = SelectedFloatingGroupChildObject();
         var selectedImage = SelectedFloatingImage();
@@ -893,6 +895,7 @@ public sealed partial class DocumentView : Control
 
     public void Redo()
     {
+        _pendingShapeRunFmt = null;
         EndTypingUndoGroup();
         var selectedChild = SelectedFloatingGroupChildObject();
         var selectedImage = SelectedFloatingImage();
@@ -20677,6 +20680,7 @@ public sealed partial class DocumentView : Control
             return false;
 
         _activeShapeTextChildPath = childPath;
+        _pendingShapeRunFmt = null;
 
         _shapeCaret = (blockIndex, runIndex, 0, 0, run.Text.Length);
         _shapeSelectionAnchor = _shapeCaret;
@@ -21014,7 +21018,7 @@ public sealed partial class DocumentView : Control
         BuildShapeTextReplacement(Shape shape,
             ((int BlockIndex, int RunIndex, int TextParagraphIndex, int TextRunIndex, int Offset) Start,
              (int BlockIndex, int RunIndex, int TextParagraphIndex, int TextRunIndex, int Offset) End) selection,
-            string replacement)
+            string replacement, RunFormatting? insertionFormatOverride = null)
     {
         var startParagraph = selection.Start.TextParagraphIndex;
         var endParagraph = selection.End.TextParagraphIndex;
@@ -21032,7 +21036,7 @@ public sealed partial class DocumentView : Control
 
         var prefixEnd = Math.Clamp(startOffset, 0, start.PlainText.Length);
         var prefix = start.PlainText[..prefixEnd];
-        var insertionFormatting = RevisionEditPlanner.FormattingAtOffset(start, startOffset);
+        var insertionFormatting = insertionFormatOverride ?? RevisionEditPlanner.FormattingAtOffset(start, startOffset);
         AppendShapeParagraphRuns(merged, DocumentModelCloner.CloneParagraphTextRange(
             start, 0, prefixEnd, RevisionClonePolicy.Preserve));
         AppendShapeTextRun(merged, replacement, insertionFormatting);
@@ -25557,7 +25561,8 @@ public sealed partial class DocumentView : Control
         string text)
     {
         if (string.IsNullOrEmpty(text)
-            || !TryGetShapeTextRun(caret.BlockIndex, caret.RunIndex, caret.TextParagraphIndex, caret.TextRunIndex, out var run)
+            || !TryGetShapeTextRun(caret.BlockIndex, caret.RunIndex, caret.TextParagraphIndex, caret.TextRunIndex,
+                out var run, _activeShapeTextChildPath)
             // AV-CCEDIT: a w:sdt can wrap a run inside a text box too, and its lock applies there as well.
             || !IsShapeTextRunEditable(run))
         {
@@ -25565,6 +25570,17 @@ public sealed partial class DocumentView : Control
         }
 
         var offset = Math.Clamp(caret.Offset, 0, run.Text.Length);
+        if (_pendingShapeRunFmt is { } pending
+            && TryGetShapeTextTarget(caret.BlockIndex, caret.RunIndex, _activeShapeTextChildPath, out _, out var shape))
+        {
+            var plan = BuildShapeTextReplacement(shape, (caret, caret), text, pending);
+            _bus.Execute(new ReplaceShapeTextParagraphsCommand(
+                caret.BlockIndex, caret.RunIndex, plan.Paragraphs, _activeShapeTextChildPath));
+            _shapeCaret = plan.Caret;
+            _shapeSelectionAnchor = plan.Caret;
+            InvalidateLayoutAndVisual();
+            return;
+        }
         _bus.Execute(new SetShapeTextRunCommand(
             caret.BlockIndex,
             caret.RunIndex,
@@ -25659,6 +25675,7 @@ public sealed partial class DocumentView : Control
     private void SetShapeTextCaretPosition(
         (int BlockIndex, int RunIndex, int TextParagraphIndex, int TextRunIndex, int Offset) position, bool extend)
     {
+        _pendingShapeRunFmt = null;
         _shapePreferredX = null;
         _shapeSelectionAnchor = extend ? _shapeSelectionAnchor ?? _shapeCaret : position;
         _shapeCaret = position;
@@ -25697,9 +25714,11 @@ public sealed partial class DocumentView : Control
     private void SetShapeTextCaretOffset(int offset)
     {
         if (_shapeCaret is not { } caret
-            || !TryGetShapeTextRun(caret.BlockIndex, caret.RunIndex, caret.TextParagraphIndex, caret.TextRunIndex, out var run))
+            || !TryGetShapeTextRun(caret.BlockIndex, caret.RunIndex, caret.TextParagraphIndex, caret.TextRunIndex,
+                out var run, _activeShapeTextChildPath))
             return;
 
+        _pendingShapeRunFmt = null;
         _shapePreferredX = null;
         _shapeCaret = caret with { Offset = Math.Clamp(offset, 0, run.Text.Length) };
         _shapeSelectionAnchor = _shapeCaret;
@@ -27944,6 +27963,39 @@ public sealed partial class DocumentView : Control
     {
         if (IsEditingLocked)
             return;
+
+        if (_shapeCaret is { } shapeCaret)
+        {
+            var tag = ProofingLanguageCatalog.NormalizeTag(languageTag);
+            if (CurrentShapeTextSelection is { } selected)
+            {
+                if (TryGetShapeTextTarget(shapeCaret.BlockIndex, shapeCaret.RunIndex, _activeShapeTextChildPath, out _, out var selectedShape)
+                    && IsValidShapeTextSelection(selectedShape, selected, shapeCaret.BlockIndex, shapeCaret.RunIndex)
+                    && CanEditShapeTextSelection(selectedShape, selected))
+                    ApplyShapeTextFormatting(f => f with { LanguageTag = tag });
+            }
+            else if (TryGetShapeTextTarget(shapeCaret.BlockIndex, shapeCaret.RunIndex, _activeShapeTextChildPath, out _, out var shape)
+                && shapeCaret.TextParagraphIndex >= 0 && shapeCaret.TextParagraphIndex < shape.TextParagraphs.Count)
+            {
+                var paragraph = shape.TextParagraphs[shapeCaret.TextParagraphIndex];
+                var offset = ShapeTextOffset(shape, shapeCaret);
+                var wordPlan = ProofingLanguageApplyPlanner.BuildForCaretWord(languageTag,
+                    shapeCaret.TextParagraphIndex, offset, paragraph.PlainText);
+                if (wordPlan.Ranges.Count > 0)
+                {
+                    var word = wordPlan.Ranges[0];
+                    SetShapeTextParagraphOffset(shapeCaret.TextParagraphIndex, word.StartOffset, false);
+                    SetShapeTextParagraphOffset(shapeCaret.TextParagraphIndex, word.EndOffset, true);
+                    try
+                    {
+                        if (CurrentShapeTextSelection is { } range && CanEditShapeTextSelection(shape, range))
+                            ApplyShapeTextFormatting(f => f with { LanguageTag = wordPlan.LanguageTag });
+                    }
+                    finally { SetShapeTextParagraphOffset(shapeCaret.TextParagraphIndex, offset, false); }
+                }
+            }
+            return;
+        }
 
         if ((_cellCaret is not null || SelectedCellRange is not null) && _nestedCaret is null)
         {
@@ -33811,6 +33863,7 @@ public sealed partial class DocumentView : Control
 
     private void ApplyRunFormatting(Func<RunFormatting, RunFormatting> transform)
     {
+        if (IsEditingLocked) return;
         if ((_cellCaret is not null || SelectedCellRange is not null) && _nestedCaret is null)
         {
             ApplyCellRunFormatting(transform);
@@ -33826,6 +33879,13 @@ public sealed partial class DocumentView : Control
         if (CurrentShapeTextSelection is not null)
         {
             ApplyShapeTextFormatting(transform);
+            return;
+        }
+        if (_shapeCaret is { } shapeCaret)
+        {
+            if (TryGetShapeTextRun(shapeCaret.BlockIndex, shapeCaret.RunIndex, shapeCaret.TextParagraphIndex,
+                    shapeCaret.TextRunIndex, out var run, _activeShapeTextChildPath) && IsShapeTextRunEditable(run))
+                _pendingShapeRunFmt = transform(_pendingShapeRunFmt ?? run.Formatting);
             return;
         }
 
@@ -33847,6 +33907,7 @@ public sealed partial class DocumentView : Control
 
     private void ToggleRunFlag(Func<RunFormatting, bool> get, Func<RunFormatting, bool, RunFormatting> set, bool caretOnly = false)
     {
+        if (IsEditingLocked) return;
         if ((_cellCaret is not null || SelectedCellRange is not null) && _nestedCaret is null)
         {
             var ranges = CellFormattingRanges();
@@ -33888,6 +33949,16 @@ public sealed partial class DocumentView : Control
         }
         if (ToggleNestedFormatting(get, set))
             return;
+        if (_shapeCaret is { } collapsedShape && CurrentShapeTextSelection is null)
+        {
+            if (TryGetShapeTextRun(collapsedShape.BlockIndex, collapsedShape.RunIndex, collapsedShape.TextParagraphIndex,
+                    collapsedShape.TextRunIndex, out var run, _activeShapeTextChildPath) && IsShapeTextRunEditable(run))
+            {
+                var formatting = _pendingShapeRunFmt ?? run.Formatting;
+                _pendingShapeRunFmt = set(formatting, !get(formatting));
+            }
+            return;
+        }
         if (CurrentShapeTextSelection is { } shapeSelection)
         {
             if (_shapeCaret is not { } shapeCaret

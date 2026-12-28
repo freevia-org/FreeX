@@ -22,8 +22,7 @@ public sealed class RibbonTopLevelKeyTipRouterTests
     [InlineData("JC", RibbonTopLevelKeyTipActionKind.RibbonTab, "Chart Design")]
     [InlineData("JF", RibbonTopLevelKeyTipActionKind.RibbonTab, "Format")]
     [InlineData("JT", RibbonTopLevelKeyTipActionKind.RibbonTab, "Table Design")]
-    [InlineData("JA", RibbonTopLevelKeyTipActionKind.RibbonTab, "PivotTable Analyze")]
-    [InlineData("JD", RibbonTopLevelKeyTipActionKind.RibbonTab, "Design")]
+    [InlineData("JY", RibbonTopLevelKeyTipActionKind.RibbonTab, "Design")]
     public void Resolve_MapsExcelStyleTopLevelKeyTips(string keyTip, RibbonTopLevelKeyTipActionKind kind, string? header)
     {
         var action = FreeXRibbonKeyTipRoutePlanner.ResolveTopLevel(keyTip, AllCatalogEntries());
@@ -58,15 +57,19 @@ public sealed class RibbonTopLevelKeyTipRouterTests
             "hidden chart contextual tabs should not route from top-level keytip mode");
         FreeXRibbonKeyTipRoutePlanner.ResolveTopLevel("JF", visibleEntries).Should().BeNull(
             "hidden chart contextual tabs should not route from top-level keytip mode");
-        FreeXRibbonKeyTipRoutePlanner.ResolveTopLevel("JA", visibleEntries).Should().BeNull(
+        FreeXRibbonKeyTipRoutePlanner.ResolveTopLevel("JY", visibleEntries).Should().BeNull(
             "hidden contextual tabs should not route from top-level keytip mode");
 
         FreeXRibbonKeyTipRoutePlanner.ResolveTopLevel("JS", AllCatalogEntries())!.Value.RibbonTabHeader.Should().Be("Shape Format");
         FreeXRibbonKeyTipRoutePlanner.ResolveTopLevel("JP", AllCatalogEntries())!.Value.RibbonTabHeader.Should().Be("Picture Format");
         FreeXRibbonKeyTipRoutePlanner.ResolveTopLevel("JC", AllCatalogEntries())!.Value.RibbonTabHeader.Should().Be("Chart Design");
         FreeXRibbonKeyTipRoutePlanner.ResolveTopLevel("JF", AllCatalogEntries())!.Value.RibbonTabHeader.Should().Be("Format");
-        FreeXRibbonKeyTipRoutePlanner.ResolveTopLevel("JA", AllCatalogEntries())!.Value.RibbonTabHeader.Should().Be("PivotTable Analyze");
-        FreeXRibbonKeyTipRoutePlanner.ResolveTopLevel("JD", AllCatalogEntries())!.Value.RibbonTabHeader.Should().Be("Design");
+        FreeXRibbonKeyTipRoutePlanner.ResolveTopLevel("JY", AllCatalogEntries())!.Value.RibbonTabHeader.Should().Be("Design");
+
+        // As in Excel, PivotTable Analyze shares JT with Table Design; the two are never shown together.
+        var pivotEntries = EntriesFrom(RibbonXamlCatalogSnapshotReader.ReadMainWindowTabShells()
+            .Where(tab => !tab.IsContextual || tab.Header is "PivotTable Analyze" or "Design"));
+        FreeXRibbonKeyTipRoutePlanner.ResolveTopLevel("JT", pivotEntries)!.Value.RibbonTabHeader.Should().Be("PivotTable Analyze");
     }
 
     [Fact]
@@ -86,7 +89,7 @@ public sealed class RibbonTopLevelKeyTipRouterTests
     [InlineData("j")]
     public void HasLongerVisibleKeyTipPrefix_DetectsContextualTabPrefix(string prefix)
     {
-        FreeXRibbonKeyTipRoutePlanner.HasLongerTopLevelKeyTipPrefix(prefix, ["J", "JC", "JF", "JT", "JA", "JD"])
+        FreeXRibbonKeyTipRoutePlanner.HasLongerTopLevelKeyTipPrefix(prefix, ["J", "JC", "JF", "JT", "JY"])
             .Should()
             .BeTrue();
     }
@@ -94,14 +97,14 @@ public sealed class RibbonTopLevelKeyTipRouterTests
     [Fact]
     public void HasLongerVisibleKeyTipPrefix_NormalizesWhitespace()
     {
-        FreeXRibbonKeyTipRoutePlanner.HasLongerTopLevelKeyTipPrefix(" j ", ["J", " JS ", "JP", "JC", "JA", "JD"])
+        FreeXRibbonKeyTipRoutePlanner.HasLongerTopLevelKeyTipPrefix(" j ", ["J", " JS ", "JP", "JC", "JT", "JY"])
             .Should()
             .BeTrue("metadata-derived top-level keytips should route after normalization");
     }
 
     [Theory]
     [InlineData("H", new[] { "F", "H", "N" })]
-    [InlineData("JA", new[] { "J", "JA", "JD" })]
+    [InlineData("JT", new[] { "J", "JT", "JY" })]
     [InlineData("W", new[] { "F", "", null, "W" })]
     public void HasLongerVisibleKeyTipPrefix_DoesNotDeferExactOrUnrelatedRoutes(
         string prefix,
