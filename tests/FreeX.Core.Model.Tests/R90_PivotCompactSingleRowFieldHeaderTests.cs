@@ -60,7 +60,7 @@ public sealed partial class PivotTableRefreshServiceTests
 
         PivotTableRefreshService.Refresh(workbook, sheet, pivot);
 
-        Text(sheet, "E2").Should().Be("Row Labels");
+        Text(sheet, "E3").Should().Be("Row Labels");
     }
 
     // No-regression sibling: the multi-row-field case (already correctly showing "Row Labels"

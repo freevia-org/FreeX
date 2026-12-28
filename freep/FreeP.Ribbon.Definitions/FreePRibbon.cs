@@ -515,6 +515,10 @@ public static class FreePRibbon
             RibbonCommandIconKind.AlignCenter, FreePRibbonText.ArrangeDistributeHorizontalCommand.KeyTip);
         group.Medium("freep.arrange.distribute-v", FreePRibbonText.ArrangeDistributeVerticalCommand.Label,
             RibbonCommandIconKind.Align, FreePRibbonText.ArrangeDistributeVerticalCommand.KeyTip);
+        group.Medium("freep.arrange.distribute-h-to-slide", FreePRibbonText.ArrangeDistributeHorizontalToSlideCommand.Label,
+            RibbonCommandIconKind.AlignCenter, FreePRibbonText.ArrangeDistributeHorizontalToSlideCommand.KeyTip);
+        group.Medium("freep.arrange.distribute-v-to-slide", FreePRibbonText.ArrangeDistributeVerticalToSlideCommand.Label,
+            RibbonCommandIconKind.Align, FreePRibbonText.ArrangeDistributeVerticalToSlideCommand.KeyTip);
     }
 
     private static void BuildChangeShapeMenu(RibbonMenuBuilder menu)

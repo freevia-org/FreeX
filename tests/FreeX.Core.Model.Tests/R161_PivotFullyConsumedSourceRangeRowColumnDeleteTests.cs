@@ -36,8 +36,8 @@ public sealed class R161_PivotFullyConsumedSourceRangeRowColumnDeleteTests
         var sheet = workbook.AddSheet("Sheet1");
         var ctx = new TestCommandContext(workbook);
 
-        // Source data A1:C4 (header row + 3 data rows), rendered pivot output at F1:H5 (row 5
-        // survives the row 1-4 delete, so nothing else in the pipeline rejects the operation).
+        // Source data A1:C4 (header row + 3 data rows), pivot output at F6:H10, below the deleted
+        // rows, so the delete moves the report whole (deleting rows through a report is refused).
         sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new TextValue("Region"));
         sheet.SetCell(new CellAddress(sheet.Id, 1, 3), new TextValue("Amount"));
         sheet.SetCell(new CellAddress(sheet.Id, 2, 1), new TextValue("East"));
@@ -48,7 +48,7 @@ public sealed class R161_PivotFullyConsumedSourceRangeRowColumnDeleteTests
         sheet.SetCell(new CellAddress(sheet.Id, 4, 3), new NumberValue(30));
 
         var sourceRange = new GridRange(new CellAddress(sheet.Id, 1, 1), new CellAddress(sheet.Id, 4, 3));
-        var targetRange = new GridRange(new CellAddress(sheet.Id, 1, 6), new CellAddress(sheet.Id, 5, 8));
+        var targetRange = new GridRange(new CellAddress(sheet.Id, 6, 6), new CellAddress(sheet.Id, 10, 8));
 
         var pivotTable = new PivotTableModel
         {
@@ -71,7 +71,7 @@ public sealed class R161_PivotFullyConsumedSourceRangeRowColumnDeleteTests
         workbook.PivotCaches.Add(cache);
 
         // Delete whole rows 1-4: fully consumes the pivot's SourceRange (A1:C4), while its
-        // TargetRange (F1:H5) survives because row 5 is untouched.
+        // TargetRange (F6:H10) survives and moves up.
         var command = new DeleteRowsCommand(sheet.Id, startRow: 1, count: 4);
         var deleteOutcome = command.Apply(ctx);
 
@@ -161,7 +161,7 @@ public sealed class R161_PivotFullyConsumedSourceRangeRowColumnDeleteTests
         // shrink to rows 1-4 exactly like the existing (already-correct) partial-overlap behavior --
         // this must NOT go through the new "fully consumed" fallback path.
         var sourceRange = new GridRange(new CellAddress(sheet.Id, 1, 1), new CellAddress(sheet.Id, 6, 3));
-        var targetRange = new GridRange(new CellAddress(sheet.Id, 1, 6), new CellAddress(sheet.Id, 3, 8));
+        var targetRange = new GridRange(new CellAddress(sheet.Id, 7, 6), new CellAddress(sheet.Id, 9, 8));
 
         var pivotTable = new PivotTableModel
         {

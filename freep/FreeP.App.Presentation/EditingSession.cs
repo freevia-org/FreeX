@@ -4972,6 +4972,18 @@ public sealed class EditingSession : ICanvasGestureEditingSession
         Bus.Execute(new DistributeShapesCommand(_currentSlideIndex, _selectedShapeIds, DistributeKind.Vertical));
     }
 
+    /// <summary>Distributes selected shapes across the slide width in one undo step.</summary>
+    public void DistributeHorizontallyToSlide() => DistributeToSlide(DistributeKind.Horizontal);
+
+    /// <summary>Distributes selected shapes across the slide height in one undo step.</summary>
+    public void DistributeVerticallyToSlide() => DistributeToSlide(DistributeKind.Vertical);
+
+    private void DistributeToSlide(DistributeKind kind)
+    {
+        if (CurrentSlide is null || _selectedShapeIds.Count < 2) return;
+        Bus.Execute(new DistributeShapesCommand(_currentSlideIndex, _selectedShapeIds, kind, true));
+    }
+
     // ════════════════════════════════════════════════════════════════════════════════
     // FIND & REPLACE  (Wave 12B)
     // ════════════════════════════════════════════════════════════════════════════════

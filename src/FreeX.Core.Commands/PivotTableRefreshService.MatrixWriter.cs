@@ -41,6 +41,98 @@ public static partial class PivotTableRefreshService
         }
     }
 
+    /// <summary>
+    /// Writes the column-axis header rows the way Excel does: the caption row ("Column Labels" in
+    /// compact form, the column field names and "Values" otherwise, plus the value's name over the
+    /// row labels when there is only one value), one row per column field with each item written once
+    /// at its first column, subtotal and grand total captions on the row of the level they total, and a
+    /// Values row naming each value when there are several.
+    /// </summary>
+    private static void WriteColumnAxisHeaders(
+        Workbook workbook,
+        Sheet sheet,
+        PivotTableModel pivotTable,
+        IReadOnlyList<string> headers,
+        IReadOnlyList<PivotFieldModel> columnFields,
+        IReadOnlyList<ColumnSlot> columnSlots,
+        CellAddress start,
+        uint valueStartCol,
+        bool singleDataField)
+    {
+        var captionRow = start.Row;
+        var itemTop = start.Row + (uint)PivotHeaderLayout.FirstColumnItemRowOffset(pivotTable);
+        var valuesRow = itemTop + (uint)columnFields.Count;
+        var dataFields = pivotTable.DataFields;
+
+        if (singleDataField && pivotTable.RowFields.Count > 0 && dataFields.Count == 1)
+            SetPivotCell(sheet, new CellAddress(sheet.Id, captionRow, start.Col), new TextValue(dataFields[0].Name));
+        if (pivotTable.ReportLayout == PivotReportLayout.Compact)
+        {
+            SetPivotCell(sheet, new CellAddress(sheet.Id, captionRow, valueStartCol), new TextValue(ColumnHeaderCaption(pivotTable)));
+        }
+        else
+        {
+            for (var index = 0; index < columnFields.Count; index++)
+                SetPivotCell(sheet, new CellAddress(sheet.Id, captionRow, valueStartCol + (uint)index), new TextValue(headers[columnFields[index].SourceFieldIndex]));
+            if (!singleDataField)
+                SetPivotCell(sheet, new CellAddress(sheet.Id, captionRow, valueStartCol + (uint)columnFields.Count), new TextValue("Values"));
+        }
+
+        var repeatLabels = pivotTable.RepeatItemLabels && pivotTable.ReportLayout != PivotReportLayout.Compact;
+        IReadOnlyList<string>? previousKey = null;
+        var outputColumn = valueStartCol;
+        foreach (var slot in columnSlots)
+        {
+            IReadOnlyList<string>? key = slot switch
+            {
+                ColumnSlot.Leaf leaf => leaf.Key.Values,
+                ColumnSlot.CalculatedItem calculated => calculated.Key.Values,
+                _ => null
+            };
+
+            for (var dataIndex = 0; dataIndex < dataFields.Count; dataIndex++)
+            {
+                var dataField = dataFields[dataIndex];
+                if (key is not null)
+                {
+                    for (var level = 0; level < key.Count; level++)
+                    {
+                        var samePrefix = previousKey is not null &&
+                            previousKey.Count > level &&
+                            Enumerable.Range(0, level + 1).All(i => string.Equals(previousKey[i], key[i], StringComparison.Ordinal));
+                        if (dataIndex == 0 ? !samePrefix || repeatLabels : repeatLabels)
+                            SetPivotCell(sheet, new CellAddress(sheet.Id, itemTop + (uint)level, outputColumn), new TextValue(ItemLabel(workbook, pivotTable, columnFields, key, level)));
+                    }
+                    if (!singleDataField)
+                        SetPivotCell(sheet, new CellAddress(sheet.Id, valuesRow, outputColumn), new TextValue(dataField.Name));
+                }
+                else if (slot is ColumnSlot.Subtotal sub)
+                {
+                    var prefixLen = sub.PrefixKey.Values.Count;
+                    var outer = ItemLabel(workbook, pivotTable, columnFields, sub.PrefixKey.Values, prefixLen - 1);
+                    var caption = singleDataField ? $"{outer} Total" : $"{outer} {dataField.Name}";
+                    SetPivotCell(sheet, new CellAddress(sheet.Id, itemTop + (uint)(prefixLen - 1), outputColumn), new TextValue(caption));
+                }
+
+                outputColumn++;
+            }
+
+            previousKey = key ?? (slot is ColumnSlot.Subtotal subtotal ? subtotal.PrefixKey.Values : previousKey);
+        }
+
+        if (pivotTable.ShowRowGrandTotals)
+        {
+            foreach (var dataField in dataFields)
+            {
+                SetPivotCell(
+                    sheet,
+                    new CellAddress(sheet.Id, itemTop, outputColumn),
+                    new TextValue(ColumnGrandTotalCaption(pivotTable, dataField, singleDataField)));
+                outputColumn++;
+            }
+        }
+    }
+
     // Builds the ordered list of column slots from the sorted leaf column keys.
     // When subtotals are suppressed (single field or ShowSubtotals=false) this returns
     // exactly one Leaf slot per key — identical to the prior raw-columnKeys loop.
@@ -294,64 +386,24 @@ public static partial class PivotTableRefreshService
         var emitColumnSubtotals = pivotTable.ShowSubtotals && columnFields.Count > 1;
         var columnSlots = BuildColumnSlots(columnKeys, columnFields, emitColumnSubtotals, columnCalculatedItems);
 
-        // Excel's Compact form always shows the fixed "Row Labels" caption above the row-label
-        // column, whether there is one row field or several — it is not conditioned on field count.
+        // Header rows follow Excel's layout (see PivotHeaderLayout): a caption row, one row per
+        // column field, a Values row when there are several values, and the row captions on the
+        // last header row.
+        var headerRowCount = (uint)PivotHeaderLayout.HeaderRowCount(pivotTable);
+        var lastHeaderRow = start.Row + headerRowCount - 1;
         if (pivotTable.ReportLayout == PivotReportLayout.Compact && rowFields.Count > 0)
-            SetPivotCell(sheet, new CellAddress(sheet.Id, start.Row, start.Col), new TextValue("Row Labels"));
+            SetPivotCell(sheet, new CellAddress(sheet.Id, lastHeaderRow, start.Col), new TextValue(RowHeaderCaption(pivotTable)));
         else
         {
             for (var index = 0; index < rowFields.Count; index++)
-                SetPivotCell(sheet, new CellAddress(sheet.Id, start.Row, start.Col + (uint)index), new TextValue(headers[rowFields[index].SourceFieldIndex]));
+                SetPivotCell(sheet, new CellAddress(sheet.Id, lastHeaderRow, start.Col + (uint)index), new TextValue(headers[rowFields[index].SourceFieldIndex]));
         }
 
-        // Site 1: header row loop — route through slot list.
         var valueStartCol = start.Col + (uint)rowFieldOutputColumns;
+        WriteColumnAxisHeaders(workbook, sheet, pivotTable, headers, columnFields, columnSlots, start, valueStartCol, singleDataField);
         var outputColumn = valueStartCol;
-        foreach (var slot in columnSlots)
-        {
-            foreach (var dataField in pivotTable.DataFields)
-            {
-                if (slot is ColumnSlot.Leaf leaf)
-                {
-                    WriteColumnHeader(sheet, start.Row, outputColumn, leaf.Key, dataField, singleDataField);
-                }
-                else if (slot is ColumnSlot.Subtotal sub)
-                {
-                    // Write the subtotal column header: emit the outer item text on the outer
-                    // level row and "{outer} Total" on the innermost header row.
-                    var prefixLen = sub.PrefixKey.Values.Count;
-                    for (var level = 0; level < columnFields.Count; level++)
-                    {
-                        if (level < prefixLen)
-                        {
-                            var caption = sub.PrefixKey.Values[level];
-                            if (level == prefixLen - 1)
-                                caption = $"{caption} Total";
-                            SetPivotCell(sheet, new CellAddress(sheet.Id, start.Row + (uint)level, outputColumn), new TextValue(caption));
-                        }
-                        // Rows below the prefix level are left blank in a subtotal column header.
-                    }
-                }
-                else if (slot is ColumnSlot.CalculatedItem calculated)
-                {
-                    WriteColumnHeader(sheet, start.Row, outputColumn, calculated.Key, dataField, singleDataField);
-                }
-                outputColumn++;
-            }
-        }
-        if (pivotTable.ShowRowGrandTotals)
-        {
-            foreach (var dataField in pivotTable.DataFields)
-            {
-                SetPivotCell(
-                    sheet,
-                    new CellAddress(sheet.Id, start.Row, outputColumn),
-                    new TextValue(GrandTotalCaption(pivotTable, dataField, singleDataField)));
-                outputColumn++;
-            }
-        }
 
-        var outputRow = start.Row + (uint)columnFields.Count;
+        var outputRow = start.Row + headerRowCount;
         PivotKey? previousRowKey = null;
         var writeSubtotals = pivotTable.ShowSubtotals && rowFields.Count > 1;
         var writeBottomSubtotals = writeSubtotals && EffectiveSubtotalPlacement(pivotTable) == PivotSubtotalPlacement.Bottom;
@@ -359,6 +411,26 @@ public static partial class PivotTableRefreshService
 
         // subtotalLevelCount = rowFields.Count - 1; level 0 = outermost, level N-2 = innermost subtotaled
         var subtotalLevelCount = rowSubtotalLevelCount;
+
+        // Compact and Outline forms give each outer item its own row, as WriteRowPivot does; in
+        // Compact form every level shares the first column and is told apart by its indent.
+        var isCompactMultiRow = pivotTable.ReportLayout == PivotReportLayout.Compact && rowFields.Count > 1;
+        var isOutlineMultiRow = pivotTable.ReportLayout == PivotReportLayout.Outline && rowFields.Count > 1;
+        var indentStep = isCompactMultiRow ? Math.Max(1, pivotTable.CompactRowLabelIndent) : 0;
+        Dictionary<uint, int>? compactRowIndentLevels = null;
+        if (isCompactMultiRow)
+        {
+            compactRowIndentLevels = [];
+            if (CurrentRenderFootprint.Value is { } footprint)
+                footprint.CompactRowIndentLevels = compactRowIndentLevels;
+        }
+
+        uint LabelColumn(int level) => isCompactMultiRow ? start.Col : start.Col + (uint)level;
+        void RecordIndent(uint row, int level)
+        {
+            if (compactRowIndentLevels is not null)
+                compactRowIndentLevels[row] = level * indentStep;
+        }
 
         // Build top subtotal row lookups for all levels (reuse precomputed rowPrefixRowsByLevel)
         var topSubtotalRowsByLevel = new Dictionary<PivotKey, List<IReadOnlyList<ScalarValue>>>[subtotalLevelCount];
@@ -428,6 +500,7 @@ public static partial class PivotTableRefreshService
                                         subtotalRowSets[level],
                                         subtotalParentRows,
                                         outputRow);
+                                    RecordIndent(outputRow, level);
                                     outputRow++;
                                 }
                             }
@@ -479,7 +552,10 @@ public static partial class PivotTableRefreshService
                                     newKey,
                                     rowsForSubtotal,
                                     subtotalParentRows,
-                                    outputRow);
+                                    outputRow,
+                                    LabelColumn(level),
+                                    newKey.Values[^1]);
+                                RecordIndent(outputRow, level);
                                 outputRow++;
                             }
                         }
@@ -487,15 +563,23 @@ public static partial class PivotTableRefreshService
                 }
             }
 
-            if (pivotTable.ReportLayout == PivotReportLayout.Compact && rowFields.Count > 1)
+            if (isCompactMultiRow)
             {
-                var visibleFieldCount = rowGroup is PivotRowGroup compactGroup
-                    ? compactGroup.VisibleFieldCount
-                    : rowGroup.Key.Values.Count;
-                SetPivotCell(sheet, new CellAddress(sheet.Id, outputRow, start.Col),
-                    new TextValue(string.Join(" ", rowGroup.Key.Values.Take(visibleFieldCount))));
+                // The group's own level: the leaf, or the level it is collapsed at.
+                var labelLevel = collapsedDepth ?? rowGroup.Key.Values.Count - 1;
+                // With subtotals at the top, each outer item's row was written above with its totals.
+                var firstChangedLevel = writeTopSubtotals ? labelLevel : FirstChangedRowLevel(rowGroup.Key, previousRowKey, labelLevel);
+                for (var level = firstChangedLevel; level < labelLevel; level++)
+                {
+                    SetPivotCell(sheet, new CellAddress(sheet.Id, outputRow, start.Col), new TextValue(ItemLabel(workbook, pivotTable, rowFields, rowGroup.Key.Values, level)));
+                    RecordIndent(outputRow, level);
+                    outputRow++;
+                }
+
+                SetPivotCell(sheet, new CellAddress(sheet.Id, outputRow, start.Col), new TextValue(ItemLabel(workbook, pivotTable, rowFields, rowGroup.Key.Values, labelLevel)));
+                RecordIndent(outputRow, labelLevel);
             }
-            else if (pivotTable.ReportLayout == PivotReportLayout.Outline && rowFields.Count > 1)
+            else if (isOutlineMultiRow)
             {
                 // Excel's Outline form gives every outer row field its own header row, in that
                 // field's own column, with only the innermost field sharing the data row --
@@ -505,7 +589,9 @@ public static partial class PivotTableRefreshService
                 if (collapsedDepth is { } collapsedLevel)
                 {
                     var firstChangedLevel = 0;
-                    if (previousRowKey is not null)
+                    if (writeTopSubtotals)
+                        firstChangedLevel = collapsedLevel;
+                    else if (previousRowKey is not null)
                     {
                         firstChangedLevel = collapsedLevel;
                         for (var level = 0; level < collapsedLevel; level++)
@@ -521,17 +607,19 @@ public static partial class PivotTableRefreshService
                     for (var level = firstChangedLevel; level < collapsedLevel; level++)
                     {
                         SetPivotCell(sheet, new CellAddress(sheet.Id, outputRow, start.Col + (uint)level),
-                            new TextValue(rowGroup.Key.Values[level]));
+                            new TextValue(ItemLabel(workbook, pivotTable, rowFields, rowGroup.Key.Values, level)));
                         outputRow++;
                     }
                     SetPivotCell(sheet, new CellAddress(sheet.Id, outputRow, start.Col + (uint)collapsedLevel),
-                        new TextValue(rowGroup.Key.Values[collapsedLevel]));
+                        new TextValue(ItemLabel(workbook, pivotTable, rowFields, rowGroup.Key.Values, collapsedLevel)));
                 }
                 else
                 {
                 var leafIndex = rowGroup.Key.Values.Count - 1;
                 var firstChangedLevel = 0;
-                if (previousRowKey is not null)
+                if (writeTopSubtotals)
+                    firstChangedLevel = leafIndex;
+                else if (previousRowKey is not null)
                 {
                     firstChangedLevel = leafIndex; // default: only the leaf item changed
                     for (var level = 0; level < leafIndex; level++)
@@ -546,10 +634,10 @@ public static partial class PivotTableRefreshService
                 }
                 for (var level = firstChangedLevel; level < leafIndex; level++)
                 {
-                    SetPivotCell(sheet, new CellAddress(sheet.Id, outputRow, start.Col + (uint)level), new TextValue(rowGroup.Key.Values[level]));
+                    SetPivotCell(sheet, new CellAddress(sheet.Id, outputRow, start.Col + (uint)level), new TextValue(ItemLabel(workbook, pivotTable, rowFields, rowGroup.Key.Values, level)));
                     outputRow++;
                 }
-                SetPivotCell(sheet, new CellAddress(sheet.Id, outputRow, start.Col + (uint)leafIndex), new TextValue(rowGroup.Key.Values[leafIndex]));
+                SetPivotCell(sheet, new CellAddress(sheet.Id, outputRow, start.Col + (uint)leafIndex), new TextValue(ItemLabel(workbook, pivotTable, rowFields, rowGroup.Key.Values, leafIndex)));
                 }
             }
             else
@@ -561,7 +649,7 @@ public static partial class PivotTableRefreshService
                 {
                     var suppressRepeat = ShouldSuppressRepeatedRowLabel(pivotTable, rowGroup.Key, previousRowKey, index);
                     if (!suppressRepeat)
-                        SetPivotCell(sheet, new CellAddress(sheet.Id, outputRow, start.Col + (uint)index), new TextValue(rowGroup.Key.Values[index]));
+                        SetPivotCell(sheet, new CellAddress(sheet.Id, outputRow, start.Col + (uint)index), new TextValue(ItemLabel(workbook, pivotTable, rowFields, rowGroup.Key.Values, index)));
                 }
             }
 
@@ -790,6 +878,24 @@ public static partial class PivotTableRefreshService
             headers,
             calculated.Suffix);
 
+    /// <summary>The outermost row level whose item differs from the previous row group's.</summary>
+    private static int FirstChangedRowLevel(PivotKey key, PivotKey? previous, int labelLevel)
+    {
+        if (previous is null)
+            return 0;
+
+        for (var level = 0; level < labelLevel; level++)
+        {
+            if (previous.Values.Count <= level ||
+                !string.Equals(key.Values[level], previous.Values[level], StringComparison.CurrentCultureIgnoreCase))
+            {
+                return level;
+            }
+        }
+
+        return labelLevel;
+    }
+
     private static void WriteMatrixSubtotalRow(
         Workbook workbook,
         Sheet sheet,
@@ -805,12 +911,14 @@ public static partial class PivotTableRefreshService
         PivotKey subtotalKey,
         IReadOnlyList<IReadOnlyList<ScalarValue>> subtotalRows,
         IEnumerable<IReadOnlyList<ScalarValue>>? parentRowRows,
-        uint outputRow)
+        uint outputRow,
+        uint? labelColumn = null,
+        string? caption = null)
     {
         var captionItem = subtotalKey.Values.Count == 0
             ? ""
-            : subtotalKey.Values[^1];
-        SetPivotCell(sheet, new CellAddress(sheet.Id, outputRow, start.Col), new TextValue($"{captionItem} Total"));
+            : ItemLabel(workbook, pivotTable, pivotTable.RowFields, subtotalKey.Values, subtotalKey.Values.Count - 1);
+        SetPivotCell(sheet, new CellAddress(sheet.Id, outputRow, labelColumn ?? start.Col), new TextValue(caption ?? $"{captionItem} Total"));
 
         var subtotalRowsByColumnKey = BuildColumnRowsByKey(subtotalRows, columnFields);
         var leafColumnKeys = columnSlots

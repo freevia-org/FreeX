@@ -188,6 +188,7 @@ public partial class MainWindow
             [FreeXRibbonCommandIds.DataValidationClearCircles] = new(static (owner, sender, eventArgs) => owner.ClearValidationCirclesMenuItem_Click(sender, eventArgs), nameof(ClearValidationCirclesMenuItem_Click)),
             [FreeXRibbonCommandIds.DataClearFilter] = new(static (owner, sender, eventArgs) => owner.ClearFilterButton_Click(sender, eventArgs), nameof(ClearFilterButton_Click)),
             [FreeXRibbonCommandIds.PivotClear] = new(static (owner, sender, eventArgs) => owner.PivotTableClearBtn_Click(sender, eventArgs), nameof(PivotTableClearBtn_Click)),
+            [FreeXRibbonCommandIds.PivotClearAll] = new(static (owner, sender, eventArgs) => owner.PivotTableClearAllBtn_Click(sender, eventArgs), nameof(PivotTableClearAllBtn_Click)),
             ["Column Chart"] = new(static (owner, sender, eventArgs) => owner.ChartColumnMenuItem_Click(sender, eventArgs), nameof(ChartColumnMenuItem_Click)),
             ["Column Headers"] = new(static (owner, sender, eventArgs) => owner.PivotColumnHeadersBtn_Click(sender, eventArgs), nameof(PivotColumnHeadersBtn_Click)),
             ["Column Sparkline"] = new(static (owner, sender, eventArgs) => owner.SparklineColumnBtn_Click(sender, eventArgs), nameof(SparklineColumnBtn_Click)),

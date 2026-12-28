@@ -1701,6 +1701,15 @@ internal static partial class RowColumnShiftHelpers
             // range whenever ShiftRange has nothing valid to move it to keeps the PivotTableModel
             // (and its cache) alive and discoverable by name, exactly like ShiftRange already leaves a
             // range on a different sheet untouched rather than dropping it.
+            // Deleting every row or column of a pivot report deletes the pivot, as in Excel (a pivot
+            // the delete would only split is refused before this runs).
+            if (entry.LastRenderedRange is { } renderedReport &&
+                renderedReport.Start.Sheet == hostSheet.Id &&
+                shift.ShiftRange(renderedReport) is null)
+            {
+                continue;
+            }
+
             var sourceRange = shift.ShiftRange(entry.SourceRange) ?? entry.SourceRange;
             var targetRange = shift.ShiftRange(entry.TargetRange) ?? entry.TargetRange;
 

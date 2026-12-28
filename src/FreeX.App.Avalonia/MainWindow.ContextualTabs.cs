@@ -199,6 +199,7 @@ public sealed partial class MainWindow
             ["Show Details"] = ShowActivePivotDetails,
             // Clear empties the active pivot's layout via ClearPivotTableViewCommand.
             [FreeXRibbonCommandIds.PivotClear] = ClearActivePivotTable,
+            [FreeXRibbonCommandIds.PivotClearAll] = ClearAllActivePivotTable,
             // Select moves the selection onto the active pivot's full target range.
             ["Select"] = SelectActivePivotTable,
             // Move PivotTable opens the destination dialog (MainWindow.PivotMove) -> MovePivotTableCommand.

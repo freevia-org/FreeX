@@ -79,6 +79,8 @@ public sealed class FillCellsCommand : IWorkbookCommand, IEstimatesMemory
             return CommandGuards.RejectSheetProtected();
         if (CommandGuards.RejectIfSplitsArray(sheet, targets, allowDynamicSpillMemberWrite: true) is { } splitsArrayRejection)
             return splitsArrayRejection;
+        if (CommandGuards.RejectIfWritesIntoPivot(sheet, targets) is { } pivotRejection)
+            return pivotRejection;
         // Excel refuses to fill (Ctrl+D/Ctrl+R) across a merged region: the merge's non-anchor
         // cells must never receive independent content, and a fill that only partially covers a
         // merge would leave the merge's data model out of sync (mirrors AutofillCommand/MoveRangeCommand's merge guard).
@@ -370,6 +372,8 @@ public sealed class FillCellsCommand : IWorkbookCommand, IEstimatesMemory
             return CommandGuards.RejectSheetProtected();
         if (CommandGuards.RejectIfSplitsArray(sheet, targetAnchors, allowDynamicSpillMemberWrite: true) is { } splitsArrayRejection)
             return splitsArrayRejection;
+        if (CommandGuards.RejectIfWritesIntoPivot(sheet, targetAnchors) is { } pivotRejection)
+            return pivotRejection;
 
         _snapshot = [];
         _hyperlinkSnapshot = [];

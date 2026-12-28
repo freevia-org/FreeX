@@ -135,28 +135,28 @@ public sealed class R168_PivotMatrixWriterLayoutFixesTests
         PivotTableRefreshService.Refresh(workbook, sheet, pivot);
 
         // Row 3: "East" alone in the Region column -- its own header row, no data.
-        Text(sheet, "F3").Should().Be("East");
-        IsBlank(sheet, "G3").Should().BeTrue("Outline gives the outer item its own row with no data");
-        IsBlank(sheet, "H3").Should().BeTrue("the header-only row carries no aggregate value");
+        Text(sheet, "F4").Should().Be("East");
+        IsBlank(sheet, "G4").Should().BeTrue("Outline gives the outer item its own row with no data");
+        IsBlank(sheet, "H4").Should().BeTrue("the header-only row carries no aggregate value");
 
         // Row 4: Quarter "Q1" shifted one column right, with East's Q1 data on the SAME row.
-        IsBlank(sheet, "F4").Should().BeTrue("the outer field must not repeat on the subordinate row");
-        Text(sheet, "G4").Should().Be("Q1");
-        Number(sheet, "H4").Should().Be(10);
+        IsBlank(sheet, "F5").Should().BeTrue("the outer field must not repeat on the subordinate row");
+        Text(sheet, "G5").Should().Be("Q1");
+        Number(sheet, "H5").Should().Be(10);
 
         // Row 5: Quarter "Q2", still under East (no new "East" header row).
-        IsBlank(sheet, "F5").Should().BeTrue();
-        Text(sheet, "G5").Should().Be("Q2");
-        Number(sheet, "H5").Should().Be(20);
+        IsBlank(sheet, "F6").Should().BeTrue();
+        Text(sheet, "G6").Should().Be("Q2");
+        Number(sheet, "H6").Should().Be(20);
 
         // Row 6: "West" gets its own header row again, since the outer field changed.
-        Text(sheet, "F6").Should().Be("West");
-        IsBlank(sheet, "G6").Should().BeTrue();
+        Text(sheet, "F7").Should().Be("West");
+        IsBlank(sheet, "G7").Should().BeTrue();
 
-        Text(sheet, "G7").Should().Be("Q1");
-        Number(sheet, "H7").Should().Be(30);
-        Text(sheet, "G8").Should().Be("Q2");
-        Number(sheet, "H8").Should().Be(40);
+        Text(sheet, "G8").Should().Be("Q1");
+        Number(sheet, "H8").Should().Be(30);
+        Text(sheet, "G9").Should().Be("Q2");
+        Number(sheet, "H9").Should().Be(40);
     }
 
     [Fact]
@@ -185,15 +185,15 @@ public sealed class R168_PivotMatrixWriterLayoutFixesTests
 
         PivotTableRefreshService.Refresh(workbook, sheet, pivot);
 
-        Text(sheet, "F3").Should().Be("East");
-        Text(sheet, "G3").Should().Be("Q1");
-        Number(sheet, "H3").Should().Be(10);
         Text(sheet, "F4").Should().Be("East");
-        Text(sheet, "G4").Should().Be("Q2");
-        Number(sheet, "H4").Should().Be(20);
-        Text(sheet, "F5").Should().Be("West");
-        Text(sheet, "G5").Should().Be("Q1");
-        Number(sheet, "H5").Should().Be(30);
+        Text(sheet, "G4").Should().Be("Q1");
+        Number(sheet, "H4").Should().Be(10);
+        Text(sheet, "F5").Should().Be("East");
+        Text(sheet, "G5").Should().Be("Q2");
+        Number(sheet, "H5").Should().Be(20);
+        Text(sheet, "F6").Should().Be("West");
+        Text(sheet, "G6").Should().Be("Q1");
+        Number(sheet, "H6").Should().Be(30);
     }
 
     // ── F2: a filtered nested column item must not leak into its outer subtotal/grand total ──
@@ -224,27 +224,27 @@ public sealed class R168_PivotMatrixWriterLayoutFixesTests
 
         // Column layout post-filter: F=RowLabel, G=Q1/Wholesale, H=Q1 Total, I=Q2/Wholesale,
         // J=Q2 Total, K=Grand Total.
-        Text(sheet, "G2").Should().Be("Q1");
-        Text(sheet, "H2").Should().Be("Q1 Total");
-        Text(sheet, "G3").Should().Be("Wholesale");
+        Text(sheet, "G3").Should().Be("Q1");
+        Text(sheet, "H3").Should().Be("Q1 Total");
+        Text(sheet, "G4").Should().Be("Wholesale");
 
-        Text(sheet, "F4").Should().Be("East");
-        Number(sheet, "G4").Should().Be(15, "the only visible Q1 column is Wholesale");
-        Number(sheet, "H4").Should().Be(15, "Q1 Total must equal its own visible Wholesale child, not include hidden Retail=10");
-        Number(sheet, "I4").Should().Be(25);
-        Number(sheet, "J4").Should().Be(25, "Q2 Total must not include hidden Retail=20");
+        Text(sheet, "F5").Should().Be("East");
+        Number(sheet, "G5").Should().Be(15, "the only visible Q1 column is Wholesale");
+        Number(sheet, "H5").Should().Be(15, "Q1 Total must equal its own visible Wholesale child, not include hidden Retail=10");
+        Number(sheet, "I5").Should().Be(25);
+        Number(sheet, "J5").Should().Be(25, "Q2 Total must not include hidden Retail=20");
 
-        Text(sheet, "F5").Should().Be("West");
-        Number(sheet, "G5").Should().Be(35);
-        Number(sheet, "H5").Should().Be(35, "Q1 Total for West must not include hidden Retail=30");
-        Number(sheet, "I5").Should().Be(45);
-        Number(sheet, "J5").Should().Be(45, "Q2 Total for West must not include hidden Retail=40");
+        Text(sheet, "F6").Should().Be("West");
+        Number(sheet, "G6").Should().Be(35);
+        Number(sheet, "H6").Should().Be(35, "Q1 Total for West must not include hidden Retail=30");
+        Number(sheet, "I6").Should().Be(45);
+        Number(sheet, "J6").Should().Be(45, "Q2 Total for West must not include hidden Retail=40");
 
-        Text(sheet, "F6").Should().Be("Grand Total");
-        Number(sheet, "G6").Should().Be(50);
-        Number(sheet, "H6").Should().Be(50, "the sheet-wide Q1 Total must equal the sum of its own visible Q1/Wholesale column (15+35), not 90");
-        Number(sheet, "I6").Should().Be(70);
-        Number(sheet, "J6").Should().Be(70, "the sheet-wide Q2 Total must equal the sum of its own visible Q2/Wholesale column (25+45), not 120");
+        Text(sheet, "F7").Should().Be("Grand Total");
+        Number(sheet, "G7").Should().Be(50);
+        Number(sheet, "H7").Should().Be(50, "the sheet-wide Q1 Total must equal the sum of its own visible Q1/Wholesale column (15+35), not 90");
+        Number(sheet, "I7").Should().Be(70);
+        Number(sheet, "J7").Should().Be(70, "the sheet-wide Q2 Total must equal the sum of its own visible Q2/Wholesale column (25+45), not 120");
     }
 
     [Fact]
@@ -271,14 +271,14 @@ public sealed class R168_PivotMatrixWriterLayoutFixesTests
 
         PivotTableRefreshService.Refresh(workbook, sheet, pivot);
 
-        Text(sheet, "F4").Should().Be("East");
-        Number(sheet, "G4").Should().Be(10); // Q1/Retail
-        Number(sheet, "H4").Should().Be(15); // Q1/Wholesale
-        Number(sheet, "I4").Should().Be(25); // Q1 Total: 10 + 15, unchanged by the fix
-        Text(sheet, "F6").Should().Be("Grand Total");
-        Number(sheet, "G6").Should().Be(40);
-        Number(sheet, "H6").Should().Be(50);
-        Number(sheet, "I6").Should().Be(90); // Grand Q1 Total: 40 + 50, unchanged by the fix
+        Text(sheet, "F5").Should().Be("East");
+        Number(sheet, "G5").Should().Be(10); // Q1/Retail
+        Number(sheet, "H5").Should().Be(15); // Q1/Wholesale
+        Number(sheet, "I5").Should().Be(25); // Q1 Total: 10 + 15, unchanged by the fix
+        Text(sheet, "F7").Should().Be("Grand Total");
+        Number(sheet, "G7").Should().Be(40);
+        Number(sheet, "H7").Should().Be(50);
+        Number(sheet, "I7").Should().Be(90); // Grand Q1 Total: 40 + 50, unchanged by the fix
     }
 
     // ── F3: "Insert Blank Line After Each Item" with a single row field ─────────────────────
@@ -310,11 +310,11 @@ public sealed class R168_PivotMatrixWriterLayoutFixesTests
 
         PivotTableRefreshService.Refresh(workbook, sheet, pivot);
 
-        Text(sheet, "F3").Should().Be("East");
-        Number(sheet, "G3").Should().Be(30); // East total across both quarters (10+20)
-        Text(sheet, "F4").Should().Be("West", "Excel adds no blank line after the innermost row field's items");
-        Number(sheet, "G4").Should().Be(70);
-        Text(sheet, "F5").Should().Be("Grand Total");
+        Text(sheet, "F4").Should().Be("East");
+        Number(sheet, "G4").Should().Be(30); // East total across both quarters (10+20)
+        Text(sheet, "F5").Should().Be("West", "Excel adds no blank line after the innermost row field's items");
+        Number(sheet, "G5").Should().Be(70);
+        Text(sheet, "F6").Should().Be("Grand Total");
     }
 
     [Fact]
@@ -342,13 +342,13 @@ public sealed class R168_PivotMatrixWriterLayoutFixesTests
 
         PivotTableRefreshService.Refresh(workbook, sheet, pivot);
 
-        Text(sheet, "F3").Should().Be("East");
-        Text(sheet, "G3").Should().Be("Q1");
         Text(sheet, "F4").Should().Be("East");
-        Text(sheet, "G4").Should().Be("Q2");
+        Text(sheet, "G4").Should().Be("Q1");
+        Text(sheet, "F5").Should().Be("East");
+        Text(sheet, "G5").Should().Be("Q2");
         // No blank line between East/Q1 and East/Q2 -- only after the outer item (Region) ends.
-        IsBlank(sheet, "F5").Should().BeTrue("blank line only after the outer item ends");
-        Text(sheet, "F6").Should().Be("West");
-        Text(sheet, "G6").Should().Be("Q1");
+        IsBlank(sheet, "F6").Should().BeTrue("blank line only after the outer item ends");
+        Text(sheet, "F7").Should().Be("West");
+        Text(sheet, "G7").Should().Be("Q1");
     }
 }

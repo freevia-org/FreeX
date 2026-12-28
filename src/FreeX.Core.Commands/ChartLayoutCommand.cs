@@ -37,6 +37,7 @@ public sealed record ChartAxisPositionSettings(
 public sealed record ChartTrendlineLabelFormat(string? Code, bool? SourceLinked);
 public sealed record ChartDataLabelFormatEdit(string? Code);
 public sealed record ChartAxisFormatEdit(bool UseXAxis, bool UseSecondaryAxis, string? Code);
+public sealed record ChartAxisTitleFormatEdit(bool UseXAxis, bool UseSecondaryAxis, double? FontSize = null, CellColor? TextColor = null, bool EditColor = false);
 public sealed record ChartAxisGridlineColors(CellColor? Major, CellColor? Minor);
 public sealed record ChartTrendlineDetails(string? Name, double? Forward, double? Backward, double? Intercept)
 {
@@ -263,6 +264,7 @@ public sealed record ChartLayoutOptions(
     public bool? DataLabelNumberFormatSourceLinked { get; init; }
     public ChartDataLabelFormatEdit? DataLabelFormatEdit { get; init; }
     public ChartAxisFormatEdit? AxisFormatEdit { get; init; }
+    public ChartAxisTitleFormatEdit? AxisTitleFormatEdit { get; init; }
     public bool? XAxisNumberFormatSourceLinked { get; init; }
     public bool? YAxisNumberFormatSourceLinked { get; init; }
     public bool? SecondaryAxisNumberFormatSourceLinked { get; init; }
@@ -324,6 +326,8 @@ public sealed record ChartLayoutOptions(
     public double? SecondaryAxisLabelFontSize { get; init; }
     public CellColor? SecondaryAxisLabelTextColor { get; init; }
     public WorkbookThemeColorReference? SecondaryAxisLabelTextThemeColor { get; init; }
+    public bool ClearXAxisLabelTextColor { get; init; }
+    public bool ClearYAxisLabelTextColor { get; init; }
     public bool ClearSecondaryAxisLabelTextColor { get; init; }
     public bool ClearSecondaryAxisLabelFontSize { get; init; }
     public bool ClearSecondaryAxisLineThickness { get; init; }

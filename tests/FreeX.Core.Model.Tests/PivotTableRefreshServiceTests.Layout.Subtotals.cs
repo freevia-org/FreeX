@@ -253,44 +253,27 @@ public sealed partial class PivotTableRefreshServiceTests
 
         PivotTableRefreshService.Refresh(workbook, sheet, pivot);
 
-        // Column layout: G=Row Labels, H=Retail, I=Wholesale, J=Grand Total
-        // Row fields [Region, Product, Quarter]: innermost (Quarter) has no subtotal;
-        // subtotals fire for Product-level ([Region,Product] prefix) and Region-level ([Region] prefix).
-        // Row 3: East Widget Q1 (Retail=10, Wholesale=15, GT=25)
-        Text(sheet, "G3").Should().Be("East Widget Q1");
-        Number(sheet, "H3").Should().Be(10);
-        Number(sheet, "I3").Should().Be(15);
-        Number(sheet, "J3").Should().Be(25);
-        // Widget Total (Product-level subtotal: innermost subtotaled level, key=[East,Widget])
-        Text(sheet, "G4").Should().Be("Widget Total");
-        Number(sheet, "H4").Should().Be(10);
-        Number(sheet, "I4").Should().Be(15);
-        Number(sheet, "J4").Should().Be(25);
-        // East Total (Region-level subtotal: outermost level, key=[East])
-        Text(sheet, "G5").Should().Be("East Total");
-        Number(sheet, "H5").Should().Be(10);
-        Number(sheet, "I5").Should().Be(15);
-        Number(sheet, "J5").Should().Be(25);
-        // West Gadget Q2
-        Text(sheet, "G6").Should().Be("West Gadget Q2");
-        Number(sheet, "H6").Should().Be(20);
-        Number(sheet, "I6").Should().Be(25);
-        Number(sheet, "J6").Should().Be(45);
-        // Gadget Total (Product-level subtotal for [West,Gadget])
-        Text(sheet, "G7").Should().Be("Gadget Total");
-        Number(sheet, "H7").Should().Be(20);
-        Number(sheet, "I7").Should().Be(25);
-        Number(sheet, "J7").Should().Be(45);
-        // West Total (Region-level subtotal for [West])
-        Text(sheet, "G8").Should().Be("West Total");
-        Number(sheet, "H8").Should().Be(20);
-        Number(sheet, "I8").Should().Be(25);
-        Number(sheet, "J8").Should().Be(45);
-        // Grand Total
-        Text(sheet, "G9").Should().Be("Grand Total");
-        Number(sheet, "H9").Should().Be(30);
-        Number(sheet, "I9").Should().Be(40);
-        Number(sheet, "J9").Should().Be(70);
+        // As Excel draws it in Compact form with subtotals at the bottom: each outer item heads its
+        // group on its own row, the innermost items sit under it, and the subtotals close the groups
+        // innermost first. Column layout: G=Row Labels, H=Retail, I=Wholesale, J=Grand Total.
+        string[] expected =
+        [
+            "East|||", "Widget|||", "Q1|10|15|25", "Widget Total|10|15|25", "East Total|10|15|25",
+            "West|||", "Gadget|||", "Q2|20|25|45", "Gadget Total|20|25|45", "West Total|20|25|45",
+            "Grand Total|30|40|70",
+        ];
+        for (var index = 0; index < expected.Length; index++)
+        {
+            var row = (uint)(4 + index);
+            var cells = Enumerable.Range(7, 4).Select(col => sheet.GetCell(row, (uint)col)?.Value switch
+            {
+                null or BlankValue => "",
+                TextValue text => text.Value,
+                NumberValue number => number.Value.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                var other => other.ToString()
+            });
+            string.Join("|", cells).Should().Be(expected[index], $"row {row}");
+        }
     }
 
 }

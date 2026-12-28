@@ -1,4 +1,6 @@
 using Free.Shared.Ribbon;
+using FreeX.Core.Model;
+using System.Globalization;
 using CellHAlign = FreeX.Core.Model.HorizontalAlignment;
 using CellVAlign = FreeX.Core.Model.VerticalAlignment;
 
@@ -11,6 +13,10 @@ namespace FreeX.App.Presentation.Ribbon;
 /// </summary>
 public static class WorkbookHomeFormatRibbonStatePublisher
 {
+    // Stable values used by the Home number-format gallery.
+    private const string CurrencyGalleryKey = "$#,##0.00";
+    private const string AccountingGalleryKey = "_($* #,##0.00_);_($* (#,##0.00);_($* \"-\"??_);_(@_)";
+
     public static void Publish(IRibbonStateStore stateStore, ToolbarVisualState state)
     {
         ArgumentNullException.ThrowIfNull(stateStore);
@@ -37,14 +43,28 @@ public static class WorkbookHomeFormatRibbonStatePublisher
     /// escaped (<c>_("$"* \(#,##0.00\)...</c> for Accounting). The Number Format box matches its
     /// choices by format code, so an Excel-made workbook showed the raw code instead of "Accounting".
     /// </summary>
-    public static string NormalizeNumberFormatForDisplay(string numberFormat) =>
+    public static string NormalizeNumberFormatForDisplay(string numberFormat, CultureInfo? culture = null)
+    {
         // The Percentage choice uses 0% as its key and applies 0.00%.
-        numberFormat == "0.00%" ? "0%" :
-        string.IsNullOrEmpty(numberFormat)
-            ? numberFormat
-            : QuotedCurrencySymbol.Replace(numberFormat, match => match.Groups[1].Value)
-                .Replace("\\(", "(", StringComparison.Ordinal)
-                .Replace("\\)", ")", StringComparison.Ordinal);
+        if (numberFormat == "0.00%")
+            return "0%";
+        if (string.IsNullOrEmpty(numberFormat))
+            return numberFormat;
+
+        var normalized = NormalizeCurrencyLiterals(numberFormat);
+        // The gallery keys are stable even when the applied default uses a local currency.
+        if (normalized == NormalizeCurrencyLiterals(DefaultCurrencyFormats.Currency(culture)))
+            return CurrencyGalleryKey;
+        if (normalized == NormalizeCurrencyLiterals(DefaultCurrencyFormats.Accounting(culture: culture)))
+            return AccountingGalleryKey;
+
+        return normalized;
+    }
+
+    private static string NormalizeCurrencyLiterals(string numberFormat) =>
+        QuotedCurrencySymbol.Replace(numberFormat, match => match.Groups[1].Value)
+            .Replace("\\(", "(", StringComparison.Ordinal)
+            .Replace("\\)", ")", StringComparison.Ordinal);
 
     private static readonly System.Text.RegularExpressions.Regex QuotedCurrencySymbol =
         new("\"([$\u20AC\u00A3\u00A5])\"", System.Text.RegularExpressions.RegexOptions.CultureInvariant);

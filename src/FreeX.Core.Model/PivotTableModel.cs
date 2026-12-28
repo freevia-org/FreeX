@@ -207,6 +207,8 @@ internal readonly record struct PivotTableCopyState(
     string? AltTextDescription,
     string? DataCaption,
     string? GrandTotalCaption,
+    string? RowHeaderCaption,
+    string? ColumnHeaderCaption,
     string? MissingCaption,
     string? ErrorCaption,
     IReadOnlyList<PivotFieldModel> RowFields,
@@ -312,6 +314,10 @@ public sealed class PivotTableModel
     public string? AltTextDescription { get; set; }
     public string? DataCaption { get; set; }
     public string? GrandTotalCaption { get; set; }
+    /// <summary>The compact-form "Row Labels" caption when renamed (Excel's rowHeaderCaption).</summary>
+    public string? RowHeaderCaption { get; set; }
+    /// <summary>The "Column Labels" caption when renamed (Excel's colHeaderCaption).</summary>
+    public string? ColumnHeaderCaption { get; set; }
     public string? MissingCaption { get; set; }
     public string? ErrorCaption { get; set; }
     public List<PivotFieldModel> RowFields { get; } = [];
@@ -383,6 +389,8 @@ public sealed class PivotTableModel
             AltTextDescription,
             DataCaption,
             GrandTotalCaption,
+            RowHeaderCaption,
+            ColumnHeaderCaption,
             MissingCaption,
             ErrorCaption,
             RowFields,
@@ -458,6 +466,8 @@ public sealed class PivotTableModel
             AltTextDescription = state.AltTextDescription,
             DataCaption = state.DataCaption,
             GrandTotalCaption = state.GrandTotalCaption,
+            RowHeaderCaption = state.RowHeaderCaption,
+            ColumnHeaderCaption = state.ColumnHeaderCaption,
             MissingCaption = state.MissingCaption,
             ErrorCaption = state.ErrorCaption
         };
@@ -535,8 +545,11 @@ public sealed record PivotFieldModel(
     /// </summary>
     IReadOnlyList<PivotFieldItemState>? ItemStates = null);
 
-/// <summary>Per-cache-item expansion metadata stored on a PivotFieldModel.</summary>
-public sealed record PivotFieldItemState(int ItemIndex, bool? Expanded = null, bool? HideDetails = null);
+/// <summary>
+/// Per-cache-item metadata stored on a PivotFieldModel: expansion flags, and Caption, the name the
+/// item was renamed to by typing over it (the item's n attribute). Null caption shows the item's own text.
+/// </summary>
+public sealed record PivotFieldItemState(int ItemIndex, bool? Expanded = null, bool? HideDetails = null, string? Caption = null);
 
 public enum PivotFieldGrouping
 {

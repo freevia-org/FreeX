@@ -92,8 +92,9 @@ public sealed class AvaloniaPivotExpandCollapseTests
                     state.ItemIndex == sourceItemIndex && state.Expanded == false);
                 FindAdornment(window, parentAdornment.Cell)
                     .Should().Be("Expand pivot item");
-                window.Session.ActiveSheet.GetCell(parentAdornment.Cell.Row + 1, parentAdornment.Cell.Col)
-                    ?.Value.Should().BeNull();
+                // The collapsed item has no child caption under it (the header cell is styled but blank).
+                (window.Session.ActiveSheet.GetCell(parentAdornment.Cell.Row + 1, parentAdornment.Cell.Col)?.Value
+                    ?? BlankValue.Instance).Should().BeOfType<BlankValue>();
 
                 ClickAdornment(window, parentAdornment.Cell);
                 await DrainInputAsync();
