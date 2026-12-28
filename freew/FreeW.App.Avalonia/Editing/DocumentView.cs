@@ -28958,18 +28958,8 @@ public sealed partial class DocumentView : Control
 
     public void SetAlignment(TextAlignment alignment)
     {
-        if (_hfCaret is not null)
-        {
-            FormatHfParagraphs(p => p.Formatting = p.Formatting with { Alignment = alignment, AlignmentIsSet = true });
-            return;
-        }
-        if (TryFormatShapeParagraphs(f => f with { Alignment = alignment, AlignmentIsSet = true }))
-            return;
-        if (CurrentParagraph() is not { } paragraph || !IsEditable(paragraph))
-            return;
-        _editingSession.FormatParagraphs(
-            [_caret.Block],
-            formatting => formatting with { Alignment = alignment });
+        if (IsEditingLocked) return;
+        FormatSelectedParagraphs(f => f with { Alignment = alignment, AlignmentIsSet = true });
     }
 
     public void ApplyMultiLevelListToSelection()
