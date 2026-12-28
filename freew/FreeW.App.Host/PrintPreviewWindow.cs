@@ -2148,16 +2148,22 @@ internal sealed class HeaderFooterPaginator(
             paginator.ComputePageCount();
             var blocks = flow.Blocks.ToArray();
             var rendered = PaginationEngine.MapModelBlocksToRenderedBlocks(model, blocks.Length);
+            if (rendered is null)
+            {
+                _styleReferencePages = Enumerable.Repeat(-1, model.Blocks.Count).ToArray();
+                _styleReferenceSpans = Enumerable.Repeat(new StyleReferencePageSpan(-1, -1), model.Blocks.Count).ToArray();
+                return _styleReferencePages;
+            }
             var count = Math.Max(1, paginator.PageCount);
             _styleReferencePages = Enumerable.Range(0, model.Blocks.Count).Select(i =>
             {
-                var index = rendered is null ? i : rendered[i];
+                var index = rendered[i];
                 return index >= 0 && index < blocks.Length
                     ? paginator.GetPageNumber(blocks[index].ContentStart) : -1;
             }).Select(p => p >= 0 && p < count ? p : -1).ToArray();
             _styleReferenceSpans = _styleReferencePages.Select((first, i) =>
             {
-                var index = rendered is null ? i : rendered[i];
+                var index = rendered[i];
                 var last = first;
                 if (first >= 0 && index >= 0 && index < blocks.Length
                     && model.Blocks[i] is FreeW.Core.Model.Paragraph

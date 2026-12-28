@@ -7,6 +7,26 @@ namespace FreeW.App.Host.Tests;
 public sealed class HeaderFooterStyleReferenceTests
 {
     [StaFact]
+    public void Print_keeps_cached_style_reference_when_rendered_block_mapping_is_unknown()
+    {
+        var (model, slot) = CreateDocument();
+        var flow = new System.Windows.Documents.FlowDocument { PageWidth = 400, PageHeight = 400 };
+        flow.Blocks.Add(new System.Windows.Documents.Paragraph(new System.Windows.Documents.Run("First fragment")));
+        flow.Blocks.Add(new System.Windows.Documents.Paragraph(new System.Windows.Documents.Run("Extra fragment")));
+        flow.Blocks.Add(new System.Windows.Documents.Paragraph(new System.Windows.Documents.Run("Second fragment")));
+        var inner = ((System.Windows.Documents.IDocumentPaginatorSource)flow).DocumentPaginator;
+        var paginator = new HeaderFooterPaginator(inner, model, model.Page);
+
+        Assert.Equal(new[] { -1, -1 }, paginator.StyleReferencePages());
+        var spans = Assert.IsAssignableFrom<IReadOnlyList<StyleReferencePageSpan>>(paginator.StyleReferenceSpans());
+        Assert.All(spans, span => Assert.Equal(new StyleReferencePageSpan(-1, -1), span));
+        var context = new HeaderFooterBandContext(1, null, 1, PhysicalPageIndex: 0,
+            BlockPageIndices: paginator.StyleReferencePages(), BlockPageSpans: spans);
+        var band = HeaderFooterBandRenderer.BuildFlow(model, slot.Paragraphs, null, true, context, 300, null);
+        Assert.Contains("cached", new TextRange(band.ContentStart, band.ContentEnd).Text);
+    }
+
+    [StaFact]
     public void Header_and_footer_display_the_heading_on_each_physical_page_without_changing_the_story()
     {
         var (model, slot) = CreateDocument();
