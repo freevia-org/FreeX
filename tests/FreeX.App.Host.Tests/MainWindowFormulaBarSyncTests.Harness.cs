@@ -445,6 +445,10 @@ public sealed partial class MainWindowFormulaBarSyncTests
             FocusManager.SetFocusedElement(_window, formulaBar);
             formulaBar.Focus();
             Keyboard.Focus(formulaBar);
+            // Focusing the bar starts the edit through its GotKeyboardFocus handler. A CI agent's
+            // non-interactive desktop may not deliver keyboard focus, so start it the same way
+            // here (the call does nothing when the focus event already did it).
+            _window.BeginFormulaBarEditForTest();
             PumpDispatcher();
         }
 
