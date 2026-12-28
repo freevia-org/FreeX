@@ -33,7 +33,7 @@ public sealed class NumberFormatRibbonSelectionTests
                 {
                     var choice = choices[index];
                     combo.SelectedIndex = index;
-                    var expected = HomeNumberFormatDropdownPlanner.FindByValueOrLegacyLabel(choice.Value)!.Code;
+                    var expected = HomeNumberFormatDropdownPlanner.ResolveDefaultOptionCode(HomeNumberFormatDropdownPlanner.FindByValueOrLegacyLabel(choice.Value)!);
                     window.Session.SelectedRangeStartNumberFormat.Should().Be(expected);
                     combo.SelectedItem.Should().Be(choice);
                     combo.Text.Should().Be(choice.Label);
