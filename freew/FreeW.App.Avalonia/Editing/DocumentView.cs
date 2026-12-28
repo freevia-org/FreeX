@@ -988,6 +988,15 @@ public sealed partial class DocumentView : Control
     {
         ArgumentNullException.ThrowIfNull(request);
 
+        if (_hfCaret is { } extraCaret && IsExtraFindHeader(extraCaret.Target))
+        {
+            if (TryFindExtraHeader(request, resume: true)) return true;
+            // The extra story walk has finished. Wrap through the body and default slots.
+            ExitHeaderFooterCaret();
+            _caret = new DocPosition(FirstEditableBlock(), 0);
+            _selectionAnchor = null;
+        }
+
         // The caret may be parked on a graphic or comment mark a previous Find Next selected: it has no
         // text extent, so the search resumes after that object, not after the offset it sits at.
         var resumeAfterMarkRun = CurrentFindMarkMatch() is { } onMark
@@ -1022,8 +1031,9 @@ public sealed partial class DocumentView : Control
         }
         else if (headerFooterPosition is not null)
         {
-            hit = Stage(FindReplaceWalkStage.HeaderFooter, _caret.Block, _caret.Offset, null, headerFooterPosition, resumeAfterMarkRun)
-                ?? Stage(FindReplaceWalkStage.Body, 0, 0, null, null, -1);
+            hit = Stage(FindReplaceWalkStage.HeaderFooter, _caret.Block, _caret.Offset, null, headerFooterPosition, resumeAfterMarkRun);
+            if (hit is null && TryFindExtraHeader(request, resume: false)) return true;
+            hit ??= Stage(FindReplaceWalkStage.Body, 0, 0, null, null, -1);
             nested = hit is null ? FindReplaceBodyPlanner.FindNextNested(_doc, request) : null;
             hit ??= nested is null ? Stage(FindReplaceWalkStage.HeaderFooter, 0, 0, null, null, -1) : null;
         }
@@ -1032,10 +1042,12 @@ public sealed partial class DocumentView : Control
             var cell = CurrentFindReplaceTableCellPosition();
             hit = Stage(FindReplaceWalkStage.Body, _caret.Block, _caret.Offset, cell, null, resumeAfterMarkRun);
             nested = hit is null ? FindReplaceBodyPlanner.FindNextNested(_doc, request) : null;
-            hit ??= nested is null
-                ? Stage(FindReplaceWalkStage.HeaderFooter, 0, 0, null, null, -1)
-                    ?? Stage(FindReplaceWalkStage.WrappedBody, _caret.Block, _caret.Offset, cell, null, resumeAfterMarkRun)
-                : null;
+            if (hit is null && nested is null)
+            {
+                hit = Stage(FindReplaceWalkStage.HeaderFooter, 0, 0, null, null, -1);
+                if (hit is null && TryFindExtraHeader(request, resume: false)) return true;
+                hit ??= Stage(FindReplaceWalkStage.WrappedBody, _caret.Block, _caret.Offset, cell, null, resumeAfterMarkRun);
+            }
         }
 
         if (nested is { } reached)
@@ -1460,7 +1472,8 @@ public sealed partial class DocumentView : Control
         if (search.ToCriteria().IsEmpty)
             return false;
 
-        if (!IsEditingLocked && CurrentFindNested(search) is { } nested)
+        if (!IsEditingLocked && TryReplaceExtraHeader(request, search)) { }
+        else if (!IsEditingLocked && CurrentFindNested(search) is { } nested)
             ReplaceNestedFindMatch(request, nested);
         else if (!IsEditingLocked && SelectionIsFindMatch(search))
             ReplaceSelectedFindMatch(request);
@@ -23477,6 +23490,9 @@ public sealed partial class DocumentView : Control
 
     private void PositionCaretForContextMenu(Point point)
     {
+        var bodySelection = _cellCaret is null && _nestedCaret is null && _shapeCaret is null
+            ? NormalizedSelection()
+            : null;
         if (_hfCaret is not null || TryPlaceNestedCaret(point, extend: false) || !TryHitTest(point, out var position))
             return;
 
@@ -23488,6 +23504,12 @@ public sealed partial class DocumentView : Control
             CaretMoved?.Invoke();
             return;
         }
+
+        // A right-click in selected body text should offer commands for that selection.
+        // Hit testing returns insertion positions, including the trailing edge of the last glyph.
+        if (bodySelection is { } selection
+            && Compare(selection.Start, position) <= 0 && Compare(position, selection.End) <= 0)
+            return;
 
         _caret = position;
         _selectionAnchor = position;
