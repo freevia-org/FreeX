@@ -428,7 +428,8 @@ internal sealed partial class PaginatedEditorPanel : ScrollViewer, IExternalEdit
                 footnoteIds: pageFootnoteIds[bodyPageIndex],
                 endnoteIds: hasEndnotes && !requiresDedicatedEndnotePage && bodyPageIndex == pageCount - 1
                     ? endnoteIds
-                    : null);
+                    : null,
+                blockPageIndices: physicalAssignments);
             if (pagePlan is not null)
             {
                 box.ModelKey = BoxKey(
@@ -2626,6 +2627,7 @@ internal sealed partial class PaginatedEditorPanel : ScrollViewer, IExternalEdit
                         if (realized)
                             HookHeaderFooter(kept);
                     }
+                    kept.UpdateStyleReferencePages(assignment);
                     newBoxes.Add(kept);
                     continue;
                 }
@@ -2644,7 +2646,8 @@ internal sealed partial class PaginatedEditorPanel : ScrollViewer, IExternalEdit
                     endnoteIds: complete && hasEndnotes && !requiresDedicatedEndnotePage && i == pageCount - 1
                         ? endnoteIds
                         : null,
-                    deferChrome: _progressive && !ShouldRealizeOnBuild(i, totalBoxCount))
+                    deferChrome: _progressive && !ShouldRealizeOnBuild(i, totalBoxCount),
+                    blockPageIndices: assignment)
                 {
                     ModelKey = keys[i],
                     ModelStart = plan.Ranges[i].Start,
@@ -3126,7 +3129,8 @@ internal sealed partial class PaginatedEditorPanel : ScrollViewer, IExternalEdit
                     footnoteIds: pageFootnoteIds[i],
                     endnoteIds: hasEndnotes && !requiresDedicatedEndnotePage && i == pageCount - 1
                         ? endnoteIds
-                        : null);
+                        : null,
+                    blockPageIndices: assignment);
                 // freew-cc-3: see the matching comment in Build() above.
                 box.ContentControlLockProbe = _sourceEditor.TryEvaluateContentControlLock;
                 // W21: section-aware commit -- owner resolved per slot (see Build's comment above).

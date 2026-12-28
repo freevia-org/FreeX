@@ -85,6 +85,10 @@ public sealed class DocumentParagraphPaginationPlannerTests
     [InlineData(5, 1, false, false, false, 1)]
     [InlineData(5, 4, true, true, false, 0)]    // keep-lines: move whole
     [InlineData(50, 40, true, true, true, 40)]  // at page top a too-tall paragraph still splits
+    [InlineData(4, 3, true, false, true, 2)]     // even at page top, avoid a lone final line
+    [InlineData(4, 3, true, true, true, 2)]      // oversized keep-lines paragraph
+    [InlineData(3, 2, true, false, true, 2)]     // no legal split on a two-line page
+    [InlineData(5, 0, true, false, true, 1)]     // oversized first line must make progress
     public void PlanLinesOnCurrentPage_FollowsWordWidowOrphanRule(
         int total, int fit, bool widow, bool keepLines, bool atTop, int expected)
     {
@@ -135,6 +139,32 @@ public sealed class DocumentParagraphPaginationPlannerTests
             .Should().BeFalse();
     }
 
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void ExplicitWidowControl_DoesNotKeepTableOrObjectParagraphsWhole(bool table, bool nonText)
+    {
+        var format = ParagraphFormatting.Default with { WidowControl = true, WidowControlIsSet = true };
+        DocumentParagraphPaginationPlanner.ShouldKeepParagraphTogether(format, table, nonText)
+            .Should().BeFalse();
+        DocumentParagraphPaginationPlanner.ShouldKeepParagraphTogether(
+            format with { KeepLinesTogether = true }, table, nonText).Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(0, 40, true, false, 2)]
+    [InlineData(0, 60, true, false, 2)]
+    [InlineData(1, 40, true, false, 0)]
+    [InlineData(1, 40, false, false, 2)]
+    [InlineData(0, 5, true, true, 1)]
+    public void MeasuredLines_RespectVariableHeightsAndPageTop(
+        int start, double available, bool widow, bool atTop, int expected)
+    {
+        double[] heights = [10, 20, 20, 20];
+        DocumentParagraphPaginationPlanner.PlanMeasuredLinesOnCurrentPage(
+            heights, start, available, widow, atPageTop: atTop).Should().Be(expected);
+    }
+
     [Fact]
     public void PlatformDocumentViews_DelegateOrdinaryParagraphPaginationToSharedPlanner()
     {
@@ -144,7 +174,8 @@ public sealed class DocumentParagraphPaginationPlannerTests
         hostSource.Should().Contain("DocumentParagraphPaginationPlanner.ShouldKeepParagraphTogether(");
         avaloniaSource.Should().Contain("DocumentParagraphPaginationPlanner.ShouldKeepParagraphTogether(");
         hostSource.Should().Contain("DocumentParagraphPaginationPlanner.ResolveMinimumWidowOrphanLines(");
-        avaloniaSource.Should().Contain("DocumentParagraphPaginationPlanner.PlanLinesOnCurrentPage(");
+        var avaloniaPagination = ReadSource("freew", "FreeW.App.Avalonia", "Editing", "DocumentView.WidowPagination.cs");
+        avaloniaPagination.Should().Contain("DocumentParagraphPaginationPlanner.PlanMeasuredLinesOnCurrentPage(");
     }
 
     private static string ReadSource(params string[] relativeParts)

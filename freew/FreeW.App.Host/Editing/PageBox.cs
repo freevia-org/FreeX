@@ -317,7 +317,8 @@ internal sealed class PageBox : Border
         IReadOnlyList<int>? endnoteIds = null,
         bool isEndnoteSyntheticPage = false,
         bool isParitySyntheticPage = false,
-        bool deferChrome = false)
+        bool deferChrome = false,
+        IReadOnlyList<int>? blockPageIndices = null)
     {
         PageNumber = pageNumber;
         PageNumberText = pageNumberText
@@ -336,6 +337,7 @@ internal sealed class PageBox : Border
         IsEndnoteSyntheticPage = isEndnoteSyntheticPage;
         IsParitySyntheticPage = isParitySyntheticPage;
         _sourceModel = sourceModel;
+        _blockPageIndices = blockPageIndices;
         _hfPageNumberText = pageNumberText;
 
         var (pageWidth, _) = PageLayout.PageSizeDip(page);
@@ -488,6 +490,8 @@ internal sealed class PageBox : Border
     }
 
     private readonly TextDocument? _sourceModel;
+    private IReadOnlyList<int>? _blockPageIndices;
+    internal IReadOnlyList<int>? BlockPageIndices => _blockPageIndices;
     private readonly string? _hfPageNumberText;
     private readonly double _bodyMinHeight;
     private readonly PageBodyHost _bodyHost;
@@ -637,7 +641,8 @@ internal sealed class PageBox : Border
             HeaderSubEditor = BuildHfSubEditor(
                 _sourceModel, HeaderSlotContent, marginLeft, marginRight, isHeader: true, isActivated: false,
                 hfPageNumber: PageNumber, hfPageNumberText: _hfPageNumberText, hfPageCount: FieldPageCount,
-                hfSectionOrdinal: SectionOrdinal, hfSectionPageCount: SectionPageCount);
+                hfSectionOrdinal: SectionOrdinal, hfSectionPageCount: SectionPageCount,
+                physicalPageIndex: PageNumber - 1, blockPageIndices: _blockPageIndices);
             Grid.SetRow(HeaderSubEditor, 0);
             _chrome.Children.Add(HeaderSubEditor);
             replaced = true;
@@ -648,12 +653,35 @@ internal sealed class PageBox : Border
             FooterSubEditor = BuildHfSubEditor(
                 _sourceModel, FooterSlotContent, marginLeft, marginRight, isHeader: false, isActivated: false,
                 hfPageNumber: PageNumber, hfPageNumberText: _hfPageNumberText, hfPageCount: FieldPageCount,
-                hfSectionOrdinal: SectionOrdinal, hfSectionPageCount: SectionPageCount);
+                hfSectionOrdinal: SectionOrdinal, hfSectionPageCount: SectionPageCount,
+                physicalPageIndex: PageNumber - 1, blockPageIndices: _blockPageIndices);
             Grid.SetRow(FooterSubEditor, 3);
             _chrome.Children.Add(FooterSubEditor);
             replaced = true;
         }
         return replaced;
+    }
+
+    /// <summary>Refresh display-only fields on reused pages when body pagination changes.</summary>
+    internal void UpdateStyleReferencePages(IReadOnlyList<int> blockPageIndices)
+    {
+        var changed = _blockPageIndices is null || !_blockPageIndices.SequenceEqual(blockPageIndices);
+        _blockPageIndices = blockPageIndices;
+        if (!changed || _sourceModel is not { } model || !IsRealized)
+            return;
+        if (HeaderSubEditor is { } header)
+            DocumentView.ResolveHeaderFooterStyleReferences(header.Document, model, PageNumber - 1, blockPageIndices);
+        if (FooterSubEditor is { } footer)
+            DocumentView.ResolveHeaderFooterStyleReferences(footer.Document, model, PageNumber - 1, blockPageIndices);
+        if (_chrome is { } chrome && AnchoredHeaderFooterLayers.Count > 0)
+        {
+            if (VisualTreeHelper.GetParent(chrome) is Panel parent)
+                parent.Children.Remove(chrome);
+            Child = null;
+            Child = AddAnchoredLayers(chrome, model, PageGeometry, new HeaderFooterBandContext(
+                PageNumber, _hfPageNumberText, FieldPageCount, SectionOrdinal, SectionPageCount,
+                PageNumber - 1, blockPageIndices));
+        }
     }
 
     private void BuildChrome()
@@ -683,7 +711,8 @@ internal sealed class PageBox : Border
             HeaderSubEditor = BuildHfSubEditor(
                 sourceModel, HeaderSlotContent, marginLeft, marginRight, isHeader: true, isActivated: false,
                 hfPageNumber: pageNumber, hfPageNumberText: _hfPageNumberText, hfPageCount: FieldPageCount,
-                hfSectionOrdinal: SectionOrdinal, hfSectionPageCount: SectionPageCount);
+                hfSectionOrdinal: SectionOrdinal, hfSectionPageCount: SectionPageCount,
+                physicalPageIndex: PageNumber - 1, blockPageIndices: _blockPageIndices);
             Grid.SetRow(HeaderSubEditor, 0);
             stack.Children.Add(HeaderSubEditor);
         }
@@ -734,7 +763,8 @@ internal sealed class PageBox : Border
             FooterSubEditor = BuildHfSubEditor(
                 sourceModel, FooterSlotContent, marginLeft, marginRight, isHeader: false, isActivated: false,
                 hfPageNumber: pageNumber, hfPageNumberText: _hfPageNumberText, hfPageCount: FieldPageCount,
-                hfSectionOrdinal: SectionOrdinal, hfSectionPageCount: SectionPageCount);
+                hfSectionOrdinal: SectionOrdinal, hfSectionPageCount: SectionPageCount,
+                physicalPageIndex: PageNumber - 1, blockPageIndices: _blockPageIndices);
             Grid.SetRow(FooterSubEditor, 3);
             stack.Children.Add(FooterSubEditor);
         }
@@ -748,7 +778,8 @@ internal sealed class PageBox : Border
         _chrome = stack;
         IsRealized = true;
         Child = AddAnchoredLayers(stack, sourceModel, page, new HeaderFooterBandContext(
-            pageNumber, _hfPageNumberText, FieldPageCount, SectionOrdinal, SectionPageCount));
+            pageNumber, _hfPageNumberText, FieldPageCount, SectionOrdinal, SectionPageCount,
+            pageNumber - 1, _blockPageIndices));
     }
 
     /// <summary>
@@ -846,7 +877,9 @@ internal sealed class PageBox : Border
         int hfSectionOrdinal = 0,
         int hfSectionPageCount = 0,
         bool inheritSourceStyles = false,
-        IReadOnlyList<FreeW.Core.Model.Block>? blocksOverride = null)
+        IReadOnlyList<FreeW.Core.Model.Block>? blocksOverride = null,
+        int physicalPageIndex = -1,
+        IReadOnlyList<int>? blockPageIndices = null)
     {
         // Build wrapper document (same pattern as MainWindow.OpenHeaderFooterPane).
         var wrapper = TextDocument.CreateEmpty();
@@ -931,6 +964,7 @@ internal sealed class PageBox : Border
         try
         {
             sub.LoadModel(wrapper);
+            DocumentView.ResolveHeaderFooterStyleReferences(sub.Document, sourceModel, physicalPageIndex, blockPageIndices);
             if (isHeader)
                 sub.ApplyWordHeaderInlineImageRasterHeights();
         }

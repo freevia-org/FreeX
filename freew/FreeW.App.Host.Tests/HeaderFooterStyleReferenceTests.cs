@@ -1,0 +1,86 @@
+using TextRange = System.Windows.Documents.TextRange;
+using FreeW.App.Host.Editing;
+using FreeW.Core.Model;
+
+namespace FreeW.App.Host.Tests;
+
+public sealed class HeaderFooterStyleReferenceTests
+{
+    [StaFact]
+    public void Header_and_footer_display_the_heading_on_each_physical_page_without_changing_the_story()
+    {
+        var (model, slot) = CreateDocument();
+        int[] pages = [0, 1];
+
+        var first = PageBox.BuildHfSubEditor(model, slot, 0, 0, isHeader: true, isActivated: false,
+            physicalPageIndex: 0, blockPageIndices: pages);
+        var second = PageBox.BuildHfSubEditor(model, slot, 0, 0, isHeader: false, isActivated: false,
+            physicalPageIndex: 1, blockPageIndices: pages);
+
+        Assert.Contains("First chapter", new TextRange(first.Document.ContentStart, first.Document.ContentEnd).Text);
+        Assert.Contains("Second chapter", new TextRange(second.Document.ContentStart, second.Document.ContentEnd).Text);
+        Assert.Equal("cached", slot.Paragraphs.Single().Runs.Single().Text);
+    }
+
+    [StaFact]
+    public void Refresh_uses_new_assignments_and_leaves_locked_fields_and_codes_alone()
+    {
+        var (model, slot) = CreateDocument();
+        var locked = Run.ComplexFieldRun(" STYLEREF 1 ", "locked");
+        locked.ComplexField = locked.ComplexField!.WithLock(true);
+        var code = Run.ComplexFieldRun(" STYLEREF 1 ", "code cache");
+        code.ComplexField = code.ComplexField! with { ShowCode = true };
+        slot.Paragraphs[0].Runs.Add(locked);
+        slot.Paragraphs[0].Runs.Add(code);
+        var editor = PageBox.BuildHfSubEditor(model, slot, 0, 0, isHeader: true, isActivated: false,
+            physicalPageIndex: 0, blockPageIndices: [0, 1]);
+
+        DocumentView.ResolveHeaderFooterStyleReferences(editor.Document, model, 0, [1, 0]);
+        var text = new TextRange(editor.Document.ContentStart, editor.Document.ContentEnd).Text;
+        Assert.Contains("Second chapter", text);
+        Assert.Contains("locked", text);
+        Assert.Contains("STYLEREF", text);
+        Assert.Equal("cached", slot.Paragraphs[0].Runs[0].Text);
+        Assert.Equal("locked", locked.Text);
+        editor.CommitToModel();
+        Assert.Equal("cached", ((FreeW.Core.Model.Paragraph)editor.Model.Blocks[0]).Runs[0].Text);
+    }
+
+    [StaFact]
+    public void Print_uses_the_rendered_body_pagination_for_each_band()
+    {
+        var (model, slot) = CreateDocument();
+        var flow = new System.Windows.Documents.FlowDocument
+        {
+            PageWidth = 400,
+            PageHeight = 400,
+            PagePadding = new System.Windows.Thickness(20)
+        };
+        flow.Blocks.Add(new System.Windows.Documents.Paragraph(new System.Windows.Documents.Run("First chapter")));
+        flow.Blocks.Add(new System.Windows.Documents.Paragraph(new System.Windows.Documents.Run("Second chapter"))
+        {
+            BreakPageBefore = true
+        });
+        var inner = ((System.Windows.Documents.IDocumentPaginatorSource)flow).DocumentPaginator;
+        var paginator = new HeaderFooterPaginator(inner, model, model.Page);
+        var pages = paginator.StyleReferencePages();
+        Assert.Equal(new[] { 0, 1 }, pages);
+        var context = new HeaderFooterBandContext(2, null, 2, PhysicalPageIndex: 1, BlockPageIndices: pages);
+        var band = HeaderFooterBandRenderer.BuildFlow(model, slot.Paragraphs, null, true, context, 300, null);
+        Assert.Contains("Second chapter", new TextRange(band.ContentStart, band.ContentEnd).Text);
+        Assert.Equal("cached", slot.Paragraphs[0].Runs[0].Text);
+    }
+
+    private static (TextDocument Model, HeaderFooter Slot) CreateDocument()
+    {
+        var model = TextDocument.CreateEmpty();
+        model.Blocks.Clear();
+        model.Blocks.Add(new FreeW.Core.Model.Paragraph("First chapter") { StyleId = "Heading1" });
+        model.Blocks.Add(new FreeW.Core.Model.Paragraph("Second chapter") { StyleId = "Heading1" });
+        var slot = new HeaderFooter();
+        var paragraph = new FreeW.Core.Model.Paragraph();
+        paragraph.Runs.Add(Run.ComplexFieldRun(" STYLEREF 1 ", "cached"));
+        slot.Paragraphs.Add(paragraph);
+        return (model, slot);
+    }
+}
