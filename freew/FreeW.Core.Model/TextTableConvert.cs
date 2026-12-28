@@ -50,6 +50,8 @@ public static class TextTableConvert
                     var end = parts[c].End;
                     offset = parts[c].Start;
                     var fragment = DocumentModelCloner.CloneParagraphTextRange(source, offset, end, RevisionClonePolicy.Preserve);
+                    // Section properties belong to the body boundary, never to a table cell.
+                    fragment.SectionBreak = null;
                     if (end < source.PlainText.Length)
                     {
                         var runOffset = 0;
@@ -85,7 +87,10 @@ public static class TextTableConvert
             // A field or drawing is one object even when its displayed text contains the delimiter.
             var atomic = run.FieldKind != RunFieldKind.None || run.ComplexField is not null || run.TableFormula is not null
                 || run.Image is not null || run.Equation is not null || run.Shape is not null || run.WordArt is not null
-                || run.Ruby is not null || run.Chart is not null || run.EmbeddedObject is not null || run.SmartArt is not null;
+                || run.Ruby is not null || run.Chart is not null || run.EmbeddedObject is not null || run.SmartArt is not null
+                || run.PreservedDrawing is not null || run.DrawingGroup is not null || run.SubDocument is not null
+                || run.PositionalTab is not null || run.FootnoteId is not null || run.EndnoteId is not null
+                || run.IsCommentReference || run.CrossReference is not null || run.Citation is not null;
             if (!atomic)
             {
                 for (var i = 0; i < run.Text.Length; i++)
@@ -104,8 +109,8 @@ public static class TextTableConvert
     /// <summary>
     /// Flatten <paramref name="table"/> into paragraphs: one paragraph per row, the row's cell texts
     /// (<see cref="TableCell.PlainText"/>) joined by <paramref name="delimiter"/>. A cell spanning
-    /// multiple paragraphs contributes its newline-joined plain text. The output is a fresh list of new
-    /// <see cref="Paragraph"/> instances.
+    /// multiple paragraphs or nested tables contributes their newline-joined content in reading order.
+    /// The output is a fresh list of new <see cref="Paragraph"/> instances.
     /// </summary>
     public static IReadOnlyList<Paragraph> TableToText(Table table, char delimiter)
     {
@@ -114,7 +119,8 @@ public static class TextTableConvert
         var result = new List<Paragraph>(table.Rows.Count);
         foreach (var row in table.Rows)
         {
-            var first = row.Cells.SelectMany(c => c.Paragraphs).FirstOrDefault();
+            var cellParagraphs = row.Cells.Select(c => CellTextParagraphs(c, delimiter).ToList()).ToList();
+            var first = cellParagraphs.SelectMany(p => p).FirstOrDefault();
             var line = first is null ? new Paragraph() : DocumentModelCloner.CloneParagraph(first, RevisionClonePolicy.Preserve);
             line.Runs.Clear();
             line.BookmarkBoundaries.Clear();
@@ -129,15 +135,15 @@ public static class TextTableConvert
                     line.Runs.Add(new Run(delimiter.ToString()));
                     offset++;
                 }
-                var cell = row.Cells[cellIndex];
-                for (var paragraphIndex = 0; paragraphIndex < cell.Paragraphs.Count; paragraphIndex++)
+                var paragraphs = cellParagraphs[cellIndex];
+                for (var paragraphIndex = 0; paragraphIndex < paragraphs.Count; paragraphIndex++)
                 {
                     if (paragraphIndex > 0)
                     {
                         line.Runs.Add(new Run("\n"));
                         offset++;
                     }
-                    var paragraph = cell.Paragraphs[paragraphIndex];
+                    var paragraph = paragraphs[paragraphIndex];
                     boundaries.AddRange(BookmarkBoundaryMapper.Capture(paragraph)
                         .Select(b => b with { TextOffset = b.TextOffset + offset }));
                     foreach (var name in paragraph.BookmarkNames)
@@ -151,5 +157,23 @@ public static class TextTableConvert
             result.Add(line);
         }
         return result;
+    }
+
+    private static IEnumerable<Paragraph> CellTextParagraphs(TableCell cell, char delimiter)
+    {
+        // Nested tables are interleaved with paragraphs by their paragraph offsets.
+        for (var position = 0; position <= cell.Paragraphs.Count; position++)
+        {
+            for (var index = 0; index < cell.NestedTables.Count; index++)
+            {
+                var offset = index < cell.NestedTableParagraphOffsets.Count
+                    ? Math.Clamp(cell.NestedTableParagraphOffsets[index], 0, cell.Paragraphs.Count) : 0;
+                if (offset != position) continue;
+                foreach (var paragraph in TableToText(cell.NestedTables[index], delimiter))
+                    yield return paragraph;
+            }
+            if (position < cell.Paragraphs.Count)
+                yield return cell.Paragraphs[position];
+        }
     }
 }
