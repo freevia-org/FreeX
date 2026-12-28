@@ -9104,7 +9104,10 @@ public sealed partial class WorkbookSession : IDisposable
         bool keepSourceColumnWidths)
     {
         var selectedRanges = GetCurrentSelectedRanges();
-        var pasteSize = GetPasteDimensions(clipboard.SourceRange, options.Transpose);
+        // Validate against the same compact block that the paste command writes.
+        // Keep the original snapshot for source column widths and clipboard identity.
+        var pasteBlock = ClipboardVisibleBlockCompactor.Compact(clipboard, clipboard.SourceSheet?.Name ?? ActiveSheet.Name);
+        var pasteSize = GetPasteDimensions(pasteBlock.SourceRange, options.Transpose);
         if (clipboard.IsCut ||
             !SelectedRangesMatchPasteSize(selectedRanges, pasteSize.RowCount, pasteSize.ColCount))
         {
