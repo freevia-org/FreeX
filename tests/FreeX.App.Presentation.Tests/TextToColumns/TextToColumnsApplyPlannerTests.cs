@@ -379,6 +379,22 @@ public sealed class TextToColumnsApplyPlannerTests
     }
 
     [Fact]
+    public void FindOverwriteTargets_ReportsFormulaWithBlankCachedValue()
+    {
+        var sheet = new Sheet(SheetId.New(), "Sheet1");
+        var source = new CellAddress(sheet.Id, 1, 1);
+        var destination = new CellAddress(sheet.Id, 1, 2);
+        sheet.SetCell(source, new TextValue("A,B"));
+        sheet.SetCell(destination, Cell.FromFormula("IF(1=1,\"\",1)"));
+        sheet.GetValue(destination).Should().BeOfType<BlankValue>();
+        var sourceRange = new GridRange(source, source);
+        var edits = TextToColumnsApplyPlanner.BuildEdits(sheet, sourceRange, ',');
+
+        TextToColumnsApplyPlanner.FindOverwriteTargets(sheet, edits, sourceRange)
+            .Should().Equal(destination);
+    }
+
+    [Fact]
     public void FindOverwriteTargets_IgnoresEmptyDestinationCells()
     {
         var sheet = new Sheet(SheetId.New(), "Sheet1");
