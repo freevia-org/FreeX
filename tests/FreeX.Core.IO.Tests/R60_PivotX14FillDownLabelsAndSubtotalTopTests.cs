@@ -162,11 +162,12 @@ public partial class FileAdapterSmokeTests
     }
 
     [Fact]
-    public void XlsxAdapter_Load_NoX14Extension_StillFallsBackToLegacyDefaultTrue()
+    public void XlsxAdapter_Load_NoX14Extension_LeavesRepeatItemLabelsOff()
     {
-        // Sibling no-regression: an ordinary file with neither the x14 extension nor the legacy fx
-        // extension must still fall back to the schema/legacy default of true, unaffected by the new
-        // x14-reading code path.
+        // A file with neither the x14 extension nor the legacy fx extension has "Repeat All Item
+        // Labels" off: fillDownLabels defaults to false, Excel writes it only when the option is on,
+        // and Excel draws such a pivot without repeated labels. Reading it as on repeated every outer
+        // item in Outline and Tabular form.
         var source = BuildX14PivotSourcePackage();
         AddMinimalPivotTablePackage(source);
 
@@ -174,7 +175,7 @@ public partial class FileAdapterSmokeTests
         var loaded = new XlsxFileAdapter().Load(source);
 
         var pivotTable = loaded.GetSheetAt(0).PivotTables.Should().ContainSingle().Subject;
-        pivotTable.RepeatItemLabels.Should().BeTrue();
+        pivotTable.RepeatItemLabels.Should().BeFalse();
     }
 
     // --- R60-io-pivot-layout-6-2: subtotalTop write/read default direction ---
