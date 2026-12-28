@@ -45,6 +45,26 @@ public sealed class ChangeCaseUndoTests
     }
 
     [Fact]
+    public void CollapsedCaretLeavesTextAndRedoHistoryUnchanged()
+    {
+        var document = MakeDocument("alpha", "beta");
+        var view = new DocumentView();
+        view.LoadDocument(document);
+        view.SetSelectionRangePublic(1, 0, 1, 4);
+        view.ChangeSelectionCase(CaseKind.Upper);
+        view.Undo();
+        Assert.True(view.CanRedo);
+
+        view.SetSelectionRangePublic(0, 2, 0, 2);
+        view.ChangeSelectionCase(CaseKind.Upper);
+        AssertTexts(document, "alpha", "beta");
+        Assert.True(view.CanRedo);
+        Assert.False(view.CanUndo);
+        view.Redo();
+        AssertTexts(document, "alpha", "BETA");
+    }
+
+    [Fact]
     public void LockedSelectionIsUnchanged()
     {
         var document = MakeDocument("alpha", "beta");

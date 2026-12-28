@@ -33646,26 +33646,27 @@ public sealed partial class DocumentView : Control
     /// </summary>
     private void ApplyRunFormattingToText(Func<string, string> textTransform)
     {
-        if (IsEditingLocked || NormalizedSelection() is not { } selection)
+        if (IsEditingLocked)
             return;
 
         var commands = new List<IDocumentCommand>();
-        for (var index = selection.Start.Block; index <= selection.End.Block && index < _doc.Blocks.Count; index++)
+
+        void AddParagraph(int index, Paragraph paragraph, int start, int end)
         {
-            if (_doc.Blocks[index] is not Paragraph paragraph || !IsEditable(paragraph))
-                continue;
+            if (!IsEditable(paragraph))
+                return;
 
             var cells = ParaCells(paragraph);
-            var from = index == selection.Start.Block ? Math.Clamp(selection.Start.Offset, 0, cells.Count) : 0;
-            var to = index == selection.End.Block ? Math.Clamp(selection.End.Offset, from, cells.Count) : cells.Count;
+            var from = Math.Clamp(start, 0, cells.Count);
+            var to = Math.Clamp(end, from, cells.Count);
             if (to <= from)
-                continue;
+                return;
 
             var original = new string(cells.Skip(from).Take(to - from).Select(c => c.Ch).ToArray());
             var transformed = textTransform(original);
             var length = Math.Min(original.Length, transformed.Length);
             if (original.AsSpan(0, length).SequenceEqual(transformed.AsSpan(0, length)))
-                continue;
+                return;
 
             commands.Add(new ReplaceParagraphRunsCommand(index, target =>
             {
@@ -33674,6 +33675,22 @@ public sealed partial class DocumentView : Control
                     live[from + i] = live[from + i] with { Ch = transformed[i] };
                 SetRuns(target, live);
             }));
+        }
+
+        if (NormalizedSelection() is { } selection)
+        {
+            for (var index = selection.Start.Block; index <= selection.End.Block && index < _doc.Blocks.Count; index++)
+            {
+                if (_doc.Blocks[index] is Paragraph paragraph)
+                    AddParagraph(index, paragraph,
+                        index == selection.Start.Block ? selection.Start.Offset : 0,
+                        index == selection.End.Block ? selection.End.Offset : int.MaxValue);
+            }
+        }
+        else if (CurrentParagraph() is { } paragraph)
+        {
+            // Keep the private helper's caret-paragraph fallback for callers without a range.
+            AddParagraph(_caret.Block, paragraph, 0, int.MaxValue);
         }
 
         DocumentUndoGroupExecutor.Execute(_bus, commands, "Change Case");
