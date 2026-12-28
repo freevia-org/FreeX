@@ -47,6 +47,7 @@ public partial class DataValidationDialog : Window
     {
         _requestRangeSelection = requestRangeSelection;
         InitializeComponent();
+        SameSettingsBox.IsEnabled = false;
         TypeCombo.ItemsSource = DataValidationDialogPlanner.CreateTypeChoices(UiText.Get)
             .Select(choice => new ComboBoxItem
             {
@@ -81,6 +82,7 @@ public partial class DataValidationDialog : Window
 
         _resultId = existing.Id;
         _originalRule = existing;
+        SameSettingsBox.IsEnabled = true;
         _existingIsX14 = existing.IsX14;
         _existingNativeAttributes = existing.NativeAttributes;
         _existingNativeChildXmls = existing.NativeChildXmls;
@@ -235,7 +237,8 @@ public partial class DataValidationDialog : Window
         }
         Result = DataValidationDialogPlanner.CreateRule(input);
         ApplyToSameSettings = SameSettingsBox.IsChecked == true;
-        ClearRequested = ClearRequested && DataValidationDialogPlanner.IsClearAllState(input);
+        ClearRequested = ClearRequested && DataValidationDialogPlanner.IsClearAllState(
+            input with { ApplyToSameSettings = false });
         LastValidationError = null;
 
         CompleteDialog(accepted: true);
@@ -297,7 +300,9 @@ public partial class DataValidationDialog : Window
 
     private void ClearAllButton_Click(object sender, RoutedEventArgs e)
     {
+        var applyToSameSettings = _originalRule is not null && SameSettingsBox.IsChecked == true;
         ResetToDefaults(markClearRequested: true);
+        SameSettingsBox.IsChecked = applyToSameSettings;
     }
 
     private void UseSelectionButton_Click(object sender, RoutedEventArgs e)
