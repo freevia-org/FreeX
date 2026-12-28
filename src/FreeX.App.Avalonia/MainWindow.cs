@@ -13624,8 +13624,10 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         // and is skipped for Fill alignment, which resolves sizing independently.
         if (style?.ShrinkToFit == true && effectiveTextWrapping != TextWrapping.Wrap && !isFillAlign)
         {
-            // WPF: Math.Max(1, rect.Width - 4 - indentPx).
-            var availableWidth = Math.Max(1, cellWidth - (scaledCellEdgePadding * 2) - scaledIndentPadding);
+            // The icon occupies space inside the cell before the value is painted. Include
+            // that space in both plain and rich-text shrink measurements.
+            var iconGutter = conditionalIcon is { ShowValue: true } icon ? icon.TextGutter * zoomFactor : 0;
+            var availableWidth = Math.Max(1, cellWidth - (scaledCellEdgePadding * 2) - scaledIndentPadding - iconGutter);
             if (textMaterialization.HasRichText && adjustedFontSize > 0)
             {
                 var width = textMaterialization.RunSegments.Sum(segment => MeasureInlineCellTextWidth(
@@ -17243,7 +17245,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         GoToDialogPlanner.BuildReferenceChoices(
             defaultReference,
             recentReferences: null,
-            definedNames: GoToDialogPlanner.BuildDefinedNamesForSheet(_session.Workbook, _session.ActiveSheet.Id).Keys);
+            definedNames: GoToDialogPlanner.BuildListedDefinedNamesForSheet(_session.Workbook, _session.ActiveSheet.Id));
 
     private async Task<GoToDialogResult?> ShowGoToInputDialogAsync()
     {
@@ -22390,6 +22392,30 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
 
         _cellAddressBoxHasPendingEdit = false;
         var text = _cellAddressText.Text ?? "";
+        if (WorkbookReferenceNavigator.TryParseReferenceRanges(
+                text, _session.ActiveSheet.Id,
+                name => _session.Workbook.Sheets.FirstOrDefault(sheet =>
+                    string.Equals(sheet.Name, name, StringComparison.OrdinalIgnoreCase))?.Id,
+                _session.Workbook.NamedRanges,
+                (name, sheetId) => _session.Workbook.TryGetNamedRange(name, sheetId, out var scoped) ? scoped : null,
+                out var areas) && areas.Count > 1)
+        {
+            var result = _session.GoToRanges(areas);
+            if (result.Success)
+            {
+                RefreshShell(UiText.Format("MainLoc_SelectedX", FormatRangeReference(result.SelectedRange!.Value)));
+                FocusShellRegion(ShellFocusTarget.Worksheet);
+            }
+            else
+            {
+                ShowEditIssue(result.ErrorMessage ?? UiText.Get("MainLoc_GoToFailed"));
+                _cellAddressBoxHasPendingEdit = true;
+                _cellAddressText.Focus();
+                _cellAddressText.SelectAll();
+            }
+            e.Handled = true;
+            return;
+        }
         if (TryParseCellAddressBoxReferenceRange(text, out var selectedRange))
         {
             NavigateCellAddressBoxTo(selectedRange);

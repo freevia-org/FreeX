@@ -243,7 +243,16 @@ internal sealed class PageBox : Border
 
     // ── neighbour references (set by PaginatedEditorPanel after all boxes are created) ────────────
     internal PageBox? PreviousBox { get; set; }
-    internal PageBox? NextBox { get; set; }
+    private PageBox? _nextBox;
+    internal PageBox? NextBox
+    {
+        get => _nextBox;
+        set
+        {
+            _nextBox = value;
+            ScheduleJustification();
+        }
+    }
 
     // ── cross-page selection (Phase 3b-2) ─────────────────────────────────────────────────────────
     /// <summary>
@@ -430,6 +439,38 @@ internal sealed class PageBox : Border
         _bodyHost = new PageBodyHost { BottomOverhang = marginBottom };
         _bodyHost.Children.Add(Body);
 
+        if (page.VerticalAlignment == PageVerticalAlignment.Justified)
+        {
+            _justifiedContentHeight = contentHeight;
+            Body.Loaded += (_, _) => ScheduleJustification();
+            Body.SizeChanged += (_, _) => ScheduleJustification();
+            // Restore authored values before WPF can split, paste, copy, or replay a
+            // paragraph. Focus alone is not a mutation and must not move the text.
+            Body.PreviewKeyDown += (_, e) =>
+            {
+                if (e.Key is Key.Enter or Key.Back or Key.Delete)
+                    BeforeJustifiedEdit();
+            };
+            TextCompositionManager.AddPreviewTextInputStartHandler(Body, (_, _) =>
+            {
+                _compositionActive = true;
+                ClearJustification();
+            });
+            Body.PreviewTextInput += (_, _) =>
+            {
+                _compositionActive = false;
+                BeforeJustifiedEdit();
+            };
+            Body.LostKeyboardFocus += (_, _) =>
+            {
+                _compositionActive = false;
+                ScheduleJustification();
+            };
+            Body.PreviewDrop += (_, _) => BeforeJustifiedEdit();
+            CommandManager.AddPreviewExecutedHandler(Body, (_, _) => BeforeJustifiedEdit());
+            Body.TextChanged += (_, _) => ScheduleJustification();
+        }
+
         if (deferChrome)
             Child = BuildPlaceholder(NominalHeight(page));
         else
@@ -450,7 +491,62 @@ internal sealed class PageBox : Border
     private readonly string? _hfPageNumberText;
     private readonly double _bodyMinHeight;
     private readonly PageBodyHost _bodyHost;
+    private double _justifiedContentHeight;
+    private bool _justificationPending;
+    private bool _updatingJustification;
+    private bool _compositionActive;
+    private readonly HashSet<System.Windows.Documents.Paragraph> _justifiedPadding = new();
     private Grid? _chrome;
+
+    private void ClearJustification()
+    {
+        _updatingJustification = true;
+        try
+        {
+            foreach (var paragraph in _justifiedPadding)
+                paragraph.ClearValue(FrameworkContentElement.StyleProperty);
+            _justifiedPadding.Clear();
+        }
+        finally { _updatingJustification = false; }
+    }
+
+    private void BeforeJustifiedEdit()
+    {
+        ClearJustification();
+        ScheduleJustification();
+    }
+
+    private void ScheduleJustification()
+    {
+        if (_updatingJustification || _compositionActive || _justifiedContentHeight <= 0 || _justificationPending || !Body.IsLoaded)
+            return;
+        _justificationPending = true;
+        Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, new Action(() =>
+        {
+            _justificationPending = false;
+            if (_compositionActive)
+                return;
+            ClearJustification();
+            if (!Body.IsLoaded || !WpfPageBodyAlignment.IsJustifiablePage(this))
+                return;
+            Body.UpdateLayout();
+            // Chrome reserves the measured footnote band by reducing Body.MinHeight.
+            var available = Math.Min(_justifiedContentHeight,
+                Math.Max(0, Body.MinHeight - Body.Padding.Top - Body.Padding.Bottom));
+            var gaps = WpfPageBodyAlignment.ResolveJustification(Body.Document, available,
+                [SectionOrdinal], [NextBox!.SectionOrdinal]);
+            _updatingJustification = true;
+            try
+            {
+                foreach (var (paragraph, gap) in gaps)
+                {
+                    _justifiedPadding.Add(paragraph);
+                    WpfPageBodyAlignment.ApplyJustificationStyle(paragraph, gap);
+                }
+            }
+            finally { _updatingJustification = false; }
+        }));
+    }
 
     /// <summary>
     /// True when the page's chrome (header/footer sub-editors, note region, the body in the visual tree)

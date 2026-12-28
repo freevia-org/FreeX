@@ -243,6 +243,33 @@ public sealed class InsertColumnsCommand : IWorkbookCommand, IAffectedCellsComma
                 resizedTable.Range.End.Col <= previousTable.Range.End.Col)
                 continue;
 
+            // Excel writes each inserted table column's name ("Column1", ...) into its header cell;
+            // without it the header shows blank while the table part names the column.
+            if (resizedTable.HeaderRowCount is null or > 0)
+            {
+                var headerRow = resizedTable.Range.Start.Row;
+                var lastInserted = Math.Min(_beforeCol + _count - 1, resizedTable.Range.End.Col);
+                for (var col = _beforeCol; col <= lastInserted; col++)
+                {
+                    var index = (int)(col - resizedTable.Range.Start.Col);
+                    if (index < 0 || index >= resizedTable.Columns.Count)
+                        continue;
+
+                    var address = new CellAddress(sheet.Id, headerRow, col);
+                    var existing = sheet.GetCell(address);
+                    if (existing is not null && existing.Value is not BlankValue)
+                        continue;
+
+                    captured.Add((address, existing?.Clone()));
+                    var header = Cell.FromValue(new TextValue(resizedTable.Columns[index].Name));
+                    if (existing is not null)
+                        header.StyleId = existing.StyleId;
+                    else if (sheet.GetStyleOnly(headerRow, col) is { } inheritedStyle)
+                        header.StyleId = inheritedStyle;
+                    sheet.SetCell(address, header);
+                }
+            }
+
             var (firstDataRow, lastDataRow) = StructuredTableEditEffects.GetDataBodyRowBounds(resizedTable);
             if (lastDataRow >= firstDataRow)
             {

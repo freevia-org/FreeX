@@ -7,6 +7,10 @@ using System.Windows.Media;
 using FreeW.App.Host.Editing;
 using FreeW.App.Presentation.DocumentView;
 using FreeW.Core.Model;
+using WpfParagraph = System.Windows.Documents.Paragraph;
+using WpfRun = System.Windows.Documents.Run;
+using WpfTable = System.Windows.Documents.Table;
+using WpfBlock = System.Windows.Documents.Block;
 
 namespace FreeW.App.Host;
 
@@ -157,7 +161,10 @@ internal sealed class SectionAwareDocumentPaginator : DocumentPaginator
 
         if (body is { } bodyPage)
         {
-            AddSegmentBodyVisual(visual, bodyPage.Segment, bodyPage.LocalPage);
+            var continuesSection = pageNumber + 1 < _pageBoxes.Count
+                && _bodyPages[pageNumber + 1] is not null
+                && ReferenceEquals(page, _pageBoxes[pageNumber + 1].PageGeometry);
+            AddSegmentBodyVisual(visual, bodyPage.Segment, bodyPage.LocalPage, continuesSection);
         }
         else
         {
@@ -204,10 +211,15 @@ internal sealed class SectionAwareDocumentPaginator : DocumentPaginator
     private static void AddSegmentBodyVisual(
         ContainerVisual container,
         PaginationEngine.SegmentPagination segment,
-        int localPage)
+        int localPage,
+        bool continuesSection)
     {
         var page = segment.Paginator.GetPage(localPage);
         if (page == DocumentPage.Missing || page.Visual is null)
+            return;
+
+        if (ShouldJustifyBody(segment.Page.VerticalAlignment, continuesSection)
+            && TryAddJustifiedBodyVisual(container, segment, page, localPage))
             return;
 
         // A repeat GetPage (PDF export asks twice per page) hands back the same cached visual.
@@ -229,6 +241,224 @@ internal sealed class SectionAwareDocumentPaginator : DocumentPaginator
             body.Children.Add(effects);
         }
         container.Children.Add(body);
+    }
+
+    internal static bool ShouldJustifyBody(PageVerticalAlignment alignment, bool continuesSection) =>
+        alignment == PageVerticalAlignment.Justified
+        && PageVerticalAlignmentPlanner.IsJustifiablePage([0], continuesSection ? [0] : []);
+
+    internal static bool TryAddJustifiedBodyVisual(
+        ContainerVisual container,
+        PaginationEngine.SegmentPagination segment,
+        DocumentPage page,
+        int localPage)
+    {
+        if (segment.Paginator is not DynamicDocumentPaginator paginator
+            || segment.Paginator.Source is not FlowDocument flow
+            || page is not IContentHost contentHost
+            || page.Visual is not { } root || page.ContentBox.IsEmpty
+            || !double.IsFinite(page.ContentBox.Bottom)
+            || !double.IsFinite(page.Size.Width) || !double.IsFinite(page.Size.Height)
+            || page.Size.Width <= 0 || page.Size.Height <= 0
+            || !flow.Blocks.All(IsSupportedBlock))
+            return false;
+
+        // Do not guess at positions for floating content or a paginator without text geometry.
+        // The original page remains the fallback; pagination is never repeated or modified.
+        var starts = new List<PageVerticalAlignmentPlanner.BodyFlowStart>();
+        var blocks = flow.Blocks.ToArray();
+        var columns = Math.Max(1, segment.Page.ColumnCount);
+        var gap = double.IsFinite(flow.ColumnGap) ? Math.Max(0, flow.ColumnGap) : 0;
+        var stride = (page.ContentBox.Width + gap) / columns;
+        if (!double.IsFinite(stride) || stride <= 0)
+            return false;
+
+        var beginsWithContinuation = false;
+        var bottom = double.NegativeInfinity;
+        var occupied = new List<(int Block, int Column, Rect Bounds)>();
+        double ColumnLeft(int column) => column == 0 ? 0 : page.ContentBox.Left + column * stride - gap / 2;
+        double ColumnRight(int column) => column == columns - 1 ? page.Size.Width : ColumnLeft(column + 1);
+        int ColumnAt(double x) => Math.Clamp((int)((x - page.ContentBox.Left + 0.01) / stride), 0, columns - 1);
+        try
+        {
+            for (var index = 0; index < blocks.Length; index++)
+            {
+                var block = blocks[index];
+                var startPage = paginator.GetPageNumber(block.ContentStart);
+                if (startPage < 0 || startPage > localPage)
+                    continue;
+                // The page's content host supplies page-relative rectangles even when the flow
+                // is not attached to an editor or viewer. TextPointer geometry is not page-local.
+                var rectangles = contentHost.GetRectangles(block).Where(r => !r.IsEmpty).ToArray();
+                foreach (var r in rectangles)
+                {
+                    if (!double.IsFinite(r.Left) || !double.IsFinite(r.Top)
+                        || !double.IsFinite(r.Right) || !double.IsFinite(r.Bottom)
+                        || r.Top < page.ContentBox.Top - 0.01 || r.Bottom > page.ContentBox.Bottom + 0.01)
+                        return false;
+                    var column = ColumnAt(r.Left);
+                    // A table or image may overhang its column. Do not slice it at a column edge.
+                    if (r.Left < ColumnLeft(column) - 0.01 || r.Right > ColumnRight(column) + 0.01)
+                        return false;
+                    occupied.Add((index, column, r));
+                    bottom = Math.Max(bottom, r.Bottom);
+                }
+                var end = block.ContentEnd.GetInsertionPosition(LogicalDirection.Backward);
+                if (rectangles.Length > 0 && end is not null && paginator.GetPageNumber(end) == localPage
+                    && double.IsFinite(block.Margin.Bottom))
+                {
+                    bottom = Math.Max(bottom, rectangles[^1].Bottom + Math.Max(0, block.Margin.Bottom));
+                }
+                if (startPage < localPage)
+                {
+                    if (rectangles.Length > 0)
+                        beginsWithContinuation = true;
+                    continue;
+                }
+
+                if (rectangles.Length == 0)
+                    return false;
+                var rect = rectangles.OrderBy(r => ColumnAt(r.Left)).ThenBy(r => r.Top).First();
+                if (rect.IsEmpty || !double.IsFinite(rect.Top) || !double.IsFinite(rect.Left)
+                    || rect.Top < page.ContentBox.Top - 0.01 || rect.Top > page.ContentBox.Bottom + 0.01
+                    || rect.Left < page.ContentBox.Left - 0.01 || rect.Left > page.ContentBox.Right + 0.01)
+                    return false;
+                starts.Add(new(index, ColumnAt(rect.Left), rect.Top));
+            }
+        }
+        catch (InvalidOperationException) { return false; }
+        catch (NotSupportedException) { return false; }
+        catch (ArgumentException) { return false; }
+
+        // A continued block occupies the beginning of the page, but must not receive a gap.
+        var ordered = PageVerticalAlignmentPlanner.OrderBodyStartsByColumn(starts);
+        var boundaries = (beginsWithContinuation ? ordered : ordered.Skip(1)).ToArray();
+        if (boundaries.Length == 0 || !double.IsFinite(bottom))
+            return false;
+
+        var gapDip = PageVerticalAlignmentPlanner.ResolveJustifiedParagraphGap(
+            PageVerticalAlignment.Justified, page.ContentBox.Bottom - bottom, boundaries.Length);
+        if (gapDip <= 0)
+            return false;
+
+        // Cut in the whitespace between atomic blocks, never through a table border or inline
+        // object. Overlapping block geometry cannot safely be separated, so leave it untouched.
+        var cuts = new Dictionary<int, double>();
+        foreach (var boundary in boundaries)
+        {
+            var preceding = occupied.Where(item => item.Column == boundary.ColumnIndex
+                && item.Block != boundary.BlockIndex && item.Bounds.Top < boundary.PageSpaceY).ToArray();
+            if (preceding.Any(item => item.Bounds.Bottom > boundary.PageSpaceY + 0.01))
+                return false;
+            var previousBottom = preceding.Length == 0 ? 0 : preceding.Max(item => item.Bounds.Bottom);
+            cuts[boundary.BlockIndex] = (previousBottom + boundary.PageSpaceY) / 2;
+        }
+
+        var drawing = new DrawingVisual();
+        using (var dc = drawing.RenderOpen())
+        {
+            // Copy drawings rather than rasterizing: print and PDF text extraction still see glyphs.
+            var source = CopyVisualDrawing(root);
+            var effects = segment.TextEffectPlans is { Count: > 0 } plans
+                ? TextEffectsPrintPaginator.BuildEffectsVisual(root, plans) : null;
+            var effectDrawing = effects is null ? null : CopyVisualDrawing(effects);
+            for (var column = 0; column < columns; column++)
+            {
+                var left = ColumnLeft(column);
+                var right = ColumnRight(column);
+                var columnBoundaries = boundaries.Where(b => b.ColumnIndex == column)
+                    .OrderBy(b => b.PageSpaceY).ToArray();
+                var top = 0d;
+                var offset = PageVerticalAlignmentPlanner.ResolveJustifiedFlowOffset(
+                    boundaries, gapDip, column, double.NegativeInfinity);
+                for (var i = 0; i <= columnBoundaries.Length; i++)
+                {
+                    var bottomCut = i == columnBoundaries.Length ? page.Size.Height : cuts[columnBoundaries[i].BlockIndex];
+                    var height = Math.Min(bottomCut - top, page.Size.Height - top - offset);
+                    if (height > 0)
+                    {
+                        var clip = new RectangleGeometry(new Rect(left, top + offset, right - left, height));
+                        dc.PushClip(clip);
+                        dc.PushTransform(new TranslateTransform(0, offset));
+                        dc.DrawDrawing(source);
+                        if (effectDrawing is not null)
+                            dc.DrawDrawing(effectDrawing);
+                        dc.Pop();
+                        dc.Pop();
+                    }
+                    if (i < columnBoundaries.Length)
+                    {
+                        top = bottomCut;
+                        offset = PageVerticalAlignmentPlanner.ResolveJustifiedFlowOffset(
+                            boundaries, gapDip, column, columnBoundaries[i].PageSpaceY);
+                    }
+                }
+            }
+        }
+        container.Children.Add(drawing);
+        return true;
+    }
+
+    private static bool IsSupportedBlock(WpfBlock block) => block switch
+    {
+        WpfParagraph paragraph => IsSupportedFlow(paragraph.Inlines),
+        WpfTable table => table.RowGroups.SelectMany(group => group.Rows)
+            .SelectMany(row => row.Cells).SelectMany(cell => cell.Blocks).All(IsSupportedBlock),
+        _ => false
+    };
+
+    private static bool IsSupportedFlow(InlineCollection inlines) => inlines.All(inline =>
+        inline is WpfRun or LineBreak
+        || inline is Span span && IsSupportedFlow(span.Inlines)
+        || inline is InlineUIContainer { Child: System.Windows.Controls.Image image }
+            && image.GetType() == typeof(System.Windows.Controls.Image)
+            && image.Source is DrawingImage or System.Windows.Media.Imaging.BitmapSource
+            && image.Effect is null);
+
+    private static Drawing CopyVisualDrawing(Visual root)
+    {
+        var group = new System.Windows.Media.DrawingGroup();
+        using var dc = group.Open();
+        void Copy(Visual visual, bool isRoot)
+        {
+            var pushes = 0;
+            if (!isRoot)
+            {
+                var offset = VisualTreeHelper.GetOffset(visual);
+                dc.PushTransform(new TranslateTransform(offset.X, offset.Y));
+                pushes++;
+                if (VisualTreeHelper.GetTransform(visual) is { } transform)
+                {
+                    dc.PushTransform(transform);
+                    pushes++;
+                }
+            }
+            if (VisualTreeHelper.GetClip(visual) is { } clip)
+            {
+                dc.PushClip(clip);
+                pushes++;
+            }
+            var opacity = VisualTreeHelper.GetOpacity(visual);
+            if (opacity < 1)
+            {
+                dc.PushOpacity(opacity);
+                pushes++;
+            }
+            if (VisualTreeHelper.GetOpacityMask(visual) is { } mask)
+            {
+                dc.PushOpacityMask(mask);
+                pushes++;
+            }
+            if (VisualTreeHelper.GetDrawing(visual) is { } drawing)
+                dc.DrawDrawing(drawing);
+            for (var i = 0; i < VisualTreeHelper.GetChildrenCount(visual); i++)
+                if (VisualTreeHelper.GetChild(visual, i) is Visual child)
+                    Copy(child, false);
+            while (pushes-- > 0)
+                dc.Pop();
+        }
+        Copy(root, true);
+        return group;
     }
 
     /// <summary>Fallback when no segment pagination is available: the page box's own block shard.</summary>

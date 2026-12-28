@@ -83,4 +83,28 @@ public static class PageVerticalAlignmentPlanner
 
         return Math.Max(0, freeSpaceDip) / paragraphGapCount;
     }
+
+    /// <summary>Returns the accumulated spacing before a point in column reading order.</summary>
+    public static double ResolveJustifiedFlowOffset(
+        IReadOnlyList<BodyFlowStart> boundaries,
+        double gapDip,
+        int columnIndex,
+        double pageSpaceY)
+    {
+        ArgumentNullException.ThrowIfNull(boundaries);
+        if (gapDip <= 0)
+            return 0;
+
+        var passed = 0;
+        foreach (var boundary in boundaries)
+        {
+            if (boundary.ColumnIndex < columnIndex
+                || (boundary.ColumnIndex == columnIndex && pageSpaceY >= boundary.PageSpaceY - 0.01))
+            {
+                passed++;
+            }
+        }
+
+        return passed * gapDip;
+    }
 }

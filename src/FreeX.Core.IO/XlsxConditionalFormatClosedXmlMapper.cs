@@ -174,6 +174,27 @@ internal static class XlsxConditionalFormatClosedXmlMapper
         }
     }
 
+    /// <summary>
+    /// Restores the explicit "off" font toggles of each classic rule's dxf, which ClosedXML's style
+    /// model cannot express, from the file's own differential styles (matched by rule priority).
+    /// </summary>
+    public static void ApplyExplicitOffToggles(Sheet sheet, IReadOnlyDictionary<int, CellStyle> stylesByPriority)
+    {
+        foreach (var cf in sheet.ConditionalFormats)
+        {
+            if (cf.RuleType is not (CfRuleType.CellValue or CfRuleType.Formula) ||
+                cf.FormatIfTrue is not { } style ||
+                !stylesByPriority.TryGetValue(cf.Priority, out var source))
+            {
+                continue;
+            }
+
+            if (source.DxfBold == false && !style.Bold) style.DxfBold = false;
+            if (source.DxfItalic == false && !style.Italic) style.DxfItalic = false;
+            if (source.DxfStrikethrough == false && !style.Strikethrough) style.DxfStrikethrough = false;
+        }
+    }
+
     public static void Save(Sheet sheet, IXLWorksheet xlSheet)
     {
         foreach (var cf in sheet.ConditionalFormats)
@@ -298,9 +319,9 @@ internal static class XlsxConditionalFormatClosedXmlMapper
     {
         var def = CellStyle.Default;
 
-        if (style.Bold != def.Bold) xlStyle.Font.Bold = style.Bold;
-        if (style.Italic != def.Italic) xlStyle.Font.Italic = style.Italic;
-        if (style.Strikethrough != def.Strikethrough) xlStyle.Font.Strikethrough = style.Strikethrough;
+        if (style.Bold != def.Bold || style.DxfBold == false) xlStyle.Font.Bold = style.Bold;
+        if (style.Italic != def.Italic || style.DxfItalic == false) xlStyle.Font.Italic = style.Italic;
+        if (style.Strikethrough != def.Strikethrough || style.DxfStrikethrough == false) xlStyle.Font.Strikethrough = style.Strikethrough;
         if (style.Underline != def.Underline || style.DoubleUnderline != def.DoubleUnderline)
             xlStyle.Font.Underline = style.DoubleUnderline
                 ? XLFontUnderlineValues.Double

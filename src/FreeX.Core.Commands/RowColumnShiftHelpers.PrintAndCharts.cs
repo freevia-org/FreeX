@@ -166,7 +166,19 @@ internal static partial class RowColumnShiftHelpers
 
             var hasCategoryColumn = chart.FirstColIsCategories && range.End.Col > range.Start.Col;
             if (hasCategoryColumn && range.Start.Col >= start && range.Start.Col <= end)
+            {
+                // Excel keeps the series whose columns survive and drops only the categories
+                // (=SERIES(Data!$C$1,,Data!$C$2:$C$4,1)). Without this the shifted range's first
+                // surviving column was taken for categories, leaving no series, so the chart was
+                // saved with its stale source ranges.
+                if (range.End.Col > end)
+                {
+                    (previous ??= []).Add(new(chart, chart.SeriesColumnMappings, chart.VerbatimSeriesFormulas, FirstColIsCategories: true));
+                    chart.FirstColIsCategories = false;
+                }
+
                 continue;
+            }
 
             var dataStart = hasCategoryColumn ? range.Start.Col + 1 : range.Start.Col;
             var series = ChartSeriesColumnPolicy.GetCurrentSeriesColumns(chart, dataStart, range.End.Col);
@@ -193,7 +205,8 @@ internal static partial class RowColumnShiftHelpers
     internal sealed record ChartSeriesBeforeReferenceErrors(
         ChartModel Chart,
         List<ChartSeriesColumnMapping> SeriesColumnMappings,
-        List<ChartSeriesVerbatimFormulas>? VerbatimSeriesFormulas);
+        List<ChartSeriesVerbatimFormulas>? VerbatimSeriesFormulas,
+        bool? FirstColIsCategories = null);
 
     /// <summary>Undo for <see cref="KeepDeletedChartSeriesAsReferenceErrors"/>.</summary>
     internal static void RestoreChartSeriesBeforeReferenceErrors(List<ChartSeriesBeforeReferenceErrors>? previous)
@@ -202,6 +215,8 @@ internal static partial class RowColumnShiftHelpers
         {
             entry.Chart.SeriesColumnMappings = entry.SeriesColumnMappings;
             entry.Chart.VerbatimSeriesFormulas = entry.VerbatimSeriesFormulas;
+            if (entry.FirstColIsCategories is { } firstColIsCategories)
+                entry.Chart.FirstColIsCategories = firstColIsCategories;
         }
     }
 
@@ -231,6 +246,8 @@ internal static partial class RowColumnShiftHelpers
         public required ChartModel Chart { get; init; }
         public required double Left { get; init; }
         public required double Top { get; init; }
+        public double Width { get; init; }
+        public double Height { get; init; }
     }
 
     /// <summary>
@@ -264,6 +281,19 @@ internal static partial class RowColumnShiftHelpers
 
     // A two-cell anchor can explicitly request absolute positioning through editAs. Its
     // physical XML element remains twoCellAnchor even though it must not move with cells.
+    // "Move and size with cells": a two-cell anchor whose editAs is omitted or twoCell.
+    private static bool ChartSizesWithCells(ChartModel chart) =>
+        chart.DrawingAnchorKind == ChartDrawingAnchorKind.TwoCell &&
+        chart.DrawingAnchorEditAs is null or ChartDrawingAnchorEditAs.TwoCell;
+
+    // A sized chart loses the part of the deleted band that lay inside it (its original span is
+    // [start, end)); Excel keeps a chart at least one point tall or wide.
+    private static double ShrinkSpan(double start, double end, double bandStart, double bandEnd, double size)
+    {
+        var overlap = Math.Min(end, bandEnd) - Math.Max(start, bandStart);
+        return overlap <= 0 ? size : Math.Max(1.0, size - overlap);
+    }
+
     private static bool ChartMovesWithCells(ChartModel chart) =>
         chart.DrawingAnchorKind != ChartDrawingAnchorKind.Absolute &&
         !(chart.DrawingAnchorKind == ChartDrawingAnchorKind.TwoCell &&
@@ -283,8 +313,12 @@ internal static partial class RowColumnShiftHelpers
         if (insertedHeight <= 0) return;
         var boundary = CumulativeSize(sheet.RowHeights, sheet.DefaultRowHeight, start);
         foreach (var chart in sheet.Charts)
+        {
             if (ChartMovesWithCells(chart) && chart.Top >= boundary)
                 chart.Top += insertedHeight;
+            else if (ChartSizesWithCells(chart) && chart.Top < boundary && boundary < chart.Top + chart.Height)
+                chart.Height += insertedHeight; // rows inserted inside the chart stretch it, as in Excel
+        }
     }
 
     /// <summary>
@@ -307,10 +341,14 @@ internal static partial class RowColumnShiftHelpers
         foreach (var chart in sheet.Charts)
         {
             if (!ChartMovesWithCells(chart)) continue;
+            var top = chart.Top;
+            var bottom = top + chart.Height;
             if (chart.Top >= bandBottom)
                 chart.Top -= removedHeight;
             else if (chart.Top >= bandTop)
                 chart.Top = bandTop;
+            if (ChartSizesWithCells(chart))
+                chart.Height = ShrinkSpan(top, bottom, bandTop, bandBottom, chart.Height);
         }
     }
 
@@ -326,8 +364,12 @@ internal static partial class RowColumnShiftHelpers
             sheet.ColumnWidths.Select(kv => new KeyValuePair<uint, double>(kv.Key, kv.Value * 8)),
             sheet.DefaultColumnWidth * 8, start);
         foreach (var chart in sheet.Charts)
+        {
             if (ChartMovesWithCells(chart) && chart.Left >= boundary)
                 chart.Left += insertedWidth;
+            else if (ChartSizesWithCells(chart) && chart.Left < boundary && boundary < chart.Left + chart.Width)
+                chart.Width += insertedWidth; // columns inserted inside the chart widen it, as in Excel
+        }
     }
 
     /// <summary>Column analogue of <see cref="ShiftChartPositionRowsDown"/>.</summary>
@@ -345,10 +387,14 @@ internal static partial class RowColumnShiftHelpers
         foreach (var chart in sheet.Charts)
         {
             if (!ChartMovesWithCells(chart)) continue;
+            var left = chart.Left;
+            var right = left + chart.Width;
             if (chart.Left >= bandRight)
                 chart.Left -= removedWidth;
             else if (chart.Left >= bandLeft)
                 chart.Left = bandLeft;
+            if (ChartSizesWithCells(chart))
+                chart.Width = ShrinkSpan(left, right, bandLeft, bandRight, chart.Width);
         }
     }
 
@@ -1349,7 +1395,7 @@ internal static partial class RowColumnShiftHelpers
                     SeriesFormatting = CaptureChartSeriesFormatting(chart),
                     VerbatimFormulas = CaptureChartVerbatimFormulas(chart),
                     Position = capturePositions && sheet.Id == positionHostSheet.Id
-                        ? new ChartPositionSnapshot { Chart = chart, Left = chart.Left, Top = chart.Top }
+                        ? new ChartPositionSnapshot { Chart = chart, Left = chart.Left, Top = chart.Top, Width = chart.Width, Height = chart.Height }
                         : null
                 });
             }
@@ -1408,6 +1454,8 @@ internal static partial class RowColumnShiftHelpers
                 {
                     position.Chart.Left = position.Left;
                     position.Chart.Top = position.Top;
+                    if (position.Width > 0) position.Chart.Width = position.Width;
+                    if (position.Height > 0) position.Chart.Height = position.Height;
                 }
             }
         }

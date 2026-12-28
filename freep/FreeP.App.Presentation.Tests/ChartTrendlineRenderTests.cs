@@ -6,6 +6,25 @@ namespace FreeP.App.Compositor.Tests;
 public sealed class ChartTrendlineRenderTests
 {
     [Theory]
+    [InlineData(0.000002, "2E-6x")]
+    [InlineData(-0.000002, "-2E-6x")]
+    [InlineData(2e10, "2E+10x")]
+    public void Equation_PreservesNonzeroCoefficientsOutsideFixedPrecision(double slope, string term)
+    {
+        var chart = new ChartShape { ChartType = ChartType.Scatter };
+        var series = new ChartSeries
+        {
+            Trendline = new ChartTrendline { Intercept = 0, DisplayEquation = true }
+        };
+        series.XValues.AddRange([1, 2, 3]);
+        series.Values.AddRange([slope, 2 * slope, 3 * slope]);
+        chart.Series.Add(series);
+
+        var trend = ChartRenderPlanner.BuildScenePlan(chart, new ChartPlanRect(0, 0, 400, 300)).Trendlines.Single();
+        trend.Labels.Single().Text.Should().Be($"y = {term}");
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void Trendline_ForecastSegmentsMeetHorizontalPlotBounds(bool reversed)

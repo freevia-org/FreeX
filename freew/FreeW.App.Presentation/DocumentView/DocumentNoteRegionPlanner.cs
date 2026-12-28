@@ -568,7 +568,52 @@ public static class DocumentNoteRegionPlanner
                 }
 
                 var fragment = TakeFragment(maxLines);
-                if (measureFragment is not null && fragment.TableSlice is { CellRanges: not null } splitSlice
+                if (measureFragment is not null && fragment.TableSlice is { ParagraphRanges: not null } nestedSlice
+                    && (state.NestedProgress is not null || fragment.EstimatedHeightDip > fragmentSpace && fragments.Count == 0))
+                {
+                    state.Restore(start);
+                    NestedNoteTableContinuation.Part NestedPart(int budget) => NestedNoteTableContinuation.Take(
+                        nestedSlice, state.NestedProgress, budget,
+                        (range, position, amount) => state.PartRanges([range], [position], amount)[0]);
+                    DocumentFootnoteContinuationFragment Project(NestedNoteTableContinuation.Part part) => fragment with
+                    {
+                        Text = string.Empty, BoundarySeparator = string.Empty, EndsNote = false,
+                        TableSlice = nestedSlice with
+                        {
+                            IsPartial = true, ParagraphRanges = part.Paragraphs,
+                            CellRanges = nestedSlice.CellRanges!.Select(_ => new NoteTableCellRange(0, int.MaxValue)).ToArray()
+                        }
+                    };
+                    var low = 1;
+                    var high = Math.Max(1, nestedSlice.SourceEnd - start + nestedSlice.ParagraphRanges!.Count + 1);
+                    var fitting = 0;
+                    while (low <= high)
+                    {
+                        var middle = low + (high - low) / 2;
+                        if (measureFragment(Project(NestedPart(middle))) <= fragmentSpace)
+                        {
+                            fitting = middle;
+                            low = middle + 1;
+                        }
+                        else high = middle - 1;
+                    }
+                    if (fitting == 0 && state.NestedProgress is null)
+                        fragment = TakeFragment(1, allowTable: false);
+                    else
+                    {
+                        var part = NestedPart(Math.Max(1, fitting));
+                        fragment = Project(part);
+                        if (part.Complete)
+                        {
+                            var (_, _, _, ends, boundary) = state.Take(1, contentWidthDip, noteMetrics, measureText, true);
+                            fragment = fragment with { EndsNote = ends, BoundarySeparator = boundary };
+                            state.NestedProgress = null;
+                        }
+                        else state.NestedProgress = part.Positions;
+                        fragment = fragment with { EstimatedHeightDip = Math.Ceiling(Math.Max(1, measureFragment(fragment))) };
+                    }
+                }
+                else if (measureFragment is not null && fragment.TableSlice is { CellRanges: not null } splitSlice
                     && (state.TableProgress is not null || fragment.EstimatedHeightDip > fragmentSpace && fragments.Count == 0))
                 {
                     state.Restore(start);
@@ -594,17 +639,22 @@ public static class DocumentNoteRegionPlanner
                         }
                         else high = middle - 1;
                     }
-                    fragment = Part(Math.Max(1, fitting));
-                    var partRanges = fragment.TableSlice!.CellRanges!;
-                    var complete = partRanges.Select((range, i) => range.End >= ranges[i].End).All(done => done);
-                    if (complete)
+                    if (fitting == 0 && state.TableProgress is null)
+                        fragment = TakeFragment(1, allowTable: false);
+                    else
                     {
-                        var (_, _, _, ends, boundary) = state.Take(1, contentWidthDip, noteMetrics, measureText, true);
-                        fragment = fragment with { EndsNote = ends, BoundarySeparator = boundary };
-                        state.TableProgress = null;
+                        fragment = Part(Math.Max(1, fitting));
+                        var partRanges = fragment.TableSlice!.CellRanges!;
+                        var complete = partRanges.Select((range, i) => range.End >= ranges[i].End).All(done => done);
+                        if (complete)
+                        {
+                            var (_, _, _, ends, boundary) = state.Take(1, contentWidthDip, noteMetrics, measureText, true);
+                            fragment = fragment with { EndsNote = ends, BoundarySeparator = boundary };
+                            state.TableProgress = null;
+                        }
+                        else state.TableProgress = partRanges.Select(range => range.End).ToArray();
+                        fragment = fragment with { EstimatedHeightDip = Math.Ceiling(Math.Max(1, measureFragment(fragment))) };
                     }
-                    else state.TableProgress = partRanges.Select(range => range.End).ToArray();
-                    fragment = fragment with { EstimatedHeightDip = Math.Ceiling(Math.Max(1, measureFragment(fragment))) };
                 }
                 else if (measureFragment is not null && fragment.EstimatedHeightDip > fragmentSpace)
                 {
@@ -1203,7 +1253,7 @@ public static class DocumentNoteRegionPlanner
     private static IReadOnlyDictionary<int, NoteTableRowSlice> TableSlices(TextDocument document,
         Footnote note, Func<Run, bool>? includeRun, Func<Run, string>? displayText)
     {
-        var offsets = new Dictionary<Paragraph, (int Start, int End)>(ReferenceEqualityComparer.Instance);
+        var offsets = new Dictionary<Paragraph, NoteTableCellRange>(ReferenceEqualityComparer.Instance);
         var offset = 0;
         foreach (var paragraph in note.Content)
         {
@@ -1211,7 +1261,7 @@ public static class DocumentNoteRegionPlanner
                 .Where(run => !IsRunHidden(document, paragraph, run) && (includeRun?.Invoke(run) ?? true))
                 .Select(run => run.Equation is not null ? "\uFFFC" : (displayText ?? ResolveRunDisplayText)(run)))
                 .ReplaceLineEndings("\n");
-            offsets.Add(paragraph, (offset, offset + text.Length));
+            offsets.Add(paragraph, new(offset, offset + text.Length) { Text = text });
             offset += text.Length + 1;
         }
 
@@ -1230,15 +1280,22 @@ public static class DocumentNoteRegionPlanner
                 if (paragraphs.Length > 0)
                 {
                     var startOffset = offsets[paragraphs[0]].Start;
-                    var cells = table.Rows[first].Cells;
-                    var canSplit = end == first + 1 && table.Rows[first].AllowBreakAcrossPages
-                        && cells.All(cell => cell.NestedTables.Count == 0 && cell.Paragraphs.Count > 0
-                            && cell.VerticalMerge == VerticalMergeState.None);
+                    var group = table.Rows.Skip(first).Take(end - first).ToArray();
+                    var cells = group.SelectMany(row => row.Cells).ToArray();
+                    static bool CanSplitCell(TableCell cell) =>
+                        TextDocumentStoryTraversal.EnumerateCellBlocks(cell).Any()
+                        && cell.NestedTables.All(nested => nested.Rows.All(row => row.AllowBreakAcrossPages
+                            && row.Cells.All(CanSplitCell)));
+                    var cellParagraphs = cells.Select(cell => TextDocumentStoryTraversal.EnumerateBlockParagraphs(
+                        TextDocumentStoryTraversal.EnumerateCellBlocks(cell), TextDocumentStoryTraversalOptions.IncludeNestedTables).ToArray()).ToArray();
+                    var canSplit = cells.Length > 0 && group.All(row => row.AllowBreakAcrossPages)
+                        && cells.All(CanSplitCell) && cellParagraphs.All(paragraphs => paragraphs.Length > 0);
                     slices.Add(startOffset, slice with
                     {
                         SourceEnd = offsets[paragraphs[^1]].End,
-                        CellRanges = canSplit ? cells.Select(cell => new NoteTableCellRange(
-                            offsets[cell.Paragraphs[0]].Start, offsets[cell.Paragraphs[^1]].End)).ToArray() : null
+                        CellRanges = canSplit ? cellParagraphs.Select(members => new NoteTableCellRange(
+                            offsets[members[0]].Start, offsets[members[^1]].End)).ToArray() : null,
+                        ParagraphRanges = canSplit && cells.Any(cell => cell.NestedTables.Count > 0) ? offsets : null
                     });
                 }
                 first = end;
@@ -1260,6 +1317,7 @@ public static class DocumentNoteRegionPlanner
         public int Offset => _offset;
         public NoteTableRowSlice? TableSlice { get; private set; }
         public int[]? TableProgress { get; set; }
+        public IReadOnlyDictionary<Paragraph, int>? NestedProgress { get; set; }
 
         public IReadOnlyList<NoteTableCellRange> PartRanges(IReadOnlyList<NoteTableCellRange> ranges, int[] positions, int budget)
         {

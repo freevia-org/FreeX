@@ -5,6 +5,10 @@ using FreeX.Core.Model;
 namespace FreeX.Core.Model.Tests;
 
 /// <summary>
+/// Updated after checking Excel itself: Excel does NOT shift a Place in This Document link's cell
+/// reference when rows are inserted (Data!A10 stays Data!A10 in its saved file), so FreeX keeps
+/// the target too. The history below explains why the shift was once added.
+///
 /// Round-136 finding: the Avalonia (and WPF) hyperlink hover tooltip renders
 /// <c>sheet.Hyperlinks[addr]</c> live (FreeX.App.Avalonia/MainWindow.cs FormatHyperlinkTooltip,
 /// FreeX.App.Host GridView.CommentPreview.cs's twin), so it is only as fresh as the model's raw
@@ -23,7 +27,7 @@ namespace FreeX.Core.Model.Tests;
 public sealed class Round136_HyperlinkBareTargetShiftTests
 {
     [Fact]
-    public void InsertRows_ShiftsBareUnqualifiedHyperlinkTarget_OnHyperlinksOwnSheet_AndUndoRestores()
+    public void InsertRows_LeavesBareHyperlinkTarget_AsExcelDoes()
     {
         // A1 has a PlaceInThisDocument hyperlink to A10 on the SAME sheet, stored the way FreeX's
         // own Insert Hyperlink dialog stores a typed-in same-sheet ref with no sheet qualifier:
@@ -40,7 +44,7 @@ public sealed class Round136_HyperlinkBareTargetShiftTests
         var cmd = new InsertRowsCommand(sheet.Id, beforeRow: 10, count: 5);
         cmd.Apply(ctx);
 
-        sheet.Hyperlinks[sourceAddr].Should().Be("A15",
+        sheet.Hyperlinks[sourceAddr].Should().Be("A10",
             because: "the bare, sheet-unqualified target is what the hover tooltip and " +
                      "HyperlinkNavigationPlanner read verbatim when Bookmark is empty, so it must " +
                      "shift on the hyperlink's own sheet just like the sheet-qualified form does");
@@ -91,7 +95,7 @@ public sealed class Round136_HyperlinkBareTargetShiftTests
     }
 
     [Fact]
-    public void InsertRows_ShiftsQualifiedHyperlinkOnOtherSheet_AndIndexedUndoRestores()
+    public void InsertRows_LeavesQualifiedHyperlinkOnOtherSheet_AsExcelDoes()
     {
         var wb = new Workbook("test");
         var editedSheet = wb.AddSheet("Sheet1");
@@ -104,7 +108,7 @@ public sealed class Round136_HyperlinkBareTargetShiftTests
         var command = new InsertRowsCommand(editedSheet.Id, beforeRow: 10, count: 5);
 
         command.Apply(ctx).Success.Should().BeTrue();
-        hyperlinkSheet.Hyperlinks[hyperlinkAddress].Should().Be("Sheet1!A15");
+        hyperlinkSheet.Hyperlinks[hyperlinkAddress].Should().Be("Sheet1!A10");
 
         command.Revert(ctx);
         hyperlinkSheet.Hyperlinks[hyperlinkAddress].Should().Be("Sheet1!A10",
