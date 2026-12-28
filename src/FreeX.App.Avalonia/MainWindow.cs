@@ -7940,8 +7940,24 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 textStyle.BorderTop = textStyle.BorderBottom = textStyle.BorderLeft = textStyle.BorderRight = default;
                 textStyle.BorderDiagonalDown = textStyle.BorderDiagonalUp = default;
             }
+            var displayText = cell.DisplayText;
+            if (cell.RawValue is NumberValue or DateTimeValue &&
+                !(_session.IsShowingFormulas && cell.Formula is not null) &&
+                style?.WrapText != true && style?.ShrinkToFit != true)
+            {
+                var available = Math.Max(1, fullWidth - 2 * CellTextHorizontalPadding * zoom -
+                    GetPivotRowLabelTextPadding(row, span.Start) * zoom);
+                displayText = PrintedCellTextLayoutPlanner.FitNumericText(
+                    displayText, cell.RawValue!, style?.NumberFormat, _session.Workbook, available,
+                    value => PrintPreviewTextMeasurer.Measure(
+                        value, (style ?? CellStyle.Default).ResolveEffectiveFontName(_session.Workbook.Theme),
+                        ToWorksheetDisplayFontSize(style?.FontSize) * zoom,
+                        style?.Bold == true, style?.Italic == true).Width);
+                if (displayText != cell.DisplayText)
+                    runs = null;
+            }
             var content = CreateCellBorder(
-                cell.DisplayText, null,
+                displayText, null,
                 style is null ? Brushes.Black : Brush(style.ResolveFontColor(_session.Workbook.Theme)),
                 TextAlignment.Center, MapCellVerticalAlignment(style?.VerticalAlignment ?? CellVAlign.Bottom),
                 style?.WrapText == true ? TextWrapping.Wrap : TextWrapping.NoWrap,

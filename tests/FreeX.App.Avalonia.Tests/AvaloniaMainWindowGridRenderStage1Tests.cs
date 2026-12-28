@@ -45,6 +45,46 @@ public sealed class AvaloniaMainWindowGridRenderStage1Tests
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(RibbonHeadlessApp).Assembly);
 
     [Theory]
+    [InlineData(4, true)]
+    [InlineData(30, false)]
+    public async Task CenterAcrossSelection_FitsNumericTextToEntireSpan(double columnWidth, bool expectHashes)
+    {
+        await Session.Dispatch(() =>
+        {
+            var window = new MainWindow([]);
+            try
+            {
+                var sheet = window.Session.Workbook.AddSheet("AcrossNumeric");
+                window.Session.SelectSheet(sheet.Id);
+                var styleId = window.Session.Workbook.RegisterStyle(new CellStyle
+                {
+                    HorizontalAlignment = HorizontalAlignment.CenterAcrossSelection,
+                    NumberFormat = "0.0000000000"
+                });
+                sheet.ColumnWidths[1] = columnWidth;
+                sheet.ColumnWidths[2] = columnWidth;
+                var value = Cell.FromValue(new NumberValue(12345));
+                value.StyleId = styleId;
+                sheet.SetCell(new CellAddress(sheet.Id, 1, 1), value);
+                sheet.SetStyleOnly(1, 2, styleId);
+                window.Session.UpdateViewportSize(300, 600);
+                var grid = FindInnerGrid(window.RebuildSheetGridForTest());
+                var overlay = grid.Children.OfType<Border>().Single(child => child.ZIndex == 51);
+                var rendered = FindDescendants(overlay).OfType<TextBlock>().Single().Text;
+                if (expectHashes)
+                    rendered.Should().MatchRegex("^#+$");
+                else
+                    rendered.Should().Be("12345.0000000000");
+            }
+            finally
+            {
+                window.AllowCloseWithoutDirtyPromptForParityCapture();
+                window.Close();
+            }
+        }, CancellationToken.None);
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task BuildSheetGrid_DataBarVisibilityControlsCellText(bool showValue)
