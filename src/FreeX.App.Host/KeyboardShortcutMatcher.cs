@@ -64,6 +64,12 @@ public static partial class KeyboardShortcutMatcher
     public static bool TryGetSelectionShortcut(Key key, ModifierKeys modifiers, out KeyboardSelectionShortcut shortcut)
     {
         shortcut = default;
+        if (modifiers == ModifierKeys.Shift && key == Key.Back)
+        {
+            shortcut = KeyboardSelectionShortcut.SelectActiveCell;
+            return true;
+        }
+
         if (modifiers == (ModifierKeys.Control | ModifierKeys.Shift) && key == Key.Space)
         {
             shortcut = KeyboardSelectionShortcut.SelectCurrentRegionOrAll;
@@ -96,6 +102,11 @@ public static partial class KeyboardShortcutMatcher
     {
         shortcut = default;
         var effectiveKey = GetEffectiveKey(key, systemKey);
+        // Shift+Backspace collapses the worksheet selection to its active cell. Do not
+        // dispatch the shared catalog's clear-and-edit command for this chord.
+        if (effectiveKey == Key.Back && modifiers == ModifierKeys.Shift)
+            return false;
+
         foreach (var rule in CommandShortcutRules)
         {
             if (!rule.Matches(effectiveKey, modifiers))
@@ -203,6 +214,7 @@ public enum KeyboardSelectionShortcut
 {
     SelectAll,
     SelectCurrentRegionOrAll,
+    SelectActiveCell,
     SelectCurrentRegion,
     SelectWholeColumns,
     SelectWholeRows
