@@ -12,7 +12,11 @@ public sealed record ChartPointFormatInput(
     double? MarkerSize,
     double? FillTransparency = null,
     double? MarkerFillTransparency = null,
-    double? MarkerBorderTransparency = null);
+    double? MarkerBorderTransparency = null,
+    CellColor? BorderColor = null,
+    double? BorderThickness = null,
+    double? BorderTransparency = null,
+    bool NoBorder = false);
 
 public static class ChartPointFormatPlanner
 {
@@ -22,7 +26,8 @@ public static class ChartPointFormatPlanner
         var marker = chart.PointMarkerFormats.LastOrDefault(p => p.SeriesIndex == series && p.PointIndex == point);
         return new(fill?.ResolveFillColor(theme), marker?.ResolveFillColor(theme), marker?.ResolveBorderColor(theme),
             marker?.BorderThickness, marker?.MarkerStyle, marker?.MarkerSize,
-            Transparency(fill?.FillAlpha), Transparency(marker?.FillAlpha), Transparency(marker?.BorderAlpha));
+            Transparency(fill?.FillAlpha), Transparency(marker?.FillAlpha), Transparency(marker?.BorderAlpha),
+            fill?.ResolveStrokeColor(theme), fill?.StrokeThickness, Transparency(fill?.StrokeAlpha), fill?.NoLine == true);
     }
 
     public static bool IsValidTransparency(double? value) =>
@@ -41,12 +46,20 @@ public static class ChartPointFormatPlanner
             ?? new ChartPointMarkerFormat(series, point);
         if (input.FillColor != old.FillColor)
             fill = fill with { FillColor = input.FillColor, FillThemeColor = null };
+        if (input.BorderColor != old.BorderColor)
+            fill = fill with { StrokeColor = input.BorderColor, StrokeThemeColor = null };
         if (input.MarkerFillColor != old.MarkerFillColor)
             marker = marker with { FillColor = input.MarkerFillColor, FillThemeColor = null };
         if (input.MarkerBorderColor != old.MarkerBorderColor)
             marker = marker with { BorderColor = input.MarkerBorderColor, BorderThemeColor = null };
 
-        fill = fill with { FillAlpha = Opacity(input.FillTransparency) };
+        fill = fill with
+        {
+            FillAlpha = Opacity(input.FillTransparency),
+            StrokeThickness = input.BorderThickness,
+            StrokeAlpha = Opacity(input.BorderTransparency),
+            NoLine = input.NoBorder
+        };
         marker = marker with
         {
             FillAlpha = Opacity(input.MarkerFillTransparency),
@@ -66,6 +79,14 @@ public static class ChartPointFormatPlanner
         var seriesColor = hasFill ? format?.FillColor : format?.StrokeColor;
         var seriesTheme = hasFill ? format?.FillThemeColor : format?.StrokeThemeColor;
         var fillPalette = ChartStylePlanner.GetSeriesPaletteReference(pointPalette ? point : series);
+        if (!input.NoBorder && fill.StrokeColor is null && fill.StrokeThemeColor is null &&
+            (input.BorderThickness != old.BorderThickness || input.BorderTransparency != old.BorderTransparency || old.NoBorder && !input.NoBorder))
+        {
+            var hasStroke = format?.StrokeColor is not null || format?.StrokeThemeColor is not null;
+            var strokeColor = hasStroke ? format?.StrokeColor : format?.FillColor;
+            var strokeTheme = hasStroke ? format?.StrokeThemeColor : format?.FillThemeColor;
+            fill = fill with { StrokeColor = strokeColor, StrokeThemeColor = strokeTheme ?? (strokeColor is null ? fillPalette : null) };
+        }
         if (fill.FillAlpha is not null && fill.FillColor is null && fill.FillThemeColor is null)
             fill = fill with
             {
