@@ -128,6 +128,40 @@ public sealed class AvaloniaMainWindowGridRenderStage1Tests
     // ── J4: merge content/fill must render when the anchor is scrolled out of view ───────────
 
     [Fact]
+    public async Task BuildSheetGrid_ScrolledBlankMergeRetainsAnchorFill()
+    {
+        await Session.Dispatch(() =>
+        {
+            var window = new MainWindow([]);
+            try
+            {
+                var sheet = window.Session.Workbook.AddSheet("BlankMerge");
+                window.Session.SelectSheet(sheet.Id);
+                var anchor = new CellAddress(sheet.Id, 5, 2);
+                var styleId = window.Session.Workbook.RegisterStyle(new CellStyle
+                {
+                    FillColor = new CellColor(20, 40, 60),
+                    Bold = true
+                });
+                sheet.SetStyleOnly(anchor.Row, anchor.Col, styleId);
+                sheet.AddMergedRegion(new GridRange(anchor, new CellAddress(sheet.Id, 10, 4)));
+                window.Session.UpdateViewportSize(300, 600);
+                window.Session.SetViewportOrigin(7, 1);
+                var grid = FindInnerGrid(window.RebuildSheetGridForTest());
+                var fragment = grid.Children.OfType<WorksheetCellBorder>()
+                    .Single(cell => cell.AutomationCoordinate == (5u, 2u));
+                fragment.Background.Should().BeAssignableTo<global::Avalonia.Media.ISolidColorBrush>()
+                    .Which.Color.Should().Be(global::Avalonia.Media.Color.FromRgb(20, 40, 60));
+            }
+            finally
+            {
+                window.AllowCloseWithoutDirtyPromptForParityCapture();
+                window.Close();
+            }
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task BuildSheetGrid_RendersMergeContent_WhenAnchorIsScrolledOutOfView()
     {
         await Session.Dispatch(() =>
