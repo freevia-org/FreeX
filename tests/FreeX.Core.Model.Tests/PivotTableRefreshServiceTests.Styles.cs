@@ -1137,8 +1137,10 @@ public sealed partial class PivotTableRefreshServiceTests
             Name = "NativePivotReportFilters",
             CacheId = 1,
             SourceRange = Range(sheet, "A1", "B2"),
-            TargetRange = Range(sheet, "A5", "C8"),
-            LastRenderedRange = Range(sheet, "A5", "C8"),
+            // Loaded Excel pivots start TargetRange at the Filters area (the reader widens the
+            // native location ref by rowPageCount + 1 rows), so the body starts two rows lower.
+            TargetRange = Range(sheet, "A3", "C8"),
+            LastRenderedRange = Range(sheet, "A3", "C8"),
             StyleName = "PivotStyleMedium9",
             FirstHeaderRow = 1,
             FirstDataRow = 2,
@@ -1186,8 +1188,10 @@ public sealed partial class PivotTableRefreshServiceTests
             Name = "NativePivotReportFilters",
             CacheId = 1,
             SourceRange = Range(sheet, "A1", "D2"),
-            TargetRange = Range(sheet, "A4", "D8"),
-            LastRenderedRange = Range(sheet, "A4", "D8"),
+            // Loaded Excel pivots start TargetRange at the Filters area (the reader widens the
+            // native location ref by rowPageCount + 1 rows), so the body starts two rows lower.
+            TargetRange = Range(sheet, "A2", "D8"),
+            LastRenderedRange = Range(sheet, "A2", "D8"),
             StyleName = "PivotStyleMedium9",
             FirstDataRow = 2,
             FirstDataColumn = 1,

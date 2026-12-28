@@ -284,6 +284,36 @@ public sealed class PivotApplicationSessionTests
     }
 
     [Fact]
+    public void PlanRefreshAll_RefreshesEveryPivotTableInOneStep_AsExcelsRefreshAllDoes()
+    {
+        var fixture = new Fixture();
+        var other = fixture.Workbook.AddSheet("Other");
+        other.PivotTables.Add(new PivotTableModel
+        {
+            Name = "OtherPivot",
+            SourceRange = fixture.SourceRange,
+            TargetRange = new GridRange(new CellAddress(other.Id, 1, 1), new CellAddress(other.Id, 4, 2)),
+        });
+
+        var plan = fixture.Session.PlanRefreshAll();
+
+        plan.Should().NotBeNull();
+        var composite = plan!.Command.Should().BeOfType<CompositeWorkbookCommand>().Subject;
+        composite.Commands.Should().HaveCount(2).And.AllBeOfType<RefreshPivotTableCommand>();
+        fixture.Session.Execute(plan).Success.Should().BeTrue();
+        fixture.ExecutedCommands.Should().ContainSingle();
+    }
+
+    [Fact]
+    public void PlanRefreshAll_IsNullWithoutPivotTables()
+    {
+        var fixture = new Fixture();
+        fixture.Sheet.PivotTables.Clear();
+
+        fixture.Session.PlanRefreshAll().Should().BeNull();
+    }
+
+    [Fact]
     public void Execute_ShowDetailsActivatesAffectedSheet()
     {
         var fixture = new Fixture();
