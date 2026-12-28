@@ -38,7 +38,7 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
         "would overwrite the original file's formulas and formatting. Use Save As to save a copy.";
 
     private const string UnmodeledFeatureEditsWarning =
-        "[xls-save]: Comments, hyperlinks, conditional formatting, data validation, pictures, shapes " +
+        "[xls-save]: Conditional formatting, data validation, pictures, shapes " +
         "or charts were changed in FreeX. Saving to the Excel 97-2003 format does not write those " +
         "changes yet, so the file keeps the versions it was opened with. Save as .xlsx or .xlsm to keep them.";
 
@@ -128,8 +128,8 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
                     written,
                     workbook.Sheets.Select(sheet => sheet.Id).ToList(),
                     MergeStyleMaps(source.SourceXfIndexByStyleId, writer.XfIndexByStyleId),
-                    ComputeUnmodeledFeatureFingerprint(workbook),
-                    currentModelFingerprint));
+                    source.UnmodeledFeatureFingerprint,
+                    warnings.Count == 0 ? currentModelFingerprint : null));
         }
 
         return warnings.Count == 0 ? XlsxSaveResult.Clean : new XlsxSaveResult(warnings.AsReadOnly());
@@ -359,12 +359,14 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
         private void WriteSheet(Sheet modelSheet, HSSFSheet target)
         {
             _sourceRichText = CaptureRichText(target);
+            var annotations = CaptureLegacyAnnotations(target);
             ClearCellsAndRows(target);
             ReplaceMergedRegions(modelSheet, target);
             WriteColumns(modelSheet, target);
             WriteRows(modelSheet, target);
             WriteStyleOnlyCells(modelSheet, target);
             WriteCells(modelSheet, target);
+            WriteLegacyAnnotations(modelSheet, target, annotations, Warnings);
         }
 
         private static Dictionary<(int Row, int Col), HSSFRichTextString> CaptureRichText(HSSFSheet target)
@@ -1017,8 +1019,6 @@ public sealed partial class NativeJsonAdapter
             JsonSerializer.Serialize(stream, new
             {
                 sheet.Id,
-                Comments = sheet.Comments.OrderBy(pair => pair.Key).Select(pair => new { pair.Key, pair.Value }),
-                Hyperlinks = sheet.Hyperlinks.OrderBy(pair => pair.Key).Select(pair => new { pair.Key, pair.Value }),
                 ConditionalFormats = sheet.ConditionalFormats.Select(FromConditionalFormat),
                 DataValidations = sheet.DataValidations.Select(validation => ToDataValidationDto(validation, sheet.Id)),
                 Pictures = sheet.Pictures.Select(NativeJsonVisualDtoMapper.FromPicture),

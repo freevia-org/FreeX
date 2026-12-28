@@ -2475,6 +2475,8 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
         if (!string.IsNullOrWhiteSpace(commentText))
         {
             sheet.Comments[address] = commentText;
+            if (comment is HSSFComment { Visible: true })
+                sheet.ShownComments.Add(address);
             if (!string.IsNullOrWhiteSpace(comment!.Author))
                 sheet.CommentAuthors[address] = comment.Author;
         }
