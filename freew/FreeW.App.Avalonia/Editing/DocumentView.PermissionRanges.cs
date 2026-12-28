@@ -1,25 +1,26 @@
 using System.Globalization;
 using FreeW.App.Presentation.DocumentView;
+using FreeW.App.Presentation.Editing;
 using FreeW.Core.Model;
 
 namespace FreeW.App.Avalonia.Editing;
 
 public sealed partial class DocumentView
 {
-    // This first supported operation is a collapsed insertion strictly inside an ordinary
-    // run of a root-body paragraph. Replacing the run at its existing index preserves the
-    // run-relative permission and bookmark markers. Other operations retain their policy.
-    private bool TryInsertPermissionRangeText(string? text)
+    // Supported edits stay strictly inside a single ordinary run. Replacing the run
+    // at its existing index preserves run-relative permission and bookmark markers.
+    // Other operations and stories retain their existing protection policy.
+    private bool TryEditPermissionRange(string? text, bool? deleteBackward = null, bool selectionOnly = false)
     {
         var policy = RestrictEditingPolicy;
         if (policy.IsMarkedAsFinal || policy.Protection.Mode != ProtectionMode.ReadOnly
-            || TrackChangesEnabled || string.IsNullOrEmpty(text)
+            || TrackChangesEnabled || text is null
+            || text.Length == 0 && deleteBackward is null && !selectionOnly
             || text.Any(char.IsControl) || !IsWellFormedUtf16(text)
             || _cellCaret is not null || _nestedCaret is not null || _hfCaret is not null
             || _shapeCaret is not null || CurrentShapeTextSelection is not null
             || IsWholeBodyTableSelection || IsTableBoundaryBodySelection
-            || ActiveTableDocumentEdgeSelection is not null || NormalizedSelection() is not null
-            || _pendingRunFmt is not null
+            || ActiveTableDocumentEdgeSelection is not null || _pendingRunFmt is not null
             || _caret.Block < 0 || _caret.Block >= _doc.Blocks.Count)
             return false;
 
@@ -33,9 +34,41 @@ public sealed partial class DocumentView
             || paragraph.EndsSpanningField || !paragraph.Runs.All(IsPermissionPlainRun))
             return false;
 
-        var position = new PermissionTextPosition(_caret.Block, _caret.Offset);
+        DocPosition startPosition, endPosition;
+        if (NormalizedSelection() is { } selection)
+        {
+            startPosition = selection.Start;
+            endPosition = selection.End;
+            if (startPosition.Block != endPosition.Block)
+                return false;
+        }
+        else
+        {
+            if (selectionOnly)
+                return false;
+            startPosition = endPosition = _caret;
+            if (deleteBackward is { } backward)
+            {
+                var plain = paragraph.PlainText;
+                if (_caret.Offset < 0 || _caret.Offset > plain.Length)
+                    return false;
+                if (backward)
+                    startPosition = new DocPosition(_caret.Block, DocumentTextElements.Previous(plain, _caret.Offset));
+                else
+                    endPosition = new DocPosition(_caret.Block, DocumentTextElements.Next(plain, _caret.Offset));
+            }
+            else if (text.Length == 0)
+                return false;
+        }
+        if (deleteBackward is not null || selectionOnly)
+        {
+            if (startPosition == endPosition || text.Length != 0)
+                return false;
+        }
+
         var planner = PermissionRangeEditPlanner.Build(paragraphs);
-        if (!planner.ContainsMutation(position, position))
+        if (!planner.ContainsMutation(new(startPosition.Block, startPosition.Offset),
+                new(endPosition.Block, endPosition.Offset)))
             return false;
 
         var start = 0;
@@ -43,19 +76,22 @@ public sealed partial class DocumentView
         {
             var run = paragraph.Runs[index];
             var end = start + run.Text.Length;
-            if (start < _caret.Offset && _caret.Offset < end)
+            if (start < startPosition.Offset && endPosition.Offset < end
+                && startPosition.Offset <= endPosition.Offset)
             {
-                var local = _caret.Offset - start;
-                // Do not split a Unicode text element. Exact run boundaries are ambiguous
-                // with respect to marker affinity and are deliberately left unsupported.
-                if (Array.BinarySearch(StringInfo.ParseCombiningCharacters(run.Text), local) < 0)
+                var localStart = startPosition.Offset - start;
+                var localEnd = endPosition.Offset - start;
+                // Exact run boundaries are ambiguous with respect to marker affinity.
+                // Neither endpoint may split a Unicode text element.
+                var elements = StringInfo.ParseCombiningCharacters(run.Text);
+                if (Array.BinarySearch(elements, localStart) < 0 || Array.BinarySearch(elements, localEnd) < 0)
                     return false;
-                var replacement = RevisionEditPlanner.CloneRunWithText(run, run.Text.Insert(local, text));
-                var block = _caret.Block;
-                var offset = _caret.Offset;
+                var replacement = RevisionEditPlanner.CloneRunWithText(
+                    run, run.Text.Remove(localStart, localEnd - localStart).Insert(localStart, text));
+                var block = startPosition.Block;
                 _bus.EndTypingGroup();
                 _bus.Execute(new ReplaceParagraphRunsCommand(block, p => p.Runs[index] = replacement));
-                _caret = new DocPosition(block, offset + text.Length);
+                _caret = new DocPosition(block, startPosition.Offset + text.Length);
                 _selectionAnchor = _caret;
                 return true;
             }

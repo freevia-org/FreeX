@@ -163,4 +163,98 @@ public sealed class DocumentViewPermissionRangeTests
             Assert.Equal("locked editable tail", paragraph.PlainText);
         }));
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Selection_replacement_and_deletion_preserve_markers(bool reverse)
+    {
+        Assert.True(await HeadlessUiThread.Run(() =>
+        {
+            var document = Document();
+            var paragraph = (Paragraph)document.Blocks[0];
+            var markers = paragraph.PermissionBoundaries.ToArray();
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.MoveCaretToBlock(0, reverse ? 12 : 9);
+            for (var i = 0; i < 3; i++)
+                view.MoveCaret(reverse ? -1 : 1, extend: true);
+            view.RaiseEvent(new TextInputEventArgs { RoutedEvent = InputElement.TextInputEvent, Text = "Q" });
+            Assert.Equal("locked edQble tail", paragraph.PlainText);
+            Assert.Equal(markers, paragraph.PermissionBoundaries);
+
+            view.MoveCaretToBlock(0, 10);
+            view.Backspace();
+            Assert.Equal("locked edble tail", paragraph.PlainText);
+            Assert.Equal(markers, paragraph.PermissionBoundaries);
+            Assert.True(PermissionRangeEditPlanner.Build([paragraph]).IsValid);
+
+            // Protected history is not enabled by a text-range grant. Once protection
+            // is removed, the normal command snapshots restore the exact prior runs.
+            view.Undo();
+            Assert.Equal("locked edble tail", paragraph.PlainText);
+            view.SetProtection(ProtectionMode.None);
+            view.Undo();
+            Assert.Equal("locked edQble tail", paragraph.PlainText);
+            view.Undo();
+            Assert.Equal("locked editable tail", paragraph.PlainText);
+            view.Redo();
+            Assert.Equal("locked edQble tail", paragraph.PlainText);
+            Assert.Equal(markers, paragraph.PermissionBoundaries);
+        }));
+    }
+
+    [Fact]
+    public async Task Selected_delete_and_forward_delete_stay_inside_the_grant()
+    {
+        Assert.True(await HeadlessUiThread.Run(() =>
+        {
+            var document = Document();
+            var paragraph = (Paragraph)document.Blocks[0];
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.MoveCaretToBlock(0, 9);
+            view.MoveCaret(1, extend: true);
+            view.MoveCaret(1, extend: true);
+            Assert.True(view.TryDeleteSelection());
+            Assert.Equal("locked edable tail", paragraph.PlainText);
+
+            view.MoveCaretToBlock(0, 9);
+            view.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Delete });
+            Assert.Equal("locked edble tail", paragraph.PlainText);
+
+            // Removing the first character would end at the grant boundary.
+            view.MoveCaretToBlock(0, 8);
+            view.Backspace();
+            Assert.Equal("locked edble tail", paragraph.PlainText);
+        }));
+    }
+
+    [Fact]
+    public async Task Cross_run_and_boundary_selections_are_rejected()
+    {
+        Assert.True(await HeadlessUiThread.Run(() =>
+        {
+            var document = Document();
+            var paragraph = (Paragraph)document.Blocks[0];
+            paragraph.Runs[1].Text = "edit";
+            paragraph.Runs.Insert(2, new Run("able"));
+            paragraph.PermissionBoundaries[1] = paragraph.PermissionBoundaries[1] with { RunIndex = 3 };
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.MoveCaretToBlock(0, 10);
+            view.MoveCaret(1, extend: true);
+            view.MoveCaret(1, extend: true);
+            view.InsertText("X");
+            Assert.False(view.TryDeleteSelection());
+            view.Backspace();
+            Assert.Equal("locked editable tail", paragraph.PlainText);
+
+            view.MoveCaretToBlock(0, 7);
+            view.MoveCaret(1, extend: true);
+            view.InsertText("X");
+            Assert.False(view.TryDeleteSelection());
+            Assert.Equal("locked editable tail", paragraph.PlainText);
+        }));
+    }
 }

@@ -24422,7 +24422,7 @@ public sealed partial class DocumentView : Control
         }
         // A permission-range insertion must not run AutoCorrect, which can edit text
         // before the authorized caret position.
-        if (IsEditingLocked && TryInsertPermissionRangeText(e.Text))
+        if (IsEditingLocked && TryEditPermissionRange(e.Text))
         {
             e.Handled = true;
             return;
@@ -24778,6 +24778,16 @@ public sealed partial class DocumentView : Control
             e.Handled = true;
             return;
         }
+        // Route only unmodified deletion gestures through the range check. The ordinary
+        // mutation gate below still rejects all other protected editing commands.
+        if (IsEditingLocked && e.KeyModifiers == KeyModifiers.None
+            && e.Key is Key.Back or Key.Delete
+            && TryEditPermissionRange("", deleteBackward: e.Key == Key.Back))
+        {
+            e.Handled = true;
+            return;
+        }
+
         if (IsEditingLocked
             && input.IsEditingMutation
             && !isFormFieldTab
@@ -25124,7 +25134,7 @@ public sealed partial class DocumentView : Control
 
     public void InsertText(string text)
     {
-        if (IsEditingLocked && TryInsertPermissionRangeText(text))
+        if (IsEditingLocked && TryEditPermissionRange(text))
             return;
         if (IsWholeBodyTableSelection || IsTableBoundaryBodySelection)
         {
@@ -26642,6 +26652,8 @@ public sealed partial class DocumentView : Control
 
     internal void Backspace()
     {
+        if (IsEditingLocked && TryEditPermissionRange("", deleteBackward: true))
+            return;
         if (IsWholeBodyTableSelection) { DeleteSelection(); return; }
         if (_nestedCaret is not null && (TryDeleteLegacyFieldText(backward: true) || TryBackspaceContentControlText())
             || EditNestedText(string.Empty, backward: true, delete: true))
@@ -26805,6 +26817,8 @@ public sealed partial class DocumentView : Control
 
     private void DeleteForward()
     {
+        if (IsEditingLocked && TryEditPermissionRange("", deleteBackward: false))
+            return;
         if (IsWholeBodyTableSelection) { DeleteSelection(); return; }
         if (_nestedCaret is not null && (TryDeleteLegacyFieldText(backward: false) || TryDeleteForwardContentControlText())
             || EditNestedText(string.Empty, delete: true))
@@ -33089,6 +33103,8 @@ public sealed partial class DocumentView : Control
 
     public bool TryDeleteSelection()
     {
+        if (IsEditingLocked && TryEditPermissionRange("", selectionOnly: true))
+            return true;
         if (IsEditingLocked)
             return false;
 
