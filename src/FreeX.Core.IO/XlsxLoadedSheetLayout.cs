@@ -33,6 +33,18 @@ internal static class XlsxLoadedSheetLayout
         return true;
     }
 
+    private static readonly ConditionalWeakTable<Sheet, Tuple<double, double>> NaturalDefaultRowHeights = new();
+
+    /// <summary>Remembers the natural default row height Excel wrote, in points.</summary>
+    public static void CaptureNaturalDefaultRowHeight(Sheet sheet, double points) =>
+        NaturalDefaultRowHeights.AddOrUpdate(sheet, Tuple.Create(sheet.DefaultRowHeight, points));
+
+    /// <summary>That height, while the sheet's default row height is still the one it was loaded with.</summary>
+    public static double? TryGetNaturalDefaultRowHeight(Sheet sheet) =>
+        NaturalDefaultRowHeights.TryGetValue(sheet, out var captured) && captured.Item1 == sheet.DefaultRowHeight
+            ? captured.Item2
+            : null;
+
     public static void Capture(Sheet sheet) =>
         Loaded.AddOrUpdate(sheet, new Dictionary<uint, double>(sheet.RowHeights));
 

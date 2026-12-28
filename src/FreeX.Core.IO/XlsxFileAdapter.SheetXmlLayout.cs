@@ -141,6 +141,12 @@ public sealed partial class XlsxFileAdapter
         public double? DefaultWidthColumnFileWidth { get; init; }
 
         /// <summary>
+        /// The sheet's natural (not custom) default row height in points, as Excel wrote it for
+        /// the Normal style's font. The model keeps whole pixels, which would not give it back.
+        /// </summary>
+        public double? NaturalDefaultRowHeightPoints { get; init; }
+
+        /// <summary>
         /// Each classic (cellIs/expression) rule's differential style, by its file priority, read
         /// straight from styles.xml: ClosedXML's object model drops a dxf's explicit
         /// <c>&lt;b val="0"/&gt;</c> / <c>&lt;i val="0"/&gt;</c>, which turn bold or italic off.
@@ -560,6 +566,9 @@ public sealed partial class XlsxFileAdapter
             ClassicConditionalFormatStylesByPriority = ReadClassicConditionalFormatStylesByPriority(
                 worksheetXml, worksheetNs, differentialStyles),
             DefaultWidthColumnFileWidth = ReadDefaultWidthColumnFileWidth(worksheetXml, worksheetNs),
+            NaturalDefaultRowHeightPoints = IsTruthy(sheetFormatPr?.Attribute("customHeight")?.Value)
+                ? null
+                : XlsxWorksheetXmlValueParser.ParsePositiveFiniteDouble(sheetFormatPr?.Attribute("defaultRowHeight")?.Value),
         };
     }
 
