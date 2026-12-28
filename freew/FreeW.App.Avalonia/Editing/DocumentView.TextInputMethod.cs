@@ -31,6 +31,7 @@ public sealed partial class DocumentView
 
     protected override void OnLostFocus(FocusChangedEventArgs e)
     {
+        EndTypingUndoGroup();
         base.OnLostFocus(e);
         ResetImePreedit();
     }

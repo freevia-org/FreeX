@@ -398,4 +398,153 @@ public sealed class DocumentViewPermissionRangeTests
         }));
     }
 
+    private static void Type(DocumentView view, string text) =>
+        view.RaiseEvent(new TextInputEventArgs { RoutedEvent = InputElement.TextInputEvent, Text = text });
+
+    [Fact]
+    public async Task Adjacent_permission_typing_is_one_guarded_history_entry()
+    {
+        Assert.True(await HeadlessUiThread.Run(() =>
+        {
+            var document = Document();
+            var paragraph = (Paragraph)document.Blocks[0];
+            var markers = paragraph.PermissionBoundaries.ToArray();
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.MoveCaretToBlock(0, 10);
+            Type(view, "X");
+            Type(view, "Y");
+            Type(view, "Z");
+            Assert.Equal("locked ediXYZtable tail", paragraph.PlainText);
+            view.Undo();
+            Assert.Equal("locked editable tail", paragraph.PlainText);
+            Assert.False(view.CanUndo);
+            view.Redo();
+            Assert.Equal("locked ediXYZtable tail", paragraph.PlainText);
+            Assert.Equal(markers, paragraph.PermissionBoundaries);
+        }));
+    }
+
+    [Fact]
+    public async Task Losing_focus_breaks_permission_typing()
+    {
+        Assert.True(await HeadlessUiThread.Run(() =>
+        {
+            var document = Document();
+            var paragraph = (Paragraph)document.Blocks[0];
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.MoveCaretToBlock(0, 10);
+            Type(view, "X");
+            view.RaiseEvent(new FocusChangedEventArgs(InputElement.LostFocusEvent));
+            Type(view, "Y");
+            view.Undo();
+            Assert.Equal("locked ediXtable tail", paragraph.PlainText);
+            view.Undo();
+            Assert.Equal("locked editable tail", paragraph.PlainText);
+        }));
+    }
+
+    [Fact]
+    public async Task Navigation_selection_and_protection_break_permission_typing()
+    {
+        Assert.True(await HeadlessUiThread.Run(() =>
+        {
+            var document = Document();
+            var paragraph = (Paragraph)document.Blocks[0];
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.MoveCaretToBlock(0, 10);
+            Type(view, "X");
+            view.MoveCaret(-1, false);
+            view.MoveCaret(1, false);
+            Type(view, "Y");
+            view.SetProtection(ProtectionMode.None);
+            view.SetProtection(ProtectionMode.ReadOnly);
+            Type(view, "Z");
+            view.MoveCaret(-1, true);
+            Type(view, "Q");
+            Assert.Equal("locked ediXYQtable tail", paragraph.PlainText);
+            view.Undo();
+            Assert.Equal("locked ediXYZtable tail", paragraph.PlainText);
+            view.Undo();
+            Assert.Equal("locked ediXYtable tail", paragraph.PlainText);
+            view.Undo();
+            Assert.Equal("locked ediXtable tail", paragraph.PlainText);
+            view.Undo();
+            Assert.Equal("locked editable tail", paragraph.PlainText);
+        }));
+    }
+
+    [Fact]
+    public async Task Permission_typing_timeout_and_changed_grant_do_not_join()
+    {
+        Assert.True(await HeadlessUiThread.Run(() =>
+        {
+            var document = Document();
+            var paragraph = (Paragraph)document.Blocks[0];
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.MoveCaretToBlock(0, 10);
+            Type(view, "X");
+            System.Threading.Thread.Sleep(1100);
+            Type(view, "Y");
+            var grant = paragraph.PermissionBoundaries[0];
+            paragraph.PermissionBoundaries[0] = new PermissionBoundary(BookmarkBoundaryKind.Start, 1,
+                [new(W + "id", "7"), new(W + "edGrp", "administrators")]);
+            Type(view, "Z");
+            Assert.False(view.CanUndo);
+            view.Undo();
+            Assert.Equal("locked ediXYtable tail", paragraph.PlainText);
+            paragraph.PermissionBoundaries[0] = grant;
+            view.Undo();
+            Assert.Equal("locked ediXtable tail", paragraph.PlainText);
+            view.Undo();
+            Assert.Equal("locked editable tail", paragraph.PlainText);
+        }));
+    }
+
+    private sealed class CommandContext(TextDocument document) : IDocumentCommandContext
+    {
+        public TextDocument Document => document;
+    }
+
+    [Fact]
+    public void Joining_applied_permission_inserts_checks_witnesses_and_mints_a_new_history_stamp()
+    {
+        var document = Document();
+        var paragraph = (Paragraph)document.Blocks[0];
+        var bus = new DocumentCommandBus(new CommandContext(document));
+        bus.Execute(new PermissionRangeTextCommand(document, 0, 1, 3, 0, "X"));
+        var firstStamp = bus.HistoryVersion;
+        bus.Execute(new PermissionRangeTextCommand(document, 0, 1, 4, 0, "Y"));
+        var secondStamp = bus.HistoryVersion;
+        IDocumentCommand? Join(IDocumentCommand first, IDocumentCommand last) =>
+            first is PermissionRangeTextCommand a && last is PermissionRangeTextCommand b
+                ? PermissionRangeTextCommand.TryJoinInsert(a, b, document) : null;
+
+        var marker = paragraph.PermissionBoundaries[0];
+        paragraph.PermissionBoundaries[0] = marker with { };
+        Assert.False(bus.TryJoinAppliedTyping(firstStamp, secondStamp, Join));
+        Assert.Equal(secondStamp, bus.HistoryVersion);
+        Assert.False(bus.CanRedo);
+        paragraph.PermissionBoundaries[0] = marker;
+        Assert.False(bus.TryJoinAppliedTyping(firstStamp + 100, secondStamp, Join));
+        Assert.Equal(secondStamp, bus.HistoryVersion);
+        Assert.True(bus.TryJoinAppliedTyping(firstStamp, secondStamp, Join));
+        var joinedStamp = bus.HistoryVersion;
+        Assert.NotEqual(firstStamp, joinedStamp);
+        Assert.NotEqual(secondStamp, joinedStamp);
+        bool UndoAllowed(IDocumentCommand command, IDocumentCommandContext context) =>
+            command is PermissionRangeTextCommand edit && edit.CanUndo(context.Document);
+        bool RedoAllowed(IDocumentCommand command, IDocumentCommandContext context) =>
+            command is PermissionRangeTextCommand edit && edit.CanRedo(context.Document);
+        Assert.True(bus.TryUndoAuthorized(UndoAllowed));
+        Assert.Equal("locked editable tail", paragraph.PlainText);
+        Assert.False(bus.CanUndo);
+        Assert.True(bus.TryRedoAuthorized(RedoAllowed));
+        Assert.Equal("locked ediXYtable tail", paragraph.PlainText);
+        Assert.Equal(joinedStamp, bus.HistoryVersion);
+    }
+
 }

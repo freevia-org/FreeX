@@ -937,6 +937,7 @@ public sealed partial class DocumentView : Control
     /// <summary>Apply restrict-editing protection settings stored on the document model.</summary>
     public void SetProtection(ProtectionSettings settings)
     {
+        EndPermissionTypingGroup();
         ArgumentNullException.ThrowIfNull(settings);
 
         if (_doc.Protection == settings)
@@ -963,6 +964,7 @@ public sealed partial class DocumentView : Control
 
     private void OnProtectionStateChanged()
     {
+        EndPermissionTypingGroup();
         InvalidateLayoutAndVisual();
         ProtectionStateChanged?.Invoke(this, EventArgs.Empty);
         DocumentChanged?.Invoke();
@@ -3999,6 +4001,7 @@ public sealed partial class DocumentView : Control
     /// <summary>Moves the active caret to body text and clears alternate editing regions.</summary>
     internal void MoveCaretToBlock(int blockIndex, int offset)
     {
+        EndPermissionTypingGroup();
         _hfCaret = null;
         _cellCaret = null;
         _cellAnchor = null;
@@ -4013,6 +4016,7 @@ public sealed partial class DocumentView : Control
     /// </summary>
     internal bool MoveCaretToDocumentEdge(bool toEnd, bool extendSelection = false)
     {
+        EndPermissionTypingGroup();
         var anchor = extendSelection ? _selectionAnchor ?? _caret : (DocPosition?)null;
         var count = _doc.Blocks.Count;
         var edgeBlock = toEnd ? count - 1 : 0;
@@ -24407,6 +24411,7 @@ public sealed partial class DocumentView : Control
 
     public void EndTypingUndoGroup()
     {
+        EndPermissionTypingGroup();
         _typingVersion = 0;
         _bus.EndTypingGroup();
     }
@@ -24439,7 +24444,7 @@ public sealed partial class DocumentView : Control
         }
         // A permission-range insertion must not run AutoCorrect, which can edit text
         // before the authorized caret position.
-        if (IsEditingLocked && TryEditPermissionRange(e.Text))
+        if (IsEditingLocked && TryInsertPermissionTyping(e.Text))
         {
             e.Handled = true;
             return;
@@ -28458,6 +28463,7 @@ public sealed partial class DocumentView : Control
         get => _trackChangesEnabled;
         private set
         {
+            EndPermissionTypingGroup();
             _trackChangesEnabled = value;
             _doc.TrackRevisions = value;
         }
@@ -28837,6 +28843,7 @@ public sealed partial class DocumentView : Control
     /// </summary>
     public void SelectAll()
     {
+        EndPermissionTypingGroup();
         SelectAllText();
     }
 
@@ -34008,6 +34015,7 @@ public sealed partial class DocumentView : Control
 
     internal void MoveCaret(int delta, bool extend)
     {
+        EndPermissionTypingGroup();
         if (delta is -1 or 1 && TryGetRotatedCellPlacement(out var placement))
         {
             ClearEquationSelection();
