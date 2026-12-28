@@ -37,6 +37,9 @@ public sealed record SmartArtImportedDefinitions(
     SmartArtKind Kind, string? LayoutId, string? StyleId, string? ColorSchemeId,
     string? LayoutXml, string? StyleXml, string? ColorsXml);
 
+/// <summary>Self-contained imported data and rendered drawing, valid only for the captured design.</summary>
+public sealed record SmartArtImportedDrawing(string DataXml, string DrawingXml, string Signature);
+
 /// <summary>
 /// One node of a <see cref="SmartArt"/> diagram: its display <see cref="Text"/> plus an ordered list of
 /// <see cref="Children"/> (used by <see cref="SmartArtKind.Hierarchy"/>; empty for flat List/Process
@@ -82,6 +85,34 @@ public sealed class SmartArt
 {
     /// <summary>Original self-contained definitions, retained until their gallery setting changes.</summary>
     public SmartArtImportedDefinitions? ImportedDefinitions { get; set; }
+    public SmartArtImportedDrawing? ImportedDrawing { get; set; }
+
+    /// <summary>Returns null for a cyclic or excessively deep diagram rather than reusing a stale cache.</summary>
+    public string? DrawingSignature()
+    {
+        var result = new System.Text.StringBuilder();
+        void Add(string? value) => result.Append(value?.Length ?? -1).Append(':').Append(value);
+        Add(Kind.ToString());
+        Add(LayoutId);
+        Add(StyleId);
+        Add(ColorSchemeId);
+        Add(WidthPt.ToString("R", System.Globalization.CultureInfo.InvariantCulture));
+        Add(HeightPt.ToString("R", System.Globalization.CultureInfo.InvariantCulture));
+        var path = new HashSet<SmartArtNode>();
+        bool Visit(SmartArtNode node, int depth)
+        {
+            if (depth > 256 || !path.Add(node)) return false;
+            Add(node.Text);
+            Add(node.Children.Count.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            foreach (var child in node.Children)
+                if (!Visit(child, depth + 1)) return false;
+            path.Remove(node);
+            return true;
+        }
+        foreach (var node in Nodes)
+            if (!Visit(node, 0)) return null;
+        return result.ToString();
+    }
 
     /// <summary>The diagram kind (List / Process / Hierarchy).</summary>
     public SmartArtKind Kind { get; set; } = SmartArtKind.List;
