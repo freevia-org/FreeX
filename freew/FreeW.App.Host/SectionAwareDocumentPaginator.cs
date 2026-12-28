@@ -380,9 +380,13 @@ internal sealed class SectionAwareDocumentPaginator : DocumentPaginator
                         var clip = new RectangleGeometry(new Rect(left, top + offset, right - left, height));
                         dc.PushClip(clip);
                         dc.PushTransform(new TranslateTransform(0, offset));
-                        dc.DrawDrawing(source);
+                        // A clipped drawing still contains every glyph run in the source.
+                        // Keep each run in exactly one source slice so PDF text extraction
+                        // cannot recover the same run from adjacent clips.
+                        var slice = new Rect(left, top, right - left, height);
+                        dc.DrawDrawing(SelectSliceGlyphs(source, slice));
                         if (effectDrawing is not null)
-                            dc.DrawDrawing(effectDrawing);
+                            dc.DrawDrawing(SelectSliceGlyphs(effectDrawing, slice));
                         dc.Pop();
                         dc.Pop();
                     }
@@ -406,6 +410,34 @@ internal sealed class SectionAwareDocumentPaginator : DocumentPaginator
             .SelectMany(row => row.Cells).SelectMany(cell => cell.Blocks).All(IsSupportedBlock),
         _ => false
     };
+
+    private static Drawing SelectSliceGlyphs(Drawing drawing, Rect slice)
+    {
+        Drawing? Select(Drawing item, Matrix transform)
+        {
+            if (item is GlyphRunDrawing { GlyphRun: { } run })
+            {
+                // Half-open source coordinates give a boundary run a single owner.
+                // Use the baseline, not ink bounds: ascenders/descenders can cross a cut.
+                var origin = transform.Transform(run.BaselineOrigin);
+                return origin.X >= slice.Left && origin.X < slice.Right
+                    && origin.Y >= slice.Top && origin.Y < slice.Bottom ? item : null;
+            }
+            if (item is not System.Windows.Media.DrawingGroup group)
+                return item;
+
+            var local = group.Transform is { } t
+                ? Matrix.Multiply(t.Value, transform) : transform;
+            var copy = group.CloneCurrentValue();
+            copy.Children.Clear();
+            foreach (var child in group.Children)
+                if (Select(child, local) is { } selected)
+                    copy.Children.Add(selected);
+            return copy;
+        }
+
+        return Select(drawing, Matrix.Identity) ?? new System.Windows.Media.DrawingGroup();
+    }
 
     private static bool IsSupportedFlow(InlineCollection inlines) => inlines.All(inline =>
         inline is WpfRun or LineBreak
