@@ -61,7 +61,7 @@ public sealed class CupsPrintDialogTests
         appSource.Should().Contain("Sides = (sides?.SelectedItem as SidesChoice)?.Value");
         appSource.Should().Contain("ApplyCompactActionButtonChrome = true");
         appSource.Should().NotContain("PrintDialogSession");
-        appSource.Should().NotContain("new ComboBox");
+        appSource.Should().Contain("sides = new ComboBox");
         appSource.Should().NotContain("FocusInvalidField");
 
         sharedSource.Should().Contain("PrintDialogSession.Start");
