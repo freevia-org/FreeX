@@ -12,6 +12,57 @@ namespace FreeW.App.Host.Tests;
 
 public sealed class SectionAwareDocumentPaginatorTests
 {
+    [StaFact]
+    public void PrintLayout_RoutesSingleSectionJustificationThroughSectionAwarePaginator()
+    {
+        var document = TextDocument.CreateEmpty();
+        document.Page.VerticalAlignment = PageVerticalAlignment.Justified;
+        var editor = new DocumentView();
+        editor.LoadModel(document);
+
+        Assert.IsType<SectionAwareDocumentPaginator>(PrintLayout.BuildPaginator(editor));
+    }
+
+    [StaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void VerticalAlignment_MeasuresTablesAndInlineImagesOnThePrintedPage(bool table)
+    {
+        var flow = new FlowDocument { PagePadding = new Thickness(20) };
+        if (table)
+        {
+            var cell = new TableCell(new WpfParagraph(new WpfRun("Cell"))) { Padding = new Thickness(20) };
+            var row = new TableRow();
+            row.Cells.Add(cell);
+            var group = new TableRowGroup();
+            group.Rows.Add(row);
+            var block = new System.Windows.Documents.Table { Margin = new Thickness(0) };
+            block.RowGroups.Add(group);
+            flow.Blocks.Add(block);
+        }
+        else
+        {
+            var paragraph = new WpfParagraph { Margin = new Thickness(0) };
+            paragraph.Inlines.Add(new InlineUIContainer(new System.Windows.Controls.Image
+            {
+                Width = 60, Height = 100,
+                Source = new DrawingImage(new GeometryDrawing(Brushes.Blue, null, new RectangleGeometry(new Rect(0, 0, 60, 100))))
+            }));
+            flow.Blocks.Add(paragraph);
+        }
+        var paginator = ((IDocumentPaginatorSource)flow).DocumentPaginator;
+        paginator.PageSize = new Size(400, 500);
+        paginator.ComputePageCount();
+        var page = paginator.GetPage(0);
+        var center = WpfPageBodyAlignment.ResolveOffset(paginator, page, 0, PageVerticalAlignment.Center);
+        var bottom = WpfPageBodyAlignment.ResolveOffset(paginator, page, 0, PageVerticalAlignment.Bottom);
+        Assert.True(center > 100, $"Unexpected center offset: {center}");
+        Assert.Equal(2 * center, bottom, 2);
+        var host = Assert.IsAssignableFrom<IContentHost>(page);
+        var occupiedBottom = host.GetRectangles(flow.Blocks.FirstBlock).Where(r => !r.IsEmpty).Max(r => r.Bottom);
+        Assert.Equal(page.ContentBox.Bottom, occupiedBottom + bottom, 2);
+    }
+
     [Theory]
     [InlineData(PageVerticalAlignment.Justified, true, true)]
     [InlineData(PageVerticalAlignment.Justified, false, false)]
