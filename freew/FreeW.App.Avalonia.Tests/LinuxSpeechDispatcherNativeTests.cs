@@ -12,9 +12,11 @@ public sealed class LinuxSpeechDispatcherNativeTests
         LinuxSpeechDispatcherProcess.CanConnect().Should().BeTrue();
         var completed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         using (var speech = LinuxSpeechDispatcherProcess.TryStart(
-                   "FreeW reads this document aloud using the system speech service.", () => completed.TrySetResult()))
+                   string.Join(" ", Enumerable.Repeat("FreeW reads this document aloud using the system speech service.", 4)),
+                   () => completed.TrySetResult()))
         {
             speech.Should().NotBeNull();
+            await speech!.Started.WaitAsync(TimeSpan.FromSeconds(30));
             speech!.TryPause().Should().BeTrue();
             speech.TryResume().Should().BeTrue();
             await completed.Task.WaitAsync(TimeSpan.FromSeconds(45));
