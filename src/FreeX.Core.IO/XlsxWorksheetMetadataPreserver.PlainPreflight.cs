@@ -375,6 +375,11 @@ internal static partial class XlsxWorksheetMetadataPreserver
         return false;
     }
 
+    // A row Excel auto-fitted (ht without customHeight) needs the source row merged back on save,
+    // or it is rebuilt as a fixed-height row (see RestoreUnchangedAutoFitRowHeight).
+    private static bool IsAutoFitRowHeight(string? height, string? customHeight) =>
+        height is not null && !XlsxWorksheetXmlValueParser.IsTruthy(customHeight);
+
     private static bool HasPreservableSheetDataMetadata(XElement? sourceSheetData, XNamespace workbookNs)
     {
         if (sourceSheetData is null)
@@ -385,7 +390,8 @@ internal static partial class XlsxWorksheetMetadataPreserver
 
         foreach (var row in sourceSheetData.Elements(workbookNs + "row"))
         {
-            if (row.Attributes().Any(attribute => IsNativeOnlyLocalAttribute(attribute, ModeledRowAttributes)))
+            if (row.Attributes().Any(attribute => IsNativeOnlyLocalAttribute(attribute, ModeledRowAttributes)) ||
+                IsAutoFitRowHeight(row.Attribute("ht")?.Value, row.Attribute("customHeight")?.Value))
                 return true;
 
             if (row.Element(workbookNs + "extLst") is not null ||
@@ -452,7 +458,8 @@ internal static partial class XlsxWorksheetMetadataPreserver
             {
                 if (subtree.LocalName != "row")
                     return true;
-                if (HasNativeOnlyLocalAttributes(subtree, ModeledRowAttributes))
+                if (HasNativeOnlyLocalAttributes(subtree, ModeledRowAttributes) ||
+                    IsAutoFitRowHeight(subtree.GetAttribute("ht"), subtree.GetAttribute("customHeight")))
                     return true;
                 rowDepth = subtree.Depth;
                 if (subtree.IsEmptyElement)
