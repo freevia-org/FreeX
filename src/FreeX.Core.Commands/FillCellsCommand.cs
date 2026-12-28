@@ -585,5 +585,6 @@ public sealed class FillCellsCommand : IWorkbookCommand, IEstimatesMemory
             _hyperlinkSnapshot,
             _richTextRunsSnapshot,
             _phoneticGuideSnapshot,
-            comments: null);
+            comments: null) &&
+        (_validationSnapshot is null || DataValidationListSnapshot.Unchanged(_validationSnapshot, sheet.DataValidations));
 }
