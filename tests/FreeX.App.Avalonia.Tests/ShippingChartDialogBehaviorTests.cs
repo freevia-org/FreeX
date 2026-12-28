@@ -368,6 +368,28 @@ public sealed class ShippingChartDialogBehaviorTests
     }, ChartType.Line);
 
     [Fact]
+    public Task LegendEntryPane_FormatsOnlyTheSelectedEntry() => Run(async f =>
+    {
+        f.Chart.LegendEntries = [new ChartLegendEntryModel(0, null, TextItalic: true)];
+        var type = typeof(ShippingMainWindow);
+        var entry = ChartElementRef.ForLegendEntry(1);
+        type.GetField("_selectedChartElement", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(f.Window, entry);
+        type.GetField("_selectedChartElementChartId", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(f.Window, f.Chart.Id);
+        type.GetMethod("ShowChartFormatPane", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(f.Window, [f.Chart, entry]);
+        var body = (StackPanel)type.GetField("_chartFormatPaneBody", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(f.Window)!;
+        var before = f.Capture();
+        body.Children.OfType<CheckBox>().First().IsChecked = true;
+        await f.AssertHistoryAndRoundTripAsync(before, 1, chart =>
+        {
+            chart.LegendBold.Should().BeNull();
+            chart.LegendEntries.Single(e => e.Index == 0).TextItalic.Should().BeTrue();
+            var selected = chart.LegendEntries.Single(e => e.Index == 1);
+            selected.TextBold.Should().BeTrue();
+            ChartLegendTextStyle.Bold(chart, selected).Should().BeTrue();
+        });
+    }, ChartType.Line);
+
+    [Fact]
     public Task SeriesLabelPane_ChangesOnlySelectedSeries() => Run(async f =>
     {
         f.Chart.ShowDataLabels = true;
