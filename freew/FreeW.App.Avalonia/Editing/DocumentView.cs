@@ -33863,8 +33863,6 @@ public sealed partial class DocumentView : Control
         }
         if (ToggleNestedFormatting(get, set))
             return;
-        if (ToggleCellRunFlag(get, set))
-            return;
         if (CurrentShapeTextSelection is { } shapeSelection)
         {
             if (_shapeCaret is not { } shapeCaret
