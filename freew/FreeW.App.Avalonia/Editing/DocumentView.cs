@@ -11639,7 +11639,7 @@ public sealed partial class DocumentView : Control
         _footnoteBandHeightByPage.Clear();
         _footnoteContinuationByBodyPage.Clear();
         if (_doc.Footnotes.Count == 0) return;
-        var projectFragment = CreateNoteFragmentProjector();
+        var projectFragment = CreateNoteFragmentProjector(trackSources: false);
 
         // Group footnote ids by the page hosting their reference (using first-pass placed positions).
         var byPage = new Dictionary<int, List<int>>();
@@ -11680,7 +11680,7 @@ public sealed partial class DocumentView : Control
                     FontFamily = layout.FontFamily
                 }).WidthIncludingTrailingWhitespace,
                 measureFragment: fragment => fragment.TableSlice is { } slice
-                    ? LayoutNoteStory(fragment.Label ?? string.Empty, [slice.CreateTable()], 0, 0, geometry.Width, false)
+                    ? LayoutNoteStory(fragment.Label ?? string.Empty, [CreateContinuationTable(fragment, slice, projectFragment)], 0, 0, geometry.Width, false)
                     : LayoutNoteContentCore(fragment.Label ?? string.Empty, projectFragment(fragment), 0, 0, geometry.Width, emitItems: false),
                 includeRun: run => CurrentReviewDisplayPolicy.RevisionDecision(run.Revision).IsTextVisible,
                 displayText: ResolveNoteRunDisplayText,
@@ -12206,7 +12206,15 @@ public sealed partial class DocumentView : Control
         return _surfacePlan.PageIndexFromPageSpaceY(pageSpaceY);
     }
 
-    private Func<DocumentFootnoteContinuationFragment, IReadOnlyList<Paragraph>> CreateNoteFragmentProjector()
+    private static Table CreateContinuationTable(DocumentFootnoteContinuationFragment fragment, NoteTableRowSlice slice,
+        Func<DocumentFootnoteContinuationFragment, IReadOnlyList<Paragraph>> project) =>
+        slice.CreateTable(range => project(fragment with
+        {
+            SourceOffset = range.Start, Text = range.Text, BoundarySeparator = string.Empty,
+            EndsNote = true, TableSlice = null
+        }));
+
+    private Func<DocumentFootnoteContinuationFragment, IReadOnlyList<Paragraph>> CreateNoteFragmentProjector(bool trackSources = true)
     {
         var sourceByNote = new Dictionary<int, List<(string Text, RunFormatting Format, Equation? Equation, Run? Source)>>();
         var paragraphsByNote = new Dictionary<int, List<(int Start, Paragraph Paragraph)>>();
@@ -12266,7 +12274,7 @@ public sealed partial class DocumentView : Control
                         var run = Run.FromEquation(equation);
                         run.Formatting = span.Format;
                         paragraphResult.Runs.Add(run);
-                        if (span.Source is { } source)
+                        if (trackSources && span.Source is { } source)
                             _noteProjectedRunSources[run] = source;
                     }
                     else
@@ -12284,7 +12292,7 @@ public sealed partial class DocumentView : Control
                                 Ruby = span.Source?.Text == span.Text ? span.Source.Ruby?.Clone() : null
                             };
                             paragraphResult.Runs.Add(run);
-                            if (span.Source is { } source)
+                            if (trackSources && span.Source is { } source)
                                 _noteProjectedRunSources[run] = source;
                         }
                     }
@@ -12343,7 +12351,7 @@ public sealed partial class DocumentView : Control
                     if (!firstFragment)
                         y += FootnoteInterNoteSpacing;
                     y = fragment.TableSlice is { } slice
-                        ? LayoutNoteStory(fragment.Label ?? string.Empty, [slice.CreateTable()], geometry.Left, y, geometry.Width, true)
+                        ? LayoutNoteStory(fragment.Label ?? string.Empty, [CreateContinuationTable(fragment, slice, fragmentParagraphs)], geometry.Left, y, geometry.Width, true)
                         : LayoutNoteContent(fragment.Label ?? string.Empty, fragmentParagraphs(fragment), geometry.Left, y, geometry.Width);
                     firstFragment = false;
                 }
