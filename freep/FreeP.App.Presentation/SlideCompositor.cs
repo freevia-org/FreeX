@@ -2389,7 +2389,8 @@ public static class SlideCompositor
                 ThemeColorResolver.Resolve(stop.Color, theme, effectiveClrMap),
                 stop.Color.Alpha)).ToArray(),
             g.Kind,
-            g.AngleDegrees),
+            g.AngleDegrees,
+            g.FocusRect),
         ShapeFill.Picture p => new ResolvedFill.Picture(p.ImageBytes, p.ContentType, p.Tile),
         ShapeFill.Pattern pat => new ResolvedFill.PatternFill(
             pat.Preset,
@@ -2439,7 +2440,7 @@ public static class SlideCompositor
                 s.Position,
                 ThemeColorResolver.Resolve(s.Color, theme, effectiveClrMap),
                 s.Color.Alpha)).ToArray();
-        return new ResolvedFill.Gradient(resolvedStops, g.Kind, g.AngleDegrees);
+        return new ResolvedFill.Gradient(resolvedStops, g.Kind, g.AngleDegrees, g.FocusRect);
     }
 
     // ─── Text layout resolution ──────────────────────────────────────────────────────────────

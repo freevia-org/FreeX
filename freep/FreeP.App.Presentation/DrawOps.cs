@@ -387,16 +387,19 @@ public abstract class ResolvedFill
 
         /// <summary>Angle in degrees (0 = left->right, 90 = top->bottom). Linear only.</summary>
         public double AngleDegrees { get; }
+        public GradientFocusRect? FocusRect { get; }
 
         // ── Back-compat 2-stop accessors ────────────────────────────────────────────
         public SrgbColor StartColor => Stops.Count > 0 ? Stops[0].Color : SrgbColor.Black;
         public SrgbColor EndColor   => Stops.Count > 0 ? Stops[^1].Color : SrgbColor.White;
 
-        public Gradient(IReadOnlyList<ResolvedGradientStop> stops, GradientKind kind, double angleDegrees)
+        public Gradient(IReadOnlyList<ResolvedGradientStop> stops, GradientKind kind, double angleDegrees,
+            GradientFocusRect? focusRect = null)
         {
             Stops = stops;
             Kind = kind;
             AngleDegrees = angleDegrees;
+            FocusRect = focusRect;
         }
 
         /// <summary>Back-compat 2-stop linear constructor.</summary>

@@ -5,6 +5,19 @@ namespace FreeP.App.Compositor.Tests;
 public sealed class RendererRecipePlannerTests
 {
     [Fact]
+    public void GradientPlanner_UsesDrawingMlFocusRectangleCenter()
+    {
+        var gradient = new ResolvedFill.Gradient([], GradientKind.Radial, 0,
+            new GradientFocusRect(0.1, 0.2, 0.7, 0.4));
+
+        var center = GradientFillRenderPlanner.RadialCenter(gradient);
+        center.X.Should().BeApproximately(0.2, 0.000001);
+        center.Y.Should().BeApproximately(0.4, 0.000001);
+        GradientFillRenderPlanner.RadialCenter(new ResolvedFill.Gradient([], GradientKind.Radial, 0))
+            .Should().Be(new GradientRenderPoint(0.5, 0.5));
+    }
+
+    [Fact]
     public void GradientPlanner_ExpandsLinearLightStopsAndPreservesLinearAlphaPositions()
     {
         var gradient = new ResolvedFill.Gradient(
