@@ -536,6 +536,27 @@ public static partial class DocxReader
             options.NumberRestart = NoteNumberRestartFromOoxml(numRestart.Attribute(W + "val")?.Value);
     }
 
+    private static void ReadSectionNoteNumbering(XElement sectPr, PageSettings page)
+    {
+        page.FootnoteNumbering = ReadOverride(sectPr.Element(W + "footnotePr"));
+        page.EndnoteNumbering = ReadOverride(sectPr.Element(W + "endnotePr"));
+
+        static SectionNoteNumbering? ReadOverride(XElement? pr)
+        {
+            if (pr is null) return null;
+            var options = new NoteNumberingOptions();
+            ReadNoteNumberingOptions(pr, options);
+            var format = pr.Element(W + "numFmt")?.Attribute(W + "val") is not null
+                ? (NoteNumberFormat?)options.NumberFormat : null;
+            var start = int.TryParse(pr.Element(W + "numStart")?.Attribute(W + "val")?.Value,
+                System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var value) && value >= 1
+                ? (int?)value : null;
+            var restart = pr.Element(W + "numRestart")?.Attribute(W + "val") is not null
+                ? (NoteNumberRestart?)options.NumberRestart : null;
+            return format is null && start is null && restart is null ? null : new(format, start, restart);
+        }
+    }
+
     private static NoteNumberFormat NoteNumberFormatFromOoxml(string? val) => val switch
     {
         "lowerRoman" => NoteNumberFormat.LowerRoman,
@@ -1404,6 +1425,7 @@ public static partial class DocxReader
         // The body-level w:sectPr is the final/only section: recover its page geometry + layout into
         // document.Page. The same parse feeds non-final sections (see ReadSectionBreak in ReadParagraph).
         ReadPageSettings(sectPr, document.Page);
+        ReadSectionNoteNumbering(sectPr, document.Page);
 
         // Page background colour (w:document/w:background/@w:color): a body-level (document-wide) setting,
         // null when absent. Restored with a '#' prefix to mirror the model's hex convention.
@@ -1560,6 +1582,7 @@ public static partial class DocxReader
 
         var page = new PageSettings();
         ReadPageSettings(sectPr, page);
+        ReadSectionNoteNumbering(sectPr, page);
         var breakKind = SectionBreakFromToken(sectPr.Element(W + "type")?.Attribute(W + "val")?.Value);
         var section = new Section(page, breakKind);
         // Each non-final section references its own header/footer parts; recover them into the section.
