@@ -39,6 +39,17 @@ public sealed class CupsPrintDialogTests
     }
 
     [Fact]
+    public void Printer_properties_are_scoped_to_the_selected_queue()
+    {
+        var selection = new Free.Shared.AppServices.Printing.PrintSelection("office")
+        {
+            PrinterOptions = new("office", new Dictionary<string, string> { ["MediaType"] = "Glossy" })
+        };
+        var job = Free.Shared.AppServices.Printing.CupsPrintCommandPlanner.Submit("document.pdf", selection, "office");
+        job.Arguments.Should().Contain("MediaType=Glossy");
+    }
+
+    [Fact]
     public void Dialog_delegates_chrome_submission_and_lifecycle_to_shared_workflow()
     {
         var root = TestWorkspaceFileLocator.FindDirectoryContainingFileFromBaseDirectory("FreeW.slnx");
@@ -58,6 +69,8 @@ public sealed class CupsPrintDialogTests
         appSource.Should().Contain("AvaloniaPrintDialogWorkflow.ShowAsync");
         appSource.Should().Contain("Collation = AvaloniaPrintDialogCollation.Selectable");
         appSource.Should().Contain("CreateAdditionalContent");
+        appSource.Should().Contain("CreatePrinterAccessory");
+        appSource.Should().Contain("overrides.GetValueOrDefault(name)");
         appSource.Should().Contain("Sides = (sides?.SelectedItem as SidesChoice)?.Value");
         appSource.Should().Contain("ApplyCompactActionButtonChrome = true");
         appSource.Should().NotContain("PrintDialogSession");
