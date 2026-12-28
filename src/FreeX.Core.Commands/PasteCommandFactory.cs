@@ -1118,8 +1118,11 @@ public static class PasteCommandFactory
             }
 
             var tiledCarriesOperationCompanions = mode == PasteCellsMode.All && ContentKindCarriesRichTextRuns(options.ContentKind);
-            var specialCommand = new PasteSpecialCellsCommand(targetSheetId, sourceCells, tiledPairs, options)
+            var specialCommand = new PasteSpecialCellsCommand(targetSheetId, sourceCells, tiledPairs,
+                options with { CombineFormulas = true, CombineSourceFormulas = mode != PasteCellsMode.Values })
             {
+                TiledFormulaSourceRange = sourceRange,
+                TiledFormulaSheetName = activeSheetName,
                 OperationHyperlinks = tiledCarriesOperationCompanions ? richContentSourceSheet?.Hyperlinks : null,
                 OperationHyperlinkMetadata = tiledCarriesOperationCompanions ? richContentSourceSheet?.HyperlinkMetadata : null,
             };
