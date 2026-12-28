@@ -25294,7 +25294,8 @@ public sealed partial class DocumentView : Control
                 return;
             var offset = cc.Offset;
             var nextOffset = offset;
-            var fmt = ActiveFormatting(para, offset);
+            var fmt = _pendingRunFmt ?? ActiveFormatting(para, offset);
+            _pendingRunFmt = null;
             _bus.Execute(new ReplaceCellParagraphRunsCommand(cc.TableBlock, cc.Row, cc.Col, cc.ParaIdx, p =>
             {
                 nextOffset = InsertTextWithInlineScope(
@@ -33803,6 +33804,8 @@ public sealed partial class DocumentView : Control
             return;
         }
         if (ToggleNestedFormatting(get, set))
+            return;
+        if (ToggleCellRunFlag(get, set))
             return;
         if (CurrentShapeTextSelection is { } shapeSelection)
         {
