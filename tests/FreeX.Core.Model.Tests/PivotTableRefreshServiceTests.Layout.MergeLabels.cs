@@ -181,7 +181,8 @@ public sealed partial class PivotTableRefreshServiceTests
         Text(sheet, "J3").Should().Be("Q2");
         Text(sheet, "L3").Should().Be("Grand Total");
         Text(sheet, "G4").Should().Be("Row Labels");
-        Text(sheet, "G5").Should().Be("East Widget");
+        Text(sheet, "G5").Should().Be("East");
+        Text(sheet, "G6").Should().Be("Widget");
         var headerStyle = workbook.GetStyle(sheet.GetCell(Addr(sheet, "H3"))!.StyleId);
         headerStyle.HorizontalAlignment.Should().Be(HorizontalAlignment.Center);
         headerStyle.VerticalAlignment.Should().Be(VerticalAlignment.Center);

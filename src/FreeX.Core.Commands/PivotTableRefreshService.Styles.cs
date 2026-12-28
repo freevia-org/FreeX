@@ -30,7 +30,9 @@ public static partial class PivotTableRefreshService
         var compactGroupHeaderStyle = workbook.RegisterStyle(new CellStyle
         {
             Bold = true,
-            FontColor = palette.HeaderFont,
+            // A style with its own subheading fill keeps the header font on it; otherwise the row
+            // takes the subtotal fill with dark text, as Excel draws "East" in PivotStyleMedium9.
+            FontColor = palette.CompactGroupHeaderFill is not null ? palette.HeaderFont : CellColor.Black,
             FillColor = palette.CompactGroupHeaderFill ?? palette.SubtotalFill,
             BorderTop = new CellBorder(BorderStyle.Thin, palette.Border),
             BorderBottom = new CellBorder(BorderStyle.Thin, palette.Border)
@@ -375,6 +377,11 @@ public static partial class PivotTableRefreshService
 
     private static int GetLoadedRowLabelIndent(Workbook workbook, Sheet sheet, uint row, uint col)
     {
+        // A render in progress has recorded each row's level but not yet indented the cells
+        // (ApplyCompactRowLabelIndent runs last), so read the recorded level when there is one.
+        if (CurrentRenderFootprint.Value?.CompactRowIndentLevels is { } recorded)
+            return recorded.TryGetValue(row, out var level) ? Math.Clamp(level, 0, 15) : 0;
+
         var cell = sheet.GetCell(row, col);
         return cell is null
             ? 0

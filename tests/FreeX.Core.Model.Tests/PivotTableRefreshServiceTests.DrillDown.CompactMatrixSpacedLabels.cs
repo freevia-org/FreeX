@@ -66,19 +66,19 @@ public sealed partial class PivotTableRefreshServiceTests
 
         PivotTableRefreshService.Refresh(workbook, sheet, pivot);
 
-        // Sanity: the compact matrix writer really did collapse the row fields into one joined
-        // label containing an embedded space from the Region text itself.
-        Text(sheet, "E5").Should().Be("New York Q1");
+        // As Excel draws it: "New York" heads its group and the quarters sit under it.
+        Text(sheet, "E6").Should().Be("New York");
+        Text(sheet, "E7").Should().Be("Q1");
 
-        var q1Detail = PivotTableRefreshService.ExtractDetailRows(workbook, sheet, pivot, Addr(sheet, "F5"));
+        var q1Detail = PivotTableRefreshService.ExtractDetailRows(workbook, sheet, pivot, Addr(sheet, "F7"));
         q1Detail.Rows.Select(row => string.Join("|", row.Select(PivotValueText)))
             .Should().BeEquivalentTo(["New York|Q1|Retail|10"]);
 
         // A second leaf row sharing the same spaced Region text but a different Quarter must resolve
         // to its OWN field boundary, not silently match the "Q1" row's data (the failure mode called
         // out in the finding: a coincidental token-count match can select the wrong field values).
-        Text(sheet, "E6").Should().Be("New York Q2");
-        var q2Detail = PivotTableRefreshService.ExtractDetailRows(workbook, sheet, pivot, Addr(sheet, "F6"));
+        Text(sheet, "E8").Should().Be("Q2");
+        var q2Detail = PivotTableRefreshService.ExtractDetailRows(workbook, sheet, pivot, Addr(sheet, "F8"));
         q2Detail.Rows.Select(row => string.Join("|", row.Select(PivotValueText)))
             .Should().BeEquivalentTo(["New York|Q2|Retail|8"]);
     }
@@ -96,8 +96,9 @@ public sealed partial class PivotTableRefreshServiceTests
 
         PivotTableRefreshService.Refresh(workbook, sheet, pivot);
 
-        Text(sheet, "E4").Should().Be("Boston Q1");
-        var detail = PivotTableRefreshService.ExtractDetailRows(workbook, sheet, pivot, Addr(sheet, "F4"));
+        Text(sheet, "E4").Should().Be("Boston");
+        Text(sheet, "E5").Should().Be("Q1");
+        var detail = PivotTableRefreshService.ExtractDetailRows(workbook, sheet, pivot, Addr(sheet, "F5"));
         detail.Rows.Select(row => string.Join("|", row.Select(PivotValueText)))
             .Should().BeEquivalentTo(["Boston|Q1|Retail|20"]);
     }
