@@ -1090,6 +1090,31 @@ public static class CrossReferences
             .ThenBy(id => id)
             .ToList();
 
+        var sections = doc.Sections;
+        if (sections.Any(section => (footnote ? section.Page.FootnoteNumbering : section.Page.EndnoteNumbering) is not null))
+        {
+            var next = Math.Max(1, options.StartAt);
+            var previousSection = -1;
+            foreach (var id in orderedIds)
+            {
+                var located = locationById.TryGetValue(id, out var location);
+                var sectionIndex = located ? location.SectionIndex : sections.Count - 1;
+                var page = sections[Math.Clamp(sectionIndex, 0, sections.Count - 1)].Page;
+                var effective = (footnote ? page.FootnoteNumbering : page.EndnoteNumbering)?.Resolve(options) ?? options;
+                if (located && location.CustomMarkFollows)
+                {
+                    if (id == targetId) return cached;
+                    continue;
+                }
+                if (previousSection < 0 || (previousSection != sectionIndex && effective.NumberRestart == NoteNumberRestart.EachSection))
+                    next = Math.Max(1, effective.StartAt);
+                if (id == targetId) return NoteNumberFormatter.Format(next, effective.NumberFormat);
+                next++;
+                previousSection = sectionIndex;
+            }
+            return cached;
+        }
+
         var startAt = Math.Max(1, options.StartAt);
 
         if (options.NumberRestart == NoteNumberRestart.EachSection)
@@ -1111,7 +1136,7 @@ public static class CrossReferences
         return index < 0 ? cached : NoteNumberFormatter.Format(startAt + index, options.NumberFormat);
     }
 
-    private readonly record struct NoteReferenceLocation(int SectionIndex, int Order);
+    private readonly record struct NoteReferenceLocation(int SectionIndex, int Order, bool CustomMarkFollows);
 
     // Locates each id's reference run in reading order by walking doc.Blocks (recursing through table
     // rows/nested tables via ParagraphsIn, same as FindNoteMarker). Unlike
@@ -1133,7 +1158,7 @@ public static class CrossReferences
             {
                 var id = footnote ? run.FootnoteId : run.EndnoteId;
                 if (id is { } noteId && remaining.Remove(noteId))
-                    result[noteId] = new NoteReferenceLocation(forSectionIndex, order++);
+                    result[noteId] = new NoteReferenceLocation(forSectionIndex, order++, run.CustomNoteMarkFollows);
             }
         }
 

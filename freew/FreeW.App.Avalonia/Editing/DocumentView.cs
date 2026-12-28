@@ -8537,7 +8537,8 @@ public sealed partial class DocumentView : Control
             }
         }
         if (_viewMode == DocumentViewMode.PrintLayout && _doc.Footnotes.Count > 0
-            && _doc.FootnoteNumbering.NumberRestart == NoteNumberRestart.EachPage)
+            && (_doc.FootnoteNumbering.NumberRestart == NoteNumberRestart.EachPage
+                || _doc.Sections.Any(section => section.Page.FootnoteNumbering?.NumberRestart == NoteNumberRestart.EachPage)))
             StabilizePageRestartFootnoteMarks(textWidth);
         _verticalWrapOffsetForLine = null;
         _pageSectionPlans = _viewMode == DocumentViewMode.PrintLayout
@@ -10889,7 +10890,7 @@ public sealed partial class DocumentView : Control
     {
         if (isFootnote && _footnoteMarkTextById.TryGetValue(noteId, out var pageText))
             return pageText;
-        var options = isFootnote ? document.FootnoteNumbering : document.EndnoteNumbering;
+        var options = DocumentNoteRegionPlanner.ResolveNoteNumbering(document, isFootnote, noteId);
         var sequenceById = DocumentNoteRegionPlanner.ComputeSequenceById(document, isFootnote);
         var sequence = sequenceById.TryGetValue(noteId, out var resolvedSequence)
             ? resolvedSequence
@@ -11772,9 +11773,6 @@ public sealed partial class DocumentView : Control
             list.Add(id);
         }
 
-        // DB3: footnote numbering options — format (Decimal/LowerRoman/…) + StartAt offset.
-        var opts = _doc.FootnoteNumbering;
-
         foreach (var (pg, ids) in byPage.OrderBy(kv => kv.Key))
         {
             var orderedIds = DocumentNoteRegionPlanner.OrderNoteIdsByReference(_doc, isFootnote: true, ids);
@@ -11804,7 +11802,7 @@ public sealed partial class DocumentView : Control
                 var id = orderedIds[index];
                 var note2 = _doc.Footnotes[id];
                 var dn = note2.HasAutomaticReferenceMark
-                    ? ComputeNoteDisplayNumber(sequenceById[id], opts)
+                    ? ComputeNoteDisplayNumber(sequenceById[id], DocumentNoteRegionPlanner.ResolveNoteNumbering(_doc, true, id))
                     : string.Empty;
                 var content2 = note2.Content.Count > 0
                     ? note2.Content
@@ -11837,7 +11835,7 @@ public sealed partial class DocumentView : Control
                 var note = _doc.Footnotes[id];
                 // DB3: compute display number from NoteNumberingOptions.
                 var displayNum = note.HasAutomaticReferenceMark
-                    ? ComputeNoteDisplayNumber(sequenceById[id], opts)
+                    ? ComputeNoteDisplayNumber(sequenceById[id], DocumentNoteRegionPlanner.ResolveNoteNumbering(_doc, true, id))
                     : string.Empty;
 
                 var content = note.Content.Count > 0
@@ -11978,7 +11976,7 @@ public sealed partial class DocumentView : Control
                 ? resolvedSequence
                 : Math.Max(1, options.StartAt);
             var displayNumber = note.HasAutomaticReferenceMark
-                ? ComputeNoteDisplayNumber(sequence, options)
+                ? ComputeNoteDisplayNumber(sequence, DocumentNoteRegionPlanner.ResolveNoteNumbering(_doc, false, ids[index]))
                 : string.Empty;
             if (note.StoryBlocks.Any(block => block is Table))
             {

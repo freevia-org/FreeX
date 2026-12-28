@@ -8999,6 +8999,8 @@ public static partial class DocxWriter
             HeaderFooterReference(headerFooterParts, isHeader: false, HeaderFooterType.Default),
             HeaderFooterReference(headerFooterParts, isHeader: false, HeaderFooterType.Even),
             HeaderFooterReference(headerFooterParts, isHeader: false, HeaderFooterType.First),
+            BuildSectionNoteNumbering(page.FootnoteNumbering, "footnotePr"),
+            BuildSectionNoteNumbering(page.EndnoteNumbering, "endnotePr"),
             // The section break kind (w:type) precedes pgSz in the schema. "nextPage" is Word's default and
             // is emitted explicitly only for non-final sections (the body-level final section passes null).
             breakKind is { } kind
@@ -10089,6 +10091,19 @@ public static partial class DocxWriter
     /// <paramref name="options"/>. Returns null when all options are at their Word defaults (no element needed).
     /// The <paramref name="localName"/> ("footnotePr" or "endnotePr") determines the element name.
     /// </summary>
+    private static XElement? BuildSectionNoteNumbering(SectionNoteNumbering? options, string localName)
+    {
+        if (options is null) return null;
+        var pr = new XElement(W + localName);
+        if (options.NumberFormat is { } format)
+            pr.Add(new XElement(W + "numFmt", new XAttribute(W + "val", NoteNumberFormatToOoxml(format))));
+        if (options.StartAt is { } start)
+            pr.Add(new XElement(W + "numStart", new XAttribute(W + "val", start)));
+        if (options.NumberRestart is { } restart)
+            pr.Add(new XElement(W + "numRestart", new XAttribute(W + "val", NoteNumberRestartToOoxml(restart))));
+        return pr.HasElements ? pr : null;
+    }
+
     private static XElement? BuildNotePr(NoteNumberingOptions options, string localName = "footnotePr")
     {
         if (options.IsDefault)

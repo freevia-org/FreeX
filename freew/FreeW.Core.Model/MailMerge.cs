@@ -3343,6 +3343,8 @@ public static class MailMerge
 
     private static void CopyPageSettings(PageSettings from, PageSettings to)
     {
+        to.FootnoteNumbering = from.FootnoteNumbering;
+        to.EndnoteNumbering = from.EndnoteNumbering;
         to.WidthPt = from.WidthPt;
         to.HeightPt = from.HeightPt;
         to.MarginLeftPt = from.MarginLeftPt;

@@ -13,6 +13,27 @@ namespace FreeW.App.Presentation.Tests.DocumentView;
 /// </summary>
 public sealed class DocumentNoteRegionPlannerNumberRestartTests
 {
+    [Fact]
+    public void SectionOverrides_ApplyIndependentlyToSequenceAndLabels()
+    {
+        var document = BuildDocumentWithFootnotes(1, 2);
+        var first = (Paragraph)document.Blocks[0];
+        first.SectionBreak = new Section(new PageSettings
+        {
+            FootnoteNumbering = new SectionNoteNumbering(NoteNumberFormat.LowerRoman, 4, NoteNumberRestart.EachSection)
+        });
+        var second = new Paragraph();
+        second.Runs.Add(Run.FootnoteReference(3));
+        document.Blocks.Add(second);
+        document.Footnotes[3] = new Footnote(3, "third");
+        document.Page.FootnoteNumbering = new SectionNoteNumbering(NoteNumberFormat.UpperLetter, 7, NoteNumberRestart.EachSection);
+
+        DocumentNoteRegionPlanner.ComputeSequenceById(document, true)
+            .Should().Equal(new Dictionary<int, int> { [1] = 4, [2] = 5, [3] = 7 });
+        DocumentNoteRegionPlanner.BuildFootnoteRegion(document, [1, 2, 3], 1, 400)
+            .Rows.Select(row => row.Label).Should().Equal("iv", "v", "G");
+    }
+
     [Theory]
     [InlineData(true, NoteNumberRestart.Continuous)]
     [InlineData(true, NoteNumberRestart.EachSection)]
