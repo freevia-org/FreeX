@@ -875,10 +875,12 @@ internal sealed class SectionAwareDocumentPaginator : DocumentPaginator
             metrics = HeaderFooterBandRenderer.Measure(_model, slot, isHeader, contentWidth, maxHeight,
                 fieldContext: context);
         }
-        else if (!_bandMetrics.TryGetValue((slot, contentWidth), out metrics))
+        else
         {
-            _bandMetrics[(slot, contentWidth)] = metrics =
-                HeaderFooterBandRenderer.Measure(_model, slot, isHeader, contentWidth, maxHeight);
+            if (!_bandMetrics.TryGetValue((slot, contentWidth), out var cachedMetrics))
+                _bandMetrics[(slot, contentWidth)] = cachedMetrics =
+                    HeaderFooterBandRenderer.Measure(_model, slot, isHeader, contentWidth, maxHeight);
+            metrics = cachedMetrics;
         }
 
         var top = isHeader

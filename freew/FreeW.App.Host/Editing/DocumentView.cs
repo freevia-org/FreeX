@@ -15793,7 +15793,7 @@ public sealed partial class DocumentView : RichTextBox
         if (physicalPageIndex < 0 || blockPageIndices is null)
             return;
 
-        foreach (var block in flow.Blocks)
+        foreach (var block in flow.Blocks.ToArray())
         {
             var position = block.ContentStart;
             while (position is not null && position.CompareTo(block.ContentEnd) < 0)
