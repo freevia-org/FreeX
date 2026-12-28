@@ -594,17 +594,22 @@ public static class DocumentNoteRegionPlanner
                         }
                         else high = middle - 1;
                     }
-                    fragment = Part(Math.Max(1, fitting));
-                    var partRanges = fragment.TableSlice!.CellRanges!;
-                    var complete = partRanges.Select((range, i) => range.End >= ranges[i].End).All(done => done);
-                    if (complete)
+                    if (fitting == 0 && state.TableProgress is null)
+                        fragment = TakeFragment(1, allowTable: false);
+                    else
                     {
-                        var (_, _, _, ends, boundary) = state.Take(1, contentWidthDip, noteMetrics, measureText, true);
-                        fragment = fragment with { EndsNote = ends, BoundarySeparator = boundary };
-                        state.TableProgress = null;
+                        fragment = Part(Math.Max(1, fitting));
+                        var partRanges = fragment.TableSlice!.CellRanges!;
+                        var complete = partRanges.Select((range, i) => range.End >= ranges[i].End).All(done => done);
+                        if (complete)
+                        {
+                            var (_, _, _, ends, boundary) = state.Take(1, contentWidthDip, noteMetrics, measureText, true);
+                            fragment = fragment with { EndsNote = ends, BoundarySeparator = boundary };
+                            state.TableProgress = null;
+                        }
+                        else state.TableProgress = partRanges.Select(range => range.End).ToArray();
+                        fragment = fragment with { EstimatedHeightDip = Math.Ceiling(Math.Max(1, measureFragment(fragment))) };
                     }
-                    else state.TableProgress = partRanges.Select(range => range.End).ToArray();
-                    fragment = fragment with { EstimatedHeightDip = Math.Ceiling(Math.Max(1, measureFragment(fragment))) };
                 }
                 else if (measureFragment is not null && fragment.EstimatedHeightDip > fragmentSpace)
                 {
@@ -1230,10 +1235,10 @@ public static class DocumentNoteRegionPlanner
                 if (paragraphs.Length > 0)
                 {
                     var startOffset = offsets[paragraphs[0]].Start;
-                    var cells = table.Rows[first].Cells;
-                    var canSplit = end == first + 1 && table.Rows[first].AllowBreakAcrossPages
-                        && cells.All(cell => cell.NestedTables.Count == 0 && cell.Paragraphs.Count > 0
-                            && cell.VerticalMerge == VerticalMergeState.None);
+                    var group = table.Rows.Skip(first).Take(end - first).ToArray();
+                    var cells = group.SelectMany(row => row.Cells).ToArray();
+                    var canSplit = cells.Length > 0 && group.All(row => row.AllowBreakAcrossPages)
+                        && cells.All(cell => cell.NestedTables.Count == 0 && cell.Paragraphs.Count > 0);
                     slices.Add(startOffset, slice with
                     {
                         SourceEnd = offsets[paragraphs[^1]].End,

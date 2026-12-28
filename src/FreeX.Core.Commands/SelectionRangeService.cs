@@ -164,7 +164,7 @@ public static class SelectionRangeService
 
         for (var col = startCol; col <= endCol; col++)
         {
-            if (HasCellContent(sheet.GetCell(row, col)))
+            if (HasContentAt(sheet, row, col))
                 return true;
         }
 
@@ -178,7 +178,7 @@ public static class SelectionRangeService
 
         for (var row = startRow; row <= endRow; row++)
         {
-            if (HasCellContent(sheet.GetCell(row, col)))
+            if (HasContentAt(sheet, row, col))
                 return true;
         }
 
@@ -228,6 +228,10 @@ public static class SelectionRangeService
     private static bool HasCellContent(Cell? cell) =>
         cell is not null && (cell.HasFormula || cell.Value is not BlankValue);
 
+    // Spill members may have an effective value without a stored Cell object.
+    private static bool HasContentAt(Sheet sheet, uint row, uint col) =>
+        HasCellContent(sheet.GetCell(row, col)) || sheet.GetValue(row, col) is not BlankValue;
+
     private readonly record struct CurrentRegionBounds(uint Top, uint Bottom, uint Left, uint Right);
 
     private sealed class ContentIndex : IDisposable
@@ -249,17 +253,18 @@ public static class SelectionRangeService
 
         public static ContentIndex? CreateIfWorthwhile(Sheet sheet, GridRange usedRange)
         {
+            var capacity = checked(sheet.CellCount + sheet.SpillValueCount);
             if (usedRange.CellCount < MinimumUsedCells ||
-                (long)sheet.CellCount * SparseAreaPerStoredCell > usedRange.CellCount)
+                (long)capacity * SparseAreaPerStoredCell > usedRange.CellCount)
             {
                 return null;
             }
 
-            var rowKeys = ArrayPool<ulong>.Shared.Rent(sheet.CellCount);
+            var rowKeys = ArrayPool<ulong>.Shared.Rent(capacity);
             ulong[]? columnKeys = null;
             try
             {
-                columnKeys = ArrayPool<ulong>.Shared.Rent(sheet.CellCount);
+                columnKeys = ArrayPool<ulong>.Shared.Rent(capacity);
                 var count = 0;
                 foreach (var ((row, col), cell) in sheet.GetOccupiedCellMap())
                 {
@@ -268,6 +273,17 @@ public static class SelectionRangeService
 
                     rowKeys[count] = CreateRowKey(row, col);
                     columnKeys[count] = CreateColumnKey(row, col);
+                    count++;
+                }
+
+                foreach (var address in sheet.EnumerateSpillTargetCells())
+                {
+                    // Stored cells take precedence over the spill overlay and were indexed above.
+                    if (sheet.GetCell(address) is not null || sheet.GetValue(address) is BlankValue)
+                        continue;
+
+                    rowKeys[count] = CreateRowKey(address.Row, address.Col);
+                    columnKeys[count] = CreateColumnKey(address.Row, address.Col);
                     count++;
                 }
 

@@ -8726,11 +8726,8 @@ public sealed partial class DocumentView : Control
             page = Math.Clamp(page, 0, pageCount - 1);
             if (alignmentByPage[page] == PageVerticalAlignment.Justified)
             {
-                var boundaries = justifiedBoundariesByPage[page];
-                var boundariesPassed = boundaries.Count(boundary =>
-                    boundary.ColumnIndex < column
-                    || (boundary.ColumnIndex == column && flowY >= boundary.PageSpaceY - 0.01));
-                return boundariesPassed * _bodyPageVerticalJustifiedGaps[page];
+                return PageVerticalAlignmentPlanner.ResolveJustifiedFlowOffset(
+                    justifiedBoundariesByPage[page], _bodyPageVerticalJustifiedGaps[page], column, flowY);
             }
 
             var offsetPage = Math.Clamp(page, 0, _bodyPageVerticalOffsets.Count - 1);
@@ -8752,9 +8749,8 @@ public sealed partial class DocumentView : Control
                 var page = Math.Clamp(PageIndexFromPageSpaceY(y), 0, pageCount - 1);
                 if (alignmentByPage[page] != PageVerticalAlignment.Justified)
                     return offsets[page];
-                return gaps[page] * justifiedBoundariesByPage[page].Count(boundary =>
-                    boundary.ColumnIndex < column
-                    || (boundary.ColumnIndex == column && y >= boundary.PageSpaceY - 0.01));
+                return PageVerticalAlignmentPlanner.ResolveJustifiedFlowOffset(
+                    justifiedBoundariesByPage[page], gaps[page], column, y);
             };
             return;
         }
