@@ -881,6 +881,14 @@ public static class DocumentNoteRegionPlanner
     public static string ComputeDisplayNumber(int sequenceIndex, NoteNumberingOptions options)
         => sequenceIndex == 0 ? string.Empty : NoteNumberFormatter.Format(sequenceIndex, options);
 
+    public static IReadOnlyDictionary<int, IReadOnlyList<int>> EndnotesBySection(TextDocument document)
+    {
+        var locations = ResolveReferenceLocationsById(document, false, document.Endnotes.Keys.ToArray());
+        return locations.OrderBy(pair => pair.Value.Order)
+            .GroupBy(pair => pair.Value.SectionIndex)
+            .ToDictionary(group => group.Key, group => (IReadOnlyList<int>)group.Select(pair => pair.Key).ToArray());
+    }
+
     public static IReadOnlyList<int> OrderNoteIdsByReference(TextDocument document, bool isFootnote, IReadOnlyList<int> ids)
     {
         var locations = ResolveReferenceLocationsById(document, isFootnote, ids);
