@@ -32,7 +32,10 @@ public partial class MainWindow
         switch (ChartElementCommandPlanner.GetFormatTarget(chart, element))
         {
             case ChartElementFormatTarget.ChartTitles:
-                ChartTitlesBtn_Click(this, new RoutedEventArgs());
+                if (element.Kind == ChartElementKind.SecondaryAxisTitle)
+                    ShowChartSecondaryAxisTitleDialog(chart, element);
+                else
+                    ChartTitlesBtn_Click(this, new RoutedEventArgs());
                 break;
             case ChartElementFormatTarget.XAxis:
                 ShowChartAxisFormatDialog(useXAxis: true);
