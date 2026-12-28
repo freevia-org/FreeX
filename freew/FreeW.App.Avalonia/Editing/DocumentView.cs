@@ -11679,11 +11679,13 @@ public sealed partial class DocumentView : Control
                     FontSizePt = layout.FontSizePt,
                     FontFamily = layout.FontFamily
                 }).WidthIncludingTrailingWhitespace,
-                measureFragment: fragment => LayoutNoteContentCore(
-                    fragment.Label ?? string.Empty, projectFragment(fragment), 0, 0, geometry.Width, emitItems: false),
+                measureFragment: fragment => fragment.TableSlice is { } slice
+                    ? LayoutNoteStory(fragment.Label ?? string.Empty, [slice.CreateTable()], 0, 0, geometry.Width, false)
+                    : LayoutNoteContentCore(fragment.Label ?? string.Empty, projectFragment(fragment), 0, 0, geometry.Width, emitItems: false),
                 includeRun: run => CurrentReviewDisplayPolicy.RevisionDecision(run.Revision).IsTextVisible,
                 displayText: ResolveNoteRunDisplayText,
-                interNoteSpacingDip: FootnoteInterNoteSpacing);
+                interNoteSpacingDip: FootnoteInterNoteSpacing,
+                preserveTables: true);
 
             if (plan.Pages.Count == 0)
                 continue;
@@ -12340,12 +12342,9 @@ public sealed partial class DocumentView : Control
                 {
                     if (!firstFragment)
                         y += FootnoteInterNoteSpacing;
-                    y = LayoutNoteContent(
-                        fragment.Label ?? string.Empty,
-                        fragmentParagraphs(fragment),
-                        geometry.Left,
-                        y,
-                        geometry.Width);
+                    y = fragment.TableSlice is { } slice
+                        ? LayoutNoteStory(fragment.Label ?? string.Empty, [slice.CreateTable()], geometry.Left, y, geometry.Width, true)
+                        : LayoutNoteContent(fragment.Label ?? string.Empty, fragmentParagraphs(fragment), geometry.Left, y, geometry.Width);
                     firstFragment = false;
                 }
             }
