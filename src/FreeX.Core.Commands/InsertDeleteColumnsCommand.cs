@@ -79,6 +79,9 @@ public sealed class InsertColumnsCommand : IWorkbookCommand, IAffectedCellsComma
         var insertColumnsShiftRegion = new CellShiftRegion(1u, CellAddress.MaxRow, _beforeCol, CellAddress.MaxCol);
         if (CommandGuards.RejectIfSplitsArray(sheet, InsertCellsCommand.ArrayMembersWithinShiftRegion(sheet, insertColumnsShiftRegion, includeDynamicSpills: false)) is { } splitsArrayRejection)
             return splitsArrayRejection;
+        // Excel moves or deletes a pivot report as a whole, and refuses to split one.
+        if (CommandGuards.RejectIfSplitsPivot(sheet, new GridRange(new CellAddress(sheet.Id, insertColumnsShiftRegion.StartRow, insertColumnsShiftRegion.StartCol), new CellAddress(sheet.Id, insertColumnsShiftRegion.EndRow, insertColumnsShiftRegion.EndCol))) is { } pivotRejection)
+            return pivotRejection;
         if (CommandGuards.RejectIfStructuralEditSplitsDataTable(sheet, false, _beforeCol, _beforeCol, isInsert: true) is { } dataTableRejection)
             return dataTableRejection;
 
@@ -591,6 +594,9 @@ public sealed class DeleteColumnsCommand : IWorkbookCommand, IAffectedCellsComma
         var deletedColumnsShiftRegion = new CellShiftRegion(1u, CellAddress.MaxRow, _startCol, endCol);
         if (CommandGuards.RejectIfSplitsArray(sheet, InsertCellsCommand.ArrayMembersWithinShiftRegion(sheet, deletedColumnsShiftRegion, includeDynamicSpills: false)) is { } deleteSplitsArrayRejection)
             return deleteSplitsArrayRejection;
+        // Excel moves or deletes a pivot report as a whole, and refuses to split one.
+        if (CommandGuards.RejectIfSplitsPivot(sheet, new GridRange(new CellAddress(sheet.Id, deletedColumnsShiftRegion.StartRow, deletedColumnsShiftRegion.StartCol), new CellAddress(sheet.Id, deletedColumnsShiftRegion.EndRow, deletedColumnsShiftRegion.EndCol))) is { } pivotRejection)
+            return pivotRejection;
         if (CommandGuards.RejectIfStructuralEditSplitsDataTable(sheet, false, _startCol, endCol, isInsert: false) is { } dataTableRejection)
             return dataTableRejection;
 

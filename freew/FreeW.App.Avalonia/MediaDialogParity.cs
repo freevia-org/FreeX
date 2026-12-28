@@ -492,7 +492,10 @@ internal sealed class InsertChartDialog : FreeWDialogWindow
     private readonly TextBox _title;
     private readonly StackPanel _rowsPanel = new();
     private readonly List<RowControls> _rows = [];
-    private readonly IReadOnlyList<string> _seriesNames;
+    private readonly List<string> _seriesNames;
+    private readonly List<TextBox> _seriesNameBoxes = [];
+    private readonly List<int?> _originalSeriesIndices;
+    private readonly Button _removeSeries;
     private readonly TextBlock _status = new();
     private readonly InsertChartDialogText _text;
     private readonly Chart? _seed;
@@ -509,7 +512,9 @@ internal sealed class InsertChartDialog : FreeWDialogWindow
         CanResize = false;
         ShowInTaskbar = false;
         var state = InsertChartDialogPlanner.BuildInitialState(seed, CultureInfo.CurrentCulture);
-        _seriesNames = state.SeriesNames;
+        _seriesNames = state.SeriesNames.ToList();
+        _originalSeriesIndices = Enumerable.Range(0, _seriesNames.Count)
+            .Select(index => seed is not null && index < seed.Series.Count ? (int?)index : null).ToList();
         _kind = new ComboBox
         {
             // Kinds plus their stacked / 100% stacked variants, from the shared planner.
@@ -531,7 +536,7 @@ internal sealed class InsertChartDialog : FreeWDialogWindow
         {
             Content = _rowsPanel,
             Height = 138,
-            HorizontalScrollBarVisibility = global::Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
+            HorizontalScrollBarVisibility = global::Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,
             VerticalScrollBarVisibility = global::Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,
         };
         var table = new Border
@@ -553,6 +558,12 @@ internal sealed class InsertChartDialog : FreeWDialogWindow
             TextWrapping = TextWrapping.Wrap,
         });
         panel.Children.Add(table);
+        var seriesActions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Margin = new Thickness(0, 6, 0, 0) };
+        seriesActions.Children.Add(Chrome.Button("Add series", () => ChangeSeries(null)));
+        _removeSeries = Chrome.Button("Remove last series", () => ChangeSeries(_seriesNames.Count - 1));
+        _removeSeries.IsEnabled = _seriesNames.Count > 1;
+        seriesActions.Children.Add(_removeSeries);
+        panel.Children.Add(seriesActions);
         var actionPlans = InsertChartDialogPlanner.BuildActionButtons(UiText.Get);
         panel.Children.Add(AvaloniaCompactDialogChrome.CreateActionRow(
             [
@@ -576,6 +587,7 @@ internal sealed class InsertChartDialog : FreeWDialogWindow
 
     private void BuildTableHeader()
     {
+        _seriesNameBoxes.Clear();
         var header = new Grid
         {
             Background = Brushes.White,
@@ -589,10 +601,70 @@ internal sealed class InsertChartDialog : FreeWDialogWindow
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         AddHeaderCell(header, _text.CategoryColumnHeader, 0);
         for (var i = 0; i < _seriesNames.Count; i++)
-            AddHeaderCell(header, _seriesNames[i], i + 1);
+        {
+            var index = i;
+            var name = CellBox(_seriesNames[i]);
+            _seriesNameBoxes.Add(name);
+            var menu = new ContextMenu();
+            var remove = new MenuItem { Header = "Remove series", IsEnabled = _seriesNames.Count > 1 };
+            remove.Click += (_, _) => ChangeSeries(index);
+            menu.Items.Add(remove);
+            name.ContextMenu = menu;
+            AvaloniaLabeledFormRow.Place(header, name, 0, i + 1);
+        }
         for (var i = 0; i < _seriesNames.Count; i++)
             AddHeaderCell(header, InsertChartDialogPlanner.BubbleSizeHeader(_seriesNames[i], UiText.Get), 1 + _seriesNames.Count + i);
         _rowsPanel.Children.Add(header);
+    }
+
+    private void ChangeSeries(int? removeIndex)
+    {
+        if (removeIndex is not null && _seriesNames.Count <= 1)
+            return;
+        ReadSeriesNames();
+        var rows = _rows.Select(row => new InsertChartDialogRow(row.Category.Text ?? string.Empty,
+            row.Values.Select(box => box.Text ?? string.Empty).ToList())
+        {
+            BubbleSizes = row.BubbleSizes.Select(box => box.Text ?? string.Empty).ToList(),
+            OriginalCategoryIndex = row.OriginalCategoryIndex
+        }).ToArray();
+        if (removeIndex is { } index)
+        {
+            _seriesNames.RemoveAt(index);
+            _originalSeriesIndices.RemoveAt(index);
+        }
+        else
+        {
+            _seriesNames.Add($"Series {_seriesNames.Count + 1}");
+            _originalSeriesIndices.Add(null);
+        }
+        _removeSeries.IsEnabled = _seriesNames.Count > 1;
+        _rows.Clear();
+        _rowsPanel.Children.Clear();
+        BuildTableHeader();
+        foreach (var row in rows)
+        {
+            var values = row.SeriesValues.ToList();
+            var sizes = row.BubbleSizes!.ToList();
+            if (removeIndex is { } removed)
+            {
+                values.RemoveAt(removed);
+                sizes.RemoveAt(removed);
+            }
+            else
+            {
+                values.Add(string.Empty);
+                sizes.Add(string.Empty);
+            }
+            AddRow(row.Category, values, sizes, row.OriginalCategoryIndex);
+        }
+        UpdateBubbleColumns();
+    }
+
+    private void ReadSeriesNames()
+    {
+        for (var index = 0; index < _seriesNameBoxes.Count; index++)
+            _seriesNames[index] = _seriesNameBoxes[index].Text ?? string.Empty;
     }
 
     private void AddRow(string category, IReadOnlyList<string> values, IReadOnlyList<string>? sizes = null, int? originalCategoryIndex = null)
@@ -656,8 +728,8 @@ internal sealed class InsertChartDialog : FreeWDialogWindow
         {
             for (var i = 0; i < count; i++)
             {
-                grid.ColumnDefinitions[1 + i].Width = bubble ? new GridLength(1, GridUnitType.Star) : SeriesColumnWidth();
-                grid.ColumnDefinitions[1 + count + i].Width = bubble ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
+                grid.ColumnDefinitions[1 + i].Width = SeriesColumnWidth();
+                grid.ColumnDefinitions[1 + count + i].Width = bubble ? SeriesColumnWidth() : new GridLength(0);
             }
             grid.ColumnDefinitions[1 + 2 * count].Width = bubble ? new GridLength(0) : new GridLength(1, GridUnitType.Star);
             foreach (var child in grid.Children)
@@ -690,6 +762,7 @@ internal sealed class InsertChartDialog : FreeWDialogWindow
 
     private void Accept()
     {
+        ReadSeriesNames();
         var chartType = InsertChartDialogPlanner.ChartTypeChoiceAt(_kind.SelectedIndex, UiText.Get);
         var rows = _rows.Select(row => new InsertChartDialogRow(row.Category.Text ?? string.Empty, row.Values.Select(box => box.Text ?? string.Empty).ToArray())
         {
@@ -706,7 +779,8 @@ internal sealed class InsertChartDialog : FreeWDialogWindow
                 UiText.Get,
                 _seed,
                 out var result,
-                out var errorMessage))
+                out var errorMessage,
+                _originalSeriesIndices))
         {
             Close(result);
             return;
@@ -741,8 +815,7 @@ internal sealed class InsertChartDialog : FreeWDialogWindow
         header.Children.Add(cell);
     }
 
-    private GridLength SeriesColumnWidth() =>
-        _seriesNames.Count == 1 ? new GridLength(20) : new GridLength(1, GridUnitType.Star);
+    private static GridLength SeriesColumnWidth() => new(100);
 
     private static TextBox CellBox(string text)
     {

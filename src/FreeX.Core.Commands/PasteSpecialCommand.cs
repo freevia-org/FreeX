@@ -181,6 +181,8 @@ public sealed class PasteSpecialCellsCommand : IWorkbookCommand, IEstimatesMemor
 
         if (CommandGuards.RejectIfSplitsArray(sheet, cells.Select(c => c.Address), allowDynamicSpillMemberWrite: true) is { } splitsArrayRejection)
             return splitsArrayRejection;
+        if (CommandGuards.RejectIfWritesIntoPivot(sheet, cells.Select(c => c.Address)) is { } pivotRejection)
+            return pivotRejection;
 
         _headerRename = TableHeaderRenameTransaction.Capture(ctx, cells.Select(c => c.Address));
         _snapshot = [];

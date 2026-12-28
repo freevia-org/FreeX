@@ -17,7 +17,7 @@ public static partial class PivotTableRefreshService
         // Excel's Compact form always shows the fixed "Row Labels" caption above the row-label
         // column, whether there is one row field or several — it is not conditioned on field count.
         if (pivotTable.ReportLayout == PivotReportLayout.Compact && rowFields.Count > 0)
-            SetPivotCell(sheet, new CellAddress(sheet.Id, start.Row, start.Col), new TextValue("Row Labels"));
+            SetPivotCell(sheet, new CellAddress(sheet.Id, start.Row, start.Col), new TextValue(RowHeaderCaption(pivotTable)));
         else
         {
             for (var index = 0; index < rowFields.Count; index++)
@@ -226,7 +226,7 @@ public static partial class PivotTableRefreshService
                     for (var level = firstChanged; level < collapsedDepth; level++)
                     {
                         var parentLabelColumn = isCompactMultiRow ? start.Col : start.Col + (uint)level;
-                        SetPivotCell(sheet, new CellAddress(sheet.Id, outputRow, parentLabelColumn), new TextValue(group.Key.Values[level]));
+                        SetPivotCell(sheet, new CellAddress(sheet.Id, outputRow, parentLabelColumn), new TextValue(ItemLabel(workbook, pivotTable, rowFields, group.Key.Values, level)));
                         if (headerSubtotals && topSubtotalRowsByLevel[level].TryGetValue(
                                 new PivotKey(group.Key.Values.Take(level + 1).ToArray()), out var headerRows))
                         {
@@ -247,13 +247,13 @@ public static partial class PivotTableRefreshService
                     {
                         if (!ShouldSuppressRepeatedRowLabel(pivotTable, group.Key, previousRowKey, level))
                             SetPivotCell(sheet, new CellAddress(sheet.Id, outputRow, start.Col + (uint)level),
-                                new TextValue(group.Key.Values[level]));
+                                new TextValue(ItemLabel(workbook, pivotTable, rowFields, group.Key.Values, level)));
                     }
                 }
 
                 var labelColumn = isCompactMultiRow ? start.Col : start.Col + (uint)collapsedDepth;
                 if (isCompactMultiRow || isOutlineMultiRow)
-                    SetPivotCell(sheet, new CellAddress(sheet.Id, outputRow, labelColumn), new TextValue(group.Key.Values[collapsedDepth]));
+                    SetPivotCell(sheet, new CellAddress(sheet.Id, outputRow, labelColumn), new TextValue(ItemLabel(workbook, pivotTable, rowFields, group.Key.Values, collapsedDepth)));
                 if (compactRowIndentLevels is not null)
                     compactRowIndentLevels[outputRow] = collapsedDepth * indentStep;
                 compactLastKey = group.Key;
@@ -283,7 +283,7 @@ public static partial class PivotTableRefreshService
                 for (var k = firstChanged; k < leafIndex; k++)
                 {
                     var labelColumn = isCompactMultiRow ? start.Col : start.Col + (uint)k;
-                    SetPivotCell(sheet, new CellAddress(sheet.Id, outputRow, labelColumn), new TextValue(group.Key.Values[k]));
+                    SetPivotCell(sheet, new CellAddress(sheet.Id, outputRow, labelColumn), new TextValue(ItemLabel(workbook, pivotTable, rowFields, group.Key.Values, k)));
                     if (headerSubtotals)
                     {
                         var headerKey = new PivotKey(group.Key.Values.Take(k + 1).ToArray());
@@ -302,7 +302,7 @@ public static partial class PivotTableRefreshService
 
                 // Emit the leaf row (with data values below)
                 var leafColumn = isCompactMultiRow ? start.Col : start.Col + (uint)leafIndex;
-                SetPivotCell(sheet, new CellAddress(sheet.Id, outputRow, leafColumn), new TextValue(group.Key.Values[leafIndex]));
+                SetPivotCell(sheet, new CellAddress(sheet.Id, outputRow, leafColumn), new TextValue(ItemLabel(workbook, pivotTable, rowFields, group.Key.Values, leafIndex)));
                 if (compactRowIndentLevels is not null)
                     compactRowIndentLevels[outputRow] = leafIndex * indentStep;
                 compactLastKey = group.Key;
@@ -313,7 +313,7 @@ public static partial class PivotTableRefreshService
                 {
                     var suppressRepeat = ShouldSuppressRepeatedRowLabel(pivotTable, group.Key, previousRowKey, index);
                     if (!suppressRepeat)
-                        SetPivotCell(sheet, new CellAddress(sheet.Id, outputRow, start.Col + (uint)index), new TextValue(group.Key.Values[index]));
+                        SetPivotCell(sheet, new CellAddress(sheet.Id, outputRow, start.Col + (uint)index), new TextValue(ItemLabel(workbook, pivotTable, rowFields, group.Key.Values, index)));
                 }
             }
             // Compute parent-row denominator rows: rows matching the parent prefix (key minus last value).
@@ -475,7 +475,7 @@ public static partial class PivotTableRefreshService
             .Concat(columnCalculatedItems.Select(item => (ColumnSlot)new ColumnSlot.Leaf(new PivotKey([item.Item.Name]))))
             .ToList();
         var valueStartCol = start.Col + (singleDataField ? 1u : 0u);
-        WriteColumnAxisHeaders(sheet, pivotTable, headers, columnFields, headerSlots, start, valueStartCol, singleDataField);
+        WriteColumnAxisHeaders(workbook, sheet, pivotTable, headers, columnFields, headerSlots, start, valueStartCol, singleDataField);
 
         var outputRow = start.Row + (uint)PivotHeaderLayout.HeaderRowCount(pivotTable);
         if (singleDataField)
@@ -745,7 +745,7 @@ public static partial class PivotTableRefreshService
     {
         var captionItem = subtotalKey.Values.Count == 0
             ? ""
-            : subtotalKey.Values[^1];
+            : ItemLabel(workbook, pivotTable, pivotTable.RowFields, subtotalKey.Values, subtotalKey.Values.Count - 1);
         SetPivotCell(sheet, new CellAddress(sheet.Id, outputRow, start.Col), new TextValue($"{captionItem} Total"));
         WriteSubtotalValues(workbook, sheet, pivotTable, headers, start, rowFieldCount, subtotalRows, grandTotalRows, parentRowRows, outputRow, calculatedItemAddend);
     }

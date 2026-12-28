@@ -104,6 +104,9 @@ public sealed class InsertCellsCommand : IWorkbookCommand, IAffectedCellsCommand
             // the shifted band still moves as one atomic unit — see ArrayMembersWithinShiftRegion.
             if (CommandGuards.RejectIfSplitsArray(sheet, ArrayMembersWithinShiftRegion(sheet, shiftRegion)) is { } splitsArrayRejection)
                 return splitsArrayRejection;
+            // Shifting cells through a pivot report would split it; Excel refuses.
+            if (CommandGuards.RejectIfOverlapsPivot(sheet, new GridRange(new CellAddress(sheet.Id, shiftRegion.StartRow, shiftRegion.StartCol), new CellAddress(sheet.Id, shiftRegion.EndRow, shiftRegion.EndCol))) is { } pivotRejection)
+                return pivotRejection;
 
             if (MergeWouldBeTorn(sheet, shiftRegion, shiftDirection: ShiftAxis.Column))
                 return new CommandOutcome(false,
@@ -222,6 +225,9 @@ public sealed class InsertCellsCommand : IWorkbookCommand, IAffectedCellsCommand
             // R23-array-formula-legacy-cse-1: see the Shift-Right branch above.
             if (CommandGuards.RejectIfSplitsArray(sheet, ArrayMembersWithinShiftRegion(sheet, shiftRegion)) is { } splitsArrayRejection)
                 return splitsArrayRejection;
+            // Shifting cells through a pivot report would split it; Excel refuses.
+            if (CommandGuards.RejectIfOverlapsPivot(sheet, new GridRange(new CellAddress(sheet.Id, shiftRegion.StartRow, shiftRegion.StartCol), new CellAddress(sheet.Id, shiftRegion.EndRow, shiftRegion.EndCol))) is { } pivotRejection)
+                return pivotRejection;
 
             if (MergeWouldBeTorn(sheet, shiftRegion, shiftDirection: ShiftAxis.Row))
                 return new CommandOutcome(false,
@@ -2072,6 +2078,9 @@ public sealed class DeleteCellsCommand : IWorkbookCommand, IAffectedCellsCommand
             // InsertCellsCommand.ArrayMembersWithinShiftRegion.
             if (CommandGuards.RejectIfSplitsArray(sheet, InsertCellsCommand.ArrayMembersWithinShiftRegion(sheet, shiftRegion)) is { } splitsArrayRejection)
                 return splitsArrayRejection;
+            // Shifting cells through a pivot report would split it; Excel refuses.
+            if (CommandGuards.RejectIfOverlapsPivot(sheet, new GridRange(new CellAddress(sheet.Id, shiftRegion.StartRow, shiftRegion.StartCol), new CellAddress(sheet.Id, shiftRegion.EndRow, shiftRegion.EndCol))) is { } pivotRejection)
+                return pivotRejection;
 
             if (DeleteMergeWouldBeTorn(sheet, shiftRegion, _range, ShiftAxis.Column))
                 return new CommandOutcome(false,
@@ -2168,6 +2177,9 @@ public sealed class DeleteCellsCommand : IWorkbookCommand, IAffectedCellsCommand
             // R23-array-formula-legacy-cse-1: see the Shift-Left branch above.
             if (CommandGuards.RejectIfSplitsArray(sheet, InsertCellsCommand.ArrayMembersWithinShiftRegion(sheet, shiftRegion)) is { } splitsArrayRejection)
                 return splitsArrayRejection;
+            // Shifting cells through a pivot report would split it; Excel refuses.
+            if (CommandGuards.RejectIfOverlapsPivot(sheet, new GridRange(new CellAddress(sheet.Id, shiftRegion.StartRow, shiftRegion.StartCol), new CellAddress(sheet.Id, shiftRegion.EndRow, shiftRegion.EndCol))) is { } pivotRejection)
+                return pivotRejection;
 
             if (DeleteMergeWouldBeTorn(sheet, shiftRegion, _range, ShiftAxis.Row))
                 return new CommandOutcome(false,

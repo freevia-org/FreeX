@@ -2131,11 +2131,31 @@ public sealed partial class WorkbookSession : IDisposable
                 sheetId));
     }
 
-    private static IWorkbookCommand CreateWorksheetStructureCommand(
+    // Insert/Delete Cells inside a table insert or delete table rows and columns, as Excel does.
+    private IWorkbookCommand? CreateTableCellShiftCommand(
+        WorkbookWorksheetStructureOperation operation,
+        GridRange range,
+        SheetId sheetId)
+    {
+        if (Workbook.GetSheet(sheetId) is not { StructuredTables.Count: > 0 } sheet)
+            return null;
+
+        StructuredTableCellShiftPlanner.Shift? shift = operation switch
+        {
+            WorkbookWorksheetStructureOperation.InsertCellsShiftDown => StructuredTableCellShiftPlanner.Shift.InsertDown,
+            WorkbookWorksheetStructureOperation.InsertCellsShiftRight => StructuredTableCellShiftPlanner.Shift.InsertRight,
+            WorkbookWorksheetStructureOperation.DeleteCellsShiftUp => StructuredTableCellShiftPlanner.Shift.DeleteUp,
+            WorkbookWorksheetStructureOperation.DeleteCellsShiftLeft => StructuredTableCellShiftPlanner.Shift.DeleteLeft,
+            _ => null,
+        };
+        return shift is { } tableShift ? StructuredTableCellShiftPlanner.TryPlan(sheet, range, tableShift) : null;
+    }
+
+    private IWorkbookCommand CreateWorksheetStructureCommand(
         WorkbookWorksheetStructureOperation operation,
         GridRange range,
         SheetId sheetId) =>
-        operation switch
+        CreateTableCellShiftCommand(operation, range, sheetId) ?? operation switch
         {
             WorkbookWorksheetStructureOperation.InsertCellsShiftRight =>
                 new InsertCellsCommand(sheetId, range, InsertCellsShiftDirection.Right),
@@ -3996,6 +4016,20 @@ public sealed partial class WorkbookSession : IDisposable
         ArgumentNullException.ThrowIfNull(text);
 
         var address = FormulaEditAddress ?? ActiveCell;
+
+        // Typing over a pivot report renames the caption under the cursor, as in Excel; the rest of
+        // the report refuses the edit.
+        if (Workbook.GetSheet(address.Sheet) is { } pivotHostSheet &&
+            RenamePivotCaptionCommand.FindPivotAt(pivotHostSheet, address) is not null)
+        {
+            var renameResult = _cellEditService.ExecuteEditCommand(
+                Workbook,
+                new RenamePivotCaptionCommand(address.Sheet, address, text));
+            if (renameResult.Success)
+                ApplySuccessfulEditResult(renameResult, address);
+            return renameResult;
+        }
+
         var failure = TryBuildValidatedCellEntryEdits(
             text,
             [address],
@@ -4177,6 +4211,8 @@ public sealed partial class WorkbookSession : IDisposable
     /// the rest of the range is cleared for the array's results. Text that is not a formula is
     /// committed to the active cell.
     /// </summary>
+    internal const string ArrayFormulaInMergedCellsMessage = "Array formulas are not valid in merged cells.";
+
     public WorkbookCellEditResult CommitArrayFormulaAcrossSelection(
         string text,
         bool useR1C1ReferenceStyle = false)
@@ -4207,6 +4243,10 @@ public sealed partial class WorkbookSession : IDisposable
             return failure;
         if (AuthorizeProtectedEdit([range]) is { } protectionFailure)
             return protectionFailure;
+        // Excel refuses an array formula over merged cells; FreeX used to write its results into
+        // the merge's hidden cells.
+        if (range.CellCount > 1 && ActiveSheet.MergedRegions.Any(merge => merge.Overlaps(range)))
+            return new WorkbookCellEditResult(false, ArrayFormulaInMergedCellsMessage, [], RecalcReport: null);
 
         var anchorCell = anchorEdits[0].NewCell;
         if (!anchorCell.HasFormula)
@@ -7962,6 +8002,52 @@ public sealed partial class WorkbookSession : IDisposable
         return ToCommand("Paste", commands);
     }
 
+    // Merged cells already in a multi-cell paste's area are replaced or refuse the paste, as in
+    // Excel; see PasteOverMergedCellsCommand. A single copied cell pastes into a merge as before.
+    private PasteOverMergedCellsCommand? CreatePasteOverMergedCellsCommand(
+        WorkbookClipboardSnapshot clipboard,
+        GridRange pastedSourceRange,
+        GridRange destinationRange,
+        (ulong RowCount, ulong ColCount) pasteDimensions,
+        bool expandToSelectedRange,
+        PasteCellsMode mode,
+        PasteSpecialOptions options)
+    {
+        if (options.Transpose || (pasteDimensions.RowCount == 1 && pasteDimensions.ColCount == 1))
+            return null;
+
+        var rows = expandToSelectedRange ? Math.Max(pasteDimensions.RowCount, (ulong)destinationRange.RowCount) : pasteDimensions.RowCount;
+        var cols = expandToSelectedRange ? Math.Max(pasteDimensions.ColCount, (ulong)destinationRange.ColCount) : pasteDimensions.ColCount;
+        var targets = new List<GridRange>();
+        foreach (var sheetId in CurrentGroupedEditSheetIds())
+        {
+            var start = new CellAddress(sheetId, destinationRange.Start.Row, destinationRange.Start.Col);
+            if (!TryGetRectangleEnd(start, rows, cols, out var end))
+                return null;
+            targets.Add(new GridRange(start, end));
+        }
+
+        if (!targets.Any(target => Workbook.GetSheet(target.Start.Sheet)?.MergedRegions.Any(merge => merge.Overlaps(target)) == true))
+            return null;
+
+        var carriesFormatting = mode is PasteCellsMode.All or PasteCellsMode.Formats &&
+            options.Operation == PasteSpecialOperation.None &&
+            options.ContentKind is PasteSpecialContentKind.Default or PasteSpecialContentKind.AllUsingSourceTheme
+                or PasteSpecialContentKind.AllExceptBorders or PasteSpecialContentKind.AllMergingConditionalFormats
+                or PasteSpecialContentKind.ValuesAndSourceFormatting;
+        var sourceSheet = clipboard.SourceSheet ?? Workbook.Sheets.FirstOrDefault(sheet => sheet.Id == pastedSourceRange.Start.Sheet);
+        var targetSheet = targets[0].Start.Sheet;
+        var sourceMergesAtTarget = sourceSheet is null || pastedSourceRange != clipboard.SourceRange
+            ? []
+            : sourceSheet.MergedRegions
+                .Where(pastedSourceRange.Contains)
+                .Select(merge => new GridRange(
+                    new CellAddress(targetSheet, merge.Start.Row - pastedSourceRange.Start.Row + destinationRange.Start.Row, merge.Start.Col - pastedSourceRange.Start.Col + destinationRange.Start.Col),
+                    new CellAddress(targetSheet, merge.End.Row - pastedSourceRange.Start.Row + destinationRange.Start.Row, merge.End.Col - pastedSourceRange.Start.Col + destinationRange.Start.Col)))
+                .ToHashSet();
+        return new PasteOverMergedCellsCommand(targets, carriesFormatting, sourceMergesAtTarget);
+    }
+
     private IWorkbookCommand CreateInternalPasteCommand(
         WorkbookClipboardSnapshot clipboard,
         CellAddress destination,
@@ -9067,6 +9153,8 @@ public sealed partial class WorkbookSession : IDisposable
                 mode,
                 options,
                 keepSourceColumnWidths);
+            if (CreatePasteOverMergedCellsCommand(clipboard, pasteBlock.SourceRange, destinationRange, pasteDimensions, expandPasteToSelectedRange, mode, options) is { } mergeCommand)
+                command = new CompositeWorkbookCommand(command.Label, [mergeCommand, command]);
 
             if (ShouldClearCutSourceAfterPaste(clipboard, destination, mode, options, keepSourceColumnWidths))
             {
@@ -9441,6 +9529,18 @@ public sealed partial class WorkbookSession : IDisposable
         if (isFullMove)
         {
             command = new MoveRangeCommand(clipboard.SourceRange.Start.Sheet, clipboard.SourceRange, destination);
+            // Excel unmerges the merges the moved cells land on; MoveRangeCommand alone refuses them.
+            if (TryGetRectangleEnd(destination, clipboard.SourceRange.RowCount, clipboard.SourceRange.ColCount, out var targetEnd) &&
+                Workbook.GetSheet(destination.Sheet) is { } destinationSheet &&
+                Workbook.GetSheet(clipboard.SourceRange.Start.Sheet)?.MergedRegions.Any(merge =>
+                    merge.Overlaps(clipboard.SourceRange) && !clipboard.SourceRange.Contains(merge)) == false &&
+                UnmergeMoveDestinationCommand.MergesUnder(destinationSheet, clipboard.SourceRange, new GridRange(destination, targetEnd)).Count > 0)
+            {
+                command = new CompositeWorkbookCommand(
+                    "Cut and Paste",
+                    [new UnmergeMoveDestinationCommand(clipboard.SourceRange, new GridRange(destination, targetEnd)), command]);
+            }
+
             return true;
         }
 
