@@ -250,7 +250,11 @@ public static class CellEntryParser
 
     public static ScalarValue ParseScalarValue(string text) => ParseScalarValue(text, out _);
 
-    private static ScalarValue ParseScalarValue(string text, out string? inferredNumberFormat)
+    /// <summary>
+    /// Parses typed text like <see cref="ParseScalarValue(string)"/> and also returns the number
+    /// format Excel picks from its shape, or null for General.
+    /// </summary>
+    public static ScalarValue ParseScalarValue(string text, out string? inferredNumberFormat)
     {
         inferredNumberFormat = null;
 

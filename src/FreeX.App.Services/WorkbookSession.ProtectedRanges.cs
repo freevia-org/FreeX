@@ -52,7 +52,7 @@ public sealed partial class WorkbookSession
         }
 
         return ExecuteRepeatableCommandPreservingSelection(() =>
-            TextToColumnsCommandPlanner.CreateCommand(Workbook, sheets, ActiveSheet.Id, sourceRange, options));
+            TextToColumnsCommandPlanner.CreateCommand(Workbook, sheets, ActiveSheet.Id, sourceRange, options, CellEntryParser.ParseScalarValue));
     }
 
     public WorkbookCellEditResult ExecuteConsolidate(ConsolidateApplyPlan plan, Func<IWorkbookCommand> commandFactory)
