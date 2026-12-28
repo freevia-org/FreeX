@@ -26,6 +26,33 @@ namespace FreeW.App.Avalonia.Tests;
 /// </summary>
 public sealed class DocumentViewNoteRenderTests
 {
+    [Fact]
+    public async Task OversizeNestedFootnoteTable_RetainsNestedGridOnContinuation()
+    {
+        var ran = await OnUiThread(() =>
+        {
+            var doc = DocWithFootnote(1, "");
+            var outer = Table.Create(1, 1);
+            var nested = Table.Create(1, 2);
+            nested.ColumnWidthsPt.AddRange([140, 140]);
+            nested.Rows[0].Cells[0].Paragraphs[0].Runs.Add(new Run(string.Join(" ", Enumerable.Repeat("NestedLeft", 700))));
+            nested.Rows[0].Cells[1].Paragraphs[0].Runs.Add(new Run(string.Join(" ", Enumerable.Repeat("NestedRight", 700))));
+            outer.Rows[0].Cells[0].NestedTables.Add(nested);
+            outer.Rows[0].Cells[0].NestedTableParagraphOffsets.Add(0);
+            NoteStory.SetBlocks(doc.Footnotes[1].Content, doc.Footnotes[1].StoryBlocks, [outer]);
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 8000));
+            var left = view.NoteRenderItems.Where(item => item.Text.Contains("NestedLeft")).ToArray();
+            var right = view.NoteRenderItems.Where(item => item.Text.Contains("NestedRight")).ToArray();
+            left.Should().NotBeEmpty();
+            right.Should().NotBeEmpty();
+            right[0].X.Should().BeGreaterThan(left[0].X + 30);
+            left.Concat(right).Select(item => Math.Floor(item.Y / 1076)).Distinct().Should().HaveCountGreaterThan(1);
+        });
+        Assert.True(ran);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

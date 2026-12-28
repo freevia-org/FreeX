@@ -1208,7 +1208,7 @@ public static class DocumentNoteRegionPlanner
     private static IReadOnlyDictionary<int, NoteTableRowSlice> TableSlices(TextDocument document,
         Footnote note, Func<Run, bool>? includeRun, Func<Run, string>? displayText)
     {
-        var offsets = new Dictionary<Paragraph, (int Start, int End)>(ReferenceEqualityComparer.Instance);
+        var offsets = new Dictionary<Paragraph, NoteTableCellRange>(ReferenceEqualityComparer.Instance);
         var offset = 0;
         foreach (var paragraph in note.Content)
         {
@@ -1216,7 +1216,7 @@ public static class DocumentNoteRegionPlanner
                 .Where(run => !IsRunHidden(document, paragraph, run) && (includeRun?.Invoke(run) ?? true))
                 .Select(run => run.Equation is not null ? "\uFFFC" : (displayText ?? ResolveRunDisplayText)(run)))
                 .ReplaceLineEndings("\n");
-            offsets.Add(paragraph, (offset, offset + text.Length));
+            offsets.Add(paragraph, new(offset, offset + text.Length) { Text = text });
             offset += text.Length + 1;
         }
 
@@ -1237,13 +1237,20 @@ public static class DocumentNoteRegionPlanner
                     var startOffset = offsets[paragraphs[0]].Start;
                     var group = table.Rows.Skip(first).Take(end - first).ToArray();
                     var cells = group.SelectMany(row => row.Cells).ToArray();
+                    static bool CanSplitCell(TableCell cell) =>
+                        TextDocumentStoryTraversal.EnumerateCellBlocks(cell).Any()
+                        && cell.NestedTables.All(nested => nested.Rows.All(row => row.AllowBreakAcrossPages
+                            && row.Cells.All(CanSplitCell)));
+                    var cellParagraphs = cells.Select(cell => TextDocumentStoryTraversal.EnumerateBlockParagraphs(
+                        TextDocumentStoryTraversal.EnumerateCellBlocks(cell), TextDocumentStoryTraversalOptions.IncludeNestedTables).ToArray()).ToArray();
                     var canSplit = cells.Length > 0 && group.All(row => row.AllowBreakAcrossPages)
-                        && cells.All(cell => cell.NestedTables.Count == 0 && cell.Paragraphs.Count > 0);
+                        && cells.All(CanSplitCell) && cellParagraphs.All(paragraphs => paragraphs.Length > 0);
                     slices.Add(startOffset, slice with
                     {
                         SourceEnd = offsets[paragraphs[^1]].End,
-                        CellRanges = canSplit ? cells.Select(cell => new NoteTableCellRange(
-                            offsets[cell.Paragraphs[0]].Start, offsets[cell.Paragraphs[^1]].End)).ToArray() : null
+                        CellRanges = canSplit ? cellParagraphs.Select(members => new NoteTableCellRange(
+                            offsets[members[0]].Start, offsets[members[^1]].End)).ToArray() : null,
+                        ParagraphRanges = canSplit && cells.Any(cell => cell.NestedTables.Count > 0) ? offsets : null
                     });
                 }
                 first = end;
