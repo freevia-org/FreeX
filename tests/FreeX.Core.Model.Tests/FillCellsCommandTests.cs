@@ -7,6 +7,88 @@ namespace FreeX.Core.Model.Tests;
 public sealed class FillCellsCommandTests
 {
     [Fact]
+    public void FillRight_MapsValidationAcrossWholeMergedTilesAndUndoRestoresRules()
+    {
+        var workbook = new Workbook("test");
+        var sheet = workbook.AddSheet("Sheet1");
+        var a1 = new CellAddress(sheet.Id, 1, 1);
+        var b1 = new CellAddress(sheet.Id, 1, 2);
+        var c1 = new CellAddress(sheet.Id, 1, 3);
+        var d1 = new CellAddress(sheet.Id, 1, 4);
+        var source = new GridRange(a1, b1);
+        var target = new GridRange(c1, d1);
+        sheet.AddMergedRegion(source);
+        sheet.AddMergedRegion(target);
+        sheet.SetCell(a1, Cell.FromValue(new TextValue("source")));
+        sheet.DataValidations.Add(new DataValidation { AppliesTo = source, Type = DvType.Custom, Formula1 = "B1>0" });
+        var context = new TestCommandContext(workbook);
+        var command = new FillCellsCommand(sheet.Id, new GridRange(a1, d1), FillCellsDirection.Right);
+
+        command.Apply(context).Success.Should().BeTrue();
+        var copied = sheet.DataValidations.Single(rule => rule.AppliesTo.Contains(c1));
+        copied.AppliesTo.Should().Be(target);
+        copied.Formula1.Should().Be("D1>0");
+        command.Revert(context);
+        sheet.DataValidations.Should().ContainSingle().Which.AppliesTo.Should().Be(source);
+        sheet.MergedRegions.Should().BeEquivalentTo([source, target]);
+    }
+
+    [Fact]
+    public void FillDown_CopiesValidationToVisibleRowsAndUndoRestoresRules()
+    {
+        var workbook = new Workbook("test");
+        var sheet = workbook.AddSheet("Sheet1");
+        var a1 = new CellAddress(sheet.Id, 1, 1);
+        var a2 = new CellAddress(sheet.Id, 2, 1);
+        var a3 = new CellAddress(sheet.Id, 3, 1);
+        var a4 = new CellAddress(sheet.Id, 4, 1);
+        sheet.SetCell(a1, Cell.FromValue(new TextValue("same")));
+        sheet.SetCell(a2, Cell.FromValue(new TextValue("same")));
+        sheet.SetCell(a3, Cell.FromValue(new TextValue("hidden")));
+        sheet.SetCell(a4, Cell.FromValue(new TextValue("same")));
+        sheet.FilterHiddenRows.Add(3);
+        sheet.DataValidations.Add(new DataValidation { AppliesTo = new GridRange(a1, a1), Type = DvType.Custom, Formula1 = "B1>0" });
+        sheet.DataValidations.Add(new DataValidation { AppliesTo = new GridRange(a2, a4), Type = DvType.List, Formula1 = "Old,Other" });
+        var context = new TestCommandContext(workbook);
+        var command = new FillCellsCommand(sheet.Id, new GridRange(a1, a4), FillCellsDirection.Down);
+
+        command.Apply(context).Success.Should().BeTrue();
+        RuleAt(a2).Formula1.Should().Be("B2>0");
+        RuleAt(a3).Formula1.Should().Be("Old,Other");
+        RuleAt(a4).Formula1.Should().Be("B4>0");
+        sheet.GetCell(a3)!.Value.Should().Be(new TextValue("hidden"));
+
+        command.Revert(context);
+        sheet.DataValidations.Should().HaveCount(2);
+        RuleAt(a2).Formula1.Should().Be("Old,Other");
+        RuleAt(a4).Formula1.Should().Be("Old,Other");
+
+        DataValidation RuleAt(CellAddress address) => sheet.DataValidations.Single(rule =>
+            rule.AppliesTo.Contains(address) || rule.AdditionalRanges.Any(range => range.Contains(address)));
+    }
+
+    [Fact]
+    public void FillRight_UpdatesValidationEvenWhenCellValuesAlreadyMatch()
+    {
+        var workbook = new Workbook("test");
+        var sheet = workbook.AddSheet("Sheet1");
+        var a1 = new CellAddress(sheet.Id, 1, 1);
+        var b1 = new CellAddress(sheet.Id, 1, 2);
+        sheet.SetCell(a1, Cell.FromValue(new TextValue("same")));
+        sheet.SetCell(b1, Cell.FromValue(new TextValue("same")));
+        sheet.DataValidations.Add(new DataValidation { AppliesTo = new GridRange(a1, a1), Type = DvType.Custom, Formula1 = "C1>0" });
+        var context = new TestCommandContext(workbook);
+        var command = new FillCellsCommand(sheet.Id, new GridRange(a1, b1), FillCellsDirection.Right);
+
+        var outcome = command.Apply(context);
+        outcome.Success.Should().BeTrue();
+        outcome.IsNoOp.Should().BeFalse();
+        sheet.DataValidations.Single(rule => rule.AppliesTo.Contains(b1)).Formula1.Should().Be("D1>0");
+        command.Revert(context);
+        sheet.DataValidations.Should().ContainSingle().Which.AppliesTo.Should().Be(new GridRange(a1, a1));
+    }
+
+    [Fact]
     public void FillDown_CopiesTopRowCellsAndAdjustsRelativeFormulas()
     {
         var workbook = new Workbook("test");
