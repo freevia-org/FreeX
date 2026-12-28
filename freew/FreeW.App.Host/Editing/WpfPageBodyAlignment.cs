@@ -187,9 +187,11 @@ internal static class WpfPageBodyAlignment
         if (alignment is not (PageVerticalAlignment.Center or PageVerticalAlignment.Bottom)
             || paginator.Source is not FlowDocument flow
             || paginator is not DynamicDocumentPaginator dynamicPaginator
-            || page.Visual is not { } root || page.ContentBox.IsEmpty
-            || !flow.Blocks.All(block => block is WpfParagraph paragraph && IsTextOnly(paragraph.Inlines)))
+            || page.Visual is not { } root || page.ContentBox.IsEmpty)
             return 0;
+
+        if (!flow.Blocks.All(block => block is WpfParagraph paragraph && IsTextOnly(paragraph.Inlines)))
+            return ResolveComplexBodyOffset(dynamicPaginator, flow, page, pageIndex, alignment);
 
         var lastBounds = Rect.Empty;
         var leading = 0d;
@@ -234,6 +236,42 @@ internal static class WpfPageBodyAlignment
         }
         var free = Math.Max(0, page.ContentBox.Bottom - lastBounds.Bottom - leading - after);
         return PageVerticalAlignmentPlanner.ResolveBodyOffset(alignment, free);
+    }
+
+    private static double ResolveComplexBodyOffset(DynamicDocumentPaginator paginator, FlowDocument flow,
+        DocumentPage page, int pageIndex, PageVerticalAlignment alignment)
+    {
+        if (page is not IContentHost host || page.ContentBox.IsEmpty
+            || !double.IsFinite(page.ContentBox.Bottom))
+            return 0;
+
+        // The entire page moves as one visual. Use page-local layout rectangles so tables,
+        // inline images and empty paragraphs contribute their full occupied height.
+        var bottom = double.NegativeInfinity;
+        try
+        {
+            foreach (var block in flow.Blocks)
+            {
+                var rectangles = host.GetRectangles(block).Where(r => !r.IsEmpty).ToArray();
+                if (rectangles.Length == 0)
+                    continue;
+                if (rectangles.Any(r => !double.IsFinite(r.Bottom)
+                    || r.Top < page.ContentBox.Top - 0.01 || r.Bottom > page.ContentBox.Bottom + 0.01))
+                    return 0;
+                var blockBottom = rectangles.Max(r => r.Bottom);
+                var end = block.ContentEnd.GetInsertionPosition(LogicalDirection.Backward);
+                if (end is not null && paginator.GetPageNumber(end) == pageIndex && double.IsFinite(block.Margin.Bottom))
+                    blockBottom += Math.Max(0, block.Margin.Bottom);
+                bottom = Math.Max(bottom, blockBottom);
+            }
+        }
+        catch (InvalidOperationException) { return 0; }
+        catch (NotSupportedException) { return 0; }
+        catch (ArgumentException) { return 0; }
+
+        return double.IsFinite(bottom)
+            ? PageVerticalAlignmentPlanner.ResolveBodyOffset(alignment, page.ContentBox.Bottom - bottom)
+            : 0;
     }
 
     private static bool IsTextOnly(InlineCollection inlines) =>

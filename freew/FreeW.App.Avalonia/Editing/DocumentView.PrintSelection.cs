@@ -9,7 +9,8 @@ public sealed partial class DocumentView
     {
         var (source, ranges) = GetSelectionRichSnapshot();
         var table = GetTableClipboardSelection();
-        var selected = FreeWClipboardApplicationWorkflow.BuildSelectionNativeDocument(source, ranges);
+        var selected = FreeWClipboardApplicationWorkflow.BuildSelectionNativeDocument(
+            source, ranges, wholeBody: false, preserveSectionBreaks: true);
         if (selected is null && table is null)
             return null;
 
@@ -25,7 +26,17 @@ public sealed partial class DocumentView
             selected.ThemeScriptFonts = source.ThemeScriptFonts;
         }
 
-        SetPageSettingsCommand.CopyTo(CurrentSectionPageSettings(), selected.Page);
+        // The last selected block owns the final output section, regardless of selection direction.
+        var last = ranges.Count == 0 ? null : ranges[^1].Paragraph;
+        var blockIndex = last is null ? -1 : source.Blocks.FindIndex(block => block switch
+        {
+            Paragraph paragraph => ReferenceEquals(paragraph, last),
+            Table tableBlock => TableContentProjection.Paragraphs(tableBlock).Any(p => ReferenceEquals(p, last)),
+            _ => false
+        });
+        var sectionIndex = blockIndex < 0 ? CurrentPageSettingsSectionIndex()
+            : PageSettingsSectionResolver.ResolveSectionIndex(source, blockIndex);
+        SetPageSettingsCommand.CopyTo(PageSettingsSectionResolver.Resolve(source, sectionIndex), selected.Page);
         selected.DefaultParagraph = source.DefaultParagraph;
         selected.UseWordApplicationDefaultLineSpacing = source.UseWordApplicationDefaultLineSpacing;
         selected.UseWordApplicationDefaultRunFormatting = source.UseWordApplicationDefaultRunFormatting;

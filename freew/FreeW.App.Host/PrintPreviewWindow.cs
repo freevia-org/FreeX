@@ -755,9 +755,9 @@ internal static class PrintLayout
     /// </summary>
     public static DocumentPaginator BuildPaginator(DocumentView editor)
     {
-        if (editor.Model.Page.VerticalAlignment is PageVerticalAlignment.Center or PageVerticalAlignment.Bottom
+        if (editor.Model.Page.VerticalAlignment is PageVerticalAlignment.Center or PageVerticalAlignment.Bottom or PageVerticalAlignment.Justified
             || editor.Model.Sections.Any(section =>
-                section.Page.VerticalAlignment is PageVerticalAlignment.Center or PageVerticalAlignment.Bottom))
+                section.Page.VerticalAlignment is PageVerticalAlignment.Center or PageVerticalAlignment.Bottom or PageVerticalAlignment.Justified))
             return SectionAwareDocumentPaginator.Build(editor);
         if (PaginationEngine.UsesPagewiseMirrorIndents(editor.Model)
             || PaginationEngine.UsesBodyOutdentProjection(editor.Model))

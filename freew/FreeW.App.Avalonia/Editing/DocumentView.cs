@@ -28859,56 +28859,6 @@ public sealed partial class DocumentView : Control
         ApplyRunFormattingToText(text => ChangeCase.Apply(text, kind));
     }
 
-    /// <summary>
-    /// Increase the list indent level of the current paragraph by one (up to a reasonable cap).
-    /// For non-list paragraphs this increases the left indent.
-    /// </summary>
-    public void IncreaseIndent()
-    {
-        if (_hfCaret is not null)
-        {
-            FormatSelectedParagraphs(f => f.ListKind != ListKind.None
-                ? f with { ListLevel = Math.Min(f.ListLevel + 1, 8) } : Indentation.IncreaseIndent(f));
-            return;
-        }
-        if (CurrentParagraph() is not { } paragraph || !IsEditable(paragraph))
-            return;
-        var fmt = paragraph.Formatting;
-        if (fmt.ListKind != ListKind.None)
-            _editingSession.FormatParagraphs(
-                [_caret.Block],
-                formatting => formatting with { ListLevel = Math.Min(formatting.ListLevel + 1, 8) });
-        else
-            _editingSession.FormatParagraphs(
-                [_caret.Block],
-                formatting => formatting with { IndentLeftPt = formatting.IndentLeftPt + 36 });
-    }
-
-    /// <summary>
-    /// Decrease the list indent level of the current paragraph by one (floor at 0).
-    /// For non-list paragraphs this decreases the left indent (floor at 0).
-    /// </summary>
-    public void DecreaseIndent()
-    {
-        if (_hfCaret is not null)
-        {
-            FormatSelectedParagraphs(f => f.ListKind != ListKind.None
-                ? f with { ListLevel = Math.Max(f.ListLevel - 1, 0) } : Indentation.DecreaseIndent(f));
-            return;
-        }
-        if (CurrentParagraph() is not { } paragraph || !IsEditable(paragraph))
-            return;
-        var fmt = paragraph.Formatting;
-        if (fmt.ListKind != ListKind.None)
-            _editingSession.FormatParagraphs(
-                [_caret.Block],
-                formatting => formatting with { ListLevel = Math.Max(formatting.ListLevel - 1, 0) });
-        else
-            _editingSession.FormatParagraphs(
-                [_caret.Block],
-                formatting => formatting with { IndentLeftPt = Math.Max(formatting.IndentLeftPt - 36, 0) });
-    }
-
     private IEnumerable<(PlacedChar Char, char Glyph)> VisibleFormattingMarks()
     {
         if (!_showParagraphMarks)
@@ -29008,18 +28958,8 @@ public sealed partial class DocumentView : Control
 
     public void SetAlignment(TextAlignment alignment)
     {
-        if (_hfCaret is not null)
-        {
-            FormatHfParagraphs(p => p.Formatting = p.Formatting with { Alignment = alignment, AlignmentIsSet = true });
-            return;
-        }
-        if (TryFormatShapeParagraphs(f => f with { Alignment = alignment, AlignmentIsSet = true }))
-            return;
-        if (CurrentParagraph() is not { } paragraph || !IsEditable(paragraph))
-            return;
-        _editingSession.FormatParagraphs(
-            [_caret.Block],
-            formatting => formatting with { Alignment = alignment });
+        if (IsEditingLocked) return;
+        FormatSelectedParagraphs(f => f with { Alignment = alignment, AlignmentIsSet = true });
     }
 
     public void ApplyMultiLevelListToSelection()

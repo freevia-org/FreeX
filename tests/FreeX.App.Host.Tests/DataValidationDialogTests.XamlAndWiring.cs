@@ -280,12 +280,27 @@ public sealed partial class DataValidationDialogTests
     {
         var source = DialogSourceTestSupport.ReadHostSources("MainWindow.DataFilterCommands.cs");
 
-        source.Should().Contain("new DataValidationDialog(existingRule, request => ApplyDataValidationRangeSelection(dlg, request))");
+        source.Should().Contain("new DataValidationDialog(existingRule, request => ApplyDataValidationRangeSelection(dlg, request, targetSheetName))");
         source.Should().Contain("dlg.ApplyToSameSettings");
         source.Should().Contain("candidate.HasSameSettings(existingRule)");
         source.Should().Contain("CompositeWorkbookCommand(\"Data Validation\", commands)");
     }
 
+    [Fact]
+    public void MainWindow_DataValidationPickerKeepsTargetSheetAndSelectionWhenPickingAnotherSheet()
+    {
+        var source = DialogSourceTestSupport.ReadHostSources("MainWindow.DataFilterCommands.cs");
+        var start = source.IndexOf("private void ValidationButton_Click", StringComparison.Ordinal);
+        var end = source.IndexOf("internal IWorkbookCommand CreateDataValidationCommand", start, StringComparison.Ordinal);
+        var handler = source[start..end];
+
+        handler.Should().Contain("var targetSheetId = _currentSheetId;");
+        handler.Should().Contain("var targetSheetName = sheet?.Name;");
+        handler.Should().Contain("ApplyDataValidationRangeSelection(dlg, request, targetSheetName)");
+        handler.Should().Contain("SelectSingleSheetTab(targetSheetId);");
+        handler.Should().Contain("ApplyWorksheetSelectionSnapshot(targetSelection);");
+        handler.Should().MatchRegex(@"sheet\?\.Name,\s*targetSheetName\);");
+    }
     [Fact]
     public void MainWindow_WiresDataValidationRangePickerToCurrentSelection()
     {
