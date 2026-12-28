@@ -41,6 +41,12 @@ public sealed class ClearAllPivotTableCommand : IWorkbookCommand
         _oldMergedRegions = sheet.MergedRegions.Where(region => region.Overlaps(footprint)).ToList();
 
         PivotTableRefreshService.ClearRenderedRange(sheet, footprint);
+        // Excel keeps the empty report where the report body was, below the Filters area it removes.
+        var target = pivotTable.TargetRange;
+        var bodyStart = new CellAddress(target.Start.Sheet, PivotHeaderLayout.BodyStartRow(pivotTable), target.Start.Col);
+        pivotTable.TargetRange = new GridRange(
+            bodyStart,
+            new CellAddress(target.End.Sheet, Math.Max(target.End.Row, bodyStart.Row), target.End.Col));
         pivotTable.RowFields.Clear();
         pivotTable.ColumnFields.Clear();
         pivotTable.PageFields.Clear();
@@ -91,6 +97,7 @@ internal sealed record PivotClearAllStateSnapshot(
     IReadOnlyList<PivotValueFilterModel> ValueFilters,
     IReadOnlyList<PivotSortModel> Sorts,
     GridRange? LastRenderedRange,
+    GridRange TargetRange,
     int FirstHeaderRow,
     int FirstDataRow,
     int FirstDataColumn)
@@ -114,6 +121,7 @@ internal sealed record PivotClearAllStateSnapshot(
             pivotTable.ValueFilters.ToList(),
             pivotTable.Sorts.ToList(),
             pivotTable.LastRenderedRange,
+            pivotTable.TargetRange,
             pivotTable.FirstHeaderRow,
             pivotTable.FirstDataRow,
             pivotTable.FirstDataColumn);
@@ -128,6 +136,7 @@ internal sealed record PivotClearAllStateSnapshot(
         PivotTableCommandCollections.Replace(pivotTable.ValueFilters, ValueFilters);
         PivotTableCommandCollections.Replace(pivotTable.Sorts, Sorts);
         pivotTable.LastRenderedRange = LastRenderedRange;
+        pivotTable.TargetRange = TargetRange;
         pivotTable.FirstHeaderRow = FirstHeaderRow;
         pivotTable.FirstDataRow = FirstDataRow;
         pivotTable.FirstDataColumn = FirstDataColumn;

@@ -482,7 +482,7 @@ public static class FreeXRibbonDefinition
             .Group("PivotTableAnalyzeActionsGroup", "Actions", null, priority: 130,
                 g => g
                 .Medium(FreeXRibbonCommandIds.PivotClear, "Clear", Ico.Clear, "E", menu: m => m
-                    .Item(FreeXRibbonCommandIds.PivotClearAll, "Clear All", "A")
+                    .Item(FreeXRibbonCommandIds.PivotClearAll, "Clear All", "C")
                     .Item(FreeXRibbonCommandIds.PivotClear, "Clear Filters", "F"))
                 .Medium("Select", "Select", Ico.Search, "W", menu: m => m
                     .Item(FreeXRibbonCommandIds.PivotSelectEntire, "Entire PivotTable", "T"))

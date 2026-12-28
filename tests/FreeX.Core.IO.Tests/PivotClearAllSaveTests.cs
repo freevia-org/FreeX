@@ -43,6 +43,32 @@ public sealed class PivotClearAllSaveTests
     }
 
     [Fact]
+    public void PivotWithAFilter_ClearAll_KeepsTheEmptyReportWhereTheBodyWas()
+    {
+        // Excel cleared a pivot with a Filters area in A1:B1 and its body from A3, and saved the
+        // empty report's location as A3:C20, not A1:C18.
+        var workbook = CreatePivotWorkbook(out var sheet, out var pivot);
+        var ctx = new TestCommandContext(workbook);
+        pivot.ColumnFields.Clear();
+        pivot.PageFields.Add(new PivotFieldModel(1));
+        new RefreshPivotTableCommand(sheet.Id, pivot.Name).Apply(ctx).Success.Should().BeTrue();
+        var originalTarget = pivot.TargetRange;
+        var bodyRow = PivotHeaderLayout.BodyStartRow(pivot);
+        bodyRow.Should().Be(originalTarget.Start.Row + 2);
+
+        var command = new ClearAllPivotTableCommand(sheet.Id, pivot.Name);
+        command.Apply(ctx).Success.Should().BeTrue();
+
+        PivotHeaderLayout.EmptyReportRange(pivot).Start.Should().Be(
+            new CellAddress(sheet.Id, bodyRow, originalTarget.Start.Col));
+        SaveAndReadPivotXml(workbook, out _).Element(Main + "location")!.Attribute("ref")!.Value
+            .Should().Be("G3:I20");
+
+        command.Revert(ctx);
+        pivot.TargetRange.Should().Be(originalTarget);
+    }
+
+    [Fact]
     public void ClearAll_UndoBringsTheReportBack()
     {
         var workbook = CreatePivotWorkbook(out var sheet, out var pivot);
