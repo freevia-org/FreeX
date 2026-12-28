@@ -1207,6 +1207,7 @@ public partial class MainWindow
         FocusSheetGridIfNeeded();
         RefreshToolbarAfterSelectionChange();
         RefreshStatusBar();
+        RefreshDvInputMessage();
     }
 
     private void ScrollActiveCellIntoView()

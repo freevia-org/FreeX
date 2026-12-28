@@ -121,20 +121,20 @@ public partial class MainWindow
     {
         RefreshErrorSmartTag();
         if (_workbook.GetSheet(_currentSheetId) is not { } sheet ||
-            SheetGrid.SelectedRange is not { } range)
+            GetActiveSelectionCell() is not { } activeCell)
         {
             HideDvInputMessage();
             return;
         }
 
-        var prompt = DataValidationAffordancePlanner.GetInputMessagePrompt(sheet, range.Start);
+        var prompt = DataValidationAffordancePlanner.GetInputMessagePrompt(sheet, activeCell);
         if (prompt is null)
         {
             HideDvInputMessage();
             return;
         }
 
-        if (TryGetCellOverlayRect(range.Start) is not { } cellRect)
+        if (TryGetCellOverlayRect(activeCell) is not { } cellRect)
         {
             HideDvInputMessage();
             return;
