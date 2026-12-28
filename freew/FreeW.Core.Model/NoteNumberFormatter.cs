@@ -33,19 +33,8 @@ public static class NoteNumberFormatter
             NoteNumberFormat.DecimalFullWidth => MapDigits(normalized, '\uFF10'),
             NoteNumberFormat.HindiNumbers => MapDigits(normalized, '\u0966'),
             NoteNumberFormat.ThaiNumbers => MapDigits(normalized, '\u0E50'),
-            NoteNumberFormat.DecimalFullWidth => MapDigits(normalized, '\uFF10'),
-            NoteNumberFormat.HindiNumbers => MapDigits(normalized, '\u0966'),
-            NoteNumberFormat.ThaiNumbers => MapDigits(normalized, '\u0E50'),
             _ => normalized.ToString(CultureInfo.InvariantCulture)
         };
-    }
-
-    private static string MapDigits(int value, char zero)
-    {
-        var digits = value.ToString(CultureInfo.InvariantCulture).ToCharArray();
-        for (var i = 0; i < digits.Length; i++)
-            digits[i] = (char)(zero + digits[i] - '0');
-        return new string(digits);
     }
 
     private static string MapDigits(int value, char zero)
