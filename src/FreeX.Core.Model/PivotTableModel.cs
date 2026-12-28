@@ -42,6 +42,12 @@ public sealed class PivotCacheModel
     /// Null for ordinary worksheet/table caches, whose records are always regenerated live.
     /// </summary>
     public string? RawRecordsXml { get; set; }
+    /// <summary>
+    /// Set when a refresh re-read the source data after the workbook was opened. A save that keeps the
+    /// file's own pivotCacheDefinition and pivotCacheRecords parts then writes fresh records (and their
+    /// count) so the cache matches the refreshed report, as Excel's saved file does.
+    /// </summary>
+    public bool RefreshedSinceLoad { get; set; }
     public List<PivotCacheFieldModel> Fields { get; } = [];
     /// <summary>
     /// R116-io-pivot-calcitem-part: Calculated Items (PivotTable Analyze &gt; Fields, Items &amp; Sets &gt;

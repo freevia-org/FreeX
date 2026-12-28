@@ -149,4 +149,21 @@ public static class FreeXRibbonCommandIds
     public const string PivotChartChangeType = "pivot.chart.changeType";
     public const string PivotBandedRows = "pivot.bandedRows";
     public const string PivotBandedColumns = "pivot.bandedColumns";
+    public const string PivotRefresh = "pivot.refresh";
+    public const string PivotRefreshAll = "pivot.refreshAll";
+    public const string PivotSelectEntire = "pivot.select.entire";
+    public const string PivotGrandTotalsOff = "pivot.grandTotals.off";
+    public const string PivotGrandTotalsOn = "pivot.grandTotals.on";
+    public const string PivotGrandTotalsRowsOnly = "pivot.grandTotals.rowsOnly";
+    public const string PivotGrandTotalsColumnsOnly = "pivot.grandTotals.columnsOnly";
+    public const string PivotSubtotalsNone = "pivot.subtotals.none";
+    public const string PivotSubtotalsBottom = "pivot.subtotals.bottom";
+    public const string PivotSubtotalsTop = "pivot.subtotals.top";
+    public const string PivotLayoutCompact = "pivot.layout.compact";
+    public const string PivotLayoutOutline = "pivot.layout.outline";
+    public const string PivotLayoutTabular = "pivot.layout.tabular";
+    public const string PivotLayoutRepeatLabels = "pivot.layout.repeatLabels";
+    public const string PivotLayoutNoRepeatLabels = "pivot.layout.noRepeatLabels";
+    public const string PivotBlankRowsInsert = "pivot.blankRows.insert";
+    public const string PivotBlankRowsRemove = "pivot.blankRows.remove";
 }

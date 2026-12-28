@@ -157,6 +157,7 @@ public static partial class PivotTableRefreshService
         if (cache is not null && rescanCacheSharedItems)
         {
             ReconcileCacheFields(cache, sourceHeaders, sourceSheet, pivotTable.SourceRange);
+            cache.RefreshedSinceLoad = true;
         }
 
         // Multi-level date grouping and manual groups live in extra cache fields past the source columns

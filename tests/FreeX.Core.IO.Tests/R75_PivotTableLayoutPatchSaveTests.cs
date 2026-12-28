@@ -34,9 +34,11 @@ public sealed class R75_PivotTableLayoutPatchSaveTests
         adapter.Save(loaded, saved);
 
         var pivotRoot = ReadPivotXml(saved).Root!;
-        pivotRoot.Attribute("rowGrandTotals")!.Value.Should().Be("0",
+        // Excel writes the right-hand Grand Total column (FreeX ShowRowGrandTotals) as colGrandTotals
+        // and the bottom Grand Total row as rowGrandTotals.
+        pivotRoot.Attribute("colGrandTotals")!.Value.Should().Be("0",
             "clearing ShowRowGrandTotals in the model must be reflected on the preserved pivotTableDefinition, not silently dropped");
-        pivotRoot.Attribute("colGrandTotals")?.Value.Should().NotBe("0",
+        pivotRoot.Attribute("rowGrandTotals")?.Value.Should().NotBe("0",
             "only the row grand-total flag was toggled -- the column grand-total flag must be untouched");
 
         saved.Position = 0;
