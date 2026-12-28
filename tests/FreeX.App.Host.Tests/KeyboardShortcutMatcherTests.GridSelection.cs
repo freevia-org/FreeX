@@ -37,7 +37,7 @@ public sealed partial class KeyboardShortcutMatcherTests
     }
 
     [Theory]
-    [InlineData(Key.Space, ModifierKeys.Control | ModifierKeys.Shift, KeyboardSelectionShortcut.SelectAll)]
+    [InlineData(Key.Space, ModifierKeys.Control | ModifierKeys.Shift, KeyboardSelectionShortcut.SelectCurrentRegionOrAll)]
     [InlineData(Key.Space, ModifierKeys.Control, KeyboardSelectionShortcut.SelectWholeColumns)]
     [InlineData(Key.Space, ModifierKeys.Shift, KeyboardSelectionShortcut.SelectWholeRows)]
     [InlineData(Key.Multiply, ModifierKeys.Control, KeyboardSelectionShortcut.SelectCurrentRegion)]
