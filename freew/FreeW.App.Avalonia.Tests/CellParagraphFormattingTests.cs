@@ -6,8 +6,10 @@ namespace FreeW.App.Avalonia.Tests;
 public sealed class CellParagraphFormattingTests
 {
     [Fact]
-    public void AlignmentAndSpacingApplyToSelectedCellsAndUndoTogether()
+    public async Task AlignmentAndSpacingApplyToSelectedCellsAndUndoTogether()
     {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
         var table = Table.Create(1, 2);
         table.Rows[0].Cells[0] = new TableCell("first");
         table.Rows[0].Cells[1] = new TableCell("second");
@@ -34,11 +36,15 @@ public sealed class CellParagraphFormattingTests
         Assert.Equal(originalFirst, first.Formatting);
         Assert.Equal(originalSecond, second.Formatting);
         Assert.False(view.CanUndo);
+        });
+        Assert.True(ran);
     }
 
     [Fact]
-    public void EmptyCellCaretSupportsParagraphFormattingAndToggle()
+    public async Task EmptyCellCaretSupportsParagraphFormattingAndToggle()
     {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
         var table = Table.Create(1, 1);
         var paragraph = table.Rows[0].Cells[0].Paragraphs[0];
         var document = TextDocument.CreateEmpty();
@@ -53,5 +59,7 @@ public sealed class CellParagraphFormattingTests
         Assert.True(paragraph.Formatting.KeepWithNext);
         view.Undo();
         Assert.False(paragraph.Formatting.KeepWithNext);
+        });
+        Assert.True(ran);
     }
 }
