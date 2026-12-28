@@ -321,8 +321,12 @@ internal static partial class XlsxPivotTableWriter
             // CT_pivotTableDefinition declares grand-total visibility as 'rowGrandTotals' / 'colGrandTotals'.
             // There is no 'showGrandTotals' / 'showRowGrandTotals' / 'showColumnGrandTotals' attribute; the
             // earlier names were schema-invalid and Excel rejected them.
-            new XAttribute("rowGrandTotals", pivot.ShowRowGrandTotals ? "1" : "0"),
-            new XAttribute("colGrandTotals", pivot.ShowColumnGrandTotals ? "1" : "0"),
+            // Excel's names are crossed with FreeX's: rowGrandTotals is the Grand Total row at the bottom
+            // (FreeX ShowColumnGrandTotals, Excel's ColumnGrand), and colGrandTotals is the Grand Total
+            // column at the right (FreeX ShowRowGrandTotals, Excel's RowGrand). Checked against a file
+            // Excel saved after Design > Grand Totals > On for Rows Only: rowGrandTotals="0".
+            new XAttribute("rowGrandTotals", pivot.ShowColumnGrandTotals ? "1" : "0"),
+            new XAttribute("colGrandTotals", pivot.ShowRowGrandTotals ? "1" : "0"),
             // repeatItemLabels / blankLineAfterItems are NOT pivotTableDefinition attributes in OOXML; they
             // live on each CT_PivotField (as repeatItemLabels / insertBlankRow). They are emitted per-field
             // in ToPivotFieldsXml below; emitting them on the definition is schema-invalid.

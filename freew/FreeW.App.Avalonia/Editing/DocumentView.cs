@@ -24671,6 +24671,11 @@ public sealed partial class DocumentView : Control
                 or Key.PageUp or Key.PageDown or Key.Tab or Key.Enter or Key.Back or Key.Delete or Key.Escape)
             EndTypingUndoGroup();
         base.OnKeyDown(e);
+        if (TryHandleMacBodyNavigation(e))
+        {
+            e.Handled = true;
+            return;
+        }
         if ((e.Key == Key.F4 && e.KeyModifiers == KeyModifiers.None
                 || e.Key == Key.Down && e.KeyModifiers == KeyModifiers.Alt)
             && OperateFocusedContentControl(openMenu: true))
@@ -27937,24 +27942,14 @@ public sealed partial class DocumentView : Control
     /// Toggle superscript on the selection (clears subscript if set; clears superscript if already set).
     /// Word semantics: superscript and subscript are mutually exclusive.
     /// </summary>
-    public void ToggleSuperscript()
-    {
-        if (_hfCaret is not null) { ToggleRunFlag(f => f.VerticalAlign == VerticalAlign.Superscript, (f, v) => f with { VerticalAlign = v ? VerticalAlign.Superscript : VerticalAlign.Baseline }); return; }
-        var cells = SelectionOrParagraphCells();
-        var allSuper = cells.Count > 0 && cells.All(c => c.Fmt.VerticalAlign == VerticalAlign.Superscript);
-        ApplyRunFormatting(f => f with { VerticalAlign = allSuper ? VerticalAlign.Baseline : VerticalAlign.Superscript });
-    }
+    public void ToggleSuperscript() =>
+        ToggleRunFlag(f => f.VerticalAlign == VerticalAlign.Superscript,
+            (f, v) => f with { VerticalAlign = v ? VerticalAlign.Superscript : VerticalAlign.Baseline }, caretOnly: true);
 
-    /// <summary>
-    /// Toggle subscript on the selection (clears superscript if set; clears subscript if already set).
-    /// </summary>
-    public void ToggleSubscript()
-    {
-        if (_hfCaret is not null) { ToggleRunFlag(f => f.VerticalAlign == VerticalAlign.Subscript, (f, v) => f with { VerticalAlign = v ? VerticalAlign.Subscript : VerticalAlign.Baseline }); return; }
-        var cells = SelectionOrParagraphCells();
-        var allSub = cells.Count > 0 && cells.All(c => c.Fmt.VerticalAlign == VerticalAlign.Subscript);
-        ApplyRunFormatting(f => f with { VerticalAlign = allSub ? VerticalAlign.Baseline : VerticalAlign.Subscript });
-    }
+    /// <summary>Toggle subscript, replacing superscript when present.</summary>
+    public void ToggleSubscript() =>
+        ToggleRunFlag(f => f.VerticalAlign == VerticalAlign.Subscript,
+            (f, v) => f with { VerticalAlign = v ? VerticalAlign.Subscript : VerticalAlign.Baseline }, caretOnly: true);
 
     /// <summary>
     /// Set the highlight (background) colour of the selection. Pass null or empty to clear.
@@ -28949,8 +28944,14 @@ public sealed partial class DocumentView : Control
     /// </summary>
     public void ChangeSelectionCase(CaseKind kind)
     {
-        if (_hfCaret is not null || NormalizedSelection() is null)
+        if (_hfCaret is not null || NormalizedSelection() is not { } selection || IsEditingLocked)
             return;
+
+        if (TrackChangesEnabled || RestrictEditingPolicy.ShouldForceTrackChanges)
+        {
+            ApplyTrackedChangeCase(selection.Start, selection.End, kind);
+            return;
+        }
 
         ApplyRunFormattingToText(text => ChangeCase.Apply(text, kind));
     }
@@ -33767,71 +33768,54 @@ public sealed partial class DocumentView : Control
     /// </summary>
     private void ApplyRunFormattingToText(Func<string, string> textTransform)
     {
-        var sel = NormalizedSelection();
-        if (sel is { } s && s.Start.Block == s.End.Block)
+        if (IsEditingLocked)
+            return;
+
+        var commands = new List<IDocumentCommand>();
+
+        void AddParagraph(int index, Paragraph paragraph, int start, int end)
         {
-            // Single-block selection: transform only the selected character range.
-            var block = s.Start.Block;
-            if (_doc.Blocks[block] is not Paragraph p0 || !IsEditable(p0))
+            if (!IsEditable(paragraph))
                 return;
-            var a = s.Start.Offset;
-            var b = s.End.Offset;
-            _bus.Execute(new ReplaceParagraphRunsCommand(block, p =>
+
+            var cells = ParaCells(paragraph);
+            var from = Math.Clamp(start, 0, cells.Count);
+            var to = Math.Clamp(end, from, cells.Count);
+            if (to <= from)
+                return;
+
+            var original = new string(cells.Skip(from).Take(to - from).Select(c => c.Ch).ToArray());
+            var transformed = textTransform(original);
+            var length = Math.Min(original.Length, transformed.Length);
+            if (original.AsSpan(0, length).SequenceEqual(transformed.AsSpan(0, length)))
+                return;
+
+            commands.Add(new ReplaceParagraphRunsCommand(index, target =>
             {
-                var live = ParaCells(p);
-                var selectedText = new string(live.Skip(a).Take(b - a).Select(c => c.Ch).ToArray());
-                var transformed = textTransform(selectedText);
-                for (var i = 0; i < b - a && i < transformed.Length; i++)
-                    live[a + i] = live[a + i] with { Ch = transformed[i] };
-                SetRuns(p, live);
+                var live = ParaCells(target);
+                for (var i = 0; i < length && from + i < live.Count; i++)
+                    live[from + i] = live[from + i] with { Ch = transformed[i] };
+                SetRuns(target, live);
             }));
         }
-        else if (sel is { } ms && ms.Start.Block != ms.End.Block)
+
+        if (NormalizedSelection() is { } selection)
         {
-            // Multi-block selection: transform the selected portion of each paragraph in range.
-            // First block: from Start.Offset to end of paragraph.
-            // Interior blocks: entire paragraph.
-            // Last block: from start of paragraph to End.Offset.
-            for (var bi = ms.Start.Block; bi <= ms.End.Block && bi < _doc.Blocks.Count; bi++)
+            for (var index = selection.Start.Block; index <= selection.End.Block && index < _doc.Blocks.Count; index++)
             {
-                if (_doc.Blocks[bi] is not Paragraph para || !IsEditable(para))
-                    continue;
-
-                var blockIndex = bi; // capture for lambda
-                var isFirst = bi == ms.Start.Block;
-                var isLast  = bi == ms.End.Block;
-                var from    = isFirst ? ms.Start.Offset : 0;
-                // 'to' will be resolved inside the lambda against the live cell list length.
-                var toOffset = isLast ? ms.End.Offset : -1; // -1 = end of paragraph
-
-                _bus.Execute(new ReplaceParagraphRunsCommand(blockIndex, p =>
-                {
-                    var live = ParaCells(p);
-                    var effectiveTo = toOffset < 0 ? live.Count : Math.Min(toOffset, live.Count);
-                    var effectiveFrom = Math.Min(from, live.Count);
-                    if (effectiveTo <= effectiveFrom)
-                        return;
-                    var segText = new string(live.Skip(effectiveFrom).Take(effectiveTo - effectiveFrom).Select(c => c.Ch).ToArray());
-                    var transformed = textTransform(segText);
-                    for (var i = 0; i < effectiveTo - effectiveFrom && i < transformed.Length; i++)
-                        live[effectiveFrom + i] = live[effectiveFrom + i] with { Ch = transformed[i] };
-                    SetRuns(p, live);
-                }));
+                if (_doc.Blocks[index] is Paragraph paragraph)
+                    AddParagraph(index, paragraph,
+                        index == selection.Start.Block ? selection.Start.Offset : 0,
+                        index == selection.End.Block ? selection.End.Offset : int.MaxValue);
             }
         }
-        else if (CurrentParagraph() is { } paragraph && IsEditable(paragraph))
+        else if (CurrentParagraph() is { } paragraph)
         {
-            // No selection: transform the whole current paragraph.
-            _bus.Execute(new ReplaceParagraphRunsCommand(_caret.Block, p =>
-            {
-                var live = ParaCells(p);
-                var text = new string(live.Select(c => c.Ch).ToArray());
-                var transformed = textTransform(text);
-                for (var i = 0; i < live.Count && i < transformed.Length; i++)
-                    live[i] = live[i] with { Ch = transformed[i] };
-                SetRuns(p, live);
-            }));
+            // Keep the private helper's caret-paragraph fallback for callers without a range.
+            AddParagraph(_caret.Block, paragraph, 0, int.MaxValue);
         }
+
+        DocumentUndoGroupExecutor.Execute(_bus, commands, "Change Case");
     }
 
     /// <summary>Cycles text case: lower → Title Case → UPPER → lower.</summary>
@@ -33933,7 +33917,7 @@ public sealed partial class DocumentView : Control
         }
     }
 
-    private void ToggleRunFlag(Func<RunFormatting, bool> get, Func<RunFormatting, bool, RunFormatting> set)
+    private void ToggleRunFlag(Func<RunFormatting, bool> get, Func<RunFormatting, bool, RunFormatting> set, bool caretOnly = false)
     {
         if (IsEditingLocked) return;
         if ((_cellCaret is not null || SelectedCellRange is not null) && _nestedCaret is null)
@@ -34038,7 +34022,7 @@ public sealed partial class DocumentView : Control
             var caretFmt = _pendingRunFmt ?? ActiveFormatting(paragraph, _caret.Offset);
             var cells = ParaCells(paragraph);
             // Toggle: if ALL existing cells plus pending have the flag set → clear; else → set.
-            var allSetNow = get(caretFmt) && AllSet(cells, 0, cells.Count, get);
+            var allSetNow = get(caretFmt) && (caretOnly || AllSet(cells, 0, cells.Count, get));
             var newValue = !allSetNow;
             _pendingRunFmt = set(caretFmt, newValue);
             // No _bus.Execute here — existing paragraph text is NOT changed.

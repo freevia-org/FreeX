@@ -23,7 +23,7 @@ public sealed partial class MainWindowRibbonKeyTipTests
     }
 
     [Fact]
-    public void PivotContextualTabs_AppearDisappearWithPivotSelectionAndExposeJaJdKeyTips()
+    public void PivotContextualTabs_AppearDisappearWithPivotSelectionAndExposeJtJyKeyTips()
     {
         RunSta(() =>
         {
@@ -42,13 +42,13 @@ public sealed partial class MainWindowRibbonKeyTipTests
             harness.PivotFieldListPaneIsVisible.Should().BeTrue();
 
             harness.EnterKeyTipScope("TopLevel");
-            harness.OverlayBadgeTexts.Should().Contain(["JA", "JD"]);
+            harness.OverlayBadgeTexts.Should().Contain(["JT", "JY"]);
             harness.HandleKeyTip(Key.J);
-            harness.HandleKeyTip(Key.A);
+            harness.HandleKeyTip(Key.T);
 
             harness.SelectedRibbonTabHeader.Should().Be("PivotTable Analyze");
             harness.KeyTipScope.Should().Be("Commands");
-            harness.VisibleCommandKeyTips("R").Should().ContainSingle("Refresh");
+            harness.VisibleCommandKeyTips("F").Should().ContainSingle("Refresh");
 
             harness.SelectRange(20, 1, 20, 1);
             harness.RefreshViewport();
@@ -58,7 +58,7 @@ public sealed partial class MainWindowRibbonKeyTipTests
             harness.PivotFieldListPaneIsVisible.Should().BeFalse();
 
             harness.EnterKeyTipScope("TopLevel");
-            harness.OverlayBadgeTexts.Should().NotContain(["JA", "JD"]);
+            harness.OverlayBadgeTexts.Should().NotContain(["JT", "JY"]);
         });
     }
 
@@ -133,7 +133,7 @@ public sealed partial class MainWindowRibbonKeyTipTests
     }
 
     [Fact]
-    public void ContextualPivotKeyTips_WaitForJaBeforeSelectingAnalyzeTab()
+    public void ContextualPivotKeyTips_WaitForJtBeforeSelectingAnalyzeTab()
     {
         RunSta(() =>
         {
@@ -143,10 +143,10 @@ public sealed partial class MainWindowRibbonKeyTipTests
             harness.EnterKeyTipScope("TopLevel");
             harness.HandleKeyTip(Key.J);
 
-            harness.SelectedRibbonTabHeader.Should().NotBe("Draw", "visible JA/JD contextual keytips should keep J as a prefix");
+            harness.SelectedRibbonTabHeader.Should().NotBe("Draw", "visible JT/JY contextual keytips should keep J as a prefix");
             harness.KeyTipScope.Should().Be("TopLevel");
 
-            harness.HandleKeyTip(Key.A);
+            harness.HandleKeyTip(Key.T);
 
             harness.SelectedRibbonTabHeader.Should().Be("PivotTable Analyze");
             harness.KeyTipScope.Should().Be("Commands");
@@ -154,7 +154,7 @@ public sealed partial class MainWindowRibbonKeyTipTests
             harness.ShowPivotContextualTabs();
             harness.EnterKeyTipScope("TopLevel");
             harness.HandleKeyTip(Key.J);
-            harness.HandleKeyTip(Key.D);
+            harness.HandleKeyTip(Key.Y);
 
             harness.SelectedRibbonTabHeader.Should().Be("Design");
             harness.KeyTipScope.Should().Be("Commands");

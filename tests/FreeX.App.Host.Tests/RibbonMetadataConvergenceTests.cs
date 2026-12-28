@@ -28,8 +28,8 @@ public sealed class RibbonMetadataConvergenceTests
                 ("ChartDesignTab", "Chart Design", "JC", true),
                 ("ChartFormatTab", "Format", "JF", true),
                 ("TableDesignTab", "Table Design", "JT", true),
-                ("PivotTableAnalyzeTab", "PivotTable Analyze", "JA", true),
-                ("PivotTableDesignTab", "Design", "JD", true),
+                ("PivotTableAnalyzeTab", "PivotTable Analyze", "JT", true),
+                ("PivotTableDesignTab", "Design", "JY", true),
                 ("HelpTab", "Help", "Y", false));
     }
 

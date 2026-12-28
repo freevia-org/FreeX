@@ -382,7 +382,7 @@ internal static partial class XlsxPivotTableWriter
         return new XElement(workbookNs + "s", new XAttribute("v", item));
     }
 
-    private static (XDocument Document, int RecordCount) ToPivotCacheRecordsXml(
+    internal static (XDocument Document, int RecordCount) ToPivotCacheRecordsXml(
         PivotCacheModel cache,
         Workbook workbook,
         XNamespace workbookNs)

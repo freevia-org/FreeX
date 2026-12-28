@@ -254,9 +254,11 @@ internal static partial class XlsxPivotTableReader
             // OOXML CT_pivotTableDefinition spells grand-total visibility as rowGrandTotals / colGrandTotals
             // (both default true). Older FreeX saves used the non-schema showRowGrandTotals /
             // showColumnGrandTotals / showGrandTotals names, so fall back to those for backward compatibility.
-            ReadGrandTotal(root, "rowGrandTotals", "showRowGrandTotals") || ReadGrandTotal(root, "colGrandTotals", "showColumnGrandTotals"),
-            ReadGrandTotal(root, "rowGrandTotals", "showRowGrandTotals"),
-            ReadGrandTotal(root, "colGrandTotals", "showColumnGrandTotals"),
+            // OOXML rowGrandTotals is the Grand Total row at the bottom (FreeX ShowColumnGrandTotals) and
+            // colGrandTotals the Grand Total column at the right (FreeX ShowRowGrandTotals), as Excel writes them.
+            ReadGrandTotal(root, "colGrandTotals", "showRowGrandTotals") || ReadGrandTotal(root, "rowGrandTotals", "showColumnGrandTotals"),
+            ReadGrandTotal(root, "colGrandTotals", "showRowGrandTotals"),
+            ReadGrandTotal(root, "rowGrandTotals", "showColumnGrandTotals"),
             // R60-io-pivot-layout-6-1: the real OOXML wire format is the per-field x14 fillDownLabels
             // extension (read off whichever pivotField is actually on the row/col axis, same field
             // FindFirstPivotFieldElement resolves for subtotalTop below); prefer that, then fall back to
