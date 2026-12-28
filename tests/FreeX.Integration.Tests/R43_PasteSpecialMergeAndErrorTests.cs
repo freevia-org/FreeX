@@ -127,10 +127,11 @@ public sealed class R43_PasteSpecialMergeAndErrorTests
             new GridRange(source, source),
             [(source, sourceCell.Clone())],
             destination,
-            new PasteSpecialOptions(Operation: PasteSpecialOperation.Add));
+            new PasteSpecialOptions(Operation: PasteSpecialOperation.Add) { CombineFormulas = true, CombineSourceFormulas = true });
 
         var outcome = command.Apply(ctx);
         outcome.Success.Should().BeTrue(outcome.ErrorMessage);
+        sheet.GetCell(destination)!.FormulaText.Should().Be("5+(1/0)", "Excel keeps the pasted formula live");
 
         sheet.GetValue(destination).Should().Be(ErrorValue.DivByZero, "an error operand must propagate through Paste Special arithmetic like it does everywhere else in Excel");
     }
