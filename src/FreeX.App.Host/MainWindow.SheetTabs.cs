@@ -365,10 +365,12 @@ public partial class MainWindow
         refreshedTab.EditName = refreshedTab.Name;
         refreshedTab.IsRenaming = true;
         // Focus the name box now (as Excel does) so a name typed straight after Alt, H, O, R goes
-        // into it rather than into the active cell; TryFocus retries until the box is shown.
+        // into it rather than into the active cell. The queued attempt runs once the tab has
+        // re-rendered; TryFocus also retries on a timer until the box is shown.
         _renameEditorFocusAttempts = 0;
         GuardRenameEditorFocus();
         TryFocusRenamingSheetTabEditor();
+        Dispatcher.BeginInvoke(() => TryFocusRenamingSheetTabEditor(), DispatcherPriority.ContextIdle);
     }
 
     /// <summary>
