@@ -11,6 +11,8 @@ This log tracks focused functionality and rendering checks of the Avalonia FreeX
 
 ## Executed checks
 
+- Regional formula pointing and signature help cover comma and semicolon locales, quoted text, nested calls, and array constants.
+
 - 2026-12-28: Text to Columns warns before overwriting a destination formula even when its cached value is blank. Focused planner checks cover the warning and empty destinations. No WPF tests ran.
 
 - 2026-12-28: Chart layout measures custom label runs with their authored font sizes and emphasis before positioning labels. Focused layout and Avalonia rendering checks cover mixed-size multiline labels. Native Windows comparison remains open. No WPF tests ran.
