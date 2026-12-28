@@ -3,6 +3,7 @@ using System.Threading.Tasks;
 
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Documents;
 using Avalonia.Controls.Shapes;
 using Avalonia.Headless;
 using Avalonia.Media;
@@ -19,6 +20,40 @@ namespace FreeX.App.Avalonia.Tests;
 [Collection("AvaloniaHeadless")]
 public sealed class AvaloniaChartDataLabelStyleTests
 {
+    [Fact]
+    public async Task CustomLabelPreservesRichRunFormatting()
+    {
+        await Session.Dispatch(() =>
+        {
+            const string xml = """
+                <c:tx xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart"
+                      xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">
+                  <c:rich><a:p><a:r><a:rPr b="1"><a:solidFill><a:srgbClr val="D21428"/></a:solidFill></a:rPr><a:t>First</a:t></a:r>
+                    <a:br/><a:r><a:rPr i="1" u="sng"/><a:t>Last</a:t></a:r></a:p></c:rich>
+                </c:tx>
+                """;
+            var chart = new ChartModel
+            {
+                Type = ChartType.Column, ShowLegend = false,
+                PointDataLabelFormats = [new(0, 0, CustomTextXml: xml)]
+            };
+            var layout = ChartLayoutEngine.Layout(new ChartLayoutRequest
+            {
+                Chart = chart, Categories = ["A"],
+                Series = [new ChartSeriesData { SeriesIndex = 0, Values = [10] }],
+                PlotArea = new PlotRect(40, 35, 240, 150), TextMeasurer = new AvaloniaTextMeasurer()
+            });
+            var canvas = new AvaloniaChartRenderer(chart, WorkbookTheme.Office).Render(layout, 340, 250);
+            var label = canvas.Children.OfType<Canvas>().SelectMany(c => c.Children.OfType<TextBlock>())
+                .Single(text => text.Inlines?.OfType<Run>().Any(run => run.Text == "First") == true);
+            var runs = label.Inlines!.OfType<Run>().ToArray();
+            runs.Single(run => run.Text == "First").FontWeight.Should().Be(FontWeight.Bold);
+            ((ISolidColorBrush)runs.Single(run => run.Text == "First").Foreground!).Color.Should().Be(Color.FromRgb(210, 20, 40));
+            runs.Single(run => run.Text == "Last").FontStyle.Should().Be(FontStyle.Italic);
+            runs.Single(run => run.Text == "Last").TextDecorations.Should().BeSameAs(TextDecorations.Underline);
+        }, CancellationToken.None);
+    }
+
     [Fact]
     public async Task CustomLabelRendersDrawingMlLineBreaks()
     {
@@ -50,6 +85,39 @@ public sealed class AvaloniaChartDataLabelStyleTests
 
     private static readonly HeadlessUnitTestSession Session =
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(RibbonHeadlessApp).Assembly);
+
+    [Fact]
+    public void PdfExport_PreservesRichCustomLabelRuns()
+    {
+        var workbook = new Workbook("Rich label");
+        var sheet = workbook.AddSheet("Data");
+        sheet.PrintArea = GridRange.Parse("A1:H20", sheet.Id);
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new TextValue("Category"));
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 2), new TextValue("Value"));
+        sheet.SetCell(new CellAddress(sheet.Id, 2, 1), new TextValue("First"));
+        sheet.SetCell(new CellAddress(sheet.Id, 2, 2), new NumberValue(2));
+        sheet.Charts.Add(new ChartModel
+        {
+            Type = ChartType.Column, DataRange = GridRange.Parse("A1:B2", sheet.Id),
+            FirstRowIsHeader = true, FirstColIsCategories = true, ShowLegend = false,
+            PointDataLabelFormats = [new(0, 0, CustomTextXml: """
+                <c:tx xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart"
+                      xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">
+                  <c:rich><a:p><a:r><a:rPr b="1"/><a:t>BoldPart</a:t></a:r>
+                    <a:r><a:rPr i="1"/><a:t>ItalicPart</a:t></a:r></a:p></c:rich>
+                </c:tx>
+                """)],
+            Left = 150, Top = 60, Width = 360, Height = 240,
+        });
+        var printPlan = WorkbookExportPrintPlanner.CreatePlanFromPageSetup(workbook,
+            new WorkbookExportPrintIntent(WorkbookExportPrintScope.ActiveSheet, WorkbookExportPrintOutputKind.Pdf, 0),
+            WorkbookExportPrintSurface.MacOs);
+        var pdfPlan = PortablePdfExportPlanner.CreatePlan(printPlan, workbook);
+        var page = WorkbookPdfContentBuilder.BuildWithPageSetup(workbook, pdfPlan).Pages.Should().ContainSingle().Subject;
+        var texts = Flatten(page.Ops).OfType<PdfText>().ToArray();
+        texts.Should().ContainSingle(text => text.Text == "BoldPart" && text.Face == PdfFontFace.Bold);
+        texts.Should().ContainSingle(text => text.Text == "ItalicPart" && text.Face == PdfFontFace.Italic);
+    }
 
     [Fact]
     public void Render_UsesPointLabelStyleAndOmitsDeletedLabels()

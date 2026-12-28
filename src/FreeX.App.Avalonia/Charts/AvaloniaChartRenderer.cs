@@ -2839,14 +2839,18 @@ public sealed class AvaloniaChartRenderer
 
             // Point formats can use a larger font than the chart-wide setting. Recenter the label
             // around its layout anchor so the override grows in both directions instead of drifting.
+            var labelRuns = isFunnel ? null :
+                ChartAxisTitleRuns.ReadStyledDataLabel(pointFormat?.CustomTextXml, box.Text, _theme);
             var labelText = new TextBlock
             {
-                Text = box.Text,
+                Text = labelRuns is null ? box.Text : null,
                 FontFamily = ChartUiFontFamily,
                 FontSize = fontSize,
                 Foreground = textBrush,
                 TextAlignment = TextAlignment.Center,
             };
+            if (labelRuns is not null)
+                ChartAxisTitleRunRenderer.Apply(labelText, labelRuns, 1);
             // Chart layout already measured this label using the chart-wide font. Scale that
             // measured box for the point override instead of asking Avalonia's platform font
             // manager here; renderers also run in headless/capture contexts without one.
