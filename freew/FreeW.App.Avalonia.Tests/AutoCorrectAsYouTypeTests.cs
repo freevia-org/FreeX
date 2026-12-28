@@ -51,7 +51,7 @@ public sealed class AutoCorrectAsYouTypeTests
             table.Rows[0].Cells[0].Paragraphs[0].Formatting.ListKind.Should().Be(ListKind.None);
             table.Rows[0].Cells[0].PlainText.Should().Be("*");
             view.PlaceCaretInCell(0, 0, 1, 0, 0);
-            view.SimulateTextInputForTest("http://example.com ");
+            view.SimulateTextInputForTest("see http://example.com ");
             table.Rows[0].Cells[1].Paragraphs[0].Runs
                 .Should().Contain(r => r.HyperlinkUrl != null && r.Text == "http://example.com");
         }, CancellationToken.None);
