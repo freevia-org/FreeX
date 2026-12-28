@@ -4100,6 +4100,55 @@ public sealed partial class WorkbookSession : IDisposable
     }
 
     /// <summary>
+    /// Tab and Shift+Tab inside a table, with one cell selected, as in Excel: Tab in the table's last
+    /// column goes to the first column of the next row, and Tab in the last cell of the table (with
+    /// no total row) adds a table row and goes to its first cell. Shift+Tab in the first column goes
+    /// to the last column of the row above. Returns false where Tab moves as it does outside a table.
+    /// The caller checks that one cell is selected (Tab within a selected range cycles through it).
+    /// </summary>
+    public bool TryPlanTableTab(CellAddress current, bool forward, out CellAddress target)
+    {
+        target = current;
+        var sheet = Workbook.GetSheet(current.Sheet);
+        var table = sheet?.StructuredTables.FirstOrDefault(candidate => candidate.Range.Contains(current));
+        if (sheet is null || table is null)
+            return false;
+
+        var tableRange = table.Range;
+        var headerRow = (table.HeaderRowCount ?? 1) > 0 ? tableRange.Start.Row : (uint?)null;
+        var lastDataRow = table.TotalsRowShown && tableRange.End.Row > tableRange.Start.Row
+            ? tableRange.End.Row - 1
+            : tableRange.End.Row;
+        if (forward)
+        {
+            if (current.Col != tableRange.End.Col)
+                return false;
+            if (current.Row < tableRange.End.Row)
+            {
+                target = new CellAddress(current.Sheet, current.Row + 1, tableRange.Start.Col);
+                return true;
+            }
+            if (table.TotalsRowShown || current.Row != lastDataRow || current.Row >= CellAddress.MaxRow)
+                return false;
+
+            var grown = new GridRange(tableRange.Start, new CellAddress(current.Sheet, tableRange.End.Row + 1, tableRange.End.Col));
+            // The same growth as typing just below the table: the table's style draws the new row,
+            // so no cell formatting is written into it.
+            var result = ExecuteReviewCommand(new ResizeStructuredTableCommand(current.Sheet, table.Id, grown), current);
+            if (!result.Success)
+                return false;
+            target = new CellAddress(current.Sheet, current.Row + 1, tableRange.Start.Col);
+            return true;
+        }
+
+        if (current.Col != tableRange.Start.Col || current.Row <= tableRange.Start.Row ||
+            headerRow == current.Row)
+            return false;
+        target = new CellAddress(current.Sheet, current.Row - 1, tableRange.End.Col);
+        return true;
+    }
+
+    /// <summary>
     /// Ctrl+Shift+Enter: enters the typed formula as a legacy array formula over the selected
     /// range, as Excel does. The top-left cell holds the formula with the range's fixed extent, and
     /// the rest of the range is cleared for the array's results. Text that is not a formula is
@@ -7531,10 +7580,16 @@ public sealed partial class WorkbookSession : IDisposable
             return ToCommand(CellBorderPresetPlanner.GetDisplayName(preset), noBorderCommands);
         }
 
-        if (!CellBorderPresetPlanner.RequiresPerCellPlanning(preset))
-            return CreateApplyStyleCommand(range, CellBorderPresetPlanner.Plan(preset, range, range.Start, borderStyle, borderColor, borderThemeColor));
-
         var targetSheetIds = CurrentGroupedEditSheetIds();
+        if (!CellBorderPresetPlanner.RequiresPerCellPlanning(preset))
+        {
+            var uniform = CreateApplyStyleCommand(range, CellBorderPresetPlanner.Plan(preset, range, range.Start, borderStyle, borderColor, borderThemeColor));
+            var neighborClears = CreatePresetNeighborClearCommands(range, preset, targetSheetIds);
+            return neighborClears.Count == 0
+                ? uniform
+                : ToCommand(CellBorderPresetPlanner.GetDisplayName(preset), [uniform, .. neighborClears]);
+        }
+
         var commands = new List<IWorkbookCommand>();
         // r164 remediation, dense whole-sheet enumeration: same per-cell command explosion as
         // SetSelectedRangeDrawBorder above, for the presets that need per-cell planning.
@@ -7564,8 +7619,34 @@ public sealed partial class WorkbookSession : IDisposable
                     commands.Add(new ApplyStyleCommand(sheetId, new GridRange(address, address), diff));
             }
         }
+        else
+        {
+            commands.AddRange(CreatePresetNeighborClearCommands(range, preset, targetSheetIds));
+        }
 
         return ToCommand(CellBorderPresetPlanner.GetDisplayName(preset), commands);
+    }
+
+    /// <summary>
+    /// The neighbouring cells' facing borders that a border preset takes over (Excel keeps one
+    /// border per shared gridline). Runs before nothing else touches the neighbours, so it reads
+    /// their current borders.
+    /// </summary>
+    private List<IWorkbookCommand> CreatePresetNeighborClearCommands(
+        GridRange range,
+        CellBorderPreset preset,
+        IReadOnlyList<SheetId> targetSheetIds)
+    {
+        var commands = new List<IWorkbookCommand>();
+        foreach (var sheetId in targetSheetIds)
+        {
+            if (Workbook.GetSheet(sheetId) is not { } targetSheet)
+                continue;
+
+            foreach (var (address, diff) in CellBorderPresetPlanner.PlanPresetNeighborClears(Workbook, targetSheet, RemapRangeToSheet(range, sheetId), preset))
+                commands.Add(new ApplyStyleCommand(sheetId, new GridRange(address, address), diff));
+        }
+        return commands;
     }
 
     private IWorkbookCommand CreateMergeAndCenterCommand(

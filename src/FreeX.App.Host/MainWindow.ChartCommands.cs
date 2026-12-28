@@ -529,6 +529,36 @@ public partial class MainWindow
         ApplyChartLayoutDialogResult(caption, chart, ChartDataLabelsPlanner.Plan(dialog.Result));
     }
 
+    private void ShowChartDataLabelsDialogForSelection(ChartModel chart, ChartElementRef element)
+    {
+        if (GetSelectedChartOnCurrentSheet()?.Id != chart.Id)
+            return;
+
+        var series = element.SeriesIndex;
+        var point = element.PointIndex;
+        if (series < 0)
+        {
+            ShowChartDataLabelsDialog();
+            return;
+        }
+        if (series >= ChartTypeSupport.GetDataSeriesCount(chart))
+            return;
+        if (point >= ChartTypeSupport.GetDataPointCount(chart))
+            return;
+
+        var initial = point >= 0
+            ? ChartPointDataLabelsPlanner.Read(chart, series, point)
+            : ChartSeriesDataLabelsPlanner.Read(chart, series);
+        var dialog = new ChartDataLabelsDialog(initial) { Owner = this };
+        if (dialog.ShowDialog() != true)
+            return;
+
+        var options = point >= 0
+            ? ChartPointDataLabelsPlanner.Plan(chart, series, point, dialog.Result)
+            : ChartSeriesDataLabelsPlanner.Plan(chart, series, dialog.Result);
+        ApplyChartLayoutDialogResult(ChartWorkflowCaption(ChartWorkflowCommandCatalog.FormatDataLabels), chart, options);
+    }
+
     private void ChartDataLabelPositionBtn_Click(object sender, RoutedEventArgs e)
     {
         ShowChartDataLabelsDialog();

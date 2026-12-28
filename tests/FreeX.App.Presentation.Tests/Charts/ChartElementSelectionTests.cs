@@ -49,6 +49,22 @@ public sealed class ChartElementSelectionTests
         options.PointDataLabelFormats!.Should().ContainSingle(f => f.SeriesIndex == 1 && f.PointIndex == 1 && f.FontSize == 17);
         options.PointDataLabelFormats!.Should().ContainSingle(f => f.SeriesIndex == 0 && f.PointIndex == 0 && f.FontSize == 12);
         options.SeriesDataLabelFormats.Should().BeNull();
+        options.DataLabelFontSize.Should().BeNull("individual label formatting must not change chart defaults");
+    }
+
+    [Fact]
+    public void SeriesLabelDialog_PreservesOtherSeriesAndPointOverrides()
+    {
+        var (chart, _, _) = Build(ChartType.Column, c => c.ShowDataLabels = true);
+        chart.SeriesDataLabelFormats.Add(new ChartSeriesDataLabelFormat(0, FontSize: 12));
+        chart.PointDataLabelFormats.Add(new ChartPointDataLabelFormat(1, 1, FontSize: 13));
+        var current = ChartSeriesDataLabelsPlanner.Read(chart, 1);
+        var options = ChartSeriesDataLabelsPlanner.Plan(chart, 1, current with { FontSize = 17 });
+
+        options.SeriesDataLabelFormats!.Should().ContainSingle(f => f.SeriesIndex == 1 && f.FontSize == 17);
+        options.SeriesDataLabelFormats.Should().ContainSingle(f => f.SeriesIndex == 0 && f.FontSize == 12);
+        options.PointDataLabelFormats.Should().BeNull();
+        options.DataLabelFontSize.Should().BeNull();
     }
 
     private static readonly PlotRect Inset = new(50, 40, 300, 200);

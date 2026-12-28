@@ -42,6 +42,7 @@ public sealed partial class NativeJsonAdapter
                 BlankDisplayMode = chartDto.BlankDisplayMode,
                 ShowDataLabelsOverMaximum = chartDto.ShowDataLabelsOverMaximum,
                 AutoTitleDeleted = chartDto.AutoTitleDeleted,
+                AutoTitleKept = chartDto.AutoTitleKept,
                 ShowDataInHiddenRowsAndColumns = chartDto.ShowDataInHiddenRowsAndColumns,
                 Protection = chartDto.Protection,
                 PrintSettings = chartDto.PrintSettings,

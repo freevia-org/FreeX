@@ -7,7 +7,7 @@ namespace FreeW.App.Avalonia.Tests;
 public sealed class NumericCitationInsertionTests
 {
     [Fact]
-    public void InsertCitation_VancouverUsesSharedSourceOrderNumber()
+    public void InsertCitation_VancouverNumbersFirstCitationAsOne()
     {
         var first = new Source { Tag = "Ada1843", Author = "Ada Lovelace", Title = "Notes", Year = "1843" };
         var second = new Source { Tag = "Tur1936", Author = "Alan Turing", Title = "Computable Numbers", Year = "1936" };
@@ -23,7 +23,7 @@ public sealed class NumericCitationInsertionTests
         view.InsertCitation(second);
 
         var text = view.Document.Blocks.OfType<Paragraph>().Single().PlainText;
-        text.Should().Contain("[2]");
+        text.Should().Contain("[1]");
         text.Should().NotContain("[Turing]");
         view.Document.Blocks.OfType<Paragraph>().Single().Runs
             .Select(run => run.ComplexField?.Keyword)
@@ -31,7 +31,7 @@ public sealed class NumericCitationInsertionTests
     }
 
     [Fact]
-    public void UpdateFields_VancouverCitationFieldRenumbersAfterSourceOrderChanges()
+    public void UpdateFields_VancouverCitationFieldUsesCitationOrder()
     {
         var first = new Source { Tag = "Ada1843", Author = "Ada Lovelace", Title = "Notes", Year = "1843" };
         var second = new Source { Tag = "Tur1936", Author = "Alan Turing", Title = "Computable Numbers", Year = "1936" };

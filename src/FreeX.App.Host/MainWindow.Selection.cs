@@ -1024,6 +1024,15 @@ public partial class MainWindow
             return;
         }
 
+        // Tab in a table wraps to the next row, and in the table's last cell adds a row (Excel).
+        if (moveOnly && e.Key == Key.Tab && _selectionMode == ExcelSelectionMode.Normal &&
+            TryMoveWithinTableOnTab(current, forward: !shiftHeld) is { } tableTarget)
+        {
+            EnsureCellVisible(tableTarget);
+            e.Handled = true;
+            return;
+        }
+
         // Arrow/Tab/Enter navigation on a protected sheet must SKIP a locked cell it would
         // otherwise land the active cell on (when "Select locked cells" is unchecked), stepping
         // further in the same direction of travel until a selectable cell is found -- matching
@@ -1207,6 +1216,7 @@ public partial class MainWindow
         FocusSheetGridIfNeeded();
         RefreshToolbarAfterSelectionChange();
         RefreshStatusBar();
+        RefreshDvInputMessage();
     }
 
     private void ScrollActiveCellIntoView()

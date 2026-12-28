@@ -5,6 +5,24 @@ namespace FreeX.App.Host.Tests;
 
 public sealed class ChartCommandSourceTests
 {
+    [Fact]
+    public void WpfSelectedDataLabelMoreOptions_RoutesToPointOrSeriesPlanner()
+    {
+        var selection = ReadHostSourceFile("MainWindow.ChartElementSelection.cs");
+        var commands = ReadHostSourceFile("MainWindow.ChartCommands.cs");
+        selection.Should().Contain("ShowChartDataLabelsDialogForSelection(chart, element)");
+        var start = commands.IndexOf("private void ShowChartDataLabelsDialogForSelection(", StringComparison.Ordinal);
+        var end = commands.IndexOf("private void ChartDataLabelPositionBtn_Click(", start, StringComparison.Ordinal);
+        start.Should().BeGreaterThanOrEqualTo(0);
+        end.Should().BeGreaterThan(start);
+        var scoped = commands[start..end];
+        scoped.Should().Contain("ChartPointDataLabelsPlanner.Read(chart, series, point)");
+        scoped.Should().Contain("ChartPointDataLabelsPlanner.Plan(chart, series, point, dialog.Result)");
+        scoped.Should().Contain("ChartSeriesDataLabelsPlanner.Read(chart, series)");
+        scoped.Should().Contain("ChartSeriesDataLabelsPlanner.Plan(chart, series, dialog.Result)");
+        scoped.Should().Contain("ShowChartDataLabelsDialog();");
+    }
+
 
     [Fact]
     public void ChartHandlers_RouteThroughExpectedDialogsCommandsAndDeferredPath()

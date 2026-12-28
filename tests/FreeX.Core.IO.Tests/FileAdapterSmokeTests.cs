@@ -12050,7 +12050,7 @@ public partial class FileAdapterSmokeTests
     }
 
     [Fact]
-    public void XlsxAdapter_Save_DropsUnsupportedComboSeriesMarkersPackagePart()
+    public void XlsxAdapter_Save_KeepsComboLineSeriesMarkerPackagePart()
     {
         var workbook = new Workbook("ChartUnsupportedComboMarkerPackageSave");
         var sheet = workbook.AddSheet("Sheet1");
@@ -12092,7 +12092,13 @@ public partial class FileAdapterSmokeTests
         var chartXml = LoadPackageXml(archive.GetEntry("xl/charts/chart1.xml")!);
         XNamespace chartNs = "http://schemas.openxmlformats.org/drawingml/2006/chart";
 
-        chartXml.Descendants(chartNs + "marker").Should().BeEmpty();
+        // A combo chart's line series keeps its marker in the lineChart group, as Excel writes it
+        // (without one Excel draws default markers).
+        var marker = chartXml.Descendants(chartNs + "lineChart").Single()
+            .Element(chartNs + "ser")!.Element(chartNs + "marker");
+        marker.Should().NotBeNull();
+        marker!.Element(chartNs + "symbol")!.Attribute("val")!.Value.Should().Be("circle");
+        chartXml.Descendants(chartNs + "barChart").Descendants(chartNs + "marker").Should().BeEmpty();
     }
 
     [Fact]
@@ -22527,7 +22533,7 @@ public partial class FileAdapterSmokeTests
             ShowRowStripes = true,
             NativeAttributes = new Dictionary<string, string>
             {
-                ["headerRowDxfId"] = "2",
+                ["dataCellStyle"] = "Normal",
                 ["invalid table attr"] = "skip"
             },
             NativeAutoFilterAttributes = new Dictionary<string, string>
@@ -22571,7 +22577,7 @@ public partial class FileAdapterSmokeTests
 
         using var archive = new ZipArchive(saved, ZipArchiveMode.Read);
         var tableXml = LoadPackageXml(archive.GetEntry("xl/tables/table1.xml")!).ToString(System.Xml.Linq.SaveOptions.DisableFormatting);
-        tableXml.Should().Contain("headerRowDxfId=\"2\"");
+        tableXml.Should().Contain("dataCellStyle=\"Normal\"");
         tableXml.Should().NotContain("customAutoFilterFlag=\"keep\"");
         tableXml.Should().Contain("pivot=\"0\"");
         tableXml.Should().Contain("uniqueName=\"CategoryNative\"");

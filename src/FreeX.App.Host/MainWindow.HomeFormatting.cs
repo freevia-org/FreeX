@@ -776,6 +776,21 @@ private MergeCellContentChoice ShowMergeCellsContentWarningDialog(MergeCellConte
             title,
             _workbook);
 
+        // Excel keeps one border per shared gridline: the cells just outside the selection lose
+        // the facing border on each side the preset draws.
+        var neighborClears = new List<IWorkbookCommand>();
+        foreach (var sheetId in targetSheetIds)
+        {
+            if (_workbook.GetSheet(sheetId) is not { } sheet)
+                continue;
+            foreach (var range in ranges)
+            foreach (var (address, diff) in CellBorderPresetPlanner.PlanNeighborClearsForDiff(
+                         _workbook, sheet, GroupedSheetRangePlanner.RemapRangeToSheet(range, sheetId), createDiff))
+                neighborClears.Add(new ApplyStyleCommand(sheetId, new GridRange(address, address), diff));
+        }
+        if (neighborClears.Count > 0)
+            command = new CompositeWorkbookCommand(title, [command, .. neighborClears]);
+
         if (!TryExecuteCommand(command, title))
             return;
 
