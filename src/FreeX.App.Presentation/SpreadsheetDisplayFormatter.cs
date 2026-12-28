@@ -233,6 +233,9 @@ public static class SpreadsheetDisplayFormatter
         var timeText = date.ToString(format.LongTimePattern, culture ?? CultureInfo.CurrentCulture);
         var hasTime = Math.Abs(serial - Math.Floor(serial)) > 1e-9;
         text = serial < 1 ? timeText : hasTime ? dateText + " " + timeText : dateText;
+        // ICU (Linux, macOS) puts a narrow no-break space before AM/PM in en-US; Excel shows a
+        // plain space, and text edited from the formula bar must parse back as a date.
+        text = text.Replace('\u202F', ' ').Replace('\u00A0', ' ');
         return true;
     }
 

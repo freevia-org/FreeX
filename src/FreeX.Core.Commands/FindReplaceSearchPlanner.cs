@@ -111,7 +111,10 @@ internal static class FindReplaceSearchPlanner
             var culture = CultureInfo.CurrentCulture;
             var date = serialDate.ToString(culture.DateTimeFormat.ShortDatePattern, culture);
             var time = serialDate.ToString(culture.DateTimeFormat.LongTimePattern, culture);
-            return value < 1 ? time : hasTime ? date + " " + time : date;
+            var text = value < 1 ? time : hasTime ? date + " " + time : date;
+            // ICU (Linux, macOS) puts a narrow no-break space before AM/PM in en-US; Excel shows a
+            // plain space, and replaced text must parse back as a date.
+            return text.Replace('\u202F', ' ').Replace('\u00A0', ' ');
         }
 
         var pattern = value < 1 ? "h:mm:ss AM/PM" : hasTime ? "m/d/yyyy h:mm:ss AM/PM" : "m/d/yyyy";
