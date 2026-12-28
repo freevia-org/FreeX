@@ -328,8 +328,55 @@ public sealed class ExcelMadeWorkbookResaveParityTests
             var fontId = int.Parse(styles.Element(Ns + "cellXfs")!.Elements(Ns + "xf").ElementAt(s).Attribute("fontId")!.Value, System.Globalization.CultureInfo.InvariantCulture);
             var color = styles.Element(Ns + "fonts")!.Elements(Ns + "font").ElementAt(fontId).Element(Ns + "color")!;
 
-            color.Attribute("theme")?.Value.Should().Be("10");
+            color.Attribute("theme")!.Value.Should().Be("10");
             color.Attribute("rgb").Should().BeNull();
         }
+    }
+
+    // ClosedXML writes Calibri as font 0 and gives the sheet its real default through a
+    // whole-sheet column carrier with a fixed width. Excel then shows Normal as Calibri and sizes
+    // every column to the carrier's width instead of its own default.
+    [Fact]
+    public void DefaultFormat_IsFormatZeroAndColumnsKeepExcelsDefaultWidth()
+    {
+        var (_, saved) = LoadEditAndSave();
+        using (saved)
+        {
+            ReadPart(saved, "xl/worksheets/sheet1.xml").Root!.Element(Ns + "cols")
+                .Should().BeNull("the source sheet has no column of its own");
+
+            var styles = ReadPart(saved, "xl/styles.xml").Root!;
+            var font0 = styles.Element(Ns + "fonts")!.Elements(Ns + "font").First();
+            font0.Element(Ns + "name")!.Attribute("val")!.Value.Should().Be("Aptos Narrow");
+            styles.Element(Ns + "cellXfs")!.Elements(Ns + "xf").First().Attribute("fontId")!.Value.Should().Be("0");
+
+            var normalXfId = int.Parse(styles.Element(Ns + "cellStyles")!.Elements(Ns + "cellStyle")
+                .Single(style => (string?)style.Attribute("name") == "Normal").Attribute("xfId")!.Value, System.Globalization.CultureInfo.InvariantCulture);
+            styles.Element(Ns + "cellStyleXfs")!.Elements(Ns + "xf").ElementAt(normalXfId).Attribute("fontId")!.Value.Should().Be("0");
+        }
+    }
+
+    [Fact]
+    public void DefaultFormat_NewWorkbook_IsFormatZeroWithoutAColumnCarrier()
+    {
+        var workbook = new Workbook("DefaultFormat");
+        var sheet = workbook.AddSheet("S1");
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 1), Cell.FromValue(new TextValue("x")));
+        sheet.ColumnWidths[3] = 20;
+
+        using var saved = new MemoryStream();
+        new XlsxFileAdapter().Save(workbook, saved);
+        saved.Position = 0;
+
+        var cols = ReadPart(saved, "xl/worksheets/sheet1.xml").Root!.Element(Ns + "cols")!.Elements(Ns + "col").ToList();
+        cols.Should().ContainSingle("only the column with its own width is written");
+        cols[0].Attribute("min")!.Value.Should().Be("3");
+        var font0 = ReadPart(saved, "xl/styles.xml").Root!.Element(Ns + "fonts")!.Elements(Ns + "font").First();
+        font0.Element(Ns + "name")!.Attribute("val")!.Value.Should().Be(workbook.GetStyle(StyleId.Default).FontName);
+
+        saved.Position = 0;
+        var reloaded = new XlsxFileAdapter().Load(saved);
+        reloaded.GetSheetAt(0).ColumnWidths.Keys.Should().Equal(3u);
+        reloaded.GetStyle(reloaded.GetSheetAt(0).GetEffectiveStyleId(1, 1)).FontName.Should().Be(workbook.GetStyle(StyleId.Default).FontName);
     }
 }
