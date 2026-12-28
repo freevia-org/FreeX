@@ -9,6 +9,24 @@ namespace FreeX.App.Presentation.Tests.Charts;
 
 public sealed class ChartFormatPanePlannerTests
 {
+    [Theory]
+    [InlineData(ChartType.Column, ChartElementKind.CategoryAxisTitle, true)]
+    [InlineData(ChartType.Column, ChartElementKind.ValueAxisTitle, false)]
+    [InlineData(ChartType.Bar, ChartElementKind.CategoryAxisTitle, false)]
+    [InlineData(ChartType.Bar, ChartElementKind.ValueAxisTitle, true)]
+    public void SelectedAxisTitleEdit_UsesThePhysicalAxisWithoutChangingOtherTitles(
+        ChartType type, ChartElementKind kind, bool horizontal)
+    {
+        var chart = Column();
+        chart.Type = type;
+        var element = new ChartElementRef(kind);
+        var options = ChartFormatPanePlanner.Plan(chart, element, ChartFormatPanePlanner.RowText, "Edited")!;
+        (horizontal ? options.XAxisTitle : options.YAxisTitle).Should().Be("Edited");
+        (horizontal ? options.YAxisTitle : options.XAxisTitle).Should().BeNull();
+        options.Title.Should().BeNull();
+        options.SecondaryAxisTitle.Should().BeNull();
+    }
+
     [Fact]
     public void SecondaryAxisTitleEdit_DoesNotChangeOtherTitles()
     {
