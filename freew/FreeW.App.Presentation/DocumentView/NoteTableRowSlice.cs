@@ -6,8 +6,10 @@ namespace FreeW.App.Presentation.DocumentView;
 public sealed record NoteTableRowSlice(Table Source, int FirstRow, int RowCount)
 {
     public int SourceEnd { get; init; }
+    public IReadOnlyList<NoteTableCellRange>? CellRanges { get; init; }
+    public bool IsPartial { get; init; }
 
-    public Table CreateTable()
+    public Table CreateTable(Func<NoteTableCellRange, IReadOnlyList<Paragraph>>? project = null)
     {
         var table = new Table
         {
@@ -22,7 +24,33 @@ public sealed record NoteTableRowSlice(Table Source, int FirstRow, int RowCount)
             AutoFit = Source.AutoFit
         };
         table.ColumnWidthsPt.AddRange(Source.ColumnWidthsPt);
-        table.Rows.AddRange(Source.Rows.Skip(FirstRow).Take(RowCount));
+        if (!IsPartial || CellRanges is null || project is null)
+            table.Rows.AddRange(Source.Rows.Skip(FirstRow).Take(RowCount));
+        else
+        {
+            var sourceRow = Source.Rows[FirstRow];
+            var row = new TableRow { GridBefore = sourceRow.GridBefore, GridAfter = sourceRow.GridAfter };
+            for (var i = 0; i < sourceRow.Cells.Count; i++)
+            {
+                var source = sourceRow.Cells[i];
+                var cell = new TableCell
+                {
+                    ShadingColorHex = source.ShadingColorHex, WidthPt = source.WidthPt, GridSpan = source.GridSpan,
+                    VerticalMerge = source.VerticalMerge, VerticalAlignment = source.VerticalAlignment,
+                    Margins = source.Margins, Borders = source.Borders, TextDirection = source.TextDirection,
+                    WrapText = source.WrapText, FitText = source.FitText
+                };
+                cell.Paragraphs.AddRange(project(CellRanges[i]));
+                if (cell.Paragraphs.Count == 0) cell.Paragraphs.Add(new Paragraph());
+                row.Cells.Add(cell);
+            }
+            table.Rows.Add(row);
+        }
         return table;
     }
+}
+
+public readonly record struct NoteTableCellRange(int Start, int End)
+{
+    public string Text { get; init; } = string.Empty;
 }

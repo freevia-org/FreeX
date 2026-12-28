@@ -11639,7 +11639,7 @@ public sealed partial class DocumentView : Control
         _footnoteBandHeightByPage.Clear();
         _footnoteContinuationByBodyPage.Clear();
         if (_doc.Footnotes.Count == 0) return;
-        var projectFragment = CreateNoteFragmentProjector();
+        var projectFragment = CreateNoteFragmentProjector(trackSources: false);
 
         // Group footnote ids by the page hosting their reference (using first-pass placed positions).
         var byPage = new Dictionary<int, List<int>>();
@@ -11680,7 +11680,7 @@ public sealed partial class DocumentView : Control
                     FontFamily = layout.FontFamily
                 }).WidthIncludingTrailingWhitespace,
                 measureFragment: fragment => fragment.TableSlice is { } slice
-                    ? LayoutNoteStory(fragment.Label ?? string.Empty, [slice.CreateTable()], 0, 0, geometry.Width, false)
+                    ? LayoutNoteStory(fragment.Label ?? string.Empty, [CreateContinuationTable(fragment, slice, projectFragment)], 0, 0, geometry.Width, false)
                     : LayoutNoteContentCore(fragment.Label ?? string.Empty, projectFragment(fragment), 0, 0, geometry.Width, emitItems: false),
                 includeRun: run => CurrentReviewDisplayPolicy.RevisionDecision(run.Revision).IsTextVisible,
                 displayText: ResolveNoteRunDisplayText,
@@ -12206,7 +12206,15 @@ public sealed partial class DocumentView : Control
         return _surfacePlan.PageIndexFromPageSpaceY(pageSpaceY);
     }
 
-    private Func<DocumentFootnoteContinuationFragment, IReadOnlyList<Paragraph>> CreateNoteFragmentProjector()
+    private static Table CreateContinuationTable(DocumentFootnoteContinuationFragment fragment, NoteTableRowSlice slice,
+        Func<DocumentFootnoteContinuationFragment, IReadOnlyList<Paragraph>> project) =>
+        slice.CreateTable(range => project(fragment with
+        {
+            SourceOffset = range.Start, Text = range.Text, BoundarySeparator = string.Empty,
+            EndsNote = true, TableSlice = null
+        }));
+
+    private Func<DocumentFootnoteContinuationFragment, IReadOnlyList<Paragraph>> CreateNoteFragmentProjector(bool trackSources = true)
     {
         var sourceByNote = new Dictionary<int, List<(string Text, RunFormatting Format, Equation? Equation, Run? Source)>>();
         var paragraphsByNote = new Dictionary<int, List<(int Start, Paragraph Paragraph)>>();
@@ -12266,7 +12274,7 @@ public sealed partial class DocumentView : Control
                         var run = Run.FromEquation(equation);
                         run.Formatting = span.Format;
                         paragraphResult.Runs.Add(run);
-                        if (span.Source is { } source)
+                        if (trackSources && span.Source is { } source)
                             _noteProjectedRunSources[run] = source;
                     }
                     else
@@ -12284,7 +12292,7 @@ public sealed partial class DocumentView : Control
                                 Ruby = span.Source?.Text == span.Text ? span.Source.Ruby?.Clone() : null
                             };
                             paragraphResult.Runs.Add(run);
-                            if (span.Source is { } source)
+                            if (trackSources && span.Source is { } source)
                                 _noteProjectedRunSources[run] = source;
                         }
                     }
@@ -12343,7 +12351,7 @@ public sealed partial class DocumentView : Control
                     if (!firstFragment)
                         y += FootnoteInterNoteSpacing;
                     y = fragment.TableSlice is { } slice
-                        ? LayoutNoteStory(fragment.Label ?? string.Empty, [slice.CreateTable()], geometry.Left, y, geometry.Width, true)
+                        ? LayoutNoteStory(fragment.Label ?? string.Empty, [CreateContinuationTable(fragment, slice, fragmentParagraphs)], geometry.Left, y, geometry.Width, true)
                         : LayoutNoteContent(fragment.Label ?? string.Empty, fragmentParagraphs(fragment), geometry.Left, y, geometry.Width);
                     firstFragment = false;
                 }
@@ -24414,7 +24422,7 @@ public sealed partial class DocumentView : Control
         }
         // A permission-range insertion must not run AutoCorrect, which can edit text
         // before the authorized caret position.
-        if (IsEditingLocked && TryInsertPermissionRangeText(e.Text))
+        if (IsEditingLocked && TryEditPermissionRange(e.Text))
         {
             e.Handled = true;
             return;
@@ -24770,6 +24778,16 @@ public sealed partial class DocumentView : Control
             e.Handled = true;
             return;
         }
+        // Route only unmodified deletion gestures through the range check. The ordinary
+        // mutation gate below still rejects all other protected editing commands.
+        if (IsEditingLocked && e.KeyModifiers == KeyModifiers.None
+            && e.Key is Key.Back or Key.Delete
+            && TryEditPermissionRange("", deleteBackward: e.Key == Key.Back))
+        {
+            e.Handled = true;
+            return;
+        }
+
         if (IsEditingLocked
             && input.IsEditingMutation
             && !isFormFieldTab
@@ -25116,7 +25134,7 @@ public sealed partial class DocumentView : Control
 
     public void InsertText(string text)
     {
-        if (IsEditingLocked && TryInsertPermissionRangeText(text))
+        if (IsEditingLocked && TryEditPermissionRange(text))
             return;
         if (IsWholeBodyTableSelection || IsTableBoundaryBodySelection)
         {
@@ -26634,6 +26652,8 @@ public sealed partial class DocumentView : Control
 
     internal void Backspace()
     {
+        if (IsEditingLocked && TryEditPermissionRange("", deleteBackward: true))
+            return;
         if (IsWholeBodyTableSelection) { DeleteSelection(); return; }
         if (_nestedCaret is not null && (TryDeleteLegacyFieldText(backward: true) || TryBackspaceContentControlText())
             || EditNestedText(string.Empty, backward: true, delete: true))
@@ -26797,6 +26817,8 @@ public sealed partial class DocumentView : Control
 
     private void DeleteForward()
     {
+        if (IsEditingLocked && TryEditPermissionRange("", deleteBackward: false))
+            return;
         if (IsWholeBodyTableSelection) { DeleteSelection(); return; }
         if (_nestedCaret is not null && (TryDeleteLegacyFieldText(backward: false) || TryDeleteForwardContentControlText())
             || EditNestedText(string.Empty, delete: true))
@@ -33081,6 +33103,8 @@ public sealed partial class DocumentView : Control
 
     public bool TryDeleteSelection()
     {
+        if (IsEditingLocked && TryEditPermissionRange("", selectionOnly: true))
+            return true;
         if (IsEditingLocked)
             return false;
 
