@@ -64,6 +64,15 @@ public partial class MainWindow
                     }
                 }
                 break;
+            case ChartElementFormatTarget.SurfaceBand:
+                if (element.BandIndex >= 0)
+                {
+                    var dialog = new ChartSurfaceBandFormatDialog(chart, element) { Owner = this };
+                    if (dialog.ShowDialog() == true && dialog.Result is { } options)
+                        ApplyChartLayoutDialogResult(ChartElementCommandPlanner.Describe(element)
+                            .Resolve(UiText.Get, UiText.Format), chart, options);
+                }
+                break;
             case ChartElementFormatTarget.DataLabels:
                 ShowChartDataLabelsDialogForSelection(chart, element);
                 break;

@@ -628,10 +628,17 @@ public static class ChartFormatPanePlanner
 
     private static ChartLayoutOptions? PlanSurfaceBandFormat(ChartModel chart, ChartElementRef element, string rowId, string value)
     {
-        if (element.Kind != ChartElementKind.SurfaceBand || element.BandIndex is < 0 or >= 48)
-            return null;
+        return TryPlanSurfaceBandEdits(chart, element, [(rowId, value)], out var options) ? options : null;
+    }
 
-        value = value.Trim();
+    /// <summary>Stages multiple edits to one band without changing the chart. Null options mean no change.</summary>
+    public static bool TryPlanSurfaceBandEdits(ChartModel chart, ChartElementRef element,
+        IEnumerable<(string RowId, string Value)> edits, out ChartLayoutOptions? options)
+    {
+        options = null;
+        if (element.Kind != ChartElementKind.SurfaceBand || element.BandIndex is < 0 or >= 48)
+            return false;
+
         var original = chart.SurfaceBandFormats.FirstOrDefault(band => band.Index == element.BandIndex)?.Format;
         var format = new ChartSurfaceFormatModel
         {
@@ -643,42 +650,47 @@ public static class ChartFormatPanePlanner
             BorderThickness = original?.BorderThickness,
         };
 
-        switch (rowId)
+        foreach (var (rowId, rawValue) in edits)
         {
-            case RowSurfaceBandFillColor:
-                CellColor? fill = null;
-                if (value.Length > 0 && !ColorInputParser.TryParseOptionalHexColor(value, out fill))
-                    return null;
-                format.FillColor = fill;
-                format.FillThemeColor = null;
-                if (fill is not null)
-                    format.NoFill = false;
-                break;
-            case RowSurfaceBandNoFill:
-                format.NoFill = string.Equals(value, "true", StringComparison.OrdinalIgnoreCase);
-                if (format.NoFill)
-                {
-                    format.FillColor = null;
+            var value = rawValue.Trim();
+            switch (rowId)
+            {
+                case RowSurfaceBandFillColor:
+                    CellColor? fill = null;
+                    if (value.Length > 0 && !ColorInputParser.TryParseOptionalHexColor(value, out fill))
+                        return false;
+                    format.FillColor = fill;
                     format.FillThemeColor = null;
-                }
-                break;
-            case RowSurfaceBandBorderColor:
-                CellColor? border = null;
-                if (value.Length > 0 && !ColorInputParser.TryParseOptionalHexColor(value, out border))
-                    return null;
-                format.BorderColor = border;
-                format.BorderThemeColor = null;
-                break;
-            case RowSurfaceBandBorderWidth:
-                if (value.Length == 0)
-                    format.BorderThickness = null;
-                else if (TryNumber(value, 0, 10, out var width))
-                    format.BorderThickness = width;
-                else
-                    return null;
-                break;
-            default:
-                return null;
+                    if (fill is not null)
+                        format.NoFill = false;
+                    break;
+                case RowSurfaceBandNoFill:
+                    format.NoFill = string.Equals(value, "true", StringComparison.OrdinalIgnoreCase);
+                    if (format.NoFill)
+                    {
+                        format.FillColor = null;
+                        format.FillThemeColor = null;
+                    }
+                    break;
+                case RowSurfaceBandBorderColor:
+                    CellColor? border = null;
+                    if (value.Length > 0 && !ColorInputParser.TryParseOptionalHexColor(value, out border))
+                        return false;
+                    format.BorderColor = border;
+                    format.BorderThemeColor = null;
+                    break;
+                case RowSurfaceBandBorderWidth:
+                    if (value.Length == 0)
+                        format.BorderThickness = null;
+                    else if (TryNumber(value, 0, 10, out var width))
+                        format.BorderThickness = width;
+                    else
+                        return false;
+                    break;
+                default:
+                    return false;
+            }
+
         }
 
         if (original is not null &&
@@ -689,12 +701,12 @@ public static class ChartFormatPanePlanner
             original.BorderThemeColor == format.BorderThemeColor &&
             original.BorderThickness == format.BorderThickness)
         {
-            return null;
+            return true;
         }
         if (original is null && !format.NoFill && format.FillColor is null && format.FillThemeColor is null &&
             format.BorderColor is null && format.BorderThemeColor is null && format.BorderThickness is null)
         {
-            return null;
+            return true;
         }
 
         var formats = chart.SurfaceBandFormats.Where(band => band.Index != element.BandIndex).ToList();
@@ -702,7 +714,8 @@ public static class ChartFormatPanePlanner
             format.BorderColor is not null || format.BorderThemeColor is not null || format.BorderThickness is not null)
             formats.Add(new ChartSurfaceBandFormatModel(element.BandIndex, format));
 
-        return new ChartLayoutOptions { SurfaceBandFormats = formats.OrderBy(band => band.Index).ToArray() };
+        options = new ChartLayoutOptions { SurfaceBandFormats = formats.OrderBy(band => band.Index).ToArray() };
+        return true;
     }
 
     private static void AddSeriesRows(List<ChartFormatPaneRow> rows, ChartModel chart, ChartElementRef element)
