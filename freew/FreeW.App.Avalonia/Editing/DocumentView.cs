@@ -29113,6 +29113,11 @@ public sealed partial class DocumentView : Control
     private void FormatSelectedParagraphs(Func<ParagraphFormatting, ParagraphFormatting> transform)
     {
         if (IsEditingLocked) return;
+        if (_nestedCaret is not null)
+        {
+            FormatNestedParagraphs(transform);
+            return;
+        }
         if (HasCellParagraphTarget)
         {
             FormatCellParagraphs(transform);
@@ -29173,7 +29178,7 @@ public sealed partial class DocumentView : Control
 
     public void SetParagraphBorder(ParagraphBorder? border)
     {
-        if (HasCellParagraphTarget) { FormatSelectedParagraphs(f => f with { Border = border }); return; }
+        if (HasTableParagraphTarget) { FormatSelectedParagraphs(f => f with { Border = border }); return; }
         if (_hfCaret is not null) { FormatSelectedParagraphs(f => f with { Border = border }); return; }
         if (!TryFormatShapeParagraphs(f => f with { Border = border }))
             ApplySelectedParagraphFormatting(indices => ParagraphEdits.SetBorder(indices, border));
@@ -29191,7 +29196,7 @@ public sealed partial class DocumentView : Control
     public void SetParagraphShading(string? colorHex, ShadingPattern pattern = ShadingPattern.Clear)
     {
         var color = string.IsNullOrWhiteSpace(colorHex) ? null : colorHex;
-        if (HasCellParagraphTarget)
+        if (HasTableParagraphTarget)
         {
             FormatSelectedParagraphs(f => f with { ShadingColorHex = color, ShadingPattern = color is null ? ShadingPattern.Clear : pattern });
             return;
@@ -29224,7 +29229,7 @@ public sealed partial class DocumentView : Control
     public void SetParagraphTabStops(IReadOnlyList<TabStop> tabStops)
     {
         ArgumentNullException.ThrowIfNull(tabStops);
-        if (HasCellParagraphTarget) { FormatSelectedParagraphs(f => f with { TabStops = tabStops.ToArray() }); return; }
+        if (HasTableParagraphTarget) { FormatSelectedParagraphs(f => f with { TabStops = tabStops.ToArray() }); return; }
         if (_hfCaret is not null) { FormatSelectedParagraphs(f => f with { TabStops = tabStops.ToArray() }); return; }
         if (!TryFormatShapeParagraphs(f => f with { TabStops = tabStops.ToArray() }))
             ApplySelectedParagraphFormatting(indices => ParagraphEdits.SetTabStops(indices, tabStops));
@@ -29327,7 +29332,7 @@ public sealed partial class DocumentView : Control
                 SuppressLineNumbersIsSet = true,
                 ContextualSpacing = contextualSpacing
             };
-        if (HasCellParagraphTarget || _hfCaret is not null) { FormatSelectedParagraphs(Transform); return; }
+        if (HasTableParagraphTarget || _hfCaret is not null) { FormatSelectedParagraphs(Transform); return; }
         if (TryFormatShapeParagraphs(Transform)) return;
         ApplySelectedParagraphFormatting(indices => ParagraphEdits.ApplyDialogFormatting(
             indices,

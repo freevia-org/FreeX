@@ -9,6 +9,31 @@ public sealed partial class DocumentView
     private sealed record CellParagraphTarget(int Block, int Row, int Col, int Index, Paragraph Paragraph);
 
     private bool HasCellParagraphTarget => _nestedCaret is null && (_cellCaret is not null || SelectedCellRange is not null);
+    private bool HasTableParagraphTarget => _nestedCaret is not null || HasCellParagraphTarget;
+
+    private void FormatNestedParagraphs(Func<ParagraphFormatting, ParagraphFormatting> transform)
+    {
+        if (IsEditingLocked || _nestedCaret is not { } caret) return;
+        var ranges = NestedFormattingRanges();
+        if (ranges.Count == 0 || ranges.Any(r => !IsEditableCellParagraph(r.Paragraph))) return;
+        var commands = ranges.Select(r => (r.Address, Format: transform(r.Paragraph.Formatting), Original: r.Paragraph.Formatting))
+            .Where(r => r.Format != r.Original).ToArray();
+        if (commands.Length == 0) return;
+        var ownsGroup = !_bus.IsUndoGroupOpen;
+        if (ownsGroup) _bus.BeginUndoGroup();
+        try
+        {
+            foreach (var command in commands)
+                _bus.Execute(new SetTableParagraphFormattingCommand(caret.Block, command.Address, command.Format));
+            if (ownsGroup) _bus.CommitUndoGroup("Format nested table paragraphs");
+        }
+        catch
+        {
+            if (ownsGroup) _bus.RollbackUndoGroup();
+            throw;
+        }
+        InvalidateLayoutAndVisual();
+    }
 
     private List<CellParagraphTarget> CellParagraphTargets()
     {
@@ -60,6 +85,13 @@ public sealed partial class DocumentView
     private bool TryToggleCellParagraphFlag(Func<ParagraphFormatting, bool> get,
         Func<ParagraphFormatting, bool, ParagraphFormatting> set)
     {
+        if (_nestedCaret is not null)
+        {
+            var ranges = NestedFormattingRanges();
+            var nestedValue = !(ranges.Count > 0 && ranges.All(r => get(r.Paragraph.Formatting)));
+            FormatNestedParagraphs(f => set(f, nestedValue));
+            return true;
+        }
         if (!HasCellParagraphTarget) return false;
         var targets = CellParagraphTargets();
         var value = !(targets.Count > 0 && targets.All(t => get(t.Paragraph.Formatting)));
