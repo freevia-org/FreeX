@@ -63,6 +63,9 @@ public static class ChartFormatPanePlanner
     public const string RowShowLegend = "showLegend";
     public const string RowLegendPosition = "legendPosition";
     public const string RowLegendOverlay = "legendOverlay";
+    public const string RowLegendTextBold = "legendTextBold";
+    public const string RowLegendTextItalic = "legendTextItalic";
+    public const string RowLegendTextColor = "legendTextColor";
     public const string RowShowDataLabels = "showDataLabels";
     public const string RowShowValue = "showValue";
     public const string RowShowCategory = "showCategory";
@@ -167,8 +170,17 @@ public static class ChartFormatPanePlanner
                 rows.Add(Number(RowFontSize, "ChartFormatPane_FontSize", chart.ChartTitleFontSize));
                 rows.Add(Button(RowResetPosition, "ChartFormatPane_ResetPosition"));
                 break;
-            case ChartElementKind.Legend:
             case ChartElementKind.LegendEntry:
+            {
+                var entry = GetLegendEntry(chart, element.SeriesIndex);
+                rows.Add(Number(RowFontSize, "ChartFormatPane_FontSize", ChartLegendTextStyle.FontSize(chart, entry)));
+                rows.Add(Toggle(RowLegendTextBold, "ChartFormatPane_LegendTextBold", ChartLegendTextStyle.Bold(chart, entry)));
+                rows.Add(Toggle(RowLegendTextItalic, "ChartFormatPane_LegendTextItalic", ChartLegendTextStyle.Italic(chart, entry)));
+                var color = theme is not null ? entry?.TextThemeColor?.Resolve(theme) ?? entry?.TextColor : entry?.TextColor;
+                rows.Add(Text(RowLegendTextColor, "ChartFormatPane_LegendTextColor", FormatHex(color)));
+                break;
+            }
+            case ChartElementKind.Legend:
                 rows.Add(Toggle(RowShowLegend, "ChartFormatPane_ShowLegend", chart.ShowLegend));
                 rows.Add(new ChartFormatPaneRow(
                     RowLegendPosition,
@@ -178,6 +190,10 @@ public static class ChartFormatPanePlanner
                     LegendChoices));
                 rows.Add(Toggle(RowLegendOverlay, "ChartFormatPane_LegendOverlay", chart.LegendOverlay));
                 rows.Add(Number(RowFontSize, "ChartFormatPane_FontSize", chart.LegendFontSize));
+                rows.Add(Toggle(RowLegendTextBold, "ChartFormatPane_LegendTextBold", chart.LegendBold ?? false));
+                rows.Add(Toggle(RowLegendTextItalic, "ChartFormatPane_LegendTextItalic", chart.LegendItalic ?? false));
+                var legendColor = theme is not null ? chart.ResolveLegendTextColor(theme) : chart.LegendTextColor;
+                rows.Add(Text(RowLegendTextColor, "ChartFormatPane_LegendTextColor", FormatHex(legendColor)));
                 rows.Add(Button(RowResetPosition, "ChartFormatPane_ResetPosition"));
                 break;
             case ChartElementKind.CategoryAxisTitle:
@@ -286,6 +302,8 @@ public static class ChartFormatPanePlanner
 
         if (element.Kind == ChartElementKind.DataPoint)
             return null; // Point appearance is edited through ChartPointFormatPanePlanner, not layout options.
+        if (element.Kind == ChartElementKind.LegendEntry)
+            return PlanLegendEntry(chart, element.SeriesIndex, rowId, value.Trim(), on);
         if (element.Kind == ChartElementKind.Trendline && rowId is RowTrendlineType or RowTrendlinePeriod or
             RowTrendlineOrder or RowTrendlineColor or RowTrendlineWidth or RowTrendlineDash)
             return PlanTrendlineFormat(chart, element, rowId, value.Trim());
@@ -337,6 +355,17 @@ public static class ChartFormatPanePlanner
                     : null;
             case RowLegendOverlay:
                 return new ChartLayoutOptions(LegendOverlay: on);
+            case RowLegendTextBold when element.Kind == ChartElementKind.Legend:
+                return new ChartLayoutOptions { LegendBold = on };
+            case RowLegendTextItalic when element.Kind == ChartElementKind.Legend:
+                return new ChartLayoutOptions { LegendItalic = on };
+            case RowLegendTextColor when element.Kind == ChartElementKind.Legend:
+            {
+                CellColor? color = null;
+                if (value.Length > 0 && !ColorInputParser.TryParseOptionalHexColor(value, out color))
+                    return null;
+                return new ChartLayoutOptions { LegendTextColor = color, ClearLegendTextColor = color is null };
+            }
             case RowShowDataLabels:
                 return new ChartLayoutOptions(ShowDataLabels: on);
             case RowShowValue:
@@ -922,6 +951,52 @@ public static class ChartFormatPanePlanner
             ? ChartTrendlinePlanner.PlanAdditional(chart, element.SeriesIndex, element.TrendlineIndex, input,
                 clearColor: row == RowTrendlineColor && value.Length == 0)
             : options with { TrendlineTargetSeriesIndex = TargetSeries(element) };
+    }
+
+    private static int LegendEntryXmlIndex(ChartModel chart, int entryIndex)
+    {
+        if (entryIndex < 0 || ChartTypeSupport.IsPieFamily(chart.Type))
+            return entryIndex;
+        var plottedIndex = chart.SeriesPlotOrder.IndexOf(entryIndex);
+        return plottedIndex >= 0 ? plottedIndex : entryIndex;
+    }
+
+    private static ChartLegendEntryModel? GetLegendEntry(ChartModel chart, int entryIndex) =>
+        chart.LegendEntries.FirstOrDefault(entry => entry.Index == LegendEntryXmlIndex(chart, entryIndex));
+
+    private static ChartLayoutOptions? PlanLegendEntry(ChartModel chart, int entryIndex, string rowId, string value, bool on)
+    {
+        if (entryIndex < 0)
+            return null;
+
+        var xmlIndex = LegendEntryXmlIndex(chart, entryIndex);
+        var entries = chart.LegendEntries.ToList();
+        var existing = entries.FindIndex(entry => entry.Index == xmlIndex);
+        var current = existing >= 0 ? entries[existing] : new ChartLegendEntryModel(xmlIndex, null);
+        ChartLegendEntryModel? updated = rowId switch
+        {
+            RowFontSize when TryNumber(value, 6, 72, out var size) => current with { TextFontSize = size },
+            RowLegendTextBold => current with { TextBold = on },
+            RowLegendTextItalic => current with { TextItalic = on },
+            _ => null
+        };
+        if (rowId == RowLegendTextColor)
+        {
+            CellColor? color = null;
+            if (value.Length > 0 && !ColorInputParser.TryParseOptionalHexColor(value, out color))
+                return null;
+            updated = current with { TextColor = color, TextThemeColor = null };
+        }
+        if (updated is null)
+            return null;
+        if (updated == current)
+            return new ChartLayoutOptions(LegendEntries: entries);
+
+        if (existing >= 0)
+            entries[existing] = updated;
+        else
+            entries.Add(updated);
+        return new ChartLayoutOptions(LegendEntries: entries);
     }
 
     private static string FormatHex(CellColor? color) =>
