@@ -27,6 +27,27 @@ namespace FreeW.App.Avalonia.Tests;
 public sealed class DocumentViewNoteRenderTests
 {
     [Fact]
+    public async Task BeneathTextFootnotes_FollowBodyRatherThanPageBottom()
+    {
+        var ran = await OnUiThread(() =>
+        {
+            var doc = DocWithFootnote(1, "Footnote text");
+            var bottomView = new DocumentView();
+            bottomView.LoadDocument(doc);
+            bottomView.Measure(new Size(816, 8000));
+            var bottomY = bottomView.NoteRenderItems.Min(item => item.Y);
+
+            doc.FootnoteNumbering.Placement = FootnotePlacement.BeneathText;
+            var beneathView = new DocumentView();
+            beneathView.LoadDocument(doc);
+            beneathView.Measure(new Size(816, 8000));
+            var beneathY = beneathView.NoteRenderItems.Min(item => item.Y);
+            beneathY.Should().BeLessThan(bottomY - 100);
+        });
+        Assert.True(ran);
+    }
+
+    [Fact]
     public async Task OversizeEndnoteTable_ContinuesOnPhysicalPages()
     {
         var ran = await OnUiThread(() =>
