@@ -29,6 +29,24 @@ public sealed class DataValidationActiveDropdownSourceTests
     }
 
     [Fact]
+    public void ValidationDropdown_ReturnsKeyboardFocusToGridAfterChoiceOrEscape()
+    {
+        var source = DialogSourceTestSupport.ReadHostSources("MainWindow.EditingDropdowns.cs");
+        var create = SourceMethodExtractor.ExtractMethodSource(source, "private void EnsureValidationDropdown(");
+        var choose = SourceMethodExtractor.ExtractMethodSource(source, "private void ValidationDropdown_SelectionChanged(");
+        var key = SourceMethodExtractor.ExtractMethodSource(source, "private void ValidationDropdown_PreviewKeyDown(");
+
+        create.Should().Contain("PreviewKeyDown += ValidationDropdown_PreviewKeyDown");
+        choose.Should().Contain("SheetGrid.Focus()");
+        key.Should().Contain("Key.Escape");
+        key.Should().Contain("IsDropDownOpen: true");
+        key.Should().Contain("dropdown.IsDropDownOpen = false");
+        key.Should().Contain("SheetGrid.Focus()");
+        key.Should().Contain("e.Handled = true");
+        key.Should().NotContain("CommitEdit()");
+    }
+
+    [Fact]
     public void SelectionSynchronization_PromotesAreaContainingActiveCell()
     {
         var source = DialogSourceTestSupport.ReadHostSources("MainWindow.Selection.cs");

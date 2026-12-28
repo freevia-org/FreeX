@@ -27945,6 +27945,37 @@ public sealed partial class DocumentView : Control
         if (IsEditingLocked)
             return;
 
+        if (_nestedCaret is { } nestedCaret)
+        {
+            if (HasNestedSelection())
+            {
+                var tag = ProofingLanguageCatalog.NormalizeTag(languageTag);
+                ApplyNestedFormatting(f => f with { LanguageTag = tag });
+            }
+            else if (ResolveNestedParagraph(nestedCaret) is { } paragraph
+                && IsEditableCellParagraph(paragraph) && IsNestedTextParagraph(paragraph))
+            {
+                var wordPlan = ProofingLanguageApplyPlanner.BuildForCaretWord(
+                    languageTag, nestedCaret.Block, nestedCaret.Offset, paragraph.PlainText);
+                if (wordPlan.Ranges.Count > 0)
+                {
+                    var range = wordPlan.Ranges[0];
+                    _bus.Execute(new ReplaceTableCellParagraphRunsCommand(nestedCaret.Block, nestedCaret.Address, p =>
+                    {
+                        var clone = DocumentModelCloner.CloneParagraph(p, RevisionClonePolicy.Preserve);
+                        p.Runs.Clear();
+                        p.Runs.AddRange(clone.Runs);
+                        RevisionEditPlanner.ApplyFormattingRange(p, range.StartOffset, range.EndOffset,
+                            f => f with { LanguageTag = wordPlan.LanguageTag },
+                            TrackChangesEnabled ? _doc : null, TrackChangesEnabled ? RevisionAuthor : null,
+                            TrackChangesEnabled ? _editingSession.RevisionDateXmlForEdit() : null);
+                    }));
+                    InvalidateLayoutAndVisual();
+                }
+            }
+            return;
+        }
+
         if (_hfCaret is { } hfCaret)
         {
             if (NormalizedHfSelection() is not null)
