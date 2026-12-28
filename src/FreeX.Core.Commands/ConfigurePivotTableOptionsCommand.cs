@@ -253,7 +253,7 @@ public sealed class ConfigurePivotTableOptionsCommand : IWorkbookCommand
         {
             _autofitAppliedRange = renderedRange;
             _autofitColumnWidthsSnapshot = RangeSnapshot.Capture(sheet.ColumnWidths, renderedRange.Start.Col, renderedRange.End.Col);
-            AutofitPivotColumns(sheet, renderedRange);
+            PivotTableRefreshService.AutofitColumns(ctx.Workbook, sheet, pivotTable);
         }
 
         return new CommandOutcome(
@@ -324,38 +324,6 @@ public sealed class ConfigurePivotTableOptionsCommand : IWorkbookCommand
         _autofitAppliedRange = null;
         _autofitColumnWidthsSnapshot = null;
     }
-
-    /// <summary>
-    /// Resizes each column spanned by <paramref name="range"/> to fit its freshly-refreshed cell
-    /// content, mirroring Excel's "Autofit column widths on update" behavior. Uses the same
-    /// character-count based <see cref="AutoFitSizingService"/> that backs the Home ▸ Cells ▸
-    /// Format ▸ AutoFit Column Width command — no true glyph metrics, consistent with the rest of
-    /// this codebase's headless AutoFit approximation.
-    /// </summary>
-    private static void AutofitPivotColumns(Sheet sheet, GridRange range)
-    {
-        for (var col = range.Start.Col; col <= range.End.Col; col++)
-        {
-            var texts = new List<string>();
-            for (var row = range.Start.Row; row <= range.End.Row; row++)
-            {
-                if (sheet.GetCell(row, col)?.Value is { } value and not BlankValue)
-                    texts.Add(FormatValueForAutofit(value));
-            }
-
-            sheet.ColumnWidths[col] = AutoFitSizingService.EstimateColumnWidth(texts, sheet.DefaultColumnWidth);
-        }
-    }
-
-    private static string FormatValueForAutofit(ScalarValue value) => value switch
-    {
-        NumberValue number => number.Value.ToString("G15", CultureInfo.InvariantCulture),
-        DateTimeValue dateTime => dateTime.Value.ToString("G15", CultureInfo.InvariantCulture),
-        TextValue text => text.Value,
-        BoolValue boolean => boolean.Value ? "TRUE" : "FALSE",
-        ErrorValue error => error.Code,
-        _ => value.ToString() ?? ""
-    };
 
     private sealed record PivotOptionsSnapshot(
         bool ShowRowGrandTotals,

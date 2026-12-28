@@ -61,8 +61,7 @@ public static partial class BuiltInFunctions
             return ErrorValue.Ref;
 
         var materialized = PivotTableTargetRangeResolver.GetOccupiedRange(pivotSheet, pivotTable);
-        var headerRows = (uint)Math.Max(1, pivotTable.ColumnFields.Count) + PivotMatrixHeaderPreambleRows(pivotSheet, pivotTable);
-        var firstDataRow = pivotTable.TargetRange.Start.Row + headerRows;
+        var firstDataRow = PivotHeaderLayout.BodyStartRow(pivotTable) + (uint)PivotHeaderLayout.HeaderRowCount(pivotTable);
         var outputRow = ResolveGetPivotDataRow(pivotSheet, pivotTable, headers, filters, firstDataRow, materialized.End.Row);
         if (outputRow is null)
         {
@@ -442,58 +441,43 @@ public static partial class BuiltInFunctions
     {
         var rowFieldColumns = PivotRowFieldOutputColumnCount(pivotTable);
         var firstValueColumn = pivotTable.TargetRange.Start.Col + (uint)rowFieldColumns;
-        var headerTop = pivotTable.TargetRange.Start.Row + PivotMatrixHeaderPreambleRows(sheet, pivotTable);
         if (pivotTable.ColumnFields.Count == 0)
             return firstValueColumn + (uint)dataFieldIndex <= lastColumn ? firstValueColumn + (uint)dataFieldIndex : null;
 
-        if (!pivotTable.ColumnFields.Any(field => filters.ContainsKey(PivotHeader(headers, field.SourceFieldIndex))))
-        {
-            for (var col = firstValueColumn; col <= lastColumn; col++)
-            {
-                var columnDataFieldIndex = (int)((col - firstValueColumn) % (uint)Math.Max(1, pivotTable.DataFields.Count));
-                if (columnDataFieldIndex != dataFieldIndex)
-                    continue;
-                for (var level = 0; level < pivotTable.ColumnFields.Count; level++)
-                {
-                    if (IsPivotGrandTotalText(pivotTable, sheet.GetCell(headerTop + (uint)level, col)?.Value))
-                        return col;
-                }
-            }
-
-            // No column field is constrained (a pure grand-total request for the column axis)
-            // and no rendered Grand Total column was found (Show Column Grand Totals is off).
-            // The generic per-level match loop below is only meaningful when at least one column
-            // field is genuinely constrained -- with zero column-field filters requested, its
-            // "no constraint => keep matching" fallback would match the first data-field column
-            // unconditionally instead of the true (unrendered) aggregate. Signal unresolved so
-            // the caller can fall back to computing the true aggregate directly, or #REF!. See
-            // R57-formula-getpivotdata-5-1.
-            return null;
-        }
+        // Header rows are laid out as Excel lays them out (PivotHeaderLayout): grand-total captions
+        // sit on the first item row, each item caption only at the first column of its group, and a
+        // subtotal caption ("Q1 Total") on the row of the level it totals.
+        var itemTop = PivotHeaderLayout.BodyStartRow(pivotTable) + (uint)PivotHeaderLayout.FirstColumnItemRowOffset(pivotTable);
+        var levelCount = pivotTable.ColumnFields.Count;
+        var dataFieldCount = Math.Max(1, pivotTable.DataFields.Count);
+        var constrainedLevels = Enumerable.Range(0, levelCount)
+            .Where(level => filters.ContainsKey(PivotHeader(headers, pivotTable.ColumnFields[level].SourceFieldIndex)))
+            .ToList();
 
         for (var col = firstValueColumn; col <= lastColumn; col++)
         {
-            var columnDataFieldIndex = (int)((col - firstValueColumn) % (uint)Math.Max(1, pivotTable.DataFields.Count));
-            if (columnDataFieldIndex != dataFieldIndex)
+            if ((int)((col - firstValueColumn) % (uint)dataFieldCount) != dataFieldIndex)
+                continue;
+
+            if (IsPivotGrandTotalText(pivotTable, sheet.GetCell(itemTop, col)?.Value))
+            {
+                if (constrainedLevels.Count == 0)
+                    return col;
+                continue;
+            }
+
+            if (constrainedLevels.Count == 0)
+                continue;
+
+            var key = ReadPivotColumnKey(sheet, pivotTable, itemTop, col, firstValueColumn);
+            if (key is null || key.Count != constrainedLevels.Count || constrainedLevels.Any(level => level >= key.Count))
                 continue;
 
             var matches = true;
-            for (var level = 0; level < pivotTable.ColumnFields.Count; level++)
+            for (var level = 0; level < key.Count; level++)
             {
-                var field = pivotTable.ColumnFields[level];
-                var header = PivotHeader(headers, field.SourceFieldIndex);
-                if (!filters.TryGetValue(header, out var expected))
-                    continue;
-
-                var caption = PivotItemText(sheet.GetCell(headerTop + (uint)level, col)?.Value);
-                if (pivotTable.DataFields.Count > 1 && level == pivotTable.ColumnFields.Count - 1)
-                {
-                    var dataFieldName = pivotTable.DataFields[dataFieldIndex].Name;
-                    if (caption.EndsWith(dataFieldName, StringComparison.OrdinalIgnoreCase))
-                        caption = caption[..^dataFieldName.Length].TrimEnd();
-                }
-
-                if (!PivotItemEquals(caption, expected))
+                var expected = filters[PivotHeader(headers, pivotTable.ColumnFields[level].SourceFieldIndex)];
+                if (!PivotItemEquals(key[level], expected))
                 {
                     matches = false;
                     break;
@@ -502,6 +486,85 @@ public static partial class BuiltInFunctions
 
             if (matches)
                 return col;
+        }
+
+        // No column field is constrained (a pure grand-total request for the column axis) and no
+        // rendered Grand Total column was found (Show Column Grand Totals is off), or no column
+        // carries the requested items. Signal unresolved so the caller can fall back to computing the
+        // true aggregate directly, or #REF!. See R57-formula-getpivotdata-5-1.
+        return null;
+    }
+
+    /// <summary>
+    /// The column items a header column stands for: every level for an item column, or the levels down
+    /// to the totalled one for a subtotal column. Outer captions are read from the nearest caption to
+    /// the left, since Excel writes each item only once over its group.
+    /// </summary>
+    private static List<string>? ReadPivotColumnKey(Sheet sheet, PivotTableModel pivotTable, uint itemTop, uint col, uint firstValueColumn)
+    {
+        var levelCount = pivotTable.ColumnFields.Count;
+        var multipleValues = PivotHeaderLayout.HasValuesColumnLevel(pivotTable);
+        var leafRow = multipleValues ? itemTop + (uint)levelCount : itemTop + (uint)levelCount - 1;
+        var isLeaf = sheet.GetCell(leafRow, col)?.Value is { } leafValue and not BlankValue;
+        var depth = levelCount;
+        string? subtotalItem = null;
+        if (!isLeaf)
+        {
+            depth = -1;
+            for (var level = levelCount - 1; level >= 0; level--)
+            {
+                if (sheet.GetCell(itemTop + (uint)level, col)?.Value is TextValue caption && caption.Value.Length > 0)
+                {
+                    depth = level + 1;
+                    subtotalItem = RemovePivotSubtotalSuffix(pivotTable, caption.Value);
+                    break;
+                }
+            }
+
+            if (depth <= 0 || subtotalItem is null)
+                return null;
+        }
+
+        var key = new List<string>(depth);
+        for (var level = 0; level < depth; level++)
+        {
+            if (subtotalItem is not null && level == depth - 1)
+            {
+                key.Add(subtotalItem);
+                break;
+            }
+
+            string? caption = null;
+            for (var current = col; current >= firstValueColumn; current--)
+            {
+                if (sheet.GetCell(itemTop + (uint)level, current)?.Value is { } value and not BlankValue)
+                {
+                    caption = PivotItemText(value);
+                    break;
+                }
+
+                if (current == 0)
+                    break;
+            }
+
+            if (caption is null)
+                return null;
+            key.Add(caption);
+        }
+
+        return key;
+    }
+
+    private static string? RemovePivotSubtotalSuffix(PivotTableModel pivotTable, string caption)
+    {
+        const string totalSuffix = " Total";
+        if (caption.EndsWith(totalSuffix, StringComparison.OrdinalIgnoreCase))
+            return caption[..^totalSuffix.Length];
+        foreach (var dataField in pivotTable.DataFields)
+        {
+            var suffix = " " + dataField.Name;
+            if (caption.EndsWith(suffix, StringComparison.OrdinalIgnoreCase))
+                return caption[..^suffix.Length];
         }
 
         return null;
@@ -592,12 +655,13 @@ public static partial class BuiltInFunctions
         index >= 0 && index < headers.Count ? headers[index] : "";
 
     private static int PivotRowFieldOutputColumnCount(PivotTableModel pivotTable) =>
-        pivotTable.ReportLayout == PivotReportLayout.Compact && pivotTable.RowFields.Count > 1
-            ? 1
-            : pivotTable.RowFields.Count;
+        PivotHeaderLayout.LabelColumnCount(pivotTable);
 
     private static bool IsPivotGrandTotalText(PivotTableModel pivotTable, ScalarValue? value) =>
-        value is TextValue text && text.Value.StartsWith(PivotGrandTotalCaption(pivotTable), StringComparison.OrdinalIgnoreCase);
+        value is TextValue text &&
+        (text.Value.StartsWith(PivotGrandTotalCaption(pivotTable), StringComparison.OrdinalIgnoreCase) ||
+         (pivotTable.DataFields.Count > 1 &&
+          pivotTable.DataFields.Any(field => string.Equals(text.Value, "Total " + field.Name, StringComparison.OrdinalIgnoreCase))));
 
     // Mirrors PivotTableRefreshService.Captions.cs's GrandTotalCaption(pivotTable) fallback
     // (that writer-side helper lives in FreeX.Core.Commands, which Core.Formula cannot
@@ -628,15 +692,6 @@ public static partial class BuiltInFunctions
     /// Returns 1 when the pivot's top-left cell is such a data-field caption, else 0 (FreeX's own
     /// layout starts the column items on the first row).
     /// </summary>
-    private static uint PivotMatrixHeaderPreambleRows(Sheet sheet, PivotTableModel pivotTable)
-    {
-        if (pivotTable.RowFields.Count == 0 || pivotTable.ColumnFields.Count == 0 || pivotTable.PageFields.Count > 0)
-            return 0;
-        if (sheet.GetCell(pivotTable.TargetRange.Start.Row, pivotTable.TargetRange.Start.Col)?.Value is not TextValue first)
-            return 0;
-        return pivotTable.DataFields.Any(field => string.Equals(field.Name, first.Value, StringComparison.OrdinalIgnoreCase)) ? 1u : 0u;
-    }
-
     private const char PivotItemMarker = '';
 
     /// <summary>

@@ -236,6 +236,12 @@ public static partial class PivotTableRefreshService
             else
                 WriteRowPivot(workbook, targetSheet, pivotTable, headers, rows);
 
+            // Keep the saved location offsets (Excel's firstHeaderRow / firstDataRow / firstDataCol,
+            // counted from the top-left of the report body) in step with the rows just drawn.
+            pivotTable.FirstHeaderRow = 1;
+            pivotTable.FirstDataRow = PivotHeaderLayout.HeaderRowCount(pivotTable);
+            pivotTable.FirstDataColumn = PivotHeaderLayout.LabelColumnCount(pivotTable);
+
             ApplyPivotTableStyle(workbook, targetSheet, pivotTable);
             ApplyMergedRowLabels(workbook, targetSheet, pivotTable);
             pivotTable.LastRenderedRange = footprint.ToGridRange() ??
@@ -294,9 +300,7 @@ public static partial class PivotTableRefreshService
     }
 
     private static int RowFieldOutputColumnCount(PivotTableModel pivotTable) =>
-        pivotTable.ReportLayout == PivotReportLayout.Compact && pivotTable.RowFields.Count > 1
-            ? 1
-            : pivotTable.RowFields.Count;
+        PivotHeaderLayout.LabelColumnCount(pivotTable);
 
     private static CellAddress GetPivotBodyStart(PivotTableModel pivotTable)
     {

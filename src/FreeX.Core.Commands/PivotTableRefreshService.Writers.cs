@@ -468,38 +468,19 @@ public static partial class PivotTableRefreshService
             ? CalculatedItemsForFields(pivotTable, columnFields)
             : [];
 
-        var outputColumn = start.Col;
-        foreach (var columnKey in columnKeys)
-        {
-            foreach (var dataField in pivotTable.DataFields)
-            {
-                WriteColumnHeader(sheet, start.Row, outputColumn, columnKey, dataField, singleDataField);
-                outputColumn++;
-            }
-        }
-        foreach (var (calculatedItem, _) in columnCalculatedItems)
-        {
-            foreach (var dataField in pivotTable.DataFields)
-            {
-                WriteColumnHeader(sheet, start.Row, outputColumn, new PivotKey([calculatedItem.Name]), dataField, singleDataField);
-                outputColumn++;
-            }
-        }
+        // Excel's column-only report: a label column holding the value's name when there is one
+        // value, then the same caption / item / Values header rows as a report with row fields.
+        var headerSlots = columnKeys
+            .Select(key => (ColumnSlot)new ColumnSlot.Leaf(key))
+            .Concat(columnCalculatedItems.Select(item => (ColumnSlot)new ColumnSlot.Leaf(new PivotKey([item.Item.Name]))))
+            .ToList();
+        var valueStartCol = start.Col + (singleDataField ? 1u : 0u);
+        WriteColumnAxisHeaders(sheet, pivotTable, headers, columnFields, headerSlots, start, valueStartCol, singleDataField);
 
-        if (pivotTable.ShowRowGrandTotals)
-        {
-            foreach (var dataField in pivotTable.DataFields)
-            {
-                SetPivotCell(
-                    sheet,
-                    new CellAddress(sheet.Id, start.Row, outputColumn),
-                    new TextValue(GrandTotalCaption(pivotTable, dataField, singleDataField)));
-                outputColumn++;
-            }
-        }
-
-        var outputRow = start.Row + (uint)columnFields.Count;
-        outputColumn = start.Col;
+        var outputRow = start.Row + (uint)PivotHeaderLayout.HeaderRowCount(pivotTable);
+        if (singleDataField)
+            SetPivotCell(sheet, new CellAddress(sheet.Id, outputRow, start.Col), new TextValue(pivotTable.DataFields[0].Name));
+        var outputColumn = valueStartCol;
         var calculatedItemTotals = new double[pivotTable.DataFields.Count];
         foreach (var columnKey in columnKeys)
         {

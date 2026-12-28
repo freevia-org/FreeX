@@ -852,6 +852,7 @@ public sealed partial class XlsxFileAdapter
                 changed |= RewritePreservedPivotValueAndLabelFilters(root, pivot, workbookNs);
                 changed |= RewritePreservedPivotGrandTotals(root, pivot);
                 changed |= RewritePreservedPivotReportLayout(root, pivot, workbookNs);
+                changed |= RewritePreservedPivotLocation(root, pivot, workbookNs);
                 changed |= RewritePreservedPivotDataFieldSummaries(
                     root,
                     pivot,
@@ -862,6 +863,105 @@ public sealed partial class XlsxFileAdapter
                     XlsxPackageXmlEditor.ReplaceXml(archive, pivotPath, pivotXml);
             }
         }
+    }
+
+    /// <summary>
+    /// A report FreeX redrew (after a refresh that added a row, or a layout change) covers a different
+    /// range than the file's own &lt;location&gt;. Write the drawn range and its header/data offsets so
+    /// Excel places the report where its cells are.
+    /// </summary>
+    private static bool RewritePreservedPivotLocation(XElement root, PivotTableModel pivot, XNamespace workbookNs)
+    {
+        if (root.Element(workbookNs + "location") is not { } location)
+            return false;
+        if (PivotHeaderLayout.IsEmptyReport(pivot))
+            return RewritePreservedEmptyPivot(root, location, pivot, workbookNs);
+        if (pivot.LastRenderedRange is null)
+            return false;
+
+        var desired = XlsxPivotTableWriter.ToPivotLocationXml(pivot, workbookNs);
+        var changed = false;
+        foreach (var name in new[] { "ref", "firstHeaderRow", "firstDataRow", "firstDataCol" })
+        {
+            var value = desired.Attribute(name)?.Value;
+            if (value is null || string.Equals(location.Attribute(name)?.Value, value, StringComparison.Ordinal))
+                continue;
+            location.SetAttributeValue(name, value);
+            changed = true;
+        }
+
+        return changed;
+    }
+
+    /// <summary>
+    /// A report Clear All emptied: Excel saves it with no row, column, filter or value fields, no
+    /// item rows or columns, every item visible again, and its three-by-eighteen placeholder as the
+    /// location. Leaving the old items or data fields behind would show the old report when Excel
+    /// opens the file.
+    /// </summary>
+    private static bool RewritePreservedEmptyPivot(XElement root, XElement location, PivotTableModel pivot, XNamespace workbookNs)
+    {
+        var changed = false;
+        foreach (var name in new[] { "rowItems", "colItems", "dataFields", "rowFields", "colFields", "pageFields", "formats", "conditionalFormats", "chartFormats", "filters" })
+        {
+            if (root.Element(workbookNs + name) is { } element)
+            {
+                element.Remove();
+                changed = true;
+            }
+        }
+
+        if (root.Element(workbookNs + "pivotFields") is { } pivotFields)
+        {
+            foreach (var field in pivotFields.Elements(workbookNs + "pivotField"))
+            {
+                foreach (var name in new[] { "axis", "dataField" })
+                {
+                    if (field.Attribute(name) is { } attribute)
+                    {
+                        attribute.Remove();
+                        changed = true;
+                    }
+                }
+
+                foreach (var item in field.Elements(workbookNs + "items").Elements(workbookNs + "item"))
+                {
+                    if (item.Attribute("h") is { } hidden)
+                    {
+                        hidden.Remove();
+                        changed = true;
+                    }
+                }
+            }
+        }
+
+        if (root.Attribute("dataPosition") is { } dataPosition)
+        {
+            dataPosition.Remove();
+            changed = true;
+        }
+
+        var desired = XlsxPivotTableWriter.ToPivotLocationXml(pivot, workbookNs);
+        foreach (var name in new[] { "rowPageCount", "colPageCount" })
+        {
+            if (location.Attribute(name) is { } attribute)
+            {
+                attribute.Remove();
+                changed = true;
+            }
+        }
+
+        foreach (var name in new[] { "ref", "firstHeaderRow", "firstDataRow", "firstDataCol" })
+        {
+            var value = desired.Attribute(name)!.Value;
+            if (!string.Equals(location.Attribute(name)?.Value, value, StringComparison.Ordinal))
+            {
+                location.SetAttributeValue(name, value);
+                changed = true;
+            }
+        }
+
+        return changed;
     }
 
     // The preserved-part rewrites below all need the same field membership/lookup facts. Build them

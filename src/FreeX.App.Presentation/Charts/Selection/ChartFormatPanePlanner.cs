@@ -207,13 +207,16 @@ public static class ChartFormatPanePlanner
                     RowText,
                     "ChartFormatPane_AxisTitleText",
                     ChartElementCommandPlanner.IsHorizontalAxis(chart, element.Kind) ? chart.XAxisTitle : chart.YAxisTitle));
-                rows.Add(Number(RowFontSize, "ChartFormatPane_FontSize", chart.AxisTitleFontSize));
+                var horizontalTitle = ChartElementCommandPlanner.IsHorizontalAxis(chart, element.Kind);
+                rows.Add(Number(RowFontSize, "ChartFormatPane_FontSize", ChartAxisTitleStyle.FontSize(chart, horizontalTitle)));
+                rows.Add(Text(RowTitleColor, "ChartFormatPane_TitleTextColor", FormatHex(AxisTitleColor(chart, theme, horizontalTitle, false))));
                 rows.Add(Button(RowResetPosition, "ChartFormatPane_ResetPosition"));
                 break;
             case ChartElementKind.SecondaryAxisTitle:
                 rows.Add(Text(RowText, "ChartFormatPane_AxisTitleText", chart.SecondaryAxisTitle));
                 rows.Add(Number(RowFontSize, "ChartFormatPane_FontSize",
                     ChartAxisTitleStyle.FontSize(chart, horizontal: false, secondary: true)));
+                rows.Add(Text(RowTitleColor, "ChartFormatPane_TitleTextColor", FormatHex(AxisTitleColor(chart, theme, false, true))));
                 rows.Add(Button(RowResetPosition, "ChartFormatPane_ResetPosition"));
                 break;
             case ChartElementKind.CategoryAxis:
@@ -335,8 +338,8 @@ public static class ChartFormatPanePlanner
                 {
                     ChartElementKind.ChartTitle => new ChartLayoutOptions(ChartTitleFontSize: size),
                     ChartElementKind.Legend or ChartElementKind.LegendEntry => new ChartLayoutOptions(LegendFontSize: size),
-                    ChartElementKind.CategoryAxisTitle or ChartElementKind.ValueAxisTitle => new ChartLayoutOptions(AxisTitleFontSize: size),
-                    ChartElementKind.SecondaryAxisTitle => new ChartLayoutOptions { SecondaryAxisTitleFontSize = size },
+                    ChartElementKind.CategoryAxisTitle or ChartElementKind.ValueAxisTitle or ChartElementKind.SecondaryAxisTitle =>
+                        new ChartLayoutOptions { AxisTitleFormatEdit = new(horizontal, element.Kind == ChartElementKind.SecondaryAxisTitle, FontSize: size) },
                     _ => null,
                 };
             case RowResetPosition:
@@ -362,6 +365,16 @@ public static class ChartFormatPanePlanner
                 if (value.Length > 0 && !ColorInputParser.TryParseOptionalHexColor(value, out color))
                     return null;
                 return new ChartLayoutOptions { ChartTitleTextColor = color, ClearChartTitleTextColor = color is null };
+            }
+            case RowTitleColor when element.Kind is ChartElementKind.CategoryAxisTitle or ChartElementKind.ValueAxisTitle or ChartElementKind.SecondaryAxisTitle:
+            {
+                CellColor? color = null;
+                if (value.Length > 0 && !ColorInputParser.TryParseOptionalHexColor(value, out color))
+                    return null;
+                return new ChartLayoutOptions
+                {
+                    AxisTitleFormatEdit = new(horizontal, element.Kind == ChartElementKind.SecondaryAxisTitle, TextColor: color, EditColor: true)
+                };
             }
             case RowLegendPosition:
                 return Enum.TryParse<ChartLegendPosition>(value, out var position) && position != ChartLegendPosition.None
@@ -647,6 +660,14 @@ public static class ChartFormatPanePlanner
     // Excel's Format Data Series pane: fill and line colour, line width, dash, marker and the
     // trendline / error-bar toggles of the series. Edits reuse the Format Series dialog's planner so one
     // pane edit and one dialog edit produce the same SeriesFormats change.
+    private static CellColor? AxisTitleColor(ChartModel chart, WorkbookTheme? theme, bool horizontal, bool secondary)
+    {
+        if (theme is not null)
+            return ChartAxisTitleStyle.Color(chart, theme, horizontal, secondary);
+        return (secondary ? chart.SecondaryAxisTitleTextColor : horizontal ? chart.XAxisTitleTextColor : chart.YAxisTitleTextColor)
+            ?? chart.AxisTitleTextColor;
+    }
+
     private static void AddSurfaceBandRows(List<ChartFormatPaneRow> rows, ChartModel chart, ChartElementRef element)
     {
         if (element.BandIndex < 0)
