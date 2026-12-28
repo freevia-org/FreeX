@@ -22310,4 +22310,13 @@ and {0} more.</value>
   <data name="ChartFormatPane_AxisLabelHigh" xml:space="preserve">
     <value>High</value>
   </data>
+  <data name="ChartTrendlineType_Linear" xml:space="preserve"><value>Linear</value></data>
+  <data name="ChartTrendlineType_Exponential" xml:space="preserve"><value>Exponential</value></data>
+  <data name="ChartTrendlineType_Logarithmic" xml:space="preserve"><value>Logarithmic</value></data>
+  <data name="ChartTrendlineType_Power" xml:space="preserve"><value>Power</value></data>
+  <data name="ChartTrendlineType_MovingAverage" xml:space="preserve"><value>Moving average</value></data>
+  <data name="ChartTrendlineType_Polynomial" xml:space="preserve"><value>Polynomial</value></data>
+  <data name="ChartFormatPane_TrendlineType" xml:space="preserve"><value>Trendline type</value></data>
+  <data name="ChartFormatPane_TrendlinePeriod" xml:space="preserve"><value>Moving average period</value></data>
+  <data name="ChartFormatPane_TrendlineOrder" xml:space="preserve"><value>Polynomial order</value></data>
 </root>
