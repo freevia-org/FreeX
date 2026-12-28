@@ -77,6 +77,57 @@ public sealed class R35_ComboGroupDataLabelsTests
         preserved.GroupIndex.Should().Be(1);
         preserved.RawXml.Should().Contain("showVal");
         XElement.Parse(preserved.RawXml).Element(ChartNs + "showVal")!.Attribute("val")!.Value.Should().Be("1");
+        chart.ShowDataLabels.Should().BeFalse("the first group has no labels");
+        var lineLabels = chart.SeriesDataLabelFormats.Should().ContainSingle(format => format.SeriesIndex == 1).Subject;
+        lineLabels.ShowValue.Should().BeTrue();
+        lineLabels.ShowCategoryName.Should().BeFalse();
+    }
+
+    [Fact]
+    public void ComboGroupDefaults_AreScopedToItsSeries_AndExplicitSeriesAndPointOverridesWin()
+    {
+        var xml = ParseChartXml("""
+            <c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart">
+              <c:chart><c:plotArea>
+                <c:barChart><c:barDir val="col"/>
+                  <c:ser><c:idx val="0"/><c:order val="0"/>
+                    <c:cat><c:strRef><c:f>Data!$A$2:$A$4</c:f></c:strRef></c:cat>
+                    <c:val><c:numRef><c:f>Data!$B$2:$B$4</c:f></c:numRef></c:val>
+                  </c:ser>
+                  <c:dLbls><c:showVal val="1"/></c:dLbls>
+                </c:barChart>
+                <c:lineChart>
+                  <c:ser><c:idx val="1"/><c:order val="1"/>
+                    <c:cat><c:strRef><c:f>Data!$A$2:$A$4</c:f></c:strRef></c:cat>
+                    <c:val><c:numRef><c:f>Data!$C$2:$C$4</c:f></c:numRef></c:val>
+                    <c:dLbls><c:dLbl><c:idx val="2"/><c:delete val="1"/></c:dLbl>
+                      <c:showVal val="0"/><c:showCatName val="1"/></c:dLbls>
+                  </c:ser>
+                  <c:ser><c:idx val="2"/><c:order val="2"/>
+                    <c:cat><c:strRef><c:f>Data!$A$2:$A$4</c:f></c:strRef></c:cat>
+                    <c:val><c:numRef><c:f>Data!$D$2:$D$4</c:f></c:numRef></c:val>
+                  </c:ser>
+                  <c:dLbls><c:showVal val="1"/><c:showSerName val="1"/></c:dLbls>
+                </c:lineChart>
+              </c:plotArea></c:chart>
+            </c:chartSpace>
+            """);
+
+        XlsxChartPartReader.TryReadSupportedChart(xml, new SheetId(System.Guid.NewGuid()), out var chart)
+            .Should().BeTrue();
+
+        chart.ShowDataLabelValue.Should().BeTrue();
+        chart.SeriesDataLabelFormats.Should().NotContain(format => format.SeriesIndex == 0);
+        var explicitSeries = chart.SeriesDataLabelFormats.Should().ContainSingle(format => format.SeriesIndex == 1).Subject;
+        explicitSeries.ShowValue.Should().BeFalse();
+        explicitSeries.ShowCategoryName.Should().BeTrue();
+        explicitSeries.ShowSeriesName.Should().BeTrue("the series inherits the group setting it did not override");
+        var inheritedSeries = chart.SeriesDataLabelFormats.Should().ContainSingle(format => format.SeriesIndex == 2).Subject;
+        inheritedSeries.ShowValue.Should().BeTrue();
+        inheritedSeries.ShowSeriesName.Should().BeTrue();
+        inheritedSeries.ShowCategoryName.Should().BeFalse();
+        chart.PointDataLabelFormats.Should().ContainSingle(format => format.SeriesIndex == 1 && format.PointIndex == 2)
+            .Subject.IsDeleted.Should().BeTrue();
     }
 
     [Fact]
@@ -184,10 +235,19 @@ public sealed class R35_ComboGroupDataLabelsTests
         lineDLbls!.Element(ChartNs + "showVal")!.Attribute("val")!.Value.Should().Be("1");
 
         using var stream = new MemoryStream(saved, writable: false);
-        var reloaded = new XlsxFileAdapter().Load(stream).GetSheetAt(0).Charts.Should().ContainSingle().Subject;
+        var reloadedWorkbook = new XlsxFileAdapter().Load(stream);
+        var reloaded = reloadedWorkbook.GetSheetAt(0).Charts.Should().ContainSingle().Subject;
         var reloadedOverride = reloaded.AdditionalPlotGroupDataLabels.Should().ContainSingle().Subject;
         reloadedOverride.GroupIndex.Should().Be(1);
         reloadedOverride.RawXml.Should().Contain("showVal");
+        reloaded.SeriesDataLabelFormats.Should().ContainSingle(format => format.SeriesIndex == 1)
+            .Subject.ShowValue.Should().BeTrue();
+
+        var secondSave = LoadChartXml(SaveToBytes(reloadedWorkbook));
+        var secondPlotArea = secondSave.Descendants(ChartNs + "plotArea").Single();
+        secondPlotArea.Element(ChartNs + "barChart")!.Element(ChartNs + "dLbls").Should().BeNull();
+        secondPlotArea.Element(ChartNs + "lineChart")!.Element(ChartNs + "dLbls")!
+            .Element(ChartNs + "showVal")!.Attribute("val")!.Value.Should().Be("1");
     }
 
     private static byte[] SaveToBytes(Workbook workbook)
