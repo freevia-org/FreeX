@@ -27,6 +27,99 @@ namespace FreeW.App.Avalonia.Tests;
 public sealed class DocumentViewNoteRenderTests
 {
     [Fact]
+    public async Task OversizeNestedFootnoteTable_RetainsNestedGridOnContinuation()
+    {
+        var ran = await OnUiThread(() =>
+        {
+            var doc = DocWithFootnote(1, "");
+            var outer = Table.Create(1, 1);
+            var nested = Table.Create(1, 2);
+            nested.ColumnWidthsPt.AddRange([140, 140]);
+            nested.Rows[0].Cells[0].Paragraphs[0].Runs.Add(new Run(string.Join(" ", Enumerable.Repeat("NestedLeft", 700))));
+            nested.Rows[0].Cells[1].Paragraphs[0].Runs.Add(new Run(string.Join(" ", Enumerable.Repeat("NestedRight", 700))));
+            outer.Rows[0].Cells[0].NestedTables.Add(nested);
+            outer.Rows[0].Cells[0].NestedTableParagraphOffsets.Add(0);
+            NoteStory.SetBlocks(doc.Footnotes[1].Content, doc.Footnotes[1].StoryBlocks, [outer]);
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 8000));
+            var left = view.NoteRenderItems.Where(item => item.Text.Contains("NestedLeft")).ToArray();
+            var right = view.NoteRenderItems.Where(item => item.Text.Contains("NestedRight")).ToArray();
+            left.Should().NotBeEmpty();
+            right.Should().NotBeEmpty();
+            right[0].X.Should().BeGreaterThan(left[0].X + 30);
+            left.Concat(right).Select(item => Math.Floor(item.Y / 1076)).Distinct().Should().HaveCountGreaterThan(1);
+        });
+        Assert.True(ran);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task OversizeFootnoteRow_ContinuesBothCellsOnTheGrid(bool merged)
+    {
+        var ran = await OnUiThread(() =>
+        {
+            var doc = DocWithFootnote(1, "");
+            var table = Table.Create(merged ? 2 : 1, 2);
+            if (merged)
+            {
+                table.Rows[0].Cells[0].VerticalMerge = VerticalMergeState.Restart;
+                table.Rows[1].Cells[0].VerticalMerge = VerticalMergeState.Continue;
+            }
+            table.ColumnWidthsPt.AddRange([140, 140]);
+            table.Rows[0].Cells[0].Paragraphs[0].Runs.Add(new Run(string.Join(" ", Enumerable.Repeat("Leftword", 700))));
+            table.Rows[0].Cells[1].Paragraphs[0].Runs.Add(new Run(string.Join(" ", Enumerable.Repeat("Rightword", 700))));
+            NoteStory.SetBlocks(doc.Footnotes[1].Content, doc.Footnotes[1].StoryBlocks, [table]);
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 8000));
+            var left = view.NoteRenderItems.Where(item => item.Text.Contains("Leftword")).ToArray();
+            var right = view.NoteRenderItems.Where(item => item.Text.Contains("Rightword")).ToArray();
+            left.Should().NotBeEmpty();
+            right.Should().NotBeEmpty();
+            right[0].Y.Should().BeApproximately(left[0].Y, 1);
+            right[0].X.Should().BeGreaterThan(left[0].X + 50);
+            left.Select(item => Math.Floor(item.Y / 1076)).Distinct().Should().HaveCountGreaterThan(1);
+            right.Select(item => Math.Floor(item.Y / 1076)).Distinct().Should().HaveCountGreaterThan(1);
+        });
+        Assert.True(ran);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task NoteTables_LayOutCellsSideBySide(bool endnote)
+    {
+        var ran = await OnUiThread(() =>
+        {
+            var doc = endnote ? DocWithEndnote(1, "") : DocWithFootnote(1, "");
+            var content = endnote ? doc.Endnotes[1].Content : doc.Footnotes[1].Content;
+            var blocks = endnote ? doc.Endnotes[1].StoryBlocks : doc.Footnotes[1].StoryBlocks;
+            var table = Table.Create(2, 2);
+            table.ColumnWidthsPt.AddRange([90, 90]);
+            table.Rows[0].Cells[0].Paragraphs[0].Runs.Clear();
+            table.Rows[0].Cells[0].Paragraphs[0].Runs.Add(new Run("LeftCell"));
+            table.Rows[0].Cells[1].Paragraphs[0].Runs.Clear();
+            table.Rows[0].Cells[1].Paragraphs[0].Runs.Add(new Run("RightCell"));
+            table.Rows[1].Cells[0].Paragraphs[0].Runs.Clear();
+            table.Rows[1].Cells[0].Paragraphs[0].Runs.Add(new Run("NextRow"));
+            NoteStory.SetBlocks(content, blocks, [new Paragraph("BeforeTable"), table, new Paragraph("AfterTable")]);
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 12000));
+            var items = view.NoteRenderItems;
+            var left = items.Single(item => item.Text.Trim() == "LeftCell");
+            var right = items.Single(item => item.Text.Trim() == "RightCell");
+            var next = items.Single(item => item.Text.Trim() == "NextRow");
+            right.Y.Should().BeApproximately(left.Y, 0.1);
+            right.X.Should().BeGreaterThan(left.X + 50);
+            next.Y.Should().BeGreaterThan(left.Y);
+        });
+        Assert.True(ran);
+    }
+
+    [Fact]
     public async Task FootnoteSeparator_UsesSharedTwoInchWidth()
     {
         var ran = await OnUiThread(() =>

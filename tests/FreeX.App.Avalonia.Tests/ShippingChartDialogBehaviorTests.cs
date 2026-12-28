@@ -30,6 +30,28 @@ namespace FreeX.App.Avalonia.Tests;
 [Collection("AvaloniaHeadless")]
 public sealed class ShippingChartDialogBehaviorTests
 {
+    [Fact]
+    public Task ComboDialog_ChangesFirstSeriesAndPreservesAssignmentsThroughHistoryAndXlsx() => Run(async f =>
+    {
+        var before = f.Capture();
+        var dialog = await f.OpenNamedAsync("ShowChartComboDialog", "ChartComboDialog");
+        var line = Find<CheckBox>(dialog, "ChartComboLineCheck0");
+        var secondary = Find<CheckBox>(dialog, "ChartComboSecondaryCheck0");
+        line.IsEnabled.Should().BeTrue();
+        secondary.IsEnabled.Should().BeTrue();
+        line.IsChecked = true;
+        secondary.IsChecked = true;
+        Click(dialog, "ChartComboOkButton");
+        await f.AwaitClosedAsync();
+        await f.AssertHistoryAndRoundTripAsync(before, 1, chart =>
+        {
+            chart.UseComboLineForSecondarySeries.Should().BeTrue();
+            chart.ComboLineSeriesIndexes.Should().Equal(0);
+            chart.ShowSecondaryAxis.Should().BeTrue();
+            chart.SecondaryAxisSeriesIndexes.Should().Equal(0);
+        });
+    });
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -551,16 +573,22 @@ public sealed class ShippingChartDialogBehaviorTests
     [Theory]
     [InlineData(ChartElementKind.Series)]
     [InlineData(ChartElementKind.DataPoint)]
-    public Task FormatElement_UsesRequestedSeriesEvenWithoutStoredSelection(ChartElementKind kind) => Run(async f =>
+    public Task FormatElement_UsesRequestedTargetEvenWithoutStoredSelection(ChartElementKind kind) => Run(async f =>
     {
         var method = typeof(ShippingMainWindow).GetMethod("OpenChartElementFormatDialogAsync",
             BindingFlags.Instance | BindingFlags.NonPublic)!;
-        var pending = (Task)method.Invoke(f.Window, [f.Chart, new ChartElementRef(kind, 2)])!;
+        var element = kind == ChartElementKind.DataPoint
+            ? ChartElementRef.ForDataPoint(2, 1)
+            : new ChartElementRef(kind, 2);
+        var pending = (Task)method.Invoke(f.Window, [f.Chart, element])!;
         await DrainAsync();
         var dialog = f.Window.OwnedWindows.Should().ContainSingle().Which;
         try
         {
-            Find<ComboBox>(dialog, "ChartSeriesFormatSeriesCombo").SelectedIndex.Should().Be(2);
+            if (kind == ChartElementKind.DataPoint)
+                AutomationProperties.GetAutomationId(dialog).Should().Be("ChartPointFormatDialog");
+            else
+                Find<ComboBox>(dialog, "ChartSeriesFormatSeriesCombo").SelectedIndex.Should().Be(2);
         }
         finally
         {

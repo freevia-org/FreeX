@@ -5,6 +5,41 @@ namespace FreeX.App.Host.Tests;
 
 public sealed class ChartCommandSourceTests
 {
+    [Fact]
+    public void WpfTrendlineMoreOptions_RoutesTheSelectedOrdinal()
+    {
+        var selection = ReadHostSourceFile("MainWindow.ChartElementSelection.cs");
+        var commands = ReadHostSourceFile("MainWindow.ChartCommands.cs");
+        selection.Should().Contain("ShowChartTrendlineDialog(element.SeriesIndex >= 0 ? element.SeriesIndex : null, element.TrendlineIndex)");
+        var start = commands.IndexOf("private void ShowChartTrendlineDialog(", StringComparison.Ordinal);
+        start.Should().BeGreaterThanOrEqualTo(0);
+        var end = commands.IndexOf("private void ChartTrendlineTypeBtn_Click(", start, StringComparison.Ordinal);
+        end.Should().BeGreaterThan(start);
+        var dialog = commands[start..end];
+        dialog.Should().Contain("ChartTrendlinePlanner.ReadAdditional(chart, target, trendlineIndex)");
+        dialog.Should().Contain("ChartTrendlinePlanner.PlanAdditional(chart, selected, trendlineIndex, dialog.Result)");
+        dialog.Should().Contain("ChartTrendlinePlanner.PlanRemovePrimaryWithAdditional(chart, primary)");
+        dialog.Should().Contain("ChartTrendlinePlanner.Plan(dialog.Result, seriesIndex)");
+    }
+
+    [Fact]
+    public void WpfSelectedDataLabelMoreOptions_RoutesToPointOrSeriesPlanner()
+    {
+        var selection = ReadHostSourceFile("MainWindow.ChartElementSelection.cs");
+        var commands = ReadHostSourceFile("MainWindow.ChartCommands.cs");
+        selection.Should().Contain("ShowChartDataLabelsDialogForSelection(chart, element)");
+        var start = commands.IndexOf("private void ShowChartDataLabelsDialogForSelection(", StringComparison.Ordinal);
+        var end = commands.IndexOf("private void ChartDataLabelPositionBtn_Click(", start, StringComparison.Ordinal);
+        start.Should().BeGreaterThanOrEqualTo(0);
+        end.Should().BeGreaterThan(start);
+        var scoped = commands[start..end];
+        scoped.Should().Contain("ChartPointDataLabelsPlanner.Read(chart, series, point)");
+        scoped.Should().Contain("ChartPointDataLabelsPlanner.Plan(chart, series, point, dialog.Result)");
+        scoped.Should().Contain("ChartSeriesDataLabelsPlanner.Read(chart, series)");
+        scoped.Should().Contain("ChartSeriesDataLabelsPlanner.Plan(chart, series, dialog.Result)");
+        scoped.Should().Contain("ShowChartDataLabelsDialog();");
+    }
+
 
     [Fact]
     public void ChartHandlers_RouteThroughExpectedDialogsCommandsAndDeferredPath()

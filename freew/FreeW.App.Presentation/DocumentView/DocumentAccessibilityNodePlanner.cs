@@ -565,17 +565,17 @@ public static class DocumentAccessibilityNodePlanner
 
             if (run.ComplexField?.FormField is { } legacy)
             {
-                var (kind, legacyLabel) = legacy.Kind switch
+                var kind = legacy.Kind switch
                 {
-                    LegacyFormFieldKind.CheckBox => (ContentControlKind.CheckBox, "Check box"),
-                    LegacyFormFieldKind.DropDown => (ContentControlKind.DropDownList, "Drop-down list"),
-                    _ => (ContentControlKind.PlainText, "Text field")
+                    LegacyFormFieldKind.CheckBox => ContentControlKind.CheckBox,
+                    LegacyFormFieldKind.DropDown => ContentControlKind.DropDownList,
+                    _ => ContentControlKind.PlainText
                 };
                 var policy = RestrictEditingEnforcementPolicy.From(document.Protection, document.MarkedAsFinal);
-                var name = string.IsNullOrWhiteSpace(legacy.Name) ? legacyLabel : $"{legacy.Name}, {legacyLabel.ToLowerInvariant()}";
+                var name = LegacyFormFieldAccessibleName(legacy);
                 children.Add(new DocumentAccessibilityNode(
                     $"{runId}:legacyfield", DocumentAccessibilityNodeKind.ContentControl,
-                    name, run.Text, legacyLabel, blockIndex, rowIndex, columnIndex, paragraphIndex,
+                    name, run.Text, LegacyFormFieldAccessibleHelpText(document, legacy), blockIndex, rowIndex, columnIndex, paragraphIndex,
                     runIndex, textOffset, run.Text.Length, ContentControlKind: kind,
                     IsReadOnly: !LegacyFormFieldInteractionPlanner.CanFill(legacy, policy),
                     IsCheckBoxChecked: legacy.Kind == LegacyFormFieldKind.CheckBox && legacy.IsChecked,
@@ -783,6 +783,26 @@ public static class DocumentAccessibilityNodePlanner
             ? ContentControlKindLabel(control.Kind)
             : $"{label}, {ContentControlKindLabel(control.Kind).ToLowerInvariant()}";
     }
+
+    public static string LegacyFormFieldAccessibleName(LegacyFormField field)
+    {
+        var kind = LegacyFormFieldKindLabel(field.Kind);
+        return string.IsNullOrWhiteSpace(field.Name) ? kind : $"{field.Name}, {kind.ToLowerInvariant()}";
+    }
+
+    public static string LegacyFormFieldAccessibleHelpText(TextDocument document, LegacyFormField field)
+    {
+        var kind = LegacyFormFieldKindLabel(field.Kind);
+        var policy = RestrictEditingEnforcementPolicy.From(document.Protection, document.MarkedAsFinal);
+        return LegacyFormFieldInteractionPlanner.CanFill(field, policy) ? kind : $"{kind}, locked";
+    }
+
+    private static string LegacyFormFieldKindLabel(LegacyFormFieldKind kind) => kind switch
+    {
+        LegacyFormFieldKind.CheckBox => "Check box",
+        LegacyFormFieldKind.DropDown => "Drop-down list",
+        _ => "Text field"
+    };
 
     /// <summary>The field's kind plus, when it applies, that its content cannot be edited.</summary>
     public static string ContentControlAccessibleHelpText(TextDocument document, ContentControl control)

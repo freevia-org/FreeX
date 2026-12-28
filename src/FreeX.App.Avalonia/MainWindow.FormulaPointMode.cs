@@ -54,11 +54,10 @@ public sealed partial class MainWindow
 
     public bool CancelOwnedFormulaPointModeEdit()
     {
-        if (_session.FormulaEditAddress is not { } address)
+        if (_session.FormulaEditAddress is null)
             return false;
 
         _session.CancelFormulaEdit();
-        _session.SelectCell(address);
         _formulaBoxEditOriginalText = null;
         ClearFormulaRangeEntryState();
         ClearInlineCellEditorState();

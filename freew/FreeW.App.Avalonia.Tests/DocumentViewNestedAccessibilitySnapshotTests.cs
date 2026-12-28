@@ -47,4 +47,61 @@ public sealed class DocumentViewNestedAccessibilitySnapshotTests
         });
         Assert.True(ran);
     }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task Document_edge_selection_reports_actual_cell_offsets(bool nested, bool end)
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var targetTable = Table.Create(1, 1);
+            targetTable.Rows[0].Cells[0] = new TableCell("target text");
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            document.Blocks.Add(new Paragraph("before"));
+            if (nested)
+            {
+                var outer = Table.Create(1, 1);
+                outer.Rows[0].Cells[0] = new TableCell("outer");
+                outer.Rows[0].Cells[0].NestedTables.Add(targetTable);
+                document.Blocks.Add(outer);
+            }
+            else
+                document.Blocks.Add(targetTable);
+            document.Blocks.Add(new Paragraph("after"));
+
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.Measure(new Size(900, 4000));
+            if (nested)
+            {
+                var stop = view.NestedCaretStopsForTest.First(s => s.Text == "target text" && s.Offset == 3);
+                Assert.True(view.PlaceNestedCaretForTest(stop.Point));
+            }
+            else
+                view.PlaceCaretInCell(1, 0, 0, 0, 3);
+
+            view.SimulateKeyForTest(end ? Key.End : Key.Home, control: true, shift: true);
+            var snapshot = view.AutomationSnapshot();
+            Assert.NotNull(snapshot.Selection);
+            Assert.Equal(view.SelectedText, snapshot.GetText(snapshot.Selection!));
+            Assert.Equal(end ? snapshot.Text.Length : 0, snapshot.CaretOffset);
+            Assert.Contains("selected", snapshot.Status, StringComparison.OrdinalIgnoreCase);
+            Assert.Equal(snapshot.Text.IndexOf("target text", StringComparison.Ordinal) + 3,
+                end ? snapshot.Selection!.Start : snapshot.Selection!.End);
+
+            // Reverse the active end without changing the original cell anchor.
+            view.SimulateKeyForTest(end ? Key.Left : Key.Right, shift: true);
+            var reversed = view.AutomationSnapshot();
+            Assert.NotNull(reversed.Selection);
+            Assert.Equal(view.SelectedText, reversed.GetText(reversed.Selection!));
+            Assert.Equal(end ? reversed.Text.Length - 1 : 1, reversed.CaretOffset);
+            Assert.Equal(snapshot.Selection!.Length - 1, reversed.Selection!.Length);
+        });
+        Assert.True(ran);
+    }
+
 }

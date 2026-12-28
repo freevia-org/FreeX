@@ -128,6 +128,26 @@ public static class CellEntryParser
                 formulaCell.StyleId = workbook.RegisterStyle(formulaStyle);
             }
 
+            // Excel gives a cell whose formula is a HYPERLINK call the Hyperlink look (underlined,
+            // in the theme's hyperlink colour), unless the cell already has its own font colour or
+            // underline.
+            if (workbook is not null &&
+                parsedFormula is FreeX.Core.Formula.FunctionCallNode { FunctionName: var functionName } &&
+                functionName.Equals("HYPERLINK", StringComparison.OrdinalIgnoreCase))
+            {
+                var linkStyle = workbook.GetStyle(formulaCell.StyleId != StyleId.Default
+                    ? formulaCell.StyleId
+                    : GetTargetStyleId(workbook, address));
+                if (!linkStyle.Underline && !linkStyle.DoubleUnderline && !linkStyle.AccountingUnderline &&
+                    linkStyle.FontColor == CellStyle.Default.FontColor && linkStyle.FontThemeColor is null)
+                {
+                    linkStyle = linkStyle.Clone();
+                    linkStyle.Underline = true;
+                    linkStyle.FontColor = workbook.Theme.ResolveColor(WorkbookThemeColorSlot.Hyperlink);
+                    formulaCell.StyleId = workbook.RegisterStyle(linkStyle);
+                }
+            }
+
             return formulaCell;
         }
 
@@ -308,6 +328,9 @@ public static class CellEntryParser
         // already applied to DATEVALUE()/TIMEVALUE() in BuiltInFunctions.
         if (BuiltInFunctions.TryParseExcelFakeLeapDayText(text, out var fakeLeapDaySerial))
         {
+            // Excel shows and saves it as a date (2/29/1900). Serial 60 has no .NET DateTime, so it
+            // gets an explicit date format instead of relying on the value's date type.
+            inferredNumberFormat = "m/d/yyyy";
             return new DateTimeValue(fakeLeapDaySerial);
         }
 

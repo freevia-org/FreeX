@@ -123,7 +123,7 @@ public class DocumentMergeTests
         var bodyCitation = inserted.Single().Should().BeOfType<Paragraph>().Which.Runs[0];
         bodyCitation.ComplexField!.Instruction.Should().Be(" CITATION \"Shared Source_FreeW1\" \\l 4 ");
         ComplexFieldEngine.Argument(bodyCitation.ComplexField.Instruction).Should().Be("Shared Source_FreeW1");
-        Citations.ResolveCitationField(target, bodyCitation.ComplexField, bodyCitation.Text).Should().Be("[3]");
+        Citations.ResolveCitationField(target, bodyCitation.ComplexField, bodyCitation.Text).Should().Be("[1]");
         target.Footnotes[1].Content.Single().Runs.Single().ComplexField!.Instruction
             .Should().Be(" CITATION \"Shared Source_FreeW1\" ");
 

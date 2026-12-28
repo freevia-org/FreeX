@@ -57,6 +57,10 @@ internal sealed class Runner(RunOptions options)
         var freexFile = Path.Combine(dir, "freex.xlsx");
         scenario.WriteSeed(seed);
         Excel.Resave(seed);
+        if (!string.IsNullOrWhiteSpace(scenario.ExcelBuild))
+        {
+            Excel.BuildSeed(seed, scenario.ExcelBuild);
+        }
         File.Copy(seed, excelFile, true);
         File.Copy(seed, freexFile, true);
         var bounds = WindowBounds();
@@ -149,6 +153,10 @@ internal sealed class Runner(RunOptions options)
             if (scenario.ReopenInFreeX)
             {
                 CompareReopenedInFreeX(result, dir, excelFile, es, ignore);
+            }
+            if (!string.IsNullOrWhiteSpace(scenario.ExcelBuild))
+            {
+                CompareInExcel(result, dir, excelFile, freexFile);
             }
             if (!options.SkipExcelView)
             {
@@ -622,6 +630,34 @@ internal sealed class Runner(RunOptions options)
         catch (Exception ex)
         {
             result.FileDiffs.Add(new Discrepancy("reopen", "(file)", "load/save", "ok", ex.GetType().Name + ": " + ex.Message));
+        }
+    }
+
+    // Reads both saved files back through Excel and compares what Excel sees in each: a PivotTable,
+    // chart, slicer, rule or print setting that FreeX's save lost or changed shows up here.
+    private void CompareInExcel(ScenarioResult result, string dir, string excelFile, string freexFile)
+    {
+        try
+        {
+            var e = Excel.Fingerprint(excelFile);
+            var f = Excel.Fingerprint(freexFile);
+            File.WriteAllLines(Path.Combine(dir, "excel-fingerprint.txt"), e);
+            File.WriteAllLines(Path.Combine(dir, "freex-fingerprint.txt"), f);
+            var onlyExcel = e.Skip(1).Except(f.Skip(1)).ToList();
+            var onlyFreeX = f.Skip(1).Except(e.Skip(1)).ToList();
+            if (!f[0].EndsWith("freex.xlsx", StringComparison.OrdinalIgnoreCase))
+                result.FileDiffs.Add(new Discrepancy("excel reopen", "(file)", "open", e[0], f[0]));
+            var max = Math.Max(onlyExcel.Count, onlyFreeX.Count);
+            for (var i = 0; i < max; i++)
+            {
+                result.FileDiffs.Add(new Discrepancy("excel reopen", "(file)", "",
+                    i < onlyExcel.Count ? onlyExcel[i] : "(none)",
+                    i < onlyFreeX.Count ? onlyFreeX[i] : "(none)"));
+            }
+        }
+        catch (Exception ex)
+        {
+            result.FileDiffs.Add(new Discrepancy("excel reopen", "(file)", "open", "ok", ex.GetType().Name + ": " + ex.Message));
         }
     }
 

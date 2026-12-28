@@ -244,6 +244,8 @@ internal sealed partial class FindReplaceDialog : Free.Shared.Ribbon.Wpf.DialogW
 
     private void PopulateGoToTargets()
     {
+        // The modeless dialog can outlive edits in the native FlowDocument.
+        _editor.CommitToModel();
         var plan = _session.BuildGoToTargets(_editor.Model, _goToTarget.SelectedIndex);
         _goToTarget.ItemsSource = plan.Targets;
         _goToTarget.SelectedIndex = plan.SelectedIndex;
@@ -251,11 +253,16 @@ internal sealed partial class FindReplaceDialog : Free.Shared.Ribbon.Wpf.DialogW
 
     private void GoTo()
     {
-        var plan = _session.PlanGoTo(
-            _goToTarget.SelectedItem as FindReplaceGoToTarget,
-            _editor.Model.Blocks.Count);
+        var target = _goToTarget.SelectedItem as FindReplaceGoToTarget;
+        // Validate against the same committed snapshot that GoToBookmark will use.
+        if (target?.Kind == FindReplaceGoToTargetKind.Bookmark)
+            _editor.CommitToModel();
+        var plan = _session.PlanGoTo(target, _editor.Model);
         if (plan is null)
+        {
+            _status.Text = _session.State.StatusText;
             return;
+        }
 
         switch (plan.Kind)
         {
@@ -268,6 +275,9 @@ internal sealed partial class FindReplaceDialog : Free.Shared.Ribbon.Wpf.DialogW
                 _editor.CaretPosition = _editor.Document.ContentEnd;
                 _editor.Document.ContentEnd.Paragraph?.BringIntoView();
                 _editor.Focus();
+                break;
+            case FindReplaceGoToTargetKind.Bookmark when plan.Bookmark is { } bookmark:
+                _editor.GoToBookmark(bookmark);
                 break;
             default:
                 _editor.BringBlockIntoView(plan.BlockIndex);

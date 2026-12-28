@@ -970,18 +970,36 @@ public sealed partial class MainWindow : Window
         _editor.Focus();
     }
 
-    private async Task OpenNoteDialogAsync(bool footnote)
+    private void InsertNoteAndFocusPane(bool footnote)
     {
-        var text = await NoteTextDialog.ShowAsync(this, footnote);
-        if (string.IsNullOrWhiteSpace(text))
-            return;
+        _notesPane.CommitPending();
+        TryInsertNoteForPaneEditing(_editor, footnote, (isFootnote, id) =>
+        {
+            _notesPane.ShowAndSelect(isFootnote, id);
+            _notesPane.FocusEditor();
+        });
+    }
+
+    /// <summary>Inserts the reference and opens the new note for editing only if insertion succeeded.</summary>
+    internal static bool TryInsertNoteForPaneEditing(
+        DocumentView editor, bool footnote, Action<bool, int> openNote)
+    {
+        if (editor.IsEditingLocked)
+            return false;
+
+        IEnumerable<int> NoteIds() => footnote ? editor.Document.Footnotes.Keys : editor.Document.Endnotes.Keys;
+        var existing = NoteIds().ToHashSet();
         if (footnote)
-            _editor.InsertFootnote(text);
+            editor.InsertFootnote();
         else
-            _editor.InsertEndnote(text);
-        var id = footnote ? _editor.Document.Footnotes.Keys.Max() : _editor.Document.Endnotes.Keys.Max();
-        _notesPane.ShowAndSelect(footnote, id);
-        _notesPane.FocusEditor();
+            editor.InsertEndnote();
+
+        var added = NoteIds().Where(id => !existing.Contains(id)).ToArray();
+        if (added.Length != 1)
+            return false;
+
+        openNote(footnote, added[0]);
+        return true;
     }
 
     private async Task OpenFootnoteEndnoteOptionsDialogAsync()
@@ -1089,8 +1107,11 @@ public sealed partial class MainWindow : Window
     /// AV-REVIEW: Opens the Word Count dialog (modal), showing words/characters/paragraphs/lines computed
     /// from the document model. Wired to <c>freew.word-count</c> ribbon command (Review → Proofing group).
     /// </summary>
-    private Task OpenWordCountDialogAsync() =>
-        new WordCountDialog(_editor.Document).ShowDialog(this);
+    private Task OpenWordCountDialogAsync()
+    {
+        CommitPendingNotesForSnapshot();
+        return new WordCountDialog(_editor.Document).ShowDialog(this);
+    }
 
     private Task OpenLegacyFormFieldOptionsAsync() =>
         OpenLegacyFormFieldOptionsAsync(field => LegacyFormFieldOptionsDialog.ShowAsync(this, field));
@@ -2252,8 +2273,8 @@ public sealed partial class MainWindow : Window
             OpenInsertIndexDialog: () => RunUiTask(OpenInsertIndexDialogAsync),
             OpenUpdateIndexDialog: () => RunUiTask(OpenUpdateIndexDialogAsync),
             OpenMarkCitationDialog: () => RunUiTask(OpenMarkCitationDialogAsync),
-            OpenFootnoteDialog: () => RunUiTask(() => OpenNoteDialogAsync(footnote: true)),
-            OpenEndnoteDialog: () => RunUiTask(() => OpenNoteDialogAsync(footnote: false)),
+            OpenFootnoteDialog: () => InsertNoteAndFocusPane(footnote: true),
+            OpenEndnoteDialog: () => InsertNoteAndFocusPane(footnote: false),
             ToggleNotesPane: _notesPane.Toggle,
             IsNotesPaneVisible: () => _notesPane.IsVisible,
             OpenFootnoteEndnoteOptionsDialog: () => RunUiTask(OpenFootnoteEndnoteOptionsDialogAsync),

@@ -11460,6 +11460,15 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             _ => (GridSelectionCycleKey?)null
         };
 
+        if (key == Key.Tab && IsSingleCellSelection() &&
+            _session.TryPlanTableTab(current, forward: !shiftHeld, out var tableTarget))
+        {
+            var previousTableOrigin = _session.ViewportOrigin;
+            MoveOrExtendActiveCellTo(tableTarget, extendSelection: false);
+            BroadcastIfViewportChanged(previousTableOrigin);
+            return;
+        }
+
         var move = GridSelectionNavigationPlanner.PlanEditCommitMove(
             _session.Workbook.GetSheet(current.Sheet),
             _session.SelectedRange,
@@ -11495,12 +11504,13 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         BroadcastIfViewportChanged(previousOrigin);
     }
 
+    private bool IsSingleCellSelection() =>
+        _session.SelectedRanges is not { Count: > 1 } &&
+        _session.SelectedRange.CellCount <= 1;
+
     private void CancelCellEditAndRestoreCommittedText()
     {
-        var formulaEditAddress = _session.FormulaEditAddress;
         _session.CancelFormulaEdit();
-        if (formulaEditAddress is { } address)
-            _session.SelectCell(address);
         _formulaBoxEditOriginalText = null;
         ClearFormulaRangeEntryState();
         ClearInlineCellEditorState();
@@ -13616,8 +13626,10 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         // and is skipped for Fill alignment, which resolves sizing independently.
         if (style?.ShrinkToFit == true && effectiveTextWrapping != TextWrapping.Wrap && !isFillAlign)
         {
-            // WPF: Math.Max(1, rect.Width - 4 - indentPx).
-            var availableWidth = Math.Max(1, cellWidth - (scaledCellEdgePadding * 2) - scaledIndentPadding);
+            // The icon occupies space inside the cell before the value is painted. Include
+            // that space in both plain and rich-text shrink measurements.
+            var iconGutter = conditionalIcon is { ShowValue: true } icon ? icon.TextGutter * zoomFactor : 0;
+            var availableWidth = Math.Max(1, cellWidth - (scaledCellEdgePadding * 2) - scaledIndentPadding - iconGutter);
             if (textMaterialization.HasRichText && adjustedFontSize > 0)
             {
                 var width = textMaterialization.RunSegments.Sum(segment => MeasureInlineCellTextWidth(
@@ -22382,6 +22394,30 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
 
         _cellAddressBoxHasPendingEdit = false;
         var text = _cellAddressText.Text ?? "";
+        if (WorkbookReferenceNavigator.TryParseReferenceRanges(
+                text, _session.ActiveSheet.Id,
+                name => _session.Workbook.Sheets.FirstOrDefault(sheet =>
+                    string.Equals(sheet.Name, name, StringComparison.OrdinalIgnoreCase))?.Id,
+                _session.Workbook.NamedRanges,
+                (name, sheetId) => _session.Workbook.TryGetNamedRange(name, sheetId, out var scoped) ? scoped : null,
+                out var areas) && areas.Count > 1)
+        {
+            var result = _session.GoToRanges(areas);
+            if (result.Success)
+            {
+                RefreshShell(UiText.Format("MainLoc_SelectedX", FormatRangeReference(result.SelectedRange!.Value)));
+                FocusShellRegion(ShellFocusTarget.Worksheet);
+            }
+            else
+            {
+                ShowEditIssue(result.ErrorMessage ?? UiText.Get("MainLoc_GoToFailed"));
+                _cellAddressBoxHasPendingEdit = true;
+                _cellAddressText.Focus();
+                _cellAddressText.SelectAll();
+            }
+            e.Handled = true;
+            return;
+        }
         if (TryParseCellAddressBoxReferenceRange(text, out var selectedRange))
         {
             NavigateCellAddressBoxTo(selectedRange);
@@ -31643,6 +31679,20 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             e.Handled = true;
             RefreshShell(UiText.Get("MainLoc_Ready"));
             BroadcastIfViewportChanged(previousCycleOrigin);
+            return;
+        }
+
+        // Tab in a table wraps to the next row, and in the table's last cell adds a row (Excel).
+        if (navigationKey == ExcelWorksheetNavigationKey.Tab && _keyboardSelectionMode == ExcelSelectionMode.Normal &&
+            IsSingleCellSelection() &&
+            _session.TryPlanTableTab(current, forward: !navigationModifiers.HasFlag(FreeKeyModifiers.Shift), out var tableTarget))
+        {
+            var previousTableOrigin = _session.ViewportOrigin;
+            MoveOrExtendActiveCellTo(tableTarget, extendSelection: false);
+            ClearSelectedDrawingObject();
+            e.Handled = true;
+            RefreshShell(UiText.Get("MainLoc_Ready"));
+            BroadcastIfViewportChanged(previousTableOrigin);
             return;
         }
 

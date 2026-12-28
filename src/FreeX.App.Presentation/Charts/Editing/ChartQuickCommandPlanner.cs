@@ -398,7 +398,7 @@ public static class ChartQuickCommandPlanner
             return new ChartLayoutOptions(UseComboLineForSecondarySeries: false, ComboLineSeriesIndexes: []);
 
         var seriesCount = ChartTypeSupport.GetDataSeriesCount(chart);
-        var indexes = chart.ComboLineSeriesIndexes.Where(index => index > 0 && index < seriesCount).Distinct().Order().ToList();
+        var indexes = chart.ComboLineSeriesIndexes.Where(index => index >= 0 && index < seriesCount).Distinct().Order().ToList();
         if (indexes.Count == 0 && seriesCount > 1)
             indexes.Add(1);
         return new ChartLayoutOptions(UseComboLineForSecondarySeries: indexes.Count > 0, ComboLineSeriesIndexes: indexes);
@@ -410,11 +410,11 @@ public static class ChartQuickCommandPlanner
         ArgumentNullException.ThrowIfNull(chart);
         if (!CanApply(chart, ChartQuickCommand.ComboSeries))
             throw new InvalidOperationException("The chart does not support a combo series.");
-        if (seriesIndex <= 0 || !IsSeriesIndexInRange(chart, seriesIndex))
+        if (!IsSeriesIndexInRange(chart, seriesIndex))
             throw new ArgumentOutOfRangeException(nameof(seriesIndex));
 
         var indexes = chart.UseComboLineForSecondarySeries
-            ? chart.ComboLineSeriesIndexes.Where(index => index > 0 && IsSeriesIndexInRange(chart, index)).ToHashSet()
+            ? chart.ComboLineSeriesIndexes.Where(index => IsSeriesIndexInRange(chart, index)).ToHashSet()
             : new HashSet<int>();
         if (!indexes.Remove(seriesIndex))
             indexes.Add(seriesIndex);

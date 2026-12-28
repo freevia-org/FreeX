@@ -7,7 +7,38 @@ namespace FreeW.App.Avalonia.Tests;
 public sealed class NumericCitationInsertionTests
 {
     [Fact]
-    public void InsertCitation_VancouverUsesSharedSourceOrderNumber()
+    public void InsertCitationBeforeExisting_RenumbersAsOneUndoableEdit()
+    {
+        var a = new Source { Tag = "A", Author = "Adams" };
+        var b = new Source { Tag = "B", Author = "Brown" };
+        var doc = TextDocument.CreateEmpty();
+        doc.Blocks.Clear();
+        doc.BibliographyStyle = CitationStyle.Ieee;
+        doc.Sources.AddRange([a, b]);
+        doc.Blocks.Add(new Paragraph("See "));
+        doc.Blocks.Add(new Paragraph { Runs = { Run.ComplexFieldRun(" CITATION A ", "[1]") } });
+        doc.Blocks.AddRange(Citations.BuildBibliography(doc, CitationStyle.Ieee));
+        var view = new DocumentView();
+        view.LoadDocument(doc);
+        view.MoveCaretToBlockForTest(0, 0);
+        view.InsertCitation(b);
+        string[] Results() => view.Document.Blocks.OfType<Paragraph>().SelectMany(p => p.Runs)
+            .Where(r => r.ComplexField?.Keyword == "CITATION").Select(r => r.Text).ToArray();
+        Results().Should().Equal("[1]", "[2]");
+        string[] Entries() => view.Document.Blocks.Where(Citations.IsBibliographyParagraph).Cast<Paragraph>()
+            .Where(p => p.StyleId == Citations.EntryStyleId).Select(p => p.PlainText).ToArray();
+        Entries()[0].Should().StartWith("[1] Brown");
+        Entries()[1].Should().StartWith("[2] Adams");
+        view.Undo();
+        Results().Should().Equal("[1]");
+        Entries()[0].Should().StartWith("[1] Adams");
+        view.Redo();
+        Results().Should().Equal("[1]", "[2]");
+        Entries()[0].Should().StartWith("[1] Brown");
+    }
+
+    [Fact]
+    public void InsertCitation_VancouverNumbersFirstCitationAsOne()
     {
         var first = new Source { Tag = "Ada1843", Author = "Ada Lovelace", Title = "Notes", Year = "1843" };
         var second = new Source { Tag = "Tur1936", Author = "Alan Turing", Title = "Computable Numbers", Year = "1936" };
@@ -23,7 +54,7 @@ public sealed class NumericCitationInsertionTests
         view.InsertCitation(second);
 
         var text = view.Document.Blocks.OfType<Paragraph>().Single().PlainText;
-        text.Should().Contain("[2]");
+        text.Should().Contain("[1]");
         text.Should().NotContain("[Turing]");
         view.Document.Blocks.OfType<Paragraph>().Single().Runs
             .Select(run => run.ComplexField?.Keyword)
@@ -31,7 +62,7 @@ public sealed class NumericCitationInsertionTests
     }
 
     [Fact]
-    public void UpdateFields_VancouverCitationFieldRenumbersAfterSourceOrderChanges()
+    public void UpdateFields_VancouverCitationFieldUsesCitationOrder()
     {
         var first = new Source { Tag = "Ada1843", Author = "Ada Lovelace", Title = "Notes", Year = "1843" };
         var second = new Source { Tag = "Tur1936", Author = "Alan Turing", Title = "Computable Numbers", Year = "1936" };

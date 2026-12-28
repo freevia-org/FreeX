@@ -356,15 +356,22 @@ public sealed partial class FindReplaceDialog : FreeWDialogWindow
     {
         var plan = _session.PlanGoTo(
             _goToTarget.SelectedItem as FindReplaceGoToTarget,
-            _editor.Document.Blocks.Count);
+            _editor.Document);
         if (plan is null)
+        {
+            _status.Text = _session.State.StatusText;
             return;
+        }
 
         // Document start/end move the caret like the WPF host does; headings only scroll the block into view.
         if (plan.Kind is FindReplaceGoToTargetKind.DocumentStart or FindReplaceGoToTargetKind.DocumentEnd)
         {
             if (!_editor.MoveCaretToDocumentEdge(plan.Kind == FindReplaceGoToTargetKind.DocumentEnd))
                 ScrollEditorToBlock(plan.BlockIndex);
+        }
+        else if (plan.Kind == FindReplaceGoToTargetKind.Bookmark && plan.Bookmark is { } bookmark)
+        {
+            _editor.GoToBookmark(bookmark);
         }
         else
         {

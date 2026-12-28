@@ -8,6 +8,53 @@ namespace FreeX.Core.Model.Tests;
 
 public class SelectionRangeServiceTests(ITestOutputHelper output)
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void GetCurrentRegion_IncludesEffectiveSpillMembers(bool useIndex)
+    {
+        var workbook = new Workbook("test");
+        var sheet = workbook.AddSheet("Sheet1");
+        var anchor = new CellAddress(sheet.Id, 1, 1);
+        sheet.SetFormula(anchor, "SEQUENCE(3,3)");
+        sheet.SetSpillRange(anchor, new RangeValue(new ScalarValue[,]
+        {
+            { new NumberValue(1), new NumberValue(2), new NumberValue(3) },
+            { new NumberValue(4), new NumberValue(5), new NumberValue(6) },
+            { new NumberValue(7), new NumberValue(8), new NumberValue(9) }
+        }));
+        // A distant cell makes the used bounding area large and sparse enough for ContentIndex.
+        if (useIndex)
+            sheet.SetCell(new CellAddress(sheet.Id, 100, 100), new NumberValue(42));
+
+        var expected = new GridRange(anchor, new CellAddress(sheet.Id, 3, 3));
+        sheet.GetCell(new CellAddress(sheet.Id, 2, 2)).Should().BeNull();
+        SelectionRangeService.GetCurrentRegion(sheet, anchor).Should().Be(expected);
+        SelectionRangeService.GetCurrentRegion(sheet, new CellAddress(sheet.Id, 3, 3)).Should().Be(expected);
+        SelectionRangeService.GetNextCtrlASelection(sheet, anchor, new GridRange(anchor, anchor)).Should().Be(expected);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void GetCurrentRegion_DoesNotBridgeBlankSpillMembers(bool useIndex)
+    {
+        var workbook = new Workbook("test");
+        var sheet = workbook.AddSheet("Sheet1");
+        var anchor = new CellAddress(sheet.Id, 1, 1);
+        sheet.SetFormula(anchor, "TESTARRAY()");
+        sheet.SetSpillRange(anchor, new RangeValue(new ScalarValue[,]
+        {
+            { new NumberValue(1) },
+            { BlankValue.Instance },
+            { new NumberValue(3) }
+        }));
+        if (useIndex)
+            sheet.SetCell(new CellAddress(sheet.Id, 100, 100), new NumberValue(42));
+
+        SelectionRangeService.GetCurrentRegion(sheet, anchor).Should().Be(new GridRange(anchor, anchor));
+    }
+
     [Fact]
     public void GetCurrentRegion_ReturnsContiguousTableAroundActiveCell()
     {

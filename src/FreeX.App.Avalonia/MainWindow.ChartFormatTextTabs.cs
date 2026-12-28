@@ -164,7 +164,7 @@ public sealed partial class MainWindow
             }
             if (command.Command == ChartQuickCommand.ComboSeries &&
                 _session.ActiveSheet.Charts.FirstOrDefault(chart => chart.Id == selectedChartId) is { } comboChart &&
-                GetSelectedChartElement(comboChart) is { Kind: ChartElementKind.Series or ChartElementKind.DataPoint, SeriesIndex: > 0 } combo &&
+                GetSelectedChartElement(comboChart) is { Kind: ChartElementKind.Series or ChartElementKind.DataPoint, SeriesIndex: >= 0 } combo &&
                 ChartQuickCommandPlanner.IsSeriesIndexInRange(comboChart, combo.SeriesIndex))
             {
                 return ChartCommandWorkflowPlanner.PlanComboSeriesForSeries(

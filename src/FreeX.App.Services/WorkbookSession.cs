@@ -728,6 +728,9 @@ public sealed partial class WorkbookSession : IDisposable
     public IReadOnlyList<GridRange> SelectedRanges { get; private set; } = [];
 
     public CellAddress? FormulaEditAddress { get; private set; }
+    private WorksheetSelectionSnapshot? _formulaEditSelection;
+    private SheetId[]? _formulaEditGroupedSheets;
+    private SheetId? _formulaEditGroupAnchor;
 
     /// <summary>
     /// Optional host hook that resolves a Warning/Information ("AskToContinue") data-validation
@@ -1392,6 +1395,29 @@ public sealed partial class WorkbookSession : IDisposable
 
     public WorkbookNavigationResult GoToRange(GridRange range) =>
         NavigateToRange(range);
+
+    /// <summary>Navigates to disjoint areas on one visible sheet, expanding each around merged cells.</summary>
+    public WorkbookNavigationResult GoToRanges(IReadOnlyList<GridRange> ranges)
+    {
+        ArgumentNullException.ThrowIfNull(ranges);
+        if (ranges.Count == 0)
+            return WorkbookNavigationResult.Failed("At least one reference is required.");
+
+        var sheetId = ranges[0].Start.Sheet;
+        if (ranges.Any(range => range.Start.Sheet != sheetId || range.End.Sheet != sheetId))
+            return WorkbookNavigationResult.Failed("References must be on one sheet.");
+
+        var navigation = NavigateToRange(ranges[0]);
+        if (!navigation.Success)
+            return navigation;
+
+        var expanded = ranges
+            .Select(range => MergedSelectionRangePlanner.ExpandToFullyContainMerges(ActiveSheet, range))
+            .Distinct()
+            .ToArray();
+        SelectRanges(expanded[0], expanded);
+        return WorkbookNavigationResult.Selected(expanded[0]);
+    }
 
     public WorkbookNavigationResult GoToReference(string reference)
     {
@@ -3854,6 +3880,7 @@ public sealed partial class WorkbookSession : IDisposable
 
     public void BeginFormulaEdit(CellAddress address)
     {
+        var captureSelection = FormulaEditAddress != address;
         ActiveCell = address;
         ActiveSheet.ActiveRow = address.Row;
         ActiveSheet.ActiveCol = address.Col;
@@ -3869,6 +3896,15 @@ public sealed partial class WorkbookSession : IDisposable
         if (!CurrentSelectionContains(address))
             SetSingleSelectedRange(new GridRange(address, address));
 
+        // Point mode can replace the visible selection or switch sheets. Keep the
+        // original areas and active cell until this edit ends.
+        if (captureSelection)
+        {
+            _formulaEditSelection = new WorksheetSelectionSnapshot(
+                address, SelectedRange.End, SelectedRange, SelectedRanges.ToArray());
+            _formulaEditGroupedSheets = _groupedSheetIds.ToArray();
+            _formulaEditGroupAnchor = _sheetGroupAnchor;
+        }
         FormulaEditAddress = address;
     }
 
@@ -3892,22 +3928,45 @@ public sealed partial class WorkbookSession : IDisposable
 
     public void CancelFormulaEdit()
     {
-        if (FormulaEditAddress is { } formulaEditAddress &&
-            !ActiveSheet.Id.Equals(formulaEditAddress.Sheet))
+        if (FormulaEditAddress is { } formulaEditAddress)
         {
-            RememberActiveWorksheetSelection();
-            var selection = _sheetSelectionService.SelectSheet(Workbook, formulaEditAddress.Sheet);
-            ActiveSheet = selection.Sheet;
+            var sheetChanged = ActiveSheet.Id != formulaEditAddress.Sheet;
+            if (sheetChanged)
+            {
+                RememberActiveWorksheetSelection();
+                var selection = _sheetSelectionService.SelectSheet(Workbook, formulaEditAddress.Sheet);
+                ActiveSheet = selection.Sheet;
+            }
+
+            var original = _formulaEditSelection?.Anchor == formulaEditAddress ? _formulaEditSelection : null;
+            if (original is not null && _formulaEditGroupedSheets is { } groupedSheets)
+            {
+                SetGroupedSheetIds(groupedSheets, ActiveSheet.Id);
+                _sheetGroupAnchor = _formulaEditGroupAnchor is { } anchor && _groupedSheetIds.Contains(anchor)
+                    ? anchor : ActiveSheet.Id;
+            }
             RefreshSheetTabsForActiveSheet();
-            ActiveCell = formulaEditAddress;
-            ActiveSheet.ActiveRow = formulaEditAddress.Row;
-            ActiveSheet.ActiveCol = formulaEditAddress.Col;
-            SetSingleSelectedRange(new GridRange(formulaEditAddress, formulaEditAddress));
-            RefreshViewport();
+            if (original is not null && original.Anchor.Sheet == ActiveSheet.Id)
+            {
+                ActiveCell = original.Anchor;
+                SetSelectedRanges(original.PrimaryRange, original.SelectionRanges);
+            }
+            else
+            {
+                ActiveCell = formulaEditAddress;
+                SetSingleSelectedRange(new GridRange(formulaEditAddress, formulaEditAddress));
+            }
+            ActiveSheet.ActiveRow = ActiveCell.Row;
+            ActiveSheet.ActiveCol = ActiveCell.Col;
+            if (sheetChanged)
+                RefreshViewport();
             EnsureActiveCellVisible();
         }
 
         FormulaEditAddress = null;
+        _formulaEditSelection = null;
+        _formulaEditGroupedSheets = null;
+        _formulaEditGroupAnchor = null;
     }
 
     /// <summary>
@@ -4061,6 +4120,55 @@ public sealed partial class WorkbookSession : IDisposable
             GrowRowHeightForAlreadyWrappedCellIfNeeded(address);
         CancelPendingCutAfterMutatingEdit();
         return result;
+    }
+
+    /// <summary>
+    /// Tab and Shift+Tab inside a table, with one cell selected, as in Excel: Tab in the table's last
+    /// column goes to the first column of the next row, and Tab in the last cell of the table (with
+    /// no total row) adds a table row and goes to its first cell. Shift+Tab in the first column goes
+    /// to the last column of the row above. Returns false where Tab moves as it does outside a table.
+    /// The caller checks that one cell is selected (Tab within a selected range cycles through it).
+    /// </summary>
+    public bool TryPlanTableTab(CellAddress current, bool forward, out CellAddress target)
+    {
+        target = current;
+        var sheet = Workbook.GetSheet(current.Sheet);
+        var table = sheet?.StructuredTables.FirstOrDefault(candidate => candidate.Range.Contains(current));
+        if (sheet is null || table is null)
+            return false;
+
+        var tableRange = table.Range;
+        var headerRow = (table.HeaderRowCount ?? 1) > 0 ? tableRange.Start.Row : (uint?)null;
+        var lastDataRow = table.TotalsRowShown && tableRange.End.Row > tableRange.Start.Row
+            ? tableRange.End.Row - 1
+            : tableRange.End.Row;
+        if (forward)
+        {
+            if (current.Col != tableRange.End.Col)
+                return false;
+            if (current.Row < tableRange.End.Row)
+            {
+                target = new CellAddress(current.Sheet, current.Row + 1, tableRange.Start.Col);
+                return true;
+            }
+            if (table.TotalsRowShown || current.Row != lastDataRow || current.Row >= CellAddress.MaxRow)
+                return false;
+
+            var grown = new GridRange(tableRange.Start, new CellAddress(current.Sheet, tableRange.End.Row + 1, tableRange.End.Col));
+            // The same growth as typing just below the table: the table's style draws the new row,
+            // so no cell formatting is written into it.
+            var result = ExecuteReviewCommand(new ResizeStructuredTableCommand(current.Sheet, table.Id, grown), current);
+            if (!result.Success)
+                return false;
+            target = new CellAddress(current.Sheet, current.Row + 1, tableRange.Start.Col);
+            return true;
+        }
+
+        if (current.Col != tableRange.Start.Col || current.Row <= tableRange.Start.Row ||
+            headerRow == current.Row)
+            return false;
+        target = new CellAddress(current.Sheet, current.Row - 1, tableRange.End.Col);
+        return true;
     }
 
     /// <summary>
@@ -7495,10 +7603,16 @@ public sealed partial class WorkbookSession : IDisposable
             return ToCommand(CellBorderPresetPlanner.GetDisplayName(preset), noBorderCommands);
         }
 
-        if (!CellBorderPresetPlanner.RequiresPerCellPlanning(preset))
-            return CreateApplyStyleCommand(range, CellBorderPresetPlanner.Plan(preset, range, range.Start, borderStyle, borderColor, borderThemeColor));
-
         var targetSheetIds = CurrentGroupedEditSheetIds();
+        if (!CellBorderPresetPlanner.RequiresPerCellPlanning(preset))
+        {
+            var uniform = CreateApplyStyleCommand(range, CellBorderPresetPlanner.Plan(preset, range, range.Start, borderStyle, borderColor, borderThemeColor));
+            var neighborClears = CreatePresetNeighborClearCommands(range, preset, targetSheetIds);
+            return neighborClears.Count == 0
+                ? uniform
+                : ToCommand(CellBorderPresetPlanner.GetDisplayName(preset), [uniform, .. neighborClears]);
+        }
+
         var commands = new List<IWorkbookCommand>();
         // r164 remediation, dense whole-sheet enumeration: same per-cell command explosion as
         // SetSelectedRangeDrawBorder above, for the presets that need per-cell planning.
@@ -7528,8 +7642,34 @@ public sealed partial class WorkbookSession : IDisposable
                     commands.Add(new ApplyStyleCommand(sheetId, new GridRange(address, address), diff));
             }
         }
+        else
+        {
+            commands.AddRange(CreatePresetNeighborClearCommands(range, preset, targetSheetIds));
+        }
 
         return ToCommand(CellBorderPresetPlanner.GetDisplayName(preset), commands);
+    }
+
+    /// <summary>
+    /// The neighbouring cells' facing borders that a border preset takes over (Excel keeps one
+    /// border per shared gridline). Runs before nothing else touches the neighbours, so it reads
+    /// their current borders.
+    /// </summary>
+    private List<IWorkbookCommand> CreatePresetNeighborClearCommands(
+        GridRange range,
+        CellBorderPreset preset,
+        IReadOnlyList<SheetId> targetSheetIds)
+    {
+        var commands = new List<IWorkbookCommand>();
+        foreach (var sheetId in targetSheetIds)
+        {
+            if (Workbook.GetSheet(sheetId) is not { } targetSheet)
+                continue;
+
+            foreach (var (address, diff) in CellBorderPresetPlanner.PlanPresetNeighborClears(Workbook, targetSheet, RemapRangeToSheet(range, sheetId), preset))
+                commands.Add(new ApplyStyleCommand(sheetId, new GridRange(address, address), diff));
+        }
+        return commands;
     }
 
     private IWorkbookCommand CreateMergeAndCenterCommand(

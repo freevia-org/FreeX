@@ -2880,6 +2880,7 @@ public static partial class DocxWriter
         };
         copy.BookmarkNames.AddRange(paragraph.BookmarkNames);
         copy.BookmarkBoundaries.AddRange(paragraph.BookmarkBoundaries);
+        copy.PermissionBoundaries.AddRange(paragraph.PermissionBoundaries);
         foreach (var run in paragraph.Runs)
         {
             if (run.Image is not null || run.Chart is not null || run.EmbeddedObject is not null
@@ -3546,6 +3547,11 @@ public static partial class DocxWriter
             .GroupBy(boundary => boundary.RunIndex)
             .ToDictionary(group => group.Key, group => group.ToList());
 
+        var permissionBoundariesByRunIndex = paragraph.PermissionBoundaries
+            .Select(boundary => boundary with { RunIndex = Math.Clamp(boundary.RunIndex, 0, paragraph.Runs.Count) })
+            .GroupBy(boundary => boundary.RunIndex)
+            .ToDictionary(group => group.Key, group => group.ToList());
+
         // Wrap maximal spans of consecutive runs sharing the same hyperlink target in a single
         // w:hyperlink. External links reference the URL's relationship id (r:id); internal links
         // reference a bookmark name via w:anchor (no relationship).
@@ -3580,12 +3586,26 @@ public static partial class DocxWriter
         // elements are added through Content(...) so they land inside the wrapper when one is open.
         XElement? revisionWrapper = null;
         Run? revisionKey = null;
+        BlockCustomXml? activeInlineCustomXml = null;
+        InlineSmartTag? activeSmartTag = null;
+        InlineBidiScope? activeBidiScope = null;
+
+        void AddInline(XElement element)
+        {
+            if (activeInlineCustomXml is not null)
+                element.AddAnnotation(activeInlineCustomXml);
+            if (activeSmartTag is not null)
+                element.AddAnnotation(activeSmartTag);
+            if (activeBidiScope is not null)
+                element.AddAnnotation(activeBidiScope);
+            p.Add(element);
+        }
 
         void FlushRevision()
         {
             if (revisionWrapper is not null)
             {
-                p.Add(revisionWrapper);
+                AddInline(revisionWrapper);
                 revisionWrapper = null;
                 revisionKey = null;
             }
@@ -3598,10 +3618,25 @@ public static partial class DocxWriter
 
         bool HasParagraphBookmarkBoundaryAt(int runIndex) =>
             bookmarkBoundariesByRunIndex.TryGetValue(runIndex, out var boundaries)
-            && boundaries.Any(boundary => boundary.OwnerControl is null && IsActiveBookmarkBoundary(boundary));
+            && boundaries.Any(boundary => boundary.OwnerControl is null && IsActiveBookmarkBoundary(boundary))
+            || permissionBoundariesByRunIndex.TryGetValue(runIndex, out var permissions)
+                && permissions.Any(boundary => boundary.OwnerControl is null);
 
         void EmitBookmarkBoundariesAt(int runIndex, XElement target, ContentControl? ownerControl)
         {
+            if (permissionBoundariesByRunIndex.TryGetValue(runIndex, out var permissions))
+            {
+                foreach (var boundary in permissions.Where(item => ReferenceEquals(item.OwnerControl, ownerControl)))
+                {
+                    if (ReferenceEquals(target, p))
+                        FlushRevision();
+                    var element = new XElement(W + (boundary.Kind == BookmarkBoundaryKind.Start ? "permStart" : "permEnd"));
+                    foreach (var (name, value) in boundary.Attributes)
+                        element.Add(new XAttribute(XName.Get(name), value));
+                    target.Add(element);
+                }
+            }
+
             if (!bookmarkBoundariesByRunIndex.TryGetValue(runIndex, out var boundaries))
                 return;
 
@@ -3650,7 +3685,7 @@ public static partial class DocxWriter
             if (run.Revision == RevisionKind.None)
             {
                 FlushRevision();
-                p.Add(element);
+                AddInline(element);
                 return;
             }
             if (revisionKey is null || !SameRevision(revisionKey, run))
@@ -3664,6 +3699,18 @@ public static partial class DocxWriter
 
         while (i < runs.Count)
         {
+            if ((runs[i].InlineCustomXml is not null ? 1 : 0) + (runs[i].SmartTag is not null ? 1 : 0)
+                + (runs[i].BidiScope is not null ? 1 : 0) > 1)
+                throw new NotSupportedException("Overlapping inline wrappers cannot be serialized.");
+            if (!ReferenceEquals(activeInlineCustomXml, runs[i].InlineCustomXml)
+                || !ReferenceEquals(activeSmartTag, runs[i].SmartTag)
+                || !ReferenceEquals(activeBidiScope, runs[i].BidiScope))
+            {
+                FlushRevision();
+                activeInlineCustomXml = runs[i].InlineCustomXml;
+                activeSmartTag = runs[i].SmartTag;
+                activeBidiScope = runs[i].BidiScope;
+            }
             EmitBookmarkBoundariesAt(i, p, ownerControl: null);
 
             // Update the open comment range to match this run before emitting it. The textless
@@ -3718,6 +3765,9 @@ public static partial class DocxWriter
                 XElement? controlRevisionWrapper = null;
                 Run? controlRevisionKey = null;
                 while (i < runs.Count && ReferenceEquals(runs[i].Control, control)
+                    && ReferenceEquals(runs[i].InlineCustomXml, activeInlineCustomXml)
+                    && ReferenceEquals(runs[i].SmartTag, activeSmartTag)
+                    && ReferenceEquals(runs[i].BidiScope, activeBidiScope)
                     && EffectiveCommentId(runs[i]) == openCommentId)
                 {
                     EmitBookmarkBoundariesAt(i, content, control);
@@ -3743,7 +3793,7 @@ public static partial class DocxWriter
                 }
                 EmitBookmarkBoundariesAt(i, content, control);
                 FlushRevision();
-                p.Add(new XElement(W + "sdt", BuildSdtProperties(control), content));
+                AddInline(new XElement(W + "sdt", BuildSdtProperties(control), content));
                 continue;
             }
 
@@ -3880,7 +3930,10 @@ public static partial class DocxWriter
                     hyperlink.Add(new XAttribute(W + "tooltip", tooltip));
                 var head = runs[i];
                 var firstHyperlinkRun = i;
-                while (i < runs.Count && runs[i].HyperlinkUrl == url && runs[i].HyperlinkTooltip == tooltip && EffectiveCommentId(runs[i]) == openCommentId && SameRevision(head, runs[i])
+                while (i < runs.Count && ReferenceEquals(runs[i].InlineCustomXml, activeInlineCustomXml)
+                    && ReferenceEquals(runs[i].SmartTag, activeSmartTag)
+                    && ReferenceEquals(runs[i].BidiScope, activeBidiScope)
+                    && runs[i].HyperlinkUrl == url && runs[i].HyperlinkTooltip == tooltip && EffectiveCommentId(runs[i]) == openCommentId && SameRevision(head, runs[i])
                     && (i == firstHyperlinkRun || !HasParagraphBookmarkBoundaryAt(i)))
                     hyperlink.Add(BuildRun(runs[i++], drawings, hyperlinks, preservedNumbering, restartOverrides));
                 Content(head, hyperlink);
@@ -3892,7 +3945,10 @@ public static partial class DocxWriter
                     hyperlink.Add(new XAttribute(W + "tooltip", tooltip));
                 var head = runs[i];
                 var firstHyperlinkRun = i;
-                while (i < runs.Count && runs[i].HyperlinkAnchor == anchor && runs[i].HyperlinkTooltip == tooltip && EffectiveCommentId(runs[i]) == openCommentId && SameRevision(head, runs[i])
+                while (i < runs.Count && ReferenceEquals(runs[i].InlineCustomXml, activeInlineCustomXml)
+                    && ReferenceEquals(runs[i].SmartTag, activeSmartTag)
+                    && ReferenceEquals(runs[i].BidiScope, activeBidiScope)
+                    && runs[i].HyperlinkAnchor == anchor && runs[i].HyperlinkTooltip == tooltip && EffectiveCommentId(runs[i]) == openCommentId && SameRevision(head, runs[i])
                     && (i == firstHyperlinkRun || !HasParagraphBookmarkBoundaryAt(i)))
                     hyperlink.Add(BuildRun(runs[i++], drawings, hyperlinks, preservedNumbering, restartOverrides));
                 Content(head, hyperlink);
@@ -3917,6 +3973,47 @@ public static partial class DocxWriter
 
         foreach (var bId in wholeParagraphBookmarkIds)
             p.Add(new XElement(W + "bookmarkEnd", new XAttribute(W + "id", bId)));
+
+        // Recreate each authored wrapper once, including adjacent wrappers with identical metadata.
+        // Annotations are transient writer bookkeeping and never enter the package.
+        static object? WrapperOf(XElement element) =>
+            (object?)element.Annotation<BlockCustomXml>() ?? (object?)element.Annotation<InlineSmartTag>()
+                ?? element.Annotation<InlineBidiScope>();
+        var children = p.Elements().ToArray();
+        for (var index = 0; index < children.Length;)
+        {
+            var metadata = WrapperOf(children[index]);
+            if (metadata is null)
+            {
+                index++;
+                continue;
+            }
+
+            var end = index + 1;
+            while (end < children.Length && ReferenceEquals(WrapperOf(children[end]), metadata))
+                end++;
+            var (name, element, uri, properties) = metadata switch
+            {
+                BlockCustomXml custom => ("customXml", custom.Element, custom.Uri, custom.PropertiesXml),
+                InlineSmartTag tag => ("smartTag", tag.Element, tag.Uri, tag.PropertiesXml),
+                InlineBidiScope scope => (scope.Kind == InlineBidiKind.Direction ? "dir" : "bdo", null, scope.Direction, null),
+                _ => throw new InvalidOperationException("Unknown inline wrapper.")
+            };
+            var wrapper = new XElement(W + name,
+                metadata is InlineBidiScope
+                    ? new XAttribute(W + "val", uri!)
+                    : null,
+                element is null ? null : new XAttribute(W + "element", element),
+                uri is null || metadata is InlineBidiScope ? null : new XAttribute(W + "uri", uri),
+                string.IsNullOrEmpty(properties) ? null : XElement.Parse(properties, LoadOptions.PreserveWhitespace));
+            children[index].AddBeforeSelf(wrapper);
+            for (var child = index; child < end; child++)
+            {
+                children[child].Remove();
+                wrapper.Add(children[child]);
+            }
+            index = end;
+        }
 
         return p;
     }
@@ -4289,30 +4386,7 @@ public static partial class DocxWriter
     /// </summary>
     private static string CrossReferenceInstruction(CrossReferenceField field)
     {
-        var keyword = field.Kind switch
-        {
-            CrossRefFieldKind.PageRef => "PAGEREF",
-            CrossRefFieldKind.NoteRef => "NOTEREF",
-            _ => "REF"
-        };
-        var builder = new System.Text.StringBuilder(" ");
-        builder.Append(keyword).Append(' ').Append(field.Target);
-        switch (field.InsertAs)
-        {
-            case CrossRefInsertAs.HeadingNumber:
-                builder.Append(" \\w");
-                break;
-            case CrossRefInsertAs.ParagraphNumber:
-                builder.Append(" \\n");
-                break;
-            case CrossRefInsertAs.AboveBelow:
-                builder.Append(" \\p");
-                break;
-        }
-        if (field.Hyperlink)
-            builder.Append(" \\h");
-        builder.Append(' ');
-        return SanitizeXmlText(builder.ToString());
+        return SanitizeXmlText(" " + field.Instruction + " ");
     }
 
     private static XElement BuildGenericSimpleField(
@@ -4349,6 +4423,11 @@ public static partial class DocxWriter
         return element;
     }
 
+    private static RunFormatting FormattingForWrite(Run run) =>
+        run.BidiScope is not null && run.BidiOriginalRtl is { } original
+            ? run.Formatting with { Rtl = original }
+            : run.Formatting;
+
     private static XElement BuildRun(
         Run run,
         RunDrawings drawings,
@@ -4381,7 +4460,7 @@ public static partial class DocxWriter
         if (run.Shape is { } shape)
         {
             var sr = new XElement(W + "r");
-            var rPr = BuildRunProperties(run.Formatting);
+            var rPr = BuildRunProperties(FormattingForWrite(run));
             if (rPr is not null)
                 sr.Add(rPr);
             sr.Add(BuildShapeDrawing(shape, drawings.Ids, hyperlinks, drawings.ValidCommentIds, preservedNumbering, restartOverrides, drawings.Images, drawings.GroupImages));
@@ -4393,7 +4472,7 @@ public static partial class DocxWriter
         if (run.WordArt is { } wordArt)
         {
             var wr = new XElement(W + "r");
-            var rPr = BuildRunProperties(run.Formatting);
+            var rPr = BuildRunProperties(FormattingForWrite(run));
             if (rPr is not null)
                 wr.Add(rPr);
             wr.Add(BuildWordArtDrawing(wordArt, drawings.Ids));
@@ -4466,7 +4545,7 @@ public static partial class DocxWriter
         if (run.IsPageBreak)
         {
             var br = new XElement(W + "r");
-            var brPr = BuildRunProperties(run.Formatting, run.StyleId);
+            var brPr = BuildRunProperties(FormattingForWrite(run), run.StyleId);
             if (brPr is not null)
                 br.Add(brPr);
             br.Add(new XElement(W + "br", new XAttribute(W + "type", "page")));
@@ -4477,7 +4556,7 @@ public static partial class DocxWriter
         if (run.IsColumnBreak)
         {
             var br = new XElement(W + "r");
-            var brPr = BuildRunProperties(run.Formatting, run.StyleId);
+            var brPr = BuildRunProperties(FormattingForWrite(run), run.StyleId);
             if (brPr is not null)
                 br.Add(brPr);
             br.Add(new XElement(W + "br", new XAttribute(W + "type", "column")));
@@ -4534,7 +4613,7 @@ public static partial class DocxWriter
     private static XElement MarkerRun(Run run, XElement marker)
     {
         var r = new XElement(W + "r");
-        var rPr = BuildRunProperties(run.Formatting with { VerticalAlign = VerticalAlign.Superscript }, run.StyleId);
+        var rPr = BuildRunProperties(FormattingForWrite(run) with { VerticalAlign = VerticalAlign.Superscript }, run.StyleId);
         if (rPr is not null)
             r.Add(rPr);
         r.Add(marker);
@@ -4549,7 +4628,7 @@ public static partial class DocxWriter
         RestartNumbering? restartOverrides = null)
     {
         var r = new XElement(W + "r");
-        var rPr = BuildRunProperties(run.Formatting, run.StyleId);
+        var rPr = BuildRunProperties(FormattingForWrite(run), run.StyleId);
         // A tracked formatting change (w:rPrChange) is the LAST child of the run's run-properties and
         // carries a nested w:rPr of the run's *previous* formatting (what reject restores). When the run
         // has a format revision but no other run properties, an empty w:rPr must still be created to host

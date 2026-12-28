@@ -13,6 +13,7 @@ public static class LiveChartRangeDataLabelResolver
         var titledChart = LiveChartTitleResolver.Apply(workbook, request.Chart, hostSheetId);
         if (!ReferenceEquals(titledChart, request.Chart))
             request = request.WithChart(titledChart);
+        request = LiveChartTitleResolver.ApplyAutomatic(request);
         request = LiveChartCategoryHierarchyResolver.Apply(workbook, request, hostSheetId);
         request = LiveChartCustomDataLabelResolver.Apply(workbook, request, hostSheetId);
         var chart = request.Chart;

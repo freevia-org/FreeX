@@ -281,6 +281,7 @@ public sealed record ChartLayoutOptions(
 
     /// <summary>Whether the chart title may overlap the plot; null leaves it unchanged.</summary>
     public bool? TitleOverlay { get; init; }
+    public bool ClearTrendlineColor { get; init; }
 
     /// <summary>Manual (dragged) position of the chart title; null leaves it unchanged. Init-only so the positional constructor stays binary-compatible.</summary>
     public ChartManualLayoutModel? TitleLayout { get; init; }
@@ -299,6 +300,8 @@ public sealed record ChartLayoutOptions(
     public ChartManualLayoutModel? SecondaryAxisTitleLayout { get; init; }
     internal string? SecondaryAxisTitleVerbatimXml { get; init; }
     internal string? TitleFormula { get; init; }
+    internal bool AutoTitleDeleted { get; init; }
+    internal bool AutoTitleKept { get; init; }
     internal string? TitleVerbatimXml { get; init; }
     internal string? XAxisTitleVerbatimXml { get; init; }
     internal string? YAxisTitleVerbatimXml { get; init; }
@@ -619,6 +622,8 @@ public sealed partial class SetChartLayoutCommand : IWorkbookCommand
             SecondaryAxisTitleLayout = chart.SecondaryAxisTitleLayout,
             SecondaryAxisTitleVerbatimXml = chart.SecondaryAxisTitleVerbatimXml,
             TitleFormula = chart.TitleFormula,
+            AutoTitleDeleted = chart.AutoTitleDeleted,
+            AutoTitleKept = chart.AutoTitleKept,
             TitleVerbatimXml = chart.TitleVerbatimXml,
             XAxisTitleVerbatimXml = chart.XAxisTitleVerbatimXml,
             YAxisTitleVerbatimXml = chart.YAxisTitleVerbatimXml,

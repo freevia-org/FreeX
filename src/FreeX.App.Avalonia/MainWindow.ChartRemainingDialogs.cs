@@ -74,21 +74,17 @@ public sealed partial class MainWindow
 
     private async Task<ChartComboInput?> ShowChartComboDialogAsync(ChartComboInput current, Func<int, string?> resolveName)
     {
-        // One row per series: a label, a "Plot as line" checkbox and a "Secondary axis" checkbox. Series 0
-        // is the base plot type (Excel anchors it) so its checkboxes are disabled.
+        // One row per series: a label, a "Plot as line" checkbox and a "Secondary axis" checkbox.
         var lineChecks = new List<CheckBox>(current.Series.Count);
         var secondaryChecks = new List<CheckBox>(current.Series.Count);
 
         var rows = new StackPanel { Spacing = 6 };
         foreach (var series in current.Series)
         {
-            var isBase = series.SeriesIndex == 0;
-
             var lineCheck = new CheckBox
             {
                 Content = UiText.Get("ChartCombo_AsLine"),
                 IsChecked = series.AsLine,
-                IsEnabled = !isBase,
                 MinHeight = 20,
                 MaxHeight = 20,
             };
@@ -100,7 +96,6 @@ public sealed partial class MainWindow
             {
                 Content = UiText.Get("ChartCombo_SecondaryAxis"),
                 IsChecked = series.OnSecondaryAxis,
-                IsEnabled = !isBase,
                 MinHeight = 20,
                 MaxHeight = 20,
             };

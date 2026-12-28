@@ -170,6 +170,59 @@ internal sealed class ExcelDriver : IAppDriver
         }
     }
 
+    /// <summary>Runs Excel-side seed builders on the seed file and saves it.</summary>
+    public void BuildSeed(string path, string builder)
+    {
+        var app = App;
+        var wb = ExcelComAutomation.WithExcelBusyRetry<object>(() => app.Workbooks.Open(path, 0), "open seed");
+        try
+        {
+            ExcelAuthoredSeeds.Build(wb, builder);
+            ExcelComAutomation.WithExcelBusyRetry<object?>(() =>
+            {
+                ((dynamic)wb).Save();
+                return null;
+            }, "save built seed");
+        }
+        finally
+        {
+            ExcelComAutomation.WithExcelBusyRetry<object?>(() =>
+            {
+                ((dynamic)wb).Close(false);
+                return null;
+            }, "close built seed");
+        }
+    }
+
+    /// <summary>Opens a saved file read-only in Excel and lists what Excel sees in it.</summary>
+    public List<string> Fingerprint(string path)
+    {
+        var app = App;
+        app.DisplayAlerts = false;
+        object? wb = null;
+        try
+        {
+            wb = ExcelComAutomation.WithExcelBusyRetry<object>(() => app.Workbooks.Open(path, 0, true), "open for fingerprint");
+            var lines = ExcelAuthoredSeeds.Fingerprint(wb);
+            lines.Insert(0, "opened as " + (string)((dynamic)wb).Name);
+            return lines;
+        }
+        finally
+        {
+            if (wb is not null)
+            {
+                ExcelComAutomation.WithExcelBusyRetry<object?>(() =>
+                {
+                    ((dynamic)wb).Close(false);
+                    return null;
+                }, "close fingerprint");
+                ExcelComAutomation.ReleaseComObject(wb);
+            }
+
+            app.DisplayAlerts = true;
+        }
+    }
+
     public bool Save()
     {
         var wb = _workbook ?? throw new InvalidOperationException("No workbook");

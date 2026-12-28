@@ -239,13 +239,11 @@ internal static class FreeWAvaloniaRibbonCommands
                 GetPageSettings: () => editor.CurrentSectionPageSettings(),
                 ApplyPageSettings: editor.ApplyPageSettings,
                 IsEnabled: () => !editor.IsEditingLocked));
-        // Per-section linkage. Avalonia edits headers/footers in place on the page, so there is no
-        // separate editing surface to move between sections: Previous/Next stay disabled (no move port)
-        // rather than pretending, while Link to Previous is fully backed by the shared planner.
+        // Navigate the in-place header/footer caret between logical sections.
         var headerFooterSectionNavigation = HeaderFooterRibbonWorkflow.CreateSectionNavigationCommands(
             new HeaderFooterSectionNavigationPorts(
                 GetActiveSlot: () => editor.ActiveHeaderFooterSectionSlot,
-                MoveToAdjacentSection: null,
+                MoveToAdjacentSection: editor.MoveHeaderFooterSection,
                 ToggleLinkToPrevious: editor.ToggleHeaderFooterLinkToPrevious,
                 IsEnabled: () => !editor.IsEditingLocked));
         HeaderFooterRibbonWorkflow.Register(

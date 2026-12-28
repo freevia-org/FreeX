@@ -1096,11 +1096,17 @@ public sealed class PrintPreviewPicturePixelTests
         renderInstructions!.Invoke(null, [canvas, painting.Instructions, workbook]);
 
         var chartVisual = GetScaledChartVisual(canvas);
-        var legendLabel = chartVisual.GetVisualDescendants().OfType<TextBlock>()
-            .SingleOrDefault(text => text.Text == "Value");
-        legendLabel.Should().NotBeNull("print preview should retain the chartsheet legend from the loaded workbook");
         canvas.Measure(new Size(canvas.Width, canvas.Height));
         canvas.Arrange(new Rect(0, 0, canvas.Width, canvas.Height));
+        // The chart's automatic title (its <c:title> has no text, so Excel shows the only series'
+        // name) also reads "Value"; the legend entry is the right-most one (legendPos="r").
+        var valueLabels = chartVisual.GetVisualDescendants().OfType<TextBlock>()
+            .Where(text => text.Text == "Value")
+            .ToList();
+        valueLabels.Should().HaveCount(2, "the chartsheet shows its automatic series-name title and its legend entry");
+        var legendLabel = valueLabels
+            .MaxBy(text => text.TranslatePoint(new Point(0, 0), chartVisual)?.X ?? double.MinValue);
+        legendLabel.Should().NotBeNull("print preview should retain the chartsheet legend from the loaded workbook");
         var legendOrigin = legendLabel!.TranslatePoint(new Point(0, 0), chartVisual);
         legendOrigin.Should().NotBeNull("the legend should have a position in the rendered chart visual");
         var legendBounds = new Rect(legendOrigin!.Value, legendLabel.Bounds.Size);

@@ -14,6 +14,43 @@ public sealed class R53_CrossSheetFormulaPointModeTests
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(RibbonHeadlessApp).Assembly);
 
     [Fact]
+    public async Task EscapeAfterCrossSheetPointing_RestoresOriginalMultiAreaSelection()
+    {
+        await Session.Dispatch(() =>
+        {
+            var window = new MainWindow([]);
+            try
+            {
+                var session = window.Session;
+                var sourceSheet = session.ActiveSheet;
+                var targetSheet = session.Workbook.AddSheet("Revenue Data");
+                var primary = new GridRange(new CellAddress(sourceSheet.Id, 3, 3), new CellAddress(sourceSheet.Id, 5, 5));
+                var secondary = new GridRange(new CellAddress(sourceSheet.Id, 7, 7), new CellAddress(sourceSheet.Id, 8, 8));
+                var source = new CellAddress(sourceSheet.Id, 4, 4);
+                session.SelectRanges(primary, [primary, secondary], source);
+
+                window.BeginFormulaEditForTest(source, "=");
+                window.RaiseSheetTabModifierClickForTest(targetSheet.Id, KeyModifiers.None);
+                window.SetFormulaBoxSelectionForTest(1, 0);
+                Invoke<bool>(window, "TryInsertFormulaPointReference", new CellAddress(targetSheet.Id, 2, 2))
+                    .Should().BeTrue();
+                window.RaiseFormulaBoxKeyDownForTest(new KeyEventArgs { Key = Key.Escape });
+
+                session.ActiveSheet.Should().BeSameAs(sourceSheet);
+                session.ActiveCell.Should().Be(source);
+                session.SelectedRange.Should().Be(primary);
+                session.SelectedRanges.Should().Equal(primary, secondary);
+                session.FormulaEditAddress.Should().BeNull();
+            }
+            finally
+            {
+                window.AllowCloseWithoutDirtyPromptForParityCapture();
+                window.Close();
+            }
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task FormulaPointingAcrossSheetTabs_QualifiesReferenceAndRestoresSourceOnCancel()
     {
         await Session.Dispatch(() =>

@@ -16,11 +16,7 @@ public sealed partial class DocumentView
             var sections = _doc.Sections;
             if (_hfCaret is { } caret)
             {
-                var sectionIndex = caret.Target.UseFinalSectionStore
-                    || caret.Target.SectionIndex < 0
-                    || caret.Target.SectionIndex >= sections.Count
-                    ? sections.Count - 1
-                    : caret.Target.SectionIndex;
+                var sectionIndex = Math.Clamp(caret.Target.DisplaySectionIndex, 0, sections.Count - 1);
                 return HeaderFooterSectionLinkPlanner.Describe(sections, sectionIndex, caret.Target.Slot);
             }
 

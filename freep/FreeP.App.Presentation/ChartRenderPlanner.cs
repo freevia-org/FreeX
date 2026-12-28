@@ -2595,7 +2595,7 @@ public static partial class ChartRenderPlanner
         for (int power = coefficients.Count - 1; power >= 0; power--)
         {
             double coefficient = coefficients[power];
-            if (Math.Abs(coefficient) < 0.0005)
+            if (coefficient == 0)
                 continue;
             string magnitude = FormatTrendlineNumber(Math.Abs(coefficient));
             string term = power switch
@@ -2613,7 +2613,9 @@ public static partial class ChartRenderPlanner
     }
 
     private static string FormatTrendlineNumber(double value) =>
-        value.ToString("0.###", CultureInfo.InvariantCulture);
+        value != 0 && (Math.Abs(value) < 0.001 || Math.Abs(value) >= 1e9)
+            ? value.ToString("0.###E+0", CultureInfo.InvariantCulture)
+            : value.ToString("0.###", CultureInfo.InvariantCulture);
 
     private static bool TryFitPolynomial(
         IReadOnlyList<(double X, double Y)> samples,
@@ -2789,7 +2791,7 @@ public static partial class ChartRenderPlanner
                     pixels = geometryKind == ChartSceneGeometryKind.Radar && radar is { Radius: > 0, ValueMaximum: > 0 }
                         ? delta / radar.Value.ValueMaximum * radar.Value.Radius
                         : geometryKind == ChartSceneGeometryKind.Bar
-                        ? delta / Math.Max(1, chart.Categories.Count) * categoryHeight
+                        ? delta / range * plot.Width
                         : delta / range * plot.Height;
                 }
                 else if (geometryKind is ChartSceneGeometryKind.Scatter or ChartSceneGeometryKind.Bubble)
@@ -2851,14 +2853,21 @@ public static partial class ChartRenderPlanner
                 }
                 else
                 {
+                    bool horizontal = geometryKind == ChartSceneGeometryKind.Bar
+                        ? bars.Direction == ChartErrorDirection.Y
+                        : bars.Direction == ChartErrorDirection.X;
+                    bool reversed = bars.Direction == ChartErrorDirection.Y
+                        ? IsValueAxisReversed(chart, series.OnSecondaryAxis)
+                        : chart.CategoryAxis.ReverseOrder;
+                    double sign = reversed ? -1 : 1;
                     if (bars.BarType != ChartErrorBarType.Plus && minusPixels is { } minusDistance)
-                        minus = bars.Direction == ChartErrorDirection.Y
-                            ? point with { Y = point.Y + minusDistance }
-                            : point with { X = point.X - minusDistance };
+                        minus = horizontal
+                            ? point with { X = point.X - sign * minusDistance }
+                            : point with { Y = point.Y + sign * minusDistance };
                     if (bars.BarType != ChartErrorBarType.Minus && plusPixels is { } plusDistance)
-                        plus = bars.Direction == ChartErrorDirection.Y
-                            ? point with { Y = point.Y - plusDistance }
-                            : point with { X = point.X + plusDistance };
+                        plus = horizontal
+                            ? point with { X = point.X + sign * plusDistance }
+                            : point with { Y = point.Y - sign * plusDistance };
                 }
 
                 result.Add(new ChartErrorBarPrimitive(

@@ -3042,6 +3042,7 @@ public static partial class DocxReader
             || paragraph.PreservedNumbering is not null
             || paragraph.BookmarkNames.Count != 0
             || paragraph.BookmarkBoundaries.Count != 0
+            || paragraph.PermissionBoundaries.Count != 0
             || paragraph.Runs.Any(run => run.FootnoteId is not null
                 || run.EndnoteId is not null
                 || run.CommentId is not null
@@ -3428,23 +3429,89 @@ public static partial class DocxReader
         {
             AddContentControlRuns(paragraph, child, archive, imageRelationships, hyperlinkRelationships, numbering, commentId, revision, preservedDrawingTarget, preservedDrawingRelationshipTargets, control, hyperlinkUrl, hyperlinkAnchor, hyperlinkTooltip, subDocumentRelationships);
         }
-        else if (child.Name == W + "smartTag" || child.Name == W + "customXml")
+        else if (child.Name == W + "customXml")
         {
-            // Legacy Word smart tags and custom-XML ranges annotate inline content. The model preserves the
-            // package custom-XML parts but not inline wrapper metadata, so retain the visible child runs.
+            // The editable run model supports one inline wrapper outside hyperlinks, revisions and
+            // content controls. Reject other ownership shapes rather than discard their metadata.
+            if (control is not null || revision.Kind != RevisionKind.None || hyperlinkUrl is not null
+                || hyperlinkAnchor is not null || child.Ancestors(W + "smartTag").Any()
+                || child.Ancestors(W + "customXml").Any() || child.Descendants(W + "customXml").Any()
+                || child.Descendants().Any(element => element.Name == W + "bookmarkStart"
+                    || element.Name == W + "bookmarkEnd" || element.Name == W + "permStart"
+                    || element.Name == W + "permEnd" || element.Name == W + "commentRangeStart"
+                    || element.Name == W + "commentRangeEnd")
+                || child.Attributes().Any(attribute => !attribute.IsNamespaceDeclaration
+                    && attribute.Name != W + "element" && attribute.Name != W + "uri"))
+                throw new NotSupportedException("An inline custom XML wrapper has unsupported nesting or attributes.");
+
+            var wrapper = new BlockCustomXml(child.Attribute(W + "element")?.Value, child.Attribute(W + "uri")?.Value,
+                child.Element(W + "customXmlPr")?.ToString(SaveOptions.DisableFormatting));
+            var first = paragraph.Runs.Count;
             AddParagraphRuns(paragraph, child, archive, imageRelationships, hyperlinkRelationships, numbering, commentId, revision, control, hyperlinkUrl, hyperlinkAnchor, hyperlinkTooltip, preservedDrawingTarget, preservedDrawingRelationshipTargets, subDocumentRelationships);
+            if (first == paragraph.Runs.Count)
+                throw new NotSupportedException("An empty inline custom XML wrapper cannot be preserved.");
+            for (var index = first; index < paragraph.Runs.Count; index++)
+                paragraph.Runs[index].InlineCustomXml = wrapper;
+        }
+        else if (child.Name == W + "smartTag")
+        {
+            // Smart tags are supported as one outer inline wrapper. Reject crossing or nested
+            // ownership shapes rather than silently dropping their annotations.
+            if (control is not null || revision.Kind != RevisionKind.None || hyperlinkUrl is not null
+                || hyperlinkAnchor is not null || child.Ancestors().Any(element => element.Name == W + "smartTag"
+                    || element.Name == W + "customXml")
+                || child.Descendants().Any(element => element.Name == W + "smartTag" || element.Name == W + "customXml"
+                    || element.Name == W + "bookmarkStart" || element.Name == W + "bookmarkEnd"
+                    || element.Name == W + "permStart" || element.Name == W + "permEnd"
+                    || element.Name == W + "commentRangeStart" || element.Name == W + "commentRangeEnd")
+                || child.Attributes().Any(attribute => !attribute.IsNamespaceDeclaration
+                    && attribute.Name != W + "element" && attribute.Name != W + "uri"))
+                throw new NotSupportedException("An inline smart tag has unsupported nesting or attributes.");
+
+            var tag = new InlineSmartTag(child.Attribute(W + "element")?.Value, child.Attribute(W + "uri")?.Value,
+                child.Element(W + "smartTagPr")?.ToString(SaveOptions.DisableFormatting));
+            var first = paragraph.Runs.Count;
+            AddParagraphRuns(paragraph, child, archive, imageRelationships, hyperlinkRelationships, numbering, commentId, revision, control, hyperlinkUrl, hyperlinkAnchor, hyperlinkTooltip, preservedDrawingTarget, preservedDrawingRelationshipTargets, subDocumentRelationships);
+            if (first == paragraph.Runs.Count)
+                throw new NotSupportedException("An empty inline smart tag cannot be preserved.");
+            for (var index = first; index < paragraph.Runs.Count; index++)
+                paragraph.Runs[index].SmartTag = tag;
         }
         else if (child.Name == W + "dir" || child.Name == W + "bdo")
         {
-            // Inline bidirectional containers wrap ordinary paragraph content. FreeW's run-level RTL property
-            // is the closest editable equivalent, so retain every child run and apply it to an RTL scope.
-            // LTR is already the model default and needs no synthetic run property.
+            var direction = child.Attribute(W + "val")?.Value;
+            // Keep a single outer directional scope. Crossing boundaries and nested directional
+            // scopes cannot be reconstructed from flat runs and must not silently lose semantics.
+            if (direction is not ("ltr" or "rtl") || control is not null || revision.Kind != RevisionKind.None
+                || hyperlinkUrl is not null || hyperlinkAnchor is not null
+                || child.Ancestors().Any(element => element.Name == W + "dir" || element.Name == W + "bdo"
+                    || element.Name == W + "customXml" || element.Name == W + "smartTag")
+                || child.Elements().Any(element => element.Name != W + "r" && element.Name != W + "hyperlink")
+                || child.Descendants().Any(element => element.Name == W + "dir" || element.Name == W + "bdo"
+                    || element.Name == W + "sdt" || element.Name == W + "ins" || element.Name == W + "del"
+                    || element.Name == W + "moveTo" || element.Name == W + "moveFrom" || element.Name == W + "fldChar"
+                    || element.Name == W + "fldSimple" || element.Name == W + "instrText"
+                    || element.Name == W + "customXml" || element.Name == W + "smartTag"
+                    || element.Name == W + "bookmarkStart" || element.Name == W + "bookmarkEnd"
+                    || element.Name == W + "permStart" || element.Name == W + "permEnd"
+                    || element.Name == W + "commentRangeStart" || element.Name == W + "commentRangeEnd")
+                || child.Attributes().Any(attribute => !attribute.IsNamespaceDeclaration && attribute.Name != W + "val"))
+                throw new NotSupportedException("An inline bidi scope has unsupported nesting, direction or attributes.");
+
+            var scope = new InlineBidiScope(child.Name == W + "dir" ? InlineBidiKind.Direction : InlineBidiKind.Override, direction);
             var firstRun = paragraph.Runs.Count;
             AddParagraphRuns(paragraph, child, archive, imageRelationships, hyperlinkRelationships, numbering, commentId, revision, control, hyperlinkUrl, hyperlinkAnchor, hyperlinkTooltip, preservedDrawingTarget, preservedDrawingRelationshipTargets, subDocumentRelationships);
-            if (string.Equals(child.Attribute(W + "val")?.Value, "rtl", StringComparison.OrdinalIgnoreCase))
+            if (firstRun == paragraph.Runs.Count)
+                throw new NotSupportedException("An empty inline bidi scope cannot be preserved.");
+            for (var index = firstRun; index < paragraph.Runs.Count; index++)
             {
-                for (var index = firstRun; index < paragraph.Runs.Count; index++)
-                    paragraph.Runs[index].Formatting = paragraph.Runs[index].Formatting with { Rtl = true };
+                var run = paragraph.Runs[index];
+                run.BidiScope = scope;
+                if (direction == "rtl")
+                {
+                    run.BidiOriginalRtl = run.Formatting.Rtl;
+                    run.Formatting = run.Formatting with { Rtl = true };
+                }
             }
         }
         else if (child.Name == W + "ruby")
@@ -3520,6 +3587,14 @@ public static partial class DocxReader
                 }
                 paragraph.Runs.Add(displayRun);
             }
+        }
+        else if (child.Name == W + "permStart" || child.Name == W + "permEnd")
+        {
+            var attributes = child.Attributes().Where(attribute => !attribute.IsNamespaceDeclaration)
+                .Select(attribute => new KeyValuePair<string, string>(attribute.Name.ToString(), attribute.Value)).ToArray();
+            paragraph.PermissionBoundaries.Add(new PermissionBoundary(
+                child.Name == W + "permStart" ? BookmarkBoundaryKind.Start : BookmarkBoundaryKind.End,
+                paragraph.Runs.Count, attributes, control));
         }
         else if (child.Name == W + "bookmarkStart")
         {

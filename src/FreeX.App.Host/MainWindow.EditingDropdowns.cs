@@ -26,14 +26,14 @@ public partial class MainWindow
             return;
         }
 
-        if (SheetGrid.SelectedRange is not { } range ||
+        if (GetActiveSelectionCell() is not { } activeCell ||
             _workbook.GetSheet(_currentSheetId) is not { } sheet)
         {
             HideValidationDropdown();
             return;
         }
 
-        if (TryGetCellOverlayRect(range.Start) is not { } rect)
+        if (TryGetCellOverlayRect(activeCell) is not { } rect)
         {
             HideValidationDropdown();
             return;
@@ -42,7 +42,7 @@ public partial class MainWindow
         if (!DataValidationDropdownPlanner.TryPlan(
                 _workbook,
                 sheet,
-                range.Start,
+                activeCell,
                 new DataValidationDropdownCellBounds(rect.Left, rect.Top, rect.Width, rect.Height),
                 out var plan))
         {
@@ -121,20 +121,20 @@ public partial class MainWindow
     {
         RefreshErrorSmartTag();
         if (_workbook.GetSheet(_currentSheetId) is not { } sheet ||
-            SheetGrid.SelectedRange is not { } range)
+            GetActiveSelectionCell() is not { } activeCell)
         {
             HideDvInputMessage();
             return;
         }
 
-        var prompt = DataValidationAffordancePlanner.GetInputMessagePrompt(sheet, range.Start);
+        var prompt = DataValidationAffordancePlanner.GetInputMessagePrompt(sheet, activeCell);
         if (prompt is null)
         {
             HideDvInputMessage();
             return;
         }
 
-        if (TryGetCellOverlayRect(range.Start) is not { } cellRect)
+        if (TryGetCellOverlayRect(activeCell) is not { } cellRect)
         {
             HideDvInputMessage();
             return;
@@ -263,7 +263,7 @@ public partial class MainWindow
 
     private bool OpenAutoFilterDropdownForActiveCell()
     {
-        if (SheetGrid.SelectedRange?.Start is not { } activeCell ||
+        if (GetActiveSelectionCell() is not { } activeCell ||
             _workbook.GetSheet(_currentSheetId) is not { } sheet)
         {
             return false;
@@ -539,13 +539,16 @@ public partial class MainWindow
     {
         if (_suppressValidationDropdownCommit ||
             _validationDropdown?.SelectedItem is not string selected ||
-            SheetGrid.SelectedRange is not { } range)
+            GetActiveSelectionCell() is not { } activeCell)
         {
             return;
         }
 
         FormulaBar.Text = selected;
-        CommitEdit();
-        SetActiveCell(range.Start);
+        if (!CommitEdit())
+        {
+            RestoreFormulaBarToCommittedValue(activeCell);
+            RefreshValidationDropdown();
+        }
     }
 }

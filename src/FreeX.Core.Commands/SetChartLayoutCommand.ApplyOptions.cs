@@ -99,6 +99,8 @@ public sealed partial class SetChartLayoutCommand
         if (options.Title is not null && (options.Title != chart.Title || options.ReplaceLinkedTitle))
         {
             chart.Title = options.Title;
+            chart.AutoTitleKept = false;
+            chart.AutoTitleDeleted = string.IsNullOrWhiteSpace(options.Title);
             chart.TitleFormula = null;
             chart.TitleVerbatimXml = null;
         }
@@ -616,12 +618,12 @@ public sealed partial class SetChartLayoutCommand
         if (options.SecondaryAxisSeriesIndexes is not null)
         {
             var seriesCount = ChartTypeSupport.GetDataSeriesCount(chart);
-            chart.SecondaryAxisSeriesIndexes = options.SecondaryAxisSeriesIndexes.Where(index => index > 0 && index < seriesCount).Distinct().Order().ToList();
+            chart.SecondaryAxisSeriesIndexes = options.SecondaryAxisSeriesIndexes.Where(index => index >= 0 && index < seriesCount).Distinct().Order().ToList();
         }
         if (options.ComboLineSeriesIndexes is not null)
         {
             var seriesCount = ChartTypeSupport.GetDataSeriesCount(chart);
-            chart.ComboLineSeriesIndexes = options.ComboLineSeriesIndexes.Where(index => index > 0 && index < seriesCount).Distinct().Order().ToList();
+            chart.ComboLineSeriesIndexes = options.ComboLineSeriesIndexes.Where(index => index >= 0 && index < seriesCount).Distinct().Order().ToList();
         }
         if (options.SeriesFormats is not null)
         {
@@ -805,9 +807,9 @@ public sealed partial class SetChartLayoutCommand
             target.ShowTrendlineEquation = options.ShowTrendlineEquation.Value;
         if (options.ShowTrendlineRSquared is not null)
             target.ShowTrendlineRSquared = options.ShowTrendlineRSquared.Value;
-        if (options.TrendlineColor is not null)
+        if (options.ClearTrendlineColor || options.TrendlineColor is not null)
         {
-            target.TrendlineColor = options.TrendlineColor;
+            target.TrendlineColor = options.ClearTrendlineColor ? null : options.TrendlineColor;
             target.TrendlineThemeColor = null;
         }
         if (options.TrendlineThickness is not null)

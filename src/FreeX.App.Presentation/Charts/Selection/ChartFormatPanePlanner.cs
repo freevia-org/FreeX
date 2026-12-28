@@ -102,6 +102,12 @@ public static class ChartFormatPanePlanner
     public const string RowShowTrendline = "showTrendline";
     public const string RowTrendlineEquation = "trendlineEquation";
     public const string RowTrendlineRSquared = "trendlineRSquared";
+    public const string RowTrendlineType = "trendlineType";
+    public const string RowTrendlinePeriod = "trendlinePeriod";
+    public const string RowTrendlineOrder = "trendlineOrder";
+    public const string RowTrendlineColor = "trendlineColor";
+    public const string RowTrendlineWidth = "trendlineWidth";
+    public const string RowTrendlineDash = "trendlineDash";
     public const string RowShowErrorBars = "showErrorBars";
     public const string RowErrorBarCaps = "errorBarCaps";
     public const string RowSeriesFillColor = "seriesFillColor";
@@ -124,7 +130,8 @@ public static class ChartFormatPanePlanner
     public const string RowSurfaceBandBorderWidth = "surfaceBandBorderWidth";
 
     /// <summary>The pane's content for <paramref name="element"/> of <paramref name="chart"/>.</summary>
-    public static ChartFormatPaneModel Build(ChartModel chart, ChartElementRef element, string? seriesName = null)
+    public static ChartFormatPaneModel Build(ChartModel chart, ChartElementRef element, string? seriesName = null,
+        WorkbookTheme? theme = null)
     {
         ArgumentNullException.ThrowIfNull(chart);
 
@@ -208,7 +215,8 @@ public static class ChartFormatPanePlanner
                     AddDataLabelRows(rows, chart);
                 break;
             case ChartElementKind.DataPoint when IsValidDataPoint(chart, element):
-                AddPointDataLabelRows(rows, chart, element);
+                rows.AddRange(ChartPointFormatPanePlanner.Build(chart, element.SeriesIndex, element.PointIndex,
+                    theme ?? WorkbookTheme.Office));
                 break;
             case ChartElementKind.Series:
                 AddSeriesRows(rows, chart, element);
@@ -229,6 +237,22 @@ public static class ChartFormatPanePlanner
                     element.SeriesIndex >= 0 ? trend is not null : chart.ShowLinearTrendline));
                 rows.Add(Toggle(RowTrendlineEquation, "ChartFormatPane_TrendlineEquation", additional?.ShowEquation ?? source.ShowTrendlineEquation));
                 rows.Add(Toggle(RowTrendlineRSquared, "ChartFormatPane_TrendlineRSquared", additional?.ShowRSquared ?? source.ShowTrendlineRSquared));
+                var input = additional ?? ChartTrendlinePlanner.Read(chart, element.SeriesIndex);
+                rows.Add(new(RowTrendlineType, "ChartFormatPane_TrendlineType", ChartFormatRowKind.Choice, input.Type.ToString(),
+                    ChartTrendlinePlanner.GetTypeChoices().Select(c => new ChartFormatPaneChoice(c.Type.ToString(),
+                        "ChartTrendlineType_" + c.Type)).ToArray()));
+                if (input.Type == ChartTrendlineType.MovingAverage)
+                    rows.Add(Number(RowTrendlinePeriod, "ChartFormatPane_TrendlinePeriod", input.Period));
+                if (input.Type == ChartTrendlineType.Polynomial)
+                    rows.Add(Number(RowTrendlineOrder, "ChartFormatPane_TrendlineOrder", input.Order));
+                var colorTheme = theme ?? WorkbookTheme.Office;
+                var color = element.TrendlineIndex > 0
+                    ? ChartTrendlinePlanner.ReadAdditionalColor(chart, element.SeriesIndex, element.TrendlineIndex, colorTheme)
+                    : source.ResolveTrendlineColor(colorTheme);
+                rows.Add(Text(RowTrendlineColor, "ChartFormatPane_SeriesLineColor", FormatHex(color)));
+                rows.Add(Number(RowTrendlineWidth, "ChartFormatPane_SeriesLineWidth", input.Thickness));
+                rows.Add(new(RowTrendlineDash, "ChartFormatPane_SeriesDashStyle", ChartFormatRowKind.Choice,
+                    (input.DashStyle ?? ChartLineDashStyle.Dash).ToString(), DashChoices.Where(c => c.Id.Length > 0).ToArray()));
                 break;
             }
             case ChartElementKind.ErrorBars:
@@ -261,7 +285,10 @@ public static class ChartFormatPanePlanner
         var horizontal = ChartElementCommandPlanner.IsHorizontalAxis(chart, element.Kind);
 
         if (element.Kind == ChartElementKind.DataPoint)
-            return IsValidDataPoint(chart, element) ? PlanPointDataLabel(chart, element, rowId, value) : null;
+            return null; // Point appearance is edited through ChartPointFormatPanePlanner, not layout options.
+        if (element.Kind == ChartElementKind.Trendline && rowId is RowTrendlineType or RowTrendlinePeriod or
+            RowTrendlineOrder or RowTrendlineColor or RowTrendlineWidth or RowTrendlineDash)
+            return PlanTrendlineFormat(chart, element, rowId, value.Trim());
         if (element.Kind == ChartElementKind.DataLabels && IsValidDataPoint(chart, element))
             return PlanPointDataLabel(chart, element, rowId, value);
         if (element.Kind == ChartElementKind.DataLabels && IsValidLabelSeries(chart, element.SeriesIndex))
@@ -830,6 +857,58 @@ public static class ChartFormatPanePlanner
         }
 
         return ChartSeriesFormatPlanner.Plan(chart, input);
+    }
+
+    private static ChartLayoutOptions? PlanTrendlineFormat(ChartModel chart, ChartElementRef element, string row, string value)
+    {
+        var additional = element.TrendlineIndex > 0;
+        var current = additional
+            ? ChartTrendlinePlanner.ReadAdditional(chart, element.SeriesIndex, element.TrendlineIndex)
+            : ChartTrendlinePlanner.Read(chart, element.SeriesIndex);
+        if (current is not { } input)
+            return null;
+
+        ChartLayoutOptions options;
+        switch (row)
+        {
+            case RowTrendlineType:
+                if (!Enum.TryParse<ChartTrendlineType>(value, out var type) || !Enum.IsDefined(type) || value != type.ToString()) return null;
+                input = input with { Type = type };
+                options = new() { TrendlineType = type };
+                break;
+            case RowTrendlinePeriod:
+                if (!TryInteger(value, ChartTrendlinePlanner.MinPeriod, ChartTrendlinePlanner.MaxPeriod, out var period)) return null;
+                input = input with { Period = period };
+                options = new() { TrendlinePeriod = period };
+                break;
+            case RowTrendlineOrder:
+                if (!TryInteger(value, ChartTrendlinePlanner.MinOrder, ChartTrendlinePlanner.MaxOrder, out var order)) return null;
+                input = input with { Order = order };
+                options = new() { TrendlineOrder = order };
+                break;
+            case RowTrendlineColor:
+                CellColor? color = null;
+                if (value.Length > 0 && !ColorInputParser.TryParseOptionalHexColor(value, out color)) return null;
+                input = input with { Color = color };
+                options = new() { TrendlineColor = color, ClearTrendlineColor = color is null };
+                break;
+            case RowTrendlineWidth:
+                if (!TryNumber(value, ChartTrendlinePlanner.MinLineThickness, ChartTrendlinePlanner.MaxLineThickness, out var width)) return null;
+                input = input with { Thickness = width };
+                options = new() { TrendlineThickness = width };
+                break;
+            case RowTrendlineDash:
+                if (!Enum.TryParse<ChartLineDashStyle>(value, out var dash) || !Enum.IsDefined(dash) || value != dash.ToString()) return null;
+                input = input with { DashStyle = dash };
+                options = new() { TrendlineDashStyle = dash };
+                break;
+            default:
+                return null;
+        }
+        return additional
+            ? ChartTrendlinePlanner.PlanAdditional(chart, element.SeriesIndex, element.TrendlineIndex, input,
+                clearColor: row == RowTrendlineColor && value.Length == 0)
+            : options with { TrendlineTargetSeriesIndex = TargetSeries(element) };
     }
 
     private static string FormatHex(CellColor? color) =>

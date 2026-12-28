@@ -1055,6 +1055,18 @@ public sealed class Run(string text, RunFormatting? formatting = null)
     /// </summary>
     public ContentControl? Control { get; set; }
 
+    /// <summary>Inline legacy Word custom-XML wrapper shared by consecutive runs from the same wrapper.</summary>
+    public BlockCustomXml? InlineCustomXml { get; set; }
+
+    /// <summary>Legacy inline smart-tag metadata shared by runs from the same wrapper.</summary>
+    public InlineSmartTag? SmartTag { get; set; }
+
+    /// <summary>Inline directional scope, shared by all runs belonging to one Word wrapper.</summary>
+    public InlineBidiScope? BidiScope { get; set; }
+
+    /// <summary>Original run RTL value before applying the scope's visual fallback.</summary>
+    public bool? BidiOriginalRtl { get; set; }
+
     /// <summary>The revision author (w:author on w:ins/w:del). Null when the run carries no revision.</summary>
     public string? RevisionAuthor { get; set; }
 
@@ -2508,10 +2520,16 @@ public sealed record BlockContentControl(
     }
 }
 
-/// <summary>
-/// Metadata for a body-level w:customXml wrapper. Consecutive blocks sharing the same instance
-/// serialize back into one wrapper while inline custom XML continues to flatten into ordinary runs.
-/// </summary>
+/// <summary>Word inline direction embedding or bidirectional override.</summary>
+public enum InlineBidiKind { Direction, Override }
+
+/// <summary>Preserved inline Word direction scope with an explicit ltr or rtl value.</summary>
+public sealed record InlineBidiScope(InlineBidiKind Kind, string Direction);
+
+/// <summary>Preserved Word smart-tag identity and optional w:smartTagPr XML.</summary>
+public sealed record InlineSmartTag(string? Element, string? Uri, string? PropertiesXml = null);
+
+/// <summary>Metadata for a Word custom XML wrapper, shared by its blocks or inline runs.</summary>
 public sealed record BlockCustomXml(
     string? Element,
     string? Uri,
@@ -2558,6 +2576,13 @@ public sealed record BookmarkBoundary(
     int? ColumnFirst = null,
     int? ColumnLast = null,
     string? DisplacedByCustomXml = null,
+    ContentControl? OwnerControl = null);
+
+/// <summary>One imported Word permission boundary. Attributes retain their expanded XML names and lexical values.</summary>
+public sealed record PermissionBoundary(
+    BookmarkBoundaryKind Kind,
+    int RunIndex,
+    IReadOnlyList<KeyValuePair<string, string>> Attributes,
     ContentControl? OwnerControl = null);
 
 /// <summary>
@@ -2693,6 +2718,9 @@ public sealed class Paragraph : Block
     /// <see cref="BookmarkNames"/> are not resurrected from this retained package metadata.
     /// </summary>
     public List<BookmarkBoundary> BookmarkBoundaries { get; } = [];
+
+    /// <summary>Invisible permission-range markers in source order. These do not enforce editing permissions.</summary>
+    public List<PermissionBoundary> PermissionBoundaries { get; } = [];
 
     /// <summary>
     /// Optional section break carried by this paragraph. When non-null this paragraph is the <em>last</em>

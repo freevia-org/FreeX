@@ -187,7 +187,7 @@ public sealed class DocumentReferenceEditingCoordinator
             .SelectMany(item => item.Paragraph.Runs)
             .ToArray();
         var complexFieldRuns = runs.Where(run => run.ComplexField is not null).ToArray();
-        var simpleFieldRuns = runs.Where(run => run.FieldKind != RunFieldKind.None).ToArray();
+        var simpleFieldRuns = runs.Where(run => run.FieldKind != RunFieldKind.None || run.TableFormula is not null || run.CrossReference is not null).ToArray();
         var totalCount = complexFieldRuns.Length + simpleFieldRuns.Length;
         if (totalCount == 0)
             return new DocumentFieldCodeToggleResult(false, false, 0);
@@ -282,6 +282,17 @@ public sealed class DocumentReferenceEditingCoordinator
         var stories = DocumentFieldStories.Enumerate(_session.Document).ToArray();
         return UpdateFieldRuns(stories, selected.Contains, blockPageResolutionFactory,
             fileName, evaluatedAt: null, evaluationDocument: null) > 0;
+    }
+
+    public bool UpdateSelectedTableFormulas(IReadOnlyCollection<TableFormulaField> fields,
+        Func<DocumentReferenceBlockPageResolution>? blockPageResolutionFactory = null)
+    {
+        ArgumentNullException.ThrowIfNull(fields);
+        var selected = new HashSet<TableFormulaField>(fields, ReferenceEqualityComparer.Instance);
+        if (selected.Count == 0) return false;
+        var stories = DocumentFieldStories.Enumerate(_session.Document).ToArray();
+        return UpdateFieldRuns(stories, run => run.TableFormula is { } formula && selected.Contains(formula),
+            blockPageResolutionFactory, fileName: null, evaluatedAt: null, evaluationDocument: null) > 0;
     }
 
     public int RefreshGeneratedReferences(
@@ -824,6 +835,15 @@ public sealed class DocumentReferenceEditingCoordinator
             return false;
         _session.Commands.Execute(new ApplyCitationStyleCommand(style));
         return true;
+    }
+
+    public RefreshNumericCitationsCommand? RefreshNumericCitations()
+    {
+        if (_session.Document.BibliographyStyle is not (CitationStyle.Ieee or CitationStyle.Vancouver))
+            return null;
+        var command = new RefreshNumericCitationsCommand();
+        _session.Commands.Execute(command);
+        return command;
     }
 
     public void ReplaceSources(IReadOnlyList<Source> sources)

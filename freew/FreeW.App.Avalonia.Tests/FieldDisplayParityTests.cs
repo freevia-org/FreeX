@@ -6,6 +6,53 @@ namespace FreeW.App.Avalonia.Tests;
 
 public sealed class FieldDisplayParityTests
 {
+    [Fact]
+    public void CrossReferenceCodeTogglePreservesTargetAndCachedResult()
+    {
+        var reference = Run.CrossReferenceFieldRun(
+            new(CrossRefFieldKind.PageRef, "_Ref2", CrossRefInsertAs.PageNumber, true), "9");
+        var document = TextDocument.CreateEmpty();
+        document.Blocks.Clear();
+        document.Blocks.Add(new Paragraph { Runs = { new Run("See "), reference } });
+        var view = new DocumentView();
+        view.LoadDocument(document);
+        view.MoveCaretToBlockForTest(0, 5);
+        view.ToggleFieldCodeAtCaret();
+        reference.FieldCodeVisible.Should().BeTrue();
+        DocumentFieldDisplayPlanner.ResolveCrossReferenceCode(reference.CrossReference!).Should().Be("{ PAGEREF _Ref2 \\h }");
+        view.ToggleFieldCodes();
+        reference.FieldCodeVisible.Should().BeFalse();
+        reference.Text.Should().Be("9");
+    }
+
+    [Fact]
+    public void UpdateFieldAtCaret_RecalculatesOnlyTheSelectedTableFormula()
+    {
+        var table = Table.Create(2, 2);
+        table.Rows[0].Cells[0].Paragraphs[0].Runs.Clear();
+        table.Rows[0].Cells[0].Paragraphs[0].Runs.Add(new Run("12"));
+        table.Rows[0].Cells[1].Paragraphs[0].Runs.Clear();
+        table.Rows[0].Cells[1].Paragraphs[0].Runs.Add(new Run("24"));
+        var first = Run.TableFormulaFieldRun(new("=SUM(ABOVE)"), "1");
+        var second = Run.TableFormulaFieldRun(new("=SUM(ABOVE)"), "2");
+        table.Rows[1].Cells[0].Paragraphs[0].Runs.Clear();
+        table.Rows[1].Cells[0].Paragraphs[0].Runs.Add(first);
+        table.Rows[1].Cells[1].Paragraphs[0].Runs.Clear();
+        table.Rows[1].Cells[1].Paragraphs[0].Runs.Add(second);
+        var document = new TextDocument { Blocks = { table } };
+        var view = new DocumentView();
+        view.LoadDocument(document);
+        view.SetCellTextSelectionForTest(0, 1, 0, 0, 0, 1, 0, 0, 0);
+        var changes = 0;
+        view.DocumentChanged += () => changes++;
+
+        view.UpdateFieldAtCaret();
+
+        Assert.Equal("12", first.Text);
+        Assert.Equal("2", second.Text);
+        Assert.True(changes > 0);
+    }
+
     [Theory]
     [InlineData(false, false)]
     [InlineData(false, true)]
@@ -89,6 +136,25 @@ public sealed class FieldDisplayParityTests
         view.UpdateFields();
         Assert.Equal("cached", simple.Text);
         Assert.Equal("cached complex", complex.Text);
+    }
+
+    [Fact]
+    public void FormulaCodeTogglesWithoutReplacingTheCachedResult()
+    {
+        var formula = Run.TableFormulaFieldRun(new("=SUM(ABOVE)", "0.00"), "30.00");
+        formula.FieldLocked = true;
+        var document = TextDocument.CreateEmpty();
+        document.Blocks.Clear();
+        document.Blocks.Add(new Paragraph { Runs = { new Run("Before "), formula } });
+        var view = new DocumentView();
+        view.LoadDocument(document);
+        view.MoveCaretToBlockForTest(0, 8);
+        view.ToggleFieldCodeAtCaret();
+        formula.FieldCodeVisible.Should().BeTrue();
+        view.ToggleFieldCodes();
+        formula.FieldCodeVisible.Should().BeFalse();
+        formula.FieldLocked.Should().BeTrue();
+        formula.Text.Should().Be("30.00");
     }
 
     [Fact]

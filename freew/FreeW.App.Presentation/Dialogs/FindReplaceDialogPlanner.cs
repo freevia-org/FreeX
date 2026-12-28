@@ -279,6 +279,7 @@ public sealed record FindReplaceGoToTarget(
     int BlockIndex,
     string Label)
 {
+    public BookmarkLocation? Bookmark { get; init; }
     public override string ToString() => Label;
 }
 
@@ -286,7 +287,10 @@ public sealed record FindReplaceGoToExecutionPlan(
     FindReplaceGoToTargetKind Kind,
     int BlockIndex,
     string Label,
-    string StatusText);
+    string StatusText)
+{
+    public BookmarkLocation? Bookmark { get; init; }
+}
 
 public static class FindReplaceDialogPlanner
 {
@@ -533,7 +537,7 @@ public static class FindReplaceDialogPlanner
             new FindReplaceGoToTarget(
                 FindReplaceGoToTargetKind.Bookmark,
                 bookmark.BlockIndex,
-                $"Bookmark: {bookmark.Name}")));
+                $"Bookmark: {bookmark.Name}") { Bookmark = bookmark }));
         return targets;
     }
 
@@ -556,7 +560,16 @@ public static class FindReplaceDialogPlanner
             target.Kind,
             blockIndex,
             label,
-            $"Jumped to {label}.");
+            $"Jumped to {label}.") { Bookmark = target.Bookmark };
+    }
+
+    /// <summary>Reject a bookmark target if the document changed since the list was populated.</summary>
+    public static bool IsCurrentGoToTarget(FindReplaceGoToTarget? target, TextDocument document)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        return target is not null &&
+            (target.Kind != FindReplaceGoToTargetKind.Bookmark ||
+             target.Bookmark is { } bookmark && Bookmarks.List(document).Contains(bookmark));
     }
 
     public static bool ShouldUsePlainEditorSearch(FindReplaceSearchOptions options)
