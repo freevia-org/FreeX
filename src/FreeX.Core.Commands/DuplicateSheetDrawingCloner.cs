@@ -922,6 +922,7 @@ internal static class DuplicateSheetDrawingCloner
             LegendBorderThemeColor = chart.LegendBorderThemeColor,
             LegendBorderThickness = chart.LegendBorderThickness,
             LegendFontSize = chart.LegendFontSize,
+            LegendFontFamily = chart.LegendFontFamily,
             LegendBold = chart.LegendBold,
             LegendItalic = chart.LegendItalic,
             LegendEntries = chart.LegendEntries.ToList(),

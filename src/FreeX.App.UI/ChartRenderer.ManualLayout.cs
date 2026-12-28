@@ -96,6 +96,7 @@ public static partial class ChartRenderer
                 LegendPlacement = LegendPlacement.Inside,
                 LegendTextColor = source.LegendTextColor,
                 LegendFontSize = source.LegendFontSize,
+                LegendFontFamily = source.LegendFontFamily,
                 LegendBackground = source.LegendBackground,
                 LegendBorder = source.LegendBorder,
                 LegendBorderThickness = source.LegendBorderThickness,

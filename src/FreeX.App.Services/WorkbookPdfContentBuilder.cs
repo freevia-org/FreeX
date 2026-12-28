@@ -2167,7 +2167,7 @@ public static partial class WorkbookPdfContentBuilder
             return false;
         request = ChartErrorBarRangeResolver.Apply(workbook, request, sheet.Id);
         request = ChartRangeDataLabelResolver.Apply(workbook, request, sheet.Id);
-        request = ChartDataTableLayoutPlanner.PrepareCategoryLabels(request);
+        request = ChartDataTableLayoutPlanner.PrepareCategoryLabels(request).WithTheme(workbook.Theme);
         chart = request.Chart;
         request = request.WithChartSize(chartBlock.Bounds.Width, chartBlock.Bounds.Height);
 
@@ -3206,10 +3206,11 @@ public static partial class WorkbookPdfContentBuilder
                 var fontSize = ChartLegendTextStyle.FontSize(chart, format);
                 var bold = ChartLegendTextStyle.Bold(chart, format);
                 var italic = ChartLegendTextStyle.Italic(chart, format);
+                var fontFamily = ChartLegendTextStyle.FontFamily(chart, format, workbook.Theme) ?? PrintChartTextOverlayPlanner.FontFamily;
                 var textColor = ToPdfColor(ChartLegendTextStyle.Color(chart, workbook.Theme, format) ?? new CellColor(0x40, 0x40, 0x40));
                 var fittedLabel = ChartLegendTextStyle.FitLabel(entry.Label, entry.LabelRect.Width, textMeasurer,
-                    PrintChartTextOverlayPlanner.FontFamily, fontSize, bold, italic);
-                var fontHeight = textMeasurer.Measure(entry.Label, null, fontSize, bold, italic).Height;
+                    fontFamily, fontSize, bold, italic);
+                var fontHeight = textMeasurer.Measure(entry.Label, fontFamily, fontSize, bold, italic).Height;
                 var baseline = ToPdfY(
                     chartBounds.Top + entry.LabelRect.Top + Math.Max(0, (entry.LabelRect.Height - fontHeight) / 2) + fontHeight,
                     pageHeightPoints,
@@ -3221,7 +3222,7 @@ public static partial class WorkbookPdfContentBuilder
                     ToPdfFontFace(bold, italic),
                     textColor,
                     PdfWinAnsiTextCapability.Truncate(fittedLabel, 128),
-                    PrintChartTextOverlayPlanner.FontFamily));
+                    fontFamily));
             }
 
             if (entry.HideSwatch || entry.SwatchRect.Width <= 0 || entry.SwatchRect.Height <= 0)

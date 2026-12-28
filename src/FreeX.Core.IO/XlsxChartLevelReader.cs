@@ -123,7 +123,14 @@ internal static class XlsxChartLevelReader
                 textColor = concreteColor;
         }
 
-        return new ChartLegendEntryModel(index, isDeleted, bold, italic, fontSize, textColor, textThemeColor);
+        return new ChartLegendEntryModel(index, isDeleted, bold, italic, fontSize, textColor, textThemeColor,
+            ReadLatinTypeface(textProperties));
+    }
+
+    private static string? ReadLatinTypeface(XElement properties)
+    {
+        var name = properties.Element(DrawingNs + "latin")?.Attribute("typeface")?.Value;
+        return string.IsNullOrWhiteSpace(name) ? null : name;
     }
 
     private static ChartDataTableModel? ReadChartDataTable(XElement? dataTable)
@@ -279,6 +286,7 @@ internal static class XlsxChartLevelReader
             chart.LegendFontSize = Math.Clamp(size / 100.0, 6, 72);
 
         // R45-io-chart-datatable-legend-3-3: legend-wide Bold/Italic from the defRPr attributes.
+        chart.LegendFontFamily = ReadLatinTypeface(textProperties);
         chart.LegendBold = XlsxChartScalarReader.ReadOptionalBool(textProperties.Attribute("b")?.Value);
         chart.LegendItalic = XlsxChartScalarReader.ReadOptionalBool(textProperties.Attribute("i")?.Value);
 
