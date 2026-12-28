@@ -385,6 +385,9 @@ public sealed class HtmlFileAdapter : IDocumentFileAdapter
                 "ordinal" => NoteNumberFormat.Ordinal,
                 "number-in-dash" => NoteNumberFormat.NumberInDash,
                 "none" => NoteNumberFormat.None,
+                "fullwidth-decimal" => NoteNumberFormat.DecimalFullWidth,
+                "devanagari" => NoteNumberFormat.HindiNumbers,
+                "thai-numeric" => NoteNumberFormat.ThaiNumbers,
                 _ => NoteNumberFormat.Decimal
             };
         }
@@ -456,6 +459,9 @@ public sealed class HtmlFileAdapter : IDocumentFileAdapter
                 NoteNumberFormat.Ordinal => "ordinal",
                 NoteNumberFormat.NumberInDash => "number-in-dash",
                 NoteNumberFormat.None => "none",
+                NoteNumberFormat.DecimalFullWidth => "fullwidth-decimal",
+                NoteNumberFormat.HindiNumbers => "devanagari",
+                NoteNumberFormat.ThaiNumbers => "thai-numeric",
                 _ => "arabic"
             };
             css.Append("  mso-").Append(kind).Append("-numbering-style:").Append(style).AppendLine(";");
@@ -1689,7 +1695,7 @@ td, th { border: 1px solid #777; padding: 3pt 5pt; vertical-align: top; }
         foreach (var id in noteIds.OrderBy(id => id))
         {
             var key = new HtmlNoteKey(endnote, id);
-            labels.TryAdd(key, FormatNoteMarker(sequence, numbering.NumberFormat));
+            labels.TryAdd(key, FormatNoteMarker(sequence, numbering));
             sequence++;
         }
     }
@@ -1702,8 +1708,8 @@ td, th { border: 1px solid #777; padding: 3pt 5pt; vertical-align: top; }
             ? label
             : id.ToString(CultureInfo.InvariantCulture);
 
-    private static string FormatNoteMarker(int value, NoteNumberFormat format) =>
-        NoteNumberFormatter.Format(value, format);
+    private static string FormatNoteMarker(int value, NoteNumberingOptions options) =>
+        NoteNumberFormatter.Format(value, options);
 
     private static void WriteNoteStores(
         StringBuilder sb,
