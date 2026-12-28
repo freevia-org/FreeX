@@ -189,17 +189,16 @@ public sealed class DocumentViewPermissionRangeTests
             Assert.Equal(markers, paragraph.PermissionBoundaries);
             Assert.True(PermissionRangeEditPlanner.Build([paragraph]).IsValid);
 
-            // Protected history is not enabled by a text-range grant. Once protection
-            // is removed, the normal command snapshots restore the exact prior runs.
-            view.Undo();
-            Assert.Equal("locked edble tail", paragraph.PlainText);
-            view.SetProtection(ProtectionMode.None);
+            Assert.True(view.CanUndo);
             view.Undo();
             Assert.Equal("locked edQble tail", paragraph.PlainText);
             view.Undo();
             Assert.Equal("locked editable tail", paragraph.PlainText);
+            Assert.True(view.CanRedo);
             view.Redo();
             Assert.Equal("locked edQble tail", paragraph.PlainText);
+            view.Redo();
+            Assert.Equal("locked edble tail", paragraph.PlainText);
             Assert.Equal(markers, paragraph.PermissionBoundaries);
         }));
     }
@@ -257,4 +256,111 @@ public sealed class DocumentViewPermissionRangeTests
             Assert.Equal("locked editable tail", paragraph.PlainText);
         }));
     }
+    [Fact]
+    public async Task History_rechecks_grant_and_leaves_stacks_unchanged_on_rejection()
+    {
+        Assert.True(await HeadlessUiThread.Run(() =>
+        {
+            var document = Document();
+            var paragraph = (Paragraph)document.Blocks[0];
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.MoveCaretToBlock(0, 10);
+            view.InsertText("X");
+            var grant = paragraph.PermissionBoundaries[0];
+            paragraph.PermissionBoundaries[0] = new PermissionBoundary(BookmarkBoundaryKind.Start, 1,
+                [new(W + "id", "7"), new(W + "edGrp", "administrators")]);
+            Assert.False(view.CanUndo);
+            view.Undo();
+            Assert.Equal("locked ediXtable tail", paragraph.PlainText);
+            paragraph.PermissionBoundaries[0] = grant;
+            Assert.True(view.CanUndo);
+            view.Undo();
+            Assert.Equal("locked editable tail", paragraph.PlainText);
+            paragraph.PermissionBoundaries[0] = new PermissionBoundary(BookmarkBoundaryKind.Start, 1,
+                [new(W + "id", "7"), new(W + "edGrp", "administrators")]);
+            Assert.False(view.CanRedo);
+            view.Redo();
+            Assert.Equal("locked editable tail", paragraph.PlainText);
+            paragraph.PermissionBoundaries[0] = grant;
+            Assert.True(view.CanRedo);
+            view.Redo();
+            Assert.Equal("locked ediXtable tail", paragraph.PlainText);
+        }));
+    }
+
+    [Fact]
+    public async Task History_rejects_stale_run_and_changed_protection_without_consuming_entry()
+    {
+        Assert.True(await HeadlessUiThread.Run(() =>
+        {
+            var document = Document();
+            var paragraph = (Paragraph)document.Blocks[0];
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.MoveCaretToBlock(0, 10);
+            view.InsertText("X");
+            var run = paragraph.Runs[1];
+            var text = run.Text;
+            run.Text = "changed";
+            Assert.False(view.CanUndo);
+            view.Undo();
+            Assert.Equal("changed", paragraph.Runs[1].Text);
+            run.Text = text;
+            var marker = paragraph.PermissionBoundaries[0];
+            paragraph.PermissionBoundaries[0] = marker with { };
+            Assert.False(view.CanUndo);
+            view.Undo();
+            Assert.Equal(text, paragraph.Runs[1].Text);
+            paragraph.PermissionBoundaries[0] = marker;
+            var protection = document.Protection;
+            document.Protection = ProtectionSettings.Unprotected;
+            Assert.False(view.CanUndo);
+            view.Undo();
+            Assert.Equal(text, paragraph.Runs[1].Text);
+            document.Protection = protection;
+            document.MarkedAsFinal = true;
+            Assert.False(view.CanUndo);
+            view.Undo();
+            Assert.Equal(text, paragraph.Runs[1].Text);
+            document.MarkedAsFinal = false;
+            document.TrackRevisions = true;
+            Assert.False(view.CanUndo);
+            view.Undo();
+            document.TrackRevisions = false;
+            Assert.True(view.CanUndo);
+            view.Undo();
+            Assert.Equal("locked editable tail", paragraph.PlainText);
+        }));
+    }
+
+    [Fact]
+    public async Task Ordinary_history_above_a_permission_edit_is_not_authorized()
+    {
+        Assert.True(await HeadlessUiThread.Run(() =>
+        {
+            var document = Document();
+            var paragraph = (Paragraph)document.Blocks[0];
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.MoveCaretToBlock(0, 10);
+            view.InsertText("X");
+            view.SetProtection(ProtectionMode.None);
+            view.MoveCaretToBlock(0, 2);
+            view.InsertText("Y");
+            view.SetProtection(ProtectionMode.ReadOnly);
+            Assert.False(view.CanUndo);
+            view.Undo();
+            Assert.Equal("loYcked ediXtable tail", paragraph.PlainText);
+            view.SetProtection(ProtectionMode.None);
+            Assert.True(view.CanUndo);
+            view.Undo();
+            Assert.Equal("locked ediXtable tail", paragraph.PlainText);
+            view.SetProtection(ProtectionMode.ReadOnly);
+            Assert.True(view.CanUndo);
+            view.Undo();
+            Assert.Equal("locked editable tail", paragraph.PlainText);
+        }));
+    }
+
 }

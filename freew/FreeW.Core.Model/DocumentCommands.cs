@@ -299,6 +299,37 @@ public sealed class DocumentCommandBus(IDocumentCommandContext context)
     public DocumentCommandMutationKind? NextRedoMutationKind =>
         _stack.TryPeekRedo(out var entry) ? entry.Command.MutationKind : null;
 
+    /// <summary>
+    /// Checks the exact top history entry without changing either stack. The authorization
+    /// callback must be read-only. A changed stack or open group invalidates the check.
+    /// </summary>
+    public bool CanUndoAuthorized(Func<IDocumentCommand, IDocumentCommandContext, bool> authorize)
+    {
+        if (_batch is not null || !_stack.TryPeekUndo(out var entry))
+            return false;
+        var version = _stack.Version;
+        return authorize(entry.Command, _context) && _batch is null && _stack.Version == version
+            && _stack.TryPeekUndo(out var current) && ReferenceEquals(current.Command, entry.Command);
+    }
+
+    /// <summary>Checks the exact next redo entry without changing either stack.</summary>
+    public bool CanRedoAuthorized(Func<IDocumentCommand, IDocumentCommandContext, bool> authorize)
+    {
+        if (_batch is not null || !_stack.TryPeekRedo(out var entry))
+            return false;
+        var version = _stack.Version;
+        return authorize(entry.Command, _context) && _batch is null && _stack.Version == version
+            && _stack.TryPeekRedo(out var current) && ReferenceEquals(current.Command, entry.Command);
+    }
+
+    /// <summary>Revalidates the top entry immediately before undoing it on the editor thread.</summary>
+    public bool TryUndoAuthorized(Func<IDocumentCommand, IDocumentCommandContext, bool> authorize) =>
+        CanUndoAuthorized(authorize) && Undo();
+
+    /// <summary>Revalidates the top entry immediately before redoing it on the editor thread.</summary>
+    public bool TryRedoAuthorized(Func<IDocumentCommand, IDocumentCommandContext, bool> authorize) =>
+        CanRedoAuthorized(authorize) && Redo();
+
     public void Execute(IDocumentCommand command)
     {
         if (_batch is null)
