@@ -286,7 +286,8 @@ public class SheetTabCommandTests
             new DrawingObjectZOrderEntry(SelectionPaneObjectKind.Picture, copiedImage.Id),
             new DrawingObjectZOrderEntry(SelectionPaneObjectKind.Shape, copiedShape.Id),
             new DrawingObjectZOrderEntry(SelectionPaneObjectKind.TextBox, copiedTextBox.Id),
-            new DrawingObjectZOrderEntry(SelectionPaneObjectKind.Picture, copiedPicture.Id));
+            new DrawingObjectZOrderEntry(SelectionPaneObjectKind.Picture, copiedPicture.Id),
+            new DrawingObjectZOrderEntry(SelectionPaneObjectKind.Chart, copiedChart.Id));
 
         command.Revert(ctx);
 

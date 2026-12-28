@@ -360,7 +360,7 @@ public partial class MainWindow
         IReadOnlyList<SheetId> targetSheetIds,
         GridRange range,
         TextToColumnsDialogResult result) =>
-        TextToColumnsCommandPlanner.CreateCommand(_workbook, targetSheetIds, _currentSheetId, range, result);
+        TextToColumnsCommandPlanner.CreateCommand(_workbook, targetSheetIds, _currentSheetId, range, result, CellEntryParser.ParseScalarValue);
 
     private void RemoveDuplicatesBtn_Click(object sender, RoutedEventArgs e)
     {

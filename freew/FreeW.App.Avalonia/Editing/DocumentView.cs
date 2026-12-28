@@ -8557,7 +8557,8 @@ public sealed partial class DocumentView : Control
         {
             BuildFootnoteItems();
             var pagesBeforeEndnotes = _pageCount;
-            BuildEndnoteItems();
+            if (_doc.EndnoteNumbering.EndnotePlacement != EndnotePlacement.SectionEnd)
+                BuildEndnoteItems();
             // Endnotes can create additional physical pages after body/footnote pagination.
             // Feed that count back through layout because NUMPAGES itself can change wrapping.
             var extraPages = _pageCount - pagesBeforeEndnotes;
@@ -9444,10 +9445,21 @@ public sealed partial class DocumentView : Control
         _flowBalanceRequests.Clear();
         _flowMinimumHeights.Clear();
         _surfacePlan.PageStack?.Reset();
+        var sectionEndnotes = _surfacePlan.IsPrintLayout && _doc.EndnoteNumbering.EndnotePlacement == EndnotePlacement.SectionEnd
+            ? DocumentNoteRegionPlanner.EndnotesBySection(_doc) : null;
+        var endnoteSequences = sectionEndnotes is null ? null : DocumentNoteRegionPlanner.ComputeSequenceById(_doc, false);
+        var finishedEndnoteSections = new HashSet<int>();
+        void FinishSectionEndnotes()
+        {
+            if (sectionEndnotes is not null && finishedEndnoteSections.Add(_layoutSectionIndex)
+                && sectionEndnotes.TryGetValue(_layoutSectionIndex, out var ids))
+                LayoutSectionEndnotes(ids, endnoteSequences!);
+        }
         void FinishParagraph(Paragraph paragraph)
         {
             if (paragraph.SectionBreak is { } sectionBreak)
             {
+                FinishSectionEndnotes();
                 var sizeChanged = _layoutSectionIndex + 1 < _layoutSections.Count
                     && !SamePaperSize(sectionBreak.Page, _layoutSections[_layoutSectionIndex + 1].Page);
                 if (_continuousColumnFlow && _layoutSectionIndex + 1 < _layoutSections.Count)
@@ -9667,6 +9679,7 @@ public sealed partial class DocumentView : Control
                 LayoutReadOnlyBlockPaged(blockIndex, block, textWidth);
             }
         }
+        FinishSectionEndnotes();
     }
 
     private int CalculateBodyPageCount()
@@ -9999,6 +10012,9 @@ public sealed partial class DocumentView : Control
 
     private void ResetBodyLayoutArtifacts()
     {
+        _noteItems.Clear();
+        _noteSeparators.Clear();
+        _noteTableEdges.Clear();
         _placed.Clear();
         _columnPaintLines.Clear();
         _cellBreakMarks.Clear();
@@ -11911,6 +11927,81 @@ public sealed partial class DocumentView : Control
     /// <see cref="TextDocument.EndnoteNumbering"/> options (Word defaults to LowerRoman for endnotes).
     /// </para>
     /// </summary>
+    private void LayoutSectionEndnotes(IReadOnlyList<int> ids, IReadOnlyDictionary<int, int> sequences)
+    {
+        if (ids.Count == 0) return;
+        var left = ColumnLeftFor(_layoutContentY);
+        var width = ColumnWidthFor(_layoutContentY);
+        var previousEnd = 0.0;
+        var firstLine = true;
+        int? lastSlot = null;
+        (double Y, double XOffset) PlaceLine(double y, double height)
+        {
+            var spacing = Math.Max(0, y - previousEnd);
+            var gap = firstLine ? EndnoteAfterBodyGap + EndnoteSeparatorToTextGap : 0;
+            _layoutContentY += spacing;
+            var contentY = ReserveContentY(height + (firstLine ? gap : 0));
+            var slot = (int)(contentY / _layoutTextAreaHeight);
+            if (firstLine || slot != lastSlot)
+            {
+                contentY = ReserveContentY(height + (firstLine ? gap : EndnoteSeparatorToTextGap));
+                slot = (int)(contentY / _layoutTextAreaHeight);
+                var separatorGap = firstLine && contentY % _layoutTextAreaHeight > 0 ? EndnoteAfterBodyGap : 0;
+                var separatorY = ContentYToPageSpaceY(contentY + separatorGap);
+                var separatorLeft = ColumnLeftFor(contentY);
+                _noteSeparators.Add((separatorLeft, separatorLeft + Math.Min(DocumentNoteRegionPlanner.FootnoteSeparatorWidthDip, width), separatorY));
+                contentY += separatorGap + EndnoteSeparatorToTextGap;
+            }
+            firstLine = false;
+            lastSlot = slot;
+            var pageY = ContentYToPageSpaceY(contentY);
+            var xOffset = ColumnLeftFor(contentY) - left;
+            _layoutContentY = contentY + height;
+            previousEnd = pageY + height;
+            return (pageY, xOffset);
+        }
+
+        foreach (var (id, index) in ids.Select((id, index) => (id, index)))
+        {
+            var note = _doc.Endnotes[id];
+            var blocks = NoteStory.GetBlocks(note.Content, note.StoryBlocks);
+            if (blocks.Count == 0) blocks = [new Paragraph(string.Empty)];
+            var options = DocumentNoteRegionPlanner.ResolveNoteNumbering(_doc, false, id);
+            var number = note.HasAutomaticReferenceMark
+                ? ComputeNoteDisplayNumber(sequences.GetValueOrDefault(id, Math.Max(1, options.StartAt)), options) : string.Empty;
+            double end;
+            if (blocks.Any(block => block is Table))
+            {
+                var project = CreateNoteFragmentProjector(isFootnote: false);
+                var measure = CreateNoteFragmentProjector(trackSources: false, isFootnote: false);
+                var remaining = Math.Max(1, CurrentSectionTextHeight - _layoutContentY % _layoutTextAreaHeight
+                    - (firstLine ? EndnoteAfterBodyGap + EndnoteSeparatorToTextGap : 0));
+                var plan = DocumentNoteRegionPlanner.BuildFootnoteContinuation(_doc, [id], 1, width,
+                    remaining, Math.Max(1, CurrentSectionTextHeight - EndnoteSeparatorToTextGap),
+                    atomicEquations: true, preserveTables: true, isFootnote: false,
+                    includeRun: run => CurrentReviewDisplayPolicy.RevisionDecision(run.Revision).IsTextVisible,
+                    displayText: ResolveNoteRunDisplayText,
+                    measureFragment: fragment => fragment.TableSlice is { } slice
+                        ? LayoutNoteStory(fragment.Label ?? string.Empty, [CreateContinuationTable(fragment, slice, measure)], 0, 0, width, false)
+                        : LayoutNoteContentCore(fragment.Label ?? string.Empty, measure(fragment), 0, 0, width, false));
+                end = previousEnd;
+                foreach (var fragment in plan.Pages.SelectMany(page => page.Fragments))
+                {
+                    var placement = PlaceLine(end, fragment.EstimatedHeightDip);
+                    var label = fragment.StartsNote ? number : string.Empty;
+                    end = fragment.TableSlice is { } slice
+                        ? LayoutNoteStory(label, [CreateContinuationTable(fragment, slice, project)], left + placement.XOffset, placement.Y, width, true)
+                        : LayoutNoteContentCore(label, project(fragment), left + placement.XOffset, placement.Y, width, true);
+                }
+            }
+            else
+                end = LayoutNoteStory(number, blocks, left, previousEnd, width, true, PlaceLine);
+            _layoutContentY += Math.Max(0, end - previousEnd);
+            previousEnd = end;
+            if (index < ids.Count - 1) _layoutContentY += EndnoteInterNoteSpacing;
+        }
+    }
+
     private void BuildEndnoteItems()
     {
         if (_doc.Endnotes.Count == 0) return;

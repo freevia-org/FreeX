@@ -6,6 +6,18 @@ namespace FreeW.Core.IO.Tests;
 
 public class DocxRoundTripTests
 {
+    [Fact]
+    public void SuppressEndnotes_RoundTripsOnTheOwningSection()
+    {
+        var document = TextDocument.CreateEmpty();
+        ((Paragraph)document.Blocks[0]).SectionBreak = new Section(new PageSettings { SuppressEndnotes = true });
+        document.Page.SuppressEndnotes = false;
+        var copy = RoundTrip(document);
+        copy.Sections[0].Page.SuppressEndnotes.Should().BeTrue();
+        copy.Page.SuppressEndnotes.Should().BeFalse();
+        copy.Sections[0].Page.Clone().SuppressEndnotes.Should().BeTrue();
+    }
+
     [Theory]
     [InlineData(EndnotePlacement.SectionEnd)]
     [InlineData(EndnotePlacement.DocumentEnd)]

@@ -160,7 +160,8 @@ public static class ChartElementCommandPlanner
                         ? Layout(new ChartLayoutOptions(ShowErrorBars: false))
                         : ChartElementDeletePlan.None;
             case ChartElementKind.LegendEntry:
-                return Layout(new ChartLayoutOptions(LegendEntries: HideLegendEntry(chart, element.SeriesIndex)));
+                return Layout(new ChartLayoutOptions(LegendEntries: element.LegendXmlIndex is { } xmlIndex
+                    ? HideLegendXmlEntry(chart, xmlIndex) : HideLegendEntry(chart, element.SeriesIndex)));
             case ChartElementKind.CategoryGridlines:
             case ChartElementKind.ValueGridlines:
                 return horizontal
@@ -220,6 +221,11 @@ public static class ChartElementCommandPlanner
                 xmlIndex = at;
         }
 
+        return HideLegendXmlEntry(chart, xmlIndex);
+    }
+
+    private static IReadOnlyList<ChartLegendEntryModel> HideLegendXmlEntry(ChartModel chart, int xmlIndex)
+    {
         var entries = chart.LegendEntries.ToList();
         var existing = entries.FindIndex(e => e.Index == xmlIndex);
         if (existing >= 0)

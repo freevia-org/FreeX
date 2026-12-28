@@ -179,7 +179,7 @@ public static class ChartFormatPanePlanner
                 break;
             case ChartElementKind.LegendEntry:
             {
-                var entry = GetLegendEntry(chart, element.SeriesIndex);
+                var entry = GetLegendEntry(chart, element);
                 rows.Add(Number(RowFontSize, "ChartFormatPane_FontSize", ChartLegendTextStyle.FontSize(chart, entry)));
                 rows.Add(Text(RowLegendFontFamily, "ChartFormatPane_LegendFontFamily", entry?.TextFontFamily));
                 rows.Add(Toggle(RowLegendTextBold, "ChartFormatPane_LegendTextBold", ChartLegendTextStyle.Bold(chart, entry)));
@@ -315,7 +315,7 @@ public static class ChartFormatPanePlanner
         if (element.Kind == ChartElementKind.DataPoint)
             return null; // Point appearance is edited through ChartPointFormatPanePlanner, not layout options.
         if (element.Kind == ChartElementKind.LegendEntry)
-            return PlanLegendEntry(chart, element.SeriesIndex, rowId, value.Trim(), on);
+            return PlanLegendEntry(chart, element, rowId, value.Trim(), on);
         if (element.Kind == ChartElementKind.Trendline && rowId is RowTrendlineType or RowTrendlinePeriod or
             RowTrendlineOrder or RowTrendlineColor or RowTrendlineWidth or RowTrendlineDash)
             return PlanTrendlineFormat(chart, element, rowId, value.Trim());
@@ -1017,15 +1017,15 @@ public static class ChartFormatPanePlanner
         return plottedIndex >= 0 ? plottedIndex : entryIndex;
     }
 
-    private static ChartLegendEntryModel? GetLegendEntry(ChartModel chart, int entryIndex) =>
-        chart.LegendEntries.FirstOrDefault(entry => entry.Index == LegendEntryXmlIndex(chart, entryIndex));
+    private static ChartLegendEntryModel? GetLegendEntry(ChartModel chart, ChartElementRef element) =>
+        chart.LegendEntries.FirstOrDefault(entry => entry.Index == (element.LegendXmlIndex ?? LegendEntryXmlIndex(chart, element.SeriesIndex)));
 
-    private static ChartLayoutOptions? PlanLegendEntry(ChartModel chart, int entryIndex, string rowId, string value, bool on)
+    private static ChartLayoutOptions? PlanLegendEntry(ChartModel chart, ChartElementRef element, string rowId, string value, bool on)
     {
-        if (entryIndex < 0)
+        if (element.SeriesIndex < 0)
             return null;
 
-        var xmlIndex = LegendEntryXmlIndex(chart, entryIndex);
+        var xmlIndex = element.LegendXmlIndex ?? LegendEntryXmlIndex(chart, element.SeriesIndex);
         var entries = chart.LegendEntries.ToList();
         var existing = entries.FindIndex(entry => entry.Index == xmlIndex);
         var current = existing >= 0 ? entries[existing] : new ChartLegendEntryModel(xmlIndex, null);

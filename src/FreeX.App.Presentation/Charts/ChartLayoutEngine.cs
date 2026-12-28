@@ -794,7 +794,7 @@ public static class ChartLayoutEngine
 
             var anchor = bar.Rect.Center;
             var fontSize = ChartDataLabelTextPlanner.ResolveFontSize(chart, series.SeriesIndex, bar.PointIndex);
-            var size = request.TextMeasurer.Measure(text, null, fontSize, false, false);
+            var size = ChartDataLabelMeasure.Measure(request, text, series.SeriesIndex, bar.PointIndex, fontSize);
             dataLabels.Add(new DataLabelBox(series.SeriesIndex, bar.PointIndex, text, anchor, CenteredRect(anchor, size), fontSize));
         }
 
@@ -831,7 +831,7 @@ public static class ChartLayoutEngine
         var labelRadius = arc.OuterRadius * radiusFraction;
         var anchor = arc.Project(arc.MidAngleDegrees, labelRadius);
         var fontSize = ChartDataLabelTextPlanner.ResolveFontSize(chart, seriesIndex, index);
-        var size = request.TextMeasurer.Measure(text, null, fontSize, false, false);
+        var size = ChartDataLabelMeasure.Measure(request, text, seriesIndex, index, fontSize);
         var bounds = CenteredRect(anchor, size);
         return new DataLabelBox(seriesIndex, index, text, anchor, bounds, fontSize);
     }
@@ -857,7 +857,7 @@ public static class ChartLayoutEngine
         var horizontalEnd = new LayoutPoint(radialEnd.X + (horizontalTickLength * side), radialEnd.Y);
         var labelPosition = new LayoutPoint(horizontalEnd.X + (labelGap * side), horizontalEnd.Y);
         var fontSize = ChartDataLabelTextPlanner.ResolveFontSize(request.Chart, seriesIndex, index);
-        var size = request.TextMeasurer.Measure(text, null, fontSize, false, false);
+        var size = ChartDataLabelMeasure.Measure(request, text, seriesIndex, index, fontSize);
         var projected = RotatedDataLabelSize(request.Chart, size);
         var anchorX = labelPosition.X + (side * projected.Width / 2);
         var bounds = new LayoutRect(anchorX - size.Width / 2, labelPosition.Y - size.Height / 2, size.Width, size.Height);
@@ -4022,7 +4022,7 @@ public static class ChartLayoutEngine
             return;
 
         var fontSize = ChartDataLabelTextPlanner.ResolveFontSize(chart, series.SeriesIndex, pointIndex);
-        var size = request.TextMeasurer.Measure(text, null, fontSize, false, false);
+        var size = ChartDataLabelMeasure.Measure(request, text, series.SeriesIndex, pointIndex, fontSize);
         var position = ChartDataLabelTextPlanner.ResolvePosition(chart, series.SeriesIndex, pointIndex);
         anchor = PositionDataLabel(position, RotatedDataLabelSize(chart, size), anchor, outsideDirection, insideBaseAnchor,
             valueAxisHorizontal, centerAnchor, bestFitCenters);

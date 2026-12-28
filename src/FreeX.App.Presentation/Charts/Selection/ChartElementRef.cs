@@ -43,6 +43,9 @@ public readonly record struct ChartElementRef(ChartElementKind Kind, int SeriesI
     /// <summary>The data point for <see cref="ChartElementKind.DataPoint"/> (-1 otherwise).</summary>
     public int PointIndex { get; init; } = -1;
 
+    /// <summary>Explicit OOXML legend index for entries without a corresponding series or point.</summary>
+    public int? LegendXmlIndex { get; init; }
+
     /// <summary>Ordinal of a trendline within its series.</summary>
     public int TrendlineIndex { get; init; }
 
@@ -68,6 +71,9 @@ public readonly record struct ChartElementRef(ChartElementKind Kind, int SeriesI
 
     /// <summary>A legend entry; <paramref name="entryIndex"/> is the series index (the point index for pie charts).</summary>
     public static ChartElementRef ForLegendEntry(int entryIndex) => new(ChartElementKind.LegendEntry, entryIndex);
+
+    public static ChartElementRef ForTrendlineLegend(int xmlIndex) =>
+        new(ChartElementKind.LegendEntry, xmlIndex) { LegendXmlIndex = xmlIndex };
 
     public static ChartElementRef ForSurfaceBand(int bandIndex) =>
         new(ChartElementKind.SurfaceBand) { BandIndex = bandIndex };
