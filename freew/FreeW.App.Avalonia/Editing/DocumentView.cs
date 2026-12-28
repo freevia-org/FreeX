@@ -30619,7 +30619,9 @@ public sealed partial class DocumentView : Control
                 effectiveOffset = RevisionEditPlanner.InsertRunAtOffset(p, bodyOffset, formattedRun)));
             var offsetAfterInsert = effectiveOffset + formattedRun.Text.Length;
             var refresh = ReferenceEdits.RefreshNumericCitations();
-            _caret = new DocPosition(block, refresh?.MapOffset(paragraph, offsetAfterInsert) ?? offsetAfterInsert);
+            var refreshedBlock = _doc.Blocks.IndexOf(paragraph);
+            _caret = new DocPosition(refreshedBlock >= 0 ? refreshedBlock : block,
+                refresh?.MapOffset(paragraph, offsetAfterInsert) ?? offsetAfterInsert);
             _selectionAnchor = _caret;
             _bus.CommitUndoGroup("Insert Citation");
         }
