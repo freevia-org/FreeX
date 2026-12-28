@@ -6,6 +6,24 @@ namespace FreeX.App.UI.Tests;
 public sealed class ChartDataLabelFormatterTests
 {
     [Fact]
+    public void SeriesOnlyLabels_UsePerPointAnnotationsInsteadOfNativeChartWideLabels()
+    {
+        var chart = new ChartModel
+        {
+            Type = ChartType.Column,
+            ShowDataLabels = false,
+            SeriesDataLabelFormats = [new ChartSeriesDataLabelFormat(1, ShowValue: true)],
+            PointDataLabelFormats = [new ChartPointDataLabelFormat(1, 2, IsDeleted: true)]
+        };
+
+        ChartDataLabelFormatter.ShouldUseNativeValueLabels(chart).Should().BeFalse();
+        ChartDataLabelFormatter.ShouldUseAnnotationLabels(chart).Should().BeTrue();
+        FreeX.App.Presentation.Charts.ChartDataLabelTextPlanner.ShouldRenderLabel(chart, 0, 0).Should().BeFalse();
+        FreeX.App.Presentation.Charts.ChartDataLabelTextPlanner.ShouldRenderLabel(chart, 1, 0).Should().BeTrue();
+        FreeX.App.Presentation.Charts.ChartDataLabelTextPlanner.ShouldRenderLabel(chart, 1, 2).Should().BeFalse();
+    }
+
+    [Fact]
     public void FormatDataLabel_CombinesSeriesCategoryAndFormattedValue()
     {
         var chart = new ChartModel
