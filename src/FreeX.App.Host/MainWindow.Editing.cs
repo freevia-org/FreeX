@@ -1625,6 +1625,21 @@ public partial class MainWindow
         var matchedDropdownName = NameBoxDropdownPlanner.Build(_workbook, _currentSheetId)
             .Any(item => string.Equals(item.Name, navigationText, StringComparison.OrdinalIgnoreCase));
 
+        if (TryParseNameBoxReferenceAreas(rawNameBoxText, out var areas) && areas.Count > 1)
+        {
+            // A worksheet selection cannot span sheets. Keep the entered text focused when
+            // references resolve to different sheets instead of silently selecting one sheet.
+            if (areas.All(area => area.Start.Sheet == areas[0].Start.Sheet && area.End.Sheet == areas[0].Start.Sheet))
+            {
+                NavigateNameBoxAreasTo(areas);
+                CellAddressBox.Text = FormatNameBoxSelectionText(areas[0]);
+                CellAddressBox.SelectAll();
+                FocusSheetGridIfNeeded();
+                e.Handled = true;
+                return;
+            }
+        }
+
         if (!TryParseNameBoxReferenceRange(rawNameBoxText, out var selectedRange))
         {
             if (TryDefineNameFromNameBox())
@@ -1674,6 +1689,32 @@ public partial class MainWindow
             _workbook,
             text,
             out range);
+    }
+
+    private bool TryParseNameBoxReferenceAreas(string text, out IReadOnlyList<GridRange> ranges) =>
+        WorkbookReferenceNavigator.TryParseReferenceRanges(
+            text,
+            _currentSheetId,
+            name => _workbook.Sheets.FirstOrDefault(sheet =>
+                string.Equals(sheet.Name, name, StringComparison.OrdinalIgnoreCase))?.Id,
+            _workbook.NamedRanges,
+            (name, sheetId) => _workbook.TryGetNamedRange(name, sheetId, out var scoped) ? scoped : null,
+            out ranges);
+
+    private void NavigateNameBoxAreasTo(IReadOnlyList<GridRange> areas)
+    {
+        var previousSheetId = _currentSheetId;
+        _currentSheetId = areas[0].Start.Sheet;
+        var sheet = _workbook.GetSheet(_currentSheetId);
+        var expandedAreas = areas.Select(area => ExpandRangeToFullyContainMerges(sheet, area)).Distinct().ToArray();
+        SetSelectionRange(expandedAreas[0], expandedAreas[0].Start);
+        SetSelectedRangesIfChanged(expandedAreas.Length > 1 ? expandedAreas : null);
+        EnsureCellVisible(expandedAreas[0].Start);
+        UpdateViewport();
+        RefreshValidationDropdown();
+        RefreshDvInputMessage();
+        if (!previousSheetId.Equals(_currentSheetId))
+            RefreshSheetTabs();
     }
 
     // Cross-sheet Name Box navigation must refresh the sheet-tab strip (active-tab highlight)
