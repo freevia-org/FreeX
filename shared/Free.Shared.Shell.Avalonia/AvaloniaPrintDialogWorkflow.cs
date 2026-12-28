@@ -85,6 +85,8 @@ public sealed record AvaloniaPrintDialogOptions
     /// </summary>
     public IReadOnlyList<PrintPageRangeKind> PageRangeKinds { get; init; } = DefaultPageRangeKinds;
 
+    public string? PageListLabel { get; init; }
+
     /// <summary>Creates optional product-owned content, such as FreeX workbook scope selection.</summary>
     public Func<Control?>? CreateAdditionalContent { get; init; }
 
@@ -347,7 +349,10 @@ public static class AvaloniaPrintDialogWorkflow
             cancel,
             pageRangeChoices,
             rangePanel,
-            lastPageLabel);
+            firstPageLabel,
+            lastPageLabel,
+            text.FirstPageLabel,
+            options.PageListLabel);
     }
 
     private static void FocusInvalidField(PrintDialogControls controls, PrintDialogValidationIssue issue)
@@ -358,6 +363,7 @@ public static class AvaloniaPrintDialogWorkflow
                 controls.Copies.Focus();
                 break;
             case PrintDialogValidationIssue.FirstPageInvalid:
+            case PrintDialogValidationIssue.PageListInvalid:
                 controls.FirstPage.Focus();
                 break;
             case PrintDialogValidationIssue.LastPageBeforeFirstPage:
@@ -371,6 +377,9 @@ public static class AvaloniaPrintDialogWorkflow
         var visibility = PrintDialogSession.RangeVisibility(controls.SelectedPageRangeKind);
         controls.RangePanel.IsVisible = visibility.ShowFirstPage;
         controls.FirstPage.IsVisible = visibility.ShowFirstPage;
+        controls.FirstPageLabel.Text = controls.SelectedPageRangeKind == (int)PrintPageRangeKind.List
+            ? controls.PageListLabel ?? controls.DefaultFirstPageLabel
+            : controls.DefaultFirstPageLabel;
         controls.LastPageLabel.IsVisible = visibility.ShowLastPage;
         controls.LastPage.IsVisible = visibility.ShowLastPage;
     }
@@ -446,7 +455,10 @@ public static class AvaloniaPrintDialogWorkflow
         Button Cancel,
         PrintPageRangeChoiceMap PageRangeChoices,
         StackPanel RangePanel,
-        TextBlock LastPageLabel)
+        TextBlock FirstPageLabel,
+        TextBlock LastPageLabel,
+        string DefaultFirstPageLabel,
+        string? PageListLabel)
     {
         public int SelectedPageRangeKind =>
             PageRangeChoices.KindIndexAt(PageRange.SelectedIndex);

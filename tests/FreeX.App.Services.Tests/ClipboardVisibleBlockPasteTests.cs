@@ -14,6 +14,33 @@ public sealed class ClipboardVisibleBlockPasteTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public void FilteredCopy_FillsCompleteRepeatsInSelectedRange(bool transpose)
+    {
+        var (session, sheet) = CreateSession();
+        for (uint row = 1; row <= 4; row++)
+        for (uint col = 1; col <= 2; col++)
+            sheet.SetCell(new CellAddress(sheet.Id, row, col), new NumberValue(row * 10 + col));
+        sheet.FilterHiddenRows.Add(2);
+        session.SelectRange(Range(sheet, "A1:B4"));
+        var text = session.CopySelectedRangeText();
+        session.SelectRange(Range(sheet, transpose ? "F6:K7" : "F6:G11"));
+
+        session.PasteSpecialClipboardAtActiveCell(text, PasteCellsMode.Values, new PasteSpecialOptions(Transpose: transpose))
+            .Success.Should().BeTrue();
+
+        for (uint row = 0; row < 3; row++)
+        for (uint col = 0; col < 2; col++)
+        for (uint tile = 0; tile < 2; tile++)
+        {
+            var value = new NumberValue((row == 0 ? 1 : row + 2) * 10 + col + 1);
+            sheet.GetValue(6 + (transpose ? col : row + tile * 3), 6 + (transpose ? row + tile * 3 : col))
+                .Should().Be(value);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public void FilteredCopy_PastesIntoMatchingMultipleRanges(bool transpose)
     {
         var (session, sheet) = CreateSession();
