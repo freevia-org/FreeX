@@ -24655,6 +24655,11 @@ public sealed partial class DocumentView : Control
                 or Key.PageUp or Key.PageDown or Key.Tab or Key.Enter or Key.Back or Key.Delete or Key.Escape)
             EndTypingUndoGroup();
         base.OnKeyDown(e);
+        if (TryHandleMacBodyNavigation(e))
+        {
+            e.Handled = true;
+            return;
+        }
         if ((e.Key == Key.F4 && e.KeyModifiers == KeyModifiers.None
                 || e.Key == Key.Down && e.KeyModifiers == KeyModifiers.Alt)
             && OperateFocusedContentControl(openMenu: true))
