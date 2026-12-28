@@ -7,6 +7,51 @@ namespace FreeX.Core.Calc.Tests;
 
 public class ViewportStyleTests
 {
+    [Theory]
+    [InlineData("cell")]
+    [InlineData("row")]
+    [InlineData("column")]
+    public void ResolveDisplayCell_ProjectsBlankStyledCells(string source)
+    {
+        var workbook = new Workbook("test");
+        var sheet = workbook.AddSheet("Sheet1");
+        var address = new CellAddress(sheet.Id, 5, 2);
+        var color = new CellColor(20, 40, 60);
+        var styleId = workbook.RegisterStyle(new CellStyle { Bold = true, FillColor = color });
+        if (source == "cell")
+            sheet.SetStyleOnly(address.Row, address.Col, styleId);
+        else if (source == "row")
+            sheet.RowStyles[address.Row] = styleId;
+        else
+            sheet.ColumnStyles[address.Col] = styleId;
+
+        var resolved = new ViewportService().ResolveDisplayCell(workbook, address)!.Value;
+        resolved.DisplayText.Should().BeEmpty();
+        resolved.Style!.Bold.Should().BeTrue();
+        resolved.Style.FillColor.Should().Be(color);
+        sheet.GetCell(address).Should().BeNull();
+    }
+
+    [Fact]
+    public void ResolveDisplayCell_ProjectsConditionalFormattingOnBlankCells()
+    {
+        var workbook = new Workbook("test");
+        var sheet = workbook.AddSheet("Sheet1");
+        var address = new CellAddress(sheet.Id, 5, 2);
+        var color = new CellColor(20, 40, 60);
+        sheet.ConditionalFormats.Add(new ConditionalFormat
+        {
+            AppliesTo = new GridRange(address, address),
+            RuleType = CfRuleType.Blanks,
+            FormatIfTrue = new CellStyle { FillColor = color }
+        });
+
+        var viewport = new ViewportService();
+        viewport.ResolveDisplayCell(workbook, address)!.Value.Style!.FillColor.Should().Be(color);
+        viewport.ResolveDisplayCellWithoutConditionalFormats(workbook, address).Should().BeNull();
+        viewport.ResolveDisplayCell(workbook, new CellAddress(sheet.Id, 6, 3)).Should().BeNull();
+    }
+
     [Fact]
     public void ResolveWithoutConditionalFormats_PreservesStoredFormattingAndValue()
     {
