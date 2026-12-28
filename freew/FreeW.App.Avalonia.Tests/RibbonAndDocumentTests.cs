@@ -234,7 +234,11 @@ public class RibbonAndDocumentTests
         mainWindow.Should().Contain("new SisterAvaloniaFileTitleSpec(");
         mainWindow.Should().Contain("private readonly DocumentPersistenceWorkflow _documentPersistence");
         mainWindow.Should().Contain("_fileCommands.NewAsync()");
-        mainWindow.Should().Contain("_fileCommands.OpenAsync()");
+        mainWindow.Should().Contain("AvaloniaFilePickerService.PickOpenFilesAsync(");
+        mainWindow.Should().Contain("app.OpenNativeFilesAsync(files, this)");
+        var nativeOpen = File.ReadAllText(FindRepoFile(
+            "freew", "FreeW.App.Avalonia", "MainWindow.NativeFileActivation.cs"));
+        nativeOpen.Should().Contain("_fileCommands.OpenSelectedPathAsync(path)");
         mainWindow.Should().Contain("_fileCommands.SaveAsync()");
         mainWindow.Should().Contain("_fileWorkflow.ConfirmCloseAllowedAsync(");
         mainWindow.Should().Contain("new SisterAvaloniaAsyncWindowCloseCoordinator(");

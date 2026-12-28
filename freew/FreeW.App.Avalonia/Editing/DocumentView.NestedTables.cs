@@ -1533,7 +1533,7 @@ public sealed partial class DocumentView
         return ApplyNestedFormatting(format => set(format, !allSet));
     }
 
-    private bool HandleNestedKey(KeyEventArgs e)
+    private bool HandleNestedKey(KeyEventArgs e, bool wordGesture = false)
     {
         if (_nestedCaret is not { } caret)
             return false;
@@ -1542,7 +1542,7 @@ public sealed partial class DocumentView
             _nestedCaret = null;
             return true;
         }
-        var ctrl = (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta)) != 0;
+        var ctrl = wordGesture || (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta)) != 0;
         var shift = (e.KeyModifiers & KeyModifiers.Shift) != 0;
         if (_nestedBlockAnchor is not null && e.Key is Key.Back or Key.Delete or Key.Enter)
         {
