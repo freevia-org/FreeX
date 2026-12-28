@@ -46,6 +46,76 @@ public sealed class R147_RealPointerPressedCellSelectionTests
         OperatingSystem.IsMacOS() ? RawInputModifiers.Meta : RawInputModifiers.Control;
 
     [Fact]
+    public async Task RealAdditiveClick_SelectsEntireMergedCell()
+    {
+        await Session.Dispatch(async () =>
+        {
+            var window = CreateShownWindow(out var sheet);
+            try
+            {
+                var first = new CellAddress(sheet.Id, 1, 1);
+                var merged = new GridRange(new CellAddress(sheet.Id, 3, 3), new CellAddress(sheet.Id, 4, 4));
+                sheet.AddMergedRegion(merged);
+                window.Session.SelectCell(first);
+                Refresh(window);
+                await DrainInputAsync();
+                ClickCell(window, merged.Start, AdditiveSelectionModifier);
+                await DrainInputAsync();
+
+                window.Session.SelectedRanges.Should().Equal(new GridRange(first, first), merged);
+                window.Session.ActiveCell.Should().Be(merged.Start);
+            }
+            finally
+            {
+                window.AllowCloseWithoutDirtyPromptForParityCapture();
+                window.Close();
+            }
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task RealAdditiveDrag_PreservesEarlierAreasAndExpandsMergedCells()
+    {
+        await Session.Dispatch(async () =>
+        {
+            var window = CreateShownWindow(out var sheet);
+            try
+            {
+                var first = new CellAddress(sheet.Id, 1, 1);
+                var second = new CellAddress(sheet.Id, 1, 5);
+                var anchor = new CellAddress(sheet.Id, 3, 3);
+                var end = new CellAddress(sheet.Id, 5, 5);
+                sheet.AddMergedRegion(new GridRange(anchor, new CellAddress(sheet.Id, 4, 4)));
+                window.Session.SelectCell(first);
+                Refresh(window);
+                await DrainInputAsync();
+                ClickCell(window, second, AdditiveSelectionModifier);
+                await DrainInputAsync();
+
+                var startPoint = CellPoint(window, anchor);
+                var endPoint = CellPoint(window, end);
+                var modifiers = AdditiveSelectionModifier;
+                window.MouseMove(startPoint, modifiers);
+                window.MouseDown(startPoint, MouseButton.Left, modifiers | RawInputModifiers.LeftMouseButton);
+                window.MouseMove(endPoint, modifiers | RawInputModifiers.LeftMouseButton);
+                window.MouseUp(endPoint, MouseButton.Left, modifiers);
+                await DrainInputAsync();
+
+                window.Session.SelectedRanges.Should().Equal(
+                    new GridRange(first, first), new GridRange(second, second), new GridRange(anchor, end));
+                window.Session.ActiveCell.Should().Be(anchor);
+            }
+            finally
+            {
+                window.AllowCloseWithoutDirtyPromptForParityCapture();
+                window.Close();
+            }
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task RealPointerPressed_CtrlClickCell_AddsDisjointSecondArea()
     {
         await Session.Dispatch(async () =>
