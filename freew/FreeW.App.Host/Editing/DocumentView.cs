@@ -11875,6 +11875,7 @@ public sealed partial class DocumentView : RichTextBox
                 var cellAppearance = mergeSource is { } source
                     ? EffectiveFillFor(source.RowIndex, source.CellIndex)
                     : EffectiveFillFor(rowIndex, cellIndex);
+                t_importedCellRunStyle = null;
                 var styleBold = cellAppearance.EffectiveBold;
                 string? styleTextColorHex = null;
                 if (importedTableStyle is not null)
@@ -11885,12 +11886,14 @@ public sealed partial class DocumentView : RichTextBox
                     var styleFormat = importedTableStyle.ResolveCell(
                         table.Formatting, appearanceRow, totalRows, gridColumn, span,
                         TableGridProjection.TableWidth(table));
+                    t_importedCellRunStyle = styleFormat;
                     var appearanceCell = mergeSource is { } merged
                         ? table.Rows[merged.RowIndex].Cells[merged.CellIndex]
                         : modelCell;
                     if (TryParseColor(appearanceCell.ShadingColorHex ?? styleFormat.FillHex, out var importedFill))
                         wpfCell.Background = new SolidColorBrush(importedFill);
-                    styleBold = styleFormat.Bold == true;
+                    // Imported run formatting is resolved below paragraph and direct formatting.
+                    styleBold = false;
                     styleTextColorHex = styleFormat.ColorHex;
                 }
                 else if (TryParseColor(cellAppearance.EffectiveFillHex, out var cellFill))
@@ -12127,10 +12130,14 @@ public sealed partial class DocumentView : RichTextBox
                     InsertNestedTableBlocks(wpfCell, modelCell, document, includeFootnotes: !isRepeatedHeader);
                 // Word draws "automatic" text colour white on a dark cell fill; only runs with no colour of
                 // their own take it (the overlay skips runs that already carry one).
+                var applyLegacyOverlay = importedTableStyle is null;
                 if (styleTextColorHex is null && cellFillColor is { } fillColor
                     && IsDarkAutoTextBackground(fillColor))
+                {
                     styleTextColorHex = "FFFFFF";
-                if (styleBold || styleTextColorHex is not null)
+                    applyLegacyOverlay = true;
+                }
+                if (applyLegacyOverlay && (styleBold || styleTextColorHex is not null))
                     ApplyTableStyleRunOverlay(wpfCell, styleBold, styleTextColorHex);
                 // Word keeps the space-after of a cell's last paragraph inside the cell, and so does WPF: the
                 // trailing block margin of a plain cell is part of its measured height (the harness measures
@@ -12143,6 +12150,7 @@ public sealed partial class DocumentView : RichTextBox
         }
 
         var outerCellTableStyle = t_importedCellTableStyle;
+        var outerCellRunStyle = t_importedCellRunStyle;
         t_importedCellTableStyle = importedTableStyle;
         try
         {
@@ -12163,6 +12171,7 @@ public sealed partial class DocumentView : RichTextBox
         finally
         {
             t_importedCellTableStyle = outerCellTableStyle;
+            t_importedCellRunStyle = outerCellRunStyle;
         }
         wpf.RowGroups.Add(group);
         return wpf;
@@ -12810,6 +12819,9 @@ public sealed partial class DocumentView : RichTextBox
     // properties without widening BuildParagraph's signature for every other caller.
     [ThreadStatic]
     private static ImportedTableStyle? t_importedCellTableStyle;
+
+    [ThreadStatic]
+    private static ImportedTableStyleCellFormat? t_importedCellRunStyle;
 
     private static bool ParagraphOrItsStyleSetsLineSpacing(ModelParagraph paragraph, TextDocument document)
     {
@@ -21535,7 +21547,7 @@ public sealed partial class DocumentView : RichTextBox
     // --- formatting resolution (run/paragraph -> style -> document default) ---
 
     private static RunFormatting Resolve(ModelRun run, ModelParagraph paragraph, TextDocument document)
-        => DocumentRunFormattingResolver.Resolve(document, paragraph, run.Formatting, run.StyleId);
+        => DocumentRunFormattingResolver.Resolve(document, paragraph, run.Formatting, run.StyleId, t_importedCellRunStyle);
 
     private static RunFormatting ProjectForScript(RunFormatting resolved, string? text, TextDocument document) =>
         DocumentRunFormattingResolver.ProjectForScript(
