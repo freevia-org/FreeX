@@ -71,7 +71,7 @@ public sealed class ChartPointFormatDialog : Window
                 continue;
             if (!ChartPointFormatPanePlanner.TryEdit(input, row.Id, value, out var edited))
             {
-                MessageBox.Show(this, UiText.Get("ChartDialog_InvalidOptionalColorMessage"), Title, MessageBoxButton.OK, MessageBoxImage.Warning);
+                DialogMessageHelper.ShowWarning(this, UiText.Get("ChartDialog_InvalidOptionalColorMessage"), Title);
                 return;
             }
             input = edited;

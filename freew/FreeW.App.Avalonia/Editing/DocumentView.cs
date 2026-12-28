@@ -175,6 +175,7 @@ public sealed partial class DocumentView : Control
     private readonly List<NoteRenderItem> _noteItems = new();
     private readonly Dictionary<Run, Run> _noteProjectedRunSources = new(ReferenceEqualityComparer.Instance);
     private readonly List<(double X1, double X2, double Y)> _noteSeparators = new();
+    private readonly List<(double X1, double Y1, double X2, double Y2)> _noteTableEdges = new();
     // DB1/DB2: per-page true footnote band height (0-based page index → band height in DIP).
     // Populated by BuildFootnoteItems after a first-pass body layout; ReserveContentY uses it to shrink
     // the effective text area on that page so body text reflows above the footnote band.
@@ -5622,6 +5623,17 @@ public sealed partial class DocumentView : Control
                 Math.Max(0, x1Pt), yPt, Math.Max(0, x2Pt), yPt,
                 new Free.Shared.Pdf.PdfColor(0x70, 0x70, 0x70), 0.5));
         }
+        foreach (var (x1, y1, x2, y2) in _noteTableEdges)
+        {
+            var pageIndex = PageIndexFromPageSpaceY(y1);
+            if (pageIndex < 0) continue;
+            EnsurePage(pageIndex);
+            var top = _surfacePlan.PageTopDip(pageIndex);
+            pagesOps[pageIndex].Add(new Free.Shared.Pdf.PdfLine(
+                PdfPageX(x1), pageHeightPt - (y1 - top) / PxPerPoint,
+                PdfPageX(x2), pageHeightPt - (y2 - top) / PxPerPoint,
+                new Free.Shared.Pdf.PdfColor(0x70, 0x70, 0x70), 0.5));
+        }
 
         var columnRuleCountsByPage = new List<int>();
         foreach (var (pageIndex, columnRuleOps) in BuildPdfColumnRuleOps(pageHeightPt))
@@ -8265,6 +8277,7 @@ public sealed partial class DocumentView : Control
         _noteItems.Clear();           // AV-NOTERENDER
         _noteProjectedRunSources.Clear();
         _noteSeparators.Clear();      // AV-NOTERENDER
+        _noteTableEdges.Clear();
         _footnoteBandHeightByPage.Clear(); // DB1/DB2
         _footnoteMarkTextById.Clear();
         _footnoteContinuationByBodyPage.Clear();
@@ -11051,6 +11064,95 @@ public sealed partial class DocumentView : Control
         }
     }
 
+    private double LayoutNoteStory(string number, IReadOnlyList<Block> blocks, double x, double y,
+        double width, bool emit, Func<double, double, (double Y, double XOffset)>? placeLine = null)
+    {
+        var index = 0;
+        while (index < blocks.Count)
+        {
+            if (blocks[index] is Paragraph)
+            {
+                var paragraphs = new List<Paragraph>();
+                while (index < blocks.Count && blocks[index] is Paragraph paragraph)
+                {
+                    paragraphs.Add(paragraph);
+                    index++;
+                }
+                y = LayoutNoteContentCore(number, paragraphs, x, y, width, emit, placeLine);
+                number = string.Empty;
+                continue;
+            }
+            if (blocks[index++] is not Table table) continue;
+            if (number.Length > 0)
+            {
+                y = LayoutNoteContentCore(number, [new Paragraph()], x, y, width, emit, placeLine);
+                number = string.Empty;
+            }
+            var layout = NoteTableLayoutPlanner.Build(table, width, (cell, cellWidth) =>
+                LayoutNoteStory(string.Empty, NoteCellBlocks(cell), 0, 0, cellWidth, false));
+            var left = x + (table.Alignment switch
+            {
+                TableAlignment.Center => (width - layout.Width) / 2,
+                TableAlignment.Right => width - layout.Width,
+                _ => Math.Min(Math.Max(0, width - layout.Width), Math.Max(0, (table.IndentFromLeftPt ?? 0) * PxPerPoint))
+            });
+            var cells = layout.Cells.OrderBy(cell => cell.Y).ToArray();
+            var consumed = 0d;
+            for (var start = 0; start < cells.Length;)
+            {
+                var top = cells[start].Y;
+                var bottom = top + cells[start].Height;
+                var end = start + 1;
+                while (end < cells.Length && cells[end].Y < bottom - 0.01)
+                {
+                    bottom = Math.Max(bottom, cells[end].Y + cells[end].Height);
+                    end++;
+                }
+                y += top - consumed;
+                var placement = placeLine?.Invoke(y, bottom - top) ?? (y, 0d);
+                y = placement.Item1;
+                for (var c = start; c < end; c++)
+                {
+                    var box = cells[c];
+                    var bx = left + box.X + placement.Item2;
+                    var by = y + box.Y - top;
+                    var pad = NoteTableLayoutPlanner.CellPaddingDip;
+                    if (emit)
+                    {
+                        if (table.Formatting.Borders)
+                        {
+                            if (box.Cell.Borders?.NoTop != true) _noteTableEdges.Add((bx, by, bx + box.Width, by));
+                            if (box.Cell.Borders?.NoBottom != true) _noteTableEdges.Add((bx, by + box.Height, bx + box.Width, by + box.Height));
+                            if (box.Cell.Borders?.NoLeft != true) _noteTableEdges.Add((bx, by, bx, by + box.Height));
+                            if (box.Cell.Borders?.NoRight != true) _noteTableEdges.Add((bx + box.Width, by, bx + box.Width, by + box.Height));
+                        }
+                        LayoutNoteStory(string.Empty, NoteCellBlocks(box.Cell), bx + pad, by + pad,
+                            Math.Max(1, box.Width - 2 * pad), true);
+                    }
+                }
+                y += bottom - top;
+                consumed = bottom;
+                start = end;
+            }
+            y += layout.Height - consumed;
+        }
+        return y;
+    }
+
+    private static IReadOnlyList<Block> NoteCellBlocks(TableCell cell)
+    {
+        var blocks = new List<Block>();
+        for (var p = 0; p <= cell.Paragraphs.Count; p++)
+        {
+            for (var t = 0; t < cell.NestedTables.Count; t++)
+                if (Math.Clamp(t < cell.NestedTableParagraphOffsets.Count ? cell.NestedTableParagraphOffsets[t] : 0,
+                    0, cell.Paragraphs.Count) == p)
+                    blocks.Add(cell.NestedTables[t]);
+            if (p < cell.Paragraphs.Count) blocks.Add(cell.Paragraphs[p]);
+        }
+        return blocks;
+    }
+
     private double LayoutNoteContentCore(
         string number,
         IReadOnlyList<Paragraph> content,
@@ -11577,11 +11679,13 @@ public sealed partial class DocumentView : Control
                     FontSizePt = layout.FontSizePt,
                     FontFamily = layout.FontFamily
                 }).WidthIncludingTrailingWhitespace,
-                measureFragment: fragment => LayoutNoteContentCore(
-                    fragment.Label ?? string.Empty, projectFragment(fragment), 0, 0, geometry.Width, emitItems: false),
+                measureFragment: fragment => fragment.TableSlice is { } slice
+                    ? LayoutNoteStory(fragment.Label ?? string.Empty, [slice.CreateTable()], 0, 0, geometry.Width, false)
+                    : LayoutNoteContentCore(fragment.Label ?? string.Empty, projectFragment(fragment), 0, 0, geometry.Width, emitItems: false),
                 includeRun: run => CurrentReviewDisplayPolicy.RevisionDecision(run.Revision).IsTextVisible,
                 displayText: ResolveNoteRunDisplayText,
-                interNoteSpacingDip: FootnoteInterNoteSpacing);
+                interNoteSpacingDip: FootnoteInterNoteSpacing,
+                preserveTables: true);
 
             if (plan.Pages.Count == 0)
                 continue;
@@ -11695,7 +11799,9 @@ public sealed partial class DocumentView : Control
                 var content2 = note2.Content.Count > 0
                     ? note2.Content
                     : (IReadOnlyList<Paragraph>)new List<Paragraph> { new Paragraph(string.Empty) };
-                trueHeight += MeasureNoteContentHeight(dn, content2, geometry.Left, geometry.Width);
+                trueHeight += note2.StoryBlocks.Count > 0
+                    ? LayoutNoteStory(dn, NoteStory.GetBlocks(content2, note2.StoryBlocks), 0, 0, geometry.Width, false)
+                    : MeasureNoteContentHeight(dn, content2, geometry.Left, geometry.Width);
                 trueHeight += index == orderedIds.Count - 1
                     ? FootnoteTrailingPadding
                     : FootnoteInterNoteSpacing;
@@ -11731,7 +11837,9 @@ public sealed partial class DocumentView : Control
                 // DB2: only emit if still within the available band (clip overflow at footerTop).
                 if (y < bandTop + availBandHeight)
                 {
-                    y = LayoutNoteContent(displayNum, content, geometry.Left, y, geometry.Width);
+                    y = note.StoryBlocks.Count > 0
+                        ? LayoutNoteStory(displayNum, NoteStory.GetBlocks(content, note.StoryBlocks), geometry.Left, y, geometry.Width, true)
+                        : LayoutNoteContent(displayNum, content, geometry.Left, y, geometry.Width);
                     if (index < orderedIds.Count - 1)
                         y += FootnoteInterNoteSpacing;
                     // DB2: clamp y to band bottom so subsequent notes don't escape past the footer.
@@ -11860,7 +11968,9 @@ public sealed partial class DocumentView : Control
             var displayNumber = note.HasAutomaticReferenceMark
                 ? ComputeNoteDisplayNumber(sequence, options)
                 : string.Empty;
-            y = LayoutNoteContentCore(displayNumber, content, left, y, width, emitItems: true, placeLine);
+            y = note.StoryBlocks.Count > 0
+                ? LayoutNoteStory(displayNumber, NoteStory.GetBlocks(content, note.StoryBlocks), left, y, width, true, placeLine)
+                : LayoutNoteContentCore(displayNumber, content, left, y, width, emitItems: true, placeLine);
             if (index < ids.Count - 1)
                 y += EndnoteInterNoteSpacing;
         }
@@ -12232,12 +12342,9 @@ public sealed partial class DocumentView : Control
                 {
                     if (!firstFragment)
                         y += FootnoteInterNoteSpacing;
-                    y = LayoutNoteContent(
-                        fragment.Label ?? string.Empty,
-                        fragmentParagraphs(fragment),
-                        geometry.Left,
-                        y,
-                        geometry.Width);
+                    y = fragment.TableSlice is { } slice
+                        ? LayoutNoteStory(fragment.Label ?? string.Empty, [slice.CreateTable()], geometry.Left, y, geometry.Width, true)
+                        : LayoutNoteContent(fragment.Label ?? string.Empty, fragmentParagraphs(fragment), geometry.Left, y, geometry.Width);
                     firstFragment = false;
                 }
             }
@@ -17823,6 +17930,8 @@ public sealed partial class DocumentView : Control
             // BuildFootnoteItems / BuildEndnoteItems). Separators draw first so the text sits below them.
             foreach (var (x1, x2, sy) in _noteSeparators)
                 context.DrawLine(NoteSeparatorPen, new Point(x1, sy), new Point(x2, sy));
+            foreach (var (x1, y1, x2, y2) in _noteTableEdges)
+                context.DrawLine(NoteSeparatorPen, new Point(x1, y1), new Point(x2, y2));
 
             foreach (var note in _noteItems)
             {
