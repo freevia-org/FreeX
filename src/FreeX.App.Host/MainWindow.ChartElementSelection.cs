@@ -63,7 +63,7 @@ public partial class MainWindow
                 ShowChartDataLabelsDialogForSelection(chart, element);
                 break;
             case ChartElementFormatTarget.Trendline:
-                ShowChartTrendlineDialog(element.SeriesIndex >= 0 ? element.SeriesIndex : null);
+                ShowChartTrendlineDialog(element.SeriesIndex >= 0 ? element.SeriesIndex : null, element.TrendlineIndex);
                 break;
             case ChartElementFormatTarget.ErrorBars:
                 ShowChartErrorBarsDialog(element.SeriesIndex >= 0 ? element.SeriesIndex : null);
