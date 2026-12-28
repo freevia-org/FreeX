@@ -26,13 +26,20 @@ namespace FreeW.App.Avalonia.Tests;
 /// </summary>
 public sealed class DocumentViewNoteRenderTests
 {
-    [Fact]
-    public async Task OversizeFootnoteRow_ContinuesBothCellsOnTheGrid()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task OversizeFootnoteRow_ContinuesBothCellsOnTheGrid(bool merged)
     {
         var ran = await OnUiThread(() =>
         {
             var doc = DocWithFootnote(1, "");
-            var table = Table.Create(1, 2);
+            var table = Table.Create(merged ? 2 : 1, 2);
+            if (merged)
+            {
+                table.Rows[0].Cells[0].VerticalMerge = VerticalMergeState.Restart;
+                table.Rows[1].Cells[0].VerticalMerge = VerticalMergeState.Continue;
+            }
             table.ColumnWidthsPt.AddRange([140, 140]);
             table.Rows[0].Cells[0].Paragraphs[0].Runs.Add(new Run(string.Join(" ", Enumerable.Repeat("Leftword", 700))));
             table.Rows[0].Cells[1].Paragraphs[0].Runs.Add(new Run(string.Join(" ", Enumerable.Repeat("Rightword", 700))));
