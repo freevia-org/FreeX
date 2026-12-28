@@ -163,6 +163,9 @@ public static class CellEntryParser
         }
 
         var cell = Cell.FromValue(value);
+        // Excel remembers the apostrophe (xf@quotePrefix), so the entry stays text when it is
+        // re-edited or changed by Replace, and in the saved file.
+        cell.QuotePrefix = value is TextValue && text.StartsWith('\'');
 
         // Excel turns on Wrap Text for a typed entry that contains a line break, so the row grows
         // to show every line.
