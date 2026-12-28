@@ -326,6 +326,8 @@ public sealed record ChartLayoutOptions(
     public double? SecondaryAxisLabelFontSize { get; init; }
     public CellColor? SecondaryAxisLabelTextColor { get; init; }
     public WorkbookThemeColorReference? SecondaryAxisLabelTextThemeColor { get; init; }
+    public bool ClearXAxisLabelTextColor { get; init; }
+    public bool ClearYAxisLabelTextColor { get; init; }
     public bool ClearSecondaryAxisLabelTextColor { get; init; }
     public bool ClearSecondaryAxisLabelFontSize { get; init; }
     public bool ClearSecondaryAxisLineThickness { get; init; }

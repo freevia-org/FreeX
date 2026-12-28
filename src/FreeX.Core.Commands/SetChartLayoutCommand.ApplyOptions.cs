@@ -404,6 +404,11 @@ public sealed partial class SetChartLayoutCommand
             chart.XAxisMinorTickStyle = ValidEnumOrDefault(options.XAxisMinorTickStyle.Value, ChartAxisTickStyle.None);
         if (options.ShowXAxisLabels is not null)
             chart.ShowXAxisLabels = options.ShowXAxisLabels.Value;
+        if (options.ClearXAxisLabelTextColor)
+        {
+            chart.XAxisLabelTextColor = null;
+            chart.XAxisLabelTextThemeColor = null;
+        }
         if (options.XAxisLabelTextColor is not null)
         {
             chart.XAxisLabelTextColor = options.XAxisLabelTextColor;
@@ -471,6 +476,11 @@ public sealed partial class SetChartLayoutCommand
             chart.YAxisMinorTickStyle = ValidEnumOrDefault(options.YAxisMinorTickStyle.Value, ChartAxisTickStyle.None);
         if (options.ShowYAxisLabels is not null)
             chart.ShowYAxisLabels = options.ShowYAxisLabels.Value;
+        if (options.ClearYAxisLabelTextColor)
+        {
+            chart.YAxisLabelTextColor = null;
+            chart.YAxisLabelTextThemeColor = null;
+        }
         if (options.YAxisLabelTextColor is not null)
         {
             chart.YAxisLabelTextColor = options.YAxisLabelTextColor;

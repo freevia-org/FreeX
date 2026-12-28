@@ -138,6 +138,7 @@ public static class InsertChartDialogPlanner
     public const string EmptyRowsValidationMessage = "Enter at least one data row.";
     public const string CategoryColumnHeader = "Category";
     public const string InvalidBubbleSizeMessage = "Enter a finite, non-negative bubble size no greater than 1e15.";
+    public const string InvalidValueMessage = "Enter a finite number for each chart value.";
 
     public static string BubbleSizeHeader(string seriesName, Func<string, string?>? getText = null) =>
         $"{seriesName} ({new ResourceTextDescriptor("InsertChart_BubbleSize_Header", "Bubble size").Resolve(getText)})";
@@ -402,11 +403,17 @@ public static class InsertChartDialogPlanner
                 var valueText = seriesIndex < row.SeriesValues.Count
                     ? row.SeriesValues[seriesIndex]
                     : null;
-                series.Values.Add(double.TryParse(
-                    valueText,
-                    NumberStyles.Float,
-                    culture,
-                    out var value) ? value : 0.0);
+                if (string.IsNullOrWhiteSpace(valueText))
+                {
+                    series.Values.Add(0);
+                    continue;
+                }
+                if (!double.TryParse(valueText, NumberStyles.Float, culture, out var value) || !double.IsFinite(value))
+                {
+                    errorMessage = new ResourceTextDescriptor("InsertChart_Value_Validation", InvalidValueMessage).Resolve(getText);
+                    return false;
+                }
+                series.Values.Add(value);
             }
             chart.Series.Add(series);
         }
