@@ -292,10 +292,15 @@ public partial class MainWindow
 
         if (dlg.ClearRequested)
         {
-            if (!TryExecuteRepeatableCurrentSelectionRangesCommand(
+            var cleared = dlg.ApplyToSameSettings && existingRule is not null
+                ? TryExecuteRepeatableGroupedSheetCommand(
+                    "Clear Data Validation",
+                    sheetId => CreateClearMatchingDataValidationCommand(sheetId, range, existingRule))
+                : TryExecuteRepeatableCurrentSelectionRangesCommand(
                     "Clear Data Validation",
                     range,
-                    (sheetId, currentRange) => new ClearDataValidationCommand(sheetId, currentRange)))
+                    (sheetId, currentRange) => new ClearDataValidationCommand(sheetId, currentRange));
+            if (!cleared)
                 return;
 
             UpdateViewport();
@@ -333,6 +338,30 @@ public partial class MainWindow
             return;
         }
         UpdateViewport();
+    }
+
+    private IWorkbookCommand CreateClearMatchingDataValidationCommand(
+        SheetId sheetId, GridRange range, DataValidation existingRule)
+    {
+        var commands = new List<IWorkbookCommand>
+        {
+            SelectionStyleCommandPlanner.CreateRangeCommand(
+                [sheetId], GetCurrentSelectionRanges(range),
+                (id, selectedRange) => new ClearDataValidationCommand(id, selectedRange),
+                "Clear Data Validation")
+        };
+
+        if (_workbook.GetSheet(sheetId) is { } sheet)
+        {
+            foreach (var candidate in sheet.DataValidations.Where(rule => rule.HasSameSettings(existingRule)))
+            {
+                commands.Add(new ClearDataValidationCommand(sheetId, candidate.AppliesTo));
+                foreach (var additional in candidate.AdditionalRanges)
+                    commands.Add(new ClearDataValidationCommand(sheetId, additional));
+            }
+        }
+
+        return new CompositeWorkbookCommand("Clear Data Validation", commands);
     }
 
     private void ApplyDataValidationRangeSelection(

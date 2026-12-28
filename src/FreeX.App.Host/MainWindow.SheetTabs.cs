@@ -364,7 +364,35 @@ public partial class MainWindow
 
         refreshedTab.EditName = refreshedTab.Name;
         refreshedTab.IsRenaming = true;
-        Dispatcher.BeginInvoke(() => TryFocusRenamingSheetTabEditor(), DispatcherPriority.ContextIdle);
+        // Focus the name box now (as Excel does) so a name typed straight after Alt, H, O, R goes
+        // into it rather than into the active cell. If the tab hasn't re-rendered yet, the box
+        // focuses itself as soon as it is shown (SheetTabRenameEditor_IsVisibleChanged).
+        GuardRenameEditorFocus();
+        TryFocusRenamingSheetTabEditor();
+    }
+
+    private void SheetTabRenameEditor_IsVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
+    {
+        if (sender is TextBox { IsVisible: true } editor &&
+            editor.DataContext is SheetTabViewModel { IsRenaming: true })
+        {
+            FocusSheetTabRenameEditor(editor);
+        }
+    }
+
+    // A tab strip refresh can build a new tab that is already renaming; its box is shown from the
+    // start, so it gets Loaded rather than IsVisibleChanged.
+    private void SheetTabRenameEditor_Loaded(object sender, RoutedEventArgs e) =>
+        SheetTabRenameEditor_IsVisibleChanged(sender, default);
+
+    private static void FocusSheetTabRenameEditor(TextBox editor)
+    {
+        if (editor.IsKeyboardFocusWithin)
+            return;
+
+        editor.Focus();
+        Keyboard.Focus(editor);
+        editor.SelectAll();
     }
 
     /// <summary>
@@ -375,21 +403,51 @@ public partial class MainWindow
     private bool TryFocusRenamingSheetTabEditor()
     {
         var target = _sheetTabs.FirstOrDefault(static tab => tab.IsRenaming);
-        var tabChrome = target is null ? null : FindSheetTabContextMenuTarget(target);
+        if (target is null)
+            return false;
+
+        var tabChrome = FindSheetTabContextMenuTarget(target);
+        tabChrome?.UpdateLayout();
         var editor = tabChrome is null
             ? null
             : FindVisualDescendant<TextBox>(tabChrome, static control => control.Name == "SheetTabRenameEditor");
-        if (editor is null)
-            return false;
+        // Not shown yet: keep the rename rather than handing focus to the grid, where the typed name
+        // would land in a cell. The box focuses itself once shown.
+        if (editor is null || !editor.IsVisible)
+            return true;
 
-        if (!editor.IsKeyboardFocusWithin)
-        {
-            editor.Focus();
-            Keyboard.Focus(editor);
-            editor.SelectAll();
-        }
-
+        FocusSheetTabRenameEditor(editor);
         return true;
+    }
+
+    private long _renameEditorFocusGuardUntil;
+    private bool _renameEditorFocusGuardHooked;
+
+    /// <summary>
+    /// A closing ribbon menu (Format > Rename Sheet) hands focus back to the grid after the rename
+    /// box has taken it, so the name typed next went into the active cell. For a moment after the
+    /// rename starts, send focus that lands anywhere else back to the rename box.
+    /// </summary>
+    private void GuardRenameEditorFocus()
+    {
+        _renameEditorFocusGuardUntil = Environment.TickCount64 + 1500;
+        if (_renameEditorFocusGuardHooked)
+            return;
+
+        _renameEditorFocusGuardHooked = true;
+        PreviewGotKeyboardFocus += (_, e) =>
+        {
+            if (Environment.TickCount64 > _renameEditorFocusGuardUntil ||
+                !_sheetTabs.Any(static tab => tab.IsRenaming) ||
+                e.NewFocus is TextBox { Name: "SheetTabRenameEditor" } ||
+                OwnedWindows.Count > 0)
+            {
+                return;
+            }
+
+            e.Handled = true;
+            Dispatcher.BeginInvoke(DispatcherPriority.Input, () => TryFocusRenamingSheetTabEditor());
+        };
     }
 
     private void SheetTabRenameEditor_PreviewKeyDown(object sender, KeyEventArgs e)

@@ -862,6 +862,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
     private readonly RecentColorsStore _recentColors = new();
     private ComboBox? _activeDataValidationDropdown;
     private CellAddress? _cellDragSelectionAnchor;
+    private bool _cellDragIsAdditive;
     // Set whenever SelectRangeFromAnchor switches the Name Box to the live "{rows}R x {cols}C"
     // dimension readout during a plain mouse-drag selection, so the drag-end handlers know to
     // revert it back to the plain range address (R69-render-active-cell-selection-6-2).
@@ -8701,7 +8702,8 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             : position.Y >= Math.Max(0, bounds.Height - HeaderResizeHitThickness);
 
     private void BeginCellSelectionDrag(
-        PointerPressedEventArgs args, Control capture, CellAddress address, CellAddress? selectionAnchor = null)
+        PointerPressedEventArgs args, Control capture, CellAddress address, CellAddress? selectionAnchor = null,
+        bool additive = false)
     {
         // Defensive: drop any stale subscriptions left over from a drag that lost capture without a
         // PointerReleased (grid rebuild, alt-tab, context menu), so we never double-subscribe.
@@ -8725,6 +8727,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         _cellSelectionDragShowedDimensionText = false;
 
         _cellDragSelectionAnchor = selectionAnchor ?? address;
+        _cellDragIsAdditive = additive;
         // Keep _cellDragSelectionCapture for Focus() — the per-cell border is the right focus target.
         _cellDragSelectionCapture = capture;
         _cellDragSelectionPointer = args.Pointer;
@@ -8760,6 +8763,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         // so silently clear all drag state.
         _cellDragSelectionPointer?.Capture(null);
         _cellDragSelectionAnchor = null;
+        _cellDragIsAdditive = false;
         _cellDragSelectionCapture = null;
         _cellDragSelectionPointer = null;
         _cellDragFormulaPointCursor = null;
@@ -8952,6 +8956,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         DetachCellSelectionDragHandlers();
         _cellDragSelectionPointer?.Capture(null);
         _cellDragSelectionAnchor = null;
+        _cellDragIsAdditive = false;
         _cellDragSelectionCapture = null;
         _cellDragSelectionPointer = null;
         _cellDragFormulaPointCursor = null;
@@ -9154,7 +9159,10 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         // Pin the active cell to `anchor` (the pressed cell) rather than the range's normalized
         // top-left, so a drag that ran up/left keeps the active cell at the true starting corner --
         // which View > Split / Freeze Panes read after the gesture ends (split-creation-selection-anchor).
-        _session.SelectAnchoredRange(anchor, address);
+        if (_cellDragIsAdditive)
+            AddOrExtendDisjointSelection(address, extendSelection: true);
+        else
+            _session.SelectAnchoredRange(anchor, address);
         RefreshShell(UiText.Format("MainLoc_SelectedX", FormatRangeReference(_session.SelectedRange)));
         // While a mouse-drag selection is in progress (this method is only ever invoked from
         // ContinueCellSelectionDrag), Excel's Name Box shows a live "{rows}R x {cols}C" dimension
@@ -10937,6 +10945,12 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 return;
             }
 
+            if (!CommandGuards.CanSelectCell(_session.Workbook, _session.ActiveSheet, address))
+            {
+                args.Handled = true;
+                return;
+            }
+
             var selectingForFormatPainter = _session.IsFormatPainterActive;
             SelectClickedCell(address, args.KeyModifiers);
             if (point.Properties.IsLeftButtonPressed && args.KeyModifiers == KeyModifiers.None &&
@@ -10946,7 +10960,9 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                     address, args.GetPosition(_sheetGridHost), Stopwatch.GetTimestamp());
             // Shift-click and Extend mode retain the original anchor for subsequent
             // dragging and Shift+Arrow navigation.
-            BeginCellSelectionDrag(args, border, address, _selectionExtensionAnchor);
+            BeginCellSelectionDrag(args, border, address, _selectionExtensionAnchor,
+                additive: !args.KeyModifiers.HasFlag(KeyModifiers.Shift) &&
+                    HasAdditiveSelectionModifier(args.KeyModifiers) && _keyboardSelectionMode != ExcelSelectionMode.Extend);
             args.Handled = true;
         };
         // PointerMoved and PointerReleased for cell-selection drag are now subscribed on _sheetGridHost
@@ -14769,7 +14785,9 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
 
         ClearSelectionExtensionState();
         ClearSelectedDrawingObject();
-        _session.SelectCell(address);
+        // A merged cell is one visible selection even when its anchor is a single address.
+        // Keep the clicked address active while expanding the highlighted range around merges.
+        _session.SelectAnchoredRange(address, address);
         RefreshTableContextualTab();
         RefreshPivotContextualTab();
         ApplyFormatPainterAfterTargetSelection();
@@ -14852,12 +14870,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
 
         ClearSelectionExtensionState();
         ClearSelectedDrawingObject();
-        var newRange = new GridRange(address, address);
-        var ranges = GridSelectionNavigationPlanner.AppendDisjointSelectionArea(
-            _session.SelectedRanges,
-            _session.SelectedRange,
-            newRange);
-        _session.SelectRanges(newRange, ranges, address);
+        AddOrExtendDisjointSelection(address, extendSelection: false);
         RefreshTableContextualTab();
         RefreshPivotContextualTab();
         ApplyFormatPainterAfterTargetSelection();
@@ -31784,7 +31797,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
 
         var previousOrigin = _session.ViewportOrigin;
         if (addArea)
-            AddOrExtendKeyboardSelection(navigationTarget, extendSelection);
+            AddOrExtendDisjointSelection(navigationTarget, extendSelection);
         else
             MoveOrExtendActiveCellTo(navigationTarget, extendSelection && !moveOnly);
         ClearSelectedDrawingObject();

@@ -210,7 +210,8 @@ public sealed partial class MainWindow
             if ((_selectedDrawingObjectKind is null || _selectedDrawingObjectId is null) && TryCommitPendingFormulaEdit())
             {
                 ClearSelectionExtensionState();
-                _session.SelectCell(_session.ActiveCell);
+                var active = _session.ActiveCell;
+                _session.SelectAnchoredRange(active, active);
                 RefreshShell(UiText.Get("MainLoc_Ready"));
             }
             return true;
@@ -645,7 +646,7 @@ public sealed partial class MainWindow
         RefreshShell(UiText.Get(ExcelSelectionModePlanner.StatusBarModeResourceKey(next)));
     }
 
-    private void AddOrExtendKeyboardSelection(CellAddress target, bool extendSelection)
+    private void AddOrExtendDisjointSelection(CellAddress target, bool extendSelection)
     {
         var sheet = _session.ActiveSheet;
         var primaryRange = _session.SelectedRange;
