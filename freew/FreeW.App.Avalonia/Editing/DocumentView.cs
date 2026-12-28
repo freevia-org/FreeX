@@ -27905,24 +27905,14 @@ public sealed partial class DocumentView : Control
     /// Toggle superscript on the selection (clears subscript if set; clears superscript if already set).
     /// Word semantics: superscript and subscript are mutually exclusive.
     /// </summary>
-    public void ToggleSuperscript()
-    {
-        if (_hfCaret is not null) { ToggleRunFlag(f => f.VerticalAlign == VerticalAlign.Superscript, (f, v) => f with { VerticalAlign = v ? VerticalAlign.Superscript : VerticalAlign.Baseline }); return; }
-        var cells = SelectionOrParagraphCells();
-        var allSuper = cells.Count > 0 && cells.All(c => c.Fmt.VerticalAlign == VerticalAlign.Superscript);
-        ApplyRunFormatting(f => f with { VerticalAlign = allSuper ? VerticalAlign.Baseline : VerticalAlign.Superscript });
-    }
+    public void ToggleSuperscript() =>
+        ToggleRunFlag(f => f.VerticalAlign == VerticalAlign.Superscript,
+            (f, v) => f with { VerticalAlign = v ? VerticalAlign.Superscript : VerticalAlign.Baseline }, caretOnly: true);
 
-    /// <summary>
-    /// Toggle subscript on the selection (clears superscript if set; clears subscript if already set).
-    /// </summary>
-    public void ToggleSubscript()
-    {
-        if (_hfCaret is not null) { ToggleRunFlag(f => f.VerticalAlign == VerticalAlign.Subscript, (f, v) => f with { VerticalAlign = v ? VerticalAlign.Subscript : VerticalAlign.Baseline }); return; }
-        var cells = SelectionOrParagraphCells();
-        var allSub = cells.Count > 0 && cells.All(c => c.Fmt.VerticalAlign == VerticalAlign.Subscript);
-        ApplyRunFormatting(f => f with { VerticalAlign = allSub ? VerticalAlign.Baseline : VerticalAlign.Subscript });
-    }
+    /// <summary>Toggle subscript, replacing superscript when present.</summary>
+    public void ToggleSubscript() =>
+        ToggleRunFlag(f => f.VerticalAlign == VerticalAlign.Subscript,
+            (f, v) => f with { VerticalAlign = v ? VerticalAlign.Subscript : VerticalAlign.Baseline }, caretOnly: true);
 
     /// <summary>
     /// Set the highlight (background) colour of the selection. Pass null or empty to clear.
@@ -33782,7 +33772,7 @@ public sealed partial class DocumentView : Control
         }
     }
 
-    private void ToggleRunFlag(Func<RunFormatting, bool> get, Func<RunFormatting, bool, RunFormatting> set)
+    private void ToggleRunFlag(Func<RunFormatting, bool> get, Func<RunFormatting, bool, RunFormatting> set, bool caretOnly = false)
     {
         if (_hfCaret is { } caret)
         {
@@ -33865,7 +33855,7 @@ public sealed partial class DocumentView : Control
             var caretFmt = _pendingRunFmt ?? ActiveFormatting(paragraph, _caret.Offset);
             var cells = ParaCells(paragraph);
             // Toggle: if ALL existing cells plus pending have the flag set → clear; else → set.
-            var allSetNow = get(caretFmt) && AllSet(cells, 0, cells.Count, get);
+            var allSetNow = get(caretFmt) && (caretOnly || AllSet(cells, 0, cells.Count, get));
             var newValue = !allSetNow;
             _pendingRunFmt = set(caretFmt, newValue);
             // No _bus.Execute here — existing paragraph text is NOT changed.
