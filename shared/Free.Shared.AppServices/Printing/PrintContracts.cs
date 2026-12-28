@@ -23,10 +23,13 @@ public enum PrintPageRangeKind
     All,
     Single,
     Range,
+    List,
 }
 
 public sealed record PrintPageRange(PrintPageRangeKind Kind, int? FirstPage = null, int? LastPage = null)
 {
+    public string? PageList { get; init; }
+
     public static PrintPageRange All { get; } = new(PrintPageRangeKind.All);
 
     public static PrintPageRange Single(int page) => new(PrintPageRangeKind.Single, page, page);
@@ -34,8 +37,73 @@ public sealed record PrintPageRange(PrintPageRangeKind Kind, int? FirstPage = nu
     public static PrintPageRange Between(int firstPage, int lastPage) =>
         new(PrintPageRangeKind.Range, firstPage, lastPage);
 
+    public static bool TryParseList(string? text, out PrintPageRange? range)
+    {
+        range = null;
+        if (string.IsNullOrWhiteSpace(text) || text.Length > 1024)
+            return false;
+        var parts = text.Split(',');
+        if (parts.Length > 128)
+            return false;
+        var intervals = new List<(int First, int Last)>();
+        foreach (var part in parts)
+        {
+            var ends = part.Split('-');
+            if (ends.Length is < 1 or > 2 ||
+                !int.TryParse(ends[0].Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var first) || first < 1)
+                return false;
+            var last = first;
+            if (ends.Length == 2 &&
+                (!int.TryParse(ends[1].Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out last) || last < first))
+                return false;
+            intervals.Add((first, last));
+        }
+        intervals.Sort((a, b) => a.First.CompareTo(b.First));
+        var merged = new List<(int First, int Last)>();
+        foreach (var interval in intervals)
+        {
+            if (merged.Count > 0 && (long)interval.First <= (long)merged[^1].Last + 1)
+                merged[^1] = (merged[^1].First, Math.Max(merged[^1].Last, interval.Last));
+            else
+                merged.Add(interval);
+        }
+        range = new(PrintPageRangeKind.List)
+        {
+            PageList = string.Join(",", merged.Select(i => i.First == i.Last
+                ? i.First.ToString(CultureInfo.InvariantCulture)
+                : string.Create(CultureInfo.InvariantCulture, $"{i.First}-{i.Last}")))
+        };
+        return true;
+    }
+
+    public IReadOnlyList<int> ResolvePages(int totalPages)
+    {
+        Validate();
+        var count = Math.Max(1, totalPages);
+        if (Kind == PrintPageRangeKind.All)
+            return Enumerable.Range(1, count).ToArray();
+        if (Kind != PrintPageRangeKind.List)
+        {
+            var first = Math.Clamp(FirstPage!.Value, 1, count);
+            var last = Math.Clamp(LastPage!.Value, first, count);
+            return Enumerable.Range(first, last - first + 1).ToArray();
+        }
+        var pages = new List<int>();
+        foreach (var part in PageList!.Split(','))
+        {
+            var ends = part.Split('-');
+            var first = int.Parse(ends[0], CultureInfo.InvariantCulture);
+            var last = ends.Length == 1 ? first : int.Parse(ends[1], CultureInfo.InvariantCulture);
+            if (first <= count)
+                pages.AddRange(Enumerable.Range(first, Math.Min(last, count) - first + 1));
+        }
+        return pages;
+    }
+
     public void Validate()
     {
+        if (Kind != PrintPageRangeKind.List && PageList is not null)
+            throw new ArgumentException("Only a page list may contain a page-list expression.");
         switch (Kind)
         {
             case PrintPageRangeKind.All:
@@ -50,6 +118,10 @@ public sealed record PrintPageRange(PrintPageRangeKind Kind, int? FirstPage = nu
                 if (FirstPage is not > 0 || LastPage is not > 0 || FirstPage > LastPage)
                     throw new ArgumentException("A page range requires positive, ascending page numbers.");
                 break;
+            case PrintPageRangeKind.List:
+                if (FirstPage is not null || LastPage is not null || !TryParseList(PageList, out var parsed) || parsed!.PageList != PageList)
+                    throw new ArgumentException("A page list requires a canonical list of positive pages and ranges.");
+                break;
             default:
                 throw new ArgumentOutOfRangeException(nameof(Kind));
         }
@@ -58,6 +130,8 @@ public sealed record PrintPageRange(PrintPageRangeKind Kind, int? FirstPage = nu
     public string? ToCupsPageList()
     {
         Validate();
+        if (Kind == PrintPageRangeKind.List)
+            return PageList;
         return Kind == PrintPageRangeKind.All
             ? null
             : Kind == PrintPageRangeKind.Single

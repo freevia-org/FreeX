@@ -873,4 +873,7 @@
   <data name="PrintDialog_CopiesInvalid" xml:space="preserve"><value>Le nombre de copies doit &#234;tre compris entre 1 et 999.</value></data>
   <data name="PrintDialog_FirstInvalid" xml:space="preserve"><value>Saisissez un num&#233;ro de premi&#232;re page positif.</value></data>
   <data name="PrintDialog_LastInvalid" xml:space="preserve"><value>La derni&#232;re page doit &#234;tre sup&#233;rieure ou &#233;gale &#224; la premi&#232;re.</value></data>
+  <data name="PrintDialog_List" xml:space="preserve"><value>Pages sp&#233;cifiques</value></data>
+  <data name="PrintDialog_ListLabel" xml:space="preserve"><value>Pages :</value></data>
+  <data name="PrintDialog_ListInvalid" xml:space="preserve"><value>Saisissez des pages et des plages, par exemple 1,3,5-8.</value></data>
 </root>

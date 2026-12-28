@@ -192,6 +192,7 @@ public static class FreeWPrintRequestPlanner
             PrintPageRangeKind.Single =>
                 (Math.Clamp(range.FirstPage!.Value, 1, lastDocumentPage),
                  Math.Clamp(range.FirstPage.Value, 1, lastDocumentPage)),
+            PrintPageRangeKind.List => throw new ArgumentException("A page list is not a contiguous range.", nameof(range)),
             _ => ResolveBoundedRange(range, lastDocumentPage),
         };
     }
@@ -419,8 +420,8 @@ public sealed class FreeWPrintPreviewSession
 
     private static PrintPageRange NormalizeRange(PrintPageRange range, int totalPages)
     {
-        if (range.Kind == PrintPageRangeKind.All)
-            return PrintPageRange.All;
+        if (range.Kind is PrintPageRangeKind.All or PrintPageRangeKind.List)
+            return range;
 
         var (first, last) = FreeWPrintRequestPlanner.ResolvePageRange(range, totalPages);
         return first == last ? PrintPageRange.Single(first) : PrintPageRange.Between(first, last);

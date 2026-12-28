@@ -34,6 +34,8 @@ internal sealed partial class CupsPrintDialog : FreeWDialogWindow
         var options = Options with
         {
             Text = CreateText(),
+            PageRangeKinds = [PrintPageRangeKind.All, PrintPageRangeKind.Single, PrintPageRangeKind.Range, PrintPageRangeKind.List],
+            PageListLabel = UiText.Get("PrintDialog_ListLabel"),
             CreatePrinterAccessory = printerOptions is not null && discovery.IsAvailable ? (dialog, printer) =>
             {
                 var button = new Button { Content = UiText.Get("PrintProperties_Button") };
@@ -118,7 +120,7 @@ internal sealed partial class CupsPrintDialog : FreeWDialogWindow
         UiText.Get("PrintDialog_Last"),
         UiText.Get("PrintDialog_Orientation"),
         UiText.Get("PrintDialog_Layout"),
-        [UiText.Get("PrintDialog_All"), UiText.Get("PrintDialog_Single"), UiText.Get("PrintDialog_Range")],
+        [UiText.Get("PrintDialog_All"), UiText.Get("PrintDialog_Single"), UiText.Get("PrintDialog_Range"), UiText.Get("PrintDialog_List")],
         [UiText.Get("PrintDialog_Document"), UiText.Get("PrintDialog_Portrait"), UiText.Get("PrintDialog_Landscape")],
         UiText.Get("PrintDialog_Collate"),
         UiText.Get("Print_Title"),
@@ -128,7 +130,8 @@ internal sealed partial class CupsPrintDialog : FreeWDialogWindow
             UiText.Get("PrintDialog_Unavailable"),
             UiText.Get("PrintDialog_CopiesInvalid"),
             UiText.Get("PrintDialog_FirstInvalid"),
-            UiText.Get("PrintDialog_LastInvalid")));
+            UiText.Get("PrintDialog_LastInvalid"))
+        { PageListInvalid = UiText.Get("PrintDialog_ListInvalid") });
 
     private sealed record SidesChoice(PrintSides Value, string Label)
     {
