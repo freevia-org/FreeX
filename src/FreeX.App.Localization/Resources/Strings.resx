@@ -3283,6 +3283,9 @@
   <data name="ChartFormatPane_LegendTextItalic" xml:space="preserve">
     <value>Italic</value>
   </data>
+  <data name="ChartFormatPane_LegendFontFamily" xml:space="preserve">
+    <value>Font family</value>
+  </data>
   <data name="ChartFormatPane_LegendTextColor" xml:space="preserve">
     <value>Font color</value>
   </data>
