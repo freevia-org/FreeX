@@ -427,12 +427,8 @@ internal static class XlsxWorksheetDrawingPartMerger
     // and a freshly-written anchor carries the model's CURRENT Name (DrawingName(...)), so the identity
     // holds for both the "just appended, preserved" and "already emitted by the writer" cases.
     // <para>
-    // Only Picture/TextBox/Shape entries participate: Chart anchors are matched POSITIONALLY by
-    // XlsxWorksheetChartWriter (a graphicFrame's cNvPr name is not a reliable chart identity — see that
-    // writer's own comments), so charts are deliberately left out of the name-based lookup below and keep
-    // whatever relative position they already have.
-    // </para>
-    // <para>
+    // Chart graphic frames are matched separately by chart name so names shared with other
+    // object kinds do not collide.
     // A picture/shape/text box nested inside a preserved &lt;xdr:grpSp&gt; group is NOT a top-level anchor
     // at all (the whole group is ONE top-level anchor); reordering such a child relative to a top-level
     // sibling would require splitting the group apart, which this method deliberately does not attempt.
@@ -461,20 +457,29 @@ internal static class XlsxWorksheetDrawingPartMerger
         foreach (var shape in sheet.DrawingShapes)
             namesByEntry.TryAdd(new DrawingObjectZOrderEntry(SelectionPaneObjectKind.Shape, shape.Id), shape.Name);
 
+        var chartsById = new Dictionary<Guid, ChartModel>();
+        foreach (var chart in sheet.Charts)
+            chartsById.TryAdd(chart.Id, chart);
+
+        var chartNameOrderIndex = new Dictionary<string, int>(StringComparer.Ordinal);
         var nameOrderIndex = new Dictionary<string, int>(StringComparer.Ordinal);
         var oleOrderIndex = new Dictionary<string, int>(StringComparer.Ordinal);
         var oleById = sheet.OleObjects.ToDictionary(item => item.Id);
         for (var index = 0; index < normalizedOrder.Count; index++)
         {
             var entry = normalizedOrder[index];
+            if (entry.Kind == SelectionPaneObjectKind.Chart && chartsById.TryGetValue(entry.Id, out var chart))
+            {
+                if (!string.IsNullOrWhiteSpace(chart.Name))
+                    chartNameOrderIndex.TryAdd(chart.Name, index);
+                continue;
+            }
             if (entry.Kind == SelectionPaneObjectKind.OleObject &&
                 oleById.TryGetValue(entry.Id, out var ole) && ole.CanReorder && ole.ShapeId is { } shapeId)
             {
                 oleOrderIndex.TryAdd("_x0000_s" + shapeId.ToString(System.Globalization.CultureInfo.InvariantCulture), index);
                 continue;
             }
-            // Chart entries deliberately have no map entry: graphicFrame anchors remain positionally
-            // matched by XlsxWorksheetChartWriter rather than by their non-reliable cNvPr names.
             namesByEntry.TryGetValue(entry, out var name);
 
             // Excel's default naming ("Picture 1", "Shape 1", ...) is reused independently per sheet, so
@@ -485,12 +490,14 @@ internal static class XlsxWorksheetDrawingPartMerger
                 nameOrderIndex.TryAdd(name, index);
         }
 
-        if (nameOrderIndex.Count == 0 && oleOrderIndex.Count == 0)
+        if (nameOrderIndex.Count == 0 && chartNameOrderIndex.Count == 0 && oleOrderIndex.Count == 0)
             return false;
 
         var elements = drawingRoot.Elements().ToList();
         var matchedPositions = new List<int>();
         var matchedZOrderIndexes = new List<int>();
+        XNamespace chartNs = "http://schemas.openxmlformats.org/drawingml/2006/chart";
+        XNamespace chartExNs = "http://schemas.microsoft.com/office/drawing/2014/chartex";
         for (var position = 0; position < elements.Count; position++)
         {
             XNamespace compat = "http://schemas.microsoft.com/office/drawing/2010/main";
@@ -505,6 +512,20 @@ internal static class XlsxWorksheetDrawingPartMerger
                 continue;
             }
             var name = ReadFirstNonVisualPropertyName(elements[position], spreadsheetDrawingNs);
+            // Only chart graphic frames participate in the chart name map. Other graphic
+            // frames (for example OLE objects) must retain their own matching rules.
+            var isChart = elements[position].Descendants(spreadsheetDrawingNs + "graphicFrame")
+                .Any(frame => frame.Descendants(chartNs + "chart").Any() ||
+                              frame.Descendants(chartExNs + "chart").Any());
+            if (isChart)
+            {
+                if (name is not null && chartNameOrderIndex.TryGetValue(name, out var chartOrderIndex))
+                {
+                    matchedPositions.Add(position);
+                    matchedZOrderIndexes.Add(chartOrderIndex);
+                }
+                continue;
+            }
             if (name is not null && nameOrderIndex.TryGetValue(name, out var zOrderIndex))
             {
                 matchedPositions.Add(position);
@@ -533,7 +554,7 @@ internal static class XlsxWorksheetDrawingPartMerger
         if (alreadyInOrder)
             return false;
 
-        // Re-assign only the matched slots, in z-order sequence; every unmatched element (a chart, an
+        // Re-assign only the matched slots, in z-order sequence; every unmatched element (an
         // unnamed anchor, or one this pass could not identify) keeps its original position untouched.
         var reorderedMatchedElements = sortedMatchIndexes.Select(matchIndex => elements[matchedPositions[matchIndex]]).ToList();
         for (var matchIndex = 0; matchIndex < matchedPositions.Count; matchIndex++)

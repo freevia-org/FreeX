@@ -5,6 +5,32 @@ namespace FreeW.App.Presentation.Tests;
 public sealed class DocumentRunFormattingResolverTests
 {
     [Fact]
+    public void Resolve_cascades_table_style_below_paragraph_and_direct_formatting()
+    {
+        var document = TextDocument.CreateEmpty();
+        document.DefaultRun = new RunFormatting { FontSizePt = 11 };
+        document.Styles["CellParagraph"] = new DocumentStyle
+        {
+            Id = "CellParagraph", Name = "CellParagraph", Run = new RunFormatting { Italic = true }
+        };
+        var tableStyle = new ImportedTableStyleCellFormat(null, true, null, "#123456")
+        {
+            RunProperties = new ImportedTableStyleRunFormat { FontSizePt = 18, Underline = true }
+        };
+        var paragraph = new Paragraph { StyleId = "CellParagraph" };
+        var resolved = DocumentRunFormattingResolver.Resolve(document, paragraph,
+            new RunFormatting { FontSizePt = 12, ExplicitlyOff = RunToggleOverrides.Bold }, tableStyle: tableStyle);
+
+        resolved.FontSizePt.Should().Be(12);
+        resolved.Bold.Should().BeFalse();
+        resolved.Italic.Should().BeTrue();
+        resolved.Underline.Should().BeTrue();
+        resolved.ColorHex.Should().Be("#123456");
+        DocumentRunFormattingResolver.Resolve(document, paragraph, RunFormatting.Default, tableStyle: tableStyle)
+            .FontSizePt.Should().Be(18);
+    }
+
+    [Fact]
     public void Resolve_cascades_document_and_complete_based_on_style_chain_before_direct_formatting()
     {
         var document = TextDocument.CreateEmpty();

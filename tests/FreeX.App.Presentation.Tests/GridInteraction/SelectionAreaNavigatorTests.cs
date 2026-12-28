@@ -42,4 +42,23 @@ public sealed class SelectionAreaNavigatorTests
         SelectionAreaNavigator.GetAdjacent(workbook, sheet, areas[0], areas, areas[0].Start, true)
             .Should().Be(new SelectionAreaMove(areas[2], Cell(5, 2)));
     }
+
+    [Fact]
+    public void HiddenDimensions_AreSkippedWhenMovingBetweenAreas()
+    {
+        var workbook = new Workbook();
+        var sheet = workbook.AddSheet("Sheet1");
+        CellAddress Cell(uint row, uint col) => new(sheet.Id, row, col);
+        GridRange[] areas = [new(Cell(1, 1), Cell(2, 1)), new(Cell(3, 3), Cell(4, 4)), new(Cell(6, 6), Cell(6, 6))];
+        sheet.HiddenRows.Add(3);
+        sheet.FilterHiddenRows.Add(6);
+        sheet.HiddenCols.Add(3);
+
+        SelectionAreaNavigator.GetAdjacent(workbook, sheet, areas[0], areas, areas[0].Start, true)
+            .Should().Be(new SelectionAreaMove(areas[1], Cell(4, 4)));
+        SelectionAreaNavigator.GetAdjacent(workbook, sheet, areas[1], areas, Cell(4, 4), true)
+            .Should().Be(new SelectionAreaMove(areas[0], areas[0].Start));
+        SelectionAreaNavigator.GetAdjacent(workbook, sheet, areas[0], areas, areas[0].Start, false)
+            .Should().Be(new SelectionAreaMove(areas[1], Cell(4, 4)));
+    }
 }

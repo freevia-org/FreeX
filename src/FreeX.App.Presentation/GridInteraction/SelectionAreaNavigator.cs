@@ -34,6 +34,18 @@ public static class SelectionAreaNavigator
             var next = (index + (forward ? step : -step) + areas.Count) % areas.Count;
             var area = areas[next];
             var target = area.Start;
+            // Moving to an area must not put the active cell in a hidden row or column.
+            // Keep the entire area selected, including its hidden cells.
+            if (sheet is not null)
+            {
+                var row = area.Start.Row;
+                var col = area.Start.Col;
+                while (row < area.End.Row && sheet.IsRowEffectivelyHidden(row)) row++;
+                while (col < area.End.Col && sheet.IsColEffectivelyHidden(col)) col++;
+                if (sheet.IsRowEffectivelyHidden(row) || sheet.IsColEffectivelyHidden(col))
+                    continue;
+                target = new CellAddress(area.Start.Sheet, row, col);
+            }
             if (sheet is { IsProtected: true } && !CommandGuards.CanSelectCell(workbook, sheet, target))
             {
                 var cycle = GridSelectionNavigationPlanner.PlanSelectableCycle(

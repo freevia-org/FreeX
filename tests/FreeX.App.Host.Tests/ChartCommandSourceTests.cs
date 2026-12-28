@@ -140,7 +140,8 @@ public sealed class ChartCommandSourceTests
         source.Should().Contain("ChartWorkflowCommandCatalog.MoveChart");
         source.Should().Contain("ChartWorkflowCommandCatalog.FormatChartArea");
         chartDialogSource.Should().Contain("Width = ChartAreaFormatPlanner.DialogWidth;");
-        chartDialogSource.Should().Contain("Height = ChartAreaFormatPlanner.DialogHeight;");
+        chartDialogSource.Should().Contain("Height = ChartAreaFormatPlanner.DialogHeightFor(legendOnly);");
+        chartDialogSource.Should().NotMatchRegex(@"Height\s*=\s*[^;]*\b\d{3}\b");
         source.Should().Contain("TryGetActiveNormalChart(ChartWorkflowCommandDescriptor command");
         source.Should().Contain("TryGetFirstChartForDialog(ChartWorkflowCommandDescriptor command");
         source.Should().Contain("UiText.Get(command.HostMissingSelectionMessageResourceKey)");

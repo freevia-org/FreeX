@@ -27,6 +27,12 @@ public class ImportedTableStyleRetentionTests
         var reopened = DocxReader.Read(new MemoryStream(first));
         reopened.Blocks[0].Should().BeOfType<Table>().Which.TableStyleId.Should().Be("CustomBlueGrid");
         reopened.Styles["CustomBlueGrid"].PreservedTableStyleXml.Should().Contain("band1Horz");
+        var headerFormat = ImportedTableStyle.TryResolve(reopened.Styles, "CustomBlueGrid")!
+            .ResolveCell(new TableFormatting { HeaderRow = true }, 0, 1, 0, 1, 1)
+            .ApplyRunFormatting(RunFormatting.Default);
+        headerFormat.FontFamily.Should().Be("Arial");
+        headerFormat.FontSizePt.Should().Be(14);
+        headerFormat.Bold.Should().BeTrue();
 
         var second = Write(reopened);
         AssertPackage(second);
@@ -53,6 +59,7 @@ public class ImportedTableStyleRetentionTests
             .ToDictionary(element => element.Attribute(W + "type")!.Value);
         bands.Keys.Should().BeEquivalentTo("firstRow", "band1Horz");
         bands["firstRow"].Descendants(W + "shd").Single().Attribute(W + "fill")!.Value.Should().Be("4472C4");
+        bands["firstRow"].Descendants(W + "sz").Single().Attribute(W + "val")!.Value.Should().Be("28");
         bands["band1Horz"].Descendants(W + "shd").Single().Attribute(W + "fill")!.Value.Should().Be("DDEBF7");
     }
 
@@ -115,7 +122,7 @@ public class ImportedTableStyleRetentionTests
                     <w:uiPriority w:val="73"/>
                     <w:qFormat/>
                     <w:tblPr><w:tblBorders><w:top w:val="single" w:sz="8" w:color="4472C4"/></w:tblBorders></w:tblPr>
-                    <w:tblStylePr w:type="firstRow"><w:rPr><w:b/></w:rPr><w:tcPr><w:shd w:val="clear" w:fill="4472C4"/></w:tcPr></w:tblStylePr>
+                    <w:tblStylePr w:type="firstRow"><w:rPr><w:rFonts w:ascii="Arial"/><w:sz w:val="28"/><w:b/></w:rPr><w:tcPr><w:shd w:val="clear" w:fill="4472C4"/></w:tcPr></w:tblStylePr>
                     <w:tblStylePr w:type="band1Horz"><w:tcPr><w:shd w:val="clear" w:fill="DDEBF7"/></w:tcPr></w:tblStylePr>
                   </w:style>
                 </w:styles>

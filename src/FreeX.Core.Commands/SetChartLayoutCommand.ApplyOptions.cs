@@ -173,6 +173,17 @@ public sealed partial class SetChartLayoutCommand
         ApplyThreeDViewOptions(chart, options);
         if (options.LegendEntries is not null)
             chart.LegendEntries = options.LegendEntries.ToList();
+        if (options.ClearChartTitleTextColor)
+        {
+            chart.ChartTitleTextColor = null;
+            chart.ChartTitleTextThemeColor = null;
+            chart.TitleVerbatimXml = UpdateAxisTitleFormatting(chart.TitleVerbatimXml, clearColor: true);
+        }
+        if (options.ChartTitleBold is { } titleBold)
+        {
+            chart.ChartTitleBold = titleBold;
+            chart.TitleVerbatimXml = UpdateAxisTitleFormatting(chart.TitleVerbatimXml, bold: titleBold);
+        }
         if (options.ChartTitleTextColor is not null || options.ChartTitleTextThemeColor is not null)
         {
             chart.ChartTitleTextThemeColor = options.ChartTitleTextThemeColor;
@@ -257,6 +268,10 @@ public sealed partial class SetChartLayoutCommand
             chart.LegendBorderThickness = ClampFinite(options.LegendBorderThickness.Value, 0, 10);
         if (options.LegendFontSize is not null)
             chart.LegendFontSize = ClampFinite(options.LegendFontSize.Value, 6, 72);
+        if (options.LegendBold is { } legendBold)
+            chart.LegendBold = legendBold;
+        if (options.LegendItalic is { } legendItalic)
+            chart.LegendItalic = legendItalic;
         if (options.DoughnutHoleSize is not null)
             chart.DoughnutHoleSize = ClampFinite(options.DoughnutHoleSize.Value, 0.1, 0.9);
         if (options.FirstSliceAngle is not null)

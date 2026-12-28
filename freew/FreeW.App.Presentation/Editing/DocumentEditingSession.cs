@@ -687,7 +687,7 @@ public sealed class DocumentEditingSession
         var target = !RunRangesAllMatch(resolved, isSet);
         ExecuteRunFormatting(
             resolved,
-            formatting => set(formatting, target),
+            formatting => RunFormattingTogglePlanner.Apply(formatting, set, target),
             undoLabel);
         return true;
     }
@@ -2717,7 +2717,7 @@ public sealed class DocumentEditingSession
             if (runEnd <= range.Start.Offset || runStart >= range.End.Offset || run.Text.Length == 0)
                 continue;
             sawText = true;
-            if (!predicate(run.Formatting))
+            if (!predicate(DocumentRunFormattingResolver.Resolve(Document, paragraph, run)))
                 return false;
         }
         return sawText;

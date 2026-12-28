@@ -171,7 +171,7 @@ public sealed partial class MainWindow
             _chartFormatPaneBody.Children.Add(label);
         }
 
-        if (model.Element.Kind != ChartElementKind.SurfaceBand)
+        if (model.Element.Kind is not (ChartElementKind.SurfaceBand or ChartElementKind.LegendEntry))
         {
             var more = new Button
             {

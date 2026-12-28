@@ -5391,6 +5391,10 @@ public static class PptxPackageReader
         var tcPr = tcEl.Element(A + "tcPr");
         if (tcPr is not null)
         {
+            // Cell direction belongs to tcPr; retain bodyPr as a legacy fallback.
+            if (tcPr.Attribute("vert") is { } direction && cell.TextBody is { } body)
+                body.VerticalType = PptxTextVerticalTypeCodec.Read(direction.Value);
+
             // Insets (EMU -> points)
             if (ParseLongNullable(tcPr.Attribute("marL")?.Value) is { } ml) cell.InsetLeftPt   = DrawingMlCoordinateUnits.EmuToPoints(ml);
             if (ParseLongNullable(tcPr.Attribute("marR")?.Value) is { } mr) cell.InsetRightPt  = DrawingMlCoordinateUnits.EmuToPoints(mr);
@@ -6650,15 +6654,7 @@ public static class PptxPackageReader
             }
 
             // Wave 18B: text vertical orientation (a:bodyPr vert=)
-            body.VerticalType = bodyPr.Attribute("vert")?.Value switch
-            {
-                "vert"           => TextVerticalType.Vertical,
-                "vert270"        => TextVerticalType.Vertical270,
-                "eaVert"         => TextVerticalType.EastAsianVertical,
-                "wordArtVert"    => TextVerticalType.WordArtVertical,
-                "wordArtVertRtl" => TextVerticalType.WordArtVerticalRtl,
-                _                => TextVerticalType.Horizontal
-            };
+            body.VerticalType = PptxTextVerticalTypeCodec.Read(bodyPr.Attribute("vert")?.Value);
 
             // Wave 16A: warp preset + adjust guides (BA4)
             var prstTxWarp = bodyPr.Element(A + "prstTxWarp");
