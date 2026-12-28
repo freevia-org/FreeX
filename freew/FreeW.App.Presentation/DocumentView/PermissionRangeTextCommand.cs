@@ -57,6 +57,57 @@ public sealed class PermissionRangeTextCommand : IDocumentCommand
         _after[runIndex] = RunState.Capture(replacement);
     }
 
+    private PermissionRangeTextCommand(PermissionRangeTextCommand first, PermissionRangeTextCommand last)
+    {
+        _document = first._document;
+        _protection = first._protection;
+        _story = first._story;
+        _markers = first._markers;
+        _bookmarks = first._bookmarks;
+        _before = first._before;
+        _after = last._after;
+        _block = first._block;
+        _runIndex = first._runIndex;
+        _offset = first._offset;
+        _removedLength = 0;
+        _insertedLength = first._insertedLength + last._insertedLength;
+    }
+
+    /// <summary>
+    /// Joins two already-applied adjacent insertions as one single-run command.
+    /// No child commands are replayed or admitted to protected history.
+    /// </summary>
+    public static PermissionRangeTextCommand? TryJoinInsert(
+        PermissionRangeTextCommand first, PermissionRangeTextCommand last, TextDocument document)
+    {
+        if (first._removedLength != 0 || last._removedLength != 0
+            || first._insertedLength == 0 || last._insertedLength == 0
+            || first._insertedLength + last._insertedLength > 128
+            || !last.CanUndo(document)
+            || !ReferenceEquals(first._document, last._document)
+            || first._protection != last._protection || first._block != last._block
+            || first._runIndex != last._runIndex || first._offset + first._insertedLength != last._offset
+            || first._story.Length != last._story.Length
+            || !first._before.All(s => IsPlainRun(s.Run))
+            || !first._after.SequenceEqual(last._before)
+            || !first._bookmarks.SequenceEqual(last._bookmarks))
+            return null;
+        for (var i = 0; i < first._story.Length; i++)
+        {
+            if (!ReferenceEquals(first._story[i], last._story[i])
+                || first._markers[i].Length != last._markers[i].Length)
+                return null;
+            for (var j = 0; j < first._markers[i].Length; j++)
+            {
+                var boundary = first._story[i].PermissionBoundaries[j];
+                if (!first._markers[i][j].Matches(boundary) || !last._markers[i][j].Matches(boundary))
+                    return null;
+            }
+        }
+        var joined = new PermissionRangeTextCommand(first, last);
+        return joined.CanUndo(document) ? joined : null;
+    }
+
     public string Label => "Edit permitted text";
 
     /// <summary>Checks an undo against the current protected document without mutating it.</summary>
