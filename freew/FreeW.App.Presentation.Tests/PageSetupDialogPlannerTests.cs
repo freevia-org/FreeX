@@ -134,7 +134,8 @@ public sealed class PageSetupDialogPlannerTests
                 PageSetupDialogControlKind.ApplyTo);
         surface.LayoutToggles.Select(toggle => toggle.Kind).Should().Equal(
             PageSetupDialogToggleKind.DifferentFirstPage,
-            PageSetupDialogToggleKind.DifferentOddEvenPages);
+            PageSetupDialogToggleKind.DifferentOddEvenPages,
+            PageSetupDialogToggleKind.SuppressEndnotes);
         surface.LayoutLaunchers.Select(launcher => launcher.FollowUp).Should().Equal(
             PageSetupDialogFollowUp.LineNumbers,
             PageSetupDialogFollowUp.Borders);
@@ -157,6 +158,7 @@ public sealed class PageSetupDialogPlannerTests
             HeaderDistancePt = 30,
             FooterDistancePt = 40,
             DifferentFirstPage = true,
+            SuppressEndnotes = true,
             VerticalAlignment = PageVerticalAlignment.Center,
         };
 
@@ -170,6 +172,7 @@ public sealed class PageSetupDialogPlannerTests
         state.OrientationIndex.Should().Be(1);
         state.MultiplePagesIndex.Should().Be(1);
         state.GutterPositionIndex.Should().Be(1);
+        state.SuppressEndnotes.Should().BeTrue();
         state.WidthText.Should().Be("1224");
         state.HeightText.Should().Be("792");
         state.PaperSizeIndex.Should().Be(PageSetupDialogPlanner.CustomIndex(PageSetupDialogPlanner.PaperOptions));
@@ -250,10 +253,12 @@ public sealed class PageSetupDialogPlannerTests
             DifferentOddEvenPages: true,
             HeaderDistanceText: "30",
             FooterDistanceText: "40",
-            VerticalAlignmentIndex: 2);
+            VerticalAlignmentIndex: 2,
+            SuppressEndnotes: true);
 
         var projected = session.ProjectControlState(source);
         projected.GutterPositionIndex.Should().Be(1);
+        projected.SuppressEndnotes.Should().BeTrue();
         projected.PaperSizeIndex.Should().Be(PageSetupDialogPlanner.CustomIndex(session.PaperOptions));
 
         var acceptance = session.PlanAcceptance(source, PageSetupDialogFollowUp.Borders);
@@ -277,7 +282,8 @@ public sealed class PageSetupDialogPlannerTests
             HeaderDistancePt: 30,
             FooterDistancePt: 40,
             VerticalAlignment: PageVerticalAlignment.Justified,
-            GutterAtTop: true));
+            GutterAtTop: true,
+            SuppressEndnotes: true));
     }
 
     [Fact]
@@ -482,7 +488,8 @@ public sealed class PageSetupDialogPlannerTests
             HeaderDistancePt: 24,
             FooterDistancePt: 30,
             VerticalAlignment: PageVerticalAlignment.Justified,
-            GutterAtTop: true);
+            GutterAtTop: true,
+            SuppressEndnotes: true);
 
         PageSetupDialogPlanner.ApplyToPageSettings(page, result);
 
@@ -492,6 +499,7 @@ public sealed class PageSetupDialogPlannerTests
         page.MarginRightPt.Should().Be(70);
         page.GutterPt.Should().Be(12);
         page.GutterAtTop.Should().BeTrue();
+        page.SuppressEndnotes.Should().BeTrue();
         page.Landscape.Should().BeTrue();
         page.MirrorMargins.Should().BeTrue();
         page.WidthPt.Should().Be(1008);
@@ -598,5 +606,6 @@ public sealed class PageSetupDialogPlannerTests
         bool DifferentOddEvenPages,
         string? HeaderDistanceText,
         string? FooterDistanceText,
-        int VerticalAlignmentIndex) : IPageSetupDialogControlSource;
+        int VerticalAlignmentIndex,
+        bool SuppressEndnotes = false) : IPageSetupDialogControlSource;
 }
