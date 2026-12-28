@@ -156,7 +156,7 @@ public sealed class PageSetupDialogVisualParityTests
                     panel.Children.OfType<CheckBox>().Any());
                 checks.Margin.Should().Be(new Thickness(0, 8, 0, 0));
                 checks.Children.OfType<CheckBox>().Select(check => check.Content?.ToString())
-                    .Should().Equal("Different first page", "Different odd and even");
+                    .Should().Equal("Different first page", "Different odd and even", "Suppress endnotes");
                 checks.Children.OfType<CheckBox>().Select(check => check.Margin)
                     .Should().Equal(new Thickness(0), new Thickness(0, 4, 0, 0));
                 checks.Children.OfType<CheckBox>()
