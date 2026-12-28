@@ -14,7 +14,7 @@ public sealed partial class DocumentView
     {
         var policy = RestrictEditingPolicy;
         if (policy.IsMarkedAsFinal || policy.Protection.Mode != ProtectionMode.ReadOnly
-            || TrackChangesEnabled || text is null
+            || TrackChangesEnabled || _bus.IsUndoGroupOpen || text is null
             || text.Length == 0 && deleteBackward is null && !selectionOnly
             || text.Any(char.IsControl) || !IsWellFormedUtf16(text)
             || _cellCaret is not null || _nestedCaret is not null || _hfCaret is not null
@@ -31,7 +31,7 @@ public sealed partial class DocumentView
         var paragraphs = _doc.Blocks.Cast<Paragraph>().ToArray();
         var paragraph = paragraphs[_caret.Block];
         if (paragraph.SpanningFieldStart is not null || paragraph.SpanningFieldOwner is not null
-            || paragraph.EndsSpanningField || !paragraph.Runs.All(IsPermissionPlainRun))
+            || paragraph.EndsSpanningField || !paragraph.Runs.All(PermissionRangeTextCommand.IsPlainRun))
             return false;
 
         DocPosition startPosition, endPosition;
@@ -86,11 +86,13 @@ public sealed partial class DocumentView
                 var elements = StringInfo.ParseCombiningCharacters(run.Text);
                 if (Array.BinarySearch(elements, localStart) < 0 || Array.BinarySearch(elements, localEnd) < 0)
                     return false;
-                var replacement = RevisionEditPlanner.CloneRunWithText(
-                    run, run.Text.Remove(localStart, localEnd - localStart).Insert(localStart, text));
+                var replacement = run.Text.Remove(localStart, localEnd - localStart).Insert(localStart, text);
+                // Undo must also have unambiguous text-element boundaries in the resulting run.
+                if (!PermissionRangeTextCommand.IsInteriorTextRange(replacement, localStart, text.Length))
+                    return false;
                 var block = startPosition.Block;
                 _bus.EndTypingGroup();
-                _bus.Execute(new ReplaceParagraphRunsCommand(block, p => p.Runs[index] = replacement));
+                _bus.Execute(new PermissionRangeTextCommand(_doc, block, index, localStart, localEnd - localStart, text));
                 _caret = new DocPosition(block, startPosition.Offset + text.Length);
                 _selectionAnchor = _caret;
                 return true;
@@ -99,16 +101,6 @@ public sealed partial class DocumentView
         }
         return false;
     }
-
-    private static bool IsPermissionPlainRun(Run run) =>
-        !RevisionEditPlanner.RunCarriesNonTextContent(run)
-        && run.PositionalTab is null && run.Citation is null
-        && run.FootnoteId is null && run.EndnoteId is null && !run.IsCommentReference
-        && !run.IsPageBreak && !run.IsColumnBreak && run.Revision == RevisionKind.None
-        && run.FormatRevision is null && run.NestedRevision is null && run.MoveRevisionId is null
-        && run.CommentId is null && run.InlineCustomXml is null && run.SmartTag is null
-        && run.BidiScope is null && run.BidiOriginalRtl is null && !run.Formatting.Hidden
-        && run.HyperlinkUrl is null && run.HyperlinkAnchor is null;
 
     private static bool IsWellFormedUtf16(string text)
     {

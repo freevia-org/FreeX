@@ -509,19 +509,27 @@ public static class DocumentNoteRegionPlanner
         Func<Run, bool>? includeRun = null,
         Func<Run, string>? displayText = null,
         double interNoteSpacingDip = 0,
-        bool preserveTables = false)
+        bool preserveTables = false,
+        bool isFootnote = true)
     {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(footnoteIds);
 
-        var metrics = ResolveFootnoteTextMetrics(document, footnoteIds);
-        var rows = BuildRows(document, footnoteIds, isFootnote: true, contentWidthDip, metrics, atomicEquations, measureText, includeRun, displayText);
+        var metrics = isFootnote ? ResolveFootnoteTextMetrics(document, footnoteIds) : ResolveEndnoteTextMetrics(document, footnoteIds);
+        var rows = BuildRows(document, footnoteIds, isFootnote, contentWidthDip, metrics, atomicEquations, measureText, includeRun, displayText);
         if (rows.Count == 0)
             return new DocumentFootnoteContinuationPlan([]);
 
-        var states = rows.Select(row => new FootnoteFragmentState(row,
-            preserveTables && atomicEquations && document.Footnotes.TryGetValue(row.NoteId, out var note)
-                ? TableSlices(document, note, includeRun, displayText) : new Dictionary<int, NoteTableRowSlice>())).ToList();
+        IReadOnlyDictionary<int, NoteTableRowSlice> SlicesFor(int id)
+        {
+            if (!preserveTables || !atomicEquations) return new Dictionary<int, NoteTableRowSlice>();
+            if (isFootnote && document.Footnotes.TryGetValue(id, out var footnote))
+                return TableSlices(document, footnote.Content, footnote.StoryBlocks, includeRun, displayText);
+            if (!isFootnote && document.Endnotes.TryGetValue(id, out var endnote))
+                return TableSlices(document, endnote.Content, endnote.StoryBlocks, includeRun, displayText);
+            return new Dictionary<int, NoteTableRowSlice>();
+        }
+        var states = rows.Select(row => new FootnoteFragmentState(row, SlicesFor(row.NoteId))).ToList();
         var pages = new List<DocumentFootnoteContinuationPagePlan>();
         var stateIndex = 0;
         var pageNumber = Math.Max(1, firstPageNumber);
@@ -1107,8 +1115,9 @@ public static class DocumentNoteRegionPlanner
                 continue;
             }
 
-            var text = atomicEquations && isFootnote && document.Footnotes.TryGetValue(id, out var note)
-                ? string.Join(Environment.NewLine, note.Content.Select(paragraph => string.Concat(paragraph.Runs
+            IReadOnlyList<Paragraph> content = isFootnote ? document.Footnotes[id].Content : document.Endnotes[id].Content;
+            var text = atomicEquations
+                ? string.Join(Environment.NewLine, content.Select(paragraph => string.Concat(paragraph.Runs
                     .Where(run => !IsRunHidden(document, paragraph, run) && (includeRun?.Invoke(run) ?? true))
                     .Select(run => run.Equation is not null ? "\uFFFC" : (displayText ?? ResolveRunDisplayText)(run)))))
                 : ResolvePlainText(document, id, isFootnote, includeRun, displayText);
@@ -1131,8 +1140,7 @@ public static class DocumentNoteRegionPlanner
                 EstimateRowHeight(text, contentWidthDip, rowMetrics, measureText))
             {
                 Layout = perNote ? LayoutOf(rowMetrics) : NoteRowLayout.Unspecified,
-                AtomicRubyRanges = atomicEquations && isFootnote && document.Footnotes.TryGetValue(id, out var rubyNote)
-                    ? RubyRanges(document, rubyNote.Content, includeRun, displayText) : [],
+                AtomicRubyRanges = atomicEquations ? RubyRanges(document, content, includeRun, displayText) : [],
             });
         }
 
@@ -1251,11 +1259,11 @@ public static class DocumentNoteRegionPlanner
     };
 
     private static IReadOnlyDictionary<int, NoteTableRowSlice> TableSlices(TextDocument document,
-        Footnote note, Func<Run, bool>? includeRun, Func<Run, string>? displayText)
+        IReadOnlyList<Paragraph> content, IReadOnlyList<Block> blocks, Func<Run, bool>? includeRun, Func<Run, string>? displayText)
     {
         var offsets = new Dictionary<Paragraph, NoteTableCellRange>(ReferenceEqualityComparer.Instance);
         var offset = 0;
-        foreach (var paragraph in note.Content)
+        foreach (var paragraph in content)
         {
             var text = string.Concat(paragraph.Runs
                 .Where(run => !IsRunHidden(document, paragraph, run) && (includeRun?.Invoke(run) ?? true))
@@ -1266,7 +1274,7 @@ public static class DocumentNoteRegionPlanner
         }
 
         var slices = new Dictionary<int, NoteTableRowSlice>();
-        foreach (var table in NoteStory.GetBlocks(note.Content, note.StoryBlocks).OfType<Table>())
+        foreach (var table in NoteStory.GetBlocks(content, blocks).OfType<Table>())
         {
             for (var first = 0; first < table.Rows.Count;)
             {
