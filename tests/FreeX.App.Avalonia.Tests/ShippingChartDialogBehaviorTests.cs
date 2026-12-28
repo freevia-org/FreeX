@@ -339,6 +339,20 @@ public sealed class ShippingChartDialogBehaviorTests
     }, ChartType.Line);
 
     [Fact]
+    public Task ChartTitlePane_ChangesWeightAndPersistsIt() => Run(async f =>
+    {
+        var type = typeof(ShippingMainWindow);
+        var title = new ChartElementRef(ChartElementKind.ChartTitle);
+        type.GetField("_selectedChartElement", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(f.Window, title);
+        type.GetField("_selectedChartElementChartId", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(f.Window, f.Chart.Id);
+        type.GetMethod("ShowChartFormatPane", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(f.Window, [f.Chart, title]);
+        var body = (StackPanel)type.GetField("_chartFormatPaneBody", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(f.Window)!;
+        var before = f.Capture();
+        body.Children.OfType<CheckBox>().Single().IsChecked = false;
+        await f.AssertHistoryAndRoundTripAsync(before, 1, chart => chart.ChartTitleBold.Should().BeFalse());
+    }, ChartType.Line);
+
+    [Fact]
     public Task ChartFormatPane_RefreshPreservesFocusedDraftWithoutCommitting() => Run(async f =>
     {
         var type = typeof(ShippingMainWindow);
@@ -348,7 +362,7 @@ public sealed class ShippingChartDialogBehaviorTests
         type.GetMethod("ShowChartFormatPane", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(f.Window, [f.Chart, element]);
         await DrainAsync();
         var body = (StackPanel)type.GetField("_chartFormatPaneBody", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(f.Window)!;
-        var editor = body.GetVisualDescendants().OfType<TextBox>().Last();
+        var editor = body.GetVisualDescendants().OfType<TextBox>().ElementAt(1);
         editor.Focus().Should().BeTrue();
         editor.Text = "24";
         editor.SelectionStart = 0;
@@ -356,7 +370,7 @@ public sealed class ShippingChartDialogBehaviorTests
         var before = f.Capture();
         type.GetMethod("RefreshChartFormatPane", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(f.Window, null);
         await DrainAsync();
-        var restored = body.GetVisualDescendants().OfType<TextBox>().Last();
+        var restored = body.GetVisualDescendants().OfType<TextBox>().ElementAt(1);
         restored.Text.Should().Be("24");
         restored.IsFocused.Should().BeTrue();
         restored.SelectionStart.Should().Be(0);

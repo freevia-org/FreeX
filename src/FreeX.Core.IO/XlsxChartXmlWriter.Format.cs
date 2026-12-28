@@ -28,7 +28,12 @@ internal static partial class XlsxChartXmlWriter
                         // CT_TextBody requires bodyPr before the paragraph(s).
                         new XElement(drawingNs + "bodyPr"),
                         XlsxChartTitleText.Paragraph(chart.Title!, drawingNs, () =>
-                            ToTextRunProperties(chart.ChartTitleTextThemeColor, chart.ChartTitleTextColor, fontSize, drawingNs)))),
+                        {
+                            var properties = ToTextRunProperties(chart.ChartTitleTextThemeColor, chart.ChartTitleTextColor, fontSize, drawingNs)!;
+                            if (chart.ChartTitleBold is { } bold)
+                                properties.SetAttributeValue("b", bold ? "1" : "0");
+                            return properties;
+                        }))),
             ToManualLayoutXml(chart.TitleLayout, chartNs),
             chart.TitleOverlay
                 ? new XElement(chartNs + "overlay", new XAttribute("val", "1"))
@@ -46,6 +51,23 @@ internal static partial class XlsxChartXmlWriter
             title.Element(chartNs + "tx")?.ReplaceWith(richText);
             if (original.Element(chartNs + "txPr") is { } textProperties)
                 title.Add(new XElement(textProperties));
+        }
+        else if (!string.IsNullOrWhiteSpace(chart.TitleFormula) && original?.Element(chartNs + "txPr") is { } linkedProperties)
+        {
+            title.Add(new XElement(linkedProperties));
+        }
+        else if (!string.IsNullOrWhiteSpace(chart.TitleFormula) &&
+                 (chart.ChartTitleBold is not null || chart.ChartTitleTextColor is not null ||
+                  chart.ChartTitleTextThemeColor is not null || chart.ChartTitleFontSize != 16))
+        {
+            title.Add(new XElement(chartNs + "txPr",
+                ToTextBodyProperties(0, drawingNs),
+                new XElement(drawingNs + "p",
+                    new XElement(drawingNs + "pPr",
+                        new XElement(drawingNs + "defRPr",
+                            new XAttribute("sz", Math.Clamp((int)Math.Round(fontSize * 100), 600, 7200)),
+                            chart.ChartTitleBold is { } bold ? new XAttribute("b", bold ? "1" : "0") : null,
+                            ToTextRunPropertiesContent(chart.ChartTitleTextThemeColor, chart.ChartTitleTextColor, fontSize, drawingNs))))));
         }
         return title;
     }

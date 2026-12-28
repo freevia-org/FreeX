@@ -59,6 +59,8 @@ public static class ChartFormatPanePlanner
 
     public const string RowText = "text";
     public const string RowFontSize = "fontSize";
+    public const string RowTitleBold = "titleBold";
+    public const string RowTitleColor = "titleColor";
     public const string RowResetPosition = "resetPosition";
     public const string RowShowLegend = "showLegend";
     public const string RowLegendPosition = "legendPosition";
@@ -168,6 +170,9 @@ public static class ChartFormatPanePlanner
             case ChartElementKind.ChartTitle:
                 rows.Add(Text(RowText, "ChartFormatPane_TitleText", chart.Title));
                 rows.Add(Number(RowFontSize, "ChartFormatPane_FontSize", chart.ChartTitleFontSize));
+                rows.Add(Toggle(RowTitleBold, "ChartFormatPane_TitleBold", chart.ChartTitleBold != false));
+                var titleColor = theme is not null ? chart.ResolveChartTitleTextColor(theme) : chart.ChartTitleTextColor;
+                rows.Add(Text(RowTitleColor, "ChartFormatPane_TitleTextColor", FormatHex(titleColor)));
                 rows.Add(Button(RowResetPosition, "ChartFormatPane_ResetPosition"));
                 break;
             case ChartElementKind.LegendEntry:
@@ -349,6 +354,15 @@ public static class ChartFormatPanePlanner
                 };
             case RowShowLegend:
                 return new ChartLayoutOptions(ShowLegend: on);
+            case RowTitleBold when element.Kind == ChartElementKind.ChartTitle:
+                return new ChartLayoutOptions { ChartTitleBold = on };
+            case RowTitleColor when element.Kind == ChartElementKind.ChartTitle:
+            {
+                CellColor? color = null;
+                if (value.Length > 0 && !ColorInputParser.TryParseOptionalHexColor(value, out color))
+                    return null;
+                return new ChartLayoutOptions { ChartTitleTextColor = color, ClearChartTitleTextColor = color is null };
+            }
             case RowLegendPosition:
                 return Enum.TryParse<ChartLegendPosition>(value, out var position) && position != ChartLegendPosition.None
                     ? new ChartLayoutOptions(LegendPosition: position)

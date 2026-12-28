@@ -173,6 +173,17 @@ public sealed partial class SetChartLayoutCommand
         ApplyThreeDViewOptions(chart, options);
         if (options.LegendEntries is not null)
             chart.LegendEntries = options.LegendEntries.ToList();
+        if (options.ClearChartTitleTextColor)
+        {
+            chart.ChartTitleTextColor = null;
+            chart.ChartTitleTextThemeColor = null;
+            chart.TitleVerbatimXml = UpdateAxisTitleFormatting(chart.TitleVerbatimXml, clearColor: true);
+        }
+        if (options.ChartTitleBold is { } titleBold)
+        {
+            chart.ChartTitleBold = titleBold;
+            chart.TitleVerbatimXml = UpdateAxisTitleFormatting(chart.TitleVerbatimXml, bold: titleBold);
+        }
         if (options.ChartTitleTextColor is not null || options.ChartTitleTextThemeColor is not null)
         {
             chart.ChartTitleTextThemeColor = options.ChartTitleTextThemeColor;
