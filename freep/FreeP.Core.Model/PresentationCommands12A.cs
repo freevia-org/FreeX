@@ -692,31 +692,37 @@ public sealed class DistributeShapesCommand : IPresentationCommand
     private readonly int              _slideIndex;
     private readonly List<uint>       _shapeIds;
     private readonly DistributeKind   _kind;
+    private readonly bool _toSlide;
 
     private List<(uint id, long oldX, long oldY)>? _saved;
 
     public DistributeShapesCommand(int slideIndex, IEnumerable<uint> shapeIds, DistributeKind kind)
+        : this(slideIndex, shapeIds, kind, false) { }
+
+    public DistributeShapesCommand(int slideIndex, IEnumerable<uint> shapeIds, DistributeKind kind, bool toSlide)
     {
         _slideIndex = slideIndex;
         _shapeIds   = shapeIds.ToList();
         _kind       = kind;
+        _toSlide    = toSlide;
     }
 
-    public string Label => $"Distribute {_kind}";
+    public string Label => $"Distribute {_kind}" + (_toSlide ? " to Slide" : "");
 
-    public bool HasEffect(Presentation p) => _shapeIds.Count >= 3;
+    public bool HasEffect(Presentation p) => _shapeIds.Distinct().Count() >= (_toSlide ? 2 : 3) &&
+        (!_toSlide || (p.SlideSizeCxEmu > 0 && p.SlideSizeCyEmu > 0));
 
     public void Apply(Presentation p)
     {
         var shapes = ShapeHelper12A.CommonContainingShapes(p, _slideIndex, _shapeIds);
-        if (shapes is null || _shapeIds.Count < 3) return;
+        if (shapes is null || !HasEffect(p)) return;
 
-        var targets = _shapeIds
+        var targets = _shapeIds.Distinct()
             .Select(id => shapes.FirstOrDefault(s => s.Id == id))
             .Where(s => s is not null)
             .ToList();
 
-        if (targets.Count < 3) return;
+        if (targets.Count < (_toSlide ? 2 : 3)) return;
 
         _saved = targets.Select(s => (s!.Id, s.OffsetXEmu, s.OffsetYEmu)).ToList();
 
@@ -725,8 +731,8 @@ public sealed class DistributeShapesCommand : IPresentationCommand
             // Sort by left edge.
             var sorted = targets.OrderBy(s => s!.OffsetXEmu).ToList();
             long totalWidth  = sorted.Sum(s => s!.ExtentCxEmu);
-            long spanLeft    = sorted.First()!.OffsetXEmu;
-            long spanRight   = sorted.Last()!.OffsetXEmu + sorted.Last()!.ExtentCxEmu;
+            long spanLeft    = _toSlide ? 0 : sorted.First()!.OffsetXEmu;
+            long spanRight   = _toSlide ? p.SlideSizeCxEmu : sorted.Last()!.OffsetXEmu + sorted.Last()!.ExtentCxEmu;
             long spanWidth   = spanRight - spanLeft;
             long gapTotal    = spanWidth - totalWidth;
             long gaps        = sorted.Count - 1;
@@ -735,6 +741,7 @@ public sealed class DistributeShapesCommand : IPresentationCommand
             long x = spanLeft;
             foreach (var s in sorted)
             {
+                if (_toSlide && ReferenceEquals(s, sorted.Last())) x = spanRight - s!.ExtentCxEmu;
                 // s may be a Group: translate every descendant by the same delta (see
                 // SlideShapeTraversal.TranslateWithDescendants) so group members move with it.
                 SlideShapeTraversal.TranslateWithDescendants(s!, x - s!.OffsetXEmu, 0);
@@ -746,8 +753,8 @@ public sealed class DistributeShapesCommand : IPresentationCommand
             // Sort by top edge.
             var sorted = targets.OrderBy(s => s!.OffsetYEmu).ToList();
             long totalHeight = sorted.Sum(s => s!.ExtentCyEmu);
-            long spanTop     = sorted.First()!.OffsetYEmu;
-            long spanBottom  = sorted.Last()!.OffsetYEmu + sorted.Last()!.ExtentCyEmu;
+            long spanTop     = _toSlide ? 0 : sorted.First()!.OffsetYEmu;
+            long spanBottom  = _toSlide ? p.SlideSizeCyEmu : sorted.Last()!.OffsetYEmu + sorted.Last()!.ExtentCyEmu;
             long spanHeight  = spanBottom - spanTop;
             long gapTotal    = spanHeight - totalHeight;
             long gaps        = sorted.Count - 1;
@@ -756,6 +763,7 @@ public sealed class DistributeShapesCommand : IPresentationCommand
             long y = spanTop;
             foreach (var s in sorted)
             {
+                if (_toSlide && ReferenceEquals(s, sorted.Last())) y = spanBottom - s!.ExtentCyEmu;
                 // s may be a Group: translate every descendant by the same delta (see
                 // SlideShapeTraversal.TranslateWithDescendants) so group members move with it.
                 SlideShapeTraversal.TranslateWithDescendants(s!, 0, y - s!.OffsetYEmu);

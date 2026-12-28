@@ -283,6 +283,7 @@ public sealed class ChartSecondaryAxisFormatTests
             ChartFormatPanePlanner.RowMajorUnit,
             ChartFormatPanePlanner.RowMinorUnit,
             ChartFormatPanePlanner.RowLabelFontSize,
+            ChartFormatPanePlanner.RowAxisLabelTextColor,
             ChartFormatPanePlanner.RowAxisLineColor,
             ChartFormatPanePlanner.RowAxisLineWidth,
             ChartFormatPanePlanner.RowShowLabels,
@@ -293,7 +294,7 @@ public sealed class ChartSecondaryAxisFormatTests
             ChartFormatPanePlanner.RowLogScale,
             ChartFormatPanePlanner.RowResetBounds,
             ChartFormatPanePlanner.RowDisplayUnit);
-        pane.Rows.Select(row => row.Value).Should().Equal("AutoZero", "false", "1", "1000", "100", "10", "11", "", "1", "true", "NextTo", "0", "Outside", "None", "true", "", "Auto");
+        pane.Rows.Select(row => row.Value).Should().Equal("AutoZero", "false", "1", "1000", "100", "10", "11", "", "", "1", "true", "NextTo", "0", "Outside", "None", "true", "", "Auto");
         pane.MoreOptionsTarget.Should().Be(ChartElementFormatTarget.SecondaryAxis);
     }
 

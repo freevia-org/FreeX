@@ -25,8 +25,15 @@ public static class ChartAxisTitleRuns
         {
             var root = XElement.Parse(xml, LoadOptions.PreserveWhitespace);
             var tx = root.Element(Chart + "tx");
-            // Linked titles can change after the cached XML was read.
-            if (tx?.Element(Chart + "strRef") is not null || tx?.Element(Chart + "rich") is not { } rich)
+            // A linked title's displayed text can change independently of its cached string.
+            // Its text properties still apply to the current value.
+            var textProperties = root.Element(Chart + "txPr")?.Element(Drawing + "p");
+            var titleDefaults = textProperties?.Element(Drawing + "pPr")?.Element(Drawing + "defRPr")
+                ?? textProperties?.Element(Drawing + "endParaRPr");
+            if (tx?.Element(Chart + "strRef") is not null)
+                return titleDefaults is null || string.IsNullOrEmpty(title)
+                    ? null : [ReadRun(title, null, titleDefaults, null, theme)];
+            if (tx?.Element(Chart + "rich") is not { } rich)
                 return null;
 
             var result = new List<TitleRun>();
@@ -49,21 +56,7 @@ public static class ChartAxisTitleRuns
                     var text = element.Element(Drawing + "t")?.Value;
                     if (string.IsNullOrEmpty(text))
                         continue;
-                    var properties = element.Element(Drawing + "rPr");
-                    string? Attribute(string name) => (string?)properties?.Attribute(name) ?? (string?)defaults?.Attribute(name);
-                    var size = double.TryParse(Attribute("sz"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var rawSize)
-                        && rawSize >= 100 && rawSize <= 400000 ? rawSize / 100 : (double?)null;
-                    var family = (string?)(properties?.Element(Drawing + "latin") ?? defaults?.Element(Drawing + "latin"))?.Attribute("typeface");
-                    XElement? Fill(XElement? source) => source?.Elements().FirstOrDefault(element =>
-                        element.Name == Drawing + "solidFill" || element.Name == Drawing + "noFill");
-                    var fill = Fill(properties) ?? Fill(defaults);
-                    result.Add(new TitleRun(text, Boolean(Attribute("b")), Boolean(Attribute("i")),
-                        Attribute("u") is { } underline ? underline != "none" : null,
-                        size, string.IsNullOrWhiteSpace(family) || family.StartsWith('+') ? null : family,
-                        ReadColor(fill, theme),
-                        Attribute("strike") is "sngStrike" or "dblStrike",
-                        int.TryParse(Attribute("baseline"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var baseline) ? baseline : 0,
-                        ReadOpacity(fill)));
+                    result.Add(ReadRun(text, element.Element(Drawing + "rPr"), defaults, titleDefaults, theme));
                 }
             }
 
@@ -73,6 +66,26 @@ public static class ChartAxisTitleRuns
         {
             return null;
         }
+    }
+
+    private static TitleRun ReadRun(string text, XElement? properties, XElement? defaults,
+        XElement? titleDefaults, WorkbookTheme theme)
+    {
+        string? Attribute(string name) => (string?)properties?.Attribute(name)
+            ?? (string?)defaults?.Attribute(name) ?? (string?)titleDefaults?.Attribute(name);
+        var size = double.TryParse(Attribute("sz"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var rawSize)
+            && rawSize >= 100 && rawSize <= 400000 ? rawSize / 100 : (double?)null;
+        var family = (string?)(properties?.Element(Drawing + "latin") ?? defaults?.Element(Drawing + "latin")
+            ?? titleDefaults?.Element(Drawing + "latin"))?.Attribute("typeface");
+        XElement? Fill(XElement? source) => source?.Elements().FirstOrDefault(element =>
+            element.Name == Drawing + "solidFill" || element.Name == Drawing + "noFill");
+        var fill = Fill(properties) ?? Fill(defaults) ?? Fill(titleDefaults);
+        return new TitleRun(text, Boolean(Attribute("b")), Boolean(Attribute("i")),
+            Attribute("u") is { } underline ? underline != "none" : null,
+            size, string.IsNullOrWhiteSpace(family) || family.StartsWith('+') ? null : family,
+            ReadColor(fill, theme), Attribute("strike") is "sngStrike" or "dblStrike",
+            int.TryParse(Attribute("baseline"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var baseline) ? baseline : 0,
+            ReadOpacity(fill));
     }
 
     private static bool? Boolean(string? value) => value switch

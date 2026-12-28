@@ -11,6 +11,8 @@ This log tracks focused functionality and rendering checks of the Avalonia FreeX
 
 ## Executed checks
 
+- 2026-12-28: Linked chart and axis titles render the current worksheet value with the authored text properties in Avalonia and PDF. Focused checks cover bold, italic, color, size, and rich-run overrides of title defaults. Native Windows comparison remains open. No WPF tests ran.
+
 - 2026-12-24: Native FreeX saves preserve independently formatted primary and secondary chart axis titles, secondary scale and tick settings, and display-unit captions. Round-trip checks cover built-in and custom units; an Avalonia rendering check verifies the reloaded secondary title, rotation and caption. No WPF tests ran.
 
 - 2026-12-24: Rich shape text in Print Preview uses the painted shape's 11 pt default when positioning the transparent search and selection layer. A focused Avalonia check covers mixed-direction text and selection. Native Windows comparison remains open. No WPF tests ran.
