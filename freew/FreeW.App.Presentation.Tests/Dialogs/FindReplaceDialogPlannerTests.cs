@@ -1,3 +1,4 @@
+using FreeW.Core.Model;
 using Free.Shared.AppServices;
 using FreeW.App.Presentation.Dialogs;
 
@@ -385,6 +386,38 @@ public sealed class FindReplaceDialogPlannerTests
             "  Title",
             "Bookmark: BodyTarget");
         targets.Select(target => target.BlockIndex).Should().Equal(0, 1, 0, 1);
+    }
+
+    [Fact]
+    public void GoToBookmark_PreservesNestedLocationAndRejectsStaleTargets()
+    {
+        var doc = TextDocument.CreateEmpty();
+        doc.Blocks.Clear();
+        var outer = Table.Create(1, 1);
+        var inner = Table.Create(1, 1);
+        var nested = inner.Rows[0].Cells[0].Paragraphs[0];
+        nested.Runs.Clear();
+        nested.Runs.Add(new Run("Prefix"));
+        nested.Runs.Add(new Run("Target"));
+        nested.BookmarkNames.Add("same");
+        nested.BookmarkBoundaries.Add(new BookmarkBoundary("pair", BookmarkBoundaryKind.Start, 1, "same"));
+        outer.Rows[0].Cells[0].NestedTables.Add(inner);
+        outer.Rows[0].Cells[0].Paragraphs[0].BookmarkNames.Add("same");
+        doc.Blocks.Add(outer);
+
+        var targets = FindReplaceDialogPlanner.BuildGoToTargets(doc)
+            .Where(target => target.Kind == FindReplaceGoToTargetKind.Bookmark).ToArray();
+        targets.Should().HaveCount(2);
+        var location = Bookmarks.List(doc)[0];
+        location.NestedAddress.Should().NotBeNull();
+        location.Offset.Should().Be(6);
+        targets[0].Bookmark.Should().Be(location);
+        FindReplaceDialogPlanner.PlanGoTo(targets[0], doc.Blocks.Count)!.Bookmark.Should().Be(location);
+        FindReplaceDialogPlanner.IsCurrentGoToTarget(targets[0], doc).Should().BeTrue();
+
+        Bookmarks.RemoveBookmarkAt(doc, location);
+        FindReplaceDialogPlanner.IsCurrentGoToTarget(targets[0], doc).Should().BeFalse();
+        FindReplaceDialogPlanner.IsCurrentGoToTarget(targets[1], doc).Should().BeTrue();
     }
 
     [Theory]
