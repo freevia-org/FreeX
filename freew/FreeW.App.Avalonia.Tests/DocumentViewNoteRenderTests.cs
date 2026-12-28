@@ -47,6 +47,7 @@ public sealed class DocumentViewNoteRenderTests
             var right = view.NoteRenderItems.Where(item => item.Text.Contains("NestedRight")).ToArray();
             left.Should().NotBeEmpty();
             right.Should().NotBeEmpty();
+            right[0].Y.Should().BeApproximately(left[0].Y, 1);
             right[0].X.Should().BeGreaterThan(left[0].X + 30);
             left.Concat(right).Select(item => Math.Floor(item.Y / 1076)).Distinct().Should().HaveCountGreaterThan(1);
         });
