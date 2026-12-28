@@ -2819,14 +2819,16 @@ public sealed partial class MainWindow : Window,
     }
 
     internal SmartArtTextPaneApplyResult ApplySmartArtTextPane()
+        => _smartArtTextPaneSession.ApplyOutline(ReadSmartArtTextPaneRows());
+
+    private SmartArtTextPaneOutlineRow[] ReadSmartArtTextPaneRows()
     {
-        var rows = _smartArtTextPaneRowsPanel.Children
+        return _smartArtTextPaneRowsPanel.Children
             .OfType<TextBox>()
             .Select(box => box.Tag is SmartArtNodeOutlineItem item
                 ? new SmartArtTextPaneOutlineRow(box.Text, item.Level, item.IsAssistant, item.ModelId)
                 : new SmartArtTextPaneOutlineRow(box.Text, 0))
             .ToArray();
-        return _smartArtTextPaneSession.ApplyOutline(rows);
     }
 
 
@@ -2892,17 +2894,12 @@ public sealed partial class MainWindow : Window,
                 return;
 
             _smartArtTextPaneSession.SelectModel(item.ModelId);
-            var result = ApplySmartArtTextPaneKeyboardRoute(key, modifiers);
+            var result = _smartArtTextPaneSession.ApplyKeyboardRoute(key, modifiers, ReadSmartArtTextPaneRows());
             if (result is not null)
                 e.Handled = true;
         };
         return box;
     }
-
-    private SmartArtNodeEditResult? ApplySmartArtTextPaneKeyboardRoute(
-        SmartArtTextPaneShortcutKey key,
-        FreeKeyModifiers modifiers) =>
-        _smartArtTextPaneSession.ApplyKeyboardRoute(key, modifiers);
 
     private void ConvertSelectedSmartArtToShapes()
         => _smartArtTextPaneSession.ConvertSelectedToShapes();
