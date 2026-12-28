@@ -67,6 +67,7 @@ public static class ChartFormatPanePlanner
     public const string RowLegendOverlay = "legendOverlay";
     public const string RowLegendTextBold = "legendTextBold";
     public const string RowLegendTextItalic = "legendTextItalic";
+    public const string RowLegendFontFamily = "legendFontFamily";
     public const string RowLegendTextColor = "legendTextColor";
     public const string RowShowDataLabels = "showDataLabels";
     public const string RowShowValue = "showValue";
@@ -180,6 +181,7 @@ public static class ChartFormatPanePlanner
             {
                 var entry = GetLegendEntry(chart, element.SeriesIndex);
                 rows.Add(Number(RowFontSize, "ChartFormatPane_FontSize", ChartLegendTextStyle.FontSize(chart, entry)));
+                rows.Add(Text(RowLegendFontFamily, "ChartFormatPane_LegendFontFamily", entry?.TextFontFamily));
                 rows.Add(Toggle(RowLegendTextBold, "ChartFormatPane_LegendTextBold", ChartLegendTextStyle.Bold(chart, entry)));
                 rows.Add(Toggle(RowLegendTextItalic, "ChartFormatPane_LegendTextItalic", ChartLegendTextStyle.Italic(chart, entry)));
                 var color = theme is not null ? entry?.TextThemeColor?.Resolve(theme) ?? entry?.TextColor : entry?.TextColor;
@@ -196,6 +198,7 @@ public static class ChartFormatPanePlanner
                     LegendChoices));
                 rows.Add(Toggle(RowLegendOverlay, "ChartFormatPane_LegendOverlay", chart.LegendOverlay));
                 rows.Add(Number(RowFontSize, "ChartFormatPane_FontSize", chart.LegendFontSize));
+                rows.Add(Text(RowLegendFontFamily, "ChartFormatPane_LegendFontFamily", chart.LegendFontFamily));
                 rows.Add(Toggle(RowLegendTextBold, "ChartFormatPane_LegendTextBold", chart.LegendBold ?? false));
                 rows.Add(Toggle(RowLegendTextItalic, "ChartFormatPane_LegendTextItalic", chart.LegendItalic ?? false));
                 var legendColor = theme is not null ? chart.ResolveLegendTextColor(theme) : chart.LegendTextColor;
@@ -383,6 +386,11 @@ public static class ChartFormatPanePlanner
                     : null;
             case RowLegendOverlay:
                 return new ChartLayoutOptions(LegendOverlay: on);
+            case RowLegendFontFamily when element.Kind == ChartElementKind.Legend:
+            {
+                var family = value.Trim();
+                return new ChartLayoutOptions { LegendFontFamily = family.Length == 0 ? null : family, ClearLegendFontFamily = family.Length == 0 };
+            }
             case RowLegendTextBold when element.Kind == ChartElementKind.Legend:
                 return new ChartLayoutOptions { LegendBold = on };
             case RowLegendTextItalic when element.Kind == ChartElementKind.Legend:
@@ -1024,6 +1032,7 @@ public static class ChartFormatPanePlanner
         ChartLegendEntryModel? updated = rowId switch
         {
             RowFontSize when TryNumber(value, 6, 72, out var size) => current with { TextFontSize = size },
+            RowLegendFontFamily => current with { TextFontFamily = value.Length == 0 ? null : value },
             RowLegendTextBold => current with { TextBold = on },
             RowLegendTextItalic => current with { TextItalic = on },
             _ => null
