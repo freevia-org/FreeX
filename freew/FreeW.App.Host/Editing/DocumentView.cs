@@ -19738,8 +19738,9 @@ public sealed partial class DocumentView : RichTextBox
             if (refresh is not null)
             {
                 var offset = paragraph is null ? position.Offset : refresh.MapOffset(paragraph, position.Offset);
+                var blockIndex = paragraph is null ? position.BlockIndex : _model.Blocks.IndexOf(paragraph);
                 Render();
-                if (hasCaret) PlaceCaretAtModelTextOffset(position.BlockIndex, offset);
+                if (hasCaret) PlaceCaretAtModelTextOffset(blockIndex >= 0 ? blockIndex : position.BlockIndex, offset);
             }
             if (ownsGroup) _commands.CommitUndoGroup("Insert Citation");
         }
