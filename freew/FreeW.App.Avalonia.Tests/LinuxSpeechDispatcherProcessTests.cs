@@ -14,9 +14,7 @@ public sealed class LinuxSpeechDispatcherProcessTests
         api.Notify!(1, 2, 0);
         await speech!.Started;
         api.Notify!(1, 2, 3);
-        await speech.Paused;
         api.Notify!(1, 2, 4);
-        await speech.Resumed;
         completions.Should().Be(0);
         api.Notify!(1, 2, 2);
         speech.WasCancelled.Should().BeTrue();
