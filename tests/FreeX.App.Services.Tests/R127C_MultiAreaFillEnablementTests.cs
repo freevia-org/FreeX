@@ -73,10 +73,12 @@ public sealed class R127C_MultiAreaFillEnablementTests
         var session = CreateSession(workbook);
         session.SelectRanges(tooSmall2, [tooSmall1, tooSmall2]);
 
+        // Both areas sit in row 1 and A1 in column A, so Down has no row above either area to
+        // copy from. Right still copies E1 from D1, as Excel fills a one-column area from its left.
         session.CanFillSelectedRange(FillCellsDirection.Down).Should().BeFalse();
-        session.CanFillSelectedRange(FillCellsDirection.Right).Should().BeFalse();
-        session.CanFillSelectedRange(FillCellsDirection.Up).Should().BeFalse();
-        session.CanFillSelectedRange(FillCellsDirection.Left).Should().BeFalse();
+        session.CanFillSelectedRange(FillCellsDirection.Right).Should().BeTrue();
+        session.CanFillSelectedRange(FillCellsDirection.Up).Should().BeTrue();
+        session.CanFillSelectedRange(FillCellsDirection.Left).Should().BeTrue();
     }
 
     // No-regression sibling: the plain single active-range case (the overwhelmingly common case --
@@ -93,8 +95,10 @@ public sealed class R127C_MultiAreaFillEnablementTests
 
         session.CanFillSelectedRange(FillCellsDirection.Down).Should().BeTrue();
         session.CanFillSelectedRange(FillCellsDirection.Up).Should().BeTrue();
+        // A1:A3 is one column wide in column A: Right has no column to the left to copy from,
+        // while Left copies from column B, as in Excel.
         session.CanFillSelectedRange(FillCellsDirection.Right).Should().BeFalse();
-        session.CanFillSelectedRange(FillCellsDirection.Left).Should().BeFalse();
+        session.CanFillSelectedRange(FillCellsDirection.Left).Should().BeTrue();
     }
 
     private static WorkbookSession CreateSession(Workbook workbook) =>
