@@ -125,6 +125,7 @@ jobs:
             --results-directory artifacts
           dotnet test freew/FreeW.App.Avalonia.Tests/FreeW.App.Avalonia.Tests.csproj \
             --configuration Release \
+            --blame-hang-timeout 2m --blame-hang-dump-type none \
             --logger "trx;LogFileName=freew-${{ matrix.runtime }}-avalonia-tests.trx" \
             --results-directory artifacts
 
