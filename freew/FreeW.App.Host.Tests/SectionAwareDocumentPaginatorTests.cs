@@ -44,6 +44,16 @@ public sealed class SectionAwareDocumentPaginatorTests
         Assert.True(SectionAwareDocumentPaginator.TryAddJustifiedBodyVisual(visual, segment, page, 0));
         Assert.Single(visual.Children.Cast<Visual>());
         Assert.Equal(2, paginator.PageCount);
+        var originalText = Free.Shared.Pdf.Wpf.WpfVisualTextOverlayExtractor.Extract(page.Visual!, 1);
+        var justifiedText = Free.Shared.Pdf.Wpf.WpfVisualTextOverlayExtractor.Extract(visual, 1);
+        Assert.True(justifiedText.Count == 2,
+            string.Join(" | ", justifiedText.Select(t => $"{t.Text}@{t.Y}")));
+        // The clipped source must not contribute the first run again in the later slice.
+        Assert.Equal(originalText.Select(t => t.Text), justifiedText.Select(t => t.Text));
+        Assert.Equal(originalText.Single(t => t.Text.Contains("First")).Y,
+            justifiedText.Single(t => t.Text.Contains("First")).Y, 2);
+        Assert.True(justifiedText.Single(t => t.Text.Contains("Second")).Y
+            > originalText.Single(t => t.Text.Contains("Second")).Y + 50);
         Assert.False(SectionAwareDocumentPaginator.TryAddJustifiedBodyVisual(
             new ContainerVisual(), segment, paginator.GetPage(1), 1));
     }
