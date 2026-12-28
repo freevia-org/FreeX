@@ -2894,12 +2894,16 @@ public sealed partial class MainWindow : Window,
                 return;
 
             _smartArtTextPaneSession.SelectModel(item.ModelId);
-            var result = _smartArtTextPaneSession.ApplyKeyboardRoute(key, modifiers, ReadSmartArtTextPaneRows());
+            var result = ApplySmartArtTextPaneKeyboardRoute(key, modifiers);
             if (result is not null)
                 e.Handled = true;
         };
         return box;
     }
+
+    private SmartArtNodeEditResult? ApplySmartArtTextPaneKeyboardRoute(
+        SmartArtTextPaneShortcutKey key, FreeKeyModifiers modifiers) =>
+        _smartArtTextPaneSession.ApplyKeyboardRoute(key, modifiers, ReadSmartArtTextPaneRows());
 
     private void ConvertSelectedSmartArtToShapes()
         => _smartArtTextPaneSession.ConvertSelectedToShapes();
