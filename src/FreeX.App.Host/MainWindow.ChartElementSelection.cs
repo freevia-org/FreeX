@@ -60,7 +60,7 @@ public partial class MainWindow
                 }
                 break;
             case ChartElementFormatTarget.DataLabels:
-                ChartDataLabelsBtn_Click(this, new RoutedEventArgs());
+                ShowChartDataLabelsDialogForSelection(chart, element);
                 break;
             case ChartElementFormatTarget.Trendline:
                 ShowChartTrendlineDialog(element.SeriesIndex >= 0 ? element.SeriesIndex : null);
