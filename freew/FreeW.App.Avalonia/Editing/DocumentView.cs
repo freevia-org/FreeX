@@ -33926,9 +33926,10 @@ public sealed partial class DocumentView : Control
             var paragraph = _cellCaret is { } cellCaret
                 ? GetCellParagraph(cellCaret.TableBlock, cellCaret.Row, cellCaret.Col, cellCaret.ParaIdx) : null;
             var allSet = ranges.Count > 0
-                ? ranges.All(r => AllSet(ParaCells(r.Paragraph), r.Start, r.End, get))
-                : paragraph is not null && get(_pendingRunFmt ?? ActiveFormatting(paragraph, _cellCaret!.Value.Offset));
-            ApplyCellRunFormatting(f => set(f, !allSet));
+                ? ranges.All(r => CellRangeAllSet(r, get))
+                : paragraph is not null && _cellCaret is { } tableCaret
+                    && get(EffectiveCellCaretFormatting(tableCaret.TableBlock, tableCaret.Row, tableCaret.Col, paragraph, tableCaret.Offset));
+            ApplyCellRunFormatting(f => RunFormattingTogglePlanner.Apply(f, set, !allSet));
             return;
         }
         if (_hfCaret is { } caret)

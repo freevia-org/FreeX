@@ -7,6 +7,17 @@ namespace FreeW.App.Presentation.Tests;
 public sealed class DocumentRunFormattingCommitPlannerTests
 {
     [Fact]
+    public void NativeOffAction_RecordsOverrideForInheritedBold()
+    {
+        var direct = RunFormatting.Default;
+        var rendered = direct with { Bold = true };
+        var committed = DocumentRunFormattingCommitPlanner.Resolve(direct, rendered, direct, false);
+        committed.Bold.Should().BeFalse();
+        committed.ExplicitlyOff.Should().HaveFlag(RunToggleOverrides.Bold);
+        (DocumentRunFormattingCommitPlanner.Resolve(committed, direct, rendered, false).ExplicitlyOff
+            & RunToggleOverrides.Bold).Should().Be(RunToggleOverrides.None);
+    }
+    [Fact]
     public void UnchangedRenderedInheritance_PreservesDirectNullsAndFlags()
     {
         var direct = RunFormatting.Default;

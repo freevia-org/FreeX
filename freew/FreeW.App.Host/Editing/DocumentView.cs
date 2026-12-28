@@ -5191,6 +5191,12 @@ public sealed partial class DocumentView : RichTextBox
         if (!AllowsRestrictEditingOperation(RestrictEditingOperationKind.BodyFormatting))
             return true;
 
+        // Table text is hosted in native cells, not body block ranges. Let the native command
+        // operate on its rendered formatting; the commit planner preserves explicit off values.
+        if (TableAddressOf(Selection.Start.Parent as TextElement) is not null
+            || TableAddressOf(Selection.End.Parent as TextElement) is not null)
+            return false;
+
         var selectedRange = SelectedVisibleTextRange();
         if (selectedRange is null
             || (selectedRange.Value.VisibleBlockIndices.Count == 1
