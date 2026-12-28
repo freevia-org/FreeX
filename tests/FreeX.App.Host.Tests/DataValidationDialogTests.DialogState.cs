@@ -9,6 +9,49 @@ namespace FreeX.App.Host.Tests;
 public sealed partial class DataValidationDialogTests
 {
     [Fact]
+    public void ClearAll_PreservesApplyToSameSettingsForAnExistingRule()
+    {
+        StaTestRunner.Run(() =>
+        {
+            var dialog = new DataValidationDialog(new DataValidation { Type = DvType.List, Formula1 = "Yes,No" });
+            dialog.Show();
+            try
+            {
+                var same = GetControl<CheckBox>(dialog, "SameSettingsBox");
+                same.IsEnabled.Should().BeTrue();
+                same.IsChecked = true;
+                InvokePrivate(dialog, "ClearAllButton_Click");
+                same.IsChecked.Should().BeTrue();
+                InvokePrivate(dialog, "OkButton_Click");
+                dialog.ClearRequested.Should().BeTrue();
+                dialog.ApplyToSameSettings.Should().BeTrue();
+            }
+            finally
+            {
+                if (dialog.IsVisible)
+                    dialog.Close();
+            }
+        });
+    }
+
+    [Fact]
+    public void NewRule_DisablesApplyToSameSettings()
+    {
+        StaTestRunner.Run(() =>
+        {
+            var dialog = new DataValidationDialog();
+            try
+            {
+                GetControl<CheckBox>(dialog, "SameSettingsBox").IsEnabled.Should().BeFalse();
+            }
+            finally
+            {
+                dialog.Close();
+            }
+        });
+    }
+
+    [Fact]
     public void DataValidationDialog_OperatorSelectionChangesRefreshFormulaLabelsAndVisibility()
     {
         StaTestRunner.Run(() =>

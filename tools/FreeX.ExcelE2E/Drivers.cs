@@ -458,9 +458,71 @@ internal sealed class FreeXDriver(string exePath) : IAppDriver
         }
 
         Win32.PlaceWindow(MainWindow, bounds);
+        WaitForWorkbookSheets(path);
         Win32.ForceForeground(MainWindow);
         // Let the first render, layout and ribbon adaptive pass settle.
         Thread.Sleep(SettleMs);
+    }
+
+    /// <summary>
+    /// The main window shows the file's name before the file has finished opening, over a blank
+    /// workbook. Steps sent then act on that blank workbook and are lost when the open replaces it
+    /// (a sheet rename went into the blank Sheet1, and the typed name then landed in A1). Wait until
+    /// the file's own sheet tabs are shown. Files whose sheets all look like a blank workbook's
+    /// (Sheet1, Sheet2...) can't be told apart this way and keep the fixed settle time only.
+    /// </summary>
+    private void WaitForWorkbookSheets(string path)
+    {
+        var expected = SheetNames(path)
+            .FirstOrDefault(name => !System.Text.RegularExpressions.Regex.IsMatch(name, @"^Sheet\d+$"));
+        if (expected is null)
+            return;
+
+        var sw = Stopwatch.StartNew();
+        while (sw.Elapsed < TimeSpan.FromSeconds(30))
+        {
+            try
+            {
+                var root = AutomationElement.FromHandle(MainWindow);
+                // The sheet tab's own label: a ribbon tab can share the name (Data).
+                if (root.FindFirst(TreeScope.Descendants, new AndCondition(
+                        new PropertyCondition(AutomationElement.AutomationIdProperty, "SheetTabNameText"),
+                        new PropertyCondition(AutomationElement.NameProperty, expected))) is not null)
+                {
+                    return;
+                }
+            }
+            catch (ElementNotAvailableException)
+            {
+            }
+
+            Thread.Sleep(250);
+        }
+
+        StartupNotes.Add($"sheet '{expected}' not shown 30 s after the window appeared");
+    }
+
+    private static IReadOnlyList<string> SheetNames(string path)
+    {
+        try
+        {
+            using var zip = System.IO.Compression.ZipFile.OpenRead(path);
+            var entry = zip.GetEntry("xl/workbook.xml");
+            if (entry is null)
+                return [];
+
+            using var stream = entry.Open();
+            var doc = System.Xml.Linq.XDocument.Load(stream);
+            return doc.Descendants()
+                .Where(e => e.Name.LocalName == "sheet")
+                .Select(e => (string?)e.Attribute("name"))
+                .OfType<string>()
+                .ToArray();
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or System.Xml.XmlException)
+        {
+            return [];
+        }
     }
 
     public static int SettleMs { get; set; } = 1500;

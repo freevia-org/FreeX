@@ -531,6 +531,7 @@ public sealed partial class DocumentView : Control
     // and cleared by the next InsertText call.
     private RunFormatting? _pendingRunFmt;
     private RunFormatting? _pendingHfRunFmt;
+    private RunFormatting? _pendingShapeRunFmt;
     // GB2: backed by a persisted .lex store (mirrors the WPF host's CustomDictionaryStore — same file
     // location/format, so words added in either shell are available in the other) rather than a plain
     // in-memory CustomDictionary, so Add-to-Dictionary survives a restart. Loaded once at construction;
@@ -879,6 +880,7 @@ public sealed partial class DocumentView : Control
 
     public void Undo()
     {
+        _pendingShapeRunFmt = null;
         EndTypingUndoGroup();
         var selectedChild = SelectedFloatingGroupChildObject();
         var selectedImage = SelectedFloatingImage();
@@ -893,6 +895,7 @@ public sealed partial class DocumentView : Control
 
     public void Redo()
     {
+        _pendingShapeRunFmt = null;
         EndTypingUndoGroup();
         var selectedChild = SelectedFloatingGroupChildObject();
         var selectedImage = SelectedFloatingImage();
@@ -20677,6 +20680,7 @@ public sealed partial class DocumentView : Control
             return false;
 
         _activeShapeTextChildPath = childPath;
+        _pendingShapeRunFmt = null;
 
         _shapeCaret = (blockIndex, runIndex, 0, 0, run.Text.Length);
         _shapeSelectionAnchor = _shapeCaret;
@@ -21014,7 +21018,7 @@ public sealed partial class DocumentView : Control
         BuildShapeTextReplacement(Shape shape,
             ((int BlockIndex, int RunIndex, int TextParagraphIndex, int TextRunIndex, int Offset) Start,
              (int BlockIndex, int RunIndex, int TextParagraphIndex, int TextRunIndex, int Offset) End) selection,
-            string replacement)
+            string replacement, RunFormatting? insertionFormatOverride = null)
     {
         var startParagraph = selection.Start.TextParagraphIndex;
         var endParagraph = selection.End.TextParagraphIndex;
@@ -21032,7 +21036,7 @@ public sealed partial class DocumentView : Control
 
         var prefixEnd = Math.Clamp(startOffset, 0, start.PlainText.Length);
         var prefix = start.PlainText[..prefixEnd];
-        var insertionFormatting = RevisionEditPlanner.FormattingAtOffset(start, startOffset);
+        var insertionFormatting = insertionFormatOverride ?? RevisionEditPlanner.FormattingAtOffset(start, startOffset);
         AppendShapeParagraphRuns(merged, DocumentModelCloner.CloneParagraphTextRange(
             start, 0, prefixEnd, RevisionClonePolicy.Preserve));
         AppendShapeTextRun(merged, replacement, insertionFormatting);
@@ -24655,6 +24659,11 @@ public sealed partial class DocumentView : Control
                 or Key.PageUp or Key.PageDown or Key.Tab or Key.Enter or Key.Back or Key.Delete or Key.Escape)
             EndTypingUndoGroup();
         base.OnKeyDown(e);
+        if (TryHandleMacBodyNavigation(e))
+        {
+            e.Handled = true;
+            return;
+        }
         if ((e.Key == Key.F4 && e.KeyModifiers == KeyModifiers.None
                 || e.Key == Key.Down && e.KeyModifiers == KeyModifiers.Alt)
             && OperateFocusedContentControl(openMenu: true))
@@ -25552,7 +25561,8 @@ public sealed partial class DocumentView : Control
         string text)
     {
         if (string.IsNullOrEmpty(text)
-            || !TryGetShapeTextRun(caret.BlockIndex, caret.RunIndex, caret.TextParagraphIndex, caret.TextRunIndex, out var run)
+            || !TryGetShapeTextRun(caret.BlockIndex, caret.RunIndex, caret.TextParagraphIndex, caret.TextRunIndex,
+                out var run, _activeShapeTextChildPath)
             // AV-CCEDIT: a w:sdt can wrap a run inside a text box too, and its lock applies there as well.
             || !IsShapeTextRunEditable(run))
         {
@@ -25560,6 +25570,17 @@ public sealed partial class DocumentView : Control
         }
 
         var offset = Math.Clamp(caret.Offset, 0, run.Text.Length);
+        if (_pendingShapeRunFmt is { } pending
+            && TryGetShapeTextTarget(caret.BlockIndex, caret.RunIndex, _activeShapeTextChildPath, out _, out var shape))
+        {
+            var plan = BuildShapeTextReplacement(shape, (caret, caret), text, pending);
+            _bus.Execute(new ReplaceShapeTextParagraphsCommand(
+                caret.BlockIndex, caret.RunIndex, plan.Paragraphs, _activeShapeTextChildPath));
+            _shapeCaret = plan.Caret;
+            _shapeSelectionAnchor = plan.Caret;
+            InvalidateLayoutAndVisual();
+            return;
+        }
         _bus.Execute(new SetShapeTextRunCommand(
             caret.BlockIndex,
             caret.RunIndex,
@@ -25654,6 +25675,7 @@ public sealed partial class DocumentView : Control
     private void SetShapeTextCaretPosition(
         (int BlockIndex, int RunIndex, int TextParagraphIndex, int TextRunIndex, int Offset) position, bool extend)
     {
+        _pendingShapeRunFmt = null;
         _shapePreferredX = null;
         _shapeSelectionAnchor = extend ? _shapeSelectionAnchor ?? _shapeCaret : position;
         _shapeCaret = position;
@@ -25692,9 +25714,11 @@ public sealed partial class DocumentView : Control
     private void SetShapeTextCaretOffset(int offset)
     {
         if (_shapeCaret is not { } caret
-            || !TryGetShapeTextRun(caret.BlockIndex, caret.RunIndex, caret.TextParagraphIndex, caret.TextRunIndex, out var run))
+            || !TryGetShapeTextRun(caret.BlockIndex, caret.RunIndex, caret.TextParagraphIndex, caret.TextRunIndex,
+                out var run, _activeShapeTextChildPath))
             return;
 
+        _pendingShapeRunFmt = null;
         _shapePreferredX = null;
         _shapeCaret = caret with { Offset = Math.Clamp(offset, 0, run.Text.Length) };
         _shapeSelectionAnchor = _shapeCaret;
@@ -27906,24 +27930,14 @@ public sealed partial class DocumentView : Control
     /// Toggle superscript on the selection (clears subscript if set; clears superscript if already set).
     /// Word semantics: superscript and subscript are mutually exclusive.
     /// </summary>
-    public void ToggleSuperscript()
-    {
-        if (_hfCaret is not null) { ToggleRunFlag(f => f.VerticalAlign == VerticalAlign.Superscript, (f, v) => f with { VerticalAlign = v ? VerticalAlign.Superscript : VerticalAlign.Baseline }); return; }
-        var cells = SelectionOrParagraphCells();
-        var allSuper = cells.Count > 0 && cells.All(c => c.Fmt.VerticalAlign == VerticalAlign.Superscript);
-        ApplyRunFormatting(f => f with { VerticalAlign = allSuper ? VerticalAlign.Baseline : VerticalAlign.Superscript });
-    }
+    public void ToggleSuperscript() =>
+        ToggleRunFlag(f => f.VerticalAlign == VerticalAlign.Superscript,
+            (f, v) => f with { VerticalAlign = v ? VerticalAlign.Superscript : VerticalAlign.Baseline }, caretOnly: true);
 
-    /// <summary>
-    /// Toggle subscript on the selection (clears superscript if set; clears subscript if already set).
-    /// </summary>
-    public void ToggleSubscript()
-    {
-        if (_hfCaret is not null) { ToggleRunFlag(f => f.VerticalAlign == VerticalAlign.Subscript, (f, v) => f with { VerticalAlign = v ? VerticalAlign.Subscript : VerticalAlign.Baseline }); return; }
-        var cells = SelectionOrParagraphCells();
-        var allSub = cells.Count > 0 && cells.All(c => c.Fmt.VerticalAlign == VerticalAlign.Subscript);
-        ApplyRunFormatting(f => f with { VerticalAlign = allSub ? VerticalAlign.Baseline : VerticalAlign.Subscript });
-    }
+    /// <summary>Toggle subscript, replacing superscript when present.</summary>
+    public void ToggleSubscript() =>
+        ToggleRunFlag(f => f.VerticalAlign == VerticalAlign.Subscript,
+            (f, v) => f with { VerticalAlign = v ? VerticalAlign.Subscript : VerticalAlign.Baseline }, caretOnly: true);
 
     /// <summary>
     /// Set the highlight (background) colour of the selection. Pass null or empty to clear.
@@ -27949,6 +27963,39 @@ public sealed partial class DocumentView : Control
     {
         if (IsEditingLocked)
             return;
+
+        if (_shapeCaret is { } shapeCaret)
+        {
+            var tag = ProofingLanguageCatalog.NormalizeTag(languageTag);
+            if (CurrentShapeTextSelection is { } selected)
+            {
+                if (TryGetShapeTextTarget(shapeCaret.BlockIndex, shapeCaret.RunIndex, _activeShapeTextChildPath, out _, out var selectedShape)
+                    && IsValidShapeTextSelection(selectedShape, selected, shapeCaret.BlockIndex, shapeCaret.RunIndex)
+                    && CanEditShapeTextSelection(selectedShape, selected))
+                    ApplyShapeTextFormatting(f => f with { LanguageTag = tag });
+            }
+            else if (TryGetShapeTextTarget(shapeCaret.BlockIndex, shapeCaret.RunIndex, _activeShapeTextChildPath, out _, out var shape)
+                && shapeCaret.TextParagraphIndex >= 0 && shapeCaret.TextParagraphIndex < shape.TextParagraphs.Count)
+            {
+                var paragraph = shape.TextParagraphs[shapeCaret.TextParagraphIndex];
+                var offset = ShapeTextOffset(shape, shapeCaret);
+                var wordPlan = ProofingLanguageApplyPlanner.BuildForCaretWord(languageTag,
+                    shapeCaret.TextParagraphIndex, offset, paragraph.PlainText);
+                if (wordPlan.Ranges.Count > 0)
+                {
+                    var word = wordPlan.Ranges[0];
+                    SetShapeTextParagraphOffset(shapeCaret.TextParagraphIndex, word.StartOffset, false);
+                    SetShapeTextParagraphOffset(shapeCaret.TextParagraphIndex, word.EndOffset, true);
+                    try
+                    {
+                        if (CurrentShapeTextSelection is { } range && CanEditShapeTextSelection(shape, range))
+                            ApplyShapeTextFormatting(f => f with { LanguageTag = wordPlan.LanguageTag });
+                    }
+                    finally { SetShapeTextParagraphOffset(shapeCaret.TextParagraphIndex, offset, false); }
+                }
+            }
+            return;
+        }
 
         if ((_cellCaret is not null || SelectedCellRange is not null) && _nestedCaret is null)
         {
@@ -28885,8 +28932,14 @@ public sealed partial class DocumentView : Control
     /// </summary>
     public void ChangeSelectionCase(CaseKind kind)
     {
-        if (_hfCaret is not null || NormalizedSelection() is null)
+        if (_hfCaret is not null || NormalizedSelection() is not { } selection || IsEditingLocked)
             return;
+
+        if (TrackChangesEnabled || RestrictEditingPolicy.ShouldForceTrackChanges)
+        {
+            ApplyTrackedChangeCase(selection.Start, selection.End, kind);
+            return;
+        }
 
         ApplyRunFormattingToText(text => ChangeCase.Apply(text, kind));
     }
@@ -29112,6 +29165,17 @@ public sealed partial class DocumentView : Control
 
     private void FormatSelectedParagraphs(Func<ParagraphFormatting, ParagraphFormatting> transform)
     {
+        if (IsEditingLocked) return;
+        if (_nestedCaret is not null)
+        {
+            FormatNestedParagraphs(transform);
+            return;
+        }
+        if (HasCellParagraphTarget)
+        {
+            FormatCellParagraphs(transform);
+            return;
+        }
         if (_hfCaret is not null)
         {
             FormatHfParagraphs(p => p.Formatting = transform(p.Formatting));
@@ -29142,6 +29206,7 @@ public sealed partial class DocumentView : Control
 
     public void ToggleKeepWithNext()
     {
+        if (TryToggleCellParagraphFlag(f => f.KeepWithNext, (f, v) => f with { KeepWithNext = v })) return;
         if (_hfCaret is not null) { ToggleHfParagraphFlag(f => f.KeepWithNext, (f, v) => f with { KeepWithNext = v }); return; }
         if (!TryToggleShapeParagraphFlag(f => f.KeepWithNext, (f, v) => f with { KeepWithNext = v }))
             ApplySelectedParagraphFormatting(ParagraphEdits.ToggleKeepWithNext);
@@ -29149,6 +29214,7 @@ public sealed partial class DocumentView : Control
 
     public void ToggleKeepLinesTogether()
     {
+        if (TryToggleCellParagraphFlag(f => f.KeepLinesTogether, (f, v) => f with { KeepLinesTogether = v })) return;
         if (_hfCaret is not null) { ToggleHfParagraphFlag(f => f.KeepLinesTogether, (f, v) => f with { KeepLinesTogether = v }); return; }
         if (!TryToggleShapeParagraphFlag(f => f.KeepLinesTogether, (f, v) => f with { KeepLinesTogether = v }))
             ApplySelectedParagraphFormatting(ParagraphEdits.ToggleKeepLinesTogether);
@@ -29156,6 +29222,7 @@ public sealed partial class DocumentView : Control
 
     public void ToggleWidowControl()
     {
+        if (TryToggleCellParagraphFlag(f => f.WidowControl, (f, v) => f with { WidowControl = v, WidowControlIsSet = true })) return;
         if (_hfCaret is not null) { ToggleHfParagraphFlag(f => f.WidowControl, (f, v) => f with { WidowControl = v, WidowControlIsSet = true }); return; }
         if (!TryToggleShapeParagraphFlag(f => f.WidowControl,
                 (f, v) => f with { WidowControl = v, WidowControlIsSet = true }))
@@ -29164,6 +29231,7 @@ public sealed partial class DocumentView : Control
 
     public void SetParagraphBorder(ParagraphBorder? border)
     {
+        if (HasTableParagraphTarget) { FormatSelectedParagraphs(f => f with { Border = border }); return; }
         if (_hfCaret is not null) { FormatSelectedParagraphs(f => f with { Border = border }); return; }
         if (!TryFormatShapeParagraphs(f => f with { Border = border }))
             ApplySelectedParagraphFormatting(indices => ParagraphEdits.SetBorder(indices, border));
@@ -29171,6 +29239,8 @@ public sealed partial class DocumentView : Control
 
     public void ToggleParagraphBorder(string colorHex = "#000000", double widthPt = 0.5)
     {
+        if (TryToggleCellParagraphFlag(f => f.Border is not null,
+                (f, v) => f with { Border = v ? new ParagraphBorder(colorHex, widthPt) : null })) return;
         if (!TryToggleShapeParagraphFlag(f => f.Border is not null,
                 (f, v) => f with { Border = v ? new ParagraphBorder(colorHex, widthPt) : null }))
             ApplySelectedParagraphFormatting(indices => ParagraphEdits.ToggleBorder(indices, colorHex, widthPt));
@@ -29179,6 +29249,11 @@ public sealed partial class DocumentView : Control
     public void SetParagraphShading(string? colorHex, ShadingPattern pattern = ShadingPattern.Clear)
     {
         var color = string.IsNullOrWhiteSpace(colorHex) ? null : colorHex;
+        if (HasTableParagraphTarget)
+        {
+            FormatSelectedParagraphs(f => f with { ShadingColorHex = color, ShadingPattern = color is null ? ShadingPattern.Clear : pattern });
+            return;
+        }
         if (_hfCaret is not null)
         {
             FormatSelectedParagraphs(f => f with { ShadingColorHex = color, ShadingPattern = color is null ? ShadingPattern.Clear : pattern });
@@ -29192,6 +29267,8 @@ public sealed partial class DocumentView : Control
     public void ToggleParagraphShading(string? colorHex = "#FFF2CC")
     {
         var color = string.IsNullOrWhiteSpace(colorHex) ? null : colorHex;
+        if (TryToggleCellParagraphFlag(f => string.Equals(f.ShadingColorHex, color, StringComparison.OrdinalIgnoreCase),
+                (f, v) => f with { ShadingColorHex = v ? color : null, ShadingPattern = ShadingPattern.Clear })) return;
         if (!TryToggleShapeParagraphFlag(
                 f => string.Equals(f.ShadingColorHex, color, StringComparison.OrdinalIgnoreCase),
                 (f, v) => f with
@@ -29205,6 +29282,7 @@ public sealed partial class DocumentView : Control
     public void SetParagraphTabStops(IReadOnlyList<TabStop> tabStops)
     {
         ArgumentNullException.ThrowIfNull(tabStops);
+        if (HasTableParagraphTarget) { FormatSelectedParagraphs(f => f with { TabStops = tabStops.ToArray() }); return; }
         if (_hfCaret is not null) { FormatSelectedParagraphs(f => f with { TabStops = tabStops.ToArray() }); return; }
         if (!TryFormatShapeParagraphs(f => f with { TabStops = tabStops.ToArray() }))
             ApplySelectedParagraphFormatting(indices => ParagraphEdits.SetTabStops(indices, tabStops));
@@ -29307,7 +29385,7 @@ public sealed partial class DocumentView : Control
                 SuppressLineNumbersIsSet = true,
                 ContextualSpacing = contextualSpacing
             };
-        if (_hfCaret is not null) { FormatSelectedParagraphs(Transform); return; }
+        if (HasTableParagraphTarget || _hfCaret is not null) { FormatSelectedParagraphs(Transform); return; }
         if (TryFormatShapeParagraphs(Transform)) return;
         ApplySelectedParagraphFormatting(indices => ParagraphEdits.ApplyDialogFormatting(
             indices,
@@ -33678,71 +33756,54 @@ public sealed partial class DocumentView : Control
     /// </summary>
     private void ApplyRunFormattingToText(Func<string, string> textTransform)
     {
-        var sel = NormalizedSelection();
-        if (sel is { } s && s.Start.Block == s.End.Block)
+        if (IsEditingLocked)
+            return;
+
+        var commands = new List<IDocumentCommand>();
+
+        void AddParagraph(int index, Paragraph paragraph, int start, int end)
         {
-            // Single-block selection: transform only the selected character range.
-            var block = s.Start.Block;
-            if (_doc.Blocks[block] is not Paragraph p0 || !IsEditable(p0))
+            if (!IsEditable(paragraph))
                 return;
-            var a = s.Start.Offset;
-            var b = s.End.Offset;
-            _bus.Execute(new ReplaceParagraphRunsCommand(block, p =>
+
+            var cells = ParaCells(paragraph);
+            var from = Math.Clamp(start, 0, cells.Count);
+            var to = Math.Clamp(end, from, cells.Count);
+            if (to <= from)
+                return;
+
+            var original = new string(cells.Skip(from).Take(to - from).Select(c => c.Ch).ToArray());
+            var transformed = textTransform(original);
+            var length = Math.Min(original.Length, transformed.Length);
+            if (original.AsSpan(0, length).SequenceEqual(transformed.AsSpan(0, length)))
+                return;
+
+            commands.Add(new ReplaceParagraphRunsCommand(index, target =>
             {
-                var live = ParaCells(p);
-                var selectedText = new string(live.Skip(a).Take(b - a).Select(c => c.Ch).ToArray());
-                var transformed = textTransform(selectedText);
-                for (var i = 0; i < b - a && i < transformed.Length; i++)
-                    live[a + i] = live[a + i] with { Ch = transformed[i] };
-                SetRuns(p, live);
+                var live = ParaCells(target);
+                for (var i = 0; i < length && from + i < live.Count; i++)
+                    live[from + i] = live[from + i] with { Ch = transformed[i] };
+                SetRuns(target, live);
             }));
         }
-        else if (sel is { } ms && ms.Start.Block != ms.End.Block)
+
+        if (NormalizedSelection() is { } selection)
         {
-            // Multi-block selection: transform the selected portion of each paragraph in range.
-            // First block: from Start.Offset to end of paragraph.
-            // Interior blocks: entire paragraph.
-            // Last block: from start of paragraph to End.Offset.
-            for (var bi = ms.Start.Block; bi <= ms.End.Block && bi < _doc.Blocks.Count; bi++)
+            for (var index = selection.Start.Block; index <= selection.End.Block && index < _doc.Blocks.Count; index++)
             {
-                if (_doc.Blocks[bi] is not Paragraph para || !IsEditable(para))
-                    continue;
-
-                var blockIndex = bi; // capture for lambda
-                var isFirst = bi == ms.Start.Block;
-                var isLast  = bi == ms.End.Block;
-                var from    = isFirst ? ms.Start.Offset : 0;
-                // 'to' will be resolved inside the lambda against the live cell list length.
-                var toOffset = isLast ? ms.End.Offset : -1; // -1 = end of paragraph
-
-                _bus.Execute(new ReplaceParagraphRunsCommand(blockIndex, p =>
-                {
-                    var live = ParaCells(p);
-                    var effectiveTo = toOffset < 0 ? live.Count : Math.Min(toOffset, live.Count);
-                    var effectiveFrom = Math.Min(from, live.Count);
-                    if (effectiveTo <= effectiveFrom)
-                        return;
-                    var segText = new string(live.Skip(effectiveFrom).Take(effectiveTo - effectiveFrom).Select(c => c.Ch).ToArray());
-                    var transformed = textTransform(segText);
-                    for (var i = 0; i < effectiveTo - effectiveFrom && i < transformed.Length; i++)
-                        live[effectiveFrom + i] = live[effectiveFrom + i] with { Ch = transformed[i] };
-                    SetRuns(p, live);
-                }));
+                if (_doc.Blocks[index] is Paragraph paragraph)
+                    AddParagraph(index, paragraph,
+                        index == selection.Start.Block ? selection.Start.Offset : 0,
+                        index == selection.End.Block ? selection.End.Offset : int.MaxValue);
             }
         }
-        else if (CurrentParagraph() is { } paragraph && IsEditable(paragraph))
+        else if (CurrentParagraph() is { } paragraph)
         {
-            // No selection: transform the whole current paragraph.
-            _bus.Execute(new ReplaceParagraphRunsCommand(_caret.Block, p =>
-            {
-                var live = ParaCells(p);
-                var text = new string(live.Select(c => c.Ch).ToArray());
-                var transformed = textTransform(text);
-                for (var i = 0; i < live.Count && i < transformed.Length; i++)
-                    live[i] = live[i] with { Ch = transformed[i] };
-                SetRuns(p, live);
-            }));
+            // Keep the private helper's caret-paragraph fallback for callers without a range.
+            AddParagraph(_caret.Block, paragraph, 0, int.MaxValue);
         }
+
+        DocumentUndoGroupExecutor.Execute(_bus, commands, "Change Case");
     }
 
     /// <summary>Cycles text case: lower → Title Case → UPPER → lower.</summary>
@@ -33802,6 +33863,7 @@ public sealed partial class DocumentView : Control
 
     private void ApplyRunFormatting(Func<RunFormatting, RunFormatting> transform)
     {
+        if (IsEditingLocked) return;
         if ((_cellCaret is not null || SelectedCellRange is not null) && _nestedCaret is null)
         {
             ApplyCellRunFormatting(transform);
@@ -33817,6 +33879,13 @@ public sealed partial class DocumentView : Control
         if (CurrentShapeTextSelection is not null)
         {
             ApplyShapeTextFormatting(transform);
+            return;
+        }
+        if (_shapeCaret is { } shapeCaret)
+        {
+            if (TryGetShapeTextRun(shapeCaret.BlockIndex, shapeCaret.RunIndex, shapeCaret.TextParagraphIndex,
+                    shapeCaret.TextRunIndex, out var run, _activeShapeTextChildPath) && IsShapeTextRunEditable(run))
+                _pendingShapeRunFmt = transform(_pendingShapeRunFmt ?? run.Formatting);
             return;
         }
 
@@ -33836,8 +33905,9 @@ public sealed partial class DocumentView : Control
         }
     }
 
-    private void ToggleRunFlag(Func<RunFormatting, bool> get, Func<RunFormatting, bool, RunFormatting> set)
+    private void ToggleRunFlag(Func<RunFormatting, bool> get, Func<RunFormatting, bool, RunFormatting> set, bool caretOnly = false)
     {
+        if (IsEditingLocked) return;
         if ((_cellCaret is not null || SelectedCellRange is not null) && _nestedCaret is null)
         {
             var ranges = CellFormattingRanges();
@@ -33879,6 +33949,16 @@ public sealed partial class DocumentView : Control
         }
         if (ToggleNestedFormatting(get, set))
             return;
+        if (_shapeCaret is { } collapsedShape && CurrentShapeTextSelection is null)
+        {
+            if (TryGetShapeTextRun(collapsedShape.BlockIndex, collapsedShape.RunIndex, collapsedShape.TextParagraphIndex,
+                    collapsedShape.TextRunIndex, out var run, _activeShapeTextChildPath) && IsShapeTextRunEditable(run))
+            {
+                var formatting = _pendingShapeRunFmt ?? run.Formatting;
+                _pendingShapeRunFmt = set(formatting, !get(formatting));
+            }
+            return;
+        }
         if (CurrentShapeTextSelection is { } shapeSelection)
         {
             if (_shapeCaret is not { } shapeCaret
@@ -33930,7 +34010,7 @@ public sealed partial class DocumentView : Control
             var caretFmt = _pendingRunFmt ?? ActiveFormatting(paragraph, _caret.Offset);
             var cells = ParaCells(paragraph);
             // Toggle: if ALL existing cells plus pending have the flag set → clear; else → set.
-            var allSetNow = get(caretFmt) && AllSet(cells, 0, cells.Count, get);
+            var allSetNow = get(caretFmt) && (caretOnly || AllSet(cells, 0, cells.Count, get));
             var newValue = !allSetNow;
             _pendingRunFmt = set(caretFmt, newValue);
             // No _bus.Execute here — existing paragraph text is NOT changed.

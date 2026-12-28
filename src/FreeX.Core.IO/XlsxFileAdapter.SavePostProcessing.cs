@@ -1127,11 +1127,71 @@ public sealed partial class XlsxFileAdapter
                     sharedItemsElement.Add(new XElement(workbookNs + kind.ToString(), new XAttribute("v", sharedItems[itemIndex])));
                     changed = true;
                 }
+
+                // The count attribute must match the items written; a stale count="3" over four items
+                // is a cache Excel has to repair.
+                if (sharedItemsElement.Attribute("count") is not null)
+                    sharedItemsElement.SetAttributeValue("count", sharedItems.Count.ToString(CultureInfo.InvariantCulture));
+            }
+
+            // After a refresh, the preserved records are the data as it was when the file was opened, so
+            // a pivot refreshed over an added row would save a cache without that row. Write the live
+            // records (values inline, so they don't depend on sharedItems order) and their count.
+            if (cache.RefreshedSinceLoad &&
+                RewritePreservedPivotCacheRecords(archive, cachePath, cache, workbook, root, workbookNs))
+            {
+                changed = true;
             }
 
             if (changed)
                 XlsxPackageXmlEditor.ReplaceXml(archive, cachePath, cacheXml);
         }
+    }
+
+    private static bool RewritePreservedPivotCacheRecords(
+        ZipArchive archive,
+        string cachePath,
+        PivotCacheModel cache,
+        Workbook workbook,
+        XElement cacheRoot,
+        XNamespace workbookNs)
+    {
+        if (cache.SourceType is not (PivotCacheSourceType.Table or PivotCacheSourceType.WorksheetRange) ||
+            !string.IsNullOrEmpty(cache.RawRecordsXml) ||
+            cache.Fields.Any(field => !field.IsDatabaseField) ||
+            cacheRoot.Attribute("saveData") is { Value: "0" or "false" })
+        {
+            return false;
+        }
+
+        var relsEntry = archive.GetEntry(XlsxPackagePath.GetRelationshipPartPath(cachePath));
+        if (relsEntry is null)
+            return false;
+
+        XNamespace packageRelNs = "http://schemas.openxmlformats.org/package/2006/relationships";
+        var recordsRelationship = XlsxPackageXmlEditor.LoadXml(relsEntry).Root?
+            .Elements(packageRelNs + "Relationship")
+            .FirstOrDefault(relationship =>
+                string.Equals(
+                    relationship.Attribute("Type")?.Value,
+                    "http://schemas.openxmlformats.org/officeDocument/2006/relationships/pivotCacheRecords",
+                    StringComparison.OrdinalIgnoreCase) &&
+                relationship.Attribute("TargetMode") is null);
+        var target = recordsRelationship?.Attribute("Target")?.Value;
+        if (string.IsNullOrWhiteSpace(target))
+            return false;
+
+        var recordsPath = XlsxPackagePath.ResolveRelationshipTarget(cachePath, target);
+        if (archive.GetEntry(recordsPath) is null)
+            return false;
+
+        var (records, recordCount) = XlsxPivotTableWriter.ToPivotCacheRecordsXml(cache, workbook, workbookNs);
+        if (recordCount == 0)
+            return false;
+
+        XlsxPackageXmlEditor.ReplaceXml(archive, recordsPath, records);
+        cacheRoot.SetAttributeValue("recordCount", recordCount.ToString(CultureInfo.InvariantCulture));
+        return true;
     }
 
     // Falls back to inferring a shared item's native element name from the field's type flags when
@@ -1144,8 +1204,9 @@ public sealed partial class XlsxFileAdapter
     // defaulting to true when omitted (mirrors XlsxPivotTableReader.cs's ReadGrandTotal).
     private static bool RewritePreservedPivotGrandTotals(XElement root, PivotTableModel pivot)
     {
-        var changed = SetPreservedBoolAttribute(root, "rowGrandTotals", pivot.ShowRowGrandTotals, defaultValue: true);
-        changed |= SetPreservedBoolAttribute(root, "colGrandTotals", pivot.ShowColumnGrandTotals, defaultValue: true);
+        // rowGrandTotals is the bottom Grand Total row, colGrandTotals the right-hand column (see XlsxPivotTableWriter).
+        var changed = SetPreservedBoolAttribute(root, "rowGrandTotals", pivot.ShowColumnGrandTotals, defaultValue: true);
+        changed |= SetPreservedBoolAttribute(root, "colGrandTotals", pivot.ShowRowGrandTotals, defaultValue: true);
         return changed;
     }
 

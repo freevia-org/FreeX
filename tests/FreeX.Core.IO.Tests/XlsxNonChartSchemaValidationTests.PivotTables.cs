@@ -195,8 +195,9 @@ public sealed partial class XlsxNonChartSchemaValidationTests
         pivotTable.Attribute("showColumnGrandTotals").Should().BeNull();
         pivotTable.Attribute("repeatItemLabels").Should().BeNull();
         pivotTable.Attribute("blankLineAfterItems").Should().BeNull();
-        pivotTable.Attribute("rowGrandTotals")!.Value.Should().Be("0");
-        pivotTable.Attribute("colGrandTotals")!.Value.Should().Be("1");
+        // Legacy showRowGrandTotals (the right-hand Grand Total column) becomes Excel's colGrandTotals.
+        pivotTable.Attribute("colGrandTotals")!.Value.Should().Be("0");
+        pivotTable.Attribute("rowGrandTotals")!.Value.Should().Be("1");
 
         saved.Position = 0;
         var reloaded = adapter.Load(saved);

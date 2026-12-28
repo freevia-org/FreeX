@@ -905,6 +905,8 @@
                                                              VerticalContentAlignment="Center"
                                                              AutomationProperties.Name="{local:Loc Key=MainWindow_AutomationName_RenameSheetTab}"
                                                              AutomationProperties.AutomationId="SheetTabRenameEditor"
+                                                             IsVisibleChanged="SheetTabRenameEditor_IsVisibleChanged"
+                                                             Loaded="SheetTabRenameEditor_Loaded"
                                                              PreviewKeyDown="SheetTabRenameEditor_PreviewKeyDown"/>
                                                 </Grid>
                                             </Grid>

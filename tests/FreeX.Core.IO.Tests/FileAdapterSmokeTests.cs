@@ -21455,8 +21455,10 @@ public partial class FileAdapterSmokeTests
             pivotXml.ToString().Should().Contain("sortType=\"descending\"");
             pivotXml.ToString().Should().Contain("autoSortScope");
             // OOXML grand-total attributes are rowGrandTotals / colGrandTotals (no showGrandTotals).
-            pivotXml.ToString().Should().Contain("rowGrandTotals=\"0\"");
-            pivotXml.ToString().Should().Contain("colGrandTotals=\"1\"");
+            // As Excel writes them, colGrandTotals is the right-hand Grand Total column (FreeX
+            // ShowRowGrandTotals, off here) and rowGrandTotals the bottom Grand Total row.
+            pivotXml.ToString().Should().Contain("colGrandTotals=\"0\"");
+            pivotXml.ToString().Should().Contain("rowGrandTotals=\"1\"");
             // repeatItemLabels has no base-schema home, so it is persisted in the FreeX tableProps extension.
             pivotXml.ToString().Should().Contain("{FREEX-PIVOT-TABLE-EXT}");
             pivotXml.ToString().Should().Contain("repeatItemLabels=\"0\"");

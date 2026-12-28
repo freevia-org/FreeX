@@ -296,8 +296,9 @@ internal static partial class XlsxExcelCompatibilityNormalizer
                 continue;
 
             var pivotTableChanged = false;
-            pivotTableChanged |= NormalizeLegacyGrandTotalAttribute(root, "showRowGrandTotals", "rowGrandTotals");
-            pivotTableChanged |= NormalizeLegacyGrandTotalAttribute(root, "showColumnGrandTotals", "colGrandTotals");
+            // Legacy FreeX showRowGrandTotals was the right-hand Grand Total column, which Excel calls colGrandTotals.
+            pivotTableChanged |= NormalizeLegacyGrandTotalAttribute(root, "showRowGrandTotals", "colGrandTotals");
+            pivotTableChanged |= NormalizeLegacyGrandTotalAttribute(root, "showColumnGrandTotals", "rowGrandTotals");
             pivotTableChanged |= NormalizeLegacyGrandTotalAttribute(root, "showGrandTotals", "rowGrandTotals");
             pivotTableChanged |= NormalizeLegacyGrandTotalAttribute(root, "showGrandTotals", "colGrandTotals");
             pivotTableChanged |= RemoveAttribute(root, "showGrandTotals");
