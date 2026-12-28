@@ -110,7 +110,7 @@ public sealed class MhtmlFileAdapter : IDocumentFileAdapter
             var part = new MimePart(type, subtype)
             {
                 ContentId = image.ContentId,
-                Content = new MimeContent(new MemoryStream(image.Bytes), ContentEncoding.Default),
+                Content = new MimeContent(new MemoryStream(image.Bytes), ContentEncoding.Unspecified),
                 ContentDisposition = new ContentDisposition(ContentDisposition.Inline),
                 ContentTransferEncoding = ContentEncoding.Base64,
                 FileName = $"{image.ContentId.Split('@')[0]}.{image.Extension}",
