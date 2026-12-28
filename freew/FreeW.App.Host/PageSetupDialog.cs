@@ -53,6 +53,7 @@ internal sealed partial class PageSetupDialog : Free.Shared.Ribbon.Wpf.DialogWin
     private readonly ComboBox _sectionStart;
     private readonly CheckBox _differentFirstPage;
     private readonly CheckBox _differentOddEven;
+    private readonly CheckBox _suppressEndnotes;
     private readonly TextBox _headerDistance;
     private readonly TextBox _footerDistance;
     private readonly ComboBox _vAlign;
@@ -112,6 +113,7 @@ internal sealed partial class PageSetupDialog : Free.Shared.Ribbon.Wpf.DialogWin
         _sectionStart = Combo(PageSetupDialogPlanner.SectionStartNames.ToArray(), state.SectionStartIndex);
         _differentFirstPage = new CheckBox { Content = surface.LayoutToggles[0].Label, IsChecked = state.DifferentFirstPage };
         _differentOddEven = new CheckBox { Content = surface.LayoutToggles[1].Label, IsChecked = state.DifferentOddEvenPages, Margin = ToThickness(metrics.SecondCheckMargin) };
+        _suppressEndnotes = new CheckBox { Content = surface.LayoutToggles[2].Label, IsChecked = state.SuppressEndnotes, Margin = ToThickness(metrics.SecondCheckMargin) };
         _headerDistance = NumberBox(state.HeaderDistanceText);
         _footerDistance = NumberBox(state.FooterDistanceText);
         _vAlign = Combo(PageSetupDialogPlanner.VerticalAlignmentNames.ToArray(), state.VerticalAlignmentIndex);
@@ -152,6 +154,7 @@ internal sealed partial class PageSetupDialog : Free.Shared.Ribbon.Wpf.DialogWin
         var checks = new StackPanel { Margin = new Thickness(0, metrics.CheckGroupTopSpacing, 0, 0) };
         checks.Children.Add(_differentFirstPage);
         checks.Children.Add(_differentOddEven);
+        checks.Children.Add(_suppressEndnotes);
         stack.Children.Add(checks);
 
         var launchers = new StackPanel
@@ -343,6 +346,7 @@ internal sealed partial class PageSetupDialog : Free.Shared.Ribbon.Wpf.DialogWin
     int IPageSetupDialogControlSource.SectionStartIndex => _sectionStart.SelectedIndex;
     bool IPageSetupDialogControlSource.DifferentFirstPage => _differentFirstPage.IsChecked == true;
     bool IPageSetupDialogControlSource.DifferentOddEvenPages => _differentOddEven.IsChecked == true;
+    bool IPageSetupDialogControlSource.SuppressEndnotes => _suppressEndnotes.IsChecked == true;
     string? IPageSetupDialogControlSource.HeaderDistanceText => _headerDistance.Text;
     string? IPageSetupDialogControlSource.FooterDistanceText => _footerDistance.Text;
     int IPageSetupDialogControlSource.VerticalAlignmentIndex => _vAlign.SelectedIndex;

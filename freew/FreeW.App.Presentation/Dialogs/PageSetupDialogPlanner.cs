@@ -67,6 +67,7 @@ public enum PageSetupDialogToggleKind
 {
     DifferentFirstPage,
     DifferentOddEvenPages,
+    SuppressEndnotes,
 }
 
 public sealed record PageSetupDialogRowSpec(PageSetupDialogControlKind Kind, string Label);
@@ -173,7 +174,8 @@ public sealed record PageSetupInitialState(
     string HeaderDistanceText,
     string FooterDistanceText,
     int VerticalAlignmentIndex,
-    int GutterPositionIndex = 0);
+    int GutterPositionIndex = 0,
+    bool SuppressEndnotes = false);
 
 public sealed record PageSetupDialogInput(
     string? MarginTopText,
@@ -195,7 +197,8 @@ public sealed record PageSetupDialogInput(
     bool UseSelectedPaperPreset,
     PageSetupGeometryMode GeometryMode,
     PageSetupValidationProfile ValidationProfile,
-    int GutterPositionIndex = 0);
+    int GutterPositionIndex = 0,
+    bool SuppressEndnotes = false);
 
 public sealed record PageSetupDialogResult(
     double MarginTopPt,
@@ -213,7 +216,8 @@ public sealed record PageSetupDialogResult(
     double HeaderDistancePt,
     double FooterDistancePt,
     PageVerticalAlignment VerticalAlignment,
-    bool GutterAtTop = false);
+    bool GutterAtTop = false,
+    bool SuppressEndnotes = false);
 
 public interface IPageSetupDialogControlSource
 {
@@ -234,6 +238,7 @@ public interface IPageSetupDialogControlSource
     string? HeaderDistanceText { get; }
     string? FooterDistanceText { get; }
     int VerticalAlignmentIndex { get; }
+    bool SuppressEndnotes => false;
 }
 
 public sealed record PageSetupDialogControlState(
@@ -253,7 +258,8 @@ public sealed record PageSetupDialogControlState(
     bool DifferentOddEvenPages,
     string? HeaderDistanceText,
     string? FooterDistanceText,
-    int VerticalAlignmentIndex);
+    int VerticalAlignmentIndex,
+    bool SuppressEndnotes = false);
 
 public sealed record PageSetupDialogEnabledState(
     bool WidthEnabled,
@@ -378,7 +384,8 @@ public sealed class PageSetupDialogSession
             source.DifferentOddEvenPages,
             source.HeaderDistanceText,
             source.FooterDistanceText,
-            source.VerticalAlignmentIndex);
+            source.VerticalAlignmentIndex,
+            source.SuppressEndnotes);
     }
 
     public PageSetupDialogAcceptance PlanAcceptance(
@@ -411,7 +418,8 @@ public sealed class PageSetupDialogSession
             _validation.UseSelectedPaperPreset,
             _validation.GeometryMode,
             _validation.ValidationProfile,
-            state.GutterPositionIndex);
+            state.GutterPositionIndex,
+            state.SuppressEndnotes);
 
         return PageSetupDialogPlanner.TryBuildResultCore(
             input,
@@ -461,6 +469,7 @@ public static class PageSetupDialogPlanner
     public const string FooterDistanceLabel = "Footer from edge (pt):";
     public const string DifferentFirstPageLabel = "Different first page";
     public const string DifferentOddEvenLabel = "Different odd and even";
+    public const string SuppressEndnotesLabel = "Suppress endnotes";
     public const string LineNumbersLabel = "Line Numbers\u2026";
     public const string BordersLabel = "Borders\u2026";
     public const string OkButton = "OK";
@@ -511,6 +520,7 @@ public static class PageSetupDialogPlanner
         [
             new(PageSetupDialogToggleKind.DifferentFirstPage, DifferentFirstPageLabel),
             new(PageSetupDialogToggleKind.DifferentOddEvenPages, DifferentOddEvenLabel),
+            new(PageSetupDialogToggleKind.SuppressEndnotes, SuppressEndnotesLabel),
         ],
         [
             new(PageSetupDialogFollowUp.LineNumbers, LineNumbersLabel),
@@ -594,7 +604,8 @@ public static class PageSetupDialogPlanner
                 page.FooterDistancePt > 0 ? page.FooterDistancePt : DefaultFooterDistancePt,
                 culture),
             VerticalAlignmentIndex: Math.Max(0, IndexOf(VerticalAlignmentValues, page.VerticalAlignment)),
-            GutterPositionIndex: page.GutterAtTop ? 1 : 0);
+            GutterPositionIndex: page.GutterAtTop ? 1 : 0,
+            SuppressEndnotes: page.SuppressEndnotes);
     }
 
     public static int PaperIndexFor(
@@ -740,7 +751,8 @@ public static class PageSetupDialogPlanner
             HeaderDistancePt: headerDistance,
             FooterDistancePt: footerDistance,
             VerticalAlignment: ValueAtOrDefault(VerticalAlignmentValues, input.VerticalAlignmentIndex),
-            GutterAtTop: input.GutterPositionIndex == 1);
+            GutterAtTop: input.GutterPositionIndex == 1,
+            SuppressEndnotes: input.SuppressEndnotes);
         return true;
     }
 
@@ -760,6 +772,7 @@ public static class PageSetupDialogPlanner
         page.WidthPt = result.WidthPt;
         page.HeightPt = result.HeightPt;
         page.DifferentFirstPage = result.DifferentFirstPage;
+        page.SuppressEndnotes = result.SuppressEndnotes;
         page.DifferentOddEvenPages = result.DifferentOddEvenPages;
         page.HeaderDistancePt = result.HeaderDistancePt;
         page.FooterDistancePt = result.FooterDistancePt;
