@@ -263,6 +263,20 @@ public sealed class FindReplaceDialogSession
 
     public FindReplaceGoToExecutionPlan? PlanGoTo(
         FindReplaceGoToTarget? target,
+        TextDocument document)
+    {
+        if (!FindReplaceDialogPlanner.IsCurrentGoToTarget(target, document))
+        {
+            if (target?.Kind == FindReplaceGoToTargetKind.Bookmark)
+                SetStatus("Bookmark is no longer available.");
+            return null;
+        }
+
+        return PlanGoTo(target, document.Blocks.Count);
+    }
+
+    public FindReplaceGoToExecutionPlan? PlanGoTo(
+        FindReplaceGoToTarget? target,
         int blockCount)
     {
         var plan = FindReplaceDialogPlanner.PlanGoTo(target, blockCount);
