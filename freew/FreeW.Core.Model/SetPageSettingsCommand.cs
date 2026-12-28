@@ -60,6 +60,8 @@ public sealed class SetPageSettingsCommand : IDocumentCommand
     /// </summary>
     public static void CopyTo(PageSettings src, PageSettings dst)
     {
+        dst.FootnoteNumbering = src.FootnoteNumbering;
+        dst.EndnoteNumbering = src.EndnoteNumbering;
         dst.WidthPt = src.WidthPt;
         dst.HeightPt = src.HeightPt;
         dst.Landscape = src.Landscape;

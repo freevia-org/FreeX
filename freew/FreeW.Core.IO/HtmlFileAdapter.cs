@@ -380,6 +380,14 @@ public sealed class HtmlFileAdapter : IDocumentFileAdapter
                 "alpha-lower" => NoteNumberFormat.LowerLetter,
                 "alpha-upper" => NoteNumberFormat.UpperLetter,
                 "chicago" or "symbol" => NoteNumberFormat.Chicago,
+                "decimal-leading-zero" => NoteNumberFormat.DecimalZero,
+                "hexadecimal" => NoteNumberFormat.Hex,
+                "ordinal" => NoteNumberFormat.Ordinal,
+                "number-in-dash" => NoteNumberFormat.NumberInDash,
+                "none" => NoteNumberFormat.None,
+                "fullwidth-decimal" => NoteNumberFormat.DecimalFullWidth,
+                "devanagari" => NoteNumberFormat.HindiNumbers,
+                "thai-numeric" => NoteNumberFormat.ThaiNumbers,
                 _ => NoteNumberFormat.Decimal
             };
         }
@@ -446,6 +454,14 @@ public sealed class HtmlFileAdapter : IDocumentFileAdapter
                 NoteNumberFormat.LowerLetter => "alpha-lower",
                 NoteNumberFormat.UpperLetter => "alpha-upper",
                 NoteNumberFormat.Chicago => "chicago",
+                NoteNumberFormat.DecimalZero => "decimal-leading-zero",
+                NoteNumberFormat.Hex => "hexadecimal",
+                NoteNumberFormat.Ordinal => "ordinal",
+                NoteNumberFormat.NumberInDash => "number-in-dash",
+                NoteNumberFormat.None => "none",
+                NoteNumberFormat.DecimalFullWidth => "fullwidth-decimal",
+                NoteNumberFormat.HindiNumbers => "devanagari",
+                NoteNumberFormat.ThaiNumbers => "thai-numeric",
                 _ => "arabic"
             };
             css.Append("  mso-").Append(kind).Append("-numbering-style:").Append(style).AppendLine(";");
@@ -1597,7 +1613,7 @@ td, th { border: 1px solid #777; padding: 3pt 5pt; vertical-align: top; }
                             {
                                 labels[key] = FormatNoteMarker(
                                     footnoteSequence++,
-                                    document.FootnoteNumbering.NumberFormat);
+                                    document.FootnoteNumbering);
                             }
                         }
                     }
@@ -1621,7 +1637,7 @@ td, th { border: 1px solid #777; padding: 3pt 5pt; vertical-align: top; }
                             {
                                 labels[key] = FormatNoteMarker(
                                     endnoteSequence++,
-                                    document.EndnoteNumbering.NumberFormat);
+                                    document.EndnoteNumbering);
                             }
                         }
                     }
@@ -1679,7 +1695,7 @@ td, th { border: 1px solid #777; padding: 3pt 5pt; vertical-align: top; }
         foreach (var id in noteIds.OrderBy(id => id))
         {
             var key = new HtmlNoteKey(endnote, id);
-            labels.TryAdd(key, FormatNoteMarker(sequence, numbering.NumberFormat));
+            labels.TryAdd(key, FormatNoteMarker(sequence, numbering));
             sequence++;
         }
     }
@@ -1692,48 +1708,8 @@ td, th { border: 1px solid #777; padding: 3pt 5pt; vertical-align: top; }
             ? label
             : id.ToString(CultureInfo.InvariantCulture);
 
-    private static string FormatNoteMarker(int value, NoteNumberFormat format)
-    {
-        var number = Math.Max(1, value);
-        return format switch
-        {
-            NoteNumberFormat.LowerRoman => ToRoman(number).ToLowerInvariant(),
-            NoteNumberFormat.UpperRoman => ToRoman(number),
-            NoteNumberFormat.LowerLetter => ToLetter(number, lower: true),
-            NoteNumberFormat.UpperLetter => ToLetter(number, lower: false),
-            NoteNumberFormat.Chicago => ToChicago(number),
-            _ => number.ToString(CultureInfo.InvariantCulture)
-        };
-    }
-
-    // Past 3999 a roman numeral has no classic form; like a browser's `list-style-type: upper-roman`
-    // (CSS counter-style range 1..3999, decimal fallback) -- and like the .docx-side
-    // NoteNumberFormatter -- the marker degrades to the plain decimal number instead of printing a
-    // wrong clamped "MMMCMXCIX".
-    private static string ToRoman(int value) =>
-        Free.Shared.IO.NumeralFormatter.TryToRoman(value, upper: true, out var roman)
-            ? roman
-            : value.ToString(CultureInfo.InvariantCulture);
-
-    private static string ToLetter(int value, bool lower) =>
-        Free.Shared.IO.NumeralFormatter.TryToBijectiveLetters(value, upper: !lower, out var letters)
-            ? letters
-            : value.ToString(CultureInfo.InvariantCulture);
-
-    private static string ToChicago(int value)
-    {
-        // A Chicago numeral repeats its symbol once per full cycle, so its length grows linearly with
-        // the value -- note 2,000,000,000 is a 500,000,000-character string. ToRoman above already
-        // clamps at 3999 for the same reason; match it here (see NoteNumberFormatter for the measured
-        // numbers).
-        if (value > 3999)
-            return value.ToString(CultureInfo.InvariantCulture);
-
-        string[] symbols = ["*", "\u2020", "\u2021", "\u00A7"];
-        var symbol = symbols[(value - 1) % symbols.Length];
-        var repeat = (value - 1) / symbols.Length + 1;
-        return string.Concat(Enumerable.Repeat(symbol, repeat));
-    }
+    private static string FormatNoteMarker(int value, NoteNumberingOptions options) =>
+        NoteNumberFormatter.Format(value, options);
 
     private static void WriteNoteStores(
         StringBuilder sb,

@@ -10,6 +10,8 @@ public static class NoteNumberFormatter
     public static string Format(int value, NoteNumberingOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
+        if (options.FormatSource?.Format is { Length: > 0 and <= 32 } pattern && pattern.All(c => c == '0'))
+            return Math.Max(1, value).ToString("D" + pattern.Length, CultureInfo.InvariantCulture);
         return Format(value, options.NumberFormat);
     }
 
@@ -23,8 +25,36 @@ public static class NoteNumberFormatter
             NoteNumberFormat.LowerLetter => ToLetter(normalized, lower: true),
             NoteNumberFormat.UpperLetter => ToLetter(normalized, lower: false),
             NoteNumberFormat.Chicago => ToChicago(normalized),
+            NoteNumberFormat.DecimalZero => normalized.ToString("D2", CultureInfo.InvariantCulture),
+            NoteNumberFormat.Hex => normalized.ToString("X", CultureInfo.InvariantCulture),
+            NoteNumberFormat.Ordinal => ToOrdinal(normalized),
+            NoteNumberFormat.NumberInDash => "-" + normalized.ToString(CultureInfo.InvariantCulture) + "-",
+            NoteNumberFormat.None => string.Empty,
+            NoteNumberFormat.DecimalFullWidth => MapDigits(normalized, '\uFF10'),
+            NoteNumberFormat.HindiNumbers => MapDigits(normalized, '\u0966'),
+            NoteNumberFormat.ThaiNumbers => MapDigits(normalized, '\u0E50'),
             _ => normalized.ToString(CultureInfo.InvariantCulture)
         };
+    }
+
+    private static string MapDigits(int value, char zero)
+    {
+        var digits = value.ToString(CultureInfo.InvariantCulture).ToCharArray();
+        for (var i = 0; i < digits.Length; i++)
+            digits[i] = (char)(zero + digits[i] - '0');
+        return new string(digits);
+    }
+
+    private static string ToOrdinal(int value)
+    {
+        var suffix = value % 100 is 11 or 12 or 13 ? "th" : (value % 10) switch
+        {
+            1 => "st",
+            2 => "nd",
+            3 => "rd",
+            _ => "th"
+        };
+        return value.ToString(CultureInfo.InvariantCulture) + suffix;
     }
 
     /// <summary>

@@ -4,6 +4,26 @@ namespace FreeW.Core.IO.Tests;
 
 public class HtmlMhtmlRoundTripTests
 {
+    [Theory]
+    [InlineData(NoteNumberFormat.DecimalZero)]
+    [InlineData(NoteNumberFormat.Hex)]
+    [InlineData(NoteNumberFormat.Ordinal)]
+    [InlineData(NoteNumberFormat.NumberInDash)]
+    [InlineData(NoteNumberFormat.None)]
+    [InlineData(NoteNumberFormat.DecimalFullWidth)]
+    [InlineData(NoteNumberFormat.HindiNumbers)]
+    [InlineData(NoteNumberFormat.ThaiNumbers)]
+    public void FullHtml_RoundTripsAdditionalNoteFormats(NoteNumberFormat format)
+    {
+        var document = TextDocument.CreateEmpty();
+        document.FootnoteNumbering.NumberFormat = format;
+        using var stream = new MemoryStream();
+        var adapter = HtmlFileAdapter.WebPage();
+        adapter.Save(document, stream);
+        stream.Position = 0;
+        adapter.Load(stream).FootnoteNumbering.NumberFormat.Should().Be(format);
+    }
+
     [Fact]
     public void Html_RoundTripsModelledStructuralSubset()
     {

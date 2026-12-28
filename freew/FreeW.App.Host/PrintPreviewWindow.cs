@@ -1111,6 +1111,8 @@ internal sealed class HeaderFooterPaginator(
     bool changedLineRules = false) : DocumentPaginator
 {
     private bool? _requiresDedicatedEndnotePage;
+    private IReadOnlyList<int>? _styleReferencePages;
+    private bool _styleReferencePagesComputed;
 
     public override bool IsPageCountValid => inner.IsPageCountValid;
     public override int PageCount => inner.PageCount + (RequiresDedicatedEndnotePage ? 1 : 0);
@@ -1121,6 +1123,8 @@ internal sealed class HeaderFooterPaginator(
         {
             inner.PageSize = value;
             _requiresDedicatedEndnotePage = null;
+            _styleReferencePagesComputed = false;
+            _styleReferencePages = null;
         }
     }
     public override IDocumentPaginatorSource Source => inner.Source;
@@ -2128,6 +2132,35 @@ internal sealed class HeaderFooterPaginator(
 
     private readonly Dictionary<HeaderFooter, HeaderFooterBandMetrics> _bandMetrics = [];
 
+    // Match the single-flow PAGEREF mapping: the renderer can expand one model block
+    // into several flow blocks. Unknown/unmapped blocks must not be assigned to page zero.
+    internal IReadOnlyList<int>? StyleReferencePages()
+    {
+        if (_styleReferencePagesComputed)
+            return _styleReferencePages;
+        _styleReferencePagesComputed = true;
+        if (inner is not DynamicDocumentPaginator paginator || inner.Source is not FlowDocument flow)
+            return null;
+        try
+        {
+            paginator.ComputePageCount();
+            var blocks = flow.Blocks.ToArray();
+            var rendered = PaginationEngine.MapModelBlocksToRenderedBlocks(model, blocks.Length);
+            var count = Math.Max(1, paginator.PageCount);
+            _styleReferencePages = Enumerable.Range(0, model.Blocks.Count).Select(i =>
+            {
+                var index = rendered is null ? i : rendered[i];
+                return index >= 0 && index < blocks.Length
+                    ? paginator.GetPageNumber(blocks[index].ContentStart) : -1;
+            }).Select(p => p >= 0 && p < count ? p : -1).ToArray();
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or NotSupportedException)
+        {
+            // The resolver keeps the cached value when the paginator cannot supply an assignment.
+        }
+        return _styleReferencePages;
+    }
+
     /// <summary>
     /// Composites the header into the top of the sheet at the section's "Header from edge" distance and
     /// the footer so that its last line ends at "Footer from edge" above the bottom of the sheet. Each is
@@ -2152,7 +2185,9 @@ internal sealed class HeaderFooterPaginator(
         var context = new HeaderFooterBandContext(
             logicalPageNumber,
             FreeW.App.Presentation.Dialogs.PageNumberFormatDialogPlanner.FormatPageNumber(logicalPageNumber, page.PageNumberFormat),
-            Math.Max(1, PageCount));
+            Math.Max(1, PageCount),
+            PhysicalPageIndex: zeroBasedPageNumber,
+            BlockPageIndices: StyleReferencePages());
         var maxHeight = HeaderFooterBandRenderer.MaxBandHeightDip(page);
         // Different-first-page and different-odd-and-even select the slot per page, as in Word; a
         // selected slot that is absent prints nothing rather than falling back to the default one.
@@ -2164,7 +2199,7 @@ internal sealed class HeaderFooterPaginator(
 
         if (slots.Header is { IsEmpty: false } header)
         {
-            var metrics = ResolveBandMetrics(header, isHeader: true, contentWidth, maxHeight);
+            var metrics = ResolveBandMetrics(header, isHeader: true, contentWidth, maxHeight, context);
             var origin = new Point(marginLeft, HeaderFooterBandRenderer.HeaderDistanceDip(page));
             if (HeaderFooterBandRenderer.Render(model, header, true, context, contentWidth, metrics, maxHeight, page, origin) is { } band)
             {
@@ -2175,7 +2210,7 @@ internal sealed class HeaderFooterPaginator(
 
         if (slots.Footer is { IsEmpty: false } footer)
         {
-            var metrics = ResolveBandMetrics(footer, isHeader: false, contentWidth, maxHeight);
+            var metrics = ResolveBandMetrics(footer, isHeader: false, contentWidth, maxHeight, context);
             var top = size.Height - HeaderFooterBandRenderer.FooterDistanceDip(page) - metrics.HeightDip;
             var origin = new Point(marginLeft, Math.Max(0, top));
             if (HeaderFooterBandRenderer.Render(model, footer, false, context, contentWidth, metrics, maxHeight, page, origin) is { } band)
@@ -2186,8 +2221,12 @@ internal sealed class HeaderFooterPaginator(
         }
     }
 
-    private HeaderFooterBandMetrics ResolveBandMetrics(HeaderFooter slot, bool isHeader, double contentWidth, double maxHeight)
+    private HeaderFooterBandMetrics ResolveBandMetrics(
+        HeaderFooter slot, bool isHeader, double contentWidth, double maxHeight, HeaderFooterBandContext context)
     {
+        if (context.BlockPageIndices is not null && slot.Paragraphs.Any(p =>
+                p.Runs.Any(r => r.ComplexField?.Keyword == "STYLEREF")))
+            return HeaderFooterBandRenderer.Measure(model, slot, isHeader, contentWidth, maxHeight, fieldContext: context);
         if (!_bandMetrics.TryGetValue(slot, out var metrics))
             _bandMetrics[slot] = metrics = HeaderFooterBandRenderer.Measure(model, slot, isHeader, contentWidth, maxHeight);
         return metrics;

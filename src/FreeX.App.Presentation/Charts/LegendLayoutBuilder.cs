@@ -102,7 +102,7 @@ internal static class LegendLayoutBuilder
         var measured = original.Entries.Select(e =>
         {
             var style = ChartLegendTextStyle.Entry(chart, e.SeriesIndex, e.IsTrendline);
-            var size = request.TextMeasurer.Measure(e.Label, null, ChartLegendTextStyle.FontSize(chart, style),
+            var size = request.TextMeasurer.Measure(e.Label, ChartLegendTextStyle.FontFamily(chart, style, request.Theme), ChartLegendTextStyle.FontSize(chart, style),
                 ChartLegendTextStyle.Bold(chart, style), ChartLegendTextStyle.Italic(chart, style));
             return (e.SeriesIndex, e.Label, size.Width, size.Height, e.TrendlineStyle);
         }).ToArray();
@@ -149,7 +149,7 @@ internal static class LegendLayoutBuilder
         for (var i = 0; i < labels.Count; i++)
         {
             var entry = ChartLegendTextStyle.Entry(chart, labels[i].SeriesIndex, labels[i].Trend is not null);
-            var size = request.TextMeasurer.Measure(labels[i].Label, null, ChartLegendTextStyle.FontSize(chart, entry),
+            var size = request.TextMeasurer.Measure(labels[i].Label, ChartLegendTextStyle.FontFamily(chart, entry, request.Theme), ChartLegendTextStyle.FontSize(chart, entry),
                 ChartLegendTextStyle.Bold(chart, entry), ChartLegendTextStyle.Italic(chart, entry));
             measured[i] = (labels[i].SeriesIndex, labels[i].Label, size.Width, size.Height, labels[i].Trend);
             maxLabelHeight = Math.Max(maxLabelHeight, size.Height);

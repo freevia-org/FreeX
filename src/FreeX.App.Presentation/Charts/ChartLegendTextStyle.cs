@@ -61,6 +61,18 @@ public static class ChartLegendTextStyle
         return label[..length] + ellipsis;
     }
 
+    public static string? FontFamily(ChartModel chart, ChartLegendEntryModel? entry, WorkbookTheme theme)
+    {
+        var family = entry?.TextFontFamily ?? chart.LegendFontFamily;
+        return family switch
+        {
+            "+mj-lt" => theme.MajorFontName,
+            "+mn-lt" => theme.MinorFontName,
+            _ when string.IsNullOrWhiteSpace(family) || family.StartsWith("+", StringComparison.Ordinal) => null,
+            _ => family
+        };
+    }
+
     public static bool Bold(ChartModel chart, ChartLegendEntryModel? entry) => entry?.TextBold ?? chart.LegendBold ?? false;
     public static bool Italic(ChartModel chart, ChartLegendEntryModel? entry) => entry?.TextItalic ?? chart.LegendItalic ?? false;
     public static CellColor? Color(ChartModel chart, WorkbookTheme theme, ChartLegendEntryModel? entry) =>

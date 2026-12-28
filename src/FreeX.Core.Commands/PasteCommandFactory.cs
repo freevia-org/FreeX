@@ -2087,15 +2087,15 @@ internal sealed class ExternalTextPasteSpecialCommand : IWorkbookCommand, IAffec
             var sourceValue = PasteCommandFactory.ParseClipboardValue(text);
             var existing = sheet.GetCell(address)?.Clone() ?? Cell.FromValue(BlankValue.Instance);
             existing.StyleId = sheet.GetCell(address)?.StyleId ?? sheet.GetStyleOnly(address.Row, address.Col) ?? existing.StyleId;
-            var result = PasteArithmetic.ApplyOperation(existing.Value, sourceValue, _operation, ctx.Workbook.Uses1904DateSystem);
-            if (result is null)
+            // Arithmetic paste keeps a destination formula live even when the clipboard is plain text.
+            if (!PasteArithmetic.TryCombine(
+                    existing.FormulaText, existing.Value, sourceFormula: null, sourceValue,
+                    sourceValueIsFormulaResult: false, _operation, ctx.Workbook.Uses1904DateSystem,
+                    out var result, out var combinedFormula))
                 continue;
 
             existing.Value = result;
-            // Arithmetic paste keeps a destination formula live even when the clipboard is plain text.
-            existing.FormulaText = PasteSpecialCellsCommand.BuildCombinedFormula(
-                sheet.GetCell(address)?.FormulaText, sheet.GetCell(address)?.Value,
-                Cell.FromValue(sourceValue), _operation, useSourceFormula: false);
+            existing.FormulaText = combinedFormula;
             sheet.SetCell(address, existing);
         }
 

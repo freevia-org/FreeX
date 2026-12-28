@@ -18,7 +18,8 @@ public sealed partial class DocumentView
                 var sequences = DocumentNoteRegionPlanner.ComputeSequenceById(_doc, isFootnote: true, ids);
                 foreach (var id in ids)
                 {
-                    var display = DocumentNoteRegionPlanner.ComputeDisplayNumber(sequences[id], _doc.FootnoteNumbering);
+                    var display = DocumentNoteRegionPlanner.ComputeDisplayNumber(sequences[id],
+                        DocumentNoteRegionPlanner.ResolveNoteNumbering(_doc, true, id));
                     desired[id] = display.Length == 0 ? "\u200B" : display;
                 }
             }

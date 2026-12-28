@@ -352,7 +352,8 @@ public static class DocumentAccessibilityNodePlanner
                     var sequence = sequenceById.TryGetValue(entry.Key, out var resolvedSequence)
                         ? resolvedSequence
                         : Math.Max(1, numbering.StartAt);
-                    var displayNumber = DocumentNoteRegionPlanner.ComputeDisplayNumber(sequence, numbering);
+                    var displayNumber = DocumentNoteRegionPlanner.ComputeDisplayNumber(sequence,
+                        DocumentNoteRegionPlanner.ResolveNoteNumbering(document, isFootnote, entry.Key));
                     var value = PrefixMarker(displayNumber, text);
                     var singular = noteKind == DocumentAccessibilityNodeKind.Footnote
                         ? "Footnote"

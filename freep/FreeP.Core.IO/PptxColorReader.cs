@@ -166,7 +166,13 @@ internal static class PptxColorReader
         if (pathEl is not null)
         {
             // Radial (circle or rect)
-            return new ShapeFill.Gradient(stops, GradientKind.Radial, 0);
+            var rect = pathEl.Element(A + "fillToRect");
+            GradientFocusRect? focus = rect is null ? null : new GradientFocusRect(
+                ParseInt(rect.Attribute("l")?.Value) / 100000d,
+                ParseInt(rect.Attribute("t")?.Value) / 100000d,
+                ParseInt(rect.Attribute("r")?.Value) / 100000d,
+                ParseInt(rect.Attribute("b")?.Value) / 100000d);
+            return new ShapeFill.Gradient(stops, GradientKind.Radial, 0, focus);
         }
 
         // Linear: read angle

@@ -174,7 +174,7 @@ public sealed partial class PasteSpecialCommandTests
     }
 
     [Fact]
-    public void PasteSpecialCellsCommand_AddOperationTreatsBooleansAsExcelNumbers()
+    public void PasteSpecialCellsCommand_AddOperationLeavesTheDestinationAloneForABooleanConstant()
     {
         var wb = new Workbook("test");
         var sheet = wb.AddSheet("Sheet1");
@@ -195,7 +195,8 @@ public sealed partial class PasteSpecialCommandTests
 
         command.Apply(ctx).Success.Should().BeTrue();
 
-        sheet.GetValue(dest).Should().Be(new NumberValue(11));
+        // Excel (COM-verified): a TRUE/FALSE constant in the copied cells leaves the destination as it was.
+        sheet.GetValue(dest).Should().Be(new NumberValue(10));
     }
 
     [Fact]

@@ -10616,7 +10616,7 @@ public sealed partial class DocumentView : RichTextBox
                 // A locked field (Ctrl+F11) must never have a recomputed/displayed value committed back —
                 // it keeps the value that was cached at the start of this render pass, same as the F9
                 // update path, which skips locked fields entirely.
-                var complexCached = complexMarker.Field.IsLocked || complexMarker.Field.ShowCode || complexFieldRun.Text.Length == 0
+                var complexCached = complexMarker.PageScopedDisplay || complexMarker.Field.IsLocked || complexMarker.Field.ShowCode || complexFieldRun.Text.Length == 0
                     ? complexMarker.Cached
                     : complexFieldRun.Text;
                 var complexFormatting = ReadRunFormatting(complexFieldRun);
@@ -15310,7 +15310,7 @@ public sealed partial class DocumentView : RichTextBox
         bool isFootnote,
         IReadOnlyList<int>? pageGroupIds = null)
     {
-        var options = isFootnote ? document.FootnoteNumbering : document.EndnoteNumbering;
+        var options = DocumentNoteRegionPlanner.ResolveNoteNumbering(document, isFootnote, noteId);
         var sequenceById = DocumentNoteRegionPlanner.ComputeSequenceById(document, isFootnote, pageGroupIds);
         var sequence = sequenceById.TryGetValue(noteId, out var resolvedSequence)
             ? resolvedSequence
@@ -15391,7 +15391,8 @@ public sealed partial class DocumentView : RichTextBox
     /// </summary>
     internal static void RenumberFootnoteMarksByPage(FlowDocument flow, DynamicDocumentPaginator paginator, TextDocument document)
     {
-        if (document.FootnoteNumbering.NumberRestart != NoteNumberRestart.EachPage)
+        if (document.FootnoteNumbering.NumberRestart != NoteNumberRestart.EachPage
+            && !document.Sections.Any(section => section.Page.FootnoteNumbering?.NumberRestart == NoteNumberRestart.EachPage))
             return;
         var marks = new List<(WpfRun Run, int FootnoteId, int Page)>();
         try
@@ -15780,7 +15781,43 @@ public sealed partial class DocumentView : RichTextBox
     private sealed record ComplexFieldMarker(
         ComplexField Field,
         string Cached,
-        RunFormatting Formatting);
+        RunFormatting Formatting,
+        bool PageScopedDisplay = false);
+
+    /// <summary>Updates only the rendered header/footer runs, never the shared story or its cached results.</summary>
+    internal static void ResolveHeaderFooterStyleReferences(
+        FlowDocument flow,
+        TextDocument model,
+        int physicalPageIndex,
+        IReadOnlyList<int>? blockPageIndices)
+    {
+        if (physicalPageIndex < 0 || blockPageIndices is null)
+            return;
+
+        foreach (var block in flow.Blocks.ToArray())
+        {
+            var position = block.ContentStart;
+            while (position is not null && position.CompareTo(block.ContentEnd) < 0)
+            {
+                if (position.GetPointerContext(LogicalDirection.Forward) == TextPointerContext.ElementStart
+                    && position.GetAdjacentElement(LogicalDirection.Forward) is WpfRun
+                    {
+                        Tag: ComplexFieldMarker marker
+                    } run
+                    && marker.Field.Keyword == "STYLEREF"
+                    && !marker.Field.IsLocked && !marker.Field.ShowCode)
+                {
+                    var resolved = StyleReferencePageResolver.Resolve(
+                        model, marker.Field, physicalPageIndex, blockPageIndices, marker.Cached);
+                    if (run.Text != resolved)
+                        run.Text = resolved;
+                    run.Tag = marker with { PageScopedDisplay = true };
+                }
+
+                position = position.GetNextContextPosition(LogicalDirection.Forward);
+            }
+        }
+    }
 
     /// <summary>
     /// Refreshes SECTION/SECTIONPAGES display text after the pagination engine has assigned WPF blocks to

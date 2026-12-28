@@ -307,6 +307,10 @@ public sealed partial class SetChartLayoutCommand
             chart.LegendBorderThickness = ClampFinite(options.LegendBorderThickness.Value, 0, 10);
         if (options.LegendFontSize is not null)
             chart.LegendFontSize = ClampFinite(options.LegendFontSize.Value, 6, 72);
+        if (options.ClearLegendFontFamily)
+            chart.LegendFontFamily = null;
+        else if (options.LegendFontFamily is { } legendFontFamily)
+            chart.LegendFontFamily = legendFontFamily;
         if (options.LegendBold is { } legendBold)
             chart.LegendBold = legendBold;
         if (options.LegendItalic is { } legendItalic)

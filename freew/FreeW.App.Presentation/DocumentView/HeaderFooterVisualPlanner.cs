@@ -56,7 +56,8 @@ public sealed record HeaderFooterFieldResolutionContext(
     string? FileName = null,
     CultureInfo? Culture = null,
     int? LogicalPageNumber = null,
-    Func<ComplexField, string?>? ResolvePageReference = null);
+    Func<ComplexField, string?>? ResolvePageReference = null,
+    Func<ComplexField, string?>? ResolveStyleReference = null);
 
 public static class HeaderFooterVisualPlanner
 {
@@ -228,6 +229,9 @@ public static class HeaderFooterVisualPlanner
         {
             if (field.Keyword == "PAGEREF")
                 resolved = context.ResolvePageReference?.Invoke(field) ?? run.Text;
+            else if (field.Keyword == "STYLEREF")
+                resolved = context.ResolveStyleReference?.Invoke(field) is { Length: > 0 } styleText
+                    ? styleText : run.Text;
             else if (ComplexFieldEngine.HasIntegerFieldPicture(field.Instruction))
             {
                 var number = field.Keyword switch

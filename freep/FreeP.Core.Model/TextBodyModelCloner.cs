@@ -367,7 +367,8 @@ public static class TextBodyModelCloner
                 stop.Position,
                 CloneThemeAwareColor(stop.Color)!)).ToArray(),
             gradient.Kind,
-            gradient.AngleDegrees),
+            gradient.AngleDegrees,
+            gradient.FocusRect),
         ShapeFill.Picture picture => new ShapeFill.Picture(
             picture.ImageBytes.ToArray(),
             picture.ContentType,
