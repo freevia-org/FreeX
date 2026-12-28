@@ -17,9 +17,16 @@ public sealed class ChartPointFormatPaneTests
         };
         var theme = WorkbookTheme.Office;
         ChartPointFormatPanePlanner.Build(chart, 0, 1, theme).Select(row => row.Id)
-            .Should().Equal(ChartPointFormatPanePlanner.Fill, ChartPointFormatPanePlanner.FillTransparency);
+            .Should().Equal(ChartPointFormatPanePlanner.Fill, ChartPointFormatPanePlanner.FillTransparency,
+                ChartPointFormatPanePlanner.Border, ChartPointFormatPanePlanner.BorderWidth,
+                ChartPointFormatPanePlanner.BorderTransparency, ChartPointFormatPanePlanner.NoBorder);
         ChartPointFormatPanePlanner.Plan(sheet, chart, 0, 1, theme, ChartPointFormatPanePlanner.FillTransparency, "101").Should().BeNull();
         ChartPointFormatPanePlanner.Plan(sheet, chart, 0, 1, theme, ChartPointFormatPanePlanner.Fill, "invalid").Should().BeNull();
+        ChartPointFormatPanePlanner.Plan(sheet, chart, 0, 1, theme, ChartPointFormatPanePlanner.Border, "invalid").Should().BeNull();
+        ChartPointFormatPanePlanner.Plan(sheet, chart, 0, 1, theme, ChartPointFormatPanePlanner.BorderWidth, "-1").Should().BeNull();
+        ChartPointFormatPanePlanner.Plan(sheet, chart, 0, 1, theme, ChartPointFormatPanePlanner.BorderWidth, "NaN").Should().BeNull();
+        ChartPointFormatPanePlanner.Plan(sheet, chart, 0, 1, theme, ChartPointFormatPanePlanner.BorderTransparency, "101").Should().BeNull();
+        ChartPointFormatPanePlanner.Plan(sheet, chart, 0, 1, theme, ChartPointFormatPanePlanner.NoBorder, "invalid").Should().BeNull();
         chart.Type = ChartType.Line;
         ChartPointFormatPanePlanner.Build(chart, 0, 1, theme).Should().Contain(row => row.Id == ChartPointFormatPanePlanner.MarkerStyle);
         ChartPointFormatPanePlanner.Plan(sheet, chart, 0, 1, theme, ChartPointFormatPanePlanner.MarkerSize, "0").Should().BeNull();
