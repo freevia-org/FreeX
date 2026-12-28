@@ -9045,6 +9045,7 @@ public static partial class DocxWriter
             page.VerticalAlignment != PageVerticalAlignment.Top
                 ? new XElement(W + "vAlign", new XAttribute(W + "val", VerticalAlignmentToken(page.VerticalAlignment)))
                 : null,
+            page.SuppressEndnotes ? new XElement(W + "noEndnote") : null,
             // "Different first page" (w:titlePg): a toggle emitted only when set, after w:vAlign. When set,
             // the section may also carry a distinct first-page header/footer part (w:type="first" above).
             page.DifferentFirstPage ? new XElement(W + "titlePg") : null);
