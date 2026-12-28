@@ -232,16 +232,101 @@ public sealed class LegacyXlsSaveRoundTripTests
     }
 
     [Fact]
-    public void Save_WarnsWhenCommentEditsAreNotWritten()
+    public void Save_WritesNewAndEditedNotesAndLinksAndRemovesDeletedAnnotations()
     {
         var adapter = new LegacyXlsFileAdapter();
         var workbook = adapter.Load(new MemoryStream(BuildXlsWithCommentAndHyperlink()));
         var sheet = workbook.Sheets[0];
-        sheet.Comments[new ModelCellAddress(sheet.Id, 3, 3)] = "new note";
+        var note = new ModelCellAddress(sheet.Id, 1, 1);
+        var link = new ModelCellAddress(sheet.Id, 2, 1);
+        var added = new ModelCellAddress(sheet.Id, 3, 3);
+        sheet.Comments[note] = "edited note";
+        sheet.CommentAuthors[note] = "Editor";
+        sheet.ShownComments.Add(note);
+        sheet.Comments[added] = "new note";
+        sheet.CommentAuthors[added] = "Author";
+        sheet.Hyperlinks[link] = "https://example.org/";
+        sheet.Hyperlinks[added] = "Sheet1!A1";
+        sheet.HyperlinkMetadata[added] = new HyperlinkMetadata(
+            HyperlinkTargetKind.PlaceInThisDocument, Bookmark: "Sheet1!A1");
 
-        SaveToBytes(adapter, workbook, out var result);
+        var saved = SaveToBytes(adapter, workbook, out var result);
+        result.Warnings.Should().BeEmpty();
+        using (var hssf = new HSSFWorkbook(new MemoryStream(saved)))
+        {
+            var target = hssf.GetSheetAt(0);
+            target.GetRow(0).GetCell(0).CellComment.String.String.Should().Be("edited note");
+            target.GetRow(0).GetCell(0).CellComment.Author.Should().Be("Editor");
+            target.GetRow(1).GetCell(0).Hyperlink.Address.Should().Be("https://example.org/");
+            ((HSSFHyperlink)target.GetRow(2).GetCell(2).Hyperlink).TextMark.Should().Be("Sheet1!A1");
+        }
 
-        result.Warnings.Should().ContainSingle(warning => warning.StartsWith("[xls-save]", StringComparison.Ordinal));
+        var reloaded = adapter.Load(new MemoryStream(saved));
+        var reloadedSheet = reloaded.Sheets[0];
+        var reloadedNote = new ModelCellAddress(reloadedSheet.Id, 1, 1);
+        var reloadedLink = new ModelCellAddress(reloadedSheet.Id, 2, 1);
+        var reloadedAdded = new ModelCellAddress(reloadedSheet.Id, 3, 3);
+        reloadedSheet.Comments[reloadedAdded].Should().Be("new note");
+        reloadedSheet.CommentAuthors[reloadedAdded].Should().Be("Author");
+        reloadedSheet.ShownComments.Should().Contain(reloadedNote);
+        reloadedSheet.Comments.Remove(reloadedNote);
+        reloadedSheet.CommentAuthors.Remove(reloadedNote);
+        reloadedSheet.ShownComments.Remove(reloadedNote);
+        reloadedSheet.Hyperlinks.Remove(reloadedLink);
+        reloadedSheet.HyperlinkMetadata.Remove(reloadedLink);
+        var removed = SaveToBytes(adapter, reloaded, out var removal);
+        removal.Warnings.Should().BeEmpty();
+        var final = adapter.Load(new MemoryStream(removed)).Sheets[0];
+        final.Comments.Should().NotContainKey(new ModelCellAddress(final.Id, 1, 1));
+        final.Hyperlinks.Should().NotContainKey(new ModelCellAddress(final.Id, 2, 1));
+        final.Comments[new ModelCellAddress(final.Id, 3, 3)].Should().Be("new note");
+    }
+
+    [Fact]
+    public void Save_NewWorkbookWritesAnnotationsAndWarnsForUnsupportedLinkMetadata()
+    {
+        var adapter = new LegacyXlsFileAdapter();
+        var workbook = new Workbook("Book1");
+        var sheet = workbook.AddSheet("Sheet1");
+        var address = new ModelCellAddress(sheet.Id, 1, 1);
+        var unsupported = new ModelCellAddress(sheet.Id, 2, 1);
+        sheet.Comments[address] = "note on a blank cell";
+        sheet.Hyperlinks[address] = "mailto:example@example.com";
+        sheet.HyperlinkMetadata[address] = new HyperlinkMetadata(HyperlinkTargetKind.EmailAddress);
+        sheet.Hyperlinks[unsupported] = "https://example.com/";
+        sheet.HyperlinkMetadata[unsupported] = new HyperlinkMetadata(ScreenTip: "tooltip");
+
+        var saved = SaveToBytes(adapter, workbook, out var result);
+        result.Warnings.Should().ContainSingle(w => w.StartsWith("[xls-annotations]", StringComparison.Ordinal));
+        var reloaded = adapter.Load(new MemoryStream(saved)).Sheets[0];
+        var reloadedAddress = new ModelCellAddress(reloaded.Id, 1, 1);
+        reloaded.Comments[reloadedAddress].Should().Be("note on a blank cell");
+        reloaded.Hyperlinks[reloadedAddress].Should().Be("mailto:example@example.com");
+        reloaded.Hyperlinks.Should().NotContainKey(new ModelCellAddress(reloaded.Id, 2, 1));
+    }
+
+    [Fact]
+    public void Save_DoesNotReplaceARangeHyperlinkWithASingleCellLink()
+    {
+        using var hssf = new HSSFWorkbook();
+        var target = hssf.CreateSheet("Sheet1");
+        var first = target.CreateRow(0).CreateCell(0);
+        first.SetCellValue("first");
+        target.CreateRow(1).CreateCell(0).SetCellValue("second");
+        var link = new HSSFHyperlink(HyperlinkType.Url) { Address = "https://example.com/" };
+        first.Hyperlink = link;
+        link.LastRow = 1;
+
+        var adapter = new LegacyXlsFileAdapter();
+        var workbook = adapter.Load(new MemoryStream(WriteHssf(hssf)));
+        var sheet = workbook.Sheets[0];
+        sheet.Hyperlinks[new ModelCellAddress(sheet.Id, 1, 1)] = "https://example.org/";
+        var saved = SaveToBytes(adapter, workbook, out var result);
+        result.Warnings.Should().ContainSingle(w => w.StartsWith("[xls-annotations]", StringComparison.Ordinal));
+        using var restored = new HSSFWorkbook(new MemoryStream(saved));
+        var preserved = restored.GetSheetAt(0).GetRow(0).GetCell(0).Hyperlink;
+        preserved.Address.Should().Be("https://example.com/");
+        preserved.LastRow.Should().Be(1);
     }
 
     [Theory]
