@@ -102,6 +102,8 @@ public sealed record InsertChartDialogInitialState(
     IReadOnlyList<InsertChartDialogRow> Rows,
     ChartGrouping Grouping = ChartGrouping.Standard);
 
+public sealed record ChartSeriesDialogOptions(bool PlotAsLine, bool UseSecondaryAxis);
+
 /// <summary>
 /// One entry of the Insert Chart / Edit Data chart-type picker: a chart kind plus, for column, bar, line
 /// and area, its grouping (clustered, stacked, 100% stacked).
@@ -139,6 +141,7 @@ public static class InsertChartDialogPlanner
     public const string CategoryColumnHeader = "Category";
     public const string InvalidBubbleSizeMessage = "Enter a finite, non-negative bubble size no greater than 1e15.";
     public const string InvalidValueMessage = "Enter a finite number for each chart value.";
+    public const string InvalidComboMessage = "A combo chart needs at least one column series and one line series.";
 
     public static string BubbleSizeHeader(string seriesName, Func<string, string?>? getText = null) =>
         $"{seriesName} ({new ResourceTextDescriptor("InsertChart_BubbleSize_Header", "Bubble size").Resolve(getText)})";
@@ -363,7 +366,8 @@ public static class InsertChartDialogPlanner
         Chart? seed,
         out Chart? result,
         out string? errorMessage,
-        IReadOnlyList<int?>? originalSeriesIndices = null)
+        IReadOnlyList<int?>? originalSeriesIndices = null,
+        IReadOnlyList<ChartSeriesDialogOptions>? seriesOptions = null)
     {
         ArgumentNullException.ThrowIfNull(seriesNames);
         ArgumentNullException.ThrowIfNull(inputRows);
@@ -461,6 +465,20 @@ public static class InsertChartDialogPlanner
                     }
                     series.BubbleSizes.Add(size);
                 }
+            }
+        }
+
+        if (kind == ChartKind.Combo && seriesOptions is not null)
+        {
+            if (!seriesOptions.Any(option => option.PlotAsLine) || !seriesOptions.Any(option => !option.PlotAsLine))
+            {
+                errorMessage = new ResourceTextDescriptor("InsertChart_ComboSeries_Validation", InvalidComboMessage).Resolve(getText);
+                return false;
+            }
+            for (var index = 0; index < Math.Min(chart.Series.Count, seriesOptions.Count); index++)
+            {
+                chart.Series[index].PlotAsLine = seriesOptions[index].PlotAsLine;
+                chart.Series[index].UseSecondaryAxis = seriesOptions[index].PlotAsLine && seriesOptions[index].UseSecondaryAxis;
             }
         }
 
