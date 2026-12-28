@@ -18,7 +18,7 @@ public static class WordFieldDateTimeFormatter
         ArgumentNullException.ThrowIfNull(culture);
 
         var picture = ComplexFieldEngine.SwitchValue(instruction, '@');
-        if (picture is null || !TryConvertWordPicture(picture, out var netPicture))
+        if (picture is null || !TryConvertWordPicture(picture, value, culture, out var netPicture))
         {
             formatted = string.Empty;
             return false;
@@ -53,7 +53,8 @@ public static class WordFieldDateTimeFormatter
         return true;
     }
 
-    private static bool TryConvertWordPicture(string picture, out string netPicture)
+    private static bool TryConvertWordPicture(
+        string picture, DateTime value, CultureInfo culture, out string netPicture)
     {
         var builder = new StringBuilder(picture.Length + 4);
         for (var i = 0; i < picture.Length;)
@@ -63,6 +64,22 @@ public static class WordFieldDateTimeFormatter
             {
                 builder.Append("tt");
                 i += 5;
+                continue;
+            }
+
+            if (picture.AsSpan(i).StartsWith("A/P", StringComparison.Ordinal)
+                || picture.AsSpan(i).StartsWith("a/p", StringComparison.Ordinal))
+            {
+                var designator = value.Hour < 12
+                    ? culture.DateTimeFormat.AMDesignator
+                    : culture.DateTimeFormat.PMDesignator;
+                var initial = designator.Length == 0 ? string.Empty : StringInfo.GetNextTextElement(designator);
+                initial = picture[i] == 'A' ? initial.ToUpper(culture) : initial.ToLower(culture);
+                if (initial.Length == 0)
+                    builder.Append("''");
+                foreach (var literal in initial)
+                    builder.Append('\\').Append(literal);
+                i += 3;
                 continue;
             }
 
