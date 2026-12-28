@@ -261,7 +261,20 @@ public sealed partial class DataValidationDialogTests
         planningSource.Should().NotContain("new Parser");
         planningSource.Should().NotContain("TryParseInlineListCriteria");
         codeBehind.Should().Contain("DataValidationDialogPlanner.CreateRule(input)");
-        codeBehind.Should().Contain("DataValidationDialogPlanner.IsClearAllState(input)");
+        codeBehind.Should().Contain("DataValidationDialogPlanner.IsClearAllState(");
+    }
+
+    [Fact]
+    public void MainWindow_ClearAllCanRemoveMatchingValidationIncludingDisjointAreas()
+    {
+        var source = DialogSourceTestSupport.ReadHostSources("MainWindow.DataFilterCommands.cs");
+        var clear = SourceMethodExtractor.ExtractMethodSource(source, "private IWorkbookCommand CreateClearMatchingDataValidationCommand(");
+
+        source.Should().Contain("dlg.ApplyToSameSettings && existingRule is not null");
+        clear.Should().Contain("rule.HasSameSettings(existingRule)");
+        clear.Should().Contain("candidate.AppliesTo");
+        clear.Should().Contain("candidate.AdditionalRanges");
+        clear.Should().Contain("GetCurrentSelectionRanges(range)");
     }
 
     [Fact]
