@@ -71,10 +71,87 @@ public sealed class PivotCaptionRenameTests
         sheet.GetValue(3, 2).Should().Be(new TextValue("Products"));
     }
 
+    [Fact]
+    public void TypingOverARowItem_RenamesTheItem()
+    {
+        var (workbook, sheet, pivot) = CreatePivot();
+
+        var outcome = new RenamePivotCaptionCommand(sheet.Id, At(sheet, "A5"), "Zed").Apply(Ctx(workbook));
+
+        outcome.Success.Should().BeTrue(outcome.ErrorMessage);
+        string.Join("|", Snapshot(sheet)).Should().Contain("|Zed||97|97|North||83|83|West|55||55|");
+        pivot.RowFields.Single().ItemStates.Should().ContainSingle()
+            .Which.Should().Be(new PivotFieldItemState(0, Caption: "Zed"));
+    }
+
+    [Fact]
+    public void TypingOverAColumnItem_RenamesTheItem()
+    {
+        var (workbook, sheet, pivot) = CreatePivot();
+
+        new RenamePivotCaptionCommand(sheet.Id, At(sheet, "B4"), "Pommes").Apply(Ctx(workbook)).Success.Should().BeTrue();
+
+        sheet.GetValue(4, 2).Should().Be(new TextValue("Pommes"));
+        pivot.ColumnFields.Single().ItemStates.Should().ContainSingle().Which.Caption.Should().Be("Pommes");
+    }
+
+    [Fact]
+    public void ARenamedItem_CanBeRenamedAgain_AndBackToItsOwnName()
+    {
+        var (workbook, sheet, pivot) = CreatePivot();
+        new RenamePivotCaptionCommand(sheet.Id, At(sheet, "A5"), "Zed").Apply(Ctx(workbook)).Success.Should().BeTrue();
+        new RenamePivotCaptionCommand(sheet.Id, At(sheet, "A5"), "Zulu").Apply(Ctx(workbook)).Success.Should().BeTrue();
+        sheet.GetValue(5, 1).Should().Be(new TextValue("Zulu"));
+
+        new RenamePivotCaptionCommand(sheet.Id, At(sheet, "A5"), "East").Apply(Ctx(workbook)).Success.Should().BeTrue();
+
+        sheet.GetValue(5, 1).Should().Be(new TextValue("East"));
+        pivot.RowFields.Single().ItemStates.Should().BeNull();
+    }
+
+    [Fact]
+    public void ARenamedItemsOwnName_IsNotFreeForAnotherItem()
+    {
+        var (workbook, sheet, _) = CreatePivot();
+        new RenamePivotCaptionCommand(sheet.Id, At(sheet, "A5"), "Zed").Apply(Ctx(workbook)).Success.Should().BeTrue();
+
+        var outcome = new RenamePivotCaptionCommand(sheet.Id, At(sheet, "A6"), "East").Apply(Ctx(workbook));
+
+        outcome.Success.Should().BeFalse();
+        sheet.GetValue(6, 1).Should().Be(new TextValue("North"));
+    }
+
+    [Fact]
+    public void UndoingAnItemRename_PutsTheItemBack()
+    {
+        var (workbook, sheet, pivot) = CreatePivot();
+        var before = Snapshot(sheet);
+        var command = new RenamePivotCaptionCommand(sheet.Id, At(sheet, "A5"), "Zed");
+
+        command.Apply(Ctx(workbook)).Success.Should().BeTrue();
+        command.Revert(Ctx(workbook));
+
+        Snapshot(sheet).Should().Equal(before);
+        pivot.RowFields.Single().ItemStates.Should().BeNull();
+    }
+
+    [Fact]
+    public void ShowDetails_OnARenamedItemsValue_StillFindsTheItemsRows()
+    {
+        var (workbook, sheet, pivot) = CreatePivot();
+        new RenamePivotCaptionCommand(sheet.Id, At(sheet, "A5"), "Zed").Apply(Ctx(workbook)).Success.Should().BeTrue();
+
+        var details = PivotTableRefreshService.ExtractDetailRows(workbook, sheet, pivot, At(sheet, "D5"));
+
+        details.Rows.Should().ContainSingle().Which[0].Should().Be(new TextValue("East"));
+    }
+
     [Theory]
     [InlineData("A3", "  ", "Cannot enter a null value as an item or field name in a PivotTable report.")]
     [InlineData("A3", "Revenue", "PivotTable field name already exists.")]
     [InlineData("A3", "region", "PivotTable field name already exists.")]
+    [InlineData("A5", "", "Cannot enter a null value as an item or field name in a PivotTable report.")]
+    [InlineData("A5", "north", "Another item in this field already has that name. FreeX can't move items by typing their name yet.")]
     [InlineData("B5", "9", "We can't change this part of the PivotTable.")]
     [InlineData("E8", "9", "We can't change this part of the PivotTable.")]
     public void RefusedRenames_LeaveTheReportAlone(string cell, string text, string message)

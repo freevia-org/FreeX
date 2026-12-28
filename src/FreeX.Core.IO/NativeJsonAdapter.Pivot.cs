@@ -252,7 +252,7 @@ public sealed partial class NativeJsonAdapter
             dto.DragToData,
             dto.ShowDropDowns,
             ItemStates: dto.ItemStates?.Select(item => new PivotFieldItemState(
-                item.ItemIndex, item.Expanded, item.HideDetails)).ToList());
+                item.ItemIndex, item.Expanded, item.HideDetails, string.IsNullOrEmpty(item.Caption) ? null : item.Caption)).ToList());
     }
 
     private static PivotDataFieldModel? ToPivotDataField(PivotDataFieldDto? dto)
@@ -483,7 +483,8 @@ public sealed partial class NativeJsonAdapter
             {
                 ItemIndex = item.ItemIndex,
                 Expanded = item.Expanded,
-                HideDetails = item.HideDetails
+                HideDetails = item.HideDetails,
+                Caption = item.Caption
             }).ToList()
         };
 

@@ -1534,6 +1534,7 @@ public sealed partial class NativeJsonAdapter
         public int ItemIndex { get; set; }
         public bool? Expanded { get; set; }
         public bool? HideDetails { get; set; }
+        public string? Caption { get; set; }
     }
 
     private class PivotDataFieldDto

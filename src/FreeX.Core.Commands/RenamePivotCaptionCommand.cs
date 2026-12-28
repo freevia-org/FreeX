@@ -4,9 +4,9 @@ namespace FreeX.Core.Commands;
 
 /// <summary>
 /// Typing over a pivot report's caption renames it, as in Excel: a value field's name ("Sum of
-/// Revenue"), the compact "Row Labels" and "Column Labels" captions, and "Grand Total". The report is
-/// redrawn with the new caption, which is saved as the dataField name and the rowHeaderCaption,
-/// colHeaderCaption and grandTotalCaption attributes. Any other cell of the report is refused with
+/// Revenue"), the compact "Row Labels" and "Column Labels" captions, "Grand Total", and a row or
+/// column item ("East"). The report is redrawn with the new caption, which is saved as the dataField
+/// name, the rowHeaderCaption, colHeaderCaption and grandTotalCaption attributes, and the item's n. Any other cell of the report is refused with
 /// Excel's message, so the typed text never sits in a report cell the pivot doesn't know about.
 /// </summary>
 public sealed class RenamePivotCaptionCommand : IWorkbookCommand
@@ -15,6 +15,10 @@ public sealed class RenamePivotCaptionCommand : IWorkbookCommand
     internal const string BlankNameMessage =
         "Cannot enter a null value as an item or field name in a PivotTable report.";
     internal const string DuplicateNameMessage = "PivotTable field name already exists.";
+    // Excel moves the item that already has the typed name to this position; FreeX has no manual
+    // item order to keep that in, so it says so instead of renaming a second item to the same name.
+    internal const string DuplicateItemMessage =
+        "Another item in this field already has that name. FreeX can't move items by typing their name yet.";
 
     private readonly SheetId _sheetId;
     private readonly CellAddress _cell;
@@ -46,7 +50,7 @@ public sealed class RenamePivotCaptionCommand : IWorkbookCommand
         if (FindPivotAt(sheet, _cell) is not { } pivotTable)
             return new CommandOutcome(false, PartMessage);
 
-        var target = Classify(sheet, pivotTable, _cell);
+        var target = Classify(ctx.Workbook, sheet, pivotTable, _cell);
         if (target.Kind == CaptionKind.None)
             return new CommandOutcome(false, PartMessage);
 
@@ -58,6 +62,12 @@ public sealed class RenamePivotCaptionCommand : IWorkbookCommand
             IsTakenFieldName(ctx.Workbook, pivotTable, name, target.DataFieldIndex))
         {
             return new CommandOutcome(false, DuplicateNameMessage);
+        }
+
+        if (target.Kind == CaptionKind.Item &&
+            IsTakenItemName(ctx.Workbook, pivotTable, target, name))
+        {
+            return new CommandOutcome(false, DuplicateItemMessage);
         }
 
         _pivotTable = pivotTable;
@@ -78,6 +88,9 @@ public sealed class RenamePivotCaptionCommand : IWorkbookCommand
                 break;
             case CaptionKind.GrandTotal:
                 pivotTable.GrandTotalCaption = name;
+                break;
+            case CaptionKind.Item:
+                RenameItem(pivotTable, target, name);
                 break;
         }
 
@@ -116,12 +129,19 @@ public sealed class RenamePivotCaptionCommand : IWorkbookCommand
         RowHeader,
         ColumnHeader,
         GrandTotal,
+        Item,
     }
 
-    internal readonly record struct CaptionTarget(CaptionKind Kind, int DataFieldIndex = -1);
+    internal readonly record struct CaptionTarget(
+        CaptionKind Kind,
+        int DataFieldIndex = -1,
+        bool OnColumns = false,
+        int FieldLevel = -1,
+        int ItemIndex = -1,
+        string ItemLabel = "");
 
     // Which caption the cell shows, read from where the report draws each one and the text in it.
-    internal static CaptionTarget Classify(Sheet sheet, PivotTableModel pivotTable, CellAddress cell)
+    internal static CaptionTarget Classify(Workbook workbook, Sheet sheet, PivotTableModel pivotTable, CellAddress cell)
     {
         if (sheet.GetValue(cell.Row, cell.Col) is not TextValue { Value: var text } ||
             PivotHeaderLayout.IsEmptyReport(pivotTable) ||
@@ -168,7 +188,150 @@ public sealed class RenamePivotCaptionCommand : IWorkbookCommand
             return new CaptionTarget(CaptionKind.GrandTotal);
         }
 
-        return default;
+        return ClassifyItem(workbook, sheet, pivotTable, cell, text, bodyStart, firstItemRow, startCol);
+    }
+
+    // A row item sits in the label columns below the header rows; a column item in the column item
+    // rows over the values. The field is the label's level: its indent in compact form, otherwise
+    // its column (rows) or row (columns).
+    private static CaptionTarget ClassifyItem(
+        Workbook workbook,
+        Sheet sheet,
+        PivotTableModel pivotTable,
+        CellAddress cell,
+        string text,
+        uint bodyStart,
+        uint firstItemRow,
+        uint startCol)
+    {
+        var valueStartCol = startCol + (uint)PivotHeaderLayout.LabelColumnCount(pivotTable);
+        var onColumns = false;
+        int level;
+        if (cell.Row >= firstItemRow && cell.Col < valueStartCol && pivotTable.RowFields.Count > 0)
+        {
+            if (pivotTable.ReportLayout == PivotReportLayout.Compact)
+            {
+                var indent = sheet.GetCell(cell.Row, cell.Col) is { } labelCell
+                    ? workbook.GetStyle(labelCell.StyleId).IndentLevel
+                    : 0;
+                level = pivotTable.RowFields.Count == 1 ? 0 : indent / Math.Max(1, pivotTable.CompactRowLabelIndent);
+            }
+            else
+            {
+                level = (int)(cell.Col - startCol);
+            }
+        }
+        else if (cell.Row < firstItemRow && cell.Col >= valueStartCol && pivotTable.ColumnFields.Count > 0)
+        {
+            var itemTop = bodyStart + (uint)PivotHeaderLayout.FirstColumnItemRowOffset(pivotTable);
+            if (cell.Row < itemTop)
+                return default;
+            onColumns = true;
+            level = (int)(cell.Row - itemTop);
+        }
+        else
+        {
+            return default;
+        }
+
+        var fields = onColumns ? pivotTable.ColumnFields : pivotTable.RowFields;
+        if (level < 0 || level >= fields.Count)
+            return default;
+
+        var field = fields[level];
+        var label = ItemLabelFor(field, text, workbook, pivotTable);
+        var matches = ItemIndexesWithLabel(workbook, pivotTable, field, label);
+        return matches.Count == 1
+            ? new CaptionTarget(CaptionKind.Item, OnColumns: onColumns, FieldLevel: level, ItemIndex: matches[0], ItemLabel: label)
+            : default;
+    }
+
+    // The item's own label behind the shown text: a renamed item shows its caption.
+    private static string ItemLabelFor(PivotFieldModel field, string text, Workbook workbook, PivotTableModel pivotTable)
+    {
+        foreach (var state in field.ItemStates ?? [])
+        {
+            if (string.Equals(state.Caption, text, StringComparison.Ordinal) &&
+                PivotTableRefreshService.TryResolveSharedItemDisplayLabel(workbook, pivotTable, field, state.ItemIndex, out var label))
+            {
+                return label;
+            }
+        }
+
+        return text;
+    }
+
+    private static List<int> ItemIndexesWithLabel(Workbook workbook, PivotTableModel pivotTable, PivotFieldModel field, string label)
+    {
+        var matches = new List<int>();
+        var cache = CommandGuards.FindPivotCache(workbook, pivotTable);
+        if (cache is null || field.SourceFieldIndex < 0 || field.SourceFieldIndex >= cache.Fields.Count ||
+            cache.Fields[field.SourceFieldIndex].SharedItems is not { } sharedItems)
+        {
+            return matches;
+        }
+
+        for (var index = 0; index < sharedItems.Count; index++)
+        {
+            if (PivotTableRefreshService.TryResolveSharedItemDisplayLabel(workbook, pivotTable, field, index, out var itemLabel) &&
+                string.Equals(itemLabel, label, StringComparison.Ordinal))
+            {
+                matches.Add(index);
+            }
+        }
+
+        return matches;
+    }
+
+    // Another item of the field already has the name, as its own label or as a caption.
+    private static bool IsTakenItemName(Workbook workbook, PivotTableModel pivotTable, CaptionTarget target, string name)
+    {
+        var field = (target.OnColumns ? pivotTable.ColumnFields : pivotTable.RowFields)[target.FieldLevel];
+        var cache = CommandGuards.FindPivotCache(workbook, pivotTable);
+        if (cache?.Fields[field.SourceFieldIndex].SharedItems is not { } sharedItems)
+            return false;
+
+        for (var index = 0; index < sharedItems.Count; index++)
+        {
+            if (index == target.ItemIndex ||
+                !PivotTableRefreshService.TryResolveSharedItemDisplayLabel(workbook, pivotTable, field, index, out var label))
+            {
+                continue;
+            }
+
+            // A renamed item still owns its own name: taking it would leave two items of that name.
+            if (string.Equals(label, name, StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(PivotTableRefreshService.ItemLabel(workbook, pivotTable, field, label), name, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // Typing the item's own label back drops the caption, as Excel does.
+    private static void RenameItem(PivotTableModel pivotTable, CaptionTarget target, string name)
+    {
+        var fields = target.OnColumns ? pivotTable.ColumnFields : pivotTable.RowFields;
+        var field = fields[target.FieldLevel];
+        var caption = string.Equals(name, target.ItemLabel, StringComparison.Ordinal) ? null : name;
+        var states = field.ItemStates?.ToList() ?? [];
+        var stateIndex = states.FindIndex(state => state.ItemIndex == target.ItemIndex);
+        if (stateIndex >= 0)
+        {
+            var updated = states[stateIndex] with { Caption = caption };
+            if (updated is { Expanded: null, HideDetails: null, Caption: null })
+                states.RemoveAt(stateIndex);
+            else
+                states[stateIndex] = updated;
+        }
+        else if (caption is not null)
+        {
+            states.Add(new PivotFieldItemState(target.ItemIndex, Caption: caption));
+        }
+
+        fields[target.FieldLevel] = field with { ItemStates = states.Count == 0 ? null : states };
     }
 
     // Excel refuses a value name that another value or a source field already uses.
@@ -188,6 +351,8 @@ public sealed class RenamePivotCaptionCommand : IWorkbookCommand
     }
 
     private sealed record CaptionSnapshot(
+        IReadOnlyList<PivotFieldModel> RowFields,
+        IReadOnlyList<PivotFieldModel> ColumnFields,
         IReadOnlyList<PivotDataFieldModel> DataFields,
         string? RowHeaderCaption,
         string? ColumnHeaderCaption,
@@ -196,6 +361,8 @@ public sealed class RenamePivotCaptionCommand : IWorkbookCommand
     {
         internal static CaptionSnapshot Capture(PivotTableModel pivotTable) =>
             new(
+                pivotTable.RowFields.ToList(),
+                pivotTable.ColumnFields.ToList(),
                 pivotTable.DataFields.ToList(),
                 pivotTable.RowHeaderCaption,
                 pivotTable.ColumnHeaderCaption,
@@ -203,6 +370,8 @@ public sealed class RenamePivotCaptionCommand : IWorkbookCommand
                 pivotTable.LastRenderedRange);
 
         public bool Matches(PivotTableModel pivotTable) =>
+            PivotSnapshotComparison.SameFields(RowFields, pivotTable.RowFields) &&
+            PivotSnapshotComparison.SameFields(ColumnFields, pivotTable.ColumnFields) &&
             PivotSnapshotComparison.SameScalarRecords(DataFields, pivotTable.DataFields) &&
             RowHeaderCaption == pivotTable.RowHeaderCaption &&
             ColumnHeaderCaption == pivotTable.ColumnHeaderCaption &&
@@ -211,6 +380,8 @@ public sealed class RenamePivotCaptionCommand : IWorkbookCommand
 
         public void Restore(PivotTableModel pivotTable)
         {
+            PivotTableCommandCollections.Replace(pivotTable.RowFields, RowFields);
+            PivotTableCommandCollections.Replace(pivotTable.ColumnFields, ColumnFields);
             PivotTableCommandCollections.Replace(pivotTable.DataFields, DataFields);
             pivotTable.RowHeaderCaption = RowHeaderCaption;
             pivotTable.ColumnHeaderCaption = ColumnHeaderCaption;

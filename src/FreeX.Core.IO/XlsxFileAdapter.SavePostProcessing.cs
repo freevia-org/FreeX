@@ -847,7 +847,7 @@ public sealed partial class XlsxFileAdapter
                     XlsxPreservedPivotGroupingRewriter.RewritePivotFields(root, pivot, cache, regrouped);
                 changed |= RewritePreservedPivotFieldAxes(root, pivot, cache, fieldMetadata, workbookNs);
                 changed |= RewritePreservedPivotFieldItemFilters(root, cache, fieldMetadata, workbookNs);
-                changed |= RewritePreservedPivotFieldItemExpansion(root, fieldMetadata, workbookNs);
+                changed |= RewritePreservedPivotFieldItemExpansion(root, cache, fieldMetadata, workbookNs);
                 changed |= RewritePreservedPivotPageFieldSelections(root, cache, fieldMetadata, workbookNs);
                 changed |= RewritePreservedPivotValueAndLabelFilters(root, pivot, workbookNs);
                 changed |= RewritePreservedPivotGrandTotals(root, pivot);
@@ -1812,6 +1812,7 @@ public sealed partial class XlsxFileAdapter
 
     private static bool RewritePreservedPivotFieldItemExpansion(
         XElement pivotTableDefinitionRoot,
+        PivotCacheModel? cache,
         PreservedPivotFieldMetadata fieldMetadata,
         XNamespace workbookNs)
     {
@@ -1823,23 +1824,29 @@ public sealed partial class XlsxFileAdapter
         var changed = false;
         for (var fieldIndex = 0; fieldIndex < pivotFieldElements.Count; fieldIndex++)
         {
-            if (!fieldMetadata.FieldBySourceFieldIndex.TryGetValue(fieldIndex, out var model) ||
-                model.ItemStates is not { Count: > 0 } states)
-            {
+            if (!fieldMetadata.FieldBySourceFieldIndex.TryGetValue(fieldIndex, out var model))
                 continue;
-            }
 
+            var states = model.ItemStates ?? [];
             var stateByIndex = states
                 .Where(state => state.ItemIndex >= 0)
                 .GroupBy(state => state.ItemIndex)
                 .ToDictionary(group => group.Key, group => group.Last());
+            changed |= ListItemsForRenamedField(pivotFieldElements[fieldIndex], states, cache, fieldIndex, workbookNs);
             var items = pivotFieldElements[fieldIndex]
                 .Element(workbookNs + "items")?
                 .Elements(workbookNs + "item") ?? [];
             foreach (var item in items)
             {
                 var rawIndex = XlsxXmlAttributeReader.ReadIntAttribute(item, "x");
-                if (rawIndex is not { } index || !stateByIndex.TryGetValue(index, out var state))
+                if (rawIndex is not { } index)
+                    continue;
+
+                // An item renamed in FreeX (or renamed back) carries its new name as n.
+                stateByIndex.TryGetValue(index, out var itemState);
+                changed |= SetPreservedOptionalAttribute(
+                    item, "n", string.IsNullOrEmpty(itemState?.Caption) ? null : itemState.Caption);
+                if (itemState is not { } state)
                     continue;
 
                 changed |= RewriteOptionalBoolAttribute(item, "d", state.Expanded);
@@ -1848,6 +1855,41 @@ public sealed partial class XlsxFileAdapter
         }
 
         return changed;
+    }
+
+    // A field saved with only its default item (as FreeX writes a field nothing was set on) has no
+    // item for a new name to go on: list the cache's items first, as Excel lists them.
+    private static bool ListItemsForRenamedField(
+        XElement pivotField,
+        IReadOnlyList<PivotFieldItemState> states,
+        PivotCacheModel? cache,
+        int fieldIndex,
+        XNamespace workbookNs)
+    {
+        if (!states.Any(state => !string.IsNullOrEmpty(state.Caption)) ||
+            cache is null || fieldIndex >= cache.Fields.Count ||
+            cache.Fields[fieldIndex].SharedItems is not { Count: > 0 } sharedItems)
+        {
+            return false;
+        }
+
+        var itemsElement = pivotField.Element(workbookNs + "items");
+        if (itemsElement?.Elements(workbookNs + "item").Any(item => item.Attribute("x") is not null) == true)
+            return false;
+
+        var items = new List<XElement>(sharedItems.Count + 1);
+        for (var index = 0; index < sharedItems.Count; index++)
+            items.Add(new XElement(workbookNs + "item", new XAttribute("x", index.ToString(CultureInfo.InvariantCulture))));
+        items.Add(new XElement(workbookNs + "item", new XAttribute("t", "default")));
+        var listed = new XElement(
+            workbookNs + "items",
+            new XAttribute("count", items.Count.ToString(CultureInfo.InvariantCulture)),
+            items);
+        if (itemsElement is null)
+            pivotField.AddFirst(listed);
+        else
+            itemsElement.ReplaceWith(listed);
+        return true;
     }
 
     private static bool RewriteOptionalBoolAttribute(XElement element, string name, bool? value)

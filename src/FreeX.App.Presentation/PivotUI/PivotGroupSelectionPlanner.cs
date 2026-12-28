@@ -35,6 +35,8 @@ public static class PivotGroupSelectionPlanner
             return null;
 
         var texts = SelectedTexts(sheet, pivotTable.LastRenderedRange ?? pivotTable.TargetRange, selection);
+        if (PivotTableRefreshService.HasItemCaptions(pivotTable))
+            texts = texts.Select(text => PivotTableRefreshService.ItemKeyForDisplayedText(workbook, pivotTable, text)).ToList();
         if (texts.Count == 0)
             return null;
 
