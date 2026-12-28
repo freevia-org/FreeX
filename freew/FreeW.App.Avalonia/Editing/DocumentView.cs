@@ -25294,7 +25294,8 @@ public sealed partial class DocumentView : Control
                 return;
             var offset = cc.Offset;
             var nextOffset = offset;
-            var fmt = ActiveFormatting(para, offset);
+            var fmt = _pendingRunFmt ?? ActiveFormatting(para, offset);
+            _pendingRunFmt = null;
             _bus.Execute(new ReplaceCellParagraphRunsCommand(cc.TableBlock, cc.Row, cc.Col, cc.ParaIdx, p =>
             {
                 nextOffset = InsertTextWithInlineScope(
@@ -27948,6 +27949,13 @@ public sealed partial class DocumentView : Control
     {
         if (IsEditingLocked)
             return;
+
+        if ((_cellCaret is not null || SelectedCellRange is not null) && _nestedCaret is null)
+        {
+            var tag = ProofingLanguageCatalog.NormalizeTag(languageTag);
+            ApplyCellRunFormatting(f => f with { LanguageTag = tag }, expandCaretWord: true);
+            return;
+        }
 
         if (_nestedCaret is { } nestedCaret)
         {
@@ -33794,6 +33802,11 @@ public sealed partial class DocumentView : Control
 
     private void ApplyRunFormatting(Func<RunFormatting, RunFormatting> transform)
     {
+        if ((_cellCaret is not null || SelectedCellRange is not null) && _nestedCaret is null)
+        {
+            ApplyCellRunFormatting(transform);
+            return;
+        }
         if (_hfCaret is not null)
         {
             FormatHfRuns(transform);
@@ -33825,6 +33838,17 @@ public sealed partial class DocumentView : Control
 
     private void ToggleRunFlag(Func<RunFormatting, bool> get, Func<RunFormatting, bool, RunFormatting> set)
     {
+        if ((_cellCaret is not null || SelectedCellRange is not null) && _nestedCaret is null)
+        {
+            var ranges = CellFormattingRanges();
+            var paragraph = _cellCaret is { } cellCaret
+                ? GetCellParagraph(cellCaret.TableBlock, cellCaret.Row, cellCaret.Col, cellCaret.ParaIdx) : null;
+            var allSet = ranges.Count > 0
+                ? ranges.All(r => AllSet(ParaCells(r.Paragraph), r.Start, r.End, get))
+                : paragraph is not null && get(_pendingRunFmt ?? ActiveFormatting(paragraph, _cellCaret!.Value.Offset));
+            ApplyCellRunFormatting(f => set(f, !allSet));
+            return;
+        }
         if (_hfCaret is { } caret)
         {
             var fmt = _pendingHfRunFmt ?? (GetHfParagraph(caret.Target) is { } paragraph
