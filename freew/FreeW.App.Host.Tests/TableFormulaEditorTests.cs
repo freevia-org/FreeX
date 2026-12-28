@@ -18,6 +18,33 @@ namespace FreeW.App.Host.Tests;
 public sealed class TableFormulaEditorTests
 {
     [StaFact]
+    public void FormulaCodeTogglesWithoutReplacingTheCachedResult()
+    {
+        var document = TableModel();
+        var paragraph = ((Table)document.Blocks[0]).Rows[2].Cells[0].Paragraphs[0];
+        paragraph.Runs.Clear();
+        var formula = FreeW.Core.Model.Run.TableFormulaFieldRun(new("=SUM(ABOVE)", "0.00"), "30.00");
+        formula.FieldLocked = true;
+        paragraph.Runs.Add(formula);
+        var view = new DocumentView();
+        view.LoadModel(document);
+        PlaceCaretInCell(view, 2, 0, 1);
+        view.ToggleFieldCodeAtCaret();
+        view.CommitToModel();
+        FormulaParagraph(view).Runs.Single(r => r.TableFormula is not null).FieldCodeVisible.Should().BeTrue();
+        PlaceCaretInCell(view, 2, 0, 1);
+        view.ToggleFieldCodeAtCaret();
+        view.CommitToModel();
+        var result = FormulaParagraph(view).Runs.Single(r => r.TableFormula is not null);
+        result.FieldCodeVisible.Should().BeFalse();
+        result.FieldLocked.Should().BeTrue();
+        result.Text.Should().Be("30.00");
+        view.ToggleFieldCodes();
+        view.CommitToModel();
+        FormulaParagraph(view).Runs.Single(r => r.TableFormula is not null).FieldCodeVisible.Should().BeTrue();
+    }
+
+    [StaFact]
     public void UpdateFieldAtCaret_RecalculatesOnlyTheSelectedFormulaAndPreservesLocks()
     {
         var document = TableModel();

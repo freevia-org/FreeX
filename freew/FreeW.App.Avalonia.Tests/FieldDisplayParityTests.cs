@@ -120,6 +120,25 @@ public sealed class FieldDisplayParityTests
     }
 
     [Fact]
+    public void FormulaCodeTogglesWithoutReplacingTheCachedResult()
+    {
+        var formula = Run.TableFormulaFieldRun(new("=SUM(ABOVE)", "0.00"), "30.00");
+        formula.FieldLocked = true;
+        var document = TextDocument.CreateEmpty();
+        document.Blocks.Clear();
+        document.Blocks.Add(new Paragraph { Runs = { new Run("Before "), formula } });
+        var view = new DocumentView();
+        view.LoadDocument(document);
+        view.MoveCaretToBlockForTest(0, 8);
+        view.ToggleFieldCodeAtCaret();
+        formula.FieldCodeVisible.Should().BeTrue();
+        view.ToggleFieldCodes();
+        formula.FieldCodeVisible.Should().BeFalse();
+        formula.FieldLocked.Should().BeTrue();
+        formula.Text.Should().Be("30.00");
+    }
+
+    [Fact]
     public void ToggleFieldCodeAtCaret_FlipsOnlyTheCurrentField()
     {
         var first = Run.ComplexFieldRun(" FIRST ", "First result");
