@@ -27958,14 +27958,14 @@ public sealed partial class DocumentView : Control
             }
             else if (GetHfParagraph(hfCaret.Target) is { } paragraph)
             {
-                var plan = ProofingLanguageApplyPlanner.BuildForCaretWord(
+                var wordPlan = ProofingLanguageApplyPlanner.BuildForCaretWord(
                     languageTag, hfCaret.Target.ParaIdx, hfCaret.Offset, paragraph.PlainText);
-                if (plan.Ranges.Count > 0)
+                if (wordPlan.Ranges.Count > 0)
                 {
-                    var range = plan.Ranges[0];
+                    var range = wordPlan.Ranges[0];
                     if (HfEditIsAllowed(hfCaret.Target, range.StartOffset, range.EndOffset))
                         FormatHfParagraphs(p => RevisionEditPlanner.ApplyFormattingRange(
-                            p, range.StartOffset, range.EndOffset, f => f with { LanguageTag = plan.LanguageTag }));
+                            p, range.StartOffset, range.EndOffset, f => f with { LanguageTag = wordPlan.LanguageTag }));
                 }
             }
             return;
