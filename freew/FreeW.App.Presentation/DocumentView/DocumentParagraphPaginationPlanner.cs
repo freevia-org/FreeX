@@ -18,8 +18,8 @@ public static class DocumentParagraphPaginationPlanner
     /// paragraph together as one page-break-proof unit, so widow control (omitted/default-on or
     /// explicit) is resolved separately by <see cref="ResolveMinimumWidowOrphanLines"/> and
     /// <see cref="PlanLinesOnCurrentPage"/>. Only an explicit keep-lines-together reaches keep-together.
-    /// Table cells and paragraphs containing non-text layout objects remain caller-owned because
-    /// their pagination has separate table/drawing contracts.
+    /// Table cells and paragraphs containing non-text layout objects have separate layout contracts;
+    /// widow control is not a request to keep those paragraphs together either.
     /// </summary>
     public static bool ShouldKeepParagraphTogether(
         ParagraphFormatting formatting,
@@ -27,9 +27,6 @@ public static class DocumentParagraphPaginationPlanner
         bool hasNonTextLayoutObject = false)
     {
         ArgumentNullException.ThrowIfNull(formatting);
-
-        if (hasNonTextLayoutObject || isTableCell)
-            return formatting.KeepLinesTogether || formatting.WidowControl;
 
         return formatting.KeepLinesTogether;
     }
@@ -132,8 +129,8 @@ public static class DocumentParagraphPaginationPlanner
     /// first line at the page bottom (orphan) nor a single last line at the next page top (widow): it pulls
     /// one more line to the next page, and moves the paragraph whole when that would orphan a line.
     /// Keep-lines-together moves the paragraph whole whenever it does not fit. A caller that is already at
-    /// the top of a page must still place what fits (<paramref name="atPageTop"/>), as Word does for a
-    /// paragraph taller than a page.
+    /// the top of a page must make progress (<paramref name="atPageTop"/>), as Word does for a
+    /// paragraph taller than a page. Widow control still applies there when a legal split exists.
     /// </summary>
     public static int PlanLinesOnCurrentPage(
         int totalLines,
@@ -147,16 +144,54 @@ public static class DocumentParagraphPaginationPlanner
         linesThatFit = Math.Clamp(linesThatFit, 0, totalLines);
         if (linesThatFit >= totalLines)
             return totalLines;
-        if (atPageTop)
-            return Math.Max(1, linesThatFit);
-        if (keepLinesTogether)
+        if (keepLinesTogether && !atPageTop)
             return 0;
         if (!widowControl)
-            return linesThatFit;
+            return atPageTop ? Math.Max(1, linesThatFit) : linesThatFit;
 
         var onPage = linesThatFit;
         if (totalLines - onPage < WordWidowOrphanMinimumLines)
             onPage = totalLines - WordWidowOrphanMinimumLines;
-        return onPage < WordWidowOrphanMinimumLines ? 0 : onPage;
+        if (onPage >= WordWidowOrphanMinimumLines)
+            return onPage;
+        // An undersized page cannot satisfy both minima. Avoid moving forever.
+        return atPageTop ? Math.Max(1, linesThatFit) : 0;
+    }
+
+    /// <summary>
+    /// Plans a fragment from measured line heights in the same units as the available height.
+    /// The caller owns the page/column geometry and re-plans after each break. A line taller
+    /// than an empty slot is still consumed at the top so pagination can make progress.
+    /// </summary>
+    public static int PlanMeasuredLinesOnCurrentPage(
+        IReadOnlyList<double> lineHeights,
+        int startLine,
+        double availableHeight,
+        bool widowControl,
+        bool keepLinesTogether = false,
+        bool atPageTop = false)
+    {
+        ArgumentNullException.ThrowIfNull(lineHeights);
+        ArgumentOutOfRangeException.ThrowIfNegative(startLine);
+        if (startLine > lineHeights.Count)
+            throw new ArgumentOutOfRangeException(nameof(startLine));
+        if (!double.IsFinite(availableHeight))
+            throw new ArgumentOutOfRangeException(nameof(availableHeight));
+
+        var fits = 0;
+        var used = 0.0;
+        for (var index = startLine; index < lineHeights.Count; index++)
+        {
+            var height = lineHeights[index];
+            if (!double.IsFinite(height) || height < 0)
+                throw new ArgumentOutOfRangeException(nameof(lineHeights));
+            if (used + height > Math.Max(0, availableHeight))
+                break;
+            used += height;
+            fits++;
+        }
+
+        return PlanLinesOnCurrentPage(lineHeights.Count - startLine, fits, widowControl,
+            keepLinesTogether, atPageTop);
     }
 }

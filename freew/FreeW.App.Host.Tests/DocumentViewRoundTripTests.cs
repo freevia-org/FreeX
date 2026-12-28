@@ -744,6 +744,30 @@ public sealed class DocumentViewRoundTripTests
     }
 
     [StaFact]
+    public void PrintParagraphSplit_PreservesWidowPolicyOnBothFragments()
+    {
+        var document = TextDocument.CreateEmpty();
+        document.Blocks.Clear();
+        document.Blocks.Add(new Paragraph("First part and second part.")
+        {
+            Formatting = ParagraphFormatting.Default with { WidowControl = true, WidowControlIsSet = true }
+        });
+        var view = new DocumentView();
+        view.LoadModel(document);
+        var flow = PrintLayout.BuildPaginatedDocument(view);
+        var paragraph = flow.Blocks.OfType<System.Windows.Documents.Paragraph>().Single();
+        var split = paragraph.ContentStart.GetPositionAtOffset(5)!;
+        var continuation = PaginationEngine.SplitParagraphAt(paragraph, split);
+
+        continuation.Should().NotBeNull();
+        paragraph.MinOrphanLines.Should().Be(2);
+        paragraph.MinWidowLines.Should().Be(2);
+        continuation!.MinOrphanLines.Should().Be(2);
+        continuation.MinWidowLines.Should().Be(2);
+        continuation.TextIndent.Should().Be(0);
+    }
+
+    [StaFact]
     public void DefaultWidowControl_PaginatorNeverStrandsASingleLineAtAPageBoundary()
     {
         // Regression for the WPF print/render paginator leaving one line of a paragraph alone at the top
