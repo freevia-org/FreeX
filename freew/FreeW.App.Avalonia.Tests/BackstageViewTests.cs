@@ -470,7 +470,10 @@ public class BackstageViewTests : IDisposable
                 var panel = (StackPanel)scroll.Content!;
                 scroll.Viewport.Width.Should().BeGreaterThan(0);
                 panel.MaxWidth.Should().BeLessThan(720);
-                panel.MaxWidth.Should().BeLessThanOrEqualTo(scroll.Viewport.Width + 0.1);
+                panel.MaxWidth.Should().BeLessThanOrEqualTo(view.ClientSize.Width
+                    - BackstageVisualContract.Frame.RailWidth
+                    - BackstageVisualContract.Frame.ContentPadding.Left
+                    - BackstageVisualContract.Frame.ContentPadding.Right);
                 panel.GetVisualDescendants().OfType<TextBlock>()
                     .Where(t => t.TextWrapping == TextWrapping.Wrap)
                     .Should().Contain(t => t.Bounds.Height > t.FontSize * 1.5);

@@ -819,22 +819,34 @@ internal sealed partial class BackstageView : Window
         grid.Children.Add(valueBlock);
     }
 
-    // Keep the WPF maximum width, but measure text against the actual pane viewport on Linux.
-    private static Control FitPaneToViewport(Control pane)
+    // The frame and pane each have a scroll host. Their desired sizes can exceed the
+    // window's visible column, so the inner viewport alone is not a reliable bound.
+    private Control FitPaneToViewport(Control pane)
     {
         if (pane is not ScrollViewer scroll || scroll.Content is not StackPanel panel || !double.IsFinite(panel.MaxWidth))
             return pane;
 
         var maximum = panel.MaxWidth;
-        scroll.PropertyChanged += (_, e) =>
+        void UpdateWidth()
         {
-            if (e.Property == ScrollViewer.ViewportProperty && scroll.Viewport.Width > 0)
-                panel.MaxWidth = Math.Min(maximum, scroll.Viewport.Width);
+            if (ClientSize.Width <= 0) return;
+            var frame = BackstageVisualContract.Frame;
+            const double scrollBarAllowance = 48; // Two nested scroll hosts.
+            var available = ClientSize.Width - frame.RailWidth - frame.ContentPadding.Left
+                - frame.ContentPadding.Right - scrollBarAllowance;
+            panel.MaxWidth = Math.Min(maximum, Math.Max(1, available));
+        }
+        void OnSizeChanged(object? sender, SizeChangedEventArgs e) => UpdateWidth();
+        scroll.AttachedToVisualTree += (_, _) =>
+        {
+            SizeChanged += OnSizeChanged;
+            UpdateWidth();
         };
+        scroll.DetachedFromVisualTree += (_, _) => SizeChanged -= OnSizeChanged;
         return pane;
     }
 
-    private static ScrollViewer CreateScroll(Control child, bool matchWpfScrollBar = false)
+    private ScrollViewer CreateScroll(Control child, bool matchWpfScrollBar = false)
     {
         var scroll = new ScrollViewer { Content = child };
         AvaloniaBackstageScrollChrome.Apply(
