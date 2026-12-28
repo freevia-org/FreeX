@@ -23476,13 +23476,35 @@ public sealed partial class DocumentView : Control
         return true;
     }
 
-    private void PositionCaretForContextMenu(Point point)
+    private bool PositionCaretForContextMenu(Point point)
     {
+        // Resolve selected nested text before TryPlaceNestedCaret, which changes the active selection.
+        if (_nestedCaret is { } nested && HasNestedSelection()
+            && NestedTextHit(point) is { } nestedHit && nestedHit.Block == nested.Block
+            && SameNestedCell(nestedHit.Address, nested.Address)
+            && NestedSelectionRanges().Any(range => range.Address == nestedHit.Address
+                && nestedHit.Offset >= range.Start && nestedHit.Offset <= range.End))
+            return true;
+
+        // Cell hit testing normally places the caret. Use its read-only result first so a click
+        // inside the current cell's text selection leaves both endpoints and their witnesses intact.
+        if (_cellCaret is { } caret && _cellAnchor is { } anchor
+            && SelectedCellRange is null && HasCellTextSelection()
+            && anchor.TableBlock == caret.TableBlock && anchor.Row == caret.Row && anchor.Col == caret.Col
+            && NestedTextHit(point) is null
+            && TryHitTest(point, out _, out var cellHit, placeCell: false) && cellHit is { } hit
+            && hit.TableBlock == caret.TableBlock && hit.Row == caret.Row && hit.Col == caret.Col)
+        {
+            var (start, end) = CompareCellEndpoints(anchor, caret) <= 0 ? (anchor, caret) : (caret, anchor);
+            if (CompareCellEndpoints(start, hit) <= 0 && CompareCellEndpoints(hit, end) <= 0)
+                return true;
+        }
+
         var bodySelection = _cellCaret is null && _nestedCaret is null && _shapeCaret is null
             ? NormalizedSelection()
             : null;
         if (_hfCaret is not null || TryPlaceNestedCaret(point, extend: false) || !TryHitTest(point, out var position))
-            return;
+            return false;
 
         _nestedCaret = null;
         _nestedBlockAnchor = null;
@@ -23490,19 +23512,20 @@ public sealed partial class DocumentView : Control
         {
             _cellAnchor = _cellCaret;
             CaretMoved?.Invoke();
-            return;
+            return false;
         }
 
         // A right-click in selected body text should offer commands for that selection.
         // Hit testing returns insertion positions, including the trailing edge of the last glyph.
         if (bodySelection is { } selection
             && Compare(selection.Start, position) <= 0 && Compare(position, selection.End) <= 0)
-            return;
+            return false;
 
         _caret = position;
         _selectionAnchor = position;
         CaretMoved?.Invoke();
         InvalidateVisual();
+        return false;
     }
 
     private void OpenEditorContextMenu()
@@ -23877,12 +23900,13 @@ public sealed partial class DocumentView : Control
 
         if (updateKind == PointerUpdateKind.RightButtonPressed)
         {
-            PositionCaretForContextMenu(point);
+            var preservedCellSelection = PositionCaretForContextMenu(point);
             // AV-CCEDIT: with the caret in a header/footer, PositionCaretForContextMenu deliberately
             // leaves it there -- so the body hit test below would resolve the click against whatever body
             // position those coordinates clamp to and could offer a DIFFERENT field's menu. Ask the
             // header/footer story about its own field instead.
-            if (!(_hfCaret is not null ? TryOpenHfContentControlMenuAtCaret() : TryOpenContentControlMenu(point)))
+            if (preservedCellSelection
+                || !(_hfCaret is not null ? TryOpenHfContentControlMenuAtCaret() : TryOpenContentControlMenu(point)))
                 OpenEditorContextMenu();
             e.Handled = true;
             return;
@@ -34483,9 +34507,17 @@ public sealed partial class DocumentView : Control
 
     // ---- Hit testing / selection ----------------------------------------------------------------
 
-    private bool TryHitTest(Point point, out DocPosition pos)
+    private bool TryHitTest(Point point, out DocPosition pos) =>
+        TryHitTest(point, out pos, out _, placeCell: true);
+
+    private bool TryHitTest(
+        Point point,
+        out DocPosition pos,
+        out (int TableBlock, int Row, int Col, int ParaIdx, int Offset)? cellHit,
+        bool placeCell)
     {
         pos = _caret;
+        cellHit = null;
         if (_placed.Count == 0)
             return false;
 
@@ -34560,8 +34592,12 @@ public sealed partial class DocumentView : Control
             // Find the PlacedChar that matches the target cell address+offset so we can use its
             // PlacedChar.Offset as _caret.Offset (needed for TryGetCaretRect lookup).
             var matchingGlyphOffset = FindCellGlyphOffset(b.Block, b.CellRow, b.CellCol, b.CellParaIdx, cellOffset);
-            PrepareCellCaretPlacement();
-            StoreCellCaret((b.Block, b.CellRow, b.CellCol, b.CellParaIdx, cellOffset));
+            cellHit = (b.Block, b.CellRow, b.CellCol, b.CellParaIdx, cellOffset);
+            if (placeCell)
+            {
+                PrepareCellCaretPlacement();
+                StoreCellCaret(cellHit);
+            }
             pos = new DocPosition(b.Block, matchingGlyphOffset);
             return true;
         }
@@ -34569,11 +34605,11 @@ public sealed partial class DocumentView : Control
         // Body paragraph hit-test (original logic).
         if (_doc.Blocks[b.Block] is not Paragraph paragraph || !IsEditable(paragraph))
         {
-            _cellCaret = null;
+            if (placeCell) _cellCaret = null;
             return false;
         }
 
-        _cellCaret = null;
+        if (placeCell) _cellCaret = null;
         if (b.IsBidiGlyph)
         {
             var start = DocumentTextElements.Floor(paragraph.PlainText, b.Offset);
