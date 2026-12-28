@@ -9008,8 +9008,10 @@ public sealed partial class WorkbookSession : IDisposable
         var destinationRange = expandPasteToSelectedRange
             ? GetSinglePasteDestinationRange(destination)
             : new GridRange(destination, destination);
-        destinationRange = PastePlacementPolicy.NormalizePasteSelection(clipboard.SourceRange, destinationRange, options.Transpose);
-        var pasteDimensions = GetPasteDimensions(clipboard.SourceRange, options.Transpose);
+        // Placement and protection must use the block that will actually be written.
+        var pasteBlock = ClipboardVisibleBlockCompactor.Compact(clipboard, clipboard.SourceSheet?.Name ?? ActiveSheet.Name);
+        destinationRange = PastePlacementPolicy.NormalizePasteSelection(pasteBlock.SourceRange, destinationRange, options.Transpose);
+        var pasteDimensions = GetPasteDimensions(pasteBlock.SourceRange, options.Transpose);
         if (AuthorizePaste([destinationRange], pasteDimensions.RowCount, pasteDimensions.ColCount) is { } protectionFailure)
             return protectionFailure;
         if (clipboard.IsCut && AuthorizeProtectedEdit([clipboard.SourceRange], grouped: false) is { } sourceFailure)
@@ -9064,7 +9066,7 @@ public sealed partial class WorkbookSession : IDisposable
         if (!result.Success)
             return result;
 
-        var pasteSize = GetPasteDimensions(clipboard.SourceRange, options.Transpose);
+        var pasteSize = pasteDimensions;
         if (expandPasteToSelectedRange)
         {
             pasteSize = (
