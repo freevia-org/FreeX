@@ -342,6 +342,7 @@ public sealed partial class XlsxFileAdapter : IFileAdapter, IWarningCollectingFi
                 IndexedColors: loadedIndexedColors,
                 CellBorderStyles: XlsxCellBorderStyleReader.Read(stylesXml, workbookTheme, loadedIndexedColors),
                 CellGradientFills: XlsxCellGradientFillReader.Read(stylesXml, workbookTheme, loadedIndexedColors),
+                CellXfMetadata: XlsxCellXfMetadataTable.Read(stylesXml),
                 PivotTableStyles: XlsxPivotTableStyleMetadataReader.Load(stylesXml),
                 StructuredTableStyles: XlsxStructuredTableStyleMetadataReader.Load(stylesXml, workbookTheme, loadedIndexedColors),
                 CustomViews: workbookMetadata.CustomViews);
@@ -349,6 +350,7 @@ public sealed partial class XlsxFileAdapter : IFileAdapter, IWarningCollectingFi
         var indexedColors = styleMetadata.IndexedColors;
         var cellBorderStyles = styleMetadata.CellBorderStyles;
         var cellGradientFills = styleMetadata.CellGradientFills;
+        var cellXfMetadata = styleMetadata.CellXfMetadata;
         var pivotTableStyleMetadata = styleMetadata.PivotTableStyles;
         var structuredTableStyleMetadata = styleMetadata.StructuredTableStyles;
         var xlsxCustomViews = styleMetadata.CustomViews;
@@ -516,7 +518,7 @@ public sealed partial class XlsxFileAdapter : IFileAdapter, IWarningCollectingFi
             var sheet = workbook.GetSheet(xlSheet.Name)!;
             sheetXmlLayout.TryGetValue(xlSheet.Name, out var xmlLayout);
             Dictionary<(uint Row, uint Col), int>? populatedCellStyleIndexes = null;
-            if (cellBorderStyles.HasVisibleBorders || cellGradientFills.HasAny)
+            if (cellBorderStyles.HasVisibleBorders || cellGradientFills.HasAny || cellXfMetadata.HasAny)
             {
                 sharedPopulatedCellStyleIndexes = BuildCellStyleIndexLookup(
                     xmlLayout?.ExplicitPopulatedCellStyles,
@@ -779,7 +781,7 @@ public sealed partial class XlsxFileAdapter : IFileAdapter, IWarningCollectingFi
                         indexedColors,
                         styleIdsByXlsxStyleValue,
                         cellBorderStyles,
-                        cellGradientFills,
+                        cellGradientFills, cellXfMetadata,
                         xlsxStyleIndex,
                         styleIdsByNativeBorderStyleIndex,
                         styleIdsByNativeGradientStyleIndex) is { } styleId)
@@ -830,7 +832,7 @@ public sealed partial class XlsxFileAdapter : IFileAdapter, IWarningCollectingFi
                 var errorCell = Cell.FromValue(error);
                 var styleId = GetRegisteredStyleId(
                     xlCell, workbook, workbook.Theme, indexedColors, styleIdsByXlsxStyleValue,
-                    cellBorderStyles, cellGradientFills,
+                    cellBorderStyles, cellGradientFills, cellXfMetadata,
                     populatedCellStyleIndexes is not null && populatedCellStyleIndexes.TryGetValue((row, col), out var errorStyleIndex)
                         ? errorStyleIndex : null,
                     styleIdsByNativeBorderStyleIndex, styleIdsByNativeGradientStyleIndex);
@@ -870,7 +872,7 @@ public sealed partial class XlsxFileAdapter : IFileAdapter, IWarningCollectingFi
                     indexedColors,
                     styleIdsByXlsxStyleValue,
                     cellBorderStyles,
-                    cellGradientFills,
+                    cellGradientFills, cellXfMetadata,
                     populatedCellStyleIndexes is not null &&
                         populatedCellStyleIndexes.TryGetValue((row, col), out var ssStyleIndex)
                         ? ssStyleIndex
@@ -892,7 +894,7 @@ public sealed partial class XlsxFileAdapter : IFileAdapter, IWarningCollectingFi
                 if (!explicitStyleOnlyStyleIdsByXlsxStyleIndex.TryGetValue(styleIndex, out var styleId))
                 {
                     var xlCell = xlSheet.Cell((int)row, (int)col);
-                    var style = MapStyleWithNativeFills(xlCell.Style, workbook.Theme, indexedColors, cellBorderStyles, cellGradientFills, styleIndex);
+                    var style = MapStyleWithNativeFills(xlCell.Style, workbook.Theme, indexedColors, cellBorderStyles, cellGradientFills, cellXfMetadata, styleIndex);
                     styleId = style.Equals(CellStyle.Default)
                         ? null
                         : workbook.RegisterStyle(style);
@@ -934,7 +936,7 @@ public sealed partial class XlsxFileAdapter : IFileAdapter, IWarningCollectingFi
                     int? nativeIndex = nativeGradientDefaults.TryGetValue(xlSheet.Name, out var defaults) &&
                         defaults.Columns.TryGetValue(colNum, out var index) ? index : null;
                     var style = MapStyleWithNativeFills(xlSheet.Column((int)colNum).Style, workbook.Theme, indexedColors,
-                        cellBorderStyles, cellGradientFills, nativeIndex);
+                        cellBorderStyles, cellGradientFills, cellXfMetadata, nativeIndex);
                     columnStyleCache ??= new Dictionary<CellStyle, StyleId?>();
                     if (!columnStyleCache.TryGetValue(style, out var styleId))
                     {
@@ -958,7 +960,7 @@ public sealed partial class XlsxFileAdapter : IFileAdapter, IWarningCollectingFi
                     int? nativeIndex = nativeGradientDefaults.TryGetValue(xlSheet.Name, out var defaults) &&
                         defaults.Rows.TryGetValue(rowNum, out var index) ? index : null;
                     var style = MapStyleWithNativeFills(xlSheet.Row((int)rowNum).Style, workbook.Theme, indexedColors,
-                        cellBorderStyles, cellGradientFills, nativeIndex);
+                        cellBorderStyles, cellGradientFills, cellXfMetadata, nativeIndex);
                     rowStyleCache ??= new Dictionary<CellStyle, StyleId?>();
                     if (!rowStyleCache.TryGetValue(style, out var styleId))
                     {
@@ -1711,7 +1713,7 @@ public sealed partial class XlsxFileAdapter : IFileAdapter, IWarningCollectingFi
         WorkbookIndexedColorPalette indexedColors,
         Dictionary<object, StyleId?> styleIdsByStyleValue,
         XlsxCellBorderStyleTable cellBorderStyles,
-        XlsxCellGradientFillTable cellGradientFills,
+        XlsxCellGradientFillTable cellGradientFills, XlsxCellXfMetadataTable cellXfMetadata,
         int? xlsxStyleIndex,
         Dictionary<int, StyleId?> styleIdsByNativeBorderStyleIndex,
         Dictionary<int, StyleId?> styleIdsByNativeGradientStyleIndex)
@@ -1720,7 +1722,8 @@ public sealed partial class XlsxFileAdapter : IFileAdapter, IWarningCollectingFi
         {
             bool hasBorder   = cellBorderStyles.TryGetVisibleBorders(styleIndex, out _);
             bool hasGradient = cellGradientFills.TryGet(styleIndex, out _);
-            if (hasBorder || hasGradient)
+            bool hasXfMetadata = cellXfMetadata.Has(styleIndex);
+            if (hasBorder || hasGradient || hasXfMetadata)
             {
                 // Borders and gradients use separate caches so we pick the innermost hit.
                 // When both are present on the same xf, the gradient cache wins (it contains border too).
@@ -1728,7 +1731,7 @@ public sealed partial class XlsxFileAdapter : IFileAdapter, IWarningCollectingFi
                 {
                     if (styleIdsByNativeGradientStyleIndex.TryGetValue(styleIndex, out var cachedGradId))
                         return cachedGradId;
-                    var gradStyle = MapStyleWithNativeFills(xlCell.Style, theme, indexedColors, cellBorderStyles, cellGradientFills, styleIndex);
+                    var gradStyle = MapStyleWithNativeFills(xlCell.Style, theme, indexedColors, cellBorderStyles, cellGradientFills, cellXfMetadata, styleIndex);
                     StyleId? gradStyleId = gradStyle.Equals(CellStyle.Default) ? null : workbook.RegisterStyle(gradStyle);
                     styleIdsByNativeGradientStyleIndex[styleIndex] = gradStyleId;
                     return gradStyleId;
@@ -1736,7 +1739,7 @@ public sealed partial class XlsxFileAdapter : IFileAdapter, IWarningCollectingFi
 
                 if (styleIdsByNativeBorderStyleIndex.TryGetValue(styleIndex, out var cachedNativeStyleId))
                     return cachedNativeStyleId;
-                var nativeStyle = MapStyleWithNativeFills(xlCell.Style, theme, indexedColors, cellBorderStyles, cellGradientFills, styleIndex);
+                var nativeStyle = MapStyleWithNativeFills(xlCell.Style, theme, indexedColors, cellBorderStyles, cellGradientFills, cellXfMetadata, styleIndex);
                 StyleId? nativeStyleId = nativeStyle.Equals(CellStyle.Default) ? null : workbook.RegisterStyle(nativeStyle);
                 styleIdsByNativeBorderStyleIndex[styleIndex] = nativeStyleId;
                 return nativeStyleId;
@@ -1763,7 +1766,7 @@ public sealed partial class XlsxFileAdapter : IFileAdapter, IWarningCollectingFi
         WorkbookTheme theme,
         WorkbookIndexedColorPalette indexedColors,
         XlsxCellBorderStyleTable cellBorderStyles,
-        XlsxCellGradientFillTable cellGradientFills,
+        XlsxCellGradientFillTable cellGradientFills, XlsxCellXfMetadataTable cellXfMetadata,
         int? xlsxStyleIndex)
     {
         var style = XlsxClosedXmlCellMapper.MapStyle(xlStyle, theme, indexedColors);
@@ -1771,6 +1774,7 @@ public sealed partial class XlsxFileAdapter : IFileAdapter, IWarningCollectingFi
         {
             if (cellBorderStyles.TryGetVisibleBorders(styleIndex, out var nativeBorders))
                 nativeBorders.ApplyTo(style);
+            cellXfMetadata.ApplyTo(style, styleIndex);
             if (cellGradientFills.TryGet(styleIndex, out var gradient))
             {
                 style.GradientFill = gradient;
