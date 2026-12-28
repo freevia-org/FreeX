@@ -52,6 +52,14 @@ public static partial class DataValidationService
         CellAddress address,
         Workbook? workbook = null)
     {
+        // Excel's Ignore blank also accepts an entry when a minimum or maximum
+        // directly references an empty cell. This is separate from an empty entry.
+        if (dv.AllowBlank && dv.Type is DvType.WholeNumber or DvType.Decimal or DvType.Date or DvType.Time or DvType.TextLength &&
+            (DataValidationBoundsParser.IsBlankBoundReference(dv.Formula1, sheet, address, dv.AppliesTo.Start, workbook) ||
+             (dv.Operator is DvOperator.Between or DvOperator.NotBetween &&
+              DataValidationBoundsParser.IsBlankBoundReference(dv.Formula2, sheet, address, dv.AppliesTo.Start, workbook))))
+            return null;
+
         if (value is BlankValue)
             return dv.AllowBlank ? null : ValidateBlankNotIgnored(dv, sheet, address, workbook);
 

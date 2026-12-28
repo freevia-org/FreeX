@@ -6,6 +6,56 @@ namespace FreeX.Core.Commands;
 internal static class DataValidationBoundsParser
 {
     /// <summary>
+    /// Checks a bound that directly refers to a blank cell. A formula which merely
+    /// evaluates to zero or an empty string is not itself a blank cell reference.
+    /// </summary>
+    public static bool IsBlankBoundReference(string? text, Sheet sheet, CellAddress address, CellAddress ruleAnchor, Workbook? workbook)
+    {
+        if (string.IsNullOrWhiteSpace(text) || TryParseNumberBound(text, out _))
+            return false;
+
+        try
+        {
+            var formula = text.Trim();
+            var ast = FormulaEvaluator.ParseFormula(formula.StartsWith('=') ? formula : "=" + formula);
+            if (ruleAnchor is { Row: >= 1, Col: >= 1 } && ruleAnchor != address)
+                ast = FormulaEvaluator.ShiftFormulaForCell(ast, ruleAnchor, address);
+
+            Sheet? boundSheet;
+            CellAddress boundAddress;
+            if (ast is CellRefNode cell)
+            {
+                boundSheet = cell.SheetName is null ? sheet : workbook?.GetSheet(cell.SheetName);
+                if (boundSheet is null || cell.Row is < 1 or > CellAddress.MaxRow ||
+                    cell.ColumnNumber is < 1 or > CellAddress.MaxCol)
+                    return false;
+                boundAddress = new CellAddress(boundSheet.Id, cell.Row, cell.ColumnNumber);
+            }
+            else if (ast is NamedRangeNode name && workbook is not null)
+            {
+                var context = name.SheetQualifier is null ? sheet : workbook.GetSheet(name.SheetQualifier);
+                if (context is null || !workbook.TryGetNamedRange(name.Name, context.Id, out var range) || range.Start != range.End)
+                    return false;
+                boundAddress = range.Start;
+                boundSheet = workbook.GetSheet(boundAddress.Sheet);
+            }
+            else
+            {
+                return false;
+            }
+
+            // The candidate replaces the current cell while the rule is evaluated.
+            // Its previous value must not make a self-reference count as blank.
+            return boundAddress != address && boundSheet?.GetValue(boundAddress) is BlankValue;
+        }
+        catch (Exception)
+        {
+            // Malformed or unresolvable bounds retain the normal evaluation path.
+            return false;
+        }
+    }
+
+    /// <summary>
     /// Parses a user-entered numeric DV bound (e.g. from the Data Validation dialog). Tries the
     /// current UI culture first so a comma-decimal locale (e.g. de-DE "1,5") is read as the user
     /// intended, then falls back to invariant parsing for bounds that were stored/typed in
@@ -194,6 +244,10 @@ internal static class DataValidationBoundsParser
                 ast = FormulaEvaluator.ShiftFormulaForCell(ast, anchor, address);
 
             var evaluated = new FormulaEvaluator().Evaluate(ast, sheet, workbook, currentCell: address);
+            // A top-level named single-cell reference is returned as a 1x1 range.
+            // Bounds need its scalar value, just like a direct cell reference.
+            if (ast is NamedRangeNode or RangeRefNode && evaluated is RangeValue { RowCount: 1, ColCount: 1 } single)
+                evaluated = single.Cells[0, 0];
             if (evaluated is ErrorValue)
             {
                 result = evaluated;
