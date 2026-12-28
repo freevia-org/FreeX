@@ -217,6 +217,45 @@ public sealed partial class SetChartLayoutCommand
             chart.YAxisTitleVerbatimXml = UpdateAxisTitleFormatting(chart.YAxisTitleVerbatimXml, size: chart.AxisTitleFontSize);
             chart.SecondaryAxisTitleVerbatimXml = UpdateAxisTitleFormatting(chart.SecondaryAxisTitleVerbatimXml, size: chart.AxisTitleFontSize);
         }
+        if (options.AxisTitleFormatEdit is { } axisTitle)
+        {
+            var size = axisTitle.FontSize is { } requestedSize && double.IsFinite(requestedSize)
+                ? ClampFinite(requestedSize, 6, 72) : (double?)null;
+            var color = axisTitle.TextColor;
+            if (axisTitle.UseSecondaryAxis)
+            {
+                if (size is not null) chart.SecondaryAxisTitleFontSize = size;
+                if (axisTitle.EditColor)
+                {
+                    chart.SecondaryAxisTitleTextColor = color;
+                    chart.SecondaryAxisTitleTextThemeColor = null;
+                }
+                chart.SecondaryAxisTitleVerbatimXml = UpdateAxisTitleFormatting(chart.SecondaryAxisTitleVerbatimXml,
+                    size: size, color: axisTitle.EditColor ? color : null, clearColor: axisTitle.EditColor && color is null);
+            }
+            else if (axisTitle.UseXAxis)
+            {
+                if (size is not null) chart.XAxisTitleFontSize = size;
+                if (axisTitle.EditColor)
+                {
+                    chart.XAxisTitleTextColor = color;
+                    chart.XAxisTitleTextThemeColor = null;
+                }
+                chart.XAxisTitleVerbatimXml = UpdateAxisTitleFormatting(chart.XAxisTitleVerbatimXml,
+                    size: size, color: axisTitle.EditColor ? color : null, clearColor: axisTitle.EditColor && color is null);
+            }
+            else
+            {
+                if (size is not null) chart.YAxisTitleFontSize = size;
+                if (axisTitle.EditColor)
+                {
+                    chart.YAxisTitleTextColor = color;
+                    chart.YAxisTitleTextThemeColor = null;
+                }
+                chart.YAxisTitleVerbatimXml = UpdateAxisTitleFormatting(chart.YAxisTitleVerbatimXml,
+                    size: size, color: axisTitle.EditColor ? color : null, clearColor: axisTitle.EditColor && color is null);
+            }
+        }
         if (options.ChartAreaFillColor is not null)
         {
             chart.ChartAreaFillColor = options.ChartAreaFillColor;
