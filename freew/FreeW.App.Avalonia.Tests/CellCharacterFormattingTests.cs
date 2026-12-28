@@ -7,6 +7,44 @@ namespace FreeW.App.Avalonia.Tests;
 
 public sealed class CellCharacterFormattingTests
 {
+    [Fact]
+    public async Task ConditionalBoldSelection_TogglesOffAndSurvivesUndoRedo()
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            document.Styles["Conditional"] = new DocumentStyle
+            {
+                Id = "Conditional", Name = "Conditional", Type = StyleType.Table,
+                PreservedTableStyleXml = """
+                    <w:style xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+                      <w:tblStylePr w:type="firstRow"><w:rPr><w:b/></w:rPr></w:tblStylePr>
+                    </w:style>
+                    """
+            };
+            var table = Table.Create(1, 1);
+            table.TableStyleId = "Conditional";
+            table.Formatting = table.Formatting with { HeaderRow = true };
+            table.Rows[0].Cells[0] = new TableCell("alpha");
+            document.Blocks.Add(table);
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.Measure(new Size(900, 2000));
+            view.PlaceCaretInCell(0, 0, 0, 0, 0);
+            for (var i = 0; i < 5; i++) view.SimulateKeyForTest(Key.Right, shift: true);
+            view.ToggleBold();
+            var paragraph = table.Rows[0].Cells[0].Paragraphs[0];
+            Assert.All(paragraph.Runs, run => Assert.True(run.Formatting.ExplicitlyOff.HasFlag(RunToggleOverrides.Bold)));
+            view.Undo();
+            paragraph = table.Rows[0].Cells[0].Paragraphs[0];
+            Assert.All(paragraph.Runs, run => Assert.False(run.Formatting.ExplicitlyOff.HasFlag(RunToggleOverrides.Bold)));
+            view.Redo();
+            paragraph = table.Rows[0].Cells[0].Paragraphs[0];
+            Assert.All(paragraph.Runs, run => Assert.True(run.Formatting.ExplicitlyOff.HasFlag(RunToggleOverrides.Bold)));
+        });
+        Assert.True(ran);
+    }
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

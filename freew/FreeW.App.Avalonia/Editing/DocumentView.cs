@@ -14655,6 +14655,7 @@ public sealed partial class DocumentView : Control
     private double MeasureTableRowHeight(
         int blockIndex, Table table, int rowIndex, IReadOnlyList<double> widths, Func<int, bool> isBold)
     {
+        var importedStyle = ResolveImportedTableStyle(table);
         var defaultMargins = table.DefaultCellMargins ?? TableCellMargins.Default;
         var height = Build("Ag", RunFormatting.Default).Height
             + (defaultMargins.TopPt + defaultMargins.BottomPt) * PxPerPoint;
@@ -14670,9 +14671,10 @@ public sealed partial class DocumentView : Control
                 cellWidth += widths[column + index];
 
             var cell = projected.Cell;
-            var bold = isBold(projected.CellIndex);
+            var cellStyle = ResolveImportedCellStyle(importedStyle, table, rowIndex, column, span, widths.Count);
+            var bold = cellStyle is null && isBold(projected.CellIndex);
             var format = cell.Paragraphs.Count > 0 && cell.Paragraphs[0].Runs.Count > 0
-                ? ResolveRunFmt(cell.Paragraphs[0].Runs[0], cell.Paragraphs[0])
+                ? ResolveCellRunFmt(cell.Paragraphs[0].Runs[0], cell.Paragraphs[0], bold, cellStyle)
                 : RunFormatting.Default;
             if (bold)
                 format = format with { Bold = true };
@@ -14690,7 +14692,7 @@ public sealed partial class DocumentView : Control
                 var before = pf.SpaceBeforeIsSet ? Math.Max(0, pf.SpaceBeforePt) * PxPerPoint : 0;
                 var after = pf.SpaceAfterIsSet ? Math.Max(0, pf.SpaceAfterPt) * PxPerPoint : 0;
                 return WrapCellLines(blockIndex, paragraph, format, innerWidth, useRunFormatting: true,
-                    forceBold: bold).Sum(line => line.Height) + before + after;
+                    forceBold: bold, tableStyle: cellStyle).Sum(line => line.Height) + before + after;
                 }) + NestedTablesHeight(cell, blockIndex, innerWidth)
                     + (margins.TopPt + margins.BottomPt) * PxPerPoint;
             height = Math.Max(height, cellHeight);
@@ -14700,6 +14702,7 @@ public sealed partial class DocumentView : Control
 
     private void LayoutTablePaged(int blockIndex, Table table, double textWidth)
     {
+        var importedStyle = ResolveImportedTableStyle(table);
         var cols = Math.Max(1, TableColumnLayoutPlanner.ResolveGridColumnCount(table));
         var colWidths = ComputeColumnWidths(table, cols, textWidth);
         // AV-COL-NONTXT AG1: build columnLeft[] as offsets from _contentLeft (column-0 base).
@@ -14951,11 +14954,13 @@ public sealed partial class DocumentView : Control
                 for (var s = 0; s < span; s++)
                     cellWidth += colWidths[col + s];
 
+                var cellStyle = ResolveImportedCellStyle(importedStyle, table, r, col, span, cols);
                 var fmt = cell.Paragraphs.Count > 0 && cell.Paragraphs[0].Runs.Count > 0
-                    ? ResolveRunFmt(cell.Paragraphs[0].Runs[0], cell.Paragraphs[0])
+                    ? ResolveCellRunFmt(cell.Paragraphs[0].Runs[0], cell.Paragraphs[0], false, cellStyle)
                     : RunFormatting.Default;
                 var cellAppearance = EffectiveFillFor(r, cellIndex);
-                if (cellAppearance.EffectiveBold)
+                var forceBold = cellStyle is null && cellAppearance.EffectiveBold;
+                if (forceBold)
                     fmt = fmt with { Bold = true };
 
                 // BE2: wrap each cell paragraph independently so multi-paragraph cells render on
@@ -14977,7 +14982,7 @@ public sealed partial class DocumentView : Control
                 var paragraphSpacings = cellParagraphs.Select(CellParagraphSpacing).ToList();
                 var cellParas = cellParagraphs.Select((paragraph, paragraphIndex) =>
                     WrapCellLines(blockIndex, paragraph, fmt, Math.Max(10, innerW - markerInsets[paragraphIndex]),
-                        useRunFormatting: true, forceBold: cellAppearance.EffectiveBold)).ToList();
+                        useRunFormatting: true, forceBold: forceBold, tableStyle: cellStyle)).ToList();
                 var lines = cellParas.SelectMany(pl => pl).ToList(); // flattened for height calc
                 var cellHeight = rotatedCell
                     ? innerW + verticalPad
@@ -15215,7 +15220,8 @@ public sealed partial class DocumentView : Control
 
                 // AV-TBL-MARGINS: this cell's real authored/default padding (see ResolveCellMargins
                 // above) drives both the vertical-alignment free-space math and the content origin.
-                var cellEffectiveBold = EffectiveFillFor(r, cellIndex).EffectiveBold;
+                var cellStyle = ResolveImportedCellStyle(importedStyle, table, r, startCol, span, cols);
+                var cellEffectiveBold = cellStyle is null && EffectiveFillFor(r, cellIndex).EffectiveBold;
                 var paintMargins = ResolveCellMargins(cellModel);
                 var topPad = paintMargins.TopPt * PxPerPoint;
                 var leftPad = paintMargins.LeftPt * PxPerPoint;
@@ -15365,7 +15371,7 @@ public sealed partial class DocumentView : Control
                             + markerInset + position.XShift;
                         var bidi = line.AutomaticHyphenWidth == 0 && pIdx < cellModel.Paragraphs.Count
                             ? ShapeCellBidiLine(line.Items, cellModel.Paragraphs[pIdx], cellParagraphFormat.Rtl,
-                                cellEffectiveBold) : null;
+                                cellEffectiveBold, cellStyle) : null;
                         if (bidi is not null && !rotatedCell)
                         {
                             var remaining = Math.Max(0, cellWidth - leftPad - paintMargins.RightPt * PxPerPoint
@@ -15408,7 +15414,7 @@ public sealed partial class DocumentView : Control
                             var hidden = item.Hidden;
                             var itemFmt = pIdx < cellModel.Paragraphs.Count
                                 ? ResolveCellRunFmt(cellModel.Paragraphs[pIdx].Runs[item.RunIndex], cellModel.Paragraphs[pIdx],
-                                    cellEffectiveBold) : fmt;
+                                    cellEffectiveBold, cellStyle) : fmt;
                             var placedFormatting = hidden ? itemFmt with { Hidden = true } : itemFmt;
                             var sourceRun = pIdx < cellModel.Paragraphs.Count
                                 ? cellModel.Paragraphs[pIdx].Runs[item.RunIndex] : null;
@@ -16363,6 +16369,8 @@ public sealed partial class DocumentView : Control
         if (table.AutoFit != AutoFitMode.Contents)
             return null;
 
+        var importedStyle = ResolveImportedTableStyle(table);
+        var columns = Math.Max(1, TableColumnLayoutPlanner.ResolveGridColumnCount(table));
         var measurements = new List<TableCellContentMeasurement>();
         for (var rowIndex = 0; rowIndex < table.Rows.Count; rowIndex++)
         {
@@ -16370,12 +16378,14 @@ public sealed partial class DocumentView : Control
             for (var cellIndex = 0; cellIndex < row.Cells.Count; cellIndex++)
             {
                 var cell = row.Cells[cellIndex];
+                var cellStyle = ResolveImportedCellStyle(importedStyle, table, rowIndex,
+                    TableGridProjection.StartColumn(row, cellIndex), TableGridProjection.NormalizeSpan(cell.GridSpan), columns);
                 var contentWidth = cell.Paragraphs.Count == 0
                     ? 0
                     : cell.Paragraphs.Max(paragraph => paragraph.Runs.Sum(run =>
                         string.IsNullOrEmpty(run.Text)
                             ? 0
-                            : BuildForLayout(run.Text, ResolveRunFmt(run, paragraph)).WidthIncludingTrailingWhitespace));
+                            : BuildForLayout(run.Text, ResolveCellRunFmt(run, paragraph, false, cellStyle)).WidthIncludingTrailingWhitespace));
                 measurements.Add(new TableCellContentMeasurement(rowIndex, cellIndex, contentWidth));
             }
         }
@@ -16383,9 +16393,10 @@ public sealed partial class DocumentView : Control
         return TableColumnLayoutPlanner.BuildContentAutoFitWidths(table, availableWidthDip, measurements);
     }
 
-    private RunFormatting ResolveCellRunFmt(Run run, Paragraph paragraph, bool forceBold)
+    private RunFormatting ResolveCellRunFmt(Run run, Paragraph paragraph, bool forceBold,
+        ImportedTableStyleCellFormat? tableStyle = null)
     {
-        var format = ResolveRunFmt(run, paragraph);
+        var format = DocumentRunFormattingResolver.Resolve(_doc, paragraph, run, tableStyle);
         return forceBold ? format with { Bold = true } : format;
     }
 
@@ -16395,7 +16406,8 @@ public sealed partial class DocumentView : Control
         RunFormatting fmt,
         double maxInner,
         bool useRunFormatting = false,
-        bool forceBold = false)
+        bool forceBold = false,
+        ImportedTableStyleCellFormat? tableStyle = null)
     {
         var result = new List<CellWrappedLine>();
         var lineHeight = Build("Ag", fmt).Height;
@@ -16409,7 +16421,7 @@ public sealed partial class DocumentView : Control
                 var run = paragraph.Runs[runIndex];
                 if (run.Ruby is null || !CurrentReviewDisplayPolicy.IsRevisionTextVisible(run.Revision))
                     continue;
-                var runFmt = useRunFormatting ? ResolveCellRunFmt(run, paragraph, forceBold) : fmt;
+                var runFmt = useRunFormatting ? ResolveCellRunFmt(run, paragraph, forceBold, tableStyle) : fmt;
                 inset = Math.Max(inset, MeasureRubyGuideHeight(run, runFmt));
             }
             return inset;
@@ -16421,12 +16433,12 @@ public sealed partial class DocumentView : Control
         for (var runIndex = 0; runIndex < paragraph.Runs.Count; runIndex++)
         {
             var run = paragraph.Runs[runIndex];
-            var runFmt = useRunFormatting ? ResolveCellRunFmt(run, paragraph, forceBold) : fmt;
+            var runFmt = useRunFormatting ? ResolveCellRunFmt(run, paragraph, forceBold, tableStyle) : fmt;
             var runHeight = useRunFormatting ? Build("Ag", runFmt).Height : lineHeight;
             if (run.Equation is { } equation)
             {
                 var plan = EquationVisualPlanner.Build(equation);
-                var equationFmt = ResolveRunFmt(run, paragraph);
+                var equationFmt = ResolveCellRunFmt(run, paragraph, forceBold, tableStyle);
                 var size = MeasureEquationPlan(plan, equationFmt);
                 items.Add(new CellWrappedItem('\uFFFC', size.Width, size.Height, Hidden: false,
                     null, runIndex, Equation: equation, EquationPlan: plan, SourceLength: run.Text.Length,
@@ -16525,7 +16537,7 @@ public sealed partial class DocumentView : Control
                     && CurrentReviewDisplayPolicy.IsRevisionTextVisible(run.Revision))
                 {
                     var width = items.Skip(start).Take(end - start).Sum(item => item.Width);
-                    var runFmt = useRunFormatting ? ResolveCellRunFmt(run, paragraph, forceBold) : fmt;
+                    var runFmt = useRunFormatting ? ResolveCellRunFmt(run, paragraph, forceBold, tableStyle) : fmt;
                     var (leading, trailing) = RubyHorizontalPadding(run, runFmt, width);
                     if (width > 0)
                     {
@@ -33960,9 +33972,10 @@ public sealed partial class DocumentView : Control
             var paragraph = _cellCaret is { } cellCaret
                 ? GetCellParagraph(cellCaret.TableBlock, cellCaret.Row, cellCaret.Col, cellCaret.ParaIdx) : null;
             var allSet = ranges.Count > 0
-                ? ranges.All(r => AllSet(ParaCells(r.Paragraph), r.Start, r.End, get))
-                : paragraph is not null && get(_pendingRunFmt ?? ActiveFormatting(paragraph, _cellCaret!.Value.Offset));
-            ApplyCellRunFormatting(f => set(f, !allSet));
+                ? ranges.All(r => CellRangeAllSet(r, get))
+                : paragraph is not null && _cellCaret is { } tableCaret
+                    && get(EffectiveCellCaretFormatting(tableCaret.TableBlock, tableCaret.Row, tableCaret.Col, paragraph, tableCaret.Offset));
+            ApplyCellRunFormatting(f => RunFormattingTogglePlanner.Apply(f, set, !allSet));
             return;
         }
         if (_hfCaret is { } caret)

@@ -1967,7 +1967,7 @@ public sealed class DocumentViewRoundTripTests
                     <w:tblStyleRowBandSize w:val="1"/>
                     <w:tblBorders><w:top w:val="single" w:sz="4" w:color="auto"/></w:tblBorders>
                   </w:tblPr>
-                  <w:tblStylePr w:type="firstRow"><w:rPr><w:b/><w:color w:val="FFFFFF"/></w:rPr><w:tcPr><w:shd w:val="clear" w:fill="1F4E79"/></w:tcPr></w:tblStylePr>
+                  <w:tblStylePr w:type="firstRow"><w:rPr><w:b/><w:i/><w:u w:val="single"/><w:sz w:val="36"/><w:color w:val="FFFFFF"/></w:rPr><w:tcPr><w:shd w:val="clear" w:fill="1F4E79"/></w:tcPr></w:tblStylePr>
                   <w:tblStylePr w:type="firstCol"><w:rPr><w:b/></w:rPr></w:tblStylePr>
                   <w:tblStylePr w:type="band1Horz"><w:tcPr><w:shd w:val="clear" w:fill="DDEBF7"/></w:tcPr></w:tblStylePr>
                 </w:style>
@@ -1984,6 +1984,11 @@ public sealed class DocumentViewRoundTripTests
                 modelCell.Paragraphs.Add(new Paragraph("cell"));
             }
         }
+        table.Rows[0].Cells[0].Paragraphs[0].Runs[0].Formatting = new RunFormatting
+        {
+            FontSizePt = 12,
+            ExplicitlyOff = RunToggleOverrides.Bold | RunToggleOverrides.Italic
+        };
         doc.Blocks.Add(table);
 
         var view = new DocumentView();
@@ -2000,6 +2005,12 @@ public sealed class DocumentViewRoundTripTests
         ((System.Windows.Media.SolidColorBrush)rows[0].Cells[1].Background!).Color
             .Should().Be(System.Windows.Media.Color.FromRgb(0x1F, 0x4E, 0x79));
         RunOf(rows[0].Cells[1]).FontWeight.Should().Be(FontWeights.Bold);
+        RunOf(rows[0].Cells[1]).FontStyle.Should().Be(FontStyles.Italic);
+        RunOf(rows[0].Cells[1]).FontSize.Should().BeApproximately(24, 0.01);
+        RunOf(rows[0].Cells[1]).TextDecorations.Should().Contain(System.Windows.TextDecorations.Underline[0]);
+        RunOf(rows[0].Cells[0]).FontWeight.Should().Be(FontWeights.Normal);
+        RunOf(rows[0].Cells[0]).FontStyle.Should().Be(FontStyles.Normal);
+        RunOf(rows[0].Cells[0]).FontSize.Should().BeApproximately(16, 0.01);
         ((System.Windows.Media.SolidColorBrush)RunOf(rows[0].Cells[1]).Foreground).Color
             .Should().Be(System.Windows.Media.Colors.White);
         RunOf(rows[2].Cells[0]).FontWeight.Should().Be(FontWeights.Bold, "w:tblLook firstColumn is on");
@@ -2015,6 +2026,8 @@ public sealed class DocumentViewRoundTripTests
             .Should().OnlyContain(run => !run.Formatting.Bold && run.Formatting.ColorHex == null,
                 "style-derived run formatting is render-only");
         committed.Rows.SelectMany(row => row.Cells).Should().OnlyContain(cell => cell.ShadingColorHex == null);
+        committed.Rows[0].Cells[1].Paragraphs[0].Runs[0].Formatting.FontSizePt.Should().BeNull();
+        committed.Rows[0].Cells[0].Paragraphs[0].Runs[0].Formatting.FontSizePt.Should().Be(12);
     }
 
     [StaFact]
