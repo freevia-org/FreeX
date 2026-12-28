@@ -6,6 +6,20 @@ namespace FreeW.App.Presentation.Tests;
 
 public sealed class ChartMediaDialogPlannerTests
 {
+    [Theory]
+    [InlineData("oops")]
+    [InlineData("NaN")]
+    [InlineData("Infinity")]
+    [InlineData("1e999")]
+    public void ChartDataRejectsInvalidValuesInsteadOfReplacingThemWithZero(string value)
+    {
+        InsertChartDialogPlanner.TryBuildResult(ChartKind.Column, ChartGrouping.Standard, null,
+            ["Sales"], [new InsertChartDialogRow("A", [value])], CultureInfo.InvariantCulture,
+            null, null, out var result, out var error).Should().BeFalse();
+        result.Should().BeNull();
+        error.Should().Be(InsertChartDialogPlanner.InvalidValueMessage);
+    }
+
     [Fact]
     public void EditingChartRows_PreservesParentGroupsAcrossRenamesDeletionAndSorting()
     {
