@@ -616,6 +616,12 @@ internal sealed class InsertChartDialog : FreeWDialogWindow
             var remove = new MenuItem { Header = "Remove series", IsEnabled = _seriesNames.Count > 1 };
             remove.Click += (_, _) => ChangeSeries(index);
             menu.Items.Add(remove);
+            var left = new MenuItem { Header = "Move series left", IsEnabled = index > 0 };
+            var right = new MenuItem { Header = "Move series right", IsEnabled = index + 1 < _seriesNames.Count };
+            left.Click += (_, _) => MoveSeries(index, index - 1);
+            right.Click += (_, _) => MoveSeries(index, index + 1);
+            menu.Items.Add(left);
+            menu.Items.Add(right);
             var line = new MenuItem();
             var axis = new MenuItem();
             line.Click += (_, _) =>
@@ -645,6 +651,24 @@ internal sealed class InsertChartDialog : FreeWDialogWindow
     {
         if (removeIndex is not null && _seriesNames.Count <= 1)
             return;
+        var order = Enumerable.Range(0, _seriesNames.Count).Where(index => index != removeIndex).ToList();
+        if (removeIndex is null)
+            order.Add(-1);
+        RebuildSeries(order);
+    }
+
+    private void MoveSeries(int from, int to)
+    {
+        if (from < 0 || from >= _seriesNames.Count || to < 0 || to >= _seriesNames.Count || from == to)
+            return;
+        var order = Enumerable.Range(0, _seriesNames.Count).ToList();
+        order.RemoveAt(from);
+        order.Insert(to, from);
+        RebuildSeries(order);
+    }
+
+    private void RebuildSeries(IReadOnlyList<int> order)
+    {
         ReadSeriesNames();
         var rows = _rows.Select(row => new InsertChartDialogRow(row.Category.Text ?? string.Empty,
             row.Values.Select(box => box.Text ?? string.Empty).ToList())
@@ -652,36 +676,23 @@ internal sealed class InsertChartDialog : FreeWDialogWindow
             BubbleSizes = row.BubbleSizes.Select(box => box.Text ?? string.Empty).ToList(),
             OriginalCategoryIndex = row.OriginalCategoryIndex
         }).ToArray();
-        if (removeIndex is { } index)
-        {
-            _seriesNames.RemoveAt(index);
-            _originalSeriesIndices.RemoveAt(index);
-            _seriesOptions.RemoveAt(index);
-        }
-        else
-        {
-            _seriesNames.Add($"Series {_seriesNames.Count + 1}");
-            _originalSeriesIndices.Add(null);
-            _seriesOptions.Add(new ChartSeriesDialogOptions(false, false));
-        }
+        var names = order.Select(index => index < 0 ? $"Series {order.Count}" : _seriesNames[index]).ToArray();
+        var indices = order.Select(index => index < 0 ? null : _originalSeriesIndices[index]).ToArray();
+        var options = order.Select(index => index < 0 ? new ChartSeriesDialogOptions(false, false) : _seriesOptions[index]).ToArray();
+        _seriesNames.Clear();
+        _seriesNames.AddRange(names);
+        _originalSeriesIndices.Clear();
+        _originalSeriesIndices.AddRange(indices);
+        _seriesOptions.Clear();
+        _seriesOptions.AddRange(options);
         _removeSeries.IsEnabled = _seriesNames.Count > 1;
         _rows.Clear();
         _rowsPanel.Children.Clear();
         BuildTableHeader();
         foreach (var row in rows)
         {
-            var values = row.SeriesValues.ToList();
-            var sizes = row.BubbleSizes!.ToList();
-            if (removeIndex is { } removed)
-            {
-                values.RemoveAt(removed);
-                sizes.RemoveAt(removed);
-            }
-            else
-            {
-                values.Add(string.Empty);
-                sizes.Add(string.Empty);
-            }
+            var values = order.Select(index => index < 0 ? string.Empty : row.SeriesValues[index]).ToList();
+            var sizes = order.Select(index => index < 0 ? string.Empty : row.BubbleSizes![index]).ToList();
             AddRow(row.Category, values, sizes, row.OriginalCategoryIndex);
         }
         UpdateBubbleColumns();

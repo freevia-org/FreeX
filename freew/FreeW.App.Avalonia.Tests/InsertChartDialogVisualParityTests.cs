@@ -57,6 +57,10 @@ public sealed class InsertChartDialogVisualParityTests
             change.Invoke(dialog, [null]);
             Field<System.Collections.Generic.List<string>>(dialog, "_seriesNames").Count.Should().Be(2);
             panel.Children.OfType<Grid>().Skip(1).First().Children.OfType<TextBox>().First().Text.Should().Be("Edited category");
+            var move = typeof(InsertChartDialog).GetMethod("MoveSeries", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            move.Invoke(dialog, [0, 1]);
+            Field<System.Collections.Generic.List<string>>(dialog, "_seriesNames")[1].Should().Be("Edited series");
+            move.Invoke(dialog, [1, 0]);
             change.Invoke(dialog, [1]);
             Field<System.Collections.Generic.List<string>>(dialog, "_seriesNames").Count.Should().Be(1);
             Field<System.Collections.Generic.List<string>>(dialog, "_seriesNames")[0].Should().Be("Edited series");
