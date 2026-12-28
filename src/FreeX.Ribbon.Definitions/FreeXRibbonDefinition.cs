@@ -174,7 +174,8 @@ public static class FreeXRibbonDefinition
                 .Large("Get Data", "Get Data", Ico.GetData, "PN"))
             .Group("DataQueriesConnectionsGroup", "Queries Connections", null, priority: 170,
                 g => g
-                .Large("Refresh All", "Refresh All", Ico.Refresh, "R"))
+                // Excel's Refresh All is reached with Alt, A, R, A (R opens its split menu).
+                .Large("Refresh All", "Refresh All", Ico.Refresh, "RA"))
             .Group("DataSortFilterGroup", "Sort Filter", null, priority: 160,
                 g => g
                 .Medium(FreeXRibbonCommandIds.DataSortAscending, "Sort A to Z", Ico.SortAscending, "SA")
