@@ -7,6 +7,30 @@ namespace FreeW.App.Avalonia.Tests;
 public sealed class NumericCitationInsertionTests
 {
     [Fact]
+    public void InsertCitationBeforeExisting_RenumbersAsOneUndoableEdit()
+    {
+        var a = new Source { Tag = "A", Author = "Adams" };
+        var b = new Source { Tag = "B", Author = "Brown" };
+        var doc = TextDocument.CreateEmpty();
+        doc.Blocks.Clear();
+        doc.BibliographyStyle = CitationStyle.Ieee;
+        doc.Sources.AddRange([a, b]);
+        doc.Blocks.Add(new Paragraph("See "));
+        doc.Blocks.Add(new Paragraph { Runs = { Run.ComplexFieldRun(" CITATION A ", "[1]") } });
+        var view = new DocumentView();
+        view.LoadDocument(doc);
+        view.MoveCaretToBlockForTest(0, 0);
+        view.InsertCitation(b);
+        string[] Results() => view.Document.Blocks.OfType<Paragraph>().SelectMany(p => p.Runs)
+            .Where(r => r.ComplexField?.Keyword == "CITATION").Select(r => r.Text).ToArray();
+        Results().Should().Equal("[1]", "[2]");
+        view.Undo();
+        Results().Should().Equal("[1]");
+        view.Redo();
+        Results().Should().Equal("[1]", "[2]");
+    }
+
+    [Fact]
     public void InsertCitation_VancouverNumbersFirstCitationAsOne()
     {
         var first = new Source { Tag = "Ada1843", Author = "Ada Lovelace", Title = "Notes", Year = "1843" };

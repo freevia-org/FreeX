@@ -837,6 +837,15 @@ public sealed class DocumentReferenceEditingCoordinator
         return true;
     }
 
+    public RefreshNumericCitationsCommand? RefreshNumericCitations()
+    {
+        if (_session.Document.BibliographyStyle is not (CitationStyle.Ieee or CitationStyle.Vancouver))
+            return null;
+        var command = new RefreshNumericCitationsCommand();
+        _session.Commands.Execute(command);
+        return command;
+    }
+
     public void ReplaceSources(IReadOnlyList<Source> sources)
     {
         ArgumentNullException.ThrowIfNull(sources);
