@@ -24,11 +24,53 @@ internal sealed partial class CupsPrintDialog : FreeWDialogWindow
         Window owner,
         PrinterDiscoveryResult discovery,
         PrintSelection? requested = null,
+        IPlatformPrinterOptionsService? printerOptions = null,
         CancellationToken cancellationToken = default)
     {
         ComboBox? sides = null;
+        var overrides = new Dictionary<string, PrinterOptionSelection>(StringComparer.OrdinalIgnoreCase);
+        if (requested?.PrinterOptions is { } initial)
+            overrides[initial.PrinterName] = initial;
         var options = Options with
         {
+            Text = CreateText(),
+            CreatePrinterAccessory = printerOptions is not null && discovery.IsAvailable ? (dialog, printer) =>
+            {
+                var button = new Button { Content = UiText.Get("PrintProperties_Button") };
+                var loading = false;
+                void Update() => button.IsEnabled = !loading && printer.SelectedItem is string;
+                printer.SelectionChanged += (_, _) => Update();
+                Update();
+                button.Click += async (_, _) =>
+                {
+                    if (printer.SelectedItem is not string name) return;
+                    loading = true;
+                    Update();
+                    button.Content = UiText.Get("PrintProperties_Loading");
+                    try
+                    {
+                        PrinterOptionsResult result;
+                        try { result = await printerOptions.GetOptionsAsync(name, cancellationToken); }
+                        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { return; }
+                        catch (Exception ex) when (ex is not OutOfMemoryException)
+                        { result = new PrinterOptionsResult(PrinterOptionsStatus.Failed, [], ex.Message); }
+                        if (!dialog.IsVisible || cancellationToken.IsCancellationRequested) return;
+                        var selection = await CupsPrinterPropertiesDialog.ShowAsync(dialog, name, result, overrides.GetValueOrDefault(name));
+                        if (selection is not null)
+                        {
+                            if (selection.Values.Count == 0) overrides.Remove(name);
+                            else overrides[name] = selection;
+                        }
+                    }
+                    finally
+                    {
+                        loading = false;
+                        button.Content = UiText.Get("PrintProperties_Button");
+                        Update();
+                    }
+                };
+                return button;
+            } : null,
             CreateAdditionalContent = () =>
             {
                 var choices = new[]
@@ -62,9 +104,31 @@ internal sealed partial class CupsPrintDialog : FreeWDialogWindow
             cancellationToken);
         return selection is null ? null : selection with
         {
-            Sides = (sides?.SelectedItem as SidesChoice)?.Value ?? PrintSides.PrinterDefault
+            Sides = (sides?.SelectedItem as SidesChoice)?.Value ?? PrintSides.PrinterDefault,
+            PrinterOptions = selection.PrinterName is { } name ? overrides.GetValueOrDefault(name) : null
         };
     }
+
+    private static AvaloniaPrintDialogText CreateText() => new(
+        UiText.Get("Print_Title"),
+        UiText.Get("PrintDialog_Printer"),
+        UiText.Get("PrintDialog_Copies"),
+        UiText.Get("PrintDialog_Pages"),
+        UiText.Get("PrintDialog_First"),
+        UiText.Get("PrintDialog_Last"),
+        UiText.Get("PrintDialog_Orientation"),
+        UiText.Get("PrintDialog_Layout"),
+        [UiText.Get("PrintDialog_All"), UiText.Get("PrintDialog_Single"), UiText.Get("PrintDialog_Range")],
+        [UiText.Get("PrintDialog_Document"), UiText.Get("PrintDialog_Portrait"), UiText.Get("PrintDialog_Landscape")],
+        UiText.Get("PrintDialog_Collate"),
+        UiText.Get("Print_Title"),
+        UiText.Get("Common_CancelText"),
+        new PrintDialogText(
+            UiText.Get("PrintDialog_Ready"),
+            UiText.Get("PrintDialog_Unavailable"),
+            UiText.Get("PrintDialog_CopiesInvalid"),
+            UiText.Get("PrintDialog_FirstInvalid"),
+            UiText.Get("PrintDialog_LastInvalid")));
 
     private sealed record SidesChoice(PrintSides Value, string Label)
     {

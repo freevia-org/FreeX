@@ -1475,4 +1475,29 @@
   <data name="PrintSides_OneSided" xml:space="preserve"><value>One side</value></data>
   <data name="PrintSides_LongEdge" xml:space="preserve"><value>Both sides, long edge</value></data>
   <data name="PrintSides_ShortEdge" xml:space="preserve"><value>Both sides, short edge</value></data>
+  <data name="PrintProperties_Button" xml:space="preserve"><value>Printer properties</value></data>
+  <data name="PrintProperties_Loading" xml:space="preserve"><value>Loading properties...</value></data>
+  <data name="PrintProperties_Default" xml:space="preserve"><value>Use printer default</value></data>
+  <data name="PrintProperties_DefaultWithValue" xml:space="preserve"><value>Printer default ({0})</value></data>
+  <data name="PrintProperties_Empty" xml:space="preserve"><value>No additional printer options are available.</value></data>
+  <data name="PrintProperties_Unavailable" xml:space="preserve"><value>Printer properties could not be retrieved.</value></data>
+  <data name="PrintDialog_Printer" xml:space="preserve"><value>Printer:</value></data>
+  <data name="PrintDialog_Copies" xml:space="preserve"><value>Copies:</value></data>
+  <data name="PrintDialog_Pages" xml:space="preserve"><value>Pages:</value></data>
+  <data name="PrintDialog_First" xml:space="preserve"><value>First:</value></data>
+  <data name="PrintDialog_Last" xml:space="preserve"><value>Last:</value></data>
+  <data name="PrintDialog_Orientation" xml:space="preserve"><value>Orientation:</value></data>
+  <data name="PrintDialog_Layout" xml:space="preserve"><value>Layout:</value></data>
+  <data name="PrintDialog_All" xml:space="preserve"><value>All pages</value></data>
+  <data name="PrintDialog_Single" xml:space="preserve"><value>Single page</value></data>
+  <data name="PrintDialog_Range" xml:space="preserve"><value>Page range</value></data>
+  <data name="PrintDialog_Document" xml:space="preserve"><value>Document</value></data>
+  <data name="PrintDialog_Portrait" xml:space="preserve"><value>Portrait</value></data>
+  <data name="PrintDialog_Landscape" xml:space="preserve"><value>Landscape</value></data>
+  <data name="PrintDialog_Collate" xml:space="preserve"><value>Collate copies</value></data>
+  <data name="PrintDialog_Ready" xml:space="preserve"><value>Choose the printer and print settings.</value></data>
+  <data name="PrintDialog_Unavailable" xml:space="preserve"><value>Printing is unavailable on this host.</value></data>
+  <data name="PrintDialog_CopiesInvalid" xml:space="preserve"><value>Copies must be between 1 and 999.</value></data>
+  <data name="PrintDialog_FirstInvalid" xml:space="preserve"><value>Enter a positive first page number.</value></data>
+  <data name="PrintDialog_LastInvalid" xml:space="preserve"><value>The last page must be at least the first page.</value></data>
 </root>
