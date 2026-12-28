@@ -45,6 +45,13 @@ internal static partial class DelimitedTextWorkbookReader
         Stream stream,
         char delimiter,
         bool allowSeparatorDirective = false,
+        bool collapseConsecutiveDelimiters = false) =>
+        LoadWithWarnings(stream, delimiter, allowSeparatorDirective, collapseConsecutiveDelimiters).Workbook;
+
+    public static XlsxLoadResult LoadWithWarnings(
+        Stream stream,
+        char delimiter,
+        bool allowSeparatorDirective = false,
         bool collapseConsecutiveDelimiters = false)
     {
         var workbook = new Workbook("Untitled");
@@ -56,10 +63,17 @@ internal static partial class DelimitedTextWorkbookReader
         var canReadSeparatorDirective = allowSeparatorDirective;
         var fields = new DelimitedTextRecord();
         var quotedFieldBuilder = new StringBuilder();
+        var rowLimitExceeded = false;
+        var columnLimitExceeded = false;
         while (TryReadRecord(text, ref position, delimiter, fields, quotedFieldBuilder, collapseConsecutiveDelimiters))
         {
             if (row > CellAddress.MaxRow)
+            {
+                rowLimitExceeded = true;
                 break;
+            }
+
+            columnLimitExceeded |= fields.WasTruncated;
 
             if (canReadSeparatorDirective && TryReadSeparatorDirective(fields, delimiter, out var directiveDelimiter))
             {
@@ -97,7 +111,12 @@ internal static partial class DelimitedTextWorkbookReader
             row++;
         }
 
-        return workbook;
+        var warnings = new List<string>();
+        if (rowLimitExceeded)
+            warnings.Add($"Rows beyond the worksheet limit of {CellAddress.MaxRow:N0} were not loaded.");
+        if (columnLimitExceeded)
+            warnings.Add($"Columns beyond the worksheet limit of {CellAddress.MaxCol:N0} were not loaded.");
+        return new XlsxLoadResult(workbook, warnings);
     }
 
     private static bool TryReadSeparatorDirective(
@@ -303,15 +322,23 @@ internal static partial class DelimitedTextWorkbookReader
         private DelimitedTextField[] fields = new DelimitedTextField[16];
 
         public int Count { get; private set; }
+        public bool WasTruncated { get; private set; }
 
         public DelimitedTextField this[int index] => fields[index];
 
-        public void Clear() => Count = 0;
+        public void Clear()
+        {
+            Count = 0;
+            WasTruncated = false;
+        }
 
         public void Add(DelimitedTextField field)
         {
             if (Count >= MaxFields)
+            {
+                WasTruncated = true;
                 return; // columns past the sheet limit are discarded by consumers anyway
+            }
 
             if (Count == fields.Length)
                 Array.Resize(ref fields, Math.Min(fields.Length * 2, MaxFields));

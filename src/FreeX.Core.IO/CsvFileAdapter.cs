@@ -19,6 +19,9 @@ public sealed class CsvFileAdapter : IFileAdapter, IWarningCollectingFileAdapter
     public Workbook Load(Stream stream) =>
         DelimitedTextWorkbookReader.Load(stream, ResolveLocaleDelimiter(), allowSeparatorDirective: true);
 
+    public XlsxLoadResult LoadWithWarnings(Stream stream) =>
+        DelimitedTextWorkbookReader.LoadWithWarnings(stream, ResolveLocaleDelimiter(), allowSeparatorDirective: true);
+
     public void Save(Workbook workbook, Stream stream) =>
         DelimitedTextWorkbookWriter.Save(workbook, stream, ResolveLocaleDelimiter(), ResolveNumberProvider());
 
