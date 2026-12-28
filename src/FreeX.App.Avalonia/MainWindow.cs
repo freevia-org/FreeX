@@ -22392,6 +22392,30 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
 
         _cellAddressBoxHasPendingEdit = false;
         var text = _cellAddressText.Text ?? "";
+        if (WorkbookReferenceNavigator.TryParseReferenceRanges(
+                text, _session.ActiveSheet.Id,
+                name => _session.Workbook.Sheets.FirstOrDefault(sheet =>
+                    string.Equals(sheet.Name, name, StringComparison.OrdinalIgnoreCase))?.Id,
+                _session.Workbook.NamedRanges,
+                (name, sheetId) => _session.Workbook.TryGetNamedRange(name, sheetId, out var scoped) ? scoped : null,
+                out var areas) && areas.Count > 1)
+        {
+            var result = _session.GoToRanges(areas);
+            if (result.Success)
+            {
+                RefreshShell(UiText.Format("MainLoc_SelectedX", FormatRangeReference(result.SelectedRange!.Value)));
+                FocusShellRegion(ShellFocusTarget.Worksheet);
+            }
+            else
+            {
+                ShowEditIssue(result.ErrorMessage ?? UiText.Get("MainLoc_GoToFailed"));
+                _cellAddressBoxHasPendingEdit = true;
+                _cellAddressText.Focus();
+                _cellAddressText.SelectAll();
+            }
+            e.Handled = true;
+            return;
+        }
         if (TryParseCellAddressBoxReferenceRange(text, out var selectedRange))
         {
             NavigateCellAddressBoxTo(selectedRange);
