@@ -22,13 +22,18 @@ public sealed class ChartTrendlineOptionsDialog : Window
     private readonly TextBox _orderBox = new();
     private readonly TextBox _colorBox = new();
     private readonly TextBox _thicknessBox = new();
+    private readonly ChartTrendlineDetails? _details;
 
     public ChartTrendlineInput Result { get; private set; }
 
     /// <param name="seriesIndex">The series whose trendline the dialog edits (Excel trendlines are per series); null edits the chart-wide trendline.</param>
     public ChartTrendlineOptionsDialog(ChartModel chart, int? seriesIndex = null)
+        : this(FromChart(chart, seriesIndex)) { }
+
+    public ChartTrendlineOptionsDialog(ChartTrendlineInput initial)
     {
-        Result = FromChart(chart, seriesIndex);
+        Result = initial;
+        _details = initial.Details;
         Title = UiText.Get("ChartTrendline_Title");
         Width = 380;
         Height = 430;
@@ -53,7 +58,7 @@ public sealed class ChartTrendlineOptionsDialog : Window
             input.ShowRSquared,
             input.Color,
             input.Thickness ?? chart.TrendlineThickness,
-            input.DashStyle ?? chart.TrendlineDashStyle);
+            input.DashStyle ?? chart.TrendlineDashStyle) with { Details = input.Details };
     }
 
     public static ChartTrendlineInput CreateResult(
@@ -156,7 +161,7 @@ public sealed class ChartTrendlineOptionsDialog : Window
             input.ShowRSquared,
             input.Color,
             input.Thickness.GetValueOrDefault(),
-            input.DashStyle.GetValueOrDefault());
+            input.DashStyle.GetValueOrDefault()) with { Details = _details };
         DialogResult = true;
     }
 

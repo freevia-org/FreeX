@@ -1216,6 +1216,7 @@ public partial class MainWindow
         FocusSheetGridIfNeeded();
         RefreshToolbarAfterSelectionChange();
         RefreshStatusBar();
+        RefreshValidationDropdown();
         RefreshDvInputMessage();
     }
 
@@ -1880,9 +1881,20 @@ public partial class MainWindow
         if (!selectedRanges.Contains(primaryRange))
             selectedRanges.Add(primaryRange);
 
-        var activeCell = _selectionAnchor is { } anchor && primaryRange.Contains(anchor)
-            ? anchor
-            : primaryRange.Start;
+        var activeCell = GetActiveSelectionCell() ?? primaryRange.Start;
+        if (!primaryRange.Contains(activeCell))
+        {
+            // The session requires the active cell to be in its primary area. Keep all
+            // selected areas, and make the area containing the active cell primary.
+            foreach (var range in selectedRanges)
+            {
+                if (range.Contains(activeCell))
+                {
+                    primaryRange = range;
+                    break;
+                }
+            }
+        }
         _session.SynchronizeSelectionState(
             _currentSheetId,
             primaryRange,
