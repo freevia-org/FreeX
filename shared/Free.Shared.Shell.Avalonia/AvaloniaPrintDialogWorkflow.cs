@@ -87,6 +87,9 @@ public sealed record AvaloniaPrintDialogOptions
 
     public string? PageListLabel { get; init; }
 
+    /// <summary>One-based document page at the caret, when the caller can offer Current page.</summary>
+    public int? CurrentPage { get; init; }
+
     /// <summary>Creates optional product-owned content, such as FreeX workbook scope selection.</summary>
     public Func<Control?>? CreateAdditionalContent { get; init; }
 
@@ -170,7 +173,8 @@ public static class AvaloniaPrintDialogWorkflow
                 controls.FirstPage.Text,
                 controls.LastPage.Text,
                 controls.Orientation.SelectedIndex,
-                options.Collation.Resolve(controls.Collation?.IsChecked));
+                options.Collation.Resolve(controls.Collation?.IsChecked),
+                options.CurrentPage);
 
             if (!submission.Succeeded)
             {
