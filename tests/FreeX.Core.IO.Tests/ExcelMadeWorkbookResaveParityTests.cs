@@ -54,7 +54,8 @@ public sealed class ExcelMadeWorkbookResaveParityTests
         <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
           <dimension ref="A1:A6"/>
           <sheetViews><sheetView workbookViewId="0"/></sheetViews>
-          <sheetFormatPr defaultRowHeight="14.5"/>
+          <sheetFormatPr defaultRowHeight="14.5" outlineLevelCol="1"/>
+          <cols><col min="3" max="4" width="8.7265625" outlineLevel="1"/></cols>
           <sheetData>
             <row r="1" ht="58"><c r="A1" s="1" t="inlineStr"><is><t>Wrapped long header text</t></is></c></row>
             <row r="2" ht="42" customHeight="1"><c r="A2" s="2" t="inlineStr"><is><t>Pattern</t></is></c></row>
@@ -342,8 +343,8 @@ public sealed class ExcelMadeWorkbookResaveParityTests
         var (_, saved) = LoadEditAndSave();
         using (saved)
         {
-            ReadPart(saved, "xl/worksheets/sheet1.xml").Root!.Element(Ns + "cols")
-                .Should().BeNull("the source sheet has no column of its own");
+            ReadPart(saved, "xl/worksheets/sheet1.xml").Root!.Element(Ns + "cols")!.Elements(Ns + "col")
+                .Should().OnlyContain(col => col.Attribute("outlineLevel") != null, "only the grouped columns are the source's own");
 
             var styles = ReadPart(saved, "xl/styles.xml").Root!;
             var font0 = styles.Element(Ns + "fonts")!.Elements(Ns + "font").First();
@@ -378,5 +379,34 @@ public sealed class ExcelMadeWorkbookResaveParityTests
         var reloaded = new XlsxFileAdapter().Load(saved);
         reloaded.GetSheetAt(0).ColumnWidths.Keys.Should().Equal(3u);
         reloaded.GetStyle(reloaded.GetSheetAt(0).GetEffectiveStyleId(1, 1)).FontName.Should().Be(workbook.GetStyle(StyleId.Default).FontName);
+    }
+
+    // Excel writes a grouped column at the default width with the default width it computed for
+    // the font at the display's scaling, and without customWidth. Recomputing it from FreeX's
+    // default (8.43 characters) made the grouped columns wider than the rest on a scaled display.
+    [Fact]
+    public void GroupedColumnAtTheDefaultWidth_KeepsExcelsWidth()
+    {
+        var (_, saved) = LoadEditAndSave();
+        using (saved)
+        {
+            var cols = ReadPart(saved, "xl/worksheets/sheet1.xml").Root!.Element(Ns + "cols")!.Elements(Ns + "col").ToList();
+            var grouped = cols.Where(col => (string?)col.Attribute("outlineLevel") == "1").ToList();
+            grouped.Should().NotBeEmpty();
+            grouped.Should().OnlyContain(col => (string?)col.Attribute("width") == "8.7265625" && col.Attribute("customWidth") == null);
+        }
+    }
+
+    [Fact]
+    public void GroupedColumn_AfterTheDefaultWidthChanges_UsesTheNewDefault()
+    {
+        var (_, saved) = LoadEditAndSave(sheet => sheet.DefaultColumnWidth = 12);
+        using (saved)
+        {
+            var grouped = ReadPart(saved, "xl/worksheets/sheet1.xml").Root!.Element(Ns + "cols")!.Elements(Ns + "col")
+                .Where(col => (string?)col.Attribute("outlineLevel") == "1").ToList();
+            grouped.Should().NotBeEmpty();
+            grouped.Should().OnlyContain(col => (string?)col.Attribute("width") != "8.7265625");
+        }
     }
 }

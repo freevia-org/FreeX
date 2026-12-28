@@ -130,30 +130,37 @@ internal static class XlsxDefaultCellFormatNormalizer
     private static IEnumerable<XElement> Columns(XElement root) =>
         root.Element(Ns + "cols")?.Elements(Ns + "col") ?? [];
 
-    // ClosedXML's carrier: columns at its fixed width, all with one format, that together cover the
-    // whole sheet (ClosedXML splits it around a column that has a format of its own).
+    // ClosedXML's carrier: one format on columns that together cover the whole sheet. ClosedXML
+    // splits it around a column with a format of its own, and the column width writer may already
+    // have split it per column. The plain pieces (no width of their own, or ClosedXML's fixed
+    // width) are the carrier; a grouped, hidden or sized column with that format stays.
     private static List<XElement> CarrierPieces(XElement root)
     {
-        var candidates = Columns(root)
-            .Where(col => col.Attribute("style") is not null &&
-                          IsTrue(col.Attribute("customWidth")) &&
-                          (string?)col.Attribute("width") == ClosedXmlCarrierWidth &&
-                          IsPlain(col))
-            .ToList();
-        if (candidates.Select(col => (string?)col.Attribute("style")).Distinct().Count() != 1)
-            return [];
-
-        var next = 1L;
-        foreach (var (min, max) in candidates
-                     .Select(col => (Min: ParseColumn(col.Attribute("min")), Max: ParseColumn(col.Attribute("max"))))
-                     .OrderBy(range => range.Min))
+        foreach (var group in Columns(root).Where(col => col.Attribute("style") is not null)
+                     .GroupBy(col => (string?)col.Attribute("style")))
         {
-            if (min != next || max < min)
-                return [];
-            next = max + 1;
+            var next = 1L;
+            foreach (var (min, max) in group
+                         .Select(col => (Min: ParseColumn(col.Attribute("min")), Max: ParseColumn(col.Attribute("max"))))
+                         .OrderBy(range => range.Min))
+            {
+                if (min != next || max < min)
+                {
+                    next = -1;
+                    break;
+                }
+                next = max + 1;
+            }
+
+            if (next != 16385)
+                continue;
+
+            return group.Where(col => IsPlain(col) &&
+                    (!IsTrue(col.Attribute("customWidth")) || (string?)col.Attribute("width") == ClosedXmlCarrierWidth))
+                .ToList();
         }
 
-        return next == 16385 ? candidates : [];
+        return [];
     }
 
     private static long ParseColumn(XAttribute? attribute) =>
