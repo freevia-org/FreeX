@@ -455,63 +455,84 @@ public static class FreeXRibbonDefinition
                 g => g
                 .Medium("Table Styles", "Table Styles", Ico.Theme, "S"))
         )
-        .ContextualTab("PivotTableAnalyzeTab", "PivotTable Analyze", new RibbonTabContext("pivot.active", "PivotTable Analyze", RibbonContextColor.Orange, KeyTip: "JA", DisplayOrder: 5), tab => tab
+        .ContextualTab("PivotTableAnalyzeTab", "PivotTable Analyze", new RibbonTabContext("pivot.active", "PivotTable Analyze", RibbonContextColor.Orange, KeyTip: "JT", DisplayOrder: 5), tab => tab
             .Group("PivotTableAnalyzePivotTableGroup", "Pivot Table", null, priority: 180,
                 g => g
                 .Medium("PivotTable Name", "PivotTable Name", Ico.PivotTable, "N")
-                .Medium("PivotTable Options", "PivotTable Options", Ico.PivotTable, "O"))
+                .Medium("PivotTable Options", "PivotTable Options", Ico.PivotTable, "T"))
             .Group("PivotTableAnalyzeActiveFieldGroup", "Active Field", null, priority: 170,
                 g => g
                 .Medium("Show Details", "Show Details", Ico.List, "D")
-                .Medium("Field Settings", "Field Settings", Ico.Label, "FS"))
+                .Medium("Field Settings", "Field Settings", Ico.Label, "G"))
             .Group("PivotTableAnalyzeGroupGroup", "Group", null, priority: 160,
                 g => g
-                .Medium("Group Field", "Group Field", Ico.Group, "GF")
-                .Large(FreeXRibbonCommandIds.PivotUngroup, "Ungroup", Ico.Group, "UG"))
+                .Medium("Group Field", "Group Field", Ico.Group, "R")
+                .Large(FreeXRibbonCommandIds.PivotUngroup, "Ungroup", Ico.Group, "U"))
             .Group("PivotTableAnalyzeFilterGroup", "Filter", null, priority: 150,
                 g => g
-                .Large("Insert Slicer", "Insert Slicer", Ico.Filter, "IS")
-                .Large("Insert Timeline", "Insert Timeline", Ico.Date, "IT"))
+                .Large("Insert Slicer", "Insert Slicer", Ico.Filter, "SF")
+                .Large("Insert Timeline", "Insert Timeline", Ico.Date, "ST"))
             .Group("PivotTableAnalyzeDataGroup", "Data", null, priority: 140,
                 g => g
-                .Medium("Refresh", "Refresh", Ico.Refresh, "R")
-                .Medium("Change Data Source", "Change Data Source", Ico.GetData, "CD"))
+                // Excel: Alt, J, T, F opens the Refresh menu (R Refresh, A Refresh All).
+                .Medium("Refresh", "Refresh", Ico.Refresh, "F", menu: m => m
+                    .Item(FreeXRibbonCommandIds.PivotRefresh, "Refresh", "R")
+                    .Item(FreeXRibbonCommandIds.PivotRefreshAll, "Refresh All", "A"))
+                .Medium("Change Data Source", "Change Data Source", Ico.GetData, "I"))
             .Group("PivotTableAnalyzeActionsGroup", "Actions", null, priority: 130,
                 g => g
-                .Medium(FreeXRibbonCommandIds.PivotClear, "Clear", Ico.Clear, "CL")
-                .Medium("Select", "Select", Ico.Search, "SE")
-                .Medium("Move PivotTable", "Move PivotTable", Ico.PivotTable, "M"))
+                .Medium(FreeXRibbonCommandIds.PivotClear, "Clear", Ico.Clear, "E", menu: m => m
+                    .Item(FreeXRibbonCommandIds.PivotClear, "Clear Filters", "F"))
+                .Medium("Select", "Select", Ico.Search, "W", menu: m => m
+                    .Item(FreeXRibbonCommandIds.PivotSelectEntire, "Entire PivotTable", "T"))
+                .Medium("Move PivotTable", "Move PivotTable", Ico.PivotTable, "V"))
             .Group("PivotTableAnalyzeCalculationsGroup", "Calculations", null, priority: 120,
                 g => g
                 .Medium("Calculated Field", "Calculated Field", Ico.Refresh, "CF")
                 .Medium("Calculated Item", "Calculated Item", Ico.Refresh, "CI"))
             .Group("PivotTableAnalyzeToolsGroup", "Tools", null, priority: 110,
                 g => g
-                .Medium(FreeXRibbonCommandIds.PivotChartInsert, "PivotChart", Ico.ChartColumn, "PC")
+                .Medium(FreeXRibbonCommandIds.PivotChartInsert, "PivotChart", Ico.ChartColumn, "C2")
                 .Medium(FreeXRibbonCommandIds.PivotChartChangeType, "Change Chart Type", Ico.ChartColumn, "CT")
                 .Medium("PivotChart Options", "PivotChart Options", Ico.ChartColumn, "CO"))
             .Group("PivotTableAnalyzeShowGroup", "Show", null, priority: 180,
                 g => g
-                .Medium("Field List", "Field List", Ico.Label, "FL")
-                .Medium("+/- Buttons", "+/- Buttons", Ico.Expand, "PB")
-                .Large("Field Headers", "Field Headers", Ico.HeaderFooter, "FH"))
+                .Medium("Field List", "Field List", Ico.Label, "L")
+                .Medium("+/- Buttons", "+/- Buttons", Ico.Expand, "B")
+                .Large("Field Headers", "Field Headers", Ico.HeaderFooter, "H"))
         )
-        .ContextualTab("PivotTableDesignTab", "Design", new RibbonTabContext("pivot.active", "PivotTable Design", RibbonContextColor.Orange, KeyTip: "JD", DisplayOrder: 6), tab => tab
+        .ContextualTab("PivotTableDesignTab", "Design", new RibbonTabContext("pivot.active", "PivotTable Design", RibbonContextColor.Orange, KeyTip: "JY", DisplayOrder: 6), tab => tab
             .Group("PivotTableDesignLayoutGroup", "Layout", null, priority: 180,
                 g => g
-                .Medium("Grand Totals", "Grand Totals", Ico.Sum, "G")
-                .Large("Subtotals", "Subtotals", Ico.Sum, "S")
-                .Medium("Report Layout", "Report Layout", Ico.List, "L")
-                .Medium("Blank Rows", "Blank Rows", Ico.List, "B"))
+                // Excel's Layout menus and their key tips (Alt, J, Y, then G / T / P / B).
+                .Medium("Grand Totals", "Grand Totals", Ico.Sum, "G", menu: m => m
+                    .Item(FreeXRibbonCommandIds.PivotGrandTotalsOff, "Off for Rows and Columns", "F")
+                    .Item(FreeXRibbonCommandIds.PivotGrandTotalsOn, "On for Rows and Columns", "N")
+                    .Item(FreeXRibbonCommandIds.PivotGrandTotalsRowsOnly, "On for Rows Only", "R")
+                    .Item(FreeXRibbonCommandIds.PivotGrandTotalsColumnsOnly, "On for Columns Only", "C"))
+                .Large("Subtotals", "Subtotals", Ico.Sum, "T", menu: m => m
+                    .Item(FreeXRibbonCommandIds.PivotSubtotalsNone, "Do Not Show Subtotals", "D")
+                    .Item(FreeXRibbonCommandIds.PivotSubtotalsBottom, "Show all Subtotals at Bottom of Group", "B")
+                    .Item(FreeXRibbonCommandIds.PivotSubtotalsTop, "Show all Subtotals at Top of Group", "T"))
+                .Medium("Report Layout", "Report Layout", Ico.List, "P", menu: m => m
+                    .Item(FreeXRibbonCommandIds.PivotLayoutCompact, "Show in Compact Form", "C")
+                    .Item(FreeXRibbonCommandIds.PivotLayoutOutline, "Show in Outline Form", "O")
+                    .Item(FreeXRibbonCommandIds.PivotLayoutTabular, "Show in Tabular Form", "T")
+                    .Separator()
+                    .Item(FreeXRibbonCommandIds.PivotLayoutRepeatLabels, "Repeat All Item Labels", "R")
+                    .Item(FreeXRibbonCommandIds.PivotLayoutNoRepeatLabels, "Do Not Repeat Item Labels", "N"))
+                .Medium("Blank Rows", "Blank Rows", Ico.List, "B", menu: m => m
+                    .Item(FreeXRibbonCommandIds.PivotBlankRowsInsert, "Insert Blank Line after Each Item", "I")
+                    .Item(FreeXRibbonCommandIds.PivotBlankRowsRemove, "Remove Blank Line after Each Item", "R")))
             .Group("PivotTableDesignStyleOptionsGroup", "Style Options", null, priority: 170,
                 g => g
                 .Medium(FreeXRibbonCommandIds.PivotBandedRows, "Banded Rows", Ico.Table, "R")
-                .Medium(FreeXRibbonCommandIds.PivotBandedColumns, "Banded Columns", Ico.Table, "C")
-                .Large("Row Headers", "Row Headers", Ico.HeaderFooter, "H")
-                .Large("Column Headers", "Column Headers", Ico.HeaderFooter, "O"))
+                .Medium(FreeXRibbonCommandIds.PivotBandedColumns, "Banded Columns", Ico.Table, "U")
+                .Large("Row Headers", "Row Headers", Ico.HeaderFooter, "W")
+                .Large("Column Headers", "Column Headers", Ico.HeaderFooter, "H"))
             .Group("PivotTableDesignStylesGroup", "Styles", null, priority: 160,
                 g => g
-                .Medium("PivotTable Styles", "PivotTable Styles", Ico.PivotTable, "Y"))
+                .Medium("PivotTable Styles", "PivotTable Styles", Ico.PivotTable, "S"))
         )
         .Build();
 

@@ -1121,6 +1121,39 @@ public sealed partial class PivotTableRefreshServiceTests
             .FillColor.Should().Be(workbook.Theme.ResolveColor(WorkbookThemeColorSlot.Accent5, 0.95));
     }
 
+    [Theory]
+    [InlineData("PivotStyleMedium2", false)]
+    [InlineData("PivotStyleLight1", false)]
+    [InlineData("PivotStyleLight22", false)]
+    [InlineData("PivotStyleMedium9", true)]
+    [InlineData("PivotStyleLight16", true)]
+    [InlineData("PivotStyleDark1", true)]
+    public void Refresh_FillsTheFiltersAreaOnlyWhenExcelsStyleDoes(string styleName, bool filled)
+    {
+        // Read from Excel: under PivotStyleMedium2 (and Light1-14, Light22-28, Medium1-7) the
+        // Filters area ("Region (All)") has no fill.
+        var workbook = new Workbook("PivotFiltersAreaStyleTest");
+        var sheet = workbook.AddSheet("Data");
+        SeedSalesData(sheet);
+        var pivot = new PivotTableModel
+        {
+            Name = "PivotTable1",
+            CacheId = 1,
+            SourceRange = Range(sheet, "A1", "C5"),
+            TargetRange = Range(sheet, "E1", "G8"),
+            StyleName = styleName
+        };
+        pivot.PageFields.Add(new PivotFieldModel(0));
+        pivot.RowFields.Add(new PivotFieldModel(1));
+        pivot.DataFields.Add(new PivotDataFieldModel(2, "Sum of Amount", "sum"));
+
+        PivotTableRefreshService.Refresh(workbook, sheet, pivot);
+
+        sheet.GetValue(Addr(sheet, "E1")).Should().Be(new TextValue("Region"));
+        var labelStyle = workbook.GetStyle(sheet.GetCell(Addr(sheet, "E1"))!.StyleId);
+        (labelStyle.FillColor is not null && labelStyle.FillColor != CellColor.White).Should().Be(filled);
+    }
+
     [Fact]
     public void ApplyLoadedPivotStyles_KeepsPageFieldCaptionRowOutOfDarkHeaderFootprint()
     {
