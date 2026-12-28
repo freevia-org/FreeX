@@ -1680,6 +1680,7 @@ public sealed record SectionNoteNumbering(
     NoteNumberRestart? NumberRestart = null)
 {
     public NoteNumberFormatSource? FormatSource { get; init; }
+    public FootnotePlacement? Placement { get; init; }
 
     public NoteNumberingOptions Resolve(NoteNumberingOptions defaults)
     {
@@ -1687,7 +1688,8 @@ public sealed record SectionNoteNumbering(
         {
             NumberFormat = NumberFormat ?? defaults.NumberFormat,
             StartAt = StartAt ?? defaults.StartAt,
-            NumberRestart = NumberRestart ?? defaults.NumberRestart
+            NumberRestart = NumberRestart ?? defaults.NumberRestart,
+            Placement = Placement ?? defaults.Placement
         };
         var source = NumberFormat is null ? defaults.FormatSource : FormatSource;
         if (source is not null) result.SetFormatSource(source);
@@ -1697,8 +1699,15 @@ public sealed record SectionNoteNumbering(
 
 public sealed record NoteNumberFormatSource(string Value, string? Format = null);
 
+public enum FootnotePlacement
+{
+    PageBottom,
+    BeneathText
+}
+
 public sealed class NoteNumberingOptions
 {
+    public FootnotePlacement? Placement { get; set; }
     private NoteNumberFormat _numberFormat = NoteNumberFormat.Decimal;
     /// <summary>
     /// Number format for the reference marks. Defaults to <see cref="NoteNumberFormat.Decimal"/>
@@ -1741,7 +1750,8 @@ public sealed class NoteNumberingOptions
     public bool IsDefault =>
         NumberFormat == NoteNumberFormat.Decimal &&
         StartAt == 1 &&
-        NumberRestart == NoteNumberRestart.Continuous;
+        NumberRestart == NoteNumberRestart.Continuous &&
+        Placement is null;
 }
 
 /// <summary>

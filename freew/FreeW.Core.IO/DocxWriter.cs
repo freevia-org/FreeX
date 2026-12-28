@@ -10095,6 +10095,8 @@ public static partial class DocxWriter
     {
         if (options is null) return null;
         var pr = new XElement(W + localName);
+        if (options.Placement is { } placement)
+            pr.Add(BuildFootnotePosition(placement));
         if (options.NumberFormat is { } format)
             pr.Add(BuildNoteNumberFormat(format, options.FormatSource));
         if (options.StartAt is { } start)
@@ -10110,6 +10112,8 @@ public static partial class DocxWriter
             return null;
 
         var pr = new XElement(W + localName);
+        if (options.Placement is { } placement)
+            pr.Add(BuildFootnotePosition(placement));
         if (options.NumberFormat != NoteNumberFormat.Decimal)
             pr.Add(BuildNoteNumberFormat(options.NumberFormat, options.FormatSource));
         if (options.StartAt != 1)
@@ -10118,6 +10122,9 @@ public static partial class DocxWriter
             pr.Add(new XElement(W + "numRestart", new XAttribute(W + "val", NoteNumberRestartToOoxml(options.NumberRestart))));
         return pr;
     }
+
+    private static XElement BuildFootnotePosition(FootnotePlacement placement) =>
+        new(W + "pos", new XAttribute(W + "val", placement == FootnotePlacement.BeneathText ? "beneathText" : "pageBottom"));
 
     private static XElement BuildNoteNumberFormat(NoteNumberFormat format, NoteNumberFormatSource? source)
     {
