@@ -25,6 +25,7 @@ public enum PrintPageRangeKind
     Range,
     List,
     Current,
+    Selection,
 }
 
 public sealed record PrintPageRange(PrintPageRangeKind Kind, int? FirstPage = null, int? LastPage = null)
@@ -171,6 +172,9 @@ public sealed record PrintSelection(
 
     public PrintDestinationKind DestinationKind { get; init; } = PrintDestinationKind.Printer;
 
+    /// <summary>Render the product's captured selection instead of the full document.</summary>
+    public bool SelectionOnly { get; init; }
+
     /// <summary>Overrides for this job only. Kept outside the positional record signature.</summary>
     public PrinterOptionSelection? PrinterOptions { get; init; }
 
@@ -181,6 +185,8 @@ public sealed record PrintSelection(
         if (Copies is < 1 or > 999)
             throw new ArgumentOutOfRangeException(nameof(Copies), "Copies must be between 1 and 999.");
         EffectivePageRange.Validate();
+        if (SelectionOnly && EffectivePageRange.Kind != PrintPageRangeKind.All)
+            throw new ArgumentException("Selection printing cannot also specify document pages.");
         if (PrinterName is not null && string.IsNullOrWhiteSpace(PrinterName))
             throw new ArgumentException("A printer name must be non-empty when supplied.", nameof(PrinterName));
     }
