@@ -221,7 +221,16 @@ public static class ChartTrendlinePlanner
         return Read(projection);
     }
 
-    public static ChartLayoutOptions? PlanAdditional(ChartModel chart, int seriesIndex, int trendlineIndex, ChartTrendlineInput input)
+    public static CellColor? ReadAdditionalColor(ChartModel chart, int seriesIndex, int trendlineIndex, WorkbookTheme theme)
+    {
+        var index = AdditionalIndex(chart, seriesIndex, trendlineIndex);
+        if (index < 0 || ChartTrendlineXmlReader.Read(chart.AdditionalSeriesTrendlinesXml[index].RawXml, seriesIndex) is not { } entry)
+            return null;
+        return entry.ThemeColor?.Resolve(theme) ?? entry.Color;
+    }
+
+    public static ChartLayoutOptions? PlanAdditional(ChartModel chart, int seriesIndex, int trendlineIndex, ChartTrendlineInput input,
+        bool clearColor = false)
     {
         var index = AdditionalIndex(chart, seriesIndex, trendlineIndex);
         if (index < 0) return null;
@@ -237,8 +246,8 @@ public static class ChartTrendlinePlanner
             {
                 Type = normalized.Type, Period = normalized.Period, Order = normalized.Order,
                 ShowEquation = normalized.ShowEquation, ShowRSquared = normalized.ShowRSquared,
-                Color = normalized.Color ?? entry.Color,
-                ThemeColor = normalized.Color is null ? entry.ThemeColor : null,
+                Color = clearColor ? null : normalized.Color ?? entry.Color,
+                ThemeColor = clearColor || normalized.Color is not null ? null : entry.ThemeColor,
                 Thickness = normalized.Thickness ?? entry.Thickness,
                 DashStyle = normalized.DashStyle ?? entry.DashStyle,
                 Name = normalized.Details is { } details ? details.Name : entry.Name,

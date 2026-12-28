@@ -17,6 +17,7 @@ public sealed class NumericCitationEditorTests
         doc.Sources.AddRange([a, b]);
         doc.Blocks.Add(new Paragraph("See "));
         doc.Blocks.Add(new Paragraph { Runs = { Run.ComplexFieldRun(" CITATION A ", "[1]") } });
+        doc.Blocks.AddRange(Citations.BuildBibliography(doc, CitationStyle.Ieee));
         var view = new DocumentView();
         view.LoadModel(doc);
         view.MoveCaretToBlockForTest(0, 0);
@@ -28,10 +29,15 @@ public sealed class NumericCitationEditorTests
                 .Where(r => r.ComplexField?.Keyword == "CITATION").Select(r => r.Text).Should().Equal(expected);
         }
         AssertResults("[1]", "[2]");
+        string FirstEntry() => view.Model.Blocks.OfType<Paragraph>()
+            .First(p => p.StyleId == Citations.EntryStyleId).PlainText;
+        FirstEntry().Should().StartWith("[1] Brown");
         view.Undo();
         AssertResults("[1]");
+        FirstEntry().Should().StartWith("[1] Adams");
         view.Redo();
         AssertResults("[1]", "[2]");
+        FirstEntry().Should().StartWith("[1] Brown");
     }
 
     private static Paragraph Heading(string text, int level = 1) =>

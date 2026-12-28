@@ -1,9 +1,10 @@
 namespace FreeW.Core.Model;
 
-/// <summary>Refreshes unlocked numeric citation results after a citation is inserted.</summary>
+/// <summary>Refreshes numeric citation results and existing bibliographies after insertion.</summary>
 public sealed class RefreshNumericCitationsCommand : IDocumentCommand
 {
     private List<(Run Run, string Before, string After)>? _changes;
+    private ApplyCitationStyleCommand? _refreshBibliography;
 
     public string Label => "Renumber Citations";
     public int EstimatedBytes => 128 + (_changes?.Count ?? 0) * 96;
@@ -13,26 +14,41 @@ public sealed class RefreshNumericCitationsCommand : IDocumentCommand
         var document = context.Document;
         if (document.BibliographyStyle is not (CitationStyle.Ieee or CitationStyle.Vancouver))
             return false;
-        _changes ??= DocumentFieldStories.Enumerate(document)
-            .SelectMany(story => story.Paragraph.Runs)
-            .Where(run => run.ComplexField is { Keyword: "CITATION", IsLocked: false })
-            .Distinct<Run>(ReferenceEqualityComparer.Instance)
-            .Select(run => (Run: run, Before: run.Text,
-                After: Citations.ResolveCitationField(document, run.ComplexField!, run.Text)))
-            .Where(change => change.Before != change.After)
-            .ToList();
-        return _changes.Count > 0;
+        if (_changes is null)
+        {
+            var runs = DocumentFieldStories.Enumerate(document).SelectMany(story => story.Paragraph.Runs)
+                .Distinct<Run>(ReferenceEqualityComparer.Instance).ToArray();
+            _changes = runs.Where(run => run.ComplexField is { Keyword: "CITATION" or "BIBLIOGRAPHY", IsLocked: false })
+                .Select(run => (Run: run, Before: run.Text, After: run.ComplexField!.Keyword == "CITATION"
+                    ? Citations.ResolveCitationField(document, run.ComplexField, run.Text)
+                    : Citations.ResolveBibliographyField(document, run.ComplexField, run.Text)))
+                .Where(change => change.Before != change.After).ToList();
+            if (document.Blocks.Any(block => Citations.IsBibliographyParagraph(block)
+                || block is Paragraph { SpanningFieldOwner: { Keyword: "BIBLIOGRAPHY" } }))
+                _refreshBibliography = new ApplyCitationStyleCommand(document.BibliographyStyle);
+        }
+        return _changes.Count > 0 || _refreshBibliography is not null;
     }
 
     public void Apply(IDocumentCommandContext context)
     {
         if (!HasEffect(context)) return;
+        if (_refreshBibliography is not null)
+        {
+            _refreshBibliography.Apply(context);
+            return;
+        }
         foreach (var (run, _, after) in _changes!)
             run.Text = after;
     }
 
     public void Revert(IDocumentCommandContext context)
     {
+        if (_refreshBibliography is not null)
+        {
+            _refreshBibliography.Revert(context);
+            return;
+        }
         if (_changes is null) return;
         foreach (var (run, before, _) in _changes)
             run.Text = before;

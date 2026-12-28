@@ -1470,7 +1470,18 @@ public sealed partial class MainWindow
         if (!TryGetSelectedChart(command, out var chart))
             return;
 
-        var current = ChartTitlesPlanner.Read(LiveChartTitleResolver.Apply(_session.Workbook, chart, _session.ActiveSheet.Id));
+        var displayChart = LiveChartTitleResolver.Apply(_session.Workbook, chart, _session.ActiveSheet.Id);
+        if (displayChart.AutoTitleKept && !displayChart.AutoTitleDeleted && displayChart.Title is null)
+        {
+            var request = ChartLayoutRequestBuilder.TryBuild(displayChart, new PlotRect(0, 0, 300, 200),
+                BuildChartSourceAccessor(chart), ChartTextMeasurer,
+                _session.Workbook.GetSheet(chart.DataRange.Start.Sheet),
+                FreeX.App.Services.ChartSeriesNameResolver.Create(_session.Workbook, chart),
+                FreeX.App.Services.ChartSeriesValueResolver.Create(_session.Workbook, chart));
+            if (request is not null)
+                displayChart = LiveChartTitleResolver.ApplyAutomatic(request).Chart;
+        }
+        var current = ChartTitlesPlanner.Read(displayChart);
         var result = await ShowChartTitlesDialogAsync(current.ChartTitle, current.XAxisTitle, current.YAxisTitle, chart.TitleOverlay);
         if (result is not { } titles)
             return;

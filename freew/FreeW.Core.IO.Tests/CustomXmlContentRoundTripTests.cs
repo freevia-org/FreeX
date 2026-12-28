@@ -7,7 +7,7 @@ namespace FreeW.Core.IO.Tests;
 public class CustomXmlContentRoundTripTests
 {
     [Fact]
-    public void CustomXmlContent_SurvivesAsOrdinaryFormattedRuns()
+    public void CustomXmlContent_PreservesWrapperAndFormattedRuns()
     {
         using var input = BuildPackage();
         var read = DocxReader.Read(input);
@@ -28,7 +28,10 @@ public class CustomXmlContentRoundTripTests
         {
             var documentXml = reader.ReadToEnd();
             documentXml.Should().Contain("Customer name");
-            documentXml.Should().NotContain("customXml");
+            XNamespace w = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+            var wrapper = XDocument.Parse(documentXml).Descendants(w + "customXml").Single();
+            ((string?)wrapper.Attribute(w + "element")).Should().Be("customer");
+            ((string?)wrapper.Attribute(w + "uri")).Should().Be("urn:freew:test");
         }
 
         var reread = DocxReader.Read(new MemoryStream(rewritten)).Paragraphs.Single();

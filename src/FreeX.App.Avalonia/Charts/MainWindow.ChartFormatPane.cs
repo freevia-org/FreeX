@@ -134,7 +134,7 @@ public sealed partial class MainWindow
         // Detached editors must never commit when their removal causes LostFocus.
         _chartFormatPaneGeneration++;
         _chartFormatTextEditors.Clear();
-        var model = ChartFormatPanePlanner.Build(chart, _chartFormatPaneElement, _selectedChartElementSeriesName);
+        var model = ChartFormatPanePlanner.Build(chart, _chartFormatPaneElement, _selectedChartElementSeriesName, _session.Workbook.Theme);
         if (model.Element is { Kind: ChartElementKind.DataPoint, SeriesIndex: >= 0, PointIndex: >= 0 } formatPoint &&
             ChartQuickCommandPlanner.IsSeriesIndexInRange(chart, formatPoint.SeriesIndex) &&
             formatPoint.PointIndex < ChartTypeSupport.GetDataPointCount(chart))
@@ -210,7 +210,7 @@ public sealed partial class MainWindow
             }
 
             ApplyChartLayout(label, chart, options);
-            if (row.Id is ChartFormatPanePlanner.RowDisplayUnit or ChartFormatPanePlanner.RowCustomDisplayUnit or ChartFormatPanePlanner.RowAxisCrosses)
+            if (row.Id is ChartFormatPanePlanner.RowDisplayUnit or ChartFormatPanePlanner.RowCustomDisplayUnit or ChartFormatPanePlanner.RowAxisCrosses or ChartFormatPanePlanner.RowTrendlineType)
                 RebuildChartFormatPane(chart);
         }
 
