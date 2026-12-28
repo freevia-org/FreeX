@@ -34,7 +34,7 @@ public sealed class ChartAreaLegendDialog : Window
         Result = ChartAreaFormatPlanner.Read(chart);
         Title = UiText.Get(legendOnly ? "ChartAreaLegend_LegendGroup" : "ChartAreaLegend_Title");
         Width = ChartAreaFormatPlanner.DialogWidth;
-        Height = legendOnly ? 420 : ChartAreaFormatPlanner.DialogHeight;
+        Height = ChartAreaFormatPlanner.DialogHeightFor(legendOnly);
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         ResizeMode = ResizeMode.NoResize;
         ShowInTaskbar = false;

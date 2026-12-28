@@ -584,16 +584,20 @@ public static partial class ChartRenderer
         if (!IsDataLabelWithinExplicitAxisBounds(chart, seriesIndex, x, y))
             return;
 
+        if (!ChartDataLabelTextPlanner.ShouldRenderLabel(chart, seriesIndex, pointIndex))
+            return;
+
+        var seriesFormat = chart.SeriesDataLabelFormats.LastOrDefault(format => format.SeriesIndex == seriesIndex);
         var pointFormat = pointDataLabelFormats.Get(seriesIndex, pointIndex);
-        var textColor = pointFormat?.ResolveTextColor(theme) ?? chart.ResolveDataLabelTextColor(theme);
-        var borderColor = pointFormat?.ResolveBorderColor(theme) ?? chart.ResolveDataLabelBorderColor(theme);
-        var fillColor = pointFormat?.ResolveFillColor(theme) ?? chart.ResolveDataLabelFillColor(theme);
+        var textColor = pointFormat?.ResolveTextColor(theme) ?? seriesFormat?.ResolveTextColor(theme) ?? chart.ResolveDataLabelTextColor(theme);
+        var borderColor = pointFormat?.ResolveBorderColor(theme) ?? seriesFormat?.ResolveBorderColor(theme) ?? chart.ResolveDataLabelBorderColor(theme);
+        var fillColor = pointFormat?.ResolveFillColor(theme) ?? seriesFormat?.ResolveFillColor(theme) ?? chart.ResolveDataLabelFillColor(theme);
         // R88-render-chart-labels-legend-5-3: same leader-line fallback as the pie annotation path
         // -- consume the parsed leader-line color/thickness instead of a hardcoded gray/1pt.
         var leaderLineColor = chart.ResolveDataLabelLeaderLineColor(theme);
         model.Annotations.Add(new TextAnnotation
         {
-            Text = ChartDataLabelTextPlanner.FormatDataLabel(chart, seriesName, categoryName, value),
+            Text = ChartDataLabelTextPlanner.FormatDataLabel(chart, seriesName, categoryName, value, seriesFormat, pointFormat),
             TextPosition = new DataPoint(x, y),
             TextHorizontalAlignment = OxyPlot.HorizontalAlignment.Center,
             // OxyPlot clips annotations to the plot rectangle by default. Excel's explicit
@@ -602,14 +606,15 @@ public static partial class ChartRenderer
             ClipByYAxis = !(chart.ShowDataLabelsOverMaximum && ChartDataLabelFormatter.SupportsAxisBoundedLabels(chart.Type)),
             // Outside/above labels sit beyond the end of the value: above a positive point, below a negative one.
             TextVerticalAlignment = verticalAlignmentOverride
-                ?? ((chart.DataLabelPosition == ChartDataLabelPosition.InsideEnd) == (value >= 0 || chart.Type != ChartType.Column)
+                ?? ((ChartDataLabelTextPlanner.ResolvePosition(chart, seriesIndex, pointIndex) == ChartDataLabelPosition.InsideEnd) == (value >= 0 || chart.Type != ChartType.Column)
                     ? OxyPlot.VerticalAlignment.Top
                     : OxyPlot.VerticalAlignment.Bottom),
             TextColor = ToOxyColor(textColor) ?? OxyColors.Automatic,
-            FontSize = pointFormat?.FontSize ?? chart.DataLabelFontSize,
+            FontSize = ChartDataLabelTextPlanner.ResolveFontSize(chart, seriesIndex, pointIndex),
             Stroke = ToOxyColor(borderColor)
                 ?? (chart.ShowDataLabelCallouts ? ToOxyColor(leaderLineColor) ?? OxyColors.Gray : OxyColors.Transparent),
             StrokeThickness = pointFormat?.BorderThickness
+                ?? seriesFormat?.BorderThickness
                 ?? (chart.DataLabelBorderThickness > 0 ? chart.DataLabelBorderThickness : chart.ShowDataLabelCallouts ? chart.DataLabelLeaderLineThickness : 0),
             Background = ToOxyColor(fillColor) ?? (chart.ShowDataLabelCallouts ? OxyColor.FromAColor(235, OxyColors.White) : OxyColors.Transparent),
             TextRotation = chart.DataLabelAngle,
