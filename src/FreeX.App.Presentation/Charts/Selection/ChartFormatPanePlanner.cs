@@ -76,6 +76,7 @@ public static class ChartFormatPanePlanner
     public const string RowLabelPosition = "labelPosition";
     public const string RowShowLabels = "showLabels";
     public const string RowLabelFontSize = "labelFontSize";
+    public const string RowAxisLabelTextColor = "axisLabelTextColor";
     public const string RowLabelAngle = "labelAngle";
     public const string RowAxisLabelPosition = "axisLabelPosition";
     public const string RowMajorTickStyle = "majorTickStyle";
@@ -225,10 +226,10 @@ public static class ChartFormatPanePlanner
             case ChartElementKind.ValueGridlines:
             case ChartElementKind.CategoryMinorGridlines:
             case ChartElementKind.ValueMinorGridlines:
-                AddAxisRows(rows, chart, element);
+                AddAxisRows(rows, chart, element, theme);
                 break;
             case ChartElementKind.SecondaryValueAxis:
-                AddSecondaryAxisRows(rows, chart);
+                AddSecondaryAxisRows(rows, chart, theme);
                 break;
             case ChartElementKind.DataLabels:
                 if (IsValidDataPoint(chart, element))
@@ -466,6 +467,18 @@ public static class ChartFormatPanePlanner
                     ? element.Kind == ChartElementKind.SecondaryValueAxis ? new ChartLayoutOptions { SecondaryAxisMinorUnit = minorUnit }
                         : horizontal ? new ChartLayoutOptions(XAxisMinorUnit: minorUnit) : new ChartLayoutOptions(YAxisMinorUnit: minorUnit)
                     : null;
+            case RowAxisLabelTextColor when element.Kind is ChartElementKind.CategoryAxis or ChartElementKind.ValueAxis or ChartElementKind.SecondaryValueAxis:
+            {
+                value = value.Trim();
+                CellColor? color = null;
+                if (value.Length > 0 && !ColorInputParser.TryParseOptionalHexColor(value, out color))
+                    return null;
+                if (element.Kind == ChartElementKind.SecondaryValueAxis)
+                    return new ChartLayoutOptions { SecondaryAxisLabelTextColor = color, ClearSecondaryAxisLabelTextColor = color is null };
+                return horizontal
+                    ? new ChartLayoutOptions { XAxisLabelTextColor = color, ClearXAxisLabelTextColor = color is null }
+                    : new ChartLayoutOptions { YAxisLabelTextColor = color, ClearYAxisLabelTextColor = color is null };
+            }
             case RowLabelFontSize:
                 return TryNumber(value, 6, 72, out var labelSize)
                     ? element.Kind == ChartElementKind.SecondaryValueAxis
@@ -1064,11 +1077,18 @@ public static class ChartFormatPanePlanner
     private static int? TargetSeries(ChartElementRef element) =>
         element.SeriesIndex >= 0 ? element.SeriesIndex : null;
 
-    private static void AddAxisRows(List<ChartFormatPaneRow> rows, ChartModel chart, ChartElementRef element)
+    private static void AddAxisRows(List<ChartFormatPaneRow> rows, ChartModel chart, ChartElementRef element, WorkbookTheme? theme)
     {
         var horizontal = ChartElementCommandPlanner.IsHorizontalAxis(chart, element.Kind);
         rows.Add(Toggle(RowShowLabels, "ChartFormatPane_ShowAxisLabels", horizontal ? chart.ShowXAxisLabels : chart.ShowYAxisLabels));
         rows.Add(Number(RowLabelFontSize, "ChartFormatPane_LabelFontSize", horizontal ? chart.XAxisLabelFontSize : chart.YAxisLabelFontSize));
+        if (element.Kind is ChartElementKind.CategoryAxis or ChartElementKind.ValueAxis)
+        {
+            var labelColor = theme is null
+                ? horizontal ? chart.XAxisLabelTextColor : chart.YAxisLabelTextColor
+                : ChartAxisLabelStyle.Color(chart, theme, horizontal);
+            rows.Add(Text(RowAxisLabelTextColor, "ChartFormatPane_LabelTextColor", FormatHex(labelColor)));
+        }
         AddAxisLabelPositionRow(rows, horizontal ? chart.XAxisTickLabelPosition : chart.YAxisTickLabelPosition);
         AddAxisTextAndTickRows(rows,
             horizontal ? chart.XAxisLabelAngle : chart.YAxisLabelAngle,
@@ -1106,7 +1126,7 @@ public static class ChartFormatPanePlanner
         AddDisplayUnitRows(rows, ChartAxisDisplayUnitSettings.Read(chart, horizontal));
     }
 
-    private static void AddSecondaryAxisRows(List<ChartFormatPaneRow> rows, ChartModel chart)
+    private static void AddSecondaryAxisRows(List<ChartFormatPaneRow> rows, ChartModel chart, WorkbookTheme? theme)
     {
         if (!ChartTypeSupport.SupportsSecondaryAxis(chart.Type))
             return;
@@ -1119,6 +1139,10 @@ public static class ChartFormatPanePlanner
         rows.Add(PreciseNumber(RowMinorUnit, "ChartFormatPane_AxisMinorUnit", chart.SecondaryAxisMinorUnit));
         rows.Add(Number(RowLabelFontSize, "ChartFormatPane_LabelFontSize",
             ChartAxisLabelStyle.FontSize(chart, horizontal: false, secondary: true)));
+        var labelColor = theme is null
+            ? chart.SecondaryAxisLabelTextColor ?? chart.YAxisLabelTextColor
+            : ChartAxisLabelStyle.Color(chart, theme, horizontal: false, secondary: true);
+        rows.Add(Text(RowAxisLabelTextColor, "ChartFormatPane_LabelTextColor", FormatHex(labelColor)));
         AddAxisLineRows(rows, chart.SecondaryAxisLineColor ?? chart.YAxisLineColor,
             chart.SecondaryAxisLineThickness ?? chart.YAxisLineThickness);
         rows.Add(Toggle(RowShowLabels, "ChartFormatPane_ShowAxisLabels", chart.SecondaryAxisShowLabels ?? chart.ShowYAxisLabels));
