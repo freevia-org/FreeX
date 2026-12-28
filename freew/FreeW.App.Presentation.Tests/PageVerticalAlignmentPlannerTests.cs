@@ -5,6 +5,22 @@ namespace FreeW.App.Presentation.Tests;
 public sealed class PageVerticalAlignmentPlannerTests
 {
     [Theory]
+    [InlineData(0, 99, 0)]
+    [InlineData(0, 119.99, 15)]
+    [InlineData(0, 200, 15)]
+    [InlineData(1, 10, 15)]
+    [InlineData(1, 50, 30)]
+    [InlineData(2, 0, 30)]
+    public void ResolveJustifiedFlowOffset_UsesColumnReadingOrder(int column, double y, double expected)
+    {
+        PageVerticalAlignmentPlanner.BodyFlowStart[] boundaries = [new(1, 0, 120), new(2, 1, 50)];
+        PageVerticalAlignmentPlanner.ResolveJustifiedFlowOffset(boundaries, 15, column, y)
+            .Should().Be(expected);
+        PageVerticalAlignmentPlanner.ResolveJustifiedFlowOffset(boundaries, 0, column, y)
+            .Should().Be(0);
+    }
+
+    [Theory]
     [InlineData(new[] { 0 }, new[] { 0 }, true)]
     [InlineData(new[] { 0, 0 }, new[] { 0, 1 }, true)]
     [InlineData(new[] { 0 }, new[] { 1 }, false)]
