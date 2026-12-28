@@ -282,6 +282,8 @@ public sealed record ChartLayoutOptions(
     /// <summary>Whether the chart title may overlap the plot; null leaves it unchanged.</summary>
     public bool? TitleOverlay { get; init; }
     public bool ClearLegendTextColor { get; init; }
+    public bool? ChartTitleBold { get; init; }
+    public bool ClearChartTitleTextColor { get; init; }
     public bool? LegendBold { get; init; }
     public bool? LegendItalic { get; init; }
     public bool ClearLegendFillColor { get; init; }
@@ -679,6 +681,7 @@ public sealed partial class SetChartLayoutCommand : IWorkbookCommand
                 LabelFormat = new(chart.TrendlineLabelNumberFormatCode, chart.TrendlineLabelNumberFormatSourceLinked)
             },
             AdditionalSeriesTrendlinesXml = chart.AdditionalSeriesTrendlinesXml.ToArray(),
+            ChartTitleBold = chart.ChartTitleBold,
             LegendBold = chart.LegendBold,
             LegendItalic = chart.LegendItalic,
             SeriesErrorBars = chart.SeriesErrorBars.ToArray(),

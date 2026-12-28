@@ -25,13 +25,14 @@ public static class DocumentRunFormattingResolver
         TextDocument document,
         Paragraph paragraph,
         RunFormatting directFormatting,
-        string? runStyleId = null)
+        string? runStyleId = null,
+        ImportedTableStyleCellFormat? tableStyle = null)
     {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(paragraph);
         ArgumentNullException.ThrowIfNull(directFormatting);
 
-        var resolved = document.DefaultRun;
+        var resolved = tableStyle?.ApplyRunFormatting(document.DefaultRun) ?? document.DefaultRun;
         // A paragraph with no w:pStyle resolves through the document's default paragraph style.
         var paragraphStyleId = string.IsNullOrWhiteSpace(paragraph.StyleId)
             ? DocumentStyle.FindDefaultParagraphStyleId(document)
@@ -61,10 +62,11 @@ public static class DocumentRunFormattingResolver
 
     /// <summary>Convenience overload that resolves a run's own <see cref="Run.StyleId"/> alongside its
     /// direct formatting, so callers holding the model <see cref="Run"/> don't have to unpack it.</summary>
-    public static RunFormatting Resolve(TextDocument document, Paragraph paragraph, Run run)
+    public static RunFormatting Resolve(TextDocument document, Paragraph paragraph, Run run,
+        ImportedTableStyleCellFormat? tableStyle = null)
     {
         ArgumentNullException.ThrowIfNull(run);
-        return Resolve(document, paragraph, run.Formatting, run.StyleId);
+        return Resolve(document, paragraph, run.Formatting, run.StyleId, tableStyle);
     }
 
     private static bool IsHyperlinkStyle(TextDocument document, string? runStyleId)

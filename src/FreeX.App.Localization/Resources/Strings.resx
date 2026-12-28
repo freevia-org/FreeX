@@ -3271,6 +3271,12 @@
   <data name="ChartFormatPane_FontSize" xml:space="preserve">
     <value>Font size</value>
   </data>
+  <data name="ChartFormatPane_TitleBold" xml:space="preserve">
+    <value>Bold</value>
+  </data>
+  <data name="ChartFormatPane_TitleTextColor" xml:space="preserve">
+    <value>Font color</value>
+  </data>
   <data name="ChartFormatPane_LegendTextBold" xml:space="preserve">
     <value>Bold</value>
   </data>

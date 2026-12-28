@@ -14668,6 +14668,7 @@ public sealed partial class DocumentView : Control
     private double MeasureTableRowHeight(
         int blockIndex, Table table, int rowIndex, IReadOnlyList<double> widths, Func<int, bool> isBold)
     {
+        var importedStyle = ResolveImportedTableStyle(table);
         var defaultMargins = table.DefaultCellMargins ?? TableCellMargins.Default;
         var height = Build("Ag", RunFormatting.Default).Height
             + (defaultMargins.TopPt + defaultMargins.BottomPt) * PxPerPoint;
@@ -14683,9 +14684,10 @@ public sealed partial class DocumentView : Control
                 cellWidth += widths[column + index];
 
             var cell = projected.Cell;
-            var bold = isBold(projected.CellIndex);
+            var cellStyle = ResolveImportedCellStyle(importedStyle, table, rowIndex, column, span, widths.Count);
+            var bold = cellStyle is null && isBold(projected.CellIndex);
             var format = cell.Paragraphs.Count > 0 && cell.Paragraphs[0].Runs.Count > 0
-                ? ResolveRunFmt(cell.Paragraphs[0].Runs[0], cell.Paragraphs[0])
+                ? ResolveCellRunFmt(cell.Paragraphs[0].Runs[0], cell.Paragraphs[0], bold, cellStyle)
                 : RunFormatting.Default;
             if (bold)
                 format = format with { Bold = true };
@@ -14703,7 +14705,7 @@ public sealed partial class DocumentView : Control
                 var before = pf.SpaceBeforeIsSet ? Math.Max(0, pf.SpaceBeforePt) * PxPerPoint : 0;
                 var after = pf.SpaceAfterIsSet ? Math.Max(0, pf.SpaceAfterPt) * PxPerPoint : 0;
                 return WrapCellLines(blockIndex, paragraph, format, innerWidth, useRunFormatting: true,
-                    forceBold: bold).Sum(line => line.Height) + before + after;
+                    forceBold: bold, tableStyle: cellStyle).Sum(line => line.Height) + before + after;
                 }) + NestedTablesHeight(cell, blockIndex, innerWidth)
                     + (margins.TopPt + margins.BottomPt) * PxPerPoint;
             height = Math.Max(height, cellHeight);
@@ -14713,6 +14715,7 @@ public sealed partial class DocumentView : Control
 
     private void LayoutTablePaged(int blockIndex, Table table, double textWidth)
     {
+        var importedStyle = ResolveImportedTableStyle(table);
         var cols = Math.Max(1, TableColumnLayoutPlanner.ResolveGridColumnCount(table));
         var colWidths = ComputeColumnWidths(table, cols, textWidth);
         // AV-COL-NONTXT AG1: build columnLeft[] as offsets from _contentLeft (column-0 base).
@@ -14964,11 +14967,13 @@ public sealed partial class DocumentView : Control
                 for (var s = 0; s < span; s++)
                     cellWidth += colWidths[col + s];
 
+                var cellStyle = ResolveImportedCellStyle(importedStyle, table, r, col, span, cols);
                 var fmt = cell.Paragraphs.Count > 0 && cell.Paragraphs[0].Runs.Count > 0
-                    ? ResolveRunFmt(cell.Paragraphs[0].Runs[0], cell.Paragraphs[0])
+                    ? ResolveCellRunFmt(cell.Paragraphs[0].Runs[0], cell.Paragraphs[0], false, cellStyle)
                     : RunFormatting.Default;
                 var cellAppearance = EffectiveFillFor(r, cellIndex);
-                if (cellAppearance.EffectiveBold)
+                var forceBold = cellStyle is null && cellAppearance.EffectiveBold;
+                if (forceBold)
                     fmt = fmt with { Bold = true };
 
                 // BE2: wrap each cell paragraph independently so multi-paragraph cells render on
@@ -14990,7 +14995,7 @@ public sealed partial class DocumentView : Control
                 var paragraphSpacings = cellParagraphs.Select(CellParagraphSpacing).ToList();
                 var cellParas = cellParagraphs.Select((paragraph, paragraphIndex) =>
                     WrapCellLines(blockIndex, paragraph, fmt, Math.Max(10, innerW - markerInsets[paragraphIndex]),
-                        useRunFormatting: true, forceBold: cellAppearance.EffectiveBold)).ToList();
+                        useRunFormatting: true, forceBold: forceBold, tableStyle: cellStyle)).ToList();
                 var lines = cellParas.SelectMany(pl => pl).ToList(); // flattened for height calc
                 var cellHeight = rotatedCell
                     ? innerW + verticalPad
@@ -15228,7 +15233,8 @@ public sealed partial class DocumentView : Control
 
                 // AV-TBL-MARGINS: this cell's real authored/default padding (see ResolveCellMargins
                 // above) drives both the vertical-alignment free-space math and the content origin.
-                var cellEffectiveBold = EffectiveFillFor(r, cellIndex).EffectiveBold;
+                var cellStyle = ResolveImportedCellStyle(importedStyle, table, r, startCol, span, cols);
+                var cellEffectiveBold = cellStyle is null && EffectiveFillFor(r, cellIndex).EffectiveBold;
                 var paintMargins = ResolveCellMargins(cellModel);
                 var topPad = paintMargins.TopPt * PxPerPoint;
                 var leftPad = paintMargins.LeftPt * PxPerPoint;
@@ -15378,7 +15384,7 @@ public sealed partial class DocumentView : Control
                             + markerInset + position.XShift;
                         var bidi = line.AutomaticHyphenWidth == 0 && pIdx < cellModel.Paragraphs.Count
                             ? ShapeCellBidiLine(line.Items, cellModel.Paragraphs[pIdx], cellParagraphFormat.Rtl,
-                                cellEffectiveBold) : null;
+                                cellEffectiveBold, cellStyle) : null;
                         if (bidi is not null && !rotatedCell)
                         {
                             var remaining = Math.Max(0, cellWidth - leftPad - paintMargins.RightPt * PxPerPoint
@@ -15421,7 +15427,7 @@ public sealed partial class DocumentView : Control
                             var hidden = item.Hidden;
                             var itemFmt = pIdx < cellModel.Paragraphs.Count
                                 ? ResolveCellRunFmt(cellModel.Paragraphs[pIdx].Runs[item.RunIndex], cellModel.Paragraphs[pIdx],
-                                    cellEffectiveBold) : fmt;
+                                    cellEffectiveBold, cellStyle) : fmt;
                             var placedFormatting = hidden ? itemFmt with { Hidden = true } : itemFmt;
                             var sourceRun = pIdx < cellModel.Paragraphs.Count
                                 ? cellModel.Paragraphs[pIdx].Runs[item.RunIndex] : null;
@@ -16376,6 +16382,8 @@ public sealed partial class DocumentView : Control
         if (table.AutoFit != AutoFitMode.Contents)
             return null;
 
+        var importedStyle = ResolveImportedTableStyle(table);
+        var columns = Math.Max(1, TableColumnLayoutPlanner.ResolveGridColumnCount(table));
         var measurements = new List<TableCellContentMeasurement>();
         for (var rowIndex = 0; rowIndex < table.Rows.Count; rowIndex++)
         {
@@ -16383,12 +16391,14 @@ public sealed partial class DocumentView : Control
             for (var cellIndex = 0; cellIndex < row.Cells.Count; cellIndex++)
             {
                 var cell = row.Cells[cellIndex];
+                var cellStyle = ResolveImportedCellStyle(importedStyle, table, rowIndex,
+                    TableGridProjection.StartColumn(row, cellIndex), TableGridProjection.NormalizeSpan(cell.GridSpan), columns);
                 var contentWidth = cell.Paragraphs.Count == 0
                     ? 0
                     : cell.Paragraphs.Max(paragraph => paragraph.Runs.Sum(run =>
                         string.IsNullOrEmpty(run.Text)
                             ? 0
-                            : BuildForLayout(run.Text, ResolveRunFmt(run, paragraph)).WidthIncludingTrailingWhitespace));
+                            : BuildForLayout(run.Text, ResolveCellRunFmt(run, paragraph, false, cellStyle)).WidthIncludingTrailingWhitespace));
                 measurements.Add(new TableCellContentMeasurement(rowIndex, cellIndex, contentWidth));
             }
         }
@@ -16396,9 +16406,10 @@ public sealed partial class DocumentView : Control
         return TableColumnLayoutPlanner.BuildContentAutoFitWidths(table, availableWidthDip, measurements);
     }
 
-    private RunFormatting ResolveCellRunFmt(Run run, Paragraph paragraph, bool forceBold)
+    private RunFormatting ResolveCellRunFmt(Run run, Paragraph paragraph, bool forceBold,
+        ImportedTableStyleCellFormat? tableStyle = null)
     {
-        var format = ResolveRunFmt(run, paragraph);
+        var format = DocumentRunFormattingResolver.Resolve(_doc, paragraph, run, tableStyle);
         return forceBold ? format with { Bold = true } : format;
     }
 
@@ -16408,7 +16419,8 @@ public sealed partial class DocumentView : Control
         RunFormatting fmt,
         double maxInner,
         bool useRunFormatting = false,
-        bool forceBold = false)
+        bool forceBold = false,
+        ImportedTableStyleCellFormat? tableStyle = null)
     {
         var result = new List<CellWrappedLine>();
         var lineHeight = Build("Ag", fmt).Height;
@@ -16422,7 +16434,7 @@ public sealed partial class DocumentView : Control
                 var run = paragraph.Runs[runIndex];
                 if (run.Ruby is null || !CurrentReviewDisplayPolicy.IsRevisionTextVisible(run.Revision))
                     continue;
-                var runFmt = useRunFormatting ? ResolveCellRunFmt(run, paragraph, forceBold) : fmt;
+                var runFmt = useRunFormatting ? ResolveCellRunFmt(run, paragraph, forceBold, tableStyle) : fmt;
                 inset = Math.Max(inset, MeasureRubyGuideHeight(run, runFmt));
             }
             return inset;
@@ -16434,12 +16446,12 @@ public sealed partial class DocumentView : Control
         for (var runIndex = 0; runIndex < paragraph.Runs.Count; runIndex++)
         {
             var run = paragraph.Runs[runIndex];
-            var runFmt = useRunFormatting ? ResolveCellRunFmt(run, paragraph, forceBold) : fmt;
+            var runFmt = useRunFormatting ? ResolveCellRunFmt(run, paragraph, forceBold, tableStyle) : fmt;
             var runHeight = useRunFormatting ? Build("Ag", runFmt).Height : lineHeight;
             if (run.Equation is { } equation)
             {
                 var plan = EquationVisualPlanner.Build(equation);
-                var equationFmt = ResolveRunFmt(run, paragraph);
+                var equationFmt = ResolveCellRunFmt(run, paragraph, forceBold, tableStyle);
                 var size = MeasureEquationPlan(plan, equationFmt);
                 items.Add(new CellWrappedItem('\uFFFC', size.Width, size.Height, Hidden: false,
                     null, runIndex, Equation: equation, EquationPlan: plan, SourceLength: run.Text.Length,
@@ -16538,7 +16550,7 @@ public sealed partial class DocumentView : Control
                     && CurrentReviewDisplayPolicy.IsRevisionTextVisible(run.Revision))
                 {
                     var width = items.Skip(start).Take(end - start).Sum(item => item.Width);
-                    var runFmt = useRunFormatting ? ResolveCellRunFmt(run, paragraph, forceBold) : fmt;
+                    var runFmt = useRunFormatting ? ResolveCellRunFmt(run, paragraph, forceBold, tableStyle) : fmt;
                     var (leading, trailing) = RubyHorizontalPadding(run, runFmt, width);
                     if (width > 0)
                     {
@@ -24509,7 +24521,7 @@ public sealed partial class DocumentView : Control
         if (string.IsNullOrEmpty(e.Text) || e.Text == "\r" || e.Text == "\n")
             return;
 
-        var initialBodyCharacter = _caret.Offset == 0 && NormalizedSelection() is null;
+        var initialBodyCharacter = _cellCaret is null && _nestedCaret is null && _caret.Offset == 0 && NormalizedSelection() is null;
         var inputBlock = _caret.Block;
         if (_shapeCaret is null && e.Text.Length == 1 && !CanFillLegacyFieldAtCaret() && TryAutoCorrect(e.Text[0]))
         {
@@ -24562,13 +24574,12 @@ public sealed partial class DocumentView : Control
     private bool TryAutoCorrect(char justTyped)
     {
         if (!AutoCorrectEnabled
-            || _nestedCaret is not null
             || _shapeCaret is not null
             || _hfCaret is not null
-            || _cellCaret is not null
             || NormalizedSelection() is not null
-            || CurrentParagraph() is not { } paragraph
-            || !IsEditable(paragraph)
+            || SelectedCellRange is not null
+            || HasCellTextSelection()
+            || _nestedBlockAnchor is not null || HasNestedSelection()
             // AV-CCEDIT: the replacement cells below are built from the caret's formatting alone and carry
             // no content control, so autocorrecting a word that lies inside a field would strip that part
             // of the field's text out of the w:sdt. Typing there stays on the field's own edit path.
@@ -24578,11 +24589,55 @@ public sealed partial class DocumentView : Control
             // otherwise invisible to it. Ordinary typing is protected against this via
             // DocumentEditingSession.IsPortableBodyTextParagraph, which consults the same planner
             // check; AutoCorrect mutates the paragraph directly below, so it must consult it too.
-            || ContentControlInteractionPlanner.IsBlockContentControlLocked(paragraph.BlockContentControl))
+            )
             return false;
 
+        var nested = _nestedCaret;
+        var cell = _cellCaret;
+        var paragraph = nested is { } nestedCaret ? ResolveNestedParagraph(nestedCaret) : cell is { } cc
+            ? GetCellParagraph(cc.TableBlock, cc.Row, cc.Col, cc.ParaIdx)
+            : CurrentParagraph();
+        if (paragraph is null || (nested is not null || cell is not null
+                ? !IsEditableCellParagraph(paragraph) || !IsPlainTextEditable(paragraph)
+                    || (nested is not null && !IsNestedTextParagraph(paragraph))
+                : !IsEditable(paragraph)))
+            return false;
+        var witness = cell is not null ? CaptureCellCaretWitness() : default;
+        void Replace(Action<Paragraph> edit)
+        {
+            if (nested is { } deep)
+                _bus.Execute(new ReplaceTableCellParagraphRunsCommand(deep.Block, deep.Address, edit));
+            else if (cell is { } target)
+                _bus.Execute(new ReplaceCellParagraphRunsCommand(target.TableBlock, target.Row, target.Col, target.ParaIdx, edit));
+            else
+                _bus.Execute(new ReplaceParagraphRunsCommand(_caret.Block, edit));
+        }
+        void MoveCaret(int offset)
+        {
+            if (nested is { } deep)
+            {
+                if (_nestedCaret is not { } current || current.Block != deep.Block || current.Address != deep.Address) return;
+                _nestedCaret = deep with { Offset = offset };
+                _nestedAnchor = offset;
+                _nestedAnchorParagraph = null;
+                InvalidateLayoutAndVisual();
+                CaretMoved?.Invoke();
+                return;
+            }
+            if (cell is { } target)
+            {
+                if (!IsCellCaretWitnessCurrent(witness)) return;
+                _cellCaret = target with { Offset = offset };
+                _cellAnchor = _cellCaret;
+                _caret = new DocPosition(target.TableBlock, FindCellGlyphOffset(target.TableBlock, target.Row, target.Col, target.ParaIdx, offset));
+            }
+            else
+                _caret = new DocPosition(_caret.Block, offset);
+            _selectionAnchor = _caret;
+        }
+
         var cells = ParaCells(paragraph);
-        var bodyOffset = Math.Clamp(_caret.Offset, 0, cells.Count);
+        var bodyOffset = Math.Clamp(nested?.Offset ?? cell?.Offset ?? _caret.Offset, 0, cells.Count);
         var textBefore = new string(cells.Take(bodyOffset).Select(cell => cell.Ch).ToArray());
         // WPF's native list marker supplies sentence context that is absent from Avalonia's model cells.
         var formatOptions = paragraph.Formatting.ListKind != ListKind.None && bodyOffset == 0
@@ -24600,8 +24655,9 @@ public sealed partial class DocumentView : Control
         if (deleteStart < 0 || deleteStart > bodyOffset)
             return false;
 
-        var pendingFmt = _pendingRunFmt;
-        _pendingRunFmt = null;
+        var pendingFmt = nested is not null ? _nestedPendingFormat : _pendingRunFmt;
+        if (nested is not null) _nestedPendingFormat = null;
+        else _pendingRunFmt = null;
         var replacementFmt = pendingFmt ?? ActiveFormatting(paragraph, bodyOffset);
 
         if (result.Outcome is AutoFormatOutcomeKind.BulletList or AutoFormatOutcomeKind.NumberList)
@@ -24609,18 +24665,23 @@ public sealed partial class DocumentView : Control
             _bus.BeginUndoGroup();
             try
             {
-                _bus.Execute(new ReplaceParagraphRunsCommand(_caret.Block, p =>
+                Replace(p =>
                 {
                     var live = ParaCells(p);
                     live.RemoveRange(deleteStart, Math.Min(result.DeleteBefore, live.Count - deleteStart));
                     SetRuns(p, live);
-                }));
+                });
                 var listKind = result.Outcome == AutoFormatOutcomeKind.BulletList
                     ? ListKind.Bullet
                     : ListKind.Number;
-                _editingSession.FormatParagraphs(
-                    [_caret.Block],
-                    formatting => formatting with { ListKind = listKind, ListLevel = 0 });
+                if (nested is { } deep)
+                    _bus.Execute(new SetTableParagraphFormattingCommand(deep.Block, deep.Address,
+                        paragraph.Formatting with { ListKind = listKind, ListLevel = 0 }));
+                else if (cell is { } target)
+                    _bus.Execute(new SetCellParagraphFormattingCommand(target.TableBlock, target.Row, target.Col,
+                        target.ParaIdx, paragraph.Formatting with { ListKind = listKind, ListLevel = 0 }));
+                else
+                    _editingSession.FormatParagraphs([_caret.Block], formatting => formatting with { ListKind = listKind, ListLevel = 0 });
                 _bus.CommitUndoGroup("AutoFormat list");
             }
             catch
@@ -24629,8 +24690,7 @@ public sealed partial class DocumentView : Control
                 throw;
             }
 
-            _caret = new DocPosition(_caret.Block, deleteStart);
-            _selectionAnchor = _caret;
+            MoveCaret(deleteStart);
             return true;
         }
 
@@ -24666,17 +24726,15 @@ public sealed partial class DocumentView : Control
                 RevisionDateXml: TrackChangesEnabled ? _editingSession.RevisionDateXmlForEdit() : null));
         }
 
-        var block = _caret.Block;
-        _bus.Execute(new ReplaceParagraphRunsCommand(block, p =>
+        Replace(p =>
         {
             var live = ParaCells(p);
             live.RemoveRange(deleteStart, Math.Min(result.DeleteBefore, live.Count - deleteStart));
             live.InsertRange(deleteStart, replacement);
             SetRuns(p, live);
-        }));
+        });
 
-        _caret = new DocPosition(block, deleteStart + result.Insert.Length);
-        _selectionAnchor = _caret;
+        MoveCaret(deleteStart + result.Insert.Length);
 
         if (result.Outcome == AutoFormatOutcomeKind.Hyperlink
             && result.LinkTarget is { Length: > 0 } linkTarget)
@@ -24684,7 +24742,7 @@ public sealed partial class DocumentView : Control
             var link = new LinkInfo(linkTarget, null, null);
             var linkStart = deleteStart;
             var linkEnd = deleteStart + result.Insert.Length - 1; // exclude the trailing space
-            _bus.Execute(new ReplaceParagraphRunsCommand(block, p =>
+            Replace(p =>
             {
                 var live = ParaCells(p);
                 var lo = Math.Clamp(linkStart, 0, live.Count);
@@ -24692,7 +24750,7 @@ public sealed partial class DocumentView : Control
                 for (var i = lo; i < hi; i++)
                     live[i] = live[i] with { Link = link };
                 SetRuns(p, live);
-            }));
+            });
         }
 
         return true;
@@ -33960,9 +34018,10 @@ public sealed partial class DocumentView : Control
             var paragraph = _cellCaret is { } cellCaret
                 ? GetCellParagraph(cellCaret.TableBlock, cellCaret.Row, cellCaret.Col, cellCaret.ParaIdx) : null;
             var allSet = ranges.Count > 0
-                ? ranges.All(r => AllSet(ParaCells(r.Paragraph), r.Start, r.End, get))
-                : paragraph is not null && get(_pendingRunFmt ?? ActiveFormatting(paragraph, _cellCaret!.Value.Offset));
-            ApplyCellRunFormatting(f => set(f, !allSet));
+                ? ranges.All(r => CellRangeAllSet(r, get))
+                : paragraph is not null && _cellCaret is { } tableCaret
+                    && get(EffectiveCellCaretFormatting(tableCaret.TableBlock, tableCaret.Row, tableCaret.Col, paragraph, tableCaret.Offset));
+            ApplyCellRunFormatting(f => RunFormattingTogglePlanner.Apply(f, set, !allSet));
             return;
         }
         if (_hfCaret is { } caret)

@@ -23,7 +23,7 @@ public static class DocumentRunFormattingCommitPlanner
         if (isVisuallyHidden)
             return direct;
 
-        return direct with
+        var result = direct with
         {
             Bold = Changed(rendered.Bold, observed.Bold) ? observed.Bold : direct.Bold,
             Italic = Changed(rendered.Italic, observed.Italic) ? observed.Italic : direct.Italic,
@@ -50,6 +50,18 @@ public static class DocumentRunFormattingCommitPlanner
                 ? observed.HighlightColorHex
                 : direct.HighlightColorHex,
         };
+        // An off action must override the rendered style, even if direct formatting was already off.
+        void Toggle(bool before, bool after, Func<RunFormatting, bool, RunFormatting> set)
+        {
+            if (before != after) result = RunFormattingTogglePlanner.Apply(result, set, after);
+        }
+        Toggle(rendered.Bold, observed.Bold, (f, v) => f with { Bold = v });
+        Toggle(rendered.Italic, observed.Italic, (f, v) => f with { Italic = v });
+        Toggle(rendered.Underline, observed.Underline, (f, v) => f with { Underline = v });
+        Toggle(rendered.Strikethrough, observed.Strikethrough, (f, v) => f with { Strikethrough = v });
+        Toggle(rendered.AllCaps, observed.AllCaps, (f, v) => f with { AllCaps = v });
+        Toggle(rendered.SmallCaps, observed.SmallCaps, (f, v) => f with { SmallCaps = v });
+        return result;
     }
 
     private static bool Changed<T>(T rendered, T observed) where T : struct =>

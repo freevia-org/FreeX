@@ -100,6 +100,12 @@ public static class ChartAreaFormatPlanner
     /// <summary>Logical dialog height shared by cross-platform parity captures.</summary>
     public const double DialogHeight = 590;
 
+    /// <summary>Height of the legend-only variant (Format Legend), which omits the chart-area groups.</summary>
+    public const double LegendDialogHeight = 420;
+
+    /// <summary>The dialog height for the full Format Chart Area dialog or its legend-only variant.</summary>
+    public static double DialogHeightFor(bool legendOnly) => legendOnly ? LegendDialogHeight : DialogHeight;
+
     /// <summary>The plot-area / legend border width bounds Core clamps to (see <c>ApplyOptions</c>).</summary>
     public const double MinBorderThickness = 0;
     public const double MaxBorderThickness = 10;
