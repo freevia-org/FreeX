@@ -10,6 +10,9 @@ public class HtmlMhtmlRoundTripTests
     [InlineData(NoteNumberFormat.Ordinal)]
     [InlineData(NoteNumberFormat.NumberInDash)]
     [InlineData(NoteNumberFormat.None)]
+    [InlineData(NoteNumberFormat.DecimalFullWidth)]
+    [InlineData(NoteNumberFormat.HindiNumbers)]
+    [InlineData(NoteNumberFormat.ThaiNumbers)]
     public void FullHtml_RoundTripsAdditionalNoteFormats(NoteNumberFormat format)
     {
         var document = TextDocument.CreateEmpty();

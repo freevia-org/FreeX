@@ -1643,7 +1643,15 @@ public enum NoteNumberFormat
     /// <summary>Decimal numbers enclosed in dashes.</summary>
     NumberInDash,
     /// <summary>No automatic number is displayed.</summary>
-    None
+    None,
+    /// <summary>Full-width Arabic digits.</summary>
+    DecimalFullWidth,
+    /// <summary>Devanagari digits.</summary>
+    HindiNumbers,
+    /// <summary>Thai digits.</summary>
+    ThaiNumbers,
+    /// <summary>An imported format retained verbatim for round-trip.</summary>
+    Unrecognized
 }
 
 /// <summary>
@@ -1671,21 +1679,49 @@ public sealed record SectionNoteNumbering(
     int? StartAt = null,
     NoteNumberRestart? NumberRestart = null)
 {
-    public NoteNumberingOptions Resolve(NoteNumberingOptions defaults) => new()
+    public NoteNumberFormatSource? FormatSource { get; init; }
+
+    public NoteNumberingOptions Resolve(NoteNumberingOptions defaults)
     {
-        NumberFormat = NumberFormat ?? defaults.NumberFormat,
-        StartAt = StartAt ?? defaults.StartAt,
-        NumberRestart = NumberRestart ?? defaults.NumberRestart
-    };
+        var result = new NoteNumberingOptions
+        {
+            NumberFormat = NumberFormat ?? defaults.NumberFormat,
+            StartAt = StartAt ?? defaults.StartAt,
+            NumberRestart = NumberRestart ?? defaults.NumberRestart
+        };
+        var source = NumberFormat is null ? defaults.FormatSource : FormatSource;
+        if (source is not null) result.SetFormatSource(source);
+        return result;
+    }
 }
+
+public sealed record NoteNumberFormatSource(string Value, string? Format = null);
 
 public sealed class NoteNumberingOptions
 {
+    private NoteNumberFormat _numberFormat = NoteNumberFormat.Decimal;
     /// <summary>
     /// Number format for the reference marks. Defaults to <see cref="NoteNumberFormat.Decimal"/>
     /// (1, 2, 3, …), matching Word's default.
     /// </summary>
-    public NoteNumberFormat NumberFormat { get; set; } = NoteNumberFormat.Decimal;
+    public NoteNumberFormat NumberFormat
+    {
+        get => _numberFormat;
+        set
+        {
+            _numberFormat = value;
+            if (value != NoteNumberFormat.Unrecognized) FormatSource = null;
+        }
+    }
+
+    public NoteNumberFormatSource? FormatSource { get; private set; }
+
+    public void SetFormatSource(NoteNumberFormatSource source)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        _numberFormat = NoteNumberFormat.Unrecognized;
+        FormatSource = source;
+    }
 
     /// <summary>
     /// The starting number for the first reference mark. Defaults to 1 (Word's default).

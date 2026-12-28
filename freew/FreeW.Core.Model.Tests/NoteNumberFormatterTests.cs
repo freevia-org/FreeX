@@ -20,6 +20,25 @@ public sealed class NoteNumberFormatterTests
     }
 
     [Theory]
+    [InlineData(NoteNumberFormat.DecimalFullWidth, "\uFF11\uFF12")]
+    [InlineData(NoteNumberFormat.HindiNumbers, "\u0967\u0968")]
+    [InlineData(NoteNumberFormat.ThaiNumbers, "\u0E51\u0E52")]
+    public void FormatUsesNativeDigits(NoteNumberFormat format, string expected)
+    {
+        NoteNumberFormatter.Format(12, format).Should().Be(expected);
+    }
+
+    [Fact]
+    public void FormatPreservedCustomZeroPattern()
+    {
+        var options = new NoteNumberingOptions();
+        options.SetFormatSource(new NoteNumberFormatSource("custom", "000"));
+        NoteNumberFormatter.Format(7, options).Should().Be("007");
+        options.NumberFormat = NoteNumberFormat.Decimal;
+        options.FormatSource.Should().BeNull();
+    }
+
+    [Theory]
     [InlineData(0, NoteNumberFormat.Decimal, "1")]
     [InlineData(49, NoteNumberFormat.LowerRoman, "xlix")]
     [InlineData(944, NoteNumberFormat.UpperRoman, "CMXLIV")]

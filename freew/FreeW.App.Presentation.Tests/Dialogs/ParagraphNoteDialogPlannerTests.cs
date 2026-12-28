@@ -41,7 +41,11 @@ public sealed class ParagraphNoteDialogPlannerTests
                 "1, 2, 3, ... (hexadecimal)",
                 "1st, 2nd, 3rd, ...",
                 "-1-, -2-, -3-, ...",
-                "None");
+                "None",
+                "Full-width digits",
+                "Devanagari digits",
+                "Thai digits",
+                "Imported format");
         FootnoteEndnoteOptionsDialogPlanner.FootnoteRestartItems.Select(item => item.Value)
             .Should().Equal(NoteNumberRestart.Continuous, NoteNumberRestart.EachSection, NoteNumberRestart.EachPage);
         FootnoteEndnoteOptionsDialogPlanner.EndnoteRestartItems.Select(item => item.Value)
