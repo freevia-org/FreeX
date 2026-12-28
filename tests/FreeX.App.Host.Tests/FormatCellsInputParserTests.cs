@@ -65,6 +65,8 @@ public sealed class FormatCellsInputParserTests
     [InlineData("#,##0.00")]
     [InlineData("[Red]#,##0.00;[Blue](#,##0.00);\"-\";@")]
     [InlineData("[$-F800]")]
+    [InlineData("0_;;[Red]0*;;0;@")]
+    [InlineData("0_ ")]
     [InlineData("_($* #,##0_);_($* (#,##0);_($* \"-\"_);_(@_)")]
     public void IsSupportedCustomNumberFormat_AcceptsExcelLikeFormats(string input)
     {
@@ -76,6 +78,8 @@ public sealed class FormatCellsInputParserTests
     [InlineData("[Red#,##0.00")]
     [InlineData("#,##0.00\" total")]
     [InlineData("0;0;0;@;extra")]
+    [InlineData("0_")]
+    [InlineData("0*")]
     public void IsSupportedCustomNumberFormat_RejectsMalformedFormats(string input)
     {
         FormatCellsInputParser.IsSupportedCustomNumberFormat(input).Should().BeFalse();
