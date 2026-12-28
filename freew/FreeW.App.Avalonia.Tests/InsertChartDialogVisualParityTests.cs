@@ -26,7 +26,7 @@ public sealed class InsertChartDialogVisualParityTests
                 .Where(button => button is not global::Avalonia.Controls.Primitives.ToggleButton)
                 .ToArray();
             buttons.Select(button => AvaloniaActionLabelInspector.Inspect(button).DisplayText)
-                .Should().Equal("OK", "Cancel");
+                .Should().Equal("Add series", "Remove last series", "OK", "Cancel");
             AvaloniaActionLabelInspector.Inspect(buttons.Single(button => button.IsDefault)).DisplayText
                 .Should().Be("OK");
             AvaloniaActionLabelInspector.Inspect(buttons.Single(button => button.IsCancel)).DisplayText
@@ -40,6 +40,25 @@ public sealed class InsertChartDialogVisualParityTests
                 .Skip(1)
                 .Should()
                 .AllSatisfy(row => row.ContextMenu.Should().NotBeNull());
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task Series_changes_preserve_existing_grid_values()
+    {
+        await Session.Dispatch(() =>
+        {
+            var dialog = CreateDialog();
+            var panel = Field<StackPanel>(dialog, "_rowsPanel");
+            var firstRow = panel.Children.OfType<Grid>().Skip(1).First();
+            firstRow.Children.OfType<TextBox>().First().Text = "Edited category";
+            var change = typeof(InsertChartDialog).GetMethod("ChangeSeries", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            change.Invoke(dialog, [null]);
+            Field<System.Collections.Generic.List<string>>(dialog, "_seriesNames").Count.Should().Be(2);
+            panel.Children.OfType<Grid>().Skip(1).First().Children.OfType<TextBox>().First().Text.Should().Be("Edited category");
+            change.Invoke(dialog, [1]);
+            Field<System.Collections.Generic.List<string>>(dialog, "_seriesNames").Count.Should().Be(1);
+            panel.Children.OfType<Grid>().Skip(1).First().Children.OfType<TextBox>().First().Text.Should().Be("Edited category");
         }, CancellationToken.None);
     }
 
