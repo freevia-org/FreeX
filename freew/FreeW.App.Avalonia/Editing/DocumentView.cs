@@ -13051,52 +13051,6 @@ public sealed partial class DocumentView : Control
         return lineHeights;
     }
 
-    /// <summary>
-    /// Applies Word's widow/orphan rule to an ordinary paragraph about to be laid out line by line.
-    /// Counts how many of its <paramref name="lineHeights"/> fit in the current page/column slot and asks
-    /// the shared <see cref="DocumentParagraphPaginationPlanner.PlanLinesOnCurrentPage"/> how many to keep
-    /// there. Moves the whole paragraph to the next slot when the planner keeps none, and returns the line
-    /// index before which the line loop must break to the next slot (-1 when no forced break applies).
-    /// </summary>
-    private int PlanWidowOrphanBreak(IReadOnlyList<double> lineHeights, int startLine = 0)
-    {
-        var remaining = lineHeights.Count - startLine;
-        if (remaining < 2 || _layoutTextAreaHeight <= 0)
-            return -1;
-
-        var posInPage = _layoutContentY % _layoutTextAreaHeight;
-        var slot = (int)(_layoutContentY / _layoutTextAreaHeight);
-        var pageIndex = slot / _layoutSlotsPerPage;
-        var bandReservation = _footnoteBandHeightByPage.TryGetValue(pageIndex, out var bh) ? bh : 0.0;
-        var effectiveHeight = Math.Max(1, CurrentSectionTextHeight - bandReservation);
-
-        var linesThatFit = 0;
-        var used = posInPage;
-        for (var index = startLine; index < lineHeights.Count; index++)
-        {
-            var lineHeight = lineHeights[index];
-            if (used + lineHeight > effectiveHeight)
-                break;
-            used += lineHeight;
-            linesThatFit++;
-        }
-
-        var keep = DocumentParagraphPaginationPlanner.PlanLinesOnCurrentPage(
-            remaining, linesThatFit, widowControl: true);
-        if (keep == 0 && posInPage <= 0)
-            keep = DocumentParagraphPaginationPlanner.PlanLinesOnCurrentPage(
-                remaining, linesThatFit, widowControl: true, atPageTop: true);
-        if (keep >= remaining)
-            return -1;
-        if (keep == 0)
-        {
-            _layoutContentY = NextColumnContentY(_layoutContentY);
-            return PlanWidowOrphanBreak(lineHeights, startLine);
-        }
-
-        return startLine + keep;
-    }
-
     internal static bool ShouldUseAutomaticHyphenBreak(
         PageSettings page,
         int consecutiveHyphenatedLines,
