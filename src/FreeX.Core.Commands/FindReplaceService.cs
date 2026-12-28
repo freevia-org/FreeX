@@ -444,6 +444,12 @@ public static class FindReplaceService
 
         if (lookIn == FindLookIn.Formulas && cell.HasFormula && newText.StartsWith('='))
         {
+            // Excel (COM-verified) leaves a formula alone when the replacement would break its
+            // syntax ("=SUM(1,2)" with "(" removed, "=" doubled, "1" turned into "(") rather
+            // than storing a formula it cannot evaluate or save.
+            if (!TryParseReplacementFormula(newText[1..]))
+                return false;
+
             newCell = cell.Clone();
             // FormulaText storage always omits the leading '=' (see Cell.cs), but currentText/
             // newText here carry it to match Excel's formula-bar semantics -- strip it back off
@@ -518,7 +524,11 @@ public static class FindReplaceService
                     number = Math.Floor(number) + originalTimeFraction;
             }
 
-            newValue = new NumberValue(number);
+            // A typed date or time that is still a date or time after the replacement stays one,
+            // so it keeps showing as a date rather than as its serial number.
+            newValue = cell.Value is DateTimeValue && !usedInvariantDisplayText && LooksLikeDateOrTime(newText)
+                ? new DateTimeValue(number)
+                : new NumberValue(number);
         }
         else
         {
@@ -537,8 +547,15 @@ public static class FindReplaceService
         ErrorValue.Name, ErrorValue.Null, ErrorValue.Num,
     ];
 
+    private static bool LooksLikeDateOrTime(string text) =>
+        text.Contains('/') || text.Contains('-') || text.Contains(':') ||
+        text.Contains("AM", StringComparison.OrdinalIgnoreCase) || text.Contains("PM", StringComparison.OrdinalIgnoreCase);
+
     private static bool TryParseReplacementFormula(string formula)
     {
+        // "==1+2": a formula whose text itself starts with "=" is not valid in Excel.
+        if (formula.StartsWith('='))
+            return false;
         try
         {
             FreeX.Core.Formula.FormulaEvaluator.ParseFormula(formula);
