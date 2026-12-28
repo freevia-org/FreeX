@@ -21,9 +21,10 @@ public sealed class ExcelMadeWorkbookResaveParityTests
     private const string Styles = """
         <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
         <styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
-          <fonts count="2">
+          <fonts count="3">
             <font><sz val="11"/><color theme="1"/><name val="Aptos Narrow"/><family val="2"/><scheme val="minor"/></font>
             <font><i/><sz val="14"/><color rgb="FFFF0000"/><name val="Georgia"/><family val="1"/></font>
+            <font><u/><sz val="11"/><color theme="10"/><name val="Aptos Narrow"/><family val="2"/><scheme val="minor"/></font>
           </fonts>
           <fills count="4">
             <fill><patternFill patternType="none"/></fill>
@@ -34,14 +35,14 @@ public sealed class ExcelMadeWorkbookResaveParityTests
           <borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>
           <cellStyleXfs count="3">
             <xf numFmtId="0" fontId="0" fillId="0" borderId="0"/>
-            <xf numFmtId="0" fontId="1" fillId="0" borderId="0" applyNumberFormat="0" applyFill="0" applyBorder="0" applyAlignment="0" applyProtection="0"/>
+            <xf numFmtId="0" fontId="2" fillId="0" borderId="0" applyNumberFormat="0" applyFill="0" applyBorder="0" applyAlignment="0" applyProtection="0"/>
             <xf numFmtId="0" fontId="0" fillId="3" borderId="0" applyNumberFormat="0" applyFont="0" applyBorder="0" applyAlignment="0" applyProtection="0"/>
           </cellStyleXfs>
           <cellXfs count="5">
             <xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>
             <xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/>
             <xf numFmtId="0" fontId="0" fillId="2" borderId="0" xfId="0" applyFill="1"/>
-            <xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="1"/>
+            <xf numFmtId="0" fontId="2" fillId="0" borderId="0" xfId="1"/>
             <xf numFmtId="0" fontId="0" fillId="3" borderId="0" xfId="2" applyFill="1"/>
           </cellXfs>
           <cellStyles count="3"><cellStyle name="Hyperlink" xfId="1" builtinId="8"/><cellStyle name="MyStyle" xfId="2"/><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>
@@ -62,6 +63,7 @@ public sealed class ExcelMadeWorkbookResaveParityTests
             <row r="5"><c r="A5" s="3" t="inlineStr"><is><t>link</t></is></c></row>
             <row r="6"><c r="A6" s="4" t="inlineStr"><is><t>custom</t></is></c></row>
           </sheetData>
+          <hyperlinks><hyperlink ref="A5" location="Data!A1" display="link"/></hyperlinks>
           <pageMargins left="0.7" right="0.7" top="0.75" bottom="0.75" header="0.3" footer="0.3"/>
         </worksheet>
         """;
@@ -310,5 +312,24 @@ public sealed class ExcelMadeWorkbookResaveParityTests
         ((int)fill.R).Should().BeCloseTo(102, 2);
         ((int)fill.G).Should().BeCloseTo(216, 2);
         ((int)fill.B).Should().Be(255);
+    }
+
+    // Excel's Hyperlink style colours the text with the theme's hyperlink colour; a fixed RGB copy
+    // would no longer follow a theme change.
+    [Fact]
+    public void HyperlinkText_KeepsTheThemesHyperlinkColour()
+    {
+        var (_, saved) = LoadEditAndSave();
+        using (saved)
+        {
+            var styles = ReadPart(saved, "xl/styles.xml").Root!;
+            var s = int.Parse(ReadPart(saved, "xl/worksheets/sheet1.xml").Descendants(Ns + "c")
+                .Single(cell => (string?)cell.Attribute("r") == "A5").Attribute("s")!.Value, System.Globalization.CultureInfo.InvariantCulture);
+            var fontId = int.Parse(styles.Element(Ns + "cellXfs")!.Elements(Ns + "xf").ElementAt(s).Attribute("fontId")!.Value, System.Globalization.CultureInfo.InvariantCulture);
+            var color = styles.Element(Ns + "fonts")!.Elements(Ns + "font").ElementAt(fontId).Element(Ns + "color")!;
+
+            color.Attribute("theme")?.Value.Should().Be("10");
+            color.Attribute("rgb").Should().BeNull();
+        }
     }
 }
