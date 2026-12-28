@@ -450,7 +450,7 @@ internal sealed partial class BackstageView : Window
     {
         var surface = _session.BuildSharePane();
 
-        return Panes.BuildActionPane(surface.ToPaneSpec(), "BackstageAction");
+        return FitPaneToViewport(Panes.BuildActionPane(surface.ToPaneSpec(), "BackstageAction"));
     }
 
     // ── Export pane ───────────────────────────────────────────────────────────
@@ -462,7 +462,7 @@ internal sealed partial class BackstageView : Window
             BackstageStrings.Current.Get);
         var surface = _session.BuildExportPane(exportText);
 
-        return Panes.BuildExportActionPane(surface.ToPaneSpec(), "BackstageAction");
+        return FitPaneToViewport(Panes.BuildExportActionPane(surface.ToPaneSpec(), "BackstageAction"));
 
     }
 
@@ -470,7 +470,7 @@ internal sealed partial class BackstageView : Window
 
     private Control BuildInfoPane()
     {
-        return Panes.BuildInfoPane(_session.BuildInfoPane());
+        return FitPaneToViewport(Panes.BuildInfoPane(_session.BuildInfoPane()));
     }
 
     // ── Account pane ─────────────────────────────────────────────────────────
@@ -478,13 +478,13 @@ internal sealed partial class BackstageView : Window
     private Control BuildAccountPane()
     {
         var surface = _session.BuildAccountPane(EntryAssemblyVersion.Resolve());
-        return Panes.BuildAccountPane(surface.ToPaneSpec(), surface.OptionsAction.AutomationId);
+        return FitPaneToViewport(Panes.BuildAccountPane(surface.ToPaneSpec(), surface.OptionsAction.AutomationId));
     }
 
     private Control BuildOptionsPane()
     {
         var spec = _session.BuildOptionsPaneSpec(PaneSpecs);
-        return Panes.BuildOptionsPane(spec);
+        return FitPaneToViewport(Panes.BuildOptionsPane(spec));
     }
 
     // ── Generic action-group renderer ────────────────────────────────────────
@@ -819,7 +819,34 @@ internal sealed partial class BackstageView : Window
         grid.Children.Add(valueBlock);
     }
 
-    private static ScrollViewer CreateScroll(Control child, bool matchWpfScrollBar = false)
+    // The frame and pane each have a scroll host. Their desired sizes can exceed the
+    // window's visible column, so the inner viewport alone is not a reliable bound.
+    private Control FitPaneToViewport(Control pane)
+    {
+        if (pane is not ScrollViewer scroll || scroll.Content is not StackPanel panel || !double.IsFinite(panel.MaxWidth))
+            return pane;
+
+        var maximum = panel.MaxWidth;
+        void UpdateWidth()
+        {
+            if (ClientSize.Width <= 0) return;
+            var frame = BackstageVisualContract.Frame;
+            const double scrollBarAllowance = 48; // Two nested scroll hosts.
+            var available = ClientSize.Width - frame.RailWidth - frame.ContentPadding.Left
+                - frame.ContentPadding.Right - scrollBarAllowance;
+            panel.MaxWidth = Math.Min(maximum, Math.Max(1, available));
+        }
+        void OnSizeChanged(object? sender, SizeChangedEventArgs e) => UpdateWidth();
+        scroll.AttachedToVisualTree += (_, _) =>
+        {
+            SizeChanged += OnSizeChanged;
+            UpdateWidth();
+        };
+        scroll.DetachedFromVisualTree += (_, _) => SizeChanged -= OnSizeChanged;
+        return pane;
+    }
+
+    private ScrollViewer CreateScroll(Control child, bool matchWpfScrollBar = false)
     {
         var scroll = new ScrollViewer { Content = child };
         AvaloniaBackstageScrollChrome.Apply(
@@ -869,6 +896,7 @@ internal sealed partial class BackstageView : Window
                 },
             });
         }
+        FitPaneToViewport(scroll);
         return scroll;
     }
 

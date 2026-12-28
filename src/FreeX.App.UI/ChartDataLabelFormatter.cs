@@ -68,6 +68,8 @@ public static class ChartDataLabelFormatter
 
     public static bool ShouldUseNativeValueLabels(ChartModel chart) =>
         chart.ShowDataLabels
+            && chart.SeriesDataLabelFormats.Count == 0
+            && chart.PointDataLabelFormats.Count == 0
             && chart.ShowDataLabelValue
             && !chart.ShowDataLabelCategoryName
             && !chart.ShowDataLabelSeriesName
@@ -81,8 +83,10 @@ public static class ChartDataLabelFormatter
             && !RequiresDataLabelAnnotationFormatting(chart);
 
     public static bool ShouldUseAnnotationLabels(ChartModel chart) =>
-        chart.ShowDataLabels
-            && (chart.ShowDataLabelCategoryName
+        (chart.ShowDataLabels || chart.SeriesDataLabelFormats.Count > 0 || chart.PointDataLabelFormats.Count > 0)
+            && (chart.SeriesDataLabelFormats.Count > 0
+                || chart.PointDataLabelFormats.Count > 0
+                || chart.ShowDataLabelCategoryName
                 || chart.ShowDataLabelSeriesName
                 || !chart.ShowDataLabelValue
                 || ShouldRenderPercentageLabels(chart)

@@ -1,6 +1,8 @@
 using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Text;
+using System.Security.Cryptography;
+using System.Text.Json;
 using FreeX.Core.Model;
 using NPOI.HSSF.UserModel;
 using NPOI.HSSF.Util;
@@ -182,31 +184,10 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
         return merged;
     }
 
-    // A cheap summary of the parts of the model this writer does not write. If it changes between
-    // open and save, the user edited something the .xls save will not reflect, and is told so.
-    private static string ComputeUnmodeledFeatureFingerprint(Workbook workbook)
-    {
-        var builder = new StringBuilder();
-        foreach (var sheet in workbook.Sheets.OrderBy(sheet => sheet.Id.ToString(), StringComparer.Ordinal))
-        {
-            builder.Append(sheet.Id).Append('|');
-            foreach (var (address, text) in sheet.Comments.OrderBy(pair => pair.Key))
-                builder.Append('c').Append(address.Row).Append(',').Append(address.Col).Append('=').Append(text.GetHashCode()).Append(';');
-            foreach (var (address, target) in sheet.Hyperlinks.OrderBy(pair => pair.Key))
-                builder.Append('h').Append(address.Row).Append(',').Append(address.Col).Append('=').Append(target.GetHashCode()).Append(';');
-            builder
-                .Append("cf").Append(sheet.ConditionalFormats.Count)
-                .Append("dv").Append(sheet.DataValidations.Count)
-                .Append("p").Append(sheet.Pictures.Count)
-                .Append("s").Append(sheet.DrawingShapes.Count)
-                .Append("t").Append(sheet.TextBoxes.Count)
-                .Append("ch").Append(sheet.Charts.Count)
-                .Append("fc").Append(sheet.FormControls.Count)
-                .Append('\n');
-        }
-
-        return builder.ToString();
-    }
+    // These records are preserved from the source, not written from the model. Compare their
+    // contents so edits to an existing rule or drawing also produce the warning.
+    private static string ComputeUnmodeledFeatureFingerprint(Workbook workbook) =>
+        NativeJsonAdapter.CreateLegacyUnmodeledFeatureFingerprint(workbook);
 
     private sealed class BiffWorkbookWriter
     {
@@ -1020,5 +1001,34 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
                 CellFillPatternStyle.None when hasFillColor => FillPattern.SolidForeground,
                 _ => FillPattern.NoFill
             };
+    }
+}
+
+public sealed partial class NativeJsonAdapter
+{
+    // Use the native model projections rather than serializing the entire workbook. Cell edits
+    // must not trigger the warning, and drawing payloads must be compared by content.
+    internal static string CreateLegacyUnmodeledFeatureFingerprint(Workbook workbook)
+    {
+        using var sha = SHA256.Create();
+        using var stream = new CryptoStream(Stream.Null, sha, CryptoStreamMode.Write);
+        foreach (var sheet in workbook.Sheets.OrderBy(sheet => sheet.Id.ToString(), StringComparer.Ordinal))
+        {
+            JsonSerializer.Serialize(stream, new
+            {
+                sheet.Id,
+                Comments = sheet.Comments.OrderBy(pair => pair.Key).Select(pair => new { pair.Key, pair.Value }),
+                Hyperlinks = sheet.Hyperlinks.OrderBy(pair => pair.Key).Select(pair => new { pair.Key, pair.Value }),
+                ConditionalFormats = sheet.ConditionalFormats.Select(FromConditionalFormat),
+                DataValidations = sheet.DataValidations.Select(validation => ToDataValidationDto(validation, sheet.Id)),
+                Pictures = sheet.Pictures.Select(NativeJsonVisualDtoMapper.FromPicture),
+                Shapes = sheet.DrawingShapes.Select(NativeJsonVisualDtoMapper.FromDrawingShape),
+                TextBoxes = sheet.TextBoxes.Select(NativeJsonVisualDtoMapper.FromTextBox),
+                Charts = sheet.Charts.Select(chart => ToChartDto(workbook, sheet.Id, chart)),
+                FormControls = sheet.FormControls.Select(ToFormControlDto)
+            }, SaveOptions);
+        }
+        stream.FlushFinalBlock();
+        return Convert.ToHexString(sha.Hash!);
     }
 }

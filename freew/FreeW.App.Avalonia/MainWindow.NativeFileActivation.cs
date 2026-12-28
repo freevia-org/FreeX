@@ -7,7 +7,56 @@ public sealed partial class MainWindow
     // Keep the storage item alive while its document is open so macOS can retain access.
     private readonly List<IStorageItem> _nativeFileAccess = [];
 
-    internal async Task OpenNativeFileAsync(IStorageItem item)
+    // The first selection follows File > Open's existing save/discard gate. Subsequent
+    // selections get their own windows, and each successful open retains its access item.
+    internal async Task OpenDialogFilesAsync(
+        IReadOnlyList<IStorageItem> files, Func<IEnumerable<MainWindow>> windows,
+        Func<MainWindow>? createSibling = null)
+    {
+        var usedOwner = false;
+        for (var index = 0; index < files.Count; index++)
+        {
+            var item = files[index];
+            if (item is IStorageFile && item.TryGetLocalPath() is { } path
+                && FindNativeFileWindow(windows(), path) is { } existing)
+            {
+                existing.Activate();
+                item.Dispose();
+                usedOwner = true;
+                continue;
+            }
+
+            MainWindow? sibling = null;
+            try
+            {
+                var target = this;
+                if (usedOwner)
+                {
+                    sibling = createSibling?.Invoke()
+                        ?? new MainWindow([], _options, _optionsStore, suppressStartupRecoveryOffer: true);
+                    sibling.Show();
+                    target = sibling;
+                }
+                usedOwner = true;
+                var opened = await target.OpenNativeFileAsync(item, fromOpenDialog: true, replaceCurrent: true);
+                if (opened) continue;
+                sibling?.Close();
+            }
+            catch (Exception exception)
+            {
+                item.Dispose();
+                sibling?.Close();
+                System.Diagnostics.Trace.TraceError("FreeW file open failed: {0}", exception);
+            }
+
+            // Cancellation or failure stops the batch without opening the remaining files.
+            for (var remaining = index + 1; remaining < files.Count; remaining++)
+                files[remaining].Dispose();
+            break;
+        }
+    }
+
+    internal async Task<bool> OpenNativeFileAsync(IStorageItem item, bool fromOpenDialog = false, bool replaceCurrent = false)
     {
         var path = item is IStorageFile ? item.TryGetLocalPath() : null;
         if (string.IsNullOrWhiteSpace(path))
@@ -15,33 +64,39 @@ public sealed partial class MainWindow
             item.Dispose();
             await _fileWorkflow.ShowFileCommandErrorAsync("Open", new IOException(
                 "The selected file is not available as a local path."));
-            return;
+            return false;
         }
 
         if (FindNativeFileWindow([this], path) is not null)
         {
             Activate();
             item.Dispose();
-            return;
+            return true;
         }
 
         // Open in a separate window whenever the current document contains work.
-        if (_fileWorkflow.IsDirty || _fileWorkflow.CurrentPath is not null)
+        if (!replaceCurrent && (_fileWorkflow.IsDirty || _fileWorkflow.CurrentPath is not null))
         {
             var window = new MainWindow([], _options, _optionsStore, suppressStartupRecoveryOffer: true);
             window.Show();
-            await window.OpenNativeFileAsync(item);
-            return;
+            var openedInWindow = await window.OpenNativeFileAsync(item, fromOpenDialog);
+            if (!openedInWindow) window.Close();
+            return openedInWindow;
         }
 
         Activate();
-        if (await _fileCommands.OpenNativePathAsync(path))
+        var opened = fromOpenDialog
+            ? await _fileCommands.OpenSelectedPathAsync(path)
+            : await _fileCommands.OpenNativePathAsync(path);
+        if (opened)
         {
+            ReleaseNativeFileAccess(null, EventArgs.Empty);
             _nativeFileAccess.Add(item);
             Closed += ReleaseNativeFileAccess;
         }
         else
             item.Dispose();
+        return opened;
     }
 
     internal static MainWindow? FindNativeFileWindow(IEnumerable<MainWindow> windows, string path)

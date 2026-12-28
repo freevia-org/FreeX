@@ -264,27 +264,31 @@ public sealed class AvaloniaBackstageFrame : UserControl
 
     private Button CreateNavButton(SisterBackstageEntryPlan<Control> entry)
     {
-        var content = new StackPanel
+        var content = new Grid
         {
-            Orientation = Orientation.Horizontal,
-            Spacing = BackstageVisualContract.Frame.NavigationIconLabelGap,
+            ColumnDefinitions = new ColumnDefinitions("Auto,*"),
             VerticalAlignment = VerticalAlignment.Center,
         };
         if (entry.Icon is { } icon)
         {
-            content.Children.Add(_chrome.CreateIcon(
+            var image = _chrome.CreateIcon(
                 icon,
                 entry.IconCommandName,
                 BackstageVisualContract.Frame.NavigationIconSize,
-                _railForeground));
+                _railForeground);
+            image.Margin = new Thickness(0, 0, BackstageVisualContract.Frame.NavigationIconLabelGap, 0);
+            content.Children.Add(image);
         }
-        content.Children.Add(new TextBlock
+        var label = new TextBlock
         {
             Text = entry.Label,
             Foreground = _railForeground,
             FontSize = BackstageVisualContract.Frame.NavigationFontSize,
+            TextWrapping = TextWrapping.Wrap,
             VerticalAlignment = VerticalAlignment.Center,
-        });
+        };
+        Grid.SetColumn(label, 1);
+        content.Children.Add(label);
 
         var button = new Button
         {
@@ -294,7 +298,7 @@ public sealed class AvaloniaBackstageFrame : UserControl
             BorderThickness = new Thickness(0),
             Padding = ToThickness(BackstageVisualContract.Frame.NavigationButtonPadding),
             HorizontalAlignment = HorizontalAlignment.Stretch,
-            HorizontalContentAlignment = HorizontalAlignment.Left,
+            HorizontalContentAlignment = HorizontalAlignment.Stretch,
             Tag = entry,
         };
         AutomationProperties.SetAutomationId(
