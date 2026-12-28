@@ -506,6 +506,7 @@ internal sealed class PageBox : Border
     private readonly HashSet<System.Windows.Documents.Block> _justifiedPadding = new();
     private IDisposable? _justificationStyles;
     private Grid? _chrome;
+    internal Action? RefreshFootnotePlacement { get; private set; }
 
     private void ClearJustification()
     {
@@ -761,6 +762,43 @@ internal sealed class PageBox : Border
 
             Grid.SetRow(noteRegion, 2);
             stack.Children.Add(noteRegion);
+            if (!isEndnoteBox && WpfFootnotePlacement.Resolve(sourceModel, page) == FootnotePlacement.BeneathText)
+            {
+                var shift = new TranslateTransform();
+                noteRegion.RenderTransform = shift;
+                // Keep the reserved row at the page bottom; move only its drawing after the body lays out.
+                var pending = false;
+                void UpdatePlacement()
+                {
+                    pending = false;
+                    if (!Body.IsMeasureValid || !_bodyHost.IsArrangeValid || _bodyHost.ActualHeight <= 0)
+                        return;
+                    var end = Body.Document.ContentEnd.GetInsertionPosition(LogicalDirection.Backward);
+                    if (end is null)
+                        return;
+                    var rect = end.GetCharacterRect(LogicalDirection.Backward);
+                    if (rect.IsEmpty || !double.IsFinite(rect.Bottom))
+                        return;
+                    var bottom = Body.TranslatePoint(new Point(0, rect.Bottom), _bodyHost).Y;
+                    var rowTop = _bodyHost.ActualHeight;
+                    var top = FreeW.App.Presentation.DocumentView.FootnotePlacementPlanner.BandTop(
+                        FootnotePlacement.BeneathText, 0, rowTop + noteRegion.DesiredSize.Height,
+                        noteRegion.DesiredSize.Height, bottom);
+                    if (Math.Abs(shift.Y - (top - rowTop)) > 0.1)
+                        shift.Y = top - rowTop;
+                }
+                void SchedulePlacement()
+                {
+                    if (pending) return;
+                    pending = true;
+                    Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, new Action(UpdatePlacement));
+                }
+                RefreshFootnotePlacement = UpdatePlacement;
+                Body.Loaded += (_, _) => SchedulePlacement();
+                Body.SizeChanged += (_, _) => SchedulePlacement();
+                Body.TextChanged += (_, _) => SchedulePlacement();
+                noteRegion.SizeChanged += (_, _) => SchedulePlacement();
+            }
         }
 
         // ── Phase 4: footer region (row 3) ───────────────────────────────────────────────────────
