@@ -843,4 +843,9 @@
   <data name="CitationOptions_SuppressTitle_Label" xml:space="preserve"><value>Masquer le titre</value></data>
   <data name="CitationOptions_MenuLabel" xml:space="preserve"><value>Modifier la citation...</value></data>
   <data name="ReadAloud_BackendUnavailable_Status" xml:space="preserve"><value>La lecture &#224; voix haute n&#233;cessite un moteur de synth&#232;se vocale install&#233;.</value></data>
+  <data name="PrintSides_Label" xml:space="preserve"><value>Imprimer sur</value></data>
+  <data name="PrintSides_PrinterDefault" xml:space="preserve"><value>Valeur par d&#233;faut de l'imprimante</value></data>
+  <data name="PrintSides_OneSided" xml:space="preserve"><value>Recto</value></data>
+  <data name="PrintSides_LongEdge" xml:space="preserve"><value>Recto verso, bord long</value></data>
+  <data name="PrintSides_ShortEdge" xml:space="preserve"><value>Recto verso, bord court</value></data>
 </root>
