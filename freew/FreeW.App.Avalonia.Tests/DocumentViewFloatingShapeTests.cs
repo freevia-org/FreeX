@@ -1057,6 +1057,34 @@ public sealed class DocumentViewFloatingShapeTests
         after.Should().BeEmpty();
     }
 
+    [Fact]
+    public async Task Shape_caret_formatting_applies_to_typing_without_changing_body()
+    {
+        var ran = await OnUiThread(() =>
+        {
+            var doc = DocWithFloatingShape(ShapeKind.TextBox, ImageWrapping.InFront,
+                hOffsetPt: 0, vOffsetPt: 0, text: "ab");
+            var body = (Paragraph)doc.Blocks[0];
+            var bodyText = body.Runs[0].Text;
+            var shape = body.Runs[1].Shape!;
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 2000));
+            view.SelectFloating(0, 1);
+            Assert.True(view.EnterSelectedShapeTextEditing());
+            view.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Home });
+            view.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Right });
+            view.ToggleBold();
+            view.InsertText("X");
+            view.InsertText("Y");
+            Assert.Equal("aXYb", shape.PlainText);
+            Assert.Contains(shape.TextParagraphs[0].Runs, r => r.Text.Contains('X') && r.Formatting.Bold);
+            Assert.Contains(shape.TextParagraphs[0].Runs, r => r.Text.Contains('Y') && r.Formatting.Bold);
+            Assert.Equal(bodyText, body.Runs[0].Text);
+        });
+        Assert.True(ran);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
