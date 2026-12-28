@@ -217,10 +217,11 @@ public sealed partial class MainWindow
                     useSecondaryAxis: true);
                 break;
             case ChartElementFormatTarget.DataSeries:
-                if (element.Kind == ChartElementKind.DataPoint && element.SeriesIndex >= 0 && element.PointIndex >= 0)
+                await ShowChartSeriesFormatForSelectionAsync(element.SeriesIndex >= 0 ? element.SeriesIndex : null);
+                break;
+            case ChartElementFormatTarget.DataPoint:
+                if (element.SeriesIndex >= 0 && element.PointIndex >= 0)
                     await ShowChartPointFormatDialogAsync(chart, element.SeriesIndex, element.PointIndex);
-                else
-                    await ShowChartSeriesFormatForSelectionAsync(element.SeriesIndex >= 0 ? element.SeriesIndex : null);
                 break;
             case ChartElementFormatTarget.DataLabels:
                 if (element.SeriesIndex >= 0 && element.PointIndex >= 0)

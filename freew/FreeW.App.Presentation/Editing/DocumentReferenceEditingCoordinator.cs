@@ -187,7 +187,7 @@ public sealed class DocumentReferenceEditingCoordinator
             .SelectMany(item => item.Paragraph.Runs)
             .ToArray();
         var complexFieldRuns = runs.Where(run => run.ComplexField is not null).ToArray();
-        var simpleFieldRuns = runs.Where(run => run.FieldKind != RunFieldKind.None).ToArray();
+        var simpleFieldRuns = runs.Where(run => run.FieldKind != RunFieldKind.None || run.TableFormula is not null || run.CrossReference is not null).ToArray();
         var totalCount = complexFieldRuns.Length + simpleFieldRuns.Length;
         if (totalCount == 0)
             return new DocumentFieldCodeToggleResult(false, false, 0);

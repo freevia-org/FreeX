@@ -17,6 +17,14 @@ public readonly record struct DocumentFieldDisplayContext(
 /// </summary>
 public static class DocumentFieldDisplayPlanner
 {
+    public static string ResolveCrossReferenceCode(CrossReferenceField field) => "{ " + field.Instruction + " }";
+
+    public static string ResolveFormulaCode(TableFormulaField formula)
+    {
+        var format = formula.NumberFormat is { Length: > 0 } picture ? " \\# \"" + picture + "\"" : "";
+        return "{ =" + formula.BareExpression + format + " }";
+    }
+
     public static string Resolve(
         RunFieldKind kind,
         string fallback,

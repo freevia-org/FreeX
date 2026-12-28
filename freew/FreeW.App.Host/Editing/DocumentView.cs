@@ -10559,18 +10559,21 @@ public sealed partial class DocumentView : RichTextBox
             case WpfRun { Tag: TableFormulaMarker formulaMarker } formulaRun:
                 // A table-cell formula field round-trips its formula (expression + number format); the run's
                 // visible text is the last-computed result, kept as the cached fallback.
-                modelParagraph.Runs.Add(new ModelRun(formulaRun.Text, ReadRunFormatting(formulaRun))
+                modelParagraph.Runs.Add(new ModelRun(formulaMarker.ShowCode || formulaMarker.Locked ? formulaMarker.Cached : formulaRun.Text, ReadRunFormatting(formulaRun))
                 {
                     TableFormula = formulaMarker.Formula,
-                    FieldLocked = formulaMarker.Locked
+                    FieldLocked = formulaMarker.Locked,
+                    FieldCodeVisible = formulaMarker.ShowCode
                 });
                 break;
             case WpfRun { Tag: CrossReferenceMarker crossRefMarker } crossRefRun:
                 // A cross-reference field round-trips its field definition; the run's visible text is the
                 // last-resolved value, kept as the cached fallback (matching Word's cached-field behaviour).
-                modelParagraph.Runs.Add(new ModelRun(crossRefRun.Text, ReadRunFormatting(crossRefRun))
+                modelParagraph.Runs.Add(new ModelRun(crossRefMarker.ShowCode || crossRefMarker.Locked ? crossRefMarker.Cached : crossRefRun.Text, ReadRunFormatting(crossRefRun))
                 {
-                    CrossReference = crossRefMarker.Field
+                    CrossReference = crossRefMarker.Field,
+                    FieldCodeVisible = crossRefMarker.ShowCode,
+                    FieldLocked = crossRefMarker.Locked
                 });
                 break;
             case WpfRun { Tag: FieldMarker fieldMarker } fieldRun:
@@ -15743,13 +15746,13 @@ public sealed partial class DocumentView : RichTextBox
     /// Carried on a table-formula WPF run's Tag so <see cref="CommitToModel"/> can round-trip the formula
     /// (expression + number format). The WPF run's visible text is the cached computed result.
     /// </summary>
-    private sealed record TableFormulaMarker(TableFormulaField Formula, bool Locked);
+    private sealed record TableFormulaMarker(TableFormulaField Formula, bool Locked, bool ShowCode, string Cached);
 
     /// <summary>
     /// Carried on a cross-reference WPF run's Tag so <see cref="CommitToModel"/> can round-trip the field
     /// (kind + target + insert-as + hyperlink). The WPF run's visible text is the cached resolved value.
     /// </summary>
-    private sealed record CrossReferenceMarker(CrossReferenceField Field);
+    private sealed record CrossReferenceMarker(CrossReferenceField Field, bool ShowCode, bool Locked, string Cached);
 
     /// <summary>
     /// Carried on a complex-field WPF run's Tag so <see cref="CommitToModel"/> can round-trip the field
@@ -15940,11 +15943,11 @@ public sealed partial class DocumentView : RichTextBox
     private static WpfRun BuildCrossReferenceRun(ModelRun run, TextDocument document)
     {
         var fmt = run.Formatting ?? document.DefaultRun;
-        var wpf = new WpfRun(run.Text)
+        var wpf = new WpfRun(run.FieldCodeVisible ? DocumentFieldDisplayPlanner.ResolveCrossReferenceCode(run.CrossReference!) : run.Text)
         {
             FontWeight = fmt.Bold ? FontWeights.Bold : FontWeights.Normal,
             FontStyle = fmt.Italic ? FontStyles.Italic : FontStyles.Normal,
-            Tag = new CrossReferenceMarker(run.CrossReference!)
+            Tag = new CrossReferenceMarker(run.CrossReference!, run.FieldCodeVisible, run.FieldLocked, run.Text)
         };
         if (fmt.FontFamily is { Length: > 0 } family)
             wpf.FontFamily = DocumentFontFamilies.Create(family);
@@ -15963,11 +15966,11 @@ public sealed partial class DocumentView : RichTextBox
     private static WpfRun BuildTableFormulaRun(ModelRun run, TextDocument document)
     {
         var fmt = run.Formatting ?? document.DefaultRun;
-        var wpf = new WpfRun(run.Text)
+        var wpf = new WpfRun(run.FieldCodeVisible ? DocumentFieldDisplayPlanner.ResolveFormulaCode(run.TableFormula!) : run.Text)
         {
             FontWeight = fmt.Bold ? FontWeights.Bold : FontWeights.Normal,
             FontStyle = fmt.Italic ? FontStyles.Italic : FontStyles.Normal,
-            Tag = new TableFormulaMarker(run.TableFormula!, run.FieldLocked)
+            Tag = new TableFormulaMarker(run.TableFormula!, run.FieldLocked, run.FieldCodeVisible, run.Text)
         };
         if (fmt.FontFamily is { Length: > 0 } family)
             wpf.FontFamily = DocumentFontFamilies.Create(family);
@@ -16224,6 +16227,26 @@ public sealed partial class DocumentView : RichTextBox
     /// </summary>
     private void ToggleSimpleFieldCodeAtCaret()
     {
+        var referenceRun = CrossReferenceRunAtPointer(CaretPosition)
+            ?? CrossReferenceRunAtPointer(Selection.Start)
+            ?? CrossReferenceRunAtPointer(Selection.End);
+        if (referenceRun?.Tag is CrossReferenceMarker reference)
+        {
+            referenceRun.Tag = reference with { ShowCode = !reference.ShowCode };
+            CommitToModel();
+            Render();
+            return;
+        }
+        var formulaRun = TableFormulaRunAtPointer(CaretPosition)
+            ?? TableFormulaRunAtPointer(Selection.Start)
+            ?? TableFormulaRunAtPointer(Selection.End);
+        if (formulaRun?.Tag is TableFormulaMarker formula)
+        {
+            formulaRun.Tag = formula with { ShowCode = !formula.ShowCode };
+            CommitToModel();
+            Render();
+            return;
+        }
         var fieldRun = FieldRunAtPointer(CaretPosition)
             ?? FieldRunAtPointer(Selection.Start)
             ?? FieldRunAtPointer(Selection.End);
@@ -16393,6 +16416,18 @@ public sealed partial class DocumentView : RichTextBox
                 Add(pointer.GetAdjacentElement(LogicalDirection.Forward) as WpfRun);
         }
         return fields;
+    }
+
+    private static WpfRun? CrossReferenceRunAtPointer(TextPointer? pointer)
+    {
+        if (pointer is null) return null;
+        for (TextElement? element = pointer.Parent as TextElement;
+             element is not null; element = element.Parent as TextElement)
+            if (element is WpfRun { Tag: CrossReferenceMarker } run) return run;
+        return pointer.GetAdjacentElement(LogicalDirection.Forward) is WpfRun { Tag: CrossReferenceMarker } forward
+            ? forward
+            : pointer.GetAdjacentElement(LogicalDirection.Backward) is WpfRun { Tag: CrossReferenceMarker } backward
+                ? backward : null;
     }
 
     private static WpfRun? TableFormulaRunAtPointer(TextPointer? pointer)

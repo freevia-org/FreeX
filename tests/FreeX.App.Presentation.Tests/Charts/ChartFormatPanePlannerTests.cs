@@ -85,7 +85,7 @@ public sealed class ChartFormatPanePlannerTests
         chart.ShowDataLabelCategoryName = true;
         chart.PointDataLabelFormats.Add(new ChartPointDataLabelFormat(0, 0, FontSize: 12));
         chart.PointDataLabelFormats.Add(new ChartPointDataLabelFormat(1, 2, ShowCategoryName: false));
-        var point = ChartElementRef.ForDataPoint(1, 2);
+        var point = ChartElementRef.ForDataLabel(1, 2);
         var pane = ChartFormatPanePlanner.Build(chart, point);
         pane.Rows.Single(row => row.Id == ChartFormatPanePlanner.RowShowCategory).Value.Should().Be("false");
         pane.Rows.Single(row => row.Id == ChartFormatPanePlanner.RowShowValue).Value.Should().Be("true");
