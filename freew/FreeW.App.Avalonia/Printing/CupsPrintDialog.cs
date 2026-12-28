@@ -10,7 +10,7 @@ internal sealed partial class CupsPrintDialog : FreeWDialogWindow
     {
         Width = 480,
         ChoiceMinWidth = 220,
-        Collation = AvaloniaPrintDialogCollation.Fixed(true),
+        Collation = AvaloniaPrintDialogCollation.Selectable,
         ApplyCompactActionButtonChrome = true,
     };
 
