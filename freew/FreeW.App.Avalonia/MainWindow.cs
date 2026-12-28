@@ -56,6 +56,7 @@ public sealed partial class MainWindow : Window
     private readonly FreeWDocumentFileCommandSession _fileCommands;
     private readonly IPlatformPrintService _printService;
     private readonly PortablePrintSubmissionWorkflow _portablePrintWorkflow;
+    private int? _printCurrentPage;
     private readonly Func<Window, PrinterDiscoveryResult, CancellationToken, Task<PrintSelection?>> _showPrintSelectionDialog;
     private readonly Action<IInputElement?> _restorePrintOwnerFocus;
     private readonly Func<DocumentView, Stream, PrintSelection, FreeWAvaloniaPdfExportResult> _savePrintPdf;
@@ -234,7 +235,9 @@ public sealed partial class MainWindow : Window
         _portablePrintWorkflow = new PortablePrintSubmissionWorkflow(_printService);
         _showPrintSelectionDialog = showPrintSelectionDialog ??
             ((owner, discovery, cancellationToken) =>
-                CupsPrintDialog.ShowAsync(owner, discovery, cancellationToken: cancellationToken));
+                CupsPrintDialog.ShowAsync(owner, discovery, printerOptions: _printService as IPlatformPrinterOptionsService,
+                    currentPage: _printCurrentPage,
+                    cancellationToken: cancellationToken));
         _restorePrintOwnerFocus = restorePrintOwnerFocus ?? RestorePrintOwnerFocus;
         _options = options ?? _optionsStore.Load();
         _savePrintPdf = saveSelectedPrintPdf is not null
@@ -4012,6 +4015,8 @@ public sealed partial class MainWindow : Window
         var priorFocus = FocusManager?.GetFocusedElement();
         using var cancellation = new CancellationTokenSource();
         _printCancellation = cancellation;
+        var previousPrintPage = _printCurrentPage;
+        _printCurrentPage = document is null ? _editor.CaretPageIndex + 1 : null;
         try
         {
             FreeWAvaloniaPdfExportResult? printPdfResult = null;
@@ -4039,6 +4044,7 @@ public sealed partial class MainWindow : Window
         }
         finally
         {
+            _printCurrentPage = previousPrintPage;
             if (ReferenceEquals(_printCancellation, cancellation))
                 _printCancellation = null;
             _restorePrintOwnerFocus(priorFocus);

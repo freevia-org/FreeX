@@ -1244,6 +1244,8 @@ public sealed partial class XlsxFileAdapter : IFileAdapter, IWarningCollectingFi
                     xlSheet, sheet, workbook.Theme, XlsxClosedXmlCellMapper.MapStyle,
                     xmlLayout?.ClassicConditionalFormatPriorities,
                     xmlLayout?.ClassicConditionalFormatContainerAttributes);
+                if (xmlLayout is { ClassicConditionalFormatStylesByPriority.Count: > 0 })
+                    XlsxConditionalFormatClosedXmlMapper.ApplyExplicitOffToggles(sheet, xmlLayout.ClassicConditionalFormatStylesByPriority);
             }
             catch (Exception ex) { warnings.Add($"[conditional-format] Sheet '{xlSheet.Name}': {ex.Message}"); }
 

@@ -60,7 +60,7 @@ obtained.
 
 | Package | Version | License | Project |
 | --- | --- | --- | --- |
-| AngleSharp | 1.11.2 | MIT | https://anglesharp.github.io/ |
+| AngleSharp | 1.11.4 | MIT | https://anglesharp.github.io/ |
 | Avalonia | 12.0.5-freex.grid.8 | MIT | https://avaloniaui.net/ |
 | Avalonia.Angle.Windows.Natives | 2.1.27548.20260419 | BSD-style package license file | https://avaloniaui.net/ |
 | Avalonia.BuildServices | 11.3.2 | MIT | https://avaloniaui.net/ |
@@ -108,11 +108,13 @@ obtained.
 | Microsoft.IO.RecyclableMemoryStream | 4.0.1 | MIT | https://github.com/Microsoft/Microsoft.IO.RecyclableMemoryStream |
 | Microsoft.Win32.SystemEvents | 10.0.0 | MIT | https://dot.net/ |
 | MicroCom.Runtime | 0.11.4 | MIT |  |
-| MimeKit | 4.17.0 | MIT | https://github.com/jstedfast/MimeKit |
+| MimeKit | 5.2.0 | MIT | https://github.com/jstedfast/MimeKit |
+| MimeKit.Core | 5.2.0 | MIT | https://github.com/jstedfast/MimeKit |
+| MimeKit.Cryptography | 5.2.0 | MIT | https://github.com/jstedfast/MimeKit |
 | NPOI.Core (source build) | 2.8.1 | Apache-2.0 | https://github.com/nissl-lab/npoi |
-| OxyPlot.Core | 2.2.0 | MIT | https://oxyplot.github.io/ |
-| OxyPlot.Wpf | 2.2.0 | MIT | https://oxyplot.github.io/ |
-| OxyPlot.Wpf.Shared | 2.2.0 | MIT | https://oxyplot.github.io/ |
+| OxyPlot.Core | 2.2.1 | MIT | https://oxyplot.github.io/ |
+| OxyPlot.Wpf | 2.2.1 | MIT | https://oxyplot.github.io/ |
+| OxyPlot.Wpf.Shared | 2.2.1 | MIT | https://oxyplot.github.io/ |
 | PDFsharp-WPF | 6.2.4 | MIT | https://docs.pdfsharp.net/ |
 | RBush.Signed | 4.0.0 | MIT |  |
 | Sentry | 6.5.0 | MIT | https://sentry.io/ |
@@ -134,6 +136,7 @@ obtained.
 | System.IO.Packaging | 10.0.2 | MIT | https://dot.net/ |
 | System.Drawing.Common | 10.0.0 | MIT | https://dot.net/ |
 | System.Security.Cryptography.Pkcs | 10.0.14 | MIT | https://dot.net/ |
+| System.Security.Cryptography.Pkcs | 10.0.16 | MIT | https://dot.net/ |
 | System.Security.Cryptography.Xml | 10.0.14 | MIT | https://dot.net/ |
 | System.Speech | 10.0.0 | MIT | https://dot.net/ |
 | Tmds.DBus.Generator | 0.92.0 | MIT | https://github.com/tmds/Tmds.DBus |
@@ -154,11 +157,11 @@ obtained.
 | --- | --- | --- | --- |
 | coverlet.collector | 10.1.1 | MIT | https://github.com/coverlet-coverage/coverlet |
 | FluentAssertions | 8.12.1 | Package license file | https://xceed.com/products/unit-testing/fluent-assertions/ |
-| Microsoft.CodeCoverage | 17.14.1 | MIT | https://github.com/microsoft/vstest |
+| Microsoft.CodeCoverage | 18.13.0 | MIT | https://github.com/microsoft/vstest |
 | Microsoft.NET.ILLink.Tasks | 10.0.8 | MIT | https://dot.net/ |
-| Microsoft.NET.Test.Sdk | 17.14.1 | MIT | https://github.com/microsoft/vstest |
-| Microsoft.TestPlatform.ObjectModel | 17.14.1 | MIT | https://github.com/microsoft/vstest |
-| Microsoft.TestPlatform.TestHost | 17.14.1 | MIT | https://github.com/microsoft/vstest |
+| Microsoft.NET.Test.Sdk | 18.13.0 | MIT | https://github.com/microsoft/vstest |
+| Microsoft.TestPlatform.ObjectModel | 18.13.0 | MIT | https://github.com/microsoft/vstest |
+| Microsoft.TestPlatform.TestHost | 18.13.0 | MIT | https://github.com/microsoft/vstest |
 | Newtonsoft.Json | 13.0.3 | MIT | https://www.newtonsoft.com/json |
 | xunit | 2.9.3 | Apache-2.0 |  |
 | xunit.abstractions | 2.0.3 | Package license URL | https://github.com/xunit/xunit |

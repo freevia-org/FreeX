@@ -218,7 +218,13 @@ internal sealed class SectionAwareDocumentPaginator : DocumentPaginator
         if (page == DocumentPage.Missing || page.Visual is null)
             return;
 
-        if (ShouldJustifyBody(segment.Page.VerticalAlignment, continuesSection)
+        if (segment.Page.ColumnCount > 1
+            && (segment.Page.VerticalAlignment is PageVerticalAlignment.Center or PageVerticalAlignment.Bottom
+                || ShouldJustifyBody(segment.Page.VerticalAlignment, continuesSection))
+            && TryAddAlignedColumnsVisual(container, segment, page))
+            return;
+
+        if (segment.Page.ColumnCount <= 1 && ShouldJustifyBody(segment.Page.VerticalAlignment, continuesSection)
             && TryAddJustifiedBodyVisual(container, segment, page, localPage))
             return;
 
@@ -246,6 +252,114 @@ internal sealed class SectionAwareDocumentPaginator : DocumentPaginator
     internal static bool ShouldJustifyBody(PageVerticalAlignment alignment, bool continuesSection) =>
         alignment == PageVerticalAlignment.Justified
         && PageVerticalAlignmentPlanner.IsJustifiablePage([0], continuesSection ? [0] : []);
+
+    // WPF paginates equal-width native columns independently. A page-wide translation or
+    // accumulated gap would push a full earlier column out of the body on later columns.
+    internal static bool TryAddAlignedColumnsVisual(
+        ContainerVisual container, PaginationEngine.SegmentPagination segment, DocumentPage page)
+    {
+        var columns = segment.Page.ColumnCount;
+        if (columns <= 1 || segment.Paginator.Source is not FlowDocument flow
+            || page is not IContentHost host || page.Visual is not { } root
+            || page.ContentBox.IsEmpty || !double.IsFinite(page.ContentBox.Bottom)
+            || !double.IsFinite(page.Size.Width) || !double.IsFinite(page.Size.Height)
+            || page.Size.Width <= 0 || page.Size.Height <= 0 || !flow.Blocks.All(IsSupportedBlock))
+            return false;
+
+        var gap = double.IsFinite(flow.ColumnGap) ? Math.Max(0, flow.ColumnGap) : 0;
+        var stride = (page.ContentBox.Width + gap) / columns;
+        if (!double.IsFinite(stride) || stride <= 0)
+            return false;
+        double Left(int column) => column == 0 ? 0 : page.ContentBox.Left + column * stride - gap / 2;
+        double Right(int column) => column == columns - 1 ? page.Size.Width : Left(column + 1);
+        int ColumnAt(double x) => Math.Clamp((int)((x - page.ContentBox.Left + 0.01) / stride), 0, columns - 1);
+        var occupied = new List<(int Block, int Column, Rect Bounds)>();
+        var blocks = flow.Blocks.ToArray();
+        try
+        {
+            for (var index = 0; index < blocks.Length; index++)
+            {
+                foreach (var r in host.GetRectangles(blocks[index]).Where(r => !r.IsEmpty))
+                {
+                    if (!double.IsFinite(r.Left) || !double.IsFinite(r.Right)
+                        || !double.IsFinite(r.Top) || !double.IsFinite(r.Bottom)
+                        || r.Top < page.ContentBox.Top - 0.01 || r.Bottom > page.ContentBox.Bottom + 0.01)
+                        return false;
+                    var column = ColumnAt(r.Left);
+                    if (r.Left < Left(column) - 0.01 || r.Right > Right(column) + 0.01)
+                        return false;
+                    occupied.Add((index, column, r));
+                }
+            }
+        }
+        catch (InvalidOperationException) { return false; }
+        catch (NotSupportedException) { return false; }
+        catch (ArgumentException) { return false; }
+        if (occupied.Count == 0)
+            return false;
+
+        var drawing = new DrawingVisual();
+        var source = CopyVisualDrawing(root);
+        var effects = segment.TextEffectPlans is { Count: > 0 } plans
+            ? TextEffectsPrintPaginator.BuildEffectsVisual(root, plans) : null;
+        var effectDrawing = effects is null ? null : CopyVisualDrawing(effects);
+        using (var dc = drawing.RenderOpen())
+        {
+            for (var column = 0; column < columns; column++)
+            {
+                var items = occupied.Where(item => item.Column == column).ToArray();
+                var left = Left(column);
+                var right = Right(column);
+                var alignment = segment.Page.VerticalAlignment;
+                var boundaries = new List<PageVerticalAlignmentPlanner.BodyFlowStart>();
+                var cuts = new List<double>();
+                var bottom = page.ContentBox.Top;
+                foreach (var item in items)
+                {
+                    var previous = items.Where(other => other.Block != item.Block
+                        && other.Bounds.Top < item.Bounds.Top).ToArray();
+                    if (previous.Any(other => other.Bounds.Bottom > item.Bounds.Top + 0.01))
+                        return false;
+                    if (previous.Length > 0 && !boundaries.Any(b => b.BlockIndex == item.Block)
+                        && !items.Any(other => other.Block == item.Block && other.Bounds.Top < item.Bounds.Top))
+                    {
+                        boundaries.Add(new(item.Block, 0, item.Bounds.Top));
+                        cuts.Add((previous.Max(other => other.Bounds.Bottom) + item.Bounds.Top) / 2);
+                    }
+                    bottom = Math.Max(bottom, item.Bounds.Bottom +
+                        (double.IsFinite(blocks[item.Block].Margin.Bottom) ? Math.Max(0, blocks[item.Block].Margin.Bottom) : 0));
+                }
+                var free = Math.Max(0, page.ContentBox.Bottom - bottom);
+                var gapDip = PageVerticalAlignmentPlanner.ResolveJustifiedParagraphGap(alignment, free, boundaries.Count);
+                var offset = PageVerticalAlignmentPlanner.ResolveBodyOffset(alignment, free);
+                // Rectangles can be returned in flow order; keep the cuts in vertical order.
+                var orderedCuts = cuts.OrderBy(cut => cut).ToArray();
+                var top = 0d;
+                for (var i = 0; i <= orderedCuts.Length; i++)
+                {
+                    var end = i == orderedCuts.Length ? page.Size.Height : orderedCuts[i];
+                    var shift = offset + PageVerticalAlignmentPlanner.ResolveJustifiedFlowOffset(
+                        boundaries, gapDip, 0, i == 0 ? double.NegativeInfinity
+                            : boundaries.OrderBy(b => b.PageSpaceY).ElementAt(i - 1).PageSpaceY);
+                    var height = Math.Min(end - top, page.Size.Height - top - shift);
+                    if (height > 0)
+                    {
+                        var slice = new Rect(left, top, right - left, height);
+                        dc.PushClip(new RectangleGeometry(new Rect(left, top + shift, right - left, height)));
+                        dc.PushTransform(new TranslateTransform(0, shift));
+                        dc.DrawDrawing(SelectSliceGlyphs(source, slice));
+                        if (effectDrawing is not null)
+                            dc.DrawDrawing(SelectSliceGlyphs(effectDrawing, slice));
+                        dc.Pop();
+                        dc.Pop();
+                    }
+                    top = end;
+                }
+            }
+        }
+        container.Children.Add(drawing);
+        return true;
+    }
 
     internal static bool TryAddJustifiedBodyVisual(
         ContainerVisual container,
@@ -380,9 +494,13 @@ internal sealed class SectionAwareDocumentPaginator : DocumentPaginator
                         var clip = new RectangleGeometry(new Rect(left, top + offset, right - left, height));
                         dc.PushClip(clip);
                         dc.PushTransform(new TranslateTransform(0, offset));
-                        dc.DrawDrawing(source);
+                        // A clipped drawing still contains every glyph run in the source.
+                        // Keep each run in exactly one source slice so PDF text extraction
+                        // cannot recover the same run from adjacent clips.
+                        var slice = new Rect(left, top, right - left, height);
+                        dc.DrawDrawing(SelectSliceGlyphs(source, slice));
                         if (effectDrawing is not null)
-                            dc.DrawDrawing(effectDrawing);
+                            dc.DrawDrawing(SelectSliceGlyphs(effectDrawing, slice));
                         dc.Pop();
                         dc.Pop();
                     }
@@ -406,6 +524,34 @@ internal sealed class SectionAwareDocumentPaginator : DocumentPaginator
             .SelectMany(row => row.Cells).SelectMany(cell => cell.Blocks).All(IsSupportedBlock),
         _ => false
     };
+
+    private static Drawing SelectSliceGlyphs(Drawing drawing, Rect slice)
+    {
+        Drawing? Select(Drawing item, Matrix transform)
+        {
+            if (item is GlyphRunDrawing { GlyphRun: { } run })
+            {
+                // Half-open source coordinates give a boundary run a single owner.
+                // Use the baseline, not ink bounds: ascenders/descenders can cross a cut.
+                var origin = transform.Transform(run.BaselineOrigin);
+                return origin.X >= slice.Left && origin.X < slice.Right
+                    && origin.Y >= slice.Top && origin.Y < slice.Bottom ? item : null;
+            }
+            if (item is not System.Windows.Media.DrawingGroup group)
+                return item;
+
+            var local = group.Transform is { } t
+                ? Matrix.Multiply(t.Value, transform) : transform;
+            var copy = group.CloneCurrentValue();
+            copy.Children.Clear();
+            foreach (var child in group.Children)
+                if (Select(child, local) is { } selected)
+                    copy.Children.Add(selected);
+            return copy;
+        }
+
+        return Select(drawing, Matrix.Identity) ?? new System.Windows.Media.DrawingGroup();
+    }
 
     private static bool IsSupportedFlow(InlineCollection inlines) => inlines.All(inline =>
         inline is WpfRun or LineBreak

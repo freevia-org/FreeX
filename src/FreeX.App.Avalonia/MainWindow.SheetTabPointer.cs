@@ -7,6 +7,7 @@ using Free.Shared.Shell.Avalonia;
 using FreeX.App.Presentation.SheetUI;
 using FreeX.App.Presentation.Shell;
 using FreeX.Core.Model;
+using FreeX.App.Services;
 
 namespace FreeX.App.Avalonia;
 
@@ -19,6 +20,8 @@ public sealed partial class MainWindow
     private Point _sheetTabDragStart;
     private int? _sheetTabDragPendingToIndex;
     private IPointer? _sheetTabDragPointer;
+    private SheetId? _sheetTabDeferredClickId;
+    private bool _sheetTabDragMoved;
     private SheetId? _sheetTabModifierClickSuppressionId;
     private bool _activateSheetDialogOpenOrPending;
 
@@ -56,10 +59,20 @@ public sealed partial class MainWindow
             return;
         }
 
-        if (BeginSheetTabPointer(sheetId, args.KeyModifiers))
+        ClearSheetTabDragState();
+        _sheetTabModifierClickSuppressionId = null;
+        var hasSelectionModifier = (args.KeyModifiers &
+            (KeyModifiers.Shift | KeyModifiers.Control | KeyModifiers.Meta)) != 0;
+        if (!hasSelectionModifier && _session.IsSheetInActiveGroupSelection(sheetId))
+        {
+            // Defer a plain click on a grouped tab until release. A drag must retain the
+            // group even when the pressed tab was not the active sheet.
+            _sheetTabDeferredClickId = sheetId;
+            args.Handled = true;
+        }
+        else if (BeginSheetTabPointer(sheetId, args.KeyModifiers))
             args.Handled = true;
 
-        ClearSheetTabDragState();
         _sheetTabDragId = sheetId;
         _sheetTabDragStart = args.GetPosition(_sheetTabsHost);
         _sheetTabDragPendingToIndex = null;
@@ -121,6 +134,7 @@ public sealed partial class MainWindow
         if (Math.Abs(current.X - _sheetTabDragStart.X) < SheetTabDragThreshold)
             return;
 
+        _sheetTabDragMoved = true;
         _sheetTabModifierClickSuppressionId = null;
 
         var target = FindSheetTabDragTarget(current, draggedId);
@@ -147,9 +161,27 @@ public sealed partial class MainWindow
 
     private void CompleteSheetTabPointerRelease()
     {
+        var deferredClick = _sheetTabDeferredClickId;
+        var draggedId = _sheetTabDragId;
+        var moved = _sheetTabDragMoved;
         CommitSheetTabDragDrop();
         ClearSheetTabDragState();
-        _sheetTabModifierClickSuppressionId = null;
+        if (deferredClick is { } clicked && !moved)
+            SelectSheet(clicked);
+
+        // A captured drag or deferred click must not be interpreted as a second plain click
+        // by the tab button when the pointer is released.
+        if (draggedId is { } id && (moved || deferredClick.HasValue))
+        {
+            _sheetTabModifierClickSuppressionId = id;
+            global::Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+            {
+                if (_sheetTabModifierClickSuppressionId == id)
+                    _sheetTabModifierClickSuppressionId = null;
+            });
+        }
+        else
+            _sheetTabModifierClickSuppressionId = null;
     }
 
     private void SheetTabDragPointerCaptureLost(object? sender, PointerCaptureLostEventArgs args)
@@ -186,10 +218,24 @@ public sealed partial class MainWindow
         if (FindSheetIndex(draggedId) < 0)
             return;
 
-        if (_session.ActiveSheet.Id != draggedId)
-            SelectSheet(draggedId);
+        var fromIndex = FindSheetIndex(draggedId);
+        if (fromIndex == toIndex)
+            return;
 
-        var result = _session.MoveActiveSheetTo(toIndex);
+        WorkbookCellEditResult result;
+        if (_session.IsSheetInActiveGroupSelection(draggedId))
+        {
+            // The pointer planner returns a final single-sheet index. The group command
+            // expects an insertion boundary in the original workbook order.
+            var insertBeforeIndex = toIndex > fromIndex ? toIndex + 1 : toIndex;
+            result = _session.MoveOrCopySelectedSheets(draggedId, insertBeforeIndex, createCopy: false);
+        }
+        else
+        {
+            if (_session.ActiveSheet.Id != draggedId)
+                SelectSheet(draggedId);
+            result = _session.MoveActiveSheetTo(toIndex);
+        }
         if (!result.Success)
         {
             ShowEditIssue(result.ErrorMessage ?? UiText.Get("ShellLoc_MoveSheetFailed"));
@@ -209,6 +255,8 @@ public sealed partial class MainWindow
         _sheetTabDragPointer = null;
         _sheetTabDragId = null;
         _sheetTabDragPendingToIndex = null;
+        _sheetTabDeferredClickId = null;
+        _sheetTabDragMoved = false;
         if (releasePointer)
             pointer?.Capture(null);
     }

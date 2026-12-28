@@ -69,11 +69,11 @@ internal sealed class RowColumnMutationSnapshot
 
     internal void RewriteReferences(Workbook workbook, Sheet sheet, RewriteOperation operation)
     {
-        _otherSheetHyperlinkBookmarks = RowColumnShiftHelpers.ShiftHyperlinkBookmarks(
-            workbook,
-            sheet,
-            operation,
-            sheet.Name);
+        // A "Place in This Document" hyperlink's cell reference (Data!A10) is left as it is, as Excel
+        // leaves it: inserting or deleting rows or columns moves the hyperlink's own cell but not the
+        // place it points to (checked against Excel's saved file). Shifting it also changed only the
+        // stored bookmark and not the target the link follows, so the two disagreed.
+        _otherSheetHyperlinkBookmarks = [];
 
         FormulaTexts.Clear();
         RowColumnShiftHelpers.RewriteAllFormulas(workbook, operation, FormulaTexts);

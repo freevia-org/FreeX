@@ -1567,9 +1567,9 @@ public sealed class MoveRangeCommand : IWorkbookCommand, IAffectedCellsCommand, 
     // built-in `with` copy. A clone (rather than reusing the source instance with a mutated
     // Location) is required here because the source instance is also held by _sparklineSnapshot for
     // undo — mutating it in place would corrupt that snapshot's recorded source-cell state.
-    private static SparklineModel CloneSparklineAt(SparklineModel source, CellAddress location, GridRange dataRange) => new()
+    internal static SparklineModel CloneSparklineAt(SparklineModel source, CellAddress location, GridRange dataRange, Guid? id = null) => new()
     {
-        Id = source.Id,
+        Id = id ?? source.Id,
         DataRange = dataRange,
         Location = location,
         Kind = source.Kind,
@@ -1900,6 +1900,10 @@ public sealed class MoveRangeCommand : IWorkbookCommand, IAffectedCellsCommand, 
                     if (formula is null)
                         return;
                     var rewritten = RewriteFormulaCrossSheet(formula, op, formulaHostSheet, hostIsMoving);
+                    // Keep a List source's leading '=' (the serializer drops it), or "=$A$2:$A$13"
+                    // would turn into the literal one-item list "$A$2:$A$13".
+                    if (rewritten is not null && formula.StartsWith('=') && !rewritten.StartsWith('='))
+                        rewritten = "=" + rewritten;
                     if (rewritten is null || rewritten == formula)
                         return;
 

@@ -43,8 +43,8 @@ public sealed class RuleFormulaShiftTests
 
         new InsertRowsCommand(sheet.Id, beforeRow: 1, count: 5).Apply(ctx);
 
-        cf.FormulaText.Should().Be("$A6>0",
-            because: "inserting 5 rows before row 1 shifts the relative row ref from 1 to 6; FormulaSerializer omits the leading =");
+        cf.FormulaText.Should().Be("=$A6>0",
+            because: "inserting 5 rows before row 1 shifts the relative row ref from 1 to 6, and the text keeps the '=' it had");
     }
 
     [Fact]

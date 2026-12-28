@@ -105,7 +105,7 @@ foreach ($marker in @(
     "Validate complete release inventory",
     "gh release create",
     "Authenticate to Azure Artifact Signing",
-    "azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906",
+    "azure/login@dd104cccd42cbd608de2c6d3d0c5822097a29b4e",
     "Publish-WindowsVelopackPackage.ps1",
     "New-FreeSuiteWindowsBootstrapper.ps1",
     "MACOS_CODESIGN_CERTIFICATE_P12",

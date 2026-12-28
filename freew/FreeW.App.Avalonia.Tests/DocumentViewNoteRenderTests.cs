@@ -27,6 +27,31 @@ namespace FreeW.App.Avalonia.Tests;
 public sealed class DocumentViewNoteRenderTests
 {
     [Fact]
+    public async Task OversizeEndnoteTable_ContinuesOnPhysicalPages()
+    {
+        var ran = await OnUiThread(() =>
+        {
+            var doc = DocWithEndnote(1, "");
+            var table = Table.Create(1, 2);
+            table.ColumnWidthsPt.AddRange([140, 140]);
+            table.Rows[0].Cells[0].Paragraphs[0].Runs.Add(new Run(string.Join(" ", Enumerable.Repeat("EndLeft", 700))));
+            table.Rows[0].Cells[1].Paragraphs[0].Runs.Add(new Run(string.Join(" ", Enumerable.Repeat("EndRight", 700))));
+            NoteStory.SetBlocks(doc.Endnotes[1].Content, doc.Endnotes[1].StoryBlocks, [table]);
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 8000));
+            var left = view.NoteRenderItems.Where(item => item.Text.Contains("EndLeft")).ToArray();
+            var right = view.NoteRenderItems.Where(item => item.Text.Contains("EndRight")).ToArray();
+            left.Should().NotBeEmpty();
+            right.Should().NotBeEmpty();
+            right[0].Y.Should().BeApproximately(left[0].Y, 1);
+            right[0].X.Should().BeGreaterThan(left[0].X + 30);
+            left.Select(item => Math.Floor(item.Y / 1076)).Distinct().Should().HaveCountGreaterThan(1);
+        });
+        Assert.True(ran);
+    }
+
+    [Fact]
     public async Task OversizeNestedFootnoteTable_RetainsNestedGridOnContinuation()
     {
         var ran = await OnUiThread(() =>
@@ -47,6 +72,7 @@ public sealed class DocumentViewNoteRenderTests
             var right = view.NoteRenderItems.Where(item => item.Text.Contains("NestedRight")).ToArray();
             left.Should().NotBeEmpty();
             right.Should().NotBeEmpty();
+            right[0].Y.Should().BeApproximately(left[0].Y, 1);
             right[0].X.Should().BeGreaterThan(left[0].X + 30);
             left.Concat(right).Select(item => Math.Floor(item.Y / 1076)).Distinct().Should().HaveCountGreaterThan(1);
         });

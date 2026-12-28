@@ -763,15 +763,19 @@ public sealed partial class DocumentView : Control
     /// <summary>The persisted AutoCorrect-tab settings shared with the WPF host.</summary>
     public AutoCorrectOptions AutoCorrectOptions { get; set; } = AutoCorrectOptions.Default;
 
-    public bool CanUndo =>
-        _bus.CanUndo && AllowsRestrictEditingHistoryOperation(
-            RestrictEditingOperationKind.HistoryUndo,
-            _bus.NextUndoMutationKind);
+    public bool CanUndo => _bus.CanUndo && _bus.CanUndoAuthorized(AuthorizeHistoryUndo);
 
-    public bool CanRedo =>
-        _bus.CanRedo && AllowsRestrictEditingHistoryOperation(
-            RestrictEditingOperationKind.HistoryRedo,
-            _bus.NextRedoMutationKind);
+    public bool CanRedo => _bus.CanRedo && _bus.CanRedoAuthorized(AuthorizeHistoryRedo);
+
+    private bool AuthorizeHistoryUndo(IDocumentCommand command, IDocumentCommandContext context) =>
+        command is PermissionRangeTextCommand edit
+            ? !TrackChangesEnabled && edit.CanUndo(context.Document)
+            : AllowsRestrictEditingHistoryOperation(RestrictEditingOperationKind.HistoryUndo, command.MutationKind);
+
+    private bool AuthorizeHistoryRedo(IDocumentCommand command, IDocumentCommandContext context) =>
+        command is PermissionRangeTextCommand edit
+            ? !TrackChangesEnabled && edit.CanRedo(context.Document)
+            : AllowsRestrictEditingHistoryOperation(RestrictEditingOperationKind.HistoryRedo, command.MutationKind);
 
     public RestrictEditingEnforcementDecision GetRestrictEditingHistoryDecision(
         RestrictEditingOperationKind historyOperation,
@@ -876,14 +880,9 @@ public sealed partial class DocumentView : Control
     public void Undo()
     {
         EndTypingUndoGroup();
-        if (!AllowsRestrictEditingHistoryOperation(
-                RestrictEditingOperationKind.HistoryUndo,
-                _bus.NextUndoMutationKind))
-            return;
-
         var selectedChild = SelectedFloatingGroupChildObject();
         var selectedImage = SelectedFloatingImage();
-        if (_bus.Undo())
+        if (_bus.TryUndoAuthorized(AuthorizeHistoryUndo))
         {
             RestoreSelectedFloatingGroupChildPath(selectedChild);
             RestoreImageSelectionAfterHistory(selectedImage);
@@ -895,14 +894,9 @@ public sealed partial class DocumentView : Control
     public void Redo()
     {
         EndTypingUndoGroup();
-        if (!AllowsRestrictEditingHistoryOperation(
-                RestrictEditingOperationKind.HistoryRedo,
-                _bus.NextRedoMutationKind))
-            return;
-
         var selectedChild = SelectedFloatingGroupChildObject();
         var selectedImage = SelectedFloatingImage();
-        if (_bus.Redo())
+        if (_bus.TryRedoAuthorized(AuthorizeHistoryRedo))
         {
             RestoreSelectedFloatingGroupChildPath(selectedChild);
             RestoreImageSelectionAfterHistory(selectedImage);
@@ -943,6 +937,7 @@ public sealed partial class DocumentView : Control
     /// <summary>Apply restrict-editing protection settings stored on the document model.</summary>
     public void SetProtection(ProtectionSettings settings)
     {
+        EndPermissionTypingGroup();
         ArgumentNullException.ThrowIfNull(settings);
 
         if (_doc.Protection == settings)
@@ -969,6 +964,7 @@ public sealed partial class DocumentView : Control
 
     private void OnProtectionStateChanged()
     {
+        EndPermissionTypingGroup();
         InvalidateLayoutAndVisual();
         ProtectionStateChanged?.Invoke(this, EventArgs.Empty);
         DocumentChanged?.Invoke();
@@ -4005,6 +4001,7 @@ public sealed partial class DocumentView : Control
     /// <summary>Moves the active caret to body text and clears alternate editing regions.</summary>
     internal void MoveCaretToBlock(int blockIndex, int offset)
     {
+        EndPermissionTypingGroup();
         _hfCaret = null;
         _cellCaret = null;
         _cellAnchor = null;
@@ -4019,6 +4016,7 @@ public sealed partial class DocumentView : Control
     /// </summary>
     internal bool MoveCaretToDocumentEdge(bool toEnd, bool extendSelection = false)
     {
+        EndPermissionTypingGroup();
         var anchor = extendSelection ? _selectionAnchor ?? _caret : (DocPosition?)null;
         var count = _doc.Blocks.Count;
         var edgeBlock = toEnd ? count - 1 : 0;
@@ -11885,7 +11883,7 @@ public sealed partial class DocumentView : Control
             }
             return (y, left - firstLeft);
         }
-        LayoutEndnoteRegion(separatorY, firstLeft, width, PlaceLine);
+        LayoutEndnoteRegion(separatorY, firstLeft, width, PlaceLine, () => page);
         _pageCount = Math.Max(_pageCount, page + 1);
     }
 
@@ -11944,7 +11942,7 @@ public sealed partial class DocumentView : Control
 
 
     private void LayoutEndnoteRegion(double separatorY, double left, double width,
-        Func<double, double, (double Y, double XOffset)> placeLine)
+        Func<double, double, (double Y, double XOffset)> placeLine, Func<int> currentPage)
     {
         var separatorWidth = Math.Min(DocumentNoteRegionPlanner.FootnoteSeparatorWidthDip, width);
         _noteSeparators.Add((left, left + separatorWidth, separatorY));
@@ -11952,6 +11950,8 @@ public sealed partial class DocumentView : Control
         var options = _doc.EndnoteNumbering;
         var ids = DocumentNoteRegionPlanner.OrderNoteIdsByReference(_doc, isFootnote: false, _doc.Endnotes.Keys.ToList());
         var sequenceById = DocumentNoteRegionPlanner.ComputeSequenceById(_doc, isFootnote: false);
+        var project = CreateNoteFragmentProjector(isFootnote: false);
+        var measureProject = CreateNoteFragmentProjector(trackSources: false, isFootnote: false);
         for (var index = 0; index < ids.Count; index++)
         {
             var note = _doc.Endnotes[ids[index]];
@@ -11964,9 +11964,31 @@ public sealed partial class DocumentView : Control
             var displayNumber = note.HasAutomaticReferenceMark
                 ? ComputeNoteDisplayNumber(sequence, options)
                 : string.Empty;
-            y = note.StoryBlocks.Count > 0
-                ? LayoutNoteStory(displayNumber, NoteStory.GetBlocks(content, note.StoryBlocks), left, y, width, true, placeLine)
-                : LayoutNoteContentCore(displayNumber, content, left, y, width, emitItems: true, placeLine);
+            if (note.StoryBlocks.Any(block => block is Table))
+            {
+                var page = currentPage();
+                var geometry = EndnotePageGeometry(page);
+                var paperHeight = LayoutPaperSizeAt(page).Height;
+                var bottom = _surfacePlan.PageTopDip(page) + paperHeight - geometry.Bottom;
+                var plan = DocumentNoteRegionPlanner.BuildFootnoteContinuation(_doc, [ids[index]], page + 1, width,
+                    Math.Max(1, bottom - y + 8), Math.Max(1, paperHeight - geometry.Top - geometry.Bottom - EndnoteSeparatorToTextGap + 8),
+                    atomicEquations: true, preserveTables: true, isFootnote: false,
+                    includeRun: run => CurrentReviewDisplayPolicy.RevisionDecision(run.Revision).IsTextVisible,
+                    displayText: ResolveNoteRunDisplayText,
+                    measureFragment: fragment => fragment.TableSlice is { } slice
+                        ? LayoutNoteStory(fragment.Label ?? string.Empty, [CreateContinuationTable(fragment, slice, measureProject)], 0, 0, width, false)
+                        : LayoutNoteContentCore(fragment.Label ?? string.Empty, measureProject(fragment), 0, 0, width, false));
+                foreach (var fragment in plan.Pages.SelectMany(p => p.Fragments))
+                {
+                    var placement = placeLine(y, fragment.EstimatedHeightDip);
+                    var number = fragment.StartsNote ? displayNumber : string.Empty;
+                    y = fragment.TableSlice is { } slice
+                        ? LayoutNoteStory(number, [CreateContinuationTable(fragment, slice, project)], left + placement.XOffset, placement.Y, width, true)
+                        : LayoutNoteContentCore(number, project(fragment), left + placement.XOffset, placement.Y, width, true);
+                }
+            }
+            else
+                y = LayoutNoteContentCore(displayNumber, content, left, y, width, emitItems: true, placeLine);
             if (index < ids.Count - 1)
                 y += EndnoteInterNoteSpacing;
         }
@@ -12210,7 +12232,7 @@ public sealed partial class DocumentView : Control
             EndsNote = true, TableSlice = null
         }));
 
-    private Func<DocumentFootnoteContinuationFragment, IReadOnlyList<Paragraph>> CreateNoteFragmentProjector(bool trackSources = true)
+    private Func<DocumentFootnoteContinuationFragment, IReadOnlyList<Paragraph>> CreateNoteFragmentProjector(bool trackSources = true, bool isFootnote = true)
     {
         var sourceByNote = new Dictionary<int, List<(string Text, RunFormatting Format, Equation? Equation, Run? Source)>>();
         var paragraphsByNote = new Dictionary<int, List<(int Start, Paragraph Paragraph)>>();
@@ -12222,10 +12244,13 @@ public sealed partial class DocumentView : Control
                 spans = [];
                 var paragraphStarts = new List<(int, Paragraph)>();
                 var sourceOffset = 0;
-                if (_doc.Footnotes.TryGetValue(fragment.NoteId, out var note))
+                IReadOnlyList<Paragraph>? content = isFootnote
+                    ? _doc.Footnotes.GetValueOrDefault(fragment.NoteId)?.Content
+                    : _doc.Endnotes.GetValueOrDefault(fragment.NoteId)?.Content;
+                if (content is not null)
                 {
                     var first = true;
-                    foreach (var paragraph in note.Content)
+                    foreach (var paragraph in content)
                     {
                         if (!first)
                         {
@@ -24386,6 +24411,7 @@ public sealed partial class DocumentView : Control
 
     public void EndTypingUndoGroup()
     {
+        EndPermissionTypingGroup();
         _typingVersion = 0;
         _bus.EndTypingGroup();
     }
@@ -24418,7 +24444,7 @@ public sealed partial class DocumentView : Control
         }
         // A permission-range insertion must not run AutoCorrect, which can edit text
         // before the authorized caret position.
-        if (IsEditingLocked && TryEditPermissionRange(e.Text))
+        if (IsEditingLocked && TryInsertPermissionTyping(e.Text))
         {
             e.Handled = true;
             return;
@@ -28437,6 +28463,7 @@ public sealed partial class DocumentView : Control
         get => _trackChangesEnabled;
         private set
         {
+            EndPermissionTypingGroup();
             _trackChangesEnabled = value;
             _doc.TrackRevisions = value;
         }
@@ -28816,6 +28843,7 @@ public sealed partial class DocumentView : Control
     /// </summary>
     public void SelectAll()
     {
+        EndPermissionTypingGroup();
         SelectAllText();
     }
 
@@ -33987,6 +34015,7 @@ public sealed partial class DocumentView : Control
 
     internal void MoveCaret(int delta, bool extend)
     {
+        EndPermissionTypingGroup();
         if (delta is -1 or 1 && TryGetRotatedCellPlacement(out var placement))
         {
             ClearEquationSelection();

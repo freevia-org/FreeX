@@ -160,7 +160,7 @@ internal static class ConvertToRangeStructuredReferenceLowering
 
                 if (rule.Formula1 is { } f1)
                 {
-                    var lowered = LowerFormula(f1, workbook, tableSheet, table, anchor);
+                    var lowered = KeepLeadingEquals(f1, LowerFormula(f1, workbook, tableSheet, table, anchor));
                     if (lowered is not null)
                     {
                         dvSnapshot[(rule.Id, 1)] = f1;
@@ -169,7 +169,7 @@ internal static class ConvertToRangeStructuredReferenceLowering
                 }
                 if (rule.Formula2 is { } f2)
                 {
-                    var lowered = LowerFormula(f2, workbook, tableSheet, table, anchor);
+                    var lowered = KeepLeadingEquals(f2, LowerFormula(f2, workbook, tableSheet, table, anchor));
                     if (lowered is not null)
                     {
                         dvSnapshot[(rule.Id, 2)] = f2;
@@ -247,6 +247,10 @@ internal static class ConvertToRangeStructuredReferenceLowering
 
         return LowerFormula(formulaText, workbook, tableSheet, table, hostAddress) ?? formulaText;
     }
+
+    // The serializer drops a leading '=', which is what marks a List validation source as a range.
+    private static string? KeepLeadingEquals(string original, string? rewritten) =>
+        rewritten is not null && original.StartsWith('=') && !rewritten.StartsWith('=') ? "=" + rewritten : rewritten;
 
     private static string? LowerFormula(
         string formulaText,

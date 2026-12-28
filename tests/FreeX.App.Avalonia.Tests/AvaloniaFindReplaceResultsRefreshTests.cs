@@ -75,6 +75,88 @@ public sealed class AvaloniaFindReplaceResultsRefreshTests
         dialog.GetVisualDescendants().OfType<T>()
             .Single(control => AutomationProperties.GetAutomationId(control) == id);
 
+    [Theory]
+    [InlineData("FindReplaceFindBox")]
+    [InlineData("FindReplaceReplaceFindBox")]
+    public async Task EditingEitherSearchBox_InvalidatesFindAllResults(string boxId)
+    {
+        await Session.Dispatch(async () =>
+        {
+            var window = new MainWindow([]);
+            try
+            {
+                window.Show();
+                var sheet = window.Session.ActiveSheet;
+                sheet.SetCell(new CellAddress(sheet.Id, 2, 2), new TextValue("alpha"));
+                await window.ShowFindReplaceTabbedDialogForTestAsync();
+                var dialog = window.OwnedWindows.Single(w =>
+                    AutomationProperties.GetAutomationId(w) == "FindReplaceDialog");
+                Find<TextBox>(dialog, "FindReplaceFindBox").Text = "alpha";
+                Click(dialog, "FindReplaceFindAllButton");
+                var results = Find<ListBox>(dialog, "FindReplaceResultsList");
+                results.Items.Count.Should().Be(1);
+
+                if (boxId == "FindReplaceReplaceFindBox")
+                {
+                    Find<TabControl>(dialog, "FindReplaceTabs").SelectedIndex = 1;
+                    await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+                }
+                Find<TextBox>(dialog, boxId).Text = "beta";
+                await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+                results.Items.Count.Should().Be(0);
+                results.IsEffectivelyVisible.Should().BeFalse();
+                dialog.Close();
+            }
+            finally
+            {
+                foreach (var owned in window.OwnedWindows.ToArray())
+                    if (owned.IsVisible)
+                        owned.Close();
+                window.AllowCloseWithoutDirtyPromptForParityCapture();
+                if (window.IsVisible)
+                    window.Close();
+            }
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ChangingMatchCase_InvalidatesFindAllResults()
+    {
+        await Session.Dispatch(async () =>
+        {
+            var window = new MainWindow([]);
+            try
+            {
+                window.Show();
+                var sheet = window.Session.ActiveSheet;
+                sheet.SetCell(new CellAddress(sheet.Id, 2, 2), new TextValue("Alpha"));
+                await window.ShowFindReplaceTabbedDialogForTestAsync();
+                var dialog = window.OwnedWindows.Single(w =>
+                    AutomationProperties.GetAutomationId(w) == "FindReplaceDialog");
+                Find<TextBox>(dialog, "FindReplaceFindBox").Text = "alpha";
+                Click(dialog, "FindReplaceFindAllButton");
+                var results = Find<ListBox>(dialog, "FindReplaceResultsList");
+                results.Items.Count.Should().Be(1);
+                Find<CheckBox>(dialog, "FindReplaceMatchCaseBox").IsChecked = true;
+                await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+                results.Items.Count.Should().Be(0);
+                results.IsEffectivelyVisible.Should().BeFalse();
+                dialog.Close();
+            }
+            finally
+            {
+                foreach (var owned in window.OwnedWindows.ToArray())
+                    if (owned.IsVisible)
+                        owned.Close();
+                window.AllowCloseWithoutDirtyPromptForParityCapture();
+                if (window.IsVisible)
+                    window.Close();
+            }
+            return true;
+        }, CancellationToken.None);
+    }
+
     [Fact]
     public async Task ReplaceCommands_KeepKeyboardFocusInDialog()
     {

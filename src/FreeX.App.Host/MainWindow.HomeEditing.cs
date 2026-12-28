@@ -280,7 +280,8 @@ public partial class MainWindow
             defaultAddress,
             goToDefinedNames,
             resolveSheetId: ResolveSheetIdByName,
-            resolveScopedName: (name, sheetId) => _workbook.TryGetNamedRange(name, sheetId, out var scoped) ? scoped : null)
+            resolveScopedName: (name, sheetId) => _workbook.TryGetNamedRange(name, sheetId, out var scoped) ? scoped : null,
+            listedDefinedNames: GoToDialogPlanner.BuildListedDefinedNamesForSheet(_workbook, _currentSheetId))
         { Owner = this };
         if (dialog.ShowDialog() != true) return;
 
@@ -402,12 +403,22 @@ public partial class MainWindow
         // "No cells found", and Precedents/Dependents would trace the whole used range instead
         // of the cell the user actually selected.
         var trueSelection = SheetGrid.SelectedRange ?? new GridRange(range.Start, range.Start);
-        var activeCell = trueSelection.Start;
-        var searchRange = kind is GoToSpecialKind.CurrentRegion or GoToSpecialKind.Precedents or GoToSpecialKind.Dependents
-            ? trueSelection
-            : range;
-        var matches = GoToSpecialService.Find(_workbook, sheet, searchRange, kind, activeCell, options);
-        if (matches.Count == 0)
+        var activeCell = _selectionAnchor is { } anchor && trueSelection.Contains(anchor)
+            ? anchor
+            : trueSelection.Start;
+        IReadOnlyList<GridRange> selectedAreas = SheetGrid.SelectedRanges is { Count: > 1 } areas
+            ? areas
+            : [trueSelection];
+        IReadOnlyList<GridRange> searchAreas = kind is GoToSpecialKind.CurrentRegion or GoToSpecialKind.CurrentArray or GoToSpecialKind.LastCell
+            ? [trueSelection]
+            : selectedAreas.Count > 1 || kind is GoToSpecialKind.Precedents or GoToSpecialKind.Dependents
+                ? selectedAreas
+                : [range];
+        var matches = searchAreas
+            .SelectMany(area => GoToSpecialService.Find(_workbook, sheet, area, kind, activeCell, options))
+            .Distinct()
+            .ToArray();
+        if (matches.Length == 0)
         {
             if (showEmptyMessage)
             {
@@ -426,7 +437,7 @@ public partial class MainWindow
         SheetGrid.SelectedRanges = compressedRanges;
         CellAddressBox.Text = compressedRanges.Count == 1
             ? FormatRangeReference(compressedRanges[0].Start, compressedRanges[0].End)
-            : $"{matches.Count} cells";
+            : $"{matches.Length} cells";
         EnsureCellVisible(matches[0]);
         UpdateViewport();
         RefreshStatusBar();

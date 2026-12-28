@@ -1,4 +1,5 @@
 using FluentAssertions;
+using FreeX.Core.Commands;
 using FreeX.Core.IO;
 using FreeX.Core.Model;
 
@@ -10,6 +11,67 @@ namespace FreeX.App.Services.Tests;
 /// </summary>
 public sealed class ClipboardVisibleBlockPasteTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void FilteredCopy_FillsCompleteRepeatsInSelectedRange(bool transpose)
+    {
+        var (session, sheet) = CreateSession();
+        for (uint row = 1; row <= 4; row++)
+        for (uint col = 1; col <= 2; col++)
+            sheet.SetCell(new CellAddress(sheet.Id, row, col), new NumberValue(row * 10 + col));
+        sheet.FilterHiddenRows.Add(2);
+        session.SelectRange(Range(sheet, "A1:B4"));
+        var text = session.CopySelectedRangeText();
+        session.SelectRange(Range(sheet, transpose ? "F6:K7" : "F6:G11"));
+
+        session.PasteSpecialClipboardAtActiveCell(text, PasteCellsMode.Values, new PasteSpecialOptions(Transpose: transpose))
+            .Success.Should().BeTrue();
+
+        for (uint row = 0; row < 3; row++)
+        for (uint col = 0; col < 2; col++)
+        for (uint tile = 0; tile < 2; tile++)
+        {
+            var value = new NumberValue((row == 0 ? 1 : row + 2) * 10 + col + 1);
+            sheet.GetValue(6 + (transpose ? col : row + tile * 3), 6 + (transpose ? row + tile * 3 : col))
+                .Should().Be(value);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void FilteredCopy_PastesIntoMatchingMultipleRanges(bool transpose)
+    {
+        var (session, sheet) = CreateSession();
+        for (uint row = 1; row <= 4; row++)
+        for (uint col = 1; col <= 2; col++)
+            sheet.SetCell(new CellAddress(sheet.Id, row, col), new NumberValue(row * 10 + col));
+        sheet.FilterHiddenRows.Add(2);
+
+        session.SelectRange(Range(sheet, "A1:B4"));
+        var text = session.CopySelectedRangeText();
+        var first = Range(sheet, transpose ? "F6:H7" : "F6:G8");
+        var second = Range(sheet, transpose ? "J6:L7" : "J6:K8");
+        session.SelectRanges(first, [first, second]);
+
+        var result = session.PasteSpecialClipboardAtActiveCell(text, PasteCellsMode.Values, new PasteSpecialOptions(Transpose: transpose));
+
+        result.Success.Should().BeTrue();
+        session.SelectedRanges.Should().Equal(first, second);
+        for (uint row = 0; row < 3; row++)
+        for (uint col = 0; col < 2; col++)
+        {
+            var value = new NumberValue((row == 0 ? 1 : row + 2) * 10 + col + 1);
+            foreach (var target in new[] { first, second })
+                sheet.GetValue(target.Start.Row + (transpose ? col : row), target.Start.Col + (transpose ? row : col)).Should().Be(value);
+        }
+
+        session.UndoLastEdit().Success.Should().BeTrue();
+        sheet.GetCell(first.Start.Row, first.Start.Col).Should().BeNull();
+        sheet.GetCell(second.Start.Row, second.Start.Col).Should().BeNull();
+    }
+
     [Fact]
     public void VisibleCellsOnlySelection_AroundAHiddenRow_PastesAsOneBlockOfValues()
     {

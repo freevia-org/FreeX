@@ -44,8 +44,73 @@ public sealed class SectionAwareDocumentPaginatorTests
         Assert.True(SectionAwareDocumentPaginator.TryAddJustifiedBodyVisual(visual, segment, page, 0));
         Assert.Single(visual.Children.Cast<Visual>());
         Assert.Equal(2, paginator.PageCount);
+        var originalText = Free.Shared.Pdf.Wpf.WpfVisualTextOverlayExtractor.Extract(page.Visual!, 1);
+        var justifiedText = Free.Shared.Pdf.Wpf.WpfVisualTextOverlayExtractor.Extract(visual, 1);
+        Assert.True(justifiedText.Count == 2,
+            string.Join(" | ", justifiedText.Select(t => $"{t.Text}@{t.Y}")));
+        // The clipped source must not contribute the first run again in the later slice.
+        Assert.Equal(originalText.Select(t => t.Text), justifiedText.Select(t => t.Text));
+        Assert.Equal(originalText.Single(t => t.Text.Contains("First")).Y,
+            justifiedText.Single(t => t.Text.Contains("First")).Y, 2);
+        Assert.True(justifiedText.Single(t => t.Text.Contains("Second")).Y
+            > originalText.Single(t => t.Text.Contains("Second")).Y + 50);
         Assert.False(SectionAwareDocumentPaginator.TryAddJustifiedBodyVisual(
             new ContainerVisual(), segment, paginator.GetPage(1), 1));
+    }
+
+    [StaFact]
+    public void PrintedColumns_AlignIndependentlyWithoutRepaginatingOrDuplicatingText()
+    {
+        foreach (var alignment in new[] { PageVerticalAlignment.Center, PageVerticalAlignment.Bottom, PageVerticalAlignment.Justified })
+        {
+            var flow = new FlowDocument
+            {
+                PagePadding = new Thickness(20), ColumnWidth = 160, ColumnGap = 20,
+                IsColumnWidthFlexible = true
+            };
+            void Add(string text, bool columnBreak = false, bool pageBreak = false) =>
+                flow.Blocks.Add(new WpfParagraph(new WpfRun(text))
+                {
+                    Margin = new Thickness(0), BreakColumnBefore = columnBreak, BreakPageBefore = pageBreak
+                });
+            Add("Left first");
+            Add("Left second");
+            Add("Right first", columnBreak: true);
+            Add("Right second");
+            Add("Right third");
+            Add("Next page", pageBreak: true);
+            var paginator = ((IDocumentPaginatorSource)flow).DocumentPaginator;
+            paginator.PageSize = new Size(400, 500);
+            paginator.ComputePageCount();
+            Assert.Equal(2, paginator.PageCount);
+            var page = paginator.GetPage(0);
+            var settings = TextDocument.CreateEmpty().Page;
+            settings.ColumnCount = 2;
+            settings.VerticalAlignment = alignment;
+            var segment = new PaginationEngine.SegmentPagination(0, paginator.PageCount, settings, paginator, 0, 0, 0);
+            var visual = new ContainerVisual();
+            Assert.True(SectionAwareDocumentPaginator.TryAddAlignedColumnsVisual(visual, segment, page));
+            var original = Free.Shared.Pdf.Wpf.WpfVisualTextOverlayExtractor.Extract(page.Visual!, 1);
+            var aligned = Free.Shared.Pdf.Wpf.WpfVisualTextOverlayExtractor.Extract(visual, 1);
+            Assert.Equal(5, original.Count);
+            Assert.Equal(original.Select(t => t.Text).Order(), aligned.Select(t => t.Text).Order());
+            double Shift(string text) => aligned.Single(t => t.Text.Contains(text)).Y
+                - original.Single(t => t.Text.Contains(text)).Y;
+            if (alignment == PageVerticalAlignment.Justified)
+            {
+                Assert.Equal(0, Shift("Left first"), 2);
+                Assert.Equal(0, Shift("Right first"), 2);
+                Assert.True(Shift("Left second") > Shift("Right second") + 20);
+                Assert.Equal(2 * Shift("Right second"), Shift("Right third"), 2);
+            }
+            else
+            {
+                Assert.True(Shift("Left first") > Shift("Right first") + 5);
+                Assert.Equal(Shift("Left first"), Shift("Left second"), 2);
+                Assert.Equal(Shift("Right first"), Shift("Right third"), 2);
+            }
+            Assert.Equal(2, paginator.PageCount);
+        }
     }
 
     [StaFact]

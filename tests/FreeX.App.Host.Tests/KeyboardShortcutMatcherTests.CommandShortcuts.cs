@@ -115,7 +115,6 @@ public sealed partial class KeyboardShortcutMatcherTests
     [InlineData(Key.F2, Key.None, ModifierKeys.None, KeyboardCommandShortcut.EditCell)]
     [InlineData(Key.Delete, Key.None, ModifierKeys.None, KeyboardCommandShortcut.ClearSelection)]
     [InlineData(Key.Back, Key.None, ModifierKeys.None, KeyboardCommandShortcut.ClearSelectionAndEdit)]
-    [InlineData(Key.Back, Key.None, ModifierKeys.Shift, KeyboardCommandShortcut.ClearSelectionAndEdit)]
     [InlineData(Key.F4, Key.None, ModifierKeys.None, KeyboardCommandShortcut.RepeatLastAction)]
     public void TryGetCommandShortcut_MapsCommonExcelShortcuts(
         Key key,
@@ -127,6 +126,15 @@ public sealed partial class KeyboardShortcutMatcherTests
 
         result.Should().BeTrue();
         shortcut.Should().Be(expected);
+    }
+
+    [Fact]
+    public void ShiftBackspace_DoesNotDispatchClearAndEdit()
+    {
+        KeyboardShortcutMatcher.TryGetCommandShortcut(Key.Back, Key.None, ModifierKeys.Shift, out _)
+            .Should().BeFalse();
+        KeyboardShortcutMatcher.TryGetCommandShortcut(Key.System, Key.Back, ModifierKeys.Shift, out _)
+            .Should().BeFalse();
     }
 
     [Theory]
