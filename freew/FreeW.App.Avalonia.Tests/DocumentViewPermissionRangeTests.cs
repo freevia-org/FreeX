@@ -426,6 +426,26 @@ public sealed class DocumentViewPermissionRangeTests
     }
 
     [Fact]
+    public async Task Losing_focus_breaks_permission_typing()
+    {
+        Assert.True(await HeadlessUiThread.Run(() =>
+        {
+            var document = Document();
+            var paragraph = (Paragraph)document.Blocks[0];
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.MoveCaretToBlock(0, 10);
+            Type(view, "X");
+            view.RaiseEvent(new FocusChangedEventArgs(InputElement.LostFocusEvent));
+            Type(view, "Y");
+            view.Undo();
+            Assert.Equal("locked ediXtable tail", paragraph.PlainText);
+            view.Undo();
+            Assert.Equal("locked editable tail", paragraph.PlainText);
+        }));
+    }
+
+    [Fact]
     public async Task Navigation_selection_and_protection_break_permission_typing()
     {
         Assert.True(await HeadlessUiThread.Run(() =>
