@@ -236,7 +236,7 @@ public sealed class RemoveDuplicateRowsCommand : IWorkbookCommand, IEstimatesMem
                                 clone,
                                 FormulaRewriter.Rewrite(
                                     formula,
-                                    new PasteOffsetOp(rowDelta, 0),
+                                    new PasteOffsetOp(rowDelta, 0, KeepSheetQualifiedReferences: true),
                                     sheet.Name) ?? formula);
                         }
 

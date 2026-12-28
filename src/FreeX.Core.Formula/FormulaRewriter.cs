@@ -37,7 +37,9 @@ public sealed record DeleteColsOp(
 // ClampRangeStart: a sort moves a row's formula like a paste, except that a range whose start
 // would fall above row 1 (or left of column A) while its end stays on the sheet is clipped to the
 // sheet edge instead of becoming #REF! (Excel: =SUM(B2:B4) sorted from row 5 to row 2 is =SUM(B1:B1)).
-public sealed record PasteOffsetOp(int RowDelta, int ColDelta, bool ClampRangeStart = false) : RewriteOperation;
+// KeepSheetQualifiedReferences: Sort moves cells like a paste, but Excel (COM-verified) leaves any
+// reference that names a sheet, even the formula's own sheet, where it is.
+public sealed record PasteOffsetOp(int RowDelta, int ColDelta, bool ClampRangeStart = false, bool KeepSheetQualifiedReferences = false) : RewriteOperation;
 // Transpose paste: a relative reference's (row,col) offset from the COPIED block's own anchor
 // (SourceAnchorRow/Col) is axis-swapped and re-anchored at the DESTINATION block's anchor
 // (DestAnchorRow/Col) -- e.g. a reference 2 columns left of the source anchor becomes 2 rows
@@ -638,6 +640,9 @@ public static class FormulaRewriter
     private static FormulaNode RewriteRange(
         RangeRefNode rr, RewriteOperation op, string hostSheetName, ref bool changed)
     {
+        if (op is PasteOffsetOp { KeepSheetQualifiedReferences: true } && rr.SheetName is not null)
+            return rr;
+
         // Excel keeps a 3-D reference's shared address unchanged when rows or columns
         // are inserted or deleted on an individual sheet in the span.
         if (rr.EndSheetName is not null)
@@ -1826,6 +1831,7 @@ public static class FormulaRewriter
 
     private static bool Matches(string? refSheetName, RewriteOperation op, string hostSheetName)
     {
+        if (op is PasteOffsetOp { KeepSheetQualifiedReferences: true } && refSheetName is not null) return false;
         if (op is PasteOffsetOp or PasteTransposeOp) return true;   // paste always adjusts
         if (op is RenameSheetOp rename)
             return refSheetName is not null &&
