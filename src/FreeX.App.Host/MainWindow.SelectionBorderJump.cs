@@ -1,3 +1,4 @@
+using FreeX.App.Presentation;
 using FreeX.App.Presentation.GridInteraction;
 
 namespace FreeX.App.Host;
@@ -16,6 +17,23 @@ public partial class MainWindow
             ? _selectionCursor.Value
             : SheetGrid.ActiveCell ?? range.Start;
         var target = GridSelectionMovePlanner.FindBorderJumpTarget(sheet, current, edge);
+        var direction = edge switch
+        {
+            GridSelectionBorderEdge.Top => ExcelWorksheetNavigationKey.Up,
+            GridSelectionBorderEdge.Bottom => ExcelWorksheetNavigationKey.Down,
+            GridSelectionBorderEdge.Left => ExcelWorksheetNavigationKey.Left,
+            GridSelectionBorderEdge.Right => ExcelWorksheetNavigationKey.Right,
+            _ => ExcelWorksheetNavigationKey.None
+        };
+        // Border double-click is Ctrl+Arrow navigation, including the sheet's selection permissions.
+        if (sheet is { IsProtected: true })
+        {
+            var selectable = ExcelWorksheetNavigationPlanner.ResolveProtectedSheetTarget(
+                _workbook, sheet, target, direction, extend);
+            if (selectable is not { } resolved)
+                return;
+            target = resolved;
+        }
 
         if (extend && _selectionAnchor.HasValue)
             ExtendSelection(_selectionAnchor.Value, target);
