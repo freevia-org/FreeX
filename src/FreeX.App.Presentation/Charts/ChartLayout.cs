@@ -413,11 +413,13 @@ public sealed class ErrorBarLayout
 public readonly record struct LegendEntry(int SeriesIndex, string Label, LayoutRect SwatchRect, LayoutRect LabelRect)
 {
     /// <summary>
-    /// True for the legend row Excel adds for a series' trendline (e.g. "Linear (Sales)"); the entry
-    /// then shares the owning <see cref="SeriesIndex"/> and carries the trendline's line style in
-    /// <see cref="TrendlineStyle"/>. Such rows are not individually selectable.
+    /// True for a trendline legend row. The row carries its owning series index and trendline style.
+    /// Its separate legend index identifies formatting and visibility edits.
     /// </summary>
     public bool IsTrendline { get; init; }
+
+    /// <summary>The OOXML legend index for a trendline, which is distinct from its series index.</summary>
+    public int? TrendlineLegendIndex { get; init; }
 
     /// <summary>For the waterfall legend (Increase / Decrease / Total) the role whose colour the swatch shows.</summary>
     public WaterfallBarKind? WaterfallKind { get; init; }
