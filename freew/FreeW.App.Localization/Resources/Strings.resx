@@ -1470,4 +1470,9 @@
   <data name="MacMenu_SaveAs" xml:space="preserve"><value>Save As…</value></data>
   <data name="MacMenu_Close" xml:space="preserve"><value>Close</value></data>
   <data name="MacMenu_About" xml:space="preserve"><value>About FreeW</value></data>
+  <data name="PrintSides_Label" xml:space="preserve"><value>Print on</value></data>
+  <data name="PrintSides_PrinterDefault" xml:space="preserve"><value>Printer default</value></data>
+  <data name="PrintSides_OneSided" xml:space="preserve"><value>One side</value></data>
+  <data name="PrintSides_LongEdge" xml:space="preserve"><value>Both sides, long edge</value></data>
+  <data name="PrintSides_ShortEdge" xml:space="preserve"><value>Both sides, short edge</value></data>
 </root>
