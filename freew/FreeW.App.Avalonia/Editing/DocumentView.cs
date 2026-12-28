@@ -763,15 +763,19 @@ public sealed partial class DocumentView : Control
     /// <summary>The persisted AutoCorrect-tab settings shared with the WPF host.</summary>
     public AutoCorrectOptions AutoCorrectOptions { get; set; } = AutoCorrectOptions.Default;
 
-    public bool CanUndo =>
-        _bus.CanUndo && AllowsRestrictEditingHistoryOperation(
-            RestrictEditingOperationKind.HistoryUndo,
-            _bus.NextUndoMutationKind);
+    public bool CanUndo => _bus.CanUndo && _bus.CanUndoAuthorized(AuthorizeHistoryUndo);
 
-    public bool CanRedo =>
-        _bus.CanRedo && AllowsRestrictEditingHistoryOperation(
-            RestrictEditingOperationKind.HistoryRedo,
-            _bus.NextRedoMutationKind);
+    public bool CanRedo => _bus.CanRedo && _bus.CanRedoAuthorized(AuthorizeHistoryRedo);
+
+    private bool AuthorizeHistoryUndo(IDocumentCommand command, IDocumentCommandContext context) =>
+        command is PermissionRangeTextCommand edit
+            ? !TrackChangesEnabled && edit.CanUndo(context.Document)
+            : AllowsRestrictEditingHistoryOperation(RestrictEditingOperationKind.HistoryUndo, command.MutationKind);
+
+    private bool AuthorizeHistoryRedo(IDocumentCommand command, IDocumentCommandContext context) =>
+        command is PermissionRangeTextCommand edit
+            ? !TrackChangesEnabled && edit.CanRedo(context.Document)
+            : AllowsRestrictEditingHistoryOperation(RestrictEditingOperationKind.HistoryRedo, command.MutationKind);
 
     public RestrictEditingEnforcementDecision GetRestrictEditingHistoryDecision(
         RestrictEditingOperationKind historyOperation,
@@ -876,14 +880,9 @@ public sealed partial class DocumentView : Control
     public void Undo()
     {
         EndTypingUndoGroup();
-        if (!AllowsRestrictEditingHistoryOperation(
-                RestrictEditingOperationKind.HistoryUndo,
-                _bus.NextUndoMutationKind))
-            return;
-
         var selectedChild = SelectedFloatingGroupChildObject();
         var selectedImage = SelectedFloatingImage();
-        if (_bus.Undo())
+        if (_bus.TryUndoAuthorized(AuthorizeHistoryUndo))
         {
             RestoreSelectedFloatingGroupChildPath(selectedChild);
             RestoreImageSelectionAfterHistory(selectedImage);
@@ -895,14 +894,9 @@ public sealed partial class DocumentView : Control
     public void Redo()
     {
         EndTypingUndoGroup();
-        if (!AllowsRestrictEditingHistoryOperation(
-                RestrictEditingOperationKind.HistoryRedo,
-                _bus.NextRedoMutationKind))
-            return;
-
         var selectedChild = SelectedFloatingGroupChildObject();
         var selectedImage = SelectedFloatingImage();
-        if (_bus.Redo())
+        if (_bus.TryRedoAuthorized(AuthorizeHistoryRedo))
         {
             RestoreSelectedFloatingGroupChildPath(selectedChild);
             RestoreImageSelectionAfterHistory(selectedImage);
