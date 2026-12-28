@@ -20,7 +20,7 @@ public sealed class AutoCorrectAsYouTypeTests
             else doc.FinalSectionHeadersFooters.Header = story;
             var view = new DocumentView();
             view.LoadDocument(doc);
-            view.Measure(new Avalonia.Size(816, 4000));
+            view.Measure(new global::Avalonia.Size(816, 4000));
             view.PlaceCaretInHeaderFooter(footer, 0, 5);
             view.SimulateTextInputForTest(" ");
             string Text() => (footer ? doc.FinalSectionHeadersFooters.Footer : doc.FinalSectionHeadersFooters.Header)!.PlainText;
