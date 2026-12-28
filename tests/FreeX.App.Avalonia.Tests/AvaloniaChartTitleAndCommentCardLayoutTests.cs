@@ -131,6 +131,34 @@ public sealed class AvaloniaChartTitleAndCommentCardLayoutTests
     }
 
     [Fact]
+    public async Task ChartTitle_RendersExplicitWeightAndColor()
+    {
+        await Session.Dispatch(() =>
+        {
+            var chart = new ChartModel
+            {
+                Type = ChartType.Column,
+                Title = "Revenue",
+                ChartTitleBold = false,
+                ChartTitleTextColor = new CellColor(210, 20, 40)
+            };
+            var request = new ChartLayoutRequest
+            {
+                Chart = chart,
+                Categories = ["A", "B"],
+                Series = [new ChartSeriesData { SeriesIndex = 0, Values = [10, 20] }],
+                PlotArea = new PlotRect(40, 30, 240, 150),
+                TextMeasurer = new AvaloniaTextMeasurer()
+            };
+            var canvas = new AvaloniaChartRenderer(chart, WorkbookTheme.Office)
+                .Render(ChartLayoutEngine.Layout(request), 360, 240);
+            var title = canvas.Children.OfType<TextBlock>().Single(item => item.Text == "Revenue");
+            title.FontWeight.Should().Be(FontWeight.Normal);
+            ((ISolidColorBrush)title.Foreground!).Color.Should().Be(Color.FromRgb(210, 20, 40));
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task LegendEntries_RenderTheirOwnTextFormatting()
     {
         await Session.Dispatch(() =>
