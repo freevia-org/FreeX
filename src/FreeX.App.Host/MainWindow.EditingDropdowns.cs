@@ -96,6 +96,7 @@ public partial class MainWindow
         AutomationProperties.SetName(_validationDropdown, UiText.CreateAutomationName(UiText.Get("DataValidation_InCellDropdown")));
         AutomationProperties.SetHelpText(_validationDropdown, UiText.CreateAutomationName(UiText.Get("DataValidation_InCellDropdown")));
         _validationDropdown.SelectionChanged += ValidationDropdown_SelectionChanged;
+        _validationDropdown.PreviewKeyDown += ValidationDropdown_PreviewKeyDown;
         EditOverlay.Children.Add(_validationDropdown);
     }
 
@@ -550,5 +551,18 @@ public partial class MainWindow
             RestoreFormulaBarToCommittedValue(activeCell);
             RefreshValidationDropdown();
         }
+
+        // Return keyboard navigation to the worksheet after the choice is handled.
+        SheetGrid.Focus();
+    }
+
+    private void ValidationDropdown_PreviewKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
+    {
+        if (e.Key != System.Windows.Input.Key.Escape || _validationDropdown is not { IsDropDownOpen: true } dropdown)
+            return;
+
+        dropdown.IsDropDownOpen = false;
+        SheetGrid.Focus();
+        e.Handled = true;
     }
 }
