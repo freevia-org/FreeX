@@ -14,16 +14,19 @@ public static class FreeWFixedLayoutPdfPlanner
         if (document.Pages.Count == 0)
             throw new InvalidOperationException("Print export requires at least one rendered page.");
 
-        var (first, last) = FreeWPrintRequestPlanner.ResolvePageRange(selection.EffectivePageRange, document.Pages.Count);
-        var pages = document.Pages.Skip(first - 1).Take(last - first + 1)
-            .Select(page => ApplyOrientation(page, selection.Orientation))
+        var selectedPages = selection.EffectivePageRange.ResolvePages(document.Pages.Count);
+        if (selectedPages.Count == 0)
+            throw new ArgumentException("The selected pages are outside the document.", nameof(selection));
+        var pageIndices = selectedPages.Select((page, index) => (Original: page - 1, Index: index))
+            .ToDictionary(p => p.Original, p => p.Index);
+        var pages = selectedPages.Select(page => ApplyOrientation(document.Pages[page - 1], selection.Orientation))
             .ToArray();
         var properties = document.Properties;
         if (properties is { Outlines.Count: > 0 })
             properties = properties with
             {
                 Outlines = properties.Outlines
-                    .Where(outline => outline.PageIndex >= first - 1 && outline.PageIndex < last)
+                    .Where(outline => pageIndices.ContainsKey(outline.PageIndex))
                     .Select(outline =>
                     {
                         var page = document.Pages[outline.PageIndex];
@@ -35,7 +38,7 @@ public static class FreeWFixedLayoutPdfPlanner
                         };
                         return outline with
                         {
-                            PageIndex = outline.PageIndex - first + 1,
+                            PageIndex = pageIndices[outline.PageIndex],
                             X = rotated && outline.Y is { } y ? page.HeightPoints - y : rotated ? null : outline.X,
                             Y = rotated ? outline.X : outline.Y
                         };
