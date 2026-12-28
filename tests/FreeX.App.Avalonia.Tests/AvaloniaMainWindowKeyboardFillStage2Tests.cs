@@ -378,7 +378,7 @@ public sealed class AvaloniaMainWindowKeyboardFillStage2Tests
     }
 
     [Fact]
-    public async Task CtrlShiftSpace_SelectsAllCells()
+    public async Task CtrlShiftSpace_OnEmptySheetSelectsAllCells()
     {
         await Session.Dispatch(async () =>
         {
@@ -401,6 +401,38 @@ public sealed class AvaloniaMainWindowKeyboardFillStage2Tests
 
             window.AllowCloseWithoutDirtyPromptForParityCapture();
 
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task CtrlShiftSpace_SelectsCurrentRegionThenEntireWorksheet()
+    {
+        await Session.Dispatch(async () =>
+        {
+            var window = new MainWindow([]);
+            var sheet = window.Session.Workbook.AddSheet("RegionFixture");
+            window.Session.SelectSheet(sheet.Id);
+            for (uint row = 2; row <= 4; row++)
+            for (uint col = 2; col <= 3; col++)
+                sheet.SetCell(new CellAddress(sheet.Id, row, col), new NumberValue(row * 10 + col));
+            sheet.SetCell(new CellAddress(sheet.Id, 10, 8), new TextValue("outside"));
+            var active = new CellAddress(sheet.Id, 3, 2);
+            window.Session.SelectCell(active);
+
+            var shortcut = KeyModifiers.Control | KeyModifiers.Shift;
+            await window.RaiseKeyDownForTest(new KeyEventArgs { Key = Key.Space, KeyModifiers = shortcut });
+            window.Session.SelectedRange.Should().Be(new GridRange(
+                new CellAddress(sheet.Id, 2, 2), new CellAddress(sheet.Id, 4, 3)));
+            window.Session.ActiveCell.Should().Be(active);
+
+            await window.RaiseKeyDownForTest(new KeyEventArgs { Key = Key.Space, KeyModifiers = shortcut });
+            window.Session.SelectedRange.Should().Be(new GridRange(
+                new CellAddress(sheet.Id, 1, 1), new CellAddress(sheet.Id, CellAddress.MaxRow, CellAddress.MaxCol)));
+            window.Session.ActiveCell.Should().Be(active);
+
+            window.AllowCloseWithoutDirtyPromptForParityCapture();
             window.Close();
             return true;
         }, CancellationToken.None);

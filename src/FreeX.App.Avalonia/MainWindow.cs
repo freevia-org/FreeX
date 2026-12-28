@@ -30907,7 +30907,12 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 OperatingSystem.IsMacOS() && e.KeyModifiers == (KeyModifiers.Meta | KeyModifiers.Shift))
             {
                 e.Handled = true;
-                SelectAllCells();
+                // Match Ctrl+A's progressive selection scopes. A selected drawing object
+                // retains the whole-sheet route used by the desktop host.
+                if (HasSelectedDrawingObject())
+                    SelectAllCells();
+                else
+                    SelectCurrentRegionOrAll();
                 return;
             }
 
