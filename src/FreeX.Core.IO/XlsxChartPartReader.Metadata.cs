@@ -12,6 +12,7 @@ public static partial class XlsxChartPartReader
             .Element(ChartNs + "autoTitleDeleted")?
             .Attribute("val")?
             .Value);
+        chart.AutoTitleKept = chartElement?.Element(ChartNs + "autoTitleDeleted")?.Attribute("val")?.Value is "0" or "false";
 
         chart.BlankDisplayMode = chartElement?
             .Element(ChartNs + "dispBlanksAs")?

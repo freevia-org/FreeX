@@ -209,7 +209,7 @@ internal static partial class XlsxChartXmlWriter
                     ? ToSeriesLineShapeProperties(formatLookup, seriesIndex, chartNs, drawingNs)
                     : ToSeriesShapeProperties(formatLookup, seriesIndex, chartNs, drawingNs),
                 chart.Type is ChartType.Line or ChartType.ThreeDLine || forceLineShapeProperties
-                    ? ToSeriesMarkerXml(chart, formatLookup, seriesIndex, chartNs, drawingNs)
+                    ? ToSeriesMarkerXml(chart, formatLookup, seriesIndex, chartNs, drawingNs, forceLineShapeProperties)
                     : null,
                 ToSeriesInvertIfNegativeXml(chart, formatLookup, seriesIndex, chartNs),
                 ToDataPointsXml(chart, dataPointFormatLookup, seriesIndex, chartNs, drawingNs),
@@ -1411,9 +1411,12 @@ internal static partial class XlsxChartXmlWriter
         ChartSeriesFormatLookup? formatLookup,
         int seriesIndex,
         XNamespace chartNs,
-        XNamespace drawingNs)
+        XNamespace drawingNs,
+        bool inLineGroup = false)
     {
-        if (!ChartTypeSupport.SupportsSeriesMarkers(chart.Type))
+        // A combo chart's line series sits in a lineChart group whatever the chart's own type, and
+        // its marker (often symbol "none") must be written there or Excel adds default markers.
+        if (!(inLineGroup && chart.Type != ChartType.ThreeDLine) && !ChartTypeSupport.SupportsSeriesMarkers(chart.Type))
             return null;
 
         var format = GetSeriesFormat(formatLookup, seriesIndex);

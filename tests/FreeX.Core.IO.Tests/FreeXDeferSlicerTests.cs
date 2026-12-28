@@ -87,6 +87,42 @@ public sealed class FreeXDeferSlicerTests
     // ── P11: fresh-save a table slicer emits the x15:tableSlicerCache binding, not <pivotTables> ────
 
     [Fact]
+    public void TableSlicerCache_IsListedOnlyInTheX15WorkbookExtension()
+    {
+        // Excel discards a table slicer cache listed in the x14 (PivotTable) slicerCaches
+        // extension and reports the file as needing repair.
+        var workbook = new Workbook("TableSlicerList");
+        var sheet = workbook.AddSheet("Data");
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new TextValue("x"));
+        workbook.Slicers.Add(new SlicerModel
+        {
+            Name = "Category Slicer",
+            CacheName = "Slicer_Category",
+            Caption = "Category",
+            SourceFieldName = "Category",
+            SourceTableId = 3,
+            SourceTableColumnId = 5
+        });
+
+        using var first = SaveWorkbook(workbook);
+        // Saved again after loading, as when a file made elsewhere is opened, edited and saved.
+        first.Position = 0;
+        var reloaded = new XlsxFileAdapter().Load(first);
+        reloaded.Sheets[0].SetCell(new CellAddress(reloaded.Sheets[0].Id, 2, 2), new TextValue("edited"));
+        using var saved = SaveWorkbook(reloaded);
+        foreach (var stream in new[] { first, saved })
+        {
+        var workbookRoot = ReadRoot(stream, "xl/workbook.xml");
+        var extensions = workbookRoot.Descendants().Where(e => e.Name.LocalName == "ext").ToList();
+
+        extensions.Should().NotContain(e => e.Attribute("uri")!.Value == "{BBE1A952-AA13-448e-AADC-164F8A28A991}");
+        extensions.Should().ContainSingle(e => e.Attribute("uri")!.Value == "{46BE6895-7355-4a93-B00E-2C351335B9C9}")
+            .Which.Descendants().Should().Contain(e => e.Name.LocalName == "slicerCache");
+        }
+    }
+
+
+    [Fact]
     public void FreshTableSlicer_EmitsTableSlicerCacheBindingAndRoundTrips()
     {
         var workbook = new Workbook("TableSlicerFresh");
