@@ -66,6 +66,24 @@ public sealed class BackstageVisualContractTests
     }
 
     [Fact]
+    public async Task Avalonia_backstage_long_navigation_labels_wrap_without_losing_their_name()
+    {
+        await Session.Dispatch(() =>
+        {
+            const string title = "Import PDF (text only)";
+            var frame = new AvaloniaBackstageFrame(
+                new AvaloniaBackstageAccent(Colors.Black, Colors.Gray, Colors.Blue, Colors.White),
+                [SisterBackstageEntryPlan<Control>.Pane(title, BackstageIconKind.Info, () => new Border())]);
+            var button = frame.GetEntryButton(title)!;
+            var row = Assert.IsType<Grid>(button.Content);
+            var label = Assert.IsType<TextBlock>(row.Children[1]);
+            row.Measure(new Size(100, double.PositiveInfinity));
+            label.DesiredSize.Height.Should().BeGreaterThan(label.FontSize * 1.5);
+            AutomationProperties.GetName(button).Should().Be(title);
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task Avalonia_backstage_navigation_uses_contract_hit_targets_and_preserves_selection_behavior()
     {
         await Session.Dispatch(() =>
@@ -91,7 +109,7 @@ public sealed class BackstageVisualContractTests
             var topScroll = Assert.IsType<ScrollViewer>(rail.Children[2]);
             var topNav = Assert.IsType<StackPanel>(topScroll.Content);
             var nav = Assert.IsType<Button>(topNav.Children.Single());
-            var row = Assert.IsType<StackPanel>(nav.Content);
+            var row = Assert.IsType<Grid>(nav.Content);
             var icon = Assert.IsType<TextBlock>(row.Children[0]);
             var label = Assert.IsType<TextBlock>(row.Children[1]);
 
@@ -101,9 +119,10 @@ public sealed class BackstageVisualContractTests
             backIcon.Height.Should().Be(BackstageVisualContract.Frame.BackButtonIconSize);
             icon.Width.Should().Be(BackstageVisualContract.Frame.NavigationIconSize);
             icon.Height.Should().Be(BackstageVisualContract.Frame.NavigationIconSize);
-            row.Spacing.Should().Be(BackstageVisualContract.Frame.NavigationIconLabelGap);
+            icon.Margin.Right.Should().Be(BackstageVisualContract.Frame.NavigationIconLabelGap);
             nav.Padding.Should().Be(ToThickness(BackstageVisualContract.Frame.NavigationButtonPadding));
             label.FontSize.Should().Be(BackstageVisualContract.Frame.NavigationFontSize);
+            label.TextWrapping.Should().Be(TextWrapping.Wrap);
 
             frame.Show("Info");
             frame.CurrentPaneLabel.Should().Be("Info");
@@ -187,7 +206,7 @@ public sealed class BackstageVisualContractTests
                 var layout = Assert.IsType<Grid>(frame.Content);
                 var rail = Assert.IsType<DockPanel>(layout.Children[0]);
                 var back = Assert.IsType<Button>(rail.Children[0]);
-                var row = Assert.IsType<StackPanel>(frame.GetEntryButton(entry)!.Content);
+                var row = Assert.IsType<Grid>(frame.GetEntryButton(entry)!.Content);
                 return (
                     back,
                     Assert.IsType<TextBlock>(back.Content),
