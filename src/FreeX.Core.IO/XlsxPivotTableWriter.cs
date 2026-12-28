@@ -793,6 +793,7 @@ internal static partial class XlsxPivotTableWriter
                     workbookNs + "item",
                     new XAttribute("x", rawIndex.ToString(CultureInfo.InvariantCulture)),
                     isHidden ? new XAttribute("h", "1") : null,
+                    string.IsNullOrEmpty(itemState?.Caption) ? null : new XAttribute("n", itemState.Caption),
                     ToOptionalBoolAttribute("d", itemState?.Expanded),
                     ToOptionalBoolAttribute("sd", itemState?.HideDetails)));
             }
@@ -823,6 +824,7 @@ internal static partial class XlsxPivotTableWriter
                 items.Add(new XElement(
                     workbookNs + "item",
                     new XAttribute("x", itemIndex.ToString(CultureInfo.InvariantCulture)),
+                    string.IsNullOrEmpty(itemState?.Caption) ? null : new XAttribute("n", itemState.Caption),
                     ToOptionalBoolAttribute("d", itemState?.Expanded),
                     ToOptionalBoolAttribute("sd", itemState?.HideDetails)));
             }

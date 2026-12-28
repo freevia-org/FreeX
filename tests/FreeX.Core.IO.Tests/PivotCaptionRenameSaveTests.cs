@@ -92,6 +92,49 @@ public sealed class PivotCaptionRenameSaveTests
         root.Attribute("grandTotalCaption").Should().BeNull();
     }
 
+    [Fact]
+    public void Save_RenamedItem_WritesItsNameAsN_AndReadsItBack()
+    {
+        var workbook = CreatePivotWorkbook();
+        var pivot = workbook.GetSheetAt(0).PivotTables.Single();
+        pivot.RowFields[0] = pivot.RowFields[0] with { ItemStates = [new PivotFieldItemState(1, Caption: "Zed")] };
+
+        using var saved = XlsxPackageTestHelper.SaveWorkbook(workbook);
+
+        ItemNames(ReadPivotXml(saved).Root!, 0).Should().Equal("x=0", "x=1 n=Zed", "t=default");
+        Load(saved).RowFields.Single().ItemStates.Should().ContainSingle()
+            .Which.Should().Be(new PivotFieldItemState(1, Caption: "Zed"));
+    }
+
+    [Fact]
+    public void LoadRenameItemSave_RewritesTheFilesItems_AndRenamingBackDropsN()
+    {
+        using var original = XlsxPackageTestHelper.SaveWorkbook(CreatePivotWorkbook());
+        original.Position = 0;
+        var workbook = new XlsxFileAdapter().Load(original);
+        var pivot = workbook.GetSheetAt(0).PivotTables.Single();
+        pivot.ColumnFields[0] = pivot.ColumnFields[0] with { ItemStates = [new PivotFieldItemState(0, Caption: "Alpha")] };
+
+        using var renamed = XlsxPackageTestHelper.SaveWorkbook(workbook);
+        ItemNames(ReadPivotXml(renamed).Root!, 1).Should().Contain("x=0 n=Alpha");
+
+        renamed.Position = 0;
+        var reloaded = new XlsxFileAdapter().Load(renamed);
+        var reloadedPivot = reloaded.GetSheetAt(0).PivotTables.Single();
+        reloadedPivot.ColumnFields.Single().ItemStates.Should().ContainSingle().Which.Caption.Should().Be("Alpha");
+        reloadedPivot.ColumnFields[0] = reloadedPivot.ColumnFields[0] with { ItemStates = null };
+
+        using var renamedBack = XlsxPackageTestHelper.SaveWorkbook(reloaded);
+        ItemNames(ReadPivotXml(renamedBack).Root!, 1).Should().NotContain(item => item.Contains("n="));
+    }
+
+    private static IEnumerable<string> ItemNames(XElement root, int fieldIndex) =>
+        root.Element(WorkbookNs + "pivotFields")!.Elements(WorkbookNs + "pivotField").ElementAt(fieldIndex)
+            .Element(WorkbookNs + "items")!.Elements(WorkbookNs + "item")
+            .Select(item => item.Attribute("x") is { } x
+                ? item.Attribute("n") is { } n ? $"x={x.Value} n={n.Value}" : $"x={x.Value}"
+                : $"t={item.Attribute("t")?.Value}");
+
     private static PivotTableModel Load(MemoryStream package)
     {
         package.Position = 0;

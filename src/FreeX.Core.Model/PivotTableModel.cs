@@ -545,8 +545,11 @@ public sealed record PivotFieldModel(
     /// </summary>
     IReadOnlyList<PivotFieldItemState>? ItemStates = null);
 
-/// <summary>Per-cache-item expansion metadata stored on a PivotFieldModel.</summary>
-public sealed record PivotFieldItemState(int ItemIndex, bool? Expanded = null, bool? HideDetails = null);
+/// <summary>
+/// Per-cache-item metadata stored on a PivotFieldModel: expansion flags, and Caption, the name the
+/// item was renamed to by typing over it (the item's n attribute). Null caption shows the item's own text.
+/// </summary>
+public sealed record PivotFieldItemState(int ItemIndex, bool? Expanded = null, bool? HideDetails = null, string? Caption = null);
 
 public enum PivotFieldGrouping
 {
