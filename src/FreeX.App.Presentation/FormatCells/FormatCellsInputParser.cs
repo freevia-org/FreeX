@@ -57,13 +57,16 @@ public static class FormatCellsInputParser
         var sectionCount = 1;
         var inQuote = false;
         var bracketDepth = 0;
-        var trimmed = text.Trim();
+        // A trailing space can be the argument of a spacing or fill directive.
+        var trimmed = text;
 
         for (var i = 0; i < trimmed.Length; i++)
         {
             var character = trimmed[i];
-            if (character == '\\')
+            if (character == '\\' || (!inQuote && bracketDepth == 0 && character is '_' or '*'))
             {
+                if (i + 1 >= trimmed.Length)
+                    return false;
                 i++;
                 continue;
             }
