@@ -142,6 +142,7 @@ public static class InsertChartDialogPlanner
     public const string InvalidBubbleSizeMessage = "Enter a finite, non-negative bubble size no greater than 1e15.";
     public const string InvalidValueMessage = "Enter a finite number for each chart value.";
     public const string InvalidComboMessage = "A combo chart needs at least one column series and one line series.";
+    public const string InvalidStockMessage = "A stock chart requires exactly three series: high, low, and close.";
 
     public static string BubbleSizeHeader(string seriesName, Func<string, string?>? getText = null) =>
         $"{seriesName} ({new ResourceTextDescriptor("InsertChart_BubbleSize_Header", "Bubble size").Resolve(getText)})";
@@ -375,6 +376,11 @@ public static class InsertChartDialogPlanner
 
         result = null;
         errorMessage = null;
+        if (kind == ChartKind.Stock && seriesOptions is not null && seriesNames.Count != 3)
+        {
+            errorMessage = new ResourceTextDescriptor("InsertChart_StockSeries_Validation", InvalidStockMessage).Resolve(getText);
+            return false;
+        }
         var rows = inputRows
             .Where(row => !string.IsNullOrWhiteSpace(row.Category)
                 || row.SeriesValues.Any(value => !string.IsNullOrWhiteSpace(value))

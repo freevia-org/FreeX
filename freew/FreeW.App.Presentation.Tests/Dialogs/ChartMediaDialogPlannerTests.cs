@@ -6,6 +6,19 @@ namespace FreeW.App.Presentation.Tests;
 
 public sealed class ChartMediaDialogPlannerTests
 {
+    [Theory]
+    [InlineData(2)]
+    [InlineData(4)]
+    public void StockSeriesCountIsValidatedBeforeNormalization(int count)
+    {
+        var names = Enumerable.Range(0, count).Select(i => $"Series {i}").ToArray();
+        var options = names.Select(_ => new ChartSeriesDialogOptions(false, false)).ToArray();
+        InsertChartDialogPlanner.TryBuildResult(ChartKind.Stock, ChartGrouping.Standard, null,
+            names, [new InsertChartDialogRow("A", names.Select(_ => "1").ToArray())], CultureInfo.InvariantCulture,
+            null, null, out _, out var error, null, options).Should().BeFalse();
+        error.Should().Be(InsertChartDialogPlanner.InvalidStockMessage);
+    }
+
     [Fact]
     public void ComboSeriesOptionsApplyToEditedDataAndRequireBothPlotKinds()
     {
