@@ -244,6 +244,10 @@ internal static class DataValidationBoundsParser
                 ast = FormulaEvaluator.ShiftFormulaForCell(ast, anchor, address);
 
             var evaluated = new FormulaEvaluator().Evaluate(ast, sheet, workbook, currentCell: address);
+            // A top-level named single-cell reference is returned as a 1x1 range.
+            // Bounds need its scalar value, just like a direct cell reference.
+            if (ast is NamedRangeNode or RangeRefNode && evaluated is RangeValue { RowCount: 1, ColCount: 1 } single)
+                evaluated = single.Cells[0, 0];
             if (evaluated is ErrorValue)
             {
                 result = evaluated;
