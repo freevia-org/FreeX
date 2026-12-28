@@ -135,6 +135,7 @@ obtained.
 | System.IO.Packaging | 8.0.1 | MIT | https://dot.net/ |
 | System.IO.Packaging | 10.0.2 | MIT | https://dot.net/ |
 | System.Drawing.Common | 10.0.0 | MIT | https://dot.net/ |
+| System.Security.Cryptography.Pkcs | 10.0.14 | MIT | https://dot.net/ |
 | System.Security.Cryptography.Pkcs | 10.0.16 | MIT | https://dot.net/ |
 | System.Security.Cryptography.Xml | 10.0.14 | MIT | https://dot.net/ |
 | System.Speech | 10.0.0 | MIT | https://dot.net/ |
