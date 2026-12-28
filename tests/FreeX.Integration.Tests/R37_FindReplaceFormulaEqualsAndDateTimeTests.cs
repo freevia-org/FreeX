@@ -88,6 +88,7 @@ public class R37_FindReplaceFormulaEqualsAndDateTimeTests
     [Fact]
     public void ReplaceAll_FormulasMode_OnLiteralDateTimeCell_PreservesOriginalTimeOfDay()
     {
+        using var cultureScope = TestCultureScope.CurrentCulture("en-US");
         var (wb, sheet, commandBus) = Setup();
         var a1 = new CellAddress(sheet.Id, 1, 1);
         var originalDateTime = new DateTime(2024, 6, 15, 14, 30, 0);
@@ -114,6 +115,7 @@ public class R37_FindReplaceFormulaEqualsAndDateTimeTests
     [Fact]
     public void ReplaceAll_FormulasMode_OnLiteralDateTimeCell_WhenReplacementSpecifiesTime_UsesThatTime()
     {
+        using var cultureScope = TestCultureScope.CurrentCulture("en-US");
         var (wb, sheet, commandBus) = Setup();
         var a1 = new CellAddress(sheet.Id, 1, 1);
         var originalDateTime = new DateTime(2024, 6, 15, 14, 30, 0);
@@ -138,6 +140,7 @@ public class R37_FindReplaceFormulaEqualsAndDateTimeTests
     [Fact]
     public void ReplaceAll_FormulasMode_OnLiteralDateOnlyCell_StillReplacesToPlainDate()
     {
+        using var cultureScope = TestCultureScope.CurrentCulture("en-US");
         var (wb, sheet, commandBus) = Setup();
         var a1 = new CellAddress(sheet.Id, 1, 1);
         var originalDate = new DateTime(2024, 6, 15, 0, 0, 0);

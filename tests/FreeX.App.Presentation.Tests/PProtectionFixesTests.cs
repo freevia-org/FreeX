@@ -30,6 +30,7 @@ public sealed class PProtectionFixesTests
     [Fact]
     public void FormatFormulaBarText_PreservesGeneralAndDateReadback()
     {
+        using var culture = TestCultureScope.CurrentCulture("en-US");
         var workbook = new Workbook("test");
         var sheet = workbook.AddSheet("Sheet1");
         var generalAddress = new CellAddress(sheet.Id, 1, 1);
@@ -42,7 +43,7 @@ public sealed class PProtectionFixesTests
         SpreadsheetDisplayFormatter.FormatFormulaBarText(general, generalAddress, false, sheet, workbook)
             .Should().Be("0.1234");
         SpreadsheetDisplayFormatter.FormatFormulaBarText(date, dateAddress, false, sheet, workbook)
-            .Should().Be("2024-01-01");
+            .Should().Be("1/1/2024"); // Excel shows a typed date in the regional short date.
     }
 
     private static (Workbook Workbook, Sheet Sheet, CellAddress Address) CreateWorkbookWithFormulaCell(

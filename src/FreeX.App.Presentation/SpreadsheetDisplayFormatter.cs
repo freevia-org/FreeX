@@ -68,6 +68,9 @@ public static class SpreadsheetDisplayFormatter
         if (TryFormatBuiltInShortDateForFormulaBar(cell, address, sheet, workbook, culture, out var dateText))
             return dateText;
 
+        if (TryFormatDateTimeForFormulaBar(cell, address, sheet, workbook, culture, out var dateTimeText))
+            return dateTimeText;
+
         return FormatFormulaBarValue(cell?.Value, cell, address, sheet, workbook);
     }
 
@@ -188,6 +191,51 @@ public static class SpreadsheetDisplayFormatter
             return false;
 
         text = date.ToString("d", culture ?? CultureInfo.CurrentCulture);
+        return true;
+    }
+
+    /// <summary>
+    /// Excel's formula bar shows a date or time constant -- a typed date (stored as a
+    /// <see cref="DateTimeValue"/>) or a number with a date/time format -- in the regional short
+    /// date and long time ("1/2/2024 2:30:00 PM" in the US, "02.01.2024 14:30:00" in Germany),
+    /// so editing it and pressing Enter keeps both the date and the time.
+    /// </summary>
+    private static bool TryFormatDateTimeForFormulaBar(
+        Cell? cell,
+        CellAddress address,
+        Sheet? sheet,
+        Workbook? workbook,
+        CultureInfo? culture,
+        out string text)
+    {
+        text = "";
+        if (cell is null || cell.HasFormula)
+            return false;
+
+        double serial;
+        if (cell.Value is DateTimeValue dateTimeValue)
+            serial = dateTimeValue.Value;
+        else if (cell.Value is NumberValue number && sheet is not null && workbook is not null &&
+                 GetEffectiveStyle(cell, address, sheet, workbook).NumberFormat is { Length: > 0 } numberFormat &&
+                 NumberFormatter.IsDateTimeNumberFormat(numberFormat))
+            serial = number.Value;
+        else
+            return false;
+
+        // A 1904 workbook's serials count from 1904-01-01, 1,462 days after the 1900 system's.
+        var serial1900 = workbook?.Uses1904DateSystem == true ? serial + 1462 : serial;
+        if (serial < 0 || !new DateTimeValue(serial1900).TryToDateTime(out var date))
+            return false;
+
+        date = new DateTime((date.Ticks + TimeSpan.TicksPerSecond / 2) / TimeSpan.TicksPerSecond * TimeSpan.TicksPerSecond);
+        var format = (culture ?? CultureInfo.CurrentCulture).DateTimeFormat;
+        var dateText = date.ToString(format.ShortDatePattern, culture ?? CultureInfo.CurrentCulture);
+        var timeText = date.ToString(format.LongTimePattern, culture ?? CultureInfo.CurrentCulture);
+        var hasTime = Math.Abs(serial - Math.Floor(serial)) > 1e-9;
+        text = serial < 1 ? timeText : hasTime ? dateText + " " + timeText : dateText;
+        // ICU (Linux, macOS) puts a narrow no-break space before AM/PM in en-US; Excel shows a
+        // plain space, and text edited from the formula bar must parse back as a date.
+        text = text.Replace('\u202F', ' ').Replace('\u00A0', ' ');
         return true;
     }
 
