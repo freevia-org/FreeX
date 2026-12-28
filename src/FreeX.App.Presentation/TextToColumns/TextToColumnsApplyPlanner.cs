@@ -10,6 +10,13 @@ public sealed record TextToColumnsSheetApplyPlan(
     IReadOnlyList<(CellAddress Address, Cell NewCell)> Edits,
     bool ExceedsWorksheetBounds = false);
 
+/// <summary>
+/// Parses a field the way typing it into a cell would: the value and the number format Excel picks
+/// from its shape ("50%" gets 0%, "$1" a currency format, "1:30" h:mm, "Jan 5" d-mmm), or null for
+/// General. Supplied by the app layer, which owns typed-entry parsing.
+/// </summary>
+public delegate ScalarValue TextToColumnsTypedEntryParser(string text, out string? inferredNumberFormat);
+
 public static class TextToColumnsApplyPlanner
 {
     public const string OutsideBoundsMessage = "The Text to Columns result falls outside the worksheet bounds.";
@@ -143,7 +150,8 @@ public static class TextToColumnsApplyPlanner
         Workbook workbook,
         IReadOnlyList<SheetId> targetSheetIds,
         GridRange sourceRange,
-        TextToColumnsDialogResult result)
+        TextToColumnsDialogResult result,
+        TextToColumnsTypedEntryParser? typedEntryParser = null)
     {
         ArgumentNullException.ThrowIfNull(workbook);
         ArgumentNullException.ThrowIfNull(targetSheetIds);
@@ -151,7 +159,7 @@ public static class TextToColumnsApplyPlanner
 
         return targetSheetIds
             .Distinct()
-            .Select(sheetId => BuildSheetPlan(workbook.GetSheet(sheetId), sourceRange, result, workbook.Uses1904DateSystem))
+            .Select(sheetId => BuildSheetPlan(workbook, workbook.GetSheet(sheetId), sourceRange, result, typedEntryParser))
             .Where(plan => plan is not null)
             .Cast<TextToColumnsSheetApplyPlan>()
             .ToList();
@@ -250,13 +258,17 @@ public static class TextToColumnsApplyPlanner
         TextToColumnsSplitter.SplitFixedWidth(text, breakPositions);
 
     private static TextToColumnsSheetApplyPlan? BuildSheetPlan(
+        Workbook workbook,
         Sheet? sheet,
         GridRange sourceRange,
         TextToColumnsDialogResult result,
-        bool uses1904DateSystem)
+        TextToColumnsTypedEntryParser? typedEntryParser)
     {
         if (sheet is null)
             return null;
+
+        var uses1904DateSystem = workbook.Uses1904DateSystem;
+        var inferredFormats = typedEntryParser is null ? null : new Dictionary<CellAddress, string>();
 
         var sheetRange = GroupedSheetRangePlanner.RemapRangeToSheet(sourceRange, sheet.Id);
         var destination = RemapDestination(result.Destination ?? sourceRange.Start, sheet.Id);
@@ -267,9 +279,43 @@ public static class TextToColumnsApplyPlanner
                 ? text => SplitFixedWidthText(text, result.FixedWidthBreakPositions ?? [])
                 : text => SplitText(text, result.Delimiters, result.TextQualifierChar, result.TreatConsecutiveDelimitersAsOne),
             keepTextSpaces: !fixedWidth, onOutsideBounds: () => exceedsBounds = true,
-            uses1904DateSystem: uses1904DateSystem);
+            uses1904DateSystem: uses1904DateSystem,
+            typedEntryParser: typedEntryParser,
+            inferredFormats: inferredFormats);
+
+        if (inferredFormats is { Count: > 0 })
+            ApplyInferredNumberFormats(workbook, sheet, edits, inferredFormats);
 
         return new TextToColumnsSheetApplyPlan(sheet.Id, sheetRange, destination, edits, exceedsBounds);
+    }
+
+    /// <summary>
+    /// Excel gives a converted field the number format typing it would (COM-verified: "50%" shows as
+    /// 50% with 0%, "$1" with a currency format, "1e3" as 1.00E+03, "3:30 PM" with h:mm AM/PM), but
+    /// only where the destination cell's format is General; a formatted destination keeps its format.
+    /// </summary>
+    private static void ApplyInferredNumberFormats(
+        Workbook workbook,
+        Sheet sheet,
+        List<(CellAddress Address, Cell NewCell)> edits,
+        Dictionary<CellAddress, string> inferredFormats)
+    {
+        for (var index = 0; index < edits.Count; index++)
+        {
+            var (address, newCell) = edits[index];
+            if (!inferredFormats.TryGetValue(address, out var numberFormat))
+                continue;
+
+            var existingStyleId = sheet.GetCell(address)?.StyleId ?? sheet.GetStyleOnly(address.Row, address.Col) ?? StyleId.Default;
+            var existingStyle = workbook.GetStyle(existingStyleId);
+            if (!string.IsNullOrEmpty(existingStyle.NumberFormat) &&
+                !existingStyle.NumberFormat.Equals("General", StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            var style = existingStyle.Clone();
+            style.NumberFormat = numberFormat;
+            newCell.StyleId = workbook.RegisterStyle(style);
+        }
     }
 
     private static CellAddress RemapDestination(CellAddress destination, SheetId sheetId) =>
@@ -284,7 +330,9 @@ public static class TextToColumnsApplyPlanner
         Func<string, string[]> split,
         bool keepTextSpaces = true,
         Action? onOutsideBounds = null,
-        bool uses1904DateSystem = false)
+        bool uses1904DateSystem = false,
+        TextToColumnsTypedEntryParser? typedEntryParser = null,
+        Dictionary<CellAddress, string>? inferredFormats = null)
     {
         ArgumentNullException.ThrowIfNull(sheet);
         ArgumentNullException.ThrowIfNull(split);
@@ -343,7 +391,9 @@ public static class TextToColumnsApplyPlanner
                 trimFields: true,
                 keepTextSpaces: keepTextSpaces,
                 onOutsideBounds: onOutsideBounds,
-                uses1904DateSystem: uses1904DateSystem);
+                uses1904DateSystem: uses1904DateSystem,
+                typedEntryParser: typedEntryParser,
+                inferredFormats: inferredFormats);
         }
 
         return edits;
@@ -362,7 +412,9 @@ public static class TextToColumnsApplyPlanner
         bool trimFields,
         bool keepTextSpaces = true,
         Action? onOutsideBounds = null,
-        bool uses1904DateSystem = false)
+        bool uses1904DateSystem = false,
+        TextToColumnsTypedEntryParser? typedEntryParser = null,
+        Dictionary<CellAddress, string>? inferredFormats = null)
     {
         var outputIndex = 0u;
         for (var index = 0; index < fieldCount; index++)
@@ -419,9 +471,31 @@ public static class TextToColumnsApplyPlanner
                 value = TextToColumnsValueConverter.ConvertValue(text, columnFormat, advancedOptions, uses1904DateSystem);
             }
 
+            if (typedEntryParser is not null && columnFormat == TextToColumnsColumnFormat.General && text.Trim().Length > 0)
+            {
+                var typed = typedEntryParser(text.Trim(), out var numberFormat);
+                // An elapsed time past 24 hours ("25:00") is a [h]:mm:ss time in Excel, not text.
+                if (value is TextValue && typed is DateTimeValue && numberFormat?.StartsWith("[h]", StringComparison.Ordinal) == true)
+                    value = typed;
+                if (numberFormat is not null && inferredFormats is not null && SameNumber(value, typed))
+                    inferredFormats[address] = numberFormat;
+            }
+
             edits.Add((address, Cell.FromValue(value)));
             outputIndex++;
         }
+    }
+
+    private static bool SameNumber(ScalarValue converted, ScalarValue typed)
+    {
+        static double? Serial(ScalarValue value) => value switch
+        {
+            NumberValue number => number.Value,
+            DateTimeValue dateTime => dateTime.Value,
+            _ => null,
+        };
+
+        return Serial(converted) is { } left && Serial(typed) is { } right && Math.Abs(left - right) < 1e-9;
     }
 
     private static TextToColumnsColumnFormat GetColumnFormat(
