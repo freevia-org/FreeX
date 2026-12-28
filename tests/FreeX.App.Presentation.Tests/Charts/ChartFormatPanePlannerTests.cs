@@ -10,6 +10,39 @@ namespace FreeX.App.Presentation.Tests.Charts;
 public sealed class ChartFormatPanePlannerTests
 {
     [Theory]
+    [InlineData(ChartType.Column, ChartElementKind.CategoryAxisTitle, true)]
+    [InlineData(ChartType.Column, ChartElementKind.ValueAxisTitle, false)]
+    [InlineData(ChartType.Bar, ChartElementKind.CategoryAxisTitle, false)]
+    [InlineData(ChartType.Bar, ChartElementKind.ValueAxisTitle, true)]
+    public void SelectedAxisTitleEdit_UsesThePhysicalAxisWithoutChangingOtherTitles(
+        ChartType type, ChartElementKind kind, bool horizontal)
+    {
+        var chart = Column();
+        chart.Type = type;
+        var element = new ChartElementRef(kind);
+        var options = ChartFormatPanePlanner.Plan(chart, element, ChartFormatPanePlanner.RowText, "Edited")!;
+        (horizontal ? options.XAxisTitle : options.YAxisTitle).Should().Be("Edited");
+        (horizontal ? options.YAxisTitle : options.XAxisTitle).Should().BeNull();
+        options.Title.Should().BeNull();
+        options.SecondaryAxisTitle.Should().BeNull();
+    }
+
+    [Fact]
+    public void SecondaryAxisTitleEdit_DoesNotChangeOtherTitles()
+    {
+        var chart = Column();
+        chart.SecondaryAxisTitle = "Rate";
+        var element = new ChartElementRef(ChartElementKind.SecondaryAxisTitle);
+        ChartFormatPanePlanner.Build(chart, element).Rows.Single(row => row.Id == ChartFormatPanePlanner.RowText)
+            .Value.Should().Be("Rate");
+        var options = ChartFormatPanePlanner.Plan(chart, element, ChartFormatPanePlanner.RowText, "Margin")!;
+        options.SecondaryAxisTitle.Should().Be("Margin");
+        options.Title.Should().BeNull();
+        options.XAxisTitle.Should().BeNull();
+        options.YAxisTitle.Should().BeNull();
+    }
+
+    [Theory]
     [InlineData("line")]
     [InlineData("scatter")]
     public void Combo_marker_controls_follow_the_rendered_series(string overlay)
@@ -325,6 +358,40 @@ public sealed class ChartFormatPanePlannerTests
         edited.BorderThemeColor.Should().Be(new WorkbookThemeColorReference(WorkbookThemeColorSlot.Accent2));
         edited.BorderThickness.Should().Be(2);
         options.SurfaceBandFormats.Should().Contain(band => band.Index == 4 && band.Format.NoFill);
+    }
+
+    [Fact]
+    public void Surface_band_dialog_stages_all_edits_without_mutating_other_bands_or_theme_colors()
+    {
+        var chart = Column();
+        chart.Type = ChartType.ThreeDSurface;
+        var theme = new WorkbookThemeColorReference(WorkbookThemeColorSlot.Accent2);
+        var original = new ChartSurfaceFormatModel { BorderThemeColor = theme, BorderThickness = 1 };
+        chart.SurfaceBandFormats =
+        [
+            new ChartSurfaceBandFormatModel(1, original),
+            new ChartSurfaceBandFormatModel(3, new ChartSurfaceFormatModel { NoFill = true }),
+        ];
+        var element = ChartElementRef.ForSurfaceBand(1);
+
+        ChartFormatPanePlanner.TryPlanSurfaceBandEdits(chart, element,
+            [(ChartFormatPanePlanner.RowSurfaceBandFillColor, "#123456"),
+             (ChartFormatPanePlanner.RowSurfaceBandBorderWidth, "2.5")], out var options).Should().BeTrue();
+        var formats = options!.SurfaceBandFormats!;
+        var edited = formats.Single(band => band.Index == 1).Format;
+        edited.FillColor.Should().Be(new CellColor(0x12, 0x34, 0x56));
+        edited.BorderThemeColor.Should().Be(theme);
+        edited.BorderThickness.Should().Be(2.5);
+        formats.Should().Contain(band => band.Index == 3 && band.Format.NoFill);
+        original.FillColor.Should().BeNull();
+        original.BorderThickness.Should().Be(1);
+
+        ChartFormatPanePlanner.TryPlanSurfaceBandEdits(chart, element,
+            [(ChartFormatPanePlanner.RowSurfaceBandFillColor, "#123456"),
+             (ChartFormatPanePlanner.RowSurfaceBandBorderWidth, "invalid")], out var invalid).Should().BeFalse();
+        invalid.Should().BeNull();
+        ChartFormatPanePlanner.TryPlanSurfaceBandEdits(chart, element, [], out var unchanged).Should().BeTrue();
+        unchanged.Should().BeNull();
     }
 
     [Fact]

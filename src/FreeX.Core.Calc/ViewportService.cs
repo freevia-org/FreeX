@@ -235,7 +235,7 @@ public sealed partial class ViewportService : IViewportService
     }
 
     /// <summary>
-    /// Resolves one occupied cell through the same display projection used by <see cref="GetViewport"/>.
+    /// Resolves one visible cell through the same display projection used by <see cref="GetViewport"/>.
     /// The Avalonia grid uses this for a merged anchor that is outside the viewport while a visible
     /// part of its merge still needs to render. Keeping the projection here preserves the sheet's
     /// formula-display setting, number format, conditional formatting, zero-display preference and
@@ -253,7 +253,9 @@ public sealed partial class ViewportService : IViewportService
         Workbook workbook, CellAddress address, bool? showFormulasOverride, bool includeConditionalFormats)
     {
         var sheet = workbook.GetSheet(address.Sheet);
-        if (sheet is null || (sheet.GetCell(address) is null && sheet.GetValue(address) is BlankValue))
+        // Blank cells can still have a style-only, row/column, comment or conditional
+        // appearance. Let AddDisplayCell decide whether there is anything to project.
+        if (sheet is null)
             return null;
 
         var cfContext = BuildConditionalFormatContext(sheet, workbook);

@@ -58,7 +58,7 @@ public sealed class SetPageSettingsCommand : IDocumentCommand
     /// Copies the full page setup surface from <paramref name="src"/> into <paramref name="dst"/>
     /// in-place. Mutable collections are cloned to keep undo snapshots independent.
     /// </summary>
-    private static void CopyTo(PageSettings src, PageSettings dst)
+    public static void CopyTo(PageSettings src, PageSettings dst)
     {
         dst.WidthPt = src.WidthPt;
         dst.HeightPt = src.HeightPt;

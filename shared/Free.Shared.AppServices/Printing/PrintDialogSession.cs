@@ -152,7 +152,8 @@ public sealed class PrintDialogSession
     }
 
     public static PrintDialogRangeVisibility RangeVisibility(int pageRangeIndex) =>
-        new(pageRangeIndex != (int)PrintPageRangeKind.All && pageRangeIndex != (int)PrintPageRangeKind.Current,
+        new(pageRangeIndex != (int)PrintPageRangeKind.All && pageRangeIndex != (int)PrintPageRangeKind.Current
+            && pageRangeIndex != (int)PrintPageRangeKind.Selection,
             pageRangeIndex == (int)PrintPageRangeKind.Range);
 
     public PrintDialogSubmission Submit(
@@ -174,6 +175,10 @@ public sealed class PrintDialogSession
 
         PrintPageRange pageRange;
         if (pageRangeIndex == (int)PrintPageRangeKind.All)
+        {
+            pageRange = PrintPageRange.All;
+        }
+        else if (pageRangeIndex == (int)PrintPageRangeKind.Selection)
         {
             pageRange = PrintPageRange.All;
         }
@@ -212,7 +217,8 @@ public sealed class PrintDialogSession
             pageRange,
             (PrintOrientation)Math.Clamp(orientationIndex, 0, 2),
             collate,
-            _jobTitle));
+            _jobTitle)
+        { SelectionOnly = pageRangeIndex == (int)PrintPageRangeKind.Selection });
     }
 
     private static PrintDialogSubmission Invalid(PrintDialogValidationIssue issue) => new(null, issue);

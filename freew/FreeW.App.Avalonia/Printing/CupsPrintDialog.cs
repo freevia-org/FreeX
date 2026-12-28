@@ -26,6 +26,7 @@ internal sealed partial class CupsPrintDialog : FreeWDialogWindow
         PrintSelection? requested = null,
         IPlatformPrinterOptionsService? printerOptions = null,
         int? currentPage = null,
+        bool canPrintSelection = false,
         CancellationToken cancellationToken = default)
     {
         ComboBox? sides = null;
@@ -34,11 +35,10 @@ internal sealed partial class CupsPrintDialog : FreeWDialogWindow
             overrides[initial.PrinterName] = initial;
         var options = Options with
         {
-            Text = CreateText(currentPage),
+            Text = CreateText(currentPage, canPrintSelection),
             CurrentPage = currentPage,
-            PageRangeKinds = currentPage is > 0
-                ? [PrintPageRangeKind.All, PrintPageRangeKind.Single, PrintPageRangeKind.Range, PrintPageRangeKind.List, PrintPageRangeKind.Current]
-                : [PrintPageRangeKind.All, PrintPageRangeKind.Single, PrintPageRangeKind.Range, PrintPageRangeKind.List],
+            CanPrintSelection = canPrintSelection,
+            PageRangeKinds = PageKinds(currentPage, canPrintSelection),
             PageListLabel = UiText.Get("PrintDialog_ListLabel"),
             CreatePrinterAccessory = printerOptions is not null && discovery.IsAvailable ? (dialog, printer) =>
             {
@@ -115,7 +115,7 @@ internal sealed partial class CupsPrintDialog : FreeWDialogWindow
         };
     }
 
-    private static AvaloniaPrintDialogText CreateText(int? currentPage) => new(
+    private static AvaloniaPrintDialogText CreateText(int? currentPage, bool canPrintSelection) => new(
         UiText.Get("Print_Title"),
         UiText.Get("PrintDialog_Printer"),
         UiText.Get("PrintDialog_Copies"),
@@ -124,7 +124,7 @@ internal sealed partial class CupsPrintDialog : FreeWDialogWindow
         UiText.Get("PrintDialog_Last"),
         UiText.Get("PrintDialog_Orientation"),
         UiText.Get("PrintDialog_Layout"),
-        PageChoices(currentPage),
+        PageChoices(currentPage, canPrintSelection),
         [UiText.Get("PrintDialog_Document"), UiText.Get("PrintDialog_Portrait"), UiText.Get("PrintDialog_Landscape")],
         UiText.Get("PrintDialog_Collate"),
         UiText.Get("Print_Title"),
@@ -137,12 +137,23 @@ internal sealed partial class CupsPrintDialog : FreeWDialogWindow
             UiText.Get("PrintDialog_LastInvalid"))
         { PageListInvalid = UiText.Get("PrintDialog_ListInvalid") });
 
-    private static IReadOnlyList<string> PageChoices(int? currentPage)
+    private static IReadOnlyList<PrintPageRangeKind> PageKinds(int? currentPage, bool canPrintSelection)
+    {
+        List<PrintPageRangeKind> kinds = [PrintPageRangeKind.All, PrintPageRangeKind.Single,
+            PrintPageRangeKind.Range, PrintPageRangeKind.List];
+        if (currentPage is > 0) kinds.Add(PrintPageRangeKind.Current);
+        if (canPrintSelection) kinds.Add(PrintPageRangeKind.Selection);
+        return kinds;
+    }
+
+    private static IReadOnlyList<string> PageChoices(int? currentPage, bool canPrintSelection)
     {
         List<string> choices = [UiText.Get("PrintDialog_All"), UiText.Get("PrintDialog_Single"),
             UiText.Get("PrintDialog_Range"), UiText.Get("PrintDialog_List")];
         if (currentPage is > 0)
             choices.Add(UiText.Format("PrintDialog_CurrentFormat", currentPage.Value));
+        if (canPrintSelection)
+            choices.Add(UiText.Get("PrintDialog_Selection"));
         return choices;
     }
 

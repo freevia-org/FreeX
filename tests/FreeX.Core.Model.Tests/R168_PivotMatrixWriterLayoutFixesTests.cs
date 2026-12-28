@@ -281,13 +281,15 @@ public sealed class R168_PivotMatrixWriterLayoutFixesTests
         Number(sheet, "I6").Should().Be(90); // Grand Q1 Total: 40 + 50, unchanged by the fix
     }
 
-    // ── F3: "Insert Blank Line After Each Item" must fire with a single row field ────────────
+    // ── F3: "Insert Blank Line After Each Item" with a single row field ─────────────────────
     //
-    // Layout math: 1 row field, 1 column field with a single constant item -> column header
-    // consumes 1 row (row 2), so row groups start at row 3.
+    // Checked in Excel (compact, outline and tabular): with one row field, setting LayoutBlankLine
+    // leaves TableRange1 unchanged. The blank line only follows items of an outer row field.
+    // Layout math: 1 row field, 1 column field -> column header consumes 1 row (row 2), so row
+    // groups start at row 3.
 
     [Fact]
-    public void Refresh_MatrixBlankLineAfterItems_FiresForSingleRowField()
+    public void Refresh_MatrixBlankLineAfterItems_AddsNothingForSingleRowField()
     {
         var workbook = new Workbook("PivotBlankLineSingleRowFieldTest");
         var sheet = workbook.AddSheet("Data");
@@ -310,11 +312,9 @@ public sealed class R168_PivotMatrixWriterLayoutFixesTests
 
         Text(sheet, "F3").Should().Be("East");
         Number(sheet, "G3").Should().Be(30); // East total across both quarters (10+20)
-        IsBlank(sheet, "F4").Should().BeTrue("a blank row must follow every item, even with only one row field");
-        Text(sheet, "F5").Should().Be("West");
-        Number(sheet, "G5").Should().Be(70);
-        IsBlank(sheet, "F6").Should().BeTrue("a blank row must follow the last item too, before Grand Total");
-        Text(sheet, "F7").Should().Be("Grand Total");
+        Text(sheet, "F4").Should().Be("West", "Excel adds no blank line after the innermost row field's items");
+        Number(sheet, "G4").Should().Be(70);
+        Text(sheet, "F5").Should().Be("Grand Total");
     }
 
     [Fact]

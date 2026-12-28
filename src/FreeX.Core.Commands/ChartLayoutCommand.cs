@@ -281,6 +281,9 @@ public sealed record ChartLayoutOptions(
 
     /// <summary>Whether the chart title may overlap the plot; null leaves it unchanged.</summary>
     public bool? TitleOverlay { get; init; }
+    public bool ClearLegendTextColor { get; init; }
+    public bool ClearLegendFillColor { get; init; }
+    public bool ClearLegendBorderColor { get; init; }
     public bool ClearTrendlineColor { get; init; }
 
     /// <summary>Manual (dragged) position of the chart title; null leaves it unchanged. Init-only so the positional constructor stays binary-compatible.</summary>

@@ -95,9 +95,9 @@ public static partial class PivotTableRefreshService
             })
             : null;
 
-        var bodyStart = HasLoadedNativePivotLocation(pivotTable)
-            ? pivotTable.TargetRange.Start
-            : GetPivotBodyStart(pivotTable);
+        // TargetRange starts at the Filters area for every pivot (a loaded Excel pivot's location is
+        // widened to include it on read), so the body always starts below that area.
+        var bodyStart = GetPivotBodyStart(pivotTable);
         var pageFieldRows = GetPageFieldRowSpan(pivotTable);
         var pageFieldEndRow = pageFieldRows == 0 ? 0 : pivotTable.TargetRange.Start.Row + pageFieldRows - 1;
         var headerEndRow = GetStyledPivotHeaderEndRow(sheet, pivotTable, bodyStart);
@@ -153,7 +153,10 @@ public static partial class PivotTableRefreshService
 
             if (row < bodyStart.Row)
             {
-                if (pageFieldRows > 0 && row <= pageFieldEndRow)
+                // A workbook opened from Excel keeps its own Filters-area formatting: painting the
+                // header fill there on load would be saved into a file Excel wrote without it.
+                if (pageFieldRows > 0 && row <= pageFieldEndRow && !preserveExistingVisualStyles &&
+                    PivotStyleFillsFiltersArea(pivotTable.StyleName))
                     ApplyPivotVisualStyle(workbook, cell, headerStyle, preserveExistingVisualStyles);
                 continue;
             }
@@ -685,6 +688,30 @@ public static partial class PivotTableRefreshService
             return false;
 
         return string.Equals(rowHeader.Value, "Row Labels", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// Excel gives the Filters area no fill under PivotStyleLight1-14, Light22-28 and Medium1-7
+    /// (checked by reading each built-in style's displayed format in Excel), so painting FreeX's
+    /// header fill there showed a blue bar Excel doesn't draw under the default PivotStyleMedium2 look.
+    /// </summary>
+    internal static bool PivotStyleFillsFiltersArea(string? styleName)
+    {
+        if (string.IsNullOrWhiteSpace(styleName))
+            return true;
+
+        static bool InFamily(string name, string prefix, out int number)
+        {
+            number = 0;
+            return name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) &&
+                int.TryParse(name.AsSpan(prefix.Length), out number);
+        }
+
+        if (InFamily(styleName, "PivotStyleLight", out var light))
+            return light is >= 15 and <= 21;
+        if (InFamily(styleName, "PivotStyleMedium", out var medium))
+            return medium >= 8;
+        return true;
     }
 
     private static bool HasLoadedNativePageFieldCaptionLayout(PivotTableModel pivotTable) =>

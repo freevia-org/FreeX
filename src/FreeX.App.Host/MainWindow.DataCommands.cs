@@ -273,11 +273,16 @@ public partial class MainWindow
     private async Task RefreshAllAsync(object sender, RoutedEventArgs e)
     {
         SynchronizeWorkbookSessionSelection();
+        // Excel's Refresh All also refreshes every PivotTable, so an edit to a pivot's source
+        // shows in the report.
+        var refreshedPivots = PivotApplication.PlanRefreshAll() is { } pivotPlan
+            && ApplyPivotApplicationPlan(pivotPlan, UiText.Get("MainWindowMessage_RefreshPivotTableTitle"));
         if (_lastImportSource is not { } source
             || !source.CanRefresh(_session.Workbook)
             || !File.Exists(source.FilePath))
         {
-            SetStatusBarModeText(UiText.Get("GetData_RefreshNoSource"));
+            if (!refreshedPivots)
+                SetStatusBarModeText(UiText.Get("GetData_RefreshNoSource"));
             return;
         }
 
@@ -586,6 +591,10 @@ public partial class MainWindow
         EnsureCellVisible(result.FirstCell!.Value);
         UpdateViewport();
         RefreshStatusBar();
+        if (result.HasAdditionalInvalidCells)
+            _messageService.ShowInfo(
+                UiText.Get("MainWindowMessage_CircleInvalidDataLimit"),
+                UiText.Get("MainWindowMessage_CircleInvalidDataTitle"));
     }
 
     private void ClearValidationCirclesMenuItem_Click(object sender, RoutedEventArgs e)

@@ -223,6 +223,21 @@ public sealed partial class SetChartLayoutCommand
         }
         if (options.PlotAreaBorderThickness is not null)
             chart.PlotAreaBorderThickness = ClampFinite(options.PlotAreaBorderThickness.Value, 0, 10);
+        if (options.ClearLegendTextColor)
+        {
+            chart.LegendTextColor = null;
+            chart.LegendTextThemeColor = null;
+        }
+        if (options.ClearLegendFillColor)
+        {
+            chart.LegendFillColor = null;
+            chart.LegendFillThemeColor = null;
+        }
+        if (options.ClearLegendBorderColor)
+        {
+            chart.LegendBorderColor = null;
+            chart.LegendBorderThemeColor = null;
+        }
         if (options.LegendTextColor is not null)
         {
             chart.LegendTextColor = options.LegendTextColor;

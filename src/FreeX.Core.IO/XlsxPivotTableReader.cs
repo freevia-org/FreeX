@@ -192,6 +192,7 @@ internal static partial class XlsxPivotTableReader
             return false;
         }
 
+        targetReference = IncludeReportFilterArea(targetReference, location!, root.Element(workbookNs + "pageFields"));
         var cacheId = cacheIdAttribute.Value;
         pivotCachesById.TryGetValue(cacheId, out var pivotCache);
         var pivotFieldsElement = root.Element(workbookNs + "pivotFields");
@@ -253,9 +254,11 @@ internal static partial class XlsxPivotTableReader
             // OOXML CT_pivotTableDefinition spells grand-total visibility as rowGrandTotals / colGrandTotals
             // (both default true). Older FreeX saves used the non-schema showRowGrandTotals /
             // showColumnGrandTotals / showGrandTotals names, so fall back to those for backward compatibility.
-            ReadGrandTotal(root, "rowGrandTotals", "showRowGrandTotals") || ReadGrandTotal(root, "colGrandTotals", "showColumnGrandTotals"),
-            ReadGrandTotal(root, "rowGrandTotals", "showRowGrandTotals"),
-            ReadGrandTotal(root, "colGrandTotals", "showColumnGrandTotals"),
+            // OOXML rowGrandTotals is the Grand Total row at the bottom (FreeX ShowColumnGrandTotals) and
+            // colGrandTotals the Grand Total column at the right (FreeX ShowRowGrandTotals), as Excel writes them.
+            ReadGrandTotal(root, "colGrandTotals", "showRowGrandTotals") || ReadGrandTotal(root, "rowGrandTotals", "showColumnGrandTotals"),
+            ReadGrandTotal(root, "colGrandTotals", "showRowGrandTotals"),
+            ReadGrandTotal(root, "rowGrandTotals", "showColumnGrandTotals"),
             // R60-io-pivot-layout-6-1: the real OOXML wire format is the per-field x14 fillDownLabels
             // extension (read off whichever pivotField is actually on the row/col axis, same field
             // FindFirstPivotFieldElement resolves for subtotalTop below); prefer that, then fall back to
@@ -415,4 +418,29 @@ internal static partial class XlsxPivotTableReader
         return XlsxXmlAttributeReader.ReadBoolAttribute(root, "showGrandTotals", defaultValue: true);
     }
 
+
+    /// <summary>
+    /// Excel's location ref covers the report body only; its Filters area (rowPageCount rows) sits
+    /// above it with one blank row between. FreeX's TargetRange starts at the Filters area, so widen
+    /// the reference upward to match (so a refresh keeps the report where Excel shows it). Files
+    /// without rowPageCount (older FreeX saves, whose location already included the area) are left
+    /// as they are.
+    /// </summary>
+    internal static string IncludeReportFilterArea(string targetReference, XElement location, XElement? pageFields)
+    {
+        var rowPageCount = XlsxXmlAttributeReader.ReadIntAttribute(location, "rowPageCount") ?? 0;
+        if (rowPageCount <= 0 || pageFields is null || !pageFields.Elements().Any())
+            return targetReference;
+
+        var parts = targetReference.Split(':');
+        if (!CellAddress.TryParse(parts[0], default, out var start))
+            return targetReference;
+
+        var shift = (uint)rowPageCount + 1;
+        if (start.Row <= shift)
+            return targetReference;
+
+        var widenedStart = CellAddress.NumberToColumnName(start.Col) + (start.Row - shift).ToString(System.Globalization.CultureInfo.InvariantCulture);
+        return $"{widenedStart}:{parts[^1]}";
+    }
 }

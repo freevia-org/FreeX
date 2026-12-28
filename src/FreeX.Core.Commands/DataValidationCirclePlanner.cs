@@ -4,9 +4,9 @@ namespace FreeX.Core.Commands;
 
 public static class DataValidationCirclePlanner
 {
-    public static IReadOnlyList<CellAddress> FindInvalidDataCells(Workbook workbook, Sheet sheet)
+    public static IReadOnlyList<CellAddress> FindInvalidDataCells(Workbook workbook, Sheet sheet, int maximumCount = int.MaxValue)
     {
-        if (sheet.DataValidations.Count == 0 || sheet.CellCount == 0)
+        if (maximumCount <= 0 || sheet.DataValidations.Count == 0 || sheet.CellCount == 0)
             return [];
 
         var invalidCells = new List<CellAddress>();
@@ -19,6 +19,8 @@ public static class DataValidationCirclePlanner
                     continue;
 
                 invalidCells.Add(address);
+                if (invalidCells.Count == maximumCount)
+                    return invalidCells;
                 break;
             }
         }

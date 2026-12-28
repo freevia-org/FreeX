@@ -5,6 +5,32 @@ namespace FreeX.App.Services.Tests;
 
 public sealed class WorkbookValidationCircleWorkflowTests
 {
+    [Theory]
+    [InlineData(254, 254, false)]
+    [InlineData(255, 255, false)]
+    [InlineData(256, 255, true)]
+    [InlineData(300, 255, true)]
+    public void CircleInvalidData_LimitsCirclesAndReportsAdditionalFailures(int invalidCount, int expectedCount, bool hasAdditional)
+    {
+        var workbook = new Workbook("Book");
+        var sheet = workbook.AddSheet("Sheet1");
+        var first = new CellAddress(sheet.Id, 1, 1);
+        var last = new CellAddress(sheet.Id, (uint)invalidCount, 1);
+        sheet.DataValidations.Add(new DataValidation
+        {
+            AppliesTo = new GridRange(first, last), Type = DvType.WholeNumber,
+            Operator = DvOperator.Between, Formula1 = "1", Formula2 = "10"
+        });
+        for (uint row = 1; row <= invalidCount; row++)
+            sheet.SetCell(new CellAddress(sheet.Id, row, 1), new NumberValue(50));
+
+        var result = WorkbookValidationCircleWorkflow.CircleInvalidData(workbook, sheet);
+
+        result.Cells.Should().HaveCount(expectedCount);
+        sheet.ValidationCircleCells.Should().HaveCount(expectedCount);
+        result.HasAdditionalInvalidCells.Should().Be(hasAdditional);
+    }
+
     [Fact]
     public void CircleInvalidData_OwnsPerSheetStateAndReturnsFirstInvalidCell()
     {

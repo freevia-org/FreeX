@@ -29,10 +29,24 @@ public partial class MainWindow
 
     private void OpenChartElementFormatDialog(ChartModel chart, ChartElementRef element)
     {
+        if (element.Kind == ChartElementKind.Legend)
+        {
+            var dialog = new ChartAreaLegendDialog(chart, legendOnly: true) { Owner = this };
+            if (dialog.ShowDialog() == true)
+                ApplyChartLayoutDialogResult(ChartElementCommandPlanner.Describe(element)
+                    .Resolve(UiText.Get, UiText.Format), chart, ChartAreaFormatPlanner.PlanLegend(chart, dialog.Result));
+            return;
+        }
+
         switch (ChartElementCommandPlanner.GetFormatTarget(chart, element))
         {
             case ChartElementFormatTarget.ChartTitles:
-                ChartTitlesBtn_Click(this, new RoutedEventArgs());
+                if (element.Kind == ChartElementKind.SecondaryAxisTitle)
+                    ShowChartSecondaryAxisTitleDialog(chart, element);
+                else if (element.Kind is ChartElementKind.ChartTitle or ChartElementKind.CategoryAxisTitle or ChartElementKind.ValueAxisTitle)
+                    ShowChartPrimaryTitleDialog(chart, element);
+                else
+                    ChartTitlesBtn_Click(this, new RoutedEventArgs());
                 break;
             case ChartElementFormatTarget.XAxis:
                 ShowChartAxisFormatDialog(useXAxis: true);
@@ -57,6 +71,15 @@ public partial class MainWindow
                         if (TryExecuteCommand(command, UiText.Get("ChartPointFormat_Title"), out _))
                             UpdateViewport();
                     }
+                }
+                break;
+            case ChartElementFormatTarget.SurfaceBand:
+                if (element.BandIndex >= 0)
+                {
+                    var dialog = new ChartSurfaceBandFormatDialog(chart, element) { Owner = this };
+                    if (dialog.ShowDialog() == true && dialog.Result is { } options)
+                        ApplyChartLayoutDialogResult(ChartElementCommandPlanner.Describe(element)
+                            .Resolve(UiText.Get, UiText.Format), chart, options);
                 }
                 break;
             case ChartElementFormatTarget.DataLabels:

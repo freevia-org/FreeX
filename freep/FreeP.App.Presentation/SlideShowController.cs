@@ -184,7 +184,7 @@ public sealed class SlideShowController
         if (_zoomReturnStack.Count > 0)
         {
             var returnPoint = _zoomReturnStack.Pop();
-            GoToSlide(returnPoint.SlideIndex);
+            RestoreZoomParent(returnPoint);
             return new AdvanceResult.NavigateToSlide(
                 returnPoint.SlideIndex,
                 _slides[returnPoint.SlideIndex],
@@ -217,7 +217,7 @@ public sealed class SlideShowController
         if (_zoomReturnStack.Count > 0)
         {
             var returnPoint = _zoomReturnStack.Pop();
-            GoToSlide(returnPoint.SlideIndex);
+            RestoreZoomParent(returnPoint);
             return new BackResult.NavigateToSlide(
                 returnPoint.SlideIndex,
                 _slides[returnPoint.SlideIndex],
@@ -288,7 +288,12 @@ public sealed class SlideShowController
             _zoomReturnStack.Push(new ZoomReturnPoint(
                 CurrentSlideIndex,
                 transitionDurationMs,
-                showBackground));
+                showBackground,
+                PendingStepIndex,
+                new Dictionary<uint, int>(_triggerStepCursors),
+                _currentSteps,
+                _authoredWordFadeSteps,
+                _materializedWordFades));
         }
 
         GoToSlide(targetIndex);
@@ -297,10 +302,26 @@ public sealed class SlideShowController
     /// <summary>Clears any active Zoom return path before an unrelated direct jump.</summary>
     public void ClearZoomReturnPath() => _zoomReturnStack.Clear();
 
+    private void RestoreZoomParent(ZoomReturnPoint point)
+    {
+        GoToSlide(point.SlideIndex);
+        _currentSteps = point.Steps;
+        _authoredWordFadeSteps = point.AuthoredWordFadeSteps;
+        _materializedWordFades = point.MaterializedWordFades;
+        PendingStepIndex = point.PendingStepIndex;
+        foreach (var (shapeId, cursor) in point.TriggerCursors)
+            _triggerStepCursors[shapeId] = cursor;
+    }
+
     private sealed record ZoomReturnPoint(
         int SlideIndex,
         int? TransitionDurationMs,
-        bool ShowBackground);
+        bool ShowBackground,
+        int PendingStepIndex,
+        IReadOnlyDictionary<uint, int> TriggerCursors,
+        IReadOnlyList<AnimationStep> Steps,
+        IReadOnlyList<AnimationStep>? AuthoredWordFadeSteps,
+        IReadOnlySet<ShapeAnimation> MaterializedWordFades);
 
     /// <summary>
     /// Starts the current slide's animation sequence at a selected flat animation

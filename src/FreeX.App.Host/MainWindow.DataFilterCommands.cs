@@ -259,20 +259,48 @@ public partial class MainWindow
             }
         }
 
+        // A range picker can navigate to another sheet. Keep the validation target
+        // separate from the sheet currently supplying the picked reference.
+        var targetSheetId = _currentSheetId;
+        var targetSheetName = sheet?.Name;
+        var targetSelection = new WorksheetSelectionSnapshot(
+            _selectionAnchor ?? range.Start,
+            _selectionCursor ?? range.End,
+            range,
+            SheetGrid.SelectedRanges?.ToArray());
+        var targetGroup = _groupedSheetIds.ToArray();
+        var targetGroupAnchor = _sheetGroupAnchor;
         DataValidationDialog? dlg = null;
-        dlg = new DataValidationDialog(existingRule, request => ApplyDataValidationRangeSelection(dlg, request))
+        dlg = new DataValidationDialog(existingRule, request => ApplyDataValidationRangeSelection(dlg, request, targetSheetName))
         {
             Owner = this,
             SelectionSource = DataValidationService.FormatListSourceRange(range, sheet?.Name, sheet?.Name)
         };
-        if (dlg.ShowDialog() != true && !dlg.Accepted) return;
+        var dialogResult = dlg.ShowDialog();
+        if (_currentSheetId != targetSheetId || !Equals(SheetGrid.SelectedRange, range))
+        {
+            SelectSingleSheetTab(targetSheetId);
+            _groupedSheetIds.Clear();
+            foreach (var sheetId in targetGroup)
+                _groupedSheetIds.Add(sheetId);
+            _sheetGroupAnchor = targetGroupAnchor;
+            UpdateViewport();
+            ApplyWorksheetSelectionSnapshot(targetSelection);
+            RefreshSheetTabs();
+        }
+        if (dialogResult != true && !dlg.Accepted) return;
 
         if (dlg.ClearRequested)
         {
-            if (!TryExecuteRepeatableCurrentSelectionRangesCommand(
+            var cleared = dlg.ApplyToSameSettings && existingRule is not null
+                ? TryExecuteRepeatableGroupedSheetCommand(
+                    "Clear Data Validation",
+                    sheetId => CreateClearMatchingDataValidationCommand(sheetId, range, existingRule))
+                : TryExecuteRepeatableCurrentSelectionRangesCommand(
                     "Clear Data Validation",
                     range,
-                    (sheetId, currentRange) => new ClearDataValidationCommand(sheetId, currentRange)))
+                    (sheetId, currentRange) => new ClearDataValidationCommand(sheetId, currentRange));
+            if (!cleared)
                 return;
 
             UpdateViewport();
@@ -312,9 +340,34 @@ public partial class MainWindow
         UpdateViewport();
     }
 
+    private IWorkbookCommand CreateClearMatchingDataValidationCommand(
+        SheetId sheetId, GridRange range, DataValidation existingRule)
+    {
+        var commands = new List<IWorkbookCommand>
+        {
+            SelectionStyleCommandPlanner.CreateRangeCommand(
+                [sheetId], GetCurrentSelectionRanges(range),
+                (id, selectedRange) => new ClearDataValidationCommand(id, selectedRange),
+                "Clear Data Validation")
+        };
+
+        if (_workbook.GetSheet(sheetId) is { } sheet)
+        {
+            foreach (var candidate in sheet.DataValidations.Where(rule => rule.HasSameSettings(existingRule)))
+            {
+                commands.Add(new ClearDataValidationCommand(sheetId, candidate.AppliesTo));
+                foreach (var additional in candidate.AdditionalRanges)
+                    commands.Add(new ClearDataValidationCommand(sheetId, additional));
+            }
+        }
+
+        return new CompositeWorkbookCommand("Clear Data Validation", commands);
+    }
+
     private void ApplyDataValidationRangeSelection(
         DataValidationDialog? dialog,
-        DataValidationRangeSelectionRequest request)
+        DataValidationRangeSelectionRequest request,
+        string? targetSheetName)
     {
         if (dialog is null)
             return;
@@ -328,7 +381,7 @@ public partial class MainWindow
                 var formulaText = DataValidationService.FormatListSourceRange(
                     selectedRange,
                     sheet?.Name,
-                    sheet?.Name);
+                    targetSheetName);
                 dialog.ApplyRangeSelection(request.Target, formulaText);
             });
     }

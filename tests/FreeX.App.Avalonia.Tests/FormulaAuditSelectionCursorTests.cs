@@ -59,7 +59,7 @@ public sealed class FormulaAuditSelectionCursorTests
             var anchor = new CellAddress(id, 4, 4);
             var cursor = new CellAddress(id, 2, 2);
             session.SelectCell(anchor);
-            Invoke(window, "AddOrExtendKeyboardSelection", cursor, true);
+            Invoke(window, "AddOrExtendDisjointSelection", cursor, true);
             Invoke(window, "SelectCell", anchor);
             Invoke(window, "SelectFormulaAuditCells", false, false);
             session.SelectedRanges.Should().Contain(range => range.Contains(new CellAddress(id, 3, 3)));
@@ -83,7 +83,7 @@ public sealed class FormulaAuditSelectionCursorTests
             var anchor = new CellAddress(id, 4, 4);
             var cursor = new CellAddress(id, 2, 2);
             session.SelectCell(anchor);
-            Invoke(window, "AddOrExtendKeyboardSelection", cursor, true);
+            Invoke(window, "AddOrExtendDisjointSelection", cursor, true);
             Invoke(window, "CycleSelectionCorner");
             var corner = session.ActiveCell;
             corner.Should().NotBe(cursor);

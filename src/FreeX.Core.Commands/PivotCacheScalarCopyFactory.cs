@@ -41,5 +41,6 @@ internal static class PivotCacheScalarCopyFactory
             RefreshedBy = original.RefreshedBy,
             RefreshedDateIso = original.RefreshedDateIso,
             RawRecordsXml = original.RawRecordsXml,
+            RefreshedSinceLoad = original.RefreshedSinceLoad,
         };
 }

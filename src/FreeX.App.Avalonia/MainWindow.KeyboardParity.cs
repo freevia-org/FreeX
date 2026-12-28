@@ -202,6 +202,21 @@ public sealed partial class MainWindow
         if (TryHandleFocusedEditorShortcut(args))
             return true;
 
+        // Shift+Backspace collapses the worksheet selection without clearing a cell.
+        // Leave selected drawing objects alone, as for plain Backspace.
+        if (args.Key == Key.Back && args.KeyModifiers == KeyModifiers.Shift && !IsTextEditingEventSource(args))
+        {
+            args.Handled = true;
+            if ((_selectedDrawingObjectKind is null || _selectedDrawingObjectId is null) && TryCommitPendingFormulaEdit())
+            {
+                ClearSelectionExtensionState();
+                var active = _session.ActiveCell;
+                _session.SelectAnchoredRange(active, active);
+                RefreshShell(UiText.Get("MainLoc_Ready"));
+            }
+            return true;
+        }
+
         // Mac Excel uses Cmd+Option+arrows for the corresponding outside edge.
         if (!IsTextEditingEventSource(args) &&
             GetMacBorderPreset(OperatingSystem.IsMacOS(), args.Key, args.KeyModifiers) is { } borderPreset)
@@ -631,7 +646,7 @@ public sealed partial class MainWindow
         RefreshShell(UiText.Get(ExcelSelectionModePlanner.StatusBarModeResourceKey(next)));
     }
 
-    private void AddOrExtendKeyboardSelection(CellAddress target, bool extendSelection)
+    private void AddOrExtendDisjointSelection(CellAddress target, bool extendSelection)
     {
         var sheet = _session.ActiveSheet;
         var primaryRange = _session.SelectedRange;

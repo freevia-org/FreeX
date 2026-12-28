@@ -6,6 +6,34 @@ namespace FreeX.App.Host.Tests;
 public sealed class ChartCommandSourceTests
 {
     [Fact]
+    public void PrimaryTitleMoreOptions_UsesTheSelectedTitleEditor()
+    {
+        var selection = ReadHostSourceFile("MainWindow.ChartElementSelection.cs");
+        var commands = ReadHostSourceFile("MainWindow.ChartCommands.cs");
+        selection.Should().Contain("ShowChartPrimaryTitleDialog(chart, element)");
+        var start = commands.IndexOf("private void ShowChartPrimaryTitleDialog(", StringComparison.Ordinal);
+        start.Should().BeGreaterThanOrEqualTo(0);
+        var end = commands.IndexOf("private void ShowChartSecondaryAxisTitleDialog(", start, StringComparison.Ordinal);
+        end.Should().BeGreaterThan(start);
+        var editor = commands[start..end];
+        editor.Should().Contain("ChartElementCommandPlanner.IsHorizontalAxis(chart, element.Kind)");
+        editor.Should().Contain("ChartFormatPanePlanner.Build(chart, element)");
+        editor.Should().Contain("ChartFormatPanePlanner.Plan(chart, element, ChartFormatPanePlanner.RowText, dialog.Result.Text)");
+        editor.Should().Contain("dialog.Result.Text == current");
+    }
+
+    [Fact]
+    public void SecondaryAxisTitleMoreOptions_OpensTheSelectedTitleEditor()
+    {
+        var selection = ReadHostSourceFile("MainWindow.ChartElementSelection.cs");
+        var commands = ReadHostSourceFile("MainWindow.ChartCommands.cs");
+        selection.Should().Contain("element.Kind == ChartElementKind.SecondaryAxisTitle");
+        selection.Should().Contain("ShowChartSecondaryAxisTitleDialog(chart, element)");
+        commands.Should().Contain("new TextEntryDialog(title, title, chart.SecondaryAxisTitle, \"ChartSecondaryAxisTitleTextBox\")");
+        commands.Should().Contain("ChartFormatPanePlanner.Plan(chart, element, ChartFormatPanePlanner.RowText, dialog.Result.Text)");
+    }
+
+    [Fact]
     public void WpfErrorBarsDialog_StagesAndAppliesIndependentAxes()
     {
         var dialog = ReadHostSourceFile("ChartErrorBarsDialog.cs");

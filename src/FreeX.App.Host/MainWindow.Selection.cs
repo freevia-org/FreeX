@@ -926,6 +926,13 @@ public partial class MainWindow
             return;
         }
 
+        if (e.Key is Key.Up or Key.Down or Key.Left or Key.Right &&
+            TryScrollWorksheetWithScrollLock(e.Key, Keyboard.Modifiers, Keyboard.IsKeyToggled(Key.Scroll)))
+        {
+            e.Handled = true;
+            return;
+        }
+
         if (SheetGrid.SelectedRange == null) return;
 
         bool shiftHeld = (Keyboard.Modifiers & ModifierKeys.Shift) != 0;
@@ -1214,13 +1221,33 @@ public partial class MainWindow
         if (SheetGrid.SelectedRange is not { } range)
             return;
 
-        var currentCorner = _selectionCursor ?? _selectionAnchor ?? range.Start;
+        // The cursor is the moving end of an extended selection, which can differ from
+        // the active cell. Ctrl+Period must advance from the active cell itself.
+        var currentCorner = GetActiveSelectionCell() ?? range.Start;
         var nextCorner = SelectionCornerNavigator.GetNextCorner(range, currentCorner);
+        var cycleCornerSheet = _workbook.GetSheet(_currentSheetId);
+        if (cycleCornerSheet is { IsProtected: true })
+        {
+            // Ctrl+Period must not move the active cell onto a locked corner when
+            // the sheet only permits selecting unlocked cells. Try each corner once.
+            var candidate = nextCorner;
+            while (!CommandGuards.CanSelectCell(_workbook, cycleCornerSheet, candidate))
+            {
+                candidate = SelectionCornerNavigator.GetNextCorner(range, candidate);
+                if (candidate == nextCorner)
+                    return;
+            }
+            nextCorner = candidate;
+        }
         _selectionAnchor = nextCorner;
         _selectionCursor = nextCorner;
+        if (cycleCornerSheet is not null)
+        {
+            cycleCornerSheet.ActiveRow = nextCorner.Row;
+            cycleCornerSheet.ActiveCol = nextCorner.Col;
+        }
         SheetGrid.SelectedRange = range;
         CellAddressBox.Text = FormatRangeReference(range.Start, range.End);
-        var cycleCornerSheet = _workbook.GetSheet(_currentSheetId);
         SetFormulaBarSelectionText(FormatFormulaBarText(
             SpreadsheetDisplayFormatter.ResolveFormulaBarDisplayCell(cycleCornerSheet, cycleCornerSheet?.GetCell(nextCorner), nextCorner),
             nextCorner));

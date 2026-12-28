@@ -35,8 +35,26 @@ public static class DocumentTableConversionMutationPlanner
             paragraphs.Add(paragraph);
         }
 
-        var table = TextTableConvert.TextToTable(paragraphs, delimiter);
-        return new DocumentBlockReplacementPlan(first, last - first + 1, [table]);
+        var replacement = new List<Block>();
+        var group = new List<Paragraph>();
+        foreach (var paragraph in paragraphs)
+        {
+            group.Add(paragraph);
+            if (paragraph.SectionBreak is null)
+                continue;
+
+            replacement.Add(TextTableConvert.TextToTable(group, delimiter));
+            // A section break must remain a body paragraph between the resulting tables.
+            var boundary = new Paragraph
+            {
+                SectionBreak = DocumentModelCloner.CloneParagraph(paragraph, RevisionClonePolicy.Preserve).SectionBreak
+            };
+            replacement.Add(boundary);
+            group.Clear();
+        }
+        if (group.Count > 0)
+            replacement.Add(TextTableConvert.TextToTable(group, delimiter));
+        return new DocumentBlockReplacementPlan(first, last - first + 1, replacement);
     }
 
     public static DocumentBlockReplacementPlan? PlanTableToText(
