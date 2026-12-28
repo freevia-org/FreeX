@@ -27,7 +27,14 @@ public sealed partial class FormulaEvaluator
     {
         // Propagate errors
         if (left is ErrorValue errL) return errL;
-        if (right is ErrorValue errR) return errR;
+        if (right is ErrorValue errR)
+        {
+            // Excel (COM-verified) converts an arithmetic operator's left operand before it looks at
+            // the right one: ="t"+NA() and ="t"*(1/0) are #VALUE!, while ="t"&NA() is #N/A.
+            if (IsArithmeticOperator(node.Operator) && left is TextValue && !TryCoerceToNumberValue(left, out _))
+                return ErrorValue.Value;
+            return errR;
+        }
 
         // A parenthesized-union (multi-area) reference used directly as a scalar/concat/compare
         // operand is not something Excel can reduce -- Excel returns #VALUE! for e.g.

@@ -7,11 +7,33 @@ namespace FreeW.Core.IO.Tests;
 public class DocxRoundTripTests
 {
     [Theory]
+    [InlineData("arabicAbjad", null)]
+    [InlineData("custom", "000")]
+    [InlineData("decimal", "0000")]
+    public void UnrecognizedNoteFormats_PreserveOriginalTokenAndPattern(string token, string? pattern)
+    {
+        var document = TextDocument.CreateEmpty();
+        var source = new NoteNumberFormatSource(token, pattern);
+        document.FootnoteNumbering.SetFormatSource(source);
+        ((Paragraph)document.Blocks[0]).SectionBreak = new Section(new PageSettings
+        {
+            EndnoteNumbering = new SectionNoteNumbering(NoteNumberFormat.Unrecognized) { FormatSource = source }
+        });
+        var copy = RoundTrip(document);
+        copy.FootnoteNumbering.FormatSource.Should().Be(source);
+        copy.Sections[0].Page.EndnoteNumbering!.FormatSource.Should().Be(source);
+        copy.Sections[0].Page.EndnoteNumbering!.Resolve(copy.EndnoteNumbering).FormatSource.Should().Be(source);
+    }
+
+    [Theory]
     [InlineData(NoteNumberFormat.DecimalZero, "decimalZero")]
     [InlineData(NoteNumberFormat.Hex, "hex")]
     [InlineData(NoteNumberFormat.Ordinal, "ordinal")]
     [InlineData(NoteNumberFormat.NumberInDash, "numberInDash")]
     [InlineData(NoteNumberFormat.None, "none")]
+    [InlineData(NoteNumberFormat.DecimalFullWidth, "decimalFullWidth")]
+    [InlineData(NoteNumberFormat.HindiNumbers, "hindiNumbers")]
+    [InlineData(NoteNumberFormat.ThaiNumbers, "thaiNumbers")]
     public void AdditionalNoteNumberFormats_RoundTripDocumentAndSectionValues(NoteNumberFormat format, string token)
     {
         var document = TextDocument.CreateEmpty();
