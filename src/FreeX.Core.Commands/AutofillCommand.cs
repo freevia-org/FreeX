@@ -174,6 +174,8 @@ public sealed class AutofillCommand : IWorkbookCommand, IEstimatesMemory
         }
         if (CommandGuards.RejectIfSplitsArray(sheet, _fillRange.AllCells(), allowDynamicSpillMemberWrite: true) is { } splitsArrayRejection)
             return splitsArrayRejection;
+        if (CommandGuards.RejectIfWritesIntoPivot(sheet, _fillRange.AllCells().Where(cell => !_sourceRange.Contains(cell))) is { } pivotRejection)
+            return pivotRejection;
 
         var sourceAddr = GetSourceEdgeAddress(plan);
         var sourceCell = GetFillSourceCell(sheet, sourceAddr);
@@ -412,6 +414,8 @@ public sealed class AutofillCommand : IWorkbookCommand, IEstimatesMemory
         }
         if (CommandGuards.RejectIfSplitsArray(sheet, _fillRange.AllCells(), allowDynamicSpillMemberWrite: true) is { } splitsArrayRejection)
             return splitsArrayRejection;
+        if (CommandGuards.RejectIfWritesIntoPivot(sheet, _fillRange.AllCells().Where(cell => !_sourceRange.Contains(cell))) is { } pivotRejection)
+            return pivotRejection;
 
         var capacity = GetFillCellCapacity();
         _snapshot = new List<(CellAddress Addr, Cell? OldCell, StyleId? OldStyleOnly)>(capacity);
@@ -513,6 +517,8 @@ public sealed class AutofillCommand : IWorkbookCommand, IEstimatesMemory
         }
         if (CommandGuards.RejectIfSplitsArray(sheet, _fillRange.AllCells(), allowDynamicSpillMemberWrite: true) is { } splitsArrayRejection)
             return splitsArrayRejection;
+        if (CommandGuards.RejectIfWritesIntoPivot(sheet, _fillRange.AllCells().Where(cell => !_sourceRange.Contains(cell))) is { } pivotRejection)
+            return pivotRejection;
 
         var sourceAnchor = _sourceRange.Start;
         var sourceCell = sheet.GetCell(sourceAnchor);
