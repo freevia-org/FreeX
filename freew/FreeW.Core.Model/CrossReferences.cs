@@ -102,7 +102,29 @@ public readonly record struct CrossRefTarget(
 /// <param name="InsertAs">Which aspect of the target the field shows (text/page/number/above-below).</param>
 /// <param name="Hyperlink">When true the field carries the <c>\h</c> switch (a clickable reference).</param>
 public sealed record CrossReferenceField(
-    CrossRefFieldKind Kind, string Target, CrossRefInsertAs InsertAs, bool Hyperlink);
+    CrossRefFieldKind Kind, string Target, CrossRefInsertAs InsertAs, bool Hyperlink)
+{
+    public string Instruction
+    {
+        get
+        {
+            var keyword = Kind switch
+            {
+                CrossRefFieldKind.PageRef => "PAGEREF",
+                CrossRefFieldKind.NoteRef => "NOTEREF",
+                _ => "REF"
+            };
+            var suffix = InsertAs switch
+            {
+                CrossRefInsertAs.HeadingNumber => " \\w",
+                CrossRefInsertAs.ParagraphNumber => " \\n",
+                CrossRefInsertAs.AboveBelow => " \\p",
+                _ => string.Empty
+            };
+            return keyword + " " + Target + suffix + (Hyperlink ? " \\h" : "");
+        }
+    }
+}
 
 /// <summary>Pure insertion data; the host applies the optional target bookmark through its native mutation path.</summary>
 public sealed record CrossReferenceInsertionPlan(
