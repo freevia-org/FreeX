@@ -42,8 +42,8 @@ internal static class PaginationEngine
         return document.Sections.Any(section =>
         {
             var (left, _, right, _) = PageLayout.MarginsDip(section.Page);
-            return section.Page.ColumnCount > 1 && (expansion > Math.Min(left, right)
-                || 2 * expansion > section.Page.ColumnSpacingPt * 96.0 / 72.0);
+            return MirrorColumnSafetyPlanner.HasOverlap(section.Page.ColumnCount, left * 72 / 96,
+                right * 72 / 96, section.Page.ColumnSpacingPt, expansion * 72 / 96);
         });
     }
 
@@ -630,33 +630,10 @@ internal static class PaginationEngine
         IReadOnlyList<System.Windows.Documents.Block> blocks, IReadOnlyList<int> starts,
         IReadOnlyList<FreeW.Core.Model.Block> modelBlocks)
     {
-        if (starts.Count != modelBlocks.Count || starts.Any(start => start < 0 || start >= blocks.Count))
-            return false;
-        for (var index = 1; index < starts.Count; index++)
-            if (starts[index] < starts[index - 1])
-                return false;
-        var owners = starts.Select((start, index) => (start, index))
-            .GroupBy(entry => entry.start).ToDictionary(group => group.Key, group => group.Select(entry => entry.index).ToArray());
-        for (var index = 0; index < blocks.Count; index++)
-        {
-            owners.TryGetValue(index, out var mapped);
-            if (blocks[index] is System.Windows.Documents.List list)
-            {
-                if (mapped is null || mapped.Length != list.ListItems.Count
-                    || mapped.Any(owner => modelBlocks[owner] is not FreeW.Core.Model.Paragraph
-                        { Formatting.ListKind: not ListKind.None }))
-                    return false;
-            }
-            else if (mapped is { Length: > 1 })
-                return false;
-            else if (mapped is { Length: 1 }
-                && modelBlocks[mapped[0]] is FreeW.Core.Model.Paragraph { Formatting.ListKind: not ListKind.None } paragraph
-                && !(paragraph.Formatting.ListKind == ListKind.MultiLevel
-                    && string.Equals(paragraph.StyleId, "Heading1", StringComparison.OrdinalIgnoreCase)
-                    && blocks[index] is System.Windows.Documents.Paragraph))
-                return false;
-        }
-        return true;
+        var shapes = blocks.Select(block => new MirrorRenderedBlock(
+            block is System.Windows.Documents.List list ? list.ListItems.Count : null,
+            block is System.Windows.Documents.Paragraph)).ToArray();
+        return MirrorColumnSafetyPlanner.IsSafeListMapping(shapes, starts, modelBlocks);
     }
 
     private sealed class UnsupportedMirrorPrintException(string message) : Exception(message) { }
