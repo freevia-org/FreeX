@@ -10,6 +10,7 @@ public sealed class PrintPlatformDedupSourceTests
         var root = FindWorkspaceRoot();
         var freeP = Read(root, "freep", "FreeP.App.Recording.Windows", "WindowsNativePrintHandoff.cs");
         var freePAvalonia = Read(root, "freep", "FreeP.App.Avalonia", "MainWindow.cs");
+        var preparation = Read(root, "freep", "FreeP.App.Presentation", "PresentationPortablePrintPreparation.cs");
         var sharedService = Read(root, "shared", "Free.Shared.AppServices.Windows", "WindowsPrintService.cs");
         var selector = Read(
             root,
@@ -34,7 +35,12 @@ public sealed class PrintPlatformDedupSourceTests
         freePAvalonia.Should().Contain("IPlatformPrintService");
         freePAvalonia.Should().Contain("PlatformPrintServiceSelector.Select(");
         freePAvalonia.Should().Contain("new WindowsPrintService(");
-        freePAvalonia.Should().Contain("new PortablePrintSubmissionWorkflow(_printService)");
+        freePAvalonia.Should().Contain("new PortablePrintSubmissionWorkflow(new PresentationPreparedPrintService(_printService))");
+        freePAvalonia.Should().Contain("PresentationPortablePrintPreparation.Prepare(");
+        preparation.Should().Contain("PresentationPreparedPrintService(IPlatformPrintService backend)");
+        preparation.Should().Contain("PrintRangeAndOrientationHandling.PreparedPdf");
+        preparation.Should().Contain("backend.DiscoverAsync(cancellationToken)");
+        preparation.Should().Contain("backend.SubmitAsync(pdfPath, selection, cancellationToken)");
         freePAvalonia.Should().Contain("_portablePrintWorkflow.ExecuteAsync(");
         freePAvalonia.Should().NotContain("_printService.SubmitAsync(");
         freePAvalonia.Should().NotContain("TemporaryFileLease.Create(\"freep-print-");

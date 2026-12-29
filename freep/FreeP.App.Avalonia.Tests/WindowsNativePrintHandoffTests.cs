@@ -31,8 +31,16 @@ public sealed class WindowsNativePrintHandoffTests
         var source = File.ReadAllText(Path.Combine(repo, "freep", "FreeP.App.Avalonia", "MainWindow.cs"));
 
         source.Should().Contain("PresentationPrintOutputPackageExecutor.ValidatePackage(package)");
-        source.IndexOf("ValidatePackage(package)", StringComparison.Ordinal).Should().BeLessThan(
-            source.IndexOf("await output.WriteAsync(package!.Bytes", StringComparison.Ordinal));
+        source.Should().Contain("if (!validation.IsValid)");
+        source.Should().Contain("throw new InvalidDataException(packageFailureMessage)");
+        source.Should().Contain("return package.Bytes;");
+        source.Should().Contain("await output.WriteAsync(bytes, token)");
+        var validation = source.IndexOf("ValidatePackage(package)", StringComparison.Ordinal);
+        var bytes = source.IndexOf("return package.Bytes;", StringComparison.Ordinal);
+        var write = source.IndexOf("await output.WriteAsync(bytes, token)", StringComparison.Ordinal);
+        validation.Should().BeGreaterThanOrEqualTo(0);
+        bytes.Should().BeGreaterThan(validation);
+        write.Should().BeGreaterThan(bytes);
         source.Should().Contain("_portablePrintWorkflow.ExecuteAsync(");
         source.Should().NotContain("_printService.SubmitAsync(");
     }

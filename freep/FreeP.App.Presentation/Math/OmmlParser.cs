@@ -20,6 +20,7 @@ public static class OmmlParser
 {
     private static readonly XNamespace M  = "http://schemas.openxmlformats.org/officeDocument/2006/math";
     private static readonly XNamespace A14 = "http://schemas.microsoft.com/office/drawing/2010/main";
+    private static readonly XNamespace A = "http://schemas.openxmlformats.org/drawingml/2006/main";
     private static readonly XNamespace MC  = "http://schemas.openxmlformats.org/markup-compatibility/2006";
 
     /// <summary>
@@ -527,7 +528,11 @@ public static class OmmlParser
         if (isLiteral && !hasExplicitStyle && alphabet is MathNode.MathAlphabet.Default or MathNode.MathAlphabet.Roman)
             isItalic = false;
 
-        return new MathNode.Run(text, isItalic, isBold, alphabet, isLiteral, isAlignmentPoint);
+        // DrawingML ST_TextFontSize is expressed in hundredths of a point.
+        var size = rEl.Element(A + "rPr")?.Attribute("sz")?.Value;
+        double? sizePt = int.TryParse(size, NumberStyles.Integer, CultureInfo.InvariantCulture, out var hundredths)
+            && hundredths is >= 100 and <= 400000 ? hundredths / 100.0 : null;
+        return new MathNode.Run(text, isItalic, isBold, alphabet, isLiteral, isAlignmentPoint, sizePt);
     }
 
     private static MathNode.MathAlphabet ParseMathAlphabet(string? value)
@@ -1229,7 +1234,8 @@ public static class OmmlParser
                     run.IsBold,
                     run.Alphabet,
                     run.IsLiteral,
-                    isAlignmentPoint: segmentIndex == 0 && run.IsAlignmentPoint));
+                    isAlignmentPoint: segmentIndex == 0 && run.IsAlignmentPoint,
+                    fontSizePt: run.FontSizePt));
             }
         }
     }

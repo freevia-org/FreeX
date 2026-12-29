@@ -57,14 +57,21 @@ internal static class ImportedSmartArtVisualPlanner
             if (properties is null || xfrm is null || !PlainTransform(xfrm)
                 || (preset is null) == (custom is null)
                 || properties.Elements().Any(e => e.Name != A + "xfrm" && e.Name != A + "prstGeom" && e.Name != A + "custGeom"
-                    && e.Name != A + "solidFill" && e.Name != A + "gradFill" && e.Name != A + "ln" && e.Name != A + "effectLst")
+                    && e.Name != A + "solidFill" && e.Name != A + "gradFill" && e.Name != A + "noFill" && e.Name != A + "ln" && e.Name != A + "effectLst")
                 || properties.Element(A + "effectLst")?.HasElements == true
                 || !Number(off, "x", out var x) || !Number(off, "y", out var y)
                 || !Number(size, "cx", out var w) || !Number(size, "cy", out var h) || w <= 0 || h <= 0)
                 return false;
             DrawingObjectFillPlan? gradient = null;
             string fill;
-            if (properties.Element(A + "gradFill") is { } gradientElement)
+            var noFill = properties.Element(A + "noFill") is not null;
+            if (noFill)
+            {
+                if (properties.Element(A + "solidFill") is not null || properties.Element(A + "gradFill") is not null)
+                    return false;
+                fill = "#000000";
+            }
+            else if (properties.Element(A + "gradFill") is { } gradientElement)
             {
                 if (properties.Element(A + "solidFill") is not null
                     || !TryGradient(gradientElement, theme, out gradient)) return false;
@@ -171,6 +178,7 @@ internal static class ImportedSmartArtVisualPlanner
                 fontSize, format?.Element(A + "latin")?.Attribute("typeface")?.Value)
             {
                 FillGradient = gradient,
+                NoFill = noFill,
                 BorderDashStyle = borderDash,
                 Bold = format?.Attribute("b")?.Value is "1" or "true",
                 Italic = format?.Attribute("i")?.Value is "1" or "true",
@@ -314,6 +322,14 @@ internal static class ImportedSmartArtVisualPlanner
                 return true;
             case "diamond" when Only():
                 polygon = Points((w / 2, 0), (w, h / 2), (w / 2, h), (0, h / 2));
+                return true;
+            case "parallelogram" when Only("adj"):
+            case "trapezoid" when Only("adj"):
+                // DrawingML measures the slant against the shorter side, bounded by half the width.
+                var slant = Math.Clamp(Math.Min(w, h) * Math.Clamp(Guide("adj", 0.25), 0, 1), 0, w / 2);
+                polygon = kind == "parallelogram"
+                    ? Points((slant, 0), (w, 0), (w - slant, h), (0, h))
+                    : Points((slant, 0), (w - slant, 0), (w, h), (0, h));
                 return true;
             case "chevron" when Only("adj"):
                 var inset = Math.Min(w, h) * Math.Clamp(Guide("adj", 0.5), 0, 1);

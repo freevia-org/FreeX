@@ -87,6 +87,12 @@ public sealed partial class FormulaEvaluator
             }
         }
 
+        // A zero discount base is an error even when every range cell was skipped.
+        if (rate == -1)
+        {
+            result = ErrorValue.DivByZero;
+            return true;
+        }
         result = double.IsFinite(total) ? new NumberValue(total) : ErrorValue.Num;
         return true;
     }
