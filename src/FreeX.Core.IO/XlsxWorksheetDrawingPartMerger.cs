@@ -7,7 +7,7 @@ using Free.Shared.Opc;
 
 namespace FreeX.Core.IO;
 
-internal static class XlsxWorksheetDrawingPartMerger
+internal static partial class XlsxWorksheetDrawingPartMerger
 {
     public static void Merge(ZipArchive sourceArchive, ZipArchive targetArchive)
     {
@@ -123,14 +123,20 @@ internal static class XlsxWorksheetDrawingPartMerger
                 MergeChartShadowIntoTarget(targetArchive, targetDrawingPath, context.RelNs, context.PackageRelNs);
             }
 
-            if (string.IsNullOrWhiteSpace(sourceDrawingPath) || string.IsNullOrWhiteSpace(targetDrawingPath))
-                continue;
-
             var sheet = workbook?.GetSheet(currentSheetName);
+            if (string.IsNullOrWhiteSpace(sourceDrawingPath) || string.IsNullOrWhiteSpace(targetDrawingPath))
+            {
+                if (sheet is not null && !string.IsNullOrWhiteSpace(targetDrawingPath))
+                    RestoreRetiredAnchors(sheet, targetArchive, targetDrawingPath, context.RelNs, context.PackageRelNs);
+                continue;
+            }
+
             var supersededSourceNames = sheet is not null
                 ? XlsxWorksheetDrawingObjectWriter.GetRewrittenSourceObjectNames(sheet)
                 : null;
             MergeDrawingPart(sourceArchive, targetArchive, sourceDrawingPath, targetDrawingPath, context.RelNs, context.PackageRelNs, supersededSourceNames, sheet);
+            if (sheet is not null)
+                RestoreRetiredAnchors(sheet, targetArchive, targetDrawingPath, context.RelNs, context.PackageRelNs);
         }
 
         return new XlsxWorksheetDrawingPathMap(sourceDrawingPaths, targetDrawingPaths);
@@ -305,7 +311,11 @@ internal static class XlsxWorksheetDrawingPartMerger
             {
                 var sourceObjectName = ReadFirstNonVisualPropertyName(sourceAnchor, spreadsheetDrawingNs);
                 if (sourceObjectName is not null && supersededSourceNames.Contains(sourceObjectName))
+                {
+                    if (sheet is not null && deletedSourceNames?.Contains(sourceObjectName) == true)
+                        NoteDroppedAnchor(sheet, sourceObjectName, sourceDrawingPath);
                     continue;
+                }
             }
 
             var anchorCopy = new XElement(sourceAnchor);
@@ -314,7 +324,8 @@ internal static class XlsxWorksheetDrawingPartMerger
             // is not kept at all.
             if (deletedSourceNames is { Count: > 0 } &&
                 anchorCopy.Element(spreadsheetDrawingNs + "grpSp") is { } group &&
-                !KeepGroupMembers(group, deletedSourceNames, spreadsheetDrawingNs))
+                !KeepGroupMembers(group, deletedSourceNames, spreadsheetDrawingNs,
+                    name => NoteDroppedAnchor(sheet!, name, sourceDrawingPath)))
             {
                 continue;
             }
@@ -831,7 +842,7 @@ internal static class XlsxWorksheetDrawingPartMerger
 
     // Removes the members of a group (nested groups included) whose names were deleted. Returns
     // false when the group has no member left.
-    private static bool KeepGroupMembers(XElement group, IReadOnlySet<string> deletedNames, XNamespace spreadsheetDrawingNs)
+    private static bool KeepGroupMembers(XElement group, IReadOnlySet<string> deletedNames, XNamespace spreadsheetDrawingNs, Action<string> removed)
     {
         var members = group.Elements()
             .Where(element => element.Name != spreadsheetDrawingNs + "nvGrpSpPr" && element.Name != spreadsheetDrawingNs + "grpSpPr")
@@ -840,7 +851,7 @@ internal static class XlsxWorksheetDrawingPartMerger
         {
             if (member.Name == spreadsheetDrawingNs + "grpSp")
             {
-                if (!KeepGroupMembers(member, deletedNames, spreadsheetDrawingNs))
+                if (!KeepGroupMembers(member, deletedNames, spreadsheetDrawingNs, removed))
                     member.Remove();
                 continue;
             }
@@ -849,7 +860,10 @@ internal static class XlsxWorksheetDrawingPartMerger
                 .FirstOrDefault(element => element.Name.Namespace == spreadsheetDrawingNs && element.Name.LocalName.StartsWith("nv", StringComparison.Ordinal))?
                 .Element(spreadsheetDrawingNs + "cNvPr")?.Attribute("name")?.Value;
             if (name is not null && deletedNames.Contains(name))
+            {
                 member.Remove();
+                removed(name);
+            }
         }
 
         return group.Elements().Any(element =>

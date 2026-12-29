@@ -727,16 +727,6 @@ public sealed partial class Sheet
     /// </summary>
     public List<string> DeletedSourceDrawingObjectNames { get; } = [];
 
-    /// <summary>
-    /// Goes up each time a save replaces the package that objects loaded from the file are kept
-    /// from. An object removed before such a save is no longer in that package, so undo, which
-    /// brings it back, must have the next save write it out instead of keeping it from there.
-    /// </summary>
-    public int SourcePackageVersion { get; private set; }
-
-    /// <summary>Records that a save replaced the package objects loaded from the file are kept from.</summary>
-    public void AdvanceSourcePackageVersion() => SourcePackageVersion++;
-
     /// <summary>Sparklines embedded in cells on this sheet.</summary>
     public List<SparklineModel> Sparklines { get; } = [];
 

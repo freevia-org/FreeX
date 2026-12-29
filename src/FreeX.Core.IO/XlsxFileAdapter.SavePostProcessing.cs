@@ -775,7 +775,7 @@ public sealed partial class XlsxFileAdapter
                 SourceNeedsPackageGraphNormalization = false
             });
         RememberOleSourceLocations(workbook, packageStream);
-        AdvanceSourcePackageVersions(workbook);
+        XlsxWorksheetDrawingPartMerger.CommitRetiredAnchors(workbook, sourcePackage is null ? null : sourcePackage.OpenRead);
 
         void SaveSourcePackageIndependentPostProcessingMetadata()
         {

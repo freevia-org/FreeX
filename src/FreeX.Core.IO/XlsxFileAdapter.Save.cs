@@ -134,6 +134,7 @@ public sealed partial class XlsxFileAdapter
             ? XlsxSaveDiagnostics.FullSave("no_source_package")
             : patchDiagnostics;
 
+        using var retiredAnchorSave = XlsxWorksheetDrawingPartMerger.BeginRetiredAnchorSave(workbook);
         using var xlWorkbook = new XLWorkbook();
         // F4: put ClosedXML into the workbook's date system so it writes the correct on-disk serial
         // for date cells (1904-relative when date1904="1"). Without this, ClosedXML always emits a

@@ -49,8 +49,7 @@ internal static partial class RowColumnShiftHelpers
             CaptureCrossSheetFormControlRefs(workbook, sheet),
             CaptureCrossSheetPictureRefs(workbook, sheet),
             CaptureCrossSheetSparklines(workbook, sheet),
-            [.. sheet.DeletedSourceDrawingObjectNames],
-            sheet.SourcePackageVersion);
+            [.. sheet.DeletedSourceDrawingObjectNames]);
 
     private static IReadOnlyList<StyleOnlyEntry> CaptureStyleOnlyEntries(Sheet sheet)
     {
@@ -400,18 +399,9 @@ internal static partial class RowColumnShiftHelpers
         workbook.CustomViews.AddRange(snapshot.CustomViews);
         sheet.SingleXmlCells = snapshot.SingleXmlCells;
 
-        // An object the shift removed is not in the package a save since then made, so the next
-        // save must write it out rather than keep it from there.
-        var savedSinceShift = sheet.SourcePackageVersion != snapshot.SourcePackageVersion;
-        HashSet<object>? liveObjects = savedSinceShift
-            ? new HashSet<object>([.. sheet.TextBoxes, .. sheet.DrawingShapes, .. sheet.Pictures], ReferenceEqualityComparer.Instance)
-            : null;
-
         sheet.TextBoxes.Clear();
         foreach (var entry in snapshot.TextBoxes)
         {
-            if (liveObjects is not null && !liveObjects.Contains(entry.TextBox))
-                entry.TextBox.IsSourceLoaded = false;
             entry.TextBox.Anchor = entry.Anchor;
             // R86-commands-insert-move-refadjust-5-2: undo a "move and size with cells" resize
             // (see ResizeSpanForShift) back to the exact pre-edit size, not just the pre-edit anchor.
@@ -430,8 +420,6 @@ internal static partial class RowColumnShiftHelpers
         sheet.DrawingShapes.Clear();
         foreach (var entry in snapshot.DrawingShapes)
         {
-            if (liveObjects is not null && !liveObjects.Contains(entry.Shape))
-                entry.Shape.IsSourceLoaded = false;
             entry.Shape.Anchor = entry.Anchor;
             if (entry.Position is { } shapePosition)
                 (entry.Shape.AnchorOffsetX, entry.Shape.AnchorOffsetY) = (shapePosition.OffsetX, shapePosition.OffsetY);
@@ -446,8 +434,6 @@ internal static partial class RowColumnShiftHelpers
         sheet.Pictures.Clear();
         foreach (var entry in snapshot.Pictures)
         {
-            if (liveObjects is not null && !liveObjects.Contains(entry.Picture))
-                entry.Picture.IsSourceLoaded = false;
             entry.Picture.Anchor = entry.Anchor;
             if (entry.Position is { } picturePosition)
                 (entry.Picture.AnchorOffsetX, entry.Picture.AnchorOffsetY) = (picturePosition.OffsetX, picturePosition.OffsetY);
@@ -2894,8 +2880,7 @@ internal sealed record AddressBearingStateSnapshot(
     IReadOnlyList<CrossSheetFormControlRefSnapshot> CrossSheetFormControlRefs,
     IReadOnlyList<CrossSheetPictureRefSnapshot> CrossSheetPictureRefs,
     IReadOnlyList<SparklineAddressSnapshot> CrossSheetSparklines,
-    IReadOnlyList<string> DeletedSourceDrawingObjectNames,
-    int SourcePackageVersion)
+    IReadOnlyList<string> DeletedSourceDrawingObjectNames)
 {
     private Dictionary<int, StructuredTableModel>? _structuredTablesById;
 

@@ -44,7 +44,6 @@ public sealed class DeleteDrawingObjectCommand : IWorkbookCommand, IDrawingObjec
     private OleObjectModel? _removedOleObject;
     private bool _addedOleTombstone;
     private int _removedIndex = -1;
-    private int _sourcePackageVersion;
     private string? _tombstonedName;
     private bool _applied;
 
@@ -60,7 +59,6 @@ public sealed class DeleteDrawingObjectCommand : IWorkbookCommand, IDrawingObjec
     public CommandOutcome Apply(ICommandContext ctx)
     {
         var sheet = ctx.GetSheet(_sheetId);
-        _sourcePackageVersion = sheet.SourcePackageVersion;
         return _kind switch
         {
             SelectionPaneObjectKind.Picture => ApplyPicture(sheet),
@@ -185,27 +183,12 @@ public sealed class DeleteDrawingObjectCommand : IWorkbookCommand, IDrawingObjec
         var sheet = ctx.GetSheet(_sheetId);
         var index = Math.Clamp(_removedIndex, 0, int.MaxValue);
 
-        // A save since the delete left the object out of the package it would be kept from, so the
-        // next save must write it out (as it already does for OLE objects below).
-        var savedSinceDelete = sheet.SourcePackageVersion != _sourcePackageVersion;
         if (_removedPicture is { } picture)
-        {
             InsertAt(sheet.Pictures, picture, index);
-            if (savedSinceDelete)
-                picture.IsSourceLoaded = false;
-        }
         else if (_removedTextBox is { } textBox)
-        {
             InsertAt(sheet.TextBoxes, textBox, index);
-            if (savedSinceDelete)
-                textBox.IsSourceLoaded = false;
-        }
         else if (_removedShape is { } shape)
-        {
             InsertAt(sheet.DrawingShapes, shape, index);
-            if (savedSinceDelete)
-                shape.IsSourceLoaded = false;
-        }
         else if (_removedChart is { } chart)
             InsertAt(sheet.Charts, chart, index);
         else if (_removedOleObject is { } oleObject)
@@ -233,7 +216,6 @@ public sealed class DeleteDrawingObjectCommand : IWorkbookCommand, IDrawingObjec
         _addedOleTombstone = false;
         _removedIndex = -1;
         _tombstonedName = null;
-        _sourcePackageVersion = 0;
         _applied = false;
     }
 
