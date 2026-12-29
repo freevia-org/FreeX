@@ -25,7 +25,7 @@ public class R90_ShapeColumnRowResizeCommandTests
     public void SetColumnWidthCommand_ResizesShapeAnchoredAcrossTheResizedColumn()
     {
         var (_, sheet, ctx) = Setup();
-        // Column A is 8 char-width-units (64 px @ *8), column B likewise 8 units (64 px). A
+        // Column A is 8 char-width-units (61 px in Excel's width * 7 + 5), column B likewise. A
         // rectangle anchored at B with no sub-cell offset, exactly as wide as column B, mirrors
         // the failure scenario: "insert a rectangle spanning column B".
         sheet.ColumnWidths[1] = 8;
@@ -34,21 +34,21 @@ public class R90_ShapeColumnRowResizeCommandTests
         {
             Anchor = new CellAddress(sheet.Id, 1, 2),
             AnchorOffsetX = 0,
-            Width = 64,
+            Width = 61,
             Height = 40,
         };
         sheet.DrawingShapes.Add(shape);
 
-        // Double column B's width (8 -> 16 char-width-units, i.e. 64 -> 128 px).
+        // Double column B's width (8 -> 16 char-width-units, i.e. 61 -> 117 px).
         var cmd = new SetColumnWidthCommand(sheet.Id, 2, 2, 16);
         var outcome = cmd.Apply(ctx);
 
         outcome.Success.Should().BeTrue();
-        shape.Width.Should().Be(128, "the shape's default anchor mode is Move and size with cells, so widening its whole column should widen it by the same amount");
+        shape.Width.Should().Be(117, "the shape's default anchor mode is Move and size with cells, so widening its whole column should widen it by the same amount");
 
         cmd.Revert(ctx);
 
-        shape.Width.Should().Be(64, "undo must restore the shape's pre-resize width");
+        shape.Width.Should().Be(61, "undo must restore the shape's pre-resize width");
     }
 
     [Fact]
@@ -62,7 +62,7 @@ public class R90_ShapeColumnRowResizeCommandTests
         {
             Anchor = new CellAddress(sheet.Id, 1, 1),
             AnchorOffsetX = 0,
-            Width = 64,
+            Width = 61,
             Height = 40,
         };
         sheet.DrawingShapes.Add(shape);
@@ -71,11 +71,11 @@ public class R90_ShapeColumnRowResizeCommandTests
         var outcome = cmd.Apply(ctx);
 
         outcome.Success.Should().BeTrue();
-        shape.Width.Should().Be(64, "a shape anchored in a column that wasn't resized must not change size");
+        shape.Width.Should().Be(61, "a shape anchored in a column that wasn't resized must not change size");
 
         cmd.Revert(ctx);
 
-        shape.Width.Should().Be(64);
+        shape.Width.Should().Be(61);
     }
 
     [Fact]

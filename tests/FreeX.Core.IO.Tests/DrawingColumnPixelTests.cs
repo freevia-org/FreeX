@@ -58,16 +58,56 @@ public sealed class DrawingColumnPixelTests
         Marker(anchor, "to").Should().Be((3, 0));
     }
 
+    [Theory]
+    [InlineData(20.0, 209.0)] // C becomes 145 px
+    [InlineData(0.5, 70.0)] // under one character Excel uses width * 12: 6 px
+    [InlineData(0.0, 64.0)] // hidden
+    public void ResizingAColumnUnderAShape_SizesItAsExcelDoes(double width, double expected)
+    {
+        // The shape covers B (64 px) and C (110 px): 174 px.
+        var workbook = Load(editAs: null, withExtent: false);
+        var sheet = workbook.GetSheetAt(0);
+        var shape = sheet.DrawingShapes.Single();
+        var context = new TestCommandContext(workbook);
+
+        var resize = new SetColumnWidthCommand(sheet.Id, 3, 3, width);
+        resize.Apply(context).Success.Should().BeTrue();
+        shape.Width.Should().BeApproximately(expected, 0.01);
+
+        resize.Revert(context);
+        shape.Width.Should().BeApproximately(174, 0.01);
+    }
+
+    [Fact]
+    public void ShowingAHiddenColumnAgain_RestoresTheShapesWidth()
+    {
+        // The shape covers B (64 px), C (110 px) and D (64 px): 238 px.
+        var workbook = Load(editAs: null, withExtent: false, toColumn: 4);
+        var sheet = workbook.GetSheetAt(0);
+        var shape = sheet.DrawingShapes.Single();
+        var context = new TestCommandContext(workbook);
+        var shownWidth = sheet.ColumnWidths[3];
+
+        new SetColumnWidthCommand(sheet.Id, 3, 3, 0).Apply(context).Success.Should().BeTrue();
+        shape.Width.Should().BeApproximately(128, 0.01);
+        var show = new SetColumnWidthCommand(sheet.Id, 3, 3, shownWidth);
+        show.Apply(context).Success.Should().BeTrue();
+        shape.Width.Should().BeApproximately(238, 0.01);
+
+        show.Revert(context);
+        shape.Width.Should().BeApproximately(128, 0.01);
+    }
+
     private static (int Column, long Offset) Marker(XElement anchor, string name)
     {
         var marker = anchor.Element(Xdr + name)!;
         return (int.Parse(marker.Element(Xdr + "col")!.Value), long.Parse(marker.Element(Xdr + "colOff")!.Value));
     }
 
-    private static Workbook Load(string? editAs, bool withExtent)
+    private static Workbook Load(string? editAs, bool withExtent, int toColumn = 3)
     {
         var from = withExtent ? (3, 0, 2, 0) : (1, 0, 0, 0);
-        var to = withExtent ? (4, 406400, 4, 139700) : (3, 0, 2, 0);
+        var to = withExtent ? (4, 406400, 4, 139700) : (toColumn, 0, 2, 0);
         var drawing = $"""<?xml version="1.0" encoding="UTF-8" standalone="yes"?><xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><xdr:twoCellAnchor{(editAs is null ? "" : $" editAs=\"{editAs}\"")}><xdr:from><xdr:col>{from.Item1}</xdr:col><xdr:colOff>{from.Item2}</xdr:colOff><xdr:row>{from.Item3}</xdr:row><xdr:rowOff>{from.Item4}</xdr:rowOff></xdr:from><xdr:to><xdr:col>{to.Item1}</xdr:col><xdr:colOff>{to.Item2}</xdr:colOff><xdr:row>{to.Item3}</xdr:row><xdr:rowOff>{to.Item4}</xdr:rowOff></xdr:to><xdr:sp macro="" textlink=""><xdr:nvSpPr><xdr:cNvPr id="2" name="Rectangle 1"/><xdr:cNvSpPr/></xdr:nvSpPr><xdr:spPr>{(withExtent ? """<a:xfrm><a:off x="2286000" y="381000"/><a:ext cx="1016000" cy="508000"/></a:xfrm>""" : "")}<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:sp><xdr:clientData/></xdr:twoCellAnchor></xdr:wsDr>""";
         var parts = new Dictionary<string, string>
         {
