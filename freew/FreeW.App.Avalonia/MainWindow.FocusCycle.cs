@@ -7,9 +7,12 @@ namespace FreeW.App.Avalonia;
 
 public sealed partial class MainWindow
 {
+    internal static bool IsWindowFocusCycleKey(Key key, KeyModifiers modifiers) =>
+        key == Key.F6 && modifiers is KeyModifiers.None or KeyModifiers.Shift;
+
     private bool TryCycleWindowFocus(KeyEventArgs e)
     {
-        if (e.Key != Key.F6 || e.KeyModifiers is not (KeyModifiers.None or KeyModifiers.Shift)
+        if (!IsWindowFocusCycleKey(e.Key, e.KeyModifiers)
             || FocusManager?.GetFocusedElement() is not Visual focused
             || TopLevel.GetTopLevel(focused) != this)
             return false;
@@ -21,24 +24,31 @@ public sealed partial class MainWindow
             _notesPane, _statusBar
         }.Where(region => region is { IsEffectivelyVisible: true, IsEffectivelyEnabled: true })
             .Cast<Control>().ToArray();
-        if (regions.Length == 0)
-            return false;
-
         var current = Array.FindIndex(regions, region =>
             ReferenceEquals(region, focused) || focused.GetVisualAncestors().Contains(region));
-        var direction = e.KeyModifiers == KeyModifiers.Shift ? -1 : 1;
-        var start = current < 0 ? (direction > 0 ? -1 : 0) : current;
-        for (var step = 1; step <= regions.Length; step++)
+        var moved = TryFocusNextWindowRegion(regions.Length, current, e.KeyModifiers == KeyModifiers.Shift, index =>
         {
-            var region = regions[(start + direction * step + regions.Length) % regions.Length];
+            var region = regions[index];
             var target = region.Focusable && region.IsTabStop ? region :
                 region.GetVisualDescendants().OfType<Control>().FirstOrDefault(control =>
                     control.Focusable && control.IsTabStop && control.IsEffectivelyVisible && control.IsEffectivelyEnabled);
-            if (target?.Focus(NavigationMethod.Tab) == true)
-            {
-                e.Handled = true;
+            return target?.Focus(NavigationMethod.Tab) == true;
+        });
+        if (moved)
+            e.Handled = true;
+        return moved;
+    }
+
+    internal static bool TryFocusNextWindowRegion(int count, int current, bool reverse, Func<int, bool> tryFocus)
+    {
+        if (count <= 0)
+            return false;
+        var direction = reverse ? -1 : 1;
+        var start = current < 0 ? (reverse ? 0 : -1) : current;
+        for (var step = 1; step <= count; step++)
+        {
+            if (tryFocus((start + direction * step + count) % count))
                 return true;
-            }
         }
         return false;
     }

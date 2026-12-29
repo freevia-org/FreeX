@@ -11,6 +11,8 @@ This log tracks focused functionality and rendering checks of the Avalonia FreeX
 
 ## Executed checks
 
+- Formula pointing follows worksheet navigation across hidden and filtered dimensions, merged cells and right-to-left sheets. Focused planner and Avalonia keyboard checks cover reference selection. No WPF tests ran.
+
 - Formula signature help retains the enclosing function inside plain grouping parentheses, including nested groups and calls in comma and semicolon locales.
 
 - Regional formula pointing and signature help cover comma and semicolon locales, quoted text, nested calls, and array constants.

@@ -1677,6 +1677,37 @@ public sealed class TextLayoutPlannerTests
     }
 
     [Fact]
+    public void PlanMeasuredContinuousColumnFlow_MeasuresScaledFragmentsWithoutWrappingAgain()
+    {
+        var requests = new List<TextColumnMeasurementRequest>();
+        var text = new ResolvedTextLayout
+        {
+            ColumnCount = 2,
+            ColumnSpacingDip = 10,
+            Wrap = true,
+            InsetLeftDip = 0,
+            InsetRightDip = 0,
+            InsetTopDip = 0,
+            InsetBottomDip = 0,
+            Paragraphs = new[] { Paragraph("one two three") }
+        };
+
+        var plan = TextLayoutPlanner.PlanMeasuredContinuousColumnFlow(
+            text, new LayoutRect(0, 0, 80, 100), request =>
+            {
+                requests.Add(request);
+                var value = request.Paragraph.Runs[0].Text;
+                return new TextNativeMeasurement<string>(value,
+                    request.Wrap && value.Length * 10 > request.MaxWidthDip ? 24 : 12,
+                    value.Length * 10);
+            }, _ => 0.5);
+
+        requests.Where(r => r.Phase != TextColumnMeasurementPhase.WrapProbe)
+            .Should().OnlyContain(r => !r.Wrap && r.MaxWidthDip == 0);
+        plan.Lines.Select(line => line.Placement.Y).Should().Equal(0, 12);
+    }
+
+    [Fact]
     public void WpfAndAvaloniaSlideCanvases_DelegateMeasuredTextOrchestrationAndKeepNativeDrawing()
     {
         var paragraphDispatcher = ReadWorkspaceFile(

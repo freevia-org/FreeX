@@ -152,6 +152,13 @@
   <data name="InsertChart_Data_Label" xml:space="preserve"><value>Données du graphique (première colonne = catégories, autres colonnes = valeurs des séries) :</value></data>
   <data name="InsertChart_Category_Header" xml:space="preserve"><value>Catégorie</value></data>
   <data name="InsertChart_AddRow_Label" xml:space="preserve"><value>Ajouter une ligne</value></data>
+  <data name="InsertChart_RemoveSeries_Label" xml:space="preserve"><value>Supprimer la série</value></data>
+  <data name="InsertChart_MoveSeriesLeft_Label" xml:space="preserve"><value>Déplacer la série vers la gauche</value></data>
+  <data name="InsertChart_MoveSeriesRight_Label" xml:space="preserve"><value>Déplacer la série vers la droite</value></data>
+  <data name="InsertChart_PlotAsColumns_Label" xml:space="preserve"><value>Afficher en colonnes</value></data>
+  <data name="InsertChart_PlotAsLine_Label" xml:space="preserve"><value>Afficher en courbe</value></data>
+  <data name="InsertChart_UsePrimaryAxis_Label" xml:space="preserve"><value>Utiliser l’axe principal</value></data>
+  <data name="InsertChart_UseSecondaryAxis_Label" xml:space="preserve"><value>Utiliser l’axe secondaire</value></data>
   <data name="InsertChart_RemoveRow_Label" xml:space="preserve"><value>Supprimer la ligne</value></data>
   <data name="InsertChart_EmptyRows_Validation" xml:space="preserve"><value>Saisissez au moins une ligne de données.</value></data>
   <data name="InsertChart_Type_Column" xml:space="preserve"><value>Histogramme</value></data>

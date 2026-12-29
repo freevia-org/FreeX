@@ -22,7 +22,10 @@ public sealed class ImportedSmartArtRenderingTests
                   <d:spTree>
                     <d:grpSpPr><a:xfrm><a:chOff x="0" y="0"/><a:chExt cx="1000" cy="500"/></a:xfrm></d:grpSpPr>
                     <d:sp><d:spPr><a:xfrm><a:off x="100" y="50"/><a:ext cx="400" cy="200"/></a:xfrm>
-                      <a:prstGeom prst="rect"/><a:solidFill><a:srgbClr val="123456"/></a:solidFill>
+                      <a:prstGeom prst="rect"/><a:gradFill><a:gsLst>
+                        <a:gs pos="0"><a:srgbClr val="123456"/></a:gs>
+                        <a:gs pos="100000"><a:srgbClr val="FFFFFF"/></a:gs>
+                      </a:gsLst><a:lin ang="0"/></a:gradFill>
                     </d:spPr><d:txBody><a:p><a:r><a:rPr sz="1200"/><a:t>Cached</a:t></a:r></a:p></d:txBody></d:sp>
                   </d:spTree>
                 </d:drawing>
@@ -41,7 +44,9 @@ public sealed class ImportedSmartArtRenderingTests
             using (var context = screen.Open())
                 view.Render(context);
             screen.Children.Should().NotBeEmpty();
-            var text = view.BuildPdfContent().Pages.SelectMany(page => Text(page.Ops)).ToList();
+            var pages = view.BuildPdfContent().Pages;
+            pages.SelectMany(page => page.Ops).OfType<PdfPathLinearGradient>().Should().NotBeEmpty();
+            var text = pages.SelectMany(page => Text(page.Ops)).ToList();
             text.Should().Contain("Cached");
             text.Should().NotContain("Semantic");
         });
