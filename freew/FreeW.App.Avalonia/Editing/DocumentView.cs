@@ -32729,10 +32729,19 @@ public sealed partial class DocumentView : Control
             resolved);
     }
 
-    // Resolve a document-property / date field's cached display text (page-independent fields only).
-    // Page/NumPages resolve to "1" as a sensible placeholder; the renderer recomputes paginated fields.
-    private string ResolveDocumentField(RunFieldKind kind) =>
-        ResolveLiveField(kind, string.Empty, ResolvePageNumberFieldText(), pageCount: 1);
+    // Cache PAGE in the active story's section format; pagination still resolves the live page value.
+    private string ResolveDocumentField(RunFieldKind kind)
+    {
+        if (kind == RunFieldKind.PageNumber)
+        {
+            var sectionIndex = _hfCaret is { } headerFooter
+                ? headerFooter.Target.DisplaySectionIndex
+                : CurrentPageSettingsSectionIndex();
+            var section = PageSettingsSectionResolver.Resolve(_doc, sectionIndex);
+            return DocumentFieldDisplayPlanner.ResolveFirstPageNumberText(_doc, section);
+        }
+        return ResolveLiveField(kind, string.Empty, ResolvePageNumberFieldText(), pageCount: 1);
+    }
 
     private string ResolveLiveField(
         RunFieldKind kind,
