@@ -18,6 +18,16 @@ public sealed class MacBodyNavigationTests
             DocumentView.PlanMacBodyNavigation(true, Key.Left, KeyModifiers.Meta));
         Assert.Equal(MacBodyNavigationIntent.LineEnd,
             DocumentView.PlanMacBodyNavigation(true, Key.Right, KeyModifiers.Meta | KeyModifiers.Shift));
+        Assert.Equal(MacBodyNavigationIntent.DocumentStart,
+            DocumentView.PlanMacBodyNavigation(true, Key.Up, KeyModifiers.Meta | KeyModifiers.Shift));
+        Assert.Equal(MacBodyNavigationIntent.DocumentEnd,
+            DocumentView.PlanMacBodyNavigation(true, Key.Down, KeyModifiers.Meta));
+        Assert.Equal(MacBodyNavigationIntent.None,
+            DocumentView.PlanMacBodyNavigation(false, Key.Up, KeyModifiers.Meta));
+        Assert.Equal(MacBodyNavigationIntent.None,
+            DocumentView.PlanMacBodyNavigation(true, Key.Down, KeyModifiers.Control));
+        Assert.Equal(MacBodyNavigationIntent.None,
+            DocumentView.PlanMacBodyNavigation(true, Key.Down, KeyModifiers.Meta | KeyModifiers.Alt));
         Assert.Equal(MacBodyNavigationIntent.None,
             DocumentView.PlanMacBodyNavigation(false, Key.Left, KeyModifiers.Alt));
         Assert.Equal(MacBodyNavigationIntent.None,
@@ -76,6 +86,57 @@ public sealed class MacBodyNavigationTests
             view.SetSelectionRangePublic(0, 5, 0, 5);
             Press(view, Key.Right, KeyModifiers.Meta | KeyModifiers.Shift);
             Assert.Equal(" beta", view.SelectedText);
+        });
+        Assert.True(ran);
+    }
+
+    [Theory]
+    [InlineData(Key.Up, "first\nmi")]
+    [InlineData(Key.Down, "ddle\nlast")]
+    public async Task CommandShiftVerticalArrowSelectsToDocumentEdge(Key key, string expected)
+    {
+        if (!OperatingSystem.IsMacOS()) return;
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            document.Blocks.Add(new Paragraph("first"));
+            document.Blocks.Add(new Paragraph("middle"));
+            document.Blocks.Add(new Paragraph("last"));
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.Measure(new Size(900, 4000));
+            view.SetSelectionRangePublic(1, 2, 1, 2);
+
+            Press(view, key, KeyModifiers.Meta | KeyModifiers.Shift);
+            Assert.Equal(expected, view.SelectedText);
+            Assert.Equal("first\nmiddle\nlast", document.PlainText);
+        });
+        Assert.True(ran);
+    }
+
+    [Theory]
+    [InlineData(Key.Up, Key.Down)]
+    [InlineData(Key.Down, Key.Up)]
+    public async Task CommandVerticalArrowMovesToDocumentEdge(Key key, Key opposite)
+    {
+        if (!OperatingSystem.IsMacOS()) return;
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            document.Blocks.Add(new Paragraph("first"));
+            document.Blocks.Add(new Paragraph("middle"));
+            document.Blocks.Add(new Paragraph("last"));
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.Measure(new Size(900, 4000));
+            view.SetSelectionRangePublic(1, 2, 1, 2);
+
+            Press(view, key, KeyModifiers.Meta);
+            Press(view, opposite, KeyModifiers.Meta | KeyModifiers.Shift);
+            Assert.Equal("first\nmiddle\nlast", view.SelectedText);
+            Assert.Equal("first\nmiddle\nlast", document.PlainText);
         });
         Assert.True(ran);
     }
