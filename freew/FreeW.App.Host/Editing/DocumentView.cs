@@ -8942,13 +8942,9 @@ public sealed partial class DocumentView : RichTextBox
 
     private static DoubleCollection? BuildDrawingStrokeDashArray(string? dashStyle)
     {
-        return dashStyle?.ToLowerInvariant() switch
-        {
-            "dash" => new DoubleCollection { 4, 3 },
-            "sysdot" => new DoubleCollection { 1, 2 },
-            "dashdot" => new DoubleCollection { 4, 2, 1, 2 },
-            _ => null
-        };
+        return DrawingLineDashPlanner.GetSegments(dashStyle) is { } segments
+            ? new DoubleCollection(segments)
+            : null;
     }
 
     private static void ApplyDrawingObjectEffects(

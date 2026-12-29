@@ -10,6 +10,19 @@ namespace FreeW.App.Host.Tests;
 
 public sealed class FloatingObjectRenderTests
 {
+    [Theory]
+    [InlineData("lgDashDotDot", new double[] { 8, 2, 1, 2, 1, 2 })]
+    [InlineData("sysDash", new double[] { 4, 3 })]
+    [InlineData("dot", new double[] { 1, 2 })]
+    public void Drawing_outline_uses_shared_dash_presets(string preset, double[] expected)
+    {
+        var method = typeof(DocumentView).GetMethod("BuildDrawingStrokeDashArray",
+            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
+        var segments = (DoubleCollection?)method!.Invoke(null, [preset]);
+        segments.Should().NotBeNull();
+        segments!.Should().Equal(expected);
+    }
+
     private static TextDocument DocWithFloatingShape()
     {
         var shape = new Shape(ShapeKind.Rectangle, 72, 36)

@@ -3668,7 +3668,7 @@ public sealed class DocumentViewPdfExportTests
 
             var outline = group.Ops.OfType<PdfStrokeRect>().Single();
             outline.Dash.Should().NotBeNull();
-            outline.Dash!.Segments.Should().Equal(4, 2, 1, 2);
+            outline.Dash!.Segments.Should().Equal(8, 4, 2, 4);
         }, CancellationToken.None);
 
     [Fact]
