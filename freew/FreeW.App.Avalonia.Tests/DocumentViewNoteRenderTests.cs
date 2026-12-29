@@ -1354,6 +1354,39 @@ public sealed class DocumentViewNoteRenderTests
         ran.Should().BeTrue();
     }
 
+    [Fact]
+    public async Task NestedRtlNoteReference_UsesVisualBounds()
+    {
+        var ran = await OnUiThread(() =>
+        {
+            var inner = Table.Create(1, 1);
+            var paragraph = inner.Rows[0].Cells[0].Paragraphs[0];
+            paragraph.Runs.Clear();
+            paragraph.Runs.Add(new Run("אב"));
+            paragraph.Runs.Add(new Run("א") { EndnoteId = 3 });
+            paragraph.Runs.Add(new Run("גד"));
+            var outer = Table.Create(1, 1);
+            outer.Rows[0].Cells[0].NestedTables.Add(inner);
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            doc.Blocks.Add(outer);
+            doc.Endnotes[3] = new Endnote(3, "end");
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 1200));
+            view.NestedBidiClipsForTest.Should().NotBeEmpty();
+            var stops = view.NestedCaretStopsForTest.Where(stop => stop.Text == paragraph.PlainText).ToArray();
+            var start = stops.First(stop => stop.Offset == 2).Point;
+            var end = stops.First(stop => stop.Offset == 3).Point;
+            start.X.Should().BeGreaterThan(end.X);
+            view.TryGetNoteReferenceAt(new Point((start.X + end.X) / 2, start.Y), out var footnote, out var id)
+                .Should().BeTrue();
+            footnote.Should().BeFalse();
+            id.Should().Be(3);
+        });
+        ran.Should().BeTrue();
+    }
+
     // ── Test 1: footnote text appears as note items with the right number + content ──────────────────
 
     [Fact]

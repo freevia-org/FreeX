@@ -684,6 +684,7 @@ public static class ChartLayoutEngine
                     var seriesFormat = chart.SeriesDataLabelFormats.LastOrDefault(format => format.SeriesIndex == series.SeriesIndex);
                     var pointFormat = chart.PointDataLabelFormats.LastOrDefault(format =>
                         format.SeriesIndex == series.SeriesIndex && format.PointIndex == index);
+                    pointFormat = LiveChartDataLabelNumberFormatResolver.ResolvePointFormat(request, series.SeriesIndex, index, pointFormat);
                     var text = ChartDataLabelTextPlanner.FormatPieDataLabel(
                         chart, series.Name ?? "", label, value, fraction, seriesFormat, pointFormat);
                     if (!string.IsNullOrEmpty(text) || ChartDataLabelTextPlanner.ShowLegendKey(chart, series.SeriesIndex, index))
@@ -766,6 +767,7 @@ public static class ChartLayoutEngine
             var seriesFormat = chart.SeriesDataLabelFormats.LastOrDefault(format => format.SeriesIndex == series.SeriesIndex);
             var pointFormat = chart.PointDataLabelFormats.LastOrDefault(format =>
                 format.SeriesIndex == series.SeriesIndex && format.PointIndex == slice.PointIndex);
+            pointFormat = LiveChartDataLabelNumberFormatResolver.ResolvePointFormat(request, series.SeriesIndex, slice.PointIndex, pointFormat);
             var text = ChartDataLabelTextPlanner.FormatPieDataLabel(
                 chart, series.Name ?? "", slice.Label, slice.Value, slice.Fraction, seriesFormat, pointFormat);
             if (!string.IsNullOrEmpty(text) || ChartDataLabelTextPlanner.ShowLegendKey(chart, series.SeriesIndex, slice.PointIndex))
@@ -787,6 +789,7 @@ public static class ChartLayoutEngine
             var seriesFormat = chart.SeriesDataLabelFormats.LastOrDefault(format => format.SeriesIndex == series.SeriesIndex);
             var pointFormat = chart.PointDataLabelFormats.LastOrDefault(format =>
                 format.SeriesIndex == series.SeriesIndex && format.PointIndex == bar.PointIndex);
+            pointFormat = LiveChartDataLabelNumberFormatResolver.ResolvePointFormat(request, series.SeriesIndex, bar.PointIndex, pointFormat);
             var text = cellLabel?.Text ?? ChartDataLabelTextPlanner.FormatPieDataLabel(
                 chart, series.Name ?? "", label, bar.Value, fraction, seriesFormat, pointFormat);
             if (string.IsNullOrEmpty(text) && !ChartDataLabelTextPlanner.ShowLegendKey(chart, series.SeriesIndex, bar.PointIndex))
@@ -4016,6 +4019,8 @@ public static class ChartLayoutEngine
         var seriesDataLabelFormat = chart.SeriesDataLabelFormats.LastOrDefault(format => format.SeriesIndex == series.SeriesIndex);
         var pointDataLabelFormat = chart.PointDataLabelFormats.LastOrDefault(format =>
             format.SeriesIndex == series.SeriesIndex && format.PointIndex == pointIndex);
+        pointDataLabelFormat = LiveChartDataLabelNumberFormatResolver.ResolvePointFormat(
+            request, series.SeriesIndex, pointIndex, pointDataLabelFormat);
         var bubbleSize = pointIndex < (series.SizeValues?.Count ?? 0) ? series.SizeValues![pointIndex] : null;
         var text = ChartDataLabelTextPlanner.FormatDataLabel(
             chart, series.Name ?? "", category, value, seriesDataLabelFormat, pointDataLabelFormat, bubbleSize, percentageFraction);

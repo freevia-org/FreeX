@@ -28,11 +28,26 @@ public sealed partial class DocumentView
             return true;
         }
 
+        foreach (var visual in _nestedBidiVisuals)
+        {
+            var top = visual.Clip?.Top ?? 0;
+            var bottom = visual.Clip?.Bottom ?? visual.Height;
+            foreach (var element in visual.Line.Elements)
+            {
+                if (!new Rect(visual.X + element.X, visual.Y + Math.Max(0, top), element.Width,
+                        Math.Max(0, Math.Min(visual.Height, bottom) - Math.Max(0, top))).Contains(point)) continue;
+                var cell = visual.Cells[element.Start];
+                if (IsTextHiddenInCurrentView(cell.Fmt) || !CurrentReviewDisplayPolicy.RevisionDecision(cell.Revision).IsTextVisible) continue;
+                if (cell.FootnoteId is { } footnoteId) { footnote = true; id = footnoteId; return true; }
+                if (cell.EndnoteId is { } endnoteId) { footnote = false; id = endnoteId; return true; }
+            }
+        }
+
         for (var index = 0; index + 1 < _nestedCaretStops.Count; index++)
         {
             var start = _nestedCaretStops[index];
             var end = _nestedCaretStops[index + 1];
-            if (!ReferenceEquals(start.Paragraph, end.Paragraph) || start.Block != end.Block
+            if (start.Bidi || end.Bidi || !ReferenceEquals(start.Paragraph, end.Paragraph) || start.Block != end.Block
                 || start.Caret.Y != end.Caret.Y || end.Caret.X <= start.Caret.X || !start.Cell.Contains(point)
                 || !new Rect(start.Caret.X, start.Caret.Y, end.Caret.X - start.Caret.X, start.Caret.Height).Contains(point)) continue;
             if (NoteAtOffset(start.Paragraph, start.Offset, out footnote, out id)) return true;
