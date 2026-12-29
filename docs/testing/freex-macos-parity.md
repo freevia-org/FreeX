@@ -974,3 +974,5 @@ Print preview also supports Command+A and Control+A on the focused page in the d
 - 2026-12-30: Linked category axes refresh numeric labels using the current source format, including transposed, filtered and cross-sheet categories. Focused layout checks cover live style changes and retained chart settings. Native Windows comparison remains open. No WPF tests ran.
 
 - 2026-12-31: Explicitly formatted category axes apply their authored number format to numeric labels while preserving text categories. Focused Avalonia checks cover cross-sheet sources and switching back to source-linked formatting. Native Windows comparison remains open. No WPF tests ran.
+
+- 2027-01-01: Legacy worksheet checkboxes, option buttons, dropdowns, lists, spinners and scrollbars expose Avalonia accessibility actions or values. Focused headless checks cover toggling, selection, expansion and bounded value changes. Native VoiceOver comparison remains open. No WPF tests ran.
