@@ -145,7 +145,7 @@ public sealed class DifFileAdapter : IFileAdapter, ISingleSheetFileAdapter
             var activeSheetIndex = workbook.ActiveSheetIndex is { } index && index >= 0 && index < workbook.Sheets.Count
                 ? index
                 : 0;
-            foreach (var (key, cell) in workbook.Sheets[activeSheetIndex].GetOccupiedCellMap())
+            foreach (var (key, cell) in TextExportCells.Enumerate(workbook.Sheets[activeSheetIndex]))
             {
                 if (!IsValidPosition(key.Row, key.Col))
                     continue;

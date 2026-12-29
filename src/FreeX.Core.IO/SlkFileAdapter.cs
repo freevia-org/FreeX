@@ -172,9 +172,9 @@ public sealed class SlkFileAdapter : IFileAdapter, ISingleSheetFileAdapter
             ? activeIndex
             : 0;
         var sheet = workbook.Sheets[activeSheetIndex];
-        var cells = sheet.GetOccupiedCellMap()
-            .Where(kvp => IsValidPosition(kvp.Key.Row, kvp.Key.Col))
-            .OrderBy(kvp => kvp.Key.Row).ThenBy(kvp => kvp.Key.Col)
+        var cells = TextExportCells.Enumerate(sheet)
+            .Where(pair => IsValidPosition(pair.Position.Row, pair.Position.Col))
+            .OrderBy(pair => pair.Position.Row).ThenBy(pair => pair.Position.Col)
             .ToList();
 
         uint maxRow = 0, maxCol = 0;
