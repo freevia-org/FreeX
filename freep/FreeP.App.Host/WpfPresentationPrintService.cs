@@ -6,6 +6,7 @@ using System.Windows.Documents;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using Free.Shared.Pdf.Skia;
+using Free.Shared.AppServices.Printing;
 using Free.Shared.Shell.Wpf;
 using FreeP.App.Compositor;
 using FreeP.Core.Model;
@@ -45,18 +46,34 @@ internal static class WpfPresentationPrintService
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(owner);
 
-        var source = BuildPageSource(presentation, request);
-        if (source.Pages.Count == 0)
+        var plan = PresentationPrintOutputPackageExecutor.BuildPackagePlan(request, presentation);
+        if (!plan.CanBuildPackage || plan.PageCount == 0)
             return new WpfPaginatorPrintResult(WpfPaginatorPrintOutcome.Cancelled);
 
         return WpfPaginatorPrintWorkflow.Execute(new WpfPaginatorPrintRequest(
             PresentationFileTextResources.NormalizePrintJobName(suggestedPrintJobName),
-            context => new WpfRasterPagePaginator(
-                source.Pages,
-                new Size(context.PrintableAreaWidth, context.PrintableAreaHeight)),
+            context =>
+            {
+                var source = BuildPageSource(presentation, request);
+                var placement = PresentationPrintPageLayout.Plan(
+                    source.PageWidthPoints, source.PageHeightPoints,
+                    new PresentationPrintPaper(context.PrintableAreaWidth * 0.75, context.PrintableAreaHeight * 0.75),
+                    PrintOrientation.Document, request.Scaling);
+                return new WpfRasterPagePaginator(source.Pages,
+                    new Size(context.PrintableAreaWidth, context.PrintableAreaHeight),
+                    new Rect(placement.X / 0.75, placement.Y / 0.75, placement.Width / 0.75, placement.Height / 0.75));
+            },
             new WpfPaginatorPrintTicketOptions(
                 Copies: request.Copies,
                 Collate: request.Collate,
+                Orientation: request.Orientation switch
+                {
+                    PrintOrientation.Portrait => PageOrientation.Portrait,
+                    PrintOrientation.Landscape => PageOrientation.Landscape,
+                    _ => null
+                },
+                PageWidthDip: request.Paper?.WidthPoints / 0.75,
+                PageHeightDip: request.Paper?.HeightPoints / 0.75,
                 Color: request.ColorMode switch
                 {
                     PresentationPrintColorMode.Color => OutputColor.Color,
@@ -65,7 +82,7 @@ internal static class WpfPresentationPrintService
                     _ => OutputColor.Color,
                 }),
             PageRange: new WpfPaginatorPageRangeOptions(
-                source.Pages.Count,
+                plan.PageCount,
                 (first, last) => new WpfPaginatorPageRange(first, last)),
             Owner: owner));
     }
@@ -146,13 +163,15 @@ internal sealed class WpfRasterPagePaginator : DocumentPaginator
 {
     private readonly IReadOnlyList<byte[]> _pages;
     private Size _pageSize;
+    private readonly Rect? _placement;
 
-    public WpfRasterPagePaginator(IReadOnlyList<byte[]> pages, Size pageSize)
+    public WpfRasterPagePaginator(IReadOnlyList<byte[]> pages, Size pageSize, Rect? placement = null)
     {
         _pages = pages ?? throw new ArgumentNullException(nameof(pages));
         if (pages.Count == 0)
             throw new ArgumentException("At least one print page is required.", nameof(pages));
         _pageSize = pageSize;
+        _placement = placement;
     }
 
     public override IDocumentPaginatorSource Source => null!;
@@ -172,21 +191,26 @@ internal sealed class WpfRasterPagePaginator : DocumentPaginator
         if (pageNumber < 0 || pageNumber >= _pages.Count)
             return DocumentPage.Missing;
 
+        var bounds = _placement ?? new Rect(_pageSize);
         var image = new Image
         {
             Source = Decode(_pages[pageNumber]),
             Stretch = Stretch.Uniform,
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center,
-            Width = _pageSize.Width,
-            Height = _pageSize.Height,
+            Width = bounds.Width,
+            Height = bounds.Height,
         };
+        var canvas = new Canvas { ClipToBounds = true };
+        Canvas.SetLeft(image, bounds.X);
+        Canvas.SetTop(image, bounds.Y);
+        canvas.Children.Add(image);
         var root = new Border
         {
             Background = Brushes.White,
             Width = _pageSize.Width,
             Height = _pageSize.Height,
-            Child = image,
+            Child = canvas,
         };
         root.Measure(_pageSize);
         root.Arrange(new Rect(new Point(0, 0), _pageSize));

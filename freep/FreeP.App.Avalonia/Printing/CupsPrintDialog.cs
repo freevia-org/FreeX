@@ -1,4 +1,5 @@
 using Avalonia.Controls;
+using Avalonia.Layout;
 using Free.Shared.AppServices.Printing;
 using Free.Shared.Shell.Avalonia;
 using FreeP.App.Avalonia;
@@ -30,7 +31,34 @@ internal sealed class CupsPrintDialog : FreePDialogWindow
         PrintSelection? requested = null,
         string? layoutSummary = null,
         CancellationToken cancellationToken = default) =>
-        AvaloniaPrintDialogWorkflow.ShowAsync(
+        ShowWithPageOptionsAsync(owner, discovery, requested, layoutSummary, cancellationToken);
+
+    private static async Task<PrintSelection?> ShowWithPageOptionsAsync(Window owner,
+        PrinterDiscoveryResult discovery, PrintSelection? requested, string? layoutSummary,
+        CancellationToken cancellationToken)
+    {
+        static string Text(string suffix) => PresentationShellTextCatalog.PrintDialogText("Print_Dialog_" + suffix);
+        var papers = new List<(string Label, PrintPaperSize? Size)>
+        {
+            (Text("DocumentPaper"), null),
+            ("A4", new(595.276, 841.89)),
+            ("Letter", new(612, 792))
+        };
+        if (requested?.Paper is { } custom && !papers.Any(p => p.Size == custom))
+            papers.Add(($"{custom.WidthPoints} x {custom.HeightPoints} pt", custom));
+        var paper = new ComboBox
+        {
+            ItemsSource = papers.Select(p => p.Label).ToArray(),
+            SelectedIndex = Math.Max(0, papers.FindIndex(p => p.Size == requested?.Paper)),
+            MinWidth = 240
+        };
+        var scaling = new ComboBox
+        {
+            ItemsSource = new[] { Text("FitPaper"), Text("ActualSize") },
+            SelectedIndex = requested?.Scaling == PrintPageScaling.ActualSize ? 1 : 0,
+            MinWidth = 240
+        };
+        var selection = await AvaloniaPrintDialogWorkflow.ShowAsync(
             owner,
             discovery,
             static () => new CupsPrintDialog(),
@@ -41,13 +69,28 @@ internal sealed class CupsPrintDialog : FreePDialogWindow
                 LayoutSummary = layoutSummary,
                 AutomationIds = AutomationIds,
                 PageRangeKinds = [PrintPageRangeKind.All, PrintPageRangeKind.Range, PrintPageRangeKind.List],
-                ShowOrientation = false,
+                ShowOrientation = true,
+                CreateAdditionalContent = () => new StackPanel
+                {
+                    Spacing = 6,
+                    Children =
+                    {
+                        new TextBlock { Text = Text("PaperLabel") }, paper,
+                        new TextBlock { Text = Text("ScalingLabel") }, scaling
+                    }
+                },
                 Collation = AvaloniaPrintDialogCollation.Selectable,
                 ApplyCompactActionButtonChrome = true,
                 Text = BuildText(),
             },
             requested,
             cancellationToken);
+        return selection is null ? null : selection with
+        {
+            Paper = papers[Math.Clamp(paper.SelectedIndex, 0, papers.Count - 1)].Size,
+            Scaling = scaling.SelectedIndex == 1 ? PrintPageScaling.ActualSize : PrintPageScaling.Fit
+        };
+    }
 
     private static AvaloniaPrintDialogText BuildText()
     {

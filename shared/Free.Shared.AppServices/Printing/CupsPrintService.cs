@@ -43,6 +43,14 @@ public static class CupsPrintCommandPlanner
         if (selection.EffectivePageRange.ToCupsPageList() is { } pageList)
             arguments.AddRange(["-P", pageList]);
         arguments.AddRange(["-o", $"collate={(selection.Collate ? "true" : "false")}"]);
+        if (selection.Paper is { } paper)
+        {
+            var width = Math.Min(paper.WidthPoints, paper.HeightPoints).ToString("G17", CultureInfo.InvariantCulture);
+            var height = Math.Max(paper.WidthPoints, paper.HeightPoints).ToString("G17", CultureInfo.InvariantCulture);
+            arguments.AddRange(["-o", $"media=Custom.{width}x{height}pt"]);
+        }
+        if (selection.Scaling == PrintPageScaling.ActualSize)
+            arguments.AddRange(["-o", "print-scaling=none"]);
         if (selection.Orientation is PrintOrientation.Portrait or PrintOrientation.Landscape)
         {
             var requested = selection.Orientation == PrintOrientation.Portrait ? "3" : "4";
