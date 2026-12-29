@@ -26,6 +26,8 @@ public partial class FormatCellsDialog : Window
     private readonly RecentColorsStore _recentColors;
     private readonly bool _initialMergeCells;
     private readonly string? _numberPreviewText;
+    private readonly ScalarValue? _numberPreviewValue;
+    private readonly bool _uses1904DateSystem;
     private bool _syncingNumberControls;
     private bool _syncingRotationControls;
     private WorkbookThemeColorReference? _selectedFontThemeColor;
@@ -47,13 +49,17 @@ public partial class FormatCellsDialog : Window
         FormatCellsDialogTab? initialTab = null,
         bool mergeCells = false,
         string? numberPreviewText = null,
-        RecentColorsStore? recentColors = null)
+        RecentColorsStore? recentColors = null,
+        ScalarValue? numberPreviewValue = null,
+        bool uses1904DateSystem = false)
     {
         _current = current.Clone();
         _theme = theme;
         _recentColors = recentColors ?? new RecentColorsStore();
         _initialMergeCells = mergeCells;
         _numberPreviewText = numberPreviewText;
+        _numberPreviewValue = numberPreviewValue;
+        _uses1904DateSystem = uses1904DateSystem;
         // Excel: only the generic Format Cells command (initialTab null) reopens on the last-used tab;
         // launchers and "More ..." items, Number included, open the tab they name.
         var effectiveInitialTab = (FormatCellsDialogTab)FormatCellsTabRoutePlanner.ResolveInitialTabIndex(

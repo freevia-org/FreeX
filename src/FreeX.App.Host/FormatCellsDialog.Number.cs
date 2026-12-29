@@ -1,4 +1,6 @@
 using FreeX.App.Services;
+using FreeX.Core.Formula;
+using FreeX.Core.Model;
 using System.Windows;
 
 namespace FreeX.App.Host;
@@ -82,9 +84,24 @@ public partial class FormatCellsDialog
             return;
         }
 
-        NumberPreview.Text = ResolveSelectedNumberFormat() is { } generatedFormat
-            ? PreviewForFormat(generatedFormat)
-            : PreviewForFormat(NumberFormatCombo.SelectedItem as string ?? NumberFormatCombo.Text);
+        var format = ResolveSelectedNumberFormat() ?? NumberFormatCombo.SelectedItem as string ?? NumberFormatCombo.Text;
+        if (_numberPreviewValue is null)
+        {
+            NumberPreview.Text = PreviewForFormat(format);
+            return;
+        }
+
+        try
+        {
+            var code = FindNumberFormatOption(format)?.Code ?? format;
+            NumberPreview.Text = _numberPreviewValue is BlankValue
+                ? string.Empty
+                : NumberFormatter.Format(_numberPreviewValue, code, _uses1904DateSystem);
+        }
+        catch
+        {
+            NumberPreview.Text = _numberPreviewText ?? string.Empty;
+        }
     }
 
     private void SyncDecimalPlacesFromSelectedNumberFormat()
