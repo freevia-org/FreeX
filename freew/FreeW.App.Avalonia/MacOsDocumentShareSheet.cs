@@ -10,16 +10,18 @@ internal sealed class MacOsDocumentShareSheet
 {
     private Window? _owner;
     private nint _picker;
+    private bool _showing;
 
     internal async Task<bool> ShowAsync(Window owner, string path)
     {
-        if (!OperatingSystem.IsMacOS() || string.IsNullOrWhiteSpace(path) || !File.Exists(path))
+        if (!OperatingSystem.IsMacOSVersionAtLeast(13) || string.IsNullOrWhiteSpace(path) || !File.Exists(path))
             return false;
         return await Dispatcher.UIThread.InvokeAsync(() => ShowOnUiThread(owner, Path.GetFullPath(path)));
     }
 
     private bool ShowOnUiThread(Window owner, string path)
     {
+        if (_showing) return true;
         if (!owner.IsVisible || owner.TryGetPlatformHandle() is not IMacOSTopLevelPlatformHandle { NSView: not 0 } handle)
             return false;
 
@@ -32,7 +34,8 @@ internal sealed class MacOsDocumentShareSheet
                 var urlClass = Native.GetClass("NSURL");
                 var pickerClass = Native.GetClass("NSSharingServicePicker");
                 var arrayClass = Native.GetClass("NSArray");
-                if (stringClass == 0 || urlClass == 0 || pickerClass == 0 || arrayClass == 0)
+                var menuClass = Native.GetClass("NSMenu");
+                if (stringClass == 0 || urlClass == 0 || pickerClass == 0 || arrayClass == 0 || menuClass == 0)
                     return false;
                 var text = Marshal.StringToCoTaskMemUTF8(path);
                 nint nativePath;
@@ -42,17 +45,65 @@ internal sealed class MacOsDocumentShareSheet
                 var url = Native.SendPointer(urlClass, Native.Selector("fileURLWithPath:"), nativePath);
                 if (url == 0) return false;
                 var items = Native.SendPointer(arrayClass, Native.Selector("arrayWithObject:"), url);
+                if (items == 0) return false;
                 var allocated = Native.Send(pickerClass, Native.Selector("alloc"));
-                if (items == 0 || allocated == 0) return false;
+                if (allocated == 0) return false;
                 var picker = Native.SendPointer(allocated, Native.Selector("initWithItems:"), items);
                 if (picker == 0) return false;
 
-                ReleasePicker();
-                _picker = picker;
-                _owner = owner;
-                owner.Closed += OnOwnerClosed;
-                Native.Show(picker, Native.Selector("showRelativeToRect:ofView:preferredEdge:"), default, handle.NSView, 1);
-                return true;
+                // The picker’s view-relative show API requires a mouseDown event. A
+                // standard share menu item can instead be presented from a menu.
+                var item = Native.Send(picker, Native.Selector("standardShareMenuItem"));
+                if (item == 0)
+                {
+                    Native.SendVoid(picker, Native.Selector("release"));
+                    return false;
+                }
+
+                var empty = Marshal.StringToCoTaskMemUTF8("");
+                nint title;
+                try { title = Native.SendPointer(stringClass, Native.Selector("stringWithUTF8String:"), empty); }
+                finally { Marshal.FreeCoTaskMem(empty); }
+                if (title == 0)
+                {
+                    Native.SendVoid(picker, Native.Selector("release"));
+                    return false;
+                }
+                var menuAllocation = Native.Send(menuClass, Native.Selector("alloc"));
+                var menu = menuAllocation == 0 ? 0 :
+                    Native.SendPointer(menuAllocation, Native.Selector("initWithTitle:"), title);
+                if (menu == 0)
+                {
+                    Native.SendVoid(picker, Native.Selector("release"));
+                    return false;
+                }
+
+                try
+                {
+                    Native.SendPointerVoid(menu, Native.Selector("addItem:"), item);
+                    var shareMenu = Native.Send(item, Native.Selector("submenu"));
+                    // Keep the picker alive beyond menu tracking for the selected service.
+                    ReleasePicker();
+                    _picker = picker;
+                    _owner = owner;
+                    owner.Closed += OnOwnerClosed;
+                    Native.Send(picker, Native.Selector("retain")); // Tracking may close the owner.
+                    _showing = true;
+                    try
+                    {
+                        // Menu tracking is synchronous. Dismissal is still a handled
+                        // presentation and must not trigger the folder fallback.
+                        Native.PopUp(shareMenu == 0 ? menu : shareMenu, Native.Selector("popUpMenuPositioningItem:atLocation:inView:"),
+                            0, new NativePoint(16, 16), handle.NSView);
+                    }
+                    finally
+                    {
+                        _showing = false;
+                        Native.SendVoid(picker, Native.Selector("release"));
+                    }
+                    return true;
+                }
+                finally { Native.SendVoid(menu, Native.Selector("release")); }
             }
             finally { Native.PoolPop(pool); }
         }
@@ -73,15 +124,13 @@ internal sealed class MacOsDocumentShareSheet
         var picker = _picker;
         _picker = 0;
         if (picker == 0) return;
-        if (OperatingSystem.IsMacOSVersionAtLeast(13))
-            Native.SendVoid(picker, Native.Selector("close"));
         Native.SendVoid(picker, Native.Selector("release"));
     }
 
     [StructLayout(LayoutKind.Sequential)]
-    private struct NativeRect
+    private readonly struct NativePoint(double x, double y)
     {
-        public double X, Y, Width, Height;
+        public readonly double X = x, Y = y;
     }
 
     private static class Native
@@ -102,6 +151,8 @@ internal sealed class MacOsDocumentShareSheet
         [DllImport(ObjC, EntryPoint = "objc_msgSend")]
         internal static extern void SendVoid(nint receiver, nint selector);
         [DllImport(ObjC, EntryPoint = "objc_msgSend")]
-        internal static extern void Show(nint receiver, nint selector, NativeRect rect, nint view, nuint edge);
+        internal static extern void SendPointerVoid(nint receiver, nint selector, nint argument);
+        [DllImport(ObjC, EntryPoint = "objc_msgSend")]
+        internal static extern byte PopUp(nint receiver, nint selector, nint item, NativePoint location, nint view);
     }
 }
