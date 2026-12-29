@@ -338,6 +338,9 @@ public static class PortablePdfWriter
                 return ids;
             })
             .ToArray();
+        var maskedPatterns = patternResources.Where(HasGradientOpacity).ToArray();
+        var maskIds = maskedPatterns.Select((pattern, index) => (pattern, id: nextAnnotationObjectId + index))
+            .ToDictionary(item => item.pattern.ResourceName, item => item.id);
 
         objects.Add(PdfObject.Ascii($"<< /Type /Pages /Kids [{string.Join(" ", pageObjectIds.Select(id => $"{id} 0 R"))}] /Count {pages.Count} >>"));
         foreach (var font in fontResources)
@@ -365,9 +368,11 @@ public static class PortablePdfWriter
         var xObjectResources = imageResources.Count == 0
             ? string.Empty
             : $" /XObject << {imageResourceDictionary} >>";
-        var extGStateResources = opacityResources.Count == 0
+        var patternStates = string.Join(" ", maskedPatterns.Select(pattern =>
+            $"/M{pattern.ResourceName} << /Type /ExtGState /SMask << /S /Luminosity /G {maskIds[pattern.ResourceName]} 0 R >> >>"));
+        var extGStateResources = opacityResources.Count == 0 && maskedPatterns.Length == 0
             ? string.Empty
-            : $" /ExtGState << {opacityResourceDictionary} >>";
+            : $" /ExtGState << {opacityResourceDictionary} {patternStates} >>";
         var patternResourceDictionaryText = patternResources.Count == 0
             ? string.Empty
             : $" /Pattern << {patternResourceDictionary} >>";
@@ -403,6 +408,9 @@ public static class PortablePdfWriter
                 $"/Contents {EncodeTextOperand(link.Tooltip ?? link.Uri ?? link.DestinationName ?? string.Empty)} " +
                 $"{target} >>"));
         }
+
+        foreach (var pattern in maskedPatterns)
+            objects.Add(CreateGradientMaskObject(pattern, pages.Max(page => page.Width), pages.Max(page => page.Height)));
 
         // r189: the Info dictionary. PdfContentDocument has carried Properties all along and the
         // Skia and WPF writers both stamp them, but this fallback -- the one used whenever Skia is
@@ -585,7 +593,8 @@ public static class PortablePdfWriter
             if (byGradient.ContainsKey(gradient) || !TryCreateNormalizedGradient(gradient, out var normalized))
                 continue;
 
-            var resource = new PdfPatternResource($"P{resources.Count + 1}", normalized);
+            var prefix = normalized.Stops.Any(stop => stop.Opacity < 1) ? "A" : "P";
+            var resource = new PdfPatternResource($"{prefix}{resources.Count + 1}", normalized);
             resources.Add(resource);
             byGradient.Add(gradient, resource);
         }
@@ -596,7 +605,8 @@ public static class PortablePdfWriter
                 !double.IsFinite(radial.RadiusX) || !double.IsFinite(radial.RadiusY) || radial.RadiusX <= 0 || radial.RadiusY <= 0 ||
                 !PdfRenderGeometry.TryNormalizeGradient(new PdfLinearGradient(0, 0, 1, 0, radial.Stops), out var stops))
                 continue;
-            var resource = new PdfPatternResource($"P{resources.Count + 1}", Radial: radial with { Stops = stops });
+            var prefix = stops.Any(stop => stop.Opacity < 1) ? "A" : "P";
+            var resource = new PdfPatternResource($"{prefix}{resources.Count + 1}", Radial: radial with { Stops = stops });
             resources.Add(resource);
             byRadial.Add(radial, resource);
         }
@@ -823,6 +833,9 @@ public static class PortablePdfWriter
         PdfObject.Ascii(
             $"<< /Type /ExtGState /ca {FormatNumber(opacity.Opacity)} /CA {FormatNumber(opacity.Opacity)} >>");
 
+    private static bool HasGradientOpacity(PdfPatternResource pattern) =>
+        (pattern.Gradient?.Stops ?? pattern.Radial?.Stops)?.Any(stop => stop.Opacity < 1) == true;
+
     private static PdfObject CreatePatternObject(PdfPatternResource pattern)
     {
         if (pattern.Pattern is { } tiledPattern)
@@ -853,6 +866,30 @@ public static class PortablePdfWriter
             "/Shading << /ShadingType 2 /ColorSpace /DeviceRGB " +
             $"/Coords [{FormatNumber(gradient.StartX)} {FormatNumber(gradient.StartY)} {FormatNumber(gradient.EndX)} {FormatNumber(gradient.EndY)}] " +
             $"/Function {function} /Extend [true true] >> >>");
+    }
+
+    private static PdfObject CreateGradientMaskObject(PdfPatternResource pattern, double width, double height)
+    {
+        var stops = pattern.Gradient?.Stops ?? pattern.Radial!.Stops;
+        var functions = Enumerable.Range(0, stops.Count - 1).Select(index =>
+            $"<< /FunctionType 2 /Domain [0 1] /C0 [{FormatNumber(stops[index].Opacity)}] " +
+            $"/C1 [{FormatNumber(stops[index + 1].Opacity)}] /N 1 >>").ToArray();
+        var function = functions.Length == 1 ? functions[0] :
+            $"<< /FunctionType 3 /Domain [0 1] /Functions [{string.Join(" ", functions)}] " +
+            $"/Bounds [{string.Join(" ", stops.Skip(1).Take(stops.Count - 2).Select(stop => FormatNumber(stop.Position)))}] " +
+            $"/Encode [{string.Join(" ", Enumerable.Repeat("0 1", functions.Length))}] >>";
+        var shading = pattern.Gradient is { } gradient
+            ? $"/ShadingType 2 /Coords [{FormatNumber(gradient.StartX)} {FormatNumber(gradient.StartY)} {FormatNumber(gradient.EndX)} {FormatNumber(gradient.EndY)}]"
+            : "/ShadingType 3 /Coords [0 0 0 0 0 1]";
+        var transform = pattern.Radial is { } radial
+            ? $"{FormatNumber(radial.RadiusX)} 0 0 {FormatNumber(radial.RadiusY)} {FormatNumber(radial.CenterX)} {FormatNumber(radial.CenterY)} cm "
+            : string.Empty;
+        var content = $"q {transform}/A sh Q\n";
+        return PdfObject.Ascii(
+            $"<< /Type /XObject /Subtype /Form /BBox [0 0 {FormatNumber(width)} {FormatNumber(height)}] " +
+            "/Group << /S /Transparency /CS /DeviceGray /I true >> " +
+            $"/Resources << /Shading << /A << {shading} /ColorSpace /DeviceGray /Function {function} /Extend [true true] >> >> >> " +
+            $"/Length {PdfEncoding.GetByteCount(content)} >>\nstream\n{content}endstream");
     }
 
     private static PdfObject CreateTiledPatternObject(PdfPatternFill pattern)
@@ -2145,6 +2182,14 @@ public static class PortablePdfWriter
         var hasFill = hasFillPattern || path.FillFallbackColor is not null;
         var hasStroke = hasStrokePattern || path.StrokeFallbackColor is not null;
         if (!hasFill && !hasStroke) return;
+        if (hasFill && hasStroke && (fillPattern is not null && HasGradientOpacity(fillPattern)
+            || strokePattern is not null && HasGradientOpacity(strokePattern)))
+        {
+            // A soft mask applies to the whole paint operation, so paint each side independently.
+            AppendPathLinearGradient(content, path with { StrokeGradient = null, StrokeFallbackColor = null }, patternResources);
+            AppendPathLinearGradient(content, path with { FillGradient = null, FillFallbackColor = null }, patternResources);
+            return;
+        }
         content.AppendLine("q");
 
         if (hasFillPattern)
@@ -2270,12 +2315,14 @@ public static class PortablePdfWriter
 
     private static void AppendFillPattern(StringBuilder content, string resourceName)
     {
+        if (resourceName.StartsWith('A')) content.AppendLine($"/M{resourceName} gs");
         content.AppendLine("/Pattern cs");
         content.AppendLine($"/{resourceName} scn");
     }
 
     private static void AppendStrokePattern(StringBuilder content, string resourceName)
     {
+        if (resourceName.StartsWith('A')) content.AppendLine($"/M{resourceName} gs");
         content.AppendLine("/Pattern CS");
         content.AppendLine($"/{resourceName} SCN");
     }

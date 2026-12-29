@@ -29,7 +29,10 @@ public sealed record PdfFillRect(double X, double Y, double Width, double Height
 /// <summary>
 /// One color stop in a PDF linear gradient. Position is normalized to the [0, 1] gradient axis.
 /// </summary>
-public readonly record struct PdfGradientStop(double Position, PdfColor Color);
+public readonly record struct PdfGradientStop(double Position, PdfColor Color)
+{
+    public double Opacity { get; init; } = 1;
+}
 
 /// <summary>
 /// Shared linear gradient model for fills and strokes. Coordinates are expressed in PDF user
