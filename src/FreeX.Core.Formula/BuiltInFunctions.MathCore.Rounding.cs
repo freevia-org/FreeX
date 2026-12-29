@@ -29,7 +29,7 @@ public static partial class BuiltInFunctions
     {
         var number = ToNumber(value);
         if (!double.IsFinite(number)) return ErrorValue.Num;
-        if (digits > 15) return new NumberValue(number);
+        if (digits > 15) return NumberResult(RoundSmallMagnitude(number, digits, MidpointRounding.AwayFromZero));
         return NumberResult(RoundWithExcelDigits(number, digits));
     }
 
@@ -199,7 +199,7 @@ public static partial class BuiltInFunctions
     {
         var n = ToNumber(value);
         if (!double.IsFinite(n)) return ErrorValue.Num;
-        if (digits > 15) return new NumberValue(n);
+        if (digits > 15) return NumberResult(RoundSmallMagnitude(n, digits, MidpointRounding.ToZero));
         return NumberResult(TruncateWithExcelDigits(n, digits));
     }
 
@@ -223,7 +223,8 @@ public static partial class BuiltInFunctions
     {
         var n = ToNumber(value);
         if (!double.IsFinite(n)) return ErrorValue.Num;
-        if (digits > 15) return new NumberValue(n);
+        if (digits > 15) return NumberResult(RoundSmallMagnitude(n, digits,
+            n < 0 ? MidpointRounding.ToNegativeInfinity : MidpointRounding.ToPositiveInfinity));
         // Excel cannot represent the next power-of-ten multiple at this scale.
         // Zero remains zero even when the requested multiple overflows.
         if (digits <= -309 && n != 0) return ErrorValue.Num;
@@ -249,6 +250,35 @@ public static partial class BuiltInFunctions
 
     private static ScalarValue TruncScalar(ScalarValue value, int digits) =>
         RounddownScalar(value, digits);
+
+    // Decimal places are relative to the decimal point, not the first significant
+    // digit. A tiny number can still need rounding at 16 or more decimal places.
+    private static double RoundSmallMagnitude(double number, int digits, MidpointRounding mode)
+    {
+        if (number == 0 || digits > 324) return number;
+
+        var culture = System.Globalization.CultureInfo.InvariantCulture;
+        var scientific = number.ToString("E14", culture);
+        var separator = scientific.IndexOf('E');
+        var mantissa = decimal.Parse(scientific[..separator], culture);
+        var exponent = int.Parse(scientific[(separator + 1)..], culture);
+        var places = digits + exponent;
+        if (places >= 14) return number;
+
+        decimal rounded;
+        if (places >= 0)
+            rounded = decimal.Round(mantissa, places, mode);
+        else if (places == -1)
+            rounded = decimal.Round(mantissa / 10m, 0, mode) * 10m;
+        else
+        {
+            bool away = mode == MidpointRounding.ToPositiveInfinity && number > 0 ||
+                        mode == MidpointRounding.ToNegativeInfinity && number < 0;
+            return away ? double.Parse($"{(number < 0 ? "-1" : "1")}E-{digits}", culture) : 0;
+        }
+
+        return double.Parse($"{rounded.ToString(culture)}E{exponent}", culture);
+    }
 
 
     private static ScalarValue Mround(IReadOnlyList<ScalarValue> args, IEvalContext ctx)
