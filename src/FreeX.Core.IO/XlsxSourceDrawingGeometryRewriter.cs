@@ -1255,6 +1255,9 @@ internal static class XlsxSourceDrawingGeometryRewriter
         changed |= SetIndexElement(from, "col", desiredFromCol);
         changed |= SetIndexElement(from, "row", desiredFromRow);
 
+        // Moved inside its first cell by more than rounding (a pixel's EMU round trip is not exact).
+        var colOffsetChanged = OffsetMoves(from, "colOff", offsetXPixels);
+        var rowOffsetChanged = OffsetMoves(from, "rowOff", offsetYPixels);
         changed |= SetOffsetElement(from, "colOff", offsetXPixels);
         changed |= SetOffsetElement(from, "rowOff", offsetYPixels);
 
@@ -1290,42 +1293,58 @@ internal static class XlsxSourceDrawingGeometryRewriter
             // hidden or resized between load and save, because the walk then skips that cell's pixel
             // contribution while the original file's marker (authored under the old layout) did not.
             // Real Excel never rewrites `to` for a twoCellAnchor absent an explicit user move/resize.
-            if (sourceLoadedWidthPixels is { } baselineWidth && ApproximatelyEqualsPixels(baselineWidth, widthPixels) &&
-                sourceLoadedHeightPixels is { } baselineHeight && ApproximatelyEqualsPixels(baselineHeight, heightPixels))
-            {
-                // round-177-drawing-anchor-cell-persist: the object was MOVED but not resized, so the
-                // recompute below is (correctly) skipped -- but the to-marker still has to follow the
-                // from-marker, or the preserved anchor would stretch the object from its new top-left
-                // to its old bottom-right. Translating by the same delta keeps the spanned cell count
-                // exactly as authored, which is what the skip-gate is protecting in the first place.
+            //
+            // Each axis is decided on its own, so a change on one axis never re-measures the other
+            // (whose walk can differ from the authored marker by a few pixels):
+            // * round-177-drawing-anchor-cell-persist: an object MOVED by whole cells but not resized
+            //   on this axis has its to-marker moved by the same delta, keeping the spanned cell count
+            //   exactly as authored; otherwise it would stretch from its new top-left to its old
+            //   bottom-right.
+            // * A resize, or a move inside its first cell (a row or column delete moves it to the start
+            //   of the band, with no offset), is measured again from the new from-marker, so the object
+            //   keeps the size the model gives it.
+            // * Checked in Excel: a "don't move or size with cells" object (editAs="absolute") keeps
+            //   its pixels when rows or columns of other sizes shift under it, so once its from-marker
+            //   has moved on an axis, that axis's to-marker is measured again.
+            var absolute = anchor.Attribute("editAs")?.Value == "absolute";
+            var measureColumns = !(sourceLoadedWidthPixels is { } baselineWidth && ApproximatelyEqualsPixels(baselineWidth, widthPixels)) ||
+                colOffsetChanged || (absolute && colDelta != 0);
+            var measureRows = !(sourceLoadedHeightPixels is { } baselineHeight && ApproximatelyEqualsPixels(baselineHeight, heightPixels)) ||
+                rowOffsetChanged || (absolute && rowDelta != 0);
+
+            if (!measureColumns)
                 changed |= TranslateMarkerIndex(to, "col", colDelta, MaxColumnIndex);
-                changed |= TranslateMarkerIndex(to, "row", rowDelta, MaxRowIndex);
-                return changed;
+            else
+            {
+                // Recompute the to-marker from the from-cell's absolute pixel position plus the new
+                // width, using the same column-width walk the model writer uses for charts
+                // (XlsxWorksheetChartWriter.ToAnchorMarker) so a save-then-reload measures the resize
+                // identically to how XlsxDrawingAnchorApplier/GetAnchorSize measured it on load.
+                var fromLeft = WorksheetMetricSpanCalculator.SumColumnPixels(sheet, 1, fromCol) + offsetXPixels;
+                var (toCol, toColOffset) = ToMarkerIndex(
+                    fromLeft + widthPixels,
+                    sheet.DefaultColumnWidth * 8,
+                    MaxColumnIndex,
+                    column => sheet.IsColEffectivelyHidden(column),
+                    column => sheet.ColumnWidths.GetValueOrDefault(column, sheet.DefaultColumnWidth) * 8);
+                changed |= SetIndexElement(to, "col", toCol);
+                changed |= SetOffsetElement(to, "colOff", toColOffset);
             }
 
-            // Recompute the to-marker from the from-cell's absolute pixel position plus the new width/
-            // height, using the same column-width/row-height walk the model writer uses for charts
-            // (XlsxWorksheetChartWriter.ToAnchorMarker) so a save-then-reload measures the resize
-            // identically to how XlsxDrawingAnchorApplier/GetAnchorSize measured it on load.
-            var fromLeft = WorksheetMetricSpanCalculator.SumColumnPixels(sheet, 1, fromCol) + offsetXPixels;
-            var fromTop = WorksheetMetricSpanCalculator.SumRowPixels(sheet, 1, fromRow) + offsetYPixels;
-            var (toCol, toColOffset) = ToMarkerIndex(
-                fromLeft + widthPixels,
-                sheet.DefaultColumnWidth * 8,
-                MaxColumnIndex,
-                column => sheet.IsColEffectivelyHidden(column),
-                column => sheet.ColumnWidths.GetValueOrDefault(column, sheet.DefaultColumnWidth) * 8);
-            var (toRow, toRowOffset) = ToMarkerIndex(
-                fromTop + heightPixels,
-                sheet.DefaultRowHeight,
-                MaxRowIndex,
-                row => sheet.IsRowEffectivelyHidden(row),
-                row => sheet.RowHeights.GetValueOrDefault(row, sheet.DefaultRowHeight));
-
-            changed |= SetIndexElement(to, "col", toCol);
-            changed |= SetOffsetElement(to, "colOff", toColOffset);
-            changed |= SetIndexElement(to, "row", toRow);
-            changed |= SetOffsetElement(to, "rowOff", toRowOffset);
+            if (!measureRows)
+                changed |= TranslateMarkerIndex(to, "row", rowDelta, MaxRowIndex);
+            else
+            {
+                var fromTop = WorksheetMetricSpanCalculator.SumRowPixels(sheet, 1, fromRow) + offsetYPixels;
+                var (toRow, toRowOffset) = ToMarkerIndex(
+                    fromTop + heightPixels,
+                    sheet.DefaultRowHeight,
+                    MaxRowIndex,
+                    row => sheet.IsRowEffectivelyHidden(row),
+                    row => sheet.RowHeights.GetValueOrDefault(row, sheet.DefaultRowHeight));
+                changed |= SetIndexElement(to, "row", toRow);
+                changed |= SetOffsetElement(to, "rowOff", toRowOffset);
+            }
         }
 
         return changed;
@@ -1566,6 +1585,10 @@ internal static class XlsxSourceDrawingGeometryRewriter
     // floating-point drift from a save/reload round trip, but far tighter than a single pixel so any
     // genuine (even sub-pixel-visible) user resize is still detected as a change.
     private static bool ApproximatelyEqualsPixels(double a, double b) => Math.Abs(a - b) < 0.01;
+
+    private static bool OffsetMoves(XElement marker, string elementName, double pixels) =>
+        long.TryParse(marker.Element(SpreadsheetDrawingNs + elementName)?.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var emu) &&
+        Math.Abs(emu - DrawingMlCoordinateUnits.PixelsToEmu(Math.Max(0, pixels))) > DrawingMlCoordinateUnits.PixelsToEmu(0.5);
 
     private static bool SetOffsetElement(XElement marker, string elementName, double pixels)
     {

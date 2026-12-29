@@ -251,7 +251,10 @@ public sealed class RowColumnShiftAddressStateTests
         sheet.SortState!.Conditions.Should().ContainSingle().Which.Reference.Should().Be("B4:B6");
         sheet.SmartTags!.Cells.Select(cell => cell.Reference).Should().Equal("B4");
         sheet.TextBoxes.Should().ContainSingle().Which.Anchor.Should().Be(Addr(sheet, 4, 1));
-        sheet.DrawingShapes.Should().BeEmpty();
+        // Checked in Excel: a "move and size with cells" shape that only starts in the deleted rows is
+        // kept, from where they were, and loses their height.
+        sheet.DrawingShapes.Should().ContainSingle().Which.Height.Should().BeApproximately(70 - 2 * sheet.DefaultRowHeight, 0.01);
+        sheet.DrawingShapes[0].Anchor.Should().Be(Addr(sheet, 3, 1));
         sheet.Pictures.Should().ContainSingle().Which.LinkedSourceRange.Should().Be(Range(sheet, 4, 1, 5, 2));
         sheet.Sparklines.Should().ContainSingle().Which.DataRange.Should().Be(Range(sheet, 4, 1, 5, 1));
         sheet.PivotTables.Should().ContainSingle().Which.TargetRange.Should().Be(Range(sheet, 7, 1, 8, 3));
@@ -413,7 +416,10 @@ public sealed class RowColumnShiftAddressStateTests
         sheet.SortState!.Conditions.Should().ContainSingle().Which.Reference.Should().Be("D2:D5");
         sheet.SmartTags!.Cells.Select(cell => cell.Reference).Should().Equal("D2");
         sheet.TextBoxes.Should().ContainSingle().Which.Anchor.Should().Be(Addr(sheet, 2, 4));
-        sheet.DrawingShapes.Should().BeEmpty();
+        // Checked in Excel: a "move and size with cells" shape that only starts in the deleted column is
+        // kept, from where the column was, and loses that column's width.
+        sheet.DrawingShapes.Should().ContainSingle().Which.Width.Should().BeApproximately(120 - sheet.DefaultColumnWidth * 8, 0.01);
+        sheet.DrawingShapes[0].Anchor.Should().Be(Addr(sheet, 2, 3));
         sheet.Pictures.Should().ContainSingle().Which.LinkedSourceRange.Should().Be(Range(sheet, 2, 4, 3, 5));
         sheet.Sparklines.Should().ContainSingle().Which.DataRange.Should().Be(Range(sheet, 2, 4, 4, 4));
         sheet.PivotTables.Should().ContainSingle().Which.SourceRange.Should().Be(Range(sheet, 2, 4, 5, 6));
