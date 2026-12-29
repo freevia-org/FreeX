@@ -33,6 +33,24 @@ public sealed class MacOsReadAloudTransportTests
     }
 
     [Fact]
+    public void Other_redirected_backends_keep_their_default_input_encoding()
+    {
+        ProcessStartInfo? startInfo = null;
+        var runner = new AvaloniaSpeechEngine.ProcessSpeechRunner((info, _) =>
+        {
+            startInfo = info;
+            return new RecordingChild();
+        });
+
+        using var process = runner.Start(
+            new AvaloniaSpeechEngine.SpeechBackend("powershell.exe", [], WriteTextToStandardInput: true),
+            "café", () => { });
+
+        startInfo!.RedirectStandardInput.Should().BeTrue();
+        startInfo.StandardInputEncoding.Should().BeNull();
+    }
+
+    [Fact]
     public void Stopping_a_macOs_utterance_reaps_the_child_and_suppresses_late_completion()
     {
         var child = new RecordingChild();

@@ -288,7 +288,8 @@ public sealed partial class AvaloniaSpeechEngine : ISpeechEngine, IDisposable
     internal static SpeechBackend CreateMacOsBackend() =>
         // Document text can exceed the OS argument limit or start with a dash. The system
         // say command reads UTF-8 from stdin with -f -, independently of the app's PATH.
-        new("/usr/bin/say", ["-f", "-"], WriteTextToStandardInput: true, SupportsPause: true);
+        new("/usr/bin/say", ["-f", "-"], WriteTextToStandardInput: true, SupportsPause: true,
+            Utf8StandardInput: true);
 
     internal static SpeechBackend? CreateUnixBackend(Func<string[], string?> findExecutable, bool supportsPause)
     {
@@ -331,7 +332,8 @@ public sealed partial class AvaloniaSpeechEngine : ISpeechEngine, IDisposable
         bool SupportsPause = false,
         bool DiscardStandardOutput = false,
         bool DispatcherPipe = false,
-        bool NativeDispatcher = false);
+        bool NativeDispatcher = false,
+        bool Utf8StandardInput = false);
 
     internal static string FormatDispatcherPipeInput(string text)
     {
@@ -398,7 +400,7 @@ public sealed partial class AvaloniaSpeechEngine : ISpeechEngine, IDisposable
                 UseShellExecute = false,
                 CreateNoWindow = true,
                 RedirectStandardInput = backend.WriteTextToStandardInput,
-                StandardInputEncoding = backend.WriteTextToStandardInput ? new UTF8Encoding(false) : null,
+                StandardInputEncoding = backend.Utf8StandardInput ? new UTF8Encoding(false) : null,
                 RedirectStandardOutput = backend.DiscardStandardOutput,
             };
             foreach (var argument in backend.Arguments)
