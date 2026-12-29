@@ -22,8 +22,8 @@ public sealed class PageNumberFormatRenderTests
             doc.Blocks.Clear();
             doc.Blocks.Add(new Paragraph
             {
-                Runs = { Run.ComplexFieldRun(" PAGE \\# \"000000\" ", "old"), new Run("/"),
-                    Run.ComplexFieldRun(" NUMPAGES \\# \"0.00\" ", "old") }
+                Runs = { Run.ComplexFieldRun(" PAGE \\# \"0000\" ", "old"), new Run("/"),
+                    Run.ComplexFieldRun(" NUMPAGES \\# \"0.0\" ", "old") }
             });
             doc.Blocks.Add(new Paragraph("Second")
             {
@@ -36,7 +36,7 @@ public sealed class PageNumberFormatRenderTests
                 string.Concat(page.Ops.OfType<PdfText>().Select(op => op.Text))).ToArray();
         }, CancellationToken.None);
         pages.Should().HaveCount(2);
-        pages![0].Should().Contain("000001/2.00");
+        pages![0].Should().Contain("0001/2.0");
     }
 
     [Fact]
