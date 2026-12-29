@@ -8,8 +8,10 @@ namespace FreeW.App.Avalonia.Tests;
 
 public sealed class ImportedSmartArtRenderingTests
 {
-    [Fact]
-    public async Task OutlineOnlyImportedShape_DoesNotPaintPdfFill()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task OutlineOnlyOrTranslucentShape_PreservesPdfStroke(bool translucent)
     {
         var ran = await HeadlessUiThread.Run(() =>
         {
@@ -27,7 +29,9 @@ public sealed class ImportedSmartArtRenderingTests
                   </d:spTree>
                 </d:drawing>
                 """;
-            art.ImportedDrawing = new SmartArtImportedDrawing("", drawing, art.DrawingSignature()!);
+            var source = translucent ? drawing.Replace("<a:noFill/>",
+                "<a:solidFill><a:srgbClr val=\"123456\"><a:alpha val=\"50000\"/></a:srgbClr></a:solidFill>") : drawing;
+            art.ImportedDrawing = new SmartArtImportedDrawing("", source, art.DrawingSignature()!);
             var paragraph = new Paragraph();
             paragraph.Runs.Add(Run.FromSmartArt(art));
             var document = TextDocument.CreateEmpty();
@@ -39,6 +43,9 @@ public sealed class ImportedSmartArtRenderingTests
             view.Arrange(new Rect(0, 0, 816, 1056));
             var paths = view.BuildPdfContent().Pages.SelectMany(page => page.Ops).OfType<PdfPath>();
             paths.Should().ContainSingle(path => path.FillColor == null && path.StrokeColor == new PdfColor(17, 34, 51));
+            if (translucent)
+                view.BuildPdfContent().Pages.SelectMany(page => page.Ops).OfType<PdfOpacityGroup>()
+                    .Should().ContainSingle(group => group.Opacity == 0.5);
         });
         ran.Should().BeTrue();
     }

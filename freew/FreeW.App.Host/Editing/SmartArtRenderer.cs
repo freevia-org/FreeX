@@ -188,7 +188,7 @@ internal static class SmartArtRenderer
     {
         if (node.NoFill) return Brushes.Transparent;
         if (node.FillGradient is not { Kind: DrawingObjectFillKind.Gradient } gradient)
-            return new SolidColorBrush(ParseHex(node.FillHex));
+            return new SolidColorBrush(ParseHex(node.FillHex)) { Opacity = node.FillOpacity };
         var angle = gradient.GradientAngle / 60000d * Math.PI / 180;
         var dx = Math.Cos(angle) / 2;
         var dy = Math.Sin(angle) / 2;
