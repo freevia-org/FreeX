@@ -325,6 +325,61 @@ public sealed class DrawingsStayOnTheirCellsTests
         }
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void DeletingEveryRowOrColumnUnderAChart_DeletesIt_AndUndoBringsItBack(bool rows)
+    {
+        // Checked in Excel: deleting rows 2:4 (or columns G:H) under the chart on G2:H4 deletes the
+        // chart, and the saved file has no chart; Undo brings it back.
+        var (workbook, bus) = Load();
+        var sheet = workbook.GetSheetAt(0);
+        var chart = sheet.Charts.Single();
+        var (left, top, width, height) = (chart.Left, chart.Top, chart.Width, chart.Height);
+
+        IWorkbookCommand delete = rows ? new DeleteRowsCommand(sheet.Id, 2, 3) : new DeleteColumnsCommand(sheet.Id, 7, 2);
+        bus.Execute(workbook.Id, delete).Success.Should().BeTrue();
+        sheet.Charts.Should().BeEmpty();
+        var saved = Save(workbook);
+        Reopen(saved).workbook.GetSheetAt(0).Charts.Should().BeEmpty();
+        SavedGraphicFrames(saved).Should().Be(0);
+        sheet.DrawingShapes.Should().HaveCount(rows ? 0 : 1, "the shape on D2:E4 goes with its rows too, and stays when columns G:H go");
+
+        bus.Undo(workbook.Id).Success.Should().BeTrue();
+        sheet.Charts.Should().ContainSingle().Which.Should().BeSameAs(chart);
+        (chart.Left, chart.Top, chart.Width, chart.Height).Should().Be((left, top, width, height));
+        ChartRows(Save(workbook)).Should().Be((1, 4));
+
+        bus.Redo(workbook.Id).Success.Should().BeTrue();
+        sheet.Charts.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void ARowDeletedInsideAChart_LeavesItShorter_NotDeleted()
+    {
+        var (workbook, bus) = Load();
+        var sheet = workbook.GetSheetAt(0);
+        var chart = sheet.Charts.Single();
+        var height = chart.Height;
+        var row = sheet.RowHeights.GetValueOrDefault(3u, sheet.DefaultRowHeight);
+
+        bus.Execute(workbook.Id, new DeleteRowsCommand(sheet.Id, 2, 2)).Success.Should().BeTrue();
+        sheet.Charts.Should().ContainSingle();
+        chart.Height.Should().BeApproximately(height - 2 * row, 0.01);
+        ChartRows(Save(workbook)).Should().Be((1, 2));
+    }
+
+    private static int SavedGraphicFrames(byte[] saved)
+    {
+        using var archive = new ZipArchive(new MemoryStream(saved), ZipArchiveMode.Read);
+        return archive.Entries.Where(entry => entry.FullName.StartsWith("xl/drawings/drawing", StringComparison.Ordinal) && entry.FullName.EndsWith(".xml", StringComparison.Ordinal))
+            .Sum(entry =>
+            {
+                using var stream = entry.Open();
+                return XDocument.Load(stream).Descendants(Xdr + "graphicFrame").Count();
+            });
+    }
+
     public static TheoryData<string> MixedOrders() => new()
     {
         "hide row 2, delete row 2",

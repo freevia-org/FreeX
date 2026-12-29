@@ -89,12 +89,15 @@ internal static class XlsxDrawingAnchorApplier
             + anchor.ToRowOffset!.Value
             - anchor.FromRowOffset);
         // A chart over hidden columns or rows only is drawn with no width or height there, and
-        // gets its size back when they are shown.
+        // gets its size back when they are shown; one whose to marker is its from marker is that
+        // small. Only an anchor with no size to read keeps the chart's default size.
+        var zeroWidth = anchor.Width is null && anchor.ToColumnZeroBased == anchor.FromColumnZeroBased && anchor.ToColumnOffset == anchor.FromColumnOffset;
+        var zeroHeight = anchor.Height is null && anchor.ToRowZeroBased == anchor.FromRowZeroBased && anchor.ToRowOffset == anchor.FromRowOffset;
         var hiddenColumnsOnly = anchor.Width is null && SpansHiddenOnly(fromColumn, anchor.FromColumnOffset, anchor.ToColumnZeroBased, anchor.ToColumnOffset, sheet.IsColEffectivelyHidden);
         var hiddenRowsOnly = anchor.Height is null && SpansHiddenOnly(fromRow, anchor.FromRowOffset, anchor.ToRowZeroBased, anchor.ToRowOffset, sheet.IsRowEffectivelyHidden);
-        if (width > 0 || hiddenColumnsOnly)
+        if (width > 0 || hiddenColumnsOnly || zeroWidth)
             chart.Width = Math.Max(0, width);
-        if (height > 0 || hiddenRowsOnly)
+        if (height > 0 || hiddenRowsOnly || zeroHeight)
             chart.Height = Math.Max(0, height);
         ApplyHiddenEdgeSpan(chart, anchor, sheet);
         if (hiddenColumnsOnly)

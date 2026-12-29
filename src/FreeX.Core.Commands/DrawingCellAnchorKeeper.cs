@@ -105,7 +105,7 @@ internal sealed class DrawingCellAnchorKeeper
         var rows = Rows(sheet);
         var columns = Columns(sheet);
         foreach (var chart in sheet.Charts)
-            keeper.AddChart(chart, rows, columns);
+            keeper.AddChart(chart, rows, columns, sheet);
         return keeper;
     }
 
@@ -115,8 +115,9 @@ internal sealed class DrawingCellAnchorKeeper
     /// <summary>For Undo, after the change itself is reverted: the sizes and positions from before it.</summary>
     public void Restore()
     {
-        foreach (var entry in _changed ?? [])
-            entry.Restore();
+        // Last first, so charts a delete removed go back in the order they were.
+        for (var i = (_changed?.Count ?? 0) - 1; i >= 0; i--)
+            _changed![i].Restore();
     }
 
     private static Axis Rows(Sheet sheet) =>
@@ -129,7 +130,7 @@ internal sealed class DrawingCellAnchorKeeper
                 : ExcelColumnWidthConverter.ColumnWidthToPixels(sheet.ColumnWidths.GetValueOrDefault(col, sheet.DefaultColumnWidth)),
             CellAddress.MaxCol);
 
-    private void AddChart(ChartModel chart, Axis rows, Axis columns)
+    private void AddChart(ChartModel chart, Axis rows, Axis columns, Sheet? sheetForDelete = null)
     {
         // An absolute chart, or a two-cell one set to "don't move or size with cells", stays put.
         if (chart.DrawingAnchorKind == ChartDrawingAnchorKind.Absolute ||
@@ -149,12 +150,30 @@ internal sealed class DrawingCellAnchorKeeper
         var (capturedBottom, capturedRight) = (bottom, right);
         var old = (chart.Left, chart.Top, chart.Width, chart.Height, chart.HiddenColumnsAtRightEdge, chart.HiddenRowsAtBottomEdge);
         var oldStart = (chart.HiddenColumnsAtLeftEdge, chart.HiddenRowsAtTopEdge);
+        var removedAt = -1;
+        var tombstoned = false;
 
         _entries.Add(new Entry(
             shift =>
             {
                 var (top, left, bottom, right) = (Map(capturedTop, true, false), Map(capturedLeft, false, false), Map(capturedBottom, true, true), Map(capturedRight, false, true));
                 Marker Map(Marker marker, bool rowsAxis, bool isEnd) => shift is { } s ? s.Map(marker, rowsAxis, isEnd) : marker;
+
+                // Checked in Excel: deleting every row or column a chart that moves and sizes with
+                // cells is on deletes the chart (as it does a shape), and it stays gone in the file.
+                if (sizes && sheetForDelete is { } owner && shift is { Delete: true } deleting &&
+                    Covers(deleting, deleting.Rows ? capturedTop : capturedLeft, deleting.Rows ? capturedBottom : capturedRight))
+                {
+                    removedAt = owner.Charts.IndexOf(chart);
+                    if (removedAt < 0)
+                        return false;
+                    owner.Charts.RemoveAt(removedAt);
+                    tombstoned = !string.IsNullOrWhiteSpace(chart.Name) && !owner.DeletedSourceDrawingObjectNames.Contains(chart.Name);
+                    if (tombstoned)
+                        owner.DeletedSourceDrawingObjectNames.Add(chart.Name!);
+                    return true;
+                }
+
                 var newTop = Start(rows, top.Index) + Math.Min(top.Offset, rows.Size(top.Index));
                 var newLeft = Start(columns, left.Index) + Math.Min(left.Offset, columns.Size(left.Index));
                 var (width, height) = (chart.Width, chart.Height);
@@ -180,6 +199,14 @@ internal sealed class DrawingCellAnchorKeeper
             },
             () =>
             {
+                if (removedAt >= 0 && sheetForDelete is { } owner && !owner.Charts.Contains(chart))
+                {
+                    owner.Charts.Insert(Math.Min(removedAt, owner.Charts.Count), chart);
+                    if (tombstoned)
+                        owner.DeletedSourceDrawingObjectNames.Remove(chart.Name!);
+                }
+
+                removedAt = -1;
                 (chart.Left, chart.Top, chart.Width, chart.Height) = (old.Left, old.Top, old.Width, old.Height);
                 (chart.HiddenColumnsAtRightEdge, chart.HiddenRowsAtBottomEdge) = (old.HiddenColumnsAtRightEdge, old.HiddenRowsAtBottomEdge);
                 (chart.HiddenColumnsAtLeftEdge, chart.HiddenRowsAtTopEdge) = oldStart;
@@ -326,6 +353,11 @@ internal sealed class DrawingCellAnchorKeeper
             index--;
         return new Marker(index, 0);
     }
+
+    /// <summary>Whether a delete takes every cell from <paramref name="from"/> up to <paramref name="to"/>.</summary>
+    private static bool Covers(Shift shift, Marker from, Marker to) =>
+        from.Index >= shift.Start &&
+        (to.Index < shift.Start + shift.Count || (to.Index == shift.Start + shift.Count && to.Offset <= Tolerance));
 
     /// <summary>
     /// How many hidden cells there are from an object's start marker to the next visible one: what
