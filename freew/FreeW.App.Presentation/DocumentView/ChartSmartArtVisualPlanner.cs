@@ -353,6 +353,7 @@ public sealed record SmartArtLayoutNodeGeometry
     public double Width { get; init; }
     public double Height { get; init; }
     public IReadOnlyList<SmartArtLayoutPoint> PolygonPoints { get; init; }
+    public CustomShapePathFigure? CustomPath { get; init; }
 
     public bool HasPolygon => PolygonPoints.Count > 0;
 }
@@ -2191,6 +2192,16 @@ public static partial class ChartSmartArtVisualPlanner
                 FormatSignatureDouble(node.Width),
                 FormatSignatureDouble(node.Height))));
 
+        static string PointSignature(CustomShapePathPoint p) =>
+            FormatSignatureDouble(p.X) + ":" + FormatSignatureDouble(p.Y);
+        var pathSignature = string.Join(",", geometry.Nodes.Where(node => node.CustomPath is not null)
+            .Select(node => node.NodeIndex.ToString(CultureInfo.InvariantCulture) + "="
+                + PointSignature(node.CustomPath!.Start) + ";"
+                + string.Join(";", node.CustomPath.Commands.Select(command =>
+                    command.Kind + ":" + PointSignature(command.Point)
+                    + (command.ControlPoint1 is { } c1 ? ":" + PointSignature(c1) : "")
+                    + (command.ControlPoint2 is { } c2 ? ":" + PointSignature(c2) : "")))));
+
         var polygonSignature = string.Join(
             ",",
             geometry.Nodes
@@ -2222,6 +2233,7 @@ public static partial class ChartSmartArtVisualPlanner
             "size=" + FormatSignatureDouble(geometry.NaturalWidth) + "x" + FormatSignatureDouble(geometry.NaturalHeight),
             "boxes=" + nodeSignature,
             "polygons=" + polygonSignature,
+            "paths=" + pathSignature,
             "lines=" + connectorSignature);
     }
 

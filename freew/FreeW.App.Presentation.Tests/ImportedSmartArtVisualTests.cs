@@ -122,12 +122,17 @@ public sealed class ImportedSmartArtVisualTests
         art.ImportedDrawing = new SmartArtImportedDrawing("", drawing, art.DrawingSignature()!);
         var plan = ChartSmartArtVisualPlanner.BuildSmartArtPlan(art);
         plan.UsesImportedDrawing.Should().BeTrue();
-        var points = plan.LayoutGeometry!.Nodes.Single().PolygonPoints;
-        points.Should().HaveCount(34);
-        points[0].Should().Be(new SmartArtLayoutPoint(20, 10));
-        points[1].Should().Be(new SmartArtLayoutPoint(100, 10));
-        points[17].Should().Be(new SmartArtLayoutPoint(20, 50));
-        points[^1].Should().Be(points[0]);
+        var path = plan.LayoutGeometry!.Nodes.Single().CustomPath!;
+        path.Start.Should().Be(new CustomShapePathPoint(20, 10));
+        path.IsClosed.Should().BeTrue();
+        path.Commands.Should().HaveCount(3);
+        path.Commands[0].Should().Be(new CustomShapePathCommand(CustomShapePathCommandKind.LineTo, new(100, 10)));
+        path.Commands[1].Should().Be(new CustomShapePathCommand(CustomShapePathCommandKind.CubicBezierTo,
+            new(20, 50), new(100, 30), new(60, 50)));
+        path.Commands[2].Kind.Should().Be(CustomShapePathCommandKind.CubicBezierTo);
+        path.Commands[2].ControlPoint1!.Value.Y.Should().BeApproximately(50 - 20 * 2d / 3, 0.00001);
+        path.Commands[2].ControlPoint2!.Value.Y.Should().BeApproximately(10 + 20 * 2d / 3, 0.00001);
+        path.Commands[2].Point.Should().Be(path.Start);
     }
 
     [Theory]

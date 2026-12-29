@@ -7202,7 +7202,18 @@ public sealed partial class DocumentView : Control
             var stroke = node.BorderThickness > 0 ? ParseColor(node.BorderHex) : (PdfColor?)null;
             var strokeWidth = Math.Max(0.1, node.BorderThickness / PxPerPoint);
             IReadOnlyList<PdfPathContour> contours;
-            if (polygon is { Count: >= 3 })
+            var geometry = smartArt.LayoutGeometry?.Nodes.FirstOrDefault(g => g.NodeIndex == nodeIndex);
+            if (geometry?.CustomPath is { } path && geometry.Width > 0 && geometry.Height > 0)
+            {
+                PdfPathPoint Map(CustomShapePathPoint p) => new(
+                    nodeRect.X + (p.X - geometry.X) / geometry.Width * nodeRect.Width,
+                    nodeRect.Y + nodeRect.Height - (p.Y - geometry.Y) / geometry.Height * nodeRect.Height);
+                var segments = path.Commands.Select(command => command.Kind == CustomShapePathCommandKind.LineTo
+                    ? PdfPathSegment.LineTo(Map(command.Point))
+                    : PdfPathSegment.BezierTo(Map(command.ControlPoint1!.Value), Map(command.ControlPoint2!.Value), Map(command.Point))).ToArray();
+                contours = [new PdfPathContour(Map(path.Start), segments, path.IsClosed)];
+            }
+            else if (polygon is { Count: >= 3 })
             {
                 var points = polygon.Select(point => new PdfPathPoint(
                     PdfPageX(sourceRect.Left + point.X),
@@ -38202,7 +38213,18 @@ public sealed partial class DocumentView : Control
                 continue;
 
             var nodeRect = ScaleRect(node);
-            if (node.HasPolygon)
+            if (node.CustomPath is { } path)
+            {
+                var scaled = CustomShapePathPlanner.Transform(path, p => new(offsetX + p.X * scale, offsetY + p.Y * scale));
+                var geo = global::Free.Shared.Drawing.Avalonia.AvaloniaShapeGeometryAdapter.ToGeometry(
+                    CustomShapePathPlanner.ToShapeGeometry([scaled]));
+                var plan = SmartArtPlanAt(sd, node.NodeIndex);
+                var pen = plan is { BorderThickness: > 0 }
+                    ? new Pen(new SolidColorBrush(ToAvaloniaChartColor(plan.BorderHex)), plan.BorderThickness) : null;
+                if (geo is not null)
+                    context.DrawGeometry(SmartArtNodeFill(sd, node.NodeIndex, plan), pen, geo);
+            }
+            else if (node.HasPolygon)
                 DrawSmartArtNodePolygon(context, sd, node.NodeIndex, ScalePolygon(node));
             else
                 DrawSmartArtNodeBox(context, sd, node.NodeIndex, nodeRect);

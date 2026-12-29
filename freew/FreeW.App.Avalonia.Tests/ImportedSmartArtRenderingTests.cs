@@ -22,7 +22,12 @@ public sealed class ImportedSmartArtRenderingTests
                   <d:spTree>
                     <d:grpSpPr><a:xfrm><a:chOff x="0" y="0"/><a:chExt cx="1000" cy="500"/></a:xfrm></d:grpSpPr>
                     <d:sp><d:spPr><a:xfrm><a:off x="100" y="50"/><a:ext cx="400" cy="200"/></a:xfrm>
-                      <a:prstGeom prst="rect"/><a:gradFill><a:gsLst>
+                      <a:custGeom><a:pathLst><a:path w="100" h="100">
+                        <a:moveTo><a:pt x="0" y="0"/></a:moveTo>
+                        <a:lnTo><a:pt x="100" y="0"/></a:lnTo>
+                        <a:cubicBezTo><a:pt x="100" y="50"/><a:pt x="50" y="100"/><a:pt x="0" y="100"/></a:cubicBezTo>
+                        <a:close/>
+                      </a:path></a:pathLst></a:custGeom><a:gradFill><a:gsLst>
                         <a:gs pos="0"><a:srgbClr val="123456"/></a:gs>
                         <a:gs pos="100000"><a:srgbClr val="FFFFFF"/></a:gs>
                       </a:gsLst><a:lin ang="0"/></a:gradFill>
@@ -45,7 +50,8 @@ public sealed class ImportedSmartArtRenderingTests
                 view.Render(context);
             screen.Children.Should().NotBeEmpty();
             var pages = view.BuildPdfContent().Pages;
-            pages.SelectMany(page => page.Ops).OfType<PdfPathLinearGradient>().Should().NotBeEmpty();
+            var gradient = pages.SelectMany(page => page.Ops).OfType<PdfPathLinearGradient>().Single();
+            gradient.Contours.Single().Segments.Should().Contain(segment => segment.Kind == PdfPathSegmentKind.CubicBezier);
             var text = pages.SelectMany(page => Text(page.Ops)).ToList();
             text.Should().Contain("Cached");
             text.Should().NotContain("Semantic");
