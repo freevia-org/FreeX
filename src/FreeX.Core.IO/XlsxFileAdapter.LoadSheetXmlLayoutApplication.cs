@@ -50,6 +50,8 @@ public sealed partial class XlsxFileAdapter
             sheet.RowHeights[rowNum] = height;
         if (layout.RowHeights.Count > 0)
             XlsxLoadedSheetLayout.Capture(sheet);
+        if (layout.NaturalDefaultRowHeightPoints is { } naturalDefaultRowHeightPoints)
+            XlsxLoadedSheetLayout.CaptureNaturalDefaultRowHeight(sheet, naturalDefaultRowHeightPoints);
         if (layout.DefaultWidthColumnFileWidth is { } defaultWidthColumnFileWidth)
             XlsxLoadedSheetLayout.CaptureDefaultColumnFileWidth(sheet, defaultWidthColumnFileWidth);
         foreach (var (colNum, width) in layout.ColumnWidths)
