@@ -139,6 +139,56 @@ public sealed class ShippingChartDialogBehaviorTests
     });
 
     [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    public Task DataLabelSourceLinkCanBeEnabledAndDisabled(int scope) => Run(async f =>
+    {
+        f.Chart.ShowDataLabels = true;
+        if (scope == 2)
+        {
+            var type = typeof(ShippingMainWindow);
+            type.GetField("_selectedChartElement", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .SetValue(f.Window, ChartElementRef.ForDataLabel(1, 1));
+            type.GetField("_selectedChartElementChartId", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .SetValue(f.Window, f.Chart.Id);
+        }
+
+        bool? ReadLink(ChartModel chart) => scope switch
+        {
+            0 => chart.DataLabelNumberFormatSourceLinked,
+            1 => chart.SeriesDataLabelFormats.Single(item => item.SeriesIndex == 1).NumberFormatSourceLinked,
+            _ => chart.PointDataLabelFormats.Single(item => item.SeriesIndex == 1 && item.PointIndex == 1).NumberFormatSourceLinked
+        };
+
+        foreach (var linked in new[] { true, false })
+        {
+            if (scope == 2)
+            {
+                var type = typeof(ShippingMainWindow);
+                type.GetField("_selectedDrawingObjectKind", BindingFlags.Instance | BindingFlags.NonPublic)!
+                    .SetValue(f.Window, SelectionPaneObjectKind.Chart);
+                type.GetField("_selectedDrawingObjectId", BindingFlags.Instance | BindingFlags.NonPublic)!
+                    .SetValue(f.Window, f.Chart.Id);
+                type.GetField("_selectedChartElement", BindingFlags.Instance | BindingFlags.NonPublic)!
+                    .SetValue(f.Window, ChartElementRef.ForDataLabel(1, 1));
+                type.GetField("_selectedChartElementChartId", BindingFlags.Instance | BindingFlags.NonPublic)!
+                    .SetValue(f.Window, f.Chart.Id);
+            }
+            var before = f.Capture();
+            var dialog = await f.OpenNamedAsync(scope == 1 ? "ShowChartDataLabelsDialogForSeries" : "ShowChartDataLabelsDialog",
+                "ChartDataLabelsDialog", seriesTarget: scope == 1);
+            var checkbox = Find<CheckBox>(dialog, "ChartDataLabelsLinkedNumberFormatCheck");
+            (checkbox.IsChecked == true).Should().Be(!linked);
+            checkbox.IsChecked = linked;
+            Find<TextBox>(dialog, "ChartDataLabelsCustomNumberFormatBox").IsEnabled.Should().Be(!linked);
+            Click(dialog, "ChartDataLabelsOkButton");
+            await f.AwaitClosedAsync();
+            await f.AssertHistoryAndRoundTripAsync(before, 1, chart => ReadLink(chart).Should().Be(linked));
+        }
+    });
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public Task DataLabelCustomNumberFormatSurvivesHistoryAndXlsx(bool perSeries) => Run(async f =>
