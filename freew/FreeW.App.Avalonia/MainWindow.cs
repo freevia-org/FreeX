@@ -584,11 +584,8 @@ public sealed partial class MainWindow : Window
         // Dirty-gate on close: cancel the synchronous event and let the shared async
         // coordinator resume the close only after the dirty decision settles.
         Closing += OnWindowClosing;
-        Closed += (_, _) =>
-        {
-            CloseMacOsDocumentWindowMetadata();
-            _autosave.Dispose();
-        };
+        Closed += (_, _) => CloseMacOsDocumentWindowMetadata();
+        Closed += (_, _) => _autosave.Dispose();
 
         var frame = SisterAppClientFrameBuilder.Build(SisterAppClientFrameSpec.ForWorkArea(
             chrome: ribbon,
