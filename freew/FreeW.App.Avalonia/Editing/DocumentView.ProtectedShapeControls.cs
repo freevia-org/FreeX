@@ -14,7 +14,7 @@ public sealed partial class DocumentView
         {
             var paragraph = shape.TextParagraphs[p];
             foreach (var span in ContentControlSpans(paragraph))
-                if (ContentControlInteractionPlanner.CanEditContentControlText(
+                if (ContentControlInteractionPlanner.CanEditExistingContentControl(
                         paragraph.Runs[span.FirstRunIndex], RestrictEditingPolicy))
                     stops.Add((p, span.FirstRunIndex, span.FirstRunIndex + span.RunCount - 1));
         }

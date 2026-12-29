@@ -13,6 +13,37 @@ public sealed class ProtectedShapeControlTests
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(FreeWHeadlessApp).Assembly);
 
     [Fact]
+    public async Task Forms_protection_can_enter_and_toggle_a_text_box_checkbox()
+        => await Session.Dispatch(() =>
+        {
+            var paragraph = new Paragraph();
+            paragraph.Runs.Add(new Run("Approve: "));
+            paragraph.Runs.Add(Run.CheckBoxControl(false));
+            paragraph.Runs.Add(Run.PlainTextControl("Name"));
+            var shape = new Shape(ShapeKind.TextBox, 120, 60)
+            {
+                Placement = new FloatingPlacement { Wrapping = ImageWrapping.Square }
+            };
+            shape.TextParagraphs.Add(paragraph);
+            var document = TextDocument.CreateEmpty();
+            var owner = (Paragraph)document.Blocks[0];
+            owner.Runs.Add(new Run(string.Empty) { Shape = shape });
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.SetProtection(ProtectionMode.FillingForms);
+            view.Measure(new Size(816, 4000));
+            view.SelectFloating(0, owner.Runs.Count - 1);
+            view.EnterSelectedShapeTextEditing().Should().BeTrue();
+            view.SimulateTextInputForTest(" ");
+            shape.TextParagraphs[0].Runs[1].Control!.Checked.Should().BeTrue();
+            view.Undo();
+            shape.TextParagraphs[0].Runs[1].Control!.Checked.Should().BeFalse();
+            view.SimulateKeyForTest(Key.Tab);
+            view.InsertText("Alice");
+            shape.TextParagraphs[0].Runs[2].Text.Should().Be("Alice");
+        }, CancellationToken.None);
+
+    [Fact]
     public async Task Forms_protection_edits_only_selected_text_box_controls()
         => await Session.Dispatch(() =>
         {
