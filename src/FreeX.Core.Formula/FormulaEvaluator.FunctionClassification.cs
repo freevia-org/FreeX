@@ -43,7 +43,6 @@ public sealed partial class FormulaEvaluator
         "GEOMEAN", "HARMEAN", "AVEDEV", "DEVSQ", "SKEW", "SKEW.P", "KURT",
         "COVAR", "COVARIANCE.P", "COVARIANCE.S", "INTERCEPT", "PEARSON", "RSQ", "SLOPE", "STEYX",
         "CORREL", "FORECAST", "FORECAST.LINEAR",
-        "MODE", "MODE.SNGL", "MODE.MULT",
         "NPV",
         "GCD", "LCM"
     };
