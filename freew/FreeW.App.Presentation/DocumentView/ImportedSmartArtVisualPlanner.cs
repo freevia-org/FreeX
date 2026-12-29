@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Xml;
 using System.Xml.Linq;
 using FreeW.Core.Model;
+using Free.Shared.Opc;
 
 namespace FreeW.App.Presentation.DocumentView;
 
@@ -23,10 +24,7 @@ internal static class ImportedSmartArtVisualPlanner
         try
         {
             using var input = new StringReader(cache.DrawingXml);
-            using var reader = XmlReader.Create(input, new XmlReaderSettings
-            {
-                DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null, MaxCharactersInDocument = 8_000_000
-            });
+            using var reader = XmlReader.Create(input, SecureXmlReaderSettings.Create(8_000_000));
             xml = XDocument.Load(reader);
         }
         catch (XmlException) { return false; }
@@ -109,7 +107,8 @@ internal static class ImportedSmartArtVisualPlanner
                 var guides = adjustment.Elements(A + "gd").ToList();
                 if (preset != "roundRect" || guides.Count != 1 || guides[0].Attribute("name")?.Value != "adj"
                     || guides[0].Attribute("fmla")?.Value is not { } formula || !formula.StartsWith("val ", StringComparison.Ordinal)
-                    || !double.TryParse(formula[4..], NumberStyles.Integer, CultureInfo.InvariantCulture, out var adjustmentValue))
+                    || !double.TryParse(formula[4..], NumberStyles.Integer, CultureInfo.InvariantCulture, out var adjustmentValue)
+                    || !double.IsFinite(adjustmentValue))
                     return false;
                 radiusRatio = Math.Clamp(adjustmentValue / 100000, 0, 0.5);
             }
