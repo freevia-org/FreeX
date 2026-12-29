@@ -2102,7 +2102,7 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
         Math.Clamp(offset, 0, 255) / 256.0 * GetRowPixelHeight(sheet, row);
 
     private static double GetColumnPixelWidth(Sheet sheet, uint column) =>
-        sheet.ColumnWidths.GetValueOrDefault(column, sheet.DefaultColumnWidth) * 8;
+        ExcelColumnWidthConverter.ColumnWidthToPixels(sheet.ColumnWidths.GetValueOrDefault(column, sheet.DefaultColumnWidth));
 
     private static double GetRowPixelHeight(Sheet sheet, uint row) =>
         sheet.RowHeights.GetValueOrDefault(row, sheet.DefaultRowHeight);

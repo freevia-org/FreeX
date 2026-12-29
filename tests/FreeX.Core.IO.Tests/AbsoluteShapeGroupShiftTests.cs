@@ -75,13 +75,13 @@ public sealed class AbsoluteShapeGroupShiftTests
     }
 
     // The group's top-left corner in pixels from the sheet's top-left, measured as the drawing
-    // writer measures cells (a column is its width times 8, a row its height).
+    // writer measures cells (a column is Excel's width * 7 + 5 px, a row its height).
     private static (double Left, double Top) GroupCorner(Sheet sheet, XElement anchor)
     {
         var from = anchor.Element(Xdr + "from")!;
         var col = uint.Parse(from.Element(Xdr + "col")!.Value);
         var row = uint.Parse(from.Element(Xdr + "row")!.Value);
-        var left = Enumerable.Range(1, (int)col).Sum(c => sheet.ColumnWidths.GetValueOrDefault((uint)c, sheet.DefaultColumnWidth) * 8);
+        var left = Enumerable.Range(1, (int)col).Sum(c => ExcelColumnWidthConverter.ColumnWidthToPixels(sheet.ColumnWidths.GetValueOrDefault((uint)c, sheet.DefaultColumnWidth)));
         var top = Enumerable.Range(1, (int)row).Sum(r => sheet.RowHeights.GetValueOrDefault((uint)r, sheet.DefaultRowHeight));
         return (left + double.Parse(from.Element(Xdr + "colOff")!.Value) / EmuPerPixel,
             top + double.Parse(from.Element(Xdr + "rowOff")!.Value) / EmuPerPixel);

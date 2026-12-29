@@ -317,9 +317,9 @@ public static class AnalysisChartPlanner
         return plain ? name : "'" + name.Replace("'", "''", StringComparison.Ordinal) + "'";
     }
 
-    // Same pixel units as other chart placement code (column width in characters x 8).
+    // Same pixel units as other chart placement code (Excel's column pixels, width * 7 + 5).
     private static double ColumnLeft(Sheet sheet, uint column) =>
-        CumulativeSize(sheet.ColumnWidths.Select(kv => new KeyValuePair<uint, double>(kv.Key, kv.Value * 8)), sheet.DefaultColumnWidth * 8, column);
+        CumulativeSize(sheet.ColumnWidths.Select(kv => new KeyValuePair<uint, double>(kv.Key, ExcelColumnWidthConverter.ColumnWidthToPixels(kv.Value))), ExcelColumnWidthConverter.ColumnWidthToPixels(sheet.DefaultColumnWidth), column);
 
     private static double RowTop(Sheet sheet, uint row) =>
         CumulativeSize(sheet.RowHeights, sheet.DefaultRowHeight, row);

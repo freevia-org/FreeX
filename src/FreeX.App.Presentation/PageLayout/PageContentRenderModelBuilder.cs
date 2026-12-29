@@ -918,8 +918,8 @@ public static class PageContentRenderModelBuilder
             measurement.ColumnOffset(pageColumns.Count) - measurement.ColumnOffset(titleColumnCount),
             measurement.RowOffset(pageRows.Count) - measurement.RowOffset(titleRowCount));
 
-        // Chart anchors use the sheet's *8 column convention. Convert positions and
-        // extents to grid space before translating them into scaled page coordinates.
+        // Chart anchors use Excel's width*7+5 column pixels without the grid's minimum widths.
+        // Convert positions and extents to grid space before translating them into scaled page coordinates.
         var pageGridLeft = ChartAnchorGeometry.SumColumnPixels(sheet, 1, bodyColumns[0] - 1);
         var pageGridTop = ChartAnchorGeometry.SumRowPixels(sheet, 1, bodyRows[0] - 1);
         var pageGridRight = pageGridLeft + ChartAnchorGeometry.SumColumnPixels(

@@ -66,7 +66,7 @@ public sealed class PageContentRenderModelBuilderChartPageTwoGeometryTests
         // Chart anchored 1 column + a half-column offset into page 2 (i.e. starting partway through
         // column 4), expressed in XlsxDrawingAnchorApplier's real anchor-space convention: sum of
         // columns 1-3 (*8 space) plus half of column 4's *8-space width.
-        var column4AnchorSpaceWidth = sheet.DefaultColumnWidth * 8;
+        var column4AnchorSpaceWidth = ExcelColumnWidthConverter.ColumnWidthToPixels(sheet.DefaultColumnWidth);
         var anchorLeft = ChartAnchorGeometry.SumColumnPixels(sheet, 1, 3) + column4AnchorSpaceWidth / 2;
         var chart = new ChartModel
         {
@@ -97,12 +97,6 @@ public sealed class PageContentRenderModelBuilderChartPageTwoGeometryTests
         var block = layout!.Charts.Should().ContainSingle().Subject;
         block.Bounds.Left.Should().BeApproximately(layout.GridBounds.Left + expectedRelativeLeft, 0.01);
 
-        // Sanity: the buggy (*8-space-mixed) computation would have produced a measurably different,
-        // larger X position — assert the fixed position is NOT what the old *8-space-only math gives.
-        var buggyPageGridLeftAnchorSpace = pageFirstBodyColumnAnchorSpaceOffset; // never converted, old bug
-        var buggyRelativeLeft = anchorLeft - buggyPageGridLeftAnchorSpace;
-        buggyRelativeLeft.Should().NotBe(expectedRelativeLeft,
-            "the *8-space and 7x+5-space deltas must differ here (this scenario is specifically chosen to not coincidentally cancel)");
     }
 
     [Fact]
@@ -151,8 +145,9 @@ public sealed class PageContentRenderModelBuilderChartPageTwoGeometryTests
         // vs 512px (8 * round(8.43*7+5) = 8*64) in real grid space — a 27.52px whole-page-1-width
         // discrepancy. Confirm our expected relative-left is computed from the grid-space (512-based)
         // total, not the *8-space (539.52-based) total.
+        // Anchors now measure columns as the grid does (8 * 64 = 512 px), so the two agree.
         pageGridLeftInGridSpace.Should().BeApproximately(512.0, 0.01);
-        pageFirstBodyColumnAnchorSpaceOffset.Should().BeApproximately(539.52, 0.01);
+        pageFirstBodyColumnAnchorSpaceOffset.Should().BeApproximately(512.0, 0.01);
     }
 
     private static PagePaginationResult Paginate(Sheet sheet, IReadOnlyCollection<uint>? columnPageBreaks = null)
