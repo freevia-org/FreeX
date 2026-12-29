@@ -41,6 +41,25 @@ public sealed class ImportedSmartArtVisualTests
         edited.Nodes.Single().Text.Should().Be("Edited");
     }
 
+    [Theory]
+    [InlineData("lgDashDot", true)]
+    [InlineData("unknownDash", false)]
+    public void ImportedOutlineDash_PreservesSupportedPresets(string dash, bool supported)
+    {
+        var art = SmartArt.Create(SmartArtKind.List, ["Original"]);
+        var drawing = Drawing.Replace("<a:ln><a:noFill/></a:ln>",
+            $"<a:ln w=\"19050\"><a:solidFill><a:srgbClr val=\"112233\"/></a:solidFill><a:prstDash val=\"{dash}\"/></a:ln>");
+        art.ImportedDrawing = new SmartArtImportedDrawing("", drawing, art.DrawingSignature()!);
+
+        var plan = ChartSmartArtVisualPlanner.BuildSmartArtPlan(art);
+        plan.UsesImportedDrawing.Should().Be(supported);
+        if (supported)
+        {
+            plan.Nodes.Single().BorderDashStyle.Should().Be(dash);
+            plan.Nodes.Single().BorderThickness.Should().BeGreaterThan(0);
+        }
+    }
+
     [Fact]
     public void ImportedMixedEmphasis_ProducesRunOffsets()
     {

@@ -75,12 +75,15 @@ internal static class ImportedSmartArtVisualPlanner
             var line = properties.Element(A + "ln");
             var border = "#000000";
             var thickness = 0d;
+            string? borderDash = null;
             if (line is not null && line.Element(A + "noFill") is null)
             {
+                var dash = (string?)line.Element(A + "prstDash")?.Attribute("val") ?? "solid";
                 if (!Color(line.Element(A + "solidFill"), theme, out border)
                     || line.Elements().Any(e => e.Name != A + "solidFill" && e.Name != A + "prstDash")
-                    || (line.Element(A + "prstDash")?.Attribute("val")?.Value ?? "solid") != "solid")
+                    || dash != "solid" && DrawingLineDashPlanner.GetSegments(dash) is null)
                     return false;
+                if (dash != "solid") borderDash = dash;
                 thickness = Number(line, "w", out var lw) ? lw / 9525 : 1;
             }
 
@@ -168,6 +171,7 @@ internal static class ImportedSmartArtVisualPlanner
                 fontSize, format?.Element(A + "latin")?.Attribute("typeface")?.Value)
             {
                 FillGradient = gradient,
+                BorderDashStyle = borderDash,
                 Bold = format?.Attribute("b")?.Value is "1" or "true",
                 Italic = format?.Attribute("i")?.Value is "1" or "true",
                 LabelEmphasis = mixedEmphasis ? emphasis : []
