@@ -72,6 +72,7 @@ public readonly record struct ChartDataLabelsInput(
     double? Angle = null)
 {
     public string? NumberFormatCode { get; init; }
+    public bool? NumberFormatSourceLinked { get; init; }
     public ChartDataLabelFormatEdit? FormatEdit { get; init; }
 }
 
@@ -222,7 +223,7 @@ public static class ChartDataLabelsPlanner
             chart.DataLabelTextColor,
             chart.DataLabelBorderThickness,
             chart.DataLabelFontSize,
-            chart.DataLabelAngle)) with { NumberFormatCode = chart.DataLabelNumberFormatCode };
+            chart.DataLabelAngle)) with { NumberFormatCode = chart.DataLabelNumberFormatCode, NumberFormatSourceLinked = chart.DataLabelNumberFormatSourceLinked };
 
     /// <summary>
     /// Normalizes result/default state for the data-label dialog: unknown enum values fall back to
