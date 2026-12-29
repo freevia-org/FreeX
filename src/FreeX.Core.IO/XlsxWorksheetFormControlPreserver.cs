@@ -826,10 +826,12 @@ internal static class XlsxWorksheetFormControlPreserver
                 // unconditionally silently downgrades a Mixed control to Unchecked on a
                 // full-rebuild save. Prefer the tri-state Value when it carries the "Mixed"
                 // reading; otherwise fall back to the two-state IsChecked (kept for controls
-                // whose Value was never populated, e.g. constructed purely in-memory).
+                // whose Value was never populated, e.g. constructed purely in-memory). A clear box
+                // has no checked attribute: checked in Excel, it is what Excel writes, and Excel
+                // refuses to open a file whose box says checked="Unchecked".
                 formControlPr.SetAttributeValue(
                     "checked",
-                    control.Value == 2 ? "Mixed" : control.IsChecked ? "Checked" : "Unchecked");
+                    control.Value == 2 ? "Mixed" : control.IsChecked ? "Checked" : null);
                 break;
 
             case FormControlKind.Spinner:
