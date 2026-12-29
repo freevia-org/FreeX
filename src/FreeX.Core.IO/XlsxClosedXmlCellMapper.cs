@@ -64,9 +64,17 @@ internal static class XlsxClosedXmlCellMapper
         }
         catch (NotImplementedException ex) when (ShouldUseCachedExternalFormulaValue(xlCell, ex))
         {
-            value = MapValue(xlCell.CachedValue, uses1904DateSystem);
+            return MapCachedFormulaValue(xlCell, uses1904DateSystem);
         }
 
+        return DecodeFormulaText(value);
+    }
+
+    internal static ScalarValue MapCachedFormulaValue(IXLCell xlCell, bool uses1904DateSystem = false) =>
+        DecodeFormulaText(MapValue(xlCell.CachedValue, uses1904DateSystem));
+
+    private static ScalarValue DecodeFormulaText(ScalarValue value)
+    {
         // ClosedXML resolves the OOXML _xHHHH_ escaping when reading shared strings, but NOT when reading
         // the cached <v> of a string-valued formula (t="str"). Excel and ClosedXML write characters that
         // cannot be emitted literally there — notably astral-plane characters such as emoji, one _xHHHH_

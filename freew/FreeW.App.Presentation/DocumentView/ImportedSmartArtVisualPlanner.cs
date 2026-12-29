@@ -142,11 +142,8 @@ internal static class ImportedSmartArtVisualPlanner
                 }
                 offset++;
             }
-            var mixedEmphasis = emphasis.Any(e => e.Underline || e.Strike)
+            var mixedEmphasis = SmartArtLabelDirection.ContainsRtl(text) || emphasis.Any(e => e.Underline || e.Strike)
                 || emphasis.Select(e => (e.Bold, e.Italic, e.ColorHex, e.FontScale, e.FontFamilyName)).Distinct().Skip(1).Any();
-            // PDF currently emits logical text runs in order; mixed-direction labels need bidi-aware glyph emission.
-            if (mixedEmphasis && text.Any(c => c is >= '\u0590' and <= '\u08ff' or >= '\ufb1d' and <= '\ufdff'
-                or >= '\ufe70' and <= '\ufeff')) return false;
             var textColor = "#000000";
             var textFill = format?.Element(A + "solidFill");
             if (textFill is not null && !Color(textFill, theme, out textColor)) return false;

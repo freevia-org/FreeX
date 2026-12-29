@@ -60,22 +60,19 @@ public sealed class R102_InsertDeleteRowsChartSeriesFormattingRemapTests
         var cmd = new InsertRowsCommand(sheet.Id, beforeRow: 3, count: 1);
         cmd.Apply(ctx).Success.Should().BeTrue();
 
-        chart.DataRange.Should().Be(new GridRange(
-            new CellAddress(sheet.Id, 1, 1), new CellAddress(sheet.Id, 5, 4)),
-            because: "DataRange grows from A1:D4 to A1:D5 (the insert lands inside it)");
-
-        // Old row 2 (SeriesIndex 0) is untouched; old row 3 (SeriesIndex 1, green) physically moved
-        // to row 4 and old row 4 (SeriesIndex 2, blue) physically moved to row 5 -- so their
-        // formatting must move WITH them to SeriesIndex 2 and 3 respectively, leaving the brand-new
-        // blank row (now row 3, SeriesIndex 1) with no format at all.
+        // Checked in Excel: each series refers to its own row, so the insert adds no series. Old row 3
+        // (green) moved to row 4 and old row 4 (blue) to row 5; the chart now refers to those rows
+        // explicitly, so every series keeps its index and its formatting stays with it.
+        chart.VerbatimSeriesFormulas!.Select(f => f.ValFormula).Should().Equal(
+            "'Sheet1'!$B$2:$D$2", "Sheet1!$B$4:$D$4", "Sheet1!$B$5:$D$5");
         chart.SeriesFormats.Should().BeEquivalentTo(
         [
             new ChartSeriesFormat(0, FillColor: CellColor.FromArgb(255, 0, 0)),
-            new ChartSeriesFormat(2, FillColor: CellColor.FromArgb(0, 255, 0)), // was SeriesIndex 1
-            new ChartSeriesFormat(3, FillColor: CellColor.FromArgb(0, 0, 255))  // was SeriesIndex 2
+            new ChartSeriesFormat(1, FillColor: CellColor.FromArgb(0, 255, 0)), // now on row 4
+            new ChartSeriesFormat(2, FillColor: CellColor.FromArgb(0, 0, 255))  // now on row 5
         ]);
-        chart.PointFillColors.Should().ContainSingle().Which.SeriesIndex.Should().Be(3); // was 2
-        chart.TrendlineSeriesIndex.Should().Be(3, because: "the trendline must stay attached to the (blue) series it was on, which slid from row 4 to row 5");
+        chart.PointFillColors.Should().ContainSingle().Which.SeriesIndex.Should().Be(2);
+        chart.TrendlineSeriesIndex.Should().Be(2, because: "the trendline stays on the (blue) series, which moved from row 4 to row 5");
         chart.ShowLinearTrendline.Should().BeTrue();
     }
 
@@ -96,12 +93,13 @@ public sealed class R102_InsertDeleteRowsChartSeriesFormattingRemapTests
         var cmd = new InsertRowsCommand(sheet.Id, beforeRow: 3, count: 1);
         cmd.Apply(ctx).Success.Should().BeTrue();
 
-        chart.MultiLevelCategoryXml.Should().ContainSingle().Which.SeriesIndex.Should().Be(3);
-        chart.ExplodedSlices.Should().ContainSingle().Which.SeriesIndex.Should().Be(3);
-        chart.RangeDataLabels.Should().ContainSingle().Which.SeriesIndex.Should().Be(3);
-        chart.SeriesRangeDataLabels.Should().ContainSingle().Which.SeriesIndex.Should().Be(3);
-        chart.AdditionalSeriesErrorBarsXml.Should().ContainSingle().Which.SeriesIndex.Should().Be(3);
-        chart.AdditionalSeriesTrendlinesXml.Should().ContainSingle().Which.SeriesIndex.Should().Be(3);
+        // The blue series moved from row 4 to row 5 and keeps its index (Excel adds no series).
+        chart.MultiLevelCategoryXml.Should().ContainSingle().Which.SeriesIndex.Should().Be(2);
+        chart.ExplodedSlices.Should().ContainSingle().Which.SeriesIndex.Should().Be(2);
+        chart.RangeDataLabels.Should().ContainSingle().Which.SeriesIndex.Should().Be(2);
+        chart.SeriesRangeDataLabels.Should().ContainSingle().Which.SeriesIndex.Should().Be(2);
+        chart.AdditionalSeriesErrorBarsXml.Should().ContainSingle().Which.SeriesIndex.Should().Be(2);
+        chart.AdditionalSeriesTrendlinesXml.Should().ContainSingle().Which.SeriesIndex.Should().Be(2);
     }
 
     [Fact]
@@ -117,12 +115,13 @@ public sealed class R102_InsertDeleteRowsChartSeriesFormattingRemapTests
         var cmd = new InsertRowsCommand(sheet.Id, beforeRow: 3, count: 1);
 
         cmd.Apply(ctx).Success.Should().BeTrue();
-        chart.TrendlineSeriesIndex.Should().Be(3);
-        chart.MultiLevelCategoryXml.Should().ContainSingle().Which.SeriesIndex.Should().Be(3);
+        chart.VerbatimSeriesFormulas.Should().HaveCount(3);
 
         cmd.Revert(ctx);
 
         chart.DataRange.Should().Be(ThreeSeriesRowRange(sheet));
+        chart.SeriesInRows.Should().BeTrue();
+        chart.VerbatimSeriesFormulas.Should().BeNullOrEmpty("undo restores the chart's own data range");
         chart.SeriesFormats.Select(f => (f.SeriesIndex, f.FillColor)).Should().BeEquivalentTo(
         [
             (0, CellColor.FromArgb(255, 0, 0)),

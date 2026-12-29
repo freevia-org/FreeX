@@ -227,7 +227,7 @@ public sealed class DefinedNamesSessionTests
         var plan = session.PlanSave(new DefinedNameDraft("GrossSales", DefinedNameScope.Workbook, "Local!$A$1"), original);
         Run(workbook, plan.Command!).Success.Should().BeTrue();
 
-        localSheet.GetCell(3, 1)!.FormulaText.Should().Be("REVENUE+Other!GrossSales");
+        localSheet.GetCell(3, 1)!.FormulaText.Should().Be("Revenue+Other!GrossSales");
         otherSheet.GetCell(1, 1)!.FormulaText.Should().Be("GrossSales");
         workbook.ScopedNamedRanges.Should().ContainKey(("Revenue", localSheet.Id));
     }
@@ -248,7 +248,7 @@ public sealed class DefinedNamesSessionTests
         var plan = session.PlanSave(new DefinedNameDraft("LocalRevenue", session.GetScope(localSheet.Id), "Local!$A$2"), original);
         Run(workbook, plan.Command!).Success.Should().BeTrue();
 
-        localSheet.GetCell(3, 1)!.FormulaText.Should().Be("LocalRevenue+Local!LocalRevenue+Other!REVENUE");
+        localSheet.GetCell(3, 1)!.FormulaText.Should().Be("LocalRevenue+Local!LocalRevenue+Other!Revenue");
         otherSheet.GetCell(1, 1)!.FormulaText.Should().Be("Revenue");
         workbook.NamedRanges.Should().ContainKey("Revenue");
         workbook.ScopedNamedRanges.Should().NotContainKey(("Revenue", localSheet.Id));
