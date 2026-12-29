@@ -42,9 +42,9 @@ public sealed class ImportedSmartArtVisualTests
     }
 
     [Theory]
-    [InlineData(50000, true)]
-    [InlineData(25000, false)]
-    public void ImportedGradient_PreservesOnlyUniformStopOpacity(int secondAlpha, bool supported)
+    [InlineData(50000, 0.5, 1, 1)]
+    [InlineData(25000, 1, 0.5, 0.25)]
+    public void ImportedGradient_PreservesStopOpacity(int secondAlpha, double brushOpacity, double firstOpacity, double lastOpacity)
     {
         var art = SmartArt.Create(SmartArtKind.List, ["Original"]);
         var gradient = $"<a:gradFill><a:gsLst><a:gs pos=\"0\"><a:srgbClr val=\"123456\"><a:alpha val=\"50000\"/></a:srgbClr></a:gs>"
@@ -52,12 +52,10 @@ public sealed class ImportedSmartArtVisualTests
         var drawing = Drawing.Replace("<a:solidFill><a:srgbClr val=\"123456\"/></a:solidFill>", gradient);
         art.ImportedDrawing = new SmartArtImportedDrawing("", drawing, art.DrawingSignature()!);
         var plan = ChartSmartArtVisualPlanner.BuildSmartArtPlan(art);
-        plan.UsesImportedDrawing.Should().Be(supported);
-        if (supported)
-        {
-            plan.Nodes.Single().FillGradient.Should().NotBeNull();
-            plan.Nodes.Single().FillOpacity.Should().Be(0.5);
-        }
+        plan.UsesImportedDrawing.Should().BeTrue();
+        var node = plan.Nodes.Single();
+        node.FillOpacity.Should().Be(brushOpacity);
+        node.FillGradient!.GradientStops.Select(stop => stop.Opacity).Should().Equal(firstOpacity, lastOpacity);
     }
 
     [Fact]
