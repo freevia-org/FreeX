@@ -103,4 +103,46 @@ public sealed class ImportedSmartArtVisualTests
         points[2].Should().Be(new SmartArtLayoutPoint(70, 10));
         points[3].Should().Be(new SmartArtLayoutPoint(100, 30));
     }
+
+    [Fact]
+    public void ImportedCustomPath_ProjectsLinesAndBezierCurves()
+    {
+        var art = SmartArt.Create(SmartArtKind.List, ["Original"]);
+        art.WidthPt = 150;
+        art.HeightPt = 75;
+        const string custom = """
+            <a:custGeom><a:pathLst><a:path w="100" h="100">
+              <a:moveTo><a:pt x="0" y="0"/></a:moveTo>
+              <a:lnTo><a:pt x="100" y="0"/></a:lnTo>
+              <a:cubicBezTo><a:pt x="100" y="50"/><a:pt x="50" y="100"/><a:pt x="0" y="100"/></a:cubicBezTo>
+              <a:quadBezTo><a:pt x="0" y="50"/><a:pt x="0" y="0"/></a:quadBezTo><a:close/>
+            </a:path></a:pathLst></a:custGeom>
+            """;
+        var drawing = Drawing.Replace("<a:prstGeom prst=\"rect\"/>", custom);
+        art.ImportedDrawing = new SmartArtImportedDrawing("", drawing, art.DrawingSignature()!);
+        var plan = ChartSmartArtVisualPlanner.BuildSmartArtPlan(art);
+        plan.UsesImportedDrawing.Should().BeTrue();
+        var points = plan.LayoutGeometry!.Nodes.Single().PolygonPoints;
+        points.Should().HaveCount(34);
+        points[0].Should().Be(new SmartArtLayoutPoint(20, 10));
+        points[1].Should().Be(new SmartArtLayoutPoint(100, 10));
+        points[17].Should().Be(new SmartArtLayoutPoint(20, 50));
+        points[^1].Should().Be(points[0]);
+    }
+
+    [Theory]
+    [InlineData("<a:pt x=\"0\" y=\"0\"/>", "<a:pt x=\"wd2\" y=\"0\"/>")]
+    [InlineData("<a:close/>", "<a:moveTo><a:pt x=\"0\" y=\"0\"/></a:moveTo><a:close/>")]
+    public void UnsupportedCustomPath_FallsBack(string from, string to)
+    {
+        var art = SmartArt.Create(SmartArtKind.List, ["Original"]);
+        const string custom = "<a:custGeom><a:pathLst><a:path w=\"100\" h=\"100\">"
+            + "<a:moveTo><a:pt x=\"0\" y=\"0\"/></a:moveTo>"
+            + "<a:lnTo><a:pt x=\"100\" y=\"0\"/></a:lnTo>"
+            + "<a:lnTo><a:pt x=\"0\" y=\"100\"/></a:lnTo><a:close/>"
+            + "</a:path></a:pathLst></a:custGeom>";
+        var drawing = Drawing.Replace("<a:prstGeom prst=\"rect\"/>", custom.Replace(from, to));
+        art.ImportedDrawing = new SmartArtImportedDrawing("", drawing, art.DrawingSignature()!);
+        ChartSmartArtVisualPlanner.BuildSmartArtPlan(art).UsesImportedDrawing.Should().BeFalse();
+    }
 }
