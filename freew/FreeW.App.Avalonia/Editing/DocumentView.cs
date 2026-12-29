@@ -7340,11 +7340,21 @@ public sealed partial class DocumentView : Control
                     [new PdfPath(shadowContours, PdfColor.Black, null, 0)]));
             }
 
-            if (node.FillOpacity < 1)
+            if (node.FillOpacity < 1 || node.BorderOpacity < 1)
             {
-                ops.Add(new PdfOpacityGroup(node.FillOpacity, [new PdfPath(contours, fill, null, 0)]));
+                if (fill is not null)
+                {
+                    PdfDrawOp fillOp = node.FillGradient is { } translucentGradient
+                        && BuildPdfShapeGradient(translucentGradient, nodeRect.X, nodeRect.Y, nodeRect.Width, nodeRect.Height) is { } resolvedGradient
+                        ? new PdfPathLinearGradient(contours, resolvedGradient, fill, null, null, 0)
+                        : new PdfPath(contours, fill, null, 0);
+                    ops.Add(node.FillOpacity < 1 ? new PdfOpacityGroup(node.FillOpacity, [fillOp]) : fillOp);
+                }
                 if (stroke is not null)
-                    ops.Add(new PdfPath(contours, null, stroke, strokeWidth, strokeDash));
+                {
+                    PdfDrawOp strokeOp = new PdfPath(contours, null, stroke, strokeWidth, strokeDash);
+                    ops.Add(node.BorderOpacity < 1 ? new PdfOpacityGroup(node.BorderOpacity, [strokeOp]) : strokeOp);
+                }
             }
             else if (node.FillGradient is { } gradientPlan
                 && BuildPdfShapeGradient(gradientPlan, nodeRect.X, nodeRect.Y, nodeRect.Width, nodeRect.Height) is { } gradient)
@@ -38688,7 +38698,7 @@ public sealed partial class DocumentView : Control
     {
         if (plan is not { BorderThickness: > 0 }) return null;
         var dash = DrawingLineDashPlanner.GetSegments(plan.BorderDashStyle) is { } segments ? new DashStyle(segments, 0) : null;
-        return new Pen(new SolidColorBrush(ToAvaloniaChartColor(plan.BorderHex)), plan.BorderThickness, dash);
+        return new Pen(new SolidColorBrush(ToAvaloniaChartColor(plan.BorderHex), plan.BorderOpacity), plan.BorderThickness, dash);
     }
 
     private static void DrawSmartArtNodeBox(DrawingContext context, FloatingSmartArtData smartArt, int nodeIndex, Rect nodeRect)

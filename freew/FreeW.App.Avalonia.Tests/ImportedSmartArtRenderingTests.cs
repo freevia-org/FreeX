@@ -31,6 +31,9 @@ public sealed class ImportedSmartArtRenderingTests
                 """;
             var source = translucent ? drawing.Replace("<a:noFill/>",
                 "<a:solidFill><a:srgbClr val=\"123456\"><a:alpha val=\"50000\"/></a:srgbClr></a:solidFill>") : drawing;
+            if (translucent)
+                source = source.Replace("<a:srgbClr val=\"112233\"/>",
+                    "<a:srgbClr val=\"112233\"><a:alpha val=\"40000\"/></a:srgbClr>");
             art.ImportedDrawing = new SmartArtImportedDrawing("", source, art.DrawingSignature()!);
             var paragraph = new Paragraph();
             paragraph.Runs.Add(Run.FromSmartArt(art));
@@ -42,10 +45,15 @@ public sealed class ImportedSmartArtRenderingTests
             view.Measure(new Size(816, 1056));
             view.Arrange(new Rect(0, 0, 816, 1056));
             var paths = view.BuildPdfContent().Pages.SelectMany(page => page.Ops).OfType<PdfPath>();
-            paths.Should().ContainSingle(path => path.FillColor == null && path.StrokeColor == new PdfColor(17, 34, 51));
             if (translucent)
-                view.BuildPdfContent().Pages.SelectMany(page => page.Ops).OfType<PdfOpacityGroup>()
-                    .Should().ContainSingle(group => group.Opacity == 0.5);
+            {
+                var groups = view.BuildPdfContent().Pages.SelectMany(page => page.Ops).OfType<PdfOpacityGroup>().ToList();
+                groups.Should().ContainSingle(group => group.Opacity == 0.5);
+                groups.Single(group => group.Opacity == 0.4).Ops.OfType<PdfPath>()
+                    .Should().ContainSingle(path => path.FillColor == null && path.StrokeColor == new PdfColor(17, 34, 51));
+            }
+            else
+                paths.Should().ContainSingle(path => path.FillColor == null && path.StrokeColor == new PdfColor(17, 34, 51));
         });
         ran.Should().BeTrue();
     }

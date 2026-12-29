@@ -83,11 +83,12 @@ internal static class ImportedSmartArtVisualPlanner
             var line = properties.Element(A + "ln");
             var border = "#000000";
             var thickness = 0d;
+            var borderOpacity = 1d;
             string? borderDash = null;
             if (line is not null && line.Element(A + "noFill") is null)
             {
                 var dash = (string?)line.Element(A + "prstDash")?.Attribute("val") ?? "solid";
-                if (!Color(line.Element(A + "solidFill"), theme, out border)
+                if (!SolidFillColor(line.Element(A + "solidFill"), theme, out border, out borderOpacity)
                     || line.Elements().Any(e => e.Name != A + "solidFill" && e.Name != A + "prstDash")
                     || dash != "solid" && DrawingLineDashPlanner.GetSegments(dash) is null)
                     return false;
@@ -181,6 +182,7 @@ internal static class ImportedSmartArtVisualPlanner
                 FillGradient = gradient,
                 NoFill = noFill,
                 FillOpacity = fillOpacity,
+                BorderOpacity = borderOpacity,
                 BorderDashStyle = borderDash,
                 Bold = format?.Attribute("b")?.Value is "1" or "true",
                 Italic = format?.Attribute("i")?.Value is "1" or "true",
