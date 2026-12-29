@@ -28,6 +28,7 @@ public static class ChartSeriesDataLabelsPlanner
                 _ => defaults.NumberFormat
             },
             NumberFormatCode = series?.NumberFormatCode ?? defaults.NumberFormatCode,
+            NumberFormatSourceLinked = series?.NumberFormatSourceLinked ?? (series?.NumberFormatCode is not null ? false : defaults.NumberFormatSourceLinked),
             Separator = series?.SeparatorText switch
             {
                 ", " => ChartDataLabelSeparator.Comma,
@@ -78,7 +79,8 @@ public static class ChartSeriesDataLabelsPlanner
             FontSize = edited.FontSize != initial.FontSize ? edited.FontSize : current.FontSize,
             SeparatorText = edited.Separator != initial.Separator && edited.Separator is { } separator
                 ? ChartDataLabelTextPlanner.GetDataLabelSeparatorText(separator) : current.SeparatorText,
-            NumberFormatCode = edited.FormatEdit?.Code is { } code ? code :
+            NumberFormatCode = edited.FormatEdit is { SourceLinked: true } ? null :
+                edited.FormatEdit?.Code is { } code ? code :
                 edited.FormatEdit is not null || edited.NumberFormat != initial.NumberFormat ? edited.NumberFormat switch
             {
                 ChartDataLabelNumberFormat.Number => "0.00",
@@ -87,7 +89,7 @@ public static class ChartSeriesDataLabelsPlanner
                 _ => "General"
             } : current.NumberFormatCode,
             NumberFormatSourceLinked = edited.FormatEdit is not null || edited.NumberFormat != initial.NumberFormat
-                ? false : current.NumberFormatSourceLinked,
+                ? edited.FormatEdit?.SourceLinked ?? false : current.NumberFormatSourceLinked,
         };
         formats[index] = updated;
         return visibility with { SeriesDataLabelFormats = formats };

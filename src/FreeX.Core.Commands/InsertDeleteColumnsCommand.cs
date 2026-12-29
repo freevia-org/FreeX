@@ -571,6 +571,8 @@ public sealed class DeleteColumnsCommand : IWorkbookCommand, IAffectedCellsComma
     private List<uint>? _entryWidenedSnapshot;
     private List<KeyValuePair<uint, IReadOnlyList<string>>>? _activeValueFilterColumnsSnapshot;
     private List<KeyValuePair<uint, HashSet<uint>>>? _columnFilterOwnedRowsSnapshot;
+    private List<uint>? _filterHiddenRowsSnapshot;
+    private List<uint>? _valueFilterHiddenRowsSnapshot;
     // R136-io-worksheet-props-col-row-default-style-shift: see InsertColumnsCommand's identical
     // field -- must shift/drop the same way ColumnWidths does on column delete.
     private List<KeyValuePair<uint, StyleId>>? _columnStyleSnapshot;
@@ -640,6 +642,8 @@ public sealed class DeleteColumnsCommand : IWorkbookCommand, IAffectedCellsComma
         _shiftedSnapshot = null;
         _mutationSnapshot = null;
         _structuredDeleteEffects = null;
+        // Read before a table whose columns all go is removed below: its filter goes with it.
+        GridRange? filterRangeBefore = AutoFilterRangeResolver.TryGetEffectiveAutoFilterRange(sheet, out var rangeBefore) ? rangeBefore : null;
         try
         {
             _structuredDeleteEffects = StructuredTableColumnDeleteEffects.Capture(sheet, _startCol, _count);
@@ -657,6 +661,18 @@ public sealed class DeleteColumnsCommand : IWorkbookCommand, IAffectedCellsComma
             RowColumnShiftHelpers.ChartStructuralSnapshotFeatures.Positions |
             RowColumnShiftHelpers.ChartStructuralSnapshotFeatures.SeriesColumnMappings);
         _addressStateSnapshot = RowColumnShiftHelpers.CaptureAddressBearingState(ctx.Workbook, sheet);
+
+        // Must run before the series-formatting remap and DataRange shift below: it pins every
+        // series to its column so those passes keep the survivors' identities, and keeps each
+        // deleted series as a #REF! series the way Excel does. The mutation snapshot above already
+        // holds the charts' previous mappings and verbatim formulas for undo. This reads the
+        // cells before they move, so a series kept as #REF! caches the values it showed.
+        var cacheRestores = RowColumnShiftHelpers.CacheChartSeriesReferencesBeforeDelete(ctx.Workbook, sheet, rows: false, _startCol, _count);
+        var wholeDataRestores = RowColumnShiftHelpers.GiveChartSeriesReferencesBeforeWholeDataDelete(ctx.Workbook, sheet, rows: false, _startCol, _count);
+        _chartSeriesBeforeRefErrors = RowColumnShiftHelpers.KeepDeletedChartSeriesAsReferenceErrors(ctx.Workbook, sheet, _startCol, _count);
+        _chartSeriesReferenceRestores = RowColumnShiftHelpers.GiveChartSeriesReferencesBeforeInteriorEdit(ctx.Workbook, sheet, rows: false, _startCol, deleting: true);
+        if (cacheRestores is not null || wholeDataRestores is not null)
+            _chartSeriesReferenceRestores = [.. cacheRestores ?? [], .. wholeDataRestores ?? [], .. _chartSeriesReferenceRestores ?? []];
 
         var (deletedSnapshot, shiftedSnapshot) = CaptureDeletedAndShiftedCells(sheet, endCol);
         _deletedSnapshot = deletedSnapshot;
@@ -687,11 +703,15 @@ public sealed class DeleteColumnsCommand : IWorkbookCommand, IAffectedCellsComma
         // G1: same key-space as ColumnWidths — must shift/drop entries the same way, or a filter
         // column that was deleted (or lies after the deletion point) leaves a stale/misaligned key.
         _activeValueFilterColumnsSnapshot = RowColumnShiftHelpers.CaptureDictionary(sheet.ActiveValueFilterColumns);
+        _columnFilterOwnedRowsSnapshot = RowColumnShiftHelpers.CaptureDictionary(sheet.ColumnFilterOwnedRows);
+        _filterHiddenRowsSnapshot = RowColumnShiftHelpers.CaptureSet(sheet.FilterHiddenRows);
+        _valueFilterHiddenRowsSnapshot = RowColumnShiftHelpers.CaptureSet(sheet.ValueFilterHiddenRows);
+        var valueFilterDeleted = ShowRowsHiddenOnlyByDeletedFilterColumns(sheet, filterRangeBefore);
         RowColumnShiftHelpers.ShiftIndexesDown(sheet.ActiveValueFilterColumns, _startCol, _count);
 
         // R13-meta-2: same key-space as ActiveValueFilterColumns — must shift/drop entries the same
         // way, or a filter column's owned-hidden-row bookkeeping goes stale/misaligned after delete.
-        _columnFilterOwnedRowsSnapshot = RowColumnShiftHelpers.CaptureDictionary(sheet.ColumnFilterOwnedRows);
+        // (Captured above, before the deleted columns' filters let go of their rows.)
         RowColumnShiftHelpers.ShiftIndexesDown(sheet.ColumnFilterOwnedRows, _startCol, _count);
 
         // R136-io-worksheet-props-col-row-default-style-shift: same key-space as ColumnWidths --
@@ -724,12 +744,6 @@ public sealed class DeleteColumnsCommand : IWorkbookCommand, IAffectedCellsComma
         RowColumnShiftHelpers.ShiftPrintAreaColumnsDown(sheet, _startCol, _count);
         _columnPageBreakSnapshot = RowColumnShiftHelpers.CaptureSortedSet(sheet.ColumnPageBreaks);
         RowColumnShiftHelpers.ShiftSortedSetDown(sheet.ColumnPageBreaks, _startCol, _count);
-        // Must run before the series-formatting remap and DataRange shift below: it pins every
-        // series to its column so those passes keep the survivors' identities, and keeps each
-        // deleted series as a #REF! series the way Excel does. The mutation snapshot above already
-        // holds the charts' previous mappings and verbatim formulas for undo.
-        _chartSeriesBeforeRefErrors = RowColumnShiftHelpers.KeepDeletedChartSeriesAsReferenceErrors(ctx.Workbook, sheet, _startCol, _count);
-        _chartSeriesReferenceRestores = RowColumnShiftHelpers.GiveChartSeriesReferencesBeforeInteriorEdit(ctx.Workbook, sheet, rows: false, _startCol, deleting: true);
         // R102: must run BEFORE ShiftChartColumnsDown below — it needs each chart's PRE-delete
         // DataRange to tell which plotted series positions the deleted band actually removed.
         RowColumnShiftHelpers.ShiftChartSeriesFormattingColumnsDown(ctx.Workbook, _sheetId, _startCol, _count);
@@ -773,6 +787,16 @@ public sealed class DeleteColumnsCommand : IWorkbookCommand, IAffectedCellsComma
                     .Where(a => a.Sheet != _sheetId || a.Col < _startCol || a.Col > endCol)
                     .Select(a => a.Sheet == _sheetId && a.Col > endCol ? a with { Col = a.Col - _count } : a)));
         if (_detachedSpillAnchors.Count > 0) _affectedCells = _affectedCells.Concat(_detachedSpillAnchors).Distinct().ToList();
+        // The value lists left are matched again against the cells now under their columns. When
+        // the delete took the whole filter (every column of the range, or of the table), Excel
+        // shows every row it hid; rows hidden by hand are not the filter's and stay hidden.
+        if (valueFilterDeleted)
+        {
+            if (AutoFilterRangeResolver.TryGetEffectiveAutoFilterRange(sheet, out var filterRange))
+                FilterCommand.RecomputeHiddenRows(sheet, filterRange);
+            else if (sheet.ActiveValueFilterColumns.Count == 0 && filterRangeBefore is { } goneRange)
+                FilterCommand.RecomputeHiddenRows(sheet, goneRange);
+        }
         return new CommandOutcome(true, AffectedCells: _affectedCells);
     }
 
@@ -867,6 +891,38 @@ public sealed class DeleteColumnsCommand : IWorkbookCommand, IAffectedCellsComma
         }
     }
 
+    /// <summary>
+    /// Checked in Excel: deleting a column that carries an AutoFilter criterion drops the criterion,
+    /// and the rows only it hid are shown again (the other columns' criteria still apply). FreeX
+    /// dropped the criterion but left its rows hidden. Runs before the column-keyed filter state is
+    /// shifted, while the deleted columns' entries are still under their own keys. Returns whether
+    /// a value-list criterion went, so the rows the other lists hide are worked out again once
+    /// the cells and the filter range have moved.
+    /// </summary>
+    private bool ShowRowsHiddenOnlyByDeletedFilterColumns(Sheet sheet, GridRange? filterRange)
+    {
+        if (filterRange is not { } range)
+            return false;
+
+        var valueFilterDeleted = false;
+        var end = _startCol + _count - 1;
+        for (var col = Math.Max(_startCol, range.Start.Col); col <= Math.Min(end, range.End.Col); col++)
+        {
+            if (sheet.ColumnFilterOwnedRows.Remove(col, out var owned))
+            {
+                foreach (var row in owned)
+                {
+                    if (!FilterHiddenRowUpdater.IsHiddenByAnyOtherActiveMechanism(sheet, col, row))
+                        sheet.FilterHiddenRows.Remove(row);
+                }
+            }
+
+            valueFilterDeleted |= sheet.ActiveValueFilterColumns.Remove(col);
+        }
+
+        return valueFilterDeleted;
+    }
+
     public void Revert(ICommandContext ctx)
     {
         if (_deletedSnapshot is null || _shiftedSnapshot is null)
@@ -934,6 +990,8 @@ public sealed class DeleteColumnsCommand : IWorkbookCommand, IAffectedCellsComma
         RowColumnShiftHelpers.RestoreSet(sheet.EntryWidenedColumns, _entryWidenedSnapshot);
         RowColumnShiftHelpers.RestoreDictionary(sheet.ActiveValueFilterColumns, _activeValueFilterColumnsSnapshot);
         RowColumnShiftHelpers.RestoreDictionary(sheet.ColumnFilterOwnedRows, _columnFilterOwnedRowsSnapshot);
+        RowColumnShiftHelpers.RestoreSet(sheet.FilterHiddenRows, _filterHiddenRowsSnapshot);
+        RowColumnShiftHelpers.RestoreSet(sheet.ValueFilterHiddenRows, _valueFilterHiddenRowsSnapshot);
         RowColumnShiftHelpers.RestoreDictionary(sheet.ColumnStyles, _columnStyleSnapshot);
         RowColumnShiftHelpers.RestoreSet(sheet.HiddenCols, _hiddenColsSnapshot);
         _mutationSnapshot.RestoreCommonState(ctx.Workbook, sheet, restoreRulesInPlace: false);
