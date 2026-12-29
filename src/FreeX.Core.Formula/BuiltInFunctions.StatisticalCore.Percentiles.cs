@@ -299,8 +299,13 @@ public static partial class BuiltInFunctions
         double rawSig = ToNumber(sigValue);
         if (!double.IsFinite(rawSig)) return ErrorValue.Num;
         int sig = rawSig > int.MaxValue ? int.MaxValue : (int)rawSig;
-        if (sig < 1) return ErrorValue.Num;
         var (nums, err) = CollectRangeNumbers(rv);
+        // Excel returns 1 for a matching singleton before validating significance.
+        // Preserve the usual #NUM! for invalid significance in every other case.
+        if (sig < 1)
+            return err is null && nums!.Count == 1 && nums[0] == x
+                ? new NumberValue(1)
+                : ErrorValue.Num;
         if (err is not null) return err;
         var sorted = nums!;
         sorted.Sort();
