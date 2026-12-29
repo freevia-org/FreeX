@@ -284,26 +284,31 @@ internal static class XlsxLegacyCommentPreserver
             if (!CellAddress.TryParse(sourceRef, sheet.Id, out var address))
                 continue; // ref unparseable — drop it
 
+            // R32-io-hyperlink-comment-deep-1: Excel's legacy threaded-comment compatibility
+            // shim is by design never modeled into Sheet.Comments even when its thread is
+            // still alive (XlsxWorksheetCommentReader.IsLegacyThreadedCommentShim) -- keep it
+            // untouched rather than treating it as a deleted note. R74-io-comments-threaded-
+            // 4-1: shift-aware -- also keep it (re-anchored to the new address) when the
+            // thread survived a row/column insert/delete instead of staying at this exact
+            // (now stale) address. This is checked before the note lookup: an insert can move a
+            // note onto the shim's old address (a note on A4 and a thread on A5, then a row
+            // inserted above), and matching the shim to that note gave the note the thread's
+            // identity and dropped both the thread's shim and the note's own entry, so Excel no
+            // longer showed the thread.
+            if (IsLegacyThreadedCommentShimEntry(sourceElement, workbookNs, sourceAuthors) &&
+                TryResolveShiftedThreadedCommentAddress(sourceThreadsByCell, address, sheet, out var shimAddress))
+            {
+                var shimEntry = new XElement(sourceElement);
+                if (shimAddress != address)
+                    shimEntry.SetAttributeValue("ref", shimAddress.ToA1());
+                reconciledEntries.Add(shimEntry);
+                sourceRefsHandled.Add(shimAddress.ToA1());
+                matchedCount++;
+                continue;
+            }
+
             if (!sheet.Comments.TryGetValue(address, out var modelText))
             {
-                // R32-io-hyperlink-comment-deep-1: Excel's legacy threaded-comment compatibility
-                // shim is by design never modeled into Sheet.Comments even when its thread is
-                // still alive (XlsxWorksheetCommentReader.IsLegacyThreadedCommentShim) -- keep it
-                // untouched rather than treating it as a deleted note. R74-io-comments-threaded-
-                // 4-1: shift-aware -- also keep it (re-anchored to the new address) when the
-                // thread survived a row/column insert/delete instead of staying at this exact
-                // (now stale) address.
-                if (IsLegacyThreadedCommentShimEntry(sourceElement, workbookNs, sourceAuthors) &&
-                    TryResolveShiftedThreadedCommentAddress(sourceThreadsByCell, address, sheet, out var shimAddress))
-                {
-                    var shimEntry = new XElement(sourceElement);
-                    if (shimAddress != address)
-                        shimEntry.SetAttributeValue("ref", shimAddress.ToA1());
-                    reconciledEntries.Add(shimEntry);
-                    matchedCount++;
-                    continue;
-                }
-
                 unmatchedSourceEntries.Add((sourceElement, ReadCommentPlainText(sourceElement, workbookNs), address));
                 continue; // note was deleted (or shifted — resolved in the fallback pass below)
             }
