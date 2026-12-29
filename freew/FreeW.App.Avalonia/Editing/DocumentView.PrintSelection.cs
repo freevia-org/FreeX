@@ -9,22 +9,12 @@ public sealed partial class DocumentView
     {
         var (source, ranges) = GetSelectionRichSnapshot();
         var table = GetTableClipboardSelection();
-        var selected = FreeWClipboardApplicationWorkflow.BuildSelectionNativeDocument(
-            source, ranges, wholeBody: false, preserveSectionBreaks: true);
-        if (selected is null && table is null)
+        var selected = table is not null
+            ? FreeWClipboardApplicationWorkflow.BuildTableSelectionNativeDocument(source, table)
+            : FreeWClipboardApplicationWorkflow.BuildSelectionNativeDocument(
+                source, ranges, wholeBody: false, preserveSectionBreaks: true);
+        if (selected is null)
             return null;
-
-        selected ??= new TextDocument();
-        if (table is not null)
-        {
-            selected.Blocks.Clear();
-            selected.Blocks.Add(table);
-            foreach (var (id, style) in source.Styles)
-                selected.Styles[id] = style;
-            selected.DefaultRun = source.DefaultRun;
-            selected.Theme = source.Theme;
-            selected.ThemeScriptFonts = source.ThemeScriptFonts;
-        }
 
         // The last selected block owns the final output section, regardless of selection direction.
         var last = ranges.Count == 0 ? null : ranges[^1].Paragraph;
