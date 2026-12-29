@@ -262,8 +262,8 @@ public sealed partial class AvaloniaSpeechEngine : ISpeechEngine, IDisposable
     {
         if (RuntimeInformation.IsOSPlatform(OSPlatform.OSX))
         {
-            var say = FindExecutable("say");
-            return say is null ? null : new SpeechBackend(say, [text], SupportsPause: true);
+            var backend = CreateMacOsBackend();
+            return File.Exists(backend.FileName) ? backend : null;
         }
 
         if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
@@ -284,6 +284,11 @@ public sealed partial class AvaloniaSpeechEngine : ISpeechEngine, IDisposable
 
         return CreateUnixBackend(FindExecutable, RuntimeInformation.IsOSPlatform(OSPlatform.Linux));
     }
+
+    internal static SpeechBackend CreateMacOsBackend() =>
+        // Document text can exceed the OS argument limit or start with a dash. The system
+        // say command reads UTF-8 from stdin with -f -, independently of the app's PATH.
+        new("/usr/bin/say", ["-f", "-"], WriteTextToStandardInput: true, SupportsPause: true);
 
     internal static SpeechBackend? CreateUnixBackend(Func<string[], string?> findExecutable, bool supportsPause)
     {
@@ -393,6 +398,7 @@ public sealed partial class AvaloniaSpeechEngine : ISpeechEngine, IDisposable
                 UseShellExecute = false,
                 CreateNoWindow = true,
                 RedirectStandardInput = backend.WriteTextToStandardInput,
+                StandardInputEncoding = backend.WriteTextToStandardInput ? new UTF8Encoding(false) : null,
                 RedirectStandardOutput = backend.DiscardStandardOutput,
             };
             foreach (var argument in backend.Arguments)
