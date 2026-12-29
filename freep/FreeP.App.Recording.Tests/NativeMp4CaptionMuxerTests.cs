@@ -6,9 +6,11 @@ namespace FreeP.App.Recording.Tests;
 
 public sealed class NativeMp4CaptionMuxerTests : IDisposable
 {
-    private readonly string _directory = Directory.CreateTempSubdirectory("freep-caption-test-").FullName;
+    private readonly TestTemporaryDirectory _temporaryDirectory = new("freep-caption-test-");
 
-    public void Dispose() => Directory.Delete(_directory, recursive: true);
+    private string _directory => _temporaryDirectory.Path;
+
+    public void Dispose() => _temporaryDirectory.Dispose();
 
     [Fact]
     public void Mux_AppendsTimedTextWithoutMovingExistingMedia()
