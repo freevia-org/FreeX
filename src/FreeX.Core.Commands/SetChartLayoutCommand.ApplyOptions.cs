@@ -586,7 +586,7 @@ public sealed partial class SetChartLayoutCommand
         if (options.DataLabelFormatEdit is { } labelFormat)
         {
             chart.DataLabelNumberFormatCode = labelFormat.Code;
-            chart.DataLabelNumberFormatSourceLinked = false;
+            chart.DataLabelNumberFormatSourceLinked = labelFormat.SourceLinked;
         }
         if (options.ShowDataLabelCallouts is not null)
             chart.ShowDataLabelCallouts = options.ShowDataLabelCallouts.Value;

@@ -26,6 +26,7 @@ public static class ChartPointDataLabelsPlanner
             BorderThickness = point?.BorderThickness ?? defaults.BorderThickness,
             FontSize = point?.FontSize ?? defaults.FontSize,
             NumberFormatCode = point?.NumberFormatCode ?? defaults.NumberFormatCode,
+            NumberFormatSourceLinked = point?.NumberFormatSourceLinked ?? (point?.NumberFormatCode is not null ? false : defaults.NumberFormatSourceLinked),
             NumberFormat = point?.NumberFormatCode switch
             {
                 "0.00" => ChartDataLabelNumberFormat.Number,
@@ -70,7 +71,8 @@ public static class ChartPointDataLabelsPlanner
             FontSize = edited.FontSize != initial.FontSize ? edited.FontSize : current.FontSize,
             SeparatorText = edited.Separator != initial.Separator && edited.Separator is { } separator
                 ? ChartDataLabelTextPlanner.GetDataLabelSeparatorText(separator) : current.SeparatorText,
-            NumberFormatCode = edited.FormatEdit?.Code is { } code ? code :
+            NumberFormatCode = edited.FormatEdit is { SourceLinked: true } ? null :
+                edited.FormatEdit?.Code is { } code ? code :
                 edited.FormatEdit is not null || edited.NumberFormat != initial.NumberFormat ? edited.NumberFormat switch
             {
                 ChartDataLabelNumberFormat.Number => "0.00",
@@ -79,7 +81,7 @@ public static class ChartPointDataLabelsPlanner
                 _ => "General"
             } : current.NumberFormatCode,
             NumberFormatSourceLinked = edited.FormatEdit is not null || edited.NumberFormat != initial.NumberFormat
-                ? false : current.NumberFormatSourceLinked
+                ? edited.FormatEdit?.SourceLinked ?? false : current.NumberFormatSourceLinked
         };
         if (index < 0)
             formats.Add(updated);
