@@ -228,6 +228,9 @@ public class ExcelParityRound7Tests
     [InlineData("=UPPER(\"ß\")", "ß")]
     [InlineData("=LOWER(\"ΑΣ\")", "ας")]
     [InlineData("=PROPER(\"ΑΣ\")", "Ας")]
+    [InlineData("=LOWER(\"ΑΣ\u0300\")", "ασ\u0300")]
+    [InlineData("=LOWER(\"ΑΣ.\")", "ας.")]
+    [InlineData("=PROPER(\"aΣ\u0301\")", "Aσ\u0301")]
     [InlineData("=LOWER(\"İ\")", "i")]
     [InlineData("=UPPER(\"ı\")", "I")]
     public void TextFunctions_MatchExcel(string formula, string expected)
