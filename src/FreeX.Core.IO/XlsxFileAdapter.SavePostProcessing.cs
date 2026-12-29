@@ -14,7 +14,8 @@ public sealed partial class XlsxFileAdapter
         Stream packageStream,
         string? currentModelFingerprint = null,
         bool removeSourceCalcChain = false,
-        bool preserveVbaProject = true)
+        bool preserveVbaProject = true,
+        Action<Stream>? finishPackage = null)
     {
         PrepareOleObjectClones(workbook);
         var featurePlan = XlsxPostProcessingFeaturePlan.Create(workbook);
@@ -481,6 +482,11 @@ public sealed partial class XlsxFileAdapter
                 packageStream.Position = 0;
                 XlsxExtendedErrorValues.Save(packageStream, workbook, GetWorksheetPathMap());
             }
+            if (finishPackage is not null)
+            {
+                packageStream.Position = 0;
+                finishPackage(packageStream);
+            }
             NormalizeWorkbookForSchema();
             return;
         }
@@ -747,6 +753,16 @@ public sealed partial class XlsxFileAdapter
             foreach (var picture in sheet.Pictures)
                 XlsxPictureSnapshotSourceState.Capture(picture);
 
+        // The saver's last touches (dynamic-array markers, formula text ClosedXML could not parse,
+        // defined names) go in before the snapshot is taken: the next save patches this snapshot, so
+        // anything added after it was lost on that save -- a spilling formula moved by a row insert
+        // came back as a legacy CSE array.
+        if (finishPackage is not null)
+        {
+            packageStream.Position = 0;
+            finishPackage(packageStream);
+        }
+
         packageStream.Position = 0;
         SourcePackages.Remove(workbook);
         SourcePackages.Add(workbook, XlsxSourcePackage.Capture(
@@ -796,6 +812,10 @@ public sealed partial class XlsxFileAdapter
 
         void NormalizeWorkbookForSchema()
         {
+            // Excel refuses a plain cached #SPILL!/#CALC! (and the other newer codes): store them as
+            // Excel does, #VALUE! bound to an _error rich value.
+            packageStream.Position = 0;
+            XlsxRichErrorValueWriter.Save(packageStream);
             packageStream.Position = 0;
             XlsxWorkbookSchemaNormalizer.Normalize(packageStream);
             packageStream.Position = 0;

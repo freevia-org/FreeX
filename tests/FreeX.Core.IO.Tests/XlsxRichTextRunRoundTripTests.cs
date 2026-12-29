@@ -132,6 +132,55 @@ public sealed class XlsxRichTextRunRoundTripTests
 
     // ── XLSX load tests (parsing) ────────────────────────────────────────────
 
+    // Excel writes "Bold and red" in a bold cell as a first run with no rPr (bold, from the cell)
+    // and later runs with an rPr and no <b/>. A run with its own rPr is a complete font, so those
+    // later runs are not bold. FreeX read them as "inherit", and every run came out bold once it
+    // wrote the cell again (seen after inserting a column next to it).
+    [Fact]
+    public void RichRun_WithItsOwnRunProperties_TurnsOffTogglesItLeavesOut()
+    {
+        using var pkg = BuildMinimalXlsx("""
+            <row r="1">
+              <c r="A1" t="inlineStr">
+                <is>
+                  <r><t>Bold</t></r>
+                  <r><rPr><sz val="11"/><color rgb="FFFF0000"/><rFont val="Aptos Narrow"/></rPr><t xml:space="preserve"> and red</t></r>
+                </is>
+              </c>
+            </row>
+            """);
+
+        var sheet = LoadXlsx(pkg).GetSheetAt(0);
+
+        var runs = sheet.RichTextRuns[A(sheet, 1, 1)];
+        runs[0].Bold.Should().BeNull("a run without rPr takes the cell's font");
+        runs[1].Bold.Should().BeFalse();
+        runs[1].Italic.Should().BeFalse();
+        runs[1].Underline.Should().BeFalse();
+        runs[1].Strikethrough.Should().BeFalse();
+    }
+
+    [Fact]
+    public void RichRun_NotBoldInABoldCell_StaysNotBoldThroughAFullSave()
+    {
+        var workbook = new Workbook("test");
+        var sheet = workbook.AddSheet("Sheet1");
+        var address = A(sheet, 1, 1);
+        sheet.SetCell(address, new TextValue("Bold and red"));
+        sheet.GetCell(address)!.StyleId = workbook.RegisterStyle(new CellStyle { Bold = true });
+        sheet.RichTextRuns[address] =
+        [
+            new CellTextRun("Bold", null, null, null, null, null, null, null),
+            new CellTextRun(" and red", false, false, false, false, null, null, CellRunColor.FromRgb(new CellColor(255, 0, 0))),
+        ];
+
+        var reloaded = LoadXlsx(SaveXlsx(workbook)).GetSheetAt(0);
+
+        var runs = reloaded.RichTextRuns[A(reloaded, 1, 1)];
+        runs[0].Bold.Should().NotBe(false);
+        runs[1].Bold.Should().BeFalse();
+    }
+
     [Fact]
     public void RichRun_SubscriptInlineStr_LoadsFromXlsx()
     {
@@ -672,10 +721,10 @@ public sealed class XlsxRichTextRunRoundTripTests
         runs[0].Bold.Should().BeTrue();
         runs[0].Italic.Should().BeTrue();
         runs[0].Underline.Should().BeTrue();
-        // ClosedXML limitation: it does not emit <strike val="0"/> for an explicitly-false
-        // strikethrough, so Strikethrough=false round-trips as null (omit element = default).
-        // The value is therefore lost on the full-save path but preserved on patch-save.
-        runs[0].Strikethrough.Should().BeNull();
+        // ClosedXML does not emit <strike val="0"/> for an explicitly-false strikethrough, but a
+        // run with its own <rPr> is a complete font in Excel, so the omitted element reads back as
+        // off (false), which is what Strikethrough=false meant.
+        runs[0].Strikethrough.Should().BeFalse();
         runs[0].FontName.Should().Be("Arial");
         runs[0].FontSize.Should().BeApproximately(14.0, 0.01);
         runs[0].FontColor!.Value.Kind.Should().Be(CellRunColorKind.Rgb);
@@ -745,8 +794,9 @@ public sealed class XlsxRichTextRunRoundTripTests
         rs.RichTextRuns.Should().ContainKey(A(rs, 1, 1));
         rs.RichTextRuns.Should().ContainKey(A(rs, 2, 2));
         rs.RichTextRuns[A(rs, 1, 1)][0].Bold.Should().BeTrue();
-        // ClosedXML limitation: Bold=false is not emitted as <b val="0"/> — it round-trips as null.
-        rs.RichTextRuns[A(rs, 1, 1)][1].Bold.Should().BeNull();
+        // ClosedXML does not emit <b val="0"/> for Bold=false; the run's <rPr> without <b/> reads
+        // back as not bold, as Excel reads it.
+        rs.RichTextRuns[A(rs, 1, 1)][1].Bold.Should().BeFalse();
         rs.RichTextRuns[A(rs, 2, 2)][1].VertAlign.Should().Be(CellTextRunVertAlign.Superscript);
     }
 

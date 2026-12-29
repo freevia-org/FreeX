@@ -93,7 +93,8 @@ internal static class ImportedSmartArtVisualPlanner
                 return false;
             var runs = paragraphs.SelectMany(p => p.Elements(A + "r")).ToList();
             var formats = runs.Select(r => r.Element(A + "rPr")).ToList();
-            if (formats.Any(f => f?.Attribute("b")?.Value is "1" or "true" || f?.Attribute("i")?.Value is "1" or "true"
+            if (formats.Any(f => f?.Attribute("b")?.Value is not (null or "0" or "1" or "true" or "false")
+                || f?.Attribute("i")?.Value is not (null or "0" or "1" or "true" or "false")
                 || f?.Attribute("u") is not null || f?.Attribute("strike") is not null
                 || f?.Attribute("baseline") is not null || f?.Attribute("spc") is not null
                 || f?.Attribute("cap") is not null))
@@ -113,16 +114,23 @@ internal static class ImportedSmartArtVisualPlanner
             var left = (x - ox) / ew * width;
             var top = (y - oy) / eh * height;
             double radius = 0;
-            IReadOnlyList<SmartArtLayoutPoint> polygon;
-            if (preset is not null
-                ? !TryPreset(preset, left, top, boxWidth, boxHeight, out radius, out polygon)
-                : !TryCustom(custom!, left, top, boxWidth, boxHeight, out polygon))
-                return false;
+            IReadOnlyList<SmartArtLayoutPoint> polygon = [];
+            CustomShapePathFigure? customPath = null;
+            if (preset is not null)
+            {
+                if (!TryPreset(preset, left, top, boxWidth, boxHeight, out radius, out polygon)) return false;
+            }
+            else if (!TryCustom(custom!, left, top, boxWidth, boxHeight, out customPath)) return false;
             var index = visuals.Count;
             visuals.Add(new SmartArtNodeVisualPlan(text, 0, index, fill, textColor, border, thickness,
                 radius, 0, 0, 0, border,
-                fontSize, format?.Element(A + "latin")?.Attribute("typeface")?.Value) { FillGradient = gradient });
-            boxes.Add(new SmartArtLayoutNodeGeometry(index, left, top, boxWidth, boxHeight, polygon));
+                fontSize, format?.Element(A + "latin")?.Attribute("typeface")?.Value)
+            {
+                FillGradient = gradient,
+                Bold = format?.Attribute("b")?.Value is "1" or "true",
+                Italic = format?.Attribute("i")?.Value is "1" or "true"
+            });
+            boxes.Add(new SmartArtLayoutNodeGeometry(index, left, top, boxWidth, boxHeight, polygon) { CustomPath = customPath });
         }
 
         if (boxes.Count == 0) return false;
@@ -155,9 +163,9 @@ internal static class ImportedSmartArtVisualPlanner
     }
 
     private static bool TryCustom(XElement custom, double x, double y, double w, double h,
-        out IReadOnlyList<SmartArtLayoutPoint> polygon)
+        out CustomShapePathFigure? figure)
     {
-        polygon = [];
+        figure = null;
         var paths = custom.Element(A + "pathLst")?.Elements(A + "path").ToList();
         if (paths is not { Count: 1 } || !Number(paths[0], "w", out var pw) || !Number(paths[0], "h", out var ph)
             || pw <= 0 || ph <= 0 || paths[0].Attribute("fill")?.Value is { } fill && fill != "norm"
@@ -169,9 +177,11 @@ internal static class ImportedSmartArtVisualPlanner
             || commands[^1].Name != A + "close")
             return false;
 
-        var points = new List<SmartArtLayoutPoint>();
-        SmartArtLayoutPoint Project(double px, double py) => new(x + px / pw * w, y + py / ph * h);
-        bool ReadPoint(XElement element, out SmartArtLayoutPoint point)
+        var segments = new List<CustomShapePathCommand>();
+        CustomShapePathPoint? start = null;
+        CustomShapePathPoint current = default;
+        CustomShapePathPoint Project(double px, double py) => new(x + px / pw * w, y + py / ph * h);
+        bool ReadPoint(XElement element, out CustomShapePathPoint point)
         {
             point = new(0, 0);
             if (!Number(element, "x", out var px) || !Number(element, "y", out var py)) return false;
@@ -185,35 +195,34 @@ internal static class ImportedSmartArtVisualPlanner
             if (vertices.Count != command.Elements().Count()) return false;
             if (command.Name == A + "moveTo" || command.Name == A + "lnTo")
             {
-                if ((command.Name == A + "moveTo") != (points.Count == 0)
+                if ((command.Name == A + "moveTo") != (start is null)
                     || vertices.Count != 1 || !ReadPoint(vertices[0], out var point)) return false;
-                points.Add(point);
+                if (start is null) start = point;
+                else segments.Add(new(CustomShapePathCommandKind.LineTo, point));
+                current = point;
             }
             else if (command.Name == A + "cubicBezTo" || command.Name == A + "quadBezTo")
             {
                 var cubic = command.Name == A + "cubicBezTo";
-                if (points.Count == 0 || vertices.Count != (cubic ? 3 : 2)
+                if (start is null || vertices.Count != (cubic ? 3 : 2)
                     || !ReadPoint(vertices[0], out var c1) || !ReadPoint(vertices[1], out var c2))
                     return false;
                 var end = c2;
                 if (cubic && !ReadPoint(vertices[2], out end)) return false;
-                var start = points[^1];
-                for (var step = 1; step <= 16; step++)
+                if (!cubic)
                 {
-                    var t = step / 16d;
-                    var s = 1 - t;
-                    points.Add(cubic
-                        ? new(s * s * s * start.X + 3 * s * s * t * c1.X + 3 * s * t * t * c2.X + t * t * t * end.X,
-                            s * s * s * start.Y + 3 * s * s * t * c1.Y + 3 * s * t * t * c2.Y + t * t * t * end.Y)
-                        : new(s * s * start.X + 2 * s * t * c1.X + t * t * end.X,
-                            s * s * start.Y + 2 * s * t * c1.Y + t * t * end.Y));
+                    c2 = new(end.X + 2d / 3 * (c1.X - end.X), end.Y + 2d / 3 * (c1.Y - end.Y));
+                    c1 = new(current.X + 2d / 3 * (c1.X - current.X), current.Y + 2d / 3 * (c1.Y - current.Y));
                 }
+                if (!double.IsFinite(c1.X) || !double.IsFinite(c1.Y) || !double.IsFinite(c2.X) || !double.IsFinite(c2.Y)) return false;
+                segments.Add(new(CustomShapePathCommandKind.CubicBezierTo, end, c1, c2));
+                current = end;
             }
             else if (command != commands[^1] || command.Name != A + "close" || vertices.Count != 0)
                 return false;
         }
-        if (points.Count < 3 || points.Any(p => !double.IsFinite(p.X) || !double.IsFinite(p.Y))) return false;
-        polygon = points;
+        if (start is null || segments.Count < 2) return false;
+        figure = new(start.Value, segments, true);
         return true;
     }
 

@@ -816,10 +816,8 @@ public sealed partial class XlsxFileAdapter
                 stream,
                 currentModelFingerprint,
                 removeSourceCalcChain: patchDiagnostics.InvalidatesCalcChain,
-                preserveVbaProject: preserveVbaProject);
-            ApplyDynamicArrayCollapsedMetadataMarkers(stream, dynamicArrayCollapsedCellsBySheet, dynamicArraySpilledCellsBySheet);
-            RestoreUnparsedFormulaText(stream, unparsedFormulasBySheet);
-            sourcePackage?.RestoreWorkbookDefinedNames(stream, workbook);
+                preserveVbaProject: preserveVbaProject,
+                finishPackage: FinishPackage);
             stream.Position = stream.Length;
             return;
         }
@@ -831,13 +829,18 @@ public sealed partial class XlsxFileAdapter
             packageStream,
             currentModelFingerprint,
             removeSourceCalcChain: patchDiagnostics.InvalidatesCalcChain,
-            preserveVbaProject: preserveVbaProject);
-        ApplyDynamicArrayCollapsedMetadataMarkers(packageStream, dynamicArrayCollapsedCellsBySheet, dynamicArraySpilledCellsBySheet);
-        RestoreUnparsedFormulaText(packageStream, unparsedFormulasBySheet);
-        sourcePackage?.RestoreWorkbookDefinedNames(packageStream, workbook);
+            preserveVbaProject: preserveVbaProject,
+            finishPackage: FinishPackage);
         packageStream.Position = 0;
         packageStream.CopyTo(stream);
         SaveStreamPreparer.TruncateFromCurrentPosition(stream);
+
+        void FinishPackage(Stream package)
+        {
+            ApplyDynamicArrayCollapsedMetadataMarkers(package, dynamicArrayCollapsedCellsBySheet, dynamicArraySpilledCellsBySheet);
+            RestoreUnparsedFormulaText(package, unparsedFormulasBySheet);
+            sourcePackage?.RestoreWorkbookDefinedNames(package, workbook);
+        }
     }
 
     private static bool CanSavePackageInPlace(Stream stream) =>

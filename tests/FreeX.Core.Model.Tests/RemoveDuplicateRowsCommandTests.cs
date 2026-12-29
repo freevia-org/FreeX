@@ -7,6 +7,25 @@ namespace FreeX.Core.Model.Tests;
 
 public sealed class RemoveDuplicateRowsCommandTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RemoveDuplicateRowsCommand_RejectsOutOfRangeKeyOffsetsWithoutChangingCells(bool includeValidOffset)
+    {
+        var workbook = new Workbook("test");
+        var sheet = workbook.AddSheet("Sheet1");
+        var context = new TestCommandContext(workbook);
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new TextValue("first"));
+        sheet.SetCell(new CellAddress(sheet.Id, 2, 1), new TextValue("second"));
+        var range = new GridRange(new CellAddress(sheet.Id, 1, 1), new CellAddress(sheet.Id, 2, 2));
+        var command = new RemoveDuplicateRowsCommand(sheet.Id, range, includeValidOffset ? [0u, 2u] : [2u]);
+
+        command.Apply(context).Success.Should().BeFalse();
+        command.RemovedRowCount.Should().Be(0);
+        sheet.GetValue(1, 1).Should().Be(new TextValue("first"));
+        sheet.GetValue(2, 1).Should().Be(new TextValue("second"));
+    }
+
     [Fact]
     public void RemoveDuplicateRowsCommand_RemovesDuplicateRowsAndUndoRestores()
     {

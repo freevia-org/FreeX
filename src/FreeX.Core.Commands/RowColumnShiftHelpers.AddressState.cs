@@ -46,7 +46,8 @@ internal static partial class RowColumnShiftHelpers
             CaptureList(workbook.Scenarios),
             CaptureFormControls(sheet),
             CaptureCrossSheetFormControlRefs(workbook, sheet),
-            CaptureCrossSheetPictureRefs(workbook, sheet));
+            CaptureCrossSheetPictureRefs(workbook, sheet),
+            CaptureCrossSheetSparklines(workbook, sheet));
 
     private static IReadOnlyList<StyleOnlyEntry> CaptureStyleOnlyEntries(Sheet sheet)
     {
@@ -189,6 +190,33 @@ internal static partial class RowColumnShiftHelpers
     // edited, so a control hosted elsewhere that references the edited sheet never gets its string
     // ref rewritten. Capture those workbook-wide (excluding the edited sheet, which the per-sheet
     // pass above already owns) so ShiftCrossSheetFormControlRefs can fix them up too.
+    // A sparkline whose data sits on another sheet (Excel's "Misc!D2:F2") follows that sheet's row
+    // and column inserts and deletes, as Excel's does; the per-sheet pass only sees the edited
+    // sheet's own sparklines. Only the data and date-axis ranges move: the sparkline's cell does not.
+    private static IReadOnlyList<SparklineAddressSnapshot> CaptureCrossSheetSparklines(Workbook workbook, Sheet editedSheet)
+    {
+        List<SparklineAddressSnapshot>? snapshots = null;
+        foreach (var hostSheet in workbook.Sheets)
+        {
+            if (ReferenceEquals(hostSheet, editedSheet) || hostSheet.Sparklines.Count == 0)
+                continue;
+
+            foreach (var sparkline in hostSheet.Sparklines)
+            {
+                if (sparkline.DataRange.Start.Sheet != editedSheet.Id &&
+                    sparkline.DateAxisRange?.Start.Sheet != editedSheet.Id)
+                {
+                    continue;
+                }
+
+                (snapshots ??= []).Add(new SparklineAddressSnapshot(
+                    sparkline, sparkline.DataRange, sparkline.Location, sparkline.DateAxisRange));
+            }
+        }
+
+        return snapshots ?? (IReadOnlyList<SparklineAddressSnapshot>)[];
+    }
+
     private static IReadOnlyList<CrossSheetFormControlRefSnapshot> CaptureCrossSheetFormControlRefs(
         Workbook workbook,
         Sheet editedSheet)
@@ -466,6 +494,12 @@ internal static partial class RowColumnShiftHelpers
             entry.Control.ListFillRange = entry.ListFillRange;
         }
 
+        foreach (var entry in snapshot.CrossSheetSparklines)
+        {
+            entry.Sparkline.DataRange = entry.DataRange;
+            entry.Sparkline.DateAxisRange = entry.DateAxisRange;
+        }
+
         // R14-camera-linked-picture-1: restore LinkedSourceRange (+ the geometry/cell cache a
         // structural edit may have refreshed) on pictures hosted on OTHER sheets whose source
         // range points at this sheet. These pictures are never removed from their own sheet's
@@ -551,6 +585,21 @@ internal static partial class RowColumnShiftHelpers
         ShiftScenarios(workbook, snapshot, shift);
         ShiftFormControls(sheet, snapshot, shift);
         ShiftCrossSheetFormControlRefs(snapshot, shift);
+        ShiftCrossSheetSparklines(snapshot, shift);
+    }
+
+    private static void ShiftCrossSheetSparklines(AddressBearingStateSnapshot snapshot, AddressShift shift)
+    {
+        foreach (var entry in snapshot.CrossSheetSparklines)
+        {
+            // A delete that takes the whole data range leaves it as it was: the sparkline keeps its
+            // place and Excel's own result there is a #REF! range FreeX cannot hold.
+            if (shift.ShiftRange(entry.DataRange) is { } dataRange)
+                entry.Sparkline.DataRange = dataRange;
+            entry.Sparkline.DateAxisRange = entry.DateAxisRange is { } dateAxisRange
+                ? shift.ShiftRange(dateAxisRange)
+                : null;
+        }
     }
 
     private static void ApplyShiftedStyleOnlyEntries(
@@ -2571,7 +2620,8 @@ internal sealed record AddressBearingStateSnapshot(
     IReadOnlyList<WorkbookScenario> Scenarios,
     IReadOnlyList<FormControlAddressSnapshot> FormControls,
     IReadOnlyList<CrossSheetFormControlRefSnapshot> CrossSheetFormControlRefs,
-    IReadOnlyList<CrossSheetPictureRefSnapshot> CrossSheetPictureRefs)
+    IReadOnlyList<CrossSheetPictureRefSnapshot> CrossSheetPictureRefs,
+    IReadOnlyList<SparklineAddressSnapshot> CrossSheetSparklines)
 {
     private Dictionary<int, StructuredTableModel>? _structuredTablesById;
 
