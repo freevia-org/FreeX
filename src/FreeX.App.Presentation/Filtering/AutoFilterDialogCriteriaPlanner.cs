@@ -359,7 +359,7 @@ public static class AutoFilterDialogCriteriaPlanner
                 column => column.ColumnId == plan.FilterColumnOffset);
             return column is null
                 ? null
-                : ProjectTopBottom(column.Top10) ?? (filterKind == AutoFilterMenuFilterKind.Date &&
+                : ProjectTopBottom(column.Top10) ?? ProjectAverage(column.DynamicFilter, filterKind) ?? (filterKind == AutoFilterMenuFilterKind.Date &&
                     DynamicDateFilterCriterion.NormalizeType(column.DynamicFilter?.Type) is { } dynamicDateType
                     ? new AutoFilterSavedCriteria(null, "And", null, $"datepreset:{dynamicDateType}")
                 : ProjectSavedCriteria(column.CustomFilters, column.CustomFiltersAnd, filterKind));
@@ -369,7 +369,7 @@ public static class AutoFilterDialogCriteriaPlanner
         var tableColumn = table?.FilterColumns.FirstOrDefault(column => column.ColumnId == plan.FilterColumnOffset);
         return tableColumn is null
             ? null
-            : ProjectTableTopBottom(tableColumn.NativeFilterXmls) ?? (filterKind == AutoFilterMenuFilterKind.Date &&
+            : ProjectTableTopBottom(tableColumn.NativeFilterXmls) ?? ProjectAverage(tableColumn.DynamicFilter, filterKind) ?? (filterKind == AutoFilterMenuFilterKind.Date &&
                 DynamicDateFilterCriterion.NormalizeType(tableColumn.DynamicFilter?.Type) is { } tableDateType
                 ? new AutoFilterSavedCriteria(null, "And", null, $"datepreset:{tableDateType}")
             : ProjectSavedCriteria(
@@ -377,6 +377,21 @@ public static class AutoFilterDialogCriteriaPlanner
                     new WorksheetAutoFilterCustomFilterModel(filter.Operator, filter.Value)).ToArray(),
                 tableColumn.CustomFiltersAnd,
                 filterKind));
+    }
+
+    private static AutoFilterSavedCriteria? ProjectAverage(
+        WorksheetAutoFilterDynamicFilterModel? filter, AutoFilterMenuFilterKind filterKind)
+    {
+        if (filterKind != AutoFilterMenuFilterKind.Number)
+            return null;
+
+        var prefix = filter?.Type?.Trim().ToLowerInvariant() switch
+        {
+            "aboveaverage" => "above average",
+            "belowaverage" => "below average",
+            _ => null
+        };
+        return prefix is null ? null : new AutoFilterSavedCriteria(new AutoFilterSavedCondition(prefix, ""), "And", null, prefix);
     }
 
     private static AutoFilterSavedCriteria? ProjectTopBottom(WorksheetAutoFilterTop10Model? top10)

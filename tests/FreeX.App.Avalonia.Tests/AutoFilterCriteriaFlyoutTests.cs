@@ -362,6 +362,39 @@ public sealed class AutoFilterCriteriaFlyoutTests
     }
 
     [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    public async Task AverageCriteriaReopenAndCanBeChanged(bool useTable, bool above)
+    {
+        await Session.Dispatch(() =>
+        {
+            using var fixture = new FilterFixture(
+                [new NumberValue(10), new NumberValue(20), new NumberValue(30), new NumberValue(40)], useTable);
+            var options = AutoFilterMenuPlanner.CreateCriteriaOptions(
+                AutoFilterMenuFilterKind.Number, InvariantAutoFilterMenuTextProvider.Instance).ToList();
+            var prefix = above ? "above average" : "below average";
+            var opposite = above ? "below average" : "above average";
+            var index = options.FindIndex(option => option.CriteriaPrefix == prefix);
+            var oppositeIndex = options.FindIndex(option => option.CriteriaPrefix == opposite);
+            var panel = fixture.Open();
+            Find<ComboBox>(panel, "AutoFilterCriteriaOperatorBox").SelectedIndex = index;
+            Click(panel, "AutoFilterOkButton");
+            Assert.Equal(above ? new uint[] { 2, 3 } : [4u, 5u], fixture.Sheet.FilterHiddenRows.Order());
+
+            panel = fixture.Open();
+            var selector = Find<ComboBox>(panel, "AutoFilterCriteriaOperatorBox");
+            Assert.Equal(index, selector.SelectedIndex);
+            Assert.Equal(prefix, RawCriteria(panel).Text);
+            selector.SelectedIndex = oppositeIndex;
+            Assert.Equal(opposite, RawCriteria(panel).Text);
+            Click(panel, "AutoFilterOkButton");
+            Assert.Equal(above ? new uint[] { 4, 5 } : [2u, 3u], fixture.Sheet.FilterHiddenRows.Order());
+        }, CancellationToken.None);
+    }
+
+    [Theory]
     [InlineData(false, "top:", "2", "1")]
     [InlineData(true, "top:", "2", "1")]
     [InlineData(false, "bottom:", "2", "1")]
