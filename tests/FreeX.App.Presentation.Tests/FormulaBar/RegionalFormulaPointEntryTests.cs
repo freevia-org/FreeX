@@ -27,6 +27,20 @@ public sealed class RegionalFormulaPointEntryTests
     }
 
     [Theory]
+    [InlineData("en-US", "=IF(A1,(B1+C1", "IF", "Value_if_true")]
+    [InlineData("de-DE", "=IF(A1;((B1+C1", "IF", "Value_if_true")]
+    [InlineData("en-US", "=IF(A1,(SUM(B1,", "SUM", "Number2")]
+    [InlineData("en-US", "=IF(A1,(B1,C1),", "IF", "Value_if_false")]
+    public void SignatureHelpRetainsEnclosingFunctionInsideGrouping(
+        string cultureName, string text, string function, string expected)
+    {
+        var info = FormulaSignatureHelpPlanner.Resolve(text, text.Length, CultureInfo.GetCultureInfo(cultureName));
+        Assert.NotNull(info);
+        Assert.Equal(function, info.FunctionName);
+        Assert.Equal(expected, Assert.Single(info.Arguments, argument => argument.IsCurrent).Name);
+    }
+
+    [Theory]
     [InlineData("en-US", "=IF(1.5,SUM(1,2),", "Value_if_false")]
     [InlineData("de-DE", "=IF(1,5;SUM(1;2);", "Value_if_false")]
     [InlineData("de-DE", "=IF(\"a;\"\"b\";'Sheet;Name'!A1;", "Value_if_false")]

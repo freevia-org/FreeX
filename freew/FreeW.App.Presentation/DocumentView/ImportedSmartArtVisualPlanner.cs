@@ -3,6 +3,7 @@ using System.Xml;
 using System.Xml.Linq;
 using Free.Shared.Drawing;
 using FreeW.Core.Model;
+using Free.Shared.Opc;
 
 namespace FreeW.App.Presentation.DocumentView;
 
@@ -24,10 +25,7 @@ internal static class ImportedSmartArtVisualPlanner
         try
         {
             using var input = new StringReader(cache.DrawingXml);
-            using var reader = XmlReader.Create(input, new XmlReaderSettings
-            {
-                DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null, MaxCharactersInDocument = 8_000_000
-            });
+            using var reader = XmlReader.Create(input, SecureXmlReaderSettings.Create(8_000_000));
             xml = XDocument.Load(reader);
         }
         catch (XmlException) { return false; }

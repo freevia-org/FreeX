@@ -34,8 +34,8 @@ public static class FormulaSignatureHelpPlanner
 {
     /// <summary>
     /// Resolves the signature-help info for the caret position, or null when the caret is not inside
-    /// any function call's argument list (e.g. before the first "=", inside a plain grouping
-    /// parenthesis with no preceding identifier, or past the call's closing parenthesis).
+    /// any function call's argument list (e.g. before the first "=" or past the call's closing
+    /// parenthesis). Plain grouping inside a function retains the enclosing function signature.
     /// </summary>
     public static FormulaSignatureHelpInfo? Resolve(string? text, int caretIndex, CultureInfo? culture = null)
     {
@@ -116,10 +116,19 @@ public static class FormulaSignatureHelpPlanner
                 i += separator.Length - 1;
             }
         }
-        if (frames.Count == 0)
-            return false;
-        (openParenIndex, argumentIndex, _) = frames[^1];
-        return true;
+        // A grouping parenthesis can be nested inside a function argument. Keep the
+        // enclosing function visible while the caret is in that grouping.
+        for (var index = frames.Count - 1; index >= 0; index--)
+        {
+            var frame = frames[index];
+            if (!TryReadFunctionName(text, frame.Open, out _, out _))
+                continue;
+
+            (openParenIndex, argumentIndex, _) = frame;
+            return true;
+        }
+
+        return false;
     }
 
     private static bool TryReadFunctionName(string text, int openParenIndex, out int nameStart, out int nameLength)
