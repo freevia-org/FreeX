@@ -71,6 +71,42 @@ public sealed class ImportedSmartArtRenderingTests
         ran.Should().BeTrue();
     }
 
+    [Fact]
+    public async Task MixedDirectionLabel_ExportsShapedGlyphs()
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var art = SmartArt.Create(SmartArtKind.List, ["Semantic"]);
+            art.WidthPt = 150;
+            art.HeightPt = 75;
+            const string drawing = """
+                <d:drawing xmlns:d="http://schemas.microsoft.com/office/drawing/2008/diagram"
+                           xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">
+                  <d:spTree>
+                    <d:grpSpPr><a:xfrm><a:chOff x="0" y="0"/><a:chExt cx="1000" cy="500"/></a:xfrm></d:grpSpPr>
+                    <d:sp><d:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="1000" cy="500"/></a:xfrm>
+                      <a:prstGeom prst="rect"/><a:solidFill><a:srgbClr val="FFFFFF"/></a:solidFill>
+                    </d:spPr><d:txBody><a:p><a:r><a:rPr sz="1200"/><a:t>Hello &#x627;&#x644;&#x639;&#x631;&#x628;&#x64A;&#x629;</a:t></a:r></a:p></d:txBody></d:sp>
+                  </d:spTree>
+                </d:drawing>
+                """;
+            art.ImportedDrawing = new SmartArtImportedDrawing("", drawing, art.DrawingSignature()!);
+            var paragraph = new Paragraph();
+            paragraph.Runs.Add(Run.FromSmartArt(art));
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            document.Blocks.Add(paragraph);
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.Measure(new Size(816, 1056));
+            view.Arrange(new Rect(0, 0, 816, 1056));
+            var labels = view.BuildPdfContent().Pages.SelectMany(p => TextOps(p.Ops)).ToList();
+            labels.Should().Contain(t => t.Text.Contains('\u0627') && t.Glyphs != null && t.Glyphs.Count > 0);
+            string.Concat(labels.Select(t => t.Text)).Should().Contain("Hello");
+        });
+        ran.Should().BeTrue();
+    }
+
     private static IEnumerable<string> Text(IEnumerable<PdfDrawOp> operations)
     {
         foreach (var operation in operations)
