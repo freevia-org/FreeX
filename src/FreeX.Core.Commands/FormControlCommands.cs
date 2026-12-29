@@ -84,6 +84,9 @@ public sealed class AddFormControlCommand : IWorkbookCommand
             Kind = kind,
             Caption = caption,
             Anchor = new GridRange(anchor, end),
+            // Checked in Excel: it draws buttons and labels to move and size with cells, and every
+            // other form control to move but not size.
+            SizesWithCells = kind is FormControlKind.Button or FormControlKind.Label,
             Value = kind is FormControlKind.Spinner or FormControlKind.ScrollBar ? 0 : null,
             Min = kind is FormControlKind.Spinner or FormControlKind.ScrollBar ? 0 : null,
             Max = kind is FormControlKind.Spinner or FormControlKind.ScrollBar ? 100 : null,
