@@ -1694,7 +1694,7 @@ function Test-SourceWiring {
                 "CreateNativePastePictureMenuItem(`"Picture`", linkedPicture: false)",
                 "CreateNativePastePictureMenuItem(`"Linked Picture`", linkedPicture: true)",
                 "private async Task PasteSpecialExternalTextFromClipboardAsync(string label)",
-                "_session.PasteClipboardTextAtActiveCell(text, preserveText: true, clipboardReadFailed: clipboardReadFailed, html: html)",
+                "_session.PasteClipboardTextAtActiveCell(text, preserveText: true, clipboardReadFailed: clipboardReadFailed)",
                 "_session.ShouldPreferExternalClipboardImage(text)",
                 "private async Task<bool> TryPasteClipboardImageAsync(PasteReplacementContext? replacement = null)",
                 "await (replacement?.Clipboard ?? _platformClipboard).ReadImageAsync()",

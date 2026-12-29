@@ -11,6 +11,8 @@ This log tracks focused functionality and rendering checks of the Avalonia FreeX
 
 ## Executed checks
 
+- Avalonia Paste Special Text and Unicode Text use the plain-text clipboard representation even when HTML is present. Focused checks cover conflicting HTML cell boundaries and undo. No WPF tests ran.
+
 - Protected worksheets skip locked cells along the configured Enter direction in Avalonia, including Shift+Enter and edited cells. Focused headless checks cover all four directions. No WPF tests ran.
 
 - Avalonia data validation rejects newly entered inline lists over 255 characters and retains unchanged imported lists. Focused dialog checks cover the boundary, correction and imported sources. No WPF tests ran.
