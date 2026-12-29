@@ -410,6 +410,7 @@ internal static partial class XlsxWorksheetMetadataPreserver
                 if (IsOfficeRevisionAttribute(attribute) ||
                     IsStylesheetIndexRowAttribute(attribute) ||
                     IsOutlineStateAttribute(attribute) ||
+                    IsModeledRowHeightAttribute(attribute) ||
                     targetRow.Attribute(attribute.Name) is not null)
                 {
                     continue;
@@ -459,6 +460,14 @@ internal static partial class XlsxWorksheetMetadataPreserver
         targetRow.SetAttributeValue("customHeight", null);
         return true;
     }
+
+    // Row heights are modeled (Sheet.RowHeights) and the writer emits ht/customHeight for every row
+    // that has one. Rows here are matched by number, so after an insert or delete the source row 2
+    // is matched with the row now at 2: copying its height onto a row the model leaves at the
+    // default gave both the moved row and the row now in its old place the custom height.
+    private static bool IsModeledRowHeightAttribute(XAttribute attribute) =>
+        attribute.Name.Namespace == XNamespace.None &&
+        attribute.Name.LocalName is "ht" or "customHeight";
 
     private static bool IsOutlineStateAttribute(XAttribute attribute) =>
         attribute.Name.Namespace == XNamespace.None &&

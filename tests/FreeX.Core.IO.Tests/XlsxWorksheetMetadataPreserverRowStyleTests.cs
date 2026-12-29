@@ -47,10 +47,11 @@ public sealed class XlsxWorksheetMetadataPreserverRowStyleTests
         targetRow.Attribute("customFormat").Should().BeNull(
             "customFormat is meaningless without the row's preserved style index");
 
-        // Native-only layout attributes still round-trip, but modeled outline state must not be
-        // restored from the source after the rebuilt worksheet intentionally omits it.
-        targetRow.Attribute("ht")!.Value.Should().Be("27");
-        targetRow.Attribute("customHeight")!.Value.Should().Be("1");
+        // Modeled height and outline state must not be restored from the source after the rebuilt
+        // worksheet intentionally omits it: rows are matched by number, so after an insert or delete
+        // the source row's height would land on a different row (RowHeightAfterRowShiftTests).
+        targetRow.Attribute("ht").Should().BeNull();
+        targetRow.Attribute("customHeight").Should().BeNull();
         targetRow.Attribute("hidden").Should().BeNull();
         targetRow.Attribute("outlineLevel").Should().BeNull();
         targetRow.Attribute("collapsed").Should().BeNull();
