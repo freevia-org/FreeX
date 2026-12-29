@@ -8,9 +8,46 @@ internal sealed class MacOsDesktopLifecycle<T>(
     SemaphoreSlim activationGate) where T : notnull
 {
     private Task? _quit;
+    private readonly object _quitLock = new();
 
-    // Called on the UI thread. Repeated native quit requests share the same operation.
-    internal Task RequestQuitAsync() => _quit ??= QuitCoreAsync();
+    // Publish the task before starting work: even a yielded continuation can run
+    // before an async method's returned task is assigned.
+    internal Task RequestQuitAsync()
+    {
+        TaskCompletionSource completion;
+        lock (_quitLock)
+        {
+            if (_quit is not null)
+                return _quit;
+            completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            _quit = completion.Task;
+        }
+        _ = CompleteQuitAsync(completion);
+        return completion.Task;
+    }
+
+    private async Task CompleteQuitAsync(TaskCompletionSource completion)
+    {
+        Exception? error = null;
+        try
+        {
+            await QuitCoreAsync();
+        }
+        catch (Exception ex)
+        {
+            error = ex;
+        }
+        lock (_quitLock)
+        {
+            _quit = null;
+            if (error is OperationCanceledException canceled)
+                completion.TrySetCanceled(canceled.CancellationToken);
+            else if (error is not null)
+                completion.TrySetException(error);
+            else
+                completion.TrySetResult();
+        }
+    }
 
     private async Task QuitCoreAsync()
     {
@@ -40,7 +77,6 @@ internal sealed class MacOsDesktopLifecycle<T>(
         finally
         {
             activationGate.Release();
-            _quit = null;
         }
     }
 }
