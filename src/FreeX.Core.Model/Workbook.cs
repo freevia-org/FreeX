@@ -224,6 +224,21 @@ public sealed class Workbook
     /// <summary>Saved workbook view snapshots, similar to Excel Custom Views.</summary>
     public List<WorkbookCustomView> CustomViews { get; } = [];
 
+    // Styles FreeX registered to paint an Excel table's style onto its cells, each still exactly as
+    // painted (its CellStyle.TableStyleBase is the cell's own style). Like the style registry itself
+    // this only grows: an id stays a painted style whatever is undone. A style changed since, by
+    // formatting the cell, is a different style and is not in this set.
+    private readonly HashSet<StyleId> _tableStyleOverlays = [];
+
+    /// <summary>True when <paramref name="id"/> is a style FreeX painted for an Excel table, unchanged since.</summary>
+    public bool IsTableStyleOverlay(StyleId id) => _tableStyleOverlays.Contains(id);
+
+    /// <summary>True when any style was painted for an Excel table.</summary>
+    public bool AnyTableStyleOverlays() => _tableStyleOverlays.Count > 0;
+
+    /// <summary>Records <paramref name="id"/> as a style painted for an Excel table (see <see cref="CellStyle.TableStyleBase"/>).</summary>
+    public void MarkTableStyleOverlay(StyleId id) => _tableStyleOverlays.Add(id);
+
     /// <summary>Saved What-If Analysis scenarios.</summary>
     public List<WorkbookScenario> Scenarios { get; } = [];
 

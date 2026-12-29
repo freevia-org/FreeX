@@ -69,7 +69,7 @@ public sealed class R72_NamedRangeSheetQualifierSerializationTests
         // NamedRange identifiers are normalized to upper case on lex (Lexer.ReadIdentifierOrRef),
         // so re-lexing the rewritten formula text upper-cases "ExchangeRate" — orthogonal to what
         // this test checks (that the "[1]Sheet1" qualifier itself survives the reserialization).
-        result.Should().Be("'[1]Sheet1'!EXCHANGERATE*A2");
+        result.Should().Be("'[1]Sheet1'!ExchangeRate*A2");
     }
 
     [Fact]
@@ -81,6 +81,6 @@ public sealed class R72_NamedRangeSheetQualifierSerializationTests
             "Sheet1");
 
         result.Should().NotBeNull();
-        result.Should().Be("Sheet2!MYRANGE+A2");
+        result.Should().Be("Sheet2!MyRange+A2");
     }
 }

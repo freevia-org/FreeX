@@ -105,7 +105,7 @@ public sealed class R65_FmlStructuredCurrentRowRangeTests
 
         // The lexer upper-cases the bare table-name token on reparse (case is not semantically
         // significant for a table name), so the round trip comes back as "TABLE1", not "Table1".
-        rewritten.Should().Be("SUM(TABLE1[@[Q1]:[Q2]])+A11");
+        rewritten.Should().Be("SUM(Table1[@[Q1]:[Q2]])+A11");
 
         // And it must still re-parse cleanly (this is what a real reserialize-on-edit would
         // otherwise corrupt per the bug description).

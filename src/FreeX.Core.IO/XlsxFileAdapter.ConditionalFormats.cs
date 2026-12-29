@@ -515,7 +515,7 @@ public sealed partial class XlsxFileAdapter
                                 var fEl = x14Cfvo.Element(xmNs + "f");
                                 var val = fEl?.Value?.Trim();
                                 var gte = XlsxXmlAttributeReader.ReadNullableBoolAttribute(x14Cfvo, "gte");
-                                format.IconSetThresholds.Add(new CfThresholdModel(cfvoType, val, gte));
+                                format.IconSetThresholds.Add(new CfThresholdModel(cfvoType, CfvoValue(cfvoType, val), gte));
                             }
 
                             // cfIcon overrides (same structure as standard, under x14Ns)
@@ -688,11 +688,16 @@ public sealed partial class XlsxFileAdapter
     {
         if (element is null)
             return;
+        var type = FromCfvoType(element.Attribute("type")?.Value);
         apply((
-            FromCfvoType(element.Attribute("type")?.Value),
-            element.Attribute("val")?.Value,
+            type,
+            CfvoValue(type, element.Attribute("val")?.Value),
             XlsxXmlAttributeReader.ReadNullableBoolAttribute(element, "gte")));
     }
+
+    // A formula threshold is shown as Excel shows it: no _xlfn. prefixes, a stored SINGLE as @.
+    private static string? CfvoValue(CfThresholdType type, string? value) =>
+        type == CfThresholdType.Formula ? XlsxClosedXmlCellMapper.NormalizeRuleFormulaText(value) : value;
 
     /// <summary>
     /// Reads one x14 extended data-bar &lt;x14:cfvo&gt; element -- @type maps through
@@ -710,7 +715,7 @@ public sealed partial class XlsxFileAdapter
             return;
         var type = XlsxAdvancedConditionalFormatMetadata.FromX14DataBarCfvoType(element.Attribute("type")?.Value);
         var value = element.Element(xmNs + "f")?.Value?.Trim();
-        apply((type, value));
+        apply((type, CfvoValue(type, value)));
     }
 
     private static IReadOnlyList<CfThresholdModel> ReadCfvoThresholds(XElement parent, XNamespace worksheetNs) =>
@@ -718,7 +723,7 @@ public sealed partial class XlsxFileAdapter
             .Elements(worksheetNs + "cfvo")
             .Select(element => new CfThresholdModel(
                 FromCfvoType(element.Attribute("type")?.Value),
-                element.Attribute("val")?.Value,
+                CfvoValue(FromCfvoType(element.Attribute("type")?.Value), element.Attribute("val")?.Value),
                 XlsxXmlAttributeReader.ReadNullableBoolAttribute(element, "gte")))
             .ToList();
 

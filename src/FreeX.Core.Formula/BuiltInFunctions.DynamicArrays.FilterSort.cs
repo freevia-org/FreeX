@@ -48,7 +48,7 @@ public static partial class BuiltInFunctions
         var result = new ScalarValue[matchedRows.Count, arr.ColCount];
         for (int ri = 0; ri < matchedRows.Count; ri++)
             for (int c = 0; c < arr.ColCount; c++)
-                result[ri, c] = arr.Cells[matchedRows[ri], c];
+                result[ri, c] = FilterResultCell(arr.Cells[matchedRows[ri], c]);
         return new RangeValue(result);
     }
 
@@ -69,9 +69,14 @@ public static partial class BuiltInFunctions
         var result = new ScalarValue[arr.RowCount, matchedCols.Count];
         for (int r = 0; r < arr.RowCount; r++)
             for (int ci = 0; ci < matchedCols.Count; ci++)
-                result[r, ci] = arr.Cells[r, matchedCols[ci]];
+                result[r, ci] = FilterResultCell(arr.Cells[r, matchedCols[ci]]);
         return new RangeValue(result);
     }
+
+    // Excel materializes genuinely empty source cells as zero in FILTER's result.
+    // Empty strings remain text, including strings returned by source formulas.
+    private static ScalarValue FilterResultCell(ScalarValue value) =>
+        value is BlankValue ? new NumberValue(0) : value;
 
     private static bool TryFilterIncluded(ScalarValue value, out bool included)
     {

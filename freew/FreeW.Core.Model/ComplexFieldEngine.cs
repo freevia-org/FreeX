@@ -1123,8 +1123,19 @@ public static class ComplexFieldEngine
         // block (same paragraph, or another cell of the same table) -- see FindOwningParagraphAndRunIndex.
         var (sourceParagraph, sourceRunIndex) = FindOwningParagraphAndRunIndex(
             document, blockIndex, run, sourcePosition);
-        return CrossReferences.ResolveField(
-            document, syntheticField, cached, blockIndex,
+        // Word appends the relative position when \p accompanies a number switch.
+        if (insertAs is CrossRefInsertAs.HeadingNumber or CrossRefInsertAs.ParagraphNumber
+            && HasSwitch(field.Instruction, 'p'))
+        {
+            const string unresolved = "\0";
+            var number = CrossReferences.ResolveField(document, syntheticField, unresolved, blockIndex,
+                sourceRunIndex: sourceRunIndex, sourceParagraph: sourceParagraph);
+            var position = CrossReferences.ResolveField(document,
+                syntheticField with { InsertAs = CrossRefInsertAs.AboveBelow }, unresolved, blockIndex,
+                sourceRunIndex: sourceRunIndex, sourceParagraph: sourceParagraph);
+            return number == unresolved || position == unresolved ? cached : number + " " + position;
+        }
+        return CrossReferences.ResolveField(document, syntheticField, cached, blockIndex,
             sourceRunIndex: sourceRunIndex, sourceParagraph: sourceParagraph);
     }
 

@@ -89,7 +89,8 @@ internal static partial class RowColumnShiftHelpers
 
         var snapshots = new List<TextBoxAddressSnapshot>(sheet.TextBoxes.Count);
         foreach (var textBox in sheet.TextBoxes)
-            snapshots.Add(new TextBoxAddressSnapshot(textBox, textBox.Anchor, textBox.Width, textBox.Height, textBox.Hyperlink));
+            snapshots.Add(new TextBoxAddressSnapshot(textBox, textBox.Anchor, textBox.Width, textBox.Height, textBox.Hyperlink,
+                FreeFloatingPosition.Capture(sheet, textBox.DrawingAnchorKind, textBox.Anchor, textBox.AnchorOffsetX, textBox.AnchorOffsetY)));
 
         return snapshots;
     }
@@ -101,7 +102,8 @@ internal static partial class RowColumnShiftHelpers
 
         var snapshots = new List<DrawingShapeAddressSnapshot>(sheet.DrawingShapes.Count);
         foreach (var shape in sheet.DrawingShapes)
-            snapshots.Add(new DrawingShapeAddressSnapshot(shape, shape.Anchor, shape.Width, shape.Height, shape.Hyperlink));
+            snapshots.Add(new DrawingShapeAddressSnapshot(shape, shape.Anchor, shape.Width, shape.Height, shape.Hyperlink,
+                FreeFloatingPosition.Capture(sheet, shape.DrawingAnchorKind, shape.Anchor, shape.AnchorOffsetX, shape.AnchorOffsetY)));
 
         return snapshots;
     }
@@ -130,7 +132,8 @@ internal static partial class RowColumnShiftHelpers
                 [.. picture.Cells],
                 picture.Width,
                 picture.Height,
-                picture.Hyperlink));
+                picture.Hyperlink,
+                FreeFloatingPosition.Capture(sheet, picture.DrawingAnchorKind, picture.Anchor, picture.AnchorOffsetX, picture.AnchorOffsetY)));
         }
 
         return snapshots;
@@ -179,7 +182,8 @@ internal static partial class RowColumnShiftHelpers
 
         var snapshots = new List<FormControlAddressSnapshot>(sheet.FormControls.Count);
         foreach (var control in sheet.FormControls)
-            snapshots.Add(new FormControlAddressSnapshot(control, control.Anchor, control.AnchorOffsets, control.LinkedCell, control.ListFillRange));
+            snapshots.Add(new FormControlAddressSnapshot(control, control.Anchor, control.AnchorOffsets, control.LinkedCell, control.ListFillRange,
+                !control.MovesWithCells && control.AnchorOffsets is { } offsets ? MeasureEdges(sheet, offsets) : null));
 
         return snapshots;
     }
@@ -399,6 +403,8 @@ internal static partial class RowColumnShiftHelpers
             // freex-hyperlinks F1: undo ShiftDrawingObjectHyperlinkForShift's target rewrite back to
             // the exact pre-edit hyperlink.
             entry.TextBox.Hyperlink = entry.Hyperlink;
+            if (entry.Position is { } textBoxPosition)
+                (entry.TextBox.AnchorOffsetX, entry.TextBox.AnchorOffsetY) = (textBoxPosition.OffsetX, textBoxPosition.OffsetY);
             sheet.TextBoxes.Add(entry.TextBox);
         }
 
@@ -406,6 +412,8 @@ internal static partial class RowColumnShiftHelpers
         foreach (var entry in snapshot.DrawingShapes)
         {
             entry.Shape.Anchor = entry.Anchor;
+            if (entry.Position is { } shapePosition)
+                (entry.Shape.AnchorOffsetX, entry.Shape.AnchorOffsetY) = (shapePosition.OffsetX, shapePosition.OffsetY);
             entry.Shape.Width = entry.Width;
             entry.Shape.Height = entry.Height;
             entry.Shape.Hyperlink = entry.Hyperlink;
@@ -416,6 +424,8 @@ internal static partial class RowColumnShiftHelpers
         foreach (var entry in snapshot.Pictures)
         {
             entry.Picture.Anchor = entry.Anchor;
+            if (entry.Position is { } picturePosition)
+                (entry.Picture.AnchorOffsetX, entry.Picture.AnchorOffsetY) = (picturePosition.OffsetX, picturePosition.OffsetY);
             entry.Picture.LinkedSourceRange = entry.LinkedSourceRange;
             entry.Picture.IsLinkedToSourceRange = entry.IsLinkedToSourceRange;
             entry.Picture.Width = entry.Width;
@@ -1282,6 +1292,8 @@ internal static partial class RowColumnShiftHelpers
                 continue;
 
             entry.TextBox.Anchor = anchor;
+            if (entry.Position?.Relocate(sheet, anchor) is { } textboxSpot)
+                (entry.TextBox.Anchor, entry.TextBox.AnchorOffsetX, entry.TextBox.AnchorOffsetY) = textboxSpot;
             // R86-commands-insert-move-refadjust-5-2 / R127-editas-shift-gate: see ResizeSpanForShift.
             if (entry.TextBox.DrawingAnchorKind == ChartDrawingAnchorKind.TwoCell)
             {
@@ -1304,6 +1316,8 @@ internal static partial class RowColumnShiftHelpers
                 continue;
 
             entry.Shape.Anchor = anchor;
+            if (entry.Position?.Relocate(sheet, anchor) is { } shapeSpot)
+                (entry.Shape.Anchor, entry.Shape.AnchorOffsetX, entry.Shape.AnchorOffsetY) = shapeSpot;
             // R86-commands-insert-move-refadjust-5-2 / R127-editas-shift-gate: see ResizeSpanForShift.
             if (entry.Shape.DrawingAnchorKind == ChartDrawingAnchorKind.TwoCell)
             {
@@ -1326,6 +1340,8 @@ internal static partial class RowColumnShiftHelpers
                 continue;
 
             entry.Picture.Anchor = anchor;
+            if (entry.Position?.Relocate(sheet, anchor) is { } pictureSpot)
+                (entry.Picture.Anchor, entry.Picture.AnchorOffsetX, entry.Picture.AnchorOffsetY) = pictureSpot;
             // R86-commands-insert-move-refadjust-5-2 / R127-editas-shift-gate: see ResizeSpanForShift.
             if (entry.Picture.DrawingAnchorKind == ChartDrawingAnchorKind.TwoCell)
             {
@@ -1550,6 +1566,36 @@ internal static partial class RowColumnShiftHelpers
         sheet.FormControls.Clear();
         foreach (var entry in snapshot.FormControls)
         {
+            // Checked in Excel: a control set to "don't move or size with cells" stays where it is
+            // on an insert or delete anywhere, even one that removes the cells under it. Only the
+            // cells it refers to follow the shift.
+            if (!entry.Control.MovesWithCells)
+            {
+                entry.Control.Anchor        = entry.Anchor;
+                entry.Control.AnchorOffsets = entry.AnchorOffsets;
+                if (entry.Edges is { } edges && entry.AnchorOffsets is { } oldOffsets &&
+                    MeasureEdges(sheet, oldOffsets) != edges)
+                {
+                    // The rows or columns now at its cells have other sizes: find the cells and
+                    // offsets that put it back on the same pixels, as Excel does.
+                    var newOffsets = new DrawingAnchorRange(
+                        LocateAnchorPoint(sheet, edges.Left, edges.Top),
+                        LocateAnchorPoint(sheet, edges.Right, edges.Bottom));
+                    entry.Control.AnchorOffsets = newOffsets;
+                    if (entry.Anchor is { } oldAnchor)
+                    {
+                        entry.Control.Anchor = new GridRange(
+                            new CellAddress(oldAnchor.Start.Sheet, newOffsets.From.Row + 1, newOffsets.From.Column + 1),
+                            new CellAddress(oldAnchor.End.Sheet, newOffsets.To.Row + 1, newOffsets.To.Column + 1));
+                    }
+                }
+
+                entry.Control.LinkedCell    = ShiftFormControlRef(entry.LinkedCell, shift);
+                entry.Control.ListFillRange = ShiftFormControlRef(entry.ListFillRange, shift);
+                sheet.FormControls.Add(entry.Control);
+                continue;
+            }
+
             // Shift the anchor GridRange.  When a control has an anchor and the entire anchor
             // falls within the deleted zone, ShiftRange returns null — drop the control (mirrors
             // how TextBoxes / DrawingShapes are handled).
@@ -1590,6 +1636,9 @@ internal static partial class RowColumnShiftHelpers
 
             // Rewrite the LinkedCell and ListFillRange string references via the same
             // ShiftReference path used for pivot-cache source references (handles $A$5, Sheet1!$A$1, etc.).
+            if (!entry.Control.SizesWithCells)
+                KeepFormControlSize(entry.Anchor, entry.AnchorOffsets, ref newAnchor, ref newAnchorOffsets, shift);
+
             var newLinkedCell    = ShiftFormControlRef(entry.LinkedCell, shift);
             var newListFillRange = ShiftFormControlRef(entry.ListFillRange, shift);
 
@@ -1598,6 +1647,101 @@ internal static partial class RowColumnShiftHelpers
             entry.Control.LinkedCell    = newLinkedCell;
             entry.Control.ListFillRange = newListFillRange;
             sheet.FormControls.Add(entry.Control);
+        }
+    }
+
+    private const double EmuPerPixel = 9525;
+
+    // Pixels measured the way the drawing code measures cells (XlsxWorksheetChartWriter,
+    // WorksheetMetricSpanCalculator): a column is its width times 8, a row its height, hidden ones 0.
+    private static double ColumnPixels(Sheet sheet, uint column) =>
+        sheet.IsColEffectivelyHidden(column) ? 0 : sheet.ColumnWidths.GetValueOrDefault(column, sheet.DefaultColumnWidth) * 8;
+
+    private static double RowPixels(Sheet sheet, uint row) =>
+        sheet.IsRowEffectivelyHidden(row) ? 0 : sheet.RowHeights.GetValueOrDefault(row, sheet.DefaultRowHeight);
+
+    private static double PixelsBefore(Sheet sheet, uint zeroBasedIndex, bool columns)
+    {
+        double total = 0;
+        for (uint index = 1; index <= zeroBasedIndex; index++)
+            total += columns ? ColumnPixels(sheet, index) : RowPixels(sheet, index);
+        return total;
+    }
+
+    private static FreeFloatingEdges MeasureEdges(Sheet sheet, DrawingAnchorRange offsets) => new(
+        PixelsBefore(sheet, offsets.From.Column, columns: true) + offsets.From.ColumnOffsetEmu / EmuPerPixel,
+        PixelsBefore(sheet, offsets.From.Row, columns: false) + offsets.From.RowOffsetEmu / EmuPerPixel,
+        PixelsBefore(sheet, offsets.To.Column, columns: true) + offsets.To.ColumnOffsetEmu / EmuPerPixel,
+        PixelsBefore(sheet, offsets.To.Row, columns: false) + offsets.To.RowOffsetEmu / EmuPerPixel);
+
+    private static DrawingAnchorPoint LocateAnchorPoint(Sheet sheet, double x, double y)
+    {
+        var (column, columnOffset) = Locate(sheet, x, columns: true);
+        var (row, rowOffset) = Locate(sheet, y, columns: false);
+        return new DrawingAnchorPoint(column, (long)Math.Round(columnOffset * EmuPerPixel), row, (long)Math.Round(rowOffset * EmuPerPixel));
+    }
+
+    // The zero-based cell holding `pixels` and the distance into it.
+    private static (uint Index, double Offset) Locate(Sheet sheet, double pixels, bool columns)
+    {
+        var limit = columns ? 16384u : 1048576u;
+        uint index = 0;
+        var remaining = Math.Max(0, pixels);
+        while (index + 1 < limit)
+        {
+            var size = columns ? ColumnPixels(sheet, index + 1) : RowPixels(sheet, index + 1);
+            // A point within a hair of a cell's far edge is at the next cell's start.
+            if (remaining < size - 0.001)
+                break;
+            remaining -= size;
+            index++;
+        }
+
+        return (index, remaining);
+    }
+
+    /// <summary>
+    /// Checked in Excel: a control set to "move but don't size with cells" (Excel's default for the
+    /// controls it draws) keeps its size when rows or columns are inserted or deleted inside it, so
+    /// its far edge stays where it was instead of following the inserted cells. Only a shift that
+    /// starts strictly inside the control's span is affected; one at or before its first cell moves
+    /// it whole, and one past its far edge leaves it alone. Like <see cref="ResizeSpanForShift"/>,
+    /// this assumes the inserted cells are the size of the ones they push past the edge.
+    /// </summary>
+    private static void KeepFormControlSize(
+        GridRange? oldAnchor,
+        DrawingAnchorRange? oldOffsets,
+        ref GridRange? newAnchor,
+        ref DrawingAnchorRange? newOffsets,
+        AddressShift shift)
+    {
+        var rows = shift.Axis == AddressShiftAxis.Rows;
+        if (oldAnchor is { } anchor && newAnchor is { } shifted)
+        {
+            var (first, last) = rows ? (anchor.Start.Row, anchor.End.Row) : (anchor.Start.Col, anchor.End.Col);
+            if (shift.Start > first && shift.Start <= last)
+            {
+                newAnchor = new GridRange(
+                    shifted.Start,
+                    rows
+                        ? new CellAddress(shifted.End.Sheet, anchor.End.Row, shifted.End.Col)
+                        : new CellAddress(shifted.End.Sheet, shifted.End.Row, anchor.End.Col));
+            }
+        }
+
+        if (oldOffsets is { } offsets && newOffsets is { } shiftedOffsets)
+        {
+            // DrawingAnchorRange cells are 0-based; the shift's start is 1-based.
+            var (first, last) = rows ? (offsets.From.Row + 1, offsets.To.Row + 1) : (offsets.From.Column + 1, offsets.To.Column + 1);
+            if (shift.Start > first && shift.Start <= last)
+            {
+                newOffsets = shiftedOffsets with
+                {
+                    To = rows
+                        ? shiftedOffsets.To with { Row = offsets.To.Row }
+                        : shiftedOffsets.To with { Column = offsets.To.Column },
+                };
+            }
         }
     }
 
@@ -2773,9 +2917,9 @@ internal readonly record struct StyleOnlyEntry(uint Row, uint Col, StyleId Style
 // or delete that rewrites the object's internal ('Place in This Document') hyperlink target (see
 // ShiftDrawingObjectHyperlinkForShift) can be undone back to its exact pre-edit target, not just
 // its pre-edit position/size.
-internal readonly record struct TextBoxAddressSnapshot(TextBoxModel TextBox, CellAddress Anchor, double Width, double Height, DrawingObjectHyperlink? Hyperlink);
+internal readonly record struct TextBoxAddressSnapshot(TextBoxModel TextBox, CellAddress Anchor, double Width, double Height, DrawingObjectHyperlink? Hyperlink, FreeFloatingPosition? Position = null);
 
-internal readonly record struct DrawingShapeAddressSnapshot(DrawingShapeModel Shape, CellAddress Anchor, double Width, double Height, DrawingObjectHyperlink? Hyperlink);
+internal readonly record struct DrawingShapeAddressSnapshot(DrawingShapeModel Shape, CellAddress Anchor, double Width, double Height, DrawingObjectHyperlink? Hyperlink, FreeFloatingPosition? Position = null);
 
 internal readonly record struct PictureAddressSnapshot(
     PictureModel Picture,
@@ -2787,7 +2931,8 @@ internal readonly record struct PictureAddressSnapshot(
     IReadOnlyList<PictureCellSnapshot> Cells,
     double Width,
     double Height,
-    DrawingObjectHyperlink? Hyperlink);
+    DrawingObjectHyperlink? Hyperlink,
+    FreeFloatingPosition? Position = null);
 
 // round-176-chart-hyperlink: only Hyperlink is captured -- unlike TextBox/DrawingShape/Picture above,
 // a chart has no CellAddress Anchor/Width/Height to snapshot here (see ShiftCharts).
@@ -2821,7 +2966,11 @@ internal readonly record struct FormControlAddressSnapshot(
     GridRange? Anchor,
     DrawingAnchorRange? AnchorOffsets,
     string? LinkedCell,
-    string? ListFillRange);
+    string? ListFillRange,
+    FreeFloatingEdges? Edges = null);
+
+/// <summary>A "don't move or size with cells" control's edges in sheet pixels, before a shift.</summary>
+internal readonly record struct FreeFloatingEdges(double Left, double Top, double Right, double Bottom);
 
 internal readonly record struct CrossSheetFormControlRefSnapshot(
     FormControlModel Control,

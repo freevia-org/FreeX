@@ -1336,6 +1336,84 @@ public class DocumentCompareTests
         cellRuns.Should().OnlyContain(r => r.Revision == RevisionKind.None);
     }
 
+    private static TextDocument NestedTableDocument(string text, int innerRows = 1)
+    {
+        var doc = new TextDocument();
+        var outer = Table.Create(1, 1);
+        var outerCell = outer.Rows[0].Cells[0];
+        outerCell.Paragraphs.Clear();
+        outerCell.Paragraphs.Add(new Paragraph("Before nested table"));
+        outerCell.Paragraphs.Add(new Paragraph("After nested table"));
+        var middle = Table.Create(1, 1);
+        var middleCell = middle.Rows[0].Cells[0];
+        middleCell.Paragraphs.Clear();
+        middleCell.Paragraphs.Add(new Paragraph("Middle cell"));
+        var inner = Table.Create(innerRows, 1);
+        inner.Rows[0].Cells[0] = new TableCell(text);
+        middleCell.NestedTables.Add(inner);
+        middleCell.NestedTableParagraphOffsets.Add(0);
+        outerCell.NestedTables.Add(middle);
+        outerCell.NestedTableParagraphOffsets.Add(1);
+        doc.Blocks.Add(outer);
+        return doc;
+    }
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    public void Compare_NestedTableCellChanges_RespectRevisionSettingsAndPreserveBoundaries(
+        bool insertions, bool deletions)
+    {
+        var original = NestedTableDocument("Old amount");
+        var revised = NestedTableDocument("New amount");
+        var result = DocumentCompare.Compare(original, revised, Author, DateXml,
+            new CompareSettings { Insertions = insertions, Deletions = deletions });
+
+        var outerCell = result.Blocks.OfType<Table>().Single().Rows[0].Cells[0];
+        outerCell.NestedTableParagraphOffsets.Should().Equal(1);
+        var middleCell = outerCell.NestedTables.Single().Rows[0].Cells[0];
+        middleCell.NestedTableParagraphOffsets.Should().Equal(0);
+        var innerCell = middleCell.NestedTables.Single().Rows[0].Cells[0];
+        var runs = innerCell.Paragraphs.Single().Runs;
+        runs.Any(r => r.Revision == RevisionKind.Inserted).Should().Be(insertions);
+        runs.Any(r => r.Revision == RevisionKind.Deleted).Should().Be(deletions);
+        foreach (var run in runs.Where(r => r.Revision != RevisionKind.None))
+        {
+            run.RevisionAuthor.Should().Be(Author);
+            run.RevisionDateXml.Should().Be(DateXml);
+        }
+
+        runs[0].Text = "Changed result";
+        original.Blocks.OfType<Table>().Single().Rows[0].Cells[0].NestedTables[0]
+            .Rows[0].Cells[0].NestedTables[0].Rows[0].Cells[0].Paragraphs.Single().PlainText
+            .Should().Be("Old amount");
+        revised.Blocks.OfType<Table>().Single().Rows[0].Cells[0].NestedTables[0]
+            .Rows[0].Cells[0].NestedTables[0].Rows[0].Cells[0].Paragraphs.Single().PlainText
+            .Should().Be("New amount");
+    }
+
+    [Fact]
+    public void Compare_NestedTableShapeMismatch_ClonesWithoutGuessingAlignment()
+    {
+        var original = NestedTableDocument("Old amount");
+        var revised = NestedTableDocument("New amount", 2);
+        var result = DocumentCompare.Compare(original, revised, Author, DateXml);
+        var inner = result.Blocks.OfType<Table>().Single().Rows[0].Cells[0].NestedTables.Single()
+            .Rows[0].Cells[0].NestedTables.Single();
+
+        inner.Rows.Should().HaveCount(2);
+        var runs = inner.Rows.SelectMany(row => row.Cells).SelectMany(cell => cell.Paragraphs)
+            .SelectMany(paragraph => paragraph.Runs).ToList();
+        runs.Should().OnlyContain(run => run.Revision == RevisionKind.None);
+        inner.Rows[0].Cells[0].Paragraphs.Single().PlainText.Should().Be("New amount");
+        inner.Rows[0].Cells[0].Paragraphs.Single().Runs[0].Text = "Changed result";
+        revised.Blocks.OfType<Table>().Single().Rows[0].Cells[0].NestedTables[0]
+            .Rows[0].Cells[0].NestedTables[0].Rows[0].Cells[0].Paragraphs.Single().PlainText
+            .Should().Be("New amount");
+    }
+
     // -----------------------------------------------------------------------
     // r153 HIGH freew-compare-combine F3: an edit confined to a header/footer or footnote/endnote must
     // produce word-level revision marks, not silently show revised's content with no markup at all.

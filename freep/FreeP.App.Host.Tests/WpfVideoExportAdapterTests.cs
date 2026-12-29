@@ -78,7 +78,7 @@ public sealed class RecordingVideoExportAdapterTests : IDisposable
         capability.CanCaptureCameraAndMedia.Should().BeFalse();
         capability.Reason.Should().Contain("narration capture");
         capability.Reason.Should().Contain("no camera device");
-        capability.CanMuxTimedCaptions.Should().Be(WindowsNativeVideoExportAdapter.CanUseCaptionFallback);
+        capability.CanMuxTimedCaptions.Should().Be(WindowsNativeVideoExportAdapter.CanMuxNativeCaptions);
     }
 
     [Fact]
@@ -102,6 +102,34 @@ public sealed class RecordingVideoExportAdapterTests : IDisposable
         video.Width.Should().Be(852);
         video.Height.Should().Be(480);
         clip.OriginalDuration.Should().BeGreaterThan(TimeSpan.Zero);
+    }
+
+    [Fact]
+    public async Task WindowsNativeExport_ReopensVideoWithSelectableTimedText()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+
+        var output = Path.Combine(_tempDirectory, "native-captions.mp4");
+        var adapter = new WindowsNativeVideoExportAdapter(
+            new LinuxVideoEncoderCapability(true, WindowsNativeVideoExportAdapter.ExecutablePath,
+                "Windows MediaComposition", false, "test", CanMuxTimedCaptions: true),
+            captionFallbackFactory: static () => null);
+        var bytes = Encoding.UTF8.GetBytes("WEBVTT\n\n00:00:00.100 --> 00:00:00.500\nHello\n");
+        var artifact = new PresentationRecordingMediaArtifact(
+            PresentationRecordingMediaArtifactKind.NarrationCaption, 0, "captions.vtt", "text/vtt",
+            "captions.vtt", bytes.Length, "test", 500, "test", "captured", bytes);
+
+        var result = await adapter.ExportAsync(BuildPackage(includeNarration: true), output,
+            CancellationToken.None, [artifact]);
+        result.Succeeded.Should().BeTrue(result.FailureReason);
+        result.MuxedCaptionTrackCount.Should().Be(1);
+        var file = await Windows.Storage.StorageFile.GetFileFromPathAsync(output);
+        var clip = await Windows.Media.Editing.MediaClip.CreateFromFileAsync(file);
+        clip.OriginalDuration.Should().BeGreaterThan(TimeSpan.Zero);
+        var payload = await File.ReadAllBytesAsync(output);
+        System.Text.Encoding.ASCII.GetString(payload).Should().Contain("tx3g");
+        payload.AsSpan().IndexOf(new byte[] { 0, 5, 72, 101, 108, 108, 111 }).Should().BeGreaterThanOrEqualTo(0);
     }
 
     [Fact]
@@ -253,7 +281,7 @@ public sealed class RecordingVideoExportAdapterTests : IDisposable
             captionFallback: fallback,
             captionFallbackFactory: static () => null);
         var captionBytes = Encoding.UTF8.GetBytes(
-            "WEBVTT\n\n00:00:00.100 --> 00:00:00.500\nHello\n");
+            "WEBVTT\n\n00:00:00.100 --> 00:00:00.500\n<b>Hello</b>\n");
         var presentation = Presentation.CreateEmpty();
         presentation.Slides.Add(new Slide { LayoutId = presentation.Layouts[0].Id, Title = "Second" });
         var artifact = new PresentationRecordingMediaArtifact(

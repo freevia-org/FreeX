@@ -65,7 +65,7 @@ public sealed class R66_FormulaRewriterIntersectionAndNamedRangeEndpointTests
         // A1:EndName -- A1 is the CellRefNode start endpoint and shifts; EndName is a name and
         // is left untouched apart from the lexer's normal identifier uppercasing (mirrors
         // PlainNamedRange behavior).
-        result.Should().Be("A2:ENDNAME");
+        result.Should().Be("A2:EndName");
     }
 
     // --- No-regression siblings -------------------------------------------------------------

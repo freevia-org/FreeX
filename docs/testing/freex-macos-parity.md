@@ -11,6 +11,14 @@ This log tracks focused functionality and rendering checks of the Avalonia FreeX
 
 ## Executed checks
 
+- Avalonia Paste Special Text and Unicode Text use the plain-text clipboard representation even when HTML is present. Focused checks cover conflicting HTML cell boundaries and undo. No WPF tests ran.
+
+- Protected worksheets skip locked cells along the configured Enter direction in Avalonia, including Shift+Enter and edited cells. Focused headless checks cover all four directions. No WPF tests ran.
+
+- Avalonia data validation rejects newly entered inline lists over 255 characters and retains unchanged imported lists. Focused dialog checks cover the boundary, correction and imported sources. No WPF tests ran.
+
+- RTL selection-border jumps skip protected cells in the direction of the displayed border. Focused Avalonia checks cover both edges and extending the selection. No WPF tests ran.
+
 - RTL worksheet text overflow follows physical alignment for visible and scrolled-off cells. Focused Avalonia checks cover both edges, alignment and physical visual bounds. Automation bounds are also checked at fractional zoom and across split panes. No WPF tests ran.
 
 - Formula pointing follows worksheet navigation across hidden and filtered dimensions, merged cells and right-to-left sheets. Focused planner and Avalonia keyboard checks cover reference selection. No WPF tests ran.
@@ -946,3 +954,5 @@ Print preview also supports Command+A and Control+A on the focused page in the d
 - 2026-12-26: Backstage Print Preview supports F3 and Shift+F3 to navigate matches forward and backward while the preview workspace has focus. A headless interaction check covers both directions across pages. No WPF tests ran.
 
 - 2026-12-26: Multiline circular WordArt uses separate paths for each line in the Avalonia worksheet, print preview and PDF. Arch, circle-pour and ring cases have focused geometry and raster coverage. Native Windows comparison remains open. No WPF tests ran.
+
+- 2026-12-29: Avalonia AutoFilter restores Top and Bottom item and percentage counts when reopening worksheet and table filters. Headless checks cover editing all four modes. No WPF tests ran.

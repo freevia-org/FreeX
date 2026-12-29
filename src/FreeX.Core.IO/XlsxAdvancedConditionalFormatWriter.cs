@@ -900,6 +900,11 @@ internal static partial class XlsxAdvancedConditionalFormatWriter
     // normalizer directly; the comment above already names it the single write choke point.
     internal static string NormalizeNumericCfvoValueForSave(CfThresholdType type, string value)
     {
+        // A formula threshold is stored as Excel stores cell formulas: an @ as _xlfn.SINGLE and
+        // newer functions with their _xlfn. prefix.
+        if (type == CfThresholdType.Formula)
+            return XlsxFutureFunctionPrefixer.AddPrefixesForDirectWrite(value);
+
         if (type != CfThresholdType.Number && type != CfThresholdType.Percent && type != CfThresholdType.Percentile)
             return value;
 

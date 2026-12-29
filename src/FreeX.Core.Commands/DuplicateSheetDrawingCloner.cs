@@ -371,6 +371,8 @@ internal static class DuplicateSheetDrawingCloner
             ShapeId = control.ShapeId,
             Anchor = RemapRange(control.Anchor, copyId),
             AnchorOffsets = control.AnchorOffsets,
+            SizesWithCells = control.SizesWithCells,
+            MovesWithCells = control.MovesWithCells,
             // R144-worksheet-lifecycle-F1: an UNQUALIFIED reference (the common case, e.g. "$D$3")
             // implicitly means "this control's own hosting sheet" — see
             // RowColumnShiftHelpers.ShiftFormControlRef — so copying it verbatim onto the duplicate

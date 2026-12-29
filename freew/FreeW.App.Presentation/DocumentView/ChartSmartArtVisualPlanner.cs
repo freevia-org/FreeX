@@ -268,7 +268,17 @@ public sealed record SmartArtNodeVisualPlan(
 }
 
 public sealed record SmartArtLabelEmphasis(int Start, int Length, bool Bold, bool Italic, string? ColorHex = null,
-    double FontScale = 1, string? FontFamilyName = null);
+    double FontScale = 1, string? FontFamilyName = null, bool Underline = false, bool Strike = false);
+
+public static class SmartArtLabelDirection
+{
+    public static bool IsRtl(char c) => c is >= '\u0590' and <= '\u08ff' or >= '\ufb1d' and <= '\ufdff'
+        or >= '\ufe70' and <= '\ufeff';
+
+    public static bool ContainsRtl(string text) => text.Any(IsRtl);
+
+    public static bool RightToLeftBase(string text) => IsRtl(text.FirstOrDefault(char.IsLetter));
+}
 
 public sealed record SmartArtHierarchyNodeGeometry(
     int NodeIndex,
@@ -2139,7 +2149,7 @@ public static partial class ChartSmartArtVisualPlanner
             node.ConnectorHex,
             node.Bold,
             node.Italic,
-            string.Join(",", node.LabelEmphasis.Select(run => $"{run.Start}:{run.Length}:{run.Bold}:{run.Italic}:{run.ColorHex}:{FormatSignatureDouble(run.FontScale)}:{run.FontFamilyName}")),
+            string.Join(",", node.LabelEmphasis.Select(run => $"{run.Start}:{run.Length}:{run.Bold}:{run.Italic}:{run.ColorHex}:{FormatSignatureDouble(run.FontScale)}:{run.FontFamilyName}:{run.Underline}:{run.Strike}")),
             node.FillGradient?.Summary ?? string.Empty);
 
     private static string BuildSmartArtHierarchyVisualSignature(SmartArtHierarchyGeometryPlan? geometry)

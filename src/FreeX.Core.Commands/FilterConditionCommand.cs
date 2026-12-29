@@ -616,9 +616,9 @@ internal static class FilterCriterionAutoFilterModelBuilder
 
     private static WorksheetAutoFilterCustomFilterModel? BuildSingle(IFilterCriterion criterion, bool uses1904DateSystem) => criterion switch
     {
-        TextContainsFilterCriterion c => new WorksheetAutoFilterCustomFilterModel(null, $"*{c.Text}*"),
-        TextDoesNotContainFilterCriterion c => new WorksheetAutoFilterCustomFilterModel("notEqual", $"*{c.Text}*"),
-        TextBeginsWithFilterCriterion c => new WorksheetAutoFilterCustomFilterModel(null, $"{c.Text}*"),
+        TextContainsFilterCriterion c => new WorksheetAutoFilterCustomFilterModel(null, $"*{BeforeTrailingWildcard(c.Text)}*"),
+        TextDoesNotContainFilterCriterion c => new WorksheetAutoFilterCustomFilterModel("notEqual", $"*{BeforeTrailingWildcard(c.Text)}*"),
+        TextBeginsWithFilterCriterion c => new WorksheetAutoFilterCustomFilterModel(null, $"{BeforeTrailingWildcard(c.Text)}*"),
         TextEndsWithFilterCriterion c => new WorksheetAutoFilterCustomFilterModel(null, $"*{c.Text}"),
         TextEqualsFilterCriterion c => new WorksheetAutoFilterCustomFilterModel(null, c.Text),
         TextNotEqualsFilterCriterion c => new WorksheetAutoFilterCustomFilterModel("notEqual", c.Text),
@@ -637,6 +637,16 @@ internal static class FilterCriterionAutoFilterModelBuilder
         // Blank/NonBlank criteria have no <customFilter> equivalent in Excel's schema.
         _ => null
     };
+
+    // A final unpaired ~ is literal in the live criterion. Escape it before appending
+    // the wildcard, or it would escape the appended * in the persisted Excel filter.
+    private static string BeforeTrailingWildcard(string text)
+    {
+        var index = text.Length;
+        while (index > 0 && text[index - 1] == '~')
+            index--;
+        return (text.Length - index) % 2 == 0 ? text : text + "~";
+    }
 
     private static string FormatNumber(double value) => value.ToString(CultureInfo.InvariantCulture);
 

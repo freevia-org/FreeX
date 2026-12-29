@@ -86,14 +86,14 @@ public sealed class WindowsNativePrintHandoffTests
     }
 
     [Fact]
-    public void WindowsVideoCapabilityAdvertisesTimedCaptionFallbackWhenAvailable()
+    public void WindowsVideoCapabilityAdvertisesNativePlainWebVttAndFallback()
     {
         var capability = WindowsNativePrintOutput.DetectWindowsVideoCapability(
             new FakeWindowsRecordingDeviceCatalog());
 
-        capability.CanMuxTimedCaptions.Should().Be(WindowsNativeVideoExportAdapter.CanUseCaptionFallback);
-        if (capability.CanMuxTimedCaptions)
-            capability.Reason.Should().Contain("Timed captions");
+        capability.CanMuxTimedCaptions.Should().BeTrue();
+        capability.Reason.Should().Contain("Plain WebVTT captions are muxed natively");
+        capability.Reason.Should().Contain("unsupported captions require ffmpeg");
     }
 
     [Fact]
@@ -124,9 +124,14 @@ public sealed class WindowsNativePrintHandoffTests
         adapter.Should().BeOfType<WindowsNativeVideoExportAdapter>();
     }
 
-    [Fact]
-    public async Task WindowsNativeVideoAdapter_MuxesTimedCaptionThroughSharedFfmpegContract()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task WindowsNativeVideoAdapter_MuxesPlainCaptionOrFallsBackForMarkup(bool markup)
     {
+        if (!markup && !OperatingSystem.IsWindows())
+            return;
+
         var presentation = Presentation.CreateEmpty();
         presentation.Slides.Add(new Slide { LayoutId = presentation.Layouts[0].Id, Title = "Second" });
         var package = PresentationVideoFramePackageExecutor.BuildPackage(
@@ -153,8 +158,9 @@ public sealed class WindowsNativePrintHandoffTests
                 CanMuxTimedCaptions: true),
             captionFallback: fallback,
             captionFallbackFactory: static () => null);
+        var cue = markup ? "<b>Camera caption</b>" : "Camera caption";
         var captionBytes = Encoding.UTF8.GetBytes(
-            "WEBVTT\r\n\r\n00:00.100 --> 00:00.500\r\nCamera caption\r\n");
+            $"WEBVTT\r\n\r\n00:00.100 --> 00:00.500\r\n{cue}\r\n");
         var caption = new PresentationRecordingMediaArtifact(
             PresentationRecordingMediaArtifactKind.CameraCaption,
             SlideIndex: 1,
@@ -174,6 +180,15 @@ public sealed class WindowsNativePrintHandoffTests
 
         result.Succeeded.Should().BeTrue(result.FailureReason);
         result.MuxedCaptionTrackCount.Should().Be(1);
+        if (!markup)
+        {
+            fallbackRunner.Arguments.Should().BeEmpty();
+            var output = Encoding.Latin1.GetString(await File.ReadAllBytesAsync(outputPath));
+            output.Should().Contain("tx3g");
+            output.Should().Contain("Camera caption");
+            return;
+        }
+
         fallbackRunner.Arguments.Should().ContainInOrder("-itsoffset", "1", "-i");
         fallbackRunner.Arguments.Should().ContainInOrder("-map", "1:0", "-c:s", "mov_text");
         fallbackRunner.Arguments.Should().ContainInOrder("-t", "2", "-c:v", "mpeg4");
