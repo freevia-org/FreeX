@@ -54,6 +54,10 @@ public sealed partial class DocumentView
         var deleting = e.Key is Key.Back or Key.Delete;
         if (intent is MacBodyNavigationIntent.DocumentStart or MacBodyNavigationIntent.DocumentEnd)
         {
+            // Rectangular selections do not have a single text anchor to extend.
+            if (extend && SelectedCellRange is not null)
+                return true;
+
             var toStart = intent == MacBodyNavigationIntent.DocumentStart;
             if (_nestedCaret is not null || _cellCaret is not null
                 || ActiveTableDocumentEdgeSelection is not null)
