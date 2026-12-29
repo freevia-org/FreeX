@@ -12,12 +12,14 @@ public sealed partial class DocumentView
         var selected = table is not null
             ? FreeWClipboardApplicationWorkflow.BuildTableSelectionNativeDocument(source, table)
             : FreeWClipboardApplicationWorkflow.BuildSelectionNativeDocument(
-                source, ranges, wholeBody: false, preserveSectionBreaks: true);
+                source, ranges, wholeBody: false, preserveSectionBreaks: true, preserveParagraphLayout: true);
         if (selected is null)
             return null;
 
         // Selection snapshots must use the source's layout compatibility rules as well as its page size.
         DocumentModelCloner.CopyShellBase(source, selected);
+        selected.Preserved.OriginalNumbering = source.Preserved.OriginalNumbering is { } numbering
+            ? new System.Xml.Linq.XElement(numbering) : null;
 
         // The last selected block owns the final output section, regardless of selection direction.
         var last = ranges.Count == 0 ? null : ranges[^1].Paragraph;
