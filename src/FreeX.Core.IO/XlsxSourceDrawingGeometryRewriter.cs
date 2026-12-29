@@ -252,7 +252,8 @@ internal static class XlsxSourceDrawingGeometryRewriter
         }
 
         var textBoxAnchors = textBoxElements.Skip(Math.Max(0, textBoxElements.Count - sourceTextBoxes.Count));
-        foreach (var (textBoxElement, textBox) in textBoxAnchors.Zip(sourceTextBoxes))
+        foreach (var (textBoxElement, textBox) in MatchByIdOrPosition(textBoxElements, textBoxAnchors, sourceTextBoxes,
+                     textBox => textBox.SourceXlsxObjectId, textBox => textBox.SourceXlsxName ?? textBox.Name))
         {
             if (IsWithinGroupShape(textBoxElement))
             {
@@ -275,7 +276,8 @@ internal static class XlsxSourceDrawingGeometryRewriter
         }
 
         var shapeAnchors = shapeElements.Skip(Math.Max(0, shapeElements.Count - sourceShapes.Count));
-        foreach (var (shapeElement, shape) in shapeAnchors.Zip(sourceShapes))
+        foreach (var (shapeElement, shape) in MatchByIdOrPosition(shapeElements, shapeAnchors, sourceShapes,
+                     shape => shape.SourceDrawingObjectId, shape => shape.SourceXlsxName ?? shape.Name))
         {
             if (IsWithinGroupShape(shapeElement))
             {
@@ -444,6 +446,45 @@ internal static class XlsxSourceDrawingGeometryRewriter
     /// gets a best-effort match instead of being silently skipped.
     /// </para>
     /// </summary>
+    /// <summary>
+    /// Pairs source-loaded text boxes or shapes with their elements by the cNvPr id (and name) they were
+    /// loaded with, when every one of them can be paired that way: an object written again with its
+    /// loaded id (one of two same-named objects that was renamed or edited) need not come before the
+    /// kept anchors, so the trailing-block pairing would put one object's geometry on another.
+    /// Otherwise pairs them by position in the trailing block, as before.
+    /// </summary>
+    private static IEnumerable<(XElement Element, T Model)> MatchByIdOrPosition<T>(
+        List<XElement> elements,
+        IEnumerable<XElement> trailingElements,
+        IReadOnlyList<T> models,
+        Func<T, int?> idOf,
+        Func<T, string?> nameOf)
+    {
+        var elementsById = new Dictionary<int, XElement?>();
+        foreach (var element in elements)
+        {
+            var properties = element.Elements().FirstOrDefault()?.Element(SpreadsheetDrawingNs + "cNvPr");
+            if (int.TryParse(properties?.Attribute("id")?.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var id))
+                elementsById[id] = elementsById.ContainsKey(id) ? null : element;
+        }
+
+        var byId = new List<(XElement, T)>();
+        var used = new HashSet<XElement>();
+        foreach (var model in models)
+        {
+            if (idOf(model) is not { } id || !elementsById.TryGetValue(id, out var element) || element is null ||
+                (string?)element.Elements().FirstOrDefault()?.Element(SpreadsheetDrawingNs + "cNvPr")?.Attribute("name") != nameOf(model) ||
+                !used.Add(element))
+            {
+                return trailingElements.Zip(models);
+            }
+
+            byId.Add((element, model));
+        }
+
+        return byId;
+    }
+
     private static IEnumerable<(XElement Element, PictureModel Picture)> MatchPictureElementsToModels(
         List<XElement> pictureElements,
         IReadOnlyList<PictureModel> sourcePictures)

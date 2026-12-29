@@ -302,8 +302,21 @@ internal static partial class XlsxWorksheetDrawingPartMerger
         // A deleted object that shares its name with another is recorded by its cNvPr id: leave out
         // only the anchor with that id.
         var deletedIds = sheet?.DeletedSourceDrawingObjectIds.Select(item => item.Id).ToHashSet() ?? [];
+        // A same-named object written again with its loaded id replaces the anchor with that id.
+        var rewrittenIds = sheet is null
+            ? []
+            : XlsxWorksheetDrawingObjectWriter.GetIdTrackedRewrittenObjects(sheet).Values.ToHashSet();
+        // The written anchors keep those ids, ahead of any other written anchor.
+        preservedAnchors.AddRange(targetDrawingXml.Root.Elements().Where(anchor =>
+            ReadFirstNonVisualPropertyId(anchor, spreadsheetDrawingNs) is { } writtenId && rewrittenIds.Contains(writtenId)));
         foreach (var sourceAnchor in sourceDrawingXml.Root.Elements())
         {
+            if (rewrittenIds.Count > 0 && XlsxDrawingObjectIds.Of(sourceAnchor) is { } rewrittenId &&
+                rewrittenIds.Contains(rewrittenId))
+            {
+                continue;
+            }
+
             if (deletedIds.Count > 0 && XlsxDrawingObjectIds.Of(sourceAnchor) is { } sourceObjectId &&
                 deletedIds.Contains(sourceObjectId))
             {
@@ -918,8 +931,12 @@ internal static partial class XlsxWorksheetDrawingPartMerger
             ? preservedAnchors.SelectMany(anchor => anchor.Descendants(spreadsheetDrawingNs + "cNvPr")).ToList()
             : [];
         var preservedSet = preserved.ToHashSet();
+        // The fallback copy Excel writes for an object only some readers know (a slicer, for example)
+        // repeats that object's id; it is the same object, so it keeps the id.
+        XNamespace markupCompatibilityNs = "http://schemas.openxmlformats.org/markup-compatibility/2006";
         var objectProperties = preserved
             .Concat(drawingRoot.Descendants(spreadsheetDrawingNs + "cNvPr").Where(element => !preservedSet.Contains(element)))
+            .Where(element => !element.Ancestors(markupCompatibilityNs + "Fallback").Any())
             .ToList();
         var usedIds = new HashSet<int>();
         var nextId = objectProperties

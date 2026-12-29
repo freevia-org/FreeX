@@ -260,7 +260,9 @@ public sealed class RenameSelectionPaneObjectCommand : IWorkbookCommand
         // on every subsequent rename. R124 fixed the rename being discarded and turned it into this.
         // DeletedSourceDrawingObjectNames is exactly the channel for "keep this original anchor out
         // of the merge", so the old name goes there.
-        if (_previousIsSourceLoaded && !string.IsNullOrWhiteSpace(_previousName))
+        // When another object has the old name, the save tells the two apart by id instead.
+        if (_previousIsSourceLoaded && !string.IsNullOrWhiteSpace(_previousName) &&
+            !DeletedDrawingObjectTombstone.IsReplacedById(sheet, _kind, _objectId, _previousName))
         {
             sheet.DeletedSourceDrawingObjectNames.Add(_previousName);
             _supersededSourceName = _previousName;
@@ -298,7 +300,11 @@ public sealed class RenameSelectionPaneObjectCommand : IWorkbookCommand
         }
 
         target.Name = _previousName;
-        target.IsSourceLoaded = _previousIsSourceLoaded;
+        // One of two same-named objects is written again with its loaded id under the new name, and a
+        // save may already have put that anchor in the file; it stays written from the model (now with
+        // the old name again) rather than going back to a kept anchor that has the new name.
+        target.IsSourceLoaded = _previousIsSourceLoaded &&
+            (_previousName is null || !DeletedDrawingObjectTombstone.IsReplacedById(sheet, _kind, _objectId, _previousName));
         _previousName = null;
         _applied = false;
     }
