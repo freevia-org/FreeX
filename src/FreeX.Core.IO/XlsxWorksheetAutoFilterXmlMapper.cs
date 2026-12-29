@@ -212,7 +212,7 @@ internal static class XlsxWorksheetAutoFilterXmlMapper
             var filters = new XElement(
                 worksheetNs + "filters",
                 filterColumn.IncludeBlank ? new XAttribute("blank", "1") : null,
-                filterColumn.Values.Select(value => new XElement(worksheetNs + "filter", new XAttribute("val", value))),
+                filterColumn.Values.Select(value => new XElement(worksheetNs + "filter", new XAttribute("val", XlsxXmlTextEscaper.EscapeForXml(value)))),
                 filterColumn.DateGroups.Select(dateGroup => XlsxAutoFilterXmlCodec.WriteDateGroupItem(dateGroup, worksheetNs)));
             XlsxWorksheetNativeMetadataHelpers.ApplyNativeAttributesIfMissing(filters, filterColumn.NativeFiltersAttributes);
 
@@ -397,7 +397,7 @@ internal static class XlsxWorksheetAutoFilterXmlMapper
                     // attribute (null) is meaningless and should be discarded; blanks are separately
                     // handled via the filters/@blank attribute.
                     .Where(value => value is not null)
-                    .Select(value => value!)
+                    .Select(value => XlsxClosedXmlCellMapper.DecodeXmlEscapedText(value!))
                     .ToArray() ?? [],
                 XlsxXmlAttributeReader.ReadBoolAttribute(filters, "blank"),
                 customFilters?
