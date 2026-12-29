@@ -38,8 +38,12 @@ internal static class XlsxDrawingSchemaNormalizer
 
     private static bool EnsureUniqueDrawingObjectIds(XElement drawingRoot)
     {
+        // The fallback copy Excel writes for an object only some readers know (a slicer, for example)
+        // repeats that object's id; it is the same object, so it keeps the id.
+        XNamespace markupCompatibilityNs = "http://schemas.openxmlformats.org/markup-compatibility/2006";
         var objectProperties = drawingRoot
             .Descendants(SpreadsheetDrawingNs + "cNvPr")
+            .Where(element => !element.Ancestors(markupCompatibilityNs + "Fallback").Any())
             .ToList();
         var usedIds = new HashSet<int>();
         var reservedIds = objectProperties

@@ -46,6 +46,28 @@ internal static class DeletedDrawingObjectTombstone
         }
     }
 
+    /// <summary>
+    /// A renamed object that was loaded with a cNvPr id and whose old name another object on the sheet
+    /// has: the save writes it with that id and replaces the anchor with that id, so its old name must
+    /// not be recorded (that would leave out the other object's anchor too).
+    /// </summary>
+    public static bool IsReplacedById(Sheet sheet, SelectionPaneObjectKind kind, Guid objectId, string name)
+    {
+        int? id = kind switch
+        {
+            SelectionPaneObjectKind.Picture => sheet.Pictures.Find(item => item.Id == objectId)?.SourceXlsxObjectId,
+            SelectionPaneObjectKind.TextBox => sheet.TextBoxes.Find(item => item.Id == objectId)?.SourceXlsxObjectId,
+            SelectionPaneObjectKind.Shape => sheet.DrawingShapes.Find(item => item.Id == objectId)?.SourceDrawingObjectId,
+            _ => null,
+        };
+        return id is not null &&
+            (sheet.DeletedSourceDrawingObjectIds.Any(item => item.Name == name) ||
+             sheet.Pictures.Any(item => item.Id != objectId && (item.Name == name || item.SourceXlsxName == name)) ||
+             sheet.TextBoxes.Any(item => item.Id != objectId && (item.Name == name || item.SourceXlsxName == name)) ||
+             sheet.DrawingShapes.Any(item => item.Id != objectId && (item.Name == name || item.SourceXlsxName == name)) ||
+             sheet.Charts.Any(chart => chart.Name == name));
+    }
+
     // Another object still on the sheet has this name, now or as loaded from the file, or one
     // already deleted with this name was recorded by id (deleting both of two same-named objects
     // records both by id; a name would also take out any other anchor with it).

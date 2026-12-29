@@ -141,12 +141,15 @@ internal static partial class XlsxWorksheetDrawingObjectWriter
             .Concat(sheet.Charts.Select(c => c.Name))
             .Where(name => !string.IsNullOrEmpty(name)).GroupBy(name => name!, StringComparer.Ordinal)
             .ToDictionary(group => group.Key, group => group.Count(), StringComparer.Ordinal);
+        var idTracked = GetIdTrackedRewrittenObjects(sheet);
         foreach (var picture in sheet.Pictures.Where(IsSupportedPicture))
         {
             if (picture.SourceXlsxName is not { } sourceName) continue;
             // A picture brought back by undo after a save goes back at its remembered anchor, found by
             // its id; no anchor of the file is replaced by name.
             if (XlsxWorksheetDrawingPartMerger.IsRestoringById(sheet, picture)) continue;
+            // A picture written with its loaded id replaces the anchor with that id, not by name.
+            if (picture.SourceXlsxObjectId is not null && idTracked.ContainsKey(picture)) continue;
             if (sourceNames.GetValueOrDefault(sourceName) > 1 ||
                 sheet.Pictures.Any(p => !ReferenceEquals(p, picture) && p.Name == picture.Name) ||
                 sheet.TextBoxes.Any(t => t.Name == picture.Name) || sheet.DrawingShapes.Any(s => s.Name == picture.Name) ||
@@ -166,6 +169,48 @@ internal static partial class XlsxWorksheetDrawingObjectWriter
         }
 
         return rewrittenNames;
+    }
+
+    /// <summary>
+    /// Objects this writer re-emits (a format edit or a rename) that were loaded with a cNvPr id and
+    /// whose name in the file another object on the sheet also has. A name can't tell their anchors
+    /// apart, so each is written with its loaded id, and the anchor with that id is the one the merger
+    /// replaces. Keeping the id also lets the next save replace this save's anchor the same way.
+    /// </summary>
+    internal static IReadOnlyDictionary<object, int> GetIdTrackedRewrittenObjects(Sheet sheet)
+    {
+        var tracked = new Dictionary<object, int>(ReferenceEqualityComparer.Instance);
+        var names = sheet.Pictures.SelectMany(p => new[] { p.Name, p.SourceXlsxName }.Distinct())
+            .Concat(sheet.TextBoxes.SelectMany(t => new[] { t.Name, t.SourceXlsxName }.Distinct()))
+            .Concat(sheet.DrawingShapes.SelectMany(s => new[] { s.Name, s.SourceXlsxName }.Distinct()))
+            .Concat(sheet.Charts.Select(c => c.Name))
+            // A deleted object recorded by its id still has its anchor in the file (and undo can bring
+            // it back), so its name still counts as taken.
+            .Concat(sheet.DeletedSourceDrawingObjectIds.Select(item => (string?)item.Name))
+            .Where(name => !string.IsNullOrEmpty(name))
+            .GroupBy(name => name!, StringComparer.Ordinal)
+            .ToDictionary(group => group.Key, group => group.Count(), StringComparer.Ordinal);
+        bool Shared(string? sourceName) => sourceName is not null && names.GetValueOrDefault(sourceName) > 1;
+
+        foreach (var picture in sheet.Pictures.Where(IsSupportedPicture))
+        {
+            if (picture.SourceXlsxObjectId is { } id && Shared(picture.SourceXlsxName ?? picture.Name))
+                tracked[picture] = id;
+        }
+
+        foreach (var textBox in sheet.TextBoxes.Where(IsSupportedTextBox))
+        {
+            if (textBox.SourceXlsxObjectId is { } id && Shared(textBox.SourceXlsxName ?? textBox.Name))
+                tracked[textBox] = id;
+        }
+
+        foreach (var shape in sheet.DrawingShapes.Where(IsSupportedShape))
+        {
+            if (shape.SourceDrawingObjectId is { } id && Shared(shape.SourceXlsxName ?? shape.Name))
+                tracked[shape] = id;
+        }
+
+        return tracked;
     }
 
     private static void CollectDrawingObjectNames<T>(
@@ -486,6 +531,24 @@ internal static partial class XlsxWorksheetDrawingObjectWriter
             }
         }
 
+        // Same-named objects written again keep the id they were loaded with (see
+        // GetIdTrackedRewrittenObjects); a connector glued to such a shape points at that id.
+        var idTracked = GetIdTrackedRewrittenObjects(sheet);
+        foreach (var (item, trackedId) in idTracked)
+        {
+            if (item is DrawingShapeModel)
+                rebuiltShapeIdsBySourceId[trackedId] = trackedId;
+        }
+
+        void KeepTrackedId(object item)
+        {
+            if (idTracked.TryGetValue(item, out var trackedId) &&
+                anchors.Count > 0 && anchors[^1].Descendants(spreadsheetDrawingNs + "cNvPr").FirstOrDefault() is { } properties)
+            {
+                properties.SetAttributeValue("id", trackedId);
+            }
+        }
+
         if (sheet.DrawingObjectZOrder.Count > 0)
         {
             var picturesById = CreateObjectMap(pictures, picture => picture.Id);
@@ -497,12 +560,15 @@ internal static partial class XlsxWorksheetDrawingObjectWriter
                 {
                     case SelectionPaneObjectKind.Picture when picturesById.TryGetValue(entry.Id, out var picture):
                         AddPictureAnchor(picture);
+                        KeepTrackedId(picture);
                         break;
                     case SelectionPaneObjectKind.TextBox when textBoxesById.TryGetValue(entry.Id, out var textBox):
                         AddTextBoxAnchor(textBox);
+                        KeepTrackedId(textBox);
                         break;
                     case SelectionPaneObjectKind.Shape when shapesById.TryGetValue(entry.Id, out var shape):
                         AddShapeAnchor(shape);
+                        KeepTrackedId(shape);
                         break;
                 }
             }
@@ -510,11 +576,20 @@ internal static partial class XlsxWorksheetDrawingObjectWriter
         else
         {
             foreach (var picture in pictures)
+            {
                 AddPictureAnchor(picture);
+                KeepTrackedId(picture);
+            }
             foreach (var textBox in textBoxes)
+            {
                 AddTextBoxAnchor(textBox);
+                KeepTrackedId(textBox);
+            }
             foreach (var shape in shapes)
+            {
                 AddShapeAnchor(shape);
+                KeepTrackedId(shape);
+            }
         }
 
         void AddPictureAnchor(PictureModel picture)

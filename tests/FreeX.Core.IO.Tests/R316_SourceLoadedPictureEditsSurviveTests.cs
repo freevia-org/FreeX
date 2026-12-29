@@ -153,10 +153,8 @@ public sealed class R316_SourceLoadedPictureEditsSurviveTests
         pictures.Should().NotContain(p => p.Name == "Original");
     }
 
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void RenamingAnAmbiguousSourcePictureFailsWithoutDiscardingSiblings(bool preserveSource)
+    [Fact]
+    public void RenamingAnAmbiguousSourcePictureInPlaceFailsWithoutDiscardingSiblings()
     {
         var authored = new Workbook("Book1");
         var sheet = authored.AddSheet("Sheet1");
@@ -166,10 +164,27 @@ public sealed class R316_SourceLoadedPictureEditsSurviveTests
         var loaded = RoundTrip(authored);
         var picture = loaded.Sheets[0].Pictures.First(p => p.Name == "Duplicate");
         picture.Name = "Renamed";
-        picture.IsSourceLoaded = preserveSource;
+        picture.IsSourceLoaded = true;
 
         Action save = () => RoundTrip(loaded);
         save.Should().Throw<InvalidOperationException>().WithMessage("*ambiguous*");
+    }
+
+    [Fact]
+    public void RenamingOneOfTwoSameNamedSourcePictures_WritesItAgainByItsId_AndKeepsTheOthers()
+    {
+        var authored = new Workbook("Book1");
+        var sheet = authored.AddSheet("Sheet1");
+        foreach (var name in new[] { "Duplicate", "Duplicate", "Sibling" })
+            sheet.Pictures.Add(new PictureModel { Name = name, ImageBytes = Png, ContentType = "image/png" });
+
+        var loaded = RoundTrip(authored);
+        var picture = loaded.Sheets[0].Pictures.First(p => p.Name == "Duplicate");
+        picture.Name = "Renamed";
+        picture.IsSourceLoaded = false;
+
+        RoundTrip(loaded).Sheets[0].Pictures.Select(p => p.Name).Order(StringComparer.Ordinal)
+            .Should().Equal("Duplicate", "Renamed", "Sibling");
     }
 
     [Theory]
