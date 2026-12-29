@@ -53,15 +53,24 @@ internal static class ImportedSmartArtVisualPlanner
             var off = xfrm?.Element(A + "off");
             var size = xfrm?.Element(A + "ext");
             var preset = properties?.Element(A + "prstGeom");
+            var custom = properties?.Element(A + "custGeom");
             if (properties is null || xfrm is null || !PlainTransform(xfrm)
-                || preset is null
-                || properties.Elements().Any(e => e.Name != A + "xfrm" && e.Name != A + "prstGeom"
-                    && e.Name != A + "solidFill" && e.Name != A + "ln" && e.Name != A + "effectLst")
+                || (preset is null) == (custom is null)
+                || properties.Elements().Any(e => e.Name != A + "xfrm" && e.Name != A + "prstGeom" && e.Name != A + "custGeom"
+                    && e.Name != A + "solidFill" && e.Name != A + "gradFill" && e.Name != A + "ln" && e.Name != A + "effectLst")
                 || properties.Element(A + "effectLst")?.HasElements == true
                 || !Number(off, "x", out var x) || !Number(off, "y", out var y)
-                || !Number(size, "cx", out var w) || !Number(size, "cy", out var h) || w <= 0 || h <= 0
-                || !Color(properties.Element(A + "solidFill"), theme, out var fill))
+                || !Number(size, "cx", out var w) || !Number(size, "cy", out var h) || w <= 0 || h <= 0)
                 return false;
+            DrawingObjectFillPlan? gradient = null;
+            string fill;
+            if (properties.Element(A + "gradFill") is { } gradientElement)
+            {
+                if (properties.Element(A + "solidFill") is not null
+                    || !TryGradient(gradientElement, theme, out gradient)) return false;
+                fill = gradient!.GradientStops[0].ColorHex;
+            }
+            else if (!Color(properties.Element(A + "solidFill"), theme, out fill)) return false;
 
             var line = properties.Element(A + "ln");
             var border = "#000000";
@@ -103,18 +112,111 @@ internal static class ImportedSmartArtVisualPlanner
             var boxHeight = h / eh * height;
             var left = (x - ox) / ew * width;
             var top = (y - oy) / eh * height;
-            if (!TryPreset(preset, left, top, boxWidth, boxHeight, out var radius, out var polygon))
-                return false;
+            double radius = 0;
+            IReadOnlyList<SmartArtLayoutPoint> polygon = [];
+            CustomShapePathFigure? customPath = null;
+            if (preset is not null)
+            {
+                if (!TryPreset(preset, left, top, boxWidth, boxHeight, out radius, out polygon)) return false;
+            }
+            else if (!TryCustom(custom!, left, top, boxWidth, boxHeight, out customPath)) return false;
             var index = visuals.Count;
             visuals.Add(new SmartArtNodeVisualPlan(text, 0, index, fill, textColor, border, thickness,
                 radius, 0, 0, 0, border,
-                fontSize, format?.Element(A + "latin")?.Attribute("typeface")?.Value));
-            boxes.Add(new SmartArtLayoutNodeGeometry(index, left, top, boxWidth, boxHeight, polygon));
+                fontSize, format?.Element(A + "latin")?.Attribute("typeface")?.Value) { FillGradient = gradient });
+            boxes.Add(new SmartArtLayoutNodeGeometry(index, left, top, boxWidth, boxHeight, polygon) { CustomPath = customPath });
         }
 
         if (boxes.Count == 0) return false;
         nodes = visuals;
         geometry = new SmartArtLayoutGeometryPlan(SmartArtLayoutGeometryKind.BasicList, boxes, [], width, height);
+        return true;
+    }
+
+    private static bool TryGradient(XElement element, DocumentTheme? theme, out DrawingObjectFillPlan? gradient)
+    {
+        gradient = null;
+        var linear = element.Element(A + "lin");
+        var stops = element.Element(A + "gsLst")?.Elements(A + "gs").ToList();
+        if (linear is null || stops is not { Count: >= 2 and <= 256 }
+            || element.Elements().Any(e => e.Name != A + "lin" && e.Name != A + "gsLst" && e.Name != A + "tileRect")
+            || element.Attribute("flip")?.Value is { } flip && flip != "none"
+            || element.Element(A + "tileRect")?.Attributes().Any(a => a.Value != "0") == true
+            || !int.TryParse(linear.Attribute("ang")?.Value ?? "0", NumberStyles.Integer, CultureInfo.InvariantCulture, out var angle))
+            return false;
+        var parsed = new List<DrawingObjectGradientStopPlan>();
+        foreach (var stop in stops)
+        {
+            if (!int.TryParse(stop.Attribute("pos")?.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var position)
+                || position is < 0 or > 100000 || (parsed.Count > 0 && position < parsed[^1].Position)
+                || !Color(stop, theme, out var color)) return false;
+            parsed.Add(new(position, color));
+        }
+        gradient = new DrawingObjectFillPlan(DrawingObjectFillKind.Gradient, null, angle, parsed, null, null, null);
+        return true;
+    }
+
+    private static bool TryCustom(XElement custom, double x, double y, double w, double h,
+        out CustomShapePathFigure? figure)
+    {
+        figure = null;
+        var paths = custom.Element(A + "pathLst")?.Elements(A + "path").ToList();
+        if (paths is not { Count: 1 } || !Number(paths[0], "w", out var pw) || !Number(paths[0], "h", out var ph)
+            || pw <= 0 || ph <= 0 || paths[0].Attribute("fill")?.Value is { } fill && fill != "norm"
+            || paths[0].Attribute("stroke")?.Value is "0" or "false")
+            return false;
+
+        var commands = paths[0].Elements().ToList();
+        if (commands.Count is < 3 or > 512 || commands[0].Name != A + "moveTo"
+            || commands[^1].Name != A + "close")
+            return false;
+
+        var segments = new List<CustomShapePathCommand>();
+        CustomShapePathPoint? start = null;
+        CustomShapePathPoint current = default;
+        CustomShapePathPoint Project(double px, double py) => new(x + px / pw * w, y + py / ph * h);
+        bool ReadPoint(XElement element, out CustomShapePathPoint point)
+        {
+            point = new(0, 0);
+            if (!Number(element, "x", out var px) || !Number(element, "y", out var py)) return false;
+            point = Project(px, py);
+            return double.IsFinite(point.X) && double.IsFinite(point.Y);
+        }
+
+        foreach (var command in commands)
+        {
+            var vertices = command.Elements(A + "pt").ToList();
+            if (vertices.Count != command.Elements().Count()) return false;
+            if (command.Name == A + "moveTo" || command.Name == A + "lnTo")
+            {
+                if ((command.Name == A + "moveTo") != (start is null)
+                    || vertices.Count != 1 || !ReadPoint(vertices[0], out var point)) return false;
+                if (start is null) start = point;
+                else segments.Add(new(CustomShapePathCommandKind.LineTo, point));
+                current = point;
+            }
+            else if (command.Name == A + "cubicBezTo" || command.Name == A + "quadBezTo")
+            {
+                var cubic = command.Name == A + "cubicBezTo";
+                if (start is null || vertices.Count != (cubic ? 3 : 2)
+                    || !ReadPoint(vertices[0], out var c1) || !ReadPoint(vertices[1], out var c2))
+                    return false;
+                var end = c2;
+                if (cubic && !ReadPoint(vertices[2], out end)) return false;
+                if (!cubic)
+                {
+                    c2 = new(end.X + 2d / 3 * (c1.X - end.X), end.Y + 2d / 3 * (c1.Y - end.Y));
+                    c1 = new(current.X + 2d / 3 * (c1.X - current.X), current.Y + 2d / 3 * (c1.Y - current.Y));
+                }
+                if (!double.IsFinite(c1.X) || !double.IsFinite(c1.Y) || !double.IsFinite(c2.X) || !double.IsFinite(c2.Y)) return false;
+                segments.Add(new(CustomShapePathCommandKind.CubicBezierTo, end, c1, c2));
+                current = end;
+            }
+            else if (command != commands[^1] || command.Name != A + "close" || vertices.Count != 0)
+                return false;
+        }
+        if (start is null || segments.Count < 2) return false;
+        figure = new(start.Value, segments, true);
         return true;
     }
 

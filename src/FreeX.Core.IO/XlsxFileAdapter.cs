@@ -1335,6 +1335,12 @@ public sealed partial class XlsxFileAdapter : IFileAdapter, IWarningCollectingFi
         }
         catch (Exception ex) { warnings.Add($"[custom-view-print-names]: {ex.Message}"); }
 
+        try
+        {
+            XlsxRichErrorValueWriter.Load(packageStream, workbook);
+        }
+        catch (Exception ex) { warnings.Add($"[rich-error-values]: {ex.Message}"); }
+
         SourcePackages.Remove(workbook);
         materializationStopwatch.Stop();
         var materializationDiagnostics = new XlsxLoadPhaseDiagnostics(

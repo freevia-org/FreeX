@@ -112,7 +112,12 @@ public sealed class InsertRowsCommand : IWorkbookCommand, IAffectedCellsCommand,
 
         _movedSnapshot = movedSnapshot;
 
+        var provisionalMembers = sheet.CaptureProvisionalSpillMembers(_movedSnapshot.Select(s => (s.Row, s.Col)));
         MoveCellsForInsert(sheet, _movedSnapshot, _count);
+        var beforeRow = _beforeRow;
+        var count = _count;
+        sheet.RestoreProvisionalSpillMembers(provisionalMembers,
+            (row, col) => row >= beforeRow ? (row + count, col) : (row, col));
 
         RowColumnShiftHelpers.ShiftSetUpFrom(sheet.HiddenRows, _beforeRow, _count);
         RowColumnShiftHelpers.ShiftSetUpFrom(sheet.FilterHiddenRows, _beforeRow, _count);
@@ -434,6 +439,7 @@ public sealed class InsertRowsCommand : IWorkbookCommand, IAffectedCellsCommand,
             movedSpillPayloads[i] = sheet.CaptureSpillForRelocate(new CellAddress(sheet.Id, s.Row + _count, s.Col));
         }
 
+        var provisionalMembers = sheet.CaptureProvisionalSpillMembers(_movedSnapshot.Select(s => (s.Row + _count, s.Col)));
         foreach (var snapshot in _movedSnapshot)
             sheet.ClearCell(snapshot.Row + _count, snapshot.Col);
 
@@ -445,6 +451,10 @@ public sealed class InsertRowsCommand : IWorkbookCommand, IAffectedCellsCommand,
             if (movedSpillPayloads[i] is { } payload)
                 sheet.SetSpillRange(addr, payload);
         }
+        var shiftedFrom = _beforeRow + _count;
+        var shiftCount = _count;
+        sheet.RestoreProvisionalSpillMembers(provisionalMembers,
+            (row, col) => row >= shiftedFrom ? (row - shiftCount, col) : (row, col));
 
         RowColumnShiftHelpers.ShiftSetDownFrom(sheet.HiddenRows, _beforeRow + _count, _count);
         RowColumnShiftHelpers.ShiftSetDownFrom(sheet.FilterHiddenRows, _beforeRow + _count, _count);

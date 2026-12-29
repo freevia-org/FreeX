@@ -1568,9 +1568,15 @@ public sealed partial class SlideCanvas : FrameworkElement
                     request.MaxWidthDip,
                     request.Wrap,
                     useIdealMetrics: false);
+                // Native WPF line boxes are shorter than PowerPoint's fixed-text
+                // advance, which can move a line into the wrong column.
+                double height = request.Phase == TextColumnMeasurementPhase.LineLayout
+                    ? Math.Max(formattedText.Height,
+                        request.Paragraph.Runs[0].FontSizePt * (96.0 / 72.0) * 1.20)
+                    : formattedText.Height;
                 return new TextNativeMeasurement<FormattedText>(
                     formattedText,
-                    formattedText.Height,
+                    height,
                     formattedText.WidthIncludingTrailingWhitespace);
             },
             paragraph => string.Equals(

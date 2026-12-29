@@ -44,10 +44,25 @@ public static class CustomShapePathPlanner
         CustomShapePathBounds bounds,
         bool filled = true)
     {
+        return ToShapeGeometry(Build(geometry, bounds), filled);
+    }
+
+    public static CustomShapePathFigure Transform(CustomShapePathFigure figure,
+        Func<CustomShapePathPoint, CustomShapePathPoint> map) =>
+        new(map(figure.Start), figure.Commands.Select(command => command with
+        {
+            Point = map(command.Point),
+            ControlPoint1 = command.ControlPoint1 is { } c1 ? map(c1) : null,
+            ControlPoint2 = command.ControlPoint2 is { } c2 ? map(c2) : null
+        }).ToArray(), figure.IsClosed);
+
+    public static Free.Shared.Drawing.ShapeGeometry ToShapeGeometry(
+        IEnumerable<CustomShapePathFigure> figures, bool filled = true)
+    {
         static Free.Shared.Drawing.LayoutPoint ToLayout(CustomShapePathPoint point) => new(point.X, point.Y);
 
         var contours = new List<Free.Shared.Drawing.ShapeContour>();
-        foreach (var figure in Build(geometry, bounds))
+        foreach (var figure in figures)
         {
             var segments = new List<Free.Shared.Drawing.ShapeSegment>(figure.Commands.Count);
             foreach (var command in figure.Commands)
