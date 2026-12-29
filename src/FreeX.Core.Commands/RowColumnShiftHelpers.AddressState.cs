@@ -89,7 +89,8 @@ internal static partial class RowColumnShiftHelpers
 
         var snapshots = new List<TextBoxAddressSnapshot>(sheet.TextBoxes.Count);
         foreach (var textBox in sheet.TextBoxes)
-            snapshots.Add(new TextBoxAddressSnapshot(textBox, textBox.Anchor, textBox.Width, textBox.Height, textBox.Hyperlink));
+            snapshots.Add(new TextBoxAddressSnapshot(textBox, textBox.Anchor, textBox.Width, textBox.Height, textBox.Hyperlink,
+                FreeFloatingPosition.Capture(sheet, textBox.DrawingAnchorKind, textBox.Anchor, textBox.AnchorOffsetX, textBox.AnchorOffsetY)));
 
         return snapshots;
     }
@@ -101,7 +102,8 @@ internal static partial class RowColumnShiftHelpers
 
         var snapshots = new List<DrawingShapeAddressSnapshot>(sheet.DrawingShapes.Count);
         foreach (var shape in sheet.DrawingShapes)
-            snapshots.Add(new DrawingShapeAddressSnapshot(shape, shape.Anchor, shape.Width, shape.Height, shape.Hyperlink));
+            snapshots.Add(new DrawingShapeAddressSnapshot(shape, shape.Anchor, shape.Width, shape.Height, shape.Hyperlink,
+                FreeFloatingPosition.Capture(sheet, shape.DrawingAnchorKind, shape.Anchor, shape.AnchorOffsetX, shape.AnchorOffsetY)));
 
         return snapshots;
     }
@@ -130,7 +132,8 @@ internal static partial class RowColumnShiftHelpers
                 [.. picture.Cells],
                 picture.Width,
                 picture.Height,
-                picture.Hyperlink));
+                picture.Hyperlink,
+                FreeFloatingPosition.Capture(sheet, picture.DrawingAnchorKind, picture.Anchor, picture.AnchorOffsetX, picture.AnchorOffsetY)));
         }
 
         return snapshots;
@@ -400,6 +403,8 @@ internal static partial class RowColumnShiftHelpers
             // freex-hyperlinks F1: undo ShiftDrawingObjectHyperlinkForShift's target rewrite back to
             // the exact pre-edit hyperlink.
             entry.TextBox.Hyperlink = entry.Hyperlink;
+            if (entry.Position is { } textBoxPosition)
+                (entry.TextBox.AnchorOffsetX, entry.TextBox.AnchorOffsetY) = (textBoxPosition.OffsetX, textBoxPosition.OffsetY);
             sheet.TextBoxes.Add(entry.TextBox);
         }
 
@@ -407,6 +412,8 @@ internal static partial class RowColumnShiftHelpers
         foreach (var entry in snapshot.DrawingShapes)
         {
             entry.Shape.Anchor = entry.Anchor;
+            if (entry.Position is { } shapePosition)
+                (entry.Shape.AnchorOffsetX, entry.Shape.AnchorOffsetY) = (shapePosition.OffsetX, shapePosition.OffsetY);
             entry.Shape.Width = entry.Width;
             entry.Shape.Height = entry.Height;
             entry.Shape.Hyperlink = entry.Hyperlink;
@@ -417,6 +424,8 @@ internal static partial class RowColumnShiftHelpers
         foreach (var entry in snapshot.Pictures)
         {
             entry.Picture.Anchor = entry.Anchor;
+            if (entry.Position is { } picturePosition)
+                (entry.Picture.AnchorOffsetX, entry.Picture.AnchorOffsetY) = (picturePosition.OffsetX, picturePosition.OffsetY);
             entry.Picture.LinkedSourceRange = entry.LinkedSourceRange;
             entry.Picture.IsLinkedToSourceRange = entry.IsLinkedToSourceRange;
             entry.Picture.Width = entry.Width;
@@ -1283,6 +1292,8 @@ internal static partial class RowColumnShiftHelpers
                 continue;
 
             entry.TextBox.Anchor = anchor;
+            if (entry.Position?.Relocate(sheet, anchor) is { } textboxSpot)
+                (entry.TextBox.Anchor, entry.TextBox.AnchorOffsetX, entry.TextBox.AnchorOffsetY) = textboxSpot;
             // R86-commands-insert-move-refadjust-5-2 / R127-editas-shift-gate: see ResizeSpanForShift.
             if (entry.TextBox.DrawingAnchorKind == ChartDrawingAnchorKind.TwoCell)
             {
@@ -1305,6 +1316,8 @@ internal static partial class RowColumnShiftHelpers
                 continue;
 
             entry.Shape.Anchor = anchor;
+            if (entry.Position?.Relocate(sheet, anchor) is { } shapeSpot)
+                (entry.Shape.Anchor, entry.Shape.AnchorOffsetX, entry.Shape.AnchorOffsetY) = shapeSpot;
             // R86-commands-insert-move-refadjust-5-2 / R127-editas-shift-gate: see ResizeSpanForShift.
             if (entry.Shape.DrawingAnchorKind == ChartDrawingAnchorKind.TwoCell)
             {
@@ -1327,6 +1340,8 @@ internal static partial class RowColumnShiftHelpers
                 continue;
 
             entry.Picture.Anchor = anchor;
+            if (entry.Position?.Relocate(sheet, anchor) is { } pictureSpot)
+                (entry.Picture.Anchor, entry.Picture.AnchorOffsetX, entry.Picture.AnchorOffsetY) = pictureSpot;
             // R86-commands-insert-move-refadjust-5-2 / R127-editas-shift-gate: see ResizeSpanForShift.
             if (entry.Picture.DrawingAnchorKind == ChartDrawingAnchorKind.TwoCell)
             {
@@ -2902,9 +2917,9 @@ internal readonly record struct StyleOnlyEntry(uint Row, uint Col, StyleId Style
 // or delete that rewrites the object's internal ('Place in This Document') hyperlink target (see
 // ShiftDrawingObjectHyperlinkForShift) can be undone back to its exact pre-edit target, not just
 // its pre-edit position/size.
-internal readonly record struct TextBoxAddressSnapshot(TextBoxModel TextBox, CellAddress Anchor, double Width, double Height, DrawingObjectHyperlink? Hyperlink);
+internal readonly record struct TextBoxAddressSnapshot(TextBoxModel TextBox, CellAddress Anchor, double Width, double Height, DrawingObjectHyperlink? Hyperlink, FreeFloatingPosition? Position = null);
 
-internal readonly record struct DrawingShapeAddressSnapshot(DrawingShapeModel Shape, CellAddress Anchor, double Width, double Height, DrawingObjectHyperlink? Hyperlink);
+internal readonly record struct DrawingShapeAddressSnapshot(DrawingShapeModel Shape, CellAddress Anchor, double Width, double Height, DrawingObjectHyperlink? Hyperlink, FreeFloatingPosition? Position = null);
 
 internal readonly record struct PictureAddressSnapshot(
     PictureModel Picture,
@@ -2916,7 +2931,8 @@ internal readonly record struct PictureAddressSnapshot(
     IReadOnlyList<PictureCellSnapshot> Cells,
     double Width,
     double Height,
-    DrawingObjectHyperlink? Hyperlink);
+    DrawingObjectHyperlink? Hyperlink,
+    FreeFloatingPosition? Position = null);
 
 // round-176-chart-hyperlink: only Hyperlink is captured -- unlike TextBox/DrawingShape/Picture above,
 // a chart has no CellAddress Anchor/Width/Height to snapshot here (see ShiftCharts).
