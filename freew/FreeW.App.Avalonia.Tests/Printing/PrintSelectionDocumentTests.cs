@@ -5,6 +5,36 @@ namespace FreeW.App.Avalonia.Tests.Printing;
 
 public sealed class PrintSelectionDocumentTests
 {
+    [Fact]
+    public async Task Selected_table_print_preserves_nested_note_stories()
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var source = TextDocument.CreateEmpty();
+            source.Blocks.Clear();
+            var table = Table.Create(1, 3);
+            var nested = Table.Create(1, 1);
+            var paragraph = nested.Rows[0].Cells[0].Paragraphs[0];
+            paragraph.Runs.Add(Run.FootnoteReference(1));
+            table.Rows[0].Cells[0].NestedTables.Add(nested);
+            table.Rows[0].Cells[0].NestedTableParagraphOffsets.Add(1);
+            source.Blocks.Add(table);
+            source.Footnotes[1] = new Footnote(1, "Nested note");
+            source.Footnotes[2] = new Footnote(2, "Unselected note");
+            var view = new DocumentView();
+            view.LoadDocument(source);
+            view.SetCellBlockSelection(0, 0, 0, 0, 1);
+
+            var selected = view.CreateSelectionPrintDocument()!;
+            selected.Footnotes.Should().ContainKey(1);
+            selected.Footnotes.Should().NotContainKey(2);
+            var printedTable = selected.Blocks.Should().ContainSingle().Which.Should().BeOfType<Table>().Subject;
+            printedTable.Should().NotBeSameAs(table);
+            printedTable.Rows[0].Cells[0].NestedTables.Should().ContainSingle();
+        });
+        Assert.True(ran);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

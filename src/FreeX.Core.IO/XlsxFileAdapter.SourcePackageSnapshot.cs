@@ -25,6 +25,7 @@ public sealed partial class XlsxFileAdapter
         if (!SourcePackages.TryGetValue(workbook, out var sourcePackage))
             return false;
 
+        using var tableStylesUnpainted = XlsxTableStylePaintRemoval.Apply(workbook);
         SourcePackages.Remove(workbook);
         SourcePackages.Add(workbook, sourcePackage.Rebase(workbook));
         return true;
@@ -40,6 +41,7 @@ public sealed partial class XlsxFileAdapter
             return false;
         }
 
+        using var tableStylesUnpainted = XlsxTableStylePaintRemoval.Apply(workbook);
         if (!sourcePackage.TryEnsureCellPatchEligibility(workbook, out var preparedPackage, out blockReason))
         {
             if (!ReferenceEquals(preparedPackage, sourcePackage))
@@ -359,9 +361,31 @@ public sealed partial class XlsxFileAdapter
         WriteDrawingObjectHyperlinkModelFingerprint(workbook, stream);
         WriteTextBoxEditFingerprint(workbook, stream);
         WriteOleObjectFingerprint(workbook, stream);
+        WriteStructuredTableFingerprint(workbook, stream);
         stream.Flush();
         cryptoStream.FlushFinalBlock();
         return Convert.ToHexString(hash.Hash ?? []);
+    }
+
+    /// <summary>
+    /// Excel tables are not part of the .fxl DTOs the fingerprint is built from, so an edit that
+    /// changed only a table (Convert to Range, a rename, a new table style or option) left the
+    /// fingerprint as loaded and took the source-copy path, which replays the original table parts
+    /// and silently undoes the edit.
+    /// </summary>
+    private static void WriteStructuredTableFingerprint(Workbook workbook, Stream stream)
+    {
+        WriteFingerprintToken(stream, "\nfreex-structured-table-fingerprint-v1\n");
+        foreach (var sheet in workbook.Sheets)
+        {
+            WriteFingerprintNumber(stream, sheet.StructuredTables.Count);
+            WriteFingerprintToken(stream, "\n");
+            foreach (var table in sheet.StructuredTables)
+            {
+                WriteFingerprintToken(stream, XlsxPatchStructuredTable.Capture(table).MetadataKey);
+                WriteFingerprintToken(stream, "\n");
+            }
+        }
     }
 
     private static void WriteLegacyCommentAuthorFingerprint(Workbook workbook, Stream stream)

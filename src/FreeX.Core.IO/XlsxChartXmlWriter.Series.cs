@@ -1032,8 +1032,13 @@ internal static partial class XlsxChartXmlWriter
             ? GetStripPointValues(sheet, layout, layout.CategoryStrip)
             : null;
 
-        var seriesIndex = 0;
-        for (var valueStrip = layout.FirstValueStrip; valueStrip <= layout.LastStrip; valueStrip++)
+        // Explicit series columns (a column inserted inside the chart's data moved its series)
+        // name exactly the columns to plot; otherwise every column of the data range is a series.
+        var strips = HasAuthoritativeSeriesColumnMappings(chart, layout)
+            ? chart.SeriesColumnMappings.OrderBy(m => m.SeriesXmlIndex).Select(m => (Strip: m.ValueColumn, SeriesIndex: m.SeriesXmlIndex)).ToList()
+            : Enumerable.Range(0, layout.LastStrip >= layout.FirstValueStrip ? checked((int)(layout.LastStrip - layout.FirstValueStrip + 1)) : 0)
+                .Select(offset => (Strip: layout.FirstValueStrip + (uint)offset, SeriesIndex: offset)).ToList();
+        foreach (var (valueStrip, seriesIndex) in strips)
         {
             var verbatim = GetVerbatimFormulas(verbatimLookup, seriesIndex);
             var valueRange = verbatim?.ValFormula
@@ -1076,7 +1081,6 @@ internal static partial class XlsxChartXmlWriter
                         new XElement(chartNs + "f", valueRange),
                         valueCache)),
                 ToRangeDataLabelsExtXml(metadataLookup, seriesIndex, chartNs));
-            seriesIndex++;
         }
     }
 

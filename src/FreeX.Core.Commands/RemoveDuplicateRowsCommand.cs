@@ -28,6 +28,7 @@ public sealed class RemoveDuplicateRowsCommand : IWorkbookCommand, IEstimatesMem
     // value, so the command stays internally consistent.
     private GridRange _range;
     private readonly IReadOnlyList<uint>? _columnOffsets;
+    private readonly uint _requestedColumnCount;
     private Workbook? _workbook;
 
     // Snapshot of every in-range cell before Apply, used by Revert.
@@ -73,6 +74,7 @@ public sealed class RemoveDuplicateRowsCommand : IWorkbookCommand, IEstimatesMem
         _sheetId = sheetId;
         _range = range;
         _columnOffsets = columnOffsets;
+        _requestedColumnCount = range.ColCount;
     }
 
     public CommandOutcome Apply(ICommandContext ctx)
@@ -81,6 +83,13 @@ public sealed class RemoveDuplicateRowsCommand : IWorkbookCommand, IEstimatesMem
         _workbook = ctx.Workbook;
         if (CommandGuards.RejectIfProtected(sheet) is { } protectedOutcome)
             return protectedOutcome;
+
+        // Validate against the requested range before trimming it to populated cells. An
+        // invalid key offset is otherwise silently ignored by DuplicateKeyColumns: if all
+        // offsets are invalid, every row gets the same empty key and is deleted as a duplicate.
+        RemovedRowCount = 0;
+        if (_columnOffsets is not null && _columnOffsets.Any(offset => offset >= _requestedColumnCount))
+            return new CommandOutcome(false, "A duplicate key column is outside the selected range.");
 
         // r164 remediation, dense whole-sheet enumeration: the per-row scans and the
         // _range.AllCells() snapshot below are sized by the selection, so Ctrl+A followed by

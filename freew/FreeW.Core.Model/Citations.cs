@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Xml.Linq;
 
 namespace FreeW.Core.Model;
 
@@ -82,6 +83,79 @@ public enum CitationStyle
 /// </summary>
 public static class Citations
 {
+    /// <summary>
+    /// Reconciles a Word bibliography NameList without transferring opaque person metadata
+    /// between different people. The input is never modified. Unique full-name matches may
+    /// move; ambiguous duplicates and unmatched multi-person rows are rebuilt without metadata.
+    /// A single-person list retains its metadata when its name is edited.
+    /// </summary>
+    public static XElement ReconcileBibliographyNameList(
+        XElement original, IEnumerable<SourceAuthorPerson> people)
+    {
+        ArgumentNullException.ThrowIfNull(original);
+        ArgumentNullException.ThrowIfNull(people);
+        XNamespace b = "http://schemas.openxmlformats.org/officeDocument/2006/bibliography";
+        if (original.Name != b + "NameList")
+            throw new ArgumentException("Expected a bibliography NameList.", nameof(original));
+
+        var result = new XElement(original);
+        var old = result.Elements(b + "Person").ToList();
+        var names = old.Select(ReadPerson).ToList();
+        var updated = SourceAuthorPerson.Canonicalize(people).ToList();
+        var replacements = new List<XElement>(updated.Count);
+        foreach (var person in updated)
+        {
+            var matches = Enumerable.Range(0, names.Count).Where(i => names[i] == person).ToList();
+            var unique = matches.Count == 1 && updated.Count(p => p == person) == 1;
+            var index = unique ? matches[0] : old.Count == 1 && updated.Count == 1 ? 0 : -1;
+            var element = index >= 0 ? new XElement(old[index]) : new XElement(b + "Person");
+            SetPart(element, "Last", person.Last);
+            SetPart(element, "First", person.First);
+            SetPart(element, "Middle", person.Middle);
+            replacements.Add(element);
+        }
+
+        // Keep non-person extension nodes and their relative positions in the list.
+        for (var i = 0; i < old.Count; i++)
+        {
+            if (i < replacements.Count)
+                old[i].ReplaceWith(replacements[i]);
+            else
+                old[i].Remove();
+        }
+        if (replacements.Count > old.Count)
+        {
+            var extra = replacements.Skip(old.Count);
+            if (old.Count > 0)
+                replacements[old.Count - 1].AddAfterSelf(extra);
+            else
+                result.Add(extra);
+        }
+        return result;
+
+        SourceAuthorPerson ReadPerson(XElement element) => SourceAuthorPerson.Create(
+            (string?)element.Element(b + "First"), (string?)element.Element(b + "Middle"),
+            (string?)element.Element(b + "Last"));
+
+        void SetPart(XElement element, string part, string value)
+        {
+            var existing = element.Element(b + part);
+            if (existing is not null)
+            {
+                if (string.Equals(existing.Value.Trim(), value, StringComparison.Ordinal))
+                    return;
+                if (value.Length == 0)
+                    existing.Remove();
+                else
+                    existing.Value = value;
+            }
+            else if (value.Length > 0)
+            {
+                element.Add(new XElement(b + part, value));
+            }
+        }
+    }
+
     /// <summary>Style id of the bibliography's heading paragraph.</summary>
     public const string HeadingStyleId = "BibliographyHeading";
 

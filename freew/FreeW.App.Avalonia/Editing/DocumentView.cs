@@ -12,6 +12,7 @@ using Avalonia.Media;
 using Avalonia.Media.TextFormatting;
 using Avalonia.Media.Immutable;
 using Avalonia.Media.Imaging;
+using Avalonia.Utilities;
 using Free.Shared.Drawing;
 using Free.Shared.Pdf;
 using Free.Shared.Ribbon;
@@ -7253,7 +7254,7 @@ public sealed partial class DocumentView : Control
                 ops.Add(new PdfPath(contours, fill, stroke, strokeWidth));
             AddPdfSmartArtNodeText(ops, node.Text, xDip, yDip, widthDip, heightDip,
                 node.FontSizeDip * textScale / PxPerPoint, node.TextHex,
-                sourceRect, pageTopDip, pageHeightPt, nodeRect, node.FontFamilyName);
+                sourceRect, pageTopDip, pageHeightPt, nodeRect, node.FontFamilyName, node.Bold, node.Italic, node.LabelEmphasis);
         }
 
         void AddConnector(int nodeIndex, double x1Dip, double y1Dip, double x2Dip, double y2Dip, bool arrow)
@@ -7398,17 +7399,101 @@ public sealed partial class DocumentView : Control
 
     private static double SmartArtLabelInset(double width) => Math.Min(4, Math.Max(0, width / 4));
 
-    private TextLayout LayoutSmartArtLabel(string text, RunFormatting format, double width) =>
-        new(text, new Typeface(format.FontFamily is { Length: > 0 } family ? new FontFamily(family) : FontFamily.Default,
+    private static TextDecorationCollection? SmartArtLabelDecorations(bool underline, bool strike)
+    {
+        if (!underline && !strike) return null;
+        var result = new TextDecorationCollection();
+        if (underline)
+            foreach (var decoration in TextDecorations.Underline) result.Add(decoration);
+        if (strike)
+            foreach (var decoration in TextDecorations.Strikethrough) result.Add(decoration);
+        return result;
+    }
+
+    private static IReadOnlyList<(int Start, int End, double Left, double Right, bool Rtl)> SmartArtLabelSegments(
+        TextLine line, string text, int start, int end)
+    {
+        var segments = new List<(int Start, int End, double Left, double Right, bool Rtl)>();
+        if (!SmartArtLabelDirection.ContainsRtl(text))
+        {
+            var bounds = line.GetTextBounds(start, end - start);
+            return bounds.Count == 0 ? [] : [(start, end, bounds[0].Rectangle.Left, bounds[0].Rectangle.Right, false)];
+        }
+        var elements = StringInfo.ParseCombiningCharacters(text[start..end]);
+        for (var i = 0; i < elements.Length; i++)
+        {
+            var from = start + elements[i];
+            var to = i + 1 < elements.Length ? start + elements[i + 1] : end;
+            var bounds = line.GetTextBounds(from, to - from);
+            if (bounds.Count == 0) continue;
+            var rect = bounds[0].Rectangle;
+            var rtl = bounds[0].FlowDirection == FlowDirection.RightToLeft;
+            for (var b = 1; b < bounds.Count; b++) rect = rect.Union(bounds[b].Rectangle);
+            if (segments.Count > 0)
+            {
+                var previous = segments[^1];
+                var adjacent = rtl ? Math.Abs(previous.Left - rect.Right) < 0.1 : Math.Abs(previous.Right - rect.Left) < 0.1;
+                if (previous.End == from && previous.Rtl == rtl && adjacent)
+                {
+                    segments[^1] = (previous.Start, to, Math.Min(previous.Left, rect.Left), Math.Max(previous.Right, rect.Right), rtl);
+                    continue;
+                }
+            }
+            segments.Add((from, to, rect.Left, rect.Right, rtl));
+        }
+        return segments;
+    }
+
+    private static IReadOnlyList<PdfGlyphPlacement>? ShapeSmartArtLabelGlyphs(
+        string text, string? family, PdfFontFace face, double size, double width, bool rtl)
+    {
+        var typeface = Free.Shared.Pdf.Skia.SkiaTypefaceResolver.Resolve(family,
+            face is PdfFontFace.Bold or PdfFontFace.BoldItalic ? SKFontStyleWeight.Bold : SKFontStyleWeight.Normal,
+            face is PdfFontFace.Italic or PdfFontFace.BoldItalic ? SKFontStyleSlant.Italic : SKFontStyleSlant.Upright);
+        try
+        {
+            var clusters = Free.Shared.Pdf.Skia.SkiaTextClusterShaper.ShapeDirectional(text, typeface, size, rtl);
+            var natural = clusters.Sum(c => c.Width);
+            var scale = natural > 0 ? width / natural : 1;
+            var glyphs = new List<PdfGlyphPlacement>();
+            var advance = 0d;
+            foreach (var cluster in clusters)
+            {
+                foreach (var glyph in cluster.Glyphs)
+                    glyphs.Add(glyph with { X = advance / size + glyph.X * scale, TextOffset = cluster.TextOffset });
+                advance += cluster.Width * scale;
+            }
+            return glyphs.Count > 0 ? glyphs : null;
+        }
+        finally
+        {
+            if (!ReferenceEquals(typeface, SKTypeface.Default)) typeface.Dispose();
+        }
+    }
+
+    private TextLayout LayoutSmartArtLabel(string text, RunFormatting format, double width,
+        IReadOnlyList<SmartArtLabelEmphasis>? emphasis = null)
+    {
+        var family = format.FontFamily is { Length: > 0 } name ? new FontFamily(name) : FontFamily.Default;
+        var spans = emphasis?.Select(span => new ValueSpan<TextRunProperties>(span.Start, span.Length,
+            new GenericTextRunProperties(new Typeface(span.FontFamilyName is { Length: > 0 } runFamily ? new FontFamily(runFamily) : FontFamily.Default,
+                span.Italic ? FontStyle.Italic : FontStyle.Normal,
+                span.Bold ? FontWeight.Bold : FontWeight.Normal),
+                Math.Max(1, FontSizePx(format) * span.FontScale), foregroundBrush: BrushFor(span.ColorHex ?? format.ColorHex),
+                textDecorations: SmartArtLabelDecorations(span.Underline, span.Strike)))).ToList();
+        return new(text, new Typeface(family,
                 format.Italic ? FontStyle.Italic : FontStyle.Normal,
                 format.Bold ? FontWeight.Bold : FontWeight.Normal), FontSizePx(format), BrushFor(format.ColorHex),
             global::Avalonia.Media.TextAlignment.Center, TextWrapping.WrapWithOverflow, TextTrimming.None, null,
-            FlowDirection.LeftToRight, maxWidth: Math.Max(1, width - 2 * SmartArtLabelInset(width)));
+            SmartArtLabelDirection.RightToLeftBase(text) ? FlowDirection.RightToLeft : FlowDirection.LeftToRight,
+            maxWidth: Math.Max(1, width - 2 * SmartArtLabelInset(width)), textStyleOverrides: spans);
+    }
 
     private void AddPdfSmartArtNodeText(
         List<PdfDrawOp> ops, string text, double x, double y, double width, double height,
         double fontSizePt, string colorHex, Rect sourceRect, double pageTopDip, double pageHeightPt,
-        PdfRectValue bounds, string? fontFamily = null)
+        PdfRectValue bounds, string? fontFamily = null, bool bold = false, bool italic = false,
+        IReadOnlyList<SmartArtLabelEmphasis>? emphasis = null)
     {
         if (string.IsNullOrEmpty(text) || width <= 0 || height <= 0)
             return;
@@ -7417,9 +7502,11 @@ public sealed partial class DocumentView : Control
         {
             FontSizePt = Math.Max(1, fontSizePt),
             FontFamily = fontFamily,
+            Bold = bold,
+            Italic = italic,
             ColorHex = colorHex
         };
-        using var layout = LayoutSmartArtLabel(text, format, width);
+        using var layout = LayoutSmartArtLabel(text, format, width, emphasis);
         var lines = new List<PdfDrawOp>();
         var lineTop = y + Math.Max(0, (height - layout.Height) / 2);
         foreach (var line in layout.TextLines)
@@ -7429,11 +7516,58 @@ public sealed partial class DocumentView : Control
             var content = text.Substring(start, length).TrimEnd();
             if (content.Length > 0)
             {
+                if (emphasis is { Count: > 0 })
+                {
+                    var end = start + content.Length;
+                    foreach (var span in emphasis)
+                    {
+                        var spanStart = Math.Max(start, span.Start);
+                        var spanEnd = Math.Min(end, span.Start + span.Length);
+                        if (spanEnd <= spanStart) continue;
+                        var segments = SmartArtLabelSegments(line, text, spanStart, spanEnd);
+                        foreach (var segment in segments)
+                        {
+                            var spanX = x + SmartArtLabelInset(width) + segment.Left;
+                            var spanBaseline = pageHeightPt - ((sourceRect.Top + lineTop + line.Baseline - pageTopDip) / PxPerPoint);
+                            var face = (span.Bold, span.Italic) switch
+                            {
+                                (true, true) => PdfFontFace.BoldItalic,
+                                (true, false) => PdfFontFace.Bold,
+                                (false, true) => PdfFontFace.Italic,
+                                _ => PdfFontFace.Regular
+                            };
+                            var spanSize = Math.Max(1, fontSizePt * span.FontScale);
+                            var segmentText = text[segment.Start..segment.End];
+                            var glyphs = SmartArtLabelDirection.ContainsRtl(text)
+                                ? ShapeSmartArtLabelGlyphs(segmentText, span.FontFamilyName, face, spanSize,
+                                    (segment.Right - segment.Left) / PxPerPoint, segment.Rtl) : null;
+                            lines.Add(new PdfText(PdfPageX(sourceRect.Left + spanX), spanBaseline, spanSize,
+                                face, ParseColor(span.ColorHex ?? colorHex), segmentText, span.FontFamilyName) { Glyphs = glyphs });
+                            var spanRight = PdfPageX(sourceRect.Left + x + SmartArtLabelInset(width) + segment.Right);
+                            var spanLeft = PdfPageX(sourceRect.Left + spanX);
+                            var spanColor = ParseColor(span.ColorHex ?? colorHex);
+                            if (span.Underline)
+                                lines.Add(new PdfLine(spanLeft, spanBaseline - spanSize * 0.12, spanRight, spanBaseline - spanSize * 0.12,
+                                    spanColor, Math.Max(0.5, spanSize / 16)));
+                            if (span.Strike)
+                                lines.Add(new PdfLine(spanLeft, spanBaseline + spanSize * 0.3, spanRight, spanBaseline + spanSize * 0.3,
+                                    spanColor, Math.Max(0.5, spanSize / 16)));
+                        }
+                    }
+                    lineTop += line.Height;
+                    continue;
+                }
                 var lineWidth = Build(content, format).WidthIncludingTrailingWhitespace;
                 var lineX = x + (width - lineWidth) / 2;
                 var baseline = pageHeightPt - ((sourceRect.Top + lineTop + line.Baseline - pageTopDip) / PxPerPoint);
                 lines.Add(new PdfText(PdfPageX(sourceRect.Left + lineX), baseline, Math.Max(1, fontSizePt),
-                    PdfFontFace.Regular, ParseColor(colorHex), content, fontFamily));
+                    (bold, italic) switch
+                    {
+                        (true, true) => PdfFontFace.BoldItalic,
+                        (true, false) => PdfFontFace.Bold,
+                        (false, true) => PdfFontFace.Italic,
+                        _ => PdfFontFace.Regular
+                    }, ParseColor(colorHex), content, fontFamily));
             }
             lineTop += line.Height;
         }
@@ -10105,17 +10239,36 @@ public sealed partial class DocumentView : Control
             if (b < 0 || b >= blocks.Count) continue;
             if (blockPageAssignments[b] >= 0) continue;
 
-            var logicalPage = Math.Clamp(
-                PageIndexFromPageSpaceY(pc.Y),
-                0,
-                Math.Max(0, (_surfacePlan.PageStack is null ? _bodyPageCount : pageCount) - 1));
-            var pg = _surfacePlan.PageStack is null && _footnotePhysicalPagePlan.PhysicalPageCount > 0
-                ? PhysicalPageForBodyPage(logicalPage)
-                : logicalPage;
-            blockPageAssignments[b] = Math.Clamp(pg, 0, pageCount - 1);
+            blockPageAssignments[b] = PhysicalPageForPlacedY(pc.Y, pageCount);
         }
 
         return blockPageAssignments;
+    }
+
+    private int PhysicalPageForPlacedY(double y, int pageCount)
+    {
+        var logicalPage = Math.Clamp(PageIndexFromPageSpaceY(y), 0,
+            Math.Max(0, (_surfacePlan.PageStack is null ? _bodyPageCount : pageCount) - 1));
+        var page = _surfacePlan.PageStack is null && _footnotePhysicalPagePlan.PhysicalPageCount > 0
+            ? PhysicalPageForBodyPage(logicalPage)
+            : logicalPage;
+        return Math.Clamp(page, 0, pageCount - 1);
+    }
+
+    private StyleReferencePageSpan[] ComputeStyleReferencePageSpans(int[] assignments, int pageCount)
+    {
+        var spans = assignments.Select(page => new StyleReferencePageSpan(page, page)).ToArray();
+        foreach (var glyph in _placed)
+        {
+            if (glyph.IsCell || glyph.Block < 0 || glyph.Block >= spans.Length
+                || _doc.Blocks[glyph.Block] is not Paragraph || spans[glyph.Block].FirstPage < 0)
+                continue;
+
+            var page = PhysicalPageForPlacedY(glyph.Y, pageCount);
+            var span = spans[glyph.Block];
+            spans[glyph.Block] = new(Math.Min(span.FirstPage, page), Math.Max(span.LastPage, page));
+        }
+        return spans;
     }
 
     private int[] ComputeBlockSectionAssignments()
@@ -10188,6 +10341,7 @@ public sealed partial class DocumentView : Control
 
         // Build a true page-to-section map from Avalonia's placed block positions.
         var blockPageAssignments = ComputeBlockPageAssignments(_pageCount);
+        var styleReferencePageSpans = ComputeStyleReferencePageSpans(blockPageAssignments, _pageCount);
         var pageToSection = HeaderFooterPagePlanner.MapPagesToSections(_doc, blockPageAssignments, _pageCount);
         var pageNumberDisplay = PageNumberFormatDialogPlanner.BuildDisplayPlans(
             pageToSection,
@@ -10260,7 +10414,7 @@ public sealed partial class DocumentView : Control
                     pageSection.SectionIndex + 1,
                     pageSection.SectionRelativePageNumber,
                     pageSection.SectionPageCount,
-                    pageNumberDisplay, blockPageAssignments);
+                    pageNumberDisplay, styleReferencePageSpans);
             }
 
             // Emit footer.
@@ -10282,7 +10436,7 @@ public sealed partial class DocumentView : Control
                     pageSection.SectionIndex + 1,
                     pageSection.SectionRelativePageNumber,
                     pageSection.SectionPageCount,
-                    pageNumberDisplay, blockPageAssignments);
+                    pageNumberDisplay, styleReferencePageSpans);
                 var footerStoryHeight = Math.Max(0, footerEndY - footerBottomEdge);
                 var footerShift = -(footerStoryHeight + FooterStoryLeadingDip);
                 for (var itemIndex = footerStartIndex; itemIndex < _headerFooterItems.Count; itemIndex++)
@@ -10358,7 +10512,7 @@ public sealed partial class DocumentView : Control
         int sectionRelativePageNumber,
         int sectionPageCount,
         IReadOnlyList<PageNumberDisplayPlan> pageNumberDisplay,
-        IReadOnlyList<int> blockPageAssignments)
+        IReadOnlyList<StyleReferencePageSpan> styleReferencePageSpans)
     {
         var slotName = HeaderFooterDialogPlanner.SlotNameFor(slot);
         // Preserved side-by-side layout table (e.g. Word's classic Left/Center/Right header/footer
@@ -10370,7 +10524,7 @@ public sealed partial class DocumentView : Control
             return EmitHfTable(
                 hf, table, startY, availWidth, pageNumberText, pageCount, targetFactory,
                 slot, pageNumber, sectionOrdinal, sectionRelativePageNumber, sectionPageCount,
-                pageNumberDisplay, blockPageAssignments);
+                pageNumberDisplay, styleReferencePageSpans);
         }
 
         var y = startY;
@@ -10415,7 +10569,7 @@ public sealed partial class DocumentView : Control
                 LogicalPageNumber: pageNumberDisplay[pageNumber - 1].LogicalPageNumber,
                 ResolvePageReference: field => ResolveHeaderPageReference(field, pageNumber - 1, slot, pageNumberDisplay),
                 ResolveStyleReference: field => StyleReferencePageResolver.Resolve(
-                    _doc, field, pageNumber - 1, blockPageAssignments, string.Empty));
+                    _doc, field, pageNumber - 1, styleReferencePageSpans, string.Empty));
 
             void FlushText(bool includeEmpty = false)
             {
@@ -10808,7 +10962,7 @@ public sealed partial class DocumentView : Control
         int sectionRelativePageNumber,
         int sectionPageCount,
         IReadOnlyList<PageNumberDisplayPlan> pageNumberDisplay,
-        IReadOnlyList<int> blockPageAssignments)
+        IReadOnlyList<StyleReferencePageSpan> styleReferencePageSpans)
     {
         var savedContentLeft = _contentLeft;
         var y = startY;
@@ -10842,7 +10996,7 @@ public sealed partial class DocumentView : Control
                     var cellEndY = EmitHfParagraphs(
                         cellHf, y, cellWidth, pageNumberText, pageCount,
                         ResolveCellTarget, slot, pageNumber, sectionOrdinal, sectionRelativePageNumber,
-                        sectionPageCount, pageNumberDisplay, blockPageAssignments);
+                        sectionPageCount, pageNumberDisplay, styleReferencePageSpans);
                     rowEndY = Math.Max(rowEndY, cellEndY);
                     cellX += cellWidth;
                 }
@@ -38405,9 +38559,11 @@ public sealed partial class DocumentView : Control
         {
             FontSizePt = Math.Max(1, fontSizePt * textScale),
             FontFamily = plan?.FontFamilyName,
+            Bold = plan?.Bold ?? false,
+            Italic = plan?.Italic ?? false,
             ColorHex = $"#{textColor.R:X2}{textColor.G:X2}{textColor.B:X2}"
         };
-        using var layout = LayoutSmartArtLabel(text, fmt, nodeRect.Width);
+        using var layout = LayoutSmartArtLabel(text, fmt, nodeRect.Width, plan?.LabelEmphasis);
         var tx = nodeRect.X + SmartArtLabelInset(nodeRect.Width);
         var ty = nodeRect.Y + Math.Max(0, (nodeRect.Height - layout.Height) / 2);
         using (context.PushClip(nodeRect))

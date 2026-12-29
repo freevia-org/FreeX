@@ -1681,6 +1681,7 @@ public sealed record SectionNoteNumbering(
 {
     public NoteNumberFormatSource? FormatSource { get; init; }
     public FootnotePlacement? Placement { get; init; }
+    public EndnotePlacement? EndnotePlacement { get; init; }
 
     public NoteNumberingOptions Resolve(NoteNumberingOptions defaults)
     {
@@ -1689,7 +1690,8 @@ public sealed record SectionNoteNumbering(
             NumberFormat = NumberFormat ?? defaults.NumberFormat,
             StartAt = StartAt ?? defaults.StartAt,
             NumberRestart = NumberRestart ?? defaults.NumberRestart,
-            Placement = Placement ?? defaults.Placement
+            Placement = Placement ?? defaults.Placement,
+            EndnotePlacement = EndnotePlacement ?? defaults.EndnotePlacement
         };
         var source = NumberFormat is null ? defaults.FormatSource : FormatSource;
         if (source is not null) result.SetFormatSource(source);

@@ -227,10 +227,42 @@ internal static class SmartArtRenderer
             VerticalAlignment = VerticalAlignment.Center,
             TextWrapping = TextWrapping.Wrap,
             FontSize = Math.Max(1, node.FontSizeDip),
+            FontWeight = node.Bold ? FontWeights.Bold : FontWeights.Normal,
+            FontStyle = node.Italic ? FontStyles.Italic : FontStyles.Normal,
             TextAlignment = System.Windows.TextAlignment.Center
         };
+        if (SmartArtLabelDirection.RightToLeftBase(node.Text))
+            text.FlowDirection = System.Windows.FlowDirection.RightToLeft;
         if (!string.IsNullOrWhiteSpace(node.FontFamilyName))
             text.FontFamily = new FontFamily(node.FontFamilyName);
+        if (node.LabelEmphasis.Count > 0)
+        {
+            text.Text = string.Empty;
+            var offset = 0;
+            foreach (var span in node.LabelEmphasis)
+            {
+                if (span.Start > offset)
+                    text.Inlines.Add(new System.Windows.Documents.Run(node.Text[offset..span.Start]));
+                var decorations = new TextDecorationCollection();
+                if (span.Underline)
+                    foreach (var decoration in TextDecorations.Underline) decorations.Add(decoration);
+                if (span.Strike)
+                    foreach (var decoration in TextDecorations.Strikethrough) decorations.Add(decoration);
+                text.Inlines.Add(new System.Windows.Documents.Run(node.Text.Substring(span.Start, span.Length))
+                {
+                    FontWeight = span.Bold ? FontWeights.Bold : FontWeights.Normal,
+                    FontStyle = span.Italic ? FontStyles.Italic : FontStyles.Normal,
+                    FontSize = Math.Max(1, node.FontSizeDip * span.FontScale),
+                    FontFamily = span.FontFamilyName is { Length: > 0 } family
+                        ? new FontFamily(family) : SystemFonts.MessageFontFamily,
+                    Foreground = new SolidColorBrush(ParseHex(span.ColorHex ?? node.TextHex)),
+                    TextDecorations = decorations
+                });
+                offset = span.Start + span.Length;
+            }
+            if (offset < node.Text.Length)
+                text.Inlines.Add(new System.Windows.Documents.Run(node.Text[offset..]));
+        }
         return text;
     }
 

@@ -19900,6 +19900,9 @@ and {0} more.</value>
   <data name="DataValidation_InvalidListCriteria" xml:space="preserve">
     <value>Source must be a comma-separated list or a valid formula.</value>
   </data>
+  <data name="DataValidation_InlineListSourceTooLong" xml:space="preserve">
+    <value>A directly entered list cannot exceed 255 characters. Use a cell range for a longer list.</value>
+  </data>
   <data name="SymbolPicker_SearchAutomationName" xml:space="preserve">
     <value>Search symbols</value>
   </data>

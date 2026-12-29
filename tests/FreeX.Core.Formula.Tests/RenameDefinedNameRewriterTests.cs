@@ -20,7 +20,7 @@ public sealed class RenameDefinedNameRewriterTests
         var op = new RenameDefinedNameOp("Revenue", "GrossSales", ScopeSheetName: "Data");
 
         FormulaRewriter.Rewrite("Revenue+Data!Revenue+Report!Revenue", op, "Data")
-            .Should().Be("GrossSales+Data!GrossSales+Report!REVENUE");
+            .Should().Be("GrossSales+Data!GrossSales+Report!Revenue");
         FormulaRewriter.Rewrite("Revenue", op, "Report").Should().BeNull();
     }
 
@@ -30,14 +30,14 @@ public sealed class RenameDefinedNameRewriterTests
         var op = new RenameDefinedNameOp("Revenue", "GrossSales", ShadowedSheetNames: ["Data"]);
 
         FormulaRewriter.Rewrite("Revenue+Data!Revenue+Report!Revenue", op, "Report")
-            .Should().Be("GrossSales+Data!REVENUE+Report!GrossSales");
+            .Should().Be("GrossSales+Data!Revenue+Report!GrossSales");
     }
 
     [Theory]
     [InlineData("MyFn(2)+1", "Better(2)+1")]
     [InlineData("myfn(MyFn(2))", "Better(Better(2))")]
     [InlineData("SUM(MyFn(A1),MyFn)", "SUM(Better(A1),Better)")]
-    [InlineData("LET(MyFn,MyFn(2),MyFn)", "LET(MYFN,Better(2),MYFN)")]
+    [InlineData("LET(MyFn,MyFn(2),MyFn)", "LET(MyFn,Better(2),MyFn)")]
     public void RenamesCallsToANamedLambda(string formula, string expected)
     {
         FormulaRewriter.Rewrite(formula, new RenameDefinedNameOp("MyFn", "Better"), "Sheet1")
@@ -67,8 +67,8 @@ public sealed class RenameDefinedNameRewriterTests
     }
 
     [Theory]
-    [InlineData("LET(Revenue,1,Revenue+Tax)", "LET(REVENUE,1,REVENUE+Rate)")]
-    [InlineData("LAMBDA(Revenue,Revenue+Tax)", "LAMBDA(REVENUE,REVENUE+Rate)")]
+    [InlineData("LET(Revenue,1,Revenue+Tax)", "LET(Revenue,1,Revenue+Rate)")]
+    [InlineData("LAMBDA(Revenue,Revenue+Tax)", "LAMBDA(Revenue,Revenue+Rate)")]
     public void DoesNotRenameLetOrLambdaBoundNames(string formula, string expected)
     {
         FormulaRewriter.Rewrite(formula, new RenameDefinedNameOp("Tax", "Rate"), "Sheet1")

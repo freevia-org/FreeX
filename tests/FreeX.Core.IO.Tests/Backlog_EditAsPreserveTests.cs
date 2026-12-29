@@ -1,6 +1,7 @@
 using System.IO.Compression;
 using System.Xml.Linq;
 using FluentAssertions;
+using FreeX.Core.Commands;
 using FreeX.Core.Model;
 using Xunit;
 
@@ -122,6 +123,39 @@ public sealed class Backlog_editAs_preserve_Tests
         anchor.Attribute("editAs")!.Value.Should().Be("oneCell");
     }
 
+
+    // Checked in Excel: a picture set to "move but don't size with cells" (a twoCellAnchor with
+    // editAs="oneCell", Excel's default for an inserted picture) keeps its size when a row or column is
+    // inserted under it, while "move and size" (twoCell, or no editAs) stretches over the new band.
+    // FreeX read every twoCellAnchor as "move and size", so the saved picture grew.
+    [Theory]
+    [InlineData("oneCell", false)]
+    [InlineData("absolute", false)]
+    [InlineData("twoCell", true)]
+    [InlineData(null, true)]
+    public void InsertUnderAPicture_SizesItOnlyWhenItSizesWithCells(string? editAs, bool grows)
+    {
+        using var package = BuildPackageWithPictureTwoCellAnchor(editAs);
+        var workbook = new XlsxFileAdapter().Load(package);
+        var sheet = workbook.GetSheetAt(0);
+        var picture = sheet.Pictures.Should().ContainSingle().Subject;
+        var (width, height) = (picture.Width, picture.Height);
+        var ctx = new TestCommandContext(workbook);
+
+        new InsertRowsCommand(sheet.Id, beforeRow: 4, count: 1).Apply(ctx).Success.Should().BeTrue();
+        new InsertColumnsCommand(sheet.Id, beforeCol: 3, count: 1).Apply(ctx).Success.Should().BeTrue();
+
+        if (grows)
+        {
+            picture.Width.Should().BeGreaterThan(width);
+            picture.Height.Should().BeGreaterThan(height);
+        }
+        else
+        {
+            picture.Width.Should().Be(width);
+            picture.Height.Should().Be(height);
+        }
+    }
 
     private static MemoryStream BuildPackageWithPictureTwoCellAnchor(string? editAs)
     {

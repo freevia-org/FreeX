@@ -1,5 +1,7 @@
+using System.Windows.Input;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.Input;
 using FreeW.App.Localization;
 
 namespace FreeW.App.Avalonia;
@@ -9,15 +11,36 @@ public sealed partial class App
     internal NativeMenu CreateMacOsApplicationMenu()
     {
         var about = new NativeMenuItem { Header = UiText.Get("MacMenu_About") };
-        about.Click += (_, _) =>
-        {
-            if (ApplicationLifetime is not IClassicDesktopStyleApplicationLifetime desktop)
-                return;
-            var windows = desktop.Windows.OfType<MainWindow>().Where(window => window.IsVisible).ToArray();
-            var owner = windows.FirstOrDefault(window => window.IsActive)
-                ?? ((desktop.MainWindow as MainWindow) is { IsVisible: true } main ? main : windows.FirstOrDefault());
-            owner?.OpenAboutFromApplicationMenu();
-        };
-        return new NativeMenu { Items = { about } };
+        about.Click += (_, _) => ResolveApplicationMenuOwner()?.OpenAboutFromApplicationMenu();
+        var settings = CreateSettingsMenuItem(() => ResolveApplicationMenuOwner()?.OpenSettingsFromApplicationMenu());
+        return new NativeMenu { Items = { about, new NativeMenuItemSeparator(), settings } };
+    }
+
+    internal static NativeMenuItem CreateSettingsMenuItem(Action openSettings) => new()
+    {
+        Header = UiText.Get("MacMenu_Settings"),
+        Gesture = new KeyGesture(Key.OemComma, KeyModifiers.Meta),
+        Command = new ApplicationMenuCommand(openSettings)
+    };
+
+    private MainWindow? ResolveApplicationMenuOwner() =>
+        ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop
+            ? ResolveApplicationMenuOwner(desktop.Windows.OfType<MainWindow>(), desktop.MainWindow as MainWindow,
+                window => window.IsVisible, window => window.IsActive)
+            : null;
+
+    internal static T? ResolveApplicationMenuOwner<T>(
+        IEnumerable<T> windows, T? main, Func<T, bool> isVisible, Func<T, bool> isActive) where T : class
+    {
+        var visible = windows.Where(isVisible).ToArray();
+        return visible.FirstOrDefault(isActive)
+            ?? (main is not null && isVisible(main) ? main : visible.FirstOrDefault());
+    }
+
+    private sealed class ApplicationMenuCommand(Action execute) : ICommand
+    {
+        public event EventHandler? CanExecuteChanged { add { } remove { } }
+        public bool CanExecute(object? parameter) => true;
+        public void Execute(object? parameter) => execute();
     }
 }

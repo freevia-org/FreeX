@@ -81,8 +81,8 @@ public sealed class XlsxWorksheetFormControlVmlShapeMatcherTests
 
         cloneMethod.Should().Contain("TryResolveVmlShapeControl(id, controlsByShapeId, out var control)");
         syncMethod.Should().Contain("TryResolveVmlShapeControl(id, controlsByShapeId, out var control)");
-        cloneMethod.Should().Contain("ApplyAnchorToVmlShape(shape, control!.Anchor!.Value, control.AnchorOffsets)");
-        syncMethod.Should().Contain("ApplyAnchorToVmlShape(shape, control!.Anchor!.Value, control.AnchorOffsets)");
+        cloneMethod.Should().Contain("ApplyAnchorToVmlShape(shape, control.Anchor!.Value, control.AnchorOffsets, loadedOffsets)");
+        syncMethod.Should().Contain("ApplyAnchorToVmlShape(shape, control.Anchor!.Value, control.AnchorOffsets, loadedOffsets)");
         syncMethod.Should().Contain("changed = true;",
             "a matched shape must still dirty and rewrite the target VML part");
         cloneMethod.Should().Contain(".ToDictionary(c => c.ShapeId!.Value, c => c)",

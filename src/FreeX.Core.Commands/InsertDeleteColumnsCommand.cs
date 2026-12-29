@@ -25,6 +25,7 @@ public sealed class InsertColumnsCommand : IWorkbookCommand, IAffectedCellsComma
     private IReadOnlyList<CellAddress> _affectedCells = [];
     private List<CellAddress> _detachedSpillAnchors = [];
     private RowColumnMutationSnapshot? _mutationSnapshot;
+    private List<Action>? _chartSeriesReferenceRestores;
     private List<KeyValuePair<uint, double>>? _columnWidthSnapshot;
     private List<uint>? _entryWidenedSnapshot;
     private List<KeyValuePair<uint, IReadOnlyList<string>>>? _activeValueFilterColumnsSnapshot;
@@ -165,8 +166,10 @@ public sealed class InsertColumnsCommand : IWorkbookCommand, IAffectedCellsComma
         RowColumnShiftHelpers.ShiftPrintAreaColumnsUp(sheet, _beforeCol, _count);
         _columnPageBreakSnapshot = RowColumnShiftHelpers.CaptureSortedSet(sheet.ColumnPageBreaks);
         RowColumnShiftHelpers.ShiftSortedSetUp(sheet.ColumnPageBreaks, _beforeCol, _count);
+        RowColumnShiftHelpers.PinChartSeriesColumnsBeforeInteriorInsert(ctx.Workbook, _sheetId, _beforeCol);
         // R102: must run BEFORE ShiftChartColumnsUp below — it needs each chart's PRE-insert
         // DataRange to tell whether _beforeCol lands strictly inside the plotted data-column span.
+        _chartSeriesReferenceRestores = RowColumnShiftHelpers.GiveChartSeriesReferencesBeforeInteriorEdit(ctx.Workbook, sheet, rows: false, _beforeCol);
         RowColumnShiftHelpers.ShiftChartSeriesFormattingColumnsUp(ctx.Workbook, _sheetId, _beforeCol, _count);
         RowColumnShiftHelpers.ShiftChartColumnsUp(ctx.Workbook, _sheetId, _beforeCol, _count);
         RowColumnShiftHelpers.ShiftChartSeriesColumnMappingsUp(ctx.Workbook, _sheetId, _beforeCol, _count);
@@ -181,6 +184,13 @@ public sealed class InsertColumnsCommand : IWorkbookCommand, IAffectedCellsComma
         // Must run after the ShiftAddressBearingColumnsUp call above, which rebuilds the whole
         // style-only store from the pre-insert snapshot and would otherwise wipe these new entries.
         RowColumnShiftHelpers.InheritVacatedColumnFormatFromLeft(sheet, _beforeCol, _count);
+        // The inserted columns also take the width of the column to their left, as Excel's do.
+        // Undo restores ColumnWidths from its snapshot.
+        if (_beforeCol > 1 && sheet.ColumnWidths.TryGetValue(_beforeCol - 1, out var widthLeft))
+        {
+            for (var col = _beforeCol; col < _beforeCol + _count && col <= CellAddress.MaxCol; col++)
+                sheet.ColumnWidths[col] = widthLeft;
+        }
 
         sheet.ReplaceMergedRegions(RowColumnShiftHelpers.InsertColumnsIntoMergedRegions(
             sheet.MergedRegions,
@@ -395,6 +405,8 @@ public sealed class InsertColumnsCommand : IWorkbookCommand, IAffectedCellsComma
         sheet.SetPrintAreas(_printAreaSnapshot ?? []);
         RowColumnShiftHelpers.RestoreSortedSet(sheet.ColumnPageBreaks, _columnPageBreakSnapshot);
         _mutationSnapshot.RestoreChartStructuralState(ctx.Workbook);
+        RowColumnShiftHelpers.RestoreChartSeriesReferences(_chartSeriesReferenceRestores);
+        _chartSeriesReferenceRestores = null;
         RowColumnShiftHelpers.RestoreAddressBearingState(ctx.Workbook, sheet, _addressStateSnapshot);
 
         // R96-commands-undo-affected-cells-1: recompute AffectedCells to reflect where every
@@ -543,6 +555,7 @@ public sealed class DeleteColumnsCommand : IWorkbookCommand, IAffectedCellsComma
     private readonly uint _startCol;
     private readonly uint _count;
     private List<RowColumnShiftHelpers.ChartSeriesBeforeReferenceErrors>? _chartSeriesBeforeRefErrors;
+    private List<Action>? _chartSeriesReferenceRestores;
     private List<CellStateSnapshot>? _deletedSnapshot;
     private List<CellStateSnapshot>? _shiftedSnapshot;
     private StructuredTableColumnDeleteEffects? _structuredDeleteEffects;
@@ -716,6 +729,7 @@ public sealed class DeleteColumnsCommand : IWorkbookCommand, IAffectedCellsComma
         // deleted series as a #REF! series the way Excel does. The mutation snapshot above already
         // holds the charts' previous mappings and verbatim formulas for undo.
         _chartSeriesBeforeRefErrors = RowColumnShiftHelpers.KeepDeletedChartSeriesAsReferenceErrors(ctx.Workbook, sheet, _startCol, _count);
+        _chartSeriesReferenceRestores = RowColumnShiftHelpers.GiveChartSeriesReferencesBeforeInteriorEdit(ctx.Workbook, sheet, rows: false, _startCol);
         // R102: must run BEFORE ShiftChartColumnsDown below — it needs each chart's PRE-delete
         // DataRange to tell which plotted series positions the deleted band actually removed.
         RowColumnShiftHelpers.ShiftChartSeriesFormattingColumnsDown(ctx.Workbook, _sheetId, _startCol, _count);
@@ -928,6 +942,8 @@ public sealed class DeleteColumnsCommand : IWorkbookCommand, IAffectedCellsComma
         _mutationSnapshot.RestoreChartStructuralState(ctx.Workbook);
         RowColumnShiftHelpers.RestoreChartSeriesBeforeReferenceErrors(_chartSeriesBeforeRefErrors);
         _chartSeriesBeforeRefErrors = null;
+        RowColumnShiftHelpers.RestoreChartSeriesReferences(_chartSeriesReferenceRestores);
+        _chartSeriesReferenceRestores = null;
         RowColumnShiftHelpers.RestoreAddressBearingState(ctx.Workbook, sheet, _addressStateSnapshot);
         _structuredDeleteEffects?.Revert();
 

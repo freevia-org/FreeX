@@ -2110,7 +2110,8 @@ internal static partial class XlsxWorksheetDrawingPartReader
     private static XlsxDrawingAnchor? ReadNearestAnchor(XElement element, XElement? transform, DrawingGroupTransform groupTransform)
     {
         var anchor = ReadNearestAnchor(element);
-        if (anchor is null || groupTransform == DrawingGroupTransform.Identity)
+        XNamespace spreadsheetDrawingNs = "http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing";
+        if (anchor is null || !element.Ancestors(spreadsheetDrawingNs + "grpSp").Any())
         {
             return anchor;
         }
@@ -2125,8 +2126,13 @@ internal static partial class XlsxWorksheetDrawingPartReader
         // rotation and flip about its own bounding-box center (R42-io-drawing-group-transform-3-2/
         // 3-3) -- into the outermost group's child space, which is the same space the worksheet
         // anchor positions the group tree in.
-        var absoluteOffXEmu = groupTransform.MatrixA * localOffXEmu + groupTransform.MatrixB * localOffYEmu + groupTransform.OffsetXEmu;
-        var absoluteOffYEmu = groupTransform.MatrixC * localOffXEmu + groupTransform.MatrixD * localOffYEmu + groupTransform.OffsetYEmu;
+        // The outermost group's own off is where the group sits in the sheet's coordinates, which
+        // is the point the worksheet anchor places; a child's offset from the anchor is its mapped
+        // position less that origin. Excel writes off equal to chOff for a group it hasn't stretched,
+        // so the composed transform is then the identity and the child's own off is still needed.
+        var (groupOriginXEmu, groupOriginYEmu) = ReadOutermostGroupOrigin(element, spreadsheetDrawingNs, drawingNs);
+        var absoluteOffXEmu = groupTransform.MatrixA * localOffXEmu + groupTransform.MatrixB * localOffYEmu + groupTransform.OffsetXEmu - groupOriginXEmu;
+        var absoluteOffYEmu = groupTransform.MatrixC * localOffXEmu + groupTransform.MatrixD * localOffYEmu + groupTransform.OffsetYEmu - groupOriginYEmu;
 
         var deltaXPixels = DrawingMlCoordinateUnits.EmuToPixels(absoluteOffXEmu);
         var deltaYPixels = DrawingMlCoordinateUnits.EmuToPixels(absoluteOffYEmu);
@@ -2136,6 +2142,20 @@ internal static partial class XlsxWorksheetDrawingPartReader
             FromColumnOffset = anchor.FromColumnOffset + deltaXPixels,
             FromRowOffset = anchor.FromRowOffset + deltaYPixels,
         };
+    }
+
+    /// <summary>
+    /// The <c>a:off</c> of the outermost <c>xdr:grpSp</c> enclosing <paramref name="element"/>: the
+    /// group's position in the sheet's coordinates, which its worksheet anchor places. (0, 0) when
+    /// the element is not grouped or the group has no usable transform.
+    /// </summary>
+    internal static (double X, double Y) ReadOutermostGroupOrigin(XElement element, XNamespace spreadsheetDrawingNs, XNamespace drawingNs)
+    {
+        var outermost = element.Ancestors(spreadsheetDrawingNs + "grpSp").LastOrDefault();
+        var groupXfrm = outermost?.Element(spreadsheetDrawingNs + "grpSpPr")?.Element(drawingNs + "xfrm");
+        return TryReadGroupXfrm(groupXfrm, drawingNs, out var offX, out var offY, out _, out _, out _, out _, out _, out _, out _, out _, out _)
+            ? (offX, offY)
+            : (0, 0);
     }
 
     private static double ReadEmuAttributeOrZero(XElement? element, string attributeName) =>

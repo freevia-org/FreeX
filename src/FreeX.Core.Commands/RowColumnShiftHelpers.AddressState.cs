@@ -34,6 +34,7 @@ internal static partial class RowColumnShiftHelpers
             sheet.SmartTags,
             sheet.DataConsolidation,
             sheet.SortState,
+            CaptureList(workbook.CustomViews),
             sheet.SingleXmlCells,
             CaptureTextBoxes(sheet),
             CaptureDrawingShapes(sheet),
@@ -46,7 +47,8 @@ internal static partial class RowColumnShiftHelpers
             CaptureList(workbook.Scenarios),
             CaptureFormControls(sheet),
             CaptureCrossSheetFormControlRefs(workbook, sheet),
-            CaptureCrossSheetPictureRefs(workbook, sheet));
+            CaptureCrossSheetPictureRefs(workbook, sheet),
+            CaptureCrossSheetSparklines(workbook, sheet));
 
     private static IReadOnlyList<StyleOnlyEntry> CaptureStyleOnlyEntries(Sheet sheet)
     {
@@ -189,6 +191,33 @@ internal static partial class RowColumnShiftHelpers
     // edited, so a control hosted elsewhere that references the edited sheet never gets its string
     // ref rewritten. Capture those workbook-wide (excluding the edited sheet, which the per-sheet
     // pass above already owns) so ShiftCrossSheetFormControlRefs can fix them up too.
+    // A sparkline whose data sits on another sheet (Excel's "Misc!D2:F2") follows that sheet's row
+    // and column inserts and deletes, as Excel's does; the per-sheet pass only sees the edited
+    // sheet's own sparklines. Only the data and date-axis ranges move: the sparkline's cell does not.
+    private static IReadOnlyList<SparklineAddressSnapshot> CaptureCrossSheetSparklines(Workbook workbook, Sheet editedSheet)
+    {
+        List<SparklineAddressSnapshot>? snapshots = null;
+        foreach (var hostSheet in workbook.Sheets)
+        {
+            if (ReferenceEquals(hostSheet, editedSheet) || hostSheet.Sparklines.Count == 0)
+                continue;
+
+            foreach (var sparkline in hostSheet.Sparklines)
+            {
+                if (sparkline.DataRange.Start.Sheet != editedSheet.Id &&
+                    sparkline.DateAxisRange?.Start.Sheet != editedSheet.Id)
+                {
+                    continue;
+                }
+
+                (snapshots ??= []).Add(new SparklineAddressSnapshot(
+                    sparkline, sparkline.DataRange, sparkline.Location, sparkline.DateAxisRange));
+            }
+        }
+
+        return snapshots ?? (IReadOnlyList<SparklineAddressSnapshot>)[];
+    }
+
     private static IReadOnlyList<CrossSheetFormControlRefSnapshot> CaptureCrossSheetFormControlRefs(
         Workbook workbook,
         Sheet editedSheet)
@@ -355,6 +384,8 @@ internal static partial class RowColumnShiftHelpers
         sheet.SmartTags = snapshot.SmartTags;
         sheet.DataConsolidation = snapshot.DataConsolidation;
         sheet.SortState = snapshot.SortState;
+        workbook.CustomViews.Clear();
+        workbook.CustomViews.AddRange(snapshot.CustomViews);
         sheet.SingleXmlCells = snapshot.SingleXmlCells;
 
         sheet.TextBoxes.Clear();
@@ -466,6 +497,12 @@ internal static partial class RowColumnShiftHelpers
             entry.Control.ListFillRange = entry.ListFillRange;
         }
 
+        foreach (var entry in snapshot.CrossSheetSparklines)
+        {
+            entry.Sparkline.DataRange = entry.DataRange;
+            entry.Sparkline.DateAxisRange = entry.DateAxisRange;
+        }
+
         // R14-camera-linked-picture-1: restore LinkedSourceRange (+ the geometry/cell cache a
         // structural edit may have refreshed) on pictures hosted on OTHER sheets whose source
         // range points at this sheet. These pictures are never removed from their own sheet's
@@ -537,6 +574,7 @@ internal static partial class RowColumnShiftHelpers
         sheet.SmartTags = ShiftSmartTags(snapshot.SmartTags, shift);
         sheet.DataConsolidation = ShiftDataConsolidation(snapshot.DataConsolidation, shift);
         sheet.SortState = ShiftSortState(snapshot.SortState, shift);
+        ShiftCustomViews(workbook, snapshot, shift);
         sheet.SingleXmlCells = ShiftSingleXmlCells(snapshot.SingleXmlCells, shift);
 
         ShiftTextBoxes(sheet, snapshot, shift);
@@ -551,6 +589,21 @@ internal static partial class RowColumnShiftHelpers
         ShiftScenarios(workbook, snapshot, shift);
         ShiftFormControls(sheet, snapshot, shift);
         ShiftCrossSheetFormControlRefs(snapshot, shift);
+        ShiftCrossSheetSparklines(snapshot, shift);
+    }
+
+    private static void ShiftCrossSheetSparklines(AddressBearingStateSnapshot snapshot, AddressShift shift)
+    {
+        foreach (var entry in snapshot.CrossSheetSparklines)
+        {
+            // A delete that takes the whole data range leaves it as it was: the sparkline keeps its
+            // place and Excel's own result there is a #REF! range FreeX cannot hold.
+            if (shift.ShiftRange(entry.DataRange) is { } dataRange)
+                entry.Sparkline.DataRange = dataRange;
+            entry.Sparkline.DateAxisRange = entry.DateAxisRange is { } dateAxisRange
+                ? shift.ShiftRange(dateAxisRange)
+                : null;
+        }
     }
 
     private static void ApplyShiftedStyleOnlyEntries(
@@ -935,16 +988,18 @@ internal static partial class RowColumnShiftHelpers
             return null;
 
         var shiftedColumns = ShiftAutoFilterColumns(autoFilter, shiftedReference, shift);
+        var shiftedChildXmls = ShiftAutoFilterNativeChildXmls(autoFilter.NativeChildXmls, shift);
         var changed =
             !ReferencesEqual(autoFilter.Reference, shiftedReference) ||
-            !AutoFilterColumnsEqual(autoFilter.FilterColumns, shiftedColumns);
+            !AutoFilterColumnsEqual(autoFilter.FilterColumns, shiftedColumns) ||
+            !ReferenceEquals(shiftedChildXmls, autoFilter.NativeChildXmls);
         if (!changed)
             return autoFilter;
 
         var clone = new WorksheetAutoFilterModel(shiftedReference, null)
         {
             NativeAttributes = CloneReadOnlyDictionary(autoFilter.NativeAttributes),
-            NativeChildXmls = autoFilter.NativeChildXmls?.ToArray()
+            NativeChildXmls = shiftedChildXmls?.ToArray()
         };
         clone.FilterColumns.AddRange(shiftedColumns);
         return clone;
@@ -1106,6 +1161,43 @@ internal static partial class RowColumnShiftHelpers
     // full-fidelity content the payload carries (in particular <extLst> Excel-2010+ extension blocks,
     // which have no other representation in the model and would otherwise be permanently lost the first
     // time a shift forces the from-scratch element builder to run instead of round-tripping this string).
+    /// <summary>
+    /// An AutoFilter keeps its sort (the &lt;sortState&gt; Excel writes inside &lt;autoFilter&gt;) as raw
+    /// XML. Its sorted range and each sort key's range are cell references, so an insert or delete
+    /// moves them with the data, as Excel does. Returns the same list when nothing moved.
+    /// </summary>
+    private static IReadOnlyList<string>? ShiftAutoFilterNativeChildXmls(IReadOnlyList<string>? childXmls, AddressShift shift)
+    {
+        if (childXmls is null || childXmls.Count == 0)
+            return childXmls;
+
+        List<string>? shifted = null;
+        for (var index = 0; index < childXmls.Count; index++)
+        {
+            var childXml = childXmls[index];
+            var next = IsSortStateXml(childXml) ? ShiftSortStateNativeXml(childXml, shift) ?? childXml : childXml;
+            if (shifted is null && !string.Equals(next, childXml, StringComparison.Ordinal))
+                shifted = new List<string>(childXmls.Take(index));
+            shifted?.Add(next);
+        }
+
+        return shifted ?? childXmls;
+    }
+
+    private static bool IsSortStateXml(string? xml)
+    {
+        if (string.IsNullOrWhiteSpace(xml) || !xml.Contains("sortState", StringComparison.Ordinal))
+            return false;
+        try
+        {
+            return XElement.Parse(xml).Name.LocalName == "sortState";
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
     private static string? ShiftSortStateNativeXml(string? nativeXml, AddressShift shift)
     {
         if (string.IsNullOrWhiteSpace(nativeXml))
@@ -1498,6 +1590,9 @@ internal static partial class RowColumnShiftHelpers
 
             // Rewrite the LinkedCell and ListFillRange string references via the same
             // ShiftReference path used for pivot-cache source references (handles $A$5, Sheet1!$A$1, etc.).
+            if (!entry.Control.SizesWithCells)
+                KeepFormControlSize(entry.Anchor, entry.AnchorOffsets, ref newAnchor, ref newAnchorOffsets, shift);
+
             var newLinkedCell    = ShiftFormControlRef(entry.LinkedCell, shift);
             var newListFillRange = ShiftFormControlRef(entry.ListFillRange, shift);
 
@@ -1506,6 +1601,51 @@ internal static partial class RowColumnShiftHelpers
             entry.Control.LinkedCell    = newLinkedCell;
             entry.Control.ListFillRange = newListFillRange;
             sheet.FormControls.Add(entry.Control);
+        }
+    }
+
+    /// <summary>
+    /// Checked in Excel: a control set to "move but don't size with cells" (Excel's default for the
+    /// controls it draws) keeps its size when rows or columns are inserted or deleted inside it, so
+    /// its far edge stays where it was instead of following the inserted cells. Only a shift that
+    /// starts strictly inside the control's span is affected; one at or before its first cell moves
+    /// it whole, and one past its far edge leaves it alone. Like <see cref="ResizeSpanForShift"/>,
+    /// this assumes the inserted cells are the size of the ones they push past the edge.
+    /// </summary>
+    private static void KeepFormControlSize(
+        GridRange? oldAnchor,
+        DrawingAnchorRange? oldOffsets,
+        ref GridRange? newAnchor,
+        ref DrawingAnchorRange? newOffsets,
+        AddressShift shift)
+    {
+        var rows = shift.Axis == AddressShiftAxis.Rows;
+        if (oldAnchor is { } anchor && newAnchor is { } shifted)
+        {
+            var (first, last) = rows ? (anchor.Start.Row, anchor.End.Row) : (anchor.Start.Col, anchor.End.Col);
+            if (shift.Start > first && shift.Start <= last)
+            {
+                newAnchor = new GridRange(
+                    shifted.Start,
+                    rows
+                        ? new CellAddress(shifted.End.Sheet, anchor.End.Row, shifted.End.Col)
+                        : new CellAddress(shifted.End.Sheet, shifted.End.Row, anchor.End.Col));
+            }
+        }
+
+        if (oldOffsets is { } offsets && newOffsets is { } shiftedOffsets)
+        {
+            // DrawingAnchorRange cells are 0-based; the shift's start is 1-based.
+            var (first, last) = rows ? (offsets.From.Row + 1, offsets.To.Row + 1) : (offsets.From.Column + 1, offsets.To.Column + 1);
+            if (shift.Start > first && shift.Start <= last)
+            {
+                newOffsets = shiftedOffsets with
+                {
+                    To = rows
+                        ? shiftedOffsets.To with { Row = offsets.To.Row }
+                        : shiftedOffsets.To with { Column = offsets.To.Column },
+                };
+            }
         }
     }
 
@@ -2076,6 +2216,67 @@ internal static partial class RowColumnShiftHelpers
         }
     }
 
+    /// <summary>
+    /// A custom view keeps its own print area, hidden rows and columns, and AutoFilter for each
+    /// sheet. Excel stores these as cell references, so an insert or delete on that sheet moves them
+    /// with the data, as it does for the sheet's own print area and filter.
+    /// </summary>
+    private static void ShiftCustomViews(Workbook workbook, AddressBearingStateSnapshot snapshot, AddressShift shift)
+    {
+        workbook.CustomViews.Clear();
+        foreach (var view in snapshot.CustomViews)
+        {
+            var states = view.Sheets.Select(state =>
+                string.Equals(state.SheetName, shift.SheetName, StringComparison.OrdinalIgnoreCase)
+                    ? ShiftCustomViewState(state, shift)
+                    : state).ToList();
+            workbook.CustomViews.Add(view with { Sheets = states });
+        }
+    }
+
+    private static WorksheetCustomViewState ShiftCustomViewState(WorksheetCustomViewState state, AddressShift shift)
+    {
+        List<GridRange>? printAreas = null;
+        List<WorksheetCustomViewPrintAreaForm>? forms = null;
+        if (state.PrintAreas is { } areas)
+        {
+            printAreas = [];
+            forms = state.PrintAreaReferenceForms is null ? null : [];
+            for (var index = 0; index < areas.Count; index++)
+            {
+                if (shift.ShiftRange(areas[index]) is not { } shiftedArea)
+                    continue;
+                printAreas.Add(shiftedArea);
+                if (forms is not null && index < state.PrintAreaReferenceForms!.Count)
+                {
+                    var form = state.PrintAreaReferenceForms[index];
+                    // A form describes how the area was written (cells, whole columns, whole rows);
+                    // it follows its area only while it still names that same area.
+                    forms.Add(form.Range == areas[index] ? form with { Range = shiftedArea } : form);
+                }
+            }
+        }
+
+        IReadOnlyList<uint>? ShiftIndexes(IReadOnlyList<uint>? indexes, AddressShiftAxis axis) =>
+            indexes is null || shift.Axis != axis
+                ? indexes
+                : indexes.Select(shift.ShiftIndex).OfType<uint>().ToList();
+
+        return state with
+        {
+            PrintAreas = printAreas ?? state.PrintAreas,
+            HiddenRows = ShiftIndexes(state.HiddenRows, AddressShiftAxis.Rows),
+            HiddenCols = ShiftIndexes(state.HiddenCols, AddressShiftAxis.Columns),
+            FilterHiddenRows = ShiftIndexes(state.FilterHiddenRows, AddressShiftAxis.Rows),
+            AutoFilter = ShiftAutoFilter(state.AutoFilter, shift),
+            PrintAreaReferenceForms = forms ?? state.PrintAreaReferenceForms,
+            GroupHiddenRows = ShiftIndexes(state.GroupHiddenRows, AddressShiftAxis.Rows),
+            GroupHiddenCols = ShiftIndexes(state.GroupHiddenCols, AddressShiftAxis.Columns),
+            CollapsedAnchorRows = ShiftIndexes(state.CollapsedAnchorRows, AddressShiftAxis.Rows),
+            CollapsedAnchorCols = ShiftIndexes(state.CollapsedAnchorCols, AddressShiftAxis.Columns)
+        };
+    }
+
     private static void ShiftScenarios(Workbook workbook, AddressBearingStateSnapshot snapshot, AddressShift shift)
     {
         workbook.Scenarios.Clear();
@@ -2238,7 +2439,7 @@ internal static partial class RowColumnShiftHelpers
             NativeAttributes = CloneReadOnlyDictionary(table.NativeAttributes),
             NativeChildXmls = table.NativeChildXmls?.ToArray(),
             NativeAutoFilterAttributes = CloneReadOnlyDictionary(table.NativeAutoFilterAttributes),
-            NativeAutoFilterChildXmls = table.NativeAutoFilterChildXmls?.ToArray(),
+            NativeAutoFilterChildXmls = ShiftAutoFilterNativeChildXmls(table.NativeAutoFilterChildXmls, shift)?.ToArray(),
             NativeStyleInfoAttributes = CloneReadOnlyDictionary(table.NativeStyleInfoAttributes),
             NativeStyleInfoChildXmls = table.NativeStyleInfoChildXmls?.ToArray(),
             Columns = ReconcileStructuredTableColumns(table, range, shift),
@@ -2559,6 +2760,7 @@ internal sealed record AddressBearingStateSnapshot(
     WorksheetSmartTagsModel? SmartTags,
     WorksheetDataConsolidationModel? DataConsolidation,
     WorksheetSortStateModel? SortState,
+    IReadOnlyList<WorkbookCustomView> CustomViews,
     WorksheetSingleXmlCellsModel? SingleXmlCells,
     IReadOnlyList<TextBoxAddressSnapshot> TextBoxes,
     IReadOnlyList<DrawingShapeAddressSnapshot> DrawingShapes,
@@ -2571,7 +2773,8 @@ internal sealed record AddressBearingStateSnapshot(
     IReadOnlyList<WorkbookScenario> Scenarios,
     IReadOnlyList<FormControlAddressSnapshot> FormControls,
     IReadOnlyList<CrossSheetFormControlRefSnapshot> CrossSheetFormControlRefs,
-    IReadOnlyList<CrossSheetPictureRefSnapshot> CrossSheetPictureRefs)
+    IReadOnlyList<CrossSheetPictureRefSnapshot> CrossSheetPictureRefs,
+    IReadOnlyList<SparklineAddressSnapshot> CrossSheetSparklines)
 {
     private Dictionary<int, StructuredTableModel>? _structuredTablesById;
 

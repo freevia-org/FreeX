@@ -87,6 +87,33 @@ public sealed class WorksheetAutomationIdentityTests
         }
     });
 
+    [Theory]
+    [InlineData(false, 100)]
+    [InlineData(true, 100)]
+    [InlineData(false, 101)]
+    [InlineData(true, 101)]
+    public Task RightToLeftRenderedCells_ReportTheirPhysicalBounds(bool split, int zoomPercent) => Run(window =>
+    {
+        window.Session.ActiveSheet.IsRightToLeft = true;
+        if (zoomPercent != 100)
+            window.Session.SetZoomPercent(zoomPercent).Success.Should().BeTrue();
+        if (split)
+            window.Session.SetSplitPanes(2, 2).Success.Should().BeTrue();
+        window.Session.SetViewportOrigin(40, 30);
+        Refresh(window);
+
+        var cells = Cells(GridPeer(window)).ToDictionary(peer => peer.GetAutomationId()!);
+        var borders = window.SheetGridHostForTest.GetVisualDescendants().OfType<WorksheetCellBorder>().ToArray();
+        borders.Should().NotBeEmpty();
+        foreach (var border in borders)
+        {
+            var coordinate = border.AutomationCoordinate;
+            var id = $"Cell_{CellAddress.NumberToColumnName(coordinate.Column)}{coordinate.Row}";
+            cells[id].GetBoundingRectangle().Should().Be(RenderedBounds(border),
+                "the accessible cell must follow the rendered right-to-left grid slot");
+        }
+    });
+
     [Fact]
     public Task HeaderMinimumLayoutChange_PublishesActualBoundsWithoutRebuildingTheSnapshot() => Run(window =>
     {

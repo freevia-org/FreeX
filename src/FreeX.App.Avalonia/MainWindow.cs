@@ -8118,10 +8118,12 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             var overflowExtentWidth = overflowExtent.Width;
             textHeight = overflowExtent.Height;
             var horizontalPadding = CellTextHorizontalPadding * zoomFactor;
-            var effectiveAlignment = CellTextOrientationLayoutPlanner.ResolveEffectiveHorizontalAlignment(
-                CellTextOrientationLayoutPlanner.ResolveGeneralValueAlignment(style?.HorizontalAlignment ?? CellHAlign.General, cell.RawValue),
-                isNumeric: false,
-                flowDirection == FlowDirection.RightToLeft);
+            var effectiveAlignment = ToWorksheetCoordinateAlignment(
+                CellTextOrientationLayoutPlanner.ResolveEffectiveHorizontalAlignment(
+                    CellTextOrientationLayoutPlanner.ResolveGeneralValueAlignment(style?.HorizontalAlignment ?? CellHAlign.General, cell.RawValue),
+                    isNumeric: false,
+                    flowDirection == FlowDirection.RightToLeft),
+                _session.ActiveSheet.IsRightToLeft);
             var indent = GetCellIndentPadding(style, effectiveAlignment) * zoomFactor;
             var textLeft = effectiveAlignment switch
             {
@@ -9770,6 +9772,16 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             GridSelectionBorderEdge.Right => ExcelWorksheetNavigationKey.Right,
             _ => ExcelWorksheetNavigationKey.Other,
         };
+        // The outline and its hit test use logical grid coordinates. On an RTL
+        // sheet the navigation planner converts physical arrow keys to column
+        // steps, so translate the logical edge before checking locked cells.
+        if (sheet.IsRightToLeft)
+            direction = direction switch
+            {
+                ExcelWorksheetNavigationKey.Left => ExcelWorksheetNavigationKey.Right,
+                ExcelWorksheetNavigationKey.Right => ExcelWorksheetNavigationKey.Left,
+                _ => direction,
+            };
         // Border double-click uses the same protected-sheet navigation rules as Ctrl+Arrow.
         var selectable = ExcelWorksheetNavigationPlanner.ResolveProtectedSheetTarget(
             _session.Workbook, sheet, target, direction, extend);
@@ -11522,7 +11534,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         if (_session.Workbook.GetSheet(current.Sheet) is { IsProtected: true } sheet)
         {
             var selectable = ExcelWorksheetNavigationPlanner.ResolveProtectedSheetTarget(
-                _session.Workbook, sheet, target, ToWorksheetNavigationKey(key), shiftHeld);
+                _session.Workbook, sheet, target, ToWorksheetNavigationKey(key), shiftHeld, AfterEnterDirection);
             if (selectable is not { } resolved)
                 return;
             target = resolved;
@@ -27584,6 +27596,9 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         var initialRule = activeRule is not null && activeTypeChoice is not null
             ? DataValidationService.RebaseRule(activeRule, selectionAnchorRange, _session.ActiveSheet.Name)
             : DataValidationDialogPlanner.CreateDefaultRule(initialType, _session.SelectedRange);
+        var existingListSource = activeRule?.Type == DvType.List
+            ? DataValidationDialogPlanner.FormatFormula1ForEditor(DvType.List, initialRule.Formula1)
+            : null;
 
         // Native/passthrough data captured from the rule being edited (e.g. x14 extLst flag and
         // unmodeled attributes/child XML preserved on load). The dialog's UI controls have no
@@ -27993,6 +28008,17 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 await AvaloniaUserMessageDialog.ShowWarningAsync(dialog, messageError.Message, dialog.Title ?? string.Empty);
                 box.Focus();
                 box.SelectAll();
+                return;
+            }
+
+            if (DataValidationDialogPlanner.ExceedsInlineListSourceLimit(type, formula1Box.Text, existingListSource))
+            {
+                if (validationTabStrip is not null)
+                    validationTabStrip.SelectedIndex = 0;
+                await AvaloniaUserMessageDialog.ShowWarningAsync(
+                    dialog, UiText.Get("DataValidation_InlineListSourceTooLong"), dialog.Title ?? string.Empty);
+                formula1Box.Focus();
+                formula1Box.SelectAll();
                 return;
             }
 
@@ -31808,7 +31834,8 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 sheet,
                 navigationTarget,
                 navigationKey,
-                navigationModifiers.HasFlag(FreeKeyModifiers.Shift));
+                navigationModifiers.HasFlag(FreeKeyModifiers.Shift),
+                AfterEnterDirection);
             if (adjustedTarget is null)
             {
                 // No selectable cell exists further in this direction (e.g. every remaining cell

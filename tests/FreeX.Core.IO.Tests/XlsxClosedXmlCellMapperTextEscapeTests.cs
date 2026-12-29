@@ -10,6 +10,18 @@ namespace FreeX.Core.IO.Tests;
 public sealed class XlsxClosedXmlCellMapperTextEscapeTests
 {
     [Theory]
+    [InlineData("_xD83C__xDF89_", "🎉")]
+    [InlineData("_x005F_x0041_", "_x0041_")]
+    public void EmptyFormulaContinuation_LoadsDecodedCachedText(string cachedValue, string expected)
+    {
+        using var stream = new MemoryStream(BuildPackage(cachedValue, emptyFormula: true));
+        var workbook = new XlsxFileAdapter().Load(stream);
+
+        workbook.Sheets[0].GetCell(2, 1)!.Value.Should().BeOfType<TextValue>()
+            .Which.Value.Should().Be(expected);
+    }
+
+    [Theory]
     [InlineData("_xD83C__xDF89_")]
     [InlineData("literal _xD83C_ and 🎉")]
     public void LiteralSurrogateLookingText_SurvivesWorkbookRoundTrip(string original)
@@ -88,7 +100,7 @@ public sealed class XlsxClosedXmlCellMapperTextEscapeTests
         return new XLWorkbook(new MemoryStream(bytes));
     }
 
-    private static byte[] BuildPackage(string cachedValueXmlText)
+    private static byte[] BuildPackage(string cachedValueXmlText, bool emptyFormula = false)
     {
         var stream = new MemoryStream();
         using (var archive = new ZipArchive(stream, ZipArchiveMode.Create, leaveOpen: true))
@@ -124,9 +136,12 @@ public sealed class XlsxClosedXmlCellMapperTextEscapeTests
                 "<sheets><sheet name=\"S\" sheetId=\"1\" r:id=\"rId1\"/></sheets></workbook>");
             Add("xl/worksheets/sheet1.xml",
                 "<?xml version=\"1.0\" encoding=\"UTF-8\"?>" +
-                "<worksheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><sheetData><row r=\"1\">" +
-                $"<c r=\"A1\" t=\"str\"><f>\"x\"</f><v>{cachedValueXmlText}</v></c>" +
-                "</row></sheetData></worksheet>");
+                "<worksheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><sheetData>" +
+                (emptyFormula
+                    ? "<row r=\"1\"><c r=\"A1\"><f t=\"array\" ref=\"A1:A2\">1</f><v>1</v></c></row>" +
+                      $"<row r=\"2\"><c r=\"A2\" t=\"str\"><f ca=\"1\"/><v>{cachedValueXmlText}</v></c></row>"
+                    : $"<row r=\"1\"><c r=\"A1\" t=\"str\"><f>\"x\"</f><v>{cachedValueXmlText}</v></c></row>") +
+                "</sheetData></worksheet>");
         }
 
         return stream.ToArray();

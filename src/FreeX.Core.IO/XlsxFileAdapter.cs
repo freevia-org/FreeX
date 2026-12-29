@@ -749,7 +749,7 @@ public sealed partial class XlsxFileAdapter : IFileAdapter, IWarningCollectingFi
                         // (ExpressionParseException: "Unexpected token EofSymbolId"). Read the cached
                         // <v> directly instead — this also correctly yields BlankValue when the marker
                         // carries no cached value at all (e.g. a blank last spill member).
-                        v = XlsxClosedXmlCellMapper.MapValue(xlCell.CachedValue, workbook.Uses1904DateSystem);
+                        v = XlsxClosedXmlCellMapper.MapCachedFormulaValue(xlCell, workbook.Uses1904DateSystem);
                     }
                     else
                     {

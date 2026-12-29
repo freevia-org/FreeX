@@ -281,6 +281,7 @@ internal sealed partial class PaginatedEditorPanel : ScrollViewer, IExternalEdit
         // printing (segmentPaginations requested) keeps the print clone it draws from.
         int[] assignment;
         int pageCount;
+        StyleReferencePageSpan[]? printStyleSpans = null;
         PagedLayoutSession.LayoutRun? layoutRun = null;
         try
         {
@@ -293,7 +294,9 @@ internal sealed partial class PaginatedEditorPanel : ScrollViewer, IExternalEdit
             }
             else
             {
-                assignment = PaginationEngine.ComputeBlockPageAssignment(sourceEditor, out totalPageCount, segmentPaginations);
+                printStyleSpans = Enumerable.Repeat(new StyleReferencePageSpan(-1, -1), model.Blocks.Count).ToArray();
+                assignment = PaginationEngine.ComputeBlockPageAssignment(sourceEditor, out totalPageCount, segmentPaginations,
+                    blockPageSpans: printStyleSpans);
             }
             pageCount = assignment.Length > 0 ? assignment.Max() + 1 : 1;
             // A final block that runs on past the page it starts on still owns those physical pages.
@@ -367,6 +370,12 @@ internal sealed partial class PaginatedEditorPanel : ScrollViewer, IExternalEdit
                     ? physicalPageIndex
                     : HeaderFooterPagePlanner.UnassignedBlockPageIndex)
             .ToArray();
+        // Print spans come from the same segment flows that the print paginator draws.
+        var styleSpans = printStyleSpans is null
+            ? BuildStyleReferenceSpans(model, physicalAssignments, pagePlan, bodyToPhysicalPage)
+            : printStyleSpans.Select((span, i) => new StyleReferencePageSpan(
+                span.FirstPage >= 0 && bodyToPhysicalPage.TryGetValue(span.FirstPage, out var first) ? first : physicalAssignments[i],
+                span.LastPage >= 0 && bodyToPhysicalPage.TryGetValue(span.LastPage, out var last) ? last : physicalAssignments[i])).ToArray();
         var physicalPageSections = physicalPages.Select(page => page.PageSection).ToList();
         var pageNumberDisplay = PageNumberFormatDialogPlanner.BuildDisplayPlans(
             physicalPageSections,
@@ -429,7 +438,7 @@ internal sealed partial class PaginatedEditorPanel : ScrollViewer, IExternalEdit
                 endnoteIds: hasEndnotes && !requiresDedicatedEndnotePage && bodyPageIndex == pageCount - 1
                     ? endnoteIds
                     : null,
-                blockPageIndices: physicalAssignments);
+                blockPageIndices: physicalAssignments, blockPageSpans: styleSpans);
             if (pagePlan is not null)
             {
                 box.ModelKey = BoxKey(
@@ -2527,6 +2536,7 @@ internal sealed partial class PaginatedEditorPanel : ScrollViewer, IExternalEdit
                 ? (requiresDedicatedEndnotePage ? pageCount + 1 : pageCount)
                 : EstimateTotalPages(bodyPages, plan.Ranges[bodyPages].Start, model.Blocks.Count);
             var pageToSection = HeaderFooterPagePlanner.MapPagesToSections(model, assignment, pageCount);
+            var styleSpans = BuildStyleReferenceSpans(model, assignment, complete ? plan : null);
             var pageNumberDisplay = PageNumberFormatDialogPlanner.BuildDisplayPlans(pageToSection, model, assignment);
             var differentOddEvenPages = HeaderFooterPagePlanner.UsesDifferentOddEvenPages(model);
 
@@ -2627,7 +2637,7 @@ internal sealed partial class PaginatedEditorPanel : ScrollViewer, IExternalEdit
                         if (realized)
                             HookHeaderFooter(kept);
                     }
-                    kept.UpdateStyleReferencePages(assignment);
+                    kept.UpdateStyleReferencePages(assignment, styleSpans);
                     newBoxes.Add(kept);
                     continue;
                 }
@@ -2647,7 +2657,7 @@ internal sealed partial class PaginatedEditorPanel : ScrollViewer, IExternalEdit
                         ? endnoteIds
                         : null,
                     deferChrome: _progressive && !ShouldRealizeOnBuild(i, totalBoxCount),
-                    blockPageIndices: assignment)
+                    blockPageIndices: assignment, blockPageSpans: styleSpans)
                 {
                     ModelKey = keys[i],
                     ModelStart = plan.Ranges[i].Start,
@@ -3844,6 +3854,30 @@ internal sealed partial class PaginatedEditorPanel : ScrollViewer, IExternalEdit
     }
 
     // ── W9: page plans by render unit ─────────────────────────────────────────────────────────────
+
+    /// <summary>Extend paragraph starts only at observed interior paragraph cuts. Tables retain their start page.</summary>
+    internal static StyleReferencePageSpan[] BuildStyleReferenceSpans(
+        TextDocument model, IReadOnlyList<int> starts, PagePlan? plan,
+        IReadOnlyDictionary<int, int>? bodyToPhysicalPage = null)
+    {
+        var spans = starts.Select(page => new StyleReferencePageSpan(page, page)).ToArray();
+        if (plan?.Starts is not { } cuts)
+            return spans;
+
+        for (var page = 0; page < cuts.Length; page++)
+        {
+            if (cuts[page] is not { IsMid: true } cut || cut.ModelBlock < 0 || cut.ModelBlock >= spans.Length
+                || model.Blocks[cut.ModelBlock] is not FreeW.Core.Model.Paragraph)
+                continue;
+            var physical = bodyToPhysicalPage is null ? page
+                : bodyToPhysicalPage.TryGetValue(page, out var mapped) ? mapped : -1;
+            var span = spans[cut.ModelBlock];
+            if (span.FirstPage >= 0 && physical >= span.FirstPage)
+                spans[cut.ModelBlock] = span with { LastPage = Math.Max(span.LastPage, physical) };
+        }
+
+        return spans;
+    }
 
     /// <summary>Which render units (and so which model blocks) each body page shows.</summary>
     internal sealed record PagePlan(
