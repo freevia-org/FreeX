@@ -186,6 +186,7 @@ internal static class SmartArtRenderer
 
     private static Brush NodeFill(SmartArtNodeVisualPlan node)
     {
+        if (node.NoFill) return Brushes.Transparent;
         if (node.FillGradient is not { Kind: DrawingObjectFillKind.Gradient } gradient)
             return new SolidColorBrush(ParseHex(node.FillHex));
         var angle = gradient.GradientAngle / 60000d * Math.PI / 180;

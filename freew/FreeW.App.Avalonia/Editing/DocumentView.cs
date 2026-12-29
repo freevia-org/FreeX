@@ -7199,7 +7199,7 @@ public sealed partial class DocumentView : Control
 
             var node = smartArt.Nodes[nodeIndex];
             var nodeRect = PdfRect(sourceRect, xDip, yDip, widthDip, heightDip, pageTopDip, pageHeightPt);
-            var fill = ParseColor(node.FillHex);
+            var fill = node.NoFill ? (PdfColor?)null : ParseColor(node.FillHex);
             var stroke = node.BorderThickness > 0 ? ParseColor(node.BorderHex) : (PdfColor?)null;
             var strokeWidth = Math.Max(0.1, node.BorderThickness / PxPerPoint);
             var strokeDash = BuildPdfShapeDash(node.BorderDashStyle, strokeWidth);
@@ -38576,7 +38576,7 @@ public sealed partial class DocumentView : Control
     }
 
     private static IBrush SmartArtNodeFill(FloatingSmartArtData smartArt, int nodeIndex, SmartArtNodeVisualPlan? plan) =>
-        plan?.FillGradient is { } gradient
+        plan?.NoFill == true ? global::Avalonia.Media.Brushes.Transparent : plan?.FillGradient is { } gradient
             ? BuildWordArtGradientBrush(gradient)
             : new SolidColorBrush(plan is null ? SmartArtFillAt(smartArt, nodeIndex) : ToAvaloniaChartColor(plan.FillHex));
 
