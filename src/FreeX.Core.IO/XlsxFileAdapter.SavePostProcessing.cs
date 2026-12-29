@@ -754,8 +754,11 @@ public sealed partial class XlsxFileAdapter
         }
 
         foreach (var sheet in workbook.Sheets)
+        {
             foreach (var picture in sheet.Pictures)
                 XlsxPictureSnapshotSourceState.Capture(picture);
+            XlsxLoadedSheetLayout.RebaseLoadedRows(sheet);
+        }
 
         // The saver's last touches (dynamic-array markers, formula text ClosedXML could not parse,
         // defined names) go in before the snapshot is taken: the next save patches this snapshot, so

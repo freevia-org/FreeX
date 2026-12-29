@@ -39,6 +39,8 @@ public sealed class DeleteRowsCommand : IWorkbookCommand, IAffectedCellsCommand,
     private RowColumnMutationSnapshot? _mutationSnapshot;
     private List<Action>? _chartSeriesReferenceRestores;
     private List<KeyValuePair<uint, double>>? _rowHeightSnapshot;
+    private List<uint>? _autoFitRowsSnapshot;
+    private List<KeyValuePair<uint, uint>>? _deletedLoadedRowNumbers;
     // R136-io-worksheet-props-col-row-default-style-shift: see InsertRowsCommand's identical field
     // -- must shift/drop the same way RowHeights does on row delete.
     private List<KeyValuePair<uint, StyleId>>? _rowStyleSnapshot;
@@ -164,6 +166,13 @@ public sealed class DeleteRowsCommand : IWorkbookCommand, IAffectedCellsCommand,
 
         _rowHeightSnapshot = RowColumnShiftHelpers.CaptureDictionary(sheet.RowHeights);
         RowColumnShiftHelpers.ShiftIndexesDown(sheet.RowHeights, _startRow, _count);
+        // Which rows are auto-fitted, and which row of the file each row was, follow the rows.
+        _autoFitRowsSnapshot = RowColumnShiftHelpers.CaptureSet(sheet.AutoFitRowHeights);
+        RowColumnShiftHelpers.DeleteSetRangeAndShiftDown(sheet.AutoFitRowHeights, _startRow, _count);
+        _deletedLoadedRowNumbers = sheet.LoadedRowNumbers
+            .Where(entry => entry.Key >= _startRow && entry.Key < _startRow + _count)
+            .ToList();
+        RowColumnShiftHelpers.ShiftIndexesDown(sheet.LoadedRowNumbers, _startRow, _count);
 
         // R136-io-worksheet-props-col-row-default-style-shift: same key-space as RowHeights -- must
         // shift/drop entries the same way, or a row deleted (or lying after the deletion point)
@@ -428,6 +437,12 @@ public sealed class DeleteRowsCommand : IWorkbookCommand, IAffectedCellsCommand,
             sheet.SetCell(snapshot.ToAddress(sheet.Id), snapshot.ToCell());
 
         RowColumnShiftHelpers.RestoreDictionary(sheet.RowHeights, _rowHeightSnapshot);
+        RowColumnShiftHelpers.RestoreSet(sheet.AutoFitRowHeights, _autoFitRowsSnapshot);
+        // Shifted back rather than restored: a save in between makes the saved file what the
+        // numbers refer to (XlsxLoadedSheetLayout.RebaseLoadedRows), and a snapshot would undo that.
+        RowColumnShiftHelpers.ShiftIndexesUp(sheet.LoadedRowNumbers, _startRow, _count);
+        foreach (var (row, loadedRow) in _deletedLoadedRowNumbers ?? [])
+            sheet.LoadedRowNumbers[row] = loadedRow;
         RowColumnShiftHelpers.RestoreDictionary(sheet.RowStyles, _rowStyleSnapshot);
         RowColumnShiftHelpers.RestoreSet(sheet.HiddenRows, _hiddenRowsSnapshot);
         RowColumnShiftHelpers.RestoreSet(sheet.FilterHiddenRows, _filterHiddenRowsSnapshot);

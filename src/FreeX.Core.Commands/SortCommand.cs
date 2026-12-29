@@ -62,6 +62,8 @@ public sealed class SortCommand : IWorkbookCommand, IAffectedCellsCommand, IEsti
     private HashSet<CellAddress>? _shownCommentsSnapshot;
     private Dictionary<CellAddress, ThreadedComment>? _threadedCommentSnapshot;
     private Dictionary<uint, double>? _rowHeightSnapshot;
+    // The rows in range whose height Excel auto-fitted (Sheet.AutoFitRowHeights) before the sort.
+    private HashSet<uint>? _autoFitRowsSnapshot;
     // R136: a whole-row DEFAULT style (sheet.RowStyles, the <row s="..." customFormat="1"> banner
     // format that empty cells in that row inherit) belongs to the row's CONTENT, so it has to follow
     // the row to its new position exactly like RowHeights does. Left unpermuted it stays pinned to
@@ -341,6 +343,9 @@ public sealed class SortCommand : IWorkbookCommand, IAffectedCellsCommand, IEsti
         // Read current state and save snapshot. Redo replays Apply after Revert,
         // so the snapshot must describe the current pre-sort state each time.
         _rowHeightSnapshot = CaptureRowHeights(sheet, startRow, rowCount);
+        _autoFitRowsSnapshot = sheet.AutoFitRowHeights
+            .Where(row => row >= startRow && row < startRow + (uint)rowCount)
+            .ToHashSet();
         _rowStyleSnapshot = CaptureRowStyles(sheet, startRow, rowCount);
         _hiddenRowsSnapshot = CaptureHiddenRows(sheet, startRow, rowCount);
         _filterHiddenRowsSnapshot = CaptureFilterHiddenRows(sheet, startRow, rowCount);
@@ -500,9 +505,23 @@ public sealed class SortCommand : IWorkbookCommand, IAffectedCellsCommand, IEsti
         for (int ri = 0; ri < rowCount; ri++)
         {
             uint row = startRow + (uint)ri;
-            sheet.RowHeights.Remove(row);
-            if (finalRows[ri].HasRowHeight)
-                sheet.RowHeights[row] = finalRows[ri].RowHeight;
+            // Checked in Excel: a sort leaves a height the user set on its row, and the height
+            // Excel auto-fitted a row to goes with the row's contents (Excel fits the rows again).
+            // A row with a set height keeps it, whatever lands on it; any other row takes the
+            // auto-fitted height of the row whose contents land on it, or none.
+            var hasSetHeight = _rowHeightSnapshot is { } heights && heights.ContainsKey(row)
+                && _autoFitRowsSnapshot?.Contains(row) != true;
+            if (!hasSetHeight)
+            {
+                var origin = startRow + (uint)finalRows[ri].OriginalIndex;
+                sheet.RowHeights.Remove(row);
+                sheet.AutoFitRowHeights.Remove(row);
+                if (finalRows[ri].HasRowHeight && _autoFitRowsSnapshot?.Contains(origin) == true)
+                {
+                    sheet.RowHeights[row] = finalRows[ri].RowHeight;
+                    sheet.AutoFitRowHeights.Add(row);
+                }
+            }
             // Permuted from the pre-sort snapshot via OriginalIndex rather than carried in the row
             // tuple: the whole-row default style is keyed by row number in sheet.RowStyles, so the
             // row that MOVED here must bring its own banner format with it. _rowStyleSnapshot is
@@ -628,6 +647,7 @@ public sealed class SortCommand : IWorkbookCommand, IAffectedCellsCommand, IEsti
         int colCount)
     {
         _rowHeightSnapshot = null;
+        _autoFitRowsSnapshot = null;
         // Left-to-right sort permutes COLUMNS, so per-ROW state (heights, banner styles, hidden
         // flags) is untouched by it -- null here means Revert skips restoring what Apply never moved.
         _rowStyleSnapshot = null;
@@ -1400,6 +1420,12 @@ public sealed class SortCommand : IWorkbookCommand, IAffectedCellsCommand, IEsti
 
         foreach (var (row, height) in _rowHeightSnapshot)
             sheet.RowHeights[row] = height;
+
+        if (_autoFitRowsSnapshot is not null)
+        {
+            sheet.AutoFitRowHeights.RemoveWhere(row => row >= _range.Start.Row && row <= _range.End.Row);
+            sheet.AutoFitRowHeights.UnionWith(_autoFitRowsSnapshot);
+        }
     }
 
     private void RestoreRowStyles(Sheet sheet)

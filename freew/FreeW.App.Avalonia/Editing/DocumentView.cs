@@ -8262,8 +8262,7 @@ public sealed partial class DocumentView : Control
         double width,
         double height)
     {
-        if (fill.Kind != DrawingObjectFillKind.Gradient || fill.GradientStops.Count == 0
-            || fill.GradientStops.Any(stop => stop.Opacity != 1))
+        if (fill.Kind != DrawingObjectFillKind.Gradient || fill.GradientStops.Count == 0)
             return null;
 
         var angle = fill.GradientAngle / 60000.0 * Math.PI / 180.0;
@@ -8278,7 +8277,7 @@ public sealed partial class DocumentView : Control
         var stops = fill.GradientStops
             .Select(stop => new PdfGradientStop(
                 Math.Clamp(stop.Position / 100000.0, 0, 1),
-                ParseColor(stop.ColorHex)))
+                ParseColor(stop.ColorHex)) { Opacity = stop.Opacity })
             .ToArray();
         return new PdfLinearGradient(start.X, start.Y, end.X, end.Y, stops);
     }
@@ -10077,15 +10076,7 @@ public sealed partial class DocumentView : Control
         return index >= 0;
     }
 
-    private static bool HasNumericPagePicture(string instruction)
-    {
-        var tokens = instruction.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
-        for (var index = 0; index + 1 < tokens.Length; index++)
-            if (tokens[index] == @"\*" && tokens[index + 1] is
-                "ROMAN" or "roman" or "ALPHABETIC" or "alphabetic" or "Arabic" or "ARABIC")
-                return true;
-        return false;
-    }
+    private static bool HasNumericPagePicture(string instruction) => ComplexFieldEngine.HasIntegerFieldPicture(instruction);
 
     private static bool HasVisibleSectionPagesField(Paragraph paragraph) =>
         paragraph.Runs.Any(run =>

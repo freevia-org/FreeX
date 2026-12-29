@@ -212,17 +212,17 @@ public static class PdfRenderGeometry
 
         stops = gradient.Stops
             .Where(stop => IsFinite(stop.Position))
-            .Select(stop => new PdfGradientStop(Math.Clamp(stop.Position, 0.0, 1.0), stop.Color))
+            .Select(stop => stop with { Position = Math.Clamp(stop.Position, 0.0, 1.0), Opacity = NormalizeOpacity(stop.Opacity) })
             .OrderBy(stop => stop.Position)
             .ToArray();
         if (stops.Length == 0)
             return false;
         if (stops.Length == 1)
-            stops = [stops[0], new PdfGradientStop(1.0, stops[0].Color)];
+            stops = [stops[0], stops[0] with { Position = 1.0 }];
         if (stops[0].Position > 0.0)
-            stops = [new PdfGradientStop(0.0, stops[0].Color), .. stops];
+            stops = [stops[0] with { Position = 0.0 }, .. stops];
         if (stops[^1].Position < 1.0)
-            stops = [.. stops, new PdfGradientStop(1.0, stops[^1].Color)];
+            stops = [.. stops, stops[^1] with { Position = 1.0 }];
         return true;
     }
 

@@ -123,7 +123,7 @@ public sealed class LiveChartAxisNumberFormatTests
                 Series = [new ChartSeriesData { SeriesIndex = 0, Values = [1, 2] }],
                 PlotArea = new PlotRect(40, 20, 300, 180), TextMeasurer = new AvaloniaTextMeasurer()
             };
-            var projected = LiveChartAxisNumberFormatResolver.Apply(workbook, request);
+            var projected = LiveChartRangeDataLabelResolver.Apply(workbook, request, host.Id);
             Assert.Equal(new[] { "25%", "75%" }, projected.Categories);
             Assert.Equal("0%", projected.Chart.XAxisNumberFormatCode);
             Assert.Equal("0.000", chart.XAxisNumberFormatCode);
@@ -131,6 +131,41 @@ public sealed class LiveChartAxisNumberFormatTests
             Assert.Contains("25%", labels);
             data.GetCell(first.Row, first.Col)!.StyleId = workbook.RegisterStyle(new CellStyle { NumberFormat = "0.00" });
             Assert.Equal(new[] { "0.25", "0.75" }, LiveChartAxisNumberFormatResolver.Apply(workbook, request).Categories);
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task UnlinkedCategoryAxisUsesAuthoredFormatInsteadOfWorksheetFormat()
+    {
+        await Session.Dispatch(() =>
+        {
+            var workbook = new Workbook("Explicit category formats");
+            var host = workbook.AddSheet("Host");
+            var data = workbook.AddSheet("Data");
+            data.SetCell(new CellAddress(data.Id, 2, 1), new NumberValue(0.25));
+            data.SetCell(new CellAddress(data.Id, 3, 1), new TextValue("Other"));
+            data.SetCell(new CellAddress(data.Id, 4, 1), new NumberValue(0.75));
+            data.GetCell(2, 1)!.StyleId = workbook.RegisterStyle(new CellStyle { NumberFormat = "0%" });
+            var chart = new ChartModel
+            {
+                Type = ChartType.Column, DataRange = GridRange.Parse("A1:B4", host.Id),
+                XAxisNumberFormatSourceLinked = false, XAxisNumberFormatCode = "0.00",
+                VerbatimSeriesFormulas = [new(0, "Data!$B$2:$B$4", "Data!$A$2:$A$4", null)]
+            };
+            var request = new ChartLayoutRequest
+            {
+                Chart = chart, Categories = ["25%", "Other", "0.75"],
+                Series = [new ChartSeriesData { SeriesIndex = 0, Values = [1, 2, 3] }],
+                PlotArea = new PlotRect(40, 20, 500, 180), TextMeasurer = new AvaloniaTextMeasurer()
+            };
+            var projected = LiveChartRangeDataLabelResolver.Apply(workbook, request, host.Id);
+            Assert.Equal(new[] { "0.25", "Other", "0.75" }, projected.Categories);
+            Assert.Contains(ChartLayoutEngine.Layout(projected).CategoryAxis!.Ticks, tick => tick.Label == "0.25");
+            Assert.False(chart.XAxisNumberFormatSourceLinked);
+            chart.XAxisNumberFormatSourceLinked = true;
+            Assert.Equal(new[] { "25%", "Other", "75%" },
+                LiveChartAxisNumberFormatResolver.Apply(workbook, request).Categories);
+            Assert.Equal("0.00", chart.XAxisNumberFormatCode);
         }, CancellationToken.None);
     }
 

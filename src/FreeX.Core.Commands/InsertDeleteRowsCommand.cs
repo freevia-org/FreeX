@@ -31,6 +31,7 @@ public sealed class InsertRowsCommand : IWorkbookCommand, IAffectedCellsCommand,
     private RowColumnMutationSnapshot? _mutationSnapshot;
     private List<Action>? _chartSeriesReferenceRestores;
     private List<KeyValuePair<uint, double>>? _rowHeightSnapshot;
+    private List<uint>? _autoFitRowsSnapshot;
     // R136-io-worksheet-props-col-row-default-style-shift: sheet.RowStyles is keyed by the same
     // absolute row index as RowHeights and must shift the same way, or a whole-row default style
     // (e.g. a customFormat row's "s" style) is left painting the wrong row after an insert --
@@ -145,6 +146,10 @@ public sealed class InsertRowsCommand : IWorkbookCommand, IAffectedCellsCommand,
 
         _rowHeightSnapshot = RowColumnShiftHelpers.CaptureDictionary(sheet.RowHeights);
         RowColumnShiftHelpers.ShiftIndexesUp(sheet.RowHeights, _beforeRow, _count);
+        // Which rows are auto-fitted, and which row of the file each row was, follow the rows.
+        _autoFitRowsSnapshot = RowColumnShiftHelpers.CaptureSet(sheet.AutoFitRowHeights);
+        RowColumnShiftHelpers.ShiftSetUpFrom(sheet.AutoFitRowHeights, _beforeRow, _count);
+        RowColumnShiftHelpers.ShiftIndexesUp(sheet.LoadedRowNumbers, _beforeRow, _count);
 
         // R136-io-worksheet-props-col-row-default-style-shift: sheet.RowStyles is the same
         // absolute-row key space as RowHeights above -- re-key it in lockstep or the whole-row
@@ -468,6 +473,10 @@ public sealed class InsertRowsCommand : IWorkbookCommand, IAffectedCellsCommand,
         RowColumnShiftHelpers.ShiftRowSetDictionaryDownFrom(sheet.ColumnFilterOwnedRows, _beforeRow + _count, _count);
 
         RowColumnShiftHelpers.RestoreDictionary(sheet.RowHeights, _rowHeightSnapshot);
+        RowColumnShiftHelpers.RestoreSet(sheet.AutoFitRowHeights, _autoFitRowsSnapshot);
+        // Shifted back rather than restored: a save in between makes the saved file what the
+        // numbers refer to (XlsxLoadedSheetLayout.RebaseLoadedRows), and a snapshot would undo that.
+        RowColumnShiftHelpers.ShiftIndexesDown(sheet.LoadedRowNumbers, _beforeRow, _count);
         RowColumnShiftHelpers.RestoreDictionary(sheet.RowStyles, _rowStyleSnapshot);
         _mutationSnapshot.RestoreCommonState(ctx.Workbook, sheet, restoreRulesInPlace: true);
         sheet.SetPrintAreas(_printAreaSnapshot ?? []);

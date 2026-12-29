@@ -263,6 +263,22 @@ public sealed partial class Sheet
     public Dictionary<uint, double> RowHeights { get; } = [];
 
     /// <summary>
+    /// Rows whose <see cref="RowHeights"/> entry is the height Excel auto-fitted the row to (saved as
+    /// ht without customHeight, and fitted again when Excel opens the file), not one the user set.
+    /// Shifted by row inserts and deletes; a sort moves it with the row's contents, as it moves a
+    /// row's fitted height; setting a row's height takes the row out.
+    /// </summary>
+    public HashSet<uint> AutoFitRowHeights { get; } = [];
+
+    /// <summary>
+    /// For a sheet loaded from a file, the row number each row had in the file (current row →
+    /// loaded row), so a save keeps Excel's own row attributes (thickBot, ph, its auto-fitted ht)
+    /// on their row. Shifted by row inserts and deletes; a sort leaves it in place, as Excel leaves
+    /// row attributes in place when it sorts. Empty for a sheet not loaded from a file.
+    /// </summary>
+    public Dictionary<uint, uint> LoadedRowNumbers { get; } = [];
+
+    /// <summary>
     /// Whole-column default style (1-based column index → StyleId), from an XLSX <c>&lt;col
     /// style="..."&gt;</c> range. Formats every cell in that column that carries no explicit style
     /// of its own -- including still-empty cells -- and only applies as a fallback when the cell

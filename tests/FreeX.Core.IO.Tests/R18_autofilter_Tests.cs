@@ -85,6 +85,27 @@ public sealed class R18_autofilter_Tests
     }
 
     [Fact]
+    public void FilterValues_RoundTripOoxmlEscapesAsLiteralText()
+    {
+        XNamespace ns = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+        var source = XElement.Parse(
+            "<autoFilter xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\" ref=\"A1:A3\">" +
+            "<filterColumn colId=\"0\"><filters><filter val=\"_x005F_x0041_\"/>" +
+            "<filter val=\"a_x000D_b\"/></filters></filterColumn></autoFilter>");
+        var model = XlsxWorksheetAutoFilterXmlMapper.Read(source)!;
+        model.FilterColumns[0].Values.Should().Equal("_x0041_", "a\rb");
+
+        var workbook = new Workbook("test");
+        var sheet = workbook.AddSheet("Sheet1");
+        sheet.AutoFilter = model;
+        using var package = XlsxPackageTestHelper.SaveWorkbook(workbook);
+        var filters = XlsxPackageTestHelper.ReadWorksheetXml(package).Root!
+            .Element(ns + "autoFilter")!.Descendants(ns + "filter");
+        filters.Select(filter => filter.Attribute("val")!.Value)
+            .Should().Equal("_x005F_x0041_", "a_x000D_b");
+    }
+
+    [Fact]
     public void MaterializeFilters_TodayDynamicFilter_UsesTheCurrentDateWhenVisibilityIsAbsent()
     {
         var workbook = new Workbook("test");

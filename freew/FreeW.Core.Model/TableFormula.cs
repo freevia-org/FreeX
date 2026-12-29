@@ -30,8 +30,7 @@ public static class TableFormulaEvaluator
 {
     /// <summary>
     /// Evaluates a literal arithmetic expression outside table context. This is the shared calculation
-    /// path for Word's ordinary <c>{ = ... }</c> formula field; directional table references remain owned
-    /// by <see cref="Evaluate(Table,int,int,TableFormulaField)"/>.
+    /// path for ordinary arithmetic outside a table.
     /// </summary>
     public static string EvaluateLiteralExpression(string expression, string? numberFormat = null)
     {
@@ -63,6 +62,21 @@ public static class TableFormulaEvaluator
             return "!Syntax Error";
         }
         return Format(value, formula.NumberFormat);
+    }
+
+    internal static bool TryEvaluate(
+        Table table, int rowIndex, int columnIndex, TableFormulaField formula, out string result)
+    {
+        try
+        {
+            result = Format(EvaluateValue(table, rowIndex, columnIndex, formula.BareExpression), formula.NumberFormat);
+            return true;
+        }
+        catch (FormatException)
+        {
+            result = string.Empty;
+            return false;
+        }
     }
 
     /// <summary>
@@ -145,12 +159,19 @@ public static class TableFormulaEvaluator
                 return cached;
             var cell = projected.Cell;
             var formulas = cell.Paragraphs.SelectMany(p => p.Runs)
-                .Where(r => r.TableFormula is not null).Select(r => r.TableFormula!).ToList();
+                .Where(r => r.TableFormula is not null || r.ComplexField?.Keyword == "=").ToList();
             if (formulas.Count > 1)
                 throw new FormatException("Ambiguous formula cell.");
             double? value;
-            if (formulas.Count == 1)
-                value = EvaluateFormula(row, projected.StartColumn, formulas[0].BareExpression);
+            if (formulas.Count == 1 && formulas[0].ComplexField?.IsLocked != true)
+            {
+                var formula = formulas[0].TableFormula;
+                if (formula is null && formulas[0].ComplexField is { } field)
+                    ComplexFieldEngine.TryParseFormula(field, out formula);
+                if (formula is null)
+                    throw new FormatException("Unsupported formula field.");
+                value = EvaluateFormula(row, projected.StartColumn, formula.BareExpression);
+            }
             else
                 value = TryParseCellNumber(cell.PlainText, out var number) ? number : null;
             _cache[key] = value;
