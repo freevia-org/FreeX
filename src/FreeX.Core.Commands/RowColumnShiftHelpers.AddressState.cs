@@ -1590,6 +1590,9 @@ internal static partial class RowColumnShiftHelpers
 
             // Rewrite the LinkedCell and ListFillRange string references via the same
             // ShiftReference path used for pivot-cache source references (handles $A$5, Sheet1!$A$1, etc.).
+            if (!entry.Control.SizesWithCells)
+                KeepFormControlSize(entry.Anchor, entry.AnchorOffsets, ref newAnchor, ref newAnchorOffsets, shift);
+
             var newLinkedCell    = ShiftFormControlRef(entry.LinkedCell, shift);
             var newListFillRange = ShiftFormControlRef(entry.ListFillRange, shift);
 
@@ -1598,6 +1601,51 @@ internal static partial class RowColumnShiftHelpers
             entry.Control.LinkedCell    = newLinkedCell;
             entry.Control.ListFillRange = newListFillRange;
             sheet.FormControls.Add(entry.Control);
+        }
+    }
+
+    /// <summary>
+    /// Checked in Excel: a control set to "move but don't size with cells" (Excel's default for the
+    /// controls it draws) keeps its size when rows or columns are inserted or deleted inside it, so
+    /// its far edge stays where it was instead of following the inserted cells. Only a shift that
+    /// starts strictly inside the control's span is affected; one at or before its first cell moves
+    /// it whole, and one past its far edge leaves it alone. Like <see cref="ResizeSpanForShift"/>,
+    /// this assumes the inserted cells are the size of the ones they push past the edge.
+    /// </summary>
+    private static void KeepFormControlSize(
+        GridRange? oldAnchor,
+        DrawingAnchorRange? oldOffsets,
+        ref GridRange? newAnchor,
+        ref DrawingAnchorRange? newOffsets,
+        AddressShift shift)
+    {
+        var rows = shift.Axis == AddressShiftAxis.Rows;
+        if (oldAnchor is { } anchor && newAnchor is { } shifted)
+        {
+            var (first, last) = rows ? (anchor.Start.Row, anchor.End.Row) : (anchor.Start.Col, anchor.End.Col);
+            if (shift.Start > first && shift.Start <= last)
+            {
+                newAnchor = new GridRange(
+                    shifted.Start,
+                    rows
+                        ? new CellAddress(shifted.End.Sheet, anchor.End.Row, shifted.End.Col)
+                        : new CellAddress(shifted.End.Sheet, shifted.End.Row, anchor.End.Col));
+            }
+        }
+
+        if (oldOffsets is { } offsets && newOffsets is { } shiftedOffsets)
+        {
+            // DrawingAnchorRange cells are 0-based; the shift's start is 1-based.
+            var (first, last) = rows ? (offsets.From.Row + 1, offsets.To.Row + 1) : (offsets.From.Column + 1, offsets.To.Column + 1);
+            if (shift.Start > first && shift.Start <= last)
+            {
+                newOffsets = shiftedOffsets with
+                {
+                    To = rows
+                        ? shiftedOffsets.To with { Row = offsets.To.Row }
+                        : shiftedOffsets.To with { Column = offsets.To.Column },
+                };
+            }
         }
     }
 
