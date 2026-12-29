@@ -4105,7 +4105,7 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
         var animX = new DoubleAnimationUsingKeyFrames { BeginTime = delay, Duration = duration };
         var animY = new DoubleAnimationUsingKeyFrames { BeginTime = delay, Duration = duration };
 
-        foreach (var frame in plan.MotionKeyFrames)
+        foreach (var frame in SlideShowMotionPathTimingPlanner.Build(plan))
         {
             double dxDip = frame.OffsetXFactor * slideW;
             double dyDip = frame.OffsetYFactor * slideH;
