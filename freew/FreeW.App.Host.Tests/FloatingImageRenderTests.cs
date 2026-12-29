@@ -584,6 +584,35 @@ public sealed class FloatingImageRenderTests
     }
 
     [StaFact]
+    public void ParagraphAnchoredTightWrap_ReservesContourEnvelopeAndAuthoredDistances()
+    {
+        var image = new InlineImage(MinimalPng(), 75, 75)
+        {
+            Wrapping = ImageWrapping.Tight,
+            HorizontalOffsetPt = 30,
+            VerticalOffsetPt = 45,
+            WrapPolygon = new FloatingWrapPolygon([new(5400, 0), new(16200, 0), new(10800, 21600)], true),
+            WrapSpacing = new(new FloatingWrapDistances(10 * 9525, 5 * 9525, 20 * 9525, 7 * 9525))
+        };
+        var doc = TextDocument.CreateEmpty();
+        doc.Blocks.Clear();
+        var paragraph = new Paragraph();
+        paragraph.Runs.Add(new Run("Text beside the drawing"));
+        paragraph.Runs.Add(Run.FromImage(image));
+        doc.Blocks.Add(paragraph);
+        var view = new DocumentView();
+        view.LoadModel(doc);
+        var figure = RenderedParagraph(view).Inlines.OfType<Figure>().Single();
+        figure.HorizontalOffset.Should().BeApproximately(55, 0.01);
+        figure.VerticalOffset.Should().BeApproximately(55, 0.01);
+        figure.Width.Value.Should().BeApproximately(80, 0.01);
+        figure.Height.Value.Should().BeApproximately(112, 0.01);
+        view.CommitToModel();
+        ((Paragraph)view.Model.Blocks[0]).Runs.Single(r => r.Image is not null).Image!.WrapSpacing
+            .Should().Be(image.WrapSpacing);
+    }
+
+    [StaFact]
     public void ParagraphAnchoredWrapObjects_ExcludeTextAtTheirAuthoredOffsetInsteadOfAtTheAnchorRun()
     {
         // drawing-objects-complex / object-format: several paragraph-anchored wrapping objects in one

@@ -5925,6 +5925,7 @@ public static partial class DocxReader
         placement.Wrapping = ReadWrapping(anchor);
         placement.WrapTextSide = ReadWrapTextSide(anchor);
         placement.WrapPolygon = ReadWrapPolygon(anchor);
+        placement.WrapSpacing = ReadWrapSpacing(anchor);
 
         if (anchor.Attribute("relativeHeight")?.Value is { } relH
             && int.TryParse(relH, NumberStyles.Integer, CultureInfo.InvariantCulture, out var zOrder))
@@ -5944,6 +5945,7 @@ public static partial class DocxReader
         image.Wrapping = ReadWrapping(anchor);
         image.WrapTextSide = ReadWrapTextSide(anchor);
         image.WrapPolygon = ReadWrapPolygon(anchor);
+        image.WrapSpacing = ReadWrapSpacing(anchor);
 
         // Z-order: relativeHeight is an integer on wp:anchor; default 0 when absent or unparseable.
         if (anchor.Attribute("relativeHeight")?.Value is { } relH
@@ -6283,6 +6285,23 @@ public static partial class DocxReader
         // wp:wrapNone (or an unexpected/missing wrap) is a front/behind image, disambiguated by @behindDoc.
         var behindDoc = anchor.Attribute("behindDoc")?.Value;
         return OoxmlBooleanLexical.IsTrue(behindDoc) ? ImageWrapping.Behind : ImageWrapping.InFront;
+    }
+
+    private static FloatingWrapSpacing? ReadWrapSpacing(XElement anchor)
+    {
+        var wrap = anchor.Element(Wp + "wrapTight") ?? anchor.Element(Wp + "wrapThrough");
+        if (wrap is null)
+            return null;
+
+        static uint? Distance(XElement element, string name) =>
+            uint.TryParse(element.Attribute(name)?.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var value)
+                ? value : null;
+
+        var anchorDistances = new FloatingWrapDistances(Distance(anchor, "distL"), Distance(anchor, "distT"),
+            Distance(anchor, "distR"), Distance(anchor, "distB"));
+        var wrapDistances = new FloatingWrapDistances(Left: Distance(wrap, "distL"), Right: Distance(wrap, "distR"));
+        return new FloatingWrapSpacing(anchorDistances,
+            wrapDistances.Left is null && wrapDistances.Right is null ? null : wrapDistances);
     }
 
     private static FloatingWrapPolygon? ReadWrapPolygon(XElement anchor)
