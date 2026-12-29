@@ -206,7 +206,7 @@ public static partial class BuiltInFunctions
 
     private static ScalarValue ModeSngl(IReadOnlyList<ScalarValue> args, IEvalContext ctx)
     {
-        var (nums, err) = CollectNumbers(args);
+        var (nums, err) = CollectModeNumbers(args);
         if (err is not null) return err;
 
         var freq = new Dictionary<double, int>();
@@ -224,6 +224,11 @@ public static partial class BuiltInFunctions
             if (freq[key] == maxFreq) return NumberResult(key);
         return ErrorValue.NA;
     }
+
+    // MODE also ignores text and logical values supplied directly. Other statistical
+    // aggregates coerce them, so keep this policy local to the MODE family.
+    private static (List<double>? Nums, ErrorValue? Error) CollectModeNumbers(IReadOnlyList<ScalarValue> args) =>
+        CollectNumbers(args.Where(arg => arg is not (BoolValue or TextValue or DirectTextLiteralValue)).ToArray());
 
     private static ScalarValue PercentrankInc(IReadOnlyList<ScalarValue> args, IEvalContext ctx)
     {
