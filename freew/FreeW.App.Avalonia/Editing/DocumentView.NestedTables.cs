@@ -432,14 +432,14 @@ public sealed partial class DocumentView
         foreach (var item in items)
         {
             var run = paragraph.Runs[item.RunIndex];
-            if (run.FieldKind != RunFieldKind.None
-                || run.ComplexField is not null || run.FootnoteId is not null || run.EndnoteId is not null)
+            if (run.FieldKind != RunFieldKind.None || run.ComplexField is not null)
                 return null;
             var format = ResolveCellRunFmt(run, paragraph, false, tableStyle);
             LinkInfo? link = !string.IsNullOrEmpty(run.HyperlinkUrl) || !string.IsNullOrEmpty(run.HyperlinkAnchor)
                 ? new LinkInfo(run.HyperlinkUrl, run.HyperlinkAnchor, run.HyperlinkTooltip) : null;
             cells[index++] = new Cell(item.Ch, format, CommentId: run.CommentId, Revision: run.Revision,
-                RevisionAuthor: run.RevisionAuthor, Link: link, FormatRevision: run.FormatRevision);
+                RevisionAuthor: run.RevisionAuthor, Link: link, FormatRevision: run.FormatRevision,
+                FootnoteId: run.FootnoteId, EndnoteId: run.EndnoteId);
         }
         if (!CanShapeBidi(cells, 0, cells.Length, rtl))
             return null;
