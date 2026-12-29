@@ -902,22 +902,24 @@ internal static class XlsxCustomViewMapper
     private static IReadOnlyList<uint> ReadPageBreaks(XElement? parent, XNamespace ns, uint max) =>
         parent?.Elements(ns + "brk")
             .Where(item => XlsxXmlAttributeReader.ReadBoolAttribute(item, "man"))
-            .Select(item => XlsxWorksheetPageBreakIdReader.TryReadSupportedId(item, max, out var id) ? id : 0)
-            .Where(id => id != 0).Distinct().OrderBy(id => id).ToArray() ?? [];
+            .Select(item => XlsxWorksheetPageBreakIdReader.TryReadSupportedId(item, max, out var id) && id < max
+                ? XlsxWorksheetPageBreakIdReader.ToModel(id)
+                : 0)
+            .Where(modelBreak => modelBreak != 0).Distinct().OrderBy(modelBreak => modelBreak).ToArray() ?? [];
 
     private static XElement? ToPageBreaksXml(XNamespace ns, string name, IReadOnlyList<uint> breaks,
         WorksheetPageBreaksMetadataModel? metadata, uint max, uint spanMax)
     {
-        var valid = breaks.Where(id => XlsxWorksheetPageBreakIdReader.IsSupported(id, max)).Distinct().OrderBy(id => id).ToArray();
+        var valid = breaks.Where(modelBreak => XlsxWorksheetPageBreakIdReader.IsSupportedModelBreak(modelBreak, max)).Distinct().OrderBy(modelBreak => modelBreak).ToArray();
         if (valid.Length == 0 && metadata is null) return null;
         var element = new XElement(ns + name,
             new XAttribute("count", valid.Length), new XAttribute("manualBreakCount", valid.Length));
         XlsxWorksheetNativeMetadataHelpers.ApplyNativeAttributes(element, metadata?.NativeAttributes, ["count", "manualBreakCount"]);
-        foreach (var id in valid)
+        foreach (var modelBreak in valid)
         {
-            var child = new XElement(ns + "brk", new XAttribute("id", id),
+            var child = new XElement(ns + "brk", new XAttribute("id", XlsxWorksheetPageBreakIdReader.ToId(modelBreak)),
                 new XAttribute("max", spanMax), new XAttribute("man", "1"));
-            if (metadata?.BreakNativeAttributes.TryGetValue(id, out var attrs) is true)
+            if (metadata?.BreakNativeAttributes.TryGetValue(modelBreak, out var attrs) is true)
                 XlsxWorksheetNativeMetadataHelpers.ApplyNativeAttributes(child, attrs, ["id", "man"]);
             element.Add(child);
         }

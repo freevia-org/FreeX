@@ -10,14 +10,18 @@ internal static partial class XlsxWorksheetMetadataPreserver
 {
     // Worksheet page break, calculation, phonetic, and custom-property native metadata preservation.
     //
-    // Include breaks after the first row or column (id=1), which the model and metadata writer both support.
+    // The brk ids of the model's breaks (see XlsxWorksheetPageBreakIdReader.ToId), including a break
+    // after the first row or column (id=1).
     private static HashSet<uint> GetModeledWorksheetBreakIds(Workbook workbook, string sheetName, bool rowBreaks)
     {
         var sheet = workbook.GetSheet(sheetName);
         if (sheet is null)
             return [];
 
-        return (rowBreaks ? sheet.RowPageBreaks : sheet.ColumnPageBreaks).ToHashSet();
+        return (rowBreaks ? sheet.RowPageBreaks : sheet.ColumnPageBreaks)
+            .Where(modelBreak => modelBreak >= 2)
+            .Select(XlsxWorksheetPageBreakIdReader.ToId)
+            .ToHashSet();
     }
 
     // Unaddressable ids cannot be removed through the model and are retained from the source.

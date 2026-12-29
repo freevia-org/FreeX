@@ -2215,22 +2215,23 @@ public partial class XlsxCorpusRunnerTests
 
     private static void AssertWorksheetPageBreaksModel(Sheet sheet, string because)
     {
-        sheet.RowPageBreaks.Should().ContainSingle(because).Which.Should().Be(20u, because);
-        sheet.ColumnPageBreaks.Should().ContainSingle(because).Which.Should().Be(5u, because);
+        // The fixture's brk ids 20 and 5 are the breaks above row 21 and column F.
+        sheet.RowPageBreaks.Should().ContainSingle(because).Which.Should().Be(21u, because);
+        sheet.ColumnPageBreaks.Should().ContainSingle(because).Which.Should().Be(6u, because);
 
         sheet.RowPageBreaksMetadata.Should().NotBeNull(because);
         sheet.RowPageBreaksMetadata!.NativeAttributes.Should().Contain("manualBreakCount", "1", because);
-        sheet.RowPageBreaksMetadata.BreakNativeAttributes.Should().ContainKey(20u, because);
-        sheet.RowPageBreaksMetadata.BreakNativeAttributes[20u].Should().Contain("max", "16383", because);
-        sheet.RowPageBreaksMetadata.BreakNativeAttributes[20u].Should().Contain("man", "1", because);
-        sheet.RowPageBreaksMetadata.BreakNativeAttributes[20u].Should().Contain("pt", "1", because);
+        sheet.RowPageBreaksMetadata.BreakNativeAttributes.Should().ContainKey(21u, because);
+        sheet.RowPageBreaksMetadata.BreakNativeAttributes[21u].Should().Contain("max", "16383", because);
+        sheet.RowPageBreaksMetadata.BreakNativeAttributes[21u].Should().Contain("man", "1", because);
+        sheet.RowPageBreaksMetadata.BreakNativeAttributes[21u].Should().Contain("pt", "1", because);
 
         sheet.ColumnPageBreaksMetadata.Should().NotBeNull(because);
         sheet.ColumnPageBreaksMetadata!.NativeAttributes.Should().Contain("manualBreakCount", "1", because);
-        sheet.ColumnPageBreaksMetadata.BreakNativeAttributes.Should().ContainKey(5u, because);
-        sheet.ColumnPageBreaksMetadata.BreakNativeAttributes[5u].Should().Contain("max", "1048575", because);
-        sheet.ColumnPageBreaksMetadata.BreakNativeAttributes[5u].Should().Contain("man", "1", because);
-        sheet.ColumnPageBreaksMetadata.BreakNativeAttributes[5u].Should().Contain("pt", "1", because);
+        sheet.ColumnPageBreaksMetadata.BreakNativeAttributes.Should().ContainKey(6u, because);
+        sheet.ColumnPageBreaksMetadata.BreakNativeAttributes[6u].Should().Contain("max", "1048575", because);
+        sheet.ColumnPageBreaksMetadata.BreakNativeAttributes[6u].Should().Contain("man", "1", because);
+        sheet.ColumnPageBreaksMetadata.BreakNativeAttributes[6u].Should().Contain("pt", "1", because);
     }
 
     private static void AssertWorksheetPrintOptions(Stream package, string because)
