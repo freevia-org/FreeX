@@ -82,11 +82,8 @@ internal static class XlsxDataValidationClosedXmlMapper
                     if (raw.StartsWith('"') && raw.EndsWith('"') && raw.Length > 1)
                     {
                         // Inline literal list, e.g. <formula1>"Yes,No,Maybe"</formula1>.
-                        // Retain quotes when the first item starts with the formula marker.
-                        var literal = raw.Substring(1, raw.Length - 2).Replace("\"\"", "\"");
-                        // Keep the OOXML quotes for a literal beginning with '='. An unquoted
-                        // leading '=' is the in-memory marker for a formula-backed list.
-                        dv.Formula1 = literal.StartsWith('=') ? raw : literal;
+                        // Retain the wrapper when it distinguishes a literal from a formula or escaped quotes.
+                        dv.Formula1 = DecodeImportedListLiteral(raw);
                     }
                     else if (raw.Length == 0)
                     {
@@ -241,6 +238,15 @@ internal static class XlsxDataValidationClosedXmlMapper
                 warnings?.Add($"[data-validation] Data validation rule for range '{rangeDesc}' on sheet '{sheet.Name}' could not be saved and was skipped.");
             }
         }
+    }
+
+    internal static string DecodeImportedListLiteral(string raw)
+    {
+        var literal = raw.Substring(1, raw.Length - 2).Replace("\"\"", "\"", StringComparison.Ordinal);
+        // Keep the OOXML wrapper when an unquoted item would look like a formula or a
+        // quoted item delimiter. Quotes within ordinary text remain decoded in the model.
+        return literal.TrimStart().StartsWith('=') || literal.Split(',').Any(item => item.TrimStart().StartsWith('"'))
+            ? raw : literal;
     }
 
     internal static string NormalizeListFormulaForSave(string formula)

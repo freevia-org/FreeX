@@ -127,9 +127,10 @@ public static partial class DataValidationService
 
     private static IReadOnlyList<string> ParseInlineListItems(string text)
     {
-        // A quoted OOXML list starting with '=' is retained as a quoted literal on
-        // import so it cannot be mistaken for the in-memory formula marker.
-        if (text.Length >= 3 && text.StartsWith("\"=", StringComparison.Ordinal) && text.EndsWith('"'))
+        // Imported OOXML literals retain their wrapper when the first item starts with '='
+        // or the list contains escaped quotes. Decode the wrapper before splitting items.
+        if (text.Length >= 3 && text[0] == '"' && text[^1] == '"' &&
+            (text[1..^1].TrimStart().StartsWith('=') || text[1..^1].Contains("\"\"", StringComparison.Ordinal)))
             return text[1..^1].Split(',').Select(item => item.Replace("\"\"", "\"", StringComparison.Ordinal).Trim()).ToArray();
 
         var items = new List<string>();
@@ -141,6 +142,14 @@ public static partial class DataValidationService
             var ch = text[i];
             if (ch == '"')
             {
+                // A quote within ordinary item text is literal. Only a quote at the
+                // start of an item opens a quoted item in the editable representation.
+                if (!inQuotes && current.ToString().Any(c => !char.IsWhiteSpace(c)))
+                {
+                    current.Append(ch);
+                    continue;
+                }
+
                 if (inQuotes && i + 1 < text.Length && text[i + 1] == '"')
                 {
                     current.Append('"');
