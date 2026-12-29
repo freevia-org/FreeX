@@ -41,6 +41,19 @@ public sealed class ImportedSmartArtVisualTests
         edited.Nodes.Single().Text.Should().Be("Edited");
     }
 
+    [Fact]
+    public void ImportedMixedEmphasis_ProducesRunOffsets()
+    {
+        var art = SmartArt.Create(SmartArtKind.List, ["Original"]);
+        var drawing = Drawing.Replace("<a:t>Original</a:t></a:r>",
+            "<a:t>Original</a:t></a:r><a:r><a:rPr sz=\"1200\" b=\"1\"><a:solidFill><a:srgbClr val=\"FFFFFF\"/></a:solidFill></a:rPr><a:t> bold</a:t></a:r>");
+        art.ImportedDrawing = new SmartArtImportedDrawing("", drawing, art.DrawingSignature()!);
+        var plan = ChartSmartArtVisualPlanner.BuildSmartArtPlan(art);
+        plan.UsesImportedDrawing.Should().BeTrue();
+        plan.Nodes.Single().LabelEmphasis.Should().Equal(
+            new SmartArtLabelEmphasis(0, 8, false, false), new SmartArtLabelEmphasis(8, 5, true, false));
+    }
+
     [Theory]
     [InlineData("b=\"1\" i=\"true\"", true, true)]
     [InlineData("b=\"true\" i=\"0\"", true, false)]
