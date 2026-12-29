@@ -262,6 +262,7 @@ public sealed record SmartArtNodeVisualPlan(
     string? FontFamilyName = null)
 {
     public DrawingObjectFillPlan? FillGradient { get; init; }
+    public string? BorderDashStyle { get; init; }
     public bool Bold { get; init; }
     public bool Italic { get; init; }
     public IReadOnlyList<SmartArtLabelEmphasis> LabelEmphasis { get; init; } = [];
@@ -2142,6 +2143,7 @@ public static partial class ChartSmartArtVisualPlanner
             node.TextHex,
             node.BorderHex,
             FormatSignatureDouble(node.BorderThickness),
+            node.BorderDashStyle ?? "",
             FormatSignatureDouble(node.CornerRadius),
             FormatSignatureDouble(node.ShadowOpacity),
             FormatSignatureDouble(node.ShadowBlur),

@@ -528,17 +528,17 @@ public sealed partial class SetChartLayoutCommand
             if (axisFormat.UseSecondaryAxis)
             {
                 chart.SecondaryAxisNumberFormatCode = axisFormat.Code;
-                chart.SecondaryAxisNumberFormatSourceLinked = false;
+                chart.SecondaryAxisNumberFormatSourceLinked = axisFormat.SourceLinked;
             }
             else if (axisFormat.UseXAxis)
             {
                 chart.XAxisNumberFormatCode = axisFormat.Code;
-                chart.XAxisNumberFormatSourceLinked = false;
+                chart.XAxisNumberFormatSourceLinked = axisFormat.SourceLinked;
             }
             else
             {
                 chart.YAxisNumberFormatCode = axisFormat.Code;
-                chart.YAxisNumberFormatSourceLinked = false;
+                chart.YAxisNumberFormatSourceLinked = axisFormat.SourceLinked;
             }
         }
         if (options.LegendPosition is not null)

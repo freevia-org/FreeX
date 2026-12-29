@@ -83,6 +83,7 @@ public readonly record struct ChartAxisInput(
     ChartAxisPositionSettings? Position = null)
 {
     public string? NumberFormatCode { get; init; }
+    public bool? NumberFormatSourceLinked { get; init; }
     public ChartDataLabelFormatEdit? FormatEdit { get; init; }
 }
 
@@ -336,7 +337,9 @@ public static class ChartAxisPlanner
             Position: ChartAxisPositionSettings.Read(chart, false))) with
         {
             NumberFormatCode = useSecondaryAxis ? chart.SecondaryAxisNumberFormatCode
-                : useXAxis ? chart.XAxisNumberFormatCode : chart.YAxisNumberFormatCode
+                : useXAxis ? chart.XAxisNumberFormatCode : chart.YAxisNumberFormatCode,
+            NumberFormatSourceLinked = useSecondaryAxis ? chart.SecondaryAxisNumberFormatSourceLinked
+                : useXAxis ? chart.XAxisNumberFormatSourceLinked : chart.YAxisNumberFormatSourceLinked
         };
 
     /// <summary>
@@ -467,7 +470,7 @@ public static class ChartAxisPlanner
                 ClearSecondaryAxisBounds = clearBounds,
                 SecondaryAxisDisplayUnits = normalized.DisplayUnits,
                 SecondaryAxisPosition = normalized.Position,
-                AxisFormatEdit = normalized.FormatEdit is { } secondaryEdit ? new(false, true, secondaryEdit.Code) : null,
+                AxisFormatEdit = normalized.FormatEdit is { } secondaryEdit ? new(false, true, secondaryEdit.Code, secondaryEdit.SourceLinked) : null,
             };
 
         return (normalized.UseXAxis
@@ -518,7 +521,7 @@ public static class ChartAxisPlanner
             YAxisDisplayUnits = normalized.UseXAxis ? null : normalized.DisplayUnits,
             XAxisPosition = normalized.UseXAxis ? normalized.Position : null,
             YAxisPosition = normalized.UseXAxis ? null : normalized.Position,
-            AxisFormatEdit = normalized.FormatEdit is { } edit ? new(normalized.UseXAxis, false, edit.Code) : null,
+            AxisFormatEdit = normalized.FormatEdit is { } edit ? new(normalized.UseXAxis, false, edit.Code, edit.SourceLinked) : null,
         };
     }
 

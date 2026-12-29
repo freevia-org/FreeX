@@ -272,6 +272,11 @@ public sealed partial class XlsxFileAdapter : IFileAdapter, IWarningCollectingFi
         var (loadPackage, packageCopyDiagnostics) = MeasureLoadPhase(() => CreateLoadPackageStream(stream));
         using var packageStream = loadPackage.PackageStream;
         ThrowIfPasswordEncrypted(packageStream);
+        // Repair a frozen pane that names panes it does not make (an older FreeX saved one after a
+        // delete took every frozen column or row; Excel refuses it) before anything reads the
+        // package, so the model and the source snapshot both see the repaired sheet views and every
+        // save path, an unedited one included, writes a file Excel opens.
+        var frozenPaneSanitized = XlsxWorksheetFrozenPaneSanitizer.Sanitize(packageStream);
         var packageParts = XlsxLoadPackageParts.Empty;
         var workbookTheme = WorkbookTheme.Office;
         var workbookMetadata = XlsxWorkbookMetadataSnapshot.Default;
@@ -1351,7 +1356,7 @@ public sealed partial class XlsxFileAdapter : IFileAdapter, IWarningCollectingFi
         // snapshot bytes BEFORE capture so every save path (verbatim copy, patch-save, full save) round-trips
         // a schema-valid worksheet. The pre-scan keeps the common case (no invalid DPI) buffer-reuse-eligible.
         var dpiSanitized = XlsxWorksheetPageSetupDpiSanitizer.Sanitize(packageStream);
-        var canReuseBufferForSnapshot = loadPackage.CanReuseBufferForSnapshot && !dpiSanitized;
+        var canReuseBufferForSnapshot = loadPackage.CanReuseBufferForSnapshot && !dpiSanitized && !frozenPaneSanitized;
         packageStream.Position = 0;
         var (sourcePackage, sourceSnapshotDiagnostics) = MeasureLoadPhase(() => XlsxSourcePackage.Capture(
             packageStream,
