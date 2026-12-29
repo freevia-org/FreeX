@@ -439,7 +439,7 @@ internal static partial class XlsxWorksheetMetadataPreserver
     // fixed 42pt and clipped its text. When the model still holds exactly the height the loader
     // derived from the source (the row was not resized), the source's auto-fit state is restored.
     // The caller only asks for this while the sheet's loaded heights are all still on their rows
-    // (XlsxLoadedRowHeights), so a row moved by an insert, delete or sort is never matched up with
+    // (XlsxLoadedSheetLayout), so a row moved by an insert, delete or sort is never matched up with
     // the wrong source row.
     private static bool RestoreUnchangedAutoFitRowHeight(XElement sourceRow, XElement targetRow)
     {
