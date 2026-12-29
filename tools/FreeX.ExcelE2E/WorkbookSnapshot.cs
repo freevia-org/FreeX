@@ -27,6 +27,10 @@ internal sealed class WorkbookSnapshot
             using var wb = new XLWorkbook(path);
             snap.Capture(wb);
             snap.CaptureCharts(path);
+            foreach (var fact in WorkbookRuleSnapshot.Read(path))
+            {
+                snap.Add(fact.Kind, fact.Sheet, fact.Where, fact.Value);
+            }
         }
         catch (Exception ex)
         {
@@ -159,18 +163,6 @@ internal sealed class WorkbookSnapshot
             foreach (var table in ws.Tables)
             {
                 Add("table", s, table.Name, $"{table.RangeAddress} style={table.Theme?.Name} header={table.ShowHeaderRow} total={table.ShowTotalsRow}");
-            }
-
-            var cfIndex = 0;
-            foreach (var cf in ws.ConditionalFormats)
-            {
-                Add("condFormat", s, $"#{cfIndex++}", $"{cf.ConditionalFormatType} {string.Join(",", cf.Ranges.Select(r => r.RangeAddress.ToString()))} op={cf.Operator}");
-            }
-
-            var dvIndex = 0;
-            foreach (var dv in ws.DataValidations)
-            {
-                Add("validation", s, $"#{dvIndex++}", $"{dv.AllowedValues} {string.Join(",", dv.Ranges.Select(r => r.RangeAddress.ToString()))} {dv.Operator} '{dv.MinValue}' '{dv.MaxValue}'");
             }
 
             var used = ws.RangeUsed(XLCellsUsedOptions.All);
