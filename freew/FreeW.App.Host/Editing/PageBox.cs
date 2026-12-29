@@ -318,7 +318,8 @@ internal sealed class PageBox : Border
         bool isEndnoteSyntheticPage = false,
         bool isParitySyntheticPage = false,
         bool deferChrome = false,
-        IReadOnlyList<int>? blockPageIndices = null)
+        IReadOnlyList<int>? blockPageIndices = null,
+        IReadOnlyList<StyleReferencePageSpan>? blockPageSpans = null)
     {
         PageNumber = pageNumber;
         PageNumberText = pageNumberText
@@ -338,6 +339,7 @@ internal sealed class PageBox : Border
         IsParitySyntheticPage = isParitySyntheticPage;
         _sourceModel = sourceModel;
         _blockPageIndices = blockPageIndices;
+        _blockPageSpans = blockPageSpans;
         _hfPageNumberText = pageNumberText;
 
         var (pageWidth, _) = PageLayout.PageSizeDip(page);
@@ -491,7 +493,9 @@ internal sealed class PageBox : Border
 
     private readonly TextDocument? _sourceModel;
     private IReadOnlyList<int>? _blockPageIndices;
+    private IReadOnlyList<StyleReferencePageSpan>? _blockPageSpans;
     internal IReadOnlyList<int>? BlockPageIndices => _blockPageIndices;
+    internal IReadOnlyList<StyleReferencePageSpan>? BlockPageSpans => _blockPageSpans;
     private readonly string? _hfPageNumberText;
     private readonly double _bodyMinHeight;
     private readonly PageBodyHost _bodyHost;
@@ -502,6 +506,7 @@ internal sealed class PageBox : Border
     private readonly HashSet<System.Windows.Documents.Block> _justifiedPadding = new();
     private IDisposable? _justificationStyles;
     private Grid? _chrome;
+    internal Action? RefreshFootnotePlacement { get; private set; }
 
     private void ClearJustification()
     {
@@ -642,7 +647,7 @@ internal sealed class PageBox : Border
                 _sourceModel, HeaderSlotContent, marginLeft, marginRight, isHeader: true, isActivated: false,
                 hfPageNumber: PageNumber, hfPageNumberText: _hfPageNumberText, hfPageCount: FieldPageCount,
                 hfSectionOrdinal: SectionOrdinal, hfSectionPageCount: SectionPageCount,
-                physicalPageIndex: PageNumber - 1, blockPageIndices: _blockPageIndices);
+                physicalPageIndex: PageNumber - 1, blockPageIndices: _blockPageIndices, blockPageSpans: _blockPageSpans);
             Grid.SetRow(HeaderSubEditor, 0);
             _chrome.Children.Add(HeaderSubEditor);
             replaced = true;
@@ -654,7 +659,7 @@ internal sealed class PageBox : Border
                 _sourceModel, FooterSlotContent, marginLeft, marginRight, isHeader: false, isActivated: false,
                 hfPageNumber: PageNumber, hfPageNumberText: _hfPageNumberText, hfPageCount: FieldPageCount,
                 hfSectionOrdinal: SectionOrdinal, hfSectionPageCount: SectionPageCount,
-                physicalPageIndex: PageNumber - 1, blockPageIndices: _blockPageIndices);
+                physicalPageIndex: PageNumber - 1, blockPageIndices: _blockPageIndices, blockPageSpans: _blockPageSpans);
             Grid.SetRow(FooterSubEditor, 3);
             _chrome.Children.Add(FooterSubEditor);
             replaced = true;
@@ -663,16 +668,18 @@ internal sealed class PageBox : Border
     }
 
     /// <summary>Refresh display-only fields on reused pages when body pagination changes.</summary>
-    internal void UpdateStyleReferencePages(IReadOnlyList<int> blockPageIndices)
+    internal void UpdateStyleReferencePages(IReadOnlyList<int> blockPageIndices, IReadOnlyList<StyleReferencePageSpan> blockPageSpans)
     {
-        var changed = _blockPageIndices is null || !_blockPageIndices.SequenceEqual(blockPageIndices);
+        var changed = _blockPageIndices is null || !_blockPageIndices.SequenceEqual(blockPageIndices)
+            || _blockPageSpans is null || !_blockPageSpans.SequenceEqual(blockPageSpans);
         _blockPageIndices = blockPageIndices;
+        _blockPageSpans = blockPageSpans;
         if (!changed || _sourceModel is not { } model || !IsRealized)
             return;
         if (HeaderSubEditor is { } header)
-            DocumentView.ResolveHeaderFooterStyleReferences(header.Document, model, PageNumber - 1, blockPageIndices);
+            DocumentView.ResolveHeaderFooterStyleReferences(header.Document, model, PageNumber - 1, blockPageIndices, blockPageSpans);
         if (FooterSubEditor is { } footer)
-            DocumentView.ResolveHeaderFooterStyleReferences(footer.Document, model, PageNumber - 1, blockPageIndices);
+            DocumentView.ResolveHeaderFooterStyleReferences(footer.Document, model, PageNumber - 1, blockPageIndices, blockPageSpans);
         if (_chrome is { } chrome && AnchoredHeaderFooterLayers.Count > 0)
         {
             if (VisualTreeHelper.GetParent(chrome) is Panel parent)
@@ -680,7 +687,7 @@ internal sealed class PageBox : Border
             Child = null;
             Child = AddAnchoredLayers(chrome, model, PageGeometry, new HeaderFooterBandContext(
                 PageNumber, _hfPageNumberText, FieldPageCount, SectionOrdinal, SectionPageCount,
-                PageNumber - 1, blockPageIndices));
+                PageNumber - 1, blockPageIndices, blockPageSpans));
         }
     }
 
@@ -712,7 +719,7 @@ internal sealed class PageBox : Border
                 sourceModel, HeaderSlotContent, marginLeft, marginRight, isHeader: true, isActivated: false,
                 hfPageNumber: pageNumber, hfPageNumberText: _hfPageNumberText, hfPageCount: FieldPageCount,
                 hfSectionOrdinal: SectionOrdinal, hfSectionPageCount: SectionPageCount,
-                physicalPageIndex: PageNumber - 1, blockPageIndices: _blockPageIndices);
+                physicalPageIndex: PageNumber - 1, blockPageIndices: _blockPageIndices, blockPageSpans: _blockPageSpans);
             Grid.SetRow(HeaderSubEditor, 0);
             stack.Children.Add(HeaderSubEditor);
         }
@@ -755,6 +762,43 @@ internal sealed class PageBox : Border
 
             Grid.SetRow(noteRegion, 2);
             stack.Children.Add(noteRegion);
+            if (!isEndnoteBox && WpfFootnotePlacement.Resolve(sourceModel, page) == FootnotePlacement.BeneathText)
+            {
+                var shift = new TranslateTransform();
+                noteRegion.RenderTransform = shift;
+                // Keep the reserved row at the page bottom; move only its drawing after the body lays out.
+                var pending = false;
+                void UpdatePlacement()
+                {
+                    pending = false;
+                    if (!Body.IsMeasureValid || !_bodyHost.IsArrangeValid || _bodyHost.ActualHeight <= 0)
+                        return;
+                    var end = Body.Document.ContentEnd.GetInsertionPosition(LogicalDirection.Backward);
+                    if (end is null)
+                        return;
+                    var rect = end.GetCharacterRect(LogicalDirection.Backward);
+                    if (rect.IsEmpty || !double.IsFinite(rect.Bottom))
+                        return;
+                    var bottom = Body.TranslatePoint(new Point(0, rect.Bottom), _bodyHost).Y;
+                    var rowTop = _bodyHost.ActualHeight;
+                    var top = FreeW.App.Presentation.DocumentView.FootnotePlacementPlanner.BandTop(
+                        FootnotePlacement.BeneathText, 0, rowTop + noteRegion.DesiredSize.Height,
+                        noteRegion.DesiredSize.Height, bottom);
+                    if (Math.Abs(shift.Y - (top - rowTop)) > 0.1)
+                        shift.Y = top - rowTop;
+                }
+                void SchedulePlacement()
+                {
+                    if (pending) return;
+                    pending = true;
+                    Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, new Action(UpdatePlacement));
+                }
+                RefreshFootnotePlacement = UpdatePlacement;
+                Body.Loaded += (_, _) => SchedulePlacement();
+                Body.SizeChanged += (_, _) => SchedulePlacement();
+                Body.TextChanged += (_, _) => SchedulePlacement();
+                noteRegion.SizeChanged += (_, _) => SchedulePlacement();
+            }
         }
 
         // ── Phase 4: footer region (row 3) ───────────────────────────────────────────────────────
@@ -764,7 +808,7 @@ internal sealed class PageBox : Border
                 sourceModel, FooterSlotContent, marginLeft, marginRight, isHeader: false, isActivated: false,
                 hfPageNumber: pageNumber, hfPageNumberText: _hfPageNumberText, hfPageCount: FieldPageCount,
                 hfSectionOrdinal: SectionOrdinal, hfSectionPageCount: SectionPageCount,
-                physicalPageIndex: PageNumber - 1, blockPageIndices: _blockPageIndices);
+                physicalPageIndex: PageNumber - 1, blockPageIndices: _blockPageIndices, blockPageSpans: _blockPageSpans);
             Grid.SetRow(FooterSubEditor, 3);
             stack.Children.Add(FooterSubEditor);
         }
@@ -779,7 +823,7 @@ internal sealed class PageBox : Border
         IsRealized = true;
         Child = AddAnchoredLayers(stack, sourceModel, page, new HeaderFooterBandContext(
             pageNumber, _hfPageNumberText, FieldPageCount, SectionOrdinal, SectionPageCount,
-            pageNumber - 1, _blockPageIndices));
+            pageNumber - 1, _blockPageIndices, _blockPageSpans));
     }
 
     /// <summary>
@@ -879,7 +923,8 @@ internal sealed class PageBox : Border
         bool inheritSourceStyles = false,
         IReadOnlyList<FreeW.Core.Model.Block>? blocksOverride = null,
         int physicalPageIndex = -1,
-        IReadOnlyList<int>? blockPageIndices = null)
+        IReadOnlyList<int>? blockPageIndices = null,
+        IReadOnlyList<StyleReferencePageSpan>? blockPageSpans = null)
     {
         // Build wrapper document (same pattern as MainWindow.OpenHeaderFooterPane).
         var wrapper = TextDocument.CreateEmpty();
@@ -964,7 +1009,7 @@ internal sealed class PageBox : Border
         try
         {
             sub.LoadModel(wrapper);
-            DocumentView.ResolveHeaderFooterStyleReferences(sub.Document, sourceModel, physicalPageIndex, blockPageIndices);
+            DocumentView.ResolveHeaderFooterStyleReferences(sub.Document, sourceModel, physicalPageIndex, blockPageIndices, blockPageSpans);
             if (isHeader)
                 sub.ApplyWordHeaderInlineImageRasterHeights();
         }

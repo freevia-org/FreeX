@@ -21,7 +21,8 @@ internal readonly record struct HeaderFooterBandContext(
     int SectionOrdinal = 1,
     int SectionPageCount = 0,
     int PhysicalPageIndex = -1,
-    IReadOnlyList<int>? BlockPageIndices = null);
+    IReadOnlyList<int>? BlockPageIndices = null,
+    IReadOnlyList<StyleReferencePageSpan>? BlockPageSpans = null);
 
 /// <summary>
 /// Layout of one header/footer slot at a given width: the height its in-flow paragraphs occupy and
@@ -633,7 +634,8 @@ internal static class HeaderFooterBandRenderer
             inheritSourceStyles: true,
             blocksOverride: blocks,
             physicalPageIndex: context.PhysicalPageIndex,
-            blockPageIndices: context.BlockPageIndices);
+            blockPageIndices: context.BlockPageIndices,
+            blockPageSpans: context.BlockPageSpans);
 
         // Take the rendered document away from the (never shown) editor so it can be paginated.
         var flow = sub.Document;
