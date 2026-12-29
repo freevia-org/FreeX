@@ -72,6 +72,9 @@ public sealed class SortCommand : IWorkbookCommand, IAffectedCellsCommand, IEsti
     private Dictionary<uint, uint>? _rowOrigins;
     // Empty cells in the range whose only format is their row's (Sheet.RowStyles), before the sort.
     private HashSet<(uint Row, uint Col)>? _rowFormatOnlyCells;
+    // The sheet's column formats and the workbook, for the format a moved cell showed at its origin.
+    private Dictionary<uint, StyleId>? _columnStyles;
+    private Workbook? _workbook;
     // R136: a whole-row DEFAULT style (sheet.RowStyles, the <row s="..." customFormat="1"> banner
     // format that empty cells in that row inherit) belongs to the row's CONTENT, so it has to follow
     // the row to its new position exactly like RowHeights does. Left unpermuted it stays pinned to
@@ -204,6 +207,8 @@ public sealed class SortCommand : IWorkbookCommand, IAffectedCellsCommand, IEsti
     {
         _affectedCells = [];
         var sheet = ctx.GetSheet(_sheetId);
+        _workbook = ctx.Workbook;
+        _columnStyles = sheet.ColumnStyles.Count > 0 ? new Dictionary<uint, StyleId>(sheet.ColumnStyles) : null;
         if (CommandGuards.RejectIfProtectedWithoutPermission(sheet, SheetProtectionPermission.Sort) is { } protectedOutcome)
             return protectedOutcome;
 
@@ -1073,10 +1078,13 @@ public sealed class SortCommand : IWorkbookCommand, IAffectedCellsCommand, IEsti
         return new SortPayloadCapture(rows, cellSnapshot, commentSnapshot, commentAuthorsSnapshot, shownCommentsSnapshot, threadedCommentSnapshot);
     }
 
-    // A cell with no format of its own shows its row's format. Moving it to another row (whose own
-    // format stays put) must not change how it looks: it takes its old row's format as its own. An
-    // empty cell that only showed its old row's format moves nothing (in Excel there is no cell to
-    // move), so the row it lands on shows its own format there.
+    // A cell with no format of its own shows its row's format, or else its column's. Moving it to
+    // another row (whose own format stays put) must not change how it looks: where the row it lands
+    // on would show another format, it takes the one it showed as its own, and one that showed none
+    // gets an explicit plain format the new row's can't override. Checked in Excel (row 1 bold,
+    // column B italic): a value sorted from row 3 to row 1 keeps s="0" in A1 and the column's
+    // italic format in B1, and stays plain. An empty cell that only showed its old row's format
+    // moves nothing (in Excel there is no cell to move), so the row it lands on shows its own format.
     private SortCellPayload StampMovedRowFormat(SortCellPayload payload, uint originRow, uint row, uint col)
     {
         if (_rowStyleSnapshot is not { Count: > 0 } rowStyles)
@@ -1085,14 +1093,24 @@ public sealed class SortCommand : IWorkbookCommand, IAffectedCellsCommand, IEsti
         var hasOriginStyle = rowStyles.TryGetValue(originRow, out var originStyle);
         if (payload.Cell is { } cell)
         {
-            if (hasOriginStyle && cell.StyleId == StyleId.Default)
-                cell.StyleId = originStyle;
+            if (cell.StyleId == StyleId.Default)
+            {
+                var shown = Inherited(originRow);
+                if (shown != Inherited(row))
+                    cell.StyleId = shown == StyleId.Default && _workbook is { } workbook ? workbook.RegisterExplicitPlainStyle() : shown;
+            }
+
             return payload;
         }
 
         if (hasOriginStyle && payload.StyleOnly == originStyle && _rowFormatOnlyCells?.Contains((originRow, col)) == true)
             return payload.WithStyleOnly(null);
         return payload;
+
+        StyleId Inherited(uint atRow) =>
+            rowStyles.TryGetValue(atRow, out var rowStyle) ? rowStyle
+            : _columnStyles?.TryGetValue(col, out var columnStyle) == true ? columnStyle
+            : StyleId.Default;
     }
 
     private static HashSet<(uint Row, uint Col)>? CaptureRowFormatOnlyCells(

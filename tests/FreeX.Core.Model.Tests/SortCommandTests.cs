@@ -202,11 +202,9 @@ public sealed class SortCommandTests
     }
 
     /// <summary>
-    /// R136: a whole-row DEFAULT style (sheet.RowStyles -- the <c>&lt;row s customFormat&gt;</c> banner
-    /// format that a row's empty cells inherit) belongs to the row's content, so Sort must carry it to
-    /// the row's new position exactly as it already carries RowHeights. Left pinned to the physical row
-    /// number it paints whichever row happens to land there, and the viewport reads RowStyles directly,
-    /// so the wrong row is formatted on screen the instant the sort completes.
+    /// A whole-row default style (sheet.RowStyles -- the <c>&lt;row s customFormat&gt;</c> format a
+    /// row's empty cells show) belongs to the row, not its contents: checked in Excel, a sort leaves
+    /// it on its row, and a moved cell keeps the format it showed, as its own.
     /// </summary>
     [Fact]
     public void SortCommand_RowDefaultStyleStaysOnItsRow_TheMovedValueKeepsItsLook_AndUndoRestoresIt()

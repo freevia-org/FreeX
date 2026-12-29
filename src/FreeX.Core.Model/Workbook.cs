@@ -969,6 +969,14 @@ public sealed class Workbook
     /// Register a style. If a structurally identical style already exists, returns its <see cref="StyleId"/>.
     /// Otherwise appends the style and returns a new <see cref="StyleId"/>.
     /// </summary>
+    /// <summary>
+    /// A plain format a cell holds as its own: it looks like <see cref="StyleId.Default"/>, but where
+    /// a cell with the default style shows its row's or column's format, a cell with this one stays
+    /// plain, as an Excel cell with no format (s="0") in a formatted row or column does. It is the
+    /// default format linked to the Normal cell style by name, which every workbook has.
+    /// </summary>
+    public StyleId RegisterExplicitPlainStyle() => RegisterStyle(new CellStyle { ParentStyleName = "Normal" });
+
     public StyleId RegisterStyle(CellStyle style)
     {
         if (_styleIndex.TryGetValue(style, out var idx))
