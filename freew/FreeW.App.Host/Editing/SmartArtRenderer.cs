@@ -170,7 +170,7 @@ internal static class SmartArtRenderer
 
         var box = new Border
         {
-            Background = new SolidColorBrush(ParseHex(node.FillHex)),
+            Background = NodeFill(node),
             CornerRadius = new CornerRadius(node.CornerRadius),
             Margin = margin,
             Padding = padding,
@@ -182,6 +182,23 @@ internal static class SmartArtRenderer
         if (width.HasValue) box.Width = width.Value;
         if (minWidth.HasValue) box.MinWidth = minWidth.Value;
         return box;
+    }
+
+    private static Brush NodeFill(SmartArtNodeVisualPlan node)
+    {
+        if (node.FillGradient is not { Kind: DrawingObjectFillKind.Gradient } gradient)
+            return new SolidColorBrush(ParseHex(node.FillHex));
+        var angle = gradient.GradientAngle / 60000d * Math.PI / 180;
+        var dx = Math.Cos(angle) / 2;
+        var dy = Math.Sin(angle) / 2;
+        var brush = new LinearGradientBrush
+        {
+            StartPoint = new Point(0.5 - dx, 0.5 - dy),
+            EndPoint = new Point(0.5 + dx, 0.5 + dy)
+        };
+        foreach (var stop in gradient.GradientStops)
+            brush.GradientStops.Add(new System.Windows.Media.GradientStop(ParseHex(stop.ColorHex), stop.Position / 100000d));
+        return brush;
     }
 
     private static Border MakeNodeTextBox(
@@ -210,6 +227,8 @@ internal static class SmartArtRenderer
             VerticalAlignment = VerticalAlignment.Center,
             TextWrapping = TextWrapping.Wrap,
             FontSize = Math.Max(1, node.FontSizeDip),
+            FontWeight = node.Bold ? FontWeights.Bold : FontWeights.Normal,
+            FontStyle = node.Italic ? FontStyles.Italic : FontStyles.Normal,
             TextAlignment = System.Windows.TextAlignment.Center
         };
         if (!string.IsNullOrWhiteSpace(node.FontFamilyName))
@@ -361,9 +380,21 @@ internal static class SmartArtRenderer
                 continue;
 
             var node = plan.Nodes[nodeGeometry.NodeIndex];
-            if (nodeGeometry.HasPolygon)
+            if (nodeGeometry.CustomPath is not null || nodeGeometry.HasPolygon)
             {
-                canvas.Children.Add(MakePlannedPolygon(node, nodeGeometry, strokeThickness));
+                if (nodeGeometry.CustomPath is { } path)
+                {
+                    canvas.Children.Add(new System.Windows.Shapes.Path
+                    {
+                        Data = global::Free.Shared.Drawing.Wpf.WpfShapeGeometryAdapter.ToGeometry(
+                            CustomShapePathPlanner.ToShapeGeometry([path]), FillRule.EvenOdd),
+                        Fill = NodeFill(node),
+                        Stroke = node.BorderThickness > 0 ? new SolidColorBrush(ParseHex(node.BorderHex)) : null,
+                        StrokeThickness = node.BorderThickness
+                    });
+                }
+                else
+                    canvas.Children.Add(MakePlannedPolygon(node, nodeGeometry, strokeThickness));
                 var label = MakeNodeTextBox(
                     node,
                     margin: new Thickness(0),
@@ -422,7 +453,7 @@ internal static class SmartArtRenderer
         return new Polygon
         {
             Points = new PointCollection(nodeGeometry.PolygonPoints.Select(point => new Point(point.X, point.Y))),
-            Fill = new SolidColorBrush(ParseHex(node.FillHex)),
+            Fill = NodeFill(node),
             Stroke = node.BorderThickness > 0 ? new SolidColorBrush(ParseHex(node.BorderHex)) : null,
             StrokeThickness = node.BorderThickness > 0
                 ? node.BorderThickness

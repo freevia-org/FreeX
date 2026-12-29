@@ -7202,7 +7202,18 @@ public sealed partial class DocumentView : Control
             var stroke = node.BorderThickness > 0 ? ParseColor(node.BorderHex) : (PdfColor?)null;
             var strokeWidth = Math.Max(0.1, node.BorderThickness / PxPerPoint);
             IReadOnlyList<PdfPathContour> contours;
-            if (polygon is { Count: >= 3 })
+            var geometry = smartArt.LayoutGeometry?.Nodes.FirstOrDefault(g => g.NodeIndex == nodeIndex);
+            if (geometry?.CustomPath is { } path && geometry.Width > 0 && geometry.Height > 0)
+            {
+                PdfPathPoint Map(CustomShapePathPoint p) => new(
+                    nodeRect.X + (p.X - geometry.X) / geometry.Width * nodeRect.Width,
+                    nodeRect.Y + nodeRect.Height - (p.Y - geometry.Y) / geometry.Height * nodeRect.Height);
+                var segments = path.Commands.Select(command => command.Kind == CustomShapePathCommandKind.LineTo
+                    ? PdfPathSegment.LineTo(Map(command.Point))
+                    : PdfPathSegment.BezierTo(Map(command.ControlPoint1!.Value), Map(command.ControlPoint2!.Value), Map(command.Point))).ToArray();
+                contours = [new PdfPathContour(Map(path.Start), segments, path.IsClosed)];
+            }
+            else if (polygon is { Count: >= 3 })
             {
                 var points = polygon.Select(point => new PdfPathPoint(
                     PdfPageX(sourceRect.Left + point.X),
@@ -7235,10 +7246,14 @@ public sealed partial class DocumentView : Control
                     [new PdfPath(shadowContours, PdfColor.Black, null, 0)]));
             }
 
-            ops.Add(new PdfPath(contours, fill, stroke, strokeWidth));
+            if (node.FillGradient is { } gradientPlan
+                && BuildPdfShapeGradient(gradientPlan, nodeRect.X, nodeRect.Y, nodeRect.Width, nodeRect.Height) is { } gradient)
+                ops.Add(new PdfPathLinearGradient(contours, gradient, fill, null, stroke, strokeWidth));
+            else
+                ops.Add(new PdfPath(contours, fill, stroke, strokeWidth));
             AddPdfSmartArtNodeText(ops, node.Text, xDip, yDip, widthDip, heightDip,
                 node.FontSizeDip * textScale / PxPerPoint, node.TextHex,
-                sourceRect, pageTopDip, pageHeightPt, nodeRect, node.FontFamilyName);
+                sourceRect, pageTopDip, pageHeightPt, nodeRect, node.FontFamilyName, node.Bold, node.Italic);
         }
 
         void AddConnector(int nodeIndex, double x1Dip, double y1Dip, double x2Dip, double y2Dip, bool arrow)
@@ -7393,7 +7408,7 @@ public sealed partial class DocumentView : Control
     private void AddPdfSmartArtNodeText(
         List<PdfDrawOp> ops, string text, double x, double y, double width, double height,
         double fontSizePt, string colorHex, Rect sourceRect, double pageTopDip, double pageHeightPt,
-        PdfRectValue bounds, string? fontFamily = null)
+        PdfRectValue bounds, string? fontFamily = null, bool bold = false, bool italic = false)
     {
         if (string.IsNullOrEmpty(text) || width <= 0 || height <= 0)
             return;
@@ -7402,6 +7417,8 @@ public sealed partial class DocumentView : Control
         {
             FontSizePt = Math.Max(1, fontSizePt),
             FontFamily = fontFamily,
+            Bold = bold,
+            Italic = italic,
             ColorHex = colorHex
         };
         using var layout = LayoutSmartArtLabel(text, format, width);
@@ -7418,7 +7435,13 @@ public sealed partial class DocumentView : Control
                 var lineX = x + (width - lineWidth) / 2;
                 var baseline = pageHeightPt - ((sourceRect.Top + lineTop + line.Baseline - pageTopDip) / PxPerPoint);
                 lines.Add(new PdfText(PdfPageX(sourceRect.Left + lineX), baseline, Math.Max(1, fontSizePt),
-                    PdfFontFace.Regular, ParseColor(colorHex), content, fontFamily));
+                    (bold, italic) switch
+                    {
+                        (true, true) => PdfFontFace.BoldItalic,
+                        (true, false) => PdfFontFace.Bold,
+                        (false, true) => PdfFontFace.Italic,
+                        _ => PdfFontFace.Regular
+                    }, ParseColor(colorHex), content, fontFamily));
             }
             lineTop += line.Height;
         }
@@ -38198,7 +38221,18 @@ public sealed partial class DocumentView : Control
                 continue;
 
             var nodeRect = ScaleRect(node);
-            if (node.HasPolygon)
+            if (node.CustomPath is { } path)
+            {
+                var scaled = CustomShapePathPlanner.Transform(path, p => new(offsetX + p.X * scale, offsetY + p.Y * scale));
+                var geo = global::Free.Shared.Drawing.Avalonia.AvaloniaShapeGeometryAdapter.ToGeometry(
+                    CustomShapePathPlanner.ToShapeGeometry([scaled]));
+                var plan = SmartArtPlanAt(sd, node.NodeIndex);
+                var pen = plan is { BorderThickness: > 0 }
+                    ? new Pen(new SolidColorBrush(ToAvaloniaChartColor(plan.BorderHex)), plan.BorderThickness) : null;
+                if (geo is not null)
+                    context.DrawGeometry(SmartArtNodeFill(sd, node.NodeIndex, plan), pen, geo);
+            }
+            else if (node.HasPolygon)
                 DrawSmartArtNodePolygon(context, sd, node.NodeIndex, ScalePolygon(node));
             else
                 DrawSmartArtNodeBox(context, sd, node.NodeIndex, nodeRect);
@@ -38280,7 +38314,7 @@ public sealed partial class DocumentView : Control
     private static void DrawSmartArtNodeBox(DrawingContext context, FloatingSmartArtData smartArt, int nodeIndex, Rect nodeRect)
     {
         var plan = SmartArtPlanAt(smartArt, nodeIndex);
-        var fill = new SolidColorBrush(plan is null ? SmartArtFillAt(smartArt, nodeIndex) : ToAvaloniaChartColor(plan.FillHex));
+        var fill = SmartArtNodeFill(smartArt, nodeIndex, plan);
         var borderPen = plan is { BorderThickness: > 0 }
             ? new Pen(new SolidColorBrush(ToAvaloniaChartColor(plan.BorderHex)), plan.BorderThickness)
             : null;
@@ -38309,7 +38343,7 @@ public sealed partial class DocumentView : Control
             return;
 
         var plan = SmartArtPlanAt(smartArt, nodeIndex);
-        var fill = new SolidColorBrush(plan is null ? SmartArtFillAt(smartArt, nodeIndex) : ToAvaloniaChartColor(plan.FillHex));
+        var fill = SmartArtNodeFill(smartArt, nodeIndex, plan);
         var borderPen = plan is { BorderThickness: > 0 }
             ? new Pen(new SolidColorBrush(ToAvaloniaChartColor(plan.BorderHex)), plan.BorderThickness)
             : null;
@@ -38328,6 +38362,11 @@ public sealed partial class DocumentView : Control
 
         context.DrawGeometry(fill, borderPen, BuildSmartArtPolygonGeometry(points));
     }
+
+    private static IBrush SmartArtNodeFill(FloatingSmartArtData smartArt, int nodeIndex, SmartArtNodeVisualPlan? plan) =>
+        plan?.FillGradient is { } gradient
+            ? BuildWordArtGradientBrush(gradient)
+            : new SolidColorBrush(plan is null ? SmartArtFillAt(smartArt, nodeIndex) : ToAvaloniaChartColor(plan.FillHex));
 
     private static StreamGeometry BuildSmartArtPolygonGeometry(IReadOnlyList<Point> points)
     {
@@ -38374,6 +38413,8 @@ public sealed partial class DocumentView : Control
         {
             FontSizePt = Math.Max(1, fontSizePt * textScale),
             FontFamily = plan?.FontFamilyName,
+            Bold = plan?.Bold ?? false,
+            Italic = plan?.Italic ?? false,
             ColorHex = $"#{textColor.R:X2}{textColor.G:X2}{textColor.B:X2}"
         };
         using var layout = LayoutSmartArtLabel(text, fmt, nodeRect.Width);
