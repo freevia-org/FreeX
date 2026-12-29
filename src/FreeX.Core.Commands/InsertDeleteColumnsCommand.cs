@@ -168,7 +168,7 @@ public sealed class InsertColumnsCommand : IWorkbookCommand, IAffectedCellsComma
         RowColumnShiftHelpers.ShiftSortedSetUp(sheet.ColumnPageBreaks, _beforeCol, _count);
         // R102: must run BEFORE ShiftChartColumnsUp below — it needs each chart's PRE-insert
         // DataRange to tell whether _beforeCol lands strictly inside the plotted data-column span.
-        _chartSeriesReferenceRestores = RowColumnShiftHelpers.GiveChartSeriesReferencesBeforeInteriorInsert(ctx.Workbook, sheet, rows: false, _beforeCol);
+        _chartSeriesReferenceRestores = RowColumnShiftHelpers.GiveChartSeriesReferencesBeforeInteriorEdit(ctx.Workbook, sheet, rows: false, _beforeCol);
         RowColumnShiftHelpers.ShiftChartSeriesFormattingColumnsUp(ctx.Workbook, _sheetId, _beforeCol, _count);
         RowColumnShiftHelpers.ShiftChartColumnsUp(ctx.Workbook, _sheetId, _beforeCol, _count);
         RowColumnShiftHelpers.ShiftChartSeriesColumnMappingsUp(ctx.Workbook, _sheetId, _beforeCol, _count);
@@ -554,6 +554,7 @@ public sealed class DeleteColumnsCommand : IWorkbookCommand, IAffectedCellsComma
     private readonly uint _startCol;
     private readonly uint _count;
     private List<RowColumnShiftHelpers.ChartSeriesBeforeReferenceErrors>? _chartSeriesBeforeRefErrors;
+    private List<Action>? _chartSeriesReferenceRestores;
     private List<CellStateSnapshot>? _deletedSnapshot;
     private List<CellStateSnapshot>? _shiftedSnapshot;
     private StructuredTableColumnDeleteEffects? _structuredDeleteEffects;
@@ -727,6 +728,7 @@ public sealed class DeleteColumnsCommand : IWorkbookCommand, IAffectedCellsComma
         // deleted series as a #REF! series the way Excel does. The mutation snapshot above already
         // holds the charts' previous mappings and verbatim formulas for undo.
         _chartSeriesBeforeRefErrors = RowColumnShiftHelpers.KeepDeletedChartSeriesAsReferenceErrors(ctx.Workbook, sheet, _startCol, _count);
+        _chartSeriesReferenceRestores = RowColumnShiftHelpers.GiveChartSeriesReferencesBeforeInteriorEdit(ctx.Workbook, sheet, rows: false, _startCol);
         // R102: must run BEFORE ShiftChartColumnsDown below — it needs each chart's PRE-delete
         // DataRange to tell which plotted series positions the deleted band actually removed.
         RowColumnShiftHelpers.ShiftChartSeriesFormattingColumnsDown(ctx.Workbook, _sheetId, _startCol, _count);
@@ -939,6 +941,8 @@ public sealed class DeleteColumnsCommand : IWorkbookCommand, IAffectedCellsComma
         _mutationSnapshot.RestoreChartStructuralState(ctx.Workbook);
         RowColumnShiftHelpers.RestoreChartSeriesBeforeReferenceErrors(_chartSeriesBeforeRefErrors);
         _chartSeriesBeforeRefErrors = null;
+        RowColumnShiftHelpers.RestoreChartSeriesReferences(_chartSeriesReferenceRestores);
+        _chartSeriesReferenceRestores = null;
         RowColumnShiftHelpers.RestoreAddressBearingState(ctx.Workbook, sheet, _addressStateSnapshot);
         _structuredDeleteEffects?.Revert();
 

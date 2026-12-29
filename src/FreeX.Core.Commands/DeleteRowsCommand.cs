@@ -33,6 +33,7 @@ public sealed class DeleteRowsCommand : IWorkbookCommand, IAffectedCellsCommand,
     private IReadOnlyList<CellAddress> _affectedCells = [];
     private List<CellAddress> _detachedSpillAnchors = [];
     private RowColumnMutationSnapshot? _mutationSnapshot;
+    private List<Action>? _chartSeriesReferenceRestores;
     private List<KeyValuePair<uint, double>>? _rowHeightSnapshot;
     // R136-io-worksheet-props-col-row-default-style-shift: see InsertRowsCommand's identical field
     // -- must shift/drop the same way RowHeights does on row delete.
@@ -189,6 +190,7 @@ public sealed class DeleteRowsCommand : IWorkbookCommand, IAffectedCellsCommand,
         // R102: must run BEFORE ShiftChartRowsDown below -- it needs each chart's PRE-delete
         // DataRange to tell whether the deleted band overlaps a Switch-Row/Column chart's plotted
         // series span (see RowColumnShiftHelpers.ShiftChartSeriesFormattingRowsDown).
+        _chartSeriesReferenceRestores = RowColumnShiftHelpers.GiveChartSeriesReferencesBeforeInteriorEdit(ctx.Workbook, sheet, rows: true, _startRow);
         RowColumnShiftHelpers.ShiftChartSeriesFormattingRowsDown(ctx.Workbook, _sheetId, _startRow, _count);
         RowColumnShiftHelpers.ShiftChartRowsDown(ctx.Workbook, _sheetId, _startRow, _count);
         RowColumnShiftHelpers.ShiftAddressBearingRowsDown(ctx.Workbook, sheet, _addressStateSnapshot, _startRow, _count);
@@ -428,6 +430,8 @@ public sealed class DeleteRowsCommand : IWorkbookCommand, IAffectedCellsCommand,
         sheet.SetPrintAreas(_printAreaSnapshot ?? []);
         RowColumnShiftHelpers.RestoreSortedSet(sheet.RowPageBreaks, _rowPageBreakSnapshot);
         _mutationSnapshot.RestoreChartStructuralState(ctx.Workbook);
+        RowColumnShiftHelpers.RestoreChartSeriesReferences(_chartSeriesReferenceRestores);
+        _chartSeriesReferenceRestores = null;
         RowColumnShiftHelpers.RestoreAddressBearingState(ctx.Workbook, sheet, _addressStateSnapshot);
 
         // R96-commands-undo-affected-cells-1: recompute AffectedCells to reflect where every
