@@ -25,6 +25,7 @@ public sealed class InsertRowsCommand : IWorkbookCommand, IAffectedCellsCommand,
     private IReadOnlyList<CellAddress> _affectedCells = [];
     private List<CellAddress> _detachedSpillAnchors = [];
     private RowColumnMutationSnapshot? _mutationSnapshot;
+    private List<Action>? _chartSeriesReferenceRestores;
     private List<KeyValuePair<uint, double>>? _rowHeightSnapshot;
     // R136-io-worksheet-props-col-row-default-style-shift: sheet.RowStyles is keyed by the same
     // absolute row index as RowHeights and must shift the same way, or a whole-row default style
@@ -175,6 +176,7 @@ public sealed class InsertRowsCommand : IWorkbookCommand, IAffectedCellsCommand,
         // span (see RowColumnShiftHelpers.ShiftChartSeriesFormattingRowsUp -- every SeriesIndex-keyed
         // collection on such a chart must move in lockstep with the inserted row(s), the row-axis twin
         // of ShiftChartSeriesFormattingColumnsUp above).
+        _chartSeriesReferenceRestores = RowColumnShiftHelpers.GiveChartSeriesReferencesBeforeInteriorEdit(ctx.Workbook, sheet, rows: true, _beforeRow);
         RowColumnShiftHelpers.ShiftChartSeriesFormattingRowsUp(ctx.Workbook, _sheetId, _beforeRow, _count);
         RowColumnShiftHelpers.ShiftChartRowsUp(ctx.Workbook, _sheetId, _beforeRow, _count);
         // R86-commands-insert-move-refadjust-5-1: see ShiftChartPositionRowsUp — rows before
@@ -469,6 +471,8 @@ public sealed class InsertRowsCommand : IWorkbookCommand, IAffectedCellsCommand,
         sheet.SetPrintAreas(_printAreaSnapshot ?? []);
         RowColumnShiftHelpers.RestoreSortedSet(sheet.RowPageBreaks, _rowPageBreakSnapshot);
         _mutationSnapshot.RestoreChartStructuralState(ctx.Workbook);
+        RowColumnShiftHelpers.RestoreChartSeriesReferences(_chartSeriesReferenceRestores);
+        _chartSeriesReferenceRestores = null;
         RowColumnShiftHelpers.RestoreAddressBearingState(ctx.Workbook, sheet, _addressStateSnapshot);
 
         // R96-commands-undo-affected-cells-1: recompute AffectedCells to reflect where every

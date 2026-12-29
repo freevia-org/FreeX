@@ -1112,6 +1112,7 @@ internal sealed class HeaderFooterPaginator(
 {
     private bool? _requiresDedicatedEndnotePage;
     private IReadOnlyList<int>? _styleReferencePages;
+    private IReadOnlyList<StyleReferencePageSpan>? _styleReferenceSpans;
     private bool _styleReferencePagesComputed;
 
     public override bool IsPageCountValid => inner.IsPageCountValid;
@@ -1125,6 +1126,7 @@ internal sealed class HeaderFooterPaginator(
             _requiresDedicatedEndnotePage = null;
             _styleReferencePagesComputed = false;
             _styleReferencePages = null;
+            _styleReferenceSpans = null;
         }
     }
     public override IDocumentPaginatorSource Source => inner.Source;
@@ -2146,19 +2148,57 @@ internal sealed class HeaderFooterPaginator(
             paginator.ComputePageCount();
             var blocks = flow.Blocks.ToArray();
             var rendered = PaginationEngine.MapModelBlocksToRenderedBlocks(model, blocks.Length);
+            if (rendered is null)
+            {
+                _styleReferencePages = Enumerable.Repeat(-1, model.Blocks.Count).ToArray();
+                _styleReferenceSpans = Enumerable.Repeat(new StyleReferencePageSpan(-1, -1), model.Blocks.Count).ToArray();
+                return _styleReferencePages;
+            }
             var count = Math.Max(1, paginator.PageCount);
             _styleReferencePages = Enumerable.Range(0, model.Blocks.Count).Select(i =>
             {
-                var index = rendered is null ? i : rendered[i];
+                var index = rendered[i];
                 return index >= 0 && index < blocks.Length
                     ? paginator.GetPageNumber(blocks[index].ContentStart) : -1;
             }).Select(p => p >= 0 && p < count ? p : -1).ToArray();
+            _styleReferenceSpans = _styleReferencePages.Select((first, i) =>
+            {
+                var index = rendered[i];
+                var last = first;
+                if (first >= 0 && index >= 0 && index < blocks.Length
+                    && model.Blocks[i] is FreeW.Core.Model.Paragraph
+                    && blocks[index] is System.Windows.Documents.Paragraph paragraph)
+                {
+                    // Probe the last text character, not the paragraph terminator, which can
+                    // be laid out on the following page even when all text fits here.
+                    var position = paragraph.ContentEnd;
+                    while (position is not null && position.CompareTo(paragraph.ContentStart) > 0)
+                    {
+                        if (position.GetPointerContext(LogicalDirection.Backward) == TextPointerContext.Text)
+                        {
+                            var probe = position.GetPositionAtOffset(-1, LogicalDirection.Backward);
+                            var pageIndex = probe is null ? -1 : paginator.GetPageNumber(probe);
+                            if (pageIndex >= first && pageIndex < count)
+                                last = pageIndex;
+                            break;
+                        }
+                        position = position.GetNextContextPosition(LogicalDirection.Backward);
+                    }
+                }
+                return new StyleReferencePageSpan(first, last);
+            }).ToArray();
         }
         catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or NotSupportedException)
         {
             // The resolver keeps the cached value when the paginator cannot supply an assignment.
         }
         return _styleReferencePages;
+    }
+
+    internal IReadOnlyList<StyleReferencePageSpan>? StyleReferenceSpans()
+    {
+        _ = StyleReferencePages();
+        return _styleReferenceSpans;
     }
 
     /// <summary>
@@ -2187,7 +2227,8 @@ internal sealed class HeaderFooterPaginator(
             FreeW.App.Presentation.Dialogs.PageNumberFormatDialogPlanner.FormatPageNumber(logicalPageNumber, page.PageNumberFormat),
             Math.Max(1, PageCount),
             PhysicalPageIndex: zeroBasedPageNumber,
-            BlockPageIndices: StyleReferencePages());
+            BlockPageIndices: StyleReferencePages(),
+            BlockPageSpans: StyleReferenceSpans());
         var maxHeight = HeaderFooterBandRenderer.MaxBandHeightDip(page);
         // Different-first-page and different-odd-and-even select the slot per page, as in Word; a
         // selected slot that is absent prints nothing rather than falling back to the default one.

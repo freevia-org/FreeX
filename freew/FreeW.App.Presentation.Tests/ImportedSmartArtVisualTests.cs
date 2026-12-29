@@ -66,6 +66,47 @@ public sealed class ImportedSmartArtVisualTests
         plan.Nodes.Single().LabelEmphasis.Select(run => run.ColorHex).Should().Equal("#FFFFFF", "#CC2200");
     }
 
+    [Fact]
+    public void ImportedMixedFonts_ProducesRelativeSizesAndFamilies()
+    {
+        var art = SmartArt.Create(SmartArtKind.List, ["Original"]);
+        var drawing = Drawing.Replace("<a:t>Original</a:t></a:r>",
+            "<a:t>Original</a:t></a:r><a:r><a:rPr sz=\"900\"><a:solidFill><a:srgbClr val=\"FFFFFF\"/></a:solidFill><a:latin typeface=\"Arial\"/></a:rPr><a:t> small</a:t></a:r>");
+        art.ImportedDrawing = new SmartArtImportedDrawing("", drawing, art.DrawingSignature()!);
+        var plan = ChartSmartArtVisualPlanner.BuildSmartArtPlan(art);
+        plan.UsesImportedDrawing.Should().BeTrue();
+        var spans = plan.Nodes.Single().LabelEmphasis;
+        spans.Should().HaveCount(2);
+        spans[1].FontScale.Should().BeApproximately(0.75, 0.00001);
+        spans[1].FontFamilyName.Should().Be("Arial");
+    }
+
+    [Fact]
+    public void ImportedDecoratedLabel_PreservesEvenUniformDecorations()
+    {
+        var art = SmartArt.Create(SmartArtKind.List, ["Original"]);
+        art.ImportedDrawing = new SmartArtImportedDrawing("", Drawing.Replace(
+            "<a:rPr sz=\"1200\">", "<a:rPr sz=\"1200\" u=\"sng\" strike=\"sngStrike\">"), art.DrawingSignature()!);
+        var plan = ChartSmartArtVisualPlanner.BuildSmartArtPlan(art);
+        plan.UsesImportedDrawing.Should().BeTrue();
+        var span = plan.Nodes.Single().LabelEmphasis.Single();
+        span.Underline.Should().BeTrue();
+        span.Strike.Should().BeTrue();
+    }
+
+    [Fact]
+    public void ImportedMixedDirectionLabel_IsRetainedForShaping()
+    {
+        var art = SmartArt.Create(SmartArtKind.List, ["Original"]);
+        var drawing = Drawing.Replace("Original</a:t>", "Hello \u0627\u0644\u0639\u0631\u0628\u064a\u0629</a:t>");
+        art.ImportedDrawing = new SmartArtImportedDrawing("", drawing, art.DrawingSignature()!);
+        var plan = ChartSmartArtVisualPlanner.BuildSmartArtPlan(art);
+        plan.UsesImportedDrawing.Should().BeTrue();
+        plan.Nodes.Single().LabelEmphasis.Should().ContainSingle();
+        SmartArtLabelDirection.RightToLeftBase(plan.Nodes.Single().Text).Should().BeFalse();
+        SmartArtLabelDirection.RightToLeftBase("\u0627\u0644\u0639\u0631\u0628\u064a\u0629 Hello").Should().BeTrue();
+    }
+
     [Theory]
     [InlineData("b=\"1\" i=\"true\"", true, true)]
     [InlineData("b=\"true\" i=\"0\"", true, false)]

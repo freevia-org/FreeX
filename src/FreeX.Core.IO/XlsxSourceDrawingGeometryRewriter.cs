@@ -161,6 +161,7 @@ internal static class XlsxSourceDrawingGeometryRewriter
         Func<DrawingShapeTextDocument, bool> textRelationshipsMatch)
     {
         var changed = false;
+        var groupChildren = new List<GroupChildGeometry>();
 
         XNamespace drawingNs = "http://schemas.openxmlformats.org/drawingml/2006/main";
 
@@ -174,8 +175,7 @@ internal static class XlsxSourceDrawingGeometryRewriter
         {
             if (IsWithinGroupShape(pictureElement))
             {
-                if (RewriteGroupChildGeometry(pictureElement, picture.Width, picture.Height, picture.AnchorOffsetX, picture.AnchorOffsetY, drawingNs))
-                    changed = true;
+                groupChildren.Add(new(pictureElement, picture.Anchor, picture.Width, picture.Height, picture.AnchorOffsetX, picture.AnchorOffsetY));
             }
             else
             {
@@ -256,8 +256,7 @@ internal static class XlsxSourceDrawingGeometryRewriter
         {
             if (IsWithinGroupShape(textBoxElement))
             {
-                if (RewriteGroupChildGeometry(textBoxElement, textBox.Width, textBox.Height, textBox.AnchorOffsetX, textBox.AnchorOffsetY, drawingNs))
-                    changed = true;
+                groupChildren.Add(new(textBoxElement, textBox.Anchor, textBox.Width, textBox.Height, textBox.AnchorOffsetX, textBox.AnchorOffsetY));
             }
             else
             {
@@ -280,8 +279,7 @@ internal static class XlsxSourceDrawingGeometryRewriter
         {
             if (IsWithinGroupShape(shapeElement))
             {
-                if (RewriteGroupChildGeometry(shapeElement, shape.Width, shape.Height, shape.AnchorOffsetX, shape.AnchorOffsetY, drawingNs))
-                    changed = true;
+                groupChildren.Add(new(shapeElement, shape.Anchor, shape.Width, shape.Height, shape.AnchorOffsetX, shape.AnchorOffsetY));
             }
             else
             {
@@ -310,8 +308,76 @@ internal static class XlsxSourceDrawingGeometryRewriter
                 changed = true;
         }
 
+        if (RewriteGroupChildren(groupChildren, sheet, drawingNs))
+            changed = true;
+
         return changed;
     }
+
+    private sealed record GroupChildGeometry(
+        XElement Element, CellAddress Anchor, double Width, double Height, double OffsetX, double OffsetY);
+
+    /// <summary>
+    /// Every child of a group is loaded with the group anchor's from-cell as its own anchor cell.
+    /// Checked in Excel: a row or column inserted or deleted before a group moves the whole group,
+    /// which shows up here as every child's cell having moved by the same rows and columns; the
+    /// group's shared anchor then moves by that amount. A child moved on its own (to another cell)
+    /// leaves the group where it is, and its position is measured from the group's from-cell
+    /// through the column widths and row heights between the two cells, so it lands at its new
+    /// cell without moving its siblings.
+    /// </summary>
+    private static bool RewriteGroupChildren(List<GroupChildGeometry> children, Sheet sheet, XNamespace drawingNs)
+    {
+        var changed = false;
+        foreach (var group in children.GroupBy(child => FindNearestAnchorElement(child.Element)))
+        {
+            var anchor = group.Key;
+            var from = anchor?.Element(SpreadsheetDrawingNs + "from");
+            var hasCells = anchor is not null && anchor.Name.LocalName != "absoluteAnchor" &&
+                TryReadMarkerCell(from, out _, out _);
+            if (hasCells)
+            {
+                TryReadMarkerCell(from, out var fromCol, out var fromRow);
+                var deltas = group
+                    .Select(child => ((long)child.Anchor.Col - 1 - fromCol, (long)child.Anchor.Row - 1 - fromRow))
+                    .Distinct()
+                    .ToList();
+                if (deltas.Count == 1 && deltas[0] != (0, 0))
+                    changed |= MoveGroupAnchor(anchor!, deltas[0].Item1, deltas[0].Item2);
+            }
+
+            foreach (var child in group)
+            {
+                var offsetX = child.OffsetX;
+                var offsetY = child.OffsetY;
+                if (hasCells)
+                {
+                    TryReadMarkerCell(from, out var groupCol, out var groupRow);
+                    var childCol = (long)child.Anchor.Col - 1;
+                    var childRow = (long)child.Anchor.Row - 1;
+                    if (childCol != groupCol)
+                        offsetX += SignedColumnSpan(sheet, groupCol, childCol);
+                    if (childRow != groupRow)
+                        offsetY += SignedRowSpan(sheet, groupRow, childRow);
+                }
+
+                if (RewriteGroupChildGeometry(child.Element, child.Width, child.Height, offsetX, offsetY, drawingNs))
+                    changed = true;
+            }
+        }
+
+        return changed;
+    }
+
+    // Pixels from the left of 0-based column `from` to the left of 0-based column `to` (negative
+    // when `to` is to the left), measured the way the rest of this rewriter measures cells.
+    private static double SignedColumnSpan(Sheet sheet, long from, long to) =>
+        WorksheetMetricSpanCalculator.SumColumnPixels(sheet, 1, (uint)Math.Max(0, to)) -
+        WorksheetMetricSpanCalculator.SumColumnPixels(sheet, 1, (uint)Math.Max(0, from));
+
+    private static double SignedRowSpan(Sheet sheet, long from, long to) =>
+        WorksheetMetricSpanCalculator.SumRowPixels(sheet, 1, (uint)Math.Max(0, to)) -
+        WorksheetMetricSpanCalculator.SumRowPixels(sheet, 1, (uint)Math.Max(0, from));
 
     /// <summary>
     /// Backlog "shape-xfrm-ext-stale" fix: a source-loaded shape's own
@@ -982,8 +1048,12 @@ internal static class XlsxSourceDrawingGeometryRewriter
         if (!TryReadAnchorBaseOffset(FindNearestAnchorElement(element), out var baseXEmu, out var baseYEmu))
             return false;
 
-        var worldDeltaXEmu = DrawingMlCoordinateUnits.PixelsToEmuSigned(offsetXPixels) - baseXEmu;
-        var worldDeltaYEmu = DrawingMlCoordinateUnits.PixelsToEmuSigned(offsetYPixels) - baseYEmu;
+        // The reader maps local off through the composed affine (including its translation) and
+        // subtracts the outermost group's origin; invert exactly that.
+        var (groupOriginXEmu, groupOriginYEmu) =
+            XlsxWorksheetDrawingPartReader.ReadOutermostGroupOrigin(element, SpreadsheetDrawingNs, drawingNs);
+        var worldDeltaXEmu = DrawingMlCoordinateUnits.PixelsToEmuSigned(offsetXPixels) - baseXEmu + groupOriginXEmu - groupTransform.OffsetXEmu;
+        var worldDeltaYEmu = DrawingMlCoordinateUnits.PixelsToEmuSigned(offsetYPixels) - baseYEmu + groupOriginYEmu - groupTransform.OffsetYEmu;
 
         // Invert the composed 2x2 affine (matrixA..D) the reader used to map this element's own local
         // <a:off> (in its innermost group's child space) all the way out to the worksheet anchor space
@@ -1031,6 +1101,31 @@ internal static class XlsxSourceDrawingGeometryRewriter
         }
 
         return changed;
+    }
+
+    /// <summary>Moves a group's from and to markers by the same rows and columns (its size kept).</summary>
+    private static bool MoveGroupAnchor(XElement anchor, long columnDelta, long rowDelta)
+    {
+        var changed = false;
+        foreach (var marker in new[] { anchor.Element(SpreadsheetDrawingNs + "from"), anchor.Element(SpreadsheetDrawingNs + "to") })
+        {
+            if (!TryReadMarkerCell(marker, out var col, out var row))
+                continue;
+            marker!.Element(SpreadsheetDrawingNs + "col")!.Value = Math.Max(0, col + columnDelta).ToString(CultureInfo.InvariantCulture);
+            marker.Element(SpreadsheetDrawingNs + "row")!.Value = Math.Max(0, row + rowDelta).ToString(CultureInfo.InvariantCulture);
+            changed = true;
+        }
+
+        return changed;
+    }
+
+    private static bool TryReadMarkerCell(XElement? marker, out long col, out long row)
+    {
+        row = 0;
+        col = 0;
+        return marker is not null &&
+            long.TryParse(marker.Element(SpreadsheetDrawingNs + "col")?.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out col) &&
+            long.TryParse(marker.Element(SpreadsheetDrawingNs + "row")?.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out row);
     }
 
     /// <summary>

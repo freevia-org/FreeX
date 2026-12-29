@@ -3314,6 +3314,7 @@ public static class MailMerge
     {
         target.NumberFormat = source.NumberFormat;
         target.Placement = source.Placement;
+        target.EndnotePlacement = source.EndnotePlacement;
         if (source.FormatSource is { } formatSource) target.SetFormatSource(formatSource);
         target.StartAt = source.StartAt;
         target.NumberRestart = source.NumberRestart;

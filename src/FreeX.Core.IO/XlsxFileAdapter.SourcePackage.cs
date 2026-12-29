@@ -53,7 +53,11 @@ public sealed partial class XlsxFileAdapter
             context,
             workbook,
             sourcePackage.SourceSheetIdsByLocalId ?? []);
+        var removedTablePartPaths = sourceParts.HasStructuredTables
+            ? XlsxStructuredTableReferencePreserver.GetRemovedTablePartPaths(sourceArchive, context, workbook)
+            : new HashSet<string>();
         var excludedSourceParts = removedWorksheetPackageParts
+            .Concat(removedTablePartPaths)
             .Concat(XlsxWorksheetThreadedCommentMapper.GetSourcePackagePartExclusions(sourceArchive, workbook))
             .Concat(XlsxDigitalSignaturePackagePolicy.GetEditedSaveExclusions(sourceArchive))
             .Concat(preserveVbaProject ? Array.Empty<string>() : VbaProjectPackagePartPaths)
@@ -89,7 +93,7 @@ public sealed partial class XlsxFileAdapter
         if (sourceParts.HasPivotPackageParts)
             XlsxPivotXmlReferencePreserver.Preserve(context);
         if (sourceParts.HasStructuredTables)
-            XlsxStructuredTableReferencePreserver.Preserve(context);
+            XlsxStructuredTableReferencePreserver.Preserve(context, removedTablePartPaths);
         if (sourceParts.HasQueryTables)
         {
             PreserveRenumberedWorksheetQueryTableRelationships(sourceArchive, generatedArchive, context);
