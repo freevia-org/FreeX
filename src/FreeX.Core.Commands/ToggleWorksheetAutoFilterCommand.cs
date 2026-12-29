@@ -2,7 +2,7 @@ using FreeX.Core.Model;
 
 namespace FreeX.Core.Commands;
 
-public sealed class ToggleWorksheetAutoFilterCommand : IWorkbookCommand, IEstimatesMemory
+public sealed class ToggleWorksheetAutoFilterCommand : IWorkbookCommand, IEstimatesMemory, IRowColumnLayoutCommand
 {
     private readonly SheetId _sheetId;
     private readonly GridRange _range;

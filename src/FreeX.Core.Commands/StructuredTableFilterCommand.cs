@@ -2,7 +2,7 @@ using FreeX.Core.Model;
 
 namespace FreeX.Core.Commands;
 
-public sealed class ApplyStructuredTableFiltersCommand : IWorkbookCommand
+public sealed class ApplyStructuredTableFiltersCommand : IWorkbookCommand, IRowColumnLayoutCommand
 {
     private readonly SheetId _sheetId;
     private readonly int _tableId;

@@ -3,8 +3,11 @@ using FreeX.Core.Model;
 namespace FreeX.Core.Commands;
 
 /// <summary>Sets or clears explicit row heights with undo support.</summary>
-public sealed class SetRowHeightCommand : IWorkbookCommand
+public sealed class SetRowHeightCommand : IWorkbookCommand, IRowColumnLayoutCommand
 {
+    /// <inheritdoc />
+    public bool ResizesCellAnchoredDrawings => true;
+
     private readonly SheetId _sheetId;
     private readonly uint _startRow;
     private readonly uint _endRow;
@@ -153,8 +156,11 @@ public sealed class SetRowHeightCommand : IWorkbookCommand
 }
 
 /// <summary>Sets or clears explicit column widths with undo support.</summary>
-public sealed class SetColumnWidthCommand : IWorkbookCommand
+public sealed class SetColumnWidthCommand : IWorkbookCommand, IRowColumnLayoutCommand
 {
+    /// <inheritdoc />
+    public bool ResizesCellAnchoredDrawings => true;
+
     private readonly SheetId _sheetId;
     private readonly uint _startCol;
     private readonly uint _endCol;
@@ -563,8 +569,10 @@ internal static class DrawingAnchorResizeHelper
             uint newHiddenAtEdge = 0;
             for (var k = fullySpanned.Count - 1; k >= 0 && fullySpanned[k] <= 0; k--)
                 newHiddenAtEdge++;
-            if (fullySpanned.Count > 0 && newHiddenAtEdge == fullySpanned.Count)
-                newHiddenAtEdge = 0; // everything it spans is hidden: no edge to speak of
+            // Everything it spans is hidden: it is drawn with no size, and how many cells it spans
+            // is all that says where it ends (its to marker), and how much it grows back when they
+            // are shown. Checked in Excel: a shape on rows 2:4 with those rows hidden is saved still
+            // ending on row 5, and is its full height again when they are shown.
 
             if (totalDelta == 0 && newHiddenAtEdge == hiddenAtEdge)
                 continue;
@@ -582,7 +590,7 @@ internal static class DrawingAnchorResizeHelper
 /// Excel's Format > Default Width (Standard Width): changes the sheet's standard column width,
 /// which every column without its own width follows.
 /// </summary>
-public sealed class SetDefaultColumnWidthCommand : IWorkbookCommand
+public sealed class SetDefaultColumnWidthCommand : IWorkbookCommand, IRowColumnLayoutCommand
 {
     private readonly SheetId _sheetId;
     private readonly double _width;

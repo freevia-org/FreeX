@@ -366,7 +366,7 @@ public sealed class SaveCustomViewCommand : IWorkbookCommand
         AugmentCapturedState(baseState, sheet, includePrintSettings: true, includeHiddenRowsColumnsAndFilterSettings: true);
 }
 
-public sealed class ApplyCustomViewCommand : IWorkbookCommand
+public sealed class ApplyCustomViewCommand : IWorkbookCommand, IRowColumnLayoutCommand
 {
     private readonly string _name;
     private List<(SheetId SheetId, WorksheetCustomViewState State)>? _previousStates;

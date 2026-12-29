@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using Free.Shared.Commands;
 using FreeX.Core.Model;
 
@@ -19,6 +20,9 @@ public sealed class CommandBus : ICommandBus, ICommandStackChangeNotifier, IComm
     private readonly Func<WorkbookId, ICommandContext> _contextFactory;
     private readonly Action<WorkbookId, ICommandContext>? _beforeMutation;
 
+    // What each row/column layout command's last Apply did to drawing objects, for its Undo.
+    private readonly ConditionalWeakTable<IWorkbookCommand, DrawingCellAnchorKeeper> _drawingAnchorKeepers = new();
+
     public CommandBus(
         Func<WorkbookId, ICommandContext> contextFactory,
         Action<WorkbookId, ICommandContext>? beforeMutation = null)
@@ -37,7 +41,7 @@ public sealed class CommandBus : ICommandBus, ICommandStackChangeNotifier, IComm
         CommandOutcome outcome;
         try
         {
-            outcome = command.Apply(ctx);
+            outcome = ApplyKeepingDrawingAnchors(command, ctx);
         }
         catch (Exception ex)
         {
@@ -99,6 +103,8 @@ public sealed class CommandBus : ICommandBus, ICommandStackChangeNotifier, IComm
         {
             RunBeforeMutation(workbookId, ctx);
             command.Revert(ctx);
+            if (_drawingAnchorKeepers.TryGetValue(command, out var keeper))
+                keeper.Restore();
         }
         catch (Exception ex)
         {
@@ -154,7 +160,7 @@ public sealed class CommandBus : ICommandBus, ICommandStackChangeNotifier, IComm
         try
         {
             RunBeforeMutation(workbookId, ctx);
-            outcome = command.Apply(ctx);
+            outcome = ApplyKeepingDrawingAnchors(command, ctx);
         }
         catch (Exception ex)
         {
@@ -193,6 +199,37 @@ public sealed class CommandBus : ICommandBus, ICommandStackChangeNotifier, IComm
                 : null,
         };
     }
+
+    /// <summary>
+    /// Applies a command; around one that only changes row heights, column widths or which rows and
+    /// columns are hidden (<see cref="IRowColumnLayoutCommand"/>), keeps drawing objects on their cells.
+    /// </summary>
+    private CommandOutcome ApplyKeepingDrawingAnchors(IWorkbookCommand command, ICommandContext ctx)
+    {
+        if (RowColumnLayout(command) is not { } resizesCellAnchoredDrawings)
+            return command.Apply(ctx);
+
+        var keeper = DrawingCellAnchorKeeper.Capture(ctx.Workbook, includeCellAnchoredDrawings: !resizesCellAnchoredDrawings);
+        var outcome = command.Apply(ctx);
+        if (outcome.Success && !outcome.IsNoOp)
+        {
+            keeper.Reapply();
+            _drawingAnchorKeepers.AddOrUpdate(command, keeper);
+        }
+
+        return outcome;
+    }
+
+    // Null when the command changes more than row and column layout; otherwise whether it resizes
+    // shapes, pictures and text boxes itself. A composite counts when every command in it does.
+    private static bool? RowColumnLayout(IWorkbookCommand command) => command switch
+    {
+        IRowColumnLayoutCommand layout => layout.ResizesCellAnchoredDrawings,
+        CompositeWorkbookCommand { Commands.Count: > 0 } composite
+            when composite.Commands.All(child => child is IRowColumnLayoutCommand) =>
+            composite.Commands.All(child => ((IRowColumnLayoutCommand)child).ResizesCellAnchoredDrawings),
+        _ => null,
+    };
 
     private static bool ChangesConditionalFormatting(IWorkbookCommand command) => command switch
     {

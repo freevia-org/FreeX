@@ -88,10 +88,54 @@ internal static class XlsxDrawingAnchorApplier
             WorksheetMetricSpanCalculator.SumRowPixels(sheet, fromRow + 1, ZeroBasedSpan(fromRow, ClampRow(anchor.ToRowZeroBased!.Value)))
             + anchor.ToRowOffset!.Value
             - anchor.FromRowOffset);
-        if (width > 0)
-            chart.Width = width;
-        if (height > 0)
-            chart.Height = height;
+        // A chart over hidden columns or rows only is drawn with no width or height there, and
+        // gets its size back when they are shown; one whose to marker is its from marker is that
+        // small. Only an anchor with no size to read keeps the chart's default size.
+        var zeroWidth = anchor.Width is null && anchor.ToColumnZeroBased == anchor.FromColumnZeroBased && anchor.ToColumnOffset == anchor.FromColumnOffset;
+        var zeroHeight = anchor.Height is null && anchor.ToRowZeroBased == anchor.FromRowZeroBased && anchor.ToRowOffset == anchor.FromRowOffset;
+        var hiddenColumnsOnly = anchor.Width is null && SpansHiddenOnly(fromColumn, anchor.FromColumnOffset, anchor.ToColumnZeroBased, anchor.ToColumnOffset, sheet.IsColEffectivelyHidden);
+        var hiddenRowsOnly = anchor.Height is null && SpansHiddenOnly(fromRow, anchor.FromRowOffset, anchor.ToRowZeroBased, anchor.ToRowOffset, sheet.IsRowEffectivelyHidden);
+        if (width > 0 || hiddenColumnsOnly || zeroWidth)
+            chart.Width = Math.Max(0, width);
+        if (height > 0 || hiddenRowsOnly || zeroHeight)
+            chart.Height = Math.Max(0, height);
+        ApplyHiddenEdgeSpan(chart, anchor, sheet);
+        if (hiddenColumnsOnly)
+            chart.HiddenColumnsAtRightEdge = anchor.ToColumnZeroBased!.Value - fromColumn;
+        if (hiddenRowsOnly)
+            chart.HiddenRowsAtBottomEdge = anchor.ToRowZeroBased!.Value - fromRow;
+
+        // A from marker on hidden cells: the chart's pixel position is where the next visible cell
+        // starts, so how many hidden cells there are from it to that one is kept for the save and
+        // the next layout change.
+        chart.HiddenColumnsAtLeftEdge = anchor.FromColumnOffset == 0 && anchor.Kind != ChartDrawingAnchorKind.Absolute
+            ? CountHiddenFrom(fromColumn, sheet.IsColEffectivelyHidden)
+            : 0;
+        chart.HiddenRowsAtTopEdge = anchor.FromRowOffset == 0 && anchor.Kind != ChartDrawingAnchorKind.Absolute
+            ? CountHiddenFrom(fromRow, sheet.IsRowEffectivelyHidden)
+            : 0;
+
+        // The marker's zero-based index is the one-based index of the cell before it.
+        static uint CountHiddenFrom(uint fromZeroBased, Func<uint, bool> isHidden)
+        {
+            uint count = 0;
+            for (var index = fromZeroBased + 1; index <= 1_048_576 && isHidden(index); index++)
+                count++;
+            return count;
+        }
+
+        static bool SpansHiddenOnly(uint fromZeroBased, double fromOffset, uint? toZeroBased, double? toOffset, Func<uint, bool> isHidden)
+        {
+            if (toZeroBased is not { } to || to <= fromZeroBased || fromOffset != 0 || toOffset != 0)
+                return false;
+            for (var index = fromZeroBased + 1; index <= to; index++)
+            {
+                if (!isHidden(index))
+                    return false;
+            }
+
+            return true;
+        }
     }
 
     public static void ApplyToPicture(PictureModel picture, XlsxDrawingAnchor? anchor, Sheet sheet)

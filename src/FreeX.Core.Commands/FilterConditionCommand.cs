@@ -332,7 +332,7 @@ public sealed record DynamicDateFilterCriterion(string Type) : IFilterCriterion
         DynamicDateFilterRange.TryGetRange(type, today, out start, out end);
 }
 
-public sealed class FilterConditionCommand : IWorkbookCommand
+public sealed class FilterConditionCommand : IWorkbookCommand, IRowColumnLayoutCommand
 {
     private readonly SheetId _sheetId;
     private readonly GridRange _range;

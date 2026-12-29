@@ -2,7 +2,7 @@ using FreeX.Core.Model;
 
 namespace FreeX.Core.Commands;
 
-public sealed class AdvancedFilterCommand : IWorkbookCommand, IEstimatesMemory
+public sealed class AdvancedFilterCommand : IWorkbookCommand, IEstimatesMemory, IRowColumnLayoutCommand
 {
     public const uint MaxListRows = 100_000;
     public const uint MaxListColumns = 256;
