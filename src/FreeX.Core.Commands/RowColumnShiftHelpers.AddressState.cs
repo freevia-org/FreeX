@@ -180,7 +180,7 @@ internal static partial class RowColumnShiftHelpers
         var snapshots = new List<FormControlAddressSnapshot>(sheet.FormControls.Count);
         foreach (var control in sheet.FormControls)
             snapshots.Add(new FormControlAddressSnapshot(control, control.Anchor, control.AnchorOffsets, control.LinkedCell, control.ListFillRange,
-                !control.MovesWithCells && control.AnchorOffsets is { } offsets ? MeasureEdges(sheet, offsets) : null));
+                control.AnchorOffsets is { } offsets ? MeasureEdges(sheet, offsets) : null));
 
         return snapshots;
     }
@@ -1581,6 +1581,30 @@ internal static partial class RowColumnShiftHelpers
                 continue;
             }
 
+            if (shift.Kind == AddressShiftKind.Delete && entry.AnchorOffsets is { } cutOffsets)
+            {
+                // Checked in Excel: see CutFormControl.
+                if (CutFormControl(sheet, entry, cutOffsets, shift) is not { } placed)
+                {
+                    entry.Control.Anchor        = null;
+                    entry.Control.AnchorOffsets = null;
+                    entry.Control.LinkedCell    = null;
+                    entry.Control.ListFillRange = null;
+                    continue;
+                }
+
+                entry.Control.AnchorOffsets = placed;
+                entry.Control.Anchor = entry.Anchor is { } cutAnchor
+                    ? new GridRange(
+                        new CellAddress(cutAnchor.Start.Sheet, placed.From.Row + 1, placed.From.Column + 1),
+                        new CellAddress(cutAnchor.End.Sheet, placed.To.Row + 1, placed.To.Column + 1))
+                    : null;
+                entry.Control.LinkedCell    = ShiftFormControlRef(entry.LinkedCell, shift);
+                entry.Control.ListFillRange = ShiftFormControlRef(entry.ListFillRange, shift);
+                sheet.FormControls.Add(entry.Control);
+                continue;
+            }
+
             // Shift the anchor GridRange.  When a control has an anchor and the entire anchor
             // falls within the deleted zone, ShiftRange returns null — drop the control (mirrors
             // how TextBoxes / DrawingShapes are handled).
@@ -1633,6 +1657,49 @@ internal static partial class RowColumnShiftHelpers
             entry.Control.ListFillRange = newListFillRange;
             sheet.FormControls.Add(entry.Control);
         }
+    }
+
+    /// <summary>
+    /// Checked in Excel, for buttons, check boxes and the other form controls: deleting rows or
+    /// columns that hold only part of a control that moves with cells keeps it, with its near edge
+    /// where the deleted band started. A control that sizes with cells (a button or label set to
+    /// "move and size") loses the part that was inside the band; any other keeps its size, and check
+    /// boxes never size with cells. Deleting every row or column under it removes it only if it
+    /// sizes with cells; otherwise it is kept at the band's start. Returns null when it is removed.
+    /// </summary>
+    private static DrawingAnchorRange? CutFormControl(Sheet sheet, FormControlAddressSnapshot entry, DrawingAnchorRange offsets, AddressShift shift)
+    {
+        var rows = shift.Axis == AddressShiftAxis.Rows;
+        // DrawingAnchorRange cells are 0-based; the shift's are 1-based.
+        var (first, last) = (shift.Start - 1, shift.End - 1);
+        (uint Cell, long Offset) Cut(uint cell, long offset) =>
+            cell < first ? (cell, offset) : cell > last ? (cell - shift.Count, offset) : (first, 0);
+
+        var (fromCell, fromOffset) = rows ? (offsets.From.Row, offsets.From.RowOffsetEmu) : (offsets.From.Column, offsets.From.ColumnOffsetEmu);
+        var (toCell, toOffset) = rows ? (offsets.To.Row, offsets.To.RowOffsetEmu) : (offsets.To.Column, offsets.To.ColumnOffsetEmu);
+        var from = Cut(fromCell, fromOffset);
+        var to = Cut(toCell, toOffset);
+        var wholeControlDeleted = fromCell >= first && fromCell <= last &&
+            (toCell <= last || toCell == last + 1 && toOffset == 0);
+
+        if (entry.Control.SizesWithCells)
+        {
+            if (wholeControlDeleted)
+                return null;
+            return rows
+                ? new DrawingAnchorRange(offsets.From with { Row = from.Cell, RowOffsetEmu = from.Offset }, offsets.To with { Row = to.Cell, RowOffsetEmu = to.Offset })
+                : new DrawingAnchorRange(offsets.From with { Column = from.Cell, ColumnOffsetEmu = from.Offset }, offsets.To with { Column = to.Cell, ColumnOffsetEmu = to.Offset });
+        }
+
+        // Keeps its size: measure its far edge again from its new near edge.
+        var edges = entry.Edges ?? MeasureEdges(sheet, offsets);
+        var size = rows ? edges.Bottom - edges.Top : edges.Right - edges.Left;
+        var near = PixelsBefore(sheet, from.Cell, columns: !rows) + from.Offset / EmuPerPixel;
+        var (farCell, farOffset) = Locate(sheet, near + size, columns: !rows);
+        var farEmu = (long)Math.Round(farOffset * EmuPerPixel);
+        return rows
+            ? new DrawingAnchorRange(offsets.From with { Row = from.Cell, RowOffsetEmu = from.Offset }, offsets.To with { Row = farCell, RowOffsetEmu = farEmu })
+            : new DrawingAnchorRange(offsets.From with { Column = from.Cell, ColumnOffsetEmu = from.Offset }, offsets.To with { Column = farCell, ColumnOffsetEmu = farEmu });
     }
 
     private const double EmuPerPixel = 9525;

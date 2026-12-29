@@ -123,7 +123,11 @@ internal static class XlsxWorksheetFormControlPreserver
 
             targetRoot.SetAttributeValue(XNamespace.Xmlns + "r", context.RelNs.NamespaceName);
             targetRoot.SetAttributeValue(XNamespace.Xmlns + "mc", McNs.NamespaceName);
-            InsertControlsInWorksheetOrder(targetRoot, context.WorkbookNs, CloneControlsBlock(sourceRoot, context.WorkbookNs, sheet));
+            // Excel refuses a file whose controls block is empty (a row or column delete can remove
+            // every control), so a block with no control left is not written at all.
+            var controls = CloneControlsBlock(sourceRoot, context.WorkbookNs, sheet);
+            if (EnumerateControlElements(controls, context.WorkbookNs + "control").Any())
+                InsertControlsInWorksheetOrder(targetRoot, context.WorkbookNs, controls);
             XlsxPackageXmlEditor.ReplaceXml(targetArchive, targetWorksheetPath, targetWorksheetXml);
             anyChange = true;
         }
@@ -1026,9 +1030,8 @@ internal static class XlsxWorksheetFormControlPreserver
     /// (Excel commonly wraps each individual control in its own AlternateContent for forward
     /// compatibility — see the fixtures in <c>XlsxFormControlShiftPersistenceTests</c>), so the saved
     /// worksheet does not carry a hollow wrapper with no content. Stops at the enclosing
-    /// <c>&lt;controls&gt;</c> element itself, which is left in place (possibly empty — a
-    /// <c>controls</c> element with zero children is valid) since other controls may still live
-    /// alongside it.
+    /// <c>&lt;controls&gt;</c> element itself, which is left in place since other controls may still
+    /// live alongside it; a block left with no control is not written (Excel refuses an empty one).
     /// </summary>
     private static void RemoveControlElement(XElement element)
     {
