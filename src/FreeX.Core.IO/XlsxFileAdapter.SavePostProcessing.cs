@@ -640,6 +640,10 @@ public sealed partial class XlsxFileAdapter
             // after a save + reload, just for a different reason than before this fix.
             packageStream.Position = 0;
             RewritePivotCacheSharedItems(packageStream, workbook);
+
+            // A refresh that gave a cache other fields makes the kept parts unusable; write them again.
+            packageStream.Position = 0;
+            XlsxPivotTableWriter.RewriteRestructuredPreservedCaches(packageStream, workbook, numberFormatIdMap);
         }
 
         // P7: slicer/timeline selection/range/level lives in preserved native parts. PreserveSourcePackageParts

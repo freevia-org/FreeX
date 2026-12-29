@@ -82,11 +82,8 @@ internal static class XlsxDataValidationClosedXmlMapper
                     if (raw.StartsWith('"') && raw.EndsWith('"') && raw.Length > 1)
                     {
                         // Inline literal list, e.g. <formula1>"Yes,No,Maybe"</formula1>.
-                        // Retain quotes when the first item starts with the formula marker.
-                        var literal = raw.Substring(1, raw.Length - 2).Replace("\"\"", "\"");
-                        // Keep the OOXML quotes for a literal beginning with '='. An unquoted
-                        // leading '=' is the in-memory marker for a formula-backed list.
-                        dv.Formula1 = literal.StartsWith('=') ? raw : literal;
+                        // Retain the wrapper when it distinguishes a literal from a formula or escaped quotes.
+                        dv.Formula1 = DecodeImportedListLiteral(raw);
                     }
                     else if (raw.Length == 0)
                     {
@@ -243,6 +240,15 @@ internal static class XlsxDataValidationClosedXmlMapper
         }
     }
 
+    internal static string DecodeImportedListLiteral(string raw)
+    {
+        var literal = raw.Substring(1, raw.Length - 2).Replace("\"\"", "\"", StringComparison.Ordinal);
+        // Keep the OOXML wrapper when an unquoted item would look like a formula or a
+        // quoted item delimiter. Quotes within ordinary text remain decoded in the model.
+        return literal.TrimStart().StartsWith('=') || literal.Split(',').Any(item => item.TrimStart().StartsWith('"'))
+            ? raw : literal;
+    }
+
     internal static string NormalizeListFormulaForSave(string formula)
     {
         if (string.IsNullOrWhiteSpace(formula))
@@ -323,17 +329,20 @@ internal static class XlsxDataValidationClosedXmlMapper
             return value;
 
         var trimmed = value.Trim();
-        // XLSX date/time bounds are serial numbers or Excel expressions. A formula like
-        // 1/2 must not be interpreted by the UI's date parser as a calendar date.
-        return System.Text.RegularExpressions.Regex.IsMatch(trimmed, @"^\d+\s*/\s*\d+$")
+        // XLSX bounds are expressions, so even a date-looking 1/2/2024 is
+        // division on disk. Keep it away from the UI's calendar-date parser.
+        return IsImportedDivision(trimmed)
             ? "=" + trimmed
             : value;
     }
 
     private static string UnmarkImportedDivision(string value) =>
-        value.StartsWith('=') && System.Text.RegularExpressions.Regex.IsMatch(value[1..], @"^\d+\s*/\s*\d+$")
+        value.StartsWith('=') && IsImportedDivision(value[1..])
             ? value[1..]
             : value;
+
+    private static bool IsImportedDivision(string value) =>
+        System.Text.RegularExpressions.Regex.IsMatch(value, @"^\d+(?:\s*/\s*\d+)+$");
 
     // This is a thin wrapper over DataValidationNumericBoundText.TryParse/ToInvariantString -- the
     // ONE shared parse also used by the dialog-entry gate
