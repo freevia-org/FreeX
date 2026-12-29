@@ -151,10 +151,10 @@ public sealed class PasteChartsCommand : IWorkbookCommand
     private static double CumulativeRowTop(Sheet sheet, uint row) =>
         CumulativeSize(sheet.RowHeights, sheet.DefaultRowHeight, row);
 
-    // Same *8 character-to-pixel factor as XlsxWorksheetChartWriter.ToAnchorMarker so the comparison
+    // Same character-to-pixel rule (Excel's width * 7 + 5) as XlsxWorksheetChartWriter.ToAnchorMarker so the comparison
     // against Left (already in that pixel unit) is consistent.
     private static double CumulativeColumnLeft(Sheet sheet, uint col) =>
         CumulativeSize(
-            sheet.ColumnWidths.Select(kv => new KeyValuePair<uint, double>(kv.Key, kv.Value * 8)),
-            sheet.DefaultColumnWidth * 8, col);
+            sheet.ColumnWidths.Select(kv => new KeyValuePair<uint, double>(kv.Key, ExcelColumnWidthConverter.ColumnWidthToPixels(kv.Value))),
+            ExcelColumnWidthConverter.ColumnWidthToPixels(sheet.DefaultColumnWidth), col);
 }

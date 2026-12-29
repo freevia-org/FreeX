@@ -8,8 +8,60 @@ namespace FreeW.App.Avalonia.Tests;
 
 public sealed class ImportedSmartArtRenderingTests
 {
-    [Fact]
-    public async Task ScreenAndPdfUseImportedDrawingInsteadOfGalleryLayout()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task OutlineOnlyOrTranslucentShape_PreservesPdfStroke(bool translucent)
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var art = SmartArt.Create(SmartArtKind.List, ["Semantic"]);
+            art.WidthPt = 150;
+            art.HeightPt = 75;
+            const string drawing = """
+                <d:drawing xmlns:d="http://schemas.microsoft.com/office/drawing/2008/diagram"
+                           xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">
+                  <d:spTree>
+                    <d:grpSpPr><a:xfrm><a:chOff x="0" y="0"/><a:chExt cx="1000" cy="500"/></a:xfrm></d:grpSpPr>
+                    <d:sp><d:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="1000" cy="500"/></a:xfrm>
+                      <a:prstGeom prst="rect"/><a:noFill/><a:ln w="19050"><a:solidFill><a:srgbClr val="112233"/></a:solidFill></a:ln>
+                    </d:spPr><d:txBody><a:p><a:r><a:t>Outline</a:t></a:r></a:p></d:txBody></d:sp>
+                  </d:spTree>
+                </d:drawing>
+                """;
+            var source = translucent ? drawing.Replace("<a:noFill/>",
+                "<a:solidFill><a:srgbClr val=\"123456\"><a:alpha val=\"50000\"/></a:srgbClr></a:solidFill>") : drawing;
+            if (translucent)
+                source = source.Replace("<a:srgbClr val=\"112233\"/>",
+                    "<a:srgbClr val=\"112233\"><a:alpha val=\"40000\"/></a:srgbClr>");
+            art.ImportedDrawing = new SmartArtImportedDrawing("", source, art.DrawingSignature()!);
+            var paragraph = new Paragraph();
+            paragraph.Runs.Add(Run.FromSmartArt(art));
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            document.Blocks.Add(paragraph);
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.Measure(new Size(816, 1056));
+            view.Arrange(new Rect(0, 0, 816, 1056));
+            var paths = view.BuildPdfContent().Pages.SelectMany(page => page.Ops).OfType<PdfPath>();
+            if (translucent)
+            {
+                var groups = view.BuildPdfContent().Pages.SelectMany(page => page.Ops).OfType<PdfOpacityGroup>().ToList();
+                groups.Should().ContainSingle(group => group.Opacity == 0.5);
+                groups.Single(group => group.Opacity == 0.4).Ops.OfType<PdfPath>()
+                    .Should().ContainSingle(path => path.FillColor == null && path.StrokeColor == new PdfColor(17, 34, 51));
+            }
+            else
+                paths.Should().ContainSingle(path => path.FillColor == null && path.StrokeColor == new PdfColor(17, 34, 51));
+        });
+        ran.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ScreenAndPdfUseImportedDrawingInsteadOfGalleryLayout(bool translucentGradient)
     {
         var ran = await HeadlessUiThread.Run(() =>
         {
@@ -36,7 +88,10 @@ public sealed class ImportedSmartArtRenderingTests
                   </d:spTree>
                 </d:drawing>
                 """;
-            art.ImportedDrawing = new SmartArtImportedDrawing("", drawing, art.DrawingSignature()!);
+            var source = translucentGradient ? drawing
+                .Replace("<a:srgbClr val=\"123456\"/>", "<a:srgbClr val=\"123456\"><a:alpha val=\"50000\"/></a:srgbClr>")
+                .Replace("<a:srgbClr val=\"FFFFFF\"/>", "<a:srgbClr val=\"FFFFFF\"><a:alpha val=\"50000\"/></a:srgbClr>") : drawing;
+            art.ImportedDrawing = new SmartArtImportedDrawing("", source, art.DrawingSignature()!);
             var paragraph = new Paragraph();
             paragraph.Runs.Add(Run.FromSmartArt(art));
             var document = TextDocument.CreateEmpty();
@@ -51,7 +106,10 @@ public sealed class ImportedSmartArtRenderingTests
                 view.Render(context);
             screen.Children.Should().NotBeEmpty();
             var pages = view.BuildPdfContent().Pages;
-            var gradient = pages.SelectMany(page => page.Ops).OfType<PdfPathLinearGradient>().Single();
+            var ops = pages.SelectMany(page => page.Ops).ToList();
+            var gradient = translucentGradient
+                ? ops.OfType<PdfOpacityGroup>().Single(group => group.Opacity == 0.5).Ops.OfType<PdfPathLinearGradient>().Single()
+                : ops.OfType<PdfPathLinearGradient>().Single();
             gradient.Contours.Single().Segments.Should().Contain(segment => segment.Kind == PdfPathSegmentKind.CubicBezier);
             var text = pages.SelectMany(page => Text(page.Ops)).ToList();
             string.Concat(text).Should().Contain("Cached");

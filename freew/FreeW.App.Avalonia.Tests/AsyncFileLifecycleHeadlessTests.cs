@@ -28,7 +28,8 @@ public sealed class AsyncFileLifecycleHeadlessTests : IDisposable
             var prompt = decision;
             var window = new MainWindow(
                 [], new FreeWOptions(), CreateOptionsStore(),
-                promptSaveChangesAsync: _ => Task.FromResult(prompt));
+                promptSaveChangesAsync: _ => Task.FromResult(prompt),
+                suppressStartupRecoveryOffer: true);
             var closed = false;
             window.Closed += (_, _) => closed = true;
             window.Show();

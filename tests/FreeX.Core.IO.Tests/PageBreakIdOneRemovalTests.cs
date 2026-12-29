@@ -22,8 +22,9 @@ public class PageBreakIdOneRemovalTests
     {
         var (loaded, adapter) = LoadWorkbookWithInjectedBreaks(rowBreakIds: [1], columnBreakIds: [1]);
         var sheet = loaded.GetSheetAt(0);
-        sheet.RowPageBreaksMetadata!.BreakNativeAttributes[1]["max"].Should().Be("9");
-        sheet.ColumnPageBreaksMetadata!.BreakNativeAttributes[1]["max"].Should().Be("19");
+        // The model keeps a break as the first row (column) after it: id="1" is row 2 (column B).
+        sheet.RowPageBreaksMetadata!.BreakNativeAttributes[2]["max"].Should().Be("9");
+        sheet.ColumnPageBreaksMetadata!.BreakNativeAttributes[2]["max"].Should().Be("19");
         sheet.SetCell(new CellAddress(sheet.Id, 2, 1), new TextValue("edited"));
 
         using var saved = new MemoryStream();
@@ -50,8 +51,8 @@ public class PageBreakIdOneRemovalTests
 
         // Sanity check: the live model can in fact represent a break at id=1 (this is what makes the
         // bug possible -- if it could never be modeled, unconditional retention would be correct).
-        loadedSheet.RowPageBreaks.Should().Contain(1u);
-        loadedSheet.ColumnPageBreaks.Should().Contain(1u);
+        loadedSheet.RowPageBreaks.Should().Contain(2u);
+        loadedSheet.ColumnPageBreaks.Should().Contain(2u);
 
         // Simulate the user clearing all page breaks (e.g. "Reset All Page Breaks"), then editing the
         // sheet, then saving -- exactly the failure scenario from the finding.
@@ -77,11 +78,11 @@ public class PageBreakIdOneRemovalTests
         var (loaded, adapter) = LoadWorkbookWithInjectedBreaks(rowBreakIds: [1, 10], columnBreakIds: [1, 8]);
         var loadedSheet = loaded.GetSheetAt(0);
 
-        loadedSheet.RowPageBreaks.Should().Contain([1u, 10u]);
-        loadedSheet.ColumnPageBreaks.Should().Contain([1u, 8u]);
+        loadedSheet.RowPageBreaks.Should().Contain([2u, 11u]);
+        loadedSheet.ColumnPageBreaks.Should().Contain([2u, 9u]);
 
-        loadedSheet.RowPageBreaks.Remove(1u).Should().BeTrue();
-        loadedSheet.ColumnPageBreaks.Remove(1u).Should().BeTrue();
+        loadedSheet.RowPageBreaks.Remove(2u).Should().BeTrue();
+        loadedSheet.ColumnPageBreaks.Remove(2u).Should().BeTrue();
         loadedSheet.SetCell(new CellAddress(loadedSheet.Id, 3, 1), new TextValue("edited"));
 
         var saved = new MemoryStream();

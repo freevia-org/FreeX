@@ -141,7 +141,7 @@ public sealed class Backlog_custGeom_freeform_Tests
 
         var rect = loaded.GetSheetAt(0).DrawingShapes.Should().ContainSingle().Subject;
         var originalToCol = "9"; // matches the "to" marker BuildPackageWithCustGeomAndNormalShape authors below.
-        rect.Width *= 2;
+        rect.Width *= 3; // 288 px: twice 96 px would end exactly on the authored marker (three 64 px columns)
         rect.Height *= 2;
 
         using var saved = new MemoryStream();

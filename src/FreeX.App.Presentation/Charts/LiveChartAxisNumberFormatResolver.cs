@@ -64,10 +64,16 @@ public static class LiveChartAxisNumberFormatResolver
         {
             if (bar)
                 return ValueFormat(false);
-            if (!xy)
+            if (!xy && !chart.XAxisIsDateAxis && chart.Type != ChartType.Stock)
                 return null;
+            if (chart.Type == ChartType.Stock && chart.StockDataReferences.Count > 0)
+                return chart.StockDataReferences.Select(item => Format(item.CategoryFormula))
+                    .FirstOrDefault(code => code is not null);
             if (chart.VerbatimSeriesFormulas is { Count: > 0 } formulas)
-                return Format(formulas.OrderBy(item => item.SeriesIndex).First().CatFormula);
+                return formulas.OrderBy(item => item.SeriesIndex).Select(item => Format(item.CatFormula))
+                    .FirstOrDefault(code => code is not null);
+            if (!xy && !chart.FirstColIsCategories)
+                return null;
             var start = chart.DataRange.Start;
             var row = start.Row + (chart.SeriesInRows ? 0u : chart.FirstRowIsHeader ? 1u : 0u);
             var col = start.Col + (chart.SeriesInRows && chart.FirstRowIsHeader ? 1u : 0u);
@@ -83,7 +89,7 @@ public static class LiveChartAxisNumberFormatResolver
             projection ??= chart.ShallowClone();
             set(projection, code);
         }
-        if (chart.XAxisNumberFormatSourceLinked == true && (bar || xy))
+        if (chart.XAxisNumberFormatSourceLinked == true && (bar || xy || chart.XAxisIsDateAxis || chart.Type == ChartType.Stock))
             SetFormat(XFormat(), (model, code) => { model.XAxisNumberFormatCode = code; model.XAxisNumberFormat = ChartDataLabelNumberFormat.General; });
         if (chart.YAxisNumberFormatSourceLinked == true && !bar)
             SetFormat(ValueFormat(false), (model, code) => { model.YAxisNumberFormatCode = code; model.YAxisNumberFormat = ChartDataLabelNumberFormat.General; });

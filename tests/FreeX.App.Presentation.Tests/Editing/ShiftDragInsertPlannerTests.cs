@@ -8,6 +8,27 @@ namespace FreeX.App.Presentation.Tests.Editing;
 public sealed class ShiftDragInsertPlannerTests
 {
     [Fact]
+    public void ControlShiftDrag_InsertsCopyWithoutClearingSourceOrOverwritingDestination()
+    {
+        var workbook = new Workbook("test");
+        var sheet = workbook.AddSheet("Sheet1");
+        var ctx = new TestCommandContext(workbook);
+        var sourceCell = new CellAddress(sheet.Id, 1, 1);
+        var destinationCell = new CellAddress(sheet.Id, 3, 1);
+        sheet.SetCell(sourceCell, Cell.FromValue(new TextValue("source")));
+        sheet.SetCell(destinationCell, Cell.FromValue(new TextValue("existing")));
+        var source = new GridRange(sourceCell, sourceCell);
+        var target = new GridRange(destinationCell, destinationCell);
+
+        ShiftDragInsertPlanner.CreateCommand(workbook, sheet.Id, source, target, copy: true)!
+            .Apply(ctx).Success.Should().BeTrue();
+
+        sheet.GetValue(sourceCell).Should().Be(new TextValue("source"));
+        sheet.GetValue(destinationCell).Should().Be(new TextValue("source"));
+        sheet.GetValue(new CellAddress(sheet.Id, 4, 1)).Should().Be(new TextValue("existing"));
+    }
+
+    [Fact]
     public void VerticalDrag_InsertsMovedCellsAndShiftsExistingCellsDown()
     {
         var workbook = new Workbook("test");

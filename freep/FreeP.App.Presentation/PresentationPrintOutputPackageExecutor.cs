@@ -1,6 +1,7 @@
 using Free.Shared.Shell;
 using Free.Shared.Localization;
 using Free.Shared.IO;
+using Free.Shared.Pdf;
 using FreeP.Core.Model;
 
 namespace FreeP.App.Compositor;
@@ -286,7 +287,7 @@ public static class PresentationPrintOutputPackageExecutor
         if (!plan.CanBuildPackage)
             return new PresentationPrintOutputPackage(plan, []);
 
-        var normalizedRequest = ToPrintRequest(plan.PrintPlan);
+        var normalizedRequest = ToPrintRequest(plan.PrintPlan) with { OutputPageRange = request?.OutputPageRange };
         var bytes = BuildPackageBytes(
             plan,
             presentation,
@@ -318,7 +319,7 @@ public static class PresentationPrintOutputPackageExecutor
         if (!plan.CanBuildPackage)
             return new PresentationPrintOutputPackage(plan, []);
 
-        var normalizedRequest = ToPrintRequest(plan.PrintPlan);
+        var normalizedRequest = ToPrintRequest(plan.PrintPlan) with { OutputPageRange = request?.OutputPageRange };
         using var capture = SlideImageRenderDiagnostics.Capture(imageDiagnostics);
         var bytes = BuildPackageBytes(
             plan,
@@ -353,26 +354,21 @@ public static class PresentationPrintOutputPackageExecutor
                     renderSlideToPng,
                     writeRasterPdf,
                     normalizedRequest.IncludeCommentsAndInkMarkup ? renderSlideWithMarkup : null),
-            PresentationPrintOutputPackageRoute.NotesPagePdf =>
-                writeVectorPdf is null
-                    ? PresentationNotesPagePdfExporter.ExportToBytes(
-                        presentation,
-                        new PresentationNotesPagePdfExportRequest(normalizedRequest))
-                    : PresentationNotesPagePdfExporter.ExportToBytes(
-                        presentation,
-                        new PresentationNotesPagePdfExportRequest(normalizedRequest),
-                        writeVectorPdf),
-            PresentationPrintOutputPackageRoute.HandoutPdf =>
-                writeVectorPdf is null
-                    ? PresentationHandoutPdfExporter.ExportToBytes(
-                        presentation,
-                        new PresentationHandoutPdfExportRequest(normalizedRequest))
-                    : PresentationHandoutPdfExporter.ExportToBytes(
-                        presentation,
-                        new PresentationHandoutPdfExportRequest(normalizedRequest),
-                        writeVectorPdf),
+            PresentationPrintOutputPackageRoute.NotesPagePdf => WriteSelectedDocument(
+                PresentationNotesPagePdfExporter.BuildDocument(presentation, new(normalizedRequest)),
+                normalizedRequest, writeVectorPdf, "FreeP notes page PDF"),
+            PresentationPrintOutputPackageRoute.HandoutPdf => WriteSelectedDocument(
+                PresentationHandoutPdfExporter.BuildDocument(presentation, new(normalizedRequest)),
+                normalizedRequest, writeVectorPdf, "FreeP handout PDF"),
             _ => throw new ArgumentOutOfRangeException(nameof(plan), plan.Route, "Unsupported print output route."),
         };
+
+    private static byte[] WriteSelectedDocument(PdfContentDocument document, PresentationPrintRequest request,
+        PresentationPdfContentWriter? writer, string title)
+    {
+        var selected = PresentationPrintOutputPages.Select(document, request.OutputPageRange);
+        return writer is null ? PortablePdfWriter.WriteToBytes(selected, title) : writer(selected);
+    }
 
     public static PresentationPrintOutputPackageValidation ValidatePackage(
         PresentationPrintOutputPackage package)

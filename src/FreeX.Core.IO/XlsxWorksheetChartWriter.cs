@@ -1112,7 +1112,7 @@ internal static class XlsxWorksheetChartWriter
 
     private static AnchorMarker ToAnchorMarker(Sheet sheet, double left, double top) =>
         new(
-            ToMarkerIndex(left, sheet.DefaultColumnWidth * 8, MaxColumnIndex, column => sheet.IsColEffectivelyHidden(column), column => sheet.ColumnWidths.GetValueOrDefault(column, sheet.DefaultColumnWidth) * 8),
+            ToMarkerIndex(left, ExcelColumnWidthConverter.ColumnWidthToPixels(sheet.DefaultColumnWidth), MaxColumnIndex, column => sheet.IsColEffectivelyHidden(column), column => ExcelColumnWidthConverter.ColumnWidthToPixels(sheet.ColumnWidths.GetValueOrDefault(column, sheet.DefaultColumnWidth))),
             ToMarkerIndex(top, sheet.DefaultRowHeight, MaxRowIndex, row => sheet.IsRowEffectivelyHidden(row), row => sheet.RowHeights.GetValueOrDefault(row, sheet.DefaultRowHeight)));
 
     private static MarkerAxis ToMarkerIndex(double pixels, double defaultSize, uint maxIndex, Func<uint, bool> isHidden, Func<uint, double> getSize)

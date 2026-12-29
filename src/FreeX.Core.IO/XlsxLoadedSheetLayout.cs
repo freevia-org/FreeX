@@ -4,16 +4,12 @@ using FreeX.Core.Model;
 namespace FreeX.Core.IO;
 
 /// <summary>
-/// Layout each sheet had when it was loaded from .xlsx that a save needs to match Excel.
-/// Row heights: a save restores a row Excel had
-/// auto-fitted only while these are all still in place: inserting, deleting or sorting rows moves
-/// heights to other row numbers, and a fixed-height row that lands on a source auto-fit row of the
-/// same height must stay fixed.
+/// Layout each sheet had when it was loaded from .xlsx that a save needs to match Excel, and which
+/// loaded row each row came from (<see cref="SourceRows"/>), so Excel's own row attributes follow
+/// their row through inserts, deletes and sorts.
 /// </summary>
 internal static class XlsxLoadedSheetLayout
 {
-    private static readonly ConditionalWeakTable<Sheet, Dictionary<uint, double>> Loaded = new();
-
     private static readonly ConditionalWeakTable<Sheet, Tuple<double, double>> DefaultColumnFileWidths = new();
 
     /// <summary>
@@ -49,15 +45,13 @@ internal static class XlsxLoadedSheetLayout
 
     public static void Capture(Sheet sheet)
     {
-        Loaded.AddOrUpdate(sheet, new Dictionary<uint, double>(sheet.RowHeights));
-
-        // One loaded cell per sized row. Inserts, deletes and sorts move cells, not copies of
-        // them, so the same cell still on the same row shows the row itself was not moved.
+        // One loaded cell per row. Inserts, deletes and sorts move cells, not copies of them, so
+        // the same cell still on the same row shows the row itself was not moved, and the row a
+        // loaded cell is on now is where its source row went.
         var witnesses = new Dictionary<uint, (uint Col, Cell Cell)>();
         foreach (var ((row, col), cell) in sheet.GetOccupiedCellMap())
         {
-            if (sheet.RowHeights.ContainsKey(row) &&
-                (!witnesses.TryGetValue(row, out var witness) || col < witness.Col))
+            if (!witnesses.TryGetValue(row, out var witness) || col < witness.Col)
             {
                 witnesses[row] = (col, cell);
             }
@@ -67,42 +61,36 @@ internal static class XlsxLoadedSheetLayout
     }
 
     /// <summary>
-    /// True when every height the sheet was loaded with is still on the same row. Heights added
-    /// since (a row resized in FreeX, or fitted to a larger font on open) don't count.
+    /// The loaded row each row of the sheet came from, for the save to copy Excel's own row
+    /// attributes (auto-fit height, thickBot, ph) from: the row a loaded cell is on now came from
+    /// that cell's row. While no loaded cell has moved, every row is its own source. Once rows
+    /// have moved, a row with no loaded cell to show where it came from gets none (null), so an
+    /// attribute never lands on a different row. Null for a sheet that was not loaded from .xlsx.
     /// </summary>
-    public static bool AreInPlace(Sheet? sheet)
+    public static Func<uint, uint?>? SourceRows(Sheet? sheet)
     {
-        if (sheet is null || !Loaded.TryGetValue(sheet, out var loaded))
-            return false;
+        if (sheet is null || !RowWitnesses.TryGetValue(sheet, out var witnesses))
+            return null;
 
-        foreach (var (row, height) in loaded)
+        var currentRowOfCell = new Dictionary<Cell, uint>(ReferenceEqualityComparer.Instance);
+        foreach (var ((row, _), cell) in sheet.GetOccupiedCellMap())
+            currentRowOfCell.TryAdd(cell, row);
+
+        var sourceOf = new Dictionary<uint, uint?>();
+        var moved = false;
+        foreach (var (sourceRow, witness) in witnesses)
         {
-            if (!sheet.RowHeights.TryGetValue(row, out var current) || current != height)
-                return false;
+            if (!currentRowOfCell.TryGetValue(witness.Cell, out var currentRow))
+                continue; // edited or cleared: says nothing about where its row went
+
+            moved |= currentRow != sourceRow;
+            // Two loaded rows' cells on one row (a sort can do that) leave it without a source.
+            sourceOf[currentRow] = sourceOf.ContainsKey(currentRow) ? null : sourceRow;
         }
 
-        return true;
-    }
+        if (!moved)
+            return static row => row;
 
-    /// <summary>
-    /// Which rows a save may match with the same source row. While every loaded height is in place,
-    /// all of them. Once an insert, delete or sort has moved heights, only a row that still has the
-    /// height it was loaded with and still holds the same loaded cell: the rows above an inserted
-    /// row keep Excel's auto-fit, and a row that another row moved onto is never matched.
-    /// </summary>
-    public static Func<uint, bool> RowsInPlace(Sheet? sheet)
-    {
-        if (sheet is null || !Loaded.TryGetValue(sheet, out var loaded))
-            return static _ => false;
-        if (AreInPlace(sheet))
-            return static _ => true;
-        if (!RowWitnesses.TryGetValue(sheet, out var witnesses))
-            return static _ => false;
-
-        return row =>
-            loaded.TryGetValue(row, out var height) &&
-            sheet.RowHeights.TryGetValue(row, out var current) && current == height &&
-            witnesses.TryGetValue(row, out var witness) &&
-            ReferenceEquals(sheet.GetCell(row, witness.Col), witness.Cell);
+        return row => sourceOf.TryGetValue(row, out var sourceRow) ? sourceRow : null;
     }
 }

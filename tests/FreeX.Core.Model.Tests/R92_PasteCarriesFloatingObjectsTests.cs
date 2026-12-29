@@ -150,9 +150,9 @@ public sealed class R92_PasteCarriesFloatingObjectsTests
         var pasted = sheet.Charts.Single(c => c.Id != chart.Id);
 
         // Destination top-left pixel position for row/col 10 with all-default sizing:
-        var expectedDestLeft = 10 * sheet.DefaultColumnWidth * 8;
+        var expectedDestLeft = 10 * ExcelColumnWidthConverter.ColumnWidthToPixels(sheet.DefaultColumnWidth);
         var expectedDestTop = 10 * sheet.DefaultRowHeight;
-        var sourceLeft = 1 * sheet.DefaultColumnWidth * 8;
+        var sourceLeft = 1 * ExcelColumnWidthConverter.ColumnWidthToPixels(sheet.DefaultColumnWidth);
         var sourceTop = 1 * sheet.DefaultRowHeight;
         var expectedLeft = expectedDestLeft + (chart.Left - sourceLeft);
         var expectedTop = expectedDestTop + (chart.Top - sourceTop);

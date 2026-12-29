@@ -117,6 +117,9 @@ public abstract class MathNode
         /// <summary>True when m:rPr/m:aln marks this run as an alignment point.</summary>
         public bool IsAlignmentPoint { get; }
 
+        /// <summary>Explicit DrawingML run size in points, if authored.</summary>
+        public double? FontSizePt { get; }
+
         /// <summary>
         /// When m:rPr/m:nor is absent the run uses the math italic style.
         /// When m:nor is set, or when m:lit is set without an explicit visual
@@ -128,7 +131,8 @@ public abstract class MathNode
             bool isBold = false,
             MathAlphabet alphabet = MathAlphabet.Default,
             bool isLiteral = false,
-            bool isAlignmentPoint = false)
+            bool isAlignmentPoint = false,
+            double? fontSizePt = null)
         {
             Text = text;
             IsItalic = isItalic;
@@ -136,6 +140,7 @@ public abstract class MathNode
             Alphabet = alphabet;
             IsLiteral = isLiteral;
             IsAlignmentPoint = isAlignmentPoint;
+            FontSizePt = fontSizePt;
         }
     }
 

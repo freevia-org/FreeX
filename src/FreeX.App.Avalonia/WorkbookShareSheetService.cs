@@ -46,6 +46,10 @@ internal static class WorkbookShareSheetServiceFactory
 /// <summary>Shares a workbook through the user's default Linux mail application.</summary>
 internal sealed class LinuxEmailWorkbookShareService : IWorkbookShareSheetService
 {
+    private readonly string? _emailCommand;
+
+    internal LinuxEmailWorkbookShareService(string? emailCommand = null) => _emailCommand = emailCommand;
+
     public WorkbookShareSheetCapability Capability { get; } = new(
         "Email as Attachment",
         CanShowShareSheet: true);
@@ -62,6 +66,8 @@ internal sealed class LinuxEmailWorkbookShareService : IWorkbookShareSheetServic
             FileName = "xdg-email",
             UseShellExecute = false,
         };
+        if (_emailCommand is not null)
+            startInfo.FileName = _emailCommand;
         startInfo.ArgumentList.Add("--subject");
         startInfo.ArgumentList.Add(string.IsNullOrWhiteSpace(workbookName)
             ? Path.GetFileNameWithoutExtension(filePath)
@@ -69,7 +75,17 @@ internal sealed class LinuxEmailWorkbookShareService : IWorkbookShareSheetServic
         startInfo.ArgumentList.Add("--attach");
         startInfo.ArgumentList.Add(Path.GetFullPath(filePath));
 
-        using var process = Process.Start(startInfo);
+        Process? started;
+        try
+        {
+            started = Process.Start(startInfo);
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            return WorkbookShareSheetResult.Unavailable("The default email application could not be opened.");
+        }
+
+        using var process = started;
         if (process is null)
             return WorkbookShareSheetResult.Unavailable("The default email application could not be opened.");
 

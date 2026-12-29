@@ -6715,7 +6715,7 @@ public sealed partial class DocumentView : Control
                 pdfImage.Height,
                 ParseColor(image.BorderColorHex),
                 Math.Max(image.BorderWidthPt, 0.75),
-                BuildPdfPictureDash(image.BorderDash)));
+                BuildPdfPictureDash(image.BorderDash, Math.Max(image.BorderWidthPt, 0.75))));
         }
 
         return new PdfRotationGroup(
@@ -6727,17 +6727,10 @@ public sealed partial class DocumentView : Control
             image.FlipV);
     }
 
-    private static PdfDashPattern? BuildPdfPictureDash(string? dashStyle) =>
-        dashStyle?.Trim().ToLowerInvariant() switch
-        {
-            "dash" or "sysdash" => new PdfDashPattern([4, 3]),
-            "dot" or "sysdot" => new PdfDashPattern([1, 2]),
-            "dashdot" or "sysdashdot" => new PdfDashPattern([4, 2, 1, 2]),
-            "lgdash" => new PdfDashPattern([8, 3]),
-            "lgdashdot" => new PdfDashPattern([8, 2, 1, 2]),
-            "lgdashdotdot" => new PdfDashPattern([8, 2, 1, 2, 1, 2]),
-            _ => null,
-        };
+    private static PdfDashPattern? BuildPdfPictureDash(string? dashStyle, double strokeWidth) =>
+        DrawingLineDashPlanner.GetSegments(dashStyle) is { } segments
+            ? new PdfDashPattern(segments.Select(segment => segment * strokeWidth).ToArray())
+            : null;
 
     private IReadOnlyList<PdfDrawOp> BuildPdfGroupOps(
         FreeW.Core.Model.DrawingGroup group,
@@ -7199,7 +7192,7 @@ public sealed partial class DocumentView : Control
 
             var node = smartArt.Nodes[nodeIndex];
             var nodeRect = PdfRect(sourceRect, xDip, yDip, widthDip, heightDip, pageTopDip, pageHeightPt);
-            var fill = ParseColor(node.FillHex);
+            var fill = node.NoFill ? (PdfColor?)null : ParseColor(node.FillHex);
             var stroke = node.BorderThickness > 0 ? ParseColor(node.BorderHex) : (PdfColor?)null;
             var strokeWidth = Math.Max(0.1, node.BorderThickness / PxPerPoint);
             var strokeDash = BuildPdfShapeDash(node.BorderDashStyle, strokeWidth);
@@ -7248,7 +7241,23 @@ public sealed partial class DocumentView : Control
                     [new PdfPath(shadowContours, PdfColor.Black, null, 0)]));
             }
 
-            if (node.FillGradient is { } gradientPlan
+            if (node.FillOpacity < 1 || node.BorderOpacity < 1)
+            {
+                if (fill is not null)
+                {
+                    PdfDrawOp fillOp = node.FillGradient is { } translucentGradient
+                        && BuildPdfShapeGradient(translucentGradient, nodeRect.X, nodeRect.Y, nodeRect.Width, nodeRect.Height) is { } resolvedGradient
+                        ? new PdfPathLinearGradient(contours, resolvedGradient, fill, null, null, 0)
+                        : new PdfPath(contours, fill, null, 0);
+                    ops.Add(node.FillOpacity < 1 ? new PdfOpacityGroup(node.FillOpacity, [fillOp]) : fillOp);
+                }
+                if (stroke is not null)
+                {
+                    PdfDrawOp strokeOp = new PdfPath(contours, null, stroke, strokeWidth, strokeDash);
+                    ops.Add(node.BorderOpacity < 1 ? new PdfOpacityGroup(node.BorderOpacity, [strokeOp]) : strokeOp);
+                }
+            }
+            else if (node.FillGradient is { } gradientPlan
                 && BuildPdfShapeGradient(gradientPlan, nodeRect.X, nodeRect.Y, nodeRect.Width, nodeRect.Height) is { } gradient)
                 ops.Add(new PdfPathLinearGradient(contours, gradient, fill, null, stroke, strokeWidth, strokeDash));
             else
@@ -18944,16 +18953,7 @@ public sealed partial class DocumentView : Control
     }
 
     internal static DashStyle? BuildPictureDashStyle(string? dashStyle) =>
-        dashStyle?.Trim().ToLowerInvariant() switch
-        {
-            "dash" or "sysdash" => new DashStyle([4, 3], 0),
-            "dot" or "sysdot" => new DashStyle([1, 2], 0),
-            "dashdot" or "sysdashdot" => new DashStyle([4, 2, 1, 2], 0),
-            "lgdash" => new DashStyle([8, 3], 0),
-            "lgdashdot" => new DashStyle([8, 2, 1, 2], 0),
-            "lgdashdotdot" => new DashStyle([8, 2, 1, 2, 1, 2], 0),
-            _ => null,
-        };
+        DrawingLineDashPlanner.GetSegments(dashStyle) is { } segments ? new DashStyle(segments, 0) : null;
 
     private static void DrawFloatingImageReflection(
         DrawingContext context,
@@ -30180,6 +30180,21 @@ public sealed partial class DocumentView : Control
         }
     }
 
+    /// <summary>Insert the Page Number gallery's current-position paragraph after the caret block.</summary>
+    public void InsertPageNumberAtCaret()
+    {
+        if (IsEditingLocked || _hfCaret is not null || _shapeCaret is not null
+            || _cellCaret is not null || _nestedCaret is not null)
+            return;
+
+        var paragraph = new Paragraph();
+        paragraph.Runs.Add(new Run(DocumentFieldDisplayPlanner.ResolveFirstPageNumberText(_doc, CurrentSectionPageSettings()))
+        {
+            FieldKind = RunFieldKind.PageNumber
+        });
+        _editingSession.InsertBlockAfter(_caret.Block, paragraph);
+    }
+
     /// <summary>
     /// Insert a horizontal-rule paragraph after the caret block.
     /// </summary>
@@ -38138,7 +38153,7 @@ public sealed partial class DocumentView : Control
         };
     }
 
-    private static IBrush BuildWordArtGradientBrush(DrawingObjectFillPlan fill)
+    private static IBrush BuildWordArtGradientBrush(DrawingObjectFillPlan fill, double opacity = 1)
     {
         // DrawingML stores the linear gradient direction in 60k-degree units.
         // WordArt must consume the serialized angle just like ordinary shapes do.
@@ -38147,6 +38162,7 @@ public sealed partial class DocumentView : Control
         var sin = Math.Sin(angleRadians);
         var brush = new LinearGradientBrush
         {
+            Opacity = opacity,
             StartPoint = new RelativePoint(0.5 - cos * 0.5, 0.5 - sin * 0.5, RelativeUnit.Relative),
             EndPoint = new RelativePoint(0.5 + cos * 0.5, 0.5 + sin * 0.5, RelativeUnit.Relative),
         };
@@ -38524,7 +38540,7 @@ public sealed partial class DocumentView : Control
     {
         if (plan is not { BorderThickness: > 0 }) return null;
         var dash = DrawingLineDashPlanner.GetSegments(plan.BorderDashStyle) is { } segments ? new DashStyle(segments, 0) : null;
-        return new Pen(new SolidColorBrush(ToAvaloniaChartColor(plan.BorderHex)), plan.BorderThickness, dash);
+        return new Pen(new SolidColorBrush(ToAvaloniaChartColor(plan.BorderHex), plan.BorderOpacity), plan.BorderThickness, dash);
     }
 
     private static void DrawSmartArtNodeBox(DrawingContext context, FloatingSmartArtData smartArt, int nodeIndex, Rect nodeRect)
@@ -38576,9 +38592,9 @@ public sealed partial class DocumentView : Control
     }
 
     private static IBrush SmartArtNodeFill(FloatingSmartArtData smartArt, int nodeIndex, SmartArtNodeVisualPlan? plan) =>
-        plan?.FillGradient is { } gradient
-            ? BuildWordArtGradientBrush(gradient)
-            : new SolidColorBrush(plan is null ? SmartArtFillAt(smartArt, nodeIndex) : ToAvaloniaChartColor(plan.FillHex));
+        plan?.NoFill == true ? global::Avalonia.Media.Brushes.Transparent : plan?.FillGradient is { } gradient
+            ? BuildWordArtGradientBrush(gradient, plan.FillOpacity)
+            : new SolidColorBrush(plan is null ? SmartArtFillAt(smartArt, nodeIndex) : ToAvaloniaChartColor(plan.FillHex), plan?.FillOpacity ?? 1);
 
     private static StreamGeometry BuildSmartArtPolygonGeometry(IReadOnlyList<Point> points)
     {

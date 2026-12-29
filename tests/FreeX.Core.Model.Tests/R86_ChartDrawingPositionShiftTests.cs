@@ -103,7 +103,7 @@ public sealed class R86_ChartDrawingPositionShiftTests
         var sheet = wb.AddSheet("Sheet1");
         var ctx = new TestCommandContext(wb);
         // sheet.DefaultColumnWidth is 8.43 character units; the writer's px conversion factor is *8.
-        var defaultColumnWidthPx = sheet.DefaultColumnWidth * 8;
+        var defaultColumnWidthPx = ExcelColumnWidthConverter.ColumnWidthToPixels(sheet.DefaultColumnWidth);
         var chart = new ChartModel
         {
             Type = ChartType.Column,

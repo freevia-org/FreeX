@@ -42,6 +42,65 @@ public sealed class ImportedSmartArtVisualTests
     }
 
     [Theory]
+    [InlineData(50000, true)]
+    [InlineData(25000, false)]
+    public void ImportedGradient_PreservesOnlyUniformStopOpacity(int secondAlpha, bool supported)
+    {
+        var art = SmartArt.Create(SmartArtKind.List, ["Original"]);
+        var gradient = $"<a:gradFill><a:gsLst><a:gs pos=\"0\"><a:srgbClr val=\"123456\"><a:alpha val=\"50000\"/></a:srgbClr></a:gs>"
+            + $"<a:gs pos=\"100000\"><a:srgbClr val=\"FFFFFF\"><a:alpha val=\"{secondAlpha}\"/></a:srgbClr></a:gs></a:gsLst><a:lin ang=\"0\"/></a:gradFill>";
+        var drawing = Drawing.Replace("<a:solidFill><a:srgbClr val=\"123456\"/></a:solidFill>", gradient);
+        art.ImportedDrawing = new SmartArtImportedDrawing("", drawing, art.DrawingSignature()!);
+        var plan = ChartSmartArtVisualPlanner.BuildSmartArtPlan(art);
+        plan.UsesImportedDrawing.Should().Be(supported);
+        if (supported)
+        {
+            plan.Nodes.Single().FillGradient.Should().NotBeNull();
+            plan.Nodes.Single().FillOpacity.Should().Be(0.5);
+        }
+    }
+
+    [Fact]
+    public void ImportedOutline_ResolvesAlphaIndependentlyOfFill()
+    {
+        var art = SmartArt.Create(SmartArtKind.List, ["Original"]);
+        var drawing = Drawing.Replace("<a:ln><a:noFill/></a:ln>",
+            "<a:ln w=\"19050\"><a:solidFill><a:srgbClr val=\"112233\"><a:alpha val=\"40000\"/></a:srgbClr></a:solidFill></a:ln>");
+        art.ImportedDrawing = new SmartArtImportedDrawing("", drawing, art.DrawingSignature()!);
+        var plan = ChartSmartArtVisualPlanner.BuildSmartArtPlan(art);
+        plan.UsesImportedDrawing.Should().BeTrue();
+        plan.Nodes.Single().BorderOpacity.Should().BeApproximately(0.4, 0.00001);
+        plan.Nodes.Single().FillOpacity.Should().Be(1);
+    }
+
+    [Fact]
+    public void ImportedSolidFill_ResolvesAlphaTransformsInOrder()
+    {
+        var art = SmartArt.Create(SmartArtKind.List, ["Original"]);
+        var drawing = Drawing.Replace("<a:srgbClr val=\"123456\"/>",
+            "<a:srgbClr val=\"123456\"><a:alpha val=\"50000\"/><a:alphaMod val=\"50000\"/><a:alphaOff val=\"10000\"/></a:srgbClr>");
+        art.ImportedDrawing = new SmartArtImportedDrawing("", drawing, art.DrawingSignature()!);
+        var plan = ChartSmartArtVisualPlanner.BuildSmartArtPlan(art);
+        plan.UsesImportedDrawing.Should().BeTrue();
+        plan.Nodes.Single().FillHex.Should().Be("#123456");
+        plan.Nodes.Single().FillOpacity.Should().BeApproximately(0.35, 0.00001);
+    }
+
+    [Fact]
+    public void ImportedNoFill_PreservesTransparentShapeAndRejectsConflictingFills()
+    {
+        var art = SmartArt.Create(SmartArtKind.List, ["Original"]);
+        var drawing = Drawing.Replace("<a:solidFill><a:srgbClr val=\"123456\"/></a:solidFill>", "<a:noFill/>");
+        art.ImportedDrawing = new SmartArtImportedDrawing("", drawing, art.DrawingSignature()!);
+        var plan = ChartSmartArtVisualPlanner.BuildSmartArtPlan(art);
+        plan.UsesImportedDrawing.Should().BeTrue();
+        plan.Nodes.Single().NoFill.Should().BeTrue();
+        art.ImportedDrawing = new SmartArtImportedDrawing("", drawing.Replace("<a:noFill/>",
+            "<a:noFill/><a:solidFill><a:srgbClr val=\"123456\"/></a:solidFill>"), art.DrawingSignature()!);
+        ChartSmartArtVisualPlanner.BuildSmartArtPlan(art).UsesImportedDrawing.Should().BeFalse();
+    }
+
+    [Theory]
     [InlineData("parallelogram", false, 10d)]
     [InlineData("trapezoid", false, 10d)]
     [InlineData("parallelogram", true, 20d)]
@@ -169,7 +228,7 @@ public sealed class ImportedSmartArtVisualTests
     [Theory]
     [InlineData("<a:prstGeom prst=\"rect\"/>", "<a:prstGeom prst=\"star5\"/>")]
     [InlineData("<a:off x=\"110\" y=\"70\"/>", "<a:off x=\"bad\" y=\"70\"/>")]
-    [InlineData("<a:srgbClr val=\"123456\"/>", "<a:srgbClr val=\"123456\"><a:alpha val=\"50000\"/></a:srgbClr>")]
+    [InlineData("<a:srgbClr val=\"123456\"/>", "<a:srgbClr val=\"123456\"><a:alpha val=\"invalid\"/></a:srgbClr>")]
     public void UnsupportedDrawing_FallsBackAsAWhole(string from, string to)
     {
         var art = SmartArt.Create(SmartArtKind.List, ["Original"]);
