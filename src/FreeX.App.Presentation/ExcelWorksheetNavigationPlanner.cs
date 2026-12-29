@@ -63,10 +63,18 @@ public static class ExcelWorksheetNavigationPlanner
     /// Enter after a run of Tab presses moves to the next row in the column where the run started,
     /// as in Excel (typing B1 Tab C1 Tab D1 Enter lands on B2, not A2).
     /// </summary>
-    public static CellAddress GetEnterAfterTabTarget(CellAddress current, uint tabRunStartColumn, bool moveSelectionAfterEnter = true) =>
-        moveSelectionAfterEnter
-            ? new(current.Sheet, (uint)Math.Min((long)CellAddress.MaxRow, (long)current.Row + 1), Math.Max(1u, tabRunStartColumn))
-            : current;
+    public static CellAddress GetEnterAfterTabTarget(CellAddress current, uint tabRunStartColumn,
+        bool moveSelectionAfterEnter = true, Sheet? sheet = null)
+    {
+        if (!moveSelectionAfterEnter)
+            return current;
+
+        var target = new CellAddress(current.Sheet,
+            (uint)Math.Min((long)CellAddress.MaxRow, (long)current.Row + 1), Math.Max(1u, tabRunStartColumn));
+        // Returning to the start column must still skip hidden or filtered rows,
+        // just like an ordinary Enter step.
+        return AdjustTargetToVisible(sheet, current, target);
+    }
 
     /// <summary>
     /// Updates the start column of the current Tab run: a Tab keeps the run's start (or starts a run

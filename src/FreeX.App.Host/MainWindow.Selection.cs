@@ -1005,7 +1005,7 @@ public partial class MainWindow
         var enterAfterTab = e.Key == Key.Enter && tabRunStart is not null;
 
         CellAddress? target = enterAfterTab
-            ? ExcelWorksheetNavigationPlanner.GetEnterAfterTabTarget(current, tabRunStart!.Value, _options.MoveSelectionAfterEnter)
+            ? ExcelWorksheetNavigationPlanner.GetEnterAfterTabTarget(current, tabRunStart!.Value, _options.MoveSelectionAfterEnter, sheet)
             : resolvedNavigation.Target;
 
         if (_endMode)
