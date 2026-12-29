@@ -48,7 +48,8 @@ internal static partial class RowColumnShiftHelpers
             CaptureFormControls(sheet),
             CaptureCrossSheetFormControlRefs(workbook, sheet),
             CaptureCrossSheetPictureRefs(workbook, sheet),
-            CaptureCrossSheetSparklines(workbook, sheet));
+            CaptureCrossSheetSparklines(workbook, sheet),
+            [.. sheet.DeletedSourceDrawingObjectNames]);
 
     private static IReadOnlyList<StyleOnlyEntry> CaptureStyleOnlyEntries(Sheet sheet)
     {
@@ -365,6 +366,10 @@ internal static partial class RowColumnShiftHelpers
             return;
 
         RestoreStyleOnlyEntries(sheet, snapshot.StyleOnlyEntries);
+        // A delete that removed a drawing object recorded it so the save drops its source anchor;
+        // undo brings the object back, so its record goes too.
+        sheet.DeletedSourceDrawingObjectNames.Clear();
+        sheet.DeletedSourceDrawingObjectNames.AddRange(snapshot.DeletedSourceDrawingObjectNames);
         RestoreDictionary(sheet.RowOutlineLevels, snapshot.RowOutlineLevels);
         RestoreDictionary(sheet.ColOutlineLevels, snapshot.ColOutlineLevels);
         RestoreSet(sheet.GroupHiddenRows, snapshot.GroupHiddenRows);
@@ -1300,7 +1305,10 @@ internal static partial class RowColumnShiftHelpers
             {
                 // A delete keeps or removes it, and moves or shrinks it, as Excel does; see CellAnchoredSpan.
                 if (!TryDeleteUnderCellAnchoredObject(shift, span, entry.Anchor, out var placed))
+                {
+                    RecordDeletedDrawingObject(sheet, entry.TextBox.Name);
                     continue;
+                }
                 entry.TextBox.Anchor = placed.Anchor;
                 (entry.TextBox.AnchorOffsetX, entry.TextBox.AnchorOffsetY) = (placed.OffsetX, placed.OffsetY);
                 (entry.TextBox.Width, entry.TextBox.Height) = (placed.Width, placed.Height);
@@ -1336,7 +1344,10 @@ internal static partial class RowColumnShiftHelpers
             {
                 // A delete keeps or removes it, and moves or shrinks it, as Excel does; see CellAnchoredSpan.
                 if (!TryDeleteUnderCellAnchoredObject(shift, span, entry.Anchor, out var placed))
+                {
+                    RecordDeletedDrawingObject(sheet, entry.Shape.Name);
                     continue;
+                }
                 entry.Shape.Anchor = placed.Anchor;
                 (entry.Shape.AnchorOffsetX, entry.Shape.AnchorOffsetY) = (placed.OffsetX, placed.OffsetY);
                 (entry.Shape.Width, entry.Shape.Height) = (placed.Width, placed.Height);
@@ -1372,7 +1383,10 @@ internal static partial class RowColumnShiftHelpers
             {
                 // A delete keeps or removes it, and moves or shrinks it, as Excel does; see CellAnchoredSpan.
                 if (!TryDeleteUnderCellAnchoredObject(shift, span, entry.Anchor, out var placed))
+                {
+                    RecordDeletedDrawingObject(sheet, entry.Picture.SourceXlsxName ?? entry.Picture.Name);
                     continue;
+                }
                 entry.Picture.Anchor = placed.Anchor;
                 (entry.Picture.AnchorOffsetX, entry.Picture.AnchorOffsetY) = (placed.OffsetX, placed.OffsetY);
                 (entry.Picture.Width, entry.Picture.Height) = (placed.Width, placed.Height);
@@ -1450,6 +1464,18 @@ internal static partial class RowColumnShiftHelpers
     /// RESIZE (handled separately by the <c>DrawingAnchorKind == TwoCell</c> gate at each call site) is
     /// exclusive to twoCellAnchor.
     /// </summary>
+    /// <summary>
+    /// A delete that removes a drawing object records it the way Delete does
+    /// (DeleteDrawingObjectCommand), so the save drops the object's anchor from the source drawing
+    /// instead of carrying it back in. The save only acts on the name when no surviving object
+    /// loaded from the file has the same one.
+    /// </summary>
+    private static void RecordDeletedDrawingObject(Sheet sheet, string? name)
+    {
+        if (!string.IsNullOrWhiteSpace(name) && !sheet.DeletedSourceDrawingObjectNames.Contains(name))
+            sheet.DeletedSourceDrawingObjectNames.Add(name);
+    }
+
     private static bool TryDeleteUnderCellAnchoredObject(
         AddressShift shift,
         CellAnchoredSpan span,
@@ -2853,7 +2879,8 @@ internal sealed record AddressBearingStateSnapshot(
     IReadOnlyList<FormControlAddressSnapshot> FormControls,
     IReadOnlyList<CrossSheetFormControlRefSnapshot> CrossSheetFormControlRefs,
     IReadOnlyList<CrossSheetPictureRefSnapshot> CrossSheetPictureRefs,
-    IReadOnlyList<SparklineAddressSnapshot> CrossSheetSparklines)
+    IReadOnlyList<SparklineAddressSnapshot> CrossSheetSparklines,
+    IReadOnlyList<string> DeletedSourceDrawingObjectNames)
 {
     private Dictionary<int, StructuredTableModel>? _structuredTablesById;
 

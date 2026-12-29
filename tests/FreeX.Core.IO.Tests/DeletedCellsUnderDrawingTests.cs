@@ -29,7 +29,7 @@ public sealed class DeletedCellsUnderDrawingTests
         ["xl/drawings/drawing1.xml"] = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><xdr:twoCellAnchor><xdr:from><xdr:col>3</xdr:col><xdr:colOff>63500</xdr:colOff><xdr:row>2</xdr:row><xdr:rowOff>63500</xdr:rowOff></xdr:from><xdr:to><xdr:col>4</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>5</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:to><xdr:sp macro="" textlink=""><xdr:nvSpPr><xdr:cNvPr id="2" name="Sizes"/><xdr:cNvSpPr/></xdr:nvSpPr><xdr:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="762000" cy="762000"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:sp><xdr:clientData/></xdr:twoCellAnchor><xdr:twoCellAnchor editAs="oneCell"><xdr:from><xdr:col>7</xdr:col><xdr:colOff>63500</xdr:colOff><xdr:row>2</xdr:row><xdr:rowOff>63500</xdr:rowOff></xdr:from><xdr:to><xdr:col>8</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>5</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:to><xdr:sp macro="" textlink=""><xdr:nvSpPr><xdr:cNvPr id="3" name="Moves"/><xdr:cNvSpPr/></xdr:nvSpPr><xdr:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="762000" cy="762000"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:sp><xdr:clientData/></xdr:twoCellAnchor></xdr:wsDr>""",
     };
 
-    private static Workbook Load()
+    private static Workbook Load(bool sameNames = false)
     {
         using var stream = new MemoryStream();
         using (var archive = new ZipArchive(stream, ZipArchiveMode.Create, leaveOpen: true))
@@ -37,7 +37,7 @@ public sealed class DeletedCellsUnderDrawingTests
             foreach (var (path, xml) in Parts)
             {
                 using var writer = new StreamWriter(archive.CreateEntry(path).Open());
-                writer.Write(xml);
+                writer.Write(sameNames ? xml.Replace("name=\"Sizes\"", "name=\"Twin\"").Replace("name=\"Moves\"", "name=\"Twin\"") : xml);
             }
         }
 
@@ -152,5 +152,56 @@ public sealed class DeletedCellsUnderDrawingTests
         moves.Anchor.Should().Be(new CellAddress(sheet.Id, 3, 7), "column H became G when D went");
         moves.AnchorOffsetX.Should().Be(0);
         moves.Width.Should().Be(movesWidth);
+    }
+
+    private static Workbook SaveAndReopen(Workbook workbook)
+    {
+        using var saved = new MemoryStream();
+        new XlsxFileAdapter().Save(workbook, saved);
+        saved.Position = 0;
+        return new XlsxFileAdapter().Load(saved);
+    }
+
+    [Fact]
+    public void AnObjectTheDeleteRemoves_StaysRemovedAfterSaving()
+    {
+        var workbook = Load();
+        var sheet = workbook.GetSheetAt(0);
+        new DeleteRowsCommand(sheet.Id, 2, 8).Apply(new TestCommandContext(workbook)).Success.Should().BeTrue();
+
+        // Before, the removed shape's anchor was carried back from the source drawing on save.
+        var reopened = SaveAndReopen(workbook).GetSheetAt(0);
+        reopened.DrawingShapes.Select(shape => shape.Name).Should().Equal("Moves");
+        reopened.DrawingShapes[0].Anchor.Row.Should().Be(2u);
+    }
+
+    [Fact]
+    public void UndoingTheDelete_BringsTheObjectBack_InTheSavedFileToo()
+    {
+        var workbook = Load();
+        var sheet = workbook.GetSheetAt(0);
+        var context = new TestCommandContext(workbook);
+        var delete = new DeleteRowsCommand(sheet.Id, 2, 8);
+        delete.Apply(context).Success.Should().BeTrue();
+        sheet.DeletedSourceDrawingObjectNames.Should().Equal("Sizes");
+
+        delete.Revert(context);
+        sheet.DeletedSourceDrawingObjectNames.Should().BeEmpty();
+        var restored = SaveAndReopen(workbook).GetSheetAt(0);
+        restored.DrawingShapes.Select(shape => shape.Name).Should().BeEquivalentTo(["Sizes", "Moves"]);
+        restored.DrawingShapes.Single(shape => shape.Name == "Sizes").Anchor.Row.Should().Be(3u);
+    }
+
+    [Fact]
+    public void WhenTheRemovedObjectSharesItsNameWithOneThatStays_TheOneThatStaysIsKept()
+    {
+        var workbook = Load(sameNames: true);
+        var sheet = workbook.GetSheetAt(0);
+        new DeleteRowsCommand(sheet.Id, 2, 8).Apply(new TestCommandContext(workbook)).Success.Should().BeTrue();
+        sheet.DrawingShapes.Should().ContainSingle();
+
+        var reopened = SaveAndReopen(workbook).GetSheetAt(0);
+        reopened.DrawingShapes.Should().Contain(shape => shape.Anchor.Col == 8 && shape.Anchor.Row == 2,
+            "the \"move only\" shape is kept, moved to the band's start");
     }
 }
