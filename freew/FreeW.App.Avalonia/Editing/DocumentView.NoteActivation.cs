@@ -72,17 +72,19 @@ public sealed partial class DocumentView
         }
     }
 
-    private static bool NoteAtOffset(Paragraph paragraph, int offset, out bool footnote, out int id)
+    private bool NoteAtOffset(Paragraph paragraph, int offset, out bool footnote, out int id)
     {
         var start = 0;
         foreach (var run in paragraph.Runs)
         {
             var end = start + run.Text.Length;
-            if (offset >= start && offset < end)
+            if (offset >= start && (offset < end || start == end && offset == start)
+                && !IsTextHiddenInCurrentView(ResolveRunFmt(run, paragraph))
+                && CurrentReviewDisplayPolicy.RevisionDecision(run.Revision).IsTextVisible)
             {
                 if (run.FootnoteId is { } footnoteId) { footnote = true; id = footnoteId; return true; }
                 if (run.EndnoteId is { } endnoteId) { footnote = false; id = endnoteId; return true; }
-                break;
+                if (offset < end) break;
             }
             start = end;
         }
