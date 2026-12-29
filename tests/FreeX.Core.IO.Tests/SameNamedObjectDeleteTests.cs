@@ -20,7 +20,11 @@ public sealed class SameNamedObjectDeleteTests
     private const string TextBox = """<xdr:twoCellAnchor><xdr:from><xdr:col>{0}</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>{1}</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from><xdr:to><xdr:col>{2}</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>{3}</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:to><xdr:sp macro="" textlink=""><xdr:nvSpPr><xdr:cNvPr id="{4}" name="Note"/><xdr:cNvSpPr txBox="1"/></xdr:nvSpPr><xdr:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="1219200" cy="381000"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr><xdr:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:t>Note {4}</a:t></a:r></a:p></xdr:txBody></xdr:sp><xdr:clientData/></xdr:twoCellAnchor>""";
 
     // Two of each, the second set ten rows below the first (rows 11 to 19 hold only the second set).
-    private static Workbook Load(bool sameIds = false)
+    // An object only some readers know (a slicer, for example), with the fallback copy Excel writes for
+    // the others; both copies have the same id.
+    private const string WithFallback = """<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"><mc:Choice xmlns:sle15="http://schemas.microsoft.com/office/drawing/2012/slicer" Requires="sle15"><xdr:twoCellAnchor><xdr:from><xdr:col>13</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>1</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from><xdr:to><xdr:col>15</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>8</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:to><xdr:graphicFrame macro=""><xdr:nvGraphicFramePr><xdr:cNvPr id="9" name="Region"/><xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr><xdr:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/></xdr:xfrm><a:graphic><a:graphicData uri="http://schemas.microsoft.com/office/drawing/2010/slicer"><sle:slicer xmlns:sle="http://schemas.microsoft.com/office/drawing/2010/slicer" name="Region"/></a:graphicData></a:graphic></xdr:graphicFrame><xdr:clientData/></xdr:twoCellAnchor></mc:Choice><mc:Fallback><xdr:twoCellAnchor><xdr:from><xdr:col>13</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>1</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from><xdr:to><xdr:col>15</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>8</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:to><xdr:sp macro="" textlink=""><xdr:nvSpPr><xdr:cNvPr id="9" name=""/><xdr:cNvSpPr><a:spLocks noTextEdit="1"/></xdr:cNvSpPr></xdr:nvSpPr><xdr:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="1828800" cy="2381250"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr><xdr:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:t>Needs a newer Excel.</a:t></a:r></a:p></xdr:txBody></xdr:sp><xdr:clientData/></xdr:twoCellAnchor></mc:Fallback></mc:AlternateContent>""";
+
+    private static Workbook Load(bool sameIds = false, bool withFallback = false)
     {
         var second = sameIds ? 0 : 1;
         var parts = (Dictionary<string, string>)typeof(ExcelMadeShapeGroupSaveTests)
@@ -29,6 +33,7 @@ public sealed class SameNamedObjectDeleteTests
             + string.Format(Picture, 1, 1, 3, 5, 2) + string.Format(Picture, 5, 11, 7, 15, 2 + second)
             + string.Format(Shape, 1, 6, 3, 8, 4) + string.Format(Shape, 5, 16, 7, 18, 4 + second)
             + string.Format(TextBox, 9, 1, 11, 3, 6) + string.Format(TextBox, 9, 11, 11, 13, 6 + second)
+            + (withFallback ? WithFallback : "")
             + "</xdr:wsDr>";
         using var stream = new MemoryStream();
         using (var archive = new ZipArchive(stream, ZipArchiveMode.Create, leaveOpen: true))
@@ -185,5 +190,135 @@ public sealed class SameNamedObjectDeleteTests
         var restored = SaveAndReopen(workbook);
         foreach (var kind in kinds)
             Places(restored, kind).Should().Equal(before[kind]);
+    }
+
+    // Name and starting place of each object of a kind, in sorted order.
+    private static string[] NamedPlaces(Workbook workbook, SelectionPaneObjectKind kind)
+    {
+        var sheet = workbook.GetSheetAt(0);
+        IEnumerable<(string? Name, CellAddress Anchor)> items = kind switch
+        {
+            SelectionPaneObjectKind.Picture => sheet.Pictures.Select(picture => (picture.Name, picture.Anchor)),
+            SelectionPaneObjectKind.Shape => sheet.DrawingShapes.Select(shape => (shape.Name, shape.Anchor)),
+            _ => sheet.TextBoxes.Select(textBox => (textBox.Name, textBox.Anchor)),
+        };
+        return [.. items.Select(item => $"{item.Name}@{item.Anchor.Row}:{item.Anchor.Col}").Order(StringComparer.Ordinal)];
+    }
+
+    [Theory]
+    [InlineData(SelectionPaneObjectKind.Picture, 0, false)]
+    [InlineData(SelectionPaneObjectKind.Picture, 1, false)]
+    [InlineData(SelectionPaneObjectKind.Shape, 0, false)]
+    [InlineData(SelectionPaneObjectKind.Shape, 1, false)]
+    [InlineData(SelectionPaneObjectKind.TextBox, 0, false)]
+    [InlineData(SelectionPaneObjectKind.TextBox, 1, false)]
+    [InlineData(SelectionPaneObjectKind.Picture, 0, true)]
+    [InlineData(SelectionPaneObjectKind.Picture, 1, true)]
+    [InlineData(SelectionPaneObjectKind.Shape, 0, true)]
+    [InlineData(SelectionPaneObjectKind.Shape, 1, true)]
+    [InlineData(SelectionPaneObjectKind.TextBox, 0, true)]
+    [InlineData(SelectionPaneObjectKind.TextBox, 1, true)]
+public void AFormatEditOnOneOfTwoSameNamedObjects_SavesBothOnce_WithTheEdit(SelectionPaneObjectKind kind, int index, bool sameIds)
+    {
+        var workbook = Load(sameIds);
+        var sheet = workbook.GetSheetAt(0);
+        var places = NamedPlaces(workbook, kind);
+
+        // A format edit makes the save write the object again from the model, as the edit commands do.
+        switch (kind)
+        {
+            case SelectionPaneObjectKind.Picture:
+                sheet.Pictures[index].RotationDegrees = 90;
+                sheet.Pictures[index].IsSourceLoaded = false;
+                break;
+            case SelectionPaneObjectKind.Shape:
+                sheet.DrawingShapes[index].FillColor = new CellColor(0xFF, 0x00, 0x00);
+                sheet.DrawingShapes[index].IsSourceLoaded = false;
+                break;
+            default:
+                sheet.TextBoxes[index].Text = "Edited";
+                sheet.TextBoxes[index].IsSourceLoaded = false;
+                break;
+        }
+
+        for (var save = 0; save < 3; save++)
+        {
+            var saved = SaveAndReopen(workbook);
+            NamedPlaces(saved, kind).Should().Equal(places);
+            var reopened = saved.GetSheetAt(0);
+            switch (kind)
+            {
+                case SelectionPaneObjectKind.Picture:
+                    reopened.Pictures.Count(picture => picture.RotationDegrees == 90).Should().Be(1);
+                    reopened.Pictures.Should().OnlyContain(picture => picture.ImageBytes != null && picture.ImageBytes.Length > 0);
+                    break;
+                case SelectionPaneObjectKind.Shape:
+                    reopened.DrawingShapes.Count(shape => shape.FillColor == new CellColor(0xFF, 0x00, 0x00)).Should().Be(1);
+                    break;
+                default:
+                    reopened.TextBoxes.Select(textBox => textBox.Text).Should().Contain("Edited").And.HaveCount(2);
+                    break;
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData(SelectionPaneObjectKind.Picture, 0, false)]
+    [InlineData(SelectionPaneObjectKind.Picture, 1, false)]
+    [InlineData(SelectionPaneObjectKind.Shape, 0, false)]
+    [InlineData(SelectionPaneObjectKind.Shape, 1, false)]
+    [InlineData(SelectionPaneObjectKind.TextBox, 0, false)]
+    [InlineData(SelectionPaneObjectKind.TextBox, 1, false)]
+    [InlineData(SelectionPaneObjectKind.Picture, 0, true)]
+    [InlineData(SelectionPaneObjectKind.Picture, 1, true)]
+    [InlineData(SelectionPaneObjectKind.Shape, 0, true)]
+    [InlineData(SelectionPaneObjectKind.Shape, 1, true)]
+    [InlineData(SelectionPaneObjectKind.TextBox, 0, true)]
+    [InlineData(SelectionPaneObjectKind.TextBox, 1, true)]
+public void RenamingOneOfTwoSameNamedObjects_KeepsTheOther_AndUndoPutsTheNameBack(SelectionPaneObjectKind kind, int index, bool sameIds)
+    {
+        var workbook = Load(sameIds);
+        var sheet = workbook.GetSheetAt(0);
+        var context = new TestCommandContext(workbook);
+        var places = NamedPlaces(workbook, kind);
+        var id = kind switch
+        {
+            SelectionPaneObjectKind.Picture => sheet.Pictures[index].Id,
+            SelectionPaneObjectKind.Shape => sheet.DrawingShapes[index].Id,
+            _ => sheet.TextBoxes[index].Id,
+        };
+        var oldName = places[0].Split('@')[0];
+        var rename = new RenameSelectionPaneObjectCommand(sheet.Id, kind, id, "Renamed");
+        rename.Apply(context).Success.Should().BeTrue();
+        var expected = NamedPlaces(workbook, kind);
+        expected.Should().Contain(place => place.StartsWith("Renamed@", StringComparison.Ordinal))
+            .And.Contain(place => place.StartsWith(oldName + "@", StringComparison.Ordinal));
+
+        for (var save = 0; save < 2; save++)
+            NamedPlaces(SaveAndReopen(workbook), kind).Should().Equal(expected);
+
+        rename.Revert(context);
+        for (var save = 0; save < 2; save++)
+            NamedPlaces(SaveAndReopen(workbook), kind).Should().Equal(places);
+    }
+
+    [Fact]
+    public void TheFallbackCopyOfAnObject_KeepsItsId_WhenOneOfTwoSameIdObjectsIsDeleted()
+    {
+        var workbook = Load(sameIds: true, withFallback: true);
+        var sheet = workbook.GetSheetAt(0);
+        Delete(sheet, SelectionPaneObjectKind.Shape, 1).Apply(new TestCommandContext(workbook)).Success.Should().BeTrue();
+
+        for (var save = 0; save < 2; save++)
+        {
+            using var saved = new MemoryStream();
+            new XlsxFileAdapter().Save(workbook, saved);
+            using var archive = new ZipArchive(new MemoryStream(saved.ToArray()));
+            using var reader = new StreamReader(archive.GetEntry("xl/drawings/drawing1.xml")!.Open());
+            var drawing = reader.ReadToEnd();
+            drawing.Should().Contain("<mc:Fallback>");
+            drawing[drawing.IndexOf("<mc:Fallback>", StringComparison.Ordinal)..].Should().Contain("<xdr:cNvPr id=\"9\"");
+            workbook = new XlsxFileAdapter().Load(new MemoryStream(saved.ToArray()));
+        }
     }
 }
