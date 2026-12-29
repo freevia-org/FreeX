@@ -878,7 +878,4 @@
   <data name="PrintDialog_ListInvalid" xml:space="preserve"><value>Saisissez des pages et des plages, par exemple 1,3,5-8.</value></data>
   <data name="PrintDialog_CurrentFormat" xml:space="preserve"><value>Page actuelle ({0})</value></data>
   <data name="PrintDialog_Selection" xml:space="preserve"><value>S&#233;lection</value></data>
-  <data name="ChartLoc_RemoveSeriesButton" xml:space="preserve"><value>Supprimer la série</value></data>
-  <data name="MainWindow_Header_MoveLeft" xml:space="preserve"><value>Déplacer à gauche</value></data>
-  <data name="MainWindow_Header_MoveRight" xml:space="preserve"><value>Déplacer à droite</value></data>
 </root>
