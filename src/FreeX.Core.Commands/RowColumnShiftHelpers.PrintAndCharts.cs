@@ -488,6 +488,40 @@ internal static partial class RowColumnShiftHelpers
     // this — the mapping is column-only — so there is no corresponding row-shift variant.
 
     /// <summary>
+    /// Checked in Excel: each chart series refers to its own columns, so a column inserted inside a
+    /// chart's data (a pie on A:B with a column inserted at B) moves the series after it (values now
+    /// on C) and adds no series. FreeX derives series from the chart's DataRange, which widens over
+    /// the inserted column and so plotted it as an extra, empty series while the old series kept
+    /// pointing at the inserted column. Before such an insert, a chart without explicit series
+    /// columns is given one mapping per plotted column, which the insert then moves like any other.
+    /// Must run before the DataRange and formatting shifts, which read the pre-insert range.
+    /// </summary>
+    internal static void PinChartSeriesColumnsBeforeInteriorInsert(Workbook workbook, SheetId sheetId, uint start)
+    {
+        foreach (var s in workbook.Sheets)
+            foreach (var chart in s.Charts)
+            {
+                if (chart.DataRange.Start.Sheet != sheetId || chart.SeriesColumnMappings.Count > 0 ||
+                    chart.SeriesInRows || chart.Type is ChartType.Bubble or ChartType.Scatter ||
+                    chart.VerbatimSeriesFormulas is { Count: > 0 })
+                {
+                    continue;
+                }
+
+                var startCol = chart.DataRange.Start.Col;
+                var endCol = chart.DataRange.End.Col;
+                var dataStartCol = chart.FirstColIsCategories && endCol > startCol ? startCol + 1 : startCol;
+                if (dataStartCol > endCol || start <= startCol || start > endCol)
+                    continue;
+
+                var mappings = new List<ChartSeriesColumnMapping>();
+                for (var col = dataStartCol; col <= endCol; col++)
+                    mappings.Add(new ChartSeriesColumnMapping(checked((int)(col - dataStartCol)), col));
+                chart.SeriesColumnMappings = mappings;
+            }
+    }
+
+    /// <summary>
     /// Shifts every mapped value column at or after <paramref name="start"/> up by
     /// <paramref name="count"/>, mirroring <see cref="ShiftRangeColumnsUp"/> for the chart's
     /// DataRange so a mapping still points at the same (now relocated) worksheet column.

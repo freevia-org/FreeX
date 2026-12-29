@@ -60,19 +60,19 @@ public sealed class R102_InsertDeleteColumnsChartSeriesFormattingRemapTests
             new CellAddress(sheet.Id, 1, 1), new CellAddress(sheet.Id, 10, 5)),
             because: "DataRange grows from A1:D10 to A1:E10 (the insert lands inside it)");
 
-        // Old B (SeriesIndex 0) is untouched; old C (SeriesIndex 1, green) physically moved to D
-        // and old D (SeriesIndex 2, blue) physically moved to E — so their formatting must move
-        // WITH them to SeriesIndex 2 and 3 respectively, leaving the brand-new blank column (now C,
-        // SeriesIndex 1) with no format at all, exactly like real Excel attaches nothing to a newly
-        // inserted blank series.
+        // Checked in Excel: each series refers to its own column, so the insert adds no series. Old
+        // C (green) moved to D and old D (blue) to E; the chart now names those columns explicitly,
+        // so every series keeps its index and its formatting stays with it.
+        chart.SeriesColumnMappings.Should().Equal(
+            new ChartSeriesColumnMapping(0, 2), new ChartSeriesColumnMapping(1, 4), new ChartSeriesColumnMapping(2, 5));
         chart.SeriesFormats.Should().BeEquivalentTo(
         [
             new ChartSeriesFormat(0, FillColor: CellColor.FromArgb(255, 0, 0)),
-            new ChartSeriesFormat(2, FillColor: CellColor.FromArgb(0, 255, 0)), // was SeriesIndex 1
-            new ChartSeriesFormat(3, FillColor: CellColor.FromArgb(0, 0, 255))  // was SeriesIndex 2
+            new ChartSeriesFormat(1, FillColor: CellColor.FromArgb(0, 255, 0)), // now on D
+            new ChartSeriesFormat(2, FillColor: CellColor.FromArgb(0, 0, 255))  // now on E
         ]);
-        chart.PointFillColors.Should().ContainSingle().Which.SeriesIndex.Should().Be(3); // was 2
-        chart.TrendlineSeriesIndex.Should().Be(3, because: "the trendline must stay attached to the (blue) series it was on, which slid from D to E");
+        chart.PointFillColors.Should().ContainSingle().Which.SeriesIndex.Should().Be(2);
+        chart.TrendlineSeriesIndex.Should().Be(2, because: "the trendline stays on the (blue) series, which moved from D to E");
         chart.ShowLinearTrendline.Should().BeTrue();
     }
 
@@ -88,10 +88,11 @@ public sealed class R102_InsertDeleteColumnsChartSeriesFormattingRemapTests
         var cmd = new InsertColumnsCommand(sheet.Id, beforeCol: 3, count: 1);
 
         cmd.Apply(ctx).Success.Should().BeTrue();
-        chart.TrendlineSeriesIndex.Should().Be(3);
+        chart.SeriesColumnMappings.Should().HaveCount(3);
 
         cmd.Revert(ctx);
 
+        chart.SeriesColumnMappings.Should().BeEmpty("undo restores the chart's own series columns");
         chart.DataRange.Should().Be(ThreeSeriesRange(sheet));
         chart.SeriesFormats.Select(f => (f.SeriesIndex, f.FillColor)).Should().BeEquivalentTo(
         [
@@ -245,16 +246,18 @@ public sealed class R102_InsertDeleteColumnsChartSeriesFormattingRemapTests
         chart.AdditionalSeriesTrendlinesXml.Add(new ChartSeriesRawXmlEntry(2, "<c:trendline/>"));
 
         // Insert one column at C (before the old column 3) -- strictly inside the plotted range, so
-        // old D (SeriesIndex 2, blue) physically moves to E (SeriesIndex 3).
+        // old D (SeriesIndex 2, blue) physically moves to E and keeps its index (Excel adds no
+        // series for the inserted column).
         var cmd = new InsertColumnsCommand(sheet.Id, beforeCol: 3, count: 1);
         cmd.Apply(ctx).Success.Should().BeTrue();
 
-        chart.MultiLevelCategoryXml.Should().ContainSingle().Which.SeriesIndex.Should().Be(3);
-        chart.ExplodedSlices.Should().ContainSingle().Which.SeriesIndex.Should().Be(3);
-        chart.RangeDataLabels.Should().ContainSingle().Which.SeriesIndex.Should().Be(3);
-        chart.SeriesRangeDataLabels.Should().ContainSingle().Which.SeriesIndex.Should().Be(3);
-        chart.AdditionalSeriesErrorBarsXml.Should().ContainSingle().Which.SeriesIndex.Should().Be(3);
-        chart.AdditionalSeriesTrendlinesXml.Should().ContainSingle().Which.SeriesIndex.Should().Be(3);
+        chart.SeriesColumnMappings.Should().Contain(new ChartSeriesColumnMapping(2, 5));
+        chart.MultiLevelCategoryXml.Should().ContainSingle().Which.SeriesIndex.Should().Be(2);
+        chart.ExplodedSlices.Should().ContainSingle().Which.SeriesIndex.Should().Be(2);
+        chart.RangeDataLabels.Should().ContainSingle().Which.SeriesIndex.Should().Be(2);
+        chart.SeriesRangeDataLabels.Should().ContainSingle().Which.SeriesIndex.Should().Be(2);
+        chart.AdditionalSeriesErrorBarsXml.Should().ContainSingle().Which.SeriesIndex.Should().Be(2);
+        chart.AdditionalSeriesTrendlinesXml.Should().ContainSingle().Which.SeriesIndex.Should().Be(2);
     }
 
     [Fact]
@@ -270,10 +273,11 @@ public sealed class R102_InsertDeleteColumnsChartSeriesFormattingRemapTests
         var cmd = new InsertColumnsCommand(sheet.Id, beforeCol: 3, count: 1);
 
         cmd.Apply(ctx).Success.Should().BeTrue();
-        chart.MultiLevelCategoryXml.Should().ContainSingle().Which.SeriesIndex.Should().Be(3);
+        chart.SeriesColumnMappings.Should().HaveCount(3);
 
         cmd.Revert(ctx);
 
+        chart.SeriesColumnMappings.Should().BeEmpty();
         chart.DataRange.Should().Be(ThreeSeriesRange(sheet));
         chart.MultiLevelCategoryXml.Should().ContainSingle().Which.SeriesIndex.Should().Be(2,
             because: "undo must restore the pre-insert MultiLevelCategoryXml SeriesIndex too");
@@ -298,9 +302,11 @@ public sealed class R102_InsertDeleteColumnsChartSeriesFormattingRemapTests
         var cmd = new InsertColumnsCommand(sheet.Id, beforeCol: 2, count: 1);
         cmd.Apply(ctx).Success.Should().BeTrue();
 
-        chart.RangeDataLabels.Should().ContainSingle().Which.SeriesIndex.Should().Be(1,
-            because: "the first series' own column physically moved from B to C, so its label must move with it");
-        chart.AdditionalSeriesTrendlinesXml.Should().ContainSingle().Which.SeriesIndex.Should().Be(1);
+        chart.SeriesColumnMappings.Should().Equal(
+            new ChartSeriesColumnMapping(0, 3), new ChartSeriesColumnMapping(1, 4), new ChartSeriesColumnMapping(2, 5));
+        chart.RangeDataLabels.Should().ContainSingle().Which.SeriesIndex.Should().Be(0,
+            because: "the first series moved from B to C with its index, so its label stays with it");
+        chart.AdditionalSeriesTrendlinesXml.Should().ContainSingle().Which.SeriesIndex.Should().Be(0);
     }
 
     [Fact]
