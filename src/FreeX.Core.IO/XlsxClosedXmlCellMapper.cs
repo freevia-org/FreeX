@@ -107,6 +107,7 @@ internal static class XlsxClosedXmlCellMapper
 
         normalized = RemoveFormulaPrefixes(normalized);
         normalized = UnwrapSpillReferences(normalized);
+        normalized = XlsxFutureFunctionPrefixer.ShowImplicitIntersections(normalized);
 
         var dataTableMatch = DataTableFormulaTextPattern.Match(normalized);
         if (dataTableMatch.Success)
