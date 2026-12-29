@@ -168,17 +168,17 @@ public static class ComplexFieldEngine
             return run.Text;
 
         // A locked sequence retains its cached display, including any nested field metadata.
-        if (field.Keyword == "SEQ" && field.IsLocked)
+        if (field.Keyword is "SEQ" or "=" && field.IsLocked)
             return run.Text;
 
-        var refreshed = RefreshNestedFields(document, blockIndex, run, field, run.Text, pageOf, pageTextOf);
+        var refreshed = RefreshNestedFields(document, blockIndex, run, nestedOwner ?? run, field, run.Text, pageOf, pageTextOf);
         field = refreshed.Field;
         run.ComplexField = field;
         run.Text = refreshed.Result;
 
         var result = field.Keyword switch
         {
-            "=" => ResolveFormula(field),
+            "=" => ResolveFormula(document, nestedOwner ?? run, field, run.Text),
             "REF" => ResolveRef(document, field, blockIndex, run, run.Text, sourcePosition),
             "PAGEREF" => ResolvePageRef(document, field, run.Text, pageOf, pageTextOf),
             "NOTEREF" => ResolveNoteRef(document, field, blockIndex, run, run.Text, sourcePosition),
@@ -227,17 +227,33 @@ public static class ComplexFieldEngine
 
     private readonly record struct FieldSourcePosition(Paragraph Paragraph, int RunIndex);
 
-    private static string ResolveFormula(ComplexField field)
+    private static string ResolveFormula(TextDocument document, Run owner, ComplexField field, string cached)
     {
+        if (!TryParseFormula(field, out var formula))
+            return cached;
+
+        if (TableFieldFormulaContext.TryFind(document, owner, out var table, out var row, out var column))
+            return TableFormulaEvaluator.TryEvaluate(table, row, column, formula, out var result) ? result : cached;
+
+        // A formula outside a table can still contain ordinary arithmetic. Do not interpret
+        // unresolved table references against a different story's table.
+        var literal = TableFormulaEvaluator.EvaluateLiteralExpression(formula.BareExpression, formula.NumberFormat);
+        return literal == "!Syntax Error" && formula.BareExpression.Any(char.IsLetter) ? cached : literal;
+    }
+
+    internal static bool TryParseFormula(ComplexField field, out TableFormulaField formula)
+    {
+        formula = null!;
         var instruction = field.Instruction.AsSpan().Trim();
         if (instruction.Length == 0 || instruction[0] != '=')
-            return "!Syntax Error";
+            return false;
 
         var body = instruction[1..].Trim();
         var switchStart = FormulaSwitchStart(body);
         var expression = (switchStart < 0 ? body : body[..switchStart]).Trim().ToString();
         var numberFormat = SwitchValues(field.Instruction, '#').LastOrDefault();
-        return TableFormulaEvaluator.EvaluateLiteralExpression(expression, numberFormat);
+        formula = new TableFormulaField(expression, numberFormat);
+        return true;
     }
 
     private static int FormulaSwitchStart(ReadOnlySpan<char> text)
@@ -289,6 +305,7 @@ public static class ComplexFieldEngine
         TextDocument document,
         int blockIndex,
         Run owner,
+        Run positionOwner,
         ComplexField field,
         string cachedResult,
         Func<int, int?>? pageOf,
@@ -317,7 +334,7 @@ public static class ComplexFieldEngine
                     document,
                     blockIndex,
                     nestedRun,
-                    owner,
+                    positionOwner,
                     sourcePosition: null,
                     pageOf: pageOf,
                     pageTextOf: pageTextOf);
