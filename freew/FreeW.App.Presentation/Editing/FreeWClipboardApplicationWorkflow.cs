@@ -371,7 +371,7 @@ public static class FreeWClipboardApplicationWorkflow
 
     public static TextDocument? BuildSelectionNativeDocument(
         TextDocument source, IReadOnlyList<DocumentFormattingTextRange>? ranges,
-        bool wholeBody, bool preserveSectionBreaks)
+        bool wholeBody, bool preserveSectionBreaks, bool preserveParagraphLayout = false)
     {
         ArgumentNullException.ThrowIfNull(source);
         if (wholeBody)
@@ -429,6 +429,11 @@ public static class FreeWClipboardApplicationWorkflow
                 Formatting = paragraph.Formatting,
                 StyleId = paragraph.StyleId,
                 BlockContentControl = paragraph.BlockContentControl,
+                DropCap = preserveParagraphLayout && start == 0 ? paragraph.DropCap : null,
+                PreservedNumbering = preserveParagraphLayout ? paragraph.PreservedNumbering : null,
+                Frame = preserveParagraphLayout && start == 0 ? paragraph.Frame : null,
+                FrameHorizontalAlignment = preserveParagraphLayout && start == 0 ? paragraph.FrameHorizontalAlignment : null,
+                MarkFormatting = preserveParagraphLayout && range.IncludesParagraphMark ? paragraph.MarkFormatting : null,
                 SectionBreak = preserveSectionBreaks && range.IncludesParagraphMark
                     && rangeIndex < ranges.Count - 1 && paragraph.SectionBreak is { } section
                     ? new Section(section.Page.Clone(), section.BreakKind)

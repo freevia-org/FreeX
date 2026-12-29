@@ -5,6 +5,32 @@ namespace FreeW.App.Avalonia.Tests.Printing;
 
 public sealed class PrintSelectionDocumentTests
 {
+    [Theory]
+    [InlineData(0, true)]
+    [InlineData(1, false)]
+    public void Selection_print_preserves_paragraph_layout_only_when_its_start_is_selected(int start, bool includesStart)
+    {
+        var source = TextDocument.CreateEmpty();
+        source.Blocks.Clear();
+        var paragraph = new Paragraph("Drop cap text")
+        {
+            DropCap = new DropCapLayoutIntent(DropCapPosition.Dropped, 3, 42, 6),
+            PreservedNumbering = new PreservedNumbering(42, 1)
+        };
+        source.Blocks.Add(paragraph);
+        source.Preserved.OriginalNumbering = new System.Xml.Linq.XElement("numbering");
+        var view = new DocumentView();
+        view.LoadDocument(source);
+        view.SetSelectionRangePublic(0, start, 0, 8);
+
+        var selected = view.CreateSelectionPrintDocument()!;
+        var printed = selected.Blocks.Should().ContainSingle().Which.Should().BeOfType<Paragraph>().Subject;
+        printed.DropCap.Should().Be(includesStart ? paragraph.DropCap : null);
+        printed.PreservedNumbering.Should().Be(paragraph.PreservedNumbering);
+        selected.Preserved.OriginalNumbering.Should().NotBeSameAs(source.Preserved.OriginalNumbering);
+        selected.Preserved.OriginalNumbering!.Name.Should().Be(source.Preserved.OriginalNumbering!.Name);
+    }
+
     [Fact]
     public async Task Selected_table_print_preserves_nested_note_stories()
     {
