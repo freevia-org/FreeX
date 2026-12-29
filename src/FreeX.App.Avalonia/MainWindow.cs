@@ -9770,6 +9770,16 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             GridSelectionBorderEdge.Right => ExcelWorksheetNavigationKey.Right,
             _ => ExcelWorksheetNavigationKey.Other,
         };
+        // The outline and its hit test use logical grid coordinates. On an RTL
+        // sheet the navigation planner converts physical arrow keys to column
+        // steps, so translate the logical edge before checking locked cells.
+        if (sheet.IsRightToLeft)
+            direction = direction switch
+            {
+                ExcelWorksheetNavigationKey.Left => ExcelWorksheetNavigationKey.Right,
+                ExcelWorksheetNavigationKey.Right => ExcelWorksheetNavigationKey.Left,
+                _ => direction,
+            };
         // Border double-click uses the same protected-sheet navigation rules as Ctrl+Arrow.
         var selectable = ExcelWorksheetNavigationPlanner.ResolveProtectedSheetTarget(
             _session.Workbook, sheet, target, direction, extend);

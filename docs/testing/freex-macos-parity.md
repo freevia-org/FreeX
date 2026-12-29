@@ -11,6 +11,8 @@ This log tracks focused functionality and rendering checks of the Avalonia FreeX
 
 ## Executed checks
 
+- RTL selection-border jumps skip protected cells in the direction of the displayed border. Focused Avalonia checks cover both edges and extending the selection. No WPF tests ran.
+
 - RTL worksheet text overflow follows physical alignment for visible and scrolled-off cells. Focused Avalonia checks cover both edges, alignment and physical visual bounds. Automation bounds are also checked at fractional zoom and across split panes. No WPF tests ran.
 
 - Formula pointing follows worksheet navigation across hidden and filtered dimensions, merged cells and right-to-left sheets. Focused planner and Avalonia keyboard checks cover reference selection. No WPF tests ran.
