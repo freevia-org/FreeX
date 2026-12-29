@@ -38,12 +38,15 @@ public sealed partial class DocumentView
         return MacBodyNavigationIntent.None;
     }
 
-    private bool TryHandleMacBodyNavigation(KeyEventArgs e)
+    private bool TryHandleMacBodyNavigation(KeyEventArgs e) =>
+        TryHandleMacBodyNavigation(e, OperatingSystem.IsMacOS());
+
+    internal bool TryHandleMacBodyNavigation(KeyEventArgs e, bool isMacOS)
     {
-        if (e.Handled || ActiveTableDocumentEdgeSelection is not null)
+        if (e.Handled)
             return false;
 
-        var intent = PlanMacBodyNavigation(OperatingSystem.IsMacOS(), e.Key, e.KeyModifiers);
+        var intent = PlanMacBodyNavigation(isMacOS, e.Key, e.KeyModifiers);
         if (intent == MacBodyNavigationIntent.None)
             return false;
 
@@ -51,12 +54,20 @@ public sealed partial class DocumentView
         var deleting = e.Key is Key.Back or Key.Delete;
         if (intent is MacBodyNavigationIntent.DocumentStart or MacBodyNavigationIntent.DocumentEnd)
         {
-            // Cell and nested-table selections have their own caret witnesses. Leave those
-            // paths to their existing handlers until they can extend across stories safely.
-            if (_nestedCaret is not null || _cellCaret is not null)
-                return false;
-
             var toStart = intent == MacBodyNavigationIntent.DocumentStart;
+            if (_nestedCaret is not null || _cellCaret is not null
+                || ActiveTableDocumentEdgeSelection is not null)
+            {
+                // Preserve the actual cell or nested paragraph offset when extending
+                // across the body. The projected selection also supports reversing
+                // direction and collapsing back to the original caret.
+                if (extend)
+                    return SelectTableCaretToDocumentEdge(!toStart);
+
+                _tableDocumentEdgeSelection = null;
+                return MoveCaretToDocumentEdge(!toStart);
+            }
+
             if (_shapeCaret is not null)
                 SetShapeTextEdge(toStart, extend, wholeStory: true);
             else if (_hfCaret is not null)
@@ -65,6 +76,9 @@ public sealed partial class DocumentView
                 return MoveCaretToDocumentEdge(!toStart, extend);
             return true;
         }
+        if (ActiveTableDocumentEdgeSelection is not null)
+            return false;
+
         if (_nestedCaret is { } nested)
         {
             if (deleting && IsEditingLocked)
