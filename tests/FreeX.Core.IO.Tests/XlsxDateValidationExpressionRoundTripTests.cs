@@ -11,9 +11,11 @@ public sealed class XlsxDateValidationExpressionRoundTripTests
     private static readonly XNamespace Ns = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
 
     [Theory]
-    [InlineData(DvType.Date)]
-    [InlineData(DvType.Time)]
-    public void ImportedBoundExpressionIsNotReinterpretedAsDateOrTime(DvType type)
+    [InlineData(DvType.Date, "1/2")]
+    [InlineData(DvType.Time, "1/2")]
+    [InlineData(DvType.Date, "1/2/2024")]
+    [InlineData(DvType.Time, "1/2/2024")]
+    public void ImportedBoundExpressionIsNotReinterpretedAsDateOrTime(DvType type, string expression)
     {
         var sourceBook = new Workbook("Bounds");
         var sheet = sourceBook.AddSheet("Data");
@@ -32,7 +34,7 @@ public sealed class XlsxDateValidationExpressionRoundTripTests
             var entry = zip.GetEntry("xl/worksheets/sheet1.xml")!;
             XDocument xml;
             using (var input = entry.Open()) xml = XDocument.Load(input);
-            xml.Descendants(Ns + "formula1").Single().Value = "1/2";
+            xml.Descendants(Ns + "formula1").Single().Value = expression;
             entry.Delete();
             using var output = zip.CreateEntry("xl/worksheets/sheet1.xml").Open();
             xml.Save(output);
@@ -44,7 +46,7 @@ public sealed class XlsxDateValidationExpressionRoundTripTests
         var rule = loadedSheet.DataValidations.Should().ContainSingle().Subject;
         DataValidationService.Validate(rule, new NumberValue(0.75), loadedSheet,
             new CellAddress(loadedSheet.Id, 1, 1), loaded).Should().BeNull();
-        DataValidationService.Validate(rule, new NumberValue(0.25), loadedSheet,
+        DataValidationService.Validate(rule, new NumberValue(0.0001), loadedSheet,
             new CellAddress(loadedSheet.Id, 1, 1), loaded).Should().NotBeNull();
         loaded.AddSheet("Other");
         using var saved = new MemoryStream();
@@ -52,6 +54,6 @@ public sealed class XlsxDateValidationExpressionRoundTripTests
         saved.Position = 0;
         using var result = new ZipArchive(saved, ZipArchiveMode.Read);
         using var sheetXml = result.GetEntry("xl/worksheets/sheet1.xml")!.Open();
-        XDocument.Load(sheetXml).Descendants(Ns + "formula1").Single().Value.Should().Be("1/2");
+        XDocument.Load(sheetXml).Descendants(Ns + "formula1").Single().Value.Should().Be(expression);
     }
 }
